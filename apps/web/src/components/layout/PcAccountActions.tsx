@@ -7,10 +7,12 @@ import { Bell, CircleUserRound, MessageSquareMore } from "lucide-react";
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
 import { ROUTES } from "@/constants/routes";
+import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
 /** PC 헤더 오른쪽 (로그인 상태): 프로필 메뉴 · 알림 · 채팅 */
 export function PcAccountActions() {
   const [open, setOpen] = useState(false);
+  const [inquiryOpen, setInquiryOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // 메뉴 바깥을 누르거나 Esc를 누르면 닫는다.
@@ -55,19 +57,34 @@ export function PcAccountActions() {
               <ul key={index} className="border-t border-[#ddd] py-2">
                 {group.map((link) => (
                   <li key={link.label}>
-                    <Link
-                      href={link.href}
-                      onClick={close}
-                      className="block px-4 py-2.5 text-base text-[#333] hover:bg-ivory"
-                    >
-                      {link.label}
-                    </Link>
+                    {link.action === "inquiry" ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close();
+                          setInquiryOpen(true);
+                        }}
+                        className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory"
+                      >
+                        {link.label}
+                      </button>
+                    ) : (
+                      <Link
+                        href={link.href}
+                        onClick={close}
+                        className="block px-4 py-2.5 text-base text-[#333] hover:bg-ivory"
+                      >
+                        {link.label}
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>
             ))}
           </div>
         )}
+        {/* 메뉴가 닫혀도 문의 창은 남아 있도록 메뉴 바깥에 둔다. */}
+        <InquiryDialog open={inquiryOpen} onOpenChange={setInquiryOpen} />
       </div>
 
       <Link

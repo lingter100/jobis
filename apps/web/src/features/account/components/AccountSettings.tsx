@@ -5,6 +5,7 @@ import { CircleAlert } from "lucide-react";
 
 import { MOCK_SIGNED_IN_USER } from "@/components/layout/account";
 import { ROUTES } from "@/constants/routes";
+import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
 const CARD =
   "w-full max-w-[600px] rounded-lg border border-[#ddd] bg-white px-5 py-8 shadow-sm md:px-8 md:py-10";
@@ -90,9 +91,13 @@ export function AccountSettings() {
         <p className="mt-2 flex items-center gap-1 rounded bg-[#fff4f0] px-3 py-2 text-xs text-[#555]">
           <CircleAlert aria-hidden className="size-4 text-[#e5484d]" />
           탈퇴 메일을 받지 못했나요?
-          <a href={ROUTES.comingSoon} className="ml-1.5 text-[#777] underline">
-            문의하기
-          </a>
+          <InquiryDialog
+            trigger={
+              <button type="button" className="ml-1.5 text-[#777] underline">
+                문의하기
+              </button>
+            }
+          />
         </p>
         <button
           type="button"

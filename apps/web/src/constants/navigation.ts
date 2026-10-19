@@ -19,6 +19,8 @@ import { ROUTES } from "@/constants/routes";
 export type NavLink = {
   label: string;
   href: string;
+  /** 페이지 이동 대신 실행할 동작 (예: 문의 창 열기). 있으면 href는 쓰지 않는다. */
+  action?: "inquiry";
 };
 
 export type NavSubItem = NavLink & {
@@ -195,7 +197,7 @@ export const FOOTER_POLICY_LINKS: NavLink[] = [
   { label: "개인정보처리방침", href: ROUTES.comingSoon },
   { label: "커뮤니티운영정책", href: ROUTES.comingSoon },
   { label: "FAQ", href: ROUTES.comingSoon },
-  { label: "문의", href: ROUTES.comingSoon },
+  { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
 ];
 
 /** 모바일 푸터 링크 (참고 사이트 모바일 구성) */
@@ -207,7 +209,7 @@ export const MOBILE_FOOTER_LINKS: NavLink[] = [
 ];
 
 export const MOBILE_FOOTER_ACTIONS: NavLink[] = [
-  { label: "문의하기", href: ROUTES.comingSoon },
+  { label: "문의하기", href: ROUTES.comingSoon, action: "inquiry" },
   { label: "제휴·광고", href: ROUTES.comingSoon },
 ];
 
@@ -219,7 +221,8 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "내 계정", href: ROUTES.account },
     { label: "이력 · 관심기업 관리", href: ROUTES.accountCareer },
-    { label: "로그아웃", href: ROUTES.comingSoon },
+    // 로그인 기능 연동 전까지는 홈으로 이동만 한다.
+    { label: "로그아웃", href: ROUTES.home },
   ],
   [
     { label: "이용약관", href: ROUTES.comingSoon },
@@ -227,7 +230,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
   ],
   [
     { label: "FAQ", href: ROUTES.comingSoon },
-    { label: "문의", href: ROUTES.comingSoon },
+    { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
     { label: "제휴 제안", href: ROUTES.comingSoon },
   ],
 ];

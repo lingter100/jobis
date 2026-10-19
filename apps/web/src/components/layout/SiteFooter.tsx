@@ -1,7 +1,9 @@
 import Link from "next/link";
 
 import { Container } from "@/components/common/Container";
+import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 import {
+  type NavLink,
   FOOTER_LINK_GROUPS,
   FOOTER_POLICY_LINKS,
   MOBILE_FOOTER_ACTIONS,
@@ -40,9 +42,7 @@ function PcFooter() {
       <ul className="mt-[75px] flex flex-wrap items-center gap-x-5 gap-y-2">
         {FOOTER_POLICY_LINKS.map((link) => (
           <li key={link.label}>
-            <Link href={link.href} className="text-base text-[#555]">
-              {link.label}
-            </Link>
+            <FooterLink link={link} className="text-base text-[#555]" />
           </li>
         ))}
       </ul>
@@ -66,26 +66,42 @@ function MobileFooter() {
 
       <div className="mt-6 flex gap-2">
         {MOBILE_FOOTER_ACTIONS.map((link) => (
-          <Link
+          <FooterLink
             key={link.label}
-            href={link.href}
+            link={link}
             className="flex h-9 flex-1 items-center justify-center rounded-md border border-[#ddd] bg-white text-[13px] text-[#555]"
-          >
-            {link.label}
-          </Link>
+          />
         ))}
       </div>
 
       <ul className="mt-6 flex flex-wrap gap-x-3 gap-y-1">
         {FOOTER_POLICY_LINKS.map((link) => (
           <li key={link.label}>
-            <Link href={link.href} className="text-xs text-[#999]">
-              {link.label}
-            </Link>
+            <FooterLink link={link} className="text-xs text-[#999]" />
           </li>
         ))}
       </ul>
       <p className="mt-4 text-xs text-[#999]">잡이스</p>
     </div>
+  );
+}
+
+/** 일반 링크, 또는 문의처럼 창을 여는 항목 */
+function FooterLink({ link, className }: { link: NavLink; className: string }) {
+  if (link.action === "inquiry") {
+    return (
+      <InquiryDialog
+        trigger={
+          <button type="button" className={className}>
+            {link.label}
+          </button>
+        }
+      />
+    );
+  }
+  return (
+    <Link href={link.href} className={className}>
+      {link.label}
+    </Link>
   );
 }
