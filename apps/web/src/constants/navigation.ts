@@ -107,7 +107,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "기업추천",
         description: "학교·전공별 추천 기업",
-        href: ROUTES.comingSoon,
+        href: ROUTES.recommendCompany,
         icon: ThumbsUp,
       },
     ],
