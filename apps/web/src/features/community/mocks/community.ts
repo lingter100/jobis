@@ -1,3 +1,5 @@
+import { MOCK_SIGNED_IN_USER } from "@/components/layout/account";
+
 /**
  * 커뮤니티 화면 확인용 더미 데이터 (가상 사용자·가상 글). API 연동 시 제거한다.
  */
@@ -23,7 +25,7 @@ export type CommunityPost = {
   viewCount: number;
 };
 
-export const MOCK_COMMUNITY_NICKNAME = "승자 도롱뇽";
+export const MOCK_COMMUNITY_NICKNAME = MOCK_SIGNED_IN_USER.nickname;
 
 export const MOCK_PERSONAS: CommunityPersona[] = [
   { id: "p1", name: "한빛전자 합격요정", companyName: "한빛전자" },
