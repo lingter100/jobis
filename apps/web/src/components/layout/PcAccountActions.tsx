@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CircleUserRound, MessageSquareMore } from "lucide-react";
+import { CircleUserRound, MessageSquareMore } from "lucide-react";
 
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
 import { ROUTES } from "@/constants/routes";
+import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
 /** PC 헤더 오른쪽 (로그인 상태): 프로필 메뉴 · 알림 · 채팅 */
@@ -87,14 +88,7 @@ export function PcAccountActions() {
         <InquiryDialog open={inquiryOpen} onOpenChange={setInquiryOpen} />
       </div>
 
-      <Link
-        href={ROUTES.comingSoon}
-        aria-label="알림"
-        className="relative flex size-8 items-center justify-center"
-      >
-        <Bell aria-hidden className="size-6 text-[#777]" strokeWidth={1.75} />
-        <span aria-hidden className="absolute top-0.5 right-1 size-2 rounded-full bg-primary" />
-      </Link>
+      <NotificationMenu />
       <Link
         href={ROUTES.comingSoon}
         aria-label="채팅"
