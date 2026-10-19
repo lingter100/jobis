@@ -139,7 +139,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
   },
   {
     label: "커뮤니티",
-    href: ROUTES.comingSoon,
+    href: ROUTES.community,
   },
 ];
 
@@ -147,7 +147,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
 export const MOBILE_HEADER_LINKS: NavLink[] = [
   { label: "채용달력", href: ROUTES.calendar },
   { label: "채용공고", href: ROUTES.jobs },
-  { label: "커뮤니티", href: ROUTES.comingSoon },
+  { label: "커뮤니티", href: ROUTES.community },
 ];
 
 /** 모바일 전체 메뉴(☰) 목록 */
@@ -161,7 +161,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
   { label: "직무교육관", href: ROUTES.trainings },
   { label: "합격코치", href: ROUTES.passCoaches },
-  { label: "커뮤니티", href: ROUTES.comingSoon },
+  { label: "커뮤니티", href: ROUTES.community },
 ];
 
 export type FooterLinkGroup = {
