@@ -16,7 +16,7 @@ export default function RoadmapPage() {
     <div className="relative isolate flex-1 overflow-hidden">
       <div
         aria-hidden
-        className="absolute inset-x-0 top-0 -z-10 h-[360px] rounded-b-2xl bg-gradient-to-r from-[#fbf3e3] to-[#eef6e6] md:h-[285px]"
+        className="absolute inset-x-0 top-0 -z-10 h-[470px] rounded-b-2xl bg-gradient-to-r from-[#fbf3e3] to-[#eef6e6] md:h-[285px]"
       />
       <div className="mx-auto max-w-[912px] px-4 pt-10">
         <section className="mb-6">

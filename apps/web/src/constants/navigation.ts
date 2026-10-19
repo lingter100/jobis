@@ -96,12 +96,12 @@ export const PC_NAV_MENUS: NavMenu[] = [
   },
   {
     label: "기업정보",
-    href: ROUTES.comingSoon,
+    href: ROUTES.companies,
     items: [
       {
         label: "기업정보",
         description: "기업별 공고·연봉·스펙·합격후기",
-        href: ROUTES.comingSoon,
+        href: ROUTES.companies,
         icon: Building2,
       },
       {
@@ -156,7 +156,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "채용달력", href: ROUTES.calendar },
   { label: "채용공고", href: ROUTES.jobs },
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
-  { label: "기업정보", href: ROUTES.comingSoon },
+  { label: "기업정보", href: ROUTES.companies },
   { label: "채팅", href: ROUTES.comingSoon },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
   { label: "직무교육관", href: ROUTES.trainings },

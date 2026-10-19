@@ -11,6 +11,7 @@ export const ROUTES = {
   autoApply: "/auto-apply",
   careerProfile: "/career-profile",
   roadmap: "/roadmap",
+  companies: "/companies",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;
