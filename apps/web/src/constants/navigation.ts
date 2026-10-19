@@ -196,7 +196,7 @@ export const FOOTER_POLICY_LINKS: NavLink[] = [
   { label: "이용약관", href: ROUTES.comingSoon },
   { label: "개인정보처리방침", href: ROUTES.comingSoon },
   { label: "커뮤니티운영정책", href: ROUTES.comingSoon },
-  { label: "FAQ", href: ROUTES.comingSoon },
+  { label: "FAQ", href: ROUTES.faq },
   { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
 ];
 
@@ -229,7 +229,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
     { label: "개인정보처리방침", href: ROUTES.comingSoon },
   ],
   [
-    { label: "FAQ", href: ROUTES.comingSoon },
+    { label: "FAQ", href: ROUTES.faq },
     { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
     { label: "제휴 제안", href: ROUTES.comingSoon },
   ],
