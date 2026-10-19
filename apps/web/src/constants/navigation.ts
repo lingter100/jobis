@@ -59,7 +59,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "직무 교육공고",
         description: "실무 중심 교육으로 스펙쌓기",
-        href: ROUTES.comingSoon,
+        href: ROUTES.trainings,
         icon: Monitor,
       },
     ],
@@ -159,7 +159,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "기업정보", href: ROUTES.comingSoon },
   { label: "채팅", href: ROUTES.comingSoon },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
-  { label: "직무교육관", href: ROUTES.comingSoon },
+  { label: "직무교육관", href: ROUTES.trainings },
   { label: "합격코치", href: ROUTES.comingSoon },
   { label: "커뮤니티", href: ROUTES.comingSoon },
 ];
