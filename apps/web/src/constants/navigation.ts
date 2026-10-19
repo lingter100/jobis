@@ -83,7 +83,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "3분 경력기술서",
         description: "AI가 도와주는 쉬운 이직준비",
-        href: ROUTES.comingSoon,
+        href: ROUTES.careerProfile,
         icon: UserRound,
       },
       {
