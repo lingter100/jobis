@@ -72,6 +72,17 @@
   /* 레이아웃 폭: PC 본문 1200, 목록·상세 본문 1040 (참고 사이트 실측값) */
   --container-page: 1200px;
   --container-content: 1040px;
+
+  /* 로고·후기 띠가 옆으로 흐르는 효과. 목록을 두 번 이어 붙여 -50%까지 이동한다. */
+  --animate-marquee: marquee 40s linear infinite;
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
 }
 
 @layer base {

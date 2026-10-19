@@ -132,7 +132,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "합격코치",
         description: "합격을 위한 최상위 1% 컨설팅",
-        href: ROUTES.comingSoon,
+        href: ROUTES.passCoaches,
         icon: Award,
       },
     ],
@@ -160,7 +160,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "채팅", href: ROUTES.comingSoon },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
   { label: "직무교육관", href: ROUTES.trainings },
-  { label: "합격코치", href: ROUTES.comingSoon },
+  { label: "합격코치", href: ROUTES.passCoaches },
   { label: "커뮤니티", href: ROUTES.comingSoon },
 ];
 
