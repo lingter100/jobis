@@ -218,7 +218,7 @@ export const MOBILE_FOOTER_ACTIONS: NavLink[] = [
 export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "내 계정", href: ROUTES.account },
-    { label: "이력 · 관심기업 관리", href: ROUTES.comingSoon },
+    { label: "이력 · 관심기업 관리", href: ROUTES.accountCareer },
     { label: "로그아웃", href: ROUTES.comingSoon },
   ],
   [

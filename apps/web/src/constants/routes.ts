@@ -17,6 +17,7 @@ export const ROUTES = {
   passCoaches: "/pass-coaches",
   community: "/community",
   account: "/account",
+  accountCareer: "/account/career",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;
