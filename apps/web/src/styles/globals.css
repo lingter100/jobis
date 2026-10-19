@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
+/*
+ * 디자인 토큰
+ * 팔레트: https://colorhunt.co/palette/464b71118ab27cd5c7f2f2ed
+ * shadcn/ui 컴포넌트가 쓰는 변수 이름(--primary 등)에 팔레트를 연결한다.
+ */
+:root {
+  /* 팔레트 원색 */
+  --navy: #464b71;
+  --blue: #118ab2;
+  --mint: #7cd5c7;
+  --ivory: #f2f2ed;
+
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #1a1d24;
+  --card: #ffffff;
+  --card-foreground: #1a1d24;
+  --popover: #ffffff;
+  --popover-foreground: #1a1d24;
+  --primary: var(--blue);
+  --primary-foreground: #ffffff;
+  --secondary: var(--ivory);
+  --secondary-foreground: var(--navy);
+  --muted: var(--ivory);
+  --muted-foreground: #74778a;
+  --accent: #e7f4f8;
+  --accent-foreground: var(--navy);
+  --destructive: #e5484d;
+  --border: #e4e4df;
+  --input: #dcdcd6;
+  --ring: var(--blue);
+}
+
+@theme inline {
+  --color-navy: var(--navy);
+  --color-blue: var(--blue);
+  --color-mint: var(--mint);
+  --color-ivory: var(--ivory);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-sans:
+    "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui,
+    "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+
+  /* 레이아웃 폭: PC 본문 1200, 목록·상세 본문 1040 (참고 사이트 실측값) */
+  --container-page: 1200px;
+  --container-content: 1040px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+}
