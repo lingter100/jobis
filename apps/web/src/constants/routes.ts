@@ -1,0 +1,10 @@
+/** 화면 경로. 링크·메뉴는 문자열 대신 이 상수를 사용한다. */
+export const ROUTES = {
+  home: "/",
+  jobs: "/jobs",
+  jobDetail: (jobId: string) => `/jobs/${jobId}`,
+  coverLetters: "/cover-letters",
+  coverLetterNew: "/cover-letters/new",
+  /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
+  comingSoon: "/coming-soon",
+} as const;
