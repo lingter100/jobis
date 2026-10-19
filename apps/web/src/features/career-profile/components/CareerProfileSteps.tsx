@@ -24,8 +24,8 @@ export function CareerProfileSteps() {
           <span className="h-2 rounded bg-[#eee]" />
           <span className="h-2 w-4/5 rounded bg-[#eee]" />
           <span className="flex items-center gap-1 rounded bg-accent px-2 py-1 text-[11px] text-primary">
-            <Bot aria-hidden className="size-3.5" />
-            직무 전문성이 강조된 자기소개가 완성됐어요.
+            <Bot aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">직무 전문성이 강조된 자기소개가 완성됐어요.</span>
           </span>
         </span>
       </StepCard>

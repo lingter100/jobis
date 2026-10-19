@@ -10,6 +10,7 @@ export const ROUTES = {
   coverLetterNew: "/cover-letters/new",
   autoApply: "/auto-apply",
   careerProfile: "/career-profile",
+  roadmap: "/roadmap",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;

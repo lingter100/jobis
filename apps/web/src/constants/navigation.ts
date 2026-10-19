@@ -89,7 +89,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "취준 성장 로드맵",
         description: "체계적인 단계별 취준 가이드",
-        href: ROUTES.comingSoon,
+        href: ROUTES.roadmap,
         icon: MapIcon,
       },
     ],
