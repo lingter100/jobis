@@ -24,7 +24,7 @@ type QuickMenuItem = {
 };
 
 const QUICK_MENU_ITEMS: QuickMenuItem[] = [
-  { label: "채용달력", href: ROUTES.comingSoon, icon: CalendarDays, mobile: true },
+  { label: "채용달력", href: ROUTES.calendar, icon: CalendarDays, mobile: true },
   { label: "채용공고", href: ROUTES.jobs, icon: Newspaper, mobile: true },
   { label: "채용큐레이션", href: ROUTES.comingSoon, icon: FolderOpen },
   { label: "대외활동·공모전", href: ROUTES.comingSoon, icon: Trophy, badge: "N" },

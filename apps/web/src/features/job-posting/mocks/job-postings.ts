@@ -97,6 +97,7 @@ export const MOCK_JOB_POSTINGS: JobPosting[] = [
     companyType: "중견기업",
     title: "백엔드·프론트엔드 개발자 경력 수시채용",
     employmentTypes: ["경력"],
+    isRolling: true,
     positions: [
       {
         id: "1003-1",

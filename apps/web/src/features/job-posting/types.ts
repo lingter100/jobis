@@ -28,6 +28,8 @@ export type JobPosting = {
   title: string;
   employmentTypes: EmploymentType[];
   positions: JobPosition[];
+  /** 수시채용 여부 (채용달력에서 시작일에 "수"로 표시) */
+  isRolling?: boolean;
   /** ISO 8601 */
   startAt: string;
   /** ISO 8601 */

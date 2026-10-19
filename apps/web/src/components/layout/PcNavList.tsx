@@ -24,17 +24,18 @@ export function PcNavList() {
   );
 }
 
-/** 현재 경로가 메뉴의 첫 경로 구간과 같으면 활성으로 본다. */
-function isMenuActive(href: string, pathname: string) {
-  if (href === ROUTES.comingSoon || href === ROUTES.home) return false;
-  const section = href.split("/")[1];
-  return pathname.split("/")[1] === section;
+/** 현재 경로의 첫 구간이 메뉴(또는 하위 항목) 경로의 첫 구간과 같으면 활성으로 본다. */
+function isMenuActive(menu: NavMenu, pathname: string) {
+  const current = pathname.split("/")[1];
+  return [menu.href, ...(menu.items ?? []).map((item) => item.href)]
+    .filter((href) => href !== ROUTES.comingSoon && href !== ROUTES.home)
+    .some((href) => href.split("/")[1] === current);
 }
 
 function PcNavItem({ menu }: { menu: NavMenu }) {
   const pathname = usePathname();
   const hasItems = Boolean(menu.items?.length);
-  const isActive = isMenuActive(menu.href, pathname);
+  const isActive = isMenuActive(menu, pathname);
 
   return (
     <li className="group relative flex h-full items-center">

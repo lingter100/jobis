@@ -1,6 +1,7 @@
 /** 화면 경로. 링크·메뉴는 문자열 대신 이 상수를 사용한다. */
 export const ROUTES = {
   home: "/",
+  calendar: "/calendar",
   jobs: "/jobs",
   jobDetail: (jobId: string) => `/jobs/${jobId}`,
   coverLetters: "/cover-letters",

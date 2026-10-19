@@ -2,12 +2,14 @@ import Link from "next/link";
 
 import { Container } from "@/components/common/Container";
 import { ROUTES } from "@/constants/routes";
-import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
+import {
+  CompanyInfoContent,
+  JobDescriptionContent,
+} from "@/features/job-posting/components/JobPostingInfo";
 import { JobPositionList } from "@/features/job-posting/components/JobPositionList";
 import { JobPostingSummary } from "@/features/job-posting/components/JobPostingSummary";
 import { MiniCalendar } from "@/features/job-posting/components/MiniCalendar";
 import type { JobPosting } from "@/features/job-posting/types";
-import { formatDateTime } from "@/lib/date";
 
 const DETAIL_TABS = [
   { id: "cover-letter", label: "자기소개서" },
@@ -55,7 +57,7 @@ export function JobPostingDetail({ posting }: { posting: JobPosting }) {
           <aside className="sticky top-[110px] hidden w-[110px] shrink-0 flex-col gap-2 lg:flex">
             <MiniCalendar date={posting.endAt} highlight={[posting.startAt, posting.endAt]} />
             <Link
-              href={ROUTES.comingSoon}
+              href={ROUTES.calendar}
               className="flex h-9 items-center justify-center rounded-md bg-primary text-xs font-semibold text-white"
             >
               채용달력에서 보기
@@ -72,48 +74,16 @@ export function JobPostingDetail({ posting }: { posting: JobPosting }) {
 
             <section
               id="description"
-              aria-labelledby="description-heading"
               className="scroll-mt-[110px] rounded-lg bg-white p-4 md:px-8 md:py-6"
             >
-              <h2 id="description-heading" className="text-lg font-bold text-[#333]">
-                상세 요강
-              </h2>
-              <dl className="mt-4 grid grid-cols-[80px_1fr] gap-y-2 text-sm">
-                <dt className="text-[#999]">접수기간</dt>
-                <dd className="text-[#333]">
-                  {formatDateTime(posting.startAt)} ~ {formatDateTime(posting.endAt)}
-                </dd>
-                <dt className="text-[#999]">모집직무</dt>
-                <dd className="text-[#333]">
-                  {posting.positions.map((position) => position.name).join(", ")}
-                </dd>
-                <dt className="text-[#999]">채용형태</dt>
-                <dd className="text-[#333]">{posting.employmentTypes.join(", ")}</dd>
-              </dl>
-              {/* 공고 원문(이미지·본문) 자리 */}
-              <div
-                aria-hidden
-                className="mt-6 flex h-[320px] items-center justify-center rounded-md bg-ivory text-sm text-[#999]"
-              >
-                공고 원문
-              </div>
+              <JobDescriptionContent posting={posting} />
             </section>
 
             <section
               id="company"
-              aria-labelledby="company-heading"
               className="scroll-mt-[110px] rounded-lg bg-white p-4 md:px-8 md:py-6"
             >
-              <h2 id="company-heading" className="text-lg font-bold text-[#333]">
-                기업 정보
-              </h2>
-              <div className="mt-4 flex items-center gap-3 rounded-md border border-[#eee] p-4">
-                <CompanyLogo companyName={posting.companyName} className="size-12 text-xl" />
-                <div>
-                  <p className="font-semibold text-[#333]">{posting.companyName}</p>
-                  <p className="text-sm text-[#999]">{posting.companyType}</p>
-                </div>
-              </div>
+              <CompanyInfoContent posting={posting} />
             </section>
           </div>
 

@@ -41,7 +41,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "채용달력",
         description: "대기업·공기업·우수기업 채용공고",
-        href: ROUTES.comingSoon,
+        href: ROUTES.calendar,
         icon: CalendarCheck,
       },
       {
@@ -145,7 +145,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
 
 /** 모바일 헤더에 바로 보이는 링크 */
 export const MOBILE_HEADER_LINKS: NavLink[] = [
-  { label: "채용달력", href: ROUTES.comingSoon },
+  { label: "채용달력", href: ROUTES.calendar },
   { label: "채용공고", href: ROUTES.jobs },
   { label: "커뮤니티", href: ROUTES.comingSoon },
 ];
@@ -153,7 +153,7 @@ export const MOBILE_HEADER_LINKS: NavLink[] = [
 /** 모바일 전체 메뉴(☰) 목록 */
 export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "홈", href: ROUTES.home },
-  { label: "채용달력", href: ROUTES.comingSoon },
+  { label: "채용달력", href: ROUTES.calendar },
   { label: "채용공고", href: ROUTES.jobs },
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
   { label: "기업정보", href: ROUTES.comingSoon },
