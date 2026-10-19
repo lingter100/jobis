@@ -5,6 +5,7 @@ export const ROUTES = {
   jobDetail: (jobId: string) => `/jobs/${jobId}`,
   coverLetters: "/cover-letters",
   coverLetterNew: "/cover-letters/new",
+  autoApply: "/auto-apply",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;

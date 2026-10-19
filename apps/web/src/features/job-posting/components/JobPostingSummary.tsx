@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { ChevronRight, Share2, Star } from "lucide-react";
+import { ChevronRight, Send, Share2, Star } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import type { JobPosting } from "@/features/job-posting/types";
 
-/** 공고 상세 상단: 기업명 → 공고명 → 조회 지표 → 채용 사이트·공유·즐겨찾기 */
+/** 공고 상세 상단: 기업명 → 공고명 → 조회 지표 → 채용 사이트·공유·즐겨찾기·자동 지원 */
 export function JobPostingSummary({ posting }: { posting: JobPosting }) {
   return (
     <section aria-label="공고 요약" className="pt-6 pb-8">
@@ -36,7 +36,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
         </div>
       </dl>
 
-      <div className="mt-4 grid grid-cols-3 gap-2 md:gap-4">
+      <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-4">
         <a
           href={posting.applyUrl}
           target="_blank"
@@ -59,6 +59,13 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           <Star aria-hidden className="size-4" />
           <span className="hidden md:inline">공고</span> 즐겨찾기
         </button>
+        <Link
+          href={`${ROUTES.autoApply}?jobId=${posting.id}`}
+          className="flex h-10 items-center justify-center gap-1 rounded-md bg-primary text-sm font-semibold text-white"
+        >
+          <Send aria-hidden className="size-4" />
+          자동 지원
+        </Link>
       </div>
     </section>
   );

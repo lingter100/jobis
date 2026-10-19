@@ -7,6 +7,7 @@ import {
   Map as MapIcon,
   Monitor,
   Search,
+  Send,
   Sprout,
   ThumbsUp,
   UserRound,
@@ -72,6 +73,12 @@ export const PC_NAV_MENUS: NavMenu[] = [
         description: "자소서 작성·보관·지원 관리",
         href: ROUTES.coverLetterNew,
         icon: FileText,
+      },
+      {
+        label: "지원서 자동 입력",
+        description: "작성한 자소서로 지원서 자동 입력",
+        href: ROUTES.autoApply,
+        icon: Send,
       },
       {
         label: "3분 경력기술서",
@@ -148,6 +155,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "홈", href: ROUTES.home },
   { label: "채용달력", href: ROUTES.comingSoon },
   { label: "채용공고", href: ROUTES.jobs },
+  { label: "지원서 자동 입력", href: ROUTES.autoApply },
   { label: "기업정보", href: ROUTES.comingSoon },
   { label: "채팅", href: ROUTES.comingSoon },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },

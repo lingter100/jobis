@@ -12,7 +12,7 @@ export function AccountSummary({ onNavigate }: { onNavigate?: () => void }) {
       <p className="text-[15px] text-[#777]">{MOCK_SIGNED_IN_USER.signUpMethod}</p>
 
       <Link
-        href={ROUTES.comingSoon}
+        href={ROUTES.coverLetters}
         onClick={onNavigate}
         className="mt-4 flex gap-3 rounded-xl border border-[#eee] bg-white px-4 py-3"
       >
