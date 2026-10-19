@@ -4,6 +4,7 @@ export const ROUTES = {
   calendar: "/calendar",
   jobs: "/jobs",
   jobDetail: (jobId: string) => `/jobs/${jobId}`,
+  interns: "/interns",
   coverLetters: "/cover-letters",
   coverLetterNew: "/cover-letters/new",
   autoApply: "/auto-apply",

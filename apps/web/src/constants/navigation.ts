@@ -53,7 +53,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "인턴 채용공고",
         description: "내게 맞는 맞춤형 인턴십 기회 찾기",
-        href: ROUTES.comingSoon,
+        href: ROUTES.interns,
         icon: Sprout,
       },
       {

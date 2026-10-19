@@ -123,6 +123,87 @@ export const MOCK_JOB_POSTINGS: JobPosting[] = [
   },
 ];
 
+/** 인턴 채용공고 화면 확인용 더미 데이터 (가상 기업). API 연동 시 제거한다. */
+export const MOCK_INTERN_POSTINGS: JobPosting[] = [
+  {
+    id: "2001",
+    companyName: "다온커머스",
+    companyType: "중견기업",
+    title: "2026년 하반기 채용연계형 인턴십",
+    employmentTypes: ["인턴"],
+    positions: [
+      {
+        id: "2001-1",
+        name: "MD(상품기획)",
+        category: "무역·유통",
+        employmentType: "인턴",
+        questions: [
+          {
+            id: "q1",
+            question:
+              "다온커머스 인턴십에 지원한 동기와 인턴 기간 동안 이루고 싶은 목표를 작성해 주세요.",
+            maxLength: 600,
+          },
+        ],
+      },
+      {
+        id: "2001-2",
+        name: "데이터 분석",
+        category: "IT·인터넷",
+        employmentType: "인턴",
+        questions: [
+          {
+            id: "q1",
+            question: "데이터를 활용해 문제를 해결한 경험을 작성해 주세요.",
+            maxLength: 800,
+          },
+        ],
+      },
+    ],
+    startAt: "2026-10-13T00:00:00Z",
+    endAt: "2026-10-23T14:59:00Z",
+    writerCount: 312,
+    viewCount: 36737,
+    bookmarkCount: 1204,
+    homepageVisitCount: 233,
+    applyUrl: "https://example.com/apply/2001",
+    tags: ["대학생 인턴", "채용 연계형", "영어성적 필요 없음", "인적성/필기 시험 없음"],
+  },
+  {
+    id: "2002",
+    companyName: "새봄에너지",
+    companyType: "공기업",
+    title: "2026년 하반기 청년인턴(체험형) 채용",
+    employmentTypes: ["인턴"],
+    positions: [
+      {
+        id: "2002-1",
+        name: "사무행정",
+        category: "경영·사무",
+        employmentType: "인턴",
+        questions: [
+          {
+            id: "q1",
+            question: "새봄에너지 청년인턴에 지원한 동기를 작성해 주세요.",
+            maxLength: 500,
+          },
+        ],
+      },
+    ],
+    startAt: "2026-10-16T00:00:00Z",
+    endAt: "2026-10-28T08:00:00Z",
+    writerCount: 158,
+    viewCount: 12450,
+    bookmarkCount: 410,
+    homepageVisitCount: 96,
+    applyUrl: "https://example.com/apply/2002",
+    tags: ["무스펙 인턴", "청년인턴", "학점 조건 필요 없음"],
+  },
+];
+
+/** 상세 화면에서 찾을 수 있는 모든 더미 공고 */
+export const ALL_MOCK_JOB_POSTINGS = [...MOCK_JOB_POSTINGS, ...MOCK_INTERN_POSTINGS];
+
 export function findMockJobPosting(jobId: string) {
-  return MOCK_JOB_POSTINGS.find((posting) => posting.id === jobId);
+  return ALL_MOCK_JOB_POSTINGS.find((posting) => posting.id === jobId);
 }

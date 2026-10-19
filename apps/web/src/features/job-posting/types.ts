@@ -41,4 +41,6 @@ export type JobPosting = {
   homepageVisitCount: number;
   /** 지원 사이트 주소 */
   applyUrl: string;
+  /** 공고 특징 (예: 채용 연계형, 영어성적 필요 없음) */
+  tags?: string[];
 };
