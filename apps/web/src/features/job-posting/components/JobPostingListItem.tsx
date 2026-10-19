@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays } from "lucide-react";
+import { Building2, CalendarDays, UserRound } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
@@ -44,8 +44,14 @@ export function JobPostingListItem({ posting }: JobPostingListItemProps) {
       </div>
 
       <div className="hidden w-[136px] shrink-0 flex-col gap-1 text-xs text-[#333] md:flex">
-        <span>{posting.companyType}</span>
-        <span>{posting.employmentTypes.join(", ")}</span>
+        <span className="flex items-center gap-1.5">
+          <Building2 aria-hidden className="size-4 text-[#bbb]" />
+          {posting.companyType}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <UserRound aria-hidden className="size-4 text-[#bbb]" />
+          {posting.employmentTypes.join(", ")}
+        </span>
       </div>
       <p className="hidden w-[133px] shrink-0 pr-6 text-right text-sm text-[#555] md:block">
         {formatDeadline(posting.endAt)}
