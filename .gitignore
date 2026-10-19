@@ -1,0 +1,8 @@
+# Local generation, rendering, and verification files
+/.codex-build/
+**/node_modules/
+
+# Temporary editor and Office files
+~$*
+*.tmp
+*.temp
