@@ -29,6 +29,43 @@
 
 웹사이트에서 공고 검색·분석과 자소서 작성·관리 기능을 먼저 개발합니다. 이후 데스크톱 앱에 사용자 PC의 파일·브라우저 조작 기능을 추가해 지원서 자동 입력·첨부·제출까지 연결합니다. 지원 자동화는 필수 범위이며, 데스크톱 패키징과 별도로 구현·검증합니다.
 
+## 저장소 구조
+
+```text
+apps/
+  web/          웹·데스크톱 공통 화면 (Next.js 추천)
+  desktop/      데스크톱 셸 + PC 자동화 연동 (Tauri/Electron, 후속)
+services/
+  api/          비즈니스 API (Spring Boot 추천)
+  ai/           AI 처리·공고 수집 (FastAPI 추천)
+infra/          로컬 개발 환경, 배포 설정
+docs/           기획 · conventions/ 컨벤션 · adr/ 결정 기록
+.githooks/      커밋·브랜치 규칙 검사 hook
+AGENTS.md       AI 도구 공통 작업 지침 (CLAUDE.md가 불러옴)
+```
+
+구조 결정 배경은 [ADR-0001](docs/adr/0001-monorepo-structure.md)에 있습니다.
+
+## 개발 환경 준비
+
+clone 후 **1회** 실행합니다. (Windows는 Git Bash)
+
+```bash
+sh scripts/setup-hooks.sh                 # 커밋 메시지·브랜치 규칙 hook 활성화
+cp .env.example .env                      # 로컬 환경 변수
+docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # PostgreSQL·Redis
+```
+
+## 협업 규칙
+
+| 문서 | 내용 |
+| --- | --- |
+| [Git 워크플로](docs/conventions/git-workflow.md) | Git Flow 브랜치 전략, MR 규칙, 버전 |
+| [커밋 컨벤션](docs/conventions/commit-convention.md) | `type(scope): 제목` 형식 |
+| [코드 스타일](docs/conventions/code-style.md) | 언어별 포맷터·네이밍 |
+| [ADR](docs/adr/README.md) | 기술 결정 기록 |
+| [AI 작업 지침](AGENTS.md) | Claude Code·Codex 공통 규칙 |
+
 ## 문서
 
 | 문서 | 내용 |

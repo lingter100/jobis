@@ -1,0 +1,87 @@
+# AI 에이전트 작업 지침
+
+이 저장소에서 작업하는 모든 AI 코딩 도구(Claude Code, Codex 등)가 따르는 규칙입니다. 사람도 같은 규칙을 따릅니다.
+`CLAUDE.md`는 이 파일을 불러오기만 하므로, **규칙 변경은 이 파일에서만** 합니다.
+
+## 프로젝트
+
+채용공고 수집·분석 → 자소서 작성·관리 → 지원서 자동 입력·제출까지 연결하는 AI 자소서 서비스. 웹을 먼저 개발하고, 웹 화면을 재사용해 데스크톱 앱으로 패키징합니다.
+기획: `docs/project-overview.md` · 기술 후보: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
+
+## 디렉터리
+
+| 경로 | 내용 | 커밋 scope |
+| --- | --- | --- |
+| `apps/web` | 웹·데스크톱 공통 화면 | `web` |
+| `apps/desktop` | 데스크톱 셸, PC 자동화 연동 | `desktop` |
+| `services/api` | 비즈니스 API | `api` |
+| `services/ai` | AI 처리, 공고 수집 | `ai` |
+| `infra/` | 로컬 개발 환경, 배포 | `infra` |
+| 루트 설정, `.githooks`, AI 지침, `docs/conventions`, `docs/adr` | 저장소 공통 | `repo` |
+| `docs/` 기획 문서, 발표·제출 자료 | 기획 | `project` |
+
+`apps/web`은 데스크톱 정적 패키징을 위해 SSR·Server Actions·요청 기반 Route Handlers를 쓰지 않습니다. 서버 처리는 `services/*` API로 둡니다.
+
+## 브랜치 (Git Flow)
+
+상세: `docs/conventions/git-workflow.md`
+
+- `master`, `develop`에 **직접 커밋·푸시 금지.** 작업 시작 시 현재 브랜치가 둘 중 하나면 먼저 작업 브랜치를 만듭니다.
+- 새 작업 브랜치는 최신 `develop`에서 분기합니다. (`hotfix/*`만 `master`에서 분기)
+- 이름: `feature/<설명>`, `feature/S15P31B103-<번호>-<설명>`, `bugfix/...`, `release/vX.Y.Z`, `hotfix/vX.Y.Z` — 설명은 영어 소문자 kebab-case
+- 사용자가 Jira 이슈 번호를 알려주면 브랜치 이름과 커밋 footer에 넣습니다.
+
+## 커밋
+
+상세: `docs/conventions/commit-convention.md` (`commit-msg` hook이 형식을 검사합니다)
+
+```
+<type>(<scope>): <한국어 명사형 제목>
+
+<본문: 무엇을, 왜 — 필요할 때만>
+
+Refs: S15P31B103-<번호>   ← Jira 이슈가 있을 때
+```
+
+- type: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
+- scope: `web` `desktop` `api` `ai` `infra` `repo` `project` 중 **하나** (필수)
+- 제목은 `~ 구현/추가/수정/제거/개선/반영`처럼 명사형으로 끝내고 마침표 없이 50자 이내
+- **영역(scope)이 다른 변경은 커밋을 나눕니다.** 리팩터링과 기능 추가도 나눕니다.
+- 커밋 전 `git diff --staged`로 실제 변경을 확인하고, 그 내용 기준으로 type·scope·제목을 정합니다.
+- `.env`, API 키, 인증서 등 비밀 정보는 절대 스테이징하지 않습니다. `git add -A` 대신 파일을 지정해 추가합니다.
+- hook을 우회(`--no-verify`)하지 않습니다. 실패하면 메시지를 고칩니다.
+- 사용자가 요청하지 않으면 push하지 않습니다.
+
+## Merge Request
+
+- MR 제목 = 커밋 컨벤션 형식 (squash merge 시 최종 커밋 메시지가 됩니다)
+- 대상: `feature/*`·`bugfix/*` → `develop`, `release/*`·`hotfix/*` → `master`
+- 본문은 `.gitlab/merge_request_templates/Default.md` 형식으로 작성합니다.
+
+## ADR (결정 기록) — 자동으로 남기기
+
+되돌리기 어려운 기술 결정이 **이번 작업에서 확정되면**, 사용자가 따로 요청하지 않아도 ADR을 작성합니다.
+
+**작성해야 하는 경우**
+- 프레임워크·라이브러리·DB·외부 서비스(AI 제공자, 결제, 인프라)를 새로 도입·교체·제거
+- 모듈 경계, 디렉터리 구조, 서비스 간 통신 방식, 인증 방식 결정
+- API 공통 규칙(에러 형식, 버저닝, 인증 헤더), DB 스키마 설계 원칙
+- 여러 선택지를 비교한 끝에 하나를 고른 경우 (대화에서 비교·결정이 오갔다면 그 내용을 기록)
+- `docs/tech-stack.md`의 "미정" 항목이 확정되는 경우
+
+**작성하지 않는 경우:** 버그 수정, 단순 기능 구현, 리팩터링, 의존성 패치 버전 업데이트 등 쉽게 되돌릴 수 있는 변경
+
+**절차**
+1. `sh scripts/new-adr.sh "<한국어 제목>" <kebab-slug>`로 파일 생성 (번호·날짜·목록 자동 처리)
+2. 배경 / 검토한 선택지 / 결정 / 결과를 채웁니다. 대화에서 나온 근거를 그대로 반영하고, 확인하지 않은 내용은 추측으로 채우지 않습니다.
+3. 상태: 사용자가 결정을 명시적으로 확정했으면 `승인`, 아니면 `제안`. `docs/adr/README.md` 목록의 상태도 맞춥니다.
+4. 기존 결정을 뒤집는 경우 기존 ADR은 수정하지 않고, 상태만 `대체됨 (ADR-NNNN)`으로 바꿉니다.
+5. 관련 문서(`docs/tech-stack.md` 등)의 "미정" 표기를 갱신합니다.
+6. 코드 변경과 별도 커밋: `docs(repo): ADR-NNNN <제목> 기록`
+7. 결정이 애매하면 ADR을 쓰기 전에 사용자에게 결정 여부를 확인합니다.
+
+## 작업 원칙
+
+- 새 환경 변수는 `.env.example`에 함께 추가합니다.
+- 코드 스타일: `docs/conventions/code-style.md`
+- 문서·주석·커밋 메시지는 한국어, 코드 식별자는 영어로 씁니다.

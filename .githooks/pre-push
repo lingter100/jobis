@@ -1,0 +1,49 @@
+#!/bin/sh
+# 브랜치 이름 검사, master·develop 직접 푸시 차단 — 규칙: docs/conventions/git-workflow.md
+# 최초 develop 생성 등 예외 상황: ALLOW_PROTECTED_PUSH=1 git push ...
+
+zero=0000000000000000000000000000000000000000
+branch_pattern='^(feature|bugfix)/[a-z0-9][a-z0-9.-]*$|^(feature|bugfix)/S15P31B103-[0-9]+(-[a-z0-9.-]+)?$|^(release|hotfix)/v[0-9]+\.[0-9]+\.[0-9]+$'
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # 브랜치 삭제 푸시와 태그는 검사하지 않음
+  [ "$local_sha" = "$zero" ] && continue
+  case "$remote_ref" in
+    refs/heads/*) ;;
+    *) continue ;;
+  esac
+
+  branch=${remote_ref#refs/heads/}
+
+  case "$branch" in
+    master|develop)
+      if [ "$ALLOW_PROTECTED_PUSH" = "1" ]; then
+        continue
+      fi
+      cat >&2 <<EOF
+
+[pre-push] '$branch'에 직접 푸시할 수 없습니다. 작업 브랜치를 푸시하고 MR로 병합해 주세요.
+
+EOF
+      exit 1
+      ;;
+  esac
+
+  if ! printf '%s\n' "$branch" | grep -Eq "$branch_pattern"; then
+    cat >&2 <<EOF
+
+[pre-push] 브랜치 이름 형식이 올바르지 않습니다: $branch
+
+  feature/<짧은-설명>                 예) feature/local-infra
+  feature/S15P31B103-<번호>-<설명>    예) feature/S15P31B103-42-job-crawler
+  bugfix/...                          (feature와 동일)
+  release/vX.Y.Z, hotfix/vX.Y.Z
+
+  이름 변경:  git branch -m <새-이름>
+
+EOF
+    exit 1
+  fi
+done
+
+exit 0
