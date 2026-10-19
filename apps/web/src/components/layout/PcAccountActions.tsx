@@ -6,7 +6,7 @@ import { CircleUserRound, MessageSquareMore } from "lucide-react";
 
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
-import { ROUTES } from "@/constants/routes";
+import { toggleChatPanel } from "@/features/chat/chat-panel-store";
 import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
@@ -89,13 +89,14 @@ export function PcAccountActions() {
       </div>
 
       <NotificationMenu />
-      <Link
-        href={ROUTES.comingSoon}
+      <button
+        type="button"
         aria-label="채팅"
+        onClick={toggleChatPanel}
         className="flex size-8 items-center justify-center"
       >
         <MessageSquareMore aria-hidden className="size-6 text-[#777]" strokeWidth={1.75} />
-      </Link>
+      </button>
     </div>
   );
 }

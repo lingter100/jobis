@@ -20,7 +20,7 @@ export type NavLink = {
   label: string;
   href: string;
   /** 페이지 이동 대신 실행할 동작 (예: 문의 창 열기). 있으면 href는 쓰지 않는다. */
-  action?: "inquiry";
+  action?: "inquiry" | "chat";
 };
 
 export type NavSubItem = NavLink & {
@@ -159,7 +159,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "채용공고", href: ROUTES.jobs },
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
   { label: "기업정보", href: ROUTES.companies },
-  { label: "채팅", href: ROUTES.comingSoon },
+  { label: "채팅", href: ROUTES.comingSoon, action: "chat" },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
   { label: "직무교육관", href: ROUTES.trainings },
   { label: "합격코치", href: ROUTES.passCoaches },
