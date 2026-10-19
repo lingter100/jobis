@@ -1,0 +1,38 @@
+import Image from "next/image";
+import Link from "next/link";
+
+import { MobileHeaderLinks } from "@/components/layout/MobileHeaderLinks";
+import { MobileMenuSheet } from "@/components/layout/MobileMenuSheet";
+import { ROUTES } from "@/constants/routes";
+import { cn } from "@/lib/utils";
+
+type MobileHeaderProps = {
+  className?: string;
+};
+
+export function MobileHeader({ className }: MobileHeaderProps) {
+  return (
+    <header
+      className={cn(
+        "sticky top-0 z-40 flex h-[52px] items-center border-b border-[#ddd] bg-white px-2",
+        className,
+      )}
+    >
+      <Link href={ROUTES.home} aria-label="잡이스 홈" className="shrink-0">
+        <Image src="/brand/jobis-icon.png" alt="Jobis" width={32} height={32} priority />
+      </Link>
+
+      <MobileHeaderLinks />
+
+      <div className="ml-auto flex items-center gap-2">
+        <Link
+          href={ROUTES.comingSoon}
+          className="rounded-[4px] border border-primary/30 bg-accent px-2 py-[7px] text-xs leading-[18px] text-primary"
+        >
+          앱 다운로드
+        </Link>
+        <MobileMenuSheet />
+      </div>
+    </header>
+  );
+}

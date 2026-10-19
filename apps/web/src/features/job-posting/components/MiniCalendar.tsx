@@ -1,0 +1,54 @@
+import { cn } from "@/lib/utils";
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+type MiniCalendarProps = {
+  /** 표시할 달의 아무 날짜 (ISO 8601) */
+  date: string;
+  /** 강조할 날짜 (ISO 8601) */
+  highlight?: string[];
+};
+
+/** 공고 상세 왼쪽의 작은 달력. 채용달력 화면이 생기기 전까지 표시만 한다. */
+export function MiniCalendar({ date, highlight = [] }: MiniCalendarProps) {
+  const base = new Date(date);
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth();
+  const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const lastDate = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const highlighted = new Set(
+    highlight
+      .map((iso) => new Date(iso))
+      .filter((d) => d.getUTCFullYear() === year && d.getUTCMonth() === month)
+      .map((d) => d.getUTCDate()),
+  );
+
+  const cells: (number | null)[] = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: lastDate }, (_, i) => i + 1),
+  ];
+
+  return (
+    <div className="rounded-md border border-[#ddd] bg-white p-2 text-center">
+      <p className="text-xs font-semibold text-[#333]">
+        {year}.{String(month + 1).padStart(2, "0")}
+      </p>
+      <div className="mt-2 grid grid-cols-7 gap-y-1 text-[9px] text-[#999]">
+        {WEEKDAYS.map((day) => (
+          <span key={day}>{day}</span>
+        ))}
+        {cells.map((day, index) => (
+          <span
+            key={index}
+            className={cn(
+              "text-[#555]",
+              day !== null && highlighted.has(day) && "rounded-sm bg-primary font-bold text-white",
+            )}
+          >
+            {day ?? ""}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,216 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  Download,
+  FilePlus2,
+  FolderOpen,
+  List,
+  Minus,
+  Plus,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
+
+import { ROUTES } from "@/constants/routes";
+import type { CoverLetterItem } from "@/features/cover-letter/types";
+import { findMockJobPosting } from "@/features/job-posting/mocks/job-postings";
+import { cn } from "@/lib/utils";
+
+const DEFAULT_MAX_LENGTH = 1000;
+
+function createEmptyItem(index: number): CoverLetterItem {
+  return { id: `new-${index}`, question: "", answer: "", maxLength: DEFAULT_MAX_LENGTH };
+}
+
+/** 공고 상세에서 넘어온 경우(?jobId=&positionId=) 그 직무의 문항으로 시작한다. */
+function useInitialDraft() {
+  const searchParams = useSearchParams();
+  const posting = findMockJobPosting(searchParams.get("jobId") ?? "");
+  const position = posting?.positions.find((p) => p.id === searchParams.get("positionId"));
+
+  if (!posting || !position) {
+    return { title: "새 자기소개서", items: [createEmptyItem(0)] };
+  }
+  return {
+    title: `${posting.companyName} ${position.name}`,
+    items: position.questions.map((q) => ({
+      id: q.id,
+      question: q.question,
+      answer: "",
+      maxLength: q.maxLength,
+    })),
+  };
+}
+
+/** 자소서 편집기: 상단 도구 모음 + 문항 번호 탭 + 질문·답변 입력 + 글자 수 */
+export function CoverLetterEditor() {
+  const initial = useInitialDraft();
+  const [items, setItems] = useState<CoverLetterItem[]>(initial.items);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const active = items[activeIndex];
+
+  const updateActive = (patch: Partial<CoverLetterItem>) =>
+    setItems((prev) => prev.map((item, i) => (i === activeIndex ? { ...item, ...patch } : item)));
+
+  const addItem = () => {
+    setItems((prev) => [...prev, createEmptyItem(prev.length)]);
+    setActiveIndex(items.length);
+  };
+
+  const removeActive = () => {
+    if (items.length === 1) return;
+    setItems((prev) => prev.filter((_, i) => i !== activeIndex));
+    setActiveIndex(Math.max(0, activeIndex - 1));
+  };
+
+  return (
+    <div className="flex flex-1 flex-col bg-[#f1f1f1]">
+      {/* 도구 모음 */}
+      <div className="flex h-[60px] items-center gap-2 border-b border-[#ddd] bg-white px-2 md:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+          <div className="flex shrink-0">
+            <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
+            <ToolButton icon={FolderOpen} label="불러오기" />
+            <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
+            <ToolButton icon={Download} label="내보내기" />
+          </div>
+          <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
+          <button
+            type="button"
+            className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary"
+          >
+            <Sparkles aria-hidden className="size-3.5" />
+            AI 초안 생성
+          </button>
+        </div>
+        <button
+          type="button"
+          className="h-10 shrink-0 rounded-md bg-primary px-5 text-sm font-semibold text-white md:w-[120px]"
+        >
+          저장하기
+        </button>
+      </div>
+
+      {/* 편집 영역 */}
+      <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
+        <div className="flex w-full max-w-[740px] flex-col gap-2 md:flex-row md:items-start">
+          {/* 문항 번호 탭: PC는 세로, 모바일은 가로 */}
+          <div className="flex shrink-0 gap-1 md:mt-[34px] md:flex-col">
+            {items.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={`${index + 1}번 문항`}
+                aria-pressed={index === activeIndex}
+                onClick={() => setActiveIndex(index)}
+                className={cn(
+                  "size-8 rounded-sm bg-[#999] text-sm font-semibold text-white",
+                  index === activeIndex && "bg-primary",
+                )}
+              >
+                {index + 1}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-label="문항 추가"
+              onClick={addItem}
+              className="flex size-8 items-center justify-center rounded-sm bg-[#999] text-white"
+            >
+              <Plus aria-hidden className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="현재 문항 삭제"
+              onClick={removeActive}
+              disabled={items.length === 1}
+              className="flex size-8 items-center justify-center rounded-sm bg-[#999] text-white disabled:opacity-40"
+            >
+              <Minus aria-hidden className="size-4" />
+            </button>
+          </div>
+
+          <div className="flex min-h-[600px] flex-1 flex-col">
+            <div className="flex items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
+              <span className="text-sm font-semibold text-primary">{initial.title}</span>
+              <Link
+                href={ROUTES.jobs}
+                className="rounded-sm border border-[#ddd] px-1 text-[11px] text-[#999]"
+              >
+                변경
+              </Link>
+            </div>
+
+            <div className="flex flex-1 flex-col rounded-tr-md rounded-b-md bg-white px-4 pt-4 pb-3 shadow-sm md:px-6">
+              <textarea
+                aria-label="질문"
+                value={active.question}
+                onChange={(event) => updateActive({ question: event.target.value })}
+                placeholder="질문을 입력하세요."
+                rows={3}
+                className="resize-none border-b border-[#ddd] pb-3 text-[15px] leading-6 font-semibold text-[#333] outline-none placeholder:font-normal placeholder:text-[#bbb]"
+              />
+              <textarea
+                aria-label="답변"
+                value={active.answer}
+                onChange={(event) => updateActive({ answer: event.target.value })}
+                placeholder="답변을 입력하세요"
+                className="mt-4 flex-1 resize-none text-[15px] leading-7 text-[#333] outline-none placeholder:text-[#bbb]"
+              />
+              <CharacterCount length={active.answer.length} maxLength={active.maxLength} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToolButton({
+  icon: Icon,
+  label,
+  href,
+}: {
+  icon: LucideIcon;
+  label: string;
+  href?: string;
+}) {
+  const content = (
+    <>
+      <Icon aria-hidden className="size-5 text-[#777]" />
+      <span className="text-[11px] text-[#777]">{label}</span>
+    </>
+  );
+  const className = "flex w-16 flex-col items-center gap-0.5 py-1";
+
+  return href ? (
+    <Link href={href} className={className}>
+      {content}
+    </Link>
+  ) : (
+    <button type="button" className={className}>
+      {content}
+    </button>
+  );
+}
+
+function CharacterCount({ length, maxLength }: { length: number; maxLength: number }) {
+  const ratio = Math.min(1, length / maxLength);
+  return (
+    <div className="mt-3 flex items-center gap-4 border-t border-[#eee] pt-3">
+      <p className="shrink-0 text-sm text-[#555]">
+        <strong className={cn("text-[#333]", length > maxLength && "text-destructive")}>
+          {length.toLocaleString()}
+        </strong>{" "}
+        / {maxLength.toLocaleString()}{" "}
+        <span className="text-xs text-[#999]">( 글자 수, 공백 포함 )</span>
+      </p>
+      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#eee]">
+        <span className="block h-full bg-primary" style={{ width: `${ratio * 100}%` }} />
+      </span>
+    </div>
+  );
+}

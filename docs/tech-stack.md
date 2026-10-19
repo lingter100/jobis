@@ -1,13 +1,13 @@
 # 기술 스택
 
-초기 메모에 제시된 분야별 추천 기술과 용도에 이후 정정 사항을 반영한 문서입니다. 웹사이트를 먼저 개발하고 화면 코드를 재사용해 데스크톱 앱으로 패키징하는 순서로 변경했으며, 아래 개별 기술의 최종 선택과 조합은 아직 미정입니다.
+초기 메모에 제시된 분야별 추천 기술과 용도에 이후 정정 사항을 반영한 문서입니다. 웹사이트를 먼저 개발하고 화면 코드를 재사용해 데스크톱 앱으로 패키징하는 순서로 변경했습니다. 프론트엔드와 UI는 [ADR-0002](adr/0002-web-frontend-stack.md)에서 확정했고, 나머지 개별 기술의 최종 선택과 조합은 아직 미정입니다.
 
 ## 추천 기술
 
 | 분야 | 추천 기술 | 용도 |
 | --- | --- | --- |
-| 프론트엔드 | Next.js + TypeScript | 웹·데스크톱 공통 화면: 채용공고 검색, 대시보드, 자소서 편집 |
-| UI | Tailwind CSS + shadcn/ui | 반응형 UI |
+| 프론트엔드 | Next.js + TypeScript (확정, [ADR-0002](adr/0002-web-frontend-stack.md)) | 웹·데스크톱 공통 화면: 채용공고 검색, 대시보드, 자소서 편집 |
+| UI | Tailwind CSS + shadcn/ui (확정, [ADR-0002](adr/0002-web-frontend-stack.md)) | 반응형 UI |
 | 백엔드 | Java 21 + Spring Boot | 웹·데스크톱 공통 API: 회원, 공고, 자소서, 결제 등 핵심 비즈니스 |
 | AI 서버 | Python + FastAPI | 웹·데스크톱 공통 AI 처리: 공고 분석, 자소서 생성 및 평가 |
 | AI 모델 | OpenAI API / Claude API | 공고 구조화, 자기소개서 분석 및 작성 |
@@ -40,7 +40,7 @@
 ## 선택이 필요한 항목
 
 - 데스크톱 프레임워크: Tauri 또는 Electron
-- 데스크톱 화면 패키징 방식과 Next.js 서버 기능 사용 범위
+- 데스크톱 화면 패키징 방식 (Next.js는 서버 기능 없이 정적 export로 빌드하기로 확정, [ADR-0002](adr/0002-web-frontend-stack.md))
 - PC 자동화 모듈의 실행·배포 방식
 - AI 모델 제공자 및 모델 구성: OpenAI API / Claude API 추천안과 계정 활용 방식 검토
 - 검색 기술: PostgreSQL FTS / OpenSearch
