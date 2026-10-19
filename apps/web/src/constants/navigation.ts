@@ -126,7 +126,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "1:1 현직자 과외",
         description: "대기업 취업도 커스터마이징!",
-        href: ROUTES.comingSoon,
+        href: ROUTES.tutor,
         icon: UserRound,
       },
       {

@@ -13,6 +13,7 @@ export const ROUTES = {
   roadmap: "/roadmap",
   companies: "/companies",
   recommendCompany: "/recommend-company",
+  tutor: "/tutor",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;
