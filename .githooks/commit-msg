@@ -1,0 +1,42 @@
+#!/bin/sh
+# 커밋 메시지 형식 검사 — 규칙: docs/conventions/commit-convention.md
+
+msg_file="$1"
+# 주석(#)과 빈 줄을 제외한 첫 줄이 제목
+subject=$(grep -v '^#' "$msg_file" | sed '/^[[:space:]]*$/d' | head -n 1)
+
+# git이 자동 생성하는 메시지는 통과
+case "$subject" in
+  "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+scopes='web|desktop|api|ai|infra|repo|project'
+pattern="^($types)\(($scopes)\)!?: [^ ].*[^.]$"
+
+if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
+  cat >&2 <<EOF
+
+[commit-msg] 커밋 메시지 형식이 올바르지 않습니다.
+
+  입력: $subject
+
+  형식: <type>(<scope>): <한국어 명사형 제목, 마침표 없음>
+  type : ${types}
+  scope: ${scopes}
+  예시 : feat(api): 회원 가입 API 구현
+
+  자세한 규칙: docs/conventions/commit-convention.md
+
+EOF
+  exit 1
+fi
+
+# 제목 다음 줄은 비어 있어야 함
+second=$(grep -v '^#' "$msg_file" | sed -n '2p')
+if [ -n "$second" ]; then
+  echo "[commit-msg] 제목과 본문 사이에 빈 줄을 넣어 주세요." >&2
+  exit 1
+fi
+
+exit 0

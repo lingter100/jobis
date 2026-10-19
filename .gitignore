@@ -1,8 +1,65 @@
-# Local generation, rendering, and verification files
-/.codex-build/
-**/node_modules/
+# ===== 환경 변수·비밀 정보 =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
 
-# Temporary editor and Office files
+# ===== OS =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== IDE·에디터 =====
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+
+# ===== AI 도구 개인 설정 (팀 공용 설정은 커밋) =====
+.claude/settings.local.json
+CLAUDE.local.md
+
+# ===== Node / Next.js (apps/web, apps/desktop) =====
+node_modules/
+.next/
+out/
+dist/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+
+# ===== Java / Gradle (services/api) =====
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+*.log
+hs_err_pid*
+
+# ===== Python (services/ai) =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ===== Desktop (Tauri / Electron) =====
+src-tauri/target/
+release/
+
+# ===== 로컬 생성·임시 파일 =====
+/.codex-build/
 ~$*
 *.tmp
 *.temp
