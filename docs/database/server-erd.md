@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0005](../adr/0005-mysql-database.md), [요구사항 명세서 v0.5](../requirements.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.5](../requirements.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 

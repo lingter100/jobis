@@ -1,6 +1,6 @@
 # 데이터베이스
 
-Jobis의 데이터는 **서버 공통 DB(MySQL)** 와 **사용자 PC의 개인 DB(SQLite)** 로 나뉩니다. 저장 위치의 근거는 [ADR-0003](../adr/0003-initial-implementation-baseline.md), [ADR-0005](../adr/0005-mysql-database.md), [요구사항 명세서 v0.5](../requirements.md) 3.3장입니다.
+Jobis의 데이터는 **서버 공통 DB(MySQL)** 와 **사용자 PC의 개인 DB(SQLite)** 로 나뉩니다. 저장 위치의 근거는 [ADR-0003](../adr/0003-initial-implementation-baseline.md), [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.5](../requirements.md) 3.3장입니다.
 
 ## 문서 구성
 

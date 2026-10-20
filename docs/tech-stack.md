@@ -18,7 +18,7 @@
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | 공고·문항·경험 매칭·작성·첨삭·양식 해석. GPU는 승인 후 미배정이며 특정 모델 ID는 실제 할당 자원에서 비교 후 고정 |
 | 수집 | Python Playwright + BeautifulSoup | 공개 출처 자동 발견·읽기·구조화·갱신. 수집 사이트와 지원 사이트를 구분 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
-| 공통 DB | 별도 제공 DB 서버(Azure Database for MySQL, [ADR-0005](adr/0005-mysql-database.md)) | 공개 공고·수집 이력·최소 계정·문의. 버전은 확인 전 (확인 필요). 개인 원본 저장소로 사용하지 않음 |
+| 공통 DB | 별도 제공 DB 서버(Azure Database for MySQL, [ADR-0006](adr/0006-mysql-database.md)) | 공개 공고·수집 이력·최소 계정·문의. 버전은 확인 전 (확인 필요). 개인 원본 저장소로 사용하지 않음 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
 | 로그인 | Google OIDC 1종 + Spring Security 서버 인증 | 시스템 브라우저·PKCE, 제공자 토큰 검증 후 Jobis 세션. 자체 비밀번호·전화 인증 비필수 |
 | 개발·배포 | Docker Compose, GitLab CI + Docker | EC2 배정 전 로컬 연결·검사, 이후 허용된 CPU 서버 배포. 실제 Runner·접근 권한 확인 필요 |
