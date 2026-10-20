@@ -17,4 +17,4 @@
 | [0002](0002-web-frontend-stack.md) | 웹 프론트엔드 기술 스택 | 승인 |
 | [0003](0003-initial-implementation-baseline.md) | 초기 데스크톱과 서버 구현 기준 | 승인 (인프라는 ADR-0004로 대체) |
 | [0004](0004-ssafy-provided-infrastructure.md) | SSAFY 제공 서버 사용과 추가 지출 제한 | 승인 |
-| [0005](0003-mysql-database.md) | 데이터베이스로 MySQL 선택 | 승인 |
+| [0005](0005-mysql-database.md) | 데이터베이스로 MySQL 선택 | 승인 |

@@ -8,26 +8,6 @@
 
 | 분야 | 선택 | 용도·경계 |
 | --- | --- | --- |
-| 프론트엔드 | Next.js + TypeScript (확정, [ADR-0002](adr/0002-web-frontend-stack.md)) | 웹·데스크톱 공통 화면: 채용공고 검색, 대시보드, 자소서 편집 |
-| UI | Tailwind CSS + shadcn/ui (확정, [ADR-0002](adr/0002-web-frontend-stack.md)) | 반응형 UI |
-| 백엔드 | Java 21 + Spring Boot | 웹·데스크톱 공통 API: 회원, 공고, 자소서, 결제 등 핵심 비즈니스 |
-| AI 서버 | Python + FastAPI | 웹·데스크톱 공통 AI 처리: 공고 분석, 자소서 생성 및 평가 |
-| AI 모델 | OpenAI API / Claude API | 공고 구조화, 자기소개서 분석 및 작성 |
-| AI 워크플로 | LangGraph | 여러 AI 작업의 순서·상태 관리 |
-| 수집·브라우저 자동화 | Playwright + BeautifulSoup | 공고 수집·파싱, Playwright를 활용한 지원 사이트 자동 입력·첨부·제출 |
-| 문서 분석 | PyMuPDF + Vision LLM | PDF·이미지 채용공고 분석 |
-| DB | PostgreSQL | 회원, 공고, 자소서, 지원 현황 |
-| DB (AI 제외) | MySQL (확정, [ADR-0003](adr/0003-mysql-database.md)) | AI를 제외한 서비스 데이터. AI 데이터 저장소는 (논의 필요) |
-| 벡터 검색 | pgvector | 사용자 경험과 공고의 의미 기반 매칭 |
-| 캐시·작업 큐 | Redis + Celery | 공고 수집, AI 분석 비동기 처리 |
-| 검색 | PostgreSQL FTS / OpenSearch | 공고 검색 및 필터링 |
-| 인증 | Spring Security + OAuth2 | 로그인과 계정 관리 |
-| 결제 | Toss Payments | 컨설팅 및 AI 서비스 결제 |
-| 파일 저장소 | AWS S3 | 이력서, 자소서 첨부 파일 |
-| 인프라 | AWS ECS/Fargate + RDS | 서비스 배포 및 운영 |
-| CI/CD | GitHub Actions + Docker | 자동 테스트 및 배포 |
-| 모니터링 | Prometheus + Grafana | 시스템 상태 및 성능 모니터링 |
-| 데스크톱 앱 | Tauri 또는 Electron | 웹 화면 재사용·패키징, PC 파일·브라우저 조작 모듈 연결 |
 | 화면 | Next.js + TypeScript, 정적 export | 기존 웹 화면을 앱에 재사용. SSR·Server Actions·요청 기반 Route Handlers 제외 |
 | UI | Tailwind CSS + shadcn/ui | 현재 와이어프레임·컴포넌트 유지 |
 | 데스크톱 | Electron + TypeScript, Windows 11 x64 | 로컬 화면 패키징·IPC·파일·자동화 실행 관리 |
@@ -38,8 +18,8 @@
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | 공고·문항·경험 매칭·작성·첨삭·양식 해석. GPU는 승인 후 미배정이며 특정 모델 ID는 실제 할당 자원에서 비교 후 고정 |
 | 수집 | Python Playwright + BeautifulSoup | 공개 출처 자동 발견·읽기·구조화·갱신. 수집 사이트와 지원 사이트를 구분 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
-| 공통 DB | 별도 제공 DB 서버, 개발 기준 PostgreSQL | 공개 공고·수집 이력·최소 계정·문의. 서버는 제공받았으나 엔진·버전·설치 권한은 확인 전. 개인 원본 저장소로 사용하지 않음 |
-| 공고 검색 | PostgreSQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
+| 공통 DB | 별도 제공 DB 서버(Azure Database for MySQL, [ADR-0005](adr/0005-mysql-database.md)) | 공개 공고·수집 이력·최소 계정·문의. 버전은 확인 전 (확인 필요). 개인 원본 저장소로 사용하지 않음 |
+| 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
 | 로그인 | Google OIDC 1종 + Spring Security 서버 인증 | 시스템 브라우저·PKCE, 제공자 토큰 검증 후 Jobis 세션. 자체 비밀번호·전화 인증 비필수 |
 | 개발·배포 | Docker Compose, GitLab CI + Docker | EC2 배정 전 로컬 연결·검사, 이후 허용된 CPU 서버 배포. 실제 Runner·접근 권한 확인 필요 |
 | CPU/GPU/DB 인프라 | 제공 예정 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집 / 모델 추론·학습 / 공통 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
@@ -56,7 +36,7 @@
 | --- | --- | --- |
 | SSAFY 공용 GPU 서버 | 사용 승인, 아직 미배정 | 팀별 GPU/VRAM 할당·공유 방식·운영 시간·스토리지·컨테이너/포트 권한. 특정 GPU나 서버 전체 자원 사용을 가정하지 않음 |
 | EC2 | 사용자가 제공 예정으로 알고 있음. 실제 배정은 확인 전 | 제공 여부·CPU/RAM·디스크·접근·네트워크·사용 기간 |
-| 별도 DB 서버 | 제공받음. 엔진·사양·접속은 이 문서에서 확인 전 | PostgreSQL 사용 가능 여부, 실제 엔진/버전·권한·용량·TLS·백업·사용 기간 |
+| 별도 DB 서버 | 제공받음. Azure Database for MySQL 확인, 버전 (확인 필요) | PostgreSQL 사용 가능 여부, 실제 엔진/버전·권한·용량·TLS·백업·사용 기간 |
 
 EC2는 API·수집·인증과 모델 요청 제어, DB 서버는 공통 데이터 저장, GPU 서버는 모델 실행을 맡는다. 제공 DB가 PostgreSQL을 지원하지 않으면 개발자가 호환성·이전 영향을 확인해 변경 ADR을 남긴다. 별도 유료 DB를 구매하거나 EC2에 운영 DB를 중복 배치하는 방식으로 우회하지 않는다. 로컬 개발용 DB는 유지한다.
 
