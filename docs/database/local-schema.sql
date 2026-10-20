@@ -133,3 +133,72 @@ CREATE TABLE interest_company (
   company_id    INTEGER,                                    -- 서버 company.id (FK 없음). 서버 기업과 연결되면 채움
   created_at    TEXT NOT NULL
 );
+
+
+-- =====================================================================
+-- ② 경험·파일
+-- WF-DATA-02~04·07, 구현 기준 2.2
+-- =====================================================================
+
+-- 첨부 파일. 사용자가 고른 파일을 앱 관리 폴더에 사본으로 저장하고 사본을 사용한다.
+-- 원본이 이동·삭제돼도 사본으로 계속 동작하며, original_path는 안내용이다 (WF-DATA-04).
+-- 교체하면 이 행이 새 사본을 가리킨다. 제출에 사용한 파일은 ④ 지원 도메인의 제출 기록이 별도 사본과 해시로 보관하므로
+-- 교체해도 제출 당시 파일은 남는다 (WF-TRACK-02).
+-- 자동 읽기(추출) 대상은 PDF·PNG·JPEG, 파일당 10MiB, PDF 20페이지까지다 (구현 기준 2.2).
+-- 지원 사이트에 첨부할 수 있는 형식·크기는 사이트마다 다르며 V-01에서 정한다.
+CREATE TABLE attachment_file (
+  id             TEXT PRIMARY KEY,                          -- UUID
+  file_type      TEXT NOT NULL CHECK (file_type IN ('RESUME', 'PORTFOLIO', 'PROOF', 'OTHER')),
+                                                            -- 이력서 | 포트폴리오 | 증빙 | 기타
+  display_name   TEXT NOT NULL,                             -- 화면에 보여줄 이름 (기본값: 원본 파일명)
+  original_path  TEXT,                                      -- 사용자가 고른 원본 위치. 안내용
+  stored_path    TEXT NOT NULL,                             -- 앱 관리 폴더의 사본 경로
+  mime_type      TEXT NOT NULL,                             -- 예: application/pdf, image/png
+  size_bytes     INTEGER NOT NULL,
+  content_hash   TEXT NOT NULL,                             -- 사본 내용의 SHA-256. 경로가 같아도 내용이 바뀌었는지 판단한다 (WF-AUTO-14)
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+  deleted_at     TEXT                                       -- 휴지통 이동 시각. 7일 후 사본과 함께 영구 삭제
+);
+
+-- 파일에서 이력·경험을 추출한 결과 (2단계). 사용자가 확인하기 전까지 여기에만 둔다.
+-- 사용자가 확인하면 experience·이력 테이블에 반영하며, 기존 이력을 자동으로 덮어쓰지 않는다 (WF-DATA-07).
+CREATE TABLE file_extraction (
+  id             TEXT PRIMARY KEY,                          -- UUID
+  file_id        TEXT NOT NULL REFERENCES attachment_file (id),
+  status         TEXT NOT NULL CHECK (status IN ('PENDING', 'DONE', 'FAILED', 'UNSUPPORTED')),
+                                                            -- 처리 중 | 추출 완료(확인 대기) | 실패 | 지원하지 않는 형식·한도 초과
+  result_json    TEXT,                                      -- 추출 결과(JSON). 원문 근거와 불명확 항목을 함께 담는다
+  error_message  TEXT,                                      -- 실패 사유
+  confirmed_at   TEXT,                                      -- 사용자가 확인·반영한 시각. NULL이면 미확인
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+
+-- 경험. 프로젝트·활동의 역할·행동·성과를 기록하고 여러 자소서·지원에 재사용한다 (WF-DATA-02·03).
+-- 모르는 사실은 비워 두며 AI가 채워 넣지 않는다 (구현 기준 2.2).
+CREATE TABLE experience (
+  id              TEXT PRIMARY KEY,                         -- UUID
+  title           TEXT NOT NULL,                            -- 경험 제목
+  start_ym        TEXT,                                     -- 시작 연월 (YYYY-MM-01)
+  end_ym          TEXT,                                     -- 종료 연월 (YYYY-MM-01). NULL이면 진행 중 또는 미입력
+  role            TEXT,                                     -- 맡은 역할
+  action          TEXT,                                     -- 한 일·행동
+  result          TEXT,                                     -- 성과
+  source          TEXT NOT NULL CHECK (source IN ('MANUAL', 'EXTRACTED')),
+                                                            -- 직접 입력 | 파일 추출 후 사용자 확인
+  source_file_id  TEXT REFERENCES attachment_file (id),     -- source가 EXTRACTED면 추출한 파일
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  deleted_at      TEXT,                                     -- 휴지통 이동 시각. 7일 후 영구 삭제
+  CHECK ((source = 'MANUAL' AND source_file_id IS NULL) OR (source = 'EXTRACTED' AND source_file_id IS NOT NULL)),
+  CHECK (end_ym IS NULL OR start_ym IS NULL OR end_ym >= start_ym)
+);
+
+-- 경험에 사용한 기술. 검색과 2단계 경험 매칭에 사용한다.
+CREATE TABLE experience_skill (
+  experience_id  TEXT NOT NULL REFERENCES experience (id),
+  name           TEXT NOT NULL,                             -- 기술명. 예: Java, Spring Boot
+  created_at     TEXT NOT NULL,
+  PRIMARY KEY (experience_id, name)
+);

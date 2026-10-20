@@ -85,3 +85,56 @@ erDiagram
 | 미입력 | 값이 없으면 자동 입력 때 사용자에게 묻고 추정해서 채우지 않는다 |
 | 민감 정보 | 병역·보훈·장애 여부는 저장하지 않는다 (논의 필요) |
 | 화면 변경 | 학력·경력이 여러 건이 되어, 현재 "최종학력 1건" 입력 화면은 이후 수정이 필요하다 |
+
+## ② 경험·파일
+
+```mermaid
+erDiagram
+    attachment_file ||--o{ file_extraction : "추출(2단계)"
+    attachment_file |o--o{ experience : "추출 원본"
+    experience ||--o{ experience_skill : "기술"
+
+    attachment_file {
+        TEXT id PK
+        TEXT file_type "RESUME | PORTFOLIO | PROOF | OTHER"
+        TEXT display_name
+        TEXT original_path "안내용"
+        TEXT stored_path "앱 관리 사본"
+        TEXT mime_type
+        INTEGER size_bytes
+        TEXT content_hash "SHA-256"
+        TEXT deleted_at "휴지통"
+    }
+    file_extraction {
+        TEXT id PK
+        TEXT file_id FK
+        TEXT status "PENDING | DONE | FAILED | UNSUPPORTED"
+        TEXT result_json
+        TEXT confirmed_at "NULL=미확인"
+    }
+    experience {
+        TEXT id PK
+        TEXT title
+        TEXT start_ym
+        TEXT end_ym
+        TEXT role
+        TEXT action
+        TEXT result
+        TEXT source "MANUAL | EXTRACTED"
+        TEXT source_file_id FK
+        TEXT deleted_at "휴지통"
+    }
+    experience_skill {
+        TEXT experience_id PK, FK
+        TEXT name PK
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 파일 사본 | 앱 관리 폴더의 사본을 사용한다. 원본 이동·삭제와 무관하게 동작한다 |
+| 내용 변경 감지 | `content_hash`로 판단한다. 경로가 같아도 내용이 바뀌면 이전 승인을 무효로 한다 (WF-AUTO-14) |
+| 파일 교체 | 행은 현재 파일만 가리킨다. 제출 당시 파일은 지원 도메인의 제출 기록이 따로 보관한다 |
+| 추출 | 2단계 추출 결과는 `file_extraction`에 두고, 사용자가 확인한 뒤에만 경험·이력에 반영한다. 기존 이력을 덮어쓰지 않는다 |
+| 추출 출처 | 추출로 만든 경험은 `source = EXTRACTED`와 원본 파일을 함께 기록한다 (CHECK 제약) |
+| 자동 읽기 한도 | PDF·PNG·JPEG, 파일당 10MiB, PDF 20페이지. 지원 사이트 첨부 규격은 V-01 |
