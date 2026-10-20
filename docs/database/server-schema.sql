@@ -303,3 +303,69 @@ FALSE: 운영자가 보정을 해제한 상태. 다음 수집부터 원문 값�
 
 ALTER TABLE job_posting
   ADD CONSTRAINT fk_job_posting_crawl_source FOREIGN KEY (crawl_source_id) REFERENCES crawl_source (id);
+
+
+-- =====================================================================
+-- ③ 문의
+-- =====================================================================
+
+CREATE TABLE inquiry (
+  id                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '문의 ID',
+  inquiry_no         VARCHAR(20)  NOT NULL COMMENT '접수번호. INQ-YYYYMMDD-NNNN 형식. 접수 결과로 사용자에게 보여준다 (WF-SUP-03)',
+  member_id          BIGINT       NOT NULL COMMENT '문의한 회원 ID. 회원만 문의할 수 있다. 로그인 문제(ACCOUNT) 문의는 로그인 전에 보내야 할 수 있다는 점에 유의',
+  inquiry_type       VARCHAR(30)  NOT NULL COMMENT '문의 유형. SERVICE(서비스 이용) | COVER_LETTER(자기소개서 작성·관리) | AUTO_APPLY(지원서 자동 입력) | JOB_POSTING(채용공고) | ACCOUNT(계정·로그인) | BUG_REPORT(오류 신고) | OTHER(기타)',
+  content            TEXT         NOT NULL COMMENT '문의 내용. PC 개인 자료가 자동으로 첨부되지 않는다 (명세서 3.3)',
+  reply_email        VARCHAR(255) NOT NULL COMMENT '답변 받을 이메일',
+  job_posting_id     BIGINT       NULL     COMMENT '공고 오류 신고일 때 대상 공고 ID (WF-JOB-09). 그 외에는 NULL',
+  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료)',
+  answer             TEXT         NULL     COMMENT '운영자 답변. 앱 안에서 조회한다. 문의 1건에 답변 1건',
+  answered_by        BIGINT       NULL     COMMENT '답변한 운영자 회원 ID (role = ADMIN)',
+  answered_at        DATETIME     NULL     COMMENT '답변 시각 (UTC)',
+  closed_at          DATETIME     NULL     COMMENT '종료 시각 (UTC). 보관 기간 계산의 기준',
+  privacy_agreed_at  DATETIME     NOT NULL COMMENT '문의용 개인정보 수집·이용 동의 시각 (UTC). 동의 없이 접수하지 않는다 (WF-SUP-04)',
+  created_at         DATETIME     NOT NULL COMMENT '접수 시각 (UTC)',
+  updated_at         DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inquiry_no (inquiry_no),
+  CONSTRAINT fk_inquiry_member FOREIGN KEY (member_id) REFERENCES member (id),
+  CONSTRAINT fk_inquiry_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
+  CONSTRAINT fk_inquiry_answered_by FOREIGN KEY (answered_by) REFERENCES member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='서비스 문의 (WF-SUP-02~04).
+보관: 종료(closed_at) 후 30일이 지나면 배치로 첨부 파일과 행을 실제 삭제한다. deleted_at은 두지 않는다.
+보관 기간은 기술 기본값이며 외부 공개 전 TD-03에서 확정한다 (확인 필요). 화면 안내문의 "1년"과 맞춰야 한다.';
+
+CREATE TABLE inquiry_attachment (
+  id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '문의 첨부 ID',
+  inquiry_id     BIGINT       NOT NULL COMMENT '문의 ID',
+  file_path      VARCHAR(500) NOT NULL COMMENT '서버 디스크의 저장 경로. 보관 위치는 인프라 담당과 협의 (논의 필요)',
+  original_name  VARCHAR(255) NOT NULL COMMENT '사용자가 올린 파일 이름',
+  content_type   VARCHAR(50)  NOT NULL COMMENT '파일 MIME 형식. 이미지만 허용 (예: image/png, image/jpeg). 영상은 받지 않는다',
+  size_bytes     INT          NOT NULL COMMENT '파일 크기(바이트). 5MiB(5,242,880) 이하',
+  created_at     DATETIME     NOT NULL COMMENT '업로드 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_attachment_inquiry FOREIGN KEY (inquiry_id) REFERENCES inquiry (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='문의 첨부 이미지. 문의 1건에 최대 3개, 각 5MiB 이하 (구현 기준 2.3). 사용자가 직접 선택한 파일만 받는다 (WF-SUP-04).
+화면의 "이미지·영상, 20MB" 표기는 이 기준에 맞춰 수정이 필요하다.';
+
+
+-- =====================================================================
+-- ③ AI 이용 한도
+-- =====================================================================
+
+CREATE TABLE ai_usage (
+  id             BIGINT      NOT NULL AUTO_INCREMENT COMMENT 'AI 이용량 ID',
+  member_id      BIGINT      NOT NULL COMMENT '회원 ID',
+  usage_date     DATE        NOT NULL COMMENT '집계 날짜. 날짜를 나누는 기준 시간대(UTC 또는 KST)는 (확인 필요)',
+  task_type      VARCHAR(30) NOT NULL COMMENT 'AI 작업 종류. JOB_ANALYSIS(공고 분석) | DRAFT(초안 생성) | REVISION(첨삭) | EXPERIENCE_MATCH(경험 매칭) | FORM_MAPPING(양식 매핑)',
+  request_count  INT         NOT NULL DEFAULT 0 COMMENT '해당 날짜·작업의 요청 수. 요청을 받을 때 1 증가시키고 한도와 비교한다',
+  created_at     DATETIME    NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at     DATETIME    NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_usage (member_id, usage_date, task_type),
+  CONSTRAINT fk_ai_usage_member FOREIGN KEY (member_id) REFERENCES member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='회원별 AI 요청 한도 확인용 일별 집계 (WF-APP-03, WF-AI-09).
+요청 본문·결과는 저장하지 않는다 (WF-NFR-02). 요청별 기록은 운영 로그(본문 제외)로 남긴다.
+한도 값은 테이블이 아닌 서버 설정으로 관리하며, 실제 값은 V-02 측정 후 정한다.';

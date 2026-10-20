@@ -192,3 +192,50 @@ erDiagram
 | 원문 보관 | HTML과 추출 텍스트는 DB, PDF·이미지 바이너리는 서버 디스크에 두고 경로만 저장한다. 보관 위치는 인프라 담당과 협의 (논의 필요) |
 | 보정 | `active = TRUE`인 보정 항목은 수집기가 덮어쓰지 않는다. 원문 값이 바뀌면 공고를 `NEEDS_REVIEW`로 둔다 |
 | 버전 추적 | PC 자소서는 작성에 사용한 공고 버전을 기록하고, 필요하면 `snapshot`으로 당시 문항을 다시 보여준다 |
+
+## ③ 문의·AI 이용 한도
+
+```mermaid
+erDiagram
+    member ||--o{ inquiry : "문의"
+    member |o--o{ inquiry : "답변(운영자)"
+    job_posting |o--o{ inquiry : "오류 신고"
+    inquiry ||--o{ inquiry_attachment : "첨부"
+    member ||--o{ ai_usage : "이용량"
+
+    inquiry {
+        BIGINT id PK
+        VARCHAR inquiry_no UK "INQ-YYYYMMDD-NNNN"
+        BIGINT member_id FK
+        VARCHAR inquiry_type
+        TEXT content
+        VARCHAR reply_email
+        BIGINT job_posting_id FK "오류 신고"
+        VARCHAR status "RECEIVED | IN_PROGRESS | ANSWERED | CLOSED"
+        TEXT answer
+        BIGINT answered_by FK
+        DATETIME closed_at "보관 기준"
+        DATETIME privacy_agreed_at
+    }
+    inquiry_attachment {
+        BIGINT id PK
+        BIGINT inquiry_id FK
+        VARCHAR file_path
+        VARCHAR content_type "이미지만"
+        INT size_bytes "5MiB 이하"
+    }
+    ai_usage {
+        BIGINT id PK
+        BIGINT member_id FK
+        DATE usage_date
+        VARCHAR task_type
+        INT request_count
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 문의 대상 | 회원만 문의한다. 답변은 앱 안에서 조회한다 |
+| 첨부 | 이미지만, 문의당 최대 3개, 각 5MiB 이하. 파일은 서버 디스크에 두고 경로만 저장한다 (논의 필요) |
+| 보관 | 종료 후 30일이 지나면 첨부 파일과 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
+| AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다. 날짜 기준 시간대 (확인 필요) |
