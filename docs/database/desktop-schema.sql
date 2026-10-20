@@ -319,15 +319,17 @@ CREATE TABLE cover_letter_ai_request (
 -- ④ 지원·승인·제출
 -- WF-AUTO-01~16, WF-TRACK-01·02, WF-CL-12, 명세서 3.3·6장, 구현 기준 2.3
 --
--- 상태는 세 가지로 나눈다. 실행 실패가 이미 확인한 접수 결과를 지우지 않고,
+-- 상태는 시스템 설계서 6.1의 세 축으로 나눈다. 실행 실패가 이미 확인한 접수 결과를 지우지 않고,
 -- 사용자의 수동 기록이 자동 접수 확인으로 바뀌지 않게 하기 위해서다.
---  1) 지원 처리 상태: application.process_status
---  2) 실행 상태:     application_run.status
---  3) 채용 진행 결과: application_stage_result (항상 사용자 입력)
+--  1) 실행 상태:       application_run.status (PC 작업 제어·실행기 이벤트가 갱신)
+--  2) 저장·접수 상태:  application.process_status (사이트 근거를 확인한 실행기만 갱신)
+--  3) 채용 진행 상태:  application.user_apply_status + application_stage_result (항상 사용자 입력)
 --
 -- 자소서 목록 보드(12칸)는 다음처럼 계산한다.
 --  - 지원이 없으면 "작성 중"
---  - process_status = SUBMITTED이면 "제출 완료", NOT_SUBMITTED이면 "미제출"
+--  - process_status = SUBMITTED_CONFIRMED 이거나 user_apply_status = APPLIED이면 "제출 완료"
+--    (화면에서 접수 확인과 사용자 기록을 구분해 표시한다)
+--  - user_apply_status = NOT_SUBMITTED이면 "미제출"
 --  - 서류·1차·2차·최종 칸은 application_stage_result의 가장 늦은 단계 결과
 --
 -- 제출 당시 기록(submission_*)과 승인(submission_approval)은 자소서·파일 ID를 FK 없이 저장하고
@@ -349,12 +351,18 @@ CREATE TABLE application (
   submit_method        TEXT CHECK (submit_method IN ('AUTO', 'MANUAL')),
                                                             -- 자동 제출 | 사용자가 사이트에서 직접 제출. 정하기 전에는 NULL
   process_status       TEXT NOT NULL CHECK (process_status IN (
-                         'PREPARING', 'INPUTTING', 'INPUT_VERIFIED', 'DRAFT_SAVED',
-                         'SUBMITTING', 'SUBMITTED', 'NEEDS_CHECK', 'NOT_SUBMITTED')),
-                                                            -- 준비 중 | 입력 중 | 입력 확인 | 사이트 임시 저장 확인 |
-                                                            -- 제출 중 | 제출 완료 | 확인 필요(결과 불명) | 미제출(사용자 기록)
+                         'UNCONFIRMED', 'INPUT_VERIFIED', 'DRAFT_SAVED',
+                         'SUBMIT_REQUESTED', 'SUBMITTED_CONFIRMED', 'NEEDS_CHECK')),
+                                                            -- 저장·접수 상태. 사이트에서 확인한 근거로만 바꾼다.
+                                                            -- 미확인 | 입력 확인 | 사이트 임시 저장 확인 |
+                                                            -- 제출 요청 기록 | 접수 확인 | 확인 필요(결과 불명)
                                                             -- DRAFT_SAVED는 사이트 재조회로 저장을 확인했을 때만 기록한다 (WF-AUTO-08)
-                                                            -- NEEDS_CHECK이면 사이트 상태를 확인하기 전에 다시 제출하지 않는다 (WF-AUTO-11)
+                                                            -- SUBMIT_REQUESTED 이후 응답이 없으면 NEEDS_CHECK로 두고,
+                                                            -- 사이트 상태를 확인하기 전에 다시 제출하지 않는다 (WF-AUTO-11)
+  user_apply_status    TEXT CHECK (user_apply_status IN ('APPLIED', 'NOT_SUBMITTED')),
+                                                            -- 채용 진행 상태 중 사용자 기록: 지원했음 | 미제출. NULL이면 기록 없음.
+                                                            -- 사이트에서 직접 제출한 경우 사용자가 APPLIED로 기록하며,
+                                                            -- 접수 근거를 확인하기 전까지 process_status를 바꾸지 않는다 (WF-AUTO-09)
   created_at           TEXT NOT NULL,
   updated_at           TEXT NOT NULL,
   UNIQUE (job_posting_id, position_id, attempt_no)
@@ -369,15 +377,15 @@ CREATE TABLE application_attachment (
   PRIMARY KEY (application_id, file_id)
 );
 
--- 지원 처리 상태 변경 이력. 사이트에서 확인한 기록과 사용자 수동 기록을 구분한다.
+-- 저장·접수 상태(process_status) 변경 이력.
 CREATE TABLE application_status_history (
   id              TEXT PRIMARY KEY,                         -- UUID
   application_id  TEXT NOT NULL REFERENCES application (id),
   from_status     TEXT,                                     -- 이전 상태. 최초 생성이면 NULL
   to_status       TEXT NOT NULL,                            -- 바뀐 상태 (application.process_status 값)
-  source          TEXT NOT NULL CHECK (source IN ('SITE_VERIFIED', 'MANUAL', 'SYSTEM')),
-                                                            -- 사이트에서 확인 | 사용자 직접 기록 | 앱 내부 처리
-                                                            -- 직접 제출을 사용자가 기록하면 MANUAL로 남겨 접수 확인과 구분한다 (WF-AUTO-09)
+  source          TEXT NOT NULL CHECK (source IN ('SITE_VERIFIED', 'SYSTEM')),
+                                                            -- 사이트에서 확인 | 앱 내부 처리(예: 응답 없음으로 NEEDS_CHECK 전환).
+                                                            -- 사용자 기록은 이 이력이 아닌 user_apply_status·application_stage_result에 둔다
   evidence_note   TEXT,                                     -- 근거 요약. 예: 접수번호 확인, 지원 내역 페이지 재조회
   created_at      TEXT NOT NULL
 );
@@ -399,8 +407,10 @@ CREATE TABLE application_stage_result (
 CREATE TABLE application_run (
   id                   TEXT PRIMARY KEY,                    -- UUID
   application_id       TEXT NOT NULL REFERENCES application (id),
-  status               TEXT NOT NULL CHECK (status IN ('QUEUED', 'RUNNING', 'WAITING_USER', 'PAUSED', 'COMPLETED', 'FAILED')),
-                                                            -- 대기 | 실행 중 | 사용자 처리 대기 | 일시 중지 | 완료 | 실패
+  status               TEXT NOT NULL CHECK (status IN ('QUEUED', 'RUNNING', 'WAITING_USER', 'PAUSED', 'CANCELED', 'COMPLETED', 'FAILED')),
+                                                            -- 대기 | 실행 중 | 사용자 처리 대기 | 일시 중지(재개 가능) |
+                                                            -- 중단(사용자 취소, 재개 불가) | 종료 | 실패
+                                                            -- 중단을 받은 뒤 새로운 브라우저 조작을 시작하지 않는다 (WF-AUTO-16)
   current_step         TEXT,                                -- 현재 단계. 예: OPEN_SITE, LOGIN, FILL_FORM, ATTACH, SAVE_DRAFT, SUBMIT, VERIFY
   wait_reason          TEXT CHECK (wait_reason IN ('LOGIN', 'CAPTCHA', 'IDENTITY', 'MISSING_VALUE', 'CONSENT')),
                                                             -- 사용자 처리가 필요한 이유. 인증 값은 AI로 보내지 않는다 (WF-AUTO-05)

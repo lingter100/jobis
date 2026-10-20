@@ -35,6 +35,22 @@ CREATE TABLE member (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 회원. 인증·권한에 필요한 최소 정보만 저장한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
 
+CREATE TABLE member_session (
+  id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '세션 ID',
+  member_id           BIGINT       NOT NULL COMMENT '회원 ID',
+  refresh_token_hash  CHAR(64)     NOT NULL COMMENT '리프레시 토큰의 SHA-256. 토큰 원문은 저장하지 않는다',
+  device_name         VARCHAR(100) NULL     COMMENT '로그인한 기기 이름. 사용자에게 로그인 기기 목록을 보여줄 때 사용',
+  expires_at          DATETIME     NOT NULL COMMENT '만료 시각 (UTC). 지나면 재로그인이 필요하다',
+  revoked_at          DATETIME     NULL     COMMENT '폐기 시각 (UTC). 로그아웃·계정 전환·탈퇴 시 기록. NULL이면 유효',
+  created_at          DATETIME     NOT NULL COMMENT '로그인 시각 (UTC)',
+  updated_at          DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_member_session_token (refresh_token_hash),
+  CONSTRAINT fk_session_member FOREIGN KEY (member_id) REFERENCES member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='Jobis 로그인 세션 (시스템 설계서 3장 "최소 계정·세션 관리"). Google 인증 후 발급한 Jobis 세션을 관리한다.
+채용 사이트 로그인 세션과는 별개이며, 채용 사이트 세션은 PC에만 둔다.';
+
 
 -- =====================================================================
 -- ① 기업·공고
@@ -202,6 +218,10 @@ CREATE TABLE crawl_run (
   updated_count    INT         NOT NULL DEFAULT 0 COMMENT '변경을 반영한 공고 수 (버전 증가)',
   failed_count     INT         NOT NULL DEFAULT 0 COMMENT '실패하거나 확인 필요로 분리한 URL 수',
   error_message    TEXT        NULL     COMMENT '실행 자체가 실패한 경우의 오류 내용. URL별 오류는 crawl_run_item에 기록',
+  attempt_count    INT         NOT NULL DEFAULT 1 COMMENT '이 실행의 시도 횟수. 실행권이 만료돼 다시 가져가면 1 증가',
+  lease_owner      VARCHAR(100) NULL    COMMENT '실행권을 가진 수집기 프로세스 식별자. NULL이면 아무도 실행하지 않음',
+  lease_expires_at DATETIME    NULL     COMMENT '실행권 만료 시각 (UTC). 수집기는 실행 중 주기적으로 연장하고,
+지나면 다른 수집기가 이어받을 수 있다. 같은 작업이 겹쳐 실행되지 않게 한다 (시스템 설계서 4장)',
   created_at       DATETIME    NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at       DATETIME    NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),

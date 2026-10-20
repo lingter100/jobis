@@ -222,7 +222,7 @@ erDiagram
     cover_letter |o--o{ application : "사용 자소서"
     application ||--o{ application_attachment : "첨부"
     attachment_file ||--o{ application_attachment : "파일"
-    application ||--o{ application_status_history : "처리 상태 이력"
+    application ||--o{ application_status_history : "접수 상태 이력"
     application ||--o{ application_stage_result : "채용 진행 결과"
     application ||--o{ application_run : "실행"
     application_run ||--o{ application_field_input : "항목별 결과"
@@ -239,7 +239,8 @@ erDiagram
         INTEGER attempt_no "재지원 회차"
         TEXT cover_letter_id FK
         TEXT submit_method "AUTO | MANUAL"
-        TEXT process_status "지원 처리 상태"
+        TEXT process_status "저장·접수 상태(사이트 근거)"
+        TEXT user_apply_status "APPLIED | NOT_SUBMITTED"
     }
     application_attachment {
         TEXT application_id PK, FK
@@ -251,7 +252,7 @@ erDiagram
         TEXT application_id FK
         TEXT from_status
         TEXT to_status
-        TEXT source "SITE_VERIFIED | MANUAL | SYSTEM"
+        TEXT source "SITE_VERIFIED | SYSTEM"
     }
     application_stage_result {
         TEXT id PK
@@ -305,14 +306,15 @@ erDiagram
 
 | 규칙 | 내용 |
 | --- | --- |
-| 상태 세 가지 | 지원 처리(`application.process_status`), 실행(`application_run.status`), 채용 진행(`application_stage_result`, 항상 사용자 입력)을 분리한다 |
-| 보드 계산 | 지원 없음 → 작성 중, `SUBMITTED` → 제출 완료, `NOT_SUBMITTED` → 미제출, 이후는 가장 늦은 전형 결과 |
+| 상태 세 축 | 시스템 설계서 6.1을 따른다. 실행(`application_run.status`), 저장·접수(`application.process_status`, 사이트 근거로만 변경), 채용 진행(`user_apply_status`·`application_stage_result`, 항상 사용자 입력) |
+| 보드 계산 | 지원 없음 → 작성 중, `SUBMITTED_CONFIRMED` 또는 `user_apply_status = APPLIED` → 제출 완료(접수 확인과 사용자 기록을 구분 표시), `NOT_SUBMITTED` → 미제출, 이후는 가장 늦은 전형 결과 |
 | 재지원 | 같은 공고·직무도 `attempt_no`로 별도 건을 만든다 |
 | 동시 실행 | `RUNNING`·`WAITING_USER` 실행은 PC 전체에서 1건만 (부분 UNIQUE 인덱스) |
 | 입력 항목 | 항목별 결과를 남기고 값 자체는 저장하지 않는다. `NEEDS_USER`·`UNSUPPORTED`가 남으면 성공으로 넘기지 않는다 |
 | 승인 | 1회 사용, 10분 만료, 내용·대상 변경과 앱 재실행 시 무효. 제출 직전에 `content_hash`를 다시 계산해 비교한다 |
 | 접수 확인 | `CONFIRMED`는 접수 근거(`evidence_type`)가 있어야 한다 (CHECK 제약). 결과가 불명확하면 `NEEDS_CHECK`로 두고 재제출하지 않는다 |
-| 직접 제출 | 사용자가 기록한 제출은 이력의 `source = MANUAL`로 남겨 접수 확인과 구분한다 |
+| 직접 제출 | 사용자는 `user_apply_status = APPLIED`로 기록한다. 접수 근거를 확인하기 전까지 `process_status`는 바뀌지 않는다 |
+| 실행 중단 | `CANCELED`는 사용자 취소로 재개할 수 없고, `PAUSED`는 재개할 수 있다. 중단 후 새 브라우저 조작을 시작하지 않는다 |
 | 당시 기록 보존 | 승인·제출 기록은 자소서·파일을 FK 없이 참조하고 스냅샷·사본을 따로 둔다. 원본을 수정·삭제해도 바뀌지 않는다 |
 
 ## ⑤ 알림·경력기술서

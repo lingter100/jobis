@@ -21,10 +21,20 @@ erDiagram
         DATETIME privacy_agreed_at
         DATETIME deleted_at "탈퇴"
     }
+    member ||--o{ member_session : "로그인 세션"
+    member_session {
+        BIGINT id PK
+        BIGINT member_id FK
+        CHAR refresh_token_hash UK "원문 저장 안 함"
+        VARCHAR device_name
+        DATETIME expires_at
+        DATETIME revoked_at "NULL=유효"
+    }
 ```
 
 - 회원은 `oauth_provider + oauth_subject`로 식별한다. 이메일은 식별에 쓰지 않는다.
 - 전화번호·광고 수신 동의는 받지 않는다.
+- 로그인 세션은 리프레시 토큰의 해시만 저장한다. 채용 사이트 세션은 서버에 두지 않는다.
 
 ## ① 기업·공고
 
@@ -139,6 +149,9 @@ erDiagram
         VARCHAR status "RUNNING | SUCCEEDED | PARTIAL | FAILED"
         DATETIME started_at
         DATETIME finished_at
+        INT attempt_count
+        VARCHAR lease_owner
+        DATETIME lease_expires_at "실행권 만료"
     }
     crawl_run_item {
         BIGINT id PK
@@ -188,6 +201,7 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 변경 감지 | 원문의 `content_hash`가 이전 수집과 같으면 변경 없음. 다르면 항목을 다시 추출해 비교하고, 바뀌었으면 `job_posting.version`을 올리고 `job_posting_version`에 전체 스냅샷을 남긴다 |
+| 실행권 | 수집기는 `lease_owner`·`lease_expires_at`으로 실행권을 잡고 연장한다. 만료되면 다른 수집기가 이어받고 `attempt_count`를 올린다 |
 | 실패 처리 | URL별 결과를 `crawl_run_item`에 남긴다. 재시도는 `crawl_source.max_retry`까지만 한다. 접근 실패만으로 공고를 마감하지 않는다 |
 | 원문 보관 | HTML과 추출 텍스트는 DB, PDF·이미지 바이너리는 서버 디스크에 두고 경로만 저장한다. 보관 위치는 인프라 담당과 협의 (논의 필요) |
 | 보정 | `active = TRUE`인 보정 항목은 수집기가 덮어쓰지 않는다. 원문 값이 바뀌면 공고를 `NEEDS_REVIEW`로 둔다 |
