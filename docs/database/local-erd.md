@@ -138,3 +138,79 @@ erDiagram
 | 추출 | 2단계 추출 결과는 `file_extraction`에 두고, 사용자가 확인한 뒤에만 경험·이력에 반영한다. 기존 이력을 덮어쓰지 않는다 |
 | 추출 출처 | 추출로 만든 경험은 `source = EXTRACTED`와 원본 파일을 함께 기록한다 (CHECK 제약) |
 | 자동 읽기 한도 | PDF·PNG·JPEG, 파일당 10MiB, PDF 20페이지. 지원 사이트 첨부 규격은 V-01 |
+
+## ③ 즐겨찾기·자소서
+
+```mermaid
+erDiagram
+    cover_letter ||--|{ cover_letter_item : "문항"
+    cover_letter ||--o{ cover_letter_version : "버전"
+    cover_letter_item ||--o{ cover_letter_item_experience : "선택 경험"
+    experience ||--o{ cover_letter_item_experience : "재사용"
+    cover_letter ||--o{ cover_letter_ai_request : "AI 요청"
+    cover_letter_item ||--o{ cover_letter_ai_request : "대상 문항"
+
+    job_posting_bookmark {
+        INTEGER job_posting_id PK "서버 ID"
+        TEXT company_name "복사본"
+        TEXT title "복사본"
+    }
+    training_bookmark {
+        INTEGER training_id PK "서버 ID"
+        TEXT institution
+        TEXT title
+    }
+    cover_letter {
+        TEXT id PK
+        TEXT title
+        TEXT origin "MANUAL | AI_DRAFT"
+        TEXT writing_status "WRITING | COMPLETED"
+        INTEGER job_posting_id "서버 ID"
+        INTEGER job_posting_version
+        INTEGER position_id "서버 ID"
+        TEXT company_name "복사본"
+        TEXT position_name "복사본"
+        TEXT deadline_at "복사본"
+        TEXT deleted_at "휴지통"
+    }
+    cover_letter_item {
+        TEXT id PK
+        TEXT cover_letter_id FK
+        INTEGER sort_order
+        TEXT question
+        TEXT answer
+        INTEGER question_id "서버 ID"
+        INTEGER limit_value
+        TEXT limit_unit "CHAR | BYTE"
+        INTEGER revision
+    }
+    cover_letter_version {
+        TEXT id PK
+        TEXT cover_letter_id FK
+        INTEGER version_no
+        TEXT reason "MANUAL_SAVE | AI_APPLY | SUBMISSION_PREP | RESTORE"
+        TEXT snapshot_json
+    }
+    cover_letter_item_experience {
+        TEXT item_id PK, FK
+        TEXT experience_id PK, FK
+    }
+    cover_letter_ai_request {
+        TEXT id PK
+        TEXT item_id FK
+        TEXT request_type "DRAFT | REVISION"
+        INTEGER item_revision
+        TEXT status "PENDING | DONE | FAILED | CANCELED"
+        TEXT result_text
+        TEXT applied_at
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 즐겨찾기 | 기업명·제목만 복사한다. 마감일 등 바뀌는 값은 온라인일 때 서버 값을 쓴다 |
+| 상태 분리 | 자소서는 작성 상태만 가진다. 제출·전형 결과는 지원 도메인에 두고 보드에서 합쳐 보여준다 |
+| 저장·버전 | 1초 자동 저장은 버전을 만들지 않는다. 수동 저장·AI 반영·제출 준비·복원 때 문서 단위 스냅샷을 남긴다 |
+| 공고 변경 | 공고에서 가져온 문항은 복사본이다. 공고가 바뀌어도 자동으로 덮어쓰지 않으며, `job_posting_version`으로 당시 공고를 찾는다 |
+| AI 응답 보호 | 응답 도착 시 문항 `revision`이 요청 당시와 다르면 자동 반영하지 않고 제안으로만 보여준다 |
+| 검색 | 처음에는 `LIKE`로 검색하고, 느려지면 FTS5를 검토한다 (확인 필요) |

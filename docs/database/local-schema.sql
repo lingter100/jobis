@@ -202,3 +202,114 @@ CREATE TABLE experience_skill (
   created_at     TEXT NOT NULL,
   PRIMARY KEY (experience_id, name)
 );
+
+
+-- =====================================================================
+-- ③ 즐겨찾기
+-- WF-JOB-06, WF-CAL-05, WF-TRN-03
+-- 즐겨찾기는 PC에 저장한다. 오프라인 목록 표시용으로 기업명·제목만 복사하고,
+-- 마감일처럼 바뀌는 값은 온라인일 때 서버 값을 사용한다.
+-- =====================================================================
+
+CREATE TABLE job_posting_bookmark (
+  job_posting_id  INTEGER PRIMARY KEY,                      -- 서버 job_posting.id (FK 없음). 같은 공고는 한 번만
+  company_name    TEXT NOT NULL,                            -- 등록 당시 기업명 복사본
+  title           TEXT NOT NULL,                            -- 등록 당시 공고 제목 복사본
+  created_at      TEXT NOT NULL
+);
+
+CREATE TABLE training_bookmark (
+  training_id  INTEGER PRIMARY KEY,                         -- 서버 training.id (FK 없음)
+  institution  TEXT NOT NULL,                               -- 등록 당시 교육 기관 복사본
+  title        TEXT NOT NULL,                               -- 등록 당시 교육 과정명 복사본
+  created_at   TEXT NOT NULL
+);
+
+
+-- =====================================================================
+-- ③ 자소서
+-- WF-CL-01~15, 구현 기준 2.2
+-- 저장: 입력 후 1초 동안 변경이 없으면 자동 저장(버전 없음).
+--       수동 저장·AI 결과 반영·제출 준비·복원 때 문서 단위 버전을 남긴다.
+-- 상태: 자소서에는 작성 상태만 둔다. 제출·전형 결과는 ④ 지원 도메인(application)에 두고,
+--       목록 보드는 둘을 합쳐 보여준다 (WF-CL-03).
+-- =====================================================================
+
+CREATE TABLE cover_letter (
+  id                   TEXT PRIMARY KEY,                    -- UUID
+  title                TEXT NOT NULL,                       -- 자소서 제목
+  origin               TEXT NOT NULL CHECK (origin IN ('MANUAL', 'AI_DRAFT')),
+                                                            -- 직접 작성으로 시작 | AI 초안으로 시작. 보드의 "AI 자소서" 칸 구분
+  writing_status       TEXT NOT NULL CHECK (writing_status IN ('WRITING', 'COMPLETED')),
+                                                            -- 작성 중 | 작성 완료
+  job_posting_id       INTEGER,                             -- 서버 job_posting.id (FK 없음). 공고 없이 쓴 자소서는 NULL
+  job_posting_version  INTEGER,                             -- 문항을 가져온 공고 버전. 서버 job_posting_version.snapshot으로 당시 공고를 볼 수 있다
+  position_id          INTEGER,                             -- 서버 job_posting_position.id (FK 없음)
+  company_name         TEXT,                                -- 작성 당시 기업명 복사본
+  position_name        TEXT,                                -- 작성 당시 직무명 복사본
+  deadline_at          TEXT,                                -- 작성 당시 마감 시각 복사본 (UTC). 마감일 정렬에 사용. NULL은 정렬 시 맨 뒤
+  deadline_precision   TEXT CHECK (deadline_precision IN ('DATETIME', 'DATE')),
+                                                            -- DATE면 시각 없이 날짜만 표시한다 (WF-NFR-05)
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL,
+  deleted_at           TEXT,                                -- 휴지통 이동 시각. 7일 후 영구 삭제 (WF-CL-11)
+  CHECK ((job_posting_id IS NULL AND position_id IS NULL) OR (job_posting_id IS NOT NULL AND job_posting_version IS NOT NULL))
+);
+
+-- 자소서 문항. 공고에서 가져온 문항은 질문·제한 조건을 복사해 두며,
+-- 공고가 바뀌어도 자동으로 덮어쓰지 않는다 (WF-SRC-07).
+CREATE TABLE cover_letter_item (
+  id                   TEXT PRIMARY KEY,                    -- UUID
+  cover_letter_id      TEXT NOT NULL REFERENCES cover_letter (id),
+  sort_order           INTEGER NOT NULL,                    -- 문항 순서
+  question             TEXT NOT NULL,                       -- 질문
+  answer               TEXT NOT NULL DEFAULT '',            -- 답변
+  question_id          INTEGER,                             -- 서버 job_posting_question.id (FK 없음). 직접 추가한 문항은 NULL
+  limit_value          INTEGER,                             -- 분량 제한 값. NULL이면 미확인
+  limit_unit           TEXT CHECK (limit_unit IN ('CHAR', 'BYTE')),
+                                                            -- 글자 | 바이트. 글자 수는 코드로 계산한다 (WF-CL-14)
+  includes_whitespace  INTEGER CHECK (includes_whitespace IN (0, 1)),
+                                                            -- 공백 포함 여부. NULL이면 미확인
+  revision             INTEGER NOT NULL DEFAULT 0,          -- 저장할 때마다 1 증가. 늦게 도착한 AI 응답 판단에 사용 (WF-CL-15)
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL,
+  UNIQUE (cover_letter_id, sort_order)
+);
+
+-- 자소서 버전. 문서 전체(제목·문항·답변)를 스냅샷으로 남긴다 (WF-CL-09).
+CREATE TABLE cover_letter_version (
+  id               TEXT PRIMARY KEY,                        -- UUID
+  cover_letter_id  TEXT NOT NULL REFERENCES cover_letter (id),
+  version_no       INTEGER NOT NULL,                        -- 자소서별 1부터 증가
+  reason           TEXT NOT NULL CHECK (reason IN ('MANUAL_SAVE', 'AI_APPLY', 'SUBMISSION_PREP', 'RESTORE')),
+                                                            -- 수동 저장 | AI 결과 반영 | 제출 준비 | 이전 버전 복원
+  snapshot_json    TEXT NOT NULL,                           -- 제목과 전체 문항(질문·답변·제한 조건)의 JSON
+  created_at       TEXT NOT NULL,
+  UNIQUE (cover_letter_id, version_no)
+);
+
+-- 문항별로 고른 경험. 같은 경험을 여러 자소서에 재사용해도 문서끼리 섞이지 않는다 (WF-DATA-03).
+CREATE TABLE cover_letter_item_experience (
+  item_id        TEXT NOT NULL REFERENCES cover_letter_item (id),
+  experience_id  TEXT NOT NULL REFERENCES experience (id),
+  created_at     TEXT NOT NULL,
+  PRIMARY KEY (item_id, experience_id)
+);
+
+-- 문항별 AI 초안·첨삭 요청과 결과 (WF-CL-07·13·15).
+-- 결과는 PC에 저장하고, 사용자가 원문과 비교해 선택했을 때만 반영한다. 반영하면 AI_APPLY 버전이 생긴다.
+-- 응답이 왔을 때 문항의 revision이 item_revision과 다르면 자동 반영하지 않고 제안으로만 보여준다.
+CREATE TABLE cover_letter_ai_request (
+  id               TEXT PRIMARY KEY,                        -- UUID
+  cover_letter_id  TEXT NOT NULL REFERENCES cover_letter (id),
+  item_id          TEXT NOT NULL REFERENCES cover_letter_item (id),
+  request_type     TEXT NOT NULL CHECK (request_type IN ('DRAFT', 'REVISION')),
+                                                            -- 초안 생성 | 첨삭
+  item_revision    INTEGER NOT NULL,                        -- 요청 당시 문항의 revision
+  status           TEXT NOT NULL CHECK (status IN ('PENDING', 'DONE', 'FAILED', 'CANCELED')),
+  result_text      TEXT,                                    -- AI 결과(초안 또는 개선안과 이유)
+  error_message    TEXT,                                    -- 실패 사유. 실패해도 기존 답변은 그대로 둔다
+  applied_at       TEXT,                                    -- 사용자가 결과를 반영한 시각. NULL이면 미반영
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
