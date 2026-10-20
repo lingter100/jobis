@@ -1,17 +1,17 @@
-# S15P31B103
+# Jobis · S15P31B103
 
 > 채용공고 수집부터 자소서 작성·관리, 지원서 자동 입력·제출까지 연결하는 AI 자소서 올인원 프로젝트
 
 팀원들이 실제로 사용할 수 있을 정도의 완성도를 갖추고, 일반 사용자도 이용할 수 있는 서비스를 목표로 합니다.
 
-현재는 기획과 초기 기술 검토 단계입니다. 아래 기능은 개발 목표이며, 구현 완료를 의미하지 않습니다.
+현재는 클론 와이어프레임을 바탕으로 일반 기능을 연결하는 준비 단계입니다. 아래는 확정 개발 기준이며 구현 완료를 의미하지 않습니다. 최신 범위는 [요구사항 v0.5](docs/requirements.md), 구조는 [시스템 설계서](docs/system-design.md)를 따릅니다.
 
 ## 프로젝트 방향
 
-- **공고 수집:** 채용공고를 가져오는 과정에 신기술을 적용하는 것을 핵심 기술 과제로 삼습니다.
+- **공고 수집:** 공개 출처에서 자동 발견·수집·정규화·게시·갱신합니다. 정상 공고를 건별로 수작업 등록하지 않습니다.
 - **자소서 작성·관리:** 공고 분석과 AI 작성 기능을 제공하고, 자소서를 쉽고 편하게 저장·수정할 수 있도록 합니다.
-- **지원 자동화:** 지원 사이트의 자동 입력과 제출을 필수 기능에 포함합니다.
-- **수익화:** 컨설팅을 통한 수익화를 추진합니다.
+- **지원 자동화:** 사용자 PC에서 입력·첨부·임시 저장을 수행하고, 최종 확인·승인 후 제출과 접수 근거를 확인합니다.
+- **자료·AI:** 개인 자료와 지원 상태 원본은 PC에서 관리합니다. 제공받는 SSAFY 공용 GPU의 오픈소스 모델을 사용하며 사람 상담·결제·모바일은 초기 범위에서 제외합니다.
 
 ```text
 채용공고 수집·분석 → 자소서 작성·저장·수정 → 지원서 자동 입력·제출
@@ -22,33 +22,38 @@
 | 항목 | 방향 |
 | --- | --- |
 | 우선 개발 플랫폼 | 웹사이트 먼저 개발 |
-| 후속 개발 | 웹 화면을 재사용해 데스크톱 앱으로 패키징하고 PC 자동 지원 기능 연결 |
+| PC 연결 시점 | 핵심 웹 입력·편집 흐름 이후 PC 저장·설치·브라우저 연결. 전체 클론 화면 완성을 기다리지 않음 |
 | 공통 구조 | 웹·앱의 화면 코드 공유, 별도 서버의 공통 API 사용 |
-| 데스크톱 프레임워크 | Tauri 또는 Electron 검토 |
-| 팀명·서비스명 | 미정 |
+| 데스크톱 프레임워크 | Electron + TypeScript, Windows 11 x64 |
+| 서버·지출 | 제공 예정 EC2·별도 제공 DB·SSAFY 공용 GPU. 추가 지출 0원 |
+| GPU 배정 전 | 일반 기능·계약·시험 AI 응답·고정 양식 자동화·평가 데이터 준비 |
+| GPU 배정 후 | 실제 추론·기준 모델 평가·학습 비교·실제 지원 흐름 통합 |
+| 서비스명 | Jobis |
 
-웹사이트에서 공고 검색·분석과 자소서 작성·관리 기능을 먼저 개발합니다. 이후 데스크톱 앱에 사용자 PC의 파일·브라우저 조작 기능을 추가해 지원서 자동 입력·첨부·제출까지 연결합니다. 지원 자동화는 필수 범위이며, 데스크톱 패키징과 별도로 구현·검증합니다.
+웹으로 공통 화면을 개발하고 데스크톱에 재사용합니다. 웹 미리보기의 가상 자료와 실제 PC 자료 저장을 구분합니다. 공개 공고·최소 계정·문의는 공통 서버에서 관리하며, 개인 이력·자소서·지원 상태 원본은 서버 DB에 저장하지 않습니다. 실제 GPU 할당·EC2 배정·제공 DB 엔진은 확인 전입니다.
 
 ## 저장소 구조
 
 ```text
 apps/
-  web/          웹·데스크톱 공통 화면 (Next.js 추천)
-  desktop/      데스크톱 셸 + PC 자동화 연동 (Tauri/Electron, 후속)
+  web/          웹·데스크톱 공통 화면 (Next.js 정적 빌드)
+  desktop/      Electron 셸·PC 저장·자동화 실행기
 services/
-  api/          비즈니스 API (Spring Boot 추천)
-  ai/           AI 처리·공고 수집 (FastAPI 추천)
+  api/          비즈니스 API (Spring Boot)
+  ai/           AI 워크플로·모델·공고 수집 (Python/FastAPI)
 infra/          로컬 개발 환경, 배포 설정
 docs/           기획 · conventions/ 컨벤션 · adr/ 결정 기록
 .githooks/      커밋·브랜치 규칙 검사 hook
 AGENTS.md       AI 도구 공통 작업 지침 (CLAUDE.md가 불러옴)
 ```
 
-구조 결정 배경은 [ADR-0001](docs/adr/0001-monorepo-structure.md)에 있습니다.
+기존 모노레포의 모듈·통신 경계는 [ADR-0005](docs/adr/0005-system-communication-boundaries.md)에 있습니다. 서비스 README의 초기 추천보다 최신 명세·설계서를 우선합니다.
 
 ## 개발 환경 준비
 
 clone 후 **1회** 실행합니다. (Windows는 Git Bash)
+
+아래 Compose는 개발용 구성입니다. Redis 이미지가 포함되어 있어도 제품의 필수 의존성으로 채택됐다는 뜻은 아닙니다. 실제 비밀번호·토큰은 저장소에 올리지 않습니다.
 
 ```bash
 sh scripts/setup-hooks.sh                 # 커밋 메시지·브랜치 규칙 hook 활성화
@@ -60,7 +65,9 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # Postg
 
 | 문서 | 내용 |
 | --- | --- |
-| [Git 워크플로](docs/conventions/git-workflow.md) | Git Flow 브랜치 전략, MR 규칙, 버전 |
+| [GPU 배정 전 6인 작업 분담](docs/team-work-allocation.md) | 첫 작업, 수정 경로·공용 파일 소유자, 계약 작성과 인계 |
+| [AI 작업 방식](docs/conventions/ai-workflow.md) | Claude 또는 Codex 하나로 작업하는 복사용 프롬프트·리뷰·검증 절차 |
+| [Git 워크플로](docs/conventions/git-workflow.md) | 현재 master 기반 작업 브랜치·MR, develop 미사용 |
 | [커밋 컨벤션](docs/conventions/commit-convention.md) | `type(scope): 제목` 형식 |
 | [코드 스타일](docs/conventions/code-style.md) | 언어별 포맷터·네이밍 |
 | [ADR](docs/adr/README.md) | 기술 결정 기록 |
@@ -71,20 +78,23 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # Postg
 | 문서 | 내용 |
 | --- | --- |
 | [문서 안내](docs/README.md) | 문서 구성과 결정 상태 |
-| [프로젝트 개요](docs/project-overview.md) | 목표, 핵심 기능, 수익화, 개발 순서 |
-| [기술 검토](docs/technical-review.md) | 구현 가능성에 대한 초기 검토, AI 활용 방식, 예상 비용 |
-| [기술 스택](docs/tech-stack.md) | 분야별 추천 기술과 용도 |
+| [요구사항 명세서](docs/requirements.md) | 최종 기능 범위·완료 조건·GPU 전후 단계 |
+| [구현 기준과 팀 결정 사항](docs/requirements-recommendations.md) | 확정 기본값·제공 서버·후속 확인 정보 |
+| [시스템 설계서](docs/system-design.md) | 데이터·통신·작업 상태·복구·요구사항 연결 |
+| [기술 스택](docs/tech-stack.md) | 선택 기술과 실제 자원 확인 상태 |
 
 ## 역할 분담
 
 | 이름 | 담당 |
 | --- | --- |
-| 성동현 | 백엔드, 인프라, AI |
-| 윤홍준 | AI, 인프라 |
-| 김태민 | AI |
-| 김영빈 | 프론트엔드 |
-| 손현정 | AI, 프론트엔드 |
-| 윤선민 | 백엔드 |
+| 성동현 | Electron·PC 자료·IPC·승인·상태 관리, 공통 지침 통합 |
+| 윤홍준 | 자동 공고 수집·정규화·인프라·CI |
+| 김태민 | PC 자동화 실행기·AI 계약·시험 응답·평가 데이터 |
+| 김영빈 | 공고 등 공개 화면·공용 UI·프런트 공통 설정 |
+| 손현정 | 경험·자소서·지원·계정 등 개인 화면 |
+| 윤선민 | Spring API·공통 DB·인증·공고 및 수집 결과 API |
+
+GPU 배정 전 기준이며 자세한 수정 경로와 제외 범위는 [작업 분담](docs/team-work-allocation.md)을 따릅니다. 팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 작업 브랜치에 push하고 master 대상 MR을 만듭니다. 최소 팀원 1명 승인 후 별도로 병합합니다.
 
 ## 저장소
 
