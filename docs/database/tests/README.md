@@ -1,0 +1,49 @@
+# DB 설계 검증
+
+## 현재 실행 가능한 검사
+
+저장소 루트에서 `python scripts/check-database-design.py`를 실행한다. Python 표준 라이브러리만 사용한다.
+
+- SQLite 5개 테이블의 실제 생성, NULL PK·다른 계정 관계·중복 승인/제출 의도·이벤트 재전송·동시 실행·미해결 작업 보호를 시험한다.
+- 중앙 MySQL 70개 테이블의 컬럼·FK 대상/타입·소유권 접두 키·중요 회귀 제약을 구조적으로 검사한다.
+- MySQL 문법·CHECK·generated column·인덱스·잠금의 실제 동작을 증명하지 않는다.
+
+## MySQL 네이티브 검증
+
+2026-10-20 MySQL **8.0.46 / STRICT_TRANS_TABLES**에서 중앙 테이블 70개·FK 109개 생성과 회귀 SQL의 `PASS`를 확인했다. [실행 결과와 파일 해시](results/20261020-mysql-8.0.46.json)를 남겼다. 다른 MySQL 버전·제공 DB·제품 API의 동작까지 검증한 것은 아니다.
+
+재현은 운영/공유 DB가 아닌 **새 컨테이너와 새 볼륨**에서만 수행한다. 기존 컨테이너·볼륨을 지우거나 재사용하지 않는다. 아래 이름이 이미 있으면 새로운 이름으로 바꾼다.
+
+```sh
+docker --context desktop-linux run -d --name jobis-erd-validation \
+  --network none --label jobis.purpose=erd-regression \
+  --mount type=volume,source=jobis-erd-validation-data,target=/var/lib/mysql \
+  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=jobis_erd_test \
+  mysql:8.0 --skip-networking
+docker --context desktop-linux exec jobis-erd-validation mysqladmin ping --silent
+python scripts/validate-mysql-schema.py --container jobis-erd-validation \
+  --output .codex-build/mysql-validation
+```
+
+`ping`이 준비 완료를 확인한 뒤 검증기를 실행한다. 예시는 POSIX 줄 연결이며 PowerShell에서는 한 줄로 실행하거나 해당 셸의 줄 연결을 사용한다. 이 테스트만 비밀번호 없는 Unix socket 연결을 사용하며 네트워크·공개 포트를 차단한다. 운영 구성에 적용하지 않는다.
+
+검증기는 전용 label·네트워크 차단·공개 포트 없음·빈 시험 DB·STRICT 모드를 확인하고, `server-schema.sql` → `personal-schema.sql` → `execution-schema.sql` → `mysql-regression.sql`을 각 MySQL 배치의 표준 입력으로 실행한다. `--force` 없이 SQL 오류에서 중단한다. 이전 절차의 `--abort-source-on-error`는 MySQL 8.0.46이 지원하지 않아 제거했다.
+
+DDL 세 파일과 회귀 SQL 모두 오류 없이 끝나고 `MYSQL_SCHEMA_REGRESSION_PASS`가 출력되어야 통과다. 실패·성공 로그와 파일 해시는 지정한 **새 출력 폴더**에 보존한다. 마지막 ROLLBACK은 시험 입력만 되돌리며 CREATE TABLE/PROCEDURE는 트랜잭션 복구 대상이 아니다. 자동 DB 삭제·기존 볼륨 초기화는 하지 않는다. 사용 후 테스트 컨테이너는 `docker stop <시험 컨테이너>`로 종료한다.
+
+스크립트는 교차 계정 FK, 파일 삭제 후 추출 경험 보존, payload와 승인/지원 관계, 승인 재사용·접수 근거·10분 만료 제약, 대소문자 식별을 확인한다. 테이블/FK 수와 fixture·시험 procedure가 남지 않은 것도 확인한다. payload의 실제 값·정규화 해시 일치와 운영 수명 처리는 제품 통합 시험 대상이다.
+
+## 구현 후 두 연결·전체 흐름 시험
+
+아래는 API/실행기 구현이 필요한 별도 통합 시험이다. 단일 연결 DDL 회귀로 대신하지 않는다.
+
+| 시험 | 기대 |
+| --- | --- |
+| 두 DB 연결에서 같은 승인을 동시에 소비 | 조건부 UPDATE·행 잠금·UNIQUE로 제출 의도 1건만 생성 |
+| 같은 문서 revision으로 두 기기 저장 | 첫 저장만 성공, 두 번째는 충돌; 기존 내용 유지 |
+| 승인 응답 유실·PC 재시작·클릭 직후 종료 | 새 클릭 없이 사이트 조회, 불명 결과 유지 |
+| 오래된 lease 세대·다른 기기·순서 역전 이벤트 | 현재 원장 상태를 되돌리지 않음 |
+| 원본 수정·파일 교체 후 승인 | 실제 사이트 값과 payload를 재대조; 달라지면 재승인 |
+| 파일 업로드/삭제 실패·백업 복원·탈퇴 후 복원 | 고아 객체 회수·기존 원본 보호·삭제된 자료 재노출 방지 |
+
+SQLite·MySQL 제약 통과와 암호화·접근 통제·실제 채용 사이트 성공은 각각 따로 기록한다.

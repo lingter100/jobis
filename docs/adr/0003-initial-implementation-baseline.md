@@ -1,6 +1,6 @@
 # ADR-0003: 초기 데스크톱과 서버 구현 기준
 
-- **상태:** 승인 (사용자 위임에 따른 구현 기준). 인프라 배치·제공 DB 환경 확인은 [ADR-0004](0004-ssafy-provided-infrastructure.md)로 대체됨. 공통 DB 엔진(PostgreSQL)은 [ADR-0006](0006-mysql-database.md)(MySQL)로 대체됨. 나머지 구현 기준은 유지
+- **상태:** 승인 (사용자 위임에 따른 구현 기준). 인프라 배치·제공 DB 환경 확인은 [ADR-0004](0004-ssafy-provided-infrastructure.md)로 대체됨. 공통 DB 엔진(PostgreSQL)은 [ADR-0006](0006-mysql-database.md)(MySQL)로 대체됨. 나머지 구현 기준은 유지. 개인 자료 저장·통신·백업·실행 원장 경계는 [ADR-0007](0007-central-storage-and-pc-execution.md)로 대체됨
 - **날짜:** 2026-10-20
 - **결정자:** Codex — 2026-10-20 사용자의 구현 선택 위임에 따라 결정. 팀 운영 권한·지출·실제 지원 의사를 대신 결정하지 않음
 

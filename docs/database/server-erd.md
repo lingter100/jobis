@@ -1,10 +1,10 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.5](../requirements.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.6](../requirements.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
-서버에는 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티·채팅만 둔다. 개인 이력·자소서·지원 상태는 [PC SQLite](desktop-erd.md)에 둔다.
+이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. PC는 [최소 실행 journal](desktop-erd.md)만 유지한다. 커뮤니티·채팅·교육은 후속 기능이며 제외 테이블은 개념 기록이다.
 
 ## ① 계정
 
@@ -64,7 +64,7 @@ erDiagram
         BIGINT id PK
         BIGINT company_id FK
         BIGINT crawl_source_id FK "② 수집"
-        VARCHAR source_posting_key "출처 공고 ID"
+        VARBINARY source_posting_key "출처 공고 ID"
         VARCHAR title
         VARCHAR deadline_type "FIXED | ROLLING | UNTIL_FILLED"
         DATETIME start_at
@@ -109,7 +109,7 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 기업 중복 판단 | 사업자등록번호 → 정규화한 기업명 + 본사 소재지 → 판단 불가 시 자동 병합하지 않고 공고를 `NEEDS_REVIEW`로 둔다 |
-| 공고 중복 판단 | `crawl_source_id + source_posting_key`. 출처 공고 ID가 없으면 정규화한 원문 URL을 사용한다 |
+| 공고 중복 판단 | `crawl_source_id + source_posting_key`. 출처 공고 ID가 없으면 정규화한 원문 URL을 사용한다. UTF-8 바이트(VARBINARY)를 저장하여 경로·쿼리·ID 대소문자를 구분한다. scheme/host만 소문자화하고 경로를 임의 소문자화하지 않는다. 1500바이트 초과는 수집 오류로 분리한다 |
 | 일정 | UTC로 저장하고 정밀도(`DATETIME`/`DATE`)를 함께 둔다. 시각이 없는 원문을 23:59로 확정하지 않는다 |
 | 채용형태 | 직무 단위에 둔다. 공고 단위 값은 직무 값을 모아 계산한다 |
 | 미확인 | 원문에서 확인하지 못한 값은 `NULL`로 두고 조건 충족으로 판단하지 않는다 |
@@ -205,7 +205,7 @@ erDiagram
 | 실패 처리 | URL별 결과를 `crawl_run_item`에 남긴다. 재시도는 `crawl_source.max_retry`까지만 한다. 접근 실패만으로 공고를 마감하지 않는다 |
 | 원문 보관 | HTML과 추출 텍스트는 DB, PDF·이미지 바이너리는 서버 디스크에 두고 경로만 저장한다. 보관 위치는 인프라 담당과 협의 (논의 필요) |
 | 보정 | `active = TRUE`인 보정 항목은 수집기가 덮어쓰지 않는다. 원문 값이 바뀌면 공고를 `NEEDS_REVIEW`로 둔다 |
-| 버전 추적 | PC 자소서는 작성에 사용한 공고 버전을 기록하고, 필요하면 `snapshot`으로 당시 문항을 다시 보여준다 |
+| 버전 추적 | 중앙 자소서는 작성에 사용한 공고 버전을 기록하고, 필요하면 `snapshot`으로 당시 문항을 다시 보여준다 |
 
 ## ③ 문의·AI 이용 한도
 
@@ -372,7 +372,7 @@ erDiagram
     training {
         BIGINT id PK
         BIGINT crawl_source_id FK
-        VARCHAR source_posting_key
+        VARBINARY source_posting_key
         VARCHAR institution
         VARCHAR title
         VARCHAR format "ONLINE | OFFLINE | BLENDED"
@@ -408,40 +408,13 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 교육공고 수집 | 공고와 같은 수집 흐름을 쓴다. `crawl_run_item`·`crawl_document`는 공고와 교육공고 중 하나에만 연결된다 (CHECK 제약) |
-| 교육 즐겨찾기 | PC에 저장한다 |
+| 교육 즐겨찾기 | 중앙 개인 영역에 저장한다 |
 | 기업 통계 | 출처·기준 시점이 있는 값만 저장한다. 지원자 분석 외 통계의 출처는 (논의 필요) |
 | 전공별 추천 | 전공 → 직무 분류 조건 필터. 통계 기반·AI 추천으로 표현하지 않는다. 연결 데이터 출처 (논의 필요) |
 
-## ④ 후속: 지원자 분석 (합의 필요)
+## 미채택 지원자 분석안
 
-명세서 3.3은 "서버에 개인 지원 내역을 집계하지 않는다"로 정했다. 아래는 **동의한 사용자만 익명 집계하는 방식**의 설계안이며, 팀 합의와 새 ADR·명세서 수정 전에는 구현하지 않는다.
-
-```mermaid
-erDiagram
-    member ||--o{ applicant_stat_contribution : "제공(동의)"
-    job_posting_position ||--o{ applicant_stat_contribution : "지원 직무"
-    applicant_stat_contribution }o--|| company_stat : "집계 결과"
-
-    applicant_stat_contribution {
-        BIGINT id PK
-        BIGINT member_id FK "노출 안 함"
-        BIGINT position_id FK
-        VARCHAR school_name
-        VARCHAR major_name
-        SMALLINT toeic_score "점수 or 구간 합의 필요"
-        DECIMAL gpa
-        DECIMAL gpa_scale
-        DATETIME agreed_at
-    }
-```
-
-| 규칙 | 내용 |
-| --- | --- |
-| 수집 조건 | 사용자가 동의한 경우에만 PC 앱이 지원할 때 최소 항목을 보낸다. 자소서 본문·지원 상태는 받지 않는다 |
-| 중복 방지 | 같은 회원·직무는 한 번만 집계한다 (`member_id + position_id` UNIQUE) |
-| 동의 철회·탈퇴 | 해당 회원의 행을 모두 삭제하고 다음 집계부터 뺀다 |
-| 노출 | 결과는 `company_stat`(직무별)에 저장하고, 표본이 최소 인원보다 적으면 노출하지 않는다. 최소 인원 (합의 필요) |
-| 문서 변경 | 채택 시 명세서 3.3·WF-COMP-02 수정과 새 ADR이 필요하다 |
+`applicant_stat_contribution`은 실행 DDL에서 제거하고 [별도 제안](proposals/applicant-statistics.md)으로 분리했다. 회원·직무·학교·점수와 연결된 행을 익명 데이터라고 표현하지 않는다. 중앙 개인 원본 저장 결정은 공개 지원자 통계나 학습 재사용의 승인이 아니다.
 
 ## 공지사항
 

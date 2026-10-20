@@ -1,55 +1,35 @@
-# 데이터베이스
+# 데이터베이스 설계
 
-Jobis의 데이터는 **서버 공통 DB(MySQL)** 와 **사용자 PC의 개인 DB(SQLite)** 로 나뉩니다. 저장 위치의 근거는 [ADR-0003](../adr/0003-initial-implementation-baseline.md), [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.5](../requirements.md) 3.3장입니다.
+**중앙 MySQL이 개인 자료·지원 상태 원본을 보관하고, PC SQLite는 실행 복구용 최소 journal을 보관한다.** [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [요구사항 v0.6](../requirements.md), [시스템 설계](../system-design.md)가 기준이다.
 
-## 문서 구성
+## 문서와 적용 순서
 
-| 문서 | 내용 |
-| --- | --- |
-| [server-erd.md](server-erd.md) | 서버 공통 DB ERD와 도메인 규칙 |
-| [server-schema.sql](server-schema.sql) | 서버 DDL. 테이블·컬럼 `COMMENT`에 로직을 적는다 |
-| [desktop-erd.md](desktop-erd.md) | PC 개인 DB ERD와 도메인 규칙 |
-| [desktop-schema.sql](desktop-schema.sql) | PC DDL. SQLite는 `COMMENT` 문법이 없어 `--` 주석으로 적는다 |
-
-DDL은 설계 문서입니다. `services/api` 프로젝트를 만들 때 Flyway 마이그레이션으로 옮깁니다.
-
-## 저장 위치
-
-| 데이터 | 위치 |
-| --- | --- |
-| 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티·채팅 | 서버 MySQL |
-| 이력·경험·첨부·관심 조건·즐겨찾기·자소서·버전·지원 상태·승인 기록·알림 | PC SQLite |
-| AI 요청의 개인 본문 | 저장하지 않음 (실행 중 메모리만) |
-
-## 작성 범위
-
-| 명세서 범위 | ERD |
-| --- | --- |
-| 필수 | 상세 (컬럼·제약·주석) |
-| 후속 | 상세 |
-| 제외 | 테이블만 (이름·용도·PK·FK) |
-
-## 공통 규칙
-
-| 항목 | 서버 MySQL | PC SQLite |
+| 순서 | SQL / ERD | 내용 |
 | --- | --- | --- |
-| 이름 | snake_case, 테이블은 단수형 | 같음 |
-| PK | `BIGINT AUTO_INCREMENT` | UUID 문자열(`TEXT`). 1행 테이블 `profile`만 `INTEGER 1` |
-| 시간 | `DATETIME`, UTC | `TEXT`, ISO-8601 UTC. 연월은 그달 1일 |
-| `created_at` | 모든 테이블 | 모든 테이블 |
-| `updated_at` | 수정이 일어나는 테이블. 쓰기만 하는 테이블은 제외 | 같음 |
-| `deleted_at` | `member`, `job_posting`, `community_post`, `community_comment`, `chat_message` | 휴지통(7일): `cover_letter`, `experience`, `attachment_file`, `career_profile` |
-| 상태 값 | `VARCHAR` + 애플리케이션 enum. 허용 값은 `COMMENT`에 기록 | `TEXT` + `CHECK` 제약 |
-| 서버 데이터 참조 | — | 서버 ID를 FK 없이 저장하고 화면용 값은 당시 값을 복사 |
-| FK 검사 | 항상 켜짐 | 연결마다 `PRAGMA foreign_keys = ON` |
-| 스키마 버전 | Flyway (이관 후) | `PRAGMA user_version` |
-| 사용자 구분 | `member_id` | 계정별 DB 파일 (`member_id` 없음) |
-| 미확인 값 | `NULL`. 조건 충족으로 판단하지 않음 | 같음 |
+| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 35개 실제 정의 테이블. 계정·공고·수집·문의 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
+| 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 27개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
+| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 8개. 기기·실행·전체 payload·승인·제출·파일 사본·이벤트 |
+| 별도 | [desktop-schema.sql](desktop-schema.sql) / [PC journal ERD](desktop-erd.md) | SQLite 5개. 실행·승인 참조·의도·미전송 이벤트·임시 파일 |
+| 정책 | [자료 수명과 보안](security-and-lifecycle.md) / [실행 프로토콜](execution-protocol.md) | 소유권·파일 삭제·전체 백업·운영 복구·기기/승인/중복 처리 |
 
-## 미확정 표기
+SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적용할 마이그레이션·사용자 자료 이관·암호화 구현이 아니다. API 착수 시 Flyway로 옮기고 실제 제공 MySQL 버전에서 검증한다. 후속 테이블이 정의되어 있어도 후속 기능이 첫 출시 필수가 되지는 않는다.
 
-| 표기 | 의미 |
-| --- | --- |
-| (확인 필요) | 사실 확인이 필요한 값. 예: MySQL 서버 버전 |
-| (논의 필요) | 담당자·팀 결정이 필요한 항목 |
-| (합의 필요) | 명세서·ADR의 기존 원칙을 바꾸는 설계안. 팀 합의와 문서 수정 전에는 구현하지 않음 |
+## 키·참조·보관 규칙
+
+- MySQL 8.0.16 이상, InnoDB, UTC. 공개 ID는 BIGINT, 개인 ID는 UUID CHAR(36) ASCII binary다. 생성/변경 시간은 API가 기록한다.
+- 모든 개인 자료는 member_id를 가진다. 서버 세션 소유권 검사와 `(member_id, id)` 복합 FK를 함께 쓴다. DB FK만으로 API 접근 통제가 완성되지 않는다.
+- 개인 본문·파일은 인증된 API로만 접근한다. 파일 바이트는 비공개 저장소, DB는 소유자·객체 키·해시를 가진다.
+- 공고 출처 식별자는 대소문자를 구분하는 VARBINARY다. URL host/scheme과 path/query의 정규화 규칙을 구분한다.
+- SQLite는 모든 TEXT PK가 NOT NULL이고 연결마다 foreign_keys=ON이다. 같은 계정의 두 PC가 별도 개인 원본을 동기화하는 구조가 아니다.
+- 불변 제출 payload와 사본은 당시 내용을 보존한다. API가 수정 금지와 삭제 수명·승인 만료·원자적 소비를 구현한다.
+- 공개 통계 제안은 [별도 제안 문서](proposals/applicant-statistics.md)에 보존하며 실행 DDL에 포함하지 않는다.
+
+## 검증
+
+`python scripts/check-database-design.py`는 SQLite 네이티브 제약 시험과 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
+
+2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. [검증 절차·결과](tests/README.md)를 따른다. API/PC 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
+
+## 그림
+
+[중앙 저장 개요](server-diagram.svg)와 [PC 실행 개요](desktop-diagram.svg)는 경계 설명용 요약이다. 모든 컬럼·관계는 위 Markdown ERD/SQL을 기준으로 읽는다.
