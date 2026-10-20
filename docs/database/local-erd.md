@@ -214,3 +214,103 @@ erDiagram
 | 공고 변경 | 공고에서 가져온 문항은 복사본이다. 공고가 바뀌어도 자동으로 덮어쓰지 않으며, `job_posting_version`으로 당시 공고를 찾는다 |
 | AI 응답 보호 | 응답 도착 시 문항 `revision`이 요청 당시와 다르면 자동 반영하지 않고 제안으로만 보여준다 |
 | 검색 | 처음에는 `LIKE`로 검색하고, 느려지면 FTS5를 검토한다 (확인 필요) |
+
+## ④ 지원·승인·제출
+
+```mermaid
+erDiagram
+    cover_letter |o--o{ application : "사용 자소서"
+    application ||--o{ application_attachment : "첨부"
+    attachment_file ||--o{ application_attachment : "파일"
+    application ||--o{ application_status_history : "처리 상태 이력"
+    application ||--o{ application_stage_result : "채용 진행 결과"
+    application ||--o{ application_run : "실행"
+    application_run ||--o{ application_field_input : "항목별 결과"
+    application ||--o{ submission_approval : "승인"
+    application ||--o{ submission_record : "제출 기록"
+    submission_approval |o--o| submission_record : "사용"
+    submission_record ||--o{ submission_file : "제출 파일 사본"
+
+    application {
+        TEXT id PK
+        INTEGER job_posting_id "서버 ID"
+        INTEGER job_posting_version
+        INTEGER position_id "서버 ID"
+        INTEGER attempt_no "재지원 회차"
+        TEXT cover_letter_id FK
+        TEXT submit_method "AUTO | MANUAL"
+        TEXT process_status "지원 처리 상태"
+    }
+    application_attachment {
+        TEXT application_id PK, FK
+        TEXT file_id PK, FK
+        TEXT site_field_label
+    }
+    application_status_history {
+        TEXT id PK
+        TEXT application_id FK
+        TEXT from_status
+        TEXT to_status
+        TEXT source "SITE_VERIFIED | MANUAL | SYSTEM"
+    }
+    application_stage_result {
+        TEXT id PK
+        TEXT application_id FK
+        TEXT stage "DOCUMENT | FIRST | SECOND | FINAL"
+        TEXT result "PASS | FAIL"
+    }
+    application_run {
+        TEXT id PK
+        TEXT application_id FK
+        TEXT status "실행 상태"
+        TEXT current_step
+        TEXT wait_reason
+        TEXT last_confirmed_step "복구 기준"
+    }
+    application_field_input {
+        TEXT id PK
+        TEXT run_id FK
+        TEXT field_label
+        TEXT value_source "값 자체는 저장 안 함"
+        TEXT status "FILLED | NEEDS_USER | UNSUPPORTED"
+    }
+    submission_approval {
+        TEXT id PK
+        TEXT application_id FK
+        TEXT cover_letter_version_id "FK 없음"
+        TEXT content_hash
+        TEXT consent_json
+        TEXT expires_at "+10분"
+        TEXT used_at "1회 사용"
+        TEXT invalidated_reason
+    }
+    submission_record {
+        TEXT id PK
+        TEXT application_id FK
+        TEXT approval_id FK "직접 제출이면 NULL"
+        TEXT result "CONFIRMED | NEEDS_CHECK | FAILED"
+        TEXT evidence_type
+        TEXT receipt_no
+        TEXT evidence_file_path
+        TEXT cover_letter_snapshot_json
+    }
+    submission_file {
+        TEXT id PK
+        TEXT submission_id FK
+        TEXT source_file_id "FK 없음"
+        TEXT stored_copy_path
+        TEXT content_hash
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 상태 세 가지 | 지원 처리(`application.process_status`), 실행(`application_run.status`), 채용 진행(`application_stage_result`, 항상 사용자 입력)을 분리한다 |
+| 보드 계산 | 지원 없음 → 작성 중, `SUBMITTED` → 제출 완료, `NOT_SUBMITTED` → 미제출, 이후는 가장 늦은 전형 결과 |
+| 재지원 | 같은 공고·직무도 `attempt_no`로 별도 건을 만든다 |
+| 동시 실행 | `RUNNING`·`WAITING_USER` 실행은 PC 전체에서 1건만 (부분 UNIQUE 인덱스) |
+| 입력 항목 | 항목별 결과를 남기고 값 자체는 저장하지 않는다. `NEEDS_USER`·`UNSUPPORTED`가 남으면 성공으로 넘기지 않는다 |
+| 승인 | 1회 사용, 10분 만료, 내용·대상 변경과 앱 재실행 시 무효. 제출 직전에 `content_hash`를 다시 계산해 비교한다 |
+| 접수 확인 | `CONFIRMED`는 접수 근거(`evidence_type`)가 있어야 한다 (CHECK 제약). 결과가 불명확하면 `NEEDS_CHECK`로 두고 재제출하지 않는다 |
+| 직접 제출 | 사용자가 기록한 제출은 이력의 `source = MANUAL`로 남겨 접수 확인과 구분한다 |
+| 당시 기록 보존 | 승인·제출 기록은 자소서·파일을 FK 없이 참조하고 스냅샷·사본을 따로 둔다. 원본을 수정·삭제해도 바뀌지 않는다 |

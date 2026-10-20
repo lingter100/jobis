@@ -313,3 +313,165 @@ CREATE TABLE cover_letter_ai_request (
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
 );
+
+
+-- =====================================================================
+-- ④ 지원·승인·제출
+-- WF-AUTO-01~16, WF-TRACK-01·02, WF-CL-12, 명세서 3.3·6장, 구현 기준 2.3
+--
+-- 상태는 세 가지로 나눈다. 실행 실패가 이미 확인한 접수 결과를 지우지 않고,
+-- 사용자의 수동 기록이 자동 접수 확인으로 바뀌지 않게 하기 위해서다.
+--  1) 지원 처리 상태: application.process_status
+--  2) 실행 상태:     application_run.status
+--  3) 채용 진행 결과: application_stage_result (항상 사용자 입력)
+--
+-- 자소서 목록 보드(12칸)는 다음처럼 계산한다.
+--  - 지원이 없으면 "작성 중"
+--  - process_status = SUBMITTED이면 "제출 완료", NOT_SUBMITTED이면 "미제출"
+--  - 서류·1차·2차·최종 칸은 application_stage_result의 가장 늦은 단계 결과
+--
+-- 제출 당시 기록(submission_*)과 승인(submission_approval)은 자소서·파일 ID를 FK 없이 저장하고
+-- 내용은 스냅샷·사본으로 따로 보관한다. 이후 자소서·파일을 수정하거나 지워도 당시 기록이 바뀌지 않는다 (WF-TRACK-02).
+-- =====================================================================
+
+-- 지원 1건. 같은 공고·직무에 다시 지원하면 attempt_no를 올려 별도 건으로 만든다 (구현 기준 2.3).
+CREATE TABLE application (
+  id                   TEXT PRIMARY KEY,                    -- UUID
+  job_posting_id       INTEGER NOT NULL,                    -- 서버 job_posting.id (FK 없음)
+  job_posting_version  INTEGER NOT NULL,                    -- 지원 대상 공고 버전
+  position_id          INTEGER NOT NULL,                    -- 서버 job_posting_position.id (FK 없음)
+  attempt_no           INTEGER NOT NULL DEFAULT 1,          -- 같은 공고·직무의 지원 회차
+  company_name         TEXT NOT NULL,                       -- 지원 당시 기업명 복사본
+  position_name        TEXT NOT NULL,                       -- 지원 당시 직무명 복사본
+  apply_url            TEXT,                                -- 지원 사이트 주소. 실행 전 허용 사이트인지 확인한다 (WF-AUTO-13)
+  cover_letter_id      TEXT REFERENCES cover_letter (id),   -- 사용할 자소서. 고르기 전에는 NULL.
+                                                            -- 지원이 연결된 자소서를 영구 삭제하려면 앱이 먼저 안내한다
+  submit_method        TEXT CHECK (submit_method IN ('AUTO', 'MANUAL')),
+                                                            -- 자동 제출 | 사용자가 사이트에서 직접 제출. 정하기 전에는 NULL
+  process_status       TEXT NOT NULL CHECK (process_status IN (
+                         'PREPARING', 'INPUTTING', 'INPUT_VERIFIED', 'DRAFT_SAVED',
+                         'SUBMITTING', 'SUBMITTED', 'NEEDS_CHECK', 'NOT_SUBMITTED')),
+                                                            -- 준비 중 | 입력 중 | 입력 확인 | 사이트 임시 저장 확인 |
+                                                            -- 제출 중 | 제출 완료 | 확인 필요(결과 불명) | 미제출(사용자 기록)
+                                                            -- DRAFT_SAVED는 사이트 재조회로 저장을 확인했을 때만 기록한다 (WF-AUTO-08)
+                                                            -- NEEDS_CHECK이면 사이트 상태를 확인하기 전에 다시 제출하지 않는다 (WF-AUTO-11)
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL,
+  UNIQUE (job_posting_id, position_id, attempt_no)
+);
+
+-- 이 지원에 첨부할 파일
+CREATE TABLE application_attachment (
+  application_id    TEXT NOT NULL REFERENCES application (id),
+  file_id           TEXT NOT NULL REFERENCES attachment_file (id),
+  site_field_label  TEXT,                                   -- 첨부할 사이트 항목 이름. 예: 이력서, 포트폴리오
+  created_at        TEXT NOT NULL,
+  PRIMARY KEY (application_id, file_id)
+);
+
+-- 지원 처리 상태 변경 이력. 사이트에서 확인한 기록과 사용자 수동 기록을 구분한다.
+CREATE TABLE application_status_history (
+  id              TEXT PRIMARY KEY,                         -- UUID
+  application_id  TEXT NOT NULL REFERENCES application (id),
+  from_status     TEXT,                                     -- 이전 상태. 최초 생성이면 NULL
+  to_status       TEXT NOT NULL,                            -- 바뀐 상태 (application.process_status 값)
+  source          TEXT NOT NULL CHECK (source IN ('SITE_VERIFIED', 'MANUAL', 'SYSTEM')),
+                                                            -- 사이트에서 확인 | 사용자 직접 기록 | 앱 내부 처리
+                                                            -- 직접 제출을 사용자가 기록하면 MANUAL로 남겨 접수 확인과 구분한다 (WF-AUTO-09)
+  evidence_note   TEXT,                                     -- 근거 요약. 예: 접수번호 확인, 지원 내역 페이지 재조회
+  created_at      TEXT NOT NULL
+);
+
+-- 채용 진행 결과. 초기에는 사용자가 직접 입력한다 (명세서 1.2, WF-CL-12).
+CREATE TABLE application_stage_result (
+  id              TEXT PRIMARY KEY,                         -- UUID
+  application_id  TEXT NOT NULL REFERENCES application (id),
+  stage           TEXT NOT NULL CHECK (stage IN ('DOCUMENT', 'FIRST', 'SECOND', 'FINAL')),
+                                                            -- 서류 | 1차 | 2차 | 최종
+  result          TEXT NOT NULL CHECK (result IN ('PASS', 'FAIL')),
+  recorded_at     TEXT NOT NULL,                            -- 사용자가 결과를 기록한 시각
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  UNIQUE (application_id, stage)
+);
+
+-- 자동 입력 실행 1회. 한 PC에서 동시에 실행 중인 작업은 1개뿐이다 (구현 기준 2.3).
+CREATE TABLE application_run (
+  id                   TEXT PRIMARY KEY,                    -- UUID
+  application_id       TEXT NOT NULL REFERENCES application (id),
+  status               TEXT NOT NULL CHECK (status IN ('QUEUED', 'RUNNING', 'WAITING_USER', 'PAUSED', 'COMPLETED', 'FAILED')),
+                                                            -- 대기 | 실행 중 | 사용자 처리 대기 | 일시 중지 | 완료 | 실패
+  current_step         TEXT,                                -- 현재 단계. 예: OPEN_SITE, LOGIN, FILL_FORM, ATTACH, SAVE_DRAFT, SUBMIT, VERIFY
+  wait_reason          TEXT CHECK (wait_reason IN ('LOGIN', 'CAPTCHA', 'IDENTITY', 'MISSING_VALUE', 'CONSENT')),
+                                                            -- 사용자 처리가 필요한 이유. 인증 값은 AI로 보내지 않는다 (WF-AUTO-05)
+  last_confirmed_step  TEXT,                                -- 마지막으로 결과를 확인한 단계. 중단 후 재개할 때 사이트 상태와 대조하는 기준 (WF-AUTO-16)
+  error_message        TEXT,                                -- 실패 사유
+  started_at           TEXT,                                -- 실행 시작 시각
+  ended_at             TEXT,                                -- 종료 시각
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL
+);
+-- 실행 중(RUNNING)이거나 사용자 처리 대기(WAITING_USER)인 실행은 PC 전체에서 1건만 허용한다.
+CREATE UNIQUE INDEX ux_application_run_active ON application_run ((1)) WHERE status IN ('RUNNING', 'WAITING_USER');
+
+-- 사이트 입력 항목별 처리 결과. 처리하지 못한 항목을 성공으로 넘기지 않기 위한 근거다 (WF-AUTO-06).
+-- 입력한 값 자체는 저장하지 않고 어디서 가져왔는지만 남긴다.
+CREATE TABLE application_field_input (
+  id            TEXT PRIMARY KEY,                           -- UUID
+  run_id        TEXT NOT NULL REFERENCES application_run (id),
+  field_label   TEXT NOT NULL,                              -- 사이트의 입력 항목 이름
+  value_source  TEXT,                                       -- 값의 출처. 예: profile.phone, cover_letter_item:<id>, attachment_file:<id>, USER_INPUT
+  status        TEXT NOT NULL CHECK (status IN ('FILLED', 'NEEDS_USER', 'UNSUPPORTED')),
+                                                            -- 입력 완료 | 사용자 입력 필요 | 처리 불가
+  note          TEXT,                                       -- 사용자에게 보여줄 안내
+  created_at    TEXT NOT NULL
+);
+
+-- 제출 직전 승인. 1건을 1회만 사용한다 (WF-AUTO-09·14, 구현 기준 2.3).
+-- 10분이 지나거나, 본문·대상·파일 내용이 바뀌거나, 앱을 다시 실행하면 무효다.
+-- 유효 여부는 앱이 제출 직전에 content_hash를 다시 계산해 판단한다.
+CREATE TABLE submission_approval (
+  id                       TEXT PRIMARY KEY,                -- UUID
+  application_id           TEXT NOT NULL REFERENCES application (id),
+  cover_letter_version_id  TEXT NOT NULL,                   -- 승인한 자소서 버전 ID (FK 없음, 기록 보존용)
+  content_hash             TEXT NOT NULL,                   -- 대상 공고·직무, 자소서 본문, 첨부 파일 해시, 동의 선택을 묶은 SHA-256
+  consent_json             TEXT NOT NULL,                   -- 약관·개인정보 동의·서약에 대한 사용자 선택. AI나 기본값으로 채우지 않는다 (WF-AUTO-15)
+  approved_at              TEXT NOT NULL,                   -- 승인 시각
+  expires_at               TEXT NOT NULL,                   -- 만료 시각 (승인 + 10분)
+  used_at                  TEXT,                            -- 제출에 사용한 시각. 값이 있으면 다시 쓸 수 없다
+  invalidated_reason       TEXT CHECK (invalidated_reason IN ('EXPIRED', 'CONTENT_CHANGED', 'APP_RESTARTED', 'TARGET_CHANGED')),
+                                                            -- 무효가 된 이유. NULL이면 유효하거나 사용됨
+  created_at               TEXT NOT NULL,
+  updated_at               TEXT NOT NULL
+);
+
+-- 제출 당시 기록과 접수 근거 (WF-AUTO-10, WF-TRACK-02).
+-- 클릭 성공이나 모델 응답만으로 CONFIRMED로 기록하지 않는다.
+CREATE TABLE submission_record (
+  id                          TEXT PRIMARY KEY,             -- UUID
+  application_id              TEXT NOT NULL REFERENCES application (id),
+  approval_id                 TEXT REFERENCES submission_approval (id),
+                                                            -- 자동 제출에 사용한 승인. 직접 제출(MANUAL)은 NULL
+  submitted_at                TEXT NOT NULL,                -- 제출 요청 시각
+  result                      TEXT NOT NULL CHECK (result IN ('CONFIRMED', 'NEEDS_CHECK', 'FAILED')),
+                                                            -- 접수 확인 | 확인 필요(결과 불명, 재제출 금지) | 실패
+  evidence_type               TEXT CHECK (evidence_type IN ('RECEIPT_NO', 'COMPLETION_PAGE', 'HISTORY_PAGE')),
+                                                            -- 접수 근거 종류: 접수번호 | 완료 화면 | 지원 내역 재조회
+  receipt_no                  TEXT,                         -- 사이트 접수번호
+  evidence_file_path          TEXT,                         -- 근거 화면 캡처 경로 (앱 관리 폴더, 암호화 방식은 V-04)
+  cover_letter_snapshot_json  TEXT NOT NULL,                -- 제출한 자소서 내용 스냅샷
+  created_at                  TEXT NOT NULL,
+  updated_at                  TEXT NOT NULL,
+  CHECK (result <> 'CONFIRMED' OR evidence_type IS NOT NULL)
+);
+
+-- 제출에 사용한 파일의 사본. 원본 파일을 교체·삭제해도 남는다.
+CREATE TABLE submission_file (
+  id                TEXT PRIMARY KEY,                       -- UUID
+  submission_id     TEXT NOT NULL REFERENCES submission_record (id),
+  source_file_id    TEXT,                                   -- 원래 attachment_file.id (FK 없음, 기록 보존용)
+  site_field_label  TEXT,                                   -- 첨부한 사이트 항목 이름
+  stored_copy_path  TEXT NOT NULL,                          -- 제출 당시 파일 사본 경로
+  content_hash      TEXT NOT NULL,                          -- 사본의 SHA-256
+  created_at        TEXT NOT NULL
+);
