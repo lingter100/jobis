@@ -15,6 +15,7 @@
 | 수집·브라우저 자동화 | Playwright + BeautifulSoup | 공고 수집·파싱, Playwright를 활용한 지원 사이트 자동 입력·첨부·제출 |
 | 문서 분석 | PyMuPDF + Vision LLM | PDF·이미지 채용공고 분석 |
 | DB | PostgreSQL | 회원, 공고, 자소서, 지원 현황 |
+| DB (AI 제외) | MySQL (확정, [ADR-0003](adr/0003-mysql-database.md)) | AI를 제외한 서비스 데이터. AI 데이터 저장소는 (논의 필요) |
 | 벡터 검색 | pgvector | 사용자 경험과 공고의 의미 기반 매칭 |
 | 캐시·작업 큐 | Redis + Celery | 공고 수집, AI 분석 비동기 처리 |
 | 검색 | PostgreSQL FTS / OpenSearch | 공고 검색 및 필터링 |

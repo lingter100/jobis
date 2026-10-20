@@ -15,3 +15,4 @@
 | --- | --- | --- |
 | [0001](0001-monorepo-structure.md) | 모노레포 디렉터리 구조 | 제안 |
 | [0002](0002-web-frontend-stack.md) | 웹 프론트엔드 기술 스택 | 승인 |
+| [0003](0003-mysql-database.md) | 데이터베이스로 MySQL 선택 | 승인 |
