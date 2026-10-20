@@ -74,7 +74,7 @@ CREATE TABLE job_category (
 CREATE TABLE job_posting (
   id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '공고 ID (서비스 내부 식별자)',
   company_id          BIGINT        NOT NULL COMMENT '기업 ID',
-  crawl_source_id     BIGINT        NOT NULL COMMENT '수집 출처 ID. FK는 ② 수집 도메인 작성 시 추가',
+  crawl_source_id     BIGINT        NOT NULL COMMENT '수집 출처 ID. crawl_source가 뒤에 정의되므로 FK는 ② 수집 끝에서 ALTER로 추가한다',
   source_posting_key  VARCHAR(500)  NOT NULL COMMENT '출처 사이트의 공고 식별자. 식별자가 없으면 정규화한 원문 URL. 재수집 중복 판단에 사용 (WF-SRC-06)',
   source_url          VARCHAR(1000) NOT NULL COMMENT '공고 원문 URL',
   apply_url           VARCHAR(1000) NULL     COMMENT '지원 사이트 URL. NULL이면 미확인',
@@ -167,3 +167,139 @@ CREATE TABLE job_posting_intern_condition (
   COMMENT='인턴 공고의 필터 조건 (WF-INT-02). 원문에서 확인한 값만 저장하고, NULL(미확인)을 조건 충족으로 판단하지 않는다.
 계산 규칙: english_required·gpa_required·written_test_required가 모두 FALSE이면 "무스펙 인턴".
           "자소서 있음/없음"은 job_posting_position.question_status로 계산하므로 컬럼을 두지 않는다.';
+
+
+-- =====================================================================
+-- ② 수집
+-- 담당: services/ai (수집). 수집 담당 검토 (확인 필요)
+-- =====================================================================
+
+CREATE TABLE crawl_source (
+  id                      BIGINT       NOT NULL AUTO_INCREMENT COMMENT '수집 출처 ID',
+  name                    VARCHAR(100) NOT NULL COMMENT '출처 사이트 이름',
+  base_url                VARCHAR(500) NOT NULL COMMENT '출처 사이트 기본 주소',
+  enabled                 BOOLEAN      NOT NULL COMMENT '수집 사용 여부. FALSE이면 주기 수집에서 제외한다',
+  crawl_interval_minutes  INT          NULL     COMMENT '수집 주기(분). NULL이면 미정. 값은 V-01 검증 후 정한다',
+  request_delay_ms        INT          NULL     COMMENT '요청 간격(밀리초). 출처에 부담을 주지 않도록 요청 사이에 기다린다 (WF-SRC-12). NULL이면 미정',
+  max_retry               TINYINT      NULL     COMMENT 'URL당 최대 재시도 횟수. 무한 재시도하지 않는다 (WF-SRC-12). NULL이면 미정',
+  created_at              DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at              DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_crawl_source_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='공고 수집 출처 설정. 운영자가 출처를 켜고 끄며, 실행 기록(crawl_run)과 연결된다.
+자소설닷컴은 화면 참고 서비스이며 수집 대상으로 자동 확정하지 않는다 (명세서 1.2).';
+
+CREATE TABLE crawl_run (
+  id               BIGINT      NOT NULL AUTO_INCREMENT COMMENT '수집 실행 ID',
+  crawl_source_id  BIGINT      NOT NULL COMMENT '수집 출처 ID',
+  trigger_type     VARCHAR(20) NOT NULL COMMENT '실행 계기. SCHEDULED(주기 실행) | MANUAL(운영자 재실행)',
+  status           VARCHAR(20) NOT NULL COMMENT '실행 상태. RUNNING | SUCCEEDED(전체 성공) | PARTIAL(일부 URL 실패) | FAILED(실행 자체 실패)',
+  started_at       DATETIME    NOT NULL COMMENT '시작 시각 (UTC)',
+  finished_at      DATETIME    NULL     COMMENT '종료 시각 (UTC). NULL이면 실행 중',
+  discovered_count INT         NOT NULL DEFAULT 0 COMMENT '발견한 공고 URL 수',
+  created_count    INT         NOT NULL DEFAULT 0 COMMENT '신규 등록한 공고 수',
+  updated_count    INT         NOT NULL DEFAULT 0 COMMENT '변경을 반영한 공고 수 (버전 증가)',
+  failed_count     INT         NOT NULL DEFAULT 0 COMMENT '실패하거나 확인 필요로 분리한 URL 수',
+  error_message    TEXT        NULL     COMMENT '실행 자체가 실패한 경우의 오류 내용. URL별 오류는 crawl_run_item에 기록',
+  created_at       DATETIME    NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at       DATETIME    NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_crawl_run_source FOREIGN KEY (crawl_source_id) REFERENCES crawl_source (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='수집 실행 1회의 기록. 실행 시각·대상·결과를 남긴다 (WF-SRC-02).
+한 출처의 실패가 다른 출처의 실행을 멈추지 않도록 출처마다 별도 실행으로 기록한다 (WF-SRC-12).';
+
+CREATE TABLE crawl_run_item (
+  id              BIGINT        NOT NULL AUTO_INCREMENT COMMENT '실행 항목 ID',
+  crawl_run_id    BIGINT        NOT NULL COMMENT '수집 실행 ID',
+  url             VARCHAR(1000) NOT NULL COMMENT '처리한 공고 URL',
+  job_posting_id  BIGINT        NULL     COMMENT '결과로 연결된 공고 ID. 공고를 만들지 못한 실패는 NULL',
+  result          VARCHAR(20)   NOT NULL COMMENT '처리 결과. CREATED(신규) | UPDATED(변경 반영) | UNCHANGED(변경 없음) | NEEDS_REVIEW(검증 실패·확인 필요) | FAILED(읽기 실패)',
+  error_code      VARCHAR(50)   NULL     COMMENT '실패 원인 코드. 예: TIMEOUT, BLOCKED, AUTH_REQUIRED, PARSE_FAILED, MISSING_REQUIRED',
+  error_message   TEXT          NULL     COMMENT '실패 상세 내용. 운영자가 원인을 보고 재수집·보정·보류를 판단한다 (WF-SRC-10)',
+  retry_count     TINYINT       NOT NULL DEFAULT 0 COMMENT '이 URL의 재시도 횟수. crawl_source.max_retry를 넘지 않는다',
+  created_at      DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at      DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_run_item_run FOREIGN KEY (crawl_run_id) REFERENCES crawl_run (id),
+  CONSTRAINT fk_run_item_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='수집 실행 안에서 공고 URL 하나의 처리 결과. 어떤 공고가 왜 실패했는지 확인하는 데 쓴다.
+네트워크 오류·접근 실패만으로 공고를 마감 처리하지 않는다 (WF-SRC-08).';
+
+CREATE TABLE crawl_document (
+  id                 BIGINT        NOT NULL AUTO_INCREMENT COMMENT '원문 문서 ID',
+  crawl_run_item_id  BIGINT        NOT NULL COMMENT '이 문서를 읽은 실행 항목 ID',
+  job_posting_id     BIGINT        NULL     COMMENT '연결된 공고 ID. 공고를 만들지 못한 경우 NULL',
+  document_type      VARCHAR(10)   NOT NULL COMMENT '문서 형식. HTML | PDF | IMAGE',
+  source_url         VARCHAR(1000) NOT NULL COMMENT '문서 원본 주소',
+  content_hash       CHAR(64)      NOT NULL COMMENT '원문 내용의 SHA-256. 이전 수집과 같으면 변경 없음으로 판단한다',
+  content_text       LONGTEXT      NULL     COMMENT 'HTML 원문. PDF·IMAGE는 NULL',
+  extracted_text     LONGTEXT      NULL     COMMENT '추출한 본문 텍스트. 1단계는 HTML·텍스트 PDF(pypdf), 이미지·스캔 PDF는 2단계(Vision/OCR)',
+  file_path          VARCHAR(500)  NULL     COMMENT 'PDF·IMAGE 파일의 저장 경로. 바이너리는 DB가 아닌 서버 디스크에 둔다. 보관 위치는 인프라 담당과 협의 (논의 필요)',
+  extract_status     VARCHAR(20)   NOT NULL COMMENT '추출 상태. EXTRACTED | PENDING(2단계 해석 대기) | FAILED | UNSUPPORTED. 읽지 못한 문서를 정상 공고로 처리하지 않는다 (WF-SRC-03)',
+  created_at         DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at         DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_document_run_item FOREIGN KEY (crawl_run_item_id) REFERENCES crawl_run_item (id),
+  CONSTRAINT fk_document_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='수집한 공고 원문(웹 문서·PDF·이미지). 공개 공고만 저장하며 사용자가 가져온 개인 문서는 저장하지 않는다 (명세서 3.3)';
+
+CREATE TABLE job_posting_version (
+  id              BIGINT    NOT NULL AUTO_INCREMENT COMMENT '공고 버전 기록 ID',
+  job_posting_id  BIGINT    NOT NULL COMMENT '공고 ID',
+  version         INT       NOT NULL COMMENT '공고 버전. job_posting.version과 같은 번호 체계',
+  changed_fields  JSON      NOT NULL COMMENT '이전 버전 대비 바뀐 항목 이름 목록. 예: ["end_at", "positions[0].questions"]. 최초 버전은 빈 배열',
+  snapshot        JSON      NOT NULL COMMENT '이 버전 시점의 공고 전체(직무·문항 포함, 각 ID 포함). PC 자소서가 작성 당시 문항을 다시 보여줄 때 사용한다',
+  crawl_run_id    BIGINT    NULL     COMMENT '이 버전을 만든 수집 실행 ID. 운영자 보정으로 생긴 버전은 NULL',
+  created_at      DATETIME  NOT NULL COMMENT '버전 생성 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_job_posting_version (job_posting_id, version),
+  CONSTRAINT fk_version_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
+  CONSTRAINT fk_version_crawl_run FOREIGN KEY (crawl_run_id) REFERENCES crawl_run (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='공고 변경 기록 (WF-SRC-07). 변경이 생길 때마다 전체 스냅샷을 남긴다.
+공고가 바뀌어도 PC의 기존 자소서 질문·답변을 자동으로 덮어쓰지 않으며, 자소서는 사용한 공고 버전을 기록한다.';
+
+CREATE TABLE job_posting_field_evidence (
+  id                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '추출 근거 ID',
+  job_posting_id     BIGINT       NOT NULL COMMENT '공고 ID',
+  version            INT          NOT NULL COMMENT '근거가 해당하는 공고 버전',
+  field_name         VARCHAR(100) NOT NULL COMMENT '근거 대상 항목. 예: end_at, positions[0].name, positions[0].questions[1]',
+  evidence_text      TEXT         NULL     COMMENT '원문의 근거 문구',
+  source_location    VARCHAR(255) NULL     COMMENT '원문 안의 위치. 예: CSS 선택자, PDF 페이지 번호',
+  crawl_document_id  BIGINT       NULL     COMMENT '근거가 있는 원문 문서 ID',
+  extraction_method  VARCHAR(10)  NOT NULL COMMENT '추출 방식. RULE(규칙, 1단계) | AI(모델 해석, 2단계). AI 추론값과 원문 명시값을 구분한다 (명세서 4장)',
+  created_at         DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_evidence_field (job_posting_id, version, field_name),
+  CONSTRAINT fk_evidence_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
+  CONSTRAINT fk_evidence_document FOREIGN KEY (crawl_document_id) REFERENCES crawl_document (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='공고 항목별 추출 근거. 상세 화면에서 값이 원문 어디에서 왔는지 보여준다 (WF-JOB-04).
+새 버전이 생기면 그 버전의 근거를 새로 기록하고 이전 버전 근거는 남겨 둔다.';
+
+CREATE TABLE job_posting_correction (
+  id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '보정 ID',
+  job_posting_id  BIGINT       NOT NULL COMMENT '공고 ID',
+  field_name      VARCHAR(100) NOT NULL COMMENT '보정한 항목. job_posting_field_evidence.field_name과 같은 표기',
+  before_value    TEXT         NULL     COMMENT '보정 전 값',
+  after_value     TEXT         NULL     COMMENT '보정 후 값',
+  reason          VARCHAR(500) NOT NULL COMMENT '보정 사유와 근거',
+  corrected_by    BIGINT       NOT NULL COMMENT '보정한 운영자 회원 ID (role = ADMIN)',
+  active          BOOLEAN      NOT NULL COMMENT '보정 유지 여부.
+TRUE: 수집기가 이 항목을 덮어쓰지 않는다. 원문 값이 바뀌었으면 공고를 NEEDS_REVIEW로 둔다.
+FALSE: 운영자가 보정을 해제한 상태. 다음 수집부터 원문 값을 다시 자동 반영한다',
+  created_at      DATETIME     NOT NULL COMMENT '보정 시각 (UTC)',
+  updated_at      DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_correction_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
+  CONSTRAINT fk_correction_member FOREIGN KEY (corrected_by) REFERENCES member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='운영자 보정 이력 (WF-SRC-10). 수집 오류·예외 데이터만 보정하며, 정상 공고를 수작업으로 등록하는 용도가 아니다.
+다음 자동 수집이 보정값을 조용히 덮어쓰지 않게 active로 통제한다.';
+
+ALTER TABLE job_posting
+  ADD CONSTRAINT fk_job_posting_crawl_source FOREIGN KEY (crawl_source_id) REFERENCES crawl_source (id);
