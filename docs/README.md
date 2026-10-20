@@ -11,6 +11,7 @@
 | [프로젝트 개요](project-overview.md) | 프로젝트 목표, 필수 기능, 수익화, 개발 순서 |
 | [기술 검토](technical-review.md) | 기술적 가능성에 대한 초기 판단, AI 활용 방식, 비용 추정 |
 | [기술 스택](tech-stack.md) | ADR-0002·0003의 구현 기준, ADR-0004의 제공 서버 구성과 실제 확인 상태 |
+| [데이터베이스](database/README.md) | 서버 공통 DB(MySQL)와 사용자 PC 개인 DB(SQLite)의 ERD·DDL, 저장 위치와 공통 규칙 |
 | [1차 발표 자료](presentations/S15P31B103_1차_발표.pptx) | 이미 완료한 발표의 당시 자료. 최신 개발 기준은 통합 요구사항 참고 |
 | [프로젝트 README](../README.md) | 전체 소개, 역할 분담, 저장소 링크 |
 | [conventions/](conventions/) | Git 워크플로, 커밋 컨벤션, 코드 스타일 |
