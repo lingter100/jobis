@@ -18,3 +18,4 @@
 | [0003](0003-initial-implementation-baseline.md) | 초기 데스크톱과 서버 구현 기준 | 승인 (인프라는 ADR-0004로 대체) |
 | [0004](0004-ssafy-provided-infrastructure.md) | SSAFY 제공 서버 사용과 추가 지출 제한 | 승인 |
 | [0005](0005-system-communication-boundaries.md) | 시스템 모듈과 통신 경계 | 승인 (사용자 위임에 따른 구현 기준) |
+| [0006](0006-mysql-database.md) | 데이터베이스로 MySQL 선택 | 승인 |
