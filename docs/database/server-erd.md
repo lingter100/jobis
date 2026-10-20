@@ -4,7 +4,7 @@
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
-서버에는 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티·채팅만 둔다. 개인 이력·자소서·지원 상태는 [PC SQLite](local-erd.md)에 둔다.
+서버에는 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티·채팅만 둔다. 개인 이력·자소서·지원 상태는 [PC SQLite](desktop-erd.md)에 둔다.
 
 ## ① 계정
 

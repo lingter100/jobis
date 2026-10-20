@@ -8,8 +8,8 @@ Jobis의 데이터는 **서버 공통 DB(MySQL)** 와 **사용자 PC의 개인 D
 | --- | --- |
 | [server-erd.md](server-erd.md) | 서버 공통 DB ERD와 도메인 규칙 |
 | [server-schema.sql](server-schema.sql) | 서버 DDL. 테이블·컬럼 `COMMENT`에 로직을 적는다 |
-| [local-erd.md](local-erd.md) | PC 개인 DB ERD와 도메인 규칙 |
-| [local-schema.sql](local-schema.sql) | PC DDL. SQLite는 `COMMENT` 문법이 없어 `--` 주석으로 적는다 |
+| [desktop-erd.md](desktop-erd.md) | PC 개인 DB ERD와 도메인 규칙 |
+| [desktop-schema.sql](desktop-schema.sql) | PC DDL. SQLite는 `COMMENT` 문법이 없어 `--` 주석으로 적는다 |
 
 DDL은 설계 문서입니다. `services/api` 프로젝트를 만들 때 Flyway 마이그레이션으로 옮깁니다.
 

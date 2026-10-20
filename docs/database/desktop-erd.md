@@ -1,7 +1,7 @@
 # PC 개인 DB ERD (SQLite)
 
 - 기준: [ADR-0003](../adr/0003-initial-implementation-baseline.md) 3번, [요구사항 명세서 v0.5](../requirements.md) 3.3장, [구현 기준](../requirements-recommendations.md) 2.2·2.4
-- DDL과 컬럼 설명: [local-schema.sql](local-schema.sql)
+- DDL과 컬럼 설명: [desktop-schema.sql](desktop-schema.sql)
 - 표기 규칙: [README](README.md)
 - 데스크톱 담당 검토 (확인 필요)
 
