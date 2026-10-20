@@ -601,6 +601,7 @@ ALTER TABLE crawl_document
 CREATE TABLE company_stat (
   id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '기업 통계 ID',
   company_id   BIGINT       NOT NULL COMMENT '기업 ID',
+  position_id  BIGINT       NULL     COMMENT '직무 단위 통계면 모집 직무 ID. 기업 전체 통계면 NULL. 예: 지원자 분석은 직무별로 보여준다',
   stat_type    VARCHAR(50)  NOT NULL COMMENT '통계 종류. 예: AVERAGE_SALARY, EMPLOYEE_COUNT, APPLICANT_COUNT. 허용 값은 데이터 출처 확정 후 정한다 (논의 필요)',
   value        VARCHAR(255) NOT NULL COMMENT '통계 값. 숫자도 문자열로 저장하고 stat_type에 따라 해석한다',
   source_name  VARCHAR(100) NOT NULL COMMENT '출처 이름. 출처가 없는 값은 저장하지 않는다 (WF-COMP-02)',
@@ -610,11 +611,12 @@ CREATE TABLE company_stat (
   created_at   DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at   DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
-  CONSTRAINT fk_stat_company FOREIGN KEY (company_id) REFERENCES company (id)
+  CONSTRAINT fk_stat_company FOREIGN KEY (company_id) REFERENCES company (id),
+  CONSTRAINT fk_stat_position FOREIGN KEY (position_id) REFERENCES job_posting_position (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='기업 통계 (WF-COMP-02). 출처·표본·기준 시점이 있는 값만 저장한다.
-지원자 수·학교·전공·어학·학점 등 지원자 분석은 사용자 지원 데이터 집계가 필요하지만,
-명세서 3.3은 서버에서 개인 지원 내역을 집계하지 않는다고 정했다. 데이터 확보 방식은 팀 결정 전까지 (논의 필요).';
+지원자 분석(지원자 수·학교·전공·어학·학점)은 applicant_stat_contribution을 집계해 source_name = ''Jobis 사용자 동의 집계''로 저장한다 (합의 필요).
+그 외 통계의 출처는 (논의 필요).';
 
 CREATE TABLE major_job_category_map (
   id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '전공-직무 연결 ID',
@@ -628,3 +630,52 @@ CREATE TABLE major_job_category_map (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='전공별 기업·직무 추천의 조건 필터 (WF-REC-02). 입력한 전공에 연결된 직무의 공고를 보여준다.
 학교·전공별 지원 통계 기반 추천이 아니므로 그렇게 표현하지 않으며, AI 추천으로 표시하지 않는다. 연결 데이터의 출처는 (논의 필요).';
+
+
+-- =====================================================================
+-- ④ 후속: 지원자 분석 (합의 필요)
+-- 명세서 3.3은 "서버에 개인 지원 내역을 집계하지 않는다"로 정했다.
+-- 아래 테이블은 동의한 사용자만 익명 집계하는 방식(선택지 A)의 설계안이며,
+-- 팀 합의와 새 ADR·명세서 수정 전에는 구현하지 않는다.
+-- =====================================================================
+
+CREATE TABLE applicant_stat_contribution (
+  id           BIGINT        NOT NULL AUTO_INCREMENT COMMENT '집계 제공 ID',
+  member_id    BIGINT        NOT NULL COMMENT '제공한 회원 ID. 중복 집계 방지와 동의 철회 시 삭제에만 사용하며 통계 화면에 노출하지 않는다',
+  position_id  BIGINT        NOT NULL COMMENT '지원한 모집 직무 ID. 같은 회원·직무는 한 번만 집계한다',
+  school_name  VARCHAR(100)  NULL     COMMENT '학교명. 사용자가 제공에 동의한 항목만 채운다',
+  major_name   VARCHAR(100)  NULL     COMMENT '전공명',
+  toeic_score  SMALLINT      NULL     COMMENT 'TOEIC 점수. 정확한 점수와 구간 중 무엇을 받을지 (합의 필요)',
+  gpa          DECIMAL(3,2)  NULL     COMMENT '학점',
+  gpa_scale    DECIMAL(2,1)  NULL     COMMENT '학점 만점 기준. 예: 4.5, 4.3. 평균을 낼 때 같은 기준으로 환산한다',
+  agreed_at    DATETIME      NOT NULL COMMENT '지원자 분석 제공 동의 시각 (UTC). 동의 없이 저장하지 않는다',
+  created_at   DATETIME      NOT NULL COMMENT '제공 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_contribution_once (member_id, position_id),
+  CONSTRAINT fk_contribution_member FOREIGN KEY (member_id) REFERENCES member (id),
+  CONSTRAINT fk_contribution_position FOREIGN KEY (position_id) REFERENCES job_posting_position (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='지원자 분석용 제공 기록 (합의 필요). 사용자가 동의한 경우에만 PC 앱이 지원할 때 최소 항목을 보낸다.
+- 동의 철회 시 해당 회원의 행을 모두 삭제하고, 다음 집계부터 빠진다.
+- 집계 결과는 company_stat(position_id 지정)에 저장하며, 표본이 최소 인원보다 적으면 노출하지 않는다. 최소 인원 (합의 필요).
+- 지원 상태·자소서 본문은 받지 않는다. 회원 탈퇴 시 함께 삭제한다.';
+
+
+-- =====================================================================
+-- 공지사항
+-- 명세서에 별도 요구사항 ID가 없다. 푸터 "공지사항" 메뉴 기준으로 작성
+-- =====================================================================
+
+CREATE TABLE notice (
+  id            BIGINT        NOT NULL AUTO_INCREMENT COMMENT '공지사항 ID',
+  title         VARCHAR(200)  NOT NULL COMMENT '제목',
+  body          MEDIUMTEXT    NOT NULL COMMENT '본문',
+  pinned        BOOLEAN       NOT NULL COMMENT '목록 상단 고정 여부',
+  published_at  DATETIME      NULL     COMMENT '게시 시각 (UTC). NULL이면 작성 중(비공개). 현재 시각 이후면 예약 게시',
+  created_by    BIGINT        NOT NULL COMMENT '작성한 운영자 회원 ID (role = ADMIN)',
+  created_at    DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at    DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_notice_creator FOREIGN KEY (created_by) REFERENCES member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='서비스 공지사항. 운영자만 작성한다. 내리려면 published_at을 NULL로 바꾸거나 행을 삭제한다';

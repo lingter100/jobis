@@ -352,6 +352,7 @@ erDiagram
     crawl_run_item }o--o| training : "연결"
     crawl_document }o--o| training : "원문"
     company ||--o{ company_stat : "통계"
+    job_posting_position |o--o{ company_stat : "직무별"
     job_category ||--o{ major_job_category_map : "전공 연결"
 
     training {
@@ -376,6 +377,7 @@ erDiagram
     company_stat {
         BIGINT id PK
         BIGINT company_id FK
+        BIGINT position_id FK "직무별이면"
         VARCHAR stat_type "논의 필요"
         VARCHAR value
         VARCHAR source_name
@@ -393,5 +395,141 @@ erDiagram
 | --- | --- |
 | 교육공고 수집 | 공고와 같은 수집 흐름을 쓴다. `crawl_run_item`·`crawl_document`는 공고와 교육공고 중 하나에만 연결된다 (CHECK 제약) |
 | 교육 즐겨찾기 | PC에 저장한다 |
-| 기업 통계 | 출처·기준 시점이 있는 값만 저장한다. 지원자 분석(지원자 수·학교·전공·어학·학점)은 사용자 지원 데이터 집계가 필요해 명세서 3.3과 충돌한다. 데이터 확보 방식은 팀 결정 전까지 (논의 필요) |
+| 기업 통계 | 출처·기준 시점이 있는 값만 저장한다. 지원자 분석 외 통계의 출처는 (논의 필요) |
 | 전공별 추천 | 전공 → 직무 분류 조건 필터. 통계 기반·AI 추천으로 표현하지 않는다. 연결 데이터 출처 (논의 필요) |
+
+## ④ 후속: 지원자 분석 (합의 필요)
+
+명세서 3.3은 "서버에 개인 지원 내역을 집계하지 않는다"로 정했다. 아래는 **동의한 사용자만 익명 집계하는 방식**의 설계안이며, 팀 합의와 새 ADR·명세서 수정 전에는 구현하지 않는다.
+
+```mermaid
+erDiagram
+    member ||--o{ applicant_stat_contribution : "제공(동의)"
+    job_posting_position ||--o{ applicant_stat_contribution : "지원 직무"
+    applicant_stat_contribution }o--|| company_stat : "집계 결과"
+
+    applicant_stat_contribution {
+        BIGINT id PK
+        BIGINT member_id FK "노출 안 함"
+        BIGINT position_id FK
+        VARCHAR school_name
+        VARCHAR major_name
+        SMALLINT toeic_score "점수 or 구간 합의 필요"
+        DECIMAL gpa
+        DECIMAL gpa_scale
+        DATETIME agreed_at
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 수집 조건 | 사용자가 동의한 경우에만 PC 앱이 지원할 때 최소 항목을 보낸다. 자소서 본문·지원 상태는 받지 않는다 |
+| 중복 방지 | 같은 회원·직무는 한 번만 집계한다 (`member_id + position_id` UNIQUE) |
+| 동의 철회·탈퇴 | 해당 회원의 행을 모두 삭제하고 다음 집계부터 뺀다 |
+| 노출 | 결과는 `company_stat`(직무별)에 저장하고, 표본이 최소 인원보다 적으면 노출하지 않는다. 최소 인원 (합의 필요) |
+| 문서 변경 | 채택 시 명세서 3.3·WF-COMP-02 수정과 새 ADR이 필요하다 |
+
+## 공지사항
+
+```mermaid
+erDiagram
+    member ||--o{ notice : "작성(운영자)"
+
+    notice {
+        BIGINT id PK
+        VARCHAR title
+        MEDIUMTEXT body
+        BOOLEAN pinned
+        DATETIME published_at "NULL=비공개"
+        BIGINT created_by FK
+    }
+```
+
+## ⑤ 제외 범위 (테이블만)
+
+명세서의 제외 범위(WF-REF-01~03)다. 기능을 제공하지 않으므로 테이블 이름·용도·PK·FK만 기록하고 DDL은 작성하지 않는다. 채택하게 되면 범위 변경 후 상세 설계한다.
+
+```mermaid
+erDiagram
+    tutor ||--o{ tutor_product : "상품"
+    tutor ||--o{ tutor_review : "후기"
+    member ||--o{ tutor_review : "작성"
+    pass_coach ||--o{ pass_coach_review : "후기"
+    member ||--o{ pass_coach_review : "작성"
+    headhunter ||--o{ job_offer : "제안"
+    member ||--o{ job_offer : "받음"
+    company ||--o{ company_member : "기업 회원"
+    member ||--o| company_member : "계정"
+    company_member ||--o{ company_posting_request : "공고 등록 요청"
+    company |o--o{ ad_campaign : "광고주"
+    member |o--o{ partnership_inquiry : "제휴 문의"
+
+    tutor {
+        BIGINT id PK
+    }
+    tutor_product {
+        BIGINT id PK
+        BIGINT tutor_id FK
+    }
+    tutor_review {
+        BIGINT id PK
+        BIGINT tutor_id FK
+        BIGINT member_id FK
+    }
+    pass_coach {
+        BIGINT id PK
+    }
+    pass_coach_review {
+        BIGINT id PK
+        BIGINT pass_coach_id FK
+        BIGINT member_id FK
+    }
+    headhunter {
+        BIGINT id PK
+    }
+    job_offer {
+        BIGINT id PK
+        BIGINT headhunter_id FK
+        BIGINT member_id FK
+    }
+    company_member {
+        BIGINT id PK
+        BIGINT member_id FK
+        BIGINT company_id FK
+    }
+    company_posting_request {
+        BIGINT id PK
+        BIGINT company_member_id FK
+    }
+    first_class_program {
+        BIGINT id PK
+    }
+    external_activity {
+        BIGINT id PK
+    }
+    blog_post {
+        BIGINT id PK
+        BIGINT created_by FK
+    }
+    ad_campaign {
+        BIGINT id PK
+        BIGINT company_id FK
+    }
+    partnership_inquiry {
+        BIGINT id PK
+        BIGINT member_id FK
+    }
+```
+
+| 테이블 | 화면·메뉴 | 용도 |
+| --- | --- | --- |
+| `tutor`, `tutor_product`, `tutor_review` | 현직자 과외 | 멘토, 상품·가격, 후기 |
+| `pass_coach`, `pass_coach_review` | 합격코치 | 코치, 후기 |
+| `headhunter`, `job_offer` | 경력기술서의 입사 제안 | 헤드헌터, 회원이 받은 입사 제안 |
+| `company_member`, `company_posting_request` | 기업서비스 · 채용공고등록 | 기업 회원 계정, 공고 등록 요청. 공고 공급은 자동 수집이며 이 경로로 대체하지 않는다 (WF-REF-03) |
+| `first_class_program` | 취업 퍼스트클래스 | 멘티 모집 프로그램 |
+| `external_activity` | 대외활동·공모전 | 대외활동 공고 |
+| `blog_post` | 잡이스 블로그 | 블로그 글 (작성자: 운영자) |
+| `ad_campaign`, `partnership_inquiry` | 광고예약, 광고/제휴, 제휴 제안 | 광고 집행, 제휴 문의 |
+
+SNS 링크(인스타그램·유튜브·링크드인)와 기업고객 뉴스레터 링크는 고정 링크라 테이블을 두지 않는다.
