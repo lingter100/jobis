@@ -8,8 +8,8 @@ Jobis의 데이터는 **서버 공통 DB(MySQL)** 와 **사용자 PC의 개인 D
 | --- | --- |
 | [server-erd.md](server-erd.md) | 서버 공통 DB ERD와 도메인 규칙 |
 | [server-schema.sql](server-schema.sql) | 서버 DDL. 테이블·컬럼 `COMMENT`에 로직을 적는다 |
-| local-erd.md | PC 개인 DB ERD (작성 예정) |
-| local-schema.sql | PC DDL (작성 예정). SQLite는 `COMMENT` 문법이 없어 `--` 주석으로 적는다 |
+| [local-erd.md](local-erd.md) | PC 개인 DB ERD와 도메인 규칙 |
+| [local-schema.sql](local-schema.sql) | PC DDL. SQLite는 `COMMENT` 문법이 없어 `--` 주석으로 적는다 |
 
 DDL은 설계 문서입니다. `services/api` 프로젝트를 만들 때 Flyway 마이그레이션으로 옮깁니다.
 
@@ -34,11 +34,16 @@ DDL은 설계 문서입니다. `services/api` 프로젝트를 만들 때 Flyway 
 | 항목 | 서버 MySQL | PC SQLite |
 | --- | --- | --- |
 | 이름 | snake_case, 테이블은 단수형 | 같음 |
-| 시간 | `DATETIME`, UTC | 작성 예정 |
-| `created_at` | 모든 테이블 | 작성 예정 |
-| `updated_at` | 수정이 일어나는 테이블. 쓰기만 하는 테이블은 제외 | 작성 예정 |
-| `deleted_at` | `member`, `job_posting`, `community_post`, `community_comment`, `chat_message` | 휴지통 대상 테이블 |
-| 상태 값 | `VARCHAR` + 애플리케이션 enum. 허용 값은 `COMMENT`에 기록 | 작성 예정 |
+| PK | `BIGINT AUTO_INCREMENT` | UUID 문자열(`TEXT`). 1행 테이블 `profile`만 `INTEGER 1` |
+| 시간 | `DATETIME`, UTC | `TEXT`, ISO-8601 UTC. 연월은 그달 1일 |
+| `created_at` | 모든 테이블 | 모든 테이블 |
+| `updated_at` | 수정이 일어나는 테이블. 쓰기만 하는 테이블은 제외 | 같음 |
+| `deleted_at` | `member`, `job_posting`, `community_post`, `community_comment`, `chat_message` | 휴지통(7일): `cover_letter`, `experience`, `attachment_file`, `career_profile` |
+| 상태 값 | `VARCHAR` + 애플리케이션 enum. 허용 값은 `COMMENT`에 기록 | `TEXT` + `CHECK` 제약 |
+| 서버 데이터 참조 | — | 서버 ID를 FK 없이 저장하고 화면용 값은 당시 값을 복사 |
+| FK 검사 | 항상 켜짐 | 연결마다 `PRAGMA foreign_keys = ON` |
+| 스키마 버전 | Flyway (이관 후) | `PRAGMA user_version` |
+| 사용자 구분 | `member_id` | 계정별 DB 파일 (`member_id` 없음) |
 | 미확인 값 | `NULL`. 조건 충족으로 판단하지 않음 | 같음 |
 
 ## 미확정 표기
