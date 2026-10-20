@@ -1,0 +1,89 @@
+-- 지정된 빈 시험 DB에서만 실행한다. MySQL 8.0.46 네이티브 회귀 통과.
+-- 세 설계 DDL 적용 후 mysql --batch의 표준 입력으로 실행한다 (--force 사용 금지).
+DELIMITER //
+CREATE PROCEDURE jobis_test_assert(IN ok BOOLEAN, IN msg VARCHAR(128))
+BEGIN
+  IF ok IS NULL OR NOT ok THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = msg; END IF;
+END//
+CREATE PROCEDURE jobis_test_reject(IN statement_text TEXT, IN expected_errno INT)
+BEGIN
+  DECLARE actual_errno INT DEFAULT 0;
+  SET @jobis_test_sql = statement_text;
+  PREPARE jobis_test_statement FROM @jobis_test_sql;
+  BEGIN
+    DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+      GET DIAGNOSTICS CONDITION 1 actual_errno = MYSQL_ERRNO;
+    EXECUTE jobis_test_statement;
+  END;
+  DEALLOCATE PREPARE jobis_test_statement;
+  CALL jobis_test_assert(actual_errno = expected_errno, 'Expected constraint error was not observed');
+END//
+DELIMITER ;
+
+CALL jobis_test_assert(DATABASE() = 'jobis_erd_test', 'Use jobis_erd_test only');
+CALL jobis_test_assert((SELECT COUNT(*) = 0 FROM member), 'Use empty test data only');
+CALL jobis_test_assert(@@SESSION.foreign_key_checks = 1, 'Foreign key checks must be enabled');
+-- TEMPORARY TABLE의 ALTER도 암묵적 COMMIT을 유발할 수 있어 fixture 트랜잭션 전에 구성한다.
+CREATE TEMPORARY TABLE jobis_test_source AS SELECT source_posting_key FROM job_posting WHERE FALSE;
+ALTER TABLE jobis_test_source ADD UNIQUE KEY (source_posting_key);
+START TRANSACTION;
+INSERT INTO member (id,oauth_provider,oauth_subject,nickname,terms_agreed_at,privacy_agreed_at,created_at,updated_at)
+VALUES (94101,'GOOGLE','test-A','test-A',NOW(),NOW(),NOW(),NOW()),
+       (94102,'GOOGLE','test-B','test-B',NOW(),NOW(),NOW(),NOW());
+
+INSERT INTO attachment_file (id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,upload_status,created_at,updated_at)
+VALUES ('file-a',94101,'RESUME','synthetic.pdf','synthetic/a','application/pdf',1,REPEAT('a',64),'READY',NOW(),NOW());
+INSERT INTO experience (id,member_id,title,source,source_file_id,source_file_hash,created_at,updated_at)
+VALUES ('experience-a',94101,'synthetic','EXTRACTED','file-a',REPEAT('a',64),NOW(),NOW());
+CALL jobis_test_reject(
+  'UPDATE experience SET member_id=94102 WHERE id=''experience-a''',1452);
+UPDATE experience SET source_file_id=NULL WHERE id='experience-a';
+DELETE FROM attachment_file WHERE id='file-a';
+CALL jobis_test_assert(
+  (SELECT source='EXTRACTED' AND source_file_id IS NULL AND source_file_hash=REPEAT('a',64)
+   FROM experience WHERE id='experience-a'),'Extracted provenance must survive file deletion');
+
+INSERT INTO application (id,member_id,job_posting_id,job_posting_version,position_id,company_name,position_name,process_status,created_at,updated_at)
+VALUES ('app-a',94101,1,1,1,'synthetic','IT','UNCONFIRMED',NOW(),NOW()),
+       ('app-b',94101,2,1,2,'synthetic','IT','UNCONFIRMED',NOW(),NOW());
+INSERT INTO execution_device (id,member_id,installation_id,created_at)
+VALUES ('device-a',94101,'install-a',NOW());
+INSERT INTO application_run (id,member_id,application_id,device_id,status,created_at,updated_at)
+VALUES ('run-a',94101,'app-a','device-a','RUNNING',NOW(),NOW());
+INSERT INTO submission_payload (id,member_id,application_id,schema_version,capture_basis,payload_json,content_hash,created_at)
+VALUES ('payload-a',94101,'app-a',1,'SITE_VERIFIED',
+        JSON_OBJECT('schemaVersion',1,'fields',JSON_OBJECT('name','synthetic'),'consents',JSON_ARRAY()),
+        REPEAT('b',64),NOW());
+-- fixture 해시는 DB 제약 시험용이다. canonical JSON 해시 검증은 API/PC 계약 시험에서 수행한다.
+INSERT INTO submission_approval (id,member_id,application_id,run_id,device_id,payload_id,approved_at,expires_at,created_at,updated_at)
+VALUES ('approval-a',94101,'app-a','run-a','device-a','payload-a',
+        '2026-10-20 00:00:00','2026-10-20 00:10:00',NOW(),NOW());
+CALL jobis_test_reject(
+  'UPDATE submission_approval SET expires_at=''2026-10-20 00:10:01'' WHERE id=''approval-a''',3819);
+CALL jobis_test_reject(
+  'UPDATE submission_approval SET application_id=''app-b'' WHERE id=''approval-a''',1452);
+INSERT INTO submission_record
+  (id,member_id,application_id,run_id,device_id,payload_id,approval_id,submit_method,idempotency_key,submitted_at,result,created_at,updated_at)
+VALUES ('submission-a',94101,'app-a','run-a','device-a','payload-a','approval-a',
+        'AUTO','request-a',NOW(),'INTENT_RECORDED',NOW(),NOW());
+CALL jobis_test_reject(
+  'INSERT INTO submission_record (id,member_id,application_id,run_id,device_id,payload_id,approval_id,submit_method,idempotency_key,submitted_at,result,created_at,updated_at)
+   SELECT ''submission-b'',member_id,application_id,run_id,device_id,payload_id,approval_id,submit_method,''request-b'',submitted_at,result,created_at,updated_at
+   FROM submission_record WHERE id=''submission-a''',1062);
+CALL jobis_test_reject(
+  'UPDATE submission_record SET result=''CONFIRMED'' WHERE id=''submission-a''',3819);
+UPDATE submission_record
+SET result='CONFIRMED',evidence_type='RECEIPT_NO',receipt_no='synthetic-receipt',evidence_verified_at=NOW()
+WHERE id='submission-a';
+CALL jobis_test_assert(
+  (SELECT result='CONFIRMED' FROM submission_record WHERE id='submission-a'),'Evidence-backed result must be accepted');
+
+-- 실제 컬럼 타입을 복사해 대소문자와 동일 값 중복 거부를 시험한다.
+INSERT INTO jobis_test_source VALUES ('CaseSensitive'),('casesensitive');
+CALL jobis_test_reject('INSERT INTO jobis_test_source VALUES (''CaseSensitive'')',1062);
+CALL jobis_test_assert((SELECT COUNT(*)=2 FROM jobis_test_source),'Case-sensitive IDs must remain distinct');
+ROLLBACK;
+DROP TEMPORARY TABLE jobis_test_source;
+DROP PROCEDURE jobis_test_reject;
+DROP PROCEDURE jobis_test_assert;
+SELECT 'PASS' AS mysql_regression;

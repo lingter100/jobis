@@ -1,10 +1,10 @@
 -- =====================================================================
 -- Jobis 서버 공통 DB 스키마 (MySQL)
 --
--- 기준: ADR-0006 (MySQL), ADR-0003·0004, 요구사항 명세서 v0.5
+-- 기준: ADR-0006 (MySQL), ADR-0003·0004, 요구사항 명세서 v0.6·ADR-0007
 -- 대상: 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티·채팅
---       개인 이력·자소서·지원 상태는 PC SQLite(desktop-schema.sql)에 둔다.
--- 버전: MySQL 8.0 이상 전제 (확인 필요)
+--       개인 자료는 이 파일 다음에 personal-schema.sql을 적용한다 (ADR-0007).
+-- 버전: MySQL 8.0.16 이상 전제 (확인 필요)
 --
 -- 공통 규칙
 --  - 시간은 모두 UTC로 저장한다. created_at·updated_at은 애플리케이션(JPA Auditing)이 기록한다.
@@ -20,7 +20,7 @@
 CREATE TABLE member (
   id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '회원 ID',
   oauth_provider    VARCHAR(20)  NOT NULL COMMENT '로그인 제공자. GOOGLE (ADR-0003 6번: Google 1종으로 시작)',
-  oauth_subject     VARCHAR(255) NOT NULL COMMENT '제공자가 발급한 사용자 고유값 (OIDC sub). 이메일이 아닌 이 값으로 회원을 식별한다',
+  oauth_subject     VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL COMMENT '제공자가 발급한 사용자 고유값 (OIDC sub). 이메일이 아닌 이 값으로 회원을 식별한다',
   email             VARCHAR(255) NULL     COMMENT '제공자 계정 이메일. 표시용이며 식별·중복 검사에 쓰지 않는다',
   nickname          VARCHAR(30)  NOT NULL COMMENT '커뮤니티·채팅에 노출되는 이름. 중복 불가',
   role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN',
@@ -28,7 +28,7 @@ CREATE TABLE member (
   privacy_agreed_at DATETIME     NOT NULL COMMENT '개인정보 수집·이용 동의 시각 (UTC). 가입 시 필수 동의',
   created_at        DATETIME     NOT NULL COMMENT '가입 시각 (UTC)',
   updated_at        DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
-  deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 원격 계정 탈퇴이며 PC 자료 삭제와는 별개 (WF-ACC-03)',
+  deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 탈퇴 즉시 접근·실행권을 차단하고 중앙 개인 자료 삭제와 PC 잔여물 정리를 진행한다 (WF-ACC-03)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_member_oauth (oauth_provider, oauth_subject),
   UNIQUE KEY uk_member_nickname (nickname)
@@ -91,7 +91,7 @@ CREATE TABLE job_posting (
   id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '공고 ID (서비스 내부 식별자)',
   company_id          BIGINT        NOT NULL COMMENT '기업 ID',
   crawl_source_id     BIGINT        NOT NULL COMMENT '수집 출처 ID. crawl_source가 뒤에 정의되므로 FK는 ② 수집 끝에서 ALTER로 추가한다',
-  source_posting_key  VARCHAR(500)  NOT NULL COMMENT '출처 사이트의 공고 식별자. 식별자가 없으면 정규화한 원문 URL. 재수집 중복 판단에 사용 (WF-SRC-06)',
+  source_posting_key  VARBINARY(1500)  NOT NULL COMMENT '출처 ID 또는 정규화 URL의 UTF-8 바이트(최대 1500바이트). 경로·쿼리 대소문자는 보존한다. 재수집 중복 판단에 사용 (WF-SRC-06)',
   source_url          VARCHAR(1000) NOT NULL COMMENT '공고 원문 URL',
   apply_url           VARCHAR(1000) NULL     COMMENT '지원 사이트 URL. NULL이면 미확인',
   title               VARCHAR(300)  NOT NULL COMMENT '공고 제목',
@@ -111,13 +111,13 @@ CREATE TABLE job_posting (
   last_collected_at   DATETIME      NOT NULL COMMENT '최근 성공 수집 시각 (UTC). 수집 실패 시 갱신하지 않는다 (WF-SRC-11)',
   created_at          DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at          DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
-  deleted_at          DATETIME      NULL     COMMENT '삭제 시각 (UTC). 게시 중단 등으로 숨긴 공고. PC의 자소서·지원 기록이 계속 참조하므로 행은 지우지 않는다',
+  deleted_at          DATETIME      NULL     COMMENT '삭제 시각 (UTC). 게시 중단 등으로 숨긴 공고. 개인 자소서·지원 기록이 계속 참조하므로 행은 지우지 않는다',
   PRIMARY KEY (id),
   UNIQUE KEY uk_job_posting_source (crawl_source_id, source_posting_key),
   CONSTRAINT fk_job_posting_company FOREIGN KEY (company_id) REFERENCES company (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='채용공고. 자동 수집·검증을 통과한 공고를 저장한다. 운영자가 공고마다 수작업으로 등록하지 않는다.
-조회수·즐겨찾기 수 등 집계 지표는 집계 정책이 없어 저장하지 않는다. 즐겨찾기는 PC에 저장한다 (WF-JOB-06).
+조회수·즐겨찾기 수 등 집계 지표는 집계 정책이 없어 저장하지 않는다. 즐겨찾기는 회원별 중앙 개인 영역에 저장한다 (WF-JOB-06).
 채용형태(신입·경력·인턴)는 직무 단위(job_posting_position)에 두고, 공고 목록 필터는 직무 값을 모아 계산한다.';
 
 CREATE TABLE job_posting_position (
@@ -276,7 +276,7 @@ CREATE TABLE job_posting_version (
   job_posting_id  BIGINT    NOT NULL COMMENT '공고 ID',
   version         INT       NOT NULL COMMENT '공고 버전. job_posting.version과 같은 번호 체계',
   changed_fields  JSON      NOT NULL COMMENT '이전 버전 대비 바뀐 항목 이름 목록. 예: ["end_at", "positions[0].questions"]. 최초 버전은 빈 배열',
-  snapshot        JSON      NOT NULL COMMENT '이 버전 시점의 공고 전체(직무·문항 포함, 각 ID 포함). PC 자소서가 작성 당시 문항을 다시 보여줄 때 사용한다',
+  snapshot        JSON      NOT NULL COMMENT '이 버전 시점의 공고 전체(직무·문항 포함, 각 ID 포함). 개인 자소서가 작성 당시 문항을 다시 보여줄 때 사용한다',
   crawl_run_id    BIGINT    NULL     COMMENT '이 버전을 만든 수집 실행 ID. 운영자 보정으로 생긴 버전은 NULL',
   created_at      DATETIME  NOT NULL COMMENT '버전 생성 시각 (UTC)',
   PRIMARY KEY (id),
@@ -285,7 +285,7 @@ CREATE TABLE job_posting_version (
   CONSTRAINT fk_version_crawl_run FOREIGN KEY (crawl_run_id) REFERENCES crawl_run (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='공고 변경 기록 (WF-SRC-07). 변경이 생길 때마다 전체 스냅샷을 남긴다.
-공고가 바뀌어도 PC의 기존 자소서 질문·답변을 자동으로 덮어쓰지 않으며, 자소서는 사용한 공고 버전을 기록한다.';
+공고가 바뀌어도 기존 개인 자소서 질문·답변을 자동으로 덮어쓰지 않으며, 자소서는 사용한 공고 버전을 기록한다.';
 
 CREATE TABLE job_posting_field_evidence (
   id                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '추출 근거 ID',
@@ -564,13 +564,13 @@ CREATE TABLE chat_block (
 
 -- =====================================================================
 -- ④ 후속: 교육공고
--- 명세서 범위: 후속 (WF-TRN). 즐겨찾기는 공고와 같이 PC에 저장한다
+-- 명세서 범위: 후속 (WF-TRN). 즐겨찾기는 공고와 같이 중앙 개인 영역에 저장한다
 -- =====================================================================
 
 CREATE TABLE training (
   id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '교육공고 ID',
   crawl_source_id     BIGINT        NOT NULL COMMENT '수집 출처 ID',
-  source_posting_key  VARCHAR(500)  NOT NULL COMMENT '출처 사이트의 교육공고 식별자. 없으면 정규화한 원문 URL',
+  source_posting_key  VARBINARY(1500)  NOT NULL COMMENT '출처 교육공고 ID 또는 정규화 URL의 UTF-8 바이트(최대 1500바이트). 대소문자 보존',
   source_url          VARCHAR(1000) NOT NULL COMMENT '교육공고 원문 URL. 외부 신청 페이지로 이동할 때 사용 (WF-TRN-03)',
   institution         VARCHAR(100)  NOT NULL COMMENT '교육 기관',
   title               VARCHAR(300)  NOT NULL COMMENT '교육 과정명',
@@ -635,7 +635,7 @@ CREATE TABLE company_stat (
   CONSTRAINT fk_stat_position FOREIGN KEY (position_id) REFERENCES job_posting_position (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='기업 통계 (WF-COMP-02). 출처·표본·기준 시점이 있는 값만 저장한다.
-지원자 분석(지원자 수·학교·전공·어학·학점)은 applicant_stat_contribution을 집계해 source_name = ''Jobis 사용자 동의 집계''로 저장한다 (합의 필요).
+개인 지원 이력에서 통계를 자동 생성하지 않는다. 별도 통계 제안은 실행 DDL에서 제외한다.
 그 외 통계의 출처는 (논의 필요).';
 
 CREATE TABLE major_job_category_map (
@@ -650,35 +650,6 @@ CREATE TABLE major_job_category_map (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='전공별 기업·직무 추천의 조건 필터 (WF-REC-02). 입력한 전공에 연결된 직무의 공고를 보여준다.
 학교·전공별 지원 통계 기반 추천이 아니므로 그렇게 표현하지 않으며, AI 추천으로 표시하지 않는다. 연결 데이터의 출처는 (논의 필요).';
-
-
--- =====================================================================
--- ④ 후속: 지원자 분석 (합의 필요)
--- 명세서 3.3은 "서버에 개인 지원 내역을 집계하지 않는다"로 정했다.
--- 아래 테이블은 동의한 사용자만 익명 집계하는 방식(선택지 A)의 설계안이며,
--- 팀 합의와 새 ADR·명세서 수정 전에는 구현하지 않는다.
--- =====================================================================
-
-CREATE TABLE applicant_stat_contribution (
-  id           BIGINT        NOT NULL AUTO_INCREMENT COMMENT '집계 제공 ID',
-  member_id    BIGINT        NOT NULL COMMENT '제공한 회원 ID. 중복 집계 방지와 동의 철회 시 삭제에만 사용하며 통계 화면에 노출하지 않는다',
-  position_id  BIGINT        NOT NULL COMMENT '지원한 모집 직무 ID. 같은 회원·직무는 한 번만 집계한다',
-  school_name  VARCHAR(100)  NULL     COMMENT '학교명. 사용자가 제공에 동의한 항목만 채운다',
-  major_name   VARCHAR(100)  NULL     COMMENT '전공명',
-  toeic_score  SMALLINT      NULL     COMMENT 'TOEIC 점수. 정확한 점수와 구간 중 무엇을 받을지 (합의 필요)',
-  gpa          DECIMAL(3,2)  NULL     COMMENT '학점',
-  gpa_scale    DECIMAL(2,1)  NULL     COMMENT '학점 만점 기준. 예: 4.5, 4.3. 평균을 낼 때 같은 기준으로 환산한다',
-  agreed_at    DATETIME      NOT NULL COMMENT '지원자 분석 제공 동의 시각 (UTC). 동의 없이 저장하지 않는다',
-  created_at   DATETIME      NOT NULL COMMENT '제공 시각 (UTC)',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_contribution_once (member_id, position_id),
-  CONSTRAINT fk_contribution_member FOREIGN KEY (member_id) REFERENCES member (id),
-  CONSTRAINT fk_contribution_position FOREIGN KEY (position_id) REFERENCES job_posting_position (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='지원자 분석용 제공 기록 (합의 필요). 사용자가 동의한 경우에만 PC 앱이 지원할 때 최소 항목을 보낸다.
-- 동의 철회 시 해당 회원의 행을 모두 삭제하고, 다음 집계부터 빠진다.
-- 집계 결과는 company_stat(position_id 지정)에 저장하며, 표본이 최소 인원보다 적으면 노출하지 않는다. 최소 인원 (합의 필요).
-- 지원 상태·자소서 본문은 받지 않는다. 회원 탈퇴 시 함께 삭제한다.';
 
 
 -- =====================================================================

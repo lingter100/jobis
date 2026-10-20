@@ -1,7 +1,10 @@
-# services/ai
+# AI·수집 서비스
 
-웹·데스크톱 공통 AI 처리 (공고 수집·구조화, 자소서 생성·평가).
+Python + FastAPI를 사용한다. 실제 추론·학습은 승인 후 미배정 SSAFY 공용 GPU의 오픈소스 모델로 제공한다. GPU 배정 전에는 공개 수집·계약·시험 응답·평가 자료를 준비한다. 상용 API 대체 경로는 구현하지 않는다.
 
-- **추천 스택:** Python + FastAPI, LangGraph, Playwright + BeautifulSoup, PyMuPDF, Redis + Celery
-- **상태:** 미초기화 — 스택 확정 후 프로젝트를 생성합니다.
-- **권장 의존성 관리:** `uv` + `pyproject.toml`
+- 수집: 공개 목록 발견·HTML/텍스트 PDF 읽기·정규화·변경 감지. 결과는 내부 API를 통해 저장한다.
+- AI: 공고/문항 해석, 개인 자료 추출, 경험 매칭, 초안·첨삭, 경력기술서·양식 매핑을 역할별 규격으로 연결한다.
+- 자료: API가 권한을 확인한 선택 자료만 처리한다. 개인 중간 본문은 로그·지속 큐·학습 데이터에 보관하지 않는다. 사용자가 요청한 최종 결과의 개인 DB 저장은 API 책임이다.
+- 도구: 텍스트 PDF는 pypdf. 이미지/Vision·정확한 모델·추론 엔진은 할당 자원에서 측정한다. LangGraph·Redis/Celery·벡터 DB는 초기 필수 의존성이 아니다.
+
+수집 경로는 윤홍준, 나머지 AI 계약·시험·평가는 김태민이 담당한다. [시스템 설계서](../../docs/system-design.md)와 [역할 경계](../../docs/team-work-allocation.md)를 따른다.

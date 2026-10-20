@@ -1,31 +1,31 @@
-# 로컬 개발용 의존 서비스 (DB, Redis)
-# 실행: docker compose --env-file .env -f infra/local/docker-compose.yml up -d   (저장소 루트에서)
+# 로컬 가상 자료 개발용. 운영 비밀번호·TLS·백업을 대신하지 않는다.
+# docker compose --env-file .env -f infra/local/docker-compose.yml up -d
 name: b103-local
-
 services:
-  postgres:
-    image: pgvector/pgvector:pg17
+  mysql:
+    image: mysql:8.0
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-b103}
-      POSTGRES_USER: ${POSTGRES_USER:-b103}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-b103}
+      MYSQL_USER: ${MYSQL_USER:-b103}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-local-dev-only-change-me}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-only-change-me}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-b103} -d ${POSTGRES_DB:-b103}"]
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -u$$MYSQL_USER -D$$MYSQL_DATABASE -e 'SELECT 1'"]
       interval: 5s
-      timeout: 3s
-      retries: 10
-
+      timeout: 5s
+      retries: 15
   redis:
     image: redis:7-alpine
+    profiles: ["cache"]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
-
 volumes:
-  postgres-data:
+  mysql-data:
   redis-data:
+# 이전 postgres-data 볼륨은 삭제하거나 MySQL에 재사용하지 않는다.

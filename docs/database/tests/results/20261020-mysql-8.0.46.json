@@ -1,0 +1,26 @@
+{
+  "container_id": "dddf4e055fe89c2884fa700ba2463229b1942b4df8055052aad288c3f886554f",
+  "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "database": "jobis_erd_test",
+  "files": [
+    {
+      "path": "docs/database/server-schema.sql",
+      "sha256": "b01850a3ebcc4ce4ff3168df218e719fdb31fe0479b661721e41a646318b7f2b"
+    },
+    {
+      "path": "docs/database/personal-schema.sql",
+      "sha256": "cdd20abf19fce3f04d389eebaa36756e31d659e706b6d00f5bf7b3f09f145f47"
+    },
+    {
+      "path": "docs/database/execution-schema.sql",
+      "sha256": "3d592e49c68545a04a7a8082fdf4854ccf0de833243c27a88567b44bf6031a1c"
+    },
+    {
+      "path": "docs/database/tests/mysql-regression.sql",
+      "sha256": "e6f26075929c49f1941d40378307491a0fc71de3b3ceca20f15938852dc32b1a"
+    }
+  ],
+  "passed": true,
+  "preflight": "mysql_version\tsql_mode\n8.0.46\tONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION\nexisting_tables\n0\n",
+  "verification": "table_count\n70\nforeign_key_count\n109\nremaining_member_fixtures\n0\nremaining_test_procedures\n0\n"
+}
