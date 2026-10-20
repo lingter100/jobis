@@ -314,3 +314,48 @@ erDiagram
 | 접수 확인 | `CONFIRMED`는 접수 근거(`evidence_type`)가 있어야 한다 (CHECK 제약). 결과가 불명확하면 `NEEDS_CHECK`로 두고 재제출하지 않는다 |
 | 직접 제출 | 사용자가 기록한 제출은 이력의 `source = MANUAL`로 남겨 접수 확인과 구분한다 |
 | 당시 기록 보존 | 승인·제출 기록은 자소서·파일을 FK 없이 참조하고 스냅샷·사본을 따로 둔다. 원본을 수정·삭제해도 바뀌지 않는다 |
+
+## ⑤ 알림·경력기술서
+
+```mermaid
+erDiagram
+    career_profile ||--o{ career_profile_ai_request : "AI 요청"
+
+    notification {
+        TEXT id PK
+        TEXT category "RECOMMENDED_POSTING | INTEREST_COMPANY | COVER_LETTER_DEADLINE | APPLICATION_RESULT"
+        TEXT message
+        TEXT detail
+        TEXT target_type "JOB_POSTING | COVER_LETTER | APPLICATION"
+        TEXT target_id "FK 없음"
+        TEXT dedup_key UK
+        TEXT read_at
+    }
+    app_state {
+        TEXT key PK
+        TEXT value
+    }
+    career_profile {
+        TEXT id PK
+        TEXT title
+        TEXT content_json "7개 영역, source USER | AI"
+        TEXT deleted_at "휴지통"
+    }
+    career_profile_ai_request {
+        TEXT id PK
+        TEXT profile_id FK
+        TEXT section
+        TEXT status
+        TEXT result_text
+        TEXT applied_at
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 앱 내 알림 | 외부 발송 없이 앱 안에서만 보여준다. 꺼져 있던 동안의 알림은 다음 실행 때 `notification_last_checked_at` 이후를 확인해 만든다 |
+| 중복 방지 | `dedup_key` UNIQUE로 같은 알림을 다시 만들지 않는다 |
+| 이동 대상 | 대상 ID는 FK 없이 두고, 누를 때 대상이 없거나 마감됐으면 이유를 안내한다 |
+| 경력기술서 | 이력을 불러와 복사한 뒤 편집한다. 여러 개 만들 수 있다 |
+| AI 구분 | `content_json`의 값마다 `source`(USER/AI)를 둔다. AI 결과는 확인 후에만 반영한다 |
+| PDF | 사용자가 고른 위치에 저장하고 경로는 남기지 않는다 |

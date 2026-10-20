@@ -475,3 +475,68 @@ CREATE TABLE submission_file (
   content_hash      TEXT NOT NULL,                          -- 사본의 SHA-256
   created_at        TEXT NOT NULL
 );
+
+
+-- =====================================================================
+-- ⑤ 알림
+-- WF-NOT-01·02, WD-08(앱 내 알림)
+-- 앱 실행 중 마감·관심 공고·작업 결과 알림을 만든다. 앱이 꺼져 있던 동안 생겼어야 할 알림은
+-- 다음 실행 때 app_state의 notification_last_checked_at 이후를 확인해 만든다.
+-- 외부 메신저·문자·이메일 발송은 하지 않는다.
+-- =====================================================================
+
+CREATE TABLE notification (
+  id           TEXT PRIMARY KEY,                            -- UUID
+  category     TEXT NOT NULL CHECK (category IN ('RECOMMENDED_POSTING', 'INTEREST_COMPANY', 'COVER_LETTER_DEADLINE', 'APPLICATION_RESULT')),
+                                                            -- 맞춤 공고 | 관심 기업 새 공고 | 자소서 마감 임박 | 지원 작업 결과
+  message      TEXT NOT NULL,                               -- 알림 문구
+  detail       TEXT,                                        -- 보조 문구. 예: 한빛전자, 누리금융 외 1개
+  target_type  TEXT CHECK (target_type IN ('JOB_POSTING', 'COVER_LETTER', 'APPLICATION')),
+                                                            -- 알림을 눌렀을 때 이동할 대상 종류
+  target_id    TEXT,                                        -- 대상 ID. 서버 공고 ID 또는 PC의 UUID (FK 없음).
+                                                            -- 대상이 지워졌거나 마감됐으면 누를 때 이유를 안내한다 (WF-NOT-02)
+  dedup_key    TEXT NOT NULL UNIQUE,                        -- 같은 알림을 두 번 만들지 않기 위한 키. 예: DEADLINE:<자소서ID>:D-1
+  read_at      TEXT,                                        -- 읽은 시각. NULL이면 안 읽음
+  created_at   TEXT NOT NULL
+);
+
+-- 앱 상태·설정 값 (키-값)
+CREATE TABLE app_state (
+  key         TEXT PRIMARY KEY,                             -- 예: notification_last_checked_at
+  value       TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+
+-- =====================================================================
+-- ⑤ 경력기술서
+-- WF-CP-01~03
+-- 시작할 때 이력(profile·education·career·certificate·language_score·link)을 불러와 복사한 뒤 편집한다.
+-- 이후 이력을 고쳐도 이미 쓴 경력기술서는 바뀌지 않는다.
+-- PDF 내보내기는 사용자가 고른 위치에 저장하고 끝나므로 경로를 저장하지 않는다.
+-- =====================================================================
+
+CREATE TABLE career_profile (
+  id            TEXT PRIMARY KEY,                           -- UUID
+  title         TEXT NOT NULL,                              -- 경력기술서 이름. 지원처별로 여러 개 만들 수 있다
+  content_json  TEXT NOT NULL,                              -- 7개 영역의 JSON: intro(자기소개), personal(인적사항), career(전문분야·기술),
+                                                            -- careerItems(경력 목록), education(학력), certificates(외국어·자격증·기타), portfolio(포트폴리오·자료).
+                                                            -- 각 값에 source(USER | AI)를 붙여 원문과 AI 생성 내용을 구분한다 (WF-CP-02)
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  deleted_at    TEXT                                        -- 휴지통 이동 시각. 7일 후 영구 삭제
+);
+
+-- 경력기술서 영역별 AI 생성 요청과 결과 (2단계). 사용자가 확인했을 때만 반영한다.
+CREATE TABLE career_profile_ai_request (
+  id             TEXT PRIMARY KEY,                          -- UUID
+  profile_id     TEXT NOT NULL REFERENCES career_profile (id),
+  section        TEXT NOT NULL CHECK (section IN ('intro', 'personal', 'career', 'careerItems', 'education', 'certificates', 'portfolio')),
+                                                            -- 대상 영역 (content_json의 키)
+  status         TEXT NOT NULL CHECK (status IN ('PENDING', 'DONE', 'FAILED', 'CANCELED')),
+  result_text    TEXT,                                      -- AI 결과
+  error_message  TEXT,                                      -- 실패 사유. 실패해도 기존 내용은 그대로 둔다
+  applied_at     TEXT,                                      -- 반영한 시각. NULL이면 미반영
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
