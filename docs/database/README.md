@@ -37,7 +37,7 @@ DDL은 설계 문서입니다. `services/api` 프로젝트를 만들 때 Flyway 
 | 시간 | `DATETIME`, UTC | 작성 예정 |
 | `created_at` | 모든 테이블 | 작성 예정 |
 | `updated_at` | 수정이 일어나는 테이블. 쓰기만 하는 테이블은 제외 | 작성 예정 |
-| `deleted_at` | `member`, `job_posting` | 휴지통 대상 테이블 |
+| `deleted_at` | `member`, `job_posting`, `community_post`, `community_comment`, `chat_message` | 휴지통 대상 테이블 |
 | 상태 값 | `VARCHAR` + 애플리케이션 enum. 허용 값은 `COMMENT`에 기록 | 작성 예정 |
 | 미확인 값 | `NULL`. 조건 충족으로 판단하지 않음 | 같음 |
 
