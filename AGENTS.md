@@ -6,7 +6,16 @@
 ## 프로젝트
 
 채용공고 수집·분석 → 자소서 작성·관리 → 지원서 자동 입력·제출까지 연결하는 AI 자소서 서비스. 웹을 먼저 개발하고, 웹 화면을 재사용해 데스크톱 앱으로 패키징합니다.
-기획: `docs/project-overview.md` · 기술 후보: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
+현재 기준: `docs/requirements.md` → `docs/requirements-recommendations.md` → `docs/system-design.md` · 기술: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
+
+개인 자료·지원 상태 원본은 사용자 PC, 공개 공고·최소 계정 정보는 공통 서버에서 관리합니다. 제공 예정 EC2·별도 제공 DB·미배정 SSAFY 공용 GPU를 사용하며 추가 지출은 없습니다. GPU 배정 전에는 일반 기능·시험 양식·AI 계약과 평가 자료를 준비합니다. 상용 AI API·사용자 AI 구독 연결을 구현하지 않습니다.
+
+## 역할과 AI 작업
+
+- 시작 전에 `docs/team-work-allocation.md`에서 본인 담당 경로와 공용 파일 소유자를 확인합니다. 상세 절차·복사용 프롬프트는 `docs/conventions/ai-workflow.md`를 따릅니다.
+- 팀원은 Claude 또는 Codex **하나**를 선택합니다. 구현 → AI 자체 리뷰·수정 → 관련 검증을 수행하며, 자체 리뷰를 독립 리뷰나 팀원 승인으로 표시하지 않습니다.
+- 담당 밖 변경은 파일·이유·입출력 예시로 요청합니다. 공용 설정·의존성·잠금 파일을 임의 수정하거나 전체 포맷 변경을 섞지 않습니다. 사용자가 명시한 공통 정리 범위는 해당 작업의 예외로 기록합니다.
+- 실제 저장·API 연결·모델 추론·접수 성공과 시험 구현을 구분합니다. 경로 소유권은 문서 규칙이며 현재 CI로 강제하지 않습니다.
 
 ## 디렉터리
 
@@ -22,14 +31,14 @@
 
 `apps/web`은 데스크톱 정적 패키징을 위해 SSR·Server Actions·요청 기반 Route Handlers를 쓰지 않습니다. 서버 처리는 `services/*` API로 둡니다.
 
-## 브랜치 (Git Flow)
+## 브랜치 (현재 master 기준)
 
 상세: `docs/conventions/git-workflow.md`
 
 - `master`, `develop`에 **직접 커밋·푸시 금지.** 작업 시작 시 현재 브랜치가 둘 중 하나면 먼저 작업 브랜치를 만듭니다.
-- 새 작업 브랜치는 최신 `develop`에서 분기합니다. (`hotfix/*`만 `master`에서 분기)
+- 현재 `develop`은 만들지 않습니다. 새 작업 브랜치는 최신 `origin/master`에서 분기하고 MR도 `master`를 대상으로 합니다. 이후 팀이 전환을 명시하면 관련 문서를 함께 바꿉니다.
 - 이름: `feature/<설명>`, `feature/S15P31B103-<번호>-<설명>`, `bugfix/...`, `release/vX.Y.Z`, `hotfix/vX.Y.Z` — 설명은 영어 소문자 kebab-case
-- 사용자가 Jira 이슈 번호를 알려주면 브랜치 이름과 커밋 footer에 넣습니다.
+- 연결된 Jira 이슈가 있으면 확인한 번호를 브랜치 이름과 커밋 footer에 넣습니다. 번호를 임의로 만들지 않습니다.
 
 ## 커밋
 
@@ -55,8 +64,9 @@ Refs: S15P31B103-<번호>   ← Jira 이슈가 있을 때
 ## Merge Request
 
 - MR 제목 = 커밋 컨벤션 형식 (squash merge 시 최종 커밋 메시지가 됩니다)
-- 대상: `feature/*`·`bugfix/*` → `develop`, `release/*`·`hotfix/*` → `master`
+- 대상: 현재 모든 작업 브랜치 → `master`
 - 본문은 `.gitlab/merge_request_templates/Default.md` 형식으로 작성합니다.
+- AI 리뷰의 발견 사항·수정·검증·미실행 범위를 기록합니다. 병합 전 최소 팀원 1명 승인을 받습니다. MR 생성 요청만으로 병합하지 않습니다.
 
 ## ADR (결정 기록) — 자동으로 남기기
 
