@@ -4,7 +4,7 @@
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
-이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. PC는 [최소 실행 journal](desktop-erd.md)만 유지한다. 커뮤니티·채팅·교육은 후속 기능이며 제외 테이블은 개념 기록이다.
+이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. 커뮤니티·채팅·교육은 후속 기능이며 제외 테이블은 개념 기록이다.
 
 ## ① 계정
 
