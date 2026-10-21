@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+import unicodedata
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
@@ -29,6 +30,8 @@ GROUP_NAMES = {"samsung": "삼성그룹", "sk": "SK그룹", "lg": "LG그룹", "h
                "hanwha": "한화그룹", "lotte": "롯데그룹", "kt": "KT그룹", "kakao": "카카오", "naver": "네이버",
                "posco": "포스코그룹", "gscaltex": "GS칼텍스"}
 COMPANY_SIZE = {"대기업": "대기업", "공기업": "공기업", "공공기관": "공기업", "중견기업": "중견기업"}
+# 웹 기업 분류에 없는 형태는 기타기업으로 두고 태그로 알린다
+FOREIGN = "외국계기업"
 
 # 출처가 주는 직무 분류 필드 (제목과 함께 직무 분류에 쓴다)
 CATEGORY_FIELDS = ["ncsCdNmLst", "tagList", "jobPartName", "jobRole", "jobGroupName", "jobGroupName2", "classCdNm",
@@ -58,7 +61,10 @@ DEFAULT_CATEGORY = "경영·사무"
 
 # 데모데이 제목 머리말 "[채용] 회사 - "
 TITLE_PREFIX = re.compile(r"^\s*\[\s*채용\s*\]\s*[^-]{1,40}?\s+-\s+")
-LEGAL_NAME = re.compile(r"^\s*(주식회사|\(주\)|㈜)\s*|\s*(주식회사|\(주\)|㈜)\s*$")
+# 회사명의 법인 표기 (앞·뒤·가운데 어디든)
+LEGAL_NAME = re.compile(r"주식회사|유한회사|유한책임회사|\((주|유|재|사)\)|㈜|㈔|(농업|어업)회사법인|재단법인|사단법인|사회복지법인")
+# 괄호 안 영문 표기·지점 표기: "에코인사이트(Eco Insight Co.,Ltd.)", "팜에이트(이천지점)"
+NAME_PAREN = re.compile(r"\s*\((?:[^()가-힣]*|[^()]*(?:지점|지사|사업장|센터|본점|공장))\)")
 # 출처가 시작일 자리에 넣는 자리채움 값
 PLACEHOLDER_YEAR = 1990
 
@@ -97,7 +103,8 @@ def company_type(source, provider, raw):
         return "공기업" if source.split(":")[1] in PUBLIC_GROUPS else "대기업"
     if s == "work24_gongchae":
         return COMPANY_SIZE.get((provider or "").strip(), "기타기업")
-    return "기타기업"
+    # 고용24 기업형태 검색에서 받은 공고는 고용24가 매긴 형태를 쓴다
+    return COMPANY_SIZE.get(raw.get("enterprise") or "", "기타기업")
 
 
 def category_of(title, raw):
@@ -137,7 +144,12 @@ def clean_title(title):
 
 
 def clean_company(name):
-    return re.sub(r"\s+", " ", LEGAL_NAME.sub("", name or "")).strip()
+    """출처마다 다른 법인 표기를 걷어 자소설닷컴처럼 회사 이름만 보이게 한다.
+    "(주）맥서브（Maxerve Co．，Ltd．）" → "맥서브". 다 지우면 비는 이름은 원래대로 둔다."""
+    raw = unicodedata.normalize("NFKC", name or "")
+    out = NAME_PAREN.sub("", LEGAL_NAME.sub(" ", raw))
+    out = re.sub(r"\s+", " ", out).strip(" ,.-")
+    return out or re.sub(r"\s+", " ", raw).strip()
 
 
 def _iso(d, end=False):
@@ -172,6 +184,8 @@ def to_job_posting(row):
         tags.append("제한경쟁")
     if not start_known:
         tags.append("시작일 미표기")
+    if raw.get("enterprise") == FOREIGN:
+        tags.append(FOREIGN)
     title = clean_title(title)
     return {
         "id": posting_id,
@@ -185,7 +199,7 @@ def to_job_posting(row):
             "rowId": row_id,
             "name": title,
             "category": category,
-            "employmentType": types[0] if types else "신입",
+            "employmentType": _position_type(types),
             "applyUrl": url or "",
             "startAt": _iso(start),
             "endAt": _iso(end, end=True) if end else _iso(start, end=True),
@@ -222,6 +236,13 @@ def _priority(source):
 EMPLOYMENT_ORDER = ["신입", "경력", "인턴", "계약직"]
 
 
+def _position_type(types):
+    """직무 하나의 고용 형태. "체험형 청년인턴"처럼 신입 대상 인턴은 인턴으로 보인다."""
+    if "인턴" in types:
+        return "인턴"
+    return next((t for t in EMPLOYMENT_ORDER if t in types), "신입")
+
+
 def merge_group(rows):
     """같은 공고로 묶인 여러 출처의 행을 한 건으로 합친다. 대표는 정보가 많은 출처."""
     converted = [(r, to_job_posting(r)) for r in sorted(rows, key=lambda r: _priority(r[1]))]
@@ -231,7 +252,7 @@ def merge_group(rows):
     _, rep = converted[0]
     types = {t for _, p in converted for t in p["employmentTypes"]}
     rep["employmentTypes"] = [t for t in EMPLOYMENT_ORDER if t in types]
-    rep["positions"][0]["employmentType"] = rep["employmentTypes"][0] if rep["employmentTypes"] else "신입"
+    rep["positions"][0]["employmentType"] = _position_type(rep["employmentTypes"])
     rep["startAt"] = min(p["startAt"] for _, p in converted)
     if rep["isRolling"]:
         # 대표 출처에 마감일이 없어도 다른 출처가 알려 주면 그 마감일을 쓴다
@@ -297,13 +318,14 @@ def _connected(members):
 
 
 def _bundle_key(p):
-    # 그룹사 채용 사이트 공고는 계열사가 달라도 그룹 하나로 묶는다
-    return ("group", p["groupKey"]) if p.get("groupKey") else ("company", orgmap.key(p["companyName"]))
+    # 그룹사 채용 사이트 공고도 계열사(SK하이닉스, SK텔레콤 …)마다 따로 묶는다. 자소설닷컴처럼 회사별 채용 한 건으로 보이고,
+    # 그룹 하나로 묶으면 "SK그룹 채용 (161개 직무)"처럼 1년 내내 걸린 큰 묶음이 생긴다
+    return ("company", orgmap.key(p["companyName"]))
 
 
 def bundle(items):
     """자소설닷컴처럼 '공고 하나 = 회사의 채용 한 건, 안에 직무(직렬) 목록'으로 보여 주기 위해 묶는다.
-    - 같은 회사(그룹사 사이트는 같은 그룹) 공고 중 시작일 또는 마감일이 같은 것끼리 이어서 한 공고로 묶는다.
+    - 같은 회사(그룹사 사이트도 계열사별) 공고 중 시작일 또는 마감일이 같은 것끼리 이어서 한 공고로 묶는다.
       출처가 달라도 묶는다. 기간은 가장 이른 시작 ~ 가장 늦은 마감, 직무마다 자기 접수기간을 positions에 남긴다.
     - 수시 공고만 모인 묶음은 "회사 수시채용" 한 공고. 가장 최근에 올라온 직무 날짜에 표시해
       새 직무가 생기면 달력에 다시 보이게 한다."""
@@ -364,6 +386,18 @@ def _groups(con):
     return dict(con.execute("SELECT posting_id, group_id FROM posting_groups").fetchall())
 
 
+def _fill_company_types(items):
+    """같은 회사의 다른 공고가 기업형태를 알려 주면(잡알리오·그룹 사이트·고용24 기업형태 검색) 그 형태를 쓴다.
+    고용24 IT 검색어로 받은 공고에는 기업형태가 없어서 대기업 계열사도 기타기업으로 보이던 문제."""
+    known = {}
+    for p in items:
+        if p["companyType"] != "기타기업":
+            known.setdefault(orgmap.key(p["companyName"]), p["companyType"])
+    for p in items:
+        if p["companyType"] == "기타기업":
+            p["companyType"] = known.get(orgmap.key(p["companyName"]), "기타기업")
+
+
 def list_job_postings(con: sqlite3.Connection, since: date | None = None, until: date | None = None):
     """마감일이 since 이후(수시 공고는 마지막으로 보인 날 기준)이고 시작일이 until 이전인 공고. 중복은 한 건으로 합친다."""
     since = since or date.today() - timedelta(days=60)
@@ -386,6 +420,7 @@ def list_job_postings(con: sqlite3.Connection, since: date | None = None, until:
         if (end and end < since) or (until and start > until):
             continue
         items.append(p)
+    _fill_company_types(items)
     items = bundle(items)
     items.sort(key=lambda p: (p["startAt"], p["companyName"]))
     return items

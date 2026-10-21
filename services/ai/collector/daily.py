@@ -1,7 +1,8 @@
 """매일 자동 실행용 수집 파이프라인.  python -m collector.daily
 
 스케줄러(작업 스케줄러·cron 등)가 하루 한 번 이상 이것만 부르면 된다. 순서:
-  출처별 목록 수집 → 출처 간 중복 묶기 → 공고 원문 수집(새 공고·바뀐 공고·오래된 원문) → 오래된 데이터 정리
+  출처별 목록 수집 → 출처 간 중복 묶기 → 공고 원문 수집(새 공고·바뀐 공고·오래된 원문)
+  → 첨부파일 자소서 문항(잡알리오 입사지원서 PDF) → 오래된 데이터 정리
   → 팀 공유 MySQL로 올리기(COLLECTOR_PUBLISH=1일 때) → 실행 보고서(data/reports/) → 문제가 있으면 알림(COLLECTOR_ALERT_WEBHOOK)
 
 운영 안전장치 (개인 프로젝트에서 실행이 8일간 멈췄는데 아무도 몰랐던 사고에서 나온 것)
@@ -18,7 +19,7 @@ import time
 import traceback
 from datetime import datetime
 
-from . import alert, cleanup, db, dedup, details, procutil, shared_db
+from . import alert, attachments, cleanup, db, dedup, details, procutil, shared_db
 from .config import load_env
 from .run import collect
 
@@ -136,6 +137,8 @@ def _render(report):
         L += ["", "## 중복 묶기", f"- 공고 {d['postings']}건 → 고유 {d['groups']}건"]
     if report.get("details"):
         L += ["", "## 공고 원문", f"- {json.dumps(report['details'], ensure_ascii=False)}"]
+    if report.get("questions"):
+        L += ["", "## 자소서 문항 (첨부파일)", f"- {json.dumps(report['questions'], ensure_ascii=False)}"]
     if report.get("cleanup"):
         L += ["", "## 정리", f"- {json.dumps(report['cleanup'], ensure_ascii=False)}"]
     if report.get("publish"):
@@ -178,6 +181,7 @@ def main(args=()):
             report["details"] = res
             if res["targets"] and res["error"] / res["targets"] > DETAIL_ERROR_RATE:
                 report["warnings"].append(f"원문 오류 {res['error']}/{res['targets']}건 (사이트 구조 변경 의심)")
+            report["questions"] = attachments.run(con)
         report["cleanup"] = cleanup.prune(con)
         report["totals"] = dict(con.execute("SELECT source, COUNT(*) FROM postings GROUP BY source").fetchall())
         if load_env().get("COLLECTOR_PUBLISH") == "1":

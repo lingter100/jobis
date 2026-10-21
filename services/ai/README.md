@@ -27,6 +27,7 @@ collector/            공고 수집기 (출처별 수집 → SQLite 저장 → �
   health.py           매일 실행이 멈췄는지 바깥에서 감시
   cleanup.py          오래된 원문·캡처 정리
   shared_db.py        팀 공유 MySQL로 수집 결과 올리기(publish)·내려받기(pull)
+  attachments.py      공고 첨부파일(PDF·HWP·HWPX·DOCX)에서 자소서 문항·글자 수 읽기 (잡알리오)
   alert.py            팀 웹훅 알림 (Mattermost·Slack)
   sources/            출처별 수집 (아래 표)
   sources/groups/     그룹사 채용 사이트 플러그인 (규칙: groups/base.py)
@@ -50,6 +51,7 @@ uv run python -m collector.run groups rallit    # 일부 출처만
 uv run python -m collector.dedup                # 중복 묶기만 다시 (run 끝에서 자동 실행)
 uv run python -m collector.details --workers 4  # 원문만 따로 (--active-only: 마감 전만, --capture: 화면 캡처도)
 uv run python -m collector.details --report     # 캡처 품질 점검 (실패 이유, 짧은 캡처)
+uv run python -m collector.attachments          # 마감 전 잡알리오 공고 첨부에서 자소서 문항 읽기 (매일 실행에 포함)
 uv run python -m collector.discover_careers     # 회사 홈페이지에서 채용 플랫폼 찾기 (ATS 감시 대상 확장)
 
 uv run uvicorn app.main:app --reload --port 8000
@@ -95,6 +97,7 @@ uv run python -m collector.shared_db status    # 공유 DB와 로컬 행 수, �
 | 목록 수집 | 출처별 새 공고 추가, 이미 있는 공고는 마지막 확인일 갱신. 마감일·제목이 바뀌면 `changed_at` 기록 |
 | 중복 묶기 | 출처 간 같은 공고 묶기 (1만 건 1초 안쪽) |
 | 원문 | 마감 전 공고 중 새 공고, 받은 뒤 바뀐 공고, 받은 지 7일 지난 공고, 옛 규칙(`CONTENT_VERSION`)으로 받은 공고만 |
+| 자소서 문항 | 마감 전 잡알리오 공고의 입사지원서·공고문 첨부에서 번호 붙은 문항과 글자 수 제한을 읽음. 읽은 파일은 다시 받지 않음 |
 | 정리 | 마감 후 90일 지난 공고의 원문·캡처 삭제 (`python -m collector.cleanup --dry-run`으로 미리 보기) |
 | 공유 DB | `COLLECTOR_PUBLISH=1`이면 바뀐 행을 팀 공유 MySQL로 올림. 실패하면 경고·알림, 다음 실행이 이어서 올림 |
 | 보고서 | `data/reports/run_날짜_시각.md/.json` (최근 60개만 보관) |
@@ -143,7 +146,7 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 | --- | --- | --- | --- |
 | `groups` | 삼성·SK·LG·현대차·롯데·한화·CJ·포스코·KT·카카오·네이버·한국은행 등 그룹 채용 사이트 | Playwright로 허용된 페이지를 열고 페이지가 받는 목록 응답만 읽음 | 없음 |
 | `alio` | 잡알리오(공공기관) | 공식 API + 번호 빈칸 확인 + 웹 목록 교차 확인 | `DATA_GO_KR_KEY` (없으면 웹 목록만) |
-| `work24` | 고용24 웹 (사람인·잡코리아 등 연계 공고, IT 검색어 위주) | Playwright | 없음 |
+| `work24` | 고용24 웹 (사람인·잡코리아 등 연계 공고). IT 검색어 + 기업형태(대기업·중견·공공·외국계)별 검색. 고용24가 매긴 기업형태를 기업 분류로 씀 | Playwright | 없음 |
 | `work24_api` | 고용24 공채속보·공채기업정보 | 공식 API | `WORK24_KEY_RECRUIT` |
 | `rallit`, `demoday` | IT·스타트업 채용 플랫폼 | 화면이 쓰는 목록 / 상세 JSON-LD | 없음 |
 | `ats`, `careerlink`, `applyin` | 그리팅·마이다스 recruiter·커리어링크·어플라이인 회사별 채용 사이트 | 발견한 회사 사이트를 감시 | 없음 (감시 대상은 위 출처에서 발견) |
@@ -171,4 +174,5 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 - 기업 형태: 잡알리오·공공기관 사이트 = 공기업, 그룹사 = 대기업, 공채속보는 고용24 기업 구분, 나머지 = 기타기업.
 - 직무 분류: 제목과 출처의 직무 필드를 키워드로 분류합니다(단서가 없으면 경영·사무).
 - 출처에 시작일이 없으면(랠릿·LG 등) 처음 수집한 날을 쓰고 `시작일 미표기` 태그를 붙입니다.
-- 출처가 주지 않는 값은 지어내지 않습니다. 자소서 문항(`questions`)은 아직 수집하지 않아 빈 배열이고, 조회수 등은 0입니다.
+- 출처가 주지 않는 값은 지어내지 않습니다. 자소서 문항(`questions`)은 랠릿 사전 질문과 잡알리오 첨부 입사지원서에서 읽은 것만 있고, 없으면 빈 배열입니다. 조회수 등은 0입니다.
+- 그룹 채용 사이트 공고도 계열사(SK하이닉스, SK텔레콤 …)별로 묶습니다. 회사명은 법인 표기(주식회사·(주))·영문 괄호·지점 표기를 뺀 이름입니다.
