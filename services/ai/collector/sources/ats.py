@@ -7,11 +7,68 @@
 """
 import json
 import re
+from collections import Counter
 
 from .. import db, net
 
 PLATFORMS = {"recruiter": re.compile(r"^[a-z0-9-]+\.recruiter\.co\.kr$"),
              "greeting": re.compile(r"^[a-z0-9-]+\.career\.greetinghr\.com$")}
+# 공고 원문·원본 데이터 안에 적힌 회사 채용 사이트 주소 (예: "지원: https://gsretail.recruiter.co.kr")
+HOST_IN_TEXT = re.compile(r"\b([a-z0-9-]+\.recruiter\.co\.kr|[a-z0-9-]+\.career\.greetinghr\.com)\b", re.IGNORECASE)
+# 플랫폼 공용 호스트(회사 사이트가 아님)
+NOT_COMPANY = {"www.recruiter.co.kr", "api-recruiter.recruiter.co.kr", "app.recruiter.co.kr"}
+# 원문에 주소가 없지만 채용 사이트가 이 플랫폼인 회사 (회사 채용 홈이 이 주소로 넘어감을 확인)
+KNOWN_HOSTS = [("recruiter", "koreanair.recruiter.co.kr")]
+
+
+def _hosts_in_collected(con):
+    """이미 모은 공고 원문과 원본 데이터에 적힌 회사 채용 사이트 → 그 주소를 적은 공고들의 회사명 목록."""
+    hosts = {}
+    for text, org in con.execute(
+            "SELECT d.html, p.org FROM posting_details d JOIN postings p ON p.id = d.posting_id "
+            "WHERE p.source NOT IN ('recruiter', 'greeting') AND (d.html LIKE '%recruiter.co.kr%' OR d.html LIKE '%greetinghr.com%') "
+            "UNION ALL SELECT raw, org FROM postings WHERE source NOT IN ('recruiter', 'greeting') "
+            "AND (raw LIKE '%recruiter.co.kr%' OR raw LIKE '%greetinghr.com%')"):
+        for h in HOST_IN_TEXT.findall(text or ""):
+            hosts.setdefault(h.lower(), []).append(org)
+    return {h: orgs for h, orgs in hosts.items() if h not in NOT_COMPANY}
+
+
+def _company_name(orgs):
+    """주소를 적은 공고들의 회사명 중 가장 많은 것. 하나의 공고에만 적혔으면 그 회사명은 믿지 않는다(채용대행 등)."""
+    names = Counter(re.sub(r"\s+", " ", re.sub(r"\(주\)|㈜|주식회사", "", o or "")).strip() for o in orgs)
+    names.pop("", None)
+    if not names:
+        return None
+    name, count = names.most_common(1)[0]
+    return name if count >= 2 or len(names) == 1 else None
+
+
+def _ensure_company_column(con):
+    if "company" not in {r[1] for r in con.execute("PRAGMA table_info(watch_targets)")}:
+        con.execute("ALTER TABLE watch_targets ADD COLUMN company TEXT")
+
+
+BRACKET_COMPANY = re.compile(r"^\s*\[([^\]]{2,30})\]")
+
+
+def org_for(title, host, company=None):
+    """recruiter 공고 회사명: 제목의 [회사] 머리말 > 그 주소를 적은 공고들의 회사명 > 호스트 이름."""
+    m = BRACKET_COMPANY.match(title or "")
+    if m and not re.search(r"채용|모집|경력|신입|인턴|공고|마감|상시", m.group(1)):
+        return m.group(1).strip()
+    return company or host.split(".")[0]
+
+
+def _rename_recruiter_orgs(con):
+    """예전에 호스트 이름(hd, k-water …)을 회사명으로 넣은 recruiter 공고를 고친다 (upsert는 회사명을 바꾸지 않는다)."""
+    company = dict(con.execute("SELECT host, company FROM watch_targets WHERE platform = 'recruiter'").fetchall())
+    rows = con.execute("SELECT id, title, org, provider FROM postings WHERE source = 'recruiter'").fetchall()
+    for row_id, title, org, host in rows:
+        if host and org == host.split(".")[0]:
+            better = org_for(title, host, company.get(host))
+            if better != org:
+                con.execute("UPDATE postings SET org = ? WHERE id = ?", (better, row_id))
 
 
 def discover(con):
@@ -24,17 +81,26 @@ def discover(con):
                 urls.append((src, json.loads(raw).get("srcUrl")))
             except Exception:
                 pass
-    added = 0
+    candidates = []
     for src, u in urls:
         m = re.match(r"https?://([^/\s?#]+)", (u or "").strip())
-        if not m:
-            continue
-        host = m.group(1).lower()
+        if m:
+            candidates.append((src, m.group(1).lower()))
+    in_text = _hosts_in_collected(con)
+    candidates += [("collected_text", h) for h in sorted(in_text)]
+    candidates += [("known", h) for _, h in KNOWN_HOSTS]
+    _ensure_company_column(con)
+    added = 0
+    for src, host in candidates:
         for plat, pat in PLATFORMS.items():
             if pat.match(host) and not con.execute("SELECT 1 FROM watch_targets WHERE platform=? AND host=?", (plat, host)).fetchone():
                 con.execute("INSERT INTO watch_targets(platform,host,discovered_from,first_seen) VALUES(?,?,?,?)",
                             (plat, host, src, db.now()))
                 added += 1
+    for host, orgs in in_text.items():
+        if name := _company_name(orgs):
+            con.execute("UPDATE watch_targets SET company = ? WHERE host = ?", (name, host))
+    _rename_recruiter_orgs(con)
     con.commit()
     return added
 
@@ -174,8 +240,10 @@ def _recruiter(con, page, host):
     finally:
         page.remove_listener("response", onresp)
     new = 0
+    company = (con.execute("SELECT company FROM watch_targets WHERE host = ?", (host,)).fetchone() or [None])[0]
     for sn, x in seen.items():
-        new += db.upsert(con, "recruiter", f"{host}:{sn}", x.get("title"), host.split(".")[0], f"https://{host}/career/jobs/{sn}",
+        new += db.upsert(con, "recruiter", f"{host}:{sn}", x.get("title"), org_for(x.get("title"), host, company),
+                         f"https://{host}/career/jobs/{sn}",
                          posted=(x.get("startDateTime") or "")[:10], due=(x.get("endDateTime") or "")[:10] or None,
                          provider=host, raw=x)
     if len(seen) < (meta.get("totalCount") or 0):
@@ -215,6 +283,7 @@ class BrowserDead(Exception):
 def _worker(chunk, deadline=None):
     """프로세스마다 자기 DB 연결과 브라우저를 쓴다. 브라우저가 죽으면 다시 띄워 이어간다."""
     import time
+
     from playwright.sync_api import sync_playwright
     con = db.connect()
     tot = [0, 0, 0]

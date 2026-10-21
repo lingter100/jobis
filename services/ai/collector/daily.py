@@ -2,7 +2,8 @@
 
 스케줄러(작업 스케줄러·cron 등)가 하루 한 번 이상 이것만 부르면 된다. 순서:
   출처별 목록 수집 → 출처 간 중복 묶기 → 공고 원문 수집(새 공고·바뀐 공고·오래된 원문)
-  → 첨부파일 자소서 문항(잡알리오 입사지원서 PDF) → 오래된 데이터 정리
+  → 첨부파일 자소서 문항(잡알리오 입사지원서 PDF) → 큰 원문 이미지 미리 줄이기 → 시맨틱 검색 벡터(새 공고만)
+  → 오래된 데이터 정리
   → 팀 공유 MySQL로 올리기(COLLECTOR_PUBLISH=1일 때) → 실행 보고서(data/reports/) → 문제가 있으면 알림(COLLECTOR_ALERT_WEBHOOK)
 
 운영 안전장치 (개인 프로젝트에서 실행이 8일간 멈췄는데 아무도 몰랐던 사고에서 나온 것)
@@ -19,7 +20,7 @@ import time
 import traceback
 from datetime import datetime
 
-from . import alert, attachments, cleanup, db, dedup, details, procutil, shared_db
+from . import alert, attachments, cleanup, db, dedup, details, procutil, quality, shared_db
 from .config import load_env
 from .run import collect
 
@@ -30,6 +31,8 @@ KEEP_REPORTS = 60
 STALE_HOURS = 4
 REFRESH_DAYS = 7          # 받은 지 일주일 지난 원문은 다시 받는다 (마감일은 그대로 두고 내용만 고친 공고)
 DETAIL_ERROR_RATE = 0.05  # 원문 오류가 이 비율을 넘으면 경고 (사이트 구조가 바뀌었을 수 있음)
+# 브라우저로 원문을 읽는 데 쓰는 최대 시간(분). 넘으면 남은 공고는 다음 실행으로 넘기고 문항·정리·올리기를 계속한다
+DETAIL_BUDGET_MIN = 45
 
 
 def _hard_limit_min():
@@ -137,15 +140,72 @@ def _render(report):
         L += ["", "## 중복 묶기", f"- 공고 {d['postings']}건 → 고유 {d['groups']}건"]
     if report.get("details"):
         L += ["", "## 공고 원문", f"- {json.dumps(report['details'], ensure_ascii=False)}"]
+    if report.get("semantic"):
+        L += ["", "## 시맨틱 검색 색인", f"- {json.dumps(report['semantic'], ensure_ascii=False)}"]
+    if report.get("images"):
+        L += ["", "## 원문 이미지 미리 줄이기", f"- {json.dumps(report['images'], ensure_ascii=False)}"]
     if report.get("questions"):
         L += ["", "## 자소서 문항 (첨부파일)", f"- {json.dumps(report['questions'], ensure_ascii=False)}"]
     if report.get("cleanup"):
         L += ["", "## 정리", f"- {json.dumps(report['cleanup'], ensure_ascii=False)}"]
+    if report.get("quality"):
+        q = dict(report["quality"])
+        examples = q.pop("new_examples", [])
+        L += ["", f"## 오늘 새 공고 {q.get('new_postings', 0)}건 (다른 출처에서 먼저 본 공고 제외)",
+              f"- 기업 형태: {json.dumps(q.pop('new_by_company_type', {}), ensure_ascii=False)}"]
+        L += [f"- {e}" for e in examples]
+        L += ["", "## 화면 품질 (진행 중 공고)", f"- {json.dumps(q, ensure_ascii=False)}"]
     if report.get("publish"):
         L += ["", "## 공유 DB 올리기", f"- {json.dumps(report['publish'], ensure_ascii=False)}"]
     if report.get("totals"):
         L += ["", "## 누적 공고", f"- {json.dumps(report['totals'], ensure_ascii=False)}"]
     return "\n".join(L) + "\n"
+
+
+def _warm_images(con):
+    """진행 중 공고 원문의 큰 이미지를 미리 줄여 둔다 (첫 방문자가 수 MB 이미지를 기다리지 않게)."""
+    from app import images  # API 쪽 모듈 (수집 단계에서만 쓴다)
+    rows = ((details.slim(h),) for (h,) in con.execute(
+        "SELECT d.html FROM posting_details d JOIN postings p ON p.id = d.posting_id "
+        "WHERE d.status = 'ok' AND (p.due_date IS NULL OR p.due_date >= strftime('%Y%m%d', 'now', 'localtime'))"))
+    try:
+        return images.warm(con, rows)
+    except Exception as e:  # 이미지 준비는 실패해도 수집 결과에는 영향이 없다
+        traceback.print_exc()
+        return {"error": str(e)[:200]}
+
+
+def _update_semantic(con):
+    """시맨틱 검색 벡터를 새 공고·바뀐 공고만 계산한다 (증분 색인)."""
+    from datetime import date
+
+    from app import semantic
+    from app.job_postings import list_job_postings
+    try:
+        return semantic.update(con, list_job_postings(con, since=date.today()))
+    except Exception as e:  # 검색 색인은 실패해도 수집 결과에는 영향이 없다
+        traceback.print_exc()
+        return {"error": str(e)[:200]}
+
+
+def _summary(q):
+    """정상 실행 뒤 팀 채널에 보내는 한 줄 요약 (COLLECTOR_DAILY_SUMMARY=1일 때)."""
+    types = ", ".join(f"{k} {v}" for k, v in sorted((q.get("new_by_company_type") or {}).items(), key=lambda x: -x[1]))
+    lines = [f"오늘 새 공고 {q.get('new_postings', 0)}건 ({types})" if types else f"오늘 새 공고 {q.get('new_postings', 0)}건",
+             f"진행 중 {q.get('postings', 0)}건, 자소서 문항 있는 직무 {q.get('with_questions', 0)}개"]
+    return "정상 수집", lines + (q.get("new_examples") or [])[:5]
+
+
+def _last_quality():
+    """가장 최근 정상 보고서의 품질 지표 (없으면 None)."""
+    for path in sorted(REPORTS.glob("run_*.json"), reverse=True):
+        if "_FAILED" in path.name:
+            continue
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("quality")
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def _write(stamp, report, failed=False):
@@ -177,13 +237,17 @@ def main(args=()):
         report["warnings"] += _health_warnings(con, started)
         report["dedup"] = dedup.build(con)
         if "--skip-details" not in args:
-            res = details.run(con, workers=4, active_only=True, refresh_days=REFRESH_DAYS)
+            res = details.run(con, workers=4, active_only=True, refresh_days=REFRESH_DAYS, budget_sec=DETAIL_BUDGET_MIN * 60)
             report["details"] = res
             if res["targets"] and res["error"] / res["targets"] > DETAIL_ERROR_RATE:
                 report["warnings"].append(f"원문 오류 {res['error']}/{res['targets']}건 (사이트 구조 변경 의심)")
             report["questions"] = attachments.run(con)
+            report["images"] = _warm_images(con)
+            report["semantic"] = _update_semantic(con)
         report["cleanup"] = cleanup.prune(con)
         report["totals"] = dict(con.execute("SELECT source, COUNT(*) FROM postings GROUP BY source").fetchall())
+        report["quality"] = quality.snapshot(con)
+        report["warnings"] += quality.drop_warnings(report["quality"], _last_quality())
         if load_env().get("COLLECTOR_PUBLISH") == "1":
             report["publish"] = _publish(con)
             if "error" in report["publish"]:
@@ -197,6 +261,8 @@ def main(args=()):
         print(f"보고서: {path}", flush=True)
         if report["warnings"]:
             alert.send("확인이 필요합니다", report["warnings"][:15] + [f"보고서: {path}"])
+        elif load_env().get("COLLECTOR_DAILY_SUMMARY") == "1" and report.get("quality"):
+            alert.send(*_summary(report["quality"]))
         LOCK.unlink(missing_ok=True)
     return 1 if report["warnings"] else 0
 

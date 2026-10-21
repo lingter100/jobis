@@ -1,0 +1,10 @@
+# 공고 수집 자동 실행 (EC2 등 Linux, 수집을 돌리는 한 곳에서만). crontab -e 에 붙여 넣고 경로를 맞춘다.
+# - collector.daily: 수집 → 중복 묶기 → 원문 → 문항 → 정리 → 보고서 → 공유 DB 올리기 (.env의 COLLECTOR_PUBLISH=1)
+#   앞 실행이 아직 돌면 스스로 건너뛴다(data/daily.lock). 150분을 넘기면 실패 보고서·알림을 남기고 끝난다.
+# - collector.health: 마지막 정상 보고서가 26시간보다 오래되면 알림 (COLLECTOR_ALERT_WEBHOOK)
+CRON_TZ=Asia/Seoul
+B103_AI=/srv/b103/services/ai
+UV=/usr/local/bin/uv
+
+10 7,13,19 * * *  cd $B103_AI && PYTHONIOENCODING=utf-8 $UV run python -m collector.daily  >> data/logs/daily.log 2>&1
+5 * * * *         cd $B103_AI && PYTHONIOENCODING=utf-8 $UV run python -m collector.health >> data/logs/health.log 2>&1

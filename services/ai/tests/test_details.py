@@ -13,7 +13,7 @@ def test_sanitize_removes_scripts_and_handlers():
 def test_sanitize_keeps_images_links_tables():
     html = details.sanitize('<img src="https://a/b.png" onerror="x"><a href="https://a/c">원문</a>'
                             '<table><tr><td colspan="2" class="x">값</td></tr></table><img src="data:x">')
-    assert '<img src="https://a/b.png" alt="" loading="lazy" referrerpolicy="no-referrer">' in html
+    assert '<img src="https://a/b.png" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' in html
     assert 'href="https://a/c" target="_blank"' in html
     assert '<td colspan="2">값</td>' in html
     assert "data:" not in html and "onerror" not in html
@@ -103,3 +103,14 @@ def test_work24_ignores_homepage_iframe(monkeypatch):
     monkeypatch.setattr(original.net, "allowed", lambda url: True)
     html = details.sanitize(original.fetch("work24", "https://www.work24.go.kr/y"))
     assert "사회복지 상담원 모집" in html
+
+
+def test_site_icons_removed_and_images_async():
+    """고용24 화면 장식 아이콘은 빼고 이미지는 비동기로 그린다 (새로 정화할 때와 저장된 원문을 내려줄 때 모두)."""
+    from collector import details
+    raw = ('<p>복리후생</p><img src="https://www.work24.go.kr/wk/static/images/welfare1.png">'
+           '<img src="https://cdn.example.com/poster.jpg">')
+    clean = details.sanitize(raw)
+    assert "welfare1" not in clean and 'decoding="async"' in clean and "poster.jpg" in clean
+    stored = '<img src="https://www.work24.go.kr/wk/static/images/logo/wanted.png" loading="lazy"><img src="https://a/b.jpg">'
+    assert details.slim(stored) == '<img decoding="async" src="https://a/b.jpg">'

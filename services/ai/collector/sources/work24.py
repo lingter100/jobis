@@ -18,7 +18,18 @@ from .. import db, net
 
 URL = "https://www.work24.go.kr/wk/a/b/1200/retriveDtlEmpSrchList.do"
 KEYWORDS = ["개발", "프로그래머", "소프트웨어", "백엔드", "프론트엔드", "풀스택", "데이터", "인공지능", "AI",
-            "머신러닝", "전산", "정보보안", "클라우드", "DevOps", "인프라", "네트워크", "IT", "ICT", "DX", "AX"]
+            "머신러닝", "전산", "정보보안", "클라우드", "DevOps", "인프라", "네트워크", "IT", "ICT", "DX", "AX",
+            "SW", "웹", "게임", "QA", "UX", "UI", "Data", "Developer", "Software", "Backend", "Frontend", "Cloud"]
+
+# 영문 검색어는 단어로만 ("IT"가 UNIT·DIGITAL, "UI"가 BUILDING 안에서 걸리지 않게)
+_KEYWORD_IN_TITLE = re.compile("|".join(
+    rf"(?<![A-Za-z]){re.escape(k)}(?![A-Za-z])" if k.isascii() else re.escape(k) for k in KEYWORDS), re.IGNORECASE)
+
+
+def title_matches(title):
+    """검색어로 받은 공고가 지금 규칙(제목에서만 찾기)에도 걸리는지. 예전 '전체' 검색으로 들어온 공고를 거르는 데 쓴다."""
+    return bool(_KEYWORD_IN_TITLE.search(title or ""))
+
 
 # 고용24 검색 화면의 기업형태 체크박스 (enterPriseGbnParam)
 ENTERPRISE = {"01": "대기업", "20": "중견기업", "04": "공기업", "05": "외국계기업"}
@@ -57,8 +68,15 @@ def _search(pg, kw, page, enterprise=None):
           document.querySelectorAll('input[name=b_academicGbn]').forEach(e=>e.checked=(acad.indexOf(e.value)>=0));
           document.getElementById('b_academicGbnoEdu').checked=(acad[0]==='');
           document.getElementById('srcKeyword').value=%s;
+          if (%s) {  // 검색어는 제목에서만 찾는다 (전체로 찾으면 회사명·역세권명·직무내용의 '개발'·'AI'로 조리사·관리소장이 섞인다)
+            document.getElementById('srckeywordAllChk').checked=false;
+            document.getElementById('srckeywordWantedTitle').checked=true;
+            document.getElementById('keywordWantedTitle').value='Y';
+            ['keywordBusiNm','keywordJobCont','keywordStaAreaNm'].forEach(id=>document.getElementById(id).value='N');
+          }
           document.getElementById('resultCnt').value='50';
-          return 1;})()""" % (json.dumps(enterprise or ""), json.dumps(ACADEMIC.get(enterprise, "")), json.dumps(kw))
+          return 1;})()""" % (json.dumps(enterprise or ""), json.dumps(ACADEMIC.get(enterprise, "")), json.dumps(kw),
+                              "true" if kw else "false")
         pg.evaluate(js)
     with pg.expect_navigation(wait_until="networkidle", timeout=90000):
         pg.evaluate("fn_Search(%s)" % json.dumps(str(page)))

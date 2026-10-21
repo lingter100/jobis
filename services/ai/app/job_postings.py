@@ -11,10 +11,11 @@ import os
 import re
 import sqlite3
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
 from collector import career, dedup, orgmap
+from collector.sources import work24
 
 # 같은 공고가 여러 출처에 있을 때 남길 순서 (구조화된 정보가 많은 출처가 앞)
 SOURCE_PRIORITY = ["alio_api", "alio_gap", "group", "work24_gongchae", "recruiter", "greeting", "careerlink",
@@ -25,6 +26,10 @@ SOURCE_LABEL = {"alio_api": "잡알리오", "alio_gap": "잡알리오", "alio_we
 
 # 그룹 채용 사이트 중 공공기관 (그룹으로 묶지 않는다)
 PUBLIC_GROUPS = {"bok", "fss", "krx"}
+# 회사 채용 사이트를 그룹 플러그인으로 받지만 대기업집단이 아닌 회사 (외국계 자회사 등). 다른 출처가 알려 주면 그 분류를 쓴다
+NON_GROUP_COMPANIES = {"woowahan", "line", "netmarble", "ncsoft", "daangn", "toss"}
+# 공고별 주소가 없어 채용 첫 화면만 주는 출처 (HD현대 채용 사이트는 단일 페이지 앱)
+GENERIC_URL_SOURCES = {"group:hd"}
 # 그룹 채용 사이트 공고를 계열사 여럿이 함께 묶을 때 보여 줄 이름
 GROUP_NAMES = {"samsung": "삼성그룹", "sk": "SK그룹", "lg": "LG그룹", "hyundai": "현대자동차그룹", "cj": "CJ그룹",
                "hanwha": "한화그룹", "lotte": "롯데그룹", "kt": "KT그룹", "kakao": "카카오", "naver": "네이버",
@@ -100,7 +105,10 @@ def company_type(source, provider, raw):
     if s.startswith("alio"):
         return "공기업"
     if s == "group":
-        return "공기업" if source.split(":")[1] in PUBLIC_GROUPS else "대기업"
+        key = source.split(":")[1]
+        if key in NON_GROUP_COMPANIES:
+            return "기타기업"
+        return "공기업" if key in PUBLIC_GROUPS else "대기업"
     if s == "work24_gongchae":
         return COMPANY_SIZE.get((provider or "").strip(), "기타기업")
     # 고용24 기업형태 검색에서 받은 공고는 고용24가 매긴 형태를 쓴다
@@ -152,8 +160,33 @@ def clean_company(name):
     return out or re.sub(r"\s+", " ", raw).strip()
 
 
-def _iso(d, end=False):
+def _iso(d, end=False, time=None):
+    """마감 시각을 알면 그 시각, 모르면 그날 끝(23:59:59)."""
+    if time:
+        return f"{d.isoformat()}T{time}:00+09:00"
     return f"{d.isoformat()}T{'23:59:59' if end else '00:00:00'}+09:00"
+
+
+DATETIME = re.compile(r"(\d{4})[-.](\d{2})[-.](\d{2})[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|\+00:00)?")
+
+
+def due_time(raw, due):
+    """출처 원본 데이터에서 마감일과 같은 날의 시각("17:00")을 찾는다. 사이트마다 칸 이름이 달라 값 모양으로 찾는다.
+    00:00은 '날짜만'인 경우가 많아 쓰지 않는다. 세계 표준시(Z)는 한국 시각으로 바꾼다."""
+    if not due:
+        return None
+    found = []
+    for value in raw.values():
+        if not isinstance(value, str):
+            continue
+        for m in DATETIME.finditer(value):
+            y, mo, d, h, mi, utc = m.groups()
+            when = datetime(int(y), int(mo), int(d), int(h), int(mi))
+            if utc:
+                when += timedelta(hours=9)
+            if when.date() == due and (when.hour, when.minute) != (0, 0):
+                found.append(when.strftime("%H:%M"))
+    return max(found) if found else None
 
 
 def to_job_posting(row):
@@ -176,6 +209,7 @@ def to_job_posting(row):
         start = end
     types = employment_types(source, raw_text, title, raw)
     category = category_of(title, raw)
+    end_time = due_time(raw, end)
     posting_id = f"{source}-{source_id}"
     tags = [SOURCE_LABEL.get(_base_source(source), provider or "회사 채용 사이트")]
     if _base_source(source) == "group" and provider:
@@ -186,6 +220,8 @@ def to_job_posting(row):
         tags.append("시작일 미표기")
     if raw.get("enterprise") == FOREIGN:
         tags.append(FOREIGN)
+    if raw.get("closedEarly"):
+        tags.append(CLOSED_EARLY)
     title = clean_title(title)
     return {
         "id": posting_id,
@@ -202,14 +238,18 @@ def to_job_posting(row):
             "employmentType": _position_type(types),
             "applyUrl": url or "",
             "startAt": _iso(start),
-            "endAt": _iso(end, end=True) if end else _iso(start, end=True),
+            "endAt": _iso(end, end=True, time=end_time) if end else _iso(start, end=True),
             "isRolling": rolling,
-            # 자소서 문항은 아직 수집하지 않는다 (공고 본문·첨부 분석 단계에서 채울 예정)
+            # 자소서 문항은 공고 한 건 조회 때 붙인다 (posting_questions)
             "questions": [],
+            "firstSeenAt": _seen_iso(first_seen),
         }],
         "isRolling": rolling,
         "startAt": _iso(start),
-        "endAt": _iso(end, end=True) if end else _iso(start, end=True),
+        "endAt": _iso(end, end=True, time=end_time) if end else _iso(start, end=True),
+        # 새 공고 판단: 우리가 처음 본 때(firstSeenAt)와 이 공고에 직무가 마지막으로 더해진 때(lastAddedAt)
+        "firstSeenAt": _seen_iso(first_seen),
+        "lastAddedAt": _seen_iso(first_seen),
         "writerCount": 0,
         "viewCount": 0,
         "bookmarkCount": 0,
@@ -219,6 +259,16 @@ def to_job_posting(row):
         # 그룹사 채용 사이트 공고면 그룹 키 (계열사를 그룹 하나로 묶는 데 쓴다)
         "groupKey": _group_key(source),
     }
+
+
+def _seen_iso(first_seen):
+    """수집기가 남긴 한국 시각 '2026-10-21T07:00:00' → ISO 8601(+09:00)."""
+    return f"{(first_seen or '')[:19]}+09:00"
+
+
+def is_new(posting, since):
+    """since(날짜) 이후에 처음 보았거나 직무가 더해진 공고."""
+    return posting["lastAddedAt"][:10] >= since.isoformat()
 
 
 def _group_key(source):
@@ -249,7 +299,12 @@ def merge_group(rows):
     converted = [(r, p) for r, p in converted if p]
     if not converted:
         return None, None
-    _, rep = converted[0]
+    rep_row, rep = converted[0]
+    if rep_row[1] in GENERIC_URL_SOURCES:
+        # 대표 출처가 공고별 주소 없이 채용 첫 화면만 주면, 같은 공고의 다른 출처 주소(공고 상세)로 지원하게 한다
+        specific = next((p["applyUrl"] for r, p in converted[1:] if r[1] not in GENERIC_URL_SOURCES and p["applyUrl"]), None)
+        if specific:
+            rep["applyUrl"] = rep["positions"][0]["applyUrl"] = specific
     types = {t for _, p in converted for t in p["employmentTypes"]}
     rep["employmentTypes"] = [t for t in EMPLOYMENT_ORDER if t in types]
     rep["positions"][0]["employmentType"] = _position_type(rep["employmentTypes"])
@@ -266,7 +321,10 @@ def merge_group(rows):
             if t not in tags:
                 tags.append(t)
     rep["tags"] = tags
-    rep["positions"][0].update(startAt=rep["startAt"], endAt=rep["endAt"], isRolling=rep["isRolling"])
+    # 다른 출처에서 먼저 본 공고는 새 공고가 아니다: 묶인 출처 중 가장 먼저 본 때
+    seen = min(p["firstSeenAt"] for _, p in converted)
+    rep.update(firstSeenAt=seen, lastAddedAt=seen)
+    rep["positions"][0].update(startAt=rep["startAt"], endAt=rep["endAt"], isRolling=rep["isRolling"], firstSeenAt=seen)
     last_seen = max((r[11] or "") for r, _ in converted)
     return rep, last_seen
 
@@ -345,16 +403,24 @@ def _merge_bundle(members):
     # 최근 직무가 앞에 오도록 (수시는 시작일이 직무마다 다르다)
     members = sorted(members, key=lambda p: (p["startAt"], p["id"]), reverse=rolling)
     first = members[0]
-    companies = list(dict.fromkeys(p["companyName"] for p in members))
-    group_key = first.get("groupKey")
+    # 같은 회사가 출처마다 다르게 적힌 것("CJ대한통운"·"씨제이대한통운")은 한 회사다. 이름은 회사 채용 사이트 표기를 우선한다
+    names = Counter(p["companyName"] for p in members)
+    companies = sorted(names, key=lambda n: (not any(p.get("groupKey") and p["companyName"] == n for p in members),
+                                             -names[n]))
+    group_key = next((p["groupKey"] for p in members if p.get("groupKey")), None)
     # 계열사가 여럿이면 그룹 이름으로 보이고, 직무에는 계열사를 붙여 구분한다
-    multi = group_key and len(companies) > 1
+    multi = group_key and len({orgmap.key(n) for n in companies}) > 1
     company = GROUP_NAMES.get(group_key, companies[0]) if multi else companies[0]
-    positions = []
+    positions, seen = [], set()
     for p in members:
         for pos in p["positions"]:
             if multi and p["companyName"] not in pos["name"]:
                 pos = {**pos, "name": f"[{p['companyName']}] {pos['name']}"}
+            # 같은 사이트에 번호만 다르게 다시 올린 같은 공고(이름·접수기간이 같음)는 한 번만 보인다
+            key = (re.sub(r"\s+", "", pos["name"]), pos["startAt"][:10], pos["endAt"][:10])
+            if key in seen:
+                continue
+            seen.add(key)
             positions.append(pos)
     types = {t for p in members for t in p["employmentTypes"]}
     tags = []
@@ -370,6 +436,9 @@ def _merge_bundle(members):
         "positions": positions,
         "tags": tags,
         "isRolling": rolling,
+        # 회사 채용 한 건에 직무가 나중에 더해지면 lastAddedAt이 바뀐다 (새 직무 알림·NEW 표시용)
+        "firstSeenAt": min(p["firstSeenAt"] for p in members),
+        "lastAddedAt": max(p["lastAddedAt"] for p in members),
     }
     if not rolling:
         merged["startAt"] = min(p["startAt"] for p in members)
@@ -386,16 +455,59 @@ def _groups(con):
     return dict(con.execute("SELECT posting_id, group_id FROM posting_groups").fetchall())
 
 
-def _fill_company_types(items):
+def _fill_company_types(items, rows=()):
     """같은 회사의 다른 공고가 기업형태를 알려 주면(잡알리오·그룹 사이트·고용24 기업형태 검색) 그 형태를 쓴다.
-    고용24 IT 검색어로 받은 공고에는 기업형태가 없어서 대기업 계열사도 기타기업으로 보이던 문제."""
+    고용24 IT 검색어로 받은 공고에는 기업형태가 없어서 대기업 계열사도 기타기업으로 보이던 문제.
+    지난 공고까지 모두(rows) 근거로 써서, 지금 진행 중인 공고가 하나뿐인 회사도 분류한다."""
     known = {}
     for p in items:
         if p["companyType"] != "기타기업":
             known.setdefault(orgmap.key(p["companyName"]), p["companyType"])
+    for r in rows:
+        source, org, provider = r[1], r[4], r[6]
+        kind = company_type(source, provider, _raw(r[9]))
+        if kind != "기타기업" and org:
+            known.setdefault(orgmap.key(clean_company(org)), kind)
     for p in items:
         if p["companyType"] == "기타기업":
             p["companyType"] = known.get(orgmap.key(p["companyName"]), "기타기업")
+
+
+# 실행마다 전체 목록을 받는 출처. 여기서 사라진 공고는 회사가 마감 전에 내린 것이다.
+# 고용24·데모데이는 새 공고만 받으므로 안 보였다고 내렸다고 볼 수 없다
+ATS_SOURCES = ("recruiter", "greeting")
+FULL_LIST_SOURCES = ("group:", "rallit", *ATS_SOURCES)
+CLOSED_EARLY = "조기 마감"
+
+
+def _close_vanished(con, rows):
+    """마감일 전인데 출처의 마지막 정상 수집에서 보이지 않은 공고는 마지막으로 보인 날 마감으로 바꾼다.
+    회사가 일찍 내린 공고가 마감일까지 열린 것처럼 보이면 사용자가 닫힌 지원 링크를 누르게 된다.
+    출처 수집이 실패했으면(ok=0) 판단하지 않는다."""
+    last_ok = {s: (r or "")[:10] for s, r in con.execute("SELECT source, last_run FROM source_health WHERE ok = 1")}
+    # 회사 채용 사이트(recruiter·그리팅)는 회사마다 전체 목록을 받는다: 그 회사의 마지막 정상 확인 시각
+    has_targets = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watch_targets'").fetchone()
+    host_ok = dict(con.execute("SELECT host, substr(last_checked, 1, 10) FROM watch_targets "
+                               "WHERE last_error IS NULL AND last_checked IS NOT NULL").fetchall()) if has_targets else {}
+    out = []
+    for r in rows:
+        source, due, last_seen = r[1], r[8], (r[11] or "")[:10]
+        run = host_ok.get(r[6]) if source in ATS_SOURCES else last_ok.get(source)
+        seen = last_seen.replace("-", "")
+        if (run and due and source.startswith(FULL_LIST_SOURCES) and last_seen < run and due > seen):
+            raw = _raw(r[9])
+            raw["closedEarly"] = True
+            r = (*r[:8], seen, json.dumps(raw, ensure_ascii=False), *r[10:])
+        out.append(r)
+    return out
+
+
+def _relevant(row):
+    """고용24 IT 검색어로 받았지만 제목에 검색어가 없는 공고(예전 '전체' 검색으로 들어온 조리사·관리소장 등)는 뺀다.
+    기업형태 검색으로 받은 공고와 다른 출처 공고는 그대로 둔다."""
+    if row[1] != "work24" or _raw(row[9]).get("enterprise"):
+        return True
+    return work24.title_matches(row[3])
 
 
 def list_job_postings(con: sqlite3.Connection, since: date | None = None, until: date | None = None):
@@ -405,6 +517,7 @@ def list_job_postings(con: sqlite3.Connection, since: date | None = None, until:
         "SELECT id, source, source_id, title, org, url, provider, posted_date, due_date, raw, first_seen, last_seen"
         " FROM postings"
     ).fetchall()
+    rows = _close_vanished(con, [r for r in rows if _relevant(r)])
     group_of = _groups(con)
     groups = defaultdict(list)
     for r in rows:
@@ -420,7 +533,19 @@ def list_job_postings(con: sqlite3.Connection, since: date | None = None, until:
         if (end and end < since) or (until and start > until):
             continue
         items.append(p)
-    _fill_company_types(items)
+    _fill_company_types(items, rows)
+    _count_questions(con, items)
     items = bundle(items)
+    for p in items:
+        p["questionCount"] = sum(pos["questionCount"] for pos in p["positions"])
     items.sort(key=lambda p: (p["startAt"], p["companyName"]))
     return items
+
+
+def _count_questions(con, items):
+    """목록에서도 '자소서 N문항'을 보일 수 있게 직무마다 문항 수를 붙인다 (문항 글은 공고 한 건 조회에만)."""
+    has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_questions'").fetchone()
+    counts = dict(con.execute("SELECT posting_id, json_array_length(questions) FROM posting_questions").fetchall()) if has else {}
+    for p in items:
+        for pos in p["positions"]:
+            pos["questionCount"] = counts.get(pos["rowId"], 0)
