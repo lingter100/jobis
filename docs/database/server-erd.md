@@ -415,9 +415,6 @@ erDiagram
         BIGINT id PK
         BIGINT company_member_id FK
     }
-    first_class_program {
-        BIGINT id PK
-    }
     external_activity {
         BIGINT id PK
     }
@@ -439,7 +436,6 @@ erDiagram
 | --- | --- | --- |
 | `headhunter`, `job_offer` | 경력기술서의 입사 제안 | 헤드헌터, 회원이 받은 입사 제안 |
 | `company_member`, `company_posting_request` | 기업서비스 · 채용공고등록 | 기업 회원 계정, 공고 등록 요청. 공고 공급은 자동 수집이며 이 경로로 대체하지 않는다 (WF-REF-03) |
-| `first_class_program` | 취업 퍼스트클래스 | 멘티 모집 프로그램 |
 | `external_activity` | 대외활동·공모전 | 대외활동 공고 |
 | `blog_post` | 잡이스 블로그 | 블로그 글 (작성자: 운영자) |
 | `ad_campaign`, `partnership_inquiry` | 광고예약, 광고/제휴, 제휴 제안 | 광고 집행, 제휴 문의 |
