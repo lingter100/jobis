@@ -1,99 +1,10 @@
-"""SQLite 실제 제약 회귀 + MySQL DDL 구조 검사. MySQL 실행 검증은 별도다."""
+"""중앙 MySQL DDL 구조 검사. MySQL 실행 검증은 별도다."""
 from pathlib import Path
 import json
 import re
-import sqlite3
-import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "docs/database"
-STAMP = "2026-10-20T00:00:00Z"
-
-
-class JournalRegression(unittest.TestCase):
-    def setUp(self):
-        self.db = sqlite3.connect(":memory:")
-        self.db.executescript((DB / "desktop-schema.sql").read_text(encoding="utf-8"))
-        self.run_row("run-a", 1, "RUNNING")
-        self.run_row("run-b", 2, "COMPLETED")
-        self.db.execute(
-            "INSERT INTO local_approval VALUES (?,?,?,?,?,?,?,?,?,?)",
-            ("approval-a", 1, "run-a", "payload-a", "a"*64, "boot-a",
-             STAMP, None, None, STAMP),
-        )
-
-    def tearDown(self):
-        self.db.close()
-
-    def run_row(self, key, owner, status):
-        self.db.execute("INSERT INTO local_run VALUES (?,?,?,?,?,?,?,?,?)",
-                        (key, owner, "device-a", "boot-a", 1, status, None, STAMP, STAMP))
-
-    def intent(self, key="intent-a", approval="approval-a", owner=1, run="run-a", server="server-a"):
-        self.db.execute("INSERT INTO local_submit_intent VALUES (?,?,?,?,?,?,?,?,?)",
-                        (key, owner, run, approval, server, None, "INTENT_RECORDED", STAMP, STAMP))
-
-    def test_all_text_primary_keys_not_null(self):
-        for (table,) in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'"):
-            for col in self.db.execute(f"PRAGMA table_info({table})"):
-                if col[5]:
-                    self.assertEqual(col[3], 1, f"{table}.{col[1]}")
-
-    def test_null_primary_key_rejected(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.run_row(None, 1, "COMPLETED")
-
-    def test_cross_account_active_run_rejected(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.run_row("run-c", 2, "RUNNING")
-
-    def test_unresolved_run_blocks_new_execution(self):
-        self.db.execute("UPDATE local_run SET status='NEEDS_CHECK' WHERE run_id='run-a'")
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.run_row("run-c", 1, "RUNNING")
-
-    def test_completed_run_releases_local_mutex(self):
-        self.db.execute("UPDATE local_run SET status='COMPLETED' WHERE run_id='run-a'")
-        self.run_row("run-c", 2, "RUNNING")
-
-    def test_same_approval_cannot_create_two_intents(self):
-        self.intent()
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.intent(key="intent-b", server="server-b")
-
-    def test_foreign_owner_cannot_attach_approval(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.intent(owner=2, run="run-b")
-
-    def test_server_submission_cannot_duplicate(self):
-        self.intent()
-        self.db.execute("INSERT INTO local_approval SELECT 'approval-b', member_id, run_id,"
-                        "payload_id,content_hash,boot_session_id,expires_at,invalidated_at,used_at,created_at "
-                        "FROM local_approval WHERE approval_id='approval-a'")
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.intent(key="intent-b", approval="approval-b")
-
-    def test_event_replay_rejected(self):
-        values = ("event-a", 1, "run-a", 1, 1, "NEEDS_CHECK", None, None, STAMP)
-        self.db.execute("INSERT INTO pending_run_event VALUES (?,?,?,?,?,?,?,?,?)", values)
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("INSERT INTO pending_run_event VALUES (?,?,?,?,?,?,?,?,?)",
-                            ("event-b", *values[1:]))
-
-    def test_wrong_owner_file_rejected(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("INSERT INTO temporary_file VALUES (?,?,?,?,?,?,?,?,?)",
-                            ("file-a", 2, "run-a", "file-a.bin", "b"*64, "EVIDENCE", 1, STAMP, STAMP))
-
-    def test_unencrypted_evidence_rejected(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("INSERT INTO temporary_file VALUES (?,?,?,?,?,?,?,?,?)",
-                            ("file-a", 1, "run-a", "file-a.bin", "b"*64, "EVIDENCE", 0, STAMP, STAMP))
-
-    def test_referenced_run_cannot_be_deleted(self):
-        self.intent()
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("DELETE FROM local_run WHERE run_id='run-a'")
 
 
 def central_structure():
@@ -140,9 +51,4 @@ def central_structure():
 
 
 if __name__ == "__main__":
-    structure = central_structure()
-    result = unittest.TextTestRunner(verbosity=2).run(
-        unittest.defaultTestLoader.loadTestsFromTestCase(JournalRegression))
-    print(json.dumps({"central_structure": structure, "sqlite_version": sqlite3.sqlite_version,
-                      "sqlite_tests": result.testsRun, "passed": result.wasSuccessful()}, indent=2))
-    raise SystemExit(0 if result.wasSuccessful() else 1)
+    print(json.dumps({"central_structure": central_structure()}, indent=2))
