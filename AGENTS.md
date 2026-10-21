@@ -6,7 +6,7 @@
 ## 프로젝트
 
 채용공고 수집·분석 → 자소서 작성·관리 → 지원서 자동 입력·제출까지 연결하는 AI 자소서 서비스. 웹을 먼저 개발하고, 웹 화면을 재사용해 데스크톱 앱으로 패키징합니다.
-현재 기준: `docs/requirements.md` → `docs/requirements-recommendations.md` → `docs/system-design.md` · 기술: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
+현재 기준: `docs/requirements.md` → `docs/system-design.md` · 기술: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
 
 개인 자료·지원 상태·승인 원본은 중앙 MySQL과 비공개 파일 저장소에서 관리합니다. PC는 채용 사이트 세션·브라우저 실행·제출 직전 승인 검증과 최소 SQLite 실행 journal을 담당합니다. 저장 경계는 ADR-0007을 따릅니다. 제공 예정 EC2·별도 제공 DB·미배정 SSAFY 공용 GPU를 사용하며 추가 지출은 없습니다. GPU 배정 전에는 일반 기능·시험 양식·AI 계약과 평가 자료를 준비합니다. 상용 AI API·사용자 AI 구독 연결을 구현하지 않습니다.
 

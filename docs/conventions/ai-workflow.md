@@ -25,7 +25,7 @@ Codex의 저장소 지침은 [공식 AGENTS.md 안내](https://learn.chatgpt.com
 
 먼저 AGENTS.md, 담당 경로의 하위 지침, docs/team-work-allocation.md,
 docs/conventions/ai-workflow.md와 git-workflow.md,
-docs/requirements.md, requirements-recommendations.md, system-design.md의 해당 절을 읽어줘.
+docs/requirements.md, system-design.md의 해당 절을 읽어줘.
 
 현재 브랜치·변경사항·원격을 확인하고 내 수정 경로와 계약, 완료 조건을 짧게 정리한 뒤 작업해줘.
 기존 미커밋 변경은 보존하고, 새 작업은 최신 origin/master 기반 작업 브랜치에서 진행해.

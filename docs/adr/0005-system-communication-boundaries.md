@@ -1,6 +1,6 @@
 # ADR-0005: 시스템 모듈과 통신 경계
 
-- **상태:** 승인 (사용자 위임에 따른 구현 기준). 개인 자료 저장·통신·백업·실행 원장 경계는 [ADR-0007](0007-central-storage-and-pc-execution.md)로 대체됨
+- **상태:** 승인 (사용자 위임에 따른 구현 기준). 개인 자료 저장·통신·백업·실행 원장 경계는 [ADR-0007](0007-central-storage-and-pc-execution.md)로 대체됨. PC 제어부·브라우저 실행기 배치는 [ADR-0010](0010-web-first-server-auto-apply.md)으로 대체됨
 - **날짜:** 2026-10-20
 - **결정자:** Codex — 기존 구현 선택 위임과 2026-10-20 시스템 설계서 작성 요청에 따라 구체화
 
@@ -41,6 +41,6 @@ GPU 배정 전 일반 기능과 시험 AI 응답을 연결하고, 배정 후 동
 
 ## 근거
 
-- [요구사항 v0.5](../requirements.md), [구현 기준](../requirements-recommendations.md), [ADR-0003](0003-initial-implementation-baseline.md), [ADR-0004](0004-ssafy-provided-infrastructure.md).
+- [요구사항 v0.5](../requirements.md), [구현 기준](../requirements.md#8-결정-사항과-구현-기준), [ADR-0003](0003-initial-implementation-baseline.md), [ADR-0004](0004-ssafy-provided-infrastructure.md).
 - [Electron IPC](https://www.electronjs.org/docs/latest/tutorial/ipc), [보안 지침](https://www.electronjs.org/docs/latest/tutorial/security): 제한된 브리지와 호출 검증.
 - [FastAPI 배포 개념](https://fastapi.tiangolo.com/deployment/concepts/): 프로세스별 메모리·자원과 배포 동작.
