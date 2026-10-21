@@ -46,8 +46,10 @@ CALL jobis_test_assert(
 INSERT INTO application (id,member_id,job_posting_id,job_posting_version,position_id,company_name,position_name,process_status,created_at,updated_at)
 VALUES ('app-a',94101,1,1,1,'synthetic','IT','UNCONFIRMED',NOW(),NOW()),
        ('app-b',94101,2,1,2,'synthetic','IT','UNCONFIRMED',NOW(),NOW());
-INSERT INTO application_run (id,member_id,application_id,status,lease_owner,created_at,updated_at)
-VALUES ('run-a',94101,'app-a','RUNNING','runner-1',NOW(),NOW());
+INSERT INTO runner_instance (id,host,max_concurrency,status,started_at,created_at,updated_at)
+VALUES ('runner-1','synthetic-host',1,'ONLINE',NOW(),NOW(),NOW());
+INSERT INTO application_run (id,member_id,application_id,status,queued_at,lease_owner,created_at,updated_at)
+VALUES ('run-a',94101,'app-a','RUNNING',NOW(),'runner-1',NOW(),NOW());
 INSERT INTO submission_payload (id,member_id,application_id,schema_version,capture_basis,payload_json,content_hash,created_at)
 VALUES ('payload-a',94101,'app-a',1,'SITE_VERIFIED',
         JSON_OBJECT('schemaVersion',1,'fields',JSON_OBJECT('name','synthetic'),'consents',JSON_ARRAY()),

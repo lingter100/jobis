@@ -49,7 +49,7 @@ CREATE TABLE member_session (
   CONSTRAINT fk_session_member FOREIGN KEY (member_id) REFERENCES member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 로그인 세션 (시스템 설계서 3장 "최소 계정·세션 관리"). Google 인증 후 발급한 Jobis 세션을 관리한다.
-채용 사이트 로그인 세션과는 별개이며, 채용 사이트 세션은 PC에만 둔다.';
+채용 사이트 로그인 세션과는 별개이며, 채용 사이트 세션은 자동 지원 실행기(runner)의 암호화 세션 보관소에만 둔다 (site_session은 메타데이터만).';
 
 
 -- =====================================================================
@@ -670,3 +670,38 @@ CREATE TABLE notice (
   CONSTRAINT fk_notice_creator FOREIGN KEY (created_by) REFERENCES member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='서비스 공지사항. 운영자만 작성한다. 내리려면 published_at을 NULL로 바꾸거나 행을 삭제한다';
+
+
+-- =====================================================================
+-- ⑥ 자동 지원 운영
+-- ADR-0010·0011. 회원 소유가 아닌 운영 데이터. 실행 원장(execution-schema.sql)이 참조한다
+-- =====================================================================
+
+CREATE TABLE apply_site (
+  site_key              VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
+                        COMMENT '지원 사이트 식별자. 지원 URL의 등록 도메인을 소문자로 저장 (예: saramin.co.kr). 하위 도메인이 달라도 같은 로그인이면 같은 사이트',
+  display_name          VARCHAR(100) NOT NULL COMMENT '화면 표시 이름',
+  auto_apply_supported  BOOLEAN      NOT NULL DEFAULT FALSE COMMENT '자동 지원 지원 여부. FALSE면 실행 전에 미지원 사이트로 안내한다 (WF-AUTO-04)',
+  draft_save_supported  BOOLEAN      NULL     COMMENT '사이트 임시 저장 기능 여부. NULL이면 미확인 (WF-AUTO-08)',
+  verified_at           DATETIME     NULL     COMMENT '지원 여부를 마지막으로 검증한 시각 (UTC). 실제 값은 V-01 검증 후 채운다',
+  created_at            DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at            DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (site_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='자동 지원 대상 사이트 목록. 사이트 세션·차단 기록이 이 식별자로 묶인다';
+
+CREATE TABLE runner_instance (
+  id                 VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
+                     COMMENT 'runner 프로세스 식별자. application_run.lease_owner 값',
+  host               VARCHAR(255) NOT NULL COMMENT '실행 중인 서버 호스트 이름',
+  max_concurrency    SMALLINT     NOT NULL COMMENT '이 runner가 동시에 실행할 수 있는 작업 수. 서버 전체 한도는 ONLINE runner의 합과 서버 설정 중 작은 값',
+  status             VARCHAR(20)  NOT NULL COMMENT '상태. ONLINE(작업 수락) | DRAINING(새 작업 수락 중지, 진행 중 작업만 처리) | OFFLINE',
+  last_heartbeat_at  DATETIME     NULL     COMMENT '마지막 생존 신호 시각 (UTC). 끊기면 이 runner의 실행권은 만료 후 확인 필요로 넘어간다',
+  started_at         DATETIME     NOT NULL COMMENT '프로세스 시작 시각 (UTC). 재시작하면 새 행 또는 갱신된 시작 시각으로 구분한다',
+  created_at         DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at         DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT ck_runner_concurrency CHECK (max_concurrency > 0),
+  CONSTRAINT ck_runner_status CHECK (status IN ('ONLINE', 'DRAINING', 'OFFLINE'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='자동 지원 실행기(runner) 인스턴스. 대기열 배정·서버 전체 한도·관리자 실행 모니터링(WF-ADM-11)에 사용한다. runner는 DB 자격증명이 없으며 API를 통해 갱신한다';

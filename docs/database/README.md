@@ -6,9 +6,9 @@
 
 | 순서 | SQL / ERD | 내용 |
 | --- | --- | --- |
-| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 35개 실제 정의 테이블. 계정·공고·수집·문의 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
+| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 37개 실제 정의 테이블. 계정·공고·수집·문의·자동 지원 운영(지원 사이트·runner) 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
 | 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 27개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
-| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 7개. 실행(실행권)·입력 항목·전체 payload·승인·제출·파일 사본·이벤트. runner는 API를 통해서만 접근 |
+| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 10개. 실행(대기열·실행권)·입력 항목·전체 payload·승인·제출·파일 사본·이벤트·자동 지원 동의·사이트 세션 메타데이터·차단 기록. runner는 API를 통해서만 접근 |
 | 정책 | [자료 수명과 보안](security-and-lifecycle.md) / [실행 프로토콜](execution-protocol.md) | 소유권·파일 삭제·전체 백업·운영 복구·기기/승인/중복 처리 |
 
 SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적용할 마이그레이션·사용자 자료 이관·암호화 구현이 아니다. API 착수 시 Flyway로 옮기고 실제 제공 MySQL 버전에서 검증한다. 후속 테이블이 정의되어 있어도 후속 기능이 첫 출시 필수가 되지는 않는다.

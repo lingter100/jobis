@@ -520,3 +520,32 @@ erDiagram
 | `ad_campaign`, `partnership_inquiry` | 광고예약, 광고/제휴, 제휴 제안 | 광고 집행, 제휴 문의 |
 
 SNS 링크(인스타그램·유튜브·링크드인)와 기업고객 뉴스레터 링크는 고정 링크라 테이블을 두지 않는다.
+
+## ⑥ 자동 지원 운영
+
+ADR-0010·0011. 회원 소유가 아닌 운영 데이터이며, 실행 원장([실행 ERD](execution-erd.md))이 참조한다.
+
+```mermaid
+erDiagram
+    apply_site {
+        VARCHAR site_key PK "등록 도메인"
+        VARCHAR display_name
+        BOOLEAN auto_apply_supported
+        BOOLEAN draft_save_supported "NULL=미확인"
+        DATETIME verified_at "V-01"
+    }
+    runner_instance {
+        VARCHAR id PK "lease_owner"
+        VARCHAR host
+        SMALLINT max_concurrency
+        VARCHAR status "ONLINE | DRAINING | OFFLINE"
+        DATETIME last_heartbeat_at
+        DATETIME started_at
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 사이트 식별 | 지원 URL의 등록 도메인(소문자)을 `site_key`로 쓴다. 하위 도메인이 달라도 같은 로그인이면 같은 사이트 |
+| 미지원 사이트 | `auto_apply_supported = FALSE`면 실행 전에 안내한다. 실제 값은 V-01 검증 후 채운다 |
+| runner | runner는 DB 자격증명 없이 API로 생존 신호·상태를 보고한다. 생존 신호가 끊기면 그 runner의 실행권은 만료 후 확인 필요로 넘어간다 |
