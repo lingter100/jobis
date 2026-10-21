@@ -1,4 +1,4 @@
--- 지정된 빈 시험 DB에서만 실행한다. MySQL 8.0.46 네이티브 회귀 통과.
+-- 지정된 빈 시험 DB에서만 실행한다. MySQL 8.0.46 네이티브 회귀 통과 (2026-10-21 서버 실행·관리자 제약 추가).
 -- 세 설계 DDL 적용 후 mysql --batch의 표준 입력으로 실행한다 (--force 사용 금지).
 DELIMITER //
 CREATE PROCEDURE jobis_test_assert(IN ok BOOLEAN, IN msg VARCHAR(128))
@@ -77,6 +77,47 @@ SET result='CONFIRMED',evidence_type='RECEIPT_NO',receipt_no='synthetic-receipt'
 WHERE id='submission-a';
 CALL jobis_test_assert(
   (SELECT result='CONFIRMED' FROM submission_record WHERE id='submission-a'),'Evidence-backed result must be accepted');
+
+-- 서버 실행 기준(2026-10-21): 대기열·취소 주체·승인-실행 연결
+CALL jobis_test_reject(
+  'INSERT INTO application_run (id,member_id,application_id,status,queued_at,created_at,updated_at)
+   VALUES (''run-b'',94101,''app-b'',''QUEUED'',NOW(),NOW(),NOW())',1062);
+CALL jobis_test_reject('UPDATE application_run SET status=''CANCELED'' WHERE id=''run-a''',3819);
+CALL jobis_test_reject(
+  'INSERT INTO submission_approval (id,member_id,application_id,run_id,payload_id,approved_at,expires_at,created_at,updated_at)
+   VALUES (''approval-x'',94101,''app-a'',''run-missing'',''payload-a'',''2026-10-20 00:00:00'',''2026-10-20 00:05:00'',NOW(),NOW())',1452);
+
+-- 자동 지원 동의·사이트 세션 메타데이터
+INSERT INTO apply_site (site_key,display_name,auto_apply_supported,created_at,updated_at)
+VALUES ('synthetic.example','synthetic',FALSE,NOW(),NOW());
+INSERT INTO auto_apply_consent (id,member_id,consent_version,agreed_at,created_at,updated_at)
+VALUES ('consent-a',94101,'v1',NOW(),NOW(),NOW());
+CALL jobis_test_reject(
+  'INSERT INTO auto_apply_consent (id,member_id,consent_version,agreed_at,created_at,updated_at)
+   VALUES (''consent-b'',94101,''v1'',NOW(),NOW(),NOW())',1062);
+INSERT INTO site_session (id,member_id,site_key,status,last_used_at,expires_at,created_at,updated_at)
+VALUES ('session-a',94101,'synthetic.example','ACTIVE','2026-10-20 00:00:00','2026-11-19 00:00:00',NOW(),NOW());
+CALL jobis_test_reject(
+  'INSERT INTO site_session (id,member_id,site_key,status,last_used_at,expires_at,created_at,updated_at)
+   VALUES (''session-b'',94101,''synthetic.example'',''ACTIVE'',NOW(),NOW(),NOW(),NOW())',1062);
+CALL jobis_test_reject('UPDATE site_session SET expires_at=''2026-11-19 00:00:01'' WHERE id=''session-a''',3819);
+CALL jobis_test_reject('UPDATE site_session SET status=''REVOKED'' WHERE id=''session-a''',3819);
+UPDATE site_session SET status='REVOKED',revoked_at=NOW(),revoke_reason='USER_DISCONNECT' WHERE id='session-a';
+INSERT INTO site_session (id,member_id,site_key,status,last_used_at,expires_at,created_at,updated_at)
+VALUES ('session-c',94101,'synthetic.example','ACTIVE',NOW(),NOW(),NOW(),NOW());
+
+-- 관리자: 회원 정지 사유·수동 공고·게시 상태
+CALL jobis_test_reject('UPDATE member SET status=''SUSPENDED'' WHERE id=94102',3819);
+INSERT INTO company (id,name,normalized_name,created_at,updated_at) VALUES (94101,'synthetic','synthetic',NOW(),NOW());
+CALL jobis_test_reject(
+  'INSERT INTO job_posting (company_id,origin,registered_by,source_posting_key,source_url,normalized_source_url,title,status,first_collected_at,last_collected_at,created_at,updated_at)
+   VALUES (94101,''MANUAL'',94101,''m'',''m'',''m'',''synthetic'',''PUBLISHED'',NOW(),NOW(),NOW(),NOW())',3819);
+INSERT INTO job_posting (company_id,origin,registered_by,manual_reason,source_posting_key,source_url,normalized_source_url,title,status,first_collected_at,last_collected_at,created_at,updated_at)
+VALUES (94101,'MANUAL',94101,'synthetic','m','m','m','synthetic','PUBLISHED',NOW(),NOW(),NOW(),NOW());
+CALL jobis_test_reject(
+  'INSERT INTO job_posting (company_id,origin,registered_by,manual_reason,source_posting_key,source_url,normalized_source_url,title,status,first_collected_at,last_collected_at,created_at,updated_at)
+   VALUES (94101,''MANUAL'',94101,''synthetic'',''m2'',''m'',''m'',''synthetic'',''PUBLISHED'',NOW(),NOW(),NOW(),NOW())',1062);
+CALL jobis_test_reject('UPDATE job_posting SET visibility=''DELETED'' WHERE company_id=94101',3819);
 
 -- 실제 컬럼 타입을 복사해 대소문자와 동일 값 중복 거부를 시험한다.
 INSERT INTO jobis_test_source VALUES ('CaseSensitive'),('casesensitive');

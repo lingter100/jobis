@@ -227,17 +227,6 @@ CREATE TABLE job_posting_bookmark (
   PRIMARY KEY (member_id, job_posting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- training_bookmark: 인증된 member_id의 개인 영역
-CREATE TABLE training_bookmark (
-  training_id BIGINT NOT NULL,
-  member_id BIGINT NOT NULL,
-  institution TEXT NOT NULL,
-  title VARCHAR(300) NOT NULL,
-  created_at DATETIME(6) NOT NULL,
-  FOREIGN KEY (member_id) REFERENCES member (id),
-  PRIMARY KEY (member_id, training_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 -- cover_letter: 인증된 member_id의 개인 영역
 CREATE TABLE cover_letter (
   id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,

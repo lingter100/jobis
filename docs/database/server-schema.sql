@@ -1,8 +1,8 @@
 -- =====================================================================
 -- Jobis 서버 공통 DB 스키마 (MySQL)
 --
--- 기준: ADR-0006 (MySQL), ADR-0003·0004, 요구사항 명세서 v0.6·ADR-0007
--- 대상: 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티·채팅
+-- 기준: ADR-0006 (MySQL), ADR-0003·0004, 요구사항 명세서 v0.7·ADR-0007·0010·0011
+-- 대상: 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티, 자동 지원 운영, 관리자
 --       개인 자료는 이 파일 다음에 personal-schema.sql을 적용한다 (ADR-0007).
 -- 버전: MySQL 8.0.16 이상 전제 (확인 필요)
 --
@@ -22,7 +22,7 @@ CREATE TABLE member (
   oauth_provider    VARCHAR(20)  NOT NULL COMMENT '로그인 제공자. GOOGLE (ADR-0003 6번: Google 1종으로 시작)',
   oauth_subject     VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL COMMENT '제공자가 발급한 사용자 고유값 (OIDC sub). 이메일이 아닌 이 값으로 회원을 식별한다',
   email             VARCHAR(255) NULL     COMMENT '제공자 계정 이메일. 표시용이며 식별·중복 검사에 쓰지 않는다',
-  nickname          VARCHAR(30)  NOT NULL COMMENT '커뮤니티·채팅에 노출되는 이름. 중복 불가',
+  nickname          VARCHAR(30)  NOT NULL COMMENT '커뮤니티에 노출되는 이름. 중복 불가',
   role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. 부여·회수는 관리자만 하며 이력은 admin_audit_log(ROLE_GRANT·ROLE_REVOKE)에 남긴다 (WF-ADM-01)',
   status            VARCHAR(12)  NOT NULL DEFAULT 'ACTIVE' COMMENT '이용 상태. ACTIVE | SUSPENDED(이용 정지: 로그인·자동 지원 실행 차단, 진행 중 실행은 SYSTEM 중단) (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
@@ -187,28 +187,7 @@ CREATE TABLE job_posting_tag (
   CONSTRAINT fk_tag_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='공고 카드에 표시하는 특징 뱃지. 표시 전용이며 필터에 쓰지 않는다.
-필터에 쓰는 조건은 타입이 있는 컬럼(job_posting_intern_condition 등)에 저장한다.';
-
-CREATE TABLE job_posting_intern_condition (
-  job_posting_id         BIGINT      NOT NULL COMMENT '공고 ID (공고와 1:1)',
-  conversion_type        VARCHAR(20) NULL     COMMENT '채용 연계 여부. CONVERSION(채용 연계형) | EXPERIENCE(체험형). NULL이면 미확인',
-  period_months          TINYINT     NULL     COMMENT '인턴 기간(개월). 화면의 3개월 이하 / 3~6개월 / 6개월 이상은 이 값으로 계산한다. NULL이면 미확인',
-  target                 VARCHAR(20) NULL     COMMENT '지원 대상. UNDERGRADUATE(대학생) | GRADUATE(졸업생) | ANY(무관). NULL이면 미확인',
-  is_youth_intern        BOOLEAN     NULL     COMMENT '청년인턴 여부. NULL이면 미확인',
-  english_required       BOOLEAN     NULL     COMMENT '영어성적 필요 여부. NULL이면 미확인',
-  gpa_required           BOOLEAN     NULL     COMMENT '학점 조건 필요 여부. NULL이면 미확인',
-  written_test_required  BOOLEAN     NULL     COMMENT '인적성·필기시험 여부. NULL이면 미확인',
-  work_days_per_week     TINYINT     NULL     COMMENT '주 근무일수. 화면의 주 5일 / 주 3일 이하는 이 값으로 계산한다. NULL이면 미확인',
-  remote_allowed         BOOLEAN     NULL     COMMENT '재택 가능 여부. NULL이면 미확인',
-  created_at             DATETIME    NOT NULL COMMENT '생성 시각 (UTC)',
-  updated_at             DATETIME    NOT NULL COMMENT '수정 시각 (UTC)',
-  PRIMARY KEY (job_posting_id),
-  CONSTRAINT fk_intern_condition_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='인턴 공고의 필터 조건 (WF-INT-02). 원문에서 확인한 값만 저장하고, NULL(미확인)을 조건 충족으로 판단하지 않는다.
-계산 규칙: english_required·gpa_required·written_test_required가 모두 FALSE이면 "무스펙 인턴".
-          "자소서 있음/없음"은 job_posting_position.question_status로 계산하므로 컬럼을 두지 않는다.';
-
+인턴 공고는 일반 공고와 같은 구조로 다루며(SRS 4장) 별도 인턴 조건 표를 두지 않는다.';
 
 -- =====================================================================
 -- ② 수집
@@ -260,7 +239,6 @@ CREATE TABLE crawl_run_item (
   crawl_run_id    BIGINT        NOT NULL COMMENT '수집 실행 ID',
   url             VARCHAR(1000) NOT NULL COMMENT '처리한 공고 URL',
   job_posting_id  BIGINT        NULL     COMMENT '결과로 연결된 공고 ID. 공고를 만들지 못한 실패는 NULL',
-  training_id     BIGINT        NULL     COMMENT '결과로 연결된 교육공고 ID. job_posting_id와 동시에 값을 가질 수 없다. FK는 ④ 끝에서 ALTER로 추가',
   result          VARCHAR(20)   NOT NULL COMMENT '처리 결과. CREATED(신규) | UPDATED(변경 반영) | UNCHANGED(변경 없음) | NEEDS_REVIEW(검증 실패·확인 필요) | FAILED(읽기 실패)',
   error_code      VARCHAR(50)   NULL     COMMENT '실패 원인 코드. 예: TIMEOUT, BLOCKED, AUTH_REQUIRED, PARSE_FAILED, MISSING_REQUIRED',
   error_message   TEXT          NULL     COMMENT '실패 상세 내용. 운영자가 원인을 보고 재수집·보정·보류를 판단한다 (WF-SRC-10)',
@@ -269,8 +247,7 @@ CREATE TABLE crawl_run_item (
   updated_at      DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   CONSTRAINT fk_run_item_run FOREIGN KEY (crawl_run_id) REFERENCES crawl_run (id),
-  CONSTRAINT fk_run_item_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
-  CONSTRAINT ck_run_item_target CHECK (job_posting_id IS NULL OR training_id IS NULL)
+  CONSTRAINT fk_run_item_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='수집 실행 안에서 공고 URL 하나의 처리 결과. 어떤 공고가 왜 실패했는지 확인하는 데 쓴다.
 네트워크 오류·접근 실패만으로 공고를 마감 처리하지 않는다 (WF-SRC-08).';
@@ -279,7 +256,6 @@ CREATE TABLE crawl_document (
   id                 BIGINT        NOT NULL AUTO_INCREMENT COMMENT '원문 문서 ID',
   crawl_run_item_id  BIGINT        NOT NULL COMMENT '이 문서를 읽은 실행 항목 ID',
   job_posting_id     BIGINT        NULL     COMMENT '연결된 공고 ID. 공고를 만들지 못한 경우 NULL',
-  training_id        BIGINT        NULL     COMMENT '연결된 교육공고 ID. job_posting_id와 동시에 값을 가질 수 없다. FK는 ④ 끝에서 ALTER로 추가',
   document_type      VARCHAR(10)   NOT NULL COMMENT '문서 형식. HTML | PDF | IMAGE',
   source_url         VARCHAR(1000) NOT NULL COMMENT '문서 원본 주소',
   content_hash       CHAR(64)      NOT NULL COMMENT '원문 내용의 SHA-256. 이전 수집과 같으면 변경 없음으로 판단한다',
@@ -291,8 +267,7 @@ CREATE TABLE crawl_document (
   updated_at         DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   CONSTRAINT fk_document_run_item FOREIGN KEY (crawl_run_item_id) REFERENCES crawl_run_item (id),
-  CONSTRAINT fk_document_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
-  CONSTRAINT ck_document_target CHECK (job_posting_id IS NULL OR training_id IS NULL)
+  CONSTRAINT fk_document_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='수집한 공고 원문(웹 문서·PDF·이미지). 공개 공고만 저장하며 사용자가 가져온 개인 문서는 저장하지 않는다 (명세서 3.3)';
 
@@ -363,7 +338,7 @@ CREATE TABLE inquiry (
   inquiry_no         VARCHAR(20)  NOT NULL COMMENT '접수번호. INQ-YYYYMMDD-NNNN 형식. 접수 결과로 사용자에게 보여준다 (WF-SUP-03)',
   member_id          BIGINT       NOT NULL COMMENT '문의한 회원 ID. 회원만 문의할 수 있다. 로그인 문제(ACCOUNT) 문의는 로그인 전에 보내야 할 수 있다는 점에 유의',
   inquiry_type       VARCHAR(30)  NOT NULL COMMENT '문의 유형. SERVICE(서비스 이용) | COVER_LETTER(자기소개서 작성·관리) | AUTO_APPLY(지원서 자동 입력) | JOB_POSTING(채용공고) | ACCOUNT(계정·로그인) | BUG_REPORT(오류 신고) | OTHER(기타)',
-  content            TEXT         NOT NULL COMMENT '문의 내용. PC 개인 자료가 자동으로 첨부되지 않는다 (명세서 3.3)',
+  content            TEXT         NOT NULL COMMENT '문의 내용. 중앙 개인 자료가 자동으로 첨부되지 않는다',
   reply_email        VARCHAR(255) NOT NULL COMMENT '답변 받을 이메일',
   job_posting_id     BIGINT       NULL     COMMENT '공고 오류 신고일 때 대상 공고 ID (WF-JOB-09). 그 외에는 NULL',
   status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 화면의 접수·처리 중·완료는 RECEIVED·IN_PROGRESS·ANSWERED에 대응한다. 답변 작성·수정 이력은 감사 로그에 남긴다 (WF-ADM-09)',
@@ -511,56 +486,10 @@ CREATE TABLE community_poll_vote (
   COMMENT='투표 기록. 1인 1표(단일 선택)이며 PK로 중복 투표를 막는다';
 
 
--- =====================================================================
--- ④ 후속: 채팅
--- 명세서 범위: 후속 (WF-CHAT)
--- =====================================================================
-
-CREATE TABLE chat_room (
-  id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '채팅방 ID',
-  name             VARCHAR(100) NOT NULL COMMENT '채팅방 이름',
-  room_type        VARCHAR(20)  NOT NULL COMMENT '채팅방 종류. ALL(전체) | COMPANY(기업별, company_id 필수) | TOPIC(주제별)',
-  company_id       BIGINT       NULL     COMMENT '기업 채팅방이면 기업 ID',
-  job_category_id  BIGINT       NULL     COMMENT '직무별 인기 채팅방 분류용 직무 ID',
-  created_by       BIGINT       NULL     COMMENT '방을 만든 회원 ID. 운영자가 미리 만든 방은 NULL',
-  created_at       DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
-  updated_at       DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
-  PRIMARY KEY (id),
-  CONSTRAINT fk_chat_room_company FOREIGN KEY (company_id) REFERENCES company (id),
-  CONSTRAINT fk_chat_room_job_category FOREIGN KEY (job_category_id) REFERENCES job_category (id),
-  CONSTRAINT fk_chat_room_creator FOREIGN KEY (created_by) REFERENCES member (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='채팅방 (WF-CHAT-01). 참여자 수는 chat_room_member에서 센다.
-"인사담당자에게 물어보세요" 같은 기업 담당자 답변 기능은 설계하지 않는다 (기업 회원 제외, 오인 방지).';
-
-CREATE TABLE chat_room_member (
-  room_id     BIGINT    NOT NULL COMMENT '채팅방 ID',
-  member_id   BIGINT    NOT NULL COMMENT '참여 회원 ID',
-  created_at  DATETIME  NOT NULL COMMENT '참여 시각 (UTC)',
-  PRIMARY KEY (room_id, member_id),
-  CONSTRAINT fk_room_member_room FOREIGN KEY (room_id) REFERENCES chat_room (id),
-  CONSTRAINT fk_room_member_member FOREIGN KEY (member_id) REFERENCES member (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='채팅방 참여 회원 ("내 채팅"). 나가면 행을 삭제한다. 안 읽은 메시지 수는 관리하지 않는다';
-
-CREATE TABLE chat_message (
-  id          BIGINT    NOT NULL AUTO_INCREMENT COMMENT '메시지 ID',
-  room_id     BIGINT    NOT NULL COMMENT '채팅방 ID',
-  member_id   BIGINT    NOT NULL COMMENT '보낸 회원 ID',
-  body        TEXT      NOT NULL COMMENT '메시지 내용. 빈 메시지는 받지 않는다 (WF-CHAT-02)',
-  created_at  DATETIME  NOT NULL COMMENT '보낸 시각 (UTC)',
-  deleted_at  DATETIME  NULL     COMMENT '삭제 시각 (UTC). "삭제된 메시지입니다"로 표시한다',
-  PRIMARY KEY (id),
-  CONSTRAINT fk_message_room FOREIGN KEY (room_id) REFERENCES chat_room (id),
-  CONSTRAINT fk_message_member FOREIGN KEY (member_id) REFERENCES member (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='채팅 메시지 (WF-CHAT-02). 사용자가 직접 보낸 내용만 저장하며 PC 개인 자료가 자동으로 공유되지 않는다 (WF-CHAT-04).
-메시지 보관 기간은 (논의 필요).';
-
 CREATE TABLE content_report (
   id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '신고 ID',
-  target_type  VARCHAR(20)  NOT NULL COMMENT '신고 대상 종류. POST | COMMENT | CHAT_MESSAGE',
-  target_id    BIGINT       NOT NULL COMMENT '신고 대상 ID. target_type에 따라 community_post·community_comment·chat_message의 ID. 대상이 여러 테이블이라 FK를 걸지 않는다',
+  target_type  VARCHAR(20)  NOT NULL COMMENT '신고 대상 종류. POST | COMMENT',
+  target_id    BIGINT       NOT NULL COMMENT '신고 대상 ID. target_type에 따라 community_post·community_comment의 ID. 대상이 여러 테이블이라 FK를 걸지 않는다',
   reporter_id  BIGINT       NOT NULL COMMENT '신고한 회원 ID',
   reason       VARCHAR(500) NOT NULL COMMENT '신고 사유',
   status       VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | RESOLVED(조치 완료) | REJECTED(조치 없음)',
@@ -573,69 +502,8 @@ CREATE TABLE content_report (
   CONSTRAINT fk_report_reporter FOREIGN KEY (reporter_id) REFERENCES member (id),
   CONSTRAINT fk_report_handler FOREIGN KEY (handled_by) REFERENCES member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='게시글·댓글·채팅 메시지 신고 (WF-CMT-02, WF-CHAT-04). 같은 회원이 같은 대상을 두 번 신고할 수 없다';
+  COMMENT='게시글·댓글 신고 (WF-CMT-02, WF-ADM-13). 같은 회원이 같은 대상을 두 번 신고할 수 없다';
 
-CREATE TABLE chat_block (
-  blocker_id  BIGINT    NOT NULL COMMENT '차단한 회원 ID',
-  blocked_id  BIGINT    NOT NULL COMMENT '차단된 회원 ID',
-  created_at  DATETIME  NOT NULL COMMENT '차단 시각 (UTC)',
-  PRIMARY KEY (blocker_id, blocked_id),
-  CONSTRAINT fk_block_blocker FOREIGN KEY (blocker_id) REFERENCES member (id),
-  CONSTRAINT fk_block_blocked FOREIGN KEY (blocked_id) REFERENCES member (id),
-  CONSTRAINT ck_block_self CHECK (blocker_id <> blocked_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='회원 차단 (WF-CHAT-04). 차단한 회원의 메시지를 보이지 않게 한다. 해제하면 행을 삭제한다';
-
-
--- =====================================================================
--- ④ 후속: 교육공고
--- 명세서 범위: 후속 (WF-TRN). 즐겨찾기는 공고와 같이 중앙 개인 영역에 저장한다
--- =====================================================================
-
-CREATE TABLE training (
-  id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '교육공고 ID',
-  crawl_source_id     BIGINT        NOT NULL COMMENT '수집 출처 ID',
-  source_posting_key  VARBINARY(1500)  NOT NULL COMMENT '출처 교육공고 ID 또는 정규화 URL의 UTF-8 바이트(최대 1500바이트). 대소문자 보존',
-  source_url          VARCHAR(1000) NOT NULL COMMENT '교육공고 원문 URL. 외부 신청 페이지로 이동할 때 사용 (WF-TRN-03)',
-  institution         VARCHAR(100)  NOT NULL COMMENT '교육 기관',
-  title               VARCHAR(300)  NOT NULL COMMENT '교육 과정명',
-  highlight           VARCHAR(100)  NULL     COMMENT '강조 문구. 예: 계열사 연계, 해외 연수',
-  summary             TEXT          NULL     COMMENT '교육 과정 요약',
-  job_category_id     BIGINT        NULL     COMMENT '직무 분류 ID. NULL이면 미분류',
-  format              VARCHAR(20)   NULL     COMMENT '강의 형식. ONLINE | OFFLINE | BLENDED(온·오프라인). NULL이면 미확인',
-  cost_type           VARCHAR(30)   NULL     COMMENT '비용. GOVERNMENT_FUNDED(국비지원) | FREE(무료) | PAID(유료). NULL이면 미확인',
-  has_hiring_link     BOOLEAN       NULL     COMMENT '채용 연계 여부. NULL이면 미확인',
-  start_date          DATE          NULL     COMMENT '교육 시작일',
-  end_date            DATE          NULL     COMMENT '교육 종료일',
-  apply_end_at        DATETIME      NULL     COMMENT '신청 마감 (UTC). NULL이면 미확인',
-  status              VARCHAR(20)   NOT NULL COMMENT '게시·수집 상태. job_posting.status와 같은 값 체계',
-  last_collected_at   DATETIME      NOT NULL COMMENT '최근 성공 수집 시각 (UTC)',
-  created_at          DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
-  updated_at          DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_training_source (crawl_source_id, source_posting_key),
-  CONSTRAINT fk_training_source FOREIGN KEY (crawl_source_id) REFERENCES crawl_source (id),
-  CONSTRAINT fk_training_job_category FOREIGN KEY (job_category_id) REFERENCES job_category (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='직무 교육공고 (WF-TRN-01). 채용공고와 별도 유형이며 같은 자동 수집 흐름(crawl_run·crawl_run_item)을 사용한다.
-공고별 수동 등록을 기본 절차로 두지 않는다.';
-
-CREATE TABLE training_benefit (
-  id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '교육 혜택 ID',
-  training_id  BIGINT       NOT NULL COMMENT '교육공고 ID',
-  sort_order   SMALLINT     NOT NULL COMMENT '표시 순서',
-  name         VARCHAR(100) NOT NULL COMMENT '혜택 문구. 예: 채용 우대, 수료 시 인턴 연계',
-  created_at   DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_training_benefit_order (training_id, sort_order),
-  CONSTRAINT fk_benefit_training FOREIGN KEY (training_id) REFERENCES training (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='교육공고의 혜택 목록';
-
-ALTER TABLE crawl_run_item
-  ADD CONSTRAINT fk_run_item_training FOREIGN KEY (training_id) REFERENCES training (id);
-ALTER TABLE crawl_document
-  ADD CONSTRAINT fk_document_training FOREIGN KEY (training_id) REFERENCES training (id);
 
 
 -- =====================================================================

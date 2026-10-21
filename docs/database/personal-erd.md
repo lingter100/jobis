@@ -1,10 +1,10 @@
 # 중앙 개인 자료 ERD (MySQL)
 
-[ADR-0007](../adr/0007-central-storage-and-pc-execution.md)에 따라 기존 PC 개인 자료 27개 테이블을 중앙으로 옮긴 설계다. 실제 사용자 DB를 이관한 것이 아니다. 이력·경험·문서·버전·파일 메타데이터·지원·알림을 소유 계정별로 관리한다.
+[ADR-0007](../adr/0007-central-storage-and-pc-execution.md)에 따라 기존 PC 개인 자료 테이블을 중앙으로 옮긴 설계다(현재 26개. 교육공고 즐겨찾기는 2026-10-21 기능 삭제로 제거). 실제 사용자 DB를 이관한 것이 아니다. 이력·경험·문서·버전·파일 메타데이터·지원·알림을 소유 계정별로 관리한다.
 
 파일은 비공개 저장소에, 해시·객체 키·소유자는 DB에 둔다. 추출 경험은 원본 파일 삭제 후에도 출처 해시와 확정 내용을 유지한다. `experience.result`는 자유 서술문이다. 공개 공고/직무 ID는 삭제·재수집 후에도 당시 기록을 보존하기 위해 일부 FK 없이 보관하며 API가 최초 연결의 유효 관계를 검증하고 당시 버전·표시 값을 복사한다. 이는 개인 부모/자식의 소유권 FK와 구분한다.
 
-전체 삭제·백업·가져오기와 동시 수정 규칙은 [자료 수명과 보안](security-and-lifecycle.md)을 따른다. 후속 `training_bookmark`는 첫 출시 필수가 아니다.
+전체 삭제·백업·가져오기와 동시 수정 규칙은 [자료 수명과 보안](security-and-lifecycle.md)을 따른다.
 
 컬럼·제약의 기준은 [personal-schema.sql](personal-schema.sql)이다. 그림은 모든 테이블의 컬럼을 표시하되 FK는 해당 묶음 안의 관계만 연결한다. 다른 묶음의 관계와 복합 키 전체는 DDL을 따른다. 개인 관계의 소유권은 `(member_id, id)` 복합 FK로 제한한다.
 
@@ -130,7 +130,7 @@ erDiagram
     }
 ```
 
-## 11~15 테이블
+## 11~14 테이블
 
 ```mermaid
 erDiagram
@@ -179,16 +179,9 @@ erDiagram
         VARCHAR title
         DATETIME created_at
     }
-    training_bookmark {
-        BIGINT training_id
-        BIGINT member_id
-        TEXT institution
-        VARCHAR title
-        DATETIME created_at
-    }
 ```
 
-## 16~20 테이블
+## 15~19 테이블
 
 ```mermaid
 erDiagram
@@ -262,7 +255,7 @@ erDiagram
     cover_letter_item ||--o{ cover_letter_ai_request : "member_id, cover_letter_id, item_id"
 ```
 
-## 21~25 테이블
+## 20~24 테이블
 
 ```mermaid
 erDiagram
@@ -330,7 +323,7 @@ erDiagram
     }
 ```
 
-## 26~27 테이블
+## 25~26 테이블
 
 ```mermaid
 erDiagram

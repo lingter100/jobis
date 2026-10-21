@@ -1,10 +1,10 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.6](../requirements.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.7](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
-이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. 커뮤니티·채팅·교육은 후속 기능이며 제외 테이블은 개념 기록이다.
+이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. 커뮤니티·페르소나·기업 통계·전공별 추천은 후속 기능이며 제외 테이블은 개념 기록이다. 교육공고·인턴 전용·채팅·과외·합격코치는 2026-10-21 와이어프레임에서 삭제되어 테이블을 두지 않는다.
 
 ## ① 계정
 
@@ -50,7 +50,6 @@ erDiagram
     job_category |o--o{ job_posting_position : "분류"
     job_posting_position ||--o{ job_posting_question : "문항"
     job_posting ||--o{ job_posting_tag : "특징"
-    job_posting ||--o| job_posting_intern_condition : "인턴 조건"
 
     company {
         BIGINT id PK
@@ -106,14 +105,6 @@ erDiagram
         BIGINT id PK
         BIGINT job_posting_id FK
         VARCHAR name "표시 전용"
-    }
-    job_posting_intern_condition {
-        BIGINT job_posting_id PK, FK
-        VARCHAR conversion_type
-        TINYINT period_months
-        VARCHAR target
-        BOOLEAN english_required "NULL=미확인"
-        TINYINT work_days_per_week
     }
 ```
 
@@ -268,9 +259,9 @@ erDiagram
 | 보관 | 종료 후 30일이 지나면 첨부 파일과 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
 
-## ④ 후속: 페르소나·커뮤니티·채팅
+## ④ 후속: 페르소나·커뮤니티
 
-명세서 범위는 후속(WF-CMT, WF-CHAT)이며 첫 출시 완료 조건에 포함되지 않는다.
+명세서 범위는 후속(WF-CMT, 신고 처리 WF-ADM-13)이며 첫 출시 완료 조건에 포함되지 않는다.
 
 ```mermaid
 erDiagram
@@ -283,14 +274,7 @@ erDiagram
     community_post ||--o{ community_poll_option : "선택지"
     community_post ||--o{ community_poll_vote : "투표"
     community_poll_option ||--o{ community_poll_vote : "선택"
-    company |o--o{ chat_room : "기업 채팅방"
-    job_category |o--o{ chat_room : "직무 분류"
-    chat_room ||--o{ chat_room_member : "참여"
-    member ||--o{ chat_room_member : "참여"
-    chat_room ||--o{ chat_message : "메시지"
-    member ||--o{ chat_message : "보냄"
     member ||--o{ content_report : "신고"
-    member ||--o{ chat_block : "차단"
 
     ai_persona {
         BIGINT id PK
@@ -330,34 +314,12 @@ erDiagram
         BIGINT member_id PK, FK
         BIGINT poll_option_id FK
     }
-    chat_room {
-        BIGINT id PK
-        VARCHAR room_type "ALL | COMPANY | TOPIC"
-        BIGINT company_id FK
-        BIGINT job_category_id FK
-        BIGINT created_by FK
-    }
-    chat_room_member {
-        BIGINT room_id PK, FK
-        BIGINT member_id PK, FK
-    }
-    chat_message {
-        BIGINT id PK
-        BIGINT room_id FK
-        BIGINT member_id FK
-        TEXT body
-        DATETIME deleted_at
-    }
     content_report {
         BIGINT id PK
-        VARCHAR target_type "POST | COMMENT | CHAT_MESSAGE"
+        VARCHAR target_type "POST | COMMENT"
         BIGINT target_id "FK 없음"
         BIGINT reporter_id FK
         VARCHAR status
-    }
-    chat_block {
-        BIGINT blocker_id PK, FK
-        BIGINT blocked_id PK, FK
     }
 ```
 
@@ -366,42 +328,18 @@ erDiagram
 | 작성자 | 게시글 작성자는 회원 또는 페르소나 중 정확히 하나 (CHECK 제약). 페르소나는 AI임을 표시한다 |
 | 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 함께 갱신한다. 인기순 기준은 WD-03 (확인 필요) |
 | 투표 | 1인 1표. `(post_id, member_id)` PK로 중복 투표를 막는다 |
-| 삭제 | 글·댓글·메시지는 `deleted_at`으로 "삭제된 ~입니다" 표시. 메시지 보관 기간 (논의 필요) |
-| 신고·차단 | 신고는 대상 종류 + ID로 공통 관리하며 같은 대상 중복 신고 불가. 차단은 자기 자신 불가 |
-| 제외 | 대댓글, 안 읽은 메시지 수, 가상 인사담당자 답변은 설계하지 않는다 |
+| 삭제 | 글·댓글은 `deleted_at`으로 "삭제된 ~입니다" 표시 |
+| 신고 | 신고는 대상 종류 + ID로 공통 관리하며 같은 대상 중복 신고 불가 |
+| 제외 | 대댓글은 설계하지 않는다 |
 
-## ④ 후속: 교육공고·기업 통계·전공별 추천
+## ④ 후속: 기업 통계·전공별 추천
 
 ```mermaid
 erDiagram
-    crawl_source ||--o{ training : "출처"
-    job_category |o--o{ training : "분류"
-    training ||--o{ training_benefit : "혜택"
-    crawl_run_item }o--o| training : "연결"
-    crawl_document }o--o| training : "원문"
     company ||--o{ company_stat : "통계"
     job_posting_position |o--o{ company_stat : "직무별"
     job_category ||--o{ major_job_category_map : "전공 연결"
 
-    training {
-        BIGINT id PK
-        BIGINT crawl_source_id FK
-        VARBINARY source_posting_key
-        VARCHAR institution
-        VARCHAR title
-        VARCHAR format "ONLINE | OFFLINE | BLENDED"
-        VARCHAR cost_type "GOVERNMENT_FUNDED | FREE | PAID"
-        BOOLEAN has_hiring_link
-        DATE start_date
-        DATE end_date
-        DATETIME apply_end_at
-        VARCHAR status
-    }
-    training_benefit {
-        BIGINT id PK
-        BIGINT training_id FK
-        VARCHAR name
-    }
     company_stat {
         BIGINT id PK
         BIGINT company_id FK
@@ -421,8 +359,6 @@ erDiagram
 
 | 규칙 | 내용 |
 | --- | --- |
-| 교육공고 수집 | 공고와 같은 수집 흐름을 쓴다. `crawl_run_item`·`crawl_document`는 공고와 교육공고 중 하나에만 연결된다 (CHECK 제약) |
-| 교육 즐겨찾기 | 중앙 개인 영역에 저장한다 |
 | 기업 통계 | 출처·기준 시점이 있는 값만 저장한다. 지원자 분석 외 통계의 출처는 (논의 필요) |
 | 전공별 추천 | 전공 → 직무 분류 조건 필터. 통계 기반·AI 추천으로 표현하지 않는다. 연결 데이터 출처 (논의 필요) |
 
@@ -450,15 +386,10 @@ erDiagram
 
 ## ⑤ 제외 범위 (테이블만)
 
-명세서의 제외 범위(WF-REF-01~03)다. 기능을 제공하지 않으므로 테이블 이름·용도·PK·FK만 기록하고 DDL은 작성하지 않는다. 채택하게 되면 범위 변경 후 상세 설계한다.
+명세서의 제외 범위(WF-REF-02·03)다. 기능을 제공하지 않으므로 테이블 이름·용도·PK·FK만 기록하고 DDL은 작성하지 않는다. 채택하게 되면 범위 변경 후 상세 설계한다.
 
 ```mermaid
 erDiagram
-    tutor ||--o{ tutor_product : "상품"
-    tutor ||--o{ tutor_review : "후기"
-    member ||--o{ tutor_review : "작성"
-    pass_coach ||--o{ pass_coach_review : "후기"
-    member ||--o{ pass_coach_review : "작성"
     headhunter ||--o{ job_offer : "제안"
     member ||--o{ job_offer : "받음"
     company ||--o{ company_member : "기업 회원"
@@ -467,26 +398,6 @@ erDiagram
     company |o--o{ ad_campaign : "광고주"
     member |o--o{ partnership_inquiry : "제휴 문의"
 
-    tutor {
-        BIGINT id PK
-    }
-    tutor_product {
-        BIGINT id PK
-        BIGINT tutor_id FK
-    }
-    tutor_review {
-        BIGINT id PK
-        BIGINT tutor_id FK
-        BIGINT member_id FK
-    }
-    pass_coach {
-        BIGINT id PK
-    }
-    pass_coach_review {
-        BIGINT id PK
-        BIGINT pass_coach_id FK
-        BIGINT member_id FK
-    }
     headhunter {
         BIGINT id PK
     }
@@ -526,8 +437,6 @@ erDiagram
 
 | 테이블 | 화면·메뉴 | 용도 |
 | --- | --- | --- |
-| `tutor`, `tutor_product`, `tutor_review` | 현직자 과외 | 멘토, 상품·가격, 후기 |
-| `pass_coach`, `pass_coach_review` | 합격코치 | 코치, 후기 |
 | `headhunter`, `job_offer` | 경력기술서의 입사 제안 | 헤드헌터, 회원이 받은 입사 제안 |
 | `company_member`, `company_posting_request` | 기업서비스 · 채용공고등록 | 기업 회원 계정, 공고 등록 요청. 공고 공급은 자동 수집이며 이 경로로 대체하지 않는다 (WF-REF-03) |
 | `first_class_program` | 취업 퍼스트클래스 | 멘티 모집 프로그램 |
