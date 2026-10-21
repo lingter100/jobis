@@ -13,7 +13,7 @@
 
 | 번호 | 제목 | 상태 |
 | --- | --- | --- |
-| [0001](0001-monorepo-structure.md) | 모노레포 디렉터리 구조 | 제안 |
+| [0001](0001-monorepo-structure.md) | 모노레포 디렉터리 구조 | 제안 (`services/runner` 추가는 ADR-0011) |
 | [0002](0002-web-frontend-stack.md) | 웹 프론트엔드 기술 스택 | 승인 |
 | [0003](0003-initial-implementation-baseline.md) | 초기 데스크톱과 서버 구현 기준 | 승인 (인프라 ADR-0004, DB ADR-0006, 개인 저장 경계 ADR-0007, 데스크톱 우선 구현 ADR-0010으로 일부 대체) |
 | [0004](0004-ssafy-provided-infrastructure.md) | SSAFY 제공 서버 사용과 추가 지출 제한 | 승인 |
@@ -23,3 +23,4 @@
 | [0008](0008-job-posting-collector.md) | 공고 수집기와 AI 서버 초기 구성 | 제안 |
 | [0009](0009-collector-shared-mysql.md) | 수집 결과를 공유 MySQL 수집기 전용 표로 공유 | 제안 |
 | [0010](0010-web-first-server-auto-apply.md) | 웹 우선 구현과 서버 자동 지원 실행 | 승인 |
+| [0011](0011-runner-service.md) | 자동 지원 실행기 서비스 분리 | 승인 |
