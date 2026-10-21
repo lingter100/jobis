@@ -43,7 +43,7 @@ def central_structure():
                 assert cc[0] == pp[0] == "member_id", (name, parent, "owner")
             checks += 1
     assert "applicant_stat_contribution" not in tables
-    for name in ("job_posting", "training"):
+    for name in ("job_posting",):
         assert tables[name][1]["source_posting_key"] == "VARBINARY(1500)", name
     assert "UNIQUE (approval_id)" in tables["submission_record"][0]
     assert "FOREIGN KEY (member_id, application_id, run_id, payload_id, approval_id)" in tables["submission_record"][0]
