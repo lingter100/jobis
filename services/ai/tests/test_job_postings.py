@@ -184,9 +184,9 @@ def test_bundle_group_affiliates_and_mixed_sources():
                                  posted="2026-10-07", due="20261021", title="반도체 공정 엔지니어"))
     sk2 = jp.to_job_posting(_row(source="group:sk", source_id="2", org="SK telecom", provider="SK",
                                  posted="2026-10-07", due="20261031", title="AI 서비스 개발"))
+    # 같은 그룹 사이트라도 계열사마다 따로 (자소설닷컴처럼 회사별 채용)
     out = jp.bundle([sk1, sk2])
-    assert len(out) == 1 and out[0]["companyName"] == "SK그룹"
-    assert [p["name"] for p in out[0]["positions"]] == ["[SK hynix] 반도체 공정 엔지니어", "[SK telecom] AI 서비스 개발"]
+    assert sorted(p["companyName"] for p in out) == ["SK hynix", "SK telecom"]
     # 출처가 달라도, 수시와 기간 공고가 섞여도 같은 날 같은 회사는 하나
     a = jp.to_job_posting(_row(source="rallit", source_id="1", org="미리디", posted="2026-10-20", due=None, title="A"))
     b = jp.to_job_posting(_row(source="work24", source_id="2", org="미리디", provider="사람인",
@@ -195,3 +195,35 @@ def test_bundle_group_affiliates_and_mixed_sources():
     assert len(out) == 1 and out[0]["isRolling"] is False and out[0]["endAt"].startswith("2026-11-20")
     # 공공기관 그룹 사이트는 그룹으로 묶지 않는다
     assert jp.to_job_posting(_row(source="group:bok", org="한국은행", provider="한국은행"))["groupKey"] is None
+
+
+def test_work24_enterprise_type_and_foreign_tag():
+    """고용24 기업형태 검색에서 받은 공고는 고용24가 매긴 형태를 쓰고, 외국계는 태그로 알린다."""
+    assert jp.company_type("work24", "사람인", {"enterprise": "대기업"}) == "대기업"
+    assert jp.company_type("work24", "사람인", {"enterprise": "공기업"}) == "공기업"
+    p = jp.to_job_posting(_row(source="work24", provider="잡코리아", raw={"enterprise": "외국계기업"}))
+    assert p["companyType"] == "기타기업"
+    assert "외국계기업" in p["tags"]
+
+
+def test_company_type_from_same_company_elsewhere():
+    """IT 검색어로 받은 고용24 공고도 같은 회사가 다른 출처에서 대기업으로 확인되면 대기업."""
+    items = [jp.to_job_posting(_row(source="group:cj", org="CJ올리브영")),
+             jp.to_job_posting(_row(source="work24", org="씨제이올리브영 주식회사", provider="사람인"))]
+    jp._fill_company_types(items)
+    assert [p["companyType"] for p in items] == ["대기업", "대기업"]
+
+
+def test_clean_company_drops_legal_marks():
+    assert jp.clean_company("(주）맥서브（Maxerve Co．，Ltd．）") == "맥서브"
+    assert jp.clean_company("에코인사이트 주식회사(Eco Insight Co.,Ltd.)") == "에코인사이트"
+    assert jp.clean_company("농업회사법인 팜에이트 주식회사 (이천지점)") == "팜에이트"
+    assert jp.clean_company("SK(주) AX") == "SK AX"
+    assert jp.clean_company("(주)") == "(주)"
+
+
+def test_intern_position_type():
+    """신입 대상 체험형 인턴은 직무 고용 형태가 인턴."""
+    p = jp.to_job_posting(_row(source="alio_web", title="2026년 체험형 청년인턴 채용", provider=None))
+    assert "인턴" in p["employmentTypes"]
+    assert p["positions"][0]["employmentType"] == "인턴"
