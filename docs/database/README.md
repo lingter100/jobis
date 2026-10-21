@@ -30,7 +30,7 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 
 ## 그림
 
-[중앙 저장 개요](server-diagram.svg)는 경계 설명용 요약이다. 모든 컬럼·관계는 위 Markdown ERD/SQL을 기준으로 읽는다.
+ERD 그림: [server](server-diagram.svg) · [personal](personal-diagram.svg) · [execution](execution-diagram.svg) · [통합(PK·FK 컬럼만)](database-diagram.svg). SQL에서 `python scripts/render-erd-diagrams.py`로 만든다(mmdc 필요). 스키마를 바꾸면 다시 생성한다. 제약과 규칙은 위 Markdown ERD/SQL을 기준으로 읽는다.
 
 ## 폐기한 설계
 
