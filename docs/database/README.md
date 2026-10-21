@@ -1,15 +1,14 @@
 # 데이터베이스 설계
 
-**중앙 MySQL이 개인 자료·지원 상태 원본을 보관하고, PC SQLite는 실행 복구용 최소 journal을 보관한다.** [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [요구사항 v0.6](../requirements.md), [시스템 설계](../system-design.md)가 기준이다.
+**중앙 MySQL이 개인 자료·지원 상태 원본과 실행 원장을 보관한다. 자동 지원은 EC2의 자동 지원 실행기(runner)가 실행하며 PC에 실행 기록을 두지 않는다([ADR-0010](../adr/0010-web-first-server-auto-apply.md), [ADR-0011](../adr/0011-runner-service.md)).** [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [요구사항 v0.7](../requirements.md), [시스템 설계](../system-design.md)가 기준이다.
 
 ## 문서와 적용 순서
 
 | 순서 | SQL / ERD | 내용 |
 | --- | --- | --- |
-| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 35개 실제 정의 테이블. 계정·공고·수집·문의 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
-| 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 27개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
-| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 8개. 기기·실행·전체 payload·승인·제출·파일 사본·이벤트 |
-| 별도 | [desktop-schema.sql](desktop-schema.sql) / [PC journal ERD](desktop-erd.md) | SQLite 5개. 실행·승인 참조·의도·미전송 이벤트·임시 파일 |
+| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 32개 실제 정의 테이블. 계정·공고·수집·문의·자동 지원 운영(지원 사이트·runner)·관리자(감사 로그·FAQ) 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
+| 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 26개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
+| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 10개. 실행(대기열·실행권)·입력 항목·전체 payload·승인·제출·파일 사본·이벤트·자동 지원 동의·사이트 세션 메타데이터·차단 기록. runner는 API를 통해서만 접근 |
 | 정책 | [자료 수명과 보안](security-and-lifecycle.md) / [실행 프로토콜](execution-protocol.md) | 소유권·파일 삭제·전체 백업·운영 복구·기기/승인/중복 처리 |
 
 SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적용할 마이그레이션·사용자 자료 이관·암호화 구현이 아니다. API 착수 시 Flyway로 옮기고 실제 제공 MySQL 버전에서 검증한다. 후속 테이블이 정의되어 있어도 후속 기능이 첫 출시 필수가 되지는 않는다.
@@ -20,16 +19,19 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 - 모든 개인 자료는 member_id를 가진다. 서버 세션 소유권 검사와 `(member_id, id)` 복합 FK를 함께 쓴다. DB FK만으로 API 접근 통제가 완성되지 않는다.
 - 개인 본문·파일은 인증된 API로만 접근한다. 파일 바이트는 비공개 저장소, DB는 소유자·객체 키·해시를 가진다.
 - 공고 출처 식별자는 대소문자를 구분하는 VARBINARY다. URL host/scheme과 path/query의 정규화 규칙을 구분한다.
-- SQLite는 모든 TEXT PK가 NOT NULL이고 연결마다 foreign_keys=ON이다. 같은 계정의 두 PC가 별도 개인 원본을 동기화하는 구조가 아니다.
 - 불변 제출 payload와 사본은 당시 내용을 보존한다. API가 수정 금지와 삭제 수명·승인 만료·원자적 소비를 구현한다.
 - 공개 통계 제안은 [별도 제안 문서](proposals/applicant-statistics.md)에 보존하며 실행 DDL에 포함하지 않는다.
 
 ## 검증
 
-`python scripts/check-database-design.py`는 SQLite 네이티브 제약 시험과 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
+`python scripts/check-database-design.py`는 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
 
-2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. [검증 절차·결과](tests/README.md)를 따른다. API/PC 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
+2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. 2026-10-21 서버 실행 기준 개정(S15P31B103-64: PC journal·기기 테이블 제거, 대기열·사이트 세션·관리자 테이블 추가, 삭제 기능 테이블 제거) 후 MySQL 8.0.46(STRICT_TRANS_TABLES)에서 68개 테이블·101개 FK와 회귀 SQL `PASS`를 다시 확인했다. [검증 절차·결과](tests/README.md)를 따른다. API/PC 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
 
 ## 그림
 
-[중앙 저장 개요](server-diagram.svg)와 [PC 실행 개요](desktop-diagram.svg)는 경계 설명용 요약이다. 모든 컬럼·관계는 위 Markdown ERD/SQL을 기준으로 읽는다.
+ERD 그림: [server](server-diagram.svg) · [personal](personal-diagram.svg) · [execution](execution-diagram.svg) · [통합(PK·FK 컬럼만)](database-diagram.svg). SQL에서 `python scripts/render-erd-diagrams.py`로 만든다(mmdc 필요). 스키마를 바꾸면 다시 생성한다. 제약과 규칙은 위 Markdown ERD/SQL을 기준으로 읽는다.
+
+## 폐기한 설계
+
+PC 브라우저 실행을 전제로 한 SQLite 실행 journal(`desktop-schema.sql`, `desktop-erd.md`, `desktop-diagram.svg`)은 ADR-0010에 따라 폐기했다. 데스크톱 전환 때 실행 위치를 다시 정하므로(ADR-0011 4번) 보류하지 않았다. 이전 설계는 커밋 `5184ab2`의 기록에서 확인할 수 있다.

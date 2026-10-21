@@ -24,3 +24,4 @@
 | [0009](0009-collector-shared-mysql.md) | 수집 결과를 공유 MySQL 수집기 전용 표로 공유 | 제안 |
 | [0010](0010-web-first-server-auto-apply.md) | 웹 우선 구현과 서버 자동 지원 실행 | 승인 |
 | [0011](0011-runner-service.md) | 자동 지원 실행기 서비스 분리 | 승인 |
+| [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 |
