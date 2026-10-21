@@ -23,15 +23,19 @@ CREATE TABLE member (
   oauth_subject     VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL COMMENT '제공자가 발급한 사용자 고유값 (OIDC sub). 이메일이 아닌 이 값으로 회원을 식별한다',
   email             VARCHAR(255) NULL     COMMENT '제공자 계정 이메일. 표시용이며 식별·중복 검사에 쓰지 않는다',
   nickname          VARCHAR(30)  NOT NULL COMMENT '커뮤니티·채팅에 노출되는 이름. 중복 불가',
-  role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN',
+  role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. 부여·회수는 관리자만 하며 이력은 admin_audit_log(ROLE_GRANT·ROLE_REVOKE)에 남긴다 (WF-ADM-01)',
+  status            VARCHAR(12)  NOT NULL DEFAULT 'ACTIVE' COMMENT '이용 상태. ACTIVE | SUSPENDED(이용 정지: 로그인·자동 지원 실행 차단, 진행 중 실행은 SYSTEM 중단) (WF-ADM-08)',
+  suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
+  suspend_reason    VARCHAR(500) NULL     COMMENT '정지 사유. 정지·해제의 수행자는 감사 로그에 남긴다',
   terms_agreed_at   DATETIME     NOT NULL COMMENT '이용약관 동의 시각 (UTC). 가입 시 필수 동의',
   privacy_agreed_at DATETIME     NOT NULL COMMENT '개인정보 수집·이용 동의 시각 (UTC). 가입 시 필수 동의',
   created_at        DATETIME     NOT NULL COMMENT '가입 시각 (UTC)',
   updated_at        DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
-  deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 탈퇴 즉시 접근·실행권을 차단하고 중앙 개인 자료 삭제와 PC 잔여물 정리를 진행한다 (WF-ACC-03)',
+  deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 탈퇴 즉시 접근·실행권을 차단하고 중앙 개인 자료 삭제와 runner의 사이트 세션 즉시 삭제를 진행한다 (WF-ACC-03)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_member_oauth (oauth_provider, oauth_subject),
-  UNIQUE KEY uk_member_nickname (nickname)
+  UNIQUE KEY uk_member_nickname (nickname),
+  CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 회원. 인증·권한에 필요한 최소 정보만 저장한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
 
@@ -64,17 +68,22 @@ CREATE TABLE company (
   headquarters_address      VARCHAR(255) NULL     COMMENT '본사 소재지. 공고의 근무지와 다르다. 출처가 제공할 때만 저장',
   company_type              VARCHAR(20)  NULL     COMMENT '기업형태. LARGE(대기업) | PUBLIC(공기업) | MID_SIZED(중견기업) | OTHER(기타). NULL이면 분류 근거 없음(미확인)',
   homepage_url              VARCHAR(500) NULL     COMMENT '기업 홈페이지 주소',
+  merged_into_id            BIGINT       NULL     COMMENT '관리자가 중복 기업을 병합했을 때 대표 기업 ID. NULL이면 대표 기업. 자기 자신을 가리킬 수 없다(API 검증) (WF-ADM-07)',
+  merged_at                 DATETIME     NULL     COMMENT '병합 시각 (UTC). 병합·보정 이력은 감사 로그에 남긴다',
   created_at                DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at                DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_company_brn (business_registration_no),
-  KEY idx_company_normalized_name (normalized_name)
+  KEY idx_company_normalized_name (normalized_name),
+  CONSTRAINT fk_company_merged_into FOREIGN KEY (merged_into_id) REFERENCES company (id),
+  CONSTRAINT ck_company_merge CHECK ((merged_into_id IS NULL) = (merged_at IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='기업. 공고 수집 시 함께 생성·갱신된다.
 중복 판단 순서: 1) 사업자등록번호가 같으면 같은 기업
                2) 번호가 없으면 normalized_name + headquarters_address(시·구)가 같으면 같은 기업
                3) 이름만 같고 소재지를 모르거나 다르면 자동 병합하지 않고, 해당 공고를 NEEDS_REVIEW로 둔다 (WF-SRC-10)
-이름이 같은 다른 기업이 있을 수 있으므로 name에는 UNIQUE를 걸지 않는다.';
+이름이 같은 다른 기업이 있을 수 있으므로 name에는 UNIQUE를 걸지 않는다.
+병합된 기업(merged_into_id 있음)의 공고는 대표 기업으로 조회한다. 병합 대상을 다시 병합하지 않도록 API가 대표 기업만 가리키게 한다.';
 
 CREATE TABLE job_category (
   id          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '직무 분류 ID',
@@ -90,7 +99,13 @@ CREATE TABLE job_category (
 CREATE TABLE job_posting (
   id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '공고 ID (서비스 내부 식별자)',
   company_id          BIGINT        NOT NULL COMMENT '기업 ID',
-  crawl_source_id     BIGINT        NOT NULL COMMENT '수집 출처 ID. crawl_source가 뒤에 정의되므로 FK는 ② 수집 끝에서 ALTER로 추가한다',
+  crawl_source_id     BIGINT        NULL     COMMENT '수집 출처 ID. 수동 등록 공고는 NULL. crawl_source가 뒤에 정의되므로 FK는 ② 수집 끝에서 ALTER로 추가한다',
+  origin              VARCHAR(10)   NOT NULL DEFAULT 'COLLECTED' COMMENT '공고 출처. COLLECTED(자동 수집) | MANUAL(수집 실패 공고를 관리자가 수동 등록, 화면에 출처 "수동" 표시) (WF-ADM-05)',
+  registered_by       BIGINT        NULL     COMMENT '수동 등록한 관리자 회원 ID. MANUAL이면 필수',
+  manual_reason       VARCHAR(500)  NULL     COMMENT '수동 등록 사유. MANUAL이면 필수',
+  normalized_source_url VARBINARY(1500) NOT NULL COMMENT '정규화한 원문 URL의 UTF-8 바이트. 수동 등록 공고를 나중에 자동 수집하면 이 값으로 기존 공고를 찾아 출처만 연결하고 새로 만들지 않는다',
+  manual_url          VARBINARY(1500) GENERATED ALWAYS AS (CASE WHEN origin = 'MANUAL' THEN normalized_source_url ELSE NULL END) STORED
+                      COMMENT '수동 등록 공고의 원문 URL 중복 방지용',
   source_posting_key  VARBINARY(1500)  NOT NULL COMMENT '출처 ID 또는 정규화 URL의 UTF-8 바이트(최대 1500바이트). 경로·쿼리 대소문자는 보존한다. 재수집 중복 판단에 사용 (WF-SRC-06)',
   source_url          VARCHAR(1000) NOT NULL COMMENT '공고 원문 URL',
   apply_url           VARCHAR(1000) NULL     COMMENT '지원 사이트 URL. NULL이면 미확인',
@@ -105,18 +120,28 @@ CREATE TABLE job_posting (
   end_at              DATETIME      NULL     COMMENT '접수 마감 (UTC). NULL이면 미확인 또는 마감일 없음(deadline_type 참고)',
   end_precision       VARCHAR(10)   NULL     COMMENT 'end_at 정밀도. DATETIME | DATE. 원문에 시각이 없으면 DATE로 두고 23:59로 임의 확정하지 않는다 (WF-NFR-05)',
   source_timezone     VARCHAR(40)   NULL     COMMENT '원문 일정의 시간대 (IANA 이름, 예: Asia/Seoul). NULL이면 미확인',
+  visibility          VARCHAR(12)   NOT NULL DEFAULT 'VISIBLE' COMMENT '관리자 게시 관리. VISIBLE | HIDDEN(검토 등으로 일시 숨김, 다시 게시 가능) | UNPUBLISHED(게시 중단). VISIBLE이 아니면 목록·달력·상세에서 보이지 않으며 개인 자소서의 공고 연결은 유지한다. 수집 상태(status)와 섞지 않는다 (WF-ADM-06)',
   status              VARCHAR(20)   NOT NULL COMMENT '게시·수집 상태. PUBLISHED(검증 통과·게시) | NEEDS_REVIEW(확인 필요) | CLOSED(마감) | SOURCE_UNREACHABLE(원문 접근 실패). 접근 실패만으로 CLOSED 처리하지 않는다 (WF-SRC-08)',
   version             INT           NOT NULL DEFAULT 1 COMMENT '공고 버전. 재수집으로 일정·요강·직무·문항이 바뀌면 1 증가 (WF-SRC-07)',
-  first_collected_at  DATETIME      NOT NULL COMMENT '최초 수집 시각 (UTC)',
+  first_collected_at  DATETIME      NOT NULL COMMENT '최초 수집 시각 (UTC). 수동 등록이면 등록 시각',
   last_collected_at   DATETIME      NOT NULL COMMENT '최근 성공 수집 시각 (UTC). 수집 실패 시 갱신하지 않는다 (WF-SRC-11)',
   created_at          DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at          DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
   deleted_at          DATETIME      NULL     COMMENT '삭제 시각 (UTC). 게시 중단 등으로 숨긴 공고. 개인 자소서·지원 기록이 계속 참조하므로 행은 지우지 않는다',
   PRIMARY KEY (id),
   UNIQUE KEY uk_job_posting_source (crawl_source_id, source_posting_key),
-  CONSTRAINT fk_job_posting_company FOREIGN KEY (company_id) REFERENCES company (id)
+  UNIQUE KEY uk_job_posting_manual_url (manual_url),
+  KEY idx_job_posting_normalized_url (normalized_source_url),
+  CONSTRAINT fk_job_posting_company FOREIGN KEY (company_id) REFERENCES company (id),
+  CONSTRAINT fk_job_posting_registered_by FOREIGN KEY (registered_by) REFERENCES member (id),
+  CONSTRAINT ck_job_posting_origin CHECK (
+    (origin = 'COLLECTED' AND crawl_source_id IS NOT NULL)
+    OR (origin = 'MANUAL' AND registered_by IS NOT NULL AND manual_reason IS NOT NULL)),
+  CONSTRAINT ck_job_posting_visibility CHECK (visibility IN ('VISIBLE', 'HIDDEN', 'UNPUBLISHED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='채용공고. 자동 수집·검증을 통과한 공고를 저장한다. 운영자가 공고마다 수작업으로 등록하지 않는다.
+  COMMENT='채용공고. 자동 수집·검증을 통과한 공고를 저장한다. 운영자가 정상 공고를 수작업으로 등록하지 않는다.
+수동 등록은 수집 자체가 실패한 공고에만 쓴다(origin = MANUAL). 같은 공고가 이후 수집되면 crawl_source_id·source_posting_key를 채워 연결하고
+origin은 MANUAL로 유지한다(화면: 수동 등록 → 수집 연결). 수동 입력값은 보정값처럼 보호하며 원문 값과 다르면 NEEDS_REVIEW로 둔다 (WA-39).
 조회수·즐겨찾기 수 등 집계 지표는 집계 정책이 없어 저장하지 않는다. 즐겨찾기는 회원별 중앙 개인 영역에 저장한다 (WF-JOB-06).
 채용형태(신입·경력·인턴)는 직무 단위(job_posting_position)에 두고, 공고 목록 필터는 직무 값을 모아 계산한다.';
 
@@ -341,7 +366,7 @@ CREATE TABLE inquiry (
   content            TEXT         NOT NULL COMMENT '문의 내용. PC 개인 자료가 자동으로 첨부되지 않는다 (명세서 3.3)',
   reply_email        VARCHAR(255) NOT NULL COMMENT '답변 받을 이메일',
   job_posting_id     BIGINT       NULL     COMMENT '공고 오류 신고일 때 대상 공고 ID (WF-JOB-09). 그 외에는 NULL',
-  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료)',
+  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 화면의 접수·처리 중·완료는 RECEIVED·IN_PROGRESS·ANSWERED에 대응한다. 답변 작성·수정 이력은 감사 로그에 남긴다 (WF-ADM-09)',
   answer             TEXT         NULL     COMMENT '운영자 답변. 앱 안에서 조회한다. 문의 1건에 답변 1건',
   answered_by        BIGINT       NULL     COMMENT '답변한 운영자 회원 ID (role = ADMIN)',
   answered_at        DATETIME     NULL     COMMENT '답변 시각 (UTC)',
@@ -653,8 +678,9 @@ CREATE TABLE major_job_category_map (
 
 
 -- =====================================================================
--- 공지사항
--- 명세서에 별도 요구사항 ID가 없다. 푸터 "공지사항" 메뉴 기준으로 작성
+-- 공지사항 (WF-ADM-10, 필수)
+-- SRS WF-REF-03은 공지사항을 제외로 적고 있어 WF-ADM-10과 충돌한다. 필수인 WF-ADM-10을 기준으로 설계했다 (SRS 수정 요청)
+-- 게시·내림 이력은 admin_audit_log(NOTICE_PUBLISH·NOTICE_UNPUBLISH)에 남긴다
 -- =====================================================================
 
 CREATE TABLE notice (
@@ -705,3 +731,43 @@ CREATE TABLE runner_instance (
   CONSTRAINT ck_runner_status CHECK (status IN ('ONLINE', 'DRAINING', 'OFFLINE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='자동 지원 실행기(runner) 인스턴스. 대기열 배정·서버 전체 한도·관리자 실행 모니터링(WF-ADM-11)에 사용한다. runner는 DB 자격증명이 없으며 API를 통해 갱신한다';
+
+
+-- =====================================================================
+-- ⑦ 관리자 (WF-ADM-01·10)
+-- 관리자도 개인 이력·자소서 본문·첨부, 채용 사이트 세션, 원격 화면 내용을 볼 수 없다
+-- =====================================================================
+
+CREATE TABLE admin_audit_log (
+  id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '감사 로그 ID',
+  actor_member_id  BIGINT       NOT NULL COMMENT '행위를 한 관리자 회원 ID',
+  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_GRANT, ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP',
+  target_type      VARCHAR(30)  NOT NULL COMMENT '대상 종류. 예: MEMBER, JOB_POSTING, COMPANY, CRAWL_SOURCE, INQUIRY, NOTICE, FAQ, APPLICATION_RUN',
+  target_id        VARCHAR(64)  NOT NULL COMMENT '대상 ID. 공개 ID(BIGINT)와 개인 실행 ID(UUID)를 모두 담기 위해 문자열로 저장하고 FK를 두지 않는다',
+  reason           VARCHAR(500) NULL     COMMENT '사유. 정지·강제 중단·공고 삭제·병합은 API가 필수로 검사한다',
+  detail_json      JSON         NULL     COMMENT '바뀐 공개 필드의 변경 전후 요약. 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다',
+  created_at       DATETIME     NOT NULL COMMENT '행위 시각 (UTC)',
+  PRIMARY KEY (id),
+  KEY idx_audit_target (target_type, target_id),
+  KEY idx_audit_actor (actor_member_id, created_at),
+  CONSTRAINT fk_audit_actor FOREIGN KEY (actor_member_id) REFERENCES member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='관리자 행위 감사 로그 (WF-ADM-01, 설계서 4장). 추가 전용이며 수정·삭제하지 않는다.
+DB 제약으로는 수정을 막을 수 없으므로 API용 DB 계정에는 이 표의 INSERT·SELECT 권한만 준다(마이그레이션 계정과 분리, security-and-lifecycle 3장).
+보관 기간은 TD-03 운영 정책과 함께 정한다 (확인 필요).';
+
+CREATE TABLE faq (
+  id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT 'FAQ ID',
+  category    VARCHAR(20)  NOT NULL COMMENT '분류. NEW_FEATURE(신규 기능 가이드) | TROUBLESHOOTING(문제 해결 가이드) | CUSTOM_USE(맞춤 이용 가이드) | SELF_SERVICE(셀프 이용 가이드)',
+  question    VARCHAR(300) NOT NULL COMMENT '질문',
+  answer      TEXT         NOT NULL COMMENT '답변. 실제 보관·백업·사이트 세션 정책과 맞게 쓴다 (WF-SUP-01)',
+  sort_order  SMALLINT     NOT NULL COMMENT '분류 안에서의 표시 순서',
+  published   BOOLEAN      NOT NULL DEFAULT FALSE COMMENT '사용자 화면 노출 여부',
+  created_by  BIGINT       NOT NULL COMMENT '작성한 관리자 회원 ID',
+  created_at  DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at  DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  CONSTRAINT fk_faq_creator FOREIGN KEY (created_by) REFERENCES member (id),
+  CONSTRAINT ck_faq_category CHECK (category IN ('NEW_FEATURE', 'TROUBLESHOOTING', 'CUSTOM_USE', 'SELF_SERVICE'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='FAQ 항목 (WF-ADM-10). 관리자가 편집하며 편집 이력은 감사 로그(FAQ_EDIT)에 남긴다';

@@ -17,6 +17,9 @@ erDiagram
         VARCHAR email "표시용"
         VARCHAR nickname UK
         VARCHAR role "USER | ADMIN"
+        VARCHAR status "ACTIVE | SUSPENDED"
+        DATETIME suspended_at
+        VARCHAR suspend_reason
         DATETIME terms_agreed_at
         DATETIME privacy_agreed_at
         DATETIME deleted_at "탈퇴"
@@ -34,6 +37,7 @@ erDiagram
 
 - 회원은 `oauth_provider + oauth_subject`로 식별한다. 이메일은 식별에 쓰지 않는다.
 - 전화번호·광고 수신 동의는 받지 않는다.
+- 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
 - 로그인 세션은 리프레시 토큰의 해시만 저장한다. 채용 사이트 세션은 서버에 두지 않는다.
 
 ## ① 기업·공고
@@ -41,6 +45,7 @@ erDiagram
 ```mermaid
 erDiagram
     company ||--o{ job_posting : "모집"
+    company |o--o{ company : "병합(대표 기업)"
     job_posting ||--|{ job_posting_position : "직무"
     job_category |o--o{ job_posting_position : "분류"
     job_posting_position ||--o{ job_posting_question : "문항"
@@ -54,6 +59,8 @@ erDiagram
         VARCHAR business_registration_no UK "NULL 허용"
         VARCHAR headquarters_address
         VARCHAR company_type "NULL=미확인"
+        BIGINT merged_into_id FK "병합 대표 기업"
+        DATETIME merged_at
     }
     job_category {
         BIGINT id PK
@@ -63,9 +70,13 @@ erDiagram
     job_posting {
         BIGINT id PK
         BIGINT company_id FK
-        BIGINT crawl_source_id FK "② 수집"
+        BIGINT crawl_source_id FK "② 수집, 수동이면 NULL"
+        VARCHAR origin "COLLECTED | MANUAL"
+        BIGINT registered_by FK "수동 등록 관리자"
         VARBINARY source_posting_key "출처 공고 ID"
+        VARBINARY normalized_source_url "수동·수집 연결"
         VARCHAR title
+        VARCHAR visibility "VISIBLE | HIDDEN | UNPUBLISHED"
         VARCHAR deadline_type "FIXED | ROLLING | UNTIL_FILLED"
         DATETIME start_at
         DATETIME end_at
@@ -114,6 +125,9 @@ erDiagram
 | 채용형태 | 직무 단위에 둔다. 공고 단위 값은 직무 값을 모아 계산한다 |
 | 미확인 | 원문에서 확인하지 못한 값은 `NULL`로 두고 조건 충족으로 판단하지 않는다 |
 | 집계 지표 | 조회·즐겨찾기·작성자 수는 집계 정책이 없어 저장하지 않는다 |
+| 수동 등록 | 수집 자체가 실패한 공고만 관리자가 `origin = MANUAL`로 등록한다(등록자·사유 필수). 같은 원문 URL은 한 번만 수동 등록할 수 있다. 이후 같은 공고가 수집되면 `normalized_source_url`로 찾아 출처를 연결하고 새로 만들지 않으며, 수동 입력값과 다르면 `NEEDS_REVIEW` (WF-ADM-05, WA-39) |
+| 게시 관리 | 관리자 조작은 `visibility`, 수집 결과는 `status`로 분리한다. `VISIBLE`이 아니면 목록·달력·상세에서 숨기고 개인 자소서의 공고 연결은 유지한다 (WF-ADM-06) |
+| 기업 병합 | 중복 기업은 `merged_into_id`로 대표 기업을 가리키고, 공고는 대표 기업으로 조회한다. 이력은 감사 로그 (WF-ADM-07) |
 
 ## ② 수집
 
@@ -418,6 +432,8 @@ erDiagram
 
 ## 공지사항
 
+WF-ADM-10(필수) 기준이다. SRS WF-REF-03은 공지사항을 제외로 적고 있어 충돌하므로 SRS 수정을 요청한다. 게시·내림 이력은 관리자 감사 로그에 남긴다.
+
 ```mermaid
 erDiagram
     member ||--o{ notice : "작성(운영자)"
@@ -549,3 +565,41 @@ erDiagram
 | 사이트 식별 | 지원 URL의 등록 도메인(소문자)을 `site_key`로 쓴다. 하위 도메인이 달라도 같은 로그인이면 같은 사이트 |
 | 미지원 사이트 | `auto_apply_supported = FALSE`면 실행 전에 안내한다. 실제 값은 V-01 검증 후 채운다 |
 | runner | runner는 DB 자격증명 없이 API로 생존 신호·상태를 보고한다. 생존 신호가 끊기면 그 runner의 실행권은 만료 후 확인 필요로 넘어간다 |
+
+## ⑦ 관리자
+
+WF-ADM-01·10. 관리자도 개인 이력·자소서 본문·첨부, 채용 사이트 세션, 원격 화면 내용을 볼 수 없다.
+
+```mermaid
+erDiagram
+    member ||--o{ admin_audit_log : "행위(관리자)"
+    member ||--o{ faq : "작성(관리자)"
+
+    admin_audit_log {
+        BIGINT id PK
+        BIGINT actor_member_id FK
+        VARCHAR action "ROLE_GRANT, MEMBER_SUSPEND, RUN_FORCE_STOP 등"
+        VARCHAR target_type
+        VARCHAR target_id "FK 없음"
+        VARCHAR reason
+        JSON detail_json "공개 필드 전후만"
+        DATETIME created_at
+    }
+    faq {
+        BIGINT id PK
+        VARCHAR category "NEW_FEATURE | TROUBLESHOOTING | CUSTOM_USE | SELF_SERVICE"
+        VARCHAR question
+        TEXT answer
+        SMALLINT sort_order
+        BOOLEAN published
+        BIGINT created_by FK
+    }
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
+| 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
+| 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |
+| 문의 답변 | `inquiry.answer`·`answered_by`·`answered_at`을 그대로 쓴다. 화면의 접수·처리 중·완료 = `RECEIVED`·`IN_PROGRESS`·`ANSWERED` (WF-ADM-09) |
+| 실행 강제 중단 | `application_run.status = CANCELED`, `cancel_source = ADMIN`. 사유·수행자는 감사 로그(`RUN_FORCE_STOP`) (WF-ADM-11) |
