@@ -1,14 +1,10 @@
 import {
-  Award,
   Building2,
   CalendarCheck,
   FileText,
-  GraduationCap,
   Map as MapIcon,
-  Monitor,
   Search,
   Send,
-  Sprout,
   ThumbsUp,
   UserRound,
   type LucideIcon,
@@ -20,7 +16,7 @@ export type NavLink = {
   label: string;
   href: string;
   /** 페이지 이동 대신 실행할 동작 (예: 문의 창 열기). 있으면 href는 쓰지 않는다. */
-  action?: "inquiry" | "chat";
+  action?: "inquiry";
 };
 
 export type NavSubItem = NavLink & {
@@ -51,18 +47,6 @@ export const PC_NAV_MENUS: NavMenu[] = [
         description: "조건별 공고 모아보기",
         href: ROUTES.jobs,
         icon: Search,
-      },
-      {
-        label: "인턴 채용공고",
-        description: "내게 맞는 맞춤형 인턴십 기회 찾기",
-        href: ROUTES.interns,
-        icon: Sprout,
-      },
-      {
-        label: "직무 교육공고",
-        description: "실무 중심 교육으로 스펙쌓기",
-        href: ROUTES.trainings,
-        icon: Monitor,
       },
     ],
   },
@@ -115,31 +99,6 @@ export const PC_NAV_MENUS: NavMenu[] = [
     ],
   },
   {
-    label: "취업교육",
-    href: ROUTES.comingSoon,
-    items: [
-      {
-        label: "취업 퍼스트클래스",
-        description: "소수 정예 멘티 모집",
-        href: ROUTES.comingSoon,
-        icon: GraduationCap,
-        badge: "N",
-      },
-      {
-        label: "1:1 현직자 과외",
-        description: "대기업 취업도 커스터마이징!",
-        href: ROUTES.tutor,
-        icon: UserRound,
-      },
-      {
-        label: "합격코치",
-        description: "합격을 위한 최상위 1% 컨설팅",
-        href: ROUTES.passCoaches,
-        icon: Award,
-      },
-    ],
-  },
-  {
     label: "커뮤니티",
     href: ROUTES.community,
   },
@@ -159,10 +118,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "채용공고", href: ROUTES.jobs },
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
   { label: "기업정보", href: ROUTES.companies },
-  { label: "채팅", href: ROUTES.comingSoon, action: "chat" },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
-  { label: "직무교육관", href: ROUTES.trainings },
-  { label: "합격코치", href: ROUTES.passCoaches },
   { label: "커뮤니티", href: ROUTES.community },
 ];
 

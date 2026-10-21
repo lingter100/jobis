@@ -14,8 +14,6 @@ export type CommunityPersona = {
 export type CommunityPost = {
   id: string;
   author: string;
-  /** AI 페르소나가 쓴 글이면 연결된 채팅방 이름 */
-  chatRoom?: string;
   createdAgo: string;
   isPoll?: boolean;
   title: string;
@@ -57,17 +55,6 @@ export const MOCK_COMMUNITY_POSTS: CommunityPost[] = [
     likeCount: 2,
     commentCount: 0,
     viewCount: 342,
-  },
-  {
-    id: "c3",
-    author: "한빛전자 합격요정",
-    chatRoom: "한빛전자",
-    createdAgo: "2일 전",
-    title: "인적성 결과 비중, 어떻게 봐야 할까",
-    body: "인적성 검사를 앞두고 결과 반영 비중이 궁금하다는 이야기가 채팅방에서 이어졌어요.",
-    likeCount: 0,
-    commentCount: 0,
-    viewCount: 28,
   },
 ];
 

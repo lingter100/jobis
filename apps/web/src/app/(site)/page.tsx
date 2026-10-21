@@ -1,7 +1,6 @@
 import { Container } from "@/components/common/Container";
 import { AdStrip } from "@/features/home/components/AdStrip";
 import { BrowseJobsSection } from "@/features/home/components/BrowseJobsSection";
-import { ChatRoomSection } from "@/features/home/components/ChatRoomSection";
 import { ClosingSoonSection } from "@/features/home/components/ClosingSoonSection";
 import { HeroBanner } from "@/features/home/components/HeroBanner";
 import { HomeSearchBar } from "@/features/home/components/HomeSearchBar";
@@ -56,7 +55,6 @@ export default function HomePage() {
 
         <Container className="flex flex-col gap-20 py-16">
           <MissionSection />
-          <ChatRoomSection />
           <PopularApplySection />
         </Container>
 

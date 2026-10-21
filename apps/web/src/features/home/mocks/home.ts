@@ -118,57 +118,12 @@ export const MOCK_MISSIONS: Mission[] = [
     primary: true,
   },
   {
-    id: "m2",
-    title: "취업 어려운 사람 손?!",
-    description: "대기업 현직자가 내 사수라니",
-    actionLabel: "합격하러 가기",
-  },
-  {
     id: "m3",
     title: "글로벌 커리어를 쌓고 싶다면?",
     description: "외국계 기업 채용공고 모아보기",
     actionLabel: "공고 확인",
   },
 ];
-
-export type ChatRoom = {
-  id: string;
-  name: string;
-  memberCount: number;
-  messages: { id: string; nickname: string; text: string; time: string }[];
-};
-
-export const MOCK_CHAT_ROOMS: ChatRoom[] = [
-  {
-    id: "c1",
-    name: "전체",
-    memberCount: 3581,
-    messages: [
-      { id: "1", nickname: "푸른 다람쥐", text: "서류 결과 나온 분 계신가요?", time: "11:10" },
-      { id: "2", nickname: "성실한 고슴도치", text: "저는 아직이요 ㅠㅠ", time: "11:12" },
-    ],
-  },
-  {
-    id: "c2",
-    name: "한빛전자",
-    memberCount: 239,
-    messages: [
-      { id: "1", nickname: "노란 홍여새", text: "코딩테스트 몇 문제 나오나요?", time: "21:10" },
-      { id: "2", nickname: "함께하는 도롱뇽", text: "작년엔 2시간에 4문제였어요", time: "21:12" },
-    ],
-  },
-  {
-    id: "c3",
-    name: "누리금융",
-    memberCount: 206,
-    messages: [
-      { id: "1", nickname: "청량한 히어리", text: "필기 전공 범위 공유해요", time: "10:10" },
-      { id: "2", nickname: "공정한 향유고래", text: "감사합니다!", time: "10:11" },
-    ],
-  },
-];
-
-export const MOCK_SUGGESTED_CHAT_ROOMS = ["한빛전자", "30이상 신입지원자", "잡이스테크"];
 
 export type PopularApply = {
   id: string;

@@ -2,15 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CircleUserRound, MessageSquareMore } from "lucide-react";
+import { CircleUserRound } from "lucide-react";
 
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
-import { toggleChatPanel } from "@/features/chat/chat-panel-store";
 import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
-/** PC 헤더 오른쪽 (로그인 상태): 프로필 메뉴 · 알림 · 채팅 */
+/** PC 헤더 오른쪽 (로그인 상태): 프로필 메뉴 · 알림 */
 export function PcAccountActions() {
   const [open, setOpen] = useState(false);
   const [inquiryOpen, setInquiryOpen] = useState(false);
@@ -89,14 +88,6 @@ export function PcAccountActions() {
       </div>
 
       <NotificationMenu />
-      <button
-        type="button"
-        aria-label="채팅"
-        onClick={toggleChatPanel}
-        className="flex size-8 items-center justify-center"
-      >
-        <MessageSquareMore aria-hidden className="size-6 text-[#777]" strokeWidth={1.75} />
-      </button>
     </div>
   );
 }
