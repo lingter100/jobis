@@ -1,7 +1,7 @@
 # GPU 배정 전 6인 작업 분담
 
 - 기준일: 2026-10-20 · 관련 이슈: [S15P31B103-56](https://ssafy.atlassian.net/browse/S15P31B103-56)
-- 기준 문서: [요구사항 v0.6](requirements.md), [구현 기준](requirements-recommendations.md), [시스템 설계서](system-design.md)
+- 기준 문서: [요구사항 v0.7](requirements.md) (구현 기준은 8장), [시스템 설계서](system-design.md)
 - 적용 범위: GPU 배정 전 1단계. 아래는 개발 책임과 수정 경계이며 구현 완료 표시가 아니다.
 
 각자 **Claude 또는 Codex 중 하나**를 사용한다. 도구와 관계없이 같은 소유 경로와 인터페이스를 지킨다. 시작 방법과 복사할 프롬프트는 [AI 작업 방식](conventions/ai-workflow.md)에 있다.

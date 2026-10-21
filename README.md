@@ -78,8 +78,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | 문서 | 내용 |
 | --- | --- |
 | [문서 안내](docs/README.md) | 문서 구성과 결정 상태 |
-| [요구사항 명세서](docs/requirements.md) | 최종 기능 범위·완료 조건·GPU 전후 단계 |
-| [구현 기준과 팀 결정 사항](docs/requirements-recommendations.md) | 확정 기본값·제공 서버·후속 확인 정보 |
+| [요구사항 명세서](docs/requirements.md) | 기능 범위·완료 조건·인수 시나리오·구현 기준과 결정 사항 |
 | [시스템 설계서](docs/system-design.md) | 데이터·통신·작업 상태·복구·요구사항 연결 |
 | [기술 스택](docs/tech-stack.md) | 선택 기술과 실제 자원 확인 상태 |
 
