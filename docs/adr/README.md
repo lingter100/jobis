@@ -20,3 +20,5 @@
 | [0005](0005-system-communication-boundaries.md) | 시스템 모듈과 통신 경계 | 승인 (개인 저장·실행 경계 ADR-0007로 일부 대체) |
 | [0006](0006-mysql-database.md) | 데이터베이스로 MySQL 선택 | 승인 (개인 원본 제외 범위 ADR-0007로 대체) |
 | [0007](0007-central-storage-and-pc-execution.md) | 중앙 개인 자료 저장과 PC 실행 경계 | 승인 |
+| [0008](0008-job-posting-collector.md) | 공고 수집기와 AI 서버 초기 구성 | 제안 |
+| [0009](0009-collector-shared-mysql.md) | 수집 결과를 공유 MySQL 수집기 전용 표로 공유 | 제안 |
