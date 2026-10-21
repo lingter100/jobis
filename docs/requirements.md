@@ -153,7 +153,7 @@ ID는 Jira·시스템 설계서·DB 설계 문서에서 참조하므로 범위�
 | SC-01 | [홈](../apps/web/src/app/(site)/page.tsx) / | 배너, 검색, 바로가기, 추천·테마·Pick, 최근·마감 공고, 직무별 탐색, 취준 미션, 인기 지원, 신입·경력 공고 탐색 | WF-HOME | 표시·일부 화면 동작, 실데이터 미연결 |
 | SC-02 | [채용공고 목록](../apps/web/src/app/(site)/jobs/page.tsx) /jobs | 직무·기업·채용형태 필터, 마감 제외, 목록 | WF-JOB | 모의 데이터 필터·화면 이동 |
 | SC-03 | [채용공고 상세](../apps/web/src/app/(site)/jobs/[jobId]/page.tsx) /jobs/[jobId] | 요약, 문항, 상세 요강, 기업 정보, 자동 지원 | WF-JOB, WF-AUTO | 모의 공고·문항 표시, 일부 버튼 미연결. 수집 공고는 SC-24로 연결하며 이 경로는 모의 데이터 전용 |
-| SC-04 | [채용달력](../apps/web/src/app/(app)/calendar/page.tsx) /calendar | 월 이동, 필터, 시작·마감 일정, 공고 창(직무별 마감·자소서 쓰기·원문), 즐겨찾기, 나만의 일정 추가 | WF-CAL | 실제 수집 공고 조회(공고 API) 연결. 즐겨찾기·나만의 일정은 브라우저에만 저장, 중앙 저장 미연결 |
+| SC-04 | [채용달력](../apps/web/src/app/(app)/calendar/page.tsx) /calendar | 월 이동, 필터, 시작·마감 일정, 공고 창(직무별 마감·자소서 쓰기·원문), 즐겨찾기 | WF-CAL | 실제 수집 공고 조회(공고 API) 연결. 즐겨찾기는 브라우저에만 저장, 중앙 저장 미연결 |
 | SC-07 | [자소서 목록](../apps/web/src/app/(site)/cover-letters/page.tsx) /cover-letters | 검색·정렬, 스케쥴러, 전형별 상태 | WF-CL | 모의 데이터 검색·정렬, 실제 저장 문서 미연결 |
 | SC-08 | [자소서 편집](../apps/web/src/app/(app)/cover-letters/new/page.tsx) /cover-letters/new | 문항 탭, 질문·답변, 글자 수, 저장·AI 도구 | WF-CL | 입력·문항 추가·삭제 동작, 저장·AI 미연결 |
 | SC-09 | [지원서 자동 입력](../apps/web/src/app/(site)/auto-apply/page.tsx) /auto-apply | 공고 선택, 자소서 선택, 내용 확인, 실행 안내 | WF-AUTO | 선택·안내 동작, 실제 자동화 미연결 |
@@ -189,7 +189,7 @@ ID는 Jira·시스템 설계서·DB 설계 문서에서 참조하므로 범위�
 | 신규 공고 상세 | 수집 공고는 고정 경로 /jobs/view/?id=에서 조회. 기존 [상세 경로](../apps/web/src/app/(site)/jobs/[jobId]/page.tsx)는 모의 데이터로 빌드 경로 생성 | 목록·홈의 상세 진입도 /jobs/view/?id=로 통일. WF-NFR-10 |
 | 홈 검색·직무 탭 | [추천 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 일반 목록으로 이동, [직무 탭](../apps/web/src/features/home/components/JobCategorySection.tsx)은 선택 표시만 변경 | 검색어·필터를 결과에 반영. WF-HOME-02·05 |
 | 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)에 23:59 고정 문구 | 원문 일정과 시간 정밀도 사용. WF-JOB-04 |
-| 즐겨찾기·나만의 일정 | [즐겨찾기](../apps/web/src/features/recruit-calendar/starred.ts)·[나만의 일정](../apps/web/src/features/recruit-calendar/custom-schedules.ts)은 브라우저 저장소에만 보관 | 로그인 계정의 중앙 저장으로 교체. WF-JOB-06, WF-CAL-05·07 |
+| 즐겨찾기 | [즐겨찾기](../apps/web/src/features/recruit-calendar/starred.ts)는 브라우저 저장소에만 보관 | 로그인 계정의 중앙 저장으로 교체. WF-JOB-06, WF-CAL-05 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)의 저장·AI·불러오기·내보내기 버튼 미연결 | 중앙 저장·문서 선택·AI 요청·출력 연결. WF-CL |
 | 저장 문서 재열기 | [목록](../apps/web/src/features/cover-letter/components/CoverLetterBoard.tsx)에서 문서 ID 대신 공고·직무를 전달 | 동일 저장 문서를 불러오도록 연결. WF-CL-08 |
 | 자동 지원 | [자동 입력](../apps/web/src/features/auto-apply/components/AutoApplyFlow.tsx)은 데스크톱 안내만 표시 | 실제 입력·첨부·승인·저장·접수 결과 연결. WF-AUTO |
@@ -307,7 +307,6 @@ ID는 Jira·시스템 설계서·DB 설계 문서에서 참조하므로 범위�
 | WF-CAL-04 | 필수 | 1 | 상세 창 | 일정 선택 시 공고를 열고 문항·요강·기업 정보를 확인한다. | 이전·다음 공고는 필터 결과 범위에서 이동하고 창을 닫아도 기존 월·조건이 유지된다. |
 | WF-CAL-05 | 필수 | 1 | 즐겨찾기 | 달력에서 즐겨찾기 등록·해제 및 해당 공고 조회를 제공한다. | WF-JOB-06과 동일한 사용자 저장값을 사용한다. |
 | WF-CAL-06 | 필수 | 1 | 달력 탐색 보조 | 미니 달력·보조 패널 표시와 숨기기를 제공한다. | 패널을 닫아도 일정과 선택 조건이 유지되고 주요 버튼이 가려지지 않는다. |
-| WF-CAL-07 | 필수 | 1 | 나만의 일정 | 수집되지 않은 공고를 기업명·공고명·시작·마감일·지원 URL로 직접 달력에 추가하고 삭제한다. | 시작일이 마감일보다 늦으면 저장하지 않는다. 계정의 중앙 개인 영역에 저장해 재로그인 후 복원되며, 수집 공고·공개 공고 데이터와 섞이지 않고 원문이 없음을 표시한다. |
 
 ### 5.6 자기소개서 작성과 관리
 
@@ -679,7 +678,7 @@ GPU가 먼저 배정되면 모델 연결을 병행한다. 늦어지면 일반 �
 | 0.4 | 2026-10-20 | 사용자 위임으로 구현 기본값 확정, 추천 7개 채택·선택 14개 후속 배치, WD를 확정/검증/팀 안건으로 분리, 팀 결정 3개로 정리 |
 | 0.5 | 2026-10-20 | 실제 지원 팀원의 공고 1개·추가 지출 0원·단계적 공개 확정. RunPod 계획을 SSAFY 공용 GPU·제공 예정 EC2·별도 제공 DB 구성으로 변경하고 배정·확인 상태 분리 |
 | 0.6 | 2026-10-20 | 중앙 MySQL·비공개 파일 원본과 PC 실행 경계로 변경. 소유권·동시 수정·전체 제출 스냅샷·일회 승인·복구·백업 기준 반영. 153개 ID와 135/14/4 범위·GPU 전후 단계 유지 |
-| 0.7 | 2026-10-21 | 구현 기준과 팀 결정 사항·프로젝트 개요를 통합해 단일 SRS로 재구성. v0.1 대응표(구 12장)는 이력으로 이동. e8a85ed 와이어프레임 반영: 인턴 전용·교육공고·현직자 과외·합격코치·채팅 요구사항 11개와 화면 5개 삭제, 수집 공고 상세(SC-24)·나만의 일정(WF-CAL-07) 추가, 상세 경로를 /jobs/view/?id=로 변경 |
+| 0.7 | 2026-10-21 | 구현 기준과 팀 결정 사항·프로젝트 개요를 통합해 단일 SRS로 재구성. v0.1 대응표(구 12장)는 이력으로 이동. e8a85ed 와이어프레임 반영: 인턴 전용·교육공고·현직자 과외·합격코치·채팅 요구사항 11개와 화면 5개 삭제, 수집 공고 상세(SC-24) 추가, 상세 경로를 /jobs/view/?id=로 변경. 달력의 사용자 일정 추가 기능은 요구사항에 포함하지 않음(화면 코드 삭제 예정) |
 
 ### A.1 결정 기록
 
