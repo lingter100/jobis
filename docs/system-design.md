@@ -1,7 +1,7 @@
 # Jobis 시스템 설계서
 
 - 버전: 0.2 · 작성일: 2026-10-20
-- 기준: [요구사항 v0.6](requirements.md), [구현 기준과 팀 결정 사항](requirements-recommendations.md), [기술 스택](tech-stack.md)
+- 기준: [요구사항 v0.7](requirements.md) (구현 기준·결정 사항은 8장), [기술 스택](tech-stack.md)
 - 결정 기록: [ADR-0003](adr/0003-initial-implementation-baseline.md), [ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [ADR-0005](adr/0005-system-communication-boundaries.md)
 - 적용 상태: 개발할 시스템의 설계 기준. 서버 배정·코드 구현·설치·성능 시험 완료 상태와 구분한다.
 - 구현 담당·수정 경로: [6인 작업 분담](team-work-allocation.md) · 실행 절차: [AI 작업 방식](conventions/ai-workflow.md)
