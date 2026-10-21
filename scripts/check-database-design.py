@@ -44,7 +44,9 @@ def central_structure():
     for name in ("job_posting", "training"):
         assert tables[name][1]["source_posting_key"] == "VARBINARY(1500)", name
     assert "UNIQUE (approval_id)" in tables["submission_record"][0]
-    assert "FOREIGN KEY (member_id, application_id, run_id, device_id, payload_id, approval_id)" in tables["submission_record"][0]
+    assert "FOREIGN KEY (member_id, application_id, run_id, payload_id, approval_id)" in tables["submission_record"][0]
+    assert "execution_device" not in tables
+    assert "device_id" not in tables["submission_approval"][1] and "device_id" not in tables["application_run"][1]
     assert tables["experience"][1]["result"] == "TEXT"
     assert "source_file_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin," in tables["experience"][0]
     return {"tables": counts, "foreign_keys_checked": checks, "mysql_runtime": "NOT_RUN"}
