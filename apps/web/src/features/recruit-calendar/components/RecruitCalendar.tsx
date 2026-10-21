@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
-import { MOCK_JOB_POSTINGS } from "@/features/job-posting/mocks/job-postings";
+import { useJobPostings } from "@/features/job-posting/api";
 import {
   INITIAL_CALENDAR_FILTERS,
   buildMonthWeeks,
@@ -17,6 +17,8 @@ import { CalendarMonthView } from "@/features/recruit-calendar/components/Calend
 import { CalendarSidePanel } from "@/features/recruit-calendar/components/CalendarSidePanel";
 import { JobPostingDialog } from "@/features/recruit-calendar/components/JobPostingDialog";
 import { MobileRecruitCalendar } from "@/features/recruit-calendar/components/MobileRecruitCalendar";
+import { toJobPosting, useCustomSchedules } from "@/features/recruit-calendar/custom-schedules";
+import { toggleStarred, useStarredPostings } from "@/features/recruit-calendar/starred";
 
 const noopSubscribe = () => () => {};
 
@@ -39,15 +41,24 @@ export function RecruitCalendar() {
 
   const [viewMonth, setViewMonth] = useState<{ year: number; month: number } | null>(null);
   const [filters, setFilters] = useState<CalendarFilters>(INITIAL_CALENDAR_FILTERS);
-  const [starred, setStarred] = useState<Set<string>>(() => new Set());
+  const starred = useStarredPostings();
   const [openPostingId, setOpenPostingId] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [visibleWeeks, setVisibleWeeks] = useState<Set<number>>(() => new Set());
 
+  const fetched = useJobPostings();
+  const customSchedules = useCustomSchedules();
+  const allPostings = useMemo(
+    () => [
+      ...(fetched.status === "ready" ? fetched.data.items : []),
+      ...customSchedules.map(toJobPosting),
+    ],
+    [fetched, customSchedules],
+  );
   const postings = useMemo(
-    () => (today ? filterPostings(MOCK_JOB_POSTINGS, filters, today.getTime()) : []),
-    [filters, today],
+    () => (today ? filterPostings(allPostings, filters, today.getTime(), starred) : []),
+    [allPostings, filters, today, starred],
   );
   const eventsByDate = useMemo(() => groupEventsByDate(postings), [postings]);
 
@@ -74,22 +85,18 @@ export function RecruitCalendar() {
   const updateFilters = (patch: Partial<CalendarFilters>) =>
     setFilters((prev) => ({ ...prev, ...patch }));
 
-  const toggleStar = (postingId: string) =>
-    setStarred((prev) => {
-      const next = new Set(prev);
-      if (next.has(postingId)) next.delete(postingId);
-      else next.add(postingId);
-      return next;
-    });
+  const toggleStar = toggleStarred;
 
   // 공고 창의 이전·다음 이동 순서: 필터를 통과한 공고 목록 순서
   const openIndex = postings.findIndex((posting) => posting.id === openPostingId);
 
   return (
     <>
+      {fetched.status !== "ready" && <FetchNotice state={fetched} />}
+
       {/* PC */}
       <div className="hidden h-[calc(100dvh-52px)] flex-col md:flex">
-        <CalendarFilterBar filters={filters} onChange={updateFilters} />
+        <CalendarFilterBar filters={filters} onChange={updateFilters} todayKey={todayKey} />
         <div className="flex min-h-0 flex-1">
           {panelOpen && (
             <CalendarSidePanel
@@ -122,6 +129,8 @@ export function RecruitCalendar() {
           posting={postings[openIndex]}
           prev={openIndex > 0 ? postings[openIndex - 1] : undefined}
           next={openIndex >= 0 ? postings[openIndex + 1] : undefined}
+          isStarred={openPostingId !== null && starred.has(openPostingId)}
+          onToggleStar={toggleStar}
           onNavigate={setOpenPostingId}
           onClose={() => setOpenPostingId(null)}
         />
@@ -147,5 +156,25 @@ export function RecruitCalendar() {
         />
       </div>
     </>
+  );
+}
+
+/** 공고를 불러오는 중이거나 실패했을 때 달력 위에 띄우는 안내 */
+function FetchNotice({
+  state,
+}: {
+  state: { status: "loading" } | { status: "error"; message: string };
+}) {
+  return (
+    <p
+      role={state.status === "error" ? "alert" : "status"}
+      className={
+        state.status === "error"
+          ? "bg-destructive/10 px-4 py-2 text-center text-sm text-destructive"
+          : "bg-accent px-4 py-2 text-center text-sm text-primary"
+      }
+    >
+      {state.status === "error" ? state.message : "채용공고를 불러오는 중입니다…"}
+    </p>
   );
 }

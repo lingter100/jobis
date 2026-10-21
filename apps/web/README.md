@@ -16,6 +16,21 @@ npm run lint         # ESLint
 npm run format       # Prettier (format:check 로 검사만)
 ```
 
+## 채용공고 데이터
+
+채용달력(`/calendar`)과 수집 공고 상세(`/jobs/view/?id=`)는 `services/ai`의 공고 API에서 실제 수집 공고를 받습니다.
+
+```bash
+# 터미널 1: 공고 수집(처음 1회 이상) 후 API 서버
+cd services/ai && uv sync && uv run python -m collector.run && uv run uvicorn app.main:app --port 8000
+# 터미널 2: 웹
+cd apps/web && npm run dev
+```
+
+- API 주소는 `NEXT_PUBLIC_AI_API_URL`(기본 `http://localhost:8000`)로 바꿀 수 있습니다. `apps/web/.env.local`에 적습니다.
+- 서버에 연결하지 못하면 달력 위에 안내 문구가 나오고 달력은 비어 있습니다. 더미 데이터로 대신 채우지 않습니다.
+- 홈·채용공고 목록 등 다른 화면은 아직 `mocks` 더미 데이터를 씁니다.
+
 ## 디렉터리
 
 ```text

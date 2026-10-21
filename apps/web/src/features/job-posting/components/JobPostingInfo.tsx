@@ -1,31 +1,36 @@
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
+import { PostingContent } from "@/features/job-posting/components/PostingContent";
 import type { JobPosting } from "@/features/job-posting/types";
 import { formatDateTime } from "@/lib/date";
 
-/** 상세 요강 (공고 상세 화면·채용달력 공고 창 공용) */
-export function JobDescriptionContent({ posting }: { posting: JobPosting }) {
+/** 상세 요강 (공고 상세 화면·채용달력 공고 창 공용). loading: 원문을 담은 공고 한 건을 받는 중 */
+export function JobDescriptionContent({
+  posting,
+  loading,
+}: {
+  posting: JobPosting;
+  loading?: boolean;
+}) {
   return (
     <>
       <h2 className="text-lg font-bold text-[#333]">상세 요강</h2>
       <dl className="mt-4 grid grid-cols-[80px_1fr] gap-y-2 text-sm">
         <dt className="text-[#999]">접수기간</dt>
         <dd className="text-[#333]">
-          {formatDateTime(posting.startAt)} ~ {formatDateTime(posting.endAt)}
+          {posting.isRolling
+            ? `${formatDateTime(posting.startAt)} ~ 채용 시 마감 (수시)`
+            : `${formatDateTime(posting.startAt)} ~ ${formatDateTime(posting.endAt)}`}
         </dd>
         <dt className="text-[#999]">모집직무</dt>
         <dd className="text-[#333]">
-          {posting.positions.map((position) => position.name).join(", ")}
+          {posting.positions.length > 3
+            ? `${posting.positions[0].name} 외 ${posting.positions.length - 1}개 직무`
+            : posting.positions.map((position) => position.name).join(", ")}
         </dd>
         <dt className="text-[#999]">채용형태</dt>
-        <dd className="text-[#333]">{posting.employmentTypes.join(", ")}</dd>
+        <dd className="text-[#333]">{posting.employmentTypes.join(", ") || "공고에 미표기"}</dd>
       </dl>
-      {/* 공고 원문(이미지·본문) 자리 */}
-      <div
-        aria-hidden
-        className="mt-6 flex h-[320px] items-center justify-center rounded-md bg-ivory text-sm text-[#999]"
-      >
-        공고 원문
-      </div>
+      <PostingContent posting={posting} loading={loading} />
     </>
   );
 }

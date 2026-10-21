@@ -6,7 +6,14 @@ import { ChevronDown, PenLine } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import type { JobPosting } from "@/features/job-posting/types";
+import { toDateKey } from "@/features/recruit-calendar/calendar";
 import { cn } from "@/lib/utils";
+
+/** 2026-10-21 → 10.21 (직무별 마감일) */
+function formatShortDate(iso: string) {
+  const [, month, day] = toDateKey(iso).split("-");
+  return `${month}.${day}`;
+}
 
 /** 모집 직무 목록. [자소서 문항 보기]로 문항을 펼치고, 그 문항으로 자소서 작성을 시작한다. */
 export function JobPositionList({ posting }: { posting: JobPosting }) {
@@ -20,13 +27,30 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
       <ul className="flex flex-col gap-2">
         {posting.positions.map((position) => {
           const isOpen = openId === position.id;
-          const writeHref = `${ROUTES.coverLetterNew}?jobId=${posting.id}&positionId=${position.id}`;
+          const writeHref = `${ROUTES.coverLetterNew}?jobId=${encodeURIComponent(posting.id)}&positionId=${encodeURIComponent(position.id)}`;
 
           return (
             <li key={position.id} className="rounded-lg border border-[#ddd]">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:flex-nowrap">
                 <span className="w-10 text-xs text-[#999]">{position.employmentType}</span>
-                <span className="flex-1 text-[15px] text-[#333]">{position.name}</span>
+                <span className="flex-1 text-[15px] text-[#333]">
+                  {position.name}
+                  {position.endAt && position.endAt !== posting.endAt && (
+                    <span className="ml-2 text-xs text-[#999]">
+                      {position.isRolling ? "수시" : `~${formatShortDate(position.endAt)}`}
+                    </span>
+                  )}
+                </span>
+                {position.applyUrl && position.applyUrl !== posting.applyUrl && (
+                  <a
+                    href={position.applyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm text-[#777] underline underline-offset-2"
+                  >
+                    직무 공고
+                  </a>
+                )}
                 <button
                   type="button"
                   aria-expanded={isOpen}
@@ -40,14 +64,30 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
 
               {isOpen && (
                 <div className="border-t border-[#eee] bg-ivory/50 px-4 py-4">
+                  {position.questions.length === 0 && (
+                    <p className="text-sm leading-6 text-[#777]">
+                      아직 등록된 자소서 문항이 없습니다. 문항은{" "}
+                      <a
+                        href={position.applyUrl || posting.applyUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary underline underline-offset-2"
+                      >
+                        채용 사이트
+                      </a>
+                      에서 확인해 주세요.
+                    </p>
+                  )}
                   <ol className="flex flex-col gap-3">
                     {position.questions.map((question, index) => (
                       <li key={question.id} className="text-sm leading-6 text-[#333]">
                         <span className="font-semibold">{index + 1}. </span>
                         {question.question}
-                        <span className="ml-1 text-xs text-[#999]">
-                          ({question.maxLength.toLocaleString()}자)
-                        </span>
+                        {question.maxLength > 0 && (
+                          <span className="ml-1 text-xs text-[#999]">
+                            ({question.maxLength.toLocaleString()}자)
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ol>

@@ -17,9 +17,27 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
 
       <h1 className="mt-3 text-2xl leading-[34px] font-bold text-[#333]">{posting.title}</h1>
       <p className="mt-1 text-sm text-[#555]">
-        이 공고는 <span className="text-primary">마감일 23:59</span>까지 접수하는 공고입니다. 지원을
-        서두르세요.
+        {posting.isRolling ? (
+          <>
+            이 공고는 <span className="text-primary">수시채용</span> 공고입니다. 채용이 끝나면 예고
+            없이 마감될 수 있습니다.
+          </>
+        ) : (
+          <>
+            이 공고는 <span className="text-primary">마감일 23:59</span>까지 접수하는 공고입니다.
+            지원을 서두르세요.
+          </>
+        )}
       </p>
+      {posting.tags && posting.tags.length > 0 && (
+        <ul aria-label="공고 특징" className="mt-3 flex flex-wrap gap-1.5">
+          {posting.tags.map((tag) => (
+            <li key={tag} className="rounded-full bg-accent px-2.5 py-0.5 text-xs text-primary">
+              {tag}
+            </li>
+          ))}
+        </ul>
+      )}
 
       <dl className="mt-6 grid grid-cols-3 divide-x divide-[#ddd] text-center text-xs text-[#555] md:text-sm">
         <div className="flex flex-col items-center md:flex-row md:justify-center md:gap-1">
