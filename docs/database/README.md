@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 35개 실제 정의 테이블. 계정·공고·수집·문의 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
 | 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 27개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
-| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 8개. 기기·실행·전체 payload·승인·제출·파일 사본·이벤트 |
+| 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 7개. 실행(실행권)·입력 항목·전체 payload·승인·제출·파일 사본·이벤트. runner는 API를 통해서만 접근 |
 | 정책 | [자료 수명과 보안](security-and-lifecycle.md) / [실행 프로토콜](execution-protocol.md) | 소유권·파일 삭제·전체 백업·운영 복구·기기/승인/중복 처리 |
 
 SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적용할 마이그레이션·사용자 자료 이관·암호화 구현이 아니다. API 착수 시 Flyway로 옮기고 실제 제공 MySQL 버전에서 검증한다. 후속 테이블이 정의되어 있어도 후속 기능이 첫 출시 필수가 되지는 않는다.
@@ -26,7 +26,7 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 
 `python scripts/check-database-design.py`는 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
 
-2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. [검증 절차·결과](tests/README.md)를 따른다. API/PC 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
+2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. 2026-10-21 서버 실행 기준 개정(기기 테이블 제거) 후 MySQL 8.0.46(STRICT_TRANS_TABLES)에서 69개 테이블·107개 FK와 회귀 SQL `PASS`를 다시 확인했다. [검증 절차·결과](tests/README.md)를 따른다. API/PC 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
 
 ## 그림
 

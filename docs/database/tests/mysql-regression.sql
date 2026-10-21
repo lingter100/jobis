@@ -46,29 +46,27 @@ CALL jobis_test_assert(
 INSERT INTO application (id,member_id,job_posting_id,job_posting_version,position_id,company_name,position_name,process_status,created_at,updated_at)
 VALUES ('app-a',94101,1,1,1,'synthetic','IT','UNCONFIRMED',NOW(),NOW()),
        ('app-b',94101,2,1,2,'synthetic','IT','UNCONFIRMED',NOW(),NOW());
-INSERT INTO execution_device (id,member_id,installation_id,created_at)
-VALUES ('device-a',94101,'install-a',NOW());
-INSERT INTO application_run (id,member_id,application_id,device_id,status,created_at,updated_at)
-VALUES ('run-a',94101,'app-a','device-a','RUNNING',NOW(),NOW());
+INSERT INTO application_run (id,member_id,application_id,status,lease_owner,created_at,updated_at)
+VALUES ('run-a',94101,'app-a','RUNNING','runner-1',NOW(),NOW());
 INSERT INTO submission_payload (id,member_id,application_id,schema_version,capture_basis,payload_json,content_hash,created_at)
 VALUES ('payload-a',94101,'app-a',1,'SITE_VERIFIED',
         JSON_OBJECT('schemaVersion',1,'fields',JSON_OBJECT('name','synthetic'),'consents',JSON_ARRAY()),
         REPEAT('b',64),NOW());
--- fixture 해시는 DB 제약 시험용이다. canonical JSON 해시 검증은 API/PC 계약 시험에서 수행한다.
-INSERT INTO submission_approval (id,member_id,application_id,run_id,device_id,payload_id,approved_at,expires_at,created_at,updated_at)
-VALUES ('approval-a',94101,'app-a','run-a','device-a','payload-a',
+-- fixture 해시는 DB 제약 시험용이다. canonical JSON 해시 검증은 API/runner 계약 시험에서 수행한다.
+INSERT INTO submission_approval (id,member_id,application_id,run_id,payload_id,approved_at,expires_at,created_at,updated_at)
+VALUES ('approval-a',94101,'app-a','run-a','payload-a',
         '2026-10-20 00:00:00','2026-10-20 00:10:00',NOW(),NOW());
 CALL jobis_test_reject(
   'UPDATE submission_approval SET expires_at=''2026-10-20 00:10:01'' WHERE id=''approval-a''',3819);
 CALL jobis_test_reject(
   'UPDATE submission_approval SET application_id=''app-b'' WHERE id=''approval-a''',1452);
 INSERT INTO submission_record
-  (id,member_id,application_id,run_id,device_id,payload_id,approval_id,submit_method,idempotency_key,submitted_at,result,created_at,updated_at)
-VALUES ('submission-a',94101,'app-a','run-a','device-a','payload-a','approval-a',
+  (id,member_id,application_id,run_id,payload_id,approval_id,submit_method,idempotency_key,submitted_at,result,created_at,updated_at)
+VALUES ('submission-a',94101,'app-a','run-a','payload-a','approval-a',
         'AUTO','request-a',NOW(),'INTENT_RECORDED',NOW(),NOW());
 CALL jobis_test_reject(
-  'INSERT INTO submission_record (id,member_id,application_id,run_id,device_id,payload_id,approval_id,submit_method,idempotency_key,submitted_at,result,created_at,updated_at)
-   SELECT ''submission-b'',member_id,application_id,run_id,device_id,payload_id,approval_id,submit_method,''request-b'',submitted_at,result,created_at,updated_at
+  'INSERT INTO submission_record (id,member_id,application_id,run_id,payload_id,approval_id,submit_method,idempotency_key,submitted_at,result,created_at,updated_at)
+   SELECT ''submission-b'',member_id,application_id,run_id,payload_id,approval_id,submit_method,''request-b'',submitted_at,result,created_at,updated_at
    FROM submission_record WHERE id=''submission-a''',1062);
 CALL jobis_test_reject(
   'UPDATE submission_record SET result=''CONFIRMED'' WHERE id=''submission-a''',3819);
