@@ -7,7 +7,6 @@ import { Menu } from "lucide-react";
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { MOBILE_MENU_LINKS } from "@/constants/navigation";
-import { openChatPanel } from "@/features/chat/chat-panel-store";
 
 /**
  * 모바일 전체 메뉴(☰). 로그인 상태로 고정해 상단에 계정 정보를 보여준다.
@@ -36,22 +35,12 @@ export function MobileMenuSheet() {
             {MOBILE_MENU_LINKS.map((link) => (
               <li key={link.label}>
                 <SheetClose asChild>
-                  {link.action === "chat" ? (
-                    <button
-                      type="button"
-                      onClick={openChatPanel}
-                      className="block w-full px-6 py-[22px] text-left text-lg leading-[22px] font-semibold text-[#333]"
-                    >
-                      {link.label}
-                    </button>
-                  ) : (
-                    <Link
-                      href={link.href}
-                      className="block px-6 py-[22px] text-lg leading-[22px] font-semibold text-[#333]"
-                    >
-                      {link.label}
-                    </Link>
-                  )}
+                  <Link
+                    href={link.href}
+                    className="block px-6 py-[22px] text-lg leading-[22px] font-semibold text-[#333]"
+                  >
+                    {link.label}
+                  </Link>
                 </SheetClose>
               </li>
             ))}

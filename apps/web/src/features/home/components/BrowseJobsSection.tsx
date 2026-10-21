@@ -20,10 +20,6 @@ const BROWSE_GROUPS = [
     links: ["대기업 신입 채용", ...JOB_CATEGORIES.map((category) => `신입 ${category} 채용`)],
   },
   {
-    title: "인턴 채용공고 🌱",
-    links: ["대기업 인턴 채용", ...JOB_CATEGORIES.map((category) => `인턴 ${category} 채용`)],
-  },
-  {
     title: "경력 채용공고 🐓",
     links: ["대기업 경력 채용", ...JOB_CATEGORIES.map((category) => `경력 ${category} 채용`)],
   },
@@ -48,7 +44,7 @@ export function BrowseJobsSection() {
             !expanded && "max-h-[220px]",
           )}
         >
-          <div className="grid grid-cols-2 gap-10 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-10 lg:grid-cols-3">
             {BROWSE_GROUPS.map((group) => (
               <div key={group.title}>
                 <h3 className="text-lg font-semibold text-[#333]">{group.title}</h3>

@@ -4,7 +4,6 @@ import {
   CalendarDays,
   FileText,
   FolderOpen,
-  MessageSquareText,
   Newspaper,
   Smile,
   Trophy,
@@ -29,12 +28,11 @@ const QUICK_MENU_ITEMS: QuickMenuItem[] = [
   { label: "채용큐레이션", href: ROUTES.comingSoon, icon: FolderOpen },
   { label: "대외활동·공모전", href: ROUTES.comingSoon, icon: Trophy, badge: "N" },
   { label: "기업정보", href: ROUTES.comingSoon, icon: Building2, mobile: true },
-  { label: "채팅", href: ROUTES.comingSoon, icon: MessageSquareText },
   { label: "자기소개서", href: ROUTES.coverLetterNew, icon: FileText },
   { label: "커뮤니티", href: ROUTES.comingSoon, icon: Smile, mobile: true },
 ];
 
-/** 아이콘 바로가기. PC는 8개, 모바일은 4개를 보여준다. */
+/** 아이콘 바로가기. PC는 7개, 모바일은 4개를 보여준다. */
 export function QuickMenu() {
   return (
     <nav aria-label="바로가기 메뉴">

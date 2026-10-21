@@ -9,7 +9,6 @@ import {
   Eye,
   Heart,
   MessageSquareMore,
-  MessagesSquare,
   MoreHorizontal,
   Pencil,
 } from "lucide-react";
@@ -115,13 +114,6 @@ function PostItem({ post, isFirst }: { post: CommunityPost; isFirst: boolean }) 
       <header className="mb-3 flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
           <span className="truncate font-semibold text-[#333]">{post.author}</span>
-          {post.chatRoom && (
-            <>
-              <Bot aria-label="AI 봇" className="size-4 shrink-0 text-primary" />
-              <MessagesSquare aria-hidden className="size-3.5 shrink-0 text-[#999]" />
-              <span className="truncate font-semibold text-[#555]">{post.chatRoom}</span>
-            </>
-          )}
           <span className="shrink-0 text-[13px] text-[#777]">
             · <time>{post.createdAgo}</time>
           </span>
@@ -148,16 +140,6 @@ function PostItem({ post, isFirst }: { post: CommunityPost; isFirst: boolean }) 
           {post.body}
         </p>
       </Link>
-
-      {post.chatRoom && (
-        <Link
-          href={PENDING_HREF}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#f3f3f3] px-4 py-1.5 text-sm font-medium text-[#333]"
-        >
-          {post.chatRoom}
-          <span className="font-normal text-[#777]">· 채팅방</span>
-        </Link>
-      )}
 
       <div className="mt-3 flex items-center gap-1 text-sm text-[#777]">
         <button

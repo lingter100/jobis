@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
-import { SuggestionPanel } from "@/features/home/components/ChatRoomSection";
 import { SectionHeader } from "@/features/home/components/SectionHeader";
 import { MOCK_POPULAR_APPLIES, MOCK_SUGGESTED_COMPANIES } from "@/features/home/mocks/home";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
@@ -63,6 +62,26 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between">
       <dt className="text-[#999]">{label}</dt>
       <dd className="text-[#333]">{value}</dd>
+    </div>
+  );
+}
+
+function SuggestionPanel({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className="hidden w-[280px] shrink-0 rounded-lg bg-ivory p-5 lg:block">
+      <p className="font-semibold text-[#333]">{title}</p>
+      <ul className="mt-6 flex flex-wrap gap-2">
+        {items.map((item) => (
+          <li key={item}>
+            <Link
+              href={ROUTES.comingSoon}
+              className="block rounded-full border border-[#ddd] bg-white px-3 py-1.5 text-[13px] text-[#333]"
+            >
+              {item}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

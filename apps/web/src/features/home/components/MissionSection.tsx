@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { SectionHeader } from "@/features/home/components/SectionHeader";
@@ -12,8 +11,8 @@ export function MissionSection() {
       <SectionHeader title="취준 미션을 수행해 보세요 🚩" />
       <p className="mt-6 text-base font-semibold text-[#333]">진행 중인 미션 ⚡️</p>
 
-      <div className="relative mt-3">
-        <ul className="grid grid-cols-2 gap-6 lg:w-[840px] lg:grid-cols-3">
+      <div className="mt-3">
+        <ul className="grid grid-cols-2 gap-6 lg:max-w-[560px]">
           {MOCK_MISSIONS.map((mission) => (
             <li
               key={mission.id}
@@ -35,13 +34,6 @@ export function MissionSection() {
             </li>
           ))}
         </ul>
-        <button
-          type="button"
-          aria-label="다음 미션"
-          className="absolute top-1/2 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full border bg-white lg:left-[816px] lg:flex"
-        >
-          <ChevronRight aria-hidden className="size-5 text-[#555]" />
-        </button>
       </div>
     </section>
   );
