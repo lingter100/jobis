@@ -37,7 +37,9 @@ def central_structure():
             for c, p in zip(cc, pp):
                 assert c in cols and p in tables[parent][1], (name, c, parent, p)
                 assert cols[c] == tables[parent][1][p], (name, c, parent, p, "type")
-            if filename != "server-schema.sql" and parent != "member":
+            # 개인·실행 테이블끼리의 관계는 소유자 복합 키로 묶는다.
+            # 회원 소유가 아닌 공통·운영 테이블(server-schema.sql)을 참조할 때는 예외다.
+            if filename != "server-schema.sql" and tables[parent][2] != "server-schema.sql":
                 assert cc[0] == pp[0] == "member_id", (name, parent, "owner")
             checks += 1
     assert "applicant_stat_contribution" not in tables
