@@ -25,3 +25,4 @@
 | [0010](0010-web-first-server-auto-apply.md) | 웹 우선 구현과 서버 자동 지원 실행 | 승인 |
 | [0011](0011-runner-service.md) | 자동 지원 실행기 서비스 분리 | 승인 |
 | [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 |
+| [0013](0013-posting-hybrid-semantic-search.md) | 공고 검색에 오픈소스 임베딩 하이브리드 검색 도입 | 제안 |

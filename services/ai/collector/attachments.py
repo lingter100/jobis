@@ -74,24 +74,66 @@ def _limit(text):
 
 
 # 지원서 작성 안내(연락처·증빙·홈페이지 확인 등)는 묻는 말투여도 문항이 아니다
-NOT_QUESTION = re.compile(r"연락처|휴대폰|전화번호|이메일|증빙|첨부\s*서류|홈페이지|응시원서에는|책임은|주민등록|사진|서명|날인")
+NOT_QUESTION = re.compile(r"연락처|휴대폰|전화번호|이메일|증빙|첨부\s*서류|홈페이지|응시원서에는|책임은|주민등록|사진|서명|날인|"
+                          r"개인\s*정보|동의|작성\s*필수|항목\s*마다|항목\s*별|정확하고\s*충실")
 # 문항 뒤에 붙어 들어온 다음 안내(□ 첨부서류 …)와 글자 수 표기의 남은 조각
 TRAILING = re.compile(r"\s*(?:[□■◦▶]|\(\s*최소\s*/?\s*$|\(?\s*이내\s*\)\s*$|\(\s*\)\s*$).*$")
 
 
+# PDF 줄바꿈·글자 배치 때문에 떨어진 조사·어미. 이 말들은 혼자 한 단어가 될 수 없으니 앞말에 붙인다 ("본인 의" → "본인의")
+SPLIT_PARTICLE = re.compile(r"(?<=[가-힣]) (의|을|를|은|는|에|에서|으로|로|와|과|시오|니다|는지|습니까|었는지|였는지|었던|였던)"
+                            r"(?=[\s,.)?]|$)")
+
+
 def _clean(text):
     t = unicodedata.normalize("NFKC", text)  # HWP의 고정폭·전각 공백
+    t = re.sub(r"[\x00-\x1f]", " ", t)       # PDF에서 딸려 온 NUL 등 제어 문자
+    t = re.sub(r"\(\s*[\d,]+\s*~\s*[\d,]+\s*자\s*\)", " ", t)  # "(0 ~ 500자)" 범위 표기
     t = LIMIT_TEXT.sub(" ", t)
     t = re.sub(r"최소\s*자\s*최대\s*자\s*입력\s*가능", " ", t)
+    t = re.sub(r"(?<=[.?])\s*이상\s*으?로?\s*작성.*$", "", t)  # "N자 이상으로 작성"에서 숫자를 지운 뒤 남은 말
     t = re.sub(r"\s+", " ", t).strip(" -:·")
     t = re.sub(r"\s+([.,?)])", r"\1", t)
+    t = SPLIT_PARTICLE.sub(r"\1", t)
     while (cut := TRAILING.sub("", t)) != t:
         t = cut.strip()
     return t
 
 
-def parse_questions(text):
-    """첨부 문서 텍스트 → [{"question", "maxLength"}]. "자기소개" 이후의 번호 붙은 묻는 문장만 문항으로 본다."""
+# 입사지원서의 이력 칸 제목 (자소서 문항이 아니다): "1. 인적사항", "2. 학력사항(*)" …
+RESUME_SECTION = re.compile(r"인적\s*사항|학력|자격\s*사항|경력\s*사항|경험\s*활동|병역|어학|가족|교육\s*사항|기본\s*정보|봉사|수상|"
+                            r"활동\s*사항|연구\s*실적|자격증|성\s*명")
+# "지원동기/포부", "성격 및 인생관"처럼 주제만 적은 문항 (묻는 말투가 없다)
+TOPIC = re.compile(r"[가-힣A-Za-z0-9 /·,()&-]{2,40}")
+# 공고문의 다른 구획 제목·면접 평가요소·결격사유 (주제 모양이어도 문항이 아니다)
+TOPIC_DENY = re.compile(r"제출|전형|시험|우대|결격|임용될|피성년|파산|징계|가산점|근무\s*조건|복리후생|유의\s*사항|문의|질의|"
+                        r"평가|정신자세|논리성|발전\s*가능성|기타|일정|접수|채용\s*인원|모집|자격\s*요건")
+
+
+def _topic_ok(question, limit, allow_topics):
+    if not TOPIC.fullmatch(question) or RESUME_SECTION.search(question) or TOPIC_DENY.search(question):
+        return False
+    # 글자 수가 붙은 주제("지원동기/포부 500자")는 어디서나, 글자 수 없는 주제는 지원서·자기소개서 서식 파일에서만
+    return limit >= 100 if limit else allow_topics
+
+
+def _unvertical(text):
+    """세로쓰기 표에서 한 글자씩 줄이 나뉜 글을 다시 붙인다 ("자\\n기\\n소\\n개\\n서" → "자기소개서").
+    이어 붙인 뒤 "1 성장과정 2 성격 및 인생관"의 번호 앞에서 줄을 나눈다."""
+    lines = text.splitlines()
+    filled = [ln for ln in lines if ln.strip()]
+    if not filled or sum(len(ln.strip()) <= 1 for ln in filled) / len(filled) < 0.6:
+        return text
+    joined = "".join(ln if ln.strip() else " " for ln in lines).replace("\x00", " ")
+    joined = re.sub(r" {2,}", " ", joined)
+    return re.sub(r"(?<![\d.])\s*(\d{1,2})\s+(?=[가-힣])", r"\n\1. ", joined)
+
+
+def parse_questions(text, allow_topics=True):
+    """첨부 문서 텍스트 → [{"question", "maxLength"}]. "자기소개" 이후의 번호 붙은 항목 중
+    묻는 문장이거나, 글자 수 제한이 붙었거나, 주제만 적은 항목이 둘 이상 이어지면 문항으로 본다.
+    allow_topics=False(공고문 등 서식이 아닌 파일)면 글자 수 없는 주제 항목은 받지 않는다."""
+    text = _unvertical(text)
     start = text.find("자기소개")
     if start < 0:
         return []
@@ -112,17 +154,26 @@ def parse_questions(text):
                 current.append(line)
     if current:
         blocks.append(current)
-    out, seen = [], set()
+    out, topics, seen = [], [], set()
     for block in blocks:
         raw = " ".join(block)
-        question = _clean(raw)
+        question = _clean(raw.replace("(예시)", ""))
+        limit = _limit(raw)
         # 다른 번호 항목이 섞여 들어온 덩어리(서식 설명 등)는 문항이 아니다
         mixed = len(re.findall(r"(?<!\d)\d{1,2}\s*\.(?!\d)", question)) >= 2
-        if (not ASK.search(question) or NOT_QUESTION.search(question) or not 10 <= len(question) <= 500
-                or question in seen or mixed):
+        if NOT_QUESTION.search(question) or question in seen or mixed or not 2 <= len(question) <= 500:
+            continue
+        item = {"question": question, "maxLength": limit}
+        if ASK.search(question) and len(question) >= 10:
+            out.append(item)
+        elif _topic_ok(question, limit, allow_topics):
+            topics.append(item)  # "지원동기/포부(0 ~ 500자)", "성장과정"
+        else:
             continue
         seen.add(question)
-        out.append({"question": question, "maxLength": _limit(raw)})
+    # 주제만 적은 항목은 하나만 있으면 우연일 수 있어 둘 이상일 때만 문항으로 본다 (글자 수가 붙었으면 하나도 인정)
+    if len(topics) >= 2 or any(t["maxLength"] for t in topics):
+        out += topics
     return out
 
 
@@ -136,7 +187,8 @@ def reclean(con):
         new = []
         for q in old:
             text = _clean(q["question"])
-            if ASK.search(text) and not NOT_QUESTION.search(text) and 10 <= len(text) <= 500:
+            ok = (ASK.search(text) and len(text) >= 10) or _topic_ok(text, q["maxLength"], True)
+            if ok and not NOT_QUESTION.search(text) and len(text) <= 500:
                 new.append({"question": text, "maxLength": q["maxLength"]})
         if new != old:
             changed += 1
@@ -259,7 +311,7 @@ def read_posting(con, posting_id, page_url):
         if len((text or "").strip()) < 50:
             _record(con, posting_id, url, name, "no_text")
             continue
-        questions = parse_questions(text)
+        questions = parse_questions(text, allow_topics=bool(FILE_PRIORITY[0].search(name)))
         _record(con, posting_id, url, name, "questions" if questions else "no_questions", len(questions))
         if questions:
             details.save_questions(con, posting_id, questions)

@@ -61,3 +61,45 @@ def test_missing_key_is_reported():
     os.environ.pop("ZZ_NOT_SET_KEY", None)
     with pytest.raises(config.MissingKey):
         config.require_key("ZZ_NOT_SET_KEY")
+
+
+def test_ats_discovers_company_sites_written_in_postings(tmp_path, monkeypatch):
+    """공고 원문에 적힌 회사 채용 사이트(recruiter·그리팅)를 감시 대상으로 등록한다. 플랫폼 공용 주소는 제외."""
+    from collector import db, details
+    from collector.sources import ats
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = details.connect()
+    db.upsert(con, "work24", "1", "공고", "GS리테일", "https://w/1")
+    details.save(con, 1, "ok", "<p>지원: https://GSRetail.recruiter.co.kr/career/home , www.recruiter.co.kr</p>")
+    con.commit()
+    ats.discover(con)
+    hosts = {r[0] for r in con.execute("SELECT host FROM watch_targets")}
+    assert "gsretail.recruiter.co.kr" in hosts and "koreanair.recruiter.co.kr" in hosts
+    assert "www.recruiter.co.kr" not in hosts
+
+
+def test_toss_company_and_due_in_title():
+    from datetime import date
+    from collector.sources.groups import toss
+    assert [toss._company(s) for s in ["증권", "토스", "토스 외 3개 계열사"]] == ["토스증권", "토스", "토스"]
+    assert toss._due("Data Engineer 집중채용 (~10/25)", date(2026, 10, 21)) == "2026-10-25"
+    assert toss._due("연말 채용 (~1/5)", date(2026, 12, 1)) == "2027-01-05"
+    assert toss._due("Account Manager") is None
+
+
+def test_recruiter_company_name():
+    """recruiter 공고 회사명: 제목 [회사] 머리말 > 주소를 적은 공고들의 회사명 > 호스트 이름."""
+    from collector.sources import ats
+    assert ats.org_for("[ABL생명] 총무지원팀 계약직 채용", "abl.recruiter.co.kr") == "ABL생명"
+    assert ats.org_for("[경력] 데이터 엔지니어", "k-water.recruiter.co.kr", "한국수자원공사") == "한국수자원공사"
+    assert ats.org_for("사무직", "x.recruiter.co.kr") == "x"
+    assert ats._company_name(["한국수자원공사", "한국수자원공사", "(주)대행사"]) == "한국수자원공사"
+    assert ats._company_name(["A사", "B사"]) is None
+
+
+def test_work24_keyword_in_title():
+    """고용24 검색어는 제목에서만, 영문 검색어는 단어로만 찾는다."""
+    from collector.sources import work24
+    assert work24.title_matches("AI 엔지니어") and work24.title_matches("IT보안 영업") and work24.title_matches("웹디자이너")
+    assert work24.title_matches("Data Analyst") and work24.title_matches("Sr. Backend Engineer")
+    assert not work24.title_matches("MAIN 생산직") and not work24.title_matches("UNIT 관리") and not work24.title_matches("사무직")

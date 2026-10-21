@@ -61,6 +61,8 @@ def _mysql_type(decl, is_pk):
         return "BIGINT"
     if any(t in d for t in ("REAL", "FLOA", "DOUB")):
         return "DOUBLE"
+    if "BLOB" in d:  # 검색 벡터 등 바이너리
+        return "LONGBLOB"
     # 출처 번호·호스트 같은 문자 키는 대소문자를 구분해 비교한다
     return "VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" if is_pk else "LONGTEXT"
 

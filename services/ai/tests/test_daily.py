@@ -79,3 +79,21 @@ def test_sources_reading_career_discovery_work_before_discovery(tmp_path, monkey
     """회사 홈페이지 탐색을 아직 안 돌렸어도 커리어링크·어플라이인 감시 대상 조회가 실패하지 않는다."""
     con = _db(tmp_path, monkeypatch)
     assert con.execute("SELECT COUNT(*) FROM career_discovery").fetchone()[0] == 0
+
+
+def test_quality_drop_warning():
+    """수집은 정상인데 화면에 보이는 공고·원문·문항이 크게 줄면 경고한다."""
+    from collector import quality
+    before = {"postings": 8000, "with_original": 10000, "with_questions": 150}
+    assert quality.drop_warnings({"postings": 7900, "with_original": 9900, "with_questions": 140}, before) == []
+    assert quality.drop_warnings({"postings": 3000, "with_original": 9900, "with_questions": 150}, before) == [
+        "진행 중 공고 급감: 8000 → 3000 (변환 규칙·사이트 구조 변경 의심)"]
+    assert quality.drop_warnings({"postings": 1}, None) == []
+
+
+def test_daily_summary_message():
+    from collector import daily
+    title, lines = daily._summary({"new_postings": 12, "new_by_company_type": {"대기업": 3, "공기업": 5},
+                                   "postings": 5000, "with_questions": 300, "new_examples": ["A | b"]})
+    assert title == "정상 수집"
+    assert lines[0] == "오늘 새 공고 12건 (공기업 5, 대기업 3)" and lines[-1] == "A | b"

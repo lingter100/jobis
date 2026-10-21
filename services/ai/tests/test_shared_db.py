@@ -96,3 +96,16 @@ def test_first_pull_replaces_old_local_rows(tmp_path, monkeypatch, remote):
     r.commit()
     shared_db.pull(r, rcon, prefix=prefix, log=lambda *_: None)
     assert _rows(r, "SELECT * FROM posting_groups") == [(1, 1), (2, 2)]
+
+
+def test_blob_columns_round_trip(tmp_path, monkeypatch, remote):
+    """검색 벡터 같은 바이너리 칸도 그대로 올라가고 내려온다."""
+    rcon, prefix = remote
+    w = _writer(tmp_path, monkeypatch)
+    w.execute("CREATE TABLE vecs (id INTEGER PRIMARY KEY, vector BLOB NOT NULL)")
+    w.execute("INSERT INTO vecs VALUES (1, ?)", (bytes(range(256)) * 6,))
+    w.commit()
+    shared_db.publish(w, rcon, prefix=prefix, log=lambda *_: None)
+    r = _reader(tmp_path)
+    shared_db.pull(r, rcon, prefix=prefix, log=lambda *_: None)
+    assert r.execute("SELECT vector FROM vecs").fetchone()[0] == bytes(range(256)) * 6

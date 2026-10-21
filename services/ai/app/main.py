@@ -3,22 +3,34 @@
 실행: uv run uvicorn app.main:app --reload --port 8000   (services/ai 에서)
 """
 import copy
+import gzip
+import hashlib
 import json
 import os
 import sqlite3
+import threading
+from contextlib import asynccontextmanager
 from datetime import date
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
-from app.job_postings import list_job_postings
+from app import images, semantic
+from app.job_postings import is_new, list_job_postings
 from collector import details
 from collector.config import DB_PATH
 
-app = FastAPI(title="B103 AI", version="0.1.0")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    _warm()
+    yield
+
+
+app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -38,44 +50,172 @@ def health():
     return {"status": "ok", "db": DB_PATH.exists()}
 
 
-# 목록 계산(중복 합치기·묶기)과 JSON 직렬화는 수천 건에 몇 초 걸린다. 수집 DB가 그대로면 이전 결과를 쓴다.
-# {(DB 상태, since, until): {"items": [...], "json": bytes | None}}
+# 목록 계산(중복 합치기·묶기)과 JSON 직렬화는 1초 가까이 걸린다. 수집 DB가 그대로면 이전 결과를 쓴다.
+# 수집으로 DB가 바뀌면 직전 결과로 바로 답하고 새 목록은 뒤에서 계산해 바꿔 끼운다 (stale-while-revalidate).
+# {(DB 상태, since, until): {"items": [...], "json", "gz", "etag", "by_id"}}
 _list_cache: dict = {}
+_refreshing: set = set()
+_cache_lock = threading.Lock()
+# 시험에서는 바뀐 DB를 바로 반영해야 결과를 확인할 수 있다
+SYNC_REFRESH = False
 
 
-def _cache_entry(con, since=None, until=None):
+def _signature(con):
     signature = con.execute("SELECT COUNT(*), MAX(id), MAX(last_seen) FROM postings").fetchone()
     groups = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='posting_groups'").fetchone()
     if groups:
         signature += con.execute("SELECT COUNT(*), MAX(group_id) FROM posting_groups").fetchone()
-    key = (signature, since, until)
-    if key not in _list_cache:
+    # 문항이 새로 생기면 목록의 questionCount도 바뀌어야 한다
+    signature += con.execute("SELECT COUNT(*), SUM(length(questions)) FROM posting_questions").fetchone()
+    return signature
+
+
+def _build(con, since, until):
+    entry = {"items": list_job_postings(con, since, until),
+             "json": None, "gz": None, "etag": None, "by_id": None, "search": None}
+    _encode(entry)
+    return entry
+
+
+def _store(key, entry):
+    with _cache_lock:
         # 기간별로 하나씩만 두고, DB가 바뀐 옛 결과는 버린다
-        for old in [k for k in _list_cache if k[1:] == key[1:]]:
+        for old in [k for k in _list_cache if k[1:] == key[1:] and k != key]:
             del _list_cache[old]
-        _list_cache[key] = {"items": list_job_postings(con, since, until), "json": None}
-    return _list_cache[key]
+        _list_cache[key] = entry
 
 
-def _cached_list(con, since=None, until=None):
-    return _cache_entry(con, since, until)["items"]
+def _refresh_later(since, until):
+    params = (since, until)
+    with _cache_lock:
+        if params in _refreshing:
+            return
+        _refreshing.add(params)
+
+    def work():
+        try:
+            con = _connect()
+            try:
+                key = (_signature(con), since, until)
+                _store(key, _build(con, since, until))
+            finally:
+                con.close()
+        except Exception as e:  # 다음 요청이 다시 시도한다
+            print(f"[cache] 목록 새로 계산 실패: {e}", flush=True)
+        finally:
+            with _cache_lock:
+                _refreshing.discard(params)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _cache_entry(con, since=None, until=None):
+    key = (_signature(con), since, until)
+    entry = _list_cache.get(key)
+    if entry is not None:
+        return entry
+    stale = next((e for k, e in list(_list_cache.items()) if k[1:] == key[1:]), None)
+    if stale is not None and not SYNC_REFRESH:
+        _refresh_later(since, until)
+        return stale
+    entry = _build(con, since, until)  # 처음 한 번만 기다린다 (서버 시작 때 미리 계산해 둔다)
+    _store(key, entry)
+    return entry
 
 
 @app.get("/api/v1/job-postings")
 def job_postings(
+    request: Request,
     since: Annotated[date | None, Query(description="이 날짜 이후 마감 공고만 (기본: 60일 전)")] = None,
     until: Annotated[date | None, Query(description="이 날짜 이전 시작 공고만")] = None,
+    new_since: Annotated[date | None, Query(alias="newSince",
+                                            description="이 날짜 이후 처음 보았거나 직무가 더해진 공고만 (새 공고)")] = None,
+    has_questions: Annotated[bool, Query(alias="hasQuestions", description="자소서 문항이 있는 공고만")] = False,
 ):
     con = _connect()
     try:
         entry = _cache_entry(con, since, until)
     finally:
         con.close()
-    # 같은 목록이면 만들어 둔 JSON을 그대로 보낸다
+    if new_since or has_questions:
+        items = [p for p in entry["items"]
+                 if (not new_since or is_new(p, new_since)) and (not has_questions or p["questionCount"])]
+        return Response(json.dumps({"items": items, "total": len(items)}, ensure_ascii=False).encode(),
+                        media_type="application/json")
+    # 같은 목록이면 만들어 둔 JSON·압축본을 그대로 보낸다 (12MB JSON을 요청마다 압축하면 0.6초 걸렸다)
+    _encode(entry)
+    # 목록이 그대로면 브라우저가 가진 사본을 쓰게 한다 (다시 열 때 1.2MB 대신 빈 응답 304)
+    cache = {"ETag": entry["etag"], "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == entry["etag"]:
+        return Response(status_code=304, headers=cache)
+    if "gzip" in (request.headers.get("accept-encoding") or ""):
+        return Response(entry["gz"], media_type="application/json", headers={**cache, "Content-Encoding": "gzip"})
+    return Response(entry["json"], media_type="application/json", headers=cache)
+
+
+def _encode(entry):
     if entry["json"] is None:
         items = entry["items"]
         entry["json"] = json.dumps({"items": items, "total": len(items)}, ensure_ascii=False).encode()
-    return Response(entry["json"], media_type="application/json")
+        entry["gz"] = gzip.compress(entry["json"], compresslevel=6)
+        entry["etag"] = '"' + hashlib.sha1(entry["json"]).hexdigest()[:20] + '"'
+
+
+def _warm():
+    """서버가 뜨자마자 달력 목록과 상세 조회용 전체 목록을 미리 계산해 첫 방문자가 기다리지 않게 한다 (백그라운드)."""
+    def work():
+        try:
+            con = _connect()
+            try:
+                _cache_entry(con)
+                _cache_entry(con, since=date.min)
+                _search_index(con, _cache_entry(con))
+                semantic.embed(["준비"])  # 임베딩 모델을 미리 불러 둔다 (첫 검색이 기다리지 않게)
+            finally:
+                con.close()
+        except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
+            print(f"[warm] 목록 미리 계산 실패: {e}", flush=True)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _search_index(con, entry):
+    """목록 캐시와 같은 수명의 검색 색인 (목록이 새로 계산되면 색인도 새로)."""
+    if entry.get("search") is None:
+        entry["search"] = semantic.Index(con, entry["items"])
+    return entry["search"]
+
+
+def _summaries(items):
+    """검색·추천 결과는 목록과 같은 모양으로 (직무 본문 없이)."""
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/v1/job-postings/search")
+def search(
+    q: Annotated[str, Query(min_length=1, max_length=100, description="검색어 (예: AI 백엔드 신입)")],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """하이브리드 시맨틱 검색: 키워드(BM25)와 다국어 문장 임베딩 검색을 가중 RRF로 합친다. 진행 중 공고 대상."""
+    con = _connect()
+    try:
+        index = _search_index(con, _cache_entry(con))
+    finally:
+        con.close()
+    return _summaries(index.search(q, limit))
+
+
+@app.get("/api/v1/job-postings/{posting_id}/similar")
+def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
+    """비슷한 공고 추천: 이 공고 직무들의 임베딩 평균과 가까운 다른 회사 공고."""
+    con = _connect()
+    try:
+        entry = _cache_entry(con)
+        posting = _find(entry, posting_id)
+        if posting is None:
+            raise HTTPException(404, detail="진행 중 공고에서 찾을 수 없습니다.")
+        index = _search_index(con, entry)
+    finally:
+        con.close()
+    return _summaries(index.similar(posting, limit))
 
 
 @app.get("/api/v1/job-postings/sources")
@@ -95,29 +235,38 @@ def sources():
 
 
 @app.get("/api/v1/job-postings/{posting_id}")
-def job_posting(posting_id: str):
+def job_posting(posting_id: str, request: Request):
     """공고 한 건. /sources보다 뒤에 둬야 경로가 겹치지 않는다. 웹 상세 화면이 정적 export라 id로 다시 받아 그린다. 지난 공고도 찾을 수 있게 기간 제한이 없다."""
     con = _connect()
     try:
-        items = _cached_list(con, since=date.min)
-        # 직무별 공고가 한 공고로 묶였으면 묶이기 전 id로도 찾는다
-        item = next((it for it in items if it["id"] == posting_id
-                     or any(pos["id"] == f"{posting_id}-1" for pos in it["positions"])), None)
+        item = _find(_cache_entry(con, since=date.min), posting_id)
         if item is None:
             raise HTTPException(404, detail="공고를 찾을 수 없습니다.")
         # 캐시된 목록에 본문이 섞이지 않도록 복사본에 붙인다
         item = copy.deepcopy(item)
-        _attach_content(con, item)
+        _attach_content(con, item, str(request.base_url))
     finally:
         con.close()
     return item
+
+
+def _find(entry, posting_id):
+    """공고 id(또는 한 공고로 묶이기 전 직무 공고 id)로 바로 찾는다. 처음 찾을 때 색인을 만든다."""
+    if entry["by_id"] is None:
+        index = {}
+        for it in entry["items"]:
+            index[it["id"]] = it
+            for pos in it["positions"]:
+                index.setdefault(pos["id"].removesuffix("-1"), it)
+        entry["by_id"] = index
+    return entry["by_id"].get(posting_id)
 
 
 # 상세 화면을 열 때 본문이 아직 없으면 그 자리에서 받는 최대 직무 수 (나머지는 백그라운드 수집이 채운다)
 ON_DEMAND_FETCH = 2
 
 
-def _attach_content(con, item):
+def _attach_content(con, item, base_url="/"):
     """직무마다 원문 캡처(imageUrl)·본문(content)·문항을 붙인다. 아직 수집 전이면 앞쪽 몇 개는 바로 받는다."""
     positions = item["positions"]
     stored = details.get(con, [pos["rowId"] for pos in positions])
@@ -136,7 +285,8 @@ def _attach_content(con, item):
     for pos in positions:
         status, html = stored.get(pos["rowId"], ("pending", None))
         pos["contentStatus"] = status
-        pos["content"] = html if status == "ok" else None
+        # 수 MB 원문 이미지는 이 서버가 줄여 보낸다 (누르면 원본)
+        pos["content"] = images.rewrite(con, details.slim(html), base_url) if status == "ok" else None
         pos["imageUrl"] = _image_url(pos["rowId"])
         pos["questions"] = [{"id": f"q{i + 1}", **q} for i, q in enumerate(questions.get(pos["rowId"], []))]
 
@@ -156,3 +306,24 @@ def posting_image(row_id: int):
     if not path.exists():
         raise HTTPException(404, detail="원문 캡처가 없습니다.")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/v1/images/{key}.jpg")
+def posting_image_small(key: str):
+    """원문 이미지 축소본 (폭 1080px JPEG). 처음 요청 때 원본을 받아 줄여 두고 이후 바로 보낸다.
+    줄이지 못하면(원본 서버 오류·지원하지 않는 형식) 원본 주소로 넘긴다."""
+    con = _connect()
+    try:
+        try:
+            path = images.cached_file(con, key)
+        except Exception as e:  # 원본 서버 오류·이미지 형식 문제 → 원본을 그대로 쓰게 한다
+            url = images.original_url(con, key)
+            print(f"[images] {key} 축소 실패: {str(e)[:120]}", flush=True)
+            if url:
+                return RedirectResponse(url, status_code=302)
+            raise HTTPException(404, detail="이미지를 찾을 수 없습니다.") from e
+    finally:
+        con.close()
+    if path is None:
+        raise HTTPException(404, detail="이미지를 찾을 수 없습니다.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000, immutable"})

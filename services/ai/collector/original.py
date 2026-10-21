@@ -6,10 +6,13 @@
 - 고용24: 다른 사이트(사람인·잡코리아 등)의 공고를 iframe으로 싣는다 → iframe 주소의 원래 공고를 가져온다.
   robots.txt가 그 주소를 막았거나 iframe이 없으면(고용24 자체 공고) 고용24 본문 영역을 쓴다.
 - 잡알리오: 상세 페이지의 공고 내용 탭.
+- 그리팅 회사 채용 사이트: 공고 화면 HTML에 실린 본문 데이터(__NEXT_DATA__).
 - 그 밖의 출처는 None을 돌려주고, details가 브라우저로 원문을 읽는다 (화면을 그리는 자바스크립트가 필요한 사이트).
 
 여기서 돌려주는 HTML은 아직 정화 전이다. details.sanitize를 거쳐 저장한다.
 """
+import json
+import re
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -90,7 +93,22 @@ def _alio(url):
     return str(_absolutize(tab, final))
 
 
-HANDLERS = {"work24": _work24, "alio_web": _alio, "alio_api": _alio, "alio_gap": _alio}
+def _greeting(url):
+    """그리팅 회사 채용 사이트: 공고 화면 HTML의 __NEXT_DATA__ 안 getOpeningById 응답에 본문(openingsInfo.detail)이 있다.
+    브라우저로 그리면 공고당 수 초라 426건이 한 시간 넘게 걸렸다."""
+    page = net.get(url).text
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page, re.DOTALL)
+    if not m:
+        raise NotHandled("그리팅 __NEXT_DATA__ 없음")
+    for query in json.loads(m.group(1)).get("props", {}).get("pageProps", {}).get("dehydratedState", {}).get("queries", []):
+        if "getOpeningById" in (query.get("queryKey") or []):
+            detail = (((query.get("state") or {}).get("data") or {}).get("data") or {}).get("openingsInfo", {}).get("detail")
+            if detail:
+                return detail
+    raise NotHandled("그리팅 공고 본문 없음")
+
+
+HANDLERS = {"work24": _work24, "alio_web": _alio, "alio_api": _alio, "alio_gap": _alio, "greeting": _greeting}
 
 
 def fetch(source, url):

@@ -131,12 +131,13 @@ class _Sanitizer(HTMLParser):
         keep = []
         if tag == "img":
             src = a.get("src") or ""
-            if not SAFE_URL.match(src):
+            if not SAFE_URL.match(src) or SITE_ICON.search(src):
                 return
             # https 화면에서 http 이미지는 브라우저가 막는다 → https로 바꾼다 (채용 사이트 이미지 서버는 대부분 둘 다 받는다)
             if src.lower().startswith("http://"):
                 src = "https://" + src[7:]
-            keep += [("src", src), ("alt", a.get("alt") or ""), ("loading", "lazy"), ("referrerpolicy", "no-referrer")]
+            keep += [("src", src), ("alt", a.get("alt") or ""), ("loading", "lazy"), ("decoding", "async"),
+                     ("referrerpolicy", "no-referrer")]
         elif tag == "a":
             href = a.get("href") or ""
             if SAFE_URL.match(href):
@@ -170,6 +171,19 @@ class _Sanitizer(HTMLParser):
         return html.strip()
 
 
+# 공고 내용이 아닌 채용 사이트 화면 장식 (고용24 복리후생 아이콘·정보제공처 로고 등). 공고마다 20장씩 느린 서버에서 받아 열기가 늦어졌다
+SITE_ICON = re.compile(r"^https?://www\.work24\.go\.kr/wk/static/images/", re.IGNORECASE)
+_STORED_ICON = re.compile(r'<img[^>]*\ssrc="https?://www\.work24\.go\.kr/wk/static/images/[^"]*"[^>]*>', re.IGNORECASE)
+
+
+def slim(html):
+    """이미 저장한 원문에도 같은 규칙을 적용한다 (내려줄 때): 화면 장식 이미지를 빼고 이미지를 비동기로 그린다."""
+    if not html:
+        return html
+    html = _STORED_ICON.sub("", html)
+    return re.sub(r'<img(?![^>]*\sdecoding=)', '<img decoding="async"', html)
+
+
 def sanitize(html: str) -> str:
     s = _Sanitizer()
     s.feed(html or "")
@@ -195,6 +209,8 @@ def from_raw(source, raw):
     if source == "group:kakao":
         return _sections([("소개", raw.get("introduction")), ("업무 내용", raw.get("workContentDesc")),
                           ("자격 요건", raw.get("qualification")), ("전형 절차", raw.get("jobOfferProcessDesc"))])
+    if source == "group:hd":  # 공고별 주소가 없는 단일 페이지 앱이라 목록 응답의 본문을 쓴다
+        return raw.get("contents")
     return None
 
 
@@ -484,7 +500,11 @@ async def _capture(page, frame, posting_id):
     return None, int(box["width"]), int(box["height"])
 
 
-async def _browser_fill(items, workers, on_result, on_image=None):
+# 브라우저 한 페이지를 여는 데 이보다 오래 걸리면 그 공고만 오류로 넘긴다 (멈춘 페이지 하나가 전체를 붙잡지 않게)
+PAGE_TIMEOUT_SEC = 90
+
+
+async def _browser_fill(items, workers, on_result, on_image=None, deadline=None):
     from playwright.async_api import async_playwright
     gate = _HostGate()
     queue = asyncio.Queue()
@@ -500,6 +520,8 @@ async def _browser_fill(items, workers, on_result, on_image=None):
         async def worker():
             page = await context.new_page()
             while not queue.empty():
+                if deadline and time.time() > deadline:
+                    break  # 남은 공고는 다음 실행이 받는다 (화면에서 열면 그 자리에서도 받는다)
                 pid, url, need_html, need_image = queue.get_nowait()
                 if not await asyncio.to_thread(net.allowed, url):
                     on_result(pid, "blocked", None, "robots.txt")
@@ -508,8 +530,8 @@ async def _browser_fill(items, workers, on_result, on_image=None):
                 try:
                     # 앞 페이지 캡처에서 넓힌 창을 원래 너비로 되돌린다
                     await page.set_viewport_size({"width": CAPTURE_WIDTH, "height": 900})
-                    await _open(page, url)
-                    html, frame = await _extract(page)
+                    await asyncio.wait_for(_open(page, url), PAGE_TIMEOUT_SEC)
+                    html, frame = await asyncio.wait_for(_extract(page), PAGE_TIMEOUT_SEC)
                     if need_html:
                         html = sanitize(html)
                         on_result(pid, "ok" if has_content(html) else "empty", html, None)
@@ -572,7 +594,7 @@ def fetch_one(con, posting_id, capture=False):
     return get(con, [posting_id]).get(posting_id)
 
 
-HTTP_SOURCES = set(original.HANDLERS) | {"rallit", "group:kakao"}
+HTTP_SOURCES = set(original.HANDLERS) | {"rallit", "group:kakao", "group:hd"}
 
 
 def _uses_browser(row, capture):
@@ -582,9 +604,11 @@ def _uses_browser(row, capture):
 
 
 def run(con=None, source=None, limit=None, workers=4, retry_errors=False, active_only=False, capture=False,
-        refresh_days=None):
+        refresh_days=None, budget_sec=None):
+    """budget_sec: 브라우저로 읽는 공고는 이 시간이 지나면 새로 열지 않는다 (매일 실행이 다음 단계로 넘어가게)."""
     con = con or connect()
     started, t0 = db.now(), time.time()
+    deadline = t0 + budget_sec if budget_sec else None
     rows = targets(con, source, limit, retry_errors, active_only, capture, refresh_days)
     browser_rows = [r for r in rows if _uses_browser(r, capture)]
     http_rows = [r for r in rows if not _uses_browser(r, capture)]
@@ -622,7 +646,7 @@ def run(con=None, source=None, limit=None, workers=4, retry_errors=False, active
         on_result, on_image = make_callbacks(bcon)
         rest = fill_without_browser(bcon, browser_rows, on_result)
         if rest:
-            asyncio.run(_browser_fill(rest, workers, on_result, on_image))
+            asyncio.run(_browser_fill(rest, workers, on_result, on_image, deadline))
         bcon.close()
 
     browser_thread = threading.Thread(target=browser_job, daemon=True)
@@ -633,7 +657,7 @@ def run(con=None, source=None, limit=None, workers=4, retry_errors=False, active
     browser_thread.join()
     if fallback:
         print(f"[details] HTTP로 못 읽은 {len(fallback)}건은 브라우저로 다시 읽습니다", flush=True)
-        asyncio.run(_browser_fill(fallback, workers, on_result, on_image))
+        asyncio.run(_browser_fill(fallback, workers, on_result, on_image, deadline))
     con.commit()
     summary = dict(con.execute("SELECT status, COUNT(*) FROM posting_details GROUP BY status").fetchall())
     summary["captures"] = dict(con.execute(

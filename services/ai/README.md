@@ -96,25 +96,43 @@ uv run python -m collector.shared_db status    # 공유 DB와 로컬 행 수, �
 | 잠금 | 앞 실행이 돌고 있으면 건너뜀. 4시간 넘게 멈춘 실행은 정리 (`data/daily.lock`) |
 | 목록 수집 | 출처별 새 공고 추가, 이미 있는 공고는 마지막 확인일 갱신. 마감일·제목이 바뀌면 `changed_at` 기록 |
 | 중복 묶기 | 출처 간 같은 공고 묶기 (1만 건 1초 안쪽) |
-| 원문 | 마감 전 공고 중 새 공고, 받은 뒤 바뀐 공고, 받은 지 7일 지난 공고, 옛 규칙(`CONTENT_VERSION`)으로 받은 공고만 |
-| 자소서 문항 | 마감 전 잡알리오 공고의 입사지원서·공고문 첨부에서 번호 붙은 문항과 글자 수 제한을 읽음. 읽은 파일은 다시 받지 않음 |
+| 원문 | 마감 전 공고 중 새 공고, 받은 뒤 바뀐 공고, 받은 지 7일 지난 공고, 옛 규칙(`CONTENT_VERSION`)으로 받은 공고만. 브라우저로 읽는 공고는 페이지당 90초·전체 45분까지(넘으면 다음 실행) |
+| 자소서 문항 | 마감 전 잡알리오 공고의 입사지원서·공고문 첨부(PDF·HWP·HWPX·DOCX)에서 문항과 글자 수 제한을 읽음. 묻는 문장, 글자 수가 붙은 주제("지원동기/포부 500자"), 서식 파일의 주제 목록, 세로쓰기 표까지. 공고문 구획 제목·결격사유·면접 평가요소는 제외. 읽은 파일은 다시 받지 않음 |
 | 정리 | 마감 후 90일 지난 공고의 원문·캡처 삭제 (`python -m collector.cleanup --dry-run`으로 미리 보기) |
 | 공유 DB | `COLLECTOR_PUBLISH=1`이면 바뀐 행을 팀 공유 MySQL로 올림. 실패하면 경고·알림, 다음 실행이 이어서 올림 |
+| 화면 품질 | 진행 중 공고·기업 분류율·원문·문항·조기 마감 수를 API 변환 그대로 세어 보고서에 남김. 지난 정상 보고서보다 30% 넘게 줄면 경고 (`python -m collector.quality`) |
 | 보고서 | `data/reports/run_날짜_시각.md/.json` (최근 60개만 보관) |
 | 경고·알림 | 출처 실패, 지난번엔 받았는데 이번엔 0건, 그룹사 사이트 총계 미달, 원문 오류 5% 초과, 시간 초과(기본 150분) → 보고서 맨 위 + `COLLECTOR_ALERT_WEBHOOK` + 종료 코드 1 |
 | 멈춤 감시 | `collector.health`: 마지막 정상 보고서가 26시간보다 오래되면 알림 (6시간에 한 번) |
 
-**스케줄러 예시** (어떤 방식을 쓸지는 팀 결정, ADR-0008 참고)
+**자동 실행 등록** (수집을 돌리는 한 곳에서만. 기본 하루 3번 07:10·13:10·19:10 + 매시간 멈춤 감시)
 
 ```bash
-# Windows 작업 스케줄러 (매일 07:00, 매시간 감시)
-schtasks /Create /TN "B103\CollectorDaily"  /SC DAILY  /ST 07:00 /TR "cmd /c cd /d <저장소>\services\ai && uv run python -m collector.daily"
-schtasks /Create /TN "B103\CollectorHealth" /SC HOURLY           /TR "cmd /c cd /d <저장소>\services\ai && uv run python -m collector.health"
+# Windows 작업 스케줄러 (지금은 수집 담당 PC). 로그: data/logs/daily.log, health.log
+powershell -ExecutionPolicy Bypass -File infra/scheduler/register-windows.ps1 -DryRun   # 등록할 내용 보기
+powershell -ExecutionPolicy Bypass -File infra/scheduler/register-windows.ps1           # 등록
+powershell -ExecutionPolicy Bypass -File infra/scheduler/register-windows.ps1 -Remove   # 해제
 
-# Linux cron
-0 7 * * *  cd <저장소>/services/ai && uv run python -m collector.daily  >> data/daily.log 2>&1
-0 * * * *  cd <저장소>/services/ai && uv run python -m collector.health >> data/health.log 2>&1
+# Linux(EC2 배정 후): infra/scheduler/crontab.example 을 crontab -e 에 붙여 넣고 경로를 맞춘다
 ```
+
+- 꺼져 있던 PC를 켜면 놓친 실행을 한 번 돌리고, 앞 실행이 아직 돌면 새 실행은 건너뛴다(`data/daily.lock`).
+- 수집 PC를 EC2로 옮길 때는 `data/jobs.db`를 그대로 옮기고 `.env`의 `COLLECTOR_PUBLISH=1`도 옮긴다. 두 곳에서 동시에 올리지 않는다.
+
+### 새 공고 판단
+
+날마다 같은 공고가 다시 보이고, 같은 공고가 여러 사이트에 올라온다. 아래 순서로 "새 공고"를 정한다.
+
+| 단계 | 기준 | 결과 |
+| --- | --- | --- |
+| 출처 안 | `(출처, 출처 공고 번호)`가 처음이면 새 행, 이미 있으면 `last_seen`만 갱신 (`db.upsert`) | `first_seen` = 처음 본 시각 |
+| 내용 변경 | 마감일·제목이 바뀌면 `changed_at` 기록 → 원문을 다시 받음 | 새 공고로 세지 않음 |
+| 출처 사이 | 같은 회사 + 제목 유사도 + 마감일로 같은 공고 묶기 (`dedup`) | 묶음 중 가장 먼저 본 때가 그 공고의 `firstSeenAt`. 다른 사이트에 먼저 올라온 공고는 새 공고가 아님 |
+| 회사 채용 묶음 | 같은 회사·같은 날 공고를 한 채용으로 묶음 (`bundle`) | 직무가 더해지면 `lastAddedAt`이 바뀌어 다시 새 공고로 잡힘 |
+| 사라짐 | 전체 목록을 받는 출처에서 마감 전에 사라지면 조기 마감 | `조기 마감` 태그 |
+
+- API: 모든 공고에 `firstSeenAt`·`lastAddedAt`, 직무에 `firstSeenAt`. `GET /api/v1/job-postings?newSince=2026-10-21` 은 그날 이후 새 공고만 준다 (NEW 표시·관심 기업 알림용).
+- 보고서: `## 오늘 새 공고 N건`에 기업 형태별 수와 대기업·공기업 위주 예시 10건.
 
 ## 공고 원문 수집 (다음 수집 때도 그대로 쓰는 구조)
 
@@ -144,15 +162,28 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 
 | 이름 | 출처 | 방식 | 키 |
 | --- | --- | --- | --- |
-| `groups` | 삼성·SK·LG·현대차·롯데·한화·CJ·포스코·KT·카카오·네이버·한국은행 등 그룹 채용 사이트 | Playwright로 허용된 페이지를 열고 페이지가 받는 목록 응답만 읽음 | 없음 |
+| `groups` | 삼성·SK·LG·현대차·롯데·한화·CJ·포스코·KT·카카오·네이버·HD현대·신세계·현대백화점·한국은행 등 그룹 채용 사이트, 우아한형제들·토스·LINE(한국 근무)·넷마블·엔씨소프트·당근 회사 채용 사이트 | Playwright로 허용된 페이지를 열고 페이지가 받는 목록 응답만 읽음. 대기업집단이 아닌 회사(`NON_GROUP_COMPANIES`)는 대기업으로 분류하지 않음 | 없음 |
 | `alio` | 잡알리오(공공기관) | 공식 API + 번호 빈칸 확인 + 웹 목록 교차 확인 | `DATA_GO_KR_KEY` (없으면 웹 목록만) |
 | `work24` | 고용24 웹 (사람인·잡코리아 등 연계 공고). IT 검색어 + 기업형태(대기업·중견·공공·외국계)별 검색. 고용24가 매긴 기업형태를 기업 분류로 씀 | Playwright | 없음 |
 | `work24_api` | 고용24 공채속보·공채기업정보 | 공식 API | `WORK24_KEY_RECRUIT` |
 | `rallit`, `demoday` | IT·스타트업 채용 플랫폼 | 화면이 쓰는 목록 / 상세 JSON-LD | 없음 |
-| `ats`, `careerlink`, `applyin` | 그리팅·마이다스 recruiter·커리어링크·어플라이인 회사별 채용 사이트 | 발견한 회사 사이트를 감시 | 없음 (감시 대상은 위 출처에서 발견) |
+| `ats`, `careerlink`, `applyin` | 그리팅·마이다스 recruiter·커리어링크·어플라이인 회사별 채용 사이트 (2026-10-21 기준 105곳) | 발견한 회사 사이트를 감시. 회사명은 제목 [회사] 머리말, 없으면 그 주소를 적은 공고들의 회사명 | 없음 (감시 대상은 이미 모은 공고 원문·원본 데이터에 적힌 주소에서 발견) |
 
 수집 원칙 (`sources/groups/base.py`): robots.txt가 막은 주소는 부르지 않습니다. 사이트에 표시된 총계보다 적게 받으면 오류로 남기고, 응답을 못 받으면 0건으로 넘기지 않고 예외를 던집니다.
 봇 차단(Cloudflare 등)이 걸린 사이트는 우회하지 않습니다.
+
+## 시맨틱 검색·추천 ([ADR-0013](../../docs/adr/0013-posting-hybrid-semantic-search.md))
+
+- 다국어 문장 임베딩(paraphrase-multilingual-MiniLM, 384차원)을 ONNX로 CPU에서 돌린다. 상용 AI API·GPU 없음
+- 직무마다 '회사·직무명·분류'를 벡터로 바꿔 `posting_embeddings`에 둔다. 글이 같으면 다시 계산하지 않는다 (증분, 매일 실행에 포함)
+- 검색은 BM25(한글 두 글자 단위)와 벡터 순위를 가중 RRF(1 : 0.5)로 합친다. 추천은 공고 직무 벡터 평균의 kNN
+- `uv run python -m app.semantic --update --eval --query "AI 백엔드 신입"` 으로 색인·평가·검색해 볼 수 있다
+
+| 방법 (진행 중 7,612 직무, 질의 16개) | Precision@10 |
+| --- | --- |
+| BM25 | 0.881 |
+| 벡터 | 0.719 |
+| 하이브리드 (채택) | **0.900** |
 
 ## API
 
@@ -162,6 +193,9 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 | GET | `/api/v1/job-postings?since=YYYY-MM-DD&until=YYYY-MM-DD` | 채용달력 공고 목록 `{items: JobPosting[], total}`. 기본 since = 60일 전 |
 | GET | `/api/v1/job-postings/sources` | 출처별 마지막 수집 결과 (실패·0건 확인용) |
 | GET | `/api/v1/job-postings/{id}` | 공고 한 건 (웹 상세 화면용, 지난 공고 포함) |
+| GET | `/api/v1/job-postings/search?q=&limit=` | 하이브리드 시맨틱 검색 (진행 중 공고) |
+| GET | `/api/v1/job-postings/{id}/similar` | 비슷한 공고 추천 |
+| GET | `/api/v1/images/{hash}.jpg` | 원문의 큰 이미지 축소본 (폭 1080px JPEG) |
 
 `JobPosting` 형식은 `apps/web/src/features/job-posting/types.ts`와 같습니다.
 
@@ -175,4 +209,9 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 - 직무 분류: 제목과 출처의 직무 필드를 키워드로 분류합니다(단서가 없으면 경영·사무).
 - 출처에 시작일이 없으면(랠릿·LG 등) 처음 수집한 날을 쓰고 `시작일 미표기` 태그를 붙입니다.
 - 출처가 주지 않는 값은 지어내지 않습니다. 자소서 문항(`questions`)은 랠릿 사전 질문과 잡알리오 첨부 입사지원서에서 읽은 것만 있고, 없으면 빈 배열입니다. 조회수 등은 0입니다.
+- 그룹 채용 사이트·랠릿·회사 채용 사이트(recruiter·그리팅)처럼 매번 전체 목록을 받는 출처에서 마감일 전에 사라진 공고는 마지막으로 보인 날 마감으로 보이고 `조기 마감` 태그를 답니다.
+- 마감 시각: 출처 원본 데이터에 마감일과 같은 날의 시각이 있으면 그 시각(예: 17:00), 없으면 그날 23:59:59.
+- 고용24 IT 검색어로 받은 공고는 제목에 검색어가 있을 때만 내려줍니다 (검색어는 제목에서만 찾음, 영문은 단어 단위). 기업형태 검색으로 받은 공고는 그대로 둡니다.
+- 같은 사이트에 번호만 다르게 다시 올린 같은 공고(이름·접수기간이 같음)는 직무 목록에 한 번만 보입니다.
+- 원문의 고용24 화면 장식 이미지(복리후생 아이콘·로고)는 빼고, 이미지는 `loading=lazy`·`decoding=async`로 그립니다. 목록은 한 번 압축해 두고 서버가 뜰 때 미리 계산합니다.
 - 그룹 채용 사이트 공고도 계열사(SK하이닉스, SK텔레콤 …)별로 묶습니다. 회사명은 법인 표기(주식회사·(주))·영문 괄호·지점 표기를 뺀 이름입니다.

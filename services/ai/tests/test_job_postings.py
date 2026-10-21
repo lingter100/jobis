@@ -96,6 +96,7 @@ def test_api_routes(tmp_path, monkeypatch):
     path = tmp_path / "jobs.db"
     monkeypatch.setattr(db, "DB_PATH", path)
     monkeypatch.setattr(main, "DB_PATH", path)
+    monkeypatch.setattr(main, "SYNC_REFRESH", True)
     # 상세 화면의 본문 즉석 수집은 네트워크를 쓰므로 막는다
     monkeypatch.setattr(main.details, "fetch_one", lambda con, row_id: ("ok", "<p>본문</p>"))
     con = db.connect()
@@ -103,7 +104,10 @@ def test_api_routes(tmp_path, monkeypatch):
     db.log_run(con, "rallit", db.now(), 1, 1, 0)
     con.close()
     client = TestClient(main.app)
-    body = client.get("/api/v1/job-postings").json()
+    first = client.get("/api/v1/job-postings")
+    body = first.json()
+    # 목록이 그대로면 다시 받을 때 304 (빈 응답)
+    assert client.get("/api/v1/job-postings", headers={"If-None-Match": first.headers["etag"]}).status_code == 304
     assert body["total"] == 1 and body["items"][0]["id"] == "rallit-1"
     assert client.get("/api/v1/job-postings/sources").json()["items"][0]["source"] == "rallit"
     one = client.get("/api/v1/job-postings/rallit-1").json()
@@ -120,6 +124,22 @@ def test_api_routes(tmp_path, monkeypatch):
     assert client.get("/api/v1/posting-images/999.jpg").status_code == 404
     assert client.get("/api/v1/posting-images/..%2Fjobs.jpg").status_code in (404, 422)
     assert client.get("/api/v1/job-postings/none").status_code == 404
+    # 새 공고만: 오늘 처음 본 공고는 있고, 내일 이후로는 없다
+    from datetime import date, timedelta
+    today = date.today()
+    assert client.get(f"/api/v1/job-postings?newSince={today}").json()["total"] == 1
+    assert client.get(f"/api/v1/job-postings?newSince={today + timedelta(days=1)}").json()["total"] == 0
+    # 문항 수는 목록에도 보이고, 문항 있는 공고만 받을 수 있다
+    assert body["items"][0]["questionCount"] == 0
+    assert client.get("/api/v1/job-postings?hasQuestions=true").json()["total"] == 0
+    con = db.connect()
+    from collector import details as d
+    d.connect().close()
+    d.save_questions(con, 1, [{"question": "지원 동기를 쓰세요", "maxLength": 500}])
+    con.commit()
+    con.close()
+    listed = client.get("/api/v1/job-postings?hasQuestions=true").json()
+    assert listed["total"] == 1 and listed["items"][0]["questionCount"] == 1
 
 
 def test_category_ignores_english_substrings():
@@ -227,3 +247,131 @@ def test_intern_position_type():
     p = jp.to_job_posting(_row(source="alio_web", title="2026년 체험형 청년인턴 채용", provider=None))
     assert "인턴" in p["employmentTypes"]
     assert p["positions"][0]["employmentType"] == "인턴"
+
+
+def test_vanished_posting_from_full_list_source_is_closed_early(tmp_path, monkeypatch):
+    """그룹 사이트 마지막 정상 수집에서 사라진 공고는 마지막으로 보인 날 마감. 고용24(새 공고만 받음)는 그대로."""
+    from datetime import date
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = db.connect()
+    db.upsert(con, "group:sk", "1", "데이터 엔지니어", "SK telecom", "https://s/1", posted="2026-10-01", due="2026-10-30")
+    db.upsert(con, "work24", "2", "백엔드 개발자", "B사", "https://w/2", posted="2026-10-01", due="2026-10-30")
+    con.execute("UPDATE postings SET last_seen = '2026-10-10T07:00:00'")
+    db.set_health(con, "group:sk", 10)
+    db.set_health(con, "group:lg", 0, error="접속 실패")
+    con.execute("UPDATE source_health SET last_run = '2026-10-12T07:00:00'")
+    con.commit()
+    items = {p["companyName"]: p for p in jp.list_job_postings(con, since=date(2026, 10, 1))}
+    assert items["SK telecom"]["endAt"].startswith("2026-10-10") and "조기 마감" in items["SK telecom"]["tags"]
+    assert items["B사"]["endAt"].startswith("2026-10-30") and "조기 마감" not in items["B사"]["tags"]
+
+
+def test_non_group_company_site_is_not_conglomerate():
+    assert jp.company_type("group:woowahan", "우아한형제들", {}) == "기타기업"
+    assert jp.company_type("group:hd", "HD현대", {}) == "대기업"
+
+
+def test_new_posting_is_judged_across_sources_and_bundles(tmp_path, monkeypatch):
+    """새 공고 판단: 다른 출처에서 먼저 본 공고는 새 공고가 아니고, 회사 채용에 직무가 더해지면 lastAddedAt이 바뀐다."""
+    from datetime import date
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = db.connect()
+    db.upsert(con, "group:samsung", "1", "2026년 하반기 3급 신입사원 채용", "삼성전자", "https://s/1",
+              posted="2026-10-01", due="2026-10-30")
+    db.upsert(con, "work24", "x", "[삼성전자] 2026년 하반기 3급 신입사원 채용", "삼성전자(주)", "https://w/x",
+              posted="2026-10-01", due="2026-10-30", provider="잡코리아")
+    db.upsert(con, "rallit", "2", "백엔드 개발자", "B사", "https://b/2", posted="2026-10-05", due="2026-10-30")
+    db.upsert(con, "rallit", "3", "프론트엔드 개발자", "B사", "https://b/3", posted="2026-10-05", due="2026-10-30")
+    con.execute("UPDATE postings SET first_seen = '2026-10-02T07:00:00'")
+    con.execute("UPDATE postings SET first_seen = '2026-10-21T07:00:00' WHERE source_id IN ('x', '3')")
+    con.commit()
+    items = {p["companyName"]: p for p in jp.list_job_postings(con, since=date(2026, 10, 1))}
+    samsung, b = items["삼성전자"], items["B사"]
+    assert samsung["firstSeenAt"].startswith("2026-10-02") and not jp.is_new(samsung, date(2026, 10, 21))
+    assert b["firstSeenAt"].startswith("2026-10-02") and b["lastAddedAt"].startswith("2026-10-21")
+    assert jp.is_new(b, date(2026, 10, 21))
+
+
+def test_bundle_same_company_written_differently_is_not_group():
+    """그룹 사이트 'CJ대한통운'과 고용24 '씨제이대한통운'은 한 회사: 'CJ그룹'으로 보이지 않고 사이트 표기를 쓴다."""
+    a = jp.to_job_posting(_row(source="group:cj", source_id="1", org="CJ대한통운", provider="CJ",
+                               posted="2026-10-07", due="20261031", title="물류 관리"))
+    b = jp.to_job_posting(_row(source="work24", source_id="2", org="씨제이대한통운(주)", provider="사람인",
+                               posted="2026-10-07", due="20261031", title="운전원 모집"))
+    out = jp.bundle([b, a])
+    assert len(out) == 1 and out[0]["companyName"] == "CJ대한통운"
+    assert not any(pos["name"].startswith("[") for pos in out[0]["positions"])
+
+
+def test_due_time_from_source_data():
+    """마감 시각을 아는 출처는 그 시각을 쓰고(17시 마감을 23:59로 보이면 놓친다), 모르면 그날 끝."""
+    from datetime import date
+    assert jp.due_time({"period": "2026.10.21 11:00~2026.10.25 17:00"}, date(2026, 10, 25)) == "17:00"
+    assert jp.due_time({"end_date": "2026-10-31T14:59:00.000Z"}, date(2026, 10, 31)) == "23:59"
+    assert jp.due_time({"x": "2026-12-31 00:00:00"}, date(2026, 12, 31)) is None
+    assert jp.due_time({"x": "2026-10-20 18:00"}, date(2026, 10, 25)) is None
+    p = jp.to_job_posting(_row(due="20261025", raw={"receiveEndDatetime": "2026-10-25 15:00:00"}))
+    assert p["endAt"] == "2026-10-25T15:00:00+09:00" and p["positions"][0]["endAt"] == p["endAt"]
+    assert jp.to_job_posting(_row(due="20261025"))["endAt"] == "2026-10-25T23:59:59+09:00"
+
+
+def test_vanished_posting_on_company_ats_site(tmp_path, monkeypatch):
+    """회사 채용 사이트(recruiter)는 그 회사의 마지막 정상 확인에서 사라지면 조기 마감. 확인이 실패한 회사는 판단하지 않는다."""
+    from datetime import date
+    from collector import details
+    from collector.sources import ats
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = details.connect()
+    ats.discover(con)  # watch_targets 표 (대한항공 기본 등록)
+    for host, err in [("a.recruiter.co.kr", None), ("b.recruiter.co.kr", "Timeout")]:
+        con.execute("INSERT INTO watch_targets(platform,host,first_seen,last_checked,last_error) VALUES('recruiter',?,?,?,?)",
+                    (host, "2026-10-01", "2026-10-12T07:00:00", err))
+        db.upsert(con, "recruiter", f"{host}:1", f"{host[0]} 공고", f"{host[0].upper()}사", f"https://{host}/1",
+                  posted="2026-10-01", due="2026-10-30", provider=host)
+    con.execute("UPDATE postings SET last_seen = '2026-10-10T07:00:00'")
+    con.commit()
+    items = {p["companyName"]: p for p in jp.list_job_postings(con, since=date(2026, 10, 1))}
+    assert "조기 마감" in items["A사"]["tags"] and "조기 마감" not in items["B사"]["tags"]
+
+
+def test_bundle_drops_reposted_same_position():
+    """같은 사이트에 번호만 다르게 다시 올린 같은 공고(이름·기간이 같음)는 직무 목록에 한 번만."""
+    a = jp.to_job_posting(_row(source="greeting", source_id="h:1", org="넛지헬스케어", title="백엔드 개발 산업기능요원 모집"))
+    b = jp.to_job_posting(_row(source="greeting", source_id="h:2", org="넛지헬스케어", title="백엔드 개발  산업기능요원 모집"))
+    c = jp.to_job_posting(_row(source="greeting", source_id="h:3", org="넛지헬스케어", title="프론트엔드 개발 모집"))
+    out = jp.bundle([a, b, c])
+    assert len(out) == 1 and len(out[0]["positions"]) == 2
+
+
+def test_generic_home_url_replaced_by_specific_source_url():
+    """HD현대 채용 사이트는 공고별 주소가 없어, 같은 공고의 recruiter 상세 주소로 지원하게 한다."""
+    hd = _row(source="group:hd", source_id="1", org="HD현대삼호", url="https://recruit.hd.com/kr", title="항만크레인 품질")
+    rc = (2, "recruiter", "hd.recruiter.co.kr:9", "항만크레인 품질", "HD현대삼호", "https://hd.recruiter.co.kr/career/jobs/9",
+          "hd.recruiter.co.kr", "2026-10-01", "20261020", "{}", "2026-10-02T07:00:00", "2026-10-19T07:00:00")
+    rep, _ = jp.merge_group([hd, rc])
+    assert rep["applyUrl"] == rep["positions"][0]["applyUrl"] == "https://hd.recruiter.co.kr/career/jobs/9"
+
+
+def test_list_cache_serves_stale_then_refreshes(tmp_path, monkeypatch):
+    """DB가 바뀌면 직전 목록으로 바로 답하고, 뒤에서 새로 계산한 목록으로 바꿔 끼운다."""
+    import time
+
+    from app import main
+    path = tmp_path / "jobs.db"
+    monkeypatch.setattr(db, "DB_PATH", path)
+    monkeypatch.setattr(main, "DB_PATH", path)
+    monkeypatch.setattr(main, "_list_cache", {})
+    con = db.connect()
+    db.upsert(con, "rallit", "1", "백엔드 개발자", "A사", "https://a/1", posted="2026-10-01", due="2099-10-30")
+    con.commit()
+    from collector import details
+    dcon = details.connect()
+    assert len(main._cache_entry(dcon)["items"]) == 1
+    db.upsert(con, "rallit", "2", "프론트엔드 개발자", "B사", "https://b/2", posted="2026-10-01", due="2099-10-30")
+    con.commit()
+    assert len(main._cache_entry(dcon)["items"]) == 1  # 직전 결과로 바로 답한다
+    for _ in range(50):
+        if len(main._cache_entry(dcon)["items"]) == 2:
+            break
+        time.sleep(0.1)
+    assert len(main._cache_entry(dcon)["items"]) == 2
