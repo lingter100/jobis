@@ -1,3 +1,4 @@
+import { COMPANY_TYPES } from "@/features/job-posting/constants";
 import type { JobPosting } from "@/features/job-posting/types";
 
 export type CalendarEventType = "start" | "end" | "rolling";
@@ -53,23 +54,47 @@ export function buildMonthWeeks(year: number, month: number): Date[][] {
   return weeks;
 }
 
+/** 같은 날 일정은 대기업 → 공기업 → 중견기업 → 기타기업, 그 안에서 회사명 순으로 보여준다. */
+const COMPANY_TYPE_ORDER = COMPANY_TYPES;
+
+function compareEvents(a: CalendarEvent, b: CalendarEvent) {
+  // 내가 추가한 일정은 공고가 많은 날에도 "더보기"에 묻히지 않게 맨 앞에 둔다
+  const mine = (event: CalendarEvent) => (event.posting.tags?.includes("내 일정") ? 0 : 1);
+  if (mine(a) !== mine(b)) return mine(a) - mine(b);
+  const byType =
+    COMPANY_TYPE_ORDER.indexOf(a.posting.companyType) -
+    COMPANY_TYPE_ORDER.indexOf(b.posting.companyType);
+  return byType || a.posting.companyName.localeCompare(b.posting.companyName, "ko");
+}
+
 /**
  * 공고를 날짜별 일정으로 바꾼다.
  * 일반 공고는 시작일·마감일, 수시 공고는 시작일에만 표시한다.
+ * 여러 직무가 묶인 공고는 직무마다 시작·마감일이 달라서, 직무들의 서로 다른 시작일·마감일마다 한 번씩 표시한다.
+ * (같은 날 같은 공고는 한 번만 나온다)
  */
 export function groupEventsByDate(postings: JobPosting[]) {
   const map = new Map<string, CalendarEvent[]>();
   const add = (key: string, event: CalendarEvent) => {
-    map.set(key, [...(map.get(key) ?? []), event]);
+    const list = map.get(key);
+    if (list) list.push(event);
+    else map.set(key, [event]);
   };
   for (const posting of postings) {
     if (posting.isRolling) {
       add(toDateKey(posting.startAt), { type: "rolling", posting });
       continue;
     }
-    add(toDateKey(posting.startAt), { type: "start", posting });
-    add(toDateKey(posting.endAt), { type: "end", posting });
+    const starts = new Set([toDateKey(posting.startAt)]);
+    const ends = new Set([toDateKey(posting.endAt)]);
+    for (const position of posting.positions) {
+      if (position.startAt) starts.add(toDateKey(position.startAt));
+      if (position.endAt && !position.isRolling) ends.add(toDateKey(position.endAt));
+    }
+    starts.forEach((key) => add(key, { type: "start", posting }));
+    ends.forEach((key) => add(key, { type: "end", posting }));
   }
+  map.forEach((events) => events.sort(compareEvents));
   return map;
 }
 
@@ -93,6 +118,8 @@ export type CalendarFilters = {
   companyType: string;
   category: string;
   excludeClosed: boolean;
+  /** 즐겨찾기한 공고만 보기 */
+  starredOnly: boolean;
 };
 
 export const INITIAL_CALENDAR_FILTERS: CalendarFilters = {
@@ -101,11 +128,18 @@ export const INITIAL_CALENDAR_FILTERS: CalendarFilters = {
   companyType: "",
   category: "",
   excludeClosed: false,
+  starredOnly: false,
 };
 
-export function filterPostings(postings: JobPosting[], filters: CalendarFilters, now: number) {
+export function filterPostings(
+  postings: JobPosting[],
+  filters: CalendarFilters,
+  now: number,
+  starred: Set<string> = new Set(),
+) {
   const keyword = filters.keyword.trim();
   return postings.filter((posting) => {
+    if (filters.starredOnly && !starred.has(posting.id)) return false;
     if (keyword) {
       const text = [posting.companyName, posting.title, ...posting.positions.map((p) => p.name)];
       if (!text.join(" ").includes(keyword)) return false;
@@ -120,13 +154,17 @@ export function filterPostings(postings: JobPosting[], filters: CalendarFilters,
     if (filters.category && !posting.positions.some((p) => p.category === filters.category)) {
       return false;
     }
-    if (filters.excludeClosed && new Date(posting.endAt).getTime() < now) return false;
+    // 수시 공고는 마감일이 없어 endAt으로 마감 여부를 알 수 없다
+    if (filters.excludeClosed && !posting.isRolling && new Date(posting.endAt).getTime() < now) {
+      return false;
+    }
     return true;
   });
 }
 
 /** 마감까지 남은 기간 문구 (모바일 날짜별 목록) */
-export function formatRemaining(endAt: string, now: Date) {
+export function formatRemaining(endAt: string, now: Date, isRolling = false) {
+  if (isRolling) return "수시채용";
   const endKey = toDateKey(endAt);
   if (endKey === toDateKey(now)) return "오늘 마감";
   const diff =

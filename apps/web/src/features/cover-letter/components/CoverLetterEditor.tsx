@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -16,7 +16,9 @@ import {
 
 import { ROUTES } from "@/constants/routes";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
+import { useJobPosting } from "@/features/job-posting/api";
 import { findMockJobPosting } from "@/features/job-posting/mocks/job-postings";
+import type { JobPosting } from "@/features/job-posting/types";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_MAX_LENGTH = 1000;
@@ -25,30 +27,81 @@ function createEmptyItem(index: number): CoverLetterItem {
   return { id: `new-${index}`, question: "", answer: "", maxLength: DEFAULT_MAX_LENGTH };
 }
 
-/** 공고 상세에서 넘어온 경우(?jobId=&positionId=) 그 직무의 문항으로 시작한다. */
-function useInitialDraft() {
-  const searchParams = useSearchParams();
-  const posting = findMockJobPosting(searchParams.get("jobId") ?? "");
-  const position = posting?.positions.find((p) => p.id === searchParams.get("positionId"));
+type Draft = { title: string; items: CoverLetterItem[] };
 
-  if (!posting || !position) {
-    return { title: "새 자기소개서", items: [createEmptyItem(0)] };
-  }
+const DRAFT_KEY_PREFIX = "b103.coverLetterDraft.";
+
+function draftFor(posting: JobPosting | undefined, positionId: string | null): Draft {
+  const position = posting?.positions.find((p) => p.id === positionId) ?? posting?.positions[0];
+  if (!posting || !position) return { title: "새 자기소개서", items: [createEmptyItem(0)] };
+  const items = position.questions.map((q) => ({
+    id: q.id,
+    question: q.question,
+    answer: "",
+    // 0은 공고에 글자 수 제한이 적혀 있지 않은 문항
+    maxLength: q.maxLength,
+  }));
+  // 공개된 문항이 없는 공고는 빈 문항 하나로 시작해 지원서의 문항을 직접 옮겨 적는다
   return {
     title: `${posting.companyName} ${position.name}`,
-    items: position.questions.map((q) => ({
-      id: q.id,
-      question: q.question,
-      answer: "",
-      maxLength: q.maxLength,
-    })),
+    items: items.length ? items : [createEmptyItem(0)],
   };
 }
 
-/** 자소서 편집기: 상단 도구 모음 + 문항 번호 탭 + 질문·답변 입력 + 글자 수 */
+/** 작성 중인 자소서를 이 브라우저에 자동 저장한다. 저장소를 못 쓰는 환경이면 저장하지 않는다. */
+function loadDraft(key: string): Draft | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY_PREFIX + key);
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDraft(key: string, draft: Draft) {
+  try {
+    window.localStorage.setItem(DRAFT_KEY_PREFIX + key, JSON.stringify(draft));
+  } catch {
+    // 저장소를 쓸 수 없으면 화면을 연 동안만 유지한다
+  }
+}
+
+/**
+ * 공고에서 넘어온 경우(?jobId=&positionId=) 그 직무의 문항으로 시작한다.
+ * 더미 공고가 아니면 공고 API에서 공고를 받아 문항을 가져온다.
+ */
 export function CoverLetterEditor() {
-  const initial = useInitialDraft();
-  const [items, setItems] = useState<CoverLetterItem[]>(initial.items);
+  const searchParams = useSearchParams();
+  const jobId = searchParams.get("jobId");
+  const positionId = searchParams.get("positionId");
+  const mock = jobId ? findMockJobPosting(jobId) : undefined;
+  const fetched = useJobPosting(jobId && !mock ? jobId : null);
+
+  if (jobId && !mock && fetched.status === "loading") {
+    return (
+      <p className="flex-1 py-24 text-center text-sm text-[#777]">공고 문항을 불러오는 중입니다…</p>
+    );
+  }
+  const posting = mock ?? (fetched.status === "ready" ? fetched.data : undefined);
+  const draftKey = `${jobId ?? "new"}:${positionId ?? ""}`;
+  return <EditorBody key={draftKey} draftKey={draftKey} initial={draftFor(posting, positionId)} />;
+}
+
+/** 자소서 편집기: 상단 도구 모음 + 문항 번호 탭 + 질문·답변 입력 + 글자 수 */
+function EditorBody({ draftKey, initial }: { draftKey: string; initial: Draft }) {
+  const [items, setItems] = useState<CoverLetterItem[]>(
+    () => loadDraft(draftKey)?.items ?? initial.items,
+  );
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+
+  // 입력이 멈추고 1초 뒤 자동 저장
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveDraft(draftKey, { title: initial.title, items });
+      setSavedAt(new Date());
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [draftKey, initial.title, items]);
   const [activeIndex, setActiveIndex] = useState(0);
   const active = items[activeIndex];
 
@@ -136,6 +189,11 @@ export function CoverLetterEditor() {
           <div className="flex min-h-[600px] flex-1 flex-col">
             <div className="flex items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
               <span className="text-sm font-semibold text-primary">{initial.title}</span>
+              {savedAt && (
+                <span className="text-[11px] text-[#999]">
+                  자동 저장됨 {savedAt.toTimeString().slice(0, 5)}
+                </span>
+              )}
               <Link
                 href={ROUTES.jobs}
                 className="rounded-sm border border-[#ddd] px-1 text-[11px] text-[#999]"
@@ -160,7 +218,7 @@ export function CoverLetterEditor() {
                 placeholder="답변을 입력하세요"
                 className="mt-4 flex-1 resize-none text-[15px] leading-7 text-[#333] outline-none placeholder:text-[#bbb]"
               />
-              <CharacterCount length={active.answer.length} maxLength={active.maxLength} />
+              <CharacterCount text={active.answer} maxLength={active.maxLength} />
             </div>
           </div>
         </div>
@@ -197,16 +255,23 @@ function ToolButton({
   );
 }
 
-function CharacterCount({ length, maxLength }: { length: number; maxLength: number }) {
-  const ratio = Math.min(1, length / maxLength);
+/** 글자 수 (공백 포함 / 공백 제외). maxLength 0은 제한이 정해지지 않은 문항 */
+function CharacterCount({ text, maxLength }: { text: string; maxLength: number }) {
+  const length = text.length;
+  const withoutSpaces = text.replace(/s/g, "").length;
+  const ratio = maxLength > 0 ? Math.min(1, length / maxLength) : 0;
   return (
     <div className="mt-3 flex items-center gap-4 border-t border-[#eee] pt-3">
       <p className="shrink-0 text-sm text-[#555]">
-        <strong className={cn("text-[#333]", length > maxLength && "text-destructive")}>
+        <strong
+          className={cn("text-[#333]", maxLength > 0 && length > maxLength && "text-destructive")}
+        >
           {length.toLocaleString()}
-        </strong>{" "}
-        / {maxLength.toLocaleString()}{" "}
-        <span className="text-xs text-[#999]">( 글자 수, 공백 포함 )</span>
+        </strong>
+        {maxLength > 0 ? ` / ${maxLength.toLocaleString()}` : " (제한 미표기)"}{" "}
+        <span className="text-xs text-[#999]">
+          ( 공백 포함 · 공백 제외 {withoutSpaces.toLocaleString()} )
+        </span>
       </p>
       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#eee]">
         <span className="block h-full bg-primary" style={{ width: `${ratio * 100}%` }} />

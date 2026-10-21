@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, Star } from "lucide-react";
 
 import { WEEKDAY_NAMES, dayKey, type CalendarEvent } from "@/features/recruit-calendar/calendar";
 import { EventBadge } from "@/features/recruit-calendar/components/EventBadge";
 import { cn } from "@/lib/utils";
+
+/** 칸마다 처음에 보여 줄 일정 수. 수집 첫날처럼 하루에 수백 건이 몰려도 달력이 늘어지지 않게 한다. */
+const MAX_VISIBLE_EVENTS = 8;
 
 type CalendarMonthViewProps = {
   monthLabel: string;
@@ -41,6 +44,14 @@ export function CalendarMonthView({
 }: CalendarMonthViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set());
+  const toggleDay = (key: string) =>
+    setExpandedDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   // 본문에 보이는 주를 왼쪽 미니 달력에 표시하기 위해 주 행의 노출 여부를 추적한다.
   useEffect(() => {
@@ -108,6 +119,9 @@ export function CalendarMonthView({
               const events = eventsByDate.get(key) ?? [];
               const inMonth = date.getUTCMonth() === month;
               const isToday = key === todayKey;
+              const expanded = expandedDays.has(key);
+              const visibleEvents = expanded ? events : events.slice(0, MAX_VISIBLE_EVENTS);
+              const hiddenCount = events.length - visibleEvents.length;
 
               return (
                 <div
@@ -125,7 +139,7 @@ export function CalendarMonthView({
                     {date.getUTCDate()}
                   </time>
                   <ul className={cn("flex flex-col py-1", !inMonth && "opacity-50")}>
-                    {events.map((event) => {
+                    {visibleEvents.map((event) => {
                       const isStarred = starred.has(event.posting.id);
                       return (
                         <li
@@ -162,6 +176,18 @@ export function CalendarMonthView({
                         </li>
                       );
                     })}
+                    {(hiddenCount > 0 || expanded) && events.length > MAX_VISIBLE_EVENTS && (
+                      <li>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => toggleDay(key)}
+                          className="w-full px-1.5 py-1 text-left text-[13px] text-primary hover:bg-accent"
+                        >
+                          {expanded ? "접기" : `+${hiddenCount}개 더보기`}
+                        </button>
+                      </li>
+                    )}
                   </ul>
                 </div>
               );

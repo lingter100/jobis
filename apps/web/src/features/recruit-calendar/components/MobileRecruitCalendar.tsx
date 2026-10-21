@@ -185,7 +185,7 @@ export function MobileRecruitCalendar({
           <ul className="overflow-y-auto">
             {selectedEvents.map((event) => (
               <li key={`${event.type}-${event.posting.id}`} className="border-b border-[#eee]">
-                <Link href={ROUTES.jobDetail(event.posting.id)} className="block px-4 py-4">
+                <Link href={ROUTES.jobView(event.posting.id)} className="block px-4 py-4">
                   <span className="flex items-center gap-1.5">
                     <EventBadge type={event.type} />
                     <span className="text-lg font-bold text-[#1e1e1e]">
@@ -194,10 +194,16 @@ export function MobileRecruitCalendar({
                   </span>
                   <span className="mt-1 block text-sm text-[#555]">{event.posting.title}</span>
                   <span className="block text-sm text-[#555]">
-                    ~ {formatDateTime(event.posting.endAt)}{" "}
-                    <span className="text-destructive">
-                      ({formatRemaining(event.posting.endAt, today)})
-                    </span>
+                    {event.posting.isRolling ? (
+                      "수시채용"
+                    ) : (
+                      <>
+                        ~ {formatDateTime(event.posting.endAt)}{" "}
+                        <span className="text-destructive">
+                          ({formatRemaining(event.posting.endAt, today)})
+                        </span>
+                      </>
+                    )}
                   </span>
                 </Link>
               </li>

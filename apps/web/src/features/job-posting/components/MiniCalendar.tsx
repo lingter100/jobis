@@ -1,3 +1,4 @@
+import { toDateKey } from "@/features/recruit-calendar/calendar";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -11,16 +12,16 @@ type MiniCalendarProps = {
 
 /** 공고 상세 왼쪽의 작은 달력. 채용달력 화면이 생기기 전까지 표시만 한다. */
 export function MiniCalendar({ date, highlight = [] }: MiniCalendarProps) {
-  const base = new Date(date);
-  const year = base.getUTCFullYear();
-  const month = base.getUTCMonth();
+  // 날짜는 한국 시간 기준으로 본다 (한국 자정 00:00+09:00은 UTC로 전날이다)
+  const [year, monthNumber] = toDateKey(date).split("-").map(Number);
+  const month = monthNumber - 1;
   const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const lastDate = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const highlighted = new Set(
     highlight
-      .map((iso) => new Date(iso))
-      .filter((d) => d.getUTCFullYear() === year && d.getUTCMonth() === month)
-      .map((d) => d.getUTCDate()),
+      .map((iso) => toDateKey(iso).split("-").map(Number))
+      .filter(([y, m]) => y === year && m === month + 1)
+      .map(([, , d]) => d),
   );
 
   const cells: (number | null)[] = [

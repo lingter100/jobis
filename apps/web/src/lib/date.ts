@@ -12,9 +12,18 @@ export function formatDeadline(endAt: string, now: Date = new Date()) {
   return `${days}일 남음`;
 }
 
+const kstDayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** 한국 날짜 기준으로 마감일까지 남은 날 수 (10/20에 10/27 마감이면 D-7). 남은 시간을 올림하면 하루가 늘어난다. */
 export function formatDday(endAt: string, now: Date = new Date()) {
-  const days = Math.ceil((new Date(endAt).getTime() - now.getTime()) / DAY_MS);
-  if (days < 0) return "마감";
+  if (new Date(endAt).getTime() < now.getTime()) return "마감";
+  const day = (date: Date) => new Date(`${kstDayFormatter.format(date)}T00:00:00Z`).getTime();
+  const days = Math.round((day(new Date(endAt)) - day(now)) / DAY_MS);
   return days === 0 ? "D-day" : `D-${days}`;
 }
 

@@ -19,6 +19,18 @@ export type JobPosition = {
   category: JobCategory;
   employmentType: EmploymentType;
   questions: CoverLetterQuestion[];
+  /** 직무별 지원 주소. 여러 직무 공고를 한 공고로 묶었을 때 직무마다 다르다. 없으면 공고의 applyUrl */
+  applyUrl?: string;
+  /** 직무별 접수기간 (ISO 8601). 묶인 공고에서는 직무마다 다를 수 있다 */
+  startAt?: string;
+  endAt?: string;
+  isRolling?: boolean;
+  /** 원래 채용 사이트의 공고 영역을 보이는 그대로 찍은 이미지 주소 (AI 서버 기준 경로). 공고 한 건 조회에만 들어 있다 */
+  imageUrl?: string | null;
+  /** 공고 원문 HTML (서버에서 허용 태그만 남겨 정화함). 공고 한 건 조회에만 들어 있다 */
+  content?: string | null;
+  /** ok: 본문 있음, empty: 본문을 찾지 못함, blocked: 수집 금지 사이트, error, pending: 아직 수집 전 */
+  contentStatus?: "ok" | "empty" | "blocked" | "error" | "pending";
 };
 
 export type JobPosting = {
