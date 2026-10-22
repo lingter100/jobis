@@ -1,5 +1,5 @@
 import { COMPANY_TYPES } from "@/features/job-posting/constants";
-import type { JobPosting } from "@/features/job-posting/types";
+import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 
 export type CalendarEventType = "start" | "end" | "rolling";
 
@@ -138,28 +138,73 @@ export function filterPostings(
   starred: Set<string> = new Set(),
 ) {
   const keyword = filters.keyword.trim();
-  return postings.filter((posting) => {
-    if (filters.starredOnly && !starred.has(posting.id)) return false;
-    if (keyword) {
-      const text = [posting.companyName, posting.title, ...posting.positions.map((p) => p.name)];
-      if (!text.join(" ").includes(keyword)) return false;
-    }
-    if (
-      filters.employmentType &&
-      !posting.employmentTypes.some((t) => t === filters.employmentType)
-    ) {
-      return false;
-    }
-    if (filters.companyType && posting.companyType !== filters.companyType) return false;
-    if (filters.category && !posting.positions.some((p) => p.category === filters.category)) {
-      return false;
-    }
-    // 수시 공고는 마감일이 없어 endAt으로 마감 여부를 알 수 없다
-    if (filters.excludeClosed && !posting.isRolling && new Date(posting.endAt).getTime() < now) {
-      return false;
-    }
-    return true;
+  return postings.flatMap((posting) => {
+    // 직무 분류는 직무를 먼저 거른 뒤(narrowPositions) 남은 직무가 없으면 빠진다
+    const narrowed = narrowPositions(posting, filters);
+    return narrowed && matchesPosting(narrowed, filters, keyword, now, starred) ? [narrowed] : [];
   });
+}
+
+/** 직무가 직무 분류·고용 형태 필터에 맞는지. 직무별 고용 형태가 없는 예전 응답은 공고 단위 판단을 따른다 */
+function positionMatches(position: JobPosition, filters: CalendarFilters) {
+  if (filters.category && position.category !== filters.category) return false;
+  if (
+    filters.employmentType &&
+    position.employmentTypes &&
+    !position.employmentTypes.some((t) => t === filters.employmentType)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 여러 직무를 묶은 공고에서 필터에 맞는 직무만 남긴다.
+ * 신입 필터에서 같은 회사의 경력 직무까지 보이지 않게 하고, 달력 날짜도 남은 직무의 접수기간으로 맞춘다.
+ */
+function narrowPositions(posting: JobPosting, filters: CalendarFilters): JobPosting | null {
+  if (!filters.category && !filters.employmentType) return posting;
+  const positions = posting.positions.filter((p) => positionMatches(p, filters));
+  if (positions.length === 0) return null;
+  if (positions.length === posting.positions.length) return posting;
+  // ISO 8601(+09:00) 문자열이라 사전순이 시간순이다
+  const starts = positions.flatMap((p) => (p.startAt ? [p.startAt] : [])).sort();
+  const ends = positions.flatMap((p) => (p.endAt && !p.isRolling ? [p.endAt] : [])).sort();
+  const types = new Set(positions.flatMap((p) => p.employmentTypes ?? posting.employmentTypes));
+  return {
+    ...posting,
+    positions,
+    employmentTypes: posting.employmentTypes.filter((t) => types.has(t)),
+    // 수시 묶음은 가장 최근 직무 날짜에 보인다
+    startAt: (posting.isRolling ? starts.at(-1) : starts[0]) ?? posting.startAt,
+    endAt: ends.at(-1) ?? posting.endAt,
+  };
+}
+
+function matchesPosting(
+  posting: JobPosting,
+  filters: CalendarFilters,
+  keyword: string,
+  now: number,
+  starred: Set<string>,
+): boolean {
+  if (filters.starredOnly && !starred.has(posting.id)) return false;
+  if (keyword) {
+    const text = [posting.companyName, posting.title, ...posting.positions.map((p) => p.name)];
+    if (!text.join(" ").includes(keyword)) return false;
+  }
+  if (
+    filters.employmentType &&
+    !posting.employmentTypes.some((t) => t === filters.employmentType)
+  ) {
+    return false;
+  }
+  if (filters.companyType && posting.companyType !== filters.companyType) return false;
+  // 수시 공고는 마감일이 없어 endAt으로 마감 여부를 알 수 없다
+  if (filters.excludeClosed && !posting.isRolling && new Date(posting.endAt).getTime() < now) {
+    return false;
+  }
+  return true;
 }
 
 /** 마감까지 남은 기간 문구 (모바일 날짜별 목록) */
