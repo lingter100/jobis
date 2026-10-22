@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | [0001](0001-monorepo-structure.md) | 모노레포 디렉터리 구조 | 제안 (`services/runner` 추가는 ADR-0011) |
 | [0002](0002-web-frontend-stack.md) | 웹 프론트엔드 기술 스택 | 승인 |
-| [0003](0003-initial-implementation-baseline.md) | 초기 데스크톱과 서버 구현 기준 | 승인 (인프라 ADR-0004, DB ADR-0006, 개인 저장 경계 ADR-0007, 데스크톱 우선 구현 ADR-0010, 인증 ADR-0014로 일부 대체) |
+| [0003](0003-initial-implementation-baseline.md) | 초기 데스크톱과 서버 구현 기준 | 승인 (인프라 ADR-0004, DB ADR-0006, 개인 저장 경계 ADR-0007, 데스크톱 우선 구현 ADR-0010, 인증 ADR-0014, CI/CD ADR-0015로 일부 대체) |
 | [0004](0004-ssafy-provided-infrastructure.md) | SSAFY 제공 서버 사용과 추가 지출 제한 | 승인 |
 | [0005](0005-system-communication-boundaries.md) | 시스템 모듈과 통신 경계 | 승인 (개인 저장·실행 경계 ADR-0007, PC 실행기 배치 ADR-0010으로 일부 대체) |
 | [0006](0006-mysql-database.md) | 데이터베이스로 MySQL 선택 | 승인 (개인 원본 제외 범위 ADR-0007로 대체) |
@@ -27,3 +27,4 @@
 | [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 |
 | [0013](0013-posting-hybrid-semantic-search.md) | 공고 검색에 오픈소스 임베딩 하이브리드 검색 도입 | 제안 |
 | [0014](0014-local-email-password-authentication.md) | 자체 이메일 비밀번호 우선 구현과 Google 로그인 후속 추가 | 승인 |
+| [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 |
