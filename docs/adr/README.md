@@ -28,5 +28,6 @@
 | [0013](0013-posting-hybrid-semantic-search.md) | 공고 검색에 오픈소스 임베딩 하이브리드 검색 도입 | 제안 |
 | [0014](0014-local-email-password-authentication.md) | 자체 이메일 비밀번호 우선 구현과 Google 로그인 후속 추가 | 승인 |
 | [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 (개발 DB 배치는 ADR-0016으로 일부 대체) |
-| [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 승인 |
+| [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 대체됨 (ADR-0018) |
 | [0017](0017-mattermost-deployment-notifications.md) | Mattermost 배포 결과 알림 | 승인 |
+| [0018](0018-database-snapshot-promotion.md) | 개발 DB 스냅샷의 운영 자동 반영 | 승인 |

@@ -108,6 +108,14 @@ case "$url" in
   *) printf '{"status":"ok"}\n' ;;
 esac
 MOCK
+# 운영 DB 교체 내부는 별도 Python 실패/복구 시험에서 검증한다. 이 시험은 위임 경계를 검사한다.
+cat > "$fixture/bin/python3" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == */promote-database.py && "$2" == deploy && "$4" == "$JOBIS_STATE_ROOT/prod/releases/$3" ]]
+printf '%s %s\n' "$3" "$4" >> "$MOCK_STATE.promotion-calls"
+[[ ! -e "$MOCK_STATE.fail-$3" ]]
+MOCK
 # 재시도 대기만 제거하며 실제 flock은 유지한다.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/bin/sleep"
 chmod +x "$fixture/bin/"*
@@ -245,10 +253,12 @@ bash "$script_dir/rollback.sh" dev
 
 touch "$MOCK_STATE.fail-$third"
 if bash "$script_dir/deploy.sh" prod "$third"; then exit 1; fi
-grep -Fq "jobis-prod stop $third" "$MOCK_STATE.calls"
+grep -Fq "$third $JOBIS_STATE_ROOT/prod/releases/$third" "$MOCK_STATE.promotion-calls"
 [[ ! -e "$JOBIS_STATE_ROOT/prod/current" ]]
 [[ ! -e "$JOBIS_STATE_ROOT/prod/releases/$third/compose.dev.yml" ]]
 if grep -Eq 'jobis-prod .*overlay=1' "$MOCK_STATE.calls"; then exit 1; fi
+# 운영 백업의 네트워크/CA도 별도로 확인한다.
+bash "$script_dir/backup.sh" "$fixture/env/prod.env" "$fixture/prod-backup.sql.gz"
 if grep -Fxq -- '--network' "$MOCK_STATE.run-args"; then exit 1; fi
 grep -Fxq 'type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/tmp/jobis-ca.crt,readonly' "$MOCK_STATE.run-args"
 
