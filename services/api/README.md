@@ -29,6 +29,17 @@ mvn spring-boot:run
 
 API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
 
+MySQL 연결은 기본적으로 `MYSQL_SSL_MODE=VERIFY_IDENTITY`로 서버 인증서와 호스트명을 검증한다. 인증서가 없는 로컬 개발 MySQL에만 `.env.example`의 `MYSQL_SSL_MODE=DISABLED`를 적용한다. 개발·운영을 같은 호스트에서 제공할 때 `AUTH_SESSION_COOKIE_NAME`과 `AUTH_CSRF_COOKIE_NAME`을 환경마다 다르게 설정한다. 쿠키 이름을 나눠도 포트 사이의 보안 격리는 제공되지 않는다.
+
+## 배포 이미지
+
+```bash
+docker build --target test -t jobis-api-test services/api
+docker build --target runtime -t jobis-api services/api
+```
+
+위 명령은 저장소 루트에서 실행한다. 런타임은 UID/GID `10001:10001`, 내부 포트 `24481`이며 `SERVER_PORT`로 변경할 수 있다. `/actuator/health`가 DB 연결을 포함해 성공해야 컨테이너를 정상으로 판정한다. 이미지 빌드에는 접속 정보가 필요하지 않으며 실제 제공 MySQL 자격증명은 실행 시에만 주입한다. 전체 절차는 [CI/CD 운영 문서](../../docs/cicd/README.md)를 따른다.
+
 ## 검증
 
 ```powershell

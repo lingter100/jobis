@@ -1,8 +1,8 @@
 # 기술 스택
 
-- 기준일: 2026-10-21
+- 기준일: 2026-10-22
 - 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md)
-- 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. 실제 설치·성능·외부 서비스 등록 완료를 뜻하지 않음
+- 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
 ## 확정한 구현 기준
 
@@ -18,11 +18,11 @@
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | 공고·문항·경험 매칭·작성·첨삭·양식 해석. GPU는 승인 후 미배정이며 특정 모델 ID는 실제 할당 자원에서 비교 후 고정 |
 | 수집 | Python Playwright + BeautifulSoup | 공개 출처 자동 발견·읽기·구조화·갱신. 수집 사이트와 지원 사이트를 구분 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
-| 공통 DB | 별도 제공 DB 서버(Azure Database for MySQL, [ADR-0006](adr/0006-mysql-database.md)) | 공개 공고·계정·개인 자료·지원·승인 원장. MySQL 8.0.16+ 요구, 실제 버전·권한·보호·복구 확인 전 |
+| 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
 | 로그인 | 자체 이메일·비밀번호 + Spring Security, Google OAuth/OIDC 후속 추가 | 우선 BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google 계정은 이메일 자동 병합 없이 인증된 사용자 연결 정책을 별도 설계 |
-| 개발·배포 | Docker Compose, GitLab CI + Docker | EC2 배정 전 로컬 연결·검사, 이후 허용된 CPU 서버 배포. 실제 Runner·접근 권한 확인 필요 |
-| CPU/GPU/DB 인프라 | 제공 예정 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
+| 개발·배포 | Jenkins Multibranch Pipeline + Docker Compose, GitLab 웹훅 | `develop` 개발 환경·`master` 운영 환경 자동 검사·빌드·배포. 세부 설정·실제 검증 상태는 [CI/CD 문서](cicd/README.md) |
+| CPU/GPU/DB 인프라 | 제공 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
 | 배포·업데이트 | 웹·API·실행기 서버 배포, 마이그레이션 전 백업. 데스크톱 설치 파일·수동 업데이트는 전환 단계 | 이전 버전·자료 복구 확인. 서명·배포 경로는 실제 환경과 비용 한도 안에서 결정 |
 | 운영 확인 | 상태 확인 API + 작업 ID·결과·오류 코드 로그 | 본문·첨부·인증정보 제외. 실패·재시도·지연·자원 사용 측정 |
 
@@ -30,15 +30,16 @@
 
 ## 제공 자원과 확인 상태
 
-2026-10-20 사용자 답변 기준이며 실제 접속·배포 확인 결과가 아니다.
+2026-10-22 EC2 SSH 확인과 사용자 제공 정보 기준이다. 인프라 접속 확인과 서비스 배포·기능 검증은 별도로 기록한다.
 
 | 자원 | 현재 상태 | 배정·접속 후 개발자가 확인할 내용 |
 | --- | --- | --- |
 | SSAFY 공용 GPU 서버 | 사용 승인, 아직 미배정 | 팀별 GPU/VRAM 할당·공유 방식·운영 시간·스토리지·컨테이너/포트 권한. 특정 GPU나 서버 전체 자원 사용을 가정하지 않음 |
-| EC2 | 사용자가 제공 예정으로 알고 있음. 실제 배정은 확인 전 | 제공 여부·CPU/RAM·디스크·접근·네트워크·사용 기간 |
-| 별도 DB 서버 | 제공받음. Azure Database for MySQL 확인, 버전 (확인 필요) | MySQL 실제 버전·권한·용량·TLS·백업·사용 기간 |
+| EC2 | `k15b103.p.ssafy.io` 배정·Ubuntu 계정 SSH 접속 확인. Ubuntu 24.04.4, 4 vCPU, 메모리 약 15 GiB, 루트 디스크 약 309 GiB | Jenkins·TLS·방화벽·개발/운영 서비스 상태는 [검증 기록](cicd/verification.md). 프로젝트 종료 후 7일 이내 삭제 예정이므로 종료 전 외부 보관 필요 |
+| 별도 DB 서버 | MySQL 8.0.46-azure, TLS_AES_256_GCM_SHA384, `s15p31b103` 스키마 1개·기존 collector_* 테이블 17개 확인. 제공 계정은 전역 USAGE와 해당 스키마 ALL PRIVILEGES | 초기 읽기 확인 때 DB 쓰기 없음. 백업 후 초기 Flyway baseline 0·V1 적용과 복구 확인 필요 |
+| EC2 개발 DB | 사용자 승인된 MySQL 8.4·jobis-dev-db 별도 Compose, jobis-dev-database 내부 네트워크, 내부 포트 24483·외부 publish 없음 | 자체 CA·VERIFY_IDENTITY, 계정·볼륨·백업 분리. 실제 실행·TLS·마이그레이션은 검증 기록 참조 |
 
-EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공개/개인 원본·지원 원장, GPU는 모델 실행을 맡는다. 제공 MySQL의 버전·권한·제약 지원과 파일/백업 저장소를 실제 환경에서 확인한다. 별도 유료 DB를 구매하거나 EC2에 운영 DB를 중복 배치하는 방식으로 우회하지 않는다. 로컬 개발용 DB는 유지한다.
+EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공개/개인 원본·지원 원장, GPU는 모델 실행을 맡는다. 제공 MySQL의 버전·TLS·현재 권한은 확인했으며 제약·마이그레이션·백업 복구와 파일 저장소는 계속 검증한다. 현재 계정으로 추가 스키마·계정을 만들 수 없어 사용자가 EC2 내부 개발 전용 MySQL 배치를 승인했다(ADR-0016). 개발 MySQL 8.4와 운영 Azure MySQL 8.0.46은 버전이 달라 운영 호환성을 별도로 검증한다. 별도 유료 DB를 구매하거나 EC2에 운영 DB를 중복 배치하지 않는다. PC 로컬 개발용 DB는 유지한다.
 
 제공 자원의 외부 서비스 허용 범위와 이용 종료일을 확인한 뒤 단계적으로 공개한다. 추가 지출 0원 범위에서 운영하며 RunPod·유료 API·추가 저장소를 대체 자원으로 자동 사용하지 않는다.
 

@@ -1,0 +1,58 @@
+name: jobis-dev-db
+
+services:
+  mysql:
+    image: mysql:8.4@sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69
+    hostname: jobis-dev-mysql
+    restart: unless-stopped
+    env_file:
+      - path: /etc/jobis/dev-db/mysql.env
+        format: raw
+    command:
+      - --port=24483
+      - --mysqlx=OFF
+      - --require-secure-transport=ON
+      - --ssl-ca=/etc/mysql/jobis-tls/ca.crt
+      - --ssl-cert=/etc/mysql/jobis-tls/server.crt
+      - --ssl-key=/etc/mysql/jobis-tls/server.key
+      - --innodb-buffer-pool-size=268435456
+      - --max-connections=50
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - /etc/jobis/dev-db/ca.crt:/etc/mysql/jobis-tls/ca.crt:ro
+      - /etc/jobis/dev-db/server.crt:/etc/mysql/jobis-tls/server.crt:ro
+      - /etc/jobis/dev-db/server.key:/etc/mysql/jobis-tls/server.key:ro
+    networks:
+      database:
+        aliases:
+          - jobis-dev-mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP
+          --host=jobis-dev-mysql --port=24483 --user="$${MYSQL_USER}"
+          --ssl-mode=VERIFY_IDENTITY --ssl-ca=/etc/mysql/jobis-tls/ca.crt
+          --database="$${MYSQL_DATABASE}" --batch --skip-column-names
+          --execute='SELECT 1' >/dev/null
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 6
+    mem_limit: 1g
+    cpus: 0.75
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  database:
+    external: true
+    name: jobis-dev-database
+
+volumes:
+  mysql-data:

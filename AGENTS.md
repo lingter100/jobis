@@ -8,7 +8,9 @@
 채용공고 수집·분석 → 자소서 작성·관리 → 지원서 자동 입력·제출까지 연결하는 AI 자소서 서비스. 기본 기능과 자동 지원을 웹으로 먼저 완성하고, 이후 웹 화면을 재사용해 데스크톱 앱으로 전환합니다.
 현재 기준: `docs/requirements.md` → `docs/system-design.md` · 기술: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
 
-개인 자료·지원 상태·승인 원본은 중앙 MySQL과 비공개 파일 저장소에서 관리합니다. 자동 지원은 EC2의 실행기(`services/runner`)가 담당하며, 채용 사이트 세션은 실행기에 암호화 보관합니다. 저장 경계는 ADR-0007, 실행 위치는 ADR-0010·0011을 따릅니다. 제공 예정 EC2·별도 제공 DB·미배정 SSAFY 공용 GPU를 사용하며 추가 지출은 없습니다. GPU 배정 전에는 일반 기능·시험 양식·AI 계약과 평가 자료를 준비합니다. 상용 AI API·사용자 AI 구독 연결을 구현하지 않습니다.
+개인 자료·지원 상태·승인 원본은 중앙 MySQL과 비공개 파일 저장소에서 관리합니다. 자동 지원은 EC2의 실행기(`services/runner`)가 담당하며, 채용 사이트 세션은 실행기에 암호화 보관합니다. 저장 경계는 ADR-0007, 실행 위치는 ADR-0010·0011을 따릅니다. 제공 EC2·별도 제공 DB·미배정 SSAFY 공용 GPU를 사용하며 추가 지출은 없습니다. GPU 배정 전에는 일반 기능·시험 양식·AI 계약과 평가 자료를 준비합니다. 상용 AI API·사용자 AI 구독 연결을 구현하지 않습니다.
+
+개발·운영 DB는 ADR-0016에 따라 분리합니다. 운영은 제공 Azure MySQL, 개발은 사용자 승인된 제공 EC2 내부 MySQL을 사용합니다. 개발 DB는 외부 포트를 공개하지 않으며 운영 개인 자료·계정·세션을 복제하지 않습니다.
 
 ## 역할과 AI 작업
 
@@ -32,12 +34,13 @@
 
 `apps/web`은 데스크톱 정적 패키징을 위해 SSR·Server Actions·요청 기반 Route Handlers를 쓰지 않습니다. 서버 처리는 `services/*` API로 둡니다.
 
-## 브랜치 (현재 master 기준)
+## 브랜치 (develop 개발·master 운영)
 
 상세: `docs/conventions/git-workflow.md`
 
 - `master`, `develop`에 **직접 커밋·푸시 금지.** 작업 시작 시 현재 브랜치가 둘 중 하나면 먼저 작업 브랜치를 만듭니다.
-- 현재 `develop`은 만들지 않습니다. 새 작업 브랜치는 최신 `origin/master`에서 분기하고 MR도 `master`를 대상으로 합니다. 이후 팀이 전환을 명시하면 관련 문서를 함께 바꿉니다.
+- 2026-10-22 사용자의 Jenkins CI/CD 전환 요청에 따라 일반 작업은 최신 `origin/develop`에서 분기하고 MR도 `develop`을 대상으로 합니다. 검증한 `develop`을 `master`에 병합하면 운영 배포합니다. 최초 CI/CD 작업 브랜치는 기존 `origin/master`에서 분기했으며, 이 작업도 `develop` 대상 MR로 먼저 검증한 뒤 `develop` → `master` MR로 운영에 반영합니다.
+- `develop`·`master`의 변경은 각각 개발·운영 자동 배포를 시작하므로, CI/CD 파일·비밀 정보 접근·DB 마이그레이션을 함께 리뷰합니다. 실제 설정과 검증 상태는 `docs/cicd/verification.md`를 확인합니다.
 - 이름: `feature/<설명>`, `feature/S15P31B103-<번호>-<설명>`, `bugfix/...`, `release/vX.Y.Z`, `hotfix/vX.Y.Z` — 설명은 영어 소문자 kebab-case
 - 연결된 Jira 이슈가 있으면 확인한 번호를 브랜치 이름과 커밋 footer에 넣습니다. 번호를 임의로 만들지 않습니다.
 
@@ -65,7 +68,7 @@ Refs: S15P31B103-<번호>   ← Jira 이슈가 있을 때
 ## Merge Request
 
 - MR 제목 = 커밋 컨벤션 형식 (squash merge 시 최종 커밋 메시지가 됩니다)
-- 대상: 현재 모든 작업 브랜치 → `master`
+- 대상: 최초 CI/CD 전환을 포함한 일반 작업 → `develop`, 검증한 개발 버전의 운영 반영 → `master`. 핫픽스 절차는 Git 워크플로를 따릅니다.
 - 본문은 `.gitlab/merge_request_templates/Default.md` 형식으로 작성합니다.
 - AI 리뷰의 발견 사항·수정·검증·미실행 범위를 기록합니다. 병합 전 최소 팀원 1명 승인을 받습니다. MR 생성 요청만으로 병합하지 않습니다.
 

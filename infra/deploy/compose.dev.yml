@@ -1,0 +1,13 @@
+# 개발 DB는 별도 project의 영속 서비스이며 앱 배포·롤백으로 내리지 않는다.
+services:
+  api:
+    volumes:
+      - /etc/jobis/dev-db/ca-truststore.p12:/app/certs/dev-mysql-ca.p12:ro
+    networks:
+      - default
+      - dev-database
+
+networks:
+  dev-database:
+    external: true
+    name: jobis-dev-database
