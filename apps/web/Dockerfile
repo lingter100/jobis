@@ -25,6 +25,8 @@ RUN test -n "$NEXT_PUBLIC_API_BASE_URL" && test -n "$NEXT_PUBLIC_AI_API_URL" \
 FROM nginx:stable-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5 AS runtime
 COPY infra/deploy/nginx-web.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/out/ /usr/share/nginx/html/
+# Jenkins의 umask 0027로 checkout한 public 파일도 Nginx worker가 읽을 수 있어야 한다.
+RUN chmod -R a+rX /usr/share/nginx/html
 EXPOSE 24480
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
     CMD wget -q -O /dev/null http://127.0.0.1:24480/health/web || exit 1
