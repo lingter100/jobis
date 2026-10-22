@@ -176,6 +176,14 @@ class RedeployTest(unittest.TestCase):
         with self.assertRaises(RuntimeError): promotion.deploy(self.revision, self.release)
         promotion.exchange.assert_not_called()
 
+    def test_incomplete_different_commit_also_blocks_database_replacement(self):
+        older = self.release.parent / ('e' * 40)
+        older.mkdir()
+        (older / 'database-promotion.json').write_text('{"status":"recovery_failed"}')
+        with self.assertRaises(RuntimeError): promotion.deploy(self.revision, self.release)
+        promotion.exchange.assert_not_called()
+        promotion.start.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
