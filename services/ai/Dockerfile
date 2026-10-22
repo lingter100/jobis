@@ -29,6 +29,7 @@ RUN playwright install --with-deps chromium \
     && groupadd --gid 10001 jobis \
     && useradd --uid 10001 --gid jobis --create-home jobis \
     && mkdir -p /app/data \
+    && chmod -R a+rX /app/app /app/collector \
     && chown jobis:jobis /app/data
 USER 10001:10001
 EXPOSE 24482
