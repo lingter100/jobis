@@ -50,6 +50,7 @@ def test_merge_group_keeps_richer_source_and_due():
     p, _ = jp.merge_group(rows)
     assert p["id"] == "alio_api-9"
     assert p["employmentTypes"] == ["신입", "경력"]
+    assert p["positions"][0]["employmentTypes"] == ["신입", "경력"]
     assert p["isRolling"] is False and p["endAt"].startswith("2026-10-30")
     assert p["tags"] == ["잡알리오", "고용24"]
 
@@ -160,6 +161,17 @@ def test_bundle_positions_of_same_company_and_period():
     merged = next(p for p in out if len(p["positions"]) == 2)
     assert merged["title"] == "[한화오션] 2026년 하반기 경력사원 채용"
     assert [pos["applyUrl"] for pos in merged["positions"]] == ["https://example.com/1", "https://example.com/2"]
+
+
+def test_bundle_keeps_employment_types_per_position():
+    """신입 직무와 경력 직무가 한 공고로 묶여도 직무마다 고용 형태가 남아 필터가 직무 단위로 거를 수 있다."""
+    a = jp.to_job_posting(_row(source="group:hanwha", source_id="1", org="한화오션", provider="한화",
+                               title="[한화오션] 2026년 하반기 신입사원 채용 (설계)"))
+    b = jp.to_job_posting(_row(source="group:hanwha", source_id="2", org="한화오션", provider="한화",
+                               title="[한화오션] 2026년 하반기 경력사원 채용 (설계)", url="https://example.com/2"))
+    [merged] = jp.bundle([a, b])
+    assert merged["employmentTypes"] == ["신입", "경력"]
+    assert [pos["employmentTypes"] for pos in merged["positions"]] == [["신입"], ["경력"]]
 
 
 def test_bundle_rolling_into_one_company_posting():
