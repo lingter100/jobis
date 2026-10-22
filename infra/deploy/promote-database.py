@@ -151,6 +151,10 @@ def deploy(revision, release):
     release = Path(release).resolve(strict=True)
     if release != (STATE / 'prod' / 'releases' / revision).resolve():
         raise RuntimeError('운영 배포 경로 불일치')
+    # 새 커밋으로 재시도해도 이전 DB 교체의 중단·복구 실패를 우회할 수 없다.
+    for record in (STATE / 'prod' / 'releases').glob('*/database-promotion.json'):
+        if json.loads(record.read_text())['status'] not in ('complete', 'not_applied', 'rolled_back'):
+            raise RuntimeError('이전 DB 교체의 중단 기록이 있습니다. 운영자 복구 후 다시 시도하세요.')
     journal_path = release / 'database-promotion.json'
     if journal_path.exists():
         status = json.loads(journal_path.read_text())['status']
