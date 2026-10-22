@@ -37,7 +37,7 @@
 상세: `docs/conventions/git-workflow.md`
 
 - `master`, `develop`에 **직접 커밋·푸시 금지.** 작업 시작 시 현재 브랜치가 둘 중 하나면 먼저 작업 브랜치를 만듭니다.
-- 2026-10-22 사용자의 Jenkins CI/CD 전환 요청에 따라 일반 작업은 최신 `origin/develop`에서 분기하고 MR도 `develop`을 대상으로 합니다. 검증한 `develop`을 `master`에 병합하면 운영 배포합니다. 전환을 위한 최초 CI/CD 작업 브랜치는 기존 `origin/master`에서 분기합니다.
+- 2026-10-22 사용자의 Jenkins CI/CD 전환 요청에 따라 일반 작업은 최신 `origin/develop`에서 분기하고 MR도 `develop`을 대상으로 합니다. 검증한 `develop`을 `master`에 병합하면 운영 배포합니다. 최초 CI/CD 작업 브랜치는 기존 `origin/master`에서 분기했으며, 이 작업도 `develop` 대상 MR로 먼저 검증한 뒤 `develop` → `master` MR로 운영에 반영합니다.
 - `develop`·`master`의 변경은 각각 개발·운영 자동 배포를 시작하므로, CI/CD 파일·비밀 정보 접근·DB 마이그레이션을 함께 리뷰합니다. 실제 설정과 검증 상태는 `docs/cicd/verification.md`를 확인합니다.
 - 이름: `feature/<설명>`, `feature/S15P31B103-<번호>-<설명>`, `bugfix/...`, `release/vX.Y.Z`, `hotfix/vX.Y.Z` — 설명은 영어 소문자 kebab-case
 - 연결된 Jira 이슈가 있으면 확인한 번호를 브랜치 이름과 커밋 footer에 넣습니다. 번호를 임의로 만들지 않습니다.
@@ -66,7 +66,7 @@ Refs: S15P31B103-<번호>   ← Jira 이슈가 있을 때
 ## Merge Request
 
 - MR 제목 = 커밋 컨벤션 형식 (squash merge 시 최종 커밋 메시지가 됩니다)
-- 대상: 일반 작업 → `develop`, 운영 반영 → `master`. 최초 전환과 핫픽스 절차는 Git 워크플로를 따릅니다.
+- 대상: 최초 CI/CD 전환을 포함한 일반 작업 → `develop`, 검증한 개발 버전의 운영 반영 → `master`. 핫픽스 절차는 Git 워크플로를 따릅니다.
 - 본문은 `.gitlab/merge_request_templates/Default.md` 형식으로 작성합니다.
 - AI 리뷰의 발견 사항·수정·검증·미실행 범위를 기록합니다. 병합 전 최소 팀원 1명 승인을 받습니다. MR 생성 요청만으로 병합하지 않습니다.
 

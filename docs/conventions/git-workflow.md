@@ -19,7 +19,7 @@
 
 ### 최초 전환
 
-전환 작업 `feature/jenkins-cicd`는 `develop`이 없던 `origin/master`의 `e857f8a`에서 시작했고, GitLab의 `develop`도 같은 커밋에서 생성했다. 설정 변경을 팀원 승인 후 `master`에 MR로 반영하고 동일 변경을 `develop`에도 MR로 반영한다. 두 브랜치에 `Jenkinsfile`이 있고 보호·웹훅·실제 빌드와 배포를 확인한 뒤 일반 작업의 기준을 `origin/develop`으로 사용한다. 문서 변경이나 브랜치 생성만으로 전환 검증이 끝났다고 보고하지 않는다.
+전환 작업 `feature/jenkins-cicd`는 `develop`이 없던 `origin/master`의 `e857f8a`에서 시작했고, GitLab의 `develop`도 같은 커밋에서 생성했다. 설정 변경을 팀원 승인 후 **`develop` 대상 MR로 먼저 반영**하고 개발 환경 배포를 검증한다. 이후 `develop` → `master` MR을 별도로 승인·병합해 운영 환경에 반영한다. 두 브랜치에 `Jenkinsfile`이 있고 보호·웹훅·실제 빌드와 배포를 확인한 뒤 전환 검증을 완료한다. 문서 변경이나 브랜치 생성만으로 전환 검증이 끝났다고 보고하지 않는다.
 
 ## 브랜치 이름
 
@@ -71,7 +71,7 @@ git push -u origin feature/S15P31B103-42-job-crawler
 | 제목 | [커밋 컨벤션](commit-convention.md) 형식. 예: `feat(api): 회원 가입 API 구현` |
 | 일반 작업 병합 | `feature/*`, `bugfix/*` → `develop`: squash merge, MR 제목이 최종 커밋 메시지 |
 | 운영 반영 병합 | `develop`, `release/*`, `hotfix/*` → `master` 및 `master` → `develop`: merge commit, squash 금지 |
-| 최초 전환 | `feature/jenkins-cicd` → `master`: 영역별 커밋·ADR 이력을 보존하는 merge commit |
+| 최초 전환 | `feature/jenkins-cicd` → `develop`: 영역별 커밋·ADR 이력을 보존하는 merge commit. 개발 검증 후 `develop` → `master` merge commit |
 | 리뷰 | AI 자체 리뷰 결과·수정·검증 기록 후 최소 팀원 1명 승인. AI 자체 리뷰는 팀원 승인을 대체하지 않음 |
 | 병합 권한 | MR 생성 요청만으로 자동 병합하지 않으며, 명시적 병합 요청 또는 팀 병합 권한 확인 |
 | 병합 후 | 일회성 작업 브랜치 삭제. 장기 브랜치 `develop`·`master`는 삭제하지 않음 |
