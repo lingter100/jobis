@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 성동현 | `apps/desktop/**` | 김태민의 `src/automation/**`, `tests/automation/**` 제외. Electron 진입점·preload·IPC 등록부·의존성/잠금 파일·설치 설정은 성동현만 수정 |
 | 윤선민 | `services/api/**` | 공통 DB 스키마·마이그레이션·인증·오류 규약·API 명세 소유. 수집기는 DB에 직접 쓰지 않음 |
-| 윤홍준 | `services/ai/src/jobis_ai/collection/**`, `services/ai/tests/collection/**`, `infra/**`, `.gitlab-ci.yml`, `.env.example` | AI 공통 의존성·진입점·라우터 등록은 김태민에게 요청. 공개 작업 결과는 수집 API로 전달 |
+| 윤홍준 | `services/ai/src/jobis_ai/collection/**`, `services/ai/tests/collection/**`, `infra/**`, `Jenkinsfile`, `.env.example` | AI 공통 의존성·진입점·라우터 등록은 김태민에게 요청. 공개 작업 결과는 수집 API로 전달 |
 | 김태민 | `services/ai/**`, `apps/desktop/src/automation/**`, `apps/desktop/tests/automation/**` | AI의 위 두 collection 경로 제외. 중앙 DB·승인 원장·PC journal·공용 IPC 등록부 직접 수정 금지. 동작·확인 결과를 계약에 따라 반환 |
 
 자동화 실행기는 성동현이 만든 작업 제어와 메시지 계약으로 연결한다. 김태민은 시험 제어기를 자신의 테스트 경로에 둘 수 있지만 이를 실제 승인·계정·복구 구현으로 보고하지 않는다. 공유 의존성이 필요하면 패키지·버전·사용 이유를 파일 소유자에게 전달한다.
@@ -59,11 +59,13 @@
 | PC 세션·파일 선택·실행 제어 IPC 계약 `docs/contracts/desktop-ipc.md` | 성동현 | 손현정·김영빈 |
 | 실행기 요청·이벤트·결과 계약 `docs/contracts/automation.md` | 김태민 | 성동현·손현정 |
 | AI 요청·응답·실패·취소 계약 `docs/contracts/ai.md` | 김태민 | 윤선민·성동현·손현정 |
-| `.gitlab-ci.yml`, `.env.example`, `infra/**` | 윤홍준 | 서비스별 담당자 |
+| `Jenkinsfile`, `.env.example`, `infra/**`, `docs/cicd/**` | 윤홍준 | 서비스별 담당자·공통 문서 통합 담당 |
 
 계약 파일 4개는 **다음 작업의 산출물**이다. 이 문서로 상세 API/IPC 명세가 작성 완료된 것은 아니다. 각자 맡은 모듈 내부 README·테스트는 모듈 소유자가 관리한다. ADR은 관련 담당자가 내용을 준비하고 성동현이 번호를 배정·통합한다.
 
 표에 없는 새 경로는 먼저 성동현과 소유자를 정하고 표를 갱신한다. 포괄 경로보다 명시된 하위 경로·파일 예외를 우선한다. 이번 S15P31B103-55의 중앙 저장 전환과 기존 S15P31B103-56의 공통 설계·지침 정리는 사용자의 일괄 정리 요청 범위이며, 이후 구현에서 소유권을 무시하는 근거로 삼지 않는다.
+
+2026-10-22 사용자가 Jenkins CI/CD 설치부터 `develop`·`master` 자동 배포와 문서화를 일괄 요청했다. 이 작업은 `Jenkinsfile`, `infra/**`, 서비스 Dockerfile·배포에 필요한 인증 쿠키/TLS 설정, `.env.example`, 브랜치 규칙·ADR·`docs/cicd`의 공통 변경을 포함하는 명시적 예외다. 서비스 기능 확대나 의존성의 무관한 일괄 교체는 포함하지 않는다. 상세 변경·실제 검증은 [CI/CD 변경 기록](cicd/changes.md)에 남긴다. 이후 일반 작업에는 기존 담당 경계를 적용한다.
 
 ## 3. 계약을 먼저 맞추는 방법
 
