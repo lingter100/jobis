@@ -44,7 +44,7 @@ export function MobileAllPostings() {
       <ul className="mt-4">
         {MOCK_JOB_POSTINGS.map((posting) => (
           <li key={posting.id} className="border-b border-[#eee]">
-            <Link href={ROUTES.jobDetail(posting.id)} className="flex items-center gap-4 py-4">
+            <Link href={ROUTES.jobView(posting.id)} className="flex items-center gap-4 py-4">
               <CompanyLogo companyName={posting.companyName} className="h-12 w-[84px] text-lg" />
               <div className="min-w-0 flex-1">
                 <p className="text-base font-semibold text-[#333]">{posting.companyName}</p>
