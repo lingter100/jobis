@@ -28,7 +28,7 @@ export function RecommendSection() {
           {MOCK_JOB_POSTINGS.map((posting) => (
             <li key={posting.id}>
               <Link
-                href={ROUTES.jobDetail(posting.id)}
+                href={ROUTES.jobView(posting.id)}
                 className="relative flex h-[200px] flex-col rounded-lg border border-[#ddd] p-5 hover:border-primary"
               >
                 <Star

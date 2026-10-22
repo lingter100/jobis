@@ -42,7 +42,7 @@ export function JobCategorySection() {
         {MOCK_JOB_POSTINGS.map((posting) => (
           <li key={posting.id}>
             <Link
-              href={ROUTES.jobDetail(posting.id)}
+              href={ROUTES.jobView(posting.id)}
               className="relative flex h-[115px] flex-col justify-center rounded-lg border border-[#eee] bg-white px-5"
             >
               <p className="text-[15px] font-semibold text-[#333]">{posting.companyName}</p>

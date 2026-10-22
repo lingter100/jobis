@@ -25,7 +25,7 @@ export function ClosingSoonSection() {
         {MOCK_JOB_POSTINGS.map((posting) => (
           <li key={posting.id}>
             <Link
-              href={ROUTES.jobDetail(posting.id)}
+              href={ROUTES.jobView(posting.id)}
               className="flex h-[124px] flex-col items-center justify-center gap-1 rounded-xl border border-[#ddd] bg-white md:h-[131px] md:rounded-lg md:border-0"
             >
               <span className="rounded-full bg-mint/25 px-3 py-1 text-sm font-semibold text-navy">
