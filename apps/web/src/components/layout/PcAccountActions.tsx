@@ -8,12 +8,17 @@ import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
 import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
+import type { AuthUser } from "@/features/auth/api";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 
 /** PC 헤더 오른쪽 (로그인 상태): 프로필 메뉴 · 알림 */
-export function PcAccountActions() {
+export function PcAccountActions({ member }: { member: AuthUser }) {
   const [open, setOpen] = useState(false);
   const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const { logout } = useAuth();
 
   // 메뉴 바깥을 누르거나 Esc를 누르면 닫는다.
   useEffect(() => {
@@ -51,7 +56,7 @@ export function PcAccountActions() {
         {open && (
           <div className="absolute top-full right-[-120px] mt-3 w-[300px] rounded-lg border border-[#ddd] bg-white py-5 shadow-[0_4px_8px_rgba(0,0,0,0.12)]">
             <div className="px-4 pb-5">
-              <AccountSummary onNavigate={close} />
+              <AccountSummary member={member} onNavigate={close} />
             </div>
             {PROFILE_MENU_GROUPS.map((group, index) => (
               <ul key={index} className="border-t border-[#ddd] py-2">
@@ -79,8 +84,36 @@ export function PcAccountActions() {
                     )}
                   </li>
                 ))}
+                {index === 0 && (
+                  <li>
+                    <button
+                      type="button"
+                      disabled={loggingOut}
+                      onClick={async () => {
+                        setLogoutError("");
+                        setLoggingOut(true);
+                        try {
+                          await logout();
+                          close();
+                        } catch {
+                          setLogoutError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+                        } finally {
+                          setLoggingOut(false);
+                        }
+                      }}
+                      className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory disabled:opacity-50"
+                    >
+                      {loggingOut ? "로그아웃 중..." : "로그아웃"}
+                    </button>
+                  </li>
+                )}
               </ul>
             ))}
+            {logoutError && (
+              <p className="px-4 pt-2 text-sm text-red-700" role="alert">
+                {logoutError}
+              </p>
+            )}
           </div>
         )}
         {/* 메뉴가 닫혀도 문의 창은 남아 있도록 메뉴 바깥에 둔다. */}

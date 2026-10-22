@@ -16,6 +16,16 @@ npm run lint         # ESLint
 npm run format       # Prettier (format:check 로 검사만)
 ```
 
+## 회원가입·로그인
+
+`/auth`는 `services/api`의 자체 이메일·비밀번호 인증을 사용합니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소를 설정합니다.
+
+```dotenv
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+```
+
+웹은 정적 export이므로 이 값은 `next build` 시 브라우저 번들에 고정됩니다. 로그인 세션은 브라우저 저장소가 아니라 API가 설정한 HttpOnly 쿠키로 관리합니다. 구현·운영 보완 사항은 [인증 문서](../../docs/authentication.md)를 참고합니다.
+
 ## 채용공고 데이터
 
 채용달력(`/calendar`)과 수집 공고 상세(`/jobs/view/?id=`)는 `services/ai`의 공고 API에서 실제 수집 공고를 받습니다.

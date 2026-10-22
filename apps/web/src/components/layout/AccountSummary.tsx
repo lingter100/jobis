@@ -1,15 +1,21 @@
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
 
-import { MOCK_SIGNED_IN_USER } from "@/components/layout/account";
 import { ROUTES } from "@/constants/routes";
+import type { AuthUser } from "@/features/auth/api";
 
 /** 프로필 메뉴 상단: 계정 정보 + 지원 진행상황 바로가기 (PC 드롭다운·모바일 메뉴 공용) */
-export function AccountSummary({ onNavigate }: { onNavigate?: () => void }) {
+export function AccountSummary({
+  member,
+  onNavigate,
+}: {
+  member: AuthUser;
+  onNavigate?: () => void;
+}) {
   return (
     <div>
-      <p className="text-lg text-navy">{MOCK_SIGNED_IN_USER.email}</p>
-      <p className="text-[15px] text-[#777]">{MOCK_SIGNED_IN_USER.signUpMethod}</p>
+      <p className="text-lg text-navy">{member.nickname}</p>
+      <p className="text-[15px] text-[#777]">{member.email}</p>
 
       <Link
         href={ROUTES.coverLetters}

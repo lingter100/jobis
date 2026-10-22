@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CircleCheck, CircleX, Info } from "lucide-react";
 
-import { MOCK_SIGNED_IN_USER } from "@/components/layout/account";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ROUTES } from "@/constants/routes";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 import { cn } from "@/lib/utils";
 
 const INQUIRY_TYPES = [
@@ -48,11 +48,13 @@ export function InquiryDialog({ trigger, open, onOpenChange }: InquiryDialogProp
 }
 
 function InquiryForm() {
+  const { user } = useAuth();
   const [type, setType] = useState("");
   const [content, setContent] = useState("");
-  const [email, setEmail] = useState(MOCK_SIGNED_IN_USER.email);
+  const [emailOverride, setEmailOverride] = useState<string | null>(null);
   const [attachmentMb, setAttachmentMb] = useState(0);
   const [agreed, setAgreed] = useState(false);
+  const email = emailOverride ?? user?.email ?? "";
 
   const canSubmit = Boolean(type && content.trim() && email.trim() && agreed);
 
@@ -110,12 +112,12 @@ function InquiryForm() {
             id="inquiry-email"
             type="email"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => setEmailOverride(event.target.value)}
             placeholder="답변 받을 이메일을 입력하세요."
             className="w-full text-[#222] placeholder:text-[#999] focus:outline-none"
           />
           {email && (
-            <button type="button" aria-label="이메일 지우기" onClick={() => setEmail("")}>
+            <button type="button" aria-label="이메일 지우기" onClick={() => setEmailOverride("")}>
               <CircleX aria-hidden className="size-4 fill-[#ccc] text-white" />
             </button>
           )}
