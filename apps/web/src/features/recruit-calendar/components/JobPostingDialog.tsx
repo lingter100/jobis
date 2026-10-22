@@ -11,10 +11,6 @@ import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { PositionContent } from "@/features/job-posting/components/PostingContent";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 import { toDateKey, WEEKDAY_NAMES_KO } from "@/features/recruit-calendar/calendar";
-import {
-  isCustomPosting,
-  removeCustomSchedule,
-} from "@/features/recruit-calendar/custom-schedules";
 import { formatDday } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
@@ -46,8 +42,7 @@ export function JobPostingDialog({
   onClose,
 }: JobPostingDialogProps) {
   // 목록의 공고에는 원문이 없어, 창을 열면 원문이 담긴 공고 한 건을 따로 받는다
-  // 내가 추가한 일정은 서버에 없으므로 받지 않는다
-  const detail = useJobPosting(posting && !isCustomPosting(posting.id) ? posting.id : null);
+  const detail = useJobPosting(posting ? posting.id : null);
   const shown =
     detail.status === "ready" && posting ? keepListedPositions(detail.data, posting) : posting;
 
@@ -67,7 +62,7 @@ export function JobPostingDialog({
                 <PostingCard
                   key={posting.id}
                   posting={shown}
-                  loading={!isCustomPosting(posting.id) && detail.status === "loading"}
+                  loading={detail.status === "loading"}
                   isStarred={isStarred}
                   onToggleStar={() => onToggleStar(posting.id)}
                 />
@@ -156,15 +151,6 @@ function PostingCard({
               <ExternalLink aria-hidden className="size-4" />
             </a>
           )}
-          {isCustomPosting(posting.id) && (
-            <button
-              type="button"
-              onClick={() => removeCustomSchedule(posting.id)}
-              className="flex h-10 items-center gap-1.5 rounded-md border border-[#ddd] px-4 text-sm text-destructive"
-            >
-              내 일정 삭제
-            </button>
-          )}
           <button
             type="button"
             aria-pressed={isStarred}
@@ -206,22 +192,17 @@ function PostingCard({
         )}
       </section>
 
-      {/* 내가 추가한 일정은 수집한 원문이 없다 */}
-      {isCustomPosting(posting.id) ? (
-        <div className="pb-8" />
-      ) : (
-        <section aria-labelledby="dialog-content" className="px-8 pt-8 pb-10">
-          <h3 id="dialog-content" className="text-base font-bold text-[#222]">
-            공고 원문
-            {positions.length > 1 && selected && (
-              <span className="ml-2 text-sm font-normal text-[#777]">{selected.name}</span>
-            )}
-          </h3>
-          <div className="mt-3">
-            <PositionContent position={selected} applyUrl={posting.applyUrl} loading={loading} />
-          </div>
-        </section>
-      )}
+      <section aria-labelledby="dialog-content" className="px-8 pt-8 pb-10">
+        <h3 id="dialog-content" className="text-base font-bold text-[#222]">
+          공고 원문
+          {positions.length > 1 && selected && (
+            <span className="ml-2 text-sm font-normal text-[#777]">{selected.name}</span>
+          )}
+        </h3>
+        <div className="mt-3">
+          <PositionContent position={selected} applyUrl={posting.applyUrl} loading={loading} />
+        </div>
+      </section>
     </article>
   );
 }
