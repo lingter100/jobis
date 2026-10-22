@@ -1,6 +1,6 @@
 # ADR-0003: 초기 데스크톱과 서버 구현 기준
 
-- **상태:** 승인 (사용자 위임에 따른 구현 기준). 인프라 배치·제공 DB 환경 확인은 [ADR-0004](0004-ssafy-provided-infrastructure.md)로 대체됨. 공통 DB 엔진(PostgreSQL)은 [ADR-0006](0006-mysql-database.md)(MySQL)로 대체됨. 나머지 구현 기준은 유지. 개인 자료 저장·통신·백업·실행 원장 경계는 [ADR-0007](0007-central-storage-and-pc-execution.md)로 대체됨. 데스크톱 우선 구현은 [ADR-0010](0010-web-first-server-auto-apply.md)으로 대체됨
+- **상태:** 승인 (사용자 위임에 따른 구현 기준). 인프라 배치·제공 DB 환경 확인은 [ADR-0004](0004-ssafy-provided-infrastructure.md)로 대체됨. 공통 DB 엔진(PostgreSQL)은 [ADR-0006](0006-mysql-database.md)(MySQL)로 대체됨. 개인 자료 저장·통신·백업·실행 원장 경계는 [ADR-0007](0007-central-storage-and-pc-execution.md), 데스크톱 우선 구현은 [ADR-0010](0010-web-first-server-auto-apply.md), 결정 6의 Google OIDC 단독 인증은 [ADR-0014](0014-local-email-password-authentication.md)의 자체 인증 우선·Google 로그인 후속 추가 결정으로 대체됨. 나머지 구현 기준은 유지
 - **날짜:** 2026-10-20
 - **결정자:** Codex — 2026-10-20 사용자의 구현 선택 위임에 따라 결정. 팀 운영 권한·지출·실제 지원 의사를 대신 결정하지 않음
 
