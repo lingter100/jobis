@@ -22,7 +22,21 @@ if [[ -f "$release/compose.yml" ]] && ! cmp -s "$script_dir/compose.yml" "$relea
   printf '해당 커밋의 기존 배포 설정이 다릅니다. 과거 복원은 rollback.sh를 사용하세요.\n' >&2
   exit 1
 fi
+if [[ "$target" == dev ]]; then
+  [[ -f "$script_dir/compose.dev.yml" ]] || { printf '개발 DB overlay 파일이 없습니다.\n' >&2; exit 1; }
+  if [[ -f "$release/release.env" && ! -f "$release/compose.dev.yml" ]] \
+    || { [[ -f "$release/compose.dev.yml" ]] && ! cmp -s "$script_dir/compose.dev.yml" "$release/compose.dev.yml"; }; then
+    printf '해당 커밋의 기존 개발 DB overlay가 다릅니다. 새 커밋으로 배포하세요.\n' >&2
+    exit 1
+  fi
+elif [[ -e "$release/compose.dev.yml" ]]; then
+  printf '운영 배포 기록에 개발 DB overlay가 있어 중단합니다.\n' >&2
+  exit 1
+fi
 cp "$script_dir/compose.yml" "$release/compose.yml"
+if [[ "$target" == dev ]]; then
+  cp "$script_dir/compose.dev.yml" "$release/compose.dev.yml"
+fi
 # 같은 커밋을 다시 빌드해도 이미 검증한 릴리스의 이미지 ID를 덮어쓰지 않는다.
 if [[ ! -f "$release/release.env" ]]; then
   cat > "$release/release.env.next" <<EOF

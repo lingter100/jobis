@@ -24,8 +24,13 @@ init_environment() {
 compose_release() {
   local release=$1
   shift
-  docker compose --project-name "jobis-$target" --project-directory "$release" \
-    --env-file "$release/release.env" --file "$release/compose.yml" "$@"
+  local compose_args=(--project-name "jobis-$target" --project-directory "$release"
+    --env-file "$release/release.env" --file "$release/compose.yml")
+  if [[ -f "$release/compose.dev.yml" ]]; then
+    [[ "$target" == dev ]] || { printf '운영 배포에 개발 DB overlay를 적용할 수 없습니다.\n' >&2; return 1; }
+    compose_args+=(--file "$release/compose.dev.yml")
+  fi
+  docker compose "${compose_args[@]}" "$@"
 }
 
 env_value() {
