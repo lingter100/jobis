@@ -9,7 +9,7 @@ description: 현재 브랜치의 GitLab Merge Request 제목과 본문을 저장
 
 ## 절차
 
-1. `docs/conventions/git-workflow.md`의 현재 적용 기준을 확인한다. 현재 `develop`은 사용하지 않으며 모든 작업 브랜치의 대상은 `master`다.
+1. `docs/conventions/git-workflow.md`의 현재 적용 기준을 확인한다. 일반 작업은 `develop`, 검증한 개발 버전의 운영 반영은 `master`를 대상으로 한다. 최초 CI/CD 전환·핫픽스 예외는 워크플로를 따른다.
 2. `git log --oneline <대상>..HEAD`와 `git diff <대상>...HEAD --stat`, 필요한 부분은 전체 diff를 읽는다.
 3. **제목**: 커밋 컨벤션 형식 `<type>(<scope>): <명사형 제목>` — squash merge 시 이 제목이 최종 커밋 메시지가 되므로 MR 전체를 대표하게 쓴다.
 4. **본문**: `.gitlab/merge_request_templates/Default.md` 섹션 구조를 그대로 채운다. Jira 키는 브랜치 이름에서 추출한다. 실제로 확인하지 않은 체크리스트 항목은 체크하지 않는다.

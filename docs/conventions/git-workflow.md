@@ -2,32 +2,37 @@
 
 ## 현재 적용 기준
 
-2026-10-20 기준, 사용자 결정에 따라 **최신 `master`에서 작업 브랜치를 만들고 `master` 대상 MR로 병합**한다. 아직 `develop`은 만들거나 사용하지 않는다. 서버 배정만으로 브랜치 전략을 자동 변경하지 않으며, 팀이 전환을 정하면 이 문서·AGENTS.md·Claude 전용 지침·MR 템플릿을 함께 변경한다.
+2026-10-22 사용자의 요청에 따라 **개발 통합은 `develop`, 운영 배포는 `master`**로 나눈다. Jenkins Multibranch Pipeline이 두 브랜치를 검사·빌드하고 해당 환경에 자동 배포한다. 결정은 [ADR-0015](../adr/0015-jenkins-dev-prod-cicd.md), 실제 설정·검증 상태는 [CI/CD 문서](../cicd/README.md)를 따른다.
+
+`master`·`develop`에는 **직접 커밋·푸시하지 않는다.** 작업 브랜치의 MR과 팀원 승인을 거친다. Jenkins의 배포 성공은 제품 전체 기능이나 GPU·자동 지원 실행기의 완성을 뜻하지 않는다.
 
 ## 브랜치
 
 | 브랜치 | 분기 원본 | 병합 대상 | 용도 |
 | --- | --- | --- | --- |
-| `master` | — | — | 현재 통합 기준. 병합만으로 배포·공개 준비 완료를 뜻하지 않음 |
-| `feature/*` | 최신 `origin/master` | `master` | 기능 개발, 문서, 설정 등 일반 작업 |
-| `bugfix/*` | 최신 `origin/master` | `master` | 버그 수정 |
-| `release/vX.Y.Z` | 최신 `origin/master` | `master` | 릴리스를 진행하기로 했을 때만 생성 |
-| `hotfix/vX.Y.Z` | 최신 `origin/master` | `master` | 배포된 버전의 긴급 수정 시 생성 |
+| `master` | — | — | 운영 환경 자동 배포 기준 |
+| `develop` | 최초 생성 시 승인된 `master` | `master` | 개발 환경 자동 배포, 통합·시험 |
+| `feature/*` | 최신 `origin/develop` | `develop` | 기능·문서·설정 일반 작업 |
+| `bugfix/*` | 최신 `origin/develop` | `develop` | 개발 환경 버그 수정 |
+| `release/vX.Y.Z` | 최신 `origin/develop` | `master` 및 `develop` | 별도 안정화가 필요한 릴리스 |
+| `hotfix/vX.Y.Z` | 최신 `origin/master` | `master` 및 `develop` | 운영 긴급 수정 |
 
-`master`에는 **직접 커밋·푸시하지 않는다.** 모든 변경은 MR로 병합한다. 기존 hook의 `develop` 직접 커밋·푸시 금지도 유지한다.
+### 최초 전환
+
+전환 작업 `feature/jenkins-cicd`는 `develop`이 없던 `origin/master`의 `e857f8a`에서 시작했고, GitLab의 `develop`도 같은 커밋에서 생성했다. 설정 변경을 팀원 승인 후 `master`에 MR로 반영하고 동일 변경을 `develop`에도 MR로 반영한다. 두 브랜치에 `Jenkinsfile`이 있고 보호·웹훅·실제 빌드와 배포를 확인한 뒤 일반 작업의 기준을 `origin/develop`으로 사용한다. 문서 변경이나 브랜치 생성만으로 전환 검증이 끝났다고 보고하지 않는다.
 
 ## 브랜치 이름
 
-```
+```text
 <종류>/<Jira키>-<짧은-설명>      예) feature/S15P31B103-42-job-crawler
-<종류>/<짧은-설명>               예) feature/local-infra   (Jira 이슈가 없을 때)
+<종류>/<짧은-설명>               예) feature/local-infra (Jira 이슈가 없을 때)
 release/v<버전>                   예) release/v0.1.0
 hotfix/v<버전>                    예) hotfix/v0.1.1
 ```
 
-- 종류: `feature`, `bugfix`, `release`, `hotfix`
-- 설명: 영어 소문자 kebab-case, 3~5단어 이내
-- Jira 이슈가 있으면 키를 넣습니다. Jira에서 브랜치·커밋이 이슈에 자동 연결됩니다.
+- 종류는 `feature`, `bugfix`, `release`, `hotfix`를 사용한다.
+- 설명은 영어 소문자 kebab-case, 3~5단어 이내로 쓴다.
+- Jira 번호는 확인한 이슈만 사용하며 임의로 만들지 않는다.
 
 ## 작업 흐름
 
@@ -35,60 +40,49 @@ hotfix/v<버전>                    예) hotfix/v0.1.1
 
 ```bash
 git status --short
-# 미커밋 변경이 없는지 확인 후 진행
+# 미커밋 변경을 확인하고 보존한다
 git fetch origin
-git switch -c feature/S15P31B103-42-job-crawler origin/master
-# 작업 + 커밋 (커밋 컨벤션 준수)
+git switch -c feature/S15P31B103-42-job-crawler origin/develop
+# 구현·AI 자체 리뷰·관련 검증·영역별 커밋
 git push -u origin feature/S15P31B103-42-job-crawler
-# GitLab에서 master 대상으로 MR 생성
+# GitLab에서 develop 대상 MR 생성
 ```
 
-- 위 Jira 키는 예시다. 실제 담당 이슈 번호를 사용한다.
-- 기존 작업 브랜치는 그대로 이어 간다. 새 작업을 시작하려고 기존 변경을 자동 삭제·덮어쓰기하지 않는다.
-- `origin/master`가 앞서 나가면 fetch 후 작업 브랜치에서 반영한다. 미공유 커밋은 rebase 가능하며, 이미 push하거나 리뷰 중인 브랜치는 merge를 기본으로 해 이력을 보존한다. 임의 force push 금지.
-- 하나의 MR은 하나의 목적만 다룹니다. 400줄 이상 변경이면 쪼갤 수 있는지 먼저 검토합니다.
-- 구현 후 AI 자체 리뷰와 관련 검증을 수행한다. 절차는 [AI 작업 방식](ai-workflow.md)을 따른다.
+예시 Jira 키는 실제 담당 이슈로 바꾼다. 기존 작업 브랜치는 변경을 확인하고 이어 간다. `origin/develop`이 앞서 나가면 fetch 후 반영하며, 미공유 커밋은 rebase 가능하고 이미 push하거나 리뷰 중인 브랜치는 merge를 기본으로 한다. 임의 force push는 하지 않는다.
 
-### 릴리스
+한 MR은 한 목적을 다룬다. 400줄 이상이면 분리 가능성을 검토하되 배포 구성과 필수 서비스 설정처럼 함께 적용해야 하는 변경은 의존성을 기록한다. AI 자체 리뷰·검증 절차는 [AI 작업 방식](ai-workflow.md)을 따른다.
 
-1. 팀이 릴리스를 결정하면 최신 `origin/master`에서 `release/vX.Y.Z` 생성
-2. 버전 표기 변경, QA 중 발견한 버그만 수정
-3. `master` 대상 MR → 병합 후 `master`에 태그 `vX.Y.Z`
-4. 현재 단계에서는 `develop` 역병합 없음. 태그 생성·배포는 해당 요청과 승인 범위에서만 수행
+### 운영 반영
 
-### 핫픽스
+1. 개발 환경 배포와 기능·DB 변경을 검증한다.
+2. `develop` → `master` MR을 생성하고 운영 영향·검증·복구 방법을 기록한다.
+3. 최소 팀원 1명 승인과 별도의 병합 권한을 확인해 병합한다.
+4. Jenkins의 `master` 빌드·운영 배포·상태 확인을 검증한다. 실패하면 빌드 로그와 배포 이력을 확인한다.
+5. 필요할 때만 승인된 운영 커밋에 릴리스 태그를 만든다. 태그 push는 이 구성의 배포 트리거가 아니다.
 
-1. `master`에서 `hotfix/vX.Y.Z` 생성 (패치 버전 +1)
-2. `master` 대상 MR → 병합 후 태그
-3. 현재 단계에서는 `develop` 역병합 없음
+### 별도 릴리스·핫픽스
+
+릴리스 안정화 브랜치는 최신 `develop`, 핫픽스는 최신 `master`에서 분기한다. `master` 반영 후 동일 변경을 `develop`에도 MR로 반영한다. 두 브랜치의 공통 이력을 유지하기 위해 운영 반영·역병합은 squash하지 않는다. 운영 장애의 이미지 롤백과 코드 역전 커밋·DB 복구는 다른 작업이며 [복구 절차](../cicd/operations.md)를 따른다.
 
 ## Merge Request 규칙
 
 | 항목 | 규칙 |
 | --- | --- |
-| MR 제목 | [커밋 컨벤션](commit-convention.md) 형식 그대로. 예) `feat(api): 회원 가입 API 구현` |
-| 병합 방식 | `feature/*`, `bugfix/*` → `master`: **Squash merge** (MR 제목이 최종 커밋 메시지) |
-|  | `release/*`, `hotfix/*` → `master`: **Merge commit** (squash 금지) |
-| 리뷰 | AI 자체 리뷰 결과·수정·검증 기록 후 최소 팀원 1명 승인. 자체 리뷰가 팀원 승인을 대체하지 않음 |
-| 병합 권한 | MR 생성 요청과 병합 요청을 구분. 명시적 병합 요청 또는 팀 병합 권한 없이 AI가 자동 병합하지 않음 |
-| 병합 후 | 원격 소스 브랜치 삭제 |
-| 본문 | [MR 템플릿](../../.gitlab/merge_request_templates/Default.md) 작성 |
+| 제목 | [커밋 컨벤션](commit-convention.md) 형식. 예: `feat(api): 회원 가입 API 구현` |
+| 일반 작업 병합 | `feature/*`, `bugfix/*` → `develop`: squash merge, MR 제목이 최종 커밋 메시지 |
+| 운영 반영 병합 | `develop`, `release/*`, `hotfix/*` → `master` 및 `master` → `develop`: merge commit, squash 금지 |
+| 최초 전환 | `feature/jenkins-cicd` → `master`: 영역별 커밋·ADR 이력을 보존하는 merge commit |
+| 리뷰 | AI 자체 리뷰 결과·수정·검증 기록 후 최소 팀원 1명 승인. AI 자체 리뷰는 팀원 승인을 대체하지 않음 |
+| 병합 권한 | MR 생성 요청만으로 자동 병합하지 않으며, 명시적 병합 요청 또는 팀 병합 권한 확인 |
+| 병합 후 | 일회성 작업 브랜치 삭제. 장기 브랜치 `develop`·`master`는 삭제하지 않음 |
+| 본문 | [MR 템플릿](../../.gitlab/merge_request_templates/Default.md) 사용 |
 
 ## 버전 규칙
 
-[SemVer](https://semver.org/lang/ko/) `MAJOR.MINOR.PATCH`를 사용합니다. 정식 출시 전에는 `0.x.y`로 시작합니다.
+[SemVer](https://semver.org/lang/ko/) `MAJOR.MINOR.PATCH`를 사용하며 정식 출시 전에는 `0.x.y`로 시작한다. `MINOR`는 기능 추가 릴리스, `PATCH`는 핫픽스다.
 
-- `MINOR`: 기능 추가 릴리스 (스프린트 단위 릴리스 권장)
-- `PATCH`: 핫픽스
+## 규칙의 적용 범위
 
-## 저장소에서 강제하는 규칙
+`sh scripts/setup-hooks.sh` 실행 후 `commit-msg`는 커밋 형식을, `pre-commit`은 `master`·`develop` 직접 커밋을, `pre-push`는 브랜치 이름과 보호 브랜치 직접 push를 검사한다. hook을 우회하지 않는다.
 
-`scripts/setup-hooks.sh` 실행 후 Git hook이 다음을 검사합니다. ([설치 방법](../../README.md#개발-환경-준비))
-
-| hook | 검사 |
-| --- | --- |
-| `commit-msg` | 커밋 메시지 형식 |
-| `pre-commit` | `master`·`develop` 직접 커밋 차단 |
-| `pre-push` | 브랜치 이름 형식, `master`·`develop` 직접 푸시 차단 |
-
-GitLab의 `master` 보호와 승인 규칙은 운영 담당자가 확인·설정한다. 이 문서와 로컬 hook만으로 원격 보호가 설정됐다고 간주하지 않는다. 경로 소유권·AI 리뷰 수행 여부는 현재 hook의 검사 대상이 아니며 MR에서 확인한다.
+GitLab에서는 두 장기 브랜치를 보호하고 일반 직접 push를 금지한다. 실제 보호 상태와 팀원 승인 기능의 적용 여부는 [검증 기록](../cicd/verification.md)에서 확인한다. 문서·로컬 hook의 존재를 원격 접근 제어가 설정됐다는 증거로 사용하지 않는다. 경로 소유권·AI 자체 리뷰 수행 여부는 현재 hook의 검사 대상이 아니다.
