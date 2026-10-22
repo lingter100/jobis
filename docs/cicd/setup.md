@@ -149,6 +149,8 @@ GitLab의 **Integrations → Jenkins**는 별도 GitLab 플러그인 방식의 �
 
 ## 6. 설치 후 확인
 
+Mattermost 배포 결과 알림은 [알림 설정 및 검증](notifications.md)을 따른다. `mattermost` 플러그인과 `mattermost-webhook` Secret text credential을 준비한 뒤 해당 알림 코드가 포함된 `Jenkinsfile`을 개발·운영 브랜치에 반영한다.
+
 ### 운영자 인계 파일
 
 Jenkins 관리자 계정은 `jobis-admin`이다. 관리자 암호는 작업자 Windows의 `%LOCALAPPDATA%\Jobis-CICD\jenkins-admin.json`에, checkout·API 토큰은 같은 폴더의 `gitlab-ci-token.json`·`gitlab-status-token.json`에 보관한다. 해당 폴더·파일은 현재 사용자와 SYSTEM만 접근하도록 ACL을 제한한다. 문서에는 위치만 기록하며 실제 값·파일 내용을 Git·채팅·빌드 로그에 넣지 않는다.
