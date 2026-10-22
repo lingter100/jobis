@@ -39,7 +39,7 @@ public class SecurityConfig {
       ObjectMapper objectMapper)
       throws Exception {
     CookieCsrfTokenRepository csrfRepository = new CookieCsrfTokenRepository();
-    csrfRepository.setCookieName("XSRF-TOKEN");
+    csrfRepository.setCookieName(properties.csrfCookieName());
     csrfRepository.setHeaderName("X-XSRF-TOKEN");
     csrfRepository.setCookiePath("/");
     csrfRepository.setCookieCustomizer(

@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("jobis.auth")
 public record AuthProperties(
     String sessionCookieName,
+    String csrfCookieName,
     Duration sessionDuration,
     boolean cookieSecure,
     String cookieSameSite,
@@ -17,6 +18,9 @@ public record AuthProperties(
   public AuthProperties {
     if (sessionCookieName == null || sessionCookieName.isBlank()) {
       sessionCookieName = "JOBIS_SESSION";
+    }
+    if (csrfCookieName == null || csrfCookieName.isBlank()) {
+      csrfCookieName = "XSRF-TOKEN";
     }
     if (sessionDuration == null || sessionDuration.isNegative() || sessionDuration.isZero()) {
       sessionDuration = Duration.ofDays(7);
