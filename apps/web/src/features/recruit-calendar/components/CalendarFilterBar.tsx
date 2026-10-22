@@ -2,18 +2,15 @@ import { ChevronDown, Search, Sparkles, Star } from "lucide-react";
 
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
 import type { CalendarFilters } from "@/features/recruit-calendar/calendar";
-import { AddScheduleDialog } from "@/features/recruit-calendar/components/AddScheduleDialog";
 import { cn } from "@/lib/utils";
 
 type CalendarFilterBarProps = {
   filters: CalendarFilters;
   onChange: (patch: Partial<CalendarFilters>) => void;
-  /** 일정 추가 창의 기본 날짜 (YYYY-MM-DD) */
-  todayKey: string;
 };
 
-/** PC 채용달력 위쪽 필터: 검색 | 채용형태 · 기업분류 · 직무 · 채용일정 | 일정 추가 · Pick · 즐겨찾기 */
-export function CalendarFilterBar({ filters, onChange, todayKey }: CalendarFilterBarProps) {
+/** PC 채용달력 위쪽 필터: 검색 | 채용형태 · 기업분류 · 직무 · 채용일정 | Pick · 즐겨찾기 */
+export function CalendarFilterBar({ filters, onChange }: CalendarFilterBarProps) {
   return (
     <div className="flex shrink-0 items-center gap-4 border-b border-[#ddd] px-4 py-2.5 lg:px-8">
       <label className="flex h-[60px] min-w-0 flex-1 items-center gap-3 rounded-lg border border-[#ddd] bg-white px-4 shadow-sm">
@@ -73,7 +70,6 @@ export function CalendarFilterBar({ filters, onChange, todayKey }: CalendarFilte
         </div>
       </div>
 
-      <AddScheduleDialog todayKey={todayKey} />
       <button
         type="button"
         className="hidden h-10 shrink-0 items-center gap-1 rounded-full border border-primary/40 px-4 text-sm text-primary lg:flex"

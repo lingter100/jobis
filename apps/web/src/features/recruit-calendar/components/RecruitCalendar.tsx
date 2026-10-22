@@ -17,7 +17,6 @@ import { CalendarMonthView } from "@/features/recruit-calendar/components/Calend
 import { CalendarSidePanel } from "@/features/recruit-calendar/components/CalendarSidePanel";
 import { JobPostingDialog } from "@/features/recruit-calendar/components/JobPostingDialog";
 import { MobileRecruitCalendar } from "@/features/recruit-calendar/components/MobileRecruitCalendar";
-import { toJobPosting, useCustomSchedules } from "@/features/recruit-calendar/custom-schedules";
 import { toggleStarred, useStarredPostings } from "@/features/recruit-calendar/starred";
 
 const noopSubscribe = () => () => {};
@@ -48,13 +47,9 @@ export function RecruitCalendar() {
   const [visibleWeeks, setVisibleWeeks] = useState<Set<number>>(() => new Set());
 
   const fetched = useJobPostings();
-  const customSchedules = useCustomSchedules();
   const allPostings = useMemo(
-    () => [
-      ...(fetched.status === "ready" ? fetched.data.items : []),
-      ...customSchedules.map(toJobPosting),
-    ],
-    [fetched, customSchedules],
+    () => (fetched.status === "ready" ? fetched.data.items : []),
+    [fetched],
   );
   const postings = useMemo(
     () => (today ? filterPostings(allPostings, filters, today.getTime(), starred) : []),
@@ -96,7 +91,7 @@ export function RecruitCalendar() {
 
       {/* PC */}
       <div className="hidden h-[calc(100dvh-52px)] flex-col md:flex">
-        <CalendarFilterBar filters={filters} onChange={updateFilters} todayKey={todayKey} />
+        <CalendarFilterBar filters={filters} onChange={updateFilters} />
         <div className="flex min-h-0 flex-1">
           {panelOpen && (
             <CalendarSidePanel

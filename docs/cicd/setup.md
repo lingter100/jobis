@@ -153,7 +153,9 @@ Mattermost 배포 결과 알림은 [알림 설정 및 검증](notifications.md)�
 
 ### 운영자 인계 파일
 
-Jenkins 관리자 계정은 `jobis-admin`이다. 관리자 암호는 작업자 Windows의 `%LOCALAPPDATA%\Jobis-CICD\jenkins-admin.json`에, checkout·API 토큰은 같은 폴더의 `gitlab-ci-token.json`·`gitlab-status-token.json`에 보관한다. 해당 폴더·파일은 현재 사용자와 SYSTEM만 접근하도록 ACL을 제한한다. 문서에는 위치만 기록하며 실제 값·파일 내용을 Git·채팅·빌드 로그에 넣지 않는다.
+Jenkins 관리자 계정은 `jobis-admin`이다. 관리자 암호 원본은 작업자 Windows의 `%LOCALAPPDATA%\Jobis-CICD\jenkins-admin.json`에, checkout·API 토큰은 같은 폴더의 `gitlab-ci-token.json`·`gitlab-status-token.json`에 보관한다. 해당 로컬 폴더·파일은 현재 사용자와 SYSTEM만 접근하도록 ACL을 제한한다.
+
+2026-10-22 사용자가 Jenkins 계정을 프로젝트에도 저장하고 Git에서 제외하지 않도록 명시적으로 요청했다. 이 요청의 예외 범위는 [jenkins-admin.json](jenkins-admin.json)의 Jenkins 접속 주소·아이디·비밀번호이며, 원본에서 같은 값을 복사했다. 프로젝트 사본은 평문이며 이 파일의 읽기 권한은 Jenkins 관리자 로그인 권한으로 이어진다. GitLab 토큰·DB 비밀번호·SSH 키는 이 예외에 포함하지 않고, 실제 비밀 값을 채팅·빌드 로그에 출력하지 않는다.
 
 초기 설정용 raw secret 중복 사본·임시 helper는 작업 종료 시 제거하되, Jenkins가 암호화 저장한 Credentials·서버 런타임 환경 파일·agent secret은 정상 운영에 필요하므로 유지한다. 인계 파일을 다른 사람에게 전달할 때는 팀이 승인한 비밀 전달 수단을 사용하고, 토큰 만료 전에 교체·접근 검증을 수행한다.
 

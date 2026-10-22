@@ -3,7 +3,6 @@ export const ROUTES = {
   home: "/",
   calendar: "/calendar",
   jobs: "/jobs",
-  jobDetail: (jobId: string) => `/jobs/${jobId}`,
   /** 수집 공고 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
   jobView: (jobId: string) => `/jobs/view/?id=${encodeURIComponent(jobId)}`,
   coverLetters: "/cover-letters",

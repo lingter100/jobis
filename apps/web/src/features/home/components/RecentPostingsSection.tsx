@@ -13,7 +13,7 @@ export function RecentPostingsSection() {
         {MOCK_JOB_POSTINGS.map((posting) => (
           <li key={posting.id}>
             <Link
-              href={ROUTES.jobDetail(posting.id)}
+              href={ROUTES.jobView(posting.id)}
               className="flex h-[119px] flex-col justify-center rounded-lg bg-white px-5 hover:outline hover:outline-primary"
             >
               <p className="flex items-center gap-1.5 text-xs text-[#555]">

@@ -16,7 +16,7 @@ export function JobPostingListItem({ posting }: JobPostingListItemProps) {
 
   return (
     <Link
-      href={ROUTES.jobDetail(posting.id)}
+      href={ROUTES.jobView(posting.id)}
       className="flex items-center gap-4 border-b border-[#eee] py-4 md:min-h-[151px] md:gap-0 md:rounded-lg md:border md:border-[#ddd] md:bg-white md:py-6 md:hover:border-primary"
     >
       <div className="flex shrink-0 justify-center md:w-[113px]">
