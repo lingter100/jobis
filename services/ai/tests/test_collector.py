@@ -46,6 +46,15 @@ def test_career_and_track():
     assert c.label(c.of_posting("demoday", json.dumps({"experienceRequirements": "3-5"}), "")) == "경력"
     assert c.label(c.of_posting("work24", "{}", "백엔드 개발자 (신입/경력)")) == "신입·경력"
     assert c.label(c.of_posting("work24", "{}", "백엔드 개발자")) == "미표기"
+    # "사무관리"·"남녀무관" 속 "무관"은 경력 무관이 아니다
+    assert c.label(c.of_posting("work24", "{}", "일반 사무관리 직원 모집")) == "미표기"
+    assert c.label(c.of_posting("work24", "{}", "매장 미화원 모집 (남녀무관)")) == "미표기"
+    assert c.label(c.of_posting("work24", "{}", "노무관리 경력사원 채용")) == "경력"
+    assert c.label(c.of_posting("work24", "{}", "서버관제 채용(경력무관)")) == "신입"
+    assert c.label(c.of_posting("work24", "{}", "경력단절예방사업 담당자 모집")) == "미표기"
+    # 출처 값과 제목이 정반대면 제목을 따른다
+    assert c.label(c.of_posting("recruiter", json.dumps({"careerType": "NEW"}), "EY한영 법무실 경력직 채용")) == "경력"
+    assert c.label(c.of_posting("recruiter", json.dumps({"careerType": "NEW_CAREER"}), "경력직 채용")) == "신입·경력"
     assert c.track_of("청년인턴(장애) 채용 공고") == "제한경쟁"
     assert c.track_of("[중앙보훈병원] 전문의 채용") == "일반"
     assert c.track_of("서울지역 사무지원 계약직 채용(장애인 우대)") == "일반"

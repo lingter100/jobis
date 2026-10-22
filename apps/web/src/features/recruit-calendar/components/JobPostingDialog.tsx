@@ -48,7 +48,8 @@ export function JobPostingDialog({
   // 목록의 공고에는 원문이 없어, 창을 열면 원문이 담긴 공고 한 건을 따로 받는다
   // 내가 추가한 일정은 서버에 없으므로 받지 않는다
   const detail = useJobPosting(posting && !isCustomPosting(posting.id) ? posting.id : null);
-  const shown = detail.status === "ready" ? detail.data : posting;
+  const shown =
+    detail.status === "ready" && posting ? keepListedPositions(detail.data, posting) : posting;
 
   return (
     <DialogPrimitive.Root open={Boolean(posting)} onOpenChange={(open) => !open && onClose()}>
@@ -79,6 +80,20 @@ export function JobPostingDialog({
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+/** 원문이 담긴 공고에서 달력 목록에 남은 직무(필터를 통과한 직무)만 보인다. 기간도 목록의 것을 쓴다 */
+function keepListedPositions(detail: JobPosting, listed: JobPosting): JobPosting {
+  const ids = new Set(listed.positions.map((position) => position.id));
+  const positions = detail.positions.filter((position) => ids.has(position.id));
+  if (positions.length === 0 || positions.length === detail.positions.length) return detail;
+  return {
+    ...detail,
+    positions,
+    employmentTypes: listed.employmentTypes,
+    startAt: listed.startAt,
+    endAt: listed.endAt,
+  };
 }
 
 function PostingCard({
