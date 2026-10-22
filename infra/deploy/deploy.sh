@@ -57,6 +57,12 @@ verify_release_images "$release"
 previous=$(readlink -f "$environment_dir/current" || true)
 [[ -f "$previous/release.env" ]] || previous=""
 
+if [[ "$target" == prod ]]; then
+  # 잠금 FD 9를 보존하고 DB 백업·복원 시험·교체·앱 검증·실패 복구를 한 흐름으로 실행한다.
+  python3 "$script_dir/promote-database.py" deploy "$revision" "$release"
+  exit
+fi
+
 # Flyway가 실행되기 전에 현재 스키마를 보존한다. 백업 실패는 배포 실패다.
 bash "$script_dir/backup.sh" "$env_file" \
   "$environment_dir/backups/$(date -u +%Y%m%dT%H%M%S%NZ)-$revision.sql.gz"

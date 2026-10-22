@@ -1,5 +1,9 @@
 # CI/CD 변경 기록
 
+## 2026-10-22 DB 데이터 자동 반영 추가
+
+사용자가 최초 운영→개발 복사 후 master 배포마다 개발 DB로 운영 전체를 교체하도록 승인했다. `database_snapshot.py`는 전체 스냅샷·버전별 복원 시험·해시 대조, `promote-database.py`는 앱 중단·대상 백업·전체 교체·실패 복구·중복 실행 차단을 담당한다. `deploy.sh`의 운영 분기를 연결하고 CI에 17개 시험을 추가했다. 신규 자격증명·유료 자원·서비스 기능은 추가하지 않았다. [동작·제약·실제 최초 복사 검증](database-promotion.md), [ADR-0018](../adr/0018-database-snapshot-promotion.md)을 확인한다.
+
 ## 요청과 기준
 
 2026-10-22 사용자가 제공 EC2에서 Jenkins 설치부터 GitLab 연동, `develop`·`master`의 자동 CI/CD·배포와 `docs/cicd` 문서화를 요청했다. 시작 커밋은 `master`의 `e857f8a`이며 작업 브랜치는 `feature/jenkins-cicd`다. 시작 시 원격 `develop`, Jenkinsfile, 서비스 배포 Dockerfile이 없었다.

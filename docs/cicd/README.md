@@ -2,6 +2,8 @@
 
 `develop`의 변경은 개발 환경, `master`의 변경은 운영 환경에 배포하는 구성이다. GitLab 프로젝트의 Push 웹훅이 Jenkins Multibranch Pipeline을 시작하고, 시험·이미지 빌드·배포·상태 확인을 순서대로 수행한다.
 
+`master`의 새 배포는 [DB 전체 반영 절차](database-promotion.md)에 따라 개발 MySQL의 구조·데이터도 운영에 복사한다. 최초에는 기존 운영 자료를 개발에 보존하며, 이후 운영에만 생긴 자료는 다음 배포에서 삭제된다([ADR-0018](../adr/0018-database-snapshot-promotion.md)).
+
 개발·운영의 실제 GitLab 웹훅 → Jenkins 검사·빌드·백업·배포가 성공했다. 이 문서는 구성과 운영 절차를 설명하며, 배포 SHA·실행 링크·실패 수정·검증 한계는 [검증 기록](verification.md)을 확인한다.
 
 | 문서                                             | 확인할 내용                                           |
