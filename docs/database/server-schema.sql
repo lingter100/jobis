@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Jobis 서버 공통 DB 스키마 (MySQL)
 --
--- 기준: ADR-0006 (MySQL), ADR-0003·0004, 요구사항 명세서 v0.7·ADR-0007·0010·0011
+-- 기준: ADR-0006 (MySQL), ADR-0003·0004·0007·0010·0011·0014, 요구사항 명세서 v0.8
 -- 대상: 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티, 자동 지원 운영, 관리자
 --       개인 자료는 이 파일 다음에 personal-schema.sql을 적용한다 (ADR-0007).
 -- 버전: MySQL 8.0.16 이상 전제 (확인 필요)
@@ -17,14 +17,12 @@
 -- ① 계정
 -- =====================================================================
 
-CREATE TABLE member (
+CREATE TABLE app_member (
   id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '회원 ID',
-  oauth_provider    VARCHAR(20)  NOT NULL COMMENT '로그인 제공자. GOOGLE (ADR-0003 6번: Google 1종으로 시작)',
-  oauth_subject     VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL COMMENT '제공자가 발급한 사용자 고유값 (OIDC sub). 이메일이 아닌 이 값으로 회원을 식별한다',
-  email             VARCHAR(255) NULL     COMMENT '제공자 계정 이메일. 표시용이며 식별·중복 검사에 쓰지 않는다',
-  nickname          VARCHAR(30)  NOT NULL COMMENT '커뮤니티에 노출되는 이름. 중복 불가',
+  email             VARCHAR(255) NOT NULL COMMENT '로그인 이메일. 소문자로 정규화하며 중복 불가',
+  nickname          VARCHAR(30)  NOT NULL COMMENT '서비스 표시 이름. 중복 불가',
   role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. 부여·회수는 관리자만 하며 이력은 admin_audit_log(ROLE_GRANT·ROLE_REVOKE)에 남긴다 (WF-ADM-01)',
-  status            VARCHAR(12)  NOT NULL DEFAULT 'ACTIVE' COMMENT '이용 상태. ACTIVE | SUSPENDED(이용 정지: 로그인·자동 지원 실행 차단, 진행 중 실행은 SYSTEM 중단) (WF-ADM-08)',
+  status            VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT '상태. ACTIVE | SUSPENDED | WITHDRAWN. 정지 시 로그인·자동 지원 실행을 차단하고 진행 중 실행은 SYSTEM 중단한다 (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
   suspend_reason    VARCHAR(500) NULL     COMMENT '정지 사유. 정지·해제의 수행자는 감사 로그에 남긴다',
   terms_agreed_at   DATETIME     NOT NULL COMMENT '이용약관 동의 시각 (UTC). 가입 시 필수 동의',
@@ -33,26 +31,42 @@ CREATE TABLE member (
   updated_at        DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 탈퇴 즉시 접근·실행권을 차단하고 중앙 개인 자료 삭제와 runner의 사이트 세션 즉시 삭제를 진행한다 (WF-ACC-03)',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_member_oauth (oauth_provider, oauth_subject),
+  UNIQUE KEY uk_member_email (email),
   UNIQUE KEY uk_member_nickname (nickname),
+  CONSTRAINT ck_member_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
   CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='Jobis 회원. 인증·권한에 필요한 최소 정보만 저장한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
+  COMMENT='Jobis 자체 인증 회원. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
+
+CREATE TABLE member_credential (
+  member_id             BIGINT       NOT NULL COMMENT '회원 ID',
+  password_hash         VARCHAR(100) NOT NULL COMMENT 'BCrypt 해시. 비밀번호 원문 저장 금지',
+  failed_login_attempts INT          NOT NULL DEFAULT 0 COMMENT '연속 로그인 실패 횟수',
+  locked_until          DATETIME     NULL     COMMENT '임시 잠금 만료 시각 (UTC)',
+  password_changed_at   DATETIME     NOT NULL COMMENT '최근 비밀번호 변경 시각 (UTC)',
+  created_at            DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at            DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (member_id),
+  CONSTRAINT fk_credential_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='회원 비밀번호 자격증명과 로그인 잠금 상태';
 
 CREATE TABLE member_session (
   id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '세션 ID',
   member_id           BIGINT       NOT NULL COMMENT '회원 ID',
-  refresh_token_hash  CHAR(64)     NOT NULL COMMENT '리프레시 토큰의 SHA-256. 토큰 원문은 저장하지 않는다',
-  device_name         VARCHAR(100) NULL     COMMENT '로그인한 기기 이름. 사용자에게 로그인 기기 목록을 보여줄 때 사용',
+  session_token_hash  CHAR(64)     NOT NULL COMMENT '256비트 불투명 세션 토큰의 SHA-256 해시',
+  browser_label       VARCHAR(100) NULL     COMMENT '브라우저 User-Agent의 표시용 축약값',
   expires_at          DATETIME     NOT NULL COMMENT '만료 시각 (UTC). 지나면 재로그인이 필요하다',
+  last_seen_at        DATETIME     NOT NULL COMMENT '최근 확인 시각 (UTC). 현재 고정 만료 세션에서는 발급 시각으로 시작한다',
   revoked_at          DATETIME     NULL     COMMENT '폐기 시각 (UTC). 로그아웃·계정 전환·탈퇴 시 기록. NULL이면 유효',
   created_at          DATETIME     NOT NULL COMMENT '로그인 시각 (UTC)',
   updated_at          DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_member_session_token (refresh_token_hash),
-  CONSTRAINT fk_session_member FOREIGN KEY (member_id) REFERENCES member (id)
+  UNIQUE KEY uk_member_session_token (session_token_hash),
+  KEY idx_member_session_member (member_id, revoked_at, expires_at),
+  CONSTRAINT fk_session_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='Jobis 로그인 세션 (시스템 설계서 3장 "최소 계정·세션 관리"). Google 인증 후 발급한 Jobis 세션을 관리한다.
+  COMMENT='Jobis 웹 로그인 세션. 쿠키 원문은 DB에 저장하지 않는다.
 채용 사이트 로그인 세션과는 별개이며, 채용 사이트 세션은 자동 지원 실행기(runner)의 암호화 세션 보관소에만 둔다 (site_session은 메타데이터만).';
 
 
@@ -133,7 +147,7 @@ CREATE TABLE job_posting (
   UNIQUE KEY uk_job_posting_manual_url (manual_url),
   KEY idx_job_posting_normalized_url (normalized_source_url),
   CONSTRAINT fk_job_posting_company FOREIGN KEY (company_id) REFERENCES company (id),
-  CONSTRAINT fk_job_posting_registered_by FOREIGN KEY (registered_by) REFERENCES member (id),
+  CONSTRAINT fk_job_posting_registered_by FOREIGN KEY (registered_by) REFERENCES app_member (id),
   CONSTRAINT ck_job_posting_origin CHECK (
     (origin = 'COLLECTED' AND crawl_source_id IS NOT NULL)
     OR (origin = 'MANUAL' AND registered_by IS NOT NULL AND manual_reason IS NOT NULL)),
@@ -320,7 +334,7 @@ FALSE: 운영자가 보정을 해제한 상태. 다음 수집부터 원문 값�
   updated_at      DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   CONSTRAINT fk_correction_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
-  CONSTRAINT fk_correction_member FOREIGN KEY (corrected_by) REFERENCES member (id)
+  CONSTRAINT fk_correction_member FOREIGN KEY (corrected_by) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='운영자 보정 이력 (WF-SRC-10). 수집 오류·예외 데이터만 보정하며, 정상 공고를 수작업으로 등록하는 용도가 아니다.
 다음 자동 수집이 보정값을 조용히 덮어쓰지 않게 active로 통제한다.';
@@ -351,9 +365,9 @@ CREATE TABLE inquiry (
   updated_at         DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_inquiry_no (inquiry_no),
-  CONSTRAINT fk_inquiry_member FOREIGN KEY (member_id) REFERENCES member (id),
+  CONSTRAINT fk_inquiry_member FOREIGN KEY (member_id) REFERENCES app_member (id),
   CONSTRAINT fk_inquiry_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
-  CONSTRAINT fk_inquiry_answered_by FOREIGN KEY (answered_by) REFERENCES member (id)
+  CONSTRAINT fk_inquiry_answered_by FOREIGN KEY (answered_by) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='서비스 문의 (WF-SUP-02~04).
 보관: 종료(closed_at) 후 30일이 지나면 배치로 첨부 파일과 행을 실제 삭제한다. deleted_at은 두지 않는다.
@@ -388,7 +402,7 @@ CREATE TABLE ai_usage (
   updated_at     DATETIME    NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_ai_usage (member_id, usage_date, task_type),
-  CONSTRAINT fk_ai_usage_member FOREIGN KEY (member_id) REFERENCES member (id)
+  CONSTRAINT fk_ai_usage_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='회원별 AI 요청 한도 확인용 일별 집계 (WF-APP-03, WF-AI-09).
 요청 본문·결과는 저장하지 않는다 (WF-NFR-02). 요청별 기록은 운영 로그(본문 제외)로 남긴다.
@@ -429,7 +443,7 @@ CREATE TABLE community_post (
   updated_at     DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   deleted_at     DATETIME     NULL     COMMENT '삭제 시각 (UTC). 댓글이 달린 글은 "삭제된 글입니다"로 남긴다',
   PRIMARY KEY (id),
-  CONSTRAINT fk_post_member FOREIGN KEY (member_id) REFERENCES member (id),
+  CONSTRAINT fk_post_member FOREIGN KEY (member_id) REFERENCES app_member (id),
   CONSTRAINT fk_post_persona FOREIGN KEY (persona_id) REFERENCES ai_persona (id),
   CONSTRAINT ck_post_author CHECK ((member_id IS NULL) <> (persona_id IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
@@ -447,7 +461,7 @@ CREATE TABLE community_comment (
   deleted_at  DATETIME  NULL     COMMENT '삭제 시각 (UTC). "삭제된 댓글입니다"로 표시한다',
   PRIMARY KEY (id),
   CONSTRAINT fk_comment_post FOREIGN KEY (post_id) REFERENCES community_post (id),
-  CONSTRAINT fk_comment_member FOREIGN KEY (member_id) REFERENCES member (id)
+  CONSTRAINT fk_comment_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='게시글 댓글. 대댓글은 두지 않는다';
 
@@ -457,7 +471,7 @@ CREATE TABLE community_post_like (
   created_at  DATETIME  NOT NULL COMMENT '좋아요 시각 (UTC)',
   PRIMARY KEY (post_id, member_id),
   CONSTRAINT fk_like_post FOREIGN KEY (post_id) REFERENCES community_post (id),
-  CONSTRAINT fk_like_member FOREIGN KEY (member_id) REFERENCES member (id)
+  CONSTRAINT fk_like_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='게시글 좋아요. 한 회원은 한 글에 한 번만 누를 수 있다. 취소하면 행을 삭제한다';
 
@@ -480,7 +494,7 @@ CREATE TABLE community_poll_vote (
   created_at      DATETIME  NOT NULL COMMENT '투표 시각 (UTC)',
   PRIMARY KEY (post_id, member_id),
   CONSTRAINT fk_vote_post FOREIGN KEY (post_id) REFERENCES community_post (id),
-  CONSTRAINT fk_vote_member FOREIGN KEY (member_id) REFERENCES member (id),
+  CONSTRAINT fk_vote_member FOREIGN KEY (member_id) REFERENCES app_member (id),
   CONSTRAINT fk_vote_option FOREIGN KEY (poll_option_id) REFERENCES community_poll_option (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='투표 기록. 1인 1표(단일 선택)이며 PK로 중복 투표를 막는다';
@@ -499,12 +513,10 @@ CREATE TABLE content_report (
   updated_at   DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_report_once (target_type, target_id, reporter_id),
-  CONSTRAINT fk_report_reporter FOREIGN KEY (reporter_id) REFERENCES member (id),
-  CONSTRAINT fk_report_handler FOREIGN KEY (handled_by) REFERENCES member (id)
+  CONSTRAINT fk_report_reporter FOREIGN KEY (reporter_id) REFERENCES app_member (id),
+  CONSTRAINT fk_report_handler FOREIGN KEY (handled_by) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='게시글·댓글 신고 (WF-CMT-02, WF-ADM-13). 같은 회원이 같은 대상을 두 번 신고할 수 없다';
-
-
 
 -- =====================================================================
 -- ④ 후속: 기업 통계·전공별 추천
@@ -560,7 +572,7 @@ CREATE TABLE notice (
   created_at    DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at    DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
-  CONSTRAINT fk_notice_creator FOREIGN KEY (created_by) REFERENCES member (id)
+  CONSTRAINT fk_notice_creator FOREIGN KEY (created_by) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='서비스 공지사항. 운영자만 작성한다. 내리려면 published_at을 NULL로 바꾸거나 행을 삭제한다';
 
@@ -617,7 +629,7 @@ CREATE TABLE admin_audit_log (
   PRIMARY KEY (id),
   KEY idx_audit_target (target_type, target_id),
   KEY idx_audit_actor (actor_member_id, created_at),
-  CONSTRAINT fk_audit_actor FOREIGN KEY (actor_member_id) REFERENCES member (id)
+  CONSTRAINT fk_audit_actor FOREIGN KEY (actor_member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='관리자 행위 감사 로그 (WF-ADM-01, 설계서 4장). 추가 전용이며 수정·삭제하지 않는다.
 DB 제약으로는 수정을 막을 수 없으므로 API용 DB 계정에는 이 표의 INSERT·SELECT 권한만 준다(마이그레이션 계정과 분리, security-and-lifecycle 3장).
@@ -634,7 +646,7 @@ CREATE TABLE faq (
   created_at  DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at  DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
-  CONSTRAINT fk_faq_creator FOREIGN KEY (created_by) REFERENCES member (id),
+  CONSTRAINT fk_faq_creator FOREIGN KEY (created_by) REFERENCES app_member (id),
   CONSTRAINT ck_faq_category CHECK (category IN ('NEW_FEATURE', 'TROUBLESHOOTING', 'CUSTOM_USE', 'SELF_SERVICE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='FAQ 항목 (WF-ADM-10). 관리자가 편집하며 편집 이력은 감사 로그(FAQ_EDIT)에 남긴다';

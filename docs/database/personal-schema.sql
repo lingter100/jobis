@@ -22,7 +22,7 @@ CREATE TABLE profile (
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   UNIQUE (member_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -43,7 +43,7 @@ CREATE TABLE education (
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
   CHECK (gpa IS NULL OR (gpa_scale IS NOT NULL AND gpa >= 0 AND gpa <= gpa_scale)),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -61,7 +61,7 @@ CREATE TABLE career (
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
   CHECK (end_ym IS NULL OR end_ym >= start_ym),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -73,7 +73,7 @@ CREATE TABLE career_job_category (
   job_category_name VARCHAR(100) NOT NULL,
   created_at DATETIME(6) NOT NULL,
   PRIMARY KEY (member_id, career_id, job_category_id),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   FOREIGN KEY (member_id, career_id) REFERENCES career (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -88,7 +88,7 @@ CREATE TABLE certificate (
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -103,7 +103,7 @@ CREATE TABLE language_score (
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -117,7 +117,7 @@ CREATE TABLE link (
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -127,7 +127,7 @@ CREATE TABLE interest_job_category (
   member_id BIGINT NOT NULL,
   job_category_name VARCHAR(100) NOT NULL,
   created_at DATETIME(6) NOT NULL,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   PRIMARY KEY (member_id, job_category_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -138,7 +138,7 @@ CREATE TABLE interest_company (
   company_name VARCHAR(255) NOT NULL,
   company_id BIGINT,
   created_at DATETIME(6) NOT NULL,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, company_name),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -158,7 +158,7 @@ CREATE TABLE attachment_file (
   revision BIGINT NOT NULL DEFAULT 0,
   upload_status VARCHAR(20) NOT NULL CHECK (upload_status IN ('PENDING', 'READY', 'FAILED', 'PURGED')),
   deleted_at DATETIME(6),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -175,7 +175,7 @@ CREATE TABLE file_extraction (
   file_content_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, file_id) REFERENCES attachment_file (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -200,7 +200,7 @@ CREATE TABLE experience (
   source_file_name VARCHAR(255),
   CHECK (source <> 'EXTRACTED' OR source_file_hash IS NOT NULL),
   CHECK (end_ym IS NULL OR start_ym IS NULL OR end_ym >= start_ym),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, source_file_id) REFERENCES attachment_file (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -212,7 +212,7 @@ CREATE TABLE experience_skill (
   name VARCHAR(255) NOT NULL,
   created_at DATETIME(6) NOT NULL,
   PRIMARY KEY (member_id, experience_id, name),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   FOREIGN KEY (member_id, experience_id) REFERENCES experience (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -223,7 +223,7 @@ CREATE TABLE job_posting_bookmark (
   company_name VARCHAR(255) NOT NULL,
   title VARCHAR(300) NOT NULL,
   created_at DATETIME(6) NOT NULL,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   PRIMARY KEY (member_id, job_posting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -246,7 +246,7 @@ CREATE TABLE cover_letter (
   deleted_at DATETIME(6),
   revision BIGINT NOT NULL DEFAULT 0,
   CHECK ((job_posting_id IS NULL AND position_id IS NULL) OR (job_posting_id IS NOT NULL AND job_posting_version IS NOT NULL)),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -267,7 +267,7 @@ CREATE TABLE cover_letter_item (
   updated_at DATETIME(6) NOT NULL,
   UNIQUE (cover_letter_id, sort_order),
   UNIQUE (member_id, cover_letter_id, id),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, cover_letter_id) REFERENCES cover_letter (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -282,7 +282,7 @@ CREATE TABLE cover_letter_version (
   snapshot_json JSON NOT NULL,
   created_at DATETIME(6) NOT NULL,
   UNIQUE (cover_letter_id, version_no),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, cover_letter_id) REFERENCES cover_letter (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -294,7 +294,7 @@ CREATE TABLE cover_letter_item_experience (
   experience_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   created_at DATETIME(6) NOT NULL,
   PRIMARY KEY (member_id, item_id, experience_id),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   FOREIGN KEY (member_id, item_id) REFERENCES cover_letter_item (member_id, id),
   FOREIGN KEY (member_id, experience_id) REFERENCES experience (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -314,7 +314,7 @@ CREATE TABLE cover_letter_ai_request (
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, cover_letter_id) REFERENCES cover_letter (member_id, id),
   FOREIGN KEY (member_id, cover_letter_id, item_id) REFERENCES cover_letter_item (member_id, cover_letter_id, id)
@@ -339,7 +339,7 @@ CREATE TABLE application (
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
   UNIQUE (member_id, job_posting_id, position_id, attempt_no),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, cover_letter_id) REFERENCES cover_letter (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -353,7 +353,7 @@ CREATE TABLE application_attachment (
   site_field_label TEXT,
   created_at DATETIME(6) NOT NULL,
   PRIMARY KEY (member_id, application_id, site_field_key),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   FOREIGN KEY (member_id, application_id) REFERENCES application (member_id, id),
   FOREIGN KEY (member_id, file_id) REFERENCES attachment_file (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -368,7 +368,7 @@ CREATE TABLE application_status_history (
   source VARCHAR(40) NOT NULL CHECK (source IN ('SITE_VERIFIED', 'SYSTEM')),
   evidence_note TEXT,
   created_at DATETIME(6) NOT NULL,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, application_id) REFERENCES application (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -385,7 +385,7 @@ CREATE TABLE application_stage_result (
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
   UNIQUE (application_id, stage),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, application_id) REFERENCES application (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -402,7 +402,7 @@ CREATE TABLE notification (
   dedup_key VARCHAR(255) NOT NULL,
   read_at DATETIME(6),
   created_at DATETIME(6) NOT NULL,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, dedup_key),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -417,7 +417,7 @@ CREATE TABLE career_profile (
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
   deleted_at DATETIME(6),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -435,7 +435,7 @@ CREATE TABLE career_profile_ai_request (
   profile_revision BIGINT NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   revision BIGINT NOT NULL DEFAULT 0,
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, profile_id) REFERENCES career_profile (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

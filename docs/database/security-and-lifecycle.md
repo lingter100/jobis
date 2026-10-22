@@ -1,6 +1,6 @@
 # 중앙 자료 보호와 수명
 
-- 기준: [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md), [ADR-0011](../adr/0011-runner-service.md), 요구사항 v0.7
+- 기준: [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md), [ADR-0011](../adr/0011-runner-service.md), [ADR-0014](../adr/0014-local-email-password-authentication.md), 요구사항 v0.8
 - 상태: 구현·공개 전 검증 기준. 암호화·백업·권한 기능이 구현됐다는 뜻이 아니다.
 - 변경 범위: 사용자의 ERD 보완 및 중앙 저장 전환 요청에 따른 공통 문서·DB·인프라 변경. 기존 경로 소유자의 후속 구현 책임은 유지한다.
 

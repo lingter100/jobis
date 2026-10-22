@@ -1,7 +1,7 @@
 # 기술 스택
 
 - 기준일: 2026-10-21
-- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md)
+- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. 실제 설치·성능·외부 서비스 등록 완료를 뜻하지 않음
 
 ## 확정한 구현 기준
@@ -13,14 +13,14 @@
 | 데스크톱 | Electron + TypeScript, Windows 11 x64 | 웹 완성 후 전환 단계. 로컬 화면 패키징·IPC·파일 관리 |
 | 자동 지원 실행기 | Node.js/TypeScript Playwright + Chromium (`services/runner`, EC2) | API와 분리된 서버 프로세스. 사용자별 격리 브라우저 컨텍스트·사용자당 동시 1개·서버 전체 한도와 대기열. 로그인·본인인증은 원격 화면. 사용자 승인·접수 근거 확인 |
 | 사이트 세션 보관 | 실행기의 암호화 세션 보관소 + 임시 파일 | 비밀번호 미저장, 쿠키·저장소 상태만 사용자·사이트별 보관. 연결 해제·탈퇴 시 즉시, 30일 미사용 시 삭제. 실행 의도·이벤트는 중앙 원장 |
-| 비즈니스 API | Java 21 + Spring Boot | 공개·개인 자료·파일·revision·실행 lease·승인 원장·문의·접근 권한 |
+| 비즈니스 API | Java 21 + Spring Boot 4.1.1 | 공개·개인 자료·파일·revision·실행 lease·승인 원장·문의·접근 권한 |
 | AI·수집 서비스 | Python + FastAPI | 수집·정규화·AI 입출력 검증·공용 GPU 서버 연결. 원격 개인 본문은 실행 중 최소 처리 |
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | 공고·문항·경험 매칭·작성·첨삭·양식 해석. GPU는 승인 후 미배정이며 특정 모델 ID는 실제 할당 자원에서 비교 후 고정 |
 | 수집 | Python Playwright + BeautifulSoup | 공개 출처 자동 발견·읽기·구조화·갱신. 수집 사이트와 지원 사이트를 구분 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
 | 공통 DB | 별도 제공 DB 서버(Azure Database for MySQL, [ADR-0006](adr/0006-mysql-database.md)) | 공개 공고·계정·개인 자료·지원·승인 원장. MySQL 8.0.16+ 요구, 실제 버전·권한·보호·복구 확인 전 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
-| 로그인 | Google OIDC 1종 + Spring Security 서버 인증 | 웹은 서버에서 인가 코드 교환, 데스크톱 전환 때 시스템 브라우저·PKCE. 제공자 토큰 검증 후 Jobis 세션. 자체 비밀번호·전화 인증 비필수 |
+| 로그인 | 자체 이메일·비밀번호 + Spring Security, Google OAuth/OIDC 후속 추가 | 우선 BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google 계정은 이메일 자동 병합 없이 인증된 사용자 연결 정책을 별도 설계 |
 | 개발·배포 | Docker Compose, GitLab CI + Docker | EC2 배정 전 로컬 연결·검사, 이후 허용된 CPU 서버 배포. 실제 Runner·접근 권한 확인 필요 |
 | CPU/GPU/DB 인프라 | 제공 예정 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
 | 배포·업데이트 | 웹·API·실행기 서버 배포, 마이그레이션 전 백업. 데스크톱 설치 파일·수동 업데이트는 전환 단계 | 이전 버전·자료 복구 확인. 서명·배포 경로는 실제 환경과 비용 한도 안에서 결정 |

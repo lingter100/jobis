@@ -170,7 +170,7 @@ CREATE TABLE auto_apply_consent (
     COMMENT '회원당 유효한 동의는 1건',
   UNIQUE (member_id, id),
   UNIQUE (active_member),
-  FOREIGN KEY (member_id) REFERENCES member (id)
+  FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- 채용 사이트 로그인 세션의 메타데이터 (WF-AUTO-19).
@@ -195,7 +195,7 @@ CREATE TABLE site_session (
     COMMENT '회원·사이트당 ACTIVE 세션은 1개',
   UNIQUE (member_id, id),
   UNIQUE (member_id, active_site),
-  FOREIGN KEY (member_id) REFERENCES member (id),
+  FOREIGN KEY (member_id) REFERENCES app_member (id),
   FOREIGN KEY (site_key) REFERENCES apply_site (site_key),
   CHECK (expires_at <= DATE_ADD(last_used_at, INTERVAL 30 DAY)),
   CHECK ((status = 'REVOKED') = (revoked_at IS NOT NULL AND revoke_reason IS NOT NULL))
