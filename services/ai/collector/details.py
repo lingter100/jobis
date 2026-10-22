@@ -414,6 +414,12 @@ class _HostGate:
             self.last[host] = time.monotonic()
 
 
+def _first_line(e):
+    """예외 메시지 첫 줄. 메시지가 비어 있으면 예외 종류 이름을 쓴다 (빈 메시지로 수집이 멈추지 않게)."""
+    lines = str(e).splitlines()
+    return (lines[0] if lines else type(e).__name__)[:200]
+
+
 async def _open(page, url):
     try:
         await page.goto(url, wait_until="networkidle", timeout=30000)
@@ -554,12 +560,12 @@ async def _browser_fill(items, workers, on_result, on_image=None, deadline=None)
                                 _, frame = await _extract(page, whole_page=True)
                             on_image(pid, *await _capture(page, frame, pid))
                         except Exception as e:
-                            on_image(pid, str(e).splitlines()[0][:200])
+                            on_image(pid, _first_line(e))
                 except Exception as e:
                     if need_html:
                         on_result(pid, "error", None, str(e))
                     else:
-                        on_image(pid, str(e).splitlines()[0][:200])
+                        on_image(pid, _first_line(e))
                     await page.close()
                     page = await context.new_page()  # 페이지가 망가졌을 수 있어 새로 연다
             await page.close()
