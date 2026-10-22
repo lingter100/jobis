@@ -11,6 +11,7 @@ script_dir="$fixture/scripts"
 export JOBIS_STATE_ROOT="$fixture/state" JOBIS_ENV_ROOT="$fixture/env"
 export MOCK_STATE="$fixture/mock"
 export PATH="$fixture/bin:$PATH"
+mkdir -p "$MOCK_STATE.images/tags" "$MOCK_STATE.images/ids"
 printf '%s\n' '-----BEGIN CERTIFICATE-----' '시험용 공개 CA 자리 표시자' '-----END CERTIFICATE-----' > "$fixture/env/dev-ca.crt"
 cat > "$fixture/env/dev.env" <<EOF
 MYSQL_HOST=jobis-dev-mysql
@@ -38,14 +39,23 @@ case "$1" in
     fi
     exit 0 ;;
   image)
-    image=${!#}
-    revision=${image##*:}
-    revision=${revision#dev-}
-    revision=${revision#prod-}
-    if [[ -e "$MOCK_STATE.retag-$revision" ]]; then
-      revision=9999999999999999999999999999999999999999
+    if [[ "$2" == tag ]]; then
+      image_id=$3
+      [[ -f "$MOCK_STATE.images/ids/$image_id" ]] || exit 1
+      printf '%s\n' "$image_id" > "$MOCK_STATE.images/tags/${4//\//_}"
+      printf '%s %s\n' "$image_id" "$4" >> "$MOCK_STATE.tag-calls"
+      exit 0
     fi
-    printf 'sha256:%s%s\n' "$revision" "${revision:0:24}"
+    [[ "$2" == inspect ]] || exit 2
+    image=${!#}
+    if [[ "$image" == sha256:* ]]; then
+      image_id=$image
+    else
+      [[ -f "$MOCK_STATE.images/tags/${image//\//_}" ]] || exit 1
+      image_id=$(cat "$MOCK_STATE.images/tags/${image//\//_}")
+    fi
+    [[ -f "$MOCK_STATE.images/ids/$image_id" ]] || exit 1
+    printf '%s\n' "$image_id"
     exit 0 ;;
   run)
     printf 'run\n' >> "$MOCK_STATE.run-calls"
@@ -72,6 +82,10 @@ case "$1" in
     printf '%s %s %s overlay=%s\n' "$project" "$operation" "$revision" "$overlay" >> "$MOCK_STATE.calls"
     if [[ "$operation" == up ]]; then
       if [[ -e "$MOCK_STATE.fail-$revision" ]]; then exit 1; fi
+      for key in API_IMAGE AI_IMAGE WEB_IMAGE; do
+        image_id=$(awk -F= -v key="$key" '$1 == key {print $2}' "$release/release.env")
+        [[ -f "$MOCK_STATE.images/ids/$image_id" ]] || exit 1
+      done
       printf '%s' "$revision" > "$MOCK_STATE.$project"
     fi
     ;;
@@ -98,6 +112,31 @@ MOCK
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/bin/sleep"
 chmod +x "$fixture/bin/"*
 
+# containerd처럼 빌드 태그가 이동하면 이름이 없는 이전 manifest ID를 즉시 제거한다.
+mock_build() {
+  local reference=$1 revision=$2 suffix=$3 old_id=""
+  local tag_file="$MOCK_STATE.images/tags/${reference//\//_}"
+  local image_id="sha256:$revision$suffix"
+  [[ ! -f "$tag_file" ]] || old_id=$(cat "$tag_file")
+  touch "$MOCK_STATE.images/ids/$image_id"
+  printf '%s\n' "$image_id" > "$tag_file"
+  if [[ -n "$old_id" ]] && ! grep -Fxq "$old_id" "$MOCK_STATE.images/tags/"*; then
+    rm -f "$MOCK_STATE.images/ids/$old_id"
+  fi
+}
+for revision in "$first" "$second" "$third"; do
+  mock_build "jobis/api:$revision" "$revision" aaaaaaaaaaaaaaaaaaaaaaaa
+  mock_build "jobis/ai:$revision" "$revision" bbbbbbbbbbbbbbbbbbbbbbbb
+  mock_build "jobis/web:dev-$revision" "$revision" dddddddddddddddddddddddd
+  mock_build "jobis/web:prod-$revision" "$revision" eeeeeeeeeeeeeeeeeeeeeeee
+done
+rebuilt=9999999999999999999999999999999999999999
+# 대조군: 보존 태그 없이 재빌드하면 이전 ID 조회부터 실패해야 한다.
+mock_build jobis/unretained:test "$first" ffffffffffffffffffffffff
+unretained_id=$(docker image inspect --format '{{.Id}}' jobis/unretained:test)
+mock_build jobis/unretained:test "$rebuilt" ffffffffffffffffffffffff
+if docker image inspect "$unretained_id"; then exit 1; fi
+
 printf '모의 배포 시험 시작: 실제 Docker·DB·서비스는 변경하지 않습니다.\n'
 bash "$script_dir/deploy.sh" dev "$first"
 [[ $(basename "$(readlink -f "$JOBIS_STATE_ROOT/dev/current")") == "$first" ]]
@@ -107,10 +146,45 @@ grep -Fxq -- '--network' "$MOCK_STATE.run-args"
 grep -Fxq 'jobis-dev-database' "$MOCK_STATE.run-args"
 grep -Fxq "type=bind,src=$fixture/env/dev-ca.crt,dst=/tmp/jobis-ca.crt,readonly" "$MOCK_STATE.run-args"
 grep -Fq "API_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
-touch "$MOCK_STATE.retag-$first"
+grep -Fxq "API_IMAGE_ANCHOR=jobis/api-retained:$first" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+cp "$JOBIS_STATE_ROOT/dev/releases/$first/release.env" "$fixture/first-release.env"
+tag_calls=$(wc -l < "$MOCK_STATE.tag-calls")
+mock_build "jobis/api:$first" "$rebuilt" aaaaaaaaaaaaaaaaaaaaaaaa
+mock_build "jobis/ai:$first" "$rebuilt" bbbbbbbbbbbbbbbbbbbbbbbb
+mock_build "jobis/web:dev-$first" "$rebuilt" dddddddddddddddddddddddd
 bash "$script_dir/deploy.sh" dev "$first"
-grep -Fq "API_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
-rm "$MOCK_STATE.retag-$first"
+cmp -s "$fixture/first-release.env" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+[[ $(wc -l < "$MOCK_STATE.tag-calls") == "$tag_calls" ]]
+for service in api ai web; do
+  tag=$first
+  [[ "$service" != web ]] || tag="dev-$first"
+  image_id=$(docker image inspect --format '{{.Id}}' "jobis/$service-retained:$tag")
+  [[ "$image_id" == "sha256:$first"* ]]
+  docker image inspect "$image_id" >/dev/null
+done
+
+expect_deploy_rejection() {
+  local before backup_before
+  before=$(wc -l < "$MOCK_STATE.calls")
+  backup_before=$(wc -l < "$MOCK_STATE.run-calls")
+  if bash "$script_dir/deploy.sh" dev "$first"; then exit 1; fi
+  [[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+  [[ $(wc -l < "$MOCK_STATE.run-calls") == "$backup_before" ]]
+  cmp -s "$fixture/first-release.env" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+}
+# 태그 변경·삭제·ID 소실은 DB 백업과 Compose보다 먼저 차단한다.
+anchor_file="$MOCK_STATE.images/tags/jobis_api-retained:$first"
+cp "$anchor_file" "$fixture/original-anchor"
+cat "$MOCK_STATE.images/tags/jobis_api:$first" > "$anchor_file"
+expect_deploy_rejection
+cp "$fixture/original-anchor" "$anchor_file"
+mv "$anchor_file" "$fixture/missing-anchor"
+expect_deploy_rejection
+mv "$fixture/missing-anchor" "$anchor_file"
+image_id=$(cat "$anchor_file")
+mv "$MOCK_STATE.images/ids/$image_id" "$fixture/missing-image"
+expect_deploy_rejection
+mv "$fixture/missing-image" "$MOCK_STATE.images/ids/$image_id"
 
 # 같은 커밋의 overlay 내용 변경이나 삭제는 배포 기록을 수정하지 못한다.
 cp "$script_dir/compose.dev.yml" "$fixture/original-overlay.yml"
@@ -158,6 +232,13 @@ fi
 [[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
 rm "$MOCK_STATE.fail-backup"
 
+# 수동 롤백도 변경된 보존 태그가 있으면 기존 서비스를 건드리지 않는다.
+cp "$anchor_file" "$fixture/rollback-anchor"
+cat "$MOCK_STATE.images/tags/jobis_api:$first" > "$anchor_file"
+before=$(wc -l < "$MOCK_STATE.calls")
+if bash "$script_dir/rollback.sh" dev; then exit 1; fi
+[[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+cp "$fixture/rollback-anchor" "$anchor_file"
 bash "$script_dir/rollback.sh" dev
 [[ $(cat "$MOCK_STATE.jobis-dev") == "$first" ]]
 [[ $(basename "$(readlink -f "$JOBIS_STATE_ROOT/dev/previous")") == "$second" ]]
@@ -170,6 +251,40 @@ grep -Fq "jobis-prod stop $third" "$MOCK_STATE.calls"
 if grep -Eq 'jobis-prod .*overlay=1' "$MOCK_STATE.calls"; then exit 1; fi
 if grep -Fxq -- '--network' "$MOCK_STATE.run-args"; then exit 1; fi
 grep -Fxq 'type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/tmp/jobis-ca.crt,readonly' "$MOCK_STATE.run-args"
+
+# 다른 환경의 최초 배포도 전역 보존 기록과 태그가 다르면 중단한다.
+record="$JOBIS_STATE_ROOT/images/api/$first.env"
+cp "$record" "$fixture/original-retention.env"
+printf 'IMAGE_ID=sha256:%saaaaaaaaaaaaaaaaaaaaaaaa\nIMAGE_ANCHOR=jobis/api-retained:%s\n' \
+  "$rebuilt" "$first" > "$record"
+before=$(wc -l < "$MOCK_STATE.calls")
+if bash "$script_dir/deploy.sh" prod "$first"; then exit 1; fi
+[[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+[[ ! -f "$JOBIS_STATE_ROOT/prod/releases/$first/release.env" ]]
+cp "$fixture/original-retention.env" "$record"
+
+# 태그만 남고 최초 기록이 없으면 재빌드된 이미지를 임의로 채택하지 않는다.
+mv "$record" "$fixture/missing-retention.env"
+if bash "$script_dir/deploy.sh" prod "$first"; then exit 1; fi
+[[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+[[ ! -f "$JOBIS_STATE_ROOT/prod/releases/$first/release.env" ]]
+mv "$fixture/missing-retention.env" "$record"
+
+# 다른 환경도 재빌드된 API/AI 대신 동일 SHA의 최초 보존 이미지를 사용한다.
+bash "$script_dir/deploy.sh" prod "$first"
+grep -Fq "API_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"
+grep -Fq "AI_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"
+grep -Fxq "WEB_IMAGE_ANCHOR=jobis/web-retained:prod-$first" "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"
+[[ $(wc -l < "$MOCK_STATE.tag-calls") == 11 ]]
+
+# 보존 필드가 없던 과거 릴리스를 자동으로 수정하거나 새 이미지로 바꾸지 않는다.
+grep -v '_IMAGE_ANCHOR=' "$fixture/first-release.env" > "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+cp "$JOBIS_STATE_ROOT/dev/releases/$first/release.env" "$fixture/legacy-release.env"
+before=$(wc -l < "$MOCK_STATE.calls")
+if bash "$script_dir/deploy.sh" dev "$first"; then exit 1; fi
+[[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+cmp -s "$fixture/legacy-release.env" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+cp "$fixture/first-release.env" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
 
 expect_backup_rejection() {
   local before
@@ -204,4 +319,4 @@ cp "$fixture/env/dev.env" "$fixture/env/invalid.env"
 printf 'host\n' > "$MOCK_STATE.network-driver"
 expect_backup_rejection
 
-printf '모의 배포·DB/overlay 격리·고정 이미지·실패 복구·백업 네트워크/CA 검증 통과\n'
+printf '모의 배포·DB/overlay 격리·보존 태그/재빌드 GC·실패 복구·백업 네트워크/CA 검증 통과\n'

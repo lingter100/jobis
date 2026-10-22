@@ -10,12 +10,6 @@ revision=${2:?40자리 Git 커밋 SHA가 필요합니다}
 [[ -r "$ai_env_file" ]] || { printf 'AI 환경 파일 없음: %s\n' "$ai_env_file" >&2; exit 1; }
 check_database_separation
 
-api_image=$(docker image inspect --format '{{.Id}}' "jobis/api:$revision")
-ai_image=$(docker image inspect --format '{{.Id}}' "jobis/ai:$revision")
-web_image=$(docker image inspect --format '{{.Id}}' "jobis/web:$target-$revision")
-for image_id in "$api_image" "$ai_image" "$web_image"; do
-  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '로컬 이미지 ID를 확인할 수 없습니다.\n' >&2; exit 1; }
-done
 release="$environment_dir/releases/$revision"
 mkdir -p "$release"
 if [[ -f "$release/compose.yml" ]] && ! cmp -s "$script_dir/compose.yml" "$release/compose.yml"; then
@@ -37,13 +31,20 @@ cp "$script_dir/compose.yml" "$release/compose.yml"
 if [[ "$target" == dev ]]; then
   cp "$script_dir/compose.dev.yml" "$release/compose.dev.yml"
 fi
-# 같은 커밋을 다시 빌드해도 이미 검증한 릴리스의 이미지 ID를 덮어쓰지 않는다.
+# 재빌드 태그가 이동해도 Docker가 이전 manifest를 지우지 않도록 최초 이미지를 보존한다.
+# API/AI의 최초 기록은 dev/prod가 공유하며 같은 커밋의 새 빌드로 덮어쓰지 않는다.
 if [[ ! -f "$release/release.env" ]]; then
+  api_image=$(retain_image api "$revision" "jobis/api:$revision")
+  ai_image=$(retain_image ai "$revision" "jobis/ai:$revision")
+  web_image=$(retain_image web "$target-$revision" "jobis/web:$target-$revision")
   cat > "$release/release.env.next" <<EOF
 IMAGE_TAG=$revision
 API_IMAGE=$api_image
+API_IMAGE_ANCHOR=jobis/api-retained:$revision
 AI_IMAGE=$ai_image
+AI_IMAGE_ANCHOR=jobis/ai-retained:$revision
 WEB_IMAGE=$web_image
+WEB_IMAGE_ANCHOR=jobis/web-retained:$target-$revision
 APP_ENV=$target
 APP_ENV_FILE=$env_file
 APP_AI_ENV_FILE=$ai_env_file
@@ -52,6 +53,7 @@ PUBLIC_ORIGIN=https://${DEPLOY_HOST:-k15b103.p.ssafy.io}:$public_port
 EOF
   mv -Tf "$release/release.env.next" "$release/release.env"
 fi
+verify_release_images "$release"
 previous=$(readlink -f "$environment_dir/current" || true)
 [[ -f "$previous/release.env" ]] || previous=""
 
@@ -67,7 +69,8 @@ else
   compose_release "$release" ps >&2 || true
   if [[ -n "$previous" && "$previous" != "$release" ]]; then
     previous_revision=$(basename "$previous")
-    if compose_release "$previous" up --detach --wait --wait-timeout 180 \
+    if verify_release_images "$previous" \
+      && compose_release "$previous" up --detach --wait --wait-timeout 180 \
       && check_release "$previous_revision"; then
       printf '이전 이미지 복원 완료: %s. DB는 자동 복원하지 않았습니다.\n' "$previous_revision" >&2
     else

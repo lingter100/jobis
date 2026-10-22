@@ -37,6 +37,69 @@ env_value() {
   awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); sub(/\r$/, ""); value=$0} END {print value}' "$2"
 }
 
+verify_image_reference() {
+  local image_id=$1 anchor=$2 actual_id
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+    printf '보존 이미지 ID 형식이 올바르지 않습니다: %s\n' "$anchor" >&2; return 1;
+  }
+  actual_id=$(docker image inspect --format '{{.Id}}' "$anchor") || {
+    printf '보존 이미지 태그가 없습니다: %s\n' "$anchor" >&2; return 1;
+  }
+  [[ "$actual_id" == "$image_id" ]] || {
+    printf '보존 이미지 태그가 최초 기록과 다릅니다: %s\n' "$anchor" >&2; return 1;
+  }
+  actual_id=$(docker image inspect --format '{{.Id}}' "$image_id") || {
+    printf '보존 이미지 ID를 조회할 수 없습니다: %s\n' "$anchor" >&2; return 1;
+  }
+  [[ "$actual_id" == "$image_id" ]] || return 1
+}
+
+retain_image() {
+  local service=$1 tag=$2 candidate=$3
+  local anchor="jobis/$service-retained:$tag"
+  local record_dir="$state_root/images/$service"
+  local record="$record_dir/$tag.env" image_id
+  if [[ -f "$record" ]]; then
+    [[ $(env_value IMAGE_ANCHOR "$record") == "$anchor" ]] || {
+      printf '보존 이미지 기록의 태그가 다릅니다: %s\n' "$record" >&2; return 1;
+    }
+    image_id=$(env_value IMAGE_ID "$record")
+    verify_image_reference "$image_id" "$anchor" || return 1
+  else
+    # 기록 없는 기존 태그를 임의로 채택하거나 덮어쓰지 않는다.
+    if docker image inspect "$anchor" >/dev/null 2>&1; then
+      printf '보존 태그에 대응하는 최초 기록이 없습니다: %s\n' "$anchor" >&2; return 1
+    fi
+    image_id=$(docker image inspect --format '{{.Id}}' "$candidate") || return 1
+    [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+    docker image tag "$image_id" "$anchor" || return 1
+    verify_image_reference "$image_id" "$anchor" || return 1
+    mkdir -p "$record_dir" || return 1
+    printf 'IMAGE_ID=%s\nIMAGE_ANCHOR=%s\n' "$image_id" "$anchor" > "$record.next" || return 1
+    mv -Tf "$record.next" "$record" || return 1
+  fi
+  printf '%s\n' "$image_id"
+}
+
+verify_release_images() {
+  local release=$1 revision service key tag image_id anchor
+  revision=$(env_value IMAGE_TAG "$release/release.env")
+  [[ "$revision" =~ ^[0-9a-f]{40}$ && $(env_value APP_ENV "$release/release.env") == "$target" ]] || {
+    printf '배포 기록의 커밋 또는 환경이 올바르지 않습니다.\n' >&2; return 1;
+  }
+  for service in api ai web; do
+    key=${service^^}
+    tag=$revision
+    [[ "$service" != web ]] || tag="$target-$revision"
+    image_id=$(env_value "${key}_IMAGE" "$release/release.env")
+    anchor=$(env_value "${key}_IMAGE_ANCHOR" "$release/release.env")
+    [[ "$anchor" == "jobis/$service-retained:$tag" ]] || {
+      printf '배포 기록에 일치하는 보존 태그가 없습니다: %s %s\n' "$revision" "$service" >&2; return 1;
+    }
+    verify_image_reference "$image_id" "$anchor" || return 1
+  done
+}
+
 check_database_separation() {
   local other=prod
   [[ "$target" != prod ]] || other=dev
