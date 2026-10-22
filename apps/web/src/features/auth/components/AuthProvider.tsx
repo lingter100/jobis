@@ -1,0 +1,97 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+
+import {
+  AuthApiError,
+  authApi,
+  type AuthUser,
+  type LoginPayload,
+  type SignupPayload,
+} from "@/features/auth/api";
+
+type AuthStatus = "loading" | "authenticated" | "guest" | "unavailable";
+
+type AuthContextValue = {
+  user: AuthUser | null;
+  status: AuthStatus;
+  login: (payload: LoginPayload) => Promise<AuthUser>;
+  signup: (payload: SignupPayload) => Promise<AuthUser>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [status, setStatus] = useState<AuthStatus>("loading");
+
+  const refresh = useCallback(async () => {
+    try {
+      const currentUser = await authApi.me();
+      setUser(currentUser);
+      setStatus("authenticated");
+    } catch (error) {
+      setUser(null);
+      setStatus(error instanceof AuthApiError && error.status === 401 ? "guest" : "unavailable");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    authApi.me().then(
+      (currentUser) => {
+        if (!active) return;
+        setUser(currentUser);
+        setStatus("authenticated");
+      },
+      (error: unknown) => {
+        if (!active) return;
+        setUser(null);
+        setStatus(error instanceof AuthApiError && error.status === 401 ? "guest" : "unavailable");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      status,
+      async login(payload) {
+        const authenticatedUser = await authApi.login(payload);
+        setUser(authenticatedUser);
+        setStatus("authenticated");
+        return authenticatedUser;
+      },
+      async signup(payload) {
+        const authenticatedUser = await authApi.signup(payload);
+        setUser(authenticatedUser);
+        setStatus("authenticated");
+        return authenticatedUser;
+      },
+      async logout() {
+        try {
+          await authApi.logout();
+        } catch (error) {
+          if (!(error instanceof AuthApiError) || error.status !== 401) throw error;
+        }
+        setUser(null);
+        setStatus("guest");
+      },
+      refresh,
+    }),
+    [refresh, status, user],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth는 AuthProvider 안에서 사용해야 합니다.");
+  return context;
+}

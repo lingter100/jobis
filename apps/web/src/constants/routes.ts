@@ -14,6 +14,7 @@ export const ROUTES = {
   companies: "/companies",
   recommendCompany: "/recommend-company",
   community: "/community",
+  auth: "/auth",
   account: "/account",
   accountCareer: "/account/career",
   faq: "/faq",

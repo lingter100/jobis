@@ -21,15 +21,15 @@ END//
 DELIMITER ;
 
 CALL jobis_test_assert(DATABASE() = 'jobis_erd_test', 'Use jobis_erd_test only');
-CALL jobis_test_assert((SELECT COUNT(*) = 0 FROM member), 'Use empty test data only');
+CALL jobis_test_assert((SELECT COUNT(*) = 0 FROM app_member), 'Use empty test data only');
 CALL jobis_test_assert(@@SESSION.foreign_key_checks = 1, 'Foreign key checks must be enabled');
 -- TEMPORARY TABLE의 ALTER도 암묵적 COMMIT을 유발할 수 있어 fixture 트랜잭션 전에 구성한다.
 CREATE TEMPORARY TABLE jobis_test_source AS SELECT source_posting_key FROM job_posting WHERE FALSE;
 ALTER TABLE jobis_test_source ADD UNIQUE KEY (source_posting_key);
 START TRANSACTION;
-INSERT INTO member (id,oauth_provider,oauth_subject,nickname,terms_agreed_at,privacy_agreed_at,created_at,updated_at)
-VALUES (94101,'GOOGLE','test-A','test-A',NOW(),NOW(),NOW(),NOW()),
-       (94102,'GOOGLE','test-B','test-B',NOW(),NOW(),NOW(),NOW());
+INSERT INTO app_member (id,email,nickname,role,status,terms_agreed_at,privacy_agreed_at,created_at,updated_at)
+VALUES (94101,'test-a@example.com','test-A','USER','ACTIVE',NOW(),NOW(),NOW(),NOW()),
+       (94102,'test-b@example.com','test-B','USER','ACTIVE',NOW(),NOW(),NOW(),NOW());
 
 INSERT INTO attachment_file (id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,upload_status,created_at,updated_at)
 VALUES ('file-a',94101,'RESUME','synthetic.pdf','synthetic/a','application/pdf',1,REPEAT('a',64),'READY',NOW(),NOW());
@@ -107,7 +107,7 @@ INSERT INTO site_session (id,member_id,site_key,status,last_used_at,expires_at,c
 VALUES ('session-c',94101,'synthetic.example','ACTIVE',NOW(),NOW(),NOW(),NOW());
 
 -- 관리자: 회원 정지 사유·수동 공고·게시 상태
-CALL jobis_test_reject('UPDATE member SET status=''SUSPENDED'' WHERE id=94102',3819);
+CALL jobis_test_reject('UPDATE app_member SET status=''SUSPENDED'' WHERE id=94102',3819);
 INSERT INTO company (id,name,normalized_name,created_at,updated_at) VALUES (94101,'synthetic','synthetic',NOW(),NOW());
 CALL jobis_test_reject(
   'INSERT INTO job_posting (company_id,origin,registered_by,source_posting_key,source_url,normalized_source_url,title,status,first_collected_at,last_collected_at,created_at,updated_at)

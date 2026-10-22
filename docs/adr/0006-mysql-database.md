@@ -42,7 +42,7 @@ ERD 작성(S15P31B103-55)을 시작하면서 스키마를 작성할 DB를 정해
 | 시간 | `DATETIME`에 UTC로 저장 |
 | `created_at` | 모든 테이블 |
 | `updated_at` | 수정이 일어나는 테이블. 쓰기만 하는 테이블(이력·좋아요·투표·메시지·연결 테이블 등)은 제외 |
-| `deleted_at` | 소프트 삭제가 필요한 테이블에만 (`member`, `job_posting`, `community_post`, `community_comment`, `chat_message`) |
+| `deleted_at` | 소프트 삭제가 필요한 테이블에만 (`app_member`, `job_posting`, `community_post`, `community_comment`, `chat_message`) |
 
 ## 결과
 

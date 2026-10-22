@@ -1,0 +1,137 @@
+package com.jobis.api.auth.config;
+
+import com.jobis.api.auth.security.SessionAuthenticationFilter;
+import com.jobis.api.common.api.ApiError;
+import java.io.IOException;
+import java.time.Clock;
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tools.jackson.databind.ObjectMapper;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+
+  @Bean
+  SecurityFilterChain securityFilterChain(
+      HttpSecurity http,
+      SessionAuthenticationFilter sessionAuthenticationFilter,
+      AuthProperties properties,
+      ObjectMapper objectMapper)
+      throws Exception {
+    CookieCsrfTokenRepository csrfRepository = new CookieCsrfTokenRepository();
+    csrfRepository.setCookieName("XSRF-TOKEN");
+    csrfRepository.setHeaderName("X-XSRF-TOKEN");
+    csrfRepository.setCookiePath("/");
+    csrfRepository.setCookieCustomizer(
+        builder ->
+            builder
+                .secure(properties.cookieSecure())
+                .sameSite(properties.cookieSameSite()));
+
+    CsrfTokenRequestAttributeHandler csrfRequestHandler = new CsrfTokenRequestAttributeHandler();
+    csrfRequestHandler.setCsrfRequestAttributeName(null);
+
+    http.cors(Customizer.withDefaults())
+        .csrf(
+            csrf ->
+                csrf.csrfTokenRepository(csrfRepository)
+                    .csrfTokenRequestHandler(csrfRequestHandler))
+        .sessionManagement(
+            session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .formLogin(form -> form.disable())
+        .httpBasic(basic -> basic.disable())
+        .logout(logout -> logout.disable())
+        .authorizeHttpRequests(
+            authorize ->
+                authorize
+                    .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/v1/auth/csrf",
+                        "/actuator/health",
+                        "/actuator/info")
+                    .permitAll()
+                    .requestMatchers(
+                        HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login")
+                    .permitAll()
+                    .anyRequest()
+                    .authenticated())
+        .exceptionHandling(
+            exceptions ->
+                exceptions
+                    .authenticationEntryPoint(
+                        (request, response, exception) ->
+                            writeError(
+                                response,
+                                objectMapper,
+                                HttpStatus.UNAUTHORIZED,
+                                "AUTHENTICATION_REQUIRED",
+                                "로그인이 필요합니다."))
+                    .accessDeniedHandler(
+                        (request, response, exception) ->
+                            writeError(
+                                response,
+                                objectMapper,
+                                HttpStatus.FORBIDDEN,
+                                "ACCESS_DENIED",
+                                "접근 권한이 없습니다.")))
+        .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+    return http.build();
+  }
+
+  @Bean
+  CorsConfigurationSource corsConfigurationSource(AuthProperties properties) {
+    CorsConfiguration configuration = new CorsConfiguration();
+    configuration.setAllowedOrigins(properties.allowedOrigins());
+    configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+    configuration.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN"));
+    configuration.setAllowCredentials(true);
+    configuration.setMaxAge(3600L);
+
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/**", configuration);
+    return source;
+  }
+
+  @Bean
+  PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder(12);
+  }
+
+  @Bean
+  Clock clock() {
+    return Clock.systemUTC();
+  }
+
+  private static void writeError(
+      jakarta.servlet.http.HttpServletResponse response,
+      ObjectMapper objectMapper,
+      HttpStatus status,
+      String code,
+      String message)
+      throws IOException {
+    response.setStatus(status.value());
+    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+    objectMapper.writeValue(response.getWriter(), ApiError.of(code, message));
+  }
+}

@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
-import { PcAccountActions } from "@/components/layout/PcAccountActions";
+import { PcAuthActions } from "@/components/layout/PcAuthActions";
 import { PcNavList } from "@/components/layout/PcNavList";
 import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
@@ -25,8 +25,7 @@ export function PcHeader({ className }: PcHeaderProps) {
         <PcNavList />
       </div>
 
-      {/* 로그인 기능 연동 전까지 로그인 상태로 고정 (로그아웃 상태: PcGuestActions) */}
-      <PcAccountActions />
+      <PcAuthActions />
     </header>
   );
 }

@@ -1,19 +1,41 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 
-import { MOCK_SIGNED_IN_USER } from "@/components/layout/account";
 import { ROUTES } from "@/constants/routes";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
 const CARD =
   "w-full max-w-[600px] rounded-lg border border-[#ddd] bg-white px-5 py-8 shadow-sm md:px-8 md:py-10";
 
-/** 내 계정: 계정 안내 + 탈퇴. 계정 정보 수정·탈퇴는 회원 기능 연동 시 붙인다. */
+/** 내 계정: 현재 인증 회원 안내. 정보 수정·탈퇴 API는 후속 연결한다. */
 export function AccountSettings() {
   const [adConsent, setAdConsent] = useState(false);
-  const user = MOCK_SIGNED_IN_USER;
+  const { status, user } = useAuth();
+
+  if (status === "loading") {
+    return <div className="m-auto h-32 w-full max-w-[600px] animate-pulse rounded-lg bg-[#eee]" />;
+  }
+
+  if (status !== "authenticated" || !user) {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-[#fafafa] px-4 py-20">
+        <section className={`${CARD} text-center`}>
+          <h1 className="text-xl font-bold text-[#222]">로그인이 필요합니다</h1>
+          <p className="mt-3 text-sm text-[#777]">내 계정 정보는 로그인 후 확인할 수 있습니다.</p>
+          <Link
+            href={ROUTES.auth}
+            className="mt-6 inline-flex h-11 items-center justify-center rounded-md bg-primary px-6 font-semibold text-white"
+          >
+            회원가입/로그인
+          </Link>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col items-center gap-6 bg-[#fafafa] px-4 pt-6 pb-20">
@@ -24,13 +46,9 @@ export function AccountSettings() {
 
         <h2 className="pb-3 font-semibold text-[#333]">이메일</h2>
         <p className="flex flex-wrap items-center gap-x-2">
-          <span
-            aria-hidden
-            className="flex size-6 items-center justify-center rounded-full bg-[#03c75a] text-xs font-bold text-white"
-          >
-            N
+          <span className="rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">
+            이메일 가입
           </span>
-          <span className="text-[#222]">{user.signUpProvider} 가입</span>
           <span className="text-[#777]">({user.email})</span>
         </p>
 
@@ -82,11 +100,10 @@ export function AccountSettings() {
           탈퇴
         </h2>
         <p className="mb-3 leading-relaxed text-[#333]">
-          탈퇴하기 버튼을 누르면, {user.signUpProvider} 간편 가입 계정
+          회원 탈퇴를 요청하면 현재 계정
           <br />
           <span className="text-[#777]">({user.email})</span>
-          <br />
-          (으)로 탈퇴 확인 메일을 보내드려요.
+          <br />과 중앙 개인 자료에 미치는 영향을 확인한 뒤 처리합니다.
         </p>
         <p className="mt-2 flex items-center gap-1 rounded bg-[#fff4f0] px-3 py-2 text-xs text-[#555]">
           <CircleAlert aria-hidden className="size-4 text-[#e5484d]" />
@@ -101,9 +118,10 @@ export function AccountSettings() {
         </p>
         <button
           type="button"
-          className="mt-3 flex h-10 w-full items-center justify-center text-sm text-[#555] hover:bg-[#fafafa]"
+          disabled
+          className="mt-3 flex h-10 w-full items-center justify-center text-sm text-[#999] disabled:cursor-not-allowed"
         >
-          탈퇴하기
+          탈퇴 기능 준비 중
         </button>
       </section>
     </div>

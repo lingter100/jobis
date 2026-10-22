@@ -1,0 +1,95 @@
+export type AuthUser = {
+  id: number;
+  email: string;
+  nickname: string;
+  role: "USER" | "ADMIN";
+};
+
+export type SignupPayload = {
+  email: string;
+  password: string;
+  nickname: string;
+  termsAgreed: boolean;
+  privacyAgreed: boolean;
+};
+
+export type LoginPayload = {
+  email: string;
+  password: string;
+};
+
+type ApiErrorBody = {
+  code?: string;
+  message?: string;
+};
+
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080").replace(
+  /\/+$/,
+  "",
+);
+
+export class AuthApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "AuthApiError";
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
+    throw new AuthApiError(
+      body.message || "요청을 처리하지 못했습니다.",
+      body.code || "AUTH_REQUEST_FAILED",
+      response.status,
+    );
+  }
+
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+async function csrfHeaders(): Promise<Record<string, string>> {
+  const csrf = await request<{ token: string; headerName: string }>("/api/v1/auth/csrf");
+  return { [csrf.headerName]: csrf.token };
+}
+
+export const authApi = {
+  me: () => request<AuthUser>("/api/v1/auth/me"),
+
+  async signup(payload: SignupPayload) {
+    return request<AuthUser>("/api/v1/auth/signup", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async login(payload: LoginPayload) {
+    return request<AuthUser>("/api/v1/auth/login", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async logout() {
+    await request<void>("/api/v1/auth/logout", {
+      method: "POST",
+      headers: await csrfHeaders(),
+    });
+  },
+};

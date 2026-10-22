@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.7](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.8](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -10,35 +10,43 @@
 
 ```mermaid
 erDiagram
-    member {
+    app_member {
         BIGINT id PK
-        VARCHAR oauth_provider UK "GOOGLE"
-        VARCHAR oauth_subject UK "OIDC sub"
-        VARCHAR email "표시용"
+        VARCHAR email UK "로그인 식별자"
         VARCHAR nickname UK
         VARCHAR role "USER | ADMIN"
-        VARCHAR status "ACTIVE | SUSPENDED"
+        VARCHAR status "ACTIVE | SUSPENDED | WITHDRAWN"
         DATETIME suspended_at
         VARCHAR suspend_reason
         DATETIME terms_agreed_at
         DATETIME privacy_agreed_at
         DATETIME deleted_at "탈퇴"
     }
-    member ||--o{ member_session : "로그인 세션"
+    app_member ||--|| member_credential : "자격증명"
+    member_credential {
+        BIGINT member_id PK, FK
+        VARCHAR password_hash "BCrypt"
+        INT failed_login_attempts
+        DATETIME locked_until
+        DATETIME password_changed_at
+    }
+    app_member ||--o{ member_session : "로그인 세션"
     member_session {
         BIGINT id PK
         BIGINT member_id FK
-        CHAR refresh_token_hash UK "원문 저장 안 함"
-        VARCHAR device_name
+        CHAR session_token_hash UK "원문 저장 안 함"
+        VARCHAR browser_label
         DATETIME expires_at
+        DATETIME last_seen_at
         DATETIME revoked_at "NULL=유효"
     }
 ```
 
-- 회원은 `oauth_provider + oauth_subject`로 식별한다. 이메일은 식별에 쓰지 않는다.
+- 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
+- 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
 - 전화번호·광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
-- 로그인 세션은 리프레시 토큰의 해시만 저장한다. 채용 사이트 세션은 서버에 두지 않는다.
+- 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
 
 ## ① 기업·공고
 
@@ -137,7 +145,7 @@ erDiagram
     job_posting ||--o{ job_posting_field_evidence : "추출 근거"
     crawl_document |o--o{ job_posting_field_evidence : "근거 위치"
     job_posting ||--o{ job_posting_correction : "보정"
-    member ||--o{ job_posting_correction : "운영자"
+    app_member ||--o{ job_posting_correction : "운영자"
 
     crawl_source {
         BIGINT id PK
@@ -216,11 +224,11 @@ erDiagram
 
 ```mermaid
 erDiagram
-    member ||--o{ inquiry : "문의"
-    member |o--o{ inquiry : "답변(운영자)"
+    app_member ||--o{ inquiry : "문의"
+    app_member |o--o{ inquiry : "답변(운영자)"
     job_posting |o--o{ inquiry : "오류 신고"
     inquiry ||--o{ inquiry_attachment : "첨부"
-    member ||--o{ ai_usage : "이용량"
+    app_member ||--o{ ai_usage : "이용량"
 
     inquiry {
         BIGINT id PK
@@ -266,15 +274,15 @@ erDiagram
 ```mermaid
 erDiagram
     company |o--o{ ai_persona : "기업 페르소나"
-    member |o--o{ community_post : "작성"
+    app_member |o--o{ community_post : "작성"
     ai_persona |o--o{ community_post : "작성"
     community_post ||--o{ community_comment : "댓글"
-    member ||--o{ community_comment : "작성"
+    app_member ||--o{ community_comment : "작성"
     community_post ||--o{ community_post_like : "좋아요"
     community_post ||--o{ community_poll_option : "선택지"
     community_post ||--o{ community_poll_vote : "투표"
     community_poll_option ||--o{ community_poll_vote : "선택"
-    member ||--o{ content_report : "신고"
+    app_member ||--o{ content_report : "신고"
 
     ai_persona {
         BIGINT id PK
@@ -372,7 +380,7 @@ WF-ADM-10(필수) 기준이다. 게시·내림 이력은 관리자 감사 로그
 
 ```mermaid
 erDiagram
-    member ||--o{ notice : "작성(운영자)"
+    app_member ||--o{ notice : "작성(운영자)"
 
     notice {
         BIGINT id PK
@@ -391,12 +399,12 @@ erDiagram
 ```mermaid
 erDiagram
     headhunter ||--o{ job_offer : "제안"
-    member ||--o{ job_offer : "받음"
+    app_member ||--o{ job_offer : "받음"
     company ||--o{ company_member : "기업 회원"
-    member ||--o| company_member : "계정"
+    app_member ||--o| company_member : "계정"
     company_member ||--o{ company_posting_request : "공고 등록 요청"
     company |o--o{ ad_campaign : "광고주"
-    member |o--o{ partnership_inquiry : "제휴 문의"
+    app_member |o--o{ partnership_inquiry : "제휴 문의"
 
     headhunter {
         BIGINT id PK
@@ -477,8 +485,8 @@ WF-ADM-01·10. 관리자도 개인 이력·자소서 본문·첨부, 채용 사�
 
 ```mermaid
 erDiagram
-    member ||--o{ admin_audit_log : "행위(관리자)"
-    member ||--o{ faq : "작성(관리자)"
+    app_member ||--o{ admin_audit_log : "행위(관리자)"
+    app_member ||--o{ faq : "작성(관리자)"
 
     admin_audit_log {
         BIGINT id PK

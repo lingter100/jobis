@@ -171,14 +171,11 @@ export const MOBILE_FOOTER_ACTIONS: NavLink[] = [
 
 /**
  * 로그인 후 프로필(👤) 메뉴. 구분선 단위로 묶는다.
- * 로그인 기능 연동 전까지 모두 준비 중 화면으로 연결한다.
  */
 export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "내 계정", href: ROUTES.account },
     { label: "이력 · 관심기업 관리", href: ROUTES.accountCareer },
-    // 로그인 기능 연동 전까지는 홈으로 이동만 한다.
-    { label: "로그아웃", href: ROUTES.home },
   ],
   [
     { label: "이용약관", href: ROUTES.comingSoon },
