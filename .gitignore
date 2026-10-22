@@ -39,6 +39,7 @@ coverage/
 # ===== Java / Gradle (services/api) =====
 .gradle/
 build/
+target/
 !gradle/wrapper/gradle-wrapper.jar
 *.class
 *.log

@@ -71,12 +71,12 @@ WHERE table_schema=DATABASE();
 SELECT COUNT(*) AS table_count FROM information_schema.tables WHERE table_schema=DATABASE();
 SELECT COUNT(*) AS foreign_key_count FROM information_schema.referential_constraints
 WHERE constraint_schema=DATABASE();
-SELECT COUNT(*) AS remaining_member_fixtures FROM member;
+SELECT COUNT(*) AS remaining_member_fixtures FROM app_member;
 SELECT COUNT(*) AS remaining_test_procedures FROM information_schema.routines
 WHERE routine_schema=DATABASE() AND routine_name LIKE 'jobis_test_%';
 """)
         values = verification.strip().splitlines()
-        if values != ["table_count", "70", "foreign_key_count", "109",
+        if values != ["table_count", "69", "foreign_key_count", "102",
                       "remaining_member_fixtures", "0", "remaining_test_procedures", "0"]:
             raise RuntimeError(f"예상하지 않은 검증 결과: {verification}")
         receipt["verification"] = verification
