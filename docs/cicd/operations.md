@@ -1,0 +1,127 @@
+# 운영 및 복구
+
+명령은 배포 서버의 **해당 커밋을 checkout한 저장소**에서 실행한다. Jenkins에서는 `jobis-builder` agent가 같은 스크립트를 호출한다. 명령의 예시 SHA를 임의 문자열로 대신하지 말고 실제 검사·빌드한 40자리 커밋 SHA를 사용한다.
+
+## 정상 배포
+
+`Jenkinsfile`은 checkout한 브랜치가 `develop` 또는 `master`인지 검사하고, `develop`은 `dev`, `master`는 `prod`로 연결한다. checkout → Verify and build → Backup and deploy 순서이며 중간 실패는 후속 단계를 막는다.
+
+| 단계         | 실제 구현                                                             |
+| ------------ | --------------------------------------------------------------------- |
+| 웹 검사      | Docker `test` stage에서 잠금 파일 기반 의존성 설치·ESLint             |
+| API 검사     | Docker `test` stage에서 Java 21·Maven `clean verify`                  |
+| AI 검사      | Docker `test` stage에서 frozen uv 의존성·pytest                       |
+| 런타임 빌드  | API·AI 런타임 이미지, 환경별 공개 API origin을 넣은 Next.js 정적 빌드 |
+| 배포 전 백업 | 외부 제공 MySQL의 해당 스키마를 TLS 인증서·호스트 검증 후 dump        |
+| 배포         | 해당 환경 Compose `up --detach --wait --wait-timeout 180`             |
+| 상태 확인    | 웹·API·AI·CSRF 응답과 웹 release manifest의 커밋 SHA 대조             |
+| 성공 기록    | 환경별 `current`·`previous` symlink 변경                              |
+
+이미지 이름은 `jobis/api:<SHA>`, `jobis/ai:<SHA>`, `jobis/web:<dev|prod>-<SHA>`다. 배포 시 실제 로컬 image ID를 `release.env`의 `API_IMAGE`, `AI_IMAGE`, `WEB_IMAGE`에 고정하고 Compose는 이 ID로 실행한다. 같은 커밋 태그를 다시 빌드하거나 바꿔도 이미 기록한 릴리스의 image ID를 덮어쓰지 않는다. 웹은 빌드 시점에 공개 주소가 고정되므로 개발 이미지의 환경 변수만 바꿔 운영에 재사용하지 않는다.
+
+Dockerfile의 기반 이미지와 백업용 MySQL 클라이언트는 공식 registry의 `tag@sha256`로 고정했다. Dockerfile의 APT 설치 저장소 등 모든 외부 의존성을 시점별 스냅샷으로 고정한 것은 아니므로 재빌드 결과가 항상 바이트 단위로 동일하다고 보장하지 않는다. 복구는 다시 빌드한 태그 대신 보존한 실제 image ID를 사용한다.
+
+수동 점검·복구를 위한 동일 명령:
+
+```bash
+git status --short
+git rev-parse HEAD
+bash infra/deploy/ci.sh dev
+bash infra/deploy/deploy.sh dev "$(git rev-parse HEAD)"
+```
+
+운영은 두 명령의 `dev`를 `prod`로 바꾼다. 수동 실행도 Jenkins와 같은 `/var/lib/jobis/deploy.lock`을 사용한다. Jenkins agent 1 executor와 이 서버 잠금으로 서로 다른 브랜치·수동 배포가 겹치지 않게 한다. `disableConcurrentBuilds()`만으로 두 branch job 사이가 직렬화되는 것은 아니다.
+
+## 서버 경로
+
+| 경로                                                    | 용도                                        |
+| ------------------------------------------------------- | ------------------------------------------- |
+| `/etc/jobis/dev.env`, `/etc/jobis/prod.env`             | API의 환경별 DB·서버 비밀, 제한된 읽기 권한 |
+| `/etc/jobis/dev-ai.env`, `/etc/jobis/prod-ai.env`       | AI·공고 설정, API 개인 DB 자격증명 제외     |
+| `/var/lib/jobis/dev`, `/var/lib/jobis/prod`             | 환경별 배포 상태                            |
+| `releases/<SHA>/compose.yml`, `release.env`             | 해당 버전의 Compose·공개 배포 메타데이터    |
+| `current`, `previous`                                   | 현재·이전 정상 배포 경로                    |
+| `backups/<UTC>-<SHA>.sql.gz`                            | Flyway 실행 전 해당 DB 스키마 백업          |
+| `/var/lib/jobis/deploy.lock`                            | Jenkins·수동 배포 공통 잠금                 |
+| `/var/lib/jobis-builder`                                | 전용 빌드 agent의 홈·작업 영역              |
+| Docker volume `jobis-dev_ai-data`, `jobis-prod_ai-data` | 환경별 공고 SQLite·이미지·캐시              |
+
+환경 파일은 Docker raw env 형식인 `KEY=value`로 작성한다. 값에 shell 따옴표를 추가하지 않으며 쉘의 `source`로 실행하지 않는다. 비밀번호에 `$`가 있어도 Compose가 다시 치환하지 않게 `format: raw`를 사용한다. `release.env`는 이미지 ID·태그·포트·비밀 파일 **경로**만 기록하고 비밀 값은 포함하지 않는다. 개발·운영 API 환경 파일이 모두 있으면 배포 전 MySQL host·port·database가 같은지 검사하고 같은 스키마의 공유를 거부한다.
+
+## 상태 확인
+
+```bash
+curl --fail https://k15b103.p.ssafy.io:28443/health/web
+curl --fail https://k15b103.p.ssafy.io:28443/health/api
+curl --fail https://k15b103.p.ssafy.io:28443/health/ai
+curl --fail https://k15b103.p.ssafy.io:28443/.well-known/jobis-release.json
+```
+
+운영 확인은 포트를 `18443`으로 바꾼다. Jenkins의 배포 스크립트는 loopback으로 내부 경로를 확인하므로 **외부 HTTPS·인증서·방화벽 검증은 별도로** 수행한다. 빈 공고 DB가 열리고 API가 정상 응답하는 것은 실제 공고 수집·공유 DB 동기화 성공과 다르다. 로그인은 계정 생성·재로그인·로그아웃·세션 쿠키·CSRF까지 별도 확인한다.
+
+현재 Compose 상태 조회 예시:
+
+```bash
+release=$(readlink -f /var/lib/jobis/dev/current)
+docker compose --project-name jobis-dev --project-directory "$release" \
+  --env-file "$release/release.env" -f "$release/compose.yml" \
+  -f "$release/compose.dev.yml" ps
+docker compose --project-name jobis-dev --project-directory "$release" \
+  --env-file "$release/release.env" -f "$release/compose.yml" \
+  -f "$release/compose.dev.yml" logs --tail 100
+```
+
+운영 상태를 조회할 때는 경로·프로젝트를 `prod`로 바꾸고 `compose.dev.yml`은 제외한다. 개발 overlay는 API의 전용 DB 네트워크·CA truststore 연결에만 사용하며 운영에 적용하지 않는다. 독립 프로젝트 `jobis-dev-db`의 DB·볼륨은 앱 배포·롤백으로 교체하지 않는다.
+
+비밀·개인 본문·첨부가 로그에 출력되지 않는지 먼저 확인한 뒤 공유한다. 전체 `docker inspect`나 환경 파일을 채팅·이슈에 붙이지 않는다.
+
+## 실패와 이미지 롤백
+
+| 증상                              | 조치                                                                                |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| GitLab 웹훅 전달 실패             | Recent events의 HTTP 상태, URL·secret·SSL·방화벽 확인                               |
+| 이벤트 성공인데 job 없음          | branch filter, 두 브랜치의 Jenkinsfile, GitLab API/checkout 자격증명·scan 로그 확인 |
+| 의존성·시험·이미지 빌드 실패      | 해당 단계 로그에서 원인 수정. 실패한 커밋을 배포 성공으로 처리하지 않음             |
+| DB 백업 실패                      | 제공 DB 접근·TLS·스키마·계정 권한 확인. 백업 실패를 무시해 배포하지 않음            |
+| 신규 컨테이너 또는 상태 확인 실패 | `deploy.sh`가 이전 정상 이미지의 복원을 시도하고 실패로 종료. 복원 결과도 확인      |
+| 최초 배포 실패                    | 실패한 컨테이너를 멈추고 볼륨 보존. 원인 수정 후 다시 배포                          |
+| 이전 이미지 복원 실패             | DB 스키마 호환·서비스 로그 확인, 운영자 판단 필요                                   |
+
+명시적으로 이전 정상 이미지로 복구할 때:
+
+```bash
+bash infra/deploy/rollback.sh dev
+```
+
+운영은 `prod`를 사용한다. 롤백 후 현재 SHA·API 상태·중요 사용자 흐름을 다시 확인한다. 수정 전 커밋으로 돌아가더라도 DB migration은 이미 적용됐을 수 있다. 이미지 롤백은 SQL을 자동 되돌리지 않으며, 별도 환경 파일의 현재 값도 이전 값으로 자동 복구하지 않는다.
+
+같은 SHA의 재배포는 같은 버전 경로를 사용한다. 이미지·외부 설정을 직접 바꿔 같은 SHA에 다른 동작을 붙이지 말고, 변경을 새 커밋으로 남긴다.
+
+## DB·파일 보존과 복구
+
+배포 스크립트는 Flyway 전에 해당 환경 MySQL의 스키마를 `mysqldump --single-transaction`으로 백업하고 gzip 무결성을 검사한다. 개발은 전용 Docker 네트워크·자체 CA, 운영은 외부 Azure MySQL·시스템 CA로 `VERIFY_IDENTITY`를 적용한다. 파일명은 나노초 단위 UTC 시각·SHA를 포함하며 기존 파일은 덮어쓰지 않는다. 서버 밖의 독립 백업과 실제 복원 시험을 대신하지 않는다. DB 스키마 변경은 이전 버전의 코드와 함께 동작할 수 있게 확장 후 전환하는 방식을 기본으로 한다.
+
+### 기존 운영 스키마의 최초 Flyway 적용
+
+2026-10-22 초기 읽기 확인에서 운영 스키마에는 `collector_*` 테이블 17개가 있고 `flyway_schema_history`, `app_member`, `member_credential`, `member_session`은 없었다. 이 스키마는 비어 있지 않으므로 최초 API 연결 때 다음 순서를 적용한다. 실제 적용 여부는 검증 기록을 확인한다.
+
+1. 운영 스키마·기존 테이블을 다시 대조하고 전체 백업을 저장·검증한다.
+2. 초기화에 한해서 `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true`, `SPRING_FLYWAY_BASELINE_VERSION=0`을 사용한다.
+3. `V1__create_auth_tables.sql`이 실제 적용돼 인증 테이블 3개와 이력 테이블이 생성됐는지, 기존 수집기 테이블이 유지됐는지 확인한다.
+4. 초기 이력을 만든 후 baseline 자동 허용을 끄고 이후에는 일반 버전 마이그레이션만 실행한다.
+
+baseline version의 기본값 1을 사용하면 V1을 건너뛰므로 사용하지 않는다. 이미 테이블이 있는 상황에서 V1 SQL을 수동으로 일부 실행하거나 성공 이력을 임의 입력하지 않는다. [Flyway baseline-on-migrate](https://documentation.red-gate.com/flyway/reference/configuration/flyway-namespace/flyway-baseline-on-migrate-setting), [baseline version](https://documentation.red-gate.com/flyway/reference/configuration/flyway-namespace/flyway-baseline-version-setting)
+
+### 복구와 볼륨 보존
+
+DB를 실제 복원해야 하면 서비스 쓰기를 중단하고 최신 상태도 별도 보존한 뒤, 대상 환경·백업 시각·복구로 사라질 변경을 확인한다. 백업을 별도 시험 스키마에 복원하고 테이블·건수·로그인 등 실제 흐름을 검증한 후 운영 복원을 결정한다. 운영 스키마를 자동 삭제·덮어쓰는 명령을 정기 배포에 넣지 않는다.
+
+Docker named volume은 컨테이너 교체와 분리해 보존한다. 운영 명령에 `docker compose down -v`, `docker volume prune`을 사용하지 않는다. SQLite는 쓰기를 멈추거나 SQLite backup API로 일관된 사본을 만들고 이미지·첨부와 함께 보관한다. 새 서비스의 개인 파일 저장소가 추가되면 그 볼륨·복원 절차도 이 문서에 추가한다.
+
+## 정기 운영
+
+- 인증서: `certbot renew --dry-run`을 시험하고 갱신 timer·Nginx reload 결과를 확인한다.
+- 재시작: Docker·Jenkins·Nginx·agent의 자동 시작과 컨테이너 restart 정책을 확인한다. 실제 재부팅 시험 여부는 검증 기록에 구분한다.
+- 디스크: `df -h`, Docker 사용량, Jenkins workspace·오래된 빌드·백업을 점검한다. 현재·이전 정상 이미지와 복구에 필요한 백업은 보존한다.
+- 자격증명: GitLab 토큰 만료 전 새 자격증명을 등록하고 checkout·branch scan·status 보고를 확인한 뒤 이전 토큰을 폐기한다.
+- 종료: EC2 삭제 전에 DB 복구 가능한 백업·파일·Jenkins 설정·운영 기록을 승인된 팀 저장소에 보관한다. 비밀은 비밀 저장소로 별도 전달한다.

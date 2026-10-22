@@ -60,6 +60,12 @@ uv run pytest
 
 키는 저장소 루트 `.env`에 넣습니다 (`.env.example` 참고). 키가 없는 출처는 건너뛰고 `runs` 표에 실패로 남깁니다.
 
+## 배포 이미지와 준비 상태
+
+저장소 루트에서 `docker build --target test services/ai`로 잠금 파일 기준 테스트를 실행하고, `docker build --target runtime -t jobis-ai services/ai`로 배포 이미지를 만든다. 런타임은 Python 3.12, UID/GID `10001:10001`, 내부 포트 `24482`이며 `AI_PORT`로 변경할 수 있다. 기존 상세 공고 조회에 필요한 Chromium도 이미지에 포함한다.
+
+`/app/data`를 환경마다 별도 영속 볼륨으로 연결한다. `COLLECTOR_DB_PATH=/app/data/jobs.db`를 기준으로 SQLite, `posting_images/`, `image_cache/`, `models/`를 함께 보존한다. 서버 시작 시 없는 기본 표를 만들며, `/health`는 필수 표가 조회되지 않으면 HTTP 503을 반환한다. 정상 응답의 `postings: 0`은 빈 DB를 뜻하며 실제 공고 수집·동기화 성공을 의미하지 않는다. 공고를 내려받는 명령은 아래의 `collector.shared_db pull`이고 자동 수집 운영은 한 곳에서만 수행한다. 전체 배포 절차는 [CI/CD 운영 문서](../../docs/cicd/README.md)를 따른다.
+
 ## 팀 공유 데이터 (공유 MySQL)
 
 수집은 한 곳(수집 담당 PC, 이후 EC2)에서만 돌리고, 결과를 팀 공유 MySQL의 `collector_*` 표로 올립니다.

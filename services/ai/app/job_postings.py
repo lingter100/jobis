@@ -236,6 +236,8 @@ def to_job_posting(row):
             "name": title,
             "category": category,
             "employmentType": _position_type(types),
+            # 묶인 공고에서 필터가 직무 단위로 거를 수 있게 신입·경력처럼 여럿이면 모두 남긴다
+            "employmentTypes": types,
             "applyUrl": url or "",
             "startAt": _iso(start),
             "endAt": _iso(end, end=True, time=end_time) if end else _iso(start, end=True),
@@ -307,7 +309,8 @@ def merge_group(rows):
             rep["applyUrl"] = rep["positions"][0]["applyUrl"] = specific
     types = {t for _, p in converted for t in p["employmentTypes"]}
     rep["employmentTypes"] = [t for t in EMPLOYMENT_ORDER if t in types]
-    rep["positions"][0]["employmentType"] = _position_type(rep["employmentTypes"])
+    rep["positions"][0].update(employmentType=_position_type(rep["employmentTypes"]),
+                               employmentTypes=rep["employmentTypes"])
     rep["startAt"] = min(p["startAt"] for _, p in converted)
     if rep["isRolling"]:
         # 대표 출처에 마감일이 없어도 다른 출처가 알려 주면 그 마감일을 쓴다

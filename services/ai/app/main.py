@@ -9,7 +9,7 @@ import json
 import os
 import sqlite3
 import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import date
 from typing import Annotated
 
@@ -26,6 +26,9 @@ from collector.config import DB_PATH
 
 @asynccontextmanager
 async def _lifespan(_app):
+    # 새 배포도 빈 목록을 정상 응답하되 실제 수집 건수는 health에서 구분한다.
+    with closing(details.connect()):
+        pass
     _warm()
     yield
 
@@ -46,8 +49,17 @@ def _connect() -> sqlite3.Connection:
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok", "db": DB_PATH.exists()}
+def health(response: Response):
+    try:
+        # 파일 존재만으로 준비 완료를 표시하지 않고 읽기 전용으로 필수 표를 확인한다.
+        with closing(sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode=ro", uri=True, timeout=2)) as con:
+            postings = con.execute("SELECT COUNT(*) FROM postings").fetchone()[0]
+            for table in ("posting_details", "posting_questions", "runs"):
+                con.execute(f"SELECT 1 FROM {table} LIMIT 1")
+    except sqlite3.Error:
+        response.status_code = 503
+        return {"status": "not_ready", "db": False, "postings": None}
+    return {"status": "ok", "db": True, "postings": postings}
 
 
 # 목록 계산(중복 합치기·묶기)과 JSON 직렬화는 1초 가까이 걸린다. 수집 DB가 그대로면 이전 결과를 쓴다.

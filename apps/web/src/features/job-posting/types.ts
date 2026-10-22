@@ -18,6 +18,8 @@ export type JobPosition = {
   name: string;
   category: JobCategory;
   employmentType: EmploymentType;
+  /** 직무의 모든 고용 형태 (예: 신입·경력 함께 모집). 필터가 직무 단위로 거를 때 쓴다 */
+  employmentTypes?: EmploymentType[];
   questions: CoverLetterQuestion[];
   /** 직무별 지원 주소. 여러 직무 공고를 한 공고로 묶었을 때 직무마다 다르다. 없으면 공고의 applyUrl */
   applyUrl?: string;

@@ -25,12 +25,12 @@
 | 자동 지원 실행 | EC2의 실행기(Playwright)에서 채용 사이트 조작, 사용자는 웹의 원격 화면으로 개입 ([ADR-0010](docs/adr/0010-web-first-server-auto-apply.md)) |
 | 공통 구조 | 웹·앱의 화면 코드 공유, 별도 서버의 공통 API 사용 |
 | 데스크톱 프레임워크 | Electron + TypeScript, Windows 11 x64 (웹 완성 후 전환 단계) |
-| 서버·지출 | 제공 예정 EC2·별도 제공 DB·SSAFY 공용 GPU. 추가 지출 0원 |
+| 서버·지출 | 제공 EC2·별도 제공 DB·SSAFY 공용 GPU. 추가 지출 0원 |
 | GPU 배정 전 | 일반 기능·계약·시험 AI 응답·고정 양식 자동화·평가 데이터 준비 |
 | GPU 배정 후 | 실제 추론·기준 모델 평가·학습 비교·실제 지원 흐름 통합 |
 | 서비스명 | Jobis |
 
-기본 기능과 자동 지원을 웹으로 완성한 뒤 같은 화면으로 데스크톱에 전환합니다. 웹 미리보기의 가상 자료와 실제 중앙 자료 저장을 구분합니다. 공개 공고와 개인 자료는 중앙 API에서 권한을 나눠 관리합니다. 제공 DB는 MySQL이며 정확한 버전·권한·TLS·백업, 실제 GPU 할당·EC2 배정은 확인 전입니다.
+기본 기능과 자동 지원을 웹으로 완성한 뒤 같은 화면으로 데스크톱에 전환합니다. 웹 미리보기의 가상 자료와 실제 중앙 자료 저장을 구분합니다. 공개 공고와 개인 자료는 중앙 API에서 권한을 나눠 관리합니다. EC2와 제공 Azure MySQL 8.0.46의 TLS 접속·팀 스키마 권한을 확인했습니다. 사용자 승인에 따라 개발 DB는 제공 EC2 내부 MySQL, 운영 DB는 기존 Azure MySQL로 분리합니다([ADR-0016](docs/adr/0016-ec2-development-mysql.md)). 실제 DB 초기화·Jenkins·배포 상태는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다. DB 백업·마이그레이션·복구와 GPU 할당은 별도 확인 대상입니다.
 
 ## 저장소 구조
 
@@ -68,7 +68,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | --- | --- |
 | [GPU 배정 전 6인 작업 분담](docs/team-work-allocation.md) | 첫 작업, 수정 경로·공용 파일 소유자, 계약 작성과 인계 |
 | [AI 작업 방식](docs/conventions/ai-workflow.md) | Claude 또는 Codex 하나로 작업하는 복사용 프롬프트·리뷰·검증 절차 |
-| [Git 워크플로](docs/conventions/git-workflow.md) | 현재 master 기반 작업 브랜치·MR, develop 미사용 |
+| [Git 워크플로](docs/conventions/git-workflow.md) | develop 개발 통합·master 운영 반영, MR·자동 배포 규칙 |
 | [커밋 컨벤션](docs/conventions/commit-convention.md) | `type(scope): 제목` 형식 |
 | [코드 스타일](docs/conventions/code-style.md) | 언어별 포맷터·네이밍 |
 | [ADR](docs/adr/README.md) | 기술 결정 기록 |
@@ -82,6 +82,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | [요구사항 명세서](docs/requirements.md) | 기능 범위·완료 조건·인수 시나리오·구현 기준과 결정 사항 |
 | [시스템 설계서](docs/system-design.md) | 데이터·통신·작업 상태·복구·요구사항 연결 |
 | [기술 스택](docs/tech-stack.md) | 선택 기술과 실제 자원 확인 상태 |
+| [CI/CD 운영 문서](docs/cicd/README.md) | Jenkins·GitLab·서버 구성, 배포·복구·변경·검증 기록 |
 
 ## 역할 분담
 
@@ -94,7 +95,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | 손현정 | 경험·자소서·지원·계정 등 개인 화면 |
 | 윤선민 | Spring API·중앙 DB·개인 자료/파일·실행/승인 원장·공고 API |
 
-GPU 배정 전 기준이며 자세한 수정 경로와 제외 범위는 [작업 분담](docs/team-work-allocation.md)을 따릅니다. 팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 작업 브랜치에 push하고 master 대상 MR을 만듭니다. 최소 팀원 1명 승인 후 별도로 병합합니다.
+GPU 배정 전 기준이며 자세한 수정 경로와 제외 범위는 [작업 분담](docs/team-work-allocation.md)을 따릅니다. 팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 최소 팀원 1명 승인 후 별도로 병합합니다.
 
 ## 저장소
 

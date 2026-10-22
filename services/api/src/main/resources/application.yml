@@ -2,7 +2,7 @@ spring:
   application:
     name: jobis-api
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:b103}?serverTimezone=UTC&characterEncoding=utf8&useUnicode=true
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:b103}?serverTimezone=UTC&characterEncoding=utf8&useUnicode=true&sslMode=${MYSQL_SSL_MODE:VERIFY_IDENTITY}
     username: ${MYSQL_USER:b103}
     password: ${MYSQL_PASSWORD:local-dev-only-change-me}
   flyway:
@@ -29,6 +29,7 @@ management:
 jobis:
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
+    csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}
     session-duration: ${AUTH_SESSION_DURATION:P7D}
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
     cookie-same-site: ${AUTH_COOKIE_SAME_SITE:Lax}

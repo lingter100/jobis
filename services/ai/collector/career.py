@@ -9,8 +9,10 @@ import re
 
 N, C = "N", "C"
 
-TITLE_NEW = re.compile(r"신입|인턴|경력\s*무관|무관|New\s*Grad|Entry|Junior|주니어|졸업\s*예정|채용형\s*인턴|체험형", re.I)
-TITLE_CAREER = re.compile(r"경력(?!\s*무관)|시니어|(?<![A-Za-z])Senior(?![A-Za-z])|(?<![A-Za-z])Lead(?![A-Za-z])|팀장|"
+# "남녀무관"·"학력무관"·"나이무관"은 경력 조건이 아니다. 경력 무관만 신입으로 본다
+TITLE_NEW = re.compile(r"신입|인턴|경력\s*(무관|관계\s*없)|New\s*Grad|Entry|Junior|주니어|졸업\s*예정|채용형\s*인턴|체험형", re.I)
+# "경력단절 여성"·"경력보유 여성"은 지원자 대상이지 경력 요구가 아니다
+TITLE_CAREER = re.compile(r"경력(?!\s*(무관|관계\s*없|단절|보유))|시니어|(?<![A-Za-z])Senior(?![A-Za-z])|(?<![A-Za-z])Lead(?![A-Za-z])|팀장|"
                           r"(?<![A-Za-z])Principal(?![A-Za-z])|\d+\s*년\s*(이상|차)|책임|수석|과장|차장|부장", re.I)
 
 RECRUITER = {"NEW": {N}, "INTERNSHIP": {N}, "CAREER": {C}, "NEW_CAREER": {N, C}, "ANY": {N, C}, "FIELD_DIFFERENCE": {N, C}}
@@ -60,8 +62,17 @@ def of_posting(source, raw, title):
         found = _from_text(d.get("careerTypeName") or d.get("career"))
     elif s == "careerlink" and d.get("career"):
         found = _from_text(d["career"])
+    by_title = _from_title(title)
     if found:
+        # 출처 값이 한쪽만 말하는데 제목이 반대쪽만 분명히 말하면 제목을 따른다.
+        # 리크루터 등에서 "경력직 컨설턴트"가 careerType=NEW로 들어오는 경우가 있다
+        if len(found) == 1 and len(by_title) == 1 and found != by_title:
+            return by_title
         return found
+    return by_title
+
+
+def _from_title(title):
     t = title or ""
     out = set()
     if TITLE_NEW.search(t):
