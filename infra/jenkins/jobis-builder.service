@@ -1,0 +1,17 @@
+[Unit]
+Description=Jobis Jenkins build agent
+After=network-online.target jenkins.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jobis-builder
+Group=jobis-builder
+WorkingDirectory=/var/lib/jobis-builder
+ExecStart=/usr/bin/java -Xms128m -Xmx512m -jar /var/lib/jobis-builder/agent.jar -url http://127.0.0.1:18880/ -name jobis-builder -secret @/var/lib/jobis-builder/agent-secret -webSocket -workDir /var/lib/jobis-builder
+Restart=always
+RestartSec=10
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

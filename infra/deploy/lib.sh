@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# deploy.sh와 rollback.sh가 공유하는 환경 검증·상태 전환 함수.
+set -euo pipefail
+
+init_environment() {
+  target=${1:?환경을 지정하세요}
+  case "$target" in
+    dev) web_port=28080; public_port=28443 ;;
+    prod) web_port=18080; public_port=18443 ;;
+    *) printf '허용하지 않은 환경: %s\n' "$target" >&2; exit 2 ;;
+  esac
+  state_root=${JOBIS_STATE_ROOT:-/var/lib/jobis}
+  env_root=${JOBIS_ENV_ROOT:-/etc/jobis}
+  environment_dir="$state_root/$target"
+  env_file="$env_root/$target.env"
+  ai_env_file="$env_root/$target-ai.env"
+  umask 027
+  mkdir -p "$environment_dir/releases" "$environment_dir/backups"
+  # 수동 실행과 Jenkins 실행도 동일한 서버 잠금을 사용한다.
+  exec 9>"$state_root/deploy.lock"
+  flock -w 1800 9
+}
+
+compose_release() {
+  local release=$1
+  shift
+  docker compose --project-name "jobis-$target" --project-directory "$release" \
+    --env-file "$release/release.env" --file "$release/compose.yml" "$@"
+}
+
+env_value() {
+  awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); sub(/\r$/, ""); value=$0} END {print value}' "$2"
+}
+
+check_database_separation() {
+  local other=prod
+  [[ "$target" != prod ]] || other=dev
+  local other_file="$env_root/$other.env"
+  [[ -r "$other_file" ]] || return 0
+  local this_host other_host this_database other_database this_port other_port
+  # 파일을 shell로 실행하지 않으며 비밀번호를 읽거나 출력하지 않는다.
+  this_host=$(env_value MYSQL_HOST "$env_file")
+  other_host=$(env_value MYSQL_HOST "$other_file")
+  this_database=$(env_value MYSQL_DATABASE "$env_file")
+  other_database=$(env_value MYSQL_DATABASE "$other_file")
+  this_port=$(env_value MYSQL_PORT "$env_file")
+  other_port=$(env_value MYSQL_PORT "$other_file")
+  if [[ "${this_host,,}" == "${other_host,,}" \
+    && "${this_port:-3306}" == "${other_port:-3306}" \
+    && "$this_database" == "$other_database" ]]; then
+    printf '개발·운영 환경이 같은 MySQL 스키마를 사용하여 배포를 중단합니다.\n' >&2
+    return 1
+  fi
+}
+
+check_release() {
+  local revision=$1
+  local base="http://127.0.0.1:$web_port"
+  local attempt
+  for attempt in {1..20}; do
+    if curl --fail --silent --show-error --max-time 10 "$base/health/web" >/dev/null \
+      && curl --fail --silent --show-error --max-time 10 "$base/health/api" >/dev/null \
+      && curl --fail --silent --show-error --max-time 10 "$base/health/ai" >/dev/null \
+      && curl --fail --silent --show-error --max-time 10 "$base/api/v1/auth/csrf" >/dev/null \
+      && curl --fail --silent --show-error --max-time 10 "$base/.well-known/jobis-release.json" \
+        | grep -Fq "\"revision\":\"$revision\""; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+activate_release() {
+  local release=$1
+  local old=${2:-}
+  if [[ -n "$old" && "$old" != "$release" ]]; then
+    ln -sfn "$old" "$environment_dir/previous.next"
+    mv -Tf "$environment_dir/previous.next" "$environment_dir/previous"
+  fi
+  ln -sfn "$release" "$environment_dir/current.next"
+  mv -Tf "$environment_dir/current.next" "$environment_dir/current"
+}

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+source "$script_dir/lib.sh"
+init_environment "${1:?사용법: deploy.sh dev 또는 prod 커밋SHA}"
+revision=${2:?40자리 Git 커밋 SHA가 필요합니다}
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { printf '잘못된 커밋 SHA\n' >&2; exit 2; }
+[[ -r "$env_file" ]] || { printf '배포 환경 파일 없음: %s\n' "$env_file" >&2; exit 1; }
+[[ -r "$ai_env_file" ]] || { printf 'AI 환경 파일 없음: %s\n' "$ai_env_file" >&2; exit 1; }
+check_database_separation
+
+api_image=$(docker image inspect --format '{{.Id}}' "jobis/api:$revision")
+ai_image=$(docker image inspect --format '{{.Id}}' "jobis/ai:$revision")
+web_image=$(docker image inspect --format '{{.Id}}' "jobis/web:$target-$revision")
+for image_id in "$api_image" "$ai_image" "$web_image"; do
+  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '로컬 이미지 ID를 확인할 수 없습니다.\n' >&2; exit 1; }
+done
+release="$environment_dir/releases/$revision"
+mkdir -p "$release"
+if [[ -f "$release/compose.yml" ]] && ! cmp -s "$script_dir/compose.yml" "$release/compose.yml"; then
+  printf '해당 커밋의 기존 배포 설정이 다릅니다. 과거 복원은 rollback.sh를 사용하세요.\n' >&2
+  exit 1
+fi
+cp "$script_dir/compose.yml" "$release/compose.yml"
+# 같은 커밋을 다시 빌드해도 이미 검증한 릴리스의 이미지 ID를 덮어쓰지 않는다.
+if [[ ! -f "$release/release.env" ]]; then
+  cat > "$release/release.env.next" <<EOF
+IMAGE_TAG=$revision
+API_IMAGE=$api_image
+AI_IMAGE=$ai_image
+WEB_IMAGE=$web_image
+APP_ENV=$target
+APP_ENV_FILE=$env_file
+APP_AI_ENV_FILE=$ai_env_file
+WEB_HTTP_PORT=$web_port
+PUBLIC_ORIGIN=https://${DEPLOY_HOST:-k15b103.p.ssafy.io}:$public_port
+EOF
+  mv -Tf "$release/release.env.next" "$release/release.env"
+fi
+previous=$(readlink -f "$environment_dir/current" || true)
+[[ -f "$previous/release.env" ]] || previous=""
+
+# Flyway가 실행되기 전에 현재 스키마를 보존한다. 백업 실패는 배포 실패다.
+bash "$script_dir/backup.sh" "$env_file" \
+  "$environment_dir/backups/$(date -u +%Y%m%dT%H%M%S%NZ)-$revision.sql.gz"
+
+if compose_release "$release" up --detach --wait --wait-timeout 180 && check_release "$revision"; then
+  activate_release "$release" "$previous"
+  printf '배포 성공: %s %s\n' "$target" "$revision"
+else
+  printf '배포 검증 실패. 컨테이너 상태:\n' >&2
+  compose_release "$release" ps >&2 || true
+  if [[ -n "$previous" && "$previous" != "$release" ]]; then
+    previous_revision=$(basename "$previous")
+    if compose_release "$previous" up --detach --wait --wait-timeout 180 \
+      && check_release "$previous_revision"; then
+      printf '이전 이미지 복원 완료: %s. DB는 자동 복원하지 않았습니다.\n' "$previous_revision" >&2
+    else
+      printf '이전 이미지 복원도 실패했습니다. 운영자 확인이 필요합니다.\n' >&2
+    fi
+  elif [[ -z "$previous" ]]; then
+    # 최초 배포 실패 시 실패한 컨테이너를 계속 공개하지 않는다. 볼륨은 보존한다.
+    compose_release "$release" stop || true
+  else
+    printf '현재 버전 재배포 실패. 기존 컨테이너를 보존했습니다.\n' >&2
+  fi
+  exit 1
+fi
