@@ -92,7 +92,7 @@ API 환경 파일은 `/etc/jobis/dev.env`, `/etc/jobis/prod.env`, AI 설정은 `
 
 | 설정                                        | 개발/운영 기준                                                          |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
-| MySQL host·port                             | 제공 서버의 확인한 연결 정보                                            |
+| MySQL host·port                             | 개발 jobis-dev-mysql:24483, 운영은 제공 Azure 연결 정보                 |
 | MySQL schema·user                           | 환경별 분리, 상대 환경에 대한 쓰기 권한 없음                            |
 | MySQL TLS                                   | 서버 인증서와 호스트명을 검증하는 설정                                  |
 | `AUTH_SESSION_COOKIE_NAME`                  | Compose에서 `JOBIS_dev_SESSION` / `JOBIS_prod_SESSION`                  |
@@ -104,7 +104,7 @@ API 환경 파일은 `/etc/jobis/dev.env`, `/etc/jobis/prod.env`, AI 설정은 `
 | `FORWARDED_ALLOW_IPS`                       | 외부에 직접 노출하지 않는 AI 컨테이너에서 `*`, 프록시의 HTTPS 헤더 반영 |
 | `COLLECTOR_PUBLISH`                         | 수집·공유 게시를 맡은 한 곳에서만 활성화                                |
 
-같은 호스트의 다른 포트로도 쿠키가 전송될 수 있다. 다른 이름은 충돌을 줄이는 조치이며 개발과 운영 사이의 비밀 격리 수단이 아니다. 운영 자료를 개발 환경에 복제하지 않고, 서로 신뢰하지 않는 환경에는 별도 호스트명을 사용하도록 확장한다.
+같은 호스트의 다른 포트로도 쿠키가 전송될 수 있다. 다른 이름은 충돌을 줄이는 조치이며 개발과 운영 사이의 비밀 격리 수단이 아니다. 운영 개인 자료를 개발 환경에 복제하지 않고, 서로 신뢰하지 않는 환경에는 별도 호스트명을 사용하도록 확장한다. 공개 `collector_*` 공고만 일회성 읽기 작업으로 두 환경에 공급한다.
 
 ## 5. Jenkins와 GitLab
 
@@ -129,21 +129,31 @@ GitLab의 **Integrations → Jenkins**는 별도 GitLab 플러그인 방식의 �
 
 적용한 Jenkins 설정:
 
-| 항목                         | 값                                                                                       |
-| ---------------------------- | ---------------------------------------------------------------------------------------- |
-| GitLab server 이름           | `ssafy-gitlab`                                                                           |
-| GitLab API credential        | `gitlab-api` (Secret text)                                                               |
-| Git checkout credential      | `gitlab-checkout` (사용자명 `oauth2`와 프로젝트 토큰)                                    |
-| webhook credential           | `gitlab-webhook` (Secret text)                                                           |
-| Multibranch job              | `jobis`                                                                                  |
-| 빌드 agent                   | `jobis-builder`, label `jobis-build`, executor 1, WebSocket 연결                         |
-| agent 작업 경로              | `/var/lib/jobis-builder`                                                                 |
-| GitLab 프로젝트 / webhook ID | `1457101` / `843793`                                                                     |
-| 최초 MR 검증 job             | `jobis-cicd-validation`: feature 브랜치의 dev·prod 이미지 검사만 수행, DB·배포 변경 없음 |
+| 항목                         | 값                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| GitLab server 이름           | `ssafy-gitlab`                                                                                             |
+| GitLab API credential        | `gitlab-api` (Secret text), jobis-jenkins-status 프로젝트 토큰, Maintainer(40)·api                         |
+| Git checkout credential      | `gitlab-checkout` (사용자명 `oauth2`), jobis-jenkins-cicd 프로젝트 토큰, Developer(30)·api/read_repository |
+| webhook credential           | `gitlab-webhook` (Secret text)                                                                             |
+| Multibranch job              | `jobis`                                                                                                    |
+| 빌드 agent                   | `jobis-builder`, label `jobis-build`, executor 1, WebSocket 연결                                           |
+| agent 작업 경로              | `/var/lib/jobis-builder`                                                                                   |
+| GitLab 프로젝트 / webhook ID | `1457101` / `843793`                                                                                       |
+| 최초 MR 검증 job             | `jobis-cicd-validation`: feature 브랜치의 dev·prod 이미지 검사만 수행, DB·배포 변경 없음                   |
 
 설정 재현 소스는 `infra/jenkins/configure-jenkins.groovy`, `jobis-builder.service`, `configure-validation-job.groovy`다. 최초 검증 job은 `feature/jenkins-cicd`를 push한 후 실행하고, 초기 도입이 끝나면 비활성화한다. `jobis` branch scan이 성공해도 보호 브랜치에 Jenkinsfile을 반영하기 전에는 deploy child job이 없는 것이 정상이다.
 
+현재 `jobis`의 develop·master child job이 실제 배포를 수행하며, 최초 검증을 마친 `jobis-cicd-validation`은 비활성화했다.
+
+최초 Developer 토큰은 checkout에 성공했지만 보호 브랜치의 commit status API에서 403이 발생했다. 이를 확인한 뒤 API용 프로젝트 토큰(ID `46570`, 사용자 `33812`)을 별도로 만들어 `gitlab-api`만 교체했다. checkout 토큰(ID `46563`)은 유지했다. 두 토큰의 만료일은 `2027-01-20`이며, 값을 재현 스크립트·Git·문서에 저장하지 않는다. 두 브랜치의 push `No one`·merge `Maintainer`·force push 비활성은 그대로 유지한다. 자격증명 교체 후에는 checkout뿐 아니라 실제 보호 브랜치의 `jenkinsci/branch` 상태 보고까지 확인한다.
+
 ## 6. 설치 후 확인
+
+### 운영자 인계 파일
+
+Jenkins 관리자 계정은 `jobis-admin`이다. 관리자 암호는 작업자 Windows의 `%LOCALAPPDATA%\Jobis-CICD\jenkins-admin.json`에, checkout·API 토큰은 같은 폴더의 `gitlab-ci-token.json`·`gitlab-status-token.json`에 보관한다. 해당 폴더·파일은 현재 사용자와 SYSTEM만 접근하도록 ACL을 제한한다. 문서에는 위치만 기록하며 실제 값·파일 내용을 Git·채팅·빌드 로그에 넣지 않는다.
+
+초기 설정용 raw secret 중복 사본·임시 helper는 작업 종료 시 제거하되, Jenkins가 암호화 저장한 Credentials·서버 런타임 환경 파일·agent secret은 정상 운영에 필요하므로 유지한다. 인계 파일을 다른 사람에게 전달할 때는 팀이 승인한 비밀 전달 수단을 사용하고, 토큰 만료 전에 교체·접근 검증을 수행한다.
 
 먼저 개발 환경에서 DB TLS 연결·마이그레이션·로그인/로그아웃·세션·공고 조회를 확인한다. 운영 환경은 별도 스키마와 볼륨으로 배포하고 동일 확인을 수행한다. Jenkins가 실제 checkout한 SHA와 배포 이미지 SHA를 대조한다.
 
