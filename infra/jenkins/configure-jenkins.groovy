@@ -28,11 +28,13 @@ def authorization = new GlobalMatrixAuthorizationStrategy()
 authorization.add(Jenkins.ADMINISTER, 'jobis-admin')
 j.setAuthorizationStrategy(authorization)
 def token = new JsonSlurper().parse(new File(j.rootDir, 'secrets/jobis-gitlab-bootstrap.json')).token
+// 보호 브랜치의 상태 보고는 merge 권한이 필요하여 API 전용 프로젝트 토큰을 분리한다.
+def apiToken = new JsonSlurper().parse(new File(j.rootDir, 'secrets/jobis-gitlab-api-bootstrap.json')).token
 def webhookSecret = new File(j.rootDir, 'secrets/jobis-webhook-token').text.trim()
 def store = SystemCredentialsProvider.getInstance().getStore()
 def domain = Domain.global()
 def credentials = [
-    new StringCredentialsImpl(CredentialsScope.GLOBAL, 'gitlab-api', 'Jobis GitLab project API token', Secret.fromString(token)),
+    new StringCredentialsImpl(CredentialsScope.GLOBAL, 'gitlab-api', 'Jobis GitLab protected branch status API token', Secret.fromString(apiToken)),
     new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, 'gitlab-checkout', 'Jobis GitLab checkout', 'oauth2', token),
     new StringCredentialsImpl(CredentialsScope.GLOBAL, 'gitlab-webhook', 'GitLab webhook shared secret', Secret.fromString(webhookSecret))
 ]

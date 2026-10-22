@@ -10,6 +10,7 @@ previous=$(readlink -f "$environment_dir/previous" || true)
 current=$(readlink -f "$environment_dir/current" || true)
 [[ -f "$previous/release.env" ]] || { printf '이전 배포 기록이 없습니다.\n' >&2; exit 1; }
 revision=$(basename "$previous")
+verify_release_images "$previous"
 printf '이미지만 복원합니다. 현재 DB와 이전 코드의 호환성을 먼저 확인해야 합니다.\n'
 if compose_release "$previous" up --detach --wait --wait-timeout 180 && check_release "$revision"; then
   activate_release "$previous" "$current"
@@ -17,7 +18,9 @@ if compose_release "$previous" up --detach --wait --wait-timeout 180 && check_re
 else
   printf '이전 이미지 검증 실패. 직전 상태 복원을 시도합니다.\n' >&2
   if [[ -f "$current/release.env" ]]; then
-    compose_release "$current" up --detach --wait --wait-timeout 180 || true
+    if verify_release_images "$current"; then
+      compose_release "$current" up --detach --wait --wait-timeout 180 || true
+    fi
   fi
   exit 1
 fi
