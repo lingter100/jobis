@@ -153,7 +153,8 @@ class Index:
 
     def rank_positions(self, query, mode="hybrid"):
         lexical = self.bm25(query) if mode in ("hybrid", "bm25") else []
-        semantic = self.vector(embed([query])[0]) if mode in ("hybrid", "vector") else []
+        # 새 수집 DB는 벡터 색인이 없다. 이때 조회만으로 모델을 다운로드하지 않고 키워드 결과를 제공한다.
+        semantic = self.vector(embed([query])[0]) if self.vec_rows and mode in ("hybrid", "vector") else []
         fused = defaultdict(float)
         for ranking, weight in ((lexical, WEIGHTS["bm25"]), (semantic, WEIGHTS["vector"])):
             for rank, i in enumerate(ranking):

@@ -1,0 +1,388 @@
+{
+  "status": "synthetic_contract_examples_not_model_outputs",
+  "case_count": 3,
+  "cases": [
+    {
+      "case_id": "synthetic-explicit",
+      "origin": "synthetic_contract_only",
+      "human_review_status": "not_human_gold",
+      "counts_as_real_data": false,
+      "request": {
+        "contract_version": "collection.v1",
+        "request_id": "synthetic-explicit",
+        "task": "collection.extract.v1",
+        "source_id": "synthetic-owned",
+        "posting_ref": "synthetic-explicit",
+        "position_ref": null,
+        "visibility": "public",
+        "snapshot": {
+          "snapshot_id": "synthetic-explicit-snapshot",
+          "content_sha256": "4db9a97904722bf1985090bdae55aa4bd876dddc820fc5b22bc2ff6e298516f9",
+          "normalizer_version": "synthetic-text-v1",
+          "observed_at": "2026-10-22T00:00:00+09:00",
+          "scope": "public_application_section",
+          "completeness": "complete",
+          "unread_reasons": []
+        },
+        "documents": [
+          {
+            "document_id": "d1",
+            "text": "지원 동기를 작성하세요.\n500자 이내\n공백 포함\n필수 항목입니다.",
+            "sha256": "ddf9ac73c656817152fcb41397c88c296713d76db9ecb01ce05112e37c352c27"
+          }
+        ],
+        "links": [],
+        "observed_attributes": [],
+        "requested_fields": [
+          "questions"
+        ],
+        "budget": {
+          "remaining_pages": 0,
+          "remaining_depth": 0,
+          "remaining_seconds": 30,
+          "max_total_tokens": 8192,
+          "max_output_tokens": 2048
+        },
+        "artifact_ref": "contract-example-only-no-model"
+      },
+      "expected_response": {
+        "contract_version": "collection.v1",
+        "request_id": "synthetic-explicit",
+        "task": "collection.extract.v1",
+        "snapshot_id": "synthetic-explicit-snapshot",
+        "input_content_sha256": "4db9a97904722bf1985090bdae55aa4bd876dddc820fc5b22bc2ff6e298516f9",
+        "artifact_ref": "contract-example-only-no-model",
+        "outcome": "ok",
+        "payload": {
+          "questions": {
+            "status": "complete",
+            "scope": "public_application_section",
+            "items": [
+              {
+                "item_ref": "question-1",
+                "order": 1,
+                "text": {
+                  "value": "지원 동기를 작성하세요.",
+                  "state": "known",
+                  "evidence_ids": [
+                    "e1"
+                  ]
+                },
+                "required": {
+                  "value": true,
+                  "state": "known",
+                  "evidence_ids": [
+                    "e4"
+                  ]
+                },
+                "min_length": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "max_length": {
+                  "value": 500,
+                  "state": "known",
+                  "evidence_ids": [
+                    "e2"
+                  ]
+                },
+                "length_unit": {
+                  "value": "characters",
+                  "state": "known",
+                  "evidence_ids": [
+                    "e2"
+                  ]
+                },
+                "count_spaces": {
+                  "value": true,
+                  "state": "known",
+                  "evidence_ids": [
+                    "e3"
+                  ]
+                },
+                "applies_to": []
+              }
+            ]
+          }
+        },
+        "evidence": [
+          {
+            "evidence_id": "e1",
+            "document_id": "d1",
+            "start": 0,
+            "end": 13,
+            "quote": "지원 동기를 작성하세요."
+          },
+          {
+            "evidence_id": "e2",
+            "document_id": "d1",
+            "start": 14,
+            "end": 21,
+            "quote": "500자 이내"
+          },
+          {
+            "evidence_id": "e3",
+            "document_id": "d1",
+            "start": 22,
+            "end": 27,
+            "quote": "공백 포함"
+          },
+          {
+            "evidence_id": "e4",
+            "document_id": "d1",
+            "start": 28,
+            "end": 37,
+            "quote": "필수 항목입니다."
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "case_id": "synthetic-not-stated",
+      "origin": "synthetic_contract_only",
+      "human_review_status": "not_human_gold",
+      "counts_as_real_data": false,
+      "request": {
+        "contract_version": "collection.v1",
+        "request_id": "synthetic-not-stated",
+        "task": "collection.extract.v1",
+        "source_id": "synthetic-owned",
+        "posting_ref": "synthetic-not-stated",
+        "position_ref": null,
+        "visibility": "public",
+        "snapshot": {
+          "snapshot_id": "synthetic-not-stated-snapshot",
+          "content_sha256": "b7f04cdeb99fd884871c065ee0d3b5faa448429c6d7002fd3f277a32697c7e54",
+          "normalizer_version": "synthetic-text-v1",
+          "observed_at": "2026-10-22T00:00:00+09:00",
+          "scope": "public_application_section",
+          "completeness": "complete",
+          "unread_reasons": []
+        },
+        "documents": [
+          {
+            "document_id": "d1",
+            "text": "채용 안내 🙂\n문제 해결 경험을 작성하세요.",
+            "sha256": "ed86841213d63eae5e08487be273d90b5a0f3b7280740327824ff7fbe10da15f"
+          }
+        ],
+        "links": [],
+        "observed_attributes": [],
+        "requested_fields": [
+          "questions"
+        ],
+        "budget": {
+          "remaining_pages": 0,
+          "remaining_depth": 0,
+          "remaining_seconds": 30,
+          "max_total_tokens": 8192,
+          "max_output_tokens": 2048
+        },
+        "artifact_ref": "contract-example-only-no-model"
+      },
+      "expected_response": {
+        "contract_version": "collection.v1",
+        "request_id": "synthetic-not-stated",
+        "task": "collection.extract.v1",
+        "snapshot_id": "synthetic-not-stated-snapshot",
+        "input_content_sha256": "b7f04cdeb99fd884871c065ee0d3b5faa448429c6d7002fd3f277a32697c7e54",
+        "artifact_ref": "contract-example-only-no-model",
+        "outcome": "ok",
+        "payload": {
+          "questions": {
+            "status": "complete",
+            "scope": "public_application_section",
+            "items": [
+              {
+                "item_ref": "question-1",
+                "order": 1,
+                "text": {
+                  "value": "문제 해결 경험을 작성하세요.",
+                  "state": "known",
+                  "evidence_ids": [
+                    "e1"
+                  ]
+                },
+                "required": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "min_length": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "max_length": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "length_unit": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "count_spaces": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "applies_to": []
+              }
+            ]
+          }
+        },
+        "evidence": [
+          {
+            "evidence_id": "e1",
+            "document_id": "d1",
+            "start": 8,
+            "end": 24,
+            "quote": "문제 해결 경험을 작성하세요."
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "case_id": "synthetic-conflicting",
+      "origin": "synthetic_contract_only",
+      "human_review_status": "not_human_gold",
+      "counts_as_real_data": false,
+      "request": {
+        "contract_version": "collection.v1",
+        "request_id": "synthetic-conflicting",
+        "task": "collection.extract.v1",
+        "source_id": "synthetic-owned",
+        "posting_ref": "synthetic-conflicting",
+        "position_ref": null,
+        "visibility": "public",
+        "snapshot": {
+          "snapshot_id": "synthetic-conflicting-snapshot",
+          "content_sha256": "1fa99d7bcf47b7fdf9a76318bd689c65ca1c2d2a99fbdc8e3c166030815814ba",
+          "normalizer_version": "synthetic-text-v1",
+          "observed_at": "2026-10-22T00:00:00+09:00",
+          "scope": "public_application_section",
+          "completeness": "complete",
+          "unread_reasons": []
+        },
+        "documents": [
+          {
+            "document_id": "d1",
+            "text": "협업 경험을 작성하세요.\n최대 500자\n최대 700자",
+            "sha256": "0d0bf5c8889c9eee9cfb0910406c95bf4d29520afb3f94c5e7ad36f6bfbb4db1"
+          }
+        ],
+        "links": [],
+        "observed_attributes": [],
+        "requested_fields": [
+          "questions"
+        ],
+        "budget": {
+          "remaining_pages": 0,
+          "remaining_depth": 0,
+          "remaining_seconds": 30,
+          "max_total_tokens": 8192,
+          "max_output_tokens": 2048
+        },
+        "artifact_ref": "contract-example-only-no-model"
+      },
+      "expected_response": {
+        "contract_version": "collection.v1",
+        "request_id": "synthetic-conflicting",
+        "task": "collection.extract.v1",
+        "snapshot_id": "synthetic-conflicting-snapshot",
+        "input_content_sha256": "1fa99d7bcf47b7fdf9a76318bd689c65ca1c2d2a99fbdc8e3c166030815814ba",
+        "artifact_ref": "contract-example-only-no-model",
+        "outcome": "needs_review",
+        "payload": {
+          "questions": {
+            "status": "complete",
+            "scope": "public_application_section",
+            "items": [
+              {
+                "item_ref": "question-1",
+                "order": 1,
+                "text": {
+                  "value": "협업 경험을 작성하세요.",
+                  "state": "known",
+                  "evidence_ids": [
+                    "e1"
+                  ]
+                },
+                "required": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "min_length": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "max_length": {
+                  "value": null,
+                  "state": "conflicting",
+                  "evidence_ids": [
+                    "e2",
+                    "e3"
+                  ]
+                },
+                "length_unit": {
+                  "value": "characters",
+                  "state": "known",
+                  "evidence_ids": [
+                    "e2",
+                    "e3"
+                  ]
+                },
+                "count_spaces": {
+                  "value": null,
+                  "state": "not_stated",
+                  "evidence_ids": []
+                },
+                "applies_to": []
+              }
+            ]
+          }
+        },
+        "evidence": [
+          {
+            "evidence_id": "e1",
+            "document_id": "d1",
+            "start": 0,
+            "end": 13,
+            "quote": "협업 경험을 작성하세요."
+          },
+          {
+            "evidence_id": "e2",
+            "document_id": "d1",
+            "start": 14,
+            "end": 21,
+            "quote": "최대 500자"
+          },
+          {
+            "evidence_id": "e3",
+            "document_id": "d1",
+            "start": 22,
+            "end": 29,
+            "quote": "최대 700자"
+          }
+        ],
+        "issues": [
+          {
+            "code": "SEMANTIC_CONFLICT",
+            "field": "questions.items[0].max_length",
+            "evidence_ids": [
+              "e2",
+              "e3"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

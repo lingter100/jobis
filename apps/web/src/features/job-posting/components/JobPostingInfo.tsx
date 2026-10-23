@@ -11,6 +11,10 @@ export function JobDescriptionContent({
   posting: JobPosting;
   loading?: boolean;
 }) {
+  const start = posting.tags?.includes("시작일 미표기")
+    ? "원문에 시작일 미표기"
+    : formatDateTime(posting.startAt);
+
   return (
     <>
       <h2 className="text-lg font-bold text-[#333]">상세 요강</h2>
@@ -18,8 +22,8 @@ export function JobDescriptionContent({
         <dt className="text-[#999]">접수기간</dt>
         <dd className="text-[#333]">
           {posting.isRolling
-            ? `${formatDateTime(posting.startAt)} ~ 채용 시 마감 (수시)`
-            : `${formatDateTime(posting.startAt)} ~ ${formatDateTime(posting.endAt)}`}
+            ? `${start} ~ 채용 시 마감 (수시)`
+            : `${start} ~ ${formatDateTime(posting.endAt)}`}
         </dd>
         <dt className="text-[#999]">모집직무</dt>
         <dd className="text-[#333]">

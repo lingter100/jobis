@@ -1,0 +1,81 @@
+{
+  "date": "2026-10-22",
+  "base_commit": "2414952b083f8f906b6076c11ee06264221273f8",
+  "branch": "feature/ai-collection-handoff",
+  "scope": "CPU integration and synthetic regression only",
+  "gpu_inference_executed": false,
+  "training_executed": false,
+  "hosted_teacher_calls": 0,
+  "real_dataset_built": false,
+  "gold_created": 0,
+  "push_mr_deploy": false,
+  "preserved_prior_source_files": [
+    "apps/web/src/features/job-posting/components/JobPostingInfo.tsx",
+    "apps/web/src/features/job-posting/components/JobPostingSummary.tsx",
+    "services/ai/app/main.py",
+    "services/ai/app/semantic.py",
+    "services/ai/evaluation/audit_source_inventory.py",
+    "services/ai/tests/test_rallit_content.py",
+    "services/ai/tests/test_semantic.py"
+  ],
+  "verified_merged_source_files": [
+    "apps/web/src/features/recruit-calendar/components/JobPostingDialog.tsx",
+    "services/ai/collector/details.py"
+  ],
+  "checked_markdown_files": 37,
+  "checked_local_links": 324,
+  "broken_local_links": [],
+  "unique_adr_numbers": 33,
+  "notebooks": [
+    {
+      "file": "services\\ai\\notebooks\\posting_extract\\01_build_dataset.ipynb",
+      "syntax": "pass",
+      "stored_outputs": 0
+    },
+    {
+      "file": "services\\ai\\notebooks\\posting_extract\\02_teacher_label.ipynb",
+      "syntax": "pass",
+      "stored_outputs": 0
+    }
+  ],
+  "synthetic_cli_build": {
+    "status": "candidate_not_frozen",
+    "actual": {
+      "eval": 150,
+      "dev": 75,
+      "pilot": 30,
+      "train": 175,
+      "heldout": 0
+    },
+    "shortfalls": {
+      "eval": 50,
+      "heldout": 50,
+      "dev": 0,
+      "pilot": 0,
+      "train": 3825
+    }
+  },
+  "synthetic_cli_dry_run": {
+    "mode": "dry_run_no_GPU",
+    "run_sha256": "e418d4f6a3b891ccd2c3201b2433302f630de50c87d27ed42c2085f2c0d4c3b7",
+    "total": 30,
+    "pending": 30,
+    "blocked": 30,
+    "eval_execution_disabled": false
+  },
+  "tests": {
+    "pytest": "37 passed",
+    "new_pipeline_regressions": 24,
+    "existing_collector_and_search": 13,
+    "ruff": "passed for new module and tests",
+    "typescript": "passed after refreshing route types for upstream route deletion"
+  },
+  "limitations": [
+    "real GPU runtime unverified",
+    "no real corpus counts or model-quality measurement",
+    "near-duplicate/alias grouping requires human audit",
+    "gold freeze/statistical evaluator remains planned",
+    "service collection.v1 adapter and publishing remain planned"
+  ],
+  "verification_environment": "FastAPI TestClient hung in sandbox; same 37 tests passed outside sandbox in 1.91s; one existing Starlette deprecation warning"
+}
