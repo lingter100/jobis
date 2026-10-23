@@ -1,0 +1,90 @@
+"""교사 모델 일괄 실행 (백그라운드용). 배치마다 저장하고, 다시 실행하면 끝난 공고는 건너뛴다.
+
+python run_teacher.py --manifest DIR/manifest_pilot.jsonl --out DIR/labels_v3_32b_pilot.jsonl --model PATH [--batch 32]
+GPU는 Device0만 보이는 환경(커널 runtime-env의 CUDA_VISIBLE_DEVICES)에서 실행한다.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from extract_v3 import MODEL_SCHEMA, PROMPT_VERSION, build_messages, known_ratio, postprocess  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--model", required=True, help="로컬 모델 경로 또는 허깅페이스 ID (캐시에 있어야 함)")
+    ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--exclude", type=Path, help="학습에서 뺄 공고 id 목록 jsonl ({\"id\": ...})")
+    ap.add_argument("--max-model-len", type=int, default=49152)
+    ap.add_argument("--max-tokens", type=int, default=6144)
+    ap.add_argument("--gpu-mem", type=float, default=0.85)
+    a = ap.parse_args()
+
+    # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다
+    items = [json.loads(line) for line in a.manifest.read_text(encoding="utf-8").split("\n") if line.strip()]
+    if a.exclude:
+        banned = {json.loads(line)["id"] for line in a.exclude.read_text(encoding="utf-8").split("\n") if line.strip()}
+        items = [it for it in items if it["id"] not in banned]
+    done = set()
+    if a.out.exists():
+        for line in a.out.read_text(encoding="utf-8").split("\n"):
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # 중간에 끊긴 마지막 줄은 다시 처리
+            if r.get("prompt_version") == PROMPT_VERSION and r.get("model") == a.model:
+                done.add(r["id"])
+    todo = [it for it in items if it["id"] not in done][: a.limit]
+    print(f"[teacher] 전체 {len(items)}, 완료 {len(done)}, 이번 {len(todo)}", flush=True)
+    if not todo:
+        return
+
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    import torch
+    from vllm import LLM, SamplingParams
+    from vllm.sampling_params import StructuredOutputsParams
+
+    assert torch.cuda.device_count() == 1, "Device0 하나만 보여야 한다 (CUDA_VISIBLE_DEVICES 확인)"
+    tile_root = a.manifest.parent
+    llm = LLM(model=a.model, max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
+              limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=0)
+    sampling = {"temperature": 0.0, "max_tokens": a.max_tokens}
+    params = SamplingParams(**sampling, structured_outputs=StructuredOutputsParams(json=MODEL_SCHEMA))
+
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    with a.out.open("a", encoding="utf-8") as f:
+        for s in range(0, len(todo), a.batch):
+            batch = todo[s:s + a.batch]
+            t0 = time.time()
+            outs = llm.chat([build_messages(it, tile_root) for it in batch], params, use_tqdm=False)
+            sec = (time.time() - t0) / len(batch)
+            for it, out in zip(batch, outs):
+                o = out.outputs[0]
+                rec = {"id": it["id"], "split": it.get("split"), "model": a.model, "prompt_version": PROMPT_VERSION,
+                       "sampling": sampling, "finish_reason": o.finish_reason, "raw": o.text,
+                       "prompt_tokens": len(out.prompt_token_ids or []), "output_tokens": len(o.token_ids),
+                       "sec_per_item": round(sec, 2), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                try:
+                    if o.finish_reason != "stop":
+                        raise ValueError(f"incomplete_generation:{o.finish_reason}")
+                    rec["label"], rec["stats"] = postprocess(o.text, it)
+                    rec["known_ratio"] = round(known_ratio(rec["label"]), 3)
+                    rec["status"], rec["error"] = "ok", None
+                except Exception as e:  # noqa: BLE001 -- 실패도 원문과 함께 남긴다
+                    rec["label"], rec["status"], rec["error"] = None, "failed", f"{type(e).__name__}: {str(e)[:500]}"
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+            print(f"[teacher] {s + len(batch)}/{len(todo)} {sec:.1f}s/건", flush=True)
+    print("[teacher] DONE", flush=True)
+
+
+if __name__ == "__main__":
+    main()
