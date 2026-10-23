@@ -74,3 +74,13 @@ known 값·0·false를 보존하고, 문항의 누락된 required/min_length/app
 `python -m app.ai.acceptance_cli --assessment <채점표.json> --policy evaluation/collection/policy.json --report <새보고서.json>`으로 외부에서 채점한 문서별 결과를 집계·대조한다. 모델 답을 채점하거나 GPU를 실행하지 않는다. 배정된 전체 문서를 분모로 유지하고 출처/유형별 오류, 요청별 지연과 처리량, GPU 메모리 측정 종류를 구분한다.
 
 현재 정책은 제안이며 운영 SLO 미정이다. 결과가 높아도 모델 채택·게시·학습을 승인하지 않는다. 입력 형식·분모·종료 코드·남은 실제 수용 조건은 [평가 소비 계약](../../../../docs/contracts/ai-acceptance.md)을 따른다. [합성 예제](../../tests/fixtures/ai/acceptance.synthetic.json)는 실제 품질 자료가 아니다.
+
+## 작성 전 실제 양식 사전검사 (124번)
+
+`from app.ai.form_preflight import assess_form`으로 불러와 `assess_form(request, context, now=aware_datetime)`을 호출한다. 입력 타입은 `form_contract.FormRequest/FormContext`다. [합성 fixture](../../tests/ai/form_fixtures.py)의 `case()`는 최소 호출 예제이며 실제 관찰·권한 증거로 사용하지 않는다.
+
+현재 실제 폼의 공고/직무/분기·소유·revision/해시·문서/인용 구간을 대조하고, 문항의 의미 검수·필수/분량/첨부 제약을 소비한다. context는 인증·현재 저장소 조회·관찰 의미 검수를 마친 서버만 공급한다. caller의 `verified_field_refs`는 해당 양식 해시에 결합된 필드 전체 의미 검수이며 모델의 verified를 복사하는 칸이 아니다.
+
+`eligible_question_refs`와 `form_ready_for_drafting`을 구분한다. 부분 확인에서는 확인 문항 참조를 반환해도 전체 준비 완료가 아니다. 본문의 빈 문항·로그인 필요·범위 미확인을 실제 폼 문항 없음으로 승격하지 않는다. 바뀐 revision/해시의 초안은 `needs_reconfirmation`이며 기존 답변을 삭제하거나 자동 매칭하지 않는다. 생성·학습·제출 권한은 항상 false다.
+
+`services/ai`에서 `python -m pytest tests/ai/test_form_contract.py tests/ai/test_form_preflight.py -q`로 합성 CPU 회귀를 실행한다. 구현/미구현 경계와 상태는 [양식 소비 계약](../../../../docs/contracts/ai-form.md)과 [ADR-0043](../../../../docs/adr/0043-form-preflight-boundary.md)을 따른다. 수집기·모델·runner·중앙 API·실제 사이트 관찰을 구현한 것이 아니다.
