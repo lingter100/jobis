@@ -57,3 +57,4 @@
 | [0041](0041-unbound-handoff-review.md) | 원장 없는 인계 자료의 검수 전용 경로 분리 | 제안 |
 | [0042](0042-explicit-condition-recommendation.md) | 명시 조건 추천의 CPU 소비와 서비스 인증 경계 분리 | 제안 |
 | [0043](0043-form-preflight-boundary.md) | 실제 양식 관찰의 CPU 사전검사와 초안 재확인 경계 | 제안 |
+| [0044](0044-field-mapping-review-boundary.md) | 지원 필드 매핑의 자료 권한과 검토 제안 경계 | 제안 |
