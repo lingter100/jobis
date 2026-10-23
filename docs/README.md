@@ -18,6 +18,7 @@
 | [프로젝트 README](../README.md) | 전체 소개, 역할 분담, 저장소 링크 |
 | [conventions/](conventions/) | Git 워크플로, 커밋 컨벤션, 코드 스타일 |
 | [adr/](adr/README.md) | 기술 결정 기록 (Architecture Decision Record) |
+| [records/](records/README.md) | 트러블슈팅(TS)·실험(EXP) 기록. 규칙은 [기록 규칙](conventions/engineering-records.md) |
 
 ## 현재 개발 기준
 
