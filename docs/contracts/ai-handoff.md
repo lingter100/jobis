@@ -165,3 +165,17 @@ python -m app.ai.handoff_cli --bundle <인계폴더> --requests <별도원장.js
 기록 코드 `40b08d6`의 collector/db.py는 timezone 없는 지역 시각을 쓰고, details.py는 캡처 파일 저장 후 captured_at을 기록한다. 이 코드 경로는 대조했지만 수집 PC의 역사적 원자료를 직접 읽은 것은 아니다. 원문 HTML의 fetched_at과 이미지 captured_at은 별개 관찰 시각이며, 이번 표본에서도 값이 다르다. 이미지 시각 하나로 텍스트까지 포함한 snapshot 전체 관찰 시각을 채우지 않는다.
 
 따라서 [ADR-0041](../adr/0041-unbound-handoff-review.md)의 unbound 계약을 유지한다. snapshot.observed_at/request_id/run_id/receipt는 null, 분류는 needs_review 6건·failed 2건 그대로다. 보충 자료를 이용해 기존 runtime·snapshot·manifest를 덮어쓰지 않는다. 단순 사실 보충으로 기존 결정이 바뀌지 않아 새 ADR은 만들지 않는다.
+
+### 향후 실행 기록 제안과 기존 소비 계약의 차이
+
+보충 문서 3장은 생산자의 개선 **제안**이며 실행기 구현·양쪽 합의 완료가 아니다. [ADR-0039](../adr/0039-v3-handoff-preflight.md)와 현재 [intake_contract](../../services/ai/app/ai/intake_contract.py)의 해시 정의를 변경하지 않는다. 실행별 파일 분리·실패 보존·실제 messages와 엔진 설정 기록 방향은 유용하지만 다음 차이를 맞춘 후 별도 승인된 실행에 적용한다.
+
+| 생산자 제안 | 현재 소비 계약 | 담당자와 맞출 내용 |
+| --- | --- | --- |
+| input_sha256 = 실제 messages의 canonical 해시 | input_sha256(request)는 source_id/posting_ref/position_ref/snapshot_id/content_sha256/normalizer_version/observed_at/images/visibility 객체의 canonical 해시 | 두 해시는 서로 대입할 수 없음. messages 해시는 별도 이름(예: messages_sha256)으로 실행 artifact에 보존하는 방안을 협의. Receipt에 미합의 필드를 임의 추가하지 않음 |
+| nullable request_ref·item_id | Receipt는 request_id/run_id와 Artifact 객체가 필수, 일반 인계도 실제 요청 원장 필요 | 중앙 발급/외부 ID 대응 확정 후 명시 변환. 원장 없는 과거 8건은 unbound 유지. request_ref를 중앙 ID로 자동 간주하지 않음 |
+| raw_sha256·label_sha256 | raw는 공백·줄바꿈 그대로 UTF-8 해시, label은 전체 canonical JSON 해시 | 메시지 안 문자열·JSON 파일 전체 바이트의 해시와 구분. label=null인 실패를 성공 receipt로 만들지 않고 실패 행을 보존. 향후 실패 실행 증거의 형식은 별도 합의 |
+| 모델 revision·설정 로그·환경 파일 | Artifact는 schema/prompt/model ID, code/model revision, prompt/schema/config 해시를 함께 대조 | run manifest의 파일·값과 기존 Artifact/FileRef의 명시 대응 필요. 같은 설정의 다른 실행 로그로 누락 값을 채우지 않음 |
+| 개별 요청 메트릭과 묶음 평균 분리 | 현재 sec_per_item은 생산자 배치 평균으로만 보존 | 새 단건 메트릭이 기록되기 전 p50/p95나 사용자 응답 지연을 계산하지 않음 |
+
+소비 검증을 통과시키려고 위 해시를 결과 인계 시점에 새로 맞추는 것은 실행 증거가 아니다. 합의한 입력·messages·artifact 대응은 **실행 당시** 기록해야 한다. 실제 input_sha256 정의는 위 함수가 단일 기준이고 canonical 직렬화는 3장을 따른다. 현재 129번의 다음 선행 조건은 윤선민의 중앙 ID·요청 원장·인증·저장 계약이며, 해당 합의 전 생산자 코드를 소비자 쪽에서 변경하지 않는다.
