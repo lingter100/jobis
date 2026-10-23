@@ -1,6 +1,7 @@
 package com.jobis.api.community.service;
 
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.repository.CommunityPostLikeRepository;
 import com.jobis.api.community.repository.CommunityPostRepository;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
 import com.jobis.api.community.service.CommunityViews.PopularPost;
@@ -9,6 +10,9 @@ import com.jobis.api.community.service.CommunityViews.PostSummary;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,10 +32,15 @@ public class CommunityFeedService {
   static final Duration POPULAR_WINDOW = Duration.ofHours(48);
 
   private final CommunityPostRepository postRepository;
+  private final CommunityPostLikeRepository likeRepository;
   private final Clock clock;
 
-  public CommunityFeedService(CommunityPostRepository postRepository, Clock clock) {
+  public CommunityFeedService(
+      CommunityPostRepository postRepository,
+      CommunityPostLikeRepository likeRepository,
+      Clock clock) {
     this.postRepository = postRepository;
+    this.likeRepository = likeRepository;
     this.clock = clock;
   }
 
@@ -42,8 +51,11 @@ public class CommunityFeedService {
             ? PageRequest.of(0, GUEST_PREVIEW_SIZE, sort.toSort())
             : PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sort.toSort());
     Slice<CommunityPost> slice = postRepository.findFeed(viewerId, pageable);
+    Set<Long> liked = likedPostIds(viewerId, slice.getContent());
     return new FeedPage(
-        slice.getContent().stream().map(PostSummary::of).toList(),
+        slice.getContent().stream()
+            .map(post -> PostSummary.of(post, liked.contains(post.getId())))
+            .toList(),
         slice.getNumber(),
         slice.getSize(),
         !limited && slice.hasNext(),
@@ -57,5 +69,13 @@ public class CommunityFeedService {
         postRepository.findPopular(viewerId, since, Limit.of(POPULAR_SIZE)).stream()
             .map(PopularPost::of)
             .toList());
+  }
+
+  private Set<Long> likedPostIds(Long viewerId, List<CommunityPost> posts) {
+    if (viewerId == null || posts.isEmpty()) {
+      return Set.of();
+    }
+    List<Long> postIds = posts.stream().map(CommunityPost::getId).toList();
+    return new HashSet<>(likeRepository.findLikedPostIds(viewerId, postIds));
   }
 }

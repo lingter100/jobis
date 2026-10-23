@@ -1,5 +1,6 @@
 package com.jobis.api.community.service;
 
+import com.jobis.api.community.domain.CommunityComment;
 import com.jobis.api.community.domain.CommunityPost;
 import com.jobis.api.community.domain.PostType;
 import java.time.Instant;
@@ -17,6 +18,10 @@ public final class CommunityViews {
     static Author of(CommunityPost post) {
       return new Author(post.getAuthor().getId(), post.getAuthor().getNickname());
     }
+
+    static Author of(CommunityComment comment) {
+      return new Author(comment.getAuthor().getId(), comment.getAuthor().getNickname());
+    }
   }
 
   public record PostSummary(
@@ -28,9 +33,10 @@ public final class CommunityViews {
       int likeCount,
       int commentCount,
       int viewCount,
-      Instant createdAt) {
+      Instant createdAt,
+      boolean likedByMe) {
 
-    static PostSummary of(CommunityPost post) {
+    static PostSummary of(CommunityPost post, boolean likedByMe) {
       return new PostSummary(
           post.getId(),
           post.getType(),
@@ -40,7 +46,8 @@ public final class CommunityViews {
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount(),
-          post.getCreatedAt());
+          post.getCreatedAt(),
+          likedByMe);
     }
   }
 
@@ -70,6 +77,55 @@ public final class CommunityViews {
   }
 
   public record PopularPosts(List<PopularPost> items) {}
+
+  /** 글 상세. poll은 투표 글일 때만 있다. */
+  public record PostDetail(
+      Long id,
+      PostType type,
+      String title,
+      String body,
+      Author author,
+      int likeCount,
+      int commentCount,
+      int viewCount,
+      Instant createdAt,
+      boolean likedByMe,
+      PollView poll) {
+
+    static PostDetail of(CommunityPost post, boolean likedByMe, PollView poll) {
+      return new PostDetail(
+          post.getId(),
+          post.getType(),
+          post.getTitle(),
+          post.getBody(),
+          Author.of(post),
+          post.getLikeCount(),
+          post.getCommentCount(),
+          post.getViewCount(),
+          post.getCreatedAt(),
+          likedByMe,
+          poll);
+    }
+  }
+
+  /**
+   * 투표 현황. 결과(voteCount, totalVotes)는 투표한 사용자에게만 채우고, 투표 전에는 null이다(요구사항 5.14.1절).
+   */
+  public record PollView(List<PollOptionView> options, Long myOptionId, Long totalVotes) {}
+
+  public record PollOptionView(Long id, String label, Long voteCount) {}
+
+  public record CommentView(Long id, String body, Author author, Instant createdAt) {
+
+    static CommentView of(CommunityComment comment) {
+      return new CommentView(
+          comment.getId(), comment.getBody(), Author.of(comment), comment.getCreatedAt());
+    }
+  }
+
+  public record CommentPage(List<CommentView> items, int page, int size, boolean hasNext) {}
+
+  public record LikeState(boolean liked, int likeCount) {}
 
   /** 이모지 등 서로게이트 쌍이 잘리지 않도록 코드 포인트 단위로 자른다. */
   static String preview(String body) {

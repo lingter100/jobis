@@ -27,6 +27,10 @@ public class CommunityException extends RuntimeException {
         HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "입력값을 확인해 주세요.", Map.of(field, message));
   }
 
+  public static CommunityException postNotFound() {
+    return new CommunityException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없습니다.");
+  }
+
   public HttpStatus getStatus() {
     return status;
   }

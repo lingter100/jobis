@@ -6,11 +6,13 @@ import com.jobis.api.community.service.CommunityPostService;
 import com.jobis.api.community.service.CommunityPostSort;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
 import com.jobis.api.community.service.CommunityViews.PopularPosts;
+import com.jobis.api.community.service.CommunityViews.PostDetail;
 import jakarta.validation.Valid;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,6 +46,13 @@ public class CommunityPostController {
   @GetMapping("/popular")
   PopularPosts popular(@AuthenticationPrincipal AuthenticatedMember member) {
     return feedService.getPopular(viewerId(member));
+  }
+
+  /** 로그인 필요. 조회 수가 1 오른다. */
+  @GetMapping("/{postId}")
+  PostDetail detail(
+      @AuthenticationPrincipal AuthenticatedMember member, @PathVariable Long postId) {
+    return postService.getDetail(postId, member.id());
   }
 
   /** 로그인 필요. 작성자는 세션의 회원으로 기록한다. */

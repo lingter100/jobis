@@ -3,10 +3,12 @@ package com.jobis.api.community.repository;
 import com.jobis.api.community.domain.CommunityPost;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -31,4 +33,27 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
           + " order by (p.likeCount * 3 + p.commentCount * 2 + p.viewCount) desc, p.id desc")
   List<CommunityPost> findPopular(
       @Param("viewerId") Long viewerId, @Param("since") Instant since, Limit limit);
+
+  @Query(
+      "select p from CommunityPost p join fetch p.author"
+          + " where p.id = :id and p.hiddenAt is null")
+  Optional<CommunityPost> findVisibleById(@Param("id") Long id);
+
+  /** 집계 수는 동시 요청에도 값이 유실되지 않도록 DB에서 직접 더한다. */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      "update CommunityPost p set p.viewCount = p.viewCount + 1"
+          + " where p.id = :id and p.hiddenAt is null")
+  int incrementViewCount(@Param("id") Long id);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("update CommunityPost p set p.commentCount = p.commentCount + 1 where p.id = :id")
+  int incrementCommentCount(@Param("id") Long id);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("update CommunityPost p set p.likeCount = p.likeCount + :delta where p.id = :id")
+  int addLikeCount(@Param("id") Long id, @Param("delta") int delta);
+
+  @Query("select p.likeCount from CommunityPost p where p.id = :id")
+  int findLikeCount(@Param("id") Long id);
 }

@@ -4,10 +4,14 @@ import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.community.domain.CommunityPollOption;
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.domain.PostMemberId;
 import com.jobis.api.community.domain.PostType;
 import com.jobis.api.community.exception.CommunityException;
 import com.jobis.api.community.repository.CommunityPollOptionRepository;
+import com.jobis.api.community.repository.CommunityPostLikeRepository;
 import com.jobis.api.community.repository.CommunityPostRepository;
+import com.jobis.api.community.service.CommunityViews.PollView;
+import com.jobis.api.community.service.CommunityViews.PostDetail;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
@@ -15,7 +19,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 글·투표 작성. 작성 후 수정·삭제 기능은 제공하지 않는다(요구사항 5.14.1절). */
+/** 글·투표 작성과 상세 조회. 작성 후 수정·삭제 기능은 제공하지 않는다(요구사항 5.14.1절). */
 @Service
 public class CommunityPostService {
 
@@ -24,18 +28,37 @@ public class CommunityPostService {
 
   private final CommunityPostRepository postRepository;
   private final CommunityPollOptionRepository pollOptionRepository;
+  private final CommunityPostLikeRepository likeRepository;
+  private final CommunityPollService pollService;
   private final MemberRepository memberRepository;
   private final Clock clock;
 
   public CommunityPostService(
       CommunityPostRepository postRepository,
       CommunityPollOptionRepository pollOptionRepository,
+      CommunityPostLikeRepository likeRepository,
+      CommunityPollService pollService,
       MemberRepository memberRepository,
       Clock clock) {
     this.postRepository = postRepository;
     this.pollOptionRepository = pollOptionRepository;
+    this.likeRepository = likeRepository;
+    this.pollService = pollService;
     this.memberRepository = memberRepository;
     this.clock = clock;
+  }
+
+  /** 상세 조회마다 조회 수를 1 올린다(요구사항 5.14.1절). 숨긴 글이나 없는 글은 404다. */
+  @Transactional
+  public PostDetail getDetail(Long postId, Long viewerId) {
+    if (postRepository.incrementViewCount(postId) == 0) {
+      throw CommunityException.postNotFound();
+    }
+    CommunityPost post =
+        postRepository.findVisibleById(postId).orElseThrow(CommunityException::postNotFound);
+    boolean likedByMe = likeRepository.existsById(new PostMemberId(postId, viewerId));
+    PollView poll = post.getType() == PostType.POLL ? pollService.view(postId, viewerId) : null;
+    return PostDetail.of(post, likedByMe, poll);
   }
 
   /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. */
