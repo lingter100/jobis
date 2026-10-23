@@ -53,3 +53,4 @@
 | [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (중복 제외는 사용자 지시) |
 | [0038](0038-v3-cpu-intake-provenance.md) | v3 결과의 CPU 검증과 실행 근거 분리 | 제안 |
 | [0039](0039-v3-handoff-preflight.md) | v3 인계 자료의 CPU 검수와 저장 경계 분리 | 제안 |
+| [0040](0040-service-quality-acceptance.md) | 서비스 품질 판정과 모델 채점 실행 분리 | 제안 |
