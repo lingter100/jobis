@@ -12,12 +12,12 @@
 | [TS-0002](troubleshooting/0002-capture-empty-exception-crash.md) | 빈 예외 메시지 하나로 공고 캡처 수집 전체가 멈춤 | ai | 완료 |
 | [TS-0003](troubleshooting/0003-jsonl-splitlines-u2028.md) | JSONL을 splitlines()로 읽으면 본문 속 U+2028에서 줄이 끊김 | ai | 완료 |
 | [TS-0004](troubleshooting/0004-vllm-ninja-path-background.md) | 백그라운드로 띄운 vLLM이 컴파일 단계에서 ninja를 못 찾음 | ai | 완료 |
-| [TS-0005](troubleshooting/0005-structured-output-whitespace-loop.md) | 구조화 출력에서 모델이 공백 반복에 빠져 출력 한도를 다 씀 | ai | 진행 중 |
+| [TS-0005](troubleshooting/0005-structured-output-whitespace-loop.md) | 구조화 출력에서 모델이 탭·줄바꿈 반복에 빠져 출력 한도를 다 씀 | ai | 완료 |
 
 ## 실험
 
 | 번호 | 제목 | 영역 | 상태 |
 | --- | --- | --- | --- |
 | [EXP-0001](experiments/0001-teacher-format-v2-vs-v3.md) | 교사 모델 출력 형식 v2와 v3의 검증 통과율 비교 | ai | 완료 |
-| [EXP-0002](experiments/0002-disable-whitespace-structured-output.md) | 구조화 출력에서 공백 금지가 실패율·처리 속도에 주는 효과 | ai | 진행 중 |
+| [EXP-0002](experiments/0002-disable-whitespace-structured-output.md) | 구조화 출력의 탭·줄바꿈 반복 실패를 막는 방법 비교 | ai | 완료 |
 | [EXP-0003](experiments/0003-posting-extract-distillation-size.md) | 공고 분석 증류: 정확도를 지키며 모델을 얼마나 줄일 수 있는가 | ai | 계획 |
