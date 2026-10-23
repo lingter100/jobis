@@ -17,6 +17,8 @@ FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen
 COPY modeling ./modeling
 COPY tests ./tests
+# 서비스 수용 회귀가 실제 저장소 정책을 대조한다. 보고서·원문은 포함하지 않는다.
+COPY evaluation/collection/policy.json ./evaluation/collection/policy.json
 RUN pytest -q
 
 FROM base AS runtime
