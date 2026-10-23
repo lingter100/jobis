@@ -83,17 +83,56 @@ class HandoffManifest(Strict):
         return self
 
 
+class UnboundSample(Sample):
+    sample_id: Identifier
+    request_id: None
+    receipt: None
+
+
+class UnboundManifest(HandoffManifest):
+    """실행 원장이 없는 보존 자료. 서비스 요청으로 해석하지 않는 명시적 확장."""
+
+    binding: Literal["unbound"]
+    run_id: None
+    samples: Annotated[list[UnboundSample], Field(min_length=1, max_length=100)]
+
+    @model_validator(mode="after")
+    def unique_requests(self):
+        ids = [sample.sample_id for sample in self.samples]
+        if len(ids) != len(set(ids)):
+            raise ValueError("표본 ID 중복")
+        for sample in self.samples:
+            ids = [image.image_id for image in sample.images]
+            if len(ids) != len(set(ids)):
+                raise ValueError("이미지 ID 중복")
+        return self
+
+
+class UnboundSnapshot(Snapshot):
+    snapshot_id: None
+    normalizer_version: Identifier | None
+    observed_at: None
+    scope: Literal["posting"]
+    completeness: Literal["unknown"]
+
+    @field_validator("observed_at")
+    @classmethod
+    def timezone_required(cls, value):
+        return value
+
+
 @dataclass(frozen=True)
 class LoadedSample:
-    request_id: str
+    request_id: str | None
     snapshot: dict
     record: dict
     receipt: dict | None
+    sample_id: str | None = None
 
 
 @dataclass(frozen=True)
 class LoadedBundle:
-    manifest: HandoffManifest
+    manifest: HandoffManifest | UnboundManifest
     manifest_sha256: str
     samples: list[LoadedSample]
     issues: list[dict]
@@ -156,7 +195,7 @@ class _Files:
         return json_object(self.read(ref, context, json_file=True), context)
 
 
-def load_bundle(directory: Path) -> LoadedBundle:
+def load_bundle(directory: Path, *, allow_unbound=False) -> LoadedBundle:
     """manifest에 명시된 자료만 읽는다. 모델 코드·노트북·가중치를 가져오거나 실행하지 않는다."""
     try:
         files = _Files(directory)
@@ -164,7 +203,11 @@ def load_bundle(directory: Path) -> LoadedBundle:
         if manifest_path.is_symlink():
             raise BundleError("UNSAFE_PATH", "manifest")
         encoded = read_bounded(manifest_path, MAX_MANIFEST_BYTES, "manifest")
-        manifest = HandoffManifest.model_validate(json_object(encoded, "manifest"))
+        value = json_object(encoded, "manifest")
+        unbound = value.get("binding") == "unbound"
+        if unbound and not allow_unbound:
+            raise BundleError("UNBOUND_REVIEW_REQUIRED", "manifest.binding")
+        manifest = (UnboundManifest if unbound else HandoffManifest).model_validate(value)
         issues = []
         for role in ("prompt", "schema", "sampling", "runtime_notes"):
             ref = getattr(manifest.artifact_files, "schema_file" if role == "schema" else role)
@@ -188,7 +231,8 @@ def load_bundle(directory: Path) -> LoadedBundle:
         samples = []
         for i, sample in enumerate(manifest.samples):
             context = f"samples[{i}]"
-            snapshot = Snapshot.model_validate(files.object(sample.snapshot, context + ".snapshot"))
+            snapshot_type = UnboundSnapshot if unbound else Snapshot
+            snapshot = snapshot_type.model_validate(files.object(sample.snapshot, context + ".snapshot"))
             images = {image.image_id: image.sha256 for image in snapshot.images}
             provided = {image.image_id: image.file.sha256 for image in sample.images}
             if images != provided:
@@ -201,6 +245,7 @@ def load_bundle(directory: Path) -> LoadedBundle:
                     snapshot=snapshot.model_dump(),
                     record=files.object(sample.record, context + ".record"),
                     receipt=files.object(sample.receipt, context + ".receipt") if sample.receipt is not None else None,
+                    sample_id=sample.sample_id if unbound else None,
                 )
             )
         return LoadedBundle(manifest, hashlib.sha256(encoded).hexdigest(), samples, issues)

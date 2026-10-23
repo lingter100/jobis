@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .handoff_bundle import BundleError, LoadedBundle
+from .handoff_bundle import BundleError, LoadedBundle, UnboundManifest
 from .intake_contract import IntakeRequest, Strict, canonical_sha256
 from .posting_intake import adapt_v3
 
@@ -31,6 +31,8 @@ def _block(result, code, path, *, failed=False):
 
 def review_bundle(bundle: LoadedBundle, registry: RequestRegistry, *, allow_synthetic=False, now=None) -> dict:
     """진행 상태는 bundle의 자기 신고가 아니라 신뢰한 호출자의 registry에서 얻는다."""
+    if isinstance(bundle.manifest, UnboundManifest):
+        raise BundleError("UNBOUND_REVIEW_REQUIRED", "manifest.binding")
     if bundle.manifest.data_kind == "synthetic" and not allow_synthetic:
         raise BundleError("SYNTHETIC_NOT_ALLOWED", "manifest.data_kind")
     moment = now or datetime.now(UTC)
