@@ -19,6 +19,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app import images, semantic
+from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from collector import details
 from collector.config import DB_PATH
@@ -34,6 +35,7 @@ async def _lifespan(_app):
 
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
+app.include_router(companies_router)
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]

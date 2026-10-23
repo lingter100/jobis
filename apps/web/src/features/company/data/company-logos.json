@@ -1,0 +1,491 @@
+{
+  "1301110006246": {
+    "name": "삼성전자",
+    "src": "/companies/samsung.svg",
+    "sourceUrl": "https://www.samsung-dxrecruit.com/resources/images/icon/brandLogo.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110085450": {
+    "name": "현대자동차",
+    "src": "/companies/hyundai.png",
+    "sourceUrl": "https://www.hyundai.com/static/images/common/favicon/apple-touch-icon.png",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101111707178": {
+    "name": "네이버",
+    "src": "/companies/naver.svg",
+    "sourceUrl": "https://www.navercorp.com/img/common/logo.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101111129497": {
+    "name": "카카오",
+    "src": "/companies/kakao.ico",
+    "sourceUrl": "https://www.kakaocorp.com/page/favicon.ico",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101112487050": {
+    "name": "LG전자",
+    "src": "/companies/lg-electronics.webp",
+    "sourceUrl": "https://www.lge.co.kr/kr/images/nextjs/lg_logo_213x56.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110037998": {
+    "name": "기아",
+    "src": "/companies/kia.ico",
+    "sourceUrl": "https://www.kia.com/content/dam/kwp/kr/ko/common/favicon.ico",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110744593": {
+    "name": "포스코",
+    "src": "/companies/posco.png",
+    "sourceUrl": "https://www.posco.co.kr/docs/kor7/jsp/resources/file/company/POSCO_CI-PNG.zip",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110023393": {
+    "name": "우리은행",
+    "src": "/companies/woori.ico",
+    "sourceUrl": "https://www.wooribank.com/favicon.ico",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1942110000943": {
+    "name": "두산에너빌리티",
+    "src": "/companies/doosan.png",
+    "sourceUrl": "https://www.doosanenerbility.com/images/common/logo-blue.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101111468754": {
+    "name": "KT",
+    "src": "/companies/kt.svg",
+    "sourceUrl": "https://recruit.kt.com/resource/images/common/life_logo_kt.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1344110001387": {
+    "name": "SK하이닉스",
+    "src": "/companies/skhynix.png",
+    "sourceUrl": "https://mis-prod-koce-skhynixhomepage-cdn-01-ep.azureedge.net/img/common/img_logo.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1341110002258": {
+    "name": "오뚜기",
+    "src": "/companies/otoki.svg",
+    "sourceUrl": "https://www.otoki.com/images/common/logo.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110215536": {
+    "name": "현대모비스",
+    "src": "/companies/mobis.png",
+    "sourceUrl": "https://www.mobis.com/resources/img/renew/common/logo.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110108484": {
+    "name": "대한항공",
+    "src": "/companies/koreanair.png",
+    "sourceUrl": "https://infra1-static.recruiter.co.kr/builder/2025/04/02/975d97cd-a237-47b5-a358-fcd9cceea7ba.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110192180": {
+    "name": "LG이노텍",
+    "src": "/companies/lginnotek.png",
+    "sourceUrl": "https://www.lginnotek.com/resources/img/img-logo-en-gr@3x.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101112207995": {
+    "name": "LG화학",
+    "src": "/companies/lgchem.png",
+    "sourceUrl": "https://www.lgchem.com/asset/images/en/default/logo_en.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110002975": {
+    "name": "삼성물산",
+    "src": "/companies/samsungcnt.svg",
+    "sourceUrl": "https://www.samsungcnt.com/assets/img/common/logo.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110007909": {
+    "name": "현대건설",
+    "src": "/companies/hdec.svg",
+    "sourceUrl": "https://www1.hdec.kr/common/img/logo.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101113471036": {
+    "name": "아모레퍼시픽",
+    "src": "/companies/amore-dark.png",
+    "sourceUrl": "https://www.apgroup.com/int/ko/resource/images/a/amorepacific_s.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101113748253": {
+    "name": "CJ제일제당",
+    "src": "/companies/cj-color.png",
+    "sourceUrl": "https://www.cj.co.kr/resources/img/common/top_logo_light.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110012809": {
+    "name": "신한은행",
+    "src": "/companies/shinhan.png",
+    "sourceUrl": "https://infra1-static.recruiter.co.kr/builder/2024/09/02/45bac261-1cab-4cd3-b932-1caed6193ee3.png",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110015655": {
+    "name": "KB국민은행",
+    "src": "/companies/kb.jpg",
+    "sourceUrl": "https://rmkcdn.successfactors.com/9623b0db/ba96ac0d-0bfb-4aa6-9d78-1.jpg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110398556": {
+    "name": "삼성SDS",
+    "src": "/companies/sds.svg",
+    "sourceUrl": "https://image.samsungsds.com/module_src/images/common/logo.svg",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110360935": {
+    "name": "한화솔루션",
+    "src": "/companies/hanwha.svg",
+    "sourceUrl": "https://www.hanwhasolutions.com/ko/",
+    "styleSource": "https://www.hanwhasolutions.com/static/ko/css/gate.css",
+    "kind": "official-inline-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101114996166": {
+    "name": "(주)신한저축은행",
+    "src": "/companies/bank-1101114996166.png",
+    "sourceUrl": "https://www.shinhansavings.com/ico_favicon196.png",
+    "sourcePage": "https://www.shinhansavings.com",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "2101110000043": {
+    "name": "(주)전북은행",
+    "src": "/companies/bank-2101110000043.png",
+    "sourceUrl": "https://www.jbbank.co.kr/img/common/renew-logo.png",
+    "sourcePage": "https://www.jbbank.co.kr/MAIN.act?_MENU_PRJ_TYPE_=PLIBS",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1913110000100": {
+    "name": "(주)솔브레인저축은행",
+    "src": "/companies/bank-1913110000100.png",
+    "sourceUrl": "https://www.soulbrainsb.co.kr/image/new_main/logo.png",
+    "sourcePage": "https://www.soulbrainsb.co.kr/main.asp",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1156110000130": {
+    "name": "(주)상상인저축은행",
+    "src": "/companies/bank-1156110000130.png",
+    "sourceUrl": "https://www.sangsanginsb.com/asset/images/common/logo.png",
+    "sourcePage": "https://www.sangsanginsb.com/cbm00101ma00.view",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101114764745": {
+    "name": "(주)케이비저축은행",
+    "src": "/companies/bank-1101114764745.ico",
+    "sourceUrl": "https://www.kbsavings.com/images/btn/kb_icon.ico",
+    "sourcePage": "https://www.kbsavings.com",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "2101110000176": {
+    "name": "(주)스타저축은행",
+    "src": "/companies/bank-2101110000176.png",
+    "sourceUrl": "https://www.estarbank.co.kr/img/logo67/506.png",
+    "sourcePage": "https://www.estarbank.co.kr/main_new.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1201110000331": {
+    "name": "(주)모아저축은행",
+    "src": "/companies/bank-1201110000331.png",
+    "sourceUrl": "https://www.moasb.co.kr/img/logo67/162.png",
+    "sourcePage": "https://www.moasb.co.kr/main_new.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1201110000688": {
+    "name": "(주)금화저축은행",
+    "src": "/companies/bank-1201110000688.png",
+    "sourceUrl": "https://www.kuemhwabank.co.kr/img/logo67/153.png",
+    "sourcePage": "https://www.kuemhwabank.co.kr/main_new.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101113221960": {
+    "name": "(주)예가람저축은행",
+    "src": "/companies/bank-1101113221960.png",
+    "sourceUrl": "https://www.yegaramsb.co.kr/resources/images/main/img_logo.png",
+    "sourcePage": "https://www.yegaramsb.co.kr/main.frm?FRST_LOAD_YN=Y",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110129612": {
+    "name": "(주)조은저축은행",
+    "src": "/companies/bank-1101110129612.png",
+    "sourceUrl": "https://www.choeunbank.com/img/logo67/024.png",
+    "sourcePage": "https://www.choeunbank.com/main_new.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110129977": {
+    "name": "(주)다올저축은행",
+    "src": "/companies/bank-1101110129977.png",
+    "sourceUrl": "https://www.daolsb.com/assets/image/common/footer_logo.png",
+    "sourcePage": "https://www.daolsb.com/main.do",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1211110059436": {
+    "name": "(주)한화저축은행",
+    "src": "/companies/bank-1211110059436.png",
+    "sourceUrl": "https://www.hanwhasbank.com/img/logo67/334.png",
+    "sourcePage": "https://www.hanwhasbank.com/main_new.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110013419": {
+    "name": "(주)한국스탠다드차타드은행",
+    "src": "/companies/bank-1101110013419.png",
+    "sourceUrl": "https://www.standardchartered.co.kr/np/assets/global/images/page/standard-chartered-monochrome-logo.png",
+    "sourcePage": "https://www.standardchartered.co.kr",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110121981": {
+    "name": "(주)에스비아이저축은행",
+    "src": "/companies/bank-1101110121981.svg",
+    "sourceUrl": "https://www.sbisb.co.kr/_pub/SBW/assets/img/sscn/sbi-logo-color.svg",
+    "sourcePage": "https://www.sbisb.co.kr/",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101114809385": {
+    "name": "농협은행 주식회사",
+    "src": "/companies/bank-1101114809385.png",
+    "sourceUrl": "https://banking.nonghyup.com/images/IP/global_renew/logo_renew.png",
+    "sourcePage": "https://banking.nonghyup.com/nhbank.html",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110672538": {
+    "name": "주식회사 하나은행",
+    "src": "/companies/bank-1101110672538.png",
+    "sourceUrl": "https://image.kebhana.com/cont/common/img/newmain2021/logo.png",
+    "sourcePage": "https://www.kebhana.com",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "2442350009895": {
+    "name": "수협은행",
+    "src": "/companies/bank-2442350009895.ico",
+    "sourceUrl": "https://www.suhyup-bank.com/images/favicon.png",
+    "sourcePage": "https://www.suhyup-bank.com",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101114548230": {
+    "name": "엔에이치저축은행주식회사",
+    "src": "/companies/bank-1101114548230.ico",
+    "sourceUrl": "https://www.nhsavingsbank.co.kr/images/nh_favicon.png",
+    "sourcePage": "https://www.nhsavingsbank.co.kr",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110126014": {
+    "name": "(주)애큐온저축은행",
+    "src": "/companies/bank-1101110126014.png",
+    "sourceUrl": "https://www.acuonsb.co.kr/images/common/favicon.ico",
+    "sourcePage": "https://www.acuonsb.co.kr",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "2047110001352": {
+    "name": "(주)한국투자저축은행",
+    "src": "/companies/bank-2047110001352.png",
+    "sourceUrl": "https://sb.koreainvestment.com/assets/p/images/favicon.png",
+    "sourcePage": "https://sb.koreainvestment.com",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110113475": {
+    "name": "주식회사 키움예스저축은행",
+    "src": "/companies/bank-1101110113475.png",
+    "sourceUrl": "https://www.kiwoomyesbank.com/img/logo67/017.png",
+    "sourcePage": "https://www.kiwoomyesbank.com/main_new.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101115062346": {
+    "name": "웰컴저축은행",
+    "src": "/companies/bank-1101115062346.png",
+    "sourceUrl": "https://www.welcomebank.co.kr/web/ibn/img/common/h_logo.png",
+    "sourcePage": "https://www.welcomebank.co.kr/ib20/mnu/IBN000000000",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1801110786484": {
+    "name": "주식회사 BNK저축은행",
+    "src": "/companies/bank-1801110786484.ico",
+    "sourceUrl": "https://www.bnksb.com/skin/img/main/favicon_bnk.ico",
+    "sourcePage": "https://www.bnksb.com/",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101115062289": {
+    "name": "주식회사 오케이저축은행",
+    "src": "/companies/bank-1101115062289.ico",
+    "sourceUrl": "https://www.oksavingsbank.com/assets/images/favicon_128.ico",
+    "sourcePage": "https://www.oksavingsbank.com",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1243110008949": {
+    "name": "주식회사 키움저축은행",
+    "src": "/companies/bank-1243110008949.ico",
+    "sourceUrl": "https://www.kiwoombank.com/images/favicon-16.ico",
+    "sourcePage": "https://www.kiwoombank.com",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1101350000903": {
+    "name": "중소기업은행",
+    "src": "/companies/bank-1101350000903.gif",
+    "sourceUrl": "https://www.ibk.co.kr/img/navigation/h1_logo_sub.gif",
+    "sourcePage": "https://www.ibk.co.kr",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101114937780": {
+    "name": "제이티친애저축은행 주식회사",
+    "src": "/companies/bank-1101114937780.gif",
+    "sourceUrl": "https://www.jtchinae-bank.co.kr/resource/images/common/header_logo.gif",
+    "sourcePage": "https://www.jtchinae-bank.co.kr/index.do?refer=index",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101115938985": {
+    "name": "주식회사 케이뱅크은행",
+    "src": "/companies/bank-1101115938985.png",
+    "sourceUrl": "https://cdnisb.kbanknow.com/resource/images/web/favicon/favicon_VI_196px.png",
+    "sourcePage": "https://www.kbanknow.com/web/web-home/home/main",
+    "kind": "official-site-icon",
+    "checkedAt": "2026-10-22"
+  },
+  "1801110015304": {
+    "name": "주식회사 고려저축은행",
+    "src": "/companies/bank-1801110015304.png",
+    "sourceUrl": "https://www.goryosb.co.kr/resources/normal/images/main/img_logo.png",
+    "sourcePage": "https://www.goryosb.co.kr/home",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101114781129": {
+    "name": "주식회사 하나저축은행",
+    "src": "/companies/bank-1101114781129.png",
+    "sourceUrl": "https://www.hanasavings.com/assets/images/img/RGB_2025CI.png",
+    "sourcePage": "https://www.hanasavings.com/",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110303539": {
+    "name": "(주)한국씨티은행",
+    "src": "/companies/bank-1101110303539.gif",
+    "sourceUrl": "https://www.citibank.co.kr/img/common/tx_logo.gif",
+    "sourcePage": "https://www.citibank.co.kr",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101350000911": {
+    "name": "한국은행",
+    "src": "/companies/bank-1101350000911.png",
+    "sourceUrl": "https://static-cdn.bok.or.kr/static/portal/img/common/logo.png",
+    "sourcePage": "https://www.bok.or.kr/portal/main/main.do",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101350000937": {
+    "name": "한국산업은행",
+    "src": "/companies/bank-1101350000937.png",
+    "sourceUrl": "https://www.kdb.co.kr/img/common/h1_logo.png?h=20261022",
+    "sourcePage": "https://www.kdb.co.kr/index.jsp",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "2001110396882": {
+    "name": "(주)광주은행",
+    "src": "/companies/bank-2001110396882.gif",
+    "sourceUrl": "https://www.saraminimage.co.kr/dym_images/dym2_5/service/kjbank/3991/logo.gif",
+    "sourcePage": "https://kjbank.saramin.co.kr/service/kjbank/3991/applicant/apply/index.asp",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1942110226226": {
+    "name": "(주)경남은행",
+    "src": "/companies/bank-1942110226226.png",
+    "sourceUrl": "https://www.knbank.co.kr/resource/img/main/main_logo2.png",
+    "sourcePage": "https://www.knbank.co.kr/ib20/mnu/BHPBKI010401000",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101112365321": {
+    "name": "(주)국민은행",
+    "src": "/companies/bank-1101112365321.jpg",
+    "sourceUrl": "https://rmkcdn.successfactors.com/9623b0db/ba96ac0d-0bfb-4aa6-9d78-1.jpg",
+    "sourcePage": "https://www.kbstar.com",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110545553": {
+    "name": "(주)국민은행",
+    "src": "/companies/bank-1101110545553.jpg",
+    "sourceUrl": "https://rmkcdn.successfactors.com/9623b0db/ba96ac0d-0bfb-4aa6-9d78-1.jpg",
+    "sourcePage": "http://www.kbstar.com",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "2001110000764": {
+    "name": "(주) 대한저축은행",
+    "src": "/companies/bank-2001110000764.png",
+    "sourceUrl": "https://www.daehanbank.co.kr/img/logo67/554.png",
+    "sourcePage": "https://www.daehanbank.co.kr/main.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1648110013461": {
+    "name": "(주) 오투저축은행",
+    "src": "/companies/bank-1648110013461.png",
+    "sourceUrl": "https://www.o2banking.com/img/logo67/461.png",
+    "sourcePage": "https://www.o2banking.com/main.act",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  },
+  "1101110124018": {
+    "name": "(주)HB저축은행",
+    "src": "/companies/bank-1101110124018.png",
+    "sourceUrl": "https://www.hbsb.co.kr/_next/image?url=%2F_next%2Fstatic%2Fmedia%2Flogo_light.e0b3c5de.png&w=384&q=75",
+    "sourcePage": "https://www.hbsb.co.kr/",
+    "kind": "official-logo",
+    "checkedAt": "2026-10-22"
+  }
+}
