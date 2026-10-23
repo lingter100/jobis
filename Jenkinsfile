@@ -26,12 +26,13 @@ def buildMattermostPayload(Map context) {
     def commitMessage = (context.commitMessage?.trim() ?: '확인 불가').replace('\r\n', '\n').replace('\r', '\n')
     // 커밋 본문을 코드 블록으로 표시해 Markdown이나 멘션으로 해석되지 않게 한다.
     def formattedCommitMessage = '    ' + commitMessage.replace('\n', '\n    ')
+    def attribution = context.attribution ?: '변경 작성자: 확인 불가\n병합 계정: 확인 불가'
     def service = production ? 'https://k15b103.p.ssafy.io:18443' : 'https://k15b103.p.ssafy.io:28443'
     def links = context.buildUrl ? "[Jenkins 로그](${context.buildUrl}console)" : '실행 링크 확인 불가'
     if (branch in ['master', 'develop']) links += " · [서비스](${service})"
     return [
         color: color,
-        text: "**[JOBIS / ${target}] ${status}**",
+        text: "**[JOBIS / ${target}] ${status}**\n${attribution}",
         message: "커밋 메시지:\n\n${formattedCommitMessage}\n\n브랜치: ${branch} · 커밋: ${revision}\n실행: #${context.buildNumber ?: '?'} · 결과: ${result}\n${links}"
     ]
 }
@@ -47,7 +48,21 @@ def readDeploymentCommitMessage() {
     }
 }
 
-def notifyDeploymentResult(String commitMessage = '') {
+def readDeploymentAttribution() {
+    try {
+        withCredentials([string(credentialsId: 'gitlab-api', variable: 'GITLAB_API_TOKEN')]) {
+            return sh(script: 'python3 infra/jenkins/notification_authors.py "$REVISION" "$BRANCH_NAME"',
+                returnStdout: true, encoding: 'UTF-8').trim()
+        }
+    } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException interrupted) {
+        throw interrupted
+    } catch (Exception ignored) {
+        echo '작성자 정보 조회 실패. 기존 CI/CD 결과를 유지합니다.'
+        return ''
+    }
+}
+
+def notifyDeploymentResult(String commitMessage = '', String attribution = '') {
     def payload = buildMattermostPayload([
         branch: env.BRANCH_NAME,
         result: currentBuild.currentResult,
@@ -55,6 +70,7 @@ def notifyDeploymentResult(String commitMessage = '') {
         verified: env.DEPLOY_VERIFIED == 'true',
         revision: env.REVISION ?: env.GIT_COMMIT,
         commitMessage: commitMessage,
+        attribution: attribution,
         buildNumber: env.BUILD_NUMBER,
         buildUrl: env.BUILD_URL
     ])
@@ -73,6 +89,7 @@ def notifyDeploymentResult(String commitMessage = '') {
 
 // checkout 직후 읽어 두어 빌드 실패나 이후 작업 디렉터리 변경에도 같은 커밋을 알린다.
 def deploymentCommitMessage = ''
+def deploymentAttribution = ''
 
 pipeline {
     agent { label 'jobis-build' }
@@ -96,6 +113,7 @@ pipeline {
                     env.DEPLOY_ENV = env.BRANCH_NAME == 'master' ? 'prod' : 'dev'
                     env.REVISION = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                     deploymentCommitMessage = readDeploymentCommitMessage()
+                    deploymentAttribution = readDeploymentAttribution()
                 }
             }
         }
@@ -115,7 +133,7 @@ pipeline {
     }
     post {
         always {
-            script { notifyDeploymentResult(deploymentCommitMessage) }
+            script { notifyDeploymentResult(deploymentCommitMessage, deploymentAttribution) }
         }
         success {
             echo "배포 검증 통과: ${env.DEPLOY_ENV} ${env.REVISION}"

@@ -4,7 +4,17 @@
 
 커밋 메시지는 checkout 직후 배포 대상 `REVISION`에서 `git log -1 --format=%B`로 읽은 제목과 본문이다. 여러 커밋의 목록이 아니라 해당 커밋 하나의 메시지이며, merge commit이면 그 merge commit의 메시지를 표시한다. Markdown·멘션으로 해석되지 않도록 코드 블록으로 표시한다. 긴 메시지는 Mattermost에서 접힐 수 있어 커밋 제목을 알림 본문 앞부분에 둔다. checkout 또는 메시지 조회에 실패하거나 메시지가 비어 있으면 `확인 불가`를 표시한다. 메시지 조회 실패는 기존 CI/CD를 중단하지 않으며 사용자 중단은 그대로 전파한다.
 
+알림 제목 아래에는 다음 정보를 함께 표시한다. 커밋 메시지의 제목·본문은 기존대로 유지한다.
+
+- **변경 작성자**: 배포 SHA와 정확히 일치하는 병합 MR을 찾고, 해당 MR의 원본 커밋 `author_name`을 중복 제거해 표시한다. squash나 자동 병합 커밋의 봇 이름으로 원본 작성자를 대신하지 않는다. Git에 설정된 이름이므로 실명 인증 정보는 아니다.
+- **병합 계정**: 해당 배포 MR을 실제로 병합한 GitLab 계정 이름이다. 자동화 토큰으로 병합하면 `jobis-jenkins-status`와 같은 봇 계정이 표시된다.
+- **배포 MR·MR별 작성자**: 배포 MR 링크와 원본 작업 MR별 제목·작성자를 표시한다. 운영 MR에 여러 개발 MR이 포함되면 각 원본 MR까지 재귀적으로 조회한다. 상위 브랜치를 동기화한 merge commit 자체는 작성자에 포함하지 않는다.
+
+목록은 MR 최대 10개, 각 작성자 목록 최대 12명이며 초과분은 개수와 배포 MR 링크로 안내한다. 이름·제목의 Markdown과 멘션을 무효화한다. API 요청은 요청당 최대 5초, 조회 예산 30초와 요청·페이지·재귀 수 제한을 적용한다. API 오류나 불명확한 MR 연결은 `확인 불가`로 표시하고 기존 배포와 알림을 계속한다. 사용자 중단은 그대로 전파한다.
+
 2026-10-23 사용자가 커밋 메시지 표시를 요청했다. 이번 변경 범위는 `Jenkinsfile`, `infra/jenkins/test-notifications.groovy`, 이 문서의 알림 표시·관련 검증이며 공용 CI 알림 코드 변경 예외로 기록한다.
+
+같은 날 사용자가 원본 작성자·병합 계정 추가를 요청했다. `Jenkinsfile`, `infra/jenkins/notification_authors.py`와 관련 Python·Groovy 검증, `infra/deploy/ci.sh`의 검증 연결, 이 문서까지 공용 CI 알림 변경 범위를 확장한다.
 
 ## 설정
 
@@ -15,6 +25,8 @@
 5. 알림 코드가 포함된 `Jenkinsfile`을 `develop`에 반영해 개발 배포와 알림을 확인하고, `develop` → `master`로 운영에 반영한다. 직접 push 금지와 MR 규칙을 따른다.
 
 `MATTERMOST_WEBHOOK` 환경 변수는 알림 전송 블록 안에서만 생성한다. 앱 `.env`나 서버 `/etc/jobis/*.env`에 추가하지 않는다. 웹훅 교체는 같은 credential ID의 Secret 값만 변경한다. 코드에 주소를 넣거나 채널을 강제로 덮어쓰지 않는다.
+
+작성자 조회는 기존 Jenkins Secret text `gitlab-api`를 조회 블록 안에서만 `GITLAB_API_TOKEN`으로 바인딩한다. 새로운 앱 환경 변수나 credential은 추가하지 않는다. 토큰은 명령 인자가 아닌 환경 변수로 전달하고, 고정 GitLab API 외부로의 리다이렉트를 거부한다. API 응답 본문·오류의 상세 문자열·이메일은 알림과 로그에 출력하지 않는다.
 
 ## 결과의 의미
 
@@ -42,6 +54,8 @@
 2026-10-23 커밋 메시지 표시 변경의 사전 검증은 Jenkins Declarative linter와 기존 Jenkins 플러그인 classpath의 Groovy 검증을 통과했다. 제목·여러 줄 본문·한글·특수문자·빈 메시지, 조회 실패 시 계속 실행·사용자 중단 전파, 알림 함수에 전달된 메시지와 기존 성공·실패 처리를 확인했다. 사전 검증에서는 알림 전송을 시험 함수로 대체했다. 이후 사용자가 커밋·push·병합·실제 알림 반영과 작업 브랜치 삭제를 명시 요청했으며, 실제 병합 SHA·Jenkins 실행·Mattermost 전송 확인은 해당 MR의 검증 기록으로 구분한다.
 
 테스트 스크립트는 Jenkins 플러그인 classpath가 있는 Groovy에서 실행한다. Jenkinsfile 원문을 `jenkinsfileSource` binding으로 전달하거나 첫 번째 인자로 파일 경로를 전달한다. Pipeline 본문은 실행하지 않고 문구 생성과 전송 오류 처리만 검증한다.
+
+원본 작성자 추적은 `python3 -m unittest discover -s infra/jenkins -p 'test_notification_*.py'`로 검증하며 실제 CI 검사에 포함한다. 개발 MR, 운영 MR의 중첩·squash, 중복 이름, 불명확한 연결, 실패 시 비밀 정보 비노출과 기존 알림 유지, 표시량 제한을 검증한다. Groovy 검증은 조회 credential·UTF-8 전달·조회 실패·사용자 중단·최종 알림 전달을 함께 확인한다. 실제 GitLab MR !42·!43과 현재 개발 배포 기록으로 원본 작성자 추적도 대조한다. 실제 신규 배포와 전송 결과는 병합 후 해당 MR에 기록한다.
 
 ## 알림이 보이지 않을 때
 
