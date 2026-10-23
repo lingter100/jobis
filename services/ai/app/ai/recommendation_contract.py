@@ -94,8 +94,8 @@ class TimeFact(Fact):
             aware_time(self.value)
         elif len(self.value) != 10:
             raise ValueError("날짜는 YYYY-MM-DD")
-        else:
-            date.fromisoformat(self.value)
+        elif date.fromisoformat(self.value).isoformat() != self.value:
+            raise ValueError("주차 날짜 대신 YYYY-MM-DD가 필요하다")
         return self
 
 

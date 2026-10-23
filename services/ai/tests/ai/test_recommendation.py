@@ -212,6 +212,7 @@ def test_no_conditions_requires_profile_without_popular_or_example_fallback():
         lambda d: d["candidates"][0]["facts"]["location"].update(values=None),
         lambda d: d["candidates"][0]["closes_at"].update(value="2026-10-23T18:00:00"),
         lambda d: d["candidates"][0]["closes_at"].update(value="2026-02-30", precision="date"),
+        lambda d: d["candidates"][0]["closes_at"].update(value="2026-W43-5", precision="date"),
         lambda d: d.update(unexpected="x" * 2_000_001),
     ],
 )
