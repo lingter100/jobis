@@ -35,7 +35,7 @@ context는 사용자·모델의 자기 선언이 아니다. 서버가 승인된 
 | field_ref/kind/label/evidence_refs | 확인본 내 참조. kind=essay/profile/attachment/consent/other. 순서로 다른 버전의 문항을 자동 매칭하지 않음. other는 재분류 필요 |
 | applies / required | state=known/not_stated/unknown/conflicting, value=bool 또는 null, evidence_refs. known만 값을 가지며 false는 미상과 다름. 미확인 필수 여부를 optional로 추정하지 않음 |
 | length (essay만) | state=specified/unlimited/not_stated/unknown/conflicting. min/max/단위/공백/인코딩/계산 정의와 근거. 최소 누락은 null로 보존; 최대 누락은 자동 준비 불가. 명시 무제한만 unlimited |
-| 길이 세부 | unit=characters/bytes/words. count_spaces·counting_rule은 실제 확인 값을 요구. bytes는 encoding도 필요. 0을 무제한으로 해석하지 않음. 답변 길이 계산은 122번 후속 |
+| 길이 세부 | unit=characters/bytes/words. count_spaces·counting_rule은 실제 확인 값을 요구. bytes는 encoding도 필요. 0을 무제한으로 해석하지 않음. 답변 매핑 시 지원하는 계산은 [123번 계약](ai-field-mapping.md), 생성·첨삭 검증은 122번 후속 |
 | attachment (attachment만) | state·extensions·max_bytes·근거. 값이나 검수가 빠지면 확인 필요. 0 bytes도 무제한으로 바꾸지 않음. 파일을 읽거나 업로드하지 않음 |
 | consent | 관찰 내용이 확인돼도 USER_ACTION_REQUIRED 유지. 체크·서명·동의를 자동 승인하지 않음 |
 
