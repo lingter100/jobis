@@ -1,0 +1,12 @@
+import type { CommunityPostSort } from "@/features/community/types";
+
+export const COMMUNITY_SORT_OPTIONS: { value: CommunityPostSort; label: string }[] = [
+  { value: "POPULAR", label: "인기순" },
+  { value: "VIEWS", label: "조회순" },
+  { value: "COMMENTS", label: "댓글순" },
+  { value: "LATEST", label: "최신순" },
+];
+
+export const COMMUNITY_DEFAULT_SORT: CommunityPostSort = "POPULAR";
+
+export const COMMUNITY_FEED_PAGE_SIZE = 20;
