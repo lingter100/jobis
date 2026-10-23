@@ -1,11 +1,13 @@
 package com.jobis.api.common.api;
 
 import com.jobis.api.auth.exception.AuthException;
+import com.jobis.api.community.exception.CommunityException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -18,6 +20,19 @@ public class GlobalExceptionHandler {
   ResponseEntity<ApiError> handleAuthException(AuthException exception) {
     return ResponseEntity.status(exception.getStatus())
         .body(ApiError.of(exception.getCode(), exception.getMessage()));
+  }
+
+  @ExceptionHandler(CommunityException.class)
+  ResponseEntity<ApiError> handleCommunityException(CommunityException exception) {
+    return ResponseEntity.status(exception.getStatus())
+        .body(ApiError.of(exception.getCode(), exception.getMessage(), exception.getDetails()));
+  }
+
+  /** JSON 형식 오류나 알 수 없는 enum 값(예: 글 종류)도 같은 입력값 오류로 응답한다. */
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException exception) {
+    return ResponseEntity.badRequest()
+        .body(ApiError.of("INVALID_REQUEST", "요청 형식을 확인해 주세요."));
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

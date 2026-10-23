@@ -2,13 +2,20 @@ package com.jobis.api.community.web;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.community.service.CommunityFeedService;
+import com.jobis.api.community.service.CommunityPostService;
 import com.jobis.api.community.service.CommunityPostSort;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
 import com.jobis.api.community.service.CommunityViews.PopularPosts;
+import jakarta.validation.Valid;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -16,9 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class CommunityPostController {
 
   private final CommunityFeedService feedService;
+  private final CommunityPostService postService;
 
-  public CommunityPostController(CommunityFeedService feedService) {
+  public CommunityPostController(
+      CommunityFeedService feedService, CommunityPostService postService) {
     this.feedService = feedService;
+    this.postService = postService;
   }
 
   /** 비로그인도 호출할 수 있다. 이때 member는 null이고 상위 4개만 응답한다. */
@@ -34,6 +44,18 @@ public class CommunityPostController {
   @GetMapping("/popular")
   PopularPosts popular(@AuthenticationPrincipal AuthenticatedMember member) {
     return feedService.getPopular(viewerId(member));
+  }
+
+  /** 로그인 필요. 작성자는 세션의 회원으로 기록한다. */
+  @PostMapping
+  @ResponseStatus(HttpStatus.CREATED)
+  Map<String, Long> create(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @Valid @RequestBody CreatePostRequest request) {
+    Long postId =
+        postService.create(
+            member.id(), request.type(), request.title(), request.body(), request.options());
+    return Map.of("id", postId);
   }
 
   private static Long viewerId(AuthenticatedMember member) {

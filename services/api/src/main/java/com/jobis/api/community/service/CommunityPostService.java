@@ -1,0 +1,85 @@
+package com.jobis.api.community.service;
+
+import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.community.domain.CommunityPollOption;
+import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.domain.PostType;
+import com.jobis.api.community.exception.CommunityException;
+import com.jobis.api.community.repository.CommunityPollOptionRepository;
+import com.jobis.api.community.repository.CommunityPostRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 글·투표 작성. 작성 후 수정·삭제 기능은 제공하지 않는다(요구사항 5.14.1절). */
+@Service
+public class CommunityPostService {
+
+  static final int MIN_POLL_OPTIONS = 2;
+  static final int MAX_POLL_OPTIONS = 5;
+
+  private final CommunityPostRepository postRepository;
+  private final CommunityPollOptionRepository pollOptionRepository;
+  private final MemberRepository memberRepository;
+  private final Clock clock;
+
+  public CommunityPostService(
+      CommunityPostRepository postRepository,
+      CommunityPollOptionRepository pollOptionRepository,
+      MemberRepository memberRepository,
+      Clock clock) {
+    this.postRepository = postRepository;
+    this.pollOptionRepository = pollOptionRepository;
+    this.memberRepository = memberRepository;
+    this.clock = clock;
+  }
+
+  /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. */
+  @Transactional
+  public Long create(
+      Long authorId, PostType type, String rawTitle, String rawBody, List<String> rawOptions) {
+    String title = rawTitle.strip();
+    String body = rawBody == null ? "" : rawBody.strip();
+    List<String> options =
+        rawOptions == null ? List.of() : rawOptions.stream().map(String::strip).toList();
+
+    if (title.isEmpty()) {
+      throw CommunityException.invalidField("title", "제목을 입력해 주세요.");
+    }
+    if (type == PostType.NORMAL) {
+      if (body.isEmpty()) {
+        throw CommunityException.invalidField("body", "본문을 입력해 주세요.");
+      }
+      if (!options.isEmpty()) {
+        throw CommunityException.invalidField("options", "일반 글에는 선택지를 넣을 수 없습니다.");
+      }
+    } else {
+      validatePollOptions(options);
+    }
+
+    Member author = memberRepository.getReferenceById(authorId);
+    Instant now = clock.instant();
+    CommunityPost post = postRepository.save(new CommunityPost(author, type, title, body, now));
+    for (int i = 0; i < options.size(); i++) {
+      short sortOrder = (short) (i + 1);
+      pollOptionRepository.save(new CommunityPollOption(post, sortOrder, options.get(i), now));
+    }
+    return post.getId();
+  }
+
+  private static void validatePollOptions(List<String> options) {
+    if (options.size() < MIN_POLL_OPTIONS || options.size() > MAX_POLL_OPTIONS) {
+      throw CommunityException.invalidField("options", "선택지는 2개 이상 5개 이하로 입력해 주세요.");
+    }
+    if (options.stream().anyMatch(String::isEmpty)) {
+      throw CommunityException.invalidField("options", "선택지 내용을 입력해 주세요.");
+    }
+    if (new HashSet<>(options).size() != options.size()) {
+      throw CommunityException.invalidField("options", "같은 선택지를 두 번 넣을 수 없습니다.");
+    }
+  }
+}
