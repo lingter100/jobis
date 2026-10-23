@@ -1,0 +1,61 @@
+package com.jobis.api.community.service;
+
+import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.repository.CommunityPostRepository;
+import com.jobis.api.community.service.CommunityViews.FeedPage;
+import com.jobis.api.community.service.CommunityViews.PopularPost;
+import com.jobis.api.community.service.CommunityViews.PopularPosts;
+import com.jobis.api.community.service.CommunityViews.PostSummary;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class CommunityFeedService {
+
+  /** 비로그인 사용자는 화면에서 가리는 것과 별개로 서버 응답 자체를 4개로 제한한다. */
+  static final int GUEST_PREVIEW_SIZE = 4;
+
+  static final int MAX_PAGE_SIZE = 50;
+  static final int POPULAR_SIZE = 10;
+  static final Duration POPULAR_WINDOW = Duration.ofHours(48);
+
+  private final CommunityPostRepository postRepository;
+  private final Clock clock;
+
+  public CommunityFeedService(CommunityPostRepository postRepository, Clock clock) {
+    this.postRepository = postRepository;
+    this.clock = clock;
+  }
+
+  public FeedPage getFeed(Long viewerId, CommunityPostSort sort, int page, int size) {
+    boolean limited = viewerId == null;
+    Pageable pageable =
+        limited
+            ? PageRequest.of(0, GUEST_PREVIEW_SIZE, sort.toSort())
+            : PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sort.toSort());
+    Slice<CommunityPost> slice = postRepository.findFeed(viewerId, pageable);
+    return new FeedPage(
+        slice.getContent().stream().map(PostSummary::of).toList(),
+        slice.getNumber(),
+        slice.getSize(),
+        !limited && slice.hasNext(),
+        limited);
+  }
+
+  /** 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다. */
+  public PopularPosts getPopular(Long viewerId) {
+    Instant since = clock.instant().minus(POPULAR_WINDOW);
+    return new PopularPosts(
+        postRepository.findPopular(viewerId, since, Limit.of(POPULAR_SIZE)).stream()
+            .map(PopularPost::of)
+            .toList());
+  }
+}
