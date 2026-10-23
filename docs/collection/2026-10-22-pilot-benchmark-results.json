@@ -1,0 +1,268 @@
+{
+  "8b": {
+    "model": "8b",
+    "reference_type": "agent-reviewed provisional, not independent human gold",
+    "primary": {
+      "correct": 144,
+      "total": 178,
+      "percent": 80.9
+    },
+    "known": {
+      "total": 115,
+      "correct": 97,
+      "percent": 84.35
+    },
+    "uncertain": {
+      "total": 63,
+      "correct": 47,
+      "percent": 74.6
+    },
+    "by_mode": {
+      "text": {
+        "total": 118,
+        "correct": 99,
+        "percent": 83.9
+      },
+      "image": {
+        "total": 60,
+        "correct": 45,
+        "percent": 75.0
+      }
+    },
+    "by_field": {
+      "company_name": {
+        "total": 30,
+        "correct": 28,
+        "known_total": 27,
+        "known_correct": 25,
+        "percent": 93.33,
+        "known_percent": 92.59
+      },
+      "career_level": {
+        "total": 28,
+        "correct": 17,
+        "known_total": 21,
+        "known_correct": 15,
+        "percent": 60.71,
+        "known_percent": 71.43
+      },
+      "employment_type": {
+        "total": 30,
+        "correct": 24,
+        "known_total": 24,
+        "known_correct": 22,
+        "percent": 80.0,
+        "known_percent": 91.67
+      },
+      "location": {
+        "total": 30,
+        "correct": 24,
+        "known_total": 24,
+        "known_correct": 20,
+        "percent": 80.0,
+        "known_percent": 83.33
+      },
+      "end": {
+        "total": 30,
+        "correct": 25,
+        "known_total": 12,
+        "known_correct": 8,
+        "percent": 83.33,
+        "known_percent": 66.67
+      },
+      "headcount": {
+        "total": 30,
+        "correct": 26,
+        "known_total": 7,
+        "known_correct": 7,
+        "percent": 86.67,
+        "known_percent": 100.0
+      }
+    },
+    "strict_valid": 1,
+    "json_parseable": 30,
+    "truncated": 0,
+    "output_count": 30,
+    "expected_output_count": 30,
+    "all_scored_fields_correct_documents": 13,
+    "core_correct_and_strict_valid_documents": 0,
+    "visible_posting_questions": {
+      "matched": 0,
+      "expected": 3,
+      "predicted": 0,
+      "recall_percent": 0.0,
+      "precision_percent": null
+    },
+    "latency": {
+      "count": 30,
+      "total_seconds": 710.626,
+      "mean_seconds": 23.688,
+      "median_seconds": 24.593,
+      "p95_seconds_nearest_rank": 36.416,
+      "documents_per_minute": 2.533,
+      "output_tokens_per_second_including_prefill": 57.258
+    },
+    "latency_by_mode": {
+      "text": {
+        "count": 20,
+        "total_seconds": 436.455,
+        "mean_seconds": 21.823,
+        "median_seconds": 20.671,
+        "p95_seconds_nearest_rank": 35.151,
+        "documents_per_minute": 2.749,
+        "output_tokens_per_second_including_prefill": 57.612
+      },
+      "image": {
+        "count": 10,
+        "total_seconds": 274.171,
+        "mean_seconds": 27.417,
+        "median_seconds": 27.693,
+        "p95_seconds_nearest_rank": 36.416,
+        "documents_per_minute": 2.188,
+        "output_tokens_per_second_including_prefill": 56.694
+      }
+    }
+  },
+  "32b": {
+    "model": "32b",
+    "reference_type": "agent-reviewed provisional, not independent human gold",
+    "primary": {
+      "correct": 152,
+      "total": 178,
+      "percent": 85.39
+    },
+    "known": {
+      "total": 115,
+      "correct": 107,
+      "percent": 93.04
+    },
+    "uncertain": {
+      "total": 63,
+      "correct": 45,
+      "percent": 71.43
+    },
+    "by_mode": {
+      "text": {
+        "total": 118,
+        "correct": 103,
+        "percent": 87.29
+      },
+      "image": {
+        "total": 60,
+        "correct": 49,
+        "percent": 81.67
+      }
+    },
+    "by_field": {
+      "company_name": {
+        "total": 30,
+        "correct": 29,
+        "known_total": 27,
+        "known_correct": 26,
+        "percent": 96.67,
+        "known_percent": 96.3
+      },
+      "career_level": {
+        "total": 28,
+        "correct": 18,
+        "known_total": 21,
+        "known_correct": 18,
+        "percent": 64.29,
+        "known_percent": 85.71
+      },
+      "employment_type": {
+        "total": 30,
+        "correct": 23,
+        "known_total": 24,
+        "known_correct": 23,
+        "percent": 76.67,
+        "known_percent": 95.83
+      },
+      "location": {
+        "total": 30,
+        "correct": 26,
+        "known_total": 24,
+        "known_correct": 22,
+        "percent": 86.67,
+        "known_percent": 91.67
+      },
+      "end": {
+        "total": 30,
+        "correct": 28,
+        "known_total": 12,
+        "known_correct": 11,
+        "percent": 93.33,
+        "known_percent": 91.67
+      },
+      "headcount": {
+        "total": 30,
+        "correct": 28,
+        "known_total": 7,
+        "known_correct": 7,
+        "percent": 93.33,
+        "known_percent": 100.0
+      }
+    },
+    "strict_valid": 1,
+    "json_parseable": 30,
+    "truncated": 0,
+    "output_count": 30,
+    "expected_output_count": 30,
+    "all_scored_fields_correct_documents": 13,
+    "core_correct_and_strict_valid_documents": 1,
+    "visible_posting_questions": {
+      "matched": 0,
+      "expected": 3,
+      "predicted": 0,
+      "recall_percent": 0.0,
+      "precision_percent": null
+    },
+    "latency": {
+      "count": 30,
+      "total_seconds": 2085.272,
+      "mean_seconds": 69.509,
+      "median_seconds": 62.639,
+      "p95_seconds_nearest_rank": 121.262,
+      "documents_per_minute": 0.863,
+      "output_tokens_per_second_including_prefill": 35.241
+    },
+    "latency_by_mode": {
+      "text": {
+        "count": 20,
+        "total_seconds": 1537.897,
+        "mean_seconds": 76.895,
+        "median_seconds": 77.072,
+        "p95_seconds_nearest_rank": 121.262,
+        "documents_per_minute": 0.78,
+        "output_tokens_per_second_including_prefill": 35.424
+      },
+      "image": {
+        "count": 10,
+        "total_seconds": 547.375,
+        "mean_seconds": 54.737,
+        "median_seconds": 54.713,
+        "p95_seconds_nearest_rank": 68.883,
+        "documents_per_minute": 1.096,
+        "output_tokens_per_second_including_prefill": 34.728
+      }
+    }
+  },
+  "validation": {
+    "related_tests": 38,
+    "ruff": "passed",
+    "extra_semantic_run": "interrupted, not counted as pass",
+    "training": false,
+    "device0_after": {
+      "exit_code": 0,
+      "completed": 30,
+      "device0": "4, 0",
+      "processes": ""
+    },
+    "kernel_cleanup": {
+      "deleted_owned_kernel": "0abc5b6e-9ffb-46bb-8fc7-9d579836de28",
+      "status": 204,
+      "still_present": false,
+      "other_kernel_count": 7
+    }
+  }
+}

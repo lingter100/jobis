@@ -15,6 +15,7 @@ COPY collector ./collector
 
 FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen
+COPY modeling ./modeling
 COPY tests ./tests
 RUN pytest -q
 

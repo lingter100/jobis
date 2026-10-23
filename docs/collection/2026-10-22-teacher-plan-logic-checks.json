@@ -1,0 +1,46 @@
+{
+  "reviewed_revision": "2414952b083f8f906b6076c11ee06264221273f8",
+  "scope": "selected_local_logic_with_synthetic_inputs_and_stub_model_only",
+  "gpu_model_executed": false,
+  "training_executed": false,
+  "actual_dataset_loaded": false,
+  "results": [
+    {
+      "case": "company_overlap_across_train_eval",
+      "reproduced": true,
+      "overlap": [
+        "synthetic-C"
+      ],
+      "posting_groups_disjoint": true
+    },
+    {
+      "case": "work24_cap_uses_requested_not_actual_total",
+      "reproduced": true,
+      "synthetic_total": 2860,
+      "work24_fraction": 0.5594405594405595
+    },
+    {
+      "case": "old_prompt_and_failed_ids_both_skipped",
+      "reproduced": true,
+      "todo_count": 0
+    },
+    {
+      "case": "partial_last_jsonl_record_blocks_resume",
+      "reproduced": true
+    },
+    {
+      "case": "length_finish_with_valid_json_stored_without_error",
+      "reproduced": true,
+      "note": "stub output only, not observed real model behavior"
+    },
+    {
+      "case": "too_long_flag_not_in_teacher_input",
+      "reproduced": true,
+      "image_loaded": false
+    },
+    {
+      "case": "empty_exception_fix",
+      "result": "passes_three_cpu_cases"
+    }
+  ]
+}
