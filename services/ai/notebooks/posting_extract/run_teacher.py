@@ -39,7 +39,8 @@ def main():
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue  # 중간에 끊긴 마지막 줄은 다시 처리
-            if r.get("prompt_version") == PROMPT_VERSION and r.get("model") == a.model:
+            # 실패한 공고는 다시 처리한다 (같은 id의 마지막 성공 기록을 쓰면 된다)
+            if r.get("prompt_version") == PROMPT_VERSION and r.get("model") == a.model and r.get("status") == "ok":
                 done.add(r["id"])
     todo = [it for it in items if it["id"] not in done][: a.limit]
     print(f"[teacher] 전체 {len(items)}, 완료 {len(done)}, 이번 {len(todo)}", flush=True)
@@ -56,7 +57,13 @@ def main():
     llm = LLM(model=a.model, max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
               limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=0)
     sampling = {"temperature": 0.0, "max_tokens": a.max_tokens}
-    params = SamplingParams(**sampling, structured_outputs=StructuredOutputsParams(json=MODEL_SCHEMA))
+    # JSON 토큰 사이 공백을 허용하면 모델이 공백·탭 반복에 빠져 출력 한도를 다 쓴다 (평가 첫 64건 중 16건)
+    try:
+        structured = StructuredOutputsParams(json=MODEL_SCHEMA, disable_any_whitespace=True)
+    except TypeError:
+        print("[teacher] 경고: disable_any_whitespace 미지원 vLLM", flush=True)
+        structured = StructuredOutputsParams(json=MODEL_SCHEMA)
+    params = SamplingParams(**sampling, structured_outputs=structured)
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.open("a", encoding="utf-8") as f:
