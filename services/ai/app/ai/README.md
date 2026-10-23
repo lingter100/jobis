@@ -1,5 +1,13 @@
 # v3 결과의 CPU 서비스 변환·검증
 
+## 명시 조건 추천 CPU 모듈 (121번)
+
+`from app.ai.recommendation import recommend`로 `recommend(request, server_context, now=시간대_있는_datetime)`를 호출한다. [추천 계약](../../../../docs/contracts/ai-recommendation.md)·[ADR-0042](../../../../docs/adr/0042-explicit-condition-recommendation.md)를 따른다. 기존 검색 순위를 받아 지역·고용 형태·직무 조건과 마감·현재 입력·공개 승인 상태를 검사한다. 미상은 확인 필요이며 조건 일치를 지원 자격 충족으로 표시하지 않는다.
+
+서버가 인증·조회한 context와 상태를 주입하는 내부 함수다. 신규 HTTP·중앙 DB·프로필 인증·실제 검색 연결을 구현한 것이 아니다. 수집/모델/색인은 변경하지 않고 GPU·모델을 호출하지 않는다. `python -m pytest tests/ai/test_recommendation.py -q`로 합성 회귀를 실행한다.
+
+## v3 변환 진입점
+
 S15P31B103-125 / [ADR-0038](../../../../docs/adr/0038-v3-cpu-intake-provenance.md).
 `from app.ai.posting_intake import adapt_v3`로 불러와 `adapt_v3(record, request, receipt)`를 호출한다.
 Python 3.11+, 기존 Pydantic만 사용한다. 파일·DB·HTTP·GPU 부작용이나 신규 endpoint는 없다.
