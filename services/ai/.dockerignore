@@ -9,5 +9,10 @@
 !modeling/**
 !tests/
 !tests/**
+!evaluation/
+evaluation/*
+!evaluation/collection/
+evaluation/collection/*
+!evaluation/collection/policy.json
 **/__pycache__/
 **/*.pyc
