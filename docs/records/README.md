@@ -21,3 +21,4 @@
 | [EXP-0001](experiments/0001-teacher-format-v2-vs-v3.md) | 교사 모델 출력 형식 v2와 v3의 검증 통과율 비교 | ai | 완료 |
 | [EXP-0002](experiments/0002-disable-whitespace-structured-output.md) | 구조화 출력의 탭·줄바꿈 반복 실패를 막는 방법 비교 | ai | 완료 |
 | [EXP-0003](experiments/0003-posting-extract-distillation-size.md) | 공고 분석 증류: 정확도를 지키며 모델을 얼마나 줄일 수 있는가 | ai | 완료 |
+| [EXP-0004](experiments/0004-posting-extract-4b-epochs.md) | 공고 분석 4B 학습 epoch 1과 2 비교 | ai | 진행 중 |
