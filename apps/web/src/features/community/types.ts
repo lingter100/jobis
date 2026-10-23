@@ -20,6 +20,7 @@ export type CommunityPostSummary = {
   commentCount: number;
   viewCount: number;
   createdAt: string;
+  likedByMe: boolean;
 };
 
 export type CommunityFeedPage = {
@@ -29,6 +30,53 @@ export type CommunityFeedPage = {
   hasNext: boolean;
   /** 비로그인 미리보기. 서버가 상위 4개만 보내며 다음 페이지가 없다. */
   limited: boolean;
+};
+
+export type CommunityPollOption = {
+  id: number;
+  label: string;
+  /** 투표한 뒤에만 채워진다. */
+  voteCount: number | null;
+};
+
+export type CommunityPoll = {
+  options: CommunityPollOption[];
+  myOptionId: number | null;
+  totalVotes: number | null;
+};
+
+export type CommunityPostDetail = {
+  id: number;
+  type: CommunityPostType;
+  title: string;
+  body: string;
+  author: CommunityAuthor;
+  likeCount: number;
+  commentCount: number;
+  viewCount: number;
+  createdAt: string;
+  likedByMe: boolean;
+  /** 투표 글만 있다. */
+  poll: CommunityPoll | null;
+};
+
+export type CommunityComment = {
+  id: number;
+  body: string;
+  author: CommunityAuthor;
+  createdAt: string;
+};
+
+export type CommunityCommentPage = {
+  items: CommunityComment[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+};
+
+export type CommunityLikeState = {
+  liked: boolean;
+  likeCount: number;
 };
 
 export type CreateCommunityPostPayload = {

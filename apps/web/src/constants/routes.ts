@@ -16,6 +16,8 @@ export const ROUTES = {
   /** 글을 쓴 뒤에는 새 글이 맨 위에 보이도록 최신순으로 연다. */
   communityLatest: "/community?sort=LATEST",
   communityWrite: "/community/write",
+  /** 글 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
+  communityView: (postId: number) => `/community/view/?id=${postId}`,
   auth: "/auth",
   account: "/account",
   accountCareer: "/account/career",

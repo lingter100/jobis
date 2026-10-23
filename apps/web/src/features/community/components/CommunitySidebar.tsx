@@ -9,9 +9,6 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import type { CommunityPopularPost } from "@/features/community/types";
 
-/** 글 상세 화면이 생기기 전까지 연결 대상 */
-const PENDING_HREF = ROUTES.comingSoon;
-
 /** PC 오른쪽: 내 닉네임 + 글쓰기(비로그인은 로그인 안내), 지금 인기 있는 글 */
 export function CommunitySidebar() {
   const { status, user } = useAuth();
@@ -95,7 +92,7 @@ export function CommunitySidebar() {
               <li key={post.id}>
                 {/* 비로그인은 제목·가명만 보고, 선택하면 로그인 화면으로 이동한다. */}
                 <Link
-                  href={signedIn ? PENDING_HREF : ROUTES.auth}
+                  href={signedIn ? ROUTES.communityView(post.id) : ROUTES.auth}
                   className="-mx-4 block px-4 pt-3.5 pb-3 hover:bg-[#fafafa]"
                 >
                   <h3 className="line-clamp-2 text-sm break-keep text-[#222]">

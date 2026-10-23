@@ -1,6 +1,14 @@
-import { COMMUNITY_FEED_PAGE_SIZE } from "@/features/community/constants";
+import {
+  COMMUNITY_COMMENT_PAGE_SIZE,
+  COMMUNITY_FEED_PAGE_SIZE,
+} from "@/features/community/constants";
 import type {
+  CommunityComment,
+  CommunityCommentPage,
   CommunityFeedPage,
+  CommunityLikeState,
+  CommunityPoll,
+  CommunityPostDetail,
   CommunityPopularPost,
   CommunityPostSort,
   CreateCommunityPostPayload,
@@ -80,6 +88,45 @@ export const communityApi = {
       method: "POST",
       headers: await csrfHeaders(),
       body: JSON.stringify(payload),
+    });
+  },
+
+  /** 로그인 필요. 부를 때마다 조회 수가 1 오른다. */
+  getPost(postId: number) {
+    return request<CommunityPostDetail>(`/api/v1/community/posts/${postId}`);
+  },
+
+  /** 오래된 댓글부터 */
+  getComments(postId: number, page: number, size = COMMUNITY_COMMENT_PAGE_SIZE) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request<CommunityCommentPage>(`/api/v1/community/posts/${postId}/comments?${query}`);
+  },
+
+  async createComment(postId: number, body: string) {
+    return request<CommunityComment>(`/api/v1/community/posts/${postId}/comments`, {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  getPoll(postId: number) {
+    return request<CommunityPoll>(`/api/v1/community/posts/${postId}/poll`);
+  },
+
+  /** 1인 1표. 이미 투표했으면 409 ALREADY_VOTED */
+  async vote(postId: number, optionId: number) {
+    return request<CommunityPoll>(`/api/v1/community/posts/${postId}/votes`, {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ optionId }),
+    });
+  },
+
+  async setLiked(postId: number, liked: boolean) {
+    return request<CommunityLikeState>(`/api/v1/community/posts/${postId}/likes`, {
+      method: liked ? "POST" : "DELETE",
+      headers: await csrfHeaders(),
     });
   },
 

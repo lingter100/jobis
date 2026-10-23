@@ -1,0 +1,201 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { Textarea } from "@/components/ui/textarea";
+import { CommunityApiError, communityApi } from "@/features/community/api";
+import { COMMUNITY_LIMITS } from "@/features/community/constants";
+import { formatRelativeTime } from "@/features/community/format-time";
+import type { CommunityComment } from "@/features/community/types";
+
+type CommentsState = {
+  postId: number;
+  items: CommunityComment[];
+  page: number;
+  hasNext: boolean;
+  fetchedAt: number;
+};
+
+/** id 순서가 작성 순서다. 더 보기와 새 댓글이 섞여도 순서·중복을 맞춘다. */
+function mergeComments(current: CommunityComment[], incoming: CommunityComment[]) {
+  const byId = new Map(current.map((comment) => [comment.id, comment]));
+  incoming.forEach((comment) => byId.set(comment.id, comment));
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+/** 댓글 목록(오래된 순)과 입력. 댓글은 작성만 가능하고 수정·삭제는 없다. */
+export function CommentSection({
+  postId,
+  commentCount,
+  onCreated,
+}: {
+  postId: number;
+  commentCount: number;
+  onCreated: () => void;
+}) {
+  const [comments, setComments] = useState<CommentsState | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [body, setBody] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    communityApi.getComments(postId, 0).then(
+      (page) => {
+        if (!active) return;
+        setComments({
+          postId,
+          items: page.items,
+          page: 0,
+          hasNext: page.hasNext,
+          fetchedAt: Date.now(),
+        });
+        setLoadFailed(false);
+      },
+      () => {
+        if (active) setLoadFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [postId]);
+
+  const current = comments?.postId === postId ? comments : null;
+
+  async function loadMore() {
+    if (!current || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const next = await communityApi.getComments(postId, current.page + 1);
+      setComments((prev) =>
+        prev && prev.postId === postId
+          ? {
+              ...prev,
+              items: mergeComments(prev.items, next.items),
+              page: next.page,
+              hasNext: next.hasNext,
+            }
+          : prev,
+      );
+    } catch {
+      setLoadFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    const trimmed = body.trim();
+    if (!trimmed) {
+      setError("댓글을 입력해 주세요.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await communityApi.createComment(postId, trimmed);
+      setComments((prev) =>
+        prev && prev.postId === postId
+          ? { ...prev, items: mergeComments(prev.items, [created]) }
+          : prev,
+      );
+      setBody("");
+      onCreated();
+    } catch (caught) {
+      setError(
+        caught instanceof CommunityApiError && caught.details.body
+          ? caught.details.body
+          : "댓글을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="community-comments-title"
+      className="mt-8 border-t border-[#e5e5e5] pt-6"
+    >
+      <h2 id="community-comments-title" className="mb-4 font-semibold text-[#222]">
+        댓글 {commentCount.toLocaleString("ko-KR")}
+      </h2>
+
+      <form onSubmit={submit} className="mb-6 flex flex-col gap-2">
+        <label htmlFor="community-comment" className="sr-only">
+          댓글 입력
+        </label>
+        <Textarea
+          id="community-comment"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          maxLength={COMMUNITY_LIMITS.commentMax}
+          placeholder="댓글을 남겨 보세요. 등록한 댓글은 수정하거나 삭제할 수 없어요."
+          aria-invalid={Boolean(error)}
+          className="[field-sizing:fixed] min-h-20 resize-y"
+        />
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-[#999]">
+            {body.length.toLocaleString("ko-KR")}/
+            {COMMUNITY_LIMITS.commentMax.toLocaleString("ko-KR")}
+          </span>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="h-9 rounded bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+          >
+            {submitting ? "등록 중…" : "등록"}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
+      </form>
+
+      {current === null && !loadFailed && (
+        <div aria-label="댓글 불러오는 중" className="h-16 animate-pulse rounded bg-[#f5f5f5]" />
+      )}
+      {loadFailed && <p className="text-sm text-[#999]">댓글을 불러오지 못했어요.</p>}
+      {current && current.items.length === 0 && (
+        <p className="py-6 text-center text-sm text-[#999]">첫 댓글을 남겨 보세요.</p>
+      )}
+      {current && current.items.length > 0 && (
+        <ul className="divide-y divide-[#f0f0f0]">
+          {current.items.map((comment) => (
+            <li key={comment.id} className="py-4">
+              <div className="mb-1.5 flex items-center gap-1 text-sm">
+                <span className="font-semibold text-[#333]">{comment.author.nickname}</span>
+                <span className="text-[13px] text-[#999]">
+                  ·{" "}
+                  <time dateTime={comment.createdAt}>
+                    {formatRelativeTime(comment.createdAt, current.fetchedAt)}
+                  </time>
+                </span>
+              </div>
+              <p className="leading-relaxed break-words whitespace-pre-line text-[#333]">
+                {comment.body}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {current?.hasNext && (
+        <button
+          type="button"
+          onClick={loadMore}
+          disabled={loadingMore}
+          className="mt-2 h-10 w-full rounded border border-[#e5e5e5] text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+        >
+          {loadingMore ? "불러오는 중…" : "댓글 더 보기"}
+        </button>
+      )}
+    </section>
+  );
+}

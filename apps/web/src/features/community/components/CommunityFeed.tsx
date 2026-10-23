@@ -3,31 +3,25 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  Bot,
-  ChevronRight,
-  Eye,
-  Heart,
-  MessageSquareMore,
-  MoreHorizontal,
-  Pencil,
-} from "lucide-react";
+import { Bot, ChevronRight, Eye, MessageSquareMore, MoreHorizontal, Pencil } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import { COMMUNITY_DEFAULT_SORT, COMMUNITY_SORT_OPTIONS } from "@/features/community/constants";
+import { LikeButton } from "@/features/community/components/LikeButton";
 import { formatRelativeTime } from "@/features/community/format-time";
 import { MOCK_PERSONAS } from "@/features/community/mocks/community";
 import type {
   CommunityFeedPage,
+  CommunityLikeState,
   CommunityPostSort,
   CommunityPostSummary,
 } from "@/features/community/types";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { cn } from "@/lib/utils";
 
-/** 글 상세·페르소나 화면이 생기기 전까지 연결 대상 */
+/** 페르소나 화면이 생기기 전까지 연결 대상 */
 const PENDING_HREF = ROUTES.comingSoon;
 
 type FeedState = CommunityFeedPage & {
@@ -115,7 +109,21 @@ export function CommunityFeed() {
   }
 
   const isGuest = feed?.limited ?? authStatus !== "authenticated";
-  const postHref = isGuest ? ROUTES.auth : PENDING_HREF;
+
+  function updateLike(postId: number, state: CommunityLikeState) {
+    setFeed((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((post) =>
+              post.id === postId
+                ? { ...post, likedByMe: state.liked, likeCount: state.likeCount }
+                : post,
+            ),
+          }
+        : prev,
+    );
+  }
 
   return (
     <div className="min-w-0">
@@ -216,7 +224,13 @@ export function CommunityFeed() {
           <ul className="divide-y divide-[#e5e5e5]">
             {feed.items.map((post, index) => (
               <li key={post.id}>
-                <PostItem post={post} isFirst={index === 0} href={postHref} now={feed.fetchedAt} />
+                <PostItem
+                  post={post}
+                  isFirst={index === 0}
+                  signedIn={!isGuest}
+                  now={feed.fetchedAt}
+                  onLikeChange={(state) => updateLike(post.id, state)}
+                />
               </li>
             ))}
           </ul>
@@ -280,14 +294,18 @@ function FeedSkeleton() {
 function PostItem({
   post,
   isFirst,
-  href,
+  signedIn,
   now,
+  onLikeChange,
 }: {
   post: CommunityPostSummary;
   isFirst: boolean;
-  href: string;
+  signedIn: boolean;
   now: number;
+  onLikeChange: (state: CommunityLikeState) => void;
 }) {
+  // 비로그인은 글을 누르면 로그인 화면으로 이동한다.
+  const href = signedIn ? ROUTES.communityView(post.id) : ROUTES.auth;
   return (
     <article className={isFirst ? "pt-2 pb-[22px]" : "pt-8 pb-[22px]"}>
       <header className="mb-3 flex items-center gap-3">
@@ -321,11 +339,14 @@ function PostItem({
       </Link>
 
       <div className="mt-3 flex items-center gap-1 text-sm text-[#777]">
-        <span className="-ml-2 flex h-9 items-center gap-1.5 px-2">
-          <Heart aria-hidden className="size-5 fill-[#ccc] text-[#ccc]" />
-          <span className="sr-only">좋아요</span>
-          {post.likeCount.toLocaleString("ko-KR")}
-        </span>
+        <LikeButton
+          postId={post.id}
+          liked={post.likedByMe}
+          likeCount={post.likeCount}
+          signedIn={signedIn}
+          onChange={onLikeChange}
+          className="-ml-2"
+        />
         <Link href={href} className="flex h-9 items-center gap-1.5 px-2 hover:text-[#555]">
           <MessageSquareMore aria-hidden className="size-5 text-[#999]" />
           {post.commentCount > 0 ? post.commentCount.toLocaleString("ko-KR") : "댓글"}
