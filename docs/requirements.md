@@ -151,7 +151,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 
 ## 3. 화면 목록
 
-독립 페이지 18개와 공통 알림·문의 창을 대상으로 한다. 화면 번호는 경로를 식별하기 위한 번호이며 개발 우선순위가 아니다. 2026-10-21에 삭제한 화면(SC-05·06·14·15·22)의 번호는 비워 두고 재사용하지 않는다. 일반 채용공고의 인턴 채용형태는 유지한다.
+독립 페이지 19개와 공통 알림·문의 창을 대상으로 한다. 화면 번호는 경로를 식별하기 위한 번호이며 개발 우선순위가 아니다. 2026-10-21에 삭제한 화면(SC-05·06·14·15·22)의 번호는 비워 두고 재사용하지 않는다. 일반 채용공고의 인턴 채용형태는 유지한다.
 
 | 화면 ID | 화면 및 경로 | 주요 구성 | 요구사항 | 현재 상태 |
 | --- | --- | --- | --- | --- |
@@ -160,7 +160,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-03 | [채용공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 요약, 문항, 상세 요강, 기업 정보, 자동 지원 | WF-JOB, WF-AUTO | develop에서 수집 공고 상세 경로로 통일. 실제 자동 지원 연결은 후속 |
 | SC-04 | [채용달력](../apps/web/src/app/(app)/calendar/page.tsx) /calendar | 월 이동, 필터, 시작·마감 일정, 공고 창(직무별 마감·자소서 쓰기·원문), 즐겨찾기 | WF-CAL | 실제 수집 공고 조회(공고 API) 연결. 즐겨찾기는 브라우저에만 저장, 중앙 저장 미연결 |
 | SC-07 | [자소서 목록](../apps/web/src/app/(site)/cover-letters/page.tsx) /cover-letters | 검색·정렬, 스케쥴러, 전형별 상태 | WF-CL | 모의 데이터 검색·정렬, 실제 저장 문서 미연결 |
-| SC-08 | [자소서 편집](../apps/web/src/app/(app)/cover-letters/new/page.tsx) /cover-letters/new | 문항 탭, 질문·답변, 글자 수, 저장·AI 도구 | WF-CL | 공개 문항·브라우저 임시 저장, 중앙 저장·AI·작성 전 지원 폼 탐색 미연결 |
+| SC-08 | [자소서 편집](../apps/web/src/app/(app)/cover-letters/write/page.tsx) /cover-letters/write | 문항 탭, 질문·답변, 글자 수, 저장·AI 도구 | WF-CL | 공개 문항·브라우저 임시 저장, 중앙 저장·AI·작성 전 지원 폼 탐색 미연결 |
 | SC-09 | [지원서 자동 입력](../apps/web/src/app/(site)/auto-apply/page.tsx) /auto-apply | 공고 선택, 자소서 선택, 내용 확인, 실행 안내 | WF-AUTO | 선택·안내 동작, 실제 자동화 미연결 |
 | SC-10 | [3분 경력기술서](../apps/web/src/app/(site)/career-profile/page.tsx) /career-profile | 기능 소개, 항목 미리보기, 편집·PDF 버튼 | WF-CP | 표시, 시작·편집·출력 미연결 |
 | SC-11 | [취준 성장 로드맵](../apps/web/src/app/(site)/roadmap/page.tsx) /roadmap | 직무 찾기, 경험노트, 기업노트, 지원 준비 | WF-RM | 소개 표시, 단계별 실제 작성 미연결 |
@@ -175,8 +175,9 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-23 | [문의 창](../apps/web/src/features/support/components/InquiryDialog.tsx) | 유형, 내용, 이메일, 첨부, 동의 | WF-SUP | 입력·필수값 검사, 실제 접수 미연결 |
 | SC-24 | [수집 공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 회사·공고명·접수기간, 모집 직무, 공고 원문(HTML·이미지) | WF-JOB, WF-NFR-10 | 실제 수집 공고 조회(공고 API) 연결. 즐겨찾기·자동 지원 버튼 미연결 |
 | SC-35 | [회원가입·로그인](../apps/web/src/app/(site)/auth/page.tsx) /auth | 이메일·비밀번호 가입/로그인, 필수 동의, 오류 안내 | WF-COM-02, WF-ACC-01, WF-APP-03 | 실제 Spring API·MySQL 세션 연결. 이메일 확인·비밀번호 재설정 미구현 |
+| SC-36 | [경험 등록·관리](../apps/web/src/app/(app)/cover-letters/new/page.tsx) /cover-letters/new | 제목·본문·기간·역할·행동·결과·기술, 본인 경험 목록 | WF-DATA-02 | 인증된 Spring API·MySQL 등록·조회·수정·소프트 삭제 연결. 자소서 연결·AI 활용은 후속 |
 
-공고 수집 관리 화면, 지원 실행 결과 화면, 경험노트 작성 화면은 현재 없다. 경험 관리·지원 결과 확인 기능은 필수이며 화면 유무로 제외하지 않는다. 별도 페이지 또는 기존 화면 확장 여부는 8장에서 정한다. 관리자 화면은 제공하기로 확정했으며 와이어프레임이 아직 없어 3.2절에 번호와 경로(안)만 정의한다.
+공고 수집 관리 화면과 지원 실행 결과 화면은 현재 없다. 경험 관리·지원 결과 확인 기능은 필수이며 화면 유무로 제외하지 않는다. 별도 페이지 또는 기존 화면 확장 여부는 8장에서 정한다. 관리자 화면은 제공하기로 확정했으며 와이어프레임이 아직 없어 3.2절에 번호와 경로(안)만 정의한다.
 
 | 추가 연결 대상 | 필수 기능과 연결 | 화면 연결 추천 |
 | --- | --- | --- |
@@ -198,6 +199,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 즐겨찾기 | [즐겨찾기](../apps/web/src/features/recruit-calendar/starred.ts)는 브라우저 저장소에만 보관 | 로그인 계정의 중앙 저장으로 교체. WF-JOB-06, WF-CAL-05 |
 | 회원가입·로그인 | 자체 이메일·비밀번호 API, 세션 쿠키, 실제 헤더·내 계정 표시까지 연결 | 이메일 확인·비밀번호 재설정·탈퇴·전체 세션 관리·운영 속도 제한 보완. WF-ACC, WF-APP-03 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)는 공고의 공개 문항과 브라우저 localStorage 초안을 사용. 미확인 문항은 직접 입력, AI 버튼은 미연결 | 작성 전 실제 지원 문항 탐색·중앙 저장·저장 이력 자동 선택·AI 초안·이유를 포함한 첨삭 연결. WF-CL·JOB-05 |
+| 경험 직접 입력·저장 | `/cover-letters/new/`에서 제목·본문·선택 정보를 입력하고 인증된 API로 MySQL에 등록·조회·수정·소프트 삭제. 기존 자소서 편집기는 `/cover-letters/write/`로 이동 | 경험의 자소서 선택·연결, 파일 추출, 휴지통 복원·영구 삭제는 후속 연결. WF-DATA-02·03·06·07 전체 완료와 구분 |
 | 저장 문서 재열기 | [목록](../apps/web/src/features/cover-letter/components/CoverLetterBoard.tsx)에서 문서 ID 대신 공고·직무를 전달 | 동일 저장 문서를 불러오도록 연결. WF-CL-08 |
 | 자동 지원 | [자동 입력](../apps/web/src/features/auto-apply/components/AutoApplyFlow.tsx)은 데스크톱 안내만 표시 | 서버 실행기·원격 화면·세션 보관과 실제 입력·첨부·승인·저장·접수 결과 연결. WF-AUTO |
 | 개인 이력 | [이력 입력](../apps/web/src/features/account/components/CareerManagementForm.tsx)은 화면 상태만 유지, 주석은 회원 API 저장 언급 | 개인 자료의 중앙 저장·소유권 기준으로 연결. WF-ACC-07 |
