@@ -65,7 +65,7 @@ manifest 필드:
 
 FileRef는 `{ "path": "rows/0/record.json", "sha256": "파일 바이트 SHA-256 64자리", "size_bytes": 실제바이트수 }`다. 예시의 설명 문자열은 유효한 해시가 아니므로 그대로 실행하지 않는다. 경로는 폴더 내부 상대 경로, 구분자는 `/`다. 절대 경로·상위 경로·symlink·Windows 장치 경로는 거부한다. 일반 이미지 파일 16MB, JSON/프롬프트 2MB, manifest 1MB, 참조 파일 합계 64MB, 묶음당 최대 100건이다. 더 크면 원본을 잘라 버리지 말고 묶음을 나눈다.
 
-파일 전송 해시는 **바이트 그대로** 계산한다. artifact.prompt_sha256도 UTF-8 prompt 파일 바이트 기준이다. artifact.schema_sha256은 생성 스키마 JSON의 canonical 해시, config_sha256은 sampling JSON의 canonical 해시다. canonical 규칙은 `ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False` 직렬화 UTF-8 SHA-256이다. v1 sampling은 temperature/max_tokens이며 추가 실행 설정은 runtime.json에 원형 보존하고 인계 때 검토한다. 이 도구는 runtime 메모 내용이나 가중치·Git commit의 진실을 검증하지 않는다.
+파일 전송 해시는 **바이트 그대로** 계산한다. artifact.prompt_sha256도 UTF-8 prompt 파일 바이트 기준이다. artifact.schema_sha256은 생성 스키마 JSON의 canonical 해시, config_sha256은 sampling JSON 전체의 canonical 해시다. canonical 규칙은 `ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False` 직렬화 UTF-8 SHA-256이다. v1 sampling은 temperature/max_tokens를 필수로 받고, v3 인계에서 확인한 선택 필드 repetition_penalty/top_p/banned_whitespace_tokens도 원형 그대로 검증·해시에 포함한다. 추가 실행 환경은 runtime.json에 근거 범위를 표시한다. 이 도구는 runtime 메모 내용이나 가중치·Git commit의 실행 당시 진실을 검증하지 않는다.
 
 snapshot은 [Snapshot](../../services/ai/app/ai/intake_contract.py), record/receipt는 [모듈 사용법](../../services/ai/app/ai/README.md)을 따른다. JSON의 중복 키·NaN은 허용하지 않는다. JSONL 인계 시 원래 파일도 따로 보존하고 행별 JSON으로 포장한다.
 
@@ -89,5 +89,62 @@ python -m app.ai.handoff_cli --bundle <인계폴더> --requests <별도원장.js
 ## 5. 지금 준비된 범위와 남은 조건
 
 - 준비: 인계 파일 검사, 별도 요청 목록과 125번 어댑터 일괄 연결, 중복·상충·미도착 결과 구분, CPU CLI와 합성 파일 회귀.
-- 아직 필요: 실제 v3 자료와 실행 기록 인계, 생산자 규격 합의, 중앙 API 인증/원장/저장 계약 및 실제 연결 시험.
+- 실제 v3 표본 8건 인계·검수 완료 범위는 아래 7장에 기록한다. 아직 필요: 생산자 규격 합의, 중앙 API 인증/원장/저장 계약 및 실제 연결 시험. 없는 과거 실행 기록은 소급 생성하지 않는다.
 - 합성 시험 통과를 실제 모델 정확도나 129번 전체 완료로 표시하지 않는다. 팀원 작업 파일·GPU 실행·학습은 이 준비에 포함하지 않는다.
+
+## 6. 실행 원장 없는 기존 자료의 검수 전용 확장
+
+[ADR-0041](../adr/0041-unbound-handoff-review.md)에 따른 소비자 확장이다. 일반 posting-handoff.v1 서비스 요청 규칙은 유지한다. `--unbound`를 명시했을 때만 다음 자료를 읽고, 기본 loader와 `--requests` 경로에서는 거부한다. 두 CLI 옵션은 동시에 사용할 수 없다.
+
+| 필드 | 검수 전용 값·의미 |
+| --- | --- |
+| bundle_version / binding | posting-handoff.v1 / unbound |
+| bundle_id | 보관 묶음 이름. 실행 ID 아님 |
+| run_id | 반드시 null |
+| sample_id | 기존 행 폴더 같은 보관용 이름. 중앙 공고·요청 ID 아님 |
+| request_id / receipt | 모두 반드시 null. receipt.json을 새로 만들지 않음 |
+| snapshot.snapshot_id / observed_at | null. 임의 snapshot ID·시간대 추가 금지 |
+| snapshot.normalizer_version | 확인 값 또는 null |
+| snapshot.scope / completeness | posting / unknown. 전체 지원 양식의 완전성 추정 금지 |
+| documents / images | 당시 manifest text와 실제 입력 타일. 문서 ID body는 생산자 근거의 이름, image_id는 원래 타일 경로 |
+| hashes / FileRef | 포장한 파일 무결성만 확인. 실행 증거·receipt 해시가 아님 |
+
+`python -m app.ai.handoff_cli --bundle <묶음> --unbound --report <새보고서.json>`으로 실행한다. `unbound_cpu_review` 보고서는 원래 record를 audit에 보존한다. 원장·실행 ID·idempotency 키·서비스 후보를 만들지 않는다. 정상 형식은 needs_review이며 생산자 실패·출력 잘림·손상은 failed가 우선한다. 성공 라벨이 없는 행의 근거 검사는 해당 없음으로 해석한다.
+
+## 7. 2026-10-23 실제 표본 검수
+
+대상은 윤홍준이 전달한 posting-extract-v3-20261023 ZIP의 기존 32B 결과 8건이다. 원문·이미지·인계 폴더·상세 보고서는 Git 밖에 보관한다. 새 GPU 추론·라벨 생성·학습·재수집·생산자 코드 변경은 하지 않았다. 수량은 연결 사례이며 모델 정확도·전체 성공률 평가에 사용하지 않는다.
+
+| 검사 | 결과 |
+| --- | --- |
+| FILES.sha256 | 85개 파일의 크기·SHA 일치, 누락·목록 밖 파일 0. 문서의 84개/문서 제외 설명과 달리 HANDOFF.md도 실제 목록에 포함 |
+| 포장 보존 | 8행 record.jsonl 바이트 전체를 record.json에 그대로 복사. raw·label·manifest text 전부 동일. 입력 타일 10개 보존 |
+| 누락 receipt | 정상 형식 6건 needs_review. request_id/run_id/receipt 모두 null |
+| 실패 보존 | 6_150, 7_16801의 failed/length/label=null 유지, failed 2건 |
+| 텍스트 구간 | 성공 라벨 6행의 57개 근거 모두 text[start:end]==quote. 실패 2행은 label=null이므로 위치 검사 불가 |
+| 이미지 | 2_4202의 2개와 3_5018의 1개, 총 3개 근거 미확인 유지. OCR·의미 검증 안 함 |
+| 사실 강등 | 4_3622의 requirements 2개, 5_1857의 preferred 2개 모두 known→unknown 보존, stats.downgraded와 일치 |
+| 문항 범위 | complete+[] 4건은 본문 문항 없음으로 표시. 문항 있는 2건도 실제 양식·form_revision 미확인, 초안 준비 불가 |
+| 코드 대조 | run_teacher.py는 5e89bfb 파일과 바이트 일치, extract_v3.py는 CRLF→LF 대조 시 일치. 프로세스가 로드한 코드의 독립 증거는 아님 |
+
+5_1857에는 원문 구간은 맞지만 같은 인용이 여러 위치에 나오는 근거가 있다. 이를 ambiguous로 유지하며 근거 위치 일치를 사실의 의미 정확도로 승격하지 않는다. runtime의 dtype·quantization 등은 별도 실행 로그에서 확인한 설정임을 표시했다. 실제 선택 구조화 출력 엔진·가중치 해시·금지 토큰 ID 목록은 미확인으로 유지한다. sec_per_item은 배치 평균이며 단건 속도로 보고하지 않는다.
+
+소비자는 이미 v3 기준이다. v2를 새로 변환하지 않고 다음 실제 인계 차이만 처리했다.
+
+| 기존 소비 경로 | 실제 v3 자료 | 처리 |
+| --- | --- | --- |
+| sampling 두 필드만 허용 | repetition_penalty, banned_whitespace_tokens 추가 | 확인된 선택 필드 타입·범위 검사, 원형·전체 canonical 해시 보존 |
+| 실행/요청 ID와 시간대 필수 | 실행 원장·중앙 ID 없음, 시각은 timezone 없는 문자열 | 검수 전용 unbound 확장, 서비스 경로 필수 조건 유지 |
+| 모델 raw와 후처리 근거가 다름 | raw: source/quote; label: kind/document_id/start/end/verified | 기존 v3 형식·후처리 규칙 유지, Unicode 구간 별도 검사 |
+
+### 담당자 확인 요청
+
+| 담당·파일/계약 | 필요한 이유 | 입력·출력 예시 또는 확인 사항 |
+| --- | --- | --- |
+| 윤홍준: HANDOFF.md 3장 | 파일 목록 설명 정정 | 84개·문서 제외 → 현재 목록 85개·HANDOFF.md 포함 |
+| 윤홍준: posting_meta.json의 fetched_at/captured_at | 당시 시각을 임의 시간대로 해석하지 않기 | timezone 없는 문자열 → 수집기가 사용한 시간대 확인. 확인 전 observed_at=null |
+| 윤홍준: 향후 실행기 인계 계약 | 과거 기록 생성 없이 새 실행부터 추적 가능하게 하기 | 이후 별도 승인된 실행에 request/run/입력·출력·artifact 결합 기록 검토. 이번 8건 receipt는 계속 null |
+| 윤홍준: 코드·환경 증거 | 다른 실행 로그/재구성을 실제 실행 증거로 오인하지 않기 | 소실 로그·금지 토큰 목록·가중치 해시는 현재 미확인 유지. 복구 불가 자료를 새로 만들어 달라는 요청 아님 |
+| 윤선민: source/posting/position 대응·요청 원장·저장 API | 서비스 연결 및 조건부 쓰기 검증 | 수집 postings.id + source/source_id는 대응 후보. 중앙 posting_id/position_id와 동일하다고 확정하지 않음. jobs 배열 순번은 영구 ID 아님 |
+
+이번 기준 develop에는 docs/records 규칙이 없으며, 인계 문서도 engineering-records 브랜치를 미푸시 상태로 설명한다. 번호 충돌을 피하려고 기존 인계 계약과 Jira에 비원문 검수 요약을 남긴다. 작업 기록 규칙이 통합되면 그 형식에 맞춘다. 129번 전체는 중앙 서비스 연결 검증이 남아 진행 중이다.

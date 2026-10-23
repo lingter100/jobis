@@ -14,7 +14,7 @@ Python 3.11+, 기존 Pydantic만 사용한다. 파일·DB·HTTP·GPU 부작용�
 - `expected_artifact`: `schema_version/prompt_version/model_id`, `code_revision/model_revision`(40자리 Git SHA), `prompt_sha256/schema_sha256/config_sha256`. 후자의 다섯 항목이 미확인이라면 null로 표시하며 정상 후보로 통과하지 않는다.
 - `receipt`: 모델 답과 별도로 실행기가 남긴 `receipt_version=posting-intake.v1`, `request_id/run_id/input_sha256/raw_sha256/label_sha256/artifact`. 실행 시점의 지정 artifact/원문을 별도 기록해야 한다. 답을 보고 맞춰 만든 receipt는 증거가 아니다. 함수는 호출자 인증·암호 서명을 검증하지 않는다. 이 형태를 생산자와 합의하고 권한 있는 작업 원장을 연결하기 전 외부 API로 노출하지 않는다.
 
-`schema_sha256`는 실제 생산자 생성 스키마, `prompt_sha256`는 실제 사용한 프롬프트, `code_revision`은 추론+후처리 코드 commit을 가리킨다. `config_sha256`는 이 v1에서 record.sampling의 canonical JSON 해시다. 수치 표현(0과 0.0 포함)을 실행 기록과 동일하게 보존한다. 추가 sampling 설정이 필요하면 계약 버전을 올린다. 모델 revision은 표시명/파일 경로와 별도로 기록하며 로컬 가중치는 revision과의 대응을 실행 계층에서 보장해야 한다.
+`schema_sha256`는 실제 생산자 생성 스키마, `prompt_sha256`는 실제 사용한 프롬프트, `code_revision`은 추론+후처리 코드 commit을 가리킨다. `config_sha256`는 record.sampling 전체의 canonical JSON 해시다. 수치 표현(0과 0.0 포함)을 실행 기록과 동일하게 보존한다. 필수 temperature/max_tokens 외에 확인된 v3 선택 필드 repetition_penalty/top_p/banned_whitespace_tokens를 허용하고 삭제·정규화하지 않는다. 다른 필드는 계약 검토 전 거부한다([ADR-0041](../../../../docs/adr/0041-unbound-handoff-review.md)). 모델 revision은 표시명/파일 경로와 별도로 기록하며 로컬 가중치는 revision과의 대응을 실행 계층이 보장해야 한다.
 
 ## 해시와 반환값
 
@@ -55,7 +55,11 @@ known 값·0·false를 보존하고, 문항의 누락된 required/min_length/app
 
 `handoff_bundle`은 자료 무결성, `handoff_review`는 별도 요청 목록과 재전송/상충 대조, `handoff_cli`는 로컬 읽기·새 보고서 작성을 담당한다. 한 배치 내 중복 검사는 중앙 DB의 원자적 중복 억제가 아니다. 원장이 최신인지·신뢰할 수 있는지는 호출자가 보장하고 실제 저장 시 재확인해야 한다.
 
-팀원에게 받을 항목·FileRef/manifest/requests 형식·크기 제한·누락 처리·실행 절차는 [인계 계약](../../../../docs/contracts/ai-handoff.md)을 따른다. 보고서에는 원문이 있으므로 OS 접근 권한이 제한된 경로에 보존하고 Git에 올리지 않는다. 실제 자료 인계·인증/저장 연결은 아직 남아 있다.
+팀원에게 받을 항목·FileRef/manifest/requests 형식·크기 제한·누락 처리·실행 절차는 [인계 계약](../../../../docs/contracts/ai-handoff.md)을 따른다. 보고서에는 원문이 있으므로 OS 접근 권한이 제한된 경로에 보존하고 Git에 올리지 않는다. 실제 인증/저장 연결은 아직 남아 있다.
+
+실행 ID·원장이 없는 기존 자료는 `--requests` 대신 `--unbound`를 명시한다. manifest의 `binding=unbound`, `run_id=null`, 표본의 보관용 `sample_id`, `request_id=null`, `receipt=null`을 요구한다. snapshot의 중앙 ID·시각은 null, 완전성은 unknown으로 남긴다. 실행 당시 기록을 만들지 않으며 `adapt_v3`의 요청 객체도 합성하지 않는다. 기본 loader·일반 원장 경로에서는 이 묶음을 거부한다. 검수 전용 확장이며 중앙 API 규격 합의는 별도다.
+
+이 경로는 `unbound_review`의 형식·Unicode 구간·후처리 검사를 수행한다. 정상 형식도 needs_review, 실패·잘림은 failed이며 결과의 모든 승인 플래그는 false다. 실패 행의 text_spans=[]는 라벨이 없어 검사 불가라는 뜻으로, 근거 검사 통과가 아니다. 입력·보고서 덮어쓰기 금지와 합성 자료 명시 규칙은 일반 CLI와 같다.
 
 ## 서비스 품질 수용 기준 (118번)
 
