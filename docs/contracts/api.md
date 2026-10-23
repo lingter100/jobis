@@ -100,7 +100,8 @@
       "likeCount": 1,
       "commentCount": 0,
       "viewCount": 77,
-      "createdAt": "2026-10-23T02:00:00Z"
+      "createdAt": "2026-10-23T02:00:00Z",
+      "likedByMe": false
     }
   ],
   "page": 0,
@@ -111,6 +112,7 @@
 ```
 
 - `bodyPreview`는 본문 앞 300자다.
+- `likedByMe`는 조회자가 좋아요한 글인지다. 비로그인은 항상 `false`다.
 - 비로그인이면 `page`·`size`를 무시하고 선택한 정렬의 상위 4개만 응답하며 `limited: true`, `hasNext: false`다.
 - 알 수 없는 `sort`는 `400 INVALID_REQUEST`이고 `details.sort`에 사유를 담는다.
 
@@ -157,6 +159,76 @@
 - 성공: `201 Created`, `{ "id": 13 }`.
 - 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
 - 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
+
+### `GET /community/posts/{postId}`
+
+로그인 필요. 글 상세를 조회하며 호출할 때마다 조회 수가 1 오른다. 응답의 `viewCount`는 오른 뒤의 값이다.
+
+```json
+{
+  "id": 12,
+  "type": "POLL",
+  "title": "서류 광탈 vs 최종 불합",
+  "body": "",
+  "author": { "memberId": 3, "nickname": "무서운 모기" },
+  "likeCount": 4,
+  "commentCount": 2,
+  "viewCount": 78,
+  "createdAt": "2026-10-23T02:00:00Z",
+  "likedByMe": true,
+  "poll": {
+    "options": [
+      { "id": 31, "label": "서류 광탈", "voteCount": 3 },
+      { "id": 32, "label": "최종 불합", "voteCount": 5 }
+    ],
+    "myOptionId": 32,
+    "totalVotes": 8
+  }
+}
+```
+
+- `poll`은 투표 글만 있고 일반 글은 `null`이다.
+- 투표 결과(`voteCount`, `totalVotes`)는 조회자가 투표한 뒤에만 채운다. 투표 전에는 `myOptionId`와 함께 `null`이다.
+- 없는 글·숨긴 글은 `404 POST_NOT_FOUND`다.
+
+### `GET /community/posts/{postId}/comments`
+
+로그인 필요. 오래된 댓글부터 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다.
+
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "body": "저도 비슷한 경험이 있어요.",
+      "author": { "memberId": 5, "nickname": "읽는 펭귄" },
+      "createdAt": "2026-10-23T03:00:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+### `POST /community/posts/{postId}/comments`
+
+로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`다.
+
+### `GET /community/posts/{postId}/poll`
+
+로그인 필요. 투표 현황만 조회한다. 형식은 글 상세의 `poll`과 같다. 투표 글이 아니면 `400 NOT_A_POLL`이다.
+
+### `POST /community/posts/{postId}/votes`
+
+로그인·CSRF 필요. `{ "optionId": 32 }`. 1인 1표이며 변경·취소는 없다. 성공하면 결과가 채워진 투표 현황을 응답한다.
+
+- 이미 투표했으면 `409 ALREADY_VOTED`.
+- 이 투표의 선택지가 아니면 `400 INVALID_REQUEST`(`details.optionId`). 투표 글이 아니면 `400 NOT_A_POLL`.
+
+### `POST /community/posts/{postId}/likes` · `DELETE /community/posts/{postId}/likes`
+
+로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
 
 ## 공통 오류 예시
 
