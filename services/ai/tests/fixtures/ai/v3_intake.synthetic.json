@@ -1,0 +1,42 @@
+{
+  "fixture_kind": "synthetic_contract_example_not_gold",
+  "description": "직접 만든 한국어 계약 시험 자료. 실제 공고·모델 출력·학습 정답이 아니다.",
+  "text": "🧪 합성 공고\n회사: 예시연구소\n제목: 데이터 서비스 개발자 모집\n직무: 백엔드 개발\n경력: 신입\n모집 인원: 0명\n마감: 2026년 11월 1일\n지원: https://example.com/jobs/7/apply\n자기소개: 협업 경험을 적어주세요.\n분량: 500바이트, 공백 제외\n",
+  "raw_label": {
+    "schema_version": "posting-extract.v3",
+    "title": {"value": "데이터 서비스 개발자 모집", "state": "known", "evidence_ids": ["title"]},
+    "company_name": {"value": "예시연구소", "state": "known", "evidence_ids": ["company"]},
+    "company_type": {"value": null, "state": "not_stated", "evidence_ids": []},
+    "jobs": [{
+      "name": {"value": "백엔드 개발", "state": "known", "evidence_ids": ["job"]},
+      "career_level": {"value": "신입", "state": "known", "evidence_ids": ["career"]},
+      "employment_type": {"value": null, "state": "unknown", "evidence_ids": []},
+      "location": {"value": null, "state": "unknown", "evidence_ids": []},
+      "headcount": {"value": 0, "state": "known", "evidence_ids": ["headcount"]},
+      "requirements": [], "preferred": []
+    }],
+    "start": {"raw": {"value": null, "state": "not_stated", "evidence_ids": []}, "precision": "unknown"},
+    "end": {"raw": {"value": "2026년 11월 1일", "state": "known", "evidence_ids": ["deadline"]}, "precision": "date"},
+    "application_url": {"value": "https://example.com/jobs/7/apply", "state": "known", "evidence_ids": ["url"]},
+    "questions": {"status": "complete", "items": [{
+      "order": {"value": null, "state": "unknown", "evidence_ids": []},
+      "text": {"value": "협업 경험을 적어주세요.", "state": "known", "evidence_ids": ["question"]},
+      "max_length": {"value": 500, "state": "known", "evidence_ids": ["limit"]},
+      "length_unit": {"value": "byte", "state": "known", "evidence_ids": ["limit"]},
+      "count_spaces": {"value": false, "state": "known", "evidence_ids": ["spaces"]}
+    }]},
+    "evidence": [
+      {"id": "company", "source": "text", "quote": "회사: 예시연구소"},
+      {"id": "title", "source": "text", "quote": "제목: 데이터 서비스 개발자 모집"},
+      {"id": "job", "source": "text", "quote": "직무: 백엔드 개발"},
+      {"id": "career", "source": "text", "quote": "경력: 신입"},
+      {"id": "headcount", "source": "text", "quote": "모집 인원: 0명"},
+      {"id": "deadline", "source": "text", "quote": "마감: 2026년 11월 1일"},
+      {"id": "url", "source": "text", "quote": "지원: https://example.com/jobs/7/apply"},
+      {"id": "question", "source": "text", "quote": "자기소개: 협업 경험을 적어주세요."},
+      {"id": "limit", "source": "text", "quote": "분량: 500바이트"},
+      {"id": "spaces", "source": "text", "quote": "공백 제외"}
+    ],
+    "issues": []
+  }
+}

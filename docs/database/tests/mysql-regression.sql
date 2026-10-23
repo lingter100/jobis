@@ -33,8 +33,8 @@ VALUES (94101,'test-a@example.com','test-A','USER','ACTIVE',NOW(),NOW(),NOW(),NO
 
 INSERT INTO attachment_file (id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,upload_status,created_at,updated_at)
 VALUES ('file-a',94101,'RESUME','synthetic.pdf','synthetic/a','application/pdf',1,REPEAT('a',64),'READY',NOW(),NOW());
-INSERT INTO experience (id,member_id,title,source,source_file_id,source_file_hash,created_at,updated_at)
-VALUES ('experience-a',94101,'synthetic','EXTRACTED','file-a',REPEAT('a',64),NOW(),NOW());
+INSERT INTO experience (id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at)
+VALUES ('experience-a',94101,'synthetic','synthetic experience content','EXTRACTED','file-a',REPEAT('a',64),NOW(),NOW());
 CALL jobis_test_reject(
   'UPDATE experience SET member_id=94102 WHERE id=''experience-a''',1452);
 UPDATE experience SET source_file_id=NULL WHERE id='experience-a';

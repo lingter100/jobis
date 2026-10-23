@@ -1,0 +1,58 @@
+# v3 결과의 CPU 서비스 변환·검증
+
+S15P31B103-125 / [ADR-0038](../../../../docs/adr/0038-v3-cpu-intake-provenance.md).
+`from app.ai.posting_intake import adapt_v3`로 불러와 `adapt_v3(record, request, receipt)`를 호출한다.
+Python 3.11+, 기존 Pydantic만 사용한다. 파일·DB·HTTP·GPU 부작용이나 신규 endpoint는 없다.
+
+`intake_contract`는 요청/실행 기록, `v3_payload`는 출력 형식, `text_grounding`은 인용 위치, `v3_projection`은 필드 변환, `posting_intake`는 전체 검증 순서와 반환 상태를 담당한다. 하위 변환 함수만 호출해 검증을 건너뛰지 말고 서비스에서는 `adapt_v3`를 진입점으로 쓴다.
+
+## 입력과 신뢰 경계
+
+- `record`: 생산자 JSONL 한 행. `id`, `model`, `prompt_version`, `sampling={temperature,max_tokens}`, `status`, `error`, `finish_reason`, `raw` JSON 문자열, 후처리 `label`을 받는다. 소비하지 않는 실행 통계도 원본에 보존한다. `posting-extract.v3`만 받으며 원출력과 후처리를 각각 검증한다.
+- `request`: [intake_contract.py](intake_contract.py)의 `IntakeRequest`. `request_id/source_id/posting_ref/position_ref`, `visibility=public`, `snapshot`, `current_snapshot_id/current_content_sha256`, `expected_artifact`, `requested_fields`, `state`, 시간대 있는 `deadline_at` 또는 null. ID는 문자열이고 record의 숫자 ID만 문자열로 대조한다. 현재 상태는 신뢰한 호출자가 저장소에서 읽어 전달해야 한다.
+- `snapshot`: `snapshot_id/content_sha256/normalizer_version/observed_at/scope/completeness`, `documents[{document_id,text,sha256}]`, `links[{link_id,document_id,href,purpose,allowed}]`, `observed_attributes`, `unread_reasons`, `images[{image_id,sha256}]`. scope는 posting/public_application_form뿐이다. 로그인 후 개인 양식 자료는 입력하지 않는다. 링크 허용·개인정보 제외는 호출자 책임이다. URL을 방문하거나 이미지 바이트를 읽지 않는다.
+- `expected_artifact`: `schema_version/prompt_version/model_id`, `code_revision/model_revision`(40자리 Git SHA), `prompt_sha256/schema_sha256/config_sha256`. 후자의 다섯 항목이 미확인이라면 null로 표시하며 정상 후보로 통과하지 않는다.
+- `receipt`: 모델 답과 별도로 실행기가 남긴 `receipt_version=posting-intake.v1`, `request_id/run_id/input_sha256/raw_sha256/label_sha256/artifact`. 실행 시점의 지정 artifact/원문을 별도 기록해야 한다. 답을 보고 맞춰 만든 receipt는 증거가 아니다. 함수는 호출자 인증·암호 서명을 검증하지 않는다. 이 형태를 생산자와 합의하고 권한 있는 작업 원장을 연결하기 전 외부 API로 노출하지 않는다.
+
+`schema_sha256`는 실제 생산자 생성 스키마, `prompt_sha256`는 실제 사용한 프롬프트, `code_revision`은 추론+후처리 코드 commit을 가리킨다. `config_sha256`는 이 v1에서 record.sampling의 canonical JSON 해시다. 수치 표현(0과 0.0 포함)을 실행 기록과 동일하게 보존한다. 추가 sampling 설정이 필요하면 계약 버전을 올린다. 모델 revision은 표시명/파일 경로와 별도로 기록하며 로컬 가중치는 revision과의 대응을 실행 계층에서 보장해야 한다.
+
+## 해시와 반환값
+
+문서/원출력 해시는 문자열 그대로 UTF-8 SHA-256이다. `canonical_sha256`는 `ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False` JSON의 UTF-8 SHA-256이다.
+
+- `snapshot_sha256`: documents/links/observed_attributes/scope/completeness/unread_reasons 객체를 해시한다. 문서 해시도 재계산한다.
+- `input_sha256`: source/posting/position ref, snapshot ID/content hash, normalizer version, observed_at, images, visibility를 결합한다. 이미지 내용 자체는 읽지 않으므로 이미지 해시의 진실은 수집 계층이 보장한다.
+- receipt의 raw/label 해시를 재계산하고, request ID와 artifact/config도 대조한다.
+- `idempotency_key`: adapter version + input hash + artifact + 정렬한 requested_fields. request ID는 재전송 키와 별개다. **키 반환은 중복 실행/저장 억제 구현이 아니다.** 저장소에서 원자적으로 적용해야 한다.
+
+| 반환 | 의미 |
+| --- | --- |
+| `ok`, `candidate_valid=true` | 요청 필드의 구조·현재 입력·실행 버전·근거 위치 검증 통과. 의미 정답 판정 아님 |
+| `needs_review`, payload=null | provenance 누락, 중복 인용, 이미지, 불완전 입력, 문항 범위/제약 미확인 등 |
+| `failed`, payload=null | 해시·버전·스키마·원문 구간 오류, 잘린 출력, 생산자 실패, 옛 snapshot 등 |
+| `cancelled`, payload=null | 취소·만료된 요청. 늦게 온 결과를 처리하지 않음 |
+
+`publication_allowed=false`, `draft_ready=false`를 항상 반환한다. 반환한 issue의 code/path/severity로 원문을 노출하지 않고 상태를 표시할 수 있다. `audit`에는 원본 record/receipt·원본 해시·검수용 normalized_candidate가 있으므로 내부 비공개 검수 저장에만 쓴다. 검증 실패를 성공으로 재포장하지 않는다. request/record 각 2MB, receipt 16KB를 복제 전에 검사하고 취소는 record 처리 전에 중단한다. 이런 중단과 잘못된 JSON 타입의 원본 보존은 호출자 원장이 담당한다. 함수가 수신 크기 제한이나 저장소 역할을 하지는 않는다.
+
+## 변환과 한계
+
+company/title/jobs/start/end/application_url/questions를 서비스 필드군으로 변환하고 요청하지 않은 군은 생략한다. 단, 반환할 필드만 골라 검증을 우회하지 않도록 원래 record 전체를 검증한다. 날짜에 23:59·시간대를 추가하지 않는다. apply_link는 유일하게 일치하는 허용 관찰 링크 ID다. 직무·문항 ref는 snapshot 내 순번으로 생성하며 중앙 영구 ID로 사용하지 않는다.
+
+known 값·0·false를 보존하고, 문항의 누락된 required/min_length/applies_to는 unknown이다. 단위는 character→characters, byte→bytes, word→words로만 바꾼다. 0 분량 제한은 무제한으로 해석하지 않고 검수한다. 폼 revision·인코딩 등 제약이 없어 문항을 요청한 v3 결과는 항상 needs_review다. 공개 본문의 complete+[]도 전체 양식의 문항 없음이 아니다. 실제 양식 확인/초안 준비 판정은 124번 범위다.
+
+원문의 유일한 exact/whitespace-normalized 인용 구간을 구분하고 반복 인용은 ambiguous로 남긴다. Unicode code point 반열린 구간을 쓰며 JS UTF-16 인덱스를 그대로 넣지 않는다. `verified`나 모델 자기 확신은 승인 근거가 아니다. 인용이 있는지와 해당 인용이 추출값의 뜻을 뒷받침하는지는 별도 검사다. 이미지 근거·후처리 근거 제거·known→unknown 변경도 보존하고 검수한다. `sec_per_item` 등은 `audit.producer_metrics`로 보존할 뿐 단건 latency로 재해석하지 않는다.
+
+현재 확인한 서버 v3 출력에는 완전한 receipt가 없어 실제 worker→저장→조회 통합은 미완료다. 서버 스크립트·데이터·모델·GPU 환경을 이 구현에 맞춰 수정하지 않는다.
+
+## CPU 회귀 실행
+
+`services/ai`에서 `python -m pytest tests/ai/test_v3_intake.py -q`.
+[합성 fixture](../../tests/fixtures/ai/v3_intake.synthetic.json)와 테스트 안의 receipt 생성은 계약 시험 전용이다. 실제 공고·모델 출력·독립 사람 gold가 아니며 정확도나 학습 준비 완료의 근거로 사용하지 않는다. 테스트는 네트워크 호출 차단과 신규 프로세스에서 GPU 모듈 미수입도 확인한다.
+
+## 인계 폴더 일괄 검수 (129번)
+
+`python -m app.ai.handoff_cli --bundle <폴더> --requests <별도원장.json> --report <새보고서.json>`으로 실제 파일 해시 검사 후 위 어댑터를 일괄 호출한다. 합성 시험만 `--allow-synthetic`을 붙인다. 입력·기존 보고서 덮어쓰기와 GPU·서비스 저장은 하지 않는다. 정상 검수 0, 검수 필요 2, 입력/실행 오류 1을 반환한다.
+
+`handoff_bundle`은 자료 무결성, `handoff_review`는 별도 요청 목록과 재전송/상충 대조, `handoff_cli`는 로컬 읽기·새 보고서 작성을 담당한다. 한 배치 내 중복 검사는 중앙 DB의 원자적 중복 억제가 아니다. 원장이 최신인지·신뢰할 수 있는지는 호출자가 보장하고 실제 저장 시 재확인해야 한다.
+
+팀원에게 받을 항목·FileRef/manifest/requests 형식·크기 제한·누락 처리·실행 절차는 [인계 계약](../../../../docs/contracts/ai-handoff.md)을 따른다. 보고서에는 원문이 있으므로 OS 접근 권한이 제한된 경로에 보존하고 Git에 올리지 않는다. 실제 자료 인계·인증/저장 연결은 아직 남아 있다.

@@ -151,6 +151,7 @@ erDiagram
         CHAR id PK
         BIGINT member_id
         VARCHAR title
+        MEDIUMTEXT content
         DATE start_ym
         DATE end_ym
         TEXT role

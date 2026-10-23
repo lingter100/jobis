@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Building2,
   CalendarCheck,
   FileText,
@@ -54,6 +55,12 @@ export const PC_NAV_MENUS: NavMenu[] = [
     label: "자기소개서",
     href: ROUTES.coverLetterNew,
     items: [
+      {
+        label: "내 경험",
+        description: "프로젝트·활동·업무 경험 등록과 관리",
+        href: ROUTES.experiences,
+        icon: BookOpen,
+      },
       {
         label: "자기소개서",
         description: "자소서 작성·보관·지원 관리",
@@ -116,6 +123,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "홈", href: ROUTES.home },
   { label: "채용달력", href: ROUTES.calendar },
   { label: "채용공고", href: ROUTES.jobs },
+  { label: "내 경험", href: ROUTES.experiences },
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
   { label: "기업정보", href: ROUTES.companies },
   { label: "잡이스 블로그", href: ROUTES.comingSoon },
