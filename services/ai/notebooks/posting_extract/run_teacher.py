@@ -25,6 +25,9 @@ def main():
     ap.add_argument("--max-model-len", type=int, default=49152)
     ap.add_argument("--max-tokens", type=int, default=6144)
     ap.add_argument("--gpu-mem", type=float, default=0.85)
+    # 결정적 생성(0)은 반복에 한 번 빠지면 못 빠져나온다. 실패 건 재시도에서만 무작위성·반복 억제를 준다 (TS-0005)
+    ap.add_argument("--temperature", type=float, default=0.0)
+    ap.add_argument("--repetition-penalty", type=float, default=1.0)
     a = ap.parse_args()
 
     # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다
@@ -56,7 +59,9 @@ def main():
     tile_root = a.manifest.parent
     llm = LLM(model=a.model, max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
               limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=0)
-    sampling = {"temperature": 0.0, "max_tokens": a.max_tokens}
+    sampling = {"temperature": a.temperature, "max_tokens": a.max_tokens, "repetition_penalty": a.repetition_penalty}
+    if a.temperature > 0:
+        sampling["top_p"] = 0.9
     # JSON 토큰 사이 공백을 허용하면 모델이 공백·탭 반복에 빠져 출력 한도를 다 쓴다 (평가 첫 64건 중 16건)
     try:
         structured = StructuredOutputsParams(json=MODEL_SCHEMA, disable_any_whitespace=True)
