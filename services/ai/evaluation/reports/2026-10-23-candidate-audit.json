@@ -1,0 +1,33 @@
+{
+  "date": "2026-10-23",
+  "issue": "S15P31B103-116",
+  "manifest_sha256": "900fc175a1a57e1af78429f2b2c95489bc69b7968dd533fd753f78326f6a62e0",
+  "validator_sha256": "13597f5fbcf1ecd3a80012c8b21ac8dbf56372bef95dacb133568142d7e2c12a",
+  "inference_performed": false,
+  "training_performed": false,
+  "semantic_accuracy_measured": false,
+  "models": {
+    "8b": {
+      "count": 30,
+      "strict_valid": 1,
+      "strict_valid_ids": [
+        15469
+      ],
+      "outputs_sha256": "f574df01ac2d1eab2b5eaab1cbd762408562b4a3a814199460314cb91689edfd",
+      "usable_candidate": 0,
+      "usable_candidate_ids": []
+    },
+    "32b": {
+      "count": 30,
+      "strict_valid": 1,
+      "strict_valid_ids": [
+        2066
+      ],
+      "outputs_sha256": "7a809ed2054b40a7d0528b924e1bc0c2f8750f4a0c21046968193016faf0b93c",
+      "usable_candidate": 1,
+      "usable_candidate_ids": [
+        2066
+      ]
+    }
+  }
+}

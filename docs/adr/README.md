@@ -13,6 +13,7 @@
 
 | 번호 | 제목 | 상태 |
 | --- | --- | --- |
+
 | [0001](0001-monorepo-structure.md) | 모노레포 디렉터리 구조 | 제안 (`services/runner` 추가는 ADR-0011) |
 | [0002](0002-web-frontend-stack.md) | 웹 프론트엔드 기술 스택 | 승인 |
 | [0003](0003-initial-implementation-baseline.md) | 초기 데스크톱과 서버 구현 기준 | 승인 (인프라 ADR-0004, DB ADR-0006, 개인 저장 경계 ADR-0007, 데스크톱 우선 구현 ADR-0010, 인증 ADR-0014, CI/CD ADR-0015로 일부 대체) |
@@ -32,3 +33,21 @@
 | [0017](0017-mattermost-deployment-notifications.md) | Mattermost 배포 결과 알림 | 승인 |
 | [0018](0018-database-snapshot-promotion.md) | 개발 DB 스냅샷의 운영 자동 반영 | 승인 |
 | [0019](0019-fsc-company-information.md) | 금융위원회 기업기본정보 API 연동 | 승인 |
+| [0020](0020-h200-bf16-lora-first.md) | H200 단일 GPU의 BF16 LoRA 우선 학습 | 제안 (최초 과제 가설 일부 대체됨: ADR-0025) |
+| [0021](0021-grounded-retrieval-model-evaluation.md) | 근거 검색과 생성 분리 및 검색 모델 비교 | 제안 |
+| [0022](0022-ai-data-evaluation-gates.md) | AI 데이터 분할과 모델 채택 평가 기준 | 제안 (첫 과제의 데이터 구성 일부 대체됨: ADR-0025) |
+| [0023](0023-ai-data-sourcing-freshness.md) | AI 데이터 확보와 최신성 및 수량 판단 기준 | 제안 |
+| [0024](0024-task-adapters-and-inference-artifacts.md) | 기능별 순차 학습과 추론 산출물 관리 | 제안 (첨삭 우선 가설 일부 대체됨: ADR-0025) |
+| [0025](0025-evidence-grounded-extraction-first.md) | 원문 정답을 검증할 수 있는 추출 과제 우선 | 제안 |
+| [0026](0026-application-discovery-and-profile-reuse.md) | 작성 전 지원 양식 탐색과 저장 이력 자동 재사용 | 제안 |
+| [0027](0027-application-workspace-and-form-versions.md) | 공고별 지원 작업과 양식 버전을 중심으로 기능 연결 | 제안 |
+| [0028](0028-ai-assisted-posting-collection.md) | 공고 수집에 AI 탐색과 근거 기반 구조화 연결 | 제안 |
+| [0029](0029-collection-baseline-model-runtime.md) | AI 공고 수집의 무학습 기준선과 모델 실행 경계 | 부분 대체됨 (ADR-0031), 나머지 제안 |
+| [0030](0030-collection-data-and-training-gates.md) | 공고 수집 정답 데이터와 조건부 학습 채택 기준 | 부분 대체됨 (ADR-0031), 나머지 제안 |
+| [0031](0031-posting-extraction-teacher-integration.md) | 교사 라벨 후보와 독립 정답을 분리한 공고 추출 통합 | 제안 |
+| [0032](0032-external-teacher-label-policy.md) | 외부 교사 모델의 조건부 비교와 학습 이용 경계 | 제안 |
+| [0033](0033-real-pilot-input-reservation.md) | 실제 업로드 pilot의 공통 입력과 개발 그룹 예약 | 제안 |
+| [0034](0034-agent-reviewed-pilot-benchmark.md) | 에이전트 원문 검수 기반 pilot 추론 비교와 잠정 평가 | 승인 (pilot 실행 범위; 모델 채택 미정) |
+| [0035](0035-extraction-candidate-gate.md) | 추출 형식 통과와 최소 내용 후보 분리 | 제안 |
+| [0036](0036-jobis-generation-model-candidates.md) | Jobis 생성 모델 후보와 역할 선정 | 제안 |
+| [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (중복 제외는 사용자 지시) |

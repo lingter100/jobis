@@ -11,7 +11,7 @@ import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { PositionContent } from "@/features/job-posting/components/PostingContent";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 import { toDateKey, WEEKDAY_NAMES_KO } from "@/features/recruit-calendar/calendar";
-import { formatDday } from "@/lib/date";
+import { formatDateTime, formatDday } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 /** 직무 목록에서 처음에 보여 줄 줄 수 */
@@ -251,11 +251,13 @@ function PositionRow({
   );
 }
 
-/** 2026.10.07(수) ~ 2026.10.21(화) 23:59 */
+/** 수집일을 접수 시작일로 오인하지 않고, 수집한 마감 시각을 표시한다. */
 function formatPeriod(posting: JobPosting) {
-  const start = formatDay(posting.startAt);
+  const start = posting.tags?.includes("시작일 미표기")
+    ? "원문에 시작일 미표기"
+    : formatDay(posting.startAt);
   if (posting.isRolling) return `${start} ~ 채용 시 마감`;
-  return `${start} ~ ${formatDay(posting.endAt)} 23:59`;
+  return `${start} ~ ${formatDateTime(posting.endAt)}`;
 }
 
 function formatDay(iso: string) {

@@ -5,6 +5,8 @@
 !app/**
 !collector/
 !collector/**
+!modeling/
+!modeling/**
 !tests/
 !tests/**
 **/__pycache__/
