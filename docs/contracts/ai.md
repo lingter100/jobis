@@ -99,7 +99,7 @@
 
 정상 한국어 문항, 제한 미기재, bytes/characters 차이, 필수=false, 충돌, 원문 읽기 실패, 로그인 필요, 잘린 출력, 섹션 밖 근거, 같은 제목의 다직무, 관찰되지 않은 링크, 옛 버전 결과, 재시도 중복, 취소 후 늦은 결과를 시험한다. 직접 만든 예시는 계약 설명용이고 실제 한국 공고 성적은 별도 정답 세트로 평가한다.
 
-이번에는 사람이 읽을 수 있는 계약과 JSON 예시·정책만 작성했다. 실행 가능한 API validator/JSON Schema·서비스 handler는 후속 구현 범위이며, JSON 구문 확인을 전체 계약 시험 통과로 보고하지 않는다. 추천·초안·첨삭·개인 양식 매핑 계약도 이 파일의 후속 버전에서 별도로 정의한다.
+2026-10-23의 125번에서 아래 v3 CPU 어댑터와 합성 계약 시험을 구현했다. 전체 collection.v1 HTTP handler·저장·실제 worker 통합은 후속 범위다. JSON 구문 확인이나 합성 자료의 CPU 시험을 모델 정확도로 보고하지 않는다. 추천·초안·첨삭·개인 양식 매핑 계약은 후속 버전에서 별도로 정의한다.
 
 ## v3 서비스 연결 경계 (2026-10-23)
 
@@ -119,7 +119,13 @@
 | 상태 | 문법 통과·근거 검증·의미 검수·서비스 사용 가능 분리. 빈 jobs/실패/잘림/옛 snapshot/취소 후 늦은 결과는 정상 완료 불가 |
 | 속도·자원 | batch throughput과 단건 latency, cold/warm, peak allocated/reserved 또는 장치 전체 사용량·샘플 간격 명시. batch 시간/건수를 순차 latency와 혼합하지 않음 |
 
-첫 구현은 `services/ai/app/ai/`, `tests/ai/`다. collector·학습·GPU worker를 중복 작성하지 않는다. request/idempotency와 중앙 공고·직무·양식 revision을 연결하며 신규 HTTP endpoint·인증·저장 스키마는 아직 미정이다. 합성 fixture 검사와 실제 v3 통합 검사를 구분한다.
+CPU 구현은 [`services/ai/app/ai/`](../../services/ai/app/ai/README.md)의 `adapt_v3(record, request, receipt)`이며 시험은 `services/ai/tests/ai/test_v3_intake.py`다. 정확한 입력 필드·해시 규칙·사용법은 모듈 README와 [ADR-0038](../adr/0038-v3-cpu-intake-provenance.md)을 따른다. `posting-intake.v1`은 이 소비 어댑터의 버전이고 collection.v1 전체 API 구현이 아니다.
+
+신뢰한 호출자가 현재 요청 상태/원문 snapshot/지정 artifact를 전달하고 별도 실행 기록 receipt의 request·원문·raw/label·모델/코드/프롬프트/스키마/설정 해시를 대조한다. 없는 실행 정보를 사후 생성해 승인하지 않는다. receipt는 호출자 인증이나 암호 서명이 아니며 실제 producer와의 인계 규격은 합의 대기다. 이번에 읽은 서버 v3 기록만으로는 정상 후보에 필요한 provenance가 부족하다.
+
+검증 결과는 `ok/needs_review/failed/cancelled` 중 하나다. `candidate_valid=true`는 구조·원문 구간·현재 입력과 실행 버전 검사 통과이며, 인용의 의미 정확도를 판정하지 않는다. `publication_allowed=false`, `draft_ready=false`는 항상 유지한다. 문제가 있는 결과의 payload는 null, 원본·검수용 변환 후보는 비공개 audit로 분리한다. 취소/크기 초과는 복제 전 중단하므로 호출자가 원출력을 보존해야 한다.
+
+직무·문항 ref는 snapshot 내부 식별자이고 원래 v3에 없는 제약은 unknown이다. questions를 요청하면 실제 폼 revision·제약 인계 전까지 needs_review이며 complete/none_confirmed로 승격하지 않는다. 재전송 키를 반환하지만 저장소의 원자적 중복 억제는 구현하지 않는다. collector·학습·GPU worker·중앙 공고/직무/양식 ID·신규 HTTP endpoint·인증·DB 스키마는 수정하지 않았다. 합성 fixture 검사와 실제 v3 통합 검사를 구분한다.
 
 ## 오프라인 posting-extract.v2 연결 (2026-10-22, 재현 보관)
 

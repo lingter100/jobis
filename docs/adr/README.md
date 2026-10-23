@@ -51,3 +51,4 @@
 | [0035](0035-extraction-candidate-gate.md) | 추출 형식 통과와 최소 내용 후보 분리 | 제안 |
 | [0036](0036-jobis-generation-model-candidates.md) | Jobis 생성 모델 후보와 역할 선정 | 제안 |
 | [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (중복 제외는 사용자 지시) |
+| [0038](0038-v3-cpu-intake-provenance.md) | v3 결과의 CPU 검증과 실행 근거 분리 | 제안 |
