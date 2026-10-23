@@ -56,3 +56,9 @@ known 값·0·false를 보존하고, 문항의 누락된 required/min_length/app
 `handoff_bundle`은 자료 무결성, `handoff_review`는 별도 요청 목록과 재전송/상충 대조, `handoff_cli`는 로컬 읽기·새 보고서 작성을 담당한다. 한 배치 내 중복 검사는 중앙 DB의 원자적 중복 억제가 아니다. 원장이 최신인지·신뢰할 수 있는지는 호출자가 보장하고 실제 저장 시 재확인해야 한다.
 
 팀원에게 받을 항목·FileRef/manifest/requests 형식·크기 제한·누락 처리·실행 절차는 [인계 계약](../../../../docs/contracts/ai-handoff.md)을 따른다. 보고서에는 원문이 있으므로 OS 접근 권한이 제한된 경로에 보존하고 Git에 올리지 않는다. 실제 자료 인계·인증/저장 연결은 아직 남아 있다.
+
+## 서비스 품질 수용 기준 (118번)
+
+`python -m app.ai.acceptance_cli --assessment <채점표.json> --policy evaluation/collection/policy.json --report <새보고서.json>`으로 외부에서 채점한 문서별 결과를 집계·대조한다. 모델 답을 채점하거나 GPU를 실행하지 않는다. 배정된 전체 문서를 분모로 유지하고 출처/유형별 오류, 요청별 지연과 처리량, GPU 메모리 측정 종류를 구분한다.
+
+현재 정책은 제안이며 운영 SLO 미정이다. 결과가 높아도 모델 채택·게시·학습을 승인하지 않는다. 입력 형식·분모·종료 코드·남은 실제 수용 조건은 [평가 소비 계약](../../../../docs/contracts/ai-acceptance.md)을 따른다. [합성 예제](../../tests/fixtures/ai/acceptance.synthetic.json)는 실제 품질 자료가 아니다.
