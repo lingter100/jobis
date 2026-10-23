@@ -54,3 +54,4 @@
 | [0038](0038-v3-cpu-intake-provenance.md) | v3 결과의 CPU 검증과 실행 근거 분리 | 제안 |
 | [0039](0039-v3-handoff-preflight.md) | v3 인계 자료의 CPU 검수와 저장 경계 분리 | 제안 |
 | [0040](0040-service-quality-acceptance.md) | 서비스 품질 판정과 모델 채점 실행 분리 | 제안 |
+| [0041](0041-unbound-handoff-review.md) | 원장 없는 인계 자료의 검수 전용 경로 분리 | 제안 |
