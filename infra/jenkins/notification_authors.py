@@ -79,11 +79,20 @@ class Attribution:
             raise ValueError("순환 또는 과도한 MR 연결")
         self.visiting.add(iid)
         names, direct = set(), set()
-        for commit in self.api.list(f"/merge_requests/{iid}/commits"):
+        commits = self.api.list(f"/merge_requests/{iid}/commits")
+        children, covered = {}, set()
+        for commit in commits:
             child = self.merged_request(commit["id"], mr["source_branch"])
             if child:
+                children[commit["id"]] = child
+                # 일반 merge는 자식 MR의 원본 커밋도 상위 MR에 함께 포함한다.
+                # 순서와 무관하게 자식이 맡은 커밋을 먼저 모아 상위 MR의 중복 표시를 막는다.
+                covered.update(item["id"] for item in self.api.list(f"/merge_requests/{int(child['iid'])}/commits"))
+        for commit in commits:
+            child = children.get(commit["id"])
+            if child:
                 names.update(self.authors(child))
-            elif len(commit["parent_ids"]) <= 1:
+            elif commit["id"] not in covered and len(commit["parent_ids"]) <= 1:
                 name = commit.get("author_name", "").strip()
                 if not name:
                     raise ValueError("원본 커밋 작성자 없음")

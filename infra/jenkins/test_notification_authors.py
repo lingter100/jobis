@@ -72,6 +72,16 @@ class AttributionTest(unittest.TestCase):
         self.api.commits[42].append(commit(90, "상위 브랜치 병합 봇", True))
         self.assertNotIn("상위 브랜치 병합 봇", Attribution(self.api).resolve(sha(10), "develop")["authors"])
 
+    def test_unsquashed_child_commits_are_not_repeated_under_release_mr(self):
+        # GitLab의 운영 MR에는 자식 merge와 그 원본 커밋이 함께 나온다.
+        for originals_first in (True, False):
+            originals = self.api.commits[44]
+            merges = [commit(30, "병합 봇", True)]
+            self.api.commits[43] = originals + merges if originals_first else merges + originals
+            result = Attribution(self.api).resolve(sha(20), "master")
+            self.assertEqual(result["authors"], ["Bob"])
+            self.assertEqual(set(result["groups"]), {44})
+
     def test_missing_or_wrong_branch_mr_is_not_guessed(self):
         for revision, branch in [(sha(10), "master"), (sha(99), "develop"), ("HEAD", "develop")]:
             with self.subTest(revision=revision, branch=branch), self.assertRaises(ValueError):
