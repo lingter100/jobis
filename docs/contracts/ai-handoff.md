@@ -141,10 +141,27 @@ python -m app.ai.handoff_cli --bundle <인계폴더> --requests <별도원장.js
 
 | 담당·파일/계약 | 필요한 이유 | 입력·출력 예시 또는 확인 사항 |
 | --- | --- | --- |
-| 윤홍준: HANDOFF.md 3장 | 파일 목록 설명 정정 | 84개·문서 제외 → 현재 목록 85개·HANDOFF.md 포함 |
-| 윤홍준: posting_meta.json의 fetched_at/captured_at | 당시 시각을 임의 시간대로 해석하지 않기 | timezone 없는 문자열 → 수집기가 사용한 시간대 확인. 확인 전 observed_at=null |
-| 윤홍준: 향후 실행기 인계 계약 | 과거 기록 생성 없이 새 실행부터 추적 가능하게 하기 | 이후 별도 승인된 실행에 request/run/입력·출력·artifact 결합 기록 검토. 이번 8건 receipt는 계속 null |
-| 윤홍준: 코드·환경 증거 | 다른 실행 로그/재구성을 실제 실행 증거로 오인하지 않기 | 소실 로그·금지 토큰 목록·가중치 해시는 현재 미확인 유지. 복구 불가 자료를 새로 만들어 달라는 요청 아님 |
+| 윤홍준: HANDOFF.md 3장 | 파일 목록 설명 정정 | 보충 인계로 해소: 85개·HANDOFF.md 포함. 원본은 수정하지 않고 정정 근거만 별도 보존 |
+| 윤홍준: posting_meta.json의 fetched_at/captured_at | 당시 시각을 임의 시간대로 해석하지 않기 | 캡처 3건은 +09:00의 생산자 측정 근거 수신. fetched_at은 미확인. 아래 8장에 증거 범위와 observed_at=null 유지 이유 구분 |
+| 윤홍준: 향후 실행기 인계 계약 | 과거 기록 생성 없이 새 실행부터 추적 가능하게 하기 | 실행 기록 개선 제안 수신. 적용·합의 전이며 이번 8건 receipt는 계속 null |
+| 윤홍준: 코드·환경 증거 | 다른 실행 로그/재구성을 실제 실행 증거로 오인하지 않기 | 해당 실행/다른 실행/미확인 구분 수신. 소실 로그·금지 토큰 목록·가중치 해시는 미확인 유지, 복구 불가 자료 재요청 안 함 |
 | 윤선민: source/posting/position 대응·요청 원장·저장 API | 서비스 연결 및 조건부 쓰기 검증 | 수집 postings.id + source/source_id는 대응 후보. 중앙 posting_id/position_id와 동일하다고 확정하지 않음. jobs 배열 순번은 영구 ID 아님 |
 
 이번 기준 develop에는 docs/records 규칙이 없으며, 인계 문서도 engineering-records 브랜치를 미푸시 상태로 설명한다. 번호 충돌을 피하려고 기존 인계 계약과 Jira에 비원문 검수 요약을 남긴다. 작업 기록 규칙이 통합되면 그 형식에 맞춘다. 129번 전체는 중앙 서비스 연결 검증이 남아 진행 중이다.
+
+## 8. 보충 인계의 증거 범위
+
+2026-10-23 `공고추출v3_인계보충_129.zip`을 별도로 받았다. `ADDENDUM.sha256`의 HANDOFF-addendum.md·tz_check.json 2개 해시가 일치하며, 기존 원본 85개와 포장 manifest가 바뀌지 않았음을 다시 확인했다. 원문·압축 파일·측정 자료는 Git 밖에 보존한다. 아래는 새 실행 승인이나 과거 실행 기록 복구가 아니라 기존 자료의 해석 범위다.
+
+| 항목 | 소비자 대조 결과·한계 | 소비 처리 |
+| --- | --- | --- |
+| 파일 수 | 원본 FILES.sha256은 HANDOFF.md 포함 85개, 자기 자신 제외. ZIP은 목록까지 86개 파일이라는 정정 수신 | 기존 무결성 검수 결과 유지 |
+| 캡처 시각 | 생산자가 기존 캡처 5,385건의 DB 시각과 파일 mtime을 비교해 +9시간을 보고. 보충 표본 8건의 시각은 인계 posting_meta와 일치하며 캡처가 있는 2_4202·3_5018·7_16801의 제공 mtime과 차이는 각각 32,400초 | 이 3건의 captured_at은 생산자 측정에 근거한 +09:00 해석으로 별도 보존. 전체 5,385건을 소비자가 직접 재측정했다고 표시하지 않음 |
+| DB 대응 | tz_check의 DB SHA-256 앞 16자리와 기존 build_info의 같은 필드가 일치 | 전체 DB 바이트·전체 해시를 독립 검증한 것으로 표시하지 않음 |
+| 다른 시각 | fetched_at·posting 시각·built_at·결과 created_at은 직접 시간대 근거 없음. 기록 함수가 같다는 사실만으로 당시 PC 설정을 확정할 수 없음 | timezone 미확인 유지 |
+| 현재 실행의 증거 | 표본 record의 model/prompt_version/sampling/status/raw/label 등은 원본과 대조 가능. 배치 크기·GPU PID·메모리·실행 경로는 생산자의 당시 관찰 보고 | 새로 측정한 단건 속도·GPU 사용량이나 독립 실행 receipt로 승격하지 않음 |
+| 다른 실행의 증거 | dtype·quantization·context·backend auto 등은 별도 실행 로그. eval_train 로그 앞부분도 중복 실행의 초기화라는 설명 수신 | 이번 실행의 초기화 증거로 사용하지 않음. 가중치 해시·실제 선택 엔진·금지 토큰 목록·실제 messages는 계속 미확인 |
+
+기록 코드 `40b08d6`의 collector/db.py는 timezone 없는 지역 시각을 쓰고, details.py는 캡처 파일 저장 후 captured_at을 기록한다. 이 코드 경로는 대조했지만 수집 PC의 역사적 원자료를 직접 읽은 것은 아니다. 원문 HTML의 fetched_at과 이미지 captured_at은 별개 관찰 시각이며, 이번 표본에서도 값이 다르다. 이미지 시각 하나로 텍스트까지 포함한 snapshot 전체 관찰 시각을 채우지 않는다.
+
+따라서 [ADR-0041](../adr/0041-unbound-handoff-review.md)의 unbound 계약을 유지한다. snapshot.observed_at/request_id/run_id/receipt는 null, 분류는 needs_review 6건·failed 2건 그대로다. 보충 자료를 이용해 기존 runtime·snapshot·manifest를 덮어쓰지 않는다. 단순 사실 보충으로 기존 결정이 바뀌지 않아 새 ADR은 만들지 않는다.
