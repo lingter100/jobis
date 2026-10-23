@@ -437,19 +437,24 @@ CREATE TABLE community_post (
   title          VARCHAR(100) NOT NULL COMMENT '제목',
   body           TEXT         NOT NULL COMMENT '본문',
   view_count     INT          NOT NULL DEFAULT 0 COMMENT '조회 수',
-  like_count     INT          NOT NULL DEFAULT 0 COMMENT '좋아요 수. community_post_like 등록·취소 시 애플리케이션이 함께 갱신한다',
-  comment_count  INT          NOT NULL DEFAULT 0 COMMENT '댓글 수. 댓글 등록·삭제 시 애플리케이션이 함께 갱신한다',
+  like_count     INT          NOT NULL DEFAULT 0 COMMENT '좋아요 수. community_post_like 등록·취소 시 애플리케이션이 같은 트랜잭션에서 원자적으로 갱신한다. 인기순 정렬 기준',
+  comment_count  INT          NOT NULL DEFAULT 0 COMMENT '댓글 수. 댓글 등록 시 애플리케이션이 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬 기준',
   created_at     DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
-  updated_at     DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
-  deleted_at     DATETIME     NULL     COMMENT '삭제 시각 (UTC). 댓글이 달린 글은 "삭제된 글입니다"로 남긴다',
+  updated_at     DATETIME     NOT NULL COMMENT '수정 시각 (UTC). 사용자 수정 기능은 없고 집계 수 갱신 시 바뀐다',
+  deleted_at     DATETIME     NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다',
   PRIMARY KEY (id),
+  KEY idx_post_latest (deleted_at, created_at),
+  KEY idx_post_like (deleted_at, like_count),
+  KEY idx_post_view (deleted_at, view_count),
+  KEY idx_post_comment (deleted_at, comment_count),
+  KEY idx_post_member (member_id, created_at),
   CONSTRAINT fk_post_member FOREIGN KEY (member_id) REFERENCES app_member (id),
   CONSTRAINT fk_post_persona FOREIGN KEY (persona_id) REFERENCES ai_persona (id),
   CONSTRAINT ck_post_author CHECK ((member_id IS NULL) <> (persona_id IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='커뮤니티 게시글 (WF-CMT-01·02). 작성자는 회원 또는 페르소나 중 정확히 하나다.
-수 컬럼은 목록 정렬용 집계값이다. 인기순 기준(조회 수 사용 여부)은 WD-03에서 정한다 (확인 필요).
-다른 회원의 글은 수정·삭제할 수 없다.';
+수 컬럼은 목록 정렬용 집계값이다. 정렬은 인기순(like_count)·조회순·댓글순·최신순이며, 같은 값이면 최신 글이 앞선다.
+작성 후 수정·삭제 기능은 제공하지 않는다. 화면에는 작성자의 닉네임(가명)만 표시한다.';
 
 CREATE TABLE community_comment (
   id          BIGINT    NOT NULL AUTO_INCREMENT COMMENT '댓글 ID',
@@ -457,13 +462,14 @@ CREATE TABLE community_comment (
   member_id   BIGINT    NOT NULL COMMENT '작성 회원 ID',
   body        TEXT      NOT NULL COMMENT '댓글 내용',
   created_at  DATETIME  NOT NULL COMMENT '작성 시각 (UTC)',
-  updated_at  DATETIME  NOT NULL COMMENT '수정 시각 (UTC)',
-  deleted_at  DATETIME  NULL     COMMENT '삭제 시각 (UTC). "삭제된 댓글입니다"로 표시한다',
+  updated_at  DATETIME  NOT NULL COMMENT '수정 시각 (UTC). 사용자 수정 기능은 없다',
+  deleted_at  DATETIME  NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다',
   PRIMARY KEY (id),
+  KEY idx_comment_post (post_id, created_at),
   CONSTRAINT fk_comment_post FOREIGN KEY (post_id) REFERENCES community_post (id),
   CONSTRAINT fk_comment_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='게시글 댓글. 대댓글은 두지 않는다';
+  COMMENT='게시글 댓글 (WF-CMT-02). 작성만 가능하고 수정·삭제는 제공하지 않는다. 대댓글은 두지 않는다';
 
 CREATE TABLE community_post_like (
   post_id     BIGINT    NOT NULL COMMENT '게시글 ID',
@@ -485,7 +491,8 @@ CREATE TABLE community_poll_option (
   UNIQUE KEY uk_poll_option_order (post_id, sort_order),
   CONSTRAINT fk_poll_option_post FOREIGN KEY (post_id) REFERENCES community_post (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='투표 글의 선택지. 선택지별 득표 수는 community_poll_vote에서 센다';
+  COMMENT='투표 글의 선택지 (WF-CMT-04). 글당 2~5개, 같은 글 안에서 문구 중복 불가(애플리케이션 검증).
+선택지별 득표 수는 community_poll_vote에서 센다';
 
 CREATE TABLE community_poll_vote (
   post_id         BIGINT    NOT NULL COMMENT '투표 게시글 ID',
@@ -497,13 +504,25 @@ CREATE TABLE community_poll_vote (
   CONSTRAINT fk_vote_member FOREIGN KEY (member_id) REFERENCES app_member (id),
   CONSTRAINT fk_vote_option FOREIGN KEY (poll_option_id) REFERENCES community_poll_option (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='투표 기록. 1인 1표(단일 선택)이며 PK로 중복 투표를 막는다';
+  COMMENT='투표 기록 (WF-CMT-04). 1인 1표(단일 선택)이며 PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다';
+
+CREATE TABLE community_member_block (
+  blocker_id  BIGINT    NOT NULL COMMENT '차단한 회원 ID',
+  blocked_id  BIGINT    NOT NULL COMMENT '차단된 회원 ID',
+  created_at  DATETIME  NOT NULL COMMENT '차단 시각 (UTC)',
+  PRIMARY KEY (blocker_id, blocked_id),
+  KEY idx_block_blocked (blocked_id),
+  CONSTRAINT fk_block_blocker FOREIGN KEY (blocker_id) REFERENCES app_member (id),
+  CONSTRAINT fk_block_blocked FOREIGN KEY (blocked_id) REFERENCES app_member (id),
+  CONSTRAINT ck_block_not_self CHECK (blocker_id <> blocked_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='커뮤니티 사용자 차단 (WF-CMT-05). 단방향이며 차단한 회원에게만 상대의 글·댓글을 숨긴다. 해제하면 행을 삭제한다';
 
 
 CREATE TABLE content_report (
   id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '신고 ID',
-  target_type  VARCHAR(20)  NOT NULL COMMENT '신고 대상 종류. POST | COMMENT',
-  target_id    BIGINT       NOT NULL COMMENT '신고 대상 ID. target_type에 따라 community_post·community_comment의 ID. 대상이 여러 테이블이라 FK를 걸지 않는다',
+  target_type  VARCHAR(20)  NOT NULL COMMENT '신고 대상 종류. POST | COMMENT | MEMBER',
+  target_id    BIGINT       NOT NULL COMMENT '신고 대상 ID. target_type에 따라 community_post·community_comment·app_member의 ID. 대상이 여러 테이블이라 FK를 걸지 않는다',
   reporter_id  BIGINT       NOT NULL COMMENT '신고한 회원 ID',
   reason       VARCHAR(500) NOT NULL COMMENT '신고 사유',
   status       VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | RESOLVED(조치 완료) | REJECTED(조치 없음)',
@@ -513,10 +532,13 @@ CREATE TABLE content_report (
   updated_at   DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_report_once (target_type, target_id, reporter_id),
+  KEY idx_report_status (status, created_at),
   CONSTRAINT fk_report_reporter FOREIGN KEY (reporter_id) REFERENCES app_member (id),
-  CONSTRAINT fk_report_handler FOREIGN KEY (handled_by) REFERENCES app_member (id)
+  CONSTRAINT fk_report_handler FOREIGN KEY (handled_by) REFERENCES app_member (id),
+  CONSTRAINT ck_report_target CHECK (target_type IN ('POST', 'COMMENT', 'MEMBER')),
+  CONSTRAINT ck_report_status CHECK (status IN ('RECEIVED', 'RESOLVED', 'REJECTED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='게시글·댓글 신고 (WF-CMT-02, WF-ADM-13). 같은 회원이 같은 대상을 두 번 신고할 수 없다';
+  COMMENT='게시글·댓글·사용자 신고 (WF-CMT-05, WF-ADM-13). 같은 회원이 같은 대상을 두 번 신고할 수 없다. 관리자 신고 관리에서 조회한다';
 
 -- =====================================================================
 -- ④ 후속: 기업 통계·전공별 추천
