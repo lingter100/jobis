@@ -28,6 +28,8 @@ def main():
     # 결정적 생성(0)은 반복에 한 번 빠지면 못 빠져나온다. 실패 건 재시도에서만 무작위성·반복 억제를 준다 (TS-0005)
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--repetition-penalty", type=float, default=1.0)
+    ap.add_argument("--no-ban-whitespace", dest="ban_whitespace", action="store_false",
+                    help="탭·줄바꿈 토큰 금지를 끈다 (비교 실험용)")
     a = ap.parse_args()
 
     # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다
@@ -62,13 +64,20 @@ def main():
     sampling = {"temperature": a.temperature, "max_tokens": a.max_tokens, "repetition_penalty": a.repetition_penalty}
     if a.temperature > 0:
         sampling["top_p"] = 0.9
-    # JSON 토큰 사이 공백을 허용하면 모델이 공백·탭 반복에 빠져 출력 한도를 다 쓴다 (평가 첫 64건 중 16건)
-    try:
-        structured = StructuredOutputsParams(json=MODEL_SCHEMA, disable_any_whitespace=True)
-    except TypeError:
-        print("[teacher] 경고: disable_any_whitespace 미지원 vLLM", flush=True)
-        structured = StructuredOutputsParams(json=MODEL_SCHEMA)
-    params = SamplingParams(**sampling, structured_outputs=structured)
+    # 모델이 JSON 구조 사이에 탭·줄바꿈을 반복하며 출력 한도를 다 쓰는 실패가 있다 (TS-0005).
+    # disable_any_whitespace는 이 환경에서 적용되지 않았으므로, 탭·줄바꿈이 든 토큰 자체를 금지한다.
+    # 압축 JSON에는 탭·줄바꿈이 필요 없고, 문자열 안 줄바꿈은 이스케이프(\n 두 글자)로 쓸 수 있다.
+    structured = StructuredOutputsParams(json=MODEL_SCHEMA, disable_any_whitespace=True)
+    logit_bias = None
+    if a.ban_whitespace:
+        tok = llm.get_tokenizer()
+        special = set(tok.all_special_ids)
+        banned = [i for i in range(len(tok)) if i not in special and any(c in tok.decode([i]) for c in "\t\n\r")]
+        logit_bias = {i: -100.0 for i in banned}
+        sampling["banned_whitespace_tokens"] = len(banned)
+        print(f"[teacher] 탭·줄바꿈 토큰 {len(banned)}개 금지", flush=True)
+    params = SamplingParams(**{k: v for k, v in sampling.items() if k != "banned_whitespace_tokens"},
+                            structured_outputs=structured, logit_bias=logit_bias)
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.open("a", encoding="utf-8") as f:
