@@ -1,9 +1,9 @@
-# EXP-0004: 공고 분석 4B 학습 epoch 1과 2 비교
+# EXP-0004: 공고 분석 학생 모델 학습 epoch 1과 2 비교
 
 - **상태:** 진행 중
 - **날짜:** 2026-10-23 ~
 - **영역:** ai
-- **관련:** EXP-0003, S15P31B103-131, `services/ai/notebooks/posting_extract/train_sft.py`
+- **관련:** EXP-0003, EXP-0005, EXP-0006, S15P31B103-131, `services/ai/notebooks/posting_extract/overnight_20261023.sh` (99dd22c)
 
 ## 1. 목적·질문
 
@@ -24,11 +24,20 @@ EXP-0003에서 4B 학습(1 epoch)은 32B와 항목 일치율 77.6%로, 8B(80.3%)
 - 표본: 평가 200건
 - 판정 기준(실행 전 고정): 일치율 +1%p 이상이고 지어낸 값·형식 실패가 늘지 않으면 2 epoch를 기본값으로 바꾼다. 아니면 1 epoch 유지
 
+### 3.1 범위 확장 (2026-10-23 21:35, 실행 전 추가)
+
+- 비교 대상에 **8B·2B의 2 epoch**를 더한다. 가설: 8B는 +1%p 안팎, 2B는 형식 실패(42건)가 크게 줄어든다(형식 학습이 덜 된 상태라고 본다).
+- 야간에 Device0 하나로 두 실험 줄을 동시에 돌리기 위해 **평가 vLLM 메모리 비율을 0.85 → 0.30**으로 낮춘다. 생성 설정(temperature 0, 출력 한도 12,288, batch 64, 공백 토큰 금지)은 같다.
+- 이 설정 차이의 영향을 재기 위해 **기존 4B 1 epoch 체크포인트를 0.30 설정으로 다시 평가**한다(`4b-sft-mem030`). 기존 결과(0.85)와의 차이를 측정 잡음의 하한으로 보고, epoch 비교는 같은 0.30 설정 결과끼리 한다.
+- 21:24에 단독으로 시작한 4B 2 epoch 학습(`logs/exp0004_4b_e2.log`)은 14/324단계에서 중단하고 위 스크립트로 다시 시작했다(평가 메모리 설정 충돌 방지). 중단한 실행의 결과는 쓰지 않는다.
+
 ## 4. 환경
 
 EXP-0003과 같다(H200 NVL Device0, vLLM 0.32.0+cu129, transformers 5.19.0, 코드 `feature/posting-extract-training` 5e89bfb, 수정 없이 인자만 변경).
 
 ## 5. 실행 절차
+
+실제 실행은 `overnight_20261023.sh` lane1(4B·8B 2 epoch, 대조 평가)·lane2(2B 2 epoch)로 한다. 아래는 단계별 같은 명령(평가는 `--gpu-mem 0.30` 추가).
 
 ```bash
 cd ~/jobis-gpu && source envs/vllm/bin/activate
