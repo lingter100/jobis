@@ -13,6 +13,9 @@ export const ROUTES = {
   companies: "/companies",
   recommendCompany: "/recommend-company",
   community: "/community",
+  /** 글을 쓴 뒤에는 새 글이 맨 위에 보이도록 최신순으로 연다. */
+  communityLatest: "/community?sort=LATEST",
+  communityWrite: "/community/write",
   auth: "/auth",
   account: "/account",
   accountCareer: "/account/career",

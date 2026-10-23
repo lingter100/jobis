@@ -31,6 +31,14 @@ export type CommunityFeedPage = {
   limited: boolean;
 };
 
+export type CreateCommunityPostPayload = {
+  type: CommunityPostType;
+  title: string;
+  body: string;
+  /** 투표 글만 보낸다. */
+  options?: string[];
+};
+
 export type CommunityPopularPost = {
   id: number;
   type: CommunityPostType;

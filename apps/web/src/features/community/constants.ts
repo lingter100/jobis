@@ -10,3 +10,12 @@ export const COMMUNITY_SORT_OPTIONS: { value: CommunityPostSort; label: string }
 export const COMMUNITY_DEFAULT_SORT: CommunityPostSort = "POPULAR";
 
 export const COMMUNITY_FEED_PAGE_SIZE = 20;
+
+/** 입력 기준: 요구사항 5.14.1절. 서버도 같은 기준으로 다시 검사한다. */
+export const COMMUNITY_LIMITS = {
+  titleMax: 100,
+  bodyMax: 5000,
+  pollOptionMin: 2,
+  pollOptionMax: 5,
+  pollOptionLabelMax: 100,
+} as const;

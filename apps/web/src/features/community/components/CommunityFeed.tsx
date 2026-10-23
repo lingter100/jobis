@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Bot,
   ChevronRight,
@@ -26,7 +27,7 @@ import type {
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { cn } from "@/lib/utils";
 
-/** 글 상세·작성·페르소나 화면이 생기기 전까지 연결 대상 */
+/** 글 상세·페르소나 화면이 생기기 전까지 연결 대상 */
 const PENDING_HREF = ROUTES.comingSoon;
 
 type FeedState = CommunityFeedPage & {
@@ -38,10 +39,18 @@ type FeedState = CommunityFeedPage & {
 
 type LoadState = "loading" | "ready" | "error";
 
+function parseSort(value: string | null): CommunityPostSort {
+  return (
+    COMMUNITY_SORT_OPTIONS.find((option) => option.value === value)?.value ?? COMMUNITY_DEFAULT_SORT
+  );
+}
+
 /** 커뮤니티 본문: 글쓰기 입력, 페르소나, 정렬, 글 목록 */
 export function CommunityFeed() {
   const { status: authStatus } = useAuth();
-  const [sort, setSort] = useState<CommunityPostSort>(COMMUNITY_DEFAULT_SORT);
+  const searchParams = useSearchParams();
+  // 글 작성 후 /community?sort=LATEST로 돌아오면 새 글이 맨 위에 보인다.
+  const [sort, setSort] = useState<CommunityPostSort>(() => parseSort(searchParams.get("sort")));
   const [feed, setFeed] = useState<FeedState | null>(null);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadingMore, setLoadingMore] = useState(false);
@@ -112,7 +121,7 @@ export function CommunityFeed() {
     <div className="min-w-0">
       <h1 className="sr-only">잡이스 커뮤니티</h1>
       <Link
-        href={isGuest ? ROUTES.auth : PENDING_HREF}
+        href={isGuest ? ROUTES.auth : ROUTES.communityWrite}
         className="mb-5 flex w-full items-center gap-2.5 border-b border-[#e5e5e5] px-1 pt-2.5 pb-4 text-[#999] hover:text-[#777]"
       >
         <Pencil aria-hidden className="size-5" />

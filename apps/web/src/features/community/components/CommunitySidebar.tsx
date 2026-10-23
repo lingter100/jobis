@@ -9,7 +9,7 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import type { CommunityPopularPost } from "@/features/community/types";
 
-/** 글 상세·작성 화면이 생기기 전까지 연결 대상 */
+/** 글 상세 화면이 생기기 전까지 연결 대상 */
 const PENDING_HREF = ROUTES.comingSoon;
 
 /** PC 오른쪽: 내 닉네임 + 글쓰기(비로그인은 로그인 안내), 지금 인기 있는 글 */
@@ -58,7 +58,7 @@ export function CommunitySidebar() {
               </span>
             </div>
             <Link
-              href={PENDING_HREF}
+              href={ROUTES.communityWrite}
               className="flex h-8 w-full items-center justify-center rounded border border-primary/40 bg-accent text-[13px] text-primary hover:bg-primary/10"
             >
               글쓰기
