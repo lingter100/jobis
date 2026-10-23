@@ -84,3 +84,11 @@ known 값·0·false를 보존하고, 문항의 누락된 required/min_length/app
 `eligible_question_refs`와 `form_ready_for_drafting`을 구분한다. 부분 확인에서는 확인 문항 참조를 반환해도 전체 준비 완료가 아니다. 본문의 빈 문항·로그인 필요·범위 미확인을 실제 폼 문항 없음으로 승격하지 않는다. 바뀐 revision/해시의 초안은 `needs_reconfirmation`이며 기존 답변을 삭제하거나 자동 매칭하지 않는다. 생성·학습·제출 권한은 항상 false다.
 
 `services/ai`에서 `python -m pytest tests/ai/test_form_contract.py tests/ai/test_form_preflight.py -q`로 합성 CPU 회귀를 실행한다. 구현/미구현 경계와 상태는 [양식 소비 계약](../../../../docs/contracts/ai-form.md)과 [ADR-0043](../../../../docs/adr/0043-form-preflight-boundary.md)을 따른다. 수집기·모델·runner·중앙 API·실제 사이트 관찰을 구현한 것이 아니다.
+
+## 지원 필드 매핑
+
+`from app.ai.field_mapping import map_fields`로 호출한다. `map_fields(request, context, now=aware_datetime)`는 124번 양식 요청과 프로필/답변/첨부 자료, 명시 field_ref 연결을 소비한다. 입력은 [field_mapping_contract.py](field_mapping_contract.py), 상태·신뢰 경계는 [field-mapping.v1](../../../../docs/contracts/ai-field-mapping.md)과 [ADR-0044](../../../../docs/adr/0044-field-mapping-review-boundary.md)를 따른다.
+
+context는 서버가 인증·현재 자료/폼 조회·의미 연결·사이트 계산 규칙을 검증해 공급한다. 값·첨부 참조·근거는 허용된 mapped 행에만 반환하며 오래된 자료·타인 자료는 전체 반환을 막는다. 0/false·원문 공백을 보존하고, 미확인/다수 후보/누락·동의는 별도 상태다. ready_for_review도 입력·제출 승인이나 접수 성공이 아니다. 개인 값이 있는 결과를 공용 로그에 남기지 않는다.
+
+`services/ai`에서 `python -m pytest tests/ai/test_field_mapping_contract.py tests/ai/test_field_mapping.py -q`로 합성 회귀를 실행한다. [합성 호출 자료](../../tests/ai/mapping_fixtures.py)의 `mapping_case()`는 요청과 context 구조 예시이며 실제 권한 조회를 대신하지 않는다. 중앙 API·runner·실제 한국 사이트 연결, 파일 내용 검사·업로드·입력 재확인은 후속 작업이다. 모델 호출·학습·GPU·파일 읽기·저장은 하지 않는다.
