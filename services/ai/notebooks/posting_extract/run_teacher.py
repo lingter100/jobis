@@ -72,7 +72,13 @@ def main():
     if a.ban_whitespace:
         tok = llm.get_tokenizer()
         special = set(tok.all_special_ids)
-        banned = [i for i in range(len(tok)) if i not in special and any(c in tok.decode([i]) for c in "\t\n\r")]
+        # vLLM은 logit_bias를 1,024개까지만 받는다. 반복에 쓰인 공백 전용 토큰(탭·줄바꿈 포함)만 금지한다.
+        banned = []
+        for i in range(len(tok)):
+            s = tok.decode([i])
+            if i not in special and s and s.isspace() and any(c in s for c in "\t\n\r"):
+                banned.append(i)
+        banned = banned[:1024]
         logit_bias = {i: -100.0 for i in banned}
         sampling["banned_whitespace_tokens"] = len(banned)
         print(f"[teacher] 탭·줄바꿈 토큰 {len(banned)}개 금지", flush=True)
