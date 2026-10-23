@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인이다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -73,6 +73,66 @@
 ### `POST /auth/logout`
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
+
+## 커뮤니티 API
+
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠진다.
+
+### `GET /community/posts`
+
+인증 선택. 피드 목록을 정렬해 페이지 단위로 조회한다.
+
+| 파라미터 | 기본값 | 내용 |
+| --- | --- | --- |
+| `sort` | `POPULAR` | `POPULAR`(좋아요 수) · `VIEWS`(조회 수) · `COMMENTS`(댓글 수) · `LATEST`(작성 시각). 모두 내림차순, 같으면 최신 글 우선 |
+| `page` | `0` | 0부터 시작. 음수는 0으로 본다 |
+| `size` | `20` | 1~50으로 보정한다 |
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "type": "POLL",
+      "title": "면접 꼬리질문 폭격 vs 아무 질문도 안 함",
+      "bodyPreview": "둘 중 하나라면 어느 쪽이 더 나을까요?",
+      "author": { "memberId": 3, "nickname": "무서운 모기" },
+      "likeCount": 1,
+      "commentCount": 0,
+      "viewCount": 77,
+      "createdAt": "2026-10-23T02:00:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": true,
+  "limited": false
+}
+```
+
+- `bodyPreview`는 본문 앞 300자다.
+- 비로그인이면 `page`·`size`를 무시하고 선택한 정렬의 상위 4개만 응답하며 `limited: true`, `hasNext: false`다.
+- 알 수 없는 `sort`는 `400 INVALID_REQUEST`이고 `details.sort`에 사유를 담는다.
+
+### `GET /community/posts/popular`
+
+인증 선택. 사이드바의 "지금 인기 있는 글"이다. 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순(같으면 최신 글 우선)으로 최대 10개 응답한다.
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "type": "NORMAL",
+      "title": "증권사 면접",
+      "author": { "memberId": 3, "nickname": "선생님 딱새" },
+      "likeCount": 5,
+      "commentCount": 2,
+      "viewCount": 40
+    }
+  ]
+}
+```
 
 ## 공통 오류 예시
 
