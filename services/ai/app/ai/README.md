@@ -48,3 +48,11 @@ known 값·0·false를 보존하고, 문항의 누락된 required/min_length/app
 
 `services/ai`에서 `python -m pytest tests/ai/test_v3_intake.py -q`.
 [합성 fixture](../../tests/fixtures/ai/v3_intake.synthetic.json)와 테스트 안의 receipt 생성은 계약 시험 전용이다. 실제 공고·모델 출력·독립 사람 gold가 아니며 정확도나 학습 준비 완료의 근거로 사용하지 않는다. 테스트는 네트워크 호출 차단과 신규 프로세스에서 GPU 모듈 미수입도 확인한다.
+
+## 인계 폴더 일괄 검수 (129번)
+
+`python -m app.ai.handoff_cli --bundle <폴더> --requests <별도원장.json> --report <새보고서.json>`으로 실제 파일 해시 검사 후 위 어댑터를 일괄 호출한다. 합성 시험만 `--allow-synthetic`을 붙인다. 입력·기존 보고서 덮어쓰기와 GPU·서비스 저장은 하지 않는다. 정상 검수 0, 검수 필요 2, 입력/실행 오류 1을 반환한다.
+
+`handoff_bundle`은 자료 무결성, `handoff_review`는 별도 요청 목록과 재전송/상충 대조, `handoff_cli`는 로컬 읽기·새 보고서 작성을 담당한다. 한 배치 내 중복 검사는 중앙 DB의 원자적 중복 억제가 아니다. 원장이 최신인지·신뢰할 수 있는지는 호출자가 보장하고 실제 저장 시 재확인해야 한다.
+
+팀원에게 받을 항목·FileRef/manifest/requests 형식·크기 제한·누락 처리·실행 절차는 [인계 계약](../../../../docs/contracts/ai-handoff.md)을 따른다. 보고서에는 원문이 있으므로 OS 접근 권한이 제한된 경로에 보존하고 Git에 올리지 않는다. 실제 자료 인계·인증/저장 연결은 아직 남아 있다.
