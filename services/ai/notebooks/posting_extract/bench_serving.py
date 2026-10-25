@@ -1,4 +1,4 @@
-"""vLLM OpenAI 호환 서버에 공고 분석 요청을 동시에 보내 지연·처리량을 잰다 (EXP-0008).
+"""vLLM OpenAI 호환 서버에 공고 분석 요청을 동시에 보내 지연·처리량을 잰다 (EXP-0007).
 
 서버는 따로 띄운다: vllm serve <모델> --port P --max-model-len 49152 --limit-mm-per-prompt '{"image":16}'
   --allowed-local-media-path <v1 폴더> [--quantization fp8]

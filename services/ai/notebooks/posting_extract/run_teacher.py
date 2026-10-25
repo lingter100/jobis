@@ -30,7 +30,7 @@ def main():
     ap.add_argument("--repetition-penalty", type=float, default=1.0)
     ap.add_argument("--no-ban-whitespace", dest="ban_whitespace", action="store_false",
                     help="탭·줄바꿈 토큰 금지를 끈다 (비교 실험용)")
-    ap.add_argument("--quantization", help="vLLM 양자화 방식 (예: fp8). 지정하지 않으면 원래 정밀도 (EXP-0008)")
+    ap.add_argument("--quantization", help="vLLM 양자화 방식 (예: fp8). 지정하지 않으면 원래 정밀도 (EXP-0007)")
     a = ap.parse_args()
 
     # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다

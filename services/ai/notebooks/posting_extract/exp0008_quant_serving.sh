@@ -1,5 +1,5 @@
 #!/bin/bash
-# EXP-0008: 4B·8B 2 epoch 체크포인트의 bf16·FP8 품질과 서빙 지연·처리량 비교 (무인 실행용).
+# EXP-0007: 4B·8B 2 epoch 체크포인트의 bf16·FP8 품질과 서빙 지연·처리량 비교 (무인 실행용).
 # 사용: cd ~/jobis-gpu && setsid nohup bash exp0008_quant_serving.sh > logs/exp0008.log 2>&1 &
 # 단계마다 결과가 있으면 건너뛴다. 잠금 파일로 중복 실행을 막는다.
 set -uo pipefail
