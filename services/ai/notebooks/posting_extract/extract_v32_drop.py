@@ -16,7 +16,7 @@ DROP_RATE = 0.3
 
 
 def dropped(item):
-    return hashlib.sha256(item["id"].encode()).digest()[0] < int(256 * DROP_RATE)
+    return hashlib.sha256(str(item["id"]).encode()).digest()[0] < int(256 * DROP_RATE)
 
 
 def prepare(item):
