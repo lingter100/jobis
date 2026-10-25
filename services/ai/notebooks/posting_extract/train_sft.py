@@ -62,6 +62,7 @@ def main():
     ap.add_argument("--limit", type=int)
     ap.add_argument("--extract-module", default="extract_v3", help="입력·프롬프트 모듈 (extract_v3 또는 extract_v32, EXP-0009)")
     ap.add_argument("--max-steps", type=int, default=-1, help="동작 확인용")
+    ap.add_argument("--seed", type=int, default=20261023, help="학습 시드 (EXP-0011 시드 분산·가중치 평균)")
     a = ap.parse_args()
     ext = importlib.import_module(a.extract_module)
     PROMPT, PROMPT_VERSION = ext.PROMPT, ext.PROMPT_VERSION
@@ -98,7 +99,7 @@ def main():
         output_dir=str(a.out), num_train_epochs=a.epochs, max_steps=a.max_steps, learning_rate=a.lr,
         per_device_train_batch_size=1, gradient_accumulation_steps=a.grad_accum, gradient_checkpointing=True,
         bf16=True, lr_scheduler_type="cosine", warmup_steps=0.03,  # transformers 5: 1 미만이면 비율 logging_steps=5, save_steps=100,
-        save_total_limit=3, max_length=a.max_length, report_to=[], dataloader_num_workers=2, seed=20261023,
+        save_total_limit=3, max_length=a.max_length, report_to=[], dataloader_num_workers=2, seed=a.seed,
     )
     peft = LoraConfig(r=a.rank, lora_alpha=a.rank * 2, lora_dropout=0.05, task_type="CAUSAL_LM",
                       target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
@@ -115,7 +116,7 @@ def main():
         "base_model": a.model, "prompt_version": PROMPT_VERSION, "extract_module": a.extract_module,
         "examples": len(examples), "skipped": skipped,
         "labels": [str(p) for p in a.labels], "epochs": a.epochs, "lr": a.lr, "rank": a.rank,
-        "grad_accum": a.grad_accum, "max_length": a.max_length, "max_invalid": a.max_invalid,
+        "grad_accum": a.grad_accum, "max_length": a.max_length, "max_invalid": a.max_invalid, "seed": a.seed,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     print("[train] DONE", flush=True)
 
