@@ -82,6 +82,8 @@ def main():
 
     # 32B와 학생이 다른 항목을 정답 기준으로 분류
     for student in ("4b-e2", "8b-e2"):
+        if "32b" not in models or student not in models:
+            continue
         cats = Counter()
         for i, g in gf.items():
             t, s = models["32b"].get(i), models[student].get(i)
