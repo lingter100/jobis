@@ -8,7 +8,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import compare_labels as CL  # noqa: E402
 
-GOLD_DIR, MODEL_DIR = HERE / "gold_v1", HERE / "model_outputs"
+import os  # noqa: E402
+GOLD_DIR = HERE / os.environ.get("GOLD_DIR", "gold_v1")  # 검수 정답 폴더 (gold_v1, gold_v2)
+MODEL_DIR = HERE / os.environ.get("MODEL_DIR", "model_outputs")
+SAMPLE = HERE / "gold_v1" / "raw" / "sample.jsonl"  # 표본 목록은 v1·v2 같다
 FIELDS = CL.FIELDS
 
 
@@ -49,7 +52,7 @@ def main():
     gold = {}
     for p in sorted(GOLD_DIR.glob("gold_[A-F].jsonl")):
         gold.update(load(p))
-    sample = load(GOLD_DIR / "raw" / "sample.jsonl")
+    sample = load(SAMPLE)
     mode = {i: m["mode"] for i, m in sample.items()}
     models = {p.stem: load(p) for p in sorted(MODEL_DIR.glob("*.jsonl"))}
     report = {"gold_items": len(gold), "by_mode_items": dict(Counter(mode[i] for i in gold)), "models": {}}
