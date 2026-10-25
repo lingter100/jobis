@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--repetition-penalty", type=float, default=1.0)
     ap.add_argument("--no-ban-whitespace", dest="ban_whitespace", action="store_false",
                     help="탭·줄바꿈 토큰 금지를 끈다 (비교 실험용)")
+    ap.add_argument("--quantization", help="vLLM 양자화 방식 (예: fp8). 지정하지 않으면 원래 정밀도 (EXP-0008)")
     a = ap.parse_args()
 
     # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다
@@ -60,7 +61,8 @@ def main():
     assert torch.cuda.device_count() == 1, "Device0 하나만 보여야 한다 (CUDA_VISIBLE_DEVICES 확인)"
     tile_root = a.manifest.parent
     llm = LLM(model=a.model, max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
-              limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=0)
+              limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=0,
+              quantization=a.quantization)
     sampling = {"temperature": a.temperature, "max_tokens": a.max_tokens, "repetition_penalty": a.repetition_penalty}
     if a.temperature > 0:
         sampling["top_p"] = 0.9
@@ -98,6 +100,8 @@ def main():
                        "sampling": sampling, "finish_reason": o.finish_reason, "raw": o.text,
                        "prompt_tokens": len(out.prompt_token_ids or []), "output_tokens": len(o.token_ids),
                        "sec_per_item": round(sec, 2), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                if a.quantization:
+                    rec["quantization"] = a.quantization
                 try:
                     if o.finish_reason != "stop":
                         raise ValueError(f"incomplete_generation:{o.finish_reason}")
