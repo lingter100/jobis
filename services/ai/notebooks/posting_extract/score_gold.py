@@ -11,7 +11,7 @@ import compare_labels as CL  # noqa: E402
 import os  # noqa: E402
 GOLD_DIR = HERE / os.environ.get("GOLD_DIR", "gold_v1")  # 검수 정답 폴더 (gold_v1, gold_v2)
 MODEL_DIR = HERE / os.environ.get("MODEL_DIR", "model_outputs")
-SAMPLE = HERE / "gold_v1" / "raw" / "sample.jsonl"  # 표본 목록은 v1·v2 같다
+SAMPLE = HERE / os.environ.get("SAMPLE", "gold_v1/raw/sample.jsonl")  # 표본 목록 (v1·v2 같음, v3는 gold_v3/raw)
 FIELDS = CL.FIELDS
 
 
