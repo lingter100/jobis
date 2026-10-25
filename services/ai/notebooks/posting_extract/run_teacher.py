@@ -33,6 +33,8 @@ def main():
     ap.add_argument("--extract-module", default="extract_v3",
                     help="입력·프롬프트·후처리 모듈 (extract_v3 또는 extract_v32, EXP-0009)")
     ap.add_argument("--quantization", help="vLLM 양자화 방식 (예: fp8). 지정하지 않으면 원래 정밀도 (EXP-0007)")
+    ap.add_argument("--n", type=int, default=1, help="공고마다 뽑을 출력 수 (self-consistency, EXP-0012). 출력마다 한 줄")
+    ap.add_argument("--seed", type=int, default=0, help="vLLM 난수 시드")
     a = ap.parse_args()
     ext = importlib.import_module(a.extract_module)
     MODEL_SCHEMA, PROMPT_VERSION, build_messages = ext.MODEL_SCHEMA, ext.PROMPT_VERSION, ext.build_messages
@@ -66,7 +68,7 @@ def main():
     assert torch.cuda.device_count() == 1, "Device0 하나만 보여야 한다 (CUDA_VISIBLE_DEVICES 확인)"
     tile_root = a.manifest.parent
     llm = LLM(model=a.model, max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
-              limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=0,
+              limit_mm_per_prompt={"image": 16}, allowed_local_media_path=str(tile_root.resolve()), seed=a.seed,
               quantization=a.quantization)
     sampling = {"temperature": a.temperature, "max_tokens": a.max_tokens, "repetition_penalty": a.repetition_penalty}
     if a.temperature > 0:
@@ -89,6 +91,8 @@ def main():
         logit_bias = {i: -100.0 for i in banned}
         sampling["banned_whitespace_tokens"] = len(banned)
         print(f"[teacher] 탭·줄바꿈 토큰 {len(banned)}개 금지", flush=True)
+    if a.n > 1:
+        sampling["n"] = a.n
     params = SamplingParams(**{k: v for k, v in sampling.items() if k != "banned_whitespace_tokens"},
                             structured_outputs=structured, logit_bias=logit_bias)
 
@@ -99,14 +103,15 @@ def main():
             t0 = time.time()
             outs = llm.chat([build_messages(it, tile_root) for it in batch], params, use_tqdm=False)
             sec = (time.time() - t0) / len(batch)
-            for it, out in zip(batch, outs):
-                o = out.outputs[0]
+            for it, out, o, k in ((it, out, o, k) for it, out in zip(batch, outs) for k, o in enumerate(out.outputs)):
                 rec = {"id": it["id"], "split": it.get("split"), "model": a.model, "prompt_version": PROMPT_VERSION,
                        "sampling": sampling, "finish_reason": o.finish_reason, "raw": o.text,
                        "prompt_tokens": len(out.prompt_token_ids or []), "output_tokens": len(o.token_ids),
                        "sec_per_item": round(sec, 2), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
                 if a.quantization:
                     rec["quantization"] = a.quantization
+                if a.n > 1:
+                    rec["sample"] = k
                 try:
                     if o.finish_reason != "stop":
                         raise ValueError(f"incomplete_generation:{o.finish_reason}")
