@@ -62,5 +62,32 @@ def build_messages(item, tile_root):
     return messages
 
 
+def _header_url_span(text):
+    """[목록 정보]의 '공고 주소:' 줄 위치 (start, end). 없으면 None."""
+    if not text.startswith("[목록 정보]"):
+        return None
+    i = text.find("\n공고 주소: ")
+    if i < 0:
+        return None
+    j = text.find("\n", i + 1)
+    return i + 1, (j if j >= 0 else len(text))
+
+
 def postprocess(raw_text, item):
-    return extract_v3.postprocess(raw_text, prepare(item))
+    """v3 후처리 + 지원 주소 보정.
+
+    목록 정보의 '공고 주소'는 공고 페이지 주소이지 지원 주소가 아니다. EXP-0009 중간 채점에서 32B가 이 줄을
+    지원 주소 근거로 써서 application_url 정확도가 66.7%→36.7%로 떨어졌다. 근거가 이 줄뿐인 지원 주소는 not_stated로 바꾼다.
+    """
+    prepared = prepare(item)
+    label, stats = extract_v3.postprocess(raw_text, prepared)
+    span = _header_url_span(prepared.get("text") or "")
+    stats["header_url_dropped"] = 0
+    fact = label.get("application_url") or {}
+    if span and fact.get("state") == "known":
+        by_id = {e["id"]: e for e in label["evidence"]}
+        inside = [by_id.get(x) for x in fact["evidence_ids"]]
+        if inside and all(e and e["start"] is not None and span[0] <= e["start"] and e["end"] <= span[1] for e in inside):
+            fact.update(value=None, state="not_stated", evidence_ids=[])
+            stats["header_url_dropped"] = 1
+    return label, stats
