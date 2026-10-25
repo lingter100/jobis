@@ -4,6 +4,7 @@ python run_teacher.py --manifest DIR/manifest_pilot.jsonl --out DIR/labels_v3_32
 GPU는 Device0만 보이는 환경(커널 runtime-env의 CUDA_VISIBLE_DEVICES)에서 실행한다.
 """
 import argparse
+import importlib
 import json
 import os
 import sys
@@ -11,7 +12,6 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from extract_v3 import MODEL_SCHEMA, PROMPT_VERSION, build_messages, known_ratio, postprocess  # noqa: E402
 
 
 def main():
@@ -30,8 +30,13 @@ def main():
     ap.add_argument("--repetition-penalty", type=float, default=1.0)
     ap.add_argument("--no-ban-whitespace", dest="ban_whitespace", action="store_false",
                     help="탭·줄바꿈 토큰 금지를 끈다 (비교 실험용)")
+    ap.add_argument("--extract-module", default="extract_v3",
+                    help="입력·프롬프트·후처리 모듈 (extract_v3 또는 extract_v32, EXP-0009)")
     ap.add_argument("--quantization", help="vLLM 양자화 방식 (예: fp8). 지정하지 않으면 원래 정밀도 (EXP-0007)")
     a = ap.parse_args()
+    ext = importlib.import_module(a.extract_module)
+    MODEL_SCHEMA, PROMPT_VERSION, build_messages = ext.MODEL_SCHEMA, ext.PROMPT_VERSION, ext.build_messages
+    known_ratio, postprocess = ext.known_ratio, ext.postprocess
 
     # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다
     items = [json.loads(line) for line in a.manifest.read_text(encoding="utf-8").split("\n") if line.strip()]
