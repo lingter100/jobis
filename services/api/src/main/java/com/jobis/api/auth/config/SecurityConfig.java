@@ -71,7 +71,10 @@ public class SecurityConfig {
                         "/actuator/info")
                     .permitAll()
                     .requestMatchers(
-                        HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login")
+                        HttpMethod.POST,
+                        "/api/v1/auth/signup",
+                        "/api/v1/auth/login",
+                        "/api/v1/auth/google")
                     .permitAll()
                     .anyRequest()
                     .authenticated())
