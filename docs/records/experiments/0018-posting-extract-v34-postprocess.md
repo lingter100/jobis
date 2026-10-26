@@ -44,7 +44,7 @@ GOLD_DIR=gold_v23 SAMPLE=gold_v23/raw/sample.jsonl MODEL_DIR=<폴더> python sco
 
 ## 6. 결과
 
-측정 2026-10-26 15:05, 로컬 `relabel.py --extract-module extract_v34` → `score_gold.py`·`fabricated.py`. 검수 정답 120건, 엄격 정확도(%). 형식 실패는 모두 0건.
+측정 2026-10-26 14:50, 로컬 `relabel.py --extract-module extract_v34` → `score_gold.py`·`fabricated.py`. 검수 정답 120건, 엄격 정확도(%). 형식 실패는 모두 0건.
 
 | 모델 | v3.3 | **v3.4** | 차이 | 지어낸 값 v3.3 → v3.4 |
 | --- | --- | --- | --- | --- |
