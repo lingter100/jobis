@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Jobis 서버 공통 DB 스키마 (MySQL)
 --
--- 기준: ADR-0006 (MySQL), ADR-0003·0004·0007·0010·0011·0014, 요구사항 명세서 v0.8
+-- 기준: ADR-0006 (MySQL), ADR-0003·0004·0007·0010·0011·0014·0019, 요구사항 명세서 v0.8
 -- 대상: 공개 공고·기업·수집 이력, 최소 계정, 문의, 커뮤니티, 자동 지원 운영, 관리자
 --       개인 자료는 이 파일 다음에 personal-schema.sql을 적용한다 (ADR-0007).
 -- 버전: MySQL 8.0.16 이상 전제 (확인 필요)
@@ -36,7 +36,7 @@ CREATE TABLE app_member (
   CONSTRAINT ck_member_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
   CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='Jobis 자체 인증 회원. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
+  COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
 
 CREATE TABLE member_credential (
   member_id             BIGINT       NOT NULL COMMENT '회원 ID',
@@ -50,6 +50,25 @@ CREATE TABLE member_credential (
   CONSTRAINT fk_credential_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='회원 비밀번호 자격증명과 로그인 잠금 상태';
+
+CREATE TABLE member_oauth_identity (
+  id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '외부 인증 식별자 ID',
+  member_id         BIGINT       NOT NULL COMMENT '회원 ID',
+  provider          VARCHAR(20)  NOT NULL COMMENT '외부 인증 제공자. GOOGLE',
+  provider_subject  VARCHAR(255) NOT NULL COMMENT '제공자가 보장하는 불변 사용자 식별자. Google ID token의 sub',
+  provider_email    VARCHAR(255) NOT NULL COMMENT '최근 검증된 제공자 이메일. 계정 병합 식별자로 사용하지 않음',
+  email_verified    BOOLEAN      NOT NULL COMMENT '제공자가 이메일 검증을 확인했는지 여부',
+  last_login_at     DATETIME     NOT NULL COMMENT '이 식별자로 최근 로그인한 시각 (UTC)',
+  created_at        DATETIME     NOT NULL COMMENT '연결 시각 (UTC)',
+  updated_at        DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_member_oauth_provider_subject (provider, provider_subject),
+  UNIQUE KEY uk_member_oauth_member_provider (member_id, provider),
+  CONSTRAINT fk_member_oauth_member FOREIGN KEY (member_id) REFERENCES app_member (id),
+  CONSTRAINT ck_member_oauth_provider CHECK (provider IN ('GOOGLE')),
+  CONSTRAINT ck_member_oauth_verified CHECK (email_verified = TRUE)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='회원과 외부 OIDC 식별자의 명시적 연결. 이메일 일치만으로 자동 병합하지 않는다';
 
 CREATE TABLE member_session (
   id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '세션 ID',

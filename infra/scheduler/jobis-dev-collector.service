@@ -1,0 +1,16 @@
+[Unit]
+Description=Jobis development posting collection
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=jobis-builder
+Group=jobis-builder
+ExecStart=/bin/bash /var/lib/jobis/dev/current/collector/run-collector.sh run
+TimeoutStartSec=95min
+TimeoutStopSec=40s
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

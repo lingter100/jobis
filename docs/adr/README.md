@@ -59,4 +59,7 @@
 | [0043](0043-form-preflight-boundary.md) | 실제 양식 관찰의 CPU 사전검사와 초안 재확인 경계 | 제안 |
 | [0044](0044-field-mapping-review-boundary.md) | 지원 필드 매핑의 자료 권한과 검토 제안 경계 | 제안 |
 | [0045](0045-posting-extraction-central-link.md) | 공고 추출 결과의 중앙 연결 방식 | 제안 |
-| [0046](0046-posting-extract-4b-v32-candidate.md) | 공고 추출 서비스 후보로 v3.2 입력과 4B 증류 모델 선정 | 제안 |
+| [0046](0046-ec2-development-collection-operation.md) | EC2 개발 공고 공급의 단일 실행과 운영 상태 분리 | 제안 (상시 공급은 사용자 요청) |
+| [0047](0047-google-oidc-login.md) | Google OIDC 로그인과 명시적 계정 연결 | 승인 |
+| [0048](0048-posting-delivery-refresh.md) | 원문 조회와 수집 대기 분리 | 제안 |
+| [0049](0049-posting-extract-4b-distilled-candidate.md) | 공고 추출 서비스 후보로 v3.2 입력·v3.3 후처리와 4B 증류 모델 선정 | 제안 |

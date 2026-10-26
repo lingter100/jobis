@@ -98,11 +98,12 @@ def test_api_routes(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", path)
     monkeypatch.setattr(main, "DB_PATH", path)
     monkeypatch.setattr(main, "SYNC_REFRESH", True)
-    # 상세 화면의 본문 즉석 수집은 네트워크를 쓰므로 막는다
-    monkeypatch.setattr(main.details, "fetch_one", lambda con, row_id: ("ok", "<p>본문</p>"))
-    con = db.connect()
+    # 상세 조회는 저장 원문을 읽는다. 외부 원문 갱신은 별도 소비 시험에서 검증한다.
+    con = main.details.connect()
     db.upsert(con, "rallit", "1", "백엔드 개발자", "B사", "https://b/1", posted="2026-10-01", due="2099-10-30")
     db.log_run(con, "rallit", db.now(), 1, 1, 0)
+    main.details.save(con, 1, "ok", "<p>본문</p>")
+    con.commit()
     con.close()
     client = TestClient(main.app)
     first = client.get("/api/v1/job-postings")
