@@ -51,7 +51,7 @@ def _pick(records):
     return best
 
 
-def import_file(con, labels, manifest, run, postprocess_version="v3.3", log=print):
+def import_file(con, labels, manifest, run, postprocess_version="v3.4", log=print):
     ensure(con)
     inputs = {int(it["id"]): it for it in _lines(manifest)}
     url_of = {}
@@ -135,7 +135,7 @@ def main():
     imp.add_argument("labels", type=Path)
     imp.add_argument("--manifest", type=Path, required=True, help="같은 실행의 manifest_serving.jsonl")
     imp.add_argument("--run", required=True)
-    imp.add_argument("--postprocess-version", default="v3.3")
+    imp.add_argument("--postprocess-version", default="v3.4")
     sub.add_parser("status", help="실행별 결과 수")
     a = ap.parse_args()
     con = db.connect()
