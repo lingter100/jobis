@@ -36,3 +36,6 @@ jobis:
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:3000}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock-duration: ${AUTH_LOGIN_LOCK_DURATION:PT15M}
+    google:
+      client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+      jwk-set-uri: ${GOOGLE_OAUTH_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
