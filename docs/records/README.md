@@ -41,3 +41,4 @@
 | [EXP-0018](experiments/0018-application-form-observation.md) | 공개 지원 양식과 중앙 인계 회귀 검증 | ai | 완료 |
 | [EXP-0019](experiments/0019-automatic-form-check.md) | 실제 지원 양식 자동 작업과 복구 검증 | api | 완료 |
 | [EXP-0020](experiments/0020-posting-extract-v34-postprocess.md) | 공고 분석 v3.4 후처리 인용 제어 문자·규칙 보정 | ai | 완료 |
+| [EXP-0021](experiments/0021-posting-extract-v35-quote-matching.md) | 공고 분석 v3.5 인용 위치 관대한 대조 | ai | 완료 |
