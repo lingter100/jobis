@@ -58,6 +58,7 @@ class CommunityBlockReportIntegrationTest {
           "community_member_block",
           "community_post",
           "member_session",
+          "member_oauth_identity",
           "member_credential",
           "app_member"
         }) {

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
+import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
 import com.jobis.api.community.domain.CommunityPost;
@@ -36,6 +37,7 @@ class CommunityFeedIntegrationTest {
   @Autowired JdbcTemplate jdbcTemplate;
   @Autowired MemberRepository memberRepository;
   @Autowired MemberCredentialRepository credentialRepository;
+  @Autowired MemberOAuthIdentityRepository oauthIdentityRepository;
   @Autowired MemberSessionRepository sessionRepository;
   @Autowired CommunityPostRepository postRepository;
 
@@ -54,6 +56,7 @@ class CommunityFeedIntegrationTest {
     jdbcTemplate.update("DELETE FROM community_poll_option");
     postRepository.deleteAll();
     sessionRepository.deleteAll();
+    oauthIdentityRepository.deleteAll();
     credentialRepository.deleteAll();
     memberRepository.deleteAll();
   }
