@@ -6,7 +6,21 @@
 - 역할 결정은 [ADR-0037](adr/0037-posting-model-service-boundary.md), 125번 CPU 소비 경계는 [ADR-0038](adr/0038-v3-cpu-intake-provenance.md). 생산자 실행 기록·중앙 API 연결은 합의 후 통합한다.
 - 2026-10-26 사용자 요청: 138번에서 김태민이 `infra/scheduler`와 필요한 개발 배포 연결의 공고 공급 운영을 맡는다. 기존 수집 함수를 재사용하며 파서·모델/GPU 구현과 공유 MySQL 작성자 전환은 제외한다. 개발 DB는 지역 행 번호가 추가되므로 129번에서 출처 키와 입력 snapshot을 대조한다. [ADR-0046](adr/0046-ec2-development-collection-operation.md), [운영 안내](../infra/scheduler/README.md).
 
+- 2026-10-26 161번 사용자 요청: 김태민은 운영 오류 보완으로 `infra/scheduler`, AI runtime의 curl 의존성, 배포 AI 시간대 설정만 수정한다. `collector/**`, 모델·학습·GPU와 동료 서비스 기능은 수정하지 않는다. 차단·미설정·반복 empty는 근거를 남겨 후속 인계한다. [ADR-0050](adr/0050-collector-error-recovery.md).
+
 ## 1. 비교 결과와 중복 제외
+
+2026-10-26 S15P31B103-158 사용자 승인 예외: 실제 지원 양식 관찰은 `app/ai/**`에서 진행한다.
+중앙 API 부재를 확인한 뒤 사용자가 이번 기능의 중앙 구현도 김태민에게 승인했다.
+신규 `services/api/.../formobservation/**`, V5 관찰 테이블·전용 서버 인증, 필요한 Nginx 경로와
+비밀 설정만 추가한다. 기존 테이블·개인 자료·홍준 수집/모델·동료 화면은 변경하지 않는다.
+관찰 저장과 중앙 공고/직무 연결·검수·초안 준비 완료는 구분한다. ADR-0051 참조.
+
+2026-10-26 S15P31B103-171 사용자 요청으로 위 중앙 기능을 자동 요청·저장·조회까지 연결한다.
+`formobservation` 신규 작업/회원 요청 모듈·V6 추가 테이블, `app/ai/form_check_worker.py`와
+main의 시작/종료 연결, 개발 비밀 환경 설정을 수정한다. 실제 사용자 요청을 받기 위해 새
+`apps/web/src/features/application-form`과 기존 문항 보기/초안 버튼의 최소 호출부만 연결한다.
+기존 초안/경험 저장·모델/collector·개인 세션/제출 runner는 변경하지 않는다. ADR-0052 참조.
 
 | 영역 | 확인 상태 | 우리 처리 |
 | --- | --- | --- |
@@ -57,6 +71,16 @@ GPU manifest/labels/checkpoint·환경은 모델 담당 단일 작성자로 둔�
 기존 `/api/v1/job-postings`, `/search`, `/{posting_id}/similar`와 회사 조회는 유지한다. 신규 비동기 AI URL·인증·작업 원장은 아직 합의/구현 전이다. 공개 검색 API에 개인 이력 전문을 넣거나 인증 없는 생성 endpoint를 열지 않는다.
 
 ## 4. 우리 작업 순서
+
+2026-10-26 사용자 요청으로 완료 구현과 미완료 실연결을 분리했다. 118(CPU 품질 판정),
+121(CPU 추천 소비), 124(CPU 양식 사전검사), 129(v3 인계 검수/연결 준비)는 완료 범위다.
+남은 실제 품질 채택은 156, 추천 실연결은 157, 실제 양식 연결은 158,
+모델·중앙 원장 저장/조회는 159에서 추적한다. 아래 기존 번호는 구현 이력이며 전체 서비스 완료를 뜻하지 않는다.
+
+당장 진행은 153 원문 조회 대기 분리와 138 정기 수집 운영 확인이다.
+153은 `app/ai/posting_delivery.py`와 공용 `main.py`의 최소 연결, API 회귀 fixture만 변경한다.
+홍준의 collector/job_postings/images/모델·GPU 파일과 웹·중앙 API는 변경하지 않는다.
+원문 상태 추가 계약과 웹 후속은 [posting-delivery](contracts/posting-delivery.md), ADR-0048을 따른다.
 
 | 순서 | 김태민 작업 / Jira | 완료 조건·의존성 |
 | --- | --- | --- |

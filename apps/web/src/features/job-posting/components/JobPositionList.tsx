@@ -8,6 +8,7 @@ import { ROUTES } from "@/constants/routes";
 import type { JobPosting } from "@/features/job-posting/types";
 import { toDateKey } from "@/features/recruit-calendar/calendar";
 import { cn } from "@/lib/utils";
+import { FormCheckPanel } from "@/features/application-form/FormCheckPanel";
 
 /** 2026-10-21 → 10.21 (직무별 마감일) */
 function formatShortDate(iso: string) {
@@ -64,6 +65,14 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
 
               {isOpen && (
                 <div className="border-t border-[#eee] bg-ivory/50 px-4 py-4">
+                  <FormCheckPanel
+                    applicationUrl={position.applyUrl || posting.applyUrl}
+                    autoStart
+                  />
+                  <p className="mb-2 text-xs text-[#777]">
+                    아래는 기존 공고에서 가져온 문항입니다. 실제 지원 양식 확인 결과와 구분해 확인해
+                    주세요.
+                  </p>
                   {position.questions.length === 0 && (
                     <p className="text-sm leading-6 text-[#777]">
                       아직 등록된 자소서 문항이 없습니다. 문항은{" "}
