@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -20,7 +20,7 @@ import { useJobPosting } from "@/features/job-posting/api";
 import { findMockJobPosting } from "@/features/job-posting/mocks/job-postings";
 import type { JobPosting } from "@/features/job-posting/types";
 import { cn } from "@/lib/utils";
-import { FormCheckPanel } from "@/features/application-form/FormCheckPanel";
+import { FormCheckPanel, type FormCheckHandle } from "@/features/application-form/FormCheckPanel";
 
 const DEFAULT_MAX_LENGTH = 1000;
 
@@ -106,7 +106,7 @@ function EditorBody({
   initial: Draft;
   applicationUrl?: string;
 }) {
-  const [formRequest, setFormRequest] = useState(0);
+  const formCheck = useRef<FormCheckHandle>(null);
   const [items, setItems] = useState<CoverLetterItem[]>(
     () => loadDraft(draftKey)?.items ?? initial.items,
   );
@@ -151,7 +151,7 @@ function EditorBody({
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
             type="button"
-            onClick={() => setFormRequest((value) => value + 1)}
+            onClick={() => formCheck.current?.start()}
             className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary"
           >
             <Sparkles aria-hidden className="size-3.5" />
@@ -167,11 +167,7 @@ function EditorBody({
       </div>
 
       <div className="mx-auto w-full max-w-[820px] px-4">
-        <FormCheckPanel
-          applicationUrl={applicationUrl}
-          purpose="prepare_draft"
-          trigger={formRequest}
-        />
+        <FormCheckPanel applicationUrl={applicationUrl} purpose="prepare_draft" ref={formCheck} />
       </div>
       {/* 편집 영역 */}
       <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
