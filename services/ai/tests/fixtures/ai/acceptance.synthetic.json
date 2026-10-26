@@ -1,0 +1,164 @@
+{
+  "assessment_version": "posting-acceptance.v1",
+  "evaluation_id": "synthetic-acceptance",
+  "data_kind": "synthetic",
+  "reference_kind": "agent",
+  "split": "development",
+  "artifact": {
+    "schema_version": "posting-extract.v3",
+    "prompt_version": "fixture",
+    "model_id": "synthetic/model",
+    "code_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "model_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "prompt_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "schema_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "config_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "dataset_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "split_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "reference_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "assessment_started_at": "2026-10-23T10:00:00+09:00",
+  "candidate_frozen_at": "2026-10-22T10:00:00+09:00",
+  "dataset_frozen_at": "2026-10-22T10:00:00+09:00",
+  "reference_frozen_at": "2026-10-22T10:00:00+09:00",
+  "test_used_for_tuning": false,
+  "usage_permission": "confirmed",
+  "leakage_check": "checked_clean",
+  "assigned": [
+    {
+      "document_id": "d0",
+      "group_id": "g0",
+      "source_family": "f0",
+      "audience": "primary_it",
+      "strata": [],
+      "expected_questions": 2,
+      "expected_constraints": 2,
+      "readable_eligible": true
+    },
+    {
+      "document_id": "d1",
+      "group_id": "g1",
+      "source_family": "f1",
+      "audience": "primary_it",
+      "strata": [],
+      "expected_questions": 2,
+      "expected_constraints": 2,
+      "readable_eligible": true
+    },
+    {
+      "document_id": "d2",
+      "group_id": "g2",
+      "source_family": "f0",
+      "audience": "primary_it",
+      "strata": [],
+      "expected_questions": 2,
+      "expected_constraints": 2,
+      "readable_eligible": true
+    },
+    {
+      "document_id": "d3",
+      "group_id": "g3",
+      "source_family": "f1",
+      "audience": "primary_it",
+      "strata": [],
+      "expected_questions": 2,
+      "expected_constraints": 2,
+      "readable_eligible": true
+    }
+  ],
+  "results": [
+    {
+      "document_id": "d0",
+      "outcome": "ok",
+      "fields_correct": [
+        "company",
+        "position",
+        "experience",
+        "employment_type",
+        "location",
+        "schedule"
+      ],
+      "question_tp": 2,
+      "question_fp": 0,
+      "constraints_correct": 2,
+      "evidence_valid": 2,
+      "evidence_total": 2,
+      "critical_errors": 0,
+      "validated": true
+    },
+    {
+      "document_id": "d1",
+      "outcome": "ok",
+      "fields_correct": [
+        "company",
+        "position",
+        "experience",
+        "employment_type",
+        "location",
+        "schedule"
+      ],
+      "question_tp": 2,
+      "question_fp": 0,
+      "constraints_correct": 2,
+      "evidence_valid": 2,
+      "evidence_total": 2,
+      "critical_errors": 0,
+      "validated": true
+    },
+    {
+      "document_id": "d2",
+      "outcome": "ok",
+      "fields_correct": [
+        "company",
+        "position",
+        "experience",
+        "employment_type",
+        "location",
+        "schedule"
+      ],
+      "question_tp": 2,
+      "question_fp": 0,
+      "constraints_correct": 2,
+      "evidence_valid": 2,
+      "evidence_total": 2,
+      "critical_errors": 0,
+      "validated": true
+    },
+    {
+      "document_id": "d3",
+      "outcome": "ok",
+      "fields_correct": [
+        "company",
+        "position",
+        "experience",
+        "employment_type",
+        "location",
+        "schedule"
+      ],
+      "question_tp": 2,
+      "question_fp": 0,
+      "constraints_correct": 2,
+      "evidence_valid": 2,
+      "evidence_total": 2,
+      "critical_errors": 0,
+      "validated": true
+    }
+  ],
+  "runtime": {
+    "hardware_id": "synthetic-hardware",
+    "phase": "warm",
+    "timing_scope": "end_to_end",
+    "concurrency": 1,
+    "batch_size": 1,
+    "wall_seconds": 10.0,
+    "document_seconds": {
+      "d0": 1.0,
+      "d1": 1.0,
+      "d2": 1.0,
+      "d3": 1.0
+    },
+    "memory_scope": "board_used",
+    "peak_mib": 100.0,
+    "memory_sample_interval_seconds": 0.5
+  }
+}

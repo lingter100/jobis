@@ -30,6 +30,11 @@ fi
 cp "$script_dir/compose.yml" "$release/compose.yml"
 if [[ "$target" == dev ]]; then
   cp "$script_dir/compose.dev.yml" "$release/compose.dev.yml"
+  # 예약 작업은 수동 활성화하며, 실행 코드는 현재 배포와 함께 버전 관리한다.
+  mkdir -p "$release/collector"
+  cp "$script_dir/../scheduler/"{collector_runtime.py,run-collector.sh,install-server-collector.sh,jobis-dev-collector*} "$release/collector/"
+  # 비밀이 없는 진입점은 컨테이너의 별도 UID 10001도 읽을 수 있어야 한다.
+  chmod 0644 "$release/collector/collector_runtime.py"
 fi
 # 재빌드 태그가 이동해도 Docker가 이전 manifest를 지우지 않도록 최초 이미지를 보존한다.
 # API/AI의 최초 기록은 dev/prod가 공유하며 같은 커밋의 새 빌드로 덮어쓰지 않는다.

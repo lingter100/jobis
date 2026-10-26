@@ -1,0 +1,73 @@
+# 개발 공고 공급 운영
+
+관련: S15P31B103-138, [ADR-0046](../../docs/adr/0046-ec2-development-collection-operation.md).
+
+기존 `collector`의 목록·중복 묶기·원문 수집을 EC2에서 실행하고 개발 API가 읽는
+`jobis-dev_ai-data`의 SQLite에 반영한다. 학습·GPU·추출 모델·공유 MySQL 쓰기를 호출하지 않는다.
+기존 `collector.daily`의 문항 첨부 처리·검색 임베딩·오래된 자료 삭제는 이 운영 작업에 포함하지 않는다.
+수집 파서와 기존 원문 수집 실패를 새로 구현해서 대체하지 않는다.
+
+## 활성화
+
+develop 배포를 확인한 후 서버 관리자 권한으로 한 번 실행한다.
+
+```bash
+sudo bash /var/lib/jobis/dev/current/collector/install-server-collector.sh
+```
+
+첫 활성화는 현재 공고 DB의 SQLite 온라인 백업과 `quick_check`를 수행한다. 백업 성공 후에만
+`/app/data/collector_operations/owner.json`을 기록한다. 초기 백업은 자동 삭제하지 않는다.
+이후 `pull-public-data.sh dev`는 같은 작업 잠금을 잡고 소유 기록을 검사해 옛 공유 DB로 덮어쓰는 것을 거부한다.
+기존 PC·GPU DB와 운영 사이트 DB는 이 작업에서 변경하지 않는다.
+
+설정 파일은 `/etc/jobis/dev-collector.env`(root:jobis-builder, 0640)다.
+기본 출처는 `rallit,alio,groups,work24,demoday,ats,careerlink,applyin`이다.
+고용24 공식 API를 추가하려면 `WORK24_KEY_RECRUIT` 설정과 실제 응답을 먼저 확인한다.
+키는 이 파일에만 보관하고 로그·Git에 넣지 않는다. 잡알리오는 키가 없으면 기존 웹 수집을 사용한다.
+`COLLECTOR_PUBLISH=0`, 개발 DB 경로, GPU 비노출, 외부 알림 비활성은 실행 스크립트가 강제한다.
+
+## 실행·확인
+
+- 수집: 한국 시간 07:10·13:10·19:10, 최대 2분 분산. 재부팅 후 놓친 실행을 한 번 수행한다.
+- 상태 확인: 매시간. 마지막 전체 성공이 12시간보다 오래됐거나 최신 실행이 실패/부분 성공이면 실패 종료한다.
+- 실행 제한: CPU 1개, 메모리 2 GiB, PID 256, 원문 최대 600건/회, 브라우저 단계 15분 예산, 전체 90분 제한.
+- 원문은 진행 중 공고의 누락·변경·7일 이상 된 자료부터 기존 수집기의 순서로 처리한다. 한도 밖 자료는 다음 실행으로 남는다.
+- 하나의 별도 컨테이너와 SQLite 작업 잠금으로 실행이 겹치지 않는다. 중단 시 이번 호출의 컨테이너 ID만 종료한다.
+- API는 기존 SQLite WAL 트랜잭션으로 수집 중에도 조회한다. 일부 출처 실패가 이미 수집한 다른 출처를 삭제하지 않는다.
+- 새 실행은 현재 develop 배포 이미지와 같은 버전의 운영 진입점을 사용한다. 오래 실행 중인 작업은 시작 시점 버전을 유지한다.
+
+```bash
+sudo systemctl list-timers --all 'jobis-dev-collector*'
+sudo systemctl start jobis-dev-collector.service
+sudo journalctl -u jobis-dev-collector.service -n 100 --no-pager
+sudo -u jobis-builder bash /var/lib/jobis/dev/current/collector/run-collector.sh status
+```
+
+최초 연결 시험은 예약을 켜기 전에 아래처럼 출처·원문 수를 제한할 수 있다.
+설정 파일과 `enable` 준비가 필요하며, 이 시험을 전체 출처 성공으로 표시하지 않는다.
+
+```bash
+sudo -u jobis-builder bash /var/lib/jobis/dev/current/collector/run-collector.sh run --sources rallit --detail-source rallit --detail-limit 10
+```
+
+상태는 볼륨의 `collector_operations/status.json`, 실행별 근거는 `runs/<run_id>.json`에 보관한다.
+`last_success_at`은 요청한 출처·해당 원문 처리의 정상 완료 시각이다. `last_data_at`은
+공고의 관찰 시각이 갱신된 실행 시각이며, 부분 실패에서도 바뀔 수 있다. 둘을 혼동하지 않는다.
+원문·이미지·예외 전문은 상태 JSON에 넣지 않는다. 정상 종료만으로 전체 자료의 최신성·완전성을 보장하지 않는다.
+실패 알림은 systemd 실패 상태와 journal에 남으며, 팀 메시지 전송은 별도로 설정하지 않았다.
+
+## 중지·복구와 경계
+
+```bash
+sudo systemctl disable --now jobis-dev-collector.timer jobis-dev-collector-health.timer
+sudo systemctl stop jobis-dev-collector.service
+```
+
+중지해도 기존 데이터와 소유 기록은 유지한다. 백업 복원은 수집과 API 쓰기를 중지하고 최신 DB도
+추가 백업한 뒤 별도 승인 범위에서 수행한다. 소유 파일만 지워 자동으로 공유 DB pull을 재개하지 않는다.
+이 운영 코드가 없는 예전 배포로 되돌릴 때는 먼저 위 타이머를 중지한다.
+SQLite 스키마를 호환되지 않게 변경하는 배포는 수집 작업을 먼저 종료해야 한다.
+
+공유 DB에서 파생된 개발 DB의 새 행 ID는 PC/GPU DB의 새 ID와 다를 수 있다.
+129번 모델 연결은 `(source, source_id)`와 실제 입력 snapshot을 대조해야 하며 행 번호만으로 합치지 않는다.
+공유 MySQL 게시와 운영 사이트 공급으로 확대하는 일은 별도 인계·쓰기 권한·DB 정책 확인 후 진행한다.

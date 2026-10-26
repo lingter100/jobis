@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS posting_captures (
 # 올리면 다음 수집이 옛 규칙으로 가져온 공고만 다시 가져온다.
 #   1: 브라우저로 본문 영역 HTML (고용24에서 사람인·잡코리아 원래 공고가 빠지고 요약만 남는 경우가 있었음)
 #   2: HTTP로 원문 그대로 (고용24 안의 원래 공고 iframe을 따라가 원본 이미지·글 그대로)
-CONTENT_VERSION = 2
+#   3: 랠릿 자유 양식 content와 명시적으로 삭제된 사전 질문 반영
+CONTENT_VERSION = 3
 
 # 캡처 규칙 버전. extract_content.js·capture_prep.js·_capture를 고쳐 캡처 결과가 달라지면 올린다.
 # 올리면 다음 수집(collector.run 또는 collector.details)이 옛 버전으로 찍은 공고만 다시 찍는다.
@@ -215,13 +216,17 @@ def from_raw(source, raw):
 
 
 def rallit_detail(source_id):
-    net.throttle("https://b2c-api.rallit.com/")
-    r = net.get(f"https://b2c-api.rallit.com/client/api/v1/position/{source_id}", check_robots=False)
+    r = net.get(f"https://b2c-api.rallit.com/client/api/v1/position/{source_id}")
     r.raise_for_status()
     d = r.json().get("data") or {}
     html = _sections([("소개", d.get("description")), ("주요 업무", d.get("responsibilities")),
                       ("자격 요건", d.get("basicQualifications")), ("우대 사항", d.get("preferredQualifications")),
                       ("혜택 및 복지", d.get("benefits")), ("기타", d.get("additionalComments"))])
+    # 자유 양식 공고는 개별 필드 대신 content에 원문을 넣는다.
+    # 정형 본문이 충분하면 유지하고, 빈 서식일 때만 자유 양식 본문을 사용한다.
+    freeform = d.get("content")
+    if not has_content(sanitize(html)) and isinstance(freeform, str) and has_content(sanitize(freeform)):
+        html = freeform
     return html, d
 
 
@@ -371,8 +376,9 @@ def fill_without_browser(con, rows, on_result=None):
             try:
                 if source == "rallit":
                     html, d = rallit_detail(source_id)
-                    questions = question_items(q.get("content") for q in d.get("freeQuestions") or [])
-                    if questions:
+                    # 명시적인 빈 목록은 문항 삭제다. 필드 누락·요청 실패는 삭제로 추정하지 않는다.
+                    if isinstance(d.get("freeQuestions"), list):
+                        questions = question_items(q.get("content") for q in d["freeQuestions"])
                         save_questions(con, pid, questions)
                 else:
                     html = from_raw(source, raw if isinstance(raw, dict) else {})

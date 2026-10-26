@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
+import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
 import jakarta.servlet.http.Cookie;
@@ -32,11 +33,13 @@ class AuthIntegrationTest {
   @Autowired MockMvc mockMvc;
   @Autowired MemberRepository memberRepository;
   @Autowired MemberCredentialRepository credentialRepository;
+  @Autowired MemberOAuthIdentityRepository oauthIdentityRepository;
   @Autowired MemberSessionRepository sessionRepository;
 
   @BeforeEach
   void cleanDatabase() {
     sessionRepository.deleteAll();
+    oauthIdentityRepository.deleteAll();
     credentialRepository.deleteAll();
     memberRepository.deleteAll();
   }

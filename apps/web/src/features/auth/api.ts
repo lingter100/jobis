@@ -18,6 +18,18 @@ export type LoginPayload = {
   password: string;
 };
 
+export type GoogleAuthPayload = {
+  credential: string;
+  signup: boolean;
+  nickname?: string;
+  termsAgreed: boolean;
+  privacyAgreed: boolean;
+};
+
+export type AuthConnections = {
+  googleConnected: boolean;
+};
+
 type ApiErrorBody = {
   code?: string;
   message?: string;
@@ -83,6 +95,24 @@ export const authApi = {
       method: "POST",
       headers: await csrfHeaders(),
       body: JSON.stringify(payload),
+    });
+  },
+
+  async googleAuthenticate(payload: GoogleAuthPayload) {
+    return request<AuthUser>("/api/v1/auth/google", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  connections: () => request<AuthConnections>("/api/v1/auth/connections"),
+
+  async linkGoogle(credential: string, password: string) {
+    return request<AuthConnections>("/api/v1/auth/google/link", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ credential, password }),
     });
   },
 

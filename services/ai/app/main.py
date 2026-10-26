@@ -19,6 +19,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app import images, semantic
+from app.ai.posting_delivery import RefreshWorker, read_content
+from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from collector import details
 from collector.config import DB_PATH
@@ -29,11 +31,21 @@ async def _lifespan(_app):
     # 새 배포도 빈 목록을 정상 응답하되 실제 수집 건수는 health에서 구분한다.
     with closing(details.connect()):
         pass
+    _list_cache.clear()
+    _refreshing.clear()
+    global _content_worker
+    _content_worker = RefreshWorker()
     _warm()
-    yield
+    try:
+        yield
+    finally:
+        _content_worker.close()
+        _content_worker = None
 
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
+app.include_router(companies_router)
+_content_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -180,8 +192,9 @@ def _warm():
             try:
                 _cache_entry(con)
                 _cache_entry(con, since=date.min)
-                _search_index(con, _cache_entry(con))
-                semantic.embed(["준비"])  # 임베딩 모델을 미리 불러 둔다 (첫 검색이 기다리지 않게)
+                index = _search_index(con, _cache_entry(con, since=date.today()))
+                if index.vec_rows:
+                    semantic.embed(["준비"])  # 벡터 색인이 있을 때만 모델을 미리 불러온다.
             finally:
                 con.close()
         except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
@@ -209,7 +222,7 @@ def search(
     """하이브리드 시맨틱 검색: 키워드(BM25)와 다국어 문장 임베딩 검색을 가중 RRF로 합친다. 진행 중 공고 대상."""
     con = _connect()
     try:
-        index = _search_index(con, _cache_entry(con))
+        index = _search_index(con, _cache_entry(con, since=date.today()))
     finally:
         con.close()
     return _summaries(index.search(q, limit))
@@ -220,7 +233,7 @@ def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
     """비슷한 공고 추천: 이 공고 직무들의 임베딩 평균과 가까운 다른 회사 공고."""
     con = _connect()
     try:
-        entry = _cache_entry(con)
+        entry = _cache_entry(con, since=date.today())
         posting = _find(entry, posting_id)
         if posting is None:
             raise HTTPException(404, detail="진행 중 공고에서 찾을 수 없습니다.")
@@ -274,29 +287,15 @@ def _find(entry, posting_id):
     return entry["by_id"].get(posting_id)
 
 
-# 상세 화면을 열 때 본문이 아직 없으면 그 자리에서 받는 최대 직무 수 (나머지는 백그라운드 수집이 채운다)
-ON_DEMAND_FETCH = 2
-
-
 def _attach_content(con, item, base_url="/"):
-    """직무마다 원문 캡처(imageUrl)·본문(content)·문항을 붙인다. 아직 수집 전이면 앞쪽 몇 개는 바로 받는다."""
+    """저장된 원문을 즉시 붙인다. 수집은 별도 작업자가 처리하며 조회는 기다리지 않는다."""
     positions = item["positions"]
-    stored = details.get(con, [pos["rowId"] for pos in positions])
-    versions = dict(con.execute(
-        f"SELECT posting_id, version FROM posting_details WHERE posting_id IN ({','.join('?' * len(positions))})",
-        [pos["rowId"] for pos in positions]).fetchall())
-    for pos in positions[:ON_DEMAND_FETCH]:
-        row_id = pos["rowId"]
-        status = stored.get(row_id, (None,))[0]
-        # 원문이 없거나 옛 규칙으로 가져왔으면 그 자리에서 다시 가져온다 (고용24 등은 HTTP라 1초 안)
-        if details.needs_content(status, versions.get(row_id)):
-            got = details.fetch_one(con, row_id)
-            if got:
-                stored[row_id] = got
+    stored, delivery = read_content(con, [pos["rowId"] for pos in positions], _content_worker)
     questions = details.get_questions(con, [pos["rowId"] for pos in positions])
     for pos in positions:
         status, html = stored.get(pos["rowId"], ("pending", None))
         pos["contentStatus"] = status
+        pos["contentDelivery"] = delivery[pos["rowId"]]
         # 수 MB 원문 이미지는 이 서버가 줄여 보낸다 (누르면 원본)
         pos["content"] = images.rewrite(con, details.slim(html), base_url) if status == "ok" else None
         pos["imageUrl"] = _image_url(pos["rowId"])
