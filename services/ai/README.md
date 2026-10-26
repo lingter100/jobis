@@ -7,10 +7,11 @@ Python + FastAPI를 사용한다. 실제 추론·학습은 승인 후 미배정 
 - 자료: API가 권한을 확인한 선택 자료만 처리한다. 개인 중간 본문은 로그·지속 큐·학습 데이터에 보관하지 않는다. 사용자가 요청한 최종 결과의 개인 DB 저장은 API 책임이다.
 - 도구: 텍스트 PDF는 pypdf. 이미지/Vision·정확한 모델·추론 엔진은 할당 자원에서 측정한다. LangGraph·Redis/Celery·벡터 DB는 초기 필수 의존성이 아니다.
 
-수집 경로는 윤홍준, 나머지 AI 계약·시험·평가는 김태민이 담당한다. [시스템 설계서](../../docs/system-design.md)와 [역할 경계](../../docs/team-work-allocation.md)를 따른다.
+2026-10-22부터 김태민은 AI 모델·계약·검색·평가, 수집 담당 팀원은 `collector/`·공고 변환·수집 품질을 맡는 2인 계획을 적용한다. 수집 담당 실명은 전달받기 전까지 임의로 정하지 않는다. [AI·수집 파일 경계와 GPU 전후 계획](../../docs/ai-collection-work-plan.md), [시스템 설계서](../../docs/system-design.md)를 따른다. 공용 `app/main.py`·의존성·잠금 파일은 김태민이 통합한다.
 
 - **스택:** Python 3.11+ · FastAPI · Playwright · httpx, 의존성은 `uv` + `pyproject.toml` ([ADR-0008](../../docs/adr/0008-job-posting-collector.md))
 - **상태:** 공고 수집기 + 채용달력용 공고 API 동작. 자소서 기능은 미구현.
+- **실수집 근거:** [2026-10-22 랠릿 449건 검증](../../docs/collection/2026-10-22-validation.md). 다른 출처·공유 MySQL·GPU 추론의 검증 결과와 구분한다.
 
 ## 구성
 
@@ -183,6 +184,7 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 - 다국어 문장 임베딩(paraphrase-multilingual-MiniLM, 384차원)을 ONNX로 CPU에서 돌린다. 상용 AI API·GPU 없음
 - 직무마다 '회사·직무명·분류'를 벡터로 바꿔 `posting_embeddings`에 둔다. 글이 같으면 다시 계산하지 않는다 (증분, 매일 실행에 포함)
 - 검색은 BM25(한글 두 글자 단위)와 벡터 순위를 가중 RRF(1 : 0.5)로 합친다. 추천은 공고 직무 벡터 평균의 kNN
+- 벡터 색인이 없는 초기 DB에서는 키워드 검색만 동작하고 유사 공고 추천은 빈 결과다. API 시작·검색만으로 임베딩 모델을 내려받지 않는다. 실제 하이브리드 검색은 아래 색인 명령 실행 후 검증한다.
 - `uv run python -m app.semantic --update --eval --query "AI 백엔드 신입"` 으로 색인·평가·검색해 볼 수 있다
 
 | 방법 (진행 중 7,612 직무, 질의 16개) | Precision@10 |
@@ -221,6 +223,10 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 - 같은 사이트에 번호만 다르게 다시 올린 같은 공고(이름·접수기간이 같음)는 직무 목록에 한 번만 보입니다.
 - 원문의 고용24 화면 장식 이미지(복리후생 아이콘·로고)는 빼고, 이미지는 `loading=lazy`·`decoding=async`로 그립니다. 목록은 한 번 압축해 두고 서버가 뜰 때 미리 계산합니다.
 - 그룹 채용 사이트 공고도 계열사(SK하이닉스, SK텔레콤 …)별로 묶습니다. 회사명은 법인 표기(주식회사·(주))·영문 괄호·지점 표기를 뺀 이름입니다.
+
+## 공고 추출 오프라인 준비
+
+[노트북·CLI 안내](notebooks/pilot_20261022/README.md)와 `modeling/posting_extract`에 CPU 데이터 분할·후보 라벨 검증을 통합했다. GPU 추론·학습은 미실행이며 CLI 기본은 dry run이다. 실제 평가와 서비스 연결 완료를 뜻하지 않는다.
 
 ## 기업정보 조회
 

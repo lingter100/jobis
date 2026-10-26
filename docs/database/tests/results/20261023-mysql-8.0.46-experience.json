@@ -1,0 +1,30 @@
+{
+  "date": "2026-10-23",
+  "passed": true,
+  "database": "jobis_erd_test",
+  "host": "127.0.0.1:3307",
+  "mode": "isolated portable MySQL 8.0.46",
+  "files": [
+    {
+      "file": "docs/database/server-schema.sql",
+      "sha256": "60a7207de4de542f381185f97ff457b0e5deef67b4b26d92b17e38d3cb9f7171",
+      "output": ""
+    },
+    {
+      "file": "docs/database/personal-schema.sql",
+      "sha256": "77f4ea80187c3705834bfb01c4c6d2901999c78096b493f3791b94801c3070f2",
+      "output": ""
+    },
+    {
+      "file": "docs/database/execution-schema.sql",
+      "sha256": "eb50d6b997e251625a244af7fe58cba307a43542e8d508aa07a762c72ab04f0f",
+      "output": ""
+    },
+    {
+      "file": "docs/database/tests/mysql-regression.sql",
+      "sha256": "3105aa6dc01b0ef2fdcc5f62f9ad90a89e29acf1456faee54358cbb444281cdc",
+      "output": "mysql_regression\r\nPASS"
+    }
+  ],
+  "counts": "table_count\r\n69\r\nfk_count\r\n102\r\n@@version\t@@sql_mode\r\n8.0.46\tONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION\r\nremaining_test_members\r\n0\r\n"
+}

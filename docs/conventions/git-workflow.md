@@ -6,6 +6,8 @@
 
 `master`·`develop`에는 **직접 커밋·푸시하지 않는다.** 작업 브랜치의 MR과 팀원 승인을 거친다. Jenkins의 배포 성공은 제품 전체 기능이나 GPU·자동 지원 실행기의 완성을 뜻하지 않는다.
 
+2026-10-23 김태민의 본인 작업에 대해 사용자가 기능별 커밋·push·develop 병합까지 명시 지시하고 개별 push 요청을 기다리는 조건을 폐기했다. 이 범위는 MR 생성·병합·개발 자동 배포 결과 확인을 포함하며 추가 사용자 확인을 요구하지 않는다. 기능별 커밋은 squash 없이 보존한다. 원격 필수 승인·검사는 우회하지 않고, 팀원 MR 및 master 병합에는 이 예외를 적용하지 않는다.
+
 ## 브랜치
 
 | 브랜치 | 분기 원본 | 병합 대상 | 용도 |
@@ -70,6 +72,7 @@ git push -u origin feature/S15P31B103-42-job-crawler
 | --- | --- |
 | 제목 | [커밋 컨벤션](commit-convention.md) 형식. 예: `feat(api): 회원 가입 API 구현` |
 | 일반 작업 병합 | `feature/*`, `bugfix/*` → `develop`: squash merge, MR 제목이 최종 커밋 메시지 |
+| 김태민 본인 작업 예외 | `feature/*`, `bugfix/*` → `develop`: 사용자 지시에 따라 기능별 커밋을 보존하는 merge commit, squash 금지 |
 | 운영 반영 병합 | `develop`, `release/*`, `hotfix/*` → `master` 및 `master` → `develop`: merge commit, squash 금지 |
 | 최초 전환 | `feature/jenkins-cicd` → `develop`: 영역별 커밋·ADR 이력을 보존하는 merge commit. 개발 검증 후 `develop` → `master` merge commit |
 | 리뷰 | AI 자체 리뷰 결과·수정·검증 기록 후 최소 팀원 1명 승인. AI 자체 리뷰는 팀원 승인을 대체하지 않음 |
