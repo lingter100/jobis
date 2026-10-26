@@ -131,6 +131,15 @@ Jenkins develop workspace에서 jobis-builder 권한으로 `rollback.sh dev`를 
 
 처음에는 sudo 전환 후 ubuntu 홈의 현재 디렉터리 접근 권한 때문에 Compose 검증 전에 종료돼 상태가 바뀌지 않았다. 실행 경로를 Jenkins workspace로 명시한 뒤 위 양방향 시험이 통과했다. 실제 복원 과정에서 DB를 되돌리지 않았으며, 시험 뒤 코드·운영 문서를 수정하지 않았다.
 
+## 2026-10-26 Google OAuth 배포 설정 점검
+
+개발 사이트 `https://k15b103.p.ssafy.io:28443/auth/`는 HTTP 200이지만 배포된 JavaScript 번들의 Google Identity Services 초기화 값이 빈 `client_id`임을 확인했다. 저장소의 웹 빌드 인자 전달은 존재하므로, 배포 환경 파일의 `GOOGLE_OAUTH_CLIENT_ID`가 없거나 비어 있어도 기존 `ci.sh`가 성공한 것이 직접 원인이다.
+
+- `GOOGLE_OAUTH_CLIENT_ID`의 파일 존재·빈 값·형식을 이미지 빌드 전에 검사하도록 변경했다.
+- 정상 값, 빈 값, 잘못된 형식, 파일 누락 시험과 Bash 구문 검사를 통과했다.
+- 기존 전체 모의 배포 시험은 로컬 Windows Git Bash에 `flock`이 없어 시작 단계에서 중단됐다. Jenkins Linux에서 다시 확인한다.
+- 이 시점에는 서버 SSH PEM이 로컬에 없어 `/etc/jobis/dev.env`와 `/etc/jobis/prod.env`를 직접 조회·수정하지 않았다. 환경 파일 등록, `develop` 재배포, 실제 Google 계정 로그인은 미검증이다.
+
 ## 확인 범위
 
 초기 raw secret 중복 사본·DB 자격증명 중복 파일·일회성 초기 보안 설정·임시 helper를 정리했다. Jenkins의 `useSecurity=true`·matrix 권한·컨트롤러 executor 0과 암호화 Credentials·master key·런타임 환경 파일·agent secret이 유지됨을 확인했다. 로컬 제한 ACL 인계 폴더에는 관리자·checkout 토큰·API 토큰 JSON 3개만 남겼다.
