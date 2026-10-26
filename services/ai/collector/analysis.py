@@ -54,12 +54,24 @@ def _pick(records):
 def import_file(con, labels, manifest, run, postprocess_version="v3.3", log=print):
     ensure(con)
     inputs = {int(it["id"]): it for it in _lines(manifest)}
-    known = {r[0] for r in con.execute("SELECT id FROM postings")}
-    counts = {"ok": 0, "failed": 0, "not_in_db": 0}
+    url_of = {}
+    by_url = {}
+    for pid, source, url in con.execute("SELECT id, source, url FROM postings"):
+        url_of[pid] = url
+        by_url.setdefault((source, url), []).append(pid)
+    counts = {"ok": 0, "failed": 0, "not_in_db": 0, "remapped": 0}
     stamp = db.now()
     rows = []
-    for pid, r in _pick(_lines(labels)).items():
-        if pid not in known:
+    for src_id, r in _pick(_lines(labels)).items():
+        it = inputs.get(src_id, {})
+        url = (it.get("meta") or {}).get("url")
+        # 분석한 DB와 이 DB의 행 번호가 다를 수 있다(다른 곳에서 받은 수집 DB). 같은 번호의 주소가 다르면 출처+주소로 다시 찾는다
+        pid = src_id
+        if url and url_of.get(pid) != url:
+            match = by_url.get((it.get("source"), url), [])
+            pid = match[0] if len(match) == 1 else None
+            counts["remapped"] += pid is not None
+        if pid not in url_of:
             counts["not_in_db"] += 1
             continue
         label = r.get("label") if r.get("status") == "ok" else None
@@ -67,9 +79,7 @@ def import_file(con, labels, manifest, run, postprocess_version="v3.3", log=prin
         if label and label.get("schema_version") != SCHEMA_VERSION:
             status, error, label = "failed", f"schema_version:{label.get('schema_version')}", None
         counts[status] += 1
-        it = inputs.get(pid, {})
-        rows.append((pid, run, status, r.get("model"), r.get("prompt_version"), postprocess_version,
-                     (it.get("meta") or {}).get("url"), it.get("mode"),
+        rows.append((pid, run, status, r.get("model"), r.get("prompt_version"), postprocess_version, url, it.get("mode"),
                      json.dumps(label, ensure_ascii=False) if label else None,
                      json.dumps(r.get("stats"), ensure_ascii=False) if r.get("stats") else None,
                      error, r.get("created_at"), stamp))
@@ -79,7 +89,8 @@ def import_file(con, labels, manifest, run, postprocess_version="v3.3", log=prin
           input_url=excluded.input_url, input_mode=excluded.input_mode, label=excluded.label, stats=excluded.stats,
           error=excluded.error, analyzed_at=excluded.analyzed_at, imported_at=excluded.imported_at""", rows)
     con.commit()
-    log(f"[analysis] {run}: 성공 {counts['ok']}, 실패 {counts['failed']}, 수집 DB에 없는 공고 {counts['not_in_db']}")
+    log(f"[analysis] {run}: 성공 {counts['ok']}, 실패 {counts['failed']}, 수집 DB에 없는 공고 {counts['not_in_db']}, "
+        f"주소로 다시 맞춘 공고 {counts['remapped']}")
     return counts
 
 
