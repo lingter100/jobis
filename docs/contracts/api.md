@@ -230,6 +230,25 @@
 
 로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
 
+### `GET /community/members/{memberId}/posts`
+
+로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
+
+```json
+{
+  "member": { "memberId": 3, "nickname": "무서운 모기" },
+  "items": [],
+  "page": 0,
+  "size": 20,
+  "hasNext": false,
+  "blocked": false
+}
+```
+
+- `member`는 ID와 가명(닉네임)만 담고 이메일 등 개인 정보는 넣지 않는다.
+- 조회자가 차단한 사용자면 `blocked: true`이고 `items`는 비어 있다.
+- 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
 ### `GET /community/blocks`
 
 로그인 필요. 내가 차단한 사용자 목록이다. 최근 차단순이며 페이지를 나누지 않는다.
