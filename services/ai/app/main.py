@@ -22,7 +22,7 @@ from app import images, semantic
 from app.ai.posting_delivery import RefreshWorker, read_content
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
-from collector import details
+from collector import analysis, details
 from collector.config import DB_PATH
 
 
@@ -241,6 +241,30 @@ def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
     finally:
         con.close()
     return _summaries(index.similar(posting, limit))
+
+
+ANALYSIS_NOTICE = ("개발용 미리보기: GPU 묶음 분석의 검수 전 모델 결과다. 어댑터 검증·게시 판정(ADR-0037·0045)을 거치지 않았고 "
+                   "known은 검증 완료가 아니다.")
+
+
+@app.get("/api/v1/job-postings/{posting_id}/analysis")
+def posting_analysis(posting_id: str):
+    """공고 분석 모델 결과(posting-extract.v3)를 직무 공고별로 준다. 아직 분석하지 않은 공고는 status=pending."""
+    con = _connect()
+    try:
+        item = _find(_cache_entry(con, since=date.min), posting_id)
+        if item is None:
+            raise HTTPException(404, detail="공고를 찾을 수 없습니다.")
+        found = analysis.read(con, [pos["rowId"] for pos in item["positions"]])
+    finally:
+        con.close()
+    pending = {"status": "pending", "label": None}
+    return {
+        "postingId": item["id"],
+        "notice": ANALYSIS_NOTICE,
+        "positions": [{"positionId": pos["id"], "rowId": pos["rowId"], **found.get(pos["rowId"], pending)}
+                      for pos in item["positions"]],
+    }
 
 
 @app.get("/api/v1/job-postings/sources")
