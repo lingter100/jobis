@@ -7,7 +7,7 @@ import { lgReadRequest } from "./lg-policy.ts";
 
 export const SITES = new Set(["careers.lg.com"]);
 type Session = { id: string; owner: string; application: string; site: string; context: BrowserContext;
-  page: Page; touched: number; created: number; seen: Set<string>; tail: Promise<unknown>; loginUntil: number };
+  page: Page; touched: number; created: number; seen: Map<string, number>; tail: Promise<unknown>; loginUntil: number };
 export class BrowserRunner {
   vault: Vault; cipher = new CommandCipher(); sessions = new Map<string, Session>();
   browser?: Browser; proxy?: Awaited<ReturnType<typeof startEgressProxy>>; reader: string; timer?: NodeJS.Timeout;
@@ -55,7 +55,7 @@ export class BrowserRunner {
     });
     const page = await context.newPage();
     const s: Session = { id: randomUUID(), owner, application, site: u.hostname, context, page,
-      touched: Date.now(), created: Date.now(), seen: new Set(), tail: Promise.resolve(), loginUntil: 0 };
+      touched: Date.now(), created: Date.now(), seen: new Map(), tail: Promise.resolve(), loginUntil: 0 };
     active = s;
     context.on("page", p => { s.page = p; p.on("dialog", d => { void d.dismiss(); });
       p.on("download", d => { void d.cancel(); }); });
@@ -93,7 +93,9 @@ export class BrowserRunner {
       if (typeof command.nonce !== "string" || !/^[a-f0-9-]{36}$/.test(command.nonce)
           || !Number.isFinite(command.at) || Math.abs(Date.now() - command.at) > 60_000 || s.seen.has(command.nonce))
         throw new Failure("COMMAND_EXPIRED", 409);
-      s.seen.add(command.nonce); if (s.seen.size > 200) s.seen.delete(s.seen.values().next().value!);
+      for (const [nonce, at] of s.seen) if (Date.now() - at > 60_000) s.seen.delete(nonce);
+      if (s.seen.size >= 200) throw new Failure("COMMAND_RATE_LIMITED", 429);
+      s.seen.set(command.nonce, Date.now());
       const p = s.page;
       const loginVisible = await p.locator('input[type="password"]:visible').count() > 0;
       s.loginUntil = loginVisible ? Date.now() + 5000 : 0;
