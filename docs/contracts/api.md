@@ -391,4 +391,8 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 미설정은 503, 인증 실패 401, 브라우저 호출 403, 계약/해시 오류 400, 기존 저장 상충 409,
 크기 초과 413, 없는 관찰 404다. 성공 응답과 재전송·인용·버전 규칙은
 [실제 양식 관찰 계약](application-form-observation.md)을 따른다.
+
+회원 문항 확인/초안 준비 요청은 `POST /api/v1/application-form-checks`, 소유 요청 상태·결과 조회는
+`GET /api/v1/application-form-checks/{requestId}`다. 기존 세션·CSRF를 사용하며 Greenhouse 공개
+실제 양식을 중앙 작업자로 수집한다. [자동 확인 계약](application-form-check.md)을 따른다.
 관찰 저장은 공고/직무/지원 작업 연결·검수·초안 생성 승인이 아니며 기존 자료를 갱신하지 않는다.
