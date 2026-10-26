@@ -17,7 +17,14 @@ export function FormWorkspace() {
   const auth = useAuth();
   if (auth.status !== "authenticated" || !auth.user)
     return <p className="p-6">Jobis에 로그인한 뒤 문항 확인 기록을 이용해 주세요.</p>;
-  return <OwnedWorkspace key={auth.user.id} />;
+  return (
+    <>
+      <p className="mx-auto max-w-6xl px-6 pt-4 text-sm text-[#666]">
+        {auth.user.nickname}님의 비공개 문항 확인 기록입니다.
+      </p>
+      <OwnedWorkspace key={auth.user.id} />
+    </>
+  );
 }
 function OwnedWorkspace() {
   const params = useSearchParams();
