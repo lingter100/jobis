@@ -8,6 +8,7 @@ import type {
   CommunityCommentPage,
   CommunityFeedPage,
   CommunityLikeState,
+  CommunityMemberPosts,
   CommunityPoll,
   CommunityPostDetail,
   CommunityPopularPost,
@@ -130,6 +131,12 @@ export const communityApi = {
       method: liked ? "POST" : "DELETE",
       headers: await csrfHeaders(),
     });
+  },
+
+  /** 로그인 필요. 한 사용자가 쓴 글, 최신순 */
+  getMemberPosts(memberId: number, page: number, size = COMMUNITY_FEED_PAGE_SIZE) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request<CommunityMemberPosts>(`/api/v1/community/members/${memberId}/posts?${query}`);
   },
 
   /** 내가 차단한 사용자 목록 (최근 차단순) */

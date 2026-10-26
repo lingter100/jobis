@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Textarea } from "@/components/ui/textarea";
 import { CommunityApiError, communityApi } from "@/features/community/api";
+import { AuthorLink } from "@/features/community/components/AuthorLink";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { COMMUNITY_LIMITS } from "@/features/community/constants";
 import { formatRelativeTime } from "@/features/community/format-time";
@@ -182,9 +183,7 @@ export function CommentSection({
             <li key={comment.id} className="py-4">
               <div className="mb-1.5 flex items-center gap-3">
                 <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-                  <span className="truncate font-semibold text-[#333]">
-                    {comment.author.nickname}
-                  </span>
+                  <AuthorLink author={comment.author} signedIn />
                   <span className="shrink-0 text-[13px] text-[#999]">
                     ·{" "}
                     <time dateTime={comment.createdAt}>

@@ -8,6 +8,7 @@ import { ChevronLeft, Eye, MessageSquareMore } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { CommunityApiError, communityApi } from "@/features/community/api";
+import { AuthorLink } from "@/features/community/components/AuthorLink";
 import { CommentSection } from "@/features/community/components/CommentSection";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
@@ -107,7 +108,7 @@ export function PostDetailView() {
       <header className="mt-4 mb-4">
         <div className="mb-2 flex items-center gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-            <span className="truncate font-semibold text-[#333]">{post.author.nickname}</span>
+            <AuthorLink author={post.author} signedIn />
             <span className="shrink-0 text-[13px] text-[#777]">
               ·{" "}
               <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>

@@ -45,6 +45,16 @@ export type CommunityPoll = {
   totalVotes: number | null;
 };
 
+/** 사용자별 작성 글. blocked면 내가 차단한 사용자라 items가 비어 있다. */
+export type CommunityMemberPosts = {
+  member: CommunityAuthor;
+  items: CommunityPostSummary[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+  blocked: boolean;
+};
+
 export type CommunityPostDetail = {
   id: number;
   type: CommunityPostType;
