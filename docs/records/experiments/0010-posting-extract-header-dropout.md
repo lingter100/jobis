@@ -3,7 +3,7 @@
 - **상태:** 완료
 - **날짜:** 2026-10-25 ~ 2026-10-26
 - **영역:** ai
-- **관련:** EXP-0008·0009, ADR-0046(제안), S15P31B103-131, 코드 `feature/posting-extract-training` 1a50260(`extract_v32_nometa.py`, `extract_v32_drop.py`, `exp0010_robust.sh`)
+- **관련:** EXP-0008·0009, ADR-0049(제안), S15P31B103-131, 코드 `feature/posting-extract-training` 1a50260(`extract_v32_nometa.py`, `extract_v32_drop.py`, `exp0010_robust.sh`)
 
 ## 1. 목적·질문
 
