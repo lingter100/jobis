@@ -1,0 +1,77 @@
+package com.jobis.api.formobservation;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** 주소는 서버 설정에서만 받는다. 브라우저가 runner 주소나 수집 URL을 주입하지 않는다. */
+@Component
+public class FormWorkspaceGateway {
+  private final String ai, runner, token, formToken;
+  private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+      .followRedirects(HttpClient.Redirect.NEVER).build();
+  public FormWorkspaceGateway(@Value("${FORM_WORKSPACE_AI_URL:http://ai:24482}") String ai,
+      @Value("${FORM_WORKSPACE_RUNNER_URL:http://runner:24483}") String runner,
+      @Value("${RUNNER_TOKEN:}") String token, @Value("${FORM_OBSERVATION_TOKEN:}") String formToken) {
+    this.ai=ai;this.runner=runner;this.token=token;this.formToken=formToken;
+  }
+  Map<String,Object> call(String base,String path,String auth,Map<String,Object> data,int limit) {
+    if(auth!=null && auth.length()<32) throw new FormWorkspaceService.Failure(503,"FORM_WORKSPACE_NOT_CONFIGURED");
+    try {
+      var b=HttpRequest.newBuilder(URI.create(base+path)).timeout(Duration.ofSeconds(40));
+      if(auth!=null)b.header("Authorization","Bearer "+auth);
+      if(data==null)b.GET();else b.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(FormObservationValidator.canonical(data)));
+      var response=http.send(b.build(),HttpResponse.BodyHandlers.ofInputStream());
+      try(var in=response.body()) {
+        byte[] bytes=in.readNBytes(limit+1);
+        if(bytes.length>limit)throw new FormWorkspaceService.Failure(502,"FORM_RESPONSE_TOO_LARGE");
+        if(response.statusCode()!=200) {
+          // 외부 오류 본문·URL·로그인 정보는 API 오류에 싣지 않는다.
+          int code=response.statusCode();
+          throw new FormWorkspaceService.Failure(Set.of(404,409,422,429,503).contains(code)?code:502,"FORM_PROVIDER_UNAVAILABLE");
+        }
+        return FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8));
+      }
+    } catch(FormWorkspaceService.Failure e){throw e;}
+    catch(InterruptedException e){Thread.currentThread().interrupt();throw new FormWorkspaceService.Failure(503,"FORM_PROVIDER_UNAVAILABLE");}
+    catch(Exception e){throw new FormWorkspaceService.Failure(502,"FORM_PROVIDER_UNAVAILABLE");}
+  }
+  @SuppressWarnings("unchecked")
+  public Map<String,Object> target(String posting,String position) {
+    var p=call(ai,"/api/v1/job-postings/"+URLEncoder.encode(posting,StandardCharsets.UTF_8),null,null,8_000_000);
+    var positions=(List<Map<String,Object>>)p.get("positions");
+    var pos=positions.stream().filter(v->position.equals(v.get("id"))).findFirst()
+        .orElseThrow(()->new FormWorkspaceService.Failure(422,"POSITION_NOT_IN_POSTING"));
+    String url=(String)pos.get("applyUrl");if(url==null||url.isBlank())url=(String)p.get("applyUrl");
+    allowedUrl(url);
+    return Map.of("sourcePosting",posting,"sourcePosition",position,"applicationUrl",url,
+        "title",p.get("title"),"positionName",pos.get("name"));
+  }
+  static void allowedUrl(String value) {
+    try {
+      var u=URI.create(value);String host=u.getHost();
+      if(!"https".equals(u.getScheme())||u.getUserInfo()!=null||u.getFragment()!=null||u.getPort()!=-1&&u.getPort()!=443)
+        throw new IllegalArgumentException();
+      Map<String,Set<String>> sites=Map.of("careers.lg.com",Set.of("id"));
+      if(!sites.containsKey(host))throw new IllegalArgumentException();
+      if(u.getRawQuery()!=null) {
+        var seen=new java.util.HashSet<String>();
+        for(String param:u.getRawQuery().split("&",-1)) {
+          var parts=param.split("=",-1);
+          if(parts.length!=2||!sites.get(host).contains(parts[0])||!seen.add(parts[0])||!parts[1].matches("[A-Za-z0-9_-]{1,40}"))throw new IllegalArgumentException();
+        }
+      }
+    } catch(Exception e){throw new FormWorkspaceService.Failure(422,"FORM_PLATFORM_NOT_SUPPORTED");}
+  }
+  public Map<String,Object> runner(String action,Map<String,Object> data){return call(runner,"/sessions/"+action,token,data,2_000_000);}
+  public Map<String,Object> prepare(Map<String,Object> data){return call(ai,"/internal/session-form/prepare",formToken,data,2_000_000);}
+}

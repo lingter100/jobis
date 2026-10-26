@@ -1,4 +1,4 @@
-"""OCR 글로 이미지 공고 입력을 바꾼 manifest를 만든다 (EXP-0023).
+"""OCR 글로 이미지 공고 입력을 바꾼 manifest를 만든다 (EXP-0024).
 
 python make_ocr_manifest.py --manifest MANIFEST.jsonl --ocr OCR.jsonl --out-only B.jsonl --out-both C.jsonl
 B(--out-only): 타일을 빼고 OCR 글만 본문으로 넣는다(텍스트 공고처럼 입력).

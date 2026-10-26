@@ -11,7 +11,7 @@ case "$subject" in
 esac
 
 types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
-scopes='web|desktop|api|ai|infra|repo|project'
+scopes='web|desktop|api|ai|runner|infra|repo|project'
 pattern="^($types)\(($scopes)\)!?: [^ ].*[^.]$"
 
 if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then

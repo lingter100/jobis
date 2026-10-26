@@ -1,4 +1,4 @@
-"""이미지 공고 타일을 EasyOCR로 읽어 글로 바꾼다 (EXP-0023). envs/ocr 환경에서 실행한다.
+"""이미지 공고 타일을 EasyOCR로 읽어 글로 바꾼다 (EXP-0024). envs/ocr 환경에서 실행한다.
 
 python ocr_tiles.py --manifest MANIFEST.jsonl --ids SAMPLE1.jsonl,SAMPLE2.jsonl --out OUT.jsonl
 타일마다 문단 단위로 읽어 줄바꿈으로 잇고, 공고마다 한 줄({id, text, tiles, sec})로 쓴다.
