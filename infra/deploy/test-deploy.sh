@@ -149,6 +149,7 @@ if docker image inspect "$unretained_id"; then exit 1; fi
 
 printf '모의 배포 시험 시작: 실제 Docker·DB·서비스는 변경하지 않습니다.\n'
 bash "$script_dir/deploy.sh" dev "$first"
+[[ $(stat -c '%a' "$JOBIS_STATE_ROOT/dev/releases/$first/collector/collector_runtime.py") == 644 ]]
 [[ $(basename "$(readlink -f "$JOBIS_STATE_ROOT/dev/current")") == "$first" ]]
 [[ ! -e "$JOBIS_STATE_ROOT/prod/current" ]]
 grep -Fq "jobis-dev up $first overlay=1" "$MOCK_STATE.calls"
