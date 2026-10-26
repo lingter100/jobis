@@ -69,6 +69,12 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                     applicationUrl={position.applyUrl || posting.applyUrl}
                     autoStart
                   />
+                  <Link
+                    href={`/application-forms/?postingId=${encodeURIComponent(posting.id)}&positionId=${encodeURIComponent(position.id)}`}
+                    className="mb-3 inline-block text-sm text-primary underline"
+                  >
+                    로그인 후 실제 지원 페이지에서 문항 확인
+                  </Link>
                   <p className="mb-2 text-xs text-[#777]">
                     아래는 기존 공고에서 가져온 문항입니다. 실제 지원 양식 확인 결과와 구분해 확인해
                     주세요.
