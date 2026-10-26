@@ -28,6 +28,7 @@ collector/            공고 수집기 (출처별 수집 → SQLite 저장 → �
   health.py           매일 실행이 멈췄는지 바깥에서 감시
   cleanup.py          오래된 원문·캡처 정리
   shared_db.py        팀 공유 MySQL로 수집 결과 올리기(publish)·내려받기(pull)
+  analysis.py         공고 분석 모델 묶음 결과 넣기·조회 (posting_analysis 표)
   attachments.py      공고 첨부파일(PDF·HWP·HWPX·DOCX)에서 자소서 문항·글자 수 읽기 (잡알리오)
   alert.py            팀 웹훅 알림 (Mattermost·Slack)
   sources/            출처별 수집 (아래 표)
@@ -203,6 +204,7 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 | GET | `/api/v1/job-postings/{id}` | 공고 한 건 (웹 상세 화면용, 지난 공고 포함) |
 | GET | `/api/v1/job-postings/search?q=&limit=` | 하이브리드 시맨틱 검색 (진행 중 공고) |
 | GET | `/api/v1/job-postings/{id}/similar` | 비슷한 공고 추천 |
+| GET | `/api/v1/job-postings/{id}/analysis` | 공고 분석 모델 결과(posting-extract.v3, 직무 공고별). **개발용 미리보기, 검수 전** (아래 "공고 분석 결과") |
 | GET | `/api/v1/images/{hash}.jpg` | 원문의 큰 이미지 축소본 (폭 1080px JPEG) |
 
 `JobPosting` 형식은 `apps/web/src/features/job-posting/types.ts`와 같습니다.
@@ -223,6 +225,18 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 - 같은 사이트에 번호만 다르게 다시 올린 같은 공고(이름·접수기간이 같음)는 직무 목록에 한 번만 보입니다.
 - 원문의 고용24 화면 장식 이미지(복리후생 아이콘·로고)는 빼고, 이미지는 `loading=lazy`·`decoding=async`로 그립니다. 목록은 한 번 압축해 두고 서버가 뜰 때 미리 계산합니다.
 - 그룹 채용 사이트 공고도 계열사(SK하이닉스, SK텔레콤 …)별로 묶습니다. 회사명은 법인 표기(주식회사·(주))·영문 괄호·지점 표기를 뺀 이름입니다.
+
+## 공고 분석 결과 (개발용 미리보기)
+
+다른 기능(자소서 문항·요건, 경험 매칭, 자동 지원 매핑, 공고 화면)이 공고 분석 결과를 입력으로 개발할 수 있게, GPU 서버에서 진행 중 공고를 묶음으로 분석한 결과를 수집 DB의 `posting_analysis` 표로 제공한다.
+
+- 모델: Qwen3-VL-4B 증류 모델 + v3.3 후처리(ADR-0046 제안, EXP-0013). 검수 정답 120건 엄격 정확도 83.0%. 자격요건·우대사항·문항은 아직 채점 전이다.
+- 넣기(수집 담당): `uv run python -m collector.analysis import labels_serving.jsonl --manifest manifest_serving.jsonl --run 20261026` → `collector.shared_db publish`가 다른 표와 함께 올린다. **올리기는 실제 수집을 돌리는 한 곳의 DB에서만 한다.** 오래된 로컬 DB에서 올리면 그 DB에 없는 최신 공고가 공유 DB에서 지워진다(ADR-0009).
+- 받기(팀원): 평소처럼 `uv run python -m collector.shared_db pull` 후 `GET /api/v1/job-postings/{id}/analysis`. 공유 DB에 아직 없으면 받은 결과 파일을 자기 로컬 DB에 바로 `import`해도 된다(올리지 않는다).
+- 분석한 DB와 행 번호가 다르면 `import`가 출처+공고 주소로 다시 맞추고, 못 맞춘 공고는 넣지 않는다.
+- 응답: `positions[]`마다 `status`(ok / failed / pending), `label`(posting-extract.v3), `model`·`promptVersion`·`postprocessVersion`·`run`, `inputMatchesPosting`(분석할 때 본 공고 주소가 지금과 같은지). 분석 전 공고는 `pending`이다.
+- **검수 전 결과다.** `known`은 모델이 "공고에 있다"고 한 값이지 검증 완료가 아니다. 이미지 근거(`verified=false`)는 확인 필요로 표시한다. 서비스 게시는 어댑터 검증(`app.ai.posting_intake`)과 게시 판정(ADR-0037·0045)을 거쳐야 하며, 이 API는 그 경로를 대신하지 않는다.
+- 분석 결과는 실행 시점의 수집 DB 행 번호 기준이다. 새 공고는 다음 묶음 분석에서 채운다.
 
 ## 공고 추출 오프라인 준비
 
