@@ -35,6 +35,8 @@ services:
       FORWARDED_ALLOW_IPS: "*"
       COLLECTOR_DB_PATH: /app/data/jobs.db
       COLLECTOR_PUBLISH: "0"
+      # 원문 저장 시각을 같은 DB의 정기 수집 작업자와 맞춘다. 기존 시각은 변환하지 않는다.
+      TZ: Asia/Seoul
     volumes:
       - ai-data:/app/data
     mem_limit: 2g
