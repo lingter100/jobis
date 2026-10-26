@@ -4,6 +4,7 @@
 - 근거: 윤홍준의 `공고분석모델_진행상황_20261023.md`, develop `2414952`, 우리 feature `339233c`, 기업정보 MR [!40](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/40), 팀 Jupyter v3 소스 읽기 확인.
 - 이전 계획의 **김태민=공고 모델·학습 담당** 배정을 대체한다. 다른 팀원의 역할·Jira·브랜치를 재배정하지 않는다. 팀원 문서의 실행 명령은 이번 실행 지시가 아니다.
 - 역할 결정은 [ADR-0037](adr/0037-posting-model-service-boundary.md), 125번 CPU 소비 경계는 [ADR-0038](adr/0038-v3-cpu-intake-provenance.md). 생산자 실행 기록·중앙 API 연결은 합의 후 통합한다.
+- 2026-10-26 사용자 요청: 138번에서 김태민이 `infra/scheduler`와 필요한 개발 배포 연결의 공고 공급 운영을 맡는다. 기존 수집 함수를 재사용하며 파서·모델/GPU 구현과 공유 MySQL 작성자 전환은 제외한다. 개발 DB는 지역 행 번호가 추가되므로 129번에서 출처 키와 입력 snapshot을 대조한다. [ADR-0046](adr/0046-ec2-development-collection-operation.md), [운영 안내](../infra/scheduler/README.md).
 
 ## 1. 비교 결과와 중복 제외
 
