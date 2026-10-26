@@ -18,9 +18,16 @@ docker volume inspect "$volume" >/dev/null
 docker run --rm --memory 1g --cpus 1 --security-opt no-new-privileges:true \
   --env-file "$source_env" --env COLLECTOR_DB_PATH=/app/data/jobs.db \
   --mount "type=volume,src=$volume,dst=/app/data" "$ai_image" python -c '
-import json, os, ssl
+import json, os, ssl, sqlite3
 import pymysql
+from pathlib import Path
 from collector import details, shared_db
+operation = Path(os.environ["COLLECTOR_DB_PATH"]).parent / "collector_operations"
+operation.mkdir(exist_ok=True)
+guard = sqlite3.connect(operation / "operation-lock.db", timeout=0)
+guard.execute("BEGIN IMMEDIATE")
+if (operation / "owner.json").exists():
+    raise SystemExit("서버 수집 작성자가 활성화된 DB입니다. 공유 DB pull로 덮어쓸 수 없습니다.")
 remote = pymysql.connect(host=os.environ["MYSQL_HOST"], port=int(os.environ.get("MYSQL_PORT", "3306")),
     user=os.environ["MYSQL_USER"], password=os.environ["MYSQL_PASSWORD"], database=os.environ["MYSQL_DATABASE"],
     charset="utf8mb4", ssl=ssl.create_default_context(), connect_timeout=15, read_timeout=600)
@@ -36,4 +43,6 @@ try:
 finally:
     remote.close()
     local.close()
+    guard.rollback()
+    guard.close()
 '
