@@ -1,0 +1,26 @@
+#!/bin/bash
+# 서비스 제공용 묶음 분석: 진행 중 공고 전체를 현재 서비스 후보(4B + v3.3)로 분석한다.
+# 사용: cd ~/jobis-gpu && setsid nohup bash serve_batch.sh 20261026 > logs/serve_20261026.log 2>&1 &
+set -uo pipefail
+cd ~/jobis-gpu
+TODAY=${1:?YYYYMMDD}
+exec 9> logs/serve_batch.lock
+flock -n 9 || { echo "이미 실행 중"; exit 1; }
+source envs/vllm/bin/activate
+source gpu_wait.sh
+export CUDA_VISIBLE_DEVICES=$GPU0 HF_HUB_OFFLINE=1
+OUT=data/serving/posting_extract/$TODAY
+MODEL=${SERVE_MODEL:-ckpt/4b-v32-e2/merged}
+log() { echo "[serve] $(date +%F' '%T) $*"; }
+
+log "1) 입력 만들기"
+[ -s $OUT/manifest_serving.jsonl ] || python build_serving_manifest.py --data data --out $OUT --today $TODAY || { log "입력 실패"; exit 1; }
+log "2) 분석 ($MODEL, extract_v33)"
+for _ in 1 2 3; do
+  wait_mem 40
+  python run_teacher.py --extract-module extract_v33 --manifest $OUT/manifest_serving.jsonl --out $OUT/labels_serving.jsonl \
+    --model $MODEL --batch 64 --max-tokens 12288 --gpu-mem 0.25 && break
+  log "분석 중단, 이어서 다시 시도"
+  sleep 300
+done
+log "전체 완료"

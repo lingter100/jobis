@@ -51,6 +51,27 @@ public class AuthController {
     return authenticatedResponse(result);
   }
 
+  @PostMapping("/google")
+  ResponseEntity<MemberResponse> google(
+      @Valid @RequestBody GoogleAuthRequest request, HttpServletRequest servletRequest) {
+    AuthResult result =
+        authService.googleAuthenticate(request, servletRequest.getHeader("User-Agent"));
+    return authenticatedResponse(result);
+  }
+
+  @PostMapping("/google/link")
+  AuthConnectionsResponse linkGoogle(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @Valid @RequestBody GoogleLinkRequest request) {
+    authService.linkGoogle(member.id(), request.credential(), request.password());
+    return new AuthConnectionsResponse(true);
+  }
+
+  @GetMapping("/connections")
+  AuthConnectionsResponse connections(@AuthenticationPrincipal AuthenticatedMember member) {
+    return new AuthConnectionsResponse(authService.isGoogleConnected(member.id()));
+  }
+
   @GetMapping("/me")
   MemberResponse me(@AuthenticationPrincipal AuthenticatedMember member) {
     return MemberResponse.from(member);

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Jobis collection freshness hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=jobis-dev-collector-health.service
+
+[Install]
+WantedBy=timers.target

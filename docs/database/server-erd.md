@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.8](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.8](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -22,13 +22,23 @@ erDiagram
         DATETIME privacy_agreed_at
         DATETIME deleted_at "탈퇴"
     }
-    app_member ||--|| member_credential : "자격증명"
+    app_member ||--o| member_credential : "비밀번호 자격증명"
     member_credential {
         BIGINT member_id PK, FK
         VARCHAR password_hash "BCrypt"
         INT failed_login_attempts
         DATETIME locked_until
         DATETIME password_changed_at
+    }
+    app_member ||--o{ member_oauth_identity : "외부 인증 연결"
+    member_oauth_identity {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR provider "GOOGLE"
+        VARCHAR provider_subject UK "Google sub"
+        VARCHAR provider_email "최근 검증 이메일"
+        BOOLEAN email_verified
+        DATETIME last_login_at
     }
     app_member ||--o{ member_session : "로그인 세션"
     member_session {
@@ -44,6 +54,7 @@ erDiagram
 
 - 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
 - 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
+- Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
 - 전화번호·광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.

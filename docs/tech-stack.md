@@ -1,7 +1,7 @@
 # 기술 스택
 
 - 기준일: 2026-10-22
-- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md)
+- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
 ## 확정한 구현 기준
@@ -20,7 +20,7 @@
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
 | 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
-| 로그인 | 자체 이메일·비밀번호 + Spring Security, Google OAuth/OIDC 후속 추가 | 우선 BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google 계정은 이메일 자동 병합 없이 인증된 사용자 연결 정책을 별도 설계 |
+| 로그인 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC | BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버에서 서명·발급자·audience·만료를 검증하고 `sub`로 식별하며 이메일 자동 병합 금지 |
 | 개발·배포 | Jenkins Multibranch Pipeline + Docker Compose, GitLab 웹훅 | `develop` 개발 환경·`master` 운영 환경 자동 검사·빌드·배포. 세부 설정·실제 검증 상태는 [CI/CD 문서](cicd/README.md) |
 | CPU/GPU/DB 인프라 | 제공 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
 | 배포·업데이트 | 웹·API·실행기 서버 배포, 마이그레이션 전 백업. 데스크톱 설치 파일·수동 업데이트는 전환 단계 | 이전 버전·자료 복구 확인. 서명·배포 경로는 실제 환경과 비용 한도 안에서 결정 |
@@ -49,7 +49,7 @@ EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공
 
 | 항목 | 현재 처리 | 채택 근거 |
 | --- | --- | --- |
-| 정확한 모델·추론 엔진·양자화·임베딩 | 개발자 검증 V-02, ADR-0036·0020~0022 제안 | [GPU 배정 후 AI 계획](ai-gpu-development-plan.md)의 후보를 실제 한국어 품질·지연·메모리로 비교. 다운로드·추론·학습 미실행 |
+| 정확한 모델·추론 엔진·양자화·임베딩 | 개발자 검증 V-02, ADR-0036·0020~0022 제안. 공고 추출은 ADR-0049 제안(Qwen3-VL-4B 증류·v3.2 입력·v3.3 후처리·bf16·vLLM) | [GPU 배정 후 AI 계획](ai-gpu-development-plan.md)의 후보를 실제 한국어 품질·지연·메모리로 비교. 공고 추출 외 기능은 다운로드·추론·학습 미실행. 공고 추출은 사람 검수 교차 확인 전 후보 |
 | Redis·Celery | 초기 필수 도입 안 함 | 공개 작업의 실행량·재시도·장애 복구를 측정해 별도 큐 필요 시 ADR |
 | pgvector | 초기 필수 도입 안 함 | 소유자별 후보 검색 품질·지연을 측정. 추가 PostgreSQL 도입은 별도 ADR 필요 |
 | LangGraph | 초기 필수 도입 안 함 | 명시적인 작업 상태·검증·사용자 개입 흐름부터 구현. 복잡도가 증가하면 도입 판단 |

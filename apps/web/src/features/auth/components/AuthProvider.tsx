@@ -6,6 +6,7 @@ import {
   AuthApiError,
   authApi,
   type AuthUser,
+  type GoogleAuthPayload,
   type LoginPayload,
   type SignupPayload,
 } from "@/features/auth/api";
@@ -17,6 +18,7 @@ type AuthContextValue = {
   status: AuthStatus;
   login: (payload: LoginPayload) => Promise<AuthUser>;
   signup: (payload: SignupPayload) => Promise<AuthUser>;
+  googleAuthenticate: (payload: GoogleAuthPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 };
@@ -69,6 +71,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       async signup(payload) {
         const authenticatedUser = await authApi.signup(payload);
+        setUser(authenticatedUser);
+        setStatus("authenticated");
+        return authenticatedUser;
+      },
+      async googleAuthenticate(payload) {
+        const authenticatedUser = await authApi.googleAuthenticate(payload);
         setUser(authenticatedUser);
         setStatus("authenticated");
         return authenticatedUser;
