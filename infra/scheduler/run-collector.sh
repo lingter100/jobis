@@ -3,7 +3,7 @@
 set -euo pipefail
 action=${1:-run}
 if (($#)); then shift; fi
-case "$action" in enable|run|status|inspect) ;; *) exit 2 ;; esac
+case "$action" in enable|run|status|inspect|retry-details) ;; *) exit 2 ;; esac
 state_root=${JOBIS_STATE_ROOT:-/var/lib/jobis}
 env_root=${JOBIS_ENV_ROOT:-/etc/jobis}
 release=$(readlink -f "$state_root/dev/current")

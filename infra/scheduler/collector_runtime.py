@@ -1,17 +1,24 @@
 """기존 수집기의 개발 서비스 운영 진입점. 파서·모델·공유 DB는 변경하지 않는다."""
 import argparse
+import asyncio
 import contextlib
 from datetime import datetime, timedelta, timezone
 import json
+import hashlib
 import os
 from pathlib import Path
 import signal
 import sqlite3
 import sys
+import time
 import uuid
 
 SOURCES = {"rallit", "alio", "work24", "work24_api", "groups", "ats", "careerlink", "applyin", "demoday"}
 OWNER = "ec2-dev-collector.v1"
+
+
+class OperationStopped(BaseException):
+    """생산자의 일반 요청 오류 처리에서 삼키지 않는 운영 중단 신호."""
 
 
 def utcnow():
@@ -131,6 +138,70 @@ def inspect_sources(data, names):
         return {"checked_at": utcnow().isoformat(), "source_observations": source_observations(con, names)}
 
 
+def parse_retry_ids(value):
+    parts = value.split(",")
+    if not 1 <= len(parts) <= 10 or any(not part.isascii() or not part.isdecimal() for part in parts):
+        raise ValueError("재검증할 행 번호 1~10개를 쉼표로 구분해야 합니다")
+    ids = [int(part) for part in parts]
+    if len(set(ids)) != len(ids) or any(pid < 1 for pid in ids):
+        raise ValueError("행 번호는 중복 없는 양수여야 합니다")
+    return ids
+
+
+def retry_existing(con, row):
+    # 파서 변경 없이 기존 HTTP/브라우저 추출·차단 검사·저장 함수를 순서대로 호출한다.
+    from collector import details
+    def save(pid, status, html, error):
+        if pid != row[0] or status not in {"ok", "empty", "blocked", "error"}:
+            raise ValueError("예상하지 않은 원문 결과")
+        details.save(con, pid, status, html, error)
+        con.commit()
+    remaining = details.fill_without_browser(con, [(*row, True, False)], save)
+    if remaining:
+        asyncio.run(details._browser_fill(remaining, 1, save, deadline=time.time() + 120))
+
+
+def retry_details(data, ids, revision, processor=retry_existing):
+    """명시한 실패 행만 한 차례 재검증한다. 전체 수집의 성공 시각은 갱신하지 않는다."""
+    # 직접 호출에도 CLI와 같은 제한을 적용한다.
+    ids = parse_retry_ids(",".join(str(pid) for pid in ids))
+    directory = data / "collector_operations"
+    with operation_lock(directory), contextlib.closing(sqlite3.connect((data / "jobs.db").resolve().as_uri() + "?mode=rw", uri=True)) as con:
+        if read_json(directory / "owner.json").get("owner") != OWNER:
+            raise ValueError("개발 수집 운영 활성화 기록이 없습니다")
+        rows, before = [], []
+        for pid in ids:
+            row = con.execute("SELECT id, source, source_id, url, raw FROM postings WHERE id=?", (pid,)).fetchone()
+            cursor = con.execute("SELECT * FROM posting_details WHERE posting_id=?", (pid,))
+            detail = cursor.fetchone()
+            snapshot = dict(zip((col[0] for col in cursor.description), detail)) if detail else None
+            if not row or not snapshot or snapshot["status"] not in {"error", "empty"}:
+                raise ValueError("기존 error/empty 원문만 재검증할 수 있습니다")
+            rows.append(row)
+            before.append(snapshot)
+        attempt = uuid.uuid4().hex
+        folder = directory / "retries" / attempt
+        # 원문/예외를 포함하는 사본은 비공개 데이터 볼륨에만 보존한다.
+        write_json(folder / "before.json", before)
+        report = {"attempt_id": attempt, "revision": revision, "started_at": utcnow().isoformat(),
+                  "before_sha256": hashlib.sha256((folder / "before.json").read_bytes()).hexdigest(),
+                  "requested_ids": ids, "outcome": "running", "rows": []}
+        write_json(folder / "receipt.json", report)
+        try:
+            for row, previous in zip(rows, before):
+                processor(con, row)
+                current = con.execute("SELECT status, fetched_at, version FROM posting_details WHERE posting_id=?", (row[0],)).fetchone()
+                report["rows"].append({"posting_id": row[0], "before_status": previous["status"],
+                                       "after_status": current[0], "fetched_at": current[1], "version": current[2]})
+                write_json(folder / "receipt.json", report)
+        except (Exception, OperationStopped) as exc:
+            report["fatal"] = type(exc).__name__
+        report["finished_at"] = utcnow().isoformat()
+        report["outcome"] = "failed" if report.get("fatal") else "ok" if len(report["rows"]) == len(ids) and all(row["after_status"] == "ok" for row in report["rows"]) else "degraded"
+        write_json(folder / "receipt.json", report)
+        return report
+
+
 def collect_existing(data, names, detail_limit, detail_source):
     # 배포 AI 이미지에 있는 생산자 코드를 그대로 호출한다. 학습·GPU·publish는 호출하지 않는다.
     from collector import db, dedup, details
@@ -140,7 +211,7 @@ def collect_existing(data, names, detail_limit, detail_source):
     try:
         sources = collect(con, names)
         dedup.build(con)
-        detail = details.run(con, source=detail_source, workers=2, limit=detail_limit,
+        detail = details.run(con, source=detail_source, workers=1, limit=detail_limit,
                              active_only=True, refresh_days=7, budget_sec=900)
         fresh = con.execute("SELECT COUNT(*) FROM postings WHERE last_seen>=?", (started,)).fetchone()[0]
         new = con.execute("SELECT COUNT(*) FROM postings WHERE first_seen>=?", (started,)).fetchone()[0]
@@ -168,7 +239,7 @@ def execute(data, names, detail_limit, detail_source, revision, backend=collect_
         write_json(path, report)
         try:
             report.update(backend(data, names, detail_limit, detail_source))
-        except Exception as exc:
+        except (Exception, OperationStopped) as exc:
             report["fatal"] = type(exc).__name__
         report["finished_at"] = utcnow().isoformat()
         report["outcome"] = classify(report)
@@ -199,10 +270,11 @@ def status(data, now=None, max_age_hours=12, expected_sources=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("enable", "run", "status", "inspect"))
+    parser.add_argument("action", choices=("enable", "run", "status", "inspect", "retry-details"))
     parser.add_argument("--sources", default=os.environ.get("JOBIS_COLLECTOR_SOURCES", "rallit,alio,groups,work24,demoday,ats,careerlink,applyin"))
     parser.add_argument("--detail-limit", type=int, default=600)
     parser.add_argument("--detail-source")
+    parser.add_argument("--posting-ids", default="")
     args = parser.parse_args(argv)
     if os.environ.get("JOBIS_COLLECTOR_ENV") != "dev" or os.environ.get("COLLECTOR_PUBLISH") != "0":
         raise ValueError("개발 전용·공유 DB 쓰기 금지 설정이 필요합니다")
@@ -218,14 +290,17 @@ def main(argv=None):
         result = inspect_sources(data, names)
     else:
         def timeout(_signum, _frame):
-            raise TimeoutError("수집 실행 시간 제한")
+            raise OperationStopped("수집 실행 시간 제한")
         signal.signal(signal.SIGALRM, timeout)
         def interrupted(_signum, _frame):
-            raise InterruptedError("수집 실행 중단")
+            raise OperationStopped("수집 실행 중단")
         signal.signal(signal.SIGTERM, interrupted)
-        signal.alarm(5400)
-        result = execute(data, names, args.detail_limit, args.detail_source,
-                         os.environ.get("JOBIS_COLLECTOR_REVISION", "unknown"))
+        signal.alarm(300 if args.action == "retry-details" else 5400)
+        revision = os.environ.get("JOBIS_COLLECTOR_REVISION", "unknown")
+        if args.action == "retry-details":
+            result = retry_details(data, parse_retry_ids(args.posting_ids), revision)
+        else:
+            result = execute(data, names, args.detail_limit, args.detail_source, revision)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("healthy", result.get("outcome", "ok") == "ok") else 1
 
