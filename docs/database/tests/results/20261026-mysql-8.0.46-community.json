@@ -1,0 +1,29 @@
+{
+  "date": "2026-10-26",
+  "passed": true,
+  "mode": "Docker mysql:8.0 (desktop-linux, 네트워크 차단·새 볼륨), scripts/validate-mysql-schema.py",
+  "branch": "feature/S15P31B103-84-community (develop 99efa71 병합 후)",
+  "database": "jobis_erd_test",
+  "container_id": "9a82c755f2e27ce2533fe9d1de7186bf99ff66a67717faff109fcc6378cc523a",
+  "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "files": [
+    {
+      "path": "docs/database/server-schema.sql",
+      "sha256": "04a42b2128b6958a08491df18f14799cf967908aecd83ad14b3289a659368e21"
+    },
+    {
+      "path": "docs/database/personal-schema.sql",
+      "sha256": "337bce1319f980a55b2e9d5d82e89e218ff1710e706c4cdc67a8b6f54f490022"
+    },
+    {
+      "path": "docs/database/execution-schema.sql",
+      "sha256": "eb50d6b997e251625a244af7fe58cba307a43542e8d508aa07a762c72ab04f0f"
+    },
+    {
+      "path": "docs/database/tests/mysql-regression.sql",
+      "sha256": "3105aa6dc01b0ef2fdcc5f62f9ad90a89e29acf1456faee54358cbb444281cdc"
+    }
+  ],
+  "preflight": "mysql_version\tsql_mode\n8.0.46\tONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION\nexisting_tables\n0\n",
+  "verification": "table_count\n71\nforeign_key_count\n105\nremaining_member_fixtures\n0\nremaining_test_procedures\n0\n"
+}

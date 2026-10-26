@@ -62,6 +62,17 @@ if args[0]=='run':
         self.assertIn("type=volume,src=jobis-dev_ai-data,dst=/app/data,readonly", run)
         self.assertNotIn("--name", run)
 
+    def test_inspection_is_readonly_and_retry_uses_same_guarded_worker(self):
+        _, calls = self.launch("inspect")
+        run = next(row for row in calls if row[0] == "run")
+        self.assertIn("type=volume,src=jobis-dev_ai-data,dst=/app/data,readonly", run)
+        result, calls = self.launch("retry-details")
+        self.assertEqual(result.returncode, 0)
+        run = [row for row in calls if row[0] == "run"][-1]
+        self.assertIn("--name", run)
+        self.assertIn("TZ=Asia/Seoul", run)
+        self.assertEqual(run[-1], "retry-details")
+
 
 if __name__ == "__main__":
     unittest.main()

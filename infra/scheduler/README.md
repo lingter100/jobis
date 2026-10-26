@@ -71,3 +71,25 @@ SQLite 스키마를 호환되지 않게 변경하는 배포는 수집 작업을 
 공유 DB에서 파생된 개발 DB의 새 행 ID는 PC/GPU DB의 새 ID와 다를 수 있다.
 129번 모델 연결은 `(source, source_id)`와 실제 입력 snapshot을 대조해야 하며 행 번호만으로 합치지 않는다.
 공유 MySQL 게시와 운영 사이트 공급으로 확대하는 일은 별도 인계·쓰기 권한·DB 정책 확인 후 진행한다.
+
+## 161번 오류 분류와 제한 재검증
+
+`inspect`는 마지막 출처별 관찰을 읽기 전용으로 분류한다. `last_run`을 함께 보며 과거 기록을 현재 성공으로 해석하지 않는다.
+`zero_results`는 실제 0건 관찰, `unconfigured`는 careerlink/applyin 감시 대상 0개다.
+`policy_blocked`는 재시도나 우회 대상이 아니다. `dependency_missing`, `transport_error`, `collector_error`는 각각 실행 환경·통신·생산자 로직 확인 대상으로 구분한다.
+
+```bash
+sudo -u jobis-builder bash /var/lib/jobis/dev/current/collector/run-collector.sh inspect
+sudo -u jobis-builder bash /var/lib/jobis/dev/current/collector/run-collector.sh retry-details --posting-ids 15494,15678,15679
+```
+
+행 번호는 실행하는 개발 DB에서 확인한 번호다. PC/GPU/중앙 DB 번호를 그대로 쓰지 않는다.
+재검증은 기존 error/empty만 1~10건, 작업자 1개, 5분 제한이며 ok/blocked/없는 행이 섞이면 전체 요청을 거부한다.
+운영 잠금이 사용 중이면 기다리지 않고 실패 종료한다. 예약 실행 중에는 시작하지 않는다.
+사전 사본과 결과는 비공개 볼륨 `collector_operations/retries/<attempt>/before.json`, `receipt.json`에 남는다.
+사본에는 당시 HTML·예외가 들어가므로 Git·공개 로그로 옮기지 않는다. receipt에는 상태·시각·사본 해시만 남는다.
+재검증 성공은 원문 회복일 뿐 전체 수집 성공 시각을 갱신하지 않는다.
+
+AI API와 정기 작업자의 새 naive 저장 시각은 Asia/Seoul로 맞췄다. 기존 UTC/KST 혼재 값은 자동 변환하지 않는다.
+정기 원문 작업자도 1개로 낮추고 15분 처리 예산/600건 한도는 유지한다. 전체 배치 처리량은 다음 예약 실행에서 확인한다.
+상세 결정·잔여 인계는 [ADR-0050](../../docs/adr/0050-collector-error-recovery.md), [TS-0007](../../docs/records/troubleshooting/0007-collector-runtime-errors.md)에 있다.

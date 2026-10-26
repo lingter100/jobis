@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인과 Google OIDC 로그인·연결이다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -122,6 +122,218 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 ### `POST /auth/logout`
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
+
+## 커뮤니티 API
+
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
+
+### `GET /community/posts`
+
+인증 선택. 피드 목록을 정렬해 페이지 단위로 조회한다.
+
+| 파라미터 | 기본값 | 내용 |
+| --- | --- | --- |
+| `sort` | `POPULAR` | `POPULAR`(좋아요 수) · `VIEWS`(조회 수) · `COMMENTS`(댓글 수) · `LATEST`(작성 시각). 모두 내림차순, 같으면 최신 글 우선 |
+| `page` | `0` | 0부터 시작. 음수는 0으로 본다 |
+| `size` | `20` | 1~50으로 보정한다 |
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "type": "POLL",
+      "title": "면접 꼬리질문 폭격 vs 아무 질문도 안 함",
+      "bodyPreview": "둘 중 하나라면 어느 쪽이 더 나을까요?",
+      "author": { "memberId": 3, "nickname": "무서운 모기" },
+      "likeCount": 1,
+      "commentCount": 0,
+      "viewCount": 77,
+      "createdAt": "2026-10-23T02:00:00Z",
+      "likedByMe": false
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": true,
+  "limited": false
+}
+```
+
+- `bodyPreview`는 본문 앞 300자다.
+- `likedByMe`는 조회자가 좋아요한 글인지다. 비로그인은 항상 `false`다.
+- 비로그인이면 `page`·`size`를 무시하고 선택한 정렬의 상위 4개만 응답하며 `limited: true`, `hasNext: false`다.
+- 알 수 없는 `sort`는 `400 INVALID_REQUEST`이고 `details.sort`에 사유를 담는다.
+
+### `GET /community/posts/popular`
+
+인증 선택. 사이드바의 "지금 인기 있는 글"이다. 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순(같으면 최신 글 우선)으로 최대 10개 응답한다.
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "type": "NORMAL",
+      "title": "증권사 면접",
+      "author": { "memberId": 3, "nickname": "선생님 딱새" },
+      "likeCount": 5,
+      "commentCount": 2,
+      "viewCount": 40
+    }
+  ]
+}
+```
+
+### `POST /community/posts`
+
+로그인과 CSRF 헤더가 필요하다. 글 또는 투표를 작성한다. 작성자는 요청 본문이 아니라 세션의 회원으로 기록하며, 작성 후 수정·삭제는 제공하지 않는다.
+
+```json
+{
+  "type": "POLL",
+  "title": "서류 광탈 vs 최종 불합",
+  "body": "",
+  "options": ["서류 광탈", "최종 불합"]
+}
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `type` | `NORMAL`(일반 글) 또는 `POLL`(투표) |
+| `title` | 앞뒤 공백 제거 후 1~100자. 투표 글은 질문 |
+| `body` | 앞뒤 공백 제거. 일반 글 1~5,000자, 투표 글 0~5,000자(생략 가능) |
+| `options` | 투표 글만. 앞뒤 공백 제거 후 각 1~100자, 2~5개, 같은 문구 중복 불가. 일반 글에 넣으면 오류 |
+
+- 성공: `201 Created`, `{ "id": 13 }`.
+- 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
+- 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
+
+### `GET /community/posts/{postId}`
+
+로그인 필요. 글 상세를 조회하며 호출할 때마다 조회 수가 1 오른다. 응답의 `viewCount`는 오른 뒤의 값이다.
+
+```json
+{
+  "id": 12,
+  "type": "POLL",
+  "title": "서류 광탈 vs 최종 불합",
+  "body": "",
+  "author": { "memberId": 3, "nickname": "무서운 모기" },
+  "likeCount": 4,
+  "commentCount": 2,
+  "viewCount": 78,
+  "createdAt": "2026-10-23T02:00:00Z",
+  "likedByMe": true,
+  "poll": {
+    "options": [
+      { "id": 31, "label": "서류 광탈", "voteCount": 3 },
+      { "id": 32, "label": "최종 불합", "voteCount": 5 }
+    ],
+    "myOptionId": 32,
+    "totalVotes": 8
+  }
+}
+```
+
+- `poll`은 투표 글만 있고 일반 글은 `null`이다.
+- 투표 결과(`voteCount`, `totalVotes`)는 조회자가 투표한 뒤에만 채운다. 투표 전에는 `myOptionId`와 함께 `null`이다.
+- 없는 글·숨긴 글은 `404 POST_NOT_FOUND`다.
+
+### `GET /community/posts/{postId}/comments`
+
+로그인 필요. 오래된 댓글부터 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다.
+
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "body": "저도 비슷한 경험이 있어요.",
+      "author": { "memberId": 5, "nickname": "읽는 펭귄" },
+      "createdAt": "2026-10-23T03:00:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+### `POST /community/posts/{postId}/comments`
+
+로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`다.
+
+### `GET /community/posts/{postId}/poll`
+
+로그인 필요. 투표 현황만 조회한다. 형식은 글 상세의 `poll`과 같다. 투표 글이 아니면 `400 NOT_A_POLL`이다.
+
+### `POST /community/posts/{postId}/votes`
+
+로그인·CSRF 필요. `{ "optionId": 32 }`. 1인 1표이며 변경·취소는 없다. 성공하면 결과가 채워진 투표 현황을 응답한다.
+
+- 이미 투표했으면 `409 ALREADY_VOTED`.
+- 이 투표의 선택지가 아니면 `400 INVALID_REQUEST`(`details.optionId`). 투표 글이 아니면 `400 NOT_A_POLL`.
+
+### `POST /community/posts/{postId}/likes` · `DELETE /community/posts/{postId}/likes`
+
+로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
+
+### `GET /community/members/{memberId}/posts`
+
+로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
+
+```json
+{
+  "member": { "memberId": 3, "nickname": "무서운 모기" },
+  "items": [],
+  "page": 0,
+  "size": 20,
+  "hasNext": false,
+  "blocked": false
+}
+```
+
+- `member`는 ID와 가명(닉네임)만 담고 이메일 등 개인 정보는 넣지 않는다.
+- 조회자가 차단한 사용자면 `blocked: true`이고 `items`는 비어 있다.
+- 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `GET /community/blocks`
+
+로그인 필요. 내가 차단한 사용자 목록이다. 최근 차단순이며 페이지를 나누지 않는다.
+
+```json
+{
+  "items": [
+    { "memberId": 5, "nickname": "불편한 사람", "blockedAt": "2026-10-26T01:00:00Z" }
+  ]
+}
+```
+
+### `POST /community/blocks`
+
+로그인·CSRF 필요. `{ "memberId": 5 }`. 단방향 차단이며 차단한 사람에게만 상대의 글·댓글이 보이지 않는다. 이미 차단했으면 기존 차단을 그대로 응답한다(`200`, 목록 항목과 같은 형식). 자기 자신은 `400 CANNOT_BLOCK_SELF`, 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `DELETE /community/blocks/{memberId}`
+
+로그인·CSRF 필요. 차단 해제. 이미 해제된 상태여도 `204 No Content`다.
+
+### `POST /community/reports`
+
+로그인·CSRF 필요. 글·댓글·사용자를 신고한다. 접수(`RECEIVED`) 상태로 저장하며 처리는 관리자 신고 관리(WF-ADM-13)에서 한다.
+
+```json
+{ "targetType": "POST", "targetId": 12, "reason": "[욕설·비방] 심한 표현이 있어요." }
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `targetType` | `POST` · `COMMENT` · `MEMBER` |
+| `targetId` | 글·댓글·회원 ID. 없거나 숨긴 대상은 `404 POST_NOT_FOUND` · `COMMENT_NOT_FOUND` · `MEMBER_NOT_FOUND` |
+| `reason` | 앞뒤 공백 제거 후 1~500자. 화면은 `[사유 분류] 상세 내용` 형식으로 보낸다 |
+
+- 성공: `201 Created`, `{ "id": 3 }`.
+- 같은 대상을 다시 신고하면 `409 ALREADY_REPORTED`, 내 글·댓글이나 자기 자신은 `400 CANNOT_REPORT_SELF`다.
 
 ## 공통 오류 예시
 
