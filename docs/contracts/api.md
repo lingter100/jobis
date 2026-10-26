@@ -382,3 +382,13 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 - 등록·수정 성공은 `200`, 요청 필드에 `createdAt`, `updatedAt`(UTC ISO-8601)을 더해 반환한다. 수정 성공 시 revision이 1 증가한다. 삭제 성공은 `204`다.
 - 오래된 수정·삭제는 `409 EXPERIENCE_REVISION_CONFLICT`. 클라이언트는 입력을 유지하고 최신 내용 비교 후 사용자의 선택으로 재시도한다. 제약 충돌은 `409 EXPERIENCE_CONFLICT`, 필드 검증은 `400 INVALID_REQUEST`다.
 - `V2__create_experience_tables.sql`은 V1만 적용된 DB에 경험·기술·출처 FK용 첨부 메타데이터 테이블을 생성한다. 설계 SQL을 수동 적용한 DB에는 그대로 실행하지 말고 현재 스키마·이력을 먼저 대조한다.
+
+## 실제 지원 양식 관찰 저장 (S15P31B103-158)
+
+공개 실제 지원 양식의 관찰 원본은 `application_form_observation`에 추가 저장한다.
+`POST /internal/application-form-observations`와 `GET /internal/application-form-observations/{관찰 해시}`는
+회원 세션 대신 전용 `FORM_OBSERVATION_TOKEN`으로 인증하며 브라우저 Origin 요청은 거부한다.
+미설정은 503, 인증 실패 401, 브라우저 호출 403, 계약/해시 오류 400, 기존 저장 상충 409,
+크기 초과 413, 없는 관찰 404다. 성공 응답과 재전송·인용·버전 규칙은
+[실제 양식 관찰 계약](application-form-observation.md)을 따른다.
+관찰 저장은 공고/직무/지원 작업 연결·검수·초안 생성 승인이 아니며 기존 자료를 갱신하지 않는다.
