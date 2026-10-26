@@ -76,7 +76,7 @@
 
 ## 커뮤니티 API
 
-정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠진다.
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
 
 ### `GET /community/posts`
 
@@ -229,6 +229,43 @@
 ### `POST /community/posts/{postId}/likes` · `DELETE /community/posts/{postId}/likes`
 
 로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
+
+### `GET /community/blocks`
+
+로그인 필요. 내가 차단한 사용자 목록이다. 최근 차단순이며 페이지를 나누지 않는다.
+
+```json
+{
+  "items": [
+    { "memberId": 5, "nickname": "불편한 사람", "blockedAt": "2026-10-26T01:00:00Z" }
+  ]
+}
+```
+
+### `POST /community/blocks`
+
+로그인·CSRF 필요. `{ "memberId": 5 }`. 단방향 차단이며 차단한 사람에게만 상대의 글·댓글이 보이지 않는다. 이미 차단했으면 기존 차단을 그대로 응답한다(`200`, 목록 항목과 같은 형식). 자기 자신은 `400 CANNOT_BLOCK_SELF`, 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `DELETE /community/blocks/{memberId}`
+
+로그인·CSRF 필요. 차단 해제. 이미 해제된 상태여도 `204 No Content`다.
+
+### `POST /community/reports`
+
+로그인·CSRF 필요. 글·댓글·사용자를 신고한다. 접수(`RECEIVED`) 상태로 저장하며 처리는 관리자 신고 관리(WF-ADM-13)에서 한다.
+
+```json
+{ "targetType": "POST", "targetId": 12, "reason": "[욕설·비방] 심한 표현이 있어요." }
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `targetType` | `POST` · `COMMENT` · `MEMBER` |
+| `targetId` | 글·댓글·회원 ID. 없거나 숨긴 대상은 `404 POST_NOT_FOUND` · `COMMENT_NOT_FOUND` · `MEMBER_NOT_FOUND` |
+| `reason` | 앞뒤 공백 제거 후 1~500자. 화면은 `[사유 분류] 상세 내용` 형식으로 보낸다 |
+
+- 성공: `201 Created`, `{ "id": 3 }`.
+- 같은 대상을 다시 신고하면 `409 ALREADY_REPORTED`, 내 글·댓글이나 자기 자신은 `400 CANNOT_REPORT_SELF`다.
 
 ## 공통 오류 예시
 
