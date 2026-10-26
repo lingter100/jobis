@@ -68,6 +68,8 @@ def test_analysis_route(tmp_path, monkeypatch):
 
     con, path = setup_db(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "DB_PATH", path)
+    # 다른 시험이 만든 공고 목록 캐시를 쓰지 않게 비운다 (서명이 같으면 다른 DB의 목록이 나온다)
+    monkeypatch.setattr(main, "_list_cache", {})
     main.details.connect().close()
     labels = write_jsonl(tmp_path / "labels.jsonl", [{"id": 1, "status": "ok", "label": LABEL, "model": "m"}])
     manifest = write_jsonl(tmp_path / "manifest.jsonl", [{"id": 1, "source": "rallit", "mode": "text", "meta": {"url": "https://b/1"}}])

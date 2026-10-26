@@ -109,3 +109,27 @@ def test_blob_columns_round_trip(tmp_path, monkeypatch, remote):
     r = _reader(tmp_path)
     shared_db.pull(r, rcon, prefix=prefix, log=lambda *_: None)
     assert r.execute("SELECT vector FROM vecs").fetchone()[0] == bytes(range(256)) * 6
+
+
+def test_publish_selected_tables_only(tmp_path, monkeypatch, remote):
+    # 내려받은 DB에서도 지정한 표만 올리고, 수집 표는 올리지 않는다 (공고 분석 결과 보태기)
+    rcon, prefix = remote
+    w = _writer(tmp_path, monkeypatch)
+    shared_db.publish(w, rcon, prefix=prefix, log=lambda *_: None)
+    r = _reader(tmp_path)
+    shared_db.pull(r, rcon, prefix=prefix, log=lambda *_: None)
+    r.execute("CREATE TABLE posting_analysis (posting_id INTEGER PRIMARY KEY, run TEXT)")
+    r.execute("INSERT INTO posting_analysis VALUES (1, 'r1')")
+    r.execute("DELETE FROM postings")  # 수집 표가 바뀌어도 올라가지 않아야 한다
+    r.commit()
+    out = shared_db.publish(r, rcon, prefix=prefix, tables=["posting_analysis"], log=lambda *_: None)
+    assert out["upserted"] == 1 and out["deleted"] == 0
+    cur = rcon.cursor()
+    cur.execute(f"SELECT COUNT(*) FROM `{prefix}postings`")
+    assert cur.fetchone()[0] == 2
+    with pytest.raises(RuntimeError):
+        shared_db.publish(r, rcon, prefix=prefix, tables=["no_such_table"], log=lambda *_: None)
+    # 받는 쪽은 새 표도 받는다
+    r2 = sqlite3.connect(tmp_path / "reader2.db")
+    shared_db.pull(r2, rcon, prefix=prefix, log=lambda *_: None)
+    assert _rows(r2, "SELECT posting_id, run FROM posting_analysis") == [(1, "r1")]

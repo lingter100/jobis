@@ -117,11 +117,19 @@ def _state(con, key, value=None):
                 (key, value))
 
 
-def publish(con, remote, prefix=PREFIX, force=False, log=print):
-    """로컬 수집 DB에서 바뀐 행만 공유 MySQL에 올린다."""
+def publish(con, remote, prefix=PREFIX, force=False, tables=None, log=print):
+    """로컬 수집 DB에서 바뀐 행만 공유 MySQL에 올린다.
+
+    tables를 주면 그 표만 올린다(다른 표는 올리지도 지우지도 않는다). 수집 DB가 아닌 곳에서 공고 분석 결과
+    (posting_analysis)만 보탤 때 쓴다. 이때도 수집 표는 수집을 돌리는 한 곳에서만 올린다.
+    """
     t0 = time.time()
     con.executescript(LOCAL_DDL)
-    if _state(con, "pulled_until") and not force:
+    if tables is not None:
+        missing = set(tables) - set(_tables(con))
+        if missing:
+            raise RuntimeError(f"로컬에 없는 표: {sorted(missing)}")
+    elif _state(con, "pulled_until") and not force:
         raise RuntimeError("내려받은 DB입니다. 공유 데이터는 수집을 돌리는 한 곳에서만 올립니다 (--force로 무시).")
     cur = remote.cursor()
     cur.execute("SELECT UTC_TIMESTAMP(6)")  # 수집 PC 시계가 틀려도 순서가 꼬이지 않게 DB 시각을 쓴다
@@ -130,6 +138,8 @@ def publish(con, remote, prefix=PREFIX, force=False, log=print):
     remote.commit()
     upserted = deleted = 0
     for name in _tables(con):
+        if tables is not None and name not in tables:
+            continue
         cols, pks = _columns(con, name)
         if not pks:
             log(f"[shared_db] {name}: 기본 키가 없어 건너뜀")
@@ -277,12 +287,13 @@ def main(argv=None):
     p.add_argument("command", choices=["publish", "pull", "status"])
     p.add_argument("--reset", action="store_true", help="pull: 로컬 수집 표를 비우고 처음부터 다시 받기")
     p.add_argument("--force", action="store_true", help="올리는 DB/내려받은 DB 구분 검사를 건너뛰기")
+    p.add_argument("--tables", nargs="+", help="publish: 이 표만 올리기 (예: posting_analysis). 다른 표는 건드리지 않는다")
     a = p.parse_args(argv)
     con = details.connect()
     remote = connect_remote()
     try:
         if a.command == "publish":
-            result = publish(con, remote, force=a.force)
+            result = publish(con, remote, force=a.force, tables=a.tables)
         elif a.command == "pull":
             result = pull(con, remote, reset=a.reset, force=a.force)
         else:
