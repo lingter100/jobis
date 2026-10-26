@@ -143,25 +143,28 @@ function OwnedWorkspace() {
           </button>
         )}
         {session && (
-          <>
-            <button className={button} disabled={busy} onClick={() => void run(() => refresh())}>
-              화면 새로고침
-            </button>
-            <button
-              className={button}
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  if (value) await workspaceAction(value.applicationId, "revoke");
-                  setSession(null);
-                  setScreen(null);
-                  setInput("");
-                })
-              }
-            >
-              연결 종료·로그인 정보 삭제
-            </button>
-          </>
+          <button className={button} disabled={busy} onClick={() => void run(() => refresh())}>
+            화면 새로고침
+          </button>
+        )}
+        {value && (
+          <button
+            className={button}
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await workspaceAction(value.applicationId, "revoke");
+                setSession(null);
+                setScreen(null);
+                setInput("");
+                setConfirmed(false);
+                setValue(await readWorkspace(value.applicationId));
+                setMessage("연결과 저장된 로그인 정보를 삭제했습니다. 확인한 문항은 보관됩니다.");
+              })
+            }
+          >
+            연결 종료·로그인 정보 삭제
+          </button>
         )}
       </div>
       {busy && <p role="status">처리 중입니다…</p>}
