@@ -30,6 +30,13 @@ docker build --target test --tag "jobis/ai-test:$revision" services/ai
 if [[ "$target" == dev ]]; then
   docker build --target runtime --label "org.opencontainers.image.revision=$revision" \
     --tag "jobis/runner:$revision" --file services/runner/Dockerfile .
+  # 이미지 빌드의 root 시험과 별개로 배포 UID/파일시스템/Chromium sandbox에서 시작한다.
+  docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=536870912 \
+    --shm-size 512m --security-opt no-new-privileges:true \
+    --security-opt "seccomp=$repo/infra/deploy/runner-seccomp.json" \
+    --env RUNNER_STATE_DIR=/tmp/runner-state --env RUNNER_VAULT_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
+    "jobis/runner:$revision" node --input-type=module -e \
+    'import { configuredRunner } from "./src/browser.ts"; const r = await configuredRunner(); await r.shutdown(); console.log("runner runtime startup passed");'
 fi
 
 docker build --target runtime --label "org.opencontainers.image.revision=$revision" \
