@@ -1,0 +1,123 @@
+/** 커뮤니티 API 응답 형식 (docs/contracts/api.md 커뮤니티 API) */
+
+export type CommunityPostSort = "POPULAR" | "VIEWS" | "COMMENTS" | "LATEST";
+
+export type CommunityPostType = "NORMAL" | "POLL";
+
+/** 작성자는 회원 ID와 가명(닉네임)만 내려온다. */
+export type CommunityAuthor = {
+  memberId: number;
+  nickname: string;
+};
+
+export type CommunityPostSummary = {
+  id: number;
+  type: CommunityPostType;
+  title: string;
+  bodyPreview: string;
+  author: CommunityAuthor;
+  likeCount: number;
+  commentCount: number;
+  viewCount: number;
+  createdAt: string;
+  likedByMe: boolean;
+};
+
+export type CommunityFeedPage = {
+  items: CommunityPostSummary[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+  /** 비로그인 미리보기. 서버가 상위 4개만 보내며 다음 페이지가 없다. */
+  limited: boolean;
+};
+
+export type CommunityPollOption = {
+  id: number;
+  label: string;
+  /** 투표한 뒤에만 채워진다. */
+  voteCount: number | null;
+};
+
+export type CommunityPoll = {
+  options: CommunityPollOption[];
+  myOptionId: number | null;
+  totalVotes: number | null;
+};
+
+/** 사용자별 작성 글. blocked면 내가 차단한 사용자라 items가 비어 있다. */
+export type CommunityMemberPosts = {
+  member: CommunityAuthor;
+  items: CommunityPostSummary[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+  blocked: boolean;
+};
+
+export type CommunityPostDetail = {
+  id: number;
+  type: CommunityPostType;
+  title: string;
+  body: string;
+  author: CommunityAuthor;
+  likeCount: number;
+  commentCount: number;
+  viewCount: number;
+  createdAt: string;
+  likedByMe: boolean;
+  /** 투표 글만 있다. */
+  poll: CommunityPoll | null;
+};
+
+export type CommunityComment = {
+  id: number;
+  body: string;
+  author: CommunityAuthor;
+  createdAt: string;
+};
+
+export type CommunityCommentPage = {
+  items: CommunityComment[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+};
+
+export type CommunityLikeState = {
+  liked: boolean;
+  likeCount: number;
+};
+
+export type CommunityBlockedMember = {
+  memberId: number;
+  nickname: string;
+  blockedAt: string;
+};
+
+export type CommunityReportTargetType = "POST" | "COMMENT" | "MEMBER";
+
+export type CommunityReportPayload = {
+  targetType: CommunityReportTargetType;
+  targetId: number;
+  /** "[사유 분류] 상세 내용" 형식, 1~500자 */
+  reason: string;
+};
+
+export type CreateCommunityPostPayload = {
+  type: CommunityPostType;
+  title: string;
+  body: string;
+  /** 투표 글만 보낸다. */
+  options?: string[];
+};
+
+export type CommunityPopularPost = {
+  id: number;
+  type: CommunityPostType;
+  title: string;
+  author: CommunityAuthor;
+  likeCount: number;
+  commentCount: number;
+  viewCount: number;
+};

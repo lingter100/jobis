@@ -14,6 +14,14 @@ export const ROUTES = {
   companies: "/companies",
   recommendCompany: "/recommend-company",
   community: "/community",
+  /** 글을 쓴 뒤에는 새 글이 맨 위에 보이도록 최신순으로 연다. */
+  communityLatest: "/community?sort=LATEST",
+  communityWrite: "/community/write",
+  /** 글 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
+  communityView: (postId: number) => `/community/view/?id=${postId}`,
+  communityBlocks: "/community/blocks",
+  /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
+  communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   auth: "/auth",
   account: "/account",
   accountCareer: "/account/career",

@@ -1,0 +1,73 @@
+package com.jobis.api.community.repository;
+
+import com.jobis.api.community.domain.CommunityPost;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface CommunityPostRepository extends JpaRepository<CommunityPost, Long> {
+
+  /** 숨긴 글과 조회자가 차단한 회원의 글을 뺀다. 비로그인(viewerId = null)이면 차단 조건은 항상 통과한다. */
+  String VISIBLE_TO_VIEWER =
+      """
+      p.hiddenAt is null
+      and not exists (
+        select 1 from CommunityMemberBlock b
+        where b.id.blockerId = :viewerId and b.id.blockedId = p.author.id)
+      """;
+
+  @Query("select p from CommunityPost p join fetch p.author where " + VISIBLE_TO_VIEWER)
+  Slice<CommunityPost> findFeed(@Param("viewerId") Long viewerId, Pageable pageable);
+
+  /** 지금 인기 있는 글: 좋아요×3 + 댓글×2 + 조회×1 (요구사항 5.14.1절). */
+  @Query(
+      "select p from CommunityPost p join fetch p.author where p.createdAt >= :since and "
+          + VISIBLE_TO_VIEWER
+          + " order by (p.likeCount * 3 + p.commentCount * 2 + p.viewCount) desc, p.id desc")
+  List<CommunityPost> findPopular(
+      @Param("viewerId") Long viewerId, @Param("since") Instant since, Limit limit);
+
+  @Query(
+      "select p from CommunityPost p join fetch p.author"
+          + " where p.id = :id and p.hiddenAt is null")
+  Optional<CommunityPost> findVisibleById(@Param("id") Long id);
+
+  /** 한 회원이 쓴 글, 최신순. 숨긴 글은 뺀다. */
+  @Query(
+      "select p from CommunityPost p join fetch p.author"
+          + " where p.author.id = :memberId and p.hiddenAt is null"
+          + " order by p.createdAt desc, p.id desc")
+  Slice<CommunityPost> findByAuthor(@Param("memberId") Long memberId, Pageable pageable);
+
+  /** 숨긴 글과 조회자가 차단한 회원의 글은 "보이지 않는 글"로 본다(요구사항 5.14.1절). */
+  @Query(
+      "select p from CommunityPost p join fetch p.author where p.id = :id and "
+          + VISIBLE_TO_VIEWER)
+  Optional<CommunityPost> findVisibleToViewer(
+      @Param("id") Long id, @Param("viewerId") Long viewerId);
+
+  /** 집계 수는 동시 요청에도 값이 유실되지 않도록 DB에서 직접 더한다. */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      "update CommunityPost p set p.viewCount = p.viewCount + 1"
+          + " where p.id = :id and p.hiddenAt is null")
+  int incrementViewCount(@Param("id") Long id);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("update CommunityPost p set p.commentCount = p.commentCount + 1 where p.id = :id")
+  int incrementCommentCount(@Param("id") Long id);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("update CommunityPost p set p.likeCount = p.likeCount + :delta where p.id = :id")
+  int addLikeCount(@Param("id") Long id, @Param("delta") int delta);
+
+  @Query("select p.likeCount from CommunityPost p where p.id = :id")
+  int findLikeCount(@Param("id") Long id);
+}
