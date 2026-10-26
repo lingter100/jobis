@@ -31,3 +31,4 @@
 | [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 대체됨 (ADR-0018) |
 | [0017](0017-mattermost-deployment-notifications.md) | Mattermost 배포 결과 알림 | 승인 |
 | [0018](0018-database-snapshot-promotion.md) | 개발 DB 스냅샷의 운영 자동 반영 | 승인 |
+| [0047](0047-google-oidc-login.md) | Google OIDC 로그인과 명시적 계정 연결 | 승인 |
