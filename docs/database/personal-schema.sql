@@ -185,6 +185,7 @@ CREATE TABLE experience (
   id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
   member_id BIGINT NOT NULL,
   title VARCHAR(300) NOT NULL,
+  content MEDIUMTEXT NOT NULL,
   start_ym DATE,
   end_ym DATE,
   role TEXT,
@@ -201,6 +202,7 @@ CREATE TABLE experience (
   CHECK (source <> 'EXTRACTED' OR source_file_hash IS NOT NULL),
   CHECK (end_ym IS NULL OR start_ym IS NULL OR end_ym >= start_ym),
   FOREIGN KEY (member_id) REFERENCES app_member (id),
+  INDEX idx_experience_owner_list (member_id, deleted_at, updated_at),
   UNIQUE (member_id, id),
   FOREIGN KEY (member_id, source_file_id) REFERENCES attachment_file (member_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

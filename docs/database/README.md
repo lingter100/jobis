@@ -13,6 +13,8 @@
 
 SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적용할 마이그레이션·사용자 자료 이관·암호화 구현이 아니다. API 착수 시 Flyway로 옮기고 실제 제공 MySQL 버전에서 검증한다. 후속 테이블이 정의되어 있어도 후속 기능이 첫 출시 필수가 되지는 않는다.
 
+2026-10-23 경험 저장 구현에서 `experience.content` 원문 컬럼과 소유자별 목록 인덱스를 추가했다. API의 V2 마이그레이션은 경험·기술·출처 참조용 첨부 메타데이터 테이블 3개만 생성한다. 이미 설계 DDL을 수동 적용한 환경은 기존 행·컬럼·Flyway 이력을 확인하고 별도 전환 SQL을 준비해야 한다. 기존 자소서 본문은 자동으로 경험 데이터로 바꾸지 않는다.
+
 ## 키·참조·보관 규칙
 
 - MySQL 8.0.16 이상, InnoDB, UTC. 공개 ID는 BIGINT, 개인 ID는 UUID CHAR(36) ASCII binary다. 생성/변경 시간은 API가 기록한다.
@@ -23,6 +25,8 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 - 공개 통계 제안은 [별도 제안 문서](proposals/applicant-statistics.md)에 보존하며 실행 DDL에 포함하지 않는다.
 
 ## 검증
+
+2026-10-23 당시 DDL 69개 테이블·102개 FK와 회귀 SQL을 전용 로컬 MySQL 8.0.46에서 다시 실행해 `PASS`를 확인했다. 경험 API의 V1·V2 마이그레이션과 실제 브라우저 저장도 별도 확인했다. [경험 저장 검증](../experience-storage.md), [결과·파일 해시](tests/results/20261023-mysql-8.0.46-experience.json)를 참고한다. 다음 문단은 이전 검증 이력이다.
 
 `python scripts/check-database-design.py`는 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
 

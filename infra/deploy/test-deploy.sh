@@ -6,6 +6,8 @@ fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/bin" "$fixture/env"
 mkdir -p "$fixture/scripts"
+mkdir -p "$fixture/scheduler"
+cp "$script_dir/../scheduler/"{collector_runtime.py,run-collector.sh,install-server-collector.sh,jobis-dev-collector*} "$fixture/scheduler/"
 cp "$script_dir/"{lib.sh,backup.sh,deploy.sh,rollback.sh,compose.yml,compose.dev.yml} "$fixture/scripts/"
 script_dir="$fixture/scripts"
 export JOBIS_STATE_ROOT="$fixture/state" JOBIS_ENV_ROOT="$fixture/env"
@@ -147,6 +149,7 @@ if docker image inspect "$unretained_id"; then exit 1; fi
 
 printf '모의 배포 시험 시작: 실제 Docker·DB·서비스는 변경하지 않습니다.\n'
 bash "$script_dir/deploy.sh" dev "$first"
+[[ $(stat -c '%a' "$JOBIS_STATE_ROOT/dev/releases/$first/collector/collector_runtime.py") == 644 ]]
 [[ $(basename "$(readlink -f "$JOBIS_STATE_ROOT/dev/current")") == "$first" ]]
 [[ ! -e "$JOBIS_STATE_ROOT/prod/current" ]]
 grep -Fq "jobis-dev up $first overlay=1" "$MOCK_STATE.calls"

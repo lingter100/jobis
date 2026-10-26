@@ -9,6 +9,9 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 
 ## 현재 구현
 
+- `/api/v1/experiences`: 계정별 경험 등록·조회·수정·소프트 삭제, 원문·기술 트랜잭션 저장, revision 충돌 검사. 상세 요청·응답은 [경험 API 계약](../../docs/contracts/api.md#경험-api) 참조.
+- Flyway `V2__create_experience_tables.sql`: `attachment_file`, `experience`, `experience_skill`. 기존 V1 이후 추가되며 설계 DDL 전체 적용을 뜻하지 않는다.
+
 - `POST /api/v1/auth/signup`: 가입 후 세션 발급
 - `POST /api/v1/auth/login`: 비밀번호 확인 후 세션 발급
 - `POST /api/v1/auth/google`: Google ID 토큰 검증 후 가입 또는 세션 발급
@@ -18,7 +21,7 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 - `POST /api/v1/auth/logout`: 현재 세션 폐기
 - `GET /api/v1/auth/csrf`: 변경 요청용 CSRF 토큰 발급
 - Flyway `V1__create_auth_tables.sql`: `app_member`, `member_credential`, `member_session`
-- Flyway `V2__create_oauth_identity.sql`: `member_oauth_identity`
+- Flyway `V3__create_oauth_identity.sql`: `member_oauth_identity`
 
 상세 계약은 [인증 API 계약](../../docs/contracts/api.md), 설계와 보완 항목은 [인증 구현 문서](../../docs/authentication.md)를 따른다.
 

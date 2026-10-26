@@ -77,3 +77,38 @@ def test_search_and_similar_routes(tmp_path, monkeypatch):
     ai_id = next(p["id"] for p in found["items"] if p["companyName"] == "A사")
     assert client.get(f"/api/v1/job-postings/{ai_id}/similar", params={"limit": 1}).json()["items"][0]["companyName"] == "B사"
     assert client.get("/api/v1/job-postings/search").status_code == 422
+
+
+def test_no_vectors_uses_keywords_without_loading_model(tmp_path, monkeypatch):
+    con, items = _items(tmp_path, monkeypatch)
+
+    def forbidden(_):
+        raise AssertionError("색인 없는 조회가 모델을 로드하면 안 됨")
+
+    monkeypatch.setattr(semantic, "embed", forbidden)
+    index = semantic.Index(con, items)
+    assert index.search("머신러닝", 2)[0]["companyName"] == "A사"
+    assert index.search("머신러닝", mode="vector") == []
+    con.close()
+
+
+def test_search_excludes_closed_postings_but_calendar_keeps_history(tmp_path, monkeypatch):
+    from datetime import date, timedelta
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    con, _ = _items(tmp_path, monkeypatch)
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    db.upsert(con, "rallit", "closed", "머신러닝 연구원", "마감기업", "https://example.com/closed",
+              posted=(date.today() - timedelta(days=7)).isoformat(), due=yesterday)
+    con.commit()
+    con.close()
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "jobs.db")
+    monkeypatch.setattr(main, "_list_cache", {})
+    client = TestClient(main.app)
+    assert any(p["companyName"] == "마감기업" for p in client.get("/api/v1/job-postings").json()["items"])
+    results = client.get("/api/v1/job-postings/search", params={"q": "머신러닝"}).json()["items"]
+    assert results and all(p["companyName"] != "마감기업" for p in results)
+    assert client.get("/api/v1/job-postings/rallit-closed/similar").status_code == 404

@@ -1,0 +1,104 @@
+{
+  "policy_id": "collection-eval-proposal-20261022-v2",
+  "status": "proposal_not_frozen",
+  "scope": {
+    "market": "KR",
+    "language": "ko",
+    "primary_audience": "entry_and_junior_it",
+    "input": "public_readable_text"
+  },
+  "model_runs_performed": false,
+  "training_authorized": false,
+  "primary_candidate": "Qwen/Qwen3-VL-8B-Instruct",
+  "comparison_candidates": [
+    "Qwen/Qwen3-VL-32B-Instruct"
+  ],
+  "dataset_targets_not_acquired": {
+    "development_documents": 75,
+    "pilot_subset_of_development": 30,
+    "conditional_training_documents": 300,
+    "frozen_extraction_test_documents": 200,
+    "held_out_family_subset_of_frozen_test": 50,
+    "navigation_test_episodes": 50,
+    "temporal_test_documents": 50
+  },
+  "test_strata_minimum_documents_nonexclusive": {
+    "explicit_length_constraint": 30,
+    "not_stated_constraint": 20,
+    "confirmed_no_questions_in_scope": 15,
+    "partial_or_auth_required": 15,
+    "conflict_or_change": 10,
+    "multiple_positions_or_branches": 10
+  },
+  "split_unit": "connected_company_recruitment_duplicate_question_template_group",
+  "train_minimum_source_families": 3,
+  "train_maximum_single_family_fraction": 0.5,
+  "human_review": {
+    "pilot_and_frozen_and_temporal_reviewers": 2,
+    "train_and_development_first_reviewers": 1,
+    "second_review_general_sample_fraction": 0.2,
+    "second_review_high_risk_fraction": 1.0,
+    "pilot_core_field_agreement_min": 0.95
+  },
+  "quality_gate_proposals": {
+    "navigation_success_min": 0.9,
+    "bounded_discovery_recall_min": 0.95,
+    "field_macro_exact_match_min": 0.95,
+    "question_precision_min": 0.95,
+    "question_recall_min": 0.95,
+    "explicit_constraint_exact_match_min": 0.98,
+    "structural_evidence_validity_min": 1.0,
+    "observed_critical_false_publications_max": 0,
+    "validated_fraction_of_readable_eligible_min": 0.8,
+    "displayed_postings_checked_within_24h_fraction_min": 0.95
+  },
+  "training_entry": {
+    "independent_development_semantic_error_cases_min": 20,
+    "error_template_groups_min": 3,
+    "requires_product_quality_or_review_cost_problem": true,
+    "requires_eligible_reviewed_leak_free_dataset": true,
+    "requires_followup_training_instruction": true
+  },
+  "adapter_adoption": {
+    "primary_metric": "relative_core_field_error_reduction",
+    "error_unit": "document_with_any_question_presence_text_order_constraint_state_value_or_semantic_evidence_mismatch",
+    "denominator": "all_assigned_extraction_test_documents_including_failed_missing_or_truncated_outputs",
+    "relative_reduction_min": 0.2,
+    "paired_group_bootstrap_confidence": 0.95,
+    "improvement_interval_lower_bound_must_exceed": 0.0,
+    "question_and_constraint_absolute_regression_max": 0.01,
+    "p95_end_to_end_latency_ratio_max": 1.2,
+    "gpu_seconds_per_document_ratio_max": 1.2,
+    "all_absolute_gates_required": true,
+    "frozen_and_temporal_tests_reported_separately": true,
+    "baseline_zero_errors_relative_gain_is_undefined": true
+  },
+  "runtime_proposals": {
+    "max_total_tokens": 32768,
+    "max_output_tokens": 4096,
+    "concurrency": 1,
+    "format_repair_attempts_max": 1
+  },
+  "freeze_rule": "Revise only on pilot/development evidence, then freeze before final testing.",
+  "empty_denominator_rule": "not_evaluable_never_pass",
+  "test_reuse_rule": "A test used for tuning becomes development data; create a new independent test version.",
+  "artifacts_required": [
+    "base_revision",
+    "adapter_hash_if_any",
+    "tokenizer_processor",
+    "template_hash",
+    "prompt_hash",
+    "schema_hash",
+    "dataset_manifest_hash",
+    "split_manifest_hash",
+    "engine_versions",
+    "decoding_config",
+    "raw_failures",
+    "metrics_and_intervals",
+    "reload_verification"
+  ],
+  "teacher_candidate": "Qwen/Qwen3-VL-32B-Instruct",
+  "work24_train_maximum_fraction": 0.4,
+  "teacher_output_is_gold": false,
+  "hosted_teacher_execution_authorized": false
+}

@@ -77,7 +77,7 @@ npm.cmd run dev
 | 영역 | 주요 파일 |
 | --- | --- |
 | API 보안·인증 | `services/api/src/main/java/com/jobis/api/auth/` |
-| Flyway 스키마 | `services/api/src/main/resources/db/migration/V1__create_auth_tables.sql`, `V2__create_oauth_identity.sql` |
+| Flyway 스키마 | `services/api/src/main/resources/db/migration/V1__create_auth_tables.sql`, `V2__create_experience_tables.sql`, `V3__create_oauth_identity.sql` |
 | API 설정 | `services/api/src/main/resources/application.yml` |
 | API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AuthIntegrationTest.java` |
 | 웹 API·상태 | `apps/web/src/features/auth/api.ts`, `components/AuthProvider.tsx` |

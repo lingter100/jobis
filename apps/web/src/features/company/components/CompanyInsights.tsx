@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { AI_API_URL } from "@/features/job-posting/api";
+import {
+  CompanyPreparation,
+  CompanySources,
+} from "@/features/company/components/CompanyPreparation";
+import { getCompanyProfile } from "@/features/company/company-profiles";
+import type { Company } from "@/features/company/api";
+
+type Insights = {
+  company: Company;
+  history: {
+    date: string | null;
+    employees: number | null;
+    industry: string | null;
+    business: string | null;
+  }[];
+  subsidiaries: { name: string; business: string | null; address: string | null }[];
+  subsidiariesDate: string | null;
+  subsidiariesUnavailable: boolean;
+  subsidiariesTruncated: boolean;
+};
+function date(value: string | null) {
+  return value && /^\d{8}$/.test(value)
+    ? `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`
+    : "기준일 미제공";
+}
+export function CompanyInsights({ companyId }: { companyId: string }) {
+  const [result, setResult] = useState<{ id: string; data: Insights } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const request = `${companyId}:${revision}`;
+  useEffect(() => {
+    let disposed = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 25000);
+    fetch(`${AI_API_URL}/api/v1/companies/${encodeURIComponent(companyId)}/insights`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        return response.json() as Promise<Insights>;
+      })
+      .then((data) => {
+        if (!disposed) setResult({ id: request, data });
+      })
+      .catch(() => {
+        if (!disposed) setFailed(request);
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      disposed = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [companyId, request]);
+  if (failed === request)
+    return (
+      <section className="rounded border border-border p-4 text-sm">
+        <p>입사 전 기업 자료를 불러오지 못했습니다.</p>
+        <button
+          className="mt-2 text-primary underline"
+          onClick={() => setRevision((value) => value + 1)}
+        >
+          다시 조회
+        </button>
+      </section>
+    );
+  if (result?.id !== request)
+    return (
+      <p role="status" className="animate-pulse py-5 text-sm text-muted-foreground">
+        입사 전 알아볼 사업·근무 정보를 확인하고 있습니다…
+      </p>
+    );
+  const data = result.data;
+  const company = data.company;
+  const industry = data.history.find((row) => row.industry);
+  const business = data.history.find((row) => row.business);
+  const profile = getCompanyProfile(companyId);
+  const facts = [
+    [
+      "주요 사업",
+      company.business || (business ? `${business.business} (${date(business.date)} 자료)` : null),
+    ],
+    [
+      "업종",
+      company.industry || (industry ? `${industry.industry} (${date(industry.date)} 자료)` : null),
+    ],
+    ["직원 규모", company.employees ? `${company.employees.toLocaleString()}명` : null],
+    ["평균 근속기간 · 제공기관 원문", company.tenure],
+    ["본사 위치", company.address],
+  ].filter(([, value]) => value);
+  return (
+    <div className="space-y-6">
+      {!profile && (company.business || business || company.industry || industry) && (
+        <section className="rounded-lg border border-primary/15 bg-accent/30 p-5">
+          <h3 className="font-semibold">{company.name} 기업 소개</h3>
+          {(company.business || business) && (
+            <p className="mt-3 text-sm leading-7">{company.business || business?.business}</p>
+          )}
+          {(company.industry || industry) && (
+            <p className="mt-2 text-sm leading-6">업종: {company.industry || industry?.industry}</p>
+          )}
+          <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+            {company.source} · 사업 자료일{" "}
+            {date(company.business ? company.updatedAt : (business?.date ?? null))} · 업종 자료일{" "}
+            {date(company.industry ? company.updatedAt : (industry?.date ?? null))}
+          </p>
+        </section>
+      )}
+      <section className="border-t border-border pt-5">
+        <h3 className="mb-3 font-semibold">직원 규모·근속기간·본사 위치</h3>
+        <dl className="grid gap-4 rounded bg-accent/40 p-4 text-sm sm:grid-cols-2">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="mt-1 leading-6 font-medium break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+          자료 갱신일 {date(company.updatedAt)} · 본사 위치는 실제 배치 근무지와 다를 수 있습니다.
+        </p>
+      </section>
+      {!profile && <CompanySources company={company} />}
+      <details className="rounded-lg border border-border p-4">
+        <summary className="cursor-pointer text-sm font-semibold">
+          이 기업으로 자소서 준비 메모 작성하기
+        </summary>
+        <div className="mt-4">
+          <CompanyPreparation company={company} subsidiaries={[]} subsidiariesDate={null} />
+        </div>
+      </details>
+    </div>
+  );
+}

@@ -19,6 +19,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app import images, semantic
+from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from collector import details
 from collector.config import DB_PATH
@@ -34,6 +35,7 @@ async def _lifespan(_app):
 
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
+app.include_router(companies_router)
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -180,8 +182,9 @@ def _warm():
             try:
                 _cache_entry(con)
                 _cache_entry(con, since=date.min)
-                _search_index(con, _cache_entry(con))
-                semantic.embed(["준비"])  # 임베딩 모델을 미리 불러 둔다 (첫 검색이 기다리지 않게)
+                index = _search_index(con, _cache_entry(con, since=date.today()))
+                if index.vec_rows:
+                    semantic.embed(["준비"])  # 벡터 색인이 있을 때만 모델을 미리 불러온다.
             finally:
                 con.close()
         except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
@@ -209,7 +212,7 @@ def search(
     """하이브리드 시맨틱 검색: 키워드(BM25)와 다국어 문장 임베딩 검색을 가중 RRF로 합친다. 진행 중 공고 대상."""
     con = _connect()
     try:
-        index = _search_index(con, _cache_entry(con))
+        index = _search_index(con, _cache_entry(con, since=date.today()))
     finally:
         con.close()
     return _summaries(index.search(q, limit))
@@ -220,7 +223,7 @@ def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
     """비슷한 공고 추천: 이 공고 직무들의 임베딩 평균과 가까운 다른 회사 공고."""
     con = _connect()
     try:
-        entry = _cache_entry(con)
+        entry = _cache_entry(con, since=date.today())
         posting = _find(entry, posting_id)
         if posting is None:
             raise HTTPException(404, detail="진행 중 공고에서 찾을 수 없습니다.")

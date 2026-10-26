@@ -1,0 +1,14 @@
+{
+  "checkedAt": "2026-10-22",
+  "description": "기본 목록 및 검색 기업의 공식 로고·사이트 아이콘. 전체 64개 법인의 원본 주소와 매핑은 src/features/company/data/company-logos.json에 기록한다.",
+  "sources": {
+    "samsung": "https://www.samsung.com/sec/static/_images/favicon.ico",
+    "hyundai": "https://www.hyundai.com/static/images/common/favicon/apple-touch-icon.png",
+    "naver": "https://www.navercorp.com/img/favicon.ico",
+    "kakao": "https://www.kakaocorp.com/page/favicon.ico",
+    "lg": "https://www.lge.co.kr/lg5-common/images/favicon.ico",
+    "kia": "https://www.kia.com/content/dam/kwp/kr/ko/common/favicon.ico",
+    "posco": "https://www.posco.co.kr/docs/kor7/jsp/resources/images/common/favicon.ico",
+    "woori": "https://www.wooribank.com/favicon.ico"
+  }
+}
