@@ -38,11 +38,15 @@ public class CommunityCommentService {
     this.clock = clock;
   }
 
+  /** 조회자가 차단한 회원의 글이면 404, 차단한 회원의 댓글은 목록에서 뺀다. */
   @Transactional(readOnly = true)
-  public CommentPage getComments(Long postId, int page, int size) {
-    postRepository.findVisibleById(postId).orElseThrow(CommunityException::postNotFound);
+  public CommentPage getComments(Long postId, Long viewerId, int page, int size) {
+    postRepository
+        .findVisibleToViewer(postId, viewerId)
+        .orElseThrow(CommunityException::postNotFound);
     PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE));
-    Slice<CommunityComment> slice = commentRepository.findVisibleByPostId(postId, pageable);
+    Slice<CommunityComment> slice =
+        commentRepository.findVisibleByPostId(postId, viewerId, pageable);
     return new CommentPage(
         slice.getContent().stream().map(CommentView::of).toList(),
         slice.getNumber(),
@@ -53,7 +57,9 @@ public class CommunityCommentService {
   @Transactional
   public CommentView create(Long postId, Long authorId, String rawBody) {
     CommunityPost post =
-        postRepository.findVisibleById(postId).orElseThrow(CommunityException::postNotFound);
+        postRepository
+            .findVisibleToViewer(postId, authorId)
+            .orElseThrow(CommunityException::postNotFound);
     String body = rawBody == null ? "" : rawBody.strip();
     if (body.isEmpty()) {
       throw CommunityException.invalidField("body", "댓글을 입력해 주세요.");

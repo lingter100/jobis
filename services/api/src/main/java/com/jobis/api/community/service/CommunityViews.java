@@ -127,6 +127,10 @@ public final class CommunityViews {
 
   public record LikeState(boolean liked, int likeCount) {}
 
+  public record BlockedMember(Long memberId, String nickname, Instant blockedAt) {}
+
+  public record BlockList(List<BlockedMember> items) {}
+
   /** 이모지 등 서로게이트 쌍이 잘리지 않도록 코드 포인트 단위로 자른다. */
   static String preview(String body) {
     int codePoints = body.codePointCount(0, body.length());

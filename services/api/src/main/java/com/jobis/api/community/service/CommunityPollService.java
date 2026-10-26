@@ -42,13 +42,13 @@ public class CommunityPollService {
 
   @Transactional(readOnly = true)
   public PollView getPoll(Long postId, Long viewerId) {
-    requireVisiblePoll(postId);
+    requireVisiblePoll(postId, viewerId);
     return view(postId, viewerId);
   }
 
   @Transactional
   public PollView vote(Long postId, Long memberId, Long optionId) {
-    requireVisiblePoll(postId);
+    requireVisiblePoll(postId, memberId);
     if (voteRepository.existsById(new PostMemberId(postId, memberId))) {
       throw alreadyVoted();
     }
@@ -103,9 +103,11 @@ public class CommunityPollService {
         total);
   }
 
-  private void requireVisiblePoll(Long postId) {
+  private void requireVisiblePoll(Long postId, Long viewerId) {
     CommunityPost post =
-        postRepository.findVisibleById(postId).orElseThrow(CommunityException::postNotFound);
+        postRepository
+            .findVisibleToViewer(postId, viewerId)
+            .orElseThrow(CommunityException::postNotFound);
     if (post.getType() != PostType.POLL) {
       throw new CommunityException(HttpStatus.BAD_REQUEST, "NOT_A_POLL", "투표 글이 아닙니다.");
     }

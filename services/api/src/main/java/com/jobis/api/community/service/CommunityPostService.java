@@ -48,9 +48,14 @@ public class CommunityPostService {
     this.clock = clock;
   }
 
-  /** 상세 조회마다 조회 수를 1 올린다(요구사항 5.14.1절). 숨긴 글이나 없는 글은 404다. */
+  /**
+   * 상세 조회마다 조회 수를 1 올린다(요구사항 5.14.1절). 없는 글·숨긴 글·조회자가 차단한 회원의 글은 404이며 조회 수도 오르지 않는다.
+   */
   @Transactional
   public PostDetail getDetail(Long postId, Long viewerId) {
+    postRepository
+        .findVisibleToViewer(postId, viewerId)
+        .orElseThrow(CommunityException::postNotFound);
     if (postRepository.incrementViewCount(postId) == 0) {
       throw CommunityException.postNotFound();
     }

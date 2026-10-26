@@ -31,7 +31,7 @@ public class CommunityLikeService {
 
   @Transactional
   public LikeState like(Long postId, Long memberId) {
-    requireVisible(postId);
+    requireVisible(postId, memberId);
     if (!likeRepository.existsById(new PostMemberId(postId, memberId))) {
       try {
         likeRepository.saveAndFlush(new CommunityPostLike(postId, memberId, clock.instant()));
@@ -46,14 +46,16 @@ public class CommunityLikeService {
 
   @Transactional
   public LikeState unlike(Long postId, Long memberId) {
-    requireVisible(postId);
+    requireVisible(postId, memberId);
     if (likeRepository.deleteByPostAndMember(postId, memberId) > 0) {
       postRepository.addLikeCount(postId, -1);
     }
     return new LikeState(false, postRepository.findLikeCount(postId));
   }
 
-  private void requireVisible(Long postId) {
-    postRepository.findVisibleById(postId).orElseThrow(CommunityException::postNotFound);
+  private void requireVisible(Long postId, Long viewerId) {
+    postRepository
+        .findVisibleToViewer(postId, viewerId)
+        .orElseThrow(CommunityException::postNotFound);
   }
 }

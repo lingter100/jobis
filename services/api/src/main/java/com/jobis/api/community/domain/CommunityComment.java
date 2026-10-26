@@ -71,4 +71,8 @@ public class CommunityComment {
   public Instant getCreatedAt() {
     return createdAt;
   }
+
+  public Instant getHiddenAt() {
+    return hiddenAt;
+  }
 }

@@ -29,10 +29,11 @@ public class CommunityCommentController {
 
   @GetMapping
   CommentPage comments(
+      @AuthenticationPrincipal AuthenticatedMember member,
       @PathVariable Long postId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return commentService.getComments(postId, page, size);
+    return commentService.getComments(postId, member.id(), page, size);
   }
 
   @PostMapping

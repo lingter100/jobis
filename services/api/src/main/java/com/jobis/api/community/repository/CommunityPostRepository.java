@@ -39,6 +39,13 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
           + " where p.id = :id and p.hiddenAt is null")
   Optional<CommunityPost> findVisibleById(@Param("id") Long id);
 
+  /** 숨긴 글과 조회자가 차단한 회원의 글은 "보이지 않는 글"로 본다(요구사항 5.14.1절). */
+  @Query(
+      "select p from CommunityPost p join fetch p.author where p.id = :id and "
+          + VISIBLE_TO_VIEWER)
+  Optional<CommunityPost> findVisibleToViewer(
+      @Param("id") Long id, @Param("viewerId") Long viewerId);
+
   /** 집계 수는 동시 요청에도 값이 유실되지 않도록 DB에서 직접 더한다. */
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(
