@@ -1,20 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { formCheckMessage, readFormCheck, startFormCheck, type FormCheck } from "./api";
 
 /** 공개 실제 양식 확인 결과. 기존 편집 중 문항·답변을 덮어쓰지 않는다. */
+export type FormCheckHandle = { start: () => void };
 export function FormCheckPanel({
   applicationUrl,
   purpose = "check",
   autoStart = false,
-  trigger = 0,
+  ref,
 }: {
   applicationUrl?: string;
   purpose?: FormCheck["purpose"];
   autoStart?: boolean;
-  trigger?: number;
+  ref?: Ref<FormCheckHandle>;
 }) {
   const auth = useAuth();
   const [input, setInput] = useState("");
@@ -25,8 +26,18 @@ export function FormCheckPanel({
   const [busy, setBusy] = useState(false);
   const url = applicationUrl || submitted;
 
+  const start = () => {
+    if (!(applicationUrl || input.trim())) {
+      setMessage("확인할 지원 페이지 주소를 입력해 주세요.");
+      return;
+    }
+    setSubmitted(input.trim());
+    setAttempt((value) => value + 1);
+  };
+  useImperativeHandle(ref, () => ({ start }));
+
   useEffect(() => {
-    if ((!autoStart && !trigger && !attempt) || !url || auth.status !== "authenticated") return;
+    if ((!autoStart && !attempt) || !url || auth.status !== "authenticated") return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function run() {
@@ -58,7 +69,7 @@ export function FormCheckPanel({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [url, purpose, autoStart, trigger, attempt, auth.status, auth.user?.id]);
+  }, [url, purpose, autoStart, attempt, auth.status, auth.user?.id]);
 
   const visible = auth.status === "authenticated" ? result : null;
   const questions = visible?.observation?.questions.filter((q) => q.kind === "long_text") || [];
@@ -90,10 +101,7 @@ export function FormCheckPanel({
       <button
         type="button"
         disabled={busy || auth.status !== "authenticated" || !(applicationUrl || input.trim())}
-        onClick={() => {
-          setSubmitted(input.trim());
-          setAttempt((value) => value + 1);
-        }}
+        onClick={start}
         className="mt-2 rounded border border-primary/30 px-3 py-2 text-primary disabled:opacity-50"
       >
         {busy ? "문항 확인 중…" : "문항 확인"}
