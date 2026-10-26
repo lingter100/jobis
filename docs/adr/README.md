@@ -66,3 +66,4 @@
 | [0050](0050-collector-error-recovery.md) | 수집 오류 분류와 제한 재검증 | 제안 |
 | [0051](0051-public-application-form-observation.md) | 실제 지원 양식 관찰과 중앙 저장 인계 경계 | 제안 |
 | [0052](0052-automatic-form-check.md) | 요청 기반 실제 지원 양식 자동 확인 | 제안 |
+| [0053](0053-authenticated-form-binding.md) | 인증 양식 관찰과 중앙 직무 연결의 신뢰 경계 | 제안 |
