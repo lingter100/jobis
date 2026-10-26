@@ -31,7 +31,7 @@ Windows Node 24.18.0, Python 가상환경, Playwright 1.64.1/Chromium.
 - DOM: FORM_DOM_BROWSER_TEST=1 python -m pytest tests/ai/test_form_dom_reader.py -q
 - runner: npm run check, RUNNER_BROWSER_TEST=1 npm test
 - API: Dockerfile test target, Maven clean verify
-- web: 관련 ESLint·tsc --noEmit. 전체 정적 빌드는 CI에서 확인.
+- web: 관련 ESLint·tsc --noEmit, Dockerfile build target에서 전체 lint/Next 정적 빌드.
 - infra: bash infra/deploy/test-deploy.sh, 격리 runner health
 
 ## 6. 결과
@@ -42,7 +42,9 @@ Windows Node 24.18.0, Python 가상환경, Playwright 1.64.1/Chromium.
 | DOM 로그인/조건부/비밀 제외 최종 | 3 passed, 11.74s |
 | runner 고유 회귀 | 5 passed, 1.02s (실제 Chromium 합성 화면 포함) |
 | API 전체 | 76 tests, failures 0, errors 0; 172 통합 6개 포함 |
-| 웹 | ESLint·타입 검사 통과 |
+| AI 전체 Docker 회귀 | 712 passed, 8 skipped, 1 warning in 20.07s |
+| runner Docker runtime 회귀 | 5 passed, 0 skipped; 2.59s |
+| 웹 | 전체 ESLint·TypeScript·26개 정적 경로 빌드 통과 |
 | 모의 배포 | runner 이미지 고정·개발 overlay·롤백·백업 검증 통과 |
 | 서버 runtime | uid 10002, read-only rootfs, Chromium sandbox·seccomp에서 healthy |
 | 실제 LG 로그인 | 아직 미실행. 공개 페이지 접속·렌더링만 확인 |
@@ -52,6 +54,8 @@ Windows Node 24.18.0, Python 가상환경, Playwright 1.64.1/Chromium.
 Windows 제한 실행에서 rename EPERM/Git hook NtCreateDirectoryObject 오류가 발생해 환경 권한으로 동일 검사/훅을 수행했다.
 LG 조회 주소는 공개 코드의 상대 경로 앞에 /rmk가 붙었다. 최초 runner의 조회 차단/빈 목록을 확인하고 실제 요청 경로로 읽기 목록을 고쳤다.
 지원서 저장·동의·최종 제출 요청은 허용하지 않았다.
+통합 코드 a60e61b의 API/AI/runner/web Docker 검증은 전부 통과했다. 웹 첫 검증 실패는 저장소 밖 도우미가 BUILD_SHA 인자명까지 치환한 오류였으며, 같은 소스에 올바른 인자를 전달하여 통과했다.
+이후 develop 99cf813을 통합한 변경은 동료 채점 노트북/문서와 기록 번호 정리뿐이며, 위 네 서비스 빌드 입력 코드는 같았다. 실제 배포 커밋은 Jenkins에서 다시 검증한다.
 
 원본: 작업 PC 저장소 밖 test-runs/172-*.json, 서버 /tmp/jobis-172-* 격리 빌드 로그.
 개인 계정·쿠키·입력·개인 화면은 Git에 포함하지 않는다.
