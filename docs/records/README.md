@@ -44,3 +44,4 @@
 | [EXP-0021](experiments/0021-posting-extract-v35-quote-matching.md) | 공고 분석 v3.5 인용 위치 관대한 대조 | ai | 완료 |
 | [EXP-0022](experiments/0022-posting-extract-requirements-scoring.md) | 공고 분석 자격요건·우대사항·문항 채점 | ai | 완료 |
 | [EXP-0023](experiments/0023-authenticated-form-binding.md) | 인증 분기 양식 관찰과 소유권 연결 검증 | ai | 진행 중 |
+| [EXP-0024](experiments/0024-posting-extract-ocr-image.md) | 공고 분석 이미지 공고 OCR 병행 비교 | ai | 완료 |
