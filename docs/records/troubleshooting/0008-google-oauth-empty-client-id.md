@@ -30,7 +30,7 @@
 
 공용 배포 라이브러리에 환경 파일 읽기, 빈 값, Google 웹 client ID 형식을 검증하는 `google_oauth_client_id` 함수를 추가했다. `ci.sh`는 이미지 검사·빌드 전에 이 검증을 호출하고 검증된 값을 웹 Docker 빌드 인자로 전달한다. 설정 방법과 실제 검증 경계를 문서화해 MR !75로 올렸다.
 
-서버 SSH PEM이 로컬에 없어 실제 `/etc/jobis/dev.env`와 `/etc/jobis/prod.env` 등록은 아직 수행하지 못했다. 환경 파일 등록, MR 병합, Jenkins 재배포와 실계정 로그인 확인 후 상태를 완료로 갱신한다.
+사용자가 서버 SSH PEM을 추가한 뒤 `/etc/jobis/dev.env`와 `/etc/jobis/prod.env`에 같은 client ID를 직접 등록했다. 변경 전 파일은 타임스탬프 백업으로 보존했고 두 파일의 `640 root:jobis-builder` 권한을 유지했다. MR 병합, Jenkins 재배포와 실계정 로그인 확인 후 상태를 완료로 갱신한다.
 
 ## 재발 방지
 
