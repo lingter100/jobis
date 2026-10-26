@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from app import images, semantic
 from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.form_check_worker import configured_worker
+from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from collector import analysis, details
@@ -49,6 +50,7 @@ async def _lifespan(_app):
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
+app.include_router(session_form_router)
 _content_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다

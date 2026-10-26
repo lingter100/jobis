@@ -2,11 +2,13 @@
  * 브라우저 상태/답변/전체 HTML을 반환하지 않는다. 선택·입력·이동·제출도 하지 않는다.
  * 플랫폼별 form selector와 선택 완료 확인은 runner 소유 계약이다.
  */
-(selector) => {
-  const forms = document.querySelectorAll(selector);
+(target) => {
+  const forms = document.querySelectorAll(typeof target === "string" ? target : target.selector);
   const empty = reason => ({form_present: false, fields: [], unread_reasons: [reason]});
-  if (forms.length !== 1) return empty(forms.length ? "FORM_SELECTOR_AMBIGUOUS" : "FORM_NOT_PRESENT");
-  const form = forms[0];
+  const index = typeof target === "string" ? null : target.index;
+  if (index === null && forms.length !== 1) return empty(forms.length ? "FORM_SELECTOR_AMBIGUOUS" : "FORM_NOT_PRESENT");
+  if (index !== null && (!Number.isInteger(index) || index < 0 || index >= forms.length)) return empty("FORM_NOT_PRESENT");
+  const form = forms[index ?? 0];
   const visible = node => {
     if (node.closest('[hidden],[aria-hidden="true"]')) return false;
     const s = getComputedStyle(node);

@@ -1,7 +1,8 @@
 """runner의 최소 관찰과 중앙 연결 계약. 쿠키·답변·중앙 ID 발급은 이 계층 밖이다."""
 
+import re
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import Field, field_validator, model_validator
 
@@ -11,8 +12,14 @@ from .intake_contract import Digest, Identifier, Strict, aware_time, canonical_s
 
 def safe_url(value: str) -> str:
     parsed = urlsplit(value)
+    allowed = {"www.samsungcareers.com": {"no"}, "samsungcareers.com": {"no"},
+               "careers.lg.com": {"id"}, "talent.hyundai.com": {"recuYy", "recuType", "recuCls"}}
+    params = parse_qsl(parsed.query, keep_blank_values=True)
+    query_ok = (not parsed.query or bool(params) and len(params) == len({k for k, _ in params})
+                and all(k in allowed.get(parsed.hostname, set()) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", v)
+                        for k, v in params))
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-            or parsed.query or parsed.fragment or parsed.port not in (None, 443)
+            or not query_ok or parsed.fragment or parsed.port not in (None, 443)
             or any(c.isspace() or ord(c) < 32 for c in value)):
         raise ValueError("세션 토큰 없는 HTTPS 양식 주소가 필요하다")
     return value
