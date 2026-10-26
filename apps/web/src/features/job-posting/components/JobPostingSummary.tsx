@@ -24,8 +24,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           </>
         ) : (
           <>
-            이 공고는 <span className="text-primary">마감일 23:59</span>까지 접수하는 공고입니다.
-            지원을 서두르세요.
+            모집 직무별 <span className="text-primary">접수기간과 마감 시각</span>을 확인해 주세요.
           </>
         )}
       </p>

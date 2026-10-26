@@ -1,7 +1,7 @@
 # 기술 스택
 
 - 기준일: 2026-10-22
-- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md)
+- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
 ## 확정한 구현 기준
@@ -15,12 +15,12 @@
 | 사이트 세션 보관 | 실행기의 암호화 세션 보관소 + 임시 파일 | 비밀번호 미저장, 쿠키·저장소 상태만 사용자·사이트별 보관. 연결 해제·탈퇴 시 즉시, 30일 미사용 시 삭제. 실행 의도·이벤트는 중앙 원장 |
 | 비즈니스 API | Java 21 + Spring Boot 4.1.1 | 공개·개인 자료·파일·revision·실행 lease·승인 원장·문의·접근 권한 |
 | AI·수집 서비스 | Python + FastAPI | 수집·정규화·AI 입출력 검증·공용 GPU 서버 연결. 원격 개인 본문은 실행 중 최소 처리 |
-| 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | 공고·문항·경험 매칭·작성·첨삭·양식 해석. GPU는 승인 후 미배정이며 특정 모델 ID는 실제 할당 자원에서 비교 후 고정 |
-| 수집 | Python Playwright + BeautifulSoup | 공개 출처 자동 발견·읽기·구조화·갱신. 수집 사이트와 지원 사이트를 구분 |
+| 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | Device0 H200 NVL 배정 확인. 첫 한국 공고 수집은 준비된 Qwen3-VL-8B/32B 무학습 비교·조건부 BF16 LoRA(ADR-0031). 외부 교사는 조건부 검토만(ADR-0032). 실제 평가 후 고정 |
+| 수집 | Python Playwright + BeautifulSoup + AI 탐색·구조화 | 관찰 링크/영역 선택·공고 요건/문항 추출은 AI, 공개 읽기 실행·검증·중복·게시는 수집기. ADR-0028의 연결 제안이며 실제 AI 수집 검증 전. 개인 인증 양식은 runner 책임 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
 | 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
-| 로그인 | 자체 이메일·비밀번호 + Spring Security, Google OAuth/OIDC 후속 추가 | 우선 BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google 계정은 이메일 자동 병합 없이 인증된 사용자 연결 정책을 별도 설계 |
+| 로그인 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC | BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버에서 서명·발급자·audience·만료를 검증하고 `sub`로 식별하며 이메일 자동 병합 금지 |
 | 개발·배포 | Jenkins Multibranch Pipeline + Docker Compose, GitLab 웹훅 | `develop` 개발 환경·`master` 운영 환경 자동 검사·빌드·배포. 세부 설정·실제 검증 상태는 [CI/CD 문서](cicd/README.md) |
 | CPU/GPU/DB 인프라 | 제공 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
 | 배포·업데이트 | 웹·API·실행기 서버 배포, 마이그레이션 전 백업. 데스크톱 설치 파일·수동 업데이트는 전환 단계 | 이전 버전·자료 복구 확인. 서명·배포 경로는 실제 환경과 비용 한도 안에서 결정 |
@@ -32,11 +32,11 @@
 
 ## 제공 자원과 확인 상태
 
-2026-10-22 EC2 SSH 확인과 사용자 제공 정보 기준이다. 인프라 접속 확인과 서비스 배포·기능 검증은 별도로 기록한다.
+2026-10-22 GPU Jupyter·장치·사용자 환경 확인과 develop의 EC2 SSH·DB 확인 기록을 통합했다. 인프라 접속 확인과 서비스 배포·기능 검증은 별도로 기록한다.
 
 | 자원 | 현재 상태 | 배정·접속 후 개발자가 확인할 내용 |
 | --- | --- | --- |
-| SSAFY 공용 GPU 서버 | 사용 승인, 아직 미배정 | 팀별 GPU/VRAM 할당·공유 방식·운영 시간·스토리지·컨테이너/포트 권한. 특정 GPU나 서버 전체 자원 사용을 가정하지 않음 |
+| SSAFY 공용 GPU 서버 | Device0 H200 NVL 한 장 배정, 장치 약 140.4GiB. Python/PyTorch·지정 GPU 계산 확인 | 공유 팀 수·전용 사용량·운영 시간·보존·EC2 호출 경로·포트 권한은 미확인. Device1과 서버 전체 자원은 배정 범위로 계산하지 않음 |
 | EC2 | `k15b103.p.ssafy.io` 배정·Ubuntu 계정 SSH 접속 확인. Ubuntu 24.04.4, 4 vCPU, 메모리 약 15 GiB, 루트 디스크 약 309 GiB | Jenkins·TLS·방화벽·개발/운영 서비스 상태는 [검증 기록](cicd/verification.md). 프로젝트 종료 후 7일 이내 삭제 예정이므로 종료 전 외부 보관 필요 |
 | 별도 DB 서버 | MySQL 8.0.46-azure, TLS_AES_256_GCM_SHA384, `s15p31b103` 스키마 1개·기존 collector_* 테이블 17개 확인. 제공 계정은 전역 USAGE와 해당 스키마 ALL PRIVILEGES | 초기 읽기 확인 때 DB 쓰기 없음. 백업 후 초기 Flyway baseline 0·V1 적용과 복구 확인 필요 |
 | EC2 개발 DB | 사용자 승인된 MySQL 8.4·jobis-dev-db 별도 Compose, jobis-dev-database 내부 네트워크, 내부 포트 24483·외부 publish 없음 | 자체 CA·VERIFY_IDENTITY, 계정·볼륨·백업 분리. 실제 실행·TLS·마이그레이션은 검증 기록 참조 |
@@ -49,7 +49,7 @@ EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공
 
 | 항목 | 현재 처리 | 채택 근거 |
 | --- | --- | --- |
-| 정확한 모델·추론 엔진·양자화·임베딩 | 개발자 검증 V-02 | 실제 VRAM·입력 길이·한국어 품질·지연·이용 조건 |
+| 정확한 모델·추론 엔진·양자화·임베딩 | 개발자 검증 V-02, ADR-0036·0020~0022 제안 | [GPU 배정 후 AI 계획](ai-gpu-development-plan.md)의 후보를 실제 한국어 품질·지연·메모리로 비교. 다운로드·추론·학습 미실행 |
 | Redis·Celery | 초기 필수 도입 안 함 | 공개 작업의 실행량·재시도·장애 복구를 측정해 별도 큐 필요 시 ADR |
 | pgvector | 초기 필수 도입 안 함 | 소유자별 후보 검색 품질·지연을 측정. 추가 PostgreSQL 도입은 별도 ADR 필요 |
 | LangGraph | 초기 필수 도입 안 함 | 명시적인 작업 상태·검증·사용자 개입 흐름부터 구현. 복잡도가 증가하면 도입 판단 |

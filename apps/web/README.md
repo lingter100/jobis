@@ -18,13 +18,16 @@ npm run format       # Prettier (format:check 로 검사만)
 
 ## 회원가입·로그인
 
-`/auth`는 `services/api`의 자체 이메일·비밀번호 인증을 사용합니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소를 설정합니다.
+`/auth`는 `services/api`의 자체 이메일·비밀번호 인증과 Google 로그인을 사용합니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소와 Google 웹 OAuth client ID를 설정합니다.
 
 ```dotenv
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=google-web-client-id.apps.googleusercontent.com
 ```
 
-웹은 정적 export이므로 이 값은 `next build` 시 브라우저 번들에 고정됩니다. 로그인 세션은 브라우저 저장소가 아니라 API가 설정한 HttpOnly 쿠키로 관리합니다. 구현·운영 보완 사항은 [인증 문서](../../docs/authentication.md)를 참고합니다.
+Google Cloud Console에서 애플리케이션 유형이 **웹 애플리케이션**인 OAuth client를 만들고, 로컬 시험용 승인된 JavaScript 원본에 `http://localhost`와 `http://localhost:3000`을 등록합니다. 현재 구현은 브라우저 콜백으로 ID 토큰을 받으므로 승인된 리디렉션 URI는 사용하지 않습니다. 발급된 client ID를 위 파일과 API의 `GOOGLE_OAUTH_CLIENT_ID`에 똑같이 설정한 뒤 웹과 API를 다시 시작합니다. client secret은 만들거나 저장하지 않습니다.
+
+웹은 정적 export이므로 두 공개 값은 `next build` 시 브라우저 번들에 고정됩니다. client ID가 없으면 인증 화면에 Google 로그인이 설정되지 않았다는 안내가 표시됩니다. 로그인 세션은 브라우저 저장소가 아니라 API가 설정한 HttpOnly 쿠키로 관리합니다. 구현·운영 보완 사항은 [인증 문서](../../docs/authentication.md)를 참고합니다.
 
 ## 채용공고 데이터
 
@@ -42,6 +45,12 @@ cd apps/web && npm run dev
 - 홈·채용공고 목록 등 다른 화면은 아직 `mocks` 더미 데이터를 씁니다.
 
 ## 화면 범위
+
+2026-10-23 `/cover-letters/new/`를 경험 등록·관리 화면으로 전환했다. 로그인 후 제목·본문·기간·역할·행동·결과·사용 기술을 경험 API에 저장하고 목록·수정·삭제를 제공한다. 저장 성공 응답 이전에는 저장됨을 표시하지 않으며 API 단절·revision 충돌 시 편집 내용을 유지한다. 새로고침·링크 이동 시 미저장 변경을 확인한다.
+
+기존 자소서 문항 편집기는 `/cover-letters/write/`로 이동했고 공고·달력·자소서 목록의 작성 링크를 이 경로로 연결한다. 이 기존 편집기의 저장은 여전히 브라우저 초안이며 이번 경험 API와 다르다. 경험 화면의 ‘기존 브라우저 초안 가져오기’는 `b103.coverLetterDraft.new:`를 읽어 사용자가 확인 후 저장하도록 하며 원래 키를 삭제하지 않는다.
+
+경험 원본은 localStorage에 새로 저장하지 않는다. API 실행과 MySQL V2 마이그레이션이 필요하며 AI 추론·임베딩은 이번 저장 기능에 포함하지 않는다. 상세 범위·검증 결과는 [경험 저장 문서](../../docs/experience-storage.md)를 참고한다.
 
 2026-10-21 사용자 요청으로 취업교육 메뉴(취업 퍼스트클래스·현직자 과외·합격코치), 인턴 전용 페이지, 직무 교육공고 페이지와 채팅 기능을 제거했습니다. `/interns`, `/trainings`, `/tutor`, `/pass-coaches`는 더 이상 제공하지 않습니다. PC·모바일 메뉴, 홈 바로가기·소개, 커뮤니티의 채팅 연결과 전용 코드·가상 데이터도 함께 정리했습니다.
 

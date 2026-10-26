@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect development postings three times daily
+
+[Timer]
+OnCalendar=*-*-* 07,13,19:10:00 Asia/Seoul
+RandomizedDelaySec=2min
+Persistent=true
+Unit=jobis-dev-collector.service
+
+[Install]
+WantedBy=timers.target

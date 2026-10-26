@@ -1,0 +1,103 @@
+{
+  "checked_at": "2026-10-22T12:29:48.246442+09:00",
+  "scope": "local_collector_db_only",
+  "database": "jobs.db",
+  "database_sha256_before": "b6206fc2066d9a6b5d6298d9b335dcbed748cf06ba824cd9b0d1b8774a0f933e",
+  "database_sha256_after": "b6206fc2066d9a6b5d6298d9b335dcbed748cf06ba824cd9b0d1b8774a0f933e",
+  "database_bytes_unchanged": true,
+  "read_only": true,
+  "postings": {
+    "count": 449,
+    "sources": {
+      "rallit": 449
+    },
+    "distinct_org_strings": 219,
+    "first_seen": {
+      "present": 449,
+      "missing": 0,
+      "min": "2026-10-22T09:48:55",
+      "max": "2026-10-22T09:49:03"
+    },
+    "last_seen": {
+      "present": 449,
+      "missing": 0,
+      "min": "2026-10-22T09:48:55",
+      "max": "2026-10-22T09:49:03"
+    },
+    "changed_at": {
+      "present": 0,
+      "missing": 449,
+      "min": null,
+      "max": null
+    },
+    "posted_date_column": {
+      "present": 7,
+      "missing": 442,
+      "min": "2026-10-12",
+      "max": "2026-10-20"
+    },
+    "due_date_column": {
+      "present": 7,
+      "missing": 442,
+      "min": "20261031",
+      "max": "20261130"
+    },
+    "raw_status_codes": {
+      "HIRING": 449
+    },
+    "raw_started_at_1970_sentinel": 442,
+    "raw_ended_at_9999_sentinel": 442,
+    "career_level_tags_nonexclusive": {
+      "IRRELEVANT": 105,
+      "JUNIOR": 100,
+      "BEGINNER": 20,
+      "MIDDLE": 251,
+      "SENIOR": 69,
+      "TOP": 28,
+      "INTERN": 11
+    }
+  },
+  "details": {
+    "rows": 449,
+    "statuses": {
+      "ok": 449
+    },
+    "versions": {
+      "3": 449
+    },
+    "fetched_at": {
+      "present": 449,
+      "missing": 0,
+      "min": "2026-10-22T09:53:14",
+      "max": "2026-10-22T10:00:43"
+    }
+  },
+  "questions": {
+    "rows_including_empty_arrays": 449,
+    "postings_with_nonempty_questions": 122,
+    "instances": 282,
+    "unique_whitespace_case_normalized": 139,
+    "positive_max_length": 1,
+    "unique_question_frequency_histogram": {
+      "1": 84,
+      "2": 32,
+      "3": 8,
+      "4": 9,
+      "5": 2,
+      "8": 1,
+      "10": 1,
+      "18": 1,
+      "28": 1
+    },
+    "semantic_deduplication_done": false
+  },
+  "posting_attachments_table_present": false,
+  "limitations": [
+    "이 결과는 공유 MySQL이나 모든 팀원의 파일을 조사한 수량이 아니다.",
+    "posted_date는 랠릿 startedAt에서 복사되므로 게시일 의미가 검증되지 않았다.",
+    "HIRING은 수집 시 원문 상태이며 고용주의 현재 모집 의사를 독립 확인하지 않았다.",
+    "문항 행은 입력 자료이며 검수된 답안·학습 쌍 수량이 아니다.",
+    "본문 ok는 수집 상태이며 문항·날짜·직무 분류의 정답률이 아니다.",
+    "자료 출처의 학습 이용 조건은 이 집계로 검증하지 않는다."
+  ]
+}

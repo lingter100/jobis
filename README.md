@@ -4,7 +4,7 @@
 
 팀원들이 실제로 사용할 수 있을 정도의 완성도를 갖추고, 일반 사용자도 이용할 수 있는 서비스를 목표로 합니다.
 
-현재는 클론 와이어프레임을 바탕으로 일반 기능을 연결하는 단계입니다. 자체 이메일·비밀번호 회원가입/로그인은 웹·API까지 구현했으며, 다른 화면의 실제 API 연결은 진행 중입니다. 최신 범위는 [요구사항 v0.8](docs/requirements.md), 구조는 [시스템 설계서](docs/system-design.md)를 따릅니다.
+현재는 클론 와이어프레임을 바탕으로 일반 기능을 연결하는 단계입니다. 자체 이메일·비밀번호와 Google OIDC 회원가입·로그인은 웹·API까지 구현했으며, 다른 화면의 실제 API 연결은 진행 중입니다. 최신 범위는 [요구사항 v0.8](docs/requirements.md), 구조는 [시스템 설계서](docs/system-design.md)를 따릅니다.
 
 ## 프로젝트 방향
 
@@ -30,7 +30,7 @@
 | GPU 배정 후 | 실제 추론·기준 모델 평가·학습 비교·실제 지원 흐름 통합 |
 | 서비스명 | Jobis |
 
-기본 기능과 자동 지원을 웹으로 완성한 뒤 같은 화면으로 데스크톱에 전환합니다. 웹 미리보기의 가상 자료와 실제 중앙 자료 저장을 구분합니다. 공개 공고와 개인 자료는 중앙 API에서 권한을 나눠 관리합니다. EC2와 제공 Azure MySQL 8.0.46의 TLS 접속·팀 스키마 권한을 확인했습니다. 사용자 승인에 따라 개발 DB는 제공 EC2 내부 MySQL, 운영 DB는 기존 Azure MySQL로 분리합니다([ADR-0016](docs/adr/0016-ec2-development-mysql.md)). 실제 DB 초기화·Jenkins·배포 상태는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다. DB 백업·마이그레이션·복구와 GPU 할당은 별도 확인 대상입니다.
+기본 기능과 자동 지원을 웹으로 완성한 뒤 같은 화면으로 데스크톱에 전환합니다. 웹 미리보기의 가상 자료와 실제 중앙 자료 저장을 구분합니다. 공개 공고와 개인 자료는 중앙 API에서 권한을 나눠 관리합니다. EC2와 제공 Azure MySQL 8.0.46의 TLS 접속·팀 스키마 권한을 확인했습니다. 사용자 승인에 따라 개발 DB는 제공 EC2 내부 MySQL, 운영 DB는 기존 Azure MySQL로 분리합니다([ADR-0016](docs/adr/0016-ec2-development-mysql.md)). 실제 DB 초기화·Jenkins·배포 상태는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다. DB 백업·마이그레이션·복구는 해당 검증 기록을 따릅니다. GPU는 2026-10-22 Device0 H200 NVL 배정·기본 환경을 확인했으며, 공유 한도·서비스 호출 경로·모델 실행은 미확인입니다. [GPU 배정 후 AI 개발 계획](docs/ai-gpu-development-plan.md)에 모델 후보와 학습·평가 순서를 정리했습니다.
 
 ## 저장소 구조
 
@@ -81,8 +81,21 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | [문서 안내](docs/README.md) | 문서 구성과 결정 상태 |
 | [요구사항 명세서](docs/requirements.md) | 기능 범위·완료 조건·인수 시나리오·구현 기준과 결정 사항 |
 | [시스템 설계서](docs/system-design.md) | 데이터·통신·작업 상태·복구·요구사항 연결 |
+| [공고 수집부터 제출까지의 재설계](docs/jobis-workflow-redesign.md) | AI 공고 수집 → 공고 추천 → 자소서 초안 작성·첨삭 → 제출자동화의 연결 구조와 구현 순서 |
 | [기술 스택](docs/tech-stack.md) | 선택 기술과 실제 자원 확인 상태 |
 | [CI/CD 운영 문서](docs/cicd/README.md) | Jenkins·GitLab·서버 구성, 배포·복구·변경·검증 기록 |
+
+## 서비스 접속 주소
+
+2026-10-22 사용자 안내 기준이며 [CI/CD 환경 구성](docs/cicd/README.md#환경)과 일치합니다.
+
+| 대상 | 브랜치 | 주소·용도 |
+| --- | --- | --- |
+| 개발 사이트 | `develop` | [개발 사이트 열기](https://k15b103.p.ssafy.io:28443) · 개발 기능 확인 |
+| 운영 사이트 | `master` | [운영 사이트 열기](https://k15b103.p.ssafy.io:18443) · 운영 서비스 |
+| Jenkins | `develop`·`master` | [Jenkins 열기](https://k15b103.p.ssafy.io:38443) · 관리·빌드·배포 로그 |
+
+개발 기능의 브라우저 검증은 개발 사이트를 기준으로 진행합니다. 배포된 커밋·검증 결과는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다.
 
 ## 역할 분담
 

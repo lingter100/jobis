@@ -1,0 +1,20 @@
+{
+  "REPLACE_WITH_POSTING_ID": {
+    "input_mode": "text",
+    "input_reviewed": false,
+    "coverage": "unverified",
+    "scope": "posting",
+    "family": "REPLACE_WITH_REVIEWED_SOURCE_FAMILY",
+    "is_it": true,
+    "template_group": null,
+    "group_reviewed": false,
+    "rights": {
+      "access": "unknown",
+      "store": "unknown",
+      "display": "unknown",
+      "evaluate": "unknown",
+      "train": "unknown",
+      "redistribute": "unknown"
+    }
+  }
+}
