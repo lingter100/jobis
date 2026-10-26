@@ -110,3 +110,20 @@ context는 서버가 인증·현재 자료/폼 조회·의미 연결·사이트 
 중앙 POST 뒤 전체 GET 재조회가 일치해야 종료 코드 0이다. 관찰만 완료하면 2이며 SQLite에 저장하지 않는다.
 필드 대안·제약·오류·동시 재전송·설정은 [관찰 계약](../../../../docs/contracts/application-form-observation.md),
 실제 결과는 [EXP-0018](../../../../docs/records/experiments/0018-application-form-observation.md)을 따른다.
+
+## 인증·조건부 양식의 연결 소비 (172번)
+
+`session_form_service.prepare_for_application`은 중앙 연결 소비자와 `session_form.bind_session_form`을
+연결한다. `session_form_contract`가 입력 단일 기준이다. DOM 메타데이터 읽기 함수는
+`form_dom_reader.js`이며 runner의 인증된 page에서 실행할 소스다. AI에서 로그인/쿠키를 받지 않는다.
+
+`prepared`는 private snapshot을 만들었다는 의미이고 저장/검수 완료가 아니다.
+172의 중앙 FormWorkspace가 내부 `/internal/session-form/prepare`를 호출한 뒤 소유권·revision을
+재검사하고 private MySQL 관찰을 저장한다. runner는 별도 서비스이며 171 공개 자동 작업은 그대로다.
+`form_binding_client`의 GET endpoint 제공자는 이번 구현 범위가 아니고 실제 경로로 사용하지 않는다.
+[계약·인계 예시·남은 기능](../../../../docs/contracts/session-form-binding.md),
+[ADR-0053](../../../../docs/adr/0053-authenticated-form-binding.md), EXP-0022을 참고한다.
+
+합성 회귀는 `python -m pytest tests/ai/test_session_form.py tests/ai/test_form_binding_client.py
+tests/ai/test_session_form_service.py -q`로 실행한다. 실제 Chromium 합성 로그인/조건부 폼 회귀는
+`FORM_DOM_BROWSER_TEST=1 python -m pytest tests/ai/test_form_dom_reader.py -q`로 별도 실행한다.
