@@ -1,23 +1,131 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ROUTES } from "@/constants/routes";
-import { AuthApiError } from "@/features/auth/api";
+import { AuthApiError, authApi } from "@/features/auth/api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { GoogleSignInButton } from "@/features/auth/components/GoogleSignInButton";
 
 type AuthMode = "login" | "signup";
 
 export function AuthForm() {
   const router = useRouter();
-  const { login, signup, status, user } = useAuth();
+  const { googleAuthenticate, login, signup, status, user } = useAuth();
   const [mode, setMode] = useState<AuthMode>("login");
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const [linkPassword, setLinkPassword] = useState("");
+  const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
+  const [googleSignupCredential, setGoogleSignupCredential] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+
+    let active = true;
+    authApi.connections().then(
+      (connections) => {
+        if (active) setGoogleConnected(connections.googleConnected);
+      },
+      () => {
+        if (active) setGoogleConnected(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [status]);
+
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      setErrorMessage("");
+      setSuccessMessage("");
+      setPending(true);
+
+      try {
+        if (status === "authenticated" && user) {
+          if (!linkPassword) {
+            setErrorMessage("현재 비밀번호를 다시 입력한 뒤 Google 계정을 연결해 주세요.");
+            return;
+          }
+          const connections = await authApi.linkGoogle(credential, linkPassword);
+          setGoogleConnected(connections.googleConnected);
+          setLinkPassword("");
+          setSuccessMessage("Google 계정이 연결되었습니다. 이제 Google로 로그인할 수 있습니다.");
+          return;
+        }
+
+        await googleAuthenticate({
+          credential,
+          signup: false,
+          termsAgreed: false,
+          privacyAgreed: false,
+        });
+        router.push(ROUTES.home);
+      } catch (error) {
+        if (error instanceof AuthApiError && error.code === "GOOGLE_SIGNUP_REQUIRED") {
+          setGoogleSignupCredential(credential);
+          return;
+        }
+        setErrorMessage(
+          error instanceof AuthApiError
+            ? error.message
+            : "Google 인증을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+        );
+      } finally {
+        setPending(false);
+      }
+    },
+    [googleAuthenticate, linkPassword, router, status, user],
+  );
+
+  const handleGoogleSignupSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!googleSignupCredential) return;
+
+    setErrorMessage("");
+    setPending(true);
+
+    const form = new FormData(event.currentTarget);
+    const nickname = String(form.get("nickname") || "").trim();
+    const termsAgreed = form.get("termsAgreed") === "on";
+    const privacyAgreed = form.get("privacyAgreed") === "on";
+
+    if (nickname.length < 2 || !termsAgreed || !privacyAgreed) {
+      setErrorMessage("닉네임을 입력하고 필수 약관에 모두 동의해 주세요.");
+      setPending(false);
+      return;
+    }
+
+    try {
+      await googleAuthenticate({
+        credential: googleSignupCredential,
+        signup: true,
+        nickname,
+        termsAgreed,
+        privacyAgreed,
+      });
+      router.push(ROUTES.home);
+    } catch (error) {
+      if (error instanceof AuthApiError && error.code === "INVALID_GOOGLE_ID_TOKEN") {
+        setGoogleSignupCredential(null);
+        setErrorMessage("Google 인증 시간이 만료되었습니다. Google 로그인을 다시 진행해 주세요.");
+        return;
+      }
+      setErrorMessage(
+        error instanceof AuthApiError
+          ? error.message
+          : "Google 회원가입을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    } finally {
+      setPending(false);
+    }
+  };
 
   if (status === "authenticated" && user) {
     return (
@@ -26,6 +134,49 @@ export function AuthForm() {
         <p className="mt-3 text-sm text-[#666]">
           {user.nickname}님 · {user.email}
         </p>
+
+        <div className="mt-6 rounded-xl border border-[#eee] bg-[#fafafa] p-4 text-left">
+          <p className="text-sm font-semibold text-[#333]">Google 계정 연결</p>
+          <p className="mt-1 text-xs leading-5 text-[#777]">
+            {googleConnected === null
+              ? "연결 상태를 확인하고 있습니다."
+              : googleConnected
+                ? "연결됨 · 다음부터 Google로도 로그인할 수 있습니다."
+                : "본인 Google 계정을 확인한 뒤 현재 Jobis 계정에 연결합니다."}
+          </p>
+          {googleConnected === false && (
+            <div className="mt-4">
+              <label className="mb-3 block text-xs font-medium text-[#555]">
+                현재 비밀번호 재확인
+                <Input
+                  type="password"
+                  autoComplete="current-password"
+                  value={linkPassword}
+                  onChange={(event) => setLinkPassword(event.target.value)}
+                  className="mt-2 h-11 bg-white"
+                  placeholder="현재 비밀번호"
+                />
+              </label>
+              <GoogleSignInButton
+                action="link"
+                disabled={pending}
+                onCredential={handleGoogleCredential}
+                onUnavailable={setErrorMessage}
+              />
+            </div>
+          )}
+          {successMessage && (
+            <p role="status" className="mt-3 text-sm text-emerald-700">
+              {successMessage}
+            </p>
+          )}
+          {errorMessage && (
+            <p role="alert" className="mt-3 text-sm text-red-700">
+              {errorMessage}
+            </p>
+          )}
+        </div>
+
         <Button asChild className="mt-7 h-12 w-full text-base">
           <Link href={ROUTES.home}>홈으로 이동</Link>
         </Button>
@@ -33,9 +184,81 @@ export function AuthForm() {
     );
   }
 
+  if (googleSignupCredential) {
+    return (
+      <section className="mx-auto w-full max-w-[460px] rounded-2xl border border-[#e5e5e5] bg-white p-6 shadow-sm sm:p-8">
+        <h1 className="text-2xl font-semibold text-navy">Google 계정으로 회원가입</h1>
+        <p className="mt-2 text-sm leading-6 text-[#777]">
+          처음 로그인한 Google 계정입니다. 잡이스에서 사용할 닉네임을 정하고 필수 약관에 동의해
+          주세요.
+        </p>
+
+        <form className="mt-6 space-y-5" onSubmit={handleGoogleSignupSubmit}>
+          <label className="block text-sm font-medium text-[#333]">
+            닉네임
+            <Input
+              name="nickname"
+              autoComplete="nickname"
+              minLength={2}
+              maxLength={30}
+              required
+              autoFocus
+              className="mt-2 h-12"
+              placeholder="2~30자"
+            />
+          </label>
+
+          <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
+            <label className="flex items-start gap-2">
+              <input
+                name="termsAgreed"
+                type="checkbox"
+                required
+                className="mt-1 size-4 accent-primary"
+              />
+              <span>이용약관에 동의합니다. (필수)</span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                name="privacyAgreed"
+                type="checkbox"
+                required
+                className="mt-1 size-4 accent-primary"
+              />
+              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
+            </label>
+          </div>
+
+          {errorMessage && (
+            <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+              {errorMessage}
+            </p>
+          )}
+
+          <Button type="submit" disabled={pending} className="h-12 w-full text-base">
+            {pending ? "처리 중..." : "회원가입하고 로그인"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            className="h-12 w-full text-base"
+            onClick={() => {
+              setGoogleSignupCredential(null);
+              setErrorMessage("");
+            }}
+          >
+            다른 방법으로 로그인
+          </Button>
+        </form>
+      </section>
+    );
+  }
+
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setErrorMessage("");
+    setSuccessMessage("");
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -104,8 +327,8 @@ export function AuthForm() {
         </h1>
         <p className="mt-2 text-sm leading-6 text-[#777]">
           {mode === "login"
-            ? "가입한 이메일과 비밀번호를 입력해 주세요."
-            : "회원 정보는 서버에서 안전하게 관리합니다."}
+            ? "이메일·비밀번호 또는 연결한 Google 계정으로 로그인하세요."
+            : "이메일과 비밀번호로 회원가입하세요."}
         </p>
       </div>
 
@@ -123,6 +346,46 @@ export function AuthForm() {
               placeholder="2~30자"
             />
           </label>
+        )}
+
+        {mode === "signup" && (
+          <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
+            <label className="flex items-start gap-2">
+              <input
+                name="termsAgreed"
+                type="checkbox"
+                required
+                className="mt-1 size-4 accent-primary"
+              />
+              <span>이용약관에 동의합니다. (필수)</span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                name="privacyAgreed"
+                type="checkbox"
+                required
+                className="mt-1 size-4 accent-primary"
+              />
+              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
+            </label>
+          </div>
+        )}
+
+        {mode === "login" && (
+          <>
+            <GoogleSignInButton
+              action="login"
+              disabled={pending || status === "loading"}
+              onCredential={handleGoogleCredential}
+              onUnavailable={setErrorMessage}
+            />
+
+            <div className="flex items-center gap-3 text-xs text-[#999]" aria-hidden="true">
+              <span className="h-px flex-1 bg-[#e5e5e5]" />
+              <span>또는 이메일로 계속</span>
+              <span className="h-px flex-1 bg-[#e5e5e5]" />
+            </div>
+          </>
         )}
 
         <label className="block text-sm font-medium text-[#333]">
@@ -151,29 +414,6 @@ export function AuthForm() {
             placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
           />
         </label>
-
-        {mode === "signup" && (
-          <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
-            <label className="flex items-start gap-2">
-              <input
-                name="termsAgreed"
-                type="checkbox"
-                required
-                className="mt-1 size-4 accent-primary"
-              />
-              <span>이용약관에 동의합니다. (필수)</span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                name="privacyAgreed"
-                type="checkbox"
-                required
-                className="mt-1 size-4 accent-primary"
-              />
-              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
-            </label>
-          </div>
-        )}
 
         {errorMessage && (
           <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">

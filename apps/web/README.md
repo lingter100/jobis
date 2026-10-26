@@ -18,13 +18,16 @@ npm run format       # Prettier (format:check 로 검사만)
 
 ## 회원가입·로그인
 
-`/auth`는 `services/api`의 자체 이메일·비밀번호 인증을 사용합니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소를 설정합니다.
+`/auth`는 `services/api`의 자체 이메일·비밀번호 인증과 Google 로그인을 사용합니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소와 Google 웹 OAuth client ID를 설정합니다.
 
 ```dotenv
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=google-web-client-id.apps.googleusercontent.com
 ```
 
-웹은 정적 export이므로 이 값은 `next build` 시 브라우저 번들에 고정됩니다. 로그인 세션은 브라우저 저장소가 아니라 API가 설정한 HttpOnly 쿠키로 관리합니다. 구현·운영 보완 사항은 [인증 문서](../../docs/authentication.md)를 참고합니다.
+Google Cloud Console에서 애플리케이션 유형이 **웹 애플리케이션**인 OAuth client를 만들고, 로컬 시험용 승인된 JavaScript 원본에 `http://localhost`와 `http://localhost:3000`을 등록합니다. 현재 구현은 브라우저 콜백으로 ID 토큰을 받으므로 승인된 리디렉션 URI는 사용하지 않습니다. 발급된 client ID를 위 파일과 API의 `GOOGLE_OAUTH_CLIENT_ID`에 똑같이 설정한 뒤 웹과 API를 다시 시작합니다. client secret은 만들거나 저장하지 않습니다.
+
+웹은 정적 export이므로 두 공개 값은 `next build` 시 브라우저 번들에 고정됩니다. client ID가 없으면 인증 화면에 Google 로그인이 설정되지 않았다는 안내가 표시됩니다. 로그인 세션은 브라우저 저장소가 아니라 API가 설정한 HttpOnly 쿠키로 관리합니다. 구현·운영 보완 사항은 [인증 문서](../../docs/authentication.md)를 참고합니다.
 
 ## 채용공고 데이터
 
