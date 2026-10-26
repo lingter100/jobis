@@ -15,6 +15,7 @@
 | [TS-0005](troubleshooting/0005-structured-output-whitespace-loop.md) | 구조화 출력에서 모델이 탭·줄바꿈 반복에 빠져 출력 한도를 다 씀 | ai | 완료 |
 | [TS-0006](troubleshooting/0006-gpu-job-hfhome-start-race.md) | GPU 작업 재시작 후 모델 로드 실패와 동시 시작 메모리 경합 | ai | 해결 |
 | [TS-0007](troubleshooting/0007-collector-runtime-errors.md) | 개발 수집의 통신 도구 누락과 원문 부분 실패 | infra | 완료 |
+| [TS-0008](troubleshooting/0008-google-oauth-empty-client-id.md) | Google OAuth 빈 client ID 배포 | infra | 진행 중 |
 
 ## 실험
 
@@ -37,4 +38,6 @@
 | [EXP-0015](experiments/0015-posting-extract-8b-v33.md) | 공고 분석 8B 학생 v3.3 증류 | ai | 완료 |
 | [EXP-0016](experiments/0016-posting-extract-base-vs-distilled.md) | 공고 분석 기본 4B 대비 증류 효과 재측정 | ai | 완료 |
 | [EXP-0017](experiments/0017-collector-detail-retry.md) | 원문 실패 3건의 단일 작업자 재검증 | infra | 완료 |
-| [EXP-0018](experiments/0018-posting-extract-v34-postprocess.md) | 공고 분석 v3.4 후처리 인용 제어 문자·규칙 보정 | ai | 완료 |
+| [EXP-0018](experiments/0018-application-form-observation.md) | 공개 지원 양식과 중앙 인계 회귀 검증 | ai | 완료 |
+| [EXP-0019](experiments/0019-automatic-form-check.md) | 실제 지원 양식 자동 작업과 복구 검증 | api | 완료 |
+| [EXP-0020](experiments/0020-posting-extract-v34-postprocess.md) | 공고 분석 v3.4 후처리 인용 제어 문자·규칙 보정 | ai | 완료 |

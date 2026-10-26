@@ -64,3 +64,5 @@
 | [0048](0048-posting-delivery-refresh.md) | 원문 조회와 수집 대기 분리 | 제안 |
 | [0049](0049-posting-extract-4b-distilled-candidate.md) | 공고 추출 서비스 후보로 v3.2 입력·v3.3 후처리와 4B 증류 모델 선정 (v3.4 후처리 반영) | 제안 |
 | [0050](0050-collector-error-recovery.md) | 수집 오류 분류와 제한 재검증 | 제안 |
+| [0051](0051-public-application-form-observation.md) | 실제 지원 양식 관찰과 중앙 저장 인계 경계 | 제안 |
+| [0052](0052-automatic-form-check.md) | 요청 기반 실제 지원 양식 자동 확인 | 제안 |

@@ -11,7 +11,7 @@ source gpu_wait.sh
 export CUDA_VISIBLE_DEVICES=$GPU0 HF_HUB_OFFLINE=1
 OUT=data/serving/posting_extract/$TODAY
 MODEL=${SERVE_MODEL:-ckpt/4b-v32-e2/merged}
-EXTRACT=${SERVE_EXTRACT:-extract_v34}  # 후처리 v3.4 (EXP-0018)
+EXTRACT=${SERVE_EXTRACT:-extract_v34}  # 후처리 v3.4 (EXP-0020)
 log() { echo "[serve] $(date +%F' '%T) $*"; }
 
 log "1) 입력 만들기"

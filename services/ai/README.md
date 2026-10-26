@@ -230,7 +230,7 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 
 다른 기능(자소서 문항·요건, 경험 매칭, 자동 지원 매핑, 공고 화면)이 공고 분석 결과를 입력으로 개발할 수 있게, GPU 서버에서 진행 중 공고를 묶음으로 분석한 결과를 수집 DB의 `posting_analysis` 표로 제공한다.
 
-- 모델: Qwen3-VL-4B 증류 모델 + v3.4 후처리(ADR-0049 제안, EXP-0018). 검수 정답 120건 엄격 정확도 85.2%(v3.3 83.0%). 자격요건·우대사항·문항은 아직 채점 전이다.
+- 모델: Qwen3-VL-4B 증류 모델 + v3.4 후처리(ADR-0049 제안, EXP-0020). 검수 정답 120건 엄격 정확도 85.2%(v3.3 83.0%). 자격요건·우대사항·문항은 아직 채점 전이다.
 - 넣기(수집 담당): `uv run python -m collector.analysis import labels_serving.jsonl --manifest manifest_serving.jsonl --run 20261026` → `collector.shared_db publish`가 다른 표와 함께 올린다. **올리기는 실제 수집을 돌리는 한 곳의 DB에서만 한다.** 오래된 로컬 DB에서 올리면 그 DB에 없는 최신 공고가 공유 DB에서 지워진다(ADR-0009).
 - 받기(팀원): 평소처럼 `uv run python -m collector.shared_db pull` 후 `GET /api/v1/job-postings/{id}/analysis`. 공유 DB에 아직 없으면 받은 결과 파일을 자기 로컬 DB에 바로 `import`해도 된다(올리지 않는다).
 - 분석한 DB와 행 번호가 다르면 `import`가 출처+공고 주소로 다시 맞추고, 못 맞춘 공고는 넣지 않는다.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -20,6 +20,7 @@ import { useJobPosting } from "@/features/job-posting/api";
 import { findMockJobPosting } from "@/features/job-posting/mocks/job-postings";
 import type { JobPosting } from "@/features/job-posting/types";
 import { cn } from "@/lib/utils";
+import { FormCheckPanel, type FormCheckHandle } from "@/features/application-form/FormCheckPanel";
 
 const DEFAULT_MAX_LENGTH = 1000;
 
@@ -84,11 +85,28 @@ export function CoverLetterEditor() {
   }
   const posting = mock ?? (fetched.status === "ready" ? fetched.data : undefined);
   const draftKey = `${jobId ?? "new"}:${positionId ?? ""}`;
-  return <EditorBody key={draftKey} draftKey={draftKey} initial={draftFor(posting, positionId)} />;
+  const position = posting?.positions.find((p) => p.id === positionId) ?? posting?.positions[0];
+  return (
+    <EditorBody
+      key={draftKey}
+      draftKey={draftKey}
+      initial={draftFor(posting, positionId)}
+      applicationUrl={position?.applyUrl || posting?.applyUrl}
+    />
+  );
 }
 
 /** 자소서 편집기: 상단 도구 모음 + 문항 번호 탭 + 질문·답변 입력 + 글자 수 */
-function EditorBody({ draftKey, initial }: { draftKey: string; initial: Draft }) {
+function EditorBody({
+  draftKey,
+  initial,
+  applicationUrl,
+}: {
+  draftKey: string;
+  initial: Draft;
+  applicationUrl?: string;
+}) {
+  const formCheck = useRef<FormCheckHandle>(null);
   const [items, setItems] = useState<CoverLetterItem[]>(
     () => loadDraft(draftKey)?.items ?? initial.items,
   );
@@ -133,6 +151,7 @@ function EditorBody({ draftKey, initial }: { draftKey: string; initial: Draft })
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
             type="button"
+            onClick={() => formCheck.current?.start()}
             className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary"
           >
             <Sparkles aria-hidden className="size-3.5" />
@@ -147,6 +166,9 @@ function EditorBody({ draftKey, initial }: { draftKey: string; initial: Draft })
         </button>
       </div>
 
+      <div className="mx-auto w-full max-w-[820px] px-4">
+        <FormCheckPanel applicationUrl={applicationUrl} purpose="prepare_draft" ref={formCheck} />
+      </div>
       {/* 편집 영역 */}
       <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
         <div className="flex w-full max-w-[740px] flex-col gap-2 md:flex-row md:items-start">

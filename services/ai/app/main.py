@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from app import images, semantic
 from app.ai.posting_delivery import RefreshWorker, read_content
+from app.ai.form_check_worker import configured_worker
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from collector import analysis, details
@@ -36,9 +37,12 @@ async def _lifespan(_app):
     global _content_worker
     _content_worker = RefreshWorker()
     _warm()
+    form_worker = configured_worker()
     try:
         yield
     finally:
+        if form_worker:
+            form_worker.close()
         _content_worker.close()
         _content_worker = None
 
