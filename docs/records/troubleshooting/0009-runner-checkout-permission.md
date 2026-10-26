@@ -1,6 +1,6 @@
 # TS-0009: Jenkins 파일 권한으로 비루트 실행기 시작 실패
 
-- **상태:** 진행 중
+- **상태:** 완료
 - **날짜:** 2026-10-26
 - **영역:** runner
 - **관련:** S15P31B103-172, MR !81·!82, EXP-0023, ADR-0053
@@ -37,7 +37,9 @@ CI에서 네트워크를 끈 읽기 전용 컨테이너·실제 seccomp·uid로 
 검증용 0으로 채운 키는 외부 연결 없는 임시 /tmp 저장소 전용이며 실제 배포 비밀로 사용하지 않는다.
 제한 모드 재현 이미지 빌드 통과: root Chromium 포함 5 passed, uid 10002 단위 4 passed/1 browser skipped.
 별도 읽기 전용·네트워크 차단·seccomp 컨테이너에서 `runner runtime startup passed`, exit 0을 확인했다.
-실제 Jenkins 재배포 결과는 후속 확인한다.
+수정 커밋 530ba4c·e34f66e, MR !84를 포함한 f32b01e의 Jenkins #51은 SUCCESS(141.073초)다.
+실제 runner는 uid 10002, 읽기 전용 rootfs, 외부 공개 포트 없이 healthy였고 공개 LG 페이지 렌더링/암호화 조작/연결 삭제를 확인했다.
+원격 HTTP release와 실제 배포 symlink가 같은 SHA인 것을 확인했다. 로그인 뒤 문항 검증은 별개인 172의 남은 작업이다.
 
 ## 재발 방지
 
