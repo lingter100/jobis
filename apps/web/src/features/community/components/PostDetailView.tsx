@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, Eye, MessageSquareMore } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { CommunityApiError, communityApi } from "@/features/community/api";
 import { CommentSection } from "@/features/community/components/CommentSection";
+import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
 import { PollBox } from "@/features/community/components/PollBox";
 import { formatRelativeTime } from "@/features/community/format-time";
@@ -26,6 +27,7 @@ function parsePostId(value: string | null) {
 
 /** 글 상세(/community/view/?id=). 로그인 사용자만 볼 수 있고 열 때마다 조회 수가 오른다. */
 export function PostDetailView() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const postId = parsePostId(searchParams.get("id"));
   const { status: authStatus } = useAuth();
@@ -103,11 +105,20 @@ export function PostDetailView() {
     <article>
       <BackLink />
       <header className="mt-4 mb-4">
-        <div className="mb-2 flex items-center gap-1 text-sm">
-          <span className="font-semibold text-[#333]">{post.author.nickname}</span>
-          <span className="text-[13px] text-[#777]">
-            · <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>
-          </span>
+        <div className="mb-2 flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
+            <span className="truncate font-semibold text-[#333]">{post.author.nickname}</span>
+            <span className="shrink-0 text-[13px] text-[#777]">
+              ·{" "}
+              <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>
+            </span>
+          </div>
+          {/* 작성자를 차단하면 이 글은 더 볼 수 없으므로 목록으로 돌아간다. */}
+          <ContentMenu
+            target={{ type: "POST", id: post.id }}
+            author={post.author}
+            onBlocked={() => router.replace(ROUTES.community)}
+          />
         </div>
         <h1 className="text-xl font-bold break-keep text-[#222] md:text-2xl">
           {post.type === "POLL" && (

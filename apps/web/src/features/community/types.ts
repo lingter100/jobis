@@ -79,6 +79,21 @@ export type CommunityLikeState = {
   likeCount: number;
 };
 
+export type CommunityBlockedMember = {
+  memberId: number;
+  nickname: string;
+  blockedAt: string;
+};
+
+export type CommunityReportTargetType = "POST" | "COMMENT" | "MEMBER";
+
+export type CommunityReportPayload = {
+  targetType: CommunityReportTargetType;
+  targetId: number;
+  /** "[사유 분류] 상세 내용" 형식, 1~500자 */
+  reason: string;
+};
+
 export type CreateCommunityPostPayload = {
   type: CommunityPostType;
   title: string;

@@ -60,6 +60,12 @@ export function CommunitySidebar() {
             >
               글쓰기
             </Link>
+            <Link
+              href={ROUTES.communityBlocks}
+              className="self-center text-[13px] text-[#777] hover:text-[#333]"
+            >
+              차단한 사용자 관리
+            </Link>
           </>
         ) : (
           <>

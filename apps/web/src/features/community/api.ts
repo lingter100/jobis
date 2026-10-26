@@ -3,6 +3,7 @@ import {
   COMMUNITY_FEED_PAGE_SIZE,
 } from "@/features/community/constants";
 import type {
+  CommunityBlockedMember,
   CommunityComment,
   CommunityCommentPage,
   CommunityFeedPage,
@@ -11,6 +12,7 @@ import type {
   CommunityPostDetail,
   CommunityPopularPost,
   CommunityPostSort,
+  CommunityReportPayload,
   CreateCommunityPostPayload,
 } from "@/features/community/types";
 
@@ -127,6 +129,36 @@ export const communityApi = {
     return request<CommunityLikeState>(`/api/v1/community/posts/${postId}/likes`, {
       method: liked ? "POST" : "DELETE",
       headers: await csrfHeaders(),
+    });
+  },
+
+  /** 내가 차단한 사용자 목록 (최근 차단순) */
+  getBlocks() {
+    return request<{ items: CommunityBlockedMember[] }>("/api/v1/community/blocks");
+  },
+
+  /** 이미 차단했으면 기존 차단을 그대로 돌려준다. */
+  async block(memberId: number) {
+    return request<CommunityBlockedMember>("/api/v1/community/blocks", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ memberId }),
+    });
+  },
+
+  async unblock(memberId: number) {
+    return request<void>(`/api/v1/community/blocks/${memberId}`, {
+      method: "DELETE",
+      headers: await csrfHeaders(),
+    });
+  },
+
+  /** 같은 대상을 다시 신고하면 409 ALREADY_REPORTED */
+  async report(payload: CommunityReportPayload) {
+    return request<{ id: number }>("/api/v1/community/reports", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify(payload),
     });
   },
 

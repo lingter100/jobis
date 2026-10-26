@@ -19,6 +19,7 @@ export const ROUTES = {
   communityWrite: "/community/write",
   /** 글 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
   communityView: (postId: number) => `/community/view/?id=${postId}`,
+  communityBlocks: "/community/blocks",
   auth: "/auth",
   account: "/account",
   accountCareer: "/account/career",

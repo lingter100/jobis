@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Bot, ChevronRight, Eye, MessageSquareMore, MoreHorizontal, Pencil } from "lucide-react";
+import { Bot, ChevronRight, Eye, MessageSquareMore, Pencil } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import { COMMUNITY_DEFAULT_SORT, COMMUNITY_SORT_OPTIONS } from "@/features/community/constants";
+import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
 import { formatRelativeTime } from "@/features/community/format-time";
 import { MOCK_PERSONAS } from "@/features/community/mocks/community";
@@ -110,6 +111,15 @@ export function CommunityFeed() {
 
   const isGuest = feed?.limited ?? authStatus !== "authenticated";
 
+  /** 차단한 사용자의 글을 다시 불러오지 않고 바로 지운다. */
+  function removeAuthor(memberId: number) {
+    setFeed((prev) =>
+      prev
+        ? { ...prev, items: prev.items.filter((post) => post.author.memberId !== memberId) }
+        : prev,
+    );
+  }
+
   function updateLike(postId: number, state: CommunityLikeState) {
     setFeed((prev) =>
       prev
@@ -176,26 +186,37 @@ export function CommunityFeed() {
         </ul>
       </section>
 
-      <div role="group" aria-label="글 정렬" className="mb-2 flex flex-wrap items-center gap-1.5">
-        {COMMUNITY_SORT_OPTIONS.map((option) => {
-          const selected = option.value === sort;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => changeSort(option.value)}
-              className={cn(
-                "inline-flex h-9 items-center rounded-full border px-3.5 text-sm",
-                selected
-                  ? "border-primary/40 bg-accent font-semibold text-primary"
-                  : "border-[#e5e5e5] bg-white text-[#555] hover:text-[#222]",
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
+      <div className="mb-2 flex items-center gap-2">
+        <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">
+          {COMMUNITY_SORT_OPTIONS.map((option) => {
+            const selected = option.value === sort;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => changeSort(option.value)}
+                className={cn(
+                  "inline-flex h-9 items-center rounded-full border px-3.5 text-sm",
+                  selected
+                    ? "border-primary/40 bg-accent font-semibold text-primary"
+                    : "border-[#e5e5e5] bg-white text-[#555] hover:text-[#222]",
+                )}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        {/* PC는 사이드바에서, 모바일은 여기서 차단 목록으로 간다. */}
+        {!isGuest && (
+          <Link
+            href={ROUTES.communityBlocks}
+            className="ml-auto shrink-0 text-[13px] text-[#777] hover:text-[#333] lg:hidden"
+          >
+            차단 관리
+          </Link>
+        )}
       </div>
 
       {loadState === "loading" && <FeedSkeleton />}
@@ -230,6 +251,7 @@ export function CommunityFeed() {
                   signedIn={!isGuest}
                   now={feed.fetchedAt}
                   onLikeChange={(state) => updateLike(post.id, state)}
+                  onBlocked={removeAuthor}
                 />
               </li>
             ))}
@@ -297,12 +319,14 @@ function PostItem({
   signedIn,
   now,
   onLikeChange,
+  onBlocked,
 }: {
   post: CommunityPostSummary;
   isFirst: boolean;
   signedIn: boolean;
   now: number;
   onLikeChange: (state: CommunityLikeState) => void;
+  onBlocked: (memberId: number) => void;
 }) {
   // 비로그인은 글을 누르면 로그인 화면으로 이동한다.
   const href = signedIn ? ROUTES.communityView(post.id) : ROUTES.auth;
@@ -315,13 +339,11 @@ function PostItem({
             · <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, now)}</time>
           </span>
         </div>
-        <button
-          type="button"
-          aria-label="더 보기"
-          className="grid size-8 shrink-0 place-items-center rounded text-[#999] hover:bg-[#f5f5f5]"
-        >
-          <MoreHorizontal aria-hidden className="size-5" />
-        </button>
+        <ContentMenu
+          target={{ type: "POST", id: post.id }}
+          author={post.author}
+          onBlocked={onBlocked}
+        />
       </header>
 
       <Link href={href} className="block">

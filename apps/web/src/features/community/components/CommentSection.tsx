@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Textarea } from "@/components/ui/textarea";
 import { CommunityApiError, communityApi } from "@/features/community/api";
+import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { COMMUNITY_LIMITS } from "@/features/community/constants";
 import { formatRelativeTime } from "@/features/community/format-time";
 import type { CommunityComment } from "@/features/community/types";
@@ -85,6 +86,15 @@ export function CommentSection({
     } finally {
       setLoadingMore(false);
     }
+  }
+
+  /** 차단한 사용자의 댓글을 다시 불러오지 않고 바로 지운다. */
+  function removeAuthor(memberId: number) {
+    setComments((prev) =>
+      prev
+        ? { ...prev, items: prev.items.filter((comment) => comment.author.memberId !== memberId) }
+        : prev,
+    );
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -170,14 +180,23 @@ export function CommentSection({
         <ul className="divide-y divide-[#f0f0f0]">
           {current.items.map((comment) => (
             <li key={comment.id} className="py-4">
-              <div className="mb-1.5 flex items-center gap-1 text-sm">
-                <span className="font-semibold text-[#333]">{comment.author.nickname}</span>
-                <span className="text-[13px] text-[#999]">
-                  ·{" "}
-                  <time dateTime={comment.createdAt}>
-                    {formatRelativeTime(comment.createdAt, current.fetchedAt)}
-                  </time>
-                </span>
+              <div className="mb-1.5 flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
+                  <span className="truncate font-semibold text-[#333]">
+                    {comment.author.nickname}
+                  </span>
+                  <span className="shrink-0 text-[13px] text-[#999]">
+                    ·{" "}
+                    <time dateTime={comment.createdAt}>
+                      {formatRelativeTime(comment.createdAt, current.fetchedAt)}
+                    </time>
+                  </span>
+                </div>
+                <ContentMenu
+                  target={{ type: "COMMENT", id: comment.id }}
+                  author={comment.author}
+                  onBlocked={removeAuthor}
+                />
               </div>
               <p className="leading-relaxed break-words whitespace-pre-line text-[#333]">
                 {comment.body}
