@@ -41,6 +41,7 @@ const errors: Record<string, string> = {
   SOURCE_POSITION_CHANGED:
     "공고의 지원 주소 또는 직무 정보가 변경됐습니다. 공고에서 다시 시작해 주세요.",
   FORM_WORKSPACE_NOT_FOUND: "접근할 수 있는 문항 확인 기록이 없습니다.",
+  FORM_WORKSPACE_RATE_LIMITED: "확인 요청이 많습니다. 잠시 후 다시 시도해 주세요.",
   SITE_SESSION_REQUIRED: "지원 페이지를 먼저 열어 주세요.",
   FORM_PROVIDER_UNAVAILABLE:
     "연결이 종료됐거나 페이지 동작을 지원하지 않습니다. 다시 열어 확인해 주세요.",
