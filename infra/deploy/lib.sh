@@ -37,6 +37,24 @@ env_value() {
   awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); sub(/\r$/, ""); value=$0} END {print value}' "$2"
 }
 
+google_oauth_client_id() {
+  local source_file=$1 client_id
+  [[ -r "$source_file" ]] || {
+    printf 'Google OAuth 환경 파일을 읽을 수 없습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  client_id=$(env_value GOOGLE_OAUTH_CLIENT_ID "$source_file")
+  [[ -n "$client_id" ]] || {
+    printf 'GOOGLE_OAUTH_CLIENT_ID가 설정되지 않았습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  [[ "$client_id" =~ ^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]] || {
+    printf 'GOOGLE_OAUTH_CLIENT_ID 형식이 올바르지 않습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  printf '%s\n' "$client_id"
+}
+
 verify_image_reference() {
   local image_id=$1 anchor=$2 actual_id
   [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
