@@ -27,7 +27,9 @@ ENV COLLECTOR_DB_PATH=/app/data/jobs.db \
     FORWARDED_ALLOW_IPS=127.0.0.1 \
     AI_PORT=24482
 # 상세 공고의 기존 Playwright 경로도 실행할 수 있도록 Chromium과 시스템 의존성을 포함한다.
-RUN playwright install --with-deps chromium \
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && curl --version >/dev/null \
+    && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 jobis \
     && useradd --uid 10001 --gid jobis --create-home jobis \

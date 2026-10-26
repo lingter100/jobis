@@ -6,6 +6,8 @@
 - 역할 결정은 [ADR-0037](adr/0037-posting-model-service-boundary.md), 125번 CPU 소비 경계는 [ADR-0038](adr/0038-v3-cpu-intake-provenance.md). 생산자 실행 기록·중앙 API 연결은 합의 후 통합한다.
 - 2026-10-26 사용자 요청: 138번에서 김태민이 `infra/scheduler`와 필요한 개발 배포 연결의 공고 공급 운영을 맡는다. 기존 수집 함수를 재사용하며 파서·모델/GPU 구현과 공유 MySQL 작성자 전환은 제외한다. 개발 DB는 지역 행 번호가 추가되므로 129번에서 출처 키와 입력 snapshot을 대조한다. [ADR-0046](adr/0046-ec2-development-collection-operation.md), [운영 안내](../infra/scheduler/README.md).
 
+- 2026-10-26 161번 사용자 요청: 김태민은 운영 오류 보완으로 `infra/scheduler`, AI runtime의 curl 의존성, 배포 AI 시간대 설정만 수정한다. `collector/**`, 모델·학습·GPU와 동료 서비스 기능은 수정하지 않는다. 차단·미설정·반복 empty는 근거를 남겨 후속 인계한다. [ADR-0050](adr/0050-collector-error-recovery.md).
+
 ## 1. 비교 결과와 중복 제외
 
 | 영역 | 확인 상태 | 우리 처리 |
