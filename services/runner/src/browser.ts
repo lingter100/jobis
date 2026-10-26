@@ -188,7 +188,8 @@ export class BrowserRunner {
   }
 }
 export async function configuredRunner() {
-  const reader = await readFile(new URL("./form_dom_reader.js", import.meta.url), "utf8");
+  const reader = await readFile(new URL("./form_dom_reader.js", import.meta.url), "utf8")
+    .catch(() => readFile(new URL("../../ai/app/ai/form_dom_reader.js", import.meta.url), "utf8"));
   const runner = new BrowserRunner(new Vault(process.env.RUNNER_STATE_DIR || "/state", process.env.RUNNER_VAULT_KEY || ""), reader);
   await runner.start(); return runner;
 }
