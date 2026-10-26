@@ -53,4 +53,4 @@ mvn test
 
 통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부와 Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인을 H2 격리 DB에서 검증한다. Google 공개 키를 이용한 실제 ID 토큰 검증과 제공 MySQL 마이그레이션은 별도 수행한다.
 
-기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0019](../../docs/adr/0019-google-oidc-login.md)이다.
+기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md)이다.
