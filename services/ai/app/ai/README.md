@@ -1,5 +1,12 @@
 # v3 결과의 CPU 서비스 변환·검증
 
+## 저장 원문 우선 조회 (153번)
+
+`posting_delivery.read_content`가 저장 원문과 `contentDelivery` 상태를 반환하고,
+API 수명주기의 `RefreshWorker`가 기존 수집기를 요청 밖에서 호출한다.
+정기 수집과 같은 잠금을 사용하며 GPU·추출 모델은 호출하지 않는다.
+대기열 제한·pending 재조회·실패 상태·측정 명령은 [소비 계약](../../../../docs/contracts/posting-delivery.md)을 따른다.
+
 ## 명시 조건 추천 CPU 모듈 (121번)
 
 `from app.ai.recommendation import recommend`로 `recommend(request, server_context, now=시간대_있는_datetime)`를 호출한다. [추천 계약](../../../../docs/contracts/ai-recommendation.md)·[ADR-0042](../../../../docs/adr/0042-explicit-condition-recommendation.md)를 따른다. 기존 검색 순위를 받아 지역·고용 형태·직무 조건과 마감·현재 입력·공개 승인 상태를 검사한다. 미상은 확인 필요이며 조건 일치를 지원 자격 충족으로 표시하지 않는다.
