@@ -51,4 +51,4 @@ form_binding_client의 /internal/application-form-bindings/{id} GET 제공 endpo
 API: FORM_WORKSPACE_ENABLED=true, RUNNER_TOKEN, FORM_WORKSPACE_AI_URL, FORM_WORKSPACE_RUNNER_URL.
 runner: 별도 dev-runner.env의 RUNNER_TOKEN, RUNNER_VAULT_KEY(64 hex). API에는 vault 키를 제공하지 않는다.
 개발 compose.runner.yml만 활성화한다. 실제 계정/세션/개인 화면/DB payload를 Git·로그에 넣지 않는다.
-검증 결과는 EXP-0022에 기록한다.
+검증 결과는 EXP-0023에 기록한다.

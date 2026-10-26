@@ -51,7 +51,7 @@ develop 68d9ca5와 원격 브랜치에서 중앙 지원/직무 원장·세션 ru
 
 기존 171 공개 확인을 보존하며 개인 로그인 관찰을 추가한다. 개발 환경만 runner를 활성화한다.
 배포 이미지는 SHA로 보존하고 기존 롤백을 따른다. 실제 로그인·중앙 DB 재조회·배포와 합성 시험을
-EXP-0022에서 구분한다. 세션 연결 성공만으로 실제 로그인 뒤 문항 확인을 완료 처리하지 않는다.
+EXP-0023에서 구분한다. 세션 연결 성공만으로 실제 로그인 뒤 문항 확인을 완료 처리하지 않는다.
 
 참고: [인증 상태](https://playwright.dev/docs/auth), [비루트 실행](https://playwright.dev/docs/docker),
 [공식 seccomp](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json).
