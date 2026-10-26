@@ -27,9 +27,9 @@
 | [EXP-0007](experiments/0007-posting-extract-fp8-serving.md) | 공고 분석 학생 모델 FP8 양자화와 서빙 지연·처리량 | ai | 완료 |
 | [EXP-0008](experiments/0008-posting-extract-gold-accuracy.md) | 공고 분석 독립 검수 정답으로 실제 정확도 측정 | ai | 완료 |
 | [EXP-0009](experiments/0009-posting-extract-v32-input.md) | 공고 분석 v3.2 입력 목록 정보와 규칙 정비 효과 | ai | 완료 |
-| [EXP-0010](experiments/0010-posting-extract-header-dropout.md) | 공고 분석 목록 정보 누락 견고성과 드롭아웃 학습 | ai | 진행 중 |
-| [EXP-0011](experiments/0011-posting-extract-seed-soup.md) | 공고 분석 4B 시드 분산·가중치 평균·LoRA 설정 | ai | 진행 중 |
-| [EXP-0012](experiments/0012-posting-extract-self-consistency.md) | 공고 분석 self-consistency 출력 선택 효과 | ai | 진행 중 |
-| [EXP-0013](experiments/0013-posting-extract-v33-postprocess.md) | 공고 분석 v3.3 후처리 규칙 보정 효과 | ai | 진행 중 |
-| [EXP-0014](experiments/0014-posting-extract-multijob-upsample.md) | 공고 분석 다직무 공고 반복 학습 효과 | ai | 진행 중 |
+| [EXP-0010](experiments/0010-posting-extract-header-dropout.md) | 공고 분석 목록 정보 누락 견고성과 드롭아웃 학습 | ai | 완료 |
+| [EXP-0011](experiments/0011-posting-extract-seed-soup.md) | 공고 분석 4B 시드 분산·가중치 평균·LoRA 설정 | ai | 완료 |
+| [EXP-0012](experiments/0012-posting-extract-self-consistency.md) | 공고 분석 self-consistency 출력 선택 효과 | ai | 완료 |
+| [EXP-0013](experiments/0013-posting-extract-v33-postprocess.md) | 공고 분석 v3.3 후처리 규칙 보정 효과 | ai | 완료 |
+| [EXP-0014](experiments/0014-posting-extract-multijob-upsample.md) | 공고 분석 다직무 공고 반복 학습 효과 | ai | 완료 |
 | [EXP-0015](experiments/0015-posting-extract-8b-v33.md) | 공고 분석 8B 학생 v3.3 증류 | ai | 진행 중 |
