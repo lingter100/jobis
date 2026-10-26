@@ -3,7 +3,7 @@
 set -euo pipefail
 action=${1:-run}
 if (($#)); then shift; fi
-case "$action" in enable|run|status) ;; *) exit 2 ;; esac
+case "$action" in enable|run|status|inspect) ;; *) exit 2 ;; esac
 state_root=${JOBIS_STATE_ROOT:-/var/lib/jobis}
 env_root=${JOBIS_ENV_ROOT:-/etc/jobis}
 release=$(readlink -f "$state_root/dev/current")
@@ -22,7 +22,7 @@ args=(--rm --init --no-healthcheck --memory 2g --cpus 1 --pids-limit 256 --shm-s
   --env COLLECTOR_PUBLISH=0 --env COLLECTOR_ALERT_WEBHOOK= --env COLLECTOR_DAILY_SUMMARY=0
   --env CUDA_VISIBLE_DEVICES= --env PYTHONPATH=/app
   --mount "type=bind,src=$script_dir/collector_runtime.py,dst=/opt/collector_runtime.py,readonly")
-if [[ "$action" == status ]]; then
+if [[ "$action" == status || "$action" == inspect ]]; then
   args+=(--mount "type=volume,src=$volume,dst=/app/data,readonly")
 else
   args+=(--name jobis-dev-collector --mount "type=volume,src=$volume,dst=/app/data")

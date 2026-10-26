@@ -89,11 +89,46 @@ def classify(report):
     processed = sum(detail.get(key, 0) for key in ("ok", "empty", "blocked", "error"))
     if (any(row["status"] != "ok" for row in sources)
             or report.get("source_health_errors", 0)
+            or any(row["state"] == "unconfigured" for row in report.get("source_observations", []))
             or not report.get("fresh_postings", 0)
             or detail.get("error", 0) or detail.get("blocked", 0) or detail.get("empty", 0)
             or processed < detail.get("targets", 0)):
         return "degraded"
     return "ok"
+
+
+def source_observations(con, names, since=None):
+    """기존 수집 기록을 분류한다. 빈 결과를 차단이나 정상 공급으로 추정하지 않는다."""
+    rows = con.execute("SELECT source, last_run, fetched, ok, error FROM source_health ORDER BY source").fetchall()
+    result = []
+    for source, stamp, fetched, ok, error in rows:
+        selected = source in names or (source.startswith("group:") and "groups" in names) or (source.startswith("alio_") and "alio" in names) or (source in {"recruiter", "greeting"} and "ats" in names)
+        if not selected or (since is not None and (not stamp or stamp < since)):
+            continue
+        message = error or ""
+        if ok:
+            state = "observed" if fetched else "zero_results"
+        elif "No such file or directory: 'curl'" in message:
+            state = "dependency_missing"
+        elif "robots.txt 받기 실패" in message:
+            state = "transport_error"
+        elif "robots" in message.lower() and ("차단" in message or "Disallow" in message):
+            state = "policy_blocked"
+        else:
+            state = "collector_error"
+        result.append({"source": source, "state": state, "last_run": stamp, "fetched": fetched})
+    for name in names:
+        if name in {"careerlink", "applyin"}:
+            count = con.execute("SELECT COUNT(*) FROM watch_targets WHERE platform=?", (name,)).fetchone()[0]
+            if not count:
+                result = [row for row in result if row["source"] != name]
+                result.append({"source": name, "state": "unconfigured", "targets": 0})
+    return result
+
+
+def inspect_sources(data, names):
+    with contextlib.closing(sqlite3.connect((data / "jobs.db").resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        return {"checked_at": utcnow().isoformat(), "source_observations": source_observations(con, names)}
 
 
 def collect_existing(data, names, detail_limit, detail_source):
@@ -114,7 +149,7 @@ def collect_existing(data, names, detail_limit, detail_source):
         return {"completed": True, "sources": [{key: row[key] for key in ("source", "status", "result", "sec")} for row in sources],
                 "details": detail, "fresh_postings": fresh, "new_postings": new,
                 "total_postings": con.execute("SELECT COUNT(*) FROM postings").fetchone()[0],
-                "source_health_errors": errors}
+                "source_health_errors": errors, "source_observations": source_observations(con, names, started)}
     finally:
         con.close()
 
@@ -164,7 +199,7 @@ def status(data, now=None, max_age_hours=12, expected_sources=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("enable", "run", "status"))
+    parser.add_argument("action", choices=("enable", "run", "status", "inspect"))
     parser.add_argument("--sources", default=os.environ.get("JOBIS_COLLECTOR_SOURCES", "rallit,alio,groups,work24,demoday,ats,careerlink,applyin"))
     parser.add_argument("--detail-limit", type=int, default=600)
     parser.add_argument("--detail-source")
@@ -179,6 +214,8 @@ def main(argv=None):
         result = enable(data)
     elif args.action == "status":
         result = status(data, expected_sources=names)
+    elif args.action == "inspect":
+        result = inspect_sources(data, names)
     else:
         def timeout(_signum, _frame):
             raise TimeoutError("수집 실행 시간 제한")
