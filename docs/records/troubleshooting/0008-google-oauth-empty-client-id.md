@@ -37,7 +37,7 @@
 - 정상 client ID 반환, 빈 값 거부, 잘못된 형식 거부, 파일 누락 거부를 자동 검사한다.
 - 설정이 잘못되면 빈 Google 로그인 UI를 배포하지 않고 CI를 실패시킨다.
 - `docs/cicd/setup.md`와 `docs/cicd/verification.md`에 단일 환경 값의 API·웹 전달 방식과 미검증 범위를 기록했다.
-- Bash 구문 검사와 새 설정 검증은 통과했다. 전체 모의 배포 시험은 로컬 Git Bash에 `flock`이 없어 Jenkins Linux에서 다시 수행한다.
+- Bash 구문 검사와 새 설정 검증은 통과했다. 전체 모의 배포 시험은 로컬 Git Bash에 `flock`이 없어 기본 실행이 중단됐고, 시험용 대체 후에는 Windows의 심볼릭 링크 해석 차이로 `current` 링크 확인에서 중단됐다. Jenkins Linux에서 다시 수행한다.
 
 ## 배운 점
 
