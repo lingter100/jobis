@@ -99,6 +99,7 @@ API 환경 파일은 `/etc/jobis/dev.env`, `/etc/jobis/prod.env`, AI 설정은 `
 | `AUTH_CSRF_COOKIE_NAME`                     | Compose에서 `XSRF_dev_TOKEN` / `XSRF_prod_TOKEN`                        |
 | `AUTH_COOKIE_SECURE`                        | 두 HTTPS 환경 모두 `true`                                               |
 | `AUTH_ALLOWED_ORIGINS`, `AI_CORS_ORIGINS`   | 해당 환경의 scheme·host·port가 일치하는 origin                          |
+| `GOOGLE_OAUTH_CLIENT_ID`                    | Google 웹 OAuth client ID. API 검증과 정적 웹 빌드에 같은 값 사용        |
 | `NEXT_PUBLIC_API_BASE_URL` 등 공개 API 주소 | 해당 환경 주소를 **웹 빌드 시점**에 입력                                |
 | 공고 SQLite·이미지·캐시                     | 환경별 영속 경로, 배포 때 교체되는 이미지 밖에 저장                     |
 | `FORWARDED_ALLOW_IPS`                       | 외부에 직접 노출하지 않는 AI 컨테이너에서 `*`, 프록시의 HTTPS 헤더 반영 |

@@ -123,6 +123,8 @@ CPU 구현은 [`services/ai/app/ai/`](../../services/ai/app/ai/README.md)의 `ad
 
 129번의 [인계 계약](ai-handoff.md)은 실제로 받을 코드·입력·출력·버전·실행 기록과 CPU 파일 검수 절차를 정한다. 별도 신뢰 요청 목록과 일괄 대조하고 재전송/상충/미도착 결과를 기록하지만 HTTP 인증·DB 저장·영구 중복 억제 구현은 아니다. 관련 결정은 [ADR-0039](../adr/0039-v3-handoff-preflight.md)다.
 
+118번의 [평가 소비 계약](ai-acceptance.md)은 외부 채점표를 CPU로 집계해 추출 절대 기준과 대조한다. 모델 비교 실행기·채점기·채택 승인기가 아니며 제안 정책과 독립 사람 근거 없는 평가를 서비스 채택으로 승격하지 않는다. [ADR-0040](../adr/0040-service-quality-acceptance.md)을 따른다.
+
 신뢰한 호출자가 현재 요청 상태/원문 snapshot/지정 artifact를 전달하고 별도 실행 기록 receipt의 request·원문·raw/label·모델/코드/프롬프트/스키마/설정 해시를 대조한다. 없는 실행 정보를 사후 생성해 승인하지 않는다. receipt는 호출자 인증이나 암호 서명이 아니며 실제 producer와의 인계 규격은 합의 대기다. 이번에 읽은 서버 v3 기록만으로는 정상 후보에 필요한 provenance가 부족하다.
 
 검증 결과는 `ok/needs_review/failed/cancelled` 중 하나다. `candidate_valid=true`는 구조·원문 구간·현재 입력과 실행 버전 검사 통과이며, 인용의 의미 정확도를 판정하지 않는다. `publication_allowed=false`, `draft_ready=false`는 항상 유지한다. 문제가 있는 결과의 payload는 null, 원본·검수용 변환 후보는 비공개 audit로 분리한다. 취소/크기 초과는 복제 전 중단하므로 호출자가 원출력을 보존해야 한다.

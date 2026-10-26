@@ -16,7 +16,7 @@ from .intake_contract import (
     text_sha256,
 )
 from .text_grounding import validate_evidence
-from .v3_payload import InvalidOutput, iter_facts, parse_raw_json, require_object, validate_label
+from .v3_payload import InvalidOutput, iter_facts, parse_raw_json, validate_label, validate_sampling
 from .v3_projection import project_fields
 
 ADAPTER_VERSION = "posting-intake.v1"
@@ -99,15 +99,7 @@ def adapt_v3(record: dict, request: dict, receipt: dict | None = None, *, now: d
             return result
         if not isinstance(record.get("raw"), str):
             raise InvalidOutput("record.raw")
-        sampling = record.get("sampling")
-        require_object(sampling, ("temperature", "max_tokens"), "record.sampling")
-        if (
-            type(sampling["temperature"]) not in (int, float)
-            or not 0 <= sampling["temperature"] <= 2
-            or type(sampling["max_tokens"]) is not int
-            or sampling["max_tokens"] <= 0
-        ):
-            raise InvalidOutput("record.sampling")
+        validate_sampling(record.get("sampling"))
         raw = parse_raw_json(record["raw"])
         label = record.get("label")
         validate_label(raw, raw=True)

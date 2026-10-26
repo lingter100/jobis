@@ -1,12 +1,12 @@
 # 데이터베이스 설계
 
-**중앙 MySQL이 계정·개인 자료·지원 상태 원본과 실행 원장을 보관한다. 자동 지원은 EC2의 자동 지원 실행기(runner)가 실행하며 PC에 실행 기록을 두지 않는다([ADR-0010](../adr/0010-web-first-server-auto-apply.md), [ADR-0011](../adr/0011-runner-service.md)).** [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [자체 인증 ADR-0014](../adr/0014-local-email-password-authentication.md), [요구사항 v0.8](../requirements.md), [시스템 설계](../system-design.md)가 기준이다.
+**중앙 MySQL이 계정·개인 자료·지원 상태 원본과 실행 원장을 보관한다. 자동 지원은 EC2의 자동 지원 실행기(runner)가 실행하며 PC에 실행 기록을 두지 않는다([ADR-0010](../adr/0010-web-first-server-auto-apply.md), [ADR-0011](../adr/0011-runner-service.md)).** [ADR-0007](../adr/0007-central-storage-and-pc-execution.md), [자체 인증 ADR-0014](../adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](../adr/0047-google-oidc-login.md), [요구사항 v0.8](../requirements.md), [시스템 설계](../system-design.md)가 기준이다.
 
 ## 문서와 적용 순서
 
 | 순서 | SQL / ERD | 내용 |
 | --- | --- | --- |
-| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 33개 실제 정의 테이블. 계정·자격증명·공고·수집·문의·자동 지원 운영(지원 사이트·runner)·관리자(감사 로그·FAQ) 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
+| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 34개 실제 정의 테이블. 계정·자격증명·외부 인증 식별자·공고·수집·문의·자동 지원 운영(지원 사이트·runner)·관리자(감사 로그·FAQ) 및 후속 영역. 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
 | 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 26개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
 | 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 10개. 실행(대기열·실행권)·입력 항목·전체 payload·승인·제출·파일 사본·이벤트·자동 지원 동의·사이트 세션 메타데이터·차단 기록. runner는 API를 통해서만 접근 |
 | 정책 | [자료 수명과 보안](security-and-lifecycle.md) / [실행 프로토콜](execution-protocol.md) | 소유권·파일 삭제·전체 백업·운영 복구·기기/승인/중복 처리 |
@@ -26,11 +26,11 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 
 ## 검증
 
-2026-10-23 현재 DDL 69개 테이블·102개 FK와 회귀 SQL을 전용 로컬 MySQL 8.0.46에서 다시 실행해 `PASS`를 확인했다. 경험 API의 V1·V2 마이그레이션과 실제 브라우저 저장도 별도 확인했다. [경험 저장 검증](../experience-storage.md), [결과·파일 해시](tests/results/20261023-mysql-8.0.46-experience.json)를 참고한다. 다음 문단은 이전 검증 이력이다.
+2026-10-23 당시 DDL 69개 테이블·102개 FK와 회귀 SQL을 전용 로컬 MySQL 8.0.46에서 다시 실행해 `PASS`를 확인했다. 경험 API의 V1·V2 마이그레이션과 실제 브라우저 저장도 별도 확인했다. [경험 저장 검증](../experience-storage.md), [결과·파일 해시](tests/results/20261023-mysql-8.0.46-experience.json)를 참고한다. 다음 문단은 이전 검증 이력이다.
 
 `python scripts/check-database-design.py`는 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
 
-2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. 2026-10-21 서버 실행 기준 개정(S15P31B103-64: PC journal·기기 테이블 제거, 대기열·사이트 세션·관리자 테이블 추가, 삭제 기능 테이블 제거) 후 MySQL 8.0.46(STRICT_TRANS_TABLES)에서 68개 테이블·101개 FK와 회귀 SQL `PASS`를 다시 확인했다. 자체 인증의 `member_credential`을 추가한 현재 DDL은 69개 테이블·102개 FK이며 구조 검사 대상이고, MySQL 네이티브 회귀는 다시 실행해야 한다. [검증 절차·결과](tests/README.md)를 따른다. API/runner 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
+2026-10-20 Docker 복구 후 MySQL 8.0.46에서 DDL 70개 테이블·109개 FK와 회귀 SQL을 실제 적용해 통과했다. 2026-10-21 서버 실행 기준 개정(S15P31B103-64: PC journal·기기 테이블 제거, 대기열·사이트 세션·관리자 테이블 추가, 삭제 기능 테이블 제거) 후 MySQL 8.0.46(STRICT_TRANS_TABLES)에서 68개 테이블·101개 FK와 회귀 SQL `PASS`를 다시 확인했다. 자체 인증과 Google 외부 식별자를 추가한 현재 DDL은 70개 테이블·103개 FK이며 구조 검사 대상이고, MySQL 네이티브 회귀는 다시 실행해야 한다. [검증 절차·결과](tests/README.md)를 따른다. API/runner 구현 후의 두 연결 승인 경쟁·실제 제출·보안·복구 통합 시험은 별도이며, 이번 설계 검증과 구분한다.
 
 ## 그림
 

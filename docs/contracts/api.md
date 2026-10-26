@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인이다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인과 Google OIDC 로그인·연결이다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -54,6 +54,55 @@
 - 이메일 또는 비밀번호 오류는 모두 `401 INVALID_CREDENTIALS`로 통일한다.
 - 연속 실패 5회 이후 잠금 기간에는 `423 ACCOUNT_TEMPORARILY_LOCKED`를 반환한다.
 - 정지·탈퇴 계정은 `403 ACCOUNT_UNAVAILABLE`을 반환한다.
+
+### `POST /auth/google`
+
+Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증하고 Jobis 세션을 발급한다.
+
+```json
+{
+  "credential": "google-id-token",
+  "signup": true,
+  "nickname": "잡이스사용자",
+  "termsAgreed": true,
+  "privacyAgreed": true
+}
+```
+
+- 이미 연결된 Google `sub`이면 `signup`과 가입 필드는 무시하고 기존 회원으로 로그인한다.
+- 처음 보는 Google `sub`는 `signup: true`, 2~30자 닉네임, 두 필수 동의가 있어야 회원을 생성한다. Google 전용 회원에는 비밀번호 자격증명을 만들지 않는다.
+- 처음 보는 `sub`로 로그인만 요청하면 `409 GOOGLE_SIGNUP_REQUIRED`다.
+- 같은 이메일의 기존 자체 회원이 있으면 자동 병합하지 않고 `409 GOOGLE_ACCOUNT_LINK_REQUIRED`다. 자체 로그인 후 `/auth/google/link`를 사용한다.
+- 토큰의 서명·만료·발급자·대상 client ID·`sub`·검증 이메일을 확인하지 못하면 `401 INVALID_GOOGLE_ID_TOKEN`이다.
+
+### `POST /auth/google/link`
+
+유효한 Jobis 세션이 필요하다.
+
+```json
+{
+  "credential": "google-id-token",
+  "password": "current-password"
+}
+```
+
+현재 비밀번호로 재인증한 회원과 검증된 Google `sub`를 명시적으로 연결한다. 비밀번호가 틀리면 자체 로그인과 같은 실패·잠금 정책을 적용한다. 다른 회원에 연결된 Google 계정은 `409 GOOGLE_IDENTITY_ALREADY_LINKED`, 현재 회원에 이미 다른 Google 계정이 연결되어 있으면 `409 GOOGLE_IDENTITY_REPLACEMENT_NOT_ALLOWED`다.
+
+```json
+{
+  "googleConnected": true
+}
+```
+
+### `GET /auth/connections`
+
+유효한 Jobis 세션이 필요하다. 현재 회원의 외부 로그인 연결 상태를 반환한다.
+
+```json
+{
+  "googleConnected": true
+}
+```
 
 ### `GET /auth/me`
 

@@ -1,6 +1,7 @@
 """생산자 v3 결과의 소비 필드·상태·JSON 형식 검사. 생성 스키마는 정의하지 않는다."""
 
 import json
+import math
 
 STATES = {"known", "not_stated", "unknown", "conflicting", "not_applicable"}
 CAREER = {"신입", "경력", "신입·경력", "무관"}
@@ -16,6 +17,32 @@ class InvalidOutput(ValueError):
 def require_object(value, keys, path):
     if not isinstance(value, dict) or set(value) != set(keys):
         raise InvalidOutput(path)
+
+
+def validate_sampling(value):
+    """확인된 v3 실행 설정만 허용하고 원형은 바꾸지 않는다."""
+    required = {"temperature", "max_tokens"}
+    optional = {"repetition_penalty", "top_p", "banned_whitespace_tokens"}
+    if not isinstance(value, dict) or not required <= value.keys() or value.keys() - required - optional:
+        raise InvalidOutput("record.sampling")
+    bounds = {"temperature": (0, 2, True), "repetition_penalty": (0, None, False), "top_p": (0, 1, False)}
+    for key, (low, high, inclusive) in bounds.items():
+        if key not in value:
+            continue
+        number = value[key]
+        if (
+            type(number) not in (int, float)
+            or not math.isfinite(number)
+            or (number < low if inclusive else number <= low)
+            or (high is not None and number > high)
+        ):
+            raise InvalidOutput("record.sampling." + key)
+    if type(value["max_tokens"]) is not int or value["max_tokens"] <= 0:
+        raise InvalidOutput("record.sampling.max_tokens")
+    if "banned_whitespace_tokens" in value:
+        count = value["banned_whitespace_tokens"]
+        if type(count) is not int or not 0 <= count <= 1024:
+            raise InvalidOutput("record.sampling.banned_whitespace_tokens")
 
 
 def _text(value):
