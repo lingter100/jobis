@@ -48,3 +48,4 @@
 | [EXP-0024](experiments/0024-posting-extract-ocr-image.md) | 공고 분석 이미지 공고 OCR 병행 비교 | ai | 완료 |
 | [EXP-0025](experiments/0025-posting-extract-tile-upscale.md) | 공고 분석 이미지 타일 2배 확대 비교 | ai | 완료 |
 | [EXP-0026](experiments/0026-posting-extract-guide-teacher.md) | 공고 분석 지침 맞춘 교사 라벨 재생성 | ai | 계획 |
+| [EXP-0027](experiments/0027-posting-extract-train-gold.md) | 공고 분석 학습용 검수 정답 추가 | ai | 계획 |
