@@ -55,6 +55,17 @@ public final class CommunityViews {
   public record FeedPage(
       List<PostSummary> items, int page, int size, boolean hasNext, boolean limited) {}
 
+  /**
+   * 사용자별 작성 글. 회원 정보는 ID와 가명만 담는다. 조회자가 차단한 회원이면 blocked = true이고 글 목록은 비운다.
+   */
+  public record MemberPosts(
+      Author member,
+      List<PostSummary> items,
+      int page,
+      int size,
+      boolean hasNext,
+      boolean blocked) {}
+
   public record PopularPost(
       Long id,
       PostType type,

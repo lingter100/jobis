@@ -1,9 +1,16 @@
 package com.jobis.api.community.service;
 
+import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.community.domain.CommunityMemberBlockId;
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.exception.CommunityException;
+import com.jobis.api.community.repository.CommunityMemberBlockRepository;
 import com.jobis.api.community.repository.CommunityPostLikeRepository;
 import com.jobis.api.community.repository.CommunityPostRepository;
+import com.jobis.api.community.service.CommunityViews.Author;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
+import com.jobis.api.community.service.CommunityViews.MemberPosts;
 import com.jobis.api.community.service.CommunityViews.PopularPost;
 import com.jobis.api.community.service.CommunityViews.PopularPosts;
 import com.jobis.api.community.service.CommunityViews.PostSummary;
@@ -33,14 +40,20 @@ public class CommunityFeedService {
 
   private final CommunityPostRepository postRepository;
   private final CommunityPostLikeRepository likeRepository;
+  private final CommunityMemberBlockRepository blockRepository;
+  private final MemberRepository memberRepository;
   private final Clock clock;
 
   public CommunityFeedService(
       CommunityPostRepository postRepository,
       CommunityPostLikeRepository likeRepository,
+      CommunityMemberBlockRepository blockRepository,
+      MemberRepository memberRepository,
       Clock clock) {
     this.postRepository = postRepository;
     this.likeRepository = likeRepository;
+    this.blockRepository = blockRepository;
+    this.memberRepository = memberRepository;
     this.clock = clock;
   }
 
@@ -60,6 +73,33 @@ public class CommunityFeedService {
         slice.getSize(),
         !limited && slice.hasNext(),
         limited);
+  }
+
+  /** 사용자별 작성 글(최신순). 없는·탈퇴한 회원은 404, 조회자가 차단한 회원이면 목록을 비우고 blocked로 알린다. */
+  public MemberPosts getMemberPosts(Long viewerId, Long memberId, int page, int size) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .filter(found -> found.getDeletedAt() == null)
+            .orElseThrow(CommunityException::memberNotFound);
+    Author author = new Author(member.getId(), member.getNickname());
+    int pageSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
+    if (blockRepository.existsById(new CommunityMemberBlockId(viewerId, memberId))) {
+      return new MemberPosts(author, List.of(), 0, pageSize, false, true);
+    }
+
+    Slice<CommunityPost> slice =
+        postRepository.findByAuthor(memberId, PageRequest.of(Math.max(page, 0), pageSize));
+    Set<Long> liked = likedPostIds(viewerId, slice.getContent());
+    return new MemberPosts(
+        author,
+        slice.getContent().stream()
+            .map(post -> PostSummary.of(post, liked.contains(post.getId())))
+            .toList(),
+        slice.getNumber(),
+        slice.getSize(),
+        slice.hasNext(),
+        false);
   }
 
   /** 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다. */

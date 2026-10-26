@@ -39,6 +39,13 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
           + " where p.id = :id and p.hiddenAt is null")
   Optional<CommunityPost> findVisibleById(@Param("id") Long id);
 
+  /** 한 회원이 쓴 글, 최신순. 숨긴 글은 뺀다. */
+  @Query(
+      "select p from CommunityPost p join fetch p.author"
+          + " where p.author.id = :memberId and p.hiddenAt is null"
+          + " order by p.createdAt desc, p.id desc")
+  Slice<CommunityPost> findByAuthor(@Param("memberId") Long memberId, Pageable pageable);
+
   /** 숨긴 글과 조회자가 차단한 회원의 글은 "보이지 않는 글"로 본다(요구사항 5.14.1절). */
   @Query(
       "select p from CommunityPost p join fetch p.author where p.id = :id and "
