@@ -1,0 +1,33 @@
+# 개발 환경에만 추가하는 개인 세션 실행기. 외부 포트와 DB 비밀을 제공하지 않는다.
+services:
+  runner:
+    image: ${RUNNER_IMAGE:?실행기 이미지 ID가 필요합니다}
+    restart: unless-stopped
+    init: true
+    user: "10002:10002"
+    env_file:
+      - path: ${APP_RUNNER_ENV_FILE:?실행기 전용 비밀 파일이 필요합니다}
+        format: raw
+    volumes:
+      - runner-state:/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=536870912
+    shm_size: 512m
+    mem_limit: 1536m
+    cpus: 1.0
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./runner-seccomp.json
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+  api:
+    depends_on:
+      runner:
+        condition: service_healthy
+volumes:
+  runner-state:
