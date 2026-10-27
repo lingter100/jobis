@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.8](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.10](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -18,8 +18,8 @@ erDiagram
         VARCHAR status "ACTIVE | SUSPENDED | WITHDRAWN"
         DATETIME suspended_at
         VARCHAR suspend_reason
-        DATETIME terms_agreed_at
-        DATETIME privacy_agreed_at
+        DATETIME terms_agreed_at "ADMIN은 NULL"
+        DATETIME privacy_agreed_at "ADMIN은 NULL"
         DATETIME deleted_at "탈퇴"
     }
     app_member ||--o| member_credential : "비밀번호 자격증명"
@@ -29,6 +29,7 @@ erDiagram
         INT failed_login_attempts
         DATETIME locked_until
         DATETIME password_changed_at
+        BOOLEAN password_change_required "발급 관리자 초기 비밀번호"
     }
     app_member ||--o{ member_oauth_identity : "외부 인증 연결"
     member_oauth_identity {
@@ -56,7 +57,8 @@ erDiagram
 - 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
 - 전화번호·광고 수신 동의는 받지 않는다.
-- 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
+- 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
+- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0060](../adr/0060-admin-account-and-area.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
 
 ## ① 기업·공고
@@ -237,7 +239,6 @@ erDiagram
 erDiagram
     app_member ||--o{ inquiry : "문의"
     app_member |o--o{ inquiry : "답변(운영자)"
-    job_posting |o--o{ inquiry : "오류 신고"
     inquiry ||--o{ inquiry_attachment : "첨부"
     app_member ||--o{ ai_usage : "이용량"
 
@@ -245,20 +246,22 @@ erDiagram
         BIGINT id PK
         VARCHAR inquiry_no UK "INQ-YYYYMMDD-NNNN"
         BIGINT member_id FK
+        CHAR client_request_id "회원별 UK, 재전송 방지"
         VARCHAR inquiry_type
         TEXT content
         VARCHAR reply_email
-        BIGINT job_posting_id FK "오류 신고"
+        VARCHAR posting_id "오류 신고, FK 없음"
+        VARCHAR posting_url "오류 신고"
         VARCHAR status "RECEIVED | IN_PROGRESS | ANSWERED | CLOSED"
         TEXT answer
         BIGINT answered_by FK
-        DATETIME closed_at "보관 기준"
+        DATETIME closed_at "보관 기준, 답변 완료 또는 CLOSED 시각"
         DATETIME privacy_agreed_at
     }
     inquiry_attachment {
         BIGINT id PK
         BIGINT inquiry_id FK
-        VARCHAR file_path
+        MEDIUMBLOB content "중앙 DB 저장"
         VARCHAR content_type "이미지만"
         INT size_bytes "5MiB 이하"
     }
@@ -274,8 +277,10 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 문의 대상 | 회원만 문의한다. 답변은 앱 안에서 조회한다 |
-| 첨부 | 이미지만, 문의당 최대 3개, 각 5MiB 이하. 파일은 서버 디스크에 두고 경로만 저장한다 (논의 필요) |
-| 보관 | 종료 후 30일이 지나면 첨부 파일과 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
+| 중복 접수 | 웹이 문의 창을 열 때 만든 요청 ID를 `(member_id, client_request_id)` 고유 제약으로 검사한다. 같은 요청을 다시 보내면 처음 접수번호를 돌려준다 |
+| 공고 오류 신고 | 중앙 공고 표가 없어 공개 공고 API의 문자열 ID와 상세 주소를 FK 없이 저장한다 ([ADR-0060](../adr/0060-admin-account-and-area.md)) |
+| 첨부 | 이미지만, 문의당 최대 3개, 각 5MiB 이하. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0060](../adr/0060-admin-account-and-area.md)) |
+| 종료·보관 | 답변 완료 시 `closed_at = answered_at`, 답변 없이 종료(`CLOSED`)하면 그 처리 시각을 기록한다. 종료 후 30일이 지나면 첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
 
 ## ④ 후속: 페르소나·커뮤니티
@@ -344,7 +349,9 @@ erDiagram
         VARCHAR target_type "POST | COMMENT | MEMBER"
         BIGINT target_id "FK 없음"
         BIGINT reporter_id FK
-        VARCHAR status
+        VARCHAR status "RECEIVED | RESOLVED | REJECTED"
+        BIGINT handled_by FK
+        DATETIME handled_at
     }
 ```
 
@@ -356,9 +363,9 @@ erDiagram
 | 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다 |
 | 좋아요 | 1인 1회. `(post_id, member_id)` PK로 중복을 막고 취소하면 행을 삭제한다 |
 | 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
-| 수정·삭제 | 사용자는 글·댓글을 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)로 숨길 때만 쓰고 숨긴 글·댓글은 조회에서 제외한다 |
+| 수정·삭제 | 사용자는 글·댓글을 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)로 숨길 때만 쓰고 숨긴 글·댓글은 조회에서 제외한다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |
 | 차단 | 단방향. 차단한 회원에게만 상대의 글·댓글을 목록·상세·사용자별 목록에서 숨긴다. 자기 자신은 차단할 수 없다 (CHECK 제약) |
-| 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회한다 |
+| 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회하고, 같은 대상의 접수 신고를 묶어 한 번에 처리한다. 처리 사유는 감사 로그(`REPORT_HIDE`·`REPORT_RESTORE`·`REPORT_REJECT`)에 남긴다 |
 | 제외 | 대댓글·팔로우는 설계하지 않는다 |
 
 ## ④ 후속: 기업 통계·전공별 추천
@@ -512,7 +519,7 @@ erDiagram
     admin_audit_log {
         BIGINT id PK
         BIGINT actor_member_id FK
-        VARCHAR action "ROLE_GRANT, MEMBER_SUSPEND, RUN_FORCE_STOP 등"
+        VARCHAR action "ADMIN_ACCOUNT_CREATE, MEMBER_SUSPEND, RUN_FORCE_STOP 등"
         VARCHAR target_type
         VARCHAR target_id "FK 없음"
         VARCHAR reason

@@ -56,6 +56,18 @@ Google 흐름은 Google Identity Services가 반환한 ID 토큰을 웹이 CSRF 
 
 Jobis 세션은 자동 지원 대상 사이트의 로그인 세션과 완전히 별개다. Jobis 비밀번호와 세션을 채용 사이트 실행기나 AI 서비스에 전달하지 않는다.
 
+## 관리자 계정과 로그인
+
+[ADR-0060](adr/0060-admin-account-and-area.md)에 따라 관리자 계정은 일반 회원과 분리한다. 아래는 확정한 규칙이며 구현은 관리자·고객지원 에픽(S15P31B103-181)에서 진행한다.
+
+- 관리자 계정은 기존 관리자가 관리자 화면에서 발급한다. 일반 회원을 관리자로 승격하지 않는다.
+- 발급할 때 서버가 초기 비밀번호를 만들어 발급한 관리자 화면에 한 번만 보여 준다. `member_credential.password_change_required`가 `TRUE`인 동안에는 비밀번호 변경 외의 API를 거부하고, 첫 로그인 때 비밀번호를 바꾸게 한다.
+- 관리자는 별도 화면 `/admin/login`과 관리자 로그인 API로 로그인한다. 관리자 로그인은 ADMIN 계정만 받고, 일반 로그인과 Google 로그인·연결은 ADMIN 계정을 거부한다. 세션 쿠키·CSRF·잠금 규칙은 일반 로그인과 같다.
+- 관리자 API(`/api/v1/admin/**`)는 서버에서 매 요청 ADMIN 역할을 검사한다. 관리자 화면을 숨기는 것만으로 권한을 대신하지 않는다.
+- 권한 회수는 해당 관리자 계정의 이용 중지로 한다. 관리자는 자기 계정을 중지할 수 없다.
+- 첫 관리자는 관리자가 한 명도 없을 때만 API 시작 시 환경변수의 이메일·초기 비밀번호로 만든다. 값은 비밀 정보로 다루고 저장소에 커밋하지 않는다. 첫 로그인 비밀번호 변경 규칙도 같다.
+- 관리자 계정 발급·이용 중지·첫 관리자 생성은 감사 로그(`ADMIN_ACCOUNT_CREATE`·`ROLE_REVOKE`·`ADMIN_BOOTSTRAP`)에 남긴다.
+
 ## 설정과 실행
 
 루트 `.env.example`의 MySQL·인증 항목을 개발 환경에 맞게 설정한다. Google Cloud Console에서 웹 애플리케이션 OAuth client ID를 만들고 승인된 JavaScript origin에 실제 웹 origin을 등록한다. 로컬 시험에는 `http://localhost`와 `http://localhost:3000`을 등록한다. 브라우저 콜백으로 ID 토큰을 받으므로 승인된 리디렉션 URI와 client secret은 사용하지 않는다. API의 `GOOGLE_OAUTH_CLIENT_ID`와 웹의 `NEXT_PUBLIC_GOOGLE_CLIENT_ID`에는 같은 값을 넣는다. 웹의 공개 설정은 정적 빌드 때 번들에 고정되므로 값을 바꾼 뒤 웹 개발 서버를 다시 시작하고, 배포 시에도 대상 환경 값으로 새로 빌드해야 한다.
