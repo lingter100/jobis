@@ -139,7 +139,7 @@ export const FOOTER_LINK_GROUPS: FooterLinkGroup[] = [
   {
     title: "잡이스",
     links: [
-      { label: "공지사항", href: ROUTES.comingSoon },
+      { label: "공지사항", href: ROUTES.notices },
       { label: "잡이스 블로그", href: ROUTES.comingSoon },
       { label: "인스타그램", href: ROUTES.comingSoon },
       { label: "유튜브", href: ROUTES.comingSoon },
