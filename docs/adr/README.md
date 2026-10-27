@@ -72,3 +72,4 @@
 | [0056](0056-public-form-providers.md) | 공개 지원 양식 수집의 플랫폼 분기와 확인 범위 유지 | 승인 |
 | [0057](0057-favorites-notifications.md) | 계정별 즐겨찾기와 마감 알림 저장 경계 | 제안 |
 | [0058](0058-optional-peer-approval.md) | MR 팀원 승인 의무 폐지 | 승인 |
+| [0059](0059-lg-local-question-preview.md) | LG 분야별 PC 문항 조회와 비공개 저장 | 승인 |
