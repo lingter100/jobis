@@ -68,3 +68,4 @@
 | [0052](0052-automatic-form-check.md) | 요청 기반 실제 지원 양식 자동 확인 | 제안 |
 | [0053](0053-authenticated-form-binding.md) | 인증 양식 관찰과 중앙 직무 연결의 신뢰 경계 | 제안 (서버 원격 화면·수동 관찰 기본 흐름은 ADR-0054로 대체) |
 | [0054](0054-web-linked-local-application-runner.md) | 웹 연동 PC 앱의 문항 조회와 지원서 임시 저장 | 승인 |
+| [0055](0055-central-analysis-read.md) | 중앙 MySQL 추출 결과의 읽기 전용 조회 | 승인 |
