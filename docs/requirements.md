@@ -177,10 +177,10 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 
 | 화면 ID | 화면 및 경로 | 주요 구성 | 요구사항 | 현재 상태 |
 | --- | --- | --- | --- | --- |
-| SC-01 | [홈](../apps/web/src/app/(site)/page.tsx) / | 배너, 검색, 바로가기, 추천·테마·Pick, 최근·마감 공고, 직무별 탐색, 취준 미션, 인기 지원, 신입·경력 공고 탐색 | WF-HOME | 표시·일부 화면 동작, 실데이터 미연결 |
-| SC-02 | [채용공고 목록](../apps/web/src/app/(site)/jobs/page.tsx) /jobs | 직무·기업·채용형태 필터, 마감 제외, 목록 | WF-JOB | 모의 데이터 필터·화면 이동 |
+| SC-01 | [홈](../apps/web/src/app/(site)/page.tsx) / | 배너, 검색, 바로가기, 추천·테마·Pick, 최근·마감 공고, 직무별 탐색, 취준 미션, 인기 지원, 신입·경력 공고 탐색 | WF-HOME | 공고 둘러보기와 즐겨찾기는 실제 API 연결 구현. 다른 추천·테마 영역은 기존 예시 자료이며 배포 상태는 EXP-0028 참조 |
+| SC-02 | [채용공고 목록](../apps/web/src/app/(site)/jobs/page.tsx) /jobs | 직무·기업·채용형태 필터, 마감 제외, 목록 | WF-JOB | 실제 수집 공고 필터·상세 이동·중앙 즐겨찾기 연결 구현. 배포 상태는 EXP-0028 참조 |
 | SC-03 | [채용공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 요약, 문항, 상세 요강, 기업 정보, 자동 지원 | WF-JOB, WF-AUTO | develop에서 수집 공고 상세 경로로 통일. 실제 자동 지원 연결은 후속 |
-| SC-04 | [채용달력](../apps/web/src/app/(app)/calendar/page.tsx) /calendar | 월 이동, 필터, 시작·마감 일정, 공고 창(직무별 마감·자소서 쓰기·원문), 즐겨찾기 | WF-CAL | 실제 수집 공고 조회(공고 API) 연결. 즐겨찾기는 브라우저에만 저장, 중앙 저장 미연결 |
+| SC-04 | [채용달력](../apps/web/src/app/(app)/calendar/page.tsx) /calendar | 월 이동, 필터, 시작·마감 일정, 공고 창(직무별 마감·자소서 쓰기·원문), 즐겨찾기 | WF-CAL | 실제 수집 공고 조회 연결. 계정별 중앙 즐겨찾기 연결 구현, 배포 상태는 EXP-0028 참조 |
 | SC-07 | [자소서 목록](../apps/web/src/app/(site)/cover-letters/page.tsx) /cover-letters | 검색·정렬, 스케쥴러, 전형별 상태 | WF-CL | 모의 데이터 검색·정렬, 실제 저장 문서 미연결 |
 | SC-08 | [자소서 편집](../apps/web/src/app/(app)/cover-letters/write/page.tsx) /cover-letters/write | 문항 탭, 질문·답변, 글자 수, 저장·AI 도구 | WF-CL | 공개 문항·브라우저 임시 저장, 중앙 저장·AI·작성 전 지원 폼 탐색 미연결 |
 | SC-09 | [지원서 자동 입력](../apps/web/src/app/(site)/auto-apply/page.tsx) /auto-apply | 공고 선택, 자소서 선택, 내용 확인, 실행 안내 | WF-AUTO | 선택·안내 동작, 실제 자동화 미연결 |
@@ -193,9 +193,9 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-18 | [이력·관심기업 관리](../apps/web/src/app/(site)/account/career/page.tsx) /account/career | 학력·경력·직무·관심 기업 입력 | WF-ACC | 입력 동작, 영구 저장 미연결 |
 | SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq | 카테고리, 질문·답변, 문의 진입 | WF-SUP | 정적 내용·필터·펼치기 동작 |
 | SC-20 | [준비 중](../apps/web/src/app/(site)/coming-soon/page.tsx) /coming-soon | 미제공 기능 안내 | WF-COM, WF-REF | 안내 표시 |
-| SC-21 | [알림 목록 창](../apps/web/src/features/notification/components/NotificationMenu.tsx) | 알림 종류, 메시지, 생성 시각 | WF-NOT | 모의 알림 표시, 목적지 준비 중 |
+| SC-21 | [알림 목록 창](../apps/web/src/features/notification/components/NotificationMenu.tsx) | 알림 종류, 메시지, 생성 시각·읽음·대상 이동 | WF-NOT | 실제 마감 알림 API 연결 구현. 추천·작업 결과 생산자는 후속, 배포 상태는 EXP-0028 참조 |
 | SC-23 | [문의 창](../apps/web/src/features/support/components/InquiryDialog.tsx) | 유형, 내용, 이메일, 첨부, 동의 | WF-SUP | 입력·필수값 검사, 실제 접수 미연결 |
-| SC-24 | [수집 공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 회사·공고명·접수기간, 모집 직무, 공고 원문(HTML·이미지) | WF-JOB, WF-NFR-10 | 실제 수집 공고 조회(공고 API) 연결. 즐겨찾기·자동 지원 버튼 미연결 |
+| SC-24 | [수집 공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 회사·공고명·접수기간, 모집 직무, 공고 원문(HTML·이미지) | WF-JOB, WF-NFR-10 | 실제 수집 공고 조회와 계정별 즐겨찾기 연결 구현. 자동 지원 버튼은 별도 작업 |
 | SC-35 | [회원가입·로그인](../apps/web/src/app/(site)/auth/page.tsx) /auth | 이메일·비밀번호 가입/로그인, Google 로그인 후 최초 가입 정보·필수 동의, 기존 계정 연결, 오류 안내 | WF-COM-02, WF-ACC-01, WF-APP-03 | 실제 Spring API·MySQL 세션 연결. 이메일 자동 병합 금지. 이메일 확인·비밀번호 재설정·Google 연결 해제 미구현 |
 | SC-36 | [경험 등록·관리](../apps/web/src/app/(app)/cover-letters/new/page.tsx) /cover-letters/new | 제목·본문·기간·역할·행동·결과·기술, 본인 경험 목록 | WF-DATA-02 | 인증된 Spring API·MySQL 등록·조회·수정·소프트 삭제 연결. 자소서 연결·AI 활용은 후속 |
 
@@ -218,7 +218,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 신규 공고 상세 | 수집 공고는 고정 [상세 경로](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id=에서 조회. 기존 /jobs/[jobId] 모의 경로는 develop에서 제거 | 목록·홈의 상세 진입도 /jobs/view/?id=로 통일. WF-NFR-10 |
 | 홈 검색·직무 탭 | [추천 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 일반 목록으로 이동, [직무 탭](../apps/web/src/features/home/components/JobCategorySection.tsx)은 선택 표시만 변경 | 검색어·필터를 결과에 반영. WF-HOME-02·05 |
 | 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)에 23:59 고정 문구 | 원문 일정과 시간 정밀도 사용. WF-JOB-04 |
-| 즐겨찾기 | [즐겨찾기](../apps/web/src/features/recruit-calendar/starred.ts)는 브라우저 저장소에만 보관 | 로그인 계정의 중앙 저장으로 교체. WF-JOB-06, WF-CAL-05 |
+| 즐겨찾기 | [중앙 즐겨찾기](../apps/web/src/features/favorites/FavoritesProvider.tsx)와 프로필 `/favorites` 진입 구현 | 로그인 계정별 저장·복원, 실패·계정 전환 검증은 [EXP-0028](records/experiments/0028-favorites-notifications-verification.md). WF-JOB-06, WF-CAL-05 |
 | 회원가입·로그인 | 자체 이메일·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 표시까지 연결 | 이메일 확인·비밀번호 재설정·Google 연결 해제·탈퇴·전체 세션 관리·운영 속도 제한 보완. WF-ACC, WF-APP-03 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)는 공고의 공개 문항과 브라우저 localStorage 초안을 사용. 미확인 문항은 직접 입력, AI 버튼은 미연결 | 작성 전 실제 지원 문항 탐색·중앙 저장·저장 이력 자동 선택·AI 초안·이유를 포함한 첨삭 연결. WF-CL·JOB-05 |
 | 경험 직접 입력·저장 | `/cover-letters/new/`에서 제목·본문·선택 정보를 입력하고 인증된 API로 MySQL에 등록·조회·수정·소프트 삭제. 기존 자소서 편집기는 `/cover-letters/write/`로 이동 | 경험의 자소서 선택·연결, 파일 추출, 휴지통 복원·영구 삭제는 후속 연결. WF-DATA-02·03·06·07 전체 완료와 구분 |
