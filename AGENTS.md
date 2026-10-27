@@ -8,7 +8,7 @@
 AI 공고 수집 → 공고 추천 → 자소서 초안 작성·첨삭 → 제출자동화를 연결하는 서비스. 저장 이력은 추천·작성·입력에서 재사용하고, 작성 전 실제 지원 문항을 확인합니다. 네 단계의 연결 기준은 `docs/jobis-workflow-redesign.md`를 따릅니다. 웹을 주 화면으로 유지하고, 사용자 PC 연결 앱이 채용 사이트의 문항 조회·지원서 입력·임시 저장을 실행해 중앙 API를 통해 웹과 연결합니다(ADR-0054).
 현재 기준: `docs/requirements.md` → `docs/system-design.md` · 기술: `docs/tech-stack.md` · 결정 기록: `docs/adr/`
 
-개인 자료·지원 상태·승인 원본은 중앙 MySQL과 비공개 파일 저장소에서 관리합니다. 목표 실행 위치는 사용자 PC이며 사이트 세션은 PC에 보호 보관합니다. 기존 EC2 실행기(`services/runner`)는 전환 검증 전까지 보존합니다. 저장 경계는 ADR-0007, 실행 위치와 전환 순서는 ADR-0054·`docs/local-app-transition.md`를 따릅니다. PC 앱은 아직 구현되지 않았으며 문서 결정을 실행 완료로 보고하지 않습니다. 제공 EC2·별도 제공 DB·SSAFY 공용 GPU를 사용하며 추가 지출은 없습니다. 2026-10-22 GPU Device0 H200 NVL 배정과 기본 환경을 확인했습니다. 팀원이 준비했다고 전달한 Qwen3-VL 8B/32B 환경과 현재 서버 검증을 구분하며, 현재 공고 추출 설계는 `docs/agent-design.md`와 ADR-0031을 따릅니다. GPU 배정과 별개로 AI 계약·평가 자료를 먼저 준비합니다. 상용 AI API·사용자 AI 구독 연결을 구현하지 않습니다.
+개인 자료·지원 상태·승인 원본은 중앙 MySQL과 비공개 파일 저장소에서 관리합니다. 목표 실행 위치는 사용자 PC이며 사이트 세션은 PC에 보호 보관합니다. 기존 EC2 실행기(`services/runner`)는 전환 검증 전까지 보존합니다. 저장 경계는 ADR-0007, 실행 위치와 전환 순서는 ADR-0054·`docs/local-app-transition.md`를 따릅니다. PC 앱은 173에서 Windows 개발용 연결·세션 보호·백그라운드 문항 수집을 구현했습니다(ADR-0062·0064, EXP-0031). 승인 자료의 자동 입력·임시 저장은 174 후속이며 구현 완료로 보고하지 않습니다. 제공 EC2·별도 제공 DB·SSAFY 공용 GPU를 사용하며 추가 지출은 없습니다. 2026-10-22 GPU Device0 H200 NVL 배정과 기본 환경을 확인했습니다. 팀원이 준비했다고 전달한 Qwen3-VL 8B/32B 환경과 현재 서버 검증을 구분하며, 현재 공고 추출 설계는 `docs/agent-design.md`와 ADR-0031을 따릅니다. GPU 배정과 별개로 AI 계약·평가 자료를 먼저 준비합니다. 상용 AI API·사용자 AI 구독 연결을 구현하지 않습니다.
 
 2026-10-22 후속 요청으로 사용자가 고정 pilot 30건의 Codex 원문 검수와 Device0에서의 8B·32B 순차 추론 비교를 명시 승인했습니다. agent 검수는 독립 사람 gold가 아닙니다. 기준·실패 시도·실측은 ADR-0034와 `docs/collection/2026-10-22-pilot-benchmark.md`에 기록합니다.
 
@@ -47,7 +47,7 @@ AI 공고 수집 → 공고 추천 → 자소서 초안 작성·첨삭 → 제�
 | 경로 | 내용 | 커밋 scope |
 | --- | --- | --- |
 | `apps/web` | 웹·데스크톱 공통 화면 | `web` |
-| `apps/desktop` | 웹 연동 PC 연결 앱 (ADR-0054, 구현 예정) | `desktop` |
+| `apps/desktop` | 웹 연동 PC 연결 앱 (ADR-0054·0062·0064) | `desktop` |
 | `services/api` | 비즈니스 API | `api` |
 | `services/ai` | AI 처리, 공고 수집 | `ai` |
 | `services/runner` | 기존 서버 실행기·재사용할 사이트 자동화 (PC 전환 ADR-0054) | `runner` |
