@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -54,6 +54,7 @@
 - 이메일 또는 비밀번호 오류는 모두 `401 INVALID_CREDENTIALS`로 통일한다.
 - 연속 실패 5회 이후 잠금 기간에는 `423 ACCOUNT_TEMPORARILY_LOCKED`를 반환한다.
 - 정지·탈퇴 계정은 `403 ACCOUNT_UNAVAILABLE`을 반환한다.
+- 관리자 계정은 비밀번호가 맞아도 `403 ADMIN_LOGIN_REQUIRED`다. 관리자는 `POST /admin/auth/login`을 쓴다.
 
 ### `POST /auth/google`
 
@@ -74,6 +75,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 - 처음 보는 `sub`로 로그인만 요청하면 `409 GOOGLE_SIGNUP_REQUIRED`다.
 - 같은 이메일의 기존 자체 회원이 있으면 자동 병합하지 않고 `409 GOOGLE_ACCOUNT_LINK_REQUIRED`다. 자체 로그인 후 `/auth/google/link`를 사용한다.
 - 토큰의 서명·만료·발급자·대상 client ID·`sub`·검증 이메일을 확인하지 못하면 `401 INVALID_GOOGLE_ID_TOKEN`이다.
+- 관리자 계정에 연결된 `sub`면 `403 ADMIN_LOGIN_REQUIRED`다.
 
 ### `POST /auth/google/link`
 
@@ -86,7 +88,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 }
 ```
 
-현재 비밀번호로 재인증한 회원과 검증된 Google `sub`를 명시적으로 연결한다. 비밀번호가 틀리면 자체 로그인과 같은 실패·잠금 정책을 적용한다. 다른 회원에 연결된 Google 계정은 `409 GOOGLE_IDENTITY_ALREADY_LINKED`, 현재 회원에 이미 다른 Google 계정이 연결되어 있으면 `409 GOOGLE_IDENTITY_REPLACEMENT_NOT_ALLOWED`다.
+현재 비밀번호로 재인증한 회원과 검증된 Google `sub`를 명시적으로 연결한다. 비밀번호가 틀리면 자체 로그인과 같은 실패·잠금 정책을 적용한다. 다른 회원에 연결된 Google 계정은 `409 GOOGLE_IDENTITY_ALREADY_LINKED`, 현재 회원에 이미 다른 Google 계정이 연결되어 있으면 `409 GOOGLE_IDENTITY_REPLACEMENT_NOT_ALLOWED`다. 관리자 계정은 `403 GOOGLE_LINK_NOT_ALLOWED`다.
 
 ```json
 {
@@ -113,15 +115,95 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
   "id": 1,
   "email": "user@example.com",
   "nickname": "잡이스사용자",
-  "role": "USER"
+  "role": "USER",
+  "passwordChangeRequired": false
 }
 ```
 
-세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다.
+세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다. `passwordChangeRequired`는 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았을 때만 `true`다. 가입·로그인 응답도 같은 형식이다.
 
 ### `POST /auth/logout`
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
+
+## 관리자 API
+
+[ADR-0060](../adr/0060-admin-account-and-area.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
+
+초기 비밀번호를 바꾸기 전(`passwordChangeRequired = true`)에는 `GET /auth/csrf`, `GET /auth/me`, `POST /auth/logout`, `POST /admin/auth/password`만 허용하고 나머지는 `403 PASSWORD_CHANGE_REQUIRED`다.
+
+### `POST /admin/auth/login`
+
+요청·잠금·실패 응답은 `POST /auth/login`과 같고 관리자 계정만 세션을 받는다. 일반 회원 계정은 비밀번호가 맞아도 `403 ADMIN_ACCOUNT_REQUIRED`다. 응답은 회원 응답이며 `passwordChangeRequired`로 비밀번호 변경 화면 이동 여부를 판단한다.
+
+### `POST /admin/auth/password`
+
+```json
+{
+  "currentPassword": "initial-password1!",
+  "newPassword": "changed-password2@"
+}
+```
+
+- 성공: 본문 없는 `204 No Content`. 변경 필요 표시가 풀리고 현재 세션을 그대로 쓴다.
+- 현재 비밀번호 오류는 `401 INVALID_CREDENTIALS`이며 로그인과 같은 실패 횟수·잠금을 적용한다.
+- 새 비밀번호가 규칙에 맞지 않으면 `400 WEAK_PASSWORD`, 현재와 같으면 `400 PASSWORD_REUSED`다.
+
+### `GET /admin/accounts`
+
+관리자 계정 목록을 ID 오름차순으로 반환한다. 비밀번호·세션 정보는 없다.
+
+```json
+[
+  {
+    "id": 1,
+    "email": "jobis_admin@jobis.ssafy",
+    "nickname": "jobis_admin",
+    "status": "ACTIVE",
+    "createdAt": "2026-10-27T05:00:00Z"
+  }
+]
+```
+
+### `POST /admin/accounts`
+
+```json
+{
+  "email": "staff@example.com",
+  "name": "운영 담당"
+}
+```
+
+- 성공: `201 Created`. 서버가 비밀번호 규칙에 맞는 16자 초기 비밀번호를 만들어 **이 응답에서 한 번만** 돌려준다. 서버에는 해시만 저장하며 다시 조회할 수 없다.
+- 이메일은 소문자로 정규화하며 도메인은 제한하지 않는다. `name`은 앞뒤 공백 제거 후 2~30자이고 닉네임으로 쓴다.
+- 이미 쓰는 이메일·이름은 `409 EMAIL_ALREADY_EXISTS` · `NICKNAME_ALREADY_EXISTS`다. 일반 회원을 관리자로 승격하는 API는 없다.
+- 감사 로그 `ADMIN_ACCOUNT_CREATE`(대상 `MEMBER`, 변경 내용에 이메일·이름. 비밀번호는 넣지 않음).
+
+```json
+{
+  "id": 2,
+  "email": "staff@example.com",
+  "nickname": "운영 담당",
+  "initialPassword": "xY7#..."
+}
+```
+
+### `POST /admin/accounts/{memberId}/suspend`
+
+관리자 권한 회수는 해당 관리자 계정의 이용 중지로 한다.
+
+```json
+{ "reason": "담당 종료" }
+```
+
+- 성공: `200 OK`, 계정 목록 항목 형식(`status: "SUSPENDED"`). 중지된 계정의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+- `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다.
+- 본인은 `400 SELF_SUSPEND_NOT_ALLOWED`, 관리자 계정이 아니거나 없으면 `404 ADMIN_ACCOUNT_NOT_FOUND`, 이미 중지된 계정은 `409 ADMIN_ACCOUNT_NOT_ACTIVE`다.
+- 감사 로그 `ROLE_REVOKE`(사유, 상태 변경 전후).
+
+### 첫 관리자
+
+API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BOOTSTRAP_INITIAL_PASSWORD`가 모두 있을 때만 관리자 계정 1개를 만든다. 같은 이메일의 일반 회원이 있거나 초기 비밀번호가 비밀번호 규칙에 맞지 않으면 만들지 않고 로그만 남긴다. 닉네임은 이메일 `@` 앞부분이다. 감사 로그 `ADMIN_BOOTSTRAP`의 수행자는 생성된 계정 자신이다. 첫 로그인 비밀번호 변경 규칙도 같다.
 
 ## 커뮤니티 API
 
