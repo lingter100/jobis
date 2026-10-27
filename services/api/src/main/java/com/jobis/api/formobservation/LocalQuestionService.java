@@ -43,7 +43,9 @@ public class LocalQuestionService {
       saved.put("applicationId",id);saved.put("ownerId",String.valueOf(owner));saved.put("positionRef",latest.target());
       saved.put("collection",value);saved.put("reviewApproved",false);saved.put("coverageVerified",false);
       saved.put("noQuestionsConfirmed",false);saved.put("generationAuthorized",false);saved.put("submissionAuthorized",false);
-      saved.put("unreadReasons",List.of("PERSONAL_CONDITIONS_AND_LATER_STEPS_NOT_OBSERVED","LENGTH_AND_REQUIRED_NOT_PROVIDED"));
+      saved.put("unreadReasons",value.containsKey("formMetadata")
+        ?List.of("PERSONAL_CONDITIONS_AND_LATER_STEPS_NOT_OBSERVED","REQUIRED_NOT_PROVIDED","METADATA_ONLY_FOR_EXPLICIT_SECTOR_IDS")
+        :List.of("PERSONAL_CONDITIONS_AND_LATER_STEPS_NOT_OBSERVED","LENGTH_AND_REQUIRED_NOT_PROVIDED"));
       String payload=FormWorkspaceService.json(saved),hash=FormObservationValidator.hash(payload);
       work.jdbc.update("INSERT INTO private_form_observation(observation_id,application_id,binding_revision,payload,created_at) VALUES(?,?,?,?,?)",hash,id,state.revision(),payload,work.now());
       work.jdbc.update("UPDATE local_question_request SET result_hash=? WHERE request_id=?",inputHash,request);
