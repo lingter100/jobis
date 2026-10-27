@@ -81,8 +81,7 @@ def main():
                 rows.append({"key": hashlib.sha1(f"{ps['id']}|{pid}".encode()).hexdigest()[:12], "rank": rank,
                              "postingId": pid, "persona": {k: ps[k] for k in ("id", "summary", "conditions", "profile")},
                              "posting": summary(engine, by_id[pid])})
-        (a.out / "candidates.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "
-" for r in rows),
+        (a.out / "candidates.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
                                                 encoding="utf-8")
         print(f"후보 {len(rows)}개")
         return
@@ -121,11 +120,9 @@ def main():
 
 def add_reranked(runs, path, out):
     """후보 파일의 원래 순위와 LLM 점수로 L(점수순, 같으면 원래 순위)·F(두 순위의 RRF) 순위를 만든다."""
-    cands = [json.loads(x) for x in (out / "candidates.jsonl").read_text(encoding="utf-8").split("
-") if x.strip()]
+    cands = [json.loads(x) for x in (out / "candidates.jsonl").read_text(encoding="utf-8").split("\n") if x.strip()]
     scores = {}
-    for line in path.read_text(encoding="utf-8").split("
-"):
+    for line in path.read_text(encoding="utf-8").split("\n"):
         if line.strip():
             r = json.loads(line)
             scores[r["key"]] = r.get("score")
