@@ -116,9 +116,10 @@ public class FormWorkspaceService {
     String payload=json(saved),digest=FormObservationValidator.hash(payload);
     if(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>2_000_000)throw new Failure(413,"FORM_TOO_LARGE");
     current(r);
-    tx.execute(s->{Row latest=own(owner,id,true);
-      if(latest.revision!=r.revision||!r.session.equals(latest.session)||clock.instant().isAfter(issued.plusSeconds(300)))throw new Failure(409,"FORM_WORKSPACE_CHANGED");
+    tx.execute(s->{
       jdbc.queryForList("SELECT id FROM app_member WHERE id=? FOR UPDATE",owner);
+      Row latest=own(owner,id,true);
+      if(latest.revision!=r.revision||!r.session.equals(latest.session)||clock.instant().isAfter(issued.plusSeconds(300)))throw new Failure(409,"FORM_WORKSPACE_CHANGED");
       if(jdbc.queryForObject("SELECT COUNT(*) FROM private_form_observation o JOIN form_workspace w ON w.application_id=o.application_id WHERE w.member_id=? AND o.created_at>?",Integer.class,owner,Timestamp.from(clock.instant().minusSeconds(3600)))>=30)
         throw new Failure(429,"FORM_WORKSPACE_RATE_LIMITED");
       jdbc.update("INSERT INTO private_form_observation(observation_id,application_id,binding_revision,payload,created_at) VALUES(?,?,?,?,?)",digest,id,r.revision,payload,now());

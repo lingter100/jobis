@@ -10,11 +10,13 @@ public class LocalQuestionService {
   public LocalQuestionService(FormWorkspaceService work){this.work=work;}
   public Map<String,Object> request(long owner,String id){
     work.enabled();var before=work.own(owner,id,false);work.current(before);LgQuestionValidator.notice(before.url());
-    return work.tx.execute(tx->{var latest=work.own(owner,id,true);
-      if(latest.revision()!=before.revision())throw new FormWorkspaceService.Failure(409,"FORM_WORKSPACE_CHANGED");
-      var issued=work.clock.instant();
+    return work.tx.execute(tx->{
+      // PC 작업과 기존 브리지 모두 회원→양식 순서로 잠근다.
       if(work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty())
         throw new FormWorkspaceService.Failure(401,"AUTHENTICATION_REQUIRED");
+      var latest=work.own(owner,id,true);
+      if(latest.revision()!=before.revision())throw new FormWorkspaceService.Failure(409,"FORM_WORKSPACE_CHANGED");
+      var issued=work.clock.instant();
       if(work.jdbc.queryForObject("SELECT COUNT(*) FROM local_question_request q JOIN form_workspace w ON w.application_id=q.application_id WHERE w.member_id=? AND q.created_at>?",Integer.class,owner,Timestamp.from(issued.minusSeconds(3600)))>=30)
         throw new FormWorkspaceService.Failure(429,"FORM_WORKSPACE_RATE_LIMITED");
       String request=UUID.randomUUID().toString();long revision=latest.revision()+1;
