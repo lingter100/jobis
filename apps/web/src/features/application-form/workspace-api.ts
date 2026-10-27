@@ -25,13 +25,14 @@ export type Workspace = {
   observation: PrivateObservation | LgQuestionObservation | null;
 };
 export type LgQuestionCollection = {
-  contractVersion: "lg-question-preview.v1";
+  contractVersion: "lg-question-preview.v1" | "lg-question-collection.v2";
   requestId: string;
   noticeId: string;
   applicationUrl: string;
   observedAt: string;
   durationMs: number;
-  coverage: "official_sector_previews_only";
+  coverage: "official_sector_previews_only" | "sector_previews_and_available_form_metadata";
+  formMetadata?: LgFormMetadata;
   sectors: {
     id: string;
     organization: string;
@@ -42,6 +43,25 @@ export type LgQuestionCollection = {
     previewText: string;
     previewSha256: string;
     questions: { order: number; text: string; start: number; end: number }[];
+  }[];
+};
+export type LgFormMetadata = {
+  authentication: "authenticated" | "anonymous" | "unavailable";
+  status: "observed" | "needs_auth" | "unavailable" | "failed";
+  reason: string | null;
+  lengthPolicy: "lg-textarea-utf16-lf.v1";
+  sourceText: string;
+  sourceSha256: string;
+  questions: {
+    noticeId: string;
+    sectorId: string;
+    sequence: number;
+    title: string;
+    text: string;
+    guide: string;
+    minLength: number | null;
+    maxLength: number | null;
+    required: null;
   }[];
 };
 export type LgQuestionObservation = {
@@ -59,6 +79,7 @@ declare global {
     jobisQuestionCollector?: (request: {
       requestId: string;
       applicationUrl: string;
+      includeAuthenticated?: boolean;
     }) => Promise<LgQuestionCollection>;
   }
 }

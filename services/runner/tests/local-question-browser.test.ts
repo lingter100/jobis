@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { attachQuestionBridge } from "../src/local-question-bridge.ts";
 import { LG_DETAIL, LG_PREVIEW } from "../src/lg-questions.ts";
+import { LG_AUTH, LG_FORM } from "../src/lg-form-metadata.ts";
 
 test("PC 창: 공개·인증 분야 혼재 시 로그인 대기·자동 재개·다른 회원 세션 사용 차단", {
   skip: process.env.RUNNER_BROWSER_TEST !== "1", timeout: 40_000,
@@ -23,6 +24,9 @@ test("PC 창: 공개·인증 분야 혼재 시 로그인 대기·자동 재개·
         "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ headers, status: 204 });
       const input = r.request().postDataJSON();
+      if(path === LG_AUTH) return r.fulfill({headers,json:{status:"S",msgCd:authenticated?"SUCCESS":"FAIL",data:authenticated?{loginId:"PRIVATE_MEMBER"}:null}});
+      if(path === LG_FORM) return r.fulfill({headers,json:{status:"S",data:[{jobNoticeId:123,recSectorId:7,introduceSeq:1,
+        questionType:"합성 제목",questionText:"직무 7의 합성 질문",guideText:"안내",minLength:100,maxLength:700,value:"PRIVATE_ANSWER"}]}});
       if (path === LG_DETAIL) return r.fulfill({ headers, json: { status: "S", data: { jobNoticesDetail: {
         jobNoticesDetail: { jobNoticeId: 123 }, recList: [7, 9].map(id => ({ jobNoticeId: 123, recSectorId: id, orgName: "합성 조직", jobGroupName: "직무" + id })) } } } });
       if (path === LG_PREVIEW) return r.fulfill({ headers, json: authenticated || input.recSectorId === "7" ? { status: "S", data: {
@@ -44,7 +48,10 @@ test("PC 창: 공개·인증 분야 혼재 시 로그인 대기·자동 재개·
     const result = await pending;
     assert.equal(result.sectors.length, 2);
     assert.notEqual(result.sectors[0].questions[0].text, result.sectors[1].questions[0].text);
-    assert.ok(calls.every(path => [LG_DETAIL, LG_PREVIEW].includes(path)));
+    assert.equal(result.formMetadata.status,"observed");
+    assert.deepEqual(result.formMetadata.questions.map((q:any)=>q.sectorId),["7"]);
+    assert.ok(!JSON.stringify(result).includes("PRIVATE_"));
+    assert.ok(calls.every(path => [LG_DETAIL, LG_PREVIEW, LG_AUTH, LG_FORM].includes(path)));
     owner = 2;
     await assert.rejects(web.evaluate(() => (window as any).jobisQuestionCollector({ requestId: "00000000-0000-4000-8000-000000000002", applicationUrl: "https://careers.lg.com/apply/detail?id=123" })), /LOCAL_ACCOUNT_CHANGED_RESTART/);
   } finally { await browser.close(); }

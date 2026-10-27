@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "playwright";
-import { collectLgQuestions, lgNotice, lgRead, LG_PREVIEW } from "./lg-questions.ts";
+import { collectLgQuestions, lgNotice } from "./lg-questions.ts";
+import { lgAuthentication } from "./lg-form-metadata.ts";
 import { Failure } from "./security.ts";
 
 /** 전용 Jobis 주 프레임에만 노출한다. 임의 코드·경로·쿠키·브라우저 명령을 받지 않는다. */
@@ -15,7 +16,8 @@ export async function attachQuestionBridge(web: Page, siteContext: BrowserContex
     if (!trustedBridgeSource(source, web, origin)) throw new Failure("LOCAL_ORIGIN_REJECTED", 403);
     if (invalidated) throw new Failure("LOCAL_ACCOUNT_CHANGED_RESTART", 403);
     if (active) throw new Failure("LOCAL_COLLECTOR_BUSY", 409);
-    if (!request || Object.keys(request).sort().join() !== "applicationUrl,requestId"
+    if (!request || !["applicationUrl,requestId", "applicationUrl,includeAuthenticated,requestId"].includes(Object.keys(request).sort().join())
+        || ("includeAuthenticated" in request && typeof request.includeAuthenticated !== "boolean")
         || typeof request.requestId !== "string" || !/^[a-f0-9-]{36}$/.test(request.requestId))
       throw new Failure("LOCAL_REQUEST_INVALID");
     lgNotice(request.applicationUrl);
@@ -40,16 +42,14 @@ export async function attachQuestionBridge(web: Page, siteContext: BrowserContex
       }
       let result = await collectLgQuestions(lg, request.applicationUrl, request.requestId);
       const blockedSector = result.sectors.find(s => s.status === "needs_auth");
-      if (blockedSector) {
+      if (blockedSector || (request.includeAuthenticated === true && result.formMetadata.status === "needs_auth")) {
         await lg.goto("https://careers.lg.com/login", { waitUntil: "domcontentloaded", timeout: 30_000 });
         await lg.bringToFront();
         // 로그인만 사용자가 한다. 완료 여부를 읽기 요청으로 확인한 뒤 분야 수집을 자동 재개한다.
         for (let attempt = 0; attempt < 30 && !lg.isClosed() && !web.isClosed(); attempt++) {
           await new Promise(resolve => setTimeout(resolve, 10_000));
-          const probe = await lgRead(lg, LG_PREVIEW, { jobNoticeId: result.noticeId,
-            recSectorId: blockedSector.id }).catch(() => ({ status: "E", msgCd: "NO_SESSION_DATA" }));
-          // 공개 분야 성공이나 일시적인 오류를 로그인 완료로 오인하지 않는다.
-          if (probe.status === "S" || probe.msgCd === "INF_NODATA") {
+          // 공개 문항 조회 성공은 로그인 증거가 아니다. 회원 값 없이 인증 여부만 확인한다.
+          if (await lgAuthentication(lg) === "authenticated") {
             result = await collectLgQuestions(lg, request.applicationUrl, request.requestId); break;
           }
         }
