@@ -110,7 +110,7 @@ def test_route_validates_and_answers(tmp_path, monkeypatch):
     dedup.build(con)
     con.close()
     # 분석 표가 없으면 중앙을 읽는다. 시험에서는 접속하지 않고 빈 결과(모두 확인 필요)로 둔다.
-    monkeypatch.setattr(recommend, "_central_facts", lambda con, ids: {})
+    monkeypatch.setattr(recommend, "_central_facts", lambda con, ids: ({}, 0))
     client = TestClient(main.app)
     body = client.post("/api/v1/job-postings/recommendations",
                        json={"conditions": {"regions": ["서울"]}, "profile": {"skills": ["Python"]}}).json()
@@ -151,11 +151,13 @@ def test_central_facts_reads_needed_columns_and_checks_url(tmp_path, monkeypatch
     def snapshot():
         yield Cursor()
     monkeypatch.setattr(central_analysis, "_snapshot", snapshot)
-    got = recommend._central_facts(con, [1, 2])
+    got, failed = recommend._central_facts(con, [1, 2])
+    assert failed == 0
     assert set(got) == {1}
     assert got[1]["regions"] == ["경기", "서울"] and got[1]["careers"] == ["신입"]
     assert got[1]["requirements"] == ["Python 경험"] and got[1]["preferred"] == []
-    assert "JSON_EXTRACT" in seen["sql"] and seen["params"] == ("rallit", "1", "rallit", "2")
+    assert "JSON_EXTRACT" in seen["sql"] and "(p.source, p.source_id) IN" in seen["sql"]
+    assert seen["params"] == ("rallit", "1", "rallit", "2")
 
 
 def test_career_level_excludes_confirmed_mismatch(tmp_path, monkeypatch):
@@ -175,3 +177,17 @@ def test_career_level_excludes_confirmed_mismatch(tmp_path, monkeypatch):
     assert got == {"신입 개발자 2", "신입 개발자 3"}       # 경력으로 확인된 직무만 빠진다
     assert result["counts"]["excluded"] == {"careerLevel": 1}
     assert len(engine.recommend({"employmentTypes": ["신입", "경력"]}, {}, 10)["items"]) == 3
+
+
+def test_central_failure_is_reported_without_details(tmp_path, monkeypatch):
+    from app.ai import central_analysis
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = db.connect()
+    db.upsert(con, "rallit", "1", "백엔드", "가사", "https://x/1", due="2099-10-30")
+    con.commit()
+
+    def broken():
+        raise central_analysis.AnalysisUnavailable("ANALYSIS_SOURCE_UNAVAILABLE")
+    monkeypatch.setattr(central_analysis, "_snapshot", broken)
+    facts, source = recommend.load_facts(con, [1])
+    assert facts == {} and source == "unavailable:ANALYSIS_SOURCE_UNAVAILABLE"

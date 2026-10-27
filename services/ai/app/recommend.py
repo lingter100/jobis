@@ -80,8 +80,15 @@ def _local_facts(con, row_ids):
     return {rid: compact(v["label"]) for rid, v in found.items() if v.get("status") == "ok" and v.get("inputMatchesPosting")}
 
 
-def _central_facts(con, row_ids, batch=1500):
-    """중앙 MySQL에서 요청한 공고들의 분석 값 중 필요한 칸만 읽는다. 출처·공고 키와 원문 주소가 같은 결과만 쓴다."""
+def _central_facts(con, row_ids, batch=200):
+    """중앙 MySQL에서 요청한 공고들의 분석 값 중 필요한 칸만 읽는다. 출처·공고 키와 원문 주소가 같은 결과만 쓴다.
+
+    한 쿼리를 짧게(키 200개, 인덱스를 쓰는 (source, source_id) IN) 나눠 읽는다. 처음 만든 BINARY 비교 OR 1,500개
+    쿼리는 개발 서버에서 실패했다(2026-10-27). 대소문자 정확 대조는 받아 온 뒤 사전 키로 한다.
+    묶음 하나가 실패하면 한 번 다시 시도하고, 그래도 실패한 묶음은 건너뛴다(그 공고는 확인 필요로 남는다).
+    """
+    import time as _time
+
     from app.ai import central_analysis
     local = {}
     ids = list(row_ids)
@@ -93,16 +100,27 @@ def _central_facts(con, row_ids, batch=1500):
     keys = list(local)
     out = {}
     paths = ("$.jobs[*].location", "$.jobs[*].career_level", "$.jobs[*].requirements", "$.jobs[*].preferred")
+    failed = []
     for i in range(0, len(keys), batch):
         part = keys[i:i + batch]
-        predicates = " OR ".join("(BINARY p.source=%s AND BINARY p.source_id=%s)" for _ in part)
-        with central_analysis._snapshot() as cur:  # 접속 설정·읽기 전용 스냅샷은 ADR-0055 모듈을 그대로 쓴다
-            cur.execute("SELECT p.source, p.source_id, p.url, a.input_url, "
-                        + ", ".join(f"JSON_EXTRACT(a.label, '{p}') AS c{n}" for n, p in enumerate(paths))
-                        + " FROM collector_postings p JOIN collector_posting_analysis a ON a.posting_id = p.id "
-                        f"WHERE a.status = 'ok' AND ({predicates})", tuple(x for key in part for x in key))
-            rows = cur.fetchall()
-        for row in rows:
+        sql = ("SELECT p.source, p.source_id, p.url, a.input_url, "
+               + ", ".join(f"JSON_EXTRACT(a.label, '{p}') AS c{n}" for n, p in enumerate(paths))
+               + " FROM collector_postings p JOIN collector_posting_analysis a ON a.posting_id = p.id "
+               f"WHERE a.status = 'ok' AND (p.source, p.source_id) IN ({','.join(['(%s,%s)'] * len(part))})")
+        rows = None
+        for attempt in range(2):
+            try:
+                with central_analysis._snapshot() as cur:  # 접속 설정·읽기 전용 스냅샷은 ADR-0055 모듈을 그대로 쓴다
+                    cur.execute(sql, tuple(x for key in part for x in key))
+                    rows = cur.fetchall()
+                break
+            except central_analysis.AnalysisUnavailable as exc:
+                if exc.code == "ANALYSIS_SOURCE_NOT_CONFIGURED":
+                    raise
+                if attempt:
+                    failed.append(exc.code)
+                _time.sleep(0.5)
+        for row in rows or []:
             rid, url = local.get((row["source"], row["source_id"]), (None, None))
             if rid is None or not url or url != row["url"] or url != row["input_url"]:
                 continue
@@ -110,7 +128,9 @@ def _central_facts(con, row_ids, batch=1500):
             jobs = [{"location": loc, "career_level": car, "requirements": req or [], "preferred": pref or []}
                     for loc, car, req, pref in zip(*[c + [None] * (max(map(len, cols)) - len(c)) for c in cols])]
             out[rid] = compact({"jobs": jobs})
-    return out
+    if failed and not out:
+        raise central_analysis.AnalysisUnavailable(failed[0])
+    return out, len(failed)
 
 
 def load_facts(con, row_ids):
@@ -119,10 +139,12 @@ def load_facts(con, row_ids):
     if has_local and con.execute("SELECT 1 FROM posting_analysis LIMIT 1").fetchone():
         return _local_facts(con, row_ids), "local"
     try:
-        return _central_facts(con, row_ids), "central_mysql"
+        facts, failed = _central_facts(con, row_ids)
+        return facts, "central_mysql" + (f":partial({failed})" if failed else "")
     except Exception as exc:  # noqa: BLE001 -- 분석 값 없이도 조건·순위는 동작해야 한다 (접속 상세는 남기지 않는다)
-        print(f"[recommend] 분석 값 읽기 실패: {type(exc).__name__}", flush=True)
-        return {}, "unavailable"
+        code = getattr(exc, "code", None) or type(exc).__name__
+        print(f"[recommend] 분석 값 읽기 실패: {code}", flush=True)
+        return {}, f"unavailable:{code}"
 
 
 # ---------- 색인 ----------
