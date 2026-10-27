@@ -40,7 +40,7 @@
 
 ## 웹 소비 요청 (이번 변경에서 미구현)
 
-- 소유 경로: `apps/web/src/features/job-posting/api.ts`, 공고 상세/달력/원문 컴포넌트.
+- 관련 경로: `apps/web/src/features/job-posting/api.ts`, 공고 상세/달력/원문 컴포넌트.
 - 기존 HTML은 바로 표시하되 `stale`은 이전 수집본임을 안내한다.
 - missing/stale일 때 열린 공고만 간격을 두고 재조회한다. 닫기·다른 공고로 이동하면 취소하고
   횟수/시간 한도를 둔다. 무한 polling·모든 목록 항목의 자동 원문 요청은 하지 않는다.
