@@ -50,7 +50,7 @@
 | [0034](0034-agent-reviewed-pilot-benchmark.md) | 에이전트 원문 검수 기반 pilot 추론 비교와 잠정 평가 | 승인 (pilot 실행 범위; 모델 채택 미정) |
 | [0035](0035-extraction-candidate-gate.md) | 추출 형식 통과와 최소 내용 후보 분리 | 제안 |
 | [0036](0036-jobis-generation-model-candidates.md) | Jobis 생성 모델 후보와 역할 선정 | 제안 |
-| [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (중복 제외는 사용자 지시) |
+| [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (개인별 고정 배정은 ADR-0056으로 대체됨) |
 | [0038](0038-v3-cpu-intake-provenance.md) | v3 결과의 CPU 검증과 실행 근거 분리 | 제안 |
 | [0039](0039-v3-handoff-preflight.md) | v3 인계 자료의 CPU 검수와 저장 경계 분리 | 제안 |
 | [0040](0040-service-quality-acceptance.md) | 서비스 품질 판정과 모델 채점 실행 분리 | 제안 |
@@ -69,3 +69,4 @@
 | [0053](0053-authenticated-form-binding.md) | 인증 양식 관찰과 중앙 직무 연결의 신뢰 경계 | 제안 (서버 원격 화면·수동 관찰 기본 흐름은 ADR-0054로 대체) |
 | [0054](0054-web-linked-local-application-runner.md) | 웹 연동 PC 앱의 문항 조회와 지원서 임시 저장 | 승인 |
 | [0055](0055-central-analysis-read.md) | 중앙 MySQL 추출 결과의 읽기 전용 조회 | 승인 |
+| [0056](0056-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
