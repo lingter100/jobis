@@ -61,8 +61,9 @@ def main():
     from vllm.sampling_params import StructuredOutputsParams
     items = seeds(a.per, a.seed)
     llm = LLM(model=a.model, max_model_len=4096, gpu_memory_utilization=a.gpu_mem, seed=a.seed, limit_mm_per_prompt={"image": 0})
-    params = SamplingParams(temperature=0.9, top_p=0.95, max_tokens=500, seed=a.seed,
-                            structured_outputs=StructuredOutputsParams(json=SCHEMA))
+    # 요청마다 다른 시드를 준다. 같은 시드를 모든 요청에 주면 같은 씨앗끼리 같은 사람이 나온다(1차 실행: 336명 중 요약 97종).
+    params = [SamplingParams(temperature=0.9, top_p=0.95, max_tokens=500, seed=a.seed + i,
+                             structured_outputs=StructuredOutputsParams(json=SCHEMA)) for i in range(len(items))]
     msgs = [[{"role": "system", "content": PROMPT},
              {"role": "user", "content": f"직무 분야: {it['category']}\n경력 구분: {it['level']}\n변형 번호: {it['variant']}"}]
             for it in items]
