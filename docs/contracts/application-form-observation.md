@@ -7,9 +7,19 @@
 
 ## 구현 범위
 
-Greenhouse의 **실제 지원 페이지** `form#application-form`과 공식 Job Board API
+2026-10-27 확장(175, ADR-0056): 기존 Greenhouse 외에 토스 기본 공개 지원서를 추가했다.
+토스 공고 `https://toss.im/career/job-detail?job_id={id}` 또는
+`https://toss.im/career/apply/basic/{id}`를 기본 지원 URL로 정규화한다.
+수집기는 공고의 실제 지원 링크가 같은 URL인지 먼저 확인한다. 그룹 공고·다른 분기는
+`APPLICATION_BRANCH_UNSUPPORTED`이며 임의로 직무를 고르지 않는다.
+`platform=toss`, `source_key=toss:{id}`는 출처 키이며 중앙 ID가 아니다.
+새 익명 브라우저에서 초기 양식의 표시명·설명·필수 표시·입력 종류·HTML maxlength만 읽는다.
+스크립트·전체 HTML·답변/쿠키는 저장하지 않으며 POST·입력·동의·제출은 없다.
+복합 경력 위젯·동의·조건부 입력은 미확인으로 남긴다. 실측 범위는 EXP-0027.
+
+기존 Greenhouse의 **실제 지원 페이지** `form#application-form`과 공식 Job Board API
 `questions=true`를 함께 읽는다. 공개 공고 본문 `content`는 문항 입력으로 쓰지 않는다.
-대상은 `https://job-boards.greenhouse.io/{board}/jobs/{id}`뿐이다. 임의 호스트·인증·쿼리·
+Greenhouse 대상은 `https://job-boards.greenhouse.io/{board}/jobs/{id}`뿐이다. 임의 호스트·인증·쿼리·
 리다이렉트는 허용하지 않고 두 호스트의 robots를 먼저 확인한다. POST/입력/동의/지원은 없다.
 
 근거: [공식 Job Board API](https://docs.greenhouse.io/job-board.html#retrieve-a-job).
@@ -27,7 +37,8 @@ Greenhouse의 **실제 지원 페이지** `form#application-form`과 공식 Job 
 - `questions`는 질문 그룹이다. 파일/직접입력 대안은 하나의 `at_least_one` 그룹이다.
   이력서의 textarea를 별도 자소서 문항으로 승격하지 않는다.
 - `page_match=matched`는 종류·표시명·필수 여부의 대조 결과다. 내용 의미 검수 승인이 아니다.
-  숨김·누락·대안 미열람·불일치는 구분한다. long_text도 자소서 생성 승인이 아니다.
+  숨김·누락·대안 미열람·불일치는 구분한다. long_text는 서술형 입력 종류이며 자소서 의미 분류나 생성 승인이 아니다.
+  토스는 단일 DOM 표시 기준이며 API와의 이중 대조를 주장하지 않는다.
 - HTML `maxlength`는 원래 UTF-16 한도를 보존한다. null은 무제한이 아니다.
   문장 수 안내는 label/description에 보존하고 임의 글자 수로 바꾸지 않는다.
 - 근거는 Python Unicode code point 반열린 구간이다. 매번 해시·원문 slice를 검증한다.
