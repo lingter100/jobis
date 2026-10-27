@@ -78,3 +78,4 @@
 | [0062](0062-pc-question-device-execution.md) | 웹 요청 기반 PC 문항 작업과 기기 세션 보호 | 승인 |
 | [0063](0063-posting-recommendation-api.md) | 맞춤 공고 추천의 무상태 AI 추천 API와 순위 방식 | 제안 |
 | [0064](0064-background-question-auth-window.md) | PC 문항 수집의 백그라운드 실행과 인증창 분리 | 승인 |
+| [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 제안 |

@@ -61,3 +61,4 @@
 | [EXP-0033](experiments/0033-posting-extract-train-gold.md) | 공고 분석 학습용 검수 정답 추가 | ai | 완료 |
 | [EXP-0034](experiments/0034-posting-recommendation-eval.md) | 맞춤 공고 추천 관련도·지연 측정 | ai | 완료 |
 | [EXP-0035](experiments/0035-posting-recommendation-career.md) | 맞춤 추천 경력 수준 조건 반영 | ai | 완료 |
+| [EXP-0036](experiments/0036-posting-recommendation-llm-rerank.md) | 맞춤 추천 LLM 재순위 | ai | 완료 |
