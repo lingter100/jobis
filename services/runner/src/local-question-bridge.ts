@@ -39,15 +39,17 @@ export async function attachQuestionBridge(web: Page, siteContext: BrowserContex
         await lg.goto("https://careers.lg.com/", { waitUntil: "domcontentloaded", timeout: 30_000 });
       }
       let result = await collectLgQuestions(lg, request.applicationUrl, request.requestId);
-      if (result.sectors.some(s => s.status === "needs_auth")) {
+      const blockedSector = result.sectors.find(s => s.status === "needs_auth");
+      if (blockedSector) {
         await lg.goto("https://careers.lg.com/login", { waitUntil: "domcontentloaded", timeout: 30_000 });
         await lg.bringToFront();
         // 로그인만 사용자가 한다. 완료 여부를 읽기 요청으로 확인한 뒤 분야 수집을 자동 재개한다.
         for (let attempt = 0; attempt < 30 && !lg.isClosed() && !web.isClosed(); attempt++) {
           await new Promise(resolve => setTimeout(resolve, 10_000));
           const probe = await lgRead(lg, LG_PREVIEW, { jobNoticeId: result.noticeId,
-            recSectorId: result.sectors[0].id }).catch(() => ({ status: "E", msgCd: "NO_SESSION_DATA" }));
-          if (probe.msgCd !== "NO_SESSION_DATA") {
+            recSectorId: blockedSector.id }).catch(() => ({ status: "E", msgCd: "NO_SESSION_DATA" }));
+          // 공개 분야 성공이나 일시적인 오류를 로그인 완료로 오인하지 않는다.
+          if (probe.status === "S" || probe.msgCd === "INF_NODATA") {
             result = await collectLgQuestions(lg, request.applicationUrl, request.requestId); break;
           }
         }
