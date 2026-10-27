@@ -8,7 +8,7 @@ mkdir -p "$fixture/bin" "$fixture/env"
 mkdir -p "$fixture/scripts"
 mkdir -p "$fixture/scheduler"
 cp "$script_dir/../scheduler/"{collector_runtime.py,run-collector.sh,install-server-collector.sh,jobis-dev-collector*} "$fixture/scheduler/"
-cp "$script_dir/"{lib.sh,backup.sh,deploy.sh,rollback.sh,compose.yml,compose.dev.yml,compose.runner.yml,runner-seccomp.json} "$fixture/scripts/"
+cp "$script_dir/"{lib.sh,backup.sh,deploy.sh,rollback.sh,compose.yml,compose.dev.yml,compose.runner.yml,runner-seccomp.json,career_storage.py,career_archive.py} "$fixture/scripts/"
 script_dir="$fixture/scripts"
 export JOBIS_STATE_ROOT="$fixture/state" JOBIS_ENV_ROOT="$fixture/env"
 export MOCK_STATE="$fixture/mock"
@@ -114,6 +114,13 @@ MOCK
 cat > "$fixture/bin/python3" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" == */career_storage.py ]]; then
+  printf '%s %s\n' "$2" "$3" >> "$MOCK_STATE.career-calls"
+  if [[ "$2" == backup ]]; then
+    [[ -s "$6" && ! -e "$MOCK_STATE.fail-career-backup" ]] || exit 1
+  fi
+  exit 0
+fi
 [[ "$1" == */promote-database.py && "$2" == deploy && "$4" == "$JOBIS_STATE_ROOT/prod/releases/$3" ]]
 printf '%s %s\n' "$3" "$4" >> "$MOCK_STATE.promotion-calls"
 [[ ! -e "$MOCK_STATE.fail-$3" ]]
@@ -243,8 +250,19 @@ before=$(wc -l < "$MOCK_STATE.calls")
 if bash "$script_dir/deploy.sh" dev "$third"; then
   printf 'DB 백업 실패를 성공으로 처리했습니다.\n' >&2; exit 1
 fi
-[[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+[[ $(wc -l < "$MOCK_STATE.calls") == "$((before + 2))" ]]
+[[ $(cat "$MOCK_STATE.jobis-dev") == "$second" ]]
 rm "$MOCK_STATE.fail-backup"
+
+# SQL은 성공해도 첨부 복원 시험이 실패하면 새 앱을 시작하지 않고 기존 API를 다시 연다.
+touch "$MOCK_STATE.fail-career-backup"
+before=$(wc -l < "$MOCK_STATE.calls")
+if bash "$script_dir/deploy.sh" dev "$third"; then exit 1; fi
+[[ $(wc -l < "$MOCK_STATE.calls") == "$((before + 2))" ]]
+[[ $(cat "$MOCK_STATE.jobis-dev") == "$second" ]]
+rm "$MOCK_STATE.fail-career-backup"
+grep -Fxq 'prepare dev' "$MOCK_STATE.career-calls"
+grep -Fxq 'backup dev' "$MOCK_STATE.career-calls"
 
 # 수동 롤백도 변경된 보존 태그가 있으면 기존 서비스를 건드리지 않는다.
 cp "$anchor_file" "$fixture/rollback-anchor"

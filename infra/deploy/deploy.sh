@@ -75,6 +75,7 @@ fi
 verify_release_images "$release"
 previous=$(readlink -f "$environment_dir/current" || true)
 [[ -f "$previous/release.env" ]] || previous=""
+python3 "$script_dir/career_storage.py" prepare "$target" "$(env_value API_IMAGE "$release/release.env")"
 
 if [[ "$target" == prod ]]; then
   # 잠금 FD 9를 보존하고 DB 백업·복원 시험·교체·앱 검증·실패 복구를 한 흐름으로 실행한다.
@@ -82,11 +83,29 @@ if [[ "$target" == prod ]]; then
   exit
 fi
 
-# Flyway가 실행되기 전에 현재 스키마를 보존한다. 백업 실패는 배포 실패다.
-bash "$script_dir/backup.sh" "$env_file" \
-  "$environment_dir/backups/$(date -u +%Y%m%dT%H%M%S%NZ)-$revision.sql.gz"
+# API 쓰기를 잠시 멈춰 SQL과 첨부 암호문을 같은 시점에 보관한다.
+# 백업 실패·중단 시 기존 API를 다시 열며, 불완전한 백업으로 새 배포를 진행하지 않는다.
+career_api_paused=false
+resume_backup_api() {
+  if [[ "$career_api_paused" == true && -n "$previous" ]]; then
+    compose_release "$previous" up --detach --wait --wait-timeout 180 api \
+      || printf '백업 후 기존 API 재시작 실패. 운영자 확인이 필요합니다.\n' >&2
+  fi
+}
+trap resume_backup_api EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if [[ -n "$previous" ]]; then
+  career_api_paused=true
+  compose_release "$previous" stop api
+fi
+database_backup="$environment_dir/backups/$(date -u +%Y%m%dT%H%M%S%NZ)-$revision.sql.gz"
+bash "$script_dir/backup.sh" "$env_file" "$database_backup"
+python3 "$script_dir/career_storage.py" backup "$target" "$(env_value AI_IMAGE "$release/release.env")" \
+  "$env_file" "$database_backup"
 
 if compose_release "$release" up --detach --wait --wait-timeout 180 && check_release "$revision"; then
+  career_api_paused=false
   activate_release "$release" "$previous"
   printf '배포 성공: %s %s\n' "$target" "$revision"
 else
@@ -97,6 +116,7 @@ else
     if verify_release_images "$previous" \
       && compose_release "$previous" up --detach --wait --wait-timeout 180 \
       && check_release "$previous_revision"; then
+      career_api_paused=false
       printf '이전 이미지 복원 완료: %s. DB는 자동 복원하지 않았습니다.\n' "$previous_revision" >&2
     else
       printf '이전 이미지 복원도 실패했습니다. 운영자 확인이 필요합니다.\n' >&2
@@ -109,3 +129,5 @@ else
   fi
   exit 1
 fi
+trap - EXIT
+trap - INT TERM

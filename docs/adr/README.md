@@ -73,3 +73,4 @@
 | [0057](0057-favorites-notifications.md) | 계정별 즐겨찾기와 마감 알림 저장 경계 | 제안 |
 | [0058](0058-optional-peer-approval.md) | MR 팀원 승인 의무 폐지 | 승인 |
 | [0059](0059-lg-local-question-preview.md) | LG 분야별 PC 문항 조회와 비공개 저장 | 승인 |
+| [0060](0060-career-materials-private-storage.md) | 이력 첨부자료의 비공개 파일 저장과 불변 버전 관리 | 승인 |

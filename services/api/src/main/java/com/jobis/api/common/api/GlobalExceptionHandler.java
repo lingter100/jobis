@@ -16,6 +16,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+  @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+  ResponseEntity<ApiError> handleUploadTooLarge() {
+    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+        .body(ApiError.of("FILE_TOO_LARGE", "파일은 10MiB 이하로 등록해 주세요."));
+  }
+
   @ExceptionHandler(AuthException.class)
   ResponseEntity<ApiError> handleAuthException(AuthException exception) {
     return ResponseEntity.status(exception.getStatus())
