@@ -70,3 +70,4 @@
 | [0054](0054-web-linked-local-application-runner.md) | 웹 연동 PC 앱의 문항 조회와 지원서 임시 저장 | 승인 |
 | [0055](0055-central-analysis-read.md) | 중앙 MySQL 추출 결과의 읽기 전용 조회 | 승인 |
 | [0056](0056-public-form-providers.md) | 공개 지원 양식 수집의 플랫폼 분기와 확인 범위 유지 | 승인 |
+| [0057](0057-favorites-notifications.md) | 계정별 즐겨찾기와 마감 알림 저장 경계 | 제안 |
