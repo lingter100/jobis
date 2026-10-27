@@ -64,7 +64,7 @@ def main():
     ap.add_argument("--max-steps", type=int, default=-1, help="동작 확인용")
     ap.add_argument("--seed", type=int, default=20261023, help="학습 시드 (EXP-0011 시드 분산·가중치 평균)")
     ap.add_argument("--label-prompt-version",
-                    help="학습 라벨을 만든 교사 프롬프트 버전. 학생 프롬프트와 다를 때만 지정 (EXP-0026 지침 교사)")
+                    help="학습 라벨을 만든 교사 프롬프트 버전. 학생 프롬프트와 다를 때만 지정 (EXP-0032 지침 교사)")
     ap.add_argument("--upsample-multi-jobs", type=int, default=1,
                     help="직무가 2개 이상인 공고를 이 배수만큼 반복 학습 (EXP-0014, 1이면 그대로)")
     a = ap.parse_args()

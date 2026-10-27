@@ -1,4 +1,4 @@
-# EXP-0027: 학습 세트에서 출처·모드 비율대로 200건을 골라 검수 정답 작성용 묶음을 만든다(평가 세트와 겹치지 않음).
+# EXP-0033: 학습 세트에서 출처·모드 비율대로 200건을 골라 검수 정답 작성용 묶음을 만든다(평가 세트와 겹치지 않음).
 import json, random, shutil, zipfile, sys
 from collections import defaultdict
 from pathlib import Path

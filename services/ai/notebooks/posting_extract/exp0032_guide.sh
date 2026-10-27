@@ -1,10 +1,10 @@
 #!/bin/bash
-# EXP-0026: 검수 지침을 넣은 32B 교사로 학습 라벨 재생성 → 학생(4B·8B) 재학습 → 평가.
+# EXP-0032: 검수 지침을 넣은 32B 교사로 학습 라벨 재생성 → 학생(4B·8B) 재학습 → 평가.
 # 학생·서비스 프롬프트와 후처리는 v3.5 그대로다(extract_v35). 교사만 extract_v36t를 쓴다.
-# 사용: cd ~/jobis-gpu && setsid nohup bash exp0026_guide.sh > logs/exp0026.log 2>&1 &
+# 사용: cd ~/jobis-gpu && setsid nohup bash exp0032_guide.sh > logs/exp0032.log 2>&1 &
 set -uo pipefail
 cd ~/jobis-gpu
-exec 9> logs/exp0026.lock
+exec 9> logs/exp0032.lock
 flock -n 9 || { echo "이미 실행 중"; exit 1; }
 source envs/vllm/bin/activate
 source gpu_wait.sh
@@ -13,7 +13,7 @@ export HF_HUB_OFFLINE=1
 V1=data/training/posting_extract/v1
 T="--extract-module extract_v36t"
 S="--extract-module extract_v35"
-log() { echo "[exp0026] $(date +%F' '%T) $*"; }
+log() { echo "[exp0032] $(date +%F' '%T) $*"; }
 
 gen() {  # $1 출력, $2 모델, 나머지 run_teacher 인자. 실패 건은 한 번 더 시도한다(완료 건은 건너뜀)
   local out=$1 model=$2; shift 2

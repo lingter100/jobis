@@ -1,4 +1,4 @@
-"""검수 정답(학습 세트 공고)으로 교사 라벨을 고쳐 학습 라벨을 만든다 (EXP-0027).
+"""검수 정답(학습 세트 공고)으로 교사 라벨을 고쳐 학습 라벨을 만든다 (EXP-0033).
 
 python make_gold_train.py --gold gold_tg.jsonl --base LABELS.jsonl --manifest MANIFEST.jsonl --out OUT_DIR
 - OUT/gold.jsonl: 정답 공고마다 교사 라벨을 바탕으로 정답 값(11개 항목·자격요건·우대사항·문항)을 덮어쓴 라벨
