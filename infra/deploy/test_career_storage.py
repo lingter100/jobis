@@ -5,6 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -173,6 +175,30 @@ class StorageTests(unittest.TestCase):
         self.assertIn('ALL', command)
         self.assertIn('type=volume,src=jobis-dev_career-files,dst=/files,readonly', command)
         self.assertIn('10001:10001', command)
+
+    def test_archive_command_passes_trusted_source_without_host_script_mount(self):
+        command = storage.archive_command('jobis-dev_career-files', IMAGE, 'snapshot')
+        self.assertEqual(command[-4], '-c')
+        self.assertEqual(command[-3], storage.SCRIPT.read_text(encoding='utf-8'))
+        self.assertEqual(command[-2:], ['snapshot', '/files'])
+        self.assertFalse(any(value.startswith('type=bind,') for value in command))
+
+    def test_restore_source_argument_leaves_stdin_available_for_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source, destination = Path(temporary) / 'source', Path(temporary) / 'destination'
+            (source / FILE).parent.mkdir(parents=True)
+            (source / FILE).write_bytes(PAYLOAD)
+            destination.mkdir()
+            packed = io.BytesIO()
+            archive.snapshot(source, packed)
+            command = storage.archive_command('scratch-volume', IMAGE, 'restore', write=True)
+            self.assertIn('-i', command)
+            self.assertIn('type=volume,src=scratch-volume,dst=/files', command)
+            # Docker 이후의 Python 인자를 그대로 실행하여 stdin 아카이브가 실제 복원되는지 확인한다.
+            arguments = command[command.index(IMAGE) + 1:-1] + [str(destination)]
+            result = subprocess.run([sys.executable, *arguments], input=packed.getvalue(), capture_output=True, check=True)
+            self.assertTrue(json.loads(result.stdout)['verified'])
+            self.assertEqual((destination / FILE).read_bytes(), PAYLOAD)
 
     def test_pre_migration_database_has_empty_inventory(self):
         database = MagicMock()
