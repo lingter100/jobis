@@ -12,6 +12,6 @@ OS 보호 기능으로 보관하고 API·AI·로그에 보내지 않는다. 로�
 이벤트로 한정하며 SQLite 도입은 아직 결정하지 않았다. 렌더러는 제한된 IPC만 사용한다.
 
 [ADR-0054](../../docs/adr/0054-web-linked-local-application-runner.md),
-[구현 순서·현재 증거](../../docs/local-app-transition.md), [담당 경계](../../docs/team-work-allocation.md)를 따른다.
+[구현 순서·현재 증거](../../docs/local-app-transition.md), [자율 업무 선택과 협업](../../docs/team-work-allocation.md)을 따른다.
 웹–기기 인증·작업 수신 계약은 후속 구현 항목이다. 기존 서버 실행 계약을 PC 구현 완료로 해석하지 않는다.
 최종 제출은 별도 승인 범위이며 이번 첫 완료 목표는 임시 저장본 재조회까지다.
