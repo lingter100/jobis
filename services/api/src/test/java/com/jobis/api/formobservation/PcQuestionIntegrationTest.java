@@ -96,4 +96,20 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
     assertThat(pc.view(1,app,job(queued)).get("state")).isEqualTo("cancelled");
     assertThatThrownBy(()->pc.status(id(d),token(d))).hasMessage("PC_DEVICE_REVOKED_OR_EXPIRED");
   }
+  @Test void oldBridgeAndPcRequestsDoNotDeadlock()throws Exception{
+    var d=paired();String app=app();
+    try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+      for(int n=0;n<8;n++){
+        var start=new java.util.concurrent.CountDownLatch(1);
+        var one=pool.submit(()->{start.await();try{service.request(1,app);}catch(FormWorkspaceService.Failure e){assertThat(e.code).isEqualTo("FORM_WORKSPACE_CHANGED");}return true;});
+        var two=pool.submit(()->{start.await();pc.enqueue(1,app,id(d),false);return true;});
+        start.countDown();assertThat(one.get(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(two.get(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      }
+    }
+  }
+  @Test void mysqlDatetimeAndH2TimestampHaveTheSameUtcExpiry(){
+    var expected=Instant.parse("2026-10-27T06:00:01.123456Z");
+    assertThat(PcQuestionService.instant(Map.of("expires_at",java.time.LocalDateTime.ofInstant(expected,java.time.ZoneOffset.UTC)),"expires_at")).isEqualTo(expected);
+    assertThat(PcQuestionService.instant(Map.of("expires_at",Timestamp.from(expected)),"expires_at")).isEqualTo(expected);
+  }
 }

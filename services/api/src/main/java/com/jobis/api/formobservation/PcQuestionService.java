@@ -90,7 +90,12 @@ public class PcQuestionService {
     var rows=work.jdbc.queryForList("SELECT * FROM pc_question_job WHERE job_id=?"+(lock?" FOR UPDATE":""),job);if(rows.isEmpty())throw fail(404,"PC_JOB_NOT_FOUND");return rows.getFirst();
   }
   private String str(Map<String,Object> r,String key){return (String)r.get(key);}
-  private Instant instant(Map<String,Object> r,String key){Object v=r.get(key);return v==null?null:((Timestamp)v).toInstant();}
+  static Instant instant(Map<String,Object> r,String key){
+    Object v=r.get(key);if(v==null)return null;
+    // MySQL Connector/J의 DATETIME getObject는 LocalDateTime, H2는 Timestamp다.
+    if(v instanceof java.time.LocalDateTime local)return local.toInstant(java.time.ZoneOffset.UTC);
+    return ((Timestamp)v).toInstant();
+  }
   private long number(Map<String,Object> r,String key){return ((Number)r.get(key)).longValue();}
   private void expire(String device){work.jdbc.update("UPDATE pc_question_job SET state='expired',error_code='PC_JOB_EXPIRED',updated_at=? WHERE device_id=? AND expires_at<=? AND state IN ('queued','running','waiting_auth')",stamp(now()),device,stamp(now()));}
   public Map<String,Object> claim(String id,String token){
