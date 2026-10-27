@@ -1,0 +1,97 @@
+{
+  "contract_version": "application-form-observation.v1",
+  "platform": "greenhouse",
+  "source_key": "greenhouse:synthetic:123",
+  "application_url": "https://job-boards.greenhouse.io/synthetic/jobs/123",
+  "observed_at": "2026-10-26T04:00:00+00:00",
+  "status": "observed",
+  "scope": "application_form",
+  "visibility": "public",
+  "coverage": "initial_public_form_only",
+  "unread_reasons": [
+    "CONDITIONAL_FIELDS_NOT_EXERCISED",
+    "CLIENT_VALIDATION_NOT_EXECUTED",
+    "SOME_CONTROLS_NOT_CONFIRMED_ON_PAGE",
+    "ATTACHMENT_ALTERNATIVES_NOT_EXPANDED"
+  ],
+  "documents": [
+    {
+      "document_id": "application-api",
+      "text": "{\n  \"compliance\": null,\n  \"data_compliance\": null,\n  \"demographic_questions\": null,\n  \"location_questions\": null,\n  \"questions\": [\n    {\n      \"description\": \"<p>두 문장으로 설명</p>\",\n      \"fields\": [\n        {\n          \"name\": \"question_1\",\n          \"type\": \"textarea\",\n          \"values\": []\n        }\n      ],\n      \"label\": \"관심 분야 😀\\n설명\",\n      \"required\": true\n    },\n    {\n      \"fields\": [\n        {\n          \"name\": \"resume\",\n          \"type\": \"input_file\",\n          \"values\": []\n        },\n        {\n          \"name\": \"resume_text\",\n          \"type\": \"textarea\",\n          \"values\": []\n        }\n      ],\n      \"label\": \"이력서\",\n      \"required\": true\n    }\n  ]\n}",
+      "sha256": "58002f235a3c7dd45fded84cd95333acca08b324efb8e66f750d5724888d6287"
+    },
+    {
+      "document_id": "application-page",
+      "text": "[\n  {\n    \"label\": \"관심 분야 😀 설명 *\",\n    \"maxlength\": 1500,\n    \"name\": \"question_1\",\n    \"required\": true,\n    \"tag\": \"textarea\",\n    \"type\": \"\"\n  },\n  {\n    \"label\": \"이력서 *\",\n    \"maxlength\": null,\n    \"name\": \"resume\",\n    \"required\": true,\n    \"tag\": \"input\",\n    \"type\": \"file\"\n  }\n]",
+      "sha256": "a2d4fc8ad9c8ce580cdf201b88dcaa7f0c6c41b3935539ea63b9307de48de4ed"
+    },
+    {
+      "document_id": "question-labels",
+      "text": "관심 분야 😀\n설명\n이력서",
+      "sha256": "1862e92140465ac062699057d9cf628df3f394fbd5abef9c83fc5dab19a7b919"
+    }
+  ],
+  "questions": [
+    {
+      "question_ref": "gh-c23b2f308b417d93ede628db",
+      "label": "관심 분야 😀\n설명",
+      "description": "두 문장으로 설명",
+      "required": true,
+      "category": "questions",
+      "controls": [
+        {
+          "name": "question_1",
+          "type": "textarea",
+          "choices": [],
+          "page_match": "matched",
+          "html_maxlength": 1500,
+          "page_required": true
+        }
+      ],
+      "answer_rule": "single",
+      "kind": "long_text",
+      "evidence_document": "question-labels",
+      "start": 0,
+      "end": 10,
+      "quote": "관심 분야 😀\n설명"
+    },
+    {
+      "question_ref": "gh-7141d041057e50bdf887d38e",
+      "label": "이력서",
+      "description": "",
+      "required": true,
+      "category": "questions",
+      "controls": [
+        {
+          "name": "resume",
+          "type": "input_file",
+          "choices": [],
+          "page_match": "matched",
+          "html_maxlength": null,
+          "page_required": true
+        },
+        {
+          "name": "resume_text",
+          "type": "textarea",
+          "choices": [],
+          "page_match": "alternative_not_opened",
+          "html_maxlength": null,
+          "page_required": null
+        }
+      ],
+      "answer_rule": "at_least_one",
+      "kind": "attachment_or_text",
+      "evidence_document": "question-labels",
+      "start": 11,
+      "end": 14,
+      "quote": "이력서"
+    }
+  ],
+  "form_revision": "bbd5a29831bbff761cfca1944f68e412ed997efc5de531d87f7e0087d6407a52",
+  "observation_sha256": "755d6236565ce9ebc5013cad79d85ddb48eca6d443f4a898cc99c44c99e125fd",
+  "central_binding": null,
+  "review_approved": false,
+  "no_questions_confirmed": false,
+  "drafting_authorized": false,
+  "submission_authorized": false
+}

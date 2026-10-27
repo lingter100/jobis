@@ -3,13 +3,19 @@ package com.jobis.api.auth.service;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberCredential;
+import com.jobis.api.auth.domain.MemberOAuthIdentity;
 import com.jobis.api.auth.domain.MemberSession;
 import com.jobis.api.auth.domain.MemberStatus;
+import com.jobis.api.auth.domain.OAuthProvider;
 import com.jobis.api.auth.exception.AuthException;
+import com.jobis.api.auth.google.GoogleIdTokenVerifier;
+import com.jobis.api.auth.google.GoogleIdentity;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
+import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
 import com.jobis.api.auth.web.AuthenticatedMember;
+import com.jobis.api.auth.web.GoogleAuthRequest;
 import com.jobis.api.auth.web.LoginRequest;
 import com.jobis.api.auth.web.SignupRequest;
 import java.nio.charset.StandardCharsets;
@@ -27,28 +33,34 @@ public class AuthService {
 
   private final MemberRepository memberRepository;
   private final MemberCredentialRepository credentialRepository;
+  private final MemberOAuthIdentityRepository oauthIdentityRepository;
   private final MemberSessionRepository sessionRepository;
   private final PasswordEncoder passwordEncoder;
   private final SessionTokenService tokenService;
   private final AuthProperties properties;
   private final Clock clock;
+  private final GoogleIdTokenVerifier googleIdTokenVerifier;
   private final String dummyPasswordHash;
 
   public AuthService(
       MemberRepository memberRepository,
       MemberCredentialRepository credentialRepository,
+      MemberOAuthIdentityRepository oauthIdentityRepository,
       MemberSessionRepository sessionRepository,
       PasswordEncoder passwordEncoder,
       SessionTokenService tokenService,
       AuthProperties properties,
-      Clock clock) {
+      Clock clock,
+      GoogleIdTokenVerifier googleIdTokenVerifier) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
+    this.oauthIdentityRepository = oauthIdentityRepository;
     this.sessionRepository = sessionRepository;
     this.passwordEncoder = passwordEncoder;
     this.tokenService = tokenService;
     this.properties = properties;
     this.clock = clock;
+    this.googleIdTokenVerifier = googleIdTokenVerifier;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -119,6 +131,110 @@ public class AuthService {
     credential.clearFailures(now);
     credentialRepository.save(credential);
     return issueSession(member, browserLabel, now);
+  }
+
+  @Transactional
+  public AuthResult googleAuthenticate(GoogleAuthRequest request, String browserLabel) {
+    GoogleIdentity google = googleIdTokenVerifier.verify(request.credential());
+    String googleEmail = normalizeEmail(google.email());
+    Instant now = clock.instant();
+
+    Optional<MemberOAuthIdentity> existingIdentity =
+        oauthIdentityRepository.findByProviderAndProviderSubject(
+            OAuthProvider.GOOGLE, google.subject());
+    if (existingIdentity.isPresent()) {
+      MemberOAuthIdentity identity = existingIdentity.get();
+      Member member = identity.getMember();
+      ensureAvailable(member);
+      identity.recordLogin(googleEmail, now);
+      oauthIdentityRepository.save(identity);
+      return issueSession(member, browserLabel, now);
+    }
+
+    if (memberRepository.existsByEmailIgnoreCase(googleEmail)) {
+      throw new AuthException(
+          HttpStatus.CONFLICT,
+          "GOOGLE_ACCOUNT_LINK_REQUIRED",
+          "같은 이메일의 계정이 있습니다. 비밀번호로 로그인한 뒤 Google 계정을 연결해 주세요.");
+    }
+    if (!request.signup()) {
+      throw new AuthException(
+          HttpStatus.CONFLICT,
+          "GOOGLE_SIGNUP_REQUIRED",
+          "가입된 Google 계정이 없습니다. 회원가입에서 필수 동의 후 계속해 주세요.");
+    }
+
+    String nickname = request.nickname() == null ? "" : request.nickname().trim();
+    validateGoogleSignup(nickname, request.termsAgreed(), request.privacyAgreed());
+    if (memberRepository.existsByNicknameIgnoreCase(nickname)) {
+      throw new AuthException(
+          HttpStatus.CONFLICT, "NICKNAME_ALREADY_EXISTS", "이미 사용 중인 닉네임입니다.");
+    }
+
+    Member member = memberRepository.save(new Member(googleEmail, nickname, now));
+    oauthIdentityRepository.save(
+        new MemberOAuthIdentity(
+            member, OAuthProvider.GOOGLE, google.subject(), googleEmail, now));
+    return issueSession(member, browserLabel, now);
+  }
+
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public void linkGoogle(Long memberId, String credential, String password) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        "AUTHENTICATION_REQUIRED",
+                        "로그인이 필요합니다."));
+    ensureAvailable(member);
+    Instant now = clock.instant();
+    reauthenticatePassword(member, password, now);
+
+    GoogleIdentity google = googleIdTokenVerifier.verify(credential);
+    String googleEmail = normalizeEmail(google.email());
+
+    Optional<MemberOAuthIdentity> subjectIdentity =
+        oauthIdentityRepository.findByProviderAndProviderSubject(
+            OAuthProvider.GOOGLE, google.subject());
+    if (subjectIdentity.isPresent()
+        && !subjectIdentity.get().getMember().getId().equals(member.getId())) {
+      throw new AuthException(
+          HttpStatus.CONFLICT,
+          "GOOGLE_IDENTITY_ALREADY_LINKED",
+          "이 Google 계정은 다른 Jobis 계정에 연결되어 있습니다.");
+    }
+
+    Optional<MemberOAuthIdentity> memberIdentity =
+        oauthIdentityRepository.findByMemberIdAndProvider(memberId, OAuthProvider.GOOGLE);
+    if (memberIdentity.isPresent()) {
+      MemberOAuthIdentity identity = memberIdentity.get();
+      if (!identity.getProviderSubject().equals(google.subject())) {
+        throw new AuthException(
+            HttpStatus.CONFLICT,
+            "GOOGLE_IDENTITY_REPLACEMENT_NOT_ALLOWED",
+            "이미 다른 Google 계정이 연결되어 있습니다.");
+      }
+      identity.recordLogin(googleEmail, now);
+      oauthIdentityRepository.save(identity);
+      return;
+    }
+
+    oauthIdentityRepository.save(
+        new MemberOAuthIdentity(
+            member, OAuthProvider.GOOGLE, google.subject(), googleEmail, now));
+  }
+
+  @Transactional(readOnly = true)
+  public boolean isGoogleConnected(Long memberId) {
+    return oauthIdentityRepository
+        .findByMemberIdAndProvider(memberId, OAuthProvider.GOOGLE)
+        .isPresent();
   }
 
   @Transactional(readOnly = true)
@@ -205,6 +321,55 @@ public class AuthService {
           "WEAK_PASSWORD",
           "비밀번호는 공백 없이 8~64자이며 영문·숫자·특수문자를 포함해야 합니다.");
     }
+  }
+
+  private void validateGoogleSignup(
+      String nickname, boolean termsAgreed, boolean privacyAgreed) {
+    if (!termsAgreed || !privacyAgreed) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "REQUIRED_AGREEMENT_MISSING",
+          "이용약관과 개인정보 수집·이용에 모두 동의해야 합니다.");
+    }
+    if (nickname.length() < 2 || nickname.length() > 30) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST, "INVALID_NICKNAME", "닉네임은 공백을 제외하고 2자 이상 30자 이하여야 합니다.");
+    }
+  }
+
+  private void ensureAvailable(Member member) {
+    if (member.getStatus() != MemberStatus.ACTIVE || member.getDeletedAt() != null) {
+      throw new AuthException(
+          HttpStatus.FORBIDDEN, "ACCOUNT_UNAVAILABLE", "사용할 수 없는 계정입니다.");
+    }
+  }
+
+  private void reauthenticatePassword(Member member, String password, Instant now) {
+    if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+      passwordEncoder.matches("not-a-real-jobis-password", dummyPasswordHash);
+      throw invalidCredentials();
+    }
+    MemberCredential credential =
+        credentialRepository
+            .findByMemberIdForUpdate(member.getId())
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.BAD_REQUEST,
+                        "PASSWORD_REAUTHENTICATION_UNAVAILABLE",
+                        "비밀번호가 없는 계정은 이 연결 방식을 사용할 수 없습니다."));
+    if (credential.getLockedUntil() != null && credential.getLockedUntil().isAfter(now)) {
+      throw new AuthException(
+          HttpStatus.LOCKED, "ACCOUNT_TEMPORARILY_LOCKED", "로그인 실패가 반복되어 잠시 잠겼습니다.");
+    }
+    if (!passwordEncoder.matches(password, credential.getPasswordHash())) {
+      credential.recordFailure(
+          properties.loginMaxFailures(), now, now.plus(properties.loginLockDuration()));
+      credentialRepository.save(credential);
+      throw invalidCredentials();
+    }
+    credential.clearFailures(now);
+    credentialRepository.save(credential);
   }
 
   private AuthException invalidCredentials() {

@@ -30,11 +30,33 @@ compose_release() {
     [[ "$target" == dev ]] || { printf '운영 배포에 개발 DB overlay를 적용할 수 없습니다.\n' >&2; return 1; }
     compose_args+=(--file "$release/compose.dev.yml")
   fi
+  if [[ -f "$release/compose.runner.yml" ]]; then
+    [[ "$target" == dev ]] || return 1
+    compose_args+=(--file "$release/compose.runner.yml")
+  fi
   docker compose "${compose_args[@]}" "$@"
 }
 
 env_value() {
   awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); sub(/\r$/, ""); value=$0} END {print value}' "$2"
+}
+
+google_oauth_client_id() {
+  local source_file=$1 client_id
+  [[ -r "$source_file" ]] || {
+    printf 'Google OAuth 환경 파일을 읽을 수 없습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  client_id=$(env_value GOOGLE_OAUTH_CLIENT_ID "$source_file")
+  [[ -n "$client_id" ]] || {
+    printf 'GOOGLE_OAUTH_CLIENT_ID가 설정되지 않았습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  [[ "$client_id" =~ ^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]] || {
+    printf 'GOOGLE_OAUTH_CLIENT_ID 형식이 올바르지 않습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  printf '%s\n' "$client_id"
 }
 
 verify_image_reference() {
@@ -87,7 +109,9 @@ verify_release_images() {
   [[ "$revision" =~ ^[0-9a-f]{40}$ && $(env_value APP_ENV "$release/release.env") == "$target" ]] || {
     printf '배포 기록의 커밋 또는 환경이 올바르지 않습니다.\n' >&2; return 1;
   }
-  for service in api ai web; do
+  local services=(api ai web)
+  if [[ -f "$release/compose.runner.yml" ]]; then services+=(runner); fi
+  for service in "${services[@]}"; do
     key=${service^^}
     tag=$revision
     [[ "$service" != web ]] || tag="$target-$revision"

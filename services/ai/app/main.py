@@ -19,6 +19,10 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app import images, semantic
+from app.ai import central_analysis
+from app.ai.posting_delivery import RefreshWorker, read_content
+from app.ai.form_check_worker import configured_worker
+from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from collector import details
@@ -30,12 +34,25 @@ async def _lifespan(_app):
     # 새 배포도 빈 목록을 정상 응답하되 실제 수집 건수는 health에서 구분한다.
     with closing(details.connect()):
         pass
+    _list_cache.clear()
+    _refreshing.clear()
+    global _content_worker
+    _content_worker = RefreshWorker()
     _warm()
-    yield
+    form_worker = configured_worker()
+    try:
+        yield
+    finally:
+        if form_worker:
+            form_worker.close()
+        _content_worker.close()
+        _content_worker = None
 
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
+app.include_router(session_form_router)
+_content_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -233,6 +250,55 @@ def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
     return _summaries(index.similar(posting, limit))
 
 
+ANALYSIS_NOTICE = ("개발용 미리보기: GPU 묶음 분석의 검수 전 모델 결과다. 어댑터 검증·게시 판정(ADR-0037·0045)을 거치지 않았고 "
+                   "known은 검증 완료가 아니다.")
+
+
+@app.get("/api/v1/job-postings/{posting_id}/analysis")
+def posting_analysis(posting_id: str):
+    """공고 분석 모델 결과(posting-extract.v3)를 직무 공고별로 준다. 아직 분석하지 않은 공고는 status=pending."""
+    try:
+        con = sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
+                                        "message": "공고 저장소를 조회할 수 없습니다."},
+                            headers={"Retry-After": "5"}) from None
+    try:
+        con.execute("BEGIN")
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_groups'").fetchone():
+            raise sqlite3.OperationalError("목록 묶기 준비 전")
+        item = _find(_cache_entry(con, since=date.min), posting_id)
+        if item is None:
+            raise HTTPException(404, detail="공고를 찾을 수 없습니다.")
+        ids = [pos["rowId"] for pos in item["positions"]]
+        local_rows = [dict(zip(("id", "source", "source_id", "url"), row)) for row in con.execute(
+            f"SELECT id,source,source_id,url FROM postings WHERE id IN ({','.join('?' for _ in ids)})", ids)]
+        # 갱신 전 목록 캐시와 현재 행의 ID가 재사용돼도 다른 공고 분석을 붙이지 않는다.
+        position_ids = {pos["rowId"]: pos["id"] for pos in item["positions"]}
+        local_rows = [row for row in local_rows
+                      if position_ids[row["id"]] == f"{row['source']}-{row['source_id']}-1"]
+    except sqlite3.Error:
+        raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
+                                        "message": "공고 저장소의 조회 준비가 완료되지 않았습니다."},
+                            headers={"Retry-After": "5"}) from None
+    finally:
+        con.close()
+    try:
+        found = central_analysis.read(local_rows)
+    except central_analysis.AnalysisUnavailable as exc:
+        raise HTTPException(503, detail={"code": exc.code, "message": "분석 저장소를 조회할 수 없습니다. 잠시 후 다시 시도하세요."},
+                            headers={"Retry-After": "5"}) from None
+    pending = {"status": "pending", "label": None, "lookupState": "local_posting_changed",
+               "inputMatchesPosting": None, "inputSnapshotVerified": False, "publicationAllowed": False}
+    return {
+        "postingId": item["id"],
+        "notice": ANALYSIS_NOTICE,
+        "analysisSource": "central_mysql",
+        "positions": [{"positionId": pos["id"], "rowId": pos["rowId"], **found.get(pos["rowId"], pending)}
+                      for pos in item["positions"]],
+    }
+
+
 @app.get("/api/v1/job-postings/sources")
 def sources():
     """출처별 마지막 수집 결과. 0건·실패를 화면에서 확인할 수 있게 한다."""
@@ -277,29 +343,15 @@ def _find(entry, posting_id):
     return entry["by_id"].get(posting_id)
 
 
-# 상세 화면을 열 때 본문이 아직 없으면 그 자리에서 받는 최대 직무 수 (나머지는 백그라운드 수집이 채운다)
-ON_DEMAND_FETCH = 2
-
-
 def _attach_content(con, item, base_url="/"):
-    """직무마다 원문 캡처(imageUrl)·본문(content)·문항을 붙인다. 아직 수집 전이면 앞쪽 몇 개는 바로 받는다."""
+    """저장된 원문을 즉시 붙인다. 수집은 별도 작업자가 처리하며 조회는 기다리지 않는다."""
     positions = item["positions"]
-    stored = details.get(con, [pos["rowId"] for pos in positions])
-    versions = dict(con.execute(
-        f"SELECT posting_id, version FROM posting_details WHERE posting_id IN ({','.join('?' * len(positions))})",
-        [pos["rowId"] for pos in positions]).fetchall())
-    for pos in positions[:ON_DEMAND_FETCH]:
-        row_id = pos["rowId"]
-        status = stored.get(row_id, (None,))[0]
-        # 원문이 없거나 옛 규칙으로 가져왔으면 그 자리에서 다시 가져온다 (고용24 등은 HTTP라 1초 안)
-        if details.needs_content(status, versions.get(row_id)):
-            got = details.fetch_one(con, row_id)
-            if got:
-                stored[row_id] = got
+    stored, delivery = read_content(con, [pos["rowId"] for pos in positions], _content_worker)
     questions = details.get_questions(con, [pos["rowId"] for pos in positions])
     for pos in positions:
         status, html = stored.get(pos["rowId"], ("pending", None))
         pos["contentStatus"] = status
+        pos["contentDelivery"] = delivery[pos["rowId"]]
         # 수 MB 원문 이미지는 이 서버가 줄여 보낸다 (누르면 원본)
         pos["content"] = images.rewrite(con, details.slim(html), base_url) if status == "ok" else None
         pos["imageUrl"] = _image_url(pos["rowId"])

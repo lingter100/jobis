@@ -47,6 +47,7 @@ Refs: S15P31B103-42
 | `desktop` | `apps/desktop` |
 | `api` | `services/api` |
 | `ai` | `services/ai` |
+| `runner` | `services/runner` |
 | `infra` | `infra/`, 배포·인프라 설정 |
 | `repo` | 저장소 공통 설정 (루트 설정 파일, hook, AI 지침, `docs/conventions`, `docs/adr`) |
 | `project` | 기획·공통 문서 (`docs/` 기획 문서, 발표·제출 자료) |

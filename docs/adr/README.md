@@ -23,9 +23,9 @@
 | [0007](0007-central-storage-and-pc-execution.md) | 중앙 개인 자료 저장과 PC 실행 경계 | 승인 (PC 실행 경계 ADR-0010으로 일부 대체) |
 | [0008](0008-job-posting-collector.md) | 공고 수집기와 AI 서버 초기 구성 | 제안 |
 | [0009](0009-collector-shared-mysql.md) | 수집 결과를 공유 MySQL 수집기 전용 표로 공유 | 제안 |
-| [0010](0010-web-first-server-auto-apply.md) | 웹 우선 구현과 서버 자동 지원 실행 | 승인 |
-| [0011](0011-runner-service.md) | 자동 지원 실행기 서비스 분리 | 승인 |
-| [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 |
+| [0010](0010-web-first-server-auto-apply.md) | 웹 우선 구현과 서버 자동 지원 실행 | 대체됨 (ADR-0054; 웹 제공·개인 자동화 실행 위치) |
+| [0011](0011-runner-service.md) | 자동 지원 실행기 서비스 분리 | 승인 (실행 호스트·채널은 ADR-0054로 일부 대체) |
+| [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 (세션 보관 위치는 ADR-0054로 일부 대체) |
 | [0013](0013-posting-hybrid-semantic-search.md) | 공고 검색에 오픈소스 임베딩 하이브리드 검색 도입 | 제안 |
 | [0014](0014-local-email-password-authentication.md) | 자체 이메일 비밀번호 우선 구현과 Google 로그인 후속 추가 | 승인 |
 | [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 (개발 DB 배치는 ADR-0016으로 일부 대체) |
@@ -59,3 +59,13 @@
 | [0043](0043-form-preflight-boundary.md) | 실제 양식 관찰의 CPU 사전검사와 초안 재확인 경계 | 제안 |
 | [0044](0044-field-mapping-review-boundary.md) | 지원 필드 매핑의 자료 권한과 검토 제안 경계 | 제안 |
 | [0045](0045-posting-extraction-central-link.md) | 공고 추출 결과의 중앙 연결 방식 | 제안 |
+| [0046](0046-ec2-development-collection-operation.md) | EC2 개발 공고 공급의 단일 실행과 운영 상태 분리 | 제안 (상시 공급은 사용자 요청) |
+| [0047](0047-google-oidc-login.md) | Google OIDC 로그인과 명시적 계정 연결 | 승인 |
+| [0048](0048-posting-delivery-refresh.md) | 원문 조회와 수집 대기 분리 | 제안 |
+| [0049](0049-posting-extract-4b-distilled-candidate.md) | 공고 추출 서비스 후보로 v3.2 입력·v3.3 후처리와 4B 증류 모델 선정 (v3.4 후처리 반영) | 제안 |
+| [0050](0050-collector-error-recovery.md) | 수집 오류 분류와 제한 재검증 | 제안 |
+| [0051](0051-public-application-form-observation.md) | 실제 지원 양식 관찰과 중앙 저장 인계 경계 | 제안 |
+| [0052](0052-automatic-form-check.md) | 요청 기반 실제 지원 양식 자동 확인 | 제안 |
+| [0053](0053-authenticated-form-binding.md) | 인증 양식 관찰과 중앙 직무 연결의 신뢰 경계 | 제안 (서버 원격 화면·수동 관찰 기본 흐름은 ADR-0054로 대체) |
+| [0054](0054-web-linked-local-application-runner.md) | 웹 연동 PC 앱의 문항 조회와 지원서 임시 저장 | 승인 |
+| [0055](0055-central-analysis-read.md) | 중앙 MySQL 추출 결과의 읽기 전용 조회 | 승인 |

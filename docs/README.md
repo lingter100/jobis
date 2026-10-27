@@ -1,6 +1,6 @@
 # 프로젝트 문서
 
-현재 개발 범위·완료 조건·구현 기준은 [요구사항 명세서(SRS) v0.8](requirements.md)을 따릅니다. 사용자가 확정한 **AI 공고 수집 → 공고 추천 → 자소서 초안 작성 → 제출자동화**의 연결 구조·화면·데이터·개발 순서는 [재설계서](jobis-workflow-redesign.md)에서 구체화합니다. 기존 필수 기능과 인수 조건을 유지하며, 재설계 문서 작성은 구현 완료 표시가 아닙니다.
+현재 개발 범위·완료 조건·구현 기준은 [요구사항 명세서(SRS) v0.8](requirements.md)을 따릅니다. v0.8 이후 자체 이메일·비밀번호 인증과 Google OIDC 로그인을 반영했습니다. 사용자가 확정한 **AI 공고 수집 → 공고 추천 → 자소서 초안 작성 → 제출자동화**의 연결 구조·화면·데이터·개발 순서는 [재설계서](jobis-workflow-redesign.md)에서 구체화합니다. 기존 필수 기능과 인수 조건을 유지하며, 재설계 문서 작성은 구현 완료 표시가 아닙니다.
 
 ## 문서 구성
 
@@ -27,6 +27,7 @@
 | [프로젝트 README](../README.md) | 전체 소개, 역할 분담, 저장소 링크 |
 | [conventions/](conventions/) | Git 워크플로, 커밋 컨벤션, 코드 스타일 |
 | [adr/](adr/README.md) | 기술 결정 기록 (Architecture Decision Record) |
+| [records/](records/README.md) | 트러블슈팅(TS)·실험(EXP) 기록. 규칙은 [기록 규칙](conventions/engineering-records.md) |
 
 ## 현재 개발 기준
 
@@ -44,7 +45,7 @@
 | 코드 관리 | SSAFY GitLab 비공개. 오픈소스 모델 사용과 앱 코드 공개는 별개 |
 | 역할 분담 | 6인 분담을 기본으로 하며, 김태민·수집 담당은 AI·공고 수집 2인 작업 계획의 파일 경계와 GPU 전후 순서를 적용 |
 | Git·AI 협업 | 최신 develop → 작업 브랜치 → AI 자체 리뷰·검증 → push·develop MR → 개발 환경 검증 → master MR·운영 반영. 최초 전환은 Git 워크플로 참조. 팀원마다 Claude 또는 Codex 하나 선택 |
-| 개별 기술 스택 | ADR-0002·0003·0004 기준. Java/Spring·Python/FastAPI·Playwright 실행기(Node/TS)·자체 이메일/비밀번호 인증. CI/CD는 ADR-0015의 Jenkins·Docker Compose. Electron은 데스크톱 전환 단계. 제공 DB는 MySQL로 진행하며(ADR-0006) 중앙 저장은 ADR-0007, 웹 우선·서버 실행은 ADR-0010·0011, 인증은 ADR-0014 적용. Google 로그인은 후속 작업에서 추가. 실제 모델·패키지 버전은 개발자가 검증 후 고정 |
+| 개별 기술 스택 | ADR-0002·0003·0004 기준. Java/Spring·Python/FastAPI·Playwright 실행기(Node/TS)·자체 이메일/비밀번호와 Google OIDC 인증. CI/CD는 ADR-0015의 Jenkins·Docker Compose. Electron은 데스크톱 전환 단계. 제공 DB는 MySQL로 진행하며(ADR-0006) 중앙 저장은 ADR-0007, 웹 우선·서버 실행은 ADR-0010·0011, 인증은 ADR-0014·0047 적용. 실제 모델·패키지 버전은 개발자가 검증 후 고정 |
 | 클론 확장 범위 | 기업 기본 정보·경력기술서·로드맵 7개 필수 채택, 기업 상세 통계·학교/전공 추천·커뮤니티·페르소나 6개 후속 확장 |
 | 팀 결정 반영 | 실제 지원 팀원의 공고 1개, 승인·제공 자원만 사용·추가 지출 0원, 내부 → 소규모 IT 사용자 → 인수 기준 통과 후 일반 공개 |
 | 추후 채울 정보 | 실제 시험 전 지원자·공고 URL. 외부 시험 전 운영·문의 담당·제공 기간·공개 안내. 배정 서버 정보는 안내를 받아 개발자가 확인 |

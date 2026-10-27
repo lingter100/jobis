@@ -1,5 +1,12 @@
 # v3 결과의 CPU 서비스 변환·검증
 
+## 저장 원문 우선 조회 (153번)
+
+`posting_delivery.read_content`가 저장 원문과 `contentDelivery` 상태를 반환하고,
+API 수명주기의 `RefreshWorker`가 기존 수집기를 요청 밖에서 호출한다.
+정기 수집과 같은 잠금을 사용하며 GPU·추출 모델은 호출하지 않는다.
+대기열 제한·pending 재조회·실패 상태·측정 명령은 [소비 계약](../../../../docs/contracts/posting-delivery.md)을 따른다.
+
 ## 명시 조건 추천 CPU 모듈 (121번)
 
 `from app.ai.recommendation import recommend`로 `recommend(request, server_context, now=시간대_있는_datetime)`를 호출한다. [추천 계약](../../../../docs/contracts/ai-recommendation.md)·[ADR-0042](../../../../docs/adr/0042-explicit-condition-recommendation.md)를 따른다. 기존 검색 순위를 받아 지역·고용 형태·직무 조건과 마감·현재 입력·공개 승인 상태를 검사한다. 미상은 확인 필요이며 조건 일치를 지원 자격 충족으로 표시하지 않는다.
@@ -92,3 +99,31 @@ known 값·0·false를 보존하고, 문항의 누락된 required/min_length/app
 context는 서버가 인증·현재 자료/폼 조회·의미 연결·사이트 계산 규칙을 검증해 공급한다. 값·첨부 참조·근거는 허용된 mapped 행에만 반환하며 오래된 자료·타인 자료는 전체 반환을 막는다. 0/false·원문 공백을 보존하고, 미확인/다수 후보/누락·동의는 별도 상태다. ready_for_review도 입력·제출 승인이나 접수 성공이 아니다. 개인 값이 있는 결과를 공용 로그에 남기지 않는다.
 
 `services/ai`에서 `python -m pytest tests/ai/test_field_mapping_contract.py tests/ai/test_field_mapping.py -q`로 합성 회귀를 실행한다. [합성 호출 자료](../../tests/ai/mapping_fixtures.py)의 `mapping_case()`는 요청과 context 구조 예시이며 실제 권한 조회를 대신하지 않는다. 중앙 API·runner·실제 한국 사이트 연결, 파일 내용 검사·업로드·입력 재확인은 후속 작업이다. 모델 호출·학습·GPU·파일 읽기·저장은 하지 않는다.
+
+## 실제 지원 양식 관찰·중앙 저장 (158번)
+
+`python -m app.ai.form_observe_cli --url <Greenhouse 지원 페이지> --output <Git 밖 새 JSON>`으로
+실제 지원 양식과 공개 양식 API를 대조한다. 공고 본문을 문항 입력으로 사용하지 않는다.
+공개 초기 화면만 확인하므로 전체 문항 없음·생성·제출 승인은 하지 않는다.
+
+중앙 연결은 `--observation <같은 JSON> --central-config <비공개 endpoint/token JSON>`으로 수행한다.
+중앙 POST 뒤 전체 GET 재조회가 일치해야 종료 코드 0이다. 관찰만 완료하면 2이며 SQLite에 저장하지 않는다.
+필드 대안·제약·오류·동시 재전송·설정은 [관찰 계약](../../../../docs/contracts/application-form-observation.md),
+실제 결과는 [EXP-0018](../../../../docs/records/experiments/0018-application-form-observation.md)을 따른다.
+
+## 인증·조건부 양식의 연결 소비 (172번)
+
+`session_form_service.prepare_for_application`은 중앙 연결 소비자와 `session_form.bind_session_form`을
+연결한다. `session_form_contract`가 입력 단일 기준이다. DOM 메타데이터 읽기 함수는
+`form_dom_reader.js`이며 runner의 인증된 page에서 실행할 소스다. AI에서 로그인/쿠키를 받지 않는다.
+
+`prepared`는 private snapshot을 만들었다는 의미이고 저장/검수 완료가 아니다.
+172의 중앙 FormWorkspace가 내부 `/internal/session-form/prepare`를 호출한 뒤 소유권·revision을
+재검사하고 private MySQL 관찰을 저장한다. runner는 별도 서비스이며 171 공개 자동 작업은 그대로다.
+`form_binding_client`의 GET endpoint 제공자는 이번 구현 범위가 아니고 실제 경로로 사용하지 않는다.
+[계약·인계 예시·남은 기능](../../../../docs/contracts/session-form-binding.md),
+[ADR-0053](../../../../docs/adr/0053-authenticated-form-binding.md), EXP-0022을 참고한다.
+
+합성 회귀는 `python -m pytest tests/ai/test_session_form.py tests/ai/test_form_binding_client.py
+tests/ai/test_session_form_service.py -q`로 실행한다. 실제 Chromium 합성 로그인/조건부 폼 회귀는
+`FORM_DOM_BROWSER_TEST=1 python -m pytest tests/ai/test_form_dom_reader.py -q`로 별도 실행한다.

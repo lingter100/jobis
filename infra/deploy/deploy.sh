@@ -30,6 +30,20 @@ fi
 cp "$script_dir/compose.yml" "$release/compose.yml"
 if [[ "$target" == dev ]]; then
   cp "$script_dir/compose.dev.yml" "$release/compose.dev.yml"
+  if [[ -f "$script_dir/compose.runner.yml" ]]; then
+    [[ -r "$env_root/dev-runner.env" ]] || { printf '실행기 환경 파일이 없습니다.\n' >&2; exit 1; }
+    for file in compose.runner.yml runner-seccomp.json; do
+      if [[ -f "$release/$file" ]] && ! cmp -s "$script_dir/$file" "$release/$file"; then
+        printf '동일 커밋 실행기 설정 변경을 거부합니다.\n' >&2; exit 1
+      fi
+      cp "$script_dir/$file" "$release/$file"
+    done
+  fi
+  # 예약 작업은 수동 활성화하며, 실행 코드는 현재 배포와 함께 버전 관리한다.
+  mkdir -p "$release/collector"
+  cp "$script_dir/../scheduler/"{collector_runtime.py,run-collector.sh,install-server-collector.sh,jobis-dev-collector*} "$release/collector/"
+  # 비밀이 없는 진입점은 컨테이너의 별도 UID 10001도 읽을 수 있어야 한다.
+  chmod 0644 "$release/collector/collector_runtime.py"
 fi
 # 재빌드 태그가 이동해도 Docker가 이전 manifest를 지우지 않도록 최초 이미지를 보존한다.
 # API/AI의 최초 기록은 dev/prod가 공유하며 같은 커밋의 새 빌드로 덮어쓰지 않는다.
@@ -51,6 +65,11 @@ APP_AI_ENV_FILE=$ai_env_file
 WEB_HTTP_PORT=$web_port
 PUBLIC_ORIGIN=https://${DEPLOY_HOST:-k15b103.p.ssafy.io}:$public_port
 EOF
+  if [[ "$target" == dev && -f "$release/compose.runner.yml" ]]; then
+    runner_image=$(retain_image runner "$revision" "jobis/runner:$revision")
+    printf 'RUNNER_IMAGE=%s\nRUNNER_IMAGE_ANCHOR=jobis/runner-retained:%s\nAPP_RUNNER_ENV_FILE=%s/dev-runner.env\n' \
+      "$runner_image" "$revision" "$env_root" >> "$release/release.env.next"
+  fi
   mv -Tf "$release/release.env.next" "$release/release.env"
 fi
 verify_release_images "$release"
