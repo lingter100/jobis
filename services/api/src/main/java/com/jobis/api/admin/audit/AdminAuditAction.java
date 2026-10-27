@@ -4,5 +4,7 @@ package com.jobis.api.admin.audit;
 public enum AdminAuditAction {
   ADMIN_BOOTSTRAP,
   ADMIN_ACCOUNT_CREATE,
-  ROLE_REVOKE
+  ROLE_REVOKE,
+  NOTICE_PUBLISH,
+  NOTICE_UNPUBLISH
 }
