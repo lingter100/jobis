@@ -51,6 +51,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--score", action="store_true")
+    ap.add_argument("--candidates", type=int, help="EXP-0036: 추천(B) 상위 N개를 LLM 재순위 입력으로 쓴다")
+    ap.add_argument("--rerank", type=Path, nargs="*", default=[],
+                    help="EXP-0036: rerank_llm.py 결과. 시스템 L_<이름>(LLM 점수순)·F_<이름>(원래 순위와 RRF)을 더한다")
     a = ap.parse_args()
     personas = json.loads((HERE / "personas.json").read_text(encoding="utf-8"))
     con = details.connect()
@@ -70,6 +73,21 @@ def main():
             "B": [p["id"] for p in engine.recommend(ps["conditions"], ps["profile"], K)["items"]],
         }
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.candidates:
+        rows = []
+        for ps in personas:
+            ranked = [p["id"] for p in engine.recommend(ps["conditions"], ps["profile"], a.candidates)["items"]]
+            for rank, pid in enumerate(ranked):
+                rows.append({"key": hashlib.sha1(f"{ps['id']}|{pid}".encode()).hexdigest()[:12], "rank": rank,
+                             "postingId": pid, "persona": {k: ps[k] for k in ("id", "summary", "conditions", "profile")},
+                             "posting": summary(engine, by_id[pid])})
+        (a.out / "candidates.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "
+" for r in rows),
+                                                encoding="utf-8")
+        print(f"후보 {len(rows)}개")
+        return
+    for path in a.rerank:
+        add_reranked(runs, path, a.out)
     if a.score:
         score(a.out, personas, runs, engine, by_id)
         return
@@ -101,6 +119,29 @@ def main():
     print(json.dumps(info, ensure_ascii=False))
 
 
+def add_reranked(runs, path, out):
+    """후보 파일의 원래 순위와 LLM 점수로 L(점수순, 같으면 원래 순위)·F(두 순위의 RRF) 순위를 만든다."""
+    cands = [json.loads(x) for x in (out / "candidates.jsonl").read_text(encoding="utf-8").split("
+") if x.strip()]
+    scores = {}
+    for line in path.read_text(encoding="utf-8").split("
+"):
+        if line.strip():
+            r = json.loads(line)
+            scores[r["key"]] = r.get("score")
+    name = path.stem.replace("scores_", "")
+    by_persona = {}
+    for c in cands:
+        by_persona.setdefault(c["persona"]["id"], []).append(c)
+    for pid, cs in by_persona.items():
+        cs.sort(key=lambda c: c["rank"])
+        llm = sorted(cs, key=lambda c: (-(scores.get(c["key"]) or 0), c["rank"]))
+        runs[pid][f"L_{name}"] = [c["postingId"] for c in llm[:K]]
+        llm_rank = {c["key"]: i for i, c in enumerate(llm)}
+        fused = sorted(cs, key=lambda c: -(1 / (60 + c["rank"] + 1) + 1 / (60 + llm_rank[c["key"]] + 1)))
+        runs[pid][f"F_{name}"] = [c["postingId"] for c in fused[:K]]
+
+
 def score(out, personas, runs, engine, by_id):
     judged = {}
     for line in (out / "judgments.jsonl").read_text(encoding="utf-8").split("\n"):
@@ -108,7 +149,7 @@ def score(out, personas, runs, engine, by_id):
             r = json.loads(line)
             judged[r["key"]] = int(r["grade"])
     report = {}
-    for system in ("A", "B0", "B"):
+    for system in list(next(iter(runs.values()))):
         p10, ndcg, viol, unjudged = [], [], [], 0
         for ps in personas:
             ranked = runs[ps["id"]][system]
