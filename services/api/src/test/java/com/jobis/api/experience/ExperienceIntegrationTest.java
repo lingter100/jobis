@@ -139,6 +139,29 @@ class ExperienceIntegrationTest {
   }
 
   @Test
+  void storesDayPrecisionAndRejectsReversedDatesWithinMonth() throws Exception {
+    UUID id = UUID.randomUUID();
+    String input = body(id, 0, "경험")
+        .replace("2026-01-01", "2026-10-15")
+        .replace("2026-02-01", "2026-10-27");
+    mvc.perform(post("/api/v1/experiences").with(owner(1)).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(input))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.startYm").value("2026-10-15"))
+        .andExpect(jsonPath("$.endYm").value("2026-10-27"));
+    mvc.perform(get("/api/v1/experiences/" + id).with(owner(1)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.startYm").value("2026-10-15"))
+        .andExpect(jsonPath("$.endYm").value("2026-10-27"));
+    mvc.perform(patch("/api/v1/experiences/" + id).with(owner(1)).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body(id, 0, "경험")
+                .replace("2026-01-01", "2026-10-27")
+                .replace("2026-02-01", "2026-10-15")))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void validatesFieldsPeriodAndCsrf() throws Exception {
     UUID id = UUID.randomUUID();
     mvc.perform(

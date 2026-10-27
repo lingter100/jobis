@@ -17,10 +17,8 @@ public record ExperienceInput(
     @NotNull @Size(max = 30) List<@NotBlank @Size(max = 100) String> skills,
     @NotNull @PositiveOrZero Long revision) {
 
-  @AssertTrue(message = "종료 월은 시작 월 이후여야 하며 월의 첫날로 입력해야 합니다.")
+  @AssertTrue(message = "종료일은 시작일보다 빠를 수 없습니다.")
   public boolean isPeriodValid() {
-    return (startYm == null || startYm.getDayOfMonth() == 1)
-        && (endYm == null || endYm.getDayOfMonth() == 1)
-        && (startYm == null || endYm == null || !endYm.isBefore(startYm));
+    return startYm == null || endYm == null || !endYm.isBefore(startYm);
   }
 }

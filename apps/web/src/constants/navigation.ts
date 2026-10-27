@@ -53,7 +53,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
   },
   {
     label: "자기소개서",
-    href: ROUTES.coverLetterNew,
+    href: ROUTES.coverLetters,
     items: [
       {
         label: "내 경험",
@@ -64,7 +64,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       {
         label: "자기소개서",
         description: "자소서 작성·보관·지원 관리",
-        href: ROUTES.coverLetterNew,
+        href: ROUTES.coverLetters,
         icon: FileText,
       },
       {
