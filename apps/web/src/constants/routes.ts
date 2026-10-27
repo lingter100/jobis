@@ -13,6 +13,7 @@ export const ROUTES = {
   careerProfile: "/career-profile",
   roadmap: "/roadmap",
   companies: "/companies",
+  recommend: "/recommend",
   recommendCompany: "/recommend-company",
   community: "/community",
   /** 글을 쓴 뒤에는 새 글이 맨 위에 보이도록 최신순으로 연다. */
