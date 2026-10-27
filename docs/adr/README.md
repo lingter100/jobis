@@ -77,3 +77,4 @@
 | [0061](0061-lg-authenticated-question-metadata.md) | LG 인증 문항 메타데이터의 직무 귀속과 비공개 투영 | 승인 |
 | [0062](0062-pc-question-device-execution.md) | 웹 요청 기반 PC 문항 작업과 기기 세션 보호 | 승인 |
 | [0063](0063-posting-recommendation-api.md) | 맞춤 공고 추천의 무상태 AI 추천 API와 순위 방식 | 제안 |
+| [0064](0064-background-question-auth-window.md) | PC 문항 수집의 백그라운드 실행과 인증창 분리 | 승인 |

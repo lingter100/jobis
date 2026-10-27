@@ -6,11 +6,14 @@ import { join, resolve } from 'node:path';
 import { _electron, chromium } from 'playwright';
 import { ProtectedStore } from '../src/protected-store.mjs';
 import { osCrypto } from '../src/os-crypto.ts';
+import { build } from 'esbuild';
+import { createRequire } from 'node:module';
 
 const root=await mkdtemp(join(tmpdir(),'jobis-native-173-'));
 const executablePath=resolve('browser/chromium-1248/chrome-win64/chrome.exe');
 let electron, browser;
-const launchOptions=process.argv[2]?{executablePath:resolve(process.argv[2]),args:[],timeout:60000}:{args:[resolve('.')],timeout:30000};
+const isolated='--jobis-test-user-data='+join(root,'app-state');
+const launchOptions=process.argv[2]?{executablePath:resolve(process.argv[2]),args:[isolated],timeout:60000}:{args:[resolve('.'),isolated],timeout:30000};
 const crypto=osCrypto({
   encryptStringAsync:async text=>Buffer.from(await electron.evaluate(async({safeStorage},value)=>Array.from(await safeStorage.encryptStringAsync(value)),text)),
   decryptStringAsync:bytes=>electron.evaluate(({safeStorage},value)=>safeStorage.decryptStringAsync(Buffer.from(value)),Array.from(bytes)),
@@ -21,6 +24,7 @@ try {
   const win=await electron.firstWindow();
   await win.getByRole('button',{name:'이 PC 연결하기'}).waitFor({timeout:15000});
   assert.equal(await win.evaluate(()=>typeof window.require),'undefined');
+  assert.equal(await electron.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.close();return !w.isDestroyed()&&!w.isVisible();}),true);
   assert.equal(await electron.evaluate(({safeStorage})=>safeStorage.isAsyncEncryptionAvailable()),true);
   browser=await chromium.launch({executablePath,headless:true});
   let context=await browser.newContext();
@@ -40,5 +44,18 @@ try {
   const after=await context.newPage();await after.goto('https://session.example.test/');
   assert.equal(await after.evaluate(()=>localStorage.getItem('synthetic-login')),'native-test-only');
   await context.close();await store.clear();
-  console.log(JSON.stringify({nativeCrypto:true,encryptedOnDisk:true,appRestart:true,cookieAndLocalStorageRestored:true,rendererNodeDisabled:true,realSiteLogin:false}));
+  await build({entryPoints:['src/pc-agent.ts'],bundle:true,platform:'node',format:'cjs',target:'node24',outfile:'.test-build/agent.cjs',external:['playwright']});
+  const {PcAgent}=createRequire(import.meta.url)('../.test-build/agent.cjs');
+  const agent=new PcAgent(store,()=>{},executablePath);agent.device={ownerId:'synthetic-owner'};
+  try {
+    const background=await agent.context('synthetic.v1','about:blank');
+    const surface=await agent.loginSurface('synthetic.v1','about:blank',background);
+    await surface.page.context().addCookies([{name:'synthetic-login',value:'native-handoff-only',domain:'session.example.test',path:'/'}]);
+    const resumed=await surface.resume();
+    assert.equal(agent.loginBrowser,null);
+    assert.equal((await resumed.context().cookies('https://session.example.test/'))[0].value,'native-handoff-only');
+    assert.equal((await store.read('site-synthetic-v1')).ownerId,'synthetic-owner');
+    await agent.closeBrowsers();assert.equal(agent.browser,null);
+  } finally {await agent.stop();await store.clear();}
+  console.log(JSON.stringify({nativeCrypto:true,encryptedOnDisk:true,appRestart:true,cookieAndLocalStorageRestored:true,rendererNodeDisabled:true,closeHidesWindow:true,loginWindowReturnsToBackground:true,idleBrowserClosed:true,realSiteLogin:false}));
 } finally {await browser?.close();await electron?.close();}
