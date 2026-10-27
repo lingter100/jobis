@@ -22,8 +22,46 @@ export type Workspace = {
   applicationUrl: string;
   state: string;
   hasSession: boolean;
-  observation: PrivateObservation | null;
+  observation: PrivateObservation | LgQuestionObservation | null;
 };
+export type LgQuestionCollection = {
+  contractVersion: "lg-question-preview.v1";
+  requestId: string;
+  noticeId: string;
+  applicationUrl: string;
+  observedAt: string;
+  durationMs: number;
+  coverage: "official_sector_previews_only";
+  sectors: {
+    id: string;
+    organization: string;
+    job: string;
+    location: string;
+    status: "observed" | "unparsed" | "unavailable" | "needs_auth" | "failed";
+    reason: string | null;
+    previewText: string;
+    previewSha256: string;
+    questions: { order: number; text: string; start: number; end: number }[];
+  }[];
+};
+export type LgQuestionObservation = {
+  contractVersion: "private-lg-question-observation.v1";
+  collection: LgQuestionCollection;
+};
+export type LocalQuestionRequest = {
+  requestId: string;
+  applicationId: string;
+  applicationUrl: string;
+  expiresAt: string;
+};
+declare global {
+  interface Window {
+    jobisQuestionCollector?: (request: {
+      requestId: string;
+      applicationUrl: string;
+    }) => Promise<LgQuestionCollection>;
+  }
+}
 export type BrowserSession = {
   sessionId: string;
   ownerId: string;
@@ -43,6 +81,9 @@ const errors: Record<string, string> = {
   FORM_WORKSPACE_NOT_FOUND: "접근할 수 있는 문항 확인 기록이 없습니다.",
   FORM_WORKSPACE_RATE_LIMITED: "확인 요청이 많습니다. 잠시 후 다시 시도해 주세요.",
   SITE_SESSION_REQUIRED: "지원 페이지를 먼저 열어 주세요.",
+  LOCAL_QUESTION_REQUEST_EXPIRED: "확인 시간이 지났습니다. 문항 확인을 다시 시작해 주세요.",
+  LG_QUESTION_RESULT_INVALID: "조회 결과를 검증하지 못했습니다. 문항을 다시 확인해 주세요.",
+  LOCAL_QUESTION_RESULT_CONFLICT: "다른 결과가 이미 저장됐습니다. 새 문항 확인을 시작해 주세요.",
   FORM_PROVIDER_UNAVAILABLE:
     "연결이 종료됐거나 페이지 동작을 지원하지 않습니다. 다시 열어 확인해 주세요.",
 };

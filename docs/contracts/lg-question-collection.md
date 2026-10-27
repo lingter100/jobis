@@ -1,0 +1,70 @@
+# LG PC 문항 조회 계약
+
+172번 / ADR-0059. 일반 설치 앱은 173 후속이며, 현재 구현은 문항 확인 전용 실행 호스트다.
+공고 수집·모델 추출은 변경하지 않는다. 기존 서버 수동 계약은 session-form-binding.md에 보존한다.
+
+## 실행
+
+Node 24와 저장소 의존성, Playwright Chromium 설치 후 저장소에서 실행한다.
+
+```powershell
+cd services/runner
+npm ci
+npx playwright install chromium
+node src/local-questions.ts "https://k15b103.p.ssafy.io:28443/application-forms/?postingId=group%3Alg-1001393&positionId=group%3Alg-1001393-1"
+```
+
+전용 Jobis 창에 본인 계정으로 로그인하고 문항 자동 확인을 누른다. LG 로그인이 필요할 때만
+별도 탭에서 로그인한다. 나머지 모집 분야 순회·저장·재조회는 자동이다. 세션은 창 종료 시 없어진다.
+일반 브라우저에서는 저장 결과 조회만 가능하다. 웹 쿠키를 추출하거나 기존 Chrome 프로필을 복사하지 않는다.
+기존 개발용 테스트 회원과 실제 LG 회원은 서로 다른 인증이다.
+
+## API
+
+본인 Jobis 세션과 CSRF가 필요하고 응답은 no-store다. 타 회원의 workspace는 404다.
+
+- `POST /api/v1/application-form-workspaces` `{postingId,positionId}`: 기존 공고/직무 참조.
+- `POST /api/v1/application-form-workspaces/{id}/local-questions/requests`: 요청 발급.
+  `{requestId,applicationId,applicationUrl,expiresAt}`. 10분, 회원당 시간당 30개, 새 요청은 이전 revision을 대체한다.
+- PC 연결 `jobisQuestionCollector({requestId,applicationUrl})`: 공식 LG 조회 두 개만 사용.
+- `POST /api/v1/application-form-workspaces/{id}/local-questions/requests/{requestId}/result`: 결과 제출.
+- `GET /api/v1/application-form-workspaces/{id}`: 저장한 observation 조회.
+
+요청 ID는 인증 토큰이 아니다. 결과 제출도 회원 인증/CSRF가 필요하다.
+서버 target은 source posting/position과 실제 지원 URL의 해시이며 공식 recSectorId는 별도 저장한다.
+현재 API 응답의 그룹 공고는 여러 position을 포함할 수 있으므로 선택한 position의 URL을 사용한다.
+
+## 결과
+
+`lg-question-preview.v1`: requestId, noticeId, applicationUrl, observedAt, durationMs,
+coverage=`official_sector_previews_only`, sectors 배열.
+각 sector는 id, organization, job, location, status, reason, previewText, previewSha256,
+questions(`order,text,start,end`)다. SHA-256은 원문 UTF-8 기준, start/end는 Unicode code point 기준이다.
+
+| 상태 | 의미 |
+| --- | --- |
+| observed | 번호를 검증해 분리한 분야별 문항 |
+| unparsed | 미리보기 있음, 문항 경계가 불명확해 원문 그대로 보존 |
+| unavailable | INF_NODATA 또는 빈 미리보기. 문항 없음의 증거가 아님 |
+| needs_auth | 로그인 미완료/만료 |
+| failed | 요청/대상/형식 확인 실패 |
+
+중앙이 추가한 `private-lg-question-observation.v1`은 ownerId/applicationId/positionRef와 collection,
+검수·범위·없음·작성/제출 false, 미확인 이유를 가진다. raw cookie/개인 답변/임의 필드는 거부한다.
+번호·본문 근거/해시 검증은 의미적 정확성이나 모든 분기 확인을 보증하지 않는다.
+
+## 오류·복구
+
+- 같은 요청과 같은 결과 재전송: 중복 INSERT 없이 성공. 다른 결과: 409 `LOCAL_QUESTION_RESULT_CONFLICT`.
+- 만료: 409 `LOCAL_QUESTION_REQUEST_EXPIRED`, 다른 revision: `FORM_WORKSPACE_CHANGED`.
+- 공고 지원 URL/직무 변경: 409 `SOURCE_POSITION_CHANGED`. 공고에서 다시 시작한다.
+- 잘못된 필드·위치·해시·대상: 422 `LG_QUESTION_RESULT_INVALID`.
+- 창을 닫거나 통신이 실패하면 새 요청으로 다시 확인한다. 자동 무한 재시도/오프라인 큐는 없다.
+- 자동 수집은 직무 분야별 미리보기까지다. 개인 조건/추가 인증/지원서 작성 후 문항은 미확인으로 남긴다.
+
+## 검증
+
+`RUNNER_BROWSER_TEST=1 npm test`: 로그인 후 자동 재개·분야 분기·소유자 변경 차단 포함.
+API `LocalQuestionIntegrationTest`: 소유권/CSRF, 저장·재조회·멱등성, 요청 만료·경합,
+변경 원문·잘못된 근거·예상하지 못한 개인정보 필드 거부.
+실제 LG 표본·개발 배포 검증은 EXP-0029에 구분해 기록한다.
