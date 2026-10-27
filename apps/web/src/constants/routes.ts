@@ -27,6 +27,16 @@ export const ROUTES = {
   account: "/account",
   accountCareer: "/account/career",
   faq: "/faq",
+  /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0060) */
+  admin: "/admin",
+  adminLogin: "/admin/login",
+  adminPassword: "/admin/password",
+  adminNotices: "/admin/notices",
+  adminFaqs: "/admin/faqs",
+  adminInquiries: "/admin/inquiries",
+  adminUsers: "/admin/users",
+  adminAccounts: "/admin/admins",
+  adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;
