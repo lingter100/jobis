@@ -127,7 +127,7 @@ API 환경 파일은 `/etc/jobis/dev.env`, `/etc/jobis/prod.env`, AI 설정은 `
 
 GitLab의 **Integrations → Jenkins**는 별도 GitLab 플러그인 방식의 설정이다. 이 구성에서는 GitLab Branch Source의 웹훅을 사용하므로 중복 빌드가 생기지 않게 별도 Integration을 추가하지 않는다.
 
-7. GitLab에서 두 장기 브랜치를 보호하고 직접 push를 차단한다. 승인한 MR로만 변경을 반영한다. 팀원 1명 승인을 플랫폼에서 강제할 수 있는지는 실제 GitLab 권한·기능에 따라 확인하고, 미지원이면 문서 규칙으로 유지한다.
+7. GitLab에서 두 장기 브랜치를 보호하고 직접 push를 차단한다. 자체 리뷰·관련 검증을 완료한 MR로 변경을 반영한다. [ADR-0058](../adr/0058-optional-peer-approval.md)에 따라 팀원 승인 수를 병합 조건으로 강제하지 않는다. 보호 브랜치와 필수 CI 검사는 유지한다.
 8. 최초 branch scan, GitLab webhook Test, 실제 변경 이벤트를 각각 확인한다. webhook 2xx만으로 빌드·배포 성공을 판단하지 않는다.
 
 적용한 Jenkins 설정:
