@@ -176,3 +176,27 @@ ESLint·tsc, API Docker `--target test`를 수행한다. 실제 사이트 시험
 
 원본 측정(원문·회원 값 없음): 저장소 밖 test-runs/172-lg-auth-live-result.txt,
 172-lg-auth-api-check.json(첫 실패), 172-lg-auth-api-check-retry.json(115개 성공).
+
+## 14. v2 개발 배포·실제 저장·웹 조회
+
+- MR !99, develop 8cbeafe074e61eb666305d606dc353e4e7661818, Jenkins #64 SUCCESS(386.854초).
+  공개 release revision 일치, web/api/ai/runner 4개 healthy를 확인했다.
+- 실제 로그인된 PC 브라우저에 생산 TypeScript 함수를 연결해 배포 웹의 버튼으로
+  1001393/1002314/1002328/1002265를 조회·저장했다. 실제 사이트·API·DB 검증이며,
+  일반 설치 앱 배포나 별도 개인 조건 입력/저장 시험으로 보고하지 않는다.
+- 중앙 MySQL 읽기 전용 점검: 공개 관찰 5개·기존 v1 관찰 4개 유지, v2 관찰 4개 추가.
+  모든 payload/투영본 SHA-256 일치, 투영본 JSON=문항 배열 일치, 개인 답변 value 필드 없음.
+  reviewApproved/coverageVerified/noQuestionsConfirmed는 모두 false다.
+- 웹에서 1001393의 200~1000/100~500 분량·안내, 1002314의 4문항, 1002265의
+  자료 미확보 상태를 확인했다. 1002328의 2번 분야를 선택하면 미리보기 2문항만 보이며
+  1번 분야의 100~700 분량은 표시되지 않는다.
+- PC 연결 함수가 없는 일반 웹 탭에서도 저장된 문항·분량이 표시되고 새 수집 버튼은 비활성이다.
+  처음 선택한 탭에는 이전 시험 연결 함수가 남아 있어 일반 웹 증거로 사용하지 않고,
+  연결 없는 탭을 확인해 다시 검사했다. 화면 캡처를 직접 확인했다.
+- 공식 checkJobNoticeConsentStatus 조회에서 1002328/1002265의 hasRequiredConsent=false였다.
+  이후 지원 양식 화면은 공고별 필수 동의 경로를 거친다. 동의/기본정보·직무 선택을 저장한 뒤
+  달라지는 문항은 이번에 확인하지 않았다. 지원서 생성·동의·저장·제출을 실행하지 않았다.
+  172의 읽기 수집·분량/직무 귀속·저장/조회 완료와 전체 개인 조건 분기 검증을 구분한다.
+
+증거(저장소 밖): 172-lg-auth-deploy.json, 172-lg-auth-db-result.json,
+172-lg-auth-api-check-integrated.json(통합 131개), 172-lg-auth-saved-web.png.
