@@ -6,4 +6,5 @@ async function action(id,fn){el(id).disabled=true;el("error").textContent="";try
 el("connect").onclick=()=>action("connect",()=>window.jobisPc.connect());
 el("open").onclick=()=>action("open",()=>window.jobisPc.open());
 el("disconnect").onclick=()=>action("disconnect",()=>window.jobisPc.disconnect());
+el("quit").onclick=()=>window.jobisPc.quit();
 window.jobisPc.changed(()=>void render());window.jobisPc.error(text=>{el("error").textContent=text;});void render();
