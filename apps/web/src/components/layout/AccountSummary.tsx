@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ListChecks } from "lucide-react";
+import { ListChecks, Star } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import type { AuthUser } from "@/features/auth/api";
@@ -26,6 +26,17 @@ export function AccountSummary({
         <span>
           <span className="block text-base text-[#333]">지원 진행상황</span>
           <span className="block text-sm text-[#777]">지원 진행상황을 확인하세요</span>
+        </span>
+      </Link>
+      <Link
+        href={ROUTES.favorites}
+        onClick={onNavigate}
+        className="mt-3 flex gap-3 rounded-xl border border-[#eee] bg-white px-4 py-3"
+      >
+        <Star aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+        <span>
+          <span className="block text-base text-[#333]">즐겨찾기한 공고</span>
+          <span className="block text-sm text-[#777]">저장한 공고를 모아 보세요</span>
         </span>
       </Link>
     </div>
