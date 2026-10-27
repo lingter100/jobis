@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { MobileHeaderLinks } from "@/components/layout/MobileHeaderLinks";
 import { MobileMenuSheet } from "@/components/layout/MobileMenuSheet";
+import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +33,7 @@ export function MobileHeader({ className }: MobileHeaderProps) {
           앱 다운로드
         </Link>
         <MobileMenuSheet />
+        <NotificationMenu mobile />
       </div>
     </header>
   );

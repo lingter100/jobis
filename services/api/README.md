@@ -9,6 +9,9 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 
 ## 현재 구현
 
+- `/api/v1/favorites`: 세션 계정의 공고 즐겨찾기 등록·해제·조회. 공개 공고 API에서 존재·제목·마감일을 확인하며 동시 재요청을 복합 PK로 제한한다.
+- `/api/v1/notifications`: 실제 즐겨찾기 공고의 마감 알림 조회·읽음 저장. 로그인 여부와 관계없이 기본 5분마다 생성하고 마감 시각별 중복을 막는다. Flyway V8/V9와 [계약·오류·설정](../../docs/contracts/favorites-notifications.md), [검증 기록](../../docs/records/experiments/0028-favorites-notifications-verification.md)을 참고한다.
+
 - `/api/v1/experiences`: 계정별 경험 등록·조회·수정·소프트 삭제, 원문·기술 트랜잭션 저장, revision 충돌 검사. 상세 요청·응답은 [경험 API 계약](../../docs/contracts/api.md#경험-api) 참조.
 - Flyway `V2__create_experience_tables.sql`: `attachment_file`, `experience`, `experience_skill`. 기존 V1 이후 추가되며 설계 DDL 전체 적용을 뜻하지 않는다.
 

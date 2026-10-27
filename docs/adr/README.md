@@ -28,8 +28,8 @@
 | [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 (세션 보관 위치는 ADR-0054로 일부 대체) |
 | [0013](0013-posting-hybrid-semantic-search.md) | 공고 검색에 오픈소스 임베딩 하이브리드 검색 도입 | 제안 |
 | [0014](0014-local-email-password-authentication.md) | 자체 이메일 비밀번호 우선 구현과 Google 로그인 후속 추가 | 승인 |
-| [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 (개발 DB 배치는 ADR-0016으로 일부 대체) |
-| [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 대체됨 (ADR-0018) |
+| [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 (개발 DB 배치는 ADR-0016, 팀원 승인 의무는 ADR-0058로 일부 대체) |
+| [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 대체됨 (ADR-0018, 팀원 승인 규칙 언급은 ADR-0058) |
 | [0017](0017-mattermost-deployment-notifications.md) | Mattermost 배포 결과 알림 | 승인 |
 | [0018](0018-database-snapshot-promotion.md) | 개발 DB 스냅샷의 운영 자동 반영 | 승인 |
 | [0019](0019-fsc-company-information.md) | 금융위원회 기업기본정보 API 연동 | 승인 |
@@ -70,3 +70,5 @@
 | [0054](0054-web-linked-local-application-runner.md) | 웹 연동 PC 앱의 문항 조회와 지원서 임시 저장 | 승인 |
 | [0055](0055-central-analysis-read.md) | 중앙 MySQL 추출 결과의 읽기 전용 조회 | 승인 |
 | [0056](0056-public-form-providers.md) | 공개 지원 양식 수집의 플랫폼 분기와 확인 범위 유지 | 승인 |
+| [0057](0057-favorites-notifications.md) | 계정별 즐겨찾기와 마감 알림 저장 경계 | 제안 |
+| [0058](0058-optional-peer-approval.md) | MR 팀원 승인 의무 폐지 | 승인 |

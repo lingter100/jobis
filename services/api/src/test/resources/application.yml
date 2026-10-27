@@ -14,6 +14,8 @@ spring:
       hibernate.jdbc.time_zone: UTC
 
 jobis:
+  notifications:
+    enabled: false
   auth:
     session-cookie-name: JOBIS_SESSION
     session-duration: P7D
