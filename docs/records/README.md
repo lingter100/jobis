@@ -52,3 +52,4 @@
 | [EXP-0027](experiments/0027-public-form-providers.md) | 공개 지원 문항 수집 범위와 중앙 저장 검증 | ai | 완료 |
 | [EXP-0028](experiments/0028-favorites-notifications-verification.md) | 즐겨찾기와 알림의 계정 격리 및 재시도 검증 | api · web | 완료 |
 | [EXP-0029](experiments/0029-lg-local-question-collection.md) | LG PC 문항 자동 조회와 중앙 저장 검증 | runner | 완료 |
+| [EXP-0030](experiments/0030-career-materials-verification.md) | 이력 첨부자료 저장·권한·복구 검증 | project | 완료 (로컬, 배포는 MR/Jira) |

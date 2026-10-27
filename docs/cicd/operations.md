@@ -141,6 +141,8 @@ baseline version의 기본값 1을 사용하면 V1을 건너뛰므로 사용하�
 
 ### 복구와 볼륨 보존
 
+이력 첨부는 환경별 `jobis-dev_career-files` / `jobis-prod_career-files` 외부 볼륨을 API에만 연결한다. 개발 배포 전 API 쓰기를 멈추고 SQL·암호문 쌍 백업과 임시 볼륨 복원 시험을 수행한다. 암호화 키·호스트 Nginx 적용·독립 백업·운영 DB 복제 차단은 [이력 첨부 저장·복구](career-attachments-storage.md)를 따른다.
+
 DB를 실제 복원해야 하면 서비스 쓰기를 중단하고 최신 상태도 별도 보존한 뒤, 대상 환경·백업 시각·복구로 사라질 변경을 확인한다. 백업을 별도 시험 스키마에 복원하고 테이블·건수·로그인 등 실제 흐름을 검증한 후 운영 복원을 결정한다. 운영 스키마를 자동 삭제·덮어쓰는 명령을 정기 배포에 넣지 않는다.
 
 Docker named volume은 컨테이너 교체와 분리해 보존한다. 운영 명령에 `docker compose down -v`, `docker volume prune`을 사용하지 않는다. SQLite는 쓰기를 멈추거나 SQLite backup API로 일관된 사본을 만들고 이미지·첨부와 함께 보관한다. 새 서비스의 개인 파일 저장소가 추가되면 그 볼륨·복원 절차도 이 문서에 추가한다.
