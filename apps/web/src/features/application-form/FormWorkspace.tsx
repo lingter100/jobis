@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { LgSectorQuestions } from "./LgSectorQuestions";
 import {
   createWorkspace,
   readWorkspace,
@@ -62,7 +63,7 @@ function OwnedWorkspace() {
       setBusy(false);
     }
   }
-  async function collect() {
+  async function collect(includeAuthenticated = false) {
     const collector = window.jobisQuestionCollector;
     if (!collector) throw new Error("PC 연결 창에서 이 공고를 열어 주세요.");
     const app = value || (posting && position ? await createWorkspace(posting, position) : null);
@@ -83,6 +84,7 @@ function OwnedWorkspace() {
     const result = await collector({
       requestId: request.requestId,
       applicationUrl: request.applicationUrl,
+      includeAuthenticated,
     }).catch((error: unknown) => {
       const code = error instanceof Error ? error.message : "";
       if (code.includes("LOCAL_ACCOUNT_CHANGED_RESTART"))
@@ -103,7 +105,8 @@ function OwnedWorkspace() {
     setValue(await readWorkspace(app.applicationId));
     setSector("");
     setMessage(
-      result.sectors.some((s) => s.status === "needs_auth")
+      result.sectors.some((s) => s.status === "needs_auth") ||
+        (includeAuthenticated && result.formMetadata?.status === "needs_auth")
         ? "로그인을 완료하지 못했어요. 로그인 후 문항 확인을 다시 시작해 주세요."
         : "모집 분야별 조회 결과를 저장하고 다시 확인했어요.",
     );
@@ -141,6 +144,13 @@ function OwnedWorkspace() {
         <button className={button} disabled={busy || !connected} onClick={() => void run(collect)}>
           문항 자동 확인·저장
         </button>
+        <button
+          className={button}
+          disabled={busy || !connected}
+          onClick={() => void run(() => collect(true))}
+        >
+          로그인 후 분량까지 확인
+        </button>
         {value && (
           <button
             className={button}
@@ -167,8 +177,8 @@ function OwnedWorkspace() {
             확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")}
           </p>
           <p className="text-sm text-[#666]">
-            LG가 제공한 분야별 미리보기입니다. 개인 조건에 따른 추가 문항, 이후 단계, 필수 여부와
-            분량 제한은 아직 확인되지 않았습니다.
+            공식 모집 분야별 미리보기와 로그인 후 확보한 작성 양식입니다. 분량은 LG 응답에 명시된
+            분야에만 표시합니다. 개인 조건에 따른 추가 문항·이후 단계·필수 여부는 미확인입니다.
           </p>
           <label className="block text-sm">
             모집 분야{" "}
@@ -195,28 +205,7 @@ function OwnedWorkspace() {
                 <p className="text-xs text-[#777]">
                   {s.location} · LG 모집 분야 {s.id} 선택 시
                 </p>
-                {s.status === "observed" ? (
-                  s.questions.map((q) => (
-                    <div key={q.order} className="rounded bg-ivory p-3">
-                      <p className="whitespace-pre-wrap">
-                        {q.order}. {q.text}
-                      </p>
-                    </div>
-                  ))
-                ) : s.status === "unparsed" ? (
-                  <>
-                    <p className="text-sm">문항 구분을 확인해야 하는 미리보기입니다.</p>
-                    <p className="whitespace-pre-wrap">{s.previewText}</p>
-                  </>
-                ) : (
-                  <p className="text-sm">
-                    {s.status === "needs_auth"
-                      ? "LG 로그인이 필요합니다."
-                      : s.status === "unavailable"
-                        ? "LG에서 문항 미리보기를 제공하지 않았습니다. 문항이 없다는 뜻은 아닙니다."
-                        : "이 분야의 문항을 확인하지 못했습니다. 다시 조회해 주세요."}
-                  </p>
-                )}
+                <LgSectorQuestions sector={s} form={collection.formMetadata} />
               </article>
             ))}
         </section>
