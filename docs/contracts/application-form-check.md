@@ -1,7 +1,7 @@
 # 요청 기반 실제 지원 양식 자동 확인
 
 S15P31B103-171 / ADR-0052. 기존 [관찰 계약](application-form-observation.md)을 호출한다.
-LLM·GPU를 쓰지 않으며 첫 플랫폼은 Greenhouse 공개 양식이다.
+LLM·GPU를 쓰지 않는다. Greenhouse와 토스 기본 공개 양식을 지원한다(175, ADR-0056).
 
 ## 회원 API
 
@@ -12,9 +12,15 @@ LLM·GPU를 쓰지 않으며 첫 플랫폼은 Greenhouse 공개 양식이다.
 ```
 
 `purpose`는 `check` 또는 `prepare_draft`. 후자는 초안 생성 전 문항 확인 요청이며 실제 초안을
-생성하지 않는다. URL은 query/fragment/인증 정보 없는 정규 Greenhouse 주소만 지원한다.
+생성하지 않는다. Greenhouse 정규 주소와 토스 `https://toss.im/career/job-detail?job_id={id}` /
+`https://toss.im/career/apply/basic/{id}`를 지원한다. 토스는 두 주소를 동일 기본 지원 URL로
+정규화하여 같은 작업으로 공유한다. 추가 query/fragment/인증 정보는 거절한다.
 다른 플랫폼은 422 `FORM_PLATFORM_NOT_SUPPORTED`; 미설정은 503; 회원별 1시간 안의
 신규 요청(출처·목적 조합) 10개 초과는 429. 실패 요청을 문항 없음으로 표시하지 않는다.
+
+토스 공고의 실제 지원 링크가 기본 양식과 다르면 작업은 `APPLICATION_BRANCH_UNSUPPORTED`로
+실패한다. 이 오류를 재시도하거나 그룹 공고를 특정 계열사로 임의 배정하지 않는다.
+서술형 입력·첨부/기본 입력을 구분하며 초기 공개 화면의 항목 수를 전체 문항 수로 표시하지 않는다.
 
 작업 중에는 202, 5분 안의 결과 재사용이면 200. 같은 회원·출처·목적은 같은 requestId를 반환한다.
 공개 출처별 실제 수집 작업은 회원 간 공유하고 요청 ID·조회 권한은 분리한다.

@@ -40,7 +40,7 @@ class ObservedQuestion(Strict):
 
 class FormObservation(Strict):
     contract_version: Literal["application-form-observation.v1"]
-    platform: Literal["greenhouse"]
+    platform: Literal["greenhouse", "toss"]
     source_key: Identifier
     application_url: Annotated[str, Field(max_length=2048)]
     observed_at: str

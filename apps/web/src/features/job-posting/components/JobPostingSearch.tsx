@@ -7,6 +7,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch";
 import { useJobPostings, type FetchState } from "@/features/job-posting/api";
 import type { JobPosting } from "@/features/job-posting/types";
+import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
 import {
@@ -59,6 +60,7 @@ function PostingResults({
   const firstPage = Math.max(1, Math.min(currentPage - 2, pages - 4));
   return (
     <div className="py-6 md:py-8">
+      <FavoritesNotice />
       <div className="mb-5">
         <h2 className="text-2xl font-bold tracking-tight text-[#283746]">채용공고</h2>
         <p className="mt-2 text-sm text-[#728093]">

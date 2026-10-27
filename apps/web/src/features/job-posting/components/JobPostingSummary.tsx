@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CalendarDays, Share2 } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
+import { FavoriteButton } from "@/features/favorites/FavoriteButton";
+import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import type { JobPosting } from "@/features/job-posting/types";
 import { formatDateTime, formatDeadline } from "@/lib/date";
@@ -93,6 +95,8 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           공유
         </button>
       </div>
+      <FavoriteButton postingId={posting.id} className="mt-3 h-10" />
+      <FavoritesNotice />
       {notice && (
         <p role="status" className="mt-3 text-xs text-primary">
           {notice}

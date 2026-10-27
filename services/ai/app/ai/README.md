@@ -102,8 +102,10 @@ context는 서버가 인증·현재 자료/폼 조회·의미 연결·사이트 
 
 ## 실제 지원 양식 관찰·중앙 저장 (158번)
 
-`python -m app.ai.form_observe_cli --url <Greenhouse 지원 페이지> --output <Git 밖 새 JSON>`으로
-실제 지원 양식과 공개 양식 API를 대조한다. 공고 본문을 문항 입력으로 사용하지 않는다.
+`python -m app.ai.form_observe_cli --url <지원 URL> --output <Git 밖 새 JSON>`으로
+공개 실제 지원 양식을 확인한다. Greenhouse는 API+DOM을 대조하고 토스 기본 지원서는 익명 DOM을 읽는다.
+토스는 job-detail?job_id 공고 URL도 허용하되 실제 기본 지원 링크의 일치를 먼저 확인한다.
+다른 분기·그룹 공고는 실패로 남긴다. 공고 본문을 문항 입력으로 사용하지 않는다.
 공개 초기 화면만 확인하므로 전체 문항 없음·생성·제출 승인은 하지 않는다.
 
 중앙 연결은 `--observation <같은 JSON> --central-config <비공개 endpoint/token JSON>`으로 수행한다.

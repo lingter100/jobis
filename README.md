@@ -108,7 +108,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | 손현정 | 경험·자소서·지원·계정 등 개인 화면 |
 | 윤선민 | Spring API·중앙 DB·개인 자료/파일·실행/승인 원장·공고 API |
 
-GPU 배정 전 기준이며 자세한 수정 경로와 제외 범위는 [작업 분담](docs/team-work-allocation.md)을 따릅니다. 팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 최소 팀원 1명 승인 후 별도로 병합합니다.
+GPU 배정 전 기준이며 자세한 수정 경로와 제외 범위는 [작업 분담](docs/team-work-allocation.md)을 따릅니다. 팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 팀원 승인은 필수가 아니며 해당 작업의 병합 권한과 필수 검사를 확인합니다([ADR-0058](docs/adr/0058-optional-peer-approval.md)).
 
 ## 저장소
 

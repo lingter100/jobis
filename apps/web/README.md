@@ -1,5 +1,13 @@
 # apps/web
 
+## 즐겨찾기·알림 연결 (S15P31B103-150·152·186)
+
+홈·공고 목록/상세·달력의 즐겨찾기는 로그인 계정의 중앙 API를 사용한다. 프로필·모바일 계정 메뉴의 **즐겨찾기한 공고**에서 `/favorites`를 연다. 기존 브라우저 저장값은 계정 소유자가 확인되지 않아 자동 전송하지 않는다. 로그인·계정 전환마다 별도 상태를 만들고 이전 요청을 취소한다.
+
+PC·모바일 알림 메뉴는 실제 마감 알림과 읽음 저장을 연결한다. 없으면 빈 목록, 삭제/마감된 대상과 일시적인 조회 실패는 각각 안내한다. API 설정·응답은 [즐겨찾기와 알림 계약](../../docs/contracts/favorites-notifications.md), 검증 범위는 [EXP-0028](../../docs/records/experiments/0028-favorites-notifications-verification.md)을 따른다.
+
+홈·목록의 즐겨찾기에 실제 공고 ID가 필요하므로 기존 공개 목록을 읽는다. 개인화 추천 모델·인기 집계는 이 변경의 구현 범위가 아니다.
+
 웹·데스크톱 공통 화면 (공고 검색, 대시보드, 자소서 편집).
 
 - **스택:** Next.js 16 (App Router) + TypeScript, Tailwind CSS 4 + shadcn/ui — 결정 배경은 [ADR-0002](../../docs/adr/0002-web-frontend-stack.md)

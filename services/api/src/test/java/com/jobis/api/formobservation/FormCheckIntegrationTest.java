@@ -147,4 +147,45 @@ class FormCheckIntegrationTest {
     assertThatThrownBy(()->service.request(1,URL,"check")).isInstanceOf(FormCheckService.Failure.class).hasMessage("FORM_CHECK_RATE_LIMITED");
     assertThat(service.request(2,URL,"check").get("status")).isEqualTo("queued");
   }
+
+  @Test void tossNoticeAndActualFormShareOneJobAndPreserveObservationContract() throws Exception {
+    String form="https://toss.im/career/apply/basic/123";
+    var a=service.request(1,"https://toss.im/career/job-detail?job_id=123","check");
+    var b=service.request(1,form,"check");
+    assertThat(a.get("requestId")).isEqualTo(b.get("requestId"));
+    assertThat(b.get("applicationUrl")).isEqualTo(form);
+    assertThat(jdbc.queryForObject("SELECT source_key FROM application_form_check_job",String.class)).isEqualTo("toss:123");
+    var claim=service.claim();
+    observation.put("platform","toss"); observation.put("source_key","toss:123");
+    observation.put("application_url",form);
+    Map<String,Object> revision=new TreeMap<>();
+    for(String k:List.of("contract_version","platform","source_key","application_url","scope","visibility",
+        "coverage","status","unread_reasons","documents","questions")) revision.put(k,observation.get(k));
+    observation.put("form_revision",FormObservationValidator.hash(FormObservationValidator.canonical(revision)));
+    complete(claim);
+    mvc.perform(get(PUBLIC+"/"+a.get("requestId")).with(owner(1)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ready"))
+        .andExpect(jsonPath("$.observation.platform").value("toss"))
+        .andExpect(jsonPath("$.observation.no_questions_confirmed").value(false))
+        .andExpect(jsonPath("$.observation.drafting_authorized").value(false));
+    mvc.perform(get(PUBLIC+"/"+a.get("requestId")).with(owner(2))).andExpect(status().isNotFound());
+  }
+
+  @Test void tossTargetsRejectExtraParametersCredentialsAndUnknownBranches() {
+    for(String url:List.of("https://toss.im.evil.test/career/apply/basic/123",
+        "https://toss.im/career/job-detail?job_id=123&job_id=456",
+        "https://toss.im/career/apply/basic/123#apply", "https://user@toss.im/career/apply/basic/123",
+        "https://toss.im/career/apply/prospect/123", "https://toss.im/career/apply/basic/123\n"))
+      assertThatThrownBy(()->service.request(1,url,"check")).isInstanceOf(FormCheckService.Failure.class)
+          .hasMessage("FORM_PLATFORM_NOT_SUPPORTED");
+  }
+
+  @Test void unsupportedBranchFailureDoesNotRetryOrBecomeEmptySuccess() {
+    var request=service.request(1,"https://toss.im/career/job-detail?job_id=123","check");
+    var c=service.claim();
+    assertThat(service.fail((String)c.get("jobId"),(String)c.get("leaseToken"),"APPLICATION_BRANCH_UNSUPPORTED")
+        .get("status")).isEqualTo("failed");
+    assertThat(service.get(1,(String)request.get("requestId")).get("observation")).isNull();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_form_observation",Integer.class)).isZero();
+  }
 }

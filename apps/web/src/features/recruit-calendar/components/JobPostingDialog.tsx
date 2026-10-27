@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, ExternalLink, PenLine, Star, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, PenLine, X } from "lucide-react";
+import { FavoriteButton } from "@/features/favorites/FavoriteButton";
+import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { ROUTES } from "@/constants/routes";
@@ -21,8 +23,6 @@ type JobPostingDialogProps = {
   posting: JobPosting | undefined;
   prev: JobPosting | undefined;
   next: JobPosting | undefined;
-  isStarred: boolean;
-  onToggleStar: (postingId: string) => void;
   onNavigate: (postingId: string) => void;
   onClose: () => void;
 };
@@ -36,8 +36,6 @@ export function JobPostingDialog({
   posting,
   prev,
   next,
-  isStarred,
-  onToggleStar,
   onNavigate,
   onClose,
 }: JobPostingDialogProps) {
@@ -63,8 +61,6 @@ export function JobPostingDialog({
                   key={posting.id}
                   posting={shown}
                   loading={detail.status === "loading"}
-                  isStarred={isStarred}
-                  onToggleStar={() => onToggleStar(posting.id)}
                 />
               </div>
               <NavArrow side="left" posting={prev} onNavigate={onNavigate} />
@@ -91,17 +87,7 @@ function keepListedPositions(detail: JobPosting, listed: JobPosting): JobPosting
   };
 }
 
-function PostingCard({
-  posting,
-  loading,
-  isStarred,
-  onToggleStar,
-}: {
-  posting: JobPosting;
-  loading: boolean;
-  isStarred: boolean;
-  onToggleStar: () => void;
-}) {
+function PostingCard({ posting, loading }: { posting: JobPosting; loading: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const positions = posting.positions;
@@ -151,19 +137,9 @@ function PostingCard({
               <ExternalLink aria-hidden className="size-4" />
             </a>
           )}
-          <button
-            type="button"
-            aria-pressed={isStarred}
-            onClick={onToggleStar}
-            className="flex h-10 items-center gap-1.5 rounded-md border border-[#ddd] px-4 text-sm text-[#333]"
-          >
-            <Star
-              aria-hidden
-              className={cn("size-4", isStarred ? "fill-[#f5c242] text-[#f5c242]" : "text-[#999]")}
-            />
-            즐겨찾기
-          </button>
+          <FavoriteButton postingId={posting.id} className="h-10 px-4" />
         </div>
+        <FavoritesNotice />
       </header>
 
       <section aria-labelledby="dialog-positions" className="px-8 pt-6">

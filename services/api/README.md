@@ -9,6 +9,23 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 
 ## 현재 구현
 
+### 이력 첨부자료 (S15P31B103-211)
+
+`/api/v1/career-materials`는 자격증·증명사진·상장·포트폴리오의 등록·목록·메타데이터 수정·파일 교체·버전 조회·다운로드·휴지통 복원을 제공한다. 소유자는 로그인 세션에서 결정하며 변경 요청은 CSRF와 revision을 확인한다. Flyway V11이 `career_material`과 `career_material_file`을 추가하고 기존 `attachment_file`에 불변 파일 정보를 저장한다.
+
+- 파일은 PDF/JPEG/PNG, 최대 10MiB. 증명사진은 JPEG/PNG만 허용한다. PDF는 PDFBox 3.0.8로 파싱하며 암호화·자동 실행·내부 첨부가 없고 1~500페이지여야 한다. 이미지는 확장자·실제 형식과 디코딩을 확인하며 최대 2,500만 화소로 제한한다. AI 자동 읽기 페이지 제한과는 다른 업로드 검증이다.
+- 기본 회원별 보관 한도는 512MiB이며 휴지통·이전 버전도 포함한다. 자료는 휴지통 포함 200개, 자료별 파일 버전은 100개까지 보관한다. 같은 등록 UUID와 같은 메타데이터·파일의 재전송, 같은 교체 파일 UUID·원본의 재전송은 중복 파일을 만들지 않는다.
+- `CAREER_STORAGE_ROOT`(로컬 기본 `./data/career`) 아래 `<회원ID>/<무작위UUID>.bin`에 AES-256-GCM 암호문을 저장한다. 형식은 `JOBISCM1` 8바이트 + nonce 12바이트 + 암호문/16바이트 태그이며 헤더를 AAD로 사용한다. `.staging`도 암호문만 사용한다. DB 경로는 상대 키이고 해시·크기는 **복호화한 원본** 기준이다.
+- `CAREER_STORAGE_ENCRYPTION_KEY`는 별도 보호하는 32바이트 Base64 서버 비밀이다. 키가 없거나 유효하지 않으면 파일 동작은 503으로 실패하며 평문 저장으로 전환하지 않는다. 키 손실 시 복구할 수 없다. 배포 재시작 때 새 키를 생성하지 않고 파일 백업과 분리해 보호한다.
+- 파일 응답은 계정 확인 뒤 인증 태그·원본 해시를 전부 검증한 후 전송한다. 공개 정적 파일 경로가 없고 `private, no-store`·`nosniff`·sandbox CSP를 설정한다. 파일 처리는 동시에 두 건으로 제한하고 초과 요청은 429로 재시도한다. 저장·DB 실패 시 새 파일만 정리하고 기존 버전은 유지한다.
+- 삭제하면 파일 접근을 차단하고 7일 동안 메타데이터와 복원 버튼만 제공한다. `CAREER_PURGE_ENABLED=true`일 때 `CAREER_PURGE_DELAY_MS`(기본 1시간)마다 만료 자료를 20개씩 정리한다. 실제 DB 외래 키를 조사해 경험·지원 등 다른 자료가 참조한 파일은 보존한다. 참조 없는 원본을 먼저 DB에서 PURGED 처리하고 암호문을 지우며 중간 실패는 다음 실행에서 재시도한다. 삭제된 자료의 표시 정보는 비우고 식별용 tombstone만 유지한다.
+- 추가 환경 변수: `CAREER_MEMBER_QUOTA_BYTES`(기본 536870912). 업로드 프록시는 11MiB 요청 한도와 요청 버퍼링 비활성화를 맞추고 파일·DB 백업을 같은 쓰기 정지 구간에서 확보한다. 백업 복원 때 암호화 키·원본 해시·파일 참조를 함께 검증한다.
+
+테스트는 테스트 전용 키·합성 파일·임시 저장 디렉터리를 사용한다. 운영·개발 비밀이나 실제 개인 파일을 테스트 fixture로 넣지 않는다.
+
+- `/api/v1/favorites`: 세션 계정의 공고 즐겨찾기 등록·해제·조회. 공개 공고 API에서 존재·제목·마감일을 확인하며 동시 재요청을 복합 PK로 제한한다.
+- `/api/v1/notifications`: 실제 즐겨찾기 공고의 마감 알림 조회·읽음 저장. 로그인 여부와 관계없이 기본 5분마다 생성하고 마감 시각별 중복을 막는다. Flyway V8/V9와 [계약·오류·설정](../../docs/contracts/favorites-notifications.md), [검증 기록](../../docs/records/experiments/0028-favorites-notifications-verification.md)을 참고한다.
+
 - `/api/v1/experiences`: 계정별 경험 등록·조회·수정·소프트 삭제, 원문·기술 트랜잭션 저장, revision 충돌 검사. 상세 요청·응답은 [경험 API 계약](../../docs/contracts/api.md#경험-api) 참조.
 - Flyway `V2__create_experience_tables.sql`: `attachment_file`, `experience`, `experience_skill`. 기존 V1 이후 추가되며 설계 DDL 전체 적용을 뜻하지 않는다.
 
