@@ -1,5 +1,45 @@
 # Jobis 시스템 설계서
 
+## 현재 실행 경계: 웹 + 사용자 PC 연결 앱
+
+2026-10-26 사용자 확정, 2026-10-27 문서 반영. [ADR-0054](adr/0054-web-linked-local-application-runner.md)와
+[요구사항 실행 개정](requirements.md)이 아래 v0.3 기준선의 **개인 실행 위치·채널·세션 보관·데스크톱 후순위**를 대체한다.
+중앙 원본·소유권·버전·승인·공개 수집·AI/GPU 역할은 유지한다. 아래 v0.3의 EC2 개인 실행·원격 화면
+설명을 PC 구현 계약으로 사용하지 않는다. 기존 배포 기능은 보존하고 PC 경로 검증 후 전환한다.
+
+```mermaid
+flowchart LR
+    WEB["웹: 공고·자소서 편집·검토·상태"]
+    API["중앙 API: 인증·작업·권한·결과"]
+    DB[("중앙 MySQL·비공개 파일")]
+    APP["PC 연결 앱: 본인 작업 수신·실행·보고"]
+    BROWSER["PC 전용 브라우저·로컬 세션"]
+    SITE["채용 사이트"]
+    COLLECT["서버 공개 수집·AI·GPU"]
+    WEB -->|"요청·조회"| API
+    API --> DB
+    APP -->|"HTTPS: 작업 수신·상태/결과 보고"| API
+    APP --> BROWSER
+    BROWSER -->|"문항 조회·입력·임시 저장·재조회"| SITE
+    COLLECT -->|"공개 자료·분석 결과"| API
+```
+
+앱은 중앙에 연결하므로 웹에서 사용자 PC의 포트·셸·Playwright를 직접 호출하지 않는다.
+구체 연결 인증·작업 수신·실행권·재연결 계약은 후속 구현에서 고정한다. 로그인·추가 인증·필수 확인은
+PC 브라우저에서 처리하고 이후 탐색·조회·입력·임시 저장은 자동 수행한다. 사이트 세션은 PC에 보호 보관하고
+중앙 API·AI·로그에 보내지 않는다. 중앙 권한 폐기는 즉시 적용하되 오프라인 PC 파일 삭제를 즉시 완료했다고 표시하지 않는다.
+
+첫 인수 목표는 LG 문항 조회 → 중앙 저장·웹 재조회 → 검토한 자료 입력 → 임시 저장본 대조다.
+PC 종료 시 작업은 대기하고, 저장 결과 불명 시 현황을 재조회한 뒤 재개한다. 서버와 PC가 같은 작업을
+동시에 수행하지 않도록 실행권을 검증한다. 최종 제출은 별도 사용자 승인 범위다.
+
+PC 앱은 아직 README만 있으며 위 그림은 구현 완료 상태가 아니다. 현재 증거·단계별 작업은
+[전환 계획](local-app-transition.md)에 있다. 상세 서버 API는 [배포된 관찰 계약](contracts/session-form-binding.md)에 보존한다.
+
+## 이전 설계 기준선 (v0.3)
+
+아래의 공통 데이터·검증 원칙은 유지하고, 개인 실행 관련 항목은 위 개정 경계에 맞춰 적용한다.
+
 - 버전: 0.3 · 작성일: 2026-10-22 (최초 2026-10-20)
 - 기준: [요구사항 v0.8](requirements.md) (구현 기준·결정 사항은 8장), [기술 스택](tech-stack.md)
 - 결정 기록: [ADR-0003](adr/0003-initial-implementation-baseline.md), [ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [ADR-0005](adr/0005-system-communication-boundaries.md), [ADR-0007](adr/0007-central-storage-and-pc-execution.md), [ADR-0010](adr/0010-web-first-server-auto-apply.md), [ADR-0011](adr/0011-runner-service.md), [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md)
