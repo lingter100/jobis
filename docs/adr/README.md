@@ -75,3 +75,4 @@
 | [0059](0059-lg-local-question-preview.md) | LG 분야별 PC 문항 조회와 비공개 저장 | 승인 |
 | [0060](0060-career-materials-private-storage.md) | 이력 첨부자료의 비공개 파일 저장과 불변 버전 관리 | 승인 |
 | [0061](0061-lg-authenticated-question-metadata.md) | LG 인증 문항 메타데이터의 직무 귀속과 비공개 투영 | 승인 |
+| [0062](0062-pc-question-device-execution.md) | 웹 요청 기반 PC 문항 작업과 기기 세션 보호 | 승인 |
