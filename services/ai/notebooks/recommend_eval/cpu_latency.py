@@ -21,11 +21,14 @@ def main():
     ap.add_argument("--candidates", type=Path, required=True)
     ap.add_argument("--repeat", type=int, default=20)
     ap.add_argument("--max-length", type=int, default=512)
+    ap.add_argument("--int8", action="store_true", help="torch 동적 양자화(Linear int8)로 잰다")
     a = ap.parse_args()
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.model)
     model = AutoModelForSequenceClassification.from_pretrained(a.model, num_labels=1).eval()
+    if a.int8:
+        model = torch.ao.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
     groups = {}
     for r in load(a.candidates):
         groups.setdefault(r["persona"]["id"], []).append(r)
@@ -42,7 +45,7 @@ def main():
                 times.append(time.perf_counter() - t0)
     times.sort()
     size = sum(p.numel() for p in model.parameters())
-    print(json.dumps({"model": a.model, "params_m": round(size / 1e6, 1), "threads": torch.get_num_threads(),
+    print(json.dumps({"model": a.model, "max_length": a.max_length, "int8": a.int8, "params_m": round(size / 1e6, 1), "threads": torch.get_num_threads(),
                       "pairs_per_call": len(batches[0]), "p50_s": round(statistics.median(times), 3),
                       "p95_s": round(times[int(0.95 * len(times)) - 1], 3)}, ensure_ascii=False))
 
