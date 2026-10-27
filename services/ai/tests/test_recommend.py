@@ -156,3 +156,22 @@ def test_central_facts_reads_needed_columns_and_checks_url(tmp_path, monkeypatch
     assert got[1]["regions"] == ["경기", "서울"] and got[1]["careers"] == ["신입"]
     assert got[1]["requirements"] == ["Python 경험"] and got[1]["preferred"] == []
     assert "JSON_EXTRACT" in seen["sql"] and seen["params"] == ("rallit", "1", "rallit", "2")
+
+
+def test_career_level_excludes_confirmed_mismatch(tmp_path, monkeypatch):
+    from datetime import date
+
+    from app.job_postings import list_job_postings
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = db.connect()
+    for sid in ("1", "2", "3"):
+        db.upsert(con, "rallit", sid, f"신입 개발자 {sid}", f"회사{sid}", f"https://x/{sid}", due="2099-10-30")
+    con.commit()
+    items = list_job_postings(con, since=date.today())
+    facts = {1: recommend.compact(label(career="경력")), 2: recommend.compact(label(career="신입·경력")), 3: None}
+    engine = recommend.Recommender(con, items, None, facts={k: v for k, v in facts.items() if v})
+    result = engine.recommend({"employmentTypes": ["신입"]}, {}, 10)
+    got = {item["recommendation"]["positions"][0]["name"] for item in result["items"]}
+    assert got == {"신입 개발자 2", "신입 개발자 3"}       # 경력으로 확인된 직무만 빠진다
+    assert result["counts"]["excluded"] == {"careerLevel": 1}
+    assert len(engine.recommend({"employmentTypes": ["신입", "경력"]}, {}, 10)["items"]) == 3

@@ -199,6 +199,11 @@ class Recommender:
                 checks["employmentType"] = "matched"
             else:
                 return False, "employmentType"
+            # 목록 표기가 신입이어도 분석한 경력 수준이 모두 '경력'(또는 반대)으로 확인되면 뺀다 (EXP-0035)
+            wanted = cond["employmentTypes"] & {"신입", "경력"}
+            careers = set(fact.get("careers") or [])
+            if len(wanted) == 1 and careers and careers <= ({"신입", "경력"} - wanted):
+                return False, "careerLevel"
         if cond["companyTypes"]:
             if posting.get("companyType") not in cond["companyTypes"]:
                 return False, "companyType"
