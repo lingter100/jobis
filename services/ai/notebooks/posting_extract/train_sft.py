@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--extract-module", default="extract_v3", help="입력·프롬프트 모듈 (extract_v3 또는 extract_v32, EXP-0009)")
     ap.add_argument("--max-steps", type=int, default=-1, help="동작 확인용")
     ap.add_argument("--seed", type=int, default=20261023, help="학습 시드 (EXP-0011 시드 분산·가중치 평균)")
+    ap.add_argument("--label-prompt-version",
+                    help="학습 라벨을 만든 교사 프롬프트 버전. 학생 프롬프트와 다를 때만 지정 (EXP-0032 지침 교사)")
     ap.add_argument("--upsample-multi-jobs", type=int, default=1,
                     help="직무가 2개 이상인 공고를 이 배수만큼 반복 학습 (EXP-0014, 1이면 그대로)")
     a = ap.parse_args()
@@ -77,7 +79,7 @@ def main():
     from trl import SFTConfig, SFTTrainer
 
     assert torch.cuda.device_count() == 1, "Device0 하나만 보여야 한다 (CUDA_VISIBLE_DEVICES 확인)"
-    examples, skipped = load_examples(a.data, a.labels, a.max_invalid, a.limit, PROMPT_VERSION)
+    examples, skipped = load_examples(a.data, a.labels, a.max_invalid, a.limit, a.label_prompt_version or PROMPT_VERSION)
     if a.upsample_multi_jobs > 1:
         multi = [ex for ex in examples if len(json.loads(ex[1]).get("jobs") or []) >= 2]
         examples += multi * (a.upsample_multi_jobs - 1)
@@ -119,7 +121,8 @@ def main():
     merged.save_pretrained(str(a.out / "merged"), safe_serialization=True)
     trainer.processing_class.save_pretrained(str(a.out / "merged"))
     (a.out / "train_info.json").write_text(json.dumps({
-        "base_model": a.model, "prompt_version": PROMPT_VERSION, "extract_module": a.extract_module,
+        "base_model": a.model, "prompt_version": PROMPT_VERSION, "label_prompt_version": a.label_prompt_version,
+        "extract_module": a.extract_module,
         "examples": len(examples), "skipped": skipped,
         "labels": [str(p) for p in a.labels], "epochs": a.epochs, "lr": a.lr, "rank": a.rank,
         "grad_accum": a.grad_accum, "max_length": a.max_length, "max_invalid": a.max_invalid, "seed": a.seed, "upsample_multi_jobs": a.upsample_multi_jobs,
