@@ -3,6 +3,8 @@ export type AuthUser = {
   email: string;
   nickname: string;
   role: "USER" | "ADMIN";
+  /** 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았으면 true (ADR-0060) */
+  passwordChangeRequired: boolean;
 };
 
 export type SignupPayload = {
@@ -24,6 +26,11 @@ export type GoogleAuthPayload = {
   nickname?: string;
   termsAgreed: boolean;
   privacyAgreed: boolean;
+};
+
+export type PasswordChangePayload = {
+  currentPassword: string;
+  newPassword: string;
 };
 
 export type AuthConnections = {
@@ -100,6 +107,23 @@ export const authApi = {
 
   async googleAuthenticate(payload: GoogleAuthPayload) {
     return request<AuthUser>("/api/v1/auth/google", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 관리자 전용 로그인. 일반 회원 계정은 403 ADMIN_ACCOUNT_REQUIRED */
+  async adminLogin(payload: LoginPayload) {
+    return request<AuthUser>("/api/v1/admin/auth/login", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async changeAdminPassword(payload: PasswordChangePayload) {
+    await request<void>("/api/v1/admin/auth/password", {
       method: "POST",
       headers: await csrfHeaders(),
       body: JSON.stringify(payload),
