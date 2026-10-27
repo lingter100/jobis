@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from .form_observation import FormObservation
-from .greenhouse_form import ObservationError, observe, target
+from .greenhouse_form import ObservationError
+from .public_form import observe, target
 
 LOG = logging.getLogger(__name__)
 
