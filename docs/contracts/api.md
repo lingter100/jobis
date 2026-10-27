@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정, 공지사항과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정, 공지사항, FAQ와 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -242,6 +242,33 @@ WF-ADM-10·SC-31. 공지 상태는 저장하지 않고 조회 시각으로 계�
 | `POST /admin/notices/{id}/unpublish` | 내리기. 게시 시각을 지워 작성 중으로 되돌린다. 작성 중이면 `409 NOTICE_NOT_PUBLISHED`. 감사 로그 `NOTICE_UNPUBLISH` |
 
 작성·수정 요청은 `{ "title": "...", "body": "...", "pinned": false }`다. 제목은 앞뒤 공백 제거 후 1~200자, 본문은 공백만이 아닌 1~20,000자다. 없는 공지는 `404 NOTICE_NOT_FOUND`다. 감사 로그의 변경 내용에는 제목과 게시(또는 내리기 전) 시각을 남긴다. 공지 삭제 API는 없다.
+
+## FAQ API
+
+WF-SUP-01·WF-ADM-10. 분류는 `NEW_FEATURE`(신규 기능 가이드) · `TROUBLESHOOTING`(문제 해결 가이드) · `CUSTOM_USE`(맞춤 이용 가이드) · `SELF_SERVICE`(셀프 이용 가이드)이며 이 순서로 보여준다. 분류 안에서는 `sortOrder` 오름차순이다. FAQ는 삭제하지 않고 숨김(`published: false`)으로 내린다.
+
+### `GET /faqs`
+
+로그인 없이 호출한다. 게시된 FAQ 전체를 페이지 없이 준다.
+
+```json
+[
+  { "id": 1, "category": "TROUBLESHOOTING", "question": "비밀번호를 잊었어요.", "answer": "..." }
+]
+```
+
+### 관리자 FAQ API
+
+관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 모든 변경은 감사 로그 `FAQ_EDIT`(대상 `FAQ`)에 남긴다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/faqs` | 숨김을 포함한 전체. 항목은 `id`·`category`·`question`·`answer`·`sortOrder`·`published`·`updatedAt` |
+| `POST /admin/faqs` | 작성. 해당 분류의 맨 뒤에 추가하고 `201 Created`. 감사 로그 변경 내용은 `created`(분류·질문·게시 여부) |
+| `PUT /admin/faqs/{id}` | 분류·질문·답변·게시 여부 수정. 게시/숨김도 이 요청으로 바꾼다. 분류를 바꾸면 새 분류의 맨 뒤로 간다. 바뀐 값이 없으면 감사 로그를 남기지 않는다. 감사 로그에는 분류·질문·게시 여부의 전후값과 답변 변경 여부(`"answer": "changed"`)만 남긴다 |
+| `PUT /admin/faqs/order` | `{ "category": "...", "ids": [3, 1, 2] }`. 분류에 속한 FAQ id 전체를 원하는 순서로 보내면 1부터 다시 매긴다. 빠진 id·다른 분류 id·중복이 있으면 `400 FAQ_ORDER_MISMATCH`. 감사 로그 대상 ID는 분류 이름, 변경 내용은 전후 id 순서 |
+
+작성·수정 요청은 `{ "category": "...", "question": "...", "answer": "...", "published": true }`다. 질문은 앞뒤 공백 제거 후 1~300자, 답변은 1~5,000자다. 없는 FAQ는 `404 FAQ_NOT_FOUND`, 알 수 없는 분류는 `400 INVALID_REQUEST`다.
 
 ## 커뮤니티 API
 
