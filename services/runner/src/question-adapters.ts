@@ -29,22 +29,26 @@ export function questionAdapter(id: string, url: string, adapters: readonly Ques
   adapter.target(url);return adapter;
 }
 export async function runQuestionTask(page: Page, adapter: QuestionAdapter, task: QuestionTask,
-    state: (value: "running" | "waiting_auth") => Promise<void>, signal: AbortSignal) {
+    state: (value: "running" | "waiting_auth") => Promise<void>, signal: AbortSignal,
+    openLogin?: () => Promise<{page: Page; resume: () => Promise<Page>}>) {
   const check = () => { if (signal.aborted) throw new Failure("PC_JOB_CANCELLED"); };
   check();adapter.target(task.applicationUrl);
   let result = await adapter.collect(page, task.applicationUrl, task.requestId);check();
   if (!adapter.needsLogin(result, task.includeAuthenticated)) return result;
   await state("waiting_auth");
-  await page.goto(adapter.loginUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-  await page.bringToFront();
+  const login = openLogin ? await openLogin() : {page, resume: async () => page};
+  await login.page.goto(adapter.loginUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  await login.page.bringToFront();
   for (let i = 0; i < 60; i++) {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { signal.removeEventListener("abort", stop);resolve(); }, 5000);
       const stop = () => { clearTimeout(timer);signal.removeEventListener("abort", stop);reject(new Failure("PC_JOB_CANCELLED")); };
       signal.addEventListener("abort", stop, { once: true });if (signal.aborted) stop();
     });check();
-    if (await adapter.authentication(page) === "authenticated") {
-      await state("running");result = await adapter.collect(page, task.applicationUrl, task.requestId);check();return result;
+    if (login.page.isClosed()) throw new Failure("PC_LOGIN_EXPIRED");
+    if (await adapter.authentication(login.page) === "authenticated") {
+      const resumed = await login.resume();check();
+      await state("running");result = await adapter.collect(resumed, task.applicationUrl, task.requestId);check();return result;
     }
   }
   throw new Failure("PC_LOGIN_EXPIRED");

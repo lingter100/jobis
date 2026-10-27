@@ -15,3 +15,15 @@ test("다른 수집기는 계약으로 등록하고 취소된 작업은 사이�
   await assert.rejects(runQuestionTask({} as any,selected,{requestId:"synthetic",applicationUrl:"https://synthetic.example/form",includeAuthenticated:false},async()=>{},controller.signal));assert.equal(calls,0);
   assert.deepEqual(await runQuestionTask({} as any,selected,{requestId:"synthetic",applicationUrl:"https://synthetic.example/form",includeAuthenticated:false},async()=>{},new AbortController().signal),{synthetic:true});
 });
+test("로그인만 별도 창에서 확인하고 문항 읽기는 백그라운드 페이지로 복귀",async()=>{
+  const hidden={} as any,resumed={} as any;let navigation=0,foreground=0,reads=0;
+  const login={goto:async()=>{navigation++;},bringToFront:async()=>{foreground++;},isClosed:()=>false} as any;
+  const adapter:QuestionAdapter={id:"synthetic.v1",startUrl:"https://synthetic.example",loginUrl:"https://synthetic.example/login",target:()=>"form",
+    authentication:async page=>{assert.equal(page,login);return "authenticated";},
+    collect:async page=>{assert.equal(page,reads++===0?hidden:resumed);return {needsAuth:reads===1};},
+    needsLogin:value=>(value as any).needsAuth};
+  const states:string[]=[];
+  const result=await runQuestionTask(hidden,adapter,{requestId:"synthetic",applicationUrl:"https://synthetic.example/form",includeAuthenticated:true},async state=>{states.push(state);},new AbortController().signal,
+    async()=>({page:login,resume:async()=>resumed}));
+  assert.deepEqual(result,{needsAuth:false});assert.deepEqual(states,["waiting_auth","running"]);assert.equal(navigation,1);assert.equal(foreground,1);assert.equal(reads,2);
+});

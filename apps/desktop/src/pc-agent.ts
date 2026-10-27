@@ -10,6 +10,8 @@ type Job={jobId:string;applicationId:string;requestId:string;applicationUrl:stri
 export class PcAgent {
   private device:Device|null=null;
   private browser:Browser|null=null;
+  private loginBrowser:Browser|null=null;
+  private loginContext:{id:string;context:BrowserContext}|null=null;
   private contexts=new Map<string,BrowserContext>();
   private timer:ReturnType<typeof setTimeout>|null=null;
   private stopped=false;private cycling=false;private controller:AbortController|null=null;
@@ -53,7 +55,7 @@ export class PcAgent {
   }
   private async context(adapterId:string,startUrl:string){
     const prior=this.contexts.get(adapterId);if(prior)return prior;
-    if(!this.browser){this.browser=await chromium.launch({headless:false,executablePath:this.executablePath});
+    if(!this.browser){this.browser=await chromium.launch({headless:true,executablePath:this.executablePath});
       this.browser.on("disconnected",()=>{this.browser=null;this.contexts.clear();});}
     const key="site-"+adapterId.replace(/[^a-z0-9-]/g,"-");
     const state=await this.store.read(key);
@@ -67,6 +69,26 @@ export class PcAgent {
     for(const [id,context]of this.contexts){
       await this.store.write("site-"+id.replace(/[^a-z0-9-]/g,"-"),{ownerId:this.device?.ownerId,storageState:await context.storageState({indexedDB:true})});
     }
+    if(this.loginContext)await this.store.write("site-"+this.loginContext.id.replace(/[^a-z0-9-]/g,"-"),{
+      ownerId:this.device?.ownerId,storageState:await this.loginContext.context.storageState({indexedDB:true})});
+  }
+  private async loginSurface(id:string,startUrl:string,context:BrowserContext){
+    this.loginBrowser=await chromium.launch({headless:false,executablePath:this.executablePath});
+    const login=await this.loginBrowser.newContext({storageState:await context.storageState({indexedDB:true})});
+    this.loginContext={id,context:login};
+    const page=await login.newPage();
+    return {page,resume:async()=>{
+      const state=await login.storageState({indexedDB:true});
+      await this.store.write("site-"+id.replace(/[^a-z0-9-]/g,"-"),{ownerId:this.device?.ownerId,storageState:state});
+      await context.close();this.contexts.delete(id);
+      await this.loginBrowser?.close();this.loginBrowser=null;this.loginContext=null;
+      // 로그인 직후에도 수집은 다시 화면 없는 브라우저에서 수행한다.
+      const resumed=await this.context(id,startUrl);return resumed.pages()[0];
+    }};
+  }
+  private async closeBrowsers(){
+    await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
+    await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
   }
   private async execute(job:Job){
     const device=this.device!;let seq=0,state:"running"|"waiting_auth"="running";
@@ -87,8 +109,9 @@ export class PcAgent {
       const adapter=questionAdapter(job.adapterId,job.applicationUrl);
       const context=await this.context(adapter.id,adapter.startUrl);page=context.pages()[0]||await context.newPage();
       if(new URL(page.url()).origin!==new URL(adapter.startUrl).origin)await page.goto(adapter.startUrl,{waitUntil:"domcontentloaded",timeout:30000});
-      const close=()=>void page?.close().catch(()=>{});controller.signal.addEventListener("abort",close,{once:true});
-      const result=await runQuestionTask(page,adapter,job,event,controller.signal);
+      const close=()=>{for(const p of this.contexts.get(adapter.id)?.pages()||[])void p.close().catch(()=>{});void this.loginBrowser?.close().catch(()=>{});};
+      controller.signal.addEventListener("abort",close,{once:true});
+      const result=await runQuestionTask(page,adapter,job,event,controller.signal,()=>this.loginSurface(adapter.id,adapter.startUrl,context));
       await this.persist();
       const body=JSON.stringify(result);
       // 응답 유실 시 같은 바이트를 재전송한다. 재시작 후는 중앙 임대 만료에 따라 읽기만 재실행한다.
@@ -105,22 +128,22 @@ export class PcAgent {
         await this.client.event(device,job,++seq,"failed",errorCode).catch(()=>{});
       }
       this.publish("ready",controller.signal.aborted?"요청이 취소되거나 실행 시간이 끝났어요.":"문항 확인을 마치지 못했어요. 웹에서 상태를 확인해 주세요.");
-    }finally{clearInterval(heartbeat);await events.catch(()=>{});this.controller=null;}
+    }finally{clearInterval(heartbeat);await events.catch(()=>{});await this.closeBrowsers();this.controller=null;}
   }
   async forget(){
-    this.controller?.abort();await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
+    this.controller?.abort();await this.closeBrowsers();
     await this.store.clear();this.device=null;
     this.statusValue={state:"disconnected",message:"이 PC의 연결 정보와 채용 사이트 로그인 정보를 지웠어요.",connectionCode:"",ownerId:"",lastJob:""};this.changed();
   }
   async stop(){
-    this.stopped=true;if(this.timer)clearTimeout(this.timer);this.controller?.abort();
-    await this.persist().catch(()=>{});await this.browser?.close().catch(()=>{});this.browser=null;
+    this.stopped=true;if(this.timer)clearTimeout(this.timer);
+    await this.persist().catch(()=>{});this.controller?.abort();await this.closeBrowsers();
   }
   async disconnect(){
     // 원격 폐기가 확인된 뒤 로컬 정보도 제거한다. 오프라인에서 폐기 완료라고 표시하지 않는다.
     if(this.device?.ownerId)await this.client.revoke(this.device);
     this.stopped=true;if(this.timer)clearTimeout(this.timer);this.controller?.abort();
-    await this.browser?.close().catch(()=>{});
+    await this.closeBrowsers();
     while(this.cycling)await new Promise(r=>setTimeout(r,100));
     await this.forget();this.stopped=false;this.schedule(0);
   }
