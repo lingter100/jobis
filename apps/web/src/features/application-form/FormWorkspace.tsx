@@ -83,6 +83,17 @@ function OwnedWorkspace() {
     const result = await collector({
       requestId: request.requestId,
       applicationUrl: request.applicationUrl,
+    }).catch((error: unknown) => {
+      const code = error instanceof Error ? error.message : "";
+      if (code.includes("LOCAL_ACCOUNT_CHANGED_RESTART"))
+        throw new Error("Jobis 계정이 바뀌었습니다. PC 연결 창을 닫고 다시 열어 주세요.");
+      if (code.includes("LG_SECTORS_UNAVAILABLE"))
+        throw new Error(
+          "LG에서 이 공고의 모집 분야를 조회하지 못했습니다. 공고가 마감됐는지 확인해 주세요.",
+        );
+      throw new Error(
+        "문항 조회를 마치지 못했습니다. PC 연결 창과 LG 접속 상태를 확인한 뒤 다시 시도해 주세요.",
+      );
     });
     await workspaceAction(
       app.applicationId,
@@ -103,8 +114,8 @@ function OwnedWorkspace() {
     <main className="mx-auto max-w-6xl space-y-4 p-6">
       <h1 className="text-xl font-semibold">LG 지원 문항 확인</h1>
       <p className="text-sm text-[#666]">
-        PC에서 LG 모집 분야별 문항을 자동으로 확인합니다. 로그인하면 직무 화면을 직접 찾아다닐
-        필요가 없어요.
+        PC에서 LG 모집 분야별 문항을 자동으로 확인합니다. 로그인이 필요할 때만 LG 로그인 화면이
+        열려요.
       </p>
       {value && (
         <div className="rounded border p-3">
