@@ -54,13 +54,13 @@ def prepare(environment, image):
 
 
 def archive_command(volume, image, operation, *, write=False):
-    if ',' in str(SCRIPT):
-        raise ValueError('첨부 도구 경로에 쉼표를 사용할 수 없습니다.')
+    # Jenkins checkout의 0640 권한에 컨테이너 UID가 의존하지 않게 신뢰된 코드를 전달한다.
+    # stdin은 복원 아카이브용으로 남기며 비밀·사용자 입력을 코드에 합치지 않는다.
+    source = SCRIPT.read_text(encoding='utf-8')
     return ['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only', '--user', '10001:10001',
             '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--memory', '256m', '--cpus', '1',
             '--mount', 'type=volume,src=' + volume + ',dst=/files' + ('' if write else ',readonly'),
-            '--mount', 'type=bind,src=' + str(SCRIPT) + ',dst=/tool/career_archive.py,readonly',
-            '--entrypoint', 'python3', image_reference(image), '/tool/career_archive.py', operation, '/files']
+            '--entrypoint', 'python3', image_reference(image), '-c', source, operation, '/files']
 
 
 def file_hash(path):
