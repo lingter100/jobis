@@ -1,6 +1,6 @@
 # EXP-0029: LG PC 문항 자동 조회와 중앙 저장 검증
 
-- **상태:** 진행 중
+- **상태:** 완료
 - **날짜:** 2026-10-27
 - **영역:** runner
 - **관련:** S15P31B103-172 · ADR-0059
@@ -53,7 +53,7 @@ ESLint·tsc, API Docker `--target test`를 수행한다. 실제 사이트 시험
 | LG 1002314 | 1분야, 4문항 | 178ms |
 | LG 1002265 | 6분야 모두 미확보 | 1916ms |
 
-개발 DB 실제 저장·재조회는 배포 후 확인 예정이다. 합성 API 통과를 실저장 증거로 대체하지 않는다.
+개발 DB 실제 저장·재조회는 아래 11절에서 확인했다. 합성 API 통과와 실저장 증거를 구분한다.
 
 ## 7. 해석
 
@@ -86,4 +86,36 @@ ESLint·tsc, API Docker `--target test`를 수행한다. 실제 사이트 시험
   우리 신규 번호만 ADR-0059, EXP-0029, V10으로 변경했다. 팀원 코드와 기존 마이그레이션은 보존한다.
 
 실행 자료는 저장소 밖 `C:/Users/SSAFY/Jobis/test-runs/172-lg-*`에 둔다.
-실제 중앙 저장·웹 재조회·배포 버전 확인은 develop 병합 후 이어서 기록한다.
+실제 중앙 저장·웹 재조회·배포 버전은 아래 11절에서 확인했다.
+
+## 11. 실제 PC 실행·중앙 저장·개발 배포 검증
+
+- MR !94, develop `8919d65e7e02ecb4ec782451d6e3be062866bb93`, Jenkins develop #59 SUCCESS,
+  250.123초. 공개 release JSON의 revision 일치, web/api/ai/runner 4개 healthy.
+- 최신 팀원 변경 통합 후 API 112개·runner 11개(브라우저 포함) 통과, 웹 정적 빌드 통과.
+- 별도 로컬 Node/Playwright 프로세스에 생산 `attachQuestionBridge`를 직접 불러 독립 실행했다.
+  Jobis와 LG는 새로 만든 별도 context다. 기존 시험 회원으로 Jobis만 로그인했고 LG 세션을 복사하지 않았다.
+  1001393의 2문항이 자동 조회·중앙 저장·웹 재조회됐다. 별도 증거는 172-lg-standalone-status.json.
+- 예상과 달리 이 실제 실행은 LG 로그인 없이 성공했다. 추가 새 익명 context에서 loginUserInfo는
+  status=S/msgCd=FAIL/data=null, 1001393 미리보기는 status=S였다. **현재 확인한 표본은 공개 조회 가능**하다.
+  과거 NO_SESSION_DATA 기록을 모든 LG 문항의 필수 로그인 조건으로 일반화하지 않는다.
+- 로그인 필요 응답에서 대기/자동 재개하는 경로는 합성 회귀 1개로 검증했다. 실제 LG 로그인 필수
+  표본을 검증한 것처럼 보고하지 않는다.
+- 실제 서비스 UI에서 1002314의 4문항과 1002265의 6분야 미확보 결과도 저장하고 재조회했다.
+  별도 일반 브라우저 탭에서는 PC 연결 없이 저장 결과를 조회할 수 있고 수집 버튼은 비활성이다.
+- 읽기 전용 MySQL 확인: 기존 공개 관찰 5개 유지, 비공개 관찰 4개(1001393 반복 2개 포함),
+  요청 5개 중 완료 4개. 1개는 시험 중 이전 결과의 제목만 기다리고 다음 화면으로 이동해
+  완료 전 취소한 요청이다. 검증을 저장 완료 메시지 기준으로 고쳐 재실행했다. 기존 결과 삭제 없음.
+- 비공개 관찰 4개의 payload SHA-256과 observation_id가 모두 일치했다. 각 결과의
+  reviewApproved/noQuestionsConfirmed/coverageVerified는 false다. V8/V9/V10 마이그레이션 성공 확인.
+- 실제 재전송 검증: 같은 결과 200/replayed=true, 다른 결과 409 LOCAL_QUESTION_RESULT_CONFLICT,
+  예상하지 못한 cookie 시험 필드 422 LG_QUESTION_RESULT_INVALID. 실제 쿠키를 보내지 않았다.
+- 작성 양식의 조건/분량 확인을 위한 별도 읽기 탐색은 1001393·1002314에서 INF_NODATA였다.
+  응답이 없어 개인 답변·분량·필수 정보는 확보되지 않았다. 지원서 생성·약관 동의·저장·제출은 하지 않았다.
+
+증거: 저장소 밖 test-runs의 172-lg-db-verify.json, 172-lg-deploy-status.json,
+172-lg-api-check-rebased.json, 172-lg-standalone-status.json, 172-lg-saved-web.png.
+미리보기 밖의 개인 조건/후속 문항 검증과 설치 앱은 이 결과로 완료 처리하지 않는다.
+
+사용자는 작성 중인 LG 지원서가 없다고 확인했다. 실제 후속 조건/분량을 검증할 자료가 없으므로
+172 전체는 진행 중으로 유지하고, 이번 자동 미리보기 수집·중앙 저장·웹 조회 완료와 구분한다.

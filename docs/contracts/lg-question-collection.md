@@ -68,3 +68,8 @@ questions(`order,text,start,end`)다. SHA-256은 원문 UTF-8 기준, start/end�
 API `LocalQuestionIntegrationTest`: 소유권/CSRF, 저장·재조회·멱등성, 요청 만료·경합,
 변경 원문·잘못된 근거·예상하지 못한 개인정보 필드 거부.
 실제 LG 표본·개발 배포 검증은 EXP-0029에 구분해 기록한다.
+
+2026-10-27 실측: 새 LG 익명 context에서도 공고 1001393 미리보기를 읽을 수 있었다.
+따라서 항상 로그인을 요구하지 않고 먼저 조회하며 NO_SESSION_DATA일 때만 로그인 화면을 연다.
+분야별 조회→중앙 저장→일반 웹 재조회는 MR !94/Jenkins develop #59에서 실검증했다.
+검증 상세·한계는 EXP-0029에 기록했다.
