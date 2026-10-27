@@ -1,6 +1,6 @@
 # EXP-0026: 중앙 추출 결과 조회 연결 전후 검증
 
-- **상태:** 진행 중 (CPU·실제 DB 사전 검증 완료, 배포 후 측정 대기)
+- **상태:** 완료 (기존 결과 조회 연결·개발 배포 범위)
 - **날짜:** 2026-10-27
 - **영역:** ai
 - **관련:** S15P31B103-159, [ADR-0055](../../adr/0055-central-analysis-read.md)
@@ -57,20 +57,32 @@ import/publish/pull·DDL은 실행하지 않는다. 개발 AI 설정 파일에 �
 | --- | --- | --- |
 | 변경 전 HTTPS API | 0.0878 / 0.0283 / 0.0287 / 0.0275 / 0.0304 | 13항목 모두 pending |
 | 별도 프로세스 실제 MySQL 소비 모듈 | 0.1402 / 0.1309 / 0.1241 / 0.1177 / 0.1236 | ok 4, pending 9 |
-| 변경 후 HTTPS API | 배포 후 측정 | 대기 |
+| 변경 후 HTTPS API | 0.1958 / 0.1734 / 0.1561 / 0.1673 / 0.1624 | ok 4, pending 9; 중앙값 0.1673초 |
 
 - 9 pending은 공유 공고 없음 3, 분석 없음 6이다. 실패 실표본 2건도 failed·label=null을 유지했다.
 - 70개 관련 CPU 회귀 통과, 신규 모듈/시험 Ruff 통과.
+- Jenkins develop #54 SUCCESS (311.673초). AI 전체 시험 738 passed, 8 skipped, 1 warning.
+  검사를 건너뛴 8건을 실제 MySQL 연동 통과 수에 포함하지 않는다.
+- MR [!87](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/87), 배포 SHA
+  `c33ce971137510061269931aaa9ca6039bcc5bd5`. 2026-10-27 09:58 KST에 release.json과
+  web/api/ai/runner 이미지 revision 일치, 4개 컨테이너 healthy 및 health 3경로 200을 확인했다.
+- 실제 API의 4개 label은 posting-extract.v3, 모든 직무의 publicationAllowed/inputSnapshotVerified는 false다.
+  demoday-38670은 failed·label=null, 없는 공고는 404였다. work24-390622도 현재 API 조회 대상에 없어
+  404여서 HTTP 실패 결과 검증 건수에 포함하지 않았다(사전 DB 소비 시험에서는 failed 확인).
+- 배포 후 원본 MySQL 분석은 13,533건·failed 14건·최신 imported_at `2026-10-26T15:21:42`로 동일하다.
 - 초기 점검 쿼리는 `only_full_group_by` 오류로 중단했다. SELECT도 BINARY 표현으로 맞춰 재실행했으며 데이터 변경은 없었다.
 - Windows 제한 환경의 임시 디렉터리 접근 오류·TestClient 정지를 분리하고 정상 실행 환경에서 검증했다.
 - 자체 리뷰에서 초기 공고 목록 생성이 중복 표 DDL을 호출하는 사실을 확인했다. 이 조회는 읽기 전용으로
   차단하고 미준비 상태를 503으로 반환하게 보완했다. 캐시 행 ID 재사용도 재대조한다.
-- 원본: 저장소 밖 `../test-runs/159-baseline.py/json`, `159-live-read.py/json`, `159-configure-dev.json`.
+- 원본: 저장소 밖 `../test-runs/159-baseline.py/json`, `159-live-read.py/json`, `159-configure-dev.json`,
+  `159-deployed-audit.py/json`, `159-ci-progress.json`, `159-deploy-status.json`.
 
 ## 7. 해석
 
-실제 분석 결과가 있는데도 SQLite에 표가 없어 대기로 나오던 문제를 해소할 수 있음을 확인했다.
+실제 분석 결과가 있는데도 SQLite에 표가 없어 대기로 나오던 문제를 개발 배포에서 해소했다.
 모든 공고에 결과가 있다는 뜻은 아니다. 행 번호가 아닌 출처 키로 연결하며 원문 URL 불일치 결과는 숨긴다.
+동일 HTTPS 조건의 중앙값은 0.0287초에서 0.1673초로 증가했다. 이전에는 결과 없는 짧은 pending
+응답이었고, 변경 후에는 TLS DB 조회와 실제 label 전달을 수행하므로 속도 개선으로 해석하지 않는다.
 
 ## 8. 한계·위협 요인
 
@@ -81,5 +93,6 @@ import/publish/pull·DDL은 실행하지 않는다. 개발 AI 설정 파일에 �
 
 ## 9. 결론과 다음 행동
 
-개발 배포 후 HTTP 응답·배포 SHA·기존 분석 건수를 재검증한다. 중앙 요청 원장/snapshot/게시 검증은
-S15P31B103-176으로 분리했으며 이번 미리보기 조회 완료로 보고하지 않는다.
+기존 분석의 읽기 전용 조회와 실제 개발 배포 검증을 완료했다. 중앙 요청 원장/snapshot/게시 검증은
+S15P31B103-176으로 분리했으며 이번 미리보기 조회 완료로 보고하지 않는다. 새 공고의 추론 공급과
+공개 지원 양식 확대는 기존 백로그에서 이어간다. 모델 원본·중앙 업무 DB·운영 배포는 변경하지 않았다.
