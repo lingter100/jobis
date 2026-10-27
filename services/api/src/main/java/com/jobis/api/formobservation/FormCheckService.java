@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,14 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 /** HTTP 요청은 예약만 하고, 서버 작업자가 임대를 얻어 공개 양식을 확인한다. */
 @Service
 public class FormCheckService {
-  private static final Pattern URL = Pattern.compile(
-      "https://job-boards\\.greenhouse\\.io/([A-Za-z0-9_-]{1,80})/jobs/([1-9][0-9]{0,19})");
   private static final Set<String> RETRY = Set.of("SOURCE_UNAVAILABLE", "SOURCE_HTTP_UNAVAILABLE");
   private static final Set<String> ERRORS = Set.of("SOURCE_UNAVAILABLE", "SOURCE_HTTP_UNAVAILABLE",
       "SOURCE_AUTH_REQUIRED", "ROBOTS_DISALLOWED_OR_UNAVAILABLE", "RESPONSE_TOO_LARGE",
       "SOURCE_INVALID_JSON", "FORM_TOO_LARGE", "UNSUPPORTED_QUESTION_SCHEMA", "UNSUPPORTED_CONTROL_SCHEMA",
       "APPLICATION_FORM_NOT_FOUND", "APPLICATION_QUESTIONS_MISSING", "DUPLICATE_PAGE_CONTROL",
-      "SOURCE_TARGET_MISMATCH", "OBSERVATION_INVALID", "WORKER_FAILED");
+      "SOURCE_TARGET_MISMATCH", "APPLICATION_BRANCH_UNSUPPORTED", "OBSERVATION_INVALID", "WORKER_FAILED");
   private final JdbcTemplate jdbc;
   private final FormObservationStore observations;
   private final Clock clock;
@@ -64,8 +61,10 @@ public class FormCheckService {
   @Transactional
   public Map<String,Object> request(long member, String url, String purpose) {
     enabled();
-    var match = URL.matcher(url == null ? "" : url);
-    if (!match.matches()) throw new Failure(422,"FORM_PLATFORM_NOT_SUPPORTED");
+    PublicFormTarget target;
+    try { target = PublicFormTarget.parse(url); }
+    catch (IllegalArgumentException invalid) { throw new Failure(422,"FORM_PLATFORM_NOT_SUPPORTED"); }
+    url = target.url();
     if (purpose == null || !Set.of("check","prepare_draft").contains(purpose))
       throw new Failure(400,"FORM_CHECK_PURPOSE_INVALID");
     // 동일 회원의 신규 요청·한도 검사를 직렬화한다. 회원 행 자체는 변경하지 않는다.
@@ -73,7 +72,7 @@ public class FormCheckService {
       throw new Failure(401,"FORM_CHECK_AUTH_REQUIRED");
     Instant now = clock.instant();
     String id = FormObservationValidator.hash(url);
-    String source = "greenhouse:"+match.group(1)+":"+match.group(2);
+    String source = target.source();
     var prior = jdbc.queryForList("SELECT request_id FROM application_form_check_request WHERE member_id=? AND job_id=? AND purpose=?",
         String.class, member,id,purpose);
     if (prior.isEmpty() && jdbc.queryForObject(
