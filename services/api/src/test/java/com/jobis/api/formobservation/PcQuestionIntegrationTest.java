@@ -107,4 +107,9 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
       }
     }
   }
+  @Test void mysqlDatetimeAndH2TimestampHaveTheSameUtcExpiry(){
+    var expected=Instant.parse("2026-10-27T06:00:01.123456Z");
+    assertThat(PcQuestionService.instant(Map.of("expires_at",java.time.LocalDateTime.ofInstant(expected,java.time.ZoneOffset.UTC)),"expires_at")).isEqualTo(expected);
+    assertThat(PcQuestionService.instant(Map.of("expires_at",Timestamp.from(expected)),"expires_at")).isEqualTo(expected);
+  }
 }
