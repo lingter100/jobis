@@ -1,0 +1,73 @@
+import type { JobPosting } from "./types";
+
+export type PostingFilters = {
+  category: string;
+  companyType: string;
+  employmentType: string;
+  excludeClosed: boolean;
+};
+export type PostingSort = "latest" | "deadline" | "company";
+export const INITIAL_POSTING_FILTERS: PostingFilters = {
+  category: "",
+  companyType: "",
+  employmentType: "",
+  excludeClosed: true,
+};
+export const POSTINGS_PER_PAGE = 24;
+
+/** 수시 공고는 가공된 마감 날짜 대신 원문의 수시 상태를 따른다. */
+export function isPostingClosed(posting: JobPosting, now: number) {
+  return !posting.isRolling && new Date(posting.endAt).getTime() < now;
+}
+
+/** 필터는 같은 직무에 함께 맞아야 다른 직무의 신입·분야가 섞이지 않는다. */
+export function searchPostings(
+  items: JobPosting[],
+  filters: PostingFilters,
+  keyword: string,
+  sort: PostingSort,
+  now: number,
+) {
+  const words = keyword.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return items
+    .filter((posting) => {
+      if (filters.excludeClosed && isPostingClosed(posting, now)) return false;
+      if (filters.companyType && posting.companyType !== filters.companyType) return false;
+      if (
+        (filters.category || filters.employmentType) &&
+        !posting.positions.some(
+          (position) =>
+            (!filters.category || position.category === filters.category) &&
+            (!filters.employmentType ||
+              (position.employmentTypes ?? [position.employmentType]).some(
+                (type) => type === filters.employmentType,
+              )),
+        )
+      )
+        return false;
+      const text = [
+        posting.companyName,
+        posting.title,
+        ...posting.positions.map((p) => p.name),
+        ...(posting.tags ?? []),
+      ]
+        .join(" ")
+        .toLocaleLowerCase();
+      return words.every((word) => text.includes(word));
+    })
+    .sort((a, b) => {
+      const closed = Number(isPostingClosed(a, now)) - Number(isPostingClosed(b, now));
+      if (closed) return closed;
+      if (sort === "company")
+        return a.companyName.localeCompare(b.companyName, "ko") || a.id.localeCompare(b.id);
+      if (sort === "deadline") {
+        const rolling = Number(Boolean(a.isRolling)) - Number(Boolean(b.isRolling));
+        if (rolling) return rolling;
+        const end = new Date(a.endAt).getTime() - new Date(b.endAt).getTime();
+        if (end) return end;
+      }
+      return (
+        new Date(b.startAt).getTime() - new Date(a.startAt).getTime() || a.id.localeCompare(b.id)
+      );
+    });
+}

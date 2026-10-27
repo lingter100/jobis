@@ -17,14 +17,20 @@ async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(`${AI_API_URL}${path}`, { signal });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.detail ?? `공고 서버 응답 오류 (${response.status})`);
+    throw new Error(
+      response.status === 404
+        ? "삭제되었거나 더 이상 제공되지 않는 공고입니다. 목록에서 다른 공고를 선택해 주세요."
+        : typeof body?.detail === "string"
+          ? body.detail
+          : `공고를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요. (${response.status})`,
+    );
   }
   return response.json() as Promise<T>;
 }
 
 function errorMessage(error: unknown) {
   if (error instanceof TypeError)
-    return "공고 서버에 연결하지 못했습니다. services/ai 서버가 켜져 있는지 확인하세요.";
+    return "공고를 불러오지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.";
   return error instanceof Error ? error.message : "공고를 불러오지 못했습니다.";
 }
 
@@ -36,14 +42,33 @@ function useFetch<T>(path: string | null): FetchState<T> {
 
   useEffect(() => {
     if (!path) return;
+    let active = true;
     const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort("timeout"), 30000);
     getJson<T>(path, controller.signal)
-      .then((data) => setState({ path, value: { status: "ready", data } }))
+      .then((data) => {
+        if (active) setState({ path, value: { status: "ready", data } });
+      })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setState({ path, value: { status: "error", message: errorMessage(error) } });
-      });
-    return () => controller.abort();
+        if (!active) return;
+        if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+        setState({
+          path,
+          value: {
+            status: "error",
+            message:
+              controller.signal.reason === "timeout"
+                ? "공고 조회가 지연되고 있습니다. 잠시 후 다시 시도해 주세요."
+                : errorMessage(error),
+          },
+        });
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [path]);
 
   // 경로가 바뀐 직후에는 이전 결과 대신 로딩으로 보여 준다

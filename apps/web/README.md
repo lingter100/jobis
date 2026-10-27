@@ -31,18 +31,18 @@ Google Cloud Console에서 애플리케이션 유형이 **웹 애플리케이션
 
 ## 채용공고 데이터
 
-채용달력(`/calendar`)과 수집 공고 상세(`/jobs/view/?id=`)는 `services/ai`의 공고 API에서 실제 수집 공고를 받습니다.
+채용공고 목록(`/jobs`), 채용달력(`/calendar`)과 수집 공고 상세(`/jobs/view/?id=`)는 `services/ai`의 공고 API에서 실제 수집 공고를 받습니다.
 
 ```bash
-# 터미널 1: 공고 수집(처음 1회 이상) 후 API 서버
-cd services/ai && uv sync && uv run python -m collector.run && uv run uvicorn app.main:app --port 8000
+# 터미널 1: 팀 공유 DB의 공고를 내려받은 후 API 서버 (루트 .env에 접속 설정 필요)
+cd services/ai && uv sync && uv run python -m collector.shared_db pull && uv run uvicorn app.main:app --port 8000
 # 터미널 2: 웹
 cd apps/web && npm run dev
 ```
 
 - API 주소는 `NEXT_PUBLIC_AI_API_URL`(기본 `http://localhost:8000`)로 바꿀 수 있습니다. `apps/web/.env.local`에 적습니다.
 - 서버에 연결하지 못하면 달력 위에 안내 문구가 나오고 달력은 비어 있습니다. 더미 데이터로 대신 채우지 않습니다.
-- 홈·채용공고 목록 등 다른 화면은 아직 `mocks` 더미 데이터를 씁니다.
+- 홈 등 일부 화면은 아직 `mocks` 더미 데이터를 씁니다. 채용공고 목록은 실제 조회 결과만 표시하며 검색·직무/기업형태/채용형태 필터·정렬·24건 단위 탐색을 제공합니다. 수시 공고는 가공된 마감일 대신 수시 상태를 따릅니다. 상세에서는 저장 원문과 미수집·수집 실패를 구분하고 실제 지원 사이트로 연결합니다.
 
 ## 화면 범위
 

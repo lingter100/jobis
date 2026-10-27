@@ -33,6 +33,12 @@ export type JobPosition = {
   content?: string | null;
   /** ok: 본문 있음, empty: 본문을 찾지 못함, blocked: 수집 금지 사이트, error, pending: 아직 수집 전 */
   contentStatus?: "ok" | "empty" | "blocked" | "error" | "pending";
+  /** 저장 원문의 상태이며 실제 채용 사이트의 최신성 확인과 다르다. */
+  contentDelivery?: {
+    state: "missing" | "stale" | "stored";
+    refreshState: "queued" | "running" | "deferred" | "not_needed";
+    fetchedAt?: string | null;
+  };
 };
 
 export type JobPosting = {

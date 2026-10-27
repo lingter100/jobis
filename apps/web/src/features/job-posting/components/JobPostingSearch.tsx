@@ -1,66 +1,100 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { RotateCw } from "lucide-react";
-
+import { useRouter, useSearchParams } from "next/navigation";
+import { ChevronLeft, ChevronRight, RotateCw, Search } from "lucide-react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { useJobPostings, type FetchState } from "@/features/job-posting/api";
+import type { JobPosting } from "@/features/job-posting/types";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
-import { MOCK_JOB_POSTINGS } from "@/features/job-posting/mocks/job-postings";
-import type { JobPosting } from "@/features/job-posting/types";
+import {
+  INITIAL_POSTING_FILTERS,
+  POSTINGS_PER_PAGE,
+  searchPostings,
+  type PostingFilters,
+  type PostingSort,
+} from "../search";
 
-type Filters = {
-  category: string;
-  companyType: string;
-  employmentType: string;
-  excludeClosed: boolean;
-};
-
-const INITIAL_FILTERS: Filters = {
-  category: "",
-  companyType: "",
-  employmentType: "",
-  excludeClosed: false,
-};
-
-function matches(posting: JobPosting, filters: Filters, keyword: string, now: number) {
-  if (keyword) {
-    const text = [posting.companyName, posting.title, ...posting.positions.map((p) => p.name)].join(
-      " ",
-    );
-    if (!text.includes(keyword)) return false;
-  }
-  if (filters.category && !posting.positions.some((p) => p.category === filters.category))
-    return false;
-  if (filters.companyType && posting.companyType !== filters.companyType) return false;
-  if (
-    filters.employmentType &&
-    !posting.employmentTypes.some((type) => type === filters.employmentType)
-  ) {
-    return false;
-  }
-  if (filters.excludeClosed && new Date(posting.endAt).getTime() < now) return false;
-  return true;
-}
-
-/** 채용공고 검색: 필터 + 건수 + 목록. API 연동 전에는 더미 데이터를 화면에서 거른다. */
 export function JobPostingSearch() {
   const keyword = useSearchParams().get("q")?.trim() ?? "";
-  const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
+  const state = useJobPostings();
+  return <PostingResults key={keyword} keyword={keyword} state={state} />;
+}
+
+/** 실제 공고 API만 사용하며 조회 실패를 빈 결과로 표시하지 않는다. */
+function PostingResults({
+  keyword,
+  state,
+}: {
+  keyword: string;
+  state: FetchState<{ items: JobPosting[]; total: number }>;
+}) {
+  const router = useRouter();
+  const [filters, setFilters] = useState<PostingFilters>(INITIAL_POSTING_FILTERS);
+  const [sort, setSort] = useState<PostingSort>("latest");
+  const [query, setQuery] = useState(keyword);
+  const [page, setPage] = useState(1);
   const [now] = useState(() => Date.now());
-
   const postings = useMemo(
-    () => MOCK_JOB_POSTINGS.filter((posting) => matches(posting, filters, keyword, now)),
-    [filters, keyword, now],
+    () =>
+      state.status === "ready" ? searchPostings(state.data.items, filters, keyword, sort, now) : [],
+    [state, filters, keyword, sort, now],
   );
-
-  const update = (patch: Partial<Filters>) => setFilters((prev) => ({ ...prev, ...patch }));
-
+  const pages = Math.max(1, Math.ceil(postings.length / POSTINGS_PER_PAGE));
+  const currentPage = Math.min(page, pages);
+  const start = (currentPage - 1) * POSTINGS_PER_PAGE;
+  const visible = postings.slice(start, start + POSTINGS_PER_PAGE);
+  const update = (patch: Partial<PostingFilters>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+    setPage(1);
+  };
+  const goToPage = (next: number) => {
+    setPage(next);
+    document
+      .getElementById("posting-results")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const firstPage = Math.max(1, Math.min(currentPage - 2, pages - 4));
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2 py-5 md:py-10">
+    <div className="py-6 md:py-8">
+      <div className="mb-5">
+        <h2 className="text-2xl font-bold tracking-tight text-[#283746]">채용공고</h2>
+        <p className="mt-2 text-sm text-[#728093]">
+          관심 있는 기업과 직무를 찾아, 지원할 공고를 살펴보세요.
+        </p>
+      </div>
+      <form
+        role="search"
+        aria-label="채용공고 검색"
+        className="flex max-w-2xl gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          router.replace(query.trim() ? `/jobs/?q=${encodeURIComponent(query.trim())}` : "/jobs/", {
+            scroll: false,
+          });
+        }}
+      >
+        <div className="relative min-w-0 flex-1">
+          <Search aria-hidden className="absolute top-3 left-3.5 size-5 text-[#8a98a7]" />
+          <input
+            aria-label="기업명·공고명·직무 검색"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            maxLength={100}
+            placeholder="기업명, 공고명, 직무로 검색"
+            className="h-11 w-full rounded-lg border border-[#d8e0e8] bg-white pr-3 pl-11 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
+          />
+        </div>
+        <button
+          className="rounded-lg bg-primary px-5 text-sm font-semibold text-white"
+          type="submit"
+        >
+          검색
+        </button>
+      </form>
+      <div className="flex flex-wrap items-center gap-2 py-5">
         <FilterSelect
           label="직무"
           value={filters.category}
@@ -81,53 +115,159 @@ export function JobPostingSearch() {
         />
         <button
           type="button"
-          onClick={() => setFilters(INITIAL_FILTERS)}
-          className="ml-1 flex items-center gap-1 text-xs text-[#555] underline underline-offset-2"
+          onClick={() => {
+            setFilters(INITIAL_POSTING_FILTERS);
+            setSort("latest");
+            setPage(1);
+            setQuery("");
+            router.replace("/jobs/", { scroll: false });
+          }}
+          className="ml-1 flex items-center gap-1 py-2 text-xs text-[#667085] hover:text-primary"
         >
           <RotateCw aria-hidden className="size-3.5" />
-          전체 재설정
+          초기화
         </button>
       </div>
-
-      <div className="flex items-center justify-between pb-3 text-sm">
-        <p className="text-[#333]">
+      <div
+        id="posting-results"
+        className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] pt-5 pb-4 text-sm"
+      >
+        <p aria-live="polite" className="text-[#475467]">
           {keyword && <span className="font-semibold">‘{keyword}’ </span>}
-          공고 <span className="font-semibold text-primary">{postings.length}</span>건
+          {state.status === "ready" ? (
+            <>
+              공고 <strong className="text-primary">{postings.length.toLocaleString()}</strong>건
+            </>
+          ) : (
+            "공고 조회"
+          )}
         </p>
-        <label className="flex items-center gap-2 text-[#555]">
-          마감 공고 제외
-          <Switch
-            checked={filters.excludeClosed}
-            onCheckedChange={(excludeClosed) => update({ excludeClosed })}
-          />
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs text-[#667085]">
+            마감 공고 제외
+            <Switch
+              checked={filters.excludeClosed}
+              onCheckedChange={(excludeClosed) => update({ excludeClosed })}
+            />
+          </label>
+          <select
+            aria-label="공고 정렬"
+            value={sort}
+            onChange={(event) => {
+              setSort(event.target.value as PostingSort);
+              setPage(1);
+            }}
+            className="rounded-lg border border-[#d8e0e8] bg-white px-2 py-2 text-xs"
+          >
+            <option value="latest">접수 시작일순</option>
+            <option value="deadline">마감 임박순</option>
+            <option value="company">기업명순</option>
+          </select>
+        </div>
       </div>
-
-      {postings.length > 0 ? (
-        <ul className="flex flex-col md:gap-3">
-          {postings.map((posting) => (
-            <li key={posting.id}>
-              <JobPostingListItem posting={posting} />
-            </li>
+      {state.status === "loading" ? (
+        <div role="status" className="space-y-3">
+          <p className="py-4 text-sm text-[#728093]">채용공고를 불러오고 있어요.</p>
+          {Array.from({ length: 4 }, (_, index) => (
+            <div
+              key={index}
+              className="h-32 animate-pulse rounded-xl border border-[#e5e9ef] bg-[#f4f6f8]"
+            />
           ))}
-        </ul>
+        </div>
+      ) : state.status === "error" ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#e5e9ef] bg-white px-5 py-14 text-center"
+        >
+          <p className="font-semibold text-[#344054]">공고를 불러오지 못했어요</p>
+          <p className="mt-2 text-sm text-[#728093]">{state.message}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-5 rounded-lg border border-primary/30 px-4 py-2 text-sm text-primary"
+          >
+            다시 불러오기
+          </button>
+        </div>
+      ) : visible.length ? (
+        <>
+          <ul aria-label="채용공고 목록" className="flex flex-col md:gap-3">
+            {visible.map((posting) => (
+              <li key={posting.id}>
+                <JobPostingListItem posting={posting} />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-6 text-center text-xs text-[#82909f]">
+            {(start + 1).toLocaleString()}–
+            {Math.min(start + POSTINGS_PER_PAGE, postings.length).toLocaleString()} /{" "}
+            {postings.length.toLocaleString()}건
+          </div>
+          {pages > 1 && (
+            <nav
+              aria-label="채용공고 페이지"
+              className="mt-3 flex items-center justify-center gap-1.5"
+            >
+              <button
+                type="button"
+                aria-label="이전 페이지"
+                disabled={currentPage === 1}
+                onClick={() => goToPage(currentPage - 1)}
+                className="rounded-lg border p-2.5 disabled:opacity-30"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+              {Array.from({ length: Math.min(5, pages) }, (_, index) => firstPage + index).map(
+                (number) => (
+                  <button
+                    key={number}
+                    type="button"
+                    aria-current={number === currentPage ? "page" : undefined}
+                    onClick={() => goToPage(number)}
+                    className={`size-9 rounded-lg text-sm ${number === currentPage ? "bg-primary font-bold text-white" : "border bg-white text-[#667085]"}`}
+                  >
+                    {number}
+                  </button>
+                ),
+              )}
+              <button
+                type="button"
+                aria-label="다음 페이지"
+                disabled={currentPage === pages}
+                onClick={() => goToPage(currentPage + 1)}
+                className="rounded-lg border p-2.5 disabled:opacity-30"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </nav>
+          )}
+        </>
       ) : (
-        <p className="py-24 text-center text-sm text-muted-foreground">
-          조건에 맞는 공고가 없어요.
+        <div className="rounded-xl border border-[#e5e9ef] bg-white py-20 text-center">
+          <p className="font-semibold text-[#344054]">조건에 맞는 공고가 없어요</p>
+          <p className="mt-2 text-sm text-[#82909f]">검색어를 줄이거나 필터를 변경해 보세요.</p>
+        </div>
+      )}
+      {state.status === "ready" && (
+        <p className="mt-5 text-xs leading-5 text-[#98a2b3]">
+          수집된 공고 기준이며, 실제 지원 가능 여부와 접수 일정은 채용 사이트에서 확인해 주세요.
         </p>
       )}
-    </>
+    </div>
   );
 }
-
-type FilterSelectProps = {
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
   label: string;
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
-};
-
-function FilterSelect({ label, value, options, onChange }: FilterSelectProps) {
+}) {
   return (
     <NativeSelect
       aria-label={label}

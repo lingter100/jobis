@@ -8,7 +8,7 @@ import { PostingHtml } from "@/features/job-posting/components/PostingHtml";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 
 const CONTENT_MESSAGE = {
-  pending: "공고 원문을 불러오는 중입니다…",
+  pending: "아직 수집된 공고 원문이 없습니다.",
   empty: "공고 원문을 찾지 못했습니다.",
   blocked: "이 사이트는 원문 수집을 허용하지 않습니다.",
   error: "공고 원문을 불러오지 못했습니다.",
@@ -86,6 +86,11 @@ export function PositionContent(props: {
   if (position?.content) {
     return (
       <div>
+        {position.contentDelivery?.state === "stale" && (
+          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+            이전에 수집한 원문입니다. 변경된 내용은 원문 사이트에서 확인해 주세요.
+          </p>
+        )}
         <PostingHtml html={position.content} className={props.className} />
         {source}
       </div>
@@ -141,8 +146,12 @@ function PositionText({
   const link = position?.applyUrl || applyUrl;
   return (
     <div className="flex h-[160px] flex-col items-center justify-center gap-3 rounded-md bg-ivory text-sm text-[#777]">
-      <p>{CONTENT_MESSAGE[status === "ok" ? "pending" : status]}</p>
-      {link && status !== "pending" && (
+      <p>
+        {loading
+          ? "공고 원문을 불러오는 중입니다…"
+          : CONTENT_MESSAGE[status === "ok" ? "pending" : status]}
+      </p>
+      {link && !loading && (
         <a
           href={link}
           target="_blank"
