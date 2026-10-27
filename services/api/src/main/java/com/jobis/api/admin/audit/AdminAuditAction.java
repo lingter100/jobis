@@ -1,0 +1,8 @@
+package com.jobis.api.admin.audit;
+
+/** 감사 로그 행위. 새 관리 기능을 만들 때 여기에 추가한다. */
+public enum AdminAuditAction {
+  ADMIN_BOOTSTRAP,
+  ADMIN_ACCOUNT_CREATE,
+  ROLE_REVOKE
+}

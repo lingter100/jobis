@@ -33,6 +33,9 @@ public class MemberCredential {
   @Column(name = "password_changed_at", nullable = false)
   private Instant passwordChangedAt;
 
+  @Column(name = "password_change_required", nullable = false)
+  private boolean passwordChangeRequired;
+
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 
@@ -42,7 +45,14 @@ public class MemberCredential {
   protected MemberCredential() {}
 
   public MemberCredential(Member member, String passwordHash, Instant now) {
+    this(member, passwordHash, false, now);
+  }
+
+  /** 발급한 관리자 계정의 초기 비밀번호는 첫 로그인 때 바꾸도록 표시한다. */
+  public MemberCredential(
+      Member member, String passwordHash, boolean passwordChangeRequired, Instant now) {
     this.member = member;
+    this.passwordChangeRequired = passwordChangeRequired;
     this.passwordHash = passwordHash;
     this.failedLoginAttempts = 0;
     this.passwordChangedAt = now;
@@ -60,6 +70,17 @@ public class MemberCredential {
 
   public Instant getLockedUntil() {
     return lockedUntil;
+  }
+
+  public boolean isPasswordChangeRequired() {
+    return passwordChangeRequired;
+  }
+
+  public void changePassword(String passwordHash, Instant now) {
+    this.passwordHash = passwordHash;
+    this.passwordChangeRequired = false;
+    this.passwordChangedAt = now;
+    this.updatedAt = now;
   }
 
   public void recordFailure(int maxFailures, Instant now, Instant lockedUntil) {

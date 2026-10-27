@@ -27,6 +27,10 @@ management:
         include: health,info
 
 jobis:
+  admin:
+    # 첫 관리자. 관리자가 한 명도 없을 때만 API 시작 시 생성한다 (ADR-0060)
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+    bootstrap-initial-password: ${ADMIN_BOOTSTRAP_INITIAL_PASSWORD:}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
   auth:

@@ -6,11 +6,9 @@ import com.jobis.api.auth.service.AuthService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -26,10 +24,13 @@ public class AuthController {
 
   private final AuthService authService;
   private final AuthProperties properties;
+  private final SessionCookies sessionCookies;
 
-  public AuthController(AuthService authService, AuthProperties properties) {
+  public AuthController(
+      AuthService authService, AuthProperties properties, SessionCookies sessionCookies) {
     this.authService = authService;
     this.properties = properties;
+    this.sessionCookies = sessionCookies;
   }
 
   @GetMapping("/csrf")
@@ -81,26 +82,14 @@ public class AuthController {
   ResponseEntity<Void> logout(HttpServletRequest request) {
     authService.logout(findSessionToken(request));
     return ResponseEntity.noContent()
-        .header(HttpHeaders.SET_COOKIE, sessionCookie("", Duration.ZERO).toString())
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.clear().toString())
         .build();
   }
 
   private ResponseEntity<MemberResponse> authenticatedResponse(AuthResult result) {
     return ResponseEntity.ok()
-        .header(
-            HttpHeaders.SET_COOKIE,
-            sessionCookie(result.sessionToken(), properties.sessionDuration()).toString())
-        .body(MemberResponse.from(result.member()));
-  }
-
-  private ResponseCookie sessionCookie(String token, Duration maxAge) {
-    return ResponseCookie.from(properties.sessionCookieName(), token)
-        .httpOnly(true)
-        .secure(properties.cookieSecure())
-        .sameSite(properties.cookieSameSite())
-        .path("/")
-        .maxAge(maxAge)
-        .build();
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString())
+        .body(MemberResponse.from(result.member(), result.passwordChangeRequired()));
   }
 
   private String findSessionToken(HttpServletRequest request) {

@@ -32,10 +32,17 @@ public class Member {
   @Column(nullable = false, length = 20)
   private MemberStatus status;
 
-  @Column(name = "terms_agreed_at", nullable = false)
+  @Column(name = "suspended_at")
+  private Instant suspendedAt;
+
+  @Column(name = "suspend_reason", length = 500)
+  private String suspendReason;
+
+  /** 발급한 관리자 계정은 서비스 이용자가 아니라 동의 시각이 없다 (ADR-0060). */
+  @Column(name = "terms_agreed_at")
   private Instant termsAgreedAt;
 
-  @Column(name = "privacy_agreed_at", nullable = false)
+  @Column(name = "privacy_agreed_at")
   private Instant privacyAgreedAt;
 
   @Column(name = "created_at", nullable = false)
@@ -60,6 +67,25 @@ public class Member {
     this.updatedAt = agreedAt;
   }
 
+  /** 관리자 계정은 가입이 아니라 발급으로만 만든다. 일반 회원을 승격하지 않는다. */
+  public static Member issueAdmin(String email, String nickname, Instant now) {
+    Member member = new Member();
+    member.email = email;
+    member.nickname = nickname;
+    member.role = MemberRole.ADMIN;
+    member.status = MemberStatus.ACTIVE;
+    member.createdAt = now;
+    member.updatedAt = now;
+    return member;
+  }
+
+  public void suspend(String reason, Instant now) {
+    this.status = MemberStatus.SUSPENDED;
+    this.suspendedAt = now;
+    this.suspendReason = reason;
+    this.updatedAt = now;
+  }
+
   public Long getId() {
     return id;
   }
@@ -82,5 +108,13 @@ public class Member {
 
   public Instant getDeletedAt() {
     return deletedAt;
+  }
+
+  public Instant getCreatedAt() {
+    return createdAt;
+  }
+
+  public boolean isAdmin() {
+    return role == MemberRole.ADMIN;
   }
 }
