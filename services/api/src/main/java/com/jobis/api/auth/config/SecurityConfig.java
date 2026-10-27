@@ -84,8 +84,9 @@ public class SecurityConfig {
                         "/api/v1/community/posts",
                         "/api/v1/community/posts/popular")
                     .permitAll()
-                    // 게시된 공지는 로그인 없이 본다. 초안·예약은 서비스에서 404로 숨긴다.
-                    .requestMatchers(HttpMethod.GET, "/api/v1/notices", "/api/v1/notices/*")
+                    // 게시된 공지·FAQ는 로그인 없이 본다. 초안·예약·숨김은 서비스에서 거른다.
+                    .requestMatchers(
+                        HttpMethod.GET, "/api/v1/notices", "/api/v1/notices/*", "/api/v1/faqs")
                     .permitAll()
                     // 관리자 화면을 숨기는 것과 별개로 서버에서 매 요청 관리자 역할을 검사한다 (WF-ADM-01).
                     .requestMatchers("/api/v1/admin/**")

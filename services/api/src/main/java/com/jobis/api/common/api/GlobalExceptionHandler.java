@@ -3,6 +3,7 @@ package com.jobis.api.common.api;
 import com.jobis.api.admin.AdminException;
 import com.jobis.api.auth.exception.AuthException;
 import com.jobis.api.community.exception.CommunityException;
+import com.jobis.api.faq.FaqException;
 import com.jobis.api.notice.NoticeException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -26,6 +27,12 @@ public class GlobalExceptionHandler {
 
   @ExceptionHandler(AdminException.class)
   ResponseEntity<ApiError> handleAdminException(AdminException exception) {
+    return ResponseEntity.status(exception.getStatus())
+        .body(ApiError.of(exception.getCode(), exception.getMessage()));
+  }
+
+  @ExceptionHandler(FaqException.class)
+  ResponseEntity<ApiError> handleFaqException(FaqException exception) {
     return ResponseEntity.status(exception.getStatus())
         .body(ApiError.of(exception.getCode(), exception.getMessage()));
   }
