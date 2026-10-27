@@ -27,6 +27,8 @@ management:
         include: health,info
 
 jobis:
+  notifications:
+    enabled: ${NOTIFICATION_ENABLED:true}
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
     csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}
