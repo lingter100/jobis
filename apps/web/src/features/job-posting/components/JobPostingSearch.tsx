@@ -11,32 +11,31 @@ import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
 import {
-  INITIAL_POSTING_FILTERS,
   POSTINGS_PER_PAGE,
   searchPostings,
+  matchesPosition,
   type PostingFilters,
   type PostingSort,
 } from "../search";
+import { parsePostingQuery, postingSearchHref, type PostingQuery } from "../query";
 
 export function JobPostingSearch() {
-  const keyword = useSearchParams().get("q")?.trim() ?? "";
+  const search = parsePostingQuery(useSearchParams());
   const state = useJobPostings();
-  return <PostingResults key={keyword} keyword={keyword} state={state} />;
+  return <PostingResults key={search.keyword} search={search} state={state} />;
 }
 
 /** 실제 공고 API만 사용하며 조회 실패를 빈 결과로 표시하지 않는다. */
 function PostingResults({
-  keyword,
+  search,
   state,
 }: {
-  keyword: string;
+  search: PostingQuery;
   state: FetchState<{ items: JobPosting[]; total: number }>;
 }) {
   const router = useRouter();
-  const [filters, setFilters] = useState<PostingFilters>(INITIAL_POSTING_FILTERS);
-  const [sort, setSort] = useState<PostingSort>("latest");
+  const { keyword, filters, sort, page } = search;
   const [query, setQuery] = useState(keyword);
-  const [page, setPage] = useState(1);
   const [now] = useState(() => Date.now());
   const postings = useMemo(
     () =>
@@ -47,23 +46,26 @@ function PostingResults({
   const currentPage = Math.min(page, pages);
   const start = (currentPage - 1) * POSTINGS_PER_PAGE;
   const visible = postings.slice(start, start + POSTINGS_PER_PAGE);
-  const update = (patch: Partial<PostingFilters>) => {
-    setFilters((prev) => ({ ...prev, ...patch }));
-    setPage(1);
+  const navigate = (patch: Partial<PostingQuery>, replace = true) => {
+    const href = postingSearchHref({ ...search, ...patch });
+    if (replace) router.replace(href, { scroll: false });
+    else router.push(href, { scroll: false });
   };
+  const update = (patch: Partial<PostingFilters>) =>
+    navigate({ filters: { ...filters, ...patch }, page: 1 });
   const goToPage = (next: number) => {
-    setPage(next);
+    navigate({ page: next }, false);
     document
       .getElementById("posting-results")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const firstPage = Math.max(1, Math.min(currentPage - 2, pages - 4));
   return (
-    <div className="py-6 md:py-8">
+    <div className="py-4 md:py-5">
       <FavoritesNotice />
-      <div className="mb-5">
+      <div className="mb-3">
         <h2 className="text-2xl font-bold tracking-tight text-[#283746]">채용공고</h2>
-        <p className="mt-2 text-sm text-[#728093]">
+        <p className="mt-1 text-xs text-[#728093] sm:text-sm">
           관심 있는 기업과 직무를 찾아, 지원할 공고를 살펴보세요.
         </p>
       </div>
@@ -73,9 +75,7 @@ function PostingResults({
         className="flex max-w-2xl gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          router.replace(query.trim() ? `/jobs/?q=${encodeURIComponent(query.trim())}` : "/jobs/", {
-            scroll: false,
-          });
+          navigate({ keyword: query.trim(), page: 1 }, false);
         }}
       >
         <div className="relative min-w-0 flex-1">
@@ -96,7 +96,7 @@ function PostingResults({
           검색
         </button>
       </form>
-      <div className="flex flex-wrap items-center gap-2 py-5">
+      <div className="flex flex-wrap items-center gap-2 py-3">
         <FilterSelect
           label="직무"
           value={filters.category}
@@ -118,9 +118,6 @@ function PostingResults({
         <button
           type="button"
           onClick={() => {
-            setFilters(INITIAL_POSTING_FILTERS);
-            setSort("latest");
-            setPage(1);
             setQuery("");
             router.replace("/jobs/", { scroll: false });
           }}
@@ -132,7 +129,7 @@ function PostingResults({
       </div>
       <div
         id="posting-results"
-        className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] pt-5 pb-4 text-sm"
+        className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] pt-3 pb-3 text-sm"
       >
         <p aria-live="polite" className="text-[#475467]">
           {keyword && <span className="font-semibold">‘{keyword}’ </span>}
@@ -156,8 +153,7 @@ function PostingResults({
             aria-label="공고 정렬"
             value={sort}
             onChange={(event) => {
-              setSort(event.target.value as PostingSort);
-              setPage(1);
+              navigate({ sort: event.target.value as PostingSort, page: 1 });
             }}
             className="rounded-lg border border-[#d8e0e8] bg-white px-2 py-2 text-xs"
           >
@@ -183,7 +179,7 @@ function PostingResults({
           className="rounded-xl border border-[#e5e9ef] bg-white px-5 py-14 text-center"
         >
           <p className="font-semibold text-[#344054]">공고를 불러오지 못했어요</p>
-          <p className="mt-2 text-sm text-[#728093]">{state.message}</p>
+          <p className="mt-1 text-xs text-[#728093] sm:text-sm">{state.message}</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -194,10 +190,18 @@ function PostingResults({
         </div>
       ) : visible.length ? (
         <>
-          <ul aria-label="채용공고 목록" className="flex flex-col md:gap-3">
+          <ul aria-label="채용공고 목록" className="flex flex-col md:gap-2">
             {visible.map((posting) => (
               <li key={posting.id}>
-                <JobPostingListItem posting={posting} />
+                <JobPostingListItem
+                  posting={posting}
+                  returnHref={postingSearchHref({ ...search, page: currentPage })}
+                  matchedPositions={
+                    filters.category || filters.employmentType
+                      ? posting.positions.filter((position) => matchesPosition(position, filters))
+                      : undefined
+                  }
+                />
               </li>
             ))}
           </ul>

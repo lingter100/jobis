@@ -5,13 +5,15 @@ import { FileSearch } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/common/EmptyState";
-import { ROUTES } from "@/constants/routes";
+import { postingReturnHref } from "../query";
 import { useJobPosting } from "@/features/job-posting/api";
 import { JobPostingDetail } from "@/features/job-posting/components/JobPostingDetail";
 
 /** 수집한 공고의 상세. 정적 export라 빌드 시점에 경로를 만들 수 없어 화면에서 공고를 받아 그린다. */
 export function JobPostingView() {
-  const postingId = useSearchParams().get("id");
+  const params = useSearchParams();
+  const postingId = params.get("id");
+  const returnHref = postingReturnHref(params.get("returnTo"));
   const state = useJobPosting(postingId);
 
   if (!postingId) {
@@ -19,7 +21,7 @@ export function JobPostingView() {
       <EmptyState
         icon={FileSearch}
         title="공고를 찾을 수 없습니다"
-        action={{ label: "채용공고 목록으로", href: ROUTES.jobs }}
+        action={{ label: "채용공고 목록으로", href: returnHref }}
       />
     );
   }
@@ -33,7 +35,7 @@ export function JobPostingView() {
           icon={FileSearch}
           title="공고를 불러오지 못했습니다"
           description={state.message}
-          action={{ label: "채용공고 목록으로", href: ROUTES.jobs }}
+          action={{ label: "채용공고 목록으로", href: returnHref }}
         />
         <div className="-mt-16 mb-16 text-center">
           <button
@@ -50,7 +52,7 @@ export function JobPostingView() {
   return (
     <>
       <div className="mx-auto w-full max-w-[1130px] px-4 pt-5">
-        <Link href={ROUTES.jobs} className="text-sm text-[#728093] hover:text-primary">
+        <Link href={returnHref} className="text-sm text-[#728093] hover:text-primary">
           ← 채용공고 목록
         </Link>
       </div>

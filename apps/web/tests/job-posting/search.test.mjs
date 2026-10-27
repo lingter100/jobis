@@ -113,3 +113,23 @@ test("분야별 기업형태와 접수 시작일 정렬 및 24건 표시 기준�
   );
   assert.equal(POSTINGS_PER_PAGE, 24);
 });
+
+test("검색어가 다른 직무에만 있으면 선택 조건에 맞는 결과로 섞지 않는다", () => {
+  const posting = row("mixed", {
+    title: "팀 채용",
+    positions: [
+      { name: "백엔드 개발자", category: "IT·인터넷", employmentType: "경력" },
+      { name: "영업 담당", category: "영업·고객상담", employmentType: "신입" },
+    ],
+  });
+  assert.equal(
+    searchPostings(
+      [posting],
+      { ...defaults, category: "영업·고객상담", employmentType: "신입" },
+      "백엔드",
+      "latest",
+      now,
+    ).length,
+    0,
+  );
+});

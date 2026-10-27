@@ -1,4 +1,4 @@
-import type { JobPosting } from "./types";
+import type { JobPosition, JobPosting } from "./types";
 
 export type PostingFilters = {
   category: string;
@@ -14,6 +14,16 @@ export const INITIAL_POSTING_FILTERS: PostingFilters = {
   excludeClosed: true,
 };
 export const POSTINGS_PER_PAGE = 24;
+
+export function matchesPosition(position: JobPosition, filters: PostingFilters) {
+  return (
+    (!filters.category || position.category === filters.category) &&
+    (!filters.employmentType ||
+      (position.employmentTypes ?? [position.employmentType]).some(
+        (type) => type === filters.employmentType,
+      ))
+  );
+}
 
 /** 수시 공고는 가공된 마감 날짜 대신 원문의 수시 상태를 따른다. */
 export function isPostingClosed(posting: JobPosting, now: number) {
@@ -35,20 +45,15 @@ export function searchPostings(
       if (filters.companyType && posting.companyType !== filters.companyType) return false;
       if (
         (filters.category || filters.employmentType) &&
-        !posting.positions.some(
-          (position) =>
-            (!filters.category || position.category === filters.category) &&
-            (!filters.employmentType ||
-              (position.employmentTypes ?? [position.employmentType]).some(
-                (type) => type === filters.employmentType,
-              )),
-        )
+        !posting.positions.some((position) => matchesPosition(position, filters))
       )
         return false;
       const text = [
         posting.companyName,
         posting.title,
-        ...posting.positions.map((p) => p.name),
+        ...posting.positions
+          .filter((position) => matchesPosition(position, filters))
+          .map((position) => position.name),
         ...(posting.tags ?? []),
       ]
         .join(" ")
