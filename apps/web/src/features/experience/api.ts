@@ -25,21 +25,37 @@ export class ExperienceApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${base}/api/v1${path}`, {
-    ...init,
-    credentials: "include",
-    cache: "no-store",
-    headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
-  });
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new ExperienceApiError(
-      error.message || "요청을 처리하지 못했습니다.",
-      response.status,
-      error.code || "REQUEST_FAILED",
-    );
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${base}/api/v1${path}`, {
+      ...init,
+      signal: controller.signal,
+      credentials: "include",
+      cache: "no-store",
+      headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new ExperienceApiError(
+        error.message || "요청을 처리하지 못했습니다.",
+        response.status,
+        error.code || "REQUEST_FAILED",
+      );
+    }
+    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  } catch (reason) {
+    if (controller.signal.aborted) {
+      throw new ExperienceApiError(
+        "서버 응답이 늦어 요청을 중단했습니다. 입력 내용은 유지됩니다. 저장 여부를 확인한 뒤 다시 시도해 주세요.",
+        0,
+        "REQUEST_TIMEOUT",
+      );
+    }
+    throw reason;
+  } finally {
+    clearTimeout(timeout);
   }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
 async function mutate<T>(path: string, method: string, body?: unknown) {

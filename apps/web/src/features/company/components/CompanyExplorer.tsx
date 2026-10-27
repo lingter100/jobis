@@ -375,7 +375,7 @@ function CompanyCard({
         <button
           onClick={() => setOpen(false)}
           aria-label="기업 상세 닫기"
-          className="absolute top-3 right-3 z-20 flex size-9 items-center justify-center rounded-lg bg-background text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+          className="absolute top-3 right-3 z-20 flex size-9 items-center justify-center bg-transparent text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
         >
           <X className="size-5" />
         </button>

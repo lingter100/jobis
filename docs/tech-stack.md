@@ -1,29 +1,34 @@
 # 기술 스택
 
-- 기준일: 2026-10-22
+- 기준일: 2026-10-26 (PC 실행 경계 갱신, 자원 확인 표는 기존 확인 시점 유지)
 - 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
 ## 확정한 구현 기준
 
+개인 자동화의 실행 위치·웹/앱 역할은 [ADR-0054](adr/0054-web-linked-local-application-runner.md)가
+ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며 아직 설치 앱·기기 연결이
+구현된 상태가 아니다. 현재 서버 runner와 단계별 전환은 [전환 계획](local-app-transition.md)을 따른다.
+
 | 분야 | 선택 | 용도·경계 |
 | --- | --- | --- |
-| 화면 | Next.js + TypeScript, 정적 export | 웹 우선 제품 화면. 데스크톱 전환 때 재사용. SSR·Server Actions·요청 기반 Route Handlers 제외 |
+| 화면 | Next.js + TypeScript, 정적 export | 웹을 제품 주 화면으로 유지. SSR·Server Actions·요청 기반 Route Handlers 제외 |
 | UI | Tailwind CSS + shadcn/ui | 현재 와이어프레임·컴포넌트 유지 |
-| 데스크톱 | Electron + TypeScript, Windows 11 x64 | 웹 완성 후 전환 단계. 로컬 화면 패키징·IPC·파일 관리 |
-| 자동 지원 실행기 | Node.js/TypeScript Playwright + Chromium (`services/runner`, EC2) | API와 분리된 서버 프로세스. 사용자별 격리 브라우저 컨텍스트·사용자당 동시 1개·서버 전체 한도와 대기열. 로그인·본인인증은 원격 화면. 사용자 승인·접수 근거 확인 |
-| 사이트 세션 보관 | 실행기의 암호화 세션 보관소 + 임시 파일 | 비밀번호 미저장, 쿠키·저장소 상태만 사용자·사이트별 보관. 연결 해제·탈퇴 시 즉시, 30일 미사용 시 삭제. 실행 의도·이벤트는 중앙 원장 |
+| 데스크톱 | Electron + TypeScript, Windows 11 x64 | 웹 연동 PC 연결 앱. 연결 상태·중단·인증 화면, 제한된 IPC·파일 관리. 전체 웹의 데스크톱 이전이 아님 |
+| 자동 지원 실행기 | Node.js/TypeScript Playwright + Chromium, 사용자 PC | 문항 조회·입력·첨부·임시 저장. 중앙에서 본인 작업만 수신하고 결과 보고. 기존 `services/runner` 사이트 코드를 분리·재사용하며 서버 실행은 전환 검증 전 보존 |
+| 사이트 세션 보관 | PC 전용 브라우저 + OS 보호 저장소 | 비밀번호 미저장, 세션의 API·AI 전송 금지. 연결 해제 시 중앙 실행권은 즉시 폐기, 오프라인 PC 자료의 실제 삭제는 다음 실행 때 확인. 보존·만료 계약과 복구는 구현 시 검증 |
 | 비즈니스 API | Java 21 + Spring Boot 4.1.1 | 공개·개인 자료·파일·revision·실행 lease·승인 원장·문의·접근 권한 |
 | AI·수집 서비스 | Python + FastAPI | 수집·정규화·AI 입출력 검증·공용 GPU 서버 연결. 원격 개인 본문은 실행 중 최소 처리 |
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | Device0 H200 NVL 배정 확인. 첫 한국 공고 수집은 준비된 Qwen3-VL-8B/32B 무학습 비교·조건부 BF16 LoRA(ADR-0031). 외부 교사는 조건부 검토만(ADR-0032). 실제 평가 후 고정 |
 | 수집 | Python Playwright + BeautifulSoup + AI 탐색·구조화 | 관찰 링크/영역 선택·공고 요건/문항 추출은 AI, 공개 읽기 실행·검증·중복·게시는 수집기. ADR-0028의 연결 제안이며 실제 AI 수집 검증 전. 개인 인증 양식은 runner 책임 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
+| 이력 첨부 검증·보관 | Apache PDFBox 3.0.8, JDK ImageIO·AES-256-GCM | PDF/JPEG/PNG 검증, 비공개 영속 파일 암호화, MySQL 경로·관리 정보·불변 버전. [ADR-0060](adr/0060-career-materials-private-storage.md), [계약](contracts/career-materials.md) |
 | 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
 | 로그인 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC | BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버에서 서명·발급자·audience·만료를 검증하고 `sub`로 식별하며 이메일 자동 병합 금지 |
 | 개발·배포 | Jenkins Multibranch Pipeline + Docker Compose, GitLab 웹훅 | `develop` 개발 환경·`master` 운영 환경 자동 검사·빌드·배포. 세부 설정·실제 검증 상태는 [CI/CD 문서](cicd/README.md) |
 | CPU/GPU/DB 인프라 | 제공 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
-| 배포·업데이트 | 웹·API·실행기 서버 배포, 마이그레이션 전 백업. 데스크톱 설치 파일·수동 업데이트는 전환 단계 | 이전 버전·자료 복구 확인. 서명·배포 경로는 실제 환경과 비용 한도 안에서 결정 |
+| 배포·업데이트 | 웹·API 서버 배포 + PC 연결 앱 설치본. 마이그레이션 전 백업 | 앱/API 호환·개발 도구 없는 PC 설치·복구 확인. 설치·서명·업데이트 도구의 정확한 버전/경로는 구현 시 검증 |
 | 운영 확인 | 상태 확인 API + 작업 ID·결과·오류 코드 로그 | 본문·첨부·인증정보 제외. 실패·재시도·지연·자원 사용 측정 |
 
 로컬 Compose는 MySQL 8.0으로 맞추고 Redis는 선택 profile로 둔다. 기존 PostgreSQL 볼륨은 보존하며 새 MySQL 볼륨으로 개발한다. 실제 DDL 실행·마이그레이션은 별도 검증한다.
@@ -55,7 +60,7 @@ EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공
 | LangGraph | 초기 필수 도입 안 함 | 명시적인 작업 상태·검증·사용자 개입 흐름부터 구현. 복잡도가 증가하면 도입 판단 |
 | OpenSearch | 초기 필수 도입 안 함 | MySQL 검색 품질·지연이 합격선에 못 미칠 때 비교 |
 | Prometheus·Grafana 등 추가 모니터링 | 초기 필수 도입 안 함 | 최소 로그·상태·측정부터 연결하고 운영 규모에 따라 추가 |
-| SQLite 바인딩·암호화·설치 도구의 정확한 패키지 버전 | 데스크톱 전환 단계에서 검증 | Electron 호환·세션/journal 보호·새 PC 설치·이용 조건 시험 |
+| 로컬 journal 필요성·암호화·설치 도구의 정확한 패키지 버전 | PC 연결 구현에서 검증. SQLite 선도입 없음 | Electron 호환·세션/미전송 이벤트 보호·새 PC 설치·이용 조건 시험 |
 
 검증은 개발자가 수행한다. 팀이 모델명·양자화 방식·라이브러리 버전을 투표로 고를 필요는 없다. 프레임워크·DB 등 큰 선택이 바뀌면 새 ADR을 남긴다.
 
@@ -63,9 +68,9 @@ EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공
 
 - **중앙 API/MySQL:** 공개 데이터와 소유자가 있는 개인 이력·경험·문서·지원·승인 원장. 모든 개인 요청에 서버 소유권 검사·revision을 적용한다.
 - **비공개 파일:** 제공 EC2 영속 볼륨을 인증 API 뒤에 둔다. 용량·암호화·독립 백업을 확인한 뒤 개인 자료를 받는다. 공개 정적 파일 경로와 분리한다.
-- **자동 지원 실행기:** 채용 사이트 세션·브라우저·승인 검증·임시 첨부. 결과는 API를 통해 중앙 원장에 보고하며 DB·GPU에 직접 연결하지 않는다.
+- **PC 자동 지원 실행기:** 채용 사이트 세션·브라우저·승인 검증·임시 첨부. 결과는 API를 통해 중앙 원장에 보고하며 DB·GPU에 직접 연결하지 않는다.
 - **GPU/FastAPI:** 선택 자료만 처리한다. 중간 본문은 로그·지속 큐·학습에 남기지 않는다. 사용자 요청 결과의 중앙 개인 보관은 API가 담당한다.
-- **웹:** 제품 기준 화면. 자동 지원은 서버 실행기의 실제 실행 결과로만 완료를 표시하고, 가상 자료·시험 응답을 실제 결과로 표시하지 않는다.
+- **웹:** 제품 기준 화면. 자동 지원은 PC 실행기의 실제 결과를 중앙에서 조회해 표시한다. PC 오프라인·추가 인증·저장 결과 불명을 구분하고 가상 자료·시험 응답을 실제 결과로 표시하지 않는다.
 
 자료 보안·백업·삭제와 제출 복구는 [DB 설계](database/README.md), 변경 근거는 [ADR-0007](adr/0007-central-storage-and-pc-execution.md)을 따른다. 신규 공고 상세는 `/jobs/view/?id=...`를 사용한다.
 

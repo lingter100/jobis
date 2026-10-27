@@ -19,12 +19,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app import images, semantic
+from app.ai import central_analysis
 from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.form_check_worker import configured_worker
 from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
-from collector import analysis, details
+from collector import details
 from collector.config import DB_PATH
 
 
@@ -256,18 +257,43 @@ ANALYSIS_NOTICE = ("개발용 미리보기: GPU 묶음 분석의 검수 전 모�
 @app.get("/api/v1/job-postings/{posting_id}/analysis")
 def posting_analysis(posting_id: str):
     """공고 분석 모델 결과(posting-extract.v3)를 직무 공고별로 준다. 아직 분석하지 않은 공고는 status=pending."""
-    con = _connect()
     try:
+        con = sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
+                                        "message": "공고 저장소를 조회할 수 없습니다."},
+                            headers={"Retry-After": "5"}) from None
+    try:
+        con.execute("BEGIN")
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_groups'").fetchone():
+            raise sqlite3.OperationalError("목록 묶기 준비 전")
         item = _find(_cache_entry(con, since=date.min), posting_id)
         if item is None:
             raise HTTPException(404, detail="공고를 찾을 수 없습니다.")
-        found = analysis.read(con, [pos["rowId"] for pos in item["positions"]])
+        ids = [pos["rowId"] for pos in item["positions"]]
+        local_rows = [dict(zip(("id", "source", "source_id", "url"), row)) for row in con.execute(
+            f"SELECT id,source,source_id,url FROM postings WHERE id IN ({','.join('?' for _ in ids)})", ids)]
+        # 갱신 전 목록 캐시와 현재 행의 ID가 재사용돼도 다른 공고 분석을 붙이지 않는다.
+        position_ids = {pos["rowId"]: pos["id"] for pos in item["positions"]}
+        local_rows = [row for row in local_rows
+                      if position_ids[row["id"]] == f"{row['source']}-{row['source_id']}-1"]
+    except sqlite3.Error:
+        raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
+                                        "message": "공고 저장소의 조회 준비가 완료되지 않았습니다."},
+                            headers={"Retry-After": "5"}) from None
     finally:
         con.close()
-    pending = {"status": "pending", "label": None}
+    try:
+        found = central_analysis.read(local_rows)
+    except central_analysis.AnalysisUnavailable as exc:
+        raise HTTPException(503, detail={"code": exc.code, "message": "분석 저장소를 조회할 수 없습니다. 잠시 후 다시 시도하세요."},
+                            headers={"Retry-After": "5"}) from None
+    pending = {"status": "pending", "label": None, "lookupState": "local_posting_changed",
+               "inputMatchesPosting": None, "inputSnapshotVerified": False, "publicationAllowed": False}
     return {
         "postingId": item["id"],
         "notice": ANALYSIS_NOTICE,
+        "analysisSource": "central_mysql",
         "positions": [{"positionId": pos["id"], "rowId": pos["rowId"], **found.get(pos["rowId"], pending)}
                       for pos in item["positions"]],
     }

@@ -8,7 +8,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
-import { MOCK_JOB_POSTINGS } from "@/features/job-posting/mocks/job-postings";
+import { useJobPostings } from "@/features/job-posting/api";
+import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import type { JobPosting } from "@/features/job-posting/types";
 
 type Filters = {
@@ -45,21 +46,35 @@ function matches(posting: JobPosting, filters: Filters, keyword: string, now: nu
   return true;
 }
 
-/** 채용공고 검색: 필터 + 건수 + 목록. API 연동 전에는 더미 데이터를 화면에서 거른다. */
+/** 저장 대상은 실제 공고 ID만 사용한다. 목록 검색 고도화는 별도 작업에서 이어간다. */
 export function JobPostingSearch() {
   const keyword = useSearchParams().get("q")?.trim() ?? "";
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const [now] = useState(() => Date.now());
+  const [visibleCount, setVisibleCount] = useState(50);
+  const fetched = useJobPostings();
 
   const postings = useMemo(
-    () => MOCK_JOB_POSTINGS.filter((posting) => matches(posting, filters, keyword, now)),
-    [filters, keyword, now],
+    () =>
+      fetched.status === "ready"
+        ? fetched.data.items.filter((posting) => matches(posting, filters, keyword, now))
+        : [],
+    [fetched, filters, keyword, now],
   );
 
   const update = (patch: Partial<Filters>) => setFilters((prev) => ({ ...prev, ...patch }));
 
   return (
     <>
+      <FavoritesNotice />
+      {fetched.status !== "ready" && (
+        <p
+          role={fetched.status === "error" ? "alert" : "status"}
+          className="py-5 text-sm text-[#777]"
+        >
+          {fetched.status === "error" ? fetched.message : "공고를 불러오는 중입니다…"}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 py-5 md:py-10">
         <FilterSelect
           label="직무"
@@ -105,16 +120,25 @@ export function JobPostingSearch() {
 
       {postings.length > 0 ? (
         <ul className="flex flex-col md:gap-3">
-          {postings.map((posting) => (
+          {postings.slice(0, visibleCount).map((posting) => (
             <li key={posting.id}>
               <JobPostingListItem posting={posting} />
             </li>
           ))}
         </ul>
-      ) : (
+      ) : fetched.status === "ready" ? (
         <p className="py-24 text-center text-sm text-muted-foreground">
           조건에 맞는 공고가 없어요.
         </p>
+      ) : null}
+      {visibleCount < postings.length && (
+        <button
+          type="button"
+          className="mt-4 w-full rounded-md border border-[#ddd] py-3 text-primary"
+          onClick={() => setVisibleCount((count) => count + 50)}
+        >
+          공고 더 보기
+        </button>
       )}
     </>
   );

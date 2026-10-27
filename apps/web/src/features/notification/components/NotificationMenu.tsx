@@ -1,103 +1,269 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bell } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Bell, X } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 import {
-  MOCK_NOTIFICATIONS,
+  notificationApi,
   type NotificationItem,
-} from "@/features/notification/mocks/notifications";
+  type NotificationPage,
+} from "@/features/notification/api";
+import { personalErrorMessage } from "@/features/personal-api";
 import { formatDateTime } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
-const CATEGORY_STYLES: Record<NotificationItem["category"], string> = {
-  "맞춤 공고": "bg-primary",
-  "관심 기업": "bg-navy",
-  자소서: "bg-[#2f9e8f]",
+const mobileQuery = "(max-width: 767px)";
+const subscribeViewport = (listener: () => void) => {
+  const media = window.matchMedia(mobileQuery);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
 };
 
-/** PC 헤더 알림(🔔): 누르면 아래로 알림 목록 창이 열린다. */
-export function NotificationMenu() {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+export function NotificationMenu({ mobile = false }: { mobile?: boolean }) {
+  const auth = useAuth();
+  const isMobile = useSyncExternalStore(
+    subscribeViewport,
+    () => window.matchMedia(mobileQuery).matches,
+    () => false,
+  );
+  // 두 헤더가 CSS로 숨겨져 함께 존재해도 알림 요청과 읽음 상태는 보이는 메뉴 한 곳에서 관리한다.
+  return mobile === isMobile && auth.status === "authenticated" && auth.user ? (
+    <MemberNotifications key={auth.user.id} />
+  ) : null;
+}
 
-  // 창 바깥을 누르거나 Esc를 누르면 닫는다.
+function MemberNotifications() {
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<NotificationPage>({ items: [], total: 0, unreadCount: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; postingId?: string } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const requestRef = useRef(0);
+  const writeRef = useRef(0);
+  const busyRef = useRef(false);
+  const router = useRouter();
+
+  const load = useCallback(async (offset = 0) => {
+    const signal = controllerRef.current?.signal;
+    if (!signal || signal.aborted || busyRef.current) return;
+    const request = ++requestRef.current;
+    const write = writeRef.current;
+    setLoading(true);
+    try {
+      const next = await notificationApi.list(signal, offset);
+      if (signal.aborted || request !== requestRef.current || write !== writeRef.current) return;
+      setPage((previous) => ({
+        ...next,
+        items: offset
+          ? [
+              ...previous.items,
+              ...next.items.filter((item) => !previous.items.some((saved) => saved.id === item.id)),
+            ]
+          : next.items,
+      }));
+      setError("");
+    } catch (reason) {
+      if (!signal.aborted && request === requestRef.current) {
+        if ((reason as { status?: number })?.status === 401)
+          setPage({ items: [], total: 0, unreadCount: 0 });
+        setError(personalErrorMessage(reason));
+      }
+    } finally {
+      if (!signal.aborted && request === requestRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    void load();
+    // 미접속 중 저장된 알림을 다음 접속에 읽고, 접속 중에는 주기적으로 최신화한다.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 60000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [load]);
+
   useEffect(() => {
     if (!open) return;
-    const handlePointer = (event: PointerEvent) => {
+    const outside = (event: PointerEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    const handleKey = (event: KeyboardEvent) => {
+    const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
-    document.addEventListener("pointerdown", handlePointer);
-    document.addEventListener("keydown", handleKey);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", key);
     return () => {
-      document.removeEventListener("pointerdown", handlePointer);
-      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", key);
     };
   }, [open]);
+
+  const select = async (item: NotificationItem) => {
+    const signal = controllerRef.current?.signal;
+    if (!signal || signal.aborted || busyRef.current) return;
+    busyRef.current = true;
+    writeRef.current++;
+    requestRef.current++;
+    setBusy(item.id);
+    setLoading(false);
+    setError("");
+    setNotice(null);
+    try {
+      const updated = await notificationApi.read(item.id, signal);
+      if (signal.aborted) return;
+      setPage((previous) => ({
+        ...previous,
+        items: previous.items.map((saved) => (saved.id === updated.id ? updated : saved)),
+        unreadCount: Math.max(0, previous.unreadCount - (item.readAt ? 0 : 1)),
+      }));
+      if (updated.targetStatus === "DELETED")
+        setNotice({ message: "삭제되었거나 더 이상 제공하지 않는 공고입니다." });
+      else if (updated.targetStatus === "UNAVAILABLE")
+        setNotice({ message: "현재 대상 공고를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요." });
+      else if (updated.targetStatus === "CLOSED")
+        setNotice({
+          message: "접수기간이 지난 공고입니다. 상세 내용은 확인할 수 있어요.",
+          postingId: updated.postingId,
+        });
+      else {
+        setOpen(false);
+        router.push(ROUTES.jobView(updated.postingId));
+      }
+    } catch (reason) {
+      if (!signal.aborted) {
+        if ((reason as { status?: number })?.status === 401)
+          setPage({ items: [], total: 0, unreadCount: 0 });
+        setError(`${personalErrorMessage(reason)} 읽음 상태는 새로고침으로 확인해 주세요.`);
+      }
+    } finally {
+      if (!signal.aborted) {
+        busyRef.current = false;
+        setBusy(null);
+      }
+    }
+  };
 
   return (
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        aria-label="알림"
+        aria-label={page.unreadCount ? `알림 ${page.unreadCount}개 읽지 않음` : "알림"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setOpen(!open);
+          if (!open) void load();
+        }}
         className="relative flex size-8 items-center justify-center"
       >
         <Bell aria-hidden className="size-6 text-[#777]" strokeWidth={1.75} />
-        {MOCK_NOTIFICATIONS.length > 0 && (
+        {page.unreadCount > 0 && (
           <span aria-hidden className="absolute top-0.5 right-1 size-2 rounded-full bg-primary" />
         )}
       </button>
-
       {open && (
         <div
           role="dialog"
-          aria-label="알림"
-          className="absolute top-full right-[-60px] mt-3 flex h-[348px] w-[360px] flex-col overflow-hidden rounded-lg border border-[#ddd] bg-white shadow-[0_4px_8px_rgba(0,0,0,0.12)]"
+          aria-label="알림 목록"
+          className="fixed top-[60px] right-2 z-50 flex max-h-[min(560px,80dvh)] w-[min(360px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[#ddd] bg-white shadow-lg md:absolute md:top-full md:right-0 md:mt-3"
         >
-          <p className="flex h-[52px] shrink-0 items-center justify-center border-b border-[#ddd] font-semibold text-[#222]">
-            알림
-          </p>
-          <ul className="flex-1 overflow-y-auto bg-[#f5f5f5]">
-            {MOCK_NOTIFICATIONS.map((item) => (
-              <li key={item.id}>
+          <div className="flex shrink-0 items-center justify-between border-b border-[#ddd] px-4 py-3">
+            <h2 className="font-semibold text-[#222]">
+              알림{" "}
+              {page.unreadCount > 0 && <span className="text-primary">{page.unreadCount}</span>}
+            </h2>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={loading || Boolean(busy)}
+                className="text-xs text-primary underline disabled:opacity-50"
+                onClick={() => void load()}
+              >
+                새로고침
+              </button>
+              <button aria-label="알림 닫기" onClick={() => setOpen(false)}>
+                <X aria-hidden className="size-4" />
+              </button>
+            </div>
+          </div>
+          {error && (
+            <p role="alert" className="border-b bg-red-50 px-4 py-3 text-sm text-red-800">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <div role="status" className="border-b bg-accent px-4 py-3 text-sm text-navy">
+              <p>{notice.message}</p>
+              {notice.postingId && (
                 <Link
-                  href={ROUTES.comingSoon}
+                  href={ROUTES.jobView(notice.postingId)}
                   onClick={() => setOpen(false)}
-                  className="flex flex-col border-b border-[#eee] bg-white px-4 py-3 hover:bg-[#fafafa]"
+                  className="mt-2 inline-block text-primary underline"
                 >
-                  <span
-                    className={cn(
-                      "w-fit rounded px-2 py-0.5 text-xs leading-[15px] text-white",
-                      CATEGORY_STYLES[item.category],
-                    )}
-                  >
-                    {item.category}
-                  </span>
-                  <span className="my-1 text-sm text-[#333]">{item.message}</span>
-                  <span className="text-xs text-[#555]">
-                    {item.detail}
-                    <span aria-hidden className="mx-1.5 text-[#ccc]">
-                      |
-                    </span>
-                    <time dateTime={item.createdAt} className="text-[#777]">
-                      {formatDateTime(item.createdAt)}
-                    </time>
-                  </span>
+                  공고 상세 확인
                 </Link>
+              )}
+            </div>
+          )}
+          <ul className="min-h-0 flex-1 overflow-y-auto bg-[#fafafa]">
+            {page.items.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={() => void select(item)}
+                  className={cn(
+                    "flex w-full flex-col border-b border-[#eee] px-4 py-3 text-left hover:bg-accent disabled:opacity-60",
+                    item.readAt ? "bg-white" : "bg-accent/40",
+                  )}
+                >
+                  <span className="flex w-full items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-primary">즐겨찾기 마감 알림</span>
+                    <span className="text-xs text-[#777]">
+                      {busy === item.id ? "처리 중…" : item.readAt ? "읽음" : "읽지 않음"}
+                    </span>
+                  </span>
+                  <span className="mt-1 text-sm font-semibold text-[#333]">{item.title}</span>
+                  <span className="mt-1 text-sm text-[#555]">{item.message}</span>
+                  <time dateTime={item.createdAt} className="mt-2 text-xs text-[#777]">
+                    {formatDateTime(item.createdAt)}
+                  </time>
+                </button>
               </li>
             ))}
-            {MOCK_NOTIFICATIONS.length === 0 && (
-              <li className="py-20 text-center text-sm text-[#999]">새로운 알림이 없어요.</li>
+            {!loading && !error && !page.items.length && (
+              <li className="px-4 py-16 text-center text-sm text-[#777]">
+                아직 받은 알림이 없습니다.
+              </li>
             )}
           </ul>
+          {loading && (
+            <p role="status" className="px-4 py-3 text-center text-sm text-[#777]">
+              알림을 불러오는 중입니다…
+            </p>
+          )}
+          {!loading && page.items.length < page.total && (
+            <button
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={() => void load(page.items.length)}
+              className="border-t px-4 py-3 text-sm text-primary"
+            >
+              이전 알림 더 보기
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -17,7 +17,8 @@ import { CalendarMonthView } from "@/features/recruit-calendar/components/Calend
 import { CalendarSidePanel } from "@/features/recruit-calendar/components/CalendarSidePanel";
 import { JobPostingDialog } from "@/features/recruit-calendar/components/JobPostingDialog";
 import { MobileRecruitCalendar } from "@/features/recruit-calendar/components/MobileRecruitCalendar";
-import { toggleStarred, useStarredPostings } from "@/features/recruit-calendar/starred";
+import { useFavorites } from "@/features/favorites/FavoritesProvider";
+import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 
 const noopSubscribe = () => () => {};
 
@@ -40,7 +41,8 @@ export function RecruitCalendar() {
 
   const [viewMonth, setViewMonth] = useState<{ year: number; month: number } | null>(null);
   const [filters, setFilters] = useState<CalendarFilters>(INITIAL_CALENDAR_FILTERS);
-  const starred = useStarredPostings();
+  const favorites = useFavorites();
+  const starred = favorites.ids;
   const [openPostingId, setOpenPostingId] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -80,14 +82,13 @@ export function RecruitCalendar() {
   const updateFilters = (patch: Partial<CalendarFilters>) =>
     setFilters((prev) => ({ ...prev, ...patch }));
 
-  const toggleStar = toggleStarred;
-
   // 공고 창의 이전·다음 이동 순서: 필터를 통과한 공고 목록 순서
   const openIndex = postings.findIndex((posting) => posting.id === openPostingId);
 
   return (
     <>
       {fetched.status !== "ready" && <FetchNotice state={fetched} />}
+      <FavoritesNotice />
 
       {/* PC */}
       <div className="hidden h-[calc(100dvh-52px)] flex-col md:flex">
@@ -110,12 +111,10 @@ export function RecruitCalendar() {
             weeks={weeks}
             eventsByDate={eventsByDate}
             todayKey={todayKey}
-            starred={starred}
             panelOpen={panelOpen}
             onTogglePanel={() => setPanelOpen(!panelOpen)}
             onPrev={() => moveMonth(-1)}
             onNext={() => moveMonth(1)}
-            onToggleStar={toggleStar}
             onOpenPosting={setOpenPostingId}
             onVisibleWeeksChange={handleVisibleWeeksChange}
           />
@@ -124,8 +123,6 @@ export function RecruitCalendar() {
           posting={postings[openIndex]}
           prev={openIndex > 0 ? postings[openIndex - 1] : undefined}
           next={openIndex >= 0 ? postings[openIndex + 1] : undefined}
-          isStarred={openPostingId !== null && starred.has(openPostingId)}
-          onToggleStar={toggleStar}
           onNavigate={setOpenPostingId}
           onClose={() => setOpenPostingId(null)}
         />
