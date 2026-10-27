@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import { Failure } from "./security.ts";
+import { readLgFormMetadata } from "./lg-form-metadata.ts";
 
 async function previewHash(text: string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
@@ -98,7 +99,10 @@ export async function collectLgQuestions(page: Page, applicationUrl: string, req
   // 수집 도중 공식 분야가 바뀌었으면 한 묶음으로 저장하지 않는다.
   const after = officialSectors(await lgRead(page, LG_DETAIL, { jobNoticeId: noticeId }), noticeId);
   if (JSON.stringify(sectors) !== JSON.stringify(after)) throw new Failure("LG_SECTORS_CHANGED", 409);
-  return { contractVersion: "lg-question-preview.v1", requestId, noticeId, applicationUrl,
+  const formMetadata = await readLgFormMetadata(page, noticeId, sectors.map(s => s.id));
+  const collection = { contractVersion: "lg-question-collection.v2", requestId, noticeId, applicationUrl,
     observedAt: new Date().toISOString(), durationMs: Date.now() - started,
-    coverage: "official_sector_previews_only", sectors: results };
+    coverage: "sector_previews_and_available_form_metadata", sectors: results, formMetadata };
+  if (JSON.stringify(collection).length > 900_000) throw new Failure("LG_COLLECTION_TOO_LARGE", 413);
+  return collection;
 }
