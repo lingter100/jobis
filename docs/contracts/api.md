@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정, 공지사항과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -204,6 +204,44 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 ### 첫 관리자
 
 API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BOOTSTRAP_INITIAL_PASSWORD`가 모두 있을 때만 관리자 계정 1개를 만든다. 같은 이메일의 일반 회원이 있거나 초기 비밀번호가 비밀번호 규칙에 맞지 않으면 만들지 않고 로그만 남긴다. 닉네임은 이메일 `@` 앞부분이다. 감사 로그 `ADMIN_BOOTSTRAP`의 수행자는 생성된 계정 자신이다. 첫 로그인 비밀번호 변경 규칙도 같다.
+
+## 공지사항 API
+
+WF-ADM-10·SC-31. 공지 상태는 저장하지 않고 조회 시각으로 계산한다. `publishedAt`이 없으면 `DRAFT`(작성 중), 미래면 `SCHEDULED`(예약), 지났으면 `PUBLISHED`(게시 중)다. 본문은 HTML 없이 일반 텍스트이며 화면은 줄바꿈만 살린다.
+
+### `GET /notices`
+
+로그인 없이 호출한다. 게시 중인 공지만 상단 고정 먼저, 그다음 게시 시각 최신순으로 준다. `page`(기본 0), `size`(기본 20, 1~50으로 보정).
+
+```json
+{
+  "items": [
+    { "id": 3, "title": "서비스 점검 안내", "pinned": true, "publishedAt": "2026-10-28T01:00:00Z" }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+### `GET /notices/{noticeId}`
+
+로그인 없이 호출한다. 응답은 목록 항목에 `body`를 더한 형식이다. 없거나 작성 중·예약 공지는 모두 `404 NOTICE_NOT_FOUND`다.
+
+### 관리자 공지 API
+
+관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙).
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/notices?page&size` | 작성 중·예약을 포함한 전체 공지를 ID 최신순으로. 항목은 `id`·`title`·`pinned`·`status`·`publishedAt`·`updatedAt` |
+| `GET /admin/notices/{id}` | 본문·상태·생성·수정 시각 포함 상세 |
+| `POST /admin/notices` | 작성. 항상 작성 중으로 저장하고 `201 Created` |
+| `PUT /admin/notices/{id}` | 제목·본문·상단 고정 수정. 게시 상태는 바꾸지 않는다 |
+| `POST /admin/notices/{id}/publish` | 게시. 본문 `{ "publishAt": "..." }`는 생략 가능하며 비었거나 지난 시각이면 지금, 미래면 예약. 작성 중·예약 공지만 가능하고 게시 중이면 `409 NOTICE_ALREADY_PUBLISHED`. 감사 로그 `NOTICE_PUBLISH` |
+| `POST /admin/notices/{id}/unpublish` | 내리기. 게시 시각을 지워 작성 중으로 되돌린다. 작성 중이면 `409 NOTICE_NOT_PUBLISHED`. 감사 로그 `NOTICE_UNPUBLISH` |
+
+작성·수정 요청은 `{ "title": "...", "body": "...", "pinned": false }`다. 제목은 앞뒤 공백 제거 후 1~200자, 본문은 공백만이 아닌 1~20,000자다. 없는 공지는 `404 NOTICE_NOT_FOUND`다. 감사 로그의 변경 내용에는 제목과 게시(또는 내리기 전) 시각을 남긴다. 공지 삭제 API는 없다.
 
 ## 커뮤니티 API
 
