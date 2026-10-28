@@ -83,3 +83,4 @@
 | [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
 | [0067](0067-question-navigation-evaluation.md) | 다중 사이트 문항 탐색과 근거 기반 모델 평가 | 승인 |
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
+| [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
