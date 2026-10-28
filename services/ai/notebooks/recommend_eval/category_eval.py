@@ -1,0 +1,112 @@
+"""EXP-0040: 공고 직무 분류(R0 현재 규칙 / R1 보강 규칙 / R2 R1+임베딩 최근접)의 정확도.
+
+COLLECTOR_DB_PATH=<DB> PYTHONPATH=. uv run python notebooks/recommend_eval/category_eval.py --sample DIR
+COLLECTOR_DB_PATH=<DB> PYTHONPATH=. uv run python notebooks/recommend_eval/category_eval.py --score DIR
+- --sample: 진행 중 직무에서 dev 표본(기본값으로 떨어진 직무, 시드 1, 40개)을 빼고 시드 20261028로 300개를 뽑는다.
+  DIR/sample.jsonl(판정자용: 직무명·제목·회사·자격요건 앞부분, 분류 결과 없음)과 DIR/r0.json(현재 분류)을 쓴다.
+- --score: DIR/labels.jsonl({"rowId", "category"})과 비교해 R0·R1·R2 정확도를 낸다. R1은 지금 코드의 규칙이다.
+"""
+import argparse
+import json
+import random
+from collections import Counter
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+
+from app import job_postings as J
+from app import recommend, semantic
+from collector import details
+
+AS_OF = date(2026, 10, 27)
+N = 300
+
+
+def positions(con):
+    items = J.list_job_postings(con, since=AS_OF)
+    return [(it, p) for it in items for p in it["positions"]]
+
+
+def is_default(name):
+    return not any(pt.search(name or "") for _, pt in J.CATEGORY_PATTERNS)
+
+
+def rule_category(con, p):
+    """지금 코드의 규칙을 서비스와 같은 입력(공고 행 제목 + 원문 힌트)에 적용한다. (분야, 규칙 적중 여부)"""
+    title, raw_text = con.execute("SELECT title, raw FROM postings WHERE id = ?", (p["rowId"],)).fetchone()
+    raw = J._raw(raw_text)
+    hints = []
+    for key in J.CATEGORY_FIELDS:
+        v = raw.get(key)
+        hints += [str(x) for x in v] if isinstance(v, list) else [str(v)] if v else []
+    text = " ".join([title or "", *hints])
+    return J.category_of(title, raw), any(pt.search(text) for _, pt in J.CATEGORY_PATTERNS)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sample", type=Path)
+    ap.add_argument("--score", type=Path)
+    ap.add_argument("--min-sim", type=float, default=0.35, help="R2: 이보다 덜 비슷하면 기본값 유지")
+    a = ap.parse_args()
+    con = details.connect()
+    pos = positions(con)
+    if a.sample:
+        dev = random.Random(1).sample([p["name"] for _, p in pos if p["category"] == "경영·사무" and is_default(p["name"])], 40)
+        pool = [(it, p) for it, p in pos if p["name"] not in set(dev)]
+        pick = random.Random(20261028).sample(pool, N)
+        facts, _ = recommend.load_facts(con, [p["rowId"] for _, p in pick])
+        rows = [{"rowId": p["rowId"], "name": p["name"], "title": it["title"], "company": it["companyName"],
+                 "requirements": (facts.get(p["rowId"]) or {}).get("requirements", [])[:4]} for it, p in pick]
+        a.sample.mkdir(parents=True, exist_ok=True)
+        (a.sample / "sample.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        (a.sample / "r0.json").write_text(json.dumps({p["rowId"]: p["category"] for _, p in pick}, ensure_ascii=False),
+                                          encoding="utf-8")
+        print(f"표본 {len(rows)}개, 그중 R0 기본값 {sum(is_default(p['name']) and p['category'] == '경영·사무' for _, p in pick)}개")
+        return
+    labels = {}
+    for line in (a.score / "labels.jsonl").read_text(encoding="utf-8").split("\n"):
+        if line.strip():
+            r = json.loads(line)
+            labels[int(r["rowId"])] = r["category"]
+    r0 = {int(k): v for k, v in json.loads((a.score / "r0.json").read_text(encoding="utf-8")).items()}
+    by_row = {p["rowId"]: (it, p) for it, p in pos}
+    # R2: 규칙에 걸린 진행 중 직무 전체로 분야별 중심 벡터를 만든다(약한 정답)
+    texts, cats, hit_rows = [], [], []
+    for it, p in pos:
+        cat, hit = rule_category(con, p)
+        if hit:
+            texts.append(f"{p['name']} {it['title']}")
+            cats.append(cat)
+            hit_rows.append(p["rowId"])
+    vecs = semantic.embed(texts)
+    names = sorted(set(cats))
+    centers = np.stack([vecs[[i for i, c in enumerate(cats) if c == n]].mean(axis=0) for n in names])
+    centers /= np.linalg.norm(centers, axis=1, keepdims=True)
+    report, rows = {}, []
+    for rid, gold in labels.items():
+        it, p = by_row[rid]
+        r1, hit = rule_category(con, p)
+        if hit:
+            r2 = r1
+        else:
+            sims = centers @ semantic.embed([f"{p['name']} {it['title']}"])[0]
+            r2 = names[int(sims.argmax())] if sims.max() >= a.min_sim else J.DEFAULT_CATEGORY
+        rows.append({"rowId": rid, "gold": gold, "R0": r0[rid], "R1": r1, "R2": r2,
+                     "r0_default": r0[rid] == "경영·사무" and is_default(p["name"])})
+    for system in ("R0", "R1", "R2"):
+        ok = [r[system] == r["gold"] for r in rows]
+        sub = [r[system] == r["gold"] for r in rows if r["r0_default"]]
+        report[system] = {"accuracy": round(sum(ok) / len(ok), 3), "n": len(ok),
+                          "accuracy_on_r0_default": round(sum(sub) / max(len(sub), 1), 3), "n_r0_default": len(sub),
+                          "predicted_default_share": round(sum(r[system] == J.DEFAULT_CATEGORY for r in rows) / len(rows), 3)}
+    report["confusion_R1_top"] = Counter(f"{r['gold']}→{r['R1']}" for r in rows if r["gold"] != r["R1"]).most_common(12)
+    report["rule_hit_positions"] = len(hit_rows)
+    (a.score / "score.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    (a.score / "rows.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()
