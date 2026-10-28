@@ -113,4 +113,6 @@ export const materialApi = {
     materialRequest<void>(`${path(id)}?revision=${revision}`, signal, "DELETE"),
   restore: (id: string, revision: number, signal: AbortSignal) =>
     materialRequest<CareerMaterial>(`${path(id)}/restore?revision=${revision}`, signal, "POST"),
+  purge: (id: string, revision: number, signal: AbortSignal) =>
+    materialRequest<void>(`${path(id)}/permanent?revision=${revision}`, signal, "DELETE"),
 };

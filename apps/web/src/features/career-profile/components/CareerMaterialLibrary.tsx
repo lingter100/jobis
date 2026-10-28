@@ -46,9 +46,23 @@ import { createThumbnailQueue, waitForThumbnailRetry } from "../thumbnail-queue"
 
 const queueThumbnail = createThumbnailQueue();
 
-const icons = { CERTIFICATE: ShieldCheck, PHOTO: ImageIcon, AWARD: Award, PORTFOLIO: FolderOpen };
+const icons = {
+  CERTIFICATE: ShieldCheck,
+  PHOTO: ImageIcon,
+  AWARD: Award,
+  PORTFOLIO: FolderOpen,
+  TRANSCRIPT: FileText,
+  GRADUATION: BookOpen,
+  MILITARY: ShieldCheck,
+  EDUCATION: BookOpen,
+  OTHER: FileText,
+};
 const date = (value: string) => new Date(value).toLocaleDateString("ko-KR");
-type FormState = { mode: "create" | "edit" | "replace"; item?: CareerMaterial };
+type FormState = {
+  mode: "create" | "edit" | "replace";
+  item?: CareerMaterial;
+  category?: MaterialCategory;
+};
 
 export function CareerMaterialLibrary() {
   const { user, status, refresh } = useAuth();
@@ -126,7 +140,8 @@ function MaterialWorkspace({
   const [query, setQuery] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
   const [detail, setDetail] = useState<CareerMaterial | null>(null);
-  const [remove, setRemove] = useState<CareerMaterial | null>(null);
+  const [remove, setRemove] = useState<{ item: CareerMaterial; permanent: boolean } | null>(null);
+  const [removeError, setRemoveError] = useState("");
   const [busy, setBusy] = useState(false);
   const scope = useRef<AbortController | null>(null);
   const [signal, setSignal] = useState<AbortSignal | null>(null);
@@ -184,24 +199,38 @@ function MaterialWorkspace({
       setLoading(true);
     }
   }
-  async function deleteOrRestore(item: CareerMaterial, restore: boolean) {
+  function openCreate() {
+    setForm({ mode: "create", category: filter === "ALL" ? "CERTIFICATE" : filter });
+  }
+  function confirmRemove(item: CareerMaterial, permanent = false) {
+    setRemoveError("");
+    setRemove({ item, permanent });
+  }
+  async function deleteOrRestore(item: CareerMaterial, restore: boolean, permanent = false) {
     const signal = scope.current?.signal;
     if (!signal || signal.aborted || busy) return;
     setBusy(true);
     setError("");
+    setRemoveError("");
     try {
       if (restore) await materialApi.restore(item.id, item.revision, signal);
+      else if (permanent) await materialApi.purge(item.id, item.revision, signal);
       else await materialApi.remove(item.id, item.revision, signal);
       if (!signal.aborted) {
         setRemove(null);
         refreshList(
           restore
             ? "자료를 복원했어요."
-            : "자료를 휴지통으로 이동했어요. 7일 이내 복원할 수 있습니다.",
+            : permanent
+              ? "자료와 첨부파일을 영구 삭제했어요."
+              : "자료를 휴지통으로 이동했어요. 7일 이내 복원할 수 있습니다.",
         );
       }
     } catch (reason) {
-      if (!signal.aborted) setRemove(null);
+      if (!signal.aborted)
+        setRemoveError(
+          reason instanceof Error ? reason.message : "삭제하지 못했습니다. 다시 시도해 주세요.",
+        );
       failed(reason, signal);
     } finally {
       if (!signal.aborted) setBusy(false);
@@ -221,7 +250,7 @@ function MaterialWorkspace({
         <Button
           className="h-11 shrink-0 rounded-xl px-5 shadow-sm"
           disabled={loading || busy || !signal || signal.aborted}
-          onClick={() => setForm({ mode: "create" })}
+          onClick={openCreate}
         >
           <Plus className="size-4" aria-hidden />
           자료 추가
@@ -287,7 +316,7 @@ function MaterialWorkspace({
       </div>
       {deleted && (
         <p className="mt-4 text-sm text-[#667788]">
-          삭제 후 7일 이내 복원할 수 있습니다. 휴지통에서는 파일 열기가 제한됩니다.
+          삭제 후 7일 이내 복원할 수 있습니다. 영구 삭제한 자료는 복원할 수 없습니다.
         </p>
       )}
       <div className="mt-5 flex flex-wrap gap-2" aria-label="자료 종류 필터">
@@ -349,17 +378,19 @@ function MaterialWorkspace({
               ? "검색 결과가 없어요"
               : deleted
                 ? "휴지통이 비어 있어요"
-                : "첫 이력 자료를 등록해 보세요"}
+                : filter === "ALL"
+                  ? "첫 이력 자료를 등록해 보세요"
+                  : `${categoryLabel(filter)} 자료를 등록해 보세요`}
           </h2>
           <p className="mt-2 text-sm leading-6 text-[#7a8c99]">
             {query
               ? "다른 제목이나 기관명으로 검색해 주세요."
               : deleted
                 ? "삭제한 자료는 이곳에서 확인할 수 있어요."
-                : "자격증, 증명사진, 상장, 포트폴리오를 PDF·이미지로 저장할 수 있어요."}
+                : "자격증, 증명사진, 상장과 각종 증명서를 PDF·이미지로 저장할 수 있어요."}
           </p>
           {!deleted && !query && (
-            <Button variant="outline" className="mt-5" onClick={() => setForm({ mode: "create" })}>
+            <Button variant="outline" className="mt-5" onClick={openCreate}>
               <Plus className="size-4" aria-hidden />
               자료 추가
             </Button>
@@ -376,7 +407,8 @@ function MaterialWorkspace({
               onOpen={() => setDetail(item)}
               onEdit={() => setForm({ mode: "edit", item })}
               onReplace={() => setForm({ mode: "replace", item })}
-              onRemove={() => setRemove(item)}
+              onRemove={() => confirmRemove(item)}
+              onPurge={() => confirmRemove(item, true)}
               onRestore={() => deleteOrRestore(item, true)}
               onUnauthorized={onUnauthorized}
             />
@@ -390,12 +422,14 @@ function MaterialWorkspace({
         <MaterialFormDialog
           key={`${form.mode}:${form.item?.id ?? "new"}`}
           item={form.item}
+          initialCategory={form.category}
           mode={form.mode}
           signal={signal}
           onClose={() => setForm(null)}
-          onSaved={() => {
+          onSaved={(category) => {
             setForm(null);
             if (deleted) switchTrash(false);
+            if (filter !== "ALL") setFilter(category);
             refreshList(
               form.mode === "replace" ? "새 파일 버전을 저장했어요." : "자료를 저장했어요.",
             );
@@ -435,18 +469,30 @@ function MaterialWorkspace({
           onPointerDownOutside={(event) => event.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle>자료를 휴지통으로 이동할까요?</DialogTitle>
+            <DialogTitle>
+              {remove?.permanent ? "자료를 영구 삭제할까요?" : "자료를 휴지통으로 이동할까요?"}
+            </DialogTitle>
             <DialogDescription>
-              ‘{remove?.title}’의 파일과 이전 버전은 휴지통에서 열 수 없습니다. 삭제 후 7일 이내
-              복원할 수 있어요.
+              {remove?.permanent
+                ? `‘${remove.item.title}’의 정보와 모든 첨부파일 버전을 영구 삭제합니다. 삭제 후에는 복원할 수 없습니다.`
+                : `‘${remove?.item.title}’의 파일과 이전 버전은 휴지통에서 열 수 없습니다. 삭제 후 7일 이내 복원할 수 있어요.`}
             </DialogDescription>
           </DialogHeader>
+          {removeError && (
+            <p role="alert" className="rounded-lg bg-[#fff4f0] p-3 text-sm text-[#9b3c26]">
+              {removeError}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={busy} onClick={() => setRemove(null)}>
               취소
             </Button>
-            <Button disabled={busy} onClick={() => remove && deleteOrRestore(remove, false)}>
-              {busy ? "처리 중…" : "휴지통으로 이동"}
+            <Button
+              variant={remove?.permanent ? "destructive" : "default"}
+              disabled={busy}
+              onClick={() => remove && deleteOrRestore(remove.item, false, remove.permanent)}
+            >
+              {busy ? "처리 중…" : remove?.permanent ? "영구 삭제" : "휴지통으로 이동"}
             </Button>
           </div>
         </DialogContent>
@@ -463,6 +509,7 @@ function MaterialCard({
   onEdit,
   onReplace,
   onRemove,
+  onPurge,
   onRestore,
   onUnauthorized,
 }: {
@@ -473,6 +520,7 @@ function MaterialCard({
   onEdit: () => void;
   onReplace: () => void;
   onRemove: () => void;
+  onPurge: () => void;
   onRestore: () => void;
   onUnauthorized: () => Promise<void>;
 }) {
@@ -529,16 +577,29 @@ function MaterialCard({
                   ? `${date(item.purgeAfter)}까지 복원 가능`
                   : "삭제 후 7일 이내 복원 가능"}
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              disabled={busy || expired}
-              onClick={onRestore}
-            >
-              <RotateCcw className="size-3.5" aria-hidden />
-              복원
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                disabled={busy || expired}
+                onClick={onRestore}
+              >
+                <RotateCcw className="size-3.5" aria-hidden />
+                복원
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                className="flex-1"
+                disabled={busy}
+                onClick={onPurge}
+                aria-label={`${item.title} 영구 삭제`}
+              >
+                <Trash2 className="size-3.5" aria-hidden />
+                영구 삭제
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[#eef2f5] pt-3">

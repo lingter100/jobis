@@ -21,9 +21,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1/career-materials")
 public class MaterialController {
   private final MaterialService service;
+  private final MaterialPurgeService purge;
 
-  public MaterialController(MaterialService service) {
+  public MaterialController(MaterialService service, MaterialPurgeService purge) {
     this.service = service;
+    this.purge = purge;
   }
 
   @GetMapping
@@ -84,6 +86,15 @@ public class MaterialController {
       @PathVariable UUID id,
       @RequestParam long revision) {
     return service.restore(member.id(), id, revision);
+  }
+
+  @DeleteMapping("/{id}/permanent")
+  ResponseEntity<Void> deletePermanently(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @PathVariable UUID id,
+      @RequestParam long revision) {
+    purge.deletePermanently(member.id(), id, revision);
+    return ResponseEntity.noContent().build();
   }
 
   @GetMapping("/{id}/files/{fileId}")
