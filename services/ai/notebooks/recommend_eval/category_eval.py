@@ -57,7 +57,7 @@ def analysis_adjust(r3, hit, sentences):
     다른 분야 단서가 2번 이상이며 R3 분야보다 많으면 바꾼다."""
     counts = clue_counts(sentences)
     top = counts.most_common(1)
-    r4a = top[0][0] if (not hit and top) else r3
+    r4a = (J.category_from_sentences(sentences) or r3) if not hit else r3  # 서비스(recommend)와 같은 함수
     r4b = r3
     if (not hit or r3 in ("경영·사무", "IT·인터넷")) and top:
         name, n = top[0]
