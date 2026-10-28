@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.10](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.11](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -238,8 +238,10 @@ erDiagram
 ```mermaid
 erDiagram
     app_member ||--o{ inquiry : "문의"
-    app_member |o--o{ inquiry : "답변(운영자)"
+    inquiry ||--o{ inquiry_message : "대화"
+    app_member ||--o{ inquiry_message : "작성(회원·관리자)"
     inquiry ||--o{ inquiry_attachment : "첨부"
+    inquiry_message |o--o{ inquiry_attachment : "글 첨부"
     app_member ||--o{ ai_usage : "이용량"
 
     inquiry {
@@ -253,17 +255,27 @@ erDiagram
         VARCHAR posting_id "오류 신고, FK 없음"
         VARCHAR posting_url "오류 신고"
         VARCHAR status "RECEIVED | IN_PROGRESS | ANSWERED | CLOSED"
-        TEXT answer
-        BIGINT answered_by FK
-        DATETIME closed_at "보관 기준, 답변 완료 또는 CLOSED 시각"
+        DATETIME answered_at "첫 답변"
+        DATETIME last_answered_at "자동 종료 기준"
+        DATETIME closed_at "CLOSED 시각, 보관 기준"
+        VARCHAR closed_reason
         DATETIME privacy_agreed_at
+    }
+    inquiry_message {
+        BIGINT id PK
+        BIGINT inquiry_id FK
+        VARCHAR author_type "USER | ADMIN"
+        BIGINT author_member_id FK
+        TEXT body
+        CHAR client_request_id "문의별 UK"
     }
     inquiry_attachment {
         BIGINT id PK
         BIGINT inquiry_id FK
+        BIGINT message_id FK "NULL=첫 문의"
         MEDIUMBLOB content "중앙 DB 저장"
         VARCHAR content_type "이미지만"
-        INT size_bytes "5MiB 이하"
+        INT size_bytes "2MiB 이하"
     }
     ai_usage {
         BIGINT id PK
@@ -279,8 +291,9 @@ erDiagram
 | 문의 대상 | 회원만 문의한다. 답변은 앱 안에서 조회한다 |
 | 중복 접수 | 웹이 문의 창을 열 때 만든 요청 ID를 `(member_id, client_request_id)` 고유 제약으로 검사한다. 같은 요청을 다시 보내면 처음 접수번호를 돌려준다 |
 | 공고 오류 신고 | 중앙 공고 표가 없어 공개 공고 API의 문자열 ID와 상세 주소를 FK 없이 저장한다 ([ADR-0060](../adr/0060-admin-account-and-area.md)) |
-| 첨부 | 이미지만, 문의당 최대 3개, 각 5MiB 이하. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0060](../adr/0060-admin-account-and-area.md)) |
-| 종료·보관 | 답변 완료 시 `closed_at = answered_at`, 답변 없이 종료(`CLOSED`)하면 그 처리 시각을 기록한다. 종료 후 30일이 지나면 첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
+| 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0061](../adr/0061-inquiry-conversation.md)) |
+| 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0060](../adr/0060-admin-account-and-area.md), ADR-0061) |
+| 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
 
 ## ④ 후속: 페르소나·커뮤니티
@@ -542,5 +555,5 @@ erDiagram
 | 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
 | 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
 | 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |
-| 문의 답변 | `inquiry.answer`·`answered_by`·`answered_at`을 그대로 쓴다. 화면의 접수·처리 중·완료 = `RECEIVED`·`IN_PROGRESS`·`ANSWERED` (WF-ADM-09) |
+| 문의 답변 | 관리자 답변은 `inquiry_message`(`author_type = ADMIN`)에 쌓고 감사 로그 `INQUIRY_ANSWER`(본문 제외), 상태 변경은 `INQUIRY_STATUS`에 남긴다. 자동 종료는 시스템 동작이라 서버 로그에만 남긴다 (WF-ADM-09, ADR-0061) |
 | 실행 강제 중단 | `application_run.status = CANCELED`, `cancel_source = ADMIN`. 사유·수행자는 감사 로그(`RUN_FORCE_STOP`) (WF-ADM-11) |
