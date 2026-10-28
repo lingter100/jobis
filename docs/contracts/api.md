@@ -272,7 +272,7 @@ WF-SUP-01·WF-ADM-10. 분류는 `NEW_FEATURE`(신규 기능 가이드) · `TROUB
 
 ## 문의 API
 
-WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 사람의 문의는 보류, ADR-0060). 남의 문의·첨부는 모두 `404 INQUIRY_NOT_FOUND`다.
+WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 사람의 문의는 보류, ADR-0060). 남의 문의·첨부는 모두 `404 INQUIRY_NOT_FOUND`다. 문의는 대화 방식이다([ADR-0061](../adr/0061-inquiry-conversation.md)). 첫 질문 뒤에 사용자 추가 질문과 관리자 답변이 시간순으로 쌓이고, 종료(`CLOSED`)된 문의에는 더 쓸 수 없다.
 
 ### `POST /inquiries`
 
@@ -303,23 +303,44 @@ WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 �
 | `replyEmail` | 이메일 형식, 255자 이하. 답변은 이메일로 보내지 않고 앱의 내 문의 내역에서 확인한다 |
 | `privacyAgreed` | `true`여야 한다 |
 | `postingId`·`postingUrl` | 공고 오류 신고용. `type`이 `JOB_POSTING`일 때만 넣을 수 있고 URL은 http(s)만 허용한다 |
-| 첨부 | PNG·JPEG·GIF·WebP만. 확장자·요청 형식이 아니라 파일 시그니처로 판별하고 저장 형식도 판별 결과로 정한다. 각 5MiB, 최대 3개. 중앙 DB에 저장한다 |
+| 첨부 | PNG·JPEG·GIF·WebP만. 확장자·요청 형식이 아니라 파일 시그니처로 판별하고 저장 형식도 판별 결과로 정한다. 각 2MiB, 글당 최대 3개, 문의당 10개(대화 글 포함). 중앙 DB에 저장한다 |
 
 응답은 `{ "id": 1, "inquiryNo": "INQ-20261028-0001", "status": "RECEIVED", "createdAt": "..." }`다. 접수번호의 날짜는 한국 날짜, 번호는 그날 접수 순서다.
 
-주요 오류: 입력값 `400 INVALID_REQUEST`(`details`에 필드별 사유, 첨부 개수는 `attachments`), 형식이 다른 첨부 `400 UNSUPPORTED_ATTACHMENT_TYPE`, 5MiB 초과 `400 ATTACHMENT_TOO_LARGE`(multipart 한도를 넘으면 `413 ATTACHMENT_TOO_LARGE`), 같은 날 동시 접수가 계속 겹치면 `409 INQUIRY_BUSY`(같은 `clientRequestId`로 다시 보내면 된다).
+주요 오류: 입력값 `400 INVALID_REQUEST`(`details`에 필드별 사유, 첨부 개수는 `attachments`), 형식이 다른 첨부 `400 UNSUPPORTED_ATTACHMENT_TYPE`, 2MiB 초과 `400 ATTACHMENT_TOO_LARGE`(multipart 한도를 넘으면 `413 ATTACHMENT_TOO_LARGE`), 같은 날 동시 접수가 계속 겹치면 `409 INQUIRY_BUSY`(같은 `clientRequestId`로 다시 보내면 된다).
 
 ### `GET /inquiries`
 
 본인 문의를 최신순으로 준다. `page`(기본 0), `size`(기본 20, 1~50). 항목은 `id`·`inquiryNo`·`type`·`status`·`createdAt`·`answeredAt`이고 응답은 `{items, page, size, hasNext}`다. `status`는 `RECEIVED`(접수) · `IN_PROGRESS`(처리 중) · `ANSWERED`(답변 완료) · `CLOSED`(종료)다.
 
+### `POST /inquiries/{inquiryId}/messages`
+
+본인 문의에 이어서 묻는다. `multipart/form-data`로 `message`(JSON)와 선택 `attachments`(이미지 0~3개)를 보낸다.
+
+```json
+{ "clientRequestId": "8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f", "body": "추가로 궁금한 점이 있어요." }
+```
+
+- `clientRequestId`는 글 입력란을 열 때 만든 UUID다. 같은 값으로 다시 보내면 새로 저장하지 않고 처음 글을 `200 OK`로 준다(새 글은 `201 Created`).
+- `body`는 앞뒤 공백 제거 후 1~5,000자다. 첨부 규칙은 첫 문의와 같고 문의 하나의 첨부가 10개를 넘으면 `400 INVALID_REQUEST`(`details.attachments`)다.
+- 저장하면 문의 상태가 `RECEIVED`로 돌아가 관리자 접수 목록에 다시 올라온다.
+- 종료된 문의는 `409 INQUIRY_CLOSED`다.
+- 응답은 대화 글 하나: `{ id, authorType: "USER", body, createdAt, attachments[] }`.
+
 ### `GET /inquiries/{inquiryId}`
 
-본인 문의 상세. 목록 항목에 `content`·`replyEmail`·`postingId`·`postingUrl`·`answer`와 첨부 목록 `attachments[{id, originalName, contentType, sizeBytes}]`를 더한다. 첨부 목록에는 파일 내용을 넣지 않는다.
+본인 문의 상세. 목록 항목에 다음을 더한다.
+
+| 필드 | 내용 |
+| --- | --- |
+| `content`·`attachments` | 첫 질문과 그 첨부 `[{id, originalName, contentType, sizeBytes}]`. 파일 내용은 넣지 않는다 |
+| `messages` | 첫 질문 뒤의 대화를 시간순으로. `[{id, authorType: "USER"|"ADMIN", body, createdAt, attachments[]}]`. 관리자 회원 ID는 넣지 않는다 |
+| `replyEmail`·`postingId`·`postingUrl` | 접수 때 보낸 값 |
+| `answeredAt`·`closedAt` | 첫 답변 시각, 종료 시각. 종료 후 30일 뒤 문의·대화·첨부가 삭제된다 |
 
 ### `GET /inquiries/{inquiryId}/attachments/{attachmentId}`
 
-본인 문의의 첨부 이미지 원본. 저장할 때 판별한 형식으로 응답하고 `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`를 붙인다.
+본인 문의의 첨부 이미지 원본(첫 질문·대화 글의 첨부 모두). 저장할 때 판별한 형식으로 응답하고 `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`를 붙인다.
 
 ## 커뮤니티 API
 
