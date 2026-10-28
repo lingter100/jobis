@@ -146,9 +146,9 @@ python -m pytest tests/test_question_navigation.py -q
 ```
 
 실제 비교의 원문 해시·정확도·누락·속도·메모리·개입은 EXP-0044에 기록했다.
-현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0048을 참고한다.
+현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0050을 참고한다.
 
-## 결과를 검증한 지원 업무 자료 (ADR-0069)
+## 결과를 검증한 지원 업무 자료 (ADR-0070)
 
 `outcome_dataset.py`는 원본 개인 자료·필드·저장 후 재조회를 대조하는 CPU 도구다.
 `application-outcome.v1`의 `questions`, `field_mapping`만 지도학습 messages로 내보낸다.
@@ -172,16 +172,27 @@ Unicode code point 구간이다. 바이너리 원본은 source에 `encoding: sha
 `field_scope_checked`, `authorization_checked`를 기록한다. 검수 파일 자동 생성은 검수가 아니다.
 원본/사례가 바뀌면 해시 검수가 무효가 된다. 에이전트 자체 검수는 독립 사람 gold가 아니다.
 
-- questions: 관찰 text/condition → 문항 text, max_length/length_unit, required, count_spaces(null), condition.
+- questions: 관찰 text/condition → 문항 text, max_length/length_unit, required, count_spaces, condition.
   필수 표시와 분량은 관찰의 실제 구간에 연결한다. 본문을 관찰했다고 조건부 문항 전체를 관찰한 것은 아니다.
+  공백 포함 여부는 기본 null이다. 원문에 공백포함/공백제외가 명시됐을 때만 `proof.spaces[qid]`로
+  해당 문항의 구간을 연결해 bool을 사용한다. 서로 충돌하는 표시나 단순 별표는 근거가 아니다.
+- `none_observed`와 빈 questions는 **현재 보이는 양식에서 서술형 문항을 관찰하지 못했다**는 뜻이다.
+  전체 지원 과정의 문항 부재를 뜻하지 않는다. 입력 text는 검수한 observation 전체와 같아야 하고
+  `proof.visible_form_reviewed=true`가 필요하다. 파일 업로드 항목을 본문 문항으로 세지 않는다.
+- 분량은 `최대 N자`, `N자 이내`, `1 ~ 500 자`의 실제 표시를 확인한다. 범위의 상한을 사용한다. `0/800` 같은 단위 없는 카운터는
+  숫자만으로 글자 제한이라고 단정하지 않는다. `proof.counter_samples[qid]`의 value/display 근거로
+  실제 한글 입력 후 카운터와 글자 수를 대조한다. byte/word와 구별할 수 없는 표본은 거절한다.
 - field_mapping: field(id/label/kind, 선택 section) + 자료 후보(ref/label/kind/status) → material_ref와 decision.
   fill/select/upload/verify_existing/leave_empty/needs_review를 구분한다. 읽기 전용 값은 입력 동작으로 가르치지 않는다.
+  radio는 select, number는 fill로 보존한다. custom button 선택 상태의 근거가 불충분하면 정답에서 제외한다.
   개인 값은 references로 연결하고, 그 값의 실제 비교는 비공개 proof에서 한다.
 - 쓰기/기존 값 확인은 binding/readback, mode(exact/whitespace/date_separator/phone_digits), level과
   save_time/reopen_time/read_time 근거를 요구한다. 시간은 timezone이 있는 ISO 형식이며 저장 < 재진입 ≤ 읽기다.
 - level은 field_value, section_text, attachment_name, file_sha256, image_loaded다.
   image_loaded는 사진 동일성을 증명하지 않으므로 입력 매핑 정답으로 쓰지 않는다.
   구역 텍스트가 같아도 내부 입력값 모두가 같다고 해석하지 않는다.
+- 연월만 저장하는 양식은 명시적인 `mode=year_month`로 비교한다. 원본 일자와 양식 연월은
+  유효한 날짜인지 검사하고 연월만 비교한다. 결과의 `comparison_mode`를 보존하며 일자까지 일치한 것으로 해석하지 않는다.
 - receipts의 readback_stage는 draft/submitted_readonly를 구분한다. 제출된 지원서는 읽기 자료일 뿐 새 저장 시연이 아니다.
 
 ```powershell
@@ -190,6 +201,7 @@ python -m modeling.question_navigation.outcome_dataset --manifest C:\private-run
 
 출력 디렉터리는 새 경로여야 한다. 원본의 모든 해시를 먼저 검사하며 중복 예제·분할 누출·검수 불일치는 거절한다.
 `report.json`의 training_examples/verification_receipts와 training_unobserved_categories를 함께 확인한다.
+`groups`는 통과한 회사/지원 흐름 그룹만 세며, 거절 사례를 포함한 시도 수는 `attempted_groups`다.
 두 종류를 합친 accepted나 범주가 한 번 등장한 사실은 전체 지원서 또는 모델의 정확도가 아니다.
 개인정보 자동 검사는 보조이며 원본 Trace·프로필·첨부·검수용 private-values는 학습 messages에 넣지 않는다.
 
@@ -219,5 +231,7 @@ async with record_workflow(page, private_root, site="platform", group="applicati
 step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 도구 호출을 전역으로 녹화하는 설정도 아니다.
 원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
 
-2026-10-28 실제 자료는 2개 플랫폼·한 사용자로 제한된다. 신규 자동 기록 8단계와 원본 재사용을
-같은 시점의 완전한 Trace로 표현하지 않는다. 직접 클릭 정책·전체 조건부 분기·독립 test는 아직 보충해야 한다.
+2026-10-28 EXP-0051 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
+최신 확정 변환본은 131개 학습/평가 예제와 24개 저장 확인 기록이며, 개인정보 패턴이 감지된 1개는 거절됐다.
+한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
+raw 단계 수를 검증된 행동 학습 예제 수로 세지 않으며, 새 녹화와 과거 원본 재사용을 구분한다.
