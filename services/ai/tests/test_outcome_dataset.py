@@ -5,7 +5,15 @@ import json
 import pytest
 
 from modeling.question_navigation.contract import digest
-from modeling.question_navigation.outcome_dataset import CHECKS, VERSION, EvidenceStore, build_dataset, validate_case
+from modeling.question_navigation.outcome_dataset import (
+    CHECKS,
+    VERSION,
+    EvidenceStore,
+    build_dataset,
+    comparable,
+    validate_case,
+    verify_question_limit,
+)
 
 
 def sample(tmp_path):
@@ -162,6 +170,17 @@ def test_same_example_with_new_id_is_rejected(tmp_path):
     assert report["accepted"] == 1 and report["rejected"][0]["code"] == "DUPLICATE_EXAMPLE"
 
 
+def test_rejected_site_is_not_counted_as_verified_group(tmp_path):
+    manifest, case = sample(tmp_path)
+    invalid = copy.deepcopy(case)
+    invalid.update(id="other-site", group_id="unverified-form")
+    invalid["proof"]["readback"]["pointer"] = "/different"
+    cases = [case, invalid]
+    report = build_dataset(manifest, cases, review(manifest, cases), {"synthetic": "train"}, tmp_path / "out")
+    assert report["groups"] == 1 and report["attempted_groups"] == 2
+    assert report["rejected"] == [{"index": 1, "code": "MAPPING_READBACK_MISMATCH"}]
+
+
 def test_readonly_input_is_not_taught_as_a_fill_action(tmp_path):
     manifest, case = sample(tmp_path)
     case["input"]["field"]["kind"] = "readonly"
@@ -234,3 +253,139 @@ def test_byte_span_source_checks_only_explicit_record(tmp_path):
         {"row": {"path": str(path), "offset": 7, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}}
     )
     assert store.read({"source": "row", "pointer": "/value"}) == "observed"
+
+
+@pytest.mark.parametrize("value", ["2026.09", "2026-09-11", "2026/09/11"])
+def test_month_precision_is_explicit_and_validated(value):
+    assert comparable(value, "year_month") == "2026-09"
+
+
+@pytest.mark.parametrize("value", ["2026.13", "2026-02-30", "2026-9", "2026"])
+def test_invalid_month_precision_is_not_normalized(value):
+    with pytest.raises(ValueError, match="DATE_FORMAT_INVALID"):
+        comparable(value, "year_month")
+
+
+@pytest.mark.parametrize(
+    "value,display,error",
+    [
+        ("한국어 답변", "6/800", None),
+        ("한국어 답변", "16/800", "COUNTER_VALUE_MISMATCH"),
+        ("한국어 답변", "6/900", "COUNTER_SAMPLE_INVALID"),
+        ("abc def", "7/800", "COUNTER_UNIT_AMBIGUOUS"),
+    ],
+)
+def test_counter_needs_actual_non_ascii_readback(tmp_path, value, display, error):
+    raw = json.dumps({"value": value, "display": display}, ensure_ascii=False).encode()
+    path = tmp_path / "counter.json"
+    path.write_bytes(raw)
+    store = EvidenceStore({"counter": {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}})
+    proof = {
+        "counter_samples": {
+            "q1": {
+                "value": {"source": "counter", "pointer": "/value"},
+                "display": {"source": "counter", "pointer": "/display"},
+            }
+        }
+    }
+    question = {"id": "q1", "max_length": 800, "length_unit": "character"}
+    if error:
+        with pytest.raises(ValueError, match=error):
+            verify_question_limit(question, "0/800", proof, store)
+    else:
+        verify_question_limit(question, "0/800", proof, store)
+    with pytest.raises(ValueError, match="COUNTER_SAMPLE_REQUIRED"):
+        verify_question_limit(question, "0/800", {}, store)
+
+
+def test_none_observed_requires_entire_reviewed_observation(tmp_path):
+    manifest, case = sample(tmp_path)
+    case.update(task="questions", category="essay")
+    case["proof"]["observation"]["pointer"] = "/wrong_screen"
+    # 합성 원문을 직접 검수했다는 가정. 의미 정답은 호출자가 검수하며 코드는 범위 축소를 막는다.
+    source = EvidenceStore(manifest["sources"]).read(case["proof"]["observation"])
+    case["input"] = {"text": source, "condition": "합성 양식의 현재 보이는 화면"}
+    case["target"] = {"status": "none_observed", "questions": []}
+    with pytest.raises(ValueError, match="NEGATIVE_REVIEW_REQUIRED"):
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+    case["proof"]["visible_form_reviewed"] = True
+    validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+    case["input"]["text"] = source[:-1]
+    with pytest.raises(ValueError, match="NEGATIVE_OBSERVATION_INCOMPLETE"):
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+
+
+@pytest.mark.parametrize("kind,decision", [("radio", "select"), ("number", "fill")])
+def test_custom_form_fields_keep_their_action_type(tmp_path, kind, decision):
+    manifest, case = sample(tmp_path)
+    case["input"]["field"]["kind"] = kind
+    case["target"]["decision"] = decision
+    validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+
+
+def test_range_label_does_not_confuse_minimum_with_maximum():
+    verify_question_limit(
+        {"id": "q1", "max_length": 1000, "length_unit": "character"}, "[300자 이상 1000자 이내]", {}, EvidenceStore({})
+    )
+    with pytest.raises(ValueError, match="LIMIT_NOT_GROUNDED"):
+        verify_question_limit(
+            {"id": "q1", "max_length": 300, "length_unit": "character"},
+            "[300자 이상 1000자 이내]",
+            {},
+            EvidenceStore({}),
+        )
+
+
+@pytest.mark.parametrize(
+    "evidence,maximum,valid", [("1 ~ 500 자", 500, True), ("1 ~ 500 자", 1, False), ("500 ~ 1 자", 1, False)]
+)
+def test_explicit_range_uses_upper_bound(evidence, maximum, valid):
+    q = {"id": "q1", "max_length": maximum, "length_unit": "character"}
+    if valid:
+        verify_question_limit(q, evidence, {}, EvidenceStore({}))
+    else:
+        with pytest.raises(ValueError, match="LIMIT_NOT_GROUNDED"):
+            verify_question_limit(q, evidence, {}, EvidenceStore({}))
+
+
+@pytest.mark.parametrize(
+    "marker,count,accepted",
+    [
+        ("공백포함", True, True),
+        ("공백 제외", False, True),
+        ("공백포함", False, False),
+        ("최대", True, False),
+        ("공백포함 또는 공백제외", True, False),
+    ],
+)
+def test_space_count_requires_unambiguous_source_marker(tmp_path, marker, count, accepted):
+    manifest, case = sample(tmp_path)
+    path = tmp_path / "private.json"
+    raw = json.loads(path.read_text())
+    raw["screen"] = f"지원 동기 ({marker}, 최대 100자)"
+    data = json.dumps(raw, ensure_ascii=False).encode()
+    path.write_bytes(data)
+    manifest["sources"]["raw"].update(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+    evidence = {"source": "raw", "pointer": "/screen"}
+    case.update(task="questions", category="essay")
+    case["input"] = {"text": raw["screen"], "condition": "합성 양식"}
+    case["target"] = {
+        "status": "observed",
+        "questions": [
+            {
+                "id": "q1",
+                "text": "지원 동기",
+                "max_length": 100,
+                "length_unit": "character",
+                "required": None,
+                "count_spaces": count,
+                "condition": "합성 양식",
+            }
+        ],
+    }
+    case["proof"].update(observation=evidence, limits={"q1": evidence}, spaces={"q1": evidence})
+    if accepted:
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+    else:
+        with pytest.raises(ValueError, match="SPACE_COUNT_NOT_GROUNDED"):
+            validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])

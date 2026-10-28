@@ -68,12 +68,21 @@ class EvidenceStore:
 
 
 def comparable(value, mode):
-    require(mode in {"exact", "whitespace", "date_separator", "phone_digits"}, "COMPARISON_MODE_INVALID")
+    require(mode in {"exact", "whitespace", "date_separator", "year_month", "phone_digits"}, "COMPARISON_MODE_INVALID")
     if mode == "exact":
         return value
     require(isinstance(value, str), "COMPARISON_TEXT_REQUIRED")
     if mode == "whitespace":
         return normalize(value)
+    if mode == "year_month":
+        # 실제 양식이 연월만 보관할 때만 호출자가 명시한다. 일자 일치로 승격하지 않는다.
+        require(re.fullmatch(r"\d{4}[-./]\d{2}(?:[-./]\d{2})?", value), "DATE_FORMAT_INVALID")
+        canonical = re.sub(r"[-./]", "-", value)
+        try:
+            datetime.strptime(canonical, "%Y-%m-%d" if len(canonical) == 10 else "%Y-%m")
+        except ValueError as exc:
+            raise ValueError("DATE_FORMAT_INVALID") from exc
+        return canonical[:7]
     if mode == "date_separator":
         require(re.fullmatch(r"\d{4}[-./]\d{2}[-./]\d{2}", value), "DATE_FORMAT_INVALID")
         return re.sub(r"[-./]", "-", value)
@@ -105,6 +114,37 @@ def verify_order(proof, store):
     require(times[0] < times[1] <= times[2], "READBACK_ORDER_INVALID")
 
 
+def verify_question_limit(question, evidence, proof, store):
+    """명시 단위 또는 한국어 입력 후 실측 카운터로 분량을 검증한다."""
+    match = re.search(r"최대\s*([\d,]+)\s*(자|bytes?|단어)", evidence, re.IGNORECASE)
+    if not match:
+        match = re.search(r"([\d,]+)\s*(자|bytes?|단어)\s*이내", evidence, re.IGNORECASE)
+    interval = re.fullmatch(r"\s*([\d,]+)\s*[~～]\s*([\d,]+)\s*(자|bytes?|단어)\s*", evidence, re.IGNORECASE)
+    if interval:
+        minimum, maximum = (int(interval[i].replace(",", "")) for i in (1, 2))
+        require(0 <= minimum <= maximum and maximum == question["max_length"], "LIMIT_NOT_GROUNDED")
+        unit = "character" if interval[3] == "자" else "word" if interval[3] == "단어" else "byte"
+        require(question["length_unit"] == unit, "UNIT_NOT_GROUNDED")
+        return
+    if match:
+        require(int(match[1].replace(",", "")) == question["max_length"], "LIMIT_NOT_GROUNDED")
+        unit = "character" if match[2] == "자" else "word" if match[2] == "단어" else "byte"
+        require(question["length_unit"] == unit, "UNIT_NOT_GROUNDED")
+        return
+    counter = re.fullmatch(r"([\d,]+)\s*/\s*([\d,]+)", evidence.strip())
+    require(counter and int(counter[2].replace(",", "")) == question["max_length"], "LIMIT_NOT_GROUNDED")
+    sample = proof.get("counter_samples", {}).get(question["id"])
+    require(isinstance(sample, dict) and set(sample) == {"value", "display"}, "COUNTER_SAMPLE_REQUIRED")
+    value, display = store.read(sample["value"]), store.read(sample["display"])
+    require(isinstance(value, str) and value and isinstance(display, str), "COUNTER_SAMPLE_INVALID")
+    after = re.fullmatch(r"([\d,]+)\s*/\s*([\d,]+)", display.strip())
+    require(after and int(after[2].replace(",", "")) == question["max_length"], "COUNTER_SAMPLE_INVALID")
+    require(int(after[1].replace(",", "")) == len(value), "COUNTER_VALUE_MISMATCH")
+    # ASCII만 있거나 한 글자짜리 단어뿐이면 byte/word와 구별할 근거가 없다.
+    require(len(value.encode("utf-8")) != len(value) and len(value.split()) != len(value), "COUNTER_UNIT_AMBIGUOUS")
+    require(question["length_unit"] == "character", "UNIT_NOT_GROUNDED")
+
+
 def validate_case(case, store, bindings, private_values):
     require(case["schema_version"] == VERSION, "CASE_VERSION_INVALID")
     require(case["task"] in TASKS, "TASK_INVALID")
@@ -125,8 +165,15 @@ def validate_case(case, store, bindings, private_values):
     require(isinstance(source, str), "OBSERVATION_NOT_TEXT")
     if case["task"] == "questions":
         require(
-            set(target) == {"status", "questions"} and target["status"] in {"observed", "partial"}, "QUESTIONS_INVALID"
+            set(target) == {"status", "questions"} and target["status"] in {"observed", "partial", "none_observed"},
+            "QUESTIONS_INVALID",
         )
+        if target["status"] == "none_observed":
+            # 현재 관찰 범위만 부정한다. 로그인 뒤/숨은 조건부 문항까지 없다는 뜻이 아니다.
+            require(target["questions"] == [], "NEGATIVE_QUESTIONS_NOT_EMPTY")
+            require(inp["text"] == source and bool(inp["condition"]), "NEGATIVE_OBSERVATION_INCOMPLETE")
+            require(proof.get("visible_form_reviewed") is True, "NEGATIVE_REVIEW_REQUIRED")
+            return case
         require(isinstance(target["questions"], list) and target["questions"], "QUESTIONS_EMPTY")
         seen = set()
         for q in target["questions"]:
@@ -142,13 +189,15 @@ def validate_case(case, store, bindings, private_values):
                 require(type(q["max_length"]) is int and q["max_length"] > 0, "QUESTION_LIMIT_INVALID")
                 evidence = store.read(proof["limits"][q["id"]])
                 require(evidence in source and evidence in inp["text"], "LIMIT_NOT_IN_OBSERVATION")
-                match = re.search(r"최대\s*([\d,]+)\s*(자|bytes?|단어)", evidence, re.IGNORECASE)
-                require(match and int(match[1].replace(",", "")) == q["max_length"], "LIMIT_NOT_GROUNDED")
-                unit = "character" if match[2] == "자" else "word" if match[2] == "단어" else "byte"
-                require(q["length_unit"] == unit, "UNIT_NOT_GROUNDED")
+                verify_question_limit(q, evidence, proof, store)
             else:
                 require(q["length_unit"] is None, "UNIT_WITHOUT_LIMIT")
-            require(q["count_spaces"] is None, "SPACE_COUNT_REQUIRES_NEW_CONTRACT")
+            if q["count_spaces"] is not None:
+                require(type(q["count_spaces"]) is bool, "SPACE_COUNT_INVALID")
+                space_text = store.read(proof["spaces"][q["id"]])
+                require(space_text in source and space_text in inp["text"], "SPACE_COUNT_NOT_IN_OBSERVATION")
+                markers = set(re.findall(r"공백\s*(포함|제외)", space_text))
+                require(markers == {"포함" if q["count_spaces"] else "제외"}, "SPACE_COUNT_NOT_GROUNDED")
             require(q["required"] is None or type(q["required"]) is bool, "REQUIRED_INVALID")
             if q["required"] is not None:
                 required_text = store.read(proof["required"][q["id"]])
@@ -165,7 +214,19 @@ def validate_case(case, store, bindings, private_values):
         require(isinstance(field["id"], str) and ID.fullmatch(field["id"]), "FIELD_ID_INVALID")
         require(
             field["kind"]
-            in {"text", "date", "combobox", "readonly", "file", "textarea", "repeat_group", "section", "image"},
+            in {
+                "text",
+                "date",
+                "number",
+                "combobox",
+                "radio",
+                "readonly",
+                "file",
+                "textarea",
+                "repeat_group",
+                "section",
+                "image",
+            },
             "FIELD_KIND_INVALID",
         )
         if "section" in field:
@@ -201,8 +262,8 @@ def validate_case(case, store, bindings, private_values):
                 require(isinstance(store.read(proof["material_evidence"]), str), "NONWRITE_EVIDENCE_MISSING")
             else:
                 allowed_kinds = {
-                    "fill": {"text", "date", "textarea"},
-                    "select": {"combobox"},
+                    "fill": {"text", "date", "number", "textarea"},
+                    "select": {"combobox", "radio"},
                     "upload": {"file"},
                     "verify_existing": {"readonly"},
                 }
@@ -258,6 +319,7 @@ def build_dataset(manifest, cases, review, splits, out, private_values=()):
             provenance = {
                 "readback_stage": case["proof"].get("readback_stage"),
                 "verification_level": case["proof"].get("level"),
+                "comparison_mode": case["proof"].get("mode"),
             }
             if case["task"] == "persisted_result":
                 # 저장 여부는 원본 값을 직접 비교한다. 정답 플래그를 모델 입력에 넣지 않는다.
@@ -325,7 +387,8 @@ def build_dataset(manifest, cases, review, splits, out, private_values=()):
         "tasks": dict(Counter(r["task"] for r in accepted)),
         "categories": dict(Counter(r["category"] for r in accepted)),
         "splits": dict(Counter(r["split"] for r in accepted)),
-        "groups": len(groups),
+        "groups": len({r["group_id"] for r in accepted + receipts}),
+        "attempted_groups": len(groups),
         "origins": dict(Counter(r["origin"] for r in accepted)),
         "human_gold": review["reviewer_kind"] == "human",
         "training_executed": False,
