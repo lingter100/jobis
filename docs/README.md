@@ -13,8 +13,8 @@
 | [공고 수집 데이터·학습·테스트 판단](ai-collection-data-evaluation.md) | 한국 원문·지원 폼 확보, 검수·누수 방지, train/dev/test 목표, 조건부 LoRA와 채택 기준, ADR-0030 |
 | [AI 공개 수집 계약](contracts/ai.md) | 관찰 ID·필드 상태·근거·버전·오류, 설명용 JSON 예시. 실제 API 구현 전 제안 |
 | [32B 교사·작은 모델 증류안 검토](collection/2026-10-22-teacher-student-review.md) | 최신 develop의 실제 설계·노트북 검토, 데이터/재개/잘림 문제 재현, 채택 전 보완과 기존안 비교 |
-| [GPU 배정 전 6인 작업 분담](team-work-allocation.md) | 역할별 첫 작업·완료 근거, 수정 경로·공용 파일 소유자, 계약과 인계 순서 |
-| [AI·공고 수집 2인 작업 계획](ai-collection-work-plan.md) | 김태민·수집 담당의 GPU 전후 작업, 겹치지 않는 파일 경계, 첫 3일 진행과 복사용 프롬프트 |
+| [자율 업무 선택과 협업](team-work-allocation.md) | 고정 담당 없이 Jira에서 업무 선택, 중복·충돌 확인, 계약과 인계 |
+| [AI 공고 모델과 서비스 통합 작업 계획](ai-collection-work-plan.md) | 모듈별 기술 경계, 연결 의존성, 기존 구현 이력과 후속 순서 |
 | [GPU 배정 후 AI 개발 계획](ai-gpu-development-plan.md) | H200 Device0 기준 모델 후보·조건부 BF16 LoRA·기능별 순차 실험. 첫 수집 상세 기준은 ADR-0029·0030 |
 | [AI 데이터 확보와 최신성·수량 판단](ai-data-acquisition-plan.md) | 로컬 실제 집계, 학습·평가·지원 폼 확보처, 부족한 자료와 검수 계획, ADR-0023 |
 | [2026-10-22 공고 수집 검증](collection/2026-10-22-validation.md) | 랠릿 실수집·본문/문항 수정, 화면 검증 결과와 미검증 범위 |
@@ -25,7 +25,7 @@
 | [CI/CD 운영 문서](cicd/README.md) | Jenkins·GitLab 연동, 개발/운영 배포, 서버 변경 내역·복구·검증 기록 |
 | [데이터베이스](database/README.md) | 중앙 공개/개인/실행 DB(MySQL)의 ERD·DDL, 서버 runner 원장·저장 위치·공통 규칙 |
 | [1차 발표 자료](presentations/S15P31B103_1차_발표.pptx) | 이미 완료한 발표의 당시 자료. 최신 개발 기준은 통합 요구사항 참고 |
-| [프로젝트 README](../README.md) | 전체 소개, 역할 분담, 저장소 링크 |
+| [프로젝트 README](../README.md) | 전체 소개, 업무 진행 방식, 저장소 링크 |
 | [conventions/](conventions/) | Git 워크플로, 커밋 컨벤션, 코드 스타일 |
 | [adr/](adr/README.md) | 기술 결정 기록 (Architecture Decision Record) |
 | [records/](records/README.md) | 트러블슈팅(TS)·실험(EXP) 기록. 규칙은 [기록 규칙](conventions/engineering-records.md) |
@@ -44,7 +44,7 @@
 | 서버·지출 | API·수집은 제공 EC2, 운영 DB는 Azure MySQL 8.0.46, 개발 DB는 사용자 승인된 EC2 내부 MySQL 8.4(ADR-0016), 모델은 공용 GPU Device0. 추가 지출 0원. Azure TLS 접속·GPU 배정 확인, GPU 공유 한도·서비스 호출 경로 미확인. 실제 개발 DB 초기화·배포 검증은 CI/CD 문서 참조 |
 | 첨삭·결제 | AI 첨삭 제공. 사람의 컨설팅·결제 연동은 초기 제외 |
 | 코드 관리 | SSAFY GitLab 비공개. 오픈소스 모델 사용과 앱 코드 공개는 별개 |
-| 역할 분담 | 6인 분담을 기본으로 하며, 김태민·수집 담당은 AI·공고 수집 2인 작업 계획의 파일 경계와 GPU 전후 순서를 적용 |
+| 업무 선택 | 팀원별 고정 업무·파일 소유권 없음. 각자 Jira에서 필요한 일을 선택하고 진행 중인 작업과 충돌을 조정 (ADR-0066) |
 | Git·AI 협업 | 최신 develop → 작업 브랜치 → AI 자체 리뷰·검증 → push·develop MR → 개발 환경 검증 → master MR·운영 반영. 최초 전환은 Git 워크플로 참조. 팀원마다 Claude 또는 Codex 하나 선택 |
 | 개별 기술 스택 | ADR-0002·0003·0004 기준. Java/Spring·Python/FastAPI·Playwright 실행기(Node/TS)·자체 이메일/비밀번호와 Google OIDC 인증. CI/CD는 ADR-0015의 Jenkins·Docker Compose. Electron은 데스크톱 전환 단계. 제공 DB는 MySQL로 진행하며(ADR-0006) 중앙 저장은 ADR-0007, 웹 우선·서버 실행은 ADR-0010·0011, 인증은 ADR-0014·0047 적용. 실제 모델·패키지 버전은 개발자가 검증 후 고정 |
 | 클론 확장 범위 | 기업 기본 정보·경력기술서·로드맵 7개 필수 채택, 기업 상세 통계·학교/전공 추천·커뮤니티·페르소나 6개 후속 확장 |

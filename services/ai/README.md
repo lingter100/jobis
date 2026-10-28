@@ -7,7 +7,7 @@ Python + FastAPI를 사용한다. 실제 추론·학습은 승인 후 미배정 
 - 자료: API가 권한을 확인한 선택 자료만 처리한다. 개인 중간 본문은 로그·지속 큐·학습 데이터에 보관하지 않는다. 사용자가 요청한 최종 결과의 개인 DB 저장은 API 책임이다.
 - 도구: 텍스트 PDF는 pypdf. 이미지/Vision·정확한 모델·추론 엔진은 할당 자원에서 측정한다. LangGraph·Redis/Celery·벡터 DB는 초기 필수 의존성이 아니다.
 
-2026-10-22부터 김태민은 AI 모델·계약·검색·평가, 수집 담당 팀원은 `collector/`·공고 변환·수집 품질을 맡는 2인 계획을 적용한다. 수집 담당 실명은 전달받기 전까지 임의로 정하지 않는다. [AI·수집 파일 경계와 GPU 전후 계획](../../docs/ai-collection-work-plan.md), [시스템 설계서](../../docs/system-design.md)를 따른다. 공용 `app/main.py`·의존성·잠금 파일은 김태민이 통합한다.
+2026-10-27부터 개인별 고정 담당 없이 [Jira에서 업무를 선택](../../docs/team-work-allocation.md)한다. [AI·수집 기술 연결 계획](../../docs/ai-collection-work-plan.md)과 [시스템 설계서](../../docs/system-design.md)의 모듈 경계는 유지한다. 공용 `app/main.py`·의존성·잠금 파일도 선택한 업무에 필요하면 수정하고, 진행 중인 작업과 충돌·영향을 확인한다.
 
 - **스택:** Python 3.11+ · FastAPI · Playwright · httpx, 의존성은 `uv` + `pyproject.toml` ([ADR-0008](../../docs/adr/0008-job-posting-collector.md))
 - **상태:** 공고 수집기 + 채용달력용 공고 API 동작. 자소서 기능은 미구현.

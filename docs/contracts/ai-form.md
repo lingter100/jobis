@@ -1,6 +1,6 @@
 # 작성 전 실제 양식의 CPU 사전검사
 
-- 담당: 김태민 / [S15P31B103-124](https://ssafy.atlassian.net/browse/S15P31B103-124).
+- 작성 이력: 김태민 / [S15P31B103-124](https://ssafy.atlassian.net/browse/S15P31B103-124).
 - 결정: [ADR-0043](../adr/0043-form-preflight-boundary.md), 제품 흐름은 [작성 전 양식 확인](../jobis-workflow-redesign.md).
 - `form-preflight.v1`은 내부 소비 계약 **제안**이다. 중앙 API·runner와 합의된 HTTP/DB 규격이 아니며 실제 사이트 탐색·저장·모델 호출은 없다.
 
