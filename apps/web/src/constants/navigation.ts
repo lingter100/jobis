@@ -137,51 +137,12 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "커뮤니티", href: ROUTES.community },
 ];
 
-export type FooterLinkGroup = {
-  title: string;
-  links: NavLink[];
-};
-
-export const FOOTER_LINK_GROUPS: FooterLinkGroup[] = [
-  {
-    title: "잡이스",
-    links: [
-      { label: "공지사항", href: ROUTES.comingSoon },
-      { label: "잡이스 블로그", href: ROUTES.comingSoon },
-      { label: "인스타그램", href: ROUTES.comingSoon },
-      { label: "유튜브", href: ROUTES.comingSoon },
-    ],
-  },
-  {
-    title: "기업서비스",
-    links: [
-      { label: "채용공고등록", href: ROUTES.comingSoon },
-      { label: "광고예약", href: ROUTES.comingSoon },
-      { label: "광고/제휴", href: ROUTES.comingSoon },
-    ],
-  },
-];
-
-export const FOOTER_POLICY_LINKS: NavLink[] = [
-  { label: "인재채용", href: ROUTES.comingSoon },
-  { label: "이용약관", href: ROUTES.comingSoon },
-  { label: "개인정보처리방침", href: ROUTES.comingSoon },
+/** PC·모바일 공통 푸터 링크 */
+export const FOOTER_LINKS: NavLink[] = [
+  { label: "공지사항", href: ROUTES.comingSoon },
   { label: "커뮤니티운영정책", href: ROUTES.comingSoon },
   { label: "FAQ", href: ROUTES.faq },
   { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
-];
-
-/** 모바일 푸터 링크 (참고 사이트 모바일 구성) */
-export const MOBILE_FOOTER_LINKS: NavLink[] = [
-  { label: "잡이스 블로그", href: ROUTES.comingSoon },
-  { label: "인스타그램", href: ROUTES.comingSoon },
-  { label: "링크드인", href: ROUTES.comingSoon },
-  { label: "기업고객 뉴스레터", href: ROUTES.comingSoon },
-];
-
-export const MOBILE_FOOTER_ACTIONS: NavLink[] = [
-  { label: "문의하기", href: ROUTES.comingSoon, action: "inquiry" },
-  { label: "제휴·광고", href: ROUTES.comingSoon },
 ];
 
 /**
