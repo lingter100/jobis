@@ -43,7 +43,7 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 - `POST /api/v1/account/withdrawal`: 자체 비밀번호 또는 동일 Google `sub` 재인증 후 중앙 개인 자료 삭제·회원 비식별화
 - Flyway `V1__create_auth_tables.sql`: `app_member`, `member_credential`, `member_session`
 - Flyway `V3__create_oauth_identity.sql`: `member_oauth_identity`
-- Flyway `V13__create_account_security.sql`: 이메일 인증 시각·일회 인증 토큰·탈퇴 파일 삭제 재시도 대기열
+- Flyway `V14__create_account_security.sql`: 이메일 인증 시각·일회 인증 토큰·탈퇴 파일 삭제 재시도 대기열
 
 상세 계약은 [인증 API 계약](../../docs/contracts/api.md), 설계와 보완 항목은 [인증 구현 문서](../../docs/authentication.md)를 따른다.
 
@@ -76,6 +76,6 @@ cd services/api
 mvn test
 ```
 
-통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부, Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인, 이메일 일회 인증·비밀번호 변경 후 전 세션 폐기·자체/Google 전용 계정 탈퇴를 H2 격리 DB에서 검증한다. 실제 SMTP 수신, Google 공개 키 ID 토큰과 제공 MySQL Flyway V13 적용은 별도 수행한다.
+통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부, Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인, 이메일 일회 인증·비밀번호 변경 후 전 세션 폐기·자체/Google 전용 계정 탈퇴를 H2 격리 DB에서 검증한다. 실제 SMTP 수신, Google 공개 키 ID 토큰과 제공 MySQL Flyway V14 적용은 별도 수행한다.
 
-기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md), [ADR-0067](../../docs/adr/0067-account-security-and-withdrawal.md)이다.
+기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md), [ADR-0069](../../docs/adr/0069-account-security-and-withdrawal.md)이다.
