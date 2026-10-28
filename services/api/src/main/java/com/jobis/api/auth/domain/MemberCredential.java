@@ -76,13 +76,6 @@ public class MemberCredential {
     return passwordChangeRequired;
   }
 
-  public void changePassword(String passwordHash, Instant now) {
-    this.passwordHash = passwordHash;
-    this.passwordChangeRequired = false;
-    this.passwordChangedAt = now;
-    this.updatedAt = now;
-  }
-
   public void recordFailure(int maxFailures, Instant now, Instant lockedUntil) {
     failedLoginAttempts += 1;
     if (failedLoginAttempts >= maxFailures) {
@@ -95,5 +88,15 @@ public class MemberCredential {
     failedLoginAttempts = 0;
     lockedUntil = null;
     updatedAt = now;
+  }
+
+  /** 비밀번호를 바꾸면 실패 횟수·잠금을 풀고, 발급한 초기 비밀번호의 변경 필요 표시도 지운다. */
+  public void changePassword(String passwordHash, Instant now) {
+    this.passwordHash = passwordHash;
+    this.passwordChangeRequired = false;
+    this.failedLoginAttempts = 0;
+    this.lockedUntil = null;
+    this.passwordChangedAt = now;
+    this.updatedAt = now;
   }
 }

@@ -42,7 +42,7 @@ public class AdminAuthController {
   ResponseEntity<Void> changePassword(
       @AuthenticationPrincipal AuthenticatedMember admin,
       @Valid @RequestBody ChangePasswordRequest request) {
-    authService.changePassword(admin.id(), request.currentPassword(), request.newPassword());
+    authService.changeAdminPassword(admin.id(), request.currentPassword(), request.newPassword());
     return ResponseEntity.noContent().build();
   }
 }

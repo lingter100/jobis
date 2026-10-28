@@ -26,6 +26,9 @@ export const ROUTES = {
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   auth: "/auth",
   account: "/account",
+  accountPassword: "/account/password",
+  accountWithdrawal: "/account/withdrawal",
+  accountVerifyEmail: "/account/verify-email",
   accountCareer: "/account/career",
   /** 내 문의 내역 */
   myInquiries: "/account/inquiries",

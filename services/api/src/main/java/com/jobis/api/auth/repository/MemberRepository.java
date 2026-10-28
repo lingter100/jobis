@@ -3,11 +3,13 @@ package com.jobis.api.auth.repository;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberRole;
 import com.jobis.api.auth.domain.MemberStatus;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -34,4 +36,10 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
       @Param("status") MemberStatus status,
       @Param("query") String query,
       Pageable pageable);
+
+  boolean existsByNicknameIgnoreCaseAndIdNot(String nickname, Long id);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select member from Member member where member.id = :memberId")
+  Optional<Member> findByIdForUpdate(@Param("memberId") Long memberId);
 }

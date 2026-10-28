@@ -76,7 +76,7 @@ SELECT COUNT(*) AS remaining_test_procedures FROM information_schema.routines
 WHERE routine_schema=DATABASE() AND routine_name LIKE 'jobis_test_%';
 """)
         values = verification.strip().splitlines()
-        if values != ["table_count", "74", "foreign_key_count", "110",
+        if values != ["table_count", "76", "foreign_key_count", "111",
                       "remaining_member_fixtures", "0", "remaining_test_procedures", "0"]:
             raise RuntimeError(f"예상하지 않은 검증 결과: {verification}")
         receipt["verification"] = verification

@@ -45,6 +45,9 @@ public class Member {
   @Column(name = "privacy_agreed_at")
   private Instant privacyAgreedAt;
 
+  @Column(name = "email_verified_at")
+  private Instant emailVerifiedAt;
+
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 
@@ -96,6 +99,33 @@ public class Member {
 
   public String getNickname() {
     return nickname;
+  }
+
+  public void updateNickname(String nickname, Instant now) {
+    this.nickname = nickname;
+    this.updatedAt = now;
+  }
+
+  public boolean isEmailVerified() {
+    return emailVerifiedAt != null;
+  }
+
+  public void markEmailVerified(Instant now) {
+    if (emailVerifiedAt == null) {
+      emailVerifiedAt = now;
+      updatedAt = now;
+    }
+  }
+
+  public void withdraw(Instant now) {
+    if (id == null) {
+      throw new IllegalStateException("저장되지 않은 회원은 탈퇴 처리할 수 없습니다.");
+    }
+    email = "withdrawn+" + id + "@deleted.invalid";
+    nickname = "탈퇴회원" + id;
+    status = MemberStatus.WITHDRAWN;
+    deletedAt = now;
+    updatedAt = now;
   }
 
   public MemberRole getRole() {

@@ -1,6 +1,6 @@
 # EXP-0050: MR 병합 기반 Windows exe 자동 배포 검증
 
-- **상태:** 사전 검증 완료, MR 자동 실행 확인 대기
+- **상태:** 완료
 - **날짜:** 2026-10-28
 - **영역:** desktop
 - **관련:** S15P31B103-223, ADR-0070
@@ -50,7 +50,25 @@ develop 병합 후 사람의 Windows 빌드·업로드 없이 증가한 앱 버�
 
 재현: `JOBIS_DESKTOP_STATE_DIR=<격리 상태 경로> bash infra/desktop/prepare.sh <SHA>`를 두 번 실행한다. 생성 파일을 Windows로 가져와 전체 SHA256과 파일 속성을 검사하고 `node apps/desktop/web-preview/version-smoke.mjs <압축 해제된 실행 파일>`을 실행한다. portable은 `--jobis-web-smoke`와 루프백 CDP로 실제 실행했으며 사용자 로그인 세션을 사용하지 않았다.
 
-원본 결과는 커밋하지 않는 `apps/desktop/release/web-preview/cross-223/`와 서버의 작업 전용 검증 로그에 보존한다. 비밀 값과 접속 정보를 제외한 실행 요약은 [작업 로그](../worklog/seong-donghyeon/logs/2026-10-28-desktop-ci-preflight.log)에 둔다. 실제 develop MR 자동 실행 및 동일 SHA Jenkins 재실행은 병합 뒤 증거를 추가한다.
+원본 결과는 커밋하지 않는 `apps/desktop/release/web-preview/cross-223/`와 서버의 작업 전용 검증 로그에 보존한다. 비밀 값과 접속 정보를 제외한 실행 요약은 [작업 로그](../worklog/seong-donghyeon/logs/2026-10-28-desktop-ci-preflight.log)에 둔다.
+
+### 실제 MR 자동 실행
+
+[MR !124](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/124)의 develop 병합 SHA는 `e16d700d717763cef96b247b9133fabad4dd3e8e`다. GitLab push 웹훅으로 [Jenkins develop #88](https://k15b103.p.ssafy.io:38443/job/jobis/job/develop/88/)이 자동 실행되어 검사·exe 준비·기존 백업/개발 배포·게시를 모두 통과했다. 결과 `SUCCESS`, 전체 406063ms, 패키징 216754ms다.
+
+공개 버전은 221에서 222로 증가했다. 정식 파일은 `Jobis-Web-Preview-0.1.0-preview.222-e16d700d-x64.exe`, 113674963바이트, SHA256 `1538f170f6118b4d4b19af6c3a295e39f59297cbc9662fff061628176025e331`이다. 내장 `builtAt`은 `2026-10-28T06:57:27.642Z`다. Jenkins artifact의 build-info와 실제 HTTPS 다운로드 전체 파일 해시를 비교했다.
+
+이 파일을 Windows에서 실제 portable로 실행해 `최신 버전입니다`를 확인했다. 같은 파일에서 추출한 앱으로 `/`, `/jobs/`, `/calendar/`, `/auto-apply/`, `/auth/` 정적 화면·클라이언트 이동·새로고침·실제 버전 JSON 조회를 통과했다. 화면 오류·정적 파일 실패·통신 실패 배열은 모두 비어 있다. Node 접근 차단, contextIsolation/sandbox/webSecurity 유지도 확인했다. 인증 없는 API 확인은 공고 200·내 정보 401·CSRF 200까지이며 실제 로그인은 수행하지 않았다.
+
+기존 221 portable도 그대로 실행해 실제 서버의 222와 비교한 `최신 버전이 아닙니다`와 버전 고정 다운로드 링크를 확인했다. 앱 표식을 모의한 결과와 구분되는 실제 이전 exe 실행이다. 원본은 로컬 `apps/desktop/release/web-preview/ci-88/`와 Jenkins #88 artifact에 둔다.
+
+실제 일반 웹에서는 데스크톱 다운로드 버튼·새로고침을 확인하고 113674963바이트 전체 다운로드 해시가 일치했다. 별도의 구버전 표식 모의 웹 시험에서는 실제 최신 버튼을 클릭해 같은 서버 파일과 해시를 확인했다(`browser-smoke.mjs --live`, `version-download-smoke.mjs --live`).
+
+### 동일 SHA Jenkins 재실행
+
+develop HEAD가 바뀌지 않은 것을 확인하고 [Jenkins develop #89](https://k15b103.p.ssafy.io:38443/job/jobis/job/develop/89/)를 수동 재실행했다. 실제 checkout SHA도 #88과 같았고, 결과는 `SUCCESS`, 전체 113202ms다. 버전 222, exe SHA256, `builtAt`이 그대로였으며 #88/#89 artifact의 `build-info.json`도 바이트 단위로 일치했다. 서버의 공개 latest도 같은 값이었다. 전체 시간 차이는 exe 재사용과 기존 CI 캐시를 모두 포함하므로 exe 재사용만의 효과로 분리하지 않는다.
+
+원본 대조 결과는 로컬 `apps/desktop/release/web-preview/ci-89/`, 실행 요약은 [자동 배포 로그](../worklog/seong-donghyeon/logs/2026-10-28-desktop-ci-deployment.log)에 둔다. 이 결과 문서를 반영하는 후속 MR도 새 develop SHA이므로 다음 버전을 생성한다. 후속 문서 배포의 최종 결과는 연결된 MR과 Jira에 추가한다.
 
 ## 해석
 
@@ -62,4 +80,4 @@ Windows용 파일 생성 성공만으로 Windows 실행 성공을 주장하지 �
 
 ## 결론
 
-교차 빌드·실제 Windows 실행·재사용·게시 차단 사전 검증 완료. 최종 완료 판단은 실제 MR 병합의 Jenkins 자동 빌드·게시와 동일 SHA 재실행 이후에 한다.
+실제 MR 병합의 자동 버전 증가·exe 빌드·개발 웹 배포 후 게시, Windows 최신/구버전 표시, 동일 SHA Jenkins 재실행의 파일 재사용을 확인했다. 자동 PC 설치는 구현하지 않았다.

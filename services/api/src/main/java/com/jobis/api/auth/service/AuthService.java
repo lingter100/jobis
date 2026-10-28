@@ -157,7 +157,7 @@ public class AuthService {
       noRollbackFor = {
         AuthException.class
       })
-  public void changePassword(Long memberId, String currentPassword, String newPassword) {
+  public void changeAdminPassword(Long memberId, String currentPassword, String newPassword) {
     Member member =
         memberRepository
             .findById(memberId)
@@ -199,6 +199,7 @@ public class AuthService {
         throw adminLoginRequired();
       }
       identity.recordLogin(googleEmail, now);
+      if (googleEmail.equalsIgnoreCase(member.getEmail())) member.markEmailVerified(now);
       oauthIdentityRepository.save(identity);
       return issueSession(member, browserLabel, now);
     }
@@ -223,7 +224,9 @@ public class AuthService {
           HttpStatus.CONFLICT, "NICKNAME_ALREADY_EXISTS", "이미 사용 중인 닉네임입니다.");
     }
 
-    Member member = memberRepository.save(new Member(googleEmail, nickname, now));
+    Member member = new Member(googleEmail, nickname, now);
+    member.markEmailVerified(now);
+    member = memberRepository.save(member);
     oauthIdentityRepository.save(
         new MemberOAuthIdentity(
             member, OAuthProvider.GOOGLE, google.subject(), googleEmail, now));
@@ -277,6 +280,7 @@ public class AuthService {
             "이미 다른 Google 계정이 연결되어 있습니다.");
       }
       identity.recordLogin(googleEmail, now);
+      if (googleEmail.equalsIgnoreCase(member.getEmail())) member.markEmailVerified(now);
       oauthIdentityRepository.save(identity);
       return;
     }
@@ -284,6 +288,7 @@ public class AuthService {
     oauthIdentityRepository.save(
         new MemberOAuthIdentity(
             member, OAuthProvider.GOOGLE, google.subject(), googleEmail, now));
+    if (googleEmail.equalsIgnoreCase(member.getEmail())) member.markEmailVerified(now);
   }
 
   @Transactional(readOnly = true)
@@ -291,6 +296,95 @@ public class AuthService {
     return oauthIdentityRepository
         .findByMemberIdAndProvider(memberId, OAuthProvider.GOOGLE)
         .isPresent();
+  }
+
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public void changePassword(Long memberId, String currentPassword, String newPassword) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        "AUTHENTICATION_REQUIRED",
+                        "로그인이 필요합니다."));
+    ensureAvailable(member);
+    Instant now = clock.instant();
+    reauthenticatePassword(member, currentPassword, now);
+    PasswordPolicy.validate(newPassword);
+    MemberCredential credential =
+        credentialRepository
+            .findByMemberIdForUpdate(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.BAD_REQUEST,
+                        "PASSWORD_CHANGE_UNAVAILABLE",
+                        "비밀번호가 없는 계정입니다."));
+    if (passwordEncoder.matches(newPassword, credential.getPasswordHash())) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "PASSWORD_UNCHANGED",
+          "새 비밀번호는 현재 비밀번호와 다르게 입력해 주세요.");
+    }
+    credential.changePassword(passwordEncoder.encode(newPassword), now);
+    credentialRepository.save(credential);
+    sessionRepository.revokeAllActiveByMemberId(memberId, now);
+  }
+
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public void reauthenticateForWithdrawal(
+      Long memberId, String password, String googleCredential) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        "AUTHENTICATION_REQUIRED",
+                        "로그인이 필요합니다."));
+    ensureAvailable(member);
+    Instant now = clock.instant();
+    if (credentialRepository.existsById(memberId)) {
+      if (password == null || password.isBlank()) {
+        throw new AuthException(
+            HttpStatus.BAD_REQUEST,
+            "PASSWORD_REQUIRED",
+            "회원 탈퇴를 위해 현재 비밀번호를 입력해 주세요.");
+      }
+      reauthenticatePassword(member, password, now);
+      return;
+    }
+    if (googleCredential == null || googleCredential.isBlank()) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "GOOGLE_REAUTHENTICATION_REQUIRED",
+          "회원 탈퇴를 위해 Google 계정을 다시 확인해 주세요.");
+    }
+    GoogleIdentity google = googleIdTokenVerifier.verify(googleCredential);
+    MemberOAuthIdentity identity =
+        oauthIdentityRepository
+            .findByMemberIdAndProvider(memberId, OAuthProvider.GOOGLE)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.BAD_REQUEST,
+                        "GOOGLE_REAUTHENTICATION_UNAVAILABLE",
+                        "연결된 Google 계정을 확인할 수 없습니다."));
+    if (!identity.getProviderSubject().equals(google.subject())) {
+      throw new AuthException(
+          HttpStatus.UNAUTHORIZED,
+          "GOOGLE_REAUTHENTICATION_MISMATCH",
+          "현재 계정에 연결된 Google 계정으로 다시 확인해 주세요.");
+    }
   }
 
   @Transactional(readOnly = true)
