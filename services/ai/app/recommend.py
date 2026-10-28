@@ -20,6 +20,7 @@ from collections import Counter, defaultdict
 import numpy as np
 
 from app import semantic
+from app.job_postings import category_from_sentences
 
 RRF_K = 60
 WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0}
@@ -162,6 +163,14 @@ class Recommender:
         else:
             self.facts_source = "given"
         self.facts = [facts.get(pos["rowId"]) for _, pos in self.pairs]
+        # 직무명·원문에 분야 단서가 없어 기본값으로 둔 직무는 분석한 자격요건·우대사항 문장으로 다시 정한다 (EXP-0042)
+        self.categories = []
+        for (_, pos), fact in zip(self.pairs, self.facts):
+            guess = None
+            if pos.get("categoryGuessed") and fact:
+                guess = category_from_sentences(fact.get("requirements", []) + fact.get("preferred", []))
+            self.categories.append(guess or pos["category"])
+        self.recategorized = sum(c != pos["category"] for c, (_, pos) in zip(self.categories, self.pairs))
         texts = []
         for (posting, position), fact in zip(self.pairs, self.facts):
             req = " ".join((fact or {}).get("requirements", []) + (fact or {}).get("preferred", []))[:MAX_REQ_CHARS]
@@ -210,7 +219,7 @@ class Recommender:
         fact = self.facts[i] or {}
         checks = {}
         if cond["categories"]:
-            if position["category"] not in cond["categories"]:
+            if self.categories[i] not in cond["categories"]:
                 return False, "category"
             checks["category"] = "matched"
         if cond["employmentTypes"]:
@@ -293,7 +302,8 @@ class Recommender:
         items = [{**e["posting"], "recommendation": self._summary(e["positions"])} for e in out]
         unknown = sum(1 for i in passed if "unknown" in checks[i].values())
         return {"items": items, "total": len(items), "personalized": personalized,
-                "counts": {"positions": len(self.pairs), "passed": len(passed), "needsConfirmation": unknown,
+                "counts": {"positions": len(self.pairs), "recategorized": self.recategorized, "passed": len(passed),
+                           "needsConfirmation": unknown,
                            "excluded": dict(excluded), "returned": len(items)},
                 "analysisSource": self.facts_source, "seconds": round(time.time() - t0, 3)}
 
@@ -305,7 +315,7 @@ class Recommender:
             sentence = next((x for x in fact.get("requirements", []) + fact.get("preferred", []) if s.lower() in x.lower()), None)
             evidence.append({"skill": s, "evidence": (sentence or "")[:160],
                              "kind": "requirement" if sentence in fact.get("requirements", []) else "preferred"})
-        return {"id": position["id"], "rowId": position["rowId"], "name": position["name"], "category": position["category"],
+        return {"id": position["id"], "rowId": position["rowId"], "name": position["name"], "category": self.categories[i],
                 "location": fact.get("location") or None, "regions": fact.get("regions") or [],
                 "careerLevels": fact.get("careers") or [], "checks": checks, "matchedSkills": evidence,
                 "analyzed": bool(self.facts[i])}

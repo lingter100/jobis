@@ -135,9 +135,13 @@ def category_hints(raw):
 
 
 def category_of(title, raw):
+    return category_match(title, raw)[0]
+
+
+def category_match(title, raw):
     """직무명에서 가장 뒤에 나온 분야 단서를 고른다(EXP-0041). 한국어 직무명은 실제 직무가 끝에 온다
     ("네이버 데이터센터 미화 직원", "IT센터 구내식당 조리보조원"). 끝 위치가 같으면 규칙 순서, 직무명에 단서가 없으면
-    원문 분류 칸을 규칙 순서로 본다."""
+    원문 분류 칸을 규칙 순서로 본다. (분야, 단서로 정했는지) — 단서가 없으면 기본값과 False."""
     best = None
     for order, (name, pattern) in enumerate(CATEGORY_PATTERNS):
         for m in pattern.finditer(title or ""):
@@ -145,12 +149,18 @@ def category_of(title, raw):
             if best is None or key > best[0]:
                 best = (key, name)
     if best:
-        return best[1]
+        return best[1], True
     hints = category_hints(raw)
     for name, pattern in CATEGORY_PATTERNS:
         if pattern.search(hints):
-            return name
-    return DEFAULT_CATEGORY
+            return name, True
+    return DEFAULT_CATEGORY, False
+
+
+def category_from_sentences(sentences):
+    """자격요건·우대사항 문장에서 분야 단서가 가장 많은 분야(문장마다 분야당 1번). 단서가 없으면 None (EXP-0042)."""
+    counts = Counter(name for sentence in sentences for name, pattern in CATEGORY_PATTERNS if pattern.search(sentence))
+    return counts.most_common(1)[0][0] if counts else None
 
 
 def employment_types(source, raw_text, title, raw):
@@ -231,7 +241,7 @@ def to_job_posting(row):
     if end and end < start:
         start = end
     types = employment_types(source, raw_text, title, raw)
-    category = category_of(title, raw)
+    category, matched = category_match(title, raw)
     end_time = due_time(raw, end)
     posting_id = f"{source}-{source_id}"
     tags = [SOURCE_LABEL.get(_base_source(source), provider or "회사 채용 사이트")]
@@ -258,6 +268,8 @@ def to_job_posting(row):
             "rowId": row_id,
             "name": title,
             "category": category,
+            # 단서가 없어 기본값으로 둔 분류. 맞춤 추천이 공고 분석의 요건 문장으로 다시 정한다 (EXP-0042)
+            **({} if matched else {"categoryGuessed": True}),
             "employmentType": _position_type(types),
             # 묶인 공고에서 필터가 직무 단위로 거를 수 있게 신입·경력처럼 여럿이면 모두 남긴다
             "employmentTypes": types,
