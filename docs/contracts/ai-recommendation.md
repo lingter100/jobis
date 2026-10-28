@@ -1,6 +1,6 @@
 # 명시 조건 추천 CPU 계약
 
-S15P31B103-121 · 2026-10-23 · 김태민 담당 · [ADR-0042](../adr/0042-explicit-condition-recommendation.md).
+S15P31B103-121 · 2026-10-23 · 작성 이력: 김태민 · [ADR-0042](../adr/0042-explicit-condition-recommendation.md).
 
 `recommendation-cpu.v1`은 구현한 내부 Python 계약이다. 중앙 API 담당과 합의한 HTTP 계약, 실제 인증·개인 자료 조회·추천 화면 연결은 아니다. `recommend(request, context, now=시간대_있는_datetime)`를 호출하며 파일·DB·HTTP·모델·GPU 부작용은 없다.
 

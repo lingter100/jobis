@@ -1,0 +1,59 @@
+export type PcDevice = { deviceId: string; label: string; online: boolean; expiresAt: string };
+export type PcJob = {
+  jobId: string;
+  deviceId: string;
+  state: string;
+  generation: number;
+  expiresAt: string;
+  errorCode?: string;
+};
+const base = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080").replace(/\/+$/, "");
+export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) {
+    const csrf = await fetch(base + "/api/v1/auth/csrf", {
+      credentials: "include",
+      cache: "no-store",
+    }).then((r) => r.json());
+    headers[csrf.headerName] = csrf.token;
+    headers["Content-Type"] = "application/json";
+  }
+  const r = await fetch(base + "/api/v1/" + path, {
+    method: body === undefined ? "GET" : "POST",
+    credentials: "include",
+    cache: "no-store",
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const value = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const errors: Record<string, string> = {
+      PC_CONNECTION_CODE_INVALID:
+        "연결 코드가 없거나 만료됐습니다. PC 앱의 코드를 다시 확인해 주세요.",
+      PC_DEVICE_LIMIT: "연결된 PC가 5개입니다. 사용하지 않는 연결을 먼저 해제해 주세요.",
+      PC_DEVICE_NOT_FOUND: "이 PC 연결이 해제되거나 만료됐습니다. 다시 연결해 주세요.",
+      AUTHENTICATION_REQUIRED: "Jobis에 로그인한 뒤 이용해 주세요.",
+      SOURCE_POSITION_CHANGED:
+        "공고의 직무나 지원 주소가 바뀌었습니다. 공고에서 다시 시작해 주세요.",
+      FORM_WORKSPACE_RATE_LIMITED: "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
+    };
+    throw new Error(
+      errors[value.code] || "PC 연결 요청을 처리하지 못했습니다. 잠시 후 다시 확인해 주세요.",
+    );
+  }
+  return value as T;
+}
+export const pcDevices = () => pcCall<PcDevice[]>("pc-question-devices");
+export const activePcJob = (job: PcJob | null) =>
+  !!job && ["queued", "running", "waiting_auth"].includes(job.state);
+export const pcJobMessage = (job: PcJob) =>
+  ({
+    queued: "PC에서 작업을 받기를 기다리고 있어요. PC 앱이 켜져 있는지 확인해 주세요.",
+    running: "PC에서 문항을 자동으로 확인하고 있어요.",
+    waiting_auth: "PC에 열린 채용 사이트에서 로그인해 주세요. 완료되면 자동으로 이어갑니다.",
+    succeeded: "문항을 중앙에 저장했어요. 저장된 결과를 다시 불러왔습니다.",
+    cancelled: "문항 확인 요청이 취소됐어요.",
+    expired: "PC 요청 시간이 지났습니다. 앱을 켜고 다시 요청해 주세요.",
+    failed:
+      "PC에서 문항을 확인하지 못했습니다. 앱과 채용 사이트 상태를 확인하고 다시 요청해 주세요.",
+  })[job.state] || "PC 작업 상태를 확인하고 있어요.";

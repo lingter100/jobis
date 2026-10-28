@@ -1,8 +1,8 @@
 # AI 계약: 공개 공고 수집 v1 제안
 
-> 2026-10-23: 공고 모델 생산자는 윤홍준, 서비스 변환·검증 소비자는 김태민이다. 현재 [작업 분담](../ai-collection-work-plan.md)과 아래 v3 경계를 우선한다. 신규 HTTP API 구현·배포 완료를 의미하지 않는다.
+> 2026-10-27: 개인별 고정 담당 없이 [업무를 선택](../team-work-allocation.md)한다. 공고 모델 생산과 서비스 변환·검증 소비의 기술 경계는 [통합 계획](../ai-collection-work-plan.md)과 아래 v3 규격을 따른다. 신규 HTTP API 구현·배포 완료를 의미하지 않는다.
 
-- 작성일: 2026-10-22. 소유자 A(김태민), 소비자/생산자 B(수집 담당). 중앙 API·runner 계약은 각 담당과 연결한다.
+- 작성일: 2026-10-22. 현재 작업자는 Jira에서 확인한다. 모델·수집·중앙 API·runner의 입출력은 작업 단위로 연결하며 특정인에게 소유권을 부여하지 않는다.
 - 범위: `collection.navigate.v1`, `collection.extract.v1`. HTTP endpoint·GPU 연결·DB 저장이 구현됐다는 뜻은 아니다.
 - 근거: [상세 설계](../ai-collection-design.md), [데이터·평가](../ai-collection-data-evaluation.md), [ADR-0028](../adr/0028-ai-assisted-posting-collection.md)·[0029](../adr/0029-collection-baseline-model-runtime.md).
 - 예시: [examples.synthetic.json](../../services/ai/evaluation/collection/examples.synthetic.json). 직접 작성한 한국어 예시이며 실제 공고·검수 정답·모델 출력이 아니다.

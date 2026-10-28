@@ -1,0 +1,60 @@
+{
+  "name": "jobis-pc-connector",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "description": "Jobis PC 문항 연결",
+  "author": "Jobis",
+  "license": "UNLICENSED",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test tests/*.test.mjs",
+    "test:native": "npm run build && node tests/native-smoke.mjs",
+    "check": "tsc --noEmit",
+    "browser": "playwright install chromium",
+    "package:win": "npm run build && electron-builder --win portable --x64"
+  },
+  "dependencies": {
+    "playwright": "1.64.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "electron": "45.0.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  },
+  "build": {
+    "appId": "io.jobis.pc.dev",
+    "productName": "Jobis PC 개발",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "ui/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/playwright*/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "browser",
+        "to": "browser",
+        "filter": [
+          "chromium-*/**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "Jobis-PC-Dev-${version}-x64.exe"
+    }
+  }
+}

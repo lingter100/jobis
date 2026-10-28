@@ -1,0 +1,40 @@
+-- 173: PC 연결과 읽기 전용 문항 작업. 기존 자료/관찰을 변경하지 않는다.
+CREATE TABLE pc_question_device (
+  device_id CHAR(36) PRIMARY KEY,
+  member_id BIGINT NULL,
+  label VARCHAR(64) NOT NULL,
+  secret_hash CHAR(64) NOT NULL UNIQUE,
+  code_hash CHAR(64) NOT NULL UNIQUE,
+  source_hash CHAR(64) NOT NULL,
+  state VARCHAR(16) NOT NULL,
+  pairing_expires_at DATETIME(6) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  last_seen_at DATETIME(6) NULL,
+  created_at DATETIME(6) NOT NULL,
+  KEY idx_pc_device_owner(member_id,state),
+  KEY idx_pc_pair_source(source_hash,created_at),
+  CONSTRAINT fk_pc_device_member FOREIGN KEY(member_id) REFERENCES app_member(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE pc_question_job (
+  job_id CHAR(36) PRIMARY KEY,
+  device_id CHAR(36) NOT NULL,
+  application_id CHAR(36) NOT NULL,
+  request_id CHAR(36) NOT NULL UNIQUE,
+  application_url VARCHAR(2048) NOT NULL,
+  adapter_id VARCHAR(40) NOT NULL,
+  include_authenticated BOOLEAN NOT NULL,
+  state VARCHAR(24) NOT NULL,
+  generation INT NOT NULL DEFAULT 0,
+  lease_hash CHAR(64) NULL,
+  lease_expires_at DATETIME(6) NULL,
+  event_seq BIGINT NOT NULL DEFAULT 0,
+  result_hash CHAR(64) NULL,
+  error_code VARCHAR(64) NULL,
+  expires_at DATETIME(6) NOT NULL,
+  created_at DATETIME(6) NOT NULL,
+  updated_at DATETIME(6) NOT NULL,
+  KEY idx_pc_job_claim(device_id,state,created_at),
+  KEY idx_pc_job_app(application_id,created_at),
+  CONSTRAINT fk_pc_job_device FOREIGN KEY(device_id) REFERENCES pc_question_device(device_id),
+  CONSTRAINT fk_pc_job_request FOREIGN KEY(request_id) REFERENCES local_question_request(request_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

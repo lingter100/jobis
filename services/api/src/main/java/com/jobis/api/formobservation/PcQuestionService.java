@@ -1,0 +1,143 @@
+package com.jobis.api.formobservation;
+
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.stereotype.Service;
+
+/** 사이트 쿠키 없이 기기 실행권만 보관한다. 읽기 작업만 재임대할 수 있다. */
+@Service
+public class PcQuestionService {
+  private final FormWorkspaceService work;
+  private final LocalQuestionService questions;
+  private static final SecureRandom RANDOM=new SecureRandom();
+  private static final Set<String> TERMINAL=Set.of("succeeded","failed","cancelled","expired");
+  public PcQuestionService(FormWorkspaceService work,LocalQuestionService questions){this.work=work;this.questions=questions;}
+  private static String secret(){byte[] b=new byte[32];RANDOM.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
+  private static String hash(String s){return FormObservationValidator.hash(s);}
+  private static FormWorkspaceService.Failure fail(int status,String code){return new FormWorkspaceService.Failure(status,code);}
+  private Instant now(){return work.clock.instant();}
+  private Timestamp stamp(Instant t){return Timestamp.from(t);}
+  private void ownerLock(long owner){
+    if(work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty())throw fail(401,"AUTHENTICATION_REQUIRED");
+  }
+  record Device(String id,Long owner,String label,String state,Instant expires,Instant pairingExpires,Instant seen){}
+  private Device device(String id,String credential,boolean pending,boolean lock){
+    if(id==null||credential==null||!credential.matches("[A-Za-z0-9_-]{43}"))throw fail(401,"PC_DEVICE_AUTH_REQUIRED");
+    // 같은 회원의 여러 PC에서 요청 교체/완료가 교차해도 회원→기기→작업 순서로 잠근다.
+    if(lock){var prior=device(id,credential,pending,false);if(prior.owner!=null)ownerLock(prior.owner);}
+    var rows=work.jdbc.query("SELECT * FROM pc_question_device WHERE device_id=? AND secret_hash=?"+(lock?" FOR UPDATE":""),
+      (r,n)->new Device(r.getString("device_id"),(Long)r.getObject("member_id"),r.getString("label"),r.getString("state"),r.getTimestamp("expires_at").toInstant(),r.getTimestamp("pairing_expires_at").toInstant(),r.getTimestamp("last_seen_at")==null?null:r.getTimestamp("last_seen_at").toInstant()),id,hash(credential));
+    if(rows.isEmpty())throw fail(401,"PC_DEVICE_AUTH_REQUIRED");var d=rows.getFirst();
+    if(!now().isBefore(d.expires)||(!d.state.equals("active")&&!(pending&&d.state.equals("pending")&&now().isBefore(d.pairingExpires))))throw fail(401,"PC_DEVICE_REVOKED_OR_EXPIRED");
+    if(d.owner!=null&&work.jdbc.queryForObject("SELECT COUNT(*) FROM app_member WHERE id=? AND status='ACTIVE'",Integer.class,d.owner)!=1)throw fail(401,"PC_DEVICE_REVOKED_OR_EXPIRED");
+    return d;
+  }
+  public Map<String,Object> begin(String label,String source){
+    work.enabled();if(label==null||label.isBlank()||label.length()>64||label.chars().anyMatch(Character::isISOControl))throw fail(400,"PC_DEVICE_LABEL_INVALID");
+    Instant t=now();String sourceHash=hash(source==null?"unknown":source);
+    if(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_device WHERE source_hash=? AND created_at>?",Integer.class,sourceHash,stamp(t.minusSeconds(600)))>=5
+      ||work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_device WHERE created_at>?",Integer.class,stamp(t.minusSeconds(600)))>=1000)throw fail(429,"PC_PAIRING_RATE_LIMITED");
+    String id=UUID.randomUUID().toString(),token=secret(),code=secret().replaceAll("[^A-Za-z0-9]","").substring(0,10).toUpperCase(Locale.ROOT);
+    work.jdbc.update("INSERT INTO pc_question_device(device_id,label,secret_hash,code_hash,source_hash,state,pairing_expires_at,expires_at,created_at) VALUES(?,?,?,?,?,'pending',?,?,?)",
+      id,label,hash(token),hash(code),sourceHash,stamp(t.plusSeconds(600)),stamp(t.plusSeconds(600)),stamp(t));
+    return Map.of("deviceId",id,"credential",token,"connectionCode",code,"expiresAt",t.plusSeconds(600).toString());
+  }
+  public Map<String,Object> approve(long owner,String code){
+    work.enabled();if(code==null||!code.matches("[A-Z0-9]{10}"))throw fail(400,"PC_CONNECTION_CODE_INVALID");
+    return work.tx.execute(tx->{
+      if(work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty())throw fail(401,"AUTHENTICATION_REQUIRED");
+      var rows=work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE code_hash=? AND state='pending' AND pairing_expires_at>? FOR UPDATE",String.class,hash(code),stamp(now()));
+      if(rows.isEmpty())throw fail(404,"PC_CONNECTION_CODE_INVALID");
+      if(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_device WHERE member_id=? AND state='active' AND expires_at>?",Integer.class,owner,stamp(now()))>=5)throw fail(409,"PC_DEVICE_LIMIT");
+      String id=rows.getFirst();work.jdbc.update("UPDATE pc_question_device SET member_id=?,state='active',expires_at=? WHERE device_id=?",owner,stamp(now().plusSeconds(30L*86400)),id);
+      return Map.<String,Object>of("deviceId",id,"connected",true);
+    });
+  }
+  public Map<String,Object> status(String id,String token){
+    var d=device(id,token,true,false);if(d.state.equals("active"))work.jdbc.update("UPDATE pc_question_device SET last_seen_at=? WHERE device_id=?",stamp(now()),id);
+    var out=new LinkedHashMap<String,Object>();out.put("deviceId",id);out.put("state",d.state);out.put("ownerId",d.owner==null?null:String.valueOf(d.owner));out.put("expiresAt",d.expires.toString());return out;
+  }
+  public List<Map<String,Object>> list(long owner){
+    return work.jdbc.query("SELECT device_id,label,last_seen_at,expires_at FROM pc_question_device WHERE member_id=? AND state='active' AND expires_at>? ORDER BY created_at",(r,n)->{
+      var out=new LinkedHashMap<String,Object>();out.put("deviceId",r.getString("device_id"));out.put("label",r.getString("label"));
+      var seen=r.getTimestamp("last_seen_at");out.put("online",seen!=null&&seen.toInstant().isAfter(now().minusSeconds(45)));out.put("lastSeenAt",seen==null?null:seen.toInstant().toString());out.put("expiresAt",r.getTimestamp("expires_at").toInstant().toString());return out;
+    },owner,stamp(now()));
+  }
+  public void revoke(long owner,String id){work.tx.executeWithoutResult(tx->{
+    ownerLock(owner);
+    if(work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? FOR UPDATE",id,owner).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
+    work.jdbc.update("UPDATE pc_question_device SET state='revoked' WHERE device_id=?",id);
+    work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_DEVICE_REVOKED',updated_at=? WHERE device_id=? AND state IN ('queued','running','waiting_auth')",stamp(now()),id);
+  });}
+  public void disconnect(String id,String credential){var d=device(id,credential,false,false);revoke(d.owner,id);}
+  public Map<String,Object> enqueue(long owner,String app,String id,boolean authenticated){
+    work.enabled();return work.tx.execute(tx->{
+      ownerLock(owner);
+      if(work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? AND state='active' AND expires_at>? FOR UPDATE",id,owner,stamp(now())).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
+      // 이전 작업이 늦게 도착해 새 양식을 덮어쓰지 않도록 새 local_question_request revision을 발급한다.
+      work.own(owner,app,false);
+      var request=questions.request(owner,app);String job=UUID.randomUUID().toString();
+      work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_JOB_REPLACED',updated_at=? WHERE application_id=? AND state IN ('queued','running','waiting_auth')",stamp(now()),app);
+      work.jdbc.update("INSERT INTO pc_question_job(job_id,device_id,application_id,request_id,application_url,adapter_id,include_authenticated,state,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,'lg-careers.v1',?,'queued',?,?,?)",
+        job,id,app,request.get("requestId"),request.get("applicationUrl"),authenticated,stamp(Instant.parse((String)request.get("expiresAt"))),stamp(now()),stamp(now()));
+      return view(owner,app,job);
+    });
+  }
+  private Map<String,Object> row(String job,boolean lock){
+    var rows=work.jdbc.queryForList("SELECT * FROM pc_question_job WHERE job_id=?"+(lock?" FOR UPDATE":""),job);if(rows.isEmpty())throw fail(404,"PC_JOB_NOT_FOUND");return rows.getFirst();
+  }
+  private String str(Map<String,Object> r,String key){return (String)r.get(key);}
+  static Instant instant(Map<String,Object> r,String key){
+    Object v=r.get(key);if(v==null)return null;
+    // MySQL Connector/J의 DATETIME getObject는 LocalDateTime, H2는 Timestamp다.
+    if(v instanceof java.time.LocalDateTime local)return local.toInstant(java.time.ZoneOffset.UTC);
+    return ((Timestamp)v).toInstant();
+  }
+  private long number(Map<String,Object> r,String key){return ((Number)r.get(key)).longValue();}
+  private void expire(String device){work.jdbc.update("UPDATE pc_question_job SET state='expired',error_code='PC_JOB_EXPIRED',updated_at=? WHERE device_id=? AND expires_at<=? AND state IN ('queued','running','waiting_auth')",stamp(now()),device,stamp(now()));}
+  public Map<String,Object> claim(String id,String token){
+    return work.tx.execute(tx->{var d=device(id,token,false,true);expire(id);
+      work.jdbc.update("UPDATE pc_question_device SET last_seen_at=? WHERE device_id=?",stamp(now()),id);
+      if(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND state IN ('running','waiting_auth') AND lease_expires_at>?",Integer.class,id,stamp(now()))>0)return Map.of("job",Collections.emptyMap());
+      var candidates=work.jdbc.queryForList("SELECT job_id FROM pc_question_job WHERE device_id=? AND (state='queued' OR (state IN ('running','waiting_auth') AND lease_expires_at<=?)) ORDER BY created_at LIMIT 1 FOR UPDATE",String.class,id,stamp(now()));
+      if(candidates.isEmpty())return Map.of("job",Collections.emptyMap());
+      String job=candidates.getFirst();var r=row(job,false);
+      if(number(r,"generation")>=3){work.jdbc.update("UPDATE pc_question_job SET state='failed',error_code='PC_RETRY_LIMIT',updated_at=? WHERE job_id=?",stamp(now()),job);return Map.of("job",Collections.emptyMap());}
+      String lease=secret();long generation=number(r,"generation")+1;
+      work.jdbc.update("UPDATE pc_question_job SET state='running',generation=?,lease_hash=?,lease_expires_at=?,event_seq=0,updated_at=? WHERE job_id=?",generation,hash(lease),stamp(now().plusSeconds(60)),stamp(now()),job);
+      return Map.of("job",Map.of("jobId",job,"applicationId",str(r,"application_id"),"requestId",str(r,"request_id"),"applicationUrl",str(r,"application_url"),"adapterId",str(r,"adapter_id"),"includeAuthenticated",r.get("include_authenticated"),"generation",generation,"leaseToken",lease,"expiresAt",instant(r,"expires_at").toString(),"ownerId",String.valueOf(d.owner)));
+    });
+  }
+  private Map<String,Object> leased(String id,String job,long generation,String lease,boolean completed){
+    var r=row(job,true);if(!id.equals(str(r,"device_id"))||generation!=number(r,"generation")||lease==null||!hash(lease).equals(str(r,"lease_hash")))throw fail(409,"PC_LEASE_LOST");
+    if(completed&&"succeeded".equals(str(r,"state")))return r;
+    if(TERMINAL.contains(str(r,"state"))||!now().isBefore(instant(r,"expires_at"))||!now().isBefore(instant(r,"lease_expires_at")))throw fail(409,"PC_LEASE_LOST");return r;
+  }
+  public Map<String,Object> event(String id,String token,String job,long generation,String lease,long sequence,String state,String error){
+    if(sequence<1||state==null||!Set.of("running","waiting_auth","failed").contains(state)||error!=null&&!Set.of("PC_COLLECTION_FAILED","PC_SITE_UNSUPPORTED","PC_LOGIN_EXPIRED","PC_SESSION_STORAGE_FAILED").contains(error))throw fail(400,"PC_EVENT_INVALID");
+    return work.tx.execute(tx->{device(id,token,false,true);var r=leased(id,job,generation,lease,false);
+      if(sequence<=number(r,"event_seq"))return Map.of("accepted",false,"state",str(r,"state"));
+      work.jdbc.update("UPDATE pc_question_job SET state=?,event_seq=?,error_code=?,lease_expires_at=?,updated_at=? WHERE job_id=?",state,sequence,error,stamp(now().plusSeconds(60)),stamp(now()),job);
+      work.jdbc.update("UPDATE pc_question_device SET last_seen_at=? WHERE device_id=?",stamp(now()),id);return Map.of("accepted",true,"state",state);
+    });
+  }
+  public Map<String,Object> complete(String id,String token,String job,long generation,String lease,byte[] input){
+    if(input.length>900000)throw fail(413,"PC_RESULT_TOO_LARGE");String inputHash=hash(new String(input,StandardCharsets.UTF_8));
+    return work.tx.execute(tx->{var d=device(id,token,false,true);var r=leased(id,job,generation,lease,true);
+      if("succeeded".equals(str(r,"state"))){if(!inputHash.equals(str(r,"result_hash")))throw fail(409,"PC_RESULT_CONFLICT");return Map.of("stored",true,"replayed",true);}
+      questions.result(d.owner,str(r,"application_id"),str(r,"request_id"),input);
+      work.jdbc.update("UPDATE pc_question_job SET state='succeeded',result_hash=?,updated_at=? WHERE job_id=?",inputHash,stamp(now()),job);
+      return Map.of("stored",true,"replayed",false);
+    });
+  }
+  public Map<String,Object> latest(long owner,String app){work.own(owner,app,false);var ids=work.jdbc.queryForList("SELECT job_id FROM pc_question_job WHERE application_id=? ORDER BY created_at DESC LIMIT 1",String.class,app);return ids.isEmpty()?Map.of():view(owner,app,ids.getFirst());}
+  public Map<String,Object> view(long owner,String app,String job){
+    work.own(owner,app,false);var r=row(job,false);if(!app.equals(str(r,"application_id")))throw fail(404,"PC_JOB_NOT_FOUND");expire(str(r,"device_id"));r=row(job,false);
+    var out=new LinkedHashMap<String,Object>();for(String k:List.of("state","generation"))out.put(k,r.get(k));
+    out.put("jobId",job);out.put("deviceId",str(r,"device_id"));out.put("errorCode",str(r,"error_code"));out.put("expiresAt",instant(r,"expires_at").toString());return out;
+  }
+  public void cancel(long owner,String app,String job){work.own(owner,app,false);work.tx.executeWithoutResult(tx->{ownerLock(owner);var r=row(job,true);if(!app.equals(str(r,"application_id")))throw fail(404,"PC_JOB_NOT_FOUND");if(!TERMINAL.contains(str(r,"state")))work.jdbc.update("UPDATE pc_question_job SET state='cancelled',updated_at=? WHERE job_id=?",stamp(now()),job);});}
+}

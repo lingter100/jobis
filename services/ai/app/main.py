@@ -11,14 +11,15 @@ import sqlite3
 import threading
 from contextlib import asynccontextmanager, closing
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from app import images, semantic
+from app import images, recommend, semantic
 from app.ai import central_analysis
 from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.form_check_worker import configured_worker
@@ -56,7 +57,7 @@ _content_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 # 공고 목록 JSON이 수 MB라 압축해서 보낸다
 app.add_middleware(GZipMiddleware, minimum_size=2048)
 
@@ -212,9 +213,11 @@ def _warm():
             try:
                 _cache_entry(con)
                 _cache_entry(con, since=date.min)
-                index = _search_index(con, _cache_entry(con, since=date.today()))
+                open_entry = _cache_entry(con, since=date.today())
+                index = _search_index(con, open_entry)
                 if index.vec_rows:
                     semantic.embed(["준비"])  # 벡터 색인이 있을 때만 모델을 미리 불러온다.
+                recommend.get(open_entry, con, index)  # 분석 값(근무지·요건)을 미리 읽어 둔다
             finally:
                 con.close()
         except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
@@ -246,6 +249,44 @@ def search(
     finally:
         con.close()
     return _summaries(index.search(q, limit))
+
+
+class RecommendConditions(BaseModel):
+    """필수 조건. 같은 조건 안은 OR, 조건끼리는 AND. 비우면 그 조건으로 거르지 않는다."""
+    model_config = ConfigDict(extra="forbid")
+    categories: list[Annotated[str, Field(max_length=30)]] = Field(default=[], max_length=12)
+    employmentTypes: list[Literal["신입", "경력", "인턴", "계약직"]] = Field(default=[], max_length=4)
+    companyTypes: list[Literal["대기업", "공기업", "중견기업", "기타기업"]] = Field(default=[], max_length=4)
+    regions: list[Literal[tuple(recommend.REGION_NAMES)]] = Field(default=[], max_length=len(recommend.REGION_NAMES))
+
+
+class RecommendProfile(BaseModel):
+    """관련도 순위에 쓰는 사용자 자료. 요청 처리에만 쓰고 저장하지 않는다."""
+    model_config = ConfigDict(extra="forbid")
+    skills: list[Annotated[str, Field(max_length=100)]] = Field(default=[], max_length=50)
+    keywords: list[Annotated[str, Field(max_length=50)]] = Field(default=[], max_length=20)
+    experiences: list[Annotated[str, Field(max_length=4000)]] = Field(default=[], max_length=30)
+
+
+class RecommendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conditions: RecommendConditions = RecommendConditions()
+    profile: RecommendProfile = RecommendProfile()
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+@app.post("/api/v1/job-postings/recommendations")
+def recommendations(body: RecommendRequest):
+    """맞춤 공고 추천: 필수 조건을 확인된 위반만 빼고 거른 뒤, 기술·경험과 직무 요건의 관련도로 정렬한다.
+    정보가 없는 조건은 빼지 않고 recommendation.needsConfirmation에 적는다. 진행 중 공고 대상."""
+    con = _connect()
+    try:
+        entry = _cache_entry(con, since=date.today())
+        engine = recommend.get(entry, con, _search_index(con, entry))
+    finally:
+        con.close()
+    result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
+    return {**result, "notice": ANALYSIS_NOTICE}
 
 
 @app.get("/api/v1/job-postings/{posting_id}/similar")

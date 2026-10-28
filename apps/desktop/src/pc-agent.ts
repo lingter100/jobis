@@ -1,0 +1,150 @@
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { questionAdapter, runQuestionTask } from "../../../services/runner/src/question-adapters.ts";
+import { AgentClient } from "./agent-client.mjs";
+import { ProtectedStore } from "./protected-store.mjs";
+
+export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
+type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
+type Job={jobId:string;applicationId:string;requestId:string;applicationUrl:string;adapterId:string;includeAuthenticated:boolean;
+  generation:number;leaseToken:string;expiresAt:string;ownerId:string};
+export class PcAgent {
+  private device:Device|null=null;
+  private browser:Browser|null=null;
+  private loginBrowser:Browser|null=null;
+  private loginContext:{id:string;context:BrowserContext}|null=null;
+  private contexts=new Map<string,BrowserContext>();
+  private timer:ReturnType<typeof setTimeout>|null=null;
+  private stopped=false;private cycling=false;private controller:AbortController|null=null;
+  private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
+  private client=new AgentClient(WEB_ORIGIN);
+  constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string){}
+  status(){return {...this.statusValue};}
+  private publish(state:string,message:string){this.statusValue={...this.statusValue,state,message};this.changed();}
+  async start(){
+    try{this.device=await this.store.read("device");}
+    catch{this.publish("storage_error","보호된 연결 정보를 열지 못했습니다. 이 PC에서 연결을 초기화해 주세요.");return;}
+    this.schedule(0);
+  }
+  async connect(){
+    if(this.device||this.cycling)throw new Error("PC_CONNECTION_EXISTS");
+    this.device=await this.client.begin("Windows PC");
+    try{await this.store.write("device",this.device);}catch{this.device=null;throw new Error("PC_SESSION_STORAGE_FAILED");}
+    this.statusValue.connectionCode=this.device!.connectionCode;
+    this.publish("pairing","웹에서 이 연결 코드를 확인하고 연결해 주세요.");this.schedule(0);
+  }
+  connectionUrl(){if(!this.device)throw new Error("PC_CONNECTION_MISSING");return WEB_ORIGIN+"/pc-connect/?code="+encodeURIComponent(this.device.connectionCode);}
+  private schedule(ms:number){if(this.timer)clearTimeout(this.timer);if(!this.stopped)this.timer=setTimeout(()=>void this.cycle(),ms);}
+  private async cycle(){
+    if(this.stopped||this.cycling)return;this.cycling=true;
+    try{
+      if(!this.device){this.publish("disconnected","웹에서 문항을 확인하려면 이 PC를 연결해 주세요.");return;}
+      const current=await this.client.status(this.device);
+      if(current.state==="pending"){
+        this.statusValue.connectionCode=this.device.connectionCode;this.publish("pairing","웹에서 연결 코드를 승인해 주세요.");return;
+      }
+      if(current.state!=="active"||!/^\d+$/.test(current.ownerId))throw new Error("PC_DEVICE_INVALID");
+      if(this.device.ownerId&&this.device.ownerId!==current.ownerId){await this.forget();return;}
+      this.device={...this.device,ownerId:current.ownerId,expiresAt:current.expiresAt};
+      await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
+      this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
+      const {job}=await this.client.claim(this.device);if(job?.jobId)await this.execute(job);
+    }catch(error:any){
+      if(error.status===401){await this.forget();this.publish("disconnected","연결이 만료되거나 해제됐습니다. 다시 연결해 주세요.");}
+      else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
+    }finally{this.cycling=false;this.schedule(5000);}
+  }
+  private async context(adapterId:string,startUrl:string){
+    const prior=this.contexts.get(adapterId);if(prior)return prior;
+    if(!this.browser){this.browser=await chromium.launch({headless:true,executablePath:this.executablePath});
+      this.browser.on("disconnected",()=>{this.browser=null;this.contexts.clear();});}
+    const key="site-"+adapterId.replace(/[^a-z0-9-]/g,"-");
+    const state=await this.store.read(key);
+    if(state&&state.ownerId!==this.device?.ownerId)throw new Error("PC_SESSION_OWNER_CHANGED");
+    const context=await this.browser.newContext({storageState:state?.storageState});
+    this.contexts.set(adapterId,context);
+    const page=await context.newPage();await page.goto(startUrl,{waitUntil:"domcontentloaded",timeout:30000});
+    return context;
+  }
+  private async persist(){
+    for(const [id,context]of this.contexts){
+      await this.store.write("site-"+id.replace(/[^a-z0-9-]/g,"-"),{ownerId:this.device?.ownerId,storageState:await context.storageState({indexedDB:true})});
+    }
+    if(this.loginContext)await this.store.write("site-"+this.loginContext.id.replace(/[^a-z0-9-]/g,"-"),{
+      ownerId:this.device?.ownerId,storageState:await this.loginContext.context.storageState({indexedDB:true})});
+  }
+  private async loginSurface(id:string,startUrl:string,context:BrowserContext){
+    this.loginBrowser=await chromium.launch({headless:false,executablePath:this.executablePath});
+    const login=await this.loginBrowser.newContext({storageState:await context.storageState({indexedDB:true})});
+    this.loginContext={id,context:login};
+    const page=await login.newPage();
+    return {page,resume:async()=>{
+      const state=await login.storageState({indexedDB:true});
+      await this.store.write("site-"+id.replace(/[^a-z0-9-]/g,"-"),{ownerId:this.device?.ownerId,storageState:state});
+      await context.close();this.contexts.delete(id);
+      await this.loginBrowser?.close();this.loginBrowser=null;this.loginContext=null;
+      // 로그인 직후에도 수집은 다시 화면 없는 브라우저에서 수행한다.
+      const resumed=await this.context(id,startUrl);return resumed.pages()[0];
+    }};
+  }
+  private async closeBrowsers(){
+    await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
+    await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
+  }
+  private async execute(job:Job){
+    const device=this.device!;let seq=0,state:"running"|"waiting_auth"="running";
+    let events=Promise.resolve();let lastAck=Date.now();
+    const controller=new AbortController();this.controller=controller;
+    const event=(next:typeof state)=>{
+      state=next;this.publish(next,next==="waiting_auth"?"채용 사이트 로그인 화면에서 로그인해 주세요. 완료되면 자동으로 이어갑니다.":"요청한 공고의 문항을 확인하고 있어요.");
+      events=events.then(async()=>{await this.client.event(device,job,++seq,next);lastAck=Date.now();});return events;
+    };
+    const heartbeat=setInterval(()=>{
+      if(Date.now()>Date.parse(job.expiresAt)||Date.now()-lastAck>50000){controller.abort();return;}
+      events=events.catch(()=>{}).then(async()=>{try{await this.client.event(device,job,++seq,state);lastAck=Date.now();await this.persist();}
+        catch(e:any){if(e.status===401||e.status===409)controller.abort();}});
+    },15000);
+    let page:Page|undefined;
+    try{
+      if(job.ownerId!==device.ownerId||!Number.isInteger(job.generation)||job.generation<1)throw new Error("PC_JOB_INVALID");
+      const adapter=questionAdapter(job.adapterId,job.applicationUrl);
+      const context=await this.context(adapter.id,adapter.startUrl);page=context.pages()[0]||await context.newPage();
+      if(new URL(page.url()).origin!==new URL(adapter.startUrl).origin)await page.goto(adapter.startUrl,{waitUntil:"domcontentloaded",timeout:30000});
+      const close=()=>{for(const p of this.contexts.get(adapter.id)?.pages()||[])void p.close().catch(()=>{});void this.loginBrowser?.close().catch(()=>{});};
+      controller.signal.addEventListener("abort",close,{once:true});
+      const result=await runQuestionTask(page,adapter,job,event,controller.signal,()=>this.loginSurface(adapter.id,adapter.startUrl,context));
+      await this.persist();
+      const body=JSON.stringify(result);
+      // 응답 유실 시 같은 바이트를 재전송한다. 재시작 후는 중앙 임대 만료에 따라 읽기만 재실행한다.
+      for(let attempt=0;;attempt++){
+        if(controller.signal.aborted)throw new Error("PC_JOB_CANCELLED");
+        try{await this.client.result(device,job,body);break;}
+        catch(e:any){if(e.status===401||e.status===409||e.status===422||attempt>=3)throw e;await new Promise(r=>setTimeout(r,2000));}
+      }
+      this.statusValue.lastJob="문항을 저장했습니다. 웹에서 결과를 확인해 주세요.";
+      this.publish("ready",this.statusValue.lastJob);
+    }catch(e:any){
+      if(!controller.signal.aborted){
+        const errorCode=["PC_SITE_UNSUPPORTED","PC_LOGIN_EXPIRED"].includes(e.message)?e.message:"PC_COLLECTION_FAILED";
+        await this.client.event(device,job,++seq,"failed",errorCode).catch(()=>{});
+      }
+      this.publish("ready",controller.signal.aborted?"요청이 취소되거나 실행 시간이 끝났어요.":"문항 확인을 마치지 못했어요. 웹에서 상태를 확인해 주세요.");
+    }finally{clearInterval(heartbeat);await events.catch(()=>{});await this.closeBrowsers();this.controller=null;}
+  }
+  async forget(){
+    this.controller?.abort();await this.closeBrowsers();
+    await this.store.clear();this.device=null;
+    this.statusValue={state:"disconnected",message:"이 PC의 연결 정보와 채용 사이트 로그인 정보를 지웠어요.",connectionCode:"",ownerId:"",lastJob:""};this.changed();
+  }
+  async stop(){
+    this.stopped=true;if(this.timer)clearTimeout(this.timer);
+    await this.persist().catch(()=>{});this.controller?.abort();await this.closeBrowsers();
+  }
+  async disconnect(){
+    // 원격 폐기가 확인된 뒤 로컬 정보도 제거한다. 오프라인에서 폐기 완료라고 표시하지 않는다.
+    if(this.device?.ownerId)await this.client.revoke(this.device);
+    this.stopped=true;if(this.timer)clearTimeout(this.timer);this.controller?.abort();
+    await this.closeBrowsers();
+    while(this.cycling)await new Promise(r=>setTimeout(r,100));
+    await this.forget();this.stopped=false;this.schedule(0);
+  }
+}
