@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 관리자 문의 조회·답변·상태 변경 (WF-ADM-09, ADR-0061). 답변과 상태 변경은 감사 로그에 남긴다. */
+/** 관리자 문의 조회·답변·상태 변경 (WF-ADM-09, ADR-0072). 답변과 상태 변경은 감사 로그에 남긴다. */
 @Service
 public class AdminInquiryService {
 

@@ -89,7 +89,7 @@ public class AuthService {
     return issueSession(member, browserLabel, now);
   }
 
-  /** 일반 로그인. 발급한 관리자 계정은 관리자 로그인으로만 들어온다 (ADR-0060). */
+  /** 일반 로그인. 발급한 관리자 계정은 관리자 로그인으로만 들어온다 (ADR-0071). */
   @Transactional(
       noRollbackFor = {
         AuthException.class

@@ -1,4 +1,4 @@
--- 관리자 계정 발급·첫 로그인 비밀번호 변경·감사 로그 (WF-ADM-01, ADR-0060)
+-- 관리자 계정 발급·첫 로그인 비밀번호 변경·감사 로그 (WF-ADM-01, ADR-0071)
 
 ALTER TABLE app_member
   MODIFY terms_agreed_at   DATETIME NULL COMMENT '이용약관 동의 시각 (UTC). USER는 가입 시 필수 동의. 발급한 ADMIN 계정은 NULL',

@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 문의 첨부 이미지 검사 (ADR-0061). 형식은 파일 앞부분(시그니처)으로 판별한다. 브라우저가 보낸 Content-Type이나 확장자는 바꿀 수
+ * 문의 첨부 이미지 검사 (ADR-0072). 형식은 파일 앞부분(시그니처)으로 판별한다. 브라우저가 보낸 Content-Type이나 확장자는 바꿀 수
  * 있어 믿지 않는다. 첫 문의·추가 질문·관리자 답변이 같은 규칙을 쓴다.
  */
 public final class InquiryImages {

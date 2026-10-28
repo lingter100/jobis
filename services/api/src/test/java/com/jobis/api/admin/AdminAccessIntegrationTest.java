@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 관리자 권한 검사·관리자 로그인·첫 로그인 비밀번호 변경·계정 발급·이용 중지·감사 로그 (WF-ADM-01, ADR-0060). */
+/** 관리자 권한 검사·관리자 로그인·첫 로그인 비밀번호 변경·계정 발급·이용 중지·감사 로그 (WF-ADM-01, ADR-0071). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class AdminAccessIntegrationTest {

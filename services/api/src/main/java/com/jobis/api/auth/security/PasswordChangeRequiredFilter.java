@@ -16,7 +16,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 발급한 초기 비밀번호를 바꾸기 전에는 비밀번호 변경에 필요한 요청만 허용한다 (ADR-0060). 화면에서 막는 것과 별개로 서버에서 막아 초기
+ * 발급한 초기 비밀번호를 바꾸기 전에는 비밀번호 변경에 필요한 요청만 허용한다 (ADR-0071). 화면에서 막는 것과 별개로 서버에서 막아 초기
  * 비밀번호만으로 관리 기능을 쓰지 못하게 한다.
  */
 public class PasswordChangeRequiredFilter extends OncePerRequestFilter {

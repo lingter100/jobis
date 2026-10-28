@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
-/** 회원 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 {@link InquiryMessage}에 둔다 (ADR-0061). */
+/** 회원 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 {@link InquiryMessage}에 둔다 (ADR-0072). */
 @Entity
 @Table(
     name = "inquiry",
@@ -123,7 +123,7 @@ public class Inquiry {
     updatedAt = now;
   }
 
-  /** 종료. 이 시각부터 보관 기간을 센다 (ADR-0061). */
+  /** 종료. 이 시각부터 보관 기간을 센다 (ADR-0072). */
   public void close(String reason, Instant now) {
     status = InquiryStatus.CLOSED;
     closedAt = now;

@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
-/** 문의 접수·접수번호·재전송 방지·첨부 검증·추가 질문 대화·본인 조회 (WF-SUP-02~04, WF-JOB-09, ADR-0061). */
+/** 문의 접수·접수번호·재전송 방지·첨부 검증·추가 질문 대화·본인 조회 (WF-SUP-02~04, WF-JOB-09, ADR-0072). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class InquiryIntegrationTest {

@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 관리자 전용 로그인과 비밀번호 변경. 세션 쿠키·CSRF·잠금 규칙은 일반 로그인과 같다 (ADR-0060). */
+/** 관리자 전용 로그인과 비밀번호 변경. 세션 쿠키·CSRF·잠금 규칙은 일반 로그인과 같다 (ADR-0071). */
 @RestController
 @RequestMapping("/api/v1/admin/auth")
 public class AdminAuthController {

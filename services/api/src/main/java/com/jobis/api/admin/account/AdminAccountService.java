@@ -23,7 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 관리자 계정 발급·이용 중지와 첫 관리자 생성 (WF-ADM-01, ADR-0060). */
+/** 관리자 계정 발급·이용 중지와 첫 관리자 생성 (WF-ADM-01, ADR-0071). */
 @Service
 public class AdminAccountService {
 

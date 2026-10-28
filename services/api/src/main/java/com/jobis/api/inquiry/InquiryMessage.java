@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
-/** 첫 질문 뒤의 대화 글(사용자 추가 질문·관리자 답변). 수정·삭제하지 않고 문의와 함께 지운다 (ADR-0061). */
+/** 첫 질문 뒤의 대화 글(사용자 추가 질문·관리자 답변). 수정·삭제하지 않고 문의와 함께 지운다 (ADR-0072). */
 @Entity
 @Table(
     name = "inquiry_message",

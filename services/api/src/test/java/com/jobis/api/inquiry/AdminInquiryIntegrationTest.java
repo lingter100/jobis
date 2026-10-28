@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
-/** 관리자 문의 목록·답변·상태 변경·감사 로그와 자동 종료·보관 기간 삭제 (WF-ADM-09, ADR-0061). */
+/** 관리자 문의 목록·답변·상태 변경·감사 로그와 자동 종료·보관 기간 삭제 (WF-ADM-09, ADR-0072). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class AdminInquiryIntegrationTest {
