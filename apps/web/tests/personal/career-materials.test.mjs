@@ -300,6 +300,55 @@ test("여러 카드가 동시에 보여도 썸네일은 한 번에 하나씩 읽
   assert.deepEqual(order, [1, 2, 3, 4]);
 });
 
+test("증명서 5종은 기관과 발급일을 유지하고 자격번호·만료일 등 숨겨진 값은 보내지 않는다", () => {
+  const { normalizeMaterialInput, materialInputError } = load(validationSource);
+  for (const category of ["TRANSCRIPT", "GRADUATION", "MILITARY", "EDUCATION", "OTHER"]) {
+    const normalized = normalizeMaterialInput({
+      ...input,
+      category,
+      expiresOn: "2020-01-01",
+      credentialNumber: "초안",
+      linkUrl: "javascript:alert(1)",
+      isPrimary: true,
+    });
+    assert.equal(materialInputError(normalized), null);
+    assert.equal(normalized.issuer, input.issuer);
+    assert.equal(normalized.occurredOn, input.occurredOn);
+    for (const field of ["expiresOn", "credentialNumber", "linkUrl"])
+      assert.equal(normalized[field], null);
+    assert.equal(normalized.isPrimary, false);
+  }
+});
+
+test("영구 삭제는 자료 ID·revision·세션·CSRF를 보내며 실패를 숨기지 않는다", async () => {
+  const calls = [];
+  const { materialApi } = load(apiSource, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      return url.endsWith("/auth/csrf") ? csrf : { ok: true, status: 204 };
+    },
+  });
+  await materialApi.purge("id /x", 7, new AbortController().signal);
+  assert.match(calls[1].url, /id%20%2Fx\/permanent\?revision=7$/);
+  assert.equal(calls[1].options.method, "DELETE");
+  assert.equal(calls[1].options.credentials, "include");
+  assert.equal(calls[1].options.headers["X-CSRF"], "csrf");
+  const failing = load(apiSource, {
+    fetch: async (url) =>
+      url.endsWith("/auth/csrf")
+        ? csrf
+        : {
+            ok: false,
+            status: 409,
+            json: async () => ({ code: "MATERIAL_IN_USE", message: "참조 중" }),
+          },
+  });
+  await assert.rejects(
+    failing.materialApi.purge("item", 1, new AbortController().signal),
+    (error) => error.code === "MATERIAL_IN_USE",
+  );
+});
+
 test("계정 전환 시 대기 썸네일을 제거하고 늦게 완료한 이전 파일도 버린다", async () => {
   const { createThumbnailQueue } = load(queueSource);
   const enqueue = createThumbnailQueue();

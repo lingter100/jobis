@@ -1,3 +1,4 @@
 browser/
 state/
 .test-build/
+.web-preview/

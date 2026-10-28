@@ -150,6 +150,17 @@ def test_category_ignores_english_substrings():
     assert jp.category_of("백엔드 개발자", {}) == "IT·인터넷"
 
 
+def test_category_prefers_last_clue_in_title():
+    # 직무명은 실제 직무가 끝에 온다: 앞쪽 소속·도메인 단어보다 뒤쪽 직무 단서를 고른다 (EXP-0041)
+    assert jp.category_of("세종 네이버 데이터센터 미화 직원 채용", {}) == "전문·특수직"
+    assert jp.category_of("정보보안 IT 솔루션 공공 영업 담당", {}) == "영업·고객상담"
+    assert jp.category_of("NH통합 IT센터 구내식당 조리보조원", {}) == "전문·특수직"
+    assert jp.category_of("임베디드 펌웨어 개발자", {}) == "IT·인터넷"      # 같은 끝이면 뒤쪽 단서(개발자)
+    # 직무명에 단서가 없을 때만 원문 분류 칸을 본다
+    assert jp.category_of("신입사원 모집", {"industry": "물류"}) == "무역·유통"
+    assert jp.category_of("신입사원 모집", {}) == jp.DEFAULT_CATEGORY
+
+
 def test_bundle_positions_of_same_company_and_period():
     a = jp.to_job_posting(_row(source="group:hanwha", source_id="1", org="한화오션", provider="한화",
                                title="[한화오션] 2026년 하반기 경력사원 채용 (설계)"))
@@ -388,3 +399,11 @@ def test_list_cache_serves_stale_then_refreshes(tmp_path, monkeypatch):
             break
         time.sleep(0.1)
     assert len(main._cache_entry(dcon)["items"]) == 2
+
+
+def test_category_guessed_flag_and_sentence_fallback():
+    # 단서가 없어 기본값으로 둔 직무만 표시한다 (맞춤 추천이 요건 문장으로 다시 정한다, EXP-0042)
+    assert jp.category_match("신입사원 모집", {}) == (jp.DEFAULT_CATEGORY, False)
+    assert jp.category_match("백엔드 개발자", {}) == ("IT·인터넷", True)
+    assert jp.category_from_sentences(["간호사 면허 소지자", "병동 근무 경험", "Excel 가능자"]) == "전문·특수직"
+    assert jp.category_from_sentences(["성실한 분"]) is None
