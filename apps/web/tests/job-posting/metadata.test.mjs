@@ -67,3 +67,13 @@ test("중간 수집 주소만 같은 직무의 검증된 실제 지원처로 보
   const [invalid] = api.applyPostingMetadata([posting],[{id:"demoday-1",applyUrl:"https://www.wanted.co.kr.evil.test/wd/10"}]);
   assert.equal(invalid.applyUrl,posting.applyUrl);
 });
+
+
+test("기업 접수 주소와 마감 확인은 해당 직무에만 반영한다", () => {
+  const posting={id:"group:kakao-S-4689",applyUrl:"https://www.work24.go.kr/a",positions:[{id:"work24-577977-1",applyUrl:"https://www.work24.go.kr/b"}]};
+  const [result]=api.applyPostingMetadata([posting],[{id:posting.id,applyUrl:"https://recruit.kakaohealthcare.com/job_posting/RjZsI1Qo",positions:[{id:"work24-577977-1",applyUrl:"https://recruit.kakaohealthcare.com/job_posting/e9Q82rF9",applicationClosed:true}]}]);
+  assert.equal(result.applyUrl,"https://recruit.kakaohealthcare.com/job_posting/RjZsI1Qo");
+  assert.equal(result.positions[0].applicationClosed,true);
+  const [bad]=api.applyPostingMetadata([posting],[{id:posting.id,applyUrl:"https://recruit.kakaohealthcare.com.evil.test/job_posting/RjZsI1Qo"}]);
+  assert.equal(bad.applyUrl,posting.applyUrl);
+});

@@ -38,6 +38,7 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                 </span>
                 <span className="flex-1 text-[15px] text-[#333]">
                   {position.name}
+                  {position.applicationClosed && <span className="ml-2 text-xs text-red-600">접수 마감 확인</span>}
                   {position.endAt && position.endAt !== posting.endAt && (
                     <span className="ml-2 text-xs text-[#999]">
                       {position.isRolling ? "수시" : `~${formatShortDate(position.endAt)}`}
@@ -51,14 +52,15 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                     rel="noreferrer"
                     className="text-sm text-[#777] underline underline-offset-2"
                   >
-                    직무 공고
+                    {position.applicationClosed ? "마감 공고 확인" : "직무 공고"}
                   </a>
                 )}
                 <button
                   type="button"
+                  disabled={position.applicationClosed}
                   aria-expanded={isOpen}
                   onClick={() => setOpenId(isOpen ? null : position.id)}
-                  className="flex h-9 items-center gap-1 rounded-md border border-primary/30 bg-accent px-3 text-sm text-primary"
+                  className="flex h-9 items-center gap-1 rounded-md border border-primary/30 bg-accent px-3 text-sm text-primary disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   자소서 문항 보기
                   <ChevronDown aria-hidden className={cn("size-4", isOpen && "rotate-180")} />
