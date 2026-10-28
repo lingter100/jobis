@@ -51,6 +51,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--score", action="store_true")
+    ap.add_argument("--as-of", type=date.fromisoformat, default=date.today(),
+                    help="진행 중 공고 기준일. 다른 날 다시 채점할 때 처음 실행한 날로 고정한다 (EXP-0038)")
     ap.add_argument("--personas", type=Path, default=HERE / "personas.json", help="EXP-0037: 학습용 가상 구직자 파일")
     ap.add_argument("--candidates", type=int, help="EXP-0036: 추천(B) 상위 N개를 LLM 재순위 입력으로 쓴다")
     ap.add_argument("--rerank", type=Path, nargs="*", default=[],
@@ -58,7 +60,7 @@ def main():
     a = ap.parse_args()
     personas = json.loads(a.personas.read_text(encoding="utf-8"))
     con = details.connect()
-    items = list_job_postings(con, since=date.today())
+    items = list_job_postings(con, since=a.as_of)
     t0 = time.time()
     index = semantic.Index(con, items)
     t1 = time.time()
