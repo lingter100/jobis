@@ -46,7 +46,51 @@ python -m playwright show-trace /private/run/trace.zip
 JSON inspection은 파일 해시와 사건 수만 보여주며, 추출된 원본 자체를 비식별화하지 않는다.
 Trace는 브라우저 API/DOM/네트워크 기록이다. 모델의 입력·판단·수정 사유나 업무 정답은 자동으로 포함되지 않는다.
 실제 데이터로 학습하려면 자료 이용 범위, 행동-관찰 대응, 결과 검증, 민감 정보 제거를 별도로 해결해야 한다.
-Codex 생성 기록의 외부 모델 학습 이용은 확인되지 않았으며 이 도구는 학습 JSONL을 만들지 않는다.
+진단 도구 자체는 학습 JSONL을 만들지 않는다. 2026-10-28 사용자 후속 결정에 따른
+검수본 변환은 아래 별도 도구와 ADR-0068을 따른다. 원본 manifest의 `training_use=not_approved`는
+검수되지 않은 민감 원본에 대한 상태이며 변환 성공으로 원본 전체를 사용 가능 처리하지 않는다.
+
+## 검수한 시연의 JSONL 변환
+
+```bash
+python -m modeling.question_navigation.demonstration_dataset --inputs /private/inputs.json --splits /private/splits.json --out /private/dataset-new
+```
+
+`inputs.json`은 `episode`, `review`, `trace`의 로컬 파일 경로를 가진 객체 배열이다.
+`splits.json`은 `{"greeting":"dev","synthetic-form":"train"}`처럼 플랫폼 계열과 분할의 대응이다.
+한 플랫폼 계열 전체를 한 분할로 고정하며 같은 공고 그룹·Trace를 여러 분할로 복제하지 않는다.
+출력은 train/dev/test.jsonl과 report.json이다. 기존 출력 폴더를 덮어쓰지 않는다.
+실패 사례가 있으면 CLI는 종료 코드 2를 반환하고 입력 인덱스·고정 사유를 남긴다.
+ZIP을 해제한 민감 파일은 출력 묶음에 포함되지 않으며 원본 ZIP은 입력 위치에 유지된다.
+
+episode의 `schema_version`은 `application-demonstration.v1`이다.
+필수 메타데이터는 episode_id, site_family, group_id, environment(live/synthetic), teacher,
+trace_sha256, steps이다. 이름·회사 URL 대신 비개인 식별자를 사용한다.
+steps의 항목은 다음 필드를 가진다.
+
+| 필드 | 내용 |
+| --- | --- |
+| id / call_id | 단계 ID / 실제 Trace before·after의 callId |
+| observation.text | 개인 값과 사후 결과를 제외한 행동 전 문항·안내 |
+| observation.elements | id, role, label, selector_sha256; 해시는 `contract.digest(selector)` |
+| observation.reference_keys | 실제 값 대신 사용할 `answers.q1`, `profile.full_name` 등의 참조 |
+| action | extract(result), fill(element_id/value_ref), click(element_id), save_draft(element_id) |
+| verification | status=verified 및 아래 실제 재조회 callId |
+
+fill은 `read_call_id`의 inputValue가 실제 fill 값과 같은지 확인한다.
+save_draft는 `reload_call_id`, `fields=[{fill_call_id,read_call_id}]`를 요구한다.
+일반 click은 동작 후 본문 읽기의 read_call_id를 요구하며 의미상 올바른 이동 여부는 검수자가 확인한다.
+extract는 해당 callId의 본문 읽기와 기존 문항 계약의 인용을 대조한다. max_length·필수 여부·전체 누락 없음은
+Trace 대조만으로 판정하지 않는다. select/첨부/최종 제출은 지원하지 않는다.
+
+review는 `episode_sha256=contract.digest(episode)`, reviewer_kind(agent/human)와
+personal_data_removed, observation_precedes_action, task_scope_checked, source_checked의 확인값 true를 가진다.
+이 값들은 검수 결과를 기입하는 것이며 파일을 생성했다는 이유로 자동 true 처리하면 안 된다.
+내용이 바뀌면 해시가 달라져 재검수가 필요하다. 합성 예시는 tests/test_demonstration_dataset.py에 있다.
+
+내보낸 messages는 관찰 → 행동 JSON의 지도학습 후보이며 teacher의 내부 추론을 포함하지 않는다.
+원본 개인 입력값은 참조로 치환하므로 런타임에서 중앙 승인 자료에 연결하는 실행기가 별도로 필요하다.
+실제 사이트 성공률·분기 누락·독립 시험·개인정보 검수까지 자동 보장하는 학습기는 아니다.
 
 ## 일반 Chrome 시험 연결 (설치 승인 대기)
 
