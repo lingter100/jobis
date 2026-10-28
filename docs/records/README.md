@@ -28,6 +28,7 @@
 | [TS-0018](troubleshooting/0018-public-preview-cache-update.md) | 로컬 공고 미리보기 재실행 시 갱신 누락 | ai | 완료 (로컬) |
 | [TS-0019](troubleshooting/0019-posting-source-identity.md) | 중복 병합 공고의 대표 출처와 직무 ID 불일치 | ai | 완료 (로컬) |
 | [TS-0020](troubleshooting/0020-benow-logo-initial-display.md) | 비나우 로고 초기 표시 자료 누락 | web | 해결 |
+| [TS-0021](troubleshooting/0021-employer-brand-logo-source.md) | 공식 로고 출처 누락과 포트폴리오 이미지 오인 방지 | ai | 해결·일부 보류 |
 
 ## 실험
 
