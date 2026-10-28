@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 계정 조회·닉네임 변경과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 계정 조회·수정·이메일 인증·비밀번호 변경·탈퇴와 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -140,7 +140,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 ```
 
 - `LOCAL`은 비밀번호 자격증명이 있을 때, `GOOGLE`은 Google `sub` 연결이 있을 때만 포함한다.
-- `emailVerified`는 검증된 Google 연결 이메일과 Jobis 로그인 이메일이 같은 경우에만 `true`다. 자체 가입 이메일의 소유 확인은 아직 구현하지 않았으므로 `false`다.
+- `emailVerified`는 자체 이메일 인증을 완료했거나 검증된 Google 연결 이메일과 Jobis 로그인 이메일이 같을 때 `true`다.
 - Google 연결 이메일이 다르더라도 계정 연결이나 Jobis 로그인 이메일을 자동 변경하지 않는다.
 
 ### `PATCH /account`
@@ -156,7 +156,72 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 - 닉네임은 앞뒤 공백을 제거한 2~30자이며 대소문자 구분 없이 중복될 수 없다.
 - 성공은 `GET /account`와 같은 최신 계정 응답이다.
 - 중복은 `409 NICKNAME_ALREADY_EXISTS`, 길이 오류는 `400 INVALID_NICKNAME`이다.
-- 이메일 변경, 자체 이메일 인증, 비밀번호 변경, 탈퇴 처리는 이 API의 범위가 아니다.
+- 이메일 변경은 이 API의 범위가 아니다.
+
+### `POST /account/email-verification`
+
+유효한 세션과 CSRF 토큰이 필요하다. 현재 계정 이메일로 소유 확인 메일을 발송하고 `202 Accepted`를 반환한다. 응답에 원문 토큰을 포함하지 않는다.
+
+- 링크 기본 만료는 30분이며 한 번만 사용할 수 있다.
+- 회원별 재요청 간격은 1분, 시간당 최대 5회다.
+- 이미 인증한 이메일은 `409 EMAIL_ALREADY_VERIFIED`다.
+- SMTP가 비활성화됐거나 발송에 실패하면 `503 EMAIL_DELIVERY_UNAVAILABLE`다.
+
+### `POST /account/email-verification/confirm`
+
+세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 메일 링크 화면이 아래 요청을 보내며 성공은 `204 No Content`다. 보안 메일 스캐너가 링크 조회만으로 토큰을 소비하지 않도록 사용자가 화면의 확인 버튼을 눌러야 한다.
+
+```json
+{
+  "token": "메일 링크에만 포함된 원문 일회 토큰"
+}
+```
+
+토큰 원문은 저장하지 않고 SHA-256 해시로 조회한다. 사용·만료·변조 토큰, 이메일 스냅샷과 현재 이메일이 다른 경우는 `400 INVALID_OR_EXPIRED_VERIFICATION_TOKEN`이다.
+
+### `POST /account/password`
+
+자체 비밀번호 계정 전용이다. 유효한 세션과 CSRF 토큰이 필요하다.
+
+```json
+{
+  "currentPassword": "현재 비밀번호",
+  "newPassword": "새 비밀번호"
+}
+```
+
+- 현재 비밀번호를 기존 로그인 잠금 정책으로 재확인한다.
+- 새 비밀번호는 가입과 같은 정책을 적용하고 현재 비밀번호와 달라야 한다.
+- 성공은 `204 No Content`이며 현재 브라우저를 포함한 모든 Jobis 세션을 폐기하고 세션 쿠키를 만료시킨다.
+- 비밀번호 자격증명이 없는 계정은 `400 PASSWORD_CHANGE_UNAVAILABLE`다. Google 전용 계정의 비밀번호 추가는 별도 범위다.
+
+### `POST /account/withdrawal`
+
+유효한 세션과 CSRF 토큰이 필요하다. `confirmation`은 정확히 `회원 탈퇴`여야 한다.
+
+자체 비밀번호 자격증명이 있는 계정:
+
+```json
+{
+  "confirmation": "회원 탈퇴",
+  "password": "현재 비밀번호"
+}
+```
+
+Google 전용 계정:
+
+```json
+{
+  "confirmation": "회원 탈퇴",
+  "googleCredential": "새로 발급받은 Google ID 토큰"
+}
+```
+
+- 자체 계정은 현재 비밀번호, Google 전용 계정은 현재 회원에 연결된 것과 동일한 Google `sub`를 다시 확인한다.
+- 성공은 `204 No Content`이며 모든 인증 수단·세션과 중앙 개인 자료를 삭제하고 계정을 `WITHDRAWN` tombstone으로 비식별화한다.
+- 즐겨찾기·알림·좋아요·투표·차단 관계는 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
+- 암호화 파일은 즉시 삭제를 시도하고 실패 항목은 `account_file_deletion` 대기열에서 재시도한다.
+- 아직 별도 저장소가 구현되지 않은 실행기 사이트 세션의 물리 삭제까지 완료했다는 의미는 아니다.
 
 ## 커뮤니티 API
 

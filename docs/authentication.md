@@ -1,107 +1,84 @@
-# 회원가입·로그인 구현
+# 회원가입·로그인·계정 보안 구현
 
-- 구현일: 2026-10-21
-- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md)
+- 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28
+- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0067](adr/0067-account-security-and-withdrawal.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
 
 ## 구현 범위
 
-웹의 `/auth`에서 이메일·비밀번호와 Google OIDC 회원가입·로그인을 제공한다. 최상위 `AuthProvider`가 페이지 진입 시 현재 세션을 조회하고 PC 헤더와 모바일 메뉴를 실제 로그인 상태에 맞춰 전환한다. 자체 회원가입은 계정과 BCrypt 자격증명을 만들고, Google 회원가입은 ID 토큰 검증·필수 동의 후 외부 식별자를 만든다. 두 방식 모두 같은 Jobis 세션을 발급한다. 로그아웃은 현재 세션을 DB에서 폐기하고 쿠키를 만료시킨다.
+웹의 `/auth`는 자체 이메일·비밀번호와 Google OIDC 가입·로그인을 제공한다. 두 방식은 동일한 Jobis 세션을 발급하며, 로그아웃은 현재 세션을 DB에서 폐기하고 쿠키를 만료시킨다. Google 계정은 검증된 `sub`로 식별하고 같은 이메일만으로 자체 계정과 자동 병합하지 않는다.
 
-`/account`는 인증된 회원 ID로 계정 API를 조회해 이메일·닉네임·이메일 인증 근거·로그인 방식을 표시하고 닉네임 변경만 저장한다. 클라이언트가 보낸 회원 ID는 사용하지 않는다. 자체 비밀번호 자격증명과 Google 외부 식별자의 실제 존재 여부로 로그인 방식을 계산하며, 검증된 Google 이메일이 Jobis 로그인 이메일과 같은 경우에만 현재 이메일을 인증된 것으로 표시한다. 자체 이메일 인증·비밀번호 변경·탈퇴 처리는 각각의 후속 기능으로 남기고 진입 화면에서 완료된 기능처럼 표시하지 않는다.
+`/account`는 인증된 세션의 회원 ID로 이메일·닉네임·이메일 인증 상태·로그인 방식을 조회하고 닉네임을 변경한다. 자체 가입 회원은 인증 메일 요청과 일회 링크 확인으로 현재 이메일을 인증한다. Google 로그인·연결 때 검증 이메일이 Jobis 이메일과 같으면 인증 상태도 기록한다.
 
-API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성했다. 웹은 Next.js 정적 export를 유지하며 Server Actions나 Route Handler 없이 브라우저에서 `services/api`를 호출한다.
+자체 비밀번호 계정은 현재 비밀번호를 다시 확인한 뒤 새 비밀번호로 변경한다. 변경 성공 시 현재 브라우저를 포함한 모든 Jobis 세션을 폐기한다. 탈퇴는 확인 문구와 현재 비밀번호 또는 연결된 Google 계정의 새 ID 토큰 재인증을 요구한다.
 
-```mermaid
-sequenceDiagram
-    participant W as 정적 웹
-    participant A as Spring API
-    participant D as MySQL
-    W->>A: GET /auth/csrf
-    A-->>W: CSRF token
-    W->>A: POST /auth/signup 또는 /auth/login
-    A->>D: 회원·BCrypt 해시 확인
-    A->>D: 세션 토큰 SHA-256 저장
-    A-->>W: HttpOnly 세션 쿠키 + 회원 정보
-    W->>A: GET /auth/me (쿠키 자동 전송)
-    A->>D: 유효 세션·회원 상태 조회
-    A-->>W: 현재 회원
-```
-
-Google 흐름은 Google Identity Services가 반환한 ID 토큰을 웹이 CSRF 보호된 `POST /auth/google`로 전달하고, API가 Google 공개 키로 서명과 만료·발급자·대상 client ID·검증 이메일을 확인한다. 연결된 `sub`이면 기존 회원으로 세션을 발급한다. 신규 가입은 닉네임과 필수 동의를 요구하며, 같은 이메일의 자체 계정과는 자동 병합하지 않는다. 기존 회원은 자체 로그인 후 현재 비밀번호를 다시 확인하고 `POST /auth/google/link`로 명시적으로 연결한다.
+API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성한다. 웹은 Next.js 정적 export를 유지하며 브라우저에서 `services/api`를 호출한다.
 
 ## 저장 구조
 
 | 테이블 | 저장 내용 | 저장하지 않는 내용 |
 | --- | --- | --- |
-| `app_member` | 정규화 이메일, 닉네임, 역할, 상태, 필수 동의 시각 | 비밀번호, 채용 사이트 쿠키 |
+| `app_member` | 정규화 이메일, 닉네임, 역할, 상태, 동의 시각, 이메일 인증 시각 | 비밀번호, 채용 사이트 쿠키 |
 | `member_credential` | BCrypt 해시, 실패 횟수, 잠금 만료, 비밀번호 변경 시각 | 비밀번호 원문·복호화 키 |
-| `member_oauth_identity` | 제공자, Google `sub`, 최근 검증 이메일, 연결·최근 로그인 시각 | Google access token·client secret·비밀번호 |
+| `member_oauth_identity` | 제공자, Google `sub`, 최근 검증 이메일, 연결·최근 로그인 시각 | Google access token·client secret |
 | `member_session` | 세션 토큰 SHA-256, 브라우저 표시값, 만료·폐기 시각 | 세션 토큰 원문 |
+| `member_email_verification` | 회원·이메일 스냅샷, 일회 토큰 SHA-256, 만료·사용 시각 | 일회 토큰 원문 |
+| `account_file_deletion` | 탈퇴 회원의 파일 저장 키, 삭제 시도 횟수·완료 시각 | 파일 원문 |
 
-회원 테이블명은 지원 범위에 포함된 MySQL 8.0.17~8.0.18에서 `MEMBER`가 예약어였던 점을 고려해 `app_member`로 정의했다.
-
-이메일과 닉네임은 DB 고유 제약으로 동시 가입 중복도 막는다. 자격증명을 회원과 1:1로 분리해 일반 회원 조회에서 비밀번호 해시를 다루지 않도록 했다. 로그인 세션은 회원과 1:N이라 여러 브라우저 로그인을 독립적으로 폐기할 수 있다.
+회원 테이블 이름은 MySQL 일부 버전의 `MEMBER` 예약어 가능성을 고려해 `app_member`로 정의했다. 이메일과 닉네임은 DB 고유 제약으로 동시 가입 중복도 막는다.
 
 ## 보안 방법
 
-- 비밀번호는 BCrypt cost 12로 해시한다. 영문·숫자·특수문자를 포함한 8~64자, 공백 없음, BCrypt 입력 한계를 고려해 UTF-8 72바이트 이하를 요구한다.
-- 없는 이메일에도 더미 BCrypt 검증을 수행하고 잘못된 이메일·비밀번호에 같은 오류를 반환한다.
-- 한 계정에서 연속 5회 실패하면 15분 잠근다. 성공 시 실패 횟수와 잠금을 초기화한다.
-- 세션 토큰은 `SecureRandom`으로 256비트를 생성한다. 쿠키는 HttpOnly·SameSite이고 운영 HTTPS에서는 Secure를 켠다.
-- 서버 DB에는 세션 원문 대신 SHA-256 해시만 보관한다. 만료·폐기·정지·탈퇴 상태를 요청마다 확인한다.
-- 브라우저 상태 변경 요청은 쿠키 기반 CSRF 토큰과 요청 헤더가 일치해야 한다.
-- CORS는 설정한 웹 origin만 자격증명 포함 요청을 허용한다.
-- Google ID 토큰의 서명·만료·발급자·대상 client ID·`sub`·`email_verified`를 서버에서 확인한다. 외부 계정 식별에는 이메일이 아니라 `sub`를 사용한다.
-- 같은 이메일만으로 자체 계정과 Google 계정을 자동 병합하지 않는다. 기존 Jobis 세션과 Google 본인 확인을 모두 통과한 명시적 연결만 허용한다.
+- 비밀번호는 BCrypt cost 12로 해시한다. 영문·숫자·특수문자를 포함한 8~64자, 공백 없음, UTF-8 72바이트 이하를 요구한다.
+- 없는 이메일에도 더미 BCrypt 검증을 수행하고 잘못된 이메일·비밀번호에 같은 오류를 반환한다. 연속 5회 실패하면 15분 잠근다.
+- 세션은 256비트 불투명 토큰이며 DB에는 SHA-256 해시만 저장한다. 상태 변경 요청에는 쿠키 기반 CSRF 검증을 적용한다.
+- 이메일 인증 토큰은 메일에만 원문을 보내고 DB에는 SHA-256 해시만 저장한다. 기본 만료는 30분, 재요청 간격은 1분, 회원별 시간당 요청은 5회다. 확인 링크는 메일 보안 스캐너가 자동 소비하지 않도록 화면에서 사용자가 확인 버튼을 눌러야 완료된다.
+- SMTP가 비활성화됐거나 발송 설정·전송이 실패하면 `503 EMAIL_DELIVERY_UNAVAILABLE`로 실패하며 인증 요청을 성공으로 표시하지 않는다.
+- 비밀번호 변경은 현재 비밀번호 재인증 후 수행하며 성공 즉시 모든 Jobis 세션을 폐기한다.
+- Google 전용 계정 탈퇴는 새 Google ID 토큰의 `sub`가 현재 회원에 연결된 `sub`와 같은지 확인한다.
+- 탈퇴 시 인증·세션·개인 이력·첨부 메타데이터·관심 정보·PC 작업을 삭제하고 회원 이메일·닉네임을 식별 불가능한 tombstone으로 바꾼다. 커뮤니티 글·댓글과 신고는 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
+- 탈퇴 파일은 DB 트랜잭션에서 먼저 접근 불가능하게 만들고 삭제 대기열에 기록한다. 실제 암호문 삭제가 실패하면 스케줄 작업이 재시도한다.
 
-Jobis 세션은 자동 지원 대상 사이트의 로그인 세션과 완전히 별개다. Jobis 비밀번호와 세션을 채용 사이트 실행기나 AI 서비스에 전달하지 않는다.
+Jobis 세션은 자동 지원 대상 사이트의 로그인 세션과 별개다. Jobis 비밀번호와 세션을 실행기나 AI 서비스에 전달하지 않는다. 이번 탈퇴 API는 중앙 Jobis 데이터와 등록된 PC 작업을 정리하며, 아직 구현되지 않은 실행기 사이트 세션 저장소의 물리 삭제를 완료했다고 간주하지 않는다.
 
 ## 설정과 실행
 
-루트 `.env.example`의 MySQL·인증 항목을 개발 환경에 맞게 설정한다. Google Cloud Console에서 웹 애플리케이션 OAuth client ID를 만들고 승인된 JavaScript origin에 실제 웹 origin을 등록한다. 로컬 시험에는 `http://localhost`와 `http://localhost:3000`을 등록한다. 브라우저 콜백으로 ID 토큰을 받으므로 승인된 리디렉션 URI와 client secret은 사용하지 않는다. API의 `GOOGLE_OAUTH_CLIENT_ID`와 웹의 `NEXT_PUBLIC_GOOGLE_CLIENT_ID`에는 같은 값을 넣는다. 웹의 공개 설정은 정적 빌드 때 번들에 고정되므로 값을 바꾼 뒤 웹 개발 서버를 다시 시작하고, 배포 시에도 대상 환경 값으로 새로 빌드해야 한다.
+루트 `.env.example`의 MySQL·인증 항목을 개발 환경에 맞게 설정한다. 실제 이메일 인증을 사용하려면 `EMAIL_VERIFICATION_ENABLED=true`, 발신 주소와 SMTP host·port·계정·TLS 값을 서버 환경에만 둔다. 비밀값은 웹 빌드 변수나 Git에 넣지 않는다.
+
+Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`와 `NEXT_PUBLIC_GOOGLE_CLIENT_ID`에 동일하게 설정한다. `NEXT_PUBLIC_*` 값은 정적 빌드에 고정되므로 변경 뒤 웹을 다시 빌드한다.
 
 ```powershell
-# MySQL 준비 후 API
 cd services/api
 mvn spring-boot:run
 
-# 별도 터미널에서 웹
 cd apps/web
 npm.cmd run dev
 ```
-
-로컬 기본값은 웹 `http://localhost:3000`, API `http://localhost:8080`이다. 운영은 반드시 HTTPS를 적용하고 `AUTH_COOKIE_SECURE=true`, 정확한 `AUTH_ALLOWED_ORIGINS`, 운영 API 주소로 교체한다.
 
 ## 구현 파일
 
 | 영역 | 주요 파일 |
 | --- | --- |
 | API 보안·인증 | `services/api/src/main/java/com/jobis/api/auth/` |
-| Flyway 스키마 | `services/api/src/main/resources/db/migration/V1__create_auth_tables.sql`, `V2__create_experience_tables.sql`, `V3__create_oauth_identity.sql` |
-| API 설정 | `services/api/src/main/resources/application.yml` |
-| API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AuthIntegrationTest.java` |
-| 웹 API·상태 | `apps/web/src/features/auth/api.ts`, `components/AuthProvider.tsx` |
-| 웹 화면 | `apps/web/src/features/auth/components/AuthForm.tsx`, `apps/web/src/app/(site)/auth/page.tsx` |
+| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V13__create_account_security.sql` |
+| API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AccountIntegrationTest.java`, `AuthIntegrationTest.java` |
+| 웹 계정 화면 | `apps/web/src/features/account/`, `apps/web/src/app/(site)/account/` |
 
 ## 검증한 내용
 
-- API 통합 테스트: 자체 가입, BCrypt 저장, 세션 조회, 중복 이메일 거부, 로그인 실패/성공, 로그아웃, 잠금, CSRF·CORS와 Google 신규 가입, 필수 동의, 이메일 자동 병합 금지, 명시적 연결, Google 재로그인.
-- 웹: ESLint, TypeScript와 정적 export 빌드, `/auth` 정적 경로 생성.
-- DB 문서: 중앙 DDL·ERD 구조 검사와 SQLite 회귀 테스트 12개. 현재 개발 PC에는 Docker/MySQL 실행 환경이 없어 실제 MySQL에 Flyway를 적용하는 검증은 수행하지 않았다.
+- H2 통합 테스트로 자체 가입·로그인·세션·잠금·Google 가입·연결과 이메일 일회 인증, 비밀번호 변경 후 전 세션 폐기, 자체·Google 전용 계정 탈퇴를 확인한다.
+- 웹 개인 기능 테스트로 API 경로·CSRF 헤더·비밀번호 폼·탈퇴 재인증·이메일 확인 화면을 확인한다.
+- 현재 개발 PC에는 Docker/MySQL 실행 명령이 없어 Flyway V13의 실제 MySQL 적용은 아직 검증하지 않았다.
+- 실제 SMTP 계정과 외부 수신함을 사용한 전송·도착 검증은 서버 환경 설정 후 별도로 수행해야 한다.
 
 ## 보완이 필요한 점
 
-외부 사용자에게 공개하기 전 아래 항목이 필요하다.
-
-1. 이메일 소유 확인과 비밀번호 재설정 메일의 발송 수단, 일회 토큰, 만료·요청 제한을 구현한다.
-2. 계정 기준 잠금에 더해 IP·기기 기반 속도 제한과 보안 이벤트 모니터링을 적용한다. 분산 서버에서는 중앙 저장소 기반 제한이 필요하다.
-3. 이용약관·개인정보처리방침의 실제 문구와 버전을 확정하고 동의 버전·철회/탈퇴 처리를 보존한다.
-4. 전체 기기 세션 조회·개별/전체 로그아웃, 만료 세션 정리 작업, 비밀번호 변경 시 기존 세션 폐기 정책을 구현한다.
-5. 관리자 정지·해제, 회원 탈퇴, 데이터 내보내기·삭제와 실행권/미사용 승인 폐기를 연결한다.
-6. 정적 페이지 자체는 로그인 없이 열 수 있으므로 개인 기능 API 연결 시 서버 권한 검사를 적용하고, 화면에도 인증 가드를 추가한다. 클라이언트 가드는 보안 경계가 아니다.
-7. 실제 제공 MySQL 버전에서 Flyway 적용·롤백/백업·대소문자·동시 가입·잠금 경쟁을 통합 검증한다.
-8. 운영 도메인 구조에 맞춰 CORS, 쿠키 Domain/SameSite/Secure, TLS 종료 프록시 설정을 검증한다.
-9. Google Cloud Console의 개발·운영 origin, 실제 Google ID 토큰의 공개 키 검증, 키 교체와 Google 장애 시 자체 로그인 유지 여부를 통합 검증한다.
-10. Google 연결 해제·교체, Google 전용 회원의 비밀번호 추가, 계정 복구와 보안 알림 정책을 구현한다.
+1. 비밀번호 분실 재설정 메일, 계정 복구와 보안 알림을 구현한다.
+2. 계정 기준 제한에 더해 IP·기기 기반 속도 제한과 보안 이벤트 모니터링을 적용한다.
+3. 약관·개인정보처리방침의 실제 문구·버전·법적 보존 기간을 확정한다.
+4. 전체 기기 세션 조회·개별 로그아웃과 만료 세션 정리 작업을 구현한다.
+5. 실행기 사이트 세션과 향후 추가되는 개인 소유 테이블을 탈퇴 삭제 계약에 연결한다.
+6. 실제 MySQL에서 V13 적용·롤백/백업·잠금 영향을 검증한다.
+7. 운영 도메인의 CORS, 쿠키 Domain/SameSite/Secure, TLS 종료 설정을 검증한다.
+8. Google 연결 해제·교체와 Google 전용 회원의 비밀번호 추가 정책을 구현한다.
