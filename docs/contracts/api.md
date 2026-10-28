@@ -342,6 +342,29 @@ WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 �
 
 본인 문의의 첨부 이미지 원본(첫 질문·대화 글의 첨부 모두). 저장할 때 판별한 형식으로 응답하고 `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`를 붙인다.
 
+## 관리자 문의 API
+
+WF-ADM-09·[ADR-0061](../adr/0061-inquiry-conversation.md). 관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 없는 문의·첨부는 `404 INQUIRY_NOT_FOUND`다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/inquiries?status&type&page&size` | 최신순 목록. `status`·`type`은 생략하면 거르지 않는다. 항목은 `id`·`inquiryNo`·`type`·`status`·`memberId`·`replyEmail`·`createdAt`·`lastAnsweredAt`·`closedAt` |
+| `GET /admin/inquiries/{id}` | 목록 항목에 `content`·`postingId`·`postingUrl`·`answeredAt`·`closedReason`, 첫 질문 첨부 `attachments`, 대화 `messages[{id, authorType, authorNickname, body, createdAt, attachments[]}]`를 더한다. `authorNickname`은 관리자 글에만 있다 |
+| `GET /admin/inquiries/{id}/attachments/{attachmentId}` | 첨부 이미지 원본. 사용자 API와 같은 헤더(`nosniff`, `private, no-store`) |
+| `POST /admin/inquiries/{id}/messages` | 답변. 사용자 추가 질문과 같은 multipart 형식(`message` JSON `{clientRequestId, body}` + 이미지 0~3개)과 규칙(재전송 시 처음 글 `200`, 종료 문의 `409 INQUIRY_CLOSED`, 문의당 첨부 10개). 저장하면 `ANSWERED`, 첫 답변이면 `answeredAt`, 항상 `lastAnsweredAt`을 갱신한다. 감사 로그 `INQUIRY_ANSWER`(대상 `INQUIRY`, 변경 내용은 글 ID·글자 수·첨부 수만이고 본문은 넣지 않는다) |
+| `PUT /admin/inquiries/{id}/status` | `{ "status": "IN_PROGRESS", "reason": "..." }`. 아래 규칙. 감사 로그 `INQUIRY_STATUS`(전후 상태, 종료면 사유) |
+
+상태 변경 규칙:
+
+- `RECEIVED` ⇄ `IN_PROGRESS`는 자유롭게 바꾼다. 같은 상태로 바꾸면 아무것도 하지 않는다.
+- `CLOSED`는 어느 상태에서든 가능하지만 `reason`(1~500자)이 필수다. 비어 있으면 `400 INVALID_REQUEST`(`details.reason`). `closedAt`·`closedReason`이 기록되고 이때부터 보관 기간을 센다.
+- `ANSWERED`로는 바꿀 수 없다(`400`, 답변을 등록하면 바뀐다). `ANSWERED` 문의를 `RECEIVED`·`IN_PROGRESS`로 되돌리면 `409 INVALID_STATUS_CHANGE`(사용자가 추가로 물으면 자동으로 접수로 돌아간다).
+- `CLOSED` 문의는 바꿀 수 없다(`409 INQUIRY_CLOSED`).
+
+### 정리 작업
+
+API가 매일 03:30(한국 시간)에 실행한다. 마지막 답변 뒤 7일(`INQUIRY_AUTO_CLOSE_AFTER`) 동안 사용자 응답이 없는 `ANSWERED` 문의를 `CLOSED`(사유 "자동 종료")로 바꾸고, 종료 후 30일(`INQUIRY_RETENTION`)이 지난 문의를 첨부·대화와 함께 삭제한다. 시스템 동작이라 감사 로그 대신 서버 로그에 건수만 남긴다. `INQUIRY_CLEANUP_ENABLED=false`면 실행하지 않는다.
+
 ## 커뮤니티 API
 
 정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
