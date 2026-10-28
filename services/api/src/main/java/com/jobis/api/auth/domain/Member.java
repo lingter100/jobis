@@ -38,7 +38,7 @@ public class Member {
   @Column(name = "suspend_reason", length = 500)
   private String suspendReason;
 
-  /** 발급한 관리자 계정은 서비스 이용자가 아니라 동의 시각이 없다 (ADR-0071). */
+  /** 발급한 관리자 계정은 서비스 이용자가 아니라 동의 시각이 없다 (ADR-0072). */
   @Column(name = "terms_agreed_at")
   private Instant termsAgreedAt;
 

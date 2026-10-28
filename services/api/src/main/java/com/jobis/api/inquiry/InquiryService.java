@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 문의 접수·추가 질문과 본인 문의 조회 (WF-SUP-02~04, WF-JOB-09, ADR-0072). */
+/** 문의 접수·추가 질문과 본인 문의 조회 (WF-SUP-02~04, WF-JOB-09, ADR-0073). */
 @Service
 public class InquiryService {
 

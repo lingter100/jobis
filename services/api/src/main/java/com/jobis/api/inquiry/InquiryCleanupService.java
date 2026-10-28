@@ -6,7 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 답변 후 무응답 문의의 자동 종료와 보관 기간이 지난 문의 삭제 (ADR-0072). 시스템 동작이라 감사 로그 대신 건수만 돌려준다.
+ * 답변 후 무응답 문의의 자동 종료와 보관 기간이 지난 문의 삭제 (ADR-0073). 시스템 동작이라 감사 로그 대신 건수만 돌려준다.
  */
 @Service
 public class InquiryCleanupService {

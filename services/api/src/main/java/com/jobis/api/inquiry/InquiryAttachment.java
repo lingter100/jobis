@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * 문의 첨부 이미지. 파일 내용은 중앙 DB에 둔다 (ADR-0071). messageId가 없으면 첫 문의, 있으면 그 대화 글의 첨부다 (ADR-0072).
+ * 문의 첨부 이미지. 파일 내용은 중앙 DB에 둔다 (ADR-0072). messageId가 없으면 첫 문의, 있으면 그 대화 글의 첨부다 (ADR-0073).
  * 목록에는 내용을 읽지 않도록 {@link AttachmentMeta}로 조회한다.
  */
 @Entity

@@ -43,7 +43,7 @@ public class GlobalExceptionHandler {
 
   /**
    * multipart 한도(파일 10MB·요청 11MB)를 넘으면 본문을 읽기 전에 거부된다. 한도는 서버 전체에 하나라 기능별 계약에 맞춰 오류 코드를
-   * 나눈다: 문의 첨부는 ATTACHMENT_TOO_LARGE(ADR-0072), 그 밖(이력 첨부자료)은 FILE_TOO_LARGE.
+   * 나눈다: 문의 첨부는 ATTACHMENT_TOO_LARGE(ADR-0073), 그 밖(이력 첨부자료)은 FILE_TOO_LARGE.
    */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   ResponseEntity<ApiError> handleUploadTooLarge(HttpServletRequest request) {
