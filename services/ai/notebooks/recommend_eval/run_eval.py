@@ -51,11 +51,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--score", action="store_true")
+    ap.add_argument("--personas", type=Path, default=HERE / "personas.json", help="EXP-0037: 학습용 가상 구직자 파일")
     ap.add_argument("--candidates", type=int, help="EXP-0036: 추천(B) 상위 N개를 LLM 재순위 입력으로 쓴다")
     ap.add_argument("--rerank", type=Path, nargs="*", default=[],
                     help="EXP-0036: rerank_llm.py 결과. 시스템 L_<이름>(LLM 점수순)·F_<이름>(원래 순위와 RRF)을 더한다")
     a = ap.parse_args()
-    personas = json.loads((HERE / "personas.json").read_text(encoding="utf-8"))
+    personas = json.loads(a.personas.read_text(encoding="utf-8"))
     con = details.connect()
     items = list_job_postings(con, since=date.today())
     t0 = time.time()
