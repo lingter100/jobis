@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정, 공지사항, FAQ와 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 관리자 인증·계정, 공지사항, FAQ, 문의와 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -269,6 +269,57 @@ WF-SUP-01·WF-ADM-10. 분류는 `NEW_FEATURE`(신규 기능 가이드) · `TROUB
 | `PUT /admin/faqs/order` | `{ "category": "...", "ids": [3, 1, 2] }`. 분류에 속한 FAQ id 전체를 원하는 순서로 보내면 1부터 다시 매긴다. 빠진 id·다른 분류 id·중복이 있으면 `400 FAQ_ORDER_MISMATCH`. 감사 로그 대상 ID는 분류 이름, 변경 내용은 전후 id 순서 |
 
 작성·수정 요청은 `{ "category": "...", "question": "...", "answer": "...", "published": true }`다. 질문은 앞뒤 공백 제거 후 1~300자, 답변은 1~5,000자다. 없는 FAQ는 `404 FAQ_NOT_FOUND`, 알 수 없는 분류는 `400 INVALID_REQUEST`다.
+
+## 문의 API
+
+WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 사람의 문의는 보류, ADR-0060). 남의 문의·첨부는 모두 `404 INQUIRY_NOT_FOUND`다.
+
+### `POST /inquiries`
+
+`multipart/form-data`로 보낸다. CSRF 헤더가 필요하다.
+
+| 부분 | 내용 |
+| --- | --- |
+| `inquiry` | `application/json` 부분. 아래 필드 |
+| `attachments` | 선택. 이미지 파일 0~3개 |
+
+```json
+{
+  "clientRequestId": "3f2b1c9e-8a7d-4e21-9f0a-2b6c5d4e3f10",
+  "type": "JOB_POSTING",
+  "content": "마감일이 원문과 달라요.",
+  "replyEmail": "user@example.com",
+  "privacyAgreed": true,
+  "postingId": "Saramin-ABC",
+  "postingUrl": "https://jobis.example/jobs/view/?id=Saramin-ABC"
+}
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `clientRequestId` | 웹이 문의 창을 열 때 만든 UUID. 같은 회원이 같은 값으로 다시 보내면 새로 접수하지 않고 처음 결과를 `200 OK`로 준다(새 접수는 `201 Created`). 대소문자는 구분하지 않는다 |
+| `type` | `SERVICE`(서비스 이용) · `COVER_LETTER`(자기소개서 작성·관리) · `AUTO_APPLY`(지원서 자동 입력) · `JOB_POSTING`(채용공고) · `ACCOUNT`(계정·로그인) · `BUG_REPORT`(오류 신고) · `OTHER`(기타) |
+| `content` | 앞뒤 공백 제거 후 1~5,000자 |
+| `replyEmail` | 이메일 형식, 255자 이하. 답변은 이메일로 보내지 않고 앱의 내 문의 내역에서 확인한다 |
+| `privacyAgreed` | `true`여야 한다 |
+| `postingId`·`postingUrl` | 공고 오류 신고용. `type`이 `JOB_POSTING`일 때만 넣을 수 있고 URL은 http(s)만 허용한다 |
+| 첨부 | PNG·JPEG·GIF·WebP만. 확장자·요청 형식이 아니라 파일 시그니처로 판별하고 저장 형식도 판별 결과로 정한다. 각 5MiB, 최대 3개. 중앙 DB에 저장한다 |
+
+응답은 `{ "id": 1, "inquiryNo": "INQ-20261028-0001", "status": "RECEIVED", "createdAt": "..." }`다. 접수번호의 날짜는 한국 날짜, 번호는 그날 접수 순서다.
+
+주요 오류: 입력값 `400 INVALID_REQUEST`(`details`에 필드별 사유, 첨부 개수는 `attachments`), 형식이 다른 첨부 `400 UNSUPPORTED_ATTACHMENT_TYPE`, 5MiB 초과 `400 ATTACHMENT_TOO_LARGE`(multipart 한도를 넘으면 `413 ATTACHMENT_TOO_LARGE`), 같은 날 동시 접수가 계속 겹치면 `409 INQUIRY_BUSY`(같은 `clientRequestId`로 다시 보내면 된다).
+
+### `GET /inquiries`
+
+본인 문의를 최신순으로 준다. `page`(기본 0), `size`(기본 20, 1~50). 항목은 `id`·`inquiryNo`·`type`·`status`·`createdAt`·`answeredAt`이고 응답은 `{items, page, size, hasNext}`다. `status`는 `RECEIVED`(접수) · `IN_PROGRESS`(처리 중) · `ANSWERED`(답변 완료) · `CLOSED`(종료)다.
+
+### `GET /inquiries/{inquiryId}`
+
+본인 문의 상세. 목록 항목에 `content`·`replyEmail`·`postingId`·`postingUrl`·`answer`와 첨부 목록 `attachments[{id, originalName, contentType, sizeBytes}]`를 더한다. 첨부 목록에는 파일 내용을 넣지 않는다.
+
+### `GET /inquiries/{inquiryId}/attachments/{attachmentId}`
+
+본인 문의의 첨부 이미지 원본. 저장할 때 판별한 형식으로 응답하고 `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`를 붙인다.
 
 ## 커뮤니티 API
 
