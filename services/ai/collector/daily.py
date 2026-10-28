@@ -240,6 +240,8 @@ def main(args=()):
         report["warnings"] += [f"{i['source']}: 실패 — {i['error']}" for i in report["sources"] if i["status"] == "failed"]
         report["warnings"] += _zero_warnings(con, report["sources"], started)
         report["warnings"] += _health_warnings(con, started)
+        from collector import application_resolver
+        report["application_destinations"] = application_resolver.collect(con,limit=30,budget=60)
         report["dedup"] = dedup.build(con)
         if "--skip-details" not in args:
             res = details.run(con, workers=4, active_only=True, refresh_days=REFRESH_DAYS, budget_sec=DETAIL_BUDGET_MIN * 60)

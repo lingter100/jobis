@@ -26,7 +26,7 @@ from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
-from collector import company_logos, details
+from collector import application_resolver, company_logos, details
 from collector.config import DB_PATH
 
 
@@ -37,14 +37,17 @@ async def _lifespan(_app):
         pass
     _list_cache.clear()
     _refreshing.clear()
-    global _content_worker, _logo_worker
+    global _content_worker, _logo_worker, _application_worker
     _content_worker = RefreshWorker()
     _warm()
     form_worker = configured_worker()
     _logo_worker = company_logos.LogoWorker()
+    _application_worker = application_resolver.ResolverWorker(connect=_connect)
     try:
         yield
     finally:
+        _application_worker.close()
+        _application_worker = None
         _logo_worker.close()
         _logo_worker = None
         if form_worker:
@@ -58,6 +61,7 @@ app.include_router(companies_router)
 app.include_router(session_form_router)
 _content_worker = None
 _logo_worker = None
+_application_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -105,6 +109,8 @@ def _signature(con):
     signature += con.execute("SELECT COUNT(*), SUM(length(questions)) FROM posting_questions").fetchone()
     manifest = company_logos.cache_dir(con) / "index.json"
     signature += (manifest.stat().st_mtime_ns if manifest.exists() else 0,)
+    link_revision = application_resolver.revision(con)
+    signature += (link_revision.stat().st_mtime_ns if link_revision.exists() else 0,)
     return signature
 
 
@@ -186,8 +192,10 @@ def job_posting_metadata(ids: Annotated[str, Query(max_length=3600)]):
                 continue
             posting = values[key]
             patch = {k: posting[k] for k in ("id", "employmentTypes", "logoUrl", "applyUrl") if k in posting}
-            patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed") if k in p} for p in posting["positions"]]
+            patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed", "applicationLinkStatus") if k in p} for p in posting["positions"]]
             items.append(patch)
+    if _application_worker is not None:
+        _application_worker.request([p["rowId"] for key in keys if key in values for p in values[key]["positions"] if p.get("rowId")])
     if _logo_worker is not None:
         _logo_worker.request([values[key]["companyName"] for key in keys if key in values and not values[key].get("logoUrl")])
     return {"items": items, "pending": any(not p.get("logoUrl") or not p.get("employmentTypes") for p in items)}

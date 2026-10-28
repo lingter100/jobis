@@ -18,8 +18,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 
 from app.job_postings import EMPLOYMENT_ORDER, _position_type, clean_company, employment_types
+from collector import application_resolver, db, posting_metadata
 from collector import company_logos as logos
-from collector import db, posting_metadata
 
 SOURCE_ID = re.compile(r"^(demoday|alio_web|alio_api|alio_gap|rallit)-([0-9]{1,12})(?:-1)?$")
 SAFE_ROUTE = re.compile(r"^/api/v1/(?:job-postings(?:/[A-Za-z0-9_%:.-]+){0,2}|posting-images/[0-9]+\.jpg|images/[a-f0-9]+\.jpg)$")
@@ -46,6 +46,7 @@ class Preview:
                 con.commit()
         with closing(self.connect()) as con:
             self.resolved = {logos.name_key(clean_company(row[0])) for row in con.execute("SELECT org FROM postings")}
+        self.link_worker = application_resolver.ResolverWorker(connect=self.connect) if reader is posting_metadata.read else None
         self.reader = reader
         self.items = {}
         self.pending = OrderedDict()
@@ -69,6 +70,18 @@ class Preview:
                     self.items[item["id"]] = copy.deepcopy(item)
 
     def request(self, item, extra=False):
+        if self.link_worker is not None and not extra:
+            row_ids=[]
+            with closing(self.connect()) as con:
+                for p in item.get('positions',[])[:24]:
+                    match=re.fullmatch(r'(work24|demoday|alio_web|alio_api|alio_gap|rallit)-(.+)-1',p['id'])
+                    if not p.get('applyUrl'):continue
+                    source,sid=match.groups() if match else ('public_resolution',p['id'])
+                    db.upsert(con,source,sid,p['name'],item['companyName'],p['applyUrl'])
+                    con.execute("UPDATE postings SET url=? WHERE source=? AND source_id=? AND (url IS NULL OR url='')",(p['applyUrl'],source,sid))
+                    row_ids.append(con.execute('SELECT id FROM postings WHERE source=? AND source_id=?',(source,sid)).fetchone()[0])
+                con.commit()
+            self.link_worker.request(row_ids)
         positions = item.get("positions", [])
         candidates = positions[1:100] if extra else positions[:1]
         if not extra and SOURCE_ID.fullmatch(item["id"]) and not any(SOURCE_ID.fullmatch(p["id"]) for p in candidates):
@@ -111,7 +124,10 @@ class Preview:
                     org = (raw.get("hiringOrganization") or {}).get("name") or raw.get("companyName") or company
                     with closing(self.connect()) as con:
                         db.upsert(con, source, sid, title, org, "", raw=raw)
-                        con.execute("UPDATE postings SET raw=?,org=? WHERE source=? AND source_id=?", (json.dumps(raw, ensure_ascii=False), org, source, str(sid)))
+                        previous = con.execute("SELECT raw FROM postings WHERE source=? AND source_id=?",(source,str(sid))).fetchone()
+                        combined = json.loads(previous[0] or "{}") if previous else {}
+                        combined.update(raw)
+                        con.execute("UPDATE postings SET raw=?,org=? WHERE source=? AND source_id=?", (json.dumps(combined, ensure_ascii=False), org, source, str(sid)))
                         company_data = raw.get("hiringOrganization") or {}
                         homepage = company_data.get("url")
                         if isinstance(homepage, str):
@@ -137,20 +153,32 @@ class Preview:
     def overlay(self, item):
         from collector.application_links import apply_reviewed_links
         result = apply_reviewed_links(copy.deepcopy(item))
-        if logos.name_key(item["companyName"]) not in self.resolved:
-            return result
+
         types = []
         with closing(self.connect()) as con:
             for position in result.get("positions", []):
-                match = SOURCE_ID.fullmatch(position["id"])
+                match = re.fullmatch(r"(work24|demoday|alio_web|alio_api|alio_gap|rallit)-(.+?)(?:-1)?", position["id"])
                 if not match and len(result.get("positions", [])) == 1:
                     match = SOURCE_ID.fullmatch(item["id"])
                 row = con.execute("SELECT org,raw FROM postings WHERE source=? AND source_id=?", match.groups()[:2]).fetchone() if match else None
+                if row is None:
+                    row=con.execute("SELECT org,raw FROM postings WHERE source='public_resolution' AND source_id=?",(position['id'],)).fetchone()
+                    if row:match=('public_resolution',position['id'])
+                if row is None and len(result.get('positions',[]))==1:
+                    representative=SOURCE_ID.fullmatch(item['id'])
+                    if representative:
+                        row=con.execute('SELECT org,raw FROM postings WHERE source=? AND source_id=?',representative.groups()[:2]).fetchone()
+                        if row:match=representative
                 if row and posting_metadata.matches(row[0], item["companyName"]):
-                    raw = json.loads(row[1])
-                    position["applyUrl"] = posting_metadata.original_apply_url(match[1],raw) or position.get("applyUrl", "")
-                    position["employmentTypes"] = employment_types(match[1], row[1], position["name"], raw)
-                    position["employmentType"] = _position_type(position["employmentTypes"])
+                    raw = json.loads(row[1] or "{}")
+                    position["applyUrl"] = application_resolver.destination(raw,posting_metadata.original_apply_url(match[1],raw) or position.get("applyUrl", ""))
+                    resolution=application_resolver.stored(raw)
+                    if resolution:
+                        position["applicationLinkStatus"]=resolution["status"]
+                        position["applicationClosed"]=resolution["status"]=="closed"
+                    if any(key != "applicationResolution" for key in raw):
+                        position["employmentTypes"] = employment_types(match[1], row[1], position["name"], raw)
+                        position["employmentType"] = _position_type(position["employmentTypes"])
                 types.extend(position.get("employmentTypes", []))
             if result.get("positions"):
                 result["applyUrl"] = result["positions"][0].get("applyUrl",result.get("applyUrl",""))
@@ -168,15 +196,17 @@ class Preview:
         for item in items:
             value = self.overlay(item)
             patch = {key: value[key] for key in ("id", "employmentTypes", "logoUrl", "applyUrl") if key in value}
-            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed") if key in p} for p in value["positions"]]
+            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed", "applicationLinkStatus") if key in p} for p in value["positions"]]
             result.append(patch)
         for item in items:
             self.request(item, extra=True)
         with self.condition:
             pending = bool(self.pending)
+        pending = pending or (self.link_worker is not None and any(p.get("applicationLinkStatus", "pending")=="pending" for item in result for p in item["positions"]))
         return {"items": result, "pending": pending}
 
     def close(self):
+        if self.link_worker is not None:self.link_worker.close()
         with self.condition:
             self.stopping = True
             self.condition.notify_all()

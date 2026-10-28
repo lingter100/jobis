@@ -24,6 +24,8 @@ def apply_reviewed_links(item):
     for position in item.get('positions',[]):
         position['applyUrl']=reviewed_url(position['id'],item['companyName'],position.get('applyUrl',''))
         row=records().get(position['id'],{})
+        if row.get('companyName')==item['companyName'] and position.get('applyUrl')==row.get('applyUrl') and not position.get('applicationLinkStatus'):
+            position['applicationLinkStatus']='closed' if row.get('applicationClosed') else 'resolved'
         if row.get('companyName')==item['companyName'] and row.get('applicationClosed'):
             position['applicationClosed']=True
     if item.get('positions'):

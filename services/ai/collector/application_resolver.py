@@ -1,0 +1,341 @@
+"""공고 원문의 실제 지원처 추적. 기업별 ID 없이 출처별 공개 형식을 해석한다."""
+
+import http.client
+import ipaddress
+import json
+import re
+import ssl
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+
+from bs4 import BeautifulSoup
+
+from . import db, net
+from .company_logos import PinnedHTTPS, name_key
+from .config import USER_AGENT
+
+VERSION = 1
+HUBS = {
+    "www.work24.go.kr",
+    "job.alio.go.kr",
+    "alio.go.kr",
+    "www.alio.go.kr",
+    "demoday.co.kr",
+    "www.demoday.co.kr",
+    "www.catch.co.kr",
+    "catch.co.kr",
+}
+PLATFORMS = {
+    "www.wanted.co.kr",
+    "wanted.co.kr",
+    "www.rallit.com",
+    "rallit.com",
+    "www.jobkorea.co.kr",
+    "www.saramin.co.kr",
+}
+_ROBOTS = {}
+
+
+def public_url(url):
+    u = urlsplit(url)
+    host = (u.hostname or "").encode("idna").decode("ascii").lower()
+    if u.scheme != "https" or u.username or u.password or u.port not in (None, 443) or re.search(r"[\x00-\x20\\]", url):
+        raise ValueError("공개 HTTPS 주소만 허용")
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host) or host.endswith(
+        (".local", ".internal", ".localhost", ".test", ".invalid")
+    ):
+        raise ValueError("공개 호스트 필요")
+    try:
+        if not ipaddress.ip_address(host).is_global:
+            raise ValueError("사설 주소 제외")
+    except ValueError:
+        if re.fullmatch(r"[0-9.]+", host):
+            raise
+    query = "" if host in {"www.wanted.co.kr", "wanted.co.kr"} and re.fullmatch(r"/wd/[0-9]+", u.path) else u.query
+    return urlunsplit(("https", host, u.path or "/", query, ""))
+
+
+def _once(url, limit=2 * 1024 * 1024):
+    u = urlsplit(public_url(url))
+    net.throttle(url)
+    con = PinnedHTTPS(u.hostname, timeout=8, context=ssl.create_default_context())
+    try:
+        path = quote(u.path or "/", safe="/%:@!$&()*+,;=-._~") + (
+            "?" + quote(u.query, safe="=&%/:?@!$()*+,;~-._") if u.query else ""
+        )
+        con.request("GET", path, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+        r = con.getresponse()
+        if r.status in (301, 302, 303, 307, 308):
+            return r.status, b"", r.getheader("Location")
+        body = r.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError("원문 크기 초과")
+        return r.status, body, None
+    finally:
+        con.close()
+
+
+def page(url):
+    for _ in range(4):
+        url = public_url(url)
+        u = urlsplit(url)
+        base = "https://" + u.netloc
+        old = _ROBOTS.get(base)
+        if not old or time.time() - old[0] > 3600:
+            robot = base + "/robots.txt"
+            for _ in range(4):
+                status, body, location = _once(robot, 65536)
+                if status not in (301, 302, 303, 307, 308):
+                    break
+                robot = public_url(urljoin(robot, location or ""))
+            else:
+                raise ValueError("robots 이동 초과")
+            if status >= 500 or status == 429:
+                raise PermissionError("robots 확인 불가")
+            rules = net.parse_robots(body.decode("utf-8", "replace")) if status == 200 else {}
+            _ROBOTS[base] = (time.time(), rules)
+        else:
+            rules = old[1]
+        from urllib.parse import unquote
+
+        if not net.rules_allow(rules, unquote(u.path) + ("?" + u.query if u.query else "")):
+            raise PermissionError("원문 수집 제한")
+        status, body, location = _once(url)
+        if status in (301, 302, 303, 307, 308):
+            url = public_url(urljoin(url, location or ""))
+            continue
+        if status in (401, 403, 429):
+            raise PermissionError("원문 접근 제한")
+        if status != 200:
+            raise ValueError("원문 응답 실패")
+        return body, url
+    raise ValueError("페이지 이동 초과")
+
+
+def candidates(body, url):
+    soup = BeautifulSoup(body, "html.parser")
+    host = urlsplit(url).hostname
+    found = []
+    if host in {"www.catch.co.kr", "catch.co.kr"}:
+        text = body.decode("utf-8", "replace")
+        for match in re.finditer(r'(?:\.ApplyURL|["\x27]ApplyURL["\x27])\s*[:=]\s*("(?:\\.|[^"\\])*")', text):
+            found.append(json.loads(match[1]))
+    if host in {"demoday.co.kr", "www.demoday.co.kr"}:
+        text = body.decode("utf-8", "replace").replace('\\"', '"')
+        for match in re.finditer(r'"application_url"\s*:\s*("(?:\\.|[^"\\])*")', text):
+            found.append(json.loads(match[1]))
+    for a in soup.select("a"):
+        label = re.sub(r"\s+", "", a.get_text(" ", strip=True))
+        if not re.search(
+            r"(?:지원하기|지원서작성|채용지원바로가기|채용사이트바로가기|채용정보제공사이트바로가기|접수하기)$", label
+        ):
+            continue
+        href = a.get("href", "")
+        if href.startswith(("https://", "/")):
+            found.append(urljoin(url, href))
+        onclick = a.get("onclick", "")
+        match = re.fullmatch(r"\s*f_goMove\(['\"](https://[^'\"]+)['\"]\);?\s*", onclick)
+        if match:
+            found.append(match[1])
+    if host in {"job.alio.go.kr", "alio.go.kr", "www.alio.go.kr"}:
+        found.extend(a["href"] for a in soup.select(".infoLink a[href]"))
+    values = []
+    for target in found:
+        try:
+            target = public_url(target)
+            if target != public_url(url) and target not in values:
+                values.append(target)
+        except (ValueError, TypeError):
+            continue
+    return values
+
+
+def resolve(url, company, *, read=page, clock=time.time):
+    initial = public_url(url)
+    current = initial
+    chain = []
+    result = {"version": VERSION, "sourceUrl": initial, "checkedAt": clock(), "status": "review"}
+    try:
+        for _ in range(5):
+            if current in chain:
+                raise ValueError("지원 링크 순환")
+            body, final = read(current)
+            final = public_url(final)
+            chain.append(current)
+            soup = BeautifulSoup(body, "html.parser")
+            text = soup.get_text(" ", strip=True)
+            host = urlsplit(final).hostname
+            if re.search(r"지원서\s*접수가\s*마감|채용이\s*마감|접수\s*마감된\s*공고", text) or urlsplit(
+                final
+            ).path.endswith("/invalid"):
+                return dict(result, status="closed", targetUrl=current, chain=chain)
+            if host not in HUBS:
+                path = urlsplit(final).path
+                if path.rstrip("/").rsplit("/", 1)[-1].lower() in {
+                    "",
+                    "index",
+                    "index.do",
+                    "index.html",
+                    "home",
+                    "main",
+                    "jobs",
+                    "recruit",
+                    "careers",
+                    "list",
+                    "login",
+                    "signin",
+                    "auth",
+                } or re.search(r"/(?:company|CompSummary)(?:/|$)", path, re.IGNORECASE):
+                    return dict(result, status="review", chain=chain)
+                if len(chain) == 1 and name_key(company) not in name_key(text):
+                    return dict(result, status="review", reason="접수 페이지 기업명 미확인", chain=chain)
+                return dict(
+                    result, status="platform" if host in PLATFORMS else "resolved", targetUrl=final, chain=chain
+                )
+            # 허브 원문에서는 기업명이 실제 표시되는 공고만 따라간다.
+            structured = []
+            for node in soup.select('script[type="application/ld+json"]'):
+                try:
+                    value = json.loads(node.get_text())
+                except ValueError:
+                    continue
+                for row in value if isinstance(value, list) else [value]:
+                    if isinstance(row, dict) and row.get("@type") == "JobPosting":
+                        org = row.get("hiringOrganization") or {}
+                        structured.append(org.get("name", "") if isinstance(org, dict) else "")
+            identity_ok = (
+                any(name_key(name) == name_key(company) for name in structured)
+                if structured
+                else name_key(company) in name_key(text)
+            )
+            if not identity_ok:
+                return dict(result, status="review", reason="기업명 불일치", chain=chain)
+            links = candidates(body, final)
+            if len(links) != 1:
+                offline = bool(re.search(r"접수\s*방법.{0,120}(?:방문|우편|이메일|전자우편)", text))
+                return dict(result, status="offline" if not links and offline else "review", chain=chain)
+            current = links[0]
+        return dict(result, status="review", reason="지원 링크 단계 초과", chain=chain)
+    except PermissionError:
+        return dict(result, status="blocked", chain=chain)
+    except (ValueError, OSError, http.client.HTTPException):
+        return dict(result, status="error", chain=chain)
+
+
+def stored(raw):
+    value = raw.get("applicationResolution") if isinstance(raw, dict) else None
+    if not isinstance(value, dict) or value.get("version") != VERSION:
+        return None
+    if value.get("status") not in {"resolved", "platform", "closed", "offline", "review", "blocked", "error"}:
+        return None
+    if not isinstance(value.get("checkedAt"), (int, float)):
+        return None
+    return value
+
+
+def destination(raw, fallback):
+    value = stored(raw)
+    if value and value.get("status") in {"resolved", "platform", "closed"}:
+        try:
+            return public_url(value["targetUrl"])
+        except (KeyError, ValueError, TypeError):
+            pass
+    return fallback
+
+
+def collect(con, *, ids=None, limit=10, budget=30, read=page, clock=time.time):
+    start = clock()
+    stats = {"checked": 0, "resolved": 0, "deferred": 0}
+    selected = set(ids) if ids else None
+    rows = con.execute("SELECT id,source,source_id,org,url,raw FROM postings ORDER BY last_seen DESC").fetchall()
+    pending = []
+    for row in rows:
+        rid, source, sid, org, url, text = row
+        if selected is not None and rid not in selected:
+            continue
+        try:
+            raw = json.loads(text or "{}")
+        except ValueError:
+            raw = {}
+        if not isinstance(raw, dict):
+            continue
+        url = url or raw.get("url")
+        if not url and source == "demoday":
+            url = "https://demoday.co.kr/recruits/" + sid
+        if not url:
+            continue
+        old = stored(raw)
+        ttl = 3600 if old and old.get("status") in {"blocked", "error"} else 86400
+        if old and start - old.get("checkedAt", 0) < ttl:
+            continue
+        pending.append((old.get("checkedAt", 0) if old else 0, row, url))
+    for _, row, url in sorted(pending, key=lambda value: value[0]):
+        if stats["checked"] >= limit or clock() - start >= budget:
+            break
+        rid, source, sid, org, _, _ = row
+        try:
+            result = resolve(url, org, read=read, clock=clock)
+        except (ValueError, TypeError):
+            result = {"version": VERSION, "status": "review", "checkedAt": clock()}
+        # 다른 작업자의 보완 값을 지우지 않도록 조회 후 최신 행을 다시 읽는다.
+        con.execute("BEGIN IMMEDIATE")
+        latest = con.execute("SELECT raw FROM postings WHERE id=?", (rid,)).fetchone()
+        try:
+            data = json.loads(latest[0] or "{}")
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data["applicationResolution"] = result
+        con.execute("UPDATE postings SET raw=? WHERE id=?", (json.dumps(data, ensure_ascii=False), rid))
+        con.commit()
+        stats["checked"] += 1
+        stats["resolved"] += result["status"] in {"resolved", "platform", "closed"}
+        stats["deferred"] += result["status"] not in {"resolved", "platform", "closed"}
+    if stats["checked"]:
+        revision(con).touch()
+    return stats
+
+
+def revision(con):
+    path = Path(con.execute("PRAGMA database_list").fetchone()[2]).parent / ".application-links-revision"
+    return path
+
+
+class ResolverWorker:
+    def __init__(self, connect=db.connect, interval=60):
+        self.connect = connect
+        self.interval = interval
+        self.stop = threading.Event()
+        self.wake = threading.Event()
+        self.ids = set()
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._work, name="application-destination", daemon=True)
+        self.thread.start()
+
+    def request(self, ids):
+        with self.lock:
+            self.ids.update(list(ids)[:24])
+            if len(self.ids) > 512:
+                self.ids = set(list(self.ids)[:512])
+        self.wake.set()
+
+    def _work(self):
+        while not self.stop.is_set():
+            with self.lock:
+                ids, self.ids = self.ids, set()
+            try:
+                with closing(self.connect()) as con:
+                    collect(con, ids=ids or None)
+            except Exception as exc:  # noqa: BLE001 - 다음 주기에 회복하는 작업자 경계.
+                print("[application-destination]", type(exc).__name__, flush=True)
+            self.wake.wait(self.interval)
+            self.wake.clear()
+
+    def close(self):
+        self.stop.set()
+        self.wake.set()
+        self.thread.join(timeout=1)

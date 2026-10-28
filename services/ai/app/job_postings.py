@@ -199,7 +199,9 @@ def to_job_posting(row):
     row_id, source, source_id, title, org, url, provider, posted, due, raw_text, first_seen, _ = row
     raw = _raw(raw_text)
     from collector.posting_metadata import original_apply_url
-    url = original_apply_url(source,raw) or url
+    from collector.application_resolver import destination, stored
+    resolution = stored(raw)
+    url = destination(raw,original_apply_url(source,raw) or url)
     from collector.application_links import reviewed_closed, reviewed_url
     url = reviewed_url(f"{source}-{source_id}-1",clean_company(org or provider),url)
     start = _date(posted)
@@ -248,7 +250,8 @@ def to_job_posting(row):
             # 묶인 공고에서 필터가 직무 단위로 거를 수 있게 신입·경력처럼 여럿이면 모두 남긴다
             "employmentTypes": types,
             "applyUrl": url or "",
-            "applicationClosed": reviewed_closed(f"{source}-{source_id}-1",clean_company(org or provider)),
+            "applicationClosed": bool(resolution and resolution.get("status")=="closed") or reviewed_closed(f"{source}-{source_id}-1",clean_company(org or provider)),
+            "applicationLinkStatus": resolution.get("status") if resolution else "pending",
             "startAt": _iso(start),
             "endAt": _iso(end, end=True, time=end_time) if end else _iso(start, end=True),
             "isRolling": rolling,
@@ -317,6 +320,12 @@ def merge_group(rows):
         specific = next((p["applyUrl"] for r, p in converted[1:] if r[1] not in GENERIC_URL_SOURCES and p["applyUrl"]), None)
         if specific:
             rep["applyUrl"] = rep["positions"][0]["applyUrl"] = specific
+    # 같은 공고의 출처 중 실제 확인한 접수처가 있으면 대표 출처와 별개로 우선한다.
+    direct = next((p for _,p in converted if p['positions'][0].get('applicationLinkStatus') in {'resolved','platform','closed'}),None)
+    if direct:
+        for field in ('applyUrl','applicationLinkStatus','applicationClosed'):
+            if field in direct['positions'][0]:rep['positions'][0][field]=direct['positions'][0][field]
+        rep['applyUrl']=direct['applyUrl']
     types = {t for _, p in converted for t in p["employmentTypes"]}
     rep["employmentTypes"] = [t for t in EMPLOYMENT_ORDER if t in types]
     rep["positions"][0].update(employmentType=_position_type(rep["employmentTypes"]),
