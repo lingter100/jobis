@@ -10,6 +10,12 @@ const logos = JSON.parse(
     "utf8",
   ),
 );
+const sourceLogos = JSON.parse(
+  readFileSync(
+    new URL("../../src/features/job-posting/data/source-company-logos.json", import.meta.url),
+    "utf8",
+  ),
+);
 const exports = {};
 vm.runInNewContext(
   ts.transpileModule(
@@ -22,6 +28,7 @@ vm.runInNewContext(
   {
     exports,
     require: (name) => {
+      if (name === "./data/source-company-logos.json") return { default: sourceLogos };
       assert.equal(name, "@/features/company/data/company-logos.json");
       return { default: logos };
     },
@@ -50,7 +57,7 @@ test("계열사·지점·부분 이름을 다른 기업 로고로 추측하지 �
 });
 
 test("연결한 로고는 모두 실제 정적 파일이 존재한다", () => {
-  for (const logo of Object.values(logos)) {
+  for (const logo of [...Object.values(logos), ...sourceLogos]) {
     const src = companyLogoSource(logo.name);
     assert.ok(src?.startsWith("/companies/"), logo.name);
     assert.ok(existsSync(new URL(`../../public${src}`, import.meta.url)), `${logo.name}: ${src}`);
