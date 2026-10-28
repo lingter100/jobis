@@ -23,6 +23,7 @@
 | [TS-0013](troubleshooting/0013-pc-mysql-datetime.md) | MySQL DATETIME 형식 차이로 PC 요청 실패 | api | 해결 |
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
 | [TS-0015](troubleshooting/0015-posting-content-first-load.md) | 첫 상세 조회의 원문 준비 상태 오표시 | web | 완료 |
+| [TS-0016](troubleshooting/0016-company-logo-list-coverage.md) | 로고 검증 페이지와 실제 첫 목록의 불일치 | web | 완료 (로컬) |
 
 ## 실험
 
