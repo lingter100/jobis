@@ -1,4 +1,4 @@
-# ADR-0069: 결과 검증 중심 지원 업무 학습 자료 구성
+# ADR-0070: 결과 검증 중심 지원 업무 학습 자료 구성
 
 - **상태:** 승인
 - **날짜:** 2026-10-28
@@ -32,4 +32,4 @@ ADR-0068의 기존 Trace 변환기는 유지한다. 이 ADR은 모든 학습 자
 
 ## 결과
 
-구현은 `modeling/question_navigation`의 기존 도구를 재사용하는 CPU 자료 검증 경로로 추가한다. 원본 재사용과 실제 사이트 확인 결과는 [EXP-0048](../records/experiments/0048-outcome-application-dataset.md)에 기록한다. 데이터 권한과 개인정보 검수를 자동 검사만으로 완전 보장할 수 없으며, 실제 모델 성능은 별도 평가가 필요하다.
+구현은 `modeling/question_navigation`의 기존 도구를 재사용하는 CPU 자료 검증 경로로 추가한다. 원본 재사용과 실제 사이트 확인 결과는 [EXP-0050](../records/experiments/0050-outcome-application-dataset.md)에 기록한다. 데이터 권한과 개인정보 검수를 자동 검사만으로 완전 보장할 수 없으며, 실제 모델 성능은 별도 평가가 필요하다.
