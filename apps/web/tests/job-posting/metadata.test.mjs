@@ -57,3 +57,13 @@ test("보완 정보는 같은 공고·직무에만 적용하고 원문과 문항
     posting,
   );
 });
+
+
+test("중간 수집 주소만 같은 직무의 검증된 실제 지원처로 보완한다", () => {
+  const posting = {id:"demoday-1",applyUrl:"https://demoday.co.kr/recruits/1",positions:[{id:"p1",applyUrl:"https://demoday.co.kr/recruits/2"}]};
+  const [result] = api.applyPostingMetadata([posting],[{id:"demoday-1",applyUrl:"https://www.wanted.co.kr/wd/10",positions:[{id:"p1",applyUrl:"https://www.wanted.co.kr/wd/20"}]}]);
+  assert.equal(result.applyUrl,"https://www.wanted.co.kr/wd/10");
+  assert.equal(result.positions[0].applyUrl,"https://www.wanted.co.kr/wd/20");
+  const [invalid] = api.applyPostingMetadata([posting],[{id:"demoday-1",applyUrl:"https://www.wanted.co.kr.evil.test/wd/10"}]);
+  assert.equal(invalid.applyUrl,posting.applyUrl);
+});
