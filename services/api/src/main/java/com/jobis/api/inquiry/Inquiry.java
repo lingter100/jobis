@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
-/** 회원 문의 (WF-SUP-02~04). 답변·상태 변경은 관리자 기능(WF-ADM-09)에서 한다. */
+/** 회원 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 {@link InquiryMessage}에 둔다 (ADR-0061). */
 @Entity
 @Table(
     name = "inquiry",
@@ -54,17 +54,17 @@ public class Inquiry {
   @Column(nullable = false, length = 20)
   private InquiryStatus status;
 
-  @Column(columnDefinition = "TEXT")
-  private String answer;
-
-  @Column(name = "answered_by")
-  private Long answeredBy;
-
   @Column(name = "answered_at")
   private Instant answeredAt;
 
+  @Column(name = "last_answered_at")
+  private Instant lastAnsweredAt;
+
   @Column(name = "closed_at")
   private Instant closedAt;
+
+  @Column(name = "closed_reason", length = 500)
+  private String closedReason;
 
   @Column(name = "privacy_agreed_at", nullable = false)
   private Instant privacyAgreedAt;
@@ -99,6 +99,16 @@ public class Inquiry {
     this.privacyAgreedAt = now;
     this.createdAt = now;
     this.updatedAt = now;
+  }
+
+  /** 사용자가 이어서 물으면 관리자 접수 목록에 다시 올라오도록 접수로 되돌린다. */
+  public void receiveFollowUp(Instant now) {
+    this.status = InquiryStatus.RECEIVED;
+    this.updatedAt = now;
+  }
+
+  public boolean isClosed() {
+    return status == InquiryStatus.CLOSED;
   }
 
   public Long getId() {
@@ -137,16 +147,20 @@ public class Inquiry {
     return status;
   }
 
-  public String getAnswer() {
-    return answer;
-  }
-
   public Instant getAnsweredAt() {
     return answeredAt;
   }
 
+  public Instant getLastAnsweredAt() {
+    return lastAnsweredAt;
+  }
+
   public Instant getClosedAt() {
     return closedAt;
+  }
+
+  public String getClosedReason() {
+    return closedReason;
   }
 
   public Instant getCreatedAt() {

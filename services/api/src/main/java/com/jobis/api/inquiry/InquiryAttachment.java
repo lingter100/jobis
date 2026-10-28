@@ -9,7 +9,8 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * 문의 첨부 이미지. 파일 내용은 중앙 DB에 둔다 (ADR-0060). 목록에는 내용을 읽지 않도록 {@link AttachmentMeta}로 조회한다.
+ * 문의 첨부 이미지. 파일 내용은 중앙 DB에 둔다 (ADR-0060). messageId가 없으면 첫 문의, 있으면 그 대화 글의 첨부다 (ADR-0061).
+ * 목록에는 내용을 읽지 않도록 {@link AttachmentMeta}로 조회한다.
  */
 @Entity
 @Table(name = "inquiry_attachment")
@@ -21,6 +22,9 @@ public class InquiryAttachment {
 
   @Column(name = "inquiry_id", nullable = false)
   private Long inquiryId;
+
+  @Column(name = "message_id")
+  private Long messageId;
 
   @Column(nullable = false, columnDefinition = "MEDIUMBLOB")
   private byte[] content;
@@ -40,8 +44,14 @@ public class InquiryAttachment {
   protected InquiryAttachment() {}
 
   public InquiryAttachment(
-      Long inquiryId, byte[] content, String originalName, String contentType, Instant now) {
+      Long inquiryId,
+      Long messageId,
+      byte[] content,
+      String originalName,
+      String contentType,
+      Instant now) {
     this.inquiryId = inquiryId;
+    this.messageId = messageId;
     this.content = content;
     this.originalName = originalName;
     this.contentType = contentType;

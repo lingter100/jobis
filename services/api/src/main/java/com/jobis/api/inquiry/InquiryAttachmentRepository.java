@@ -9,9 +9,12 @@ import org.springframework.data.repository.query.Param;
 public interface InquiryAttachmentRepository extends JpaRepository<InquiryAttachment, Long> {
 
   @Query(
-      "select new com.jobis.api.inquiry.AttachmentMeta(a.id, a.originalName, a.contentType, "
-          + "a.sizeBytes) from InquiryAttachment a where a.inquiryId = :inquiryId order by a.id")
+      "select new com.jobis.api.inquiry.AttachmentMeta(a.id, a.messageId, a.originalName, "
+          + "a.contentType, a.sizeBytes) from InquiryAttachment a where a.inquiryId = :inquiryId "
+          + "order by a.id")
   List<AttachmentMeta> findMetaByInquiryId(@Param("inquiryId") Long inquiryId);
 
   Optional<InquiryAttachment> findByIdAndInquiryId(Long id, Long inquiryId);
+
+  long countByInquiryId(Long inquiryId);
 }

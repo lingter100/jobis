@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
-/** 문의 접수·접수번호·재전송 방지·첨부 검증·본인 조회 (WF-SUP-02~04, WF-JOB-09). */
+/** 문의 접수·접수번호·재전송 방지·첨부 검증·추가 질문 대화·본인 조회 (WF-SUP-02~04, WF-JOB-09, ADR-0061). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class InquiryIntegrationTest {
@@ -53,6 +53,7 @@ class InquiryIntegrationTest {
     for (String table :
         List.of(
             "inquiry_attachment",
+            "inquiry_message",
             "inquiry",
             "member_session",
             "member_oauth_identity",
@@ -152,6 +153,7 @@ class InquiryIntegrationTest {
         .andExpect(jsonPath("$.postingId").value("Saramin-ABC"))
         .andExpect(jsonPath("$.postingUrl").value("https://jobis.example/jobs/view/?id=Saramin-ABC"))
         .andExpect(jsonPath("$.content").value("문의 내용"))
+        .andExpect(jsonPath("$.messages.length()").value(0))
         .andExpect(jsonPath("$.answer").doesNotExist());
   }
 
@@ -174,7 +176,7 @@ class InquiryIntegrationTest {
                 image("4.png", "image/png", PNG)))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.details.attachments").exists());
-    byte[] tooLarge = Arrays.copyOf(PNG, 5 * 1024 * 1024 + 1);
+    byte[] tooLarge = Arrays.copyOf(PNG, 2 * 1024 * 1024 + 1);
     mockMvc
         .perform(submit(owner, json, image("big.png", "image/png", tooLarge)))
         .andExpect(status().isBadRequest())
@@ -242,6 +244,151 @@ class InquiryIntegrationTest {
         .perform(get("/api/v1/inquiries/" + id + "/attachments/" + attachmentId).cookie(other))
         .andExpect(status().isNotFound());
     mockMvc.perform(get("/api/v1/inquiries")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void followUpJoinsConversationAndReturnsInquiryToReceived() throws Exception {
+    long id = createInquiry(image("first.png", "image/png", PNG));
+    Long ownerId = jdbc.queryForObject("SELECT member_id FROM inquiry WHERE id = ?", Long.class, id);
+    // 관리자 답변 API는 스토리 5에서 만든다. 여기서는 답변이 달린 상태를 DB에 직접 만든다.
+    jdbc.update(
+        "UPDATE inquiry SET status = 'ANSWERED', answered_at = CURRENT_TIMESTAMP, "
+            + "last_answered_at = CURRENT_TIMESTAMP WHERE id = ?",
+        id);
+    jdbc.update(
+        "INSERT INTO inquiry_message (inquiry_id, author_type, author_member_id, body, "
+            + "client_request_id, created_at) VALUES (?, 'ADMIN', ?, '확인해 볼게요.', ?, CURRENT_TIMESTAMP)",
+        id,
+        ownerId,
+        UUID.randomUUID().toString());
+
+    String requestId = UUID.randomUUID().toString();
+    MvcResult followUp =
+        mockMvc
+            .perform(
+                message(owner, id, messageJson(requestId, "  추가로 궁금해요.  "), image("more.jpg", "image/jpeg", JPEG)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.authorType").value("USER"))
+            .andExpect(jsonPath("$.body").value("추가로 궁금해요."))
+            .andExpect(jsonPath("$.attachments.length()").value(1))
+            .andExpect(jsonPath("$.attachments[0].contentType").value("image/jpeg"))
+            .andReturn();
+    long messageId = id(followUp);
+
+    mockMvc
+        .perform(message(owner, id, messageJson(requestId.toUpperCase(), "다시 보낸 글")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(messageId))
+        .andExpect(jsonPath("$.body").value("추가로 궁금해요."));
+    assertThat(count("inquiry_message")).isEqualTo(2);
+
+    mockMvc
+        .perform(get("/api/v1/inquiries/" + id).cookie(owner))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("RECEIVED"))
+        .andExpect(jsonPath("$.attachments.length()").value(1))
+        .andExpect(jsonPath("$.attachments[0].originalName").value("first.png"))
+        .andExpect(jsonPath("$.messages.length()").value(2))
+        .andExpect(jsonPath("$.messages[0].authorType").value("ADMIN"))
+        .andExpect(jsonPath("$.messages[0].attachments.length()").value(0))
+        .andExpect(jsonPath("$.messages[1].id").value(messageId))
+        .andExpect(jsonPath("$.messages[1].attachments[0].originalName").value("more.jpg"))
+        .andExpect(jsonPath("$.messages[1].authorMemberId").doesNotExist());
+  }
+
+  @Test
+  void closedInquiryRejectsFollowUpAndOthersCannotWrite() throws Exception {
+    long id = createInquiry();
+    Cookie other = signup("other@example.com", "다른사람");
+    mockMvc
+        .perform(message(other, id, messageJson(UUID.randomUUID().toString(), "남의 문의")))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("INQUIRY_NOT_FOUND"));
+    mockMvc
+        .perform(message(owner, id, messageJson(UUID.randomUUID().toString(), " ")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.body").exists());
+
+    jdbc.update(
+        "UPDATE inquiry SET status = 'CLOSED', closed_at = CURRENT_TIMESTAMP, "
+            + "closed_reason = '자동 종료' WHERE id = ?",
+        id);
+    mockMvc
+        .perform(message(owner, id, messageJson(UUID.randomUUID().toString(), "더 묻고 싶어요")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INQUIRY_CLOSED"));
+    assertThat(count("inquiry_message")).isZero();
+  }
+
+  @Test
+  void inquiryKeepsAtMostTenAttachmentsAcrossConversation() throws Exception {
+    long id =
+        createInquiry(
+            image("1.png", "image/png", PNG), image("2.png", "image/png", PNG), image("3.png", "image/png", PNG));
+    for (int round = 0; round < 2; round++) {
+      mockMvc
+          .perform(
+              message(
+                  owner,
+                  id,
+                  messageJson(UUID.randomUUID().toString(), "첨부 " + round),
+                  image("a.png", "image/png", PNG),
+                  image("b.png", "image/png", PNG),
+                  image("c.png", "image/png", PNG)))
+          .andExpect(status().isCreated());
+    }
+    assertThat(count("inquiry_attachment")).isEqualTo(9);
+
+    mockMvc
+        .perform(
+            message(
+                owner,
+                id,
+                messageJson(UUID.randomUUID().toString(), "두 개 더"),
+                image("d.png", "image/png", PNG),
+                image("e.png", "image/png", PNG)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.attachments").exists());
+    assertThat(count("inquiry_message")).isEqualTo(2);
+
+    mockMvc
+        .perform(
+            message(
+                owner,
+                id,
+                messageJson(UUID.randomUUID().toString(), "하나 더"),
+                image("f.png", "image/png", PNG)))
+        .andExpect(status().isCreated());
+    assertThat(count("inquiry_attachment")).isEqualTo(10);
+  }
+
+  private long createInquiry(MockMultipartFile... files) throws Exception {
+    return id(
+        mockMvc
+            .perform(submit(owner, inquiryJson(UUID.randomUUID().toString(), "SERVICE", null, null), files))
+            .andExpect(status().isCreated())
+            .andReturn());
+  }
+
+  private MockMultipartHttpServletRequestBuilder message(
+      Cookie session, long inquiryId, String json, MockMultipartFile... files) throws Exception {
+    MvcResult csrf = mockMvc.perform(get("/api/v1/auth/csrf")).andReturn();
+    MockMultipartHttpServletRequestBuilder request =
+        multipart("/api/v1/inquiries/" + inquiryId + "/messages")
+            .file(
+                new MockMultipartFile(
+                    "message", "", MediaType.APPLICATION_JSON_VALUE, json.getBytes(StandardCharsets.UTF_8)));
+    for (MockMultipartFile file : files) {
+      request.file(file);
+    }
+    request
+        .cookie(session, csrf.getResponse().getCookie("XSRF-TOKEN"))
+        .header("X-XSRF-TOKEN", JsonPath.<String>read(csrf.getResponse().getContentAsString(), "$.token"));
+    return request;
+  }
+
+  private static String messageJson(String requestId, String body) {
+    return "{\"clientRequestId\":\"%s\",\"body\":\"%s\"}".formatted(requestId, body);
   }
 
   private MockMultipartHttpServletRequestBuilder submit(

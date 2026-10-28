@@ -18,9 +18,9 @@ spring:
     time-zone: UTC
   servlet:
     multipart:
-      # 문의 첨부: 이미지 3개, 각 5MiB (WF-SUP-02). 요청 전체는 첨부 3개와 본문을 담을 만큼 둔다
-      max-file-size: 5MB
-      max-request-size: 16MB
+      # 문의 첨부: 글당 이미지 3개, 각 2MiB (WF-SUP-02, ADR-0061). 요청 전체는 첨부 3개와 본문을 담을 만큼 둔다
+      max-file-size: 2MB
+      max-request-size: 8MB
 
 server:
   forward-headers-strategy: framework

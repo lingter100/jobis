@@ -1,20 +1,20 @@
 package com.jobis.api.inquiry;
 
+import com.jobis.api.inquiry.InquiryImages.Image;
 import com.jobis.api.inquiry.InquiryViews.InquiryReceipt;
+import com.jobis.api.inquiry.InquiryViews.MessageResult;
+import com.jobis.api.inquiry.InquiryViews.MessageView;
 import com.jobis.api.inquiry.InquiryViews.MyInquiryDetail;
 import com.jobis.api.inquiry.InquiryViews.MyInquiryPage;
 import com.jobis.api.inquiry.InquiryViews.MyInquirySummary;
 import com.jobis.api.inquiry.InquiryViews.SubmitResult;
-import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 문의 접수와 본인 문의 조회 (WF-SUP-02~04, WF-JOB-09). */
+/** 문의 접수·추가 질문과 본인 문의 조회 (WF-SUP-02~04, WF-JOB-09, ADR-0061). */
 @Service
 public class InquiryService {
 
@@ -36,16 +36,19 @@ public class InquiryService {
   private static final int MAX_NUMBER_ATTEMPTS = 5;
 
   private final InquiryRepository inquiryRepository;
+  private final InquiryMessageRepository messageRepository;
   private final InquiryAttachmentRepository attachmentRepository;
   private final TransactionTemplate transactionTemplate;
   private final Clock clock;
 
   public InquiryService(
       InquiryRepository inquiryRepository,
+      InquiryMessageRepository messageRepository,
       InquiryAttachmentRepository attachmentRepository,
       TransactionTemplate transactionTemplate,
       Clock clock) {
     this.inquiryRepository = inquiryRepository;
+    this.messageRepository = messageRepository;
     this.attachmentRepository = attachmentRepository;
     this.transactionTemplate = transactionTemplate;
     this.clock = clock;
@@ -61,7 +64,7 @@ public class InquiryService {
     if (replay.isPresent()) return replay.get();
 
     Posting posting = posting(request);
-    List<Image> images = images(files);
+    List<Image> images = InquiryImages.prepare(files);
     String content = request.content().strip();
     String replyEmail = request.replyEmail().strip();
 
@@ -83,11 +86,7 @@ public class InquiryService {
                               posting.id(),
                               posting.url(),
                               now));
-                  for (Image image : images) {
-                    attachmentRepository.save(
-                        new InquiryAttachment(
-                            inquiry.getId(), image.content(), image.name(), image.type(), now));
-                  }
+                  saveAttachments(inquiry.getId(), null, images, now);
                   return inquiry;
                 });
         return new SubmitResult(InquiryReceipt.from(saved), true);
@@ -99,6 +98,63 @@ public class InquiryService {
               HttpStatus.CONFLICT, "INQUIRY_BUSY", "접수가 몰리고 있어요. 잠시 후 다시 보내 주세요.");
         }
       }
+    }
+  }
+
+  /**
+   * 사용자가 본인 문의에 이어서 묻는다. 접수로 되돌려 관리자 목록에 다시 올라오게 한다. 종료된 문의에는 쓸 수 없다. 같은 요청 ID의 재전송은
+   * 처음 글을 돌려준다.
+   */
+  public MessageResult followUp(
+      Long memberId, Long inquiryId, InquiryMessageRequest request, List<MultipartFile> files) {
+    Inquiry owned =
+        inquiryRepository
+            .findByIdAndMemberId(inquiryId, memberId)
+            .orElseThrow(InquiryException::notFound);
+    return appendMessage(owned, InquiryAuthorType.USER, memberId, request, files);
+  }
+
+  /**
+   * 대화 글을 저장한다. 관리자 답변(스토리 5)도 같은 규칙(종료 거부·첨부 한도·재전송 처리)을 쓴다. 상태 변경은 작성자 종류에 따라 다르다.
+   */
+  MessageResult appendMessage(
+      Inquiry inquiry,
+      InquiryAuthorType authorType,
+      Long authorId,
+      InquiryMessageRequest request,
+      List<MultipartFile> files) {
+    String requestId = request.clientRequestId().toLowerCase();
+    Optional<MessageResult> replay = existingMessage(inquiry.getId(), requestId);
+    if (replay.isPresent()) return replay.get();
+    if (inquiry.isClosed()) throw closed();
+
+    List<Image> images = InquiryImages.prepare(files);
+    String body = request.body().strip();
+    try {
+      MessageView saved =
+          transactionTemplate.execute(
+              status -> {
+                Instant now = clock.instant();
+                // 다른 요청이 그사이 종료했을 수 있어 같은 트랜잭션에서 다시 확인한다.
+                Inquiry current =
+                    inquiryRepository.findById(inquiry.getId()).orElseThrow(InquiryException::notFound);
+                if (current.isClosed()) throw closed();
+                InquiryImages.checkInquiryTotal(
+                    attachmentRepository.countByInquiryId(current.getId()), images.size());
+                InquiryMessage message =
+                    messageRepository.saveAndFlush(
+                        new InquiryMessage(
+                            current.getId(), authorType, authorId, body, requestId, now));
+                saveAttachments(current.getId(), message.getId(), images, now);
+                if (authorType == InquiryAuthorType.USER) {
+                  current.receiveFollowUp(now);
+                }
+                return MessageView.from(
+                    message, attachmentRepository.findMetaByInquiryId(current.getId()));
+              });
+      return new MessageResult(saved, true);
+    } catch (DataIntegrityViolationException conflict) {
+      return existingMessage(inquiry.getId(), requestId).orElseThrow(() -> conflict);
     }
   }
 
@@ -120,7 +176,10 @@ public class InquiryService {
         inquiryRepository
             .findByIdAndMemberId(inquiryId, memberId)
             .orElseThrow(InquiryException::notFound);
-    return MyInquiryDetail.from(inquiry, attachmentRepository.findMetaByInquiryId(inquiryId));
+    return MyInquiryDetail.from(
+        inquiry,
+        messageRepository.findByInquiryIdOrderByIdAsc(inquiryId),
+        attachmentRepository.findMetaByInquiryId(inquiryId));
   }
 
   @Transactional(readOnly = true)
@@ -133,10 +192,33 @@ public class InquiryService {
         .orElseThrow(InquiryException::notFound);
   }
 
+  private void saveAttachments(Long inquiryId, Long messageId, List<Image> images, Instant now) {
+    for (Image image : images) {
+      attachmentRepository.save(
+          new InquiryAttachment(
+              inquiryId, messageId, image.content(), image.name(), image.type(), now));
+    }
+  }
+
   private Optional<SubmitResult> existing(Long memberId, String requestId) {
     return inquiryRepository
         .findByMemberIdAndClientRequestId(memberId, requestId)
         .map(inquiry -> new SubmitResult(InquiryReceipt.from(inquiry), false));
+  }
+
+  private Optional<MessageResult> existingMessage(Long inquiryId, String requestId) {
+    return messageRepository
+        .findByInquiryIdAndClientRequestId(inquiryId, requestId)
+        .map(
+            message ->
+                new MessageResult(
+                    MessageView.from(message, attachmentRepository.findMetaByInquiryId(inquiryId)),
+                    false));
+  }
+
+  private static InquiryException closed() {
+    return new InquiryException(
+        HttpStatus.CONFLICT, "INQUIRY_CLOSED", "종료된 문의에는 더 쓸 수 없어요. 새 문의로 보내 주세요.");
   }
 
   /** INQ-YYYYMMDD-NNNN. 날짜는 한국 시간, 번호는 그날 접수 순서다. */
@@ -160,47 +242,6 @@ public class InquiryService {
     return new Posting(id, url);
   }
 
-  private List<Image> images(List<MultipartFile> files) {
-    List<MultipartFile> selected = files == null ? List.of() : files;
-    if (selected.size() > InquiryImages.MAX_COUNT) {
-      throw InquiryException.invalidField("attachments", "첨부는 3개까지 올릴 수 있습니다.");
-    }
-    List<Image> images = new ArrayList<>(selected.size());
-    for (MultipartFile file : selected) {
-      if (file.isEmpty()) {
-        throw InquiryException.invalidField("attachments", "빈 파일은 올릴 수 없습니다.");
-      }
-      if (file.getSize() > InquiryImages.MAX_BYTES) {
-        throw tooLarge();
-      }
-      byte[] content;
-      try {
-        content = file.getBytes();
-      } catch (IOException exception) {
-        throw InquiryException.invalidField("attachments", "첨부 파일을 읽지 못했습니다.");
-      }
-      if (content.length > InquiryImages.MAX_BYTES) {
-        throw tooLarge();
-      }
-      String type =
-          InquiryImages.detectContentType(content)
-              .orElseThrow(
-                  () ->
-                      new InquiryException(
-                          HttpStatus.BAD_REQUEST,
-                          "UNSUPPORTED_ATTACHMENT_TYPE",
-                          "PNG·JPEG·GIF·WebP 이미지만 올릴 수 있습니다.",
-                          Map.of("attachments", "PNG·JPEG·GIF·WebP 이미지만 올릴 수 있습니다.")));
-      images.add(new Image(content, InquiryImages.safeName(file.getOriginalFilename()), type));
-    }
-    return images;
-  }
-
-  private static InquiryException tooLarge() {
-    return new InquiryException(
-        HttpStatus.BAD_REQUEST, "ATTACHMENT_TOO_LARGE", "첨부 파일은 각 5MB 이하여야 합니다.");
-  }
-
   private static boolean isHttpUrl(String value) {
     try {
       URI uri = URI.create(value);
@@ -216,6 +257,4 @@ public class InquiryService {
   }
 
   private record Posting(String id, String url) {}
-
-  private record Image(byte[] content, String name, String type) {}
 }

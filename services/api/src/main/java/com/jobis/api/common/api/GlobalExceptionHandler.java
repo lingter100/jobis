@@ -40,11 +40,11 @@ public class GlobalExceptionHandler {
         .body(ApiError.of(exception.getCode(), exception.getMessage(), exception.getDetails()));
   }
 
-  /** multipart 한도(파일 5MB·요청 16MB)를 넘으면 본문을 읽기 전에 거부된다. */
+  /** multipart 한도(파일 2MB·요청 8MB)를 넘으면 본문을 읽기 전에 거부된다. */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   ResponseEntity<ApiError> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
     return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-        .body(ApiError.of("ATTACHMENT_TOO_LARGE", "첨부 파일은 각 5MB 이하여야 합니다."));
+        .body(ApiError.of("ATTACHMENT_TOO_LARGE", "첨부 파일은 각 2MB 이하여야 합니다."));
   }
 
   @ExceptionHandler(MissingServletRequestPartException.class)

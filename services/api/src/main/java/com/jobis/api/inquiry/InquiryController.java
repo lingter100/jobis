@@ -2,6 +2,8 @@ package com.jobis.api.inquiry;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.inquiry.InquiryViews.InquiryReceipt;
+import com.jobis.api.inquiry.InquiryViews.MessageResult;
+import com.jobis.api.inquiry.InquiryViews.MessageView;
 import com.jobis.api.inquiry.InquiryViews.MyInquiryDetail;
 import com.jobis.api.inquiry.InquiryViews.MyInquiryPage;
 import com.jobis.api.inquiry.InquiryViews.SubmitResult;
@@ -43,6 +45,18 @@ public class InquiryController {
     SubmitResult result = inquiryService.submit(member.id(), request, attachments);
     return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
         .body(result.receipt());
+  }
+
+  /** 본인 문의에 이어서 묻는다. 새로 저장하면 201, 같은 요청 ID의 재전송이면 처음 글을 200으로 준다. */
+  @PostMapping(value = "/{inquiryId}/messages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  ResponseEntity<MessageView> followUp(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @PathVariable Long inquiryId,
+      @Valid @RequestPart("message") InquiryMessageRequest request,
+      @RequestPart(value = "attachments", required = false) List<MultipartFile> attachments) {
+    MessageResult result = inquiryService.followUp(member.id(), inquiryId, request, attachments);
+    return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+        .body(result.message());
   }
 
   @GetMapping
