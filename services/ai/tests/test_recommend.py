@@ -209,3 +209,38 @@ def test_guessed_category_uses_requirements(tmp_path, monkeypatch):
     assert result["total"] == 1 and result["counts"]["recategorized"] == 1
     assert result["items"][0]["recommendation"]["positions"][0]["category"] == "전문·특수직"
     assert engine.recommend({"categories": ["경영·사무"]}, {}, 10)["total"] == 0
+
+
+def test_list_uses_categories_fixed_by_recommender(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    path = tmp_path / "jobs.db"
+    monkeypatch.setattr(db, "DB_PATH", path)
+    monkeypatch.setattr(main, "DB_PATH", path)
+    monkeypatch.setattr(main, "_list_cache", {})
+    monkeypatch.setattr(main, "_category_overrides", {})
+    monkeypatch.setattr(main, "SYNC_REFRESH", True)
+    con = db.connect()
+    db.upsert(con, "rallit", "1", "신입사원 모집", "가사", "https://x/1", posted="2026-10-01", due="2099-10-30")
+    con.commit()
+    labels = tmp_path / "labels.jsonl"
+    labels.write_text(json.dumps({"id": 1, "status": "ok", "model": "m",
+                                  "label": label(requirements=["간호사 면허 소지자", "병동 근무 경험"])},
+                                 ensure_ascii=False) + "\n", encoding="utf-8")
+    manifest = tmp_path / "manifest.jsonl"
+    manifest.write_text(json.dumps({"id": 1, "source": "rallit", "mode": "text", "meta": {"url": "https://x/1"}}) + "\n",
+                        encoding="utf-8")
+    analysis.import_file(con, labels, manifest, "r", log=lambda *_: None)
+    from collector import dedup
+    dedup.build(con)
+    con.close()
+    client = TestClient(main.app)
+
+    def category():
+        items = client.get("/api/v1/job-postings").json()["items"]
+        return items[0]["positions"][0]["category"]
+    assert category() == "경영·사무"                         # 단서가 없어 기본값
+    body = client.post("/api/v1/job-postings/recommendations", json={"conditions": {"categories": ["전문·특수직"]}}).json()
+    assert body["total"] == 1 and body["counts"]["recategorized"] == 1
+    assert category() == "전문·특수직"                       # 목록도 추천과 같은 분야
