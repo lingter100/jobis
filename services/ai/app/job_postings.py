@@ -542,6 +542,8 @@ def list_job_postings(con: sqlite3.Connection, since: date | None = None, until:
     for p in items:
         p["questionCount"] = sum(pos["questionCount"] for pos in p["positions"])
     items.sort(key=lambda p: (p["startAt"], p["companyName"]))
+    from collector import company_logos
+    company_logos.attach(con, items)
     return items
 
 

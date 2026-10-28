@@ -25,7 +25,7 @@ from app.ai.form_check_worker import configured_worker
 from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
-from collector import details
+from collector import details, company_logos
 from collector.config import DB_PATH
 
 
@@ -98,7 +98,20 @@ def _signature(con):
         signature += con.execute("SELECT COUNT(*), MAX(group_id) FROM posting_groups").fetchone()
     # 문항이 새로 생기면 목록의 questionCount도 바뀌어야 한다
     signature += con.execute("SELECT COUNT(*), SUM(length(questions)) FROM posting_questions").fetchone()
+    manifest = company_logos.cache_dir(con) / "index.json"
+    signature += (manifest.stat().st_mtime_ns if manifest.exists() else 0,)
     return signature
+
+
+@app.get("/api/v1/company-logos/{filename}")
+def company_logo(filename: str):
+    import re
+    if not re.fullmatch(r"[0-9a-f]{64}\.png", filename):
+        raise HTTPException(404, detail="기업 로고가 없습니다.")
+    path = DB_PATH.parent / "company_logos" / filename
+    if not path.is_file():
+        raise HTTPException(404, detail="기업 로고가 없습니다.")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 def _build(con, since, until):

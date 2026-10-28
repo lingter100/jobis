@@ -1,0 +1,171 @@
+"""공식 홈페이지 로고 확보·캐시·출처 경계. 네트워크 응답은 시험 자료다."""
+import io
+import json
+import sqlite3
+
+import pytest
+from PIL import Image
+
+from collector import company_logos as logos
+
+
+@pytest.fixture
+def con(tmp_path):
+    connection = sqlite3.connect(tmp_path / "jobs.db")
+    connection.execute("CREATE TABLE companies(name TEXT, homepage TEXT)")
+    yield connection
+    connection.close()
+
+
+def png():
+    image = io.BytesIO()
+    Image.new("RGB", (64, 32), "blue").save(image, "PNG")
+    return image.getvalue()
+
+
+def provider(calls, *, robots="User-agent: *\nAllow: /", html='<img class="logo" src="/logo.png">'):
+    def get(url, limit=logos.MAX_BYTES):
+        calls.append(url)
+        if url.endswith("robots.txt"):
+            return 200, "text/plain", robots.encode(), url
+        if url.endswith(".png"):
+            return 200, "image/png", png(), url
+        return 200, "text/html", html.encode(), url
+    return get
+
+
+def test_store_attach_and_negative_name_match(con):
+    con.execute("INSERT INTO companies VALUES(?,?)", ("주식회사 예시기업", "https://example.com"))
+    calls = []
+    items = [{"companyName": "㈜예시기업"}, {"companyName": "예시기업 대리점"}]
+    logos.attach(con, items)
+    assert "logoUrl" not in items[0]
+    result = logos.run(con, get=provider(calls))
+    logos.attach(con, items)
+    assert result["stored"] == 1
+    assert items[0]["logoUrl"].startswith("/api/v1/company-logos/")
+    assert "logoUrl" not in items[1]
+    assert len(calls) == 3
+    # 같은 기업의 후속 공고는 저장 로고를 재사용하며 외부 요청을 추가하지 않는다.
+    assert logos.run(con, get=provider(calls))["attempted"] == 0
+    assert len(calls) == 3
+    print("baseline=0 stored=1 first_requests=3 repeat_requests=0")
+
+
+def test_changed_homepage_does_not_reuse_old_logo(con):
+    con.execute("INSERT INTO companies VALUES('예시기업','https://example.com')")
+    logos.run(con, get=provider([]))
+    con.execute("UPDATE companies SET homepage='https://example.org'")
+    item = {"companyName": "예시기업"}
+    logos.attach(con, [item])
+    assert "logoUrl" not in item
+
+
+def test_ambiguous_names_and_shared_group_homepages_are_excluded(con):
+    con.executemany("INSERT INTO companies VALUES(?,?)", [
+        ("예시기업", "https://example.com"), ("(주)예시기업", "https://example.org"),
+        ("별도기업", "https://group.example.com"), ("다른계열사", "https://group.example.com"),
+    ])
+    calls = []
+    result = logos.run(con, get=provider(calls))
+    assert result["ambiguous"] == 3
+    assert result["attempted"] == 0
+    assert calls == []
+
+
+def test_robots_denial_and_failure_cache(con):
+    con.execute("INSERT INTO companies VALUES('예시기업','https://example.com')")
+    calls = []
+    get = provider(calls, robots="User-agent: *\nDisallow: /")
+    result = logos.run(con, get=get, clock=lambda: 1000000)
+    assert result["failed"] == 1
+    assert len(calls) == 1
+    assert logos.run(con, get=get, clock=lambda: 1000001)["attempted"] == 0
+    assert logos.run(con, get=get, clock=lambda: 1000000 + 8 * 86400)["attempted"] == 1
+
+
+def test_external_logo_and_html_disguised_as_image_are_rejected():
+    calls = []
+    def get(url, limit=logos.MAX_BYTES):
+        calls.append(url)
+        if url.endswith("robots.txt"):
+            return 200, "text/plain", b"User-agent: *\nAllow: /", url
+        return 200, "text/html", b'<img class="logo" src="https://other.example.com/logo.png">', url
+    with pytest.raises(ValueError, match="사용 가능한 로고 없음"):
+        logos.discover("https://example.com", get)
+    assert not any("other.example.com" in url for url in calls)
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "http://example.com", "https://user:pass@example.com", "https://example.com:8080", "https://service.local", "https://www.saramin.co.kr"])
+def test_unsafe_urls_are_rejected(url):
+    with pytest.raises(ValueError):
+        logos.origin(url)
+
+
+def test_mixed_public_private_dns_is_rejected(monkeypatch):
+    monkeypatch.setattr(logos.socket, "getaddrinfo", lambda *a, **k: [
+        (2, 1, 6, "", ("8.8.8.8", 443)), (2, 1, 6, "", ("127.0.0.1", 443)),
+    ])
+    with pytest.raises(ValueError, match="비공개 주소 차단"):
+        logos.public_ip("example.com")
+
+
+def test_batch_limit_and_png_normalization(con):
+    con.executemany("INSERT INTO companies VALUES(?,?)", [("기업가", "https://example.com"), ("기업나", "https://example.org")])
+    result = logos.run(con, get=provider([]), limit=1)
+    assert result["attempted"] == result["stored"] == 1
+    manifest = json.loads((logos.cache_dir(con) / "index.json").read_text(encoding="utf-8"))
+    key = next(iter(manifest.values()))["hash"]
+    with Image.open(logos.cache_dir(con) / f"{key}.png") as image:
+        assert image.format == "PNG"
+        assert max(image.size) <= 256
+
+
+def test_logo_api_only_serves_normalized_cache(con, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    con.execute("INSERT INTO companies VALUES('예시기업','https://example.com')")
+    logos.run(con, get=provider([]))
+    item = {"companyName": "예시기업"}
+    logos.attach(con, [item])
+    monkeypatch.setattr(main, "DB_PATH", logos.cache_dir(con).parent / "jobs.db")
+    client = TestClient(main.app)
+    response = client.get(item["logoUrl"])
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert "immutable" in response.headers["cache-control"]
+    assert response.content.startswith(b"\x89PNG")
+    assert client.get("/api/v1/company-logos/index.json").status_code == 404
+    assert client.get("/api/v1/company-logos/" + "0" * 64 + ".png").status_code == 404
+    assert client.get("/api/v1/company-logos/..%2Fjobs.db").status_code == 404
+
+
+def test_redirect_to_other_host_stops_before_second_request(monkeypatch):
+    calls = []
+    class Connection:
+        def __init__(self, host, **kwargs):
+            calls.append(host)
+        def request(self, *args, **kwargs):
+            pass
+        def getresponse(self):
+            return self
+        status = 302
+        def getheader(self, key):
+            return "https://other.example.com/logo.png"
+        def close(self):
+            pass
+    monkeypatch.setattr(logos, "PinnedHTTPS", Connection)
+    monkeypatch.setattr(logos.net, "throttle", lambda url: None)
+    with pytest.raises(ValueError, match="다른 호스트"):
+        logos.fetch("https://example.com/logo.png")
+    assert calls == ["example.com"]
+
+
+def test_concurrent_run_is_rejected_and_lock_is_released(con):
+    directory = logos.cache_dir(con)
+    directory.mkdir()
+    with logos.cache_lock(directory), pytest.raises(OSError):
+        logos.run(con, get=provider([]))
+    assert logos.run(con, get=provider([]))["attempted"] == 0

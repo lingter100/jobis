@@ -8,7 +8,7 @@ import sys
 import time
 import traceback
 
-from . import db, dedup, details
+from . import db, dedup, details, company_logos
 from .config import MissingKey
 from .sources import alio, work24, work24_api, demoday, ats, groups, rallit, careerlink, applyin
 
@@ -51,6 +51,10 @@ def main(args):
     names = [a for a in args if not a.startswith("--")]
     con = db.connect()
     collect(con, names)
+    try:
+        print("기업 로고:", company_logos.run(con), flush=True)
+    except Exception as e:
+        print(f"[company_logos] 실패: {type(e).__name__}", flush=True)
     total = con.execute("SELECT source, COUNT(*) FROM postings GROUP BY source").fetchall()
     print("누적:", dict(total), flush=True)
     print("중복 묶기:", dedup.build(con), flush=True)
