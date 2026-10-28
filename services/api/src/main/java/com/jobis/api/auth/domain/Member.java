@@ -114,6 +114,22 @@ public class Member {
     return createdAt;
   }
 
+  /** 정지 해제. 정지 시각·사유는 DB 제약상 상태와 함께 비운다. */
+  public void unsuspend(Instant now) {
+    this.status = MemberStatus.ACTIVE;
+    this.suspendedAt = null;
+    this.suspendReason = null;
+    this.updatedAt = now;
+  }
+
+  public Instant getSuspendedAt() {
+    return suspendedAt;
+  }
+
+  public String getSuspendReason() {
+    return suspendReason;
+  }
+
   public boolean isAdmin() {
     return role == MemberRole.ADMIN;
   }
