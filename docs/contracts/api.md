@@ -397,6 +397,47 @@ WF-ADM-09·[ADR-0061](../adr/0061-inquiry-conversation.md). 관리자 세션이 
 
 API가 매일 03:30(한국 시간)에 실행한다. 마지막 답변 뒤 7일(`INQUIRY_AUTO_CLOSE_AFTER`) 동안 사용자 응답이 없는 `ANSWERED` 문의를 `CLOSED`(사유 "자동 종료")로 바꾸고, 종료 후 30일(`INQUIRY_RETENTION`)이 지난 문의를 첨부·대화와 함께 삭제한다. 시스템 동작이라 감사 로그 대신 서버 로그에 건수만 남긴다. `INQUIRY_CLEANUP_ENABLED=false`면 실행하지 않는다.
 
+## 관리자 신고 API
+
+WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 같은 대상(`targetType`, `targetId`)에 들어온 신고를 한 묶음으로 보고 접수(`RECEIVED`) 신고를 한 번에 처리한다. `targetType`은 `POST`·`COMMENT`·`MEMBER`다. 처리 사유는 신고 행에 칸이 없어 감사 로그에 남기고, 신고 행에는 처리자(`handledBy`)·처리 시각(`handledAt`)을 기록한다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/reports?status&targetType&page&size` | 묶음 목록. `status`는 생략하면 `RECEIVED`이고, 그 상태의 신고만 묶는다. 마지막 신고 순, `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
+| `GET /admin/reports/{targetType}/{targetId}` | 묶음 상세. 대상 요약, 원문 `body`(글·댓글, 숨긴 것도 보인다), 댓글이면 `postTitle`, 접수 신고 수 `pendingCount`, 모든 상태의 신고 `reports[{id, reporterId, reporterNickname, reason, status, createdAt, handledBy, handledByNickname, handledAt}]`(최신순). 신고가 없으면 `404 REPORT_NOT_FOUND` |
+| `POST /admin/reports/{POST\|COMMENT}/{id}/hide` | 글·댓글을 숨기고 접수 신고를 `RESOLVED`로 닫는다. 댓글이면 글의 `commentCount`에서 1을 뺀다. 감사 로그 `REPORT_HIDE` |
+| `POST /admin/reports/{POST\|COMMENT}/{id}/restore` | 숨긴 글·댓글을 다시 보이게 한다. 댓글이면 `commentCount`에 1을 더한다. 신고 상태는 바꾸지 않는다. 감사 로그 `REPORT_RESTORE` |
+| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다 |
+| `POST /admin/reports/{targetType}/{targetId}/reject` | 조치하지 않고 접수 신고를 `REJECTED`로 닫는다. 감사 로그 `REPORT_REJECT` |
+
+목록 항목:
+
+```json
+{
+  "targetType": "COMMENT",
+  "targetId": 31,
+  "reportCount": 2,
+  "firstReportedAt": "2026-10-28T01:00:00Z",
+  "lastReportedAt": "2026-10-28T03:00:00Z",
+  "target": {
+    "exists": true,
+    "summary": "댓글 본문 앞 80자…",
+    "postId": 7,
+    "memberId": 12,
+    "memberNickname": "글쓴이",
+    "memberEmail": "writer@example.com",
+    "memberStatus": "ACTIVE",
+    "hidden": false
+  }
+}
+```
+
+- `target.summary`는 글 제목, 댓글 본문 앞부분, 사용자 닉네임이다. `postId`는 글이면 자신, 댓글이면 달린 글이다. `memberId`는 글·댓글 작성자 또는 신고된 사용자다. 대상 행이 없으면 `exists: false`이고 나머지는 비어 있다.
+- 처리 요청 본문은 `{ "reason": "..." }`이며 1~500자 필수다. 비어 있으면 `400 INVALID_REQUEST`다.
+- 접수 신고가 없으면 `409 NO_PENDING_REPORTS`다(복구 제외). 이미 숨긴 대상을 숨기면 `409 ALREADY_HIDDEN`, 숨기지 않은 대상을 복구하면 `409 NOT_HIDDEN`이다. 다른 경로로 이미 숨기거나 정지한 대상에 남은 신고는 조치 없음으로 정리한다.
+- 사용자 신고에 숨김·복구를 요청하면 `400 REPORT_ACTION_NOT_SUPPORTED`다. 사용자 정지 해제는 회원 관리에서 한다.
+- 감사 로그 대상 종류는 글 `COMMUNITY_POST`, 댓글 `COMMUNITY_COMMENT`, 사용자 `MEMBER`다. 변경 내용에는 처리한 신고 수와 숨김 전후, 댓글이면 글 ID만 넣고 본문은 넣지 않는다.
+
 ## 커뮤니티 API
 
 정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
