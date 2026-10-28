@@ -28,7 +28,7 @@
 | 하드웨어 | 사용자 Windows PC |
 | 소프트웨어 | Playwright MCP, 별도 headless Chrome, CPU 검증 도구 |
 | 모델·체크포인트 | Codex 수집/자체 원문 검수. 학생 모델 학습 없음 |
-| 데이터 버전·해시 | baseline EXP-0050, 확대본 dataset-v4-verified; 아래 digest 참조 |
+| 데이터 버전·해시 | baseline EXP-0050, 최신 확대본 dataset-v6-verified; 버전별 digest 아래 보존 |
 | 시드 | 무작위 재분할 없음 |
 
 ## 5. 실행 절차
@@ -36,7 +36,7 @@
 실행 원본은 Git 밖 `Jobis/test-runs/214-outcome-20261028/expansion-01/`에 기록한다. 새로운 사이트는 관찰한 링크만 따라가고, 입력·저장 전후와 reload 이후 값을 같은 Locator로 읽는다. 사이트 변경·인증/동의 대기·임시저장 미지원도 기록한다.
 
 ```powershell
-python -m modeling.question_navigation.outcome_dataset --manifest <private>/prepared-v5/manifest.json --cases <private>/prepared-v5/cases.json --review <private>/prepared-v5/review.json --splits <private>/prepared-v5/splits.json --private-values <private>/prepared-v5/private-values.json --out <private>/dataset-new
+python -m modeling.question_navigation.outcome_dataset --manifest <private>/prepared-v7/manifest.json --cases <private>/prepared-v7/cases.json --review <private>/prepared-v7/review.json --splits <private>/prepared-v7/splits.json --private-values <private>/prepared-v7/private-values.json --out <private>/dataset-new
 python -m pytest tests/test_outcome_dataset.py tests/test_demonstration_dataset.py tests/test_workflow_capture.py -q
 ruff check modeling/question_navigation/outcome_dataset.py tests/test_outcome_dataset.py
 ```
@@ -51,8 +51,10 @@ CPU 명령의 실행 위치는 `services/ai`다. 출력 폴더는 새 경로를 
 | WINS + KB·유안타 원본 대조 | 106 | 16 |
 | 명인제약 원본 대조 + 후보 문맥 보완 | 118 | 20 |
 | HRDMS 실수집·저장 후 재조회 | 131 | 24 |
+| 교보문고 과거 저장 원본 대조 | 136 | 28 |
+| SK쉴더스 공개 양식 문항 대조 | 137 | 28 |
 
-- 최종 확정본: 156개 후보 중 155개 통과, 1개 거절. **학습/평가 예제 131개와 저장 확인 기록 24개를 합친 수**이며 155개 SFT 예제가 아니다.
+- v4 확정본: 156개 후보 중 155개 통과, 1개 거절. **학습/평가 예제 131개와 저장 확인 기록 24개를 합친 수**이며 155개 SFT 예제가 아니다. 다음 v4 수치·해시는 당시 결과로 보존한다.
 - 문항 과제 9개 묶음·필드 대응 122개. train70/dev4/test57. 원본 재사용 58개·신규 실수집 73개. 통과 그룹 8개, 시도 그룹 9개. 거절된 토스 그룹을 검증 기업 수에 포함하던 집계를 분리했다.
 - 범주별 예제: 기본34, 학력27, 자격8, 첨부5, 자소서28, 활동26, 경력2, 어학1. 사진은 loaded/육안 확인 기록이며 사진 동일성 매핑 예제는 없다.
 - 원본 57개 hash/size 대조. 알려진 개인 값 91개에 대한 JSONL 문자열 혼입 검사 0건. 패턴 검사는 완전 비식별 보장이 아니며 자체 원문 검수를 병행했다.
@@ -62,6 +64,23 @@ CPU 명령의 실행 위치는 `services/ai`다. 출력 폴더는 새 경로를 
 - WINS은 실제 156개 감싼 단계 중 도구 실패 2개를 보존했다. 이 수는 승인된 정책 학습 정답 수가 아니다. 비밀번호 설정·사용자 인증은 Trace 밖에서 처리했다.
 - HRDMS는 39개 감싼 단계 중 도구 실패 3개를 보존했다. 인증 상태 전달 실패 원본까지 포함한 Trace3개를 더해 총8개 ZIP CRC 검사 통과. `export-audit-v4.json`에 개별 SHA·크기·검증 결과를 보존했다. 최종 자료는 `prepared-v5`와 `dataset-v4-verified`다.
 - CPU 검증: 최초 관련 43개 통과, 확대 중 합성 음성 사례 테스트 1개 실패(부분 문자열을 만들려던 `[:2]`가 2글자 원본 전체였음), 원문 일부를 제거하도록 고친 뒤 58개 통과. 후속 집계·공백 포함·분량 범위 검증을 더해 최종 67개 통과(0.37초), Ruff 통과. 시간은 테스트 실행 시간이며 모델 처리속도가 아니다.
+
+### v6 추가 원본 검수와 로그인 뒤 관찰
+
+- `prepared-v7` → `dataset-v6-verified`: 후보166개 중165개 통과. 예제137개(문항 묶음11·필드 대응126)와 확인 기록28개, 거절1개를 구분한다. train75/dev5/test57, 통과 그룹10·시도 그룹11, 과거 원본63·신규 실수집74개다.
+- 원본77개 해시 대조, 알려진 개인 값99개 혼입0건, 당시 Trace10개 CRC 통과. cases digest `59fa460be353cf0c41012e33b800fb69fc2126b58a49704387d4efc4c6aca924`, manifest digest `d755b291db955eabb5f6181c9a94add03ef97b4f611d3b5ef19f40bee0cb3c07`.
+- 교보문고는 과거 저장·재조회 원문을 승인 답변 파일과 직접 비교했다. 실제 질문2개가 입력칸4개로 나뉜 구조다. 후속 입력칸을 새 질문으로 늘리지 않았고 분량 표시가 없는 칸은 제한을 null로 유지했다. 현재 사이트 호환성이나 현재 저장을 검증한 것은 아니다.
+- SK쉴더스 공개 양식의 질문4개는 800/500/500/500 카운터를 비개인 한글 시험문구로 확인하고 모두 지웠다. label의 별표·필수 안내와 aria-required=false가 달라 표시 근거를 보존했다. 공백 포함 여부는 명시 문구가 없어 null이다.
+- JOBSSAFY 사이트만 제외한다는 사용자 지시를 반영했다. 다른 기업의 로그인 후 수집은 승인 범위대로 계속한다. 원문 텍스트 검사1건은 우리가 넣은 `jobssafyExcluded=true` 메타데이터였고 실제 제외 사이트 원문은 아니었다. 원래 검사 결과를 지우지 않고 `exclusion-review-v6.json`에 분류를 추가했다.
+- 정상JLS는 필수 동의3개의 펼친 본문이 비어 있어 입력·동의를 진행하지 않았다. 차단 원본만 남겼으며 통과 예제/기업 수에 합산하지 않았다.
+
+SK쉴더스 로그인 뒤에는 사진, 기본정보, 고교/대학교, SQLD, 교육·프로젝트5개 행, 경험기술서, 공통 이력서 파일, 포트폴리오 링크, 승인 답변4개(431/366/329/358자)를 입력했다. 마이페이지에 마지막 저장 시각과 작성 중인 지원서가 보였고, 다시 열어12개 비교 구역이 일치했다. 사진300×400 loaded도 확인했다. 주소 검색에서 실제 아파트의 우편번호가00000으로 나와 주소는 비웠다. 활동은5개 제한으로 나머지 원문을 경험기술서에 보존했다. 실제 직장 경력·외국어 성적을 만들지 않았다.
+
+수동 `임시저장` 호출은 disabled로 실패했지만 그 전에 저장된 초안이 있었다. 이를 수동 저장 성공으로 바꾸지 않는다. 필수 동의는 재조회 때 해제됐고 선택 동의는 전후 모두 false였다. 추가 조건부 동의나 최종 제출은 실행하지 않았다. 저장 관찰 시각과 실제 저장 호출 시각을 구분하는 근거 계약이 남아 **로그인 뒤 결과는137개/28개에 아직 합산하지 않았다.**
+
+공개 단계 포함170개 원본 단계와13개 도구 실패를 `skshieldus-auth-workflow.json`에 보존했다. 원본 SHA `3a1a8ff0366ec33842c5e81dbc931fc917e95464e8c279617d4dfdeafac1b7b1`. 인증 뒤 Trace는153,211,317bytes, 해제 크기210,564,060bytes, SHA `ec71f507b1fcaa9972319e1545700026580746ac4e3c843b43be631d9d1989a6`, CRC 통과다. 로그인 입력은 녹화 밖에서 처리했다.
+
+원본 Trace가200MiB 해제 제한을 넘어 `TRACE_TOO_LARGE`로 거절됐다. 임시 폴더 권한 오류도 별도로 기록했다. 한도를 높이지 않고 원본을 유지한 채 context-options/before/after 줄만 원문 그대로 복사해 호출 전용 진단 ZIP을 만들었다. 원본 ZIP·멤버·선택한 줄의 SHA와 줄 번호를 별도 provenance로 연결했다. 이 파생본은 화면 재현용이 아니다. 인덱스 결과 단일 호출 검수 후보79, 미검증 실패9, 시간 경계3, 관찰2, 인증/동의 경계10, 미지원 의미 행동67이다. 호출166개 중90개가 시간 후보로 연결됐으며 **행동 학습 예제0개/미승인 상태**를 유지한다. 미지원 행동 분류와 원자 행동별 검수가 다음 작업이다.
 
 ### 실제 저장·재조회 범위
 
