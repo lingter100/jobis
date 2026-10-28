@@ -1,7 +1,7 @@
 # 회원가입·로그인·계정 보안 구현
 
 - 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28
-- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0070](adr/0070-account-security-and-withdrawal.md)
+- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
 

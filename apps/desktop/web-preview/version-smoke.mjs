@@ -1,17 +1,22 @@
 // 실제 패키지의 버전 표시는 모의 배포 응답으로 검사한다. 서버의 latest는 변경하지 않는다.
 import assert from "node:assert/strict";
 import { _electron } from "playwright";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { VERSION, WEB_ORIGIN } from "./settings.mjs";
+import { WEB_ORIGIN } from "./settings.mjs";
 
 const output = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../release/web-preview",
 );
+const { version: VERSION } = JSON.parse(
+  await readFile(join(output, "build-info.json"), "utf8"),
+);
 const electron = await _electron.launch({
-  executablePath: join(output, "win-unpacked/Jobis Web Preview.exe"),
+  executablePath: process.argv[2]
+    ? resolve(process.argv[2])
+    : join(output, "win-unpacked/Jobis Web Preview.exe"),
   args: ["--jobis-web-smoke"],
   timeout: 60000,
 });

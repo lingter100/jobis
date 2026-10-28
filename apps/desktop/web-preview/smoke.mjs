@@ -1,13 +1,16 @@
 // 실제 Electron 패키지를 격리된 비인증 세션에서 확인한다. 사용자 데이터는 쓰지 않는다.
 import assert from "node:assert/strict";
 import { _electron } from "playwright";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { VERSION, WEB_ORIGIN } from "./settings.mjs";
+import { WEB_ORIGIN } from "./settings.mjs";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const output = join(desktop, "release/web-preview");
+const { version: VERSION } = JSON.parse(
+  await readFile(join(output, "build-info.json"), "utf8"),
+);
 const executablePath = process.argv[2]
   ? resolve(process.argv[2])
   : join(output, "win-unpacked/Jobis Web Preview.exe");
@@ -74,7 +77,11 @@ try {
           version: (await response.json()).version,
         };
       });
-      assert.deepEqual(releaseCheck, { status: 200, source: null, version: VERSION });
+      assert.deepEqual(releaseCheck, {
+        status: 200,
+        source: null,
+        version: VERSION,
+      });
       assert.equal(
         await page.getByRole("link", { name: "데스크톱 앱 다운로드" }).count(),
         0,

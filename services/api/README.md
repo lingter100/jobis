@@ -78,4 +78,4 @@ mvn test
 
 통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부, Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인, 이메일 일회 인증·비밀번호 변경 후 전 세션 폐기·자체/Google 전용 계정 탈퇴를 H2 격리 DB에서 검증한다. 실제 SMTP 수신, Google 공개 키 ID 토큰과 제공 MySQL Flyway V14 적용은 별도 수행한다.
 
-기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md), [ADR-0070](../../docs/adr/0070-account-security-and-withdrawal.md)이다.
+기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md), [ADR-0071](../../docs/adr/0071-account-security-and-withdrawal.md)이다.

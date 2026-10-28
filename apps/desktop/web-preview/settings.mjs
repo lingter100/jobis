@@ -1,4 +1,8 @@
 // 시험 빌드는 기존 개발 환경만 사용하며 PC 연결 앱의 설정을 바꾸지 않는다.
 export const WEB_ORIGIN = "https://k15b103.p.ssafy.io:28443";
-export const VERSION = "0.1.0-preview.221";
+// 빌드 시 고정 문자열로 치환한다. 실행 PC의 환경 변수로 버전이 바뀌지 않는다.
+export const VERSION =
+  typeof __JOBIS_DESKTOP_VERSION__ === "string"
+    ? __JOBIS_DESKTOP_VERSION__
+    : "0.1.0-preview.221";
 export const PRODUCT_NAME = "Jobis Web Preview";
