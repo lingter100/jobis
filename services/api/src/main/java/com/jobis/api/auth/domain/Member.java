@@ -72,6 +72,11 @@ public class Member {
     return nickname;
   }
 
+  public void updateNickname(String nickname, Instant now) {
+    this.nickname = nickname;
+    this.updatedAt = now;
+  }
+
   public MemberRole getRole() {
     return role;
   }
