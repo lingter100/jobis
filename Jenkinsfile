@@ -17,9 +17,12 @@ def buildMattermostPayload(Map context) {
         status = phase == 'deploy' ? '백업·배포 중단 · 서버 상태 확인 필요' : '파이프라인 중단 · 배포 미실행'
     } else if (result == 'FAILURE') {
         status = phase == 'deploy' ? '백업·배포 실패 · 복원 결과는 로그 확인' :
-            (phase == 'verify' ? '검사·빌드 실패 · 배포 미실행' : '소스 준비 실패 · 배포 미실행')
+            (phase in ['verify', 'desktop-build'] ? '검사·빌드 실패 · 배포 미실행' : '소스 준비 실패 · 배포 미실행')
     } else {
         status = "배포 완료 미확인 · 파이프라인 ${result}"
+    }
+    if (context.verified && context.desktopRequired && !context.desktopPublished) {
+        status = '웹 배포 확인 · 데스크톱 앱 게시 미완료'
     }
 
     def revision = context.revision ? context.revision.take(12) : '확인 전'
@@ -68,6 +71,8 @@ def notifyDeploymentResult(String commitMessage = '', String attribution = '') {
         result: currentBuild.currentResult,
         phase: env.PIPELINE_PHASE,
         verified: env.DEPLOY_VERIFIED == 'true',
+        desktopRequired: env.DESKTOP_REQUIRED == 'true',
+        desktopPublished: env.DESKTOP_PUBLISHED == 'true',
         revision: env.REVISION ?: env.GIT_COMMIT,
         commitMessage: commitMessage,
         attribution: attribution,
@@ -111,6 +116,7 @@ pipeline {
                         error('master와 develop만 배포할 수 있습니다.')
                     }
                     env.DEPLOY_ENV = env.BRANCH_NAME == 'master' ? 'prod' : 'dev'
+                    env.DESKTOP_REQUIRED = env.BRANCH_NAME == 'develop' ? 'true' : 'false'
                     env.REVISION = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                     deploymentCommitMessage = readDeploymentCommitMessage()
                     deploymentAttribution = readDeploymentAttribution()
@@ -123,11 +129,27 @@ pipeline {
                 sh 'bash infra/deploy/ci.sh "$DEPLOY_ENV"'
             }
         }
+        stage('Build desktop preview') {
+            when { branch 'develop' }
+            steps {
+                script { env.PIPELINE_PHASE = 'desktop-build' }
+                sh 'bash infra/desktop/prepare.sh "$REVISION"'
+                archiveArtifacts artifacts: 'apps/desktop/release/web-preview/*.exe,apps/desktop/release/web-preview/*.json,apps/desktop/release/web-preview/version.txt', fingerprint: true
+            }
+        }
         stage('Backup and deploy') {
             steps {
                 script { env.PIPELINE_PHASE = 'deploy' }
                 sh 'bash infra/deploy/deploy.sh "$DEPLOY_ENV" "$REVISION"'
                 script { env.DEPLOY_VERIFIED = 'true' }
+            }
+        }
+        stage('Publish desktop preview') {
+            when { branch 'develop' }
+            steps {
+                script { env.PIPELINE_PHASE = 'desktop-publish' }
+                sh 'bash infra/desktop/publish.sh "$REVISION"'
+                script { env.DESKTOP_PUBLISHED = 'true' }
             }
         }
     }
