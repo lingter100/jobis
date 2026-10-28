@@ -26,6 +26,8 @@ export const ROUTES = {
   auth: "/auth",
   account: "/account",
   accountCareer: "/account/career",
+  /** 내 문의 내역 */
+  myInquiries: "/account/inquiries",
   faq: "/faq",
   notices: "/notices",
   /** 공지 상세. 정적 export라 id를 쿼리로 넘긴다. */

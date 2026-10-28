@@ -192,6 +192,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "FAQ", href: ROUTES.faq },
     { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
+    { label: "내 문의 내역", href: ROUTES.myInquiries },
     { label: "제휴 제안", href: ROUTES.comingSoon },
   ],
 ];
