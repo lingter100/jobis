@@ -33,15 +33,13 @@ def is_default(name):
 
 
 def rule_category(con, p):
-    """지금 코드의 규칙을 서비스와 같은 입력(공고 행 제목 + 원문 힌트)에 적용한다. (분야, 규칙 적중 여부)"""
+    """지금 코드의 규칙을 서비스와 같은 입력(공고 행 제목 + 원문 힌트)에 적용한다.
+    (앞에서부터 처음 맞는 분야 = R1, 서비스 category_of = R3, 규칙 적중 여부)"""
     title, raw_text = con.execute("SELECT title, raw FROM postings WHERE id = ?", (p["rowId"],)).fetchone()
     raw = J._raw(raw_text)
-    hints = []
-    for key in J.CATEGORY_FIELDS:
-        v = raw.get(key)
-        hints += [str(x) for x in v] if isinstance(v, list) else [str(v)] if v else []
-    text = " ".join([title or "", *hints])
-    return J.category_of(title, raw), any(pt.search(text) for _, pt in J.CATEGORY_PATTERNS)
+    text = f"{title or ''} {J.category_hints(raw)}"
+    first = next((name for name, pt in J.CATEGORY_PATTERNS if pt.search(text)), None)
+    return first or J.DEFAULT_CATEGORY, J.category_of(title, raw), first is not None
 
 
 def main():
@@ -49,13 +47,16 @@ def main():
     ap.add_argument("--sample", type=Path)
     ap.add_argument("--score", type=Path)
     ap.add_argument("--min-sim", type=float, default=0.35, help="R2: 이보다 덜 비슷하면 기본값 유지")
+    ap.add_argument("--seed", type=int, default=20261028)
+    ap.add_argument("--exclude", type=Path, nargs="*", default=[], help="이전 시험 표본(sample.jsonl) — 겹치지 않게 뺀다")
     a = ap.parse_args()
     con = details.connect()
     pos = positions(con)
     if a.sample:
         dev = random.Random(1).sample([p["name"] for _, p in pos if p["category"] == "경영·사무" and is_default(p["name"])], 40)
-        pool = [(it, p) for it, p in pos if p["name"] not in set(dev)]
-        pick = random.Random(20261028).sample(pool, N)
+        used = {json.loads(x)["rowId"] for f in a.exclude for x in f.read_text(encoding="utf-8").split("\n") if x.strip()}
+        pool = [(it, p) for it, p in pos if p["name"] not in set(dev) and p["rowId"] not in used]
+        pick = random.Random(a.seed).sample(pool, N)
         facts, _ = recommend.load_facts(con, [p["rowId"] for _, p in pick])
         rows = [{"rowId": p["rowId"], "name": p["name"], "title": it["title"], "company": it["companyName"],
                  "requirements": (facts.get(p["rowId"]) or {}).get("requirements", [])[:4]} for it, p in pick]
@@ -75,7 +76,7 @@ def main():
     # R2: 규칙에 걸린 진행 중 직무 전체로 분야별 중심 벡터를 만든다(약한 정답)
     texts, cats, hit_rows = [], [], []
     for it, p in pos:
-        cat, hit = rule_category(con, p)
+        cat, _, hit = rule_category(con, p)
         if hit:
             texts.append(f"{p['name']} {it['title']}")
             cats.append(cat)
@@ -87,21 +88,24 @@ def main():
     report, rows = {}, []
     for rid, gold in labels.items():
         it, p = by_row[rid]
-        r1, hit = rule_category(con, p)
+        r1, r3, hit = rule_category(con, p)
         if hit:
             r2 = r1
         else:
             sims = centers @ semantic.embed([f"{p['name']} {it['title']}"])[0]
             r2 = names[int(sims.argmax())] if sims.max() >= a.min_sim else J.DEFAULT_CATEGORY
-        rows.append({"rowId": rid, "gold": gold, "R0": r0[rid], "R1": r1, "R2": r2,
+        rows.append({"rowId": rid, "gold": gold, "R0": r0[rid], "R1": r1, "R2": r2, "R3": r3,
                      "r0_default": r0[rid] == "경영·사무" and is_default(p["name"])})
-    for system in ("R0", "R1", "R2"):
+    for system in ("R0", "R1", "R2", "R3"):
         ok = [r[system] == r["gold"] for r in rows]
         sub = [r[system] == r["gold"] for r in rows if r["r0_default"]]
         report[system] = {"accuracy": round(sum(ok) / len(ok), 3), "n": len(ok),
                           "accuracy_on_r0_default": round(sum(sub) / max(len(sub), 1), 3), "n_r0_default": len(sub),
                           "predicted_default_share": round(sum(r[system] == J.DEFAULT_CATEGORY for r in rows) / len(rows), 3)}
-    report["confusion_R1_top"] = Counter(f"{r['gold']}→{r['R1']}" for r in rows if r["gold"] != r["R1"]).most_common(12)
+    for system in ("R1", "R3"):
+        report[f"confusion_{system}_top"] = Counter(f"{r['gold']}→{r[system]}" for r in rows
+                                                    if r["gold"] != r[system]).most_common(12)
+        report[f"wrong_to_IT_{system}"] = sum(r[system] == "IT·인터넷" != r["gold"] for r in rows)
     report["rule_hit_positions"] = len(hit_rows)
     (a.score / "score.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     (a.score / "rows.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
