@@ -100,7 +100,7 @@ def discover(con, *, names=None, limit=20, budget=30, clock=time.time, provider=
     stats = {"attempted":0, "stored":0, "deferred":0}
     available = True
     for identity, name in candidates.items():
-        if not identity or (selected is not None and identity not in selected) or len(declared.get(identity, set())) == 1:
+        if not identity or (selected is not None and identity not in selected) :
             continue
         record = registered.get(identity)
         if record:
@@ -109,6 +109,8 @@ def discover(con, *, names=None, limit=20, budget=30, clock=time.time, provider=
             if not previous or previous[0] != record["homepage"]:
                 db.upsert_company(con,"logo_registry",record["id"]+":"+identity,name,homepage=record["homepage"],raw={"sourcePage":record["sourcePage"]})
                 stats["stored"] += 1
+            continue
+        if len(declared.get(identity,set())) == 1:
             continue
         old = cache.get(identity,{})
         refresh = old.get("status")=="verified" and (started-old.get("checked",0)>=30*86400 or identity in backfill)

@@ -67,5 +67,21 @@
     "aliases": [],
     "homepage": "https://www.seocho.go.kr/site/seocho/main.do",
     "sourcePage": "https://www.seocho.go.kr/site/seocho/main.do"
+  },
+  {
+    "id": "must-eldertree",
+    "name": "머스트엘더트리",
+    "aliases": [
+      "엘더트리엔"
+    ],
+    "homepage": "https://www.eldertreen.com/",
+    "sourcePage": "https://www.eldertreen.com/"
+  },
+  {
+    "id": "pnu-dental-hospital",
+    "name": "부산대학교치과병원",
+    "aliases": [],
+    "homepage": "https://www.pnudh.co.kr/pnudh/contents/contents.do?cmnx=23",
+    "sourcePage": "https://www.pnudh.co.kr/pnudh/contents/contents.do?cmnx=23"
   }
 ]

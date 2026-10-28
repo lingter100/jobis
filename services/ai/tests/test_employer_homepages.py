@@ -229,3 +229,28 @@ def test_inline_data_logo_and_lazy_src_are_decoded_without_extra_request():
     data,_=logos.discover('https://example.com/',fetch)
     assert Image.open(io.BytesIO(data)).size==(32,32)
     assert len(calls)==2
+
+
+def test_home_brand_mask_precedes_portfolio_client_logo():
+    calls=[]
+    def fetch(url,limit=logos.MAX_BYTES):
+        calls.append(url)
+        if url.endswith('robots.txt'):return 404,'text/plain',b'',url
+        if url.endswith('brand.svg'):return 200,'image/svg+xml',b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M0 0L20 20"/></svg>',url
+        return 200,'text/html',b'<a href="/" aria-label="Home"><span style="mask-image:url(/brand.svg)"></span></a><img src="/work/client/logo.png">',url
+    data,source=logos.discover('https://example.com/',fetch)
+    assert source=='https://example.com/brand.svg'
+    assert b'path' in data and not any('/work/' in url for url in calls)
+
+
+def test_reviewed_homepage_replaces_broken_declared_logo(con,monkeypatch,tmp_path):
+    registry=tmp_path/'registry.json';registry.write_text(json.dumps([{'id':'verified','name':'Company','homepage':'https://example.com/','sourcePage':'https://example.com/'}]));monkeypatch.setattr(homes,'REGISTRY',registry)
+    db.upsert(con,'demoday','1','Hiring','Company','https://demoday.co.kr/recruits/1',raw={'hiringOrganization':{'name':'Company','logo':'https://static.wanted.co.kr/missing.png'}});con.commit()
+    assert homes.discover(con)['stored']==1
+    def fetch(url,limit=logos.MAX_BYTES):
+        if url.endswith('robots.txt'):return 404,'text/plain',b'',url
+        if url.endswith('logo.svg'):return 200,'image/svg+xml',b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L20 20"/></svg>',url
+        return 200,'text/html',b'<img class="logo" src="/logo.svg">',url
+    assert logos.run(con,get=fetch)['stored']==1
+    items=[{'companyName':'Company'}];logos.attach(con,items)
+    assert items[0]['logoUrl'].endswith('.svg')

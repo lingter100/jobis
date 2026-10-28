@@ -26,7 +26,7 @@ from . import db, net
 from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
-LOGO_DISCOVERY_VERSION = 3
+LOGO_DISCOVERY_VERSION = 4
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -274,7 +274,15 @@ def discover(homepage, get=fetch, *, names=(), request=None):
             continue
     parser = LogoHTML()
     parser.feed(page)
-    candidates = list(dict.fromkeys(parser.logos + parser.icons + ["/apple-touch-icon.png", "/favicon.ico"]))
+    brand_masks = []
+    for anchor in soup.select('a[href]'):
+        target = urljoin(final,anchor['href'])
+        if urlsplit(target).netloc != urlsplit(final).netloc or urlsplit(target).path not in ('','/',urlsplit(final).path):
+            continue
+        for node in anchor.select('[style]'):
+            brand_masks.extend(re.findall(r'(?:-webkit-)?mask-image\s*:\s*url\([\"\']?([^\)\"\']+)',node.get('style','')))
+    image_logos = [url for url in parser.logos if not re.search(r'/(?:work|projects|partners|clients|cases)/',url,re.IGNORECASE)]
+    candidates = list(dict.fromkeys(brand_masks + image_logos + parser.icons + ["/apple-touch-icon.png", "/favicon.ico"]))
     for candidate in candidates[:8]:
         try:
             if candidate.startswith("data:image/"):
@@ -600,13 +608,17 @@ def _run(con, directory, get, limit, budget, clock, names=None):
     started = clock()
     owners, identities = homepage_owners(con, companies)
     selected = {name_key(name) for name in names} if names is not None else None
+    reviewed = {name_key(row[0]) for row in con.execute("SELECT name FROM companies WHERE source='logo_registry'")} if 'source' in {r[1] for r in con.execute('PRAGMA table_info(companies)')} else set()
     result = {"attempted": 0, "stored": 0, "failed": 0, "ambiguous": 0}
     for name in sorted(companies.keys() | declared.keys(), key=lambda key: (bool(manifest.get(key, {}).get("hash")), manifest.get(key, {}).get("checked", 0), key)):
         if selected is not None and name not in selected:
             continue
         homepages = companies.get(name, set())
         direct = declared.get(name, set())
-        if name and len(direct) == 1:
+        if name in reviewed and len(homepages)==1 and owners[origin(next(iter(homepages)))] == {identities.get(name,name)}:
+            identity = next(iter(homepages))
+            kind = "homepage"
+        elif name and len(direct) == 1:
             identity = next(iter(direct))
             kind = "posting"
         elif name and len(homepages) == 1 and owners[origin(next(iter(homepages)))] == {identities.get(name, name)}:
