@@ -74,3 +74,4 @@
 | [0058](0058-optional-peer-approval.md) | MR 팀원 승인 의무 폐지 | 승인 |
 | [0059](0059-lg-local-question-preview.md) | LG 분야별 PC 문항 조회와 비공개 저장 | 승인 |
 | [0060](0060-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 |
+| [0061](0061-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 |
