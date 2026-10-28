@@ -1,4 +1,4 @@
-# EXP-0045: 공고 분석 학습용 정답 500건 확대와 8B 학습
+# EXP-0047: 공고 분석 학습용 정답 500건 확대와 8B 학습
 
 - **상태:** 계획
 - **날짜:** 2026-10-28 (시작) ~ YYYY-MM-DD (완료)
@@ -49,7 +49,7 @@ H200 NVL Device0, vLLM 0.32.0, torch 2.13·transformers 5.19(학습). 정답 작
 python pack_train_gold.py 300 20261028 train_gold_300 handoff/train_gold_200/sample.jsonl
 # 정답 작성 후
 python make_gold_train.py --gold gold_tg_500.jsonl --base labels_v35_32b_train.jsonl --manifest manifest_train.jsonl --out gold_tg/out500
-cd ~/jobis-gpu && setsid nohup bash exp0045_gold_scale.sh > logs/exp0045.log 2>&1 &
+cd ~/jobis-gpu && setsid nohup bash exp0047_gold_scale.sh > logs/exp0047.log 2>&1 &
 ```
 
 ## 6. 결과
@@ -62,3 +62,5 @@ cd ~/jobis-gpu && setsid nohup bash exp0045_gold_scale.sh > logs/exp0045.log 2>&
 - 8B는 같은 교사 라벨의 대조군 없이 기존 G와 비교한다.
 
 ## 9. 결론과 다음 행동
+
+> 번호 변경: 처음에는 EXP-0045로 계획했으나 develop에 같은 번호(다른 기록)가 먼저 병합돼 EXP-0047로 옮겼다. GPU 서버의 실행은 바뀌기 전 이름(`exp0045_gold_scale.sh`, `logs/exp0045.log`)으로 돌고 있다.
