@@ -69,3 +69,4 @@
 | [EXP-0040](experiments/0040-posting-category-fallback.md) | 공고 직무 분류 기본값 오분류 개선 | ai | 완료 |
 | [EXP-0041](experiments/0041-posting-category-head-final.md) | 공고 직무 분류 직무명 끝 단서 우선 판정 | ai | 완료 |
 | [EXP-0042](experiments/0042-posting-category-analysis.md) | 공고 직무 분류 AI 분석 요건 보정 | ai | 완료 |
+| [EXP-0043](experiments/0043-career-material-management.md) | 이력 자료 종류 확장과 영구 삭제 회귀 검증 | api, web | 완료 (로컬 검증) |

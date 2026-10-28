@@ -4,7 +4,7 @@ export const MAX_MATERIAL_FILE_BYTES = 10 * 1024 * 1024;
 
 /** 화면의 입력 초안은 유지하고 현재 자료 종류에서 편집할 수 있는 값만 제출한다. */
 export function normalizeMaterialInput(input: MaterialInput): MaterialInput {
-  const hasIssuer = input.category === "CERTIFICATE" || input.category === "AWARD";
+  const hasIssuer = input.category !== "PHOTO" && input.category !== "PORTFOLIO";
   return {
     ...input,
     title: input.title.trim(),

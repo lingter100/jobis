@@ -11,7 +11,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { materialApi, MaterialApiError } from "../api";
-import { categoryLabel, fileSize, type CareerMaterial, type MaterialFile } from "../types";
+import {
+  categoryLabel,
+  fileSize,
+  materialDateLabel,
+  type CareerMaterial,
+  type MaterialFile,
+} from "../types";
 import { safeMaterialLink } from "../validation";
 
 const date = (value: string) => new Date(value).toLocaleDateString("ko-KR");
@@ -205,7 +211,7 @@ export function MaterialDetailDialog({
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           {item.occurredOn && (
             <div>
-              <dt className="text-[#82929e]">{item.category === "AWARD" ? "수상일" : "취득일"}</dt>
+              <dt className="text-[#82929e]">{materialDateLabel(item.category)}</dt>
               <dd className="mt-1">{item.occurredOn}</dd>
             </div>
           )}
