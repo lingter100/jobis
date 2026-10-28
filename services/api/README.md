@@ -37,8 +37,13 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 - `GET /api/v1/auth/me`: 현재 로그인 회원 조회
 - `POST /api/v1/auth/logout`: 현재 세션 폐기
 - `GET /api/v1/auth/csrf`: 변경 요청용 CSRF 토큰 발급
+- `GET /api/v1/account`, `PATCH /api/v1/account`: 현재 계정 조회·닉네임 변경
+- `POST /api/v1/account/email-verification`, `/email-verification/confirm`: SMTP 발송과 해시한 일회 토큰으로 자체 이메일 확인
+- `POST /api/v1/account/password`: 현재 비밀번호 재확인·변경 후 모든 Jobis 세션 폐기
+- `POST /api/v1/account/withdrawal`: 자체 비밀번호 또는 동일 Google `sub` 재인증 후 중앙 개인 자료 삭제·회원 비식별화
 - Flyway `V1__create_auth_tables.sql`: `app_member`, `member_credential`, `member_session`
 - Flyway `V3__create_oauth_identity.sql`: `member_oauth_identity`
+- Flyway `V13__create_account_security.sql`: 이메일 인증 시각·일회 인증 토큰·탈퇴 파일 삭제 재시도 대기열
 
 상세 계약은 [인증 API 계약](../../docs/contracts/api.md), 설계와 보완 항목은 [인증 구현 문서](../../docs/authentication.md)를 따른다.
 
@@ -51,7 +56,7 @@ cd services/api
 mvn spring-boot:run
 ```
 
-API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. Google 로그인을 사용하려면 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`에 설정하고 같은 값을 웹 빌드에 전달한다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
+API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. Google 로그인을 사용하려면 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`에 설정하고 같은 값을 웹 빌드에 전달한다. 자체 이메일 인증을 사용하려면 `EMAIL_VERIFICATION_ENABLED=true`와 발신 주소·SMTP host/port/계정/TLS를 서버 환경에 설정한다. SMTP 비밀값은 웹 빌드나 Git에 넣지 않는다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
 
 MySQL 연결은 기본적으로 `MYSQL_SSL_MODE=VERIFY_IDENTITY`로 서버 인증서와 호스트명을 검증한다. 인증서가 없는 로컬 개발 MySQL에만 `.env.example`의 `MYSQL_SSL_MODE=DISABLED`를 적용한다. 개발·운영을 같은 호스트에서 제공할 때 `AUTH_SESSION_COOKIE_NAME`과 `AUTH_CSRF_COOKIE_NAME`을 환경마다 다르게 설정한다. 쿠키 이름을 나눠도 포트 사이의 보안 격리는 제공되지 않는다.
 
@@ -71,6 +76,6 @@ cd services/api
 mvn test
 ```
 
-통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부와 Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인을 H2 격리 DB에서 검증한다. Google 공개 키를 이용한 실제 ID 토큰 검증과 제공 MySQL 마이그레이션은 별도 수행한다.
+통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부, Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인, 이메일 일회 인증·비밀번호 변경 후 전 세션 폐기·자체/Google 전용 계정 탈퇴를 H2 격리 DB에서 검증한다. 실제 SMTP 수신, Google 공개 키 ID 토큰과 제공 MySQL Flyway V13 적용은 별도 수행한다.
 
-기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md)이다.
+기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md), [ADR-0067](../../docs/adr/0067-account-security-and-withdrawal.md)이다.

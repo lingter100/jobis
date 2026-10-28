@@ -97,11 +97,12 @@ public class AccountService {
       methods.add("GOOGLE");
     }
     boolean emailVerified =
-        google
-            .filter(MemberOAuthIdentity::isEmailVerified)
-            .map(MemberOAuthIdentity::getProviderEmail)
-            .map(email -> email.equalsIgnoreCase(member.getEmail()))
-            .orElse(false);
+        member.isEmailVerified()
+            || google
+                .filter(MemberOAuthIdentity::isEmailVerified)
+                .map(MemberOAuthIdentity::getProviderEmail)
+                .map(email -> email.equalsIgnoreCase(member.getEmail()))
+                .orElse(false);
     return new AccountProfileResponse(
         member.getId(),
         member.getEmail(),
