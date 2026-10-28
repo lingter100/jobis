@@ -58,13 +58,19 @@ def main():
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--seed", type=int, default=20261027)
+    ap.add_argument("--keep-layers", type=int, help="EXP-0038: 인코더 앞 N층만 남기고 학습 (층 줄이기)")
     a = ap.parse_args()
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     torch.manual_seed(a.seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     tok = AutoTokenizer.from_pretrained(a.model)
-    model = AutoModelForSequenceClassification.from_pretrained(a.model, num_labels=1).to(dev)
+    model = AutoModelForSequenceClassification.from_pretrained(a.model, num_labels=1)
+    if a.keep_layers:
+        encoder = model.base_model.encoder
+        encoder.layer = torch.nn.ModuleList(list(encoder.layer)[:a.keep_layers])
+        model.config.num_hidden_layers = a.keep_layers
+    model = model.to(dev)
     rows = load(a.candidates)
 
     def logits(batch, train=False):
@@ -132,7 +138,7 @@ def main():
             model.save_pretrained(a.out)
             tok.save_pretrained(a.out)
     (a.out / "train_log.json").write_text(json.dumps({"model": a.model, "train_personas": len(train_ids), "dev_personas": len(dev_ids),
-                                                      "pairs": len(rows), "lr": a.lr, "epochs": a.epochs, "seed": a.seed,
+                                                      "pairs": len(rows), "lr": a.lr, "max_length": a.max_length, "keep_layers": a.keep_layers, "epochs": a.epochs, "seed": a.seed,
                                                       "log": log, "best_dev_ndcg": best}, ensure_ascii=False, indent=1),
                                           encoding="utf-8")
     print("[train] DONE", flush=True)
