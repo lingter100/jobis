@@ -16,6 +16,11 @@ spring:
       hibernate.jdbc.time_zone: UTC
   jackson:
     time-zone: UTC
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+      file-size-threshold: 11MB
 
 server:
   forward-headers-strategy: framework
@@ -27,6 +32,10 @@ management:
         include: health,info
 
 jobis:
+  career-materials:
+    purge-enabled: ${CAREER_PURGE_ENABLED:true}
+  notifications:
+    enabled: ${NOTIFICATION_ENABLED:true}
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
     csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}
@@ -36,6 +45,19 @@ jobis:
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:3000}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock-duration: ${AUTH_LOGIN_LOCK_DURATION:PT15M}
+    email-verification:
+      enabled: ${EMAIL_VERIFICATION_ENABLED:false}
+      web-base-url: ${EMAIL_VERIFICATION_WEB_BASE_URL:http://localhost:3000}
+      from: ${EMAIL_VERIFICATION_FROM:}
+      smtp-host: ${SMTP_HOST:}
+      smtp-port: ${SMTP_PORT:587}
+      smtp-username: ${SMTP_USERNAME:}
+      smtp-password: ${SMTP_PASSWORD:}
+      smtp-auth: ${SMTP_AUTH:true}
+      smtp-start-tls: ${SMTP_STARTTLS:true}
+      token-duration: ${EMAIL_VERIFICATION_TOKEN_DURATION:PT30M}
+      resend-cooldown: ${EMAIL_VERIFICATION_RESEND_COOLDOWN:PT1M}
+      hourly-limit: ${EMAIL_VERIFICATION_HOURLY_LIMIT:5}
     google:
       client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
       jwk-set-uri: ${GOOGLE_OAUTH_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}

@@ -20,6 +20,7 @@ erDiagram
         VARCHAR suspend_reason
         DATETIME terms_agreed_at
         DATETIME privacy_agreed_at
+        DATETIME email_verified_at
         DATETIME deleted_at "탈퇴"
     }
     app_member ||--o| member_credential : "비밀번호 자격증명"
@@ -50,6 +51,22 @@ erDiagram
         DATETIME last_seen_at
         DATETIME revoked_at "NULL=유효"
     }
+    app_member ||--o{ member_email_verification : "이메일 인증 요청"
+    member_email_verification {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR email_snapshot
+        CHAR token_hash UK "원문 저장 안 함"
+        DATETIME expires_at
+        DATETIME consumed_at
+    }
+    account_file_deletion {
+        BIGINT id PK
+        BIGINT member_id "탈퇴 회원 식별"
+        VARCHAR storage_key UK
+        INT attempts
+        DATETIME completed_at
+    }
 ```
 
 - 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
@@ -58,6 +75,8 @@ erDiagram
 - 전화번호·광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
+- 자체 이메일 인증 토큰도 원문 대신 SHA-256 해시만 저장하고 만료·일회 사용·재발송 제한을 적용한다.
+- 탈퇴 시 회원은 비식별 tombstone으로 남기고 인증·개인 자료를 삭제한다. 암호화 파일 삭제 실패는 `account_file_deletion`에서 재시도한다.
 
 ## ① 기업·공고
 
@@ -280,7 +299,7 @@ erDiagram
 
 ## ④ 후속: 페르소나·커뮤니티
 
-명세서 범위는 후속(WF-CMT, 신고 처리 WF-ADM-13)이며 첫 출시 완료 조건에 포함되지 않는다.
+명세서 범위는 후속(WF-CMT, 신고 처리 WF-ADM-13)이며 첫 출시 완료 조건에 포함되지 않는다. 2026-10-23 커뮤니티 정책(요구사항 5.14.1절)에 맞춰 차단 테이블과 사용자 신고를 추가했다. 페르소나(`ai_persona`, `persona_id`)는 페르소나 기능 구현 때 마이그레이션에 추가한다.
 
 ```mermaid
 erDiagram
@@ -293,6 +312,8 @@ erDiagram
     community_post ||--o{ community_poll_option : "선택지"
     community_post ||--o{ community_poll_vote : "투표"
     community_poll_option ||--o{ community_poll_vote : "선택"
+    app_member ||--o{ community_member_block : "차단함"
+    app_member ||--o{ community_member_block : "차단됨"
     app_member ||--o{ content_report : "신고"
 
     ai_persona {
@@ -333,9 +354,13 @@ erDiagram
         BIGINT member_id PK, FK
         BIGINT poll_option_id FK
     }
+    community_member_block {
+        BIGINT blocker_id PK, FK
+        BIGINT blocked_id PK, FK
+    }
     content_report {
         BIGINT id PK
-        VARCHAR target_type "POST | COMMENT"
+        VARCHAR target_type "POST | COMMENT | MEMBER"
         BIGINT target_id "FK 없음"
         BIGINT reporter_id FK
         VARCHAR status
@@ -344,12 +369,16 @@ erDiagram
 
 | 규칙 | 내용 |
 | --- | --- |
-| 작성자 | 게시글 작성자는 회원 또는 페르소나 중 정확히 하나 (CHECK 제약). 페르소나는 AI임을 표시한다 |
-| 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 함께 갱신한다. 인기순 기준은 WD-03 (확인 필요) |
-| 투표 | 1인 1표. `(post_id, member_id)` PK로 중복 투표를 막는다 |
-| 삭제 | 글·댓글은 `deleted_at`으로 "삭제된 ~입니다" 표시 |
-| 신고 | 신고는 대상 종류 + ID로 공통 관리하며 같은 대상 중복 신고 불가 |
-| 제외 | 대댓글은 설계하지 않는다 |
+| 작성자 | 게시글 작성자는 회원 또는 페르소나 중 정확히 하나 (CHECK 제약). 페르소나는 AI임을 표시한다. 회원 작성자는 닉네임(가명)만 응답에 포함하고 이메일 등 개인 정보는 내보내지 않는다 |
+| 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 같은 트랜잭션에서 원자적으로(`x = x + 1`) 갱신한다. 조회 수는 상세 조회마다 1 증가한다 |
+| 정렬 | 인기순 `like_count`, 조회순 `view_count`, 댓글순 `comment_count`, 최신순 `created_at`. 모두 내림차순이고 같으면 `id` 내림차순 |
+| 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다 |
+| 좋아요 | 1인 1회. `(post_id, member_id)` PK로 중복을 막고 취소하면 행을 삭제한다 |
+| 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
+| 수정·삭제 | 사용자는 글·댓글을 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)로 숨길 때만 쓰고 숨긴 글·댓글은 조회에서 제외한다 |
+| 차단 | 단방향. 차단한 회원에게만 상대의 글·댓글을 목록·상세·사용자별 목록에서 숨긴다. 자기 자신은 차단할 수 없다 (CHECK 제약) |
+| 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회한다 |
+| 제외 | 대댓글·팔로우는 설계하지 않는다 |
 
 ## ④ 후속: 기업 통계·전공별 추천
 

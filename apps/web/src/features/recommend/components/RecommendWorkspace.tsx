@@ -1,0 +1,301 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { CircleAlert, CircleCheck, Sparkles, X } from "lucide-react";
+
+import { experienceApi, type Experience } from "@/features/experience/api";
+import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
+import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
+import {
+  fetchRecommendations,
+  REGIONS,
+  type RecommendConditions,
+  type RecommendResult,
+} from "@/features/recommend/api";
+
+/** 희망 조건·기술은 이 브라우저에만 저장한다 (서버 저장은 개인 자료 표 구현 뒤, ADR-0063) */
+const STORAGE_KEY = "jobis.recommend.v1";
+const EMPTY: RecommendConditions = {
+  categories: [],
+  employmentTypes: [],
+  companyTypes: [],
+  regions: [],
+};
+
+type Saved = { conditions: RecommendConditions; skills: string[]; useExperiences: boolean };
+
+function loadSaved(): Saved | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function save(value: Saved) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // 저장소를 쓸 수 없어도 추천은 동작한다
+  }
+}
+
+function toggle(list: string[], value: string) {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+}
+
+function experienceText(e: Experience) {
+  return [e.title, e.role, e.action, e.result, e.content.slice(0, 1500)].filter(Boolean).join(" ");
+}
+
+type ChipGroupProps = {
+  label: string;
+  options: readonly string[];
+  value: string[];
+  onChange: (v: string[]) => void;
+};
+
+function ChipGroup({ label, options, value, onChange }: ChipGroupProps) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-semibold text-[#333]">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => {
+          const on = value.includes(option);
+          return (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(toggle(value, option))}
+              className={`rounded-full border px-3 py-1.5 text-[13px] ${
+                on
+                  ? "border-primary bg-primary text-white"
+                  : "border-[#ddd] bg-white text-[#555] hover:border-primary"
+              }`}
+            >
+              {option}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+export function RecommendWorkspace() {
+  const [saved] = useState(loadSaved);
+  const [conditions, setConditions] = useState<RecommendConditions>({
+    ...EMPTY,
+    ...saved?.conditions,
+  });
+  const [skills, setSkills] = useState<string[]>(saved?.skills ?? []);
+  const [skillInput, setSkillInput] = useState("");
+  const [experiences, setExperiences] = useState<Experience[] | null>(null);
+  const [useExperiences, setUseExperiences] = useState(saved?.useExperiences ?? true);
+  const [result, setResult] = useState<RecommendResult | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    // 로그인한 회원이면 저장한 경험을 추천에 쓴다. 로그인하지 않았으면 조건·기술만 쓴다.
+    experienceApi
+      .list()
+      .then(setExperiences)
+      .catch(() => setExperiences([]));
+  }, []);
+
+  function addSkills(text: string) {
+    const next = text
+      .split(/[,\n]/)
+      .map((s) => s.trim())
+      .filter((s) => s && s.length <= 100);
+    if (next.length) setSkills((prev) => Array.from(new Set([...prev, ...next])).slice(0, 50));
+    setSkillInput("");
+  }
+
+  async function submit() {
+    setState("loading");
+    setError("");
+    save({ conditions, skills, useExperiences });
+    const chosen = useExperiences && experiences ? experiences : [];
+    const profile = {
+      skills: Array.from(new Set([...skills, ...chosen.flatMap((e) => e.skills)])).slice(0, 50),
+      keywords: conditions.categories.slice(0, 20),
+      experiences: chosen.slice(0, 30).map(experienceText),
+    };
+    try {
+      setResult(await fetchRecommendations(conditions, profile));
+      setState("idle");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "추천을 불러오지 못했습니다.");
+      setState("error");
+    }
+  }
+
+  const set = (key: keyof RecommendConditions) => (value: string[]) =>
+    setConditions((c) => ({ ...c, [key]: value }));
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-4 py-8 md:py-12">
+      <header className="flex flex-col gap-2">
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-[#222]">
+          <Sparkles aria-hidden className="size-6 text-primary" />
+          맞춤 공고 추천
+        </h1>
+        <p className="text-sm text-[#666]">
+          꼭 지킬 조건과 내 기술·경험으로 진행 중인 공고를 골라 드려요. 공고에 정보가 없는 조건은
+          빼지 않고 &lsquo;확인 필요&rsquo;로 알려 드립니다.
+        </p>
+      </header>
+
+      <section className="flex flex-col gap-6 rounded-lg border border-[#ddd] bg-white p-5 md:p-6">
+        <ChipGroup
+          label="희망 직무"
+          options={JOB_CATEGORIES}
+          value={conditions.categories}
+          onChange={set("categories")}
+        />
+        <ChipGroup
+          label="고용 형태"
+          options={EMPLOYMENT_TYPES}
+          value={conditions.employmentTypes}
+          onChange={set("employmentTypes")}
+        />
+        <ChipGroup
+          label="근무 지역"
+          options={REGIONS}
+          value={conditions.regions}
+          onChange={set("regions")}
+        />
+        <ChipGroup
+          label="기업 형태"
+          options={COMPANY_TYPES}
+          value={conditions.companyTypes}
+          onChange={set("companyTypes")}
+        />
+
+        <div className="flex flex-col gap-2">
+          <label htmlFor="recommend-skill" className="text-sm font-semibold text-[#333]">
+            보유 기술·키워드
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {skills.map((skill) => (
+              <span
+                key={skill}
+                className="flex items-center gap-1 rounded-full bg-[#f2f4f7] px-3 py-1 text-[13px] text-[#333]"
+              >
+                {skill}
+                <button
+                  type="button"
+                  aria-label={`${skill} 빼기`}
+                  onClick={() => setSkills(skills.filter((s) => s !== skill))}
+                >
+                  <X aria-hidden className="size-3.5 text-[#888]" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <input
+            id="recommend-skill"
+            value={skillInput}
+            onChange={(e) => setSkillInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                addSkills(skillInput);
+              }
+            }}
+            onBlur={() => skillInput && addSkills(skillInput)}
+            placeholder="예: Python, React, 재무회계 (Enter 또는 쉼표로 추가)"
+            className="rounded-md border border-[#ddd] px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+        </div>
+
+        {experiences && experiences.length > 0 && (
+          <label className="flex items-center gap-2 text-sm text-[#333]">
+            <input
+              type="checkbox"
+              checked={useExperiences}
+              onChange={(e) => setUseExperiences(e.target.checked)}
+            />
+            저장한 경험 {experiences.length}개의 내용과 기술을 추천에 사용
+          </label>
+        )}
+
+        <button
+          type="button"
+          onClick={submit}
+          disabled={state === "loading"}
+          className="self-start rounded-md bg-primary px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {state === "loading" ? "찾는 중…" : "추천 받기"}
+        </button>
+        {state === "error" && <p className="text-sm text-[#d33]">{error}</p>}
+      </section>
+
+      {result && (
+        <section className="flex flex-col gap-4">
+          <p className="text-sm text-[#555]">
+            진행 중 직무 {result.counts.positions.toLocaleString()}개 중 조건을 통과한{" "}
+            {result.counts.passed.toLocaleString()}개에서{" "}
+            {result.personalized ? "기술·경험과 가까운 순서로" : "조건이 모두 확인된 공고부터"}{" "}
+            {result.total}건을 골랐어요.
+          </p>
+          {result.items.length === 0 && (
+            <p className="rounded-lg border border-dashed border-[#ddd] p-8 text-center text-sm text-[#666]">
+              조건에 맞는 진행 중 공고가 없어요. 조건을 줄여 보세요.
+            </p>
+          )}
+          <ul className="flex flex-col gap-3">
+            {result.items.map((posting) => {
+              const rec = posting.recommendation;
+              const top = rec.positions[0];
+              return (
+                <li key={posting.id} className="flex flex-col gap-2">
+                  <JobPostingListItem posting={posting} />
+                  <div className="flex flex-col gap-1.5 rounded-md bg-[#f8f9fb] px-4 py-3 text-[13px] text-[#444]">
+                    <p className="font-semibold text-[#333]">
+                      추천 직무: {rec.positions.map((p) => p.name).join(", ")}
+                      {top.location && (
+                        <span className="ml-2 font-normal text-[#777]">· {top.location}</span>
+                      )}
+                    </p>
+                    {rec.matchedConditions.length > 0 && (
+                      <p className="flex items-center gap-1.5">
+                        <CircleCheck aria-hidden className="size-4 text-primary" />
+                        맞는 조건: {rec.matchedConditions.join(", ")}
+                      </p>
+                    )}
+                    {rec.needsConfirmation.length > 0 && (
+                      <p className="flex items-center gap-1.5 text-[#b26a00]">
+                        <CircleAlert aria-hidden className="size-4" />
+                        확인 필요: {rec.needsConfirmation.join(", ")}
+                        {!top.analyzed && " (공고 분석 전)"}
+                      </p>
+                    )}
+                    {top.matchedSkills.map((m) => (
+                      <p key={m.skill} className="truncate">
+                        <span className="font-semibold">{m.skill}</span>
+                        <span className="text-[#777]">
+                          {" "}
+                          · {m.kind === "requirement" ? "자격요건" : "우대사항"}:{" "}
+                        </span>
+                        {m.evidence}
+                      </p>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs text-[#999]">
+            근무지·자격요건은 AI가 공고에서 읽은 값으로, 검수 전이라 틀릴 수 있어요. 지원 전 원문을
+            확인하세요.
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}

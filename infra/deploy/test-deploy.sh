@@ -8,7 +8,7 @@ mkdir -p "$fixture/bin" "$fixture/env"
 mkdir -p "$fixture/scripts"
 mkdir -p "$fixture/scheduler"
 cp "$script_dir/../scheduler/"{collector_runtime.py,run-collector.sh,install-server-collector.sh,jobis-dev-collector*} "$fixture/scheduler/"
-cp "$script_dir/"{lib.sh,backup.sh,deploy.sh,rollback.sh,compose.yml,compose.dev.yml} "$fixture/scripts/"
+cp "$script_dir/"{lib.sh,backup.sh,deploy.sh,rollback.sh,compose.yml,compose.dev.yml,compose.runner.yml,runner-seccomp.json,career_storage.py,career_archive.py} "$fixture/scripts/"
 script_dir="$fixture/scripts"
 export JOBIS_STATE_ROOT="$fixture/state" JOBIS_ENV_ROOT="$fixture/env"
 export MOCK_STATE="$fixture/mock"
@@ -23,7 +23,7 @@ MYSQL_DOCKER_NETWORK=jobis-dev-database
 MYSQL_SSL_CA_FILE=$fixture/env/dev-ca.crt
 EOF
 printf 'MYSQL_HOST=unused\nMYSQL_DATABASE=jobis_prod\n' > "$fixture/env/prod.env"
-touch "$fixture/env/dev-ai.env" "$fixture/env/prod-ai.env"
+touch "$fixture/env/dev-ai.env" "$fixture/env/prod-ai.env" "$fixture/env/dev-runner.env"
 first=1111111111111111111111111111111111111111
 second=2222222222222222222222222222222222222222
 third=3333333333333333333333333333333333333333
@@ -114,6 +114,13 @@ MOCK
 cat > "$fixture/bin/python3" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" == */career_storage.py ]]; then
+  printf '%s %s\n' "$2" "$3" >> "$MOCK_STATE.career-calls"
+  if [[ "$2" == backup ]]; then
+    [[ -s "$6" && ! -e "$MOCK_STATE.fail-career-backup" ]] || exit 1
+  fi
+  exit 0
+fi
 [[ "$1" == */promote-database.py && "$2" == deploy && "$4" == "$JOBIS_STATE_ROOT/prod/releases/$3" ]]
 printf '%s %s\n' "$3" "$4" >> "$MOCK_STATE.promotion-calls"
 [[ ! -e "$MOCK_STATE.fail-$3" ]]
@@ -137,6 +144,7 @@ mock_build() {
 for revision in "$first" "$second" "$third"; do
   mock_build "jobis/api:$revision" "$revision" aaaaaaaaaaaaaaaaaaaaaaaa
   mock_build "jobis/ai:$revision" "$revision" bbbbbbbbbbbbbbbbbbbbbbbb
+  mock_build "jobis/runner:$revision" "$revision" cccccccccccccccccccccccc
   mock_build "jobis/web:dev-$revision" "$revision" dddddddddddddddddddddddd
   mock_build "jobis/web:prod-$revision" "$revision" eeeeeeeeeeeeeeeeeeeeeeee
 done
@@ -158,6 +166,8 @@ grep -Fxq 'jobis-dev-database' "$MOCK_STATE.run-args"
 grep -Fxq "type=bind,src=$fixture/env/dev-ca.crt,dst=/tmp/jobis-ca.crt,readonly" "$MOCK_STATE.run-args"
 grep -Fq "API_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
 grep -Fxq "API_IMAGE_ANCHOR=jobis/api-retained:$first" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+grep -Fxq "RUNNER_IMAGE_ANCHOR=jobis/runner-retained:$first" "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"
+[[ -f "$JOBIS_STATE_ROOT/dev/releases/$first/runner-seccomp.json" ]]
 cp "$JOBIS_STATE_ROOT/dev/releases/$first/release.env" "$fixture/first-release.env"
 tag_calls=$(wc -l < "$MOCK_STATE.tag-calls")
 mock_build "jobis/api:$first" "$rebuilt" aaaaaaaaaaaaaaaaaaaaaaaa
@@ -240,8 +250,19 @@ before=$(wc -l < "$MOCK_STATE.calls")
 if bash "$script_dir/deploy.sh" dev "$third"; then
   printf 'DB 백업 실패를 성공으로 처리했습니다.\n' >&2; exit 1
 fi
-[[ $(wc -l < "$MOCK_STATE.calls") == "$before" ]]
+[[ $(wc -l < "$MOCK_STATE.calls") == "$((before + 2))" ]]
+[[ $(cat "$MOCK_STATE.jobis-dev") == "$second" ]]
 rm "$MOCK_STATE.fail-backup"
+
+# SQL은 성공해도 첨부 복원 시험이 실패하면 새 앱을 시작하지 않고 기존 API를 다시 연다.
+touch "$MOCK_STATE.fail-career-backup"
+before=$(wc -l < "$MOCK_STATE.calls")
+if bash "$script_dir/deploy.sh" dev "$third"; then exit 1; fi
+[[ $(wc -l < "$MOCK_STATE.calls") == "$((before + 2))" ]]
+[[ $(cat "$MOCK_STATE.jobis-dev") == "$second" ]]
+rm "$MOCK_STATE.fail-career-backup"
+grep -Fxq 'prepare dev' "$MOCK_STATE.career-calls"
+grep -Fxq 'backup dev' "$MOCK_STATE.career-calls"
 
 # 수동 롤백도 변경된 보존 태그가 있으면 기존 서비스를 건드리지 않는다.
 cp "$anchor_file" "$fixture/rollback-anchor"
@@ -288,7 +309,9 @@ bash "$script_dir/deploy.sh" prod "$first"
 grep -Fq "API_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"
 grep -Fq "AI_IMAGE=sha256:$first" "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"
 grep -Fxq "WEB_IMAGE_ANCHOR=jobis/web-retained:prod-$first" "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"
-[[ $(wc -l < "$MOCK_STATE.tag-calls") == 11 ]]
+[[ $(wc -l < "$MOCK_STATE.tag-calls") == 14 ]]
+[[ ! -e "$JOBIS_STATE_ROOT/prod/releases/$first/compose.runner.yml" ]]
+if grep -q '^RUNNER_IMAGE=' "$JOBIS_STATE_ROOT/prod/releases/$first/release.env"; then exit 1; fi
 
 # 보존 필드가 없던 과거 릴리스를 자동으로 수정하거나 새 이미지로 바꾸지 않는다.
 grep -v '_IMAGE_ANCHOR=' "$fixture/first-release.env" > "$JOBIS_STATE_ROOT/dev/releases/$first/release.env"

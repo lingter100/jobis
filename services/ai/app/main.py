@@ -11,18 +11,22 @@ import sqlite3
 import threading
 from contextlib import asynccontextmanager, closing
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from app import images, semantic
+from app import images, recommend, semantic
+from app.ai import central_analysis
 from app.ai.posting_delivery import RefreshWorker, read_content
+from app.ai.form_check_worker import configured_worker
+from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
-from collector import analysis, details
+from collector import details
 from collector.config import DB_PATH
 
 
@@ -36,20 +40,24 @@ async def _lifespan(_app):
     global _content_worker
     _content_worker = RefreshWorker()
     _warm()
+    form_worker = configured_worker()
     try:
         yield
     finally:
+        if form_worker:
+            form_worker.close()
         _content_worker.close()
         _content_worker = None
 
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
+app.include_router(session_form_router)
 _content_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["*"])
 # 공고 목록 JSON이 수 MB라 압축해서 보낸다
 app.add_middleware(GZipMiddleware, minimum_size=2048)
 
@@ -82,6 +90,9 @@ _refreshing: set = set()
 _cache_lock = threading.Lock()
 # 시험에서는 바뀐 DB를 바로 반영해야 결과를 확인할 수 있다
 SYNC_REFRESH = False
+# 단서가 없어 기본값으로 둔 직무를 맞춤 추천이 분석 요건으로 다시 정한 분야 {행 ID: 분야} (EXP-0042).
+# 목록·검색의 직무 필터도 같은 분야를 쓰도록 캐시에 덮어쓰고, 새로 계산하는 목록에도 적용한다.
+_category_overrides: dict = {}
 
 
 def _signature(con):
@@ -97,8 +108,34 @@ def _signature(con):
 def _build(con, since, until):
     entry = {"items": list_job_postings(con, since, until),
              "json": None, "gz": None, "etag": None, "by_id": None, "search": None}
+    _patch_categories(entry["items"])
     _encode(entry)
     return entry
+
+
+def _patch_categories(items):
+    changed = False
+    for item in items:
+        for pos in item["positions"]:
+            category = _category_overrides.get(pos["rowId"])
+            if category and pos["category"] != category:
+                pos["category"] = category
+                changed = True
+    return changed
+
+
+def _share_categories(engine):
+    """맞춤 추천이 다시 정한 분야를 목록 캐시에 반영한다. 바뀐 목록은 JSON·검색 색인을 다시 만든다(추천 색인은 둔다)."""
+    if getattr(engine, "categories_shared", False):
+        return
+    new = {pos["rowId"]: category for category, (_, pos) in zip(engine.categories, engine.pairs)
+           if category != pos["category"]}
+    with _cache_lock:
+        _category_overrides.update(new)
+        for entry in _list_cache.values():
+            if _patch_categories(entry["items"]):
+                entry.update(json=None, gz=None, etag=None, search=None)
+    engine.categories_shared = True
 
 
 def _store(key, entry):
@@ -192,9 +229,11 @@ def _warm():
             try:
                 _cache_entry(con)
                 _cache_entry(con, since=date.min)
-                index = _search_index(con, _cache_entry(con, since=date.today()))
+                open_entry = _cache_entry(con, since=date.today())
+                index = _search_index(con, open_entry)
                 if index.vec_rows:
                     semantic.embed(["준비"])  # 벡터 색인이 있을 때만 모델을 미리 불러온다.
+                _share_categories(recommend.get(open_entry, con, index))  # 분석 값(근무지·요건)을 미리 읽어 둔다
             finally:
                 con.close()
         except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
@@ -228,6 +267,45 @@ def search(
     return _summaries(index.search(q, limit))
 
 
+class RecommendConditions(BaseModel):
+    """필수 조건. 같은 조건 안은 OR, 조건끼리는 AND. 비우면 그 조건으로 거르지 않는다."""
+    model_config = ConfigDict(extra="forbid")
+    categories: list[Annotated[str, Field(max_length=30)]] = Field(default=[], max_length=12)
+    employmentTypes: list[Literal["신입", "경력", "인턴", "계약직"]] = Field(default=[], max_length=4)
+    companyTypes: list[Literal["대기업", "공기업", "중견기업", "기타기업"]] = Field(default=[], max_length=4)
+    regions: list[Literal[tuple(recommend.REGION_NAMES)]] = Field(default=[], max_length=len(recommend.REGION_NAMES))
+
+
+class RecommendProfile(BaseModel):
+    """관련도 순위에 쓰는 사용자 자료. 요청 처리에만 쓰고 저장하지 않는다."""
+    model_config = ConfigDict(extra="forbid")
+    skills: list[Annotated[str, Field(max_length=100)]] = Field(default=[], max_length=50)
+    keywords: list[Annotated[str, Field(max_length=50)]] = Field(default=[], max_length=20)
+    experiences: list[Annotated[str, Field(max_length=4000)]] = Field(default=[], max_length=30)
+
+
+class RecommendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conditions: RecommendConditions = RecommendConditions()
+    profile: RecommendProfile = RecommendProfile()
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+@app.post("/api/v1/job-postings/recommendations")
+def recommendations(body: RecommendRequest):
+    """맞춤 공고 추천: 필수 조건을 확인된 위반만 빼고 거른 뒤, 기술·경험과 직무 요건의 관련도로 정렬한다.
+    정보가 없는 조건은 빼지 않고 recommendation.needsConfirmation에 적는다. 진행 중 공고 대상."""
+    con = _connect()
+    try:
+        entry = _cache_entry(con, since=date.today())
+        engine = recommend.get(entry, con, _search_index(con, entry))
+    finally:
+        con.close()
+    _share_categories(engine)
+    result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
+    return {**result, "notice": ANALYSIS_NOTICE}
+
+
 @app.get("/api/v1/job-postings/{posting_id}/similar")
 def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
     """비슷한 공고 추천: 이 공고 직무들의 임베딩 평균과 가까운 다른 회사 공고."""
@@ -250,18 +328,43 @@ ANALYSIS_NOTICE = ("개발용 미리보기: GPU 묶음 분석의 검수 전 모�
 @app.get("/api/v1/job-postings/{posting_id}/analysis")
 def posting_analysis(posting_id: str):
     """공고 분석 모델 결과(posting-extract.v3)를 직무 공고별로 준다. 아직 분석하지 않은 공고는 status=pending."""
-    con = _connect()
     try:
+        con = sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
+                                        "message": "공고 저장소를 조회할 수 없습니다."},
+                            headers={"Retry-After": "5"}) from None
+    try:
+        con.execute("BEGIN")
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_groups'").fetchone():
+            raise sqlite3.OperationalError("목록 묶기 준비 전")
         item = _find(_cache_entry(con, since=date.min), posting_id)
         if item is None:
             raise HTTPException(404, detail="공고를 찾을 수 없습니다.")
-        found = analysis.read(con, [pos["rowId"] for pos in item["positions"]])
+        ids = [pos["rowId"] for pos in item["positions"]]
+        local_rows = [dict(zip(("id", "source", "source_id", "url"), row)) for row in con.execute(
+            f"SELECT id,source,source_id,url FROM postings WHERE id IN ({','.join('?' for _ in ids)})", ids)]
+        # 갱신 전 목록 캐시와 현재 행의 ID가 재사용돼도 다른 공고 분석을 붙이지 않는다.
+        position_ids = {pos["rowId"]: pos["id"] for pos in item["positions"]}
+        local_rows = [row for row in local_rows
+                      if position_ids[row["id"]] == f"{row['source']}-{row['source_id']}-1"]
+    except sqlite3.Error:
+        raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
+                                        "message": "공고 저장소의 조회 준비가 완료되지 않았습니다."},
+                            headers={"Retry-After": "5"}) from None
     finally:
         con.close()
-    pending = {"status": "pending", "label": None}
+    try:
+        found = central_analysis.read(local_rows)
+    except central_analysis.AnalysisUnavailable as exc:
+        raise HTTPException(503, detail={"code": exc.code, "message": "분석 저장소를 조회할 수 없습니다. 잠시 후 다시 시도하세요."},
+                            headers={"Retry-After": "5"}) from None
+    pending = {"status": "pending", "label": None, "lookupState": "local_posting_changed",
+               "inputMatchesPosting": None, "inputSnapshotVerified": False, "publicationAllowed": False}
     return {
         "postingId": item["id"],
         "notice": ANALYSIS_NOTICE,
+        "analysisSource": "central_mysql",
         "positions": [{"positionId": pos["id"], "rowId": pos["rowId"], **found.get(pos["rowId"], pending)}
                       for pos in item["positions"]],
     }

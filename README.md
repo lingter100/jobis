@@ -66,7 +66,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 
 | 문서 | 내용 |
 | --- | --- |
-| [GPU 배정 전 6인 작업 분담](docs/team-work-allocation.md) | 첫 작업, 수정 경로·공용 파일 소유자, 계약 작성과 인계 |
+| [자율 업무 선택과 협업](docs/team-work-allocation.md) | Jira에서 업무 선택, 중복 작업·충돌 확인, 계약 작성과 인계 |
 | [AI 작업 방식](docs/conventions/ai-workflow.md) | Claude 또는 Codex 하나로 작업하는 복사용 프롬프트·리뷰·검증 절차 |
 | [Git 워크플로](docs/conventions/git-workflow.md) | develop 개발 통합·master 운영 반영, MR·자동 배포 규칙 |
 | [커밋 컨벤션](docs/conventions/commit-convention.md) | `type(scope): 제목` 형식 |
@@ -97,18 +97,11 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 
 개발 기능의 브라우저 검증은 개발 사이트를 기준으로 진행합니다. 배포된 커밋·검증 결과는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다.
 
-## 역할 분담
+## 업무 진행 방식
 
-| 이름 | 담당 |
-| --- | --- |
-| 성동현 | Electron·PC 세션·journal·IPC·승인 검증, 공통 지침 통합 |
-| 윤홍준 | 자동 공고 수집·정규화·인프라·CI |
-| 김태민 | PC 자동화 실행기·AI 계약·시험 응답·평가 데이터 |
-| 김영빈 | 공고 등 공개 화면·공용 UI·프런트 공통 설정 |
-| 손현정 | 경험·자소서·지원·계정 등 개인 화면 |
-| 윤선민 | Spring API·중앙 DB·개인 자료/파일·실행/승인 원장·공고 API |
+팀원별 고정 담당과 파일 소유권을 두지 않습니다. 각자 Jira에서 필요한 일을 선택하고 해당 업무의 담당자로 등록해 진행합니다. 착수 전에 관련 브랜치·MR을 확인하고, 진행 중인 작업과 겹치면 변경 범위와 순서를 맞춥니다. 상세 기준은 [자율 업무 선택과 협업](docs/team-work-allocation.md)을 따릅니다.
 
-GPU 배정 전 기준이며 자세한 수정 경로와 제외 범위는 [작업 분담](docs/team-work-allocation.md)을 따릅니다. 팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 최소 팀원 1명 승인 후 별도로 병합합니다.
+팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 팀원 승인은 필수가 아니며 해당 작업의 병합 권한과 필수 검사를 확인합니다([ADR-0058](docs/adr/0058-optional-peer-approval.md)).
 
 ## 저장소
 

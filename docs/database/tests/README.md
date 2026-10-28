@@ -4,12 +4,12 @@
 
 저장소 루트에서 `python scripts/check-database-design.py`를 실행한다. Python 표준 라이브러리만 사용한다.
 
-- 중앙 MySQL 70개 테이블·FK 103개의 컬럼·FK 대상/타입·소유권 접두 키·중요 회귀 제약을 구조적으로 검사한다.
+- 중앙 MySQL 73개 테이블·FK 106개의 컬럼·FK 대상/타입·소유권 접두 키·중요 회귀 제약을 구조적으로 검사한다.
 - MySQL 문법·CHECK·generated column·인덱스·잠금의 실제 동작을 증명하지 않는다.
 
 ## MySQL 네이티브 검증
 
-2026-10-23 경험 본문 컬럼을 추가한 당시 DDL 69개 테이블·102개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46에서 확인했다. Docker 엔진이 응답하지 않아 새 전용 데이터 디렉터리의 Windows MySQL을 `127.0.0.1:3307`에 실행하고 별도의 빈 `jobis_erd_test` DB를 사용했다. 시험 회원은 ROLLBACK 후 0건이다. [결과·파일 해시](results/20261023-mysql-8.0.46-experience.json), [경험 API·화면 검증](../../experience-storage.md)을 함께 참고한다. 아래 과거 결과와 구분한다.
+2026-10-23 경험 본문 컬럼을 추가한 당시 DDL 69개 테이블·102개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46에서 확인했다. Docker 엔진이 응답하지 않아 새 전용 데이터 디렉터리의 Windows MySQL을 `127.0.0.1:3307`에 실행하고 별도의 빈 `jobis_erd_test` DB를 사용했다. 시험 회원은 ROLLBACK 후 0건이다. [결과·파일 해시](results/20261023-mysql-8.0.46-experience.json), [경험 API·화면 검증](../../experience-storage.md)을 함께 참고한다. 아래 과거 결과와 구분한다. 2026-10-26 외부 인증 식별자(`member_oauth_identity`)와 커뮤니티 차단(`community_member_block`) 테이블을 추가한 현재 DDL 71개 테이블·105개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46(Docker, 네트워크 차단·새 볼륨)에서 `scripts/validate-mysql-schema.py`로 확인했다. 검증기의 기대값도 71·105로 갱신했다. [결과·파일 해시](results/20261026-mysql-8.0.46-community.json)
 
 2026-10-20 MySQL **8.0.46 / STRICT_TRANS_TABLES**에서 중앙 테이블 70개·FK 109개 생성과 회귀 SQL의 `PASS`를 확인했다. 2026-10-21 서버 실행 기준 개정(S15P31B103-64) 후에는 같은 버전에서 68개·101개와 `PASS`를 확인했다(검증기 대신 빈 DB에 DDL 세 파일과 회귀 SQL을 순서대로 적용). 회귀 SQL에 대기열·취소 주체·승인-실행 연결·자동 지원 동의·사이트 세션·회원 정지·수동 공고·게시 상태 제약 시험을 추가했다. Google 외부 식별자 스키마가 추가된 현재 70개·103개는 구조 검사 대상이며, MySQL 네이티브 회귀 재실행 전에는 기존 결과를 현재 스키마 통과로 간주하지 않는다. [실행 결과와 파일 해시](results/20261020-mysql-8.0.46.json)을 남겼다. 다른 MySQL 버전·제공 DB·제품 API의 동작까지 검증한 것은 아니다.
 

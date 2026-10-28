@@ -105,6 +105,8 @@ API 환경 파일은 `/etc/jobis/dev.env`, `/etc/jobis/prod.env`, AI 설정은 `
 | `FORWARDED_ALLOW_IPS`                       | 외부에 직접 노출하지 않는 AI 컨테이너에서 `*`, 프록시의 HTTPS 헤더 반영 |
 | `COLLECTOR_PUBLISH`                         | 수집·공유 게시를 맡은 한 곳에서만 활성화                                |
 
+`GOOGLE_OAUTH_CLIENT_ID`는 `/etc/jobis/dev.env`와 `/etc/jobis/prod.env`에 각각 설정한다. `ci.sh`가 해당 값을 읽어 API 실행 환경과 웹의 `NEXT_PUBLIC_GOOGLE_CLIENT_ID` 빌드 인자에 동일하게 사용한다. 값이 없거나 Google 웹 client ID 형식이 아니면 빈 로그인 버튼을 배포하지 않고 빌드를 중단한다. 이 값은 브라우저에 공개되는 식별자이지만 환경 파일의 기존 DB 자격증명 보호를 위해 파일 권한은 그대로 유지한다.
+
 같은 호스트의 다른 포트로도 쿠키가 전송될 수 있다. 다른 이름은 충돌을 줄이는 조치이며 개발과 운영 사이의 비밀 격리 수단이 아니다. 운영 개인 자료를 개발 환경에 복제하지 않고, 서로 신뢰하지 않는 환경에는 별도 호스트명을 사용하도록 확장한다. 공개 `collector_*` 공고만 일회성 읽기 작업으로 두 환경에 공급한다.
 
 ## 5. Jenkins와 GitLab
@@ -125,7 +127,7 @@ API 환경 파일은 `/etc/jobis/dev.env`, `/etc/jobis/prod.env`, AI 설정은 `
 
 GitLab의 **Integrations → Jenkins**는 별도 GitLab 플러그인 방식의 설정이다. 이 구성에서는 GitLab Branch Source의 웹훅을 사용하므로 중복 빌드가 생기지 않게 별도 Integration을 추가하지 않는다.
 
-7. GitLab에서 두 장기 브랜치를 보호하고 직접 push를 차단한다. 승인한 MR로만 변경을 반영한다. 팀원 1명 승인을 플랫폼에서 강제할 수 있는지는 실제 GitLab 권한·기능에 따라 확인하고, 미지원이면 문서 규칙으로 유지한다.
+7. GitLab에서 두 장기 브랜치를 보호하고 직접 push를 차단한다. 자체 리뷰·관련 검증을 완료한 MR로 변경을 반영한다. [ADR-0058](../adr/0058-optional-peer-approval.md)에 따라 팀원 승인 수를 병합 조건으로 강제하지 않는다. 보호 브랜치와 필수 CI 검사는 유지한다.
 8. 최초 branch scan, GitLab webhook Test, 실제 변경 이벤트를 각각 확인한다. webhook 2xx만으로 빌드·배포 성공을 판단하지 않는다.
 
 적용한 Jenkins 설정:

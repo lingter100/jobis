@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인과 Google OIDC 로그인·연결이다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 계정 조회·수정·이메일 인증·비밀번호 변경·탈퇴와 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -123,6 +123,318 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
 
+## 내 계정 API
+
+### `GET /account`
+
+유효한 Jobis 세션이 필요하다. 이메일·닉네임과 현재 계정에 실제로 존재하는 로그인 수단을 반환한다.
+
+```json
+{
+  "id": 1,
+  "email": "user@example.com",
+  "nickname": "잡이스사용자",
+  "emailVerified": false,
+  "loginMethods": ["LOCAL", "GOOGLE"]
+}
+```
+
+- `LOCAL`은 비밀번호 자격증명이 있을 때, `GOOGLE`은 Google `sub` 연결이 있을 때만 포함한다.
+- `emailVerified`는 자체 이메일 인증을 완료했거나 검증된 Google 연결 이메일과 Jobis 로그인 이메일이 같을 때 `true`다.
+- Google 연결 이메일이 다르더라도 계정 연결이나 Jobis 로그인 이메일을 자동 변경하지 않는다.
+
+### `PATCH /account`
+
+유효한 세션과 CSRF 토큰이 필요하다. 이번 계약에서 변경할 수 있는 값은 닉네임뿐이다.
+
+```json
+{
+  "nickname": "새닉네임"
+}
+```
+
+- 닉네임은 앞뒤 공백을 제거한 2~30자이며 대소문자 구분 없이 중복될 수 없다.
+- 성공은 `GET /account`와 같은 최신 계정 응답이다.
+- 중복은 `409 NICKNAME_ALREADY_EXISTS`, 길이 오류는 `400 INVALID_NICKNAME`이다.
+- 이메일 변경은 이 API의 범위가 아니다.
+
+### `POST /account/email-verification`
+
+유효한 세션과 CSRF 토큰이 필요하다. 현재 계정 이메일로 소유 확인 메일을 발송하고 `202 Accepted`를 반환한다. 응답에 원문 토큰을 포함하지 않는다.
+
+- 링크 기본 만료는 30분이며 한 번만 사용할 수 있다.
+- 회원별 재요청 간격은 1분, 시간당 최대 5회다.
+- 이미 인증한 이메일은 `409 EMAIL_ALREADY_VERIFIED`다.
+- SMTP가 비활성화됐거나 발송에 실패하면 `503 EMAIL_DELIVERY_UNAVAILABLE`다.
+
+### `POST /account/email-verification/confirm`
+
+세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 메일 링크 화면이 아래 요청을 보내며 성공은 `204 No Content`다. 보안 메일 스캐너가 링크 조회만으로 토큰을 소비하지 않도록 사용자가 화면의 확인 버튼을 눌러야 한다.
+
+```json
+{
+  "token": "메일 링크에만 포함된 원문 일회 토큰"
+}
+```
+
+토큰 원문은 저장하지 않고 SHA-256 해시로 조회한다. 사용·만료·변조 토큰, 이메일 스냅샷과 현재 이메일이 다른 경우는 `400 INVALID_OR_EXPIRED_VERIFICATION_TOKEN`이다.
+
+### `POST /account/password`
+
+자체 비밀번호 계정 전용이다. 유효한 세션과 CSRF 토큰이 필요하다.
+
+```json
+{
+  "currentPassword": "현재 비밀번호",
+  "newPassword": "새 비밀번호"
+}
+```
+
+- 현재 비밀번호를 기존 로그인 잠금 정책으로 재확인한다.
+- 새 비밀번호는 가입과 같은 정책을 적용하고 현재 비밀번호와 달라야 한다.
+- 성공은 `204 No Content`이며 현재 브라우저를 포함한 모든 Jobis 세션을 폐기하고 세션 쿠키를 만료시킨다.
+- 비밀번호 자격증명이 없는 계정은 `400 PASSWORD_CHANGE_UNAVAILABLE`다. Google 전용 계정의 비밀번호 추가는 별도 범위다.
+
+### `POST /account/withdrawal`
+
+유효한 세션과 CSRF 토큰이 필요하다. `confirmation`은 정확히 `회원 탈퇴`여야 한다.
+
+자체 비밀번호 자격증명이 있는 계정:
+
+```json
+{
+  "confirmation": "회원 탈퇴",
+  "password": "현재 비밀번호"
+}
+```
+
+Google 전용 계정:
+
+```json
+{
+  "confirmation": "회원 탈퇴",
+  "googleCredential": "새로 발급받은 Google ID 토큰"
+}
+```
+
+- 자체 계정은 현재 비밀번호, Google 전용 계정은 현재 회원에 연결된 것과 동일한 Google `sub`를 다시 확인한다.
+- 성공은 `204 No Content`이며 모든 인증 수단·세션과 중앙 개인 자료를 삭제하고 계정을 `WITHDRAWN` tombstone으로 비식별화한다.
+- 즐겨찾기·알림·좋아요·투표·차단 관계는 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
+- 암호화 파일은 즉시 삭제를 시도하고 실패 항목은 `account_file_deletion` 대기열에서 재시도한다.
+- 아직 별도 저장소가 구현되지 않은 실행기 사이트 세션의 물리 삭제까지 완료했다는 의미는 아니다.
+
+## 커뮤니티 API
+
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
+
+### `GET /community/posts`
+
+인증 선택. 피드 목록을 정렬해 페이지 단위로 조회한다.
+
+| 파라미터 | 기본값 | 내용 |
+| --- | --- | --- |
+| `sort` | `POPULAR` | `POPULAR`(좋아요 수) · `VIEWS`(조회 수) · `COMMENTS`(댓글 수) · `LATEST`(작성 시각). 모두 내림차순, 같으면 최신 글 우선 |
+| `page` | `0` | 0부터 시작. 음수는 0으로 본다 |
+| `size` | `20` | 1~50으로 보정한다 |
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "type": "POLL",
+      "title": "면접 꼬리질문 폭격 vs 아무 질문도 안 함",
+      "bodyPreview": "둘 중 하나라면 어느 쪽이 더 나을까요?",
+      "author": { "memberId": 3, "nickname": "무서운 모기" },
+      "likeCount": 1,
+      "commentCount": 0,
+      "viewCount": 77,
+      "createdAt": "2026-10-23T02:00:00Z",
+      "likedByMe": false
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": true,
+  "limited": false
+}
+```
+
+- `bodyPreview`는 본문 앞 300자다.
+- `likedByMe`는 조회자가 좋아요한 글인지다. 비로그인은 항상 `false`다.
+- 비로그인이면 `page`·`size`를 무시하고 선택한 정렬의 상위 4개만 응답하며 `limited: true`, `hasNext: false`다.
+- 알 수 없는 `sort`는 `400 INVALID_REQUEST`이고 `details.sort`에 사유를 담는다.
+
+### `GET /community/posts/popular`
+
+인증 선택. 사이드바의 "지금 인기 있는 글"이다. 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순(같으면 최신 글 우선)으로 최대 10개 응답한다.
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "type": "NORMAL",
+      "title": "증권사 면접",
+      "author": { "memberId": 3, "nickname": "선생님 딱새" },
+      "likeCount": 5,
+      "commentCount": 2,
+      "viewCount": 40
+    }
+  ]
+}
+```
+
+### `POST /community/posts`
+
+로그인과 CSRF 헤더가 필요하다. 글 또는 투표를 작성한다. 작성자는 요청 본문이 아니라 세션의 회원으로 기록하며, 작성 후 수정·삭제는 제공하지 않는다.
+
+```json
+{
+  "type": "POLL",
+  "title": "서류 광탈 vs 최종 불합",
+  "body": "",
+  "options": ["서류 광탈", "최종 불합"]
+}
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `type` | `NORMAL`(일반 글) 또는 `POLL`(투표) |
+| `title` | 앞뒤 공백 제거 후 1~100자. 투표 글은 질문 |
+| `body` | 앞뒤 공백 제거. 일반 글 1~5,000자, 투표 글 0~5,000자(생략 가능) |
+| `options` | 투표 글만. 앞뒤 공백 제거 후 각 1~100자, 2~5개, 같은 문구 중복 불가. 일반 글에 넣으면 오류 |
+
+- 성공: `201 Created`, `{ "id": 13 }`.
+- 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
+- 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
+
+### `GET /community/posts/{postId}`
+
+로그인 필요. 글 상세를 조회하며 호출할 때마다 조회 수가 1 오른다. 응답의 `viewCount`는 오른 뒤의 값이다.
+
+```json
+{
+  "id": 12,
+  "type": "POLL",
+  "title": "서류 광탈 vs 최종 불합",
+  "body": "",
+  "author": { "memberId": 3, "nickname": "무서운 모기" },
+  "likeCount": 4,
+  "commentCount": 2,
+  "viewCount": 78,
+  "createdAt": "2026-10-23T02:00:00Z",
+  "likedByMe": true,
+  "poll": {
+    "options": [
+      { "id": 31, "label": "서류 광탈", "voteCount": 3 },
+      { "id": 32, "label": "최종 불합", "voteCount": 5 }
+    ],
+    "myOptionId": 32,
+    "totalVotes": 8
+  }
+}
+```
+
+- `poll`은 투표 글만 있고 일반 글은 `null`이다.
+- 투표 결과(`voteCount`, `totalVotes`)는 조회자가 투표한 뒤에만 채운다. 투표 전에는 `myOptionId`와 함께 `null`이다.
+- 없는 글·숨긴 글은 `404 POST_NOT_FOUND`다.
+
+### `GET /community/posts/{postId}/comments`
+
+로그인 필요. 오래된 댓글부터 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다.
+
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "body": "저도 비슷한 경험이 있어요.",
+      "author": { "memberId": 5, "nickname": "읽는 펭귄" },
+      "createdAt": "2026-10-23T03:00:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+### `POST /community/posts/{postId}/comments`
+
+로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`다.
+
+### `GET /community/posts/{postId}/poll`
+
+로그인 필요. 투표 현황만 조회한다. 형식은 글 상세의 `poll`과 같다. 투표 글이 아니면 `400 NOT_A_POLL`이다.
+
+### `POST /community/posts/{postId}/votes`
+
+로그인·CSRF 필요. `{ "optionId": 32 }`. 1인 1표이며 변경·취소는 없다. 성공하면 결과가 채워진 투표 현황을 응답한다.
+
+- 이미 투표했으면 `409 ALREADY_VOTED`.
+- 이 투표의 선택지가 아니면 `400 INVALID_REQUEST`(`details.optionId`). 투표 글이 아니면 `400 NOT_A_POLL`.
+
+### `POST /community/posts/{postId}/likes` · `DELETE /community/posts/{postId}/likes`
+
+로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
+
+### `GET /community/members/{memberId}/posts`
+
+로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
+
+```json
+{
+  "member": { "memberId": 3, "nickname": "무서운 모기" },
+  "items": [],
+  "page": 0,
+  "size": 20,
+  "hasNext": false,
+  "blocked": false
+}
+```
+
+- `member`는 ID와 가명(닉네임)만 담고 이메일 등 개인 정보는 넣지 않는다.
+- 조회자가 차단한 사용자면 `blocked: true`이고 `items`는 비어 있다.
+- 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `GET /community/blocks`
+
+로그인 필요. 내가 차단한 사용자 목록이다. 최근 차단순이며 페이지를 나누지 않는다.
+
+```json
+{
+  "items": [
+    { "memberId": 5, "nickname": "불편한 사람", "blockedAt": "2026-10-26T01:00:00Z" }
+  ]
+}
+```
+
+### `POST /community/blocks`
+
+로그인·CSRF 필요. `{ "memberId": 5 }`. 단방향 차단이며 차단한 사람에게만 상대의 글·댓글이 보이지 않는다. 이미 차단했으면 기존 차단을 그대로 응답한다(`200`, 목록 항목과 같은 형식). 자기 자신은 `400 CANNOT_BLOCK_SELF`, 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `DELETE /community/blocks/{memberId}`
+
+로그인·CSRF 필요. 차단 해제. 이미 해제된 상태여도 `204 No Content`다.
+
+### `POST /community/reports`
+
+로그인·CSRF 필요. 글·댓글·사용자를 신고한다. 접수(`RECEIVED`) 상태로 저장하며 처리는 관리자 신고 관리(WF-ADM-13)에서 한다.
+
+```json
+{ "targetType": "POST", "targetId": 12, "reason": "[욕설·비방] 심한 표현이 있어요." }
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `targetType` | `POST` · `COMMENT` · `MEMBER` |
+| `targetId` | 글·댓글·회원 ID. 없거나 숨긴 대상은 `404 POST_NOT_FOUND` · `COMMENT_NOT_FOUND` · `MEMBER_NOT_FOUND` |
+| `reason` | 앞뒤 공백 제거 후 1~500자. 화면은 `[사유 분류] 상세 내용` 형식으로 보낸다 |
+
+- 성공: `201 Created`, `{ "id": 3 }`.
+- 같은 대상을 다시 신고하면 `409 ALREADY_REPORTED`, 내 글·댓글이나 자기 자신은 `400 CANNOT_REPORT_SELF`다.
+
 ## 공통 오류 예시
 
 ```json
@@ -133,6 +445,14 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 ```
 
 현재 인증 외 비즈니스 API 계약은 각 담당 기능 구현 전에 이 문서에 추가한다. 클라이언트가 보낸 `memberId`를 권한 근거로 사용하지 않고 인증 세션의 회원 ID를 사용한다.
+
+## 즐겨찾기와 알림 API
+
+즐겨찾기·마감 알림의 인증, 요청·응답, 오류, 발생·중복 기준은 [즐겨찾기와 알림 계약](favorites-notifications.md)을 따른다.
+
+## 이력 첨부자료 API
+
+`/career-materials`의 등록·조회·수정·파일 교체·미리보기·다운로드·휴지통·복원은 [이력 첨부자료 계약](career-materials.md)을 따른다. 서버에는 암호화한 파일 원본을, MySQL에는 회원별 경로·정보·해시·버전을 저장한다.
 
 ## 경험 API
 
@@ -165,8 +485,22 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 
 - UUID는 클라이언트가 최초 저장 시 만들고 실패 후 재시도에도 유지한다. 등록 revision은 0이다. ID는 소유권 근거가 아니다.
 - 제목 1~300자, 본문 1~50,000자이며 공백만 입력할 수 없다. 원문·줄바꿈은 변경하지 않는다. 역할·행동·결과는 각각 10,000자 이내, 기술은 최대 30개·각 100자 이내다. 길이는 Java/JS 문자열 길이를 기준으로 한다.
-- 기간은 선택이며 월의 첫날을 ISO 날짜로 전송한다. 종료 월은 시작 월보다 빠를 수 없다.
+- 기간은 선택이며 시작일·종료일을 ISO 날짜(YYYY-MM-DD)로 전송한다. 기존 필드명 startYm·endYm은 유지하며, 종료일은 시작일보다 빠를 수 없다.
 - 서버는 `source=MANUAL`과 생성·수정 시각을 설정한다. 본문·사용 기술은 한 트랜잭션으로 저장한다.
 - 등록·수정 성공은 `200`, 요청 필드에 `createdAt`, `updatedAt`(UTC ISO-8601)을 더해 반환한다. 수정 성공 시 revision이 1 증가한다. 삭제 성공은 `204`다.
 - 오래된 수정·삭제는 `409 EXPERIENCE_REVISION_CONFLICT`. 클라이언트는 입력을 유지하고 최신 내용 비교 후 사용자의 선택으로 재시도한다. 제약 충돌은 `409 EXPERIENCE_CONFLICT`, 필드 검증은 `400 INVALID_REQUEST`다.
 - `V2__create_experience_tables.sql`은 V1만 적용된 DB에 경험·기술·출처 FK용 첨부 메타데이터 테이블을 생성한다. 설계 SQL을 수동 적용한 DB에는 그대로 실행하지 말고 현재 스키마·이력을 먼저 대조한다.
+
+## 실제 지원 양식 관찰 저장 (S15P31B103-158)
+
+공개 실제 지원 양식의 관찰 원본은 `application_form_observation`에 추가 저장한다.
+`POST /internal/application-form-observations`와 `GET /internal/application-form-observations/{관찰 해시}`는
+회원 세션 대신 전용 `FORM_OBSERVATION_TOKEN`으로 인증하며 브라우저 Origin 요청은 거부한다.
+미설정은 503, 인증 실패 401, 브라우저 호출 403, 계약/해시 오류 400, 기존 저장 상충 409,
+크기 초과 413, 없는 관찰 404다. 성공 응답과 재전송·인용·버전 규칙은
+[실제 양식 관찰 계약](application-form-observation.md)을 따른다.
+
+회원 문항 확인/초안 준비 요청은 `POST /api/v1/application-form-checks`, 소유 요청 상태·결과 조회는
+`GET /api/v1/application-form-checks/{requestId}`다. 기존 세션·CSRF를 사용하며 Greenhouse 공개
+실제 양식을 중앙 작업자로 수집한다. [자동 확인 계약](application-form-check.md)을 따른다.
+관찰 저장은 공고/직무/지원 작업 연결·검수·초안 생성 승인이 아니며 기존 자료를 갱신하지 않는다.

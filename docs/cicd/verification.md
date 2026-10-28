@@ -1,5 +1,7 @@
 # CI/CD 검증 기록
 
+2026-10-27 현재 팀원 승인 의무는 [ADR-0058](../adr/0058-optional-peer-approval.md)로 폐지했다. 아래 승인 관련 내용은 당시 검증 기록이며 현재의 병합 조건으로 적용하지 않는다.
+
 - 기준일: 2026-10-22
 - 작업 기준 커밋: `e857f8a` (`master`), 작업 브랜치 `feature/jenkins-cicd`
 - 상태: 개발·운영 자동 배포·공개 HTTPS 인증·개발 동일 SHA 재배포·실제 이전 버전 복원과 재전진 검증 성공. 아래 실행 시점의 증거이며, 최종 문서 반영 후 배포 SHA는 Jenkins와 공개 release manifest에서 확인한다.
@@ -130,6 +132,15 @@ Jenkins develop workspace에서 jobis-builder 권한으로 `rollback.sh dev`를 
 양방향에서 외부 HTTPS web·API·AI·release SHA 일치와 AI 공고 17,635건 보존을 확인했다. 개발 DB 컨테이너·Flyway 이력·인증 3표의 행 수·백업 목록은 변하지 않았다. 운영 SHA `a466fb57bb7ede97066cc9b842238b84287ea134`와 API·AI·웹 컨테이너 ID도 그대로였고 API UP·공고 17,635건을 유지했다. 시험 종료 시 개발 current는 `4347c687...`, previous는 `6c5296f...`였다.
 
 처음에는 sudo 전환 후 ubuntu 홈의 현재 디렉터리 접근 권한 때문에 Compose 검증 전에 종료돼 상태가 바뀌지 않았다. 실행 경로를 Jenkins workspace로 명시한 뒤 위 양방향 시험이 통과했다. 실제 복원 과정에서 DB를 되돌리지 않았으며, 시험 뒤 코드·운영 문서를 수정하지 않았다.
+
+## 2026-10-26 Google OAuth 배포 설정 점검
+
+개발 사이트 `https://k15b103.p.ssafy.io:28443/auth/`는 HTTP 200이지만 배포된 JavaScript 번들의 Google Identity Services 초기화 값이 빈 `client_id`임을 확인했다. 저장소의 웹 빌드 인자 전달은 존재하므로, 배포 환경 파일의 `GOOGLE_OAUTH_CLIENT_ID`가 없거나 비어 있어도 기존 `ci.sh`가 성공한 것이 직접 원인이다.
+
+- `GOOGLE_OAUTH_CLIENT_ID`의 파일 존재·빈 값·형식을 이미지 빌드 전에 검사하도록 변경했다.
+- 정상 값, 빈 값, 잘못된 형식, 파일 누락 시험과 Bash 구문 검사를 통과했다.
+- 기존 전체 모의 배포 시험은 로컬 Windows Git Bash에 `flock`이 없어 기본 실행이 중단됐다. 시험용 `flock` 대체 후에는 첫 개발 배포까지 성공했지만 Windows의 심볼릭 링크 해석이 Linux와 달라 `current` 링크 확인에서 중단됐다. Jenkins Linux에서 다시 확인한다.
+- 이후 사용자가 서버 SSH PEM을 저장소 작업 폴더에 추가해 두 환경 파일을 직접 점검했다. `/etc/jobis/dev.env`와 `/etc/jobis/prod.env`에는 해당 키가 없었고, 각각 원본 백업을 만든 뒤 같은 `GOOGLE_OAUTH_CLIENT_ID`를 한 줄씩 추가했다. 두 파일의 `640 root:jobis-builder` 권한은 유지했다. MR 병합, `develop` 재배포와 실제 Google 계정 로그인은 아직 미검증이다.
 
 ## 확인 범위
 

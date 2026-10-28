@@ -74,7 +74,14 @@ public class SecurityConfig {
                         HttpMethod.POST,
                         "/api/v1/auth/signup",
                         "/api/v1/auth/login",
-                        "/api/v1/auth/google")
+                        "/api/v1/auth/google",
+                        "/api/v1/account/email-verification/confirm")
+                    .permitAll()
+                    // 비로그인 커뮤니티 미리보기. 상위 4개 제한은 서비스에서 건다.
+                    .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/v1/community/posts",
+                        "/api/v1/community/posts/popular")
                     .permitAll()
                     .anyRequest()
                     .authenticated())

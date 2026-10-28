@@ -1,15 +1,34 @@
-# 현재 담당과 문서 상태
+# 작업 기준과 문서 상태
 
-공고 추출 모델·데이터·교사/학생 실험의 담당자는 윤홍준이다. 아래는 develop에 있던 초기 노트북 안내이며 서버의 v3 구현과 동일하다고 보장하지 않는다. 서버 v3는 담당자의 Git 반영 후 이 경로에서 갱신한다. 김태민의 10/22 v2 재현본은 [별도 폴더](../pilot_20261022/README.md)에 보존했다. 현재 역할·서비스 연결 조건은 [작업 계획](../../../../docs/ai-collection-work-plan.md)을 따른다. 이 안내 자체는 새 GPU 실행이나 학습 지시가 아니다.
+공고 추출 모델·데이터·교사/학생 실험도 Jira에서 업무를 선택해 진행한다. 아래는 develop에 있던 초기 노트북 안내이며 서버의 v3 구현과 동일하다고 보장하지 않는다. 서버 v3는 담당자의 Git 반영 후 이 경로에서 갱신한다. 김태민의 10/22 v2 재현본은 [별도 폴더](../pilot_20261022/README.md)에 보존했다. 현재 기술·서비스 연결 조건은 [작업 계획](../../../../docs/ai-collection-work-plan.md)을 따른다. 이 안내 자체는 새 GPU 실행이나 학습 지시가 아니다.
 
 # 공고 분석 모델 학습 노트북
 
 설계: [`docs/agent-design.md`](../../../../docs/agent-design.md) 4.1·6.1장. 공고를 항목별로 정리하는 작은 모델을 32B 정답으로 학습(증류)한다.
 
-| 노트북 | 하는 일 | GPU | 커널 |
-| --- | --- | --- | --- |
-| `01_build_dataset` | 수집 DB에서 평가 200·예비 30·학습 후보를 나누고 긴 캡처를 자른다 | 안 씀 | 아무거나 (Pillow 필요) |
-| `02_teacher_label` | Qwen3-VL-32B로 공고 분석 정답을 만든다. 배치마다 저장, 다시 실행하면 이어서 | 약 120GB | Python (Jobis vLLM GPU0) |
+| 파일 | 하는 일 | GPU |
+| --- | --- | --- |
+| `01_build_dataset.ipynb` | 수집 DB에서 평가 200·예비 30·학습 후보를 나누고 긴 캡처를 자른다 | 안 씀 |
+| `extract_v3.py` | 정답 형식(posting-extract.v3), 교사 프롬프트, 생성 강제 스키마, 후처리 | — |
+| `run_teacher.py` | 교사(또는 학생) 모델 일괄 실행. 배치마다 저장, 다시 실행하면 이어서 | 32B 약 120GB |
+| `train_sft.py` | 교사 라벨로 작은 Qwen3-VL LoRA SFT, 합친 모델 저장 | 2B~8B 수십 GB |
+| `compare_labels.py` | 두 라벨 파일(기준·대상)의 항목별 일치율·지어낸 값 비율 | 안 씀 |
+| `02_teacher_label.ipynb` | v2 시기 초안. v3에서는 `run_teacher.py`를 쓴다 | — |
+
+## v3 형식을 쓰는 이유 (2026-10-23)
+
+서버 `pilot-prep-20261022-v1`의 v2 형식(Codex 작업)은 모델이 근거의 글자 위치·이미지 좌표를 직접 쓰게 했다. 같은 예비 30건에서 8B·32B 모두 **1건만** 검증을 통과했다. 32B의 인용문 자체는 65%가 원문과 정확히 일치했고, 나머지 대부분은 이미지에서 읽은 문구를 텍스트 근거로 표시한 경우였다.
+
+v3는 v2의 사실·상태·근거 구조를 유지하고 다음만 바꿨다.
+
+- 모델은 근거 **인용문만** 쓰고, 글자 위치는 코드가 원문에서 찾는다(공백 차이 무시). 원문에 없는 인용을 근거로 쓴 사실은 `unknown`으로 강등한다.
+- 이미지에서 읽은 인용문은 `verified=False`로 남긴다. OCR 대조는 다음 단계다.
+- "값이 있으면 state는 known, known이 아니면 값은 null" 규칙을 vLLM 구조화 출력의 JSON 스키마로 생성 단계에서 강제한다.
+- 공고 본문을 JSON 문자열로 감싸지 않고 일반 텍스트로 넣는다. 여러 건을 묶어 처리한다.
+
+결과(예비 30건, 32B): 26건 통과, 근거 390개 중 텍스트 확인 332·이미지 미확인 47·불일치 11(2.8%), 건당 약 5.8초. 실패 4건은 출력 길이 한도(6,144토큰) 초과라 한도를 12,288로 올렸다.
+
+v2 예비 30건과 같은 공고 묶음에 속한 312건(`reserved-dev-groups.jsonl`)과 예비 30건은 01 노트북이 평가·학습에서 뺀다.
 
 ## GPU 서버 규칙
 
@@ -68,8 +87,23 @@ mkdir -p ~/jobis-gpu/data && tar -xf ~/jobis-gpu/jobis_data.tar -C ~/jobis-gpu/d
 
 ## 진행 순서
 
-1. `01_build_dataset` 전체 실행 → `~/jobis-gpu/data/training/posting_extract/v1/`에 manifest·tiles·build_info 생성
-2. `02_teacher_label`에서 `SPLIT = "pilot"`으로 30건 실행 → 결과 셀로 품질 확인, 필요하면 프롬프트 수정(`PROMPT_VERSION` 올림)
-3. `SPLIT = "eval"` → `"train"` 순서로 실행 (예상 1~2시간, 실제 속도는 pilot에서 확인)
-4. 평가 200건은 사람이 32B 결과를 원문과 비교해 고친다
-5. 학습(2B·4B·8B LoRA)·평가 노트북은 다음 작업
+스크립트는 `~/jobis-gpu/`에 두고 백그라운드로 실행한다. **`envs/vllm/bin`을 PATH에 넣어야 한다**(빠지면 vLLM 컴파일 단계에서 `ninja` 오류).
+
+```bash
+cd ~/jobis-gpu && source envs/vllm/bin/activate   # 커널 환경(Device0 UUID, HF_HOME)도 함께 필요
+V1=data/training/posting_extract/v1
+# 1. 데이터 분할: 01_build_dataset.ipynb 실행 (서버 vLLM 환경에 nbformat이 없어 코드 셀을 직접 실행했다)
+# 2. 교사 정답 (예비 → 평가 → 학습)
+nohup python run_teacher.py --manifest $V1/manifest_pilot.jsonl --out $V1/labels_v3_32b_pilot.jsonl --model Qwen/Qwen3-VL-32B-Instruct > logs/teacher_32b_pilot.log 2>&1 &
+python run_teacher.py --manifest $V1/manifest_eval.jsonl --out $V1/labels_v3_32b_eval.jsonl --model Qwen/Qwen3-VL-32B-Instruct --batch 64 --max-tokens 12288
+python run_teacher.py --manifest $V1/manifest_train.jsonl --out $V1/labels_v3_32b_train.jsonl --model Qwen/Qwen3-VL-32B-Instruct --batch 64 --max-tokens 12288
+# 3. 학습 (4B → 2B → 8B)
+python train_sft.py --data $V1 --labels $V1/labels_v3_32b_train.jsonl --model Qwen/Qwen3-VL-4B-Instruct --out ckpt/4b
+# 4. 학생 평가: 합친 모델로 평가 세트 실행 후 32B(나중에는 사람 검수 정답)와 비교
+python run_teacher.py --manifest $V1/manifest_eval.jsonl --out $V1/labels_v3_4b-sft_eval.jsonl --model ckpt/4b/merged --batch 64 --max-tokens 12288 --gpu-mem 0.5
+python compare_labels.py --ref $V1/labels_v3_32b_eval.jsonl --pred $V1/labels_v3_4b-sft_eval.jsonl --manifest $V1/manifest_eval.jsonl
+```
+
+- JSONL은 `split("\n")`으로 읽는다. 공고 본문에 U+2028 같은 문자가 있어 `splitlines()`는 한 줄을 둘로 나눈다.
+- 학습 손실은 정답(assistant) 부분에만 걸린다. 근거 불일치가 20%를 넘는 라벨은 학습에서 뺀다(`--max-invalid`).
+- 평가 200건은 사람이 32B 결과를 원문과 비교해 고친 뒤, 최종 비교를 그 정답 기준으로 다시 한다.
