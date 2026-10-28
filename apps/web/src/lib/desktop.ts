@@ -1,0 +1,21 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+
+declare global {
+  interface Window {
+    readonly jobisDesktop?: {
+      readonly isDesktop: true;
+      readonly version: string;
+    };
+  }
+}
+
+// preload가 화면 실행 전에 고정하는 값이다. 인증·자동화 권한 판단에는 사용하지 않는다.
+const subscribe = () => () => {};
+const getSnapshot = () => window.jobisDesktop?.isDesktop === true;
+const getServerSnapshot = () => null;
+
+export function useIsDesktop(): boolean | null {
+  return useSyncExternalStore<boolean | null>(subscribe, getSnapshot, getServerSnapshot);
+}
