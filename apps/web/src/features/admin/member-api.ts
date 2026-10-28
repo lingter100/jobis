@@ -64,7 +64,7 @@ export const adminMemberApi = {
     }),
 };
 
-/** SC-39 관리자 계정 (ADR-0060). */
+/** SC-39 관리자 계정 (ADR-0071). */
 export const adminAccountApi = {
   list: () => adminRequest<AdminAccount[]>("/admin/accounts"),
   issue: (email: string, name: string) =>

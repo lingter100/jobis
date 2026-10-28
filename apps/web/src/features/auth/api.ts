@@ -3,7 +3,7 @@ export type AuthUser = {
   email: string;
   nickname: string;
   role: "USER" | "ADMIN";
-  /** 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았으면 true (ADR-0060) */
+  /** 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았으면 true (ADR-0071) */
   passwordChangeRequired: boolean;
 };
 

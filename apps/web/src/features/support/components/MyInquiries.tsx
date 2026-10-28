@@ -159,7 +159,7 @@ function InquiryList() {
   );
 }
 
-/** 첫 질문과 그 뒤 대화를 시간순으로 보여주고, 종료 전이면 추가 질문을 받는다 (ADR-0061). */
+/** 첫 질문과 그 뒤 대화를 시간순으로 보여주고, 종료 전이면 추가 질문을 받는다 (ADR-0072). */
 function InquiryDetail({
   id,
   onStatusChange,

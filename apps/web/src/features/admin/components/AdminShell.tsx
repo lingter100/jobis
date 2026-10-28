@@ -17,7 +17,7 @@ function normalize(path: string) {
 }
 
 /**
- * 관리자 영역의 공통 틀과 접근 가드 (ADR-0060).
+ * 관리자 영역의 공통 틀과 접근 가드 (ADR-0071).
  * 화면 가드는 이동 편의를 위한 것이며 권한 경계는 API의 관리자 역할 검사다.
  */
 export function AdminShell({ children }: { children: React.ReactNode }) {
