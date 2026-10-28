@@ -88,4 +88,4 @@ git push -u origin feature/S15P31B103-42-job-crawler
 
 `sh scripts/setup-hooks.sh` 실행 후 `commit-msg`는 커밋 형식을, `pre-commit`은 `master`·`develop` 직접 커밋을, `pre-push`는 브랜치 이름과 보호 브랜치 직접 push를 검사한다. hook을 우회하지 않는다.
 
-GitLab에서는 두 장기 브랜치를 보호하고 일반 직접 push를 금지한다. 실제 보호 상태와 팀원 승인 기능의 적용 여부는 [검증 기록](../cicd/verification.md)에서 확인한다. 문서·로컬 hook의 존재를 원격 접근 제어가 설정됐다는 증거로 사용하지 않는다. 경로 소유권·AI 자체 리뷰 수행 여부는 현재 hook의 검사 대상이 아니다.
+GitLab에서는 두 장기 브랜치를 보호하고 일반 직접 push를 금지한다. 실제 보호 상태와 팀원 승인 기능의 적용 여부는 [검증 기록](../cicd/verification.md)에서 확인한다. 문서·로컬 hook의 존재를 원격 접근 제어가 설정됐다는 증거로 사용하지 않는다. 개인별 경로 소유권은 적용하지 않는다. AI 자체 리뷰 수행 여부는 현재 hook의 검사 대상이 아니다.

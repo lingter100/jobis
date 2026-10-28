@@ -1,6 +1,6 @@
 # 지원 양식 필드 매핑 CPU 계약
 
-- 담당: 김태민 / [S15P31B103-123](https://ssafy.atlassian.net/browse/S15P31B103-123).
+- 작성 이력: 김태민 / [S15P31B103-123](https://ssafy.atlassian.net/browse/S15P31B103-123).
 - 결정: [ADR-0044](../adr/0044-field-mapping-review-boundary.md), 선행 검사: [form-preflight.v1](ai-form.md).
 - `field-mapping.v1`은 내부 Python 계약 **제안**이다. 중앙 HTTP DTO·DB·runner 이벤트 규격 확정이 아니다.
 

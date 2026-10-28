@@ -10,7 +10,7 @@ description: 저장소 커밋 컨벤션(type(scope): 한국어 명사형 제목)
 ## 절차
 
 1. `git branch --show-current` — `master`/`develop`이면 직접 커밋하지 않는다. 기존 변경을 보존하고 일반 작업은 최신 `origin/develop` 기반 작업 브랜치를 사용한다. 최초 CI/CD 전환·핫픽스는 현재 Git 워크플로를 따르며, 기존 작업 브랜치가 있으면 확인 후 이어 간다.
-2. `git status`, `git diff`, `git diff --staged`로 실제 변경을 모두 읽고 담당 경로·AI 자체 리뷰·검증 결과를 확인한다.
+2. `git status`, `git diff`, `git diff --staged`로 실제 변경을 모두 읽고 Jira 작업 범위·진행 중인 작업과의 충돌·AI 자체 리뷰·검증 결과를 확인한다.
 3. 변경을 **scope(영역) 단위**로 묶는다. 같은 영역 안에서도 목적이 다르면(기능 vs 리팩터링 vs 포맷) 나눈다.
 4. 묶음마다:
    - 파일을 지정해 `git add <파일...>` (`git add -A`/`.` 금지, `.env`·키 파일 제외 확인)
