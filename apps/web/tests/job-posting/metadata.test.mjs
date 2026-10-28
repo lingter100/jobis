@@ -71,9 +71,20 @@ test("중간 수집 주소만 같은 직무의 검증된 실제 지원처로 보
 
 test("기업 접수 주소와 마감 확인은 해당 직무에만 반영한다", () => {
   const posting={id:"group:kakao-S-4689",applyUrl:"https://www.work24.go.kr/a",positions:[{id:"work24-577977-1",applyUrl:"https://www.work24.go.kr/b"}]};
-  const [result]=api.applyPostingMetadata([posting],[{id:posting.id,applyUrl:"https://recruit.kakaohealthcare.com/job_posting/RjZsI1Qo",positions:[{id:"work24-577977-1",applyUrl:"https://recruit.kakaohealthcare.com/job_posting/e9Q82rF9",applicationClosed:true}]}]);
+  const [result]=api.applyPostingMetadata([posting],[{id:posting.id,applyUrl:"https://recruit.kakaohealthcare.com/job_posting/RjZsI1Qo",positions:[{id:"work24-577977-1",applyUrl:"https://recruit.kakaohealthcare.com/job_posting/e9Q82rF9",applicationClosed:true,applicationLinkStatus:"closed"}]}]);
   assert.equal(result.applyUrl,"https://recruit.kakaohealthcare.com/job_posting/RjZsI1Qo");
   assert.equal(result.positions[0].applicationClosed,true);
   const [bad]=api.applyPostingMetadata([posting],[{id:posting.id,applyUrl:"https://recruit.kakaohealthcare.com.evil.test/job_posting/RjZsI1Qo"}]);
   assert.equal(bad.applyUrl,posting.applyUrl);
+});
+
+
+test("등록하지 않은 새 기업도 서버가 확인한 지원처를 반영한다", () => {
+  const posting={id:"work24-new",applyUrl:"https://www.work24.go.kr/a",positions:[{id:"p",applyUrl:"https://www.work24.go.kr/a"}]};
+  const patch={id:posting.id,applyUrl:"https://brand-new-employer.example.com/jobs/abc",positions:[{id:"p",applyUrl:"https://brand-new-employer.example.com/jobs/abc",applicationLinkStatus:"resolved"}]};
+  const [result]=api.applyPostingMetadata([posting],[patch]);
+  assert.equal(result.applyUrl,patch.applyUrl);
+  assert.equal(result.positions[0].applyUrl,patch.applyUrl);
+  patch.positions[0].applicationLinkStatus="blocked";
+  assert.equal(api.applyPostingMetadata([posting],[patch])[0].applyUrl,posting.applyUrl);
 });

@@ -39,6 +39,8 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                 <span className="flex-1 text-[15px] text-[#333]">
                   {position.name}
                   {position.applicationClosed && <span className="ml-2 text-xs text-red-600">접수 마감 확인</span>}
+                  {position.applicationLinkStatus === "offline" && <span className="ml-2 text-xs text-[#777]">이메일·방문 접수 확인</span>}
+                  {["review", "blocked", "error"].includes(position.applicationLinkStatus ?? "") && <span className="ml-2 text-xs text-[#777]">실제 지원처 확인 필요</span>}
                   {position.endAt && position.endAt !== posting.endAt && (
                     <span className="ml-2 text-xs text-[#999]">
                       {position.isRolling ? "수시" : `~${formatShortDate(position.endAt)}`}
