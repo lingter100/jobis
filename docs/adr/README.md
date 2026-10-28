@@ -85,5 +85,5 @@
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
 | [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
 | [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
-| [0071](0071-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 |
-| [0072](0072-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 |
+| [0072](0072-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 |
+| [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 |

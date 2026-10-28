@@ -58,7 +58,7 @@ erDiagram
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
 - 전화번호·광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
-- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0071](../adr/0071-admin-account-and-area.md)).
+- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
 
 ## ① 기업·공고
@@ -290,9 +290,9 @@ erDiagram
 | --- | --- |
 | 문의 대상 | 회원만 문의한다. 답변은 앱 안에서 조회한다 |
 | 중복 접수 | 웹이 문의 창을 열 때 만든 요청 ID를 `(member_id, client_request_id)` 고유 제약으로 검사한다. 같은 요청을 다시 보내면 처음 접수번호를 돌려준다 |
-| 공고 오류 신고 | 중앙 공고 표가 없어 공개 공고 API의 문자열 ID와 상세 주소를 FK 없이 저장한다 ([ADR-0071](../adr/0071-admin-account-and-area.md)) |
-| 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0072](../adr/0072-inquiry-conversation.md)) |
-| 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0071](../adr/0071-admin-account-and-area.md), ADR-0072) |
+| 공고 오류 신고 | 중앙 공고 표가 없어 공개 공고 API의 문자열 ID와 상세 주소를 FK 없이 저장한다 ([ADR-0072](../adr/0072-admin-account-and-area.md)) |
+| 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0073](../adr/0073-inquiry-conversation.md)) |
+| 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0072](../adr/0072-admin-account-and-area.md), ADR-0073) |
 | 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
 
@@ -555,5 +555,5 @@ erDiagram
 | 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
 | 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
 | 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |
-| 문의 답변 | 관리자 답변은 `inquiry_message`(`author_type = ADMIN`)에 쌓고 감사 로그 `INQUIRY_ANSWER`(본문 제외), 상태 변경은 `INQUIRY_STATUS`에 남긴다. 자동 종료는 시스템 동작이라 서버 로그에만 남긴다 (WF-ADM-09, ADR-0072) |
+| 문의 답변 | 관리자 답변은 `inquiry_message`(`author_type = ADMIN`)에 쌓고 감사 로그 `INQUIRY_ANSWER`(본문 제외), 상태 변경은 `INQUIRY_STATUS`에 남긴다. 자동 종료는 시스템 동작이라 서버 로그에만 남긴다 (WF-ADM-09, ADR-0073) |
 | 실행 강제 중단 | `application_run.status = CANCELED`, `cancel_source = ADMIN`. 사유·수행자는 감사 로그(`RUN_FORCE_STOP`) (WF-ADM-11) |

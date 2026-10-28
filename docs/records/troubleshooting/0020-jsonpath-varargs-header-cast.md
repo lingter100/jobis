@@ -1,4 +1,4 @@
-# TS-0019: MockMvc 헤더에 넣은 JsonPath 결과의 Object 배열 추론
+# TS-0020: MockMvc 헤더에 넣은 JsonPath 결과의 Object 배열 추론
 
 - **상태:** 완료
 - **날짜:** 2026-10-28

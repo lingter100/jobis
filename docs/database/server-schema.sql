@@ -21,7 +21,7 @@ CREATE TABLE app_member (
   id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '회원 ID',
   email             VARCHAR(255) NOT NULL COMMENT '로그인 이메일. 소문자로 정규화하며 중복 불가',
   nickname          VARCHAR(30)  NOT NULL COMMENT '서비스 표시 이름. 중복 불가',
-  role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. ADMIN 계정은 관리자가 발급하며 일반 회원을 승격하지 않는다. 발급·이용 중지는 admin_audit_log(ADMIN_ACCOUNT_CREATE·ROLE_REVOKE), 첫 관리자 생성은 ADMIN_BOOTSTRAP에 남긴다 (WF-ADM-01, ADR-0071)',
+  role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. ADMIN 계정은 관리자가 발급하며 일반 회원을 승격하지 않는다. 발급·이용 중지는 admin_audit_log(ADMIN_ACCOUNT_CREATE·ROLE_REVOKE), 첫 관리자 생성은 ADMIN_BOOTSTRAP에 남긴다 (WF-ADM-01, ADR-0072)',
   status            VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT '상태. ACTIVE | SUSPENDED | WITHDRAWN. 정지 시 로그인·자동 지원 실행을 차단하고 진행 중 실행은 SYSTEM 중단한다 (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
   suspend_reason    VARCHAR(500) NULL     COMMENT '정지 사유. 정지·해제의 수행자는 감사 로그에 남긴다',
@@ -45,7 +45,7 @@ CREATE TABLE member_credential (
   failed_login_attempts INT          NOT NULL DEFAULT 0 COMMENT '연속 로그인 실패 횟수',
   locked_until          DATETIME     NULL     COMMENT '임시 잠금 만료 시각 (UTC)',
   password_changed_at   DATETIME     NOT NULL COMMENT '최근 비밀번호 변경 시각 (UTC)',
-  password_change_required BOOLEAN   NOT NULL DEFAULT FALSE COMMENT '비밀번호 변경 필요 여부. 발급한 관리자 계정의 초기 비밀번호면 TRUE이며, 변경 전에는 비밀번호 변경 외의 API를 거부한다 (ADR-0071)',
+  password_change_required BOOLEAN   NOT NULL DEFAULT FALSE COMMENT '비밀번호 변경 필요 여부. 발급한 관리자 계정의 초기 비밀번호면 TRUE이며, 변경 전에는 비밀번호 변경 외의 API를 거부한다 (ADR-0072)',
   created_at            DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at            DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (member_id),
@@ -376,9 +376,9 @@ CREATE TABLE inquiry (
   inquiry_type       VARCHAR(30)  NOT NULL COMMENT '문의 유형. SERVICE(서비스 이용) | COVER_LETTER(자기소개서 작성·관리) | AUTO_APPLY(지원서 자동 입력) | JOB_POSTING(채용공고) | ACCOUNT(계정·로그인) | BUG_REPORT(오류 신고) | OTHER(기타)',
   content            TEXT         NOT NULL COMMENT '문의 내용. 중앙 개인 자료가 자동으로 첨부되지 않는다',
   reply_email        VARCHAR(255) NOT NULL COMMENT '답변 받을 이메일',
-  posting_id         VARCHAR(191) COLLATE utf8mb4_bin NULL COMMENT '공고 오류 신고일 때 공개 공고 API의 문자열 ID (WF-JOB-09). 중앙 공고 표가 없어 FK를 두지 않는다 (ADR-0071). 그 외에는 NULL',
+  posting_id         VARCHAR(191) COLLATE utf8mb4_bin NULL COMMENT '공고 오류 신고일 때 공개 공고 API의 문자열 ID (WF-JOB-09). 중앙 공고 표가 없어 FK를 두지 않는다 (ADR-0072). 그 외에는 NULL',
   posting_url        VARCHAR(2048) NULL    COMMENT '공고 오류 신고일 때 신고한 공고 상세 주소. 그 외에는 NULL',
-  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 답변 → ANSWERED, 사용자 추가 질문 → RECEIVED, 관리자 사유 종료 또는 답변 후 7일 무응답 자동 종료 → CLOSED. CLOSED에는 더 쓸 수 없다 (WF-ADM-09, ADR-0072)',
+  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 답변 → ANSWERED, 사용자 추가 질문 → RECEIVED, 관리자 사유 종료 또는 답변 후 7일 무응답 자동 종료 → CLOSED. CLOSED에는 더 쓸 수 없다 (WF-ADM-09, ADR-0073)',
   answered_at        DATETIME     NULL     COMMENT '첫 관리자 답변 시각 (UTC). 답변 본문은 inquiry_message에 둔다',
   last_answered_at   DATETIME     NULL     COMMENT '마지막 관리자 답변 시각 (UTC). 7일 무응답 자동 종료의 기준',
   closed_at          DATETIME     NULL     COMMENT '종료(CLOSED) 처리 시각 (UTC). 보관 기간 계산의 기준',
@@ -394,7 +394,7 @@ CREATE TABLE inquiry (
   CONSTRAINT fk_inquiry_member FOREIGN KEY (member_id) REFERENCES app_member (id),
   CONSTRAINT ck_inquiry_closed CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='서비스 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 inquiry_message에 둔다 (ADR-0072).
+  COMMENT='서비스 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 inquiry_message에 둔다 (ADR-0073).
 보관: 종료(closed_at) 후 30일이 지나면 배치로 대화·첨부와 행을 실제 삭제한다. deleted_at은 두지 않는다.
 보관 기간은 기술 기본값이며 외부 공개 전 TD-03에서 확정한다 (확인 필요). 화면 안내문은 30일로 맞춘다.';
 
@@ -413,13 +413,13 @@ CREATE TABLE inquiry_message (
   CONSTRAINT fk_message_author FOREIGN KEY (author_member_id) REFERENCES app_member (id),
   CONSTRAINT ck_message_author_type CHECK (author_type IN ('USER', 'ADMIN'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='문의 대화 (ADR-0072). 첫 질문 뒤의 추가 질문·관리자 답변을 시간순으로 쌓는다. 수정·삭제하지 않고 문의와 함께 삭제한다';
+  COMMENT='문의 대화 (ADR-0073). 첫 질문 뒤의 추가 질문·관리자 답변을 시간순으로 쌓는다. 수정·삭제하지 않고 문의와 함께 삭제한다';
 
 CREATE TABLE inquiry_attachment (
   id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '문의 첨부 ID',
   inquiry_id     BIGINT       NOT NULL COMMENT '문의 ID',
-  message_id     BIGINT       NULL     COMMENT '첨부가 달린 대화 글 ID. NULL이면 첫 문의의 첨부 (ADR-0072)',
-  content        MEDIUMBLOB   NOT NULL COMMENT '이미지 파일 내용. 중앙 DB에 저장해 ADR-0018 DB 교체·백업과 함께 움직인다 (ADR-0071). 문의 삭제 시 함께 삭제',
+  message_id     BIGINT       NULL     COMMENT '첨부가 달린 대화 글 ID. NULL이면 첫 문의의 첨부 (ADR-0073)',
+  content        MEDIUMBLOB   NOT NULL COMMENT '이미지 파일 내용. 중앙 DB에 저장해 ADR-0018 DB 교체·백업과 함께 움직인다 (ADR-0072). 문의 삭제 시 함께 삭제',
   original_name  VARCHAR(255) NOT NULL COMMENT '사용자가 올린 파일 이름',
   content_type   VARCHAR(50)  NOT NULL COMMENT '파일 MIME 형식. 이미지만 허용 (예: image/png, image/jpeg). 영상은 받지 않는다',
   size_bytes     INT          NOT NULL COMMENT '파일 크기(바이트). 2MiB(2,097,152) 이하',
@@ -428,7 +428,7 @@ CREATE TABLE inquiry_attachment (
   CONSTRAINT fk_attachment_inquiry FOREIGN KEY (inquiry_id) REFERENCES inquiry (id),
   CONSTRAINT fk_attachment_message FOREIGN KEY (message_id) REFERENCES inquiry_message (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='문의 첨부 이미지. 글(첫 문의·추가 질문·관리자 답변)당 최대 3개, 각 2MiB 이하, 문의당 10개까지 (ADR-0072). 사용자가 직접 선택한 파일만 받는다 (WF-SUP-04).
+  COMMENT='문의 첨부 이미지. 글(첫 문의·추가 질문·관리자 답변)당 최대 3개, 각 2MiB 이하, 문의당 10개까지 (ADR-0073). 사용자가 직접 선택한 파일만 받는다 (WF-SUP-04).
 화면 안내도 이 기준(글당 3개, 각 2MB)으로 표시한다.';
 
 
