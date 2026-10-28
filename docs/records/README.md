@@ -73,3 +73,4 @@
 | [EXP-0039](experiments/0039-company-logo-collection.md) | 공식 홈페이지 기업 로고 자동 확보 검증 | ai | 완료 (로컬) |
 | [EXP-0040](experiments/0040-new-posting-logo-refresh.md) | 신규 공고 기업 로고 자동 보완 검증 | ai | 완료 (로컬) |
 | [EXP-0041](experiments/0041-posting-employment-logo-preview.md) | 채용형태 원문 복원과 로고 실화면 연결 검증 | ai | 완료 (로컬) |
+| [EXP-0042](experiments/0042-employer-homepage-logo-discovery.md) | 신규 기업 홈페이지 기반 로고 자동 연결 검증 | ai | 완료 |
