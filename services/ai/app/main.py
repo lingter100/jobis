@@ -41,9 +41,11 @@ async def _lifespan(_app):
     _content_worker = RefreshWorker()
     _warm()
     form_worker = configured_worker()
+    logo_worker = company_logos.LogoWorker()
     try:
         yield
     finally:
+        logo_worker.close()
         if form_worker:
             form_worker.close()
         _content_worker.close()

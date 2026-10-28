@@ -9,9 +9,10 @@ import re
 import shutil
 import socket
 import ssl
+import threading
 import time
 import unicodedata
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
@@ -195,7 +196,7 @@ def posting_logos(con):
     from app.job_postings import clean_company
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
         return result
-    for source, org, raw in con.execute("SELECT source, org, raw FROM postings WHERE source IN ('demoday','alio_web','alio_api','alio_gap')"):
+    for source, org, raw in con.execute("SELECT source, org, raw FROM postings WHERE raw IS NOT NULL"):
         try:
             data = json.loads(raw or "{}")
             if source.startswith("alio") and isinstance(data, dict):
@@ -206,11 +207,13 @@ def posting_logos(con):
                     origin(url)
                     result.setdefault(name_key(clean_company(org)), set()).add(url)
                 continue
-            company = data.get("hiringOrganization") if isinstance(data, dict) else None
+            company = data.get("hiringOrganization") if isinstance(data, dict) and (source == "demoday" or data.get("@type") == "JobPosting") else None
             if not isinstance(company, dict):
                 continue
             name = name_key(org)
             url = company.get("logo")
+            if isinstance(url, dict):
+                url = url.get("contentUrl") or url.get("url")
             if not name or name != name_key(company.get("name")) or not isinstance(url, str):
                 continue
             origin(url, asset=True)
@@ -250,9 +253,18 @@ def enrich_alio(con, limit=20, budget=60, clock=time.time):
     known = posting_logos(con)
     attempted = set()
     started = clock()
+    directory = cache_dir(con)
+    directory.mkdir(parents=True, exist_ok=True)
+    retry_file = directory / "institution-retries.json"
+    try:
+        retries = json.loads(retry_file.read_text(encoding="utf-8"))
+        if not isinstance(retries, dict):
+            retries = {}
+    except (OSError, ValueError):
+        retries = {}
     for source, sid, org, url, raw in rows:
         key = name_key(org)
-        if key in known or key in attempted:
+        if key in known or key in attempted or started - retries.get(key, 0) < 3600:
             continue
         if len(attempted) >= limit or clock() - started >= budget:
             break
@@ -275,6 +287,10 @@ def enrich_alio(con, limit=20, budget=60, clock=time.time):
         except (ValueError, OSError, http.client.HTTPException, httpx.HTTPError, net.Disallowed):
             # 원문·접속 정보는 로그에 남기지 않고 홈페이지/기존 자산 대체 경로를 유지한다.
             stats["failed"] += 1
+            retries[key] = started
+    temp = retry_file.with_suffix(".tmp")
+    temp.write_text(json.dumps({k: v for k, v in retries.items() if started - v < 3600}), encoding="utf-8")
+    temp.replace(retry_file)
     return stats
 
 
@@ -371,7 +387,7 @@ def _run(con, directory, get, limit, budget, clock):
         for homepage in homepages:
             owners.setdefault(origin(homepage), set()).add(name)
     result = {"attempted": 0, "stored": 0, "failed": 0, "ambiguous": 0}
-    for name in sorted(companies.keys() | declared.keys()):
+    for name in sorted(companies.keys() | declared.keys(), key=lambda key: (bool(manifest.get(key, {}).get("hash")), manifest.get(key, {}).get("checked", 0), key)):
         homepages = companies.get(name, set())
         direct = declared.get(name, set())
         if name and len(direct) == 1:
@@ -384,7 +400,7 @@ def _run(con, directory, get, limit, budget, clock):
             result["ambiguous"] += 1
             continue
         old = manifest.get(name, {})
-        ttl = 30 * 86400 if old.get("hash") and not old.get("failed") else 7 * 86400
+        ttl = 30 * 86400 if old.get("hash") and not old.get("failed") else 3600
         cached_file_exists = not old.get("hash") or (directory / f"{old['hash']}.{old.get('ext', 'png')}").is_file()
         if cached_file_exists and old.get("identity", old.get("homepage")) == identity and started - old.get("checked", 0) < ttl:
             continue
@@ -472,6 +488,31 @@ def export_static(con, web_directory):
         entries[name] = {"name": name, "src": f"/companies/collected/{key}.{ext}", "sourceUrl": manifest[name]["source"]}
     index.write_text(json.dumps(list(entries.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return len(entries)
+
+
+class LogoWorker:
+    """요청 처리와 분리한 단일 반복 작업자. 수집기와는 기존 파일 잠금으로 조정한다."""
+
+    def __init__(self, connect=db.connect, collect=run, interval=60):
+        self.connect = connect
+        self.collect = collect
+        self.interval = interval
+        self.stopping = threading.Event()
+        self.thread = threading.Thread(target=self._work, name="company-logo-refresh", daemon=True)
+        self.thread.start()
+
+    def _work(self):
+        while not self.stopping.is_set():
+            try:
+                with closing(self.connect()) as con:
+                    self.collect(con, limit=20, budget=30)
+            except Exception as exc:  # noqa: BLE001 - 작업자 경계에서 다음 배치로 회복한다.
+                print(f"[company-logo-refresh] {type(exc).__name__}", flush=True)
+            self.stopping.wait(self.interval)
+
+    def close(self):
+        self.stopping.set()
+        self.thread.join(timeout=1)
 
 
 if __name__ == "__main__":

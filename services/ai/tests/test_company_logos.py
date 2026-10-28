@@ -81,7 +81,7 @@ def test_robots_denial_and_failure_cache(con):
     assert result["failed"] == 1
     assert len(calls) == 1
     assert logos.run(con, get=get, clock=lambda: 1000001)["attempted"] == 0
-    assert logos.run(con, get=get, clock=lambda: 1000000 + 8 * 86400)["attempted"] == 1
+    assert logos.run(con, get=get, clock=lambda: 1000000 + 3601)["attempted"] == 1
 
 
 def test_declared_homepage_cdn_checks_robots_and_rejects_html_as_image():
@@ -291,3 +291,92 @@ def test_disallowed_institution_source_is_counted_without_stopping_collection(co
         raise logos.net.Disallowed("blocked")
     monkeypatch.setattr(logos.net, "get", blocked)
     assert logos.enrich_alio(con) == {"attempted": 1, "stored": 0, "failed": 1}
+
+
+def test_structured_new_source_logo_requires_exact_employer_identity(con):
+    declared_posting(con, source="new_source")
+    assert logos.posting_logos(con) == {}
+    raw = {"@type": "JobPosting", "hiringOrganization": {"name": "예시기업", "logo": {"@type": "ImageObject", "url": "https://cdn.example.com/logo.png"}}}
+    con.execute("UPDATE postings SET raw=?", (json.dumps(raw),))
+    assert logos.run(con, get=provider([]))["stored"] == 1
+    item = {"companyName": "예시기업"}
+    logos.attach(con, [item])
+    assert item["logoUrl"].endswith(".png")
+
+
+def test_new_companies_continue_in_next_batch_and_reuse_for_new_postings(con):
+    con.executemany("INSERT INTO companies VALUES(?,?)", [(f"기업{i:02d}", f"https://company{i}.example.com") for i in range(25)])
+    calls = []
+    first = logos.run(con, get=provider(calls), limit=20, clock=lambda: 1000000)
+    second = logos.run(con, get=provider(calls), limit=20, clock=lambda: 1000001)
+    assert (first["stored"], second["stored"]) == (20, 5)
+    items = [{"companyName": f"기업{i:02d}"} for i in range(25)]
+    logos.attach(con, items)
+    assert all(item.get("logoUrl") for item in items)
+    before = len(calls)
+    assert logos.run(con, get=provider(calls), clock=lambda: 1000002)["attempted"] == 0
+    assert len(calls) == before
+    print("new_companies=25 first_batch=20 second_batch=5 attached=25 repeat_requests=0")
+
+
+def test_failed_institutions_do_not_starve_following_institutions(con, monkeypatch):
+    con.execute("CREATE TABLE postings(source TEXT, source_id TEXT, org TEXT, url TEXT, raw TEXT, last_seen TEXT)")
+    con.executemany("INSERT INTO postings VALUES('alio_web',?,?,NULL,'{}','2026-10-28')", [(str(i), f"기관{i}") for i in range(3)])
+    calls = []
+    def blocked(url):
+        calls.append(url)
+        raise logos.net.Disallowed("blocked")
+    monkeypatch.setattr(logos.net, "get", blocked)
+    assert logos.enrich_alio(con, limit=2, clock=lambda: 1000000)["failed"] == 2
+    assert logos.enrich_alio(con, limit=2, clock=lambda: 1000001)["failed"] == 1
+    assert len(calls) == 3
+    assert logos.enrich_alio(con, limit=2, clock=lambda: 1003602)["attempted"] == 2
+
+
+def test_logo_worker_recovers_after_batch_failure_and_stops(con):
+    import threading
+    database = logos.cache_dir(con).parent / "jobs.db"
+    done = threading.Event()
+    calls = []
+    def collect(connection, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise OSError("temporary")
+        done.set()
+    worker = logos.LogoWorker(connect=lambda: sqlite3.connect(database), collect=collect, interval=0.01)
+    try:
+        assert done.wait(timeout=2)
+        assert len(calls) >= 2
+        assert calls[0] == {"limit": 20, "budget": 30}
+    finally:
+        worker.close()
+    assert not worker.thread.is_alive()
+
+
+def test_running_worker_collects_company_added_after_start(con):
+    import threading
+    database = logos.cache_dir(con).parent / "jobs.db"
+    con.execute("INSERT INTO companies VALUES('기존기업','https://old.example.com')")
+    con.commit()
+    first = threading.Event()
+    new = threading.Event()
+    calls = []
+    def collect(connection, **kwargs):
+        logos.run(connection, get=provider(calls), **kwargs)
+        manifest = logos.read_manifest(logos.cache_dir(connection))
+        if manifest.get("기존기업", {}).get("hash"):
+            first.set()
+        if manifest.get("새기업", {}).get("hash"):
+            new.set()
+    worker = logos.LogoWorker(connect=lambda: sqlite3.connect(database), collect=collect, interval=0.01)
+    try:
+        assert first.wait(timeout=2)
+        con.execute("INSERT INTO companies VALUES('새기업','https://new.example.com')")
+        con.commit()
+        assert new.wait(timeout=2)
+        item = {"companyName": "새기업"}
+        logos.attach(con, [item])
+        assert item["logoUrl"].endswith(".png")
+        assert len(calls) == 6
+    finally:
+        worker.close()
