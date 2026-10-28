@@ -200,6 +200,8 @@ def to_job_posting(row):
     raw = _raw(raw_text)
     from collector.posting_metadata import original_apply_url
     url = original_apply_url(source,raw) or url
+    from collector.application_links import reviewed_closed, reviewed_url
+    url = reviewed_url(f"{source}-{source_id}-1",clean_company(org or provider),url)
     start = _date(posted)
     if start and start.year < PLACEHOLDER_YEAR:
         start = None
@@ -246,6 +248,7 @@ def to_job_posting(row):
             # 묶인 공고에서 필터가 직무 단위로 거를 수 있게 신입·경력처럼 여럿이면 모두 남긴다
             "employmentTypes": types,
             "applyUrl": url or "",
+            "applicationClosed": reviewed_closed(f"{source}-{source_id}-1",clean_company(org or provider)),
             "startAt": _iso(start),
             "endAt": _iso(end, end=True, time=end_time) if end else _iso(start, end=True),
             "isRolling": rolling,

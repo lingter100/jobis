@@ -135,7 +135,8 @@ class Preview:
                     self.failures.discard(key)
 
     def overlay(self, item):
-        result = copy.deepcopy(item)
+        from collector.application_links import apply_reviewed_links
+        result = apply_reviewed_links(copy.deepcopy(item))
         if logos.name_key(item["companyName"]) not in self.resolved:
             return result
         types = []
@@ -156,7 +157,7 @@ class Preview:
             if types:
                 result["employmentTypes"] = [kind for kind in EMPLOYMENT_ORDER if kind in types]
             logos.attach(con, [result])
-        return result
+        return apply_reviewed_links(result)
 
     def metadata(self, ids):
         with self.condition:
@@ -167,7 +168,7 @@ class Preview:
         for item in items:
             value = self.overlay(item)
             patch = {key: value[key] for key in ("id", "employmentTypes", "logoUrl", "applyUrl") if key in value}
-            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType", "applyUrl") if key in p} for p in value["positions"]]
+            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed") if key in p} for p in value["positions"]]
             result.append(patch)
         for item in items:
             self.request(item, extra=True)
