@@ -26,6 +26,8 @@ export const ROUTES = {
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   auth: "/auth",
   account: "/account",
+  accountPassword: "/account/password",
+  accountWithdrawal: "/account/withdrawal",
   accountCareer: "/account/career",
   faq: "/faq",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
