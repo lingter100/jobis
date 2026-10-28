@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
-import { AdminPlaceholder } from "@/features/admin/components/AdminPlaceholder";
+import { AdminMemberManager } from "@/features/admin/components/AdminMemberManager";
 
 export const metadata: Metadata = {
   title: "회원 관리 | 관리자",
@@ -8,10 +9,9 @@ export const metadata: Metadata = {
 
 export default function AdminUsersPage() {
   return (
-    <AdminPlaceholder
-      screenId="SC-29"
-      title="회원 관리"
-      description="회원을 검색하고 이용 정지·해제해요."
-    />
+    // 신고 관리에서 넘어온 회원(?memberId=)을 브라우저에서 읽으므로 정적 빌드 시 Suspense로 감싼다.
+    <Suspense>
+      <AdminMemberManager />
+    </Suspense>
   );
 }
