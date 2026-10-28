@@ -146,4 +146,78 @@ python -m pytest tests/test_question_navigation.py -q
 ```
 
 실제 비교의 원문 해시·정확도·누락·속도·메모리·개입은 EXP-0044에 기록했다.
-현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. Trace 저장·재조회는 합성 양식에서 검증했다.
+현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0048을 참고한다.
+
+## 결과를 검증한 지원 업무 자료 (ADR-0069)
+
+`outcome_dataset.py`는 원본 개인 자료·필드·저장 후 재조회를 대조하는 CPU 도구다.
+`application-outcome.v1`의 `questions`, `field_mapping`만 지도학습 messages로 내보낸다.
+`persisted_result`는 실제 값으로 계산한 `verification-receipts.jsonl`로 분리한다.
+이 기록을 학습 예제로 합치거나 `observed_equal` 같은 정답을 입력에 넣지 않는다.
+기존 Trace 행동 변환기와 별개이며 GPU 학습이나 제품 자동 지원 실행기는 아니다.
+
+원본은 Git 밖에 둔다. 입력은 아래 JSON 파일이다.
+
+| 파일 | 내용 |
+| --- | --- |
+| manifest | sources: 키별 path/size/sha256, 선택 offset(큰 로그의 바이트 구간); bindings: 승인 자료 참조 → 근거 |
+| cases | schema_version/id/task/category/site_family/group_id/origin, input, target, proof |
+| review | cases_sha256/manifest_sha256(기존 contract.digest), reviewer_kind, 검수 항목 true |
+| splits | 플랫폼 계열 → train/dev/test; 같은 지원 흐름은 분할 불가 |
+| private-values | 내보낼 수 없는 실제 개인 값의 문자열 배열 |
+
+근거 참조는 `{source, pointer?, start?, end?}`이며 pointer는 JSON Pointer, start/end는
+Unicode code point 구간이다. 바이너리 원본은 source에 `encoding: sha256`으로 무결성만 확인한다.
+검수자는 실제 원문·권한·필드 문맥·개인정보를 확인하고 `source_checked`, `personal_data_removed`,
+`field_scope_checked`, `authorization_checked`를 기록한다. 검수 파일 자동 생성은 검수가 아니다.
+원본/사례가 바뀌면 해시 검수가 무효가 된다. 에이전트 자체 검수는 독립 사람 gold가 아니다.
+
+- questions: 관찰 text/condition → 문항 text, max_length/length_unit, required, count_spaces(null), condition.
+  필수 표시와 분량은 관찰의 실제 구간에 연결한다. 본문을 관찰했다고 조건부 문항 전체를 관찰한 것은 아니다.
+- field_mapping: field(id/label/kind, 선택 section) + 자료 후보(ref/label/kind/status) → material_ref와 decision.
+  fill/select/upload/verify_existing/leave_empty/needs_review를 구분한다. 읽기 전용 값은 입력 동작으로 가르치지 않는다.
+  개인 값은 references로 연결하고, 그 값의 실제 비교는 비공개 proof에서 한다.
+- 쓰기/기존 값 확인은 binding/readback, mode(exact/whitespace/date_separator/phone_digits), level과
+  save_time/reopen_time/read_time 근거를 요구한다. 시간은 timezone이 있는 ISO 형식이며 저장 < 재진입 ≤ 읽기다.
+- level은 field_value, section_text, attachment_name, file_sha256, image_loaded다.
+  image_loaded는 사진 동일성을 증명하지 않으므로 입력 매핑 정답으로 쓰지 않는다.
+  구역 텍스트가 같아도 내부 입력값 모두가 같다고 해석하지 않는다.
+- receipts의 readback_stage는 draft/submitted_readonly를 구분한다. 제출된 지원서는 읽기 자료일 뿐 새 저장 시연이 아니다.
+
+```powershell
+python -m modeling.question_navigation.outcome_dataset --manifest C:\private-run\manifest.json --cases C:\private-run\cases.json --review C:\private-run\review.json --splits C:\private-run\splits.json --private-values C:\private-run\private-values.json --out C:\private-run\dataset-v1
+```
+
+출력 디렉터리는 새 경로여야 한다. 원본의 모든 해시를 먼저 검사하며 중복 예제·분할 누출·검수 불일치는 거절한다.
+`report.json`의 training_examples/verification_receipts와 training_unobserved_categories를 함께 확인한다.
+두 종류를 합친 accepted나 범주가 한 번 등장한 사실은 전체 지원서 또는 모델의 정확도가 아니다.
+개인정보 자동 검사는 보조이며 원본 Trace·프로필·첨부·검수용 private-values는 학습 messages에 넣지 않는다.
+
+## 새 실행의 단계 기록
+
+`workflow_capture.record_workflow`는 로그인 완료 후 한 페이지만 있는 전용 Playwright 컨텍스트에서 사용한다.
+기존 사용 중인 브라우저와 분리한 headless 컨텍스트를 사용하고, 로그인이 필요할 때만 별도 창을 요청한다.
+Trace는 snapshots/screenshots를 켜고 sources를 끈다. 네트워크 자료 등에 세션 정보가 남을 수 있으므로
+원본은 민감 자료로 취급한다. password 필드를 단계 값에서 제외해도 전체 개인정보 제거를 보장하지 않는다.
+
+```python
+from modeling.question_navigation.workflow_capture import record_workflow
+
+# page는 로그인 뒤 전용 컨텍스트의 페이지. 승인 자료는 호출자가 안전하게 읽는다.
+async with record_workflow(page, private_root, site="platform", group="application") as recorder:
+    field = page.locator(observed_selector)
+    await recorder.step({"kind": "fill", "target": "q1", "material_ref": "answers.q1"}, lambda: field.fill(approved_answer))
+    await recorder.step({"kind": "save_draft", "target": "임시저장"}, lambda: page.get_by_role("button", name="임시저장", exact=True).click())
+    await recorder.step({"kind": "reopen", "mode": "reload"}, lambda: page.reload())
+    saved = await recorder.step({"kind": "verify_saved", "target": "q1"}, lambda: field.input_value())
+    assert saved == approved_answer
+```
+
+각 step은 실행 전·후 관찰, 행동의 자료 참조, 실제 시각과 성공/실패를 즉시 `workflow.json`에 남긴다.
+관찰이 실패하면 완료로 올리지 않고 예외를 전달한다. 종료 시 Trace를 보존한다.
+호출자가 원래 예외를 처리해야 하며 기록기는 실행 콜백의 권한을 대신 검증하지 않는다.
+step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 도구 호출을 전역으로 녹화하는 설정도 아니다.
+원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
+
+2026-10-28 실제 자료는 2개 플랫폼·한 사용자로 제한된다. 신규 자동 기록 8단계와 원본 재사용을
+같은 시점의 완전한 Trace로 표현하지 않는다. 직접 클릭 정책·전체 조건부 분기·독립 test는 아직 보충해야 한다.
