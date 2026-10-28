@@ -120,4 +120,21 @@ await writeFile(
   JSON.stringify(report, null, 2),
 );
 await writeFile(artifact + ".sha256", `${report.sha256}  ${artifactName}\n`);
+await writeFile(
+  join(output, "latest.json"),
+  JSON.stringify(
+    {
+      schemaVersion: 1,
+      channel: "preview",
+      platform: "win32",
+      arch: "x64",
+      version: VERSION,
+      downloadUrl: `${WEB_ORIGIN}/downloads/web-preview/${artifactName}`,
+      bytes: report.bytes,
+      sha256: report.sha256,
+    },
+    null,
+    2,
+  ),
+);
 console.log(JSON.stringify(report, null, 2));

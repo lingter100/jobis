@@ -19,3 +19,9 @@ const getServerSnapshot = () => null;
 export function useIsDesktop(): boolean | null {
   return useSyncExternalStore<boolean | null>(subscribe, getSnapshot, getServerSnapshot);
 }
+
+const getVersionSnapshot = () => window.jobisDesktop?.version ?? null;
+
+export function useDesktopVersion(): string | null {
+  return useSyncExternalStore(subscribe, getVersionSnapshot, getServerSnapshot);
+}
