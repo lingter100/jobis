@@ -12,7 +12,10 @@ services:
       AUTH_COOKIE_SECURE: "true"
       AUTH_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN}
       MYSQL_SSL_MODE: VERIFY_IDENTITY
+      CAREER_STORAGE_ROOT: /app/storage/career
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65.0 -XX:+ExitOnOutOfMemoryError
+    volumes:
+      - career-files:/app/storage/career
     mem_limit: 1536m
     cpus: 1.0
     security_opt:
@@ -63,3 +66,6 @@ services:
 
 volumes:
   ai-data:
+  career-files:
+    external: true
+    name: jobis-${APP_ENV}_career-files

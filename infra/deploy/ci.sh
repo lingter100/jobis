@@ -22,8 +22,10 @@ export DOCKER_BUILDKIT=1
 bash infra/deploy/test-google-oauth-config.sh
 bash infra/deploy/test-deploy.sh
 python3 -m unittest discover -s infra/deploy -p 'test_database_*.py'
+python3 -m unittest discover -s infra/deploy -p 'test_career_*.py'
 python3 -m unittest discover -s infra/jenkins -p 'test_notification_*.py'
 python3 -m unittest discover -s infra/scheduler -p 'test_*.py'
+python3 -m unittest discover -s infra/desktop -p 'test_*.py'
 docker build --target test --tag "jobis/web-test:$revision" --file apps/web/Dockerfile .
 docker build --target test --tag "jobis/api-test:$revision" services/api
 docker build --target test --tag "jobis/ai-test:$revision" services/ai

@@ -2,6 +2,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { LgSectorQuestions } from "./LgSectorQuestions";
+import { pcCall, pcDevices, pcJobMessage, activePcJob, type PcDevice, type PcJob } from "./pc-api";
 import {
   createWorkspace,
   readWorkspace,
@@ -32,6 +34,9 @@ function OwnedWorkspace() {
   const [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const connected = useSyncExternalStore(subscribe, collectorAvailable, () => false);
+  const [devices, setDevices] = useState<PcDevice[]>([]);
+  const [deviceId, setDeviceId] = useState("");
+  const [job, setJob] = useState<PcJob | null>(null);
   const [sector, setSector] = useState("");
   const id = params.get("id"),
     posting = params.get("postingId"),
@@ -50,6 +55,73 @@ function OwnedWorkspace() {
       active = false;
     };
   }, [id]);
+  useEffect(() => {
+    let active = true;
+    const refresh = () =>
+      pcDevices()
+        .then((v) => {
+          if (active) {
+            setDevices(v);
+            setDeviceId((prior) =>
+              v.some((d) => d.deviceId === prior) ? prior : v[0]?.deviceId || "",
+            );
+          }
+        })
+        .catch(() => {});
+    void refresh();
+    const timer = setInterval(() => void refresh(), 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+  const applicationId = value?.applicationId;
+  useEffect(() => {
+    if (!applicationId) return;
+    let active = true;
+    void pcCall<Partial<PcJob>>(`application-form-workspaces/${applicationId}/pc-jobs/latest`)
+      .then((j) => {
+        if (active && j.jobId) setJob((current) => current || (j as PcJob));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [applicationId]);
+  const runningJobId = activePcJob(job) ? job?.jobId : undefined;
+  useEffect(() => {
+    if (!applicationId || !runningJobId) return;
+    let active = true,
+      polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const next = await pcCall<PcJob>(
+          `application-form-workspaces/${applicationId}/pc-jobs/${runningJobId}`,
+        );
+        if (!active) return;
+        if (next.state === "succeeded") {
+          const saved = await readWorkspace(applicationId);
+          if (!active) return;
+          setValue(saved);
+          setSector("");
+        }
+        setJob(next);
+        setMessage(pcJobMessage(next));
+      } catch (e) {
+        if (active) setMessage(e instanceof Error ? e.message : "PC 작업 상태를 확인해 주세요.");
+      } finally {
+        polling = false;
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [applicationId, runningJobId]);
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -62,9 +134,9 @@ function OwnedWorkspace() {
       setBusy(false);
     }
   }
-  async function collect() {
+  async function collect(includeAuthenticated = false) {
     const collector = window.jobisQuestionCollector;
-    if (!collector) throw new Error("PC 연결 창에서 이 공고를 열어 주세요.");
+    if (!collector && !deviceId) throw new Error("문항 확인에 사용할 PC 앱을 먼저 연결해 주세요.");
     const app = value || (posting && position ? await createWorkspace(posting, position) : null);
     if (!app) throw new Error("공고의 직무에서 문항 확인을 시작해 주세요.");
     setValue(app);
@@ -73,6 +145,15 @@ function OwnedWorkspace() {
       "",
       `/application-forms/?id=${encodeURIComponent(app.applicationId)}`,
     );
+    if (deviceId) {
+      const queued = await pcCall<PcJob>(
+        `application-form-workspaces/${app.applicationId}/pc-jobs`,
+        { deviceId, includeAuthenticated },
+      );
+      setJob(queued);
+      setMessage(pcJobMessage(queued));
+      return;
+    }
     const request = await workspaceAction<LocalQuestionRequest>(
       app.applicationId,
       "local-questions/requests",
@@ -80,9 +161,10 @@ function OwnedWorkspace() {
     setMessage(
       "모집 분야별 문항을 확인하고 있어요. LG 로그인 화면이 열리면 로그인만 해 주세요. 완료 후 수집을 자동으로 이어갑니다.",
     );
-    const result = await collector({
+    const result = await collector!({
       requestId: request.requestId,
       applicationUrl: request.applicationUrl,
+      includeAuthenticated,
     }).catch((error: unknown) => {
       const code = error instanceof Error ? error.message : "";
       if (code.includes("LOCAL_ACCOUNT_CHANGED_RESTART"))
@@ -103,7 +185,8 @@ function OwnedWorkspace() {
     setValue(await readWorkspace(app.applicationId));
     setSector("");
     setMessage(
-      result.sectors.some((s) => s.status === "needs_auth")
+      result.sectors.some((s) => s.status === "needs_auth") ||
+        (includeAuthenticated && result.formMetadata?.status === "needs_auth")
         ? "로그인을 완료하지 못했어요. 로그인 후 문항 확인을 다시 시작해 주세요."
         : "모집 분야별 조회 결과를 저장하고 다시 확인했어요.",
     );
@@ -131,15 +214,48 @@ function OwnedWorkspace() {
           </a>
         </div>
       )}
-      {!connected && (
+      {!connected && !devices.length && (
         <p className="rounded bg-accent p-3 text-sm">
-          새 문항 확인은 PC 연결 창에서 사용할 수 있어요. 저장된 결과는 이 웹에서도 조회할 수
-          있습니다.
+          <a className="underline" href="/pc-connect/">
+            PC 앱을 연결
+          </a>
+          하면 이 웹에서 문항 확인을 요청할 수 있어요. 저장된 결과는 앱 없이도 조회할 수 있습니다.
         </p>
       )}
+      {devices.length > 0 && (
+        <label className="block text-sm">
+          수집할 PC{" "}
+          <select
+            className="ml-2 rounded border p-2"
+            value={deviceId}
+            onChange={(e) => setDeviceId(e.target.value)}
+            disabled={activePcJob(job)}
+          >
+            {devices.map((d) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label} · {d.deviceId.slice(0, 8)} · {d.online ? "온라인" : "오프라인"}
+              </option>
+            ))}
+          </select>{" "}
+          <a className="underline" href="/pc-connect/">
+            연결 관리
+          </a>
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button className={button} disabled={busy || !connected} onClick={() => void run(collect)}>
+        <button
+          className={button}
+          disabled={busy || activePcJob(job) || (!connected && !deviceId)}
+          onClick={() => void run(collect)}
+        >
           문항 자동 확인·저장
+        </button>
+        <button
+          className={button}
+          disabled={busy || activePcJob(job) || (!connected && !deviceId)}
+          onClick={() => void run(() => collect(true))}
+        >
+          로그인 후 분량까지 확인
         </button>
         {value && (
           <button
@@ -155,6 +271,24 @@ function OwnedWorkspace() {
           </button>
         )}
       </div>
+      {activePcJob(job) && value && (
+        <button
+          className={button}
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await pcCall(
+                `application-form-workspaces/${value.applicationId}/pc-jobs/${job!.jobId}/cancel`,
+                {},
+              );
+              setJob({ ...job!, state: "cancelled" });
+              setMessage("문항 확인 요청을 취소했습니다.");
+            })
+          }
+        >
+          요청 취소
+        </button>
+      )}
       {message && (
         <p role="status" className="rounded bg-accent p-3">
           {message}
@@ -167,8 +301,8 @@ function OwnedWorkspace() {
             확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")}
           </p>
           <p className="text-sm text-[#666]">
-            LG가 제공한 분야별 미리보기입니다. 개인 조건에 따른 추가 문항, 이후 단계, 필수 여부와
-            분량 제한은 아직 확인되지 않았습니다.
+            공식 모집 분야별 미리보기와 로그인 후 확보한 작성 양식입니다. 분량은 LG 응답에 명시된
+            분야에만 표시합니다. 개인 조건에 따른 추가 문항·이후 단계·필수 여부는 미확인입니다.
           </p>
           <label className="block text-sm">
             모집 분야{" "}
@@ -195,28 +329,7 @@ function OwnedWorkspace() {
                 <p className="text-xs text-[#777]">
                   {s.location} · LG 모집 분야 {s.id} 선택 시
                 </p>
-                {s.status === "observed" ? (
-                  s.questions.map((q) => (
-                    <div key={q.order} className="rounded bg-ivory p-3">
-                      <p className="whitespace-pre-wrap">
-                        {q.order}. {q.text}
-                      </p>
-                    </div>
-                  ))
-                ) : s.status === "unparsed" ? (
-                  <>
-                    <p className="text-sm">문항 구분을 확인해야 하는 미리보기입니다.</p>
-                    <p className="whitespace-pre-wrap">{s.previewText}</p>
-                  </>
-                ) : (
-                  <p className="text-sm">
-                    {s.status === "needs_auth"
-                      ? "LG 로그인이 필요합니다."
-                      : s.status === "unavailable"
-                        ? "LG에서 문항 미리보기를 제공하지 않았습니다. 문항이 없다는 뜻은 아닙니다."
-                        : "이 분야의 문항을 확인하지 못했습니다. 다시 조회해 주세요."}
-                  </p>
-                )}
+                <LgSectorQuestions sector={s} form={collection.formMetadata} />
               </article>
             ))}
         </section>

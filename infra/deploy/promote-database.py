@@ -11,7 +11,8 @@ import signal
 import sys
 import time
 
-from database_snapshot import Database, digest, rehearse, run
+from database_snapshot import Database, digest, rehearse, run, read_env
+from career_storage import assert_promotion_safe
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE = Path(os.environ.get('JOBIS_STATE_ROOT', '/var/lib/jobis'))
@@ -63,6 +64,10 @@ def verify_separation(source, target):
         raise RuntimeError('같은 DB를 원본과 대상으로 사용할 수 없습니다.')
 
 
+def release_api_image(release):
+    return read_env(release / 'release.env')['API_IMAGE']
+
+
 def exchange(source_name, target_name, destination_release, journal_path, revision):
     """사전 시험 → 교체 → 상태 확인. 실패하면 대상의 직전 DB와 이미지를 복원한다."""
     source = Database(ENV_ROOT / (source_name + '.env'))
@@ -83,11 +88,14 @@ def exchange(source_name, target_name, destination_release, journal_path, revisi
         # 외부 DB 도구·별도 수집기는 이 Compose에 포함되지 않으므로 배포 중 쓰기를 멈춰야 한다.
         source_paused = True
         pause(source_name, source_release)
+        # 쓰기를 멈춘 뒤 검사하여 검사/스냅샷 사이에 업로드가 끼어들지 않게 한다.
+        assert_promotion_safe(source, source_name, release_api_image(source_release))
         journal['snapshot_sha256'] = source.dump(snapshot)
         print('개발/운영 원본 스냅샷 저장 완료', flush=True)
         rehearse(target, snapshot, attempt, 'source')
         target_paused = True
         pause(target_name, old_release)
+        assert_promotion_safe(target, target_name, release_api_image(old_release))
         journal['backup_sha256'] = target.dump(backup)
         rehearse(target, backup, attempt, 'backup')
         journal['status'] = 'replacing'

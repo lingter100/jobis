@@ -18,9 +18,10 @@ spring:
     time-zone: UTC
   servlet:
     multipart:
-      # 문의 첨부: 글당 이미지 3개, 각 2MiB (WF-SUP-02, ADR-0072). 요청 전체는 첨부 3개와 본문을 담을 만큼 둔다
-      max-file-size: 2MB
-      max-request-size: 8MB
+      # 서버 전체 한도. 이력 첨부(10MiB)에 맞춘다. 문의 첨부의 각 2MiB·글당 3개는 문의 서비스가 따로 검사한다 (ADR-0072)
+      max-file-size: 10MB
+      max-request-size: 11MB
+      file-size-threshold: 11MB
 
 server:
   forward-headers-strategy: framework
@@ -36,6 +37,8 @@ jobis:
     # 첫 관리자. 관리자가 한 명도 없을 때만 API 시작 시 생성한다 (ADR-0071)
     bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
     bootstrap-initial-password: ${ADMIN_BOOTSTRAP_INITIAL_PASSWORD:}
+  career-materials:
+    purge-enabled: ${CAREER_PURGE_ENABLED:true}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
   inquiry:

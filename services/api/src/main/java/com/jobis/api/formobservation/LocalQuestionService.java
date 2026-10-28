@@ -10,11 +10,13 @@ public class LocalQuestionService {
   public LocalQuestionService(FormWorkspaceService work){this.work=work;}
   public Map<String,Object> request(long owner,String id){
     work.enabled();var before=work.own(owner,id,false);work.current(before);LgQuestionValidator.notice(before.url());
-    return work.tx.execute(tx->{var latest=work.own(owner,id,true);
-      if(latest.revision()!=before.revision())throw new FormWorkspaceService.Failure(409,"FORM_WORKSPACE_CHANGED");
-      var issued=work.clock.instant();
+    return work.tx.execute(tx->{
+      // PC 작업과 기존 브리지 모두 회원→양식 순서로 잠근다.
       if(work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty())
         throw new FormWorkspaceService.Failure(401,"AUTHENTICATION_REQUIRED");
+      var latest=work.own(owner,id,true);
+      if(latest.revision()!=before.revision())throw new FormWorkspaceService.Failure(409,"FORM_WORKSPACE_CHANGED");
+      var issued=work.clock.instant();
       if(work.jdbc.queryForObject("SELECT COUNT(*) FROM local_question_request q JOIN form_workspace w ON w.application_id=q.application_id WHERE w.member_id=? AND q.created_at>?",Integer.class,owner,Timestamp.from(issued.minusSeconds(3600)))>=30)
         throw new FormWorkspaceService.Failure(429,"FORM_WORKSPACE_RATE_LIMITED");
       String request=UUID.randomUUID().toString();long revision=latest.revision()+1;
@@ -43,7 +45,9 @@ public class LocalQuestionService {
       saved.put("applicationId",id);saved.put("ownerId",String.valueOf(owner));saved.put("positionRef",latest.target());
       saved.put("collection",value);saved.put("reviewApproved",false);saved.put("coverageVerified",false);
       saved.put("noQuestionsConfirmed",false);saved.put("generationAuthorized",false);saved.put("submissionAuthorized",false);
-      saved.put("unreadReasons",List.of("PERSONAL_CONDITIONS_AND_LATER_STEPS_NOT_OBSERVED","LENGTH_AND_REQUIRED_NOT_PROVIDED"));
+      saved.put("unreadReasons",value.containsKey("formMetadata")
+        ?List.of("PERSONAL_CONDITIONS_AND_LATER_STEPS_NOT_OBSERVED","REQUIRED_NOT_PROVIDED","METADATA_ONLY_FOR_EXPLICIT_SECTOR_IDS")
+        :List.of("PERSONAL_CONDITIONS_AND_LATER_STEPS_NOT_OBSERVED","LENGTH_AND_REQUIRED_NOT_PROVIDED"));
       String payload=FormWorkspaceService.json(saved),hash=FormObservationValidator.hash(payload);
       work.jdbc.update("INSERT INTO private_form_observation(observation_id,application_id,binding_revision,payload,created_at) VALUES(?,?,?,?,?)",hash,id,state.revision(),payload,work.now());
       work.jdbc.update("UPDATE local_question_request SET result_hash=? WHERE request_id=?",inputHash,request);

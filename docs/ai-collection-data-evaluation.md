@@ -1,6 +1,6 @@
 # AI 공고 수집 데이터 확보·학습·테스트 판단
 
-> 2026-10-23 적용 우선순위: 현재 담당·작업 순서·v3 연결은 [중복 제거 작업 계획](ai-collection-work-plan.md)과 ADR-0037을 우선한다. 아래 모델·데이터·실행 단계는 10/22 설계 이력이며 김태민의 새 구현 목록이 아니다. 기존 pilot 재현본과 윤홍준의 현행 v3를 혼용하지 않는다.
+> 2026-10-27 협업 기준: [자율 업무 선택](team-work-allocation.md)과 ADR-0066을 따른다. 아래 10/22 설계 이력은 개인별 고정 업무 배정이 아니다. 현재 기술 연결·작업 추적은 [통합 작업 계획](ai-collection-work-plan.md)을 참고하며, 기존 pilot 재현본과 현행 v3를 혼용하지 않는다.
 
 - 기준일: 2026-10-22. [상세 설계](ai-collection-design.md)와 [ADR-0030](adr/0030-collection-data-and-training-gates.md)의 평가 규격이며, 모델 우선순위·시험 200건은 [ADR-0031](adr/0031-posting-extraction-teacher-integration.md)로 통합했다.
 - 대상: 한국 채용 공고, 우선 국내 신입·주니어 IT. 해외 채용 데이터나 학생 에세이를 핵심 정답으로 대체하지 않는다.

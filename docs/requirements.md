@@ -184,7 +184,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-07 | [자소서 목록](../apps/web/src/app/(site)/cover-letters/page.tsx) /cover-letters | 검색·정렬, 스케쥴러, 전형별 상태 | WF-CL | 모의 데이터 검색·정렬, 실제 저장 문서 미연결 |
 | SC-08 | [자소서 편집](../apps/web/src/app/(app)/cover-letters/write/page.tsx) /cover-letters/write | 문항 탭, 질문·답변, 글자 수, 저장·AI 도구 | WF-CL | 공개 문항·브라우저 임시 저장, 중앙 저장·AI·작성 전 지원 폼 탐색 미연결 |
 | SC-09 | [지원서 자동 입력](../apps/web/src/app/(site)/auto-apply/page.tsx) /auto-apply | 공고 선택, 자소서 선택, 내용 확인, 실행 안내 | WF-AUTO | 선택·안내 동작, 실제 자동화 미연결 |
-| SC-10 | [3분 경력기술서](../apps/web/src/app/(site)/career-profile/page.tsx) /career-profile | 기능 소개, 항목 미리보기, 편집·PDF 버튼 | WF-CP | 표시, 시작·편집·출력 미연결 |
+| SC-10 | [내 이력·첨부자료](../apps/web/src/app/(site)/career-profile/page.tsx) /career-profile | 자격증·증명사진·상장·포트폴리오 등록, 필터, 정보 수정, 파일 교체·버전·다운로드, 휴지통·복원 | WF-DATA-01/04/06 | 서버 비공개 파일·MySQL 관리 정보 연결 구현. 검증·배포 상태는 EXP-0030 참조. 경력기술서 AI 생성·PDF 출력은 이번 화면 범위에서 제외 |
 | SC-11 | [취준 성장 로드맵](../apps/web/src/app/(site)/roadmap/page.tsx) /roadmap | 직무 찾기, 경험노트, 기업노트, 지원 준비 | WF-RM | 소개 표시, 단계별 실제 작성 미연결 |
 | SC-12 | [기업정보](../apps/web/src/app/(site)/companies/page.tsx) /companies | 기업 검색, 지원·인기 기업, 기업 카드 | WF-COMP | 모의 기업 검색, 상세·통계 미연결 |
 | SC-13 | [기업추천](../apps/web/src/app/(site)/recommend-company/page.tsx) /recommend-company | 전공·학교 입력, 기업·직무 결과 | WF-REC | 입력 후 고정 예시 결과 표시 |
@@ -762,7 +762,7 @@ GPU가 먼저 배정되면 모델 연결을 병행한다. 늦어지면 일반 �
 - 경험 매칭은 정답 후보가 있는 사례의 Top-3 적합 경험 포함률 90% 이상을 목표로 한다. 적합 경험이 없는 사례는 별도 집계하고 없는 경험을 만들지 않는다.
 - 시간·동시 처리·메모리·비용 합격선은 V-03 예비 측정 후 본 평가 전에 고정한다. 총 시도·첫 시도 성공·재시도·실패, 실제/시험 사이트 결과를 분리한다.
 
-기존 역할 배정은 유지한다. 공고·탐색, 이력·문서, 공통 서버·수집, 데스크톱·개인 자료, 지원 자동화, AI·데이터·평가의 여섯 묶음에 연결 책임자를 둔다. GPU 담당도 배정 전 규격·데이터·시험 응답·평가를 진행한다.
+2026-10-27부터 팀원별 고정 업무와 파일 소유권을 두지 않는다. 각자 [Jira에서 필요한 업무를 선택](team-work-allocation.md)하고 해당 작업의 연결·검증 책임을 맡는다. 공고·탐색, 이력·문서, 서버·수집, PC 앱, 지원 자동화, AI·데이터·평가는 기술 작업 묶음이며 사람별 전담 배정이 아니다. GPU 실행 전에도 규격·데이터·시험 응답·평가 준비를 진행할 수 있다.
 
 ## 부록 A. 문서 사용과 변경 이력
 

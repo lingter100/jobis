@@ -49,6 +49,43 @@ class LocalQuestionIntegrationTest {
     return new LinkedHashMap<>(Map.of("contractVersion","lg-question-preview.v1","requestId",request,"noticeId","123","applicationUrl",url,"observedAt",Instant.now().toString(),"durationMs",30,"coverage","official_sector_previews_only","sectors",List.of(sector)));
   }
   byte[] bytes(Map<String,Object> result){return FormWorkspaceService.json(result).getBytes(StandardCharsets.UTF_8);}
+  Map<String,Object> extended(String request){
+    var value=result(request);value.put("contractVersion","lg-question-collection.v2");value.put("coverage","sector_previews_and_available_form_metadata");
+    var q=new LinkedHashMap<String,Object>();q.put("noticeId","123");q.put("sectorId","7");q.put("sequence",1);q.put("title","합성 제목");
+    q.put("text","😀 합성 문항");q.put("guide","합성 안내");q.put("minLength",100);q.put("maxLength",700);q.put("required",null);
+    var form=new LinkedHashMap<String,Object>();form.put("authentication","authenticated");form.put("status","observed");form.put("reason",null);
+    form.put("lengthPolicy","lg-textarea-utf16-lf.v1");form.put("questions",List.of(q));value.put("formMetadata",form);rehash(form);return value;
+  }
+  void rehash(Map<String,Object> form){String source=FormWorkspaceService.json(form.get("questions"));form.put("sourceText",source);form.put("sourceSha256",FormObservationValidator.hash(source));}
+  @Test void authenticatedMetadataIsStoredOnlyForExplicitSector() throws Exception {
+    String id=app(),req=request(id);var value=extended(req);
+    var sectors=new ArrayList<>((List<Map<String,Object>>)value.get("sectors"));var second=new LinkedHashMap<>(sectors.getFirst());second.put("id","9");sectors.add(second);value.put("sectors",sectors);
+    mvc.perform(post(root(id)+"/"+req+"/result").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(bytes(value)))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.application.observation.collection.formMetadata.questions.length()").value(1))
+      .andExpect(jsonPath("$.application.observation.collection.formMetadata.questions[0].sectorId").value("7"))
+      .andExpect(jsonPath("$.application.observation.collection.formMetadata.questions[0].maxLength").value(700));
+    mvc.perform(get("/api/v1/application-form-workspaces/"+id).with(owner(1))).andExpect(status().isOk())
+      .andExpect(jsonPath("$.observation.coverageVerified").value(false)).andExpect(jsonPath("$.observation.noQuestionsConfirmed").value(false));
+    assertThat(service.result(1,id,req,bytes(value)).get("replayed")).isEqualTo(true);
+  }
+  @Test void metadataScopeSecretsLimitsAndProjectionAreValidated(){
+    String id=app(),req=request(id);
+    for(String field:List.of("sectorId","noticeId","minLength","value","required","duplicate","source","authentication")){
+      var value=extended(req);var form=(Map<String,Object>)value.get("formMetadata");var q=(Map<String,Object>)((List<?>)form.get("questions")).getFirst();
+      switch(field){case "sectorId"->q.put(field,"9");case "noticeId"->q.put(field,"456");case "minLength"->q.put(field,800);
+        case "value"->q.put(field,"SYNTHETIC_PRIVATE_ANSWER");case "required"->q.put(field,true);
+        case "duplicate"->form.put("questions",List.of(q,q));case "authentication"->form.put(field,"anonymous");default->{}}
+      rehash(form);if(field.equals("source")){form.put("sourceText","[]");form.put("sourceSha256",FormObservationValidator.hash("[]"));}
+      assertThatThrownBy(()->service.result(1,id,req,bytes(value))).as(field).hasMessage("LG_QUESTION_RESULT_INVALID");
+    }
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM private_form_observation",Integer.class)).isZero();
+  }
+  @Test void emptyAuthenticatedFormDoesNotProveNoQuestions(){
+    String id=app(),req=request(id);var value=extended(req);var form=(Map<String,Object>)value.get("formMetadata");
+    form.put("status","unavailable");form.put("reason","EMPTY_FORM_NOT_PROOF_OF_ABSENCE");form.put("questions",List.of());rehash(form);
+    service.result(1,id,req,bytes(value));var observation=(Map<String,Object>)workspace.get(1,id).get("observation");
+    assertThat(observation.get("noQuestionsConfirmed")).isEqualTo(false);
+  }
   @Test void ownerAndCsrfProtectBothEndpoints() throws Exception {
     String id=app(),req=request(id),path=root(id);
     mvc.perform(post(path)).andExpect(status().isForbidden());

@@ -11,6 +11,8 @@
 | [구성 및 설치](setup.md)                         | EC2·포트·TLS·계정·비밀 설정, Jenkins·GitLab 연결 순서 |
 | [Jenkins 관리자 계정](jenkins-admin.json)        | 접속 주소·아이디·비밀번호 (사용자 요청으로 프로젝트에 저장) |
 | [운영 및 복구](operations.md)                    | 변경 배포, 상태 확인, 장애 대응·롤백·백업·갱신        |
+| [Windows 앱 자동 배포](desktop-preview.md)       | develop 병합의 exe 버전 증가·빌드·게시·재실행·실패 복구 |
+| [이력 첨부 저장·복구](career-attachments-storage.md) | 비공개 영속 볼륨, 암호화 키, SQL/파일 쌍 백업, 운영 복제 차단 |
 | [Mattermost 배포 알림](notifications.md)         | 웹훅·Jenkins 인증정보, 환경별 알림, 전송 실패 대응    |
 | [변경 기록](changes.md)                          | 기존 상태, 수정한 저장소 파일·서버·GitLab 설정과 이유 |
 | [검증 기록](verification.md)                     | 실제 명령·대상 커밋·결과, 아직 확인하지 않은 범위     |

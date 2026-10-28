@@ -35,6 +35,8 @@ class PromotionTest(unittest.TestCase):
             'pause': MagicMock(), 'start': MagicMock(), 'rehearse': MagicMock(),
             'shell': MagicMock(),
             'digest': MagicMock(return_value='backup-hash'),
+            'assert_promotion_safe': MagicMock(),
+            'release_api_image': MagicMock(return_value='sha256:' + 'a' * 64),
         }
         for name, replacement in patches.items():
             patcher = patch.object(promotion, name, replacement)
@@ -55,6 +57,24 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(self.target.verify.call_count, 2)
         self.target.replace.assert_called_once()
         self.assertEqual(self.status(), 'complete')
+        self.assertEqual(promotion.assert_promotion_safe.call_count, 2)
+
+    def test_source_attachments_block_database_only_promotion(self):
+        promotion.assert_promotion_safe.side_effect = RuntimeError('attachments present')
+        with self.assertRaises(RuntimeError): self.exchange()
+        self.target.replace.assert_not_called()
+        self.source.dump.assert_not_called()
+        self.assertEqual(self.status(), 'not_applied')
+        promotion.start.assert_called_once_with('dev', self.dev)
+
+    def test_target_attachments_block_replacement_and_resume_both_environments(self):
+        promotion.assert_promotion_safe.side_effect = [None, RuntimeError('attachments present')]
+        with self.assertRaises(RuntimeError): self.exchange()
+        self.target.replace.assert_not_called()
+        self.target.dump.assert_not_called()
+        self.assertEqual(self.status(), 'not_applied')
+        promotion.start.assert_any_call('dev', self.dev)
+        promotion.start.assert_any_call('prod', self.prod)
 
     def test_preflight_failure_does_not_touch_target(self):
         promotion.rehearse.side_effect = RuntimeError('incompatible')

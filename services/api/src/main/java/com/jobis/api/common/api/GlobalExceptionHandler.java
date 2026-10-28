@@ -6,6 +6,7 @@ import com.jobis.api.community.exception.CommunityException;
 import com.jobis.api.faq.FaqException;
 import com.jobis.api.inquiry.InquiryException;
 import com.jobis.api.notice.NoticeException;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -40,11 +41,19 @@ public class GlobalExceptionHandler {
         .body(ApiError.of(exception.getCode(), exception.getMessage(), exception.getDetails()));
   }
 
-  /** multipart 한도(파일 2MB·요청 8MB)를 넘으면 본문을 읽기 전에 거부된다. */
+  /**
+   * multipart 한도(파일 10MB·요청 11MB)를 넘으면 본문을 읽기 전에 거부된다. 한도는 서버 전체에 하나라 기능별 계약에 맞춰 오류 코드를
+   * 나눈다: 문의 첨부는 ATTACHMENT_TOO_LARGE(ADR-0072), 그 밖(이력 첨부자료)은 FILE_TOO_LARGE.
+   */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
-  ResponseEntity<ApiError> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
+  ResponseEntity<ApiError> handleUploadTooLarge(HttpServletRequest request) {
+    String path = request.getRequestURI();
+    if (path.startsWith("/api/v1/inquiries") || path.startsWith("/api/v1/admin/inquiries")) {
+      return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+          .body(ApiError.of("ATTACHMENT_TOO_LARGE", "첨부 파일은 각 2MB 이하여야 합니다."));
+    }
     return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
-        .body(ApiError.of("ATTACHMENT_TOO_LARGE", "첨부 파일은 각 2MB 이하여야 합니다."));
+        .body(ApiError.of("FILE_TOO_LARGE", "파일은 10MiB 이하로 등록해 주세요."));
   }
 
   @ExceptionHandler(MissingServletRequestPartException.class)

@@ -1,10 +1,10 @@
 # 공고 추출 결과 중앙 연결 계약 (초안)
 
-> **상태: 제안.** 이 문서의 내부 API·테이블·상태·인증은 합의되거나 구현된 계약이 아니다. 중앙 API 담당(윤선민)이 김태민(AI 소비자)·윤홍준(생산자)·인프라 담당과 맞추기 위해 작성한 초안이며, 합의 전에는 DB에 적용하지 않는다. 결정 기록은 [ADR-0045](../adr/0045-posting-extraction-central-link.md)(제안).
+> **상태: 제안.** 이 문서의 내부 API·테이블·상태·인증은 합의되거나 구현된 계약이 아니다. 중앙 API·AI 소비·모델 생산·배포 사이의 연결 초안이며, 합의 전에는 DB에 적용하지 않는다. 현재 작업자는 [자율 업무 선택 기준](../team-work-allocation.md)에 따라 Jira에서 확인한다. 결정 기록은 [ADR-0045](../adr/0045-posting-extraction-central-link.md)(제안).
 
 - 작성: 윤선민 / 2026-10-23
 - 기준 코드: `develop` `d8b3efd8` (2026-10-23 14:43 KST, MR !54 `40b08d68` 포함)
-- 관련: [인계 계약](ai-handoff.md), [ADR-0038](../adr/0038-v3-cpu-intake-provenance.md)·[0039](../adr/0039-v3-handoff-preflight.md)·[0041](../adr/0041-unbound-handoff-review.md)·[0043](../adr/0043-form-preflight-boundary.md), [비즈니스 API 계약](api.md), [서버 DB 설계](../database/server-schema.sql), S15P31B103-129(김태민 담당)
+- 관련: [인계 계약](ai-handoff.md), [ADR-0038](../adr/0038-v3-cpu-intake-provenance.md)·[0039](../adr/0039-v3-handoff-preflight.md)·[0041](../adr/0041-unbound-handoff-review.md)·[0043](../adr/0043-form-preflight-boundary.md), [비즈니스 API 계약](api.md), [서버 DB 설계](../database/server-schema.sql), S15P31B103-129
 - 범위: 공개 공고의 추출 요청·결과 저장 연결. 양식 revision·실제 문항 ID(124번), 개인 AI 요청(초안·첨삭)은 범위 밖이다.
 
 ## 0. 현재 상태 요약
@@ -76,9 +76,9 @@
 
 | 담당 | 변경 |
 | --- | --- |
-| 윤선민 | `crawl_source`(+`source_key`), `posting_link` 마이그레이션, 등록 API |
-| 김태민(요청) | IntakeRequest에 `collector_row_id`(또는 `collector_ref`) 추가, record.id 대조 대상 변경, 소비 계약 버전 올림 |
-| 윤홍준(확인) | record `id`가 `collector_row_id`라는 점을 생산자 계약에 명시 |
+| 중앙 API 작업 | `crawl_source`(+`source_key`), `posting_link` 마이그레이션, 등록 API |
+| AI 소비 연결 작업 | IntakeRequest에 `collector_row_id`(또는 `collector_ref`) 추가, record.id 대조 대상 변경, 소비 계약 버전 올림 |
+| 모델 생산 계약 확인 | record `id`가 `collector_row_id`라는 점을 생산자 계약에 명시 |
 
 ---
 
@@ -133,14 +133,14 @@ COMPLETED·CANCELLED·EXPIRED는 다시 ISSUED로 돌아가지 않는다.
 - `deadline_at` 기본값, 만료 후 같은 입력 재요청 허용 여부
 - 진행 중(DISPATCHED) 상태를 따로 둘지
 - COMPLETED 요청을 원장 내보내기에 포함할지(포함하면 소비자 Literal 확장 = 호환성 변경)
-- messages 해시를 artifact/receipt 어디에 둘지(윤홍준·김태민)
+- messages 해시를 artifact/receipt 어디에 둘지(모델 생산·AI 소비 계약)
 
 ### 2.5 담당자·필요한 코드 변경
 
 | 담당 | 변경 |
 | --- | --- |
-| 윤선민 | `posting_snapshot`, `posting_extraction_request` 마이그레이션, 발급·조회·취소 API, 만료 전이 |
-| 김태민(요청) | 원장 파일 대신 내보내기 API 응답을 `RequestRegistry`로 읽는 호출 클라이언트 |
+| 중앙 API 작업 | `posting_snapshot`, `posting_extraction_request` 마이그레이션, 발급·조회·취소 API, 만료 전이 |
+| AI 소비 연결 작업 | 원장 파일 대신 내보내기 API 응답을 `RequestRegistry`로 읽는 호출 클라이언트 |
 | 수집 담당(확인) | snapshot 등록 시 이미지 해시·normalizer_version 제공 |
 
 ---
@@ -199,14 +199,14 @@ COMMIT
 | **B(권장)** | AI 추출값은 관리자 의미 검수·게시 승인 후 게시 | ADR-0038·인계 계약과 일치, 관리자 기능 요구(WF-ADM-04)와 맞음 | 관리자 작업량 증가 |
 | C | 규칙(RULE) 추출값은 자동 게시, AI 추출값만 승인 | 기존 수집 공고 흐름 유지 | 한 공고에 두 경로가 섞여 화면 표시 규칙이 복잡 |
 
-B 또는 C로 정하면 `system-design.md` §5.2를 고쳐야 한다(문서 담당 윤선민). 팀 결정 전에는 어느 쪽도 구현하지 않는다.
+B 또는 C로 정하면 `system-design.md` §5.2를 고쳐야 한다(해당 변경 작업에 포함). 팀 결정 전에는 어느 쪽도 구현하지 않는다.
 
 ### 3.5 담당자·필요한 코드 변경
 
 | 담당 | 변경 |
 | --- | --- |
-| 윤선민 | `posting_extraction_result` 마이그레이션, 결과 제출 API(트랜잭션), 관리자 검수·게시 API(안건 결정 후) |
-| 김태민(요청) | 어댑터 결과를 결과 제출 API로 보내는 클라이언트, 409 응답별 처리 |
+| 중앙 API 작업 | `posting_extraction_result` 마이그레이션, 결과 제출 API(트랜잭션), 관리자 검수·게시 API(안건 결정 후) |
+| AI 소비 연결 작업 | 어댑터 결과를 결과 제출 API로 보내는 클라이언트, 409 응답별 처리 |
 | 팀 | 3.4 안건 결정 |
 
 ---
@@ -225,7 +225,7 @@ B 또는 C로 정하면 `system-design.md` §5.2를 고쳐야 한다(문서 담�
 | `collector` | 공고 등록, snapshot 등록 |
 | 관리자 사용자(세션, `ROLE_ADMIN`) | 검수·게시 승인, 원장·결과 열람 |
 
-- GPU 작업자(윤홍준)는 중앙 API를 직접 호출하지 않는다. 결과는 `services/ai`가 검증한 뒤 제출한다. GPU 계정 비밀번호를 서비스 인증으로 쓰지 않는다.
+- GPU 작업자는 중앙 API를 직접 호출하지 않는다. 결과는 `services/ai`가 검증한 뒤 제출한다. GPU 계정 비밀번호를 서비스 인증으로 쓰지 않는다.
 - 인프라 담당과 맞출 것: 프록시의 `/api/internal/` 외부 차단, 컨테이너 간 호출 주소, 토큰 해시 env 이름(예: `INTERNAL_TOKEN_SHA256_AI_WORKFLOW`, 이름 미정)과 Jenkins credential 등록, 토큰 교체 절차.
 
 ### 4.2 오류 형식
@@ -286,9 +286,9 @@ Content-Type: application/json;charset=ISO-8859-1
 
 | 담당 | 변경 |
 | --- | --- |
-| 윤선민 | 내부 필터 체인, 오류 코드·처리기, ISO-8859-1 결함 수정(별도 작업), `api.md` 오류 형식 정정, `.env.example`에 env 이름만 추가 |
+| 중앙 API 작업 | 내부 필터 체인, 오류 코드·처리기, ISO-8859-1 결함 수정(별도 작업), `api.md` 오류 형식 정정, `.env.example`에 env 이름만 추가 |
 | 인프라 담당 | 프록시 차단, 컨테이너 간 주소, Jenkins credential |
-| 김태민(요청) | 서비스 토큰을 env로 읽어 헤더에 넣는 클라이언트(값 로그 금지) |
+| AI 소비 연결 작업 | 서비스 토큰을 env로 읽어 헤더에 넣는 클라이언트(값 로그 금지) |
 
 ---
 
@@ -298,7 +298,7 @@ Content-Type: application/json;charset=ISO-8859-1
 
 - 중앙 API는 `collector_*`에 **쓰지 않는다**. 읽기가 필요하면 `collector_postings`의 `(source, source_id, id)`만 읽어 `posting_link`를 만드는 일괄 작업으로 한정한다.
 - 장기적으로는 수집기가 내부 API(`collector` principal)로 등록하고 `collector_*`는 ADR-0009 결과 절에 적힌 대로 정리 계획을 세운다.
-- **확인 필요(위험)**: `docs/cicd/verification.md`에 따르면 `collector_*` 17개 표는 운영 Azure에 있다. ADR-0018은 master 배포 때 개발 DB 전체로 운영 DB를 교체하고 “운영에만 있는 행과 테이블은 제거”한다. 개발 DB에 `collector_*`가 없으면 다음 운영 배포에서 공유 공고 표가 지워질 수 있다. 다음 master 배포 전에 인프라 담당·윤홍준과 확인해야 한다. 이 문서는 확인 결과를 가정하지 않는다.
+- **확인 필요(위험)**: `docs/cicd/verification.md`에 따르면 `collector_*` 17개 표는 운영 Azure에 있다. ADR-0018은 master 배포 때 개발 DB 전체로 운영 DB를 교체하고 “운영에만 있는 행과 테이블은 제거”한다. 개발 DB에 `collector_*`가 없으면 다음 운영 배포에서 공유 공고 표가 지워질 수 있다. 다음 master 배포 전에 배포·수집 진행 작업과 확인해야 한다. 이 문서는 확인 결과를 가정하지 않는다.
 
 ### 5.2 필요한 중앙 테이블(제안)
 
@@ -531,7 +531,7 @@ Authorization: Bearer <ai-workflow 토큰>
 
 ## 7. 구현 순서
 
-### 7.1 중앙 API(윤선민)
+### 7.1 중앙 API 작업
 
 | 순서 | 항목 | 선행 합의 |
 | --- | --- | --- |
@@ -544,7 +544,7 @@ Authorization: Bearer <ai-workflow 토큰>
 | C6 | 통합 시험(MySQL): 동시 재전송·충돌·취소 경쟁·만료·원문 변경 | C1~C5 |
 | C7 | 관리자 검수·게시 API, 게시 공고 테이블 | 3.4 결정 |
 
-### 7.2 AI 소비자(김태민) — 요청 사항
+### 7.2 AI 소비 연결 작업 — 요청 사항
 
 | 순서 | 항목 | 선행 |
 | --- | --- | --- |
@@ -553,7 +553,7 @@ Authorization: Bearer <ai-workflow 토큰>
 | K3 | 409 응답별 처리(취소·만료·원문 변경·충돌), 동일 재전송 `duplicate=true` 처리 | C4 |
 | K4 | 개발 서버에서 새 시험 요청으로 연결 시험 | C6, K2·K3 |
 
-윤홍준(생산자): record `id`와 `collector_row_id` 관계, messages 해시 위치, 앞으로의 receipt 기록 확인.
+모델 생산 계약: record `id`와 `collector_row_id` 관계, messages 해시 위치, 앞으로의 receipt 기록 확인.
 
 ---
 
