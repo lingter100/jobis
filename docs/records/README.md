@@ -65,3 +65,4 @@
 | [EXP-0036](experiments/0036-posting-recommendation-llm-rerank.md) | 맞춤 추천 LLM 재순위 | ai | 완료 |
 | [EXP-0037](experiments/0037-recommendation-rerank-distill.md) | LLM 재순위의 CPU 리랭커 증류 | ai | 완료 |
 | [EXP-0038](experiments/0038-recommendation-rerank-cpu.md) | 증류 리랭커 CPU 경량화 | ai | 완료 |
+| [EXP-0039](experiments/0039-recommendation-rerank-button.md) | AI 정밀 추천 리랭커 int8 품질·지연 | ai | 완료 |
