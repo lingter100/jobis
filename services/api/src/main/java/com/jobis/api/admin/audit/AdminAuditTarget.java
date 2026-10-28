@@ -4,5 +4,6 @@ package com.jobis.api.admin.audit;
 public enum AdminAuditTarget {
   MEMBER,
   NOTICE,
-  FAQ
+  FAQ,
+  INQUIRY
 }

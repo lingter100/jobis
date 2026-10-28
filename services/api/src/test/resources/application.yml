@@ -16,6 +16,8 @@ spring:
 jobis:
   notifications:
     enabled: false
+  inquiry:
+    cleanup-enabled: false
   auth:
     session-cookie-name: JOBIS_SESSION
     session-duration: P7D

@@ -107,6 +107,30 @@ public class Inquiry {
     this.updatedAt = now;
   }
 
+  /** 관리자 답변. 첫 답변 시각은 한 번만 정하고, 자동 종료 기준인 마지막 답변 시각은 매번 바꾼다. */
+  public void answer(Instant now) {
+    if (answeredAt == null) {
+      answeredAt = now;
+    }
+    lastAnsweredAt = now;
+    status = InquiryStatus.ANSWERED;
+    updatedAt = now;
+  }
+
+  /** 관리자가 접수·처리 중을 오간다. 허용 여부는 서비스가 먼저 확인한다. */
+  public void moveTo(InquiryStatus next, Instant now) {
+    status = next;
+    updatedAt = now;
+  }
+
+  /** 종료. 이 시각부터 보관 기간을 센다 (ADR-0061). */
+  public void close(String reason, Instant now) {
+    status = InquiryStatus.CLOSED;
+    closedAt = now;
+    closedReason = reason;
+    updatedAt = now;
+  }
+
   public boolean isClosed() {
     return status == InquiryStatus.CLOSED;
   }

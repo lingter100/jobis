@@ -3,6 +3,7 @@ package com.jobis.api.inquiry;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,4 +18,8 @@ public interface InquiryAttachmentRepository extends JpaRepository<InquiryAttach
   Optional<InquiryAttachment> findByIdAndInquiryId(Long id, Long inquiryId);
 
   long countByInquiryId(Long inquiryId);
+
+  @Modifying
+  @Query("delete from InquiryAttachment a where a.inquiryId in :inquiryIds")
+  int deleteByInquiryIds(@Param("inquiryIds") List<Long> inquiryIds);
 }

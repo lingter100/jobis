@@ -38,6 +38,11 @@ jobis:
     bootstrap-initial-password: ${ADMIN_BOOTSTRAP_INITIAL_PASSWORD:}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
+  inquiry:
+    # 문의 자동 종료·보관 (ADR-0061). 30일은 기술 기본값이며 최종 기간은 TD-03에서 정한다
+    cleanup-enabled: ${INQUIRY_CLEANUP_ENABLED:true}
+    auto-close-after: ${INQUIRY_AUTO_CLOSE_AFTER:P7D}
+    retention: ${INQUIRY_RETENTION:P30D}
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
     csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}

@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -111,18 +112,23 @@ public class InquiryService {
         inquiryRepository
             .findByIdAndMemberId(inquiryId, memberId)
             .orElseThrow(InquiryException::notFound);
-    return appendMessage(owned, InquiryAuthorType.USER, memberId, request, files);
+    return appendMessage(
+        owned, InquiryAuthorType.USER, memberId, request, files, (inquiry, message) -> {});
   }
 
   /**
-   * 대화 글을 저장한다. 관리자 답변(스토리 5)도 같은 규칙(종료 거부·첨부 한도·재전송 처리)을 쓴다. 상태 변경은 작성자 종류에 따라 다르다.
+   * 대화 글을 저장한다. 사용자 추가 질문과 관리자 답변이 같은 규칙(종료 거부·첨부 한도·재전송 처리)을 쓴다. 사용자 글은 문의를 접수로,
+   * 관리자 글은 답변 완료로 바꾼다.
+   *
+   * @param afterSave 새로 저장했을 때만 같은 트랜잭션에서 실행한다(관리자 답변의 감사 로그). 재전송이면 실행하지 않는다
    */
   MessageResult appendMessage(
       Inquiry inquiry,
       InquiryAuthorType authorType,
       Long authorId,
       InquiryMessageRequest request,
-      List<MultipartFile> files) {
+      List<MultipartFile> files,
+      BiConsumer<Inquiry, InquiryMessage> afterSave) {
     String requestId = request.clientRequestId().toLowerCase();
     Optional<MessageResult> replay = existingMessage(inquiry.getId(), requestId);
     if (replay.isPresent()) return replay.get();
@@ -148,7 +154,10 @@ public class InquiryService {
                 saveAttachments(current.getId(), message.getId(), images, now);
                 if (authorType == InquiryAuthorType.USER) {
                   current.receiveFollowUp(now);
+                } else {
+                  current.answer(now);
                 }
+                afterSave.accept(current, message);
                 return MessageView.from(
                     message, attachmentRepository.findMetaByInquiryId(current.getId()));
               });
