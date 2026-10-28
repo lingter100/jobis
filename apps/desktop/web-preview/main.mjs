@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
 import { PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
+import { isReleasePath } from "./release-path.mjs";
 
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
@@ -38,7 +39,11 @@ if (!app.requestSingleInstanceLock()) {
       // 보안 검사를 끄거나 로컬 HTTP 포트를 여는 방식은 사용하지 않는다.
       webSession.protocol.handle("https", async (request) => {
         const url = new URL(request.url);
-        if (url.origin !== WEB_ORIGIN || isApiPath(url.pathname)) {
+        if (
+          url.origin !== WEB_ORIGIN ||
+          isApiPath(url.pathname) ||
+          isReleasePath(url.pathname)
+        ) {
           return webSession.fetch(request, {
             bypassCustomProtocolHandlers: true,
           });

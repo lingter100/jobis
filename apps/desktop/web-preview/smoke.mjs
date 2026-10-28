@@ -21,6 +21,7 @@ const errors = [],
   networkFailures = [],
   failedAssets = [],
   pages = [];
+let releaseCheck;
 try {
   const page = await electron.firstWindow();
   await electron.evaluate(({ BrowserWindow }) =>
@@ -60,13 +61,26 @@ try {
       true,
     );
     if (path === "/auto-apply/") {
-      await page.getByText("현재 데스크톱 앱입니다", { exact: true }).waitFor();
+      await page.getByText("최신 버전입니다", { exact: true }).waitFor();
+      releaseCheck = await page.evaluate(async () => {
+        const response = await fetch("/downloads/web-preview/latest.json", {
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+        });
+        return {
+          status: response.status,
+          source: response.headers.get("x-jobis-web-source"),
+          version: (await response.json()).version,
+        };
+      });
+      assert.deepEqual(releaseCheck, { status: 200, source: null, version: VERSION });
       assert.equal(
         await page.getByRole("link", { name: "데스크톱 앱 다운로드" }).count(),
         0,
       );
       await page.reload({ waitUntil: "networkidle" });
-      await page.getByText("현재 데스크톱 앱입니다", { exact: true }).waitFor();
+      await page.getByText("최신 버전입니다", { exact: true }).waitFor();
     }
     const heading = await page.locator("h1").allTextContents();
     pages.push({ path, status: response.status(), heading });
@@ -137,6 +151,7 @@ try {
     reload: true,
     desktopStatus: true,
     desktopDownloadHidden: true,
+    releaseCheck,
     api,
     security,
     errors,
