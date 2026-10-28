@@ -44,6 +44,8 @@ export type JobPosition = {
 export type JobPosting = {
   id: string;
   companyName: string;
+  /** 수집 서버에 저장된 기업 로고. 없으면 기존 정적 로고를 사용한다. */
+  logoUrl?: string | null;
   companyType: CompanyType;
   title: string;
   employmentTypes: EmploymentType[];

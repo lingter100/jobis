@@ -19,7 +19,11 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
     <section aria-label="공고 요약" className="pt-5 pb-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <CompanyLogo companyName={posting.companyName} className="size-12 text-sm" />
+          <CompanyLogo
+            companyName={posting.companyName}
+            logoUrl={posting.logoUrl}
+            className="size-12 text-sm"
+          />
           <div>
             <p className="text-base font-semibold text-[#344054]">{posting.companyName}</p>
             <p className="mt-1 text-xs text-[#82909f]">{posting.companyType}</p>
