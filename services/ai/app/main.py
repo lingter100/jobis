@@ -170,6 +170,25 @@ def _cache_entry(con, since=None, until=None):
     return entry
 
 
+@app.get("/api/v1/job-posting-metadata")
+def job_posting_metadata(ids: Annotated[str, Query(max_length=3600)]):
+    keys = list(dict.fromkeys(ids.split(",")))
+    if len(keys) > 24:
+        raise HTTPException(400, detail="한 번에 24개 공고까지 조회할 수 있습니다.")
+    with closing(_connect()) as con:
+        entry = _cache_entry(con)
+        values = {item["id"]: item for item in entry["items"]}
+        items = []
+        for key in keys:
+            if key not in values:
+                continue
+            posting = values[key]
+            patch = {k: posting[k] for k in ("id", "employmentTypes", "logoUrl") if k in posting}
+            patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType") if k in p} for p in posting["positions"]]
+            items.append(patch)
+    return {"items": items, "pending": any(not p.get("logoUrl") or not p.get("employmentTypes") for p in items)}
+
+
 @app.get("/api/v1/job-postings")
 def job_postings(
     request: Request,

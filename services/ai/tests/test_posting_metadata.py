@@ -1,0 +1,202 @@
+"""원문 기업명 대조·고용형태 보완과 공개 미리보기의 경계."""
+import json
+import threading
+import time
+
+import pytest
+
+from app import public_preview
+from collector import company_logos as logos
+from collector import posting_metadata
+
+
+def test_official_alio_fields_exclude_unrelated_contract_words():
+    body = '<h2>예시기관</h2><table><tr><th>고용형태</th><td>정규직</td><th>채용구분</th><td>신입+경력</td></tr><tr><th>우대조건</th><td>기간제 근무 경력 우대</td></tr></table>'
+    assert posting_metadata.alio_fields(body, '예시기관') == {'hireTypeNmLst': '정규직', 'recrutSeNm': '신입+경력'}
+    with pytest.raises(ValueError, match='기관명 불일치'):
+        posting_metadata.alio_fields(body, '다른기관')
+
+
+def test_structured_employer_identity_is_required():
+    data = {'@type': 'JobPosting', 'hiringOrganization': {'name': '예시기업'}, 'employmentType': 'FULL_TIME'}
+    body = '<script type="application/ld+json">' + json.dumps(data) + '</script>'
+    assert posting_metadata.demoday_fields(body, '예시기업')['employmentType'] == 'FULL_TIME'
+    with pytest.raises(ValueError):
+        posting_metadata.demoday_fields(body, '다른기업')
+    with pytest.raises(ValueError):
+        posting_metadata.read('unknown', '1', '예시기업')
+    with pytest.raises(ValueError):
+        posting_metadata.read('demoday', '../1', '예시기업')
+
+
+def test_preview_enriches_visible_id_without_changing_original_content(tmp_path, monkeypatch):
+    done = threading.Event()
+    calls = []
+    def reader(source, sid, name):
+        calls.append((source, sid, name))
+        return {'@type': 'JobPosting', 'hiringOrganization': {'name': name}, 'employmentType': 'FULL_TIME'}
+    monkeypatch.setattr(logos, 'run', lambda *a, **kw: done.set())
+    preview = public_preview.Preview('https://example.com', tmp_path / 'jobs.db', reader=reader)
+    item = {'id': 'demoday-1', 'companyName': '예시기업', 'title': '개발자 채용', 'employmentTypes': [], 'positions': [{'id': 'demoday-1-1', 'name': '개발자 채용', 'employmentTypes': [], 'employmentType': '신입', 'content': '<p>기존 상세 원문</p>'}]}
+    try:
+        preview.remember(item)
+        preview.metadata(['demoday-1'])
+        assert done.wait(2)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and '정규직' not in preview.overlay(item)['employmentTypes']:
+            threading.Event().wait(0.01)
+        result = preview.overlay(item)
+        assert result['employmentTypes'] == ['정규직']
+        assert result['positions'][0]['content'] == '<p>기존 상세 원문</p>'
+        assert result['positions'][0]['employmentType'] == '정규직'
+        preview.metadata(['demoday-1', 'not-known'])
+        assert calls == [('demoday', '1', '예시기업')]
+        assert item['employmentTypes'] == []
+        assert not public_preview.SAFE_ROUTE.fullmatch('/api/v1/auth/me')
+        assert not public_preview.SAFE_ROUTE.fullmatch('/api/v1/companies')
+    finally:
+        preview.close()
+
+
+@pytest.mark.parametrize('url', ['http://example.com','https://name:secret@example.com','https://example.com/private','https://example.com?token=x'])
+def test_preview_only_accepts_explicit_public_api_origin(tmp_path, url):
+    with pytest.raises(ValueError):
+        public_preview.Preview(url, tmp_path / 'jobs.db')
+
+
+def test_alio_web_saves_employment_column(tmp_path, monkeypatch):
+    from app.job_postings import employment_types
+    from collector import db
+    from collector.sources import alio
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "source.db")
+    row = '<input name="idxs" value="1"><a href="/recruitview.do?idx=1">직원 채용</a></td><td>예시기관</td><td>서울</td><td>정규직</td><td>2026.10.28</td><td>26.11.10</br>'
+    class Response:
+        text = row
+    monkeypatch.setattr(alio.net, "get", lambda *a, **kw: Response())
+    monkeypatch.setattr(alio.net, "post", lambda *a, **kw: Response())
+    con = db.connect()
+    try:
+        assert alio.run_web(con, max_pages=1) == (1, 1)
+        raw = json.loads(con.execute("SELECT raw FROM postings").fetchone()[0])
+        assert raw == {"hireTypeNmLst": "정규직"}
+        assert employment_types("alio_web", json.dumps(raw), "직원 채용", raw) == ["정규직"]
+    finally:
+        con.close()
+
+
+def test_rallit_requires_matching_company_and_posting_id():
+    item = {"id":4443,"companyName":"WE17 (위17)","companyLogo":"https://cdn.example.com/logo.png"}
+    assert posting_metadata.rallit_fields(item,"4443","WE17 (위17)")["companyLogo"].endswith("logo.png")
+    for sid,name in [("4444","WE17 (위17)"),("4443","다른기업")]:
+        with pytest.raises(ValueError):
+            posting_metadata.rallit_fields(item,sid,name)
+
+
+def test_preview_rejects_encoded_paths_outside_public_routes():
+    assert public_preview.public_route("/api/v1/job-postings/group%3Asamsung-1")
+    for path in ("/api/v1/auth/me", "/api/v1/job-postings/%2e%2e%2fauth", "/api/v1/job-postings/%252e%252e"):
+        assert not public_preview.public_route(path)
+
+
+def test_current_page_is_prioritized_over_previous_page_backlog(tmp_path, monkeypatch):
+    started, release, done = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+    def reader(source, sid, name):
+        calls.append(sid)
+        if sid == '0':
+            started.set()
+            assert release.wait(2)
+        if sid == '2':
+            done.set()
+        return {'@type':'JobPosting','hiringOrganization':{'name':name},'employmentType':'FULL_TIME'}
+    monkeypatch.setattr(logos, 'run', lambda *a, **kw: None)
+    preview = public_preview.Preview('https://example.com', tmp_path / 'jobs.db', reader=reader)
+    def item(sid):
+        return {'id':f'demoday-{sid}','companyName':f'기업{sid}','title':'채용','employmentTypes':[], 'positions':[{'id':f'demoday-{sid}-1','name':'채용','employmentTypes':[],'employmentType':''}]}
+    try:
+        preview.request(item('0'))
+        assert started.wait(2)
+        preview.request(item('2'))
+        preview.request(item('3'))
+        release.set()
+        assert done.wait(2)
+        assert calls[:3] == ['0','3','2']
+    finally:
+        release.set()
+        preview.close()
+
+
+def test_metadata_api_limits_ids_and_does_not_return_posting_body(tmp_path, monkeypatch):
+    import sqlite3
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+    monkeypatch.setattr(main, '_connect', lambda: sqlite3.connect(tmp_path / 'meta.db'))
+    posting = {'id':'demoday-1','companyName':'예시기업','employmentTypes':['정규직'],'positions':[{'id':'demoday-1-1','employmentType':'정규직','employmentTypes':['정규직'],'content':'원문 전체'}]}
+    monkeypatch.setattr(main, '_cache_entry', lambda con: {'items':[posting]})
+    client = TestClient(main.app)
+    response = client.get('/api/v1/job-posting-metadata',params={'ids':'demoday-1,unknown'})
+    assert response.status_code == 200
+    assert len(response.json()['items']) == 1
+    assert 'content' not in response.json()['items'][0]['positions'][0]
+    assert client.get('/api/v1/job-posting-metadata',params={'ids':','.join(f'item{i}' for i in range(25))}).status_code == 400
+    assert client.get('/api/v1/job-posting-metadata',params={'ids':'a'*3601}).status_code == 422
+
+
+def test_preview_reopens_existing_cache_and_updates_employment(tmp_path, monkeypatch):
+    done = threading.Event()
+    monkeypatch.setattr(logos, 'run', lambda *a, **kw: done.set())
+    item = {'id':'demoday-1','companyName':'예시기업','title':'채용','employmentTypes':[], 'positions':[{'id':'demoday-1-1','name':'채용','employmentTypes':[],'employmentType':''}]}
+    for code, label in [('FULL_TIME','정규직'),('CONTRACTOR','계약직')]:
+        done.clear()
+        preview = public_preview.Preview('https://example.com', tmp_path / 'jobs.db', reader=lambda *args, value=code: {'@type':'JobPosting','hiringOrganization':{'name':'예시기업'},'employmentType':value})
+        try:
+            preview.request(item)
+            assert done.wait(2)
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and label not in preview.overlay(item)['employmentTypes']:
+                threading.Event().wait(0.01)
+            assert preview.overlay(item)['employmentTypes'] == [label]
+        finally:
+            preview.close()
+
+
+def test_public_get_retries_interrupted_body_once(monkeypatch):
+    import httpx
+    calls = []
+    def respond(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError('incomplete body')
+        return httpx.Response(200, json={'items':[]})
+    original = httpx.Client
+    monkeypatch.setattr(public_preview.httpx, 'Client', lambda **kw: original(transport=httpx.MockTransport(respond), **kw))
+    status, _, body = public_preview.public_get('https://example.com/api/v1/job-postings')
+    assert status == 200 and json.loads(body) == {'items':[]}
+    assert len(calls) == 2
+    assert calls[0].headers['accept-encoding'] == 'identity'
+    assert calls[0].headers['connection'] == 'close'
+
+
+def test_merged_posting_can_use_verified_representative_source(tmp_path, monkeypatch):
+    done = threading.Event()
+    calls = []
+    monkeypatch.setattr(logos, 'run', lambda *a, **kw: done.set())
+    def reader(source, sid, company):
+        calls.append((source,sid))
+        return {'@type':'JobPosting','hiringOrganization':{'name':company},'employmentType':'FULL_TIME'}
+    preview = public_preview.Preview('https://example.com', tmp_path / 'jobs.db', reader=reader)
+    item = {'id':'demoday-1','companyName':'예시기업','title':'채용','employmentTypes':[], 'positions':[{'id':'work24-394873-1','name':'채용','employmentTypes':[],'employmentType':''}]}
+    try:
+        preview.request(item)
+        assert done.wait(2)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and '정규직' not in preview.overlay(item)['employmentTypes']:
+            threading.Event().wait(0.01)
+        result = preview.overlay(item)
+        assert calls == [('demoday','1')]
+        assert result['employmentTypes'] == ['정규직']
+        assert result['positions'][0]['id'] == 'work24-394873-1'
+    finally:
+        preview.close()

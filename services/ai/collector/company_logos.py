@@ -207,7 +207,10 @@ def posting_logos(con):
                     origin(url)
                     result.setdefault(name_key(clean_company(org)), set()).add(url)
                 continue
-            company = data.get("hiringOrganization") if isinstance(data, dict) and (source == "demoday" or data.get("@type") == "JobPosting") else None
+            if source == "rallit" and isinstance(data, dict):
+                company = {"name": data.get("companyName"), "logo": data.get("companyLogo")}
+            else:
+                company = data.get("hiringOrganization") if isinstance(data, dict) and (source == "demoday" or data.get("@type") == "JobPosting") else None
             if not isinstance(company, dict):
                 continue
             name = name_key(org)
@@ -243,13 +246,13 @@ def alio_ci_url(job_html, get=fetch):
     return f"https://alio.go.kr/upload/report/{submission[:4]}/{submission[4:6]}/{submission[6:8]}/{submission}/{quote(filename)}"
 
 
-def enrich_alio(con, limit=20, budget=60, clock=time.time):
-    """진행 중 원문 중 CI를 아직 모르는 기관만 제한적으로 보완한다."""
+def enrich_employers(con, limit=20, budget=60, clock=time.time):
+    """공식 CI/실제 기업 로고 필드를 제한 배치로 보완한다."""
     stats = {"attempted": 0, "stored": 0, "failed": 0}
     columns = {r[1] for r in con.execute("PRAGMA table_info(postings)")}
     if not {"source_id", "url", "last_seen", "raw", "org"}.issubset(columns):
         return stats
-    rows = con.execute("SELECT source,source_id,org,url,raw FROM postings WHERE source LIKE 'alio%' ORDER BY last_seen DESC").fetchall()
+    rows = con.execute("SELECT source,source_id,org,url,raw FROM postings WHERE source LIKE 'alio%' OR source='rallit' ORDER BY last_seen DESC").fetchall()
     known = posting_logos(con)
     attempted = set()
     started = clock()
@@ -264,7 +267,12 @@ def enrich_alio(con, limit=20, budget=60, clock=time.time):
         retries = {}
     for source, sid, org, url, raw in rows:
         key = name_key(org)
-        if key in known or key in attempted or started - retries.get(key, 0) < 3600:
+        try:
+            existing = json.loads(raw or "{}")
+        except ValueError:
+            existing = {}
+        has_types = source == "rallit" or (isinstance(existing, dict) and "hireTypeNmLst" in existing and "recrutSeNm" in existing)
+        if (key in known and has_types) or key in attempted or started - retries.get(key, 0) < 3600:
             continue
         if len(attempted) >= limit or clock() - started >= budget:
             break
@@ -274,12 +282,30 @@ def enrich_alio(con, limit=20, budget=60, clock=time.time):
             continue
         stats["attempted"] += 1
         try:
+            if source == "rallit":
+                from .posting_metadata import read
+                details = read(source, sid, org)
+                if not details.get("companyLogo"):
+                    raise ValueError("실제 기업 로고 필드 없음")
+                data = dict(existing) if isinstance(existing, dict) else {}
+                data.update({key: details[key] for key in ("companyName", "companyLogo", "jobLevels") if key in details})
+                con.execute("UPDATE postings SET raw=? WHERE source=? AND source_id=?", (json.dumps(data, ensure_ascii=False), source, str(sid)))
+                con.commit()
+                stats["stored"] += 1
+                continue
             job = net.get(f"https://job.alio.go.kr/recruitview.do?idx={sid}")
             job.raise_for_status()
-            logo = alio_ci_url(job.text)
-            data = json.loads(raw or "{}")
-            if not isinstance(data, dict):
-                continue
+            from .posting_metadata import alio_fields
+            fields = alio_fields(job.text, org)
+            data = dict(existing) if isinstance(existing, dict) else {}
+            data.update(fields)
+            try:
+                logo = next(iter(known[key])) if key in known and len(known[key]) == 1 else alio_ci_url(job.text)
+            except (ValueError, OSError, http.client.HTTPException, httpx.HTTPError, net.Disallowed):
+                # 로고 실패와 독립적으로 실제 표에서 확인한 채용형태는 보존한다.
+                con.execute("UPDATE postings SET raw=? WHERE source=? AND source_id=?", (json.dumps(data, ensure_ascii=False), source, str(sid)))
+                con.commit()
+                raise
             data.update(employerLogo=logo, employerName=org)
             con.execute("UPDATE postings SET raw=? WHERE source=? AND source_id=?", (json.dumps(data, ensure_ascii=False), source, str(sid)))
             con.commit()
@@ -351,10 +377,10 @@ def run(con, *, get=fetch, limit=20, budget=60, clock=time.time):
     with cache_lock(directory):
         evidence = None
         if get is fetch:
-            evidence = enrich_alio(con, limit=limit, budget=budget, clock=clock)
+            evidence = enrich_employers(con, limit=limit, budget=budget, clock=clock)
         result = _run(con, directory, get, limit, budget, clock)
         if evidence is not None:
-            result["institutionEvidence"] = evidence
+            result["sourceEvidence"] = evidence
         return result
 
 

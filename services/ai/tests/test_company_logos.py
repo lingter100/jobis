@@ -290,7 +290,7 @@ def test_disallowed_institution_source_is_counted_without_stopping_collection(co
     def blocked(url):
         raise logos.net.Disallowed("blocked")
     monkeypatch.setattr(logos.net, "get", blocked)
-    assert logos.enrich_alio(con) == {"attempted": 1, "stored": 0, "failed": 1}
+    assert logos.enrich_employers(con) == {"attempted": 1, "stored": 0, "failed": 1}
 
 
 def test_structured_new_source_logo_requires_exact_employer_identity(con):
@@ -327,10 +327,10 @@ def test_failed_institutions_do_not_starve_following_institutions(con, monkeypat
         calls.append(url)
         raise logos.net.Disallowed("blocked")
     monkeypatch.setattr(logos.net, "get", blocked)
-    assert logos.enrich_alio(con, limit=2, clock=lambda: 1000000)["failed"] == 2
-    assert logos.enrich_alio(con, limit=2, clock=lambda: 1000001)["failed"] == 1
+    assert logos.enrich_employers(con, limit=2, clock=lambda: 1000000)["failed"] == 2
+    assert logos.enrich_employers(con, limit=2, clock=lambda: 1000001)["failed"] == 1
     assert len(calls) == 3
-    assert logos.enrich_alio(con, limit=2, clock=lambda: 1003602)["attempted"] == 2
+    assert logos.enrich_employers(con, limit=2, clock=lambda: 1003602)["attempted"] == 2
 
 
 def test_logo_worker_recovers_after_batch_failure_and_stops(con):
@@ -380,3 +380,31 @@ def test_running_worker_collects_company_added_after_start(con):
         assert len(calls) == 6
     finally:
         worker.close()
+
+
+def test_rallit_uses_company_logo_not_representative_banner(con):
+    con.execute("CREATE TABLE postings(source TEXT,org TEXT,raw TEXT)")
+    con.execute("INSERT INTO postings VALUES('rallit','예시기업',?)", (json.dumps({"companyName":"예시기업","companyRepresentativeImage":"https://cdn.example.com/banner.png"}),))
+    assert logos.posting_logos(con) == {}
+    con.execute("UPDATE postings SET raw=?", (json.dumps({"companyName":"예시기업","companyLogo":"https://cdn.example.com/logo.png"}),))
+    assert logos.run(con,get=provider([]))["stored"] == 1
+    item={"companyName":"예시기업"}
+    logos.attach(con,[item])
+    assert item.get("logoUrl")
+
+
+def test_employment_is_saved_even_if_institution_logo_cannot_be_read(con, monkeypatch):
+    con.execute("CREATE TABLE postings(source TEXT, source_id TEXT, org TEXT, url TEXT, raw TEXT, last_seen TEXT)")
+    con.execute("INSERT INTO postings VALUES('alio_web','1','예시기관',NULL,'{}','2026-10-28')")
+    class Response:
+        text = '<h2>예시기관</h2><table><tr><th>고용형태</th><td>정규직</td><th>채용구분</th><td>신입</td></tr></table>'
+        def raise_for_status(self):
+            pass
+    monkeypatch.setattr(logos.net, 'get', lambda url: Response())
+    def no_ci(text):
+        raise ValueError('CI 없음')
+    monkeypatch.setattr(logos, 'alio_ci_url', no_ci)
+    assert logos.enrich_employers(con)['failed'] == 1
+    raw = json.loads(con.execute('SELECT raw FROM postings').fetchone()[0])
+    assert raw['hireTypeNmLst'] == '정규직'
+    assert raw['recrutSeNm'] == '신입'

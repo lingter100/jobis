@@ -1,0 +1,258 @@
+"""공개 공고만 읽는 로컬 미리보기. 인증 API/공유 DB/원격 서버에 쓰지 않는다.
+
+실행: python -m app.public_preview --upstream https://공개개발서버 --database data/public-preview.db
+"""
+import argparse
+import copy
+import json
+import re
+import sqlite3
+import threading
+import time
+from collections import OrderedDict
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import httpx
+
+from app.job_postings import EMPLOYMENT_ORDER, _position_type, clean_company, employment_types
+from collector import company_logos as logos
+from collector import db, posting_metadata
+
+SOURCE_ID = re.compile(r"^(demoday|alio_web|alio_api|alio_gap|rallit)-([0-9]{1,12})(?:-1)?$")
+SAFE_ROUTE = re.compile(r"^/api/v1/(?:job-postings(?:/[A-Za-z0-9_%:.-]+){0,2}|posting-images/[0-9]+\.jpg|images/[a-f0-9]+\.jpg)$")
+
+
+def public_route(path):
+    decoded = unquote(path)
+    return bool(SAFE_ROUTE.fullmatch(decoded)) and ".." not in decoded and "%" not in decoded
+
+
+class Preview:
+    def __init__(self, upstream, database, *, reader=posting_metadata.read):
+        parsed = urlsplit(upstream)
+        logos.origin("https://" + (parsed.hostname or ""))
+        if parsed.scheme != "https" or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            raise ValueError("공개 HTTPS API 원점만 허용")
+        self.upstream = upstream.rstrip("/")
+        self.database = Path(database)
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self.connect()) as con:
+            con.executescript(db.SCHEMA)
+            if "changed_at" not in {row[1] for row in con.execute("PRAGMA table_info(postings)")}:
+                con.execute("ALTER TABLE postings ADD COLUMN changed_at TEXT")
+                con.commit()
+        with closing(self.connect()) as con:
+            self.resolved = {logos.name_key(clean_company(row[0])) for row in con.execute("SELECT org FROM postings")}
+        self.reader = reader
+        self.items = {}
+        self.pending = OrderedDict()
+        self.checked = {}
+        self.condition = threading.Condition()
+        self.stopping = False
+        self.thread = threading.Thread(target=self.work, name="public-posting-preview", daemon=True)
+        self.thread.start()
+
+    def connect(self):
+        con = sqlite3.connect(self.database, timeout=5)
+        con.execute("PRAGMA journal_mode=WAL")
+        return con
+
+    def remember(self, value):
+        items = value.get("items", []) if isinstance(value, dict) and "items" in value else [value]
+        with self.condition:
+            for item in items:
+                if isinstance(item, dict) and item.get("id") and item.get("positions"):
+                    self.items[item["id"]] = copy.deepcopy(item)
+
+    def request(self, item, extra=False):
+        positions = item.get("positions", [])
+        candidates = positions[1:100] if extra else positions[:1]
+        if not extra and SOURCE_ID.fullmatch(item["id"]) and not any(SOURCE_ID.fullmatch(p["id"]) for p in candidates):
+            # 중복 병합 뒤 대표는 Demoday인데 직무 ID는 고용24로 남을 수 있다.
+            candidates = [{"id": item["id"], "name": item["title"]}]
+        for position in candidates:
+            match = SOURCE_ID.fullmatch(position["id"])
+            if not match:
+                continue
+            key = (match[1], match[2], item["companyName"])
+            with self.condition:
+                if key in self.checked and time.monotonic() - self.checked[key] < 3600:
+                    continue
+                if len(self.pending) < 2000:
+                    self.pending[key] = position.get("name", item["title"])
+                    if not extra:
+                        self.pending.move_to_end(key, last=False)
+                    self.condition.notify_all()
+
+    def work(self):
+        while True:
+            with self.condition:
+                self.condition.wait_for(lambda: self.stopping or self.pending)
+                if self.stopping:
+                    return
+                (source, sid, company), title = next(iter(self.pending.items()))
+                key = (source, sid, company)
+            try:
+                raw = self.reader(source, sid, company)
+                org = (raw.get("hiringOrganization") or {}).get("name") or raw.get("companyName") or company
+                with closing(self.connect()) as con:
+                    db.upsert(con, source, sid, title, org, "", raw=raw)
+                    con.execute("UPDATE postings SET raw=?,org=? WHERE source=? AND source_id=?", (json.dumps(raw, ensure_ascii=False), org, source, str(sid)))
+                    company_data = raw.get("hiringOrganization") or {}
+                    homepage = company_data.get("url")
+                    if isinstance(homepage, str):
+                        try:
+                            logos.origin(homepage.replace("http://", "https://", 1))
+                            db.upsert_company(con, "posting_homepage", source + "-" + sid, clean_company(org), homepage=homepage)
+                        except ValueError:
+                            pass
+                    con.commit()
+                    logos.run(con, limit=1, budget=15)
+                self.resolved.add(logos.name_key(company))
+            except Exception as exc:  # noqa: BLE001 - 공개 출처 실패는 요청 처리에 전파하지 않는다.
+                print(f"[public-preview] {source}: {type(exc).__name__}", flush=True)
+            with self.condition:
+                self.pending.pop(key, None)
+                self.checked[key] = time.monotonic()
+
+    def overlay(self, item):
+        result = copy.deepcopy(item)
+        if logos.name_key(item["companyName"]) not in self.resolved:
+            return result
+        types = []
+        with closing(self.connect()) as con:
+            for position in result.get("positions", []):
+                match = SOURCE_ID.fullmatch(position["id"])
+                if not match and len(result.get("positions", [])) == 1:
+                    match = SOURCE_ID.fullmatch(item["id"])
+                row = con.execute("SELECT org,raw FROM postings WHERE source=? AND source_id=?", match.groups()[:2]).fetchone() if match else None
+                if row and posting_metadata.matches(row[0], item["companyName"]):
+                    raw = json.loads(row[1])
+                    position["employmentTypes"] = employment_types(match[1], row[1], position["name"], raw)
+                    position["employmentType"] = _position_type(position["employmentTypes"])
+                types.extend(position.get("employmentTypes", []))
+            if types:
+                result["employmentTypes"] = [kind for kind in EMPLOYMENT_ORDER if kind in types]
+            logos.attach(con, [result])
+        return result
+
+    def metadata(self, ids):
+        with self.condition:
+            items = [copy.deepcopy(self.items[key]) for key in ids if key in self.items]
+        result = []
+        for item in reversed(items):
+            self.request(item)
+        for item in items:
+            value = self.overlay(item)
+            patch = {key: value[key] for key in ("id", "employmentTypes", "logoUrl") if key in value}
+            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType") if key in p} for p in value["positions"]]
+            result.append(patch)
+        for item in items:
+            self.request(item, extra=True)
+        with self.condition:
+            pending = bool(self.pending)
+        return {"items": result, "pending": pending}
+
+    def close(self):
+        with self.condition:
+            self.stopping = True
+            self.condition.notify_all()
+        self.thread.join(timeout=1)
+
+
+def public_get(url):
+    """잘린 공개 GET은 한 번 재시도하고 완전한 응답만 사용한다."""
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=12, trust_env=False, follow_redirects=False) as client, client.stream("GET", url, headers={"Accept-Encoding": "identity", "Connection": "close"}) as response:
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > 50 * 1024 * 1024:
+                        raise ValueError("공개 응답 크기 초과")
+                    chunks.append(chunk)
+                return response.status_code, response.headers.get("content-type", "application/json"), b"".join(chunks)
+        except httpx.TransportError:
+            if attempt:
+                raise
+    raise RuntimeError("공개 응답 재시도 종료")
+
+
+def handler(preview):
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, status, body, content_type="application/json"):
+            self.send_response(status)
+            self.send_header("Access-Control-Allow-Origin", "http://localhost:3000")
+            self.send_header("Content-Type", content_type)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
+
+        def do_GET(self):
+            path = urlsplit(self.path)
+            if path.path == "/api/v1/job-posting-metadata":
+                ids = parse_qs(path.query).get("ids", [""])[0].split(",")
+                if len(ids) > 24 or any(len(key) > 150 for key in ids):
+                    self.reply(400, b'{}')
+                    return
+                self.reply(200, json.dumps(preview.metadata(ids), ensure_ascii=False).encode())
+                return
+            if path.path.startswith("/api/v1/company-logos/"):
+                filename = path.path.rsplit("/", 1)[-1]
+                if not re.fullmatch(r"[a-f0-9]{64}\.(?:png|svg)", filename):
+                    self.reply(404, b'{}')
+                    return
+                file = preview.database.parent / "company_logos" / filename
+                if not file.is_file():
+                    self.reply(404, b'{}')
+                    return
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "http://localhost:3000")
+                self.send_header("Content-Type", "image/svg+xml" if filename.endswith(".svg") else "image/png")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(file.read_bytes())
+                return
+            if not public_route(path.path):
+                self.reply(404, b'{}')
+                return
+            try:
+                status, content_type, body = public_get(preview.upstream + self.path)
+                if status == 200 and "json" in content_type:
+                    value = json.loads(body)
+                    preview.remember(value)
+                    if isinstance(value, dict) and value.get("positions"):
+                        preview.request(value)
+                        value = preview.overlay(value)
+                    elif isinstance(value, dict) and isinstance(value.get("items"), list):
+                        value["items"] = [preview.overlay(item) for item in value["items"]]
+                    body = json.dumps(value, ensure_ascii=False).encode()
+                self.reply(status, body, content_type)
+            except (httpx.HTTPError, ValueError, OSError):
+                self.reply(502, b'{"detail":"Public posting preview unavailable"}')
+
+        def log_message(self, *args):
+            pass
+    return Handler
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="공개 공고 읽기 전용 로컬 미리보기")
+    parser.add_argument("--upstream", required=True)
+    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    preview = Preview(args.upstream, args.database)
+    try:
+        print("Public posting preview ready on 127.0.0.1", flush=True)
+        ThreadingHTTPServer(("127.0.0.1", args.port), handler(preview)).serve_forever()
+    finally:
+        preview.close()

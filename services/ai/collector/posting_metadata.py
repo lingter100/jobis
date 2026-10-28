@@ -1,0 +1,77 @@
+"""공개 원문의 기업명을 확인해 고용형태·로고 근거를 읽는다. URL은 출처 ID로 구성한다."""
+import json
+import re
+
+from bs4 import BeautifulSoup
+
+from . import net
+from .company_logos import name_key
+
+
+def matches(actual, expected):
+    from app.job_postings import clean_company
+    return bool(actual and expected) and name_key(clean_company(actual)) == name_key(clean_company(expected))
+
+
+def alio_fields(text, expected):
+    soup = BeautifulSoup(text, "html.parser")
+    if not any(matches(h.get_text(" ", strip=True), expected) for h in soup.select("h2")):
+        raise ValueError("원문 기관명 불일치")
+    result = {}
+    for heading in soup.select("th"):
+        label = heading.get_text(" ", strip=True)
+        cell = heading.find_next_sibling("td")
+        if cell and label in ("고용형태", "채용구분"):
+            result["hireTypeNmLst" if label == "고용형태" else "recrutSeNm"] = cell.get_text(" ", strip=True)
+    return result
+
+
+def demoday_fields(text, expected):
+    soup = BeautifulSoup(text, "html.parser")
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            value = json.loads(script.string or script.get_text())
+        except ValueError:
+            continue
+        values = value if isinstance(value, list) else [value]
+        for data in values:
+            if not isinstance(data, dict) or data.get("@type") != "JobPosting":
+                continue
+            company = data.get("hiringOrganization")
+            if isinstance(company, dict) and matches(company.get("name"), expected):
+                return data
+    raise ValueError("원문 기업명 일치 공고 없음")
+
+
+def rallit_fields(data, source_id, expected):
+    if not isinstance(data, dict) or str(data.get("id")) != str(source_id) or not matches(data.get("companyName"), expected):
+        raise ValueError("원문 기업명/공고 번호 불일치")
+    return data
+
+
+def read(source, source_id, expected):
+    if not re.fullmatch(r"[0-9]{1,12}", str(source_id)):
+        raise ValueError("출처 번호 범위 초과")
+    if source == "rallit":
+        url = f"https://b2c-api.rallit.com/client/api/v1/position/{source_id}"
+    elif source == "demoday":
+        url = f"https://demoday.co.kr/recruits/{source_id}"
+    elif source in ("alio_web", "alio_api", "alio_gap"):
+        url = f"https://job.alio.go.kr/recruitview.do?idx={source_id}"
+    else:
+        raise ValueError("직접 보완 미지원 출처")
+    response = net.get(url)
+    response.raise_for_status()
+    if len(response.content) > 8 * 1024 * 1024:
+        raise ValueError("원문 크기 범위 초과")
+    if source == "rallit":
+        return rallit_fields(response.json().get("data"), source_id, expected)
+    if source == "demoday":
+        return demoday_fields(response.text, expected)
+    from .company_logos import alio_ci_url
+    result = alio_fields(response.text, expected)
+    try:
+        result.update(employerLogo=alio_ci_url(response.text), employerName=expected)
+    except (ValueError, OSError, net.Disallowed):
+        pass
+    return result

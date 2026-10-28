@@ -75,6 +75,7 @@ PLACEHOLDER_YEAR = 1990
 
 INTERN = re.compile(r"인턴|Intern", re.IGNORECASE)
 CONTRACT = re.compile(r"계약직|기간제|비정규|촉탁|파견|대체\s*인력|육아\s*휴직\s*대체")
+REGULAR = re.compile(r"(?<!비)정규직|무기\s*계약직|공무직")
 
 
 def _raw(text):
@@ -137,10 +138,14 @@ def employment_types(source, raw_text, title, raw):
         out.append("신입")
     if career.C in sets:
         out.append("경력")
-    text = " ".join([title or "", str(raw.get("recrutSeNm") or ""), str(raw.get("hireTypeNmLst") or "")])
-    if INTERN.search(text):
+    fields = [raw.get(key) for key in ("recrutSeNm", "hireTypeNmLst", "employmentType", "employmentTypeName", "hireType", "empTpNm")]
+    text = " ".join([title or "", *[str(value) for value in fields if value]])
+    codes = set(re.findall(r"[A-Z_]+", text))
+    if REGULAR.search(re.sub(r"정규직\s*전환(?:형|가능|기회|검토)?", "", text)) or "FULL_TIME" in codes:
+        out.append("정규직")
+    if INTERN.search(text) or codes & {"INTERN", "INTERN_SHIP", "INTERNSHIP"}:
         out.append("인턴")
-    if CONTRACT.search(text):
+    if CONTRACT.search(re.sub(r"무기\s*계약직", "", text)) or codes & {"CONTRACTOR", "TEMPORARY", "CONTRACT"}:
         out.append("계약직")
     return out
 
@@ -285,14 +290,14 @@ def _priority(source):
     return SOURCE_PRIORITY.index(s) if s in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
 
 
-EMPLOYMENT_ORDER = ["신입", "경력", "인턴", "계약직"]
+EMPLOYMENT_ORDER = ["신입", "경력", "정규직", "인턴", "계약직"]
 
 
 def _position_type(types):
     """직무 하나의 고용 형태. "체험형 청년인턴"처럼 신입 대상 인턴은 인턴으로 보인다."""
     if "인턴" in types:
         return "인턴"
-    return next((t for t in EMPLOYMENT_ORDER if t in types), "신입")
+    return next((t for t in EMPLOYMENT_ORDER if t in types), "")
 
 
 def merge_group(rows):

@@ -388,3 +388,17 @@ def test_list_cache_serves_stale_then_refreshes(tmp_path, monkeypatch):
             break
         time.sleep(0.1)
     assert len(main._cache_entry(dcon)["items"]) == 2
+
+
+def test_structured_employment_terms_are_not_lost():
+    assert jp.employment_types("demoday", "{}", "개발자 채용", {"employmentType": "FULL_TIME"}) == ["정규직"]
+    assert jp.employment_types("alio_api", "{}", "직원 채용", {"hireTypeNmLst": "정규직"}) == ["정규직"]
+    assert jp.employment_types("demoday", "{}", "개발자 채용", {"employmentType": "CONTRACTOR"}) == ["계약직"]
+    assert jp.employment_types("alio_api", "{}", "직원 채용", {"hireTypeNmLst": "비정규직"}) == ["계약직"]
+    assert jp.employment_types("alio_api", "{}", "직원 채용", {"hireTypeNmLst": "무기계약직"}) == ["정규직"]
+    assert "정규직" not in jp.employment_types("demoday", "{}", "정규직 전환형 인턴", {"employmentType": "INTERN"})
+    assert jp._position_type([]) == ""
+
+
+def test_alio_web_retains_new_and_experienced_values():
+    assert jp.employment_types("alio_web", '{"recrutSeNm":"신입+경력"}', "직원 채용", {"recrutSeNm": "신입+경력"}) == ["신입", "경력"]
