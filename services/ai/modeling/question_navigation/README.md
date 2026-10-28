@@ -235,3 +235,18 @@ step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 
 최신 확정 변환본은 131개 학습/평가 예제와 24개 저장 확인 기록이며, 개인정보 패턴이 감지된 1개는 거절됐다.
 한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
 raw 단계 수를 검증된 행동 학습 예제 수로 세지 않으며, 새 녹화와 과거 원본 재사용을 구분한다.
+
+### 원본 단계와 Trace 호출 후보 연결
+
+`workflow_trace_index.py`는 기록된 시작/종료 시각을 Trace의 wallTime/monotonicTime과 대조한다.
+단일 호출, 복합 호출, 시간 모호, 실패, 인증/동의 경계를 분리한다. 입력값·URL·파일명·세션·selector 원문은
+출력하지 않으며 원본 해시와 호출 근거 키만 보존한다. 같은 Trace 중복 입력과 시계 기준 누락은 거절한다.
+
+```powershell
+python -m modeling.question_navigation.workflow_trace_index --workflow C:\private-run\workflow.json --trace C:\private-run\trace1.zip C:\private-run\trace2.zip --out C:\private-run\trace-index-new
+```
+
+반드시 해당 workflow에서 녹화한 Trace만 지정한다. 시간 연결만으로 같은 의도/필드/자료를 증명하지 않으며,
+`single_call_needs_review`도 검수된 행동 정답이 아니다. 복합 단계는 원자 호출마다 실제 사전 관찰과 승인 자료를
+대조해야 한다. `training_examples=0`, `training_use=not_approved`를 유지한다. 실제195단계의 연결 결과와
+시계 정밀도 한계는 EXP-0052를 참고한다. 과거 단계의 없는 관찰이나 호출을 새로 만들어 채우지 않는다.
