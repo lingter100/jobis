@@ -4,7 +4,7 @@ export type CompanyType = "대기업" | "공기업" | "중견기업" | "기타�
 
 export type JobCategory = (typeof JOB_CATEGORIES)[number];
 
-export type EmploymentType = "신입" | "경력" | "인턴" | "계약직";
+export type EmploymentType = "신입" | "경력" | "정규직" | "인턴" | "계약직";
 
 export type CoverLetterQuestion = {
   id: string;
@@ -17,7 +17,7 @@ export type JobPosition = {
   id: string;
   name: string;
   category: JobCategory;
-  employmentType: EmploymentType;
+  employmentType: EmploymentType | "";
   /** 직무의 모든 고용 형태 (예: 신입·경력 함께 모집). 필터가 직무 단위로 거를 때 쓴다 */
   employmentTypes?: EmploymentType[];
   questions: CoverLetterQuestion[];

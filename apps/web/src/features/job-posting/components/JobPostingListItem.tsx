@@ -83,10 +83,12 @@ export function JobPostingListItem({
             <Building2 aria-hidden className="size-4 text-[#bbb]" />
             {posting.companyType}
           </span>
-          <span className="flex items-center gap-1.5">
-            <UserRound aria-hidden className="size-4 text-[#bbb]" />
-            {employmentTypes.join(", ") || "채용형태 미표기"}
-          </span>
+          {employmentTypes.some(Boolean) && (
+            <span className="flex items-center gap-1.5">
+              <UserRound aria-hidden className="size-4 text-[#bbb]" />
+              {employmentTypes.filter(Boolean).join(", ")}
+            </span>
+          )}
         </div>
         <p className="hidden w-[105px] shrink-0 pr-4 text-right text-sm text-[#555] md:block">
           {posting.isRolling ? "상시채용" : formatDeadline(posting.endAt)}

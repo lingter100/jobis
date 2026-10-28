@@ -22,7 +22,7 @@ const posting = (state, content) => ({
 function harness(responses) {
   const timers = new Map();
   const updates = [];
-  let cleanup;
+  const cleanups = [];
   let calls = 0;
   let nextId = 0;
   const api = {};
@@ -43,11 +43,13 @@ function harness(responses) {
     },
     require: (name) => {
       if (name === "./content-refresh") return refresh;
+      if (name === "./metadata") return { applyPostingMetadata: (postings) => postings };
       assert.equal(name, "react");
       return {
         useState: (initial) => [initial, (value) => updates.push(value)],
         useEffect: (effect) => {
-          cleanup = effect();
+          const cleanup = effect();
+          if (typeof cleanup === "function") cleanups.push(cleanup);
         },
       };
     },
@@ -57,7 +59,7 @@ function harness(responses) {
     updates,
     timers,
     calls: () => calls,
-    cleanup: () => cleanup(),
+    cleanup: () => cleanups.forEach((cleanup) => cleanup()),
     advance: async () => {
       await setImmediate();
       const timer = [...timers.entries()][0];

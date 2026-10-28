@@ -32,7 +32,9 @@ export function JobDescriptionContent({
             : posting.positions.map((position) => position.name).join(", ")}
         </dd>
         <dt className="text-[#999]">채용형태</dt>
-        <dd className="text-[#333]">{posting.employmentTypes.join(", ") || "공고에 미표기"}</dd>
+        <dd className="text-[#333]">
+          {posting.employmentTypes.join(", ") || "채용 원문에서 확인"}
+        </dd>
       </dl>
       <PostingContent posting={posting} loading={loading} />
     </>

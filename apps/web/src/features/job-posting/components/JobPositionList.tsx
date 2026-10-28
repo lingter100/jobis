@@ -33,7 +33,9 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
           return (
             <li key={position.id} className="rounded-lg border border-[#ddd]">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:flex-nowrap">
-                <span className="w-10 text-xs text-[#999]">{position.employmentType}</span>
+                <span className="w-10 text-xs text-[#999]">
+                  {position.employmentTypes?.length === 0 ? "" : position.employmentType}
+                </span>
                 <span className="flex-1 text-[15px] text-[#333]">
                   {position.name}
                   {position.endAt && position.endAt !== posting.endAt && (

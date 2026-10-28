@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, RotateCw, Search } from "lucide-react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
-import { useJobPostings, type FetchState } from "@/features/job-posting/api";
+import { useJobPostings, usePostingMetadata, type FetchState } from "@/features/job-posting/api";
 import type { JobPosting } from "@/features/job-posting/types";
 import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
@@ -46,6 +46,7 @@ function PostingResults({
   const currentPage = Math.min(page, pages);
   const start = (currentPage - 1) * POSTINGS_PER_PAGE;
   const visible = postings.slice(start, start + POSTINGS_PER_PAGE);
+  const enriched = usePostingMetadata(visible);
   const navigate = (patch: Partial<PostingQuery>, replace = true) => {
     const href = postingSearchHref({ ...search, ...patch });
     if (replace) router.replace(href, { scroll: false });
@@ -191,7 +192,7 @@ function PostingResults({
       ) : visible.length ? (
         <>
           <ul aria-label="채용공고 목록" className="flex flex-col md:gap-2">
-            {visible.map((posting) => (
+            {enriched.map((posting) => (
               <li key={posting.id}>
                 <JobPostingListItem
                   posting={posting}

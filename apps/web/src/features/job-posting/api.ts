@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { applyPostingMetadata, type PostingMetadataPatch } from "./metadata";
 
 import type { JobPosting } from "@/features/job-posting/types";
 import {
@@ -39,7 +40,12 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "공고를 불러오지 못했습니다.";
 }
 
-function useFetch<T>(path: string | null, refreshWhen?: (data: T) => boolean): FetchState<T> {
+function useFetch<T>(
+  path: string | null,
+  refreshWhen?: (data: T) => boolean,
+  refreshLimit = CONTENT_REFRESH_LIMIT,
+  refreshInterval = CONTENT_REFRESH_INTERVAL,
+): FetchState<T> {
   const [state, setState] = useState<{ path: string | null; value: FetchState<T> }>({
     path,
     value: { status: "loading" },
@@ -57,8 +63,8 @@ function useFetch<T>(path: string | null, refreshWhen?: (data: T) => boolean): F
         .then((data) => {
           if (!active) return;
           setState({ path, value: { status: "ready", data } });
-          if (attempt < CONTENT_REFRESH_LIMIT && refreshWhen?.(data)) {
-            refreshTimer = setTimeout(() => fetchData(attempt + 1), CONTENT_REFRESH_INTERVAL);
+          if (attempt < refreshLimit && refreshWhen?.(data)) {
+            refreshTimer = setTimeout(() => fetchData(attempt + 1), refreshInterval);
           }
         })
         .catch((error: unknown) => {
@@ -86,7 +92,7 @@ function useFetch<T>(path: string | null, refreshWhen?: (data: T) => boolean): F
       clearTimeout(refreshTimer);
       controller.abort();
     };
-  }, [path, refreshWhen]);
+  }, [path, refreshWhen, refreshLimit, refreshInterval]);
 
   // 경로가 바뀐 직후에는 이전 결과 대신 로딩으로 보여 준다
   return state.path === path ? state.value : { status: "loading" };
@@ -98,8 +104,34 @@ export function useJobPostings() {
 }
 
 export function useJobPosting(postingId: string | null) {
-  return useFetch<JobPosting>(
+  const state = useFetch<JobPosting>(
     postingId ? `/api/v1/job-postings/${encodeURIComponent(postingId)}` : null,
     needsContentRefresh,
+  );
+  const enriched = usePostingMetadata(state.status === "ready" ? [state.data] : []);
+  return state.status === "ready" ? { ...state, data: enriched[0] } : state;
+}
+
+type PostingMetadata = {
+  items: PostingMetadataPatch[];
+  pending: boolean;
+};
+const metadataPending = (data: PostingMetadata) => data.pending;
+
+/** 표시 중인 최대 24개만 보완한다. 기존 API에서 미지원이면 원래 공고를 유지한다. */
+export function usePostingMetadata(postings: JobPosting[]) {
+  const ids = postings
+    .slice(0, 24)
+    .map((posting) => posting.id)
+    .join(",");
+  const state = useFetch<PostingMetadata>(
+    ids ? `/api/v1/job-posting-metadata?ids=${encodeURIComponent(ids)}` : null,
+    metadataPending,
+    18,
+    10000,
+  );
+  return applyPostingMetadata(
+    postings,
+    state.status === "ready" && Array.isArray(state.data.items) ? state.data.items : [],
   );
 }
