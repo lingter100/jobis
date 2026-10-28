@@ -169,3 +169,69 @@ def test_concurrent_run_is_rejected_and_lock_is_released(con):
     with logos.cache_lock(directory), pytest.raises(OSError):
         logos.run(con, get=provider([]))
     assert logos.run(con, get=provider([]))["attempted"] == 0
+
+
+def declared_posting(con, *, org="예시기업", declared_name="예시기업", source="demoday"):
+    con.execute("CREATE TABLE IF NOT EXISTS postings(source TEXT, org TEXT, raw TEXT)")
+    con.execute("INSERT INTO postings VALUES(?,?,?)", (source, org, json.dumps({
+        "hiringOrganization": {"name": declared_name, "logo": "https://cdn.example.com/logo.png"},
+    })))
+
+
+def test_declared_logo_is_used_without_registered_homepage(con):
+    declared_posting(con)
+    calls = []
+    assert logos.run(con, get=provider(calls))["stored"] == 1
+    items = [{"companyName": "㈜예시기업"}]
+    logos.attach(con, items)
+    assert items[0]["logoUrl"].endswith(".png")
+    assert len(calls) == 2
+    assert all("cdn.example.com" in url for url in calls)
+
+
+def test_declared_logo_requires_matching_company_and_supported_source(con):
+    declared_posting(con, declared_name="다른기업")
+    declared_posting(con, source="unknown")
+    assert logos.posting_logos(con) == {}
+    assert logos.run(con, get=provider([]))["attempted"] == 0
+
+
+def test_verified_cache_can_be_exported_as_web_assets(con, tmp_path):
+    declared_posting(con)
+    logos.run(con, get=provider([]))
+    web = tmp_path / "web"
+    assert logos.export_static(con, web) == 1
+    index = web / "src/features/job-posting/data/source-company-logos.json"
+    entry = json.loads(index.read_text(encoding="utf-8"))[0]
+    assert entry["name"] == "예시기업"
+    assert (web / "public" / entry["src"].lstrip("/")).is_file()
+
+
+def test_source_english_name_uses_existing_posting_display_name(con):
+    declared_posting(con, org="예시기업(Example)", declared_name="예시기업(Example)")
+    assert "예시기업" in logos.posting_logos(con)
+    logos.run(con, get=provider([]))
+    items = [{"companyName": "예시기업"}]
+    logos.attach(con, items)
+    assert "logoUrl" in items[0]
+
+
+def test_declared_public_asset_with_unavailable_robots_is_allowed():
+    def get(url, limit=logos.MAX_BYTES):
+        if url.endswith("robots.txt"):
+            return 403, "application/xml", b"AccessDenied", url
+        return 200, "image/png", png(), url
+    data, _ = logos.download_declared_logo("https://static.wanted.co.kr/images/company.png", get)
+    assert data.startswith(b"\x89PNG")
+    # 홈페이지 탐색에서는 채용 플랫폼을 공식 기업 홈페이지로 쓰지 않는다.
+    with pytest.raises(ValueError):
+        logos.origin("https://static.wanted.co.kr")
+
+
+def test_declared_logo_does_not_bypass_image_access_denial():
+    def get(url, limit=logos.MAX_BYTES):
+        if url.endswith("robots.txt"):
+            return 404, "text/plain", b"", url
+        return 403, "image/png", png(), url
+    with pytest.raises(ValueError, match="로고 이미지 없음"):
+        logos.download_declared_logo("https://cdn.example.com/logo.png", get)

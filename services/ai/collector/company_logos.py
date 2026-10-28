@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
 import time
@@ -29,7 +30,7 @@ def name_key(name):
     return re.sub(r"^(?:주식회사|\(주\))+|(?:주식회사|\(주\))+$", "", text).lower()
 
 
-def origin(url):
+def origin(url, *, asset=False):
     u = urlsplit(url)
     host = (u.hostname or "").encode("idna").decode("ascii").lower()
     if u.scheme != "https" or u.username or u.password or u.port not in (None, 443):
@@ -38,7 +39,8 @@ def origin(url):
         raise ValueError("공개 도메인 필요")
     if host.endswith((".local", ".internal", ".localhost", ".test", ".invalid")):
         raise ValueError("내부 도메인 제외")
-    if any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
+    verified_asset_host = asset and host == "static.wanted.co.kr"
+    if not verified_asset_host and any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
         raise ValueError("채용 플랫폼 로고 제외")
     return "https://" + host
 
@@ -64,9 +66,9 @@ class PinnedHTTPS(http.client.HTTPSConnection):
 
 def fetch(url, limit=MAX_BYTES):
     """리다이렉트마다 공개 주소를 재검증하고 응답을 제한한다. 프록시·인증·쿠키를 쓰지 않는다."""
-    initial = origin(url)
+    initial = origin(url, asset=True)
     for _ in range(4):
-        if origin(url) != initial:
+        if origin(url, asset=True) != initial:
             raise ValueError("다른 호스트 리다이렉트 제외")
         u = urlsplit(url)
         net.throttle(url)
@@ -156,6 +158,53 @@ def read_manifest(directory):
         return {}
 
 
+def posting_logos(con):
+    """확인된 수집 출처의 JobPosting.hiringOrganization.logo만 기업명과 대조한다."""
+    result = {}
+    from app.job_postings import clean_company
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
+        return result
+    for org, raw in con.execute("SELECT org, raw FROM postings WHERE source='demoday'"):
+        try:
+            data = json.loads(raw or "{}")
+            company = data.get("hiringOrganization") if isinstance(data, dict) else None
+            if not isinstance(company, dict):
+                continue
+            name = name_key(org)
+            url = company.get("logo")
+            if not name or name != name_key(company.get("name")) or not isinstance(url, str):
+                continue
+            origin(url, asset=True)
+            result.setdefault(name_key(clean_company(org)), set()).add(url)
+        except (ValueError, TypeError, UnicodeError):
+            continue
+    return result
+
+
+def download_declared_logo(url, get=fetch):
+    """공고가 명시한 로고는 해당 이미지 호스트의 robots 허용 여부를 확인해 받는다."""
+    base = origin(url, asset=True)
+    status, _, body, target = get(base + "/robots.txt", 65536)
+    if origin(target, asset=True) != base or status >= 500 or status == 429:
+        raise ValueError("로고 수집 허용 확인 실패")
+    # 기존 collector.net과 같은 RFC 9309 규칙: robots의 4xx는 파일 이용 불가다.
+    # 이미지 자체는 반드시 공개 200 응답이어야 하며 인증·접근 제한을 우회하지 않는다.
+    rules = net.parse_robots(body.decode("utf-8", "replace")) if status == 200 else {}
+    u = urlsplit(url)
+    if not net.rules_allow(rules, (u.path or "/") + ("?" + u.query if u.query else "")):
+        raise ValueError("로고 수집 금지")
+    status, ctype, body, target = get(url)
+    if status != 200 or origin(target, asset=True) != base or not ctype.lower().startswith("image/"):
+        raise ValueError("로고 이미지 없음")
+    with Image.open(io.BytesIO(body)) as image:
+        if image.width * image.height > 4_000_000 or min(image.size) < 16:
+            raise ValueError("로고 크기 범위 초과")
+        image.thumbnail((256, 256))
+        output = io.BytesIO()
+        image.convert("RGBA").save(output, format="PNG")
+        return output.getvalue(), target
+
+
 @contextmanager
 def cache_lock(directory):
     """자동·수동 실행의 동시 갱신을 막는다. 프로세스 종료 시 OS가 잠금을 회수한다."""
@@ -190,6 +239,16 @@ def run(con, *, get=fetch, limit=20, budget=60, clock=time.time):
 
 def _run(con, directory, get, limit, budget, clock):
     manifest = read_manifest(directory)
+    declared = posting_logos(con)
+    robots = {}
+    original_get = get
+    def cached_get(url, size=MAX_BYTES):
+        if url.endswith("/robots.txt"):
+            if url not in robots:
+                robots[url] = original_get(url, size)
+            return robots[url]
+        return original_get(url, size)
+    get = cached_get
     companies = {}
     for name, homepage in con.execute("SELECT name, homepage FROM companies WHERE homepage IS NOT NULL"):
         try:
@@ -207,25 +266,29 @@ def _run(con, directory, get, limit, budget, clock):
         for homepage in homepages:
             owners.setdefault(origin(homepage), set()).add(name)
     result = {"attempted": 0, "stored": 0, "failed": 0, "ambiguous": 0}
-    for name, homepages in sorted(companies.items()):
-        if not name or len(homepages) != 1:
-            result["ambiguous"] += 1
-            continue
-        homepage = next(iter(homepages))
-        if len(owners[origin(homepage)]) != 1:
+    for name in sorted(companies.keys() | declared.keys()):
+        homepages = companies.get(name, set())
+        direct = declared.get(name, set())
+        if name and len(direct) == 1:
+            identity = next(iter(direct))
+            kind = "posting"
+        elif name and len(homepages) == 1 and len(owners[origin(next(iter(homepages)))]) == 1:
+            identity = next(iter(homepages))
+            kind = "homepage"
+        else:
             result["ambiguous"] += 1
             continue
         old = manifest.get(name, {})
         ttl = 30 * 86400 if old.get("hash") and not old.get("failed") else 7 * 86400
         cached_file_exists = not old.get("hash") or (directory / f"{old['hash']}.png").is_file()
-        if cached_file_exists and old.get("homepage") == homepage and started - old.get("checked", 0) < ttl:
+        if cached_file_exists and old.get("identity", old.get("homepage")) == identity and started - old.get("checked", 0) < ttl:
             continue
         if result["attempted"] >= limit or clock() - started >= budget:
             break
         result["attempted"] += 1
-        record = {"homepage": homepage, "checked": started}
+        record = {"identity": identity, "kind": kind, "homepage": identity if kind == "homepage" else None, "checked": started}
         try:
-            data, source = discover(homepage, get)
+            data, source = download_declared_logo(identity, get) if kind == "posting" else discover(identity, get)
             key = hashlib.sha256(data).hexdigest()
             path = directory / f"{key}.png"
             temp = directory / f"{key}.tmp"
@@ -233,11 +296,11 @@ def _run(con, directory, get, limit, budget, clock):
             temp.replace(path)
             record.update(hash=key, source=source)
             result["stored"] += 1
-        except (ValueError, OSError, http.client.HTTPException):
+        except (ValueError, OSError, http.client.HTTPException, Image.DecompressionBombError):
             # URL·예외 전문·HTML은 로그에 남기지 않는다. 실패는 다음 실행의 재시도 대상이다.
             result["failed"] += 1
             record["failed"] = True
-            if old.get("homepage") == homepage and old.get("hash"):
+            if old.get("identity", old.get("homepage")) == identity and old.get("hash"):
                 record.update(hash=old["hash"], source=old.get("source"))
         manifest[name] = record
     temp = directory / "index.tmp"
@@ -252,6 +315,7 @@ def attach(con, items):
         return
     directory = cache_dir(con)
     manifest = read_manifest(directory)
+    declared = posting_logos(con)
     homes = {}
     owners = {}
     for name, homepage in con.execute("SELECT name, homepage FROM companies WHERE homepage IS NOT NULL"):
@@ -264,10 +328,38 @@ def attach(con, items):
         name = name_key(item["companyName"])
         entry = manifest.get(name, {})
         key = entry.get("hash", "")
-        expected = entry.get("homepage", "").removeprefix("https://")
-        if (homes.get(name) == {expected} and owners.get(origin(entry["homepage"])) == {name}
-                and re.fullmatch(r"[0-9a-f]{64}", key) and (directory / f"{key}.png").is_file()):
+        expected = (entry.get("homepage") or "").removeprefix("https://")
+        verified = declared.get(name) == {entry.get("identity")} if entry.get("kind") == "posting" else (
+            homes.get(name) == {expected} and owners.get(origin(entry["homepage"])) == {name}
+        )
+        if verified and re.fullmatch(r"[0-9a-f]{64}", key) and (directory / f"{key}.png").is_file():
             item["logoUrl"] = f"/api/v1/company-logos/{key}.png"
+
+
+def export_static(con, web_directory):
+    """확보된 로고를 웹 초기 정적 자산으로 내보낸다. 외부 수집은 수행하지 않는다."""
+    web = Path(web_directory).resolve()
+    directory = cache_dir(con)
+    manifest = read_manifest(directory)
+    items = [{"companyName": name} for name in manifest]
+    attach(con, items)
+    output = web / "public" / "companies" / "collected"
+    index = web / "src" / "features" / "job-posting" / "data" / "source-company-logos.json"
+    output.mkdir(parents=True, exist_ok=True)
+    index.parent.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for item in items:
+        if not item.get("logoUrl"):
+            continue
+        name = item["companyName"]
+        key = manifest[name]["hash"]
+        source = directory / f"{key}.png"
+        if hashlib.sha256(source.read_bytes()).hexdigest() != key:
+            continue
+        shutil.copyfile(source, output / f"{key}.png")
+        entries.append({"name": name, "src": f"/companies/collected/{key}.png", "sourceUrl": manifest[name]["source"]})
+    index.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return len(entries)
 
 
 if __name__ == "__main__":
@@ -275,8 +367,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="공식 홈페이지 기업 로고 확보")
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--budget", type=int, default=60)
+    parser.add_argument("--export-web", help="확보 로고를 내보낼 apps/web 경로")
     args = parser.parse_args()
     if args.limit < 1 or args.budget < 1:
         parser.error("limit과 budget은 양수여야 합니다")
     with db.connect() as connection:
         print(run(connection, limit=args.limit, budget=args.budget))
+        if args.export_web:
+            print("exported=", export_static(connection, args.export_web))
