@@ -18,7 +18,7 @@
 | [TS-0008](troubleshooting/0008-google-oauth-empty-client-id.md) | Google OAuth 빈 client ID 배포 | infra | 진행 중 |
 | [TS-0009](troubleshooting/0009-runner-checkout-permission.md) | Jenkins 파일 권한으로 비루트 실행기 시작 실패 | runner | 완료 |
 | [TS-0010](troubleshooting/0010-posting-catalog-read-timeout.md) | 공고 스트림 본문 대기와 응답 제한 검증 | api | 완료 |
-| [TS-0011](troubleshooting/0011-jsonpath-varargs-header-cast.md) | MockMvc 헤더에 넣은 JsonPath 결과의 Object 배열 추론 | api | 완료 |
+| [TS-0019](troubleshooting/0019-jsonpath-varargs-header-cast.md) | MockMvc 헤더에 넣은 JsonPath 결과의 Object 배열 추론 | api | 완료 |
 
 ## 실험
 

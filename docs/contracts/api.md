@@ -128,7 +128,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 
 ## 관리자 API
 
-[ADR-0060](../adr/0060-admin-account-and-area.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
+[ADR-0071](../adr/0071-admin-account-and-area.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
 
 초기 비밀번호를 바꾸기 전(`passwordChangeRequired = true`)에는 `GET /auth/csrf`, `GET /auth/me`, `POST /auth/logout`, `POST /admin/auth/password`만 허용하고 나머지는 `403 PASSWORD_CHANGE_REQUIRED`다.
 
@@ -304,7 +304,7 @@ WF-SUP-01·WF-ADM-10. 분류는 `NEW_FEATURE`(신규 기능 가이드) · `TROUB
 
 ## 문의 API
 
-WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 사람의 문의는 보류, ADR-0060). 남의 문의·첨부는 모두 `404 INQUIRY_NOT_FOUND`다. 문의는 대화 방식이다([ADR-0061](../adr/0061-inquiry-conversation.md)). 첫 질문 뒤에 사용자 추가 질문과 관리자 답변이 시간순으로 쌓이고, 종료(`CLOSED`)된 문의에는 더 쓸 수 없다.
+WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 사람의 문의는 보류, ADR-0071). 남의 문의·첨부는 모두 `404 INQUIRY_NOT_FOUND`다. 문의는 대화 방식이다([ADR-0072](../adr/0072-inquiry-conversation.md)). 첫 질문 뒤에 사용자 추가 질문과 관리자 답변이 시간순으로 쌓이고, 종료(`CLOSED`)된 문의에는 더 쓸 수 없다.
 
 ### `POST /inquiries`
 
@@ -376,7 +376,7 @@ WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 �
 
 ## 관리자 문의 API
 
-WF-ADM-09·[ADR-0061](../adr/0061-inquiry-conversation.md). 관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 없는 문의·첨부는 `404 INQUIRY_NOT_FOUND`다.
+WF-ADM-09·[ADR-0072](../adr/0072-inquiry-conversation.md). 관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 없는 문의·첨부는 `404 INQUIRY_NOT_FOUND`다.
 
 | 메서드·경로 | 동작 |
 | --- | --- |
