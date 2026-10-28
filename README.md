@@ -101,7 +101,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 
 팀원별 고정 담당과 파일 소유권을 두지 않습니다. 각자 Jira에서 필요한 일을 선택하고 해당 업무의 담당자로 등록해 진행합니다. 착수 전에 관련 브랜치·MR을 확인하고, 진행 중인 작업과 겹치면 변경 범위와 순서를 맞춥니다. 상세 기준은 [자율 업무 선택과 협업](docs/team-work-allocation.md)을 따릅니다.
 
-팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 팀원 승인과 별도 병합 권한은 [Git 워크플로](docs/conventions/git-workflow.md)를 따릅니다.
+팀원은 Claude 또는 Codex 중 하나를 사용합니다. AI 자체 리뷰·검증 후 일반 작업은 develop 대상 MR로 개발 환경에 반영하고, 검증한 develop을 master 대상 MR로 운영에 반영합니다. 팀원 승인은 필수가 아니며 해당 작업의 병합 권한과 필수 검사를 확인합니다([ADR-0058](docs/adr/0058-optional-peer-approval.md)).
 
 ## 저장소
 

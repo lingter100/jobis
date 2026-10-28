@@ -33,16 +33,17 @@ final class FormObservationValidator {
         "visibility", "coverage", "unread_reasons", "documents", "questions", "form_revision", "observation_sha256",
         "central_binding", "review_approved", "no_questions_confirmed", "drafting_authorized", "submission_authorized");
     eq(data, "contract_version", "application-form-observation.v1");
-    eq(data, "platform", "greenhouse"); eq(data, "scope", "application_form");
+    eq(data, "scope", "application_form");
     eq(data, "visibility", "public"); eq(data, "coverage", "initial_public_form_only");
     require(data.get("central_binding") == null);
     for (String flag : List.of("review_approved", "no_questions_confirmed", "drafting_authorized", "submission_authorized"))
       require(Boolean.FALSE.equals(data.get(flag)));
     one(data.get("status"), "observed", "needs_review", "needs_auth", "blocked", "unavailable");
     String source = string(data.get("source_key"), 1, 200);
-    require(source.matches("greenhouse:[A-Za-z0-9_-]{1,80}:[1-9][0-9]{0,19}"));
-    String[] parts = source.split(":");
-    eq(data, "application_url", "https://job-boards.greenhouse.io/" + parts[1] + "/jobs/" + parts[2]);
+    var target = PublicFormTarget.parse(string(data.get("application_url"), 1, 2048));
+    require(source.equals(target.source()));
+    eq(data, "platform", target.platform());
+    eq(data, "application_url", target.url());
     Instant observed = OffsetDateTime.parse(string(data.get("observed_at"), 1, 80)).toInstant();
     require(!observed.isAfter(now.plusSeconds(300)));
     List<?> reasons = array(data.get("unread_reasons"), 1, 32);

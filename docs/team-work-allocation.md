@@ -2,7 +2,7 @@
 
 - 적용일: 2026-10-27 · 관련 이슈: [S15P31B103-178](https://ssafy.atlassian.net/browse/S15P31B103-178)
 - 사용자 결정: 팀원별 고정 담당을 없애고 각자 필요한 일을 찾아 진행한다.
-- 결정 기록: [ADR-0056](adr/0056-self-selected-work.md) · 실행 절차: [AI 작업 방식](conventions/ai-workflow.md)
+- 결정 기록: [ADR-0066](adr/0066-self-selected-work.md) · 실행 절차: [AI 작업 방식](conventions/ai-workflow.md)
 
 ## 1. 업무 선택
 

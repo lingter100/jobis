@@ -3,7 +3,7 @@
 - 기존 구현 검토 기준: 2026-10-23 / [S15P31B103-128](https://ssafy.atlassian.net/browse/S15P31B103-128).
 - 근거: 윤홍준의 `공고분석모델_진행상황_20261023.md`, develop `2414952`, 우리 feature `339233c`, 기업정보 MR [!40](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/40), 팀 Jupyter v3 소스 읽기 확인.
 - 2026-10-27 협업 기준: 개인별 고정 담당·파일 소유권을 폐지한다. 각자 [Jira에서 업무를 선택](team-work-allocation.md)하며 현재 이슈·브랜치·MR의 중복을 확인한다. 아래 날짜·이름은 기존 작업 이력이며 현재 전담 배정이 아니다.
-- 자율 업무 선택은 [ADR-0056](adr/0056-self-selected-work.md), 모델·서비스 기술 경계는 [ADR-0037](adr/0037-posting-model-service-boundary.md), 125번 CPU 소비 경계는 [ADR-0038](adr/0038-v3-cpu-intake-provenance.md). 생산자 실행 기록·중앙 API 연결은 합의 후 통합한다.
+- 자율 업무 선택은 [ADR-0066](adr/0066-self-selected-work.md), 모델·서비스 기술 경계는 [ADR-0037](adr/0037-posting-model-service-boundary.md), 125번 CPU 소비 경계는 [ADR-0038](adr/0038-v3-cpu-intake-provenance.md). 생산자 실행 기록·중앙 API 연결은 합의 후 통합한다.
 - 2026-10-26 사용자 요청: 138번에서 김태민이 `infra/scheduler`와 필요한 개발 배포 연결의 공고 공급 운영을 맡는다. 기존 수집 함수를 재사용하며 파서·모델/GPU 구현과 공유 MySQL 작성자 전환은 제외한다. 개발 DB는 지역 행 번호가 추가되므로 129번에서 출처 키와 입력 snapshot을 대조한다. [ADR-0046](adr/0046-ec2-development-collection-operation.md), [운영 안내](../infra/scheduler/README.md).
 
 - 2026-10-26 161번 사용자 요청: 김태민은 운영 오류 보완으로 `infra/scheduler`, AI runtime의 curl 의존성, 배포 AI 시간대 설정만 수정한다. `collector/**`, 모델·학습·GPU와 동료 서비스 기능은 수정하지 않는다. 차단·미설정·반복 empty는 근거를 남겨 후속 인계한다. [ADR-0050](adr/0050-collector-error-recovery.md).
@@ -80,8 +80,11 @@ GPU manifest/labels/checkpoint·환경은 현재 실행 작업을 확인하고 �
 
 ## 4. 연결 순서와 기존 작업 추적
 
-**2026-10-27 최신 순서:** 173 웹 연동 PC 실행 계약 → 172 LG 문항 자동 확인·중앙 저장·재조회 →
-122 실제 문항 기반 초안 → 135 실제 매핑 소비 → 174 입력·임시 저장 대조. [ADR-0054](adr/0054-web-linked-local-application-runner.md)와
+**2026-10-27 사용자 최종 순서:** 실제 자소서 문항 수집 → 공고 추천 → 데스크톱 앱 자동지원.
+우선 175 공개 실제 양식 자동 수집 범위를 확대하고, 172 로그인·조건부 확인의 남은 범위를 구분한다.
+현재 초안·첨삭은 영빈이 GMS 외부 모델 API로 구현하며 우리 모델 학습이나 122 구현을 선행 조건으로 삼지 않는다.
+이후 157 추천 실연결, 173 PC 실행 연결 및 135·174 입력/임시 저장을 진행한다.
+[ADR-0054](adr/0054-web-linked-local-application-runner.md)와
 [전환 계획](local-app-transition.md)이 아래의 이전 우선순위를 대체한다. 172의 서버 구현은 보존하지만
 사용자 수동 원격 조작을 제품의 자동 조회 완료로 보지 않는다. 각 단계의 현재 담당과 상태는 Jira에서 확인하며 고정 전담자는 두지 않는다.
 

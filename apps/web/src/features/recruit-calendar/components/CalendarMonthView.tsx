@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 
 import { WEEKDAY_NAMES, dayKey, type CalendarEvent } from "@/features/recruit-calendar/calendar";
 import { EventBadge } from "@/features/recruit-calendar/components/EventBadge";
@@ -16,12 +17,10 @@ type CalendarMonthViewProps = {
   weeks: Date[][];
   eventsByDate: Map<string, CalendarEvent[]>;
   todayKey: string;
-  starred: Set<string>;
   panelOpen: boolean;
   onTogglePanel: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onToggleStar: (postingId: string) => void;
   onOpenPosting: (postingId: string) => void;
   onVisibleWeeksChange: (weeks: Set<number>) => void;
 };
@@ -33,12 +32,10 @@ export function CalendarMonthView({
   weeks,
   eventsByDate,
   todayKey,
-  starred,
   panelOpen,
   onTogglePanel,
   onPrev,
   onNext,
-  onToggleStar,
   onOpenPosting,
   onVisibleWeeksChange,
 }: CalendarMonthViewProps) {
@@ -140,7 +137,6 @@ export function CalendarMonthView({
                   </time>
                   <ul className={cn("flex flex-col py-1", !inMonth && "opacity-50")}>
                     {visibleEvents.map((event) => {
-                      const isStarred = starred.has(event.posting.id);
                       return (
                         <li
                           key={`${event.type}-${event.posting.id}`}
@@ -156,23 +152,13 @@ export function CalendarMonthView({
                               {event.posting.companyName}
                             </span>
                           </button>
-                          <button
-                            type="button"
-                            aria-label={isStarred ? "즐겨찾기 해제" : "즐겨찾기"}
-                            aria-pressed={isStarred}
-                            onClick={() => onToggleStar(event.posting.id)}
-                            className="absolute right-1 flex size-5 items-center justify-center"
-                          >
-                            <Star
-                              aria-hidden
-                              className={cn(
-                                "size-4",
-                                isStarred
-                                  ? "fill-[#f5c242] text-[#f5c242]"
-                                  : "fill-[#ddd] text-[#ddd]",
-                              )}
+                          <div className="absolute right-1">
+                            <FavoriteButton
+                              postingId={event.posting.id}
+                              compact
+                              className="size-5 min-h-5 border-0 p-0"
                             />
-                          </button>
+                          </div>
                         </li>
                       );
                     })}

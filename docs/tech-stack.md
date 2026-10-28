@@ -22,6 +22,7 @@ ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | Device0 H200 NVL 배정 확인. 첫 한국 공고 수집은 준비된 Qwen3-VL-8B/32B 무학습 비교·조건부 BF16 LoRA(ADR-0031). 외부 교사는 조건부 검토만(ADR-0032). 실제 평가 후 고정 |
 | 수집 | Python Playwright + BeautifulSoup + AI 탐색·구조화 | 관찰 링크/영역 선택·공고 요건/문항 추출은 AI, 공개 읽기 실행·검증·중복·게시는 수집기. ADR-0028의 연결 제안이며 실제 AI 수집 검증 전. 개인 인증 양식은 runner 책임 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
+| 이력 첨부 검증·보관 | Apache PDFBox 3.0.8, JDK ImageIO·AES-256-GCM | PDF/JPEG/PNG 검증, 비공개 영속 파일 암호화, MySQL 경로·관리 정보·불변 버전. [ADR-0060](adr/0060-career-materials-private-storage.md), [계약](contracts/career-materials.md) |
 | 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
 | 로그인 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC | BCrypt(cost 12), 256비트 불투명 세션 쿠키(HttpOnly·SameSite, 운영 Secure), DB에는 토큰 SHA-256만 저장. CSRF 적용, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버에서 서명·발급자·audience·만료를 검증하고 `sub`로 식별하며 이메일 자동 병합 금지 |

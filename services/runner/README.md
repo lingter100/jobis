@@ -1,3 +1,10 @@
+# 문항 조회 실행기
+
+2026-10-27부터 LG 자동 조회는 사용자 PC의 `node src/local-questions.ts <Jobis 문항 화면 URL>`로 실행한다.
+[실행·중앙 저장 계약](../../docs/contracts/lg-question-collection.md), [ADR-0059](../../docs/adr/0059-lg-local-question-preview.md).
+로그인 후 공식 모집 분야별 문항을 순회하며 웹에 저장한다. 설치 패키지/자동 입력은 후속 범위다.
+
+아래는 호환을 위해 보존한 기존 **서버 수동 관찰** 경로이며 새 웹의 기본 흐름이 아니다.
 # 개인 지원 페이지 runner
 
 172의 LG Careers 이메일 로그인·현재 양식 관찰 전용이다. API를 거쳐 인증한 본인만 제어한다.

@@ -3,6 +3,7 @@ export const ROUTES = {
   home: "/",
   calendar: "/calendar",
   jobs: "/jobs",
+  favorites: "/favorites",
   /** 수집 공고 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
   jobView: (jobId: string) => `/jobs/view/?id=${encodeURIComponent(jobId)}`,
   coverLetters: "/cover-letters",
@@ -12,6 +13,7 @@ export const ROUTES = {
   careerProfile: "/career-profile",
   roadmap: "/roadmap",
   companies: "/companies",
+  recommend: "/recommend",
   recommendCompany: "/recommend-company",
   community: "/community",
   /** 글을 쓴 뒤에는 새 글이 맨 위에 보이도록 최신순으로 연다. */

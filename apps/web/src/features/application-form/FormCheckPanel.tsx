@@ -73,6 +73,9 @@ export function FormCheckPanel({
 
   const visible = auth.status === "authenticated" ? result : null;
   const questions = visible?.observation?.questions.filter((q) => q.kind === "long_text") || [];
+  const otherFields =
+    visible?.observation?.questions.filter((q) => !["long_text", "hidden"].includes(q.kind)) || [];
+  const sourceUrl = visible?.observation?.application_url || applicationUrl || submitted;
   return (
     <section
       aria-label="실제 지원 문항 확인"
@@ -86,14 +89,14 @@ export function FormCheckPanel({
             type="url"
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="https://job-boards.greenhouse.io/…/jobs/…"
+            placeholder="토스 채용 공고 또는 Greenhouse 지원 페이지 주소"
             className="mt-1 w-full rounded border border-[#ddd] px-3 py-2"
           />
         </label>
       )}
       <p className="mt-1 text-xs text-[#777]">
-        현재 Greenhouse 공개 지원 양식을 확인할 수 있습니다. 로그인·선택에 따라 문항이 추가될 수
-        있습니다.
+        토스 기본 지원서와 Greenhouse 공개 양식을 자동 확인합니다. 로그인·직무 선택·답변에 따라
+        추가되는 문항은 별도 확인이 필요합니다.
       </p>
       {auth.status !== "authenticated" && (
         <p className="mt-2">로그인 후 문항을 자동으로 확인할 수 있습니다.</p>
@@ -114,11 +117,15 @@ export function FormCheckPanel({
         {visible?.status === "ready" && visible.observation && (
           <>
             <p>
-              지원 양식을 확인해 저장했습니다. 서술형 문항 {questions.length}개 · 전체 항목{" "}
+              공개 지원 양식을 확인해 저장했습니다. 서술형 입력 {questions.length}개 · 확인한 항목{" "}
               {visible.observation.questions.length}개
             </p>
             <p className="text-xs text-[#777]">
               확인 시각: {new Date(visible.observation.observed_at).toLocaleString("ko-KR")}
+            </p>
+            <p className="mt-1 text-xs text-[#777]">
+              처음 열린 공개 화면 기준입니다. 서술형 입력에는 링크·추가 안내용 입력란도 포함될 수
+              있으며, 지원서 전체 문항 확인이나 초안 작성 준비 완료를 뜻하지 않습니다.
             </p>
             {!visible.fresh && <p>확인한 지 시간이 지났습니다. 문항 확인을 다시 요청해 주세요.</p>}
             <ol className="mt-3 list-inside list-decimal space-y-3">
@@ -132,7 +139,7 @@ export function FormCheckPanel({
                       ? "공개 양식에서 대조함"
                       : "지원 페이지에서 추가 확인 필요"}
                     {q.controls.length === 1 && q.controls[0].html_maxlength != null
-                      ? ` · 입력 길이 제한 ${q.controls[0].html_maxlength}`
+                      ? ` · HTML 입력 한도 ${q.controls[0].html_maxlength} (UTF-16 단위)`
                       : " · 입력 길이 제한 미확인"}
                   </p>
                 </li>
@@ -144,15 +151,41 @@ export function FormCheckPanel({
                 아닙니다.
               </p>
             )}
+            {!!otherFields.length && (
+              <details className="mt-3">
+                <summary className="cursor-pointer">
+                  첨부·선택·기본 입력 항목 {otherFields.length}개
+                </summary>
+                <ul className="mt-2 list-inside list-disc space-y-2">
+                  {otherFields.map((q) => (
+                    <li key={q.question_ref}>
+                      {q.label}
+                      {q.required ? " (필수)" : ""}
+                      {q.description && <p className="text-xs text-[#777]">{q.description}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {purpose === "prepare_draft" && (
               <p className="mt-2">
-                초안 작성 전 문항 확인 단계까지 완료했습니다. 자동 초안 생성은 아직 연결되지
-                않았습니다.
+                이 결과를 확인한 뒤 초안 작성에 사용할 문항을 선택해야 합니다. 현재 이 확인 화면은
+                작성 중인 문항이나 답변을 자동으로 변경하지 않습니다.
               </p>
             )}
           </>
         )}
       </div>
+      {sourceUrl && /^https:\/\//.test(sourceUrl) && (
+        <a
+          href={sourceUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 inline-block text-primary underline"
+        >
+          실제 지원 페이지 열기
+        </a>
+      )}
     </section>
   );
 }

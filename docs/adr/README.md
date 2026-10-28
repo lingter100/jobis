@@ -6,6 +6,7 @@
 
 - 프레임워크·DB·인프라 선택, 모듈 경계, API 공통 규칙처럼 바꾸는 비용이 큰 결정
 - 파일명: `NNNN-kebab-case-title.md` (번호는 순서대로 증가)
+- 병합 전에 최신 `origin/develop`을 반영하고 번호 중복을 확인합니다. 병렬 브랜치에서 번호가 겹치면 먼저 병합된 ADR을 보존하고, 아직 병합하지 않은 ADR의 번호·목록·본문 참조·링크를 함께 갱신합니다.
 - [템플릿](0000-template.md)을 복사해서 작성
 - 결정을 바꿀 때는 기존 ADR을 수정하지 않고 새 ADR을 쓴 뒤, 기존 ADR 상태를 `대체됨 (ADR-NNNN)`으로 바꿉니다.
 
@@ -28,8 +29,8 @@
 | [0012](0012-site-session-storage.md) | 채용 사이트 세션 저장 매체 | 승인 (세션 보관 위치는 ADR-0054로 일부 대체) |
 | [0013](0013-posting-hybrid-semantic-search.md) | 공고 검색에 오픈소스 임베딩 하이브리드 검색 도입 | 제안 |
 | [0014](0014-local-email-password-authentication.md) | 자체 이메일 비밀번호 우선 구현과 Google 로그인 후속 추가 | 승인 |
-| [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 (개발 DB 배치는 ADR-0016으로 일부 대체) |
-| [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 대체됨 (ADR-0018) |
+| [0015](0015-jenkins-dev-prod-cicd.md) | Jenkins 기반 개발·운영 자동 배포 | 승인 (개발 DB 배치는 ADR-0016, 팀원 승인 의무는 ADR-0058로 일부 대체) |
+| [0016](0016-ec2-development-mysql.md) | EC2 개발 전용 MySQL과 운영 DB 분리 | 대체됨 (ADR-0018, 팀원 승인 규칙 언급은 ADR-0058) |
 | [0017](0017-mattermost-deployment-notifications.md) | Mattermost 배포 결과 알림 | 승인 |
 | [0018](0018-database-snapshot-promotion.md) | 개발 DB 스냅샷의 운영 자동 반영 | 승인 |
 | [0019](0019-fsc-company-information.md) | 금융위원회 기업기본정보 API 연동 | 승인 |
@@ -50,7 +51,7 @@
 | [0034](0034-agent-reviewed-pilot-benchmark.md) | 에이전트 원문 검수 기반 pilot 추론 비교와 잠정 평가 | 승인 (pilot 실행 범위; 모델 채택 미정) |
 | [0035](0035-extraction-candidate-gate.md) | 추출 형식 통과와 최소 내용 후보 분리 | 제안 |
 | [0036](0036-jobis-generation-model-candidates.md) | Jobis 생성 모델 후보와 역할 선정 | 제안 |
-| [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (개인별 고정 배정은 ADR-0056으로 대체됨) |
+| [0037](0037-posting-model-service-boundary.md) | 공고 모델과 서비스 통합의 작업 경계 분리 | 제안 (개인별 고정 배정은 ADR-0066으로 대체됨) |
 | [0038](0038-v3-cpu-intake-provenance.md) | v3 결과의 CPU 검증과 실행 근거 분리 | 제안 |
 | [0039](0039-v3-handoff-preflight.md) | v3 인계 자료의 CPU 검수와 저장 경계 분리 | 제안 |
 | [0040](0040-service-quality-acceptance.md) | 서비스 품질 판정과 모델 채점 실행 분리 | 제안 |
@@ -69,4 +70,14 @@
 | [0053](0053-authenticated-form-binding.md) | 인증 양식 관찰과 중앙 직무 연결의 신뢰 경계 | 제안 (서버 원격 화면·수동 관찰 기본 흐름은 ADR-0054로 대체) |
 | [0054](0054-web-linked-local-application-runner.md) | 웹 연동 PC 앱의 문항 조회와 지원서 임시 저장 | 승인 |
 | [0055](0055-central-analysis-read.md) | 중앙 MySQL 추출 결과의 읽기 전용 조회 | 승인 |
-| [0056](0056-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
+| [0056](0056-public-form-providers.md) | 공개 지원 양식 수집의 플랫폼 분기와 확인 범위 유지 | 승인 |
+| [0057](0057-favorites-notifications.md) | 계정별 즐겨찾기와 마감 알림 저장 경계 | 제안 |
+| [0058](0058-optional-peer-approval.md) | MR 팀원 승인 의무 폐지 | 승인 |
+| [0059](0059-lg-local-question-preview.md) | LG 분야별 PC 문항 조회와 비공개 저장 | 승인 |
+| [0060](0060-career-materials-private-storage.md) | 이력 첨부자료의 비공개 파일 저장과 불변 버전 관리 | 승인 |
+| [0061](0061-lg-authenticated-question-metadata.md) | LG 인증 문항 메타데이터의 직무 귀속과 비공개 투영 | 승인 |
+| [0062](0062-pc-question-device-execution.md) | 웹 요청 기반 PC 문항 작업과 기기 세션 보호 | 승인 |
+| [0063](0063-posting-recommendation-api.md) | 맞춤 공고 추천의 무상태 AI 추천 API와 순위 방식 | 제안 |
+| [0064](0064-background-question-auth-window.md) | PC 문항 수집의 백그라운드 실행과 인증창 분리 | 승인 |
+| [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 제안 |
+| [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |

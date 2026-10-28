@@ -6,6 +6,7 @@ import {
   Map as MapIcon,
   Search,
   Send,
+  Sparkles,
   ThumbsUp,
   UserRound,
   type LucideIcon,
@@ -49,6 +50,12 @@ export const PC_NAV_MENUS: NavMenu[] = [
         href: ROUTES.jobs,
         icon: Search,
       },
+      {
+        label: "맞춤 공고 추천",
+        description: "내 조건·기술·경험에 맞는 진행 중 공고",
+        href: ROUTES.recommend,
+        icon: Sparkles,
+      },
     ],
   },
   {
@@ -74,8 +81,8 @@ export const PC_NAV_MENUS: NavMenu[] = [
         icon: Send,
       },
       {
-        label: "3분 경력기술서",
-        description: "AI가 도와주는 쉬운 이직준비",
+        label: "내 이력·첨부자료",
+        description: "자격증·증명사진·상장·포트폴리오 보관",
         href: ROUTES.careerProfile,
         icon: UserRound,
       },
@@ -183,6 +190,7 @@ export const MOBILE_FOOTER_ACTIONS: NavLink[] = [
 export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "내 계정", href: ROUTES.account },
+    { label: "내 이력·첨부자료", href: ROUTES.careerProfile },
     { label: "이력 · 관심기업 관리", href: ROUTES.accountCareer },
   ],
   [

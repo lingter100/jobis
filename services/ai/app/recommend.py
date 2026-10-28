@@ -1,0 +1,333 @@
+"""맞춤 공고 추천 (S15P31B103-213, ADR-0063).
+
+사용자가 보낸 희망 조건·기술·경험으로 진행 중 공고를 고른다. 사용자 자료는 요청 안에서만 쓰고 저장·기록하지 않는다.
+1. 필수 조건 거르기: 같은 조건 안은 OR, 조건끼리는 AND. 공고 정보로 **확인된** 위반만 뺀다.
+   정보가 없거나(분석 전·근무지 미기재) 해석하지 못하면 빼지 않고 "확인 필요"로 남긴다 (ADR-0042와 같은 원칙).
+2. 관련도 순위: 기술·경험 글과 직무 글(직무명·분류·자격요건·우대사항)의 키워드 점수(BM25), 문장 임베딩 유사도,
+   기술이 자격요건·우대사항에 그대로 나온 개수를 가중 RRF로 합친다. 기술·경험이 없으면 새로 올라온 순서.
+3. 추천 이유: 맞은 조건, 요건 문장에 나온 기술(근거 문장 포함), 확인할 조건. 합격 가능성 같은 숫자는 만들지 않는다.
+
+공고 분석 값(근무지·자격요건 등)은 검수 전 모델 결과다(ANALYSIS_NOTICE). 로컬 수집 DB의 posting_analysis가 있으면
+그것을, 없으면 중앙 MySQL(ADR-0055와 같은 접속 설정)에서 필요한 칸만 한 번에 읽어 목록 캐시와 같은 수명으로 둔다.
+"""
+import json
+import math
+import re
+import threading
+import time
+from collections import Counter, defaultdict
+
+import numpy as np
+
+from app import semantic
+
+RRF_K = 60
+WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0}
+MAX_TEXT = 4000           # 경험 글은 앞부분만 쓴다 (요청 하나의 계산 시간 상한)
+MAX_REQ_CHARS = 1500      # 직무 하나의 요건 글 상한
+REGIONS = {
+    "서울": ["서울", "강남", "서초", "송파", "마포", "영등포", "구로", "금천", "성수", "여의도", "종로", "용산", "강서", "성동", "광진"],
+    "경기": ["경기", "성남", "판교", "분당", "수원", "용인", "화성", "동탄", "평택", "안양", "고양", "일산", "부천", "안산", "이천",
+           "김포", "파주", "광명", "하남", "의왕", "군포", "시흥", "오산", "구리", "남양주", "기흥", "과천", "광교", "여주", "안성"],
+    "인천": ["인천", "송도", "부평", "청라"],
+    "부산": ["부산"], "대구": ["대구"], "광주": ["광주광역시", "광주 광산", "광주 북구", "광주 서구", "광주 남구", "광주 동구"],
+    "대전": ["대전", "유성"], "울산": ["울산"], "세종": ["세종"],
+    "강원": ["강원", "춘천", "원주", "강릉"], "충북": ["충북", "충청북도", "청주", "충주", "오송", "오창", "진천", "음성"],
+    "충남": ["충남", "충청남도", "천안", "아산", "당진", "서산"], "전북": ["전북", "전라북도", "전주", "군산", "익산", "완주"],
+    "전남": ["전남", "전라남도", "여수", "순천", "목포", "광양", "나주"], "경북": ["경북", "경상북도", "구미", "포항", "경주", "안동", "김천"],
+    "경남": ["경남", "경상남도", "창원", "김해", "거제", "진주", "양산", "통영"], "제주": ["제주"],
+    "재택": ["재택", "원격", "리모트", "remote"],
+    "해외": ["해외", "미국", "일본", "중국", "베트남", "싱가포르", "독일", "영국", "인도네시아", "overseas"],
+}
+REGION_NAMES = list(REGIONS)
+_SKILL_SPLIT = re.compile(r"[\s,/·()\[\]]+")
+
+
+def regions_of(text):
+    """근무지 원문 → 시·도 이름 집합. 해석하지 못하면 빈 집합 (위반으로 보지 않는다)."""
+    low = (text or "").lower()
+    found = {name for name, keys in REGIONS.items() if any(k.lower() in low for k in keys)}
+    if "광주" in low and "경기" not in found and not any(k in low for k in ("경기 광주", "경기도 광주", "광주시")):
+        found.add("광주")
+    elif any(k in low for k in ("경기 광주", "경기도 광주", "광주시")):
+        found.add("경기")
+    return found
+
+
+def _known(fact):
+    return fact.get("value") if isinstance(fact, dict) and fact.get("state") == "known" and fact.get("value") else None
+
+
+def compact(label):
+    """분석 결과에서 추천에 쓰는 칸만 남긴다: 직무별 근무지·경력·고용형태와 요건 문장."""
+    jobs = [j for j in (label or {}).get("jobs") or [] if isinstance(j, dict)]
+    locations = [v for v in (_known(j.get("location")) for j in jobs) if v]
+    careers = sorted({v for v in (_known(j.get("career_level")) for j in jobs) if v})
+    reqs, prefs = [], []
+    for j in jobs:
+        reqs += [v for v in (_known(f) for f in j.get("requirements") or []) if v]
+        prefs += [v for v in (_known(f) for f in j.get("preferred") or []) if v]
+    return {"location": " / ".join(dict.fromkeys(locations)), "regions": sorted(set().union(*map(regions_of, locations)))
+            if locations else [], "careers": careers, "requirements": list(dict.fromkeys(reqs))[:40],
+            "preferred": list(dict.fromkeys(prefs))[:40]}
+
+
+# ---------- 분석 값 읽기 ----------
+
+def _local_facts(con, row_ids):
+    from collector import analysis
+    found = analysis.read(con, row_ids)
+    return {rid: compact(v["label"]) for rid, v in found.items() if v.get("status") == "ok" and v.get("inputMatchesPosting")}
+
+
+def _central_facts(con, row_ids, batch=200):
+    """중앙 MySQL에서 요청한 공고들의 분석 값 중 필요한 칸만 읽는다. 출처·공고 키와 원문 주소가 같은 결과만 쓴다.
+
+    한 쿼리를 짧게(키 200개, 인덱스를 쓰는 (source, source_id) IN) 나눠 읽는다. 처음 만든 BINARY 비교 OR 1,500개
+    쿼리는 개발 서버에서 실패했다(2026-10-27). 대소문자 정확 대조는 받아 온 뒤 사전 키로 한다.
+    묶음 하나가 실패하면 한 번 다시 시도하고, 그래도 실패한 묶음은 건너뛴다(그 공고는 확인 필요로 남는다).
+    """
+    import time as _time
+
+    from app.ai import central_analysis
+    local = {}
+    ids = list(row_ids)
+    for i in range(0, len(ids), 900):
+        part = ids[i:i + 900]
+        for rid, source, source_id, url in con.execute(
+                f"SELECT id, source, source_id, url FROM postings WHERE id IN ({','.join('?' * len(part))})", part):
+            local[(source, source_id)] = (rid, url)
+    keys = list(local)
+    out = {}
+    paths = ("$.jobs[*].location", "$.jobs[*].career_level", "$.jobs[*].requirements", "$.jobs[*].preferred")
+    failed = []
+    for i in range(0, len(keys), batch):
+        part = keys[i:i + batch]
+        sql = ("SELECT p.source, p.source_id, p.url, a.input_url, "
+               + ", ".join(f"JSON_EXTRACT(a.label, '{p}') AS c{n}" for n, p in enumerate(paths))
+               + " FROM collector_postings p JOIN collector_posting_analysis a ON a.posting_id = p.id "
+               f"WHERE a.status = 'ok' AND (p.source, p.source_id) IN ({','.join(['(%s,%s)'] * len(part))})")
+        rows = None
+        for attempt in range(2):
+            try:
+                with central_analysis._snapshot() as cur:  # 접속 설정·읽기 전용 스냅샷은 ADR-0055 모듈을 그대로 쓴다
+                    cur.execute(sql, tuple(x for key in part for x in key))
+                    rows = cur.fetchall()
+                break
+            except central_analysis.AnalysisUnavailable as exc:
+                if exc.code == "ANALYSIS_SOURCE_NOT_CONFIGURED":
+                    raise
+                if attempt:
+                    failed.append(exc.code)
+                _time.sleep(0.5)
+        for row in rows or []:
+            rid, url = local.get((row["source"], row["source_id"]), (None, None))
+            if rid is None or not url or url != row["url"] or url != row["input_url"]:
+                continue
+            cols = [json.loads(row[f"c{n}"]) if row[f"c{n}"] else [] for n in range(len(paths))]
+            jobs = [{"location": loc, "career_level": car, "requirements": req or [], "preferred": pref or []}
+                    for loc, car, req, pref in zip(*[c + [None] * (max(map(len, cols)) - len(c)) for c in cols])]
+            out[rid] = compact({"jobs": jobs})
+    if failed and not out:
+        raise central_analysis.AnalysisUnavailable(failed[0])
+    return out, len(failed)
+
+
+def load_facts(con, row_ids):
+    """{행 ID: compact}. 로컬 분석 표가 있으면 로컬, 없으면 중앙. 둘 다 못 읽으면 빈 결과(모두 확인 필요)."""
+    has_local = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_analysis'").fetchone()
+    if has_local and con.execute("SELECT 1 FROM posting_analysis LIMIT 1").fetchone():
+        return _local_facts(con, row_ids), "local"
+    try:
+        facts, failed = _central_facts(con, row_ids)
+        return facts, "central_mysql" + (f":partial({failed})" if failed else "")
+    except Exception as exc:  # noqa: BLE001 -- 분석 값 없이도 조건·순위는 동작해야 한다 (접속 상세는 남기지 않는다)
+        code = getattr(exc, "code", None) or type(exc).__name__
+        print(f"[recommend] 분석 값 읽기 실패: {code}", flush=True)
+        return {}, f"unavailable:{code}"
+
+
+# ---------- 색인 ----------
+
+class Recommender:
+    """진행 중 공고 목록 하나에 대한 추천 색인. 목록 캐시와 같은 수명으로 둔다."""
+
+    def __init__(self, con, items, search_index, facts=None):
+        t0 = time.time()
+        self.items = items
+        self.search = search_index                     # semantic.Index (벡터 행렬을 다시 읽지 않고 함께 쓴다)
+        self.pairs = [(posting, position) for posting in items for position in posting["positions"]]
+        if facts is None:
+            facts, self.facts_source = load_facts(con, [pos["rowId"] for _, pos in self.pairs])
+        else:
+            self.facts_source = "given"
+        self.facts = [facts.get(pos["rowId"]) for _, pos in self.pairs]
+        texts = []
+        for (posting, position), fact in zip(self.pairs, self.facts):
+            req = " ".join((fact or {}).get("requirements", []) + (fact or {}).get("preferred", []))[:MAX_REQ_CHARS]
+            texts.append(f"{semantic.keyword_text(posting, position)} {req}")
+        self.req_text = [" ".join((f or {}).get("requirements", []) + (f or {}).get("preferred", [])).lower()
+                         for f in self.facts]
+        self.docs = [Counter(semantic.tokenize(t)) for t in texts]
+        self.lengths = np.array([sum(d.values()) for d in self.docs], dtype=np.float32)
+        self.avg_len = float(self.lengths.mean()) if len(self.docs) else 1.0
+        df = Counter(tok for d in self.docs for tok in d)
+        n = len(self.docs)
+        self.idf = {tok: math.log(1 + (n - c + 0.5) / (c + 0.5)) for tok, c in df.items()}
+        self.postings_of = defaultdict(list)
+        for i, d in enumerate(self.docs):
+            for tok in d:
+                self.postings_of[tok].append(i)
+        # 검색 색인의 직무 순서와 같은지 확인하고 벡터 행을 맞춘다
+        same = search_index is not None and len(search_index.owner) == len(self.pairs)
+        self.vec_rows = search_index.vec_rows if same else []
+        self.matrix = search_index.matrix if same else np.zeros((0, semantic.DIM), dtype=np.float32)
+        self.build_seconds = round(time.time() - t0, 2)
+
+    def bm25(self, query_tokens, k1=1.5, b=0.75, allowed=None):
+        scores = defaultdict(float)
+        for tok, qtf in Counter(query_tokens).items():
+            idf = self.idf.get(tok)
+            if idf is None:
+                continue
+            for i in self.postings_of[tok]:
+                if allowed is not None and i not in allowed:
+                    continue
+                tf = self.docs[i][tok]
+                scores[i] += min(qtf, 3) * idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * self.lengths[i] / self.avg_len))
+        return sorted(scores, key=scores.get, reverse=True)
+
+    def vector(self, text, allowed):
+        if not len(self.vec_rows) or not text:
+            return []
+        sims = self.matrix @ semantic.embed([text])[0]
+        order = [self.vec_rows[j] for j in np.argsort(-sims)]
+        return [i for i in order if i in allowed][:500]
+
+    def check(self, i, cond):
+        """직무 하나의 조건 검사 → (통과 여부, {조건: matched|unknown}). 확인된 위반만 탈락."""
+        posting, position = self.pairs[i]
+        fact = self.facts[i] or {}
+        checks = {}
+        if cond["categories"]:
+            if position["category"] not in cond["categories"]:
+                return False, "category"
+            checks["category"] = "matched"
+        if cond["employmentTypes"]:
+            types = set(position.get("employmentTypes") or [])
+            if not types:
+                checks["employmentType"] = "unknown"
+            elif types & cond["employmentTypes"]:
+                checks["employmentType"] = "matched"
+            else:
+                return False, "employmentType"
+            # 목록 표기가 신입이어도 분석한 경력 수준이 모두 '경력'(또는 반대)으로 확인되면 뺀다 (EXP-0035)
+            wanted = cond["employmentTypes"] & {"신입", "경력"}
+            careers = set(fact.get("careers") or [])
+            if len(wanted) == 1 and careers and careers <= ({"신입", "경력"} - wanted):
+                return False, "careerLevel"
+        if cond["companyTypes"]:
+            if posting.get("companyType") not in cond["companyTypes"]:
+                return False, "companyType"
+            checks["companyType"] = "matched"
+        if cond["regions"]:
+            regions = set(fact.get("regions") or [])
+            if "전국" in (fact.get("location") or ""):
+                checks["region"] = "matched"   # 전국 근무는 어느 지역을 골라도 맞는다
+            elif not regions:
+                checks["region"] = "unknown"
+            elif regions & cond["regions"]:
+                checks["region"] = "matched"
+            else:
+                return False, "region"
+        return True, checks
+
+    def recommend(self, conditions, profile, limit=20):
+        t0 = time.time()
+        cond = {k: set(conditions.get(k) or []) for k in ("categories", "employmentTypes", "companyTypes", "regions")}
+        passed, checks, excluded = set(), {}, Counter()
+        for i in range(len(self.pairs)):
+            ok, detail = self.check(i, cond)
+            if ok:
+                passed.add(i)
+                checks[i] = detail
+            else:
+                excluded[detail] += 1
+        skills = list(dict.fromkeys(s.strip() for s in profile.get("skills") or [] if s and s.strip()))[:50]
+        keywords = list(dict.fromkeys(k.strip() for k in profile.get("keywords") or [] if k and k.strip()))[:20]
+        experience = " ".join(profile.get("experiences") or [])[:MAX_TEXT]
+        query_tokens = semantic.tokenize(" ".join(skills * 2 + keywords * 2) + " " + experience)
+        personalized = bool(query_tokens)
+        hits = {}
+        for i in passed:
+            text = self.req_text[i]
+            found = [s for s in skills if len(s) >= 2 and s.lower() in text]
+            if found:
+                hits[i] = found
+        # 기술·경험이 없거나 관련도 점수가 없는 공고: 조건이 모두 확인된 공고를 먼저, 그 안에서 새로 올라온 순서
+        fallback = sorted(sorted(passed, key=lambda i: self.pairs[i][0].get("lastAddedAt") or "", reverse=True),
+                          key=lambda i: sum(v == "unknown" for v in checks[i].values()))
+        if personalized:
+            rankings = [(self.bm25(query_tokens, allowed=passed), WEIGHTS["bm25"]),
+                        (self.vector(" ".join(skills + keywords)[:500] or experience[:500], passed), WEIGHTS["vector"]),
+                        (sorted(hits, key=lambda i: -len(hits[i])), WEIGHTS["skills"])]
+            fused = defaultdict(float)
+            for ranking, weight in rankings:
+                for rank, i in enumerate(ranking):
+                    fused[i] += weight / (RRF_K + rank + 1)
+            order = sorted(fused, key=fused.get, reverse=True)
+            order += [i for i in fallback if i not in fused]
+        else:
+            order = fallback
+        out, by_posting = [], {}
+        for i in order:
+            posting = self.pairs[i][0]
+            if posting["id"] not in by_posting:
+                if len(out) >= limit:
+                    continue
+                by_posting[posting["id"]] = {"posting": posting, "positions": []}
+                out.append(by_posting[posting["id"]])
+            entry = by_posting[posting["id"]]
+            if len(entry["positions"]) < 3:
+                entry["positions"].append(self._explain(i, checks[i], hits.get(i, [])))
+        items = [{**e["posting"], "recommendation": self._summary(e["positions"])} for e in out]
+        unknown = sum(1 for i in passed if "unknown" in checks[i].values())
+        return {"items": items, "total": len(items), "personalized": personalized,
+                "counts": {"positions": len(self.pairs), "passed": len(passed), "needsConfirmation": unknown,
+                           "excluded": dict(excluded), "returned": len(items)},
+                "analysisSource": self.facts_source, "seconds": round(time.time() - t0, 3)}
+
+    def _explain(self, i, checks, skills):
+        _, position = self.pairs[i]
+        fact = self.facts[i] or {}
+        evidence = []
+        for s in skills[:5]:
+            sentence = next((x for x in fact.get("requirements", []) + fact.get("preferred", []) if s.lower() in x.lower()), None)
+            evidence.append({"skill": s, "evidence": (sentence or "")[:160],
+                             "kind": "requirement" if sentence in fact.get("requirements", []) else "preferred"})
+        return {"id": position["id"], "rowId": position["rowId"], "name": position["name"], "category": position["category"],
+                "location": fact.get("location") or None, "regions": fact.get("regions") or [],
+                "careerLevels": fact.get("careers") or [], "checks": checks, "matchedSkills": evidence,
+                "analyzed": bool(self.facts[i])}
+
+    @staticmethod
+    def _summary(positions):
+        labels = {"category": "희망 직무", "employmentType": "고용 형태", "companyType": "기업 형태", "region": "근무 지역"}
+        reasons, confirm = [], []
+        top = positions[0]
+        for key, state in top["checks"].items():
+            (reasons if state == "matched" else confirm).append(labels[key])
+        skills = [m["skill"] for m in top["matchedSkills"]]
+        return {"positions": positions, "matchedConditions": reasons, "needsConfirmation": confirm,
+                "matchedSkills": skills}
+
+
+_lock = threading.Lock()
+
+
+def get(entry, con, search_index):
+    """목록 캐시 항목에 추천 색인을 붙여 둔다 (목록이 새로 계산되면 색인도 새로)."""
+    with _lock:
+        if entry.get("recommend") is None:
+            entry["recommend"] = Recommender(con, entry["items"], search_index)
+        return entry["recommend"]

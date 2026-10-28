@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { ChevronRight, Send, Share2, Star } from "lucide-react";
+import { ChevronRight, Send, Share2 } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import type { JobPosting } from "@/features/job-posting/types";
+import { FavoriteButton } from "@/features/favorites/FavoriteButton";
+import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
 
 /** 공고 상세 상단: 기업명 → 공고명 → 조회 지표 → 채용 사이트·공유·즐겨찾기·자동 지원 */
 export function JobPostingSummary({ posting }: { posting: JobPosting }) {
@@ -69,13 +71,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           <Share2 aria-hidden className="size-4" />
           <span className="hidden md:inline">채용 공고</span> 공유
         </button>
-        <button
-          type="button"
-          className="flex h-10 items-center justify-center gap-1 rounded-md border border-[#ddd] text-sm text-[#333]"
-        >
-          <Star aria-hidden className="size-4" />
-          <span className="hidden md:inline">공고</span> 즐겨찾기
-        </button>
+        <FavoriteButton postingId={posting.id} className="h-10 w-full" />
         <Link
           href={`${ROUTES.autoApply}?jobId=${posting.id}`}
           className="flex h-10 items-center justify-center gap-1 rounded-md bg-primary text-sm font-semibold text-white"
@@ -84,6 +80,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           자동 지원
         </Link>
       </div>
+      <FavoritesNotice />
     </section>
   );
 }

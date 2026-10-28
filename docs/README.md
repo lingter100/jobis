@@ -21,6 +21,7 @@
 | [AI 작업 방식](conventions/ai-workflow.md) | Claude 또는 Codex 단일 도구 작업, 복사용 프롬프트, 자체 리뷰·검증·커밋·MR·Jira 기록 |
 | [기술 스택](tech-stack.md) | ADR-0002·0003의 구현 기준, ADR-0004의 제공 서버 구성과 실제 확인 상태 |
 | [인증 구현](authentication.md) | 회원가입·로그인 방식, API·스키마·보안 설정, 실행 방법과 공개 전 보완 항목 |
+| [이력 첨부자료](contracts/career-materials.md) | 자격증·증명사진·상장·포트폴리오, 서버 파일·MySQL 관리 정보, 버전·권한·휴지통·복구 계약 |
 | [CI/CD 운영 문서](cicd/README.md) | Jenkins·GitLab 연동, 개발/운영 배포, 서버 변경 내역·복구·검증 기록 |
 | [데이터베이스](database/README.md) | 중앙 공개/개인/실행 DB(MySQL)의 ERD·DDL, 서버 runner 원장·저장 위치·공통 규칙 |
 | [1차 발표 자료](presentations/S15P31B103_1차_발표.pptx) | 이미 완료한 발표의 당시 자료. 최신 개발 기준은 통합 요구사항 참고 |
@@ -43,7 +44,7 @@
 | 서버·지출 | API·수집은 제공 EC2, 운영 DB는 Azure MySQL 8.0.46, 개발 DB는 사용자 승인된 EC2 내부 MySQL 8.4(ADR-0016), 모델은 공용 GPU Device0. 추가 지출 0원. Azure TLS 접속·GPU 배정 확인, GPU 공유 한도·서비스 호출 경로 미확인. 실제 개발 DB 초기화·배포 검증은 CI/CD 문서 참조 |
 | 첨삭·결제 | AI 첨삭 제공. 사람의 컨설팅·결제 연동은 초기 제외 |
 | 코드 관리 | SSAFY GitLab 비공개. 오픈소스 모델 사용과 앱 코드 공개는 별개 |
-| 업무 선택 | 팀원별 고정 업무·파일 소유권 없음. 각자 Jira에서 필요한 일을 선택하고 진행 중인 작업과 충돌을 조정 (ADR-0056) |
+| 업무 선택 | 팀원별 고정 업무·파일 소유권 없음. 각자 Jira에서 필요한 일을 선택하고 진행 중인 작업과 충돌을 조정 (ADR-0066) |
 | Git·AI 협업 | 최신 develop → 작업 브랜치 → AI 자체 리뷰·검증 → push·develop MR → 개발 환경 검증 → master MR·운영 반영. 최초 전환은 Git 워크플로 참조. 팀원마다 Claude 또는 Codex 하나 선택 |
 | 개별 기술 스택 | ADR-0002·0003·0004 기준. Java/Spring·Python/FastAPI·Playwright 실행기(Node/TS)·자체 이메일/비밀번호와 Google OIDC 인증. CI/CD는 ADR-0015의 Jenkins·Docker Compose. Electron은 데스크톱 전환 단계. 제공 DB는 MySQL로 진행하며(ADR-0006) 중앙 저장은 ADR-0007, 웹 우선·서버 실행은 ADR-0010·0011, 인증은 ADR-0014·0047 적용. 실제 모델·패키지 버전은 개발자가 검증 후 고정 |
 | 클론 확장 범위 | 기업 기본 정보·경력기술서·로드맵 7개 필수 채택, 기업 상세 통계·학교/전공 추천·커뮤니티·페르소나 6개 후속 확장 |

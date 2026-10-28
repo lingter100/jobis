@@ -8,13 +8,14 @@ from pydantic import ValidationError
 
 from .form_observation import FormObservation
 from .form_store import StoreError, store_observation
-from .greenhouse_form import ObservationError, observe
+from .greenhouse_form import ObservationError
+from .public_form import observe
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--url", help="Greenhouse 실제 지원 페이지 URL")
+    source.add_argument("--url", help="지원되는 공개 실제 지원 페이지 URL")
     source.add_argument("--observation", type=Path, help="이미 확인한 관찰 파일. 같은 전송 키로 재시도")
     parser.add_argument("--output", type=Path, help="새 관찰 파일(기존 파일 덮어쓰기 금지)")
     parser.add_argument("--central-config", type=Path, help="합의된 중앙 endpoint/token JSON. 미지정이면 관찰만 수행")
