@@ -399,3 +399,11 @@ def test_list_cache_serves_stale_then_refreshes(tmp_path, monkeypatch):
             break
         time.sleep(0.1)
     assert len(main._cache_entry(dcon)["items"]) == 2
+
+
+def test_category_guessed_flag_and_sentence_fallback():
+    # 단서가 없어 기본값으로 둔 직무만 표시한다 (맞춤 추천이 요건 문장으로 다시 정한다, EXP-0042)
+    assert jp.category_match("신입사원 모집", {}) == (jp.DEFAULT_CATEGORY, False)
+    assert jp.category_match("백엔드 개발자", {}) == ("IT·인터넷", True)
+    assert jp.category_from_sentences(["간호사 면허 소지자", "병동 근무 경험", "Excel 가능자"]) == "전문·특수직"
+    assert jp.category_from_sentences(["성실한 분"]) is None

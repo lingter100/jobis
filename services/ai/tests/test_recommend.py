@@ -191,3 +191,21 @@ def test_central_failure_is_reported_without_details(tmp_path, monkeypatch):
     monkeypatch.setattr(central_analysis, "_snapshot", broken)
     facts, source = recommend.load_facts(con, [1])
     assert facts == {} and source == "unavailable:ANALYSIS_SOURCE_UNAVAILABLE"
+
+
+def test_guessed_category_uses_requirements(tmp_path, monkeypatch):
+    from datetime import date
+
+    from app.job_postings import list_job_postings
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    con = db.connect()
+    db.upsert(con, "rallit", "1", "신입사원 모집", "가사", "https://x/1", due="2099-10-30")
+    con.commit()
+    items = list_job_postings(con, since=date.today())
+    assert items[0]["positions"][0]["categoryGuessed"] is True
+    facts = {1: recommend.compact(label(requirements=["간호사 면허 소지자", "병동 근무 경험"]))}
+    engine = recommend.Recommender(con, items, None, facts=facts)
+    result = engine.recommend({"categories": ["전문·특수직"]}, {}, 10)
+    assert result["total"] == 1 and result["counts"]["recategorized"] == 1
+    assert result["items"][0]["recommendation"]["positions"][0]["category"] == "전문·특수직"
+    assert engine.recommend({"categories": ["경영·사무"]}, {}, 10)["total"] == 0
