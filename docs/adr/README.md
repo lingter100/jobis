@@ -81,4 +81,4 @@
 | [0064](0064-background-question-auth-window.md) | PC 문항 수집의 백그라운드 실행과 인증창 분리 | 승인 |
 | [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 제안 |
 | [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
-| [0067](0067-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
+| [0069](0069-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
