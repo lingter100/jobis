@@ -84,7 +84,7 @@ def test_robots_denial_and_failure_cache(con):
     assert logos.run(con, get=get, clock=lambda: 1000000 + 8 * 86400)["attempted"] == 1
 
 
-def test_external_logo_and_html_disguised_as_image_are_rejected():
+def test_declared_homepage_cdn_checks_robots_and_rejects_html_as_image():
     calls = []
     def get(url, limit=logos.MAX_BYTES):
         calls.append(url)
@@ -93,7 +93,7 @@ def test_external_logo_and_html_disguised_as_image_are_rejected():
         return 200, "text/html", b'<img class="logo" src="https://other.example.com/logo.png">', url
     with pytest.raises(ValueError, match="사용 가능한 로고 없음"):
         logos.discover("https://example.com", get)
-    assert not any("other.example.com" in url for url in calls)
+    assert calls.index("https://other.example.com/robots.txt") < calls.index("https://other.example.com/logo.png")
 
 
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "http://example.com", "https://user:pass@example.com", "https://example.com:8080", "https://service.local", "https://www.saramin.co.kr"])
@@ -235,3 +235,59 @@ def test_declared_logo_does_not_bypass_image_access_denial():
         return 403, "image/png", png(), url
     with pytest.raises(ValueError, match="로고 이미지 없음"):
         logos.download_declared_logo("https://cdn.example.com/logo.png", get)
+
+
+def test_svg_removes_executable_content_and_external_references():
+    data = logos.sanitize_svg(b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><foreignObject/><path d="M0 0" fill="#123456"/><use href="https://example.com/a"/><style>@import "https://example.com";</style></svg>')
+    assert b"onload" not in data and b"script" not in data
+    assert b"foreignObject" not in data and b"https://example.com" not in data
+    assert b"#123456" in data
+    with pytest.raises(ValueError):
+        logos.sanitize_svg(b'<!DOCTYPE svg [<!ENTITY data "unsafe">]><svg/>')
+
+
+def test_svg_is_stored_and_served_with_restricted_content_policy(con, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    declared_posting(con)
+    def get(url, limit=logos.MAX_BYTES):
+        if url.endswith("robots.txt"):
+            return 404, "text/plain", b"", url
+        return 200, "image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>', url
+    assert logos.run(con, get=get)["stored"] == 1
+    item = {"companyName": "예시기업"}
+    logos.attach(con, [item])
+    assert item["logoUrl"].endswith(".svg")
+    monkeypatch.setattr(main, "DB_PATH", logos.cache_dir(con).parent / "jobs.db")
+    response = TestClient(main.app).get(item["logoUrl"])
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert "sandbox" in response.headers["content-security-policy"]
+
+
+def test_alio_ci_url_is_derived_from_official_institution_report():
+    def get(url, limit=logos.MAX_BYTES):
+        assert "apbaId=C1051" in url
+        return 200, "text/html", b"<img v-bind:src=\"getImgPath('2026082710465299', 'logo.jpg')\">", url
+    url = logos.alio_ci_url('<a href="https://alio.go.kr/item/itemReportTerm.do?apbaId=C1051">report</a>', get)
+    assert url == "https://alio.go.kr/upload/report/2026/08/27/2026082710465299/logo.jpg"
+
+
+def test_institution_logo_requires_alio_file_host_and_matching_name(con):
+    con.execute("CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)")
+    con.executemany("INSERT INTO postings VALUES('alio_web',?,?)", [
+        ("기관가", json.dumps({"employerName": "기관가", "employerLogo": "https://alio.go.kr/upload/report/2026/logo.png"})),
+        ("기관나", json.dumps({"employerName": "기관나", "employerLogo": "https://example.com/upload/report/logo.png"})),
+        ("기관다", json.dumps({"employerName": "다른기관", "employerLogo": "https://alio.go.kr/upload/report/logo.png"})),
+    ])
+    assert set(logos.posting_logos(con)) == {"기관가"}
+
+
+def test_disallowed_institution_source_is_counted_without_stopping_collection(con, monkeypatch):
+    con.execute("CREATE TABLE postings(source TEXT, source_id TEXT, org TEXT, url TEXT, raw TEXT, last_seen TEXT)")
+    con.execute("INSERT INTO postings VALUES('alio_web','1','기관가',NULL,'{}','2026-10-28')")
+    def blocked(url):
+        raise logos.net.Disallowed("blocked")
+    monkeypatch.setattr(logos.net, "get", blocked)
+    assert logos.enrich_alio(con) == {"attempted": 1, "stored": 0, "failed": 1}

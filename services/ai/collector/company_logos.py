@@ -14,8 +14,10 @@ import unicodedata
 from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
+from xml.etree import ElementTree
 
+import httpx
 from PIL import Image
 
 from . import db, net
@@ -23,6 +25,30 @@ from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
+
+
+def sanitize_svg(data):
+    """로고 벡터는 도형만 보존한다. 실행 요소·이벤트·외부 참조·문서 엔터티를 제외한다."""
+    if len(data) > MAX_BYTES or re.search(br"<!DOCTYPE|<!ENTITY", data, re.IGNORECASE):
+        raise ValueError("안전하지 않은 SVG")
+    root = ElementTree.fromstring(data)
+    if root.tag not in ("svg", "{http://www.w3.org/2000/svg}svg") or len(list(root.iter())) > 3000:
+        raise ValueError("로고 SVG 범위 초과")
+    tags = {"svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs", "linearGradient", "radialGradient", "stop", "clipPath", "mask", "use", "symbol", "title", "desc", "style", "pattern"}
+    attrs = {"id", "class", "d", "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-opacity", "viewBox", "width", "height", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "points", "transform", "opacity", "offset", "stop-color", "stop-opacity", "gradientUnits", "gradientTransform", "clip-path", "clip-rule", "mask", "preserveAspectRatio", "style", "href"}
+    def safe(value):
+        return not re.search(r"@|expression|javascript:|(?:https?|data):|url\(\s*[^#]", value, re.IGNORECASE)
+    for parent in list(root.iter()):
+        for child in list(parent):
+            if child.tag.split("}")[-1] not in tags:
+                parent.remove(child)
+        if parent.tag.split("}")[-1] == "style" and not safe(parent.text or ""):
+            parent.text = ""
+        for key, value in list(parent.attrib.items()):
+            name = key.split("}")[-1]
+            if name not in attrs or not safe(value) or (name == "href" and not value.startswith("#")):
+                del parent.attrib[key]
+    return ElementTree.tostring(root, encoding="utf-8")
 
 
 def name_key(name):
@@ -42,7 +68,7 @@ def origin(url, *, asset=False):
     verified_asset_host = asset and host == "static.wanted.co.kr"
     if not verified_asset_host and any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
         raise ValueError("채용 플랫폼 로고 제외")
-    return "https://" + host
+    return "https://" + host.removeprefix("www.")
 
 
 def public_ip(host):
@@ -109,7 +135,7 @@ def discover(homepage, get=fetch):
     """같은 공식 호스트의 로고·아이콘만 받는다. OG 배너·공고 본문 이미지는 로고로 간주하지 않는다."""
     base = origin(homepage)
     status, _, robot_data, robot_url = get(base + "/robots.txt", 65536)
-    if origin(robot_url) != base or status >= 500 or status in (401, 403, 429):
+    if origin(robot_url) != base or status >= 500 or status == 429:
         raise ValueError("robots 확인 불가")
     rules = net.parse_robots(robot_data.decode("utf-8", "replace")) if status == 200 else {}
 
@@ -119,7 +145,7 @@ def discover(homepage, get=fetch):
 
     if not permitted(homepage):
         raise ValueError("홈페이지 수집 금지")
-    status, ctype, body, final = get(homepage)
+    status, ctype, body, final = get(homepage, 4 * MAX_BYTES)
     # 다른 호스트로 이동하면 그 호스트의 robots 검증 없이 계속 수집하지 않는다.
     if status != 200 or origin(final) != base or "html" not in ctype.lower():
         raise ValueError("공식 홈페이지 확인 실패")
@@ -129,11 +155,16 @@ def discover(homepage, get=fetch):
     for candidate in candidates[:8]:
         try:
             url = urljoin(final, candidate)
+            if candidate and origin(url, asset=True) != base:
+                # 공식 홈페이지가 직접 지정한 로고·아이콘 CDN도 출처 근거로 사용한다.
+                return download_declared_logo(url, get)
             if not candidate or not permitted(url):
                 continue
             status, ctype, body, target = get(url)
             if status != 200 or origin(target) != base or not ctype.lower().startswith("image/"):
                 continue
+            if "svg" in ctype.lower():
+                return sanitize_svg(body), target
             with Image.open(io.BytesIO(body)) as image:
                 if image.width * image.height > 4_000_000 or min(image.size) < 16:
                     continue
@@ -141,7 +172,7 @@ def discover(homepage, get=fetch):
                 output = io.BytesIO()
                 image.convert("RGBA").save(output, format="PNG")
                 return output.getvalue(), target
-        except (ValueError, OSError, Image.DecompressionBombError):
+        except (ValueError, OSError, Image.DecompressionBombError, ElementTree.ParseError):
             continue
     raise ValueError("사용 가능한 로고 없음")
 
@@ -164,9 +195,17 @@ def posting_logos(con):
     from app.job_postings import clean_company
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
         return result
-    for org, raw in con.execute("SELECT org, raw FROM postings WHERE source='demoday'"):
+    for source, org, raw in con.execute("SELECT source, org, raw FROM postings WHERE source IN ('demoday','alio_web','alio_api','alio_gap')"):
         try:
             data = json.loads(raw or "{}")
+            if source.startswith("alio") and isinstance(data, dict):
+                url = data.get("employerLogo", "")
+                u = urlsplit(url)
+                if (name_key(org) == name_key(data.get("employerName")) and u.hostname in ("alio.go.kr", "www.alio.go.kr")
+                        and u.path.startswith("/upload/report/")):
+                    origin(url)
+                    result.setdefault(name_key(clean_company(org)), set()).add(url)
+                continue
             company = data.get("hiringOrganization") if isinstance(data, dict) else None
             if not isinstance(company, dict):
                 continue
@@ -179,6 +218,64 @@ def posting_logos(con):
         except (ValueError, TypeError, UnicodeError):
             continue
     return result
+
+
+def alio_ci_url(job_html, get=fetch):
+    """공고가 연결한 ALIO 기관 공시에서 공식 CI 파일 주소만 읽는다."""
+    match = re.search(r"apbaId=([A-Za-z0-9]+)", job_html)
+    if not match:
+        raise ValueError("기관 식별자 없음")
+    url = f"https://alio.go.kr/item/itemReportTerm.do?apbaId={match[1]}&reportFormRootNo=2060"
+    # 해당 공시 페이지도 기존 수집기의 robots 규칙을 따른다.
+    if get is fetch and not net.allowed(url):
+        raise ValueError("기관 공시 수집 금지")
+    status, _, body, final = get(url)
+    if status != 200 or origin(final) != "https://alio.go.kr":
+        raise ValueError("기관 공시 조회 실패")
+    text = body.decode("utf-8", "replace")
+    image = re.search(r"getImgPath\('([0-9]{12,20})',\s*'([^']+)'\)", text)
+    if not image or any(part in image[2] for part in ("/", "\\", "..")):
+        raise ValueError("기관 CI 없음")
+    submission, filename = image.groups()
+    return f"https://alio.go.kr/upload/report/{submission[:4]}/{submission[4:6]}/{submission[6:8]}/{submission}/{quote(filename)}"
+
+
+def enrich_alio(con, limit=20, budget=60, clock=time.time):
+    """진행 중 원문 중 CI를 아직 모르는 기관만 제한적으로 보완한다."""
+    stats = {"attempted": 0, "stored": 0, "failed": 0}
+    columns = {r[1] for r in con.execute("PRAGMA table_info(postings)")}
+    if not {"source_id", "url", "last_seen", "raw", "org"}.issubset(columns):
+        return stats
+    rows = con.execute("SELECT source,source_id,org,url,raw FROM postings WHERE source LIKE 'alio%' ORDER BY last_seen DESC").fetchall()
+    known = posting_logos(con)
+    attempted = set()
+    started = clock()
+    for source, sid, org, url, raw in rows:
+        key = name_key(org)
+        if key in known or key in attempted:
+            continue
+        if len(attempted) >= limit or clock() - started >= budget:
+            break
+        attempted.add(key)
+        # 사용자 URL을 받지 않고 수집한 출처 ID로 공식 공고 주소를 다시 구성한다.
+        if not str(sid).isdigit():
+            continue
+        stats["attempted"] += 1
+        try:
+            job = net.get(f"https://job.alio.go.kr/recruitview.do?idx={sid}")
+            job.raise_for_status()
+            logo = alio_ci_url(job.text)
+            data = json.loads(raw or "{}")
+            if not isinstance(data, dict):
+                continue
+            data.update(employerLogo=logo, employerName=org)
+            con.execute("UPDATE postings SET raw=? WHERE source=? AND source_id=?", (json.dumps(data, ensure_ascii=False), source, str(sid)))
+            con.commit()
+            stats["stored"] += 1
+        except (ValueError, OSError, http.client.HTTPException, httpx.HTTPError, net.Disallowed):
+            # 원문·접속 정보는 로그에 남기지 않고 홈페이지/기존 자산 대체 경로를 유지한다.
+            stats["failed"] += 1
+    return stats
 
 
 def download_declared_logo(url, get=fetch):
@@ -196,6 +293,8 @@ def download_declared_logo(url, get=fetch):
     status, ctype, body, target = get(url)
     if status != 200 or origin(target, asset=True) != base or not ctype.lower().startswith("image/"):
         raise ValueError("로고 이미지 없음")
+    if "svg" in ctype.lower():
+        return sanitize_svg(body), target
     with Image.open(io.BytesIO(body)) as image:
         if image.width * image.height > 4_000_000 or min(image.size) < 16:
             raise ValueError("로고 크기 범위 초과")
@@ -234,7 +333,13 @@ def run(con, *, get=fetch, limit=20, budget=60, clock=time.time):
     directory = cache_dir(con)
     directory.mkdir(parents=True, exist_ok=True)
     with cache_lock(directory):
-        return _run(con, directory, get, limit, budget, clock)
+        evidence = None
+        if get is fetch:
+            evidence = enrich_alio(con, limit=limit, budget=budget, clock=clock)
+        result = _run(con, directory, get, limit, budget, clock)
+        if evidence is not None:
+            result["institutionEvidence"] = evidence
+        return result
 
 
 def _run(con, directory, get, limit, budget, clock):
@@ -280,7 +385,7 @@ def _run(con, directory, get, limit, budget, clock):
             continue
         old = manifest.get(name, {})
         ttl = 30 * 86400 if old.get("hash") and not old.get("failed") else 7 * 86400
-        cached_file_exists = not old.get("hash") or (directory / f"{old['hash']}.png").is_file()
+        cached_file_exists = not old.get("hash") or (directory / f"{old['hash']}.{old.get('ext', 'png')}").is_file()
         if cached_file_exists and old.get("identity", old.get("homepage")) == identity and started - old.get("checked", 0) < ttl:
             continue
         if result["attempted"] >= limit or clock() - started >= budget:
@@ -290,18 +395,19 @@ def _run(con, directory, get, limit, budget, clock):
         try:
             data, source = download_declared_logo(identity, get) if kind == "posting" else discover(identity, get)
             key = hashlib.sha256(data).hexdigest()
-            path = directory / f"{key}.png"
+            ext = "png" if data.startswith(b"\x89PNG") else "svg"
+            path = directory / f"{key}.{ext}"
             temp = directory / f"{key}.tmp"
             temp.write_bytes(data)
             temp.replace(path)
-            record.update(hash=key, source=source)
+            record.update(hash=key, source=source, ext=ext)
             result["stored"] += 1
-        except (ValueError, OSError, http.client.HTTPException, Image.DecompressionBombError):
+        except (ValueError, OSError, http.client.HTTPException, Image.DecompressionBombError, ElementTree.ParseError):
             # URL·예외 전문·HTML은 로그에 남기지 않는다. 실패는 다음 실행의 재시도 대상이다.
             result["failed"] += 1
             record["failed"] = True
             if old.get("identity", old.get("homepage")) == identity and old.get("hash"):
-                record.update(hash=old["hash"], source=old.get("source"))
+                record.update(hash=old["hash"], source=old.get("source"), ext=old.get("ext", "png"))
         manifest[name] = record
     temp = directory / "index.tmp"
     temp.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
@@ -332,8 +438,9 @@ def attach(con, items):
         verified = declared.get(name) == {entry.get("identity")} if entry.get("kind") == "posting" else (
             homes.get(name) == {expected} and owners.get(origin(entry["homepage"])) == {name}
         )
-        if verified and re.fullmatch(r"[0-9a-f]{64}", key) and (directory / f"{key}.png").is_file():
-            item["logoUrl"] = f"/api/v1/company-logos/{key}.png"
+        ext = entry.get("ext", "png")
+        if verified and ext in ("png", "svg") and re.fullmatch(r"[0-9a-f]{64}", key) and (directory / f"{key}.{ext}").is_file():
+            item["logoUrl"] = f"/api/v1/company-logos/{key}.{ext}"
 
 
 def export_static(con, web_directory):
@@ -347,18 +454,23 @@ def export_static(con, web_directory):
     index = web / "src" / "features" / "job-posting" / "data" / "source-company-logos.json"
     output.mkdir(parents=True, exist_ok=True)
     index.parent.mkdir(parents=True, exist_ok=True)
-    entries = []
+    try:
+        existing = json.loads(index.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        existing = []
+    entries = {entry["name"]: entry for entry in existing}
     for item in items:
         if not item.get("logoUrl"):
             continue
         name = item["companyName"]
         key = manifest[name]["hash"]
-        source = directory / f"{key}.png"
+        ext = manifest[name].get("ext", "png")
+        source = directory / f"{key}.{ext}"
         if hashlib.sha256(source.read_bytes()).hexdigest() != key:
             continue
-        shutil.copyfile(source, output / f"{key}.png")
-        entries.append({"name": name, "src": f"/companies/collected/{key}.png", "sourceUrl": manifest[name]["source"]})
-    index.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        shutil.copyfile(source, output / f"{key}.{ext}")
+        entries[name] = {"name": name, "src": f"/companies/collected/{key}.{ext}", "sourceUrl": manifest[name]["source"]}
+    index.write_text(json.dumps(list(entries.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return len(entries)
 
 

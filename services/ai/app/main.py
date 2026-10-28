@@ -107,12 +107,13 @@ def _signature(con):
 @app.get("/api/v1/company-logos/{filename}")
 def company_logo(filename: str):
     import re
-    if not re.fullmatch(r"[0-9a-f]{64}\.png", filename):
+    if not re.fullmatch(r"[0-9a-f]{64}\.(?:png|svg)", filename):
         raise HTTPException(404, detail="기업 로고가 없습니다.")
     path = DB_PATH.parent / "company_logos" / filename
     if not path.is_file():
         raise HTTPException(404, detail="기업 로고가 없습니다.")
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    mime = "image/svg+xml" if filename.endswith(".svg") else "image/png"
+    return FileResponse(path, media_type=mime, headers={"Cache-Control": "public, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "X-Content-Type-Options": "nosniff"})
 
 
 def _build(con, since, until):
