@@ -1,4 +1,5 @@
 """기업 DB의 단일 공식 홈페이지에서 로고·아이콘을 확보한다. 조회 API는 저장 파일만 제공한다."""
+import base64
 import hashlib
 import http.client
 import io
@@ -15,7 +16,7 @@ import unicodedata
 from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, unquote_to_bytes, urljoin, urlsplit
 from xml.etree import ElementTree
 
 import httpx
@@ -25,6 +26,7 @@ from . import db, net
 from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
+LOGO_DISCOVERY_VERSION = 3
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -66,6 +68,13 @@ def origin(url, *, asset=False):
         raise ValueError("공개 도메인 필요")
     if host.endswith((".local", ".internal", ".localhost", ".test", ".invalid")):
         raise ValueError("내부 도메인 제외")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if not address.is_global:
+            raise ValueError("비공개 주소 차단")
     verified_asset_host = asset and host == "static.wanted.co.kr"
     if not verified_asset_host and any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
         raise ValueError("채용 플랫폼 로고 제외")
@@ -101,7 +110,7 @@ def fetch(url, limit=MAX_BYTES):
         net.throttle(url)
         con = PinnedHTTPS(u.hostname, timeout=8, context=ssl.create_default_context())
         try:
-            con.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""),
+            con.request("GET", unquote(u.path or "/") + ("?" + u.query if u.query else ""),
                         headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
             response = con.getresponse()
             if response.status in (301, 302, 303, 307, 308):
@@ -119,6 +128,81 @@ def fetch(url, limit=MAX_BYTES):
     raise ValueError("리다이렉트 횟수 초과")
 
 
+def fetch_once(url, limit=MAX_BYTES):
+    """리다이렉트를 실행하지 않고 공개 HTTPS 한 단계만 읽는다."""
+    origin(url, asset=True)
+    u = urlsplit(url)
+    net.throttle(url)
+    con = PinnedHTTPS(u.hostname, timeout=8, context=ssl.create_default_context())
+    try:
+        con.request("GET", unquote(u.path or "/") + ("?"+u.query if u.query else ""), headers={"User-Agent":USER_AGENT,"Accept-Encoding":"identity"})
+        response = con.getresponse()
+        if response.status in (301,302,303,307,308):
+            return response.status, "", b"", response.getheader("Location")
+        data = response.read(limit+1)
+        if len(data)>limit:
+            raise ValueError("응답 크기 초과")
+        return response.status, response.getheader("Content-Type", ""), data, None
+    finally:
+        con.close()
+
+
+def company_page_matches(page, names):
+    from bs4 import BeautifulSoup
+
+    from app.job_postings import clean_company
+
+    from .orgmap import ENG_LEGAL
+    soup = BeautifulSoup(page,"html.parser")
+    labels = [node.get_text(" ",strip=True) for node in soup.select("title,h1")]
+    labels += [node.get("content","") for node in soup.select('meta[property="og:site_name"]')]
+    for label in labels:
+        for name in names:
+            value = ENG_LEGAL.sub(" ",clean_company(name)).strip(" ,.-")
+            if len(value)<2:
+                continue
+            pattern = r"(?<![a-zA-Z0-9가-힣])"+r"\s*".join(re.escape(char) for char in value if not char.isspace())+r"(?![a-zA-Z0-9가-힣])"
+            if re.search(pattern,label,re.IGNORECASE):
+                return True
+    return False
+
+
+def homepage_page(homepage, names, request=fetch_once):
+    """홈페이지 이전은 각 공개 HTTPS 호스트의 robots와 최종 회사 표시를 대조한다."""
+    initial = origin(homepage)
+    url = homepage
+    for _ in range(4):
+        base = origin(url)
+        robot = base+"/robots.txt"
+        for redirect in range(4):
+            status, _, body, location = request(robot,65536)
+            if status not in (301,302,303,307,308):
+                break
+            if not location or redirect==3:
+                raise ValueError("robots 확인 불가")
+            robot = urljoin(robot,location)
+            origin(robot)
+        if status>=500 or status==429:
+            raise ValueError("robots 확인 불가")
+        rules = net.parse_robots(body.decode("utf-8","replace")) if status==200 else {}
+        parsed = urlsplit(url)
+        if not net.rules_allow(rules,unquote(parsed.path or "/")+("?"+parsed.query if parsed.query else "")):
+            raise ValueError("홈페이지 수집 금지")
+        status, ctype, body, location = request(url,4*MAX_BYTES)
+        if status in (301,302,303,307,308):
+            if not location:
+                raise ValueError("잘못된 리다이렉트")
+            url = urljoin(url,location)
+            origin(url)
+            continue
+        if status!=200 or "html" not in ctype.lower():
+            raise ValueError("공식 홈페이지 확인 실패")
+        if base!=initial and not company_page_matches(body,names):
+            raise ValueError("이전된 홈페이지 기업명 확인 실패")
+        return body,url,rules
+    raise ValueError("리다이렉트 횟수 초과")
+
+
 class LogoHTML(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -127,34 +211,87 @@ class LogoHTML(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag == "img" and re.search(r"logo|로고", " ".join(a.get(k) or "" for k in ("alt", "id", "class", "src")), re.IGNORECASE):
-            self.logos.append(a.get("src", ""))
+            self.logos.append(a.get("data-src") or a.get("data-lazy-src") or a.get("data-original") or a.get("src", ""))
         if tag == "link" and any("icon" in rel for rel in (a.get("rel") or "").lower().split()):
             self.icons.append(a.get("href", ""))
 
 
-def discover(homepage, get=fetch):
+def discover(homepage, get=fetch, *, names=(), request=None):
     """같은 공식 호스트의 로고·아이콘만 받는다. OG 배너·공고 본문 이미지는 로고로 간주하지 않는다."""
     base = origin(homepage)
-    status, _, robot_data, robot_url = get(base + "/robots.txt", 65536)
-    if origin(robot_url) != base or status >= 500 or status == 429:
-        raise ValueError("robots 확인 불가")
-    rules = net.parse_robots(robot_data.decode("utf-8", "replace")) if status == 200 else {}
+    if request is not None or get is fetch:
+        body, final, rules = homepage_page(homepage,names,request=request or fetch_once)
+        base = origin(final)
+        def permitted(url):
+            u = urlsplit(url)
+            return origin(url)==base and net.rules_allow(rules,unquote(u.path or "/")+("?"+u.query if u.query else ""))
+    else:
+        status, _, robot_data, robot_url = get(base + "/robots.txt", 65536)
+        if origin(robot_url) != base or status >= 500 or status == 429:
+            raise ValueError("robots 확인 불가")
+        rules = net.parse_robots(robot_data.decode("utf-8", "replace")) if status == 200 else {}
 
-    def permitted(url):
-        u = urlsplit(url)
-        return origin(url) == base and net.rules_allow(rules, (u.path or "/") + ("?" + u.query if u.query else ""))
+        def permitted(url):
+            u = urlsplit(url)
+            return origin(url) == base and net.rules_allow(rules, unquote(u.path or "/") + ("?" + u.query if u.query else ""))
 
-    if not permitted(homepage):
-        raise ValueError("홈페이지 수집 금지")
-    status, ctype, body, final = get(homepage, 4 * MAX_BYTES)
-    # 다른 호스트로 이동하면 그 호스트의 robots 검증 없이 계속 수집하지 않는다.
-    if status != 200 or origin(final) != base or "html" not in ctype.lower():
-        raise ValueError("공식 홈페이지 확인 실패")
+        if not permitted(homepage):
+            raise ValueError("홈페이지 수집 금지")
+        status, ctype, body, final = get(homepage, 4 * MAX_BYTES)
+        # 다른 호스트로 이동하면 그 호스트의 robots 검증 없이 계속 수집하지 않는다.
+        if status != 200 or origin(final) != base or "html" not in ctype.lower():
+            raise ValueError("공식 홈페이지 확인 실패")
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(body, "html.parser")
+    page = str(soup)
+    for svg in soup.select("svg"):
+        context = [svg, *list(svg.parents)[:2]]
+        labels = " ".join(str(node.get(attr, "")) for node in context for attr in ("class", "id", "aria-label"))
+        if not re.search(r"logo(?!ut)|brandmark|로고", labels, re.IGNORECASE):
+            continue
+        anchor = svg.find_parent("a", href=True)
+        home_link = False
+        if anchor:
+            try:
+                target = urljoin(final, anchor["href"])
+                home_link = origin(target) == base and urlsplit(target).path in ("", "/", urlsplit(final).path)
+            except ValueError:
+                pass
+        if not home_link and svg.find_parent("header") is None:
+            continue
+        try:
+            # HTML 파서가 소문자로 바꾼 SVG의 대소문자 구분 속성을 복원한다.
+            for node in [svg,*svg.find_all(True)]:
+                node.name = {"lineargradient":"linearGradient","radialgradient":"radialGradient","clippath":"clipPath"}.get(node.name,node.name)
+                for lower,proper in {"viewbox":"viewBox","preserveaspectratio":"preserveAspectRatio","gradientunits":"gradientUnits","gradienttransform":"gradientTransform"}.items():
+                    if lower in node.attrs:
+                        node.attrs[proper] = node.attrs.pop(lower)
+            data = sanitize_svg(str(svg).encode("utf-8"))
+            root = ElementTree.fromstring(data)
+            if any(node.tag.split("}")[-1] in {"path", "rect", "circle", "ellipse", "polygon", "polyline"} for node in root.iter()):
+                return data, final
+        except (ValueError, ElementTree.ParseError):
+            continue
     parser = LogoHTML()
-    parser.feed(body.decode("utf-8", "replace"))
+    parser.feed(page)
     candidates = list(dict.fromkeys(parser.logos + parser.icons + ["/apple-touch-icon.png", "/favicon.ico"]))
     for candidate in candidates[:8]:
         try:
+            if candidate.startswith("data:image/"):
+                if len(candidate)>3*MAX_BYTES:
+                    raise ValueError("로고 크기 범위 초과")
+                header, encoded = candidate.split(",",1)
+                data = base64.b64decode(encoded,validate=True) if header.endswith(";base64") else unquote_to_bytes(encoded)
+                if len(data)>MAX_BYTES:
+                    raise ValueError("로고 크기 범위 초과")
+                if header.startswith("data:image/svg+xml"):
+                    return sanitize_svg(data), final
+                with Image.open(io.BytesIO(data)) as image:
+                    if image.width*image.height>4_000_000 or min(image.size)<16:
+                        raise ValueError("로고 크기 범위 초과")
+                    image.thumbnail((256,256))
+                    output=io.BytesIO();image.convert("RGBA").save(output,format="PNG")
+                    return output.getvalue(),final
             url = urljoin(final, candidate)
             if candidate and origin(url, asset=True) != base:
                 # 공식 홈페이지가 직접 지정한 로고·아이콘 CDN도 출처 근거로 사용한다.
@@ -162,7 +299,7 @@ def discover(homepage, get=fetch):
             if not candidate or not permitted(url):
                 continue
             status, ctype, body, target = get(url)
-            if status != 200 or origin(target) != base or not ctype.lower().startswith("image/"):
+            if status != 200 or origin(target) != base or not (ctype.lower().startswith("image/") or ctype.lower().split(";",1)[0] == "application/octet-stream"):
                 continue
             if "svg" in ctype.lower():
                 return sanitize_svg(body), target
@@ -226,6 +363,58 @@ def posting_logos(con):
     return result
 
 
+def homepage_candidates(con):
+    """원문이 기업명과 함께 명시한 홈페이지도 다음 공고에서 재사용한다."""
+    from app.job_postings import clean_company
+    companies = {}
+    for name, homepage in con.execute("SELECT name,homepage FROM companies WHERE homepage IS NOT NULL"):
+        try:
+            url = (homepage or "").strip()
+            if not url.startswith(("http://", "https://")):
+                url = "https://" + url
+            url = url.replace("http://", "https://", 1)
+            origin(url)
+            companies.setdefault(name_key(clean_company(name)), set()).add(url)
+        except (ValueError, UnicodeError):
+            continue
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
+        for source, org, raw in con.execute("SELECT source,org,raw FROM postings WHERE raw IS NOT NULL"):
+            try:
+                data = json.loads(raw)
+                company = data.get("hiringOrganization") if isinstance(data, dict) and (source == "demoday" or data.get("@type") == "JobPosting") else None
+                if not isinstance(company, dict) or name_key(org) != name_key(company.get("name")):
+                    continue
+                url = company.get("url")
+                if not isinstance(url, str):
+                    continue
+                url = url.replace("http://", "https://", 1)
+                origin(url)
+                companies.setdefault(name_key(clean_company(org)), set()).add(url)
+            except (ValueError, TypeError, UnicodeError):
+                continue
+    columns = {row[1] for row in con.execute("PRAGMA table_info(companies)")}
+    if "source" in columns:
+        reviewed = {}
+        for name, homepage in con.execute("SELECT name,homepage FROM companies WHERE source='logo_registry'"):
+            try:
+                origin(homepage)
+                reviewed.setdefault(name_key(clean_company(name)), set()).add(homepage)
+            except (ValueError, TypeError):
+                continue
+        companies.update(reviewed)
+    return companies
+
+
+def homepage_owners(con, companies):
+    from .employer_homepages import identities
+    identity = identities(con)
+    owners = {}
+    for name, homepages in companies.items():
+        for homepage in homepages:
+            owners.setdefault(origin(homepage), set()).add(identity.get(name, name))
+    return owners, identity
+
+
 def alio_ci_url(job_html, get=fetch):
     """공고가 연결한 ALIO 기관 공시에서 공식 CI 파일 주소만 읽는다."""
     match = re.search(r"apbaId=([A-Za-z0-9]+)", job_html)
@@ -246,7 +435,7 @@ def alio_ci_url(job_html, get=fetch):
     return f"https://alio.go.kr/upload/report/{submission[:4]}/{submission[4:6]}/{submission[6:8]}/{submission}/{quote(filename)}"
 
 
-def enrich_employers(con, limit=20, budget=60, clock=time.time):
+def enrich_employers(con, limit=20, budget=60, clock=time.time, names=None):
     """공식 CI/실제 기업 로고 필드를 제한 배치로 보완한다."""
     stats = {"attempted": 0, "stored": 0, "failed": 0}
     columns = {r[1] for r in con.execute("PRAGMA table_info(postings)")}
@@ -267,6 +456,10 @@ def enrich_employers(con, limit=20, budget=60, clock=time.time):
         retries = {}
     for source, sid, org, url, raw in rows:
         key = name_key(org)
+        if names is not None:
+            from app.job_postings import clean_company
+            if name_key(clean_company(org)) not in {name_key(clean_company(name)) for name in names}:
+                continue
         try:
             existing = json.loads(raw or "{}")
         except ValueError:
@@ -330,10 +523,10 @@ def download_declared_logo(url, get=fetch):
     # 이미지 자체는 반드시 공개 200 응답이어야 하며 인증·접근 제한을 우회하지 않는다.
     rules = net.parse_robots(body.decode("utf-8", "replace")) if status == 200 else {}
     u = urlsplit(url)
-    if not net.rules_allow(rules, (u.path or "/") + ("?" + u.query if u.query else "")):
+    if not net.rules_allow(rules, unquote(u.path or "/") + ("?" + u.query if u.query else "")):
         raise ValueError("로고 수집 금지")
     status, ctype, body, target = get(url)
-    if status != 200 or origin(target, asset=True) != base or not ctype.lower().startswith("image/"):
+    if status != 200 or origin(target, asset=True) != base or not (ctype.lower().startswith("image/") or ctype.lower().split(";",1)[0] == "application/octet-stream"):
         raise ValueError("로고 이미지 없음")
     if "svg" in ctype.lower():
         return sanitize_svg(body), target
@@ -371,20 +564,27 @@ def cache_lock(directory):
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
-def run(con, *, get=fetch, limit=20, budget=60, clock=time.time):
+def run(con, *, get=fetch, limit=20, budget=60, clock=time.time, names=None):
     directory = cache_dir(con)
     directory.mkdir(parents=True, exist_ok=True)
     with cache_lock(directory):
         evidence = None
+        homepages = None
         if get is fetch:
-            evidence = enrich_employers(con, limit=limit, budget=budget, clock=clock)
-        result = _run(con, directory, get, limit, budget, clock)
+            evidence = enrich_employers(con, limit=limit, budget=budget, clock=clock, names=names)
+            from .employer_homepages import discover
+            homepages = discover(con, names=names, limit=limit, budget=budget, clock=clock)
+        result = _run(con, directory, get, limit, budget, clock, names=names)
         if evidence is not None:
             result["sourceEvidence"] = evidence
+            if evidence["stored"] and not result["attempted"]:
+                (directory / "index.json").touch()
+        if homepages is not None:
+            result["homepageDiscovery"] = homepages
         return result
 
 
-def _run(con, directory, get, limit, budget, clock):
+def _run(con, directory, get, limit, budget, clock, names=None):
     manifest = read_manifest(directory)
     declared = posting_logos(con)
     robots = {}
@@ -396,30 +596,20 @@ def _run(con, directory, get, limit, budget, clock):
             return robots[url]
         return original_get(url, size)
     get = cached_get
-    companies = {}
-    for name, homepage in con.execute("SELECT name, homepage FROM companies WHERE homepage IS NOT NULL"):
-        try:
-            url = (homepage or "").strip()
-            if not url.startswith(("http://", "https://")):
-                url = "https://" + url
-            url = "https://" + url.removeprefix("http://").removeprefix("https://")
-            origin(url)
-            companies.setdefault(name_key(name), set()).add(url)
-        except (ValueError, UnicodeError):
-            continue
+    companies = homepage_candidates(con)
     started = clock()
-    owners = {}
-    for name, homepages in companies.items():
-        for homepage in homepages:
-            owners.setdefault(origin(homepage), set()).add(name)
+    owners, identities = homepage_owners(con, companies)
+    selected = {name_key(name) for name in names} if names is not None else None
     result = {"attempted": 0, "stored": 0, "failed": 0, "ambiguous": 0}
     for name in sorted(companies.keys() | declared.keys(), key=lambda key: (bool(manifest.get(key, {}).get("hash")), manifest.get(key, {}).get("checked", 0), key)):
+        if selected is not None and name not in selected:
+            continue
         homepages = companies.get(name, set())
         direct = declared.get(name, set())
         if name and len(direct) == 1:
             identity = next(iter(direct))
             kind = "posting"
-        elif name and len(homepages) == 1 and len(owners[origin(next(iter(homepages)))]) == 1:
+        elif name and len(homepages) == 1 and owners[origin(next(iter(homepages)))] == {identities.get(name, name)}:
             identity = next(iter(homepages))
             kind = "homepage"
         else:
@@ -428,14 +618,18 @@ def _run(con, directory, get, limit, budget, clock):
         old = manifest.get(name, {})
         ttl = 30 * 86400 if old.get("hash") and not old.get("failed") else 3600
         cached_file_exists = not old.get("hash") or (directory / f"{old['hash']}.{old.get('ext', 'png')}").is_file()
-        if cached_file_exists and old.get("identity", old.get("homepage")) == identity and started - old.get("checked", 0) < ttl:
+        if cached_file_exists and old.get("identity", old.get("homepage")) == identity and started - old.get("checked", 0) < ttl and (not old.get("failed") or old.get("version")==LOGO_DISCOVERY_VERSION):
             continue
         if result["attempted"] >= limit or clock() - started >= budget:
             break
         result["attempted"] += 1
-        record = {"identity": identity, "kind": kind, "homepage": identity if kind == "homepage" else None, "checked": started}
+        record = {"version":LOGO_DISCOVERY_VERSION, "identity": identity, "kind": kind, "homepage": identity if kind == "homepage" else None, "checked": started}
         try:
-            data, source = download_declared_logo(identity, get) if kind == "posting" else discover(identity, get)
+            if kind == "posting":
+                data, source = download_declared_logo(identity, get)
+            else:
+                from .employer_homepages import labels_for
+                data, source = discover(identity,get,names=labels_for(con,name),request=fetch_once if original_get is fetch else None)
             key = hashlib.sha256(data).hexdigest()
             ext = "png" if data.startswith(b"\x89PNG") else "svg"
             path = directory / f"{key}.{ext}"
@@ -451,9 +645,10 @@ def _run(con, directory, get, limit, budget, clock):
             if old.get("identity", old.get("homepage")) == identity and old.get("hash"):
                 record.update(hash=old["hash"], source=old.get("source"), ext=old.get("ext", "png"))
         manifest[name] = record
-    temp = directory / "index.tmp"
-    temp.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-    temp.replace(directory / "index.json")
+    if result["attempted"] or not (directory / "index.json").exists():
+        temp = directory / "index.tmp"
+        temp.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        temp.replace(directory / "index.json")
     return result
 
 
@@ -464,21 +659,15 @@ def attach(con, items):
     directory = cache_dir(con)
     manifest = read_manifest(directory)
     declared = posting_logos(con)
-    homes = {}
-    owners = {}
-    for name, homepage in con.execute("SELECT name, homepage FROM companies WHERE homepage IS NOT NULL"):
-        homes.setdefault(name_key(name), set()).add((homepage or "").strip().removeprefix("https://").removeprefix("http://"))
-        try:
-            owners.setdefault(origin("https://" + (homepage or "").strip().removeprefix("https://").removeprefix("http://")), set()).add(name_key(name))
-        except (ValueError, UnicodeError):
-            continue
+    homes = homepage_candidates(con)
+    owners, identities = homepage_owners(con, homes)
     for item in items:
         name = name_key(item["companyName"])
         entry = manifest.get(name, {})
         key = entry.get("hash", "")
-        expected = (entry.get("homepage") or "").removeprefix("https://")
+        expected = entry.get("homepage")
         verified = declared.get(name) == {entry.get("identity")} if entry.get("kind") == "posting" else (
-            homes.get(name) == {expected} and owners.get(origin(entry["homepage"])) == {name}
+            homes.get(name) == {expected} and owners.get(origin(entry["homepage"])) == {identities.get(name, name)}
         )
         ext = entry.get("ext", "png")
         if verified and ext in ("png", "svg") and re.fullmatch(r"[0-9a-f]{64}", key) and (directory / f"{key}.{ext}").is_file():
@@ -524,20 +713,39 @@ class LogoWorker:
         self.collect = collect
         self.interval = interval
         self.stopping = threading.Event()
+        self.wakeup = threading.Event()
+        self.priority = set()
+        self.priority_lock = threading.Lock()
+        self.requested = {}
         self.thread = threading.Thread(target=self._work, name="company-logo-refresh", daemon=True)
         self.thread.start()
+
+    def request(self, names):
+        now = time.monotonic()
+        with self.priority_lock:
+            self.requested = {name:checked for name,checked in self.requested.items() if now-checked < 60}
+            incoming = [name for name in list(names)[:24] if isinstance(name,str) and name and name not in self.requested]
+            self.priority.update(incoming)
+            self.requested.update({name:now for name in incoming})
+        if incoming:
+            self.wakeup.set()
 
     def _work(self):
         while not self.stopping.is_set():
             try:
+                with self.priority_lock:
+                    names, self.priority = self.priority, set()
                 with closing(self.connect()) as con:
-                    self.collect(con, limit=20, budget=30)
+                    options = {"names": names} if names else {}
+                    self.collect(con, limit=20, budget=30, **options)
             except Exception as exc:  # noqa: BLE001 - 작업자 경계에서 다음 배치로 회복한다.
                 print(f"[company-logo-refresh] {type(exc).__name__}", flush=True)
-            self.stopping.wait(self.interval)
+            self.wakeup.wait(self.interval)
+            self.wakeup.clear()
 
     def close(self):
         self.stopping.set()
+        self.wakeup.set()
         self.thread.join(timeout=1)
 
 

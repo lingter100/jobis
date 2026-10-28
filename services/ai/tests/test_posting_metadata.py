@@ -200,3 +200,15 @@ def test_merged_posting_can_use_verified_representative_source(tmp_path, monkeyp
         assert result['positions'][0]['id'] == 'work24-394873-1'
     finally:
         preview.close()
+
+
+def test_public_get_retries_temporary_server_error_once(monkeypatch):
+    import httpx
+    calls=[]
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(503 if len(calls)==1 else 200,json={'items':[]})
+    original=httpx.Client
+    monkeypatch.setattr(public_preview.httpx,'Client',lambda **kwargs:original(transport=httpx.MockTransport(respond),**kwargs))
+    assert public_preview.public_get('https://example.com/api/v1/job-postings')[0]==200
+    assert len(calls)==2

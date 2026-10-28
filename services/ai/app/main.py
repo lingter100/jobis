@@ -21,12 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import images, recommend, semantic
 from app.ai import central_analysis
-from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.form_check_worker import configured_worker
+from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
-from collector import details, company_logos
+from collector import company_logos, details
 from collector.config import DB_PATH
 
 
@@ -37,15 +37,16 @@ async def _lifespan(_app):
         pass
     _list_cache.clear()
     _refreshing.clear()
-    global _content_worker
+    global _content_worker, _logo_worker
     _content_worker = RefreshWorker()
     _warm()
     form_worker = configured_worker()
-    logo_worker = company_logos.LogoWorker()
+    _logo_worker = company_logos.LogoWorker()
     try:
         yield
     finally:
-        logo_worker.close()
+        _logo_worker.close()
+        _logo_worker = None
         if form_worker:
             form_worker.close()
         _content_worker.close()
@@ -56,6 +57,7 @@ app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
 app.include_router(session_form_router)
 _content_worker = None
+_logo_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -186,6 +188,8 @@ def job_posting_metadata(ids: Annotated[str, Query(max_length=3600)]):
             patch = {k: posting[k] for k in ("id", "employmentTypes", "logoUrl") if k in posting}
             patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType") if k in p} for p in posting["positions"]]
             items.append(patch)
+    if _logo_worker is not None:
+        _logo_worker.request([values[key]["companyName"] for key in keys if key in values and not values[key].get("logoUrl")])
     return {"items": items, "pending": any(not p.get("logoUrl") or not p.get("employmentTypes") for p in items)}
 
 

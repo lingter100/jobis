@@ -1,0 +1,71 @@
+[
+  {
+    "id": "fg-international",
+    "name": "에프지인터네셔널",
+    "aliases": [],
+    "homepage": "https://fginternational.co.kr/",
+    "sourcePage": "https://fginternational.co.kr/shopinfo/company.html"
+  },
+  {
+    "id": "naver-webtoon",
+    "name": "네이버웹툰",
+    "aliases": [
+      "NAVER WEBTOON"
+    ],
+    "homepage": "https://recruit.webtoonscorp.com/",
+    "sourcePage": "https://careers.webtoon.com/"
+  },
+  {
+    "id": "samsung-ena",
+    "name": "삼성이앤에이",
+    "aliases": [
+      "삼성E&A"
+    ],
+    "homepage": "https://www.samsungena.com/kr/",
+    "sourcePage": "https://www.samsungena.com/kr/business/service"
+  },
+  {
+    "id": "ls-electric",
+    "name": "엘에스일렉트릭",
+    "aliases": [
+      "LS ELECTRIC",
+      "LS일렉트릭"
+    ],
+    "homepage": "https://www.ls-electric.com/",
+    "sourcePage": "https://www.ls-electric.com/"
+  },
+  {
+    "id": "nh-investment",
+    "name": "NH투자증권",
+    "aliases": [
+      "엔에이치투자증권"
+    ],
+    "homepage": "https://www.nhqv.com/",
+    "sourcePage": "https://www.nhqv.com/"
+  },
+  {
+    "id": "bnk-kyongnam",
+    "name": "경남은행",
+    "aliases": [
+      "BNK경남은행"
+    ],
+    "homepage": "https://www.knbank.co.kr/",
+    "sourcePage": "https://www.knbank.co.kr/"
+  },
+  {
+    "id": "wadiz",
+    "name": "와디즈",
+    "aliases": [
+      "wadiz"
+    ],
+    "homepage": "https://www.wadiz.io/home",
+    "sourcePage": "https://www.wadiz.io/home"
+  },
+  {
+    "id": "seocho",
+    "name": "서초구청",
+    "aliases": [],
+    "homepage": "https://www.seocho.go.kr/site/seocho/main.do",
+    "sourcePage": "https://www.seocho.go.kr/site/seocho/main.do"
+  }
+]

@@ -50,6 +50,7 @@ class Preview:
         self.items = {}
         self.pending = OrderedDict()
         self.checked = {}
+        self.failures = set()
         self.condition = threading.Condition()
         self.stopping = False
         self.thread = threading.Thread(target=self.work, name="public-posting-preview", daemon=True)
@@ -73,16 +74,19 @@ class Preview:
         if not extra and SOURCE_ID.fullmatch(item["id"]) and not any(SOURCE_ID.fullmatch(p["id"]) for p in candidates):
             # 중복 병합 뒤 대표는 Demoday인데 직무 ID는 고용24로 남을 수 있다.
             candidates = [{"id": item["id"], "name": item["title"]}]
+        tasks = []
         for position in candidates:
             match = SOURCE_ID.fullmatch(position["id"])
-            if not match:
-                continue
-            key = (match[1], match[2], item["companyName"])
+            if match:
+                tasks.append(((match[1], match[2], item["companyName"]), position.get("name", item["title"])))
+        if not tasks and not extra:
+            tasks.append((("company", "directory", item["companyName"]), item["title"]))
+        for key, title in tasks:
             with self.condition:
-                if key in self.checked and time.monotonic() - self.checked[key] < 3600:
+                if key in self.checked and time.monotonic() - self.checked[key] < (60 if key in self.failures else 3600):
                     continue
                 if len(self.pending) < 2000:
-                    self.pending[key] = position.get("name", item["title"])
+                    self.pending[key] = title
                     if not extra:
                         self.pending.move_to_end(key, last=False)
                     self.condition.notify_all()
@@ -95,28 +99,40 @@ class Preview:
                     return
                 (source, sid, company), title = next(iter(self.pending.items()))
                 key = (source, sid, company)
+            failed = False
             try:
-                raw = self.reader(source, sid, company)
-                org = (raw.get("hiringOrganization") or {}).get("name") or raw.get("companyName") or company
-                with closing(self.connect()) as con:
-                    db.upsert(con, source, sid, title, org, "", raw=raw)
-                    con.execute("UPDATE postings SET raw=?,org=? WHERE source=? AND source_id=?", (json.dumps(raw, ensure_ascii=False), org, source, str(sid)))
-                    company_data = raw.get("hiringOrganization") or {}
-                    homepage = company_data.get("url")
-                    if isinstance(homepage, str):
-                        try:
-                            logos.origin(homepage.replace("http://", "https://", 1))
-                            db.upsert_company(con, "posting_homepage", source + "-" + sid, clean_company(org), homepage=homepage)
-                        except ValueError:
-                            pass
-                    con.commit()
-                    logos.run(con, limit=1, budget=15)
+                if source == "company":
+                    with closing(self.connect()) as con:
+                        db.upsert_company(con,"public_posting",logos.name_key(company),company)
+                        con.commit()
+                        logos.run(con,limit=1,budget=15,names=[company])
+                else:
+                    raw = self.reader(source, sid, company)
+                    org = (raw.get("hiringOrganization") or {}).get("name") or raw.get("companyName") or company
+                    with closing(self.connect()) as con:
+                        db.upsert(con, source, sid, title, org, "", raw=raw)
+                        con.execute("UPDATE postings SET raw=?,org=? WHERE source=? AND source_id=?", (json.dumps(raw, ensure_ascii=False), org, source, str(sid)))
+                        company_data = raw.get("hiringOrganization") or {}
+                        homepage = company_data.get("url")
+                        if isinstance(homepage, str):
+                            try:
+                                logos.origin(homepage.replace("http://", "https://", 1))
+                                db.upsert_company(con, "posting_homepage", source + "-" + sid, clean_company(org), homepage=homepage)
+                            except ValueError:
+                                pass
+                        con.commit()
+                        logos.run(con, limit=1, budget=15, names=[company])
                 self.resolved.add(logos.name_key(company))
             except Exception as exc:  # noqa: BLE001 - 공개 출처 실패는 요청 처리에 전파하지 않는다.
+                failed = True
                 print(f"[public-preview] {source}: {type(exc).__name__}", flush=True)
             with self.condition:
                 self.pending.pop(key, None)
                 self.checked[key] = time.monotonic()
+                if failed:
+                    self.failures.add(key)
+                else:
+                    self.failures.discard(key)
 
     def overlay(self, item):
         result = copy.deepcopy(item)
@@ -168,6 +184,8 @@ def public_get(url):
     for attempt in range(2):
         try:
             with httpx.Client(timeout=12, trust_env=False, follow_redirects=False) as client, client.stream("GET", url, headers={"Accept-Encoding": "identity", "Connection": "close"}) as response:
+                if response.status_code >= 500 and not attempt:
+                    continue
                 chunks, size = [], 0
                 for chunk in response.iter_bytes():
                     size += len(chunk)
