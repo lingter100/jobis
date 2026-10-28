@@ -42,6 +42,30 @@ def rule_category(con, p):
     return first or J.DEFAULT_CATEGORY, J.category_of(title, raw), first is not None
 
 
+def clue_counts(sentences):
+    """요건 문장마다 분야 규칙이 맞는 분야를 한 번씩 센다 (EXP-0042)."""
+    counts = Counter()
+    for sentence in sentences:
+        for name, pt in J.CATEGORY_PATTERNS:
+            if pt.search(sentence):
+                counts[name] += 1
+    return counts
+
+
+def analysis_adjust(r3, hit, sentences):
+    """R4a: R3가 기본값(단서 없음)일 때만 요건 단서 최다 분야. R4b: R3가 기본값·경영·사무·IT이고
+    다른 분야 단서가 2번 이상이며 R3 분야보다 많으면 바꾼다."""
+    counts = clue_counts(sentences)
+    top = counts.most_common(1)
+    r4a = top[0][0] if (not hit and top) else r3
+    r4b = r3
+    if (not hit or r3 in ("경영·사무", "IT·인터넷")) and top:
+        name, n = top[0]
+        if name != r3 and n >= 2 and n > counts.get(r3, 0):
+            r4b = name
+    return r4a, r4b
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample", type=Path)
@@ -75,6 +99,7 @@ def main():
     by_row = {p["rowId"]: (it, p) for it, p in pos}
     # R2: 규칙에 걸린 진행 중 직무 전체로 분야별 중심 벡터를 만든다(약한 정답)
     texts, cats, hit_rows = [], [], []
+    facts, _ = recommend.load_facts(con, list(labels))
     for it, p in pos:
         cat, _, hit = rule_category(con, p)
         if hit:
@@ -94,15 +119,18 @@ def main():
         else:
             sims = centers @ semantic.embed([f"{p['name']} {it['title']}"])[0]
             r2 = names[int(sims.argmax())] if sims.max() >= a.min_sim else J.DEFAULT_CATEGORY
-        rows.append({"rowId": rid, "gold": gold, "R0": r0[rid], "R1": r1, "R2": r2, "R3": r3,
+        f = facts.get(rid) or {}
+        r4a, r4b = analysis_adjust(r3, hit, f.get("requirements", []) + f.get("preferred", []))
+        rows.append({"rowId": rid, "gold": gold, "R0": r0[rid], "R1": r1, "R2": r2, "R3": r3, "R4a": r4a, "R4b": r4b,
+                     "analyzed": bool(f),
                      "r0_default": r0[rid] == "경영·사무" and is_default(p["name"])})
-    for system in ("R0", "R1", "R2", "R3"):
+    for system in ("R0", "R1", "R2", "R3", "R4a", "R4b"):
         ok = [r[system] == r["gold"] for r in rows]
         sub = [r[system] == r["gold"] for r in rows if r["r0_default"]]
         report[system] = {"accuracy": round(sum(ok) / len(ok), 3), "n": len(ok),
                           "accuracy_on_r0_default": round(sum(sub) / max(len(sub), 1), 3), "n_r0_default": len(sub),
                           "predicted_default_share": round(sum(r[system] == J.DEFAULT_CATEGORY for r in rows) / len(rows), 3)}
-    for system in ("R1", "R3"):
+    for system in ("R1", "R3", "R4b"):
         report[f"confusion_{system}_top"] = Counter(f"{r['gold']}→{r[system]}" for r in rows
                                                     if r["gold"] != r[system]).most_common(12)
         report[f"wrong_to_IT_{system}"] = sum(r[system] == "IT·인터넷" != r["gold"] for r in rows)
