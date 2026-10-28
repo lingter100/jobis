@@ -126,10 +126,11 @@ public class AdminAccountService {
    */
   @Transactional
   public boolean bootstrap(String rawEmail, String initialPassword) {
-    if (isBlank(rawEmail) || isBlank(initialPassword)) {
+    if (memberRepository.existsByRole(MemberRole.ADMIN)) {
       return false;
     }
-    if (memberRepository.existsByRole(MemberRole.ADMIN)) {
+    if (isBlank(rawEmail) || isBlank(initialPassword)) {
+      log.info("관리자가 없지만 첫 관리자 설정(ADMIN_BOOTSTRAP_*)이 비어 있어 만들지 않았습니다.");
       return false;
     }
     String email = normalizeEmail(rawEmail);
