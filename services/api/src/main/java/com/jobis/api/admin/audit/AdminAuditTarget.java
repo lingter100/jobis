@@ -5,5 +5,7 @@ public enum AdminAuditTarget {
   MEMBER,
   NOTICE,
   FAQ,
-  INQUIRY
+  INQUIRY,
+  COMMUNITY_POST,
+  COMMUNITY_COMMENT
 }

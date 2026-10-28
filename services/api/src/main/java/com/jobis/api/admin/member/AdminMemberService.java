@@ -10,6 +10,7 @@ import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.auth.repository.MemberRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.data.domain.PageRequest;
@@ -63,6 +64,15 @@ public class AdminMemberService {
 
   @Transactional
   public AdminMemberView suspend(Long adminId, Long memberId, String reason) {
+    return suspend(adminId, memberId, reason, Map.of());
+  }
+
+  /**
+   * @param extraDetail 감사 로그 변경 내용에 더할 값. 신고 처리에서 정지할 때 처리한 신고 수를 남긴다
+   */
+  @Transactional
+  public AdminMemberView suspend(
+      Long adminId, Long memberId, String reason, Map<String, Object> extraDetail) {
     Member member = find(memberId);
     if (member.isAdmin()) {
       throw new AdminException(
@@ -76,7 +86,14 @@ public class AdminMemberService {
     }
     String trimmed = reason.strip();
     member.suspend(trimmed, clock.instant());
-    record(adminId, AdminAuditAction.MEMBER_SUSPEND, member, "ACTIVE", "SUSPENDED", trimmed);
+    record(
+        adminId,
+        AdminAuditAction.MEMBER_SUSPEND,
+        member,
+        "ACTIVE",
+        "SUSPENDED",
+        trimmed,
+        extraDetail);
     return AdminMemberView.from(member);
   }
 
@@ -91,7 +108,14 @@ public class AdminMemberService {
     Instant now = clock.instant();
     member.unsuspend(now);
     String trimmed = reason == null || reason.isBlank() ? null : reason.strip();
-    record(adminId, AdminAuditAction.MEMBER_UNSUSPEND, member, "SUSPENDED", "ACTIVE", trimmed);
+    record(
+        adminId,
+        AdminAuditAction.MEMBER_UNSUSPEND,
+        member,
+        "SUSPENDED",
+        "ACTIVE",
+        trimmed,
+        Map.of());
     return AdminMemberView.from(member);
   }
 
@@ -101,15 +125,14 @@ public class AdminMemberService {
       Member member,
       String before,
       String after,
-      String reason) {
+      String reason,
+      Map<String, Object> extraDetail) {
+    Map<String, Object> detail = new LinkedHashMap<>();
+    detail.put("status", Map.of("before", before, "after", after));
+    detail.put("role", member.getRole().name());
+    detail.putAll(extraDetail);
     auditService.record(
-        adminId,
-        action,
-        AdminAuditTarget.MEMBER,
-        member.getId().toString(),
-        reason,
-        Map.of(
-            "status", Map.of("before", before, "after", after), "role", member.getRole().name()));
+        adminId, action, AdminAuditTarget.MEMBER, member.getId().toString(), reason, detail);
   }
 
   private Member find(Long memberId) {
