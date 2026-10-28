@@ -102,6 +102,43 @@ test("계정 API 오류 코드와 메시지를 보존한다", async () => {
   );
 });
 
+test("이메일 인증·비밀번호 변경·탈퇴는 CSRF 보호된 실제 API를 호출한다", async () => {
+  const calls = [];
+  const { accountApi } = load(apiSource, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/csrf")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token: "csrf-token", headerName: "X-XSRF-TOKEN" }),
+        };
+      }
+      return { ok: true, status: 204, json: async () => ({}) };
+    },
+  });
+  const signal = new AbortController().signal;
+
+  await accountApi.confirmEmailVerification("one-time-token", signal);
+  await accountApi.changePassword("old-password1!", "new-password2@", signal);
+  await accountApi.withdraw({ password: "new-password2@", confirmation: "회원 탈퇴" }, signal);
+
+  const writes = calls.filter((call) => !call.url.endsWith("/auth/csrf"));
+  assert.match(writes[0].url, /email-verification\/confirm$/);
+  assert.deepEqual(JSON.parse(writes[0].options.body), { token: "one-time-token" });
+  assert.match(writes[1].url, /account\/password$/);
+  assert.deepEqual(JSON.parse(writes[1].options.body), {
+    currentPassword: "old-password1!",
+    newPassword: "new-password2@",
+  });
+  assert.match(writes[2].url, /account\/withdrawal$/);
+  assert.deepEqual(JSON.parse(writes[2].options.body), {
+    password: "new-password2@",
+    confirmation: "회원 탈퇴",
+  });
+  for (const write of writes) assert.equal(write.options.headers["X-XSRF-TOKEN"], "csrf-token");
+});
+
 test("내 계정 화면은 실제 계정 상태와 후속 보안 경로를 사용한다", () => {
   const source = readFileSync(
     new URL("../../src/features/account/components/AccountSettings.tsx", import.meta.url),
@@ -114,21 +151,27 @@ test("내 계정 화면은 실제 계정 상태와 후속 보안 경로를 사�
   assert.match(source, /saveFeedback\?\.memberId === profile\.id/);
   assert.match(source, /profile\.id !== user\.id/);
   assert.match(source, /saveRequest\.current\.controller\.abort\(\)/);
+  assert.match(source, /accountApi\.requestEmailVerification/);
   assert.match(source, /ROUTES\.accountPassword/);
   assert.match(source, /ROUTES\.accountWithdrawal/);
   assert.doesNotMatch(source, /탈퇴 기능 준비 중/);
   assert.doesNotMatch(source, /이메일 가입/);
 });
 
-test("비밀번호와 탈퇴 진입 화면은 실제 처리가 아직 아님을 명시한다", () => {
+test("비밀번호와 탈퇴 화면은 실제 처리와 재인증 경계를 연결한다", () => {
   const password = readFileSync(
-    new URL("../../src/app/(site)/account/password/page.tsx", import.meta.url),
+    new URL("../../src/features/account/components/PasswordChangeForm.tsx", import.meta.url),
     "utf8",
   );
   const withdrawal = readFileSync(
-    new URL("../../src/app/(site)/account/withdrawal/page.tsx", import.meta.url),
+    new URL("../../src/features/account/components/WithdrawalForm.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(password, /실제 비밀번호 변경/);
-  assert.match(withdrawal, /실제 탈퇴 요청/);
+  assert.match(password, /accountApi\.changePassword/);
+  assert.match(password, /모든 로그인 세션/);
+  assert.match(withdrawal, /accountApi\.withdraw/);
+  assert.match(withdrawal, /GoogleSignInButton/);
+  assert.match(withdrawal, /커뮤니티 글·댓글과 신고 기록/);
+  assert.doesNotMatch(password, /다음 구현 단계/);
+  assert.doesNotMatch(withdrawal, /다음 구현 단계/);
 });

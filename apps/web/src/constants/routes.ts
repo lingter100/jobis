@@ -28,6 +28,7 @@ export const ROUTES = {
   account: "/account",
   accountPassword: "/account/password",
   accountWithdrawal: "/account/withdrawal",
+  accountVerifyEmail: "/account/verify-email",
   accountCareer: "/account/career",
   faq: "/faq",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */

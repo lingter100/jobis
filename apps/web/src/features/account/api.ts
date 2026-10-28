@@ -8,6 +8,12 @@ export type AccountProfile = {
   loginMethods: AccountLoginMethod[];
 };
 
+export type AccountWithdrawalPayload = {
+  password?: string;
+  googleCredential?: string;
+  confirmation: string;
+};
+
 type ApiErrorBody = {
   code?: string;
   message?: string;
@@ -49,6 +55,7 @@ async function request<T>(path: string, signal: AbortSignal, init?: RequestInit)
         body.code || "ACCOUNT_REQUEST_FAILED",
       );
     }
+    if (response.status === 202 || response.status === 204) return undefined as T;
     return (await response.json()) as T;
   } catch (error) {
     if (error instanceof TypeError) {
@@ -75,6 +82,37 @@ export const accountApi = {
       method: "PATCH",
       headers: await csrfHeaders(signal),
       body: JSON.stringify({ nickname }),
+    });
+  },
+
+  async requestEmailVerification(signal: AbortSignal) {
+    return request<void>("/api/v1/account/email-verification", signal, {
+      method: "POST",
+      headers: await csrfHeaders(signal),
+    });
+  },
+
+  async confirmEmailVerification(token: string, signal: AbortSignal) {
+    return request<void>("/api/v1/account/email-verification/confirm", signal, {
+      method: "POST",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  async changePassword(currentPassword: string, newPassword: string, signal: AbortSignal) {
+    return request<void>("/api/v1/account/password", signal, {
+      method: "POST",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
+  async withdraw(payload: AccountWithdrawalPayload, signal: AbortSignal) {
+    return request<void>("/api/v1/account/withdrawal", signal, {
+      method: "POST",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify(payload),
     });
   },
 };

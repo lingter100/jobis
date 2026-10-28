@@ -36,8 +36,20 @@ export function AccountSettings() {
     message: string;
   } | null>(null);
   const [savingMemberId, setSavingMemberId] = useState<number | null>(null);
+  const [verificationPendingMemberId, setVerificationPendingMemberId] = useState<number | null>(
+    null,
+  );
+  const [verificationFeedback, setVerificationFeedback] = useState<{
+    memberId: number;
+    type: "error" | "success";
+    message: string;
+  } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const saveRequest = useRef<{ memberId: number; controller: AbortController } | null>(null);
+  const verificationRequest = useRef<{
+    memberId: number;
+    controller: AbortController;
+  } | null>(null);
   const userId = user?.id ?? null;
 
   useEffect(() => {
@@ -46,6 +58,10 @@ export function AccountSettings() {
       if (saveRequest.current?.memberId === memberId) {
         saveRequest.current.controller.abort();
         saveRequest.current = null;
+      }
+      if (verificationRequest.current?.memberId === memberId) {
+        verificationRequest.current.controller.abort();
+        verificationRequest.current = null;
       }
     };
   }, [userId]);
@@ -110,6 +126,36 @@ export function AccountSettings() {
     }
   }
 
+  async function requestEmailVerification() {
+    if (!profile || verificationPendingMemberId === profile.id) return;
+    const memberId = profile.id;
+    const controller = new AbortController();
+    verificationRequest.current = { memberId, controller };
+    setVerificationPendingMemberId(memberId);
+    setVerificationFeedback(null);
+    try {
+      await accountApi.requestEmailVerification(controller.signal);
+      setVerificationFeedback({
+        memberId,
+        type: "success",
+        message: "인증 메일을 보냈습니다. 메일의 링크는 30분 동안 한 번만 사용할 수 있습니다.",
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setVerificationFeedback({
+          memberId,
+          type: "error",
+          message: accountErrorMessage(error),
+        });
+      }
+    } finally {
+      if (verificationRequest.current?.controller === controller) {
+        verificationRequest.current = null;
+      }
+      setVerificationPendingMemberId((current) => (current === memberId ? null : current));
+    }
+  }
+
   if (status === "loading") {
     return <AccountLoading />;
   }
@@ -160,6 +206,9 @@ export function AccountSettings() {
   const hasLocalPassword = profile.loginMethods.includes("LOCAL");
   const nicknameChanged = nickname.trim() !== profile.nickname;
   const saving = savingMemberId === profile.id;
+  const verificationPending = verificationPendingMemberId === profile.id;
+  const currentVerificationFeedback =
+    verificationFeedback?.memberId === profile.id ? verificationFeedback : null;
   const saveError =
     saveFeedback?.memberId === profile.id && saveFeedback.type === "error"
       ? saveFeedback.message
@@ -189,10 +238,29 @@ export function AccountSettings() {
             </span>
           </div>
           {!profile.emailVerified && (
-            <p className="mt-2 text-sm text-[#777]">
-              자체 가입 이메일 인증은 아직 제공하지 않습니다. 이메일 인증 기능에서 이어서
-              연결합니다.
-            </p>
+            <div className="mt-3">
+              <p className="text-sm text-[#777]">
+                현재 이메일로 일회용 인증 링크를 보내 소유 여부를 확인합니다.
+              </p>
+              <button
+                type="button"
+                disabled={verificationPending}
+                onClick={requestEmailVerification}
+                className="mt-3 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {verificationPending ? "발송 중..." : "인증 메일 보내기"}
+              </button>
+              {currentVerificationFeedback && (
+                <p
+                  role={currentVerificationFeedback.type === "error" ? "alert" : "status"}
+                  className={`mt-2 text-sm ${
+                    currentVerificationFeedback.type === "error" ? "text-red-700" : "text-primary"
+                  }`}
+                >
+                  {currentVerificationFeedback.message}
+                </p>
+              )}
+            </div>
           )}
         </div>
 
@@ -260,7 +328,7 @@ export function AccountSettings() {
               <h3 className="font-semibold text-[#333]">비밀번호</h3>
               <p className="mt-1 text-sm text-[#777]">
                 {hasLocalPassword
-                  ? "비밀번호 변경에 필요한 확인 절차와 준비 사항을 안내합니다."
+                  ? "현재 비밀번호를 확인하고 모든 로그인 세션을 종료한 뒤 변경합니다."
                   : "Google 전용 계정에는 변경할 자체 비밀번호가 없습니다."}
               </p>
             </div>
@@ -270,7 +338,7 @@ export function AccountSettings() {
               href={ROUTES.accountPassword}
               className="mt-4 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary"
             >
-              비밀번호 변경 안내
+              비밀번호 변경
             </Link>
           ) : (
             <span className="mt-4 inline-flex h-10 items-center text-sm text-[#999]">
@@ -298,7 +366,7 @@ export function AccountSettings() {
           href={ROUTES.accountWithdrawal}
           className="mt-5 inline-flex h-10 items-center justify-center rounded-md border border-[#e5484d] px-4 text-sm font-semibold text-[#c4373b]"
         >
-          회원 탈퇴 안내
+          회원 탈퇴
         </Link>
       </section>
     </div>
