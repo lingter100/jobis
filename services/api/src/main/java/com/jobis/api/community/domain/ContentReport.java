@@ -87,4 +87,16 @@ public class ContentReport {
   public ReportStatus getStatus() {
     return status;
   }
+
+  public Long getHandledBy() {
+    return handledBy;
+  }
+
+  public Instant getHandledAt() {
+    return handledAt;
+  }
+
+  public Instant getCreatedAt() {
+    return createdAt;
+  }
 }

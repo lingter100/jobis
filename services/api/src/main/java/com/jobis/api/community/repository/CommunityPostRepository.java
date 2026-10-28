@@ -64,6 +64,13 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
   @Query("update CommunityPost p set p.commentCount = p.commentCount + 1 where p.id = :id")
   int incrementCommentCount(@Param("id") Long id);
 
+  /** 관리자가 댓글을 숨기면 댓글 수에서 뺀다 (WF-ADM-13). */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      "update CommunityPost p set p.commentCount = p.commentCount - 1"
+          + " where p.id = :id and p.commentCount > 0")
+  int decrementCommentCount(@Param("id") Long id);
+
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query("update CommunityPost p set p.likeCount = p.likeCount + :delta where p.id = :id")
   int addLikeCount(@Param("id") Long id, @Param("delta") int delta);

@@ -32,6 +32,16 @@ export function MobileMenuSheet() {
           {status === "authenticated" && user ? (
             <>
               <AccountSummary member={user} onNavigate={() => setOpen(false)} />
+              {user.role === "ADMIN" && (
+                <SheetClose asChild>
+                  <Link
+                    href={ROUTES.admin}
+                    className="mt-4 block text-sm font-semibold text-primary underline underline-offset-4"
+                  >
+                    관리자 화면
+                  </Link>
+                </SheetClose>
+              )}
               <button
                 type="button"
                 disabled={loggingOut}
