@@ -1,11 +1,11 @@
 #!/bin/bash
-# EXP-0045: 학습용 정답 200 → 500건 확대와 8B 학습. 나머지 설정은 EXP-0033 G1과 같다.
+# EXP-0047: 학습용 정답 200 → 500건 확대와 8B 학습. 나머지 설정은 EXP-0033 G1과 같다.
 # A) 기존 정답 200건으로 8B G1-200 (바로 시작)
 # B) 정답 500건(gold_tg_500.jsonl이 올라오면)으로 4B·8B G1-500을 나란히 학습
-# 사용: cd ~/jobis-gpu && setsid nohup bash exp0045_gold_scale.sh > logs/exp0045.log 2>&1 &
+# 사용: cd ~/jobis-gpu && setsid nohup bash exp0047_gold_scale.sh > logs/exp0047.log 2>&1 &
 set -uo pipefail
 cd ~/jobis-gpu
-exec 9> logs/exp0045.lock
+exec 9> logs/exp0047.lock
 flock -n 9 || { echo "이미 실행 중"; exit 1; }
 source envs/vllm/bin/activate
 source gpu_wait.sh
@@ -14,7 +14,7 @@ export HF_HUB_OFFLINE=1
 V1=data/training/posting_extract/v1
 G=$V1/gold_tg
 S="--extract-module extract_v35"
-log() { echo "[exp0045] $(date +%F' '%T) $*"; }
+log() { echo "[exp0047] $(date +%F' '%T) $*"; }
 
 gen() {
   local out=$1 model=$2; shift 2
