@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { CircleCheck, CircleX, Info, X } from "lucide-react";
+import { CircleCheck, CircleX, Info } from "lucide-react";
 
 import {
   Dialog,
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { AttachmentPicker } from "@/features/support/components/AttachmentPicker";
 import {
   INQUIRY_ATTACHMENT,
   INQUIRY_TYPES,
@@ -86,30 +87,9 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<InquiryReceipt | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const email = emailOverride ?? user?.email ?? "";
 
   const canSubmit = Boolean(type && content.trim() && email.trim() && agreed && !pending);
-
-  const addFiles = (selected: File[]) => {
-    setError("");
-    const next = [...files, ...selected];
-    if (next.length > INQUIRY_ATTACHMENT.maxCount) {
-      setError(`첨부는 ${INQUIRY_ATTACHMENT.maxCount}개까지 올릴 수 있어요.`);
-      return;
-    }
-    const invalid = selected.find((file) => !INQUIRY_ATTACHMENT.accept.includes(file.type));
-    if (invalid) {
-      setError(`${invalid.name}: PNG·JPEG·GIF·WebP 이미지만 올릴 수 있어요.`);
-      return;
-    }
-    const large = selected.find((file) => file.size > INQUIRY_ATTACHMENT.maxBytes);
-    if (large) {
-      setError(`${large.name}: 각 파일은 5MB 이하여야 해요.`);
-      return;
-    }
-    setFiles(next);
-  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -259,54 +239,18 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
       </Field>
 
       <div className="mb-6">
-        <p className="mb-2.5 flex items-center gap-2">
-          <span className="font-medium text-[#333]">파일첨부</span>
-          <span className="text-sm text-[#777]">
-            {files.length}/{INQUIRY_ATTACHMENT.maxCount}개
-          </span>
-        </p>
-        <label
-          className={cn(
-            "flex h-10 w-full cursor-pointer items-center justify-center rounded border border-primary/40 bg-accent text-sm font-medium text-primary hover:bg-primary/10",
-            files.length >= INQUIRY_ATTACHMENT.maxCount && "pointer-events-none opacity-50",
-          )}
-        >
-          파일 업로드
-          <input
-            ref={fileInput}
-            type="file"
-            accept={INQUIRY_ATTACHMENT.accept.join(",")}
-            multiple
-            className="sr-only"
-            disabled={files.length >= INQUIRY_ATTACHMENT.maxCount}
-            onChange={(event) => {
-              addFiles(Array.from(event.target.files ?? []));
-              // 같은 파일을 지웠다가 다시 고를 수 있게 비운다.
-              if (fileInput.current) fileInput.current.value = "";
-            }}
-          />
-        </label>
-        {files.length > 0 && (
-          <ul className="mt-3 space-y-1.5">
-            {files.map((file, index) => (
-              <li
-                key={`${file.name}-${index}`}
-                className="flex items-center justify-between rounded bg-[#fafafa] px-3 py-2 text-sm text-[#333]"
-              >
-                <span className="truncate">{file.name}</span>
-                <button
-                  type="button"
-                  aria-label={`${file.name} 빼기`}
-                  onClick={() => setFiles(files.filter((_, current) => current !== index))}
-                >
-                  <X aria-hidden className="size-4 text-[#999]" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="mb-2.5 font-medium text-[#333]">파일첨부</p>
+        <AttachmentPicker
+          files={files}
+          onChange={(next) => {
+            setError("");
+            setFiles(next);
+          }}
+          onError={setError}
+          disabled={pending}
+        />
         <p className="mt-3 text-sm text-[#777]">
-          · PNG·JPEG·GIF·WebP 이미지만 {INQUIRY_ATTACHMENT.maxCount}개까지, 각 5MB 이하로 첨부할 수
+          · PNG·JPEG·GIF·WebP 이미지만 {INQUIRY_ATTACHMENT.maxCount}개까지, 각 2MB 이하로 첨부할 수
           있어요.
         </p>
       </div>

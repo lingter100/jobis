@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { AttachmentPicker } from "@/features/support/components/AttachmentPicker";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 import {
   INQUIRY_STATUS_LABEL,
@@ -14,6 +15,7 @@ import {
   inquiryApi,
   inquiryErrorMessage,
   type InquiryAttachmentMeta,
+  type InquiryAuthorType,
   type InquiryStatus,
   type MyInquiryDetail,
   type MyInquiryPage,
@@ -124,7 +126,16 @@ function InquiryList() {
                   )}
                 />
               </button>
-              {openId === item.id && <InquiryDetail id={item.id} />}
+              {openId === item.id && (
+                <InquiryDetail
+                  id={item.id}
+                  onStatusChange={(status) =>
+                    setItems((current) =>
+                      current.map((entry) => (entry.id === item.id ? { ...entry, status } : entry)),
+                    )
+                  }
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -148,7 +159,14 @@ function InquiryList() {
   );
 }
 
-function InquiryDetail({ id }: { id: number }) {
+/** 첫 질문과 그 뒤 대화를 시간순으로 보여주고, 종료 전이면 추가 질문을 받는다 (ADR-0061). */
+function InquiryDetail({
+  id,
+  onStatusChange,
+}: {
+  id: number;
+  onStatusChange: (status: InquiryStatus) => void;
+}) {
   const [detail, setDetail] = useState<MyInquiryDetail | null>(null);
   const [error, setError] = useState("");
 
@@ -163,6 +181,12 @@ function InquiryDetail({ id }: { id: number }) {
     };
   }, [id]);
 
+  const reload = async () => {
+    const result = await inquiryApi.detail(id);
+    setDetail(result);
+    onStatusChange(result.status);
+  };
+
   if (error) {
     return (
       <p role="alert" className="px-2 pb-5 text-sm text-red-700">
@@ -173,12 +197,14 @@ function InquiryDetail({ id }: { id: number }) {
   if (!detail) return <p className="px-2 pb-5 text-sm text-[#777]">불러오는 중...</p>;
 
   return (
-    <div className="space-y-4 px-2 pb-6">
-      <div className="rounded-lg bg-[#fafafa] px-4 py-3">
-        <p className="text-xs text-[#888]">문의 내용</p>
-        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#333]">
-          {detail.content}
-        </p>
+    <div className="space-y-3 px-2 pb-6">
+      <Bubble
+        authorType="USER"
+        body={detail.content}
+        createdAt={detail.createdAt}
+        inquiryId={detail.id}
+        attachments={detail.attachments}
+      >
         {detail.postingUrl && (
           <a
             href={detail.postingUrl}
@@ -189,25 +215,139 @@ function InquiryDetail({ id }: { id: number }) {
             신고한 공고 보기
           </a>
         )}
-        {detail.attachments.length > 0 && (
+      </Bubble>
+      {detail.messages.map((message) => (
+        <Bubble
+          key={message.id}
+          authorType={message.authorType}
+          body={message.body}
+          createdAt={message.createdAt}
+          inquiryId={detail.id}
+          attachments={message.attachments}
+        />
+      ))}
+      {detail.messages.length === 0 && (
+        <p className="text-sm text-[#777]">아직 답변이 없어요. 확인하는 대로 답변을 남길게요.</p>
+      )}
+
+      {detail.status === "CLOSED" ? (
+        <p className="rounded-lg bg-[#f5f5f5] px-4 py-3 text-sm text-[#555]">
+          종료된 문의예요{detail.closedAt && ` (${formatDateTime(detail.closedAt)})`}. 더 궁금한
+          점은 새 문의로 보내 주세요. 종료 30일 뒤 문의 내용이 삭제돼요.
+        </p>
+      ) : (
+        <FollowUpForm inquiryId={detail.id} onSent={reload} />
+      )}
+    </div>
+  );
+}
+
+function Bubble({
+  authorType,
+  body,
+  createdAt,
+  inquiryId,
+  attachments,
+  children,
+}: {
+  authorType: InquiryAuthorType;
+  body: string;
+  createdAt: string;
+  inquiryId: number;
+  attachments: InquiryAttachmentMeta[];
+  children?: React.ReactNode;
+}) {
+  const admin = authorType === "ADMIN";
+  return (
+    <div className={cn("flex", admin && "justify-end")}>
+      <div
+        className={cn(
+          "max-w-[85%] rounded-lg px-4 py-3",
+          admin ? "border border-primary/30 bg-primary/5" : "bg-[#fafafa]",
+        )}
+      >
+        <p className="text-xs text-[#888]">
+          {admin ? "잡이스 답변" : "내 질문"} · {formatDateTime(createdAt)}
+        </p>
+        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#333]">{body}</p>
+        {children}
+        {attachments.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2">
-            {detail.attachments.map((attachment) => (
+            {attachments.map((attachment) => (
               <li key={attachment.id}>
-                <AttachmentImage inquiryId={detail.id} attachment={attachment} />
+                <AttachmentImage inquiryId={inquiryId} attachment={attachment} />
               </li>
             ))}
           </ul>
         )}
       </div>
-      <div className="rounded-lg border border-[#e5e5e5] px-4 py-3">
-        <p className="text-xs text-[#888]">
-          답변{detail.answeredAt && ` · ${formatDateTime(detail.answeredAt)}`}
-        </p>
-        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#333]">
-          {detail.answer ?? "아직 답변이 없어요. 확인하는 대로 답변을 남길게요."}
-        </p>
-      </div>
     </div>
+  );
+}
+
+/** 추가 질문 입력란. 열 때 만든 요청 ID를 실패해도 유지해 다시 보내도 한 번만 저장된다. */
+function FollowUpForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => Promise<void> }) {
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [body, setBody] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!body.trim() || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await inquiryApi.followUp(inquiryId, { clientRequestId: requestId, body }, files);
+      setBody("");
+      setFiles([]);
+      setRequestId(crypto.randomUUID());
+      await onSent();
+    } catch (caught) {
+      setError(inquiryErrorMessage(caught));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-2 border-t border-[#eee] pt-4">
+      <label htmlFor={`follow-up-${inquiryId}`} className="text-sm font-medium text-[#333]">
+        추가 질문
+      </label>
+      <textarea
+        id={`follow-up-${inquiryId}`}
+        value={body}
+        maxLength={5000}
+        onChange={(event) => setBody(event.target.value)}
+        placeholder="답변을 보고 더 궁금한 점을 적어 주세요."
+        className="h-24 w-full resize-none rounded border border-[#ddd] px-3 py-2 text-sm text-[#222] focus:border-navy focus:outline-none"
+      />
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <AttachmentPicker
+          compact
+          files={files}
+          onChange={(next) => {
+            setError("");
+            setFiles(next);
+          }}
+          onError={setError}
+          disabled={pending}
+        />
+        <Button type="submit" disabled={pending || !body.trim()}>
+          {pending ? "보내는 중..." : "보내기"}
+        </Button>
+      </div>
+      <p className="text-xs text-[#888]">
+        이미지는 글마다 3개, 각 2MB까지, 문의 하나에 모두 10개까지 올릴 수 있어요.
+      </p>
+      {error && (
+        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
 

@@ -22,10 +22,12 @@ export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
   CLOSED: "종료",
 };
 
-/** 첨부 규칙 (WF-SUP-02). 서버도 같은 규칙을 파일 시그니처로 다시 검사한다. */
+/** 첨부 규칙 (WF-SUP-02, ADR-0061). 글마다 적용하며 서버도 파일 시그니처로 다시 검사한다. */
 export const INQUIRY_ATTACHMENT = {
   maxCount: 3,
-  maxBytes: 5 * 1024 * 1024,
+  maxBytes: 2 * 1024 * 1024,
+  /** 문의 하나(첫 질문 + 대화)의 전체 첨부 수 */
+  maxPerInquiry: 10,
   accept: ["image/png", "image/jpeg", "image/gif", "image/webp"],
 };
 
@@ -69,13 +71,32 @@ export type InquiryAttachmentMeta = {
   sizeBytes: number;
 };
 
+export type InquiryAuthorType = "USER" | "ADMIN";
+
+/** 첫 질문 뒤의 대화 글 (사용자 추가 질문·관리자 답변) */
+export type InquiryMessage = {
+  id: number;
+  authorType: InquiryAuthorType;
+  body: string;
+  createdAt: string;
+  attachments: InquiryAttachmentMeta[];
+};
+
 export type MyInquiryDetail = MyInquirySummary & {
+  /** 첫 질문과 그 첨부 */
   content: string;
+  attachments: InquiryAttachmentMeta[];
   replyEmail: string;
   postingId: string | null;
   postingUrl: string | null;
-  answer: string | null;
-  attachments: InquiryAttachmentMeta[];
+  closedAt: string | null;
+  /** 첫 질문 뒤 대화, 시간순 */
+  messages: InquiryMessage[];
+};
+
+export type InquiryMessagePayload = {
+  clientRequestId: string;
+  body: string;
 };
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080").replace(
@@ -117,22 +138,38 @@ async function send(path: string, init: RequestInit = {}) {
   return response;
 }
 
+/** JSON 부분과 이미지 파일 부분을 함께 보낸다. 상태를 바꾸는 요청이라 CSRF 토큰을 먼저 받는다. */
+async function sendMultipart(path: string, jsonPart: string, payload: unknown, files: File[]) {
+  const csrf = (await (await send("/auth/csrf")).json()) as {
+    token: string;
+    headerName: string;
+  };
+  const form = new FormData();
+  form.append(jsonPart, new Blob([JSON.stringify(payload)], { type: "application/json" }));
+  files.forEach((file) => form.append("attachments", file, file.name));
+  return send(path, {
+    method: "POST",
+    headers: { [csrf.headerName]: csrf.token },
+    body: form,
+  });
+}
+
 export const inquiryApi = {
   /** 문의 내용은 JSON 부분, 첨부는 파일 부분으로 보낸다. 같은 요청 ID로 다시 보내도 한 건만 접수된다. */
   async submit(payload: InquiryPayload, files: File[]) {
-    const csrf = (await (await send("/auth/csrf")).json()) as {
-      token: string;
-      headerName: string;
-    };
-    const form = new FormData();
-    form.append("inquiry", new Blob([JSON.stringify(payload)], { type: "application/json" }));
-    files.forEach((file) => form.append("attachments", file, file.name));
-    const response = await send("/inquiries", {
-      method: "POST",
-      headers: { [csrf.headerName]: csrf.token },
-      body: form,
-    });
+    const response = await sendMultipart("/inquiries", "inquiry", payload, files);
     return (await response.json()) as InquiryReceipt;
+  },
+
+  /** 본인 문의에 이어서 묻는다. 같은 요청 ID로 다시 보내도 한 번만 저장된다. */
+  async followUp(inquiryId: number, payload: InquiryMessagePayload, files: File[]) {
+    const response = await sendMultipart(
+      `/inquiries/${inquiryId}/messages`,
+      "message",
+      payload,
+      files,
+    );
+    return (await response.json()) as InquiryMessage;
   },
 
   mine: async (page: number) =>
