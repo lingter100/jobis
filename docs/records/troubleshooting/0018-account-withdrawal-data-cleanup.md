@@ -1,9 +1,9 @@
-# TS-0015: 회원 탈퇴 데이터 정리와 파일 삭제 복구
+# TS-0018: 회원 탈퇴 데이터 정리와 파일 삭제 복구
 
 - **상태:** 완료
 - **날짜:** 2026-10-28
 - **영역:** api
-- **관련:** 커밋 `b0f73c1`, [ADR-0067](../../adr/0067-account-security-and-withdrawal.md)
+- **관련:** 커밋 `b0f73c1`, [ADR-0069](../../adr/0069-account-security-and-withdrawal.md)
 
 ## 증상
 
@@ -22,7 +22,7 @@ FullyQualifiedErrorId : CommandNotFoundException
 
 - Windows PowerShell, Java 21.0.12.1, Spring Boot 4.1.1
 - H2 2.4.240 격리 통합 테스트
-- MySQL 목표: 8.0.16+, Flyway V13
+- MySQL 목표: 8.0.16+, Flyway V14
 - 관련 스키마: `app_member`, `member_*`, 개인 자료·커뮤니티 테이블, `attachment_file`
 
 ## 원인 추적
@@ -52,7 +52,7 @@ FullyQualifiedErrorId : CommandNotFoundException
 - 자체 비밀번호 계정 탈퇴가 세션·자격증명·즐겨찾기·첨부 메타데이터를 삭제하고 회원을 비식별화하는 통합 테스트를 추가했다.
 - Google 전용 계정은 현재 연결과 동일한 `sub`의 새 ID 토큰만 허용하는 통합 테스트를 추가했다.
 - 파일 삭제 대기열이 완료 상태까지 전이하는지 확인한다.
-- 새 개인 소유 테이블이나 파일 저장소를 추가할 때 탈퇴 삭제 목록과 회귀 테스트를 함께 갱신하도록 ADR-0067과 인증 문서에 기록했다.
+- 새 개인 소유 테이블이나 파일 저장소를 추가할 때 탈퇴 삭제 목록과 회귀 테스트를 함께 갱신하도록 ADR-0069와 인증 문서에 기록했다.
 
 ## 배운 점
 

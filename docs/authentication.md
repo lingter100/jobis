@@ -1,7 +1,7 @@
 # 회원가입·로그인·계정 보안 구현
 
 - 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28
-- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0067](adr/0067-account-security-and-withdrawal.md)
+- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0069](adr/0069-account-security-and-withdrawal.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
 
@@ -61,7 +61,7 @@ npm.cmd run dev
 | 영역 | 주요 파일 |
 | --- | --- |
 | API 보안·인증 | `services/api/src/main/java/com/jobis/api/auth/` |
-| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V13__create_account_security.sql` |
+| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V14__create_account_security.sql` |
 | API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AccountIntegrationTest.java`, `AuthIntegrationTest.java` |
 | 웹 계정 화면 | `apps/web/src/features/account/`, `apps/web/src/app/(site)/account/` |
 
@@ -69,7 +69,7 @@ npm.cmd run dev
 
 - H2 통합 테스트로 자체 가입·로그인·세션·잠금·Google 가입·연결과 이메일 일회 인증, 비밀번호 변경 후 전 세션 폐기, 자체·Google 전용 계정 탈퇴를 확인한다.
 - 웹 개인 기능 테스트로 API 경로·CSRF 헤더·비밀번호 폼·탈퇴 재인증·이메일 확인 화면을 확인한다.
-- 현재 개발 PC에는 Docker/MySQL 실행 명령이 없어 Flyway V13의 실제 MySQL 적용은 아직 검증하지 않았다.
+- 현재 개발 PC에는 Docker/MySQL 실행 명령이 없어 Flyway V14의 실제 MySQL 적용은 아직 검증하지 않았다.
 - 실제 SMTP 계정과 외부 수신함을 사용한 전송·도착 검증은 서버 환경 설정 후 별도로 수행해야 한다.
 
 ## 보완이 필요한 점
@@ -79,6 +79,6 @@ npm.cmd run dev
 3. 약관·개인정보처리방침의 실제 문구·버전·법적 보존 기간을 확정한다.
 4. 전체 기기 세션 조회·개별 로그아웃과 만료 세션 정리 작업을 구현한다.
 5. 실행기 사이트 세션과 향후 추가되는 개인 소유 테이블을 탈퇴 삭제 계약에 연결한다.
-6. 실제 MySQL에서 V13 적용·롤백/백업·잠금 영향을 검증한다.
+6. 실제 MySQL에서 V14 적용·롤백/백업·잠금 영향을 검증한다.
 7. 운영 도메인의 CORS, 쿠키 Domain/SameSite/Secure, TLS 종료 설정을 검증한다.
 8. Google 연결 해제·교체와 Google 전용 회원의 비밀번호 추가 정책을 구현한다.
