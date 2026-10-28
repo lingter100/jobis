@@ -8,7 +8,7 @@ import { PostingHtml } from "@/features/job-posting/components/PostingHtml";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 
 const CONTENT_MESSAGE = {
-  pending: "아직 수집된 공고 원문이 없습니다.",
+  pending: "아직 공고 원문이 준비되지 않았습니다.",
   empty: "공고 원문을 찾지 못했습니다.",
   blocked: "이 사이트는 원문 수집을 허용하지 않습니다.",
   error: "공고 원문을 불러오지 못했습니다.",
@@ -143,14 +143,33 @@ function PositionText({
   if (position?.content) return <PostingHtml html={position.content} className={className} />;
   // 상태가 없으면 원문이 담긴 공고를 받지 못한 것이다 (목록 데이터만 있음)
   const status = loading ? "pending" : (position?.contentStatus ?? "error");
+  const refreshState = position?.contentDelivery?.refreshState;
+  const preparing = ["queued", "running", "deferred"].includes(refreshState ?? "");
   const link = position?.applyUrl || applyUrl;
   return (
-    <div className="flex h-[160px] flex-col items-center justify-center gap-3 rounded-md bg-ivory text-sm text-[#777]">
-      <p>
+    <div className="flex min-h-[160px] flex-col items-center justify-center gap-3 rounded-md bg-ivory px-4 py-6 text-center text-sm text-[#777]">
+      <p role="status" aria-live="polite">
         {loading
           ? "공고 원문을 불러오는 중입니다…"
-          : CONTENT_MESSAGE[status === "ok" ? "pending" : status]}
+          : preparing
+            ? "상세 요강 원문을 준비하고 있습니다."
+            : CONTENT_MESSAGE[status === "ok" ? "pending" : status]}
       </p>
+      {!loading && preparing && (
+        <p className="max-w-md text-xs leading-5">
+          잠시 동안 자동으로 다시 확인합니다. 시간이 오래 걸리면 다시 확인하거나 채용 사이트에서
+          확인해 주세요.
+        </p>
+      )}
+      {!loading && (preparing || status === "pending" || status === "error") && (
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="text-xs font-medium text-primary underline underline-offset-4"
+        >
+          원문 다시 확인
+        </button>
+      )}
       {link && !loading && (
         <a
           href={link}

@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+
+function compile(name) {
+  return ts.transpileModule(
+    readFileSync(new URL(`../../src/features/job-posting/${name}.ts`, import.meta.url), "utf8"),
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    },
+  ).outputText;
+}
+const refresh = {};
+vm.runInNewContext(compile("content-refresh"), { exports: refresh });
+const posting = (state, content) => ({
+  positions: [{ content, contentDelivery: { refreshState: state } }],
+});
+
+function harness(responses) {
+  const timers = new Map();
+  const updates = [];
+  let cleanup;
+  let calls = 0;
+  let nextId = 0;
+  const api = {};
+  vm.runInNewContext(compile("api"), {
+    exports: api,
+    AbortController,
+    process: { env: {} },
+    setTimeout: (fn, delay) => {
+      const id = ++nextId;
+      timers.set(id, { fn, delay });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+    fetch: async () => {
+      const result = responses[Math.min(calls++, responses.length - 1)];
+      if (result instanceof Error) throw result;
+      return { ok: true, json: async () => result };
+    },
+    require: (name) => {
+      if (name === "./content-refresh") return refresh;
+      assert.equal(name, "react");
+      return {
+        useState: (initial) => [initial, (value) => updates.push(value)],
+        useEffect: (effect) => {
+          cleanup = effect();
+        },
+      };
+    },
+  });
+  api.useJobPosting("example");
+  return {
+    updates,
+    timers,
+    calls: () => calls,
+    cleanup: () => cleanup(),
+    advance: async () => {
+      await setImmediate();
+      const timer = [...timers.entries()][0];
+      if (timer) {
+        timers.delete(timer[0]);
+        timer[1].fn();
+      }
+      await setImmediate();
+    },
+  };
+}
+
+test("준비 중인 원문이 도착하면 재조회를 멈추고 본문을 표시한다", async () => {
+  const h = harness([posting("queued"), posting("not_needed", "<p>모집 내용</p>")]);
+  await h.advance();
+  assert.equal(h.calls(), 2);
+  assert.equal(h.updates.at(-1).value.data.positions[0].content, "<p>모집 내용</p>");
+  assert.equal(h.timers.size, 0);
+});
+
+test("계속 준비 중이어도 자동 재조회는 세 번으로 제한한다", async () => {
+  const h = harness([posting("running")]);
+  for (let i = 0; i < 6; i++) await h.advance();
+  assert.equal(h.calls(), 4);
+  assert.equal(h.timers.size, 0);
+});
+
+test("재조회 실패 시 이미 표시한 공고를 오류 화면으로 바꾸지 않는다", async () => {
+  const h = harness([posting("deferred"), new Error("network")]);
+  await h.advance();
+  assert.equal(h.updates.at(-1).value.status, "ready");
+  assert.equal(h.updates.length, 1);
+});
+
+test("상세 화면을 떠나면 예약된 재조회를 취소한다", async () => {
+  const h = harness([posting("queued")]);
+  await setImmediate();
+  h.cleanup();
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.calls(), 1);
+});
+
+test("갱신할 원문이 없는 공고는 반복 조회하지 않는다", () => {
+  for (const state of ["not_needed", undefined])
+    assert.equal(refresh.needsContentRefresh(posting(state)), false);
+});
