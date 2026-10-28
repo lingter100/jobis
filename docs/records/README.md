@@ -27,6 +27,7 @@
 | [TS-0017](troubleshooting/0017-next-worker-cache-recovery.md) | 제한 실행 후 남은 Next 빌드 캐시의 작업자 연결 실패 | web | 완료 (복구 확인) |
 | [TS-0018](troubleshooting/0018-public-preview-cache-update.md) | 로컬 공고 미리보기 재실행 시 갱신 누락 | ai | 완료 (로컬) |
 | [TS-0019](troubleshooting/0019-posting-source-identity.md) | 중복 병합 공고의 대표 출처와 직무 ID 불일치 | ai | 완료 (로컬) |
+| [TS-0020](troubleshooting/0020-benow-logo-initial-display.md) | 비나우 로고 초기 표시 자료 누락 | web | 해결 |
 
 ## 실험
 
