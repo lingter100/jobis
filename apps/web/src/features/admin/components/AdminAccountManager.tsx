@@ -20,7 +20,7 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { formatDateTime } from "@/lib/date";
 
 /**
- * SC-39 관리자 계정 관리 (ADR-0071). 발급하면 초기 비밀번호를 한 번만 보여 준다. 권한 회수는 이용 중지로 하고,
+ * SC-39 관리자 계정 관리 (ADR-0072). 발급하면 초기 비밀번호를 한 번만 보여 준다. 권한 회수는 이용 중지로 하고,
  * 다시 쓰게 할 때는 회원 정지 해제 API를 쓴다. 본인 계정은 중지할 수 없다.
  */
 export function AdminAccountManager() {

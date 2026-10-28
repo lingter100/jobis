@@ -17,7 +17,7 @@ type AttachmentPickerProps = {
 };
 
 /**
- * 문의·추가 질문 공통 이미지 첨부 (ADR-0072). 형식·개수·크기를 먼저 확인하고, 서버가 파일 시그니처로 다시 검사한다.
+ * 문의·추가 질문 공통 이미지 첨부 (ADR-0073). 형식·개수·크기를 먼저 확인하고, 서버가 파일 시그니처로 다시 검사한다.
  */
 export function AttachmentPicker({
   files,

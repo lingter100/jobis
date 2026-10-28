@@ -22,7 +22,7 @@ export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
   CLOSED: "종료",
 };
 
-/** 첨부 규칙 (WF-SUP-02, ADR-0072). 글마다 적용하며 서버도 파일 시그니처로 다시 검사한다. */
+/** 첨부 규칙 (WF-SUP-02, ADR-0073). 글마다 적용하며 서버도 파일 시그니처로 다시 검사한다. */
 export const INQUIRY_ATTACHMENT = {
   maxCount: 3,
   maxBytes: 2 * 1024 * 1024,

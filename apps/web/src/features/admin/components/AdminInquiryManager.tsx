@@ -50,7 +50,7 @@ function StatusBadge({ status }: { status: InquiryStatus }) {
   );
 }
 
-/** SC-30 문의 관리. 대화에 답변을 이어 쓰고 접수·처리 중·종료를 관리한다 (ADR-0072). */
+/** SC-30 문의 관리. 대화에 답변을 이어 쓰고 접수·처리 중·종료를 관리한다 (ADR-0073). */
 export function AdminInquiryManager() {
   const [status, setStatus] = useState<InquiryStatus | null>(null);
   const [type, setType] = useState<InquiryType | null>(null);

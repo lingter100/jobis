@@ -33,7 +33,7 @@ export const ROUTES = {
   notices: "/notices",
   /** 공지 상세. 정적 export라 id를 쿼리로 넘긴다. */
   noticeView: (noticeId: number) => `/notices/view/?id=${noticeId}`,
-  /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0071) */
+  /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0072) */
   admin: "/admin",
   adminLogin: "/admin/login",
   adminPassword: "/admin/password",
