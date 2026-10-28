@@ -68,3 +68,4 @@
 | [EXP-0037](experiments/0037-recommendation-rerank-distill.md) | LLM 재순위의 CPU 리랭커 증류 | ai | 완료 |
 | [EXP-0038](experiments/0038-recommendation-rerank-cpu.md) | 증류 리랭커 CPU 경량화 | ai | 완료 |
 | [EXP-0039](experiments/0039-company-logo-collection.md) | 공식 홈페이지 기업 로고 자동 확보 검증 | ai | 완료 (로컬) |
+| [EXP-0040](experiments/0040-new-posting-logo-refresh.md) | 신규 공고 기업 로고 자동 보완 검증 | ai | 완료 (로컬) |
