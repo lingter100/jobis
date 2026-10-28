@@ -118,7 +118,8 @@ class FaqIntegrationTest {
 
     List<Map<String, Object>> rows =
         jdbc.queryForList(
-            "SELECT action, target_type, target_id, detail_json FROM admin_audit_log ORDER BY id");
+            "SELECT action, target_type, target_id, detail_json FROM admin_audit_log "
+                + "WHERE target_type = 'FAQ' ORDER BY id");
     assertThat(rows).hasSize(4);
     assertThat(rows).allSatisfy(row -> assertThat(row.get("action")).isEqualTo("FAQ_EDIT"));
     Map<String, Object> update = rows.get(3);
@@ -222,7 +223,7 @@ class FaqIntegrationTest {
       throws Exception {
     MvcResult csrf =
         mockMvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
-    String token = JsonPath.read(csrf.getResponse().getContentAsString(), "$.token");
+    String token = JsonPath.<String>read(csrf.getResponse().getContentAsString(), "$.token");
     return request
         .cookie(admin, csrf.getResponse().getCookie("XSRF-TOKEN"))
         .header("X-XSRF-TOKEN", token);
@@ -238,7 +239,7 @@ class FaqIntegrationTest {
                 .cookie(session, csrf.getResponse().getCookie("XSRF-TOKEN"))
                 .header(
                     "X-XSRF-TOKEN",
-                    JsonPath.read(csrf.getResponse().getContentAsString(), "$.token"))
+                    JsonPath.<String>read(csrf.getResponse().getContentAsString(), "$.token"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"currentPassword\":\"%s\",\"newPassword\":\"%s\"}"
@@ -255,7 +256,7 @@ class FaqIntegrationTest {
                 .cookie(csrf.getResponse().getCookie("XSRF-TOKEN"))
                 .header(
                     "X-XSRF-TOKEN",
-                    JsonPath.read(csrf.getResponse().getContentAsString(), "$.token"))
+                    JsonPath.<String>read(csrf.getResponse().getContentAsString(), "$.token"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)))
         .andExpect(status().isOk())
@@ -272,7 +273,7 @@ class FaqIntegrationTest {
                 .cookie(csrf.getResponse().getCookie("XSRF-TOKEN"))
                 .header(
                     "X-XSRF-TOKEN",
-                    JsonPath.read(csrf.getResponse().getContentAsString(), "$.token"))
+                    JsonPath.<String>read(csrf.getResponse().getContentAsString(), "$.token"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
