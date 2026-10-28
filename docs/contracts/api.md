@@ -200,10 +200,42 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 - `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다.
 - 본인은 `400 SELF_SUSPEND_NOT_ALLOWED`, 관리자 계정이 아니거나 없으면 `404 ADMIN_ACCOUNT_NOT_FOUND`, 이미 중지된 계정은 `409 ADMIN_ACCOUNT_NOT_ACTIVE`다.
 - 감사 로그 `ROLE_REVOKE`(사유, 상태 변경 전후).
+- 다시 쓰게 하려면 [회원 관리](#회원-관리)의 `POST /admin/members/{memberId}/unsuspend`를 쓴다.
 
 ### 첫 관리자
 
 API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BOOTSTRAP_INITIAL_PASSWORD`가 모두 있을 때만 관리자 계정 1개를 만든다. 같은 이메일의 일반 회원이 있거나 초기 비밀번호가 비밀번호 규칙에 맞지 않으면 만들지 않고 로그만 남긴다. 닉네임은 이메일 `@` 앞부분이다. 감사 로그 `ADMIN_BOOTSTRAP`의 수행자는 생성된 계정 자신이다. 첫 로그인 비밀번호 변경 규칙도 같다.
+
+### 회원 관리
+
+WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 주지 않는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
+| `GET /admin/members/{memberId}` | 회원 한 명. 신고 관리에서 넘어올 때 쓴다. 관리자 계정도 조회된다 |
+| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다 |
+| `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 회원(이용 중지된 관리자 계정 포함)을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다 |
+
+항목 형식:
+
+```json
+{
+  "id": 12,
+  "email": "user@example.com",
+  "nickname": "잡이스",
+  "role": "USER",
+  "status": "SUSPENDED",
+  "createdAt": "2026-10-01T03:00:00Z",
+  "suspendedAt": "2026-10-28T05:00:00Z",
+  "suspendReason": "광고 도배"
+}
+```
+
+- 정지 `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다. 해제 `reason`은 500자 이하다.
+- 정지된 회원의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+- 관리자 계정 정지는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 이미 정지·탈퇴한 회원 정지는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
+- 감사 로그 `MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
 
 ## 공지사항 API
 
