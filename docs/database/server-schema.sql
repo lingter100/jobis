@@ -27,6 +27,7 @@ CREATE TABLE app_member (
   suspend_reason    VARCHAR(500) NULL     COMMENT '정지 사유. 정지·해제의 수행자는 감사 로그에 남긴다',
   terms_agreed_at   DATETIME     NOT NULL COMMENT '이용약관 동의 시각 (UTC). 가입 시 필수 동의',
   privacy_agreed_at DATETIME     NOT NULL COMMENT '개인정보 수집·이용 동의 시각 (UTC). 가입 시 필수 동의',
+  email_verified_at DATETIME(6)  NULL     COMMENT '현재 로그인 이메일 소유 확인 시각 (UTC). 자체 메일 확인 또는 같은 Google 검증 이메일',
   created_at        DATETIME     NOT NULL COMMENT '가입 시각 (UTC)',
   updated_at        DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 탈퇴 즉시 접근·실행권을 차단하고 중앙 개인 자료 삭제와 runner의 사이트 세션 즉시 삭제를 진행한다 (WF-ACC-03)',
@@ -87,6 +88,35 @@ CREATE TABLE member_session (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 웹 로그인 세션. 쿠키 원문은 DB에 저장하지 않는다.
 채용 사이트 로그인 세션과는 별개이며, 채용 사이트 세션은 자동 지원 실행기(runner)의 암호화 세션 보관소에만 둔다 (site_session은 메타데이터만).';
+
+CREATE TABLE member_email_verification (
+  id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이메일 인증 요청 ID',
+  member_id       BIGINT       NOT NULL COMMENT '회원 ID',
+  email_snapshot  VARCHAR(255) NOT NULL COMMENT '요청 당시 정규화 이메일',
+  token_hash      CHAR(64)     NOT NULL COMMENT '256비트 일회 토큰의 SHA-256 해시',
+  expires_at      DATETIME(6)  NOT NULL COMMENT '만료 시각 (UTC)',
+  consumed_at     DATETIME(6)  NULL     COMMENT '확인·재발송·발송 실패로 사용 종료된 시각',
+  created_at      DATETIME(6)  NOT NULL COMMENT '요청 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_email_verification_token (token_hash),
+  KEY idx_email_verification_member (member_id, created_at),
+  CONSTRAINT fk_email_verification_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='자체 이메일 소유 확인용 일회 토큰. 원문 토큰은 저장하지 않는다';
+
+CREATE TABLE account_file_deletion (
+  id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '삭제 작업 ID',
+  member_id     BIGINT       NOT NULL COMMENT '탈퇴 회원 ID. 비식별 회원 행과 FK로 묶지 않는다',
+  storage_key   VARCHAR(512) NOT NULL COMMENT '비공개 저장소 상대 암호문 키',
+  attempts      INT          NOT NULL DEFAULT 0 COMMENT '삭제 시도 횟수',
+  created_at    DATETIME(6)  NOT NULL COMMENT '대기열 생성 시각 (UTC)',
+  completed_at  DATETIME(6)  NULL     COMMENT '암호문 삭제 완료 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_account_file_deletion_key (storage_key),
+  KEY idx_account_file_deletion_pending (completed_at, created_at),
+  KEY idx_account_file_deletion_member (member_id, completed_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='탈퇴 후 암호화 파일 삭제 실패를 재시도하는 대기열';
 
 
 -- =====================================================================
