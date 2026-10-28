@@ -20,6 +20,7 @@ erDiagram
         VARCHAR suspend_reason
         DATETIME terms_agreed_at
         DATETIME privacy_agreed_at
+        DATETIME email_verified_at
         DATETIME deleted_at "탈퇴"
     }
     app_member ||--o| member_credential : "비밀번호 자격증명"
@@ -50,6 +51,22 @@ erDiagram
         DATETIME last_seen_at
         DATETIME revoked_at "NULL=유효"
     }
+    app_member ||--o{ member_email_verification : "이메일 인증 요청"
+    member_email_verification {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR email_snapshot
+        CHAR token_hash UK "원문 저장 안 함"
+        DATETIME expires_at
+        DATETIME consumed_at
+    }
+    account_file_deletion {
+        BIGINT id PK
+        BIGINT member_id "탈퇴 회원 식별"
+        VARCHAR storage_key UK
+        INT attempts
+        DATETIME completed_at
+    }
 ```
 
 - 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
@@ -58,6 +75,8 @@ erDiagram
 - 전화번호·광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
+- 자체 이메일 인증 토큰도 원문 대신 SHA-256 해시만 저장하고 만료·일회 사용·재발송 제한을 적용한다.
+- 탈퇴 시 회원은 비식별 tombstone으로 남기고 인증·개인 자료를 삭제한다. 암호화 파일 삭제 실패는 `account_file_deletion`에서 재시도한다.
 
 ## ① 기업·공고
 
