@@ -9,6 +9,8 @@
 
 웹의 `/auth`에서 이메일·비밀번호와 Google OIDC 회원가입·로그인을 제공한다. 최상위 `AuthProvider`가 페이지 진입 시 현재 세션을 조회하고 PC 헤더와 모바일 메뉴를 실제 로그인 상태에 맞춰 전환한다. 자체 회원가입은 계정과 BCrypt 자격증명을 만들고, Google 회원가입은 ID 토큰 검증·필수 동의 후 외부 식별자를 만든다. 두 방식 모두 같은 Jobis 세션을 발급한다. 로그아웃은 현재 세션을 DB에서 폐기하고 쿠키를 만료시킨다.
 
+`/account`는 인증된 회원 ID로 계정 API를 조회해 이메일·닉네임·이메일 인증 근거·로그인 방식을 표시하고 닉네임 변경만 저장한다. 클라이언트가 보낸 회원 ID는 사용하지 않는다. 자체 비밀번호 자격증명과 Google 외부 식별자의 실제 존재 여부로 로그인 방식을 계산하며, 검증된 Google 이메일이 Jobis 로그인 이메일과 같은 경우에만 현재 이메일을 인증된 것으로 표시한다. 자체 이메일 인증·비밀번호 변경·탈퇴 처리는 각각의 후속 기능으로 남기고 진입 화면에서 완료된 기능처럼 표시하지 않는다.
+
 API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성했다. 웹은 Next.js 정적 export를 유지하며 Server Actions나 Route Handler 없이 브라우저에서 `services/api`를 호출한다.
 
 ```mermaid

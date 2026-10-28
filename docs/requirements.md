@@ -189,7 +189,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-12 | [기업정보](../apps/web/src/app/(site)/companies/page.tsx) /companies | 기업 검색, 지원·인기 기업, 기업 카드 | WF-COMP | 모의 기업 검색, 상세·통계 미연결 |
 | SC-13 | [기업추천](../apps/web/src/app/(site)/recommend-company/page.tsx) /recommend-company | 전공·학교 입력, 기업·직무 결과 | WF-REC | 입력 후 고정 예시 결과 표시 |
 | SC-16 | [커뮤니티](../apps/web/src/app/(site)/community/page.tsx) /community, /community/write, /community/view?id=, /community/member?id=, /community/blocks | 글 목록·정렬·인기글, 글쓰기·투표 생성, 글 상세·댓글·좋아요·투표 참여, 사용자별 작성 글, 차단 목록, 페르소나 진입 | WF-CMT | 모의 목록 정렬. 커뮤니티 API·화면 구현 중(2026-10-23) |
-| SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account | 가입 정보, 닉네임, 수신 동의, 탈퇴 | WF-ACC | 실제 인증 회원 표시. 정보 변경·수신 동의 저장·탈퇴 미연결 |
+| SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account, /account/password, /account/withdrawal | 가입 정보, 닉네임 변경, 이메일 인증 상태, 로그인 방식, 비밀번호 변경·탈퇴 진입 | WF-ACC | 실제 인증 회원 조회·닉네임 저장·로그인 방식 표시 연결. 자체 이메일 인증·비밀번호 변경·수신 동의 저장·탈퇴 처리는 미연결이며 전용 진입 화면에서 후속임을 안내 |
 | SC-18 | [이력·관심기업 관리](../apps/web/src/app/(site)/account/career/page.tsx) /account/career | 학력·경력·직무·관심 기업 입력 | WF-ACC | 입력 동작, 영구 저장 미연결 |
 | SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq | 카테고리, 질문·답변, 문의 진입 | WF-SUP | 정적 내용·필터·펼치기 동작 |
 | SC-20 | [준비 중](../apps/web/src/app/(site)/coming-soon/page.tsx) /coming-soon | 미제공 기능 안내 | WF-COM, WF-REF | 안내 표시 |
@@ -219,7 +219,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 홈 검색·직무 탭 | [추천 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 일반 목록으로 이동, [직무 탭](../apps/web/src/features/home/components/JobCategorySection.tsx)은 선택 표시만 변경 | 검색어·필터를 결과에 반영. WF-HOME-02·05 |
 | 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)에 23:59 고정 문구 | 원문 일정과 시간 정밀도 사용. WF-JOB-04 |
 | 즐겨찾기 | [중앙 즐겨찾기](../apps/web/src/features/favorites/FavoritesProvider.tsx)와 프로필 `/favorites` 진입 구현 | 로그인 계정별 저장·복원, 실패·계정 전환 검증은 [EXP-0028](records/experiments/0028-favorites-notifications-verification.md). WF-JOB-06, WF-CAL-05 |
-| 회원가입·로그인 | 자체 이메일·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 표시까지 연결 | 이메일 확인·비밀번호 재설정·Google 연결 해제·탈퇴·전체 세션 관리·운영 속도 제한 보완. WF-ACC, WF-APP-03 |
+| 회원가입·로그인 | 자체 이메일·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 조회·닉네임 변경·로그인 방식 표시까지 연결 | 자체 이메일 확인·비밀번호 변경/재설정·Google 연결 해제·탈퇴·전체 세션 관리·운영 속도 제한 보완. WF-ACC, WF-APP-03 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)는 공고의 공개 문항과 브라우저 localStorage 초안을 사용. 미확인 문항은 직접 입력, AI 버튼은 미연결 | 작성 전 실제 지원 문항 탐색·중앙 저장·저장 이력 자동 선택·AI 초안·이유를 포함한 첨삭 연결. WF-CL·JOB-05 |
 | 경험 직접 입력·저장 | `/cover-letters/new/`에서 제목·본문·선택 정보를 입력하고 인증된 API로 MySQL에 등록·조회·수정·소프트 삭제. 기존 자소서 편집기는 `/cover-letters/write/`로 이동 | 경험의 자소서 선택·연결, 파일 추출, 휴지통 복원·영구 삭제는 후속 연결. WF-DATA-02·03·06·07 전체 완료와 구분 |
 | 저장 문서 재열기 | [목록](../apps/web/src/features/cover-letter/components/CoverLetterBoard.tsx)에서 문서 ID 대신 공고·직무를 전달 | 동일 저장 문서를 불러오도록 연결. WF-CL-08 |

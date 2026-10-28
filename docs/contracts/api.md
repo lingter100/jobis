@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 계정 조회·닉네임 변경과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -122,6 +122,41 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 ### `POST /auth/logout`
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
+
+## 내 계정 API
+
+### `GET /account`
+
+유효한 Jobis 세션이 필요하다. 이메일·닉네임과 현재 계정에 실제로 존재하는 로그인 수단을 반환한다.
+
+```json
+{
+  "id": 1,
+  "email": "user@example.com",
+  "nickname": "잡이스사용자",
+  "emailVerified": false,
+  "loginMethods": ["LOCAL", "GOOGLE"]
+}
+```
+
+- `LOCAL`은 비밀번호 자격증명이 있을 때, `GOOGLE`은 Google `sub` 연결이 있을 때만 포함한다.
+- `emailVerified`는 검증된 Google 연결 이메일과 Jobis 로그인 이메일이 같은 경우에만 `true`다. 자체 가입 이메일의 소유 확인은 아직 구현하지 않았으므로 `false`다.
+- Google 연결 이메일이 다르더라도 계정 연결이나 Jobis 로그인 이메일을 자동 변경하지 않는다.
+
+### `PATCH /account`
+
+유효한 세션과 CSRF 토큰이 필요하다. 이번 계약에서 변경할 수 있는 값은 닉네임뿐이다.
+
+```json
+{
+  "nickname": "새닉네임"
+}
+```
+
+- 닉네임은 앞뒤 공백을 제거한 2~30자이며 대소문자 구분 없이 중복될 수 없다.
+- 성공은 `GET /account`와 같은 최신 계정 응답이다.
+- 중복은 `409 NICKNAME_ALREADY_EXISTS`, 길이 오류는 `400 INVALID_NICKNAME`이다.
+- 이메일 변경, 자체 이메일 인증, 비밀번호 변경, 탈퇴 처리는 이 API의 범위가 아니다.
 
 ## 커뮤니티 API
 
