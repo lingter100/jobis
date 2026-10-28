@@ -26,7 +26,7 @@ node apps/desktop/web-preview/smoke.mjs
 - Electron 전용 세션 안에서 개발 웹 출처의 정적 요청만 패키지로 처리하고, `/api/`와 외부 요청은 정상 TLS로 전송한다. 파일 경로 이탈·렌더러 Node 접근·임의 프로토콜을 차단한다.
 - 기존 브라우저/PC 연결 앱의 로그인은 복사하지 않는다. 로컬 앱 데이터는 별도 사용자 폴더에 보관한다.
 - 외부 링크는 기본 브라우저에서 열린다. Google OAuth는 별도 데스크톱 인증 설계와 실제 검증이 필요하다. 일반 로그인 화면과 인증 API 연동 여부는 별도로 기록한다.
-- 자동 입력·최종 제출·PC 연결 실행기 통합·Jenkins 자동 패키징·코드 서명·자동 업데이트는 포함하지 않는다.
+- 자동 입력·최종 제출·PC 연결 실행기 통합·코드 서명·사용자 PC 자동 설치는 포함하지 않는다. 223부터 Jenkins의 develop 빌드·게시를 연결한다.
 - 220부터 격리된 preload가 `window.jobisDesktop = { isDesktop: true, version }`를 읽기 전용으로 제공한다. 221부터 `/auto-apply/`는 앱 버전을 서버와 비교하고 일반 브라우저에는 다운로드 버튼을 표시한다. 이 값은 인증·인가·자동화 준비 여부의 근거가 아니다.
 - portable 시험 앱이므로 설치 없이 실행하며, 서명되지 않은 파일에 Windows 경고가 나타날 수 있다.
 - `Alt`로 메뉴를 표시하고 `Ctrl+R`로 새로고침한다. 창을 닫으면 앱을 종료한다.
@@ -56,3 +56,9 @@ node apps/desktop/web-preview/smoke.mjs
 - 다운로드 버튼은 기본 브라우저로 검증된 URL을 연다. 내려받은 파일을 사용자가 실행하며 현재 파일을 자동 교체하거나 종료하지 않는다. 220 이하 앱에는 이 확인 화면이 없으므로 221 버전을 한 번 직접 내려받아야 한다.
 - `node --test apps/desktop/web-preview/desktop-release.test.mjs`, `node apps/desktop/web-preview/version-smoke.mjs`로 비교/응답 경계와 실제 패키지의 모의 응답 회귀를 검사한다. 서버 게시 후 `smoke.mjs`로 실제 최신 상태를 검사한다. [EXP-0049](../../../docs/records/experiments/0049-desktop-version.md).
 - `node apps/desktop/web-preview/version-download-smoke.mjs --live`는 배포 웹에 구버전 표식만 모의하고 실제 서버의 JSON·다운로드 버튼·전체 파일 SHA256을 확인한다. 220 앱 자체에 새 코드가 들어 있다는 의미는 아니다.
+
+## MR 병합 자동 배포 (S15P31B103-223)
+
+develop의 새 SHA마다 CI가 다음 preview 번호를 예약하고 Windows exe·앱 내장 버전·파일 속성·latest JSON에 반영한다. 같은 SHA 재실행은 같은 파일을 재사용한다. 웹 배포가 확인된 뒤에만 최신 파일을 게시하며 운영/master는 대상이 아니다. [서버 준비·실패 복구·검증 절차](../../../docs/cicd/desktop-preview.md)를 따른다.
+
+로컬 `node build.mjs`는 수동 시험용이며 기본 버전을 공개 게시하지 않는다. CI 빌드는 같은 SHA의 dev 정적 이미지를 사용하고, 버전 문자열은 컴파일 시 고정한다. `googleClientConfigured: null`은 dev 웹 이미지의 설정을 재사용했다는 의미이며 실제 Google 로그인 검증을 뜻하지 않는다.
