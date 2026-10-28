@@ -30,6 +30,7 @@
 | [TS-0020](troubleshooting/0020-benow-logo-initial-display.md) | 비나우 로고 초기 표시 자료 누락 | web | 해결 |
 | [TS-0021](troubleshooting/0021-employer-brand-logo-source.md) | 공식 로고 출처 누락과 포트폴리오 이미지 오인 방지 | ai | 해결·일부 보류 |
 | [TS-0022](troubleshooting/0022-original-recruitment-apply-link.md) | 중간 수집 사이트 지원 주소의 원문 연결 보완 | ai | 로컬 해결 |
+| [TS-0023](troubleshooting/0023-reviewed-employer-application-links.md) | 기업 접수 주소 검토 반영과 마감 공고 구분 | ai | 로컬 반영 |
 
 ## 실험
 
