@@ -402,3 +402,12 @@ def test_structured_employment_terms_are_not_lost():
 
 def test_alio_web_retains_new_and_experienced_values():
     assert jp.employment_types("alio_web", '{"recrutSeNm":"신입+경력"}', "직원 채용", {"recrutSeNm": "신입+경력"}) == ["신입", "경력"]
+
+
+def test_demoday_prefers_verified_original_application_url():
+    raw={'originalApplyUrl':'https://www.wanted.co.kr/wd/394832'}
+    posting=jp.to_job_posting(_row(source='demoday',url='https://demoday.co.kr/recruits/39864',raw=raw))
+    assert posting['applyUrl']==raw['originalApplyUrl']
+    assert posting['positions'][0]['applyUrl']==raw['originalApplyUrl']
+    raw['originalApplyUrl']='https://www.wanted.co.kr.evil.test/wd/1'
+    assert jp.to_job_posting(_row(source='demoday',raw=raw))['applyUrl']=='https://example.com/1'

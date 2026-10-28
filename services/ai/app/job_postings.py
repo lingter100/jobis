@@ -198,6 +198,8 @@ def to_job_posting(row):
     """postings 표 한 줄 → JobPosting(dict). 날짜가 전혀 없으면 None."""
     row_id, source, source_id, title, org, url, provider, posted, due, raw_text, first_seen, _ = row
     raw = _raw(raw_text)
+    from collector.posting_metadata import original_apply_url
+    url = original_apply_url(source,raw) or url
     start = _date(posted)
     if start and start.year < PLACEHOLDER_YEAR:
         start = None

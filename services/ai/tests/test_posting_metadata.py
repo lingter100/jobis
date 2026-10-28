@@ -212,3 +212,16 @@ def test_public_get_retries_temporary_server_error_once(monkeypatch):
     monkeypatch.setattr(public_preview.httpx,'Client',lambda **kwargs:original(transport=httpx.MockTransport(respond),**kwargs))
     assert public_preview.public_get('https://example.com/api/v1/job-postings')[0]==200
     assert len(calls)==2
+
+
+def test_demoday_original_apply_link_is_exact_and_unambiguous():
+    data={'@type':'JobPosting','hiringOrganization':{'name':'Company'}}
+    body='<script type="application/ld+json">'+json.dumps(data)+'</script>'
+    result=posting_metadata.demoday_fields(body+'<a href="https://www.wanted.co.kr/wd/394832?client_id=tracking">원티드에서 지원하기</a>','Company')
+    assert result['originalApplyUrl']=='https://www.wanted.co.kr/wd/394832'
+    assert posting_metadata.original_apply_url('demoday',result).endswith('/394832')
+    for link in ['https://www.wanted.co.kr.evil.test/wd/1','http://www.wanted.co.kr/wd/1','https://www.wanted.co.kr/wd/1#fragment']:
+        assert 'originalApplyUrl' not in posting_metadata.demoday_fields(body+f'<a href="{link}">지원하기</a>','Company')
+    ambiguous=body+'<a href="https://www.wanted.co.kr/wd/1">지원</a><a href="https://www.wanted.co.kr/wd/2">지원</a>'
+    assert 'originalApplyUrl' not in posting_metadata.demoday_fields(ambiguous,'Company')
+    assert posting_metadata.original_apply_url('work24',result) is None

@@ -449,7 +449,7 @@ def enrich_employers(con, limit=20, budget=60, clock=time.time, names=None):
     columns = {r[1] for r in con.execute("PRAGMA table_info(postings)")}
     if not {"source_id", "url", "last_seen", "raw", "org"}.issubset(columns):
         return stats
-    rows = con.execute("SELECT source,source_id,org,url,raw FROM postings WHERE source LIKE 'alio%' OR source='rallit' ORDER BY last_seen DESC").fetchall()
+    rows = con.execute("SELECT source,source_id,org,url,raw FROM postings WHERE source LIKE 'alio%' OR source IN ('rallit','demoday') ORDER BY last_seen DESC").fetchall()
     known = posting_logos(con)
     attempted = set()
     started = clock()
@@ -473,16 +473,29 @@ def enrich_employers(con, limit=20, budget=60, clock=time.time, names=None):
         except ValueError:
             existing = {}
         has_types = source == "rallit" or (isinstance(existing, dict) and "hireTypeNmLst" in existing and "recrutSeNm" in existing)
-        if (key in known and has_types) or key in attempted or started - retries.get(key, 0) < 3600:
+        retry_key = f"demoday:{sid}" if source=='demoday' else key
+        ready = bool(existing.get('originalApplyUrl')) if source=='demoday' else key in known and has_types
+        if ready or retry_key in attempted or started - retries.get(retry_key, 0) < 3600:
             continue
         if len(attempted) >= limit or clock() - started >= budget:
             break
-        attempted.add(key)
+        attempted.add(retry_key)
         # 사용자 URL을 받지 않고 수집한 출처 ID로 공식 공고 주소를 다시 구성한다.
         if not str(sid).isdigit():
             continue
         stats["attempted"] += 1
         try:
+            if source == "demoday":
+                from .posting_metadata import read
+                details = read(source,sid,org)
+                if not details.get('originalApplyUrl'):
+                    raise ValueError('원문 지원 링크 미확인')
+                data = dict(existing)
+                data['originalApplyUrl'] = details['originalApplyUrl']
+                con.execute("UPDATE postings SET raw=? WHERE source=? AND source_id=?",(json.dumps(data,ensure_ascii=False),source,str(sid)))
+                con.commit()
+                stats['stored'] += 1
+                continue
             if source == "rallit":
                 from .posting_metadata import read
                 details = read(source, sid, org)
@@ -514,7 +527,7 @@ def enrich_employers(con, limit=20, budget=60, clock=time.time, names=None):
         except (ValueError, OSError, http.client.HTTPException, httpx.HTTPError, net.Disallowed):
             # 원문·접속 정보는 로그에 남기지 않고 홈페이지/기존 자산 대체 경로를 유지한다.
             stats["failed"] += 1
-            retries[key] = started
+            retries[retry_key] = started
     temp = retry_file.with_suffix(".tmp")
     temp.write_text(json.dumps({k: v for k, v in retries.items() if started - v < 3600}), encoding="utf-8")
     temp.replace(retry_file)

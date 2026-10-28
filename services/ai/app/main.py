@@ -185,8 +185,8 @@ def job_posting_metadata(ids: Annotated[str, Query(max_length=3600)]):
             if key not in values:
                 continue
             posting = values[key]
-            patch = {k: posting[k] for k in ("id", "employmentTypes", "logoUrl") if k in posting}
-            patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType") if k in p} for p in posting["positions"]]
+            patch = {k: posting[k] for k in ("id", "employmentTypes", "logoUrl", "applyUrl") if k in posting}
+            patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType", "applyUrl") if k in p} for p in posting["positions"]]
             items.append(patch)
     if _logo_worker is not None:
         _logo_worker.request([values[key]["companyName"] for key in keys if key in values and not values[key].get("logoUrl")])

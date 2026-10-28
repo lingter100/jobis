@@ -39,6 +39,10 @@ def demoday_fields(text, expected):
                 continue
             company = data.get("hiringOrganization")
             if isinstance(company, dict) and matches(company.get("name"), expected):
+                data = dict(data)
+                links = {match.group(1) for a in soup.select('a[href]') if '지원' in a.get_text() and (match := re.fullmatch(r'https://www\.wanted\.co\.kr/wd/([0-9]+)(?:\?[^#]*)?',a['href']))}
+                if len(links)==1:
+                    data['originalApplyUrl'] = 'https://www.wanted.co.kr/wd/'+next(iter(links))
                 return data
     raise ValueError("원문 기업명 일치 공고 없음")
 
@@ -75,3 +79,9 @@ def read(source, source_id, expected):
     except (ValueError, OSError, net.Disallowed):
         pass
     return result
+
+
+def original_apply_url(source, raw):
+    """원문 지원 버튼에서 확인한 원티드 공고 주소만 허용한다."""
+    url = raw.get('originalApplyUrl') if source=='demoday' and isinstance(raw,dict) else None
+    return url if isinstance(url,str) and re.fullmatch(r'https://www\.wanted\.co\.kr/wd/[0-9]+',url) else None

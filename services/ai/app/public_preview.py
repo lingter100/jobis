@@ -147,9 +147,12 @@ class Preview:
                 row = con.execute("SELECT org,raw FROM postings WHERE source=? AND source_id=?", match.groups()[:2]).fetchone() if match else None
                 if row and posting_metadata.matches(row[0], item["companyName"]):
                     raw = json.loads(row[1])
+                    position["applyUrl"] = posting_metadata.original_apply_url(match[1],raw) or position.get("applyUrl", "")
                     position["employmentTypes"] = employment_types(match[1], row[1], position["name"], raw)
                     position["employmentType"] = _position_type(position["employmentTypes"])
                 types.extend(position.get("employmentTypes", []))
+            if result.get("positions"):
+                result["applyUrl"] = result["positions"][0].get("applyUrl",result.get("applyUrl",""))
             if types:
                 result["employmentTypes"] = [kind for kind in EMPLOYMENT_ORDER if kind in types]
             logos.attach(con, [result])
@@ -163,8 +166,8 @@ class Preview:
             self.request(item)
         for item in items:
             value = self.overlay(item)
-            patch = {key: value[key] for key in ("id", "employmentTypes", "logoUrl") if key in value}
-            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType") if key in p} for p in value["positions"]]
+            patch = {key: value[key] for key in ("id", "employmentTypes", "logoUrl", "applyUrl") if key in value}
+            patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType", "applyUrl") if key in p} for p in value["positions"]]
             result.append(patch)
         for item in items:
             self.request(item, extra=True)
