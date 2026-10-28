@@ -14,7 +14,7 @@ type CompanyLogoProps = {
 /** 기존 기업정보의 로고를 재사용하고 미보유·로드 실패 시 기업명으로 대체한다. */
 export function CompanyLogo({ companyName, logoUrl, className }: CompanyLogoProps) {
   const remote =
-    logoUrl && /^\/api\/v1\/company-logos\/[0-9a-f]{64}\.png$/.test(logoUrl)
+    logoUrl && /^\/api\/v1\/company-logos\/[0-9a-f]{64}\.(?:png|svg)$/.test(logoUrl)
       ? `${AI_API_URL}${logoUrl}`
       : undefined;
   const fallback = companyLogoSource(companyName);

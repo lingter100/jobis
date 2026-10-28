@@ -45,7 +45,7 @@ export function JobPostingListItem({
           <CompanyLogo
             companyName={posting.companyName}
             logoUrl={posting.logoUrl}
-            className="h-11 w-14 text-base md:size-11"
+            className="h-11 w-14 text-base md:h-12 md:w-[68px]"
           />
         </div>
 
