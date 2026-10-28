@@ -4,6 +4,8 @@
 
 새 기록: `sh scripts/new-record.sh troubleshooting|experiment "제목" kebab-slug`
 
+작업 일지: [`worklog/`](worklog/README.md)에 날짜별로 남긴다. `sh scripts/worklog.sh <작성자> "<내용>"`
+
 ## 트러블슈팅
 
 | 번호 | 제목 | 영역 | 상태 |
