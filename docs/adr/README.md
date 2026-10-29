@@ -86,3 +86,4 @@
 | [0074](0074-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
 | [0075](0075-workflow-data-sufficiency.md) | 다중 기업 수집 자료의 충분성 판정과 분할 기준 | 제안 |
 | [0076](0076-outcome-pilot-model-selection.md) | 과제별 다중 모델 비교와 LoRA 파일럿 | 승인 (4B/8B 비교, 최종 모델 미정) |
+| [0077](0077-autonomous-browser-data.md) | 자율 수집용 공개 조작 자료와 로컬 폼 선택 | 승인 |
