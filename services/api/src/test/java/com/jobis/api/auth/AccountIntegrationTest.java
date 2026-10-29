@@ -332,6 +332,57 @@ class AccountIntegrationTest {
   }
 
   @Test
+  void passwordChangeRejectsInvalidCurrentPassword() throws Exception {
+    Cookie session = signupLocal("password-wrong@example.com", "현재비밀번호오류");
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/password")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"wrong-password1!","newPassword":"new-password2@"}
+                    """))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+  }
+
+  @Test
+  void passwordChangeRejectsWeakNewPassword() throws Exception {
+    Cookie session = signupLocal("password-weak@example.com", "약한비밀번호오류");
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/password")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"safe-password1!","newPassword":"weakpassword"}
+                    """))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
+  }
+
+  @Test
+  void passwordChangeRejectsCurrentPasswordReuse() throws Exception {
+    Cookie session = signupLocal("password-same@example.com", "동일비밀번호오류");
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/password")
+                .cookie(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"currentPassword":"safe-password1!","newPassword":"safe-password1!"}
+                    """))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("PASSWORD_UNCHANGED"));
+  }
+
+  @Test
   void localWithdrawalRequiresPasswordAndPseudonymizesAccount() throws Exception {
     Cookie session = signupLocal("withdraw@example.com", "탈퇴대상");
     Long memberId = memberRepository.findByEmailIgnoreCase("withdraw@example.com").orElseThrow().getId();
