@@ -10,6 +10,7 @@ import {
   accountErrorMessage,
   type AccountLoginMethod,
   type AccountProfile,
+  type EmailVerificationRequestResult,
 } from "@/features/account/api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 
@@ -20,6 +21,53 @@ const LOGIN_METHOD_LABELS: Record<AccountLoginMethod, string> = {
   LOCAL: "이메일·비밀번호",
   GOOGLE: "Google",
 };
+
+type VerificationDelivery = EmailVerificationRequestResult & { memberId: number };
+
+function verificationStorageKey(memberId: number) {
+  return `jobis.email-verification.${memberId}`;
+}
+
+function loadVerificationDelivery(memberId: number): VerificationDelivery | null {
+  try {
+    const stored = window.sessionStorage.getItem(verificationStorageKey(memberId));
+    if (!stored) return null;
+    const delivery = JSON.parse(stored) as EmailVerificationRequestResult;
+    if (
+      !delivery.expiresAt ||
+      !delivery.resendAvailableAt ||
+      !Number.isFinite(Date.parse(delivery.expiresAt)) ||
+      !Number.isFinite(Date.parse(delivery.resendAvailableAt))
+    ) {
+      return null;
+    }
+    return { memberId, ...delivery };
+  } catch {
+    return null;
+  }
+}
+
+function saveVerificationDelivery(delivery: VerificationDelivery) {
+  try {
+    window.sessionStorage.setItem(
+      verificationStorageKey(delivery.memberId),
+      JSON.stringify({
+        expiresAt: delivery.expiresAt,
+        resendAvailableAt: delivery.resendAvailableAt,
+      }),
+    );
+  } catch {
+    // 저장소는 새로고침 뒤 카운트다운 복원용이며 발송 성공 여부에는 영향을 주지 않는다.
+  }
+}
+
+function clearVerificationDelivery(memberId: number) {
+  try {
+    window.sessionStorage.removeItem(verificationStorageKey(memberId));
+  } catch {
+    // 저장소를 사용할 수 없어도 서버의 인증 상태를 그대로 표시한다.
+  }
+}
 
 /** 내 계정: 서버의 현재 회원 정보와 인증 수단을 조회하고 닉네임 변경을 저장한다. */
 export function AccountSettings() {
@@ -44,6 +92,10 @@ export function AccountSettings() {
     type: "error" | "success";
     message: string;
   } | null>(null);
+  const [verificationDelivery, setVerificationDelivery] = useState<VerificationDelivery | null>(
+    null,
+  );
+  const [verificationClock, setVerificationClock] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const saveRequest = useRef<{ memberId: number; controller: AbortController } | null>(null);
   const verificationRequest = useRef<{
@@ -81,6 +133,13 @@ export function AccountSettings() {
         }
         setProfile(loaded);
         setNickname(loaded.nickname);
+        if (loaded.emailVerified) {
+          clearVerificationDelivery(memberId);
+          setVerificationDelivery(null);
+        } else {
+          setVerificationDelivery(loadVerificationDelivery(memberId));
+          setVerificationClock(Date.now());
+        }
         setLoadFailure(null);
       },
       (error: unknown) => {
@@ -91,6 +150,20 @@ export function AccountSettings() {
     );
     return () => controller.abort();
   }, [reloadKey, status, userId]);
+
+  useEffect(() => {
+    if (!verificationDelivery) return;
+    const resendAvailableAt = Date.parse(verificationDelivery.resendAvailableAt);
+    if (!Number.isFinite(resendAvailableAt)) return;
+    const tick = () => {
+      const now = Date.now();
+      setVerificationClock(now);
+      if (now >= resendAvailableAt) window.clearInterval(interval);
+    };
+    const interval = window.setInterval(tick, 1_000);
+    tick();
+    return () => window.clearInterval(interval);
+  }, [verificationDelivery]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -134,11 +207,15 @@ export function AccountSettings() {
     setVerificationPendingMemberId(memberId);
     setVerificationFeedback(null);
     try {
-      await accountApi.requestEmailVerification(controller.signal);
+      const result = await accountApi.requestEmailVerification(controller.signal);
+      const delivery = { memberId, ...result };
+      setVerificationDelivery(delivery);
+      setVerificationClock(Date.now());
+      saveVerificationDelivery(delivery);
       setVerificationFeedback({
         memberId,
         type: "success",
-        message: "인증 메일을 보냈습니다. 메일의 링크는 30분 동안 한 번만 사용할 수 있습니다.",
+        message: "인증 메일을 보냈습니다. 메일의 링크는 만료 전까지 한 번만 사용할 수 있습니다.",
       });
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -207,6 +284,16 @@ export function AccountSettings() {
   const nicknameChanged = nickname.trim() !== profile.nickname;
   const saving = savingMemberId === profile.id;
   const verificationPending = verificationPendingMemberId === profile.id;
+  const currentVerificationDelivery =
+    verificationDelivery?.memberId === profile.id ? verificationDelivery : null;
+  const resendRemainingSeconds = currentVerificationDelivery
+    ? Math.max(
+        0,
+        Math.ceil(
+          (Date.parse(currentVerificationDelivery.resendAvailableAt) - verificationClock) / 1_000,
+        ),
+      )
+    : 0;
   const currentVerificationFeedback =
     verificationFeedback?.memberId === profile.id ? verificationFeedback : null;
   const saveError =
@@ -244,11 +331,17 @@ export function AccountSettings() {
               </p>
               <button
                 type="button"
-                disabled={verificationPending}
+                disabled={verificationPending || resendRemainingSeconds > 0}
                 onClick={requestEmailVerification}
                 className="mt-3 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {verificationPending ? "발송 중..." : "인증 메일 보내기"}
+                {verificationPending
+                  ? "발송 중..."
+                  : resendRemainingSeconds > 0
+                    ? `재발송까지 ${resendRemainingSeconds}초`
+                    : currentVerificationDelivery
+                      ? "인증 메일 재발송"
+                      : "인증 메일 보내기"}
               </button>
               {currentVerificationFeedback && (
                 <p
