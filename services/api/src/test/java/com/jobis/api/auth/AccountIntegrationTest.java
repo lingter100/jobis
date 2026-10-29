@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberEmailVerification;
 import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.auth.email.EmailVerificationSender;
 import com.jobis.api.auth.google.GoogleIdTokenVerifier;
@@ -19,7 +21,10 @@ import com.jobis.api.auth.repository.MemberEmailVerificationRepository;
 import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
+import com.jobis.api.auth.service.SessionTokenService;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +51,7 @@ class AccountIntegrationTest {
   @Autowired MemberEmailVerificationRepository emailVerificationRepository;
   @Autowired MemberOAuthIdentityRepository oauthIdentityRepository;
   @Autowired MemberSessionRepository sessionRepository;
+  @Autowired SessionTokenService tokenService;
   @Autowired JdbcTemplate jdbc;
   @Autowired TestEmailSender emailSender;
 
@@ -201,7 +207,9 @@ class AccountIntegrationTest {
 
     mockMvc
         .perform(postWithCsrf("/api/v1/account/email-verification").cookie(session))
-        .andExpect(status().isAccepted());
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.expiresAt").isString())
+        .andExpect(jsonPath("$.resendAvailableAt").isString());
     assertEquals("verify@example.com", emailSender.email);
     assertFalse(emailSender.token.isBlank());
 
@@ -222,8 +230,77 @@ class AccountIntegrationTest {
             postWithCsrf("/api/v1/account/email-verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"token\":\"" + emailSender.token + "\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_TOKEN_ALREADY_USED"));
+  }
+
+  @Test
+  void emailVerificationDistinguishesExpiredAndInvalidTokens() throws Exception {
+    signupLocal("expired@example.com", "만료토큰");
+    Member member = memberRepository.findByEmailIgnoreCase("expired@example.com").orElseThrow();
+    String expiredToken = "expired-email-verification-token";
+    Instant now = Instant.now();
+    emailVerificationRepository.saveAndFlush(
+        new MemberEmailVerification(
+            member,
+            member.getEmail(),
+            tokenService.hash(expiredToken),
+            now.minus(Duration.ofMinutes(31)),
+            now.minusSeconds(1)));
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/email-verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"" + expiredToken + "\"}"))
+        .andExpect(status().isGone())
+        .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_TOKEN_EXPIRED"));
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/account/email-verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"never-issued-token\"}"))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("INVALID_OR_EXPIRED_VERIFICATION_TOKEN"));
+        .andExpect(jsonPath("$.code").value("INVALID_EMAIL_VERIFICATION_TOKEN"));
+  }
+
+  @Test
+  void emailVerificationResendCooldownIsEnforced() throws Exception {
+    Cookie session = signupLocal("cooldown@example.com", "재발송제한");
+
+    mockMvc
+        .perform(postWithCsrf("/api/v1/account/email-verification").cookie(session))
+        .andExpect(status().isAccepted());
+    mockMvc
+        .perform(postWithCsrf("/api/v1/account/email-verification").cookie(session))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_COOLDOWN"));
+  }
+
+  @Test
+  void emailVerificationHourlyRequestLimitIsEnforced() throws Exception {
+    Cookie session = signupLocal("hourly@example.com", "시간당제한");
+    Member member = memberRepository.findByEmailIgnoreCase("hourly@example.com").orElseThrow();
+    Instant now = Instant.now();
+    for (int index = 0; index < 5; index++) {
+      Instant createdAt = now.minus(Duration.ofMinutes(10 - index));
+      MemberEmailVerification verification =
+          new MemberEmailVerification(
+              member,
+              member.getEmail(),
+              tokenService.hash("hourly-token-" + index),
+              createdAt,
+              createdAt.plus(Duration.ofMinutes(30)));
+      verification.consume(createdAt.plusSeconds(1));
+      emailVerificationRepository.save(verification);
+    }
+    emailVerificationRepository.flush();
+
+    mockMvc
+        .perform(postWithCsrf("/api/v1/account/email-verification").cookie(session))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_RATE_LIMITED"));
   }
 
   @Test

@@ -54,10 +54,13 @@ public class AccountController {
   }
 
   @PostMapping("/email-verification")
-  ResponseEntity<Void> requestEmailVerification(
+  ResponseEntity<EmailVerificationRequestResponse> requestEmailVerification(
       @AuthenticationPrincipal AuthenticatedMember member) {
-    emailVerificationService.request(member.id());
-    return ResponseEntity.accepted().build();
+    EmailVerificationService.RequestResult result = emailVerificationService.request(member.id());
+    return ResponseEntity.accepted()
+        .body(
+            new EmailVerificationRequestResponse(
+                result.expiresAt(), result.resendAvailableAt()));
   }
 
   @PostMapping("/email-verification/confirm")
