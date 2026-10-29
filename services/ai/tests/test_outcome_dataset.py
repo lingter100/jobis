@@ -76,6 +76,77 @@ def review(manifest, cases):
     }
 
 
+def attachment_sample(tmp_path, task, observed=None, status="match"):
+    manifest, case = sample(tmp_path)
+    original = tmp_path / "original.pdf"
+    data = b"%PDF-synthetic-attachment"
+    original.write_bytes(data)
+    sha = hashlib.sha256(data).hexdigest()
+    manifest["sources"]["original"] = {
+        "path": str(original), "sha256": sha, "size": len(data), "encoding": "sha256",
+    }
+    readback = json.dumps({"sha256": sha if observed is None else observed}).encode()
+    path = tmp_path / "readback.json"
+    path.write_bytes(readback)
+    manifest["sources"]["readback"] = {"path": str(path), "sha256": hashlib.sha256(readback).hexdigest(), "size": len(readback)}
+    ref = "files.original"
+    manifest["bindings"][ref] = {"source": "original"}
+    case.update(task=task, category="attachment")
+    case["input"]["field"]["kind"] = "file"
+    case["proof"].update(binding=ref, level="file_sha256", readback={"source": "readback", "pointer": "/sha256"})
+    if task == "field_mapping":
+        case["input"]["materials"] = [{"ref": ref, "label": "승인 증빙", "kind": "file", "status": "approved"}]
+        case["target"].update(material_ref=ref, decision="upload")
+    else:
+        del case["input"]["materials"]
+        case["target"] = {"field_id": "name", "status": status, "level": "file_sha256"}
+    return manifest, case
+
+
+@pytest.mark.parametrize("task", ["field_mapping", "persisted_result"])
+def test_attachment_digest_requires_verified_whole_original(tmp_path, task):
+    manifest, case = attachment_sample(tmp_path, task)
+    assert validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], []) == case
+
+
+@pytest.mark.parametrize("task", ["field_mapping", "persisted_result"])
+@pytest.mark.parametrize("bad_hash", ["proof.pdf", True, "a" * 63, "A" * 64])
+def test_attachment_digest_rejects_filename_flag_or_invalid_digest(tmp_path, task, bad_hash):
+    manifest, case = attachment_sample(tmp_path, task, bad_hash)
+    with pytest.raises(ValueError, match="FILE_HASH_OBSERVED_INVALID"):
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+
+
+@pytest.mark.parametrize("task", ["field_mapping", "persisted_result"])
+@pytest.mark.parametrize("fault,code", [
+    ("name_as_expected", "FILE_HASH_EXPECTED_INVALID"),
+    ("copied_digest", "FILE_HASH_ORIGINAL_REQUIRED"),
+    ("file_fragment", "FILE_HASH_ORIGINAL_REQUIRED"),
+    ("normalization", "FILE_HASH_COMPARISON_INVALID"),
+])
+def test_attachment_digest_rejects_unsupported_proof(tmp_path, task, fault, code):
+    manifest, case = attachment_sample(tmp_path, task)
+    if fault == "name_as_expected":
+        manifest["bindings"]["files.original"] = manifest["bindings"]["profile.full_name"]
+    elif fault == "copied_digest":
+        manifest["bindings"]["files.original"] = case["proof"]["readback"]
+    elif fault == "file_fragment":
+        manifest["sources"]["original"]["offset"] = 0
+    else:
+        case["proof"]["mode"] = "whitespace"
+    with pytest.raises(ValueError, match=code):
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+
+
+@pytest.mark.parametrize("observed,status", [("b" * 64, "mismatch"), ("", "missing")])
+def test_attachment_failure_remains_a_receipt_not_upload_gold(tmp_path, observed, status):
+    manifest, case = attachment_sample(tmp_path, "persisted_result", observed, status)
+    assert validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], []) == case
+    manifest, case = attachment_sample(tmp_path, "field_mapping", observed)
+    with pytest.raises(ValueError, match="MAPPING_READBACK_MISMATCH"):
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+
+
 def observed_draft_sample(tmp_path):
     manifest, case = sample(tmp_path)
     raw = {

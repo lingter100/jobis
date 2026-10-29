@@ -97,6 +97,21 @@ def comparison(expected, observed, mode):
     return "match" if comparable(expected, mode) == comparable(observed, mode) else "mismatch"
 
 
+def verify_file_digest(level, expected, observed, mode, binding, store):
+    """파일명/성공 플래그를 바이너리 동일성으로 승격하지 않는다."""
+    if level != "file_sha256":
+        return
+    require(mode == "exact", "FILE_HASH_COMPARISON_INVALID")
+    require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected), "FILE_HASH_EXPECTED_INVALID")
+    spec = store.sources[binding["source"]]
+    require(
+        set(binding) == {"source"} and spec.get("encoding") == "sha256" and "offset" not in spec,
+        "FILE_HASH_ORIGINAL_REQUIRED",
+    )
+    if observed is not None and observed != "":
+        require(isinstance(observed, str) and re.fullmatch(r"[0-9a-f]{64}", observed), "FILE_HASH_OBSERVED_INVALID")
+
+
 def clean_payload(value, private_values):
     text = json.dumps(value, ensure_ascii=False)
     require(not SENSITIVE.search(text), "SENSITIVE_TEXT_DETECTED")
@@ -299,6 +314,7 @@ def validate_case(case, store, bindings, private_values):
                 expected = store.read(bindings[ref])
                 observed = store.read(proof["readback"])
                 require(proof["level"] in LEVELS - {"image_loaded"}, "MAPPING_LEVEL_INVALID")
+                verify_file_digest(proof["level"], expected, observed, proof["mode"], bindings[ref], store)
                 require(comparison(expected, observed, proof["mode"]) == "match", "MAPPING_READBACK_MISMATCH")
                 verify_order(proof, store)
         else:
@@ -307,6 +323,7 @@ def validate_case(case, store, bindings, private_values):
             require(proof["binding"] in bindings, "RESULT_BINDING_MISSING")
             expected = store.read(bindings[proof["binding"]])
             observed = store.read(proof["readback"])
+            verify_file_digest(target["level"], expected, observed, proof["mode"], bindings[proof["binding"]], store)
             result = comparison(expected, observed, proof["mode"])
             require(target["status"] == result, "RESULT_LABEL_MISMATCH")
             require(target["level"] == proof["level"], "RESULT_LEVEL_MISMATCH")
