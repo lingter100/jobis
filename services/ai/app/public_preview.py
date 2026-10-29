@@ -52,6 +52,7 @@ class Preview:
         self.items = {}
         with closing(self.connect()) as con:
             self.known_companies = {row[0] for row in con.execute("SELECT source_id FROM companies WHERE source='public_posting'")}
+            self.known_postings = set(con.execute("SELECT source,source_id FROM postings"))
         self.pending = OrderedDict()
         self.checked = {}
         self.failures = set()
@@ -78,6 +79,20 @@ class Preview:
                         db.upsert_company(con, "public_posting", key, name)
                     con.commit()
                 self.known_companies.update(new_companies)
+            new_postings = []
+            for item in items:
+                if not isinstance(item,dict) or not item.get('id') or not item.get('companyName') or not item.get('applyUrl'):
+                    continue
+                match=re.fullmatch(r'(work24|demoday|alio_web|alio_api|alio_gap|rallit)-([0-9]{1,12})',item['id'])
+                source,sid=match.groups() if match else ('public_resolution',item['id'])
+                if (source,sid) not in self.known_postings:
+                    new_postings.append((source,sid,item))
+            if new_postings:
+                with closing(self.connect()) as con:
+                    for source,sid,item in new_postings:
+                        db.upsert(con,source,sid,item.get('title',''),item['companyName'],item['applyUrl'])
+                    con.commit()
+                self.known_postings.update((source,sid) for source,sid,_ in new_postings)
             for item in items:
                 if isinstance(item, dict) and item.get("id") and item.get("positions"):
                     self.items[item["id"]] = copy.deepcopy(item)
@@ -204,7 +219,7 @@ class Preview:
                     if resolution:
                         position["applicationLinkStatus"]=resolution["status"]
                         position["applicationClosed"]=resolution["status"]=="closed"
-                    if any(key != "applicationResolution" for key in raw):
+                    if any(key not in {"applicationResolution", "employerBranding"} for key in raw):
                         position["employmentTypes"] = employment_types(match[1], row[1], position["name"], raw)
                         position["employmentType"] = _position_type(position["employmentTypes"])
                 types.extend(position.get("employmentTypes", []))
@@ -218,7 +233,7 @@ class Preview:
 
     def overlay_many(self, items):
         with closing(self.connect()) as con:
-            known={logos.name_key(clean_company(org)) for org, in con.execute('SELECT DISTINCT org FROM postings') if org}
+            known={logos.name_key(clean_company(org)) for org, in con.execute('SELECT DISTINCT org FROM postings WHERE raw IS NOT NULL') if org}
         result=[self.overlay(item,_logos=False,_known=known) for item in items]
         with closing(self.connect()) as con:
             logos.attach(con,result)

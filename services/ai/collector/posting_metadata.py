@@ -85,3 +85,96 @@ def original_apply_url(source, raw):
     """원문 지원 버튼에서 확인한 원티드 공고 주소만 허용한다."""
     url = raw.get('originalApplyUrl') if source=='demoday' and isinstance(raw,dict) else None
     return url if isinstance(url,str) and re.fullmatch(r'https://www\.wanted\.co\.kr/wd/[0-9]+',url) else None
+
+
+def branding(url, expected, *, read=None):
+    """원본 공고의 기업명이 일치하는 조직 로고만 읽는다. 사이트 헤더 로고는 사용하지 않는다."""
+    from urllib.parse import urljoin, urlsplit
+
+    from . import application_resolver
+    from .company_logos import origin
+    if len(name_key(expected)) < 2 or expected in {"회사명 미표기", "기관명 미표기"}:
+        raise ValueError("기업명 확인 필요")
+    read = read or application_resolver.page
+    current = application_resolver.public_url(url)
+    visited = set()
+    for _ in range(3):
+        if current in visited:
+            break
+        visited.add(current)
+        body, final = read(current)
+        final = application_resolver.public_url(final)
+        soup = BeautifulSoup(body, "html.parser")
+        organizations = []
+        for node in soup.select('script[type="application/ld+json"]'):
+            try:
+                payload = json.loads(node.get_text())
+            except ValueError:
+                continue
+            values = payload if isinstance(payload, list) else [payload]
+            for row in values:
+                if isinstance(row, dict) and isinstance(row.get('@graph'), list):
+                    values = [*values, *row['@graph']]
+            for row in values:
+                if isinstance(row, dict) and row.get('@type') == 'JobPosting':
+                    company = row.get('hiringOrganization')
+                    if isinstance(company, dict) and matches(company.get('name'), expected):
+                        organizations.append(company)
+        if urlsplit(final).hostname in {'rndjob.or.kr','www.rndjob.or.kr'}:
+            for box in soup.select('.r_box'):
+                name = box.select_one('.company_box .name')
+                images = box.select('.logo_box img[src*="/upload_file/emp/logo/"]')
+                if name and matches(name.get_text(' ', strip=True),expected) and len(images)==1:
+                    home = next((label.find_next_sibling('dd').select_one('a[href]')['href'] for label in box.select('.company_box dt') if label.get_text(strip=True)=='홈페이지' and label.find_next_sibling('dd') and label.find_next_sibling('dd').select_one('a[href]')), None)
+                    organizations.append({'name':expected,'logo':urljoin(final,images[0]['src']),'url':home})
+        if (urlsplit(final).hostname or '').endswith('.career.greetinghr.com'):
+            boot = soup.select_one('script#__NEXT_DATA__')
+            if boot:
+                try:
+                    page_props = json.loads(boot.get_text()).get('props',{}).get('pageProps',{})
+                    design = (page_props.get('careerBootInfo') or {}).get('design') or {}
+                    owner = (design.get('footer') or {}).get('companyName') or (design.get('header') or {}).get('companyName')
+                    # 가운데점 표기만 정규화하며 지점·부분 일치는 허용하지 않는다.
+                    from app.job_postings import clean_company
+                    if isinstance(owner,str) and name_key(clean_company(owner)).replace('·','') == name_key(clean_company(expected)).replace('·',''):
+                        logo = (design.get('header') or {}).get('logoUrl')
+                        if isinstance(logo,str):
+                            organizations.append({'name':expected,'logo':logo})
+                except (ValueError,TypeError,AttributeError):
+                    pass
+        verified = []
+        for company in organizations:
+            logo = company.get('logo')
+            if isinstance(logo,dict):
+                logo=logo.get('contentUrl') or logo.get('url')
+            if not isinstance(logo,str) or not logo.strip():
+                continue
+            try:
+                logo=urljoin(final,logo).replace('http://','https://',1)
+                origin(logo,asset=True)
+            except ValueError:
+                continue
+            result={'name':expected,'logo':logo,'evidenceUrl':final}
+            home=company.get('url') or company.get('sameAs')
+            if isinstance(home,str) and home.strip():
+                if not home.startswith(('http://','https://')):
+                    home='https://'+home
+                home=home.replace('http://','https://',1)
+                try:
+                    origin(home)
+                    result['url']=home
+                except ValueError:
+                    pass
+            verified.append(result)
+        if verified and len({value['logo'] for value in verified})==1:
+            return verified[0]
+        if urlsplit(final).hostname not in application_resolver.HUBS:
+            break
+        from app.job_postings import clean_company
+        if name_key(clean_company(expected)) not in name_key(soup.get_text(' ',strip=True)):
+            break
+        links=application_resolver.candidates(body,final)
+        if len(links)!=1:
+            break
+        current=links[0]
+    raise ValueError('기업명이 일치하는 원본 로고 없음')

@@ -498,3 +498,115 @@ def test_visible_logo_priority_does_not_starve_unvisited_companies(con):
     finally:
         release.set()
         worker.close()
+
+
+def test_original_branding_is_reused_and_does_not_erase_other_raw(tmp_path):
+    from collector import db
+    con=sqlite3.connect(tmp_path/'jobs.db')
+    con.executescript(db.SCHEMA)
+    db.upsert(con,'work24','1','채용','예시기업','https://jobs.example.com/1',raw={'applicationResolution':{'status':'resolved'},'employmentType':'CONTRACTOR'})
+    con.commit()
+    calls=[]
+    def read(url):
+        assert not con.in_transaction
+        calls.append(url)
+        payload={'@type':'JobPosting','hiringOrganization':{'name':'예시기업','logo':'https://cdn.example.com/logo.png'}}
+        return ('<script type="application/ld+json">'+json.dumps(payload)+'</script>').encode(),url
+    try:
+        assert logos.enrich_branding(con,read=read)['stored']==1
+        raw=json.loads(con.execute('SELECT raw FROM postings').fetchone()[0])
+        assert raw['applicationResolution']['status']=='resolved'
+        assert raw['employmentType']=='CONTRACTOR'
+        assert logos.posting_logos(con)['예시기업']=={'https://cdn.example.com/logo.png'}
+        assert logos.enrich_branding(con,read=read)['attempted']==0
+        assert len(calls)==1
+        assert logos.run(con,get=provider([]))['stored']==1
+        item={'companyName':'예시기업'}
+        logos.attach(con,[item])
+        assert item.get('logoUrl')
+    finally:con.close()
+
+
+def test_original_branding_failure_does_not_starve_other_company(tmp_path):
+    from collector import db
+    con=sqlite3.connect(tmp_path/'jobs.db')
+    con.executescript(db.SCHEMA)
+    for sid in ['1','2']:
+        db.upsert(con,'work24',sid,'채용','기업'+sid,'https://jobs.example.com/'+sid)
+    con.commit()
+    calls=[]
+    def read(url):
+        calls.append(url)
+        raise PermissionError('robots denied')
+    try:
+        assert logos.enrich_branding(con,read=read,limit=1,clock=lambda:100)['failed']==1
+        assert logos.enrich_branding(con,read=read,limit=1,clock=lambda:101)['failed']==1
+        assert len(set(calls))==2
+        assert logos.enrich_branding(con,read=read,clock=lambda:102)['attempted']==0
+    finally:con.close()
+
+
+def test_logo_robots_request_preserves_actual_www_host():
+    calls=[]
+    data,_=logos.download_declared_logo('https://www.example.com/logo.png',provider(calls))
+    assert data.startswith(b'\x89PNG')
+    assert calls[0]=='https://www.example.com/robots.txt'
+    assert 'https://example.com/robots.txt' not in calls
+    requests=[]
+    def request(url, limit):
+        requests.append(url)
+        if url.endswith('/robots.txt'):
+            return 200,'text/plain',b'User-agent: *\nAllow: /',None
+        return 200,'text/html',b'<h1>Company</h1>',None
+    logos.homepage_page('https://www.example.com',['Company'],request=request)
+    assert requests==['https://www.example.com/robots.txt','https://www.example.com']
+
+
+def test_verified_greeting_asset_host_is_not_platform_logo():
+    assert logos.origin('https://opening-attachments.greetinghr.com/company/logo.png',asset=True)=='https://opening-attachments.greetinghr.com'
+    for url in ['https://www.greetinghr.com/logo.png','https://tenant.career.greetinghr.com/logo.png','https://opening-attachments.greetinghr.com.evil.test/logo.png']:
+        with pytest.raises(ValueError):logos.origin(url,asset=True)
+
+
+def test_mislabeled_company_cdn_png_is_decoded_but_html_is_rejected():
+    def get(url, limit=logos.MAX_BYTES):
+        if url.endswith('/robots.txt'):
+            return 200,'text/plain',b'User-agent: *\nAllow: /',url
+        return 200,'multipart/form-data',png(),url
+    assert logos.download_declared_logo('https://opening-attachments.greetinghr.com/logo.png',get)[0].startswith(b'\x89PNG')
+    assert not logos.logo_media_type('multipart/form-data',b'<html>not an image</html>')
+    assert not logos.logo_media_type('text/html',png())
+
+
+def test_home_brand_svg_symbol_is_preferred_over_article_certification_logo():
+    html='<a href="./" data-framer-name="logo"><div><div><div><svg viewBox="0 0 132 33"><use href="#brand"/></svg></div></div></div></a><svg style="display:none"><symbol id="brand"><path d="M0 0L10 10"/></symbol></svg><a href="https://news.example.com/article"><img alt="gartner_logo" src="https://cdn.example.com/certification.png"></a>'
+    calls=[]
+    data,_=logos.discover('https://example.com/',get=provider(calls,html=html),names=['Example'])
+    assert data.startswith(b'<')
+    assert b'path' in data
+    assert not any('certification.png' in url for url in calls)
+
+
+def test_article_partner_logo_is_not_used_as_company_brand():
+    html='<a href="https://news.example.com/article"><img alt="partner_logo" src="https://cdn.example.com/partner.png"></a>'
+    calls=[]
+    data,_=logos.discover('https://example.com/',get=provider(calls,html=html))
+    assert data.startswith(b'\x89PNG')
+    assert not any('partner.png' in url for url in calls)
+
+
+def test_root_slash_differences_do_not_make_same_employer_ambiguous(con):
+    con.executemany('INSERT INTO companies VALUES(?,?)',[('예시기업','https://www.example.com'),('예시기업','https://www.example.com/')])
+    assert logos.homepage_candidates(con)['예시기업']=={'https://www.example.com'}
+    assert logos.run(con,get=provider([]))['stored']==1
+    item={'companyName':'예시기업'}
+    logos.attach(con,[item])
+    assert item.get('logoUrl')
+
+
+def test_inline_html_svg_becomes_valid_standalone_svg_image():
+    from xml.etree import ElementTree
+    data=logos.sanitize_svg(b'<svg viewBox="0 0 12 12"><path d="M0 0L12 12"/></svg>')
+    root=ElementTree.fromstring(data)
+    assert root.tag=='{http://www.w3.org/2000/svg}svg'
+    assert root.find('{http://www.w3.org/2000/svg}path') is not None

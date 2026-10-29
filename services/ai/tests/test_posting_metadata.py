@@ -275,3 +275,62 @@ def test_preview_registers_unvisited_companies_for_independent_worker(tmp_path, 
     finally:
         preview.close()
     assert all(worker.closed for worker in workers)
+
+
+def test_branding_follows_work24_to_exact_original_employer():
+    source='https://www.work24.go.kr/wk/detail?id=1'
+    original='https://job.career.co.kr/recruit/view/1'
+    calls=[]
+    def read(url):
+        calls.append(url)
+        if url==source:
+            return ('<h1>예시기업 채용</h1><a href="'+original+'">지원하기</a>').encode(),url
+        payload={'@type':'JobPosting','hiringOrganization':{'name':'주식회사 예시기업','logo':{'url':'http://cdn.example.com/기업 로고.png'},'sameAs':'www.employer.example.com'}}
+        return ('<script type="application/ld+json">'+json.dumps(payload)+'</script>').encode(),url
+    result=posting_metadata.branding(source,'예시기업',read=read)
+    assert calls==[source,original]
+    assert result['name']=='예시기업'
+    assert result['logo']=='https://cdn.example.com/기업 로고.png'
+    assert result['url']=='https://www.employer.example.com'
+    assert result['evidenceUrl']==original
+
+
+def test_branding_excludes_other_employer_and_platform_header():
+    payload={'@type':'JobPosting','hiringOrganization':{'name':'다른기업','logo':'https://cdn.example.com/other.png'}}
+    body=('<img class="logo" src="https://example.com/platform.png"><script type="application/ld+json">'+json.dumps(payload)+'</script>').encode()
+    with pytest.raises(ValueError,match='원본 로고 없음'):
+        posting_metadata.branding('https://jobs.example.com/1','예시기업',read=lambda url:(body,url))
+
+
+def test_rndjob_logo_requires_same_company_box():
+    body=b'<div class="r_box"><div class="logo_box"><img src="/upload_file/emp/logo/a.png"></div><div class="company_box"><p class="name">Company A</p></div></div>'
+    result=posting_metadata.branding('https://www.rndjob.or.kr/info/eview01.asp?gno=1','Company A',read=lambda url:(body,url))
+    assert result['logo']=='https://www.rndjob.or.kr/upload_file/emp/logo/a.png'
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://www.rndjob.or.kr/info/eview01.asp?gno=1','Company B',read=lambda url:(body,url))
+
+
+def test_preview_registers_posting_without_visit_and_keeps_employment(tmp_path, monkeypatch):
+    monkeypatch.setattr(logos,'run',lambda *args,**kwargs:None)
+    preview=public_preview.Preview('https://example.com',tmp_path/'jobs.db',reader=lambda *args:{})
+    item={'id':'work24-123','companyName':'새기업','title':'개발자','applyUrl':'https://jobs.example.com/1','employmentTypes':['계약직'],'positions':[{'id':'work24-123-1','name':'개발자','applyUrl':'https://jobs.example.com/1','employmentTypes':['계약직'],'employmentType':'계약직'}]}
+    try:
+        preview.remember({'items':[item]})
+        with preview.connect() as con:
+            assert con.execute("SELECT source,source_id FROM postings").fetchall()==[('work24','123')]
+            con.execute('UPDATE postings SET raw=?',(json.dumps({'employerBranding':{'name':'새기업','logo':'https://cdn.example.com/logo.png'}}),))
+            con.commit()
+        assert preview.overlay_many([item])[0]['employmentTypes']==['계약직']
+    finally:preview.close()
+
+
+def test_greeting_logo_is_bound_to_exact_tenant_owner():
+    data={'props':{'pageProps':{'careerBootInfo':{'design':{'header':{'logoUrl':'https://opening-attachments.greetinghr.com/company/logo.png'},'footer':{'companyName':'인공지능·소프트웨어협회'}}}}}}
+    body=('<script id="__NEXT_DATA__" type="application/json">'+json.dumps(data)+'</script>').encode()
+    read=lambda url:(body,url)
+    result=posting_metadata.branding('https://tenant.career.greetinghr.com/o/1','인공지능소프트웨어협회',read=read)
+    assert result['logo'].endswith('/company/logo.png')
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://tenant.career.greetinghr.com/o/1','다른기업',read=read)
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://unrelated.example.com/o/1','인공지능소프트웨어협회',read=read)
