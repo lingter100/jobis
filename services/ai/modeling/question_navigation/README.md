@@ -146,9 +146,9 @@ python -m pytest tests/test_question_navigation.py -q
 ```
 
 실제 비교의 원문 해시·정확도·누락·속도·메모리·개입은 EXP-0044에 기록했다.
-현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0050을 참고한다.
+현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0053을 참고한다.
 
-## 결과를 검증한 지원 업무 자료 (ADR-0070)
+## 결과를 검증한 지원 업무 자료 (ADR-0074)
 
 `outcome_dataset.py`는 원본 개인 자료·필드·저장 후 재조회를 대조하는 CPU 도구다.
 `application-outcome.v1`의 `questions`, `field_mapping`만 지도학습 messages로 내보낸다.
@@ -188,6 +188,12 @@ Unicode code point 구간이다. 바이너리 원본은 source에 `encoding: sha
   개인 값은 references로 연결하고, 그 값의 실제 비교는 비공개 proof에서 한다.
 - 쓰기/기존 값 확인은 binding/readback, mode(exact/whitespace/date_separator/phone_digits), level과
   save_time/reopen_time/read_time 근거를 요구한다. 시간은 timezone이 있는 ISO 형식이며 저장 < 재진입 ≤ 읽기다.
+- `persistence_mode=observed_draft`는 저장 동작 성공을 주장하지 않고, 저장된 초안 목록을 관찰한 뒤
+  같은 지원서를 다시 열어 값을 대조한 경우다. `save_time`과 혼용할 수 없고 `readback_stage=draft`만 허용한다.
+  `draft_checkpoint`는 원본 `{at,url,snapshot}`의 참조이며, `saved_marker`와 `application_link`가
+  그 화면에 실제로 있어야 한다. 저장 표시·작성 중 상태, 같은 출처의 링크와 `reopened_url` 일치,
+  관찰 < 재진입 ≤ 읽기를 검사한다. 재조회 값 대조와 사람/에이전트 원문 검수는 기존과 동일하다.
+  이 관찰을 자동저장 엔진 확인이나 실패한 수동 저장 클릭의 성공으로 해석하지 않는다.
 - level은 field_value, section_text, attachment_name, file_sha256, image_loaded다.
   image_loaded는 사진 동일성을 증명하지 않으므로 입력 매핑 정답으로 쓰지 않는다.
   구역 텍스트가 같아도 내부 입력값 모두가 같다고 해석하지 않는다.
@@ -232,10 +238,9 @@ step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 
 원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
 
 2026-10-28 EXP-0051 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
-최신 확정 변환본은 137개 학습/평가 예제와 28개 저장 확인 기록이며, 개인정보 패턴이 감지된 1개는 거절됐다.
-교보문고의 과거 원본과 SK쉴더스 공개 문항을 추가했다. SK쉴더스 로그인 뒤 저장본 재조회는 별도로 성공했지만,
-수동 저장 호출이 실패했고 이미 저장된 초안을 관찰한 경우이므로 기존 save_time을 성공 호출로 채우지 않았다.
-이 후속 결과는 아직 변환본 수량에 포함하지 않는다. 자세한 근거와 보류 사항은 EXP-0051을 따른다.
+2026-10-29 확인한 최신 확정 변환본은161개 학습/평가 예제와32개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
+SK쉴더스 로그인 뒤 저장본은 `observed_draft`로 연결했다. 수동 저장 호출은 실패했으므로
+기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0051을 따른다.
 한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
 raw 단계 수를 검증된 행동 학습 예제 수로 세지 않으며, 새 녹화와 과거 원본 재사용을 구분한다.
 
@@ -257,3 +262,24 @@ python -m modeling.question_navigation.workflow_trace_index --workflow C:\privat
 SK쉴더스 추가 원본은 전체 해제 크기가200MiB 한도를 넘어 그대로는 거절됐다. 원본을 보존하고 호출 줄만
 복사한 진단 파생본의 원본/멤버/줄 해시를 함께 보관했다. 파생본은 화면 재현이나 정책 학습용이 아니며,
 화면·자료·실제 저장 검수는 전체 원본을 기준으로 한다. 한도를 무조건 늘리거나 실패 호출을 성공으로 바꾸지 않는다.
+
+### 사전 관찰·승인 자료·저장 결과와 연결한 입력 행동
+
+`grounded_fill_dataset.py`는 위 인덱스와 별도의 검수 경로다. 기존 `application-demonstration.v1` episode에
+각 step의 `grounding`을 추가한다. `observation_call_id`는 실제 사전 ariaSnapshot/innerText/textContent 호출,
+`observation_source`는 동일 원문을 가리키는 outcome manifest 참조, `segments`는 모델에 보여줄 원문 부분 문자열,
+`outcome_case_id`는 같은 사이트/초안의 승인 자료와 저장 재조회가 검증된 필드 매핑 사례다.
+
+- 검수 파일은 episode/manifest/cases의 canonical hash와 기존 review 체크를 모두 가진다.
+- 입력→동일 selector의 inputValue, 승인 원본→실제 fill 값, 결과 사례의 저장/재조회 값과 시간 순서를 검사한다.
+- 반복행을 구별할 관찰 문맥 없이 동일 모델 입력에 다른 자료 참조를 정답으로 붙이면 거절한다. 중복 예제도 거절한다.
+- 모델 messages에는 원본 값·파일·selector를 넣지 않는다. 알려진 개인 값과 패턴 검사를 병행한다.
+- 파일/사진 업로드·선택·탐색은 아직 지원하지 않는다. 입력 검수24개는 WINS test20/HRDMS train4이며
+  전체 지원 완주 또는 독립 지원서24개를 뜻하지 않는다. 자체 검수이며 독립 사람 gold가 아니다.
+
+```powershell
+python -m modeling.question_navigation.grounded_fill_dataset --episode C:\private-run\episode.json --review C:\private-run\review.json --trace C:\private-run\trace.zip --manifest C:\private-run\manifest.json --cases C:\private-run\cases.json --splits C:\private-run\splits.json --private-values C:\private-run\private-values.json --out C:\private-run\actions-new
+```
+
+기존 플랫폼 분할을 그대로 사용하고 새 출력 폴더만 허용한다. 원본과 출력의 SHA는 report에 보존한다.
+원문 발췌의 의미·필드 대응·승인 범위는 검수자가 확인해야 한다. 자세한 실측은 EXP-0054를 따른다.
