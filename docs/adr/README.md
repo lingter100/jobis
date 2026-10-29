@@ -83,5 +83,5 @@
 | [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
 | [0067](0067-question-navigation-evaluation.md) | 다중 사이트 문항 탐색과 근거 기반 모델 평가 | 승인 |
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
-| [0070](0070-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
-| [0071](0071-workflow-data-sufficiency.md) | 다중 기업 수집 자료의 충분성 판정과 분할 기준 | 제안 |
+| [0074](0074-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
+| [0075](0075-workflow-data-sufficiency.md) | 다중 기업 수집 자료의 충분성 판정과 분할 기준 | 제안 |
