@@ -411,6 +411,18 @@ def reviewed_logos(con):
     return {name:urls for name,urls in result.items() if len(urls)==1}
 
 
+def organization_evidence(data, source, field):
+    """홈페이지만 있는 보완 결과가 원문의 실제 로고를 가리지 않게 한다."""
+    if not isinstance(data, dict):
+        return None
+    branding = data.get('employerBranding')
+    if isinstance(branding, dict) and branding.get(field):
+        return branding
+    if source == 'demoday' or data.get('@type') == 'JobPosting':
+        return data.get('hiringOrganization')
+    return None
+
+
 def posting_logos(con):
     """확인된 수집 출처의 JobPosting.hiringOrganization.logo만 기업명과 대조한다."""
     result = {}
@@ -431,7 +443,7 @@ def posting_logos(con):
             if source == "rallit" and isinstance(data, dict):
                 company = {"name": data.get("companyName"), "logo": data.get("companyLogo")}
             else:
-                company = data.get("employerBranding") or (data.get("hiringOrganization") if source == "demoday" or data.get("@type") == "JobPosting" else None) if isinstance(data, dict) else None
+                company = organization_evidence(data, source, 'logo')
             if not isinstance(company, dict):
                 continue
             name = name_key(org)
@@ -472,7 +484,7 @@ def homepage_candidates(con):
         for source, org, raw in con.execute("SELECT source,org,raw FROM postings WHERE raw IS NOT NULL"):
             try:
                 data = json.loads(raw)
-                company = data.get("employerBranding") or (data.get("hiringOrganization") if source == "demoday" or data.get("@type") == "JobPosting" else None) if isinstance(data, dict) else None
+                company = organization_evidence(data, source, 'url')
                 if not isinstance(company, dict) or name_key(org) != name_key(company.get("name")):
                     continue
                 url = company.get("url")
@@ -557,7 +569,7 @@ def enrich_employers(con, limit=20, budget=60, clock=time.time, names=None):
             existing = {}
         has_types = source == "rallit" or (isinstance(existing, dict) and "hireTypeNmLst" in existing and "recrutSeNm" in existing)
         retry_key = f"demoday:{sid}" if source=='demoday' else key
-        ready = bool(existing.get('originalApplyUrl')) if source=='demoday' else key in known and has_types
+        ready = bool(existing.get('originalApplyUrl')) and existing.get('demodayBrandingVersion') == 1 if source=='demoday' else key in known and has_types
         if ready or retry_key in attempted or started - retries.get(retry_key, 0) < 3600:
             continue
         if len(attempted) >= limit or clock() - started >= budget:
@@ -571,13 +583,25 @@ def enrich_employers(con, limit=20, budget=60, clock=time.time, names=None):
             if source == "demoday":
                 from .posting_metadata import read
                 details = read(source,sid,org)
-                if not details.get('originalApplyUrl'):
-                    raise ValueError('원문 지원 링크 미확인')
-                data = dict(existing)
-                data['originalApplyUrl'] = details['originalApplyUrl']
+                # 링크를 먼저 수집한 기존 공고도 기업 근거를 다시 보완한다.
+                # 네트워크 대기 중 다른 워커가 저장한 필드도 보존한다.
+                con.execute('BEGIN IMMEDIATE')
+                current = con.execute('SELECT raw FROM postings WHERE source=? AND source_id=?', (source, str(sid))).fetchone()
+                try:
+                    data = json.loads(current[0] or '{}') if current else {}
+                except ValueError:
+                    data = {}
+                if not isinstance(data, dict):
+                    data = {}
+                data['hiringOrganization'] = details['hiringOrganization']
+                data['demodayBrandingVersion'] = 1
+                if details.get('originalApplyUrl'):
+                    data['originalApplyUrl'] = details['originalApplyUrl']
                 con.execute("UPDATE postings SET raw=? WHERE source=? AND source_id=?",(json.dumps(data,ensure_ascii=False),source,str(sid)))
                 con.commit()
                 stats['stored'] += 1
+                if not data.get('originalApplyUrl'):
+                    retries[retry_key] = started
                 continue
             if source == "rallit":
                 from .posting_metadata import read

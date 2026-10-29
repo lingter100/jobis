@@ -663,3 +663,34 @@ def test_reviewed_logo_without_evidence_is_not_used(tmp_path):
 def test_binary_octet_stream_requires_real_raster_signature():
     assert logos.logo_media_type('binary/octet-stream',png())
     assert not logos.logo_media_type('binary/octet-stream',b'<html>not a logo</html>')
+
+
+@pytest.mark.parametrize("with_apply", [True, False])
+def test_demoday_link_only_rows_recover_employer_evidence(tmp_path, monkeypatch, with_apply):
+    from collector import db, posting_metadata
+    con = sqlite3.connect(tmp_path / 'jobs.db')
+    con.executescript(db.SCHEMA)
+    previous = {'applicationResolution': {'status': 'resolved'},
+                'employerBranding': {'name': '예시기업', 'url': 'https://employer.example.com/'}}
+    if with_apply:
+        previous['originalApplyUrl'] = 'https://www.wanted.co.kr/wd/123'
+    db.upsert(con, 'demoday', '123', '채용', '예시기업', 'https://demoday.co.kr/recruits/123', raw=previous)
+    con.commit()
+    calls = []
+    def read(source, sid, org):
+        calls.append(sid)
+        result = {'hiringOrganization': {'name': org, 'logo': 'https://cdn.example.com/logo.png', 'url': 'https://employer.example.com/'}}
+        if with_apply:
+            result['originalApplyUrl'] = previous['originalApplyUrl']
+        return result
+    monkeypatch.setattr(posting_metadata, 'read', read)
+    try:
+        assert logos.enrich_employers(con)['stored'] == 1
+        raw = json.loads(con.execute('SELECT raw FROM postings').fetchone()[0])
+        assert raw['applicationResolution'] == previous['applicationResolution']
+        assert logos.posting_logos(con)['예시기업'] == {'https://cdn.example.com/logo.png'}
+        assert logos.homepage_candidates(con)['예시기업'] == {'https://employer.example.com'}
+        assert logos.enrich_employers(con)['attempted'] == 0
+        assert calls == ['123']
+    finally:
+        con.close()
