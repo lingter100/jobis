@@ -32,6 +32,7 @@
 | [TS-0022](troubleshooting/0022-original-recruitment-apply-link.md) | 중간 수집 사이트 지원 주소의 원문 연결 보완 | ai | 로컬 해결 |
 | [TS-0023](troubleshooting/0023-reviewed-employer-application-links.md) | 기업 접수 주소 검토 반영과 마감 공고 구분 | ai | 로컬 반영 |
 | [TS-0024](troubleshooting/0024-preview-list-after-upstream-recovery.md) | 원격 502 복구 후 로컬 공고 목록 응답 지연 | ai | 진행 중 |
+| [TS-0025](troubleshooting/0025-logo-unicode-filename.md) | 한글 공백 파일명 로고 다운로드 실패 | ai | 진행 중 |
 
 ## 실험
 
@@ -82,3 +83,4 @@
 | [EXP-0043](experiments/0043-application-destination-resolution.md) | 공고 지원처 공통 추적과 기존 자료 재검증 | ai | 로컬 검증 |
 | [EXP-0044](experiments/0044-application-resolution-followup.md) | 보류 공고의 대체 원문 추적과 접수처 확정 | ai | 로컬 검증 |
 | [EXP-0045](experiments/0045-preview-batch-overlay.md) | 공고 목록 미리보기 일괄 보완 응답 개선 | ai | 계획 |
+| [EXP-0046](experiments/0046-logo-url-encoding.md) | 기관 로고 주소 인코딩 복구 검증 | ai | 계획 |
