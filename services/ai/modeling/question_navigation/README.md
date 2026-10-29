@@ -242,7 +242,8 @@ step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 
 원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
 
 2026-10-28 EXP-0051 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
-2026-10-29 확인한 최신 확정 변환본은161개 학습/평가 예제와34개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
+2026-10-29 EXP-0055 확정 변환본은166개 학습/평가 예제와34개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
+train76/dev33/test57이며 기존 분할은 유지했다. 추가5개는 공개 지원 양식 문항 묶음이다. 전체 입력·저장 흐름 수로 세지 않는다.
 SK쉴더스 로그인 뒤 저장본은 `observed_draft`로 연결했다. 수동 저장 호출은 실패했으므로
 기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0051을 따른다.
 한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
@@ -266,6 +267,9 @@ python -m modeling.question_navigation.workflow_trace_index --workflow C:\privat
 SK쉴더스 추가 원본은 전체 해제 크기가200MiB 한도를 넘어 그대로는 거절됐다. 원본을 보존하고 호출 줄만
 복사한 진단 파생본의 원본/멤버/줄 해시를 함께 보관했다. 파생본은 화면 재현이나 정책 학습용이 아니며,
 화면·자료·실제 저장 검수는 전체 원본을 기준으로 한다. 한도를 무조건 늘리거나 실패 호출을 성공으로 바꾸지 않는다.
+EXP-0055부터 입력 검수기는 원본 ZIP에서 `.trace` 멤버만 그대로 읽는다. 이미지·네트워크 본문은 해제하지 않으며,
+선택한 멤버의200MiB 한도와 전체 항목의 경로/중복/암호화 검사는 유지한다. 출력에 전체 ZIP 해시와
+`trace_read_scope=original_trace_members_only`를 남긴다. calls-only 파생본을 실제 관찰 근거로 승격한 것은 아니다.
 
 ### 사전 관찰·승인 자료·저장 결과와 연결한 입력 행동
 
@@ -278,8 +282,8 @@ SK쉴더스 추가 원본은 전체 해제 크기가200MiB 한도를 넘어 그�
 - 입력→동일 selector의 inputValue, 승인 원본→실제 fill 값, 결과 사례의 저장/재조회 값과 시간 순서를 검사한다.
 - 반복행을 구별할 관찰 문맥 없이 동일 모델 입력에 다른 자료 참조를 정답으로 붙이면 거절한다. 중복 예제도 거절한다.
 - 모델 messages에는 원본 값·파일·selector를 넣지 않는다. 알려진 개인 값과 패턴 검사를 병행한다.
-- 파일/사진 업로드·선택·탐색은 아직 지원하지 않는다. 입력 검수31개는 WINS test26/HRDMS train5이며
-  전체 지원 완주 또는 독립 지원서31개를 뜻하지 않는다. 자체 검수이며 독립 사람 gold가 아니다.
+- 파일/사진 업로드·선택·탐색은 아직 지원하지 않는다. 입력 검수36개는 WINS test26/HRDMS train5/SK dev5이며
+  전체 지원 완주 또는 독립 지원서36개를 뜻하지 않는다. 자체 검수이며 독립 사람 gold가 아니다.
 
 ```powershell
 python -m modeling.question_navigation.grounded_fill_dataset --episode C:\private-run\episode.json --review C:\private-run\review.json --trace C:\private-run\trace.zip --manifest C:\private-run\manifest.json --cases C:\private-run\cases.json --splits C:\private-run\splits.json --private-values C:\private-run\private-values.json --out C:\private-run\actions-new
@@ -287,3 +291,10 @@ python -m modeling.question_navigation.grounded_fill_dataset --episode C:\privat
 
 기존 플랫폼 분할을 그대로 사용하고 새 출력 폴더만 허용한다. 원본과 출력의 SHA는 report에 보존한다.
 원문 발췌의 의미·필드 대응·승인 범위는 검수자가 확인해야 한다. 자세한 실측은 EXP-0054를 따른다.
+
+### 현재 자료의 파일럿 범위
+
+결과 예제의 문항/필드 대응과 입력 행동은 서로 다른 과제다. 현재 입력 행동 학습 분할은5개뿐이며
+이를 범용 브라우저 조작 학습 자료가 충분하다는 의미로 사용하지 않는다. 기존 `inference.py`의
+navigation/extraction 입력 계약과 outcome JSONL도 같지 않다. 학습 전에 과제별 입력/출력·채점을 연결한다.
+4B는 첫 기준선이며 최종 모델 확정이 아니다. 추가 모델 비교와 GPU 대기는 ADR-0076, 수집 실측은 EXP-0055를 따른다.
