@@ -78,3 +78,4 @@
 | [EXP-0052](experiments/0052-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
 | [EXP-0053](experiments/0053-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
 | [EXP-0054](experiments/0054-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 완료 |
+| [EXP-0055](experiments/0055-outcome-pilot-preparation.md) | GPU 대기 중 자료 확대와 고정 분할 평가 준비 | ai | 완료 (CPU 배치, GPU 대기) |
