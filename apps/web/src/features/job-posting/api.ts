@@ -127,8 +127,9 @@ export function usePostingMetadata(postings: JobPosting[]) {
   const state = useFetch<PostingMetadata>(
     ids ? `/api/v1/job-posting-metadata?ids=${encodeURIComponent(ids)}` : null,
     metadataPending,
-    18,
-    10000,
+    // 로고 수집이 끝나기 전에 3분 제한으로 갱신을 중단하지 않는다.
+    Number.POSITIVE_INFINITY,
+    30000,
   );
   return applyPostingMetadata(
     postings,
