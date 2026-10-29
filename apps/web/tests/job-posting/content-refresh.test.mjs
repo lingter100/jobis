@@ -19,7 +19,8 @@ const posting = (state, content) => ({
   positions: [{ content, contentDelivery: { refreshState: state } }],
 });
 
-function harness(responses) {
+function harness(responses, { list = false } = {}) {
+  let clock = 0;
   const timers = new Map();
   const updates = [];
   const cleanups = [];
@@ -29,6 +30,7 @@ function harness(responses) {
   const api = {};
   vm.runInNewContext(compile("api"), {
     exports: api,
+    Date: class extends Date { static now() { return clock; } },
     AbortController,
     process: { env: {} },
     setTimeout: (fn, delay) => {
@@ -57,11 +59,14 @@ function harness(responses) {
       };
     },
   });
-  api.useJobPosting("example");
+  if (list) api.useJobPostings();
+  else api.useJobPosting("example");
   return {
     updates,
     timers,
     signals,
+    mountList: () => api.useJobPostings(),
+    setClock: (value) => { clock = value; },
     calls: () => calls,
     cleanup: () => cleanups.forEach((cleanup) => cleanup()),
     advance: async () => {
@@ -138,4 +143,30 @@ test("타임아웃된 요청 신호를 다음 원문 요청에 재사용하지 �
   assert.equal(h.calls(), 3);
   assert.equal(h.signals[2].aborted, false);
   assert.equal(h.updates.at(-1).value.data.positions[0].content, "<p>타임아웃 후 원문</p>");
+});
+
+
+test("목록에 재진입하면 최근 결과를 바로 표시하고 전체 다운로드를 반복하지 않는다", async () => {
+  const h = harness([{ items: [{ id: "one" }], total: 1 }], { list: true });
+  await setImmediate();
+  const next = h.mountList();
+  assert.equal(next.status, "ready");
+  assert.equal(next.data.items[0].id, "one");
+  assert.equal(h.calls(), 1);
+  h.cleanup();
+});
+
+test("목록 갱신 실패는 최근 목록을 보존하되 오래된 결과를 무기한 표시하지 않는다", async () => {
+  const h = harness([{ items: [{ id: "one" }], total: 1 }, new Error("network")], { list: true });
+  await setImmediate();
+  h.setClock(31000);
+  assert.equal(h.mountList().status, "ready");
+  await setImmediate();
+  assert.equal(h.calls(), 2);
+  assert.equal(h.updates.at(-1).value.status, "ready");
+  h.setClock(301000);
+  assert.equal(h.mountList().status, "loading");
+  await setImmediate();
+  assert.equal(h.updates.at(-1).value.status, "error");
+  h.cleanup();
 });

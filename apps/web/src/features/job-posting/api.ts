@@ -19,6 +19,15 @@ export const AI_API_URL = (process.env.NEXT_PUBLIC_AI_API_URL ?? "http://localho
 export type FetchState<T> =
   { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
 
+// 공개 목록만 메모리에 보관한다. 상세·개인 자료와 브라우저 저장소는 사용하지 않는다.
+const LIST_PATH = "/api/v1/job-postings";
+let listSnapshot: { data: unknown; checkedAt: number } | undefined;
+function listSnapshotFor<T>(path: string | null): T | undefined {
+  return path === LIST_PATH && listSnapshot && Date.now() - listSnapshot.checkedAt < 300000
+    ? (listSnapshot.data as T)
+    : undefined;
+}
+
 async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(`${AI_API_URL}${path}`, { signal });
   if (!response.ok) {
@@ -31,7 +40,9 @@ async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
           : `공고를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요. (${response.status})`,
     );
   }
-  return response.json() as Promise<T>;
+  const data = (await response.json()) as T;
+  if (path === LIST_PATH) listSnapshot = { data, checkedAt: Date.now() };
+  return data;
 }
 
 function errorMessage(error: unknown) {
@@ -48,11 +59,14 @@ function useFetch<T>(
 ): FetchState<T> {
   const [state, setState] = useState<{ path: string | null; value: FetchState<T> }>({
     path,
-    value: { status: "loading" },
+    value: listSnapshotFor<T>(path) !== undefined
+      ? { status: "ready", data: listSnapshotFor<T>(path) as T }
+      : { status: "loading" },
   });
 
   useEffect(() => {
     if (!path) return;
+    if (path === LIST_PATH && listSnapshot && Date.now() - listSnapshot.checkedAt < 30000) return;
     let active = true;
     let controller: AbortController | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -81,6 +95,7 @@ function useFetch<T>(
             }
             return;
           }
+          if (listSnapshotFor<T>(path) !== undefined) return;
           setState({
             path,
             value: {
