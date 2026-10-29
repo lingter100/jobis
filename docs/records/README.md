@@ -34,6 +34,7 @@
 | [TS-0024](troubleshooting/0024-preview-list-after-upstream-recovery.md) | 원격 502 복구 후 로컬 공고 목록 응답 지연 | ai | 진행 중 |
 | [TS-0025](troubleshooting/0025-logo-unicode-filename.md) | 한글 공백 파일명 로고 다운로드 실패 | ai | 진행 중 |
 | [TS-0026](troubleshooting/0026-independent-logo-refresh.md) | 원문 실패로 중단되는 로고 자동 수집 | ai | 진행 중 |
+| [TS-0027](troubleshooting/0027-original-logo-host.md) | 원본 기업 로고 미수집과 www 호스트 누락 | ai | 진행 중 |
 
 ## 실험
 
@@ -86,3 +87,4 @@
 | [EXP-0045](experiments/0045-preview-batch-overlay.md) | 공고 목록 미리보기 일괄 보완 응답 개선 | ai | 계획 |
 | [EXP-0046](experiments/0046-logo-url-encoding.md) | 기관 로고 주소 인코딩 복구 검증 | ai | 계획 |
 | [EXP-0047](experiments/0047-independent-logo-pipeline.md) | 원문 실패와 독립된 로고 자동 보완 검증 | ai | 계획 |
+| [EXP-0048](experiments/0048-original-posting-branding.md) | 원본 공고 기업 로고 자동 연결 검증 | ai | 계획 |
