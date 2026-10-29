@@ -45,11 +45,15 @@ EXP-0051로 학습용 정답 500건을 쓴 4B·8B 모델이 현재 서비스 모
 
 **B) 추천 영향**
 
-- 고른 모델로 진행 중 공고 전체를 다시 분석한다(`SERVE_MODEL=<고른 모델> serve_batch.sh`).
-- 결과는 공유 DB의 `posting_analysis` 표만 바꾼다(별도로 받은 DB에서 `--tables posting_analysis`).
-- 맞춤 추천 평가(EXP-0035와 같은 가상 구직자 12명, `run_eval.py --as-of 2026-10-27`)를 바꾸기 전·후 분석 결과로 각각 돌린다.
-- 새로 상위 10위에 들어온 미판정 공고는 같은 방식(시스템을 모르는 판정자)으로 판정한다.
+- 고른 모델로 2026-10-26 서비스 입력과 **같은 13,533건**을 같은 설정으로 다시 분석한다(`exp0052_reanalyze.sh`). 공고 집합을 고정해 모델만 바뀌게 한다.
+  - 속도 측정이 끝나면 자동으로 시작한다. 모델은 아래 A) 기준을 스크립트가 측정 로그에 적용해 고른다.
+- 추천 평가 DB 사본(`rec_jobs.db`, 분석 결과 = C의 2026-10-26 실행)을 복사하고, 복사본의 `posting_analysis`만 새 결과로 바꾼다(`collector.analysis import`).
+- 맞춤 추천 평가(EXP-0035와 같은 가상 구직자 12명, `run_eval.py --as-of 2026-10-27`)를 원본(전)과 복사본(후)에서 각각 돌린다.
+- 상위 10위에 새로 들어온 미판정 공고는 같은 판정 지침(시스템을 모르는 판정자)으로 판정한다.
 - 지표: nDCG@10, P@10, 확인된 조건 위반 비율
+- 판정을 통과하면 서비스 반영은 별도로 한다. 진행 중 공고로 다시 분석해 공유 DB의 `posting_analysis` 표만 올린다(별도로 받은 DB에서 `--tables posting_analysis`).
+
+> 계획 보완(2026-10-29 09:45, 측정 전): 처음 계획은 새 날짜로 진행 중 공고를 다시 분석하는 것이었다. 그러면 모델과 함께 공고 집합도 바뀌므로, 같은 13,533건을 다시 분석하도록 바꿨다. 판정 기준은 바꾸지 않았다.
 
 **판정(실행 전 고정):**
 
@@ -73,11 +77,29 @@ EXP-0051로 학습용 정답 500건을 쓴 4B·8B 모델이 현재 서비스 모
 ```bash
 # A) GPU 서버에서
 cd ~/jobis-gpu && setsid nohup bash exp0052_serve_speed.sh > logs/exp0052.log 2>&1 &
-# B) 고른 모델로 전체 재분석
-SERVE_MODEL=ckpt/<고른 모델>/merged setsid nohup bash serve_batch.sh <YYYYMMDD> > logs/serve_<YYYYMMDD>.log 2>&1 &
+# B) 속도 측정이 끝나면 기준대로 모델을 골라 같은 13,533건 재분석 (자동)
+cd ~/jobis-gpu && setsid nohup bash exp0052_reanalyze.sh > logs/exp0052_reanalyze.log 2>&1 &
+# 로컬: 평가 DB 복사본에 새 결과 넣기
+COLLECTOR_DB_PATH=<rec_jobs 복사본> uv run python -m collector.analysis import <labels_serving.jsonl> --manifest <manifest_serving.jsonl> --run 20261026_<모델>
+COLLECTOR_DB_PATH=<DB> PYTHONPATH=. uv run python notebooks/recommend_eval/run_eval.py --out <폴더> --as-of 2026-10-27 [--score]
 ```
 
 ## 6. 결과
+
+### B) 바꾸기 전 기준값 (2026-10-29 09:50, 로컬 CPU)
+
+- 현재 코드(직무 분류 보정 EXP-0042 포함), 평가 DB `rec_jobs.db`(분석 결과 = C의 2026-10-26 실행), `--as-of 2026-10-27`
+- 기존 판정 473건(EXP-0034~0039)에, 상위 10위에 새로 들어온 미판정 44건을 같은 판정 지침으로 더 판정했다(판정자 1명, 0점 18·1점 16·2점 10).
+- 미판정 0건
+
+| 시스템 | P@10 | nDCG@10 | 확인된 조건 위반 비율 |
+| --- | --- | --- | --- |
+| A 기존 검색 | 0.500 | 0.395 | 0.525 |
+| B0 추천(조건만) | 0.725 | 0.412 | 0 |
+| **B 추천(현재 서비스)** | **0.842** | **0.651** | **0** |
+
+- nDCG@10의 이상적 순위는 이 폴더의 모든 판정으로 만든다. 바꾼 뒤 결과를 판정하면 판정이 늘어나므로, 전·후는 마지막에 합친 판정으로 다시 계산해 비교한다.
+- 판정 원본과 순위는 저장소 밖 로컬 작업 폴더에 둔다(공고 원문 포함, 커밋하지 않음).
 
 ## 7. 해석
 
