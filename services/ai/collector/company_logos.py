@@ -27,8 +27,8 @@ from . import db, net
 from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
-LOGO_DISCOVERY_VERSION = 10
-BRANDING_DISCOVERY_VERSION = 4
+LOGO_DISCOVERY_VERSION = 11
+BRANDING_DISCOVERY_VERSION = 5
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -80,6 +80,8 @@ def origin(url, *, asset=False):
         if not address.is_global:
             raise ValueError("비공개 주소 차단")
     verified_asset_host = asset and host in {"static.wanted.co.kr", "opening-attachments.greetinghr.com"}
+    verified_asset_host = verified_asset_host or (asset and host == 'clogo.saramin.co.kr' and (u.path.startswith('/company/logo/') or u.path == '/robots.txt'))
+    verified_asset_host = verified_asset_host or (asset and host == 'imgs.jobkorea.co.kr' and ('/Co_Logo/Logo/' in u.path or u.path == '/robots.txt'))
     if not verified_asset_host and any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
         raise ValueError("채용 플랫폼 로고 제외")
     return "https://" + host.removeprefix("www.")
@@ -456,6 +458,17 @@ def posting_logos(con):
             result.setdefault(name_key(clean_company(org)), set()).add(url)
         except (ValueError, TypeError, UnicodeError):
             continue
+    # 동일 기업의 여러 채용 사이트 로고 URL을 서로 다른 기업으로 보지 않는다.
+    # 프로필에 직접 연결된 기업 전용 CDN을 우선하며 같은 출처 내 충돌은 유지한다.
+    for name, urls in result.items():
+        if len(urls) < 2:
+            continue
+        for host in ('clogo.saramin.co.kr', 'imgs.jobkorea.co.kr', 'static.wanted.co.kr', 'board.catch.co.kr'):
+            candidates = {url for url in urls if urlsplit(url).hostname == host}
+            if candidates:
+                if len(candidates) == 1:
+                    result[name] = candidates
+                break
     result.update(reviewed_logos(con))
     return result
 
@@ -826,7 +839,7 @@ def _run(con, directory, get, limit, budget, clock, names=None):
             continue
         homepages = companies.get(name, set())
         direct = declared.get(name, set())
-        failed_direct = manifest.get(name, {}).get("failed") and manifest.get(name, {}).get("kind") == "posting"
+        failed_direct = manifest.get(name, {}).get("failed") and manifest.get(name, {}).get("kind") == "posting" and manifest.get(name, {}).get('version') in (None, LOGO_DISCOVERY_VERSION)
         if name in verified_assets:
             identity = next(iter(verified_assets[name]))
             kind = "posting"
@@ -959,6 +972,7 @@ class LogoWorker:
 
     def _work(self):
         while not self.stopping.is_set():
+            progressed = False
             with self.priority_lock:
                 names, self.priority = self.priority, set()
             # 화면 우선 처리 중에도 미방문 기업의 전체 보완 배치를 굶기지 않는다.
@@ -969,10 +983,15 @@ class LogoWorker:
                 try:
                     with closing(self.connect()) as con:
                         options = {"names": selected} if selected else {}
-                        self.collect(con, limit=20, budget=15 if names else 30, **options)
+                        result = self.collect(con, limit=20, budget=15 if names else 30, **options)
+                        if isinstance(result, dict):
+                            reports = [result, *(value for value in result.values() if isinstance(value, dict))]
+                            progressed = progressed or any(report.get('attempted', 0) > 0 for report in reports)
                 except Exception as exc:  # noqa: BLE001 - 배치 실패와 무관하게 다음 단계로 진행
                     print(f"[company-logo-refresh] {type(exc).__name__}", flush=True)
-            self.wakeup.wait(self.interval)
+            # 초기 누락 목록은 계속 처리하고, 할 일이 없을 때만 정규 간격으로 쉰다.
+            # 호스트별 요청 간격과 실패 재시도 TTL은 각 수집 경로에서 유지한다.
+            self.wakeup.wait(min(self.interval, 1) if progressed else self.interval)
             self.wakeup.clear()
 
     def close(self):

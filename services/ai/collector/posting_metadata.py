@@ -87,6 +87,158 @@ def original_apply_url(source, raw):
     return url if isinstance(url,str) and re.fullmatch(r'https://www\.wanted\.co\.kr/wd/[0-9]+',url) else None
 
 
+def saramin_organization(body, expected, url):
+    """현재 채용 기업의 프로필 연결과 일치하는 로고만 허용한다."""
+    from urllib.parse import parse_qs, urljoin, urlsplit
+
+    soup = BeautifulSoup(body, 'html.parser')
+    profiles = set()
+    for anchor in soup.select('a[href]'):
+        target = urlsplit(urljoin(url, anchor['href']))
+        if target.hostname not in {'www.saramin.co.kr', 'saramin.co.kr'} or target.path != '/zf_user/company-info/view':
+            continue
+        if matches(anchor.get_text(' ', strip=True), expected):
+            csn = parse_qs(target.query).get('csn', [])
+            if len(csn) == 1:
+                profiles.add(csn[0])
+    if len(profiles) != 1:
+        raise ValueError('현재 채용 기업 프로필 불일치')
+    result = {'name': expected, 'evidenceUrl': url}
+    logos = set()
+    homes = set()
+    for anchor in soup.select('a[href]'):
+        target = urlsplit(urljoin(url, anchor['href']))
+        if target.hostname not in {'www.saramin.co.kr', 'saramin.co.kr'} or target.path != '/zf_user/company-info/view' or parse_qs(target.query).get('csn') != list(profiles):
+            continue
+        for image in anchor.select('img[src]'):
+            logo = urljoin(url, image['src']).replace('http://', 'https://', 1)
+            parsed = urlsplit(logo)
+            if matches(image.get('alt'), expected) and parsed.hostname == 'clogo.saramin.co.kr' and parsed.path.startswith('/company/logo/'):
+                logos.add(logo)
+        box = anchor.find_parent(class_='wrap_info')
+        if box:
+            for label in box.select('dt'):
+                cell = label.find_next_sibling('dd')
+                if label.get_text(strip=True) == '홈페이지' and cell:
+                    homes.update(a['href'] for a in cell.select('a[href]'))
+    if len(logos) == 1:
+        result['logo'] = logos.pop()
+    if len(homes) == 1:
+        result['url'] = homes.pop()
+    if not result.get('logo') and not result.get('url'):
+        raise ValueError('현재 기업의 로고·홈페이지 미등록')
+    return result
+
+
+def jobkorea_organization(body, expected, url, read):
+    """현재 공고의 CORP_INFO 데이터로 연결된 기업 프로필만 읽는다."""
+    from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
+
+    job = re.fullmatch(r'/Recruit/GI_Read/([0-9]+)', urlsplit(url).path, re.IGNORECASE)
+    if not job:
+        raise ValueError('채용 공고 번호 없음')
+    soup = BeautifulSoup(body, 'html.parser')
+    chunks = []
+    for script in soup.select('script'):
+        match = re.fullmatch(r'self\.__next_f\.push\((\[.*\])\);?', script.get_text(), re.DOTALL)
+        if match:
+            try:
+                payload = json.loads(match[1])
+                if len(payload) > 1 and isinstance(payload[1], str):
+                    chunks.append(payload[1])
+            except (ValueError, TypeError):
+                pass
+    stream = ''.join(chunks)
+    profiles = set()
+    for match in re.finditer(r'\{"mutations":\[\],"queries":', stream):
+        try:
+            state, _ = json.JSONDecoder().raw_decode(stream[match.start():])
+            for query in state.get('queries', []):
+                if query.get('queryKey') != ['CORP_INFO', job[1]]:
+                    continue
+                company = query.get('state', {}).get('data') or {}
+                info = company.get('top1000Companies') or {}
+                number, index = str(info.get('uniqueCompanyNo', '')), str(info.get('id', ''))
+                if matches((company.get('base') or {}).get('name'), expected) and number.isdigit() and index.isdigit():
+                    profiles.add(f'https://www.jobkorea.co.kr/company/{number}/?C_IDX={index}')
+        except (ValueError, TypeError, AttributeError):
+            continue
+    if len(profiles) != 1:
+        raise ValueError('현재 공고의 기업 프로필 없음')
+    profile = profiles.pop()
+    content, final = read(profile)
+    if urlsplit(final).hostname != 'www.jobkorea.co.kr' or urlsplit(final).path.rstrip('/') != urlsplit(profile).path.rstrip('/'):
+        raise ValueError('기업 프로필 이동 불일치')
+    soup = BeautifulSoup(content, 'html.parser')
+    if not any(matches(node.get_text(' ', strip=True), expected) for node in soup.select('.company-header-branding-body .name')):
+        raise ValueError('기업 프로필 이름 불일치')
+    logos = set()
+    for image in soup.select('img[src][alt]'):
+        if not matches(re.sub(r'\s*로고$', '', image['alt']), expected):
+            continue
+        logo = urlsplit(urljoin(final, image['src']).replace('http://', 'https://', 1))
+        if logo.hostname == 'imgs.jobkorea.co.kr' and '/Co_Logo/Logo/' in logo.path:
+            logos.add(logo._replace(query=urlencode([(k,v) for k,v in parse_qsl(logo.query) if k != 'v'])).geturl())
+    if len(logos) != 1:
+        raise ValueError('기업 프로필의 실제 로고 없음')
+    return {'name': expected, 'logo': logos.pop(), 'evidenceUrl': final}
+
+
+def rendered_saramin_branding(url, expected):
+    """공개 채용 화면의 동적 기업 영역을 읽는다. 지원·로그인 동작은 실행하지 않는다."""
+    from urllib.parse import urlsplit
+
+    from playwright.sync_api import Error as BrowserError
+    from playwright.sync_api import sync_playwright
+
+    from .application_resolver import public_url
+    from .company_logos import public_ip
+    url = public_url(url)
+    host = urlsplit(url).hostname
+    if host not in {'www.saramin.co.kr', 'saramin.co.kr'} or not net.allowed(url):
+        raise ValueError('공개 채용 화면만 허용')
+    public_ip(host)
+    try:
+        with sync_playwright() as runtime:
+            try:
+                browser = runtime.chromium.launch(headless=True)
+            except BrowserError:
+                browser = runtime.chromium.launch(channel='chrome', headless=True)
+            try:
+                context = browser.new_context(user_agent=net.USER_AGENT, accept_downloads=False)
+                checked = {host}
+                def route_request(route):
+                    request = route.request
+                    parsed = urlsplit(request.url)
+                    if parsed.scheme != 'https' or request.resource_type in {'image', 'font', 'media'}:
+                        route.abort()
+                        return
+                    try:
+                        if parsed.hostname not in checked:
+                            public_ip(parsed.hostname)
+                            checked.add(parsed.hostname)
+                        if request.is_navigation_request() and not net.allowed(request.url):
+                            route.abort()
+                            return
+                    except (ValueError, OSError):
+                        route.abort()
+                        return
+                    route.continue_()
+                context.route('**/*', route_request)
+                page = context.new_page()
+                net.throttle(url)
+                page.goto(url, wait_until='domcontentloaded', timeout=20000)
+                page.locator('.wrap_info a[href*="/company-info/view?"]').first.wait_for(state='attached', timeout=10000)
+                final = public_url(page.url)
+                if urlsplit(final).hostname not in {'www.saramin.co.kr', 'saramin.co.kr'}:
+                    raise ValueError('원본 채용 사이트 이탈')
+                return saramin_organization(page.content(), expected, final)
+            finally:
+                browser.close()
+    except BrowserError:
+        raise ValueError('공개 기업 로고 화면 조회 실패') from None
+
+
 def branding(url, expected, *, read=None):
     """원본 공고의 기업명이 일치하는 조직 로고만 읽는다. 사이트 헤더 로고는 사용하지 않는다."""
     from urllib.parse import urljoin, urlsplit
@@ -106,6 +258,21 @@ def branding(url, expected, *, read=None):
         final = application_resolver.public_url(final)
         soup = BeautifulSoup(body, "html.parser")
         organizations = []
+        if urlsplit(final).hostname == 'www.jobkorea.co.kr':
+            try:
+                organizations.append(jobkorea_organization(body, expected, final, read))
+            except (ValueError, OSError, net.Disallowed):
+                pass
+        if urlsplit(final).hostname in {'www.wanted.co.kr', 'wanted.co.kr'}:
+            boot = soup.select_one('script#__NEXT_DATA__')
+            try:
+                initial = json.loads(boot.get_text())['props']['pageProps']['initialData'] if boot else {}
+                company = initial.get('company') or {}
+                job = re.fullmatch(r'/wd/([0-9]+)', urlsplit(final).path)
+                if job and str(initial.get('id')) == job[1] and matches(company.get('company_name'), expected):
+                    organizations.append({'name': expected, 'logo': company.get('logo_image')})
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
         for node in soup.select('script[type="application/ld+json"]'):
             try:
                 payload = json.loads(node.get_text())
@@ -149,6 +316,14 @@ def branding(url, expected, *, read=None):
             home = re.search(r'홈페이지\s*:\s*(https?://[^\s,]+)',description)
             if matches(owner,expected) and home:
                 organizations.append({'name':expected,'url':home[1]})
+            try:
+                organizations.append(saramin_organization(body, expected, final))
+            except ValueError:
+                if matches(owner, expected) and read is application_resolver.page:
+                    try:
+                        organizations.append(rendered_saramin_branding(final, expected))
+                    except (ValueError, OSError, net.Disallowed):
+                        pass
         verified = []
         homepages = []
         for company in organizations:

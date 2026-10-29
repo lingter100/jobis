@@ -193,6 +193,23 @@ def test_declared_logo_requires_matching_company_and_supported_source(con):
     declared_posting(con, declared_name="다른기업")
     declared_posting(con, source="unknown")
     assert logos.posting_logos(con) == {}
+
+
+def test_same_employer_logos_from_multiple_job_sites_remain_usable(con):
+    con.execute('CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)')
+    for logo in ['https://board.catch.co.kr/Upload/Job/Company/CI/owner.png', 'https://clogo.saramin.co.kr/company/logo/owner.png']:
+        con.execute('INSERT INTO postings VALUES(?,?,?)', ('work24', '예시기업', json.dumps({'employerBranding': {'name':'예시기업','logo':logo}})))
+    assert logos.posting_logos(con)['예시기업'] == {'https://clogo.saramin.co.kr/company/logo/owner.png'}
+    assert logos.run(con, get=provider([]))['stored'] == 1
+    item = {'companyName':'예시기업'}
+    logos.attach(con, [item])
+    assert item.get('logoUrl')
+    # 같은 출처에서 서로 다른 로고를 주장하면 여전히 자동 선택하지 않는다.
+    con.execute('INSERT INTO postings VALUES(?,?,?)', ('work24', '예시기업', json.dumps({'employerBranding': {'name':'예시기업','logo':'https://clogo.saramin.co.kr/company/logo/other.png'}})))
+    assert len(logos.posting_logos(con)['예시기업']) > 1
+    item = {'companyName':'예시기업'}
+    logos.attach(con, [item])
+    assert not item.get('logoUrl')
     assert logos.run(con, get=provider([]))["attempted"] == 0
 
 
@@ -663,6 +680,36 @@ def test_reviewed_logo_without_evidence_is_not_used(tmp_path):
 def test_binary_octet_stream_requires_real_raster_signature():
     assert logos.logo_media_type('binary/octet-stream',png())
     assert not logos.logo_media_type('binary/octet-stream',b'<html>not a logo</html>')
+
+
+def test_employer_logo_host_also_allows_its_robots_check():
+    url = 'https://clogo.saramin.co.kr/company/logo/owner.png'
+    calls = []
+    def get(target, limit=logos.MAX_BYTES):
+        logos.origin(target, asset=True)
+        calls.append(target)
+        return (200, 'text/plain', b'User-agent: *\nAllow: /', target) if target.endswith('/robots.txt') else (200, 'image/png', png(), target)
+    body, final = logos.download_declared_logo(url, get)
+    assert body.startswith(b'\x89PNG')
+    assert final == url
+    assert calls == ['https://clogo.saramin.co.kr/robots.txt', url]
+
+
+def test_logo_worker_drains_remaining_evidence_without_regular_idle_wait():
+    import threading
+    calls = []
+    completed = threading.Event()
+    def collect(con, **kwargs):
+        calls.append(kwargs)
+        if len(calls) >= 2:
+            completed.set()
+        return {'attempted': 0, 'originalBranding': {'attempted': 1, 'stored': 1}}
+    worker = logos.LogoWorker(connect=lambda: sqlite3.connect(':memory:'), collect=collect, interval=3600)
+    try:
+        assert completed.wait(3)
+        assert len(calls) >= 2
+    finally:
+        worker.close()
 
 
 @pytest.mark.parametrize("with_apply", [True, False])

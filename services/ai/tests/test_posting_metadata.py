@@ -352,6 +352,66 @@ def test_group_homepage_render_failure_becomes_retryable_collection_error(monkey
         posting_metadata.rendered_employer_homepage('https://tenant.recruiter.co.kr/career/jobs/1','Company')
 
 
+def test_saramin_company_logo_is_bound_to_exact_employer_profile():
+    body = '''<div class="wrap_info"><h3><a href="/zf_user/company-info/view?csn=OWNER">예시기업</a></h3>
+    <div class="logo"><a href="/zf_user/company-info/view?csn=OWNER"><img alt="예시기업" src="https://clogo.saramin.co.kr/company/logo/owner.png"></a></div>
+    <dl><dt>홈페이지</dt><dd><a href="https://employer.example.com">기업</a></dd></dl></div>
+    <a href="/zf_user/company-info/view?csn=OTHER"><img alt="예시기업" src="https://clogo.saramin.co.kr/company/logo/wrong.png"></a>'''
+    url = 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1'
+    result = posting_metadata.saramin_organization(body, '예시기업', url)
+    assert result['logo'] == 'https://clogo.saramin.co.kr/company/logo/owner.png'
+    assert result['url'] == 'https://employer.example.com'
+    assert logos.origin(result['logo'], asset=True) == 'https://clogo.saramin.co.kr'
+    with pytest.raises(ValueError):
+        posting_metadata.saramin_organization(body, '다른기업', url)
+    with pytest.raises(ValueError):
+        logos.origin('https://clogo.saramin.co.kr/platform-logo.png', asset=True)
+
+
+def test_saramin_unregistered_logo_is_not_replaced_with_platform_logo():
+    body = '<a href="/zf_user/company-info/view?csn=OWNER">예시기업</a><img alt="예시기업" src="https://www.saraminimage.co.kr/logo.png">'
+    with pytest.raises(ValueError):
+        posting_metadata.saramin_organization(body, '예시기업', 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1')
+
+
+def test_wanted_current_job_company_logo_excludes_banner_and_other_job():
+    data = {'props': {'pageProps': {'initialData': {'id': 123, 'company': {
+        'company_name': '예시기업', 'logo_image': 'https://static.wanted.co.kr/images/wdes/logo.png',
+        'title_images': ['https://static.wanted.co.kr/images/company/banner.jpg']}}}}}
+    body = '<script id="__NEXT_DATA__" type="application/json">' + json.dumps(data) + '</script>'
+    read = lambda url: (body, url)
+    result = posting_metadata.branding('https://www.wanted.co.kr/wd/123', '예시기업', read=read)
+    assert result['logo'].endswith('/images/wdes/logo.png')
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://www.wanted.co.kr/wd/456', '예시기업', read=read)
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://www.wanted.co.kr/wd/123', '다른기업', read=read)
+
+
+@pytest.mark.parametrize('query_job,profile_name,success', [('123','예시기업',True), ('456','예시기업',False), ('123','다른기업',False)])
+def test_jobkorea_logo_requires_current_job_and_matching_profile(query_job, profile_name, success):
+    state = {'mutations': [], 'queries': [{'queryKey': ['CORP_INFO', query_job], 'state': {'data': {
+        'base': {'name': '예시기업'}, 'top1000Companies': {'id': 7, 'uniqueCompanyNo': '99'}}}}]}
+    flight = '18:["$","component",null,{"state":' + json.dumps(state, separators=(',',':')) + '} ]'
+    body = '<script>self.__next_f.push(' + json.dumps([1, flight]) + ')</script>'
+    profile = '<div class="company-header-branding-body"><div class="name">' + profile_name + '</div></div><img alt="예시기업 로고" src="https://imgs.jobkorea.co.kr/img1/Co_Logo/Logo/owner.png?v=123&amp;hash=r"><img alt="JOBKOREA" src="https://file2.jobkorea.co.kr/promotion.png">'
+    calls = []
+    def read(url):
+        calls.append(url)
+        assert url == 'https://www.jobkorea.co.kr/company/99/?C_IDX=7'
+        return profile, url
+    url = 'https://www.jobkorea.co.kr/Recruit/GI_Read/123'
+    if success:
+        result = posting_metadata.jobkorea_organization(body, '예시기업', url, read)
+        assert result['logo'] == 'https://imgs.jobkorea.co.kr/img1/Co_Logo/Logo/owner.png?hash=r'
+        assert logos.origin(result['logo'], asset=True) == 'https://imgs.jobkorea.co.kr'
+    else:
+        with pytest.raises(ValueError):
+            posting_metadata.jobkorea_organization(body, '예시기업', url, read)
+        if query_job != '123':
+            assert calls == []
+
+
 def test_public_listing_cache_preserves_items_and_gzip(tmp_path):
     import gzip
     calls=[]
