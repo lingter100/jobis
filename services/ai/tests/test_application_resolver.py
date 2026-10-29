@@ -143,8 +143,8 @@ def test_failure_and_retry_do_not_become_a_fake_direct_link(tmp_path):
     data = json.loads(con.execute("SELECT raw FROM postings").fetchone()[0])
     assert data["applicationResolution"]["status"] == "blocked"
     assert resolver.destination(data, "original") == "original"
-    assert resolver.collect(con, read=read, clock=lambda: 3599)["checked"] == 0
-    assert resolver.collect(con, read=read, clock=lambda: 3701)["checked"] == 1
+    assert resolver.collect(con, read=read, clock=lambda: 159)["checked"] == 0
+    assert resolver.collect(con, read=read, clock=lambda: 161)["checked"] == 1
     con.close()
 
 
@@ -275,3 +275,150 @@ def test_malformed_cached_resolution_is_rechecked_not_trusted():
     ]:
         assert resolver.stored({"applicationResolution": value}) is None
         assert resolver.destination({"applicationResolution": value}, "original") == "original"
+
+
+def test_explicit_source_address_survives_target_access_limit():
+    first = "https://www.catch.co.kr/NCS/RecruitInfoDetails/1"
+    target = "https://employer.example.com/jobs/123"
+    read, calls = reader({first: f'<h1>Example</h1><script>K.ApplyURL="{target}";</script>', target: PermissionError()})
+    result = resolver.resolve(first, "Example", read=read)
+    assert result["status"] == "located" and result["targetUrl"] == target
+    assert result["accessStatus"] == "blocked" and result["evidenceUrl"] == first
+    assert resolver.destination({"applicationResolution": result}, "old") == target
+    assert calls == [first, target]
+
+
+def test_company_listing_finds_only_matching_job_and_alias_is_supported():
+    home = "https://employer.example.com/"
+    target = "https://employer.example.com/jobs/123"
+    read, _calls = reader(
+        {
+            home: f'<h1>Example</h1><a href="{target}">신입 업무지원직 병동 직원 채용</a><a href="/jobs/124">신입 업무지원직 미화 직원 채용</a>',
+            target: "<h1>Example 병동 직원 채용</h1>",
+        }
+    )
+    result = resolver.resolve(home, "Example", title="Example 신입 업무지원직 병동 직원 채용 공고", read=read)
+    assert result["targetUrl"] == target and result["status"] == "resolved"
+    read, _ = reader({target: "<h1>Official English Employer 채용</h1>"})
+    assert (
+        resolver.resolve(target, "공식한글기업", aliases=["Official English Employer"], read=read)["status"]
+        == "resolved"
+    )
+
+
+def test_matching_alternative_source_resolves_existing_row_not_other_job(tmp_path):
+    con = sqlite3.connect(tmp_path / "jobs.db")
+    con.executescript(db.SCHEMA)
+    primary = "https://job.alio.go.kr/recruitview.do?idx=1"
+    alternative = "https://employer.example.com/jobs/ward"
+    wrong = "https://employer.example.com/jobs/cleaning"
+    db.upsert(con, "alio_web", "1", "Company 신입 업무지원직 병동 직원 채용", "Company", primary)
+    db.upsert(con, "work24", "2", "Company 신입 업무지원직 병동 직원 채용", "Company", alternative)
+    db.upsert(con, "work24", "3", "Company 신입 업무지원직 미화 직원 채용", "Company", wrong)
+    con.commit()
+    rid = con.execute("SELECT id FROM postings WHERE source='alio_web'").fetchone()[0]
+    read, calls = reader({primary: PermissionError(), alternative: "<h1>Company 병동 채용</h1>"})
+    assert resolver.collect(con, ids=[rid], read=read, clock=lambda: 100)["resolved"] == 1
+    data = json.loads(con.execute("SELECT raw FROM postings WHERE id=?", (rid,)).fetchone()[0])["applicationResolution"]
+    assert data["targetUrl"] == alternative and data["alternativeSourceUrl"] == alternative
+    assert wrong not in calls
+    con.close()
+
+
+def test_unresolved_results_are_scheduled_for_followup_not_daily_final_state(tmp_path):
+    con = sqlite3.connect(tmp_path / "jobs.db")
+    con.executescript(db.SCHEMA)
+    url = "https://demoday.co.kr/recruits/1"
+    db.upsert(con, "demoday", "1", "Hiring", "Company", url)
+    con.commit()
+    read, _ = reader({url: "<h1>Company</h1>"})
+    resolver.collect(con, read=read, clock=lambda: 100)
+    first = json.loads(con.execute("SELECT raw FROM postings").fetchone()[0])["applicationResolution"]
+    assert first["nextCheckAt"] == 160 and first["attempts"] == 1
+    resolver.collect(con, read=read, clock=lambda: 161)
+    second = json.loads(con.execute("SELECT raw FROM postings").fetchone()[0])["applicationResolution"]
+    assert second["nextCheckAt"] == 461 and second["attempts"] == 2
+    con.close()
+
+
+def test_previously_closed_job_does_not_reopen_on_blocked_refresh(tmp_path):
+    con = sqlite3.connect(tmp_path / "jobs.db")
+    con.executescript(db.SCHEMA)
+    url = "https://employer.example.com/jobs/1"
+    db.upsert(
+        con,
+        "recruiter",
+        "1",
+        "Hiring",
+        "Company",
+        url,
+        raw={"applicationResolution": {"version": 1, "status": "closed", "checkedAt": 0, "targetUrl": url}},
+    )
+    con.commit()
+    read, _ = reader({url: PermissionError()})
+    resolver.collect(con, read=read, clock=lambda: 100)
+    result = resolver.stored(json.loads(con.execute("SELECT raw FROM postings").fetchone()[0]))
+    assert result["status"] == "closed" and result["version"] == resolver.VERSION
+    con.close()
+
+
+def test_collector_proof_requires_exact_original_job_url():
+    good = "https://careers.kakao.com/jobs/S-4699"
+    proof = resolver.reusable_proof("public_resolution", "group:kakao-S-4699-1", "카카오헬스케어", good)
+    assert proof["targetUrl"] == good and proof["evidenceType"] == "collector_contract"
+    assert (
+        resolver.reusable_proof(
+            "public_resolution", "group:kakao-S-4699-1", "카카오헬스케어", "https://careers.kakao.com/jobs/S-4689"
+        )
+        is None
+    )
+    assert resolver.reusable_proof("unknown", "1", "Company", good) is None
+
+
+def test_company_brand_word_does_not_prevent_same_job_match():
+    one = resolver.title_terms("2027년 동계 IBK기업은행 체험형 청년인턴 채용공고", "중소기업은행")
+    other = resolver.title_terms("2027년 동계 체험형 청년인턴 채용 공채", "중소기업은행")
+    assert one == other
+
+
+def test_due_followup_is_not_starved_by_new_rows(tmp_path):
+    con = sqlite3.connect(tmp_path / "jobs.db")
+    con.executescript(db.SCHEMA)
+    url = "https://demoday.co.kr/recruits/1"
+    db.upsert(
+        con,
+        "demoday",
+        "1",
+        "Hiring",
+        "Company",
+        url,
+        raw={
+            "applicationResolution": {
+                "version": resolver.VERSION,
+                "status": "review",
+                "checkedAt": 100,
+                "nextCheckAt": 160,
+                "attempts": 1,
+            }
+        },
+    )
+    for sid in range(2, 12):
+        db.upsert(con, "demoday", str(sid), "Hiring", "Company", "https://demoday.co.kr/recruits/" + str(sid))
+    con.commit()
+    read, calls = reader({url: "<h1>Company</h1>"})
+    resolver.collect(con, limit=1, clock=lambda: 161, read=read)
+    assert calls == [url]
+    con.close()
+
+
+def test_missing_employer_does_not_accept_arbitrary_page():
+    def read(url):
+        raise AssertionError("회사명 없이 원문을 승인하면 안 됨")
+
+    assert resolver.resolve("https://employer.example.com/jobs/1", None, aliases=["Wrong alias"], read=read)["status"] == "review"
+    assert (
+        resolver.reusable_proof(
+            "public_resolution", "group:kakao-S-4699-1", None, "https://careers.kakao.com/jobs/S-4699"
+        )
+        is None
+    )

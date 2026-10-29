@@ -17,7 +17,7 @@ from . import db, net
 from .company_logos import PinnedHTTPS, name_key
 from .config import USER_AGENT
 
-VERSION = 1
+VERSION = 2
 HUBS = {
     "www.work24.go.kr",
     "job.alio.go.kr",
@@ -153,11 +153,62 @@ def candidates(body, url):
     return values
 
 
-def resolve(url, company, *, read=page, clock=time.time):
+def is_listing(url):
+    path = urlsplit(url).path
+    return path.rstrip("/").rsplit("/", 1)[-1].lower() in {
+        "",
+        "index",
+        "index.do",
+        "index.html",
+        "home",
+        "main",
+        "jobs",
+        "recruit",
+        "careers",
+        "list",
+        "login",
+        "signin",
+        "auth",
+    } or bool(re.search(r"/(?:company|CompSummary)(?:/|$)", path, re.IGNORECASE))
+
+
+def title_terms(title, company):
+    title = (title or "").replace(company or "", "")
+    common = {"채용", "공고", "공채", "직원", "모집", "신입", "경력", "채용공고", "정규직", "계약직", "주식회사"}
+    return {
+        t.lower()
+        for t in re.findall(r"[A-Za-z가-힣]{2,}", title)
+        if t not in common and not (len(company or "") >= 5 and t.endswith(company[-4:]))
+    }
+
+
+def matching_job_links(soup, url, title, company):
+    terms = title_terms(title, company)
+    if len(terms) < 2:
+        return []
+    matches = []
+    for a in soup.select("a[href]"):
+        label = name_key(a.get_text(" ", strip=True))
+        if not all(name_key(term) in label for term in terms):
+            continue
+        try:
+            target = public_url(urljoin(url, a["href"]))
+        except (ValueError, TypeError):
+            continue
+        if urlsplit(target).hostname == urlsplit(url).hostname and not is_listing(target):
+            matches.append(target)
+    return list(dict.fromkeys(matches))
+
+
+def resolve(url, company, *, title="", aliases=(), read=page, clock=time.time):
     initial = public_url(url)
     current = initial
     chain = []
+    proof = None
+    labels = [value for value in [company, *aliases] if len(name_key(value)) >= 2]
     result = {"version": VERSION, "sourceUrl": initial, "checkedAt": clock(), "status": "review"}
+    if len(name_key(company)) < 2 or not labels or company in {"회사명 미표기", "기관명 미표기"}:
+        return dict(result, reason="기업명 확인 필요", chain=[])
     try:
         for _ in range(5):
             if current in chain:
@@ -173,24 +224,16 @@ def resolve(url, company, *, read=page, clock=time.time):
             ).path.endswith("/invalid"):
                 return dict(result, status="closed", targetUrl=current, chain=chain)
             if host not in HUBS:
-                path = urlsplit(final).path
-                if path.rstrip("/").rsplit("/", 1)[-1].lower() in {
-                    "",
-                    "index",
-                    "index.do",
-                    "index.html",
-                    "home",
-                    "main",
-                    "jobs",
-                    "recruit",
-                    "careers",
-                    "list",
-                    "login",
-                    "signin",
-                    "auth",
-                } or re.search(r"/(?:company|CompSummary)(?:/|$)", path, re.IGNORECASE):
-                    return dict(result, status="review", chain=chain)
-                if len(chain) == 1 and name_key(company) not in name_key(text):
+                if is_listing(final):
+                    if len(chain) == 1 and not any(name_key(label) in name_key(text) for label in labels):
+                        return dict(result, status="review", reason="기업 채용 목록 불일치", chain=chain)
+                    links = matching_job_links(soup, final, title, company)
+                    if len(links) == 1:
+                        current = links[0]
+                        proof = final
+                        continue
+                    return dict(result, status="review", reason="개별 모집 공고 추가 탐색 필요", chain=chain)
+                if len(chain) == 1 and not any(name_key(label) in name_key(text) for label in labels):
                     return dict(result, status="review", reason="접수 페이지 기업명 미확인", chain=chain)
                 return dict(
                     result, status="platform" if host in PLATFORMS else "resolved", targetUrl=final, chain=chain
@@ -207,9 +250,9 @@ def resolve(url, company, *, read=page, clock=time.time):
                         org = row.get("hiringOrganization") or {}
                         structured.append(org.get("name", "") if isinstance(org, dict) else "")
             identity_ok = (
-                any(name_key(name) == name_key(company) for name in structured)
+                any(name_key(name) == name_key(label) for name in structured for label in labels)
                 if structured
-                else name_key(company) in name_key(text)
+                else any(name_key(label) in name_key(text) for label in labels)
             )
             if not identity_ok:
                 return dict(result, status="review", reason="기업명 불일치", chain=chain)
@@ -217,11 +260,22 @@ def resolve(url, company, *, read=page, clock=time.time):
             if len(links) != 1:
                 offline = bool(re.search(r"접수\s*방법.{0,120}(?:방문|우편|이메일|전자우편)", text))
                 return dict(result, status="offline" if not links and offline else "review", chain=chain)
+            proof = final
             current = links[0]
         return dict(result, status="review", reason="지원 링크 단계 초과", chain=chain)
     except PermissionError:
+        if proof and urlsplit(current).hostname not in HUBS and not is_listing(current):
+            return dict(
+                result, status="located", targetUrl=current, evidenceUrl=proof, accessStatus="blocked", chain=chain
+            )
         return dict(result, status="blocked", chain=chain)
-    except (ValueError, OSError, http.client.HTTPException):
+    except ValueError:
+        return dict(result, status="error", chain=chain)
+    except (OSError, http.client.HTTPException):
+        if proof and urlsplit(current).hostname not in HUBS and not is_listing(current):
+            return dict(
+                result, status="located", targetUrl=current, evidenceUrl=proof, accessStatus="error", chain=chain
+            )
         return dict(result, status="error", chain=chain)
 
 
@@ -229,16 +283,29 @@ def stored(raw):
     value = raw.get("applicationResolution") if isinstance(raw, dict) else None
     if not isinstance(value, dict) or value.get("version") != VERSION:
         return None
-    if value.get("status") not in {"resolved", "platform", "closed", "offline", "review", "blocked", "error"}:
+    if value.get("status") not in {
+        "resolved",
+        "platform",
+        "located",
+        "closed",
+        "offline",
+        "review",
+        "blocked",
+        "error",
+    }:
         return None
     if not isinstance(value.get("checkedAt"), (int, float)):
+        return None
+    if "nextCheckAt" in value and not isinstance(value["nextCheckAt"], (int, float)):
+        return None
+    if "attempts" in value and (not isinstance(value["attempts"], int) or value["attempts"] < 0):
         return None
     return value
 
 
 def destination(raw, fallback):
     value = stored(raw)
-    if value and value.get("status") in {"resolved", "platform", "closed"}:
+    if value and value.get("status") in {"resolved", "platform", "located", "closed"}:
         try:
             return public_url(value["targetUrl"])
         except (KeyError, ValueError, TypeError):
@@ -246,11 +313,57 @@ def destination(raw, fallback):
     return fallback
 
 
-def collect(con, *, ids=None, limit=10, budget=30, read=page, clock=time.time):
+def reusable_proof(source, sid, company, url):
+    """이미 원문을 검토한 정확한 직무 근거만 재사용한다. 새 기업 목록을 추가하지 않는다."""
+    from .application_links import records
+
+    if len(name_key(company)) < 2 or company in {"회사명 미표기", "기관명 미표기"}:
+        return None
+    row = records().get(f"{source}-{sid}-1")
+    if row and name_key(row["companyName"]) == name_key(company):
+        return {
+            "targetUrl": row["applyUrl"],
+            "evidenceUrl": row["evidenceUrl"],
+            "evidenceType": "reviewed_source",
+            "accessStatus": "unconfirmed",
+        }
+    provider = None
+    identifier = None
+    if source.startswith("group:"):
+        provider = source.split(":", 1)[1]
+        identifier = sid
+    elif source == "public_resolution":
+        match = re.fullmatch(r"group:([a-z0-9_]+)-(.+)-1", sid)
+        if match:
+            provider, identifier = match.groups()
+    if not provider or not re.fullmatch(r"[a-z0-9_]+", provider):
+        return None
+    try:
+        import importlib
+
+        module = importlib.import_module("collector.sources.groups." + provider)
+        template = getattr(module, "DETAIL", None)
+        if not isinstance(template, str) or template.count("{}") != 1:
+            return None
+        canonical = public_url(template.format(identifier))
+        if canonical != public_url(url):
+            return None
+        return {
+            "targetUrl": canonical,
+            "evidenceUrl": module.SITE["home"],
+            "evidenceType": "collector_contract",
+            "accessStatus": "unconfirmed",
+        }
+    except (ImportError, AttributeError, KeyError, ValueError):
+        return None
+
+
+def collect(con, *, ids=None, limit=10, budget=30, read=page, clock=time.time, force=False):
     start = clock()
     stats = {"checked": 0, "resolved": 0, "deferred": 0}
     selected = set(ids) if ids else None
     rows = con.execute("SELECT id,source,source_id,org,url,raw FROM postings ORDER BY last_seen DESC").fetchall()
+    titles = {row[0]: row[1] for row in con.execute("SELECT id,title FROM postings")}
     pending = []
     for row in rows:
         rid, source, sid, org, url, text = row
@@ -268,18 +381,82 @@ def collect(con, *, ids=None, limit=10, budget=30, read=page, clock=time.time):
         if not url:
             continue
         old = stored(raw)
-        ttl = 3600 if old and old.get("status") in {"blocked", "error"} else 86400
-        if old and start - old.get("checkedAt", 0) < ttl:
+        ttl = 60 if old and old.get("status") in {"blocked", "error", "review", "located"} else 86400
+        next_check = old.get("nextCheckAt", old.get("checkedAt", 0) + ttl) if old else 0
+        if old and not force and start < next_check:
             continue
-        pending.append((old.get("checkedAt", 0) if old else 0, row, url))
-    for _, row, url in sorted(pending, key=lambda value: value[0]):
+        followup = bool(old and old.get("status") in {"review", "blocked", "error", "located"})
+        pending.append((0 if followup else 1, old.get("checkedAt", 0) if old else 0, row, url))
+    from itertools import zip_longest
+
+    ordered = sorted(pending, key=lambda value: (value[0], value[1]))
+    due = [value for value in ordered if value[0] == 0]
+    fresh = [value for value in ordered if value[0] == 1]
+    scheduled = [value for pair in zip_longest(due, fresh) for value in pair if value is not None]
+    for _, _, row, url in scheduled:
         if stats["checked"] >= limit or clock() - start >= budget:
             break
         rid, source, sid, org, _, _ = row
         try:
-            result = resolve(url, org, read=read, clock=clock)
+            from .employer_homepages import labels_for
+
+            result = resolve(url, org, title=titles.get(rid, ""), aliases=labels_for(con, org), read=read, clock=clock)
+            if result["status"] in {"review", "blocked", "error"}:
+                terms = title_terms(titles.get(rid, ""), org)
+                alternatives = []
+                if len(terms) >= 2 and len(name_key(org)) >= 2:
+                    for other in rows:
+                        if other[0] == rid or name_key(other[3]) != name_key(org):
+                            continue
+                        other_terms = title_terms(titles.get(other[0], ""), org)
+                        if (
+                            len(terms & other_terms) < 2
+                            or len(terms & other_terms) / max(len(terms | other_terms), 1) < 0.8
+                        ):
+                            continue
+                        if other[4] and other[4] != url:
+                            alternatives.append(other)
+                found = []
+                for other in alternatives[:2]:
+                    alternative = resolve(
+                        other[4],
+                        org,
+                        title=titles.get(other[0], ""),
+                        aliases=labels_for(con, org),
+                        read=read,
+                        clock=clock,
+                    )
+                    if alternative["status"] in {"resolved", "platform", "located", "closed"}:
+                        found.append((other, alternative))
+                if found and len({item[1].get("targetUrl") for item in found}) == 1:
+                    other, result = found[0]
+                    result = dict(result, sourceUrl=url, alternativeSourceUrl=other[4], alternativeRowId=other[0])
         except (ValueError, TypeError):
             result = {"version": VERSION, "status": "review", "checkedAt": clock()}
+        if result["status"] in {"review", "blocked", "error"}:
+            evidence = reusable_proof(source, sid, org, url)
+            if evidence:
+                result = dict(result, **evidence, status="located")
+        prior_raw = json.loads(row[5] or "{}")
+        previous = stored(prior_raw)
+        historical = prior_raw.get("applicationResolution", {})
+        if (
+            not previous
+            and isinstance(historical, dict)
+            and historical.get("version") == 1
+            and historical.get("status") == "closed"
+        ):
+            previous = historical
+        if previous and previous.get("status") == "closed" and result["status"] in {"located", "blocked", "error"}:
+            result = dict(previous, version=VERSION, checkedAt=clock(), accessStatus=result["status"])
+        attempts = (previous or {}).get("attempts", 0) + 1
+        result["attempts"] = attempts
+        delay = (
+            (60 if attempts == 1 else 300 if attempts == 2 else 3600)
+            if result["status"] in {"review", "blocked", "error", "located"}
+            else 86400
+        )
+        result["nextCheckAt"] = clock() + delay
         # 다른 작업자의 보완 값을 지우지 않도록 조회 후 최신 행을 다시 읽는다.
         con.execute("BEGIN IMMEDIATE")
         latest = con.execute("SELECT raw FROM postings WHERE id=?", (rid,)).fetchone()
@@ -293,8 +470,8 @@ def collect(con, *, ids=None, limit=10, budget=30, read=page, clock=time.time):
         con.execute("UPDATE postings SET raw=? WHERE id=?", (json.dumps(data, ensure_ascii=False), rid))
         con.commit()
         stats["checked"] += 1
-        stats["resolved"] += result["status"] in {"resolved", "platform", "closed"}
-        stats["deferred"] += result["status"] not in {"resolved", "platform", "closed"}
+        stats["resolved"] += result["status"] in {"resolved", "platform", "located", "closed"}
+        stats["deferred"] += result["status"] not in {"resolved", "platform", "located", "closed"}
     if stats["checked"]:
         revision(con).touch()
     return stats

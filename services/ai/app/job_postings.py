@@ -321,7 +321,7 @@ def merge_group(rows):
         if specific:
             rep["applyUrl"] = rep["positions"][0]["applyUrl"] = specific
     # 같은 공고의 출처 중 실제 확인한 접수처가 있으면 대표 출처와 별개로 우선한다.
-    direct = next((p for _,p in converted if p['positions'][0].get('applicationLinkStatus') in {'resolved','platform','closed'}),None)
+    direct = next((p for _,p in converted if p['positions'][0].get('applicationLinkStatus') in {'resolved','platform','located','closed'}),None)
     if direct:
         for field in ('applyUrl','applicationLinkStatus','applicationClosed'):
             if field in direct['positions'][0]:rep['positions'][0][field]=direct['positions'][0][field]
