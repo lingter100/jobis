@@ -83,5 +83,16 @@
     "aliases": [],
     "homepage": "https://www.pnudh.co.kr/pnudh/contents/contents.do?cmnx=23",
     "sourcePage": "https://www.pnudh.co.kr/pnudh/contents/contents.do?cmnx=23"
+  },
+  {
+    "id": "datasee",
+    "name": "데이터씨",
+    "aliases": [
+      "DATASEE"
+    ],
+    "homepage": "https://datasee.co.kr/",
+    "sourcePage": "https://datasee.co.kr/",
+    "logoEvidencePage": "https://thevc.kr/datasee",
+    "logoUrl": "https://logo-resources.thevc.kr/organizations/200x200/ed7af6c272e503b744d42500555bba6e90c1653591ea46382cfcd9c2efce7f22_1576741649722865.jpg"
   }
 ]

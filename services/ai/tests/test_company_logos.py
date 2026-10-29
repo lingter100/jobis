@@ -610,3 +610,56 @@ def test_inline_html_svg_becomes_valid_standalone_svg_image():
     root=ElementTree.fromstring(data)
     assert root.tag=='{http://www.w3.org/2000/svg}svg'
     assert root.find('{http://www.w3.org/2000/svg}path') is not None
+
+
+def test_homepage_static_replace_is_followed_with_robots_check():
+    calls=[]
+    def request(url, limit):
+        calls.append(url)
+        if url.endswith('/robots.txt'):return 200,'text/plain',b'User-agent: *\nAllow: /',None
+        if url=='https://www.example.com':return 200,'text/html',b'<script>location.replace("/home/");</script>',None
+        assert url=='https://www.example.com/home/'
+        return 200,'text/html',b'<h1>Employer</h1><img class="logo" src="/brand.png">',None
+    body,final,_=logos.homepage_page('https://www.example.com',['Employer'],request=request)
+    assert final=='https://www.example.com/home/'
+    assert b'brand.png' in body
+    assert calls.count('https://www.example.com/robots.txt')==2
+
+
+def test_homepage_script_cannot_downgrade_to_http():
+    def request(url, limit):
+        if url.endswith('/robots.txt'):return 200,'text/plain',b'User-agent: *\nAllow: /',None
+        return 200,'text/html',b'<script>location.replace("http://private.example.com/home");</script>',None
+    with pytest.raises(ValueError):logos.homepage_page('https://www.example.com',['Employer'],request=request)
+
+
+def test_reviewed_source_logo_is_reused_only_for_same_employer(tmp_path):
+    from collector import db
+    con=sqlite3.connect(tmp_path/'jobs.db')
+    con.executescript(db.SCHEMA)
+    db.upsert_company(con,'logo_registry','company:identity','예시기업',homepage='https://example.com',raw={'sourcePage':'https://example.com','logoEvidencePage':'https://profile.example.com/company','logoUrl':'https://cdn.example.com/logo.png'})
+    con.commit()
+    try:
+        assert logos.run(con,get=provider([]))['stored']==1
+        items=[{'companyName':'예시기업'},{'companyName':'예시기업대리점'}]
+        logos.attach(con,items)
+        assert items[0].get('logoUrl')
+        assert 'logoUrl' not in items[1]
+        db.upsert(con,'work24','2','새 공고','예시기업','https://jobs.example.com/new')
+        con.commit()
+        assert logos.enrich_branding(con,read=lambda url:pytest.fail('이미 확보한 기업의 공고를 다시 열지 않아야 함'))['attempted']==0
+    finally:con.close()
+
+
+def test_reviewed_logo_without_evidence_is_not_used(tmp_path):
+    from collector import db
+    con=sqlite3.connect(tmp_path/'jobs.db');con.executescript(db.SCHEMA)
+    db.upsert_company(con,'logo_registry','bad','예시기업',homepage='https://example.com',raw={'logoUrl':'https://cdn.example.com/logo.png'})
+    con.commit()
+    try:assert logos.reviewed_logos(con)=={}
+    finally:con.close()
+
+
+def test_binary_octet_stream_requires_real_raster_signature():
+    assert logos.logo_media_type('binary/octet-stream',png())
+    assert not logos.logo_media_type('binary/octet-stream',b'<html>not a logo</html>')

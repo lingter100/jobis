@@ -27,8 +27,8 @@ from . import db, net
 from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
-LOGO_DISCOVERY_VERSION = 9
-BRANDING_DISCOVERY_VERSION = 2
+LOGO_DISCOVERY_VERSION = 10
+BRANDING_DISCOVERY_VERSION = 4
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -215,6 +215,19 @@ def homepage_page(homepage, names, request=fetch_once):
             continue
         if status!=200 or "html" not in ctype.lower():
             raise ValueError("공식 홈페이지 확인 실패")
+        # 실행하지 않고, 단일 정적 URL 이동 선언만 일반 리다이렉트처럼 검증한다.
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(body,"html.parser")
+        redirects = []
+        for script in soup.select('script:not([src])'):
+            match = re.fullmatch(r"\s*(?:window\.)?location\.(?:replace|assign)\(\s*['\"]([^'\"]+)['\"]\s*\)\s*;?\s*",script.get_text())
+            if match:redirects.append(urljoin(url,match[1]))
+        if len(set(redirects)) == 1 and not soup.select('img,svg'):
+            target = redirects[0]
+            origin(target)
+            if target == url:raise ValueError("홈페이지 이동 순환")
+            url = target
+            continue
         if base!=initial and not company_page_matches(body,names):
             raise ValueError("이전된 홈페이지 기업명 확인 실패")
         return body,url,rules
@@ -379,12 +392,31 @@ def read_manifest(directory):
         return {}
 
 
+def reviewed_logos(con):
+    """출처·기업 확인을 거친 예외 로고만 기업 기준 정보에서 재사용한다."""
+    columns={row[1] for row in con.execute('PRAGMA table_info(companies)')}
+    if not {'source','raw','name'}.issubset(columns):return {}
+    from app.job_postings import clean_company
+    result={}
+    for name,raw in con.execute("SELECT name,raw FROM companies WHERE source='logo_registry'"):
+        try:
+            proof=json.loads(raw or '{}')
+            url=proof.get('logoUrl')
+            if not url or not proof.get('logoEvidencePage'):continue
+            origin(proof['sourcePage'])
+            origin(proof['logoEvidencePage'])
+            origin(url,asset=True)
+            result.setdefault(name_key(clean_company(name)),set()).add(url)
+        except (ValueError,TypeError,AttributeError,KeyError):continue
+    return {name:urls for name,urls in result.items() if len(urls)==1}
+
+
 def posting_logos(con):
     """확인된 수집 출처의 JobPosting.hiringOrganization.logo만 기업명과 대조한다."""
     result = {}
     from app.job_postings import clean_company
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
-        return result
+        return reviewed_logos(con)
     for source, org, raw in con.execute("SELECT source, org, raw FROM postings WHERE raw IS NOT NULL"):
         try:
             data = json.loads(raw or "{}")
@@ -412,6 +444,7 @@ def posting_logos(con):
             result.setdefault(name_key(clean_company(org)), set()).add(url)
         except (ValueError, TypeError, UnicodeError):
             continue
+    result.update(reviewed_logos(con))
     return result
 
 
@@ -608,11 +641,14 @@ def enrich_branding(con, *, limit=20, budget=15, clock=time.time, names=None, re
     visited=set()
     rows=con.execute("SELECT id,source,org,url FROM postings WHERE url IS NOT NULL AND url<>'' AND source NOT LIKE 'alio%' AND source<>'rallit' ORDER BY last_seen DESC").fetchall()
     rows=sorted(rows,key=lambda row:retries.get(str(row[0]),{}).get('checked',0))
+    available=[{'companyName':org} for org in dict.fromkeys(row[2] for row in rows) if org]
+    attach(con,available)
+    reusable={name_key(clean_company(item['companyName'])) for item in available if item.get('logoUrl')}
     for rid,source,org,url in rows:
         key=name_key(clean_company(org))
         if not key or key in visited or selected is not None and key not in selected:
             continue
-        if len(known.get(key,set()))==1 and not manifest.get(key,{}).get('failed'):
+        if key in reusable or len(known.get(key,set()))==1 and not manifest.get(key,{}).get('failed'):
             continue
         old=retries.get(str(rid),{})
         if old.get('version')==BRANDING_DISCOVERY_VERSION and old.get('url')==url and started<old.get('nextCheck',0):
@@ -649,7 +685,7 @@ def logo_media_type(ctype, body):
     media=ctype.lower().split(';',1)[0].strip()
     if media.startswith('image/') or media=='application/octet-stream':
         return True
-    return media=='multipart/form-data' and (
+    return media in {'multipart/form-data','binary/octet-stream'} and (
         body.startswith((b'\x89PNG\r\n\x1a\n',b'\xff\xd8\xff',b'GIF87a',b'GIF89a'))
         or body.startswith(b'RIFF') and body[8:12]==b'WEBP'
     )
@@ -758,6 +794,7 @@ def _run(con, directory, get, limit, budget, clock, names=None):
     started = clock()
     owners, identities = homepage_owners(con, companies)
     selected = {name_key(name) for name in names} if names is not None else None
+    verified_assets = reviewed_logos(con)
     reviewed = {name_key(row[0]) for row in con.execute("SELECT name FROM companies WHERE source='logo_registry'")} if 'source' in {r[1] for r in con.execute('PRAGMA table_info(companies)')} else set()
     result = {"attempted": 0, "stored": 0, "failed": 0, "ambiguous": 0}
     for name in sorted(companies.keys() | declared.keys(), key=lambda key: (bool(manifest.get(key, {}).get("hash")), manifest.get(key, {}).get("checked", 0), key)):
@@ -766,7 +803,10 @@ def _run(con, directory, get, limit, budget, clock, names=None):
         homepages = companies.get(name, set())
         direct = declared.get(name, set())
         failed_direct = manifest.get(name, {}).get("failed") and manifest.get(name, {}).get("kind") == "posting"
-        if (name in reviewed or failed_direct) and len(homepages)==1 and owners[origin(next(iter(homepages)))] == {identities.get(name,name)}:
+        if name in verified_assets:
+            identity = next(iter(verified_assets[name]))
+            kind = "posting"
+        elif (name in reviewed or failed_direct) and len(homepages)==1 and owners[origin(next(iter(homepages)))] == {identities.get(name,name)}:
             identity = next(iter(homepages))
             kind = "homepage"
         elif name and len(direct) == 1:

@@ -142,8 +142,24 @@ def branding(url, expected, *, read=None):
                             organizations.append({'name':expected,'logo':logo})
                 except (ValueError,TypeError,AttributeError):
                     pass
+        if urlsplit(final).hostname in {'www.saramin.co.kr','saramin.co.kr'}:
+            description = soup.select_one('meta[name="description"]')
+            description = description.get('content','') if description else ''
+            owner = description.split(',',1)[0].strip()
+            home = re.search(r'홈페이지\s*:\s*(https?://[^\s,]+)',description)
+            if matches(owner,expected) and home:
+                organizations.append({'name':expected,'url':home[1]})
         verified = []
+        homepages = []
         for company in organizations:
+            home = company.get('url') or company.get('sameAs')
+            if isinstance(home,str) and home.strip():
+                if not home.startswith(('http://','https://')):home='https://'+home
+                home=home.replace('http://','https://',1)
+                try:
+                    origin(home)
+                    homepages.append({'name':expected,'url':home,'evidenceUrl':final})
+                except ValueError:pass
             logo = company.get('logo')
             if isinstance(logo,dict):
                 logo=logo.get('contentUrl') or logo.get('url')
@@ -168,6 +184,10 @@ def branding(url, expected, *, read=None):
             verified.append(result)
         if verified and len({value['logo'] for value in verified})==1:
             return verified[0]
+        if not verified and len({value['url'] for value in homepages})==1:
+            return homepages[0]
+        if read is application_resolver.page and re.fullmatch(r'[a-z0-9-]+\.recruiter\.co\.kr', urlsplit(final).hostname or ''):
+            return rendered_employer_homepage(final,expected)
         if urlsplit(final).hostname not in application_resolver.HUBS:
             break
         from app.job_postings import clean_company
@@ -178,3 +198,98 @@ def branding(url, expected, *, read=None):
             break
         current=links[0]
     raise ValueError('기업명이 일치하는 원본 로고 없음')
+
+
+def _rendered_employer_homepage(url, expected):
+    """JS 그룹 채용 화면의 정확한 계열사 소개 버튼이 연결한 공식 주소만 읽는다."""
+    from urllib.parse import urljoin, urlsplit
+
+    from playwright.sync_api import Error as BrowserError
+    from playwright.sync_api import sync_playwright
+
+    from .application_resolver import public_url
+    from .company_logos import public_ip
+    url=public_url(url)
+    host=urlsplit(url).hostname
+    if not re.fullmatch(r'[a-z0-9-]+\.recruiter\.co\.kr',host or '') or not net.allowed(url):
+        raise ValueError('공개 채용 화면만 허용')
+    public_ip(host)
+    captured=[]
+    following=False
+    checked={host}
+    with sync_playwright() as runtime:
+        try:
+            browser=runtime.chromium.launch(headless=True)
+        except BrowserError:
+            # 기존 설치 Chrome을 별도 임시 프로필로 이용한다. 사용자 세션은 읽지 않는다.
+            browser=runtime.chromium.launch(channel='chrome',headless=True)
+        try:
+            context=browser.new_context(user_agent=net.USER_AGENT if hasattr(net,'USER_AGENT') else 'B103JobCollector/0.1',accept_downloads=False)
+            def route_request(route):
+                request=route.request
+                target=request.url
+                parsed=urlsplit(target)
+                if parsed.scheme not in {'http','https'}:
+                    route.abort()
+                    return
+                try:
+                    top_navigation=request.is_navigation_request() and request.frame.parent_frame is None
+                except BrowserError:
+                    # 새 창의 첫 요청은 프레임 생성 전에 관측될 수 있다.
+                    top_navigation=request.is_navigation_request()
+                if top_navigation and parsed.hostname!=host:
+                    if following:
+                        try:
+                            target=public_url(target.replace('http://','https://',1))
+                            public_ip(urlsplit(target).hostname)
+                            captured.append(target)
+                        except (ValueError,OSError):pass
+                    # 공식 주소 확인까지만 하고 외부 페이지는 HTTP 수집기의 검증으로 넘긴다.
+                    route.abort()
+                    return
+                try:
+                    if parsed.hostname not in checked:
+                        public_ip(parsed.hostname)
+                        checked.add(parsed.hostname)
+                except (ValueError,OSError):
+                    route.abort()
+                    return
+                if request.resource_type in {'image','font','media'}:
+                    route.abort()
+                else:
+                    route.continue_()
+            context.route('**/*',route_request)
+            page=context.new_page()
+            net.throttle(url)
+            page.goto(url,wait_until='domcontentloaded',timeout=20000)
+            introduction=page.get_by_role('link',name=re.compile(r'회사\s*소개|기업\s*소개',re.IGNORECASE)).first
+            introduction.wait_for(state='attached',timeout=8000)
+            intro=urljoin(url,introduction.get_attribute('href') or '')
+            if urlsplit(intro).hostname!=host or not net.allowed(intro):
+                raise ValueError('회사 소개 출처 확인 실패')
+            net.throttle(intro)
+            page.goto(intro,wait_until='domcontentloaded',timeout=15000)
+            page.get_by_role('button',name=re.compile(r'더\s*알아보기|홈페이지')).first.wait_for(state='attached',timeout=8000)
+            for button in page.get_by_role('button').all():
+                label=button.inner_text().strip()
+                owner=re.sub(r'\s*(?:더\s*알아보기|공식\s*홈페이지|홈페이지|더보기)\s*$','',label)
+                if owner==label or not matches(owner,expected):continue
+                following=True
+                button.click(timeout=5000,no_wait_after=True)
+                for _ in range(30):
+                    if captured:break
+                    page.wait_for_timeout(100)
+                break
+            if len(set(captured))!=1:
+                raise ValueError('정확한 기업의 공식 주소 없음')
+            return {'name':expected,'url':captured[0],'evidenceUrl':intro}
+        finally:
+            browser.close()
+
+
+def rendered_employer_homepage(url, expected):
+    from playwright.sync_api import Error as BrowserError
+    try:
+        return _rendered_employer_homepage(url, expected)
+    except BrowserError:
+        raise ValueError('공개 기업 소개 화면 조회 실패') from None

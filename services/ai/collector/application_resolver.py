@@ -134,10 +134,10 @@ def candidates(body, url):
         ):
             continue
         href = a.get("href", "")
-        if href.startswith(("https://", "/")):
+        if href.startswith(("https://", "http://", "/")):
             found.append(urljoin(url, href))
         onclick = a.get("onclick", "")
-        match = re.fullmatch(r"\s*f_goMove\(['\"](https://[^'\"]+)['\"]\);?\s*", onclick)
+        match = re.fullmatch(r"\s*f_goMove\(['\"](https?://[^'\"]+)['\"]\);?\s*", onclick)
         if match:
             found.append(match[1])
     if host in {"job.alio.go.kr", "alio.go.kr", "www.alio.go.kr"}:
@@ -145,7 +145,7 @@ def candidates(body, url):
     values = []
     for target in found:
         try:
-            target = public_url(target)
+            target = public_url(target.replace("http://", "https://", 1))
             if target != public_url(url) and target not in values:
                 values.append(target)
         except (ValueError, TypeError):

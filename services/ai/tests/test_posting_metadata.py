@@ -334,3 +334,19 @@ def test_greeting_logo_is_bound_to_exact_tenant_owner():
         posting_metadata.branding('https://tenant.career.greetinghr.com/o/1','다른기업',read=read)
     with pytest.raises(ValueError):
         posting_metadata.branding('https://unrelated.example.com/o/1','인공지능소프트웨어협회',read=read)
+
+
+def test_saramin_homepage_requires_exact_current_employer_not_recommendations():
+    body='<meta name="description" content="(주)데이터씨, 물류 담당자 채용, 홈페이지:https://cacheby.example.com"><script>{"company_nm":"다른기업","logo_src":"other.png"}</script>'.encode()
+    read=lambda url:(body,url)
+    result=posting_metadata.branding('https://www.saramin.co.kr/zf_user/recruit/recruit-view?idx=1','데이터씨',read=read)
+    assert result=={'name':'데이터씨','url':'https://cacheby.example.com','evidenceUrl':'https://www.saramin.co.kr/zf_user/recruit/recruit-view?idx=1'}
+    with pytest.raises(ValueError):posting_metadata.branding('https://www.saramin.co.kr/zf_user/recruit/recruit-view?idx=1','다른기업',read=read)
+
+
+def test_group_homepage_render_failure_becomes_retryable_collection_error(monkeypatch):
+    from playwright.sync_api import Error as BrowserError
+    def fail(*args):raise BrowserError('temporary browser navigation failure')
+    monkeypatch.setattr(posting_metadata,'_rendered_employer_homepage',fail)
+    with pytest.raises(ValueError,match='공개 기업 소개 화면 조회 실패'):
+        posting_metadata.rendered_employer_homepage('https://tenant.recruiter.co.kr/career/jobs/1','Company')

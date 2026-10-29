@@ -106,9 +106,11 @@ def discover(con, *, names=None, limit=20, budget=30, clock=time.time, provider=
         record = registered.get(identity)
         if record:
             logos.origin(record["homepage"])
-            previous = con.execute("SELECT homepage FROM companies WHERE source='logo_registry' AND source_id=?", (record["id"]+":"+identity,)).fetchone()
-            if not previous or previous[0] != record["homepage"]:
-                db.upsert_company(con,"logo_registry",record["id"]+":"+identity,name,homepage=record["homepage"],raw={"sourcePage":record["sourcePage"]})
+            previous = con.execute("SELECT homepage,raw FROM companies WHERE source='logo_registry' AND source_id=?", (record["id"]+":"+identity,)).fetchone()
+            proof={key:record[key] for key in ("sourcePage","logoUrl","logoEvidencePage") if record.get(key)}
+            if not previous or previous[0] != record["homepage"] or json.loads(previous[1] or '{}') != proof:
+                db.upsert_company(con,"logo_registry",record["id"]+":"+identity,name,homepage=record["homepage"],raw=proof)
+                con.execute("UPDATE companies SET raw=? WHERE source='logo_registry' AND source_id=?",(json.dumps(proof,ensure_ascii=False),record["id"]+":"+identity))
                 con.commit()
                 stats["stored"] += 1
             continue

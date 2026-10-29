@@ -422,3 +422,10 @@ def test_missing_employer_does_not_accept_arbitrary_page():
         )
         is None
     )
+
+
+def test_legacy_work24_http_provider_link_is_upgraded_to_https():
+    body='<a onclick="f_goMove(\'http://www.saramin.co.kr/zf_user/recruit/recruit-view?idx=123\');">채용정보 제공 사이트 바로가기</a>'.encode()
+    assert resolver.candidates(body,'https://www.work24.go.kr/wk/detail')==['https://www.saramin.co.kr/zf_user/recruit/recruit-view?idx=123']
+    private='<a href="http://127.0.0.1/private">지원하기</a>'.encode()
+    assert resolver.candidates(private,'https://www.work24.go.kr/wk/detail')==[]
