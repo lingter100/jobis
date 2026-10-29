@@ -212,12 +212,13 @@ def run(out: Path, variants: int) -> dict:
 
                 def step(op, field=None, value=None, *, records=records, page=page, folder=folder,
                          case=case, expected=expected, history=history, goal=goal, active_files=active_files):
-                    index = len(records)
                     locator = page.locator(f"#{field}") if field else None
                     if locator and op != "scroll":
                         before_box = locator.bounding_box()
                         if before_box and (before_box["y"] < 0 or before_box["y"] + before_box["height"] > 900):
                             step("scroll", field)
+                    # 앞선 스크롤이 기록을 추가한 뒤 번호를 정해야 화면 파일을 덮어쓰지 않는다.
+                    index = len(records)
                     # 스크롤이 끝난 현재 viewport와 실제 DOM 관찰을 함께 보존한다.
                     screenshot = folder / f"{index:03d}-before.png"
                     page.screenshot(path=str(screenshot))
