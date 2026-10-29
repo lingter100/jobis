@@ -166,3 +166,18 @@ COLLECTOR_DB_PATH=<DB> PYTHONPATH=. uv run python notebooks/recommend_eval/run_e
   1. 점검(12:00~13:00) 뒤 남은 행(약 7,540개)을 이어서 분석한다(`exp0052_reanalyze.sh` 다시 실행, 끝난 행은 건너뜀).
   2. 끝나면 별도로 받은 DB에 넣고 공유 DB의 `posting_analysis` 표만 올린다. 개발 서버 맞춤 추천의 `analysisSource`와 분석 모델 이름을 확인한다.
   3. 다음 정기 분석부터 8B 기본 설정으로 돌린다.
+
+## 10. 후속: 서비스 전체 반영 (2026-10-29)
+
+- **재분석 완료:** 스크립트가 점검 중에도 멈추지 않고 13:34:03에 끝났다(`logs/exp0052_reanalyze2.log`: "manifest_serving 완료", "전체 완료 13537줄"). 위 9절 1번의 "점검 뒤 이어서 분석"은 필요 없었다.
+  - 13,537줄, 공고 13,533개 전부(빠진 공고 0). 줄이 4개 많은 것은 재시도 기록이다.
+  - 공고별 최종 상태: 성공 13,528, 실패 5. C 실행은 성공 13,519, 실패 14였다.
+- **공유 DB 반영:** 공유 DB를 별도 SQLite로 새로 내려받은 뒤(`collector.shared_db pull`, 2026-10-26 06:21 게시본, 84,860행, 46.2초) 결과를 넣었다.
+  - `collector.analysis import --run 20261026_8b-g1-500`: 성공 13,528, 실패 5, 수집 DB에 없는 공고 0, 주소로 다시 맞춘 공고 0
+  - `collector.shared_db publish --tables posting_analysis`: 올림 13,533, 지움 0, 12.5초(2026-10-29 08:17:42 UTC). 다른 표는 올리지 않았다.
+- **개발 서버 확인:** 개발 서버의 공고 목록에서 공고 547개를 골라 분석 조회 API(`/api/v1/job-postings/{id}/analysis`)를 불렀다.
+  - 모든 응답이 `analysisSource=central_mysql`였다.
+  - 직무 기준 결과: 8B 결과(`ckpt/8b-g1-500/merged`, run `20261026_8b-g1-500`) 295, `analysis_missing` 335, `posting_missing` 108. 이전 모델(C) 결과는 0이었다.
+  - pending 직무들은 공유 DB 게시본(10-26) 이후에 개발 서버가 수집한 공고로 본다(추정). 모델 교체와 무관하고, 다음 정기 분석에서 채운다.
+- 맞춤 추천은 목록 캐시가 새로 만들어질 때 분석 값을 다시 읽는다. 맞춤 추천 API는 이번에 직접 부르지 않았다.
+- 원본 결과(모델 출력 포함)는 저장소에 넣지 않고 로컬 보관 폴더 `eval_assets/exp0052_8b/full/`에 두었다.
