@@ -163,7 +163,14 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 
 ### `POST /account/email-verification`
 
-유효한 세션과 CSRF 토큰이 필요하다. 현재 계정 이메일로 소유 확인 메일을 발송하고 `202 Accepted`를 반환한다. 응답에 원문 토큰을 포함하지 않는다.
+유효한 세션과 CSRF 토큰이 필요하다. 현재 계정 이메일로 소유 확인 메일을 발송하고 `202 Accepted`와 아래 시각을 반환한다. 웹은 서버가 계산한 `resendAvailableAt`을 기준으로 재발송 남은 시간을 표시한다. 응답에 원문 토큰을 포함하지 않는다.
+
+```json
+{
+  "expiresAt": "2026-10-29T10:30:00Z",
+  "resendAvailableAt": "2026-10-29T10:01:00Z"
+}
+```
 
 - 링크 기본 만료는 30분이며 한 번만 사용할 수 있다.
 - 회원별 재요청 간격은 1분, 시간당 최대 5회다.
@@ -180,7 +187,12 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 }
 ```
 
-토큰 원문은 저장하지 않고 SHA-256 해시로 조회한다. 사용·만료·변조 토큰, 이메일 스냅샷과 현재 이메일이 다른 경우는 `400 INVALID_OR_EXPIRED_VERIFICATION_TOKEN`이다.
+토큰 원문은 저장하지 않고 SHA-256 해시로 조회한다. 링크 화면은 결과에 맞는 안내와 내 계정 이동 경로를 제공한다.
+
+- 조회할 수 없는 변조·잘못된 토큰은 `400 INVALID_EMAIL_VERIFICATION_TOKEN`이다.
+- 만료된 토큰은 `410 EMAIL_VERIFICATION_TOKEN_EXPIRED`다.
+- 이미 사용했거나 재발송으로 무효화된 토큰은 `409 EMAIL_VERIFICATION_TOKEN_ALREADY_USED`다.
+- 회원이 탈퇴했거나 이메일 스냅샷과 현재 이메일이 다른 경우는 `400 INVALID_EMAIL_VERIFICATION_TOKEN`이다.
 
 ### `POST /account/password`
 
