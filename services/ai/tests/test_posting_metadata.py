@@ -195,6 +195,8 @@ def test_merged_posting_can_use_verified_representative_source(tmp_path, monkeyp
         while time.monotonic() < deadline and '정규직' not in preview.overlay(item)['employmentTypes']:
             threading.Event().wait(0.01)
         result = preview.overlay(item)
+        unknown = {'id':'demoday-999','companyName':'다른기업','title':'채용','employmentTypes':[], 'positions':[]}
+        assert preview.overlay_many([item, unknown]) == [result, preview.overlay(unknown)]
         assert calls == [('demoday','1')]
         assert result['employmentTypes'] == ['정규직']
         assert result['positions'][0]['id'] == 'work24-394873-1'

@@ -150,9 +150,11 @@ class Preview:
                 else:
                     self.failures.discard(key)
 
-    def overlay(self, item):
+    def overlay(self, item, *, _logos=True, _known=None):
         from collector.application_links import apply_reviewed_links
         result = apply_reviewed_links(copy.deepcopy(item))
+        if _known is not None and logos.name_key(clean_company(item["companyName"])) not in _known:
+            return result
 
         types = []
         with closing(self.connect()) as con:
@@ -184,8 +186,17 @@ class Preview:
                 result["applyUrl"] = result["positions"][0].get("applyUrl",result.get("applyUrl",""))
             if types:
                 result["employmentTypes"] = [kind for kind in EMPLOYMENT_ORDER if kind in types]
-            logos.attach(con, [result])
+            if _logos:
+                logos.attach(con, [result])
         return apply_reviewed_links(result)
+
+    def overlay_many(self, items):
+        with closing(self.connect()) as con:
+            known={logos.name_key(clean_company(org)) for org, in con.execute('SELECT DISTINCT org FROM postings') if org}
+        result=[self.overlay(item,_logos=False,_known=known) for item in items]
+        with closing(self.connect()) as con:
+            logos.attach(con,result)
+        return result
 
     def metadata(self, ids):
         with self.condition:
@@ -193,8 +204,7 @@ class Preview:
         result = []
         for item in reversed(items):
             self.request(item)
-        for item in items:
-            value = self.overlay(item)
+        for value in self.overlay_many(items):
             patch = {key: value[key] for key in ("id", "employmentTypes", "logoUrl", "applyUrl") if key in value}
             patch["positions"] = [{key: p[key] for key in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed", "applicationLinkStatus") if key in p} for p in value["positions"]]
             result.append(patch)
@@ -285,7 +295,7 @@ def handler(preview):
                         preview.request(value)
                         value = preview.overlay(value)
                     elif isinstance(value, dict) and isinstance(value.get("items"), list):
-                        value["items"] = [preview.overlay(item) for item in value["items"]]
+                        value["items"] = preview.overlay_many(value["items"])
                     body = json.dumps(value, ensure_ascii=False).encode()
                 self.reply(status, body, content_type)
             except (httpx.HTTPError, ValueError, OSError):
