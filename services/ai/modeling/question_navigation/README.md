@@ -385,12 +385,15 @@ GPU 서버 사이 전달 큐를 열며 `bridge.json`에 주소를 기록한다. 
 
 ```bash
 python -m modeling.question_navigation.miniwob_collection --source /private/reviewed-miniwob-source --out /private/miniwob-new --seeds 20
+python -m modeling.question_navigation.miniwob_collection --source /private/reviewed-miniwob-source --out /private/miniwob-next --seed-start 20 --seeds 40
 ```
 
 소스 commit `33c3b4ddef8c6eb67c57a29663d844b1eda7e614`의 MIT 라이선스와 파일별 해시 manifest를 요구한다.
 검토한 HTML/core/common 파일만 로컬에서 실행하고 외부 요청을 차단한다. 모델 입력에 내부 정답 변수는
 포함하지 않는다. 실제 브라우저의 화면 지시문을 읽어 행동한 뒤 본래 완료 플래그/원점수1을 확인한다.
 모델 학습 계약 변환 전 격리 자료이며, 공식 벤치마크 점수·실제 지원·영구 저장 검증과 별도로 집계한다.
+후속 묶음은 `--seed-start`로 기존 seed와 분리한다. 과제별 train/dev/test 배정은 그대로 유지한다.
+서로 다른 seed라도 목표·화면·정답이 같을 수 있으므로 후속 학습 전 내용 중복 검사는 별도로 수행한다.
 
 ### CPU 무인 수집·재실행·포장
 

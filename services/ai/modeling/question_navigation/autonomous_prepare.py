@@ -64,7 +64,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--prompt-source", type=Path, required=True)
-    parser.add_argument("--variants", type=int, choices=range(1, 5), default=4)
+    parser.add_argument("--variants", type=int, choices=range(1, 31), default=4)
     parser.add_argument("--layout-seed", type=int)
     args = parser.parse_args()
     print(json.dumps(prepare(args.out, args.prompt_source, args.variants, args.layout_seed), ensure_ascii=False))

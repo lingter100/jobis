@@ -39,12 +39,13 @@ def targets_from_query(task: str, query: str):
     raise ValueError("지원하지 않는 관찰 지시문")
 
 
-def collect(source: Path, out: Path, seeds: int) -> dict:
+def collect(source: Path, out: Path, seeds: int, seed_start: int = 0) -> dict:
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 
-    if not 1 <= seeds <= 100:
-        raise ValueError("과제별1~100개 seed만 허용")
+    if not 1 <= seeds <= 100 or not 0 <= seed_start <= 1000000:
+        raise ValueError("과제별1~100개 seed와0~1000000의 시작값만 허용")
+    seed_values = range(seed_start, seed_start + seeds)
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     if manifest["revision"] != REVISION:
         raise ValueError("검토한 소스 revision 불일치")
@@ -54,7 +55,7 @@ def collect(source: Path, out: Path, seeds: int) -> dict:
             raise ValueError("공개 소스 해시/경로 불일치")
     out.mkdir(parents=True, exist_ok=False)
     (out / "LICENSE-source.txt").write_bytes((source / "LICENSE").read_bytes())
-    write_json(out / "split-manifest.json", {"tasks": TASKS, "seeds": list(range(seeds)), "revision": REVISION})
+    write_json(out / "split-manifest.json", {"tasks": TASKS, "seeds": list(seed_values), "revision": REVISION})
 
     class QuietHandler(SimpleHTTPRequestHandler):
         def log_message(self, *_):
@@ -68,7 +69,7 @@ def collect(source: Path, out: Path, seeds: int) -> dict:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             for task, split in TASKS.items():
-                for seed in range(seeds):
+                for seed in seed_values:
                     folder = out / f"{task}-{seed:03d}"
                     folder.mkdir()
                     ctx = browser.new_context(viewport={"width": 1200, "height": 900})
@@ -162,6 +163,7 @@ def collect(source: Path, out: Path, seeds: int) -> dict:
               "source_manifest_sha256": digest(source / "manifest.json"), "results": outcomes,
               "model_runs": 0, "training_ready": 0, "persistent_save_verified": False,
               "synthetic_only": True, "official_benchmark_score": False,
+              "seed_start": seed_start, "seed_count": seeds,
               "modifications": ["body zoom3", "reward HUD hidden", "time budget120s", "headless Playwright"]}
     write_json(out / "report.json", report)
     return report
@@ -172,8 +174,9 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seeds", type=int, default=20)
+    parser.add_argument("--seed-start", type=int, default=0, help="기존 seed와 겹치지 않는 후속 묶음의 시작값")
     args = parser.parse_args()
-    report = collect(args.source, args.out, args.seeds)
+    report = collect(args.source, args.out, args.seeds, args.seed_start)
     print(json.dumps({k: v for k, v in report.items() if k != "results"}, ensure_ascii=False))
 
 
