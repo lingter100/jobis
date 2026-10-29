@@ -40,9 +40,9 @@ def load_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def trace_calls(trace, folder):
+def trace_calls(trace, folder, *, trace_members_only=False):
     """압축 안전 검사 후 callId별 실제 실행 기록을 연결한다. 원문은 내보내지 않는다."""
-    unpack_trace(trace, folder)
+    unpack_trace(trace, folder, trace_members_only=trace_members_only)
     calls = {}
     for path in folder.rglob("*.trace"):
         for line in path.read_text(encoding="utf-8").splitlines():

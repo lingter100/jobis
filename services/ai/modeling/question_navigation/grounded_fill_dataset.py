@@ -118,7 +118,8 @@ def build(episode, review, trace, manifest, cases, splits, private_values, outpu
     # 실패 시 성공처럼 보이는 출력 폴더를 남기지 않는다. 원본은 변경하지 않는다.
     with tempfile.TemporaryDirectory(prefix=".grounded-trace-", dir=output.parent) as temporary:
         folder = Path(temporary) / "trace"
-        calls = trace_calls(trace, folder)
+        # 입력 검수는 원본 .trace의 관찰/호출을 사용한다. 이미지·네트워크 본문은 풀지 않는다.
+        calls = trace_calls(trace, folder, trace_members_only=True)
         attach_trace_times(calls, folder)
         rows = grounded_rows(episode, review, calls, file_hash(trace), split, manifest, cases, private_values)
     output.mkdir(mode=0o700)
@@ -133,6 +134,7 @@ def build(episode, review, trace, manifest, cases, splits, private_values, outpu
         "group_id": episode["group_id"],
         "reviewer_kind": review["reviewer_kind"],
         "trace_sha256": file_hash(trace),
+        "trace_read_scope": "original_trace_members_only",
         "episode_sha256": digest(episode),
         "manifest_sha256": digest(manifest),
         "cases_sha256": digest(cases),
