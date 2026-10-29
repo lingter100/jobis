@@ -8,6 +8,12 @@ from . import net
 from .company_logos import name_key
 
 
+def source_allowed(url):
+    from .application_resolver import cached_allowed
+    cached = cached_allowed(url)
+    return net.allowed(url) if cached is None else cached
+
+
 def matches(actual, expected):
     from app.job_postings import clean_company
     return bool(actual and expected) and name_key(clean_company(actual)) == name_key(clean_company(expected))
@@ -103,7 +109,7 @@ def saramin_organization(body, expected, url):
                 profiles.add(csn[0])
     if len(profiles) != 1:
         raise ValueError('현재 채용 기업 프로필 불일치')
-    result = {'name': expected, 'evidenceUrl': url}
+    result = {'name': expected, 'evidenceUrl': url, 'sourceCompanyId': 'saramin:' + next(iter(profiles))}
     logos = set()
     homes = set()
     for anchor in soup.select('a[href]'):
@@ -128,6 +134,117 @@ def saramin_organization(body, expected, url):
     if not result.get('logo') and not result.get('url'):
         raise ValueError('현재 기업의 로고·홈페이지 미등록')
     return result
+
+
+def _read_saramin_fragment(source_id):
+    """공개 채용 화면의 읽기 전용 HTML 요청. 인증·사용자 쿠키는 사용하지 않는다."""
+    import ssl
+    from urllib.parse import urlencode
+
+    from .company_logos import PinnedHTTPS
+    from .config import USER_AGENT
+    url = 'https://www.saramin.co.kr/zf_user/jobs/relay/view-ajax'
+    if not re.fullmatch(r'[0-9]{1,12}', source_id):
+        raise ValueError('공고 번호 범위 초과')
+    if not source_allowed(url):
+        raise net.Disallowed('공개 기업 영역 수집 제한')
+    net.throttle(url)
+    connection = PinnedHTTPS('www.saramin.co.kr', timeout=8, context=ssl.create_default_context())
+    try:
+        connection.request('POST', '/zf_user/jobs/relay/view-ajax',
+                           body=urlencode({'rec_idx': source_id, 'rec_seq': '0', 'view_type': 'mail_landing'}),
+                           headers={'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'Referer': 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=' + source_id})
+        response = connection.getresponse()
+        if response.status in (401, 403, 429):
+            raise net.Disallowed('공개 기업 영역 접근 제한')
+        if response.status != 200:
+            raise ValueError('공개 기업 영역 응답 실패')
+        body = response.read(2 * 1024 * 1024 + 1)
+        if len(body) > 2 * 1024 * 1024:
+            raise ValueError('공개 기업 영역 크기 초과')
+        return body
+    finally:
+        connection.close()
+
+
+def saramin_fragment(source_id, expected):
+    from .company_logos import origin
+    body = _read_saramin_fragment(source_id)
+    soup = BeautifulSoup(body, 'html.parser')
+    headers = soup.select('.jv_header[data-rec_idx]')
+    if len(headers) != 1 or headers[0]['data-rec_idx'] != source_id:
+        raise ValueError('공개 기업 영역 공고 번호 불일치')
+    url = 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=' + source_id
+    result = saramin_organization(body, expected, url)
+    if result.get('url'):
+        home = result['url'].replace('http://', 'https://', 1)
+        try:
+            origin(home)
+            result['url'] = home
+        except ValueError:
+            del result['url']
+    if not result.get('url') and not result.get('logo'):
+        raise ValueError('기업 로고·홈페이지 없음')
+    return result
+
+
+def saramin_source_id(url):
+    """고용24가 공개한 CSI 원본 번호와 사람인 공고 번호만 해석한다."""
+    from urllib.parse import parse_qs, urlsplit
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    values = []
+    if parsed.hostname == 'www.work24.go.kr' and parsed.path == '/wk/a/b/1500/empDetailAuthView.do' and query.get('infoTypeCd') == ['CSI']:
+        values = query.get('wantedAuthNo', [])
+    elif parsed.hostname in {'www.saramin.co.kr', 'saramin.co.kr'}:
+        if parsed.path == '/zf_user/jobs/relay/view':
+            values = query.get('rec_idx', [])
+        elif parsed.path == '/zf_user/recruit/recruit-view':
+            values = query.get('idx', [])
+    return values[0] if len(values) == 1 and re.fullmatch(r'[0-9]{1,12}', values[0]) else None
+
+
+def work24_organization(body, expected, url):
+    """고용24 자체 등록 공고의 기업 영역에서 로고·홈페이지를 읽는다."""
+    from urllib.parse import parse_qs, urljoin, urlsplit
+    soup = BeautifulSoup(body, 'html.parser')
+    text = body.decode('utf-8', 'replace') if isinstance(body, bytes) else body
+    job = re.search(r'const\s+WANTED_AUTH_NO\s*=\s*[\'\"]([A-Za-z0-9]+)[\'\"]', text)
+    expected_id = parse_qs(urlsplit(url).query).get('wantedAuthNo', [])
+    if not job or expected_id != [job[1]]:
+        raise ValueError('고용24 공고 번호 불일치')
+    source_id = re.search(r'const\s+WANTED_CUST_NO\s*=\s*[\'\"]([0-9]+)[\'\"]', text)
+    results = []
+    for box in soup.select('.emp_colbox_div'):
+        owners = []
+        for label in box.select('.corp_info_grp .tit'):
+            if label.get_text(strip=True) == '기업명':
+                owners.append(label.parent.get_text(' ', strip=True).removeprefix('기업명').strip())
+        if len(owners) != 1 or not matches(owners[0], expected):
+            continue
+        result = {'name': expected, 'evidenceUrl': url}
+        if source_id:
+            result['sourceCompanyId'] = 'work24:' + source_id[1]
+        logos = set()
+        for image in box.select('img.corp_logo[src]'):
+            if not matches(re.sub(r'\s*로고$', '', image.get('alt','')), expected):
+                continue
+            logo = urljoin(url, image['src']).replace('http://','https://',1)
+            parsed = urlsplit(logo)
+            if parsed.hostname in {'www.work.go.kr','work.go.kr','www.work24.go.kr'} and parsed.path in {'/framework/filedownload/getImage.do','/cm/framework/filedownload/getImage.do'}:
+                logos.add(logo)
+        homes = {a['href'] for a in box.select('a[href]') if a.get_text(strip=True) == '홈페이지'}
+        if len(logos) == 1:
+            result['logo'] = logos.pop()
+        if len(homes) == 1:
+            result['url'] = homes.pop()
+        if result.get('logo') or result.get('url'):
+            results.append(result)
+    if len(results) != 1:
+        raise ValueError('고용24 기업명 일치 로고·홈페이지 없음')
+    return results[0]
 
 
 def jobkorea_organization(body, expected, url, read):
@@ -181,7 +298,8 @@ def jobkorea_organization(body, expected, url, read):
             logos.add(logo._replace(query=urlencode([(k,v) for k,v in parse_qsl(logo.query) if k != 'v'])).geturl())
     if len(logos) != 1:
         raise ValueError('기업 프로필의 실제 로고 없음')
-    return {'name': expected, 'logo': logos.pop(), 'evidenceUrl': final}
+    return {'name': expected, 'logo': logos.pop(), 'evidenceUrl': final,
+            'sourceCompanyId': 'jobkorea:' + urlsplit(profile).path.rstrip('/').rsplit('/', 1)[1]}
 
 
 def rendered_saramin_branding(url, expected):
@@ -195,7 +313,7 @@ def rendered_saramin_branding(url, expected):
     from .company_logos import public_ip
     url = public_url(url)
     host = urlsplit(url).hostname
-    if host not in {'www.saramin.co.kr', 'saramin.co.kr'} or not net.allowed(url):
+    if host not in {'www.saramin.co.kr', 'saramin.co.kr'} or not source_allowed(url):
         raise ValueError('공개 채용 화면만 허용')
     public_ip(host)
     try:
@@ -217,7 +335,7 @@ def rendered_saramin_branding(url, expected):
                         if parsed.hostname not in checked:
                             public_ip(parsed.hostname)
                             checked.add(parsed.hostname)
-                        if request.is_navigation_request() and not net.allowed(request.url):
+                        if request.is_navigation_request() and not source_allowed(request.url):
                             route.abort()
                             return
                     except (ValueError, OSError):
@@ -249,6 +367,14 @@ def branding(url, expected, *, read=None):
         raise ValueError("기업명 확인 필요")
     read = read or application_resolver.page
     current = application_resolver.public_url(url)
+    source_id = saramin_source_id(current)
+    if source_id and read is application_resolver.page:
+        import http.client
+        try:
+            return saramin_fragment(source_id, expected)
+        except (ValueError, OSError, http.client.HTTPException):
+            # 공개 영역이 없는 이전 형식은 기존 원문·브라우저 읽기로 확인한다.
+            pass
     visited = set()
     for _ in range(3):
         if current in visited:
@@ -258,6 +384,11 @@ def branding(url, expected, *, read=None):
         final = application_resolver.public_url(final)
         soup = BeautifulSoup(body, "html.parser")
         organizations = []
+        if urlsplit(final).hostname == 'www.work24.go.kr':
+            try:
+                organizations.append(work24_organization(body, expected, final))
+            except ValueError:
+                pass
         if urlsplit(final).hostname == 'www.jobkorea.co.kr':
             try:
                 organizations.append(jobkorea_organization(body, expected, final, read))
@@ -270,7 +401,8 @@ def branding(url, expected, *, read=None):
                 company = initial.get('company') or {}
                 job = re.fullmatch(r'/wd/([0-9]+)', urlsplit(final).path)
                 if job and str(initial.get('id')) == job[1] and matches(company.get('company_name'), expected):
-                    organizations.append({'name': expected, 'logo': company.get('logo_image')})
+                    organizations.append({'name': expected, 'logo': company.get('logo_image'),
+                                          'sourceCompanyId': 'wanted:' + str(company.get('company_id')) if company.get('company_id') else None})
             except (ValueError, TypeError, KeyError, AttributeError):
                 pass
         for node in soup.select('script[type="application/ld+json"]'):
@@ -346,6 +478,8 @@ def branding(url, expected, *, read=None):
             except ValueError:
                 continue
             result={'name':expected,'logo':logo,'evidenceUrl':final}
+            if company.get('sourceCompanyId'):
+                result['sourceCompanyId'] = company['sourceCompanyId']
             home=company.get('url') or company.get('sameAs')
             if isinstance(home,str) and home.strip():
                 if not home.startswith(('http://','https://')):
@@ -386,7 +520,7 @@ def _rendered_employer_homepage(url, expected):
     from .company_logos import public_ip
     url=public_url(url)
     host=urlsplit(url).hostname
-    if not re.fullmatch(r'[a-z0-9-]+\.recruiter\.co\.kr',host or '') or not net.allowed(url):
+    if not re.fullmatch(r'[a-z0-9-]+\.recruiter\.co\.kr',host or '') or not source_allowed(url):
         raise ValueError('공개 채용 화면만 허용')
     public_ip(host)
     captured=[]
@@ -440,7 +574,7 @@ def _rendered_employer_homepage(url, expected):
             introduction=page.get_by_role('link',name=re.compile(r'회사\s*소개|기업\s*소개',re.IGNORECASE)).first
             introduction.wait_for(state='attached',timeout=8000)
             intro=urljoin(url,introduction.get_attribute('href') or '')
-            if urlsplit(intro).hostname!=host or not net.allowed(intro):
+            if urlsplit(intro).hostname!=host or not source_allowed(intro):
                 raise ValueError('회사 소개 출처 확인 실패')
             net.throttle(intro)
             page.goto(intro,wait_until='domcontentloaded',timeout=15000)

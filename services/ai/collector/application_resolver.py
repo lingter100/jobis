@@ -39,6 +39,16 @@ PLATFORMS = {
 _ROBOTS = {}
 
 
+def cached_allowed(url):
+    """같은 수집기 User-Agent로 확인한 유효한 robots 판정만 재사용한다."""
+    from urllib.parse import unquote
+    parsed = urlsplit(public_url(url))
+    old = _ROBOTS.get('https://' + parsed.netloc)
+    if not old or time.time() - old[0] > 3600:
+        return None
+    return net.rules_allow(old[1], unquote(parsed.path) + ('?' + parsed.query if parsed.query else ''))
+
+
 def public_url(url):
     u = urlsplit(url)
     host = (u.hostname or "").encode("idna").decode("ascii").lower()

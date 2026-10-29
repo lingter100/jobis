@@ -17,7 +17,7 @@ import unicodedata
 from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote, unquote, unquote_to_bytes, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, unquote_to_bytes, urljoin, urlsplit
 from xml.etree import ElementTree
 
 import httpx
@@ -28,7 +28,7 @@ from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
 LOGO_DISCOVERY_VERSION = 11
-BRANDING_DISCOVERY_VERSION = 5
+BRANDING_DISCOVERY_VERSION = 8
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -82,6 +82,7 @@ def origin(url, *, asset=False):
     verified_asset_host = asset and host in {"static.wanted.co.kr", "opening-attachments.greetinghr.com"}
     verified_asset_host = verified_asset_host or (asset and host == 'clogo.saramin.co.kr' and (u.path.startswith('/company/logo/') or u.path == '/robots.txt'))
     verified_asset_host = verified_asset_host or (asset and host == 'imgs.jobkorea.co.kr' and ('/Co_Logo/Logo/' in u.path or u.path == '/robots.txt'))
+    verified_asset_host = verified_asset_host or (asset and host == 'www.work24.go.kr' and u.path in {'/robots.txt','/framework/filedownload/getImage.do','/cm/framework/filedownload/getImage.do'})
     if not verified_asset_host and any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
         raise ValueError("채용 플랫폼 로고 제외")
     return "https://" + host.removeprefix("www.")
@@ -425,9 +426,19 @@ def organization_evidence(data, source, field):
     return None
 
 
+def logo_company_key(name):
+    """영문 병기만 걷고 한국어 지점·계열 표기는 기업 식별에 유지한다."""
+    text = unicodedata.normalize('NFKC', name or '')
+    text = re.sub(r"\([A-Za-z0-9][A-Za-z0-9\s.,&'/-]*\)", '', text)
+    return name_key(text)
+
+
 def posting_logos(con):
     """확인된 수집 출처의 JobPosting.hiringOrganization.logo만 기업명과 대조한다."""
     result = {}
+    evidence_rank = {}
+    source_identities = {}
+    revisions = {}
     from app.job_postings import clean_company
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
         return reviewed_logos(con)
@@ -448,14 +459,26 @@ def posting_logos(con):
                 company = organization_evidence(data, source, 'logo')
             if not isinstance(company, dict):
                 continue
-            name = name_key(org)
+            name = logo_company_key(org)
             url = company.get("logo")
             if isinstance(url, dict):
                 url = url.get("contentUrl") or url.get("url")
-            if not name or name != name_key(company.get("name")) or not isinstance(url, str):
+            if not name or name != logo_company_key(company.get("name")) or not isinstance(url, str):
                 continue
             origin(url, asset=True)
-            result.setdefault(name_key(clean_company(org)), set()).add(url)
+            key = name_key(clean_company(org))
+            result.setdefault(key, set()).add(url)
+            evidence = company.get('evidenceUrl') or ''
+            host = urlsplit(evidence).hostname if isinstance(evidence, str) else None
+            rank = 1 if host in {'www.saramin.co.kr', 'saramin.co.kr', 'www.jobkorea.co.kr', 'www.wanted.co.kr', 'wanted.co.kr', 'www.rallit.com','www.work24.go.kr'} else 0
+            identity = company.get('sourceCompanyId')
+            if rank and isinstance(identity, str) and identity:
+                rank = 2
+                source_identities.setdefault(key, {}).setdefault(url, set()).add(identity)
+            checked = company.get('checkedAt')
+            if isinstance(checked, (int, float)):
+                revisions.setdefault(key, {})[url] = max(checked, revisions.get(key, {}).get(url, 0))
+            evidence_rank.setdefault(key, {})[url] = max(rank, evidence_rank.get(key, {}).get(url, 0))
         except (ValueError, TypeError, UnicodeError):
             continue
     # 동일 기업의 여러 채용 사이트 로고 URL을 서로 다른 기업으로 보지 않는다.
@@ -463,6 +486,20 @@ def posting_logos(con):
     for name, urls in result.items():
         if len(urls) < 2:
             continue
+        ranks = evidence_rank.get(name, {})
+        highest = max((ranks.get(url, 0) for url in urls), default=0)
+        urls = {url for url in urls if ranks.get(url, 0) == highest}
+        result[name] = urls
+        if len(urls) == 1:
+            continue
+        identities = set().union(*(source_identities.get(name, {}).get(url, {None}) for url in urls))
+        if len(identities) == 1 and None not in identities:
+            checked = revisions.get(name, {})
+            newest = max((checked.get(url, 0) for url in urls), default=0)
+            fresh = {url for url in urls if checked.get(url, 0) == newest}
+            if newest and len(fresh) == 1:
+                result[name] = fresh
+                continue
         for host in ('clogo.saramin.co.kr', 'imgs.jobkorea.co.kr', 'static.wanted.co.kr', 'board.catch.co.kr'):
             candidates = {url for url in urls if urlsplit(url).hostname == host}
             if candidates:
@@ -498,7 +535,7 @@ def homepage_candidates(con):
             try:
                 data = json.loads(raw)
                 company = organization_evidence(data, source, 'url')
-                if not isinstance(company, dict) or name_key(org) != name_key(company.get("name")):
+                if not isinstance(company, dict) or logo_company_key(org) != logo_company_key(company.get("name")):
                     continue
                 url = company.get("url")
                 if not isinstance(url, str):
@@ -690,12 +727,24 @@ def enrich_branding(con, *, limit=20, budget=15, clock=time.time, names=None, re
         old=retries.get(str(rid),{})
         if old.get('version')==BRANDING_DISCOVERY_VERSION and old.get('url')==url and started<old.get('nextCheck',0):
             continue
+        parsed = urlsplit(url)
+        provider = parsed.hostname or source
+        if provider == 'www.work24.go.kr':
+            provider += ':' + ','.join(parse_qs(parsed.query).get('infoTypeCd', []))
+        company_retry_key = 'company:' + key + ':' + provider
+        previous = retries.get(company_retry_key, {})
+        recent = previous.get('version') == BRANDING_DISCOVERY_VERSION and started < previous.get('nextCheck', 0)
+        if recent and previous.get('attempts', 0) >= 2:
+            # 같은 제공처의 공고 수십 건이 나머지 기업의 첫 조회를 막지 않게 한다.
+            # 다른 제공처는 별도 키로 계속 시도하고 한 시간 뒤 다시 확인한다.
+            continue
         if stats['attempted']>=limit or clock()-started>=budget:
             break
         visited.add(key)
         stats['attempted']+=1
         try:
             result=branding(url,org,read=read)
+            result['checkedAt'] = clock()
             # 네트워크가 끝난 뒤 최신 raw를 읽어 다른 보완 필드를 보존한다.
             con.execute('BEGIN IMMEDIATE')
             current=con.execute('SELECT raw FROM postings WHERE id=?',(rid,)).fetchone()
@@ -711,6 +760,9 @@ def enrich_branding(con, *, limit=20, budget=15, clock=time.time, names=None, re
             if con.in_transaction:con.rollback()
             stats['failed']+=1
             retries[str(rid)]={'version':BRANDING_DISCOVERY_VERSION,'checked':started,'nextCheck':started+3600,'url':url}
+        retries[company_retry_key] = {'version': BRANDING_DISCOVERY_VERSION, 'checked': started,
+                                      'nextCheck': started + 3600,
+                                      'attempts': (previous.get('attempts', 0) if recent else 0) + 1}
     temp=path.with_suffix('.tmp')
     temp.write_text(json.dumps(retries,ensure_ascii=False),encoding='utf-8')
     temp.replace(path)
@@ -856,6 +908,10 @@ def _run(con, directory, get, limit, budget, clock, names=None):
             result["ambiguous"] += 1
             continue
         old = manifest.get(name, {})
+        failures = {url: checked for url, checked in old.get('failures', {}).items()
+                    if isinstance(checked, (int, float)) and started - checked < 3600} if old.get('version') == LOGO_DISCOVERY_VERSION and isinstance(old.get('failures'), dict) else {}
+        if identity in failures and old.get('version') == LOGO_DISCOVERY_VERSION:
+            continue
         ttl = 30 * 86400 if old.get("hash") and not old.get("failed") else 3600
         cached_file_exists = not old.get("hash") or (directory / f"{old['hash']}.{old.get('ext', 'png')}").is_file()
         if cached_file_exists and old.get("identity", old.get("homepage")) == identity and started - old.get("checked", 0) < ttl and (old.get("version")==LOGO_DISCOVERY_VERSION or kind=="posting" and not old.get("failed")):
@@ -864,6 +920,8 @@ def _run(con, directory, get, limit, budget, clock, names=None):
             break
         result["attempted"] += 1
         record = {"version":LOGO_DISCOVERY_VERSION, "identity": identity, "kind": kind, "homepage": identity if kind == "homepage" else None, "checked": started}
+        if failures:
+            record['failures'] = failures
         try:
             if kind == "posting":
                 data, source = download_declared_logo(identity, get)
@@ -877,11 +935,14 @@ def _run(con, directory, get, limit, budget, clock, names=None):
             temp.write_bytes(data)
             temp.replace(path)
             record.update(hash=key, source=source, ext=ext)
+            failures.pop(identity, None)
             result["stored"] += 1
         except (ValueError, OSError, http.client.HTTPException, Image.DecompressionBombError, ElementTree.ParseError):
             # URL·예외 전문·HTML은 로그에 남기지 않는다. 실패는 다음 실행의 재시도 대상이다.
             result["failed"] += 1
             record["failed"] = True
+            failures[identity] = started
+            record['failures'] = failures
             if old.get("identity", old.get("homepage")) == identity and old.get("hash"):
                 record.update(hash=old["hash"], source=old.get("source"), ext=old.get("ext", "png"))
         manifest[name] = record
@@ -986,7 +1047,7 @@ class LogoWorker:
                         result = self.collect(con, limit=20, budget=15 if names else 30, **options)
                         if isinstance(result, dict):
                             reports = [result, *(value for value in result.values() if isinstance(value, dict))]
-                            progressed = progressed or any(report.get('attempted', 0) > 0 for report in reports)
+                            progressed = progressed or bool(result.get('backfillRemaining')) or any(report.get('attempted', 0) > 0 for report in reports)
                 except Exception as exc:  # noqa: BLE001 - 배치 실패와 무관하게 다음 단계로 진행
                     print(f"[company-logo-refresh] {type(exc).__name__}", flush=True)
             # 초기 누락 목록은 계속 처리하고, 할 일이 없을 때만 정규 간격으로 쉰다.

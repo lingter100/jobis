@@ -233,6 +233,43 @@ def test_source_english_name_uses_existing_posting_display_name(con):
     assert "logoUrl" in items[0]
 
 
+def test_english_alias_difference_does_not_hide_verified_logo_but_branch_does(con):
+    declared_posting(con, org='한화그룹', declared_name='한화그룹 (Hanwha)')
+    declared_posting(con, org='예시기업', declared_name='예시기업(대리점)')
+    found = logos.posting_logos(con)
+    assert '한화그룹' in found
+    assert '예시기업' not in found
+    assert logos.run(con, get=provider([]))['stored'] == 1
+    item = {'companyName':'한화그룹'}
+    logos.attach(con, [item])
+    assert item.get('logoUrl')
+
+
+def test_current_original_employer_logo_precedes_older_aggregator_copy(con):
+    con.execute('CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)')
+    for evidence, logo in [('https://demoday.co.kr/recruits/123','old.png'), ('https://www.wanted.co.kr/wd/456','current.png')]:
+        con.execute('INSERT INTO postings VALUES(?,?,?)', ('work24', '예시기업', json.dumps({'employerBranding': {
+            'name':'예시기업','evidenceUrl':evidence,'logo':'https://static.wanted.co.kr/images/wdes/'+logo}})))
+    assert logos.posting_logos(con)['예시기업'] == {'https://static.wanted.co.kr/images/wdes/current.png'}
+    assert logos.run(con, get=provider([]))['stored'] == 1
+    item = {'companyName':'예시기업'}
+    logos.attach(con, [item])
+    assert item.get('logoUrl')
+
+
+def test_latest_logo_revision_requires_same_verified_source_company_identity(con):
+    con.execute('CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)')
+    for revision, logo in [(100,'old.png'),(200,'current.png')]:
+        con.execute('INSERT INTO postings VALUES(?,?,?)', ('work24','예시기업',json.dumps({'employerBranding': {
+            'name':'예시기업','logo':'https://static.wanted.co.kr/images/wdes/'+logo,
+            'evidenceUrl':'https://www.wanted.co.kr/wd/'+str(revision),'sourceCompanyId':'wanted:1','checkedAt':revision}})))
+    assert logos.posting_logos(con)['예시기업'] == {'https://static.wanted.co.kr/images/wdes/current.png'}
+    con.execute('INSERT INTO postings VALUES(?,?,?)', ('work24','예시기업',json.dumps({'employerBranding': {
+        'name':'예시기업','logo':'https://static.wanted.co.kr/images/wdes/other.png',
+        'evidenceUrl':'https://www.wanted.co.kr/wd/300','sourceCompanyId':'wanted:2','checkedAt':300}})))
+    assert len(logos.posting_logos(con)['예시기업']) > 1
+
+
 def test_declared_public_asset_with_unavailable_robots_is_allowed():
     def get(url, limit=logos.MAX_BYTES):
         if url.endswith("robots.txt"):
@@ -473,6 +510,29 @@ def test_failed_declared_logo_falls_back_to_verified_homepage(con):
     assert item.get('logoUrl')
 
 
+def test_failed_direct_and_homepage_do_not_alternate_forever(con):
+    con.execute("CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)")
+    con.execute("INSERT INTO companies VALUES('예시기업','https://example.com')")
+    con.execute("INSERT INTO postings VALUES('demoday','예시기업',?)", (json.dumps({'hiringOrganization':{'name':'예시기업','logo':'https://cdn.example.com/broken.png'}}),))
+    calls = []
+    def get(url, limit=logos.MAX_BYTES):
+        calls.append(url)
+        if url.endswith('/robots.txt'):
+            return 200,'text/plain',b'User-agent: *\nAllow: /',url
+        if url == 'https://example.com':
+            return 200,'text/html',b'<img class="logo" src="/logo.png">',url
+        return 404,'text/plain',b'',url
+    assert logos.run(con,get=get,clock=lambda:1000000)['failed'] == 1
+    assert logos.run(con,get=get,clock=lambda:1000001)['failed'] == 1
+    count = len(calls)
+    assert logos.run(con,get=get,clock=lambda:1000002)['attempted'] == 0
+    assert len(calls) == count
+    assert logos.run(con,get=get,clock=lambda:1003602)['attempted'] == 1
+    item = {'companyName':'예시기업'}
+    logos.attach(con,[item])
+    assert not item.get('logoUrl')
+
+
 def test_logo_image_stage_runs_after_evidence_stage_error(con, monkeypatch):
     from collector import employer_homepages
     calls = []
@@ -561,6 +621,25 @@ def test_original_branding_failure_does_not_starve_other_company(tmp_path):
         assert len(set(calls))==2
         assert logos.enrich_branding(con,read=read,clock=lambda:102)['attempted']==0
     finally:con.close()
+
+
+def test_many_jobs_for_unavailable_company_do_not_block_other_companies(tmp_path):
+    from collector import db
+    con = sqlite3.connect(tmp_path / 'jobs.db')
+    con.executescript(db.SCHEMA)
+    for sid, org in [('1','기업가'),('2','기업가'),('3','기업가'),('4','기업나')]:
+        db.upsert(con,'work24',sid,'채용',org,'https://jobs.example.com/'+sid)
+    con.commit()
+    calls = []
+    def read(url):
+        calls.append(url)
+        raise ValueError('원문 로고 미등록')
+    try:
+        for _ in range(3):
+            assert logos.enrich_branding(con, limit=1, read=read, clock=lambda:1000000)['attempted'] == 1
+        assert calls == ['https://jobs.example.com/1','https://jobs.example.com/2','https://jobs.example.com/4']
+    finally:
+        con.close()
 
 
 def test_logo_robots_request_preserves_actual_www_host():

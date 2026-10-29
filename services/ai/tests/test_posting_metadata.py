@@ -29,6 +29,20 @@ def test_structured_employer_identity_is_required():
         posting_metadata.read('demoday', '../1', '예시기업')
 
 
+def test_rendering_reuses_validated_robots_without_ignoring_disallow_or_expiry(monkeypatch):
+    from collector import application_resolver
+    origin = 'https://jobs.example.com'
+    monkeypatch.setattr(application_resolver, '_ROBOTS', {origin:(time.time(), {'*':[(False,'/private')]})})
+    calls = []
+    monkeypatch.setattr(posting_metadata.net, 'allowed', lambda url:calls.append(url) or True)
+    assert posting_metadata.source_allowed(origin+'/public')
+    assert not posting_metadata.source_allowed(origin+'/private')
+    assert calls == []
+    application_resolver._ROBOTS[origin] = (0, {'*':[(False,'/')]})
+    assert posting_metadata.source_allowed(origin+'/public')
+    assert calls == [origin+'/public']
+
+
 def test_preview_enriches_visible_id_without_changing_original_content(tmp_path, monkeypatch):
     done = threading.Event()
     calls = []
@@ -372,6 +386,52 @@ def test_saramin_unregistered_logo_is_not_replaced_with_platform_logo():
     body = '<a href="/zf_user/company-info/view?csn=OWNER">예시기업</a><img alt="예시기업" src="https://www.saraminimage.co.kr/logo.png">'
     with pytest.raises(ValueError):
         posting_metadata.saramin_organization(body, '예시기업', 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1')
+
+
+def test_work24_saramin_fast_path_uses_observed_original_id_and_verifies_employer(monkeypatch):
+    body = '''<div class="jv_header" data-rec_idx="123"></div><div class="wrap_info">
+    <a href="/zf_user/company-info/view?csn=OWNER">예시기업</a>
+    <a href="/zf_user/company-info/view?csn=OWNER"><img alt="예시기업" src="https://clogo.saramin.co.kr/company/logo/owner.png"></a></div>'''
+    calls = []
+    def fragment(sid):
+        calls.append(sid)
+        return body
+    monkeypatch.setattr(posting_metadata, '_read_saramin_fragment', fragment)
+    result = posting_metadata.branding('https://www.work24.go.kr/wk/a/b/1500/empDetailAuthView.do?wantedAuthNo=123&infoTypeCd=CSI', '예시기업')
+    assert result['logo'].endswith('/company/logo/owner.png')
+    assert result['evidenceUrl'].endswith('?rec_idx=123')
+    assert calls == ['123']
+    with pytest.raises(ValueError, match='공고 번호 불일치'):
+        posting_metadata.saramin_fragment('456', '예시기업')
+    with pytest.raises(ValueError, match='프로필 불일치'):
+        posting_metadata.saramin_fragment('123', '다른기업')
+
+
+@pytest.mark.parametrize('url', [
+    'https://example.com/?wantedAuthNo=123&infoTypeCd=CSI',
+    'https://www.work24.go.kr/wk/a/b/1500/empDetailAuthView.do?wantedAuthNo=123&infoTypeCd=CJK',
+    'https://www.work24.go.kr/wk/a/b/1500/empDetailAuthView.do?wantedAuthNo=123&wantedAuthNo=456&infoTypeCd=CSI',
+    'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=abc',
+])
+def test_saramin_fast_path_rejects_unrelated_host_provider_or_ambiguous_id(url):
+    assert posting_metadata.saramin_source_id(url) is None
+
+
+def test_work24_native_logo_matches_job_and_employer_not_platform():
+    body = '''<script>const WANTED_AUTH_NO = "K123";const WANTED_CUST_NO = "99";</script>
+    <div class="emp_colbox_div"><ul class="corp_info_grp"><li><em class="tit">기업명</em>예시기관</li></ul>
+    <img class="corp_logo" alt="예시기관 로고" src="https://www.work.go.kr/framework/filedownload/getImage.do?filePathName=public-image">
+    <a href="https://employer.example.com">홈페이지</a></div>
+    <img alt="고용24 로고" src="/cm/static/images/logo.svg">'''
+    url = 'https://www.work24.go.kr/wk/a/b/1500/empDetailAuthView.do?wantedAuthNo=K123&infoTypeCd=VALIDATION'
+    result = posting_metadata.branding(url, '예시기관', read=lambda target:(body,target))
+    assert result['logo'].endswith('filePathName=public-image')
+    assert result['sourceCompanyId'] == 'work24:99'
+    assert result['url'] == 'https://employer.example.com'
+    with pytest.raises(ValueError):
+        posting_metadata.work24_organization(body, '다른기관', url)
+    with pytest.raises(ValueError):
+        posting_metadata.work24_organization(body, '예시기관', url.replace('K123','K456'))
 
 
 def test_wanted_current_job_company_logo_excludes_banner_and_other_job():
