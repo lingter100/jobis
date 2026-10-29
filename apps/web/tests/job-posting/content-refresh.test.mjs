@@ -24,6 +24,7 @@ function harness(responses) {
   const updates = [];
   const cleanups = [];
   let calls = 0;
+  const signals = [];
   let nextId = 0;
   const api = {};
   vm.runInNewContext(compile("api"), {
@@ -36,8 +37,10 @@ function harness(responses) {
       return id;
     },
     clearTimeout: (id) => timers.delete(id),
-    fetch: async () => {
-      const result = responses[Math.min(calls++, responses.length - 1)];
+    fetch: async (_url, { signal }) => {
+      signals.push(signal);
+      let result = responses[Math.min(calls++, responses.length - 1)];
+      if (typeof result === "function") result = await result(signal);
       if (result instanceof Error) throw result;
       return { ok: true, json: async () => result };
     },
@@ -58,6 +61,7 @@ function harness(responses) {
   return {
     updates,
     timers,
+    signals,
     calls: () => calls,
     cleanup: () => cleanups.forEach((cleanup) => cleanup()),
     advance: async () => {
@@ -80,10 +84,14 @@ test("준비 중인 원문이 도착하면 재조회를 멈추고 본문을 표�
   assert.equal(h.timers.size, 0);
 });
 
-test("계속 준비 중이어도 자동 재조회는 세 번으로 제한한다", async () => {
-  const h = harness([posting("running")]);
-  for (let i = 0; i < 6; i++) await h.advance();
-  assert.equal(h.calls(), 4);
+test("90초보다 늦게 원문이 도착해도 자동으로 표시하고 멈춘다", async () => {
+  const h = harness([
+    ...Array.from({ length: 6 }, () => posting("running")),
+    posting("not_needed", "<p>늦게 도착한 모집 요강</p>"),
+  ]);
+  for (let i = 0; i < 8; i++) await h.advance();
+  assert.equal(h.calls(), 7);
+  assert.equal(h.updates.at(-1).value.data.positions[0].content, "<p>늦게 도착한 모집 요강</p>");
   assert.equal(h.timers.size, 0);
 });
 
@@ -105,4 +113,29 @@ test("상세 화면을 떠나면 예약된 재조회를 취소한다", async () 
 test("갱신할 원문이 없는 공고는 반복 조회하지 않는다", () => {
   for (const state of ["not_needed", undefined])
     assert.equal(refresh.needsContentRefresh(posting(state)), false);
+});
+
+
+test("일시적인 재조회 실패 뒤에도 준비된 원문을 가져온다", async () => {
+  const h = harness([posting("queued"), new Error("network"), posting("not_needed", "<p>복구된 원문</p>")]);
+  await h.advance();
+  assert.equal(h.updates.at(-1).value.status, "ready");
+  await h.advance();
+  assert.equal(h.calls(), 3);
+  assert.equal(h.updates.at(-1).value.data.positions[0].content, "<p>복구된 원문</p>");
+  assert.equal(h.timers.size, 0);
+});
+
+test("타임아웃된 요청 신호를 다음 원문 요청에 재사용하지 않는다", async () => {
+  const hanging = (signal) => new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+  });
+  const h = harness([posting("queued"), hanging, posting("not_needed", "<p>타임아웃 후 원문</p>")]);
+  await h.advance();
+  await h.advance();
+  assert.equal(h.signals[1].aborted, true);
+  await h.advance();
+  assert.equal(h.calls(), 3);
+  assert.equal(h.signals[2].aborted, false);
+  assert.equal(h.updates.at(-1).value.data.positions[0].content, "<p>타임아웃 후 원문</p>");
 });

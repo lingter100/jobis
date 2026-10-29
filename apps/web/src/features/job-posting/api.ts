@@ -54,12 +54,15 @@ function useFetch<T>(
   useEffect(() => {
     if (!path) return;
     let active = true;
-    const controller = new AbortController();
+    let controller: AbortController | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const fetchData = (attempt: number) => {
-      timeout = setTimeout(() => controller.abort("timeout"), 30000);
-      getJson<T>(path, controller.signal)
+      const requestController = new AbortController();
+      controller = requestController;
+      const requestTimeout = setTimeout(() => requestController.abort("timeout"), 30000);
+      timeout = requestTimeout;
+      getJson<T>(path, requestController.signal)
         .then((data) => {
           if (!active) return;
           setState({ path, value: { status: "ready", data } });
@@ -69,28 +72,34 @@ function useFetch<T>(
         })
         .catch((error: unknown) => {
           if (!active) return;
-          if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+          if (requestController.signal.aborted && requestController.signal.reason !== "timeout") return;
           // 백그라운드 재조회 실패로 이미 읽은 공고 전체를 오류 화면으로 바꾸지 않는다.
-          if (attempt > 0) return;
+          if (attempt > 0) {
+            // 준비 중인 원문은 일시 장애·타임아웃 이후에도 새 요청으로 확인한다.
+            if (attempt < refreshLimit && refreshWhen) {
+              refreshTimer = setTimeout(() => fetchData(attempt + 1), refreshInterval);
+            }
+            return;
+          }
           setState({
             path,
             value: {
               status: "error",
               message:
-                controller.signal.reason === "timeout"
+                requestController.signal.reason === "timeout"
                   ? "공고 조회가 지연되고 있습니다. 잠시 후 다시 시도해 주세요."
                   : errorMessage(error),
             },
           });
         })
-        .finally(() => clearTimeout(timeout));
+        .finally(() => clearTimeout(requestTimeout));
     };
     fetchData(0);
     return () => {
       active = false;
       clearTimeout(timeout);
       clearTimeout(refreshTimer);
-      controller.abort();
+      controller?.abort();
     };
   }, [path, refreshWhen, refreshLimit, refreshInterval]);
 

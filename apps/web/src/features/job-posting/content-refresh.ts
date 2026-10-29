@@ -8,4 +8,5 @@ export function needsContentRefresh(posting: JobPosting): boolean {
 }
 
 export const CONTENT_REFRESH_INTERVAL = 30000;
-export const CONTENT_REFRESH_LIMIT = 3;
+// 서버가 수집 중인 동안은 지연 시간과 관계없이 완료·실패 상태까지 확인한다.
+export const CONTENT_REFRESH_LIMIT = Number.POSITIVE_INFINITY;

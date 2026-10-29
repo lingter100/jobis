@@ -157,8 +157,7 @@ function PositionText({
       </p>
       {!loading && preparing && (
         <p className="max-w-md text-xs leading-5">
-          잠시 동안 자동으로 다시 확인합니다. 시간이 오래 걸리면 다시 확인하거나 채용 사이트에서
-          확인해 주세요.
+          원문이 준비되면 자동으로 표시됩니다. 기다리는 동안 채용 사이트에서도 확인할 수 있습니다.
         </p>
       )}
       {!loading && (preparing || status === "pending" || status === "error") && (
