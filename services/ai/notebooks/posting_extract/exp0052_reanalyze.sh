@@ -35,6 +35,8 @@ SRC=data/serving/posting_extract/20261026
 OUT=data/serving/posting_extract/20261026_$tag
 mkdir -p $OUT
 cp -n $SRC/manifest_serving.jsonl $OUT/
+# run_teacher.py는 이미지 조각을 입력 목록이 있는 폴더 기준으로 찾는다. 같은 디스크라 하드 링크로 공간 없이 둔다
+[ -d $OUT/tiles ] || cp -al $SRC/tiles $OUT/
 python - $OUT eval_ids.txt <<'PY'
 import json, sys
 out, ids = sys.argv[1], {int(x) for x in open(sys.argv[2]) if x.strip()}
