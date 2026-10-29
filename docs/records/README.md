@@ -85,3 +85,4 @@
 | [EXP-0048](experiments/0048-desktop-download.md) | 웹 앱 구분과 Windows 다운로드 검증 | desktop | 진행 중 |
 | [EXP-0049](experiments/0049-desktop-version.md) | 앱 버전 비교와 최신 실행 파일 다운로드 검증 | desktop | 완료 |
 | [EXP-0050](experiments/0050-desktop-ci.md) | MR 병합 기반 Windows exe 자동 배포 검증 | desktop | 완료 |
+| [EXP-0051](experiments/0051-posting-extract-gold-scale.md) | 공고 분석 학습용 정답 500건 확대와 8B 학습 | ai | 진행 중 |
