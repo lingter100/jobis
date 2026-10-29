@@ -76,6 +76,94 @@ def review(manifest, cases):
     }
 
 
+def observed_draft_sample(tmp_path):
+    manifest, case = sample(tmp_path)
+    raw = {
+        "checkpoint": {
+            "at": "2026-10-28T00:00:30Z",
+            "url": "https://example.test/mypage",
+            "snapshot": "작성 중인 지원서\n마지막 저장: 2026.10.28 09:00\n/positions/42/apply",
+        },
+        "link": "/positions/42/apply",
+        "marker": "마지막 저장: 2026.10.28 09:00",
+        "url": "https://example.test/positions/42/apply",
+    }
+    path = tmp_path / "checkpoint.json"
+    data = json.dumps(raw, ensure_ascii=False).encode()
+    path.write_bytes(data)
+    manifest["sources"]["checkpoint"] = {
+        "path": str(path),
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    proof = case["proof"]
+    del proof["save_time"]
+    proof["persistence_mode"] = "observed_draft"
+    for key, pointer in [
+        ("draft_checkpoint", "checkpoint"),
+        ("application_link", "link"),
+        ("saved_marker", "marker"),
+        ("reopened_url", "url"),
+    ]:
+        proof[key] = {"source": "checkpoint", "pointer": "/" + pointer}
+    return manifest, case, raw, path
+
+
+def test_observed_draft_preserves_readback_without_claiming_save_click(tmp_path):
+    manifest, case, _, _ = observed_draft_sample(tmp_path)
+    out = tmp_path / "out"
+    report = build_dataset(manifest, [case], review(manifest, [case]), {"synthetic": "dev"}, out)
+    assert report["accepted"] == 1 and not report["rejected"]
+    row = json.loads((out / "dev.jsonl").read_text())
+    assert row["persistence_mode"] == "observed_draft"
+    assert "마지막 저장" not in json.dumps(row, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    "fault,code",
+    [
+        ("failed_click_time", "PERSISTENCE_PROOF_MIXED"),
+        ("submitted", "PERSISTENCE_PROOF_MIXED"),
+        ("unknown_mode", "PERSISTENCE_MODE_INVALID"),
+        ("missing_marker", "SAVED_MARKER_NOT_GROUNDED"),
+        ("no_draft", "DRAFT_STATE_NOT_GROUNDED"),
+        ("missing_link", "DRAFT_LINK_NOT_GROUNDED"),
+        ("wrong_application", "DRAFT_APPLICATION_MISMATCH"),
+        ("foreign_origin", "DRAFT_APPLICATION_MISMATCH"),
+        ("future_checkpoint", "READBACK_ORDER_INVALID"),
+        ("wrong_value", "MAPPING_READBACK_MISMATCH"),
+    ],
+)
+def test_observed_draft_rejects_unrelated_or_unsupported_evidence(tmp_path, fault, code):
+    manifest, case, raw, path = observed_draft_sample(tmp_path)
+    proof = case["proof"]
+    if fault == "failed_click_time":
+        proof["save_time"] = {"source": "raw", "pointer": "/save"}
+    elif fault == "submitted":
+        proof["readback_stage"] = "submitted_readonly"
+    elif fault == "unknown_mode":
+        proof["persistence_mode"] = "auto_save_guessed"
+    elif fault == "missing_marker":
+        raw["marker"] = "마지막 저장: 없는 시각"
+    elif fault == "no_draft":
+        raw["checkpoint"]["snapshot"] = raw["checkpoint"]["snapshot"].replace("작성 중인 지원서", "완료된 지원서")
+    elif fault == "missing_link":
+        raw["link"] = "/positions/43/apply"
+    elif fault == "wrong_application":
+        raw["url"] = "https://example.test/positions/43/apply"
+    elif fault == "foreign_origin":
+        raw["checkpoint"]["url"] = "https://other.test/mypage"
+    elif fault == "future_checkpoint":
+        raw["checkpoint"]["at"] = "2026-10-28T00:02:00Z"
+    else:
+        proof["readback"]["pointer"] = "/different"
+    data = json.dumps(raw, ensure_ascii=False).encode()
+    path.write_bytes(data)
+    manifest["sources"]["checkpoint"].update(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+    with pytest.raises(ValueError, match=code):
+        validate_case(case, EvidenceStore(manifest["sources"]), manifest["bindings"], [])
+
+
 def test_export_references_and_preserves_verification_provenance(tmp_path):
     manifest, case = sample(tmp_path)
     out = tmp_path / "dataset"

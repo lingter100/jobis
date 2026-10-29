@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from .contract import digest, normalize
 from .demonstration_dataset import AUTH, ID, SENSITIVE, require
@@ -103,9 +104,31 @@ def clean_payload(value, private_values):
     require(not any(v and len(v) >= 3 and v in text for v in private_values), "KNOWN_PRIVATE_VALUE")
 
 
+def persistence_time(proof, store):
+    """저장 호출과 저장된 초안의 관찰을 구별하며 실패한 호출을 승격하지 않는다."""
+    mode = proof.get("persistence_mode", "save_event")
+    require(mode in {"save_event", "observed_draft"}, "PERSISTENCE_MODE_INVALID")
+    if mode == "save_event":
+        require("draft_checkpoint" not in proof, "PERSISTENCE_PROOF_MIXED")
+        return store.read(proof["save_time"])
+    require(proof["readback_stage"] == "draft" and "save_time" not in proof, "PERSISTENCE_PROOF_MIXED")
+    checkpoint = store.read(proof["draft_checkpoint"])
+    require(isinstance(checkpoint, dict) and set(checkpoint) == {"at", "url", "snapshot"}, "CHECKPOINT_INVALID")
+    snapshot, url = checkpoint["snapshot"], checkpoint["url"]
+    link, marker = store.read(proof["application_link"]), store.read(proof["saved_marker"])
+    reopened = store.read(proof["reopened_url"])
+    require(all(isinstance(v, str) and v for v in [snapshot, url, link, marker, reopened]), "CHECKPOINT_INVALID")
+    require(marker in snapshot and re.search(r"마지막\s*저장|last\s*saved", marker, re.IGNORECASE), "SAVED_MARKER_NOT_GROUNDED")
+    require(re.search(r"작성\s*중인\s*지원서|draft", snapshot, re.IGNORECASE), "DRAFT_STATE_NOT_GROUNDED")
+    require(link in snapshot and urlsplit(url).scheme in {"https", "http"}, "DRAFT_LINK_NOT_GROUNDED")
+    absolute = urljoin(url, link)
+    require(urlsplit(absolute).netloc == urlsplit(url).netloc and absolute == reopened, "DRAFT_APPLICATION_MISMATCH")
+    return checkpoint["at"]
+
+
 def verify_order(proof, store):
     require(proof["readback_stage"] in {"draft", "submitted_readonly"}, "READBACK_STAGE_INVALID")
-    times = [store.read(proof[k]) for k in ["save_time", "reopen_time", "read_time"]]
+    times = [persistence_time(proof, store), store.read(proof["reopen_time"]), store.read(proof["read_time"])]
     try:
         times = [datetime.fromisoformat(t) for t in times]
     except (ValueError, TypeError, AttributeError) as exc:
@@ -320,6 +343,9 @@ def build_dataset(manifest, cases, review, splits, out, private_values=()):
                 "readback_stage": case["proof"].get("readback_stage"),
                 "verification_level": case["proof"].get("level"),
                 "comparison_mode": case["proof"].get("mode"),
+                "persistence_mode": case["proof"].get("persistence_mode", "save_event")
+                if "readback_stage" in case["proof"]
+                else None,
             }
             if case["task"] == "persisted_result":
                 # 저장 여부는 원본 값을 직접 비교한다. 정답 플래그를 모델 입력에 넣지 않는다.
