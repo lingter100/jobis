@@ -21,6 +21,7 @@ function load(source, additions = {}) {
 }
 
 const apiSource = "../../src/features/account/api.ts";
+const passwordAccessSource = "../../src/features/account/password-access.ts";
 
 test("계정 조회는 세션과 캐시 방지를 사용한다", async () => {
   const calls = [];
@@ -173,6 +174,8 @@ test("내 계정 화면은 실제 계정 상태와 후속 보안 경로를 사�
   );
   assert.match(source, /profile\.emailVerified/);
   assert.match(source, /profile\.loginMethods/);
+  assert.match(source, /hasGoogleLogin/);
+  assert.match(source, /Jobis 로컬 비밀번호는 별도로 변경할 수 있습니다/);
   assert.match(source, /accountApi\.updateNickname/);
   assert.match(source, /loadFailure\?\.memberId === user\.id/);
   assert.match(source, /saveFeedback\?\.memberId === profile\.id/);
@@ -213,10 +216,24 @@ test("비밀번호와 탈퇴 화면은 실제 처리와 재인증 경계를 연�
     "utf8",
   );
   assert.match(password, /accountApi\.changePassword/);
+  assert.match(password, /accountApi\.profile/);
+  assert.match(password, /resolvePasswordChangeAccess/);
+  assert.match(password, /if \(access === "google-only"\)/);
+  assert.match(password, /Google 로그인만 사용하므로 변경할 Jobis 비밀번호가 없습니다/);
+  assert.match(password, /Jobis 로컬 비밀번호만 변경하며 Google 계정/);
   assert.match(password, /모든 로그인 세션/);
   assert.match(withdrawal, /accountApi\.withdraw/);
   assert.match(withdrawal, /GoogleSignInButton/);
   assert.match(withdrawal, /커뮤니티 글·댓글과 신고 기록/);
   assert.doesNotMatch(password, /다음 구현 단계/);
   assert.doesNotMatch(withdrawal, /다음 구현 단계/);
+});
+
+test("비밀번호 변경 접근 정책은 로컬·Google 연결 방식을 구분한다", () => {
+  const { resolvePasswordChangeAccess } = load(passwordAccessSource);
+
+  assert.equal(resolvePasswordChangeAccess(["LOCAL"]), "local-only");
+  assert.equal(resolvePasswordChangeAccess(["GOOGLE"]), "google-only");
+  assert.equal(resolvePasswordChangeAccess(["LOCAL", "GOOGLE"]), "linked");
+  assert.equal(resolvePasswordChangeAccess([]), "unavailable");
 });
