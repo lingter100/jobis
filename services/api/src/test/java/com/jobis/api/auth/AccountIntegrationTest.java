@@ -25,6 +25,7 @@ import com.jobis.api.auth.service.SessionTokenService;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,6 +73,11 @@ class AccountIntegrationTest {
     credentialRepository.deleteAll();
     memberRepository.deleteAll();
     emailSender.clear();
+  }
+
+  @AfterEach
+  void cleanEmailVerificationTokens() {
+    emailVerificationRepository.deleteAll();
   }
 
   @Test
