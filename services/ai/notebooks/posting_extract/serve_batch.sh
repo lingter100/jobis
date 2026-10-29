@@ -1,5 +1,5 @@
 #!/bin/bash
-# 서비스 제공용 묶음 분석: 진행 중 공고 전체를 현재 서비스 후보(4B + v3.5 후처리)로 분석한다.
+# 서비스 제공용 묶음 분석: 진행 중 공고 전체를 서비스 모델(8B G1-500 + v3.5 후처리, ADR-0074)로 분석한다.
 # 사용: cd ~/jobis-gpu && setsid nohup bash serve_batch.sh 20261026 > logs/serve_20261026.log 2>&1 &
 set -uo pipefail
 cd ~/jobis-gpu
@@ -10,7 +10,7 @@ source envs/vllm/bin/activate
 source gpu_wait.sh
 export CUDA_VISIBLE_DEVICES=$GPU0 HF_HUB_OFFLINE=1
 OUT=data/serving/posting_extract/$TODAY
-MODEL=${SERVE_MODEL:-ckpt/4b-v32-e2/merged}
+MODEL=${SERVE_MODEL:-ckpt/8b-g1-500/merged}  # ADR-0074 (이전: ckpt/4b-v32-e2/merged)
 EXTRACT=${SERVE_EXTRACT:-extract_v35}  # 후처리 v3.5 (EXP-0021)
 log() { echo "[serve] $(date +%F' '%T) $*"; }
 
