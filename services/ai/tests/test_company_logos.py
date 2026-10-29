@@ -408,3 +408,34 @@ def test_employment_is_saved_even_if_institution_logo_cannot_be_read(con, monkey
     raw = json.loads(con.execute('SELECT raw FROM postings').fetchone()[0])
     assert raw['hireTypeNmLst'] == '정규직'
     assert raw['recrutSeNm'] == '신입'
+
+
+@pytest.mark.parametrize("fetcher", [logos.fetch, logos.fetch_once])
+@pytest.mark.parametrize("path", ["/로고 파일.jpg", "/%EB%A1%9C%EA%B3%A0%20%ED%8C%8C%EC%9D%BC.jpg"])
+def test_logo_http_keeps_non_ascii_paths_encoded(monkeypatch, fetcher, path):
+    requests = []
+    class Response:
+        status = 200
+        def getheader(self, name, default=None):
+            return "image/png" if name == "Content-Type" else default
+        def read(self, size):
+            return png()
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            pass
+        def request(self, method, target, **kwargs):
+            target.encode("ascii")
+            assert " " not in target
+            requests.append(target)
+        def getresponse(self):
+            return Response()
+        def close(self):
+            pass
+    monkeypatch.setattr(logos, "PinnedHTTPS", Connection)
+    monkeypatch.setattr(logos.net, "throttle", lambda *args: None)
+    assert fetcher("https://alio.go.kr" + path)[0] == 200
+    assert requests == ["/%EB%A1%9C%EA%B3%A0%20%ED%8C%8C%EC%9D%BC.jpg"]
+
+
+def test_logo_request_target_preserves_reserved_escapes():
+    assert logos.request_target("https://example.com/a%2Fb%2520c.png?q=한 글&x=%26") == "/a%2Fb%2520c.png?q=%ED%95%9C%20%EA%B8%80&x=%26"

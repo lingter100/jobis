@@ -26,7 +26,7 @@ from . import db, net
 from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
-LOGO_DISCOVERY_VERSION = 4
+LOGO_DISCOVERY_VERSION = 5
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -100,6 +100,14 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raise
 
 
+def request_target(url):
+    """HTTP 경로는 기존 이스케이프를 보존하고 한글·공백만 전송 가능하게 인코딩한다."""
+    u = urlsplit(url)
+    path = quote(u.path or "/", safe="/%:@!$&'()*+,;=-._~")
+    query = quote(u.query, safe="%/?@:!$&'()*+,;=-._~")
+    return path + ("?" + query if query else "")
+
+
 def fetch(url, limit=MAX_BYTES):
     """리다이렉트마다 공개 주소를 재검증하고 응답을 제한한다. 프록시·인증·쿠키를 쓰지 않는다."""
     initial = origin(url, asset=True)
@@ -110,7 +118,7 @@ def fetch(url, limit=MAX_BYTES):
         net.throttle(url)
         con = PinnedHTTPS(u.hostname, timeout=8, context=ssl.create_default_context())
         try:
-            con.request("GET", unquote(u.path or "/") + ("?" + u.query if u.query else ""),
+            con.request("GET", request_target(url),
                         headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
             response = con.getresponse()
             if response.status in (301, 302, 303, 307, 308):
@@ -135,7 +143,7 @@ def fetch_once(url, limit=MAX_BYTES):
     net.throttle(url)
     con = PinnedHTTPS(u.hostname, timeout=8, context=ssl.create_default_context())
     try:
-        con.request("GET", unquote(u.path or "/") + ("?"+u.query if u.query else ""), headers={"User-Agent":USER_AGENT,"Accept-Encoding":"identity"})
+        con.request("GET", request_target(url), headers={"User-Agent":USER_AGENT,"Accept-Encoding":"identity"})
         response = con.getresponse()
         if response.status in (301,302,303,307,308):
             return response.status, "", b"", response.getheader("Location")
