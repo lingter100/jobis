@@ -31,6 +31,7 @@
 7. 같은4B급 **MolmoWeb-4B**(`c96d1cc05ae7dcb850f4156f5656849961fece14`)를 다음 비교 대상으로 두고 UI-TARS-1.5-7B는 추가 대안으로 둔다. MolmoWeb은 화면 행동·학습 코드·공개 시연을 함께 제공하지만 공식 문서에 vLLM attention 호환 주의가 있으므로 공용 vLLM 환경에 바로 설치하지 않는다. 모델을 동시 상주시킨다는 뜻이 아니며 최종 지원 자동화 모델은1개다. 32B는 계속 제외한다.
 8. 화면 정책에는 HTML만 있는 Mind2Web을 직접 같은 학습 예제로 넣지 않는다. 공개 DOM 자료는 의미 대응/DOM 기준선용으로, 로컬 화면+행동은 시각 정책용으로 사용한다. 시각 공개 자료는 원본 화면과 행동 시점·출처 조건을 확인한 뒤 추가한다. Fara의 공식 입력/도구 계약과 로컬 추상 행동을 연결·검증하기 전에는 학습하지 않는다.
 9. 모델 선택은 공개 점수보다 **한국어 문항 정확도/누락, 필드·자료 일치, 사진/증빙 배치, 새 context 저장 유지, 전체 흐름 성공률, 속도/VRAM**으로 결정한다. 스크립트 성공률은 모델 정확도가 아니다. 결과 검사는 실제 값/파일 해시로 하며 유료 LLM 심판에 의존하지 않는다.
+10. 후속 자율 수집에는 MIT 공개 MiniWoB 환경(commit `33c3b4ddef8c6eb67c57a29663d844b1eda7e614`)의 텍스트·체크박스·라디오·탭·달력 과제를 추가한다. 소스/라이선스/해시를 보존하고 loopback 외 요청을 막는다. 정답 변수·점수 함수를 모델 관찰에 넣거나 수정하지 않으며, 화면에 보이는 지시문으로 시연하고 원래의 완료/원점수1을 검사한다. 표시 확대·타이머 변경을 명시하고 공식 벤치마크 점수나 채용 지원 임시저장 검증으로 세지 않는다. 모델 형식 검수 전에는 현재 학습/평가에 섞지 않는다.
 
 ## 결과
 
@@ -43,3 +44,4 @@
 - [MolmoWeb 코드/학습/데이터 안내](https://github.com/allenai/molmoweb), [HumanSkills](https://huggingface.co/datasets/allenai/MolmoWeb-HumanSkills), [HumanTrajs](https://huggingface.co/datasets/allenai/MolmoWeb-HumanTrajs)
 - [UI-TARS-1.5-7B](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B)
 - [FormFactory 확인 커밋](https://github.com/formfactory-ai/formfactory/tree/b7ef0d669d77d2afd41ff4d51ab31becbdeff30b)
+- [MiniWoB 고정 소스와 MIT 라이선스](https://github.com/Farama-Foundation/MiniWoB-plusplus/tree/33c3b4ddef8c6eb67c57a29663d844b1eda7e614)
