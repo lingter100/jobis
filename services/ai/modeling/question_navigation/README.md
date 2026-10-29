@@ -325,3 +325,29 @@ python -m modeling.question_navigation.outcome_pilot_report --data /private/data
 예측·정답을 수정하지 않고 과제별 지연, 매핑의 필수3개 필드 일치, 추가 JSON 키만 있는 실패, 문항이 있는데 빈 배열을 낸 경우를 분리한다. ID만 제외한 문항 완전일치도 따로 표시하며 문항 원문·순서·메타데이터는 완화하지 않는다. 기존 엄격 채점과 원본 해시는 그대로 보존한다. 예측 누락/중복/분할 불일치를 거절하므로 분모가 줄어들지 않는다.
 
 첫 파일럿의 출력 지시와 gold 문항 ID가 train1개/dev1개에서 다르다. 엄격 원문 비교는 선택·분량 표시를 본문에서 분리한 답도 실패로 세므로 이 숫자를 단순 인식률로 부르지 않는다. 반대로 문항이 있는 화면에서 빈 배열을 내는 문제는 형식 차이로 설명할 수 없다. 이 계약 문제와 문항/매핑의 불균형을 고친 새 버전은 기존 결과를 덮어쓰지 않고 별도 검증한다.
+
+
+## 로그인 없는 자료 확보 (ADR-0077 / EXP-0056)
+
+`public_browser_data`는 공식 Mind2Web train을 고정 revision으로 받아 원격 SHA-256과 크기를 검사한다.
+원본 README/출처/분할을 남기고 현재 정답과 미래 행동을 입력에서 제외한 다음 행동 자료로 변환한다.
+변환 결과는 내용·개인정보·길이·모델 형식 검수 전 `quarantine`이며 학습 준비 완료 자료가 아니다.
+Fara 같은 화면 정책에 HTML 전용 자료를 그대로 학습하지 않는다. 공식 test/세션/점수 pickle은 받지 않는다.
+
+```powershell
+python -m modeling.question_navigation.public_browser_data download --out C:\private-run\mind2web-train
+python -m modeling.question_navigation.public_browser_data convert --source C:\private-run\mind2web-train --out C:\private-run\mind2web-dom-v1
+python -m modeling.question_navigation.local_form_lab --variants 4 --out C:\private-run\local-forms-v1
+```
+
+부분 다운로드는 `.partial`로 보존한다. 무결성이 확인된 기존 원본은 재사용하며, 불완전 파일을 자동 덮어쓰지 않는다.
+기존 변환/합성 실행 폴더를 덮어쓰지 않는다. 위 경로는 예시이며 실제 원본/화면/Trace는 Git 밖에 둔다.
+
+`local_form_lab`는 실제 채용 사이트 없이 합성 자료와 임시 loopback 서버로 headless Playwright를 실행한다.
+조건부 첨부, 반복행, 한국어 문항, 선택, 스크롤, 파일 업로드, 저장, 새 context 재조회의 결과를 기록한다.
+파일 내용은 서버가 수신한 바이트에서 계산한 SHA와 원본을 대조한다. OS 마우스/키보드와 실제 사이트 계정을 쓰지 않는다.
+화면/DOM/과거 행동/정답 행동은 보존하지만 입력에는 현재/미래 정답이나 저장 결과를 넣지 않는다.
+
+이것은 **스크립트 정답 시연**이며 모델 완주율이 아니다. 같은 렌더러의8개 구성/변형을 독립 플랫폼이나 실지원 건수로 세지 않는다.
+기존 실제 채용 데이터 분할과 별도이며 모델별 메시지/도구 계약 변환·이미지 검수 후에만 학습에 넣는다.
+Fara1.5-4B/MolmoWeb-4B/UI-TARS 후보 선정과 실제 정확도 검증은 별개다. 이번 CPU 수집기는 GPU 모델을 실행하지 않는다.
