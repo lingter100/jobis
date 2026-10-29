@@ -93,6 +93,7 @@ def discover(con, *, names=None, limit=20, budget=30, clock=time.time, provider=
             cache = {}
     except (OSError, ValueError):
         cache = {}
+    manifest = logos.read_manifest(directory)
     backfill = set()
     if {"source","raw"}.issubset(columns):
         backfill = {key(name) for name,raw in con.execute("SELECT name,raw FROM companies WHERE source='fsc_logo_lookup'") if raw is None}
@@ -108,9 +109,10 @@ def discover(con, *, names=None, limit=20, budget=30, clock=time.time, provider=
             previous = con.execute("SELECT homepage FROM companies WHERE source='logo_registry' AND source_id=?", (record["id"]+":"+identity,)).fetchone()
             if not previous or previous[0] != record["homepage"]:
                 db.upsert_company(con,"logo_registry",record["id"]+":"+identity,name,homepage=record["homepage"],raw={"sourcePage":record["sourcePage"]})
+                con.commit()
                 stats["stored"] += 1
             continue
-        if len(declared.get(identity,set())) == 1:
+        if len(declared.get(identity,set())) == 1 and not manifest.get(identity, {}).get("failed"):
             continue
         old = cache.get(identity,{})
         refresh = old.get("status")=="verified" and (started-old.get("checked",0)>=30*86400 or identity in backfill)
@@ -138,6 +140,7 @@ def discover(con, *, names=None, limit=20, budget=30, clock=time.time, provider=
             raw = json.dumps({"aliases":result.get("aliases",[])},ensure_ascii=False)
             db.upsert_company(con,"fsc_logo_lookup",stored_id,name,homepage=result["homepage"],raw={"aliases":result.get("aliases",[])})
             con.execute("UPDATE companies SET raw=? WHERE source='fsc_logo_lookup' AND source_id=?",(raw,stored_id))
+            con.commit()
             stats["stored"] += 1
         else:
             stats["deferred"] += 1

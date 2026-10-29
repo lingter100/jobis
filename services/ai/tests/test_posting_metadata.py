@@ -227,3 +227,51 @@ def test_demoday_original_apply_link_is_exact_and_unambiguous():
     ambiguous=body+'<a href="https://www.wanted.co.kr/wd/1">지원</a><a href="https://www.wanted.co.kr/wd/2">지원</a>'
     assert 'originalApplyUrl' not in posting_metadata.demoday_fields(ambiguous,'Company')
     assert posting_metadata.original_apply_url('work24',result) is None
+
+
+def test_preview_source_failure_still_attempts_logo_collection(tmp_path, monkeypatch):
+    done = threading.Event()
+    calls = []
+    def unavailable(*args):
+        raise ValueError("source unavailable")
+    def collect(con, **kwargs):
+        calls.append(kwargs["names"])
+        assert con.execute("SELECT name FROM companies WHERE source='public_posting'").fetchone()[0] == "새기업"
+        done.set()
+    monkeypatch.setattr(logos, "run", collect)
+    preview = public_preview.Preview('https://example.com', tmp_path / 'jobs.db', reader=unavailable)
+    item = {'id':'demoday-1','companyName':'새기업','title':'채용','positions':[{'id':'demoday-1-1','name':'채용'}]}
+    try:
+        preview.remember(item)
+        preview.metadata([item['id']])
+        assert done.wait(2)
+        assert calls == [["새기업"]]
+    finally:
+        preview.close()
+
+
+def test_preview_registers_unvisited_companies_for_independent_worker(tmp_path, monkeypatch):
+    workers = []
+    class Worker:
+        def __init__(self, **kwargs):
+            self.names = []
+            self.closed = False
+            workers.append(self)
+        def request(self, names):
+            self.names.extend(names)
+        def close(self):
+            self.closed = True
+    monkeypatch.setattr(logos, "LogoWorker", Worker)
+    monkeypatch.setattr(public_preview.application_resolver, "ResolverWorker", Worker)
+    preview = public_preview.Preview('https://example.com', tmp_path / 'jobs.db')
+    item = {'id':'unknown-1','companyName':'미방문기업','title':'채용','positions':[{'id':'unknown-1','name':'채용'}]}
+    try:
+        preview.remember({'items':[item]})
+        with preview.connect() as con:
+            assert con.execute("SELECT name FROM companies WHERE source='public_posting'").fetchall() == [('미방문기업',)]
+        preview.remember({'items':[item]})
+        assert len(preview.known_companies) == 1
+        assert preview.logo_worker is not None
+    finally:
+        preview.close()
+    assert all(worker.closed for worker in workers)

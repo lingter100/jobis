@@ -599,11 +599,20 @@ def run(con, *, get=fetch, limit=20, budget=60, clock=time.time, names=None):
     with cache_lock(directory):
         evidence = None
         homepages = None
+        # 원문/기업정보가 실패하더라도 이미 확보한 주소의 이미지 처리는 수행한다.
+        # 각 단계가 전체 예산을 독점하지 않도록 나눠 반복 작업자가 다음 배치로 진행한다.
+        stage_budget = max(1, budget / 3)
         if get is fetch:
-            evidence = enrich_employers(con, limit=limit, budget=budget, clock=clock, names=names)
+            try:
+                evidence = enrich_employers(con, limit=limit, budget=stage_budget, clock=clock, names=names)
+            except (ValueError, OSError, http.client.HTTPException, httpx.HTTPError, net.Disallowed):
+                evidence = {"attempted": 0, "stored": 0, "failed": 1}
             from .employer_homepages import discover
-            homepages = discover(con, names=names, limit=limit, budget=budget, clock=clock)
-        result = _run(con, directory, get, limit, budget, clock, names=names)
+            try:
+                homepages = discover(con, names=names, limit=limit, budget=stage_budget, clock=clock)
+            except (ValueError, OSError, http.client.HTTPException, httpx.HTTPError, net.Disallowed):
+                homepages = {"attempted": 0, "stored": 0, "deferred": 1}
+        result = _run(con, directory, get, limit, stage_budget if get is fetch else budget, clock, names=names)
         if evidence is not None:
             result["sourceEvidence"] = evidence
             if evidence["stored"] and not result["attempted"]:
@@ -636,7 +645,8 @@ def _run(con, directory, get, limit, budget, clock, names=None):
             continue
         homepages = companies.get(name, set())
         direct = declared.get(name, set())
-        if name in reviewed and len(homepages)==1 and owners[origin(next(iter(homepages)))] == {identities.get(name,name)}:
+        failed_direct = manifest.get(name, {}).get("failed") and manifest.get(name, {}).get("kind") == "posting"
+        if (name in reviewed or failed_direct) and len(homepages)==1 and owners[origin(next(iter(homepages)))] == {identities.get(name,name)}:
             identity = next(iter(homepages))
             kind = "homepage"
         elif name and len(direct) == 1:
@@ -765,14 +775,19 @@ class LogoWorker:
 
     def _work(self):
         while not self.stopping.is_set():
-            try:
-                with self.priority_lock:
-                    names, self.priority = self.priority, set()
-                with closing(self.connect()) as con:
-                    options = {"names": names} if names else {}
-                    self.collect(con, limit=20, budget=30, **options)
-            except Exception as exc:  # noqa: BLE001 - 작업자 경계에서 다음 배치로 회복한다.
-                print(f"[company-logo-refresh] {type(exc).__name__}", flush=True)
+            with self.priority_lock:
+                names, self.priority = self.priority, set()
+            # 화면 우선 처리 중에도 미방문 기업의 전체 보완 배치를 굶기지 않는다.
+            phases = [names, None] if names else [None]
+            for selected in phases:
+                if self.stopping.is_set():
+                    break
+                try:
+                    with closing(self.connect()) as con:
+                        options = {"names": selected} if selected else {}
+                        self.collect(con, limit=20, budget=15 if names else 30, **options)
+                except Exception as exc:  # noqa: BLE001 - 배치 실패와 무관하게 다음 단계로 진행
+                    print(f"[company-logo-refresh] {type(exc).__name__}", flush=True)
             self.wakeup.wait(self.interval)
             self.wakeup.clear()
 

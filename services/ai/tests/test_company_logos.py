@@ -439,3 +439,62 @@ def test_logo_http_keeps_non_ascii_paths_encoded(monkeypatch, fetcher, path):
 
 def test_logo_request_target_preserves_reserved_escapes():
     assert logos.request_target("https://example.com/a%2Fb%2520c.png?q=한 글&x=%26") == "/a%2Fb%2520c.png?q=%ED%95%9C%20%EA%B8%80&x=%26"
+
+
+def test_failed_declared_logo_falls_back_to_verified_homepage(con):
+    con.execute("CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)")
+    con.execute("INSERT INTO companies VALUES('예시기업','https://example.com')")
+    con.execute("INSERT INTO postings VALUES('demoday','예시기업',?)", (json.dumps({'hiringOrganization':{'name':'예시기업','logo':'https://cdn.example.com/broken.png'}}),))
+    directory = logos.cache_dir(con)
+    directory.mkdir(parents=True)
+    (directory / 'index.json').write_text(json.dumps({'예시기업':{'failed':True,'kind':'posting','identity':'https://cdn.example.com/broken.png','checked':100}}),encoding='utf-8')
+    calls = []
+    assert logos.run(con, get=provider(calls), clock=lambda:101)['stored'] == 1
+    assert not any('broken.png' in url for url in calls)
+    item = {'companyName':'예시기업'}
+    logos.attach(con,[item])
+    assert item.get('logoUrl')
+
+
+def test_logo_image_stage_runs_after_evidence_stage_error(con, monkeypatch):
+    from collector import employer_homepages
+    calls = []
+    def failed(*args, **kwargs):
+        raise OSError('temporary upstream failure')
+    monkeypatch.setattr(logos,'enrich_employers',failed)
+    monkeypatch.setattr(employer_homepages,'discover',failed)
+    def image_stage(*args, **kwargs):
+        calls.append(True)
+        return {'attempted':1,'stored':1,'failed':0,'ambiguous':0}
+    monkeypatch.setattr(logos,'_run',image_stage)
+    result = logos.run(con)
+    assert calls == [True]
+    assert result['stored'] == 1
+    assert result['sourceEvidence']['failed'] == 1
+
+
+def test_visible_logo_priority_does_not_starve_unvisited_companies(con):
+    import threading
+    database=logos.cache_dir(con).parent/'jobs.db'
+    entered=threading.Event()
+    release=threading.Event()
+    completed=threading.Event()
+    calls=[]
+    def collect(connection, **kwargs):
+        calls.append(kwargs)
+        if len(calls)==1:
+            entered.set()
+            assert release.wait(2)
+        if len(calls)>=3:
+            completed.set()
+    worker=logos.LogoWorker(connect=lambda:sqlite3.connect(database),collect=collect,interval=.01)
+    try:
+        assert entered.wait(2)
+        worker.request(['화면기업'])
+        release.set()
+        assert completed.wait(2)
+        assert calls[1]['names']=={'화면기업'}
+        assert 'names' not in calls[2]
+    finally:
+        release.set()
+        worker.close()

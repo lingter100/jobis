@@ -254,3 +254,32 @@ def test_reviewed_homepage_replaces_broken_declared_logo(con,monkeypatch,tmp_pat
     assert logos.run(con,get=fetch)['stored']==1
     items=[{'companyName':'Company'}];logos.attach(con,items)
     assert items[0]['logoUrl'].endswith('.svg')
+
+
+def test_broken_declared_logo_does_not_block_official_homepage_lookup(con):
+    db.upsert(con,'demoday','1','채용','새기업','https://careers.example.com/1',raw={'hiringOrganization':{'name':'새기업','logo':'https://cdn.example.com/expired.png'}})
+    con.commit()
+    directory=logos.cache_dir(con)
+    directory.mkdir(parents=True)
+    (directory/'index.json').write_text(json.dumps({'새기업':{'failed':True,'kind':'posting'}}),encoding='utf-8')
+    calls=[]
+    def provider(name):
+        calls.append(name)
+        return {'status':'verified','name':name,'id':'100','homepage':'https://employer.example.com'}
+    result=homes.discover(con,provider=provider)
+    assert calls==['새기업']
+    assert result['stored']==1
+    assert logos.homepage_candidates(con)['새기업']=={'https://employer.example.com'}
+
+
+def test_homepage_lookup_does_not_hold_write_lock_during_network(con):
+    for name in ['기업가','기업나']:
+        db.upsert_company(con,'public_posting',name,name)
+    con.commit()
+    calls=[]
+    def provider(name):
+        assert not con.in_transaction
+        calls.append(name)
+        return {'status':'verified','name':name,'id':name,'homepage':f'https://employer{len(calls)}.example.com'}
+    assert homes.discover(con,provider=provider)['stored']==2
+    assert calls==['기업가','기업나']

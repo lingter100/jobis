@@ -47,8 +47,11 @@ class Preview:
         with closing(self.connect()) as con:
             self.resolved = {logos.name_key(clean_company(row[0])) for row in con.execute("SELECT org FROM postings")}
         self.link_worker = application_resolver.ResolverWorker(connect=self.connect) if reader is posting_metadata.read else None
+        self.logo_worker = logos.LogoWorker(connect=self.connect) if reader is posting_metadata.read else None
         self.reader = reader
         self.items = {}
+        with closing(self.connect()) as con:
+            self.known_companies = {row[0] for row in con.execute("SELECT source_id FROM companies WHERE source='public_posting'")}
         self.pending = OrderedDict()
         self.checked = {}
         self.failures = set()
@@ -64,12 +67,24 @@ class Preview:
 
     def remember(self, value):
         items = value.get("items", []) if isinstance(value, dict) and "items" in value else [value]
+        # 공개 목록의 새 기업을 등록해 화면 방문 여부와 관계없이 반복 보완한다.
         with self.condition:
+            new_companies = {logos.name_key(clean_company(item["companyName"])): clean_company(item["companyName"])
+                             for item in items if isinstance(item, dict) and item.get("companyName")}
+            new_companies = {key: name for key, name in new_companies.items() if key not in self.known_companies}
+            if new_companies:
+                with closing(self.connect()) as con:
+                    for key, name in new_companies.items():
+                        db.upsert_company(con, "public_posting", key, name)
+                    con.commit()
+                self.known_companies.update(new_companies)
             for item in items:
                 if isinstance(item, dict) and item.get("id") and item.get("positions"):
                     self.items[item["id"]] = copy.deepcopy(item)
 
     def request(self, item, extra=False):
+        if self.logo_worker is not None and not extra:
+            self.logo_worker.request([item["companyName"]])
         if self.link_worker is not None and not extra:
             row_ids=[]
             with closing(self.connect()) as con:
@@ -118,7 +133,8 @@ class Preview:
                     with closing(self.connect()) as con:
                         db.upsert_company(con,"public_posting",logos.name_key(company),company)
                         con.commit()
-                        logos.run(con,limit=1,budget=15,names=[company])
+                        if self.logo_worker is None:
+                            logos.run(con,limit=1,budget=15,names=[company])
                 else:
                     raw = self.reader(source, sid, company)
                     org = (raw.get("hiringOrganization") or {}).get("name") or raw.get("companyName") or company
@@ -137,11 +153,21 @@ class Preview:
                             except ValueError:
                                 pass
                         con.commit()
-                        logos.run(con, limit=1, budget=15, names=[company])
+                        if self.logo_worker is None:
+                            logos.run(con, limit=1, budget=15, names=[company])
                 self.resolved.add(logos.name_key(company))
             except Exception as exc:  # noqa: BLE001 - 공개 출처 실패는 요청 처리에 전파하지 않는다.
                 failed = True
                 print(f"[public-preview] {source}: {type(exc).__name__}", flush=True)
+                # 원문/고용형태 실패가 독립된 기업 로고 확보를 막지 않는다.
+                if self.logo_worker is None:
+                    try:
+                        with closing(self.connect()) as con:
+                            db.upsert_company(con,"public_posting",logos.name_key(clean_company(company)),clean_company(company))
+                            con.commit()
+                            logos.run(con,limit=1,budget=15,names=[company])
+                    except Exception as logo_exc:  # noqa: BLE001 - 개별 로고 실패도 다음 작업으로 회복
+                        print(f"[public-preview-logo] {type(logo_exc).__name__}", flush=True)
             with self.condition:
                 self.pending.pop(key, None)
                 self.checked[key] = time.monotonic()
@@ -212,10 +238,12 @@ class Preview:
             self.request(item, extra=True)
         with self.condition:
             pending = bool(self.pending)
+        pending = pending or (self.logo_worker is not None and any(not item.get("logoUrl") for item in result))
         pending = pending or (self.link_worker is not None and any(p.get("applicationLinkStatus", "pending")=="pending" for item in result for p in item["positions"]))
         return {"items": result, "pending": pending}
 
     def close(self):
+        if self.logo_worker is not None:self.logo_worker.close()
         if self.link_worker is not None:self.link_worker.close()
         with self.condition:
             self.stopping = True
