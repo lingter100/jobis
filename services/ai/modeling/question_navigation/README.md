@@ -148,7 +148,7 @@ python -m pytest tests/test_question_navigation.py -q
 실제 비교의 원문 해시·정확도·누락·속도·메모리·개입은 EXP-0044에 기록했다.
 현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0053을 참고한다.
 
-## 결과를 검증한 지원 업무 자료 (ADR-0074)
+## 결과를 검증한 지원 업무 자료 (ADR-0078)
 
 `outcome_dataset.py`는 원본 개인 자료·필드·저장 후 재조회를 대조하는 CPU 도구다.
 `application-outcome.v1`의 `questions`, `field_mapping`만 지도학습 messages로 내보낸다.
@@ -351,3 +351,43 @@ python -m modeling.question_navigation.local_form_lab --variants 4 --out C:\priv
 이것은 **스크립트 정답 시연**이며 모델 완주율이 아니다. 같은 렌더러의8개 구성/변형을 독립 플랫폼이나 실지원 건수로 세지 않는다.
 기존 실제 채용 데이터 분할과 별도이며 모델별 메시지/도구 계약 변환·이미지 검수 후에만 학습에 넣는다.
 Fara1.5-4B/MolmoWeb-4B/UI-TARS 후보 선정과 실제 정확도 검증은 별개다. 이번 CPU 수집기는 GPU 모델을 실행하지 않는다.
+
+## 화면·자료 참조 행동의 자율 학습 시험 (EXP-0057)
+
+`visual_action_dataset`는 합성 정답 시연의 중복 화면 번호/해시/원래 분할을 검사한다. 입력·선택·첨부는
+원문 값을 새로 생성하는 대신 자료 참조와 화면 좌표를 선택하는 도구로 바꾼다(ADR0068).
+변환한 동작은 새 브라우저에서 실제 재실행해 저장된 값과 파일 해시, 새 context 재조회까지 통과해야 내보낸다.
+모델에는 현재 화면 한 장과 이전 행동만 들어간다. 저장 후 종료 정답은 파생 라벨로 표시한다.
+
+```bash
+python -m modeling.question_navigation.visual_action_dataset --source /private/local-forms --out /private/visual-data --prompt-source /private/reviewed-fara/_prompts.py
+CUDA_VISIBLE_DEVICES=0 python -m modeling.question_navigation.visual_action_train --data /private/visual-data --model /private/fara-snapshot --out /private/lora-new
+python -m modeling.question_navigation.visual_action_pilot --out /private/base-new --prompt-source /private/reviewed-fara/_prompts.py --material-mode --endpoint http://127.0.0.1:8892 --cases grant-000 grant-001 grant-002 grant-003 archive-000 archive-001 archive-002 archive-003 --max-steps 24
+python -m modeling.question_navigation.visual_action_report --before /private/base-new --after /private/lora-eval-new --out /private/comparison-new.json
+```
+
+GPU 사용 허가와 기존 프로세스 확인 후 실행한다. 첫 샘플의 비전 입력과 정답 토큰 마스크는 `--encode-only`로
+CPU 검사할 수 있다. LoRA는 언어부 attention projection에만 적용하고 비전 인코더는 동결한다.
+그렇더라도 screenshot pixel_values는 실제 모델 입력이다. train만2epoch 학습하고 매 epoch dev loss로
+checkpoint를 선택한다. test 파일은 학습 스크립트가 읽지 않는다. 가중치·출력·공용 환경을 덮어쓰지 않는다.
+선택된 어댑터를 별도 모델 폴더에 결합한 뒤 **동일한** 목표/프롬프트/예산으로 다시 평가한다.
+
+`--endpoint`는 같은 호스트의 loopback 서버 또는 별도 승인한 로컬 포워딩용이다. 생략하면 CPU 실행기와
+GPU 서버 사이 전달 큐를 열며 `bridge.json`에 주소를 기록한다. 현재 Jupyter 연결 시험은 인증된 브라우저의
+메모리 연결을 통해 전달했고 쿠키/토큰을 파일로 내보내지 않았다. 이 실험용 큐를 공개 서비스에 노출하지 않는다.
+모델별 pure inference 지연과 큐 전달/도구 대기는 구별한다. 요청 실패 응답도 지연 통계에 포함한다.
+
+같은 렌더러의 가족별 분할에는 공통 화면이 남는다. 합성 시험에서 성공해도 실제 플랫폼 일반화는 미검증이다.
+집계기는 제품 자동 승격을 허용하지 않는다. 제품 연결에는 사용자 소유권/승인 버전/현재 양식 바인딩,
+실제 문항 근거, 최종 제출 차단을 기존 계약으로 별도 검증해야 한다. 이 모듈은 제품 입력 경로를 교체하지 않는다.
+
+### 공개 합성 기본 조작의 보충
+
+```bash
+python -m modeling.question_navigation.miniwob_collection --source /private/reviewed-miniwob-source --out /private/miniwob-new --seeds 20
+```
+
+소스 commit `33c3b4ddef8c6eb67c57a29663d844b1eda7e614`의 MIT 라이선스와 파일별 해시 manifest를 요구한다.
+검토한 HTML/core/common 파일만 로컬에서 실행하고 외부 요청을 차단한다. 모델 입력에 내부 정답 변수는
+포함하지 않는다. 실제 브라우저의 화면 지시문을 읽어 행동한 뒤 본래 완료 플래그/원점수1을 확인한다.
+모델 학습 계약 변환 전 격리 자료이며, 공식 벤치마크 점수·실제 지원·영구 저장 검증과 별도로 집계한다.
