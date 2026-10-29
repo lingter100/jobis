@@ -414,12 +414,12 @@ def test_byte_span_source_checks_only_explicit_record(tmp_path):
     assert store.read({"source": "row", "pointer": "/value"}) == "observed"
 
 
-@pytest.mark.parametrize("value", ["2026.09", "2026-09-11", "2026/09/11"])
+@pytest.mark.parametrize("value", ["2026.09", "2026-09-11", "2026/09/11", "202609"])
 def test_month_precision_is_explicit_and_validated(value):
     assert comparable(value, "year_month") == "2026-09"
 
 
-@pytest.mark.parametrize("value", ["2026.13", "2026-02-30", "2026-9", "2026"])
+@pytest.mark.parametrize("value", ["2026.13", "2026-02-30", "2026-9", "2026", "202613", "202600", "20269", "20260911"])
 def test_invalid_month_precision_is_not_normalized(value):
     with pytest.raises(ValueError, match="DATE_FORMAT_INVALID"):
         comparable(value, "year_month")

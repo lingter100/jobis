@@ -77,6 +77,8 @@ def comparable(value, mode):
         return normalize(value)
     if mode == "year_month":
         # 실제 양식이 연월만 보관할 때만 호출자가 명시한다. 일자 일치로 승격하지 않는다.
+        if re.fullmatch(r"[0-9]{6}", value):
+            value = value[:4] + "-" + value[4:]
         require(re.fullmatch(r"\d{4}[-./]\d{2}(?:[-./]\d{2})?", value), "DATE_FORMAT_INVALID")
         canonical = re.sub(r"[-./]", "-", value)
         try:
