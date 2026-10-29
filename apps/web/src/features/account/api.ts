@@ -14,6 +14,11 @@ export type AccountWithdrawalPayload = {
   confirmation: string;
 };
 
+export type EmailVerificationRequestResult = {
+  expiresAt: string;
+  resendAvailableAt: string;
+};
+
 type ApiErrorBody = {
   code?: string;
   message?: string;
@@ -55,7 +60,7 @@ async function request<T>(path: string, signal: AbortSignal, init?: RequestInit)
         body.code || "ACCOUNT_REQUEST_FAILED",
       );
     }
-    if (response.status === 202 || response.status === 204) return undefined as T;
+    if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   } catch (error) {
     if (error instanceof TypeError) {
@@ -86,7 +91,7 @@ export const accountApi = {
   },
 
   async requestEmailVerification(signal: AbortSignal) {
-    return request<void>("/api/v1/account/email-verification", signal, {
+    return request<EmailVerificationRequestResult>("/api/v1/account/email-verification", signal, {
       method: "POST",
       headers: await csrfHeaders(signal),
     });

@@ -38,7 +38,7 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 - `POST /api/v1/auth/logout`: 현재 세션 폐기
 - `GET /api/v1/auth/csrf`: 변경 요청용 CSRF 토큰 발급
 - `GET /api/v1/account`, `PATCH /api/v1/account`: 현재 계정 조회·닉네임 변경
-- `POST /api/v1/account/email-verification`, `/email-verification/confirm`: SMTP 발송과 해시한 일회 토큰으로 자체 이메일 확인
+- `POST /api/v1/account/email-verification`, `/email-verification/confirm`: SMTP 발송, 서버 기준 재발송 시각과 완료·만료·잘못됨·사용 완료를 구분하는 해시 일회 토큰으로 자체 이메일 확인
 - `POST /api/v1/account/password`: 현재 비밀번호 재확인·변경 후 모든 Jobis 세션 폐기
 - `POST /api/v1/account/withdrawal`: 자체 비밀번호 또는 동일 Google `sub` 재인증 후 중앙 개인 자료 삭제·회원 비식별화
 - Flyway `V1__create_auth_tables.sql`: `app_member`, `member_credential`, `member_session`
