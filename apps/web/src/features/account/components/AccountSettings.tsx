@@ -281,6 +281,7 @@ export function AccountSettings() {
   }
 
   const hasLocalPassword = profile.loginMethods.includes("LOCAL");
+  const hasGoogleLogin = profile.loginMethods.includes("GOOGLE");
   const nicknameChanged = nickname.trim() !== profile.nickname;
   const saving = savingMemberId === profile.id;
   const verificationPending = verificationPendingMemberId === profile.id;
@@ -421,7 +422,9 @@ export function AccountSettings() {
               <h3 className="font-semibold text-[#333]">비밀번호</h3>
               <p className="mt-1 text-sm text-[#777]">
                 {hasLocalPassword
-                  ? "현재 비밀번호를 확인하고 모든 로그인 세션을 종료한 뒤 변경합니다."
+                  ? hasGoogleLogin
+                    ? "이메일·비밀번호와 Google 로그인이 연결된 계정입니다. Jobis 로컬 비밀번호는 별도로 변경할 수 있습니다."
+                    : "현재 비밀번호를 확인하고 모든 로그인 세션을 종료한 뒤 변경합니다."
                   : "Google 전용 계정에는 변경할 자체 비밀번호가 없습니다."}
               </p>
             </div>
