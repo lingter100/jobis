@@ -175,7 +175,7 @@ def test_public_get_retries_interrupted_body_once(monkeypatch):
     status, _, body = public_preview.public_get('https://example.com/api/v1/job-postings')
     assert status == 200 and json.loads(body) == {'items':[]}
     assert len(calls) == 2
-    assert calls[0].headers['accept-encoding'] == 'identity'
+    assert calls[0].headers['accept-encoding'] == 'gzip'
     assert calls[0].headers['connection'] == 'close'
 
 
@@ -350,3 +350,77 @@ def test_group_homepage_render_failure_becomes_retryable_collection_error(monkey
     monkeypatch.setattr(posting_metadata,'_rendered_employer_homepage',fail)
     with pytest.raises(ValueError,match='공개 기업 소개 화면 조회 실패'):
         posting_metadata.rendered_employer_homepage('https://tenant.recruiter.co.kr/career/jobs/1','Company')
+
+
+def test_public_listing_cache_preserves_items_and_gzip(tmp_path):
+    import gzip
+    calls=[]
+    preview=public_preview.Preview('https://example.com',tmp_path/'jobs.db',reader=lambda *args:{})
+    def reader(url):
+        calls.append(url)
+        return 200,'application/json',json.dumps({'items':[{'id':'one','companyName':'기업','positions':[]}],'total':1}).encode()
+    try:
+        first=preview.list_response(reader=reader,clock=lambda:0)
+        second=preview.list_response(reader=reader,clock=lambda:1)
+        assert first==second
+        assert len(calls)==1
+        assert gzip.decompress(first[3])==first[2]
+        assert json.loads(first[2])['items'][0]['id']=='one'
+    finally:preview.close()
+
+
+def test_public_listing_revalidates_without_blocking_and_does_not_keep_failed_cache_forever(tmp_path):
+    entered=threading.Event()
+    release=threading.Event()
+    preview=public_preview.Preview('https://example.com',tmp_path/'jobs.db',reader=lambda *args:{})
+    def first(url):return 200,'application/json',json.dumps({'items':[],'total':0}).encode()
+    def delayed(url):
+        entered.set()
+        assert release.wait(2)
+        return 200,'application/json',json.dumps({'items':[],'total':2}).encode()
+    def failed(url):raise OSError('temporary upstream failure')
+    try:
+        original=preview.list_response(reader=first,clock=lambda:0)
+        stale=preview.list_response(reader=delayed,clock=lambda:31)
+        assert stale==original
+        assert entered.wait(2)
+        release.set()
+        with preview.list_condition:
+            assert preview.list_condition.wait_for(lambda:not preview.list_refreshing,timeout=2)
+        assert json.loads(preview.list_response(reader=failed,clock=lambda:32)[2])['total']==2
+        with pytest.raises(OSError):preview.list_response(reader=failed,clock=lambda:332)
+    finally:
+        release.set()
+        preview.close()
+
+
+def test_public_listing_simultaneous_cold_requests_share_one_upstream_request(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    entered=threading.Event();release=threading.Event();calls=[]
+    preview=public_preview.Preview('https://example.com',tmp_path/'jobs.db',reader=lambda *args:{})
+    def reader(url):
+        calls.append(url);entered.set();assert release.wait(2)
+        return 200,'application/json',b'{"items":[],"total":0}'
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first=pool.submit(preview.list_response,reader=reader,clock=lambda:0)
+            assert entered.wait(2)
+            second=pool.submit(preview.list_response,reader=reader,clock=lambda:0)
+            release.set()
+            assert first.result(timeout=2)==second.result(timeout=2)
+        assert len(calls)==1
+    finally:
+        release.set();preview.close()
+
+
+def test_public_get_decodes_gzip_before_json_delivery(monkeypatch):
+    import gzip
+
+    import httpx
+    data=b'{"items":[],"total":0}'
+    def respond(request):
+        assert request.headers['accept-encoding']=='gzip'
+        return httpx.Response(200,headers={'Content-Encoding':'gzip','Content-Type':'application/json'},content=gzip.compress(data))
+    original=httpx.Client
+    monkeypatch.setattr(public_preview.httpx,'Client',lambda **kwargs:original(transport=httpx.MockTransport(respond),**kwargs))
+    assert public_preview.public_get('https://example.com/api/v1/job-postings')[2]==data

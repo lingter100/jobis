@@ -4,6 +4,7 @@
 """
 import argparse
 import copy
+import gzip
 import json
 import re
 import sqlite3
@@ -53,6 +54,9 @@ class Preview:
         with closing(self.connect()) as con:
             self.known_companies = {row[0] for row in con.execute("SELECT source_id FROM companies WHERE source='public_posting'")}
             self.known_postings = set(con.execute("SELECT source,source_id FROM postings"))
+        self.list_condition = threading.Condition()
+        self.list_entry = None
+        self.list_refreshing = False
         self.pending = OrderedDict()
         self.checked = {}
         self.failures = set()
@@ -60,6 +64,62 @@ class Preview:
         self.stopping = False
         self.thread = threading.Thread(target=self.work, name="public-posting-preview", daemon=True)
         self.thread.start()
+
+    def list_response(self, *, reader=None, clock=time.monotonic):
+        """공개 전체 목록만 짧게 재사용하며 오래된 자료는 뒤에서 갱신한다."""
+        reader = reader or public_get
+        with self.list_condition:
+            now = clock()
+            entry = self.list_entry
+            if entry and now-entry[0] < 30:
+                return entry[1]
+            if entry and now-entry[0] < 300:
+                if not self.list_refreshing:
+                    self.list_refreshing = True
+                    threading.Thread(target=self._refresh_list_background,args=(reader,clock),daemon=True).start()
+                return entry[1]
+            if self.list_refreshing:
+                self.list_condition.wait_for(lambda:not self.list_refreshing,timeout=25)
+                if self.list_entry and clock()-self.list_entry[0] < 300:
+                    return self.list_entry[1]
+                if self.list_refreshing:
+                    raise TimeoutError('공개 목록 갱신 대기 시간 초과')
+            self.list_refreshing = True
+        return self._refresh_list(reader,clock)
+
+    def _refresh_list(self, reader, clock):
+        try:
+            status,content_type,body = reader(self.upstream+'/api/v1/job-postings')
+            compressed = None
+            if status == 200:
+                value = json.loads(body)
+                if not isinstance(value,dict) or not isinstance(value.get('items'),list):
+                    raise ValueError('공개 목록 형식 오류')
+                self.remember(value)
+                value['items'] = self.overlay_many(value['items'])
+                body = json.dumps(value,ensure_ascii=False,separators=(',',':')).encode()
+                compressed = gzip.compress(body,compresslevel=1)
+            result = status,content_type,body,compressed
+            if status == 200:
+                with self.list_condition:
+                    self.list_entry = clock(),result
+            return result
+        finally:
+            with self.list_condition:
+                self.list_refreshing = False
+                self.list_condition.notify_all()
+
+    def _refresh_list_background(self, reader, clock):
+        try:
+            self._refresh_list(reader,clock)
+        except (httpx.HTTPError,ValueError,OSError):
+            pass  # 마지막 성공 시각은 그대로 두어 5분 뒤에는 오래된 목록을 제공하지 않는다.
+
+    def warm_list(self):
+        try:
+            self.list_response()
+        except (httpx.HTTPError,ValueError,OSError):
+            pass
 
     def connect(self):
         con = sqlite3.connect(self.database, timeout=5)
@@ -270,7 +330,7 @@ def public_get(url):
     """잘린 공개 GET은 한 번 재시도하고 완전한 응답만 사용한다."""
     for attempt in range(2):
         try:
-            with httpx.Client(timeout=12, trust_env=False, follow_redirects=False) as client, client.stream("GET", url, headers={"Accept-Encoding": "identity", "Connection": "close"}) as response:
+            with httpx.Client(timeout=12, trust_env=False, follow_redirects=False) as client, client.stream("GET", url, headers={"Accept-Encoding": "gzip", "Connection": "close"}) as response:
                 if response.status_code >= 500 and not attempt:
                     continue
                 chunks, size = [], 0
@@ -288,10 +348,12 @@ def public_get(url):
 
 def handler(preview):
     class Handler(BaseHTTPRequestHandler):
-        def reply(self, status, body, content_type="application/json"):
+        def reply(self, status, body, content_type="application/json", content_encoding=None):
             self.send_response(status)
             self.send_header("Access-Control-Allow-Origin", "http://localhost:3000")
             self.send_header("Content-Type", content_type)
+            self.send_header("Vary", "Accept-Encoding")
+            if content_encoding:self.send_header("Content-Encoding",content_encoding)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -330,6 +392,11 @@ def handler(preview):
                 self.reply(404, b'{}')
                 return
             try:
+                if path.path == '/api/v1/job-postings' and not path.query:
+                    status,content_type,body,compressed = preview.list_response()
+                    use_gzip = compressed is not None and 'gzip' in (self.headers.get('Accept-Encoding') or '')
+                    self.reply(status,compressed if use_gzip else body,content_type,'gzip' if use_gzip else None)
+                    return
                 status, content_type, body = public_get(preview.upstream + self.path)
                 if status == 200 and "json" in content_type:
                     value = json.loads(body)
@@ -356,6 +423,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     preview = Preview(args.upstream, args.database)
+    threading.Thread(target=preview.warm_list,name='public-list-warm',daemon=True).start()
     try:
         print("Public posting preview ready on 127.0.0.1", flush=True)
         ThreadingHTTPServer(("127.0.0.1", args.port), handler(preview)).serve_forever()
