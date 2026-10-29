@@ -32,7 +32,7 @@ def public_route(path):
 
 
 class Preview:
-    def __init__(self, upstream, database, *, reader=posting_metadata.read):
+    def __init__(self, upstream, database, *, reader=posting_metadata.read, logo_collect=None):
         parsed = urlsplit(upstream)
         logos.origin("https://" + (parsed.hostname or ""))
         if parsed.scheme != "https" or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
@@ -48,7 +48,8 @@ class Preview:
         with closing(self.connect()) as con:
             self.resolved = {logos.name_key(clean_company(row[0])) for row in con.execute("SELECT org FROM postings")}
         self.link_worker = application_resolver.ResolverWorker(connect=self.connect) if reader is posting_metadata.read else None
-        self.logo_worker = logos.LogoWorker(connect=self.connect) if reader is posting_metadata.read else None
+        logo_options = {'collect': logo_collect} if logo_collect is not None else {}
+        self.logo_worker = logos.LogoWorker(connect=self.connect, **logo_options) if reader is posting_metadata.read else None
         self.reader = reader
         self.items = {}
         with closing(self.connect()) as con:
@@ -421,8 +422,11 @@ if __name__ == "__main__":
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--logo-companies", type=Path, help="전체 재처리할 기업명 JSON 배열 (수집 DB 옆 진행 기록 저장)")
     args = parser.parse_args()
-    preview = Preview(args.upstream, args.database)
+    from collector.logo_backfill import from_file
+    collect = from_file(args.logo_companies) if args.logo_companies else None
+    preview = Preview(args.upstream, args.database, logo_collect=collect)
     threading.Thread(target=preview.warm_list,name='public-list-warm',daemon=True).start()
     try:
         print("Public posting preview ready on 127.0.0.1", flush=True)
