@@ -391,3 +391,16 @@ python -m modeling.question_navigation.miniwob_collection --source /private/revi
 검토한 HTML/core/common 파일만 로컬에서 실행하고 외부 요청을 차단한다. 모델 입력에 내부 정답 변수는
 포함하지 않는다. 실제 브라우저의 화면 지시문을 읽어 행동한 뒤 본래 완료 플래그/원점수1을 확인한다.
 모델 학습 계약 변환 전 격리 자료이며, 공식 벤치마크 점수·실제 지원·영구 저장 검증과 별도로 집계한다.
+
+### CPU 무인 수집·재실행·포장
+
+```bash
+python -m modeling.question_navigation.autonomous_prepare --out /private/cycle-new --prompt-source /private/reviewed-fara/_prompts.py --variants 4 --layout-seed 2716
+```
+
+한 번 실행하면 합성 양식 수집, 화면/행동 무결성 검사, 변환 행동의 실제 재실행, 입력·첨부·저장·재조회
+대조, train/dev 전송 ZIP 생성을 순서대로 수행한다. GPU나 외부 계정에 접근하지 않는다.
+`cycle.json`에 단계·실패·원본 해시를 남기고 실패 자료를 자동 통과시키거나 기존 폴더를 덮어쓰지 않는다.
+시험 JSONL/화면은 로컬에 보존하고 학습 전송 ZIP에서는 제외한다. ZIP에 남는 report의 test 해시는 계보 확인용이다.
+배치 seed를 바꾼 자료는 같은 사례의 시각 증강이며 독립 사이트 수가 늘어난 것으로 집계하지 않는다.
+포장 완료는 데이터 준비 상태이며 학습/제품 배포 완료가 아니다. GPU 학습에는 별도 사용 가능 확인이 필요하다.

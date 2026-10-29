@@ -9,6 +9,7 @@ import argparse
 import base64
 import hashlib
 import json
+import random
 import threading
 import time
 from collections import Counter
@@ -171,7 +172,15 @@ def compare_saved(state: dict, expected: dict, files: dict) -> list[str]:
     return errors
 
 
-def run(out: Path, variants: int) -> dict:
+def presentation_css(identifier: str, seed: int) -> str:
+    rng = random.Random(f"{seed}:{identifier}")
+    return (f"body{{max-width:{rng.randrange(780, 1060)}px;margin:{rng.randrange(20, 50)}px "
+            f"{rng.randrange(12, 100)}px;font-size:{rng.randrange(14, 18)}px}}"
+            f"form{{padding:{rng.randrange(24, 46)}px}}input,textarea,select{{width:{rng.randrange(270, 420)}px}}"
+            f".row{{margin-left:{rng.randrange(0, 38)}px}}")
+
+
+def run(out: Path, variants: int, layout_seed: int | None = None) -> dict:
     from PIL import Image, ImageDraw
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
@@ -180,6 +189,10 @@ def run(out: Path, variants: int) -> dict:
         raise ValueError("첫 수집은 템플릿별 1~30개 변형만 허용")
     out.mkdir(parents=True, exist_ok=False)
     definitions = cases(variants)
+    if layout_seed is not None:
+        for case in definitions:
+            case["presentation_css"] = presentation_css(case["id"], layout_seed)
+            case["layout_seed"] = layout_seed
     write_json(out / "split-manifest.json", {x[0]: x[1] for x in TEMPLATES})
     write_json(out / "cases.json", definitions)
     image = Image.new("RGB", (120, 160), "#d2dfeb")
@@ -282,6 +295,8 @@ def run(out: Path, variants: int) -> dict:
                 try:
                     page.goto(url)
                     page.wait_for_function("window.ready===true")
+                    if case.get("presentation_css"):
+                        page.add_style_tag(content=case["presentation_css"])
                     for field in ["a", "b"]:
                         step("fill", field, expected[field])
                     step("select", "region", expected["region"])
@@ -350,6 +365,7 @@ def run(out: Path, variants: int) -> dict:
               "template_configurations": len(TEMPLATES), "independent_real_sites": 0,
               "action_counts": dict(counts), "verified_actions": sum(counts.values()),
               "elapsed_seconds": round(time.monotonic() - started, 2), "model_runs": 0,
+              "layout_seed": layout_seed,
               "synthetic_only": True, "results": results}
     write_json(out / "report.json", report)
     return report
@@ -359,8 +375,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--variants", type=int, default=4)
+    parser.add_argument("--layout-seed", type=int, help="위치·폭·여백의 재현 가능한 합성 변형")
     args = parser.parse_args()
-    result = run(args.out, args.variants)
+    result = run(args.out, args.variants, args.layout_seed)
     print(json.dumps({k: v for k, v in result.items() if k != "results"}, ensure_ascii=False))
 
 
