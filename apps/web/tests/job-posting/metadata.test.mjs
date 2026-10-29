@@ -88,3 +88,11 @@ test("등록하지 않은 새 기업도 서버가 확인한 지원처를 반영�
   patch.positions[0].applicationLinkStatus="blocked";
   assert.equal(api.applyPostingMetadata([posting],[patch])[0].applyUrl,posting.applyUrl);
 });
+
+
+test("원문에서 확보한 접수 주소는 대상 접속 제한과 구분해 반영한다", () => {
+  const posting={id:"work24-1",applyUrl:"https://www.work24.go.kr/a",positions:[{id:"p1",applyUrl:"https://www.work24.go.kr/a"}]};
+  const [result]=api.applyPostingMetadata([posting],[{id:posting.id,applyUrl:"https://new-employer.example.com/jobs/1",positions:[{id:"p1",applyUrl:"https://new-employer.example.com/jobs/1",applicationLinkStatus:"located"}]}]);
+  assert.equal(result.applyUrl,"https://new-employer.example.com/jobs/1");
+  assert.equal(result.positions[0].applicationLinkStatus,"located");
+});

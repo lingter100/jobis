@@ -11,7 +11,7 @@ function verifiedApplyUrl(current: string | undefined, next: string | undefined,
   const intermediary = /^https:\/\/(?:demoday\.co\.kr|www\.work24\.go\.kr|job\.alio\.go\.kr|www\.catch\.co\.kr)\//;
   const destination = /^https:\/\/www\.wanted\.co\.kr\/wd\/[0-9]+$/;
   const publicHttps = /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s\\]*$/i.test(next) && !/^https:\/\/[^/]*\.(?:local|internal|localhost|test|invalid)\//i.test(next);
-  const verified = publicHttps && (status === "resolved" || status === "platform" || status === "closed");
+  const verified = publicHttps && (status === "resolved" || status === "platform" || status === "located" || status === "closed");
   return intermediary.test(current) && (destination.test(next) || verified) ? next : current;
 }
 
