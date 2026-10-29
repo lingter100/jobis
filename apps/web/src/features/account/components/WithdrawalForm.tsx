@@ -1,0 +1,166 @@
+"use client";
+
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ROUTES } from "@/constants/routes";
+import { accountApi, accountErrorMessage, type AccountProfile } from "@/features/account/api";
+import { AccountSecurityCard } from "@/features/account/components/PasswordChangeForm";
+import { useAuth } from "@/features/auth/components/AuthProvider";
+import { GoogleSignInButton } from "@/features/auth/components/GoogleSignInButton";
+
+const CONFIRMATION = "회원 탈퇴";
+
+export function WithdrawalForm() {
+  const { status, user, refresh } = useAuth();
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [confirmation, setConfirmation] = useState("");
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (status !== "authenticated" || !user) return;
+    const controller = new AbortController();
+    accountApi.profile(controller.signal).then(
+      (loaded) => {
+        if (loaded.id === user.id) setProfile(loaded);
+      },
+      (cause) => {
+        if (!controller.signal.aborted) setError(accountErrorMessage(cause));
+      },
+    );
+    return () => controller.abort();
+  }, [status, user]);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  const withdraw = useCallback(
+    async (payload: { password?: string; googleCredential?: string }) => {
+      if (pending || confirmation !== CONFIRMATION) {
+        setError(`탈퇴하려면 '${CONFIRMATION}'를 정확히 입력해 주세요.`);
+        return;
+      }
+      const controller = new AbortController();
+      request.current = controller;
+      setPending(true);
+      setError("");
+      try {
+        await accountApi.withdraw({ ...payload, confirmation }, controller.signal);
+        setCompleted(true);
+        await refresh();
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(accountErrorMessage(cause));
+      } finally {
+        if (request.current === controller) request.current = null;
+        setPending(false);
+      }
+    },
+    [confirmation, pending, refresh],
+  );
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await withdraw({ password });
+  }
+
+  if (completed) {
+    return (
+      <AccountSecurityCard title="회원 탈퇴 완료">
+        <p className="text-sm leading-6 text-[#555]">
+          인증 정보와 개인 자료 접근을 제거하고 모든 세션을 종료했습니다.
+        </p>
+        <Button asChild className="mt-6 h-11 w-full">
+          <Link href={ROUTES.home}>홈으로 이동</Link>
+        </Button>
+      </AccountSecurityCard>
+    );
+  }
+
+  if (status !== "authenticated") {
+    return (
+      <AccountSecurityCard title="로그인이 필요합니다">
+        <Button asChild className="h-11 w-full">
+          <Link href={ROUTES.auth}>로그인으로 이동</Link>
+        </Button>
+      </AccountSecurityCard>
+    );
+  }
+
+  const hasLocalPassword = profile?.loginMethods.includes("LOCAL") ?? false;
+
+  return (
+    <AccountSecurityCard title="회원 탈퇴">
+      <div className="space-y-2 rounded-md bg-red-50 p-4 text-sm leading-6 text-red-900">
+        <p>경험·즐겨찾기·알림·지원 양식·첨부 원본과 로그인 연결을 삭제합니다.</p>
+        <p>
+          커뮤니티 글·댓글과 신고 기록은 서비스 안전을 위해 탈퇴 회원으로 비식별화하여 보존합니다.
+        </p>
+        <p>암호화 파일은 즉시 접근을 차단하고 삭제 실패 시 서버가 다시 시도합니다.</p>
+      </div>
+
+      <label className="mt-5 block text-sm font-medium text-[#333]">
+        확인을 위해 ‘{CONFIRMATION}’ 입력
+        <Input
+          value={confirmation}
+          onChange={(event) => {
+            setConfirmation(event.target.value);
+            setError("");
+          }}
+          autoComplete="off"
+          className="mt-2 h-11"
+        />
+      </label>
+
+      {profile === null && !error && <p className="mt-4 text-sm text-[#777]">계정 확인 중...</p>}
+
+      {profile && hasLocalPassword && (
+        <form className="mt-5 space-y-4" onSubmit={submit}>
+          <label className="block text-sm font-medium text-[#333]">
+            현재 비밀번호 재확인
+            <Input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              minLength={8}
+              maxLength={64}
+              required
+              className="mt-2 h-11"
+            />
+          </label>
+          <Button
+            type="submit"
+            variant="destructive"
+            disabled={pending || confirmation !== CONFIRMATION}
+            className="h-11 w-full"
+          >
+            {pending ? "탈퇴 처리 중..." : "계정과 개인 자료 삭제"}
+          </Button>
+        </form>
+      )}
+
+      {profile && !hasLocalPassword && (
+        <div className="mt-5">
+          <p className="mb-3 text-sm text-[#555]">연결된 Google 계정을 다시 확인해 주세요.</p>
+          <GoogleSignInButton
+            action="link"
+            disabled={pending || confirmation !== CONFIRMATION}
+            onCredential={(credential) => withdraw({ googleCredential: credential })}
+            onUnavailable={setError}
+          />
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </AccountSecurityCard>
+  );
+}

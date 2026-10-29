@@ -146,7 +146,7 @@ export const FOOTER_LINK_GROUPS: FooterLinkGroup[] = [
   {
     title: "잡이스",
     links: [
-      { label: "공지사항", href: ROUTES.comingSoon },
+      { label: "공지사항", href: ROUTES.notices },
       { label: "잡이스 블로그", href: ROUTES.comingSoon },
       { label: "인스타그램", href: ROUTES.comingSoon },
       { label: "유튜브", href: ROUTES.comingSoon },
@@ -200,6 +200,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "FAQ", href: ROUTES.faq },
     { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
+    { label: "내 문의 내역", href: ROUTES.myInquiries },
     { label: "제휴 제안", href: ROUTES.comingSoon },
   ],
 ];

@@ -87,6 +87,10 @@ public class MemberOAuthIdentity {
     return providerEmail;
   }
 
+  public boolean isEmailVerified() {
+    return emailVerified;
+  }
+
   public void recordLogin(String email, Instant now) {
     this.providerEmail = email;
     this.emailVerified = true;

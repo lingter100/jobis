@@ -6,6 +6,7 @@ import { CircleUserRound } from "lucide-react";
 
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
+import { ROUTES } from "@/constants/routes";
 import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 import type { AuthUser } from "@/features/auth/api";
@@ -58,6 +59,20 @@ export function PcAccountActions({ member }: { member: AuthUser }) {
             <div className="px-4 pb-5">
               <AccountSummary member={member} onNavigate={close} />
             </div>
+            {/* 관리자 진입 링크는 관리자 계정에만 보인다. 권한 검사는 API가 한다. */}
+            {member.role === "ADMIN" && (
+              <ul className="border-t border-[#ddd] py-2">
+                <li>
+                  <Link
+                    href={ROUTES.admin}
+                    onClick={close}
+                    className="block px-4 py-2.5 text-base font-semibold text-primary hover:bg-ivory"
+                  >
+                    관리자 화면
+                  </Link>
+                </li>
+              </ul>
+            )}
             {PROFILE_MENU_GROUPS.map((group, index) => (
               <ul key={index} className="border-t border-[#ddd] py-2">
                 {group.map((link) => (

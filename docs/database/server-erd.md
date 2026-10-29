@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.8](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.12](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -18,8 +18,9 @@ erDiagram
         VARCHAR status "ACTIVE | SUSPENDED | WITHDRAWN"
         DATETIME suspended_at
         VARCHAR suspend_reason
-        DATETIME terms_agreed_at
-        DATETIME privacy_agreed_at
+        DATETIME terms_agreed_at "ADMIN은 NULL"
+        DATETIME privacy_agreed_at "ADMIN은 NULL"
+        DATETIME email_verified_at
         DATETIME deleted_at "탈퇴"
     }
     app_member ||--o| member_credential : "비밀번호 자격증명"
@@ -29,6 +30,7 @@ erDiagram
         INT failed_login_attempts
         DATETIME locked_until
         DATETIME password_changed_at
+        BOOLEAN password_change_required "발급 관리자 초기 비밀번호"
     }
     app_member ||--o{ member_oauth_identity : "외부 인증 연결"
     member_oauth_identity {
@@ -50,14 +52,33 @@ erDiagram
         DATETIME last_seen_at
         DATETIME revoked_at "NULL=유효"
     }
+    app_member ||--o{ member_email_verification : "이메일 인증 요청"
+    member_email_verification {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR email_snapshot
+        CHAR token_hash UK "원문 저장 안 함"
+        DATETIME expires_at
+        DATETIME consumed_at
+    }
+    account_file_deletion {
+        BIGINT id PK
+        BIGINT member_id "탈퇴 회원 식별"
+        VARCHAR storage_key UK
+        INT attempts
+        DATETIME completed_at
+    }
 ```
 
 - 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
 - 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
 - 전화번호·광고 수신 동의는 받지 않는다.
-- 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 역할 부여·회수와 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-01·08).
+- 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
+- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
+- 자체 이메일 인증 토큰도 원문 대신 SHA-256 해시만 저장하고 만료·일회 사용·재발송 제한을 적용한다.
+- 탈퇴 시 회원은 비식별 tombstone으로 남기고 인증·개인 자료를 삭제한다. 암호화 파일 삭제 실패는 `account_file_deletion`에서 재시도한다.
 
 ## ① 기업·공고
 
@@ -236,31 +257,44 @@ erDiagram
 ```mermaid
 erDiagram
     app_member ||--o{ inquiry : "문의"
-    app_member |o--o{ inquiry : "답변(운영자)"
-    job_posting |o--o{ inquiry : "오류 신고"
+    inquiry ||--o{ inquiry_message : "대화"
+    app_member ||--o{ inquiry_message : "작성(회원·관리자)"
     inquiry ||--o{ inquiry_attachment : "첨부"
+    inquiry_message |o--o{ inquiry_attachment : "글 첨부"
     app_member ||--o{ ai_usage : "이용량"
 
     inquiry {
         BIGINT id PK
         VARCHAR inquiry_no UK "INQ-YYYYMMDD-NNNN"
         BIGINT member_id FK
+        CHAR client_request_id "회원별 UK, 재전송 방지"
         VARCHAR inquiry_type
         TEXT content
         VARCHAR reply_email
-        BIGINT job_posting_id FK "오류 신고"
+        VARCHAR posting_id "오류 신고, FK 없음"
+        VARCHAR posting_url "오류 신고"
         VARCHAR status "RECEIVED | IN_PROGRESS | ANSWERED | CLOSED"
-        TEXT answer
-        BIGINT answered_by FK
-        DATETIME closed_at "보관 기준"
+        DATETIME answered_at "첫 답변"
+        DATETIME last_answered_at "자동 종료 기준"
+        DATETIME closed_at "CLOSED 시각, 보관 기준"
+        VARCHAR closed_reason
         DATETIME privacy_agreed_at
+    }
+    inquiry_message {
+        BIGINT id PK
+        BIGINT inquiry_id FK
+        VARCHAR author_type "USER | ADMIN"
+        BIGINT author_member_id FK
+        TEXT body
+        CHAR client_request_id "문의별 UK"
     }
     inquiry_attachment {
         BIGINT id PK
         BIGINT inquiry_id FK
-        VARCHAR file_path
+        BIGINT message_id FK "NULL=첫 문의"
+        MEDIUMBLOB content "중앙 DB 저장"
         VARCHAR content_type "이미지만"
-        INT size_bytes "5MiB 이하"
+        INT size_bytes "2MiB 이하"
     }
     ai_usage {
         BIGINT id PK
@@ -274,8 +308,11 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 문의 대상 | 회원만 문의한다. 답변은 앱 안에서 조회한다 |
-| 첨부 | 이미지만, 문의당 최대 3개, 각 5MiB 이하. 파일은 서버 디스크에 두고 경로만 저장한다 (논의 필요) |
-| 보관 | 종료 후 30일이 지나면 첨부 파일과 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
+| 중복 접수 | 웹이 문의 창을 열 때 만든 요청 ID를 `(member_id, client_request_id)` 고유 제약으로 검사한다. 같은 요청을 다시 보내면 처음 접수번호를 돌려준다 |
+| 공고 오류 신고 | 중앙 공고 표가 없어 공개 공고 API의 문자열 ID와 상세 주소를 FK 없이 저장한다 ([ADR-0072](../adr/0072-admin-account-and-area.md)) |
+| 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0073](../adr/0073-inquiry-conversation.md)) |
+| 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0072](../adr/0072-admin-account-and-area.md), ADR-0073) |
+| 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
 
 ## ④ 후속: 페르소나·커뮤니티
@@ -344,7 +381,9 @@ erDiagram
         VARCHAR target_type "POST | COMMENT | MEMBER"
         BIGINT target_id "FK 없음"
         BIGINT reporter_id FK
-        VARCHAR status
+        VARCHAR status "RECEIVED | RESOLVED | REJECTED"
+        BIGINT handled_by FK
+        DATETIME handled_at
     }
 ```
 
@@ -356,9 +395,9 @@ erDiagram
 | 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다 |
 | 좋아요 | 1인 1회. `(post_id, member_id)` PK로 중복을 막고 취소하면 행을 삭제한다 |
 | 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
-| 수정·삭제 | 사용자는 글·댓글을 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)로 숨길 때만 쓰고 숨긴 글·댓글은 조회에서 제외한다 |
+| 수정·삭제 | 사용자는 글·댓글을 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)로 숨길 때만 쓰고 숨긴 글·댓글은 조회에서 제외한다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |
 | 차단 | 단방향. 차단한 회원에게만 상대의 글·댓글을 목록·상세·사용자별 목록에서 숨긴다. 자기 자신은 차단할 수 없다 (CHECK 제약) |
-| 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회한다 |
+| 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회하고, 같은 대상의 접수 신고를 묶어 한 번에 처리한다. 처리 사유는 감사 로그(`REPORT_HIDE`·`REPORT_RESTORE`·`REPORT_REJECT`)에 남긴다 |
 | 제외 | 대댓글·팔로우는 설계하지 않는다 |
 
 ## ④ 후속: 기업 통계·전공별 추천
@@ -512,7 +551,7 @@ erDiagram
     admin_audit_log {
         BIGINT id PK
         BIGINT actor_member_id FK
-        VARCHAR action "ROLE_GRANT, MEMBER_SUSPEND, RUN_FORCE_STOP 등"
+        VARCHAR action "ADMIN_ACCOUNT_CREATE, MEMBER_SUSPEND, RUN_FORCE_STOP 등"
         VARCHAR target_type
         VARCHAR target_id "FK 없음"
         VARCHAR reason
@@ -535,5 +574,5 @@ erDiagram
 | 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
 | 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
 | 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |
-| 문의 답변 | `inquiry.answer`·`answered_by`·`answered_at`을 그대로 쓴다. 화면의 접수·처리 중·완료 = `RECEIVED`·`IN_PROGRESS`·`ANSWERED` (WF-ADM-09) |
+| 문의 답변 | 관리자 답변은 `inquiry_message`(`author_type = ADMIN`)에 쌓고 감사 로그 `INQUIRY_ANSWER`(본문 제외), 상태 변경은 `INQUIRY_STATUS`에 남긴다. 자동 종료는 시스템 동작이라 서버 로그에만 남긴다 (WF-ADM-09, ADR-0073) |
 | 실행 강제 중단 | `application_run.status = CANCELED`, `cancel_source = ADMIN`. 사유·수행자는 감사 로그(`RUN_FORCE_STOP`) (WF-ADM-11) |

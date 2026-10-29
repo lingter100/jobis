@@ -21,12 +21,13 @@ CREATE TABLE app_member (
   id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '회원 ID',
   email             VARCHAR(255) NOT NULL COMMENT '로그인 이메일. 소문자로 정규화하며 중복 불가',
   nickname          VARCHAR(30)  NOT NULL COMMENT '서비스 표시 이름. 중복 불가',
-  role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. 부여·회수는 관리자만 하며 이력은 admin_audit_log(ROLE_GRANT·ROLE_REVOKE)에 남긴다 (WF-ADM-01)',
+  role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. ADMIN 계정은 관리자가 발급하며 일반 회원을 승격하지 않는다. 발급·이용 중지는 admin_audit_log(ADMIN_ACCOUNT_CREATE·ROLE_REVOKE), 첫 관리자 생성은 ADMIN_BOOTSTRAP에 남긴다 (WF-ADM-01, ADR-0072)',
   status            VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT '상태. ACTIVE | SUSPENDED | WITHDRAWN. 정지 시 로그인·자동 지원 실행을 차단하고 진행 중 실행은 SYSTEM 중단한다 (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
   suspend_reason    VARCHAR(500) NULL     COMMENT '정지 사유. 정지·해제의 수행자는 감사 로그에 남긴다',
-  terms_agreed_at   DATETIME     NOT NULL COMMENT '이용약관 동의 시각 (UTC). 가입 시 필수 동의',
-  privacy_agreed_at DATETIME     NOT NULL COMMENT '개인정보 수집·이용 동의 시각 (UTC). 가입 시 필수 동의',
+  terms_agreed_at   DATETIME     NULL     COMMENT '이용약관 동의 시각 (UTC). USER는 가입 시 필수 동의. 발급한 ADMIN 계정은 서비스 이용자가 아니므로 NULL',
+  privacy_agreed_at DATETIME     NULL     COMMENT '개인정보 수집·이용 동의 시각 (UTC). USER는 가입 시 필수 동의. 발급한 ADMIN 계정은 NULL',
+  email_verified_at DATETIME(6)  NULL     COMMENT '현재 로그인 이메일 소유 확인 시각 (UTC). 자체 메일 확인 또는 같은 Google 검증 이메일',
   created_at        DATETIME     NOT NULL COMMENT '가입 시각 (UTC)',
   updated_at        DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   deleted_at        DATETIME     NULL     COMMENT '탈퇴 시각 (UTC). NULL이면 활성 회원. 탈퇴 즉시 접근·실행권을 차단하고 중앙 개인 자료 삭제와 runner의 사이트 세션 즉시 삭제를 진행한다 (WF-ACC-03)',
@@ -34,7 +35,8 @@ CREATE TABLE app_member (
   UNIQUE KEY uk_member_email (email),
   UNIQUE KEY uk_member_nickname (nickname),
   CONSTRAINT ck_member_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
-  CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL))
+  CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL)),
+  CONSTRAINT ck_member_agreement CHECK (role = 'ADMIN' OR (terms_agreed_at IS NOT NULL AND privacy_agreed_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
 
@@ -44,6 +46,7 @@ CREATE TABLE member_credential (
   failed_login_attempts INT          NOT NULL DEFAULT 0 COMMENT '연속 로그인 실패 횟수',
   locked_until          DATETIME     NULL     COMMENT '임시 잠금 만료 시각 (UTC)',
   password_changed_at   DATETIME     NOT NULL COMMENT '최근 비밀번호 변경 시각 (UTC)',
+  password_change_required BOOLEAN   NOT NULL DEFAULT FALSE COMMENT '비밀번호 변경 필요 여부. 발급한 관리자 계정의 초기 비밀번호면 TRUE이며, 변경 전에는 비밀번호 변경 외의 API를 거부한다 (ADR-0072)',
   created_at            DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at            DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (member_id),
@@ -87,6 +90,35 @@ CREATE TABLE member_session (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 웹 로그인 세션. 쿠키 원문은 DB에 저장하지 않는다.
 채용 사이트 로그인 세션과는 별개이며, 채용 사이트 세션은 자동 지원 실행기(runner)의 암호화 세션 보관소에만 둔다 (site_session은 메타데이터만).';
+
+CREATE TABLE member_email_verification (
+  id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이메일 인증 요청 ID',
+  member_id       BIGINT       NOT NULL COMMENT '회원 ID',
+  email_snapshot  VARCHAR(255) NOT NULL COMMENT '요청 당시 정규화 이메일',
+  token_hash      CHAR(64)     NOT NULL COMMENT '256비트 일회 토큰의 SHA-256 해시',
+  expires_at      DATETIME(6)  NOT NULL COMMENT '만료 시각 (UTC)',
+  consumed_at     DATETIME(6)  NULL     COMMENT '확인·재발송·발송 실패로 사용 종료된 시각',
+  created_at      DATETIME(6)  NOT NULL COMMENT '요청 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_email_verification_token (token_hash),
+  KEY idx_email_verification_member (member_id, created_at),
+  CONSTRAINT fk_email_verification_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='자체 이메일 소유 확인용 일회 토큰. 원문 토큰은 저장하지 않는다';
+
+CREATE TABLE account_file_deletion (
+  id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '삭제 작업 ID',
+  member_id     BIGINT       NOT NULL COMMENT '탈퇴 회원 ID. 비식별 회원 행과 FK로 묶지 않는다',
+  storage_key   VARCHAR(512) NOT NULL COMMENT '비공개 저장소 상대 암호문 키',
+  attempts      INT          NOT NULL DEFAULT 0 COMMENT '삭제 시도 횟수',
+  created_at    DATETIME(6)  NOT NULL COMMENT '대기열 생성 시각 (UTC)',
+  completed_at  DATETIME(6)  NULL     COMMENT '암호문 삭제 완료 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_account_file_deletion_key (storage_key),
+  KEY idx_account_file_deletion_pending (completed_at, created_at),
+  KEY idx_account_file_deletion_member (member_id, completed_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='탈퇴 후 암호화 파일 삭제 실패를 재시도하는 대기열';
 
 
 -- =====================================================================
@@ -369,42 +401,65 @@ ALTER TABLE job_posting
 CREATE TABLE inquiry (
   id                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '문의 ID',
   inquiry_no         VARCHAR(20)  NOT NULL COMMENT '접수번호. INQ-YYYYMMDD-NNNN 형식. 접수 결과로 사용자에게 보여준다 (WF-SUP-03)',
-  member_id          BIGINT       NOT NULL COMMENT '문의한 회원 ID. 회원만 문의할 수 있다. 로그인 문제(ACCOUNT) 문의는 로그인 전에 보내야 할 수 있다는 점에 유의',
+  member_id          BIGINT       NOT NULL COMMENT '문의한 회원 ID. 회원만 문의할 수 있다. 로그인할 수 없는 사람의 문의 경로는 TD-03 결정 전까지 보류',
+  client_request_id  CHAR(36)     NOT NULL COMMENT '웹이 문의 창을 열 때 만든 요청 ID(UUID). 같은 요청을 다시 보내면 새로 접수하지 않고 처음 접수번호를 돌려준다 (WF-SUP-03)',
   inquiry_type       VARCHAR(30)  NOT NULL COMMENT '문의 유형. SERVICE(서비스 이용) | COVER_LETTER(자기소개서 작성·관리) | AUTO_APPLY(지원서 자동 입력) | JOB_POSTING(채용공고) | ACCOUNT(계정·로그인) | BUG_REPORT(오류 신고) | OTHER(기타)',
   content            TEXT         NOT NULL COMMENT '문의 내용. 중앙 개인 자료가 자동으로 첨부되지 않는다',
   reply_email        VARCHAR(255) NOT NULL COMMENT '답변 받을 이메일',
-  job_posting_id     BIGINT       NULL     COMMENT '공고 오류 신고일 때 대상 공고 ID (WF-JOB-09). 그 외에는 NULL',
-  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 화면의 접수·처리 중·완료는 RECEIVED·IN_PROGRESS·ANSWERED에 대응한다. 답변 작성·수정 이력은 감사 로그에 남긴다 (WF-ADM-09)',
-  answer             TEXT         NULL     COMMENT '운영자 답변. 앱 안에서 조회한다. 문의 1건에 답변 1건',
-  answered_by        BIGINT       NULL     COMMENT '답변한 운영자 회원 ID (role = ADMIN)',
-  answered_at        DATETIME     NULL     COMMENT '답변 시각 (UTC)',
-  closed_at          DATETIME     NULL     COMMENT '종료 시각 (UTC). 보관 기간 계산의 기준',
+  posting_id         VARCHAR(191) COLLATE utf8mb4_bin NULL COMMENT '공고 오류 신고일 때 공개 공고 API의 문자열 ID (WF-JOB-09). 중앙 공고 표가 없어 FK를 두지 않는다 (ADR-0072). 그 외에는 NULL',
+  posting_url        VARCHAR(2048) NULL    COMMENT '공고 오류 신고일 때 신고한 공고 상세 주소. 그 외에는 NULL',
+  status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 답변 → ANSWERED, 사용자 추가 질문 → RECEIVED, 관리자 사유 종료 또는 답변 후 7일 무응답 자동 종료 → CLOSED. CLOSED에는 더 쓸 수 없다 (WF-ADM-09, ADR-0073)',
+  answered_at        DATETIME     NULL     COMMENT '첫 관리자 답변 시각 (UTC). 답변 본문은 inquiry_message에 둔다',
+  last_answered_at   DATETIME     NULL     COMMENT '마지막 관리자 답변 시각 (UTC). 7일 무응답 자동 종료의 기준',
+  closed_at          DATETIME     NULL     COMMENT '종료(CLOSED) 처리 시각 (UTC). 보관 기간 계산의 기준',
+  closed_reason      VARCHAR(500) NULL     COMMENT '종료 사유. 관리자가 적은 사유 또는 "자동 종료"',
   privacy_agreed_at  DATETIME     NOT NULL COMMENT '문의용 개인정보 수집·이용 동의 시각 (UTC). 동의 없이 접수하지 않는다 (WF-SUP-04)',
   created_at         DATETIME     NOT NULL COMMENT '접수 시각 (UTC)',
   updated_at         DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (id),
   UNIQUE KEY uk_inquiry_no (inquiry_no),
+  UNIQUE KEY uk_inquiry_request (member_id, client_request_id),
+  KEY idx_inquiry_closed (closed_at),
+  KEY idx_inquiry_status (status, last_answered_at),
   CONSTRAINT fk_inquiry_member FOREIGN KEY (member_id) REFERENCES app_member (id),
-  CONSTRAINT fk_inquiry_job_posting FOREIGN KEY (job_posting_id) REFERENCES job_posting (id),
-  CONSTRAINT fk_inquiry_answered_by FOREIGN KEY (answered_by) REFERENCES app_member (id)
+  CONSTRAINT ck_inquiry_closed CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='서비스 문의 (WF-SUP-02~04).
-보관: 종료(closed_at) 후 30일이 지나면 배치로 첨부 파일과 행을 실제 삭제한다. deleted_at은 두지 않는다.
-보관 기간은 기술 기본값이며 외부 공개 전 TD-03에서 확정한다 (확인 필요). 화면 안내문의 "1년"과 맞춰야 한다.';
+  COMMENT='서비스 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 inquiry_message에 둔다 (ADR-0073).
+보관: 종료(closed_at) 후 30일이 지나면 배치로 대화·첨부와 행을 실제 삭제한다. deleted_at은 두지 않는다.
+보관 기간은 기술 기본값이며 외부 공개 전 TD-03에서 확정한다 (확인 필요). 화면 안내문은 30일로 맞춘다.';
+
+CREATE TABLE inquiry_message (
+  id                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '문의 대화 글 ID',
+  inquiry_id         BIGINT       NOT NULL COMMENT '문의 ID',
+  author_type        VARCHAR(10)  NOT NULL COMMENT '작성자 종류. USER(문의한 회원의 추가 질문) | ADMIN(관리자 답변)',
+  author_member_id   BIGINT       NOT NULL COMMENT '작성한 회원 ID. USER면 문의한 회원, ADMIN이면 답변한 관리자',
+  body               TEXT         NOT NULL COMMENT '글 내용. 1~5,000자',
+  client_request_id  CHAR(36)     NOT NULL COMMENT '화면이 글 입력란을 열 때 만든 요청 ID(UUID). 같은 요청을 다시 보내면 새로 저장하지 않는다',
+  created_at         DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inquiry_message_request (inquiry_id, client_request_id),
+  KEY idx_inquiry_message_order (inquiry_id, created_at),
+  CONSTRAINT fk_message_inquiry FOREIGN KEY (inquiry_id) REFERENCES inquiry (id),
+  CONSTRAINT fk_message_author FOREIGN KEY (author_member_id) REFERENCES app_member (id),
+  CONSTRAINT ck_message_author_type CHECK (author_type IN ('USER', 'ADMIN'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='문의 대화 (ADR-0073). 첫 질문 뒤의 추가 질문·관리자 답변을 시간순으로 쌓는다. 수정·삭제하지 않고 문의와 함께 삭제한다';
 
 CREATE TABLE inquiry_attachment (
   id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '문의 첨부 ID',
   inquiry_id     BIGINT       NOT NULL COMMENT '문의 ID',
-  file_path      VARCHAR(500) NOT NULL COMMENT '서버 디스크의 저장 경로. 보관 위치는 인프라 담당과 협의 (논의 필요)',
+  message_id     BIGINT       NULL     COMMENT '첨부가 달린 대화 글 ID. NULL이면 첫 문의의 첨부 (ADR-0073)',
+  content        MEDIUMBLOB   NOT NULL COMMENT '이미지 파일 내용. 중앙 DB에 저장해 ADR-0018 DB 교체·백업과 함께 움직인다 (ADR-0072). 문의 삭제 시 함께 삭제',
   original_name  VARCHAR(255) NOT NULL COMMENT '사용자가 올린 파일 이름',
   content_type   VARCHAR(50)  NOT NULL COMMENT '파일 MIME 형식. 이미지만 허용 (예: image/png, image/jpeg). 영상은 받지 않는다',
-  size_bytes     INT          NOT NULL COMMENT '파일 크기(바이트). 5MiB(5,242,880) 이하',
+  size_bytes     INT          NOT NULL COMMENT '파일 크기(바이트). 2MiB(2,097,152) 이하',
   created_at     DATETIME     NOT NULL COMMENT '업로드 시각 (UTC)',
   PRIMARY KEY (id),
-  CONSTRAINT fk_attachment_inquiry FOREIGN KEY (inquiry_id) REFERENCES inquiry (id)
+  CONSTRAINT fk_attachment_inquiry FOREIGN KEY (inquiry_id) REFERENCES inquiry (id),
+  CONSTRAINT fk_attachment_message FOREIGN KEY (message_id) REFERENCES inquiry_message (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='문의 첨부 이미지. 문의 1건에 최대 3개, 각 5MiB 이하 (구현 기준 2.3). 사용자가 직접 선택한 파일만 받는다 (WF-SUP-04).
-화면의 "이미지·영상, 20MB" 표기는 이 기준에 맞춰 수정이 필요하다.';
+  COMMENT='문의 첨부 이미지. 글(첫 문의·추가 질문·관리자 답변)당 최대 3개, 각 2MiB 이하, 문의당 10개까지 (ADR-0073). 사용자가 직접 선택한 파일만 받는다 (WF-SUP-04).
+화면 안내도 이 기준(글당 3개, 각 2MB)으로 표시한다.';
 
 
 -- =====================================================================
@@ -457,10 +512,10 @@ CREATE TABLE community_post (
   body           TEXT         NOT NULL COMMENT '본문',
   view_count     INT          NOT NULL DEFAULT 0 COMMENT '조회 수',
   like_count     INT          NOT NULL DEFAULT 0 COMMENT '좋아요 수. community_post_like 등록·취소 시 애플리케이션이 같은 트랜잭션에서 원자적으로 갱신한다. 인기순 정렬 기준',
-  comment_count  INT          NOT NULL DEFAULT 0 COMMENT '댓글 수. 댓글 등록 시 애플리케이션이 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬 기준',
+  comment_count  INT          NOT NULL DEFAULT 0 COMMENT '보이는 댓글 수. 댓글 등록 시 +1, 관리자가 댓글을 숨기면 -1, 복구하면 +1을 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬·인기글 점수 기준',
   created_at     DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
   updated_at     DATETIME     NOT NULL COMMENT '수정 시각 (UTC). 사용자 수정 기능은 없고 집계 수 갱신 시 바뀐다',
-  deleted_at     DATETIME     NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다',
+  deleted_at     DATETIME     NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다. 복구하면 NULL',
   PRIMARY KEY (id),
   KEY idx_post_latest (deleted_at, created_at),
   KEY idx_post_like (deleted_at, like_count),
@@ -482,7 +537,7 @@ CREATE TABLE community_comment (
   body        TEXT      NOT NULL COMMENT '댓글 내용',
   created_at  DATETIME  NOT NULL COMMENT '작성 시각 (UTC)',
   updated_at  DATETIME  NOT NULL COMMENT '수정 시각 (UTC). 사용자 수정 기능은 없다',
-  deleted_at  DATETIME  NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다',
+  deleted_at  DATETIME  NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다. 숨기거나 복구하면 글의 comment_count도 함께 바꾼다',
   PRIMARY KEY (id),
   KEY idx_comment_post (post_id, created_at),
   CONSTRAINT fk_comment_post FOREIGN KEY (post_id) REFERENCES community_post (id),
@@ -544,7 +599,7 @@ CREATE TABLE content_report (
   target_id    BIGINT       NOT NULL COMMENT '신고 대상 ID. target_type에 따라 community_post·community_comment·app_member의 ID. 대상이 여러 테이블이라 FK를 걸지 않는다',
   reporter_id  BIGINT       NOT NULL COMMENT '신고한 회원 ID',
   reason       VARCHAR(500) NOT NULL COMMENT '신고 사유',
-  status       VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | RESOLVED(조치 완료) | REJECTED(조치 없음)',
+  status       VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | RESOLVED(조치 완료) | REJECTED(조치 없음). 같은 대상(target_type, target_id)의 RECEIVED 신고를 묶어 한 번에 처리한다',
   handled_by   BIGINT       NULL     COMMENT '처리한 운영자 회원 ID (role = ADMIN)',
   handled_at   DATETIME     NULL     COMMENT '처리 시각 (UTC)',
   created_at   DATETIME     NOT NULL COMMENT '신고 시각 (UTC)',
@@ -661,8 +716,8 @@ CREATE TABLE runner_instance (
 CREATE TABLE admin_audit_log (
   id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '감사 로그 ID',
   actor_member_id  BIGINT       NOT NULL COMMENT '행위를 한 관리자 회원 ID',
-  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_GRANT, ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP',
-  target_type      VARCHAR(30)  NOT NULL COMMENT '대상 종류. 예: MEMBER, JOB_POSTING, COMPANY, CRAWL_SOURCE, INQUIRY, NOTICE, FAQ, APPLICATION_RUN',
+  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT',
+  target_type      VARCHAR(30)  NOT NULL COMMENT '대상 종류. 예: MEMBER, JOB_POSTING, COMPANY, CRAWL_SOURCE, INQUIRY, NOTICE, FAQ, APPLICATION_RUN, COMMUNITY_POST, COMMUNITY_COMMENT',
   target_id        VARCHAR(64)  NOT NULL COMMENT '대상 ID. 공개 ID(BIGINT)와 개인 실행 ID(UUID)를 모두 담기 위해 문자열로 저장하고 FK를 두지 않는다',
   reason           VARCHAR(500) NULL     COMMENT '사유. 정지·강제 중단·공고 삭제·병합은 API가 필수로 검사한다',
   detail_json      JSON         NULL     COMMENT '바뀐 공개 필드의 변경 전후 요약. 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다',
