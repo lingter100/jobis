@@ -36,6 +36,8 @@
 | [TS-0026](troubleshooting/0026-independent-logo-refresh.md) | 원문 실패로 중단되는 로고 자동 수집 | ai | 진행 중 |
 | [TS-0027](troubleshooting/0027-original-logo-host.md) | 원본 기업 로고 미수집과 www 호스트 누락 | ai | 진행 중 |
 | [TS-0028](troubleshooting/0028-posting-content-stale-ui.md) | 원문 저장 후에도 준비 중으로 남는 상세 화면 | web | 진행 중 |
+| [TS-0029](troubleshooting/0029-employer-logo-discovery.md) | 그룹 채용과 이전된 홈페이지의 기업 로고 누락 | ai | 진행 중 |
+| [TS-0030](troubleshooting/0030-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
 
 ## 실험
 
@@ -90,3 +92,5 @@
 | [EXP-0047](experiments/0047-independent-logo-pipeline.md) | 원문 실패와 독립된 로고 자동 보완 검증 | ai | 계획 |
 | [EXP-0048](experiments/0048-original-posting-branding.md) | 원본 공고 기업 로고 자동 연결 검증 | ai | 계획 |
 | [EXP-0049](experiments/0049-posting-content-refresh-recovery.md) | 상세 원문 지연 후 자동 갱신 복구 검증 | web | 계획 |
+| [EXP-0050](experiments/0050-employer-homepage-routing.md) | 누락 기업 홈페이지 자동 발견과 로고 복구 | ai | 계획 |
+| [EXP-0051](experiments/0051-posting-list-transfer-latency.md) | 공고 목록 압축 전송과 재조회 지연 개선 | ai | 계획 |
