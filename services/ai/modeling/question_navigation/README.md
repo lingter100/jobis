@@ -197,6 +197,10 @@ Unicode code point 구간이다. 바이너리 원본은 source에 `encoding: sha
 - level은 field_value, section_text, attachment_name, file_sha256, image_loaded다.
   image_loaded는 사진 동일성을 증명하지 않으므로 입력 매핑 정답으로 쓰지 않는다.
   구역 텍스트가 같아도 내부 입력값 모두가 같다고 해석하지 않는다.
+- `file_sha256`은 `mode=exact`, 소문자 64자리 해시와 원본 전체 파일을 요구한다.
+  기대값 binding은 `{"source": "original_file"}`만 포함하며 source의 encoding은 sha256이어야 한다.
+  문자열로 복사한 해시, offset/부분 범위, 파일명·성공 여부는 바이너리 일치 근거가 아니다.
+  유효한 해시 불일치나 누락은 확인 기록으로 남길 수 있지만 성공 매핑으로 수용하지 않는다.
 - 연월만 저장하는 양식은 명시적인 `mode=year_month`로 비교한다. 원본 일자와 양식 연월은
   유효한 날짜인지 검사하고 연월만 비교한다. 결과의 `comparison_mode`를 보존하며 일자까지 일치한 것으로 해석하지 않는다.
 - receipts의 readback_stage는 draft/submitted_readonly를 구분한다. 제출된 지원서는 읽기 자료일 뿐 새 저장 시연이 아니다.
@@ -238,7 +242,7 @@ step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 
 원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
 
 2026-10-28 EXP-0051 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
-2026-10-29 확인한 최신 확정 변환본은161개 학습/평가 예제와32개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
+2026-10-29 확인한 최신 확정 변환본은161개 학습/평가 예제와34개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
 SK쉴더스 로그인 뒤 저장본은 `observed_draft`로 연결했다. 수동 저장 호출은 실패했으므로
 기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0051을 따른다.
 한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
@@ -274,8 +278,8 @@ SK쉴더스 추가 원본은 전체 해제 크기가200MiB 한도를 넘어 그�
 - 입력→동일 selector의 inputValue, 승인 원본→실제 fill 값, 결과 사례의 저장/재조회 값과 시간 순서를 검사한다.
 - 반복행을 구별할 관찰 문맥 없이 동일 모델 입력에 다른 자료 참조를 정답으로 붙이면 거절한다. 중복 예제도 거절한다.
 - 모델 messages에는 원본 값·파일·selector를 넣지 않는다. 알려진 개인 값과 패턴 검사를 병행한다.
-- 파일/사진 업로드·선택·탐색은 아직 지원하지 않는다. 입력 검수24개는 WINS test20/HRDMS train4이며
-  전체 지원 완주 또는 독립 지원서24개를 뜻하지 않는다. 자체 검수이며 독립 사람 gold가 아니다.
+- 파일/사진 업로드·선택·탐색은 아직 지원하지 않는다. 입력 검수31개는 WINS test26/HRDMS train5이며
+  전체 지원 완주 또는 독립 지원서31개를 뜻하지 않는다. 자체 검수이며 독립 사람 gold가 아니다.
 
 ```powershell
 python -m modeling.question_navigation.grounded_fill_dataset --episode C:\private-run\episode.json --review C:\private-run\review.json --trace C:\private-run\trace.zip --manifest C:\private-run\manifest.json --cases C:\private-run\cases.json --splits C:\private-run\splits.json --private-values C:\private-run\private-values.json --out C:\private-run\actions-new
