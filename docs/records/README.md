@@ -22,6 +22,7 @@
 | [TS-0012](troubleshooting/0012-electron-async-decryption-result.md) | Electron 비동기 복호화 반환형과 세션 재시작 실패 | desktop | 해결 |
 | [TS-0013](troubleshooting/0013-pc-mysql-datetime.md) | MySQL DATETIME 형식 차이로 PC 요청 실패 | api | 해결 |
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
+| [TS-0022](troubleshooting/0022-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
 
 ## 실험
 
@@ -76,4 +77,4 @@
 | [EXP-0051](experiments/0051-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
 | [EXP-0052](experiments/0052-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
 | [EXP-0053](experiments/0053-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
-| [EXP-0054](experiments/0054-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 진행 중 |
+| [EXP-0054](experiments/0054-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 완료 |
