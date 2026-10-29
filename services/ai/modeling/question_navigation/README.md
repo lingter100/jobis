@@ -294,7 +294,34 @@ python -m modeling.question_navigation.grounded_fill_dataset --episode C:\privat
 
 ### 현재 자료의 파일럿 범위
 
-결과 예제의 문항/필드 대응과 입력 행동은 서로 다른 과제다. 현재 입력 행동 학습 분할은5개뿐이며
-이를 범용 브라우저 조작 학습 자료가 충분하다는 의미로 사용하지 않는다. 기존 `inference.py`의
+결과 예제의 문항/필드 대응과 입력 행동은 서로 다른 과제다. 2026-10-29 추가 수집 후 입력 행동의 학습 분할은12개다.
+탐색 학습6개와 별도 업로드 시험2개도 있으나 범용 브라우저 조작 학습 자료가 충분하다는 의미로 사용하지 않는다. 기존 `inference.py`의
 navigation/extraction 입력 계약과 outcome JSONL도 같지 않다. 학습 전에 과제별 입력/출력·채점을 연결한다.
-4B는 첫 기준선이며 최종 모델 확정이 아니다. 추가 모델 비교와 GPU 대기는 ADR-0076, 수집 실측은 EXP-0055를 따른다.
+
+## 결과 과제의 기본4B/8B·LoRA 파일럿
+
+`outcome_pilot.py`는 검수한 결과 JSONL의 문항·자료 매핑을 비교한다. 행동 시연이나 실제 지원 브라우저를 실행하지 않는다. 사전 승인된 Device0 사용 창에만 실행한다. 팀원 프로세스가 있으면 중단하며 공용 모델/환경/체크포인트를 수정하지 않고 새 출력 폴더를 만든다.
+
+```bash
+python -m modeling.question_navigation.outcome_pilot --data /private/dataset --model /private/cached-model --out /private/preflight01 --preflight-only
+python -m modeling.question_navigation.outcome_pilot --data /private/dataset --model /private/cached-model --out /private/run01
+```
+
+`--memory-fraction`은 PyTorch 프로세스 할당 상한이며 기본0.24다. 8B 파일럿은 사전 확인 후0.45를 사용했다. 이 값은 추론 서비스의 상주 메모리 예약이나 다른 두 모델과의 동시 부하 검증을 대신하지 않는다. **32B는 사용자 결정에 따라 실행하지 않는다.** 모델/출력 경로를 서로 분리한다.
+
+첫 실행 설정은 ADR-0076/EXP-0055와 실행 전 계획에 고정한다. 기본·학습·학습 후 모두 같은 JSON 출력 계약을 사용한다. 원본 train/dev/test 파일은 수정하지 않는다. 토큰 예산 초과나 답변 경계 불일치는 자동 잘라내기 대신 중단한다. 입력 부분의 loss는 제외하며 train만2에포크 학습한다. dev/test는 학습에 사용하지 않고 모델 선택도 하지 않는다.
+
+필요 환경: 해당 로컬 모델을 읽을 수 있는 PyTorch·Transformers·PEFT. CPU 채점 테스트는 GPU 라이브러리 없이 실행할 수 있다. 실제 사전검사 버전과 모델 revision은 실행 기록을 확인한다. 로더·학습/생성 실패는 `events.jsonl`의 failed와 실행 로그를 보존한다.
+
+`base-{dev,test}.jsonl`, `lora-{dev,test}.jsonl`과 요약에 JSON 문법, 엄격 전체 정답, 매핑 참조/동작, 문항 원문 누락/추가·메타데이터, 실패 포함p50/p95를 기록한다. JSON 문법 유효성은 계약이나 의미 정답을 보장하지 않는다. 프로세스별 관찰 VRAM과 PyTorch allocated/reserved 피크는 별도다. 이 작은 고정 시험을 서비스 전체 정확도나 브라우저 완주율로 표현하지 않는다.
+4B는 첫 기준선이며 최종 모델 확정이 아니다. 지원 자동화 후보는4B/8B이고 공고 추출·추천 모델을 변경하지 않는다. 실행 범위는 ADR-0076, 수집 실측은 EXP-0055를 따른다.
+
+### 원본 예측의 별도 CPU 감사
+
+```bash
+python -m modeling.question_navigation.outcome_pilot_report --data /private/dataset --run /private/run01 --out /private/audit-new.json
+```
+
+예측·정답을 수정하지 않고 과제별 지연, 매핑의 필수3개 필드 일치, 추가 JSON 키만 있는 실패, 문항이 있는데 빈 배열을 낸 경우를 분리한다. ID만 제외한 문항 완전일치도 따로 표시하며 문항 원문·순서·메타데이터는 완화하지 않는다. 기존 엄격 채점과 원본 해시는 그대로 보존한다. 예측 누락/중복/분할 불일치를 거절하므로 분모가 줄어들지 않는다.
+
+첫 파일럿의 출력 지시와 gold 문항 ID가 train1개/dev1개에서 다르다. 엄격 원문 비교는 선택·분량 표시를 본문에서 분리한 답도 실패로 세므로 이 숫자를 단순 인식률로 부르지 않는다. 반대로 문항이 있는 화면에서 빈 배열을 내는 문제는 형식 차이로 설명할 수 없다. 이 계약 문제와 문항/매핑의 불균형을 고친 새 버전은 기존 결과를 덮어쓰지 않고 별도 검증한다.
