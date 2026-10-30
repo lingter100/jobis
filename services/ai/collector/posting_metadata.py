@@ -8,6 +8,10 @@ from . import net
 from .company_logos import logo_company_key, name_key
 
 
+class BrandingUnavailable(ValueError):
+    """현재 기업 영역의 식별은 끝났지만 해당 출처에 로고·홈페이지가 미등록인 경우."""
+
+
 def source_allowed(url):
     from .application_resolver import cached_allowed
     cached = cached_allowed(url)
@@ -133,7 +137,7 @@ def saramin_organization(body, expected, url):
     if len(homes) == 1:
         result['url'] = homes.pop()
     if not result.get('logo') and not result.get('url'):
-        raise ValueError('현재 기업의 로고·홈페이지 미등록')
+        raise BrandingUnavailable('현재 기업의 로고·홈페이지 미등록')
     return result
 
 
@@ -415,6 +419,9 @@ def branding(url, expected, *, read=None):
         import http.client
         try:
             return saramin_fragment(source_id, expected)
+        except BrandingUnavailable:
+            # 같은 기업 영역의 정적/브라우저 읽기를 반복하지 않는다. 호출자는 다른 출처를 보완한다.
+            raise
         except (ValueError, OSError, http.client.HTTPException):
             # 공개 영역이 없는 이전 형식은 기존 원문·브라우저 읽기로 확인한다.
             pass

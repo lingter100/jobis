@@ -631,3 +631,20 @@ def test_saramin_enterprise_logo_keeps_profile_identity_guard(path, company_id, 
         assert logos.origin(result['logo'],asset=True) == 'https://webpds.saramin.co.kr'
     else:
         with pytest.raises(ValueError):posting_metadata.saramin_organization(body,'예시기업',url)
+
+
+
+def test_verified_source_without_branding_does_not_repeat_same_page(monkeypatch):
+    from collector import application_resolver
+    def absent(*args): raise posting_metadata.BrandingUnavailable('미등록')
+    monkeypatch.setattr(posting_metadata, 'saramin_fragment', absent)
+    monkeypatch.setattr(application_resolver, 'page', lambda url:pytest.fail('같은 출처를 재조회하지 않음'))
+    with pytest.raises(posting_metadata.BrandingUnavailable):
+        posting_metadata.branding('https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1', '예시기업')
+
+
+def test_wrong_company_is_not_misreported_as_verified_missing_branding():
+    body='<a href="/zf_user/company-info/view?csn=owner">다른기업</a>'
+    with pytest.raises(ValueError) as error:
+        posting_metadata.saramin_organization(body, '예시기업', 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1')
+    assert not isinstance(error.value, posting_metadata.BrandingUnavailable)
