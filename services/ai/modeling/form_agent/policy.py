@@ -160,3 +160,32 @@ class HybridPolicy:
             scoped = replace(snapshot, data={**snapshot.data, "elements": [row]})
             return self.matcher.choose(scoped, catalog, [])
         return action
+
+
+class ReferencePolicy:
+    """후속 계약: 확정 규칙 또는 의미 자료 선택 결과로 실행 동작을 코드가 만든다."""
+    def __init__(self, matcher):
+        self.matcher, self.rule = matcher, RulePolicy()
+        self.calls = matcher.calls
+
+    def choose(self, snapshot, catalog, history):
+        from .matching import eligible_candidates
+
+        action = self.rule.choose(snapshot, catalog, history)
+        if action["action"] != "needs_user_input" or action["reason"] != "MATERIAL_MISSING_OR_AMBIGUOUS":
+            return action
+        for row in snapshot.data["elements"]:
+            if row["kind"] == "button" or row["has_value"] and row["kind"] not in {"checkbox", "radio"}:
+                continue
+            if row["kind"] in {"checkbox", "radio"} and any(x.get("verified") and x.get("label") == row["label"] for x in history):
+                continue
+            candidates = eligible_candidates(row, catalog)
+            exact = [m for m in candidates if row["label"] in {m["label"], m.get("question")}]
+            if len(exact) > 1:
+                return proposal(snapshot, "needs_user_input", reason="EXACT_CANDIDATES_AMBIGUOUS")
+            chosen = self.matcher.select(row, candidates) if candidates else None
+            if chosen is None:
+                return proposal(snapshot, "needs_user_input", reason="NO_UNAMBIGUOUS_MATERIAL")
+            operation = {"file": "upload", "select": "select", "checkbox": "check", "radio": "check"}.get(row["kind"], "fill")
+            return proposal(snapshot, operation, row["ref"], chosen)
+        return action

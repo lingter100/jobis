@@ -13,7 +13,8 @@ from modeling.question_navigation.local_form_lab import compare_saved
 from .dom import observe, questions
 from .executor import execute
 from .lab import QUESTION, definitions, resources, server_for
-from .policy import HybridPolicy, ModelPolicy, RulePolicy
+from .matching import SemanticMatcher
+from .policy import HybridPolicy, ModelPolicy, ReferencePolicy, RulePolicy
 
 
 def write(path, value):
@@ -146,11 +147,13 @@ def main():
     parser.add_argument("--endpoint")
     parser.add_argument("--model", default="jobis-dom4b")
     parser.add_argument("--model-ref", help="추론 서버의 실제 저장소 이름과 불변 revision")
-    parser.add_argument("--policy", choices=["rule", "model", "hybrid"], default="hybrid")
+    parser.add_argument("--policy", choices=["rule", "model", "hybrid", "reference"], default="reference")
     args = parser.parse_args()
     policy = ModelPolicy(args.endpoint, args.model) if args.endpoint and args.policy != "rule" else RulePolicy()
     if isinstance(policy, ModelPolicy) and args.policy == "hybrid":
         policy = HybridPolicy(policy)
+    if args.endpoint and args.policy == "reference":
+        policy = ReferencePolicy(SemanticMatcher(args.endpoint, args.model))
     if args.endpoint and not args.model_ref:
         parser.error("모델 평가에는 --model-ref가 필요합니다")
     print(json.dumps(evaluate(args.out, policy, model_ref=args.model_ref), ensure_ascii=False))

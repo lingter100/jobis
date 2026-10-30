@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 from modeling.form_agent.dom import observe, questions
 from modeling.form_agent.executor import execute
 from modeling.form_agent.materials import Material, Materials
-from modeling.form_agent.policy import HybridPolicy, RulePolicy, action_schema, proposal
+from modeling.form_agent.policy import HybridPolicy, ReferencePolicy, RulePolicy, action_schema, proposal
 
 
 @pytest.fixture(scope="module")
@@ -148,6 +148,23 @@ def test_no_source_values_are_in_model_catalog():
     catalog = store().catalog()
     assert material().value not in str(catalog)
     assert "path" not in catalog[0] and "sha256" not in catalog[0]
+
+
+def test_reference_policy_skips_verified_false_checkbox_before_semantic_question(page):
+    class Matcher:
+        calls = []
+
+        def select(self, field, candidates):
+            assert field["label"] == "새 문항"
+            assert [c["material_ref"] for c in candidates] == ["answer-1"]
+            return "answer-1"
+
+    snapshot = setup(page, '<label><input type="checkbox">해외 면접 필요</label><label>새 문항<textarea></textarea></label>')
+    action = ReferencePolicy(Matcher()).choose(snapshot, store().catalog(), [
+        {"action": "check", "label": "해외 면접 필요", "verified": True}])
+    assert action["action"] == "fill"
+    assert action["field_ref"] == snapshot.data["elements"][1]["ref"]
+    snapshot.close()
 
 
 def test_schema_restricts_tool_kind_without_label_answer_oracle(page):

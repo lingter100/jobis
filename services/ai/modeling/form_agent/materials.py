@@ -30,6 +30,7 @@ class Material:
     def catalog(self):
         return {"material_ref": self.ref, "kind": self.kind, "label": self.label, "question": self.question,
                 "characters": len(self.value) if isinstance(self.value, str) else None,
+                "utf16_units": len(self.value.encode("utf-16-le"))//2 if isinstance(self.value, str) else None,
                 "boolean": self.value if isinstance(self.value, bool) else None,
                 "media_type": self.media_type, "application": self.application}
 
