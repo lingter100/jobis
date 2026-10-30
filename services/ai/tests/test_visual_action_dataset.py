@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 
 import pytest
@@ -77,6 +78,18 @@ def test_direct_inference_never_sends_screens_to_an_external_endpoint(endpoint):
 
 def test_direct_inference_uses_explicit_loopback_path():
     assert LocalInference("http://127.0.0.1:8892").endpoint == "http://127.0.0.1:8892/v1/chat/completions"
+
+
+def test_local_bridge_does_not_overwrite_remote_inference_timing(monkeypatch):
+    import modeling.question_navigation.visual_action_pilot as pilot
+
+    times = iter([5., 10.])
+    monkeypatch.setattr(pilot.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(pilot.urllib.request, "urlopen", lambda *a, **k: io.StringIO(
+        '{"_jobis_server_wall_seconds":2.0,"choices":[]}'))
+    response = LocalInference("http://127.0.0.1:8897").infer({})
+    assert response["_jobis_server_wall_seconds"] == 2.
+    assert response["_jobis_client_wall_seconds"] == 5.
 
 
 def test_only_rejections_before_side_effects_can_be_retried():

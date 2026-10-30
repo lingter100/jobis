@@ -218,7 +218,9 @@ class LocalInference:
         start = time.monotonic()
         with urllib.request.urlopen(request, timeout=120) as response:
             value = json.load(response)
-        value["_jobis_server_wall_seconds"] = time.monotonic() - start
+        value["_jobis_client_wall_seconds"] = time.monotonic() - start
+        # 승인한 로컬 중계기가 서버에서 측정한 값이 있으면 왕복 시간으로 덮어쓰지 않는다.
+        value.setdefault("_jobis_server_wall_seconds", value["_jobis_client_wall_seconds"])
         return value
 
 
