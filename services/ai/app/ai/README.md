@@ -1,4 +1,6 @@
-# v3 결과의 CPU 서비스 변환·검증
+# v3/v4 결과의 CPU 서비스 변환·검증
+
+2026-10-30: [ADR-0084](../../../../docs/adr/0084-posting-work-conditions.md)에 따라 `posting-extract.v4`도 받는다. v4는 직무별 `salary/work_hours/severance` Fact와 `insurance/benefits/duties` Fact 목록을 추가한다. 중앙 조회는 기존 JSON을 그대로 읽고 `posting_table`이 확인된 현재 원문 근거만 표에 투영한다. v3는 변경 없이 지원하며 새 값을 추정하지 않는다. `adapt_v3` 함수명은 호환성을 유지하고 v4의 새 필드도 원출력/후처리 대조 및 감사 원본에 보존한다. 추천용 기존 `collection.v1` 필드 투영 범위는 변경하지 않는다.
 
 ## 저장 원문 우선 조회 (153번)
 
@@ -23,7 +25,7 @@ Python 3.11+, 기존 Pydantic만 사용한다. 파일·DB·HTTP·GPU 부작용�
 
 ## 입력과 신뢰 경계
 
-- `record`: 생산자 JSONL 한 행. `id`, `model`, `prompt_version`, `sampling={temperature,max_tokens}`, `status`, `error`, `finish_reason`, `raw` JSON 문자열, 후처리 `label`을 받는다. 소비하지 않는 실행 통계도 원본에 보존한다. `posting-extract.v3`만 받으며 원출력과 후처리를 각각 검증한다.
+- `record`: 생산자 JSONL 한 행. `id`, `model`, `prompt_version`, `sampling={temperature,max_tokens}`, `status`, `error`, `finish_reason`, `raw` JSON 문자열, 후처리 `label`을 받는다. 소비하지 않는 실행 통계도 원본에 보존한다. `posting-extract.v3/v4`를 받으며 원출력과 후처리를 각각 검증한다.
 - `request`: [intake_contract.py](intake_contract.py)의 `IntakeRequest`. `request_id/source_id/posting_ref/position_ref`, `visibility=public`, `snapshot`, `current_snapshot_id/current_content_sha256`, `expected_artifact`, `requested_fields`, `state`, 시간대 있는 `deadline_at` 또는 null. ID는 문자열이고 record의 숫자 ID만 문자열로 대조한다. 현재 상태는 신뢰한 호출자가 저장소에서 읽어 전달해야 한다.
 - `snapshot`: `snapshot_id/content_sha256/normalizer_version/observed_at/scope/completeness`, `documents[{document_id,text,sha256}]`, `links[{link_id,document_id,href,purpose,allowed}]`, `observed_attributes`, `unread_reasons`, `images[{image_id,sha256}]`. scope는 posting/public_application_form뿐이다. 로그인 후 개인 양식 자료는 입력하지 않는다. 링크 허용·개인정보 제외는 호출자 책임이다. URL을 방문하거나 이미지 바이트를 읽지 않는다.
 - `expected_artifact`: `schema_version/prompt_version/model_id`, `code_revision/model_revision`(40자리 Git SHA), `prompt_sha256/schema_sha256/config_sha256`. 후자의 다섯 항목이 미확인이라면 null로 표시하며 정상 후보로 통과하지 않는다.

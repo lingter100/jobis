@@ -9,6 +9,9 @@
 !modeling/**
 !tests/
 !tests/**
+!notebooks/
+!notebooks/posting_extract/
+!notebooks/posting_extract/extract_v*.py
 !evaluation/
 evaluation/*
 !evaluation/collection/

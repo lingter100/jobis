@@ -103,7 +103,7 @@ class Snapshot(Strict):
 
 
 class Artifact(Strict):
-    schema_version: Literal["posting-extract.v3"]
+    schema_version: Literal["posting-extract.v3", "posting-extract.v4"]
     prompt_version: Identifier
     model_id: Identifier
     # 서버의 예전 결과에 없는 값은 추측하지 않고 불완전한 provenance로 보존한다.

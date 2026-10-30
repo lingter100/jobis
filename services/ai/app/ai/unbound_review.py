@@ -55,6 +55,8 @@ def _inspect(sample, artifact):
         raw, label = parse_raw_json(record["raw"]), record.get("label")
         validate_label(raw, raw=True)
         validate_label(label)
+        if raw["schema_version"] != label["schema_version"] or label["schema_version"] != artifact.schema_version:
+            raise InvalidOutput("schema_version.artifact_mismatch")
         if record.get("model") != artifact.model_id or record.get("prompt_version") != artifact.prompt_version:
             issue("ARTIFACT_MISMATCH", "record.model/prompt_version", "error")
         if artifact.config_sha256 is None:

@@ -1,4 +1,4 @@
-"""공고 분석 모델 묶음 결과(posting-extract.v3)를 수집 DB에 넣고 꺼낸다.
+"""공고 분석 모델 묶음 결과(posting-extract.v3/v4)를 수집 DB에 넣고 꺼낸다.
 
     python -m collector.analysis import <labels.jsonl> --manifest <manifest.jsonl> --run 20261026
     python -m collector.analysis status
@@ -22,12 +22,12 @@ CREATE TABLE IF NOT EXISTS posting_analysis (
   model TEXT, prompt_version TEXT, postprocess_version TEXT,
   input_url TEXT,                   -- 분석할 때 본 공고 주소. 지금 공고 주소와 다르면 다른 공고일 수 있다
   input_mode TEXT,                  -- text / image
-  label TEXT,                       -- posting-extract.v3 JSON (status=ok일 때)
+  label TEXT,                       -- posting-extract.v3/v4 JSON (status=ok일 때)
   stats TEXT, error TEXT,
   analyzed_at TEXT, imported_at TEXT NOT NULL
 );
 """
-SCHEMA_VERSION = "posting-extract.v3"
+SCHEMA_VERSIONS = ("posting-extract.v3", "posting-extract.v4")
 
 
 def ensure(con):
@@ -51,7 +51,7 @@ def _pick(records):
     return best
 
 
-def import_file(con, labels, manifest, run, postprocess_version="v3.5", log=print):
+def import_file(con, labels, manifest, run, postprocess_version=None, log=print):
     ensure(con)
     inputs = {int(it["id"]): it for it in _lines(manifest)}
     url_of = {}
@@ -76,10 +76,13 @@ def import_file(con, labels, manifest, run, postprocess_version="v3.5", log=prin
             continue
         label = r.get("label") if r.get("status") == "ok" else None
         status, error = ("ok", None) if label else ("failed", r.get("error") or "no_label")
-        if label and label.get("schema_version") != SCHEMA_VERSION:
+        if label and label.get("schema_version") not in SCHEMA_VERSIONS:
             status, error, label = "failed", f"schema_version:{label.get('schema_version')}", None
+        version = r.get("postprocess_version") or postprocess_version or (
+            "v4.0" if label and label["schema_version"] == "posting-extract.v4" else "v3.5"
+        )
         counts[status] += 1
-        rows.append((pid, run, status, r.get("model"), r.get("prompt_version"), postprocess_version, url, it.get("mode"),
+        rows.append((pid, run, status, r.get("model"), r.get("prompt_version"), version, url, it.get("mode"),
                      json.dumps(label, ensure_ascii=False) if label else None,
                      json.dumps(r.get("stats"), ensure_ascii=False) if r.get("stats") else None,
                      error, r.get("created_at"), stamp))
@@ -135,7 +138,7 @@ def main():
     imp.add_argument("labels", type=Path)
     imp.add_argument("--manifest", type=Path, required=True, help="같은 실행의 manifest_serving.jsonl")
     imp.add_argument("--run", required=True)
-    imp.add_argument("--postprocess-version", default="v3.5")
+    imp.add_argument("--postprocess-version", help="실행 기록에 없는 후처리 버전 지정 (생략 시 스키마별 기본값)")
     sub.add_parser("status", help="실행별 결과 수")
     a = ap.parse_args()
     con = db.connect()

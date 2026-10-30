@@ -42,7 +42,7 @@ def test_maps_six_fields_without_exposing_original_or_mutating_input():
     original = copy.deepcopy((job, analysis))
     result = project(job, analysis)
     assert (job, analysis) == original
-    assert len(result["fields"]) == 14
+    assert len(result["fields"]) == 16
     for key, expected in {"occupation": "개발자", "career": "신입", "employment": "정규직",
                           "location": "서울", "headcount": "2명", "preferred": "Python 가능"}.items():
         item = field(result, key)
