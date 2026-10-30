@@ -8,6 +8,7 @@ import time
 import zipfile
 from pathlib import Path
 
+from modeling.question_navigation.local_form_lab import LAYOUT_PROFILES, validate_layout_profile
 from modeling.question_navigation.local_form_lab import run as collect
 from modeling.question_navigation.public_browser_data import digest, write_json
 from modeling.question_navigation.visual_action_dataset import build
@@ -35,20 +36,21 @@ def training_package(source: Path, destination: Path) -> dict:
 
 def prepare(out: Path, prompt_source: Path, variants: int = 4, layout_seed: int | None = None, *,
             training_only: bool = False, binary_attachments: bool = False,
-            baseline: Path | None = None, exclusions: list[Path] = ()) -> dict:
+            baseline: Path | None = None, exclusions: list[Path] = (), layout_profile: str = "standard") -> dict:
     # 기존 자료·분할을 덮어쓰거나 합성 변형을 새 플랫폼으로 세지 않는다.
     if training_only != (baseline is not None) or exclusions and baseline is None:
         raise ValueError("학습 전용 확대에는 고정 평가 자료를 가진 baseline 필요")
+    validate_layout_profile(layout_profile, training_only, layout_seed)
     out.mkdir(parents=True, exist_ok=False)
     state = {"status": "collecting", "variants": variants, "layout_seed": layout_seed,
              "synthetic_only": True, "independent_real_platforms": 0, "gpu_used": False,
              "production_ready": False, "prompt_source_sha256": digest(prompt_source)}
-    state.update(training_only=training_only, binary_attachments=binary_attachments)
+    state.update(training_only=training_only, binary_attachments=binary_attachments, layout_profile=layout_profile)
     started = time.monotonic()
     try:
         write_json(out / "cycle.json", state)
         source = collect(out / "source", variants, layout_seed, training_only=training_only,
-                         binary_attachments=binary_attachments)
+                         binary_attachments=binary_attachments, layout_profile=layout_profile)
         if source["verified_episodes"] != source["episodes"]:
             raise ValueError("전체 시연 검증 미완료")
         state.update(status="replaying", verified_episodes=source["verified_episodes"])
@@ -80,6 +82,7 @@ def main():
     parser.add_argument("--prompt-source", type=Path, required=True)
     parser.add_argument("--variants", type=int, choices=range(1, 31), default=4)
     parser.add_argument("--layout-seed", type=int)
+    parser.add_argument("--layout-profile", choices=LAYOUT_PROFILES, default="standard")
     parser.add_argument("--training-only", action="store_true")
     parser.add_argument("--binary-attachments", action="store_true")
     parser.add_argument("--baseline", type=Path, help="dev/test를 그대로 유지할 기존 모델 자료")
@@ -87,7 +90,8 @@ def main():
     args = parser.parse_args()
     print(json.dumps(prepare(args.out, args.prompt_source, args.variants, args.layout_seed,
                             training_only=args.training_only, binary_attachments=args.binary_attachments,
-                            baseline=args.baseline, exclusions=args.exclude), ensure_ascii=False))
+                            baseline=args.baseline, exclusions=args.exclude,
+                            layout_profile=args.layout_profile), ensure_ascii=False))
 
 
 if __name__ == "__main__":

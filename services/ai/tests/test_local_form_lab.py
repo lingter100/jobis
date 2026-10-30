@@ -9,6 +9,8 @@ from modeling.question_navigation.local_form_lab import (
     compare_saved,
     normalized_state,
     presentation_css,
+    run,
+    training_presentation_css,
     write_synthetic_files,
 )
 
@@ -63,3 +65,22 @@ def test_binary_attachments_are_readable_files_and_exactly_verified(tmp_path):
 def test_attachment_paths_cannot_escape_source(tmp_path):
     with pytest.raises(ValueError, match="경로 이탈"):
         attachment_paths(tmp_path, {"provided_files": ["photo"], "file_names": {"photo": "../private.jpg"}})
+
+
+@pytest.mark.parametrize("profile", ["columns", "long-form"])
+def test_new_layouts_cannot_modify_evaluation_or_run_without_seed(tmp_path, profile):
+    with pytest.raises(ValueError, match="train 전용"):
+        run(tmp_path / "evaluation", 1, 2740, layout_profile=profile)
+    with pytest.raises(ValueError, match="layout seed"):
+        run(tmp_path / "no-seed", 1, training_only=True, layout_profile=profile)
+    assert not (tmp_path / "evaluation").exists() and not (tmp_path / "no-seed").exists()
+
+
+def test_standard_presentation_remains_identical_for_original_evaluation():
+    for case in cases(4):
+        assert training_presentation_css(case["id"], 2714, "standard") == presentation_css(case["id"], 2714)
+    for profile in ("columns", "long-form"):
+        css = training_presentation_css("contact-000", 2740, profile)
+        assert css == training_presentation_css("contact-000", 2740, profile)
+        assert css != presentation_css("contact-000", 2740)
+        assert "url(" not in css and "http" not in css

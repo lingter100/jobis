@@ -212,13 +212,54 @@ def presentation_css(identifier: str, seed: int) -> str:
             f".row{{margin-left:{rng.randrange(0, 38)}px}}")
 
 
+LAYOUT_PROFILES = ("standard", "columns", "long-form")
+
+
+def validate_layout_profile(profile: str, training_only: bool, seed: int | None):
+    if profile not in LAYOUT_PROFILES:
+        raise ValueError("지원하지 않는 수집 배치")
+    if profile != "standard" and (not training_only or seed is None):
+        raise ValueError("추가 배치는 train 전용과 고정 layout seed 필요")
+
+
+def training_presentation_css(identifier: str, seed: int, profile: str) -> str:
+    base = presentation_css(identifier, seed)
+    rng = random.Random(f"{profile}:{seed}:{identifier}")
+    if profile == "standard":
+        return base
+    if profile == "columns":
+        photo_column = 1 + rng.randrange(2)
+        document_column = 3 - photo_column
+        return base + (
+            "body{max-width:1060px;margin:24px auto}form{padding:28px}"
+            ".layout1 label{padding-left:0}form .grid{display:grid;grid-template-columns:1fr 1fr;gap:32px}"
+            "input,textarea,select{width:88%;box-sizing:border-box}"
+            "#attachments{display:grid;grid-template-columns:1fr 1fr;column-gap:32px;padding:22px}"
+            f"#attachments label:first-of-type{{grid-area:1/{photo_column}}}"
+            f"#attachments label:last-of-type{{grid-area:1/{document_column}}}"
+            f"#photo-status{{grid-area:2/{photo_column}}}#document-status{{grid-area:2/{document_column}}}"
+            "#attachments output{font-size:12px;overflow-wrap:anywhere}"
+        )
+    if profile == "long-form":
+        inset = rng.randrange(80, 180)
+        return base + (
+            "form .grid{display:block}.layout1 label{padding-left:0}"
+            "form label{margin:35px 0}#fields textarea{min-height:100px}"
+            f"#attachments{{padding:25px 20px 35px {inset}px}}"
+            "#attachments label{margin:55px 0}#attachments output{overflow-wrap:anywhere}"
+            ".row{padding:28px;margin-bottom:32px}#essay{min-height:110px}"
+        )
+    raise ValueError("지원하지 않는 수집 배치")
+
+
 def run(out: Path, variants: int, layout_seed: int | None = None, *, training_only: bool = False,
-        binary_attachments: bool = False) -> dict:
+        binary_attachments: bool = False, layout_profile: str = "standard") -> dict:
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 
     if not 1 <= variants <= 30:
         raise ValueError("첫 수집은 템플릿별 1~30개 변형만 허용")
+    validate_layout_profile(layout_profile, training_only, layout_seed)
     out.mkdir(parents=True, exist_ok=False)
     definitions = [case for case in cases(variants) if not training_only or case["split"] == "train"]
     names = write_synthetic_files(out, binary_attachments)
@@ -228,8 +269,9 @@ def run(out: Path, variants: int, layout_seed: int | None = None, *, training_on
             case["config"]["fileAccept"] = {"photo": "image/jpeg", "document": "application/pdf"}
     if layout_seed is not None:
         for case in definitions:
-            case["presentation_css"] = presentation_css(case["id"], layout_seed)
+            case["presentation_css"] = training_presentation_css(case["id"], layout_seed, layout_profile)
             case["layout_seed"] = layout_seed
+            case["layout_profile"] = layout_profile
     write_json(out / "split-manifest.json", {x[0]: x[1] for x in TEMPLATES})
     write_json(out / "cases.json", definitions)
     server = server_for(definitions, out)
@@ -397,7 +439,7 @@ def run(out: Path, variants: int, layout_seed: int | None = None, *, training_on
               "template_configurations": len({case["family"] for case in definitions}), "independent_real_sites": 0,
               "action_counts": dict(counts), "verified_actions": sum(counts.values()),
               "elapsed_seconds": round(time.monotonic() - started, 2), "model_runs": 0,
-              "layout_seed": layout_seed,
+              "layout_seed": layout_seed, "layout_profile": layout_profile,
               "training_only": training_only, "binary_attachments": binary_attachments,
               "synthetic_only": True, "results": results}
     write_json(out / "report.json", report)
@@ -409,11 +451,12 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--variants", type=int, default=4)
     parser.add_argument("--layout-seed", type=int, help="위치·폭·여백의 재현 가능한 합성 변형")
+    parser.add_argument("--layout-profile", choices=LAYOUT_PROFILES, default="standard")
     parser.add_argument("--training-only", action="store_true", help="고정 dev/test를 보존하고 train 양식만 수집")
     parser.add_argument("--binary-attachments", action="store_true", help="실제 개인정보 없는 JPEG/PDF 합성 파일 첨부")
     args = parser.parse_args()
     result = run(args.out, args.variants, args.layout_seed, training_only=args.training_only,
-                 binary_attachments=args.binary_attachments)
+                 binary_attachments=args.binary_attachments, layout_profile=args.layout_profile)
     print(json.dumps({k: v for k, v in result.items() if k != "results"}, ensure_ascii=False))
 
 
