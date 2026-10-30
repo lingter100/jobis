@@ -17,6 +17,8 @@ FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen
 COPY modeling ./modeling
 COPY tests ./tests
+# GPU 의존성을 불러오지 않는 출력 계약·후처리만 시험 이미지에 포함한다.
+COPY notebooks/posting_extract/extract_v*.py ./notebooks/posting_extract/
 # 서비스 수용 회귀가 실제 저장소 정책을 대조한다. 보고서·원문은 포함하지 않는다.
 COPY evaluation/collection/policy.json ./evaluation/collection/policy.json
 RUN pytest -q

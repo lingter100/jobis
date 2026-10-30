@@ -15,6 +15,8 @@ DIRECT_FIELDS = {
     "employment": "employment_type",
     "location": "location",
 }
+WORK_FIELDS = {"salary": "salary", "workHours": "work_hours", "severance": "severance"}
+LIST_FIELDS = {"insurance": "insurance", "benefits": "benefits", "duties": "duties"}
 EDUCATION = re.compile(
     r"^(?:학력\s*[:：]?\s*무관|(?:학력\s*[:：]\s*)?(?:학력\s*무관|"
     r"대학교?\s*졸업|[234]년제\s*졸|초대졸|대졸|고졸|전문대졸|학사|석사|박사)"
@@ -109,6 +111,15 @@ def _combined(states):
     return "unknown"
 
 
+def _work_state(fact, valid, evidence):
+    state = _state(fact, valid)
+    if state == "known" and not any(
+        normalize(fact["value"]) in normalize(evidence[ref]["quote"]) for ref in fact["evidence_ids"]
+    ):
+        return "unknown"
+    return state
+
+
 def _positions(jobs, valid):
     names = [job["name"]["value"] if _state(job["name"], valid) == "known" else f"직무 {i + 1}"
              for i, job in enumerate(jobs)]
@@ -174,6 +185,20 @@ def project(job, analysis):
                 _add(fields["preferred"], fact["value"], position,
                      f"analysis.label.jobs[{index}].preferred[{item_index}]", block_id)
         states["preferred"] = _combined(preferred_states)
+        if label["schema_version"] == "posting-extract.v4":
+            for key, source in (WORK_FIELDS | LIST_FIELDS).items():
+                facts = job_result[source] if key in LIST_FIELDS else [job_result[source]]
+                work_states = []
+                for item_index, fact in enumerate(facts):
+                    state = _work_state(fact, valid, evidence)
+                    work_states.append(state)
+                    if state == "known":
+                        block_id += 1
+                        path = f"analysis.label.jobs[{index}].{source}"
+                        if key in LIST_FIELDS:
+                            path += f"[{item_index}]"
+                        _add(fields[key], fact["value"], position, path, block_id)
+                states[key] = _combined(work_states)
         for item_index, fact in enumerate(job_result["requirements"]):
             if _state(fact, valid) != "known" or re.search(r"우대|우선", fact["value"]):
                 continue

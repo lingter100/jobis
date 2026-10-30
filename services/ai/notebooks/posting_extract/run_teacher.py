@@ -103,13 +103,15 @@ def main():
             t0 = time.time()
             outs = llm.chat([build_messages(it, tile_root) for it in batch], params, use_tqdm=False)
             sec = (time.time() - t0) / len(batch)
-            for it, out, o, k in ((it, out, o, k) for it, out in zip(batch, outs) for k, o in enumerate(out.outputs)):
+            for it, output, o, k in ((it, out, o, k) for it, out in zip(batch, outs) for k, o in enumerate(out.outputs)):
                 rec = {"id": it["id"], "split": it.get("split"), "model": a.model, "prompt_version": PROMPT_VERSION,
                        "sampling": sampling, "finish_reason": o.finish_reason, "raw": o.text,
-                       "prompt_tokens": len(out.prompt_token_ids or []), "output_tokens": len(o.token_ids),
+                       "prompt_tokens": len(output.prompt_token_ids or []), "output_tokens": len(o.token_ids),
                        "sec_per_item": round(sec, 2), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
                 if a.quantization:
                     rec["quantization"] = a.quantization
+                if getattr(ext, "POSTPROCESS_VERSION", None):
+                    rec["postprocess_version"] = ext.POSTPROCESS_VERSION
                 if a.n > 1:
                     rec["sample"] = k
                 try:
