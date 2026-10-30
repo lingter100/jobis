@@ -32,6 +32,8 @@ def _fetch(con, rid):
         for x in d if isinstance(d, list) else [d]:
             if isinstance(x, dict) and x.get("@type") == "JobPosting":
                 org = (x.get("hiringOrganization") or {}).get("name")
+                from ..posting_metadata import demoday_fields
+                x = demoday_fields(r.text, org)
                 return db.upsert(con, "demoday", rid, x.get("title"), org, f"{BASE}/recruits/{rid}",
                                  posted=(x.get("datePosted") or "")[:10], due=x.get("validThrough"), raw=x)
     return None

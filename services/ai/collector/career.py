@@ -42,7 +42,7 @@ def of_posting(source, raw, title):
         d = {}
     s = source.split(":")[0]
     found = None
-    if s in ("alio_api", "alio_gap") and d.get("recrutSeNm"):
+    if s in ("alio_api", "alio_gap", "alio_web") and d.get("recrutSeNm"):
         found = _from_text(d["recrutSeNm"])
     elif s == "recruiter" and d.get("careerType") in RECRUITER:
         found = set(RECRUITER[d["careerType"]])

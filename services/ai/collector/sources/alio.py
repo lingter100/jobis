@@ -98,7 +98,8 @@ def run_web(con, days=60, max_pages=30):
             title = re.sub(r"\s+", " ", title).strip()
             new += db.upsert(con, "alio_web", idx, title, org.strip(),
                              f"https://job.alio.go.kr/recruitview.do?idx={idx}",
-                             posted=reg.strip(), due="20" + due.replace(".", "") if len(due) == 8 else due)
+                             posted=reg.strip(), due="20" + due.replace(".", "") if len(due) == 8 else due,
+                             raw={"hireTypeNmLst": re.sub(r"<[^>]+>", " ", typ).strip()})
         fetched += len(rows)
         if len(rows) < 50:
             break

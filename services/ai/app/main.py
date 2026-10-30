@@ -28,7 +28,7 @@ from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from app.posting_format import FormatService
 from app.posting_format import router as posting_format_router
-from collector import details
+from collector import application_resolver, company_logos, details
 from collector.config import DB_PATH
 
 FORMAT_ENABLED = os.environ.get("POSTING_FORMAT_ENABLED") == "1"
@@ -41,14 +41,20 @@ async def _lifespan(_app):
         pass
     _list_cache.clear()
     _refreshing.clear()
-    global _content_worker
+    global _content_worker, _logo_worker, _application_worker
     _content_worker = RefreshWorker()
     _app.state.posting_formats = FormatService(DB_PATH) if FORMAT_ENABLED else None
     _warm()
     form_worker = configured_worker()
+    _logo_worker = company_logos.LogoWorker()
+    _application_worker = application_resolver.ResolverWorker(connect=_connect)
     try:
         yield
     finally:
+        _application_worker.close()
+        _application_worker = None
+        _logo_worker.close()
+        _logo_worker = None
         if form_worker:
             form_worker.close()
         _content_worker.close()
@@ -60,6 +66,8 @@ app.include_router(companies_router)
 app.include_router(session_form_router)
 app.include_router(posting_format_router)
 _content_worker = None
+_logo_worker = None
+_application_worker = None
 
 # 웹은 정적 export라 브라우저에서 바로 이 API를 부른다
 origins = [o.strip() for o in os.environ.get("AI_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
@@ -108,7 +116,23 @@ def _signature(con):
         signature += con.execute("SELECT COUNT(*), MAX(group_id) FROM posting_groups").fetchone()
     # 문항이 새로 생기면 목록의 questionCount도 바뀌어야 한다
     signature += con.execute("SELECT COUNT(*), SUM(length(questions)) FROM posting_questions").fetchone()
+    manifest = company_logos.cache_dir(con) / "index.json"
+    signature += (manifest.stat().st_mtime_ns if manifest.exists() else 0,)
+    link_revision = application_resolver.revision(con)
+    signature += (link_revision.stat().st_mtime_ns if link_revision.exists() else 0,)
     return signature
+
+
+@app.get("/api/v1/company-logos/{filename}")
+def company_logo(filename: str):
+    import re
+    if not re.fullmatch(r"[0-9a-f]{64}\.(?:png|svg)", filename):
+        raise HTTPException(404, detail="기업 로고가 없습니다.")
+    path = DB_PATH.parent / "company_logos" / filename
+    if not path.is_file():
+        raise HTTPException(404, detail="기업 로고가 없습니다.")
+    mime = "image/svg+xml" if filename.endswith(".svg") else "image/png"
+    return FileResponse(path, media_type=mime, headers={"Cache-Control": "public, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "X-Content-Type-Options": "nosniff"})
 
 
 def _build(con, since, until):
@@ -187,6 +211,29 @@ def _cache_entry(con, since=None, until=None):
     entry = _build(con, since, until)  # 처음 한 번만 기다린다 (서버 시작 때 미리 계산해 둔다)
     _store(key, entry)
     return entry
+
+
+@app.get("/api/v1/job-posting-metadata")
+def job_posting_metadata(ids: Annotated[str, Query(max_length=3600)]):
+    keys = list(dict.fromkeys(ids.split(",")))
+    if len(keys) > 24:
+        raise HTTPException(400, detail="한 번에 24개 공고까지 조회할 수 있습니다.")
+    with closing(_connect()) as con:
+        entry = _cache_entry(con)
+        values = {item["id"]: item for item in entry["items"]}
+        items = []
+        for key in keys:
+            if key not in values:
+                continue
+            posting = values[key]
+            patch = {k: posting[k] for k in ("id", "employmentTypes", "logoUrl", "applyUrl") if k in posting}
+            patch["positions"] = [{k: p[k] for k in ("id", "employmentTypes", "employmentType", "applyUrl", "applicationClosed", "applicationLinkStatus") if k in p} for p in posting["positions"]]
+            items.append(patch)
+    if _application_worker is not None:
+        _application_worker.request([p["rowId"] for key in keys if key in values for p in values[key]["positions"] if p.get("rowId")])
+    if _logo_worker is not None:
+        _logo_worker.request([values[key]["companyName"] for key in keys if key in values and not values[key].get("logoUrl")])
+    return {"items": items, "pending": any(not p.get("logoUrl") or not p.get("employmentTypes") for p in items)}
 
 
 @app.get("/api/v1/job-postings")
