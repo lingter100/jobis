@@ -4,7 +4,7 @@ import { Container } from "@/components/common/Container";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 import { type NavLink, FOOTER_LINKS } from "@/constants/navigation";
 
-/** PC·모바일에서 공통으로 필요한 네 항목만 표시한다. */
+/** PC·모바일에서 공통으로 구현된 고객지원 링크만 표시한다. */
 export function SiteFooter() {
   return (
     <footer className="border-t border-border bg-ivory">

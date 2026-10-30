@@ -3,10 +3,9 @@ import {
   Building2,
   CalendarDays,
   FileText,
-  FolderOpen,
+  BookOpen,
   Newspaper,
   Smile,
-  Trophy,
   type LucideIcon,
 } from "lucide-react";
 
@@ -24,19 +23,18 @@ type QuickMenuItem = {
 
 const QUICK_MENU_ITEMS: QuickMenuItem[] = [
   { label: "채용달력", href: ROUTES.calendar, icon: CalendarDays, mobile: true },
-  { label: "채용공고", href: ROUTES.jobs, icon: Newspaper, mobile: true },
-  { label: "채용큐레이션", href: ROUTES.comingSoon, icon: FolderOpen },
-  { label: "대외활동·공모전", href: ROUTES.comingSoon, icon: Trophy, badge: "N" },
-  { label: "기업정보", href: ROUTES.comingSoon, icon: Building2, mobile: true },
-  { label: "자기소개서", href: ROUTES.coverLetterNew, icon: FileText },
-  { label: "커뮤니티", href: ROUTES.comingSoon, icon: Smile, mobile: true },
+  { label: "채용공고 목록", href: ROUTES.jobs, icon: Newspaper, mobile: true },
+  { label: "기업정보", href: ROUTES.companies, icon: Building2, mobile: true },
+  { label: "내 경험", href: ROUTES.experiences, icon: BookOpen, mobile: true },
+  { label: "자기소개서", href: ROUTES.coverLetters, icon: FileText, mobile: true },
+  { label: "커뮤니티", href: ROUTES.community, icon: Smile, mobile: true },
 ];
 
-/** 아이콘 바로가기. PC는 7개, 모바일은 4개를 보여준다. */
+/** 아이콘 바로가기. PC·모바일에서 구현된 여섯 화면을 보여준다. */
 export function QuickMenu() {
   return (
     <nav aria-label="바로가기 메뉴">
-      <ul className="grid grid-cols-4 gap-y-4 md:flex md:justify-center md:gap-0">
+      <ul className="grid grid-cols-3 gap-y-5 md:flex md:justify-center md:gap-0">
         {QUICK_MENU_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
