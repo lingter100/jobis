@@ -8,9 +8,10 @@ import { osCrypto } from "../src/os-crypto.ts";
 import { registerAutomationIpc } from "./automation-ipc.mjs";
 import { WEB_ORIGIN } from "./settings.mjs";
 
-export async function startAutomationHost(window, webSession) {
+export async function startAutomationHost(window, webSession, ensureSession) {
   let agent = null, failure = null;
   const activeOwner = async () => {
+    await ensureSession();
     const response = await webSession.fetch(WEB_ORIGIN + "/api/v1/auth/me", {
       bypassCustomProtocolHandlers: true, redirect: "error", credentials: "include",
       signal: AbortSignal.timeout(8000), cache: "no-store",

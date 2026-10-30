@@ -5,6 +5,7 @@ import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
 import { PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
 import { isReleasePath } from "./release-path.mjs";
 import { startAutomationHost } from "./automation-host.mjs";
+import { createSessionBootstrap } from "./session-bootstrap.mjs";
 
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
@@ -41,6 +42,7 @@ if (!app.requestSingleInstanceLock()) {
       const webSession = session.fromPartition(
         smoke ? "web-preview-smoke" : "persist:web-preview",
       );
+      const ensureSession = createSessionBootstrap(webSession, WEB_ORIGIN);
       webSession.setPermissionRequestHandler(
         (_contents, _permission, callback) => callback(false),
       );
@@ -54,6 +56,7 @@ if (!app.requestSingleInstanceLock()) {
           isApiPath(url.pathname) ||
           isReleasePath(url.pathname)
         ) {
+          if (url.origin === WEB_ORIGIN && isApiPath(url.pathname)) await ensureSession();
           return webSession.fetch(request, {
             bypassCustomProtocolHandlers: true,
           });
@@ -143,7 +146,7 @@ if (!app.requestSingleInstanceLock()) {
           },
         ]),
       );
-      if (!smoke) automation = await startAutomationHost(window, webSession);
+      if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession);
       await window.loadURL(WEB_ORIGIN + "/");
     })
     .catch((error) => {
