@@ -115,14 +115,14 @@ if(!result.ok)throw Error('save failed');document.querySelector('#status').textC
 })();</script>'''
 
 
-def build(out):
+def build(out, cases=None):
     from playwright.sync_api import sync_playwright
 
     out.mkdir(parents=True, exist_ok=False)
     assets = out / "assets"
     assets.mkdir()
     write_synthetic_files(assets, True)
-    cases = definitions()
+    cases = definitions() if cases is None else cases
     server = server_for(cases, out, renderer=render)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     site = f"http://127.0.0.1:{server.server_port}"
