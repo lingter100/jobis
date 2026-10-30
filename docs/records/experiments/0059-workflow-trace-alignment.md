@@ -1,9 +1,9 @@
-# EXP-0052: 지원 단계와 실제 Trace 호출 연결
+# EXP-0059: 지원 단계와 실제 Trace 호출 연결
 
 - **상태:** 완료 (호출 연결 인덱스)
 - **날짜:** 2026-10-28
 - **영역:** ai
-- **관련:** S15P31B103-214, ADR-0078·0075, EXP-0051
+- **관련:** S15P31B103-214, ADR-0078·0075, EXP-0058
 
 ## 1. 목적·질문
 
@@ -15,7 +15,7 @@ Trace의 wallTime/monotonicTime 기준과 기록된 단계 시작·종료 시각
 
 ## 3. 방법
 
-- 기준선: WINS156개·HRDMS39개 의미 단계, 실패5개. Trace ZIP8개 무결성은 EXP-0051에서 확인했다. 단계별 호출 연결은 아직 검증하지 않았다.
+- 기준선: WINS156개·HRDMS39개 의미 단계, 실패5개. Trace ZIP8개 무결성은 EXP-0058에서 확인했다. 단계별 호출 연결은 아직 검증하지 않았다.
 - 변경 변수: 원본 단계와 Trace 호출을 연결하는 CPU 인덱스 도구.
 - 고정 조건: 원본을 수정하지 않음, 입력·쿠키·선택값을 출력하지 않음, 인증/동의는 학습 행동에서 제외.
 - 지표: 연결된 단일/복합 단계, 호출 없는 단계, 실패/경계/시간 모호 단계. 연결 수는 SFT 정답 수가 아니다.
@@ -23,11 +23,11 @@ Trace의 wallTime/monotonicTime 기준과 기록된 단계 시작·종료 시각
 
 ## 4. 환경
 
-사용자 Windows PC, Python CPU, Playwright Trace v10, EXP-0051의 비공개 WINS·HRDMS 원본. 모델 호출·GPU 학습·외부 지원서 변경 없음.
+사용자 Windows PC, Python CPU, Playwright Trace v10, EXP-0058의 비공개 WINS·HRDMS 원본. 모델 호출·GPU 학습·외부 지원서 변경 없음.
 
 ## 5. 실행 절차
 
-실행 위치는 `services/ai`, 원본은 EXP-0051의 비공개 폴더다. 출력은 Git 밖 새 디렉터리에만 생성한다.
+실행 위치는 `services/ai`, 원본은 EXP-0058의 비공개 폴더다. 출력은 Git 밖 새 디렉터리에만 생성한다.
 
 ```powershell
 python -m modeling.question_navigation.workflow_trace_index --workflow <private>/wins-workflow.json --trace <private>/wins-chunk01.zip <private>/wins-chunk02.zip --out <private>/trace-index-v1/wins
@@ -54,7 +54,7 @@ python -m pytest tests/test_workflow_trace_index.py tests/test_outcome_dataset.p
 - 시간 경계25개는 관찰된 호출 시작이 단계 시작보다 0.004~0.502ms 앞섰다. 정수 밀리초 wallTime/ISO와 소수 monotonicTime의 정밀도 차이가 가능한 설명이지만 전체 시계 동기화를 증명하지 못한다. 허용 오차를 늘려 자동 통과시키지 않았다.
 - 최초 시험은 로컬 임시 디렉터리 생성 권한 오류로19개 setup 실패. 권한이 있는 실행 환경에서 재시도했고, 존재하지 않는 테스트 파일명1개를 제거한 뒤 관련86개 통과(0.72초). 신규 테스트19개를 포함하며 Ruff도 통과했다. 원본 실행 결과는 검증 도구의 처리 결과이며 모델 정확도가 아니다.
 - 재사용한 압축 안전 검사 회귀 테스트 `tests/test_question_trace.py`도4개 통과(0.12초)했다.
-- 이번 인덱스에서 생성한 학습 정답은0개다. EXP-0051의131개 예제·24개 확인 기록은 그대로다.
+- 이번 인덱스에서 생성한 학습 정답은0개다. EXP-0058의131개 예제·24개 확인 기록은 그대로다.
 
 ## 7. 해석
 

@@ -22,7 +22,8 @@
 | [TS-0012](troubleshooting/0012-electron-async-decryption-result.md) | Electron 비동기 복호화 반환형과 세션 재시작 실패 | desktop | 해결 |
 | [TS-0013](troubleshooting/0013-pc-mysql-datetime.md) | MySQL DATETIME 형식 차이로 PC 요청 실패 | api | 해결 |
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
-| [TS-0022](troubleshooting/0022-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
+| [TS-0024](troubleshooting/0024-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
+| [TS-0025](troubleshooting/0025-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
 
 ## 실험
 
@@ -74,10 +75,12 @@
 | [EXP-0044](experiments/0044-question-navigation-baseline.md) | 다중 채용 사이트 문항 수집 기준선 비교 | ai | 완료 (기준선 실험) |
 | [EXP-0045](experiments/0045-trace-demonstration-export.md) | Trace 시연 자료의 검증과 실제 임시저장 | ai | 계획 |
 | [EXP-0046](experiments/0046-recommendation-preferences.md) | 맞춤 추천 선호 조건 가산 | ai | 완료 |
-| [EXP-0051](experiments/0051-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
-| [EXP-0052](experiments/0052-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
 | [EXP-0053](experiments/0053-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
 | [EXP-0054](experiments/0054-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 완료 |
 | [EXP-0055](experiments/0055-outcome-pilot-preparation.md) | GPU 대기 중 자료 확대와 고정 분할 평가 준비 | ai | 완료 (수집 배치·4B/8B 부분 과제 파일럿) |
 | [EXP-0056](experiments/0056-public-browser-data.md) | 공개 조작 자료와 로컬 폼 수집 검증 | ai | 완료 |
-| [EXP-0057](experiments/0057-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
+| [EXP-0058](experiments/0058-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
+| [EXP-0059](experiments/0059-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
+| [EXP-0060](experiments/0060-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
+| [EXP-0061](experiments/0061-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
+| [EXP-0062](experiments/0062-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
