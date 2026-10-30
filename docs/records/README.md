@@ -60,6 +60,7 @@
 | [TS-0044](troubleshooting/0044-posting-list-reconnect.md) | 목록 갱신의 공고별 DB 재연결 지연 | ai | 해결 (로컬) |
 | [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
 | [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
+| [TS-0051](troubleshooting/0051-integrated-app-auth-smoke.md) | 웹 포함 앱의 실제 인증 검증 안정화 | desktop | 해결 (패키지 검증) |
 
 ## 실험
 
@@ -157,3 +158,4 @@
 | [EXP-0074](experiments/0074-posting-list-connection-reuse.md) | 공고 목록 갱신 DB 연결 재사용 검증 | ai | 완료 (로컬) |
 | [EXP-0075](experiments/0075-desktop-preview-compression-memory.md) | 데스크톱 프리뷰 압축 메모리 완화 비교 | infra | 진행 중 |
 | [EXP-0078](experiments/0078-posting-work-conditions.md) | 팀 모델 근무조건 여섯 항목 확장 검증 | ai | CPU 완료·GPU 생략 |
+| [EXP-0093](experiments/0093-integrated-desktop-automation.md) | 웹 포함 앱 연결과 파일 용도 오입력 방어 검증 | desktop | CPU·패키지 검증 완료 |
