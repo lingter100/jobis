@@ -40,11 +40,11 @@ if [[ ! -d "$result" ]]; then
   container=
   ln -s /opt/jobis-package/node_modules "$stage/apps/desktop/node_modules"
   builder_container="jobis-desktop-${revision:0:12}-$$"
-  # 4 GiB에서는 7za 최고 압축 단계가 cgroup OOM으로 종료됐다 (TS-0046).
-  docker run --rm --name "$builder_container" --cpus=2 --memory=6g --pids-limit=512 \
+  docker run --rm --name "$builder_container" --cpus=2 --memory=4g --pids-limit=512 \
     --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt no-new-privileges:true \
     --mount "type=bind,src=$stage,dst=/work" --mount "type=bind,src=$state/cache,dst=/cache" \
     --env XDG_CACHE_HOME=/cache --env ELECTRON_BUILDER_CACHE=/cache/builder \
+    --env ELECTRON_BUILDER_COMPRESSION_LEVEL=5 \
     --env WINEPREFIX=/cache/wine --env "JOBIS_DESKTOP_VERSION=$version" \
     --env "JOBIS_DESKTOP_SOURCE_REVISION=$revision" --env JOBIS_DESKTOP_STATIC_DIR=/work/web \
     jobis/desktop-builder:preview bash -c \

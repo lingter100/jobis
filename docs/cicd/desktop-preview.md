@@ -6,6 +6,8 @@
 
 develop에 MR이 병합되면 기존 Jenkins가 해당 소스를 검사하고 웹 이미지를 만든다. 이어서 `Build desktop preview`가 새 Windows x64 exe를 준비한다. 기존 백업·개발 배포가 성공하면 `Publish desktop preview`가 같은 SHA의 웹 배포를 확인하고 최신 다운로드를 바꾼다. master에서는 두 데스크톱 단계를 실행하지 않는다.
 
+프리뷰 builder는 CPU 2·메모리 4GiB 제한을 유지하고 NSIS 7-Zip 압축 수준을 5로 고정한다. 회사 이미지처럼 이미 압축된 정적 파일이 늘어도 최고 압축의 메모리 급증이 개발 배포를 막지 않게 하며, 공용 캐시 삭제나 다른 서비스의 빌드 설정 변경으로 우회하지 않는다. 실제 전후 결과는 [EXP-0075](../records/experiments/0075-desktop-preview-compression-memory.md)를 따른다.
+
 개발 PC가 켜져 있을 필요는 없다. 기존 Linux agent가 digest로 고정한 Wine 빌드 이미지를 사용하며, 앱 안의 웹 화면은 같은 SHA의 dev 웹 이미지에서 추출한다. 빌드 컨테이너에는 소스 일부·공개 정적 화면·도구 캐시만 전달한다. DB/서버 인증 정보는 전달하지 않는다. 추가 프레임워크나 별도 CI 서비스는 사용하지 않는다.
 
 ## 버전과 재실행
