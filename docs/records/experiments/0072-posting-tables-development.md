@@ -1,6 +1,6 @@
 # EXP-0072: 중앙 팀 분석 공고 표의 개발 배포 검증
 
-- **상태:** 진행 중
+- **상태:** 완료
 - **날짜:** 2026-10-30
 - **영역:** ai, web, infra
 - **관련:** ADR-0077
@@ -23,7 +23,11 @@
 
 ## 5. 실행 절차
 
-측정·배포 후 실제 결과로 보완한다.
+1. 변경 전 `baseline.py`로 공개 release·health와 컨테이너 ID/이미지, 기존 중앙 분석 조회 상태를 저장했다. 기준 파일은 덮어쓰지 않았다.
+2. `services/ai`에서 `python -X utf8 -m pytest -q`, 변경 파일 Ruff, `apps/web`에서 ESLint·Prettier와 개발 HTTPS origin의 정적 빌드를 실행했다. Linux 임시 경로에서는 `infra/deploy/test-deploy.sh`를 모의 명령으로 검증했다.
+3. 영역별 커밋을 MR !140으로 develop에 병합했다. 병합 revision `06a428ad239c71a442e0dfec642ca3df960eff03`, Jenkins develop #104의 종료와 동일 revision을 확인했다.
+4. `python -X utf8 .codex-build/develop-posting-tables/verify-deployed.py 06a428ad239c71a442e0dfec642ca3df960eff03`으로 실제 HTTPS API와 Edge 화면을 확인했다. 요청 가로채기나 API 모의 응답은 사용하지 않았다.
+5. 원본 증거는 Git 제외 `deployed-06a428ad.json`, `jenkins-104.log`, `develop-html-1440.png`, `develop-html-390.png`, `develop-structured.png`, `develop-image.png`에 보관했다. 실행 스크립트와 초기 기준 파일도 같은 로컬 증거 폴더에 있다.
 
 ## 6. 사전 검증 결과
 
@@ -34,16 +38,21 @@
 - Git Bash에서 모의 배포 검사는 flock 부재로 실패. 같은 최종 스크립트의 임시 Linux 모의 검사에서는 exit 0. 실제 Docker/DB/배포를 실행하는 검사가 아니며 별도 임시 경로와 모의 명령을 사용했다.
 - 자체 리뷰로 이미지 호스트의 loopback·비정상 URL·브라우저 정규화 우회를 거절하고 회귀를 추가했다. 원본 내용과 중앙 분석 결과의 의미 정확성을 완전 검증했다고 표시하지 않는다.
 
-## 7. 해석과 배포 계획
+## 7. 실제 개발 배포 결과와 해석
 
-기능과 배포 경로의 사전 검증은 통과했다. 중앙 분석 소비는 그대로 유지되며 스키마 변경·추론 작업자가 없다. MR139와 공유하는 PostingContent/types/main의 변경은 최소 추가로 제한하고 로고·원문 갱신 구현을 가져오거나 덮지 않았다. 기능/API/프록시/개발 플래그가 함께 있어야 하므로 하나의 MR로 반영한다.
+- MR !140 병합과 Jenkins develop #104 **SUCCESS** 확인. 소요 시간 623,933ms, 서버 AI 검사 **882 passed, 9 skipped**. 로컬과 서버의 실행 플랫폼에 따른 skip 차이를 구분했다. 검사·이미지 빌드·데스크톱 preview 빌드·개발 백업/배포·preview 게시가 완료됐다.
+- 공개 개발 release와 웹/API/AI 이미지 revision이 모두 위 병합 revision과 일치했다. 웹/API/AI health는 모두 200, 세 컨테이너 모두 healthy. 개발 AI의 `POSTING_FORMAT_ENABLED=1`, 로컬 snapshot 모드는 미설정이었다.
+- 실제 중앙 분석이 완료된 HTML 표본 1건은 기존 8B G1-500 저장 결과에서 12개 표 값을 제공했다. `analysisSource=central_mysql`, 추가 모델 호출 0, `inputSnapshotVerified=false`, `publicationAllowed=false`를 확인했다.
+- 실제 1440/390px 화면 모두 **표 2개·본문 0·가로 넘침 없음**. 분석 완료 구조화 표본도 표 2개·본문 0. 이미지 전용 표본은 표 0개와 실제 로드된 원본 이미지 1개(920×3557)를 표시했다.
+- 구조화 미분석 표본은 `pending`을 유지하며 확인된 원문 필드만 `structured_source`로 제공했다. HTML 미분석 표본도 대기이며 표를 만들어 성공으로 표시하지 않았다. 브라우저 pageerror 0, 잘못된 쓰기/루프백 요청 0. 표 API의 POST는 405로 거절되어 읽기 전용임을 확인했다.
+- 운영 공개 release와 웹/API/AI 컨테이너 ID·이미지 ID는 최초 기준값과 동일했다. master 병합·운영 배포·중앙 DB 쓰기·추가 모델 추론을 실행하지 않았다.
 
-이 문서의 최초 커밋 시점은 실제 병합·Jenkins 배포 전이다. 실제 성공 결과는 배포 후 증거를 확인하여 기록한다. 사용자 이전 Jira 등록 제외 요청은 유지하며 관련 진행 이슈만 조회했다. 운영 master 병합은 수행하지 않는다.
+중앙 분석 소비 계약을 유지하면서 실제 개발 화면의 표 표시를 검증했다. 스키마 변경·추론 작업자는 없다. MR139와 공유하는 PostingContent/types/main의 변경은 최소 추가로 제한하고 로고·원문 갱신 구현을 가져오거나 덮지 않았다. 기능/API/프록시/개발 플래그를 하나의 MR로 반영했다. 문서의 목적·가설·방법과 사전 검사는 배포 전 작성했으며 이 절은 성공 증거를 확인한 후 보완했다. 사용자 이전 Jira 등록 제외 요청은 유지하며 관련 진행 이슈만 조회했다.
 
 ## 8. 한계
 
-미분석 공고는 대기로 유지되고 모델 스키마에 없는 조건은 확인 필요다. GPU 재추론·자동화·새 저장 원장을 구현한 것이 아니다. 현재 인용 일치는 최신 전체 snapshot·게시 승인·독립 사람 검수가 아니다.
+미분석 공고는 대기로 유지되고 모델 스키마에 없는 조건은 확인 필요다. GPU 재추론·자동화·새 저장 원장을 구현한 것이 아니다. 현재 인용 일치는 최신 전체 snapshot·게시 승인·독립 사람 검수가 아니다. 실제 화면 검증은 HTML·구조화·이미지·대기 유형의 소수 표본이며 전체 공고의 의미 정확도나 처리량을 측정한 결과가 아니다. 이 문서와 작업 일지의 완료 기록은 별도 후속 MR로 반영하므로 그 문서 revision과 최초 기능 배포 revision을 구분한다.
 
 ## 9. 결론
 
-사전 검증 완료, 실제 개발 배포와 HTTPS 검증을 진행한다.
+실제 develop 배포와 중앙 MySQL 저장 결과의 HTTPS 표 표시 검증을 완료했다. 추가 추론 없이 기존 팀 모델 결과를 소비하며 이미지 전용·대기·부분 불확실 상태를 보존한다. 운영은 변경되지 않았다.
