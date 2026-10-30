@@ -92,3 +92,5 @@
 | [EXP-0066](experiments/0066-dom-first-form-baseline.md) | DOM 우선 폼 에이전트 무학습 기준선 | ai | 완료 (합성 기준선) |
 | [EXP-0074](experiments/0074-dom-matching-data.md) | DOM 의미 매칭 계약과 데이터 분할 비교 | ai | 완료 (합성 학습 전후·실행 검증) |
 | [EXP-0075](experiments/0075-scoped-form-flow.md) | 지원 대상 및 반복 조건부 단계 검증 | ai | 완료 |
+| [EXP-0076](experiments/0076-heldout-form-model-evaluation.md) | 미학습 양식의 기본 및 LoRA 완주 비교 | ai | 완료 |
+| [EXP-0077](experiments/0077-semantic-matching-robustness.md) | 자료 선택의 표현 및 순서 강건성 실험 계획 | ai | 계획 |
