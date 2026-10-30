@@ -24,6 +24,7 @@
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
 | [TS-0024](troubleshooting/0024-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
 | [TS-0025](troubleshooting/0025-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
+| [TS-0026](troubleshooting/0026-dom-action-contract.md) | DOM 행동 계약과 편집기 재조회 보완 | ai | 완료 (실행 계약) |
 
 ## 실험
 
@@ -87,3 +88,4 @@
 | [EXP-0063](experiments/0063-train-only-data-expansion.md) | GPU 대기 중 학습 분할과 첨부 흐름 확대 | ai | 완료 (CPU 수집·검수·포장) |
 | [EXP-0064](experiments/0064-attachment-layout-expansion.md) | 입력과 첨부 배치 변화 학습 자료 보충 | ai | 완료 (CPU 수집·재실행·포장) |
 | [EXP-0065](experiments/0065-expanded-lora-comparison.md) | 확대 자료의 제한 메모리 LoRA 전후 비교 | ai | 진행 중 (메모리 시험 통과·본 학습) |
+| [EXP-0066](experiments/0066-dom-first-form-baseline.md) | DOM 우선 폼 에이전트 무학습 기준선 | ai | 완료 (합성 기준선) |
