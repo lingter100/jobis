@@ -84,3 +84,4 @@
 | [EXP-0060](experiments/0060-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
 | [EXP-0061](experiments/0061-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
 | [EXP-0062](experiments/0062-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
+| [EXP-0063](experiments/0063-train-only-data-expansion.md) | GPU 대기 중 학습 분할과 첨부 흐름 확대 | ai | 완료 (CPU 수집·검수·포장) |
