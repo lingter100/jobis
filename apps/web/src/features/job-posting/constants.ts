@@ -17,4 +17,4 @@ export const JOB_CATEGORIES = [
 
 export const COMPANY_TYPES: CompanyType[] = ["대기업", "공기업", "중견기업", "기타기업"];
 
-export const EMPLOYMENT_TYPES: EmploymentType[] = ["신입", "경력", "인턴", "계약직"];
+export const EMPLOYMENT_TYPES: EmploymentType[] = ["신입", "경력", "정규직", "인턴", "계약직"];
