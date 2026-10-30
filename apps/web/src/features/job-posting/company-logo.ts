@@ -1,5 +1,5 @@
 import logos from "@/features/company/data/company-logos.json";
-import sourceLogos from "./data/source-company-logos.json";
+import sourceLogos from "./data/source-company-logo-assets.json";
 
 /** 법인 표기만 제거하며 계열사·지점 이름은 그대로 구분한다. */
 export function normalizeCompanyName(name: string): string {

@@ -16,6 +16,12 @@ const sourceLogos = JSON.parse(
     "utf8",
   ),
 );
+const displayLogos = JSON.parse(
+  readFileSync(
+    new URL("../../src/features/job-posting/data/source-company-logo-assets.json", import.meta.url),
+    "utf8",
+  ),
+);
 const exports = {};
 vm.runInNewContext(
   ts.transpileModule(
@@ -28,13 +34,17 @@ vm.runInNewContext(
   {
     exports,
     require: (name) => {
-      if (name === "./data/source-company-logos.json") return { default: sourceLogos };
+      if (name === "./data/source-company-logo-assets.json") return { default: displayLogos };
       assert.equal(name, "@/features/company/data/company-logos.json");
       return { default: logos };
     },
   },
 );
 const { companyLogoSource } = exports;
+
+test("화면용 로고 목록은 출처 주소를 제외하고 같은 기업·이미지 경로를 사용한다", () => {
+  assert.deepEqual(displayLogos, sourceLogos.map(({ name, src }) => ({ name, src })));
+});
 
 test("법인 표기·공백·대소문자가 달라도 같은 기업의 로고를 사용한다", () => {
   for (const name of ["삼성전자", "(주) 삼성전자", "㈜삼성전자", "삼성전자 주식회사"])
