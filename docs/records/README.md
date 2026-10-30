@@ -25,6 +25,7 @@
 | [TS-0024](troubleshooting/0024-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
 | [TS-0025](troubleshooting/0025-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
 | [TS-0026](troubleshooting/0026-dom-action-contract.md) | DOM 행동 계약과 편집기 재조회 보완 | ai | 완료 (실행 계약) |
+| [TS-0044](troubleshooting/0044-semantic-selection-failure.md) | 구조화 출력과 의미 대응 오답 분리 | ai | 완료 (원인 범위·계약 보완) |
 
 ## 실험
 
@@ -89,3 +90,4 @@
 | [EXP-0064](experiments/0064-attachment-layout-expansion.md) | 입력과 첨부 배치 변화 학습 자료 보충 | ai | 완료 (CPU 수집·재실행·포장) |
 | [EXP-0065](experiments/0065-expanded-lora-comparison.md) | 확대 자료의 제한 메모리 LoRA 전후 비교 | ai | 진행 중 (메모리 시험 통과·본 학습) |
 | [EXP-0066](experiments/0066-dom-first-form-baseline.md) | DOM 우선 폼 에이전트 무학습 기준선 | ai | 완료 (합성 기준선) |
+| [EXP-0074](experiments/0074-dom-matching-data.md) | DOM 의미 매칭 계약과 데이터 분할 비교 | ai | 완료 (합성 학습 전후·실행 검증) |
