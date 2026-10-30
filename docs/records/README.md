@@ -39,7 +39,7 @@
 | [TS-0027](troubleshooting/0027-original-logo-host.md) | 원본 기업 로고 미수집과 www 호스트 누락 | ai | 진행 중 |
 | [TS-0028](troubleshooting/0028-posting-content-stale-ui.md) | 원문 저장 후에도 준비 중으로 남는 상세 화면 | web | 진행 중 |
 | [TS-0029](troubleshooting/0029-employer-logo-discovery.md) | 그룹 채용과 이전된 홈페이지의 기업 로고 누락 | ai | 진행 중 |
-| [TS-0030](troubleshooting/0030-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
+| [TS-0030](troubleshooting/0030-password-reset-test-token-isolation.md) | 비밀번호 재설정 테스트 토큰으로 전체 회귀 FK 실패 | api | 완료 |
 | [TS-0031](troubleshooting/0031-demoday-logo-evidence-loss.md) | 지원 링크 완료 판정으로 기업 로고 근거 유실 | ai | 진행 중 |
 | [TS-0032](troubleshooting/0032-source-company-logo-conflicts.md) | 기업 전용 로고 경로 누락과 출처 충돌 | ai | 진행 중 |
 | [TS-0033](troubleshooting/0033-full-logo-backfill-stalls.md) | 누락 로고 전체 순회 정체와 기업 근거 불일치 | ai | 진행 중 |
@@ -52,6 +52,7 @@
 | [TS-0040](troubleshooting/0040-employer-brand-logo-source.md) | 공식 로고 출처 누락과 포트폴리오 이미지 오인 방지 | ai | 해결·일부 보류 |
 | [TS-0041](troubleshooting/0041-original-recruitment-apply-link.md) | 중간 수집 사이트 지원 주소의 원문 연결 보완 | ai | 로컬 해결 |
 | [TS-0042](troubleshooting/0042-reviewed-employer-application-links.md) | 기업 접수 주소 검토 반영과 마감 공고 구분 | ai | 로컬 반영 |
+| [TS-0043](troubleshooting/0043-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
 
 ## 실험
 

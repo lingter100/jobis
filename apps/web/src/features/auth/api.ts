@@ -33,6 +33,10 @@ export type PasswordChangePayload = {
   newPassword: string;
 };
 
+export type PasswordResetRequestResult = {
+  message: string;
+};
+
 export type AuthConnections = {
   googleConnected: boolean;
 };
@@ -102,6 +106,22 @@ export const authApi = {
       method: "POST",
       headers: await csrfHeaders(),
       body: JSON.stringify(payload),
+    });
+  },
+
+  async requestPasswordReset(email: string) {
+    return request<PasswordResetRequestResult>("/api/v1/auth/password-reset/request", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async completePasswordReset(token: string, newPassword: string) {
+    await request<void>("/api/v1/auth/password-reset/confirm", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ token, newPassword }),
     });
   },
 

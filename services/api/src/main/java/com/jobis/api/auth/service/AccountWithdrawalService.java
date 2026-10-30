@@ -82,6 +82,7 @@ public class AccountWithdrawalService {
     deleteInteractions(memberId, tables);
 
     delete(tables, "member_email_verification", "DELETE FROM member_email_verification WHERE member_id=?", memberId);
+    delete(tables, "member_password_reset", "DELETE FROM member_password_reset WHERE member_id=?", memberId);
     delete(tables, "member_session", "DELETE FROM member_session WHERE member_id=?", memberId);
     delete(tables, "member_oauth_identity", "DELETE FROM member_oauth_identity WHERE member_id=?", memberId);
     delete(tables, "member_credential", "DELETE FROM member_credential WHERE member_id=?", memberId);

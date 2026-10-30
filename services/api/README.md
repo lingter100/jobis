@@ -56,7 +56,7 @@ cd services/api
 mvn spring-boot:run
 ```
 
-API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. Google 로그인을 사용하려면 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`에 설정하고 같은 값을 웹 빌드에 전달한다. 자체 이메일 인증을 사용하려면 `EMAIL_VERIFICATION_ENABLED=true`와 발신 주소·SMTP host/port/계정/TLS를 서버 환경에 설정한다. SMTP 비밀값은 웹 빌드나 Git에 넣지 않는다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
+API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. Google 로그인을 사용하려면 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`에 설정하고 같은 값을 웹 빌드에 전달한다. 자체 이메일 인증은 `EMAIL_VERIFICATION_ENABLED=true`, 비밀번호 재설정은 `PASSWORD_RESET_ENABLED=true`와 각 발신 주소를 설정한다. SMTP host/port/계정/TLS 비밀값은 서버 환경에만 두고 웹 빌드나 Git에 넣지 않는다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
 
 MySQL 연결은 기본적으로 `MYSQL_SSL_MODE=VERIFY_IDENTITY`로 서버 인증서와 호스트명을 검증한다. 인증서가 없는 로컬 개발 MySQL에만 `.env.example`의 `MYSQL_SSL_MODE=DISABLED`를 적용한다. 개발·운영을 같은 호스트에서 제공할 때 `AUTH_SESSION_COOKIE_NAME`과 `AUTH_CSRF_COOKIE_NAME`을 환경마다 다르게 설정한다. 쿠키 이름을 나눠도 포트 사이의 보안 격리는 제공되지 않는다.
 

@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.12](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.13](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -61,6 +61,15 @@ erDiagram
         DATETIME expires_at
         DATETIME consumed_at
     }
+    app_member ||--o{ member_password_reset : "비밀번호 재설정 요청"
+    member_password_reset {
+        BIGINT id PK
+        BIGINT member_id FK
+        CHAR token_hash UK "원문 저장 안 함"
+        DATETIME expires_at
+        DATETIME consumed_at
+        DATETIME created_at
+    }
     account_file_deletion {
         BIGINT id PK
         BIGINT member_id "탈퇴 회원 식별"
@@ -78,6 +87,7 @@ erDiagram
 - 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
 - 자체 이메일 인증 토큰도 원문 대신 SHA-256 해시만 저장하고 만료·일회 사용·재발송 제한을 적용한다.
+- 비밀번호 재설정 토큰도 원문 대신 SHA-256 해시만 저장한다. 새 토큰을 발급하면 기존 미사용 토큰을 무효화하고 조건부 갱신으로 한 번만 소비한다.
 - 탈퇴 시 회원은 비식별 tombstone으로 남기고 인증·개인 자료를 삭제한다. 암호화 파일 삭제 실패는 `account_file_deletion`에서 재시도한다.
 
 ## ① 기업·공고

@@ -25,6 +25,8 @@ export const ROUTES = {
   /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   auth: "/auth",
+  forgotPassword: "/auth/forgot-password",
+  resetPassword: "/auth/reset-password",
   account: "/account",
   accountPassword: "/account/password",
   accountWithdrawal: "/account/withdrawal",
