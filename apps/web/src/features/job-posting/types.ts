@@ -29,6 +29,8 @@ export type JobPosition = {
   isRolling?: boolean;
   /** 원래 채용 사이트의 공고 영역을 보이는 그대로 찍은 이미지 주소 (AI 서버 기준 경로). 공고 한 건 조회에만 들어 있다 */
   imageUrl?: string | null;
+  /** 저장된 팀 분석 결과의 표 조회 API. 활성 환경의 상세 응답에만 제공한다. */
+  formatUrl?: string;
   /** 공고 원문 HTML (서버에서 허용 태그만 남겨 정화함). 공고 한 건 조회에만 들어 있다 */
   content?: string | null;
   /** ok: 본문 있음, empty: 본문을 찾지 못함, blocked: 수집 금지 사이트, error, pending: 아직 수집 전 */
