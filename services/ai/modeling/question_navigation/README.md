@@ -391,6 +391,10 @@ python -m modeling.question_navigation.visual_action_extend --baseline /private/
 
 `report.json`에서 새 학습 예제 수·중복 제외 수·원래 사례 수와 dev/test 원문 해시 보존을 확인한다. 원래 분할 정책은 유지하며 실제 확대된 사례 목록은 `case-splits.json`과 그 해시에 기록한다. 추가 묶음에 dev/test 행이나 기존 평가 사례/예제가 있으면 거절한다. 공개 조작은 지원서 저장과 별도로 집계하며, JPEG/PDF 첨부 검증도 파일 내용 이해 학습을 뜻하지 않는다(EXP-0063).
 
+추가 배치 `--layout-profile columns`(입력/첨부 두 열)와 `--layout-profile long-form`(세로 여백/스크롤)은 `--training-only --layout-seed`와 함께만 사용한다. 기본 `standard`의 CSS와 기존 평가 분할은 유지한다. 동일 사례의 배치 변형이며 독립 플랫폼으로 세지 않는다(EXP-0064).
+
+GPU 학습은 기본적으로 다른 프로세스가 있으면 거절한다. 사용자와 여유 공간을 조정한 경우에만 `--allow-shared-gpu --max-memory-gib 50`처럼 상한을 명시한다. 시작 전 상한+8GiB의 여유를 확인하고, `--memory-probe-only`로 긴 대화8개 실제 학습 연산을 먼저 검증할 수 있다. 이 시험은 어댑터를 저장하지 않는다. 본 학습은 별도 출력 디렉터리에서 다시 시작하고 전체 프로세스 사용량도 별도 감독한다. CPU 사후 결합과 동일 평가 비교를 마치기 전 제품에 적용하지 않는다(ADR-0079, EXP-0065).
+
 `visual_action_dataset`는 합성 정답 시연의 중복 화면 번호/해시/원래 분할을 검사한다. 입력·선택·첨부는
 원문 값을 새로 생성하는 대신 자료 참조와 화면 좌표를 선택하는 도구로 바꾼다(ADR0068).
 변환한 동작은 새 브라우저에서 실제 재실행해 저장된 값과 파일 해시, 새 context 재조회까지 통과해야 내보낸다.
