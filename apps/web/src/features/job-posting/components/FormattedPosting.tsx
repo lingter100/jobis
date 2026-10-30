@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { AI_API_URL } from "@/features/job-posting/api";
 import styles from "./FormattedPosting.module.css";
@@ -49,23 +49,29 @@ export function FormattedPosting({
   path,
   sourceUrl,
   title,
+  fallback,
 }: {
   path: string;
   sourceUrl: string;
   title: string;
+  fallback?: ReactNode;
 }) {
   // 공고가 바뀌면 이전 결과와 직무 선택 상태를 함께 버린다.
-  return <PostingTables key={path} path={path} sourceUrl={sourceUrl} title={title} />;
+  return (
+    <PostingTables key={path} path={path} sourceUrl={sourceUrl} title={title} fallback={fallback} />
+  );
 }
 
 function PostingTables({
   path,
   sourceUrl,
   title,
+  fallback,
 }: {
   path: string;
   sourceUrl: string;
   title: string;
+  fallback?: ReactNode;
 }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -102,6 +108,8 @@ function PostingTables({
     return () => controller.abort();
   }, [path, attempt]);
   const result = state.result;
+  // 표가 아직 없거나 조회에 실패해도 이미 저장된 원문은 즉시 읽을 수 있다.
+  if (!result && fallback) return <>{fallback}</>;
   const inputType = result?.inputType ?? state.inputType;
   const imageOnly = inputType === "image";
   return (

@@ -70,7 +70,18 @@ export function PositionContent(props: {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const link = position?.applyUrl || applyUrl;
   if (position?.formatUrl) {
-    return <FormattedPosting path={position.formatUrl} sourceUrl={link} title={position.name} />;
+    return (
+      <FormattedPosting
+        path={position.formatUrl}
+        sourceUrl={link}
+        title={position.name}
+        fallback={
+          position.content || position.imageUrl ? (
+            <PositionContent {...props} position={{ ...position, formatUrl: undefined }} />
+          ) : undefined
+        }
+      />
+    );
   }
   const source = (
     <p className="mt-2 flex items-center justify-end gap-1 text-xs text-[#999]">
