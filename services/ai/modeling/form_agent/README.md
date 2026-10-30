@@ -129,3 +129,38 @@ pytest tests/test_heldout_form_data.py tests/test_heldout_form_evaluation.py
 문항 원문·길이·필수 검출은 DOM 코드의 결과다. 중앙 승인·단계/반복/조건부 계획은 합성 입력이다. 새 사이트 전체를 모델이 발견하고 조작하는 기능, 실제 사이트 정확도와 구분한다. 실측·공유 GPU 조건·실패 사례는 EXP-0076, 평가 결정은 ADR-0083에 남긴다.
 
 EXP-0076 고정120개 자료 선택은 기본97/120에서 LoRA115/120, 정상 흐름의 저장·새 context 재조회는2/12에서9/12였다. LoRA는 오선택0이나 적합 답변 누락5건이 남았다. 양식·모델·프롬프트를 평가 중 조정하지 않았고 이 세트는 계속 평가 전용이다. 기존 자료·모델을 제품 기본값으로 승격하거나 합성 완주율을 실제 사이트 정확도로 해석하지 않는다.
+
+## 표현 보충과 자료 ID 민감도 진단
+
+`selection_stability`는 새 dev12원형을 만든 뒤 동일 입력 반복/후보 순서/ID/둘 다 변형을 각각5seed로 비교한다. 각 정책240요청은 독립 사례240개가 아니다. 기존 의미 유형을 재사용하며 정답은 채점에만 쓴다. `ShortReferenceMatcher`는 요청 내부에서만 자료 ID를 r0/r1로 축약하고 응답을 원래 승인 ID로 되돌린다. 답변·파일 원문, 회사·직무 범위와 실행 권한은 바꾸지 않는다. 기본 SemanticMatcher와 제품 경로는 자동 교체하지 않는다.
+
+```powershell
+python -m modeling.form_agent.selection_stability --data <새 진단 경로> --build-from <기존 selection-data>
+python -m modeling.form_agent.selection_stability --data <진단 경로> --out <native 결과> --endpoint http://127.0.0.1:8899/v1 --model-ref <확인한 모델 revision> --policy native
+python -m modeling.form_agent.selection_stability --data <진단 경로> --out <short 결과> --endpoint http://127.0.0.1:8899/v1 --model-ref <같은 모델 revision> --policy short
+python -m modeling.form_agent.selection_augmentation --prior <기존 selection-data> --heldout <고정 30흐름 경로> --diagnostic <진단 경로> --out <새 보충 경로>
+```
+
+추가 표현40개 ×5조건의200개 단일 필드를 실제 입력/첨부/저장/재조회 또는 미입력/미저장으로 검증한다. 중복2개를 제외한198개를 기존 train396개에 추가해594개로 포장한다. 기존 dev80의 바이트를 유지하고 test는 포장하지 않는다. 기존 train/dev/test와 고정30흐름·새 진단의 필드 문구 정확 중복, dev/test 의미 유형 유입, 학습 메시지/정답/해시 불일치를 차단한다. 의미 유형은20개 그대로이고 독립 사이트가 추가되는 것은 아니다. 이 명령은 GPU 학습을 실행하지 않는다.
+
+고정 회귀는 기존 평가 함수에 matcher만 전달한다. 각 evaluate 호출에는 별도 matcher를 생성해 호출 수를 섞지 않는다. probe의 flow 경로는 같은 정책으로 실행한 결과여야 한다.
+
+```python
+from pathlib import Path
+from modeling.form_agent.matching import SemanticMatcher
+from modeling.form_agent.reference_encoding import ShortReferenceMatcher
+from modeling.form_agent.match_evaluate import evaluate as selection
+from modeling.form_agent.heldout_evaluate import evaluate as flow
+from modeling.form_agent.heldout_probes import evaluate as probes
+
+def matcher():
+    return ShortReferenceMatcher(SemanticMatcher('http://127.0.0.1:8899/v1', 'jobis-dom4b'))
+
+# 데이터/출력 경로와 model_ref는 실제 고정 묶음에 맞춰 설정한다.
+model_ref = '확인한 모델 revision/short-reference-v1'
+selection(Path('selection-data'), 'test', Path('새-test-결과'), matcher(), model_ref)
+flow(Path('고정-30흐름'), Path('새-flow-결과'), matcher(), model_ref)
+probes(Path('고정-probes'), Path('새-flow-결과'), Path('새-probe-결과'), matcher())
+```
+
+실측·원본 위치·제한은 EXP-0077, 결정은 ADR-0084를 참고한다. 새 자료의 효과는 추가 LoRA 대조 학습 전에는 확인되지 않은 상태다. 이번 고정 세트는 이미 실패를 분석한 회귀 자료이며 새로운 독립 평가로 재명명하지 않는다.
