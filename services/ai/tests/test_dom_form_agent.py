@@ -152,7 +152,8 @@ def test_no_source_values_are_in_model_catalog():
 
 def test_reference_policy_skips_verified_false_checkbox_before_semantic_question(page):
     class Matcher:
-        calls = []
+        def __init__(self):
+            self.calls = []
 
         def select(self, field, candidates):
             assert field["label"] == "새 문항"
