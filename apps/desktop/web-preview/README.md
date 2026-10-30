@@ -26,9 +26,12 @@ node apps/desktop/web-preview/smoke.mjs
 - Electron 전용 세션 안에서 개발 웹 출처의 정적 요청만 패키지로 처리하고, `/api/`와 외부 요청은 정상 TLS로 전송한다. 파일 경로 이탈·렌더러 Node 접근·임의 프로토콜을 차단한다.
 - 기존 브라우저/PC 연결 앱의 로그인은 복사하지 않는다. 로컬 앱 데이터는 별도 사용자 폴더에 보관한다.
 - 외부 링크는 기본 브라우저에서 열린다. Google OAuth는 별도 데스크톱 인증 설계와 실제 검증이 필요하다. 일반 로그인 화면과 인증 API 연동 여부는 별도로 기록한다.
-- 자동 입력·최종 제출·PC 연결 실행기 통합·코드 서명·사용자 PC 자동 설치는 포함하지 않는다. 223부터 Jenkins의 develop 빌드·게시를 연결한다.
+- 174 후속으로 기존 PcAgent를 같은 앱에 포함한다. `/pc-connect/`와 `/auto-apply/`에서 이 앱을 본인 계정에 연결·해제한다. 현재 실행 가능한 기능은 LG 문항 조회이며 전체 이력 입력·첨부·임시저장은 별도 완료 검증이 필요하다. 최종 제출·코드 서명·사용자 PC 자동 설치는 포함하지 않는다.
 - 220부터 격리된 preload가 `window.jobisDesktop = { isDesktop: true, version }`를 읽기 전용으로 제공한다. 221부터 `/auto-apply/`는 앱 버전을 서버와 비교하고 일반 브라우저에는 다운로드 버튼을 표시한다. 이 값은 인증·인가·자동화 준비 여부의 근거가 아니다.
 - portable 시험 앱이므로 설치 없이 실행하며, 서명되지 않은 파일에 Windows 경고가 나타날 수 있다.
+- Playwright와 맞는 Windows Chromium을 `resources/automation-browser`에 포함한다. `JOBIS_DESKTOP_BROWSER_DIR`로 이미 준비된 브라우저를 빌드에 재사용할 수 있다. 지정한 폴더에 맞는 revision이 없으면 실패한다. 기본 경로가 비어 있으면 공식 Playwright CLI로 빌드 시 준비한다. 사용자 실행 중에는 다운로드하지 않는다.
+- 기존 별도 연결 앱의 세션을 복사하지 않는다. 새 앱의 보호 저장소를 쓰며, 현재 Jobis 로그인 회원과 연결 회원이 다르거나 로그인 확인이 실패하면 작업을 받지 않는다. 앱을 종료하면 실행기를 중단한다.
+- `node build.mjs --unpacked-only`는 압축 전 패키지 실행 검증용이다. exe/latest JSON 공개 게시를 하지 않는다. 기본 빌드는 portable exe를 만든다. `node automation-smoke.mjs --live`는 새 합성 계정으로 실제 개발 API 연결·재시작·로그아웃·해제를 확인하고 그 계정을 정리한다. 채용 사이트 입력·실제 사용자 자료는 사용하지 않는다.
 - `Alt`로 메뉴를 표시하고 `Ctrl+R`로 새로고침한다. 창을 닫으면 앱을 종료한다.
 
 검증 근거: [EXP-0047](../../../docs/records/experiments/0047-web-desktop-package.md).

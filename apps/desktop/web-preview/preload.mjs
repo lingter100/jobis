@@ -1,10 +1,16 @@
-import { contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 import { VERSION, WEB_ORIGIN } from "./settings.mjs";
 
-// 화면 분기용 정보만 제공한다. Node·파일·명령 실행 또는 IPC 권한을 노출하지 않는다.
+// 앱 표식과 별도로 제한된 자동화 연결 API만 제공한다.
 if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
   contextBridge.exposeInMainWorld("jobisDesktop", {
     isDesktop: true,
     version: VERSION,
+  });
+  // SPA 이동 뒤에도 사용할 수 있게 등록한다. 매 호출의 현재 경로는 main에서 검사한다.
+  contextBridge.exposeInMainWorld("jobisAutomation", {
+    status: () => ipcRenderer.invoke("jobis:automation:status"),
+    connect: () => ipcRenderer.invoke("jobis:automation:connect"),
+    disconnect: () => ipcRenderer.invoke("jobis:automation:disconnect"),
   });
 }

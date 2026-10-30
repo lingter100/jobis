@@ -18,11 +18,21 @@ export class PcAgent {
   private stopped=false;private cycling=false;private controller:AbortController|null=null;
   private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
   private client=new AgentClient(WEB_ORIGIN);
-  constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string){}
+  constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
+    private activeOwner?:()=>Promise<string|null>){}
+  private async checkAppOwner(){
+    if(!this.activeOwner)return;
+    let owner:string|null;
+    try{owner=await this.activeOwner();}catch{throw new Error("PC_APP_SESSION_UNAVAILABLE");}
+    if(!owner)throw new Error("PC_APP_SIGNIN_REQUIRED");
+    if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
+  }
   status(){return {...this.statusValue};}
   private publish(state:string,message:string){this.statusValue={...this.statusValue,state,message};this.changed();}
   async start(){
-    try{this.device=await this.store.read("device");}
+    try{this.device=await this.store.read("device");
+      this.statusValue.ownerId=this.device?.ownerId||"";
+      this.statusValue.connectionCode=this.device?.ownerId?"":this.device?.connectionCode||"";}
     catch{this.publish("storage_error","보호된 연결 정보를 열지 못했습니다. 이 PC에서 연결을 초기화해 주세요.");return;}
     this.schedule(0);
   }
@@ -38,6 +48,8 @@ export class PcAgent {
   private async cycle(){
     if(this.stopped||this.cycling)return;this.cycling=true;
     try{
+      await this.checkAppOwner();
+      if(this.stopped)return;
       if(!this.device){this.publish("disconnected","웹에서 문항을 확인하려면 이 PC를 연결해 주세요.");return;}
       const current=await this.client.status(this.device);
       if(current.state==="pending"){
@@ -46,11 +58,15 @@ export class PcAgent {
       if(current.state!=="active"||!/^\d+$/.test(current.ownerId))throw new Error("PC_DEVICE_INVALID");
       if(this.device.ownerId&&this.device.ownerId!==current.ownerId){await this.forget();return;}
       this.device={...this.device,ownerId:current.ownerId,expiresAt:current.expiresAt};
+      await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
-      const {job}=await this.client.claim(this.device);if(job?.jobId)await this.execute(job);
+      const {job}=await this.client.claim(this.device);if(job?.jobId&&!this.stopped)await this.execute(job);
     }catch(error:any){
-      if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
+      if(["PC_APP_SIGNIN_REQUIRED","PC_APP_ACCOUNT_CHANGED"].includes(error.message)){
+        this.controller?.abort();await this.closeBrowsers();
+        this.publish("account_required",error.message==="PC_APP_SIGNIN_REQUIRED"?"앱에서 Jobis 계정에 로그인해 주세요.":"다른 계정에 연결된 PC입니다. 연결을 해제한 뒤 현재 계정으로 다시 연결해 주세요.");
+      }else if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
       else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
     }finally{this.cycling=false;this.schedule(5000);}
   }
@@ -101,8 +117,8 @@ export class PcAgent {
     };
     const heartbeat=setInterval(()=>{
       if(Date.now()>Date.parse(job.expiresAt)||Date.now()-lastAck>50000){controller.abort();return;}
-      events=events.catch(()=>{}).then(async()=>{try{await this.client.event(device,job,++seq,state);lastAck=Date.now();await this.persist();}
-        catch(e:any){if(e.status===401||e.status===409)controller.abort();}});
+      events=events.catch(()=>{}).then(async()=>{try{await this.checkAppOwner();await this.client.event(device,job,++seq,state);lastAck=Date.now();await this.persist();}
+        catch(e:any){if(e.status===401||e.status===409||e.message?.startsWith("PC_APP_"))controller.abort();}});
     },15000);
     let page:Page|undefined;
     try{
@@ -138,7 +154,8 @@ export class PcAgent {
   }
   async stop(){
     this.stopped=true;if(this.timer)clearTimeout(this.timer);
-    await this.persist().catch(()=>{});this.controller?.abort();await this.closeBrowsers();
+    this.controller?.abort();await this.closeBrowsers();
+    while(this.cycling)await new Promise(r=>setTimeout(r,100));
   }
   async disconnect(){
     // 원격 폐기가 확인된 뒤 로컬 정보도 제거한다. 오프라인에서 폐기 완료라고 표시하지 않는다.
