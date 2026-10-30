@@ -1036,6 +1036,14 @@ class LogoWorker:
             progressed = False
             with self.priority_lock:
                 names, self.priority = self.priority, set()
+            # 신규 공고의 작업은 화면 요청·고정 전체 목록과 독립적으로 재시작 후에도 복구한다.
+            try:
+                from . import logo_queue
+                with closing(self.connect()) as con:
+                    queued = logo_queue.process(con, collect=self.collect)
+                    progressed = bool(queued['queued'])
+            except Exception as exc:  # noqa: BLE001 - 큐 오류가 기존 보완을 중단하지 않는다.
+                print(f"[company-logo-queue] {type(exc).__name__}", flush=True)
             # 화면 우선 처리 중에도 미방문 기업의 전체 보완 배치를 굶기지 않는다.
             phases = [names, None] if names else [None]
             for selected in phases:

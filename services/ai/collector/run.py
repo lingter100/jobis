@@ -52,6 +52,8 @@ def main(args):
     con = db.connect()
     collect(con, names)
     try:
+        from . import logo_queue
+        print("신규 기업 로고:", logo_queue.process(con, collect=company_logos.run, budget=30), flush=True)
         print("기업 로고:", company_logos.run(con), flush=True)
     except Exception as e:
         print(f"[company_logos] 실패: {type(e).__name__}", flush=True)

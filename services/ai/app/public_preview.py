@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 
 from app.job_postings import EMPLOYMENT_ORDER, _position_type, clean_company, employment_types
-from collector import application_resolver, db, posting_metadata
+from collector import application_resolver, db, logo_queue, posting_metadata
 from collector import company_logos as logos
 
 SOURCE_ID = re.compile(r"^(demoday|alio_web|alio_api|alio_gap|rallit)-([0-9]{1,12})(?:-1)?$")
@@ -138,6 +138,7 @@ class Preview:
                 with closing(self.connect()) as con:
                     for key, name in new_companies.items():
                         db.upsert_company(con, "public_posting", key, name)
+                        logo_queue.enqueue(con, name)
                     con.commit()
                 self.known_companies.update(new_companies)
             new_postings = []

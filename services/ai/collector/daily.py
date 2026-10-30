@@ -234,6 +234,8 @@ def main(args=()):
         report["sources"] = collect(con, names)
         from collector import company_logos
         try:
+            from collector import logo_queue
+            report["new_company_logos"] = logo_queue.process(con, collect=company_logos.run, budget=30)
             report["company_logos"] = company_logos.run(con)
         except Exception as e:
             report["company_logos"] = {"error": type(e).__name__}
