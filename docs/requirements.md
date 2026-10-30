@@ -2,8 +2,8 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 버전 | 0.13 |
-| 작성일 | 2026-10-28 (최초 2026-10-19) |
+| 버전 | 0.14 |
+| 작성일 | 2026-10-30 (최초 2026-10-19) |
 | 화면 기준 | S15P31B103의 master 커밋 e8a85ed의 웹 와이어프레임 (`apps/web`, 자소설닷컴 참고) |
 | 대상 | 기획, 프론트엔드, 백엔드, AI 개발 담당자 |
 | 개발 조건 | 6명, 7~8주. 2026-10-22 GPU Device0 배정 확인. 달력 일정과 단계별 구현·검증 완료를 구분 |
@@ -189,7 +189,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-12 | [기업정보](../apps/web/src/app/(site)/companies/page.tsx) /companies | 기업 검색, 지원·인기 기업, 기업 카드 | WF-COMP | 모의 기업 검색, 상세·통계 미연결 |
 | SC-13 | [기업추천](../apps/web/src/app/(site)/recommend-company/page.tsx) /recommend-company | 전공·학교 입력, 기업·직무 결과 | WF-REC | 입력 후 고정 예시 결과 표시 |
 | SC-16 | [커뮤니티](../apps/web/src/app/(site)/community/page.tsx) /community, /community/write, /community/view?id=, /community/member?id=, /community/blocks | 글 목록·정렬·인기글, 글쓰기·투표 생성, 글 상세·댓글·좋아요·투표 참여, 사용자별 작성 글, 차단 목록, 페르소나 진입 | WF-CMT | 모의 목록 정렬. 커뮤니티 API·화면 구현 중(2026-10-23) |
-| SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account, /account/verify-email, /account/password, /account/withdrawal | 가입 정보, 닉네임 변경, 이메일 인증 상태, 로그인 방식, 비밀번호 변경·탈퇴 | WF-ACC | 실제 인증 회원 조회·닉네임 저장·로그인 방식·자체 이메일 인증·비밀번호 변경·중앙 계정 탈퇴 연결. SMTP·MySQL 실환경과 실행기 사이트 세션·백업 삭제 전파는 별도 검증, 수신 동의 저장은 미연결 |
+| SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account, /account/verify-email, /account/password, /account/withdrawal | 가입 정보, 닉네임 변경, 이메일 인증 상태, 로그인 방식, 비밀번호 변경·탈퇴 | WF-ACC | 실제 인증 회원 조회·닉네임 저장·로그인 방식·자체 이메일 인증·비밀번호 변경·중앙 계정 탈퇴 연결. PC 기기 자격 즉시 폐기와 앱 재연결 시 사이트 세션 삭제를 검증. SMTP·MySQL 실환경과 백업 삭제 전파는 별도 검증, 수신 동의 저장은 미연결 |
 | SC-18 | [이력·관심기업 관리](../apps/web/src/app/(site)/account/career/page.tsx) /account/career | 학력·경력·직무·관심 기업 입력 | WF-ACC | 입력 동작, 영구 저장 미연결 |
 | SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq | 카테고리, 질문·답변, 문의 진입 | WF-SUP | 정적 내용·필터·펼치기 동작 |
 | SC-20 | [준비 중](../apps/web/src/app/(site)/coming-soon/page.tsx) /coming-soon | 미제공 기능 안내 | WF-COM, WF-REF | 안내 표시 |
@@ -219,7 +219,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 홈 검색·직무 탭 | [추천 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 일반 목록으로 이동, [직무 탭](../apps/web/src/features/home/components/JobCategorySection.tsx)은 선택 표시만 변경 | 검색어·필터를 결과에 반영. WF-HOME-02·05 |
 | 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)에 23:59 고정 문구 | 원문 일정과 시간 정밀도 사용. WF-JOB-04 |
 | 즐겨찾기 | [중앙 즐겨찾기](../apps/web/src/features/favorites/FavoritesProvider.tsx)와 프로필 `/favorites` 진입 구현 | 로그인 계정별 저장·복원, 실패·계정 전환 검증은 [EXP-0028](records/experiments/0028-favorites-notifications-verification.md). WF-JOB-06, WF-CAL-05 |
-| 회원가입·로그인 | 자체 이메일·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 조회·닉네임 변경·로그인 방식·자체 이메일 확인·비밀번호 변경·분실 재설정·중앙 계정 탈퇴 연결 | Google 연결 해제·전체 세션 조회/개별 폐기·다중 인스턴스 공유 속도 제한·실행기 사이트 세션/백업 삭제 전파 보완. WF-ACC, WF-APP-03 |
+| 회원가입·로그인 | 자체 이메일·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 조회·닉네임 변경·로그인 방식·자체 이메일 확인·비밀번호 변경·분실 재설정·중앙 계정 탈퇴 연결. 탈퇴 시 PC 실행권 폐기와 앱의 보호 사이트 세션 삭제 연결 | Google 연결 해제·전체 세션 조회/개별 폐기·다중 인스턴스 공유 속도 제한·백업 삭제 전파 보완. WF-ACC, WF-APP-03 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)는 공고의 공개 문항과 브라우저 localStorage 초안을 사용. 미확인 문항은 직접 입력, AI 버튼은 미연결 | 작성 전 실제 지원 문항 탐색·중앙 저장·저장 이력 자동 선택·AI 초안·이유를 포함한 첨삭 연결. WF-CL·JOB-05 |
 | 경험 직접 입력·저장 | `/cover-letters/new/`에서 제목·본문·선택 정보를 입력하고 인증된 API로 MySQL에 등록·조회·수정·소프트 삭제. 기존 자소서 편집기는 `/cover-letters/write/`로 이동 | 경험의 자소서 선택·연결, 파일 추출, 휴지통 복원·영구 삭제는 후속 연결. WF-DATA-02·03·06·07 전체 완료와 구분 |
 | 저장 문서 재열기 | [목록](../apps/web/src/features/cover-letter/components/CoverLetterBoard.tsx)에서 문서 ID 대신 공고·직무를 전달 | 동일 저장 문서를 불러오도록 연결. WF-CL-08 |
@@ -227,7 +227,7 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 개인 이력 | [이력 입력](../apps/web/src/features/account/components/CareerManagementForm.tsx)은 화면 상태만 유지, 주석은 회원 API 저장 언급 | 개인 자료의 중앙 저장·소유권 기준으로 연결. WF-ACC-07 |
 | 기업 추천 | [추천 결과](../apps/web/src/features/company-recommend/components/RecommendBoard.tsx)는 전공 입력 후 고정 목록 표시 | 조건별 결과·근거 데이터 정의. WF-REC |
 | 문의 | [문의](../apps/web/src/features/support/components/InquiryDialog.tsx)는 제출을 막고 있음 | 실제 전송·접수와 보관 정책 연결. WF-SUP |
-| 수신 동의·탈퇴·FAQ 정책 | 중앙 계정 탈퇴는 재인증·개인 자료 삭제·회원 비식별화·파일 삭제 재시도까지 연결. 수신 동의와 FAQ는 화면 문구 중심 | 실행기 사이트 세션·백업 삭제 전파·내보내기와 수신 동의 저장을 실제 정책에 맞게 연결. WF-ACC·SUP |
+| 수신 동의·탈퇴·FAQ 정책 | 중앙 계정 탈퇴는 재인증·개인 자료 삭제·회원 비식별화·파일 삭제 재시도·PC 기기 자격 폐기와 앱 재연결 시 사이트 세션 삭제까지 연결. 수신 동의와 FAQ는 화면 문구 중심 | 백업 최대 보존·복원 후 삭제 재적용·내보내기와 수신 동의 저장을 실제 정책에 맞게 연결. WF-ACC·SUP |
 
 ### 3.2 관리자 화면 (와이어프레임 없음)
 
@@ -785,6 +785,7 @@ GPU가 먼저 배정되면 모델 연결을 병행한다. 늦어지면 일반 �
 | 0.11 | 2026-10-28 | 문의를 대화 방식으로 변경([ADR-0073](adr/0073-inquiry-conversation.md)). 추가 질문·대화 표시(WF-SUP-03), 관리자 답변 이어 쓰기·7일 무응답 자동 종료·종료 기준 보관(WF-ADM-09), 첨부 한도를 글당 3개·각 2MiB·문의당 10개로 변경(WF-SUP-02). 요구사항 ID 수는 그대로 |
 | 0.12 | 2026-10-28 | 자체 이메일 일회 인증, 비밀번호 변경 후 전 세션 폐기, 재인증 기반 중앙 계정 탈퇴의 구현 상태와 실행기 사이트 세션·백업 삭제 전파·비밀번호 재설정의 남은 경계를 반영. ID와 범위 분류는 유지 |
 | 0.13 | 2026-10-30 | 비밀번호 분실 재설정의 동일 202 응답, 로컬 계정만 메일 발송, 해시한 일회 토큰·재발급 무효화·원자적 소비, 이메일/IP 제한, 전 세션 폐기 구현 상태를 반영. ID와 범위 분류는 유지 |
+| 0.14 | 2026-10-30 | 탈퇴 시 여러 Jobis 세션·PC 기기 자격 차단과 앱 재연결 시 보호 사이트 세션 삭제, 회원 FK 테이블 누락 방지, 실제 파일 삭제 재시도 검증을 반영. 기존 백업의 즉시 삭제가 아니며 최대 보존·복원 후 삭제 재적용은 미확정임을 명시. ID와 범위 분류는 유지 |
 
 ### A.1 결정 기록
 

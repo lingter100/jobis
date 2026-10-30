@@ -8,6 +8,7 @@ import com.jobis.api.auth.web.AccountWithdrawalRequest;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -72,7 +73,9 @@ public class AccountWithdrawalService {
                         HttpStatus.CONFLICT,
                         "ACCOUNT_ALREADY_WITHDRAWN",
                         "이미 탈퇴했거나 사용할 수 없는 계정입니다."));
-    Set<String> tables = tables();
+    SchemaSnapshot schema = schema();
+    AccountWithdrawalDataPolicy.verify(schema.memberReferences());
+    Set<String> tables = schema.tables();
     Instant now = clock.instant();
 
     queueFiles(memberId, now, tables);
@@ -86,6 +89,7 @@ public class AccountWithdrawalService {
     delete(tables, "member_session", "DELETE FROM member_session WHERE member_id=?", memberId);
     delete(tables, "member_oauth_identity", "DELETE FROM member_oauth_identity WHERE member_id=?", memberId);
     delete(tables, "member_credential", "DELETE FROM member_credential WHERE member_id=?", memberId);
+    deletePolicyOwnedRows(memberId, schema.memberReferences());
 
     member.withdraw(now);
     memberRepository.saveAndFlush(member);
@@ -186,22 +190,56 @@ public class AccountWithdrawalService {
     if (tables.contains(table)) jdbc.update(sql, memberId);
   }
 
-  private Set<String> tables() {
-    Set<String> result =
+  private void deletePolicyOwnedRows(
+      Long memberId, Set<AccountWithdrawalDataPolicy.MemberReference> actualReferences) {
+    for (AccountWithdrawalDataPolicy.MemberReference reference :
+        AccountWithdrawalDataPolicy.deletionReferences()) {
+      if (actualReferences.contains(reference)) {
+        jdbc.update(
+            "DELETE FROM " + reference.table() + " WHERE " + reference.column() + "=?",
+            memberId);
+      }
+    }
+  }
+
+  private SchemaSnapshot schema() {
+    SchemaSnapshot result =
         jdbc.execute(
-            (ConnectionCallback<Set<String>>)
+            (ConnectionCallback<SchemaSnapshot>)
                 connection -> {
                   Set<String> names = new HashSet<>();
+                  List<String> databaseNames = new ArrayList<>();
                   try (var rows =
                       connection
                           .getMetaData()
                           .getTables(connection.getCatalog(), null, "%", new String[] {"TABLE"})) {
                     while (rows.next()) {
-                      names.add(rows.getString("TABLE_NAME").toLowerCase(Locale.ROOT));
+                      String table = rows.getString("TABLE_NAME");
+                      databaseNames.add(table);
+                      names.add(table.toLowerCase(Locale.ROOT));
                     }
                   }
-                  return names;
+                  Set<AccountWithdrawalDataPolicy.MemberReference> references = new HashSet<>();
+                  for (String table : databaseNames) {
+                    try (var keys =
+                        connection
+                            .getMetaData()
+                            .getImportedKeys(connection.getCatalog(), null, table)) {
+                      while (keys.next()) {
+                        if ("app_member".equalsIgnoreCase(keys.getString("PKTABLE_NAME"))) {
+                          references.add(
+                              new AccountWithdrawalDataPolicy.MemberReference(
+                                  keys.getString("FKTABLE_NAME"), keys.getString("FKCOLUMN_NAME")));
+                        }
+                      }
+                    }
+                  }
+                  return new SchemaSnapshot(names, references);
                 });
-    return result == null ? Set.of() : result;
+    return result == null ? new SchemaSnapshot(Set.of(), Set.of()) : result;
   }
+
+  private record SchemaSnapshot(
+      Set<String> tables,
+      Set<AccountWithdrawalDataPolicy.MemberReference> memberReferences) {}
 }
