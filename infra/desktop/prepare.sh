@@ -44,6 +44,7 @@ if [[ ! -d "$result" ]]; then
     --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt no-new-privileges:true \
     --mount "type=bind,src=$stage,dst=/work" --mount "type=bind,src=$state/cache,dst=/cache" \
     --env XDG_CACHE_HOME=/cache --env ELECTRON_BUILDER_CACHE=/cache/builder \
+    --env ELECTRON_BUILDER_COMPRESSION_LEVEL=5 \
     --env WINEPREFIX=/cache/wine --env "JOBIS_DESKTOP_VERSION=$version" \
     --env "JOBIS_DESKTOP_SOURCE_REVISION=$revision" --env JOBIS_DESKTOP_STATIC_DIR=/work/web \
     jobis/desktop-builder:preview bash -c \
