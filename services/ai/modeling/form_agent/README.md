@@ -18,6 +18,7 @@ S15P31B103-214 / ADR-0080·0081 / EXP-0066·0074. **독립 합성 평가 모듈�
 | evaluate.py | 모든 실패를 분모에 포함. 모델의 done과 실제 저장·재조회 일치를 별도 판정 |
 | selection_dataset.py / topics.py | 의미 유형별 고정 분할과 schema gold. 브라우저 입력·저장·재조회 확인 후 예제 생성 |
 | match_evaluate.py / selection_train.py | 규칙 매칭 없이 의미 모델 평가, 정답 출력 토큰만 LoRA 학습, dev loss 선택, test 미사용 |
+| selection_replay.py | 고정 모델 출력을 실제 합성 DOM에 실행하고 저장·새 context 재조회. 의미 정답과 원문 보존 별도 채점 |
 
 JSON은 `snapshot_id, action, field_ref, material_ref, reason`만 허용한다. 모델이 원문·경로·selector·Playwright 코드를 생성하지 않는다. 참조는 현재 snapshot에서만 사용하며 다음 동작 전에 다시 관찰한다. 승인 없는 자료는 기본 거절한다. 최종 제출 도구는 없고 동의 입력도 차단한다.
 
@@ -46,6 +47,8 @@ python -m modeling.form_agent.match_evaluate --data C:/private/selection-data `
   --model jobis-dom4b --model-ref '고정된-모델-revision'
 python -m modeling.form_agent.evaluate --out C:/private/reference-smoke --policy reference `
   --endpoint http://127.0.0.1:8893/v1 --model jobis-dom4b --model-ref '고정된-모델-revision'
+python -m modeling.form_agent.selection_replay --data C:/private/selection-data `
+  --predictions C:/private/selection-base-dev --split dev --out C:/private/base-replay
 ```
 
 학습은 GPU 서버에서 `CUDA_VISIBLE_DEVICES=0`을 지정해 아래와 같이 실행한다. 기존 환경을 바꾸지 않고 모델·자료 해시를 확인한다. 이 명령은 학습 상한 외 8GiB 여유를 검사하며, 공유 실행은 사용자 승인 범위에서만 사용한다. PyTorch 상한 외 프로세스 전체 메모리·시간 감시도 별도 감독 프로세스로 유지한다.
@@ -57,7 +60,7 @@ CUDA_VISIBLE_DEVICES=0 python -m modeling.form_agent.selection_train \
   --epochs 2 --allow-shared-gpu --max-memory-gib 22
 ```
 
-train/dev JSONL과 report만 전송하며 test 원문은 전송하지 않는다. 전처리는 정답 토큰 경계를 실제 tokenizer로 확인하고 초과 입력을 자르지 않고 중단한다. BF16, r16/alpha32, 언어 attention만 학습하며 vision은 동결한다. 생성기 후보 560건에서 입력 중복4건 제외 후396/80/80이다. 긍정224건은 정확 입력·첨부·저장·새 context 재조회, 나머지는 미입력/미저장을 확인했다. **단일 필드 자료 수이며 전체 지원서 수가 아니다.**
+학습 입력 묶음에는 train/dev JSONL과 report만 전송하며 test 파일은 넣지 않는다. 후속 시험 추론은 field/candidates만 요청하고 gold/completion은 보내지 않는다. 전처리는 정답 토큰 경계를 실제 tokenizer로 확인하고 초과 입력을 자르지 않고 중단한다. BF16, r16/alpha32, 언어 attention만 학습하며 vision은 동결한다. 생성기 후보 560건에서 입력 중복4건 제외 후396/80/80이다. 긍정224건은 정확 입력·첨부·저장·새 context 재조회, 나머지는 미입력/미저장을 확인했다. **단일 필드 자료 수이며 전체 지원서 수가 아니다.**
 
 구조는 train native/fieldset, dev Shadow DOM, test iframe으로 분리했다. 의미 모델에는 정규화된 필드가 전달되므로 이 구조 분리는 DOM 관찰 경로 검증이며 모델의 HTML 이해 성능을 뜻하지 않는다. 의미 유형은20/4/4개로 나누고 heldout 유형 설명을 train 후보에서도 제외했다. 새 양식의 반복 행·조건부 문항 전체를 대표하지 않는다.
 
