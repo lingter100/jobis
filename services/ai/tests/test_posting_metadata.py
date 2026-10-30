@@ -544,3 +544,29 @@ def test_public_get_decodes_gzip_before_json_delivery(monkeypatch):
     original=httpx.Client
     monkeypatch.setattr(public_preview.httpx,'Client',lambda **kwargs:original(transport=httpx.MockTransport(respond),**kwargs))
     assert public_preview.public_get('https://example.com/api/v1/job-postings')[2]==data
+
+
+@pytest.mark.parametrize("invalid", [None, "name", "id", "error", "redirect"])
+def test_kosmes_homepage_requires_matching_public_company(invalid):
+    url = 'https://job.kosmes.or.kr/cmmn/jopblanc/view.do?jopblancIdx=123'
+    body = "<script>getEnpinfo('1234567890', function() {});</script>"
+    company = {'bzno': '1234567890', 'enp_nm': '예시기업', 'hpage_url': 'www.example.com'}
+    header = {'bzno': '1234567890', 'errcd': '00'}
+    if invalid == 'name': company['enp_nm'] = '다른기업'
+    if invalid == 'id': company['bzno'] = '0000000000'
+    if invalid == 'error': header['errcd'] = '01'
+    def reader(target):
+        if target == url: return body, url
+        assert target == 'https://job.kosmes.or.kr/cmmn/kedex/getEnpinfo.do?bzno=1234567890'
+        return json.dumps({'enpinfo': {'KED': {'HEADER': header, 'CONTENTS': {'ENPintr0000': company}}}}), ('https://other.example.com/' if invalid == 'redirect' else target)
+    if invalid:
+        with pytest.raises(ValueError): posting_metadata.branding(url, '예시기업', read=reader)
+    else:
+        result = posting_metadata.branding(url, '예시기업', read=reader)
+        assert result == {'name': '예시기업', 'url': 'https://www.example.com', 'evidenceUrl': url, 'sourceCompanyId': 'kosmes:1234567890'}
+
+
+def test_kosmes_never_uses_ambiguous_business_identifier():
+    body = "<script>getEnpinfo('1234567890', f);getEnpinfo('0000000000', f);</script>"
+    with pytest.raises(ValueError, match='식별자'):
+        posting_metadata.kosmes_organization(body, '예시기업', 'https://job.kosmes.or.kr/jopblanc/view.do', lambda _: pytest.fail('조회하지 않음'))

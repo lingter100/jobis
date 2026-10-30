@@ -357,6 +357,38 @@ def rendered_saramin_branding(url, expected):
         raise ValueError('공개 기업 로고 화면 조회 실패') from None
 
 
+def kosmes_organization(body, expected, url, read):
+    """공고 화면이 공개 조회하는 기업정보에서 동일 사업자·기업의 홈페이지만 읽는다."""
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(url)
+    if parsed.hostname != 'job.kosmes.or.kr' or not re.fullmatch(r'/(?:cmmn/)?jopblanc/view\.do', parsed.path):
+        raise ValueError('중진공 공고 경로 불일치')
+    soup = BeautifulSoup(body, 'html.parser')
+    identities = set()
+    for script in soup.select('script:not([src])'):
+        identities.update(re.findall(r"getEnpinfo\(\s*['\"]([0-9]{10})['\"]\s*,", script.get_text()))
+    if len(identities) != 1:
+        raise ValueError('중진공 기업 식별자 확인 필요')
+    identity = identities.pop()
+    endpoint = 'https://job.kosmes.or.kr/cmmn/kedex/getEnpinfo.do?bzno=' + identity
+    payload, final = read(endpoint)
+    if final != endpoint:
+        raise ValueError('기업정보 조회 경로 변경')
+    data = json.loads(payload)
+    ked = ((data.get('enpinfo') or {}).get('KED') or {})
+    header = ked.get('HEADER') or {}
+    company = (ked.get('CONTENTS') or {}).get('ENPintr0000') or {}
+    if header.get('errcd') != '00' or str(header.get('bzno')) != identity or str(company.get('bzno')) != identity:
+        raise ValueError('기업정보 식별자 불일치')
+    if not any(matches(company.get(field), expected) for field in ('enp_nm', 'enp_nm_trd')):
+        raise ValueError('기업정보 기업명 불일치')
+    home = company.get('hpage_url')
+    if not isinstance(home, str) or not home.strip() or home.strip() == '-':
+        raise ValueError('기업 홈페이지 없음')
+    return {'name': expected, 'url': home.strip(), 'sourceCompanyId': 'kosmes:' + identity}
+
+
 def branding(url, expected, *, read=None):
     """원본 공고의 기업명이 일치하는 조직 로고만 읽는다. 사이트 헤더 로고는 사용하지 않는다."""
     from urllib.parse import urljoin, urlsplit
@@ -384,6 +416,11 @@ def branding(url, expected, *, read=None):
         final = application_resolver.public_url(final)
         soup = BeautifulSoup(body, "html.parser")
         organizations = []
+        if urlsplit(final).hostname == 'job.kosmes.or.kr':
+            try:
+                organizations.append(kosmes_organization(body, expected, final, read))
+            except (ValueError, OSError, net.Disallowed, TypeError, AttributeError):
+                pass
         if urlsplit(final).hostname == 'www.work24.go.kr':
             try:
                 organizations.append(work24_organization(body, expected, final))
@@ -465,7 +502,10 @@ def branding(url, expected, *, read=None):
                 home=home.replace('http://','https://',1)
                 try:
                     origin(home)
-                    homepages.append({'name':expected,'url':home,'evidenceUrl':final})
+                    evidence = {'name':expected,'url':home,'evidenceUrl':final}
+                    if company.get('sourceCompanyId'):
+                        evidence['sourceCompanyId'] = company['sourceCompanyId']
+                    homepages.append(evidence)
                 except ValueError:pass
             logo = company.get('logo')
             if isinstance(logo,dict):
