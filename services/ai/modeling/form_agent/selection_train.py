@@ -69,6 +69,7 @@ def main():
     parser.add_argument("--max-memory-gib", type=float, required=True)
     parser.add_argument("--allow-shared-gpu", action="store_true")
     parser.add_argument("--encode-only", action="store_true")
+    parser.add_argument("--checkpoint-selection", choices=['minimum-dev-loss', 'final'], default='minimum-dev-loss')
     args = parser.parse_args()
     if not args.encode_only and os.environ.get("CUDA_VISIBLE_DEVICES") != "0":
         raise ValueError("GPU0_REQUIRED")
@@ -83,6 +84,7 @@ def main():
     processor = AutoProcessor.from_pretrained(args.model, trust_remote_code=False)
     batches = {"train": [encode(processor, row) for row in train], "dev": [encode(processor, row) for row in dev]}
     encoding = {split: {"examples": len(values), "max_input_tokens": max(b["input_ids"].shape[1] for b in values),
+                        "input_tokens": sum(b["input_ids"].shape[1] for b in values),
                         "target_tokens": sum(int((b["labels"] != -100).sum()) for b in values)}
                 for split, values in batches.items()}
     (args.out / "encode-check.json").write_text(json.dumps(encoding, indent=2))
@@ -121,11 +123,12 @@ def main():
               "precision": "bfloat16", "vision_frozen": True, "uses_screenshots": False,
               "memory_cap_gib": cap, "initial_free_mib": free, "existing_pids": active.splitlines(),
               "total_steps": steps, "encoding": encoding, "test_loaded": False,
-              "selection": "minimum_dev_token_loss_per_epoch", "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              "selection": args.checkpoint_selection, "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               "data_report_sha256": hashlib.sha256((args.data / "report.json").read_bytes()).hexdigest()}
     (args.out / "config.json").write_text(json.dumps(config, indent=2))
     print(json.dumps({"event": "training_started", "total_steps": steps, "encoding": encoding}), flush=True)
     best_loss, best_epoch, step = float("inf"), None, 0
+    selected_epoch, selected_loss = None, None
     metrics = []
     for epoch in range(args.epochs):
         order = list(range(len(train)))
@@ -172,10 +175,14 @@ def main():
         metrics.append({"epoch": epoch+1, "dev_loss": dev_loss, "train_loss": loss_sum/len(train)})
         if dev_loss < best_loss:
             best_loss, best_epoch = dev_loss, epoch+1
+        if ((args.checkpoint_selection == 'minimum-dev-loss' and best_epoch == epoch+1)
+                or (args.checkpoint_selection == 'final' and epoch+1 == args.epochs)):
             model.save_pretrained(args.out / "adapter-best", safe_serialization=True)
+            selected_epoch, selected_loss = epoch+1, dev_loss
         (args.out / "epochs.json").write_text(json.dumps(metrics, indent=2))
         print(json.dumps({"event": "epoch_complete", **metrics[-1]}), flush=True)
     report = {"status": "trained", "optimizer_steps": step, "best_epoch": best_epoch, "best_dev_loss": best_loss,
+              "selected_epoch": selected_epoch, "selected_dev_loss": selected_loss, "selection": args.checkpoint_selection,
               "elapsed_seconds": time.monotonic()-started, "peak_allocated_gib": torch.cuda.max_memory_allocated()/2**30,
               "peak_reserved_gib": torch.cuda.max_memory_reserved()/2**30, "test_used": False,
               "config_sha256": hashlib.sha256((args.out / "config.json").read_bytes()).hexdigest()}
