@@ -409,7 +409,17 @@ export function AuthForm() {
         </label>
 
         <label className="block text-sm font-medium text-[#333]">
-          비밀번호
+          <span className="flex items-center justify-between gap-3">
+            <span>비밀번호</span>
+            {mode === "login" && (
+              <Link
+                href={ROUTES.forgotPassword}
+                className="font-normal text-primary hover:underline"
+              >
+                비밀번호 찾기
+              </Link>
+            )}
+          </span>
           <Input
             name="password"
             type="password"
