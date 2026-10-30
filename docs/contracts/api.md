@@ -126,6 +126,49 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
 
+### `POST /auth/password-reset/request`
+
+세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 이메일 형식이 유효하면 존재하지 않는 이메일,
+Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`와 아래 응답을 반환한다. 로컬
+자격증명이 있는 활성 계정에만 내부적으로 메일을 발송한다. SMTP 비활성화·발송 실패도 계정 존재를
+노출하지 않도록 응답을 바꾸지 않는다.
+
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+```json
+{
+  "message": "입력한 이메일로 로그인 가능한 계정이 있으면 비밀번호 재설정 메일을 보냈습니다."
+}
+```
+
+이메일과 요청 IP를 각각 한 시간 창으로 제한한다. 기본값은 이메일당 5회, IP당 20회이며 초과하면
+`429 PASSWORD_RESET_RATE_LIMITED`다. 현재 단일 API 인스턴스의 메모리 제한기이므로 다중 인스턴스로
+확장할 때는 공유 저장소 기반 제한으로 교체한다.
+
+### `POST /auth/password-reset/confirm`
+
+메일 링크의 원문 토큰과 새 비밀번호를 보낸다. 세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다.
+
+```json
+{
+  "token": "메일 링크에만 포함된 원문 일회 토큰",
+  "newPassword": "new-password2@"
+}
+```
+
+- DB에는 토큰의 SHA-256 해시와 발급·만료·사용 시각만 저장한다.
+- 새 토큰을 발급하면 같은 회원의 기존 미사용 토큰을 모두 무효화한다.
+- 조건부 단일 갱신으로 토큰을 원자적으로 한 번만 사용 처리한다.
+- 새 비밀번호는 가입과 같은 정책을 적용하고 현재 비밀번호와 달라야 한다.
+- 성공은 `204 No Content`이며 모든 기존 Jobis 세션을 폐기한다.
+- 만료는 `410 PASSWORD_RESET_TOKEN_EXPIRED`, 잘못된 링크는
+  `400 INVALID_PASSWORD_RESET_TOKEN`, 이미 사용·재발급으로 무효화된 링크는
+  `409 PASSWORD_RESET_TOKEN_ALREADY_USED`다.
+
 ## 내 계정 API
 
 ### `GET /account`
