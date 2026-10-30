@@ -102,7 +102,7 @@ def form_html(case):
  })();</script></html>''')
 
 
-def server_for(cases, root):
+def server_for(cases, root, renderer=form_html):
     known = {c["id"]: c for c in cases}
     saved = root / "saved"
     saved.mkdir()
@@ -124,7 +124,7 @@ def server_for(cases, root):
                 self.send_error(404)
                 return
             if kind == "form":
-                self.reply(form_html(known[key]).encode(), "text/html; charset=utf-8")
+                self.reply(renderer(known[key]).encode(), "text/html; charset=utf-8")
             else:
                 path = saved / (key + ".json")
                 self.reply(path.read_bytes() if path.exists() else b"null")
