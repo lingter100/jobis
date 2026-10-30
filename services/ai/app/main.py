@@ -26,8 +26,12 @@ from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.session_form_router import router as session_form_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
+from app.posting_format import FormatService
+from app.posting_format import router as posting_format_router
 from collector import application_resolver, company_logos, details
 from collector.config import DB_PATH
+
+FORMAT_ENABLED = os.environ.get("POSTING_FORMAT_ENABLED") == "1"
 
 
 @asynccontextmanager
@@ -39,6 +43,7 @@ async def _lifespan(_app):
     _refreshing.clear()
     global _content_worker, _logo_worker, _application_worker
     _content_worker = RefreshWorker()
+    _app.state.posting_formats = FormatService(DB_PATH) if FORMAT_ENABLED else None
     _warm()
     form_worker = configured_worker()
     _logo_worker = company_logos.LogoWorker()
@@ -59,6 +64,7 @@ async def _lifespan(_app):
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
 app.include_router(session_form_router)
+app.include_router(posting_format_router)
 _content_worker = None
 _logo_worker = None
 _application_worker = None
@@ -472,6 +478,8 @@ def _attach_content(con, item, base_url="/"):
         pos["contentDelivery"] = delivery[pos["rowId"]]
         # 수 MB 원문 이미지는 이 서버가 줄여 보낸다 (누르면 원본)
         pos["content"] = images.rewrite(con, details.slim(html), base_url) if status == "ok" else None
+        if FORMAT_ENABLED:
+            pos["formatUrl"] = f"/api/v1/posting-formats/{pos['rowId']}"
         pos["imageUrl"] = _image_url(pos["rowId"])
         pos["questions"] = [{"id": f"q{i + 1}", **q} for i, q in enumerate(questions.get(pos["rowId"], []))]
 

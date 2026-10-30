@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 
 import { AI_API_URL } from "@/features/job-posting/api";
+import { FormattedPosting } from "@/features/job-posting/components/FormattedPosting";
 import { PostingHtml } from "@/features/job-posting/components/PostingHtml";
 import type { JobPosition, JobPosting } from "@/features/job-posting/types";
 
@@ -15,10 +16,12 @@ const CONTENT_MESSAGE = {
 } as const;
 
 /**
- * 공고 원문. 여러 직무가 묶인 공고는 직무를 골라 그 직무의 원문을 본다. (공고 상세 화면용)
+ * 공고 상세. 여러 직무가 묶인 공고는 직무별 저장 결과 또는 원문을 선택한다.
  */
 export function PostingContent({ posting, loading }: { posting: JobPosting; loading?: boolean }) {
-  const withContent = posting.positions.filter((position) => position.content || position.imageUrl);
+  const withContent = posting.positions.filter(
+    (position) => position.formatUrl || position.content || position.imageUrl,
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected =
     withContent.find((position) => position.id === selectedId) ??
@@ -29,7 +32,7 @@ export function PostingContent({ posting, loading }: { posting: JobPosting; load
     <div className="mt-6">
       {withContent.length > 1 && (
         <label className="mb-3 flex items-center gap-2 text-sm text-[#555]">
-          <span className="shrink-0">직무별 원문</span>
+          <span className="shrink-0">모집 직무</span>
           <select
             value={selected?.id ?? ""}
             onChange={(event) => setSelectedId(event.target.value)}
@@ -54,9 +57,8 @@ export function PostingContent({ posting, loading }: { posting: JobPosting; load
 }
 
 /**
- * 직무 하나의 원문.
- * 원래 채용 사이트의 공고 HTML을 그대로 보여 준다. 회사가 올린 공고 이미지는 원본 파일 주소 그대로라
- * 잘리지 않고 원래 해상도로 보인다. 원문 HTML이 없을 때만 원문 화면 캡처(있으면)를 보여 준다.
+ * 표 API가 활성화된 직무는 저장된 분석 결과를 표시한다.
+ * 표 API가 없는 환경은 기존 원문 HTML·이미지 표시를 유지한다.
  */
 export function PositionContent(props: {
   position: JobPosition | undefined;
@@ -67,6 +69,9 @@ export function PositionContent(props: {
   const { position, applyUrl } = props;
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const link = position?.applyUrl || applyUrl;
+  if (position?.formatUrl) {
+    return <FormattedPosting path={position.formatUrl} sourceUrl={link} title={position.name} />;
+  }
   const source = (
     <p className="mt-2 flex items-center justify-end gap-1 text-xs text-[#999]">
       채용 사이트의 공고 원문을 그대로 가져왔습니다.
