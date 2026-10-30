@@ -241,11 +241,11 @@ async with record_workflow(page, private_root, site="platform", group="applicati
 step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 도구 호출을 전역으로 녹화하는 설정도 아니다.
 원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
 
-2026-10-28 EXP-0051 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
+2026-10-28 EXP-0058 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
 2026-10-29 EXP-0055 확정 변환본은166개 학습/평가 예제와34개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
 train76/dev33/test57이며 기존 분할은 유지했다. 추가5개는 공개 지원 양식 문항 묶음이다. 전체 입력·저장 흐름 수로 세지 않는다.
 SK쉴더스 로그인 뒤 저장본은 `observed_draft`로 연결했다. 수동 저장 호출은 실패했으므로
-기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0051을 따른다.
+기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0058을 따른다.
 한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
 raw 단계 수를 검증된 행동 학습 예제 수로 세지 않으며, 새 녹화와 과거 원본 재사용을 구분한다.
 
@@ -262,7 +262,7 @@ python -m modeling.question_navigation.workflow_trace_index --workflow C:\privat
 반드시 해당 workflow에서 녹화한 Trace만 지정한다. 시간 연결만으로 같은 의도/필드/자료를 증명하지 않으며,
 `single_call_needs_review`도 검수된 행동 정답이 아니다. 복합 단계는 원자 호출마다 실제 사전 관찰과 승인 자료를
 대조해야 한다. `training_examples=0`, `training_use=not_approved`를 유지한다. 실제195단계의 연결 결과와
-시계 정밀도 한계는 EXP-0052를 참고한다. 과거 단계의 없는 관찰이나 호출을 새로 만들어 채우지 않는다.
+시계 정밀도 한계는 EXP-0059를 참고한다. 과거 단계의 없는 관찰이나 호출을 새로 만들어 채우지 않는다.
 
 SK쉴더스 추가 원본은 전체 해제 크기가200MiB 한도를 넘어 그대로는 거절됐다. 원본을 보존하고 호출 줄만
 복사한 진단 파생본의 원본/멤버/줄 해시를 함께 보관했다. 파생본은 화면 재현이나 정책 학습용이 아니며,
@@ -352,7 +352,29 @@ python -m modeling.question_navigation.local_form_lab --variants 4 --out C:\priv
 기존 실제 채용 데이터 분할과 별도이며 모델별 메시지/도구 계약 변환·이미지 검수 후에만 학습에 넣는다.
 Fara1.5-4B/MolmoWeb-4B/UI-TARS 후보 선정과 실제 정확도 검증은 별개다. 이번 CPU 수집기는 GPU 모델을 실행하지 않는다.
 
-## 화면·자료 참조 행동의 자율 학습 시험 (EXP-0057)
+## 화면·자료 참조 행동의 자율 학습 시험 (EXP-0060)
+
+후속 EXP-0061의 `visual_action_pool`은 여러 증강 묶음에서 원래 사례마다 완주 시연 하나를 고른다.
+원본 해시·분할 누출·프롬프트 계약을 검사하고, 고정 seed로 선택하므로 입력 폴더 순서에 영향받지 않는다.
+전체 시연을 유지하며 같은 사례의 CSS 변형을 독립 사례로 세지 않는다. 원본과 기존 분할은 덮어쓰지 않는다.
+
+```bash
+python -m modeling.question_navigation.visual_action_pool --source /private/visual-material-v1 --source /private/augmentation/visual-data --out /private/balanced-v1 --seed 214
+```
+
+출력의 `report.json`에 선택한 묶음·원본 해시·분할별 사례와 행동 수가 남는다. `test.jsonl`은 로컬 평가용이며 GPU 학습 전송에는 포함하지 않는다.
+
+공개 MiniWoB 자료는 별도 `miniwob_action_dataset`으로 변환·재실행한다(EXP-0062).
+좌표 클릭과 `material_input(public.text)`로 실행해 원래 완료 채점·원문 입력·사전/사후 관찰을 대조한다.
+인증·외부 네트워크·GPU 없이 실행하며 실패 자료와 중복 제외 내역은 보존한다.
+
+```bash
+python -m modeling.question_navigation.miniwob_action_dataset --source /private/miniwob-source --batch /private/miniwob-batch-v1 --batch /private/miniwob-batch-v2 --prompt-source /private/fara-source/_prompts.py --out /private/miniwob-material-v2
+```
+
+완료 뒤 달력 애니메이션 때문에 관찰이 다르면 최대1초 기다려 재검사한다. 새 행동·모델 피드백은 없다.
+원점수1은 공개 합성 과제의 스크립트 재현 성공이며 실제 모델 평가나 지원서 저장 성공이 아니다.
+기존 합성 양식·실사이트 분할과 별도로 유지하고 새 GPU 학습 실험에서 사용 여부를 먼저 정한다.
 
 `visual_action_dataset`는 합성 정답 시연의 중복 화면 번호/해시/원래 분할을 검사한다. 입력·선택·첨부는
 원문 값을 새로 생성하는 대신 자료 참조와 화면 좌표를 선택하는 도구로 바꾼다(ADR0068).
