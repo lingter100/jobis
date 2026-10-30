@@ -376,6 +376,21 @@ python -m modeling.question_navigation.miniwob_action_dataset --source /private/
 원점수1은 공개 합성 과제의 스크립트 재현 성공이며 실제 모델 평가나 지원서 저장 성공이 아니다.
 기존 합성 양식·실사이트 분할과 별도로 유지하고 새 GPU 학습 실험에서 사용 여부를 먼저 정한다.
 
+GPU 대기 중에는 `--training-only`로 학습 자료만 보충한다. 공개 과제 수집기의 `--seed-start`는 이전 seed와 겹치지 않게 지정한다. JPEG/PDF 합성 첨부는 `local_form_lab --binary-attachments`로 수집하며, 원래 첨부 파일 해시와 저장된 바이트를 대조한다.
+
+```bash
+python -m modeling.question_navigation.miniwob_collection --source /private/miniwob-source --out /private/train-new --seeds 100 --seed-start 60 --training-only
+python -m modeling.question_navigation.autonomous_prepare --out /private/attachment-expansion --variants 30 --layout-seed 2731 --training-only --binary-attachments --baseline /private/balanced-v1 --exclude /private/previous-augmentation/visual-data --prompt-source /private/fara-source/_prompts.py
+```
+
+학습 전용 단일 명령에는 기존 dev/test를 가진 `--baseline`이 필요하다. 수집→변환 재실행→기존/신규 중복 제외→고정 평가 원문 유지→train/dev ZIP 생성을 수행한다. 원래 JSONL/이미지와 이전 ZIP은 덮어쓰지 않는다. 기존 자료를 기준으로 별도 검수한 추가 묶음만 합칠 때는 다음 도구를 쓴다.
+
+```bash
+python -m modeling.question_navigation.visual_action_extend --baseline /private/frozen-data --addition /private/verified-train-addition --exclude /private/earlier-variant --out /private/extended-data
+```
+
+`report.json`에서 새 학습 예제 수·중복 제외 수·원래 사례 수와 dev/test 원문 해시 보존을 확인한다. 원래 분할 정책은 유지하며 실제 확대된 사례 목록은 `case-splits.json`과 그 해시에 기록한다. 추가 묶음에 dev/test 행이나 기존 평가 사례/예제가 있으면 거절한다. 공개 조작은 지원서 저장과 별도로 집계하며, JPEG/PDF 첨부 검증도 파일 내용 이해 학습을 뜻하지 않는다(EXP-0063).
+
 `visual_action_dataset`는 합성 정답 시연의 중복 화면 번호/해시/원래 분할을 검사한다. 입력·선택·첨부는
 원문 값을 새로 생성하는 대신 자료 참조와 화면 좌표를 선택하는 도구로 바꾼다(ADR0068).
 변환한 동작은 새 브라우저에서 실제 재실행해 저장된 값과 파일 해시, 새 context 재조회까지 통과해야 내보낸다.
