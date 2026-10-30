@@ -89,3 +89,4 @@
 | [0078](0078-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
 | [0079](0079-shared-gpu-training-budget.md) | 명시적 메모리 예산의 GPU 공유 학습 | 승인 |
 | [0080](0080-dom-first-form-agent-review.md) | 범용 폼 에이전트의 DOM 우선 결합 | 승인 (기준선 구현, 제품 완료 아님) |
+| [0081](0081-semantic-selection-boundary.md) | DOM 의미 선택과 실행 권한의 분리 | 승인 |
