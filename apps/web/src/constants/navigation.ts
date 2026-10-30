@@ -139,7 +139,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
 
 /** PC·모바일 공통 푸터 링크 */
 export const FOOTER_LINKS: NavLink[] = [
-  { label: "공지사항", href: ROUTES.comingSoon },
+  { label: "공지사항", href: ROUTES.notices },
   { label: "커뮤니티운영정책", href: ROUTES.comingSoon },
   { label: "FAQ", href: ROUTES.faq },
   { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
@@ -161,6 +161,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
   [
     { label: "FAQ", href: ROUTES.faq },
     { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
+    { label: "내 문의 내역", href: ROUTES.myInquiries },
     { label: "제휴 제안", href: ROUTES.comingSoon },
   ],
 ];

@@ -1,6 +1,6 @@
 # 비즈니스 API 계약
 
-기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결과 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
+기준 주소는 `/api/v1`이다. 현재 구현된 계약은 자체 회원가입·로그인, Google OIDC 로그인·연결, 계정 조회·수정·이메일 인증·비밀번호 변경·탈퇴, 관리자 인증·계정, 공지사항, FAQ, 문의와 커뮤니티다. JSON 시각이 추가되는 경우 UTC ISO-8601을 사용한다.
 
 ## 공통 인증
 
@@ -54,6 +54,7 @@
 - 이메일 또는 비밀번호 오류는 모두 `401 INVALID_CREDENTIALS`로 통일한다.
 - 연속 실패 5회 이후 잠금 기간에는 `423 ACCOUNT_TEMPORARILY_LOCKED`를 반환한다.
 - 정지·탈퇴 계정은 `403 ACCOUNT_UNAVAILABLE`을 반환한다.
+- 관리자 계정은 비밀번호가 맞아도 `403 ADMIN_LOGIN_REQUIRED`다. 관리자는 `POST /admin/auth/login`을 쓴다.
 
 ### `POST /auth/google`
 
@@ -74,6 +75,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 - 처음 보는 `sub`로 로그인만 요청하면 `409 GOOGLE_SIGNUP_REQUIRED`다.
 - 같은 이메일의 기존 자체 회원이 있으면 자동 병합하지 않고 `409 GOOGLE_ACCOUNT_LINK_REQUIRED`다. 자체 로그인 후 `/auth/google/link`를 사용한다.
 - 토큰의 서명·만료·발급자·대상 client ID·`sub`·검증 이메일을 확인하지 못하면 `401 INVALID_GOOGLE_ID_TOKEN`이다.
+- 관리자 계정에 연결된 `sub`면 `403 ADMIN_LOGIN_REQUIRED`다.
 
 ### `POST /auth/google/link`
 
@@ -86,7 +88,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 }
 ```
 
-현재 비밀번호로 재인증한 회원과 검증된 Google `sub`를 명시적으로 연결한다. 비밀번호가 틀리면 자체 로그인과 같은 실패·잠금 정책을 적용한다. 다른 회원에 연결된 Google 계정은 `409 GOOGLE_IDENTITY_ALREADY_LINKED`, 현재 회원에 이미 다른 Google 계정이 연결되어 있으면 `409 GOOGLE_IDENTITY_REPLACEMENT_NOT_ALLOWED`다.
+현재 비밀번호로 재인증한 회원과 검증된 Google `sub`를 명시적으로 연결한다. 비밀번호가 틀리면 자체 로그인과 같은 실패·잠금 정책을 적용한다. 다른 회원에 연결된 Google 계정은 `409 GOOGLE_IDENTITY_ALREADY_LINKED`, 현재 회원에 이미 다른 Google 계정이 연결되어 있으면 `409 GOOGLE_IDENTITY_REPLACEMENT_NOT_ALLOWED`다. 관리자 계정은 `403 GOOGLE_LINK_NOT_ALLOWED`다.
 
 ```json
 {
@@ -113,15 +115,440 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
   "id": 1,
   "email": "user@example.com",
   "nickname": "잡이스사용자",
-  "role": "USER"
+  "role": "USER",
+  "passwordChangeRequired": false
 }
 ```
 
-세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다.
+세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다. `passwordChangeRequired`는 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았을 때만 `true`다. 가입·로그인 응답도 같은 형식이다.
 
 ### `POST /auth/logout`
 
 현재 세션을 폐기하고 세션 쿠키를 즉시 만료시킨다. 성공은 본문 없는 `204 No Content`다.
+
+## 내 계정 API
+
+### `GET /account`
+
+유효한 Jobis 세션이 필요하다. 이메일·닉네임과 현재 계정에 실제로 존재하는 로그인 수단을 반환한다.
+
+```json
+{
+  "id": 1,
+  "email": "user@example.com",
+  "nickname": "잡이스사용자",
+  "emailVerified": false,
+  "loginMethods": ["LOCAL", "GOOGLE"]
+}
+```
+
+- `LOCAL`은 비밀번호 자격증명이 있을 때, `GOOGLE`은 Google `sub` 연결이 있을 때만 포함한다.
+- `emailVerified`는 자체 이메일 인증을 완료했거나 검증된 Google 연결 이메일과 Jobis 로그인 이메일이 같을 때 `true`다.
+- Google 연결 이메일이 다르더라도 계정 연결이나 Jobis 로그인 이메일을 자동 변경하지 않는다.
+
+### `PATCH /account`
+
+유효한 세션과 CSRF 토큰이 필요하다. 이번 계약에서 변경할 수 있는 값은 닉네임뿐이다.
+
+```json
+{
+  "nickname": "새닉네임"
+}
+```
+
+- 닉네임은 앞뒤 공백을 제거한 2~30자이며 대소문자 구분 없이 중복될 수 없다.
+- 성공은 `GET /account`와 같은 최신 계정 응답이다.
+- 중복은 `409 NICKNAME_ALREADY_EXISTS`, 길이 오류는 `400 INVALID_NICKNAME`이다.
+- 이메일 변경은 이 API의 범위가 아니다.
+
+### `POST /account/email-verification`
+
+유효한 세션과 CSRF 토큰이 필요하다. 현재 계정 이메일로 소유 확인 메일을 발송하고 `202 Accepted`와 아래 시각을 반환한다. 웹은 서버가 계산한 `resendAvailableAt`을 기준으로 재발송 남은 시간을 표시한다. 응답에 원문 토큰을 포함하지 않는다.
+
+```json
+{
+  "expiresAt": "2026-10-29T10:30:00Z",
+  "resendAvailableAt": "2026-10-29T10:01:00Z"
+}
+```
+
+- 링크 기본 만료는 30분이며 한 번만 사용할 수 있다.
+- 회원별 재요청 간격은 1분, 시간당 최대 5회다.
+- 이미 인증한 이메일은 `409 EMAIL_ALREADY_VERIFIED`다.
+- SMTP가 비활성화됐거나 발송에 실패하면 `503 EMAIL_DELIVERY_UNAVAILABLE`다.
+
+### `POST /account/email-verification/confirm`
+
+세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 메일 링크 화면이 아래 요청을 보내며 성공은 `204 No Content`다. 보안 메일 스캐너가 링크 조회만으로 토큰을 소비하지 않도록 사용자가 화면의 확인 버튼을 눌러야 한다.
+
+```json
+{
+  "token": "메일 링크에만 포함된 원문 일회 토큰"
+}
+```
+
+토큰 원문은 저장하지 않고 SHA-256 해시로 조회한다. 링크 화면은 결과에 맞는 안내와 내 계정 이동 경로를 제공한다.
+
+- 조회할 수 없는 변조·잘못된 토큰은 `400 INVALID_EMAIL_VERIFICATION_TOKEN`이다.
+- 만료된 토큰은 `410 EMAIL_VERIFICATION_TOKEN_EXPIRED`다.
+- 이미 사용했거나 재발송으로 무효화된 토큰은 `409 EMAIL_VERIFICATION_TOKEN_ALREADY_USED`다.
+- 회원이 탈퇴했거나 이메일 스냅샷과 현재 이메일이 다른 경우는 `400 INVALID_EMAIL_VERIFICATION_TOKEN`이다.
+
+### `POST /account/password`
+
+자체 비밀번호 계정 전용이다. 유효한 세션과 CSRF 토큰이 필요하다.
+
+```json
+{
+  "currentPassword": "현재 비밀번호",
+  "newPassword": "새 비밀번호"
+}
+```
+
+- 현재 비밀번호를 기존 로그인 잠금 정책으로 재확인한다.
+- 새 비밀번호는 가입과 같은 정책을 적용하고 현재 비밀번호와 달라야 한다.
+- 성공은 `204 No Content`이며 현재 브라우저를 포함한 모든 Jobis 세션을 폐기하고 세션 쿠키를 만료시킨다.
+- 비밀번호 자격증명이 없는 계정은 `400 PASSWORD_CHANGE_UNAVAILABLE`다. Google 전용 계정의 비밀번호 추가는 별도 범위다.
+
+### `POST /account/withdrawal`
+
+유효한 세션과 CSRF 토큰이 필요하다. `confirmation`은 정확히 `회원 탈퇴`여야 한다.
+
+자체 비밀번호 자격증명이 있는 계정:
+
+```json
+{
+  "confirmation": "회원 탈퇴",
+  "password": "현재 비밀번호"
+}
+```
+
+Google 전용 계정:
+
+```json
+{
+  "confirmation": "회원 탈퇴",
+  "googleCredential": "새로 발급받은 Google ID 토큰"
+}
+```
+
+- 자체 계정은 현재 비밀번호, Google 전용 계정은 현재 회원에 연결된 것과 동일한 Google `sub`를 다시 확인한다.
+- 성공은 `204 No Content`이며 모든 인증 수단·세션과 중앙 개인 자료를 삭제하고 계정을 `WITHDRAWN` tombstone으로 비식별화한다.
+- 즐겨찾기·알림·좋아요·투표·차단 관계는 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
+- 암호화 파일은 즉시 삭제를 시도하고 실패 항목은 `account_file_deletion` 대기열에서 재시도한다.
+- 아직 별도 저장소가 구현되지 않은 실행기 사이트 세션의 물리 삭제까지 완료했다는 의미는 아니다.
+
+## 관리자 API
+
+[ADR-0072](../adr/0072-admin-account-and-area.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
+
+초기 비밀번호를 바꾸기 전(`passwordChangeRequired = true`)에는 `GET /auth/csrf`, `GET /auth/me`, `POST /auth/logout`, `POST /admin/auth/password`만 허용하고 나머지는 `403 PASSWORD_CHANGE_REQUIRED`다.
+
+### `POST /admin/auth/login`
+
+요청·잠금·실패 응답은 `POST /auth/login`과 같고 관리자 계정만 세션을 받는다. 일반 회원 계정은 비밀번호가 맞아도 `403 ADMIN_ACCOUNT_REQUIRED`다. 응답은 회원 응답이며 `passwordChangeRequired`로 비밀번호 변경 화면 이동 여부를 판단한다.
+
+### `POST /admin/auth/password`
+
+```json
+{
+  "currentPassword": "initial-password1!",
+  "newPassword": "changed-password2@"
+}
+```
+
+- 성공: 본문 없는 `204 No Content`. 변경 필요 표시가 풀리고 현재 세션을 그대로 쓴다.
+- 현재 비밀번호 오류는 `401 INVALID_CREDENTIALS`이며 로그인과 같은 실패 횟수·잠금을 적용한다.
+- 새 비밀번호가 규칙에 맞지 않으면 `400 WEAK_PASSWORD`, 현재와 같으면 `400 PASSWORD_REUSED`다.
+
+### `GET /admin/accounts`
+
+관리자 계정 목록을 ID 오름차순으로 반환한다. 비밀번호·세션 정보는 없다.
+
+```json
+[
+  {
+    "id": 1,
+    "email": "jobis_admin@jobis.ssafy",
+    "nickname": "jobis_admin",
+    "status": "ACTIVE",
+    "createdAt": "2026-10-27T05:00:00Z"
+  }
+]
+```
+
+### `POST /admin/accounts`
+
+```json
+{
+  "email": "staff@example.com",
+  "name": "운영 담당"
+}
+```
+
+- 성공: `201 Created`. 서버가 비밀번호 규칙에 맞는 16자 초기 비밀번호를 만들어 **이 응답에서 한 번만** 돌려준다. 서버에는 해시만 저장하며 다시 조회할 수 없다.
+- 이메일은 소문자로 정규화하며 도메인은 제한하지 않는다. `name`은 앞뒤 공백 제거 후 2~30자이고 닉네임으로 쓴다.
+- 이미 쓰는 이메일·이름은 `409 EMAIL_ALREADY_EXISTS` · `NICKNAME_ALREADY_EXISTS`다. 일반 회원을 관리자로 승격하는 API는 없다.
+- 감사 로그 `ADMIN_ACCOUNT_CREATE`(대상 `MEMBER`, 변경 내용에 이메일·이름. 비밀번호는 넣지 않음).
+
+```json
+{
+  "id": 2,
+  "email": "staff@example.com",
+  "nickname": "운영 담당",
+  "initialPassword": "xY7#..."
+}
+```
+
+### `POST /admin/accounts/{memberId}/suspend`
+
+관리자 권한 회수는 해당 관리자 계정의 이용 중지로 한다.
+
+```json
+{ "reason": "담당 종료" }
+```
+
+- 성공: `200 OK`, 계정 목록 항목 형식(`status: "SUSPENDED"`). 중지된 계정의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+- `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다.
+- 본인은 `400 SELF_SUSPEND_NOT_ALLOWED`, 관리자 계정이 아니거나 없으면 `404 ADMIN_ACCOUNT_NOT_FOUND`, 이미 중지된 계정은 `409 ADMIN_ACCOUNT_NOT_ACTIVE`다.
+- 감사 로그 `ROLE_REVOKE`(사유, 상태 변경 전후).
+- 다시 쓰게 하려면 [회원 관리](#회원-관리)의 `POST /admin/members/{memberId}/unsuspend`를 쓴다.
+
+### 첫 관리자
+
+API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BOOTSTRAP_INITIAL_PASSWORD`가 모두 있을 때만 관리자 계정 1개를 만든다. 같은 이메일의 일반 회원이 있거나 초기 비밀번호가 비밀번호 규칙에 맞지 않으면 만들지 않고 로그만 남긴다. 닉네임은 이메일 `@` 앞부분이다. 감사 로그 `ADMIN_BOOTSTRAP`의 수행자는 생성된 계정 자신이다. 첫 로그인 비밀번호 변경 규칙도 같다.
+
+### 회원 관리
+
+WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 주지 않는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
+| `GET /admin/members/{memberId}` | 회원 한 명. 신고 관리에서 넘어올 때 쓴다. 관리자 계정도 조회된다 |
+| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다 |
+| `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 회원(이용 중지된 관리자 계정 포함)을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다 |
+
+항목 형식:
+
+```json
+{
+  "id": 12,
+  "email": "user@example.com",
+  "nickname": "잡이스",
+  "role": "USER",
+  "status": "SUSPENDED",
+  "createdAt": "2026-10-01T03:00:00Z",
+  "suspendedAt": "2026-10-28T05:00:00Z",
+  "suspendReason": "광고 도배"
+}
+```
+
+- 정지 `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다. 해제 `reason`은 500자 이하다.
+- 정지된 회원의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+- 관리자 계정 정지는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 이미 정지·탈퇴한 회원 정지는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
+- 감사 로그 `MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
+
+## 공지사항 API
+
+WF-ADM-10·SC-31. 공지 상태는 저장하지 않고 조회 시각으로 계산한다. `publishedAt`이 없으면 `DRAFT`(작성 중), 미래면 `SCHEDULED`(예약), 지났으면 `PUBLISHED`(게시 중)다. 본문은 HTML 없이 일반 텍스트이며 화면은 줄바꿈만 살린다.
+
+### `GET /notices`
+
+로그인 없이 호출한다. 게시 중인 공지만 상단 고정 먼저, 그다음 게시 시각 최신순으로 준다. `page`(기본 0), `size`(기본 20, 1~50으로 보정).
+
+```json
+{
+  "items": [
+    { "id": 3, "title": "서비스 점검 안내", "pinned": true, "publishedAt": "2026-10-28T01:00:00Z" }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+### `GET /notices/{noticeId}`
+
+로그인 없이 호출한다. 응답은 목록 항목에 `body`를 더한 형식이다. 없거나 작성 중·예약 공지는 모두 `404 NOTICE_NOT_FOUND`다.
+
+### 관리자 공지 API
+
+관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙).
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/notices?page&size` | 작성 중·예약을 포함한 전체 공지를 ID 최신순으로. 항목은 `id`·`title`·`pinned`·`status`·`publishedAt`·`updatedAt` |
+| `GET /admin/notices/{id}` | 본문·상태·생성·수정 시각 포함 상세 |
+| `POST /admin/notices` | 작성. 항상 작성 중으로 저장하고 `201 Created` |
+| `PUT /admin/notices/{id}` | 제목·본문·상단 고정 수정. 게시 상태는 바꾸지 않는다 |
+| `POST /admin/notices/{id}/publish` | 게시. 본문 `{ "publishAt": "..." }`는 생략 가능하며 비었거나 지난 시각이면 지금, 미래면 예약. 작성 중·예약 공지만 가능하고 게시 중이면 `409 NOTICE_ALREADY_PUBLISHED`. 감사 로그 `NOTICE_PUBLISH` |
+| `POST /admin/notices/{id}/unpublish` | 내리기. 게시 시각을 지워 작성 중으로 되돌린다. 작성 중이면 `409 NOTICE_NOT_PUBLISHED`. 감사 로그 `NOTICE_UNPUBLISH` |
+
+작성·수정 요청은 `{ "title": "...", "body": "...", "pinned": false }`다. 제목은 앞뒤 공백 제거 후 1~200자, 본문은 공백만이 아닌 1~20,000자다. 없는 공지는 `404 NOTICE_NOT_FOUND`다. 감사 로그의 변경 내용에는 제목과 게시(또는 내리기 전) 시각을 남긴다. 공지 삭제 API는 없다.
+
+## FAQ API
+
+WF-SUP-01·WF-ADM-10. 분류는 `NEW_FEATURE`(신규 기능 가이드) · `TROUBLESHOOTING`(문제 해결 가이드) · `CUSTOM_USE`(맞춤 이용 가이드) · `SELF_SERVICE`(셀프 이용 가이드)이며 이 순서로 보여준다. 분류 안에서는 `sortOrder` 오름차순이다. FAQ는 삭제하지 않고 숨김(`published: false`)으로 내린다.
+
+### `GET /faqs`
+
+로그인 없이 호출한다. 게시된 FAQ 전체를 페이지 없이 준다.
+
+```json
+[
+  { "id": 1, "category": "TROUBLESHOOTING", "question": "비밀번호를 잊었어요.", "answer": "..." }
+]
+```
+
+### 관리자 FAQ API
+
+관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 모든 변경은 감사 로그 `FAQ_EDIT`(대상 `FAQ`)에 남긴다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/faqs` | 숨김을 포함한 전체. 항목은 `id`·`category`·`question`·`answer`·`sortOrder`·`published`·`updatedAt` |
+| `POST /admin/faqs` | 작성. 해당 분류의 맨 뒤에 추가하고 `201 Created`. 감사 로그 변경 내용은 `created`(분류·질문·게시 여부) |
+| `PUT /admin/faqs/{id}` | 분류·질문·답변·게시 여부 수정. 게시/숨김도 이 요청으로 바꾼다. 분류를 바꾸면 새 분류의 맨 뒤로 간다. 바뀐 값이 없으면 감사 로그를 남기지 않는다. 감사 로그에는 분류·질문·게시 여부의 전후값과 답변 변경 여부(`"answer": "changed"`)만 남긴다 |
+| `PUT /admin/faqs/order` | `{ "category": "...", "ids": [3, 1, 2] }`. 분류에 속한 FAQ id 전체를 원하는 순서로 보내면 1부터 다시 매긴다. 빠진 id·다른 분류 id·중복이 있으면 `400 FAQ_ORDER_MISMATCH`. 감사 로그 대상 ID는 분류 이름, 변경 내용은 전후 id 순서 |
+
+작성·수정 요청은 `{ "category": "...", "question": "...", "answer": "...", "published": true }`다. 질문은 앞뒤 공백 제거 후 1~300자, 답변은 1~5,000자다. 없는 FAQ는 `404 FAQ_NOT_FOUND`, 알 수 없는 분류는 `400 INVALID_REQUEST`다.
+
+## 문의 API
+
+WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 사람의 문의는 보류, ADR-0072). 남의 문의·첨부는 모두 `404 INQUIRY_NOT_FOUND`다. 문의는 대화 방식이다([ADR-0073](../adr/0073-inquiry-conversation.md)). 첫 질문 뒤에 사용자 추가 질문과 관리자 답변이 시간순으로 쌓이고, 종료(`CLOSED`)된 문의에는 더 쓸 수 없다.
+
+### `POST /inquiries`
+
+`multipart/form-data`로 보낸다. CSRF 헤더가 필요하다.
+
+| 부분 | 내용 |
+| --- | --- |
+| `inquiry` | `application/json` 부분. 아래 필드 |
+| `attachments` | 선택. 이미지 파일 0~3개 |
+
+```json
+{
+  "clientRequestId": "3f2b1c9e-8a7d-4e21-9f0a-2b6c5d4e3f10",
+  "type": "JOB_POSTING",
+  "content": "마감일이 원문과 달라요.",
+  "replyEmail": "user@example.com",
+  "privacyAgreed": true,
+  "postingId": "Saramin-ABC",
+  "postingUrl": "https://jobis.example/jobs/view/?id=Saramin-ABC"
+}
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `clientRequestId` | 웹이 문의 창을 열 때 만든 UUID. 같은 회원이 같은 값으로 다시 보내면 새로 접수하지 않고 처음 결과를 `200 OK`로 준다(새 접수는 `201 Created`). 대소문자는 구분하지 않는다 |
+| `type` | `SERVICE`(서비스 이용) · `COVER_LETTER`(자기소개서 작성·관리) · `AUTO_APPLY`(지원서 자동 입력) · `JOB_POSTING`(채용공고) · `ACCOUNT`(계정·로그인) · `BUG_REPORT`(오류 신고) · `OTHER`(기타) |
+| `content` | 앞뒤 공백 제거 후 1~5,000자 |
+| `replyEmail` | 이메일 형식, 255자 이하. 답변은 이메일로 보내지 않고 앱의 내 문의 내역에서 확인한다 |
+| `privacyAgreed` | `true`여야 한다 |
+| `postingId`·`postingUrl` | 공고 오류 신고용. `type`이 `JOB_POSTING`일 때만 넣을 수 있고 URL은 http(s)만 허용한다 |
+| 첨부 | PNG·JPEG·GIF·WebP만. 확장자·요청 형식이 아니라 파일 시그니처로 판별하고 저장 형식도 판별 결과로 정한다. 각 2MiB, 글당 최대 3개, 문의당 10개(대화 글 포함). 중앙 DB에 저장한다 |
+
+응답은 `{ "id": 1, "inquiryNo": "INQ-20261028-0001", "status": "RECEIVED", "createdAt": "..." }`다. 접수번호의 날짜는 한국 날짜, 번호는 그날 접수 순서다.
+
+주요 오류: 입력값 `400 INVALID_REQUEST`(`details`에 필드별 사유, 첨부 개수는 `attachments`), 형식이 다른 첨부 `400 UNSUPPORTED_ATTACHMENT_TYPE`, 2MiB 초과 `400 ATTACHMENT_TOO_LARGE`(multipart 한도를 넘으면 `413 ATTACHMENT_TOO_LARGE`), 같은 날 동시 접수가 계속 겹치면 `409 INQUIRY_BUSY`(같은 `clientRequestId`로 다시 보내면 된다).
+
+### `GET /inquiries`
+
+본인 문의를 최신순으로 준다. `page`(기본 0), `size`(기본 20, 1~50). 항목은 `id`·`inquiryNo`·`type`·`status`·`createdAt`·`answeredAt`이고 응답은 `{items, page, size, hasNext}`다. `status`는 `RECEIVED`(접수) · `IN_PROGRESS`(처리 중) · `ANSWERED`(답변 완료) · `CLOSED`(종료)다.
+
+### `POST /inquiries/{inquiryId}/messages`
+
+본인 문의에 이어서 묻는다. `multipart/form-data`로 `message`(JSON)와 선택 `attachments`(이미지 0~3개)를 보낸다.
+
+```json
+{ "clientRequestId": "8c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f", "body": "추가로 궁금한 점이 있어요." }
+```
+
+- `clientRequestId`는 글 입력란을 열 때 만든 UUID다. 같은 값으로 다시 보내면 새로 저장하지 않고 처음 글을 `200 OK`로 준다(새 글은 `201 Created`).
+- `body`는 앞뒤 공백 제거 후 1~5,000자다. 첨부 규칙은 첫 문의와 같고 문의 하나의 첨부가 10개를 넘으면 `400 INVALID_REQUEST`(`details.attachments`)다.
+- 저장하면 문의 상태가 `RECEIVED`로 돌아가 관리자 접수 목록에 다시 올라온다.
+- 종료된 문의는 `409 INQUIRY_CLOSED`다.
+- 응답은 대화 글 하나: `{ id, authorType: "USER", body, createdAt, attachments[] }`.
+
+### `GET /inquiries/{inquiryId}`
+
+본인 문의 상세. 목록 항목에 다음을 더한다.
+
+| 필드 | 내용 |
+| --- | --- |
+| `content`·`attachments` | 첫 질문과 그 첨부 `[{id, originalName, contentType, sizeBytes}]`. 파일 내용은 넣지 않는다 |
+| `messages` | 첫 질문 뒤의 대화를 시간순으로. `[{id, authorType: "USER"|"ADMIN", body, createdAt, attachments[]}]`. 관리자 회원 ID는 넣지 않는다 |
+| `replyEmail`·`postingId`·`postingUrl` | 접수 때 보낸 값 |
+| `answeredAt`·`closedAt` | 첫 답변 시각, 종료 시각. 종료 후 30일 뒤 문의·대화·첨부가 삭제된다 |
+
+### `GET /inquiries/{inquiryId}/attachments/{attachmentId}`
+
+본인 문의의 첨부 이미지 원본(첫 질문·대화 글의 첨부 모두). 저장할 때 판별한 형식으로 응답하고 `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`를 붙인다.
+
+## 관리자 문의 API
+
+WF-ADM-09·[ADR-0073](../adr/0073-inquiry-conversation.md). 관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 없는 문의·첨부는 `404 INQUIRY_NOT_FOUND`다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/inquiries?status&type&page&size` | 최신순 목록. `status`·`type`은 생략하면 거르지 않는다. 항목은 `id`·`inquiryNo`·`type`·`status`·`memberId`·`replyEmail`·`createdAt`·`lastAnsweredAt`·`closedAt` |
+| `GET /admin/inquiries/{id}` | 목록 항목에 `content`·`postingId`·`postingUrl`·`answeredAt`·`closedReason`, 첫 질문 첨부 `attachments`, 대화 `messages[{id, authorType, authorNickname, body, createdAt, attachments[]}]`를 더한다. `authorNickname`은 관리자 글에만 있다 |
+| `GET /admin/inquiries/{id}/attachments/{attachmentId}` | 첨부 이미지 원본. 사용자 API와 같은 헤더(`nosniff`, `private, no-store`) |
+| `POST /admin/inquiries/{id}/messages` | 답변. 사용자 추가 질문과 같은 multipart 형식(`message` JSON `{clientRequestId, body}` + 이미지 0~3개)과 규칙(재전송 시 처음 글 `200`, 종료 문의 `409 INQUIRY_CLOSED`, 문의당 첨부 10개). 저장하면 `ANSWERED`, 첫 답변이면 `answeredAt`, 항상 `lastAnsweredAt`을 갱신한다. 감사 로그 `INQUIRY_ANSWER`(대상 `INQUIRY`, 변경 내용은 글 ID·글자 수·첨부 수만이고 본문은 넣지 않는다) |
+| `PUT /admin/inquiries/{id}/status` | `{ "status": "IN_PROGRESS", "reason": "..." }`. 아래 규칙. 감사 로그 `INQUIRY_STATUS`(전후 상태, 종료면 사유) |
+
+상태 변경 규칙:
+
+- `RECEIVED` ⇄ `IN_PROGRESS`는 자유롭게 바꾼다. 같은 상태로 바꾸면 아무것도 하지 않는다.
+- `CLOSED`는 어느 상태에서든 가능하지만 `reason`(1~500자)이 필수다. 비어 있으면 `400 INVALID_REQUEST`(`details.reason`). `closedAt`·`closedReason`이 기록되고 이때부터 보관 기간을 센다.
+- `ANSWERED`로는 바꿀 수 없다(`400`, 답변을 등록하면 바뀐다). `ANSWERED` 문의를 `RECEIVED`·`IN_PROGRESS`로 되돌리면 `409 INVALID_STATUS_CHANGE`(사용자가 추가로 물으면 자동으로 접수로 돌아간다).
+- `CLOSED` 문의는 바꿀 수 없다(`409 INQUIRY_CLOSED`).
+
+### 정리 작업
+
+API가 매일 03:30(한국 시간)에 실행한다. 마지막 답변 뒤 7일(`INQUIRY_AUTO_CLOSE_AFTER`) 동안 사용자 응답이 없는 `ANSWERED` 문의를 `CLOSED`(사유 "자동 종료")로 바꾸고, 종료 후 30일(`INQUIRY_RETENTION`)이 지난 문의를 첨부·대화와 함께 삭제한다. 시스템 동작이라 감사 로그 대신 서버 로그에 건수만 남긴다. `INQUIRY_CLEANUP_ENABLED=false`면 실행하지 않는다.
+
+## 관리자 신고 API
+
+WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-api) 공통 규칙). 같은 대상(`targetType`, `targetId`)에 들어온 신고를 한 묶음으로 보고 접수(`RECEIVED`) 신고를 한 번에 처리한다. `targetType`은 `POST`·`COMMENT`·`MEMBER`다. 처리 사유는 신고 행에 칸이 없어 감사 로그에 남기고, 신고 행에는 처리자(`handledBy`)·처리 시각(`handledAt`)을 기록한다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/reports?status&targetType&page&size` | 묶음 목록. `status`는 생략하면 `RECEIVED`이고, 그 상태의 신고만 묶는다. 마지막 신고 순, `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
+| `GET /admin/reports/{targetType}/{targetId}` | 묶음 상세. 대상 요약, 원문 `body`(글·댓글, 숨긴 것도 보인다), 댓글이면 `postTitle`, 접수 신고 수 `pendingCount`, 모든 상태의 신고 `reports[{id, reporterId, reporterNickname, reason, status, createdAt, handledBy, handledByNickname, handledAt}]`(최신순). 신고가 없으면 `404 REPORT_NOT_FOUND` |
+| `POST /admin/reports/{POST\|COMMENT}/{id}/hide` | 글·댓글을 숨기고 접수 신고를 `RESOLVED`로 닫는다. 댓글이면 글의 `commentCount`에서 1을 뺀다. 감사 로그 `REPORT_HIDE` |
+| `POST /admin/reports/{POST\|COMMENT}/{id}/restore` | 숨긴 글·댓글을 다시 보이게 한다. 댓글이면 `commentCount`에 1을 더한다. 신고 상태는 바꾸지 않는다. 감사 로그 `REPORT_RESTORE` |
+| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다 |
+| `POST /admin/reports/{targetType}/{targetId}/reject` | 조치하지 않고 접수 신고를 `REJECTED`로 닫는다. 감사 로그 `REPORT_REJECT` |
+
+목록 항목:
+
+```json
+{
+  "targetType": "COMMENT",
+  "targetId": 31,
+  "reportCount": 2,
+  "firstReportedAt": "2026-10-28T01:00:00Z",
+  "lastReportedAt": "2026-10-28T03:00:00Z",
+  "target": {
+    "exists": true,
+    "summary": "댓글 본문 앞 80자…",
+    "postId": 7,
+    "memberId": 12,
+    "memberNickname": "글쓴이",
+    "memberEmail": "writer@example.com",
+    "memberStatus": "ACTIVE",
+    "hidden": false
+  }
+}
+```
+
+- `target.summary`는 글 제목, 댓글 본문 앞부분, 사용자 닉네임이다. `postId`는 글이면 자신, 댓글이면 달린 글이다. `memberId`는 글·댓글 작성자 또는 신고된 사용자다. 대상 행이 없으면 `exists: false`이고 나머지는 비어 있다.
+- 처리 요청 본문은 `{ "reason": "..." }`이며 1~500자 필수다. 비어 있으면 `400 INVALID_REQUEST`다.
+- 접수 신고가 없으면 `409 NO_PENDING_REPORTS`다(복구 제외). 이미 숨긴 대상을 숨기면 `409 ALREADY_HIDDEN`, 숨기지 않은 대상을 복구하면 `409 NOT_HIDDEN`이다. 다른 경로로 이미 숨기거나 정지한 대상에 남은 신고는 조치 없음으로 정리한다.
+- 사용자 신고에 숨김·복구를 요청하면 `400 REPORT_ACTION_NOT_SUPPORTED`다. 사용자 정지 해제는 회원 관리에서 한다.
+- 감사 로그 대상 종류는 글 `COMMUNITY_POST`, 댓글 `COMMUNITY_COMMENT`, 사용자 `MEMBER`다. 변경 내용에는 처리한 신고 수와 숨김 전후, 댓글이면 글 ID만 넣고 본문은 넣지 않는다.
 
 ## 커뮤니티 API
 

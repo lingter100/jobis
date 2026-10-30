@@ -28,6 +28,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.*;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -62,6 +63,7 @@ class MaterialIntegrationTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper mapper;
   @Autowired MaterialPurgeService purge;
+  @Autowired PlatformTransactionManager transactionManager;
 
   @BeforeEach
   void setup() throws Exception {
@@ -175,8 +177,9 @@ class MaterialIntegrationTest {
   }
 
   @Test
-  void storesAllFourCategoriesEncryptedAndDownloadsOriginalBytes() throws Exception {
-    for (String category : List.of("CERTIFICATE", "PHOTO", "AWARD", "PORTFOLIO")) {
+  void storesAllCategoriesEncryptedAndDownloadsOriginalBytes() throws Exception {
+    for (var value : MaterialInput.Category.values()) {
+      String category = value.name();
       var uploaded = category.equals("PHOTO") ? image("사진.jpg") : pdf(false);
       var row = create(UUID.randomUUID().toString(), category, uploaded);
       assertThat(row.get("category").asText()).isEqualTo(category);
@@ -205,8 +208,8 @@ class MaterialIntegrationTest {
                       "sandbox; default-src 'none'; frame-ancestors 'self'"));
     }
     mvc.perform(get("/api/v1/career-materials").with(owner(1)))
-        .andExpect(jsonPath("$.length()").value(4));
-    assertThat(diskFiles()).isEqualTo(4);
+        .andExpect(jsonPath("$.length()").value(MaterialInput.Category.values().length));
+    assertThat(diskFiles()).isEqualTo(MaterialInput.Category.values().length);
   }
 
   @Test
@@ -537,6 +540,202 @@ class MaterialIntegrationTest {
     assertThat(jdbc.queryForObject("SELECT content FROM experience", String.class)).isEqualTo("원문");
     mvc.perform(get("/api/v1/career-materials?deleted=true").with(owner(1)))
         .andExpect(jsonPath("$.length()").value(0));
+  }
+
+  @Test
+  void concurrentRestoreAndPermanentDeletionCannotRestoreRemovedFiles() throws Exception {
+    var row = created("EDUCATION");
+    String url = "/api/v1/career-materials/" + row.get("id").asText();
+    mvc.perform(delete(url + "?revision=0").with(owner(1)).with(csrf()))
+        .andExpect(status().isNoContent());
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var start = new CountDownLatch(1);
+      var restore =
+          executor.submit(
+              () -> {
+                start.await();
+                return mvc.perform(post(url + "/restore?revision=1").with(owner(1)).with(csrf()))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+              });
+      var remove =
+          executor.submit(
+              () -> {
+                start.await();
+                return mvc.perform(
+                        delete(url + "/permanent?revision=1").with(owner(1)).with(csrf()))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+              });
+      start.countDown();
+      int restored = restore.get(10, TimeUnit.SECONDS);
+      int removed = remove.get(10, TimeUnit.SECONDS);
+      if (restored == 200) {
+        assertThat(removed).isEqualTo(409);
+        assertThat(diskFiles()).isEqualTo(1);
+        mvc.perform(get(fileUrl(row)).with(owner(1))).andExpect(status().isOk());
+      } else {
+        assertThat(restored).isEqualTo(404);
+        assertThat(removed).isEqualTo(204);
+        assertThat(diskFiles()).isZero();
+        mvc.perform(get(fileUrl(row)).with(owner(1))).andExpect(status().isNotFound());
+      }
+    }
+  }
+
+  @Test
+  void permanentlyDeletesAllVersionsAndRejectsRestoreAndReuse() throws Exception {
+    var row = created("TRANSCRIPT");
+    String id = row.get("id").asText();
+    mvc.perform(
+            multipart("/api/v1/career-materials/" + id + "/files")
+                .file(part(Map.of("id", UUID.randomUUID(), "revision", 0)))
+                .file(image("new.png"))
+                .with(owner(1))
+                .with(csrf()))
+        .andExpect(status().isOk());
+    assertThat(diskFiles()).isEqualTo(2);
+    mvc.perform(
+            delete("/api/v1/career-materials/" + id + "?revision=1").with(owner(1)).with(csrf()))
+        .andExpect(status().isNoContent());
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mvc.perform(
+              delete("/api/v1/career-materials/" + id + "/permanent?revision=2")
+                  .with(owner(1))
+                  .with(csrf()))
+          .andExpect(status().isNoContent());
+    }
+    assertThat(diskFiles()).isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM attachment_file WHERE upload_status='PURGED'", Integer.class))
+        .isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject("SELECT title FROM career_material WHERE id=?", String.class, id))
+        .isEmpty();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM career_material WHERE id=? AND purge_completed_at IS NOT"
+                    + " NULL",
+                Integer.class,
+                id))
+        .isEqualTo(1);
+    mvc.perform(get("/api/v1/career-materials?deleted=true").with(owner(1)))
+        .andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(get(fileUrl(row)).with(owner(1))).andExpect(status().isNotFound());
+    mvc.perform(
+            post("/api/v1/career-materials/" + id + "/restore?revision=3")
+                .with(owner(1))
+                .with(csrf()))
+        .andExpect(status().isNotFound());
+    mvc.perform(
+            multipart("/api/v1/career-materials")
+                .file(part(metadata(id, "TRANSCRIPT", 0)))
+                .file(image("again.png"))
+                .with(owner(1))
+                .with(csrf()))
+        .andExpect(status().isNotFound());
+    assertThat(diskFiles()).isZero();
+  }
+
+  @Test
+  void permanentDeletionRequiresOwnerCsrfTrashAndCurrentRevision() throws Exception {
+    var row = created("MILITARY");
+    String url = "/api/v1/career-materials/" + row.get("id").asText();
+    mvc.perform(delete(url + "/permanent?revision=0").with(csrf()))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(delete(url + "/permanent?revision=0").with(owner(1)))
+        .andExpect(status().isForbidden());
+    mvc.perform(delete(url + "/permanent?revision=0").with(owner(2)).with(csrf()))
+        .andExpect(status().isNotFound());
+    mvc.perform(delete(url + "/permanent?revision=0").with(owner(1)).with(csrf()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("MATERIAL_NOT_IN_TRASH"));
+    mvc.perform(delete(url + "?revision=0").with(owner(1)).with(csrf()))
+        .andExpect(status().isNoContent());
+    mvc.perform(delete(url + "/permanent?revision=0").with(owner(1)).with(csrf()))
+        .andExpect(status().isConflict());
+    mvc.perform(delete(url + "/permanent?revision=-1").with(owner(1)).with(csrf()))
+        .andExpect(status().isConflict());
+    assertThat(diskFiles()).isEqualTo(1);
+    mvc.perform(post(url + "/restore?revision=1").with(owner(1)).with(csrf()))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void permanentDeletionPreservesEveryVersionWhenExperienceReferencesAFile() throws Exception {
+    var row = created("PORTFOLIO");
+    String id = row.get("id").asText();
+    var next =
+        json(
+            mvc.perform(
+                    multipart("/api/v1/career-materials/" + id + "/files")
+                        .file(part(Map.of("id", UUID.randomUUID(), "revision", 0)))
+                        .file(image("next.png"))
+                        .with(owner(1))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn());
+    jdbc.update(
+        "INSERT INTO"
+            + " experience(id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
+            + " VALUES(?,1,'출처','원문','EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
+        UUID.randomUUID().toString(),
+        next.get("currentFile").get("id").asText(),
+        next.get("currentFile").get("sha256").asText());
+    mvc.perform(
+            delete("/api/v1/career-materials/" + id + "?revision=1").with(owner(1)).with(csrf()))
+        .andExpect(status().isNoContent());
+    mvc.perform(
+            delete("/api/v1/career-materials/" + id + "/permanent?revision=2")
+                .with(owner(1))
+                .with(csrf()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("MATERIAL_IN_USE"));
+    assertThat(diskFiles()).isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM attachment_file WHERE upload_status='READY'", Integer.class))
+        .isEqualTo(2);
+    mvc.perform(get("/api/v1/career-materials/" + id).with(owner(1)))
+        .andExpect(jsonPath("$.title").value("검증 자료"))
+        .andExpect(jsonPath("$.revision").value(2));
+  }
+
+  @Test
+  void failedPermanentFileRemovalCanBeRetriedImmediatelyOrByScheduledCleanup() throws Exception {
+    var failingStorage =
+        new MaterialStorage(ROOT.toString(), KEY) {
+          @Override
+          public void remove(String key) {
+            throw MaterialStorage.unavailable();
+          }
+        };
+    var failingPurge =
+        new MaterialPurgeService(jdbc, failingStorage, Clock.systemUTC(), transactionManager);
+    for (boolean background : List.of(false, true)) {
+      var row = created("EDUCATION");
+      UUID id = UUID.fromString(row.get("id").asText());
+      mvc.perform(
+              delete("/api/v1/career-materials/" + id + "?revision=0").with(owner(1)).with(csrf()))
+          .andExpect(status().isNoContent());
+      assertThatThrownBy(() -> failingPurge.deletePermanently(1, id, 1))
+          .isInstanceOf(MaterialException.class);
+      assertThat(diskFiles()).isEqualTo(1);
+      mvc.perform(get("/api/v1/career-materials/" + id).with(owner(1)))
+          .andExpect(status().isNotFound());
+      mvc.perform(
+              post("/api/v1/career-materials/" + id + "/restore?revision=2")
+                  .with(owner(1))
+                  .with(csrf()))
+          .andExpect(status().isNotFound());
+      if (background) assertThat(purge.purgeExpired()).isEqualTo(1);
+      else purge.deletePermanently(1, id, 1);
+      assertThat(diskFiles()).isZero();
+      assertThat(purge.purgeExpired()).isZero();
+    }
   }
 
   @Test

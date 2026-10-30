@@ -37,7 +37,7 @@ Python + FastAPI를 사용한다. 실제 추론·학습은 승인 후 미배정 
 - 웹 목록·상세는 자동 확보 로고 → 기존 정적 로고 → 기업명 첫 글자 순서로 표시한다. 홈페이지 미등록·수집 금지·이미지 미발견 기업은 자동으로 채워지지 않는다.
 - `--export-web ../../apps/web`를 지정하면 검증된 저장 로고를 웹의 초기 정적 자산으로 내보낸다. 서버의 새 로고 API가 아직 배포되지 않은 경우에도 확보한 로고를 표시한다. 출처 주소는 `source-company-logos.json`에 남기며 생성 자산은 공고 본문·개인 자료를 포함하지 않는다.
 
-검증 결과와 제한은 [EXP-0039](../../docs/records/experiments/0039-company-logo-collection.md)에 기록한다.
+검증 결과와 제한은 [EXP-0058](../../docs/records/experiments/0058-company-logo-collection.md)에 기록한다.
 
 ```text
 collector/            공고 수집기 (출처별 수집 → SQLite 저장 → 출처 간 중복 묶기)
@@ -309,7 +309,7 @@ AI API가 실행되면 `LogoWorker`가 요청 처리와 별개로 시작되어, 
 
 로컬 DB 접속 설정이 없어 공개 개발 공고로 화면을 검증할 때에는 `python -m app.public_preview --upstream <공개 HTTPS API 원점> --database <별도 로컬 SQLite 경로>`를 사용할 수 있다. 127.0.0.1:8000에만 바인딩하며 공개 공고·공고 이미지 경로만 중계한다. 인증·개인 자료 API, 원격 DB 쓰기, 쿠키·인증 헤더 전달을 지원하지 않는다. `--upstream`에는 사용자 정보·쿼리·경로가 없는 공개 서버 원점만 지정한다. 표시 중인 ALIO/Demoday/랠릿 공고의 원문 기업명을 대조하여 별도 로컬 DB와 파일에 보완하고, 그룹사 등 다른 출처는 이미 검증된 정적 로고를 우선 사용한다. 이 미리보기 실행과 실제 개발 서버 배포를 구분한다.
 
-검증: [EXP-0041](../../docs/records/experiments/0041-posting-employment-logo-preview.md).
+검증: [EXP-0060](../../docs/records/experiments/0060-posting-employment-logo-preview.md).
 
 ### 신규 기업의 공식 홈페이지 연결
 
@@ -323,7 +323,7 @@ AI API가 실행되면 `LogoWorker`가 요청 처리와 별개로 시작되어, 
 
 표시 중인 기업은 작업자에 우선 요청하며, 이후 수집된 공고도 주기 작업에서 처리한다. 확인된 홈페이지는 30일, 조회 장애는 1시간, 미확인 자료는 24시간 이후 다시 확인한다. 공식 홈페이지 이동은 HTTPS·공개 주소·대상 robots·회사 표시를 확인한다. 홈페이지가 직접 제공하는 로고·인라인 SVG·아이콘을 검증해 파일로 저장한다. 접근 제한이나 근거 없는 기업은 이름 대체 표시를 유지한다. API와 로고 파일 경로는 Nginx에서 AI 서비스로 전달해야 한다.
 
-검증: [EXP-0042](../../docs/records/experiments/0042-employer-homepage-logo-discovery.md).
+검증: [EXP-0061](../../docs/records/experiments/0061-employer-homepage-logo-discovery.md).
 
 ### 중간 수집 페이지와 실제 지원처
 
@@ -341,8 +341,8 @@ Demoday 공고는 기업명이 일치하는 JobPosting과 원문의 지원 버�
 
 기존 수동 검토 등록부는 과거 검증 근거를 보존하는 보조 자료다. 신규 기업의 처리에 등록부 추가가 필요하지 않다. 로컬 미리보기도 같은 공통 작업자를 사용하지만 원격 DB를 쓰지 않는다. 배포된 서버에 이 코드가 실행되어야 중앙 서비스에서도 재검증이 시작되며, 로컬 검증을 중앙 배포로 보고하지 않는다.
 
-검증: [EXP-0043](../../docs/records/experiments/0043-application-destination-resolution.md).
+검증: [EXP-0062](../../docs/records/experiments/0062-application-destination-resolution.md).
 
 지원처 추적 v2는 `located`(원문 근거로 실제 모집 주소 확보, 대상 접속 상태 별도)를 추가한다. 서버의 403/robots 제한 때문에 원문에 명시된 정확한 모집 주소까지 버리지 않는다. 근거 URL·accessStatus를 보존하고 접근 제한을 우회하지 않으며, 위치만 확인한 주소를 접수 진행 중으로 단정하지 않는다. 홈페이지 첫 화면은 같은 기업·동일 직무의 링크를 좁혀 탐색하고, 원문이 부족하면 같은 기업의 직무 핵심어가 충분히 일치하는 다른 수집 출처(최대 2개)를 다시 추적한다. 다른 부서·직무는 대입하지 않는다.
 
-이미 검토된 정확한 공고의 근거와 원 수집기의 DETAIL 주소 계약도 보조 근거로 재사용한다. 기업별 새 예외를 계속 추가하는 방식과 구분하며, 기업명 누락·주소 ID 불일치에는 적용하지 않는다. 기존 마감 확인은 접근 실패만으로 해제하지 않는다. 횟수·다음 확인 시각은 raw에 저장해 재실행 후에도 후속 처리한다. `collect(...,force=True)`는 검증된 한정 표본의 즉시 재처리용이며 일반 작업자는 주기를 준수한다. 검증: [EXP-0044](../../docs/records/experiments/0044-application-resolution-followup.md).
+이미 검토된 정확한 공고의 근거와 원 수집기의 DETAIL 주소 계약도 보조 근거로 재사용한다. 기업별 새 예외를 계속 추가하는 방식과 구분하며, 기업명 누락·주소 ID 불일치에는 적용하지 않는다. 기존 마감 확인은 접근 실패만으로 해제하지 않는다. 횟수·다음 확인 시각은 raw에 저장해 재실행 후에도 후속 처리한다. `collect(...,force=True)`는 검증된 한정 표본의 즉시 재처리용이며 일반 작업자는 주기를 준수한다. 검증: [EXP-0063](../../docs/records/experiments/0063-application-resolution-followup.md).

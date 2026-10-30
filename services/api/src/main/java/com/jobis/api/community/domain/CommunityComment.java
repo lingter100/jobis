@@ -75,4 +75,16 @@ public class CommunityComment {
   public Instant getHiddenAt() {
     return hiddenAt;
   }
+
+  /** 관리자 신고 처리로 숨긴다 (WF-ADM-13). */
+  public void hide(Instant now) {
+    hiddenAt = now;
+    updatedAt = now;
+  }
+
+  /** 숨김을 해제한다 (WF-ADM-13). */
+  public void restore(Instant now) {
+    hiddenAt = null;
+    updatedAt = now;
+  }
 }

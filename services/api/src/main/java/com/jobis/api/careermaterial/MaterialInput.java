@@ -21,7 +21,12 @@ public record MaterialInput(
     CERTIFICATE,
     PHOTO,
     AWARD,
-    PORTFOLIO
+    PORTFOLIO,
+    TRANSCRIPT,
+    GRADUATION,
+    MILITARY,
+    EDUCATION,
+    OTHER
   }
 
   @AssertTrue(message = "만료일은 취득·수상일보다 빠를 수 없습니다.")

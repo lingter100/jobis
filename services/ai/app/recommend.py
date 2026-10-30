@@ -20,9 +20,10 @@ from collections import Counter, defaultdict
 import numpy as np
 
 from app import semantic
+from app.job_postings import category_from_sentences
 
 RRF_K = 60
-WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0}
+WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0, "preferences": 0.7}
 MAX_TEXT = 4000           # 경험 글은 앞부분만 쓴다 (요청 하나의 계산 시간 상한)
 MAX_REQ_CHARS = 1500      # 직무 하나의 요건 글 상한
 REGIONS = {
@@ -162,6 +163,14 @@ class Recommender:
         else:
             self.facts_source = "given"
         self.facts = [facts.get(pos["rowId"]) for _, pos in self.pairs]
+        # 직무명·원문에 분야 단서가 없어 기본값으로 둔 직무는 분석한 자격요건·우대사항 문장으로 다시 정한다 (EXP-0042)
+        self.categories = []
+        for (_, pos), fact in zip(self.pairs, self.facts):
+            guess = None
+            if pos.get("categoryGuessed") and fact:
+                guess = category_from_sentences(fact.get("requirements", []) + fact.get("preferred", []))
+            self.categories.append(guess or pos["category"])
+        self.recategorized = sum(c != pos["category"] for c, (_, pos) in zip(self.categories, self.pairs))
         texts = []
         for (posting, position), fact in zip(self.pairs, self.facts):
             req = " ".join((fact or {}).get("requirements", []) + (fact or {}).get("preferred", []))[:MAX_REQ_CHARS]
@@ -210,7 +219,7 @@ class Recommender:
         fact = self.facts[i] or {}
         checks = {}
         if cond["categories"]:
-            if position["category"] not in cond["categories"]:
+            if self.categories[i] not in cond["categories"]:
                 return False, "category"
             checks["category"] = "matched"
         if cond["employmentTypes"]:
@@ -242,9 +251,27 @@ class Recommender:
                 return False, "region"
         return True, checks
 
-    def recommend(self, conditions, profile, limit=20):
+    def preference_hits(self, i, prefs):
+        """선호 조건(빼지 않고 위로 올림) 중 확인된 값이 겹치는 항목 (EXP-0046).
+        EXP-0046에서 기준(nDCG +0.03)을 넘지 못해 API에는 열지 않았다. 평가 스크립트와 후속 실험용이다."""
+        posting, position = self.pairs[i]
+        fact = self.facts[i] or {}
+        hits = []
+        if prefs["categories"] and self.categories[i] in prefs["categories"]:
+            hits.append("category")
+        if prefs["employmentTypes"] and set(position.get("employmentTypes") or []) & prefs["employmentTypes"]:
+            hits.append("employmentType")
+        if prefs["companyTypes"] and posting.get("companyType") in prefs["companyTypes"]:
+            hits.append("companyType")
+        if prefs["regions"] and (set(fact.get("regions") or []) & prefs["regions"] or "전국" in (fact.get("location") or "")):
+            hits.append("region")
+        return hits
+
+    def recommend(self, conditions, profile, limit=20, preferences=None):
         t0 = time.time()
-        cond = {k: set(conditions.get(k) or []) for k in ("categories", "employmentTypes", "companyTypes", "regions")}
+        keys = ("categories", "employmentTypes", "companyTypes", "regions")
+        cond = {k: set(conditions.get(k) or []) for k in keys}
+        prefs = {k: set((preferences or {}).get(k) or []) for k in keys}
         passed, checks, excluded = set(), {}, Counter()
         for i in range(len(self.pairs)):
             ok, detail = self.check(i, cond)
@@ -264,13 +291,15 @@ class Recommender:
             found = [s for s in skills if len(s) >= 2 and s.lower() in text]
             if found:
                 hits[i] = found
-        # 기술·경험이 없거나 관련도 점수가 없는 공고: 조건이 모두 확인된 공고를 먼저, 그 안에서 새로 올라온 순서
+        pref_hits = {i: h for i in passed if (h := self.preference_hits(i, prefs))} if any(prefs.values()) else {}
+        # 기술·경험이 없거나 관련도 점수가 없는 공고: 조건이 모두 확인된 공고, 선호가 더 맞는 공고, 새로 올라온 순서
         fallback = sorted(sorted(passed, key=lambda i: self.pairs[i][0].get("lastAddedAt") or "", reverse=True),
-                          key=lambda i: sum(v == "unknown" for v in checks[i].values()))
+                          key=lambda i: (sum(v == "unknown" for v in checks[i].values()), -len(pref_hits.get(i, []))))
         if personalized:
             rankings = [(self.bm25(query_tokens, allowed=passed), WEIGHTS["bm25"]),
                         (self.vector(" ".join(skills + keywords)[:500] or experience[:500], passed), WEIGHTS["vector"]),
-                        (sorted(hits, key=lambda i: -len(hits[i])), WEIGHTS["skills"])]
+                        (sorted(hits, key=lambda i: -len(hits[i])), WEIGHTS["skills"]),
+                        (sorted(pref_hits, key=lambda i: -len(pref_hits[i])), WEIGHTS["preferences"])]
             fused = defaultdict(float)
             for ranking, weight in rankings:
                 for rank, i in enumerate(ranking):
@@ -289,15 +318,16 @@ class Recommender:
                 out.append(by_posting[posting["id"]])
             entry = by_posting[posting["id"]]
             if len(entry["positions"]) < 3:
-                entry["positions"].append(self._explain(i, checks[i], hits.get(i, [])))
+                entry["positions"].append(self._explain(i, checks[i], hits.get(i, []), pref_hits.get(i, [])))
         items = [{**e["posting"], "recommendation": self._summary(e["positions"])} for e in out]
         unknown = sum(1 for i in passed if "unknown" in checks[i].values())
         return {"items": items, "total": len(items), "personalized": personalized,
-                "counts": {"positions": len(self.pairs), "passed": len(passed), "needsConfirmation": unknown,
+                "counts": {"positions": len(self.pairs), "recategorized": self.recategorized, "passed": len(passed),
+                           "needsConfirmation": unknown,
                            "excluded": dict(excluded), "returned": len(items)},
                 "analysisSource": self.facts_source, "seconds": round(time.time() - t0, 3)}
 
-    def _explain(self, i, checks, skills):
+    def _explain(self, i, checks, skills, preferences=()):
         _, position = self.pairs[i]
         fact = self.facts[i] or {}
         evidence = []
@@ -305,10 +335,10 @@ class Recommender:
             sentence = next((x for x in fact.get("requirements", []) + fact.get("preferred", []) if s.lower() in x.lower()), None)
             evidence.append({"skill": s, "evidence": (sentence or "")[:160],
                              "kind": "requirement" if sentence in fact.get("requirements", []) else "preferred"})
-        return {"id": position["id"], "rowId": position["rowId"], "name": position["name"], "category": position["category"],
+        return {"id": position["id"], "rowId": position["rowId"], "name": position["name"], "category": self.categories[i],
                 "location": fact.get("location") or None, "regions": fact.get("regions") or [],
                 "careerLevels": fact.get("careers") or [], "checks": checks, "matchedSkills": evidence,
-                "analyzed": bool(self.facts[i])}
+                "matchedPreferences": list(preferences), "analyzed": bool(self.facts[i])}
 
     @staticmethod
     def _summary(positions):
@@ -319,7 +349,7 @@ class Recommender:
             (reasons if state == "matched" else confirm).append(labels[key])
         skills = [m["skill"] for m in top["matchedSkills"]]
         return {"positions": positions, "matchedConditions": reasons, "needsConfirmation": confirm,
-                "matchedSkills": skills}
+                "matchedPreferences": [labels[k] for k in top["matchedPreferences"]], "matchedSkills": skills}
 
 
 _lock = threading.Lock()

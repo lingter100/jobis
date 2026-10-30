@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { CircleCheck, CircleX, Info } from "lucide-react";
 
@@ -13,19 +13,23 @@ import {
 } from "@/components/ui/dialog";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { AttachmentPicker } from "@/features/support/components/AttachmentPicker";
+import {
+  INQUIRY_ATTACHMENT,
+  INQUIRY_TYPES,
+  INQUIRY_TYPE_LABEL,
+  inquiryApi,
+  inquiryErrorMessage,
+  type InquiryReceipt,
+  type InquiryType,
+} from "@/features/support/inquiry-api";
 import { cn } from "@/lib/utils";
 
-const INQUIRY_TYPES = [
-  "서비스 이용",
-  "자기소개서 작성·관리",
-  "지원서 자동 입력",
-  "채용공고",
-  "계정·로그인",
-  "오류 신고",
-  "기타",
-];
-
-const MAX_ATTACHMENT_MB = 20;
+/** 공고 오류 신고로 열 때 함께 보낼 공고 (WF-JOB-09) */
+export type InquiryPosting = {
+  id: string;
+  title: string;
+};
 
 type InquiryDialogProps = {
   /** 누르면 문의 창이 열리는 요소 (버튼·링크) */
@@ -33,36 +37,137 @@ type InquiryDialogProps = {
   /** 바깥에서 열고 닫을 때 (프로필 메뉴처럼 트리거가 먼저 사라지는 경우) */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** 있으면 유형을 "채용공고"로 정하고 공고 ID·상세 주소를 함께 보낸다 */
+  posting?: InquiryPosting;
 };
 
-/** 문의 등록 창. 전송은 고객 문의 API 연동 시 붙인다. */
-export function InquiryDialog({ trigger, open, onOpenChange }: InquiryDialogProps) {
+/** 문의 등록 창. 창을 열 때마다 새 요청 ID를 만들어, 실패 후 다시 보내도 한 건만 접수되게 한다. */
+export function InquiryDialog({ trigger, open, onOpenChange, posting }: InquiryDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[90vh] overflow-y-auto px-5 pt-10 pb-6 sm:max-w-[600px] md:px-8">
-        <InquiryForm />
+        <InquiryBody posting={posting} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function InquiryForm() {
+function InquiryBody({ posting }: { posting?: InquiryPosting }) {
+  const { status } = useAuth();
+  if (status === "authenticated") return <InquiryForm posting={posting} />;
+  return (
+    <div>
+      <DialogTitle className="text-2xl font-bold text-[#222]">문의</DialogTitle>
+      <DialogDescription className="mt-4 text-[#555]">
+        {status === "loading"
+          ? "로그인 상태를 확인하고 있어요."
+          : "문의는 로그인한 회원만 보낼 수 있어요. 답변도 로그인 후 내 문의 내역에서 확인해요."}
+      </DialogDescription>
+      {status !== "loading" && (
+        <Link
+          href={ROUTES.auth}
+          className="mt-8 flex h-12 w-full items-center justify-center rounded bg-primary font-medium text-white"
+        >
+          로그인하러 가기
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function InquiryForm({ posting }: { posting?: InquiryPosting }) {
   const { user } = useAuth();
-  const [type, setType] = useState("");
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [type, setType] = useState<InquiryType | "">(posting ? "JOB_POSTING" : "");
   const [content, setContent] = useState("");
   const [emailOverride, setEmailOverride] = useState<string | null>(null);
-  const [attachmentMb, setAttachmentMb] = useState(0);
+  const [files, setFiles] = useState<File[]>([]);
   const [agreed, setAgreed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<InquiryReceipt | null>(null);
   const email = emailOverride ?? user?.email ?? "";
 
-  const canSubmit = Boolean(type && content.trim() && email.trim() && agreed);
+  const canSubmit = Boolean(type && content.trim() && email.trim() && agreed && !pending);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!type || !canSubmit) return;
+    setPending(true);
+    setError("");
+    try {
+      const reported =
+        posting && type === "JOB_POSTING"
+          ? {
+              postingId: posting.id,
+              postingUrl: `${window.location.origin}${ROUTES.jobView(posting.id)}`,
+            }
+          : {};
+      const result = await inquiryApi.submit(
+        {
+          clientRequestId: requestId,
+          type,
+          content,
+          replyEmail: email,
+          privacyAgreed: agreed,
+          ...reported,
+        },
+        files,
+      );
+      setReceipt(result);
+    } catch (caught) {
+      // 입력 내용과 요청 ID를 그대로 두어 다시 보내도 한 건만 접수된다.
+      setError(inquiryErrorMessage(caught));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (receipt) {
+    return (
+      <div className="text-center">
+        <DialogTitle className="text-2xl font-bold text-[#222]">문의가 접수됐어요</DialogTitle>
+        <DialogDescription className="mt-3 text-[#555]">
+          답변은 내 문의 내역에서 확인할 수 있어요.
+        </DialogDescription>
+        <p className="mt-6 rounded bg-accent px-4 py-4">
+          <span className="block text-sm text-[#777]">접수번호</span>
+          <span className="mt-1 block text-xl font-bold tracking-wide text-navy">
+            {receipt.inquiryNo}
+          </span>
+        </p>
+        <div className="mt-8 flex gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setReceipt(null);
+              setRequestId(crypto.randomUUID());
+              setContent("");
+              setFiles([]);
+              setAgreed(false);
+              setType(posting ? "JOB_POSTING" : "");
+            }}
+            className="h-12 flex-1 rounded border border-[#ddd] font-medium text-[#333]"
+          >
+            새 문의 작성
+          </button>
+          <Link
+            href={ROUTES.myInquiries}
+            className="flex h-12 flex-1 items-center justify-center rounded bg-primary font-medium text-white"
+          >
+            내 문의 내역
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <form onSubmit={(event) => event.preventDefault()}>
+    <form onSubmit={handleSubmit}>
       <DialogTitle className="text-2xl font-bold text-[#222]">문의</DialogTitle>
       <DialogDescription className="sr-only">
-        문의 유형과 내용을 입력하면 이메일로 답변을 보내드려요.
+        문의 유형과 내용을 입력하면 답변을 내 문의 내역에서 확인할 수 있어요.
       </DialogDescription>
 
       <Link
@@ -76,11 +181,18 @@ function InquiryForm() {
         <span className="mr-3 underline">비즈니스 문의하기</span>
       </Link>
 
+      {posting && type === "JOB_POSTING" && (
+        <p className="mb-6 rounded border border-[#eee] bg-[#fafafa] px-4 py-3 text-sm text-[#555]">
+          <span className="block text-xs text-[#888]">신고할 공고</span>
+          <span className="mt-0.5 block font-medium text-[#222]">{posting.title}</span>
+        </p>
+      )}
+
       <Field label="유형" htmlFor="inquiry-type" required>
         <select
           id="inquiry-type"
           value={type}
-          onChange={(event) => setType(event.target.value)}
+          onChange={(event) => setType(event.target.value as InquiryType)}
           className={cn(
             "h-12 w-full rounded border border-[#ddd] bg-white px-4",
             type ? "text-[#222]" : "text-[#999]",
@@ -90,8 +202,8 @@ function InquiryForm() {
             문의 유형을 선택하세요
           </option>
           {INQUIRY_TYPES.map((item) => (
-            <option key={item} className="text-[#222]">
-              {item}
+            <option key={item} value={item} className="text-[#222]">
+              {INQUIRY_TYPE_LABEL[item]}
             </option>
           ))}
         </select>
@@ -101,6 +213,7 @@ function InquiryForm() {
         <textarea
           id="inquiry-content"
           value={content}
+          maxLength={5000}
           onChange={(event) => setContent(event.target.value)}
           className="h-40 w-full resize-none rounded border border-[#ddd] px-4 py-3 text-[#222] focus:border-navy focus:outline-none"
         />
@@ -112,8 +225,9 @@ function InquiryForm() {
             id="inquiry-email"
             type="email"
             value={email}
+            maxLength={255}
             onChange={(event) => setEmailOverride(event.target.value)}
-            placeholder="답변 받을 이메일을 입력하세요."
+            placeholder="연락받을 이메일을 입력하세요."
             className="w-full text-[#222] placeholder:text-[#999] focus:outline-none"
           />
           {email && (
@@ -125,29 +239,20 @@ function InquiryForm() {
       </Field>
 
       <div className="mb-6">
-        <p className="mb-2.5 flex items-center gap-2">
-          <span className="font-medium text-[#333]">파일첨부</span>
-          <span className="text-sm text-[#777]">
-            {attachmentMb}MB/{MAX_ATTACHMENT_MB}MB
-          </span>
+        <p className="mb-2.5 font-medium text-[#333]">파일첨부</p>
+        <AttachmentPicker
+          files={files}
+          onChange={(next) => {
+            setError("");
+            setFiles(next);
+          }}
+          onError={setError}
+          disabled={pending}
+        />
+        <p className="mt-3 text-sm text-[#777]">
+          · PNG·JPEG·GIF·WebP 이미지만 {INQUIRY_ATTACHMENT.maxCount}개까지, 각 2MB 이하로 첨부할 수
+          있어요.
         </p>
-        <label className="flex h-10 w-full cursor-pointer items-center justify-center rounded border border-primary/40 bg-accent text-sm font-medium text-primary hover:bg-primary/10">
-          파일 업로드
-          <input
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            className="sr-only"
-            onChange={(event) => {
-              const bytes = Array.from(event.target.files ?? []).reduce(
-                (sum, file) => sum + file.size,
-                0,
-              );
-              setAttachmentMb(Math.round((bytes / 1024 / 1024) * 10) / 10);
-            }}
-          />
-        </label>
-        <p className="mt-3 text-sm text-[#777]">· 이미지, 영상 파일 형식만 첨부 가능합니다.</p>
       </div>
 
       <div>
@@ -176,23 +281,30 @@ function InquiryForm() {
           <p>
             잡이스는 관련 법령을 준수하여 이용자의 개인정보를 보호합니다.
             <br />
-            1. 수집 및 이용 목적: 회원/비회원 식별, 문의 유형에 따른 답변 및 응대
+            1. 수집 및 이용 목적: 회원 식별, 문의 유형에 따른 확인 및 답변
             <br />
-            2. 수집하는 항목: (로그인 시) 회원식별값, 이메일 주소 (비로그인 시) 이메일 주소
+            2. 수집하는 항목: 회원식별값, 이메일 주소, 문의 내용, 직접 선택한 첨부 이미지
             <br />
-            3. <strong>보유 및 이용 기간: 문의 종료 이후 1년 간 보관</strong>
+            3. <strong>보유 및 이용 기간: 문의 처리가 끝난 날부터 30일 보관 후 삭제</strong>
             <br />
-            동의하지 않을 권리가 있으며, 동의하지 않으면 답변이 제한될 수 있습니다.
+            답변은 이메일로 보내지 않고 내 문의 내역에서 확인할 수 있어요. 동의하지 않을 권리가
+            있으며, 동의하지 않으면 문의를 보낼 수 없어요.
           </p>
         </div>
       </div>
+
+      {error && (
+        <p role="alert" className="mt-6 rounded bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
 
       <button
         type="submit"
         disabled={!canSubmit}
         className="mt-8 h-12 w-full rounded bg-primary font-medium text-white disabled:bg-[#bbb]"
       >
-        보내기
+        {pending ? "보내는 중..." : "보내기"}
       </button>
     </form>
   );

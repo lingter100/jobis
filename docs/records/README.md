@@ -4,6 +4,8 @@
 
 새 기록: `sh scripts/new-record.sh troubleshooting|experiment "제목" kebab-slug`
 
+작업 일지: [`worklog/`](worklog/README.md)에 날짜별로 남긴다. `sh scripts/worklog.sh <작성자> "<내용>"`
+
 ## 트러블슈팅
 
 | 번호 | 제목 | 영역 | 상태 |
@@ -22,15 +24,15 @@
 | [TS-0012](troubleshooting/0012-electron-async-decryption-result.md) | Electron 비동기 복호화 반환형과 세션 재시작 실패 | desktop | 해결 |
 | [TS-0013](troubleshooting/0013-pc-mysql-datetime.md) | MySQL DATETIME 형식 차이로 PC 요청 실패 | api | 해결 |
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
-| [TS-0015](troubleshooting/0015-posting-content-first-load.md) | 첫 상세 조회의 원문 준비 상태 오표시 | web | 완료 |
-| [TS-0016](troubleshooting/0016-company-logo-list-coverage.md) | 로고 검증 페이지와 실제 첫 목록의 불일치 | web | 완료 (로컬) |
-| [TS-0017](troubleshooting/0017-next-worker-cache-recovery.md) | 제한 실행 후 남은 Next 빌드 캐시의 작업자 연결 실패 | web | 완료 (복구 확인) |
-| [TS-0018](troubleshooting/0018-public-preview-cache-update.md) | 로컬 공고 미리보기 재실행 시 갱신 누락 | ai | 완료 (로컬) |
-| [TS-0019](troubleshooting/0019-posting-source-identity.md) | 중복 병합 공고의 대표 출처와 직무 ID 불일치 | ai | 완료 (로컬) |
-| [TS-0020](troubleshooting/0020-benow-logo-initial-display.md) | 비나우 로고 초기 표시 자료 누락 | web | 해결 |
-| [TS-0021](troubleshooting/0021-employer-brand-logo-source.md) | 공식 로고 출처 누락과 포트폴리오 이미지 오인 방지 | ai | 해결·일부 보류 |
-| [TS-0022](troubleshooting/0022-original-recruitment-apply-link.md) | 중간 수집 사이트 지원 주소의 원문 연결 보완 | ai | 로컬 해결 |
-| [TS-0023](troubleshooting/0023-reviewed-employer-application-links.md) | 기업 접수 주소 검토 반영과 마감 공고 구분 | ai | 로컬 반영 |
+| [TS-0015](troubleshooting/0015-windows-static-rsc.md) | Windows 정적 웹의 RSC 경로와 앱 패키지 검증 | desktop | 해결 |
+| [TS-0016](troubleshooting/0016-nginx-test-temp-owner.md) | Nginx 별도 설정 검사 후 프록시 권한 복구 | infra | 해결 |
+| [TS-0017](troubleshooting/0017-electron-release-fixture.md) | Electron 버전 조회 모의 응답 검증 실패 | desktop | 해결 |
+| [TS-0018](troubleshooting/0018-desktop-ci-cache.md) | Linux 교차 빌드의 Electron 캐시 권한 오류 | infra | 해결 |
+| [TS-0019](troubleshooting/0019-account-withdrawal-data-cleanup.md) | 회원 탈퇴 데이터 정리와 파일 삭제 복구 | api | 완료 |
+| [TS-0020](troubleshooting/0020-jsonpath-varargs-header-cast.md) | MockMvc 헤더에 넣은 JsonPath 결과의 Object 배열 추론 | api | 완료 |
+| [TS-0021](troubleshooting/0021-scratchpad-eval-gold-loss.md) | AI 도구 임시 폴더 정리로 평가 정답이 사라짐 | ai | 해결 |
+| [TS-0022](troubleshooting/0022-manifest-tile-root.md) | 입력 목록만 다른 폴더로 옮긴 재분석이 이미지를 못 찾고 중단됨 | ai | 해결 |
+| [TS-0023](troubleshooting/0023-admin-verification-deploy-race.md) | 개발 API 검증 중 후속 자동 배포로 일시 502 발생 | infra | 완료 |
 | [TS-0024](troubleshooting/0024-preview-list-after-upstream-recovery.md) | 원격 502 복구 후 로컬 공고 목록 응답 지연 | ai | 진행 중 |
 | [TS-0025](troubleshooting/0025-logo-unicode-filename.md) | 한글 공백 파일명 로고 다운로드 실패 | ai | 진행 중 |
 | [TS-0026](troubleshooting/0026-independent-logo-refresh.md) | 원문 실패로 중단되는 로고 자동 수집 | ai | 진행 중 |
@@ -41,6 +43,15 @@
 | [TS-0031](troubleshooting/0031-demoday-logo-evidence-loss.md) | 지원 링크 완료 판정으로 기업 로고 근거 유실 | ai | 진행 중 |
 | [TS-0032](troubleshooting/0032-source-company-logo-conflicts.md) | 기업 전용 로고 경로 누락과 출처 충돌 | ai | 진행 중 |
 | [TS-0033](troubleshooting/0033-full-logo-backfill-stalls.md) | 누락 로고 전체 순회 정체와 기업 근거 불일치 | ai | 진행 중 |
+| [TS-0034](troubleshooting/0034-posting-content-first-load.md) | 첫 상세 조회의 원문 준비 상태 오표시 | web | 완료 |
+| [TS-0035](troubleshooting/0035-company-logo-list-coverage.md) | 로고 검증 페이지와 실제 첫 목록의 불일치 | web | 완료 (로컬) |
+| [TS-0036](troubleshooting/0036-next-worker-cache-recovery.md) | 제한 실행 후 남은 Next 빌드 캐시의 작업자 연결 실패 | web | 완료 (복구 확인) |
+| [TS-0037](troubleshooting/0037-public-preview-cache-update.md) | 로컬 공고 미리보기 재실행 시 갱신 누락 | ai | 완료 (로컬) |
+| [TS-0038](troubleshooting/0038-posting-source-identity.md) | 중복 병합 공고의 대표 출처와 직무 ID 불일치 | ai | 완료 (로컬) |
+| [TS-0039](troubleshooting/0039-benow-logo-initial-display.md) | 비나우 로고 초기 표시 자료 누락 | web | 해결 |
+| [TS-0040](troubleshooting/0040-employer-brand-logo-source.md) | 공식 로고 출처 누락과 포트폴리오 이미지 오인 방지 | ai | 해결·일부 보류 |
+| [TS-0041](troubleshooting/0041-original-recruitment-apply-link.md) | 중간 수집 사이트 지원 주소의 원문 연결 보완 | ai | 로컬 해결 |
+| [TS-0042](troubleshooting/0042-reviewed-employer-application-links.md) | 기업 접수 주소 검토 반영과 마감 공고 구분 | ai | 로컬 반영 |
 
 ## 실험
 
@@ -84,19 +95,34 @@
 | [EXP-0036](experiments/0036-posting-recommendation-llm-rerank.md) | 맞춤 추천 LLM 재순위 | ai | 완료 |
 | [EXP-0037](experiments/0037-recommendation-rerank-distill.md) | LLM 재순위의 CPU 리랭커 증류 | ai | 완료 |
 | [EXP-0038](experiments/0038-recommendation-rerank-cpu.md) | 증류 리랭커 CPU 경량화 | ai | 완료 |
-| [EXP-0039](experiments/0039-company-logo-collection.md) | 공식 홈페이지 기업 로고 자동 확보 검증 | ai | 완료 (로컬) |
-| [EXP-0040](experiments/0040-new-posting-logo-refresh.md) | 신규 공고 기업 로고 자동 보완 검증 | ai | 완료 (로컬) |
-| [EXP-0041](experiments/0041-posting-employment-logo-preview.md) | 채용형태 원문 복원과 로고 실화면 연결 검증 | ai | 완료 (로컬) |
-| [EXP-0042](experiments/0042-employer-homepage-logo-discovery.md) | 신규 기업 홈페이지 기반 로고 자동 연결 검증 | ai | 완료 |
-| [EXP-0043](experiments/0043-application-destination-resolution.md) | 공고 지원처 공통 추적과 기존 자료 재검증 | ai | 로컬 검증 |
-| [EXP-0044](experiments/0044-application-resolution-followup.md) | 보류 공고의 대체 원문 추적과 접수처 확정 | ai | 로컬 검증 |
-| [EXP-0045](experiments/0045-preview-batch-overlay.md) | 공고 목록 미리보기 일괄 보완 응답 개선 | ai | 계획 |
-| [EXP-0046](experiments/0046-logo-url-encoding.md) | 기관 로고 주소 인코딩 복구 검증 | ai | 계획 |
-| [EXP-0047](experiments/0047-independent-logo-pipeline.md) | 원문 실패와 독립된 로고 자동 보완 검증 | ai | 계획 |
-| [EXP-0048](experiments/0048-original-posting-branding.md) | 원본 공고 기업 로고 자동 연결 검증 | ai | 계획 |
-| [EXP-0049](experiments/0049-posting-content-refresh-recovery.md) | 상세 원문 지연 후 자동 갱신 복구 검증 | web | 계획 |
-| [EXP-0050](experiments/0050-employer-homepage-routing.md) | 누락 기업 홈페이지 자동 발견과 로고 복구 | ai | 계획 |
-| [EXP-0051](experiments/0051-posting-list-transfer-latency.md) | 공고 목록 압축 전송과 재조회 지연 개선 | ai | 계획 |
-| [EXP-0052](experiments/0052-demoday-branding-preservation.md) | 데모데이 기업 로고 근거 보존 검증 | ai | 계획 |
+| [EXP-0039](experiments/0039-recommendation-rerank-button.md) | AI 정밀 추천 리랭커 int8 품질·지연 | ai | 완료 |
+| [EXP-0040](experiments/0040-posting-category-fallback.md) | 공고 직무 분류 기본값 오분류 개선 | ai | 완료 |
+| [EXP-0041](experiments/0041-posting-category-head-final.md) | 공고 직무 분류 직무명 끝 단서 우선 판정 | ai | 완료 |
+| [EXP-0042](experiments/0042-posting-category-analysis.md) | 공고 직무 분류 AI 분석 요건 보정 | ai | 완료 |
+| [EXP-0043](experiments/0043-career-material-management.md) | 이력 자료 종류 확장과 영구 삭제 회귀 검증 | api, web | 완료 (로컬 검증) |
+| [EXP-0044](experiments/0044-question-navigation-baseline.md) | 다중 채용 사이트 문항 수집 기준선 비교 | ai | 완료 (기준선 실험) |
+| [EXP-0045](experiments/0045-trace-demonstration-export.md) | Trace 시연 자료의 검증과 실제 임시저장 | ai | 계획 |
+| [EXP-0046](experiments/0046-recommendation-preferences.md) | 맞춤 추천 선호 조건 가산 | ai | 완료 |
+| [EXP-0047](experiments/0047-web-desktop-package.md) | 현재 웹 Windows 앱 패키징 검증 | desktop | 완료 (Windows 개발 PC) |
+| [EXP-0048](experiments/0048-desktop-download.md) | 웹 앱 구분과 Windows 다운로드 검증 | desktop | 진행 중 |
+| [EXP-0049](experiments/0049-desktop-version.md) | 앱 버전 비교와 최신 실행 파일 다운로드 검증 | desktop | 완료 |
+| [EXP-0050](experiments/0050-desktop-ci.md) | MR 병합 기반 Windows exe 자동 배포 검증 | desktop | 완료 |
+| [EXP-0051](experiments/0051-posting-extract-gold-scale.md) | 공고 분석 학습용 정답 500건 확대와 8B 학습 | ai | 완료 |
+| [EXP-0052](experiments/0052-posting-extract-serve-swap.md) | 공고 분석 서비스 모델 교체의 처리 속도와 추천 영향 | ai | 완료 |
 | [EXP-0053](experiments/0053-missing-company-source-logos.md) | 누락 기업 출처별 로고 보완 검증 | ai | 완료 (표본) |
 | [EXP-0054](experiments/0054-active-company-logo-backfill.md) | 전체 활성 기업 로고 누락 재처리 검증 | ai | 진행 중 |
+| [EXP-0057](experiments/0057-posting-extract-8b-seed.md) | 공고 분석 8B 학습 시드 분산 확인 | ai | 완료 |
+| [EXP-0058](experiments/0058-company-logo-collection.md) | 공식 홈페이지 기업 로고 자동 확보 검증 | ai | 완료 (로컬) |
+| [EXP-0059](experiments/0059-new-posting-logo-refresh.md) | 신규 공고 기업 로고 자동 보완 검증 | ai | 완료 (로컬) |
+| [EXP-0060](experiments/0060-posting-employment-logo-preview.md) | 채용형태 원문 복원과 로고 실화면 연결 검증 | ai | 완료 (로컬) |
+| [EXP-0061](experiments/0061-employer-homepage-logo-discovery.md) | 신규 기업 홈페이지 기반 로고 자동 연결 검증 | ai | 완료 |
+| [EXP-0062](experiments/0062-application-destination-resolution.md) | 공고 지원처 공통 추적과 기존 자료 재검증 | ai | 로컬 검증 |
+| [EXP-0063](experiments/0063-application-resolution-followup.md) | 보류 공고의 대체 원문 추적과 접수처 확정 | ai | 로컬 검증 |
+| [EXP-0064](experiments/0064-preview-batch-overlay.md) | 공고 목록 미리보기 일괄 보완 응답 개선 | ai | 계획 |
+| [EXP-0065](experiments/0065-logo-url-encoding.md) | 기관 로고 주소 인코딩 복구 검증 | ai | 계획 |
+| [EXP-0066](experiments/0066-independent-logo-pipeline.md) | 원문 실패와 독립된 로고 자동 보완 검증 | ai | 계획 |
+| [EXP-0067](experiments/0067-original-posting-branding.md) | 원본 공고 기업 로고 자동 연결 검증 | ai | 계획 |
+| [EXP-0068](experiments/0068-posting-content-refresh-recovery.md) | 상세 원문 지연 후 자동 갱신 복구 검증 | web | 계획 |
+| [EXP-0069](experiments/0069-employer-homepage-routing.md) | 누락 기업 홈페이지 자동 발견과 로고 복구 | ai | 계획 |
+| [EXP-0070](experiments/0070-posting-list-transfer-latency.md) | 공고 목록 압축 전송과 재조회 지연 개선 | ai | 계획 |
+| [EXP-0071](experiments/0071-demoday-branding-preservation.md) | 데모데이 기업 로고 근거 보존 검증 | ai | 계획 |

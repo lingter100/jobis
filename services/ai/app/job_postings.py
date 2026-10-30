@@ -47,17 +47,25 @@ CATEGORY_RULES = [
     ("IT·인터넷", (r"전산(?!세무|회계)|정보보안|정보보호|정보시스템|정보기술|정보통신|(?<![A-Za-z])ICT(?![A-Za-z])|(?<![A-Za-z])IT(?![A-Za-z])|소프트웨어|(?<![A-Za-z])SW(?![A-Za-z])|개발자|"
                  r"백엔드|프론트엔드|풀스택|서버|앱\s*개발|웹\s*개발|데이터\s*(엔지니어|분석|사이언)|빅데이터|인공지능|(?<![A-Za-z])AI(?![A-Za-z])|"
                  r"머신러닝|딥러닝|(?<![A-Za-z])ML(?![A-Za-z])|(?<![A-Za-z])LLM(?![A-Za-z])|(?<![A-Za-z])AX(?![A-Za-z])|(?<![A-Za-z])DX(?![A-Za-z])|디지털|클라우드|DevOps|(?<![A-Za-z])SRE(?![A-Za-z])|인프라|네트워크|(?<![A-Za-z])QA(?![A-Za-z])|"
-                 r"(?<![A-Za-z])DBA(?![A-Za-z])|데이터베이스|프로그래|Developer|Engineer|Software|Backend|Frontend|Java|Python|React")),
-    ("연구개발·설계", r"연구|(?<![A-Za-z])R&D(?![A-Za-z])|설계|회로|반도체|공정\s*개발|선행\s*개발"),
+                 r"(?<![A-Za-z])DBA(?![A-Za-z])|데이터베이스|프로그래|Developer|Engineer|Software|Backend|Frontend|Java|Python|React|"
+                 r"데이터\s*센터|(?<![A-Za-z])(SAP|ERP)(?![A-Za-z])|시스템\s*(개발|운영|엔지니어)")),
+    # EXP-0040: 단서가 없으면 경영·사무로 떨어지던 제품·제어·하드웨어 개발을 연구개발로 ("사업개발"·"점포개발"·"도시개발" 제외)
+    ("연구개발·설계", (r"연구|(?<![A-Za-z])R&D(?![A-Za-z])|설계|회로|반도체|공정\s*개발|선행\s*개발|제품\s*개발|개발\s*팀|제어|"
+                   r"(?<![A-Za-z])(PLC|CAD|CATIA)(?![A-Za-z])|로보틱스|기구\s*개발|펌웨어|임베디드|하드웨어|전력\s*전자")),
     ("금융", r"금융|은행|증권|보험|자산\s*운용|투자|리스크|여신|수신|펀드|카드"),
-    ("디자인", r"디자인|디자이너|(?<![A-Za-z])UX(?![A-Za-z])|(?<![A-Za-z])UI(?![A-Za-z])|(?<![A-Za-z])BX(?![A-Za-z])|그래픽"),
+    ("디자인", (r"디자인|디자이너|(?<![A-Za-z])UX(?![A-Za-z])|(?<![A-Za-z])UI(?![A-Za-z])|(?<![A-Za-z])BX(?![A-Za-z])|그래픽|"
+              r"아티스트|원화|캐릭터|컨셉\s*아트|일러스트|웹툰")),
     ("마케팅·광고·홍보", r"마케팅|마케터|광고|홍보|브랜드|(?<![A-Za-z])PR(?![A-Za-z])|커뮤니케이션|콘텐츠\s*기획"),
-    ("미디어", r"미디어|방송|기자|(?<![A-Za-z])PD(?![A-Za-z])|영상|편집|아나운서|출판"),
-    ("영업·고객상담", r"영업|세일즈|(?<![A-Za-z])Sales(?![A-Za-z])|고객\s*(상담|지원|서비스|센터)|상담원|(?<![A-Za-z])CS(?![A-Za-z])"),
-    ("무역·유통", r"무역|유통|물류|구매|(?<![A-Za-z])MD(?![A-Za-z])|머천다이저|(?<![A-Za-z])SCM(?![A-Za-z])|수출|수입|매장"),
-    ("생산·제조", r"생산|제조|품질|설비|기능직|현장\s*직|정비|조립|기술직"),
-    ("건설", r"건설|건축|토목|플랜트|시공|안전\s*관리|전기\s*(기사|직)|기계\s*직"),
-    ("전문·특수직", r"의사|간호|약사|변호사|회계사|세무사|노무사|연구원\s*\(박사\)|교사|강사|사서|임상|보건|의료|운전|경비|조리"),
+    ("미디어", r"미디어|방송|기자|(?<![A-Za-z])PD(?![A-Za-z])|영상|편집|아나운서|출판|애니메이(터|션)|(?<![A-Za-z])VFX(?![A-Za-z])"),
+    ("영업·고객상담", (r"영업|세일즈|(?<![A-Za-z])Sales(?![A-Za-z])|고객\s*(상담|지원|서비스|센터)|상담원|(?<![A-Za-z])CS(?![A-Za-z])|"
+                   r"(?<![A-Za-z])(MR|OTC|ETC|Account\s*Manager)(?![A-Za-z])")),
+    ("무역·유통", (r"무역|유통|물류|구매|(?<![A-Za-z])MD(?![A-Za-z])|머천다이저|(?<![A-Za-z])SCM(?![A-Za-z])|수출|수입|매장|"
+               r"바이어|(?<![A-Za-z])Buyer(?![A-Za-z])|피킹|패킹|입출고|창고|로지스틱스|점포\s*개발")),
+    ("생산·제조", r"생산|제조|품질|설비|기능직|현장\s*직|정비|조립|기술직|공정|공장"),
+    ("건설", r"건설|건축|토목|플랜트|시공|안전\s*관리|전기\s*(기사|직)|기계\s*직|공무(?!\s*직|원)|현장\s*(소장|관리)"),
+    # EXP-0040: 시설·청소·돌봄·배송·상담 등 현장 서비스직도 경영·사무가 아니라 전문·특수직으로
+    ("전문·특수직", (r"의사|간호|약사|변호사|회계사|세무사|노무사|연구원\s*\(박사\)|교사|강사|사서|임상|보건|의료|운전|경비|조리|"
+                 r"시설\s*(관리|운영)|미화|청소|택배|배송|주방|영양사|요양|돌봄|사회\s*복지|상담사|보육|식음료|바리스타|안전\s*요원")),
     ("경영·사무", r"경영|사무|행정|인사|총무|재무|회계|법무|기획|전략|일반직|사무직|경리"),
 ]
 CATEGORY_PATTERNS = [(name, re.compile(rx, re.IGNORECASE)) for name, rx in CATEGORY_RULES]
@@ -116,7 +124,7 @@ def company_type(source, provider, raw):
     return COMPANY_SIZE.get(raw.get("enterprise") or "", "기타기업")
 
 
-def category_of(title, raw):
+def category_hints(raw):
     hints = []
     for key in CATEGORY_FIELDS:
         v = raw.get(key)
@@ -124,11 +132,36 @@ def category_of(title, raw):
             hints.extend(str(x) for x in v)
         elif v:
             hints.append(str(v))
-    text = " ".join([title or "", *hints])
+    return " ".join(hints)
+
+
+def category_of(title, raw):
+    return category_match(title, raw)[0]
+
+
+def category_match(title, raw):
+    """직무명에서 가장 뒤에 나온 분야 단서를 고른다(EXP-0041). 한국어 직무명은 실제 직무가 끝에 온다
+    ("네이버 데이터센터 미화 직원", "IT센터 구내식당 조리보조원"). 끝 위치가 같으면 규칙 순서, 직무명에 단서가 없으면
+    원문 분류 칸을 규칙 순서로 본다. (분야, 단서로 정했는지) — 단서가 없으면 기본값과 False."""
+    best = None
+    for order, (name, pattern) in enumerate(CATEGORY_PATTERNS):
+        for m in pattern.finditer(title or ""):
+            key = (m.end(), -order)
+            if best is None or key > best[0]:
+                best = (key, name)
+    if best:
+        return best[1], True
+    hints = category_hints(raw)
     for name, pattern in CATEGORY_PATTERNS:
-        if pattern.search(text):
-            return name
-    return DEFAULT_CATEGORY
+        if pattern.search(hints):
+            return name, True
+    return DEFAULT_CATEGORY, False
+
+
+def category_from_sentences(sentences):
+    """자격요건·우대사항 문장에서 분야 단서가 가장 많은 분야(문장마다 분야당 1번). 단서가 없으면 None (EXP-0042)."""
+    counts = Counter(name for sentence in sentences for name, pattern in CATEGORY_PATTERNS if pattern.search(sentence))
+    return counts.most_common(1)[0][0] if counts else None
 
 
 def employment_types(source, raw_text, title, raw):
@@ -219,7 +252,7 @@ def to_job_posting(row):
     if end and end < start:
         start = end
     types = employment_types(source, raw_text, title, raw)
-    category = category_of(title, raw)
+    category, matched = category_match(title, raw)
     end_time = due_time(raw, end)
     posting_id = f"{source}-{source_id}"
     tags = [SOURCE_LABEL.get(_base_source(source), provider or "회사 채용 사이트")]
@@ -246,6 +279,8 @@ def to_job_posting(row):
             "rowId": row_id,
             "name": title,
             "category": category,
+            # 단서가 없어 기본값으로 둔 분류. 맞춤 추천이 공고 분석의 요건 문장으로 다시 정한다 (EXP-0042)
+            **({} if matched else {"categoryGuessed": True}),
             "employmentType": _position_type(types),
             # 묶인 공고에서 필터가 직무 단위로 거를 수 있게 신입·경력처럼 여럿이면 모두 남긴다
             "employmentTypes": types,

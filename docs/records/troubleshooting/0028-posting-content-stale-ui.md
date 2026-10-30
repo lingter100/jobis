@@ -3,7 +3,7 @@
 - **상태:** 해결
 - **날짜:** 2026-10-29
 - **영역:** web
-- **관련:** EXP-0049, S15P31B103-177 후속 (Jira 반영 대기)
+- **관련:** EXP-0068, S15P31B103-177 후속 (Jira 반영 대기)
 
 ## 증상
 Chrome의 LH 공고 alio_web-306415가 상세 요강 원문을 준비하고 있습니다로 남았다. 같은 시점 로컬·원격 상세 API는 3095자의 본문, contentDelivery.state=stored, refreshState=not_needed를 반환했다.

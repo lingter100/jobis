@@ -9,6 +9,7 @@ import type { JobPosting } from "@/features/job-posting/types";
 import { toDateKey } from "@/features/recruit-calendar/calendar";
 import { cn } from "@/lib/utils";
 import { FormCheckPanel } from "@/features/application-form/FormCheckPanel";
+import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 
 /** 2026-10-21 → 10.21 (직무별 마감일) */
 function formatShortDate(iso: string) {
@@ -126,9 +127,14 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
         })}
       </ul>
       <p className="mt-2 text-right">
-        <Link href={ROUTES.comingSoon} className="text-xs text-[#999] underline underline-offset-2">
-          공고 오류 신고
-        </Link>
+        <InquiryDialog
+          posting={{ id: posting.id, title: `${posting.companyName} ${posting.title}` }}
+          trigger={
+            <button type="button" className="text-xs text-[#999] underline underline-offset-2">
+              공고 오류 신고
+            </button>
+          }
+        />
       </p>
     </section>
   );

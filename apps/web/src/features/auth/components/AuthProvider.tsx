@@ -17,6 +17,7 @@ type AuthContextValue = {
   user: AuthUser | null;
   status: AuthStatus;
   login: (payload: LoginPayload) => Promise<AuthUser>;
+  adminLogin: (payload: LoginPayload) => Promise<AuthUser>;
   signup: (payload: SignupPayload) => Promise<AuthUser>;
   googleAuthenticate: (payload: GoogleAuthPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
@@ -65,6 +66,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       status,
       async login(payload) {
         const authenticatedUser = await authApi.login(payload);
+        setUser(authenticatedUser);
+        setStatus("authenticated");
+        return authenticatedUser;
+      },
+      async adminLogin(payload) {
+        const authenticatedUser = await authApi.adminLogin(payload);
         setUser(authenticatedUser);
         setStatus("authenticated");
         return authenticatedUser;

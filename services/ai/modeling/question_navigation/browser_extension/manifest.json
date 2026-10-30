@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Jobis 문항 조회 시험 연결",
+  "version": "0.1.0",
+  "description": "214 평가용: 사용자가 로그인한 현대자동차의 별도 탭에서 문항을 조회합니다. 쿠키·구글 화면에 접근하지 않습니다.",
+  "permissions": ["scripting", "declarativeNetRequest"],
+  "host_permissions": ["https://talent.hyundai.com/*", "http://127.0.0.1:18471/*"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_popup": "popup.html"}
+}

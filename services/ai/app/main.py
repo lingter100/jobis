@@ -98,6 +98,9 @@ _refreshing: set = set()
 _cache_lock = threading.Lock()
 # 시험에서는 바뀐 DB를 바로 반영해야 결과를 확인할 수 있다
 SYNC_REFRESH = False
+# 단서가 없어 기본값으로 둔 직무를 맞춤 추천이 분석 요건으로 다시 정한 분야 {행 ID: 분야} (EXP-0042).
+# 목록·검색의 직무 필터도 같은 분야를 쓰도록 캐시에 덮어쓰고, 새로 계산하는 목록에도 적용한다.
+_category_overrides: dict = {}
 
 
 def _signature(con):
@@ -129,8 +132,34 @@ def company_logo(filename: str):
 def _build(con, since, until):
     entry = {"items": list_job_postings(con, since, until),
              "json": None, "gz": None, "etag": None, "by_id": None, "search": None}
+    _patch_categories(entry["items"])
     _encode(entry)
     return entry
+
+
+def _patch_categories(items):
+    changed = False
+    for item in items:
+        for pos in item["positions"]:
+            category = _category_overrides.get(pos["rowId"])
+            if category and pos["category"] != category:
+                pos["category"] = category
+                changed = True
+    return changed
+
+
+def _share_categories(engine):
+    """맞춤 추천이 다시 정한 분야를 목록 캐시에 반영한다. 바뀐 목록은 JSON·검색 색인을 다시 만든다(추천 색인은 둔다)."""
+    if getattr(engine, "categories_shared", False):
+        return
+    new = {pos["rowId"]: category for category, (_, pos) in zip(engine.categories, engine.pairs)
+           if category != pos["category"]}
+    with _cache_lock:
+        _category_overrides.update(new)
+        for entry in _list_cache.values():
+            if _patch_categories(entry["items"]):
+                entry.update(json=None, gz=None, etag=None, search=None)
+    engine.categories_shared = True
 
 
 def _store(key, entry):
@@ -251,7 +280,7 @@ def _warm():
                 index = _search_index(con, open_entry)
                 if index.vec_rows:
                     semantic.embed(["준비"])  # 벡터 색인이 있을 때만 모델을 미리 불러온다.
-                recommend.get(open_entry, con, index)  # 분석 값(근무지·요건)을 미리 읽어 둔다
+                _share_categories(recommend.get(open_entry, con, index))  # 분석 값(근무지·요건)을 미리 읽어 둔다
             finally:
                 con.close()
         except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
@@ -319,6 +348,7 @@ def recommendations(body: RecommendRequest):
         engine = recommend.get(entry, con, _search_index(con, entry))
     finally:
         con.close()
+    _share_categories(engine)
     result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
     return {**result, "notice": ANALYSIS_NOTICE}
 

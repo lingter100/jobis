@@ -13,7 +13,9 @@ import {
 import { materialApi, MaterialApiError } from "../api";
 import {
   MATERIAL_CATEGORIES,
+  categoryLabel,
   fileSize,
+  materialDateLabel,
   type CareerMaterial,
   type MaterialCategory,
   type MaterialInput,
@@ -23,7 +25,10 @@ import { materialFileError, materialInputError, normalizeMaterialInput } from ".
 const field =
   "w-full min-w-0 rounded-lg border border-[#dbe2e8] bg-white px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:bg-[#f5f7f9]";
 
-function initialInput(item?: CareerMaterial): MaterialInput {
+function initialInput(
+  item?: CareerMaterial,
+  category: MaterialCategory = "CERTIFICATE",
+): MaterialInput {
   return item
     ? {
         id: item.id,
@@ -40,7 +45,7 @@ function initialInput(item?: CareerMaterial): MaterialInput {
       }
     : {
         id: crypto.randomUUID(),
-        category: "CERTIFICATE",
+        category,
         title: "",
         issuer: null,
         occurredOn: null,
@@ -55,6 +60,7 @@ function initialInput(item?: CareerMaterial): MaterialInput {
 
 export function MaterialFormDialog({
   item,
+  initialCategory,
   mode,
   signal,
   onClose,
@@ -63,14 +69,15 @@ export function MaterialFormDialog({
   onUnauthorized,
 }: {
   item?: CareerMaterial;
+  initialCategory?: MaterialCategory;
   mode: "create" | "edit" | "replace";
   signal: AbortSignal;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (category: MaterialCategory) => void;
   onExisting: (item: CareerMaterial) => void;
   onUnauthorized: () => void;
 }) {
-  const [input, setInput] = useState(() => initialInput(item));
+  const [input, setInput] = useState(() => initialInput(item, initialCategory));
   const [file, setFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -84,7 +91,15 @@ export function MaterialFormDialog({
     file !== null ||
     (mode === "edit" && JSON.stringify(input) !== startingInput) ||
     (mode === "create" &&
-      Boolean(input.title || input.issuer || input.description || input.linkUrl));
+      Boolean(
+        input.title ||
+        input.issuer ||
+        input.description ||
+        input.linkUrl ||
+        input.credentialNumber ||
+        input.occurredOn ||
+        input.expiresOn,
+      ));
 
   useEffect(() => {
     if (!dirty && !busy) return;
@@ -136,7 +151,7 @@ export function MaterialFormDialog({
       if (mode === "create") await materialApi.create(normalized, file!, signal);
       else if (mode === "edit") await materialApi.update(normalized, signal);
       else await materialApi.replace(input.id, requestId.current, input.revision, file!, signal);
-      if (!signal.aborted) onSaved();
+      if (!signal.aborted) onSaved(input.category);
     } catch (reason) {
       if (signal.aborted) return;
       if (reason instanceof MaterialApiError && reason.status === 401) {
@@ -270,10 +285,10 @@ export function MaterialFormDialog({
                     className={field}
                     value={input.title}
                     onChange={(event) => text("title", event.target.value)}
-                    placeholder="예: 정보처리기사, 지원용 증명사진"
+                    placeholder={`${categoryLabel(input.category)} 제목을 입력해 주세요`}
                   />
                 </div>
-                {(input.category === "CERTIFICATE" || input.category === "AWARD") && (
+                {input.category !== "PHOTO" && input.category !== "PORTFOLIO" && (
                   <>
                     <div>
                       <label
@@ -297,7 +312,7 @@ export function MaterialFormDialog({
                           htmlFor="material-occurred"
                           className="mb-1.5 block text-sm font-semibold"
                         >
-                          {input.category === "AWARD" ? "수상일" : "취득일"}
+                          {materialDateLabel(input.category)}
                         </label>
                         <input
                           id="material-occurred"
@@ -426,7 +441,9 @@ export function MaterialFormDialog({
                     )}
                     {latest.occurredOn && (
                       <div>
-                        <dt className="inline font-medium">취득·수상일: </dt>
+                        <dt className="inline font-medium">
+                          {materialDateLabel(latest.category)}:{" "}
+                        </dt>
                         <dd className="inline">{latest.occurredOn}</dd>
                       </div>
                     )}

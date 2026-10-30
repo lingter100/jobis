@@ -19,6 +19,7 @@ export function AuthForm() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [adminLoginRequired, setAdminLoginRequired] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
   const [linkPassword, setLinkPassword] = useState("");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
@@ -44,6 +45,7 @@ export function AuthForm() {
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
       setErrorMessage("");
+      setAdminLoginRequired(false);
       setSuccessMessage("");
       setPending(true);
 
@@ -89,6 +91,7 @@ export function AuthForm() {
     if (!googleSignupCredential) return;
 
     setErrorMessage("");
+    setAdminLoginRequired(false);
     setPending(true);
 
     const form = new FormData(event.currentTarget);
@@ -246,6 +249,7 @@ export function AuthForm() {
             onClick={() => {
               setGoogleSignupCredential(null);
               setErrorMessage("");
+              setAdminLoginRequired(false);
             }}
           >
             다른 방법으로 로그인
@@ -258,12 +262,14 @@ export function AuthForm() {
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setErrorMessage("");
+    setAdminLoginRequired(false);
     setSuccessMessage("");
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage("");
+    setAdminLoginRequired(false);
     setPending(true);
 
     const form = new FormData(event.currentTarget);
@@ -284,6 +290,7 @@ export function AuthForm() {
       }
       router.push(ROUTES.home);
     } catch (error) {
+      setAdminLoginRequired(error instanceof AuthApiError && error.code === "ADMIN_LOGIN_REQUIRED");
       setErrorMessage(
         error instanceof AuthApiError
           ? error.message
@@ -418,6 +425,14 @@ export function AuthForm() {
         {errorMessage && (
           <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
             {errorMessage}
+            {adminLoginRequired && (
+              <Link
+                href={ROUTES.adminLogin}
+                className="mt-1 block font-semibold underline underline-offset-4"
+              >
+                관리자 로그인으로 이동
+              </Link>
+            )}
           </p>
         )}
 

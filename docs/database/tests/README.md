@@ -4,7 +4,7 @@
 
 저장소 루트에서 `python scripts/check-database-design.py`를 실행한다. Python 표준 라이브러리만 사용한다.
 
-- 중앙 MySQL 71개 테이블·FK 105개의 컬럼·FK 대상/타입·소유권 접두 키·중요 회귀 제약을 구조적으로 검사한다.
+- 중앙 MySQL 73개 테이블·FK 106개의 컬럼·FK 대상/타입·소유권 접두 키·중요 회귀 제약을 구조적으로 검사한다.
 - MySQL 문법·CHECK·generated column·인덱스·잠금의 실제 동작을 증명하지 않는다.
 
 ## MySQL 네이티브 검증
