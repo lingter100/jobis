@@ -93,3 +93,4 @@
 | [0082](0082-scoped-form-flow.md) | 지원 대상과 반복 행에 묶인 자료 실행 | 승인 |
 | [0083](0083-heldout-form-model-evaluation.md) | 미학습 양식의 고정 모델 완주 평가 | 승인 |
 | [0084](0084-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
+| [0085](0085-prospective-lora-comparison.md) | 선고정 평가와 동일 예산 LoRA 비교 | 제안 |
