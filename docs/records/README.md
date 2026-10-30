@@ -94,3 +94,4 @@
 | [EXP-0075](experiments/0075-scoped-form-flow.md) | 지원 대상 및 반복 조건부 단계 검증 | ai | 완료 |
 | [EXP-0076](experiments/0076-heldout-form-model-evaluation.md) | 미학습 양식의 기본 및 LoRA 완주 비교 | ai | 완료 |
 | [EXP-0077](experiments/0077-semantic-matching-robustness.md) | 자료 선택의 표현 보충 및 순서 강건성 | ai | 완료 (진단·추론 개선·자료 보충) |
+| [EXP-0078](experiments/0078-prospective-594-lora.md) | 선고정 양식과 594건 의미 LoRA 비교 | ai | 완료 (학습·동일 조건 비교) |
