@@ -232,9 +232,18 @@ def main(args=()):
         con = details.connect()
         names = [a for a in args if not a.startswith("--")]
         report["sources"] = collect(con, names)
+        from collector import company_logos
+        try:
+            from collector import logo_queue
+            report["new_company_logos"] = logo_queue.process(con, collect=company_logos.run, budget=30)
+            report["company_logos"] = company_logos.run(con)
+        except Exception as e:
+            report["company_logos"] = {"error": type(e).__name__}
         report["warnings"] += [f"{i['source']}: 실패 — {i['error']}" for i in report["sources"] if i["status"] == "failed"]
         report["warnings"] += _zero_warnings(con, report["sources"], started)
         report["warnings"] += _health_warnings(con, started)
+        from collector import application_resolver
+        report["application_destinations"] = application_resolver.collect(con,limit=30,budget=60)
         report["dedup"] = dedup.build(con)
         if "--skip-details" not in args:
             res = details.run(con, workers=4, active_only=True, refresh_days=REFRESH_DAYS, budget_sec=DETAIL_BUDGET_MIN * 60)

@@ -106,6 +106,20 @@ CREATE TABLE member_email_verification (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='자체 이메일 소유 확인용 일회 토큰. 원문 토큰은 저장하지 않는다';
 
+CREATE TABLE member_password_reset (
+  id            BIGINT      NOT NULL AUTO_INCREMENT COMMENT '비밀번호 재설정 요청 ID',
+  member_id     BIGINT      NOT NULL COMMENT '로컬 비밀번호 자격증명이 있는 회원 ID',
+  token_hash    CHAR(64)    NOT NULL COMMENT '256비트 일회 토큰의 SHA-256 해시',
+  expires_at    DATETIME(6) NOT NULL COMMENT '만료 시각 (UTC)',
+  consumed_at   DATETIME(6) NULL     COMMENT '완료·재발급·발송 실패로 사용 종료된 시각',
+  created_at    DATETIME(6) NOT NULL COMMENT '발급 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_member_password_reset_token (token_hash),
+  KEY idx_member_password_reset_member (member_id, consumed_at, created_at),
+  CONSTRAINT fk_member_password_reset_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='비밀번호 재설정용 일회 토큰. 원문 토큰은 저장하지 않는다';
+
 CREATE TABLE account_file_deletion (
   id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '삭제 작업 ID',
   member_id     BIGINT       NOT NULL COMMENT '탈퇴 회원 ID. 비식별 회원 행과 FK로 묶지 않는다',

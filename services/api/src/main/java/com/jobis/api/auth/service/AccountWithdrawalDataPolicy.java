@@ -1,0 +1,97 @@
+package com.jobis.api.auth.service;
+
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** app_member를 직접 참조하는 테이블은 탈퇴 시 삭제 또는 보존 근거를 반드시 명시한다. */
+final class AccountWithdrawalDataPolicy {
+
+  enum Handling {
+    DELETE_WITH_ACCOUNT,
+    PRESERVE_PSEUDONYMOUS_OR_RETENTION
+  }
+
+  record MemberReference(String table, String column) {
+    MemberReference {
+      table = table.toLowerCase(Locale.ROOT);
+      column = column.toLowerCase(Locale.ROOT);
+    }
+  }
+
+  private static final List<Rule> RULES =
+      List.of(
+          deleted("member_credential", "member_id"),
+          deleted("member_session", "member_id"),
+          deleted("member_oauth_identity", "member_id"),
+          deleted("member_email_verification", "member_id"),
+          deleted("member_password_reset", "member_id"),
+          deleted("attachment_file", "member_id"),
+          deleted("experience", "member_id"),
+          deleted("experience_skill", "member_id"),
+          deleted("career_material", "member_id"),
+          deleted("application_form_check_request", "member_id"),
+          deleted("form_workspace", "member_id"),
+          deleted("pc_question_device", "member_id"),
+          deleted("job_posting_bookmark", "member_id"),
+          deleted("notification", "member_id"),
+          deleted("community_post_like", "member_id"),
+          deleted("community_poll_vote", "member_id"),
+          deleted("community_member_block", "blocker_id"),
+          deleted("community_member_block", "blocked_id"),
+          preserved("community_post", "member_id"),
+          preserved("community_comment", "member_id"),
+          preserved("content_report", "reporter_id"),
+          preserved("content_report", "handled_by"),
+          preserved("inquiry", "member_id"),
+          preserved("inquiry_message", "author_member_id"),
+          preserved("admin_audit_log", "actor_member_id"),
+          preserved("notice", "created_by"),
+          preserved("faq", "created_by"));
+  private static final Map<MemberReference, Handling> REFERENCES = referencesByKey();
+
+  private AccountWithdrawalDataPolicy() {}
+
+  static Set<MemberReference> references() {
+    return REFERENCES.keySet();
+  }
+
+  static Handling handling(MemberReference reference) {
+    return REFERENCES.get(reference);
+  }
+
+  static List<MemberReference> deletionReferences() {
+    return RULES.stream()
+        .filter(rule -> rule.handling() == Handling.DELETE_WITH_ACCOUNT)
+        .map(Rule::reference)
+        .toList();
+  }
+
+  static void verify(Set<MemberReference> actualReferences) {
+    Set<MemberReference> unknown = new LinkedHashSet<>(actualReferences);
+    unknown.removeAll(REFERENCES.keySet());
+    if (!unknown.isEmpty()) {
+      throw new IllegalStateException("ACCOUNT_WITHDRAWAL_POLICY_INCOMPLETE: " + unknown);
+    }
+  }
+
+  private static Map<MemberReference, Handling> referencesByKey() {
+    Map<MemberReference, Handling> result = new LinkedHashMap<>();
+    for (Rule rule : RULES) result.put(rule.reference(), rule.handling());
+    return Map.copyOf(result);
+  }
+
+  private static Rule deleted(String table, String column) {
+    return new Rule(new MemberReference(table, column), Handling.DELETE_WITH_ACCOUNT);
+  }
+
+  private static Rule preserved(String table, String column) {
+    return new Rule(
+        new MemberReference(table, column), Handling.PRESERVE_PSEUDONYMOUS_OR_RETENTION);
+  }
+
+  private record Rule(MemberReference reference, Handling handling) {}
+}

@@ -10,10 +10,27 @@
 | --- | --- | --- |
 | `01_build_dataset.ipynb` | 수집 DB에서 평가 200·예비 30·학습 후보를 나누고 긴 캡처를 자른다 | 안 씀 |
 | `extract_v3.py` | 정답 형식(posting-extract.v3), 교사 프롬프트, 생성 강제 스키마, 후처리 | — |
+| `extract_v4.py` | 팀 체크포인트용 근무조건 여섯 항목 확장, 기존 v3.5 후처리 재사용 (ADR-0084) | — |
 | `run_teacher.py` | 교사(또는 학생) 모델 일괄 실행. 배치마다 저장, 다시 실행하면 이어서 | 32B 약 120GB |
 | `train_sft.py` | 교사 라벨로 작은 Qwen3-VL LoRA SFT, 합친 모델 저장 | 2B~8B 수십 GB |
 | `compare_labels.py` | 두 라벨 파일(기준·대상)의 항목별 일치율·지어낸 값 비율 | 안 씀 |
 | `02_teacher_label.ipynb` | v2 시기 초안. v3에서는 `run_teacher.py`를 쓴다 | — |
+
+## 근무조건 v4 서비스 출력 (2026-10-30)
+
+기존 팀 `ckpt/8b-g1-500/merged`를 그대로 사용한다. 별도 로컬 모델·재학습 없이 `extract_v4`의 생성 스키마와 프롬프트를 사용하며 `jobs[]`에 `salary/work_hours/severance`(문자열 Fact), `insurance/benefits/duties`(Fact 목록)를 추가한다. 자세한 상태·근거 규칙은 [ADR-0084](../../../../docs/adr/0084-posting-work-conditions.md)를 따른다. 실제 GPU 추론 검증은 사용자 요청으로 생략했으며 정확도·처리량은 미측정이다(EXP-0078).
+
+`serve_batch.sh`의 기본 추출 모듈은 v4다. **Git/develop 웹 배포만으로 별도 GPU 작업 폴더가 갱신되지는 않는다.** GPU 서버에 저장소의 `extract_v4.py`, `run_teacher.py`, `serve_batch.sh`를 반영하고 기존 v3~v3.5 모듈을 함께 둔 뒤 다음 실행부터 사용한다. 진행 중인 기존 작업은 중지하지 않는다. 같은 날짜의 v3 결과를 보존하려고 v4 출력은 `data/serving/posting_extract/YYYYMMDD-v4/`에 저장한다. `SERVE_EXTRACT=extract_v35`를 지정하면 기존 날짜별 경로와 v3 계약을 쓴다.
+
+결과 파일을 수집 DB가 있는 환경으로 가져온 뒤 다음 순서로 저장한다. 공유 DB의 다른 표를 덮지 않도록 기존 분석 전용 publish를 쓴다. 실제 결과가 없는 상태에서 합성 결과를 공유 DB에 넣지 않는다.
+
+```bash
+# 수집 DB 환경, services/ai에서 실행. 경로는 실제로 가져온 결과 파일이다.
+python -m collector.analysis import /path/to/labels_serving.jsonl --manifest /path/to/manifest_serving.jsonl --run YYYYMMDD-v4
+python -m collector.shared_db publish --tables posting_analysis
+```
+
+import는 실행 기록의 `postprocess_version`을 우선 저장하고, 이전 기록에 없으면 명시 옵션 또는 스키마별 기본값(v3.5/v4.0)을 사용한다. 원문은 기존 수집 표에 보존하고 분석 JSON은 `posting_analysis.label` → `collector_posting_analysis.label`에 저장한다. SQL DDL 변경은 없다. 기존 v3 결과는 그대로 조회하며 새 여섯 항목은 v4로 재분석·저장된 공고부터 채워진다. 조회 요청에서 추론하지 않는다. 이미지 전용 공고는 표 대신 이미지만 보여준다.
 
 ## v3 형식을 쓰는 이유 (2026-10-23)
 

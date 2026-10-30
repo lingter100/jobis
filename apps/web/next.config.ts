@@ -12,7 +12,8 @@ const nextConfig: NextConfig = {
   },
   turbopack: {
     rules: {
-      "*.css": {
+      // CSS Modules의 클래스 내보내기를 유지하고 전역 Tailwind 지시문에만 적용한다.
+      "globals.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },

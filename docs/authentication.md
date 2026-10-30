@@ -1,6 +1,6 @@
 # 회원가입·로그인·계정 보안 구현
 
-- 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28
+- 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28, 비밀번호 재설정 2026-10-30
 - 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
@@ -13,6 +13,8 @@
 
 자체 비밀번호 계정은 현재 비밀번호를 다시 확인한 뒤 새 비밀번호로 변경한다. 변경 성공 시 현재 브라우저를 포함한 모든 Jobis 세션을 폐기한다. 탈퇴는 확인 문구와 현재 비밀번호 또는 연결된 Google 계정의 새 ID 토큰 재인증을 요구한다.
 
+로그인 화면의 비밀번호 찾기는 계정 존재 여부와 무관하게 같은 안내를 반환한다. 로컬 자격증명이 있는 활성 계정에만 일회 재설정 링크를 메일로 보내며, 완료 시 새 비밀번호를 저장하고 모든 기존 Jobis 세션을 폐기한다.
+
 API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성한다. 웹은 Next.js 정적 export를 유지하며 브라우저에서 `services/api`를 호출한다.
 
 ## 저장 구조
@@ -24,6 +26,7 @@ API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성한�
 | `member_oauth_identity` | 제공자, Google `sub`, 최근 검증 이메일, 연결·최근 로그인 시각 | Google access token·client secret |
 | `member_session` | 세션 토큰 SHA-256, 브라우저 표시값, 만료·폐기 시각 | 세션 토큰 원문 |
 | `member_email_verification` | 회원·이메일 스냅샷, 일회 토큰 SHA-256, 만료·사용 시각 | 일회 토큰 원문 |
+| `member_password_reset` | 회원, 일회 토큰 SHA-256, 발급·만료·사용 시각 | 일회 토큰 원문·요청 이메일 원문 |
 | `account_file_deletion` | 탈퇴 회원의 파일 저장 키, 삭제 시도 횟수·완료 시각 | 파일 원문 |
 
 회원 테이블 이름은 MySQL 일부 버전의 `MEMBER` 예약어 가능성을 고려해 `app_member`로 정의했다. 이메일과 닉네임은 DB 고유 제약으로 동시 가입 중복도 막는다.
@@ -36,11 +39,16 @@ API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성한�
 - 이메일 인증 토큰은 메일에만 원문을 보내고 DB에는 SHA-256 해시만 저장한다. 기본 만료는 30분, 재요청 간격은 1분, 회원별 시간당 요청은 5회다. 확인 링크는 메일 보안 스캐너가 자동 소비하지 않도록 화면에서 사용자가 확인 버튼을 눌러야 완료된다.
 - SMTP가 비활성화됐거나 발송 설정·전송이 실패하면 `503 EMAIL_DELIVERY_UNAVAILABLE`로 실패하며 인증 요청을 성공으로 표시하지 않는다.
 - 비밀번호 변경은 현재 비밀번호 재인증 후 수행하며 성공 즉시 모든 Jobis 세션을 폐기한다.
+- 비밀번호 재설정 요청은 존재하지 않는 이메일·Google 전용 계정·로컬 계정에 같은 `202`와 같은 안내를 반환한다. 로컬 자격증명이 있는 계정에만 메일을 보내고 발송 실패도 계정 존재를 드러내지 않는다.
+- 재설정 토큰은 메일에만 원문을 넣고 DB에는 SHA-256 해시를 저장한다. 기본 30분 만료이며 재발급 시 이전 미사용 토큰을 무효화하고 조건부 갱신으로 한 번만 소비한다. 이메일당 시간당 5회, IP당 시간당 20회로 제한한다. 현재 단일 API 프로세스 기준 제한이며 다중 인스턴스 전환 시 공유 제한 저장소가 필요하다.
+- 재설정 완료는 가입과 같은 비밀번호 정책을 적용하고 성공 즉시 모든 기존 Jobis 세션을 폐기한다.
 - Google 전용 계정 탈퇴는 새 Google ID 토큰의 `sub`가 현재 회원에 연결된 `sub`와 같은지 확인한다.
 - 탈퇴 시 인증·세션·개인 이력·첨부 메타데이터·관심 정보·PC 작업을 삭제하고 회원 이메일·닉네임을 식별 불가능한 tombstone으로 바꾼다. 커뮤니티 글·댓글과 신고는 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
 - 탈퇴 파일은 DB 트랜잭션에서 먼저 접근 불가능하게 만들고 삭제 대기열에 기록한다. 실제 암호문 삭제가 실패하면 스케줄 작업이 재시도한다.
+- 탈퇴로 중앙 PC 기기 자격과 작업을 삭제한다. 실행 중인 PC 앱은 다음 5초 polling에서 `401`을 확인하면 보호 저장소의 기기 자격과 모든 채용 사이트 로그인 상태를 함께 지운다. 오프라인 PC는 다음 실행·연결 때 삭제하므로 중앙 실행권 폐기와 로컬 파일 삭제 완료를 구분한다.
+- 기존 운영 백업은 탈퇴 시점에 내용을 고쳐 쓰거나 즉시 폐기하지 않는다. 채용 사이트 세션은 백업 대상이 아니며, DB·파일 백업의 최대 보존 기간과 복원 후 삭제 재적용은 아직 운영 정책·자동화가 확정되지 않았다.
 
-Jobis 세션은 자동 지원 대상 사이트의 로그인 세션과 별개다. Jobis 비밀번호와 세션을 실행기나 AI 서비스에 전달하지 않는다. 이번 탈퇴 API는 중앙 Jobis 데이터와 등록된 PC 작업을 정리하며, 아직 구현되지 않은 실행기 사이트 세션 저장소의 물리 삭제를 완료했다고 간주하지 않는다.
+Jobis 세션은 자동 지원 대상 사이트의 로그인 세션과 별개다. Jobis 비밀번호와 세션을 실행기나 AI 서비스에 전달하지 않는다. 탈퇴 API는 중앙 Jobis 데이터와 등록된 PC 실행권을 즉시 정리하지만, 오프라인 PC의 보호 파일과 기존 백업까지 같은 응답 시점에 삭제 완료했다고 간주하지 않는다.
 
 ## 관리자 계정과 로그인
 
@@ -56,7 +64,7 @@ Jobis 세션은 자동 지원 대상 사이트의 로그인 세션과 별개다.
 
 ## 설정과 실행
 
-루트 `.env.example`의 MySQL·인증 항목을 개발 환경에 맞게 설정한다. 실제 이메일 인증을 사용하려면 `EMAIL_VERIFICATION_ENABLED=true`, 발신 주소와 SMTP host·port·계정·TLS 값을 서버 환경에만 둔다. 비밀값은 웹 빌드 변수나 Git에 넣지 않는다.
+루트 `.env.example`의 MySQL·인증 항목을 개발 환경에 맞게 설정한다. 실제 이메일 인증은 `EMAIL_VERIFICATION_ENABLED=true`, 비밀번호 재설정은 `PASSWORD_RESET_ENABLED=true`와 각 발신 주소를 설정한다. 두 메일 기능이 사용하는 SMTP host·port·계정·TLS 값은 서버 환경에만 둔다. 비밀값은 웹 빌드 변수나 Git에 넣지 않는다.
 
 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`와 `NEXT_PUBLIC_GOOGLE_CLIENT_ID`에 동일하게 설정한다. `NEXT_PUBLIC_*` 값은 정적 빌드에 고정되므로 변경 뒤 웹을 다시 빌드한다.
 
@@ -73,24 +81,25 @@ npm.cmd run dev
 | 영역 | 주요 파일 |
 | --- | --- |
 | API 보안·인증 | `services/api/src/main/java/com/jobis/api/auth/` |
-| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V14__create_account_security.sql` |
-| API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AccountIntegrationTest.java`, `AuthIntegrationTest.java` |
-| 웹 계정 화면 | `apps/web/src/features/account/`, `apps/web/src/app/(site)/account/` |
+| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V14__create_account_security.sql`, `V19__create_password_reset.sql` |
+| API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AccountIntegrationTest.java`, `AuthIntegrationTest.java`, `PasswordResetIntegrationTest.java` |
+| 웹 계정·복구 화면 | `apps/web/src/features/account/`, `apps/web/src/features/auth/`, `apps/web/src/app/(site)/account/`, `apps/web/src/app/(site)/auth/` |
 
 ## 검증한 내용
 
-- H2 통합 테스트로 자체 가입·로그인·세션·잠금·Google 가입·연결과 이메일 일회 인증의 완료·만료·잘못됨·사용 완료·재발송 제한, 비밀번호 변경 후 전 세션 폐기, 자체·Google 전용 계정 탈퇴를 확인한다.
-- 웹 개인 기능 테스트로 API 경로·CSRF 헤더·비밀번호 폼·탈퇴 재인증·이메일 확인 화면을 확인한다.
-- 현재 개발 PC에는 Docker/MySQL 실행 명령이 없어 Flyway V14의 실제 MySQL 적용은 아직 검증하지 않았다.
+- H2 통합 테스트로 자체 가입·로그인·세션·잠금·Google 가입·연결, 이메일 일회 인증, 비밀번호 변경, 계정 탈퇴를 확인한다. 탈퇴는 여러 기기 Jobis 세션 차단, PC 기기 자격 401 무효화, 비밀번호 재설정 토큰 삭제를 함께 확인한다. 비밀번호 재설정은 동일 202 응답·로컬 계정만 발송·해시 저장·재발급 무효화·만료·원자적 일회 사용·전 세션 폐기·이메일/IP 제한을 확인한다.
+- Flyway 마이그레이션의 모든 `app_member` 외래 키를 삭제 또는 근거 있는 보존으로 분류하는 회귀 검사와 실제 `MaterialStorage` 파일 삭제 실패·재시도 검사를 실행한다.
+- 웹 개인 기능 테스트로 API 경로·CSRF 헤더·비밀번호 폼·탈퇴 재인증·이메일 확인·비밀번호 재설정 상태 화면을 확인한다.
+- 현재 개발 PC에는 Docker/MySQL 실행 명령이 없어 Flyway V14·V19의 실제 MySQL 적용은 아직 검증하지 않았다.
 - 실제 SMTP 계정과 외부 수신함을 사용한 전송·도착 검증은 서버 환경 설정 후 별도로 수행해야 한다.
 
 ## 보완이 필요한 점
 
-1. 비밀번호 분실 재설정 메일, 계정 복구와 보안 알림을 구현한다.
-2. 계정 기준 제한에 더해 IP·기기 기반 속도 제한과 보안 이벤트 모니터링을 적용한다.
+1. 비밀번호 재설정·로그인·계정 변경의 보안 이벤트 모니터링과 사용자 알림을 적용한다.
+2. 다중 API 인스턴스로 확장할 때 비밀번호 재설정 이메일/IP 제한을 공유 저장소 기반으로 전환하고 기기 기준 제한을 검토한다.
 3. 약관·개인정보처리방침의 실제 문구·버전·법적 보존 기간을 확정한다.
 4. 전체 기기 세션 조회·개별 로그아웃과 만료 세션 정리 작업을 구현한다.
-5. 실행기 사이트 세션과 향후 추가되는 개인 소유 테이블을 탈퇴 삭제 계약에 연결한다.
-6. 실제 MySQL에서 V14 적용·롤백/백업·잠금 영향을 검증한다.
+5. 백업 최대 보존 기간과 복원 후 탈퇴 삭제 재적용 원장을 확정·구현하고 실제 개발 백업으로 검증한다.
+6. 실제 MySQL에서 V14·V19 적용·롤백/백업·잠금 영향을 검증한다.
 7. 운영 도메인의 CORS, 쿠키 Domain/SameSite/Secure, TLS 종료 설정을 검증한다.
 8. Google 연결 해제·교체와 Google 전용 회원의 비밀번호 추가 정책을 구현한다.
