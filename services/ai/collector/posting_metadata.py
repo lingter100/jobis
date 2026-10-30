@@ -270,6 +270,12 @@ def jobkorea_organization(body, expected, url, read):
     for match in re.finditer(r'\{"mutations":\[\],"queries":', stream):
         try:
             state, _ = json.JSONDecoder().raw_decode(stream[match.start():])
+            members = set()
+            for query in state.get('queries', []):
+                if query.get('queryKey') == ['JOBS', job[1]]:
+                    member = str(((query.get('state', {}).get('data') or {}).get('base') or {}).get('memberSystemNo', ''))
+                    if re.fullmatch(r'[1-9][0-9]{0,11}', member):
+                        members.add(member)
             for query in state.get('queries', []):
                 if query.get('queryKey') != ['CORP_INFO', job[1]]:
                     continue
@@ -278,6 +284,9 @@ def jobkorea_organization(body, expected, url, read):
                 number, index = str(info.get('uniqueCompanyNo', '')), str(info.get('id', ''))
                 if matches((company.get('base') or {}).get('name'), expected) and number.isdigit() and index.isdigit():
                     profiles.add(f'https://www.jobkorea.co.kr/company/{number}/?C_IDX={index}')
+                elif matches((company.get('base') or {}).get('name'), expected) and len(members) == 1:
+                    # 일반 기업은 top1000Companies가 없다. 같은 공고의 기업 회원 ID로 공개 프로필을 확인한다.
+                    profiles.add('https://www.jobkorea.co.kr/Recruit/Co_Read/C/' + next(iter(members)))
         except (ValueError, TypeError, AttributeError):
             continue
     if len(profiles) != 1:
@@ -298,8 +307,9 @@ def jobkorea_organization(body, expected, url, read):
             logos.add(logo._replace(query=urlencode([(k,v) for k,v in parse_qsl(logo.query) if k != 'v'])).geturl())
     if len(logos) != 1:
         raise ValueError('기업 프로필의 실제 로고 없음')
+    namespace = 'jobkorea-member:' if '/Recruit/Co_Read/C/' in urlsplit(profile).path else 'jobkorea:'
     return {'name': expected, 'logo': logos.pop(), 'evidenceUrl': final,
-            'sourceCompanyId': 'jobkorea:' + urlsplit(profile).path.rstrip('/').rsplit('/', 1)[1]}
+            'sourceCompanyId': namespace + urlsplit(profile).path.rstrip('/').rsplit('/', 1)[1]}
 
 
 def rendered_saramin_branding(url, expected):
@@ -395,7 +405,7 @@ def branding(url, expected, *, read=None):
 
     from . import application_resolver
     from .company_logos import origin
-    if len(name_key(expected)) < 2 or expected in {"회사명 미표기", "기관명 미표기"}:
+    if not name_key(expected) or expected in {"회사명 미표기", "기관명 미표기"}:
         raise ValueError("기업명 확인 필요")
     read = read or application_resolver.page
     current = application_resolver.public_url(url)

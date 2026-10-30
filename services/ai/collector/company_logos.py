@@ -28,7 +28,7 @@ from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
 LOGO_DISCOVERY_VERSION = 11
-BRANDING_DISCOVERY_VERSION = 8
+BRANDING_DISCOVERY_VERSION = 9
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 

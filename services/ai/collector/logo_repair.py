@@ -27,7 +27,7 @@ def candidates(con, names):
         priority = 0 if kind == 'CSI' else 1
         if key not in choices or priority < choices[key][0]:
             choices[key] = (priority, rid, name, url)
-    return [(rid, name, url) for _, rid, name, url in choices.values()]
+    return [(rid, name, url) for _, rid, name, url in sorted(choices.values(), key=lambda row: row[0])]
 
 
 def read_candidate(row):

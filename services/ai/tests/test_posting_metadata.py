@@ -570,3 +570,37 @@ def test_kosmes_never_uses_ambiguous_business_identifier():
     body = "<script>getEnpinfo('1234567890', f);getEnpinfo('0000000000', f);</script>"
     with pytest.raises(ValueError, match='식별자'):
         posting_metadata.kosmes_organization(body, '예시기업', 'https://job.kosmes.or.kr/jopblanc/view.do', lambda _: pytest.fail('조회하지 않음'))
+
+
+@pytest.mark.parametrize('job_id,profile_name,success', [('123','예시기업',True), ('456','예시기업',False), ('123','다른기업',False)])
+def test_jobkorea_regular_company_logo_uses_current_job_member(job_id, profile_name, success):
+    state = {'mutations': [], 'queries': [
+        {'queryKey': ['CORP_INFO', '123'], 'state': {'data': {'base': {'name': '예시기업'}, 'top1000Companies': None}}},
+        {'queryKey': ['JOBS', job_id], 'state': {'data': {'base': {'memberSystemNo': 4041}}}},
+    ]}
+    flight = '18:' + json.dumps(state, separators=(',', ':'))
+    body = '<script>self.__next_f.push(' + json.dumps([1, flight]) + ')</script>'
+    profile = '<div class="company-header-branding-body"><div class="name">' + profile_name + '</div></div><img alt="예시기업" src="https://imgs.jobkorea.co.kr/img1/Co_Logo/Logo/owner.jpg?v=123">'
+    calls = []
+    def read(url):
+        calls.append(url)
+        assert url == 'https://www.jobkorea.co.kr/Recruit/Co_Read/C/4041'
+        return profile, url
+    if success:
+        result = posting_metadata.jobkorea_organization(body, '예시기업', 'https://www.jobkorea.co.kr/Recruit/GI_Read/123', read)
+        assert result['sourceCompanyId'] == 'jobkorea-member:4041'
+        assert result['logo'].endswith('owner.jpg')
+    else:
+        with pytest.raises(ValueError):
+            posting_metadata.jobkorea_organization(body, '예시기업', 'https://www.jobkorea.co.kr/Recruit/GI_Read/123', read)
+        if job_id != '123': assert not calls
+
+
+
+def test_one_character_legal_company_still_requires_exact_original_name():
+    org = {'@type':'JobPosting', 'hiringOrganization':{'name':'숲','logo':'https://cdn.example.com/logo.png'}}
+    body = '<script type="application/ld+json">' + json.dumps(org) + '</script>'
+    def read(url): return body, url
+    assert posting_metadata.branding('https://careers.example.com/jobs/1', '숲', read=read)['name'] == '숲'
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://careers.example.com/jobs/1', '꿈', read=read)

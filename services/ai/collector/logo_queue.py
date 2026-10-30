@@ -15,7 +15,7 @@ def enqueue(con, name, *, clock=time.time):
         return False
     name = clean_company(name)
     key = name_key(name)
-    if len(key) < 2:
+    if not key:
         return False
     # 일부 읽기 전용·이전 시험 DB에는 state 표가 없다. 실제 수집 DB는 db.SCHEMA로 생성한다.
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='state'").fetchone():

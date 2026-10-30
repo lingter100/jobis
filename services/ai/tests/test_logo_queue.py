@@ -166,3 +166,9 @@ def test_preview_new_company_without_detail_visit_is_queued(tmp_path):
             assert connection.execute('SELECT count(*) FROM postings').fetchone()[0] == 0
     finally:
         preview.close()
+
+
+
+def test_one_character_company_is_not_silently_excluded(con):
+    posting(con, 'one-character', '숲')
+    assert [value['name'] for _, value in logo_queue.due(con)] == ['숲']
