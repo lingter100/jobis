@@ -18,6 +18,22 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def check_gpu_budget(total_mib: int, free_mib: int, active: str, *, allow_shared: bool, max_memory_gib: float | None) -> float:
+    """공유 실행은 명시한 메모리 상한과 8GiB 여유가 있을 때만 허용한다."""
+    if total_mib <= 0 or not 0 <= free_mib <= total_mib:
+        raise ValueError("GPU 메모리 조회 불일치")
+    if active.strip() and not allow_shared:
+        raise RuntimeError("Device0의 기존 프로세스 보존: " + active.strip())
+    if allow_shared and max_memory_gib is None:
+        raise ValueError("공유 GPU 실행에는 명시적 메모리 상한 필요")
+    cap = max_memory_gib if max_memory_gib is not None else total_mib / 1024 * .45
+    if not math.isfinite(cap) or not 8 <= cap <= total_mib / 1024:
+        raise ValueError("유효하지 않은 GPU 메모리 상한")
+    if free_mib < (cap + 8) * 1024:
+        raise RuntimeError("학습 상한과 8GiB 여유 메모리 부족")
+    return cap
+
+
 def load_rows(root: Path, split: str) -> list[dict]:
     report = json.loads((root / "report.json").read_text(encoding="utf-8"))
     path = root / f"{split}.jsonl"
@@ -74,6 +90,9 @@ def main():
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--accumulation", type=int, default=8)
     parser.add_argument("--encode-only", action="store_true")
+    parser.add_argument("--allow-shared-gpu", action="store_true")
+    parser.add_argument("--max-memory-gib", type=float)
+    parser.add_argument("--memory-probe-only", action="store_true")
     args = parser.parse_args()
     if os.environ.get("CUDA_VISIBLE_DEVICES") != "0" and not args.encode_only:
         raise ValueError("CUDA_VISIBLE_DEVICES=0 필요")
@@ -96,13 +115,16 @@ def main():
     if args.encode_only:
         print(json.dumps(sample_report), flush=True)
         return
-    # GPU0의 다른 작업이 있으면 학습을 시작하지 않는다.
+    # 기본은 단독 실행이다. 사용자가 공유 실행을 승인한 경우에도 다른 프로세스를 변경하지 않는다.
     occupied = subprocess.check_output(["nvidia-smi", "-i", "0", "--query-compute-apps=pid", "--format=csv,noheader"], text=True).strip()
-    if occupied:
-        raise RuntimeError("Device0의 기존 프로세스 보존: " + occupied)
+    memory = subprocess.check_output(["nvidia-smi", "-i", "0", "--query-gpu=memory.total,memory.free",
+                                      "--format=csv,noheader,nounits"], text=True).strip()
+    total_mib, free_mib = [int(value.strip()) for value in memory.split(",")]
+    cap = check_gpu_budget(total_mib, free_mib, occupied, allow_shared=args.allow_shared_gpu,
+                           max_memory_gib=args.max_memory_gib)
     torch.manual_seed(214)
     random.seed(214)
-    torch.cuda.set_per_process_memory_fraction(.45, 0)
+    torch.cuda.set_per_process_memory_fraction(min(cap * 2**30 / torch.cuda.get_device_properties(0).total_memory, 1.), 0)
     started = time.monotonic()
     model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16,
                                                         device_map={"": 0}, attn_implementation="sdpa",
@@ -122,6 +144,27 @@ def main():
     if any(p.requires_grad for name, p in model.named_parameters() if ".visual." in name):
         raise ValueError("동결할 비전 인코더가 학습 대상임")
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=1e-4, weight_decay=.01)
+    if args.memory_probe_only:
+        # 화면 크기가 같은 이번 자료에서 긴 대화 8개로 실제 순전파·역전파·optimizer를 확인한다.
+        chosen = sorted(train, key=lambda row: len(json.dumps(row["messages"], ensure_ascii=False)), reverse=True)[:8]
+        optimizer.zero_grad(set_to_none=True)
+        model.train()
+        for row in chosen:
+            batch = encode(processor, args.data, row).to("cuda")
+            loss = model(**batch).loss
+            if not torch.isfinite(loss):
+                raise ValueError("유한하지 않은 probe loss")
+            (loss / len(chosen)).backward()
+            del loss, batch
+        optimizer.step()
+        report = {"status": "memory_probe_passed", "examples": len(chosen), "memory_cap_gib": cap,
+                  "peak_allocated_gib": torch.cuda.max_memory_allocated() / 2**30,
+                  "peak_reserved_gib": torch.cuda.max_memory_reserved() / 2**30,
+                  "elapsed_seconds": time.monotonic() - started, "adapter_saved": False,
+                  "source_data_report_sha256": sha(args.data / "report.json")}
+        (args.out / "report.json").write_text(json.dumps(report, indent=2))
+        print(json.dumps(report), flush=True)
+        return
     steps_per_epoch = math.ceil(len(train) / args.accumulation)
     total_steps = args.epochs * steps_per_epoch
     config = {"base": str(args.model), "seed": 214, "epochs": args.epochs, "batch_size": 1,
@@ -129,6 +172,8 @@ def main():
               "lora_r": 16, "lora_alpha": 32, "lora_dropout": .05, "trainable_parameters": trainable,
               "targets": targets, "train_examples": len(train), "dev_examples": len(dev),
               "total_steps": total_steps, "data_report_sha256": sha(args.data / "report.json"),
+              "gpu_memory_cap_gib": cap, "initial_gpu_free_mib": free_mib,
+              "shared_gpu": bool(occupied), "existing_gpu_pids": occupied.splitlines(),
               "precision": "bfloat16", "vision_frozen": True, "uses_screenshots": True,
               "selection": "minimum_dev_loss_per_epoch", "test_loaded": False}
     (args.out / "config.json").write_text(json.dumps(config, indent=2))
