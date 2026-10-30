@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
+import { clearRevokedConnection } from "../src/connection-revocation.mjs";
 import { ProtectedStore } from "../src/protected-store.mjs";
 // 저장 경계의 합성 회귀. 실제 DPAPI는 Electron 실행 검증에서 별도로 확인한다.
 function encryption(key=randomBytes(32)){return {
@@ -24,5 +25,16 @@ test("암호화 실패를 평문 저장으로 대체하지 않고 이전 정상 
     const store=new ProtectedStore(dir,encryption());await store.write("device",{id:"prior"});const old=await readFile(join(dir,"device.enc"));
     const broken=new ProtectedStore(dir,{encrypt:async()=>{throw new Error("OS_UNAVAILABLE")}});await assert.rejects(broken.write("device",{credential:"PRIVATE_SECRET"}));
     assert.deepEqual(await readFile(join(dir,"device.enc")),old);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+test("중앙 기기 자격이 폐기되면 기기 연결과 모든 사이트 로그인 상태를 삭제",async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"jobis-pc-store-"));try{
+    const store=new ProtectedStore(dir,encryption());
+    await store.write("device",{deviceId:"00000000-0000-4000-8000-000000000224",credential:"SYNTHETIC"});
+    await store.write("site-lg-careers-v1",{ownerId:"224",storageState:{cookies:[{name:"synthetic",value:"PRIVATE_COOKIE"}]}});
+    assert.equal(await clearRevokedConnection({status:503},()=>store.clear()),false);
+    assert.notEqual(await store.read("site-lg-careers-v1"),null);
+    assert.equal(await clearRevokedConnection({status:401},()=>store.clear()),true);
+    assert.equal(await store.read("device"),null);assert.equal(await store.read("site-lg-careers-v1"),null);
   }finally{await rm(dir,{recursive:true,force:true});}
 });

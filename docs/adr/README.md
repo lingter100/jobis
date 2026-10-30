@@ -63,7 +63,7 @@
 | [0046](0046-ec2-development-collection-operation.md) | EC2 개발 공고 공급의 단일 실행과 운영 상태 분리 | 제안 (상시 공급은 사용자 요청) |
 | [0047](0047-google-oidc-login.md) | Google OIDC 로그인과 명시적 계정 연결 | 승인 |
 | [0048](0048-posting-delivery-refresh.md) | 원문 조회와 수집 대기 분리 | 제안 |
-| [0049](0049-posting-extract-4b-distilled-candidate.md) | 공고 추출 서비스 후보로 v3.2 입력·v3.3 후처리와 4B 증류 모델 선정 (v3.4 후처리 반영) | 제안 |
+| [0049](0049-posting-extract-4b-distilled-candidate.md) | 공고 추출 서비스 후보로 v3.2 입력·v3.3 후처리와 4B 증류 모델 선정 (v3.4 후처리 반영) | 대체됨 (ADR-0074) |
 | [0050](0050-collector-error-recovery.md) | 수집 오류 분류와 제한 재검증 | 제안 |
 | [0051](0051-public-application-form-observation.md) | 실제 지원 양식 관찰과 중앙 저장 인계 경계 | 제안 |
 | [0052](0052-automatic-form-check.md) | 요청 기반 실제 지원 양식 자동 확인 | 제안 |
@@ -85,12 +85,20 @@
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
 | [0075](0075-workflow-data-sufficiency.md) | 다중 기업 수집 자료의 충분성 판정과 분할 기준 | 제안 |
 | [0076](0076-outcome-pilot-model-selection.md) | 과제별 다중 모델 비교와 LoRA 파일럿 | 승인 (4B/8B 비교, 최종 모델 미정) |
-| [0077](0077-autonomous-browser-data.md) | 자율 수집용 공개 조작 자료와 로컬 폼 선택 | 승인 (GPU 조건 ADR-0079·주 경로 ADR-0080 부분 대체) |
+| [0086](0086-autonomous-browser-data.md) | 자율 수집용 공개 조작 자료와 로컬 폼 선택 | 승인 (GPU 조건 ADR-0079·주 경로 ADR-0080 부분 대체) |
 | [0078](0078-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
 | [0079](0079-shared-gpu-training-budget.md) | 명시적 메모리 예산의 GPU 공유 학습 | 승인 |
 | [0080](0080-dom-first-form-agent-review.md) | 범용 폼 에이전트의 DOM 우선 결합 | 승인 (기준선 구현, 제품 완료 아님) |
 | [0081](0081-semantic-selection-boundary.md) | DOM 의미 선택과 실행 권한의 분리 | 승인 |
 | [0082](0082-scoped-form-flow.md) | 지원 대상과 반복 행에 묶인 자료 실행 | 승인 |
 | [0083](0083-heldout-form-model-evaluation.md) | 미학습 양식의 고정 모델 완주 평가 | 승인 |
-| [0084](0084-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
+| [0087](0087-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
 | [0085](0085-prospective-lora-comparison.md) | 선고정 평가와 동일 예산 LoRA 비교 | 제안 |
+| [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
+| [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
+| [0071](0071-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
+| [0072](0072-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 |
+| [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 |
+| [0074](0074-posting-extract-serve-8b.md) | 공고 분석 서비스 모델을 8B 정답 500건 학습 모델로 교체 | 승인 |
+| [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
+| [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |

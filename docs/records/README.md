@@ -4,6 +4,8 @@
 
 새 기록: `sh scripts/new-record.sh troubleshooting|experiment "제목" kebab-slug`
 
+작업 일지: [`worklog/`](worklog/README.md)에 날짜별로 남긴다. `sh scripts/worklog.sh <작성자> "<내용>"`
+
 ## 트러블슈팅
 
 | 번호 | 제목 | 영역 | 상태 |
@@ -22,10 +24,42 @@
 | [TS-0012](troubleshooting/0012-electron-async-decryption-result.md) | Electron 비동기 복호화 반환형과 세션 재시작 실패 | desktop | 해결 |
 | [TS-0013](troubleshooting/0013-pc-mysql-datetime.md) | MySQL DATETIME 형식 차이로 PC 요청 실패 | api | 해결 |
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
-| [TS-0024](troubleshooting/0024-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
-| [TS-0025](troubleshooting/0025-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
-| [TS-0026](troubleshooting/0026-dom-action-contract.md) | DOM 행동 계약과 편집기 재조회 보완 | ai | 완료 (실행 계약) |
-| [TS-0044](troubleshooting/0044-semantic-selection-failure.md) | 구조화 출력과 의미 대응 오답 분리 | ai | 완료 (원인 범위·계약 보완) |
+| [TS-0047](troubleshooting/0047-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
+| [TS-0048](troubleshooting/0048-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
+| [TS-0049](troubleshooting/0049-dom-action-contract.md) | DOM 행동 계약과 편집기 재조회 보완 | ai | 완료 (실행 계약) |
+| [TS-0050](troubleshooting/0050-semantic-selection-failure.md) | 구조화 출력과 의미 대응 오답 분리 | ai | 완료 (원인 범위·계약 보완) |
+| [TS-0015](troubleshooting/0015-windows-static-rsc.md) | Windows 정적 웹의 RSC 경로와 앱 패키지 검증 | desktop | 해결 |
+| [TS-0016](troubleshooting/0016-nginx-test-temp-owner.md) | Nginx 별도 설정 검사 후 프록시 권한 복구 | infra | 해결 |
+| [TS-0017](troubleshooting/0017-electron-release-fixture.md) | Electron 버전 조회 모의 응답 검증 실패 | desktop | 해결 |
+| [TS-0018](troubleshooting/0018-desktop-ci-cache.md) | Linux 교차 빌드의 Electron 캐시 권한 오류 | infra | 해결 |
+| [TS-0019](troubleshooting/0019-account-withdrawal-data-cleanup.md) | 회원 탈퇴 데이터 정리와 파일 삭제 복구 | api | 완료 |
+| [TS-0020](troubleshooting/0020-jsonpath-varargs-header-cast.md) | MockMvc 헤더에 넣은 JsonPath 결과의 Object 배열 추론 | api | 완료 |
+| [TS-0021](troubleshooting/0021-scratchpad-eval-gold-loss.md) | AI 도구 임시 폴더 정리로 평가 정답이 사라짐 | ai | 해결 |
+| [TS-0022](troubleshooting/0022-manifest-tile-root.md) | 입력 목록만 다른 폴더로 옮긴 재분석이 이미지를 못 찾고 중단됨 | ai | 해결 |
+| [TS-0023](troubleshooting/0023-admin-verification-deploy-race.md) | 개발 API 검증 중 후속 자동 배포로 일시 502 발생 | infra | 완료 |
+| [TS-0024](troubleshooting/0024-preview-list-after-upstream-recovery.md) | 원격 502 복구 후 로컬 공고 목록 응답 지연 | ai | 진행 중 |
+| [TS-0025](troubleshooting/0025-logo-unicode-filename.md) | 한글 공백 파일명 로고 다운로드 실패 | ai | 진행 중 |
+| [TS-0026](troubleshooting/0026-independent-logo-refresh.md) | 원문 실패로 중단되는 로고 자동 수집 | ai | 진행 중 |
+| [TS-0027](troubleshooting/0027-original-logo-host.md) | 원본 기업 로고 미수집과 www 호스트 누락 | ai | 진행 중 |
+| [TS-0028](troubleshooting/0028-posting-content-stale-ui.md) | 원문 저장 후에도 준비 중으로 남는 상세 화면 | web | 진행 중 |
+| [TS-0029](troubleshooting/0029-employer-logo-discovery.md) | 그룹 채용과 이전된 홈페이지의 기업 로고 누락 | ai | 진행 중 |
+| [TS-0030](troubleshooting/0030-password-reset-test-token-isolation.md) | 비밀번호 재설정 테스트 토큰으로 전체 회귀 FK 실패 | api | 완료 |
+| [TS-0031](troubleshooting/0031-demoday-logo-evidence-loss.md) | 지원 링크 완료 판정으로 기업 로고 근거 유실 | ai | 진행 중 |
+| [TS-0032](troubleshooting/0032-source-company-logo-conflicts.md) | 기업 전용 로고 경로 누락과 출처 충돌 | ai | 진행 중 |
+| [TS-0033](troubleshooting/0033-full-logo-backfill-stalls.md) | 누락 로고 전체 순회 정체와 기업 근거 불일치 | ai | 진행 중 |
+| [TS-0034](troubleshooting/0034-posting-content-first-load.md) | 첫 상세 조회의 원문 준비 상태 오표시 | web | 완료 |
+| [TS-0035](troubleshooting/0035-company-logo-list-coverage.md) | 로고 검증 페이지와 실제 첫 목록의 불일치 | web | 완료 (로컬) |
+| [TS-0036](troubleshooting/0036-next-worker-cache-recovery.md) | 제한 실행 후 남은 Next 빌드 캐시의 작업자 연결 실패 | web | 완료 (복구 확인) |
+| [TS-0037](troubleshooting/0037-public-preview-cache-update.md) | 로컬 공고 미리보기 재실행 시 갱신 누락 | ai | 완료 (로컬) |
+| [TS-0038](troubleshooting/0038-posting-source-identity.md) | 중복 병합 공고의 대표 출처와 직무 ID 불일치 | ai | 완료 (로컬) |
+| [TS-0039](troubleshooting/0039-benow-logo-initial-display.md) | 비나우 로고 초기 표시 자료 누락 | web | 해결 |
+| [TS-0040](troubleshooting/0040-employer-brand-logo-source.md) | 공식 로고 출처 누락과 포트폴리오 이미지 오인 방지 | ai | 해결·일부 보류 |
+| [TS-0041](troubleshooting/0041-original-recruitment-apply-link.md) | 중간 수집 사이트 지원 주소의 원문 연결 보완 | ai | 로컬 해결 |
+| [TS-0042](troubleshooting/0042-reviewed-employer-application-links.md) | 기업 접수 주소 검토 반영과 마감 공고 구분 | ai | 로컬 반영 |
+| [TS-0043](troubleshooting/0043-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
+| [TS-0044](troubleshooting/0044-posting-list-reconnect.md) | 목록 갱신의 공고별 DB 재연결 지연 | ai | 해결 (로컬) |
+| [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
+| [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
 
 ## 실험
 
@@ -77,21 +111,49 @@
 | [EXP-0044](experiments/0044-question-navigation-baseline.md) | 다중 채용 사이트 문항 수집 기준선 비교 | ai | 완료 (기준선 실험) |
 | [EXP-0045](experiments/0045-trace-demonstration-export.md) | Trace 시연 자료의 검증과 실제 임시저장 | ai | 계획 |
 | [EXP-0046](experiments/0046-recommendation-preferences.md) | 맞춤 추천 선호 조건 가산 | ai | 완료 |
-| [EXP-0053](experiments/0053-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
-| [EXP-0054](experiments/0054-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 완료 |
+| [EXP-0079](experiments/0079-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
+| [EXP-0080](experiments/0080-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 완료 |
 | [EXP-0055](experiments/0055-outcome-pilot-preparation.md) | GPU 대기 중 자료 확대와 고정 분할 평가 준비 | ai | 완료 (수집 배치·4B/8B 부분 과제 파일럿) |
 | [EXP-0056](experiments/0056-public-browser-data.md) | 공개 조작 자료와 로컬 폼 수집 검증 | ai | 완료 |
-| [EXP-0058](experiments/0058-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
-| [EXP-0059](experiments/0059-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
-| [EXP-0060](experiments/0060-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
-| [EXP-0061](experiments/0061-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
-| [EXP-0062](experiments/0062-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
-| [EXP-0063](experiments/0063-train-only-data-expansion.md) | GPU 대기 중 학습 분할과 첨부 흐름 확대 | ai | 완료 (CPU 수집·검수·포장) |
-| [EXP-0064](experiments/0064-attachment-layout-expansion.md) | 입력과 첨부 배치 변화 학습 자료 보충 | ai | 완료 (CPU 수집·재실행·포장) |
-| [EXP-0065](experiments/0065-expanded-lora-comparison.md) | 확대 자료의 제한 메모리 LoRA 전후 비교 | ai | 진행 중 (메모리 시험 통과·본 학습) |
-| [EXP-0066](experiments/0066-dom-first-form-baseline.md) | DOM 우선 폼 에이전트 무학습 기준선 | ai | 완료 (합성 기준선) |
-| [EXP-0074](experiments/0074-dom-matching-data.md) | DOM 의미 매칭 계약과 데이터 분할 비교 | ai | 완료 (합성 학습 전후·실행 검증) |
-| [EXP-0075](experiments/0075-scoped-form-flow.md) | 지원 대상 및 반복 조건부 단계 검증 | ai | 완료 |
+| [EXP-0081](experiments/0081-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
+| [EXP-0082](experiments/0082-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
+| [EXP-0083](experiments/0083-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
+| [EXP-0084](experiments/0084-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
+| [EXP-0085](experiments/0085-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
+| [EXP-0086](experiments/0086-train-only-data-expansion.md) | GPU 대기 중 학습 분할과 첨부 흐름 확대 | ai | 완료 (CPU 수집·검수·포장) |
+| [EXP-0087](experiments/0087-attachment-layout-expansion.md) | 입력과 첨부 배치 변화 학습 자료 보충 | ai | 완료 (CPU 수집·재실행·포장) |
+| [EXP-0088](experiments/0088-expanded-lora-comparison.md) | 확대 자료의 제한 메모리 LoRA 전후 비교 | ai | 진행 중 (메모리 시험 통과·본 학습) |
+| [EXP-0089](experiments/0089-dom-first-form-baseline.md) | DOM 우선 폼 에이전트 무학습 기준선 | ai | 완료 (합성 기준선) |
+| [EXP-0090](experiments/0090-dom-matching-data.md) | DOM 의미 매칭 계약과 데이터 분할 비교 | ai | 완료 (합성 학습 전후·실행 검증) |
+| [EXP-0091](experiments/0091-scoped-form-flow.md) | 지원 대상 및 반복 조건부 단계 검증 | ai | 완료 |
 | [EXP-0076](experiments/0076-heldout-form-model-evaluation.md) | 미학습 양식의 기본 및 LoRA 완주 비교 | ai | 완료 |
 | [EXP-0077](experiments/0077-semantic-matching-robustness.md) | 자료 선택의 표현 보충 및 순서 강건성 | ai | 완료 (진단·추론 개선·자료 보충) |
-| [EXP-0078](experiments/0078-prospective-594-lora.md) | 선고정 양식과 594건 의미 LoRA 비교 | ai | 완료 (학습·동일 조건 비교) |
+| [EXP-0092](experiments/0092-prospective-594-lora.md) | 선고정 양식과 594건 의미 LoRA 비교 | ai | 완료 (학습·동일 조건 비교) |
+| [EXP-0047](experiments/0047-web-desktop-package.md) | 현재 웹 Windows 앱 패키징 검증 | desktop | 완료 (Windows 개발 PC) |
+| [EXP-0048](experiments/0048-desktop-download.md) | 웹 앱 구분과 Windows 다운로드 검증 | desktop | 진행 중 |
+| [EXP-0049](experiments/0049-desktop-version.md) | 앱 버전 비교와 최신 실행 파일 다운로드 검증 | desktop | 완료 |
+| [EXP-0050](experiments/0050-desktop-ci.md) | MR 병합 기반 Windows exe 자동 배포 검증 | desktop | 완료 |
+| [EXP-0051](experiments/0051-posting-extract-gold-scale.md) | 공고 분석 학습용 정답 500건 확대와 8B 학습 | ai | 완료 |
+| [EXP-0052](experiments/0052-posting-extract-serve-swap.md) | 공고 분석 서비스 모델 교체의 처리 속도와 추천 영향 | ai | 완료 |
+| [EXP-0053](experiments/0053-missing-company-source-logos.md) | 누락 기업 출처별 로고 보완 검증 | ai | 완료 (표본) |
+| [EXP-0054](experiments/0054-active-company-logo-backfill.md) | 전체 활성 기업 로고 누락 재처리 검증 | ai | 진행 중 |
+| [EXP-0057](experiments/0057-posting-extract-8b-seed.md) | 공고 분석 8B 학습 시드 분산 확인 | ai | 완료 |
+| [EXP-0058](experiments/0058-company-logo-collection.md) | 공식 홈페이지 기업 로고 자동 확보 검증 | ai | 완료 (로컬) |
+| [EXP-0059](experiments/0059-new-posting-logo-refresh.md) | 신규 공고 기업 로고 자동 보완 검증 | ai | 완료 (로컬) |
+| [EXP-0060](experiments/0060-posting-employment-logo-preview.md) | 채용형태 원문 복원과 로고 실화면 연결 검증 | ai | 완료 (로컬) |
+| [EXP-0061](experiments/0061-employer-homepage-logo-discovery.md) | 신규 기업 홈페이지 기반 로고 자동 연결 검증 | ai | 완료 |
+| [EXP-0062](experiments/0062-application-destination-resolution.md) | 공고 지원처 공통 추적과 기존 자료 재검증 | ai | 로컬 검증 |
+| [EXP-0063](experiments/0063-application-resolution-followup.md) | 보류 공고의 대체 원문 추적과 접수처 확정 | ai | 로컬 검증 |
+| [EXP-0064](experiments/0064-preview-batch-overlay.md) | 공고 목록 미리보기 일괄 보완 응답 개선 | ai | 계획 |
+| [EXP-0065](experiments/0065-logo-url-encoding.md) | 기관 로고 주소 인코딩 복구 검증 | ai | 계획 |
+| [EXP-0066](experiments/0066-independent-logo-pipeline.md) | 원문 실패와 독립된 로고 자동 보완 검증 | ai | 계획 |
+| [EXP-0067](experiments/0067-original-posting-branding.md) | 원본 공고 기업 로고 자동 연결 검증 | ai | 계획 |
+| [EXP-0068](experiments/0068-posting-content-refresh-recovery.md) | 상세 원문 지연 후 자동 갱신 복구 검증 | web | 계획 |
+| [EXP-0069](experiments/0069-employer-homepage-routing.md) | 누락 기업 홈페이지 자동 발견과 로고 복구 | ai | 계획 |
+| [EXP-0070](experiments/0070-posting-list-transfer-latency.md) | 공고 목록 압축 전송과 재조회 지연 개선 | ai | 계획 |
+| [EXP-0071](experiments/0071-demoday-branding-preservation.md) | 데모데이 기업 로고 근거 보존 검증 | ai | 계획 |
+| [EXP-0072](experiments/0072-posting-tables-development.md) | 중앙 팀 분석 공고 표의 개발 배포 검증 | ai | 완료 |
+| [EXP-0073](experiments/0073-home-live-postings.md) | 홈 실제 공고 연결 검증 | web | 완료 (로컬) |
+| [EXP-0074](experiments/0074-posting-list-connection-reuse.md) | 공고 목록 갱신 DB 연결 재사용 검증 | ai | 완료 (로컬) |
+| [EXP-0075](experiments/0075-desktop-preview-compression-memory.md) | 데스크톱 프리뷰 압축 메모리 완화 비교 | infra | 진행 중 |
+| [EXP-0078](experiments/0078-posting-work-conditions.md) | 팀 모델 근무조건 여섯 항목 확장 검증 | ai | CPU 완료·GPU 생략 |

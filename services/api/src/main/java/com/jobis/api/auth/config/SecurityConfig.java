@@ -1,5 +1,6 @@
 package com.jobis.api.auth.config;
 
+import com.jobis.api.auth.security.PasswordChangeRequiredFilter;
 import com.jobis.api.auth.security.SessionAuthenticationFilter;
 import com.jobis.api.common.api.ApiError;
 import java.io.IOException;
@@ -74,7 +75,11 @@ public class SecurityConfig {
                         HttpMethod.POST,
                         "/api/v1/auth/signup",
                         "/api/v1/auth/login",
-                        "/api/v1/auth/google")
+                        "/api/v1/auth/google",
+                        "/api/v1/auth/password-reset/request",
+                        "/api/v1/auth/password-reset/confirm",
+                        "/api/v1/admin/auth/login",
+                        "/api/v1/account/email-verification/confirm")
                     .permitAll()
                     // 비로그인 커뮤니티 미리보기. 상위 4개 제한은 서비스에서 건다.
                     .requestMatchers(
@@ -82,6 +87,13 @@ public class SecurityConfig {
                         "/api/v1/community/posts",
                         "/api/v1/community/posts/popular")
                     .permitAll()
+                    // 게시된 공지·FAQ는 로그인 없이 본다. 초안·예약·숨김은 서비스에서 거른다.
+                    .requestMatchers(
+                        HttpMethod.GET, "/api/v1/notices", "/api/v1/notices/*", "/api/v1/faqs")
+                    .permitAll()
+                    // 관리자 화면을 숨기는 것과 별개로 서버에서 매 요청 관리자 역할을 검사한다 (WF-ADM-01).
+                    .requestMatchers("/api/v1/admin/**")
+                    .hasRole("ADMIN")
                     .anyRequest()
                     .authenticated())
         .exceptionHandling(
@@ -103,7 +115,9 @@ public class SecurityConfig {
                                 HttpStatus.FORBIDDEN,
                                 "ACCESS_DENIED",
                                 "접근 권한이 없습니다.")))
-        .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterAfter(
+            new PasswordChangeRequiredFilter(objectMapper), SessionAuthenticationFilter.class);
 
     return http.build();
   }

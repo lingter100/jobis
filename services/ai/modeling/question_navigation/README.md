@@ -146,7 +146,7 @@ python -m pytest tests/test_question_navigation.py -q
 ```
 
 실제 비교의 원문 해시·정확도·누락·속도·메모리·개입은 EXP-0044에 기록했다.
-현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0053을 참고한다.
+현대자동차 Google 로그인 후 연결과 범용 제품 연결은 미검증이다. 새 실제 현대오토에버 기록과 CPU 결과 자료는 EXP-0079을 참고한다.
 
 ## 결과를 검증한 지원 업무 자료 (ADR-0078)
 
@@ -241,11 +241,11 @@ async with record_workflow(page, private_root, site="platform", group="applicati
 step 밖 호출의 의미 행동은 자동 생성되지 않는다. 전체 Codex 도구 호출을 전역으로 녹화하는 설정도 아니다.
 원본의 `training_use=not_approved`는 검수 전에 유지한다. 실패 기록은 남기되 성공 정답으로 내보내지 않는다.
 
-2026-10-28 EXP-0058 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
+2026-10-28 EXP-0081 추가 묶음은 실제 신규 WINS 156단계와 기존 원본 대조를 포함한다.
 2026-10-29 EXP-0055 확정 변환본은166개 학습/평가 예제와34개 저장 확인 기록이며, 개인정보 패턴이 감지된1개는 거절됐다.
 train76/dev33/test57이며 기존 분할은 유지했다. 추가5개는 공개 지원 양식 문항 묶음이다. 전체 입력·저장 흐름 수로 세지 않는다.
 SK쉴더스 로그인 뒤 저장본은 `observed_draft`로 연결했다. 수동 저장 호출은 실패했으므로
-기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0058을 따른다.
+기존 save_time을 성공 호출로 채우지 않았다. 자세한 근거와 보류 사항은 EXP-0081을 따른다.
 한 사용자 자료이며 WINS의 미확인 필수 항목, 사진 동일성, 모든 조건부 분기와 범용 행동 정책 검증은 남아 있다.
 raw 단계 수를 검증된 행동 학습 예제 수로 세지 않으며, 새 녹화와 과거 원본 재사용을 구분한다.
 
@@ -262,7 +262,7 @@ python -m modeling.question_navigation.workflow_trace_index --workflow C:\privat
 반드시 해당 workflow에서 녹화한 Trace만 지정한다. 시간 연결만으로 같은 의도/필드/자료를 증명하지 않으며,
 `single_call_needs_review`도 검수된 행동 정답이 아니다. 복합 단계는 원자 호출마다 실제 사전 관찰과 승인 자료를
 대조해야 한다. `training_examples=0`, `training_use=not_approved`를 유지한다. 실제195단계의 연결 결과와
-시계 정밀도 한계는 EXP-0059를 참고한다. 과거 단계의 없는 관찰이나 호출을 새로 만들어 채우지 않는다.
+시계 정밀도 한계는 EXP-0082를 참고한다. 과거 단계의 없는 관찰이나 호출을 새로 만들어 채우지 않는다.
 
 SK쉴더스 추가 원본은 전체 해제 크기가200MiB 한도를 넘어 그대로는 거절됐다. 원본을 보존하고 호출 줄만
 복사한 진단 파생본의 원본/멤버/줄 해시를 함께 보관했다. 파생본은 화면 재현이나 정책 학습용이 아니며,
@@ -290,7 +290,7 @@ python -m modeling.question_navigation.grounded_fill_dataset --episode C:\privat
 ```
 
 기존 플랫폼 분할을 그대로 사용하고 새 출력 폴더만 허용한다. 원본과 출력의 SHA는 report에 보존한다.
-원문 발췌의 의미·필드 대응·승인 범위는 검수자가 확인해야 한다. 자세한 실측은 EXP-0054를 따른다.
+원문 발췌의 의미·필드 대응·승인 범위는 검수자가 확인해야 한다. 자세한 실측은 EXP-0080를 따른다.
 
 ### 현재 자료의 파일럿 범위
 
@@ -327,7 +327,7 @@ python -m modeling.question_navigation.outcome_pilot_report --data /private/data
 첫 파일럿의 출력 지시와 gold 문항 ID가 train1개/dev1개에서 다르다. 엄격 원문 비교는 선택·분량 표시를 본문에서 분리한 답도 실패로 세므로 이 숫자를 단순 인식률로 부르지 않는다. 반대로 문항이 있는 화면에서 빈 배열을 내는 문제는 형식 차이로 설명할 수 없다. 이 계약 문제와 문항/매핑의 불균형을 고친 새 버전은 기존 결과를 덮어쓰지 않고 별도 검증한다.
 
 
-## 로그인 없는 자료 확보 (ADR-0077 / EXP-0056)
+## 로그인 없는 자료 확보 (ADR-0086 / EXP-0056)
 
 `public_browser_data`는 공식 Mind2Web train을 고정 revision으로 받아 원격 SHA-256과 크기를 검사한다.
 원본 README/출처/분할을 남기고 현재 정답과 미래 행동을 입력에서 제외한 다음 행동 자료로 변환한다.
@@ -352,9 +352,9 @@ python -m modeling.question_navigation.local_form_lab --variants 4 --out C:\priv
 기존 실제 채용 데이터 분할과 별도이며 모델별 메시지/도구 계약 변환·이미지 검수 후에만 학습에 넣는다.
 Fara1.5-4B/MolmoWeb-4B/UI-TARS 후보 선정과 실제 정확도 검증은 별개다. 이번 CPU 수집기는 GPU 모델을 실행하지 않는다.
 
-## 화면·자료 참조 행동의 자율 학습 시험 (EXP-0060)
+## 화면·자료 참조 행동의 자율 학습 시험 (EXP-0083)
 
-후속 EXP-0061의 `visual_action_pool`은 여러 증강 묶음에서 원래 사례마다 완주 시연 하나를 고른다.
+후속 EXP-0084의 `visual_action_pool`은 여러 증강 묶음에서 원래 사례마다 완주 시연 하나를 고른다.
 원본 해시·분할 누출·프롬프트 계약을 검사하고, 고정 seed로 선택하므로 입력 폴더 순서에 영향받지 않는다.
 전체 시연을 유지하며 같은 사례의 CSS 변형을 독립 사례로 세지 않는다. 원본과 기존 분할은 덮어쓰지 않는다.
 
@@ -364,7 +364,7 @@ python -m modeling.question_navigation.visual_action_pool --source /private/visu
 
 출력의 `report.json`에 선택한 묶음·원본 해시·분할별 사례와 행동 수가 남는다. `test.jsonl`은 로컬 평가용이며 GPU 학습 전송에는 포함하지 않는다.
 
-공개 MiniWoB 자료는 별도 `miniwob_action_dataset`으로 변환·재실행한다(EXP-0062).
+공개 MiniWoB 자료는 별도 `miniwob_action_dataset`으로 변환·재실행한다(EXP-0085).
 좌표 클릭과 `material_input(public.text)`로 실행해 원래 완료 채점·원문 입력·사전/사후 관찰을 대조한다.
 인증·외부 네트워크·GPU 없이 실행하며 실패 자료와 중복 제외 내역은 보존한다.
 
@@ -389,11 +389,11 @@ python -m modeling.question_navigation.autonomous_prepare --out /private/attachm
 python -m modeling.question_navigation.visual_action_extend --baseline /private/frozen-data --addition /private/verified-train-addition --exclude /private/earlier-variant --out /private/extended-data
 ```
 
-`report.json`에서 새 학습 예제 수·중복 제외 수·원래 사례 수와 dev/test 원문 해시 보존을 확인한다. 원래 분할 정책은 유지하며 실제 확대된 사례 목록은 `case-splits.json`과 그 해시에 기록한다. 추가 묶음에 dev/test 행이나 기존 평가 사례/예제가 있으면 거절한다. 공개 조작은 지원서 저장과 별도로 집계하며, JPEG/PDF 첨부 검증도 파일 내용 이해 학습을 뜻하지 않는다(EXP-0063).
+`report.json`에서 새 학습 예제 수·중복 제외 수·원래 사례 수와 dev/test 원문 해시 보존을 확인한다. 원래 분할 정책은 유지하며 실제 확대된 사례 목록은 `case-splits.json`과 그 해시에 기록한다. 추가 묶음에 dev/test 행이나 기존 평가 사례/예제가 있으면 거절한다. 공개 조작은 지원서 저장과 별도로 집계하며, JPEG/PDF 첨부 검증도 파일 내용 이해 학습을 뜻하지 않는다(EXP-0086).
 
-추가 배치 `--layout-profile columns`(입력/첨부 두 열)와 `--layout-profile long-form`(세로 여백/스크롤)은 `--training-only --layout-seed`와 함께만 사용한다. 기본 `standard`의 CSS와 기존 평가 분할은 유지한다. 동일 사례의 배치 변형이며 독립 플랫폼으로 세지 않는다(EXP-0064).
+추가 배치 `--layout-profile columns`(입력/첨부 두 열)와 `--layout-profile long-form`(세로 여백/스크롤)은 `--training-only --layout-seed`와 함께만 사용한다. 기본 `standard`의 CSS와 기존 평가 분할은 유지한다. 동일 사례의 배치 변형이며 독립 플랫폼으로 세지 않는다(EXP-0087).
 
-GPU 학습은 기본적으로 다른 프로세스가 있으면 거절한다. 사용자와 여유 공간을 조정한 경우에만 `--allow-shared-gpu --max-memory-gib 50`처럼 상한을 명시한다. 시작 전 상한+8GiB의 여유를 확인하고, `--memory-probe-only`로 긴 대화8개 실제 학습 연산을 먼저 검증할 수 있다. 이 시험은 어댑터를 저장하지 않는다. 본 학습은 별도 출력 디렉터리에서 다시 시작하고 전체 프로세스 사용량도 별도 감독한다. CPU 사후 결합과 동일 평가 비교를 마치기 전 제품에 적용하지 않는다(ADR-0079, EXP-0065).
+GPU 학습은 기본적으로 다른 프로세스가 있으면 거절한다. 사용자와 여유 공간을 조정한 경우에만 `--allow-shared-gpu --max-memory-gib 50`처럼 상한을 명시한다. 시작 전 상한+8GiB의 여유를 확인하고, `--memory-probe-only`로 긴 대화8개 실제 학습 연산을 먼저 검증할 수 있다. 이 시험은 어댑터를 저장하지 않는다. 본 학습은 별도 출력 디렉터리에서 다시 시작하고 전체 프로세스 사용량도 별도 감독한다. CPU 사후 결합과 동일 평가 비교를 마치기 전 제품에 적용하지 않는다(ADR-0079, EXP-0088).
 
 `visual_action_dataset`는 합성 정답 시연의 중복 화면 번호/해시/원래 분할을 검사한다. 입력·선택·첨부는
 원문 값을 새로 생성하는 대신 자료 참조와 화면 좌표를 선택하는 도구로 바꾼다(ADR0068).

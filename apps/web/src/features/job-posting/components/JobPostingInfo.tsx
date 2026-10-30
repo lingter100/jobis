@@ -32,7 +32,9 @@ export function JobDescriptionContent({
             : posting.positions.map((position) => position.name).join(", ")}
         </dd>
         <dt className="text-[#999]">채용형태</dt>
-        <dd className="text-[#333]">{posting.employmentTypes.join(", ") || "공고에 미표기"}</dd>
+        <dd className="text-[#333]">
+          {posting.employmentTypes.join(", ") || "채용 원문에서 확인"}
+        </dd>
       </dl>
       <PostingContent posting={posting} loading={loading} />
     </>
@@ -45,7 +47,11 @@ export function CompanyInfoContent({ posting }: { posting: JobPosting }) {
     <>
       <h2 className="text-lg font-bold text-[#333]">기업 정보</h2>
       <div className="mt-4 flex items-center gap-3 rounded-md border border-[#eee] p-4">
-        <CompanyLogo companyName={posting.companyName} className="size-12 text-xl" />
+        <CompanyLogo
+          companyName={posting.companyName}
+          logoUrl={posting.logoUrl}
+          className="size-12 text-xl"
+        />
         <div>
           <p className="font-semibold text-[#333]">{posting.companyName}</p>
           <p className="text-sm text-[#999]">{posting.companyType}</p>

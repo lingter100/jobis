@@ -4,6 +4,7 @@ import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberCredential;
 import com.jobis.api.auth.domain.MemberOAuthIdentity;
+import com.jobis.api.auth.domain.MemberRole;
 import com.jobis.api.auth.domain.MemberSession;
 import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.auth.domain.OAuthProvider;
@@ -68,7 +69,7 @@ public class AuthService {
   public AuthResult signup(SignupRequest request, String browserLabel) {
     String email = normalizeEmail(request.email());
     String nickname = request.nickname().trim();
-    validatePassword(request.password());
+    PasswordPolicy.validate(request.password());
     if (nickname.length() < 2 || nickname.length() > 30) {
       throw new AuthException(
           HttpStatus.BAD_REQUEST, "INVALID_NICKNAME", "닉네임은 공백을 제외하고 2자 이상 30자 이하여야 합니다.");
@@ -88,11 +89,25 @@ public class AuthService {
     return issueSession(member, browserLabel, now);
   }
 
+  /** 일반 로그인. 발급한 관리자 계정은 관리자 로그인으로만 들어온다 (ADR-0072). */
   @Transactional(
       noRollbackFor = {
         AuthException.class
       })
   public AuthResult login(LoginRequest request, String browserLabel) {
+    return passwordLogin(request, browserLabel, MemberRole.USER);
+  }
+
+  /** 관리자 로그인. 관리자 계정만 세션을 받는다. */
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public AuthResult adminLogin(LoginRequest request, String browserLabel) {
+    return passwordLogin(request, browserLabel, MemberRole.ADMIN);
+  }
+
+  private AuthResult passwordLogin(LoginRequest request, String browserLabel, MemberRole role) {
     String email = normalizeEmail(request.email());
     if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
       passwordEncoder.matches("not-a-real-jobis-password", dummyPasswordHash);
@@ -128,9 +143,43 @@ public class AuthService {
           HttpStatus.FORBIDDEN, "ACCOUNT_UNAVAILABLE", "사용할 수 없는 계정입니다.");
     }
 
+    // 비밀번호가 맞은 경우에만 계정 종류를 알려 줘 이메일 존재 여부가 드러나지 않게 한다.
     credential.clearFailures(now);
     credentialRepository.save(credential);
-    return issueSession(member, browserLabel, now);
+    if (member.getRole() != role) {
+      throw role == MemberRole.USER ? adminLoginRequired() : adminAccountRequired();
+    }
+    return issueSession(member, browserLabel, now, credential.isPasswordChangeRequired());
+  }
+
+  /** 현재 비밀번호를 확인한 뒤 바꾼다. 발급한 초기 비밀번호의 변경 필요 표시도 함께 지운다. */
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public void changeAdminPassword(Long memberId, String currentPassword, String newPassword) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        "AUTHENTICATION_REQUIRED",
+                        "로그인이 필요합니다."));
+    ensureAvailable(member);
+    Instant now = clock.instant();
+    reauthenticatePassword(member, currentPassword, now);
+    PasswordPolicy.validate(newPassword);
+
+    MemberCredential credential =
+        credentialRepository.findByMemberIdForUpdate(memberId).orElseThrow();
+    if (passwordEncoder.matches(newPassword, credential.getPasswordHash())) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST, "PASSWORD_REUSED", "현재 비밀번호와 다른 비밀번호를 입력해 주세요.");
+    }
+    credential.changePassword(passwordEncoder.encode(newPassword), now);
+    credentialRepository.save(credential);
   }
 
   @Transactional
@@ -146,7 +195,11 @@ public class AuthService {
       MemberOAuthIdentity identity = existingIdentity.get();
       Member member = identity.getMember();
       ensureAvailable(member);
+      if (member.isAdmin()) {
+        throw adminLoginRequired();
+      }
       identity.recordLogin(googleEmail, now);
+      if (googleEmail.equalsIgnoreCase(member.getEmail())) member.markEmailVerified(now);
       oauthIdentityRepository.save(identity);
       return issueSession(member, browserLabel, now);
     }
@@ -171,7 +224,9 @@ public class AuthService {
           HttpStatus.CONFLICT, "NICKNAME_ALREADY_EXISTS", "이미 사용 중인 닉네임입니다.");
     }
 
-    Member member = memberRepository.save(new Member(googleEmail, nickname, now));
+    Member member = new Member(googleEmail, nickname, now);
+    member.markEmailVerified(now);
+    member = memberRepository.save(member);
     oauthIdentityRepository.save(
         new MemberOAuthIdentity(
             member, OAuthProvider.GOOGLE, google.subject(), googleEmail, now));
@@ -193,6 +248,10 @@ public class AuthService {
                         "AUTHENTICATION_REQUIRED",
                         "로그인이 필요합니다."));
     ensureAvailable(member);
+    if (member.isAdmin()) {
+      throw new AuthException(
+          HttpStatus.FORBIDDEN, "GOOGLE_LINK_NOT_ALLOWED", "관리자 계정은 Google 계정을 연결할 수 없습니다.");
+    }
     Instant now = clock.instant();
     reauthenticatePassword(member, password, now);
 
@@ -221,6 +280,7 @@ public class AuthService {
             "이미 다른 Google 계정이 연결되어 있습니다.");
       }
       identity.recordLogin(googleEmail, now);
+      if (googleEmail.equalsIgnoreCase(member.getEmail())) member.markEmailVerified(now);
       oauthIdentityRepository.save(identity);
       return;
     }
@@ -228,6 +288,7 @@ public class AuthService {
     oauthIdentityRepository.save(
         new MemberOAuthIdentity(
             member, OAuthProvider.GOOGLE, google.subject(), googleEmail, now));
+    if (googleEmail.equalsIgnoreCase(member.getEmail())) member.markEmailVerified(now);
   }
 
   @Transactional(readOnly = true)
@@ -235,6 +296,95 @@ public class AuthService {
     return oauthIdentityRepository
         .findByMemberIdAndProvider(memberId, OAuthProvider.GOOGLE)
         .isPresent();
+  }
+
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public void changePassword(Long memberId, String currentPassword, String newPassword) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        "AUTHENTICATION_REQUIRED",
+                        "로그인이 필요합니다."));
+    ensureAvailable(member);
+    Instant now = clock.instant();
+    reauthenticatePassword(member, currentPassword, now);
+    PasswordPolicy.validate(newPassword);
+    MemberCredential credential =
+        credentialRepository
+            .findByMemberIdForUpdate(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.BAD_REQUEST,
+                        "PASSWORD_CHANGE_UNAVAILABLE",
+                        "비밀번호가 없는 계정입니다."));
+    if (passwordEncoder.matches(newPassword, credential.getPasswordHash())) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "PASSWORD_UNCHANGED",
+          "새 비밀번호는 현재 비밀번호와 다르게 입력해 주세요.");
+    }
+    credential.changePassword(passwordEncoder.encode(newPassword), now);
+    credentialRepository.save(credential);
+    sessionRepository.revokeAllActiveByMemberId(memberId, now);
+  }
+
+  @Transactional(
+      noRollbackFor = {
+        AuthException.class
+      })
+  public void reauthenticateForWithdrawal(
+      Long memberId, String password, String googleCredential) {
+    Member member =
+        memberRepository
+            .findById(memberId)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.UNAUTHORIZED,
+                        "AUTHENTICATION_REQUIRED",
+                        "로그인이 필요합니다."));
+    ensureAvailable(member);
+    Instant now = clock.instant();
+    if (credentialRepository.existsById(memberId)) {
+      if (password == null || password.isBlank()) {
+        throw new AuthException(
+            HttpStatus.BAD_REQUEST,
+            "PASSWORD_REQUIRED",
+            "회원 탈퇴를 위해 현재 비밀번호를 입력해 주세요.");
+      }
+      reauthenticatePassword(member, password, now);
+      return;
+    }
+    if (googleCredential == null || googleCredential.isBlank()) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "GOOGLE_REAUTHENTICATION_REQUIRED",
+          "회원 탈퇴를 위해 Google 계정을 다시 확인해 주세요.");
+    }
+    GoogleIdentity google = googleIdTokenVerifier.verify(googleCredential);
+    MemberOAuthIdentity identity =
+        oauthIdentityRepository
+            .findByMemberIdAndProvider(memberId, OAuthProvider.GOOGLE)
+            .orElseThrow(
+                () ->
+                    new AuthException(
+                        HttpStatus.BAD_REQUEST,
+                        "GOOGLE_REAUTHENTICATION_UNAVAILABLE",
+                        "연결된 Google 계정을 확인할 수 없습니다."));
+    if (!identity.getProviderSubject().equals(google.subject())) {
+      throw new AuthException(
+          HttpStatus.UNAUTHORIZED,
+          "GOOGLE_REAUTHENTICATION_MISMATCH",
+          "현재 계정에 연결된 Google 계정으로 다시 확인해 주세요.");
+    }
   }
 
   @Transactional(readOnly = true)
@@ -256,7 +406,8 @@ public class AuthService {
                     member.getId(),
                     member.getEmail(),
                     member.getNickname(),
-                    member.getRole().name()));
+                    member.getRole().name(),
+                    isPasswordChangeRequired(member)));
   }
 
   @Transactional
@@ -274,7 +425,21 @@ public class AuthService {
             });
   }
 
+  /** 변경 필요 표시는 발급한 관리자 계정에만 생기므로 일반 회원은 추가 조회하지 않는다. */
+  private boolean isPasswordChangeRequired(Member member) {
+    return member.isAdmin()
+        && credentialRepository
+            .findById(member.getId())
+            .map(MemberCredential::isPasswordChangeRequired)
+            .orElse(false);
+  }
+
   private AuthResult issueSession(Member member, String browserLabel, Instant now) {
+    return issueSession(member, browserLabel, now, false);
+  }
+
+  private AuthResult issueSession(
+      Member member, String browserLabel, Instant now, boolean passwordChangeRequired) {
     String rawToken = tokenService.createToken();
     MemberSession session =
         new MemberSession(
@@ -284,7 +449,7 @@ public class AuthService {
             now,
             now.plus(properties.sessionDuration()));
     sessionRepository.save(session);
-    return new AuthResult(member, rawToken);
+    return new AuthResult(member, rawToken, passwordChangeRequired);
   }
 
   private String normalizeEmail(String email) {
@@ -297,30 +462,6 @@ public class AuthService {
     }
     String trimmed = browserLabel.trim();
     return trimmed.substring(0, Math.min(trimmed.length(), 100));
-  }
-
-  private void validatePassword(String password) {
-    boolean hasLetter =
-        password
-            .chars()
-            .anyMatch(
-                value ->
-                    (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z'));
-    boolean hasDigit = password.chars().anyMatch(Character::isDigit);
-    boolean hasSpecial = password.chars().anyMatch(value -> !Character.isLetterOrDigit(value));
-    int utf8Bytes = password.getBytes(StandardCharsets.UTF_8).length;
-    if (password.length() < 8
-        || password.length() > 64
-        || utf8Bytes > 72
-        || !hasLetter
-        || !hasDigit
-        || !hasSpecial
-        || password.chars().anyMatch(Character::isWhitespace)) {
-      throw new AuthException(
-          HttpStatus.BAD_REQUEST,
-          "WEAK_PASSWORD",
-          "비밀번호는 공백 없이 8~64자이며 영문·숫자·특수문자를 포함해야 합니다.");
-    }
   }
 
   private void validateGoogleSignup(
@@ -370,6 +511,16 @@ public class AuthService {
     }
     credential.clearFailures(now);
     credentialRepository.save(credential);
+  }
+
+  private AuthException adminLoginRequired() {
+    return new AuthException(
+        HttpStatus.FORBIDDEN, "ADMIN_LOGIN_REQUIRED", "관리자 계정은 관리자 로그인을 이용해 주세요.");
+  }
+
+  private AuthException adminAccountRequired() {
+    return new AuthException(
+        HttpStatus.FORBIDDEN, "ADMIN_ACCOUNT_REQUIRED", "관리자 계정이 아닙니다.");
   }
 
   private AuthException invalidCredentials() {

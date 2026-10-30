@@ -1,0 +1,27 @@
+2026-10-28 S15P31B103-223 실제 자동 배포 요약
+merge_request=124 target=develop
+revision=e16d700d717763cef96b247b9133fabad4dd3e8e
+jenkins88_trigger=GitLab push event after MR merge
+jenkins88_result=SUCCESS durationMs=406063
+packageDurationMs=216754
+version=0.1.0-preview.222 windowsFileVersion=0.1.0.222
+bytes=113674963
+sha256=1538f170f6118b4d4b19af6c3a295e39f59297cbc9662fff061628176025e331
+builtAt=2026-10-28T06:57:27.642Z
+download_matches_jenkins_artifact=true
+actual_new_portable=최신 버전입니다
+actual_previous_221_portable=최신 버전이 아닙니다
+actual_previous_221_latest_download_link=true
+packaged_pages=5 PASS
+client_navigation=true reload=true
+page_errors=0 failed_assets=0 network_failures=0
+api_jobs_status=200 anonymous_me_status=401 csrf_status=200
+security=nodeIntegration false, contextIsolation true, sandbox true, webSecurity true
+regular_browser_download_bytes=113674963 hash_match=true
+simulated_outdated_marker_real_button_download=true hash_match=true
+jenkins89_trigger=manual same-SHA rerun
+jenkins89_result=SUCCESS durationMs=113202
+jenkins89_revision=e16d700d717763cef96b247b9133fabad4dd3e8e
+jenkins89_version=0.1.0-preview.222
+build_info_byte_identical=true public_latest_unchanged=true
+제외: 실제 로그인, 사용자 PC 자동 설치, 코드 서명, 지원서 제출, master 배포

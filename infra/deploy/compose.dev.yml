@@ -6,6 +6,10 @@ services:
     networks:
       - default
       - dev-database
+  ai:
+    environment:
+      # 기존 중앙 분석을 표로 읽는 기능은 개발 환경에서만 활성화한다.
+      POSTING_FORMAT_ENABLED: "1"
 
 networks:
   dev-database:

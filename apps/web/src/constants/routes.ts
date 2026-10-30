@@ -25,9 +25,29 @@ export const ROUTES = {
   /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   auth: "/auth",
+  forgotPassword: "/auth/forgot-password",
+  resetPassword: "/auth/reset-password",
   account: "/account",
+  accountPassword: "/account/password",
+  accountWithdrawal: "/account/withdrawal",
+  accountVerifyEmail: "/account/verify-email",
   accountCareer: "/account/career",
+  /** 내 문의 내역 */
+  myInquiries: "/account/inquiries",
   faq: "/faq",
+  notices: "/notices",
+  /** 공지 상세. 정적 export라 id를 쿼리로 넘긴다. */
+  noticeView: (noticeId: number) => `/notices/view/?id=${noticeId}`,
+  /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0072) */
+  admin: "/admin",
+  adminLogin: "/admin/login",
+  adminPassword: "/admin/password",
+  adminNotices: "/admin/notices",
+  adminFaqs: "/admin/faqs",
+  adminInquiries: "/admin/inquiries",
+  adminUsers: "/admin/users",
+  adminAccounts: "/admin/admins",
+  adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",
 } as const;

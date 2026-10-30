@@ -3,7 +3,7 @@
 - **상태:** 완료
 - **날짜:** 2026-10-30
 - **영역:** ai
-- **관련:** S15P31B103-214, ADR-0083, EXP-0074·0075
+- **관련:** S15P31B103-214, ADR-0083, EXP-0090·0075
 
 ## 1. 목적·질문
 
@@ -29,7 +29,7 @@
 CPU Playwright와 기존 GPU Device0 H200 NVL 143,771MiB / vLLM 0.32 환경. 신규 패키지/유료 API 없음. 실제 사이트·개인정보·최종 제출 없음. 현재 승인/흐름계획은 합성 입력이며 제품 연결 완료로 보고하지 않는다.
 
 - 기본: Qwen3.5-4B revision `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a`, 기존 `dom-first-20261030-v1/model`.
-- 학습: EXP-0074의 r16/alpha32 언어 attention LoRA, 2epoch 중 dev loss로 사전 선택한 epoch1. `dom-match-20261030-v1/merged-lora-v1`을 실제 서버 모델 목록과 대조했다. adapter SHA256 `9f4baaebe302d9d4f651dd475940e45aad13a8877c3a7b977ffe6d14bc2fc558`. 가중치별 hash는 기존 `214-dom-matcher-20261030/gpu-receipts.json`에 보존했다.
+- 학습: EXP-0090의 r16/alpha32 언어 attention LoRA, 2epoch 중 dev loss로 사전 선택한 epoch1. `dom-match-20261030-v1/merged-lora-v1`을 실제 서버 모델 목록과 대조했다. adapter SHA256 `9f4baaebe302d9d4f651dd475940e45aad13a8877c3a7b977ffe6d14bc2fc558`. 가중치별 hash는 기존 `214-dom-matcher-20261030/gpu-receipts.json`에 보존했다.
 - BF16, context8192, max_num_seqs1, eager, GPU 비율0.10, image/video0, 요청 로그 비활성. 생성은 temperature0/seed214/max_tokens128/thinking off/동일 JSON schema.
 - GPU API는 서버 loopback으로만 열고 기존 Jupyter 작업 큐로 합성 field/candidates만 전달했다. 토큰·쿠키를 시험 코드/자료로 복사하지 않았다.
 - 다른 작업 약67.1GiB·37.1GiB를 그대로 둔 공유 GPU에서 순차 측정했다. 시험 프로세스 그룹만18GiB/최소여유8GiB/1시간 제한으로 감시했다. 모델 두 개를 동시에 띄우지 않았다.

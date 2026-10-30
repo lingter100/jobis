@@ -3,14 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ExternalLink, Info, MonitorDown } from "lucide-react";
+import { ExternalLink, Info } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { MOCK_COVER_LETTERS } from "@/features/cover-letter/mocks/cover-letters";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { MOCK_JOB_POSTINGS } from "@/features/job-posting/mocks/job-postings";
 import { formatDday } from "@/lib/date";
+import { useIsDesktop } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
+import { DesktopAppStatus } from "./DesktopAppStatus";
 
 const STEPS = ["공고 선택", "자소서 선택", "입력 내용 확인", "자동 입력·제출"];
 
@@ -19,6 +21,7 @@ const STEPS = ["공고 선택", "자소서 선택", "입력 내용 확인", "자
  * 실제 입력·제출은 데스크톱 앱(Playwright)에서 실행하므로, 웹에서는 실행 대신 안내를 보여준다.
  */
 export function AutoApplyFlow() {
+  const isDesktop = useIsDesktop();
   const searchParams = useSearchParams();
   const initialJobId = MOCK_JOB_POSTINGS.some((p) => p.id === searchParams.get("jobId"))
     ? searchParams.get("jobId")
@@ -48,6 +51,8 @@ export function AutoApplyFlow() {
           작성한 자소서로 지원 사이트의 입력칸을 자동으로 채워요
         </p>
       </div>
+
+      <DesktopAppStatus isDesktop={isDesktop} />
 
       <StepIndicator current={currentStep} />
 
@@ -187,18 +192,14 @@ export function AutoApplyFlow() {
               role="status"
               className="flex items-start gap-3 rounded-lg border border-primary/30 bg-accent px-4 py-3"
             >
-              <MonitorDown aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+              <Info aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
               <div className="text-sm">
-                <p className="font-semibold text-[#333]">데스크톱 앱에서 사용할 수 있어요</p>
+                <p className="font-semibold text-[#333]">자동 입력 기능은 준비 중입니다</p>
                 <p className="mt-0.5 text-[#555]">
-                  지원 사이트 자동 입력·제출은 잡이스 데스크톱 앱에서 실행됩니다.
+                  {isDesktop
+                    ? "현재 앱에서는 화면을 확인할 수 있으며, 지원서 입력·제출은 아직 실행되지 않습니다."
+                    : "페이지 상단에서 데스크톱 앱을 내려받을 수 있습니다. 지원서 입력·제출은 아직 실행되지 않습니다."}
                 </p>
-                <Link
-                  href={ROUTES.comingSoon}
-                  className="mt-2 inline-block font-semibold text-primary underline underline-offset-2"
-                >
-                  데스크톱 앱 다운로드
-                </Link>
               </div>
             </div>
           )}

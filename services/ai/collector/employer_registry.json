@@ -1,0 +1,152 @@
+[
+  {
+    "id": "fg-international",
+    "name": "에프지인터네셔널",
+    "aliases": [],
+    "homepage": "https://fginternational.co.kr/",
+    "sourcePage": "https://fginternational.co.kr/shopinfo/company.html"
+  },
+  {
+    "id": "naver-webtoon",
+    "name": "네이버웹툰",
+    "aliases": [
+      "NAVER WEBTOON"
+    ],
+    "homepage": "https://recruit.webtoonscorp.com/",
+    "sourcePage": "https://careers.webtoon.com/"
+  },
+  {
+    "id": "samsung-ena",
+    "name": "삼성이앤에이",
+    "aliases": [
+      "삼성E&A"
+    ],
+    "homepage": "https://www.samsungena.com/kr/",
+    "sourcePage": "https://www.samsungena.com/kr/business/service"
+  },
+  {
+    "id": "ls-electric",
+    "name": "엘에스일렉트릭",
+    "aliases": [
+      "LS ELECTRIC",
+      "LS일렉트릭"
+    ],
+    "homepage": "https://www.ls-electric.com/",
+    "sourcePage": "https://www.ls-electric.com/"
+  },
+  {
+    "id": "nh-investment",
+    "name": "NH투자증권",
+    "aliases": [
+      "엔에이치투자증권"
+    ],
+    "homepage": "https://www.nhqv.com/",
+    "sourcePage": "https://www.nhqv.com/"
+  },
+  {
+    "id": "bnk-kyongnam",
+    "name": "경남은행",
+    "aliases": [
+      "BNK경남은행"
+    ],
+    "homepage": "https://www.knbank.co.kr/",
+    "sourcePage": "https://www.knbank.co.kr/"
+  },
+  {
+    "id": "wadiz",
+    "name": "와디즈",
+    "aliases": [
+      "wadiz"
+    ],
+    "homepage": "https://www.wadiz.io/home",
+    "sourcePage": "https://www.wadiz.io/home"
+  },
+  {
+    "id": "seocho",
+    "name": "서초구청",
+    "aliases": [],
+    "homepage": "https://www.seocho.go.kr/site/seocho/main.do",
+    "sourcePage": "https://www.seocho.go.kr/site/seocho/main.do"
+  },
+  {
+    "id": "must-eldertree",
+    "name": "머스트엘더트리",
+    "aliases": [
+      "엘더트리엔"
+    ],
+    "homepage": "https://www.eldertreen.com/",
+    "sourcePage": "https://www.eldertreen.com/"
+  },
+  {
+    "id": "pnu-dental-hospital",
+    "name": "부산대학교치과병원",
+    "aliases": [],
+    "homepage": "https://www.pnudh.co.kr/pnudh/contents/contents.do?cmnx=23",
+    "sourcePage": "https://www.pnudh.co.kr/pnudh/contents/contents.do?cmnx=23"
+  },
+  {
+    "id": "datasee",
+    "name": "데이터씨",
+    "aliases": [
+      "DATASEE"
+    ],
+    "homepage": "https://datasee.co.kr/",
+    "sourcePage": "https://datasee.co.kr/",
+    "logoEvidencePage": "https://thevc.kr/datasee",
+    "logoUrl": "https://logo-resources.thevc.kr/organizations/200x200/ed7af6c272e503b744d42500555bba6e90c1653591ea46382cfcd9c2efce7f22_1576741649722865.jpg"
+  },
+  {
+    "id": "sk-signet",
+    "name": "SK signet",
+    "aliases": [
+      "SK시그넷",
+      "에스케이시그넷"
+    ],
+    "homepage": "https://www.sksignet.com/",
+    "sourcePage": "https://www.sksignet.com/"
+  },
+  {
+    "id": "pantima",
+    "name": "판티마",
+    "aliases": [
+      "Pantima",
+      "판티마(Pantima)"
+    ],
+    "homepage": "https://www.pantima.com/",
+    "sourcePage": "https://thevc.kr/pantima",
+    "logoEvidencePage": "https://thevc.kr/pantima",
+    "logoUrl": "https://logo-resources.thevc.kr/organizations/200x200/68164c49e27d77b0922f7526da5e980076fb168e563861ed75e67bec2b88ae16_179321168571843.jpg"
+  },
+  {
+    "id": "e-top-structural",
+    "name": "이탑",
+    "aliases": [],
+    "homepage": null,
+    "sourcePage": "https://job.kosmes.or.kr/cmmn/jopblanc/view.do?jopblancIdx=233109",
+    "logoEvidencePage": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=54933238",
+    "logoUrl": "https://clogo.saramin.co.kr/company/logo/202508/14/t0yk7v6_3ihq-va23dx_logo.png"
+  },
+  {
+    "id": "emart-everyday",
+    "name": "이마트에브리데이",
+    "aliases": [
+      "이마트 에브리데이"
+    ],
+    "homepage": "https://emile.emarteveryday.co.kr/",
+    "sourcePage": "https://emile.emarteveryday.co.kr/terms/PRIVACY",
+    "logoEvidencePage": "https://emile.emarteveryday.co.kr/terms/PRIVACY",
+    "logoUrl": "https://emile.emarteveryday.co.kr/assets/images/footer-logo-v2.png"
+  },
+  {
+    "id": "sk-oceanplant",
+    "name": "SK oceanplant",
+    "aliases": [
+      "SK오션플랜트",
+      "에스케이오션플랜트"
+    ],
+    "homepage": "https://www.skoceanplant.com/",
+    "sourcePage": "https://englishdart.fss.or.kr/dsbc001/selectPopup.ax?selectKey=00480367",
+    "logoEvidencePage": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=46903555",
+    "logoUrl": "https://webpds.saramin.co.kr/pds/united_company/logo/10004_logo.jpg"
+  }
+]

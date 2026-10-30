@@ -401,6 +401,29 @@ def test_list_cache_serves_stale_then_refreshes(tmp_path, monkeypatch):
     assert len(main._cache_entry(dcon)["items"]) == 2
 
 
+def test_structured_employment_terms_are_not_lost():
+    assert jp.employment_types("demoday", "{}", "개발자 채용", {"employmentType": "FULL_TIME"}) == ["정규직"]
+    assert jp.employment_types("alio_api", "{}", "직원 채용", {"hireTypeNmLst": "정규직"}) == ["정규직"]
+    assert jp.employment_types("demoday", "{}", "개발자 채용", {"employmentType": "CONTRACTOR"}) == ["계약직"]
+    assert jp.employment_types("alio_api", "{}", "직원 채용", {"hireTypeNmLst": "비정규직"}) == ["계약직"]
+    assert jp.employment_types("alio_api", "{}", "직원 채용", {"hireTypeNmLst": "무기계약직"}) == ["정규직"]
+    assert "정규직" not in jp.employment_types("demoday", "{}", "정규직 전환형 인턴", {"employmentType": "INTERN"})
+    assert jp._position_type([]) == ""
+
+
+def test_alio_web_retains_new_and_experienced_values():
+    assert jp.employment_types("alio_web", '{"recrutSeNm":"신입+경력"}', "직원 채용", {"recrutSeNm": "신입+경력"}) == ["신입", "경력"]
+
+
+def test_demoday_prefers_verified_original_application_url():
+    raw={'originalApplyUrl':'https://www.wanted.co.kr/wd/394832'}
+    posting=jp.to_job_posting(_row(source='demoday',url='https://demoday.co.kr/recruits/39864',raw=raw))
+    assert posting['applyUrl']==raw['originalApplyUrl']
+    assert posting['positions'][0]['applyUrl']==raw['originalApplyUrl']
+    raw['originalApplyUrl']='https://www.wanted.co.kr.evil.test/wd/1'
+    assert jp.to_job_posting(_row(source='demoday',raw=raw))['applyUrl']=='https://example.com/1'
+
+
 def test_category_guessed_flag_and_sentence_fallback():
     # 단서가 없어 기본값으로 둔 직무만 표시한다 (맞춤 추천이 요건 문장으로 다시 정한다, EXP-0042)
     assert jp.category_match("신입사원 모집", {}) == (jp.DEFAULT_CATEGORY, False)

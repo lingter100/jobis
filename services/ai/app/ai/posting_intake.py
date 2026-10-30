@@ -104,6 +104,8 @@ def adapt_v3(record: dict, request: dict, receipt: dict | None = None, *, now: d
         label = record.get("label")
         validate_label(raw, raw=True)
         validate_label(label)
+        if raw["schema_version"] != label["schema_version"] or label["schema_version"] != req.expected_artifact.schema_version:
+            raise InvalidOutput("schema_version.artifact_mismatch")
         if (
             record.get("model") != req.expected_artifact.model_id
             or record.get("prompt_version") != req.expected_artifact.prompt_version
