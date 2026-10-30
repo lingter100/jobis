@@ -8,7 +8,6 @@ import ipaddress
 import json
 import os
 import re
-import shutil
 import socket
 import ssl
 import threading
@@ -998,9 +997,13 @@ def export_static(con, web_directory):
         key = manifest[name]["hash"]
         ext = manifest[name].get("ext", "png")
         source = directory / f"{key}.{ext}"
-        if hashlib.sha256(source.read_bytes()).hexdigest() != key:
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != key:
             continue
-        shutil.copyfile(source, output / f"{key}.{ext}")
+        if ext == 'svg':
+            data = b'\n'.join(line.rstrip() for line in data.split(b'\n'))
+            key = hashlib.sha256(data).hexdigest()
+        (output / f"{key}.{ext}").write_bytes(data)
         entries[name] = {"name": name, "src": f"/companies/collected/{key}.{ext}", "sourceUrl": manifest[name]["source"]}
     index.write_text(json.dumps(list(entries.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return len(entries)
