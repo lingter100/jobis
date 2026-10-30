@@ -3,6 +3,7 @@ package com.jobis.api.auth.web;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.service.AuthResult;
 import com.jobis.api.auth.service.AuthService;
+import com.jobis.api.auth.service.PasswordResetService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -23,12 +24,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
   private final AuthService authService;
+  private final PasswordResetService passwordResetService;
   private final AuthProperties properties;
   private final SessionCookies sessionCookies;
 
   public AuthController(
-      AuthService authService, AuthProperties properties, SessionCookies sessionCookies) {
+      AuthService authService,
+      PasswordResetService passwordResetService,
+      AuthProperties properties,
+      SessionCookies sessionCookies) {
     this.authService = authService;
+    this.passwordResetService = passwordResetService;
     this.properties = properties;
     this.sessionCookies = sessionCookies;
   }
@@ -50,6 +56,21 @@ public class AuthController {
       @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
     AuthResult result = authService.login(request, servletRequest.getHeader("User-Agent"));
     return authenticatedResponse(result);
+  }
+
+  @PostMapping("/password-reset/request")
+  ResponseEntity<PasswordResetRequestResponse> requestPasswordReset(
+      @Valid @RequestBody PasswordResetEmailRequest request,
+      HttpServletRequest servletRequest) {
+    passwordResetService.request(request.email(), servletRequest.getRemoteAddr());
+    return ResponseEntity.accepted().body(PasswordResetRequestResponse.accepted());
+  }
+
+  @PostMapping("/password-reset/confirm")
+  ResponseEntity<Void> completePasswordReset(
+      @Valid @RequestBody PasswordResetCompleteRequest request) {
+    passwordResetService.complete(request.token(), request.newPassword());
+    return ResponseEntity.noContent().build();
   }
 
   @PostMapping("/google")

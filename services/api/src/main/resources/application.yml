@@ -68,6 +68,20 @@ jobis:
       token-duration: ${EMAIL_VERIFICATION_TOKEN_DURATION:PT30M}
       resend-cooldown: ${EMAIL_VERIFICATION_RESEND_COOLDOWN:PT1M}
       hourly-limit: ${EMAIL_VERIFICATION_HOURLY_LIMIT:5}
+    password-reset:
+      enabled: ${PASSWORD_RESET_ENABLED:false}
+      web-base-url: ${PASSWORD_RESET_WEB_BASE_URL:http://localhost:3000}
+      from: ${PASSWORD_RESET_FROM:}
+      smtp-host: ${SMTP_HOST:}
+      smtp-port: ${SMTP_PORT:587}
+      smtp-username: ${SMTP_USERNAME:}
+      smtp-password: ${SMTP_PASSWORD:}
+      smtp-auth: ${SMTP_AUTH:true}
+      smtp-start-tls: ${SMTP_STARTTLS:true}
+      token-duration: ${PASSWORD_RESET_TOKEN_DURATION:PT30M}
+      rate-limit-window: ${PASSWORD_RESET_RATE_LIMIT_WINDOW:PT1H}
+      email-limit: ${PASSWORD_RESET_EMAIL_LIMIT:5}
+      ip-limit: ${PASSWORD_RESET_IP_LIMIT:20}
     google:
       client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
       jwk-set-uri: ${GOOGLE_OAUTH_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
