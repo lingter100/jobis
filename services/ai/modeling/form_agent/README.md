@@ -1,7 +1,7 @@
 # DOM 우선 폼 에이전트 기준선
 
-S15P31B103-214 / ADR-0080 / EXP-0066. **독립 합성 평가 모듈이며 제품 PC 앱에 연결한 기능이 아니다.**
-기존 시각 모델·자료·LG adapter·중앙 API는 보존한다. 새 Qwen3.5-4B는 이번에 학습하지 않았다.
+S15P31B103-214 / ADR-0080·0081 / EXP-0066·0074. **독립 합성 평가 모듈이며 제품 PC 앱에 연결한 기능이 아니다.**
+기존 시각 모델·자료·LG adapter·중앙 API는 보존한다. EXP-0066은 무학습이며, 의미 선택 LoRA는 EXP-0074에서 별도 비교한다.
 
 ## 처리 경로
 
@@ -12,11 +12,16 @@ S15P31B103-214 / ADR-0080 / EXP-0066. **독립 합성 평가 모듈이며 제품
 | dom.py | 표준 입력, textarea, contenteditable, 허용 출처 iframe, open Shadow DOM 관찰. 비밀번호·입력 원문 제외 |
 | materials.py | 실행기에만 원문/경로 보유. owner/application/revision/승인/hash 검사, 모델에는 설명·질문·길이·유형 제공 |
 | policy.py | RulePolicy 정확한 문구 대응, ModelPolicy 전체 행동 비교, HybridPolicy 미해결 필드 하나만 모델에 질의 |
+| matching.py / ReferencePolicy | 한 필드의 자료 ID 또는 없음만 모델이 선택. 동작·참조·권한은 코드가 결정 |
 | executor.py | snapshot/요소/기존값 재검사, fill/select/check/upload/next/save_draft, 원문 보존·길이/첨부 제한 |
 | lab.py | 개인정보 없는 9개 합성 사례와 별도 저장 서버. 실제 전달된 사진/PDF 바이트를 저장 oracle로 검사 |
 | evaluate.py | 모든 실패를 분모에 포함. 모델의 done과 실제 저장·재조회 일치를 별도 판정 |
+| selection_dataset.py / topics.py | 의미 유형별 고정 분할과 schema gold. 브라우저 입력·저장·재조회 확인 후 예제 생성 |
+| match_evaluate.py / selection_train.py | 규칙 매칭 없이 의미 모델 평가, 정답 출력 토큰만 LoRA 학습, dev loss 선택, test 미사용 |
 
 JSON은 `snapshot_id, action, field_ref, material_ref, reason`만 허용한다. 모델이 원문·경로·selector·Playwright 코드를 생성하지 않는다. 참조는 현재 snapshot에서만 사용하며 다음 동작 전에 다시 관찰한다. 승인 없는 자료는 기본 거절한다. 최종 제출 도구는 없고 동의 입력도 차단한다.
+
+기본 ReferencePolicy의 모델 출력은 더 좁은 `{material_ref: <ID 또는 __none__>}`다. 위 실행 JSON은 코드가 만든다. 이전 정책은 비교 재현용이다. `eligible_candidates`의 타입·UTF-16 분량·MIME 검사 성과를 모델 추론 성과와 혼동하지 않는다. 확장자만 적힌 `accept`와 반복 그룹·복잡한 선택 UI는 아직 보수적으로 보류한다.
 
 ## 실행
 
@@ -32,9 +37,33 @@ python -m modeling.form_agent.evaluate --out C:/private/dom-hybrid `
 python -m pytest tests/test_dom_form_agent.py -q
 ```
 
+의미 선택의 별도 자료 생성·평가·학습(모든 출력은 새 폴더):
+
+```powershell
+python -m modeling.form_agent.selection_dataset --out C:/private/selection-data
+python -m modeling.form_agent.match_evaluate --data C:/private/selection-data `
+  --out C:/private/selection-base-dev --split dev --endpoint http://127.0.0.1:8893/v1 `
+  --model jobis-dom4b --model-ref '고정된-모델-revision'
+python -m modeling.form_agent.evaluate --out C:/private/reference-smoke --policy reference `
+  --endpoint http://127.0.0.1:8893/v1 --model jobis-dom4b --model-ref '고정된-모델-revision'
+```
+
+학습은 GPU 서버에서 `CUDA_VISIBLE_DEVICES=0`을 지정해 아래와 같이 실행한다. 기존 환경을 바꾸지 않고 모델·자료 해시를 확인한다. 이 명령은 학습 상한 외 8GiB 여유를 검사하며, 공유 실행은 사용자 승인 범위에서만 사용한다. PyTorch 상한 외 프로세스 전체 메모리·시간 감시도 별도 감독 프로세스로 유지한다.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m modeling.form_agent.selection_train \
+  --data /private/selection-train-dev --model /private/base-model \
+  --model-ref 'fixed-model-revision' --out /private/selection-lora \
+  --epochs 2 --allow-shared-gpu --max-memory-gib 22
+```
+
+train/dev JSONL과 report만 전송하며 test 원문은 전송하지 않는다. 전처리는 정답 토큰 경계를 실제 tokenizer로 확인하고 초과 입력을 자르지 않고 중단한다. BF16, r16/alpha32, 언어 attention만 학습하며 vision은 동결한다. 생성기 후보 560건에서 입력 중복4건 제외 후396/80/80이다. 긍정224건은 정확 입력·첨부·저장·새 context 재조회, 나머지는 미입력/미저장을 확인했다. **단일 필드 자료 수이며 전체 지원서 수가 아니다.**
+
+구조는 train native/fieldset, dev Shadow DOM, test iframe으로 분리했다. 의미 모델에는 정규화된 필드가 전달되므로 이 구조 분리는 DOM 관찰 경로 검증이며 모델의 HTML 이해 성능을 뜻하지 않는다. 의미 유형은20/4/4개로 나누고 heldout 유형 설명을 train 후보에서도 제외했다. 새 양식의 반복 행·조건부 문항 전체를 대표하지 않는다.
+
 위 endpoint는 모델이 평가 PC에서 접근 가능한 loopback에 있을 때의 예다. GPU는 서버 내부 모델 API와 기존 인증 브라우저의 작업 큐로 연결해 비교했다. 쿠키/토큰을 이 모듈에 전달하지 않는다. 원격 모델을 임의로 외부 공개하지 않는다. 실제 서버 모델과 `--model-ref`의 일치는 실행자가 검증해야 한다.
 
-GPU 시험 조건: Device0, BF16, context 8192, max_num_seqs 1, temperature 0, seed 214, 출력 1024, thinking off, image/video 0. vLLM 0.32 요청 로그 비활성화 옵션은 `--no-enable-log-requests`다. 예산 0.10의 프로세스 VRAM 실측 피크 14,600MiB(약14.26GiB). 가중치만의 크기가 아니며 이번 추론 서버는 시험 후 종료했다.
+EXP-0066의 GPU 시험 조건: Device0, BF16, context 8192, max_num_seqs 1, temperature 0, seed 214, 출력 1024, thinking off, image/video 0. vLLM 0.32 요청 로그 비활성화 옵션은 `--no-enable-log-requests`다. 예산 0.10의 프로세스 VRAM 실측 피크 14,600MiB(약14.26GiB). 가중치만의 크기가 아니며 해당 추론 서버는 시험 후 종료했다. EXP-0074의 의미 선택은 출력128토큰이며 별도 측정값을 사용한다.
 
 ## 결과와 해석
 
