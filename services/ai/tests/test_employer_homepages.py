@@ -283,3 +283,25 @@ def test_homepage_lookup_does_not_hold_write_lock_during_network(con):
         return {'status':'verified','name':name,'id':name,'homepage':f'https://employer{len(calls)}.example.com'}
     assert homes.discover(con,provider=provider)['stored']==2
     assert calls==['기업가','기업나']
+
+
+
+def test_reviewed_company_logo_does_not_require_a_nonexistent_homepage(con, monkeypatch, tmp_path):
+    record = {'id':'reviewed','name':'예시기업','homepage':None,
+              'sourcePage':'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1',
+              'logoEvidencePage':'https://www.saramin.co.kr/zf_user/company-info/view?csn=verified',
+              'logoUrl':'https://clogo.saramin.co.kr/company/logo/verified.png'}
+    path = tmp_path / 'registry.json'
+    path.write_text(json.dumps([record]), encoding='utf-8')
+    monkeypatch.setattr(homes, 'REGISTRY', path)
+    db.upsert_company(con,'public_posting','1','예시기업');con.commit()
+    assert homes.discover(con,provider=lambda name:pytest.fail('검토 근거 재사용'))['stored']==1
+    assert con.execute("SELECT homepage FROM companies WHERE source='logo_registry'").fetchone()[0] is None
+    assert logos.posting_logos(con)['예시기업']=={record['logoUrl']}
+    image=io.BytesIO();Image.new('RGB',(64,32),'blue').save(image,format='PNG')
+    def fetch(url,limit=logos.MAX_BYTES):
+        if url.endswith('robots.txt'):return 404,'text/plain',b'',url
+        return 200,'image/png',image.getvalue(),url
+    assert logos.run(con,get=fetch)['stored']==1
+    items=[{'companyName':'예시기업'}];logos.attach(con,items)
+    assert items[0].get('logoUrl')

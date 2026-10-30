@@ -618,3 +618,16 @@ def test_logo_placeholder_is_not_a_real_asset(placeholder):
 def test_english_translation_is_accepted_but_korean_branch_is_preserved():
     assert posting_metadata.matches('예시기업(Example)', '예시기업')
     assert not posting_metadata.matches('예시기업(부산지점)', '예시기업')
+
+
+
+@pytest.mark.parametrize('path,company_id,success', [('/pds/united_company/logo/10004_logo.jpg','owner',True),('/pds/promotion/banner.jpg','owner',False),('/pds/united_company/logo/10004_logo.jpg','other',False)])
+def test_saramin_enterprise_logo_keeps_profile_identity_guard(path, company_id, success):
+    body = '<a href="/zf_user/company-info/view?csn=owner">예시기업</a><a href="/zf_user/company-info/view?csn=' + company_id + '"><img alt="예시기업" src="https://webpds.saramin.co.kr' + path + '"></a>'
+    url = 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1'
+    if success:
+        result = posting_metadata.saramin_organization(body,'예시기업',url)
+        assert result['logo'] == 'https://webpds.saramin.co.kr' + path
+        assert logos.origin(result['logo'],asset=True) == 'https://webpds.saramin.co.kr'
+    else:
+        with pytest.raises(ValueError):posting_metadata.saramin_organization(body,'예시기업',url)

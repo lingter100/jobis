@@ -116,5 +116,37 @@
     "sourcePage": "https://thevc.kr/pantima",
     "logoEvidencePage": "https://thevc.kr/pantima",
     "logoUrl": "https://logo-resources.thevc.kr/organizations/200x200/68164c49e27d77b0922f7526da5e980076fb168e563861ed75e67bec2b88ae16_179321168571843.jpg"
+  },
+  {
+    "id": "e-top-structural",
+    "name": "이탑",
+    "aliases": [],
+    "homepage": null,
+    "sourcePage": "https://job.kosmes.or.kr/cmmn/jopblanc/view.do?jopblancIdx=233109",
+    "logoEvidencePage": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=54933238",
+    "logoUrl": "https://clogo.saramin.co.kr/company/logo/202508/14/t0yk7v6_3ihq-va23dx_logo.png"
+  },
+  {
+    "id": "emart-everyday",
+    "name": "이마트에브리데이",
+    "aliases": [
+      "이마트 에브리데이"
+    ],
+    "homepage": "https://emile.emarteveryday.co.kr/",
+    "sourcePage": "https://emile.emarteveryday.co.kr/terms/PRIVACY",
+    "logoEvidencePage": "https://emile.emarteveryday.co.kr/terms/PRIVACY",
+    "logoUrl": "https://emile.emarteveryday.co.kr/assets/images/footer-logo-v2.png"
+  },
+  {
+    "id": "sk-oceanplant",
+    "name": "SK oceanplant",
+    "aliases": [
+      "SK오션플랜트",
+      "에스케이오션플랜트"
+    ],
+    "homepage": "https://www.skoceanplant.com/",
+    "sourcePage": "https://englishdart.fss.or.kr/dsbc001/selectPopup.ax?selectKey=00480367",
+    "logoEvidencePage": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=46903555",
+    "logoUrl": "https://webpds.saramin.co.kr/pds/united_company/logo/10004_logo.jpg"
   }
 ]

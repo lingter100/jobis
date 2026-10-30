@@ -118,7 +118,9 @@ def saramin_organization(body, expected, url):
         for image in anchor.select('img[src]'):
             logo = urljoin(url, image['src']).replace('http://', 'https://', 1)
             parsed = urlsplit(logo)
-            if matches(image.get('alt'), expected) and parsed.hostname == 'clogo.saramin.co.kr' and parsed.path.startswith('/company/logo/'):
+            asset = parsed.hostname == 'clogo.saramin.co.kr' and parsed.path.startswith('/company/logo/')
+            asset = asset or (parsed.hostname == 'webpds.saramin.co.kr' and parsed.path.startswith('/pds/united_company/logo/'))
+            if matches(image.get('alt'), expected) and asset:
                 logos.add(logo)
         box = anchor.find_parent(class_='wrap_info')
         if box:

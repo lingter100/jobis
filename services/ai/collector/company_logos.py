@@ -27,7 +27,7 @@ from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
 LOGO_DISCOVERY_VERSION = 11
-BRANDING_DISCOVERY_VERSION = 10
+BRANDING_DISCOVERY_VERSION = 11
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -80,6 +80,7 @@ def origin(url, *, asset=False):
             raise ValueError("비공개 주소 차단")
     verified_asset_host = asset and host in {"static.wanted.co.kr", "opening-attachments.greetinghr.com"}
     verified_asset_host = verified_asset_host or (asset and host == 'clogo.saramin.co.kr' and (u.path.startswith('/company/logo/') or u.path == '/robots.txt'))
+    verified_asset_host = verified_asset_host or (asset and host == 'webpds.saramin.co.kr' and (u.path.startswith('/pds/united_company/logo/') or u.path == '/robots.txt'))
     verified_asset_host = verified_asset_host or (asset and host == 'imgs.jobkorea.co.kr' and ('/Co_Logo/Logo/' in u.path or u.path == '/robots.txt'))
     verified_asset_host = verified_asset_host or (asset and host == 'www.work24.go.kr' and u.path in {'/robots.txt','/framework/filedownload/getImage.do','/cm/framework/filedownload/getImage.do'})
     if not verified_asset_host and any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
@@ -399,14 +400,17 @@ def reviewed_logos(con):
     columns={row[1] for row in con.execute('PRAGMA table_info(companies)')}
     if not {'source','raw','name'}.issubset(columns):return {}
     from app.job_postings import clean_company
+
+    from .application_resolver import public_url
     result={}
     for name,raw in con.execute("SELECT name,raw FROM companies WHERE source='logo_registry'"):
         try:
             proof=json.loads(raw or '{}')
             url=proof.get('logoUrl')
             if not url or not proof.get('logoEvidencePage'):continue
-            origin(proof['sourcePage'])
-            origin(proof['logoEvidencePage'])
+            # 확인한 출처는 채용 플랫폼일 수 있다. 기업 홈페이지 후보의 플랫폼 제외와 분리한다.
+            public_url(proof['sourcePage'])
+            public_url(proof['logoEvidencePage'])
             origin(url,asset=True)
             result.setdefault(name_key(clean_company(name)),set()).add(url)
         except (ValueError,TypeError,AttributeError,KeyError):continue
@@ -503,7 +507,7 @@ def posting_logos(con):
             if newest and len(fresh) == 1:
                 result[name] = fresh
                 continue
-        for host in ('clogo.saramin.co.kr', 'imgs.jobkorea.co.kr', 'static.wanted.co.kr', 'board.catch.co.kr'):
+        for host in ('clogo.saramin.co.kr', 'webpds.saramin.co.kr', 'imgs.jobkorea.co.kr', 'static.wanted.co.kr', 'board.catch.co.kr'):
             candidates = {url for url in urls if urlsplit(url).hostname == host}
             if candidates:
                 if len(candidates) == 1:
