@@ -164,3 +164,27 @@ probes(Path('고정-probes'), Path('새-flow-결과'), Path('새-probe-결과'),
 ```
 
 실측·원본 위치·제한은 EXP-0077, 결정은 ADR-0084를 참고한다. 새 자료의 효과는 추가 LoRA 대조 학습 전에는 확인되지 않은 상태다. 이번 고정 세트는 이미 실패를 분석한 회귀 자료이며 새로운 독립 평가로 재명명하지 않는다.
+
+## 보충 학습 전 새 시험 고정과 같은 예산 비교
+
+`prospective_forms`는 추가 학습 전에 새 문구·자료 후보·회사/직무·자료 ID를 고정한다. 표준 label, 중첩 fieldset, iframe 안 open Shadow DOM의 3개 구조 × 대상 2개 × 조건 5개로 30흐름을 만든다. 모델에 물어보는 성명·문항 2개·포트폴리오 문구는 기존 자료와 정확 중복을 검사한다. 의미 유형 일부와 규칙으로 처리하는 이력 라벨, 저장 실행 코드는 재사용한다. 따라서 독립 사이트 30개 또는 모든 의미가 처음인 시험이라고 부르지 않는다.
+
+```powershell
+python -m modeling.form_agent.prospective_forms --prior <기존 train-dev-test> --augmented <594건 train-dev> --old-heldout <기존 복합양식> --diagnostic <dev12 진단자료> --out <새 시험 경로>
+python -m modeling.form_agent.heldout_probes --capture-from <새 시험 경로> --probes <새 probe 경로>
+pytest tests/test_prospective_forms.py tests/test_heldout_form_data.py tests/test_heldout_form_evaluation.py
+```
+
+CPU 정답 실행기로 양식의 입력·저장·재조회를 확인하고 manifest/probes 해시와 동결 시점을 남긴 **뒤** 모델을 평가한다. CPU 정답 실행 성공은 시험 환경 확인이며 모델 성적이 아니다. 새 시험에서도 위의 `ShortReferenceMatcher`를 동일하게 사용한다. iframe의 상태·저장·재조회는 실제 내부 문서에서 확인한다.
+
+추가 LoRA는 같은 기본 모델에서 두 번 독립 시작한다. 594건 × 2회와 기존 396건 × 3회를 비교하면 둘 다 1,188예제·150 optimizer step이다. 읽은 토큰 수와 epoch 경계는 같지 않으며 `encode-check.json`에 토큰 수를 별도 기록한다. 실제 시간까지 같은 실험은 아니다. GPU는 Device0에서 한 작업씩 쓰고 외부 감독기로 전체 프로세스 사용량·남은 공간을 확인한다.
+
+```powershell
+# GPU 서버에서 사전 여유 확인·프로세스 감독 아래 실행한다. 두 명령을 동시에 시작하지 않는다.
+python -m modeling.form_agent.selection_train --data <594건 train-dev> --model <고정 기본 모델> --model-ref <기본 revision> --out <새 C2 경로> --epochs 2 --allow-shared-gpu --max-memory-gib 22 --checkpoint-selection final
+python -m modeling.form_agent.selection_train --data <396건 train-dev> --model <같은 고정 기본 모델> --model-ref <같은 revision> --out <새 C1 경로> --epochs 3 --allow-shared-gpu --max-memory-gib 22 --checkpoint-selection final
+```
+
+`--checkpoint-selection final`은 마지막 epoch를 **학습 전에** 선택하는 비교용 옵션이다. 기본 옵션 `minimum-dev-loss`는 기존 동작을 유지한다. `best_epoch`는 dev 손실이 가장 작았던 epoch이고, 실제 평가할 모델은 `selected_epoch`다. `adapter-best` 디렉터리 이름은 호환성을 위해 유지했으므로 이름만 보고 최소 dev 모델이라고 판단하지 않는다. 실제 선택 규칙·epoch·가중치 해시를 함께 확인한다.
+
+기존 396건 LoRA(C0), 같은 예산 반복(C1), 보충 학습(C2)을 새 고정 시험으로 비교한다. C2는 기존 test 80건과 복합 30흐름도 회귀한다. 시험 점수에 따라 중간 모델·학습량·프롬프트를 다시 고르지 않는다. 성적이 같으면 개선을 증명하지 못한 것으로 남긴다. 구체적인 사전 조건과 실측은 EXP-0078, 선택 이유는 ADR-0085를 따른다.
