@@ -13,6 +13,7 @@ import { formatDday } from "@/lib/date";
 import { useIsDesktop } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { DesktopAppStatus } from "./DesktopAppStatus";
+import { LocalAutomationPanel } from "./LocalAutomationPanel";
 
 const STEPS = ["공고 선택", "자소서 선택", "입력 내용 확인", "자동 입력·제출"];
 
@@ -53,6 +54,7 @@ export function AutoApplyFlow() {
       </div>
 
       <DesktopAppStatus isDesktop={isDesktop} />
+      <LocalAutomationPanel />
 
       <StepIndicator current={currentStep} />
 
