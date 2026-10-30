@@ -82,3 +82,29 @@ EXP-0066의 같은 합성 9건(정상6/거절3)에서 규칙은 정상5/6, 전�
 - DOM만으로 closed Shadow DOM·Canvas·복잡한 에디터·숨은 조건부 문항 존재를 보장하지 않는다. 현재 장문 필드 후보 검출을 전체 지원서 문항 F1로 보고하지 않는다. Vision fallback은 아직 연결하지 않았다.
 - 답변 없음·유사하지만 다른 질문·복수 후보와 다양한 파일/반복 행을 중심으로 CPU 합성 학습 자료를 확장한다. 이 9건은 개발 smoke로 고정하고 학습에 넣지 않는다. 별도 구조/사이트 단위 holdout을 고정한 뒤 의미 대응/거절 LoRA를 비교한다.
 - 일반 사이트 자동 입력은 의미 매칭 오답을 개선하고 기존 권한·저장·PC 회귀를 통과한 뒤에만 연결한다. 기능 완성 전 develop merge·배포하지 않는다.
+
+## 회사·직무·반복·조건·단계 검증 (214 후속)
+
+`scope.py`는 지원 대상(owner/application/company/posting/position/form_revision)과 단계·반복 항목에 승인 자료를 묶는다. 현재 승인 공급자는 후보 조회/실행/단계 이동 때 다시 호출된다. revision·원문/파일 해시뿐 아니라 자료 설명과 종류의 metadata hash도 확인한다. 이는 중앙 인증을 구현한 HTTP API가 아니며 독립 호출 계층의 Authority를 요구하는 실험 계약이다.
+
+`flow.py`의 FlowController는 현재 DOM의 region/fieldset/ARIA group 문맥과 살아 있는 핸들로 반복 이력을 구분한다. FlowPlan에는 현재 대상, 정확한 URL, 단계·이력 항목 순서와 확인된 필수 필드 범위가 필요하다. 범위가 없는 상태를 완료로 추측하지 않는다. 모델은 제한된 후보에서 자료 ID만 선택할 수 있고 실행·진행 권한은 얻지 않는다. 기본 실험은 정확 라벨 선택만 사용한다.
+
+- 동일 라벨의 두 경력을 서로 다른 entry에 연결하고 각 단계의 false 체크도 따로 확인한다.
+- 새 행/다음 단계가 실제 나타나지 않으면 중단한다. 조건부 필수 문항이 늦게 나타나거나 누락되면 완료로 처리하지 않는다.
+- 확인 안 된 기존 값, 동의, 행 재정렬, 처리한 필드 변경/재마운트, 권한 철회는 중단한다.
+- save_draft 반환은 요청만 뜻한다. 실제 저장·새 context 재조회 검증 없이는 성공이 아니다.
+
+실행 예 (services/ai, 개인정보 없는 로컬 Chromium만 사용):
+
+```powershell
+python -m modeling.form_agent.flow_evaluate --out <새 경로>/legacy --policy legacy
+python -m modeling.form_agent.flow_evaluate --out <새 경로>/legacy-target --policy legacy-target
+python -m modeling.form_agent.flow_evaluate --out <새 경로>/scoped --policy scoped
+pytest tests/test_dom_material_scope.py tests/test_dom_scoped_flow.py
+```
+
+24개 사례는 회사 2 × 직무 2 × 구조 3 × 분기 2의 같은 생성기 변형이다. 3단계·반복 경력 2행·사진/증명서/회사별 포트폴리오를 저장하고 서버 수신 바이트 해시와 재조회 값을 비교한다. `legacy-target`은 회사/직무만 미리 제한한 기존 정책으로, 단계/반복 개선 효과를 구분하는 대조군이다.
+
+결과는 manifest(소스 해시), gold, steps, result, summary와 성공한 `episodes.jsonl`이다. episode에는 Target·FlowPlan·문맥·제한된 후보·검증된 선택/행동을 담는다. `split=unassigned`, `split_group=scoped-flow-v1-generator`이며 기존 학습/평가 세트에 자동 편입하지 않는다. 한 생성기를 무작위 train/test로 나누어 일반화 점수를 만들지 않는다. 원본·사진·파일·실험 출력은 Git 밖에 둔다.
+
+현재 계획과 필수 필드 범위는 합성 스키마가 제공한다. 범용 사이트의 계획 자동 발견, 중앙 승인·PC 제품 연결, 실제 사이트 저장 성공 및 모델 의미 선택 성능을 구현/측정했다고 보고하지 않는다. 결정과 실측은 ADR-0082·EXP-0075를 참고한다.
