@@ -1,6 +1,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { questionAdapter, runQuestionTask } from "../../../services/runner/src/question-adapters.ts";
 import { AgentClient } from "./agent-client.mjs";
+import { clearRevokedConnection } from "./connection-revocation.mjs";
 import { ProtectedStore } from "./protected-store.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
@@ -49,7 +50,7 @@ export class PcAgent {
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
       const {job}=await this.client.claim(this.device);if(job?.jobId)await this.execute(job);
     }catch(error:any){
-      if(error.status===401){await this.forget();this.publish("disconnected","연결이 만료되거나 해제됐습니다. 다시 연결해 주세요.");}
+      if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
       else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
     }finally{this.cycling=false;this.schedule(5000);}
   }
