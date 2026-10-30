@@ -38,6 +38,9 @@ def test_train_extension_preserves_evaluation_bytes_and_excludes_old_examples(tm
         assert (output / (split + ".jsonl")).read_bytes() == (base / (split + ".jsonl")).read_bytes()
         assert load_rows(output, split) == load_rows(base, split)
     assert len(load_rows(output, "train")) == 2
+    assert json.loads((output / "case-splits.json").read_text()) == {
+        "old": "train", "new": "train", "dev": "dev", "test": "test"}
+    assert report["case_splits_sha256"] == digest(output / "case-splits.json")
 
 
 def test_evaluation_case_cannot_be_renamed_as_train_split(tmp_path):

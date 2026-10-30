@@ -109,6 +109,10 @@ def extend(baseline: Path, additions: list[Path], out: Path, exclusions: list[Pa
                 part["image"] = target.as_posix()
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     counts = {s: len(rows) + (len(kept) if s == "train" else 0) for s, rows in base.items()}
+    # 기준 분할 정책과 실제 확대 묶음의 사례 목록을 구분한다.
+    case_splits = {row["episode"]: split for split, rows in base.items() for row in rows}
+    case_splits.update({row["episode"]: "train" for _, row in kept})
+    write_json(out / "case-splits.json", dict(sorted(case_splits.items())))
     report = {"schema_version": "visual-action-training.v1", "synthetic_only": True, "replay_verified": True,
               "counts": counts, "examples": sum(counts.values()), "added_train_examples": len(kept),
               "added_original_cases": len({row["episode"] for _, row in kept} - {row["episode"] for row in base["train"]}),
@@ -117,6 +121,7 @@ def extend(baseline: Path, additions: list[Path], out: Path, exclusions: list[Pa
               "exclusion_reports": [{"batch": p.name, "sha256": digest(p / "report.json")} for p in exclusions],
               "duplicates_excluded": len(duplicates), "duplicates_by_batch": dict(Counter(r["source"] for r in duplicates)),
               "prompt_sha256": original["prompt_sha256"], "split_sha256": original["split_sha256"],
+              "case_splits_sha256": digest(out / "case-splits.json"),
               "data_sha256": {s: digest(out / (s + ".jsonl")) for s in counts},
               "independent_real_platforms": 0, "evaluation_preserved_byte_for_byte": True}
     for split in ("dev", "test"):
