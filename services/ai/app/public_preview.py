@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from contextlib import closing
+from contextlib import closing, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -253,14 +253,14 @@ class Preview:
                 else:
                     self.failures.discard(key)
 
-    def overlay(self, item, *, _logos=True, _known=None):
+    def overlay(self, item, *, _logos=True, _known=None, _con=None):
         from collector.application_links import apply_reviewed_links
         result = apply_reviewed_links(copy.deepcopy(item))
         if _known is not None and logos.name_key(clean_company(item["companyName"])) not in _known:
             return result
 
         types = []
-        with closing(self.connect()) as con:
+        with (nullcontext(_con) if _con is not None else closing(self.connect())) as con:
             for position in result.get("positions", []):
                 match = re.fullmatch(r"(work24|demoday|alio_web|alio_api|alio_gap|rallit)-(.+?)(?:-1)?", position["id"])
                 if not match and len(result.get("positions", [])) == 1:
@@ -294,10 +294,10 @@ class Preview:
         return apply_reviewed_links(result)
 
     def overlay_many(self, items):
+        # 한 목록의 모든 공고는 같은 연결에서 읽는다. 공고별 재연결·WAL 설정을 반복하지 않는다.
         with closing(self.connect()) as con:
             known={logos.name_key(clean_company(org)) for org, in con.execute('SELECT DISTINCT org FROM postings WHERE raw IS NOT NULL') if org}
-        result=[self.overlay(item,_logos=False,_known=known) for item in items]
-        with closing(self.connect()) as con:
+            result=[self.overlay(item,_logos=False,_known=known,_con=con) for item in items]
             logos.attach(con,result)
         return result
 
