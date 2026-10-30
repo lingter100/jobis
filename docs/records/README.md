@@ -55,6 +55,7 @@
 | [TS-0043](troubleshooting/0043-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
 | [TS-0044](troubleshooting/0044-posting-list-reconnect.md) | 목록 갱신의 공고별 DB 재연결 지연 | ai | 해결 (로컬) |
 | [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
+| [TS-0046](troubleshooting/0046-desktop-package-memory.md) | 개발 배포 데스크톱 압축 단계 메모리 초과 | infra | 진행 중 |
 
 ## 실험
 
@@ -132,3 +133,4 @@
 | [EXP-0072](experiments/0072-posting-tables-development.md) | 중앙 팀 분석 공고 표의 개발 배포 검증 | ai | 완료 |
 | [EXP-0073](experiments/0073-home-live-postings.md) | 홈 실제 공고 연결 검증 | web | 완료 (로컬) |
 | [EXP-0074](experiments/0074-posting-list-connection-reuse.md) | 공고 목록 갱신 DB 연결 재사용 검증 | ai | 완료 (로컬) |
+| [EXP-0078](experiments/0078-posting-work-conditions.md) | 팀 모델 근무조건 여섯 항목 확장 검증 | ai | CPU 완료·GPU 생략 |
