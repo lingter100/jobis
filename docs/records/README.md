@@ -85,3 +85,5 @@
 | [EXP-0061](experiments/0061-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
 | [EXP-0062](experiments/0062-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
 | [EXP-0063](experiments/0063-train-only-data-expansion.md) | GPU 대기 중 학습 분할과 첨부 흐름 확대 | ai | 완료 (CPU 수집·검수·포장) |
+| [EXP-0064](experiments/0064-attachment-layout-expansion.md) | 입력과 첨부 배치 변화 학습 자료 보충 | ai | 완료 (CPU 수집·재실행·포장) |
+| [EXP-0065](experiments/0065-expanded-lora-comparison.md) | 확대 자료의 제한 메모리 LoRA 전후 비교 | ai | 진행 중 (메모리 시험 통과·본 학습) |
