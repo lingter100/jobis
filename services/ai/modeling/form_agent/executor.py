@@ -3,6 +3,7 @@
 import re
 
 from .dom import META, origin, signature
+from .file_purpose import validate_file_purpose
 
 ACTIONS = {"fill", "select", "check", "upload", "next", "add_row", "save_draft", "needs_user_input", "done"}
 
@@ -65,6 +66,7 @@ def execute(page, snapshot, action, materials, allowed_origins):
         media = material.media_type or "application/octet-stream"
         if accepts and not any(x == suffix or x == media or (x.endswith("/*") and media.startswith(x[:-1])) for x in accepts):
             raise ValueError("FILE_TYPE_NOT_ALLOWED")
+        validate_file_purpose(row, material.catalog())
         limit = re.search(r"(?:최대|이하|up to)\s*(\d+)\s*(KB|MB)", row["description"], re.IGNORECASE)
         if limit and material.path.stat().st_size > int(limit[1]) * (1024 if limit[2].upper() == "KB" else 1024**2):
             raise ValueError("FILE_SIZE_NOT_ALLOWED")
