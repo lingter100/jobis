@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from modeling.question_navigation.autonomous_prepare import training_package
+from modeling.question_navigation.autonomous_prepare import prepare, training_package
 from modeling.question_navigation.public_browser_data import digest, write_json
 
 
@@ -38,3 +38,9 @@ def test_package_rejects_changed_screen_before_creating_archive(tmp_path):
     with pytest.raises(ValueError, match="해시"):
         training_package(tmp_path, tmp_path / "bad.zip")
     assert not (tmp_path / "bad.zip").exists()
+
+
+def test_training_only_collection_requires_fixed_evaluation_before_creating_output(tmp_path):
+    with pytest.raises(ValueError, match="baseline 필요"):
+        prepare(tmp_path / "out", tmp_path / "prompt.py", training_only=True)
+    assert not (tmp_path / "out").exists()
