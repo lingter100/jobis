@@ -108,6 +108,9 @@ def test_rallit_requires_matching_company_and_posting_id():
 
 def test_preview_rejects_encoded_paths_outside_public_routes():
     assert public_preview.public_route("/api/v1/job-postings/group%3Asamsung-1")
+    assert public_preview.public_route("/api/v1/posting-formats/351")
+    for path in ("/api/v1/posting-formats", "/api/v1/posting-formats/351/delete", "/api/v1/posting-formats/%2e%2e", "/api/v1/posting-formats/abc"):
+        assert not public_preview.public_route(path)
     for path in ("/api/v1/auth/me", "/api/v1/job-postings/%2e%2e%2fauth", "/api/v1/job-postings/%252e%252e"):
         assert not public_preview.public_route(path)
 

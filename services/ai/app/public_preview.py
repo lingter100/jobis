@@ -23,7 +23,7 @@ from collector import application_resolver, db, logo_queue, posting_metadata
 from collector import company_logos as logos
 
 SOURCE_ID = re.compile(r"^(demoday|alio_web|alio_api|alio_gap|rallit)-([0-9]{1,12})(?:-1)?$")
-SAFE_ROUTE = re.compile(r"^/api/v1/(?:job-postings(?:/[A-Za-z0-9_%:.-]+){0,2}|posting-images/[0-9]+\.jpg|images/[a-f0-9]+\.jpg)$")
+SAFE_ROUTE = re.compile(r"^/api/v1/(?:job-postings(?:/[A-Za-z0-9_%:.-]+){0,2}|posting-formats/[0-9]+|posting-images/[0-9]+\.jpg|images/[a-f0-9]+\.jpg)$")
 
 
 def public_route(path):
