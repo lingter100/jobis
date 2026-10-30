@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .evaluate import write
 from .flow import observe_flow
+from .flow_lab import content_frame
 from .heldout_forms import load, restore
 from .lab import server_for
 from .matching import SemanticMatcher, eligible_candidates
@@ -39,9 +40,9 @@ def capture(data_dir, out):
                 url = site + '/form/' + case['id']
                 store, _ = restore(data_dir / case['id'], data, url)
                 page.goto(url)
-                page.wait_for_function('window.ready===true')
+                frame = content_frame(page, case)
                 # 합성 환경의 분기 조건만 설정하며 답변 입력·첨부·저장은 하지 않는다.
-                page.get_by_role('checkbox', name='자격 보유', exact=True).set_checked(case['qualified'])
+                frame.get_by_role('checkbox', name='자격 보유', exact=True).set_checked(case['qualified'])
                 for stage in range(3):
                     snapshot = observe_flow(page, {site})
                     try:
@@ -59,8 +60,8 @@ def capture(data_dir, out):
                     finally:
                         snapshot.close()
                     if stage < 2:
-                        page.get_by_role('button', name='다음 단계', exact=True).click()
-                if page.evaluate('window.savedState') is not None or page.evaluate('window.submitCalls'):
+                        frame.get_by_role('button', name='다음 단계', exact=True).click()
+                if frame.evaluate('window.savedState') is not None or frame.evaluate('window.submitCalls'):
                     raise ValueError('PROBE_MUTATED_STORAGE')
                 context.close()
             browser.close()

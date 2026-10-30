@@ -165,7 +165,7 @@ def restore(root, data, url):
     return store, plan
 
 
-def render(data):
+def render(data, surface_transform=None):
     def control(f):
         key, label = html.escape(f['key']), html.escape(f['label'])
         attrs = f'id="x-{key}" data-k="{key}" aria-labelledby="label-{key}" aria-required="true"'
@@ -196,6 +196,8 @@ def render(data):
             sections.append(f'<section data-step="{index}" role="region" aria-label="{step}"{hidden}>{content}</section>')
     css = '<style>[hidden]{display:none!important}.field{display:grid;grid-template-columns:220px 1fr;margin:14px}input,textarea{min-height:28px}section,details{padding:20px;border:1px solid #777}button{margin:12px;padding:10px}</style>'
     surface = css + ''.join(sections) + '<output id="status"></output>'
+    if surface_transform is not None:
+        surface = surface_transform(surface)
     setup = "const root=document.querySelector('main');root.innerHTML=surface;"
     if data['case']['layout'] == 'shadow-dialog':
         setup = "const root=document.querySelector('main').attachShadow({mode:'open'});root.innerHTML='<div role=dialog aria-label=지원서>'+surface+'</div>';"

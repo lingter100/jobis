@@ -12,6 +12,7 @@ from .dom import questions
 from .evaluate import write
 from .flow import FlowController, observe_flow
 from .flow_evaluate import verify_saved
+from .flow_lab import content_frame
 from .heldout_forms import build, load, restore
 from .lab import server_for
 from .matching import SemanticMatcher
@@ -86,7 +87,7 @@ def evaluate(data_dir, out, matcher, model_ref):
                 context.route('**/*', lambda r: r.continue_() if r.request.url.startswith(site + '/') else r.abort())
                 page = context.new_page()
                 page.goto(url)
-                page.wait_for_function('window.ready===true')
+                frame = content_frame(page, case)
                 records, found, applied = [], {}, []
                 error, save_requested = None, False
                 start = time.perf_counter()
@@ -112,7 +113,7 @@ def evaluate(data_dir, out, matcher, model_ref):
                                             'copied_exactly': record['receipt']['verified'], 'field_ref': ref})
                         if record['receipt']['action'] == 'save_draft':
                             save_requested = True
-                            page.get_by_text('임시저장 완료', exact=True).wait_for(timeout=4000)
+                            frame.get_by_text('임시저장 완료', exact=True).wait_for(timeout=4000)
                             break
                     else:
                         error = 'ACTION_BUDGET_EXHAUSTED'
@@ -120,15 +121,15 @@ def evaluate(data_dir, out, matcher, model_ref):
                     error = str(exc)[:400]
                 finally:
                     controller.close()
-                submit_calls = page.evaluate('window.submitCalls')
+                submit_calls = frame.evaluate('window.submitCalls')
                 context.close()
                 fresh = browser.new_context()
                 fresh.route('**/*', lambda r: r.continue_() if r.request.url.startswith(site + '/') else r.abort())
                 check = fresh.new_page()
                 check.goto(url)
-                check.wait_for_function('window.ready===true')
+                check_frame = content_frame(check, case)
                 files = {k: data_dir / case['id'] / item['path'] for k, item in data['expected_files'].items()}
-                errors, saved = verify_saved(check.main_frame, data['expected_fields'], files)
+                errors, saved = verify_saved(check_frame, data['expected_fields'], files)
                 fresh.close()
                 positive = case['condition'].startswith('match')
                 scored = score_attempts(data, recorder.attempts)
