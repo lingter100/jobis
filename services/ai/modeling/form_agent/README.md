@@ -108,3 +108,24 @@ pytest tests/test_dom_material_scope.py tests/test_dom_scoped_flow.py
 결과는 manifest(소스 해시), gold, steps, result, summary와 성공한 `episodes.jsonl`이다. episode에는 Target·FlowPlan·문맥·제한된 후보·검증된 선택/행동을 담는다. `split=unassigned`, `split_group=scoped-flow-v1-generator`이며 기존 학습/평가 세트에 자동 편입하지 않는다. 한 생성기를 무작위 train/test로 나누어 일반화 점수를 만들지 않는다. 원본·사진·파일·실험 출력은 Git 밖에 둔다.
 
 현재 계획과 필수 필드 범위는 합성 스키마가 제공한다. 범용 사이트의 계획 자동 발견, 중앙 승인·PC 제품 연결, 실제 사이트 저장 성공 및 모델 의미 선택 성능을 구현/측정했다고 보고하지 않는다. 결정과 실측은 ADR-0082·EXP-0075를 참고한다.
+
+## 미학습 복합 양식의 기본/LoRA 비교
+
+`heldout_forms.py`는 기존 train/dev/test 문구와 정확히 겹치지 않는 30개 새 복합 양식을 HTML·자료·gold·파일 해시와 함께 동결한다. 구조는 grid tabs/accordion/open Shadow DOM dialog이며 같은 생성기의 변형이다. 정상12/답변없음6/모호답변6/파일없음6, 반복2행·조건부 자료·3단계다. 의미 유형 일부는 기존 학습과 같으므로 모든 의미가 새로운 시험이라고 부르지 않는다.
+
+`heldout_evaluate.py`는 같은 FlowController에 실제 SemanticMatcher를 연결한다. 자료 원문은 생성하지 않는다. 모델에는 field/candidates만 주고, gold는 선택 뒤 채점에만 사용한다. 원문 복사 성공, 적절한 자료 선택, 실제 저장·새 context 재조회 성공을 별도로 보고한다. `MATERIAL_MISSING` 조기 중단 이후의 미방문 문항을 정답으로 집계하지 않는다.
+
+```powershell
+python -m modeling.form_agent.heldout_evaluate --data <새 동결 경로> --build-from <기존 selection-data 경로>
+python -m modeling.form_agent.heldout_evaluate --data <동결 경로> --out <기본 결과 경로> --endpoint http://127.0.0.1:8899/v1 --model jobis-dom4b --model-ref <고정 기본 revision>
+# 같은 endpoint의 실제 모델 경로를 확인하고 LoRA로 순차 교체한 뒤 별도 out으로 동일 실행
+python -m modeling.form_agent.heldout_probes --capture-from <동결 경로> --probes <새 probe 경로>
+python -m modeling.form_agent.heldout_probes --probes <고정 probe 경로> --flow <모델 흐름 결과> --out <새 보조 결과> --endpoint http://127.0.0.1:8899/v1
+pytest tests/test_heldout_form_data.py tests/test_heldout_form_evaluation.py
+```
+
+조기 중단에 따라 호출 수가 달라지므로 `heldout_probes`는 같은 양식의 성명·문항2·포트폴리오 총120개를 별도 고정한다. 동일 데이터 해시와 정확히 같은 field/candidates일 때만 기존 결과를 재사용하며 나머지는 추가 질의한다. 원래 흐름의 실패를 보조 평가 성공으로 덮지 않는다. 생성 스키마 정답을 반환하는 CPU oracle은 환경 검증용이며 모델 점수가 아니다.
+
+문항 원문·길이·필수 검출은 DOM 코드의 결과다. 중앙 승인·단계/반복/조건부 계획은 합성 입력이다. 새 사이트 전체를 모델이 발견하고 조작하는 기능, 실제 사이트 정확도와 구분한다. 실측·공유 GPU 조건·실패 사례는 EXP-0076, 평가 결정은 ADR-0083에 남긴다.
+
+EXP-0076 고정120개 자료 선택은 기본97/120에서 LoRA115/120, 정상 흐름의 저장·새 context 재조회는2/12에서9/12였다. LoRA는 오선택0이나 적합 답변 누락5건이 남았다. 양식·모델·프롬프트를 평가 중 조정하지 않았고 이 세트는 계속 평가 전용이다. 기존 자료·모델을 제품 기본값으로 승격하거나 합성 완주율을 실제 사이트 정확도로 해석하지 않는다.
