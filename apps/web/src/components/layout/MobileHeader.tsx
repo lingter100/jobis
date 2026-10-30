@@ -26,12 +26,6 @@ export function MobileHeader({ className }: MobileHeaderProps) {
       <MobileHeaderLinks />
 
       <div className="ml-auto flex items-center gap-2">
-        <Link
-          href={ROUTES.comingSoon}
-          className="rounded-[4px] border border-primary/30 bg-accent px-2 py-[7px] text-xs leading-[18px] text-primary"
-        >
-          앱 다운로드
-        </Link>
         <MobileMenuSheet />
         <NotificationMenu mobile />
       </div>

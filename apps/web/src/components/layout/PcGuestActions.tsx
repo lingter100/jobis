@@ -12,12 +12,6 @@ export function PcGuestActions() {
       >
         회원가입/로그인
       </Link>
-      <Link
-        href={ROUTES.comingSoon}
-        className="rounded-[4px] border border-[#eee] bg-white px-2 pt-[5px] pb-[6px] text-xs leading-[18px] whitespace-nowrap text-[#555]"
-      >
-        기업서비스
-      </Link>
     </div>
   );
 }
