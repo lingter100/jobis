@@ -91,3 +91,4 @@
 | [0080](0080-dom-first-form-agent-review.md) | 범용 폼 에이전트의 DOM 우선 결합 | 승인 (기준선 구현, 제품 완료 아님) |
 | [0081](0081-semantic-selection-boundary.md) | DOM 의미 선택과 실행 권한의 분리 | 승인 |
 | [0082](0082-scoped-form-flow.md) | 지원 대상과 반복 행에 묶인 자료 실행 | 승인 |
+| [0083](0083-heldout-form-model-evaluation.md) | 미학습 양식의 고정 모델 완주 평가 | 승인 |
