@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from modeling.question_navigation.local_form_lab import cases
+from modeling.question_navigation.local_form_lab import attachment_paths, cases, write_synthetic_files
 from modeling.question_navigation.public_browser_data import digest, write_json
 from modeling.question_navigation.visual_action_dataset import convert_action, validate_source
 from modeling.question_navigation.visual_action_pilot import (
@@ -94,7 +94,7 @@ def test_completion_uses_successful_receipts_not_model_claims():
 
 
 def test_screenshot_overwrite_and_duplicate_index_are_rejected(tmp_path):
-    case = cases(1)[0]
+    case = cases(2)[1]
     folder = tmp_path / case["id"]
     folder.mkdir()
     screen = folder / "000.png"
@@ -132,3 +132,23 @@ def test_training_loader_fails_on_split_drift_and_image_tampering(tmp_path):
                                           "data_sha256": {"train": digest(path)}})
     with pytest.raises(ValueError, match="분할"):
         load_rows(tmp_path, "train")
+
+
+def test_modified_binary_attachment_cannot_be_replayed_as_original(tmp_path):
+    case = cases(1)[0]
+    case["file_names"] = write_synthetic_files(tmp_path, True)
+    folder = tmp_path / case["id"]
+    folder.mkdir()
+    screen = folder / "000.png"
+    screen.write_bytes(b"before")
+    step = {**record_for(case), "episode": case["id"], "split": case["split"], "step_index": 0,
+            "input": {"screenshot": screen.name, "screenshot_sha256": digest(screen)}}
+    paths = attachment_paths(tmp_path, case)
+    write_json(tmp_path / "report.json", {"results": [{"episode": case["id"], "status": "verified",
+                                                      "files_sha256": {key: digest(path) for key, path in paths.items()}}]})
+    write_json(tmp_path / "cases.json", [case])
+    write_json(folder / "steps.json", [step])
+    assert len(validate_source(tmp_path)) == 1
+    paths["document"].write_bytes(b"different attachment")
+    with pytest.raises(ValueError, match="첨부 원본 해시"):
+        validate_source(tmp_path)

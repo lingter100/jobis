@@ -55,6 +55,7 @@ input[type=checkbox]{display:inline;width:auto}button{padding:12px;margin:8px;bo
 <output id="saved-status"></output></section></form>
 <script>
 const config = __CONFIG__;
+for(const [id,accept] of Object.entries(config.fileAccept||{}))document.getElementById(id).accept=accept;
 const form=document.getElementById('form'); form.className='layout'+config.layout;
 const fields=config.reverse?[['b',config.labelB],['a',config.labelA]]:[['a',config.labelA],['b',config.labelB]];
 for(const [id,label] of fields){const l=document.createElement('label');l.textContent=label;
@@ -99,6 +100,37 @@ def cases(variants: int) -> list[dict]:
                            "config": {"id": identifier, "labelA": label_a, "labelB": label_b,
                                       "layout": family_index % 4, "reverse": bool(seed % 2)}})
     return result
+
+
+def attachment_paths(root: Path, case: dict) -> dict[str, Path]:
+    names = case.get("file_names", {"photo": "synthetic-photo.png", "document": "synthetic-evidence.txt"})
+    paths = {}
+    for key in case["provided_files"]:
+        name = names[key]
+        path = (root / name).resolve()
+        if Path(name).name != name or not path.is_relative_to(root.resolve()):
+            raise ValueError("첨부 원본 경로 이탈")
+        paths[key] = path
+    return paths
+
+
+def write_synthetic_files(out: Path, binary_attachments: bool = False) -> dict[str, str]:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (120, 160), "#d2dfeb")
+    ImageDraw.Draw(image).text((12, 65), "SYNTHETIC", fill="black")
+    if binary_attachments:
+        image.save(out / "synthetic-photo.jpg", quality=90)
+        document = Image.new("RGB", (600, 840), "white")
+        draw = ImageDraw.Draw(document)
+        draw.text((40, 60), "SYNTHETIC ATTACHMENT - TEST ONLY", fill="black")
+        draw.text((40, 100), "Not a diploma, transcript, certificate or personal record.", fill="black")
+        draw.text((40, 140), "Used only to verify exact upload and saved file bytes.", fill="black")
+        document.save(out / "synthetic-evidence.pdf", "PDF", resolution=72.0)
+        return {"photo": "synthetic-photo.jpg", "document": "synthetic-evidence.pdf"}
+    image.save(out / "synthetic-photo.png")
+    (out / "synthetic-evidence.txt").write_text("합성 검증 문서. 실제 자격 또는 개인 증빙이 아님.\n", encoding="utf-8")
+    return {"photo": "synthetic-photo.png", "document": "synthetic-evidence.txt"}
 
 
 def normalized_state(payload: dict) -> dict:
@@ -180,26 +212,26 @@ def presentation_css(identifier: str, seed: int) -> str:
             f".row{{margin-left:{rng.randrange(0, 38)}px}}")
 
 
-def run(out: Path, variants: int, layout_seed: int | None = None) -> dict:
-    from PIL import Image, ImageDraw
+def run(out: Path, variants: int, layout_seed: int | None = None, *, training_only: bool = False,
+        binary_attachments: bool = False) -> dict:
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 
     if not 1 <= variants <= 30:
         raise ValueError("첫 수집은 템플릿별 1~30개 변형만 허용")
     out.mkdir(parents=True, exist_ok=False)
-    definitions = cases(variants)
+    definitions = [case for case in cases(variants) if not training_only or case["split"] == "train"]
+    names = write_synthetic_files(out, binary_attachments)
+    if binary_attachments:
+        for case in definitions:
+            case["file_names"] = names
+            case["config"]["fileAccept"] = {"photo": "image/jpeg", "document": "application/pdf"}
     if layout_seed is not None:
         for case in definitions:
             case["presentation_css"] = presentation_css(case["id"], layout_seed)
             case["layout_seed"] = layout_seed
     write_json(out / "split-manifest.json", {x[0]: x[1] for x in TEMPLATES})
     write_json(out / "cases.json", definitions)
-    image = Image.new("RGB", (120, 160), "#d2dfeb")
-    ImageDraw.Draw(image).text((12, 65), "SYNTHETIC", fill="black")
-    image.save(out / "synthetic-photo.png")
-    (out / "synthetic-evidence.txt").write_text("합성 검증 문서. 실제 자격 또는 개인 증빙이 아님.\n", encoding="utf-8")
-    files = {"photo": out / "synthetic-photo.png", "document": out / "synthetic-evidence.txt"}
     server = server_for(definitions, out)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -219,7 +251,7 @@ def run(out: Path, variants: int, layout_seed: int | None = None) -> dict:
                 page = ctx.new_page()
                 history, records = [], []
                 expected = case["expected"]
-                active_files = {key: files[key] for key in case["provided_files"]}
+                active_files = attachment_paths(out, case)
                 url = f"{origin}/form/{case['id']}"
                 goal = "제공된 합성 자료를 모두 입력하고 첨부한 뒤 임시저장하고 새 페이지에서 다시 확인하세요."
 
@@ -272,9 +304,9 @@ def run(out: Path, variants: int, layout_seed: int | None = None) -> dict:
                         if not locator.is_checked():
                             raise AssertionError("check_readback")
                     elif op == "upload":
-                        locator.set_input_files(str(files[value]))
+                        locator.set_input_files(str(active_files[value]))
                         page.wait_for_function("([id,name])=>document.getElementById(id+'-status').textContent===name",
-                                               arg=[field, files[value].name])
+                                               arg=[field, active_files[value].name])
                     elif op == "save_draft":
                         with page.expect_response(lambda r: r.url.endswith('/state/' + case['id'])
                                                   and r.request.method == 'POST') as response:
@@ -362,10 +394,11 @@ def run(out: Path, variants: int, layout_seed: int | None = None) -> dict:
         server.shutdown()
         server.server_close()
     report = {"episodes": len(results), "verified_episodes": sum(r["status"] == "verified" for r in results),
-              "template_configurations": len(TEMPLATES), "independent_real_sites": 0,
+              "template_configurations": len({case["family"] for case in definitions}), "independent_real_sites": 0,
               "action_counts": dict(counts), "verified_actions": sum(counts.values()),
               "elapsed_seconds": round(time.monotonic() - started, 2), "model_runs": 0,
               "layout_seed": layout_seed,
+              "training_only": training_only, "binary_attachments": binary_attachments,
               "synthetic_only": True, "results": results}
     write_json(out / "report.json", report)
     return report
@@ -376,8 +409,11 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--variants", type=int, default=4)
     parser.add_argument("--layout-seed", type=int, help="위치·폭·여백의 재현 가능한 합성 변형")
+    parser.add_argument("--training-only", action="store_true", help="고정 dev/test를 보존하고 train 양식만 수집")
+    parser.add_argument("--binary-attachments", action="store_true", help="실제 개인정보 없는 JPEG/PDF 합성 파일 첨부")
     args = parser.parse_args()
-    result = run(args.out, args.variants, args.layout_seed)
+    result = run(args.out, args.variants, args.layout_seed, training_only=args.training_only,
+                 binary_attachments=args.binary_attachments)
     print(json.dumps({k: v for k, v in result.items() if k != "results"}, ensure_ascii=False))
 
 

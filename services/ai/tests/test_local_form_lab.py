@@ -1,7 +1,16 @@
 import base64
 import copy
 
-from modeling.question_navigation.local_form_lab import cases, compare_saved, normalized_state, presentation_css
+import pytest
+
+from modeling.question_navigation.local_form_lab import (
+    attachment_paths,
+    cases,
+    compare_saved,
+    normalized_state,
+    presentation_css,
+    write_synthetic_files,
+)
 
 
 def test_template_split_is_preserved_for_all_variants():
@@ -32,3 +41,25 @@ def test_saved_files_are_verified_from_bytes_not_claimed_hash(tmp_path):
     altered = copy.deepcopy(state)
     altered["fields"]["name"] = "wrong"
     assert compare_saved(altered, expected, {"document": file}) == ["fields_differ"]
+
+
+def test_binary_attachments_are_readable_files_and_exactly_verified(tmp_path):
+    from PIL import Image
+    from pypdf import PdfReader
+
+    names = write_synthetic_files(tmp_path, True)
+    paths = attachment_paths(tmp_path, {"file_names": names, "provided_files": ["photo", "document"]})
+    with Image.open(paths["photo"]) as photo:
+        assert photo.format == "JPEG" and photo.size == (120, 160)
+        photo.verify()
+    assert len(PdfReader(paths["document"]).pages) == 1
+    state = normalized_state({"fields": {}, "files": {key: {"name": path.name,
+        "data": base64.b64encode(path.read_bytes()).decode()} for key, path in paths.items()}})
+    assert compare_saved(state, {}, paths) == []
+    paths["document"].write_bytes(b"changed PDF")
+    assert compare_saved(state, {}, paths) == ["file_bytes_differ:document"]
+
+
+def test_attachment_paths_cannot_escape_source(tmp_path):
+    with pytest.raises(ValueError, match="경로 이탈"):
+        attachment_paths(tmp_path, {"provided_files": ["photo"], "file_names": {"photo": "../private.jpg"}})

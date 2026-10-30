@@ -9,7 +9,7 @@ import threading
 from collections import Counter
 from pathlib import Path
 
-from modeling.question_navigation.local_form_lab import compare_saved, server_for
+from modeling.question_navigation.local_form_lab import attachment_paths, compare_saved, server_for
 from modeling.question_navigation.public_browser_data import digest, write_json
 from modeling.question_navigation.visual_action_pilot import (
     apply_material,
@@ -58,11 +58,14 @@ def tool_text(action: dict) -> str:
 def validate_source(source: Path) -> list[dict]:
     report = json.loads((source / "report.json").read_text(encoding="utf-8"))
     definitions = json.loads((source / "cases.json").read_text(encoding="utf-8"))
-    verified = {x["episode"] for x in report["results"] if x["status"] == "verified"}
+    verified = {x["episode"]: x for x in report["results"] if x["status"] == "verified"}
     rows = []
     for case in definitions:
         if case["id"] not in verified:
             raise ValueError("검증 안 된 흐름")
+        actual_files = {key: digest(path) for key, path in attachment_paths(source, case).items()}
+        if actual_files != verified[case["id"]].get("files_sha256", {}):
+            raise ValueError("수집 당시 첨부 원본 해시 불일치")
         steps = json.loads((source / case["id"] / "steps.json").read_text(encoding="utf-8"))
         names = set()
         for index, step in enumerate(steps):
@@ -96,8 +99,7 @@ def build(source: Path, out: Path, prompt_source: Path) -> dict:
             for row in rows:
                 case, steps = row["case"], row["steps"]
                 _, values = material_catalog(case)
-                files = {k: source / ("synthetic-photo.png" if k == "photo" else "synthetic-evidence.txt")
-                         for k in case["provided_files"]}
+                files = attachment_paths(source, case)
                 ctx = browser.new_context(viewport={"width": 1200, "height": 900})
                 ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin + "/") else r.abort())
                 page = ctx.new_page()
