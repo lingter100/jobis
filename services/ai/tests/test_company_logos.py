@@ -820,3 +820,11 @@ def test_demoday_link_only_rows_recover_employer_evidence(tmp_path, monkeypatch,
         assert calls == ['123']
     finally:
         con.close()
+
+
+
+def test_previous_placeholder_url_does_not_block_real_logo_discovery(con):
+    con.execute('CREATE TABLE postings(source TEXT, org TEXT, raw TEXT)')
+    raw = {'employerBranding': {'name':'예시기업', 'logo':'https://www.wanted.co.kr/wd/None'}}
+    con.execute('INSERT INTO postings VALUES(?,?,?)',('work24','예시기업',json.dumps(raw)))
+    assert logos.posting_logos(con) == {}

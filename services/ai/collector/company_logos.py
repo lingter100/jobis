@@ -27,7 +27,7 @@ from .config import USER_AGENT
 
 MAX_BYTES = 2 * 1024 * 1024
 LOGO_DISCOVERY_VERSION = 11
-BRANDING_DISCOVERY_VERSION = 9
+BRANDING_DISCOVERY_VERSION = 10
 BLOCKED_HOSTS = ("work24.go.kr", "saramin.co.kr", "jobkorea.co.kr", "wanted.co.kr", "greetinghr.com", "recruiter.co.kr")
 
 
@@ -427,7 +427,9 @@ def organization_evidence(data, source, field):
 
 def logo_company_key(name):
     """영문 병기만 걷고 한국어 지점·계열 표기는 기업 식별에 유지한다."""
+    from app.job_postings import LEGAL_NAME
     text = unicodedata.normalize('NFKC', name or '')
+    text = LEGAL_NAME.sub(' ', text)
     text = re.sub(r"\([A-Za-z0-9][A-Za-z0-9\s.,&'/-]*\)", '', text)
     return name_key(text)
 
@@ -463,6 +465,8 @@ def posting_logos(con):
             if isinstance(url, dict):
                 url = url.get("contentUrl") or url.get("url")
             if not name or name != logo_company_key(company.get("name")) or not isinstance(url, str):
+                continue
+            if urlsplit(url).path.rstrip('/').rsplit('/', 1)[-1].lower() in {'none', 'null', 'undefined', '-'}:
                 continue
             origin(url, asset=True)
             key = name_key(clean_company(org))

@@ -604,3 +604,17 @@ def test_one_character_legal_company_still_requires_exact_original_name():
     assert posting_metadata.branding('https://careers.example.com/jobs/1', '숲', read=read)['name'] == '숲'
     with pytest.raises(ValueError):
         posting_metadata.branding('https://careers.example.com/jobs/1', '꿈', read=read)
+
+
+
+@pytest.mark.parametrize('placeholder', ['None', 'null', 'undefined', '-'])
+def test_logo_placeholder_is_not_a_real_asset(placeholder):
+    org = {'@type': 'JobPosting', 'hiringOrganization': {'name':'예시기업(Example)', 'logo':placeholder}}
+    body = '<script type="application/ld+json">' + json.dumps(org) + '</script>'
+    with pytest.raises(ValueError):
+        posting_metadata.branding('https://careers.example.com/jobs/1','예시기업',read=lambda url:(body,url))
+
+
+def test_english_translation_is_accepted_but_korean_branch_is_preserved():
+    assert posting_metadata.matches('예시기업(Example)', '예시기업')
+    assert not posting_metadata.matches('예시기업(부산지점)', '예시기업')

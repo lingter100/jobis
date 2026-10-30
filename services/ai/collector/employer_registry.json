@@ -104,5 +104,17 @@
     ],
     "homepage": "https://www.sksignet.com/",
     "sourcePage": "https://www.sksignet.com/"
+  },
+  {
+    "id": "pantima",
+    "name": "판티마",
+    "aliases": [
+      "Pantima",
+      "판티마(Pantima)"
+    ],
+    "homepage": "https://www.pantima.com/",
+    "sourcePage": "https://thevc.kr/pantima",
+    "logoEvidencePage": "https://thevc.kr/pantima",
+    "logoUrl": "https://logo-resources.thevc.kr/organizations/200x200/68164c49e27d77b0922f7526da5e980076fb168e563861ed75e67bec2b88ae16_179321168571843.jpg"
   }
 ]

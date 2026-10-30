@@ -5,7 +5,7 @@ import re
 from bs4 import BeautifulSoup
 
 from . import net
-from .company_logos import name_key
+from .company_logos import logo_company_key, name_key
 
 
 def source_allowed(url):
@@ -15,8 +15,7 @@ def source_allowed(url):
 
 
 def matches(actual, expected):
-    from app.job_postings import clean_company
-    return bool(actual and expected) and name_key(clean_company(actual)) == name_key(clean_company(expected))
+    return bool(actual and expected) and logo_company_key(actual) == logo_company_key(expected)
 
 
 def alio_fields(text, expected):
@@ -520,7 +519,7 @@ def branding(url, expected, *, read=None):
             logo = company.get('logo')
             if isinstance(logo,dict):
                 logo=logo.get('contentUrl') or logo.get('url')
-            if not isinstance(logo,str) or not logo.strip():
+            if not isinstance(logo,str) or logo.strip().lower() in {'', 'none', 'null', 'undefined', '-'}:
                 continue
             try:
                 logo=urljoin(final,logo).replace('http://','https://',1)
