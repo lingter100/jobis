@@ -1014,6 +1014,8 @@ def export_static(con, web_directory):
         (output / f"{key}.{ext}").write_bytes(data)
         entries[name] = {"name": name, "src": f"/companies/collected/{key}.{ext}", "sourceUrl": manifest[name]["source"]}
     index.write_text(json.dumps(list(entries.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    display = [{"name": entry["name"], "src": entry["src"]} for entry in entries.values()]
+    index.with_name('source-company-logo-assets.json').write_text(json.dumps(display, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return len(entries)
 
 

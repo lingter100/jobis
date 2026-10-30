@@ -222,6 +222,8 @@ def test_verified_cache_can_be_exported_as_web_assets(con, tmp_path):
     entry = json.loads(index.read_text(encoding="utf-8"))[0]
     assert entry["name"] == "예시기업"
     assert (web / "public" / entry["src"].lstrip("/")).is_file()
+    display = json.loads(index.with_name('source-company-logo-assets.json').read_text(encoding='utf-8'))
+    assert display == [{'name': entry['name'], 'src': entry['src']}]
 
 
 def test_source_english_name_uses_existing_posting_display_name(con):
