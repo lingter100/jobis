@@ -141,12 +141,17 @@ public class InputJobService {
   }
   public Map<String,Object> result(String device,String credential,String id,Result input) {
     long owner=deviceOwner(device,credential);String body=canonical(Map.of("receipts",input.receipts())),digest=hash(body);
+    var pending=row(owner,id);require(pending.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+    // 외부 공고 조회는 DB 잠금 전. 이미 수락한 동일 영수증 재전송은 당시 결과만 돌려준다.
+    var target=pending.resultHash==null?work.gateway.materialTarget(pending.posting,pending.position):pending.target;
     return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
       if(row.resultHash!=null) { require(row.resultHash.equals(digest),409,"INPUT_JOB_RESULT_CONFLICT");return view(row); }
       require(row.state.equals("applying"),409,"INPUT_JOB_STATE_CHANGED");var grant=grant(row,row.approval);
       var bindings=((InputApprovalInput.Approval)grant.get("approval")).bindings();
       require(input.receipts().size()==bindings.size()&&input.receipts().stream().map(Receipt::fieldRef).distinct().count()==bindings.size()
           &&bindings.stream().allMatch(b->input.receipts().stream().anyMatch(r->b.fieldRef().equals(r.fieldRef())&&b.materialRef().equals(r.materialRef()))),422,"INPUT_JOB_RECEIPTS_MISMATCH");
+      var hashes=approvals.receiptHashes(owner,row.approval,target);
+      require(input.receipts().stream().allMatch(r->r.sha256().equals(hashes.get(r.fieldRef()))),422,"INPUT_JOB_RECEIPT_HASH_MISMATCH");
       work.jdbc.update("UPDATE automation_input_job SET state='input_verified',result_json=?,result_hash=?,updated_at=? WHERE id=?",body,digest,Timestamp.from(now()),id);
       return view(row(owner,id));});
   }

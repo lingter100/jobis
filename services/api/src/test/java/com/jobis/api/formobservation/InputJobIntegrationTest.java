@@ -1,6 +1,7 @@
 package com.jobis.api.formobservation;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -27,8 +28,11 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
   }
   void start(Map<String,Object> job,Map<String,Object> grant) throws Exception { web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",grant.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("input_queued")); }
   ResultActions begin(Map<String,Object> job) throws Exception { return agent(device,"jobs/"+job.get("id")+"/begin",lease(job)); }
-  Map<String,Object> receiptInput(Map<String,Object> job,Map<String,Object> grant) {
-    var receipts=((List<Map<String,Object>>)grant.get("bindings")).stream().map(b->Map.of("fieldRef",b.get("fieldRef"),"materialRef",b.get("materialRef"),"sha256","c".repeat(64),"inputVerified",true,"persisted",false,"submissionAuthorized",false)).toList();
+  Map<String,Object> receiptInput(Map<String,Object> job,Map<String,Object> grant) throws Exception {
+    var preview=body(preview((Map<String,Object>)grant.get("selection"),1).andExpect(status().isOk()));
+    var hashes=new HashMap<String,Object>();
+    for(var item:(List<Map<String,Object>>)preview.get("materials"))hashes.put((String)item.get("materialRef"),"file".equals(item.get("kind"))?((Map<?,?>)item.get("file")).get("sha256"):item.get("sha256"));
+    var receipts=((List<Map<String,Object>>)grant.get("bindings")).stream().map(b->Map.of("fieldRef",b.get("fieldRef"),"materialRef",b.get("materialRef"),"sha256",hashes.get(b.get("materialRef")),"inputVerified",true,"persisted",false,"submissionAuthorized",false)).toList();
     return new HashMap<>(Map.of("leaseToken",job.get("leaseToken"),"receipts",receipts));
   }
   @Test void queueObservationApprovalInputAndReceiptKeepSeparateStates() throws Exception {
@@ -75,6 +79,32 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     var result=receiptInput(job,grant);var receipt=new HashMap<>(((List<Map<String,Object>>)result.get("receipts")).getFirst());receipt.put("persisted",true);result.put("receipts",List.of(receipt));agent(device,route,result).andExpect(status().isBadRequest());
     receipt.put("persisted",false);agent(device,route,result).andExpect(status().isUnprocessableContent());
     receipt.put("fieldRef","unapproved");agent(device,route,result).andExpect(status().isUnprocessableContent());
+  }
+  @Test void receiptCannotClaimSuccessWithDifferentMaterialHashes() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());String route="jobs/"+job.get("id")+"/result";
+    var result=receiptInput(job,grant);var originals=(List<Map<String,Object>>)result.get("receipts");
+    for(int i=0;i<originals.size();i++) {
+      var rows=new ArrayList<>(originals);var changed=new HashMap<>(rows.get(i));changed.put("sha256","f".repeat(64));rows.set(i,changed);result.put("receipts",rows);
+      agent(device,route,result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_RECEIPT_HASH_MISMATCH"));
+      assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_input_job WHERE id=?",String.class,job.get("id"))).isNull();
+    }
+    result.put("receipts",originals);agent(device,route,result).andExpect(status().isOk());
+  }
+  @Test void receiptRejectsMaterialEditedAfterLastInput() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());var result=receiptInput(job,grant);
+    jdbc.update("UPDATE cover_letter SET revision=revision+1 WHERE id=?",document);
+    agent(device,"jobs/"+job.get("id")+"/result",result).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_job WHERE id=?",String.class,job.get("id"))).isEqualTo("applying");
+  }
+  @Test void receiptRejectsChangedPostingButAcceptedReceiptRemainsHistorical() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());var result=receiptInput(job,grant);String route="jobs/"+job.get("id")+"/result";
+    var original=gateway.materialTarget("p","j");var changed=new HashMap<>(original);changed.put("applicationUrl","https://careers.example.com/changed");
+    when(gateway.materialTarget("p","j")).thenReturn(changed);
+    agent(device,route,result).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SOURCE_POSITION_CHANGED"));
+    when(gateway.materialTarget("p","j")).thenReturn(original);agent(device,route,result).andExpect(status().isOk());
+    jdbc.update("UPDATE cover_letter SET revision=revision+1 WHERE id=?",document);
+    when(gateway.materialTarget("p","j")).thenThrow(new IllegalStateException("accepted receipt must not need current posting"));
+    agent(device,route,result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("input_verified"));
   }
   @Test void completedReceiptRetryDoesNotAllowDifferentResultOrSecondBegin() throws Exception {
     var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());var result=receiptInput(job,grant);String route="jobs/"+job.get("id")+"/result";

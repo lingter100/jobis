@@ -183,6 +183,21 @@ public class InputApprovalService {
     require(String.valueOf(owner).equals(expectedOwner),409,"ACCOUNT_CHANGED");
     work.tx.executeWithoutResult(tx->{ownerLock(owner);approval(owner,id);work.jdbc.update("UPDATE automation_input_approval SET state='revoked',revoked_at=? WHERE id=? AND member_id=? AND state='active'",Timestamp.from(now()),id,owner);});
   }
+  /** 작업 결과 수신 트랜잭션 안에서 원본 버전과 필드별 기대 해시만 다시 읽는다. */
+  @SuppressWarnings("unchecked")
+  Map<String,String> receiptHashes(long owner,String id,Map<String,Object> target) {
+    ownerLock(owner);
+    var grant=approval(owner,id);var obs=observation(owner,grant.observation);
+    require("active".equals(grant.state) && now().isBefore(grant.expires),409,"INPUT_APPROVAL_INACTIVE");current(obs,target);
+    var preview=previews.resolve(owner,grant.input.selection(),target);validateBindings(obs,grant.input,preview);
+    var materials=selected(preview);var hashes=new LinkedHashMap<String,String>();
+    for(var binding:grant.input.bindings()) {
+      var material=materials.get(binding.materialRef());
+      var source="file".equals(material.get("kind"))?(Map<String,Object>)material.get("file"):material;
+      hashes.put(binding.fieldRef(),(String)source.get("sha256"));
+    }
+    return hashes;
+  }
   private Map<String,Object> resolveLocked(long owner,String device,String credential,String id,Resolve input,Map<String,Object> target) {
     // MySQL REPEATABLE READ에서 원본 조회 스냅샷이 회원 잠금보다 먼저 만들어지지 않게 한다.
     ownerLock(owner);
