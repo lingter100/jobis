@@ -1,0 +1,96 @@
+package com.jobis.api.applicationprofile;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.jobis.api.auth.web.AuthenticatedMember;
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.*;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:application-profile;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+    "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always",
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:application-profile-test-schema.sql"})
+@AutoConfigureMockMvc
+class ApplicationProfileIntegrationTest {
+  @Autowired MockMvc mvc;@Autowired JdbcTemplate jdbc;@Autowired ObjectMapper json;
+  @BeforeEach void setup() {
+    jdbc.update("DELETE FROM application_profile");jdbc.update("DELETE FROM app_member");
+    for(long id:new long[]{1,2})jdbc.update("INSERT INTO app_member(id,email,nickname,role,status,terms_agreed_at,privacy_agreed_at,created_at,updated_at) VALUES(?,?,?,'USER','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,id+"@example.test","합성"+id);
+  }
+  RequestPostProcessor owner(long id) {return authentication(new UsernamePasswordAuthenticationToken(new AuthenticatedMember(id,id+"@example.test","합성","USER"),null,List.of()));}
+  Map<String,Object> row(String kind,Map<String,String> values) {return Map.of("id",UUID.randomUUID().toString(),"kind",kind,"title","검증 이력","values",values);}
+  Map<String,Object> input(List<?> rows) {return new HashMap<>(Map.of("expectedOwnerId","1","revision",0,"rows",rows));}
+  ResultActions save(Map<String,Object> input,long member) throws Exception {return mvc.perform(put("/api/v1/application-profile").with(owner(member)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)));}
+  ResultActions read(long member) throws Exception {return mvc.perform(get("/api/v1/application-profile?expectedOwnerId="+member).with(owner(member)));}
+
+  @Test void preservesRepeatedRowsAndExactTextAcrossFreshReadAndReorder() throws Exception {
+    var first=row("EDUCATION",Map.of("school","  합성학교 😀  ","major","전공 A"));
+    var second=row("EDUCATION",Map.of("school","합성학교 2","major","전공 B"));
+    var work=row("EMPLOYMENT",Map.of("company","합성기업","duties","  줄1\r\n줄2\t  "));
+    var rows=List.of(first,second,work);var m=input(rows);
+    save(m,1).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+    var fetched=json.readTree(read(1).andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store")).andReturn().getResponse().getContentAsByteArray());
+    assertThat(fetched.get("rows")).isEqualTo(json.valueToTree(rows));
+    m.put("revision",1);m.put("rows",List.of(second,first,work));
+    save(m,1).andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].id").value(second.get("id"))).andExpect(jsonPath("$.revision").value(2));
+  }
+  @Test void ownerAndSessionChangesCannotReadOrWriteOtherProfile() throws Exception {
+    var m=input(List.of(row("PERSONAL",Map.of("fullName","합성 사용자"))));save(m,1).andExpect(status().isOk());
+    read(2).andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(0));
+    save(m,2).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_CHANGED"));
+    mvc.perform(get("/api/v1/application-profile?expectedOwnerId=2").with(owner(1))).andExpect(status().isConflict());
+    mvc.perform(get("/api/v1/application-profile?expectedOwnerId=1")).andExpect(status().isUnauthorized());
+    mvc.perform(put("/api/v1/application-profile").with(owner(1)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(m))).andExpect(status().isForbidden());
+  }
+  @Test void noChangePreservesVersionAndStaleSaveCannotResurrectRemovedRows() throws Exception {
+    var m=input(List.of(row("PERSONAL",Map.of("fullName","합성"))));save(m,1);m.put("revision",1);
+    save(m,1).andExpect(jsonPath("$.revision").value(1));
+    var empty=input(List.of());empty.put("revision",1);save(empty,1).andExpect(jsonPath("$.revision").value(2));
+    save(m,1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_REVISION_CONFLICT"));
+    assertThat(jdbc.queryForObject("SELECT rows_json FROM application_profile WHERE member_id=1",String.class)).isEqualTo("[]");
+  }
+  @Test void concurrentFirstWritesHaveOneWinner() throws Exception {
+    var a=input(List.of(row("PERSONAL",Map.of("fullName","창1"))));
+    var b=input(List.of(row("PERSONAL",Map.of("fullName","창2"))));
+    try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+      var start=new CountDownLatch(1);
+      var x=pool.submit(()->{start.await();return save(a,1).andReturn().getResponse().getStatus();});
+      var y=pool.submit(()->{start.await();return save(b,1).andReturn().getResponse().getStatus();});
+      start.countDown();assertThat(List.of(x.get(10,TimeUnit.SECONDS),y.get(10,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+    }
+  }
+  @Test void rejectsUnknownFieldsAndWrongKindsWithoutKeepingThem() throws Exception {
+    for(var m:List.of(input(List.of(row("PERSONAL",Map.of("password","never-store")))),input(List.of(row("EDUCATION",Map.of("company","wrong-kind")))),input(List.of(row("UNSUPPORTED",Map.of())))))save(m,1).andExpect(status().isBadRequest());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_profile",Integer.class)).isZero();
+  }
+  @Test void validatesDuplicatesSinglePersonalRowNullsAndLimits() throws Exception {
+    var r=row("EDUCATION",Map.of());save(input(List.of(r,r)),1).andExpect(status().isBadRequest());
+    save(input(List.of(row("PERSONAL",Map.of()),row("PERSONAL",Map.of()))),1).andExpect(status().isBadRequest());
+    save(input(Arrays.asList((Object)null)),1).andExpect(status().isBadRequest());
+    save(input(List.of(row("EDUCATION",Map.of("school","a".repeat(301))))),1).andExpect(status().isBadRequest());
+    var nullValue=new HashMap<String,String>();nullValue.put("fullName",null);
+    save(input(List.of(row("PERSONAL",nullValue))),1).andExpect(status().isBadRequest());
+  }
+  @Test void validatesDatesPeriodsAndLinksButAllowsIncompleteDraft() throws Exception {
+    for(var r:List.of(row("PERSONAL",Map.of("birthDate","2025-02-29")),row("EMPLOYMENT",Map.of("startMonth","2026-13")),
+        row("EMPLOYMENT",Map.of("startMonth","2026-02","endMonth","2025-01")),row("LINK",Map.of("url","javascript:alert(1)")),row("LINK",Map.of("url","relative/path")),row("LINK",Map.of("url","https://user:pass@example.test"))))
+      save(input(List.of(r)),1).andExpect(status().isBadRequest());
+    save(input(List.of(row("EDUCATION",Map.of("school","","endMonth","")))) ,1).andExpect(status().isOk());
+  }
+  @Test void schemaOnlyExposesSupportedKeysAndInactiveOwnerCannotSave() throws Exception {
+    mvc.perform(get("/api/v1/application-profile/schema").with(owner(1))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(9));
+    jdbc.update("UPDATE app_member SET status='WITHDRAWN' WHERE id=1");
+    save(input(List.of()),1).andExpect(status().isUnauthorized());read(1).andExpect(status().isUnauthorized());
+  }
+}
