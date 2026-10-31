@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestControllerAdvice(assignableTypes={InputApprovalController.class,InputAgentController.class,InputJobController.class,InputJobAgentController.class})
 public class InputApprovalErrors {
+  @ExceptionHandler(com.jobis.api.applicationprofile.ApplicationProfileService.Failure.class) ResponseEntity<?> profile(com.jobis.api.applicationprofile.ApplicationProfileService.Failure e) {return error(e.status,e.code);}
   @ExceptionHandler(FormWorkspaceService.Failure.class) ResponseEntity<?> failure(FormWorkspaceService.Failure e) { return error(e.status,e.code); }
   @ExceptionHandler(CoverLetterService.Failure.class) ResponseEntity<?> answer(CoverLetterService.Failure e) { return error(e.status(),e.code()); }
   @ExceptionHandler(MaterialException.class) ResponseEntity<?> file(MaterialException e) { return error(e.getStatus().value(),e.getCode()); }

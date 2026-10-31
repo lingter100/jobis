@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:input-job;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql"})
 class InputJobIntegrationTest extends InputApprovalIntegrationTest {
   Map<String,Object> createInput() { return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","deviceId",device.get("deviceId"),"postingId","p","positionId","j")); }
   ResultActions web(String suffix,Object input) throws Exception { return mvc.perform(post("/api/v1/automation-input/jobs"+suffix).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))); }

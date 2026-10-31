@@ -17,7 +17,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:input-approval;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:input-approval-test-schema.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql"})
 class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
   @Autowired PcQuestionService pc;
   Map<String,Object> device;
@@ -122,6 +122,24 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
       approve(grantInput(mismatch),1).andExpect(status().isUnprocessableContent())
           .andExpect(jsonPath("$.code").value("FILE_PURPOSE_MISMATCH"));
     }
+  }
+  @Test void selectedProfileFieldUsesExactOwnVersionAndBecomesInvalidAfterEdit() throws Exception {
+    String rowId=UUID.randomUUID().toString();
+    var row=Map.of("id",rowId,"kind","EMPLOYMENT","title","경력 1","values",Map.of("company","  합성회사 😀  ","duties","선택 안 한 업무 원문"));
+    var profile=new HashMap<String,Object>(Map.of("expectedOwnerId","1","revision",0,"rows",List.of(row)));
+    mvc.perform(put("/api/v1/application-profile").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(profile))).andExpect(status().isOk());
+    var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());
+    selection.put("profile",List.of(Map.of("rowId",rowId,"fieldKey","company","revision",1)));
+    var preview=body(preview(selection,1).andExpect(status().isOk()).andExpect(jsonPath("$.materials.length()").value(1)).andExpect(jsonPath("$.materials[0].text").value("  합성회사 😀  ")));
+    assertThat(json.writeValueAsString(preview)).doesNotContain("선택 안 한 업무 원문");
+    var obs=observe();var grant=grantInput(obs);grant.put("selection",selection);grant.put("previewHash",preview.get("previewHash"));
+    grant.put("bindings",List.of(Map.of("fieldRef","question_1","materialRef","profile:"+rowId+":company")));
+    approve(grant,1).andExpect(status().isOk());
+    agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"question_1")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.material.kind").value("profile")).andExpect(jsonPath("$.material.text").value("  합성회사 😀  "));
+    profile.put("revision",1);profile.put("rows",List.of());
+    mvc.perform(put("/api/v1/application-profile").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(profile))).andExpect(status().isOk());
+    agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"question_1")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
   }
   @Test void lengthUnitsCountOriginalWithoutTrimmingOrShortening() throws Exception {
     String text="  한글\r\n원문 😀  ";

@@ -136,7 +136,7 @@ public class InputApprovalService {
   @SuppressWarnings("unchecked")
   private void validateField(Field field,Map<String,Object> material) {
     if(field.kind()==Kind.TEXT) {
-      require("answer".equals(material.get("kind")),422,"INPUT_MATERIAL_KIND_MISMATCH");
+      require("answer".equals(material.get("kind")) || "profile".equals(material.get("kind")),422,"INPUT_MATERIAL_KIND_MISMATCH");
       String text=(String)material.get("text");
       if(field.maxLength()!=null) {
         long count=switch(field.lengthUnit()) { case UTF16 -> text.length();case CODE_POINT -> text.codePointCount(0,text.length());case UTF8_BYTE -> text.getBytes(StandardCharsets.UTF_8).length; };

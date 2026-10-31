@@ -26,6 +26,7 @@ public class MaterialPreviewController {
   }
   @ExceptionHandler(CoverLetterService.Failure.class) ResponseEntity<?> answerFailure(CoverLetterService.Failure e) { return error(e.status(),e.code(),e.getMessage()); }
   @ExceptionHandler(MaterialException.class) ResponseEntity<?> fileFailure(MaterialException e) { return error(e.getStatus().value(),e.getCode(),e.getMessage()); }
+  @ExceptionHandler(com.jobis.api.applicationprofile.ApplicationProfileService.Failure.class) ResponseEntity<?> profileFailure(com.jobis.api.applicationprofile.ApplicationProfileService.Failure e) {return error(e.status,e.code,e.getMessage());}
   @ExceptionHandler(DataAccessException.class) ResponseEntity<?> unavailable() { return error(503,"MATERIAL_SOURCE_UNAVAILABLE","자료 저장소에 연결하지 못했습니다. 다시 확인해 주세요."); }
   private ResponseEntity<?> error(int status,String code,String message) {
     return ResponseEntity.status(status).header("Cache-Control","private, no-store").body(ApiError.of(code,message));

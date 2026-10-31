@@ -21,14 +21,14 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:material-preview;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql"})
 @AutoConfigureMockMvc
 class MaterialPreviewIntegrationTest {
   @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired ObjectMapper json;
   @MockitoBean FormWorkspaceGateway gateway;
   String document,answer,material,file;
   @BeforeEach void setup() {
-    for(String table:List.of("career_material_file","career_material","attachment_file","cover_letter","app_member")) jdbc.update("DELETE FROM "+table);
+    for(String table:List.of("career_material_file","career_material","attachment_file","cover_letter","application_profile","app_member")) jdbc.update("DELETE FROM "+table);
     for(long id:new long[]{1,2}) jdbc.update("INSERT INTO app_member(id,email,nickname,role,status,terms_agreed_at,privacy_agreed_at,created_at,updated_at) VALUES(?,?,?,'USER','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,id+"@example.test","검증"+id);
     document=UUID.randomUUID().toString();answer=UUID.randomUUID().toString();material=UUID.randomUUID().toString();file=UUID.randomUUID().toString();
     var items=List.of(Map.of("id",answer,"question","질문","answer","  한글\r\n원문 😀  ","maxLength",0));
