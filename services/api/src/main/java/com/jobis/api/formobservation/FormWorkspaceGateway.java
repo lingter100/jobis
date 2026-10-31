@@ -47,12 +47,25 @@ public class FormWorkspaceGateway {
   }
   @SuppressWarnings("unchecked")
   public Map<String,Object> target(String posting,String position) {
+    var result=materialTarget(posting,position);
+    allowedUrl((String)result.get("applicationUrl"));
+    return result;
+  }
+  /** 자료 검토용 공개 대상 조회. 이 결과만으로 사이트 실행을 허용하지 않는다. */
+  @SuppressWarnings("unchecked")
+  public Map<String,Object> materialTarget(String posting,String position) {
     var p=call(ai,"/api/v1/job-postings/"+URLEncoder.encode(posting,StandardCharsets.UTF_8),null,null,8_000_000);
     var positions=(List<Map<String,Object>>)p.get("positions");
     var pos=positions.stream().filter(v->position.equals(v.get("id"))).findFirst()
         .orElseThrow(()->new FormWorkspaceService.Failure(422,"POSITION_NOT_IN_POSTING"));
     String url=(String)pos.get("applyUrl");if(url==null||url.isBlank())url=(String)p.get("applyUrl");
-    allowedUrl(url);
+    try {
+      var u=URI.create(url);String host=u.getHost()==null?null:u.getHost().toLowerCase(java.util.Locale.ROOT);
+      if(!"https".equalsIgnoreCase(u.getScheme()) || host==null || u.getUserInfo()!=null || u.getFragment()!=null
+          || (u.getPort()!=-1 && u.getPort()!=443) || !host.contains(".") || !host.matches("[A-Za-z0-9.-]+")
+          || host.matches("[0-9.]+") || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal"))
+        throw new IllegalArgumentException();
+    } catch(Exception e){throw new FormWorkspaceService.Failure(422,"APPLICATION_URL_INVALID");}
     return Map.of("sourcePosting",posting,"sourcePosition",position,"applicationUrl",url,
         "title",p.get("title"),"positionName",pos.get("name"));
   }
