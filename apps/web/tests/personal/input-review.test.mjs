@@ -86,6 +86,31 @@ test("문항 이름 또는 파일 용도가 일치하는 유일한 자료만 제
   );
   assert.equal(answer.text, " 원문 😀 ");
 });
+test("선택형 칸은 원문과 유일한 활성 선택지가 맞는 이력만 승인 후보로 허용한다", () => {
+  const status = {
+    ...field,
+    kind: "SELECT",
+    options: [{ ref: "o0", label: "졸업", disabled: false }],
+  };
+  const profile = {
+    materialRef: "profile:1:graduationStatus",
+    kind: "profile",
+    label: "학교 · 졸업 상태",
+    text: "졸업",
+  };
+  assert.equal(bindingProblem(status, profile), null);
+  assert.ok(bindingProblem(status, answer));
+  assert.ok(bindingProblem(status, { ...profile, text: " 졸업 " }));
+  assert.ok(
+    bindingProblem(
+      { ...status, options: [...status.options, { ...status.options[0], ref: "o1" }] },
+      profile,
+    ),
+  );
+  assert.ok(
+    bindingProblem({ ...status, options: [{ ...status.options[0], disabled: true }] }, profile),
+  );
+});
 test("UTF16·코드포인트·UTF8 byte 제한을 구분하고 원문을 줄이지 않는다", () => {
   const item = { ...answer, text: "😀가" };
   assert.ok(bindingProblem({ ...field, maxLength: 2 }, item));

@@ -32,7 +32,7 @@ export type SelectedMaterial =
     };
 export type InputField = {
   ref: string;
-  kind: "TEXT" | "FILE";
+  kind: "TEXT" | "FILE" | "SELECT";
   label: string;
   required: boolean;
   maxLength: number | null;
@@ -40,6 +40,7 @@ export type InputField = {
   filePurpose: MaterialCategory | null;
   accept: string[];
   maxBytes: number | null;
+  options?: { ref: string; label: string; disabled: boolean }[];
 };
 export type InputObservation = {
   id: string;
@@ -47,7 +48,7 @@ export type InputObservation = {
   deviceId: string;
   observationHash: string;
   expiresAt: string;
-  coverage: "visible_text_and_file_fields";
+  coverage: "visible_text_and_file_fields" | "visible_supported_fields.v2";
   observation: { postingId: string; positionId: string; pageUrl: string; fields: InputField[] };
 };
 export type InputApproval = {
@@ -64,7 +65,14 @@ export type InputApproval = {
 };
 
 export function bindingProblem(field: InputField, material: SelectedMaterial) {
-  if (field.kind === "TEXT") {
+  if (field.kind === "SELECT") {
+    if (material.kind !== "profile") return "이 선택칸에는 저장된 이력 항목을 연결해 주세요.";
+    if (
+      !material.text.trim() ||
+      field.options?.filter((o) => !o.disabled && o.label === material.text).length !== 1
+    )
+      return "저장된 원문과 일치하는 선택지가 하나여야 합니다. 임의로 다른 값을 고르지 않습니다.";
+  } else if (field.kind === "TEXT") {
     if (material.kind === "file") return "이 칸에는 답변이나 이력 항목을 선택해 주세요.";
     if (!material.text.trim()) return "답변이 비어 있습니다.";
     const count =
@@ -124,7 +132,7 @@ export function canReviewObservation(
     row.ownerId === selection.expectedOwnerId &&
     row.observation.postingId === selection.postingId &&
     row.observation.positionId === selection.positionId &&
-    row.coverage === "visible_text_and_file_fields" &&
+    ["visible_text_and_file_fields", "visible_supported_fields.v2"].includes(row.coverage) &&
     Date.parse(row.expiresAt) > now
   );
 }

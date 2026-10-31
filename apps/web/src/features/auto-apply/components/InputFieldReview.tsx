@@ -281,6 +281,15 @@ export function InputFieldReview({
                       {field.lengthUnit === "UTF16" ? " (해당 입력칸의 계산 기준)" : ""}
                     </p>
                   )}
+                  {field.kind === "SELECT" && (
+                    <p className="mt-1 text-xs text-[#666]">
+                      선택지:{" "}
+                      {field.options
+                        ?.filter((o) => !o.disabled)
+                        .map((o) => o.label)
+                        .join(" · ")}
+                    </p>
+                  )}
                   <select
                     aria-label={`연결할 자료 ${index + 1}`}
                     value={bindings[field.ref] ?? ""}
@@ -294,7 +303,11 @@ export function InputFieldReview({
                     <option value="">이번에는 입력하지 않음</option>
                     {materials
                       .filter((item) =>
-                        field.kind === "TEXT" ? item.kind !== "file" : item.kind === "file",
+                        field.kind === "TEXT"
+                          ? item.kind !== "file"
+                          : field.kind === "SELECT"
+                            ? item.kind === "profile"
+                            : item.kind === "file",
                       )
                       .map((item) => (
                         <option key={item.materialRef} value={item.materialRef}>
