@@ -106,3 +106,4 @@
 | [0089](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
 | [0090](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 제안 |
 | [0091](0091-application-profile-references.md) | 지원 이력의 버전과 항목별 원문 참조 | 제안 |
+| [0092](0092-approved-select-options.md) | 지원 선택지는 표시 원문으로 일치 확인 | 제안 |
