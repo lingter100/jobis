@@ -101,6 +101,29 @@ const photo = {
 function radioForm(options = "") {
   return `<fieldset><legend>졸업 상태</legend><label>재학<input type="radio" name="status" value="same"></label><label>졸업<input type="radio" name="status" value="same" ${options}></label></fieldset>`;
 }
+
+test("날짜의 contenteditable spinbutton은 자소서 편집기로 분류하지 않는다", async () => {
+  await fixture('<label>지원 동기<textarea></textarea></label>' +
+    '<div contenteditable="true" role="spinbutton" aria-label="년" aria-valuemin="1900" aria-valuemax="2100"></div>' +
+    '<div contenteditable="true" role="textbox" aria-label="기존 답변"></div>', async (page, snapshot) => {
+    assert.deepEqual(snapshot.input.fields.map(f => f.label), ["지원 동기", "기존 답변"]);
+    assert.ok(snapshot.unreadReasons.includes("CUSTOM_WIDGET_REQUIRES_REVIEW"));
+    assert.equal(await page.locator('[role=spinbutton]').innerText(), "");
+  });
+});
+
+test("승인 후 편집기가 숫자 위젯으로 바뀌면 자료를 가져오기 전에 중단한다", async () => {
+  await fixture('<div contenteditable="true" role="textbox" aria-label="지원 동기"></div>', async (page, snapshot) => {
+    const field = snapshot.input.fields[0];
+    await page.locator('[contenteditable]').evaluate(e => e.setAttribute('role', 'spinbutton'));
+    const auth = authority(snapshot, field, answer("승인된 원문"));
+    let resolved = 0;
+    auth.client.resolve = async () => { resolved++; throw new Error("should not resolve"); };
+    await assert.rejects(applyApprovedField({...auth, page}), /PC_INPUT_FIELD_CHANGED/);
+    assert.equal(resolved, 0);
+    assert.equal(await page.locator('[contenteditable]').innerText(), "");
+  });
+});
 function radioAuthority(snapshot, field, text = "졸업") {
   const params = authority(snapshot, field, {
     ...answer(text),

@@ -66,6 +66,7 @@ function metadata(element) {
   return {
     tag: element.tagName.toLowerCase(),
     type: (element.type || "").toLowerCase(),
+    role: (element.getAttribute("role") || "").trim().toLowerCase(),
     label,
     group,
     required:
@@ -224,6 +225,11 @@ export async function captureInputPage(page, context) {
           }
           if (blockedLabel.test(meta.label + " " + meta.group)) {
             unread.add("SENSITIVE_CONTROL");
+            continue;
+          }
+          // contenteditable은 숫자·날짜·선택 위젯에도 쓰인다. 원문 편집 권한으로 다루지 않는다.
+          if (meta.editable && !["", "textbox"].includes(meta.role)) {
+            unread.add("CUSTOM_WIDGET_REQUIRES_REVIEW");
             continue;
           }
           const isFile = meta.type === "file";
