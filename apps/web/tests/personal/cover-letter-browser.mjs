@@ -44,6 +44,8 @@ if (process.env.JOBIS_TEST_CSRF_DIAGNOSTICS === "1") {
 }
 const checks = [];
 const conditional = process.env.JOBIS_TEST_CONDITIONAL === "1";
+const nextStep = process.env.JOBIS_TEST_NEXT_STEP === "1";
+assert.ok(!(conditional && nextStep), "조건부·단계 이동은 독립 시험으로 실행합니다.");
 const authWait = process.env.JOBIS_TEST_AUTH_WAIT === "1";
 const password = "Test-" + randomUUID() + "!";
 let signupComplete = false;
@@ -344,11 +346,15 @@ try {
       route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
+          (nextStep ? '<section id="step1">' : "") +
           '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><fieldset><legend>학력 2</legend><label>전공<input type="text" id="major"></label><label>졸업 상태<select id="graduation"' +
           (conditional ? " onchange=\"document.querySelector('#extra').hidden=false\"" : "") +
           '><option value="">선택</option><option value="CODE-1">재학</option><option value="CODE-2">졸업</option></select></label><fieldset><legend>학위</legend><label>학사<input type="radio" name="degree" value="B"></label><label>석사<input type="radio" name="degree" value="M"></label></fieldset></fieldset>' +
           (conditional
             ? '<label id="extra" hidden>추가 문항<textarea maxlength="1000"></textarea></label>'
+            : "") +
+          (nextStep
+            ? '<button type="button" onclick="window.nextClicks=(window.nextClicks||0)+1;document.querySelector(\'#step1\').hidden=true;document.querySelector(\'#step2\').hidden=false">다음</button></section><section id="step2" hidden><label>다음 단계 문항<textarea required maxlength="1000"></textarea></label><button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">최종 제출</button></section>'
             : ""),
       }),
     );
@@ -458,6 +464,12 @@ try {
       .getByRole("combobox", { name: "연결할 자료 5", exact: true })
       .selectOption(degreeMaterialRef);
     await page.getByRole("checkbox", { name: /선택한 5개 칸의 문항/ }).check();
+    if (nextStep) {
+      const navigation = page.getByRole("checkbox", { name: /입력 확인 후 ‘다음’/ });
+      assert.equal(await navigation.isChecked(), false);
+      await navigation.check();
+      await page.getByRole("checkbox", { name: /선택한 5개 칸의 문항/ }).check();
+    }
     await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).click();
     const approved = await approvalResponse;
     assert.equal(approved.status(), 200, await approved.text());
@@ -499,9 +511,9 @@ try {
     assert.equal(started.status(), 200, await started.text());
     let activeApprovalId = approvalId,
       activeResolution = resolution;
-    if (conditional) {
+    if (conditional || nextStep) {
       const next = await nextObservedPromise.promise;
-      assert.equal(next.observation.fields.length, 2);
+      assert.equal(next.observation.fields.length, nextStep ? 1 : 2);
       await page
         .getByRole("combobox", { name: "연결할 자료 5", exact: true })
         .waitFor({ state: "detached" });
@@ -515,13 +527,16 @@ try {
         () => inputClient.resolve(device, approvalId, resolution),
         /INPUT_APPROVAL_INACTIVE/,
       );
+      if (conditional)
+        await page
+          .getByRole("combobox", { name: "연결할 자료 1", exact: true })
+          .selectOption(degreeMaterialRef);
       await page
-        .getByRole("combobox", { name: "연결할 자료 1", exact: true })
-        .selectOption(degreeMaterialRef);
-      await page
-        .getByRole("combobox", { name: "연결할 자료 2", exact: true })
+        .getByRole("combobox", { name: `연결할 자료 ${nextStep ? 1 : 2}`, exact: true })
         .selectOption(`answer:${latest.id}:${latest.items[0].id}`);
-      await page.getByRole("checkbox", { name: /선택한 2개 칸의 문항/ }).check();
+      await page
+        .getByRole("checkbox", { name: new RegExp(`선택한 ${nextStep ? 1 : 2}개 칸의 문항`) })
+        .check();
       const response = page.waitForResponse(
         (r) =>
           r.url() === api + "/api/v1/automation-input/approvals" && r.request().method() === "POST",
@@ -541,7 +556,9 @@ try {
           r.url().endsWith(`/automation-input/jobs/${job.id}/start`) &&
           r.request().method() === "POST",
       );
-      await page.getByRole("button", { name: "승인한 2개 칸 입력 확인", exact: true }).click();
+      await page
+        .getByRole("button", { name: `승인한 ${nextStep ? 1 : 2}개 칸 입력 확인`, exact: true })
+        .click();
       const continued = await nextStart;
       assert.equal(continued.status(), 200, await continued.text());
     }
@@ -554,6 +571,13 @@ try {
       assert.equal(executed.rounds.length, 2);
       assert.equal(await formPage.locator("#extra textarea").inputValue(), answer);
       checks.push("actual_conditional_new_approval_preserves_prior_inputs");
+    }
+    if (nextStep) {
+      assert.equal(executed.rounds.length, 2);
+      assert.equal(await formPage.locator("#step2 textarea").inputValue(), answer);
+      assert.equal(await formPage.evaluate(() => window.nextClicks), 1);
+      assert.equal(await formPage.evaluate(() => window.submitClicks || 0), 0);
+      checks.push("actual_next_step_new_approval_without_submission");
     }
     assert.equal(await formPage.locator("#major").inputValue(), major);
     assert.equal(await formPage.locator("#graduation").inputValue(), "CODE-2");
@@ -599,9 +623,12 @@ try {
     await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
     await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
     await page
-      .getByText(`확인한 입력칸 ${conditional ? 2 : 5}개 · 임시저장 미확인`, { exact: true })
+      .getByText(`확인한 입력칸 ${nextStep ? 1 : conditional ? 2 : 5}개 · 임시저장 미확인`, {
+        exact: true,
+      })
       .waitFor();
     if (conditional) await page.getByText(/이전 입력 4개는 당시 확인 기록/).waitFor();
+    if (nextStep) await page.getByText(/이전 입력 5개는 당시 확인 기록/).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
     const revokeResponse = page.waitForResponse(
       (response) =>

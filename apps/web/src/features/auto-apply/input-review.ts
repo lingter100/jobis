@@ -49,7 +49,13 @@ export type InputObservation = {
   observationHash: string;
   expiresAt: string;
   coverage: "visible_text_and_file_fields" | "visible_supported_fields.v2";
-  observation: { postingId: string; positionId: string; pageUrl: string; fields: InputField[] };
+  observation: {
+    postingId: string;
+    positionId: string;
+    pageUrl: string;
+    fields: InputField[];
+    controls?: { ref: string; action: "NEXT"; label: string }[];
+  };
 };
 export type InputApproval = {
   id: string;
@@ -61,6 +67,7 @@ export type InputApproval = {
     observationId: string;
     selection: MaterialSelection;
     bindings: { fieldRef: string; materialRef: string }[];
+    navigationRef?: string | null;
   };
 };
 

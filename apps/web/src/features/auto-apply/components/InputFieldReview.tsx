@@ -22,6 +22,7 @@ type ApprovalRequest = {
   previewHash: string;
   selection: MaterialSelection;
   bindings: { fieldRef: string; materialRef: string }[];
+  navigationRef: string | null;
 };
 const control = "w-full rounded border border-[#ddd] bg-white px-3 py-2 text-sm";
 
@@ -40,6 +41,7 @@ export function InputFieldReview({
   const [selectedId, setSelectedId] = useState("");
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
+  const [allowNext, setAllowNext] = useState(false);
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
   const [requestDeadline, setRequestDeadline] = useState(0);
   const [approved, setApproved] = useState<InputApproval | null>(null);
@@ -90,6 +92,7 @@ export function InputFieldReview({
             setRequest(null);
             setApproved(null);
             setConfirmed(false);
+            setAllowNext(false);
             setNotice("");
             setError("");
           }
@@ -104,6 +107,8 @@ export function InputFieldReview({
   const eligible = rows.filter((row) => canReviewObservation(row, selection, now));
   const selected = eligible.find((row) => row.id === selectedId);
   const fields = selected?.observation.fields ?? [];
+  const controls = selected?.observation.controls ?? [];
+  const nextControl = controls.length === 1 && controls[0].action === "NEXT" ? controls[0] : null;
   const chosen = fields.flatMap((field) => {
     const material = materials.find((item) => item.materialRef === bindings[field.ref]);
     return material ? [{ field, material, problem: bindingProblem(field, material) }] : [];
@@ -134,6 +139,7 @@ export function InputFieldReview({
           fieldRef: field.ref,
           materialRef: material.materialRef,
         })),
+        navigationRef: allowNext && nextControl ? nextControl.ref : null,
       };
       setRequest(input);
       setRequestDeadline(Date.parse(selected.expiresAt));
@@ -269,6 +275,7 @@ export function InputFieldReview({
             reviewedObservation.current = event.target.value;
             setBindings(row ? suggestBindings(row.observation.fields, materials) : {});
             setConfirmed(false);
+            setAllowNext(false);
             setNotice("");
           }}
         >
@@ -369,6 +376,23 @@ export function InputFieldReview({
               );
             })}
           </ol>
+          {nextControl && (
+            <label className="mt-4 flex gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={allowNext}
+                disabled={busy || locked}
+                onChange={(event) => {
+                  setAllowNext(event.target.checked);
+                  setConfirmed(false);
+                }}
+              />
+              <span>
+                입력 확인 후 ‘{nextControl.label}’로 이동해 다음 문항도 확인합니다. 다음 화면의 자료
+                연결은 다시 확인하며, 저장·제출은 포함하지 않습니다.
+              </span>
+            </label>
+          )}
           <label className="mt-4 flex gap-2 text-sm">
             <input
               type="checkbox"

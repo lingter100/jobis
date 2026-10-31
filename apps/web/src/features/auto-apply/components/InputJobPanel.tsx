@@ -173,7 +173,7 @@ export function InputJobPanel({
       <h3 className="font-semibold">PC에서 현재 지원 양식 확인</h3>
       <p className="mt-1 text-sm text-[#666]">
         현재 페이지의 답변·파일 입력칸을 가져옵니다. 로그인이 필요하면 PC 앱이 여는 창에서 직접
-        로그인해 주세요. 여러 단계의 이동은 아직 지원하지 않습니다.
+        로그인해 주세요. 확인한 ‘다음’ 버튼의 이동까지 승인하면 다음 화면의 문항도 이어서 확인합니다.
       </p>
       <label className="mt-3 block text-sm">
         작업할 PC
@@ -222,7 +222,7 @@ export function InputJobPanel({
               <p role="status">{labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
               {!!job.rounds?.some((round) => round.state === "reobserved") && (
                 <p className="mt-1">
-                  조건에 따라 추가 문항을 확인한 기록이 있습니다. 이전 입력{" "}
+                  조건 변경이나 다음 단계에서 추가 문항을 확인한 기록이 있습니다. 이전 입력{" "}
                   {job.rounds
                     .filter((round) => round.state === "reobserved")
                     .reduce((sum, round) => sum + (round.result?.receipts.length ?? 0), 0)}
