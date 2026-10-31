@@ -104,7 +104,9 @@
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |
 | [0088](0088-integrated-desktop-automation.md) | 웹 포함 앱의 자동지원 연결과 출시 검증 기준 | 승인 (출시 미완료) |
 | [0089](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
-| [0090](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 제안 |
+| [0090](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 부분 대체 제안 (0094) |
 | [0091](0091-application-profile-references.md) | 지원 이력의 버전과 항목별 원문 참조 | 제안 |
 | [0092](0092-approved-select-options.md) | 지원 선택지는 표시 원문으로 일치 확인 | 제안 |
 | [0093](0093-approved-radio-group.md) | 라디오 항목을 실제 HTML 그룹 단위로 승인 | 제안 |
+| [0094](0094-conditional-input-rounds.md) | 조건부 문항은 같은 PC 세션에서 새 승인으로 연결 | 제안 |
+| [0095](0095-db-session-csrf-lifecycle.md) | DB 로그인 세션의 CSRF 갱신 시점 분리 | 제안 |
