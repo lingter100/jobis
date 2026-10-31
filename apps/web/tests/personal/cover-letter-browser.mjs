@@ -227,38 +227,37 @@ try {
     const photoField = snapshot.input.fields.find((field) => field.kind === "FILE").ref;
     const observed = await inputClient.observe(device, snapshot.input);
     const uploaded = await upload.json();
-    const approvalId = randomUUID();
-    const grantCsrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
-    const approved = await context.request.post(api + "/api/v1/automation-input/approvals", {
-      headers: { [grantCsrf.headerName]: grantCsrf.token },
-      data: {
-        id: approvalId,
-        expectedOwnerId: String(member.id),
-        observationId: observed.id,
-        observationHash: observed.observationHash,
-        previewHash: preview.previewHash,
-        selection: {
-          expectedOwnerId: String(member.id),
-          postingId: fixture.id,
-          positionId: fixture.positions[0].id,
-          answers: [
-            { documentId: latest.id, itemId: latest.items[0].id, revision: latest.revision },
-          ],
-          files: [
-            {
-              materialId: uploaded.id,
-              fileId: uploaded.currentFile.id,
-              revision: uploaded.revision,
-            },
-          ],
-        },
-        bindings: [
-          { fieldRef: answerField, materialRef: `answer:${latest.id}:${latest.items[0].id}` },
-          { fieldRef: photoField, materialRef: `file:${uploaded.id}` },
-        ],
-      },
-    });
+    await page.getByRole("button", { name: "지원 양식 다시 확인", exact: true }).click();
+    await page
+      .getByRole("combobox", { name: "확인한 지원 페이지", exact: true })
+      .selectOption(observed.id);
+    assert.equal(
+      await page.getByRole("combobox", { name: "연결할 자료 1", exact: true }).inputValue(),
+      `answer:${latest.id}:${latest.items[0].id}`,
+    );
+    assert.equal(
+      await page.getByRole("combobox", { name: "연결할 자료 2", exact: true }).inputValue(),
+      `file:${uploaded.id}`,
+    );
+    const approvalResponse = page.waitForResponse(
+      (response) =>
+        response.url() === api + "/api/v1/automation-input/approvals" &&
+        response.request().method() === "POST",
+    );
+    await page.getByRole("checkbox", { name: /선택한 2개 칸의 문항/ }).check();
+    await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).click();
+    const approved = await approvalResponse;
     assert.equal(approved.status(), 200, await approved.text());
+    const approvalId = (await approved.json()).id;
+    await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
+    checks.push("actual_web_field_review_and_approval");
+    if (process.env.JOBIS_TEST_SCREENSHOT) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: process.env.JOBIS_TEST_SCREENSHOT.replace(".png", "-fields.png"),
+        fullPage: true,
+      });
+    }
     const resolution = {
       observationHash: observed.observationHash,
       pageRevision,
@@ -308,13 +307,19 @@ try {
     await snapshot.close();
     await formPage.close();
     checks.push("actual_dom_observation_approval_fill_and_upload");
-    const revokeCsrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
-    const revoked = await context.request.delete(
-      api + `/api/v1/automation-input/approvals/${approvalId}?expectedOwnerId=${member.id}`,
-      {
-        headers: { [revokeCsrf.headerName]: revokeCsrf.token },
-      },
+    await page.reload();
+    await page.getByRole("combobox", { name: "저장된 자기소개서", exact: true }).selectOption(id);
+    await page.getByRole("checkbox", { name: /합성 사진/ }).check();
+    await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
+    await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
+    checks.push("actual_web_approval_recovered_after_reload");
+    const revokeResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes(`/automation-input/approvals/${approvalId}`) &&
+        response.request().method() === "DELETE",
     );
+    await page.getByRole("button", { name: "승인 철회", exact: true }).click();
+    const revoked = await revokeResponse;
     assert.equal(revoked.status(), 200);
     await assert.rejects(
       () => inputClient.resolve(device, approvalId, resolution),
