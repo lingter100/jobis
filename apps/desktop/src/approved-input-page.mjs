@@ -8,6 +8,9 @@ const purposePatterns = {
   GRADUATION: /졸업|학위\s*취득|\bdiploma\b/i,
   CERTIFICATE: /자격증|자격\s*(?:취득|증빙)|\bcertification\b/i,
   PORTFOLIO: /포트폴리오|작품집|\bportfolio\b/i,
+  RESUME: /이력서|\bresume\b|\bcv\b/i,
+  CAREER_STATEMENT: /경력\s*기술서|\bcareer\s+statement\b/i,
+  EDUCATION: /교육\s*(?:이수|수료|증명)|수료증|\btraining\s+certificate\b/i,
   AWARD: /수상|상장|입상|\baward\b/i,
   MILITARY: /병적\s*증명|병역\s*증명|군\s*경력\s*증명/i,
 };

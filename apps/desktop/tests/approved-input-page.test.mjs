@@ -98,6 +98,51 @@ const photo = {
   },
 };
 
+test("이력서·경력기술서·교육증명서의 용도를 구분하고 혼합 라벨은 보류한다", async () => {
+  await fixture(
+    '<label>이력서<input type="file"></label><label>경력 기술서<input type="file"></label>' +
+      '<label>교육 수료증<input type="file"></label><label>이력서 또는 경력기술서<input type="file"></label>',
+    async (page, snapshot) => {
+      assert.deepEqual(
+        snapshot.input.fields.map((f) => f.filePurpose),
+        ["RESUME", "CAREER_STATEMENT", "EDUCATION", null],
+      );
+      await assert.rejects(
+        () =>
+          applyApprovedField({
+            ...authority(snapshot, snapshot.input.fields[1], {
+              ...photo,
+              purpose: "RESUME",
+            }),
+            page,
+          }),
+        /PC_FILE_PURPOSE_MISMATCH/,
+      );
+      await applyApprovedField({
+        ...authority(snapshot, snapshot.input.fields[0], {
+          ...photo,
+          purpose: "RESUME",
+        }),
+        page,
+      });
+      assert.equal(
+        await page
+          .locator("input")
+          .nth(0)
+          .evaluate((e) => e.files.length),
+        1,
+      );
+      assert.equal(
+        await page
+          .locator("input")
+          .nth(1)
+          .evaluate((e) => e.files.length),
+        0,
+      );
+    },
+  );
+});
+
 test("실제 입력칸에서 공백·emoji 원문과 사진 바이트를 검증하되 저장 성공으로 표시하지 않는다", async () => {
   await fixture(
     '<label>지원 동기<textarea maxlength="500"></textarea></label><label>증명사진<input type="file" accept="image/png"></label>',
