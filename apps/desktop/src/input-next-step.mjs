@@ -41,8 +41,9 @@ export async function advanceInputPage({
 }) {
   require(!snapshot.busy &&
     !snapshot.blocked, "PC_INPUT_SESSION_BUSY_OR_BLOCKED");
-  require(snapshot.input.controls.length === 1 &&
-    snapshot.input.controls[0].ref ===
+  const nextControls=snapshot.input.controls.filter(c=>c.action==="NEXT");
+  require(nextControls.length === 1 &&
+    nextControls[0].ref ===
       navigationRef, "PC_INPUT_NAVIGATION_REQUIRES_REVIEW");
   const target = snapshot.controlTargets.get(navigationRef);
   require(target, "PC_INPUT_CONTROL_UNKNOWN");

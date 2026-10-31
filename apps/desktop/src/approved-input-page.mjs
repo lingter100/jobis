@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AgentError } from "./agent-client.mjs";
 import { inputAuthenticationRequired } from "./input-authentication.mjs";
 import { describeNextControl, isNextControl } from "./input-next-step.mjs";
+import { repeatRowScope } from "./input-repeat-row.mjs";
 import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./native-radio.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -146,10 +147,11 @@ export async function captureInputPage(page, context) {
       require(buttons.length <= 256, "PC_FORM_TOO_LARGE");
       for(let i=0;i<buttons.length;i++) {
         const handle=buttons[i], meta=await handle.evaluate(describeNextControl);
-        if(!await handle.isVisible() || !isNextControl(meta)) {await handle.dispose();continue;}
+        const rowScope=repeatRowScope(meta);
+        if(!await handle.isVisible() || (!isNextControl(meta)&&!rowScope)) {await handle.dispose();continue;}
         require(controls.length<10,"PC_FORM_TOO_LARGE");
         const ref=`next${frameId}_${i}`;
-        controls.push({ref,action:"NEXT",label:meta.label});
+        controls.push({ref,action:rowScope?"ADD_ROW":"NEXT",label:meta.label});
         descriptors.push({frame:frameId,url:frame.url(),button:i,meta});
         controlTargets.set(ref,{handle,meta,frame,url:frame.url()});
       }
@@ -542,4 +544,15 @@ export async function remainingInputFields(page, next, completed) {
   }
   require(fields.length > 0, "PC_INPUT_NO_REMAINING_FIELDS");
   next.input.fields = fields;
+}
+
+/** 반복 줄 추가가 승인하지 않은 기존 칸까지 지우거나 바꾸지 않았는지 확인한다. */
+export async function verifyExistingInputFields(page, snapshot) {
+  for(const target of snapshot.targets.values()) {
+    require(page.url()===snapshot.input.pageUrl&&target.frame.url()===target.url&&
+      await target.handle.evaluate(e=>e.isConnected)&&await target.handle.isVisible(),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    if(target.radio)await radioUnchanged(target);
+    require((await targetState(target)).hash===target.state.hash,"PC_INPUT_PREVIOUS_VALUE_CHANGED");
+  }
 }

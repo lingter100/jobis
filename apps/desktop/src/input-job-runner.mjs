@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { advanceInputPage } from "./input-next-step.mjs";
+import { expandInputRow } from "./input-repeat-row.mjs";
 import {
   captureInputPage,
   applyApprovedField,
   verifyAppliedFields,
   remainingInputFields,
+  verifyExistingInputFields,
 } from "./approved-input-page.mjs";
 
 function require(ok, code) {
@@ -236,8 +238,12 @@ export async function runInputJob({
         require(round < 10, "PC_INPUT_ROUND_LIMIT");
         phase = "navigating";
         await store.write(journalKey, {ownerId:device.ownerId,jobId:job.id,phase,receipts,navigationRef,at:Date.now()});
-        nextSnapshot = await advanceInputPage({page:session.page,snapshot,navigationRef,capture:captureInputPage,
+        const control=snapshot.input.controls.find(c=>c.ref===navigationRef);
+        require(control&&["NEXT","ADD_ROW"].includes(control.action),"PC_INPUT_CONTROL_UNKNOWN");
+        const navigate=control.action==="ADD_ROW"?expandInputRow:advanceInputPage;
+        nextSnapshot = await navigate({page:session.page,snapshot,navigationRef,capture:captureInputPage,
           verifyCurrent:async()=>{for(const previous of currentStep) await verifyAppliedFields(session.page,previous.snapshot,previous.receipts);},
+          verifyExisting:()=>verifyExistingInputFields(session.page,snapshot),
           signal:localSignal,check:async()=>{
             await check();
             require((await ping()).state === "applying", "PC_INPUT_JOB_STOPPED");
@@ -245,11 +251,11 @@ export async function runInputJob({
               siteSessionId:snapshot.input.siteSessionId,pageRevision:snapshot.input.pageRevision,fieldRef:bindings[0].fieldRef});
           }});
         snapshots.add(nextSnapshot);
-        transitionKind = "NEXT";
+        transitionKind = control.action;
       }
       if (nextSnapshot) {
         require(round < 10, "PC_INPUT_ROUND_LIMIT");
-        if(transitionKind === "CONDITIONAL") await remainingInputFields(session.page, nextSnapshot, currentStep);
+        if(transitionKind !== "NEXT") await remainingInputFields(session.page, nextSnapshot, currentStep);
         const nextObservation = await materials.observe(
           device,
           nextSnapshot.input,
@@ -275,7 +281,7 @@ export async function runInputJob({
               approvalId: started.approval.id,
               receipts,
               transitionKind,
-              navigationRef:transitionKind === "NEXT" ? navigationRef : null,
+              navigationRef:transitionKind !== "CONDITIONAL" ? navigationRef : null,
             });
             require(changed.observationId === nextObservation.id &&
               ["awaiting_approval", "input_queued"].includes(
