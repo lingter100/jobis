@@ -7,6 +7,7 @@ import { AgentClient } from "../../../desktop/src/agent-client.mjs";
 import { ApprovedInputClient } from "../../../desktop/src/approved-input-client.mjs";
 import { InputJobClient } from "../../../desktop/src/input-job-client.mjs";
 import { runInputJob } from "../../../desktop/src/input-job-runner.mjs";
+import { verifyDraftHttp } from "./draft-save-http.mjs";
 const { chromium } = createRequire(new URL("../../../desktop/package.json", import.meta.url))(
   "playwright",
 );
@@ -46,6 +47,7 @@ const checks = [];
 const conditional = process.env.JOBIS_TEST_CONDITIONAL === "1";
 const nextStep = process.env.JOBIS_TEST_NEXT_STEP === "1";
 const repeatRow = process.env.JOBIS_TEST_REPEAT_ROW === "1";
+const draftSave = process.env.JOBIS_TEST_DRAFT_SAVE === "1";
 const oneNewField = nextStep || repeatRow;
 const modelSuggestion = process.env.JOBIS_TEST_MODEL_SUGGESTION === "1";
 const modelRequests = [];
@@ -253,7 +255,9 @@ try {
       viewCount: 0,
       bookmarkCount: 0,
       homepageVisitCount: 0,
-      applyUrl: "https://careers.example.com/apply",
+      applyUrl: draftSave
+        ? "https://careers.lg.com/apply/detail?id=123"
+        : "https://careers.example.com/apply",
       positions: [
         {
           id: "synthetic-job",
@@ -711,6 +715,18 @@ try {
     if (conditional) await page.getByText(/이전 입력 4개는 당시 확인 기록/).waitFor();
     if (oneNewField) await page.getByText(/이전 입력 5개는 당시 확인 기록/).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
+    if (draftSave)
+      await verifyDraftHttp({
+        browser,
+        page,
+        device,
+        transport,
+        api,
+        answer,
+        materialRef: `answer:${latest.id}:${latest.items[0].id}`,
+        signal: runnerAbort.signal,
+        checks,
+      });
     const revokeResponse = page.waitForResponse(
       (response) =>
         response.url().includes(`/automation-input/approvals/${activeApprovalId}`) &&
