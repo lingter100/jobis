@@ -106,6 +106,81 @@ try {
   assert.equal(latest.items[0].answer, answer);
   assert.equal(latest.title, "다른 탭이 먼저 저장");
   checks.push("concurrent_tab_conflict_preserves_both");
+  await page.goto(web + "/career-profile");
+  await page.getByRole("button", { name: "학력 추가", exact: true }).click();
+  await page.getByRole("textbox", { name: "학력 1 학교명", exact: true }).fill("합성학교 1");
+  await page.getByRole("textbox", { name: "학력 1 전공", exact: true }).fill("첫 전공");
+  await page.getByRole("button", { name: "학력 추가", exact: true }).click();
+  await page.getByRole("textbox", { name: "학력 2 학교명", exact: true }).fill("합성학교 2");
+  const major = "  두 번째 전공 😀  ";
+  await page.getByRole("textbox", { name: "학력 2 전공", exact: true }).fill(major);
+  const profileUrl = api + "/api/v1/application-profile";
+  const profileSaved = page.waitForResponse(
+    (r) => r.url() === profileUrl && r.request().method() === "PUT",
+  );
+  await page.getByRole("button", { name: "지원 이력 저장", exact: true }).click();
+  assert.equal((await profileSaved).status(), 200);
+  await page.reload();
+  await page.getByRole("textbox", { name: "학력 2 전공", exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("textbox", { name: "학력 2 전공", exact: true }).inputValue(),
+    major,
+  );
+  checks.push("actual_profile_repeated_rows_save_and_reload");
+  const profileReadUrl = profileUrl + "?expectedOwnerId=" + member.id;
+  const beforeReorder = await (await context.request.get(profileReadUrl)).json();
+  await page.getByRole("button", { name: "이력 2 위로", exact: true }).click();
+  const reorderedResponse = page.waitForResponse(
+    (r) => r.url() === profileUrl && r.request().method() === "PUT",
+  );
+  await page.getByRole("button", { name: "지원 이력 저장", exact: true }).click();
+  const reordered = await (await reorderedResponse).json();
+  assert.equal(reordered.rows[0].id, beforeReorder.rows[1].id);
+  assert.equal(reordered.rows[0].values.major, major);
+  checks.push("actual_profile_reorder_keeps_row_identity");
+  const profileCsrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
+  const externalProfile = await context.request.put(profileUrl, {
+    headers: { [profileCsrf.headerName]: profileCsrf.token },
+    data: {
+      ...reordered,
+      expectedOwnerId: String(member.id),
+      rows: reordered.rows.map((row, index) =>
+        index ? row : { ...row, values: { ...row.values, school: "다른 탭 학교" } },
+      ),
+    },
+  });
+  assert.equal(externalProfile.status(), 200);
+  await page.getByRole("textbox", { name: "학력 2 학교명", exact: true }).fill("현재 창 학교");
+  await page.getByRole("button", { name: "지원 이력 저장", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "다른 창에서 변경" }).waitFor();
+  await page.getByRole("button", { name: "저장본 다시 확인", exact: true }).click();
+  await page.getByText("작성 중인 이력은 그대로 두었습니다.", { exact: false }).waitFor();
+  assert.equal(
+    await page.getByRole("textbox", { name: "학력 2 학교명", exact: true }).inputValue(),
+    "현재 창 학교",
+  );
+  await page
+    .getByRole("button", { name: "작성 중인 변경 버리고 저장본 사용", exact: true })
+    .click();
+  assert.equal(
+    await page.getByRole("textbox", { name: "학력 2 학교명", exact: true }).inputValue(),
+    "다른 탭 학교",
+  );
+  const profileForInput = await (await context.request.get(profileReadUrl)).json();
+  const profileMaterialRef = `profile:${profileForInput.rows[0].id}:major`;
+  checks.push("actual_profile_conflict_preserves_both_until_review");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+    "작은 화면에서 이력 편집이 가로로 넘치지 않아야 합니다.",
+  );
+  if (process.env.JOBIS_TEST_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.JOBIS_TEST_SCREENSHOT.replace(".png", "-profile.png"),
+      fullPage: true,
+    });
+  await page.setViewportSize({ width: 1280, height: 900 });
   if (process.env.JOBIS_TEST_MATERIALS === "1") {
     const fixture = {
       id: "synthetic-135",
@@ -182,6 +257,7 @@ try {
     await page.goto(web + "/auto-apply?jobId=synthetic-135&positionId=synthetic-job");
     await page.getByRole("combobox", { name: "저장된 자기소개서", exact: true }).selectOption(id);
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
+    await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
     const previewResponse = page.waitForResponse(
       (response) => response.url() === api + "/api/v1/automation-material-previews",
     );
@@ -214,7 +290,7 @@ try {
     await context.route(fixture.applyUrl, (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",
-        body: '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label>',
+        body: '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><fieldset><legend>학력 2</legend><label>전공<input type="text" id="major"></label></fieldset>',
       }),
     );
     const formPage = await context.newPage();
@@ -292,7 +368,10 @@ try {
         response.url() === api + "/api/v1/automation-input/approvals" &&
         response.request().method() === "POST",
     );
-    await page.getByRole("checkbox", { name: /선택한 2개 칸의 문항/ }).check();
+    await page
+      .getByRole("combobox", { name: "연결할 자료 3", exact: true })
+      .selectOption(profileMaterialRef);
+    await page.getByRole("checkbox", { name: /선택한 3개 칸의 문항/ }).check();
     await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).click();
     const approved = await approvalResponse;
     assert.equal(approved.status(), 200, await approved.text());
@@ -324,11 +403,17 @@ try {
     assert.deepEqual(downloaded, photo);
     downloaded.fill(0);
     checks.push("actual_pc_approved_original_and_encrypted_file_download");
-    await page.getByRole("button", { name: "승인한 2개 칸 입력 확인", exact: true }).click();
+    await page.getByRole("button", { name: "승인한 3개 칸 입력 확인", exact: true }).click();
     const executed = await execution;
     const textReceipt = executed.receipts.find((row) => row.fieldRef === answerField);
     const fileReceipt = executed.receipts.find((row) => row.fieldRef === photoField);
     assert.equal(await formPage.locator("textarea").inputValue(), answer);
+    assert.equal(await formPage.locator("#major").inputValue(), major);
+    assert.equal(
+      executed.receipts.find((row) => row.materialRef === profileMaterialRef).sha256,
+      createHash("sha256").update(major).digest("hex"),
+    );
+    checks.push("actual_profile_web_selection_approval_pc_exact_fill");
     assert.equal(fileReceipt.sha256, createHash("sha256").update(photo).digest("hex"));
     assert.equal(textReceipt.persisted, false);
     assert.equal(fileReceipt.persisted, false);
@@ -342,9 +427,10 @@ try {
     await page.reload();
     await page.getByRole("combobox", { name: "저장된 자기소개서", exact: true }).selectOption(id);
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
+    await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
     await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
     await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
-    await page.getByText("확인한 입력칸 2개 · 임시저장 미확인", { exact: true }).waitFor();
+    await page.getByText("확인한 입력칸 3개 · 임시저장 미확인", { exact: true }).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
     const revokeResponse = page.waitForResponse(
       (response) =>
