@@ -2,54 +2,45 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  CalendarDays,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  PanelLeft,
-  PenLine,
-  Plus,
-  Search,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronUp, PanelLeft, PenLine, Plus, Search } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import {
   LIST_VIEW_MODES,
   PROGRESS_BOARD,
-  SORT_OPTIONS,
   type ProgressColumn,
 } from "@/features/cover-letter/constants";
-import { MOCK_COVER_LETTERS } from "@/features/cover-letter/mocks/cover-letters";
-import type { CoverLetter, CoverLetterProgress } from "@/features/cover-letter/types";
+import type { CoverLetterProgress } from "@/features/cover-letter/types";
+import type { DraftSummary } from "../api";
+import { useCoverLetters } from "../use-cover-letters";
 import { cn } from "@/lib/utils";
 
+const SORT_OPTIONS = ["최근 수정순", "제목순", "생성일순"] as const;
 type SortOption = (typeof SORT_OPTIONS)[number];
 
-function sortCoverLetters(list: CoverLetter[], sort: SortOption) {
+function sortCoverLetters(list: DraftSummary[], sort: SortOption) {
   const sorted = [...list];
   if (sort === "제목순") return sorted.sort((a, b) => a.title.localeCompare(b.title, "ko"));
   if (sort === "생성일순") return sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return sorted.sort((a, b) => (a.deadlineAt ?? "").localeCompare(b.deadlineAt ?? ""));
+  return sorted.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 /** 자소서 목록 (스케쥴러 보기): 검색·정렬 영역 + 지원 단계별 칸 */
 export function CoverLetterBoard() {
   const [keyword, setKeyword] = useState("");
-  const [sort, setSort] = useState<SortOption>("공고 마감일순");
+  const [sort, setSort] = useState<SortOption>("최근 수정순");
+  const saved = useCoverLetters();
 
   const coverLetters = useMemo(() => {
     const trimmed = keyword.trim();
     const filtered = trimmed
-      ? MOCK_COVER_LETTERS.filter((letter) =>
-          [letter.title, letter.companyName ?? ""].some((text) => text.includes(trimmed)),
-        )
-      : MOCK_COVER_LETTERS;
+      ? saved.data.filter((letter) => letter.title.includes(trimmed))
+      : saved.data;
     return sortCoverLetters(filtered, sort);
-  }, [keyword, sort]);
+  }, [keyword, sort, saved.data]);
 
   const byProgress = (progress: CoverLetterProgress) =>
-    coverLetters.filter((letter) => letter.progress === progress);
+    progress === "writing" ? coverLetters : [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -63,20 +54,10 @@ export function CoverLetterBoard() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-[#333]">
-                자기소개서 <span className="text-primary">{MOCK_COVER_LETTERS.length}</span>
+                자기소개서 <span className="text-primary">{saved.data.length}</span>
               </h1>
-              <button
-                type="button"
-                className="flex items-center gap-1.5 rounded-full border border-primary/30 bg-accent px-3 py-1.5 text-sm text-[#555]"
-              >
-                <CalendarDays aria-hidden className="size-4" />
-                2026 하반기 2026.08.01~2027.01.31
-                <ChevronDown aria-hidden className="size-4" />
-              </button>
+              <span className="text-sm text-[#777]">중앙에 저장한 문서 {saved.data.length}개</span>
             </div>
-            <Link href={ROUTES.comingSoon} className="text-sm text-[#777]">
-              삭제한 문서 (0)
-            </Link>
           </div>
 
           <label className="mt-3 flex h-14 items-center rounded-md bg-[#f5f5f5] px-4 md:px-6">
@@ -85,7 +66,7 @@ export function CoverLetterBoard() {
               type="search"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
-              placeholder="기업명, 자기소개서 내용을 검색하세요"
+              placeholder="자기소개서 제목을 검색하세요"
               className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[#aaa]"
             />
             <Search aria-hidden className="size-6 text-[#aaa]" />
@@ -109,6 +90,18 @@ export function CoverLetterBoard() {
         </div>
       </section>
 
+      {saved.loading && <p role="status">저장된 자기소개서를 불러오는 중입니다…</p>}
+      {!saved.loading && !saved.authenticated && (
+        <p>로그인하면 저장된 자기소개서를 볼 수 있습니다.</p>
+      )}
+      {saved.error && (
+        <p role="alert">
+          {saved.error}{" "}
+          <button onClick={saved.refresh} className="underline">
+            다시 불러오기
+          </button>
+        </p>
+      )}
       <div className="grid items-start gap-4 lg:grid-cols-[620fr_924fr_316fr]">
         {PROGRESS_BOARD.map((box) => (
           <section
@@ -183,7 +176,7 @@ type BoardColumnProps = {
   /** 넓은 칸: 카드를 두 줄로 놓는다 */
   wide?: boolean;
   showCreate: boolean;
-  byProgress: (progress: CoverLetterProgress) => CoverLetter[];
+  byProgress: (progress: CoverLetterProgress) => DraftSummary[];
 };
 
 function BoardColumn({ column, wide, showCreate, byProgress }: BoardColumnProps) {
@@ -219,7 +212,7 @@ function ProgressGroupList({
   wide,
 }: {
   label: string;
-  coverLetters: CoverLetter[];
+  coverLetters: DraftSummary[];
   wide?: boolean;
 }) {
   const [open, setOpen] = useState(true);
@@ -240,12 +233,12 @@ function ProgressGroupList({
         <ul className={cn("mt-2 grid gap-2", wide && "sm:grid-cols-2")}>
           {coverLetters.map((letter) => (
             <li key={letter.id}>
-              {/* 저장된 자소서 편집은 API 연동 시 자소서 ID로 연결한다. */}
               <Link
-                href={`${ROUTES.coverLetterNew}?jobId=${letter.jobPostingId ?? ""}&positionId=${letter.positionId ?? ""}`}
+                href={`${ROUTES.coverLetterNew}?${new URLSearchParams({ letterId: letter.id, ...(letter.jobPostingId ? { jobId: letter.jobPostingId } : {}), ...(letter.positionId ? { positionId: letter.positionId } : {}) })}`}
                 className="block rounded-sm border border-[#eee] bg-[#f7f7f7] px-3 py-4 text-[15px] text-[#333] hover:border-primary"
               >
                 {letter.title}
+                <span className="mt-1 block text-xs text-[#777]">문항 {letter.itemCount}개</span>
               </Link>
             </li>
           ))}
