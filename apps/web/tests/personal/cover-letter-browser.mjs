@@ -45,9 +45,14 @@ if (process.env.JOBIS_TEST_CSRF_DIAGNOSTICS === "1") {
 const checks = [];
 const conditional = process.env.JOBIS_TEST_CONDITIONAL === "1";
 const nextStep = process.env.JOBIS_TEST_NEXT_STEP === "1";
+const repeatRow = process.env.JOBIS_TEST_REPEAT_ROW === "1";
+const oneNewField = nextStep || repeatRow;
 const modelSuggestion = process.env.JOBIS_TEST_MODEL_SUGGESTION === "1";
 const modelRequests = [];
-assert.ok(!(conditional && nextStep), "조건부·단계 이동은 독립 시험으로 실행합니다.");
+assert.ok(
+  [conditional, nextStep, repeatRow].filter(Boolean).length <= 1,
+  "조건부·단계 이동·행 추가는 독립 시험으로 실행합니다.",
+);
 const authWait = process.env.JOBIS_TEST_AUTH_WAIT === "1";
 const password = "Test-" + randomUUID() + "!";
 let signupComplete = false;
@@ -221,6 +226,7 @@ try {
   const profileMaterialRef = `profile:${profileForInput.rows[0].id}:major`;
   const statusMaterialRef = `profile:${profileForInput.rows[0].id}:graduationStatus`;
   const degreeMaterialRef = `profile:${profileForInput.rows[0].id}:degree`;
+  const firstMajorRef = `profile:${profileForInput.rows[1].id}:major`;
   checks.push("actual_profile_conflict_preserves_both_until_review");
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -333,6 +339,8 @@ try {
     await page.getByRole("combobox", { name: "저장된 자기소개서", exact: true }).selectOption(id);
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
+    if (repeatRow)
+      await page.getByRole("checkbox", { name: "학력 · 학력 1 · 전공", exact: true }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 졸업 상태", exact: true }).check();
     await page
       .getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true })
@@ -376,6 +384,9 @@ try {
           '><option value="">선택</option><option value="CODE-1">재학</option><option value="CODE-2">졸업</option></select></label><fieldset><legend>학위</legend><label>학사<input type="radio" name="degree" value="B"></label><label>석사<input type="radio" name="degree" value="M"></label></fieldset></fieldset>' +
           (conditional
             ? '<label id="extra" hidden>추가 문항<textarea maxlength="1000"></textarea></label>'
+            : "") +
+          (repeatRow
+            ? '<button type="button" onclick="window.addClicks=(window.addClicks||0)+1;document.querySelector(\'#repeat\').hidden=false;this.remove()">학력 추가</button><fieldset id="repeat" hidden><legend>학력 1</legend><label>전공<input id="firstMajor"></label></fieldset><button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">최종 제출</button>'
             : "") +
           (nextStep
             ? '<button type="button" onclick="window.nextClicks=(window.nextClicks||0)+1;document.querySelector(\'#step1\').hidden=true;document.querySelector(\'#step2\').hidden=false">다음</button></section><section id="step2" hidden><label>다음 단계 문항<textarea required maxlength="1000"></textarea></label><button type="submit" onclick="window.submitClicks=(window.submitClicks||0)+1">최종 제출</button></section>'
@@ -522,6 +533,12 @@ try {
       await navigation.check();
       await page.getByRole("checkbox", { name: /선택한 5개 칸의 문항/ }).check();
     }
+    if (repeatRow) {
+      await page
+        .getByRole("combobox", { name: /입력 후 추가할 이력 칸/ })
+        .selectOption({ label: "학력 추가" });
+      await page.getByRole("checkbox", { name: /선택한 5개 칸의 문항/ }).check();
+    }
     await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).click();
     const approved = await approvalResponse;
     assert.equal(approved.status(), 200, await approved.text());
@@ -563,9 +580,9 @@ try {
     assert.equal(started.status(), 200, await started.text());
     let activeApprovalId = approvalId,
       activeResolution = resolution;
-    if (conditional || nextStep) {
+    if (conditional || nextStep || repeatRow) {
       const next = await nextObservedPromise.promise;
-      assert.equal(next.observation.fields.length, nextStep ? 1 : 2);
+      assert.equal(next.observation.fields.length, oneNewField ? 1 : 2);
       await page
         .getByRole("combobox", { name: "연결할 자료 5", exact: true })
         .waitFor({ state: "detached" });
@@ -584,10 +601,10 @@ try {
           .getByRole("combobox", { name: "연결할 자료 1", exact: true })
           .selectOption(degreeMaterialRef);
       await page
-        .getByRole("combobox", { name: `연결할 자료 ${nextStep ? 1 : 2}`, exact: true })
-        .selectOption(`answer:${latest.id}:${latest.items[0].id}`);
+        .getByRole("combobox", { name: `연결할 자료 ${oneNewField ? 1 : 2}`, exact: true })
+        .selectOption(repeatRow ? firstMajorRef : `answer:${latest.id}:${latest.items[0].id}`);
       await page
-        .getByRole("checkbox", { name: new RegExp(`선택한 ${nextStep ? 1 : 2}개 칸의 문항`) })
+        .getByRole("checkbox", { name: new RegExp(`선택한 ${oneNewField ? 1 : 2}개 칸의 문항`) })
         .check();
       const response = page.waitForResponse(
         (r) =>
@@ -609,7 +626,7 @@ try {
           r.request().method() === "POST",
       );
       await page
-        .getByRole("button", { name: `승인한 ${nextStep ? 1 : 2}개 칸 입력 확인`, exact: true })
+        .getByRole("button", { name: `승인한 ${oneNewField ? 1 : 2}개 칸 입력 확인`, exact: true })
         .click();
       const continued = await nextStart;
       assert.equal(continued.status(), 200, await continued.text());
@@ -623,6 +640,16 @@ try {
       assert.equal(executed.rounds.length, 2);
       assert.equal(await formPage.locator("#extra textarea").inputValue(), answer);
       checks.push("actual_conditional_new_approval_preserves_prior_inputs");
+    }
+    if (repeatRow) {
+      assert.equal(executed.rounds.length, 2);
+      assert.equal(
+        await formPage.locator("#firstMajor").inputValue(),
+        profileForInput.rows[1].values.major,
+      );
+      assert.equal(await formPage.evaluate(() => window.addClicks), 1);
+      assert.equal(await formPage.evaluate(() => window.submitClicks || 0), 0);
+      checks.push("actual_repeat_row_separate_material_and_preserved_prior_inputs");
     }
     if (nextStep) {
       assert.equal(executed.rounds.length, 2);
@@ -668,6 +695,8 @@ try {
     await page.getByRole("combobox", { name: "저장된 자기소개서", exact: true }).selectOption(id);
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
+    if (repeatRow)
+      await page.getByRole("checkbox", { name: "학력 · 학력 1 · 전공", exact: true }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 졸업 상태", exact: true }).check();
     await page
       .getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true })
@@ -675,12 +704,12 @@ try {
     await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
     await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
     await page
-      .getByText(`확인한 입력칸 ${nextStep ? 1 : conditional ? 2 : 5}개 · 임시저장 미확인`, {
+      .getByText(`확인한 입력칸 ${oneNewField ? 1 : conditional ? 2 : 5}개 · 임시저장 미확인`, {
         exact: true,
       })
       .waitFor();
     if (conditional) await page.getByText(/이전 입력 4개는 당시 확인 기록/).waitFor();
-    if (nextStep) await page.getByText(/이전 입력 5개는 당시 확인 기록/).waitFor();
+    if (oneNewField) await page.getByText(/이전 입력 5개는 당시 확인 기록/).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
     const revokeResponse = page.waitForResponse(
       (response) =>

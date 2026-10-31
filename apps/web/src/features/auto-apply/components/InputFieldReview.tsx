@@ -45,6 +45,7 @@ export function InputFieldReview({
   const [aiBindings, setAiBindings] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [allowNext, setAllowNext] = useState(false);
+  const [rowControlRef, setRowControlRef] = useState("");
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
   const [requestDeadline, setRequestDeadline] = useState(0);
   const [approved, setApproved] = useState<InputApproval | null>(null);
@@ -97,6 +98,7 @@ export function InputFieldReview({
             setApproved(null);
             setConfirmed(false);
             setAllowNext(false);
+            setRowControlRef("");
             setNotice("");
             setError("");
           }
@@ -112,7 +114,9 @@ export function InputFieldReview({
   const selected = eligible.find((row) => row.id === selectedId);
   const fields = selected?.observation.fields ?? [];
   const controls = selected?.observation.controls ?? [];
-  const nextControl = controls.length === 1 && controls[0].action === "NEXT" ? controls[0] : null;
+  const nextControls = controls.filter((c) => c.action === "NEXT");
+  const nextControl = nextControls.length === 1 ? nextControls[0] : null;
+  const rowControls = controls.filter((c) => c.action === "ADD_ROW");
   const chosen = fields.flatMap((field) => {
     const material = materials.find((item) => item.materialRef === bindings[field.ref]);
     return material ? [{ field, material, problem: bindingProblem(field, material) }] : [];
@@ -200,7 +204,11 @@ export function InputFieldReview({
           fieldRef: field.ref,
           materialRef: material.materialRef,
         })),
-        navigationRef: allowNext && nextControl ? nextControl.ref : null,
+        navigationRef: rowControls.some((c) => c.ref === rowControlRef)
+          ? rowControlRef
+          : allowNext && nextControl
+            ? nextControl.ref
+            : null,
       };
       setRequest(input);
       setRequestDeadline(Date.parse(selected.expiresAt));
@@ -338,6 +346,7 @@ export function InputFieldReview({
             setAiBindings({});
             setConfirmed(false);
             setAllowNext(false);
+            setRowControlRef("");
             setNotice("");
           }}
         >
@@ -456,6 +465,31 @@ export function InputFieldReview({
               );
             })}
           </ol>
+          {rowControls.length > 0 && (
+            <label className="mt-4 block text-sm">
+              입력 후 추가할 이력 칸
+              <select
+                className={control + " mt-2"}
+                value={rowControlRef}
+                disabled={busy || locked}
+                onChange={(event) => {
+                  setRowControlRef(event.target.value);
+                  setAllowNext(false);
+                  setConfirmed(false);
+                }}
+              >
+                <option value="">추가하지 않음</option>
+                {rowControls.map((c) => (
+                  <option key={c.ref} value={c.ref}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-[#666]">
+                선택한 버튼을 한 번 눌러 빈 칸을 추가합니다. 새 칸의 자료 연결은 다시 확인합니다.
+              </span>
+            </label>
+          )}
           {nextControl && (
             <label className="mt-4 flex gap-2 text-sm">
               <input
@@ -464,6 +498,7 @@ export function InputFieldReview({
                 disabled={busy || locked}
                 onChange={(event) => {
                   setAllowNext(event.target.checked);
+                  setRowControlRef("");
                   setConfirmed(false);
                 }}
               />

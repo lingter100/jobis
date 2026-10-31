@@ -54,7 +54,7 @@ export type InputObservation = {
     positionId: string;
     pageUrl: string;
     fields: InputField[];
-    controls?: { ref: string; action: "NEXT"; label: string }[];
+    controls?: { ref: string; action: "NEXT" | "ADD_ROW"; label: string }[];
   };
 };
 export type InputApproval = {
