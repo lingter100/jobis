@@ -60,7 +60,7 @@ async function targetState(target) {
 }
 async function targetVisible(target) {
   if (!target.uploadLabel) return target.handle.isVisible();
-  const surface = await target.handle.evaluate(describeHiddenFileSurface, target.uploadLabel);
+  const surface = await target.handle.evaluate(describeHiddenFileSurface, {label: target.uploadLabel, trigger: target.uploadTrigger});
   return surface !== null && JSON.stringify(surface) === JSON.stringify(target.uploadSurface);
 }
 async function radioUnchanged(target) {
@@ -158,7 +158,7 @@ export async function captureInputPage(page, context) {
           )
             continue;
           let uploadSurface = null;
-          if (!(await handle.isVisible())) {
+          if (!(await handle.isVisible()) || (meta.type === "file" && meta.groupBinding)) {
             if (meta.type === "file") uploadSurface = await handle.evaluate(describeHiddenFileSurface);
             if (!uploadSurface) {
               if (meta.type === "file") unread.add("HIDDEN_UPLOAD_CONTROL");
@@ -250,11 +250,17 @@ export async function captureInputPage(page, context) {
             controlType: isText ? meta.editable ? "EDITOR" : meta.tag === "textarea" ? "TEXTAREA" : "INPUT" : null,
           };
           require(fields.length < 100, "PC_FORM_TOO_LARGE");
-          let uploadLabel;
+          let uploadLabel, uploadTrigger;
           if (uploadSurface) {
-            uploadLabel = await handle.evaluateHandle(e => e.labels[0]);
+            uploadLabel = await handle.evaluateHandle(e => e.labels[0] || e.closest('[role="group"]')?.querySelector('label'));
             acquired.add(uploadLabel);
-            require(JSON.stringify(await handle.evaluate(describeHiddenFileSurface, uploadLabel)) ===
+            if (uploadSurface.mode === "group_chooser") {
+              const candidate = await handle.evaluateHandle(e => e.closest('[data-scope="file-upload"][data-part="root"]')?.querySelector('[data-part="dropzone"][role="button"],[data-part="trigger"]'));
+              acquired.add(candidate);
+              uploadTrigger = candidate.asElement();
+              require(uploadTrigger, "PC_INPUT_ELEMENT_CHANGED");
+            }
+            require(JSON.stringify(await handle.evaluate(describeHiddenFileSurface, {label: uploadLabel, trigger: uploadTrigger})) ===
               JSON.stringify(uploadSurface), "PC_INPUT_ELEMENT_CHANGED");
           }
           fields.push(field);
@@ -267,6 +273,7 @@ export async function captureInputPage(page, context) {
             state: await state(handle),
             uploadSurface,
             uploadLabel,
+            uploadTrigger,
           });
           retained = true;
         } finally {
@@ -297,7 +304,7 @@ export async function captureInputPage(page, context) {
       async close() {
         this.blocked = true;
         await Promise.all(
-          [...targets.values()].flatMap((t) => [...(t.members || [t.handle]), ...(t.uploadLabel ? [t.uploadLabel] : [])].map((h) => h.dispose().catch(() => {}))),
+          [...targets.values()].flatMap((t) => [...(t.members || [t.handle]), ...(t.uploadLabel ? [t.uploadLabel] : []), ...(t.uploadTrigger ? [t.uploadTrigger] : [])].map((h) => h.dispose().catch(() => {}))),
         );
         targets.clear();
         await Promise.all([...controlTargets.values()].map(t=>t.handle.dispose().catch(()=>{})));
@@ -432,6 +439,16 @@ export async function applyApprovedField({
       const actual = (await targetState(target)).value;
       require(actual.length === 1 && actual[0].index === option.index && actual[0].value === option.value, "PC_INPUT_SELECTION_MISMATCH");
     } else {
+      if (target.uploadTrigger) {
+        const [chooser] = await Promise.all([
+          page.waitForEvent("filechooser", {timeout: 5000}),
+          target.uploadTrigger.click({timeout: 5000}),
+        ]);
+        require(await chooser.element().evaluate((element, expected) => element === expected, target.handle), "PC_UPLOAD_CHOOSER_MISMATCH");
+        await unchanged(page, snapshot, target);
+        await assertOwner();
+        signal?.throwIfAborted();
+      }
       await target.handle.setInputFiles(
         {
           name: material.file.name,

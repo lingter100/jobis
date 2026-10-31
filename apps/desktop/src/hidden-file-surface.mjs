@@ -1,5 +1,5 @@
-/** 브라우저 안에서 실행한다. 화면의 명시적 라벨이 가리키는 숨김 파일 칸만 인정한다. */
-export function describeHiddenFileSurface(element, expectedLabel) {
+/** 브라우저 안에서 실행한다. 그룹 후보는 실행 시 실제 파일 선택기까지 대조한다. */
+export function describeHiddenFileSurface(element, expected) {
   if (
     element.tagName !== "INPUT" ||
     element.type !== "file" ||
@@ -9,15 +9,49 @@ export function describeHiddenFileSurface(element, expectedLabel) {
   )
     return null;
   const labels = [...(element.labels || [])];
-  if (labels.length !== 1) return null;
-  const label = labels[0];
-  if (
-    (expectedLabel && expectedLabel !== label) ||
+  const root = element.getRootNode();
+  let label = labels.length === 1 ? labels[0] : null;
+  let trigger = null;
+  if (!labels.length) {
+    const group = element.closest(
+      '[role="group"][data-scope="field"][data-part="root"]',
+    );
+    const candidates = group?.querySelectorAll("label");
+    const controls = group?.querySelectorAll(
+      'input:not([type="hidden"]),textarea,select,[contenteditable]',
+    );
+    const upload = element.closest(
+      '[data-scope="file-upload"][data-part="root"]',
+    );
+    const buttons = upload?.querySelectorAll(
+      '[data-part="dropzone"][role="button"],[data-part="trigger"]',
+    );
+    label = candidates?.length === 1 ? candidates[0] : null;
+    const linked = label?.htmlFor ? root.getElementById?.(label.htmlFor) : null;
+    if (
+      !group ||
+      !label ||
+      controls?.length !== 1 ||
+      controls[0] !== element ||
+      label.closest('[role="group"]') !== group ||
+      !upload ||
+      !group.contains(upload) ||
+      buttons?.length !== 1 ||
+      (linked && linked !== element)
+    )
+      return null;
+    trigger = buttons[0];
+  } else if (
+    !label ||
     label.control !== element ||
     label.htmlFor !== element.id
   )
     return null;
-  const root = element.getRootNode();
+  if (
+    expected &&
+    (expected.label !== label || (expected.trigger || null) !== trigger)
+  )
+    return null;
   if (
     [...root.querySelectorAll("[id]")].filter((e) => e.id === element.id)
       .length !== 1
@@ -48,6 +82,16 @@ export function describeHiddenFileSurface(element, expectedLabel) {
   if (
     blocked(element.parentElement || root.host) ||
     blocked(label) ||
+    (trigger &&
+      (blocked(trigger) ||
+        !trigger.checkVisibility({
+          visibilityProperty: true,
+          opacityProperty: true,
+          contentVisibilityAuto: true,
+        }) ||
+        ![...trigger.getClientRects()].some(
+          (r) => r.width > 0 && r.height > 0,
+        ))) ||
     !label.checkVisibility({
       visibilityProperty: true,
       opacityProperty: true,
@@ -62,5 +106,12 @@ export function describeHiddenFileSurface(element, expectedLabel) {
     .forEach((e) => e.remove());
   const text = (copy.textContent || "").trim();
   if (!text || text.length > 9000) return null;
-  return { controlId: element.id, label: text };
+  return {
+    controlId: element.id,
+    label: text,
+    mode: trigger ? "group_chooser" : "explicit_label",
+    labelId: label.id,
+    labelFor: label.htmlFor,
+    triggerId: trigger?.id || null,
+  };
 }

@@ -100,6 +100,89 @@ const photo = {
   },
 };
 
+const groupedUpload = (
+  handler = "document.getElementById('group-file').click()",
+) =>
+  `<div role="group" data-scope="field" data-part="root"><label id="group-label" for="missing-field">증명사진</label><div data-scope="file-upload" data-part="root"><div data-part="dropzone" role="button" tabindex="0" onclick="${handler}">파일 업로드</div><input id="group-file" type="file" hidden aria-hidden="true" accept="image/png"></div></div>`;
+
+test("끊긴 파일 라벨 그룹은 실제 파일 선택기 대상이 일치해야 원본을 첨부한다", async () => {
+  await fixture(groupedUpload(), async (page, snapshot) => {
+    const field = snapshot.input.fields[0];
+    assert.equal(field.filePurpose, "PHOTO");
+    const receipt = await applyApprovedField({
+      ...authority(snapshot, field, photo),
+      page,
+    });
+    await verifyAppliedFields(page, snapshot, [receipt]);
+    assert.equal(receipt.sha256, photo.file.sha256);
+  });
+});
+
+test("파일 선택 버튼이 다른 입력칸을 열면 어느 칸에도 파일을 전달하지 않는다", async () => {
+  await fixture(
+    groupedUpload("document.getElementById('other-file').click()") +
+      '<input id="other-file" type="file" hidden>',
+    async (page, snapshot) => {
+      await assert.rejects(
+        applyApprovedField({
+          ...authority(snapshot, snapshot.input.fields[0], photo),
+          page,
+        }),
+        /PC_UPLOAD_CHOOSER_MISMATCH/,
+      );
+      assert.deepEqual(
+        await page
+          .locator("input[type=file]")
+          .evaluateAll((es) => es.map((e) => e.files.length)),
+        [0, 0],
+      );
+    },
+  );
+});
+
+test("그룹 파일 버튼이나 라벨이 교체되면 승인 자료를 조회하기 전에 멈춘다", async () => {
+  for (const selector of ["[data-part=dropzone]", "#group-label"]) await fixture(groupedUpload(), async (page, snapshot) => {
+    const auth = authority(snapshot, snapshot.input.fields[0], photo);
+    let reads = 0;
+    auth.client.resolve = async () => {
+      reads++;
+      throw new Error("should not resolve");
+    };
+    await page
+      .locator(selector)
+      .evaluate((e) => e.replaceWith(e.cloneNode(true)));
+    await assert.rejects(
+      applyApprovedField({ ...auth, page }),
+      /PC_INPUT_ELEMENT_CHANGED/,
+    );
+    assert.equal(reads, 0);
+  });
+});
+
+test("모호하거나 숨겨진 파일 그룹은 관찰 후보로 올리지 않는다", async () => {
+  const cases = [
+    groupedUpload().replace(
+      "파일 업로드</div>",
+      '파일 업로드</div><button data-part="trigger">추가 업로드</button>',
+    ),
+    groupedUpload().replace("<label id=", "<label>다른 문항</label><label id="),
+    groupedUpload().replace('role="group"', 'role="group" hidden'),
+    groupedUpload().replace('for="missing-field"', 'for="elsewhere"') +
+      '<input id="elsewhere" hidden>',
+    groupedUpload().replace('data-scope="file-upload"', 'data-scope="unknown"'),
+  ];
+  for (const html of cases)
+    await fixture(
+      "<label>문항<textarea></textarea></label>" + html,
+      async (_page, snapshot) => {
+        assert.deepEqual(
+          snapshot.input.fields.map((f) => f.kind),
+          ["TEXT"],
+        );
+      },
+    );
+});
+
 test("명시적 표시 라벨의 숨김 첨부칸에 승인 파일 원본을 입력하고 다시 확인한다", async () => {
   await fixture('<label for="photo">증명사진</label><input id="photo" type="file" hidden aria-hidden="true" accept="image/png">', async (page, snapshot) => {
     assert.equal(snapshot.input.fields.length, 1);

@@ -26,7 +26,7 @@ export function describeInputElement(element) {
     element.getAttribute("aria-label") ||
     [...(element.labels || [])].map(text).filter(Boolean).join("\n");
   let groupBinding = null;
-  if (!label && element.tagName === "TEXTAREA") {
+  if (!label && (element.tagName === "TEXTAREA" || element.type === "file")) {
     const region = element.closest('[role="group"]');
     const controls = region?.querySelectorAll(
       'input:not([type="hidden"]),textarea,select,[contenteditable]',
@@ -63,7 +63,7 @@ export function describeInputElement(element) {
     : null;
   let limitRequiresReview = false,
     limitBasis = maxLength === null ? null : "native_utf16";
-  if (groupBinding) {
+  if (groupBinding && element.type !== "file") {
     const matches = [
       ...label.matchAll(/최대\s*([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)\s*자/g),
     ];
@@ -101,7 +101,12 @@ export function describeInputElement(element) {
     limitBasis,
     limitRequiresReview,
     required:
-      !!element.required || element.getAttribute("aria-required") === "true",
+      !!element.required ||
+      element.getAttribute("aria-required") === "true" ||
+      !!(
+        groupBinding &&
+        element.closest('[role="group"]')?.querySelector("label[data-required]")
+      ),
     maxLength,
     accept: (element.getAttribute("accept") || "")
       .split(",")
