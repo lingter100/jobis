@@ -183,9 +183,11 @@ public class InputJobService {
       require(rounds(id).size()<10,409,"INPUT_JOB_ROUND_LIMIT");
       var previous=(InputApprovalInput.Observation)approvals.getObservation(owner,row.observation).get("observation");
       boolean advancing="NEXT".equals(input.transitionKind());
+      boolean adding="ADD_ROW".equals(input.transitionKind());
       var approval=(InputApprovalInput.Approval)grant(row,row.approval).get("approval");
-      require(advancing ? input.navigationRef()!=null && input.navigationRef().equals(approval.navigationRef())
-          && previous.controls().size()==1 && previous.controls().getFirst().ref().equals(input.navigationRef())
+      var control=previous.controls().stream().filter(c->c.ref().equals(input.navigationRef())).findFirst().orElse(null);
+      require(advancing||adding ? input.navigationRef()!=null && input.navigationRef().equals(approval.navigationRef())
+          && control!=null && control.action().name().equals(input.transitionKind())
           : input.navigationRef()==null,422,"INPUT_JOB_NAVIGATION_NOT_APPROVED");
       var observed=approvals.getObservation(owner,input.observationId().toString());var next=(InputApprovalInput.Observation)observed.get("observation");
       require(device.equals(observed.get("deviceId"))&&row.posting.equals(next.postingId())&&row.position.equals(next.positionId())
@@ -193,7 +195,11 @@ public class InputJobService {
           &&(advancing || previous.pageUrl().equals(next.pageUrl()))&&previous.siteSessionId().equals(next.siteSessionId())
           &&(!previous.pageRevision().equals(next.pageRevision()) || advancing && !previous.pageUrl().equals(next.pageUrl())),422,"INPUT_JOB_REOBSERVATION_MISMATCH");
       require(now().isBefore(Instant.parse((String)observed.get("expiresAt"))),409,"INPUT_OBSERVATION_EXPIRED");
-      validateReceipts(owner,row,input.receipts(),advancing,target);
+      if(adding) {
+        String scope=control.label().substring(0,control.label().length()-3);
+        require(next.fields().stream().allMatch(f->f.label().equals(scope)||f.label().startsWith(scope+" ")||f.label().startsWith(scope+"\n")),422,"INPUT_JOB_ROW_SCOPE_MISMATCH");
+      }
+      validateReceipts(owner,row,input.receipts(),advancing||adding,target);
       int changed=work.jdbc.update("UPDATE automation_input_round SET state='reobserved',next_observation_id=?,receipts_json=?,transition_hash=?,updated_at=? WHERE job_id=? AND approval_id=? AND state='applying'",
           input.observationId().toString(),canonical(Map.of("receipts",input.receipts(),"transitionKind",input.transitionKind())),transition,Timestamp.from(now()),id,row.approval);
       require(changed==1,409,"INPUT_JOB_ROUND_CHANGED");revoke(row);

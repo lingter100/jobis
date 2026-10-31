@@ -11,10 +11,16 @@ public final class InputApprovalInput {
   private InputApprovalInput() {}
   public enum Kind { TEXT, FILE, SELECT, RADIO }
   public enum LengthUnit { UTF16, CODE_POINT, UTF8_BYTE }
-  public enum Navigation { NEXT }
+  public enum Navigation { NEXT, ADD_ROW }
   public enum ControlType { INPUT, TEXTAREA, EDITOR }
   public record Control(@NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String ref,
-      @NotNull Navigation action, @NotBlank @Pattern(regexp="다음|다음 단계|Next") String label) {}
+      @NotNull Navigation action, @NotBlank @Size(max=100) String label) {
+    @AssertTrue @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isLabelConsistent() {
+      return action!=null&&label!=null&&(action==Navigation.NEXT
+          ? label.matches("다음|다음 단계|Next") : label.matches("(학력|경력|자격증|어학|활동|수상|교육|프로젝트) 추가"));
+    }
+  }
   public record Option(@NotBlank @Pattern(regexp="o[0-9]{1,3}") String ref,
       @NotNull @Size(max=500) String label, boolean disabled) {}
   public record Field(

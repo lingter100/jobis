@@ -24,7 +24,7 @@ public final class InputJobInput {
   public record Reobserve(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotNull UUID approvalId,@NotNull UUID observationId,
       @NotNull @Size(max=80) List<@NotNull @Valid Receipt> receipts,
-      @Pattern(regexp="CONDITIONAL|NEXT") String transitionKind,
+      @Pattern(regexp="CONDITIONAL|NEXT|ADD_ROW") String transitionKind,
       @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String navigationRef) {
     public Reobserve { if(transitionKind==null)transitionKind="CONDITIONAL"; }
   }

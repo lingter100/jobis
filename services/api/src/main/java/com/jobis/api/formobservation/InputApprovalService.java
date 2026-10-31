@@ -134,8 +134,8 @@ public class InputApprovalService {
     require("ready_for_field_review".equals(preview.get("status")),422,"MATERIAL_REVIEW_REQUIRED");
     require(input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
     require(input.bindings().stream().map(Binding::fieldRef).distinct().count()==input.bindings().size(),422,"DUPLICATE_FIELD_BINDING");
-    require(input.navigationRef()==null || (obs.input.controls().size()==1
-        && obs.input.controls().getFirst().ref().equals(input.navigationRef())),422,"INPUT_NAVIGATION_REQUIRES_REVIEW");
+    require(input.navigationRef()==null || obs.input.controls().stream().anyMatch(c->c.ref().equals(input.navigationRef())
+        && (c.action()==Navigation.ADD_ROW || obs.input.controls().stream().filter(n->n.action()==Navigation.NEXT).count()==1)),422,"INPUT_NAVIGATION_REQUIRES_REVIEW");
     var materials=selected(preview);
     for(var binding:input.bindings()) {
       var field=obs.input.fields().stream().filter(f->f.ref().equals(binding.fieldRef())).findFirst().orElseThrow(()->new FormWorkspaceService.Failure(422,"INPUT_FIELD_NOT_FOUND"));

@@ -192,6 +192,40 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     agent(device,route,request).andExpect(status().isOk());
     request.put("transitionKind","CONDITIONAL");request.remove("navigationRef");agent(device,route,request).andExpect(status().isConflict());
   }
+  @Test void repeatedRowRequiresExactApprovalSamePageScopeAndCompleteReceipts() throws Exception {
+    var job=claimed();var input=observationInput();
+    input.put("controls",List.of(Map.of("ref","addSchool","action","ADD_ROW","label","학력 추가"),
+        Map.of("ref","addWork","action","ADD_ROW","label","경력 추가"),Map.of("ref","next0","action","NEXT","label","다음")));
+    var obs=body(agent(device,"observations",input).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());
+    job.put("observationId",obs.get("id"));var grant=grantInput(obs);grant.put("navigationRef","addSchool");
+    approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());
+    var nextInput=nextObservationInput(job);
+    var field=new HashMap<>(((List<Map<String,Object>>)nextInput.get("fields")).getFirst());field.put("label","학력 2\n학교명");
+    nextInput.put("fields",List.of(field));
+    var next=body(agent(device,"observations",nextInput).andExpect(status().isOk()));var request=reviewInput(job,grant,next);
+    request.put("transitionKind","ADD_ROW");request.put("navigationRef","addWork");String route="jobs/"+job.get("id")+"/reobserve";
+    agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_NAVIGATION_NOT_APPROVED"));
+    request.put("navigationRef","addSchool");var receipts=request.get("receipts");request.put("receipts",List.of());
+    agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_RECEIPTS_MISMATCH"));request.put("receipts",receipts);
+    nextInput.put("id",UUID.randomUUID().toString());field.put("label","경력 2\n회사명");
+    var other=body(agent(device,"observations",nextInput).andExpect(status().isOk()));request.put("observationId",other.get("id"));
+    agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_ROW_SCOPE_MISMATCH"));
+    nextInput.put("id",UUID.randomUUID().toString());field.put("label","학력 2\n학교명");nextInput.put("pageUrl","https://careers.example.com/another");
+    other=body(agent(device,"observations",nextInput).andExpect(status().isOk()));request.put("observationId",other.get("id"));
+    agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_REOBSERVATION_MISMATCH"));
+    request.put("observationId",next.get("id"));
+    agent(device,route,request).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval"))
+        .andExpect(jsonPath("$.rounds[0].result.transitionKind").value("ADD_ROW"));
+    agent(device,route,request).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_approval WHERE id=?",String.class,grant.get("id"))).isEqualTo("revoked");
+  }
+  @Test void repeatControlLabelCannotClaimAnotherActionOrSubmit() throws Exception {
+    for(var control:List.of(Map.of("ref","a","action","ADD_ROW","label","제출 추가"),
+        Map.of("ref","a","action","NEXT","label","학력 추가"),Map.of("ref","a","action","ADD_ROW","label","다음"))) {
+      var input=observationInput();input.put("controls",List.of(control));agent(device,"observations",input).andExpect(status().isBadRequest());
+    }
+  }
   @Test void reobservationRejectsDifferentSessionPageDeviceAndUnchangedRevision() throws Exception {
     var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
     for(String mode:List.of("session","url","revision","device")) {
