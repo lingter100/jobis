@@ -23,10 +23,19 @@ type Job = {
     result: { receipts: { fieldRef: string }[] } | null;
   }[];
 };
-const activeStates = ["queued", "observing", "awaiting_approval", "input_queued", "applying"];
+const activeStates = [
+  "queued",
+  "observing",
+  "waiting_auth",
+  "awaiting_approval",
+  "input_queued",
+  "applying",
+];
 const labels: Record<string, string> = {
   queued: "PC가 작업을 받기를 기다리고 있습니다. 앱이 켜져 있어야 합니다.",
   observing: "PC가 지원 페이지의 현재 입력칸을 확인하고 있습니다.",
+  waiting_auth:
+    "PC 앱이 별도로 연 채용 사이트 창에서 로그인해 주세요. 지원 양식이 확인되면 창이 닫히고 자동으로 이어갑니다. 다른 창의 로그인은 연결되지 않습니다.",
   awaiting_approval: "양식을 확인했습니다. 아래에서 문항과 자료를 연결해 승인해 주세요.",
   input_queued: "승인한 칸의 입력을 요청했습니다.",
   applying: "PC가 승인한 원문과 파일을 입력하고 확인하고 있습니다.",
@@ -163,8 +172,8 @@ export function InputJobPanel({
     <section aria-label="PC 지원 양식 작업" className="my-4 rounded border border-[#ddd] p-4">
       <h3 className="font-semibold">PC에서 현재 지원 양식 확인</h3>
       <p className="mt-1 text-sm text-[#666]">
-        현재 페이지에서 확인할 수 있는 답변·파일 입력칸을 가져옵니다. 로그인과 단계 이동이 필요한
-        페이지는 아직 이 경로에서 처리하지 않습니다.
+        현재 페이지의 답변·파일 입력칸을 가져옵니다. 로그인이 필요하면 PC 앱이 여는 창에서 직접
+        로그인해 주세요. 여러 단계의 이동은 아직 지원하지 않습니다.
       </p>
       <label className="mt-3 block text-sm">
         작업할 PC
@@ -227,8 +236,9 @@ export function InputJobPanel({
               )}
               {job.state === "needs_review" && (
                 <p className="mt-1">
-                  지원 페이지가 로그인·단계 이동을 요구하거나, 양식·승인·연결 상태가 바뀐 경우
-                  작업이 멈춥니다.
+                  {job.errorCode === "PC_LOGIN_WINDOW_CLOSED"
+                    ? "로그인 창이 닫혔습니다. 양식 확인을 다시 요청해 주세요."
+                    : "로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요."}
                 </p>
               )}
               {job.state === "awaiting_approval" && choices.length === 1 && (

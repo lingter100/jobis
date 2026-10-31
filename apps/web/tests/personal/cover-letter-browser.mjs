@@ -44,6 +44,7 @@ if (process.env.JOBIS_TEST_CSRF_DIAGNOSTICS === "1") {
 }
 const checks = [];
 const conditional = process.env.JOBIS_TEST_CONDITIONAL === "1";
+const authWait = process.env.JOBIS_TEST_AUTH_WAIT === "1";
 const password = "Test-" + randomUUID() + "!";
 let signupComplete = false;
 let catalogServer;
@@ -392,12 +393,29 @@ try {
           memory.delete(key);
         },
       },
-      openPage: async () => ({
-        page: formPage,
-        close: async () => {
-          runnerClosed = true;
-        },
-      }),
+      openPage: async (_job, _signal, authChanged) => {
+        if (authWait) {
+          await authChanged(true);
+          await page
+            .getByText("PC 앱이 별도로 연 채용 사이트 창에서 로그인해 주세요.", { exact: false })
+            .waitFor();
+          assert.equal(observations, 0);
+          assert.equal(await formPage.locator("textarea").first().inputValue(), "");
+          const waiting = await (
+            await context.request.get(api + "/api/v1/automation-input/jobs/" + job.id)
+          ).json();
+          assert.equal(waiting.state, "waiting_auth");
+          assert.equal(waiting.expiresAt, job.expiresAt);
+          await authChanged(false);
+          checks.push("actual_http_auth_wait_ui_and_resume");
+        }
+        return {
+          page: formPage,
+          close: async () => {
+            runnerClosed = true;
+          },
+        };
+      },
       assertOwner: async () => {
         const current = await (await context.request.get(api + "/api/v1/auth/me")).json();
         assert.equal(current.id, member.id);
