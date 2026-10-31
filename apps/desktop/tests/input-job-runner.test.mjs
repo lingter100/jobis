@@ -236,6 +236,19 @@ test("작업 요청에서 실제 원문·파일 입력과 영수증까지 실행
     await f.close();
   }
 });
+
+test("입력 영수증을 보낸 뒤에만 같은 세션에서 별도 저장 승인 경로를 실행한다",async()=>{
+  const f=await fixture();try {
+    const open=f.params.openPage;
+    f.params.openPage=async()=>({...await open(),prepareDraft:async()=>{}});
+    f.params.afterInputVerified=async({session,receipts})=>{
+      assert.equal(f.read().state,'input_verified');assert.equal(f.read().closed,0);
+      assert.equal(session.page,f.page);assert.equal(receipts.length,2);
+      return{status:'saved_reference_verified'};
+    };
+    const result=await runInputJob(f.params);assert.equal(result.draft.status,'saved_reference_verified');assert.equal(f.read().closed,1);
+  }finally{await f.close();}
+});
 test("결과 응답만 잃으면 영수증을 재전송하고 실제 입력은 한 번", async () => {
   const f = await fixture({ loseResult: true });
   try {

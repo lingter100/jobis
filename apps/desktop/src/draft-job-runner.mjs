@@ -72,7 +72,7 @@ export async function runDraftCycle({
     await check();
     let row = pending
       ? queue.drafts.find((d) => d.id === pending.id)
-      : queue.drafts.find((d) => d.state === "approved");
+      : queue.drafts.find((d) => d.state === "approved" && d.preparation?.adapterId === "lg-introduces.v1");
     if (pending && !row) {
       await store.remove(key);
       return false;

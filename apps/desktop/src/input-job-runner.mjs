@@ -28,6 +28,7 @@ export async function runInputJob({
   signal,
   notify = (_state, _message) => {},
   pollMs = 2000,
+  afterInputVerified,
 }) {
   require(job.ownerId === device.ownerId &&
     job.deviceId === device.deviceId &&
@@ -201,6 +202,7 @@ export async function runInputJob({
                 materialRef: binding.materialRef,
               },
               signal: localSignal,
+              prepareUpload: session.prepareUpload,
               assertOwner: async () => {
                 await check();
                 require((await ping()).state ===
@@ -330,6 +332,10 @@ export async function runInputJob({
       "input_verified",
       "승인한 칸의 입력값을 확인했어요. 지원서 저장·제출은 실행하지 않았습니다.",
     );
+    // 저장 승인을 기다리는 동안 같은 입력 세션을 유지한다. 입력 권한으로 저장하지 않는다.
+    if (heartbeat) {clearInterval(heartbeat); heartbeat=undefined;}
+    const draft = afterInputVerified && session.prepareDraft
+      ? await afterInputVerified({session,snapshot,receipts,signal:localSignal}) : null;
     return {
       state: "input_verified",
       receipts,
@@ -339,6 +345,7 @@ export async function runInputJob({
       })),
       persisted: false,
       submissionAuthorized: false,
+      ...(draft ? {draft} : {}),
     };
   } catch (error) {
     if (!receiptSent) {

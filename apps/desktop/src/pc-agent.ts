@@ -12,6 +12,7 @@ import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
 import { DraftJobClient } from "./draft-job-client.mjs";
 import { runDraftCycle } from "./draft-job-runner.mjs";
+import { runLiveDraftJob } from "./live-draft-job.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -114,6 +115,12 @@ export class PcAgent {
           openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
         }),
         notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        afterInputVerified:({session,snapshot,receipts,signal}:any)=>runLiveDraftJob({device,job,session,snapshot,receipts,signal,
+          client:this.drafts,store:this.store,assertOwner:()=>this.checkAppOwner(),
+          openSession:async({applicationUrl,signal}:any)=>openInputPage(applicationUrl,this.executablePath,signal,
+            await new InputSiteSessions(this.store).load(device,applicationUrl)),
+          notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        }),
       });
     } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
     finally {this.controller=null;}
