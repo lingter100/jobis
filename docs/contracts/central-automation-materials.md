@@ -109,7 +109,7 @@ PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload|select|che
 
 ## 별도 임시저장 승인 (174, ADR-0102·0103)
 
-현재 `lg-introduces.v1`은 LG의 한 공고·한 선택 직무 자기소개서 탭만 지원한다. 기존 `input_verified`와 `persisted:false`는 입력 당시 기록으로 유지한다. 별도 저장 준비의 `saved_verified`도 자기소개서 문항 범위에만 적용하며 사진·학력·증빙 전체 저장으로 표시하지 않는다.
+`lg-introduces.v1`은 LG의 한 공고·한 선택 직무 자기소개서 탭을 지원한다. `autoever-application.v1`은 현대오토에버의 확인한 추가 서술형·이력서·자기소개서 파일을 지원한다(ADR-0107). 기존 `input_verified`와 `persisted:false`는 입력 당시 기록으로 유지하고 별도 저장 결과와 구분한다. 사진·학력·증빙 전체 저장으로 표시하지 않는다.
 
 | 요청 | 동작 |
 | --- | --- |
@@ -124,9 +124,11 @@ PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload|select|che
 
 저장 준비는 `id, expectedOwnerId, inputJobId, adapterId, sectorId, before, questions`다. `before`는 `principalSha256, targetSha256, formSha256, state:draft, fields`이고 각 field는 `key:question-N, kind:TEXT, sha256`이다. questions는 같은 key와 원문 label/minLength/maxLength다. 답변 본문이나 로그인 정보는 준비 표에 넣지 않는다. 한 입력 작업당 준비는 하나, 준비 수명은10분과 원래 입력 작업 남은 수명 중 짧은 쪽이다. 재요청으로 늘리지 않는다.
 
-웹 승인 요청은 `expectedOwnerId, preparationHash, previewHash, selection, bindings:[{key,materialRef}], allowSave:true`다. selection은 현재 연결한 중앙 답변만 받으며 files/profile은 빈 배열이어야 한다. 모든 문항을 연결해야 하고 LF·UTF16 분량 규칙에 맞지 않으면 자르거나 고치지 않는다. 원문을 변경하면 다시 검토해야 한다.
+웹 승인 요청은 `expectedOwnerId, preparationHash, previewHash, selection, bindings:[{key,materialRef}], allowSave:true`다. LG는 현재 연결한 중앙 답변만 받으며 files/profile은 빈 배열이다. 현대오토에버는 `RESUME`·`COVER_LETTER` 파일을 추가로 선택할 수 있고 profile은 빈 배열이다. 모든 준비 항목을 연결해야 하며 LF·UTF16 분량 규칙에 맞지 않으면 자르거나 고치지 않는다. 원문을 변경하면 다시 검토해야 한다.
 
-발급 승인은 `{id,ownerId,adapterId,expiresAt,before,after}`와 canonical SHA-256이다. consume은 `{approvalHash}`를 받고 `{preparation,consumeToken,materials}`를 반환한다. check는 `{consumeToken}`이다. result는 토큰과 `status:saved_verified|needs_review, reason, writeAttempted, fieldsVerified, approvalSha256, manifestSha256, submissionAuthorized:false`다. 중앙 DB에는 소비 토큰 해시만 남기고 결과 본문에서는 토큰을 제거한다. 결과가 성공하려면 모든 문항 해시가 기대 after와 일치해야 한다.
+현대오토에버는 `sectorId`가 현재 URL의 공고 번호와 같아야 한다. 텍스트 key는 `question-N`이고, 파일은 `file-resume|file-cover-letter`, `kind:FILE_REFERENCE`, `sha256`(서버 첨부 참조·이름·크기의 canonical hash), `size`다. 파일 questions에는 `kind, purpose, sourceSha256, referenceSha256, size`가 추가된다. 중앙이 선택 파일의 소유권·원본 SHA·크기·용도를 재검사한다. 불투명 파일 참조, 저장 요청 본문, 로그인 상태는 PC 메모리에만 남고 이 계약에 넣지 않는다.
+
+발급 승인은 `{id,ownerId,adapterId,expiresAt,before,after}`와 canonical SHA-256이다. consume은 `{approvalHash}`를 받고 `{preparation,consumeToken,materials}`를 반환한다. check는 `{consumeToken}`이다. result는 토큰과 `status:saved_verified|saved_reference_verified|needs_review, reason, writeAttempted, fieldsVerified, approvalSha256, manifestSha256, submissionAuthorized:false`다. 중앙 DB에는 소비 토큰 해시만 남기고 결과 본문에서는 토큰을 제거한다. 성공하려면 모든 항목 해시가 기대 after와 일치해야 한다. FILE_REFERENCE가 있으면 성공 상태는 반드시 `saved_reference_verified`이며, 파일 전체 재다운로드 검증으로 승격하면 422다. 조회의 `scope:autoever_approved_fields`, `fileVerification:server_reference`로 범위를 표시한다.
 
 PC는 새 context의 실제 서버 조회로 기존 값/계정/양식을 확인한 뒤 한 번만 저장하고 다시 새 context로 읽는다. 서버는 이 PC 보고를 검증하여 기록하며 외부 사이트를 독립 조회했다고 표시하지 않는다. 응답 유실 때 원문을 새로 만들어 재시도하지 않는다. 소비 응답이 없으면 중지, 결과 응답만 없으면 영수증만 재전송한다. 실행 중 필요한 원문/토큰은 동일 회원·기기의 OS 보호 저장소에 잠시 보관하고 결과 생성 때 원문을 제거한다. 종료·만료·계정 변경 시 원문을 실행하지 않는다.
 
