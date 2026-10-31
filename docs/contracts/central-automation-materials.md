@@ -89,11 +89,11 @@
 | `POST /api/v1/pc-question-agent/devices/{device}/input/approvals/{id}/resolve` | 해당 PC·관찰·필드에 승인된 최신 원문/파일 정보만 전달 |
 | 같은 경로의 `/file` | 같은 조건을 다시 확인한 뒤 해당 필드의 파일 바이트 전달 |
 
-관찰은 `id, expectedOwnerId, postingId, positionId, pageUrl, siteSessionId, pageRevision, fields, controls?`다. 선택적 controls는 ADR-0098의 다음 버튼 참조이며 생략하면 빈 목록이다. fields의 각 항목은 `ref, kind(TEXT/FILE/SELECT/RADIO), label, required, maxLength, lengthUnit, filePurpose, accept, maxBytes, options`다. 텍스트 길이 단위는 `UTF16`, `CODE_POINT`, `UTF8_BYTE` 중 하나이며 미상이면 길이와 단위 둘 다 null이다. 파일 칸의 `filePurpose`가 미상/OTHER이면 승인을 막는다. 필드 ID는 PC에서 읽은 요소 참조이고 실행 코드나 선택자가 아니다.
+관찰은 `id, expectedOwnerId, postingId, positionId, pageUrl, siteSessionId, pageRevision, fields, controls?`다. 선택적 controls는 ADR-0098의 다음 버튼과 ADR-0101의 명시적 반복 이력 추가 참조이며 생략하면 빈 목록이다. fields의 각 항목은 `ref, kind(TEXT/FILE/SELECT/RADIO), label, required, maxLength, lengthUnit, filePurpose, accept, maxBytes, options`다. 텍스트 길이 단위는 `UTF16`, `CODE_POINT`, `UTF8_BYTE` 중 하나이며 미상이면 길이와 단위 둘 다 null이다. 파일 칸의 `filePurpose`가 미상/OTHER이면 승인을 막는다. 필드 ID는 PC에서 읽은 요소 참조이고 실행 코드나 선택자가 아니다.
 
 관찰은 20분간 유효하고 필드 100개·전체 JSON 250,000 UTF-8 바이트 이내다. 재전송은 수명을 늘리지 않는다. 선택형이 있으면 `coverage=visible_supported_fields.v2`, 기존 TEXT/FILE만 있으면 `visible_text_and_file_fields`다. SELECT/RADIO의 options는 `{ref,label,disabled}`이며 내부 코드·현재 선택값은 중앙에 보내지 않는다. 활성 label과 profile 원문이 정확히 하나 일치해야 한다. 현재 페이지의 지원 가능한 입력칸만 뜻하며 전체 지원 단계·닫힌 Shadow DOM·checkbox·로그인 계정 신원 검증 완료를 뜻하지 않는다. `siteSessionId`는 PC가 보유한 관찰 세션 UUID이며 사이트 회원 ID가 아니다. URL은 중앙 공고의 지원 URL과 HTTPS 출처가 같아야 한다. 다른 출처로 넘어가는 지원 페이지는 아직 별도 검증이 필요하다.
 
-승인 요청은 `id, expectedOwnerId, observationId, observationHash, previewHash, selection, bindings, navigationRef?`다. 선택적 navigationRef는 관찰된 유일한 NEXT 버튼만 가리키며 생략/null이면 이동을 허용하지 않는다. selection은 앞의 자료 검토 요청이고 bindings는 `[{fieldRef, materialRef}]`다. `materialRef`는 `answer:{documentId}:{itemId}`, `file:{materialId}`, `profile:{rowId}:{fieldKey}`. 한 칸에 두 자료를 승인할 수 없다. 승인 수명은 최대 10분이며 관찰 만료보다 길지 않다. 자료 원문은 승인 표에 복사하지 않는다.
+승인 요청은 `id, expectedOwnerId, observationId, observationHash, previewHash, selection, bindings, navigationRef?`다. 선택적 navigationRef는 관찰된 유일한 NEXT 버튼 또는 사용자가 고른 ADD_ROW 버튼 하나를 가리킨다. 생략/null이면 이동·행 추가를 허용하지 않으며 두 동작을 함께 승인하지 않는다. selection은 앞의 자료 검토 요청이고 bindings는 `[{fieldRef, materialRef}]`다. `materialRef`는 `answer:{documentId}:{itemId}`, `file:{materialId}`, `profile:{rowId}:{fieldKey}`. 한 칸에 두 자료를 승인할 수 없다. 승인 수명은 최대 10분이며 관찰 만료보다 길지 않다. 자료 원문은 승인 표에 복사하지 않는다.
 
 resolve/file 요청은 `{observationHash, siteSessionId, pageRevision, fieldRef}`다. 호출 때마다 연결된 기기·회원·철회/만료·공고 대상 해시·관찰 해시·자료 revision/해시·필드 용도/분량을 대조한다. 다른 파일 ID나 다운로드 URL을 받지 않는다. 하나라도 달라지면 403/409/422로 멈춘다. 회원 잠금 이후 원본을 읽어 같은 회원의 자료 수정과 순서를 맞춘다. 공고 API 조회는 DB 잠금 전에 수행한다.
 
@@ -103,7 +103,30 @@ PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload|select|che
 
 공통 자동지원 화면의 ‘실제 문항과 자료 연결’에서 실제 관찰을 선택하고 원문/첨부를 확인해 승인·철회할 수 있다. 같은 문항 이름 또는 같은 용도의 유일한 자료만 규칙으로 제안한다. 이는 AI 의미 매칭 완료를 뜻하지 않는다. 답변이 여러 개면 임의로 고르지 않는다. 화면은 분량·파일 용도/형식/크기를 먼저 확인하고 서버가 다시 검증한다. 응답이 유실되면 동일 UUID/내용으로 재확인하며, 새로고침 후 중앙 승인 목록에서 철회할 수 있다.
 
-현재 페이지의 관찰 요청과 승인 입력은 기존 PC 앱 작업 주기에 연결했다. [PC 작업 계약](pc-input-jobs.md)과 EXP-0095·0100~0103에 웹 요청→PC 관찰→웹 승인/시작→입력 확인 영수증·새로고침 검증을 기록한다. 현재 같은 앱의 사이트 세션 복원, 수동 로그인 뒤 자동 복귀, 조건부 재관찰, 승인한 제한적 다음 버튼까지 연결했다. 일반 사이트 탐색·전체 이력 반복 행 추가·채용 서버 첨부/저장·새 문맥 재조회는 후속이다. 자동 브라우저의 쓰기 HTTP 차단은 유지하며 무인으로 모든 사이트를 처리할 수 있다고 표시하지 않는다.
+현재 페이지의 관찰 요청과 승인 입력은 기존 PC 앱 작업 주기에 연결했다. [PC 작업 계약](pc-input-jobs.md)과 EXP-0095·0100~0103·0107에 웹 요청→PC 관찰→웹 승인/시작→입력 확인 영수증·새로고침 검증을 기록한다. 현재 같은 앱의 사이트 세션 복원, 수동 로그인 뒤 자동 복귀, 조건부 재관찰, 승인한 제한적 다음/이력 추가 버튼까지 연결했다. ADR-0102·0103의 LG 자기소개서 저장은 아래 별도 승인과 연결하고 EXP-0109에서 합성 HTTP로 검증했다. 일반 사이트 탐색·다양한 반복 UI·채용 서버 첨부/전체 이력 저장은 후속이다. 무인으로 모든 사이트를 처리할 수 있다고 표시하지 않는다.
+
+## 별도 임시저장 승인 (174, ADR-0102·0103)
+
+현재 `lg-introduces.v1`은 LG의 한 공고·한 선택 직무 자기소개서 탭만 지원한다. 기존 `input_verified`와 `persisted:false`는 입력 당시 기록으로 유지한다. 별도 저장 준비의 `saved_verified`도 자기소개서 문항 범위에만 적용하며 사진·학력·증빙 전체 저장으로 표시하지 않는다.
+
+| 요청 | 동작 |
+| --- | --- |
+| `GET /api/v1/pc-question-agent/devices/{device}/input/drafts` | 해당 PC의 완료된 입력 중 준비 후보와 승인/소비 상태 조회 |
+| 같은 경로 `POST` | PC가 읽은 사이트 계정/대상/양식/기존 값 해시와 문항을 준비 |
+| `GET /api/v1/automation-drafts` · `/{id}` | 회원 본인의 준비/승인/결과 조회 |
+| `POST /api/v1/automation-drafts/{id}/approve` | 문항별 중앙 원본 참조와 현재 버전·해시·분량, 별도 `allowSave:true` 확인 |
+| `DELETE /api/v1/automation-drafts/{id}?expectedOwnerId=...` | 미시작은 철회, 소비 후는 미확인으로 중단 |
+| PC 경로 `/{id}/consume` | 승인 한 번 소비. 처음만 실행 토큰과 원문을 받음 |
+| PC 경로 `/{id}/check` | 실행 전/후 동일 기기·자료/공고·승인 유효성 재검사 |
+| PC 경로 `/{id}/result` | 원문 없는 재조회 영수증. 같은 결과 재전송만 허용 |
+
+저장 준비는 `id, expectedOwnerId, inputJobId, adapterId, sectorId, before, questions`다. `before`는 `principalSha256, targetSha256, formSha256, state:draft, fields`이고 각 field는 `key:question-N, kind:TEXT, sha256`이다. questions는 같은 key와 원문 label/minLength/maxLength다. 답변 본문이나 로그인 정보는 준비 표에 넣지 않는다. 한 입력 작업당 준비는 하나, 준비 수명은10분과 원래 입력 작업 남은 수명 중 짧은 쪽이다. 재요청으로 늘리지 않는다.
+
+웹 승인 요청은 `expectedOwnerId, preparationHash, previewHash, selection, bindings:[{key,materialRef}], allowSave:true`다. selection은 현재 연결한 중앙 답변만 받으며 files/profile은 빈 배열이어야 한다. 모든 문항을 연결해야 하고 LF·UTF16 분량 규칙에 맞지 않으면 자르거나 고치지 않는다. 원문을 변경하면 다시 검토해야 한다.
+
+발급 승인은 `{id,ownerId,adapterId,expiresAt,before,after}`와 canonical SHA-256이다. consume은 `{approvalHash}`를 받고 `{preparation,consumeToken,materials}`를 반환한다. check는 `{consumeToken}`이다. result는 토큰과 `status:saved_verified|needs_review, reason, writeAttempted, fieldsVerified, approvalSha256, manifestSha256, submissionAuthorized:false`다. 중앙 DB에는 소비 토큰 해시만 남기고 결과 본문에서는 토큰을 제거한다. 결과가 성공하려면 모든 문항 해시가 기대 after와 일치해야 한다.
+
+PC는 새 context의 실제 서버 조회로 기존 값/계정/양식을 확인한 뒤 한 번만 저장하고 다시 새 context로 읽는다. 서버는 이 PC 보고를 검증하여 기록하며 외부 사이트를 독립 조회했다고 표시하지 않는다. 응답 유실 때 원문을 새로 만들어 재시도하지 않는다. 소비 응답이 없으면 중지, 결과 응답만 없으면 영수증만 재전송한다. 실행 중 필요한 원문/토큰은 동일 회원·기기의 OS 보호 저장소에 잠시 보관하고 결과 생성 때 원문을 제거한다. 종료·만료·계정 변경 시 원문을 실행하지 않는다.
 
 ## 의미 기반 자료 제안 (214, ADR-0099)
 
