@@ -173,6 +173,25 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,next)).andExpect(status().isOk()).andExpect(jsonPath("$.rounds.length()").value(2)).andExpect(jsonPath("$.rounds[1].state").value("verified"));
     jdbc.update("DELETE FROM pc_question_device WHERE device_id=?",device.get("deviceId"));assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_round",Integer.class)).isZero();
   }
+  @Test void nextPageRequiresApprovedControlCompleteReceiptsAndSameSiteSession() throws Exception {
+    var job=claimed();var input=observationInput();input.put("controls",List.of(Map.of("ref","next0","action","NEXT","label","다음")));
+    var obs=body(agent(device,"observations",input).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());
+    job.put("observationId",obs.get("id"));var grant=grantInput(obs);grant.put("navigationRef","next0");approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());
+    var nextInput=nextObservationInput(job);nextInput.put("pageUrl","https://careers.example.com/apply/step3");
+    var next=body(agent(device,"observations",nextInput).andExpect(status().isOk()));var request=reviewInput(job,grant,next);String route="jobs/"+job.get("id")+"/reobserve";
+    agent(device,route,request).andExpect(status().isUnprocessableContent());
+    request.put("transitionKind","NEXT");agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_NAVIGATION_NOT_APPROVED"));
+    request.put("navigationRef","next0");var all=request.get("receipts");request.put("receipts",List.of());agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_RECEIPTS_MISMATCH"));
+    request.put("receipts",all);
+    nextInput.put("id",UUID.randomUUID().toString());nextInput.put("siteSessionId",UUID.randomUUID().toString());
+    var other=body(agent(device,"observations",nextInput).andExpect(status().isOk()));request.put("observationId",other.get("id"));
+    agent(device,route,request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_REOBSERVATION_MISMATCH"));
+    request.put("observationId",next.get("id"));
+    agent(device,route,request).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval")).andExpect(jsonPath("$.rounds[0].result.transitionKind").value("NEXT"));
+    agent(device,route,request).andExpect(status().isOk());
+    request.put("transitionKind","CONDITIONAL");request.remove("navigationRef");agent(device,route,request).andExpect(status().isConflict());
+  }
   @Test void reobservationRejectsDifferentSessionPageDeviceAndUnchangedRevision() throws Exception {
     var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
     for(String mode:List.of("session","url","revision","device")) {

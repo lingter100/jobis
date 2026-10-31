@@ -11,7 +11,7 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
-/** 승인한 칸에 승인한 중앙 원본만 전달한다. 사이트 클릭/저장/제출 권한은 발급하지 않는다. */
+/** 승인한 칸의 중앙 원본과 별도로 확인한 다음 버튼만 허용한다. 저장/제출은 포함하지 않는다. */
 @Service
 public class InputApprovalService {
   private final FormWorkspaceService work;
@@ -69,6 +69,8 @@ public class InputApprovalService {
   private void validateObservation(Observation input,Map<String,Object> target) {
     require(https(input.pageUrl()).getHost().equalsIgnoreCase(https((String)target.get("applicationUrl")).getHost()),422,"INPUT_PAGE_ORIGIN_MISMATCH");
     require(input.fields().stream().map(Field::ref).distinct().count()==input.fields().size(),422,"DUPLICATE_FIELD_REF");
+    require(input.controls().stream().map(Control::ref).distinct().count()==input.controls().size()
+        && input.controls().stream().noneMatch(c->input.fields().stream().anyMatch(f->f.ref().equals(c.ref()))),422,"DUPLICATE_CONTROL_REF");
     for(var field:input.fields()) {
       require((field.kind()==Kind.SELECT || field.kind()==Kind.RADIO) || field.options().isEmpty(),422,"INPUT_FIELD_CONSTRAINT_INVALID");
       if((field.kind()==Kind.SELECT || field.kind()==Kind.RADIO)) {
@@ -131,6 +133,8 @@ public class InputApprovalService {
     require("ready_for_field_review".equals(preview.get("status")),422,"MATERIAL_REVIEW_REQUIRED");
     require(input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
     require(input.bindings().stream().map(Binding::fieldRef).distinct().count()==input.bindings().size(),422,"DUPLICATE_FIELD_BINDING");
+    require(input.navigationRef()==null || (obs.input.controls().size()==1
+        && obs.input.controls().getFirst().ref().equals(input.navigationRef())),422,"INPUT_NAVIGATION_REQUIRES_REVIEW");
     var materials=selected(preview);
     for(var binding:input.bindings()) {
       var field=obs.input.fields().stream().filter(f->f.ref().equals(binding.fieldRef())).findFirst().orElseThrow(()->new FormWorkspaceService.Failure(422,"INPUT_FIELD_NOT_FOUND"));

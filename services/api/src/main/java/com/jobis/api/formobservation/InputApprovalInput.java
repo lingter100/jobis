@@ -11,6 +11,9 @@ public final class InputApprovalInput {
   private InputApprovalInput() {}
   public enum Kind { TEXT, FILE, SELECT, RADIO }
   public enum LengthUnit { UTF16, CODE_POINT, UTF8_BYTE }
+  public enum Navigation { NEXT }
+  public record Control(@NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String ref,
+      @NotNull Navigation action, @NotBlank @Pattern(regexp="다음|다음 단계|Next") String label) {}
   public record Option(@NotBlank @Pattern(regexp="o[0-9]{1,3}") String ref,
       @NotNull @Size(max=500) String label, boolean disabled) {}
   public record Field(
@@ -28,7 +31,10 @@ public final class InputApprovalInput {
       @NotBlank @Size(max=200) String postingId, @NotBlank @Size(max=200) String positionId,
       @NotBlank @Size(max=2048) String pageUrl, @NotNull UUID siteSessionId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
-      @NotNull @Size(min=1,max=100) List<@NotNull @Valid Field> fields) {}
+      @NotNull @Size(min=1,max=100) List<@NotNull @Valid Field> fields,
+      @Size(max=10) List<@NotNull @Valid Control> controls) {
+    public Observation { if(controls==null)controls=List.of(); }
+  }
   public record Binding(
       @NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String fieldRef,
       @NotBlank @Size(max=100) String materialRef) {}
@@ -37,7 +43,8 @@ public final class InputApprovalInput {
       @NotNull UUID observationId, @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,
       @NotNull @Valid MaterialPreviewService.Input selection,
-      @NotNull @Size(min=1,max=80) List<@NotNull @Valid Binding> bindings) {}
+      @NotNull @Size(min=1,max=80) List<@NotNull @Valid Binding> bindings,
+      @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String navigationRef) {}
   public record Resolve(
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
       @NotNull UUID siteSessionId,

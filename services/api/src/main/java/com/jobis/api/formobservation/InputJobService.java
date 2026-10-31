@@ -174,22 +174,28 @@ public class InputJobService {
   public Map<String,Object> reobserve(String device,String credential,String id,Reobserve input) {
     long owner=deviceOwner(device,credential);var pending=row(owner,id);require(pending.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
     var target=work.gateway.materialTarget(pending.posting,pending.position);
-    String transition=hash(canonical(Map.of("approvalId",input.approvalId(),"observationId",input.observationId(),"receipts",input.receipts())));
+    String transition=hash(canonical(Map.of("approvalId",input.approvalId(),"observationId",input.observationId(),"receipts",input.receipts(),
+        "transitionKind",input.transitionKind(),"navigationRef",Objects.toString(input.navigationRef(),""))));
     return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
       var prior=work.jdbc.queryForList("SELECT transition_hash FROM automation_input_round WHERE job_id=? AND approval_id=? AND transition_hash IS NOT NULL",String.class,id,input.approvalId().toString());
       if(!prior.isEmpty()) {require(prior.getFirst().equals(transition),409,"INPUT_JOB_REOBSERVATION_CONFLICT");return view(row);}
       require(row.state.equals("applying")&&input.approvalId().toString().equals(row.approval),409,"INPUT_JOB_STATE_CHANGED");
       require(rounds(id).size()<10,409,"INPUT_JOB_ROUND_LIMIT");
       var previous=(InputApprovalInput.Observation)approvals.getObservation(owner,row.observation).get("observation");
+      boolean advancing="NEXT".equals(input.transitionKind());
+      var approval=(InputApprovalInput.Approval)grant(row,row.approval).get("approval");
+      require(advancing ? input.navigationRef()!=null && input.navigationRef().equals(approval.navigationRef())
+          && previous.controls().size()==1 && previous.controls().getFirst().ref().equals(input.navigationRef())
+          : input.navigationRef()==null,422,"INPUT_JOB_NAVIGATION_NOT_APPROVED");
       var observed=approvals.getObservation(owner,input.observationId().toString());var next=(InputApprovalInput.Observation)observed.get("observation");
       require(device.equals(observed.get("deviceId"))&&row.posting.equals(next.postingId())&&row.position.equals(next.positionId())
           &&row.targetHash.equals(FormWorkspaceService.hash(observed.get("target")))
-          &&previous.pageUrl().equals(next.pageUrl())&&previous.siteSessionId().equals(next.siteSessionId())
-          &&!previous.pageRevision().equals(next.pageRevision()),422,"INPUT_JOB_REOBSERVATION_MISMATCH");
+          &&(advancing || previous.pageUrl().equals(next.pageUrl()))&&previous.siteSessionId().equals(next.siteSessionId())
+          &&(!previous.pageRevision().equals(next.pageRevision()) || advancing && !previous.pageUrl().equals(next.pageUrl())),422,"INPUT_JOB_REOBSERVATION_MISMATCH");
       require(now().isBefore(Instant.parse((String)observed.get("expiresAt"))),409,"INPUT_OBSERVATION_EXPIRED");
-      validateReceipts(owner,row,input.receipts(),false,target);
+      validateReceipts(owner,row,input.receipts(),advancing,target);
       int changed=work.jdbc.update("UPDATE automation_input_round SET state='reobserved',next_observation_id=?,receipts_json=?,transition_hash=?,updated_at=? WHERE job_id=? AND approval_id=? AND state='applying'",
-          input.observationId().toString(),canonical(Map.of("receipts",input.receipts())),transition,Timestamp.from(now()),id,row.approval);
+          input.observationId().toString(),canonical(Map.of("receipts",input.receipts(),"transitionKind",input.transitionKind())),transition,Timestamp.from(now()),id,row.approval);
       require(changed==1,409,"INPUT_JOB_ROUND_CHANGED");revoke(row);
       work.jdbc.update("UPDATE automation_input_job SET observation_id=?,approval_id=NULL,state='awaiting_approval',updated_at=? WHERE id=?",input.observationId().toString(),Timestamp.from(now()),id);
       return view(row(owner,id));});

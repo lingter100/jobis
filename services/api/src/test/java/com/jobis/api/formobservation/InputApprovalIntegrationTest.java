@@ -44,6 +44,19 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
   Map<String,Object> resolution(Map<String,Object> obs,String field) {
     var input=(Map<?,?>)obs.get("observation");return new HashMap<>(Map.of("observationHash",obs.get("observationHash"),"siteSessionId",input.get("siteSessionId"),"pageRevision",input.get("pageRevision"),"fieldRef",field));
   }
+  @Test void navigationApprovalRequiresOneObservedNextAndDoesNotAuthorizeSubmit() throws Exception {
+    var input=observationInput();var next=Map.of("ref","next0","action","NEXT","label","다음");
+    input.put("controls",List.of(next));var obs=body(agent(device,"observations",input).andExpect(status().isOk()));
+    var grant=grantInput(obs);grant.put("navigationRef","missing");
+    approve(grant,1).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_NAVIGATION_REQUIRES_REVIEW"));
+    grant.put("navigationRef","next0");approve(grant,1).andExpect(status().isOk()).andExpect(jsonPath("$.approval.navigationRef").value("next0")).andExpect(jsonPath("$.submissionAuthorized").value(false));
+    input.put("id",UUID.randomUUID().toString());input.put("controls",List.of(next,Map.of("ref","next1","action","NEXT","label","Next")));
+    obs=body(agent(device,"observations",input).andExpect(status().isOk()));grant=grantInput(obs);grant.put("navigationRef","next0");approve(grant,1).andExpect(status().isUnprocessableContent());
+    input.put("id",UUID.randomUUID().toString());input.put("controls",List.of(Map.of("ref","next0","action","SUBMIT","label","다음")));
+    agent(device,"observations",input).andExpect(status().isBadRequest());
+    input.put("controls",List.of(Map.of("ref","question_1","action","NEXT","label","다음")));
+    agent(device,"observations",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DUPLICATE_CONTROL_REF"));
+  }
   @Test void approvedFieldResolvesExactOriginalAndStoresOnlyReferences() throws Exception {
     var obs=observe();var grant=grantInput(obs);approve(grant,1).andExpect(status().isOk()).andExpect(jsonPath("$.submissionAuthorized").value(false));
     agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"question_1")).andExpect(status().isOk())

@@ -23,7 +23,11 @@ public final class InputJobInput {
       @NotNull @Size(min=1,max=80) List<@NotNull @Valid Receipt> receipts) {}
   public record Reobserve(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotNull UUID approvalId,@NotNull UUID observationId,
-      @NotNull @Size(max=80) List<@NotNull @Valid Receipt> receipts) {}
+      @NotNull @Size(max=80) List<@NotNull @Valid Receipt> receipts,
+      @Pattern(regexp="CONDITIONAL|NEXT") String transitionKind,
+      @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String navigationRef) {
+    public Reobserve { if(transitionKind==null)transitionKind="CONDITIONAL"; }
+  }
   public record Failed(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="PC_(?:INPUT|SITE|APP|NETWORK|LOGIN|EXISTING|APPROVED|ANSWER|FILE|EXACT|UPLOAD|SESSION)_[A-Z_]{1,45}") String errorCode) {}
 }
