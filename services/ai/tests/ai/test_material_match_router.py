@@ -164,3 +164,16 @@ def test_consensus_mid_batch_error_discards_partial_proposals_and_reports_attemp
     assert result.headers["X-Material-Model-Requests"] == "2"
     monkeypatch.setenv("MATERIAL_MATCH_POLICY", "typo")
     assert post(setup).json()["detail"] == "MATERIAL_MODEL_NOT_CONFIGURED"
+
+
+def test_enabled_feature_defaults_to_consensus_without_changing_disabled_default(setup, monkeypatch):
+    monkeypatch.delenv("MATERIAL_MATCH_POLICY")
+    setup[2]["items"][0]["candidates"] = [
+        {**setup[2]["items"][0]["candidates"][0], "material_ref": f"r{i}"} for i in range(3)]
+    async def choose(*_args): return "r0"
+    monkeypatch.setattr(module, "select", choose)
+    result = post(setup)
+    assert result.json()["suggestions"][0]["material_ref"] is None
+    assert result.headers["X-Material-Model-Requests"] == "3"
+    monkeypatch.delenv("MATERIAL_MATCH_ENABLED")
+    assert post(setup).status_code == 503

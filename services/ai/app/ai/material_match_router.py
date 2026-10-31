@@ -141,7 +141,7 @@ async def suggest(request: Request, response: Response):
     if os.environ.get("MATERIAL_MATCH_ENABLED") != "true":
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
     model, model_ref = os.environ.get("MATERIAL_MATCH_MODEL", ""), os.environ.get("MATERIAL_MATCH_MODEL_REF", "")
-    policy = os.environ.get("MATERIAL_MATCH_POLICY", "single")
+    policy = os.environ.get("MATERIAL_MATCH_POLICY", "order_consensus")
     try:
         endpoint = local_endpoint(os.environ.get("MATERIAL_MATCH_ENDPOINT", ""))
         if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model_ref) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model):
