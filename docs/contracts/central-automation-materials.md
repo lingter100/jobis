@@ -79,7 +79,7 @@
 
 | 요청 | 동작 |
 | --- | --- |
-| `POST /api/v1/pc-question-agent/devices/{device}/input/observations` | 연결된 PC가 읽은 텍스트·파일 입력칸 관찰 저장 |
+| `POST /api/v1/pc-question-agent/devices/{device}/input/observations` | 연결된 PC가 읽은 텍스트·파일·단일 선택 입력칸 관찰 저장 |
 | `GET /api/v1/automation-input/observations` | 본인의 만료 전 최근 관찰 20개 |
 | `GET /api/v1/automation-input/observations/{id}` | 원래 기기·실제 URL·공고/직무·필드·관찰 해시 조회 |
 | `POST /api/v1/automation-input/approvals` | 회원이 관찰된 칸과 자료 버전을 명시적으로 연결 |
@@ -89,22 +89,22 @@
 | `POST /api/v1/pc-question-agent/devices/{device}/input/approvals/{id}/resolve` | 해당 PC·관찰·필드에 승인된 최신 원문/파일 정보만 전달 |
 | 같은 경로의 `/file` | 같은 조건을 다시 확인한 뒤 해당 필드의 파일 바이트 전달 |
 
-관찰은 `id, expectedOwnerId, postingId, positionId, pageUrl, siteSessionId, pageRevision, fields`다. fields의 각 항목은 `ref, kind(TEXT/FILE), label, required, maxLength, lengthUnit, filePurpose, accept, maxBytes`다. 텍스트 길이 단위는 `UTF16`, `CODE_POINT`, `UTF8_BYTE` 중 하나이며 미상이면 길이와 단위 둘 다 null이다. 파일 칸의 `filePurpose`가 미상/OTHER이면 승인을 막는다. 필드 ID는 PC에서 읽은 요소 참조이고 실행 코드나 선택자가 아니다.
+관찰은 `id, expectedOwnerId, postingId, positionId, pageUrl, siteSessionId, pageRevision, fields`다. fields의 각 항목은 `ref, kind(TEXT/FILE/SELECT), label, required, maxLength, lengthUnit, filePurpose, accept, maxBytes, options`다. 텍스트 길이 단위는 `UTF16`, `CODE_POINT`, `UTF8_BYTE` 중 하나이며 미상이면 길이와 단위 둘 다 null이다. 파일 칸의 `filePurpose`가 미상/OTHER이면 승인을 막는다. 필드 ID는 PC에서 읽은 요소 참조이고 실행 코드나 선택자가 아니다.
 
-관찰은 20분간 유효하고 필드 100개·전체 JSON 250,000 UTF-8 바이트 이내다. 재전송은 수명을 늘리지 않는다. `coverage=visible_text_and_file_fields`이므로 현재 페이지의 지원 가능한 입력칸만 뜻한다. 전체 지원 단계·닫힌 Shadow DOM·선택형 항목·로그인 계정 신원 검증 완료를 뜻하지 않는다. `siteSessionId`는 PC가 보유한 관찰 세션 UUID이며 사이트 회원 ID가 아니다. URL은 중앙 공고의 지원 URL과 HTTPS 출처가 같아야 한다. 다른 출처로 넘어가는 지원 페이지는 아직 별도 검증이 필요하다.
+관찰은 20분간 유효하고 필드 100개·전체 JSON 250,000 UTF-8 바이트 이내다. 재전송은 수명을 늘리지 않는다. 선택형이 있으면 `coverage=visible_supported_fields.v2`, 기존 TEXT/FILE만 있으면 `visible_text_and_file_fields`다. SELECT의 options는 `{ref,label,disabled}`이며 내부 코드·현재 선택값은 중앙에 보내지 않는다. 활성 label과 profile 원문이 정확히 하나 일치해야 한다. 현재 페이지의 지원 가능한 입력칸만 뜻하며 전체 지원 단계·닫힌 Shadow DOM·radio/checkbox·로그인 계정 신원 검증 완료를 뜻하지 않는다. `siteSessionId`는 PC가 보유한 관찰 세션 UUID이며 사이트 회원 ID가 아니다. URL은 중앙 공고의 지원 URL과 HTTPS 출처가 같아야 한다. 다른 출처로 넘어가는 지원 페이지는 아직 별도 검증이 필요하다.
 
-승인 요청은 `id, expectedOwnerId, observationId, observationHash, previewHash, selection, bindings`다. selection은 앞의 자료 검토 요청이고 bindings는 `[{fieldRef, materialRef}]`다. `materialRef`는 `answer:{documentId}:{itemId}` 또는 `file:{materialId}`. 한 칸에 두 자료를 승인할 수 없다. 승인 수명은 최대 10분이며 관찰 만료보다 길지 않다. 자료 원문은 승인 표에 복사하지 않는다.
+승인 요청은 `id, expectedOwnerId, observationId, observationHash, previewHash, selection, bindings`다. selection은 앞의 자료 검토 요청이고 bindings는 `[{fieldRef, materialRef}]`다. `materialRef`는 `answer:{documentId}:{itemId}`, `file:{materialId}`, `profile:{rowId}:{fieldKey}`. 한 칸에 두 자료를 승인할 수 없다. 승인 수명은 최대 10분이며 관찰 만료보다 길지 않다. 자료 원문은 승인 표에 복사하지 않는다.
 
 resolve/file 요청은 `{observationHash, siteSessionId, pageRevision, fieldRef}`다. 호출 때마다 연결된 기기·회원·철회/만료·공고 대상 해시·관찰 해시·자료 revision/해시·필드 용도/분량을 대조한다. 다른 파일 ID나 다운로드 URL을 받지 않는다. 하나라도 달라지면 403/409/422로 멈춘다. 회원 잠금 이후 원본을 읽어 같은 회원의 자료 수정과 순서를 맞춘다. 공고 API 조회는 DB 잠금 전에 수행한다.
 
 대표 차단 코드: `INPUT_PAGE_CHANGED`, `INPUT_APPROVAL_INACTIVE`, `INPUT_DEVICE_MISMATCH`, `MATERIAL_REVISION_CHANGED`, `FILE_PURPOSE_MISMATCH`, `ANSWER_LENGTH_EXCEEDED`. 파일은 원본 크기·SHA256이 맞는지 PC에서도 다시 확인하며 평문 임시 파일로 저장하지 않는다.
 
-PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload, fieldRef, materialRef}`만 처리한다. 요소가 바뀌거나 현재 입력값이 바뀌면 재관찰을 요구한다. 원문을 잘라 넣거나 기존 다른 답변/파일을 덮어쓰지 않는다. 사용자 마우스·키보드를 점유하지 않는 별도 headless 브라우저에서 사용한다. 현재 값 원문은 PC 메모리에서만 비교하고 중앙 관찰에는 보내지 않는다. 새로 입력한 파일도 DOM File의 실제 바이트 해시를 확인한다. `inputVerified=true, persisted=false`는 입력칸 검증만 성공했다는 뜻이다. 페이지 저장 성공으로 해석하면 안 된다.
+PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload|select, fieldRef, materialRef}`만 처리한다. 요소가 바뀌거나 현재 입력값이 바뀌면 재관찰을 요구한다. 원문을 잘라 넣거나 기존 다른 답변/파일을 덮어쓰지 않는다. 사용자 마우스·키보드를 점유하지 않는 별도 headless 브라우저에서 사용한다. 현재 값 원문은 PC 메모리에서만 비교하고 중앙 관찰에는 보내지 않는다. 새로 입력한 파일도 DOM File의 실제 바이트 해시를 확인한다. `inputVerified=true, persisted=false`는 입력칸 검증만 성공했다는 뜻이다. 페이지 저장 성공으로 해석하면 안 된다.
 
 공통 자동지원 화면의 ‘실제 문항과 자료 연결’에서 실제 관찰을 선택하고 원문/첨부를 확인해 승인·철회할 수 있다. 같은 문항 이름 또는 같은 용도의 유일한 자료만 규칙으로 제안한다. 이는 AI 의미 매칭 완료를 뜻하지 않는다. 답변이 여러 개면 임의로 고르지 않는다. 화면은 분량·파일 용도/형식/크기를 먼저 확인하고 서버가 다시 검증한다. 응답이 유실되면 동일 UUID/내용으로 재확인하며, 새로고침 후 중앙 승인 목록에서 철회할 수 있다.
 
-현재 페이지의 관찰 요청과 승인 입력은 기존 PC 앱 작업 주기에 연결했다. [PC 작업 계약](pc-input-jobs.md)과 EXP-0095에 웹 요청→PC 관찰→웹 승인/시작→입력 확인 영수증·새로고침 검증을 기록한다. 이 범용 경로는 공개 페이지의 TEXT/FILE 입력칸만 처리하고 쓰기 HTTP를 차단한다. 일반 사이트 탐색·로그인 유지·조건부 분기·전체 이력·채용 서버 첨부/저장·새 문맥 재조회는 후속이다. 무인으로 모든 사이트를 처리할 수 있다고 표시하지 않는다.
+현재 페이지의 관찰 요청과 승인 입력은 기존 PC 앱 작업 주기에 연결했다. [PC 작업 계약](pc-input-jobs.md)과 EXP-0095에 웹 요청→PC 관찰→웹 승인/시작→입력 확인 영수증·새로고침 검증을 기록한다. 이 범용 경로는 공개 페이지의 TEXT/FILE/단일 SELECT 입력칸만 처리하고 쓰기 HTTP를 차단한다. 일반 사이트 탐색·로그인 유지·조건부 분기·전체 이력·채용 서버 첨부/저장·새 문맥 재조회는 후속이다. 무인으로 모든 사이트를 처리할 수 있다고 표시하지 않는다.
 
 ## 다음 연결에서 반드시 유지할 조건
 
-135는 [지원용 반복 이력](application-profile.md)의 중앙 버전·행/항목별 원문 참조를 추가했다. 선택은 `profile:[{rowId,fieldKey,revision}]`이며 기존 요청에서 생략할 수 있다. `kind=profile`은 TEXT 칸에만 연결한다. 기존 자소서/파일의 종류나 참조 형식은 바꾸지 않는다. 174는 사이트 계정 확인·반복/선택형·다단계·임시저장/재조회를 이어야 한다. 중앙 조회 뒤 외부 사이트에 입력하는 사이의 짧은 시간까지 분산 트랜잭션으로 잠그는 구조는 아니다. 매 동작 직전 재검증·다운로드 후 재검증·PC 계정 전환/취소 감지로 중단하며, 이미 실행한 외부 동작은 재조회로 확인한다. 214의 모델 제안은 이 권한을 대신하지 않는다. 최종 제출 도구는 제공하지 않는다.
+135는 [지원용 반복 이력](application-profile.md)의 중앙 버전·행/항목별 원문 참조를 추가했다. 선택은 `profile:[{rowId,fieldKey,revision}]`이며 기존 요청에서 생략할 수 있다. `kind=profile`은 TEXT 또는 정확히 일치하는 SELECT 칸에 연결한다. 기존 자소서/파일의 종류나 참조 형식은 바꾸지 않는다. 174는 사이트 계정 확인·반복/radio/checkbox·다단계·임시저장/재조회를 이어야 한다. 중앙 조회 뒤 외부 사이트에 입력하는 사이의 짧은 시간까지 분산 트랜잭션으로 잠그는 구조는 아니다. 매 동작 직전 재검증·다운로드 후 재검증·PC 계정 전환/취소 감지로 중단하며, 이미 실행한 외부 동작은 재조회로 확인한다. 214의 모델 제안은 이 권한을 대신하지 않는다. 최종 제출 도구는 제공하지 않는다.
