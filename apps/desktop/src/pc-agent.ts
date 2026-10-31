@@ -10,6 +10,8 @@ import { openInputPage, openInputLogin } from "./input-page-browser.ts";
 import { InputSiteSessions } from "./input-site-session.mjs";
 import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
+import { DraftJobClient } from "./draft-job-client.mjs";
+import { runDraftCycle } from "./draft-job-runner.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -26,6 +28,7 @@ export class PcAgent {
   private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
   private client=new AgentClient(WEB_ORIGIN);
   private inputJobs=new InputJobClient(this.client);
+  private drafts=new DraftJobClient(this.client);
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){}
   private async checkAppOwner(){
@@ -69,6 +72,7 @@ export class PcAgent {
       await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
+      if(await this.executeDraft())return;
       // 입력 작업은 이 인스턴스에서 순차 실행한다. 기존 LG 문항 작업과 브라우저를 공유하지 않는다.
       const input=await this.inputJobs.claim(this.device).catch((error:any)=>{
         // 새 중앙 API가 아직 배포되지 않았어도 기존 문항 조회를 막지 않는다.
@@ -113,6 +117,23 @@ export class PcAgent {
       });
     } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
     finally {this.controller=null;}
+  }
+  private async executeDraft(){
+    const device=this.device!;const controller=new AbortController();this.controller=controller;
+    try {
+      return await runDraftCycle({device,client:this.drafts,store:this.store,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");},
+        openSession:async({applicationUrl,signal}:{applicationUrl:string;signal:AbortSignal})=>{
+          const sessions=new InputSiteSessions(this.store),state=await sessions.load(device,applicationUrl);
+          return openInputPage(applicationUrl,this.executablePath,signal,state);
+        },
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      });
+    } catch(error:any) {
+      if(error.status===404)return false;
+      if(error.status===401||error.message?.startsWith("PC_APP_"))throw error;
+      this.publish("needs_review","임시저장 승인을 확인하지 못했습니다. 저장을 반복하지 않고 상태를 다시 확인합니다.");return false;
+    } finally {this.controller=null;}
   }
   private async persist(){
     for(const [id,context]of this.contexts){
