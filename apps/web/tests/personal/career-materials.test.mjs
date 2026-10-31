@@ -310,6 +310,7 @@ test("증명서와 지원 문서는 기관·날짜를 유지하고 자격번호�
     "OTHER",
     "RESUME",
     "CAREER_STATEMENT",
+    "COVER_LETTER",
   ]) {
     const normalized = normalizeMaterialInput({
       ...input,

@@ -5,6 +5,7 @@ export type MaterialCategory =
   | "PORTFOLIO"
   | "RESUME"
   | "CAREER_STATEMENT"
+  | "COVER_LETTER"
   | "TRANSCRIPT"
   | "GRADUATION"
   | "MILITARY"
@@ -50,6 +51,7 @@ export const MATERIAL_CATEGORIES: { value: MaterialCategory; label: string; help
   { value: "AWARD", label: "상장·수상", help: "수상 내역과 상장을 기록해요" },
   { value: "PORTFOLIO", label: "포트폴리오", help: "프로젝트를 보여주는 자료를 모아요" },
   { value: "RESUME", label: "이력서", help: "지원서에 첨부할 이력서 원본을 보관해요" },
+  { value: "COVER_LETTER", label: "자기소개서 파일", help: "첨부용 자기소개서 원본을 보관해요" },
   {
     value: "CAREER_STATEMENT",
     label: "경력기술서",
