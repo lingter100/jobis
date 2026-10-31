@@ -48,8 +48,10 @@ def freeze(source, out):
     return report
 
 
-async def evaluate(data, out, endpoint, model_ref):
+async def evaluate(data, out, endpoint, model_ref, policy="single"):
     local_endpoint(endpoint)
+    if policy not in {"single", "order_consensus"}:
+        raise ValueError("MATERIAL_POLICY_INVALID")
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
     raw = (data / "cases.jsonl").read_bytes()
     if manifest["schema"] != "product-material-eval.v1" or hashlib.sha256(raw).hexdigest() != manifest["cases_sha256"]:
@@ -63,7 +65,8 @@ async def evaluate(data, out, endpoint, model_ref):
     out.mkdir(parents=True, exist_ok=False)
     token = secrets.token_urlsafe(32)
     os.environ.update(FORM_OBSERVATION_TOKEN=token, MATERIAL_MATCH_ENABLED="true",
-                      MATERIAL_MATCH_ENDPOINT=endpoint, MATERIAL_MATCH_MODEL="jobis-dom4b", MATERIAL_MATCH_MODEL_REF=model_ref)
+                      MATERIAL_MATCH_ENDPOINT=endpoint, MATERIAL_MATCH_MODEL="jobis-dom4b", MATERIAL_MATCH_MODEL_REF=model_ref,
+                      MATERIAL_MATCH_POLICY=policy)
     app = FastAPI(); app.include_router(router)
     results = []
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://product.test") as client:
@@ -76,6 +79,7 @@ async def evaluate(data, out, endpoint, model_ref):
             selected = response.json()["suggestions"][0]["material_ref"] if response and status == 200 else None
             result = {k: row[k] for k in ("id", "family", "condition", "gold")}
             result.update(selected=selected, status=status, seconds=elapsed, model_called=response is not None,
+                          model_requests=int(response.headers.get("X-Material-Model-Requests", "0")) if response else 0,
                           correct=status == 200 and selected == row["gold"])
             results.append(result)
             with (out / "predictions.jsonl").open("a", encoding="utf-8") as stream:
@@ -95,6 +99,8 @@ async def evaluate(data, out, endpoint, model_ref):
                   for condition in sorted({r["condition"] for r in results})},
               "model_ref": model_ref, "data_sha256": manifest["cases_sha256"], "synthetic_only": True,
               "model_calls": len(times), "model_correct": sum(r["model_called"] and r["correct"] for r in results),
+              "policy": policy, "model_decisions": len(times),
+              "inference_requests": sum(r["model_requests"] for r in results),
               "no_candidate_cases": len(rows)-len(times), "browser_actions": 0, "training": False}
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
@@ -107,11 +113,12 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path)
     parser.add_argument("--endpoint")
     parser.add_argument("--model-ref")
+    parser.add_argument("--policy", choices=["single", "order_consensus"], default="single")
     args = parser.parse_args()
     if args.source:
         report = freeze(args.source, args.data)
     else:
         if not all((args.out, args.endpoint, args.model_ref)):
             parser.error("평가에는 --out --endpoint --model-ref가 필요합니다")
-        report = asyncio.run(evaluate(args.data, args.out, args.endpoint, args.model_ref))
+        report = asyncio.run(evaluate(args.data, args.out, args.endpoint, args.model_ref, args.policy))
     print(json.dumps(report, ensure_ascii=False))
