@@ -1,10 +1,12 @@
+import asyncio
 import hashlib
 import json
 
 import pytest
 
+from app.ai import material_match_router
 from app.ai.material_selection_protocol import messages, validate_selection
-from modeling.form_agent.product_evaluate import convert
+from modeling.form_agent.product_evaluate import convert, evaluate
 from modeling.form_agent.product_probes import scenarios
 from modeling.form_agent.product_training import converted
 
@@ -55,3 +57,27 @@ def test_probe_permutations_keep_gold_identity_and_same_file_purpose():
             if chosen is not None: seen.append(chosen)
         if gold is not None: assert sorted(seen) == [0, 1, 2]
         if kind == "file": assert len({c["purpose"] for c in candidates}) == 1
+
+
+@pytest.mark.parametrize("no_candidates", [False, True])
+def test_evaluation_counts_model_requests_separately_from_decisions(tmp_path, monkeypatch, no_candidates):
+    for key in ("FORM_OBSERVATION_TOKEN", "MATERIAL_MATCH_ENABLED", "MATERIAL_MATCH_ENDPOINT",
+                "MATERIAL_MATCH_MODEL", "MATERIAL_MATCH_MODEL_REF", "MATERIAL_MATCH_POLICY"):
+        monkeypatch.setenv(key, "previous-test-value")
+    async def choose(_client, _endpoint, _model, item):
+        return next(c.material_ref for c in item.candidates if c.label == "이메일")
+    monkeypatch.setattr(material_match_router, "select", choose)
+    row = source()
+    empty = convert({**row, "id": "empty", "candidates": [], "gold": None})
+    rows = [empty] if no_candidates else [convert(row), empty]
+    data = tmp_path/"data"; data.mkdir()
+    raw = "".join(json.dumps(r, ensure_ascii=False)+"\n" for r in rows).encode()
+    (data/"cases.jsonl").write_bytes(raw)
+    (data/"manifest.json").write_text(json.dumps({"schema": "product-material-eval.v1", "cases": len(rows),
+        "cases_sha256": hashlib.sha256(raw).hexdigest()}), encoding="utf-8")
+    result = asyncio.run(evaluate(data, tmp_path/"result", "http://127.0.0.1:8893/v1", "synthetic", "order_consensus"))
+    assert result["correct"] == len(rows) and result["no_candidate_cases"] == 1
+    assert result["model_decisions"] == (0 if no_candidates else 1)
+    assert result["inference_requests"] == (0 if no_candidates else 2)
+    assert result["browser_actions"] == 0 and result["policy"] == "order_consensus"
+    if no_candidates: assert result["p50_seconds"] is None and result["p95_seconds"] is None

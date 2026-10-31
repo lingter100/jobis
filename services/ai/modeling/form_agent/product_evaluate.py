@@ -93,11 +93,13 @@ async def evaluate(data, out, endpoint, model_ref, policy="single"):
               "errors": sum(r["status"] != 200 for r in results),
               "positive": sum(r["gold"] is not None for r in results),
               "correct_abstention": sum(r["gold"] is None and r["correct"] for r in results),
-              "p50_seconds": statistics.median(times), "p95_seconds": times[int((len(times)-1)*.95)],
+              "p50_seconds": statistics.median(times) if times else None,
+              "p95_seconds": times[int((len(times)-1)*.95)] if times else None,
               "by_condition": {condition: {"n": sum(r["condition"] == condition for r in results),
                   "correct": sum(r["condition"] == condition and r["correct"] for r in results)}
                   for condition in sorted({r["condition"] for r in results})},
               "model_ref": model_ref, "data_sha256": manifest["cases_sha256"], "synthetic_only": True,
+              # model_calls는 기존 보고서 호환용 문항 수다. 실제 요청 수는 inference_requests다.
               "model_calls": len(times), "model_correct": sum(r["model_called"] and r["correct"] for r in results),
               "policy": policy, "model_decisions": len(times),
               "inference_requests": sum(r["model_requests"] for r in results),
