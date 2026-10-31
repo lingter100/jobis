@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
+import { advanceInputPage } from "./input-next-step.mjs";
 import {
   captureInputPage,
   applyApprovedField,
@@ -36,6 +37,7 @@ export async function runInputJob({
   const localSignal = controller.signal;
   const snapshots = new Set(),
     completed = [];
+  let currentStep = [];
   let session,
     snapshot,
     heartbeat,
@@ -158,7 +160,7 @@ export async function runInputJob({
       notify(phase, "승인한 원문과 파일을 현재 입력칸에 넣고 확인하고 있어요.");
       receipts = [];
       const bindings = started.approval.approval.bindings;
-      let nextSnapshot;
+      let nextSnapshot, transitionKind = "CONDITIONAL";
       require(Array.isArray(bindings) &&
         bindings.length > 0 &&
         bindings.length <= 80 &&
@@ -222,15 +224,32 @@ export async function runInputJob({
         await refreshed.close();
       }
       completed.push({ snapshot, receipts });
-      for (const previous of completed)
+      currentStep.push({ snapshot, receipts });
+      for (const previous of currentStep)
         await verifyAppliedFields(
           session.page,
           previous.snapshot,
           previous.receipts,
         );
+      const navigationRef = started.approval.approval.navigationRef;
+      if (!nextSnapshot && navigationRef) {
+        require(round < 10, "PC_INPUT_ROUND_LIMIT");
+        phase = "navigating";
+        await store.write(journalKey, {ownerId:device.ownerId,jobId:job.id,phase,receipts,navigationRef,at:Date.now()});
+        nextSnapshot = await advanceInputPage({page:session.page,snapshot,navigationRef,capture:captureInputPage,
+          verifyCurrent:async()=>{for(const previous of currentStep) await verifyAppliedFields(session.page,previous.snapshot,previous.receipts);},
+          signal:localSignal,check:async()=>{
+            await check();
+            require((await ping()).state === "applying", "PC_INPUT_JOB_STOPPED");
+            await materials.resolve(device, started.approval.id, {observationHash:observation.observationHash,
+              siteSessionId:snapshot.input.siteSessionId,pageRevision:snapshot.input.pageRevision,fieldRef:bindings[0].fieldRef});
+          }});
+        snapshots.add(nextSnapshot);
+        transitionKind = "NEXT";
+      }
       if (nextSnapshot) {
         require(round < 10, "PC_INPUT_ROUND_LIMIT");
-        await remainingInputFields(session.page, nextSnapshot, completed);
+        if(transitionKind === "CONDITIONAL") await remainingInputFields(session.page, nextSnapshot, currentStep);
         const nextObservation = await materials.observe(
           device,
           nextSnapshot.input,
@@ -255,6 +274,8 @@ export async function runInputJob({
               observationId: nextObservation.id,
               approvalId: started.approval.id,
               receipts,
+              transitionKind,
+              navigationRef:transitionKind === "NEXT" ? navigationRef : null,
             });
             require(changed.observationId === nextObservation.id &&
               ["awaiting_approval", "input_queued"].includes(
@@ -268,6 +289,7 @@ export async function runInputJob({
           }
         }
         snapshot = nextSnapshot;
+        if(transitionKind === "NEXT") currentStep = [];
         observation = nextObservation;
         continue;
       }

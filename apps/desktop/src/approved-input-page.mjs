@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AgentError } from "./agent-client.mjs";
 import { inputAuthenticationRequired } from "./input-authentication.mjs";
+import { describeNextControl, isNextControl } from "./input-next-step.mjs";
 import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./native-radio.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -119,13 +120,15 @@ async function radioUnchanged(target) {
 const blockedLabel =
   /비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|계좌\s*번호|카드\s*번호|약관|개인정보.*동의|password|captcha|verification code|consent/i;
 
-/** 읽기 관찰만 한다. 페이지 이동·로그인·동의·버튼 클릭은 이 모듈의 권한이 아니다. */
+/** 현재 입력칸과 제한된 다음 버튼을 읽는다. 관찰 자체로 클릭 권한을 주지 않는다. */
 export async function captureInputPage(page, context) {
   require(new URL(context.allowedOrigin).protocol === "https:" &&
     new URL(page.url()).origin ===
       context.allowedOrigin, "PC_INPUT_ORIGIN_CHANGED");
   require(!await inputAuthenticationRequired(page, context.allowedOrigin), "PC_LOGIN_REQUIRED");
   const targets = new Map(),
+    controlTargets = new Map(),
+    controls = [],
     fields = [],
     descriptors = [],
     unread = new Set(),
@@ -137,6 +140,18 @@ export async function captureInputPage(page, context) {
       if (origin(frame) !== context.allowedOrigin) {
         unread.add("CROSS_ORIGIN_FRAME");
         continue;
+      }
+      const buttons = await frame.locator('button').elementHandles();
+      buttons.forEach(handle=>acquired.add(handle));
+      require(buttons.length <= 256, "PC_FORM_TOO_LARGE");
+      for(let i=0;i<buttons.length;i++) {
+        const handle=buttons[i], meta=await handle.evaluate(describeNextControl);
+        if(!await handle.isVisible() || !isNextControl(meta)) {await handle.dispose();continue;}
+        require(controls.length<10,"PC_FORM_TOO_LARGE");
+        const ref=`next${frameId}_${i}`;
+        controls.push({ref,action:"NEXT",label:meta.label});
+        descriptors.push({frame:frameId,url:frame.url(),button:i,meta});
+        controlTargets.set(ref,{handle,meta,frame,url:frame.url()});
       }
       const handles = await frame
         .locator('input,textarea,select,[contenteditable="true"]')
@@ -294,8 +309,11 @@ export async function captureInputPage(page, context) {
         siteSessionId: context.siteSessionId,
         pageRevision: hash(JSON.stringify(descriptors)),
         fields,
+        controls,
       },
       targets,
+      controlTargets,
+      fieldRevision: hash(JSON.stringify(descriptors.filter(d=>!("button" in d)))),
       context,
       unreadReasons: [...unread].sort(),
       busy: false,
@@ -306,6 +324,8 @@ export async function captureInputPage(page, context) {
           [...targets.values()].flatMap((t) => (t.members || [t.handle]).map((h) => h.dispose().catch(() => {}))),
         );
         targets.clear();
+        await Promise.all([...controlTargets.values()].map(t=>t.handle.dispose().catch(()=>{})));
+        controlTargets.clear();
       },
     };
   } catch (error) {
