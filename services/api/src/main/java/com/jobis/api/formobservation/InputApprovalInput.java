@@ -1,0 +1,41 @@
+package com.jobis.api.formobservation;
+
+import com.jobis.api.careermaterial.MaterialInput.Category;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.util.List;
+import java.util.UUID;
+
+/** 실행 코드를 받지 않는다. 실제 DOM 참조는 해당 PC의 관찰 세션 안에만 존재한다. */
+public final class InputApprovalInput {
+  private InputApprovalInput() {}
+  public enum Kind { TEXT, FILE }
+  public enum LengthUnit { UTF16, CODE_POINT, UTF8_BYTE }
+  public record Field(
+      @NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String ref,
+      @NotNull Kind kind, @NotBlank @Size(max=10000) String label,
+      boolean required, @PositiveOrZero @Max(1000000) Integer maxLength,
+      LengthUnit lengthUnit, Category filePurpose,
+      @NotNull @Size(max=20) List<@NotBlank @Pattern(regexp="(?:\\.[a-zA-Z0-9]{1,12}|[a-zA-Z0-9.+-]+/(?:[a-zA-Z0-9.+-]+|\\*))") String> accept,
+      @Positive @Max(104857600) Long maxBytes) {}
+  public record Observation(
+      @NotNull UUID id, @NotBlank @Size(max=19) String expectedOwnerId,
+      @NotBlank @Size(max=200) String postingId, @NotBlank @Size(max=200) String positionId,
+      @NotBlank @Size(max=2048) String pageUrl, @NotNull UUID siteSessionId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
+      @NotNull @Size(min=1,max=100) List<@NotNull @Valid Field> fields) {}
+  public record Binding(
+      @NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String fieldRef,
+      @NotBlank @Size(max=100) String materialRef) {}
+  public record Approval(
+      @NotNull UUID id, @NotBlank @Size(max=19) String expectedOwnerId,
+      @NotNull UUID observationId, @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,
+      @NotNull @Valid MaterialPreviewService.Input selection,
+      @NotNull @Size(min=1,max=80) List<@NotNull @Valid Binding> bindings) {}
+  public record Resolve(
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
+      @NotNull UUID siteSessionId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
+      @NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String fieldRef) {}
+}

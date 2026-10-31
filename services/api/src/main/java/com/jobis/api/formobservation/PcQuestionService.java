@@ -24,6 +24,8 @@ public class PcQuestionService {
     if(work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty())throw fail(401,"AUTHENTICATION_REQUIRED");
   }
   record Device(String id,Long owner,String label,String state,Instant expires,Instant pairingExpires,Instant seen){}
+  /** 호출자가 연 트랜잭션에서 회원→기기 순서로 잠근다. 연결된 기기의 소유자만 반환한다. */
+  long activeOwner(String id,String credential) { return device(id,credential,false,true).owner; }
   private Device device(String id,String credential,boolean pending,boolean lock){
     if(id==null||credential==null||!credential.matches("[A-Za-z0-9_-]{43}"))throw fail(401,"PC_DEVICE_AUTH_REQUIRED");
     // 같은 회원의 여러 PC에서 요청 교체/완료가 교차해도 회원→기기→작업 순서로 잠근다.

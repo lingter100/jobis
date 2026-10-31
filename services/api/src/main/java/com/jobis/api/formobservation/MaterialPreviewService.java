@@ -37,9 +37,15 @@ public class MaterialPreviewService {
   public Map<String,Object> preview(long owner,Input input) {
     require(String.valueOf(owner).equals(input.expectedOwnerId()),409,"ACCOUNT_CHANGED");
     require(!input.answers().isEmpty() || !input.files().isEmpty(),400,"MATERIAL_SELECTION_EMPTY");
+    var target=work.gateway.materialTarget(input.postingId(),input.positionId());
+    return resolve(owner,input,target);
+  }
+  /** 공고 조회는 잠금 밖에서 하고, 승인/실행에서는 같은 회원 잠금 안에서 원본을 다시 읽는다. */
+  Map<String,Object> resolve(long owner,Input input,Map<String,Object> target) {
+    require(String.valueOf(owner).equals(input.expectedOwnerId()),409,"ACCOUNT_CHANGED");
+    require(!input.answers().isEmpty() || !input.files().isEmpty(),400,"MATERIAL_SELECTION_EMPTY");
     require(input.answers().stream().map(a->a.documentId()+":"+a.itemId()).distinct().count()==input.answers().size()
         && input.files().stream().map(FileRef::materialId).distinct().count()==input.files().size(),400,"DUPLICATE_MATERIAL");
-    var target=work.gateway.materialTarget(input.postingId(),input.positionId());
     return work.tx.execute(tx->{
       require(!work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty(),401,"AUTHENTICATION_REQUIRED");
       var selected=new ArrayList<Map<String,Object>>();var issues=new ArrayList<Map<String,Object>>();
