@@ -103,3 +103,4 @@
 | [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |
 | [0088](0088-integrated-desktop-automation.md) | 웹 포함 앱의 자동지원 연결과 출시 검증 기준 | 승인 (출시 미완료) |
+| [0089](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
