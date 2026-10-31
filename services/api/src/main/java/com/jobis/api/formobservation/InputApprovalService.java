@@ -50,7 +50,7 @@ public class InputApprovalService {
     var view=new LinkedHashMap<String,Object>();
     view.put("id",row.id);view.put("deviceId",row.device);view.put("ownerId",String.valueOf(row.owner));
     view.put("observation",row.input);view.put("target",row.target);view.put("observationHash",row.hash);
-    view.put("expiresAt",row.expires.toString());view.put("coverage","visible_text_and_file_fields");
+    view.put("expiresAt",row.expires.toString());view.put("coverage",row.input.fields().stream().anyMatch(f->f.kind()==Kind.SELECT)?"visible_supported_fields.v2":"visible_text_and_file_fields");
     view.put("inputAuthorized",false);view.put("submissionAuthorized",false);return view;
   }
   public Map<String,Object> getObservation(long owner,String id) { return observationView(observation(owner,id)); }
@@ -70,7 +70,11 @@ public class InputApprovalService {
     require(https(input.pageUrl()).getHost().equalsIgnoreCase(https((String)target.get("applicationUrl")).getHost()),422,"INPUT_PAGE_ORIGIN_MISMATCH");
     require(input.fields().stream().map(Field::ref).distinct().count()==input.fields().size(),422,"DUPLICATE_FIELD_REF");
     for(var field:input.fields()) {
-      if(field.kind()==Kind.TEXT) require((field.maxLength()==null)==(field.lengthUnit()==null)
+      require(field.kind()==Kind.SELECT || field.options().isEmpty(),422,"INPUT_FIELD_CONSTRAINT_INVALID");
+      if(field.kind()==Kind.SELECT) {
+        require(field.maxLength()==null && field.lengthUnit()==null && field.filePurpose()==null && field.accept().isEmpty() && field.maxBytes()==null && !field.options().isEmpty(),422,"INPUT_FIELD_CONSTRAINT_INVALID");
+        require(field.options().stream().map(Option::ref).distinct().count()==field.options().size(),422,"DUPLICATE_OPTION_REF");
+      } else if(field.kind()==Kind.TEXT) require((field.maxLength()==null)==(field.lengthUnit()==null)
           && field.filePurpose()==null && field.accept().isEmpty() && field.maxBytes()==null,422,"INPUT_FIELD_CONSTRAINT_INVALID");
       else require(field.maxLength()==null && field.lengthUnit()==null,422,"INPUT_FIELD_CONSTRAINT_INVALID");
     }
@@ -135,7 +139,11 @@ public class InputApprovalService {
   }
   @SuppressWarnings("unchecked")
   private void validateField(Field field,Map<String,Object> material) {
-    if(field.kind()==Kind.TEXT) {
+    if(field.kind()==Kind.SELECT) {
+      require("profile".equals(material.get("kind")),422,"INPUT_MATERIAL_KIND_MISMATCH");
+      String text=(String)material.get("text");
+      require(!text.isBlank() && field.options().stream().filter(o->!o.disabled() && o.label().equals(text)).count()==1,422,"INPUT_OPTION_REQUIRES_REVIEW");
+    } else if(field.kind()==Kind.TEXT) {
       require("answer".equals(material.get("kind")) || "profile".equals(material.get("kind")),422,"INPUT_MATERIAL_KIND_MISMATCH");
       String text=(String)material.get("text");
       if(field.maxLength()!=null) {

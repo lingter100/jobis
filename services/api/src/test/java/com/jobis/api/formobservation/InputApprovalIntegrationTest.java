@@ -141,6 +141,26 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
     mvc.perform(put("/api/v1/application-profile").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(profile))).andExpect(status().isOk());
     agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"question_1")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
   }
+  @Test void selectRequiresOneActiveExactProfileValueAndReportsNewCoverage() throws Exception {
+    String rowId=UUID.randomUUID().toString();
+    var rows=List.of(Map.of("id",rowId,"kind","EDUCATION","title","학교1","values",Map.of("graduationStatus","졸업")));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
+    var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());selection.put("profile",List.of(Map.of("rowId",rowId,"fieldKey","graduationStatus","revision",1)));
+    var preview=body(preview(selection,1).andExpect(status().isOk()));
+    for(int mode=0;mode<4;mode++) {
+      var options=new ArrayList<Map<String,Object>>();options.add(Map.of("ref","o0","label",mode==3?"졸업예정":"졸업","disabled",mode==2));
+      if(mode==1)options.add(Map.of("ref","o1","label","졸업","disabled",false));
+      var observation=observationInput();observation.put("fields",List.of(Map.of("ref","status","kind","SELECT","label","졸업 상태","required",true,"accept",List.of(),"options",options)));
+      var obs=body(agent(device,"observations",observation).andExpect(status().isOk()).andExpect(jsonPath("$.coverage").value("visible_supported_fields.v2")));
+      var grant=grantInput(obs);grant.put("selection",selection);grant.put("previewHash",preview.get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef","status","materialRef","profile:"+rowId+":graduationStatus")));
+      if(mode==0) {
+        approve(grant,1).andExpect(status().isOk());
+        agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"status")).andExpect(status().isOk()).andExpect(jsonPath("$.material.text").value("졸업"));
+        grant.put("id",UUID.randomUUID().toString());grant.put("selection",input());grant.put("previewHash",body(preview(input(),1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef","status","materialRef","answer:"+document+":"+answer)));
+        approve(grant,1).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_MATERIAL_KIND_MISMATCH"));
+      } else approve(grant,1).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_OPTION_REQUIRES_REVIEW"));
+    }
+  }
   @Test void lengthUnitsCountOriginalWithoutTrimmingOrShortening() throws Exception {
     String text="  한글\r\n원문 😀  ";
     for(var unit:List.of("UTF16","CODE_POINT","UTF8_BYTE")) {
