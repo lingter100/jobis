@@ -5,6 +5,7 @@ import pytest
 
 from app.ai.material_selection_protocol import messages, validate_selection
 from modeling.form_agent.product_evaluate import convert
+from modeling.form_agent.product_probes import scenarios
 from modeling.form_agent.product_training import converted
 
 
@@ -39,3 +40,18 @@ def test_no_candidate_is_not_a_model_call_and_missing_gold_is_not_silently_absta
     assert converted({**row, "candidates": [], "gold": None}, []) is None
     result = converted({**row, "gold": None}, [1, 0])
     assert validate_selection(json.loads(result["completion"]), result["candidates"]) is None
+
+
+def test_probe_permutations_keep_gold_identity_and_same_file_purpose():
+    for name, kind, label, condition, gold, candidates in scenarios():
+        seen = []
+        for offset in range(3):
+            shuffled = candidates[offset:]+candidates[:offset]
+            result = convert({"id": name, "family": name, "condition": condition, "gold": gold,
+                "candidates": shuffled, "field": {"kind": kind, "label": label, "required": True,
+                    "max_length": None, "accept": "application/pdf" if kind == "file" else ""}})
+            chosen = next((i for i, c in enumerate(result["payload"]["items"][0]["candidates"]) if c["material_ref"] == result["gold"]), None)
+            assert chosen is None if gold is None else shuffled[chosen]["material_ref"] == gold
+            if chosen is not None: seen.append(chosen)
+        if gold is not None: assert sorted(seen) == [0, 1, 2]
+        if kind == "file": assert len({c["purpose"] for c in candidates}) == 1
