@@ -87,4 +87,5 @@ public class FormWorkspaceGateway {
   }
   public Map<String,Object> runner(String action,Map<String,Object> data){return call(runner,"/sessions/"+action,token,data,2_000_000);}
   public Map<String,Object> prepare(Map<String,Object> data){return call(ai,"/internal/session-form/prepare",formToken,data,2_000_000);}
+  public Map<String,Object> suggestMaterials(Map<String,Object> data){return call(ai,"/internal/material-match/suggest",formToken,data,50_000);}
 }

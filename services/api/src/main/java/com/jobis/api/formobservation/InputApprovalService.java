@@ -72,6 +72,7 @@ public class InputApprovalService {
     require(input.controls().stream().map(Control::ref).distinct().count()==input.controls().size()
         && input.controls().stream().noneMatch(c->input.fields().stream().anyMatch(f->f.ref().equals(c.ref()))),422,"DUPLICATE_CONTROL_REF");
     for(var field:input.fields()) {
+      require(field.kind()==Kind.TEXT || field.controlType()==null,422,"INPUT_FIELD_CONSTRAINT_INVALID");
       require((field.kind()==Kind.SELECT || field.kind()==Kind.RADIO) || field.options().isEmpty(),422,"INPUT_FIELD_CONSTRAINT_INVALID");
       if((field.kind()==Kind.SELECT || field.kind()==Kind.RADIO)) {
         require(field.maxLength()==null && field.lengthUnit()==null && field.filePurpose()==null && field.accept().isEmpty() && field.maxBytes()==null && !field.options().isEmpty(),422,"INPUT_FIELD_CONSTRAINT_INVALID");
@@ -142,7 +143,7 @@ public class InputApprovalService {
     }
   }
   @SuppressWarnings("unchecked")
-  private void validateField(Field field,Map<String,Object> material) {
+  void validateField(Field field,Map<String,Object> material) {
     if((field.kind()==Kind.SELECT || field.kind()==Kind.RADIO)) {
       require("profile".equals(material.get("kind")),422,"INPUT_MATERIAL_KIND_MISMATCH");
       String text=(String)material.get("text");
@@ -181,6 +182,22 @@ public class InputApprovalService {
       work.jdbc.update("INSERT INTO automation_input_approval(id,member_id,observation_id,request_hash,preview_hash,payload,state,created_at,expires_at) VALUES(?,?,?,?,?,?,'active',?,?)",
           input.id().toString(),owner,obs.id,digest,input.previewHash(),payload,Timestamp.from(now()),Timestamp.from(expires));
       return getApproval(owner,input.id().toString());
+    });
+  }
+  record SuggestionContext(Observation input,Map<String,Object> preview) {}
+  SuggestionContext suggestionContext(long owner,Suggestion input) {
+    require(String.valueOf(owner).equals(input.expectedOwnerId()) && input.expectedOwnerId().equals(input.selection().expectedOwnerId()),409,"ACCOUNT_CHANGED");
+    require(input.fieldRefs().stream().distinct().count()==input.fieldRefs().size(),422,"DUPLICATE_FIELD_REF");
+    var target=work.gateway.materialTarget(input.selection().postingId(),input.selection().positionId());
+    return work.tx.execute(tx->{
+      ownerLock(owner);var obs=observation(owner,input.observationId().toString());ownDevice(owner,obs.device);current(obs,target);
+      require(obs.hash.equals(input.observationHash()),409,"INPUT_OBSERVATION_CHANGED");
+      require(obs.input.postingId().equals(input.selection().postingId()) && obs.input.positionId().equals(input.selection().positionId()),422,"INPUT_TARGET_MISMATCH");
+      require(input.fieldRefs().stream().allMatch(ref->obs.input.fields().stream().anyMatch(f->f.ref().equals(ref))),422,"INPUT_FIELD_NOT_FOUND");
+      var preview=previews.resolve(owner,input.selection(),target);
+      require(input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
+      require("ready_for_field_review".equals(preview.get("status")),422,"MATERIAL_REVIEW_REQUIRED");
+      return new SuggestionContext(obs.input,preview);
     });
   }
   public void revoke(long owner,String id,String expectedOwner) {

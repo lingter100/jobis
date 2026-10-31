@@ -12,6 +12,7 @@ public final class InputApprovalInput {
   public enum Kind { TEXT, FILE, SELECT, RADIO }
   public enum LengthUnit { UTF16, CODE_POINT, UTF8_BYTE }
   public enum Navigation { NEXT }
+  public enum ControlType { INPUT, TEXTAREA, EDITOR }
   public record Control(@NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String ref,
       @NotNull Navigation action, @NotBlank @Pattern(regexp="다음|다음 단계|Next") String label) {}
   public record Option(@NotBlank @Pattern(regexp="o[0-9]{1,3}") String ref,
@@ -23,7 +24,7 @@ public final class InputApprovalInput {
       LengthUnit lengthUnit, Category filePurpose,
       @NotNull @Size(max=20) List<@NotBlank @Pattern(regexp="(?:\\.[a-zA-Z0-9]{1,12}|[a-zA-Z0-9.+-]+/(?:[a-zA-Z0-9.+-]+|\\*))") String> accept,
       @Positive @Max(104857600) Long maxBytes,
-      @Size(max=100) List<@NotNull @Valid Option> options) {
+      @Size(max=100) List<@NotNull @Valid Option> options, ControlType controlType) {
     public Field { if(options==null)options=List.of(); }
   }
   public record Observation(
@@ -50,4 +51,9 @@ public final class InputApprovalInput {
       @NotNull UUID siteSessionId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
       @NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String fieldRef) {}
+  public record Suggestion(@NotBlank @Size(max=19) String expectedOwnerId,
+      @NotNull UUID observationId,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,
+      @NotNull @Valid MaterialPreviewService.Input selection,
+      @NotNull @Size(min=1,max=8) List<@NotBlank @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String> fieldRefs) {}
 }

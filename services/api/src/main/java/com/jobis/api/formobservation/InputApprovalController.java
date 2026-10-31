@@ -12,11 +12,13 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/automation-input")
 public class InputApprovalController {
   private final InputApprovalService service;
-  public InputApprovalController(InputApprovalService service) { this.service=service; }
+  private final MaterialSuggestionService suggestions;
+  public InputApprovalController(InputApprovalService service,MaterialSuggestionService suggestions) { this.service=service;this.suggestions=suggestions; }
   private ResponseEntity<?> ok(Object value) { return ResponseEntity.ok().header("Cache-Control","private, no-store").body(value); }
   @GetMapping("/observations") ResponseEntity<?> observations(@AuthenticationPrincipal AuthenticatedMember member) { return ok(service.observations(member.id())); }
   @GetMapping("/observations/{id}") ResponseEntity<?> observation(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id) { return ok(service.getObservation(member.id(),id.toString())); }
   @PostMapping("/approvals") ResponseEntity<?> approve(@AuthenticationPrincipal AuthenticatedMember member,@Valid @RequestBody InputApprovalInput.Approval input) { return ok(service.approve(member.id(),input)); }
+  @PostMapping("/suggestions") ResponseEntity<?> suggest(@AuthenticationPrincipal AuthenticatedMember member,@Valid @RequestBody InputApprovalInput.Suggestion input) {return ok(suggestions.suggest(member.id(),input));}
   @GetMapping("/approvals") ResponseEntity<?> approvals(@AuthenticationPrincipal AuthenticatedMember member) { return ok(service.approvals(member.id())); }
   @GetMapping("/approvals/{id}") ResponseEntity<?> get(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id) { return ok(service.getApproval(member.id(),id.toString())); }
   @DeleteMapping("/approvals/{id}") ResponseEntity<?> revoke(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id,@RequestParam String expectedOwnerId) {
