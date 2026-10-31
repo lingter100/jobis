@@ -15,6 +15,49 @@ import org.springframework.test.web.servlet.ResultActions;
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
     "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:draft-approval-test-schema.sql"})
 class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
+  Map<String,Object> autoeverInput() throws Exception {
+    String url="https://career.hyundai-autoever.com/ko/o/123/apply";
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","공고","positionName","직무"));
+    jdbc.update("UPDATE career_material SET category='RESUME' WHERE id=?",material);
+    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0))),document);
+    var job=claimed();var observedInput=observationInput();observedInput.put("pageUrl",url);
+    var resume=new HashMap<>(fileField());resume.put("filePurpose","RESUME");resume.put("label","이력서");observedInput.put("fields",List.of(textField(),resume));
+    var obs=body(agent(device,"observations",observedInput).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
+    var grant=grantInput(obs);approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());
+    var receipt=receiptInput(job,grant);
+    // 입력 시험의 답변 원본도 이번 고정 목업에 맞춘다.
+    var receipts=(List<Map<String,Object>>)receipt.get("receipts");
+    receipt.put("receipts",receipts.stream().map(r->{var copy=new HashMap<>(r);if(copy.get("fieldRef").equals("question_1"))copy.put("sha256",FormObservationValidator.hash("고정 원문"));return copy;}).toList());
+    agent(device,"jobs/"+job.get("id")+"/result",receipt).andExpect(status().isOk());
+    return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","inputJobId",job.get("id"),"adapterId","autoever-application.v1","sectorId","123",
+      "before",Map.of("principalSha256","a".repeat(64),"targetSha256",FormWorkspaceService.hash(List.of("autoever-application.v1","123","123")),"formSha256","b".repeat(64),"state","draft",
+        "fields",List.of(Map.of("key","question-12345678","kind","TEXT","sha256",FormObservationValidator.hash("")),Map.of("key","file-resume","kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0))),
+      "questions",List.of(Map.of("key","question-12345678","label","질문","maxLength",100),
+        Map.of("key","file-resume","label","이력서","kind","FILE_REFERENCE","purpose","RESUME","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3))));
+  }
+  Map<String,Object> autoeverGrant(Map<String,Object> preparation) throws Exception {
+    var selection=input();var preview=body(preview(selection,1).andExpect(status().isOk()));
+    return new HashMap<>(Map.of("expectedOwnerId","1","preparationHash",preparation.get("preparationHash"),"previewHash",preview.get("previewHash"),"selection",selection,
+      "bindings",List.of(Map.of("key","question-12345678","materialRef","answer:"+document+":"+answer),Map.of("key","file-resume","materialRef","file:"+material)),"allowSave",true));
+  }
+  @Test void autoeverSavedReferencesAreNotReportedAsDownloadedFileBytes() throws Exception {
+    var prep=body(agent(device,"drafts",autoeverInput()).andExpect(status().isOk()));
+    var approved=body(saveGrant((String)prep.get("id"),autoeverGrant(prep),1).andExpect(status().isOk()));
+    assertThat((String)approved.get("fileVerification")).isEqualTo("server_reference");
+    var consumed=consumeDraft(approved);var result=successReceipt(approved,consumed);result.put("fieldsVerified",2);
+    agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_VERIFICATION_LEVEL_MISMATCH"));
+    result.put("status","saved_reference_verified");
+    agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("saved_reference_verified")).andExpect(jsonPath("$.savedInSite").value(true));
+  }
+  @Test void autoeverFileReferenceRequiresApprovedOriginalAndPurpose() throws Exception {
+    var input=autoeverInput();var questions=(List<Map<String,Object>>)input.get("questions");
+    var fileQuestion=new HashMap<>(questions.get(1));fileQuestion.put("sourceSha256","f".repeat(64));input.put("questions",List.of(questions.get(0),fileQuestion));
+    var prep=body(agent(device,"drafts",input).andExpect(status().isOk()));
+    saveGrant((String)prep.get("id"),autoeverGrant(prep),1).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_FILE_SOURCE_CHANGED"));
+    jdbc.update("DELETE FROM automation_draft_preparation");fileQuestion.put("purpose","COVER_LETTER");
+    agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_FILE_PROOF_INVALID"));
+  }
   @Test void canonicalDigestMatchesPcForKoreanNewlineEmojiAndKeyOrder() {
     assertThat(FormWorkspaceService.hash(Map.of("b",1,"a",Arrays.asList("한글\n😀",null,true))))
         .isEqualTo("9625070e9dd43a0608f4132f2c26199190fe9c46aadcfffefb01af5ab901437b");

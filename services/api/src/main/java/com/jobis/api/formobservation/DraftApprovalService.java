@@ -44,7 +44,10 @@ public class DraftApprovalService {
     result.put("expiresAt",row.expires.toString());result.put("result",row.result==null?null:FormObservationValidator.read(row.result));
     var source=source(row.owner,row.job);var target=FormObservationValidator.read((String)source.get("target_json"));
     result.put("applicationUrl",target.get("applicationUrl"));result.put("postingId",source.get("posting_id"));result.put("positionId",source.get("position_id"));
-    result.put("savedInSite",row.state.equals("saved_verified"));result.put("scope","lg_introductions_only");result.put("submissionAuthorized",false);return result;
+    result.put("savedInSite",Set.of("saved_verified","saved_reference_verified").contains(row.state));
+    result.put("scope",row.preparation.adapterId().equals("lg-introduces.v1")?"lg_introductions_only":"autoever_approved_fields");
+    result.put("fileVerification",row.preparation.questions().stream().anyMatch(q->"FILE_REFERENCE".equals(q.kind()))?"server_reference":"not_applicable");
+    result.put("submissionAuthorized",false);return result;
   }
   private Map<String,Object> source(long owner,String id){
     var rows=work.jdbc.query("SELECT device_id,posting_id,position_id,target_hash,target_json,state,expires_at FROM automation_input_job WHERE id=? AND member_id=?",
@@ -74,12 +77,24 @@ public class DraftApprovalService {
   private void validatePreparation(Prepare input,Map<String,Object> source,Map<String,Object> target,String device){
     require(source.get("device_id").equals(device)&&"input_verified".equals(source.get("state")),422,"DRAFT_SOURCE_JOB_INVALID");
     require(now().isBefore(((Timestamp)source.get("expires_at")).toInstant()),409,"DRAFT_SOURCE_EXPIRED");currentSource(source,target);
-    String url=(String)target.get("applicationUrl");require(url!=null&&url.matches("https://careers\\.lg\\.com/apply/detail\\?id=[1-9][0-9]{0,9}"),422,"DRAFT_ADAPTER_UNSUPPORTED");
-    String notice=url.substring(url.lastIndexOf('=')+1);
+    String url=(String)target.get("applicationUrl");boolean autoever=input.adapterId().equals("autoever-application.v1");
+    require(url!=null&&(autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
+        url.matches("https://careers\\.lg\\.com/apply/detail\\?id=[1-9][0-9]{0,9}")),422,"DRAFT_ADAPTER_UNSUPPORTED");
+    String notice=autoever?url.split("/")[5]:url.substring(url.lastIndexOf('=')+1);
+    require(!autoever||notice.equals(input.sectorId()),422,"DRAFT_SITE_TARGET_MISMATCH");
     require(input.before().targetSha256().equals(FormWorkspaceService.hash(List.of(input.adapterId(),notice,input.sectorId()))),422,"DRAFT_SITE_TARGET_MISMATCH");
     var keys=input.before().fields().stream().map(Field::key).toList();var questions=input.questions().stream().map(Question::key).toList();
     require(new HashSet<>(keys).size()==keys.size()&&new HashSet<>(questions).size()==questions.size()&&new HashSet<>(keys).equals(new HashSet<>(questions)),422,"DRAFT_FIELDS_MISMATCH");
     require(input.questions().stream().allMatch(q->q.minLength()==null||q.maxLength()==null||q.minLength()<=q.maxLength()),422,"DRAFT_LENGTH_INVALID");
+    for(var q:input.questions()) {
+      var field=input.before().fields().stream().filter(f->f.key().equals(q.key())).findFirst().orElseThrow();
+      boolean file="FILE_REFERENCE".equals(q.kind());
+      if(file) require(autoever&&field.kind().equals("FILE_REFERENCE")&&field.size()!=null&&q.size()!=null&&q.sourceSha256()!=null&&q.referenceSha256()!=null
+          &&q.minLength()==null&&q.maxLength()==null&&((q.key().equals("file-resume")&&"RESUME".equals(q.purpose()))
+          ||(q.key().equals("file-cover-letter")&&"COVER_LETTER".equals(q.purpose()))),422,"DRAFT_FILE_PROOF_INVALID");
+      else require(field.kind().equals("TEXT")&&field.size()==null&&q.key().startsWith("question-")&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
+          422,"DRAFT_FIELDS_MISMATCH");
+    }
   }
   public Map<String,Object> prepare(String device,String credential,Prepare input){
     long owner=devices.activeOwner(device,credential);owner(owner,input.expectedOwnerId());var target=target(source(owner,input.inputJobId().toString()));String body=FormWorkspaceService.json(map(input)),digest=FormObservationValidator.hash(body);
@@ -101,7 +116,8 @@ public class DraftApprovalService {
   private Map<String,Map<String,Object>> selected(Row row,Approve input,Map<String,Object> target){
     owner(row.owner,input.expectedOwnerId());owner(row.owner,input.selection().expectedOwnerId());var source=source(row.owner,row.job);currentSource(source,target);
     require(source.get("posting_id").equals(input.selection().postingId())&&source.get("position_id").equals(input.selection().positionId()),422,"DRAFT_TARGET_MISMATCH");
-    require(input.selection().files().isEmpty()&&input.selection().profile().isEmpty(),422,"DRAFT_SCOPE_UNSUPPORTED");
+    boolean autoever=row.preparation.adapterId().equals("autoever-application.v1");
+    require((autoever||input.selection().files().isEmpty())&&input.selection().profile().isEmpty(),422,"DRAFT_SCOPE_UNSUPPORTED");
     var preview=materials.resolve(row.owner,input.selection(),target);
     require("ready_for_field_review".equals(preview.get("status")),422,"MATERIAL_REVIEW_REQUIRED");require(input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
     var candidates=new HashMap<String,Map<String,Object>>();for(var item:(List<Map<String,Object>>)preview.get("materials"))candidates.put((String)item.get("materialRef"),item);
@@ -109,8 +125,15 @@ public class DraftApprovalService {
     require(input.bindings().size()==row.preparation.questions().size(),422,"DRAFT_BINDINGS_INCOMPLETE");
     for(var binding:input.bindings()){
       var question=row.preparation.questions().stream().filter(q->q.key().equals(binding.key())).findFirst().orElseThrow(()->new FormWorkspaceService.Failure(422,"DRAFT_FIELD_UNKNOWN"));
-      var material=candidates.get(binding.materialRef());require(material!=null&&"answer".equals(material.get("kind")),422,"DRAFT_MATERIAL_INVALID");
-      String text=(String)material.get("text");require(!text.contains("\r")&&(question.minLength()==null||text.length()>=question.minLength())&&(question.maxLength()==null||text.length()<=question.maxLength()),422,"DRAFT_ANSWER_LENGTH_OR_FORMAT");
+      var material=candidates.get(binding.materialRef());require(material!=null,422,"DRAFT_MATERIAL_INVALID");
+      if("FILE_REFERENCE".equals(question.kind())) {
+        require(autoever&&"file".equals(material.get("kind"))&&question.purpose().equals(material.get("purpose")),422,"DRAFT_FILE_PURPOSE_MISMATCH");
+        var file=(Map<?,?>)material.get("file");
+        require(file!=null&&question.sourceSha256().equals(file.get("sha256"))&&file.get("sizeBytes") instanceof Number size&&question.size()==size.longValue(),422,"DRAFT_FILE_SOURCE_CHANGED");
+      }else {
+        require("answer".equals(material.get("kind")),422,"DRAFT_MATERIAL_INVALID");
+        String text=(String)material.get("text");require(!text.contains("\r")&&(question.minLength()==null||text.length()>=question.minLength())&&(question.maxLength()==null||text.length()<=question.maxLength()),422,"DRAFT_ANSWER_LENGTH_OR_FORMAT");
+      }
       require(bound.put(binding.key(),material)==null,422,"DRAFT_BINDING_DUPLICATE");
     }return bound;
   }
@@ -121,7 +144,11 @@ public class DraftApprovalService {
       require(row.state.equals("awaiting_approval"),409,"DRAFT_STATE_CHANGED");require(row.preparationHash.equals(input.preparationHash()),409,"DRAFT_PREPARATION_CHANGED");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_device WHERE device_id=? AND member_id=? AND state='active' AND expires_at>?",Integer.class,row.device,owner,Timestamp.from(now()))==1,409,"DRAFT_DEVICE_INACTIVE");
       var bound=selected(row,input,target);var before=before(row.preparation);var after=new LinkedHashMap<>(before);
-      after.put("fields",bound.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e->Map.of("key",e.getKey(),"kind","TEXT","sha256",e.getValue().get("sha256"))).toList());
+      after.put("fields",bound.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e->{
+        var question=row.preparation.questions().stream().filter(q->q.key().equals(e.getKey())).findFirst().orElseThrow();
+        return "FILE_REFERENCE".equals(question.kind())?Map.<String,Object>of("key",e.getKey(),"kind","FILE_REFERENCE","sha256",question.referenceSha256(),"size",question.size()):
+          Map.<String,Object>of("key",e.getKey(),"kind","TEXT","sha256",e.getValue().get("sha256"));
+      }).toList());
       var grant=Map.of("id",row.id,"ownerId",String.valueOf(owner),"adapterId",row.preparation.adapterId(),"expiresAt",row.expires.toString(),"before",before,"after",after);
       work.jdbc.update("UPDATE automation_draft_preparation SET state='approved',grant_json=?,grant_hash=?,selection_json=?,preview_hash=?,approval_request_hash=?,updated_at=? WHERE id=?",
           FormWorkspaceService.json(grant),FormWorkspaceService.hash(grant),FormWorkspaceService.json(map(input)),input.previewHash(),requestHash,Timestamp.from(now()),id);return view(row(owner,id));
@@ -147,8 +174,10 @@ public class DraftApprovalService {
       if(row.resultHash!=null){require(row.resultHash.equals(digest),409,"DRAFT_RESULT_CONFLICT");return view(row);}
       require(row.state.equals("consumed")||row.state.equals("needs_review")&&input.status().equals("needs_review"),409,"DRAFT_APPROVAL_INACTIVE");
       require(row.grantHash.equals(input.approvalSha256()),422,"DRAFT_RESULT_APPROVAL_MISMATCH");
-      if(input.status().equals("saved_verified")){
+      if(Set.of("saved_verified","saved_reference_verified").contains(input.status())){
         selected(row,json.readValue(row.selection,Approve.class),target);var grant=FormObservationValidator.read(row.grant);
+        boolean reference=row.preparation.questions().stream().anyMatch(q->"FILE_REFERENCE".equals(q.kind()));
+        require(input.status().equals(reference?"saved_reference_verified":"saved_verified"),422,"DRAFT_VERIFICATION_LEVEL_MISMATCH");
         require(input.reason()==null&&input.fieldsVerified()==row.preparation.questions().size()&&FormWorkspaceService.hash(grant.get("after")).equals(input.manifestSha256()),422,"DRAFT_RESULT_MISMATCH");
       }else require(input.fieldsVerified()==0&&input.manifestSha256()==null&&input.reason()!=null,422,"DRAFT_RESULT_MISMATCH");
       work.jdbc.update("UPDATE automation_draft_preparation SET state=?,result_json=?,result_hash=?,updated_at=? WHERE id=?",input.status(),FormWorkspaceService.json(body),digest,Timestamp.from(now()),id);return view(row(owner,id));});

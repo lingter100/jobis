@@ -17,7 +17,7 @@ CREATE TABLE automation_draft_preparation (
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   expires_at DATETIME(6) NOT NULL,
-  CONSTRAINT chk_draft_state CHECK(state IN ('awaiting_approval','approved','consumed','saved_verified','needs_review','revoked','expired')),
+  CONSTRAINT chk_draft_state CHECK(state IN ('awaiting_approval','approved','consumed','saved_verified','saved_reference_verified','needs_review','revoked','expired')),
   CONSTRAINT fk_draft_member FOREIGN KEY(member_id) REFERENCES app_member(id),
   CONSTRAINT fk_draft_device FOREIGN KEY(device_id) REFERENCES pc_question_device(device_id) ON DELETE CASCADE,
   CONSTRAINT fk_draft_input FOREIGN KEY(input_job_id) REFERENCES automation_input_job(id) ON DELETE CASCADE
