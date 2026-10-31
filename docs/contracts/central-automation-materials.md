@@ -105,7 +105,17 @@ PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload|select|che
 
 현재 페이지의 관찰 요청과 승인 입력은 기존 PC 앱 작업 주기에 연결했다. [PC 작업 계약](pc-input-jobs.md)과 EXP-0095·0100~0103에 웹 요청→PC 관찰→웹 승인/시작→입력 확인 영수증·새로고침 검증을 기록한다. 현재 같은 앱의 사이트 세션 복원, 수동 로그인 뒤 자동 복귀, 조건부 재관찰, 승인한 제한적 다음 버튼까지 연결했다. 일반 사이트 탐색·전체 이력 반복 행 추가·채용 서버 첨부/저장·새 문맥 재조회는 후속이다. 자동 브라우저의 쓰기 HTTP 차단은 유지하며 무인으로 모든 사이트를 처리할 수 있다고 표시하지 않는다.
 
-## 다음 연결에서 반드시 유지할 조건
+## 의미 기반 자료 제안 (214, ADR-0099)
+
+`POST /api/v1/automation-input/suggestions`는 로그인·CSRF가 필요한 제안 경로다. 요청은 `{expectedOwnerId, observationId, observationHash, previewHash, selection, fieldRefs}`이며 현재 관찰의 서로 다른 칸을 최대 8개 받는다. 응답은 같은 관찰/자료 해시와 `{fieldRef,materialRef,reason}` 목록, `modelRef`, `inputAuthorized=false`, `submissionAuthorized=false`다. 답변이 없거나 불확실하면 materialRef가 null이다. 제안을 받았다고 승인 기록이나 PC 작업을 생성하지 않는다.
+
+새 TEXT 관찰에는 `controlType=INPUT|TEXTAREA|EDITOR`를 추가한다. 구버전 관찰에서 빠져 있으면 기존 수동 승인은 유지하되 모델 제안은 `OBSERVATION_REFRESH_REQUIRED`로 보류한다. 중앙은 승인과 같은 타입/분량/파일 용도·형식·크기 검사로 후보를 줄인다. 후보가 없거나 40개를 넘으면 모델 호출 없이 보류한다. 자료 설명·문항·분량·미디어 종류와 임시 참조만 전달하며 답변 본문, 파일 바이트/경로, 원래 회원/자료 ID는 전달하지 않는다. 모델 응답 후 소유권·관찰/자료 버전을 다시 대조한다.
+
+AI 내부 경로는 `/internal/material-match/suggest`, 계약은 `material-match.v1`, 인증은 기존 `FORM_OBSERVATION_TOKEN`이다. `MATERIAL_MATCH_ENABLED=true`, `MATERIAL_MATCH_ENDPOINT`(서버 내부 loopback `/v1`), `MATERIAL_MATCH_MODEL`, 실제 체크포인트를 식별하는 `MATERIAL_MATCH_MODEL_REF`가 필요하다. 기본은 비활성이고 공개 모델 제공자를 호출하지 않는다. 단일 동시 요청·전체 25초·요청 300KB/모델 응답 32KB 제한이며 모델의 출력은 제공한 임시 참조 하나 또는 보류뿐이다. 모델 주소는 사용자 요청에서 받지 않는다.
+
+웹의 AI 제안 버튼은 미연결 칸에만 적용하고 기존 직접 선택을 덮어쓰지 않는다. 승인 확인 체크는 초기화한다. 원문/양식이 바뀌면 제안을 버리며, 모델 장애 시 직접 선택을 계속 사용할 수 있다. EXP-0104의 실제 모델 점수는 합성 자료 선택 시험이며 채용 사이트 전체 자동지원 성공률이 아니다.
+
+## 후속 구현의 경계
 
 135는 [지원용 반복 이력](application-profile.md)의 중앙 버전·행/항목별 원문 참조를 추가했다. 선택은 `profile:[{rowId,fieldKey,revision}]`이며 기존 요청에서 생략할 수 있다. `kind=profile`은 TEXT 또는 정확히 일치하는 SELECT/RADIO 칸에 연결한다. 기존 자소서/파일의 종류나 참조 형식은 바꾸지 않는다. 174는 사이트 계정 확인·반복/checkbox·다단계·임시저장/재조회를 이어야 한다. 중앙 조회 뒤 외부 사이트에 입력하는 사이의 짧은 시간까지 분산 트랜잭션으로 잠그는 구조는 아니다. 매 동작 직전 재검증·다운로드 후 재검증·PC 계정 전환/취소 감지로 중단하며, 이미 실행한 외부 동작은 재조회로 확인한다. 214의 모델 제안은 이 권한을 대신하지 않는다. 최종 제출 도구는 제공하지 않는다.
 
