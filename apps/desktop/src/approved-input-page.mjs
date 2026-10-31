@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AgentError } from "./agent-client.mjs";
+import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./native-radio.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const purposePatterns = {
@@ -101,6 +102,19 @@ async function state(handle) {
     value,
   };
 }
+async function targetState(target) {
+  if (!target.radio) return state(target.handle);
+  const value = await target.handle.evaluate(nativeRadioValue);
+  return { value, hash: hash(JSON.stringify(value)), empty: value.length === 0 };
+}
+async function radioUnchanged(target) {
+  require(JSON.stringify(await target.handle.evaluate(describeNativeRadio)) === JSON.stringify(target.radio), "PC_INPUT_FIELD_CHANGED");
+  for (let index = 0; index < target.members.length; index++) {
+    const current = await target.handle.evaluateHandle(nativeRadioMember, index);
+    try { require(await current.evaluate((element, previous) => element === previous, target.members[index]), "PC_INPUT_ELEMENT_CHANGED"); }
+    finally { await current.dispose(); }
+  }
+}
 const blockedLabel =
   /비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|계좌\s*번호|카드\s*번호|약관|개인정보.*동의|password|captcha|verification code|consent/i;
 
@@ -135,6 +149,34 @@ export async function captureInputPage(page, context) {
         let retained = false;
         try {
           const meta = await handle.evaluate(metadata);
+          if (meta.type === "radio") {
+            const radio = await handle.evaluate(describeNativeRadio);
+            if (radio.index !== 0) continue;
+            descriptors.push({frame: frameId, url: frame.url(), index: i, radio});
+            if (!radio.valid || radio.label.length > 10000 || radio.options.some((o) => !o.label || o.label.length > 500 || !o.visible) ||
+                blockedLabel.test([radio.label, ...radio.options.map((o) => o.label)].join(" ")) ||
+                /동의|agree|accept terms/i.test([radio.label, ...radio.options.map((o) => o.label)].join(" "))) {
+              unread.add("RADIO_REQUIRES_REVIEW");
+              continue;
+            }
+            const ref = `f${frameId}_${i}`;
+            const field = { ref, kind: "RADIO", label: radio.label, required: radio.required,
+              maxLength: null, lengthUnit: null, filePurpose: null, accept: [], maxBytes: null,
+              options: radio.options.map(({ref,label,disabled}) => ({ref,label,disabled})) };
+            const members = [handle];
+            for (let index = 1; index < radio.options.length; index++) {
+              const candidate = await handle.evaluateHandle(nativeRadioMember, index);
+              acquired.add(candidate);
+              const member = candidate.asElement();
+              require(member, "PC_INPUT_ELEMENT_CHANGED");
+              acquired.add(member);members.push(member);
+            }
+            const target = {handle,meta,field,frame,url:frame.url(),radio,members};
+            target.state = await targetState(target);
+            require(fields.length < 100, "PC_FORM_TOO_LARGE");fields.push(field);targets.set(ref,target);
+            retained = true;
+            continue;
+          }
           if (
             meta.disabled ||
             meta.readonly ||
@@ -259,7 +301,7 @@ export async function captureInputPage(page, context) {
       async close() {
         this.blocked = true;
         await Promise.all(
-          [...targets.values()].map((t) => t.handle.dispose().catch(() => {})),
+          [...targets.values()].flatMap((t) => (t.members || [t.handle]).map((h) => h.dispose().catch(() => {}))),
         );
         targets.clear();
       },
@@ -280,7 +322,8 @@ async function unchanged(page, snapshot, target) {
     (await target.handle.isVisible()), "PC_INPUT_ELEMENT_CHANGED");
   require(JSON.stringify(await target.handle.evaluate(metadata)) ===
     JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
-  require((await state(target.handle)).hash ===
+  if (target.radio) await radioUnchanged(target);
+  require((await targetState(target)).hash ===
     target.state.hash, "PC_INPUT_VALUE_CHANGED");
   const latest = await captureInputPage(page, snapshot.context);
   try {
@@ -305,7 +348,7 @@ export async function applyApprovedField({
 }) {
   require(action &&
     Object.keys(action).sort().join(",") === "action,fieldRef,materialRef" &&
-    ["fill", "upload", "select"].includes(action.action), "PC_INPUT_ACTION_INVALID");
+    ["fill", "upload", "select", "check"].includes(action.action), "PC_INPUT_ACTION_INVALID");
   require(!snapshot.busy &&
     !snapshot.blocked, "PC_INPUT_SESSION_BUSY_OR_BLOCKED");
   const target = snapshot.targets.get(action.fieldRef);
@@ -352,13 +395,13 @@ export async function applyApprovedField({
       verify(result);
       require(JSON.stringify(result.material) ===
         JSON.stringify(material), "PC_APPROVED_MATERIAL_MISMATCH");
-    } else if (action.action === "select") {
-      require(target.field.kind === "SELECT" && material.kind === "profile" && typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
+    } else if (action.action === "select" || action.action === "check") {
+      require(target.field.kind === (action.action === "select" ? "SELECT" : "RADIO") && material.kind === "profile" && typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
       require(hash(material.text) === material.sha256, "PC_ANSWER_CONTENT_CHANGED");
-      const matches = target.meta.options.filter((o) => !o.disabled && o.label === material.text);
+      const matches = (target.radio || target.meta).options.filter((o) => !o.disabled && o.label === material.text);
       require(matches.length === 1 && material.text.trim(), "PC_INPUT_OPTION_REQUIRES_REVIEW");
       option = matches[0];
-      require(target.state.empty || target.state.value.index === option.index, "PC_EXISTING_VALUE_REQUIRES_REVIEW");
+      require(target.state.empty || (target.radio ? target.state.value.length === 1 && target.state.value[0].index === option.index : target.state.value.index === option.index), "PC_EXISTING_VALUE_REQUIRES_REVIEW");
     } else {
       require(target.field.kind === "TEXT" &&
         (material.kind === "answer" || material.kind === "profile") &&
@@ -385,6 +428,11 @@ export async function applyApprovedField({
       await target.handle.selectOption({ index: option.index }, { timeout: 5000 });
       const actual = (await state(target.handle)).value;
       require(actual.index === option.index && actual.label === material.text && actual.value === option.value, "PC_INPUT_SELECTION_MISMATCH");
+    } else if (action.action === "check") {
+      await target.members[option.index].check({ timeout: 5000 });
+      await radioUnchanged(target);
+      const actual = (await targetState(target)).value;
+      require(actual.length === 1 && actual[0].index === option.index && actual[0].value === option.value, "PC_INPUT_SELECTION_MISMATCH");
     } else {
       await target.handle.setInputFiles(
         {
@@ -423,7 +471,7 @@ export async function applyApprovedField({
       )), "PC_INPUT_PAGE_CHANGED");
     require(JSON.stringify(await target.handle.evaluate(metadata)) ===
       JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
-    target.state = await state(target.handle);
+    target.state = await targetState(target);
     return {
       fieldRef: action.fieldRef,
       materialRef: action.materialRef,

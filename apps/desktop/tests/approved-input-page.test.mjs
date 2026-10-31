@@ -98,6 +98,181 @@ const photo = {
   },
 };
 
+function radioForm(options = "") {
+  return `<fieldset><legend>졸업 상태</legend><label>재학<input type="radio" name="status" value="same"></label><label>졸업<input type="radio" name="status" value="same" ${options}></label></fieldset>`;
+}
+function radioAuthority(snapshot, field, text = "졸업") {
+  const params = authority(snapshot, field, {
+    ...answer(text),
+    kind: "profile",
+    materialRef: "profile:school:graduationStatus",
+  });
+  params.action.action = "check";
+  return params;
+}
+test("라디오 그룹은 같은 내부 코드도 승인한 표시 원문과 실제 요소로 구분한다", async () => {
+  await fixture(radioForm(), async (page, snapshot) => {
+    assert.equal(snapshot.input.fields.length, 1);
+    const field = snapshot.input.fields[0];
+    assert.equal(field.kind, "RADIO");
+    assert.equal(field.label, "졸업 상태");
+    assert.equal("value" in field.options[0], false);
+    const receipt = await applyApprovedField({
+      ...radioAuthority(snapshot, field),
+      page,
+    });
+    assert.equal(
+      await page.locator('input[type="radio"]').nth(0).isChecked(),
+      false,
+    );
+    assert.equal(
+      await page.locator('input[type="radio"]').nth(1).isChecked(),
+      true,
+    );
+    assert.equal(receipt.sha256, sha("졸업"));
+    assert.equal(receipt.persisted, false);
+  });
+});
+test("같은 이름의 라디오도 서로 다른 form이면 별도 학교 이력으로 처리한다", async () => {
+  await fixture(
+    `<form>${radioForm()}</form><form>${radioForm()}</form>`,
+    async (page, snapshot) => {
+      assert.equal(snapshot.input.fields.length, 2);
+      await applyApprovedField({
+        ...radioAuthority(snapshot, snapshot.input.fields[1]),
+        page,
+      });
+      assert.equal(
+        await page.locator("form").nth(0).locator("input:checked").count(),
+        0,
+      );
+      assert.equal(
+        await page.locator("form").nth(1).locator("input:checked").count(),
+        1,
+      );
+    },
+  );
+});
+test("open Shadow DOM의 같은 이름 라디오를 문서 그룹과 섞지 않는다", async () => {
+  await fixture(radioForm() + '<div id="shadow"></div>', async (page, initial) => {
+    await page.locator("#shadow").evaluate((element, html) => {
+      element.attachShadow({ mode: "open" }).innerHTML = html;
+    }, radioForm());
+    const snapshot = await captureInputPage(page, initial.context);
+    try {
+      assert.equal(snapshot.input.fields.length, 2);
+      await applyApprovedField({ ...radioAuthority(snapshot, snapshot.input.fields[1]), page });
+      assert.equal(await page.locator("#shadow input:checked").count(), 1);
+      assert.equal(await page.evaluate(() => document.querySelectorAll('input:checked').length), 0);
+    } finally { await snapshot.close(); }
+  });
+});
+test("라디오의 중복 표시·비활성 항목·불일치 원문은 선택하지 않는다", async () => {
+  for (const [html, text] of [
+    [radioForm().replace(">재학<", ">졸업<"), "졸업"],
+    [radioForm("disabled"), "졸업"],
+    [radioForm(), " 졸업 "],
+  ]) {
+    await fixture(html, async (page, snapshot) => {
+      await assert.rejects(
+        () =>
+          applyApprovedField({
+            ...radioAuthority(snapshot, snapshot.input.fields[0], text),
+            page,
+          }),
+        /PC_INPUT_OPTION_REQUIRES_REVIEW/,
+      );
+      assert.equal(await page.locator("input:checked").count(), 0);
+    });
+  }
+});
+test("라디오의 기존 선택은 덮어쓰지 않고 승인 뒤 교체된 요소도 거부한다", async () => {
+  await fixture(
+    radioForm().replace('value="same"', 'value="same" checked'),
+    async (page, snapshot) => {
+      await assert.rejects(
+        () =>
+          applyApprovedField({
+            ...radioAuthority(snapshot, snapshot.input.fields[0]),
+            page,
+          }),
+        /PC_EXISTING_VALUE_REQUIRES_REVIEW/,
+      );
+    },
+  );
+  await fixture(radioForm(), async (page, snapshot) => {
+    await page
+      .locator("input")
+      .nth(1)
+      .evaluate((e) => e.replaceWith(e.cloneNode(true)));
+    await assert.rejects(
+      () =>
+        applyApprovedField({
+          ...radioAuthority(snapshot, snapshot.input.fields[0]),
+          page,
+        }),
+      /PC_INPUT_ELEMENT_CHANGED/,
+    );
+    assert.equal(await page.locator("input:checked").count(), 0);
+  });
+});
+test("라디오 선택 이벤트가 다른 선택으로 바꾸면 결과 확인에 실패하고 재실행을 막는다", async () => {
+  await fixture(
+    radioForm("onchange=\"document.querySelector('input').checked=true\""),
+    async (page, snapshot) => {
+      await assert.rejects(
+        () =>
+          applyApprovedField({
+            ...radioAuthority(snapshot, snapshot.input.fields[0]),
+            page,
+          }),
+        /PC_INPUT_SELECTION_MISMATCH|did not change its state/,
+      );
+      assert.equal(snapshot.blocked, true);
+    },
+  );
+});
+test("라디오 선택으로 조건부 필드가 나타나면 이전 관찰의 다음 입력을 중단한다", async () => {
+  await fixture(
+    radioForm(
+      "onchange=\"document.querySelector('#conditional').hidden=false\"",
+    ) +
+      '<label>학교명<input id="school"></label><label id="conditional" hidden>졸업일<input></label>',
+    async (page, snapshot) => {
+      await applyApprovedField({
+        ...radioAuthority(snapshot, snapshot.input.fields[0]),
+        page,
+      });
+      await assert.rejects(
+        () =>
+          applyApprovedField({
+            ...authority(snapshot, snapshot.input.fields[1], answer("학교")),
+            page,
+          }),
+        /PC_INPUT_PAGE_CHANGED/,
+      );
+      assert.equal(await page.locator("#school").inputValue(), "");
+    },
+  );
+});
+test("동의·숨김·이름 없는 라디오와 잘못 분리된 같은 그룹은 보류한다", async () => {
+  for (const html of [
+    radioForm().replace("졸업 상태", "개인정보 동의"),
+    radioForm('style="display:none"'),
+    radioForm().replaceAll('name="status"', ""),
+    radioForm() + radioForm(),
+  ]) {
+    await fixture(
+      html + "<label>학교명<input></label>",
+      async (page, snapshot) => {
+        assert.equal(snapshot.input.fields.length, 1);
+        assert.equal(snapshot.input.fields[0].kind, "TEXT");
+        assert.ok(snapshot.unreadReasons.includes("RADIO_REQUIRES_REVIEW"));
+      },
+    );
+  }
+});
+
 test("이력서·경력기술서·교육증명서의 용도를 구분하고 혼합 라벨은 보류한다", async () => {
   await fixture(
     '<label>이력서<input type="file"></label><label>경력 기술서<input type="file"></label>' +

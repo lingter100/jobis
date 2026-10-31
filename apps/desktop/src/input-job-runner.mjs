@@ -164,7 +164,7 @@ export async function runInputJob({
           approvalId: started.approval.id,
           observationHash: observation.observationHash,
           action: {
-            action: target.field.kind === "FILE" ? "upload" : target.field.kind === "SELECT" ? "select" : "fill",
+            action: target.field.kind === "FILE" ? "upload" : target.field.kind === "SELECT" ? "select" : target.field.kind === "RADIO" ? "check" : "fill",
             fieldRef: binding.fieldRef,
             materialRef: binding.materialRef,
           },
