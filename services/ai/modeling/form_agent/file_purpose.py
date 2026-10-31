@@ -5,6 +5,8 @@ import re
 PATTERNS = {
     "photo": r"증명\s*사진|프로필\s*사진|반명함|얼굴\s*사진|본인\s*사진|\bphoto(?:graph)?\b",
     "resume": r"이력서|\bresume\b|\bcv\b",
+    "career_statement": r"경력\s*기술서|\bcareer\s+statement\b",
+    "education": r"교육\s*(?:이수|수료|증명)|수료증|\btraining\s+certificate\b",
     "portfolio": r"포트폴리오|작품집|작업\s*결과물|프로젝트\s*산출물|\bportfolio\b",
     "transcript": r"성적\s*(?:증명|표|증빙|확인)|\btranscript\b",
     "graduation": r"졸업|학위\s*취득|\bdiploma\b|\bgraduation\b",
