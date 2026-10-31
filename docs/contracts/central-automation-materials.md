@@ -6,7 +6,7 @@
 
 자소서 원문을 회원별로 저장하고, 자동입력에 쓸 답변·파일이 지금도 같은 자료인지 확인한다. 예를 들어 사용자가 ‘성적증명서 A’를 골랐는데 다른 탭에서 파일을 B로 교체했다면, 확인 없이 B를 넣지 않고 다시 선택하도록 한다.
 
-**이 API는 아직 사이트 입력 승인을 발급하지 않는다.** 자료 확인 성공은 실제 지원 페이지의 입력 위치·분량·사이트 로그인 계정 확인과 다르다. `previewHash`를 실행 권한으로 사용하면 안 된다.
+**자료 검토 API와 필드별 승인 API는 별개다.** 자료 확인 성공은 실제 지원 페이지의 입력 위치·분량·사이트 로그인 계정 확인과 다르다. `previewHash`를 실행 권한으로 사용하면 안 된다. 아래 승인 원장을 통해 선택한 필드의 자료만 PC에 전달한다. 앱 화면의 요청 큐·승인 화면·임시저장 연결은 후속이다.
 
 ## 중앙 자소서
 
@@ -71,6 +71,35 @@
 
 기존 LG 전용 문항 실행기의 URL 허용 범위는 넓히지 않았다. 자료 검토는 다른 사이트의 공개 공고도 지원하지만 그 사이트의 자동입력까지 된다는 뜻은 아니다.
 
+## 실제 관찰과 필드별 승인
+
+회원용 경로는 기존 세션·CSRF, 기기용 경로는 기존 PC Bearer를 사용한다. 웹 세션만으로 기기 경로에 접근할 수 없고 기기 자격만으로 회원 승인을 만들 수 없다.
+
+| 요청 | 동작 |
+| --- | --- |
+| `POST /api/v1/pc-question-agent/devices/{device}/input/observations` | 연결된 PC가 읽은 텍스트·파일 입력칸 관찰 저장 |
+| `GET /api/v1/automation-input/observations` | 본인의 만료 전 최근 관찰 20개 |
+| `GET /api/v1/automation-input/observations/{id}` | 원래 기기·실제 URL·공고/직무·필드·관찰 해시 조회 |
+| `POST /api/v1/automation-input/approvals` | 회원이 관찰된 칸과 자료 버전을 명시적으로 연결 |
+| `GET /api/v1/automation-input/approvals/{id}` | 승인 내용·상태·만료 조회. 원문 전달 허가는 이 조회만으로 얻지 못함 |
+| `DELETE /api/v1/automation-input/approvals/{id}?expectedOwnerId=...` | 승인 철회. 같은 생성 요청 재전송으로 부활하지 않음 |
+| `POST /api/v1/pc-question-agent/devices/{device}/input/approvals/{id}/resolve` | 해당 PC·관찰·필드에 승인된 최신 원문/파일 정보만 전달 |
+| 같은 경로의 `/file` | 같은 조건을 다시 확인한 뒤 해당 필드의 파일 바이트 전달 |
+
+관찰은 `id, expectedOwnerId, postingId, positionId, pageUrl, siteSessionId, pageRevision, fields`다. fields의 각 항목은 `ref, kind(TEXT/FILE), label, required, maxLength, lengthUnit, filePurpose, accept, maxBytes`다. 텍스트 길이 단위는 `UTF16`, `CODE_POINT`, `UTF8_BYTE` 중 하나이며 미상이면 길이와 단위 둘 다 null이다. 파일 칸의 `filePurpose`가 미상/OTHER이면 승인을 막는다. 필드 ID는 PC에서 읽은 요소 참조이고 실행 코드나 선택자가 아니다.
+
+관찰은 20분간 유효하고 필드 100개·전체 JSON 250,000 UTF-8 바이트 이내다. 재전송은 수명을 늘리지 않는다. `coverage=visible_text_and_file_fields`이므로 현재 페이지의 지원 가능한 입력칸만 뜻한다. 전체 지원 단계·닫힌 Shadow DOM·선택형 항목·로그인 계정 신원 검증 완료를 뜻하지 않는다. `siteSessionId`는 PC가 보유한 관찰 세션 UUID이며 사이트 회원 ID가 아니다. URL은 중앙 공고의 지원 URL과 HTTPS 출처가 같아야 한다. 다른 출처로 넘어가는 지원 페이지는 아직 별도 검증이 필요하다.
+
+승인 요청은 `id, expectedOwnerId, observationId, observationHash, previewHash, selection, bindings`다. selection은 앞의 자료 검토 요청이고 bindings는 `[{fieldRef, materialRef}]`다. `materialRef`는 `answer:{documentId}:{itemId}` 또는 `file:{materialId}`. 한 칸에 두 자료를 승인할 수 없다. 승인 수명은 최대 10분이며 관찰 만료보다 길지 않다. 자료 원문은 승인 표에 복사하지 않는다.
+
+resolve/file 요청은 `{observationHash, siteSessionId, pageRevision, fieldRef}`다. 호출 때마다 연결된 기기·회원·철회/만료·공고 대상 해시·관찰 해시·자료 revision/해시·필드 용도/분량을 대조한다. 다른 파일 ID나 다운로드 URL을 받지 않는다. 하나라도 달라지면 403/409/422로 멈춘다. 회원 잠금 이후 원본을 읽어 같은 회원의 자료 수정과 순서를 맞춘다. 공고 API 조회는 DB 잠금 전에 수행한다.
+
+대표 차단 코드: `INPUT_PAGE_CHANGED`, `INPUT_APPROVAL_INACTIVE`, `INPUT_DEVICE_MISMATCH`, `MATERIAL_REVISION_CHANGED`, `FILE_PURPOSE_MISMATCH`, `ANSWER_LENGTH_EXCEEDED`. 파일은 원본 크기·SHA256이 맞는지 PC에서도 다시 확인하며 평문 임시 파일로 저장하지 않는다.
+
+PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload, fieldRef, materialRef}`만 처리한다. 요소가 바뀌거나 현재 입력값이 바뀌면 재관찰을 요구한다. 원문을 잘라 넣거나 기존 다른 답변/파일을 덮어쓰지 않는다. 사용자 마우스·키보드를 점유하지 않는 별도 headless 브라우저에서 사용한다. 현재 값 원문은 PC 메모리에서만 비교하고 중앙 관찰에는 보내지 않는다. 새로 입력한 파일도 DOM File의 실제 바이트 해시를 확인한다. `inputVerified=true, persisted=false`는 입력칸 검증만 성공했다는 뜻이다. 페이지 저장 성공으로 해석하면 안 된다.
+
+전체 앱 실행 버튼/작업 큐와는 아직 연결 전이다. 합성 페이지에서 중앙 승인부터 두 실행 모듈까지 연결 시험한 결과는 EXP-0094에 있다. 일반 사이트 탐색·로그인 유지·조건부 분기·전체 이력·저장/새 문맥 재조회는 후속이다. 무인으로 모든 사이트를 처리할 수 있다고 표시하지 않는다.
+
 ## 다음 연결에서 반드시 유지할 조건
 
-135는 자료·기기·지원 작업·관찰된 필드 버전의 승인 원장을 이어야 한다. 승인 철회·자료 수정·기기 해제·만료는 입력 직전 다시 대조한다. 174는 실제 PC의 로그인 계정·양식 상태·현재 입력값을 확인하고 원문·파일을 실행한다. 214의 모델 제안은 이 권한을 대신하지 않는다. 최종 제출은 금지한다.
+135는 전체 이력의 중앙 버전과 승인 화면, 보관 기간/정리 정책을 이어야 한다. 174는 앱 작업 큐·사이트 계정 확인·임시저장/재조회를 연결한다. 중앙 조회 뒤 외부 사이트에 입력하는 사이의 짧은 시간까지 분산 트랜잭션으로 잠그는 구조는 아니다. 매 동작 직전 재검증·다운로드 후 재검증·PC 계정 전환/취소 감지로 중단하며, 이미 실행한 외부 동작은 재조회로 확인한다. 214의 모델 제안은 이 권한을 대신하지 않는다. 최종 제출 도구는 제공하지 않는다.
