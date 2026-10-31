@@ -9,7 +9,7 @@ import java.util.UUID;
 /** 실행 코드를 받지 않는다. 실제 DOM 참조는 해당 PC의 관찰 세션 안에만 존재한다. */
 public final class InputApprovalInput {
   private InputApprovalInput() {}
-  public enum Kind { TEXT, FILE, SELECT }
+  public enum Kind { TEXT, FILE, SELECT, RADIO }
   public enum LengthUnit { UTF16, CODE_POINT, UTF8_BYTE }
   public record Option(@NotBlank @Pattern(regexp="o[0-9]{1,3}") String ref,
       @NotNull @Size(max=500) String label, boolean disabled) {}

@@ -147,10 +147,10 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
     jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
     var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());selection.put("profile",List.of(Map.of("rowId",rowId,"fieldKey","graduationStatus","revision",1)));
     var preview=body(preview(selection,1).andExpect(status().isOk()));
-    for(int mode=0;mode<4;mode++) {
+    for(String kind:List.of("SELECT","RADIO")) for(int mode=0;mode<4;mode++) {
       var options=new ArrayList<Map<String,Object>>();options.add(Map.of("ref","o0","label",mode==3?"졸업예정":"졸업","disabled",mode==2));
       if(mode==1)options.add(Map.of("ref","o1","label","졸업","disabled",false));
-      var observation=observationInput();observation.put("fields",List.of(Map.of("ref","status","kind","SELECT","label","졸업 상태","required",true,"accept",List.of(),"options",options)));
+      var observation=observationInput();observation.put("fields",List.of(Map.of("ref","status","kind",kind,"label","졸업 상태","required",true,"accept",List.of(),"options",options)));
       var obs=body(agent(device,"observations",observation).andExpect(status().isOk()).andExpect(jsonPath("$.coverage").value("visible_supported_fields.v2")));
       var grant=grantInput(obs);grant.put("selection",selection);grant.put("previewHash",preview.get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef","status","materialRef","profile:"+rowId+":graduationStatus")));
       if(mode==0) {
