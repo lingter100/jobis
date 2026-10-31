@@ -115,6 +115,7 @@ try {
   const major = "  두 번째 전공 😀  ";
   await page.getByRole("textbox", { name: "학력 2 전공", exact: true }).fill(major);
   await page.getByRole("textbox", { name: "학력 2 졸업 상태", exact: true }).fill("졸업");
+  await page.getByRole("textbox", { name: "학력 2 학위·학교 구분", exact: true }).fill("학사");
   const profileUrl = api + "/api/v1/application-profile";
   const profileSaved = page.waitForResponse(
     (r) => r.url() === profileUrl && r.request().method() === "PUT",
@@ -170,6 +171,7 @@ try {
   const profileForInput = await (await context.request.get(profileReadUrl)).json();
   const profileMaterialRef = `profile:${profileForInput.rows[0].id}:major`;
   const statusMaterialRef = `profile:${profileForInput.rows[0].id}:graduationStatus`;
+  const degreeMaterialRef = `profile:${profileForInput.rows[0].id}:degree`;
   checks.push("actual_profile_conflict_preserves_both_until_review");
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -261,6 +263,7 @@ try {
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 졸업 상태", exact: true }).check();
+    await page.getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true }).check();
     const previewResponse = page.waitForResponse(
       (response) => response.url() === api + "/api/v1/automation-material-previews",
     );
@@ -293,7 +296,7 @@ try {
     await context.route(fixture.applyUrl, (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",
-        body: '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><fieldset><legend>학력 2</legend><label>전공<input type="text" id="major"></label><label>졸업 상태<select id="graduation"><option value="">선택</option><option value="CODE-1">재학</option><option value="CODE-2">졸업</option></select></label></fieldset>',
+        body: '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><fieldset><legend>학력 2</legend><label>전공<input type="text" id="major"></label><label>졸업 상태<select id="graduation"><option value="">선택</option><option value="CODE-1">재학</option><option value="CODE-2">졸업</option></select></label><fieldset><legend>학위</legend><label>학사<input type="radio" name="degree" value="B"></label><label>석사<input type="radio" name="degree" value="M"></label></fieldset></fieldset>',
       }),
     );
     const formPage = await context.newPage();
@@ -377,7 +380,10 @@ try {
     await page
       .getByRole("combobox", { name: "연결할 자료 4", exact: true })
       .selectOption(statusMaterialRef);
-    await page.getByRole("checkbox", { name: /선택한 4개 칸의 문항/ }).check();
+    await page
+      .getByRole("combobox", { name: "연결할 자료 5", exact: true })
+      .selectOption(degreeMaterialRef);
+    await page.getByRole("checkbox", { name: /선택한 5개 칸의 문항/ }).check();
     await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).click();
     const approved = await approvalResponse;
     assert.equal(approved.status(), 200, await approved.text());
@@ -409,7 +415,7 @@ try {
     assert.deepEqual(downloaded, photo);
     downloaded.fill(0);
     checks.push("actual_pc_approved_original_and_encrypted_file_download");
-    await page.getByRole("button", { name: "승인한 4개 칸 입력 확인", exact: true }).click();
+    await page.getByRole("button", { name: "승인한 5개 칸 입력 확인", exact: true }).click();
     const executed = await execution;
     const textReceipt = executed.receipts.find((row) => row.fieldRef === answerField);
     const fileReceipt = executed.receipts.find((row) => row.fieldRef === photoField);
@@ -425,6 +431,13 @@ try {
       createHash("sha256").update("졸업").digest("hex"),
     );
     checks.push("actual_select_web_approval_pc_option_and_receipt");
+    assert.equal(await formPage.locator('input[name="degree"][value="B"]').isChecked(), true);
+    assert.equal(await formPage.locator('input[name="degree"][value="M"]').isChecked(), false);
+    assert.equal(
+      executed.receipts.find((row) => row.materialRef === degreeMaterialRef).sha256,
+      createHash("sha256").update("학사").digest("hex"),
+    );
+    checks.push("actual_radio_web_approval_pc_check_and_receipt");
     assert.equal(
       executed.receipts.find((row) => row.materialRef === profileMaterialRef).sha256,
       createHash("sha256").update(major).digest("hex"),
@@ -445,9 +458,10 @@ try {
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 졸업 상태", exact: true }).check();
+    await page.getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true }).check();
     await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
     await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
-    await page.getByText("확인한 입력칸 4개 · 임시저장 미확인", { exact: true }).waitFor();
+    await page.getByText("확인한 입력칸 5개 · 임시저장 미확인", { exact: true }).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
     const revokeResponse = page.waitForResponse(
       (response) =>
