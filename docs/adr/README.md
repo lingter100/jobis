@@ -114,3 +114,4 @@
 | [0097](0097-input-auth-resume.md) | 지원 입력의 로그인 대기와 백그라운드 복귀 | 제안 |
 | [0098](0098-input-next-step.md) | 다단계 양식 이동을 관찰한 버튼과 승인에 연결 | 제안 |
 | [0099](0099-material-match-suggestion.md) | 자료 매칭 모델의 제안과 실행 승인을 분리 | 제안 |
+| [0100](0100-material-order-consistency.md) | 자료 순서 교차 확인과 선택 보류 | 제안 |

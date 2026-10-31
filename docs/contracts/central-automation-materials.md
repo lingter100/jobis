@@ -113,6 +113,8 @@ PC의 `approved-input-page.mjs`는 모델 제안 `{action:fill|upload|select|che
 
 AI 내부 경로는 `/internal/material-match/suggest`, 계약은 `material-match.v1`, 인증은 기존 `FORM_OBSERVATION_TOKEN`이다. `MATERIAL_MATCH_ENABLED=true`, `MATERIAL_MATCH_ENDPOINT`(서버 내부 loopback `/v1`), `MATERIAL_MATCH_MODEL`, 실제 체크포인트를 식별하는 `MATERIAL_MATCH_MODEL_REF`가 필요하다. 기본은 비활성이고 공개 모델 제공자를 호출하지 않는다. 단일 동시 요청·전체 25초·요청 300KB/모델 응답 32KB 제한이며 모델의 출력은 제공한 임시 참조 하나 또는 보류뿐이다. 모델 주소는 사용자 요청에서 받지 않는다.
 
+`MATERIAL_MATCH_POLICY`의 기본은 `order_consensus`다(ADR-0100). 후보 순서를 최대 세 번 바꾸고 원래 자료 기준으로 같은 결과일 때만 제안한다. 불일치/한 번의 보류는 최종 보류이며, 일관된 오답까지 차단한다는 뜻은 아니다. `single`은 비교/롤백용이다. 응답 JSON 계약은 유지하고 내부 헤더 `X-Material-Model-Requests`에 실제 추론 요청 시도 수, `X-Material-Match-Policy`에 적용 정책을 기록한다. 이 헤더는 사용자용 정확도나 입력 승인으로 쓰지 않는다. 응답 시간 제한을 넘기거나 모델 오류가 나면 배치 일부를 성공 결과로 주지 않는다.
+
 웹의 AI 제안 버튼은 미연결 칸에만 적용하고 기존 직접 선택을 덮어쓰지 않는다. 승인 확인 체크는 초기화한다. 원문/양식이 바뀌면 제안을 버리며, 모델 장애 시 직접 선택을 계속 사용할 수 있다. EXP-0104의 실제 모델 점수는 합성 자료 선택 시험이며 채용 사이트 전체 자동지원 성공률이 아니다.
 
 ## 후속 구현의 경계
