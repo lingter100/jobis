@@ -42,7 +42,9 @@ async function state(handle) {
   // 현재 값 원문은 PC 메모리 안에서만 비교하고 중앙 관찰이나 로그로 보내지 않는다.
   const value = await handle.evaluate((e) =>
     e.type === "file"
-      ? [...e.files].map((f) => [f.name, f.size, f.type])
+      ? e.files.length ? [...e.files].map((f) => [f.name, f.size, f.type])
+        : [...(e.closest('[data-scope="file-upload"][data-part="root"]')?.querySelectorAll('[data-part="item-name"]') || [])]
+            .map(item => ["saved-file-display", item.textContent])
       : e.tagName === "SELECT" ? { value: e.value, index: e.selectedIndex, label: e.selectedOptions[0]?.label.trim() ?? "" }
       : e.isContentEditable
         ? e.innerText
@@ -59,10 +61,16 @@ async function targetState(target) {
   const value = await target.handle.evaluate(nativeRadioValue);
   return { value, hash: hash(JSON.stringify(value)), empty: value.length === 0 };
 }
+// 파일 선택 버튼이 업로드 완료 표시로 바뀌어도 같은 칸의 식별 정보는 보존한다.
+function stableUploadSurface(surface) {
+  if (!surface || !["group_chooser", "group_uploaded"].includes(surface.mode)) return surface;
+  const {triggerId: _triggerId, ...stable} = surface;
+  return {...stable, mode: "group_file"};
+}
 async function targetVisible(target) {
   if (!target.uploadLabel) return target.handle.isVisible();
-  const surface = await target.handle.evaluate(describeHiddenFileSurface, {label: target.uploadLabel, trigger: target.uploadTrigger});
-  return surface !== null && JSON.stringify(surface) === JSON.stringify(target.uploadSurface);
+  const surface = await target.handle.evaluate(describeHiddenFileSurface, {label: target.uploadLabel, trigger: target.uploadTrigger, completed:target.uploaded===true});
+  return surface !== null && JSON.stringify(stableUploadSurface(surface)) === JSON.stringify(stableUploadSurface(target.uploadSurface));
 }
 async function radioUnchanged(target) {
   require(JSON.stringify(await target.handle.evaluate(describeNativeRadio)) === JSON.stringify(target.radio), "PC_INPUT_FIELD_CHANGED");
@@ -171,7 +179,7 @@ export async function captureInputPage(page, context) {
             url: frame.url(),
             index: i,
             meta,
-            uploadSurface,
+            uploadSurface: stableUploadSurface(uploadSurface),
           });
           if (
             !meta.label ||
@@ -256,7 +264,7 @@ export async function captureInputPage(page, context) {
             uploadLabel = await handle.evaluateHandle(e => e.labels[0] || e.closest('[role="group"]')?.querySelector('label'));
             acquired.add(uploadLabel);
             if (uploadSurface.mode === "group_chooser") {
-              const candidate = await handle.evaluateHandle(e => e.closest('[data-scope="file-upload"][data-part="root"]')?.querySelector('[data-part="dropzone"][role="button"],[data-part="trigger"]'));
+              const candidate = await handle.evaluateHandle(e => e.closest('[data-scope="file-upload"][data-part="root"]')?.querySelector('[data-part="dropzone"][role="button"],[data-scope="file-upload"][data-part="trigger"]'));
               acquired.add(candidate);
               uploadTrigger = candidate.asElement();
               require(uploadTrigger, "PC_INPUT_ELEMENT_CHANGED");
@@ -351,6 +359,7 @@ export async function applyApprovedField({
   action,
   assertOwner,
   signal,
+  prepareUpload,
 }) {
   require(action &&
     Object.keys(action).sort().join(",") === "action,fieldRef,materialRef" &&
@@ -361,7 +370,7 @@ export async function applyApprovedField({
   require(target, "PC_INPUT_FIELD_UNKNOWN");
   require(typeof assertOwner === "function", "PC_INPUT_OWNER_CHECK_REQUIRED");
   snapshot.busy = true;
-  let bytes, option,
+  let bytes, option, transfer,
     started = false;
   const request = {
     observationHash,
@@ -440,6 +449,12 @@ export async function applyApprovedField({
       const actual = (await targetState(target)).value;
       require(actual.length === 1 && actual[0].index === option.index && actual[0].value === option.value, "PC_INPUT_SELECTION_MISMATCH");
     } else {
+      if (prepareUpload) transfer = await prepareUpload({file: material.file, bytes,
+        check: async () => {
+          signal?.throwIfAborted(); await assertOwner();
+          const current = await client.resolve(device, approvalId, request); verify(current);
+          require(JSON.stringify(current.material) === JSON.stringify(material), "PC_APPROVED_MATERIAL_MISMATCH");
+        }});
       if (target.uploadTrigger) {
         const [chooser] = await Promise.all([
           page.waitForEvent("filechooser", {timeout: 5000}),
@@ -479,6 +494,8 @@ export async function applyApprovedField({
         actual.sizeBytes === material.file.sizeBytes &&
         actual.mimeType === material.file.mimeType &&
         actual.sha256 === material.file.sha256, "PC_UPLOAD_CONTENT_MISMATCH");
+      if (transfer) await transfer.verify();
+      target.uploaded = true;
     }
     require(page.url() === snapshot.input.pageUrl &&
       target.frame.url() === target.url &&
@@ -501,8 +518,8 @@ export async function applyApprovedField({
     error.reobserve = !started && ["PC_INPUT_PAGE_CHANGED", "PC_INPUT_FIELD_CHANGED", "PC_INPUT_ELEMENT_CHANGED"].includes(error.message) && page.url() === snapshot.input.pageUrl;
     throw error;
   } finally {
-    bytes?.fill(0);
-    snapshot.busy = false;
+    try { await transfer?.close(); }
+    finally { bytes?.fill(0); snapshot.busy = false; }
   }
 }
 

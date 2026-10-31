@@ -12,6 +12,7 @@ export function describeHiddenFileSurface(element, expected) {
   const root = element.getRootNode();
   let label = labels.length === 1 ? labels[0] : null;
   let trigger = null;
+  let completed = null;
   if (!labels.length) {
     const group = element.closest(
       '[role="group"][data-scope="field"][data-part="root"]',
@@ -23,9 +24,10 @@ export function describeHiddenFileSurface(element, expected) {
     const upload = element.closest(
       '[data-scope="file-upload"][data-part="root"]',
     );
-    const buttons = upload?.querySelectorAll(
+    const buttons = upload ? [...upload.querySelectorAll(
       '[data-part="dropzone"][role="button"],[data-part="trigger"]',
-    );
+    )].filter(button => !(button.dataset.scope === "tooltip" &&
+      button.closest('[data-part="item"][data-type="accepted"]'))) : null;
     label = candidates?.length === 1 ? candidates[0] : null;
     const linked = label?.htmlFor ? root.getElementById?.(label.htmlFor) : null;
     if (
@@ -36,11 +38,19 @@ export function describeHiddenFileSurface(element, expected) {
       label.closest('[role="group"]') !== group ||
       !upload ||
       !group.contains(upload) ||
-      buttons?.length !== 1 ||
+      !buttons || buttons.length > 1 ||
       (linked && linked !== element)
     )
       return null;
-    trigger = buttons[0];
+    trigger = buttons[0] || null;
+    if (!trigger) {
+      const items = upload.querySelectorAll('[data-part="item"][data-type="accepted"]');
+      const names = upload.querySelectorAll('[data-part="item-name"][data-type="accepted"]');
+      if (items.length !== 1 || names.length !== 1 || !items[0].contains(names[0]) ||
+        !names[0].textContent || element.files.length > 1 ||
+        (element.files.length === 1 && names[0].textContent !== element.files[0].name)) return null;
+      completed = names[0];
+    }
   } else if (
     !label ||
     label.control !== element ||
@@ -49,7 +59,8 @@ export function describeHiddenFileSurface(element, expected) {
     return null;
   if (
     expected &&
-    (expected.label !== label || (expected.trigger || null) !== trigger)
+    (expected.label !== label || ((expected.trigger || null) !== trigger &&
+      !(expected.completed && completed && element.files.length === 1)))
   )
     return null;
   if (
@@ -82,6 +93,7 @@ export function describeHiddenFileSurface(element, expected) {
   if (
     blocked(element.parentElement || root.host) ||
     blocked(label) ||
+    (completed && (blocked(completed) || !completed.checkVisibility({visibilityProperty:true,opacityProperty:true}))) ||
     (trigger &&
       (blocked(trigger) ||
         !trigger.checkVisibility({
@@ -109,7 +121,7 @@ export function describeHiddenFileSurface(element, expected) {
   return {
     controlId: element.id,
     label: text,
-    mode: trigger ? "group_chooser" : "explicit_label",
+    mode: trigger ? "group_chooser" : completed ? "group_uploaded" : "explicit_label",
     labelId: label.id,
     labelFor: label.htmlFor,
     triggerId: trigger?.id || null,

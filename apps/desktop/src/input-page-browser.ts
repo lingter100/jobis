@@ -10,6 +10,16 @@ import {
   createDraftWriteGate,
   executeDraftWriteRequest,
 } from "./draft-write-gate.mjs";
+import {
+  inspectAutoeverActions,
+  attachAutoeverTransfer,
+} from "./autoever-transfer.mjs";
+import {
+  readAutoeverDefaults,
+  buildAutoeverDraftPlan,
+} from "./autoever-draft-state.mjs";
+import { waitForInputSurface } from "./input-surface-ready.mjs";
+import { closeInputBrowserResources } from "./input-browser-cleanup.mjs";
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -42,14 +52,20 @@ async function openSurface(
   const target = await publicUrl(url);
   signal.throwIfAborted();
   const proxy = await startEgressProxy();
+  // Node closeAllConnections는 CONNECT 터널을 닫지 않는다. 이 세션의 소켓만 추적한다.
+  const tunnels = new Set<import("node:net").Socket>();
+  proxy.server.on("connection", (socket) => {
+    tunnels.add(socket);
+    socket.once("close", () => tunnels.delete(socket));
+  });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let draftGate: ReturnType<typeof createDraftWriteGate> | undefined;
-  const close = async () => {
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= closeResources());
+  const closeResources = async () => {
     draftGate?.close();
     signal.removeEventListener("abort", abort);
-    await browser?.close().catch(() => {});
-    proxy.server.closeAllConnections();
-    await new Promise<void>((resolve) => proxy.server.close(() => resolve()));
+    await closeInputBrowserResources(browser, proxy, tunnels);
   };
   const abort = () => {
     void browser?.close().catch(() => {});
@@ -89,6 +105,25 @@ async function openSurface(
     );
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const page = await context.newPage();
+    let autoeverProtocol:
+      Awaited<ReturnType<typeof inspectAutoeverActions>> | undefined;
+    let saveCandidate: Buffer | undefined;
+    page.on("request", (request) => {
+      if (
+        !autoeverProtocol ||
+        request.url() !== autoeverProtocol.pageUrl ||
+        request.method() !== "POST" ||
+        request.headers()["next-action"] !==
+          autoeverProtocol.actions.upsertTemporaryResumeAction
+      )
+        return;
+      const body = request.postDataBuffer();
+      if (body && body.length <= 2_000_000) {
+        saveCandidate?.fill(0);
+        saveCandidate = Buffer.from(body);
+      }
+    });
+    page.on("close", () => saveCandidate?.fill(0));
     context.on("page", (popup) => {
       if (popup !== page) void popup.close();
     });
@@ -102,10 +137,95 @@ async function openSurface(
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
+    await waitForInputSurface(page, signal);
     signal.throwIfAborted();
+    const uploadedReferences = new Map<string, unknown>();
     return {
       page,
       close,
+      ...(target.origin === "https://career.hyundai-autoever.com" &&
+      !manualLogin
+        ? {
+            async prepareUpload({
+              file,
+              bytes,
+              check,
+            }: {
+              file: { name: string; mimeType: string; sha256: string };
+              bytes: Buffer;
+              check: () => Promise<void>;
+            }) {
+              const protocol = (autoeverProtocol ??=
+                await inspectAutoeverActions(page));
+              const gate = await attachAutoeverTransfer(
+                page,
+                protocol,
+                [{ name: file.name, mimeType: file.mimeType, buffer: bytes }],
+                check,
+              );
+              return {
+                async verify() {
+                  const deadline = Date.now() + 20000;
+                  while (Date.now() < deadline) {
+                    signal.throwIfAborted();
+                    const report = gate.report();
+                    if (
+                      report.receipts.some((r: any) => r.phase === "uploaded")
+                    ) {
+                      const proof = gate.proof(file.name);
+                      uploadedReferences.set(file.sha256, proof);
+                      return;
+                    }
+                    if (
+                      report.blocked.some((r: any) => r.action === "rejected")
+                    )
+                      break;
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                  }
+                  throw new Error("PC_AUTOEVER_UPLOAD_UNCONFIRMED");
+                },
+                close: () => gate.close(),
+              };
+            },
+            uploadedReference(sha256: string) {
+              return structuredClone(uploadedReferences.get(sha256));
+            },
+            async prepareDraft(snapshot: any, receipts: any[]) {
+              const protocol = (autoeverProtocol ??=
+                await inspectAutoeverActions(page));
+              const before = await readAutoeverDefaults(page);
+              const deadline = Date.now() + 40000;
+              while (Date.now() < deadline) {
+                signal.throwIfAborted();
+                if (saveCandidate) {
+                  try {
+                    return await buildAutoeverDraftPlan({
+                      page,
+                      protocol,
+                      before,
+                      body: saveCandidate,
+                      snapshot,
+                      receipts,
+                      uploadedReference: (sha256: string) =>
+                        structuredClone(uploadedReferences.get(sha256)),
+                    });
+                  } catch (error: any) {
+                    // 파일별/입력 중 자동 저장은 차단된 채 관찰된다. 마지막 승인 값이 반영된 요청을 기다린다.
+                    if (
+                      ![
+                        "PC_DRAFT_INPUT_NOT_READY",
+                        "PC_DRAFT_UPLOAD_REFERENCE_MISMATCH",
+                      ].includes(error.message)
+                    )
+                      throw error;
+                  }
+                }
+                await new Promise((resolve) => setTimeout(resolve, 200));
+              }
+              throw new Error("PC_DRAFT_REQUEST_UNOBSERVED");
+            },
+          }
+        : {}),
       // 일반 관찰·입력에서는 호출하지 않는다. 앱 main의 별도 저장 승인 경로 전용이다.
       async executeDraftWrite(
         plan: Parameters<typeof createDraftWriteGate>[0],

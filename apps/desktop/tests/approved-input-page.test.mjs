@@ -118,6 +118,30 @@ test("끊긴 파일 라벨 그룹은 실제 파일 선택기 대상이 일치해
   });
 });
 
+test("재조회 뒤 서버 파일 표시만 남아 있어도 빈 칸으로 오판해 덮어쓰지 않는다", async () => {
+  const html = groupedUpload().replace('<input id="group-file"', '<div data-part="item-name">existing.pdf</div><input id="group-file"');
+  await fixture(html, async (page, snapshot) => {
+    let downloads=0;
+    const params=authority(snapshot,snapshot.input.fields[0],photo,{beforeFile:async()=>downloads++});
+    await assert.rejects(applyApprovedField({...params,page}),/PC_EXISTING_FILE_REQUIRES_REVIEW/);
+    assert.equal(downloads,0);
+    assert.equal(await page.locator('input[type=file]').evaluate(e=>e.files.length),0);
+  });
+});
+
+test("업로드 제공자는 원본 승인 재확인 뒤 검증하고 실패 때도 닫는다", async () => {
+  for(const fail of [false,true]) await fixture(groupedUpload(), async (page,snapshot)=>{
+    let checked=0,closed=0;
+    const params=authority(snapshot,snapshot.input.fields[0],photo);
+    const call=applyApprovedField({...params,page,prepareUpload:async({file,bytes,check})=>{
+      assert.equal(file.sha256,sha(bytes));await check();checked++;
+      return{verify:async()=>{if(fail)throw new Error('PC_AUTOEVER_UPLOAD_UNCONFIRMED');},close:async()=>closed++};
+    }});
+    if(fail)await assert.rejects(call,/UPLOAD_UNCONFIRMED/);else assert.equal((await call).inputVerified,true);
+    assert.equal(checked,1);assert.equal(closed,1);
+  });
+});
+
 test("파일 선택 버튼이 다른 입력칸을 열면 어느 칸에도 파일을 전달하지 않는다", async () => {
   await fixture(
     groupedUpload("document.getElementById('other-file').click()") +
@@ -140,6 +164,24 @@ test("파일 선택 버튼이 다른 입력칸을 열면 어느 칸에도 파일
   );
 });
 
+test("업로드 후 선택 버튼이 사라져도 같은 파일·칸을 확인하고 다음 답변을 입력한다", async () => {
+  for (const wrongName of [false,true]) await fixture(groupedUpload()+'<label>지원 동기<textarea></textarea></label>',async(page,snapshot)=>{
+    await page.locator('#group-file').evaluate((input,wrong)=>input.addEventListener('change',()=>{
+      const root=input.parentElement;root.querySelector('[data-part=dropzone]').remove();
+      const item=document.createElement('div');item.dataset.part='item';item.dataset.type='accepted';
+      const name=document.createElement('span');name.dataset.part='item-name';name.dataset.type='accepted';
+      name.textContent=wrong?'other.png':input.files[0].name;item.append(name);
+      const remove=document.createElement('button');remove.dataset.scope='tooltip';remove.dataset.part='trigger';remove.textContent='삭제';item.append(remove);root.prepend(item);
+    }),wrongName);
+    const action=()=>applyApprovedField({...authority(snapshot,snapshot.input.fields[0],photo),page});
+    if(wrongName){await assert.rejects(action,/PC_INPUT_PAGE_CHANGED/);return;}
+    const receipt=await action();await verifyAppliedFields(page,snapshot,[receipt]);
+    const current=await captureInputPage(page,snapshot.context);
+    try{assert.equal(current.input.pageRevision,snapshot.input.pageRevision);}finally{await current.close();}
+    await applyApprovedField({...authority(snapshot,snapshot.input.fields[1],answer('원문')),page});
+    assert.equal(await page.locator('textarea').inputValue(),'원문');
+  });
+});
 test("그룹 파일 버튼이나 라벨이 교체되면 승인 자료를 조회하기 전에 멈춘다", async () => {
   for (const selector of ["[data-part=dropzone]", "#group-label"]) await fixture(groupedUpload(), async (page, snapshot) => {
     const auth = authority(snapshot, snapshot.input.fields[0], photo);
