@@ -1,0 +1,414 @@
+import { createHash, randomUUID } from "node:crypto";
+import { AgentError } from "./agent-client.mjs";
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const purposePatterns = {
+  PHOTO: /증명\s*사진|프로필\s*사진|반명함|\bphoto(?:graph)?\b/i,
+  TRANSCRIPT: /성적\s*(?:증명|표|증빙|확인)|\btranscript\b/i,
+  GRADUATION: /졸업|학위\s*취득|\bdiploma\b/i,
+  CERTIFICATE: /자격증|자격\s*(?:취득|증빙)|\bcertification\b/i,
+  PORTFOLIO: /포트폴리오|작품집|\bportfolio\b/i,
+  AWARD: /수상|상장|입상|\baward\b/i,
+  MILITARY: /병적\s*증명|병역\s*증명|군\s*경력\s*증명/i,
+};
+function purpose(label) {
+  const candidates = Object.keys(purposePatterns).filter((key) =>
+    purposePatterns[key].test(label),
+  );
+  return candidates.length === 1 ? candidates[0] : null;
+}
+function require(ok, code) {
+  if (!ok) throw new AgentError(code);
+}
+function origin(frame) {
+  while (
+    ["about:blank", "about:srcdoc"].includes(frame.url()) &&
+    frame.parentFrame()
+  )
+    frame = frame.parentFrame();
+  return new URL(frame.url()).origin;
+}
+function metadata(element) {
+  const root = element.getRootNode();
+  const text = (node) => {
+    if (!node) return "";
+    const copy = node.cloneNode(true);
+    copy
+      .querySelectorAll?.(
+        "input,textarea,select,script,style,[contenteditable]",
+      )
+      .forEach((child) => child.remove());
+    return (copy.textContent || "").trim();
+  };
+  const refs = (attribute) =>
+    (element.getAttribute(attribute) || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) =>
+        text(
+          root.getElementById?.(id) || element.ownerDocument.getElementById(id),
+        ),
+      )
+      .filter(Boolean)
+      .join("\n");
+  const label =
+    refs("aria-labelledby") ||
+    element.getAttribute("aria-label") ||
+    [...(element.labels || [])].map(text).filter(Boolean).join("\n");
+  const group = text(element.closest("fieldset")?.querySelector("legend"));
+  return {
+    tag: element.tagName.toLowerCase(),
+    type: (element.type || "").toLowerCase(),
+    label,
+    group,
+    required:
+      !!element.required || element.getAttribute("aria-required") === "true",
+    maxLength: element.hasAttribute("maxlength")
+      ? Number(element.getAttribute("maxlength"))
+      : null,
+    accept: (element.getAttribute("accept") || "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean),
+    disabled:
+      !!element.disabled || element.getAttribute("aria-disabled") === "true",
+    readonly: !!element.readOnly,
+    editable: element.isContentEditable,
+    multiple: !!element.multiple,
+  };
+}
+async function state(handle) {
+  // 현재 값 원문은 PC 메모리 안에서만 비교하고 중앙 관찰이나 로그로 보내지 않는다.
+  const value = await handle.evaluate((e) =>
+    e.type === "file"
+      ? [...e.files].map((f) => [f.name, f.size, f.type])
+      : e.isContentEditable
+        ? e.innerText
+        : e.value,
+  );
+  return {
+    hash: hash(JSON.stringify(value)),
+    empty: Array.isArray(value) ? value.length === 0 : value === "",
+    value,
+  };
+}
+const blockedLabel =
+  /비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|계좌\s*번호|카드\s*번호|약관|개인정보.*동의|password|captcha|verification code|consent/i;
+
+/** 읽기 관찰만 한다. 페이지 이동·로그인·동의·버튼 클릭은 이 모듈의 권한이 아니다. */
+export async function captureInputPage(page, context) {
+  require(new URL(context.allowedOrigin).protocol === "https:" &&
+    new URL(page.url()).origin ===
+      context.allowedOrigin, "PC_INPUT_ORIGIN_CHANGED");
+  const targets = new Map(),
+    fields = [],
+    descriptors = [],
+    unread = new Set(),
+    acquired = new Set();
+  try {
+    let frameIndex = 0;
+    for (const frame of page.frames()) {
+      const frameId = frameIndex++;
+      if (origin(frame) !== context.allowedOrigin) {
+        unread.add("CROSS_ORIGIN_FRAME");
+        continue;
+      }
+      const handles = await frame
+        .locator('input,textarea,select,[contenteditable="true"]')
+        .elementHandles();
+      handles.forEach((handle) => acquired.add(handle));
+      if (handles.length > 256) {
+        await Promise.all(handles.map((h) => h.dispose()));
+        throw new AgentError("PC_FORM_TOO_LARGE");
+      }
+      for (let i = 0; i < handles.length; i++) {
+        const handle = handles[i];
+        let retained = false;
+        try {
+          const meta = await handle.evaluate(metadata);
+          if (
+            meta.disabled ||
+            meta.readonly ||
+            ["hidden", "password", "submit", "reset", "button"].includes(
+              meta.type,
+            )
+          )
+            continue;
+          if (!(await handle.isVisible())) {
+            if (meta.type === "file") unread.add("HIDDEN_UPLOAD_CONTROL");
+            continue;
+          }
+          descriptors.push({
+            frame: frameId,
+            url: frame.url(),
+            index: i,
+            meta,
+          });
+          if (
+            !meta.label ||
+            meta.label.length > 9000 ||
+            meta.group.length > 500
+          ) {
+            unread.add("LABEL_REQUIRES_REVIEW");
+            continue;
+          }
+          if (blockedLabel.test(meta.label + " " + meta.group)) {
+            unread.add("SENSITIVE_CONTROL");
+            continue;
+          }
+          const isFile = meta.type === "file";
+          const isText =
+            meta.tag === "textarea" ||
+            meta.editable ||
+            (meta.tag === "input" &&
+              ["text", "search", "email", "tel", "url"].includes(meta.type));
+          if (!isFile && !isText) {
+            unread.add("CONTROL_REQUIRES_PROFILE_MAPPING");
+            continue;
+          }
+          if (isFile && meta.multiple) {
+            unread.add("MULTIPLE_UPLOAD_REQUIRES_REVIEW");
+            continue;
+          }
+          if (
+            meta.maxLength !== null &&
+            (!Number.isSafeInteger(meta.maxLength) ||
+              meta.maxLength < 0 ||
+              meta.maxLength > 1000000)
+          ) {
+            unread.add("LENGTH_REQUIRES_REVIEW");
+            continue;
+          }
+          if (
+            meta.accept.some(
+              (s) =>
+                !/^(?:\.[a-zA-Z0-9]{1,12}|[a-zA-Z0-9.+-]+\/(?:[a-zA-Z0-9.+-]+|\*))$/.test(
+                  s,
+                ),
+            ) ||
+            meta.accept.length > 20
+          ) {
+            unread.add("FILE_TYPE_REQUIRES_REVIEW");
+            continue;
+          }
+          const ref = `f${frameId}_${i}`;
+          const label = meta.group
+            ? `${meta.group}\n${meta.label}`
+            : meta.label;
+          const field = {
+            ref,
+            kind: isFile ? "FILE" : "TEXT",
+            label,
+            required: meta.required,
+            maxLength: isFile ? null : meta.maxLength,
+            lengthUnit: !isFile && meta.maxLength !== null ? "UTF16" : null,
+            filePurpose: isFile ? purpose(label) : null,
+            accept: isFile ? meta.accept : [],
+            maxBytes: null,
+          };
+          require(fields.length < 100, "PC_FORM_TOO_LARGE");
+          fields.push(field);
+          targets.set(ref, {
+            handle,
+            meta,
+            field,
+            frame,
+            url: frame.url(),
+            state: await state(handle),
+          });
+          retained = true;
+        } finally {
+          if (!retained) await handle.dispose();
+        }
+      }
+    }
+    require(fields.length > 0, "PC_NO_SUPPORTED_FIELDS");
+    return {
+      input: {
+        id: randomUUID(),
+        expectedOwnerId: context.expectedOwnerId,
+        postingId: context.postingId,
+        positionId: context.positionId,
+        pageUrl: page.url(),
+        siteSessionId: context.siteSessionId,
+        pageRevision: hash(JSON.stringify(descriptors)),
+        fields,
+      },
+      targets,
+      context,
+      unreadReasons: [...unread].sort(),
+      busy: false,
+      blocked: false,
+      async close() {
+        this.blocked = true;
+        await Promise.all(
+          [...targets.values()].map((t) => t.handle.dispose().catch(() => {})),
+        );
+        targets.clear();
+      },
+    };
+  } catch (error) {
+    await Promise.all(
+      [...acquired].map((handle) => handle.dispose().catch(() => {})),
+    );
+    throw error;
+  }
+}
+
+async function unchanged(page, snapshot, target) {
+  require(!snapshot.blocked &&
+    page.url() === snapshot.input.pageUrl &&
+    target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
+  require((await target.handle.evaluate((e) => e.isConnected)) &&
+    (await target.handle.isVisible()), "PC_INPUT_ELEMENT_CHANGED");
+  require(JSON.stringify(await target.handle.evaluate(metadata)) ===
+    JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
+  require((await state(target.handle)).hash ===
+    target.state.hash, "PC_INPUT_VALUE_CHANGED");
+  const latest = await captureInputPage(page, snapshot.context);
+  try {
+    require(latest.input.pageRevision ===
+      snapshot.input.pageRevision, "PC_INPUT_PAGE_CHANGED");
+  } finally {
+    await latest.close();
+  }
+}
+
+/** 승인한 한 칸만 입력한다. 받은 문자열을 코드나 요소 선택자로 해석하지 않는다. */
+export async function applyApprovedField({
+  page,
+  snapshot,
+  client,
+  device,
+  approvalId,
+  observationHash,
+  action,
+  assertOwner,
+  signal,
+}) {
+  require(action &&
+    Object.keys(action).sort().join(",") === "action,fieldRef,materialRef" &&
+    ["fill", "upload"].includes(action.action), "PC_INPUT_ACTION_INVALID");
+  require(!snapshot.busy &&
+    !snapshot.blocked, "PC_INPUT_SESSION_BUSY_OR_BLOCKED");
+  const target = snapshot.targets.get(action.fieldRef);
+  require(target, "PC_INPUT_FIELD_UNKNOWN");
+  require(typeof assertOwner === "function", "PC_INPUT_OWNER_CHECK_REQUIRED");
+  snapshot.busy = true;
+  let bytes,
+    started = false;
+  const request = {
+    observationHash,
+    siteSessionId: snapshot.input.siteSessionId,
+    pageRevision: snapshot.input.pageRevision,
+    fieldRef: action.fieldRef,
+  };
+  try {
+    signal?.throwIfAborted();
+    await assertOwner();
+    await unchanged(page, snapshot, target);
+    let result = await client.resolve(device, approvalId, request);
+    const verify = (result) =>
+      require(result.approvalId === approvalId &&
+        result.fieldRef === action.fieldRef &&
+        result.observationHash === observationHash &&
+        result.material?.materialRef ===
+          action.materialRef, "PC_APPROVED_MATERIAL_MISMATCH");
+    verify(result);
+    let material = result.material;
+    if (action.action === "upload") {
+      require(target.field.kind === "FILE" &&
+        material.kind === "file", "PC_INPUT_KIND_MISMATCH");
+      require(target.field.filePurpose &&
+        target.field.filePurpose ===
+          material.purpose, "PC_FILE_PURPOSE_MISMATCH");
+      require(target.state.empty, "PC_EXISTING_FILE_REQUIRES_REVIEW");
+      bytes = await client.file(
+        device,
+        approvalId,
+        request,
+        material.file,
+        signal,
+      );
+      // 다운로드 도중 원본 변경/승인 철회가 있으면 업로드를 시작하지 않는다.
+      result = await client.resolve(device, approvalId, request);
+      verify(result);
+      require(JSON.stringify(result.material) ===
+        JSON.stringify(material), "PC_APPROVED_MATERIAL_MISMATCH");
+    } else {
+      require(target.field.kind === "TEXT" &&
+        material.kind === "answer" &&
+        typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
+      require(hash(material.text) ===
+        material.sha256, "PC_ANSWER_CONTENT_CHANGED");
+      require(target.state.empty ||
+        target.state.value ===
+          material.text, "PC_EXISTING_VALUE_REQUIRES_REVIEW");
+      require(target.field.maxLength === null ||
+        material.text.length <=
+          target.field.maxLength, "PC_ANSWER_LENGTH_EXCEEDED");
+    }
+    signal?.throwIfAborted();
+    await assertOwner();
+    await unchanged(page, snapshot, target);
+    signal?.throwIfAborted();
+    started = true;
+    if (action.action === "fill") {
+      await target.handle.fill(material.text, { timeout: 5000 });
+      require((await state(target.handle)).value ===
+        material.text, "PC_EXACT_FILL_MISMATCH");
+    } else {
+      await target.handle.setInputFiles(
+        {
+          name: material.file.name,
+          mimeType: material.file.mimeType,
+          buffer: bytes,
+        },
+        { timeout: 5000 },
+      );
+      const actual = await target.handle.evaluate(async (e) => {
+        if (e.files.length !== 1) return null;
+        const f = e.files[0];
+        return {
+          name: f.name,
+          sizeBytes: f.size,
+          mimeType: f.type,
+          sha256: [
+            ...new Uint8Array(
+              await crypto.subtle.digest("SHA-256", await f.arrayBuffer()),
+            ),
+          ]
+            .map((x) => x.toString(16).padStart(2, "0"))
+            .join(""),
+        };
+      });
+      require(actual &&
+        actual.name === material.file.name &&
+        actual.sizeBytes === material.file.sizeBytes &&
+        actual.mimeType === material.file.mimeType &&
+        actual.sha256 === material.file.sha256, "PC_UPLOAD_CONTENT_MISMATCH");
+    }
+    require(page.url() === snapshot.input.pageUrl &&
+      target.frame.url() === target.url &&
+      (await target.handle.evaluate(
+        (e) => e.isConnected,
+      )), "PC_INPUT_PAGE_CHANGED");
+    require(JSON.stringify(await target.handle.evaluate(metadata)) ===
+      JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
+    target.state = await state(target.handle);
+    return {
+      fieldRef: action.fieldRef,
+      materialRef: action.materialRef,
+      sha256: material.kind === "file" ? material.file.sha256 : material.sha256,
+      inputVerified: true,
+      persisted: false,
+      submissionAuthorized: false,
+    };
+  } catch (error) {
+    if (started) snapshot.blocked = true;
+    throw error;
+  } finally {
+    bytes?.fill(0);
+    snapshot.busy = false;
+  }
+}
