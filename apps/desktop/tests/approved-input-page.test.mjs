@@ -467,15 +467,27 @@ test("동의·숨김·이름 없는 라디오와 잘못 분리된 같은 그룹�
   }
 });
 
-test("이력서·경력기술서·교육증명서의 용도를 구분하고 혼합 라벨은 보류한다", async () => {
+test("이력서·자기소개서·경력기술서·증빙의 용도를 구분하고 혼합 라벨은 보류한다", async () => {
   await fixture(
     '<label>이력서<input type="file"></label><label>경력 기술서<input type="file"></label>' +
-      '<label>교육 수료증<input type="file"></label><label>이력서 또는 경력기술서<input type="file"></label>',
+      '<label>교육 수료증<input type="file"></label><label>이력서 또는 경력기술서<input type="file"></label>' +
+      '<label>자기소개서<input type="file"></label><label>자기소개서 또는 이력서<input type="file"></label>',
     async (page, snapshot) => {
       assert.deepEqual(
         snapshot.input.fields.map((f) => f.filePurpose),
-        ["RESUME", "CAREER_STATEMENT", "EDUCATION", null],
+        ["RESUME", "CAREER_STATEMENT", "EDUCATION", null, "COVER_LETTER", null],
       );
+      await assert.rejects(
+        applyApprovedField({
+          ...authority(snapshot, snapshot.input.fields[4], {
+            ...photo,
+            purpose: "RESUME",
+          }),
+          page,
+        }),
+        /PC_FILE_PURPOSE_MISMATCH/,
+      );
+      assert.equal(snapshot.blocked, false); // 자료 종류 검사에서 입력 전에 거절했다.
       await assert.rejects(
         () =>
           applyApprovedField({
