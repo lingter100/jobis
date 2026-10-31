@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { ApplicationProfileEditor } from "@/features/application-profile/ApplicationProfileEditor";
 import { materialApi, MaterialApiError } from "../api";
 import {
   MATERIAL_CATEGORIES,
@@ -77,6 +78,7 @@ export function CareerMaterialLibrary() {
       <p className="mt-3 text-sm leading-6 text-[#647587] sm:text-base">
         자격증부터 포트폴리오까지, 지원에 필요한 자료를 한곳에 보관하세요.
       </p>
+      <ApplicationProfileEditor />
     </div>
   );
   return (
