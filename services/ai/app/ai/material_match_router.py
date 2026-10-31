@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+from dataclasses import dataclass
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -100,6 +101,35 @@ async def select(client, endpoint, model, item):
     return validate_selection(json.loads(choice["message"]["content"]), candidates)
 
 
+@dataclass
+class ModelRequests:
+    count: int = 0
+
+
+async def select_with_policy(client, endpoint, model, item, policy, requests):
+    if policy not in {"single", "order_consensus"}:
+        raise ValueError("MATERIAL_POLICY_INVALID")
+    if policy == "single":
+        requests.count += 1
+        return await select(client, endpoint, model, item)
+    candidates = item.candidates
+    count = len(candidates)
+    offsets = sorted({0, count // 3, 2 * count // 3})
+    selections = []
+    for offset in offsets:
+        ordered = candidates[offset:] + candidates[:offset]
+        aliases = {f"r{i}": candidate.material_ref for i, candidate in enumerate(ordered)}
+        variant = item.model_copy(update={"candidates": [
+            candidate.model_copy(update={"material_ref": f"r{i}"}) for i, candidate in enumerate(ordered)]})
+        requests.count += 1
+        selected = await select(client, endpoint, model, variant)
+        if selected is not None and selected not in aliases:
+            raise ValueError("SELECTION_UNKNOWN")
+        selections.append(aliases.get(selected))
+    # 다수결로 불일치를 감추지 않는다. 일관된 오답은 여전히 통과할 수 있다.
+    return selections[0] if selections[0] is not None and all(s == selections[0] for s in selections) else None
+
+
 @router.post("/internal/material-match/suggest")
 async def suggest(request: Request, response: Response):
     token = os.environ.get("FORM_OBSERVATION_TOKEN", "")
@@ -111,9 +141,12 @@ async def suggest(request: Request, response: Response):
     if os.environ.get("MATERIAL_MATCH_ENABLED") != "true":
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
     model, model_ref = os.environ.get("MATERIAL_MATCH_MODEL", ""), os.environ.get("MATERIAL_MATCH_MODEL_REF", "")
+    policy = os.environ.get("MATERIAL_MATCH_POLICY", "single")
     try:
         endpoint = local_endpoint(os.environ.get("MATERIAL_MATCH_ENDPOINT", ""))
         if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model_ref) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model):
+            raise ValueError()
+        if policy not in {"single", "order_consensus"}:
             raise ValueError()
     except ValueError:
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED") from None
@@ -129,11 +162,15 @@ async def suggest(request: Request, response: Response):
         raise HTTPException(422, "MATERIAL_REQUEST_INVALID") from None
     if _slot.locked():
         raise HTTPException(429, "MATERIAL_MODEL_BUSY")
+    requests = ModelRequests()
     try:
         async with _slot, asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             values = [{"field_ref": item.field_ref,
-                       "material_ref": await select(client, endpoint, model, item)} for item in batch.items]
+                       "material_ref": await select_with_policy(client, endpoint, model, item, policy, requests)} for item in batch.items]
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):
-        raise HTTPException(503, "MATERIAL_MODEL_UNAVAILABLE") from None
+        raise HTTPException(503, "MATERIAL_MODEL_UNAVAILABLE",
+                            headers={"X-Material-Model-Requests": str(requests.count)}) from None
     response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Material-Model-Requests"] = str(requests.count)
+    response.headers["X-Material-Match-Policy"] = policy
     return {"contract_version": "material-match.v1", "model_ref": model_ref, "suggestions": values}

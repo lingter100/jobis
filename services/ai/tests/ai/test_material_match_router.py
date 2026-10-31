@@ -17,6 +17,7 @@ def setup(monkeypatch):
     monkeypatch.setenv("MATERIAL_MATCH_ENDPOINT", "http://127.0.0.1:8899/v1")
     monkeypatch.setenv("MATERIAL_MATCH_MODEL", "synthetic-not-model")
     monkeypatch.setenv("MATERIAL_MATCH_MODEL_REF", "synthetic-checkpoint")
+    monkeypatch.setenv("MATERIAL_MATCH_POLICY", "single")
     app = FastAPI(); app.include_router(module.router)
     return TestClient(app), {"Authorization": "Bearer synthetic-service-token-12345678901234567890"}, {
         "contract_version": "material-match.v1", "items": [{"field_ref": "q0",
@@ -103,3 +104,63 @@ def test_model_errors_do_not_echo_private_input(setup, monkeypatch):
     monkeypatch.setattr(module, "select", failure)
     result = post(setup)
     assert result.status_code == 503 and "private-marker" not in result.text
+
+
+@pytest.mark.parametrize("size,expected_calls", [(1, 1), (2, 2), (3, 3), (40, 3)])
+def test_consensus_http_restores_original_material_identity_without_mutation(setup, size, expected_calls):
+    item = copy.deepcopy(setup[2]["items"][0])
+    template = item["candidates"][0]
+    item["candidates"] = [{**template, "material_ref": f"r{39-i}", "label": f"자료 {i}"} for i in range(size)]
+    original = copy.deepcopy(item)
+    target = f"자료 {size-1}"
+    observed = []
+
+    async def run():
+        def respond(request):
+            body = json.loads(request.content)
+            candidates = json.loads(body["messages"][1]["content"])["candidates"]
+            assert [c["material_ref"] for c in candidates] == [f"r{i}" for i in range(size)]
+            selected = next(c["material_ref"] for c in candidates if c["label"] == target)
+            observed.append([c["label"] for c in candidates])
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+                "content": json.dumps({"material_ref": selected})}}]})
+        counter = module.ModelRequests()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            result = await module.select_with_policy(client, "http://127.0.0.1:8899/v1", "test",
+                module.Item.model_validate(item), "order_consensus", counter)
+        assert counter.count == expected_calls
+        return result
+
+    assert asyncio.run(run()) == f"r{40-size}"
+    assert len(observed) == expected_calls and item == original
+    assert len({tuple(order) for order in observed}) == expected_calls
+
+
+@pytest.mark.parametrize("results", [["r0", "r0", "r0"], ["r0", "r2", None], [None, None, None]])
+def test_consensus_disagreement_or_abstention_never_uses_majority(setup, monkeypatch, results):
+    monkeypatch.setenv("MATERIAL_MATCH_POLICY", "order_consensus")
+    setup[2]["items"][0]["candidates"] = [
+        {**setup[2]["items"][0]["candidates"][0], "material_ref": f"r{i}"} for i in range(3)]
+    values = iter(results)
+    async def choose(*_args): return next(values)
+    monkeypatch.setattr(module, "select", choose)
+    result = post(setup)
+    assert result.status_code == 200
+    assert result.json()["suggestions"][0]["material_ref"] is None
+    assert result.headers["X-Material-Model-Requests"] == "3"
+    assert result.headers["X-Material-Match-Policy"] == "order_consensus"
+
+
+def test_consensus_mid_batch_error_discards_partial_proposals_and_reports_attempts(setup, monkeypatch):
+    monkeypatch.setenv("MATERIAL_MATCH_POLICY", "order_consensus")
+    setup[2]["items"].append({**copy.deepcopy(setup[2]["items"][0]), "field_ref": "q1"})
+    async def choose(_client, _endpoint, _model, item):
+        if item.field_ref == "q1": raise ValueError("private-marker")
+        return "r0"
+    monkeypatch.setattr(module, "select", choose)
+    result = post(setup)
+    assert result.status_code == 503 and "suggestions" not in result.json()
+    assert "private-marker" not in result.text
+    assert result.headers["X-Material-Model-Requests"] == "2"
+    monkeypatch.setenv("MATERIAL_MATCH_POLICY", "typo")
+    assert post(setup).json()["detail"] == "MATERIAL_MODEL_NOT_CONFIGURED"
