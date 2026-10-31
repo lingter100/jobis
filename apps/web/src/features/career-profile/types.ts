@@ -3,6 +3,8 @@ export type MaterialCategory =
   | "PHOTO"
   | "AWARD"
   | "PORTFOLIO"
+  | "RESUME"
+  | "CAREER_STATEMENT"
   | "TRANSCRIPT"
   | "GRADUATION"
   | "MILITARY"
@@ -47,6 +49,12 @@ export const MATERIAL_CATEGORIES: { value: MaterialCategory; label: string; help
   { value: "PHOTO", label: "증명사진", help: "지원서에 사용할 사진을 준비해요" },
   { value: "AWARD", label: "상장·수상", help: "수상 내역과 상장을 기록해요" },
   { value: "PORTFOLIO", label: "포트폴리오", help: "프로젝트를 보여주는 자료를 모아요" },
+  { value: "RESUME", label: "이력서", help: "지원서에 첨부할 이력서 원본을 보관해요" },
+  {
+    value: "CAREER_STATEMENT",
+    label: "경력기술서",
+    help: "업무 경력을 정리한 문서를 따로 보관해요",
+  },
   { value: "TRANSCRIPT", label: "성적증명서", help: "학교 성적 증빙을 보관해요" },
   { value: "GRADUATION", label: "졸업·학위증명서", help: "졸업과 학위 증빙을 보관해요" },
   { value: "MILITARY", label: "병역증명서", help: "병역 사항 증빙을 보관해요" },

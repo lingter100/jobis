@@ -51,6 +51,8 @@ const icons = {
   PHOTO: ImageIcon,
   AWARD: Award,
   PORTFOLIO: FolderOpen,
+  RESUME: FileText,
+  CAREER_STATEMENT: FileText,
   TRANSCRIPT: FileText,
   GRADUATION: BookOpen,
   MILITARY: ShieldCheck,
