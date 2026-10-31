@@ -1,0 +1,21 @@
+package com.jobis.api.formobservation;
+
+import com.jobis.api.auth.web.AuthenticatedMember;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/** 회원 세션·CSRF로 임시저장을 별도 승인한다. 최종 제출은 지원하지 않는다. */
+@RestController
+@RequestMapping("/api/v1/automation-drafts")
+public class DraftApprovalController {
+  private final DraftApprovalService service;
+  public DraftApprovalController(DraftApprovalService service) { this.service=service; }
+  private ResponseEntity<?> ok(Object body) { return ResponseEntity.ok().header("Cache-Control","private, no-store").body(body); }
+  @GetMapping ResponseEntity<?> list(@AuthenticationPrincipal AuthenticatedMember member) { return ok(service.list(member.id())); }
+  @GetMapping("/{id}") ResponseEntity<?> get(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id) { return ok(service.get(member.id(),id.toString())); }
+  @PostMapping("/{id}/approve") ResponseEntity<?> approve(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id,@Valid @RequestBody DraftApprovalInput.Approve input) { return ok(service.approve(member.id(),id.toString(),input)); }
+  @DeleteMapping("/{id}") ResponseEntity<?> revoke(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id,@RequestParam String expectedOwnerId) { return ok(service.revoke(member.id(),id.toString(),expectedOwnerId)); }
+}
