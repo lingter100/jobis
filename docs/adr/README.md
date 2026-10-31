@@ -105,3 +105,4 @@
 | [0088](0088-integrated-desktop-automation.md) | 웹 포함 앱의 자동지원 연결과 출시 검증 기준 | 승인 (출시 미완료) |
 | [0089](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
 | [0090](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 제안 |
+| [0091](0091-application-profile-references.md) | 지원 이력의 버전과 항목별 원문 참조 | 제안 |
