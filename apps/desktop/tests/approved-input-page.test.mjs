@@ -347,6 +347,128 @@ test("모델의 제출·자유 코드·임의 selector는 실행하지 않는다
     },
   );
 });
+
+function selection(snapshot, text) {
+  const material = {
+    ...answer(text),
+    kind: "profile",
+    materialRef: "profile:education:graduationStatus",
+  };
+  const params = authority(snapshot, snapshot.input.fields[0], material);
+  return { ...params, action: { ...params.action, action: "select" } };
+}
+test("표시 원문이 유일하면 중복 내부 코드에도 정확한 선택 인덱스를 사용한다", async () => {
+  await fixture(
+    '<label>졸업 상태<select><option value="">선택</option><option value="opaque-private-code">재학</option><option value="opaque-private-code">졸업</option></select></label>',
+    async (page, snapshot) => {
+      assert.equal(snapshot.input.fields[0].kind, "SELECT");
+      assert.doesNotMatch(
+        JSON.stringify(snapshot.input),
+        /opaque-private-code/,
+      );
+      const receipt = await applyApprovedField({
+        ...selection(snapshot, "졸업"),
+        page,
+      });
+      assert.equal(
+        await page.locator("select").evaluate((e) => e.selectedIndex),
+        2,
+      );
+      assert.equal(receipt.sha256, sha("졸업"));
+      assert.equal(receipt.persisted, false);
+    },
+  );
+});
+test("중복 표시·비활성 선택지·없는 원문은 임의로 선택하지 않는다", async () => {
+  for (const options of [
+    '<option value="1">졸업</option><option value="2">졸업</option>',
+    '<optgroup label="미지원" disabled><option value="1">졸업</option></optgroup>',
+    '<option value="1">졸업예정</option>',
+  ])
+    await fixture(
+      `<label>졸업 상태<select><option value="">선택</option>${options}</select></label>`,
+      async (page, snapshot) => {
+        await assert.rejects(
+          () => applyApprovedField({ ...selection(snapshot, "졸업"), page }),
+          /PC_INPUT_OPTION_REQUIRES_REVIEW/,
+        );
+        assert.equal(await page.locator("select").inputValue(), "");
+      },
+    );
+});
+test("이미 선택한 다른 값과 승인 후 바뀐 옵션을 덮어쓰지 않는다", async () => {
+  const html =
+    '<label>졸업 상태<select><option value="">선택</option><option value="1">재학</option><option value="2">졸업</option></select></label>';
+  await fixture(
+    html.replace('<option value="1">', '<option value="1" selected>'),
+    async (page, snapshot) => {
+      await assert.rejects(
+        () => applyApprovedField({ ...selection(snapshot, "졸업"), page }),
+        /PC_EXISTING_VALUE_REQUIRES_REVIEW/,
+      );
+      assert.equal(await page.locator("select").inputValue(), "1");
+    },
+  );
+  await fixture(html, async (page, snapshot) => {
+    await page
+      .locator("option")
+      .last()
+      .evaluate((e) => {
+        e.value = "changed";
+      });
+    await assert.rejects(
+      () => applyApprovedField({ ...selection(snapshot, "졸업"), page }),
+      /PC_INPUT_FIELD_CHANGED/,
+    );
+    assert.equal(await page.locator("select").inputValue(), "");
+  });
+});
+test("선택 변경 이벤트가 다른 값을 넣으면 실패 후 재실행하지 않는다", async () => {
+  await fixture(
+    '<label>졸업 상태<select onchange="this.selectedIndex=0"><option value="">선택</option><option value="1">졸업</option></select></label>',
+    async (page, snapshot) => {
+      const params = { ...selection(snapshot, "졸업"), page };
+      await assert.rejects(
+        () => applyApprovedField(params),
+        /PC_INPUT_SELECTION_MISMATCH/,
+      );
+      await assert.rejects(
+        () => applyApprovedField(params),
+        /PC_INPUT_SESSION_BUSY_OR_BLOCKED/,
+      );
+    },
+  );
+});
+test("선택 후 조건부 문항이 생기면 옛 관찰로 다음 입력을 진행하지 않는다", async () => {
+  await fixture(
+    `<label>졸업 상태<select onchange="document.body.insertAdjacentHTML('beforeend','<label>추가 문항<input></label>')"><option value="">선택</option><option value="1">졸업</option></select></label><label>전공<input></label>`,
+    async (page, snapshot) => {
+      await applyApprovedField({ ...selection(snapshot, "졸업"), page });
+      await assert.rejects(
+        () =>
+          applyApprovedField({
+            ...authority(
+              snapshot,
+              snapshot.input.fields[1],
+              answer("전공 원문"),
+            ),
+            page,
+          }),
+        /PC_INPUT_PAGE_CHANGED/,
+      );
+      assert.equal(await page.locator("input").first().inputValue(), "");
+    },
+  );
+});
+test("동의·복수 선택·비활성 제어는 실행 가능한 필드로 내보내지 않는다", async () => {
+  await fixture(
+    "<label>전공<input></label><label>확인<select><option>동의함</option></select></label><label>학위<select multiple><option>학사</option></select></label><fieldset disabled><label>이름<input></label></fieldset>",
+    async (_page, snapshot) => {
+      assert.equal(snapshot.input.fields.length, 1);
+      assert.ok(snapshot.unreadReasons.includes("SELECT_REQUIRES_REVIEW"));
+    },
+  );
+});
 test("브라우저가 답변을 자동 변형하면 실패로 남기고 자동 재시도하지 않는다", async () => {
   await fixture(
     '<label>지원 동기<textarea oninput="this.value=this.value.trim()"></textarea></label>',

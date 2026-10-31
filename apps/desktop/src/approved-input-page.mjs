@@ -74,10 +74,15 @@ function metadata(element) {
       .map((x) => x.trim())
       .filter(Boolean),
     disabled:
-      !!element.disabled || element.getAttribute("aria-disabled") === "true",
+      element.matches(":disabled") || element.getAttribute("aria-disabled") === "true",
     readonly: !!element.readOnly,
     editable: element.isContentEditable,
     multiple: !!element.multiple,
+    optionsCount: element.tagName === "SELECT" ? element.options.length : 0,
+    options: element.tagName === "SELECT" ? [...element.options].slice(0, 101).map((option, index) => ({
+      ref: `o${index}`, index, label: option.label.trim(), value: option.value,
+      disabled: !!option.disabled || !!option.closest("optgroup")?.disabled || option.value === "",
+    })) : [],
   };
 }
 async function state(handle) {
@@ -85,13 +90,14 @@ async function state(handle) {
   const value = await handle.evaluate((e) =>
     e.type === "file"
       ? [...e.files].map((f) => [f.name, f.size, f.type])
+      : e.tagName === "SELECT" ? { value: e.value, index: e.selectedIndex, label: e.selectedOptions[0]?.label.trim() ?? "" }
       : e.isContentEditable
         ? e.innerText
         : e.value,
   );
   return {
     hash: hash(JSON.stringify(value)),
-    empty: Array.isArray(value) ? value.length === 0 : value === "",
+    empty: Array.isArray(value) ? value.length === 0 : typeof value === "object" ? value.value === "" : value === "",
     value,
   };
 }
@@ -160,17 +166,24 @@ export async function captureInputPage(page, context) {
             continue;
           }
           const isFile = meta.type === "file";
+          const isSelect = meta.tag === "select";
           const isText =
             meta.tag === "textarea" ||
             meta.editable ||
             (meta.tag === "input" &&
               ["text", "search", "email", "tel", "url"].includes(meta.type));
-          if (!isFile && !isText) {
+          if (!isFile && !isText && !isSelect) {
             unread.add("CONTROL_REQUIRES_PROFILE_MAPPING");
             continue;
           }
           if (isFile && meta.multiple) {
             unread.add("MULTIPLE_UPLOAD_REQUIRES_REVIEW");
+            continue;
+          }
+          if (isSelect && (meta.multiple || meta.optionsCount > 100 || !meta.options.length ||
+              meta.options.some((o) => o.label.length > 500 || /동의|agree|consent|accept terms/i.test(o.label)) ||
+              /동의|agree|consent|accept terms/i.test(meta.label + " " + meta.group))) {
+            unread.add("SELECT_REQUIRES_REVIEW");
             continue;
           }
           if (
@@ -200,14 +213,15 @@ export async function captureInputPage(page, context) {
             : meta.label;
           const field = {
             ref,
-            kind: isFile ? "FILE" : "TEXT",
+            kind: isFile ? "FILE" : isSelect ? "SELECT" : "TEXT",
             label,
             required: meta.required,
-            maxLength: isFile ? null : meta.maxLength,
-            lengthUnit: !isFile && meta.maxLength !== null ? "UTF16" : null,
+            maxLength: isText ? meta.maxLength : null,
+            lengthUnit: isText && meta.maxLength !== null ? "UTF16" : null,
             filePurpose: isFile ? purpose(label) : null,
             accept: isFile ? meta.accept : [],
             maxBytes: null,
+            options: isSelect ? meta.options.map(({ref,label,disabled}) => ({ref,label,disabled})) : [],
           };
           require(fields.length < 100, "PC_FORM_TOO_LARGE");
           fields.push(field);
@@ -291,14 +305,14 @@ export async function applyApprovedField({
 }) {
   require(action &&
     Object.keys(action).sort().join(",") === "action,fieldRef,materialRef" &&
-    ["fill", "upload"].includes(action.action), "PC_INPUT_ACTION_INVALID");
+    ["fill", "upload", "select"].includes(action.action), "PC_INPUT_ACTION_INVALID");
   require(!snapshot.busy &&
     !snapshot.blocked, "PC_INPUT_SESSION_BUSY_OR_BLOCKED");
   const target = snapshot.targets.get(action.fieldRef);
   require(target, "PC_INPUT_FIELD_UNKNOWN");
   require(typeof assertOwner === "function", "PC_INPUT_OWNER_CHECK_REQUIRED");
   snapshot.busy = true;
-  let bytes,
+  let bytes, option,
     started = false;
   const request = {
     observationHash,
@@ -338,6 +352,13 @@ export async function applyApprovedField({
       verify(result);
       require(JSON.stringify(result.material) ===
         JSON.stringify(material), "PC_APPROVED_MATERIAL_MISMATCH");
+    } else if (action.action === "select") {
+      require(target.field.kind === "SELECT" && material.kind === "profile" && typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
+      require(hash(material.text) === material.sha256, "PC_ANSWER_CONTENT_CHANGED");
+      const matches = target.meta.options.filter((o) => !o.disabled && o.label === material.text);
+      require(matches.length === 1 && material.text.trim(), "PC_INPUT_OPTION_REQUIRES_REVIEW");
+      option = matches[0];
+      require(target.state.empty || target.state.value.index === option.index, "PC_EXISTING_VALUE_REQUIRES_REVIEW");
     } else {
       require(target.field.kind === "TEXT" &&
         (material.kind === "answer" || material.kind === "profile") &&
@@ -360,6 +381,10 @@ export async function applyApprovedField({
       await target.handle.fill(material.text, { timeout: 5000 });
       require((await state(target.handle)).value ===
         material.text, "PC_EXACT_FILL_MISMATCH");
+    } else if (action.action === "select") {
+      await target.handle.selectOption({ index: option.index }, { timeout: 5000 });
+      const actual = (await state(target.handle)).value;
+      require(actual.index === option.index && actual.label === material.text && actual.value === option.value, "PC_INPUT_SELECTION_MISMATCH");
     } else {
       await target.handle.setInputFiles(
         {
