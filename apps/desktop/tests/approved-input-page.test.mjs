@@ -5,6 +5,8 @@ import { chromium } from "playwright";
 import {
   captureInputPage,
   applyApprovedField,
+  verifyAppliedFields,
+  verifyExistingInputFields,
 } from "../src/approved-input-page.mjs";
 
 let browser;
@@ -97,6 +99,46 @@ const photo = {
     sha256: sha(png),
   },
 };
+
+test("명시적 표시 라벨의 숨김 첨부칸에 승인 파일 원본을 입력하고 다시 확인한다", async () => {
+  await fixture('<label for="photo">증명사진</label><input id="photo" type="file" hidden aria-hidden="true" accept="image/png">', async (page, snapshot) => {
+    assert.equal(snapshot.input.fields.length, 1);
+    const field = snapshot.input.fields[0];
+    assert.equal(field.filePurpose, "PHOTO");
+    const receipt = await applyApprovedField({...authority(snapshot, field, photo), page});
+    await verifyAppliedFields(page, snapshot, [receipt]);
+    await verifyExistingInputFields(page, snapshot);
+    assert.equal(receipt.sha256, photo.file.sha256);
+    assert.equal(receipt.persisted, false);
+    await page.locator('label').evaluate(e => e.hidden = true);
+    await assert.rejects(verifyAppliedFields(page, snapshot, [receipt]), /PC_INPUT_PREVIOUS_FIELD_CHANGED/);
+  });
+});
+
+test("파일을 가져오는 동안 연결 라벨이 바뀌면 업로드를 시작하지 않는다", async () => {
+  await fixture('<label for="photo">증명사진</label><input id="photo" type="file" style="width:0;height:0;opacity:0">', async (page, snapshot) => {
+    const auth = authority(snapshot, snapshot.input.fields[0], photo, {beforeFile:async () => {
+      await page.locator('label').evaluate(e => e.replaceWith(e.cloneNode(true)));
+    }});
+    await assert.rejects(applyApprovedField({...auth, page}), /PC_INPUT_ELEMENT_CHANGED/);
+    assert.equal(await page.locator('input').evaluate(e => e.files.length), 0);
+  });
+});
+
+test("숨긴 조건부 구역·중복 id·복수 라벨·연결 없는 첨부칸은 허용하지 않는다", async () => {
+  const cases = [
+    '<label for="file">증명사진</label><section hidden><input type="file" id="file" hidden></section>',
+    '<label for="file">증명사진</label><input type="file" id="file" hidden><input type="file" id="file" hidden>',
+    '<label for="file">증명사진</label><label for="file">포트폴리오</label><input type="file" id="file" hidden>',
+    '<label>증명사진</label><input type="file" hidden>',
+    '<label for="file" style="opacity:0">증명사진</label><input type="file" id="file" hidden>',
+    '<label for="file">증명사진</label><section inert><input type="file" id="file" hidden></section>',
+  ];
+  for (const html of cases) await fixture('<label>지원 동기<textarea></textarea></label>' + html, async (page, snapshot) => {
+    assert.deepEqual(snapshot.input.fields.map(f => f.kind), ["TEXT"]);
+    assert.ok(snapshot.unreadReasons.includes("HIDDEN_UPLOAD_CONTROL"));
+  });
+});
 
 function radioForm(options = "") {
   return `<fieldset><legend>졸업 상태</legend><label>재학<input type="radio" name="status" value="same"></label><label>졸업<input type="radio" name="status" value="same" ${options}></label></fieldset>`;

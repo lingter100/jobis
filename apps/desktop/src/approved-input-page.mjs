@@ -4,6 +4,7 @@ import { inputAuthenticationRequired } from "./input-authentication.mjs";
 import { describeNextControl, isNextControl } from "./input-next-step.mjs";
 import { repeatRowScope } from "./input-repeat-row.mjs";
 import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./native-radio.mjs";
+import { describeHiddenFileSurface } from "./hidden-file-surface.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const purposePatterns = {
@@ -111,6 +112,11 @@ async function targetState(target) {
   const value = await target.handle.evaluate(nativeRadioValue);
   return { value, hash: hash(JSON.stringify(value)), empty: value.length === 0 };
 }
+async function targetVisible(target) {
+  if (!target.uploadLabel) return target.handle.isVisible();
+  const surface = await target.handle.evaluate(describeHiddenFileSurface, target.uploadLabel);
+  return surface !== null && JSON.stringify(surface) === JSON.stringify(target.uploadSurface);
+}
 async function radioUnchanged(target) {
   require(JSON.stringify(await target.handle.evaluate(describeNativeRadio)) === JSON.stringify(target.radio), "PC_INPUT_FIELD_CHANGED");
   for (let index = 0; index < target.members.length; index++) {
@@ -205,15 +211,20 @@ export async function captureInputPage(page, context) {
             )
           )
             continue;
+          let uploadSurface = null;
           if (!(await handle.isVisible())) {
-            if (meta.type === "file") unread.add("HIDDEN_UPLOAD_CONTROL");
-            continue;
+            if (meta.type === "file") uploadSurface = await handle.evaluate(describeHiddenFileSurface);
+            if (!uploadSurface) {
+              if (meta.type === "file") unread.add("HIDDEN_UPLOAD_CONTROL");
+              continue;
+            }
           }
           descriptors.push({
             frame: frameId,
             url: frame.url(),
             index: i,
             meta,
+            uploadSurface,
           });
           if (
             !meta.label ||
@@ -292,6 +303,13 @@ export async function captureInputPage(page, context) {
             controlType: isText ? meta.editable ? "EDITOR" : meta.tag === "textarea" ? "TEXTAREA" : "INPUT" : null,
           };
           require(fields.length < 100, "PC_FORM_TOO_LARGE");
+          let uploadLabel;
+          if (uploadSurface) {
+            uploadLabel = await handle.evaluateHandle(e => e.labels[0]);
+            acquired.add(uploadLabel);
+            require(JSON.stringify(await handle.evaluate(describeHiddenFileSurface, uploadLabel)) ===
+              JSON.stringify(uploadSurface), "PC_INPUT_ELEMENT_CHANGED");
+          }
           fields.push(field);
           targets.set(ref, {
             handle,
@@ -300,6 +318,8 @@ export async function captureInputPage(page, context) {
             frame,
             url: frame.url(),
             state: await state(handle),
+            uploadSurface,
+            uploadLabel,
           });
           retained = true;
         } finally {
@@ -330,7 +350,7 @@ export async function captureInputPage(page, context) {
       async close() {
         this.blocked = true;
         await Promise.all(
-          [...targets.values()].flatMap((t) => (t.members || [t.handle]).map((h) => h.dispose().catch(() => {}))),
+          [...targets.values()].flatMap((t) => [...(t.members || [t.handle]), ...(t.uploadLabel ? [t.uploadLabel] : [])].map((h) => h.dispose().catch(() => {}))),
         );
         targets.clear();
         await Promise.all([...controlTargets.values()].map(t=>t.handle.dispose().catch(()=>{})));
@@ -350,7 +370,7 @@ async function unchanged(page, snapshot, target) {
     page.url() === snapshot.input.pageUrl &&
     target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
   require((await target.handle.evaluate((e) => e.isConnected)) &&
-    (await target.handle.isVisible()), "PC_INPUT_ELEMENT_CHANGED");
+    (await targetVisible(target)), "PC_INPUT_ELEMENT_CHANGED");
   require(JSON.stringify(await target.handle.evaluate(metadata)) ===
     JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
   if (target.radio) await radioUnchanged(target);
@@ -499,7 +519,7 @@ export async function applyApprovedField({
       target.frame.url() === target.url &&
       (await target.handle.evaluate(
         (e) => e.isConnected,
-      )), "PC_INPUT_PAGE_CHANGED");
+      )) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
     require(JSON.stringify(await target.handle.evaluate(metadata)) ===
       JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
     target.state = await targetState(target);
@@ -526,7 +546,7 @@ export async function verifyAppliedFields(page, snapshot, receipts) {
   for (const receipt of receipts) {
     const target = snapshot.targets.get(receipt.fieldRef);
     require(target && page.url() === snapshot.input.pageUrl && target.frame.url() === target.url &&
-      await target.handle.evaluate((e) => e.isConnected) && await target.handle.isVisible(), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+      await target.handle.evaluate((e) => e.isConnected) && await targetVisible(target), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     require(JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if (target.radio) await radioUnchanged(target);
     require((await targetState(target)).hash === target.state.hash, "PC_INPUT_PREVIOUS_VALUE_CHANGED");
@@ -556,7 +576,7 @@ export async function remainingInputFields(page, next, completed) {
 export async function verifyExistingInputFields(page, snapshot) {
   for(const target of snapshot.targets.values()) {
     require(page.url()===snapshot.input.pageUrl&&target.frame.url()===target.url&&
-      await target.handle.evaluate(e=>e.isConnected)&&await target.handle.isVisible(),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
+      await target.handle.evaluate(e=>e.isConnected)&&await targetVisible(target),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
     require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.radio)await radioUnchanged(target);
     require((await targetState(target)).hash===target.state.hash,"PC_INPUT_PREVIOUS_VALUE_CHANGED");
