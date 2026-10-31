@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { AgentClient } from "../../../desktop/src/agent-client.mjs";
+import { ApprovedInputClient } from "../../../desktop/src/approved-input-client.mjs";
+import { captureInputPage, applyApprovedField } from "../../../desktop/src/approved-input-page.mjs";
 const { chromium } = createRequire(new URL("../../../desktop/package.json", import.meta.url))(
   "playwright",
 );
@@ -191,6 +194,138 @@ try {
     await page.getByRole("status").filter({ hasText: "소유자와 저장 버전을 확인" }).waitFor();
     assert.equal(await page.getByText(answer, { exact: true }).count(), 1);
     checks.push("actual_photo_upload_and_material_preview");
+    // PC 전용 Bearer 경로는 회원 쿠키 없이 호출한다. 모든 네트워크는 로컬 시험 API다.
+    const transport = new AgentClient("https://k15b103.p.ssafy.io:28443", (url, options) =>
+      fetch(api + new URL(url).pathname, options),
+    );
+    const device = await transport.begin("합성 PC 파일 연결 검증");
+    const approvalCsrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
+    const paired = await context.request.post(api + "/api/v1/pc-question-devices/approve", {
+      headers: { [approvalCsrf.headerName]: approvalCsrf.token },
+      data: { connectionCode: device.connectionCode },
+    });
+    assert.equal(paired.status(), 200, await paired.text());
+    const inputClient = new ApprovedInputClient(transport);
+    const siteSessionId = randomUUID();
+    await context.route(fixture.applyUrl, (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label>',
+      }),
+    );
+    const formPage = await context.newPage();
+    await formPage.goto(fixture.applyUrl);
+    const snapshot = await captureInputPage(formPage, {
+      allowedOrigin: new URL(fixture.applyUrl).origin,
+      expectedOwnerId: String(member.id),
+      postingId: fixture.id,
+      positionId: fixture.positions[0].id,
+      siteSessionId,
+    });
+    const pageRevision = snapshot.input.pageRevision;
+    const answerField = snapshot.input.fields.find((field) => field.kind === "TEXT").ref;
+    const photoField = snapshot.input.fields.find((field) => field.kind === "FILE").ref;
+    const observed = await inputClient.observe(device, snapshot.input);
+    const uploaded = await upload.json();
+    const approvalId = randomUUID();
+    const grantCsrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
+    const approved = await context.request.post(api + "/api/v1/automation-input/approvals", {
+      headers: { [grantCsrf.headerName]: grantCsrf.token },
+      data: {
+        id: approvalId,
+        expectedOwnerId: String(member.id),
+        observationId: observed.id,
+        observationHash: observed.observationHash,
+        previewHash: preview.previewHash,
+        selection: {
+          expectedOwnerId: String(member.id),
+          postingId: fixture.id,
+          positionId: fixture.positions[0].id,
+          answers: [
+            { documentId: latest.id, itemId: latest.items[0].id, revision: latest.revision },
+          ],
+          files: [
+            {
+              materialId: uploaded.id,
+              fileId: uploaded.currentFile.id,
+              revision: uploaded.revision,
+            },
+          ],
+        },
+        bindings: [
+          { fieldRef: answerField, materialRef: `answer:${latest.id}:${latest.items[0].id}` },
+          { fieldRef: photoField, materialRef: `file:${uploaded.id}` },
+        ],
+      },
+    });
+    assert.equal(approved.status(), 200, await approved.text());
+    const resolution = {
+      observationHash: observed.observationHash,
+      pageRevision,
+      siteSessionId,
+      fieldRef: answerField,
+    };
+    assert.equal((await inputClient.resolve(device, approvalId, resolution)).material.text, answer);
+    const photoRequest = { ...resolution, fieldRef: photoField };
+    const authorizedFile = await inputClient.resolve(device, approvalId, photoRequest);
+    const downloaded = await inputClient.file(
+      device,
+      approvalId,
+      photoRequest,
+      authorizedFile.material.file,
+    );
+    assert.deepEqual(downloaded, photo);
+    downloaded.fill(0);
+    checks.push("actual_pc_approved_original_and_encrypted_file_download");
+    const execute = (action) =>
+      applyApprovedField({
+        page: formPage,
+        snapshot,
+        client: inputClient,
+        device,
+        approvalId,
+        observationHash: observed.observationHash,
+        action,
+        assertOwner: async () => {
+          const active = await (await context.request.get(api + "/api/v1/auth/me")).json();
+          assert.equal(active.id, member.id);
+        },
+      });
+    const textReceipt = await execute({
+      action: "fill",
+      fieldRef: answerField,
+      materialRef: `answer:${latest.id}:${latest.items[0].id}`,
+    });
+    const fileReceipt = await execute({
+      action: "upload",
+      fieldRef: photoField,
+      materialRef: `file:${uploaded.id}`,
+    });
+    assert.equal(await formPage.locator("textarea").inputValue(), answer);
+    assert.equal(fileReceipt.sha256, createHash("sha256").update(photo).digest("hex"));
+    assert.equal(textReceipt.persisted, false);
+    assert.equal(fileReceipt.persisted, false);
+    await snapshot.close();
+    await formPage.close();
+    checks.push("actual_dom_observation_approval_fill_and_upload");
+    const revokeCsrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
+    const revoked = await context.request.delete(
+      api + `/api/v1/automation-input/approvals/${approvalId}?expectedOwnerId=${member.id}`,
+      {
+        headers: { [revokeCsrf.headerName]: revokeCsrf.token },
+      },
+    );
+    assert.equal(revoked.status(), 200);
+    await assert.rejects(
+      () => inputClient.resolve(device, approvalId, resolution),
+      /INPUT_APPROVAL_INACTIVE/,
+    );
+    await assert.rejects(
+      () => inputClient.file(device, approvalId, photoRequest, authorizedFile.material.file),
+      /PC_APPROVED_FILE_UNAVAILABLE/,
+    );
+    checks.push("actual_revocation_blocks_pc_text_and_file");
+    await page.evaluate(() => window.scrollTo(0, 0));
     if (process.env.JOBIS_TEST_SCREENSHOT)
       await page.screenshot({ path: process.env.JOBIS_TEST_SCREENSHOT, fullPage: true });
   }
