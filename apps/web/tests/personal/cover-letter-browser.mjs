@@ -19,11 +19,37 @@ const browser = await chromium.launch({
   ...(process.env.JOBIS_TEST_BROWSER ? { executablePath: process.env.JOBIS_TEST_BROWSER } : {}),
 });
 const context = await browser.newContext();
+if (process.env.JOBIS_TEST_CSRF_DIAGNOSTICS === "1") {
+  context.on("response", async (response) => {
+    if (!response.url().startsWith(api + "/api/v1/")) return;
+    const headers = await response.allHeaders();
+    if ((headers["set-cookie"] || "").includes("XSRF-TOKEN=")) {
+      const request = await response.request().allHeaders();
+      console.error(
+        JSON.stringify({
+          csrfSet: "browser",
+          path: new URL(response.url()).pathname,
+          requestHadCsrf: (request.cookie || "").includes("XSRF-TOKEN="),
+        }),
+      );
+    }
+  });
+  const originalGet = context.request.get.bind(context.request);
+  context.request.get = async (...args) => {
+    const response = await originalGet(...args);
+    if ((response.headers()["set-cookie"] || "").includes("XSRF-TOKEN="))
+      console.error(JSON.stringify({ csrfSet: "test-http", path: new URL(args[0]).pathname }));
+    return response;
+  };
+}
 const checks = [];
+const conditional = process.env.JOBIS_TEST_CONDITIONAL === "1";
 const password = "Test-" + randomUUID() + "!";
 let signupComplete = false;
 let catalogServer;
 const runnerAbort = new AbortController();
+// 승인 실패 때문에 PC의 전체 20분 임대를 기다리지 않도록 시험 자체도 제한한다.
+const watchdog = setTimeout(() => runnerAbort.abort(new Error("BROWSER_TEST_DEADLINE")), 180000);
 let activeExecution;
 try {
   const csrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
@@ -42,6 +68,24 @@ try {
   signupComplete = true;
   const member = await signup.json();
   const page = await context.newPage();
+  page.on("response", async (response) => {
+    if (response.status() !== 403 || !response.url().startsWith(api + "/api/v1/")) return;
+    const headers = await response.request().allHeaders();
+    const cookie = (headers.cookie || "")
+      .split(";")
+      .map((v) => v.trim())
+      .find((v) => v.startsWith("XSRF-TOKEN="));
+    // 비밀 값 대신 존재/일치 여부만 남겨 권한 오류와 CSRF 오류를 구분한다.
+    console.error(
+      JSON.stringify({
+        path: new URL(response.url()).pathname,
+        status: 403,
+        csrfCookie: !!cookie,
+        csrfHeader: !!headers["x-xsrf-token"],
+        csrfMatches: !!cookie && decodeURIComponent(cookie.slice(11)) === headers["x-xsrf-token"],
+      }),
+    );
+  });
   await page.goto(web + "/cover-letters/write");
   // 과거 계정 미지정 로컬 자료는 현재 회원에게 자동 표시되면 안 된다.
   await page.evaluate(() =>
@@ -263,7 +307,9 @@ try {
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 졸업 상태", exact: true }).check();
-    await page.getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true }).check();
+    await page
+      .getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true })
+      .check();
     const previewResponse = page.waitForResponse(
       (response) => response.url() === api + "/api/v1/automation-material-previews",
     );
@@ -296,7 +342,13 @@ try {
     await context.route(fixture.applyUrl, (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",
-        body: '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><fieldset><legend>학력 2</legend><label>전공<input type="text" id="major"></label><label>졸업 상태<select id="graduation"><option value="">선택</option><option value="CODE-1">재학</option><option value="CODE-2">졸업</option></select></label><fieldset><legend>학위</legend><label>학사<input type="radio" name="degree" value="B"></label><label>석사<input type="radio" name="degree" value="M"></label></fieldset></fieldset>',
+        body:
+          '<!doctype html><meta charset="utf-8"><label>기존 답변 원문을 보존합니까?<textarea maxlength="1000"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><fieldset><legend>학력 2</legend><label>전공<input type="text" id="major"></label><label>졸업 상태<select id="graduation"' +
+          (conditional ? " onchange=\"document.querySelector('#extra').hidden=false\"" : "") +
+          '><option value="">선택</option><option value="CODE-1">재학</option><option value="CODE-2">졸업</option></select></label><fieldset><legend>학위</legend><label>학사<input type="radio" name="degree" value="B"></label><label>석사<input type="radio" name="degree" value="M"></label></fieldset></fieldset>' +
+          (conditional
+            ? '<label id="extra" hidden>추가 문항<textarea maxlength="1000"></textarea></label>'
+            : ""),
       }),
     );
     const formPage = await context.newPage();
@@ -314,10 +366,12 @@ try {
     const { job } = await jobClient.claim(device);
     assert.equal(job.id, queuedJob.id);
     const observedPromise = Promise.withResolvers();
+    const nextObservedPromise = Promise.withResolvers();
+    let observations = 0;
     const originalObserve = inputClient.observe.bind(inputClient);
     inputClient.observe = async (...args) => {
       const result = await originalObserve(...args);
-      observedPromise.resolve(result);
+      (observations++ === 0 ? observedPromise : nextObservedPromise).resolve(result);
       return result;
     };
     const memory = new Map();
@@ -351,6 +405,8 @@ try {
     });
     activeExecution = execution;
     execution.catch((error) => observedPromise.reject(error));
+    execution.catch((error) => nextObservedPromise.reject(error));
+    nextObservedPromise.promise.catch(() => {});
     const observed = await observedPromise.promise;
     const { pageRevision, siteSessionId } = observed.observation;
     const answerField = observed.observation.fields.find((field) => field.kind === "TEXT").ref;
@@ -415,11 +471,72 @@ try {
     assert.deepEqual(downloaded, photo);
     downloaded.fill(0);
     checks.push("actual_pc_approved_original_and_encrypted_file_download");
+    const startResponse = page.waitForResponse(
+      (r) =>
+        r.url().endsWith(`/automation-input/jobs/${job.id}/start`) &&
+        r.request().method() === "POST",
+    );
     await page.getByRole("button", { name: "승인한 5개 칸 입력 확인", exact: true }).click();
+    const started = await startResponse;
+    assert.equal(started.status(), 200, await started.text());
+    let activeApprovalId = approvalId,
+      activeResolution = resolution;
+    if (conditional) {
+      const next = await nextObservedPromise.promise;
+      assert.equal(next.observation.fields.length, 2);
+      await page
+        .getByRole("combobox", { name: "연결할 자료 5", exact: true })
+        .waitFor({ state: "detached" });
+      assert.equal(
+        await page.getByRole("combobox", { name: "확인한 지원 페이지", exact: true }).inputValue(),
+        next.id,
+      );
+      assert.equal(await formPage.locator("textarea").first().inputValue(), answer);
+      assert.equal(await formPage.locator("#major").inputValue(), major);
+      await assert.rejects(
+        () => inputClient.resolve(device, approvalId, resolution),
+        /INPUT_APPROVAL_INACTIVE/,
+      );
+      await page
+        .getByRole("combobox", { name: "연결할 자료 1", exact: true })
+        .selectOption(degreeMaterialRef);
+      await page
+        .getByRole("combobox", { name: "연결할 자료 2", exact: true })
+        .selectOption(`answer:${latest.id}:${latest.items[0].id}`);
+      await page.getByRole("checkbox", { name: /선택한 2개 칸의 문항/ }).check();
+      const response = page.waitForResponse(
+        (r) =>
+          r.url() === api + "/api/v1/automation-input/approvals" && r.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).click();
+      const approvalResponse = await response;
+      assert.equal(approvalResponse.status(), 200, await approvalResponse.text());
+      activeApprovalId = (await approvalResponse.json()).id;
+      activeResolution = {
+        observationHash: next.observationHash,
+        pageRevision: next.observation.pageRevision,
+        siteSessionId: next.observation.siteSessionId,
+        fieldRef: next.observation.fields.find((f) => f.kind === "TEXT").ref,
+      };
+      const nextStart = page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/automation-input/jobs/${job.id}/start`) &&
+          r.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: "승인한 2개 칸 입력 확인", exact: true }).click();
+      const continued = await nextStart;
+      assert.equal(continued.status(), 200, await continued.text());
+    }
     const executed = await execution;
-    const textReceipt = executed.receipts.find((row) => row.fieldRef === answerField);
-    const fileReceipt = executed.receipts.find((row) => row.fieldRef === photoField);
-    assert.equal(await formPage.locator("textarea").inputValue(), answer);
+    const allReceipts = executed.rounds.flatMap((r) => r.receipts);
+    const textReceipt = allReceipts.find((row) => row.fieldRef === answerField);
+    const fileReceipt = allReceipts.find((row) => row.fieldRef === photoField);
+    assert.equal(await formPage.locator("textarea").first().inputValue(), answer);
+    if (conditional) {
+      assert.equal(executed.rounds.length, 2);
+      assert.equal(await formPage.locator("#extra textarea").inputValue(), answer);
+      checks.push("actual_conditional_new_approval_preserves_prior_inputs");
+    }
     assert.equal(await formPage.locator("#major").inputValue(), major);
     assert.equal(await formPage.locator("#graduation").inputValue(), "CODE-2");
     assert.equal(
@@ -427,19 +544,19 @@ try {
       "졸업",
     );
     assert.equal(
-      executed.receipts.find((row) => row.materialRef === statusMaterialRef).sha256,
+      allReceipts.find((row) => row.materialRef === statusMaterialRef).sha256,
       createHash("sha256").update("졸업").digest("hex"),
     );
     checks.push("actual_select_web_approval_pc_option_and_receipt");
     assert.equal(await formPage.locator('input[name="degree"][value="B"]').isChecked(), true);
     assert.equal(await formPage.locator('input[name="degree"][value="M"]').isChecked(), false);
     assert.equal(
-      executed.receipts.find((row) => row.materialRef === degreeMaterialRef).sha256,
+      allReceipts.find((row) => row.materialRef === degreeMaterialRef).sha256,
       createHash("sha256").update("학사").digest("hex"),
     );
     checks.push("actual_radio_web_approval_pc_check_and_receipt");
     assert.equal(
-      executed.receipts.find((row) => row.materialRef === profileMaterialRef).sha256,
+      allReceipts.find((row) => row.materialRef === profileMaterialRef).sha256,
       createHash("sha256").update(major).digest("hex"),
     );
     checks.push("actual_profile_web_selection_approval_pc_exact_fill");
@@ -458,21 +575,26 @@ try {
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 전공", exact: true }).check();
     await page.getByRole("checkbox", { name: "학력 · 학력 2 · 졸업 상태", exact: true }).check();
-    await page.getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true }).check();
+    await page
+      .getByRole("checkbox", { name: "학력 · 학력 2 · 학위·학교 구분", exact: true })
+      .check();
     await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
     await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
-    await page.getByText("확인한 입력칸 5개 · 임시저장 미확인", { exact: true }).waitFor();
+    await page
+      .getByText(`확인한 입력칸 ${conditional ? 2 : 5}개 · 임시저장 미확인`, { exact: true })
+      .waitFor();
+    if (conditional) await page.getByText(/이전 입력 4개는 당시 확인 기록/).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
     const revokeResponse = page.waitForResponse(
       (response) =>
-        response.url().includes(`/automation-input/approvals/${approvalId}`) &&
+        response.url().includes(`/automation-input/approvals/${activeApprovalId}`) &&
         response.request().method() === "DELETE",
     );
     await page.getByRole("button", { name: "승인 철회", exact: true }).click();
     const revoked = await revokeResponse;
     assert.equal(revoked.status(), 200);
     await assert.rejects(
-      () => inputClient.resolve(device, approvalId, resolution),
+      () => inputClient.resolve(device, activeApprovalId, activeResolution),
       /INPUT_APPROVAL_INACTIVE/,
     );
     await assert.rejects(
@@ -485,6 +607,7 @@ try {
       await page.screenshot({ path: process.env.JOBIS_TEST_SCREENSHOT, fullPage: true });
   }
 } finally {
+  clearTimeout(watchdog);
   runnerAbort.abort();
   await activeExecution?.catch(() => {});
   try {
@@ -504,5 +627,10 @@ try {
   }
 }
 console.log(
-  JSON.stringify({ success: true, checks, database: "isolated H2", recruitmentSitesUsed: false }),
+  JSON.stringify({
+    success: true,
+    checks,
+    database: process.env.JOBIS_TEST_DATABASE || "isolated H2",
+    recruitmentSitesUsed: false,
+  }),
 );
