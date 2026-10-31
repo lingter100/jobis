@@ -173,3 +173,4 @@
 | [EXP-0104](experiments/0104-product-material-match.md) | 제품 관찰과 중앙 자료의 모델 매칭 연결 검증 | ai · api · web | 완료 (연결·합성 평가) |
 | [EXP-0105](experiments/0105-product-format-lora.md) | 제품 자료 설명 형식 보강 LoRA 비교 | ai | 완료 (C3 미채택) |
 | [EXP-0106](experiments/0106-material-order-consistency.md) | 후보 순서 교차 확인의 오선택과 누락 비교 | ai | 완료 (제안 정책 후보) |
+| [EXP-0107](experiments/0107-input-repeat-row.md) | 반복 이력 추가와 기존 입력 보존 검증 | desktop | 계획 |
