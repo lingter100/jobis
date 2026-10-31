@@ -110,3 +110,4 @@
 | [0093](0093-approved-radio-group.md) | 라디오 항목을 실제 HTML 그룹 단위로 승인 | 제안 |
 | [0094](0094-conditional-input-rounds.md) | 조건부 문항은 같은 PC 세션에서 새 승인으로 연결 | 제안 |
 | [0095](0095-db-session-csrf-lifecycle.md) | DB 로그인 세션의 CSRF 갱신 시점 분리 | 제안 |
+| [0096](0096-input-site-session-scope.md) | 지원 입력 세션을 회원·기기·사이트 범위로 복원 | 제안 |
