@@ -115,3 +115,4 @@
 | [0098](0098-input-next-step.md) | 다단계 양식 이동을 관찰한 버튼과 승인에 연결 | 제안 |
 | [0099](0099-material-match-suggestion.md) | 자료 매칭 모델의 제안과 실행 승인을 분리 | 제안 |
 | [0100](0100-material-order-consistency.md) | 자료 순서 교차 확인과 선택 보류 | 제안 |
+| [0101](0101-input-repeat-row.md) | 반복 이력 추가를 관찰과 별도 승인에 연결 | 제안 |
