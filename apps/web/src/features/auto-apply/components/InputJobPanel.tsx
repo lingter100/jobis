@@ -17,6 +17,11 @@ type Job = {
   expiresAt: string;
   errorCode: string | null;
   result: { receipts: { fieldRef: string }[] } | null;
+  rounds?: {
+    sequence: number;
+    state: string;
+    result: { receipts: { fieldRef: string }[] } | null;
+  }[];
 };
 const activeStates = ["queued", "observing", "awaiting_approval", "input_queued", "applying"];
 const labels: Record<string, string> = {
@@ -47,7 +52,7 @@ export function InputJobPanel({
 }: {
   selection: MaterialSelection;
   grants: InputApproval[];
-  onObserved: () => void;
+  onObserved: (observationId: string) => void;
 }) {
   const [devices, setDevices] = useState<Device[]>([]),
     [deviceId, setDeviceId] = useState("");
@@ -81,9 +86,13 @@ export function InputJobPanel({
         setJobs(current);
         setDevices(pc);
         for (const row of current)
-          if (row.observationId && !observed.current.has(row.observationId)) {
+          if (
+            row.state === "awaiting_approval" &&
+            row.observationId &&
+            !observed.current.has(row.observationId)
+          ) {
             observed.current.add(row.observationId);
-            callback.current();
+            callback.current(row.observationId);
           }
       } catch (reason) {
         if (!controller.signal.aborted) setError(failure(reason));
@@ -202,6 +211,15 @@ export function InputJobPanel({
           return (
             <li key={job.id} className="rounded bg-ivory p-3 text-sm">
               <p role="status">{labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
+              {!!job.rounds?.some((round) => round.state === "reobserved") && (
+                <p className="mt-1">
+                  조건에 따라 추가 문항을 확인한 기록이 있습니다. 이전 입력{" "}
+                  {job.rounds
+                    .filter((round) => round.state === "reobserved")
+                    .reduce((sum, round) => sum + (round.result?.receipts.length ?? 0), 0)}
+                  개는 당시 확인 기록이며 임시저장은 아직 확인하지 않았습니다.
+                </p>
+              )}
               {job.result && (
                 <p className="mt-1">
                   확인한 입력칸 {job.result.receipts.length}개 · 임시저장 미확인

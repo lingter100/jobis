@@ -49,6 +49,12 @@ export function InputFieldReview({
   const lifetime = useRef<AbortController | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  const pendingObservation = useRef<string | null>(null);
+  const reviewedObservation = useRef("");
+  const currentMaterials = useRef({ selection, materials });
+  useEffect(() => {
+    currentMaterials.current = { selection, materials };
+  }, [selection, materials]);
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -68,6 +74,25 @@ export function InputFieldReview({
         if (!controller.signal.aborted) {
           setRows(observations);
           setGrants(approvals);
+          const next = observations.find(
+            (row) =>
+              row.id === pendingObservation.current &&
+              canReviewObservation(row, currentMaterials.current.selection, Date.now()),
+          );
+          if (next) {
+            pendingObservation.current = null;
+            if (reviewedObservation.current === next.id) return;
+            reviewedObservation.current = next.id;
+            setSelectedId(next.id);
+            setBindings(
+              suggestBindings(next.observation.fields, currentMaterials.current.materials),
+            );
+            setRequest(null);
+            setApproved(null);
+            setConfirmed(false);
+            setNotice("");
+            setError("");
+          }
         }
       })
       .catch((reason) => {
@@ -178,7 +203,10 @@ export function InputFieldReview({
       <InputJobPanel
         selection={selection}
         grants={active}
-        onObserved={() => setRefresh((value) => value + 1)}
+        onObserved={(id) => {
+          pendingObservation.current = id;
+          setRefresh((value) => value + 1);
+        }}
       />
       <p className="text-sm text-[#666]">
         PC가 확인한 현재 페이지의 입력칸입니다. 다음 단계나 조건에 따라 다른 문항이 더 나올 수
@@ -217,6 +245,7 @@ export function InputFieldReview({
                 setRequest(null);
                 setApproved(null);
                 setSelectedId("");
+                reviewedObservation.current = "";
                 setConfirmed(false);
                 setRefresh((value) => value + 1);
                 setNotice("");
@@ -237,6 +266,7 @@ export function InputFieldReview({
           onChange={(event) => {
             const row = eligible.find((item) => item.id === event.target.value);
             setSelectedId(event.target.value);
+            reviewedObservation.current = event.target.value;
             setBindings(row ? suggestBindings(row.observation.fields, materials) : {});
             setConfirmed(false);
             setNotice("");
