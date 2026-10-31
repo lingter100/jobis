@@ -32,7 +32,7 @@ export type SelectedMaterial =
     };
 export type InputField = {
   ref: string;
-  kind: "TEXT" | "FILE" | "SELECT";
+  kind: "TEXT" | "FILE" | "SELECT" | "RADIO";
   label: string;
   required: boolean;
   maxLength: number | null;
@@ -65,7 +65,7 @@ export type InputApproval = {
 };
 
 export function bindingProblem(field: InputField, material: SelectedMaterial) {
-  if (field.kind === "SELECT") {
+  if (field.kind === "SELECT" || field.kind === "RADIO") {
     if (material.kind !== "profile") return "이 선택칸에는 저장된 이력 항목을 연결해 주세요.";
     if (
       !material.text.trim() ||

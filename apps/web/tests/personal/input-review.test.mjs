@@ -99,6 +99,8 @@ test("선택형 칸은 원문과 유일한 활성 선택지가 맞는 이력만 
     text: "졸업",
   };
   assert.equal(bindingProblem(status, profile), null);
+  assert.equal(bindingProblem({ ...status, kind: "RADIO" }, profile), null);
+  assert.ok(bindingProblem({ ...status, kind: "RADIO" }, answer));
   assert.ok(bindingProblem(status, answer));
   assert.ok(bindingProblem(status, { ...profile, text: " 졸업 " }));
   assert.ok(

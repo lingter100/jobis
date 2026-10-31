@@ -281,7 +281,7 @@ export function InputFieldReview({
                       {field.lengthUnit === "UTF16" ? " (해당 입력칸의 계산 기준)" : ""}
                     </p>
                   )}
-                  {field.kind === "SELECT" && (
+                  {(field.kind === "SELECT" || field.kind === "RADIO") && (
                     <p className="mt-1 text-xs text-[#666]">
                       선택지:{" "}
                       {field.options
@@ -305,7 +305,7 @@ export function InputFieldReview({
                       .filter((item) =>
                         field.kind === "TEXT"
                           ? item.kind !== "file"
-                          : field.kind === "SELECT"
+                          : field.kind === "SELECT" || field.kind === "RADIO"
                             ? item.kind === "profile"
                             : item.kind === "file",
                       )
