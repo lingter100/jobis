@@ -186,6 +186,27 @@ test("현재 값과 비밀번호는 중앙 관찰에 포함하지 않는다", as
     },
   );
 });
+test("승인한 반복 이력 항목을 지정한 칸에만 원문 그대로 넣는다", async () => {
+  await fixture(
+    "<fieldset><legend>학력 1</legend><label>전공<input></label></fieldset><fieldset><legend>학력 2</legend><label>전공<input></label></fieldset>",
+    async (page, snapshot) => {
+      const material = {
+        ...answer("  합성 전공 😀  "),
+        kind: "profile",
+        materialRef: "profile:row2:major",
+      };
+      await applyApprovedField({
+        ...authority(snapshot, snapshot.input.fields[1], material),
+        page,
+      });
+      assert.equal(await page.locator("input").nth(0).inputValue(), "");
+      assert.equal(
+        await page.locator("input").nth(1).inputValue(),
+        material.text,
+      );
+    },
+  );
+});
 test("승인 뒤 필드 교체·다른 탭 입력·조건부 새 문항 추가를 감지한다", async () => {
   for (const change of [
     (page) =>

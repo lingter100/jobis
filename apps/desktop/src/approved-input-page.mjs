@@ -340,7 +340,7 @@ export async function applyApprovedField({
         JSON.stringify(material), "PC_APPROVED_MATERIAL_MISMATCH");
     } else {
       require(target.field.kind === "TEXT" &&
-        material.kind === "answer" &&
+        (material.kind === "answer" || material.kind === "profile") &&
         typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
       require(hash(material.text) ===
         material.sha256, "PC_ANSWER_CONTENT_CHANGED");
