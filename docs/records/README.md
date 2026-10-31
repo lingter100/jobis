@@ -162,9 +162,10 @@
 | [EXP-0093](experiments/0093-integrated-desktop-automation.md) | 웹 포함 앱 연결과 파일 용도 오입력 방어 검증 | desktop | CPU·패키지 검증 완료 |
 | [EXP-0094](experiments/0094-central-approved-materials.md) | 중앙 자소서 원본 저장과 승인 무효화 검증 | api · web | 진행 중 |
 | [EXP-0095](experiments/0095-pc-input-job-lifecycle.md) | PC 양식 관찰과 승인 입력 작업 연결 검증 | desktop | 현재 페이지 연결 검증 완료 |
-| [EXP-0096](experiments/0096-application-profile-input.md) | 지원 반복 이력 저장과 승인 원문 연결 검증 | api | 계획 |
-| [EXP-0097](experiments/0097-approved-select-input.md) | 선택형 지원 항목 승인과 정확한 선택 검증 | desktop | 계획 |
-| [EXP-0098](experiments/0098-input-receipt-material-hash.md) | PC 입력 결과와 승인 원본 해시 대조 | api | 계획 |
-| [EXP-0099](experiments/0099-approved-radio-input.md) | 라디오 그룹 이력 입력과 변경 감지 | desktop | 계획 |
+| [EXP-0096](experiments/0096-application-profile-input.md) | 지원 반복 이력 저장과 승인 원문 연결 검증 | api · web · desktop | 진행 중 |
+| [EXP-0097](experiments/0097-approved-select-input.md) | 선택형 지원 항목 승인과 정확한 선택 검증 | desktop | 완료 (합성 현재 페이지) |
+| [EXP-0098](experiments/0098-input-receipt-material-hash.md) | PC 입력 결과와 승인 원본 해시 대조 | api | 완료 |
+| [EXP-0099](experiments/0099-approved-radio-input.md) | 라디오 그룹 이력 입력과 변경 감지 | desktop | 완료 (native radio) |
 | [EXP-0100](experiments/0100-conditional-input-rounds.md) | 조건부 문항 재관찰과 입력 회차 검증 | api · desktop · web | 로컬 검증 완료 |
 | [EXP-0101](experiments/0101-input-site-session-restore.md) | 보호된 사이트 로그인 상태의 입력 브라우저 복원 | desktop | 완료 |
+| [EXP-0102](experiments/0102-input-auth-resume.md) | 지원 입력 로그인 대기와 인증 뒤 복귀 검증 | desktop · api · web | 완료 (로컬 검증) |
