@@ -107,6 +107,10 @@ public class InputApprovalService {
     return Map.of("id",row.id,"deviceId",obs.device,"approval",row.input,"state","active".equals(row.state)&&!now().isBefore(row.expires)?"expired":row.state,
         "expiresAt",row.expires.toString(),"scope","approved_field_material_read","submissionAuthorized",false);
   }
+  public List<Map<String,Object>> approvals(long owner) {
+    return work.jdbc.queryForList("SELECT id FROM automation_input_approval WHERE member_id=? AND state='active' AND expires_at>? ORDER BY created_at DESC LIMIT 20",String.class,owner,Timestamp.from(now()))
+        .stream().map(id->getApproval(owner,id)).toList();
+  }
   private void current(ObservationRow obs,Map<String,Object> target) {
     require(now().isBefore(obs.expires),409,"INPUT_OBSERVATION_EXPIRED");
     require(obs.targetHash.equals(FormWorkspaceService.hash(target)),409,"SOURCE_POSITION_CHANGED");

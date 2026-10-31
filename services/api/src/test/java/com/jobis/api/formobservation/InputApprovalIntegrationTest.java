@@ -142,4 +142,11 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
     agent(device,"approvals/"+grant.get("id")+"/file",resolution(obs,"question_1")).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_MATERIAL_KIND_MISMATCH"));
     agent(device,"approvals/"+grant.get("id")+"/file",resolution(obs,"unapproved")).andExpect(status().isForbidden());
   }
+  @Test void activeApprovalListCanRecoverAfterReloadAndIsPrivate() throws Exception {
+    var obs=observe();var grant=grantInput(obs);approve(grant,1).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/automation-input/approvals").with(owner(1))).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(grant.get("id"))).andExpect(jsonPath("$[0].approval.selection.expectedOwnerId").value("1"));
+    mvc.perform(get("/api/v1/automation-input/approvals").with(owner(2))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(delete("/api/v1/automation-input/approvals/"+grant.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/automation-input/approvals").with(owner(1))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+  }
 }

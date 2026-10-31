@@ -17,6 +17,7 @@ public class InputApprovalController {
   @GetMapping("/observations") ResponseEntity<?> observations(@AuthenticationPrincipal AuthenticatedMember member) { return ok(service.observations(member.id())); }
   @GetMapping("/observations/{id}") ResponseEntity<?> observation(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id) { return ok(service.getObservation(member.id(),id.toString())); }
   @PostMapping("/approvals") ResponseEntity<?> approve(@AuthenticationPrincipal AuthenticatedMember member,@Valid @RequestBody InputApprovalInput.Approval input) { return ok(service.approve(member.id(),input)); }
+  @GetMapping("/approvals") ResponseEntity<?> approvals(@AuthenticationPrincipal AuthenticatedMember member) { return ok(service.approvals(member.id())); }
   @GetMapping("/approvals/{id}") ResponseEntity<?> get(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id) { return ok(service.getApproval(member.id(),id.toString())); }
   @DeleteMapping("/approvals/{id}") ResponseEntity<?> revoke(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID id,@RequestParam String expectedOwnerId) {
     service.revoke(member.id(),id.toString(),expectedOwnerId);return ok(java.util.Map.of("revoked",true));
