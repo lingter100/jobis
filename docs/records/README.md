@@ -66,6 +66,7 @@
 | [TS-0054](troubleshooting/0054-draft-mysql-datetime.md) | MySQL 날짜 반환형 차이로 저장 준비 목록 실패 | api | 해결 |
 | [TS-0055](troubleshooting/0055-custom-input-surface-role.md) | 커스텀 입력칸의 표시와 역할 오인 | desktop | 해결 (날짜·명시적 파일 라벨 범위) |
 | [TS-0056](troubleshooting/0056-broken-group-label.md) | 로그인 양식의 끊긴 라벨 연결로 인한 문항 누락 | desktop | 해결 (단일 textarea 그룹) |
+| [TS-0057](troubleshooting/0057-autoever-transfer.md) | 서버 액션 응답과 첨부 저장 검증 | desktop | 해결 (단일 양식) |
 
 ## 실험
 
@@ -182,4 +183,4 @@
 | [EXP-0109](experiments/0109-central-draft-approval.md) | 중앙 임시저장 승인과 한번 소비 검증 | api / desktop / web | 완료 (합성 연결 범위) |
 | [EXP-0110](experiments/0110-non-lg-product-observation.md) | 비LG 공개 양식의 제품 관찰 범위 검증 | desktop | 완료 (공개 읽기·합성·패키지 초기 화면) |
 | [EXP-0111](experiments/0111-autoever-authenticated-observation.md) | 로그인한 비LG 양식의 원문 재조회와 제품 관찰 | desktop | 완료 (관찰 회귀, 저장 미검증) |
-| [EXP-0112](experiments/0112-live-model-app-flow.md) | 현재 모델과 PC 앱의 실제 지원 양식 완주 | desktop | 계획 |
+| [EXP-0112](experiments/0112-live-model-app-flow.md) | 현재 모델과 PC 앱의 실제 지원 양식 완주 | desktop | 단일 양식 확인·확장 진행 중 |
