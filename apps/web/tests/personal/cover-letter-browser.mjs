@@ -5,7 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { AgentClient } from "../../../desktop/src/agent-client.mjs";
 import { ApprovedInputClient } from "../../../desktop/src/approved-input-client.mjs";
-import { captureInputPage, applyApprovedField } from "../../../desktop/src/approved-input-page.mjs";
+import { InputJobClient } from "../../../desktop/src/input-job-client.mjs";
+import { runInputJob } from "../../../desktop/src/input-job-runner.mjs";
 const { chromium } = createRequire(new URL("../../../desktop/package.json", import.meta.url))(
   "playwright",
 );
@@ -22,6 +23,8 @@ const checks = [];
 const password = "Test-" + randomUUID() + "!";
 let signupComplete = false;
 let catalogServer;
+const runnerAbort = new AbortController();
+let activeExecution;
 try {
   const csrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
   const suffix = randomUUID().slice(0, 8);
@@ -205,8 +208,9 @@ try {
       data: { connectionCode: device.connectionCode },
     });
     assert.equal(paired.status(), 200, await paired.text());
+    device.ownerId = String(member.id);
     const inputClient = new ApprovedInputClient(transport);
-    const siteSessionId = randomUUID();
+    const jobClient = new InputJobClient(transport);
     await context.route(fixture.applyUrl, (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -215,17 +219,61 @@ try {
     );
     const formPage = await context.newPage();
     await formPage.goto(fixture.applyUrl);
-    const snapshot = await captureInputPage(formPage, {
-      allowedOrigin: new URL(fixture.applyUrl).origin,
-      expectedOwnerId: String(member.id),
-      postingId: fixture.id,
-      positionId: fixture.positions[0].id,
-      siteSessionId,
+    await page
+      .getByRole("combobox", { name: "작업할 PC", exact: true })
+      .selectOption(device.deviceId);
+    const queuedResponse = page.waitForResponse(
+      (r) => r.url() === api + "/api/v1/automation-input/jobs" && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "PC에서 지원 양식 확인", exact: true }).click();
+    const queued = await queuedResponse;
+    assert.equal(queued.status(), 200, await queued.text());
+    const queuedJob = await queued.json();
+    const { job } = await jobClient.claim(device);
+    assert.equal(job.id, queuedJob.id);
+    const observedPromise = Promise.withResolvers();
+    const originalObserve = inputClient.observe.bind(inputClient);
+    inputClient.observe = async (...args) => {
+      const result = await originalObserve(...args);
+      observedPromise.resolve(result);
+      return result;
+    };
+    const memory = new Map();
+    let runnerClosed = false;
+    const execution = runInputJob({
+      job,
+      device,
+      jobs: jobClient,
+      materials: inputClient,
+      pollMs: 300,
+      signal: runnerAbort.signal,
+      store: {
+        read: async (key) => memory.get(key) || null,
+        write: async (key, value) => {
+          memory.set(key, structuredClone(value));
+        },
+        remove: async (key) => {
+          memory.delete(key);
+        },
+      },
+      openPage: async () => ({
+        page: formPage,
+        close: async () => {
+          runnerClosed = true;
+        },
+      }),
+      assertOwner: async () => {
+        const current = await (await context.request.get(api + "/api/v1/auth/me")).json();
+        assert.equal(current.id, member.id);
+      },
     });
-    const pageRevision = snapshot.input.pageRevision;
-    const answerField = snapshot.input.fields.find((field) => field.kind === "TEXT").ref;
-    const photoField = snapshot.input.fields.find((field) => field.kind === "FILE").ref;
-    const observed = await inputClient.observe(device, snapshot.input);
+    activeExecution = execution;
+    execution.catch((error) => observedPromise.reject(error));
+    const observed = await observedPromise.promise;
+    const { pageRevision, siteSessionId } = observed.observation;
+    const answerField = observed.observation.fields.find((field) => field.kind === "TEXT").ref;
+    const photoField = observed.observation.fields.find((field) => field.kind === "FILE").ref;
+    checks.push("actual_web_job_request_pc_claim_and_observation");
     const uploaded = await upload.json();
     await page.getByRole("button", { name: "지원 양식 다시 확인", exact: true }).click();
     await page
@@ -276,35 +324,19 @@ try {
     assert.deepEqual(downloaded, photo);
     downloaded.fill(0);
     checks.push("actual_pc_approved_original_and_encrypted_file_download");
-    const execute = (action) =>
-      applyApprovedField({
-        page: formPage,
-        snapshot,
-        client: inputClient,
-        device,
-        approvalId,
-        observationHash: observed.observationHash,
-        action,
-        assertOwner: async () => {
-          const active = await (await context.request.get(api + "/api/v1/auth/me")).json();
-          assert.equal(active.id, member.id);
-        },
-      });
-    const textReceipt = await execute({
-      action: "fill",
-      fieldRef: answerField,
-      materialRef: `answer:${latest.id}:${latest.items[0].id}`,
-    });
-    const fileReceipt = await execute({
-      action: "upload",
-      fieldRef: photoField,
-      materialRef: `file:${uploaded.id}`,
-    });
+    await page.getByRole("button", { name: "승인한 2개 칸 입력 확인", exact: true }).click();
+    const executed = await execution;
+    const textReceipt = executed.receipts.find((row) => row.fieldRef === answerField);
+    const fileReceipt = executed.receipts.find((row) => row.fieldRef === photoField);
     assert.equal(await formPage.locator("textarea").inputValue(), answer);
     assert.equal(fileReceipt.sha256, createHash("sha256").update(photo).digest("hex"));
     assert.equal(textReceipt.persisted, false);
     assert.equal(fileReceipt.persisted, false);
-    await snapshot.close();
+    assert.equal(runnerClosed, true);
+    assert.equal(memory.size, 0);
+    const storedJob = await context.request.get(api + "/api/v1/automation-input/jobs/" + job.id);
+    assert.equal((await storedJob.json()).state, "input_verified");
+    checks.push("actual_web_start_pc_execution_and_central_receipts");
     await formPage.close();
     checks.push("actual_dom_observation_approval_fill_and_upload");
     await page.reload();
@@ -312,6 +344,7 @@ try {
     await page.getByRole("checkbox", { name: /합성 사진/ }).check();
     await page.getByRole("button", { name: "최신 저장본 확인", exact: true }).click();
     await page.getByRole("button", { name: "승인 철회", exact: true }).waitFor();
+    await page.getByText("확인한 입력칸 2개 · 임시저장 미확인", { exact: true }).waitFor();
     checks.push("actual_web_approval_recovered_after_reload");
     const revokeResponse = page.waitForResponse(
       (response) =>
@@ -335,6 +368,8 @@ try {
       await page.screenshot({ path: process.env.JOBIS_TEST_SCREENSHOT, fullPage: true });
   }
 } finally {
+  runnerAbort.abort();
+  await activeExecution?.catch(() => {});
   try {
     if (signupComplete) {
       const csrf = await (await context.request.get(api + "/api/v1/auth/csrf")).json();
