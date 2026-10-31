@@ -66,6 +66,8 @@ GPU API는 loopback, 동시 시퀀스 1, BF16, eager, 컨텍스트 8192, Device0
 
 원본 결과: `test-runs/214-product-match-20261031/{data-v1,results}`, `214-product-match-{api-all-final,ai-final,pc,web,http}-20261031.log`, `214-product-match-http-20261031-fields.png`. 모두 저장소 바깥 작업 폴더다. HTTP 출력의 기존 기본 DB 이름은 H2였지만 실제 API 시작 로그는 MySQL 8.0.46이며, 오해를 막기 위해 시험 보고서의 기본 표기를 수정했다. 최초 원본 출력은 보존했다.
 
+후속 UI 표시 보완 후 격리 MySQL 이름을 명시한 HTTP 21항목을 다시 통과했다(`214-product-match-tag-20261031.log`). AI가 고른 칸의 확인 안내, 직접 고른 자료 보존, 승인 전 원문 확인과 결과 화면을 `214-product-match-tag-20261031-fields.png`에서 확인했다. 이 화면 시험도 내부 응답 stub이며 GPU 실제 모델 시험과 구분한다.
+
 ## 7. 해석
 
 학습 효과는 있다. 같은 시험 문제에서 잘못된 선택이 15→2로 줄었다. 그러나 2건이 남아 있으므로, 더 높은 총점만 보고 무인 입력을 허용하지 않는다. ‘80개 중 74개’에는 후보 자체가 없어 모델을 부르지 않은 8개도 포함된다. 모델 능력은 66/72를 함께 봐야 한다. 관찰을 실제 요소에 연결하는 실행 검증은 별도의 HTTP/브라우저 시험으로 확인했다.

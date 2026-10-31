@@ -171,4 +171,5 @@
 | [EXP-0102](experiments/0102-input-auth-resume.md) | 지원 입력 로그인 대기와 인증 뒤 복귀 검증 | desktop · api · web | 완료 (로컬 검증) |
 | [EXP-0103](experiments/0103-input-next-step.md) | 승인 입력 뒤 다음 단계 관찰과 재승인 검증 | desktop · api · web | 완료 (로컬 검증) |
 | [EXP-0104](experiments/0104-product-material-match.md) | 제품 관찰과 중앙 자료의 모델 매칭 연결 검증 | ai · api · web | 완료 (연결·합성 평가) |
-| [EXP-0105](experiments/0105-product-format-lora.md) | 제품 자료 설명 형식 보강 LoRA 비교 | ai | 진행 중 |
+| [EXP-0105](experiments/0105-product-format-lora.md) | 제품 자료 설명 형식 보강 LoRA 비교 | ai | 완료 (C3 미채택) |
+| [EXP-0106](experiments/0106-material-order-consistency.md) | 후보 순서 교차 확인의 오선택과 누락 비교 | ai | 완료 (제안 정책 후보) |
