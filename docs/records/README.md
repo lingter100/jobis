@@ -169,3 +169,4 @@
 | [EXP-0100](experiments/0100-conditional-input-rounds.md) | 조건부 문항 재관찰과 입력 회차 검증 | api · desktop · web | 로컬 검증 완료 |
 | [EXP-0101](experiments/0101-input-site-session-restore.md) | 보호된 사이트 로그인 상태의 입력 브라우저 복원 | desktop | 완료 |
 | [EXP-0102](experiments/0102-input-auth-resume.md) | 지원 입력 로그인 대기와 인증 뒤 복귀 검증 | desktop · api · web | 완료 (로컬 검증) |
+| [EXP-0103](experiments/0103-input-next-step.md) | 승인 입력 뒤 다음 단계 관찰과 재승인 검증 | desktop · api · web | 완료 (로컬 검증) |

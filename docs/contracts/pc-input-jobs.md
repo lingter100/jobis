@@ -1,6 +1,6 @@
 # PC 현재 양식 관찰·승인 입력 작업
 
-기준: ADR-0090·0092·0093·0094·0096·0097, 174 작업 브랜치. 실제 웹을 포함한 PC 앱(`apps/desktop/web-preview`)의 기존 연결을 사용한다. 현재는 공개/로그인 뒤 같은 origin의 TEXT/FILE/SELECT/RADIO 칸과 같은 페이지의 조건부 문항을 새 승인으로 연결하는 범위다. **로그인 뒤 범용 이동, 채용 서버 첨부·임시저장·재조회와 최종 제출은 이 계약의 완료 범위가 아니다.**
+기준: ADR-0090·0092·0093·0094·0096·0097·0098, 174 작업 브랜치. 실제 웹을 포함한 PC 앱(`apps/desktop/web-preview`)의 기존 연결을 사용한다. 현재는 공개/로그인 뒤 같은 origin의 TEXT/FILE/SELECT/RADIO 칸, 조건부 문항, 별도 승인한 다음 버튼의 단계 이동을 새 승인으로 연결한다. **임의 사이트 탐색, 채용 서버 첨부·임시저장·재조회와 최종 제출은 이 계약의 완료 범위가 아니다.**
 
 ## 웹 요청
 
@@ -30,7 +30,7 @@
 | `/{id}/auth-resumed` | `{leaseToken}`. 최초 관찰 전 `waiting_auth` → `observing`. PC가 원래 지원 주소를 새 읽기 context에서 확인한 뒤 호출. 중앙은 로그인 정보 자체를 받지 않음 |
 | `/{id}/observed` | `{leaseToken, observationId}`. 같은 기기/공고/직무/목표 버전의 관찰을 연결하고 `awaiting_approval`로 전환 |
 | `/{id}/begin` | `{leaseToken, observationId, approvalId}`. 해당 관찰/승인의 `input_queued`에서 **회차당 한 번만** 성공하며 작업·승인·관찰 반환 |
-| `/{id}/reobserve` | `{leaseToken, approvalId, observationId, receipts:[...]}`. 실행 중인 이전 승인 ID와 새 관찰 ID, 이전 회차의 부분 영수증. 같은 요청 재전송은 상태 조회만 수행하고 다른 내용은 409 |
+| `/{id}/reobserve` | `{leaseToken, approvalId, observationId, receipts:[...], transitionKind?, navigationRef?}`. 기본 CONDITIONAL은 부분 영수증, NEXT는 승인한 이동 참조와 현재 회차의 전체 영수증. 같은 요청 재전송은 상태 조회만 수행하고 다른 내용은 409 |
 | `/{id}/result` | `{leaseToken, observationId, approvalId, receipts:[...]}`. 현재 회차의 모든 승인 필드 영수증을 저장. 같은 결과 재전송은 허용하고 다른 결과는 409 |
 | `/{id}/failed` | `{leaseToken,errorCode}`. 정해진 PC 오류 코드만 받고 원문·예외 문자열은 저장하지 않음 |
 
@@ -51,6 +51,14 @@ PC의 별도 수동 로그인 창에서 상태가 바뀌면 원래 지원 주소
 PC는 앞서 입력한 같은 DOM 요소의 현재 값과 파일 실제 바이트를 다시 확인한다. 완료 칸만 새 승인 목록에서 제외한다. 같은 이름의 다른 요소로 바뀌거나 앞선 입력값이 변하면 중단한다. React 재렌더링으로 노드가 교체되는 양식도 아직 자동 연결하지 않는다. 재관찰 영수증 응답만 잃으면 같은 요청을 최대 두 번 더 보낼 수 있지만, 입력 동작으로 되돌아가지 않는다.
 
 `rounds`는 회차 순서, 관찰/승인 ID, 상태(`applying/reobserved/verified`), 다음 관찰 ID, 당시 영수증을 반환한다. 마지막 `result`는 마지막 회차의 결과다. 이전 회차 수를 현재 회차 수와 혼동하지 않는다. V25 회차 표는 작업의 삭제 연쇄를 따르며 기존 행을 변경하지 않는다. 이전 PC 버전의 `begin/result` 본문과 호환되지 않으므로 API·PC·웹을 함께 반영해야 한다.
+
+### 승인한 다음 단계 이동
+
+관찰의 선택적 `controls:[{ref,action:"NEXT",label}]`은 보이고 활성화된 `button type=button` 중 표시가 정확히 `다음`, `다음 단계`, `Next`인 버튼만 담는다. 두 개 이상이면 승인할 수 없다. 승인 요청의 `navigationRef`가 그 유일한 버튼과 일치해야 하며 기본값 null은 이동하지 않음을 뜻한다. 웹에서 현재 칸 입력 뒤 다음 단계도 확인한다는 별도 체크가 필요하다.
+
+PC는 현재 회차와 같은 화면의 앞선 회차 입력값·파일 바이트, 버튼의 동일한 DOM 요소·메타데이터, 필수값 상태와 현재 승인을 확인한다. 클릭 전에 보호 저장소에 `navigating`을 기록하며 한 번만 클릭한다. 다음 버튼의 비활성화만으로는 이동 성공이 아니다. 입력 필드 구조 또는 URL이 바뀌어 새 양식을 읽어야 한다. 5초 안에 확인하지 못하면 `PC_INPUT_NEXT_STEP_UNCONFIRMED`로 중단한다.
+
+`reobserve`의 `transitionKind=NEXT`는 승인한 `navigationRef`와 현재 회차 전체 입력 영수증을 요구한다. 같은 기기·공고·직무·origin·siteSessionId를 유지하되 URL은 바뀔 수 있다. 기존 `CONDITIONAL`의 같은 URL 조건은 유지한다. 이전 입력은 당시 검증 이력이고 저장 증거가 아니다. 다음 화면에서 새 승인으로 입력하며, 이미 떠난 단계의 DOM을 현재 화면처럼 검증하지 않는다. 버튼만 활성화되는 양식이나 쓰기 요청이 필요한 다음 단계는 아직 확인 필요다.
 
 - 관찰/승인 대기 중 임대가 끝나면 `expired`, 입력 요청/실행 중이면 `needs_review`다. 종료된 작업을 다른 PC나 재시작한 앱에 재배정하지 않는다.
 - `begin` 응답을 잃으면 PC는 입력하지 않고 중단한다. 서버가 이미 처리했는지 모르므로 `begin`을 재호출해 실행을 복원하지 않는다.
