@@ -62,6 +62,8 @@
 | [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
 | [TS-0051](troubleshooting/0051-integrated-app-auth-smoke.md) | 웹 포함 앱의 실제 인증 검증 안정화 | desktop | 해결 (패키지 검증) |
 | [TS-0052](troubleshooting/0052-csrf-read-rotation.md) | 로그인 상태 조회 중 CSRF 토큰 변경으로 승인 요청 실패 | api | 해결 확인 (배포 전) |
+| [TS-0053](troubleshooting/0053-draft-write-redirect.md) | 저장 요청 리다이렉트와 라우팅 검증 범위 | desktop | 해결 |
+| [TS-0054](troubleshooting/0054-draft-mysql-datetime.md) | MySQL 날짜 반환형 차이로 저장 준비 목록 실패 | api | 해결 |
 
 ## 실험
 
@@ -173,4 +175,6 @@
 | [EXP-0104](experiments/0104-product-material-match.md) | 제품 관찰과 중앙 자료의 모델 매칭 연결 검증 | ai · api · web | 완료 (연결·합성 평가) |
 | [EXP-0105](experiments/0105-product-format-lora.md) | 제품 자료 설명 형식 보강 LoRA 비교 | ai | 완료 (C3 미채택) |
 | [EXP-0106](experiments/0106-material-order-consistency.md) | 후보 순서 교차 확인의 오선택과 누락 비교 | ai | 완료 (제안 정책 후보) |
-| [EXP-0107](experiments/0107-input-repeat-row.md) | 반복 이력 추가와 기존 입력 보존 검증 | desktop | 계획 |
+| [EXP-0107](experiments/0107-input-repeat-row.md) | 반복 이력 추가와 기존 입력 보존 검증 | desktop | 완료 (합성 연결 범위) |
+| [EXP-0108](experiments/0108-draft-save-readback.md) | 임시저장 응답 유실과 원문 재조회 검증 | desktop | 완료 (합성 범위) |
+| [EXP-0109](experiments/0109-central-draft-approval.md) | 중앙 임시저장 승인과 한번 소비 검증 | api / desktop / web | 완료 (합성 연결 범위) |
