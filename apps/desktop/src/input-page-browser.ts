@@ -6,6 +6,10 @@ import {
   inputLoginRequestAllowed,
 } from "./input-page-policy.mjs";
 import { inputSessionPolicy, scopedInputState } from "./input-site-session.mjs";
+import {
+  createDraftWriteGate,
+  executeDraftWriteRequest,
+} from "./draft-write-gate.mjs";
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -39,7 +43,9 @@ async function openSurface(
   signal.throwIfAborted();
   const proxy = await startEgressProxy();
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let draftGate: ReturnType<typeof createDraftWriteGate> | undefined;
   const close = async () => {
+    draftGate?.close();
     signal.removeEventListener("abort", abort);
     await browser?.close().catch(() => {});
     proxy.server.closeAllConnections();
@@ -71,11 +77,13 @@ async function openSurface(
           }
         : {}),
     });
-    await context.route("**/*", (route) =>
-      (manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(
+    await context.route("**/*", async (route) =>
+      !draftGate?.blocksRedirect(route.request()) &&
+      ((manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(
         route.request(),
         target.origin,
-      )
+      ) ||
+        (!manualLogin && (await draftGate?.allows(route.request()))))
         ? route.continue()
         : route.abort(),
     );
@@ -95,7 +103,27 @@ async function openSurface(
       timeout: 30000,
     });
     signal.throwIfAborted();
-    return { page, close };
+    return {
+      page,
+      close,
+      // 일반 관찰·입력에서는 호출하지 않는다. 앱 main의 별도 저장 승인 경로 전용이다.
+      async executeDraftWrite(
+        plan: Parameters<typeof createDraftWriteGate>[0],
+        body: string,
+        checkApproval: () => Promise<void>,
+      ) {
+        if (manualLogin || plan?.pageOrigin !== target.origin || draftGate)
+          throw new Error("PC_DRAFT_WRITE_PLAN_INVALID");
+        draftGate = createDraftWriteGate(plan, checkApproval);
+        try {
+          // route handler만으로 리다이렉트 이후의 요청을 막았다고 보장할 수 없다.
+          // 임의 클릭 대신 확인된 API를 호출하며 브라우저 자체에서 리다이렉트를 거절한다.
+          return await executeDraftWriteRequest(page, draftGate, body);
+        } finally {
+          draftGate.close();
+        }
+      },
+    };
   } catch (error) {
     await close();
     throw error;
