@@ -281,6 +281,7 @@ export async function captureInputPage(page, context) {
             accept: isFile ? meta.accept : [],
             maxBytes: null,
             options: isSelect ? meta.options.map(({ref,label,disabled}) => ({ref,label,disabled})) : [],
+            controlType: isText ? meta.editable ? "EDITOR" : meta.tag === "textarea" ? "TEXTAREA" : "INPUT" : null,
           };
           require(fields.length < 100, "PC_FORM_TOO_LARGE");
           fields.push(field);
