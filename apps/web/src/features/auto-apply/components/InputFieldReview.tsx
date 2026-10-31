@@ -1,0 +1,372 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { categoryLabel, fileSize } from "@/features/career-profile/types";
+import { PersonalApiError, personalRequest } from "@/features/personal-api";
+import {
+  bindingProblem,
+  canReviewObservation,
+  suggestBindings,
+  type InputApproval,
+  type InputObservation,
+  type MaterialSelection,
+  type SelectedMaterial,
+} from "../input-review";
+
+type ApprovalRequest = {
+  id: string;
+  expectedOwnerId: string;
+  observationId: string;
+  observationHash: string;
+  previewHash: string;
+  selection: MaterialSelection;
+  bindings: { fieldRef: string; materialRef: string }[];
+};
+const control = "w-full rounded border border-[#ddd] bg-white px-3 py-2 text-sm";
+
+/** 승인 화면에서도 서버의 관찰과 원본을 쓰며, 모델 제안은 사용자 승인을 대신하지 않는다. */
+export function InputFieldReview({
+  selection,
+  materials,
+  previewHash,
+}: {
+  selection: MaterialSelection;
+  materials: SelectedMaterial[];
+  previewHash: string;
+}) {
+  const [rows, setRows] = useState<InputObservation[]>([]);
+  const [grants, setGrants] = useState<InputApproval[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [confirmed, setConfirmed] = useState(false);
+  const [request, setRequest] = useState<ApprovalRequest | null>(null);
+  const [requestDeadline, setRequestDeadline] = useState(0);
+  const [approved, setApproved] = useState<InputApproval | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const lifetime = useRef<AbortController | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    const interval = setInterval(() => setNow(Date.now()), 5000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      personalRequest<InputObservation[]>("/automation-input/observations", controller.signal),
+      personalRequest<InputApproval[]>("/automation-input/approvals", controller.signal),
+    ])
+      .then(([observations, approvals]) => {
+        if (!controller.signal.aborted) {
+          setRows(observations);
+          setGrants(approvals);
+        }
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted)
+          setError(reason instanceof Error ? reason.message : "지원 양식을 불러오지 못했습니다.");
+      });
+    return () => controller.abort();
+  }, [refresh]);
+  const eligible = rows.filter((row) => canReviewObservation(row, selection, now));
+  const selected = eligible.find((row) => row.id === selectedId);
+  const fields = selected?.observation.fields ?? [];
+  const chosen = fields.flatMap((field) => {
+    const material = materials.find((item) => item.materialRef === bindings[field.ref]);
+    return material ? [{ field, material, problem: bindingProblem(field, material) }] : [];
+  });
+  const active = grants.filter(
+    (grant) =>
+      grant.state === "active" &&
+      Date.parse(grant.expiresAt) > now &&
+      grant.approval.selection.expectedOwnerId === selection.expectedOwnerId &&
+      grant.approval.selection.postingId === selection.postingId &&
+      grant.approval.selection.positionId === selection.positionId,
+  );
+  const locked = !!request;
+  async function approve() {
+    if (busy || !lifetime.current) return;
+    let input = request;
+    if (!input) {
+      if (!selected || !confirmed || !chosen.length || chosen.some((item) => item.problem)) return;
+      input = {
+        id: crypto.randomUUID(),
+        expectedOwnerId: selection.expectedOwnerId,
+        observationId: selected.id,
+        observationHash: selected.observationHash,
+        previewHash,
+        selection,
+        bindings: chosen.map(({ field, material }) => ({
+          fieldRef: field.ref,
+          materialRef: material.materialRef,
+        })),
+      };
+      setRequest(input);
+      setRequestDeadline(Date.parse(selected.expiresAt));
+    }
+    const signal = lifetime.current.signal;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const value = await personalRequest<InputApproval>(
+        "/automation-input/approvals",
+        signal,
+        "POST",
+        input,
+      );
+      if (!signal.aborted) {
+        setApproved(value);
+        setRefresh((value) => value + 1);
+        setNotice("자료 연결을 승인했습니다. 지원서 입력·임시저장은 아직 실행하지 않았습니다.");
+      }
+    } catch (reason) {
+      if (!signal.aborted) {
+        const rejected =
+          reason instanceof PersonalApiError && reason.status >= 400 && reason.status < 500;
+        if (rejected) {
+          setRequest(null);
+          setConfirmed(false);
+        }
+        setError(
+          `${reason instanceof Error ? reason.message : "승인 응답을 받지 못했습니다."} ${rejected ? "양식과 최신 자료를 다시 확인해 주세요." : "같은 요청 다시 확인으로 저장 상태를 확인할 수 있습니다."}`,
+        );
+      }
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  async function revoke(grant: InputApproval) {
+    if (busy || !lifetime.current) return;
+    const signal = lifetime.current.signal;
+    setBusy(true);
+    setError("");
+    try {
+      await personalRequest(
+        `/automation-input/approvals/${encodeURIComponent(grant.id)}?expectedOwnerId=${encodeURIComponent(selection.expectedOwnerId)}`,
+        signal,
+        "DELETE",
+      );
+      if (!signal.aborted) {
+        if (grant.id === approved?.id) {
+          setRequest(null);
+          setApproved(null);
+          setConfirmed(false);
+        }
+        setRefresh((value) => value + 1);
+        setNotice("승인을 철회했습니다. 이 승인으로 다음 입력 자료를 받을 수 없습니다.");
+      }
+    } catch (reason) {
+      if (!signal.aborted)
+        setError(reason instanceof Error ? reason.message : "철회하지 못했습니다.");
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <section aria-label="실제 지원 문항과 자료 연결" className="rounded-lg bg-white p-5">
+      <h2 className="mb-2 text-lg font-semibold">4. 실제 문항과 자료 연결</h2>
+      <p className="text-sm text-[#666]">
+        PC가 확인한 현재 페이지의 입력칸입니다. 다음 단계나 조건에 따라 다른 문항이 더 나올 수
+        있습니다.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setError("");
+          setRefresh((value) => value + 1);
+        }}
+        className="mt-3 text-sm underline"
+      >
+        지원 양식 다시 확인
+      </button>
+      {error && (
+        <p role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="mt-3 rounded bg-ivory p-3 text-sm">
+          {notice}
+        </p>
+      )}
+      {request &&
+        Math.min(requestDeadline, approved ? Date.parse(approved.expiresAt) : Infinity) <= now && (
+          <p className="mt-3 text-sm">
+            이 페이지 확인 기한이 지났습니다. 최신 양식을 다시 확인해 주세요.{" "}
+            <button
+              type="button"
+              disabled={busy}
+              className="underline"
+              onClick={() => {
+                setRequest(null);
+                setApproved(null);
+                setSelectedId("");
+                setConfirmed(false);
+                setRefresh((value) => value + 1);
+                setNotice("");
+                setError("");
+              }}
+            >
+              만료된 연결 다시 준비
+            </button>
+          </p>
+        )}
+      <label className="mt-3 block text-sm">
+        확인한 지원 페이지
+        <select
+          aria-label="확인한 지원 페이지"
+          className={`${control} mt-1`}
+          disabled={busy || locked}
+          value={selectedId}
+          onChange={(event) => {
+            const row = eligible.find((item) => item.id === event.target.value);
+            setSelectedId(event.target.value);
+            setBindings(row ? suggestBindings(row.observation.fields, materials) : {});
+            setConfirmed(false);
+            setNotice("");
+          }}
+        >
+          <option value="">페이지를 선택하세요</option>
+          {eligible.map((row) => (
+            <option key={row.id} value={row.id}>
+              {new URL(row.observation.pageUrl).hostname} · 입력칸 {row.observation.fields.length}개
+            </option>
+          ))}
+        </select>
+      </label>
+      {!eligible.length && (
+        <p className="mt-2 text-sm text-[#666]">
+          아직 이 공고·직무에서 확인한 양식이 없습니다. PC의 양식 확인이 완료되면 여기에 표시됩니다.
+        </p>
+      )}
+      {selected && (
+        <>
+          <p className="mt-3 text-sm break-all text-[#666]">
+            대상 페이지: {selected.observation.pageUrl}
+          </p>
+          <p className="mt-1 text-sm text-[#666]">
+            문항 이름이 같은 답변과 용도가 같은 유일한 파일만 미리 선택했습니다. 다른 답변은 직접
+            확인해 주세요.
+          </p>
+          <ol className="mt-3 space-y-3">
+            {fields.map((field, index) => {
+              const material = materials.find((item) => item.materialRef === bindings[field.ref]);
+              const problem = material ? bindingProblem(field, material) : null;
+              return (
+                <li key={field.ref} className="rounded border border-[#ddd] p-3">
+                  <p className="font-semibold whitespace-pre-wrap">
+                    {index + 1}. {field.label}{" "}
+                    {field.required && <span className="text-xs text-red-700">필수</span>}
+                  </p>
+                  {field.maxLength !== null && (
+                    <p className="mt-1 text-xs text-[#666]">
+                      분량 제한: {field.maxLength}{" "}
+                      {field.lengthUnit === "UTF8_BYTE" ? "바이트" : "자"}
+                      {field.lengthUnit === "UTF16" ? " (해당 입력칸의 계산 기준)" : ""}
+                    </p>
+                  )}
+                  <select
+                    aria-label={`연결할 자료 ${index + 1}`}
+                    value={bindings[field.ref] ?? ""}
+                    disabled={busy || locked}
+                    className={`${control} mt-2`}
+                    onChange={(event) => {
+                      setBindings((old) => ({ ...old, [field.ref]: event.target.value }));
+                      setConfirmed(false);
+                    }}
+                  >
+                    <option value="">이번에는 입력하지 않음</option>
+                    {materials
+                      .filter((item) =>
+                        field.kind === "TEXT" ? item.kind === "answer" : item.kind === "file",
+                      )
+                      .map((item) => (
+                        <option key={item.materialRef} value={item.materialRef}>
+                          {item.kind === "answer"
+                            ? item.question
+                            : `${categoryLabel(item.purpose)} · ${item.title}`}
+                        </option>
+                      ))}
+                  </select>
+                  {material?.kind === "answer" && (
+                    <details className="mt-2 text-sm">
+                      <summary className="cursor-pointer underline">입력할 답변 원문 확인</summary>
+                      <p className="mt-2 whitespace-pre-wrap">{material.text}</p>
+                    </details>
+                  )}
+                  {material?.kind === "file" && (
+                    <p className="mt-2 text-sm">
+                      {material.file.name} · {fileSize(material.file.sizeBytes)}
+                    </p>
+                  )}
+                  {problem && (
+                    <p role="alert" className="mt-2 text-sm text-red-700">
+                      {problem}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          <label className="mt-4 flex gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              disabled={busy || locked}
+              onChange={(event) => setConfirmed(event.target.checked)}
+            />
+            <span>
+              선택한 {chosen.length}개 칸의 문항·답변 원문·첨부파일을 확인했고, 이 연결을
+              승인합니다.
+            </span>
+          </label>
+          <button
+            type="button"
+            className="mt-3 rounded bg-primary px-4 py-2 text-white disabled:opacity-40"
+            onClick={() => void approve()}
+            disabled={
+              busy ||
+              !!approved ||
+              (!request && (!confirmed || !chosen.length || chosen.some((item) => item.problem)))
+            }
+          >
+            {busy ? "처리 중…" : request && !approved ? "같은 요청 다시 확인" : "이 자료 연결 승인"}
+          </button>
+        </>
+      )}
+      {active.length > 0 && (
+        <div className="mt-4 border-t border-[#eee] pt-3">
+          <h3 className="font-semibold">유효한 승인</h3>
+          <p className="mt-1 text-xs text-[#666]">
+            자료나 양식이 바뀌면 이 기록이 있어도 입력 전에 재확인이 필요합니다.
+          </p>
+          {active.map((grant) => (
+            <div key={grant.id} className="mt-2 flex items-center justify-between gap-3 text-sm">
+              <span>
+                {grant.approval.bindings.length}개 칸 ·{" "}
+                {new Date(grant.expiresAt).toLocaleTimeString("ko-KR")}까지
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void revoke(grant)}
+                className="underline"
+              >
+                승인 철회
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

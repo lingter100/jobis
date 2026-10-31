@@ -12,6 +12,8 @@ import { useJobPosting, useJobPostings } from "@/features/job-posting/api";
 import { useIsDesktop } from "@/lib/desktop";
 import { DesktopAppStatus } from "./DesktopAppStatus";
 import { LocalAutomationPanel } from "./LocalAutomationPanel";
+import { InputFieldReview } from "./InputFieldReview";
+import type { SelectedMaterial } from "../input-review";
 
 type Catalog = { ownerId: string; documents: DraftSummary[]; files: CareerMaterial[] };
 type Preview = {
@@ -21,6 +23,7 @@ type Preview = {
   issues: { materialRef: string; code: string }[];
   inputAuthorized: false;
   submissionAuthorized: false;
+  materials: SelectedMaterial[];
 };
 const control = "w-full rounded border border-[#ddd] bg-white px-3 py-2 text-sm";
 
@@ -346,6 +349,14 @@ function OwnedFlow({
           저장한 원문을 임의로 고치거나 줄이지 않습니다. 최종 제출은 실행하지 않습니다.
         </p>
       </section>
+      {currentPreview?.status === "ready_for_field_review" && (
+        <InputFieldReview
+          key={selectionKey + currentPreview.previewHash}
+          selection={input}
+          materials={currentPreview.materials}
+          previewHash={currentPreview.previewHash}
+        />
+      )}
     </div>
   );
 }

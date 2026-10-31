@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+const exports = {};
+vm.runInNewContext(
+  ts.transpileModule(
+    readFileSync(new URL("../../src/features/auto-apply/input-review.ts", import.meta.url), "utf8"),
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    },
+  ).outputText,
+  { exports, TextEncoder },
+);
+const { bindingProblem, suggestBindings, canReviewObservation } = exports;
+const field = {
+  ref: "f1",
+  kind: "TEXT",
+  label: "지원 동기",
+  required: true,
+  maxLength: 20,
+  lengthUnit: "UTF16",
+  filePurpose: null,
+  accept: [],
+  maxBytes: null,
+};
+const answer = {
+  materialRef: "answer:1",
+  kind: "answer",
+  question: "지원 동기",
+  text: " 원문 😀 ",
+  sha256: "test",
+};
+const fileField = {
+  ...field,
+  ref: "f2",
+  kind: "FILE",
+  label: "성적증명서",
+  maxLength: null,
+  lengthUnit: null,
+  filePurpose: "TRANSCRIPT",
+  accept: [".pdf"],
+};
+const file = {
+  materialRef: "file:1",
+  kind: "file",
+  purpose: "TRANSCRIPT",
+  title: "내 성적",
+  file: { name: "transcript.pdf", mimeType: "application/pdf", sizeBytes: 10, sha256: "test" },
+};
+test("문항 이름 또는 파일 용도가 일치하는 유일한 자료만 제안한다", () => {
+  const result = suggestBindings([field, fileField], [answer, file]);
+  assert.equal(result.f1, answer.materialRef);
+  assert.equal(result.f2, file.materialRef);
+  assert.equal(
+    suggestBindings([field], [answer, { ...answer, materialRef: "answer:2" }]).f1,
+    undefined,
+  );
+  assert.equal(
+    suggestBindings([field], [{ ...answer, question: "다른 회사 지원 동기" }]).f1,
+    undefined,
+  );
+  assert.equal(
+    suggestBindings([fileField], [file, { ...file, materialRef: "file:2" }]).f2,
+    undefined,
+  );
+  assert.equal(answer.text, " 원문 😀 ");
+});
+test("UTF16·코드포인트·UTF8 byte 제한을 구분하고 원문을 줄이지 않는다", () => {
+  const item = { ...answer, text: "😀가" };
+  assert.ok(bindingProblem({ ...field, maxLength: 2 }, item));
+  assert.equal(bindingProblem({ ...field, maxLength: 2, lengthUnit: "CODE_POINT" }, item), null);
+  assert.ok(bindingProblem({ ...field, maxLength: 6, lengthUnit: "UTF8_BYTE" }, item));
+  assert.equal(bindingProblem({ ...field, maxLength: 7, lengthUnit: "UTF8_BYTE" }, item), null);
+  assert.equal(item.text, "😀가");
+});
+test("동일 PDF라도 용도가 다르거나 형식·크기가 맞지 않으면 승인 준비를 막는다", () => {
+  assert.ok(bindingProblem({ ...fileField, filePurpose: "GRADUATION" }, file));
+  assert.ok(bindingProblem({ ...fileField, filePurpose: null }, file));
+  assert.ok(bindingProblem({ ...fileField, accept: ["image/*"] }, file));
+  assert.ok(bindingProblem({ ...fileField, maxBytes: 9 }, file));
+  assert.equal(bindingProblem({ ...fileField, maxBytes: 10 }, file), null);
+});
+test("다른 계정·공고·직무·만료·다른 관찰 범위를 현재 후보로 표시하지 않는다", () => {
+  const selection = { expectedOwnerId: "1", postingId: "p", positionId: "j" };
+  const row = {
+    ownerId: "1",
+    observation: { postingId: "p", positionId: "j" },
+    coverage: "visible_text_and_file_fields",
+    expiresAt: "2026-10-31T15:00:00Z",
+  };
+  const now = Date.parse("2026-10-31T14:00:00Z");
+  assert.equal(canReviewObservation(row, selection, now), true);
+  for (const invalid of [
+    { ...row, ownerId: "2" },
+    { ...row, observation: { ...row.observation, postingId: "other" } },
+    { ...row, observation: { ...row.observation, positionId: "other" } },
+    { ...row, coverage: "public_questions" },
+    { ...row, expiresAt: "2026-10-31T13:00:00Z" },
+  ])
+    assert.equal(canReviewObservation(invalid, selection, now), false);
+});
