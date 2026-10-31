@@ -66,6 +66,8 @@
 
 자료 종류에 `RESUME`(이력서), `CAREER_STATEMENT`(경력기술서)를 추가했다. 둘 다 PDF/JPG/PNG·10 MiB 제한과 기존 암호화·소유자·버전 정책을 따른다. 문서 작성 기능은 포함하지 않으며 사용자가 등록한 파일을 보관한다. 같은 PDF여도 서로 대신 입력하지 않는다. ‘이력서 또는 경력기술서’처럼 둘을 포함한 라벨은 자동 확정하지 않는다. V23은 종류 제약만 넓히며 기존 OTHER 자료를 재분류하지 않는다. 신규 종류를 생성한 뒤에는 이를 모르는 이전 API로 단독 롤백하면 읽기가 실패할 수 있으므로 API와 공통 화면을 함께 배포한다.
 
+V27과 ADR-0106은 첨부용 자기소개서를 `COVER_LETTER`로 추가한다. 위 원본·형식·용량·권한 정책은 동일하며 `attachment_file.file_type`은 호환용 `OTHER`, 실제 용도 판정은 `career_material.category`를 사용한다. 자소서 편집기의 문항별 답변과 별개인 파일 원본이다. 이력서/경력기술서와 서로 대신 첨부하지 않으며 기존 OTHER 행을 자동 변경하지 않는다.
+
 - `ready_for_field_review`: 중앙 자료 검토 조건 통과. 입력 위치 검토가 남아 있다.
 - `needs_review`: 자료 보완 필요.
 - `inputAuthorized=false`, `submissionAuthorized=false`: 항상 false.
