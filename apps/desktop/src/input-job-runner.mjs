@@ -11,7 +11,7 @@ import {
 function require(ok, code) {
   if (!ok) throw new AgentError(code);
 }
-const active = ["observing", "awaiting_approval", "input_queued", "applying"];
+const active = ["observing", "waiting_auth", "awaiting_approval", "input_queued", "applying"];
 
 /** 앱 main에서만 호출한다. 쓰기 시작 기록은 보호 저장소에 먼저 쓰며 재시작해 재입력하지 않는다. */
 export async function runInputJob({
@@ -94,7 +94,15 @@ export async function runInputJob({
       });
     }, 10000);
     notify("observing", "지원 페이지의 입력칸을 확인하고 있어요.");
-    session = await openPage(job, localSignal);
+    session = await openPage(job, localSignal, async (waiting) => {
+      await check();
+      const state = await jobs.event(device, job, waiting ? "auth-required" : "auth-resumed");
+      require(state.id === job.id && state.deviceId === device.deviceId && state.ownerId === device.ownerId &&
+        state.state === (waiting ? "waiting_auth" : "observing"), "PC_INPUT_JOB_STATE_CHANGED");
+      notify(waiting ? "waiting_auth" : "observing", waiting
+        ? "별도로 열린 채용 사이트 창에서 로그인해 주세요. 확인되면 창이 닫히고 자동으로 이어갑니다."
+        : "로그인 뒤 지원 페이지를 확인했어요. 백그라운드에서 양식을 읽고 있습니다.");
+    });
     await check();
     snapshot = await captureInputPage(session.page, {
       allowedOrigin: new URL(job.applicationUrl).origin,

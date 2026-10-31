@@ -1,7 +1,10 @@
 import { chromium, type BrowserContextOptions } from "playwright";
 import { publicUrl } from "../../../services/runner/src/security.ts";
 import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
-import { inputPageRequestAllowed } from "./input-page-policy.mjs";
+import {
+  inputPageRequestAllowed,
+  inputLoginRequestAllowed,
+} from "./input-page-policy.mjs";
 import { inputSessionPolicy, scopedInputState } from "./input-site-session.mjs";
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
@@ -10,6 +13,27 @@ export async function openInputPage(
   executablePath: string,
   signal: AbortSignal,
   storageState?: Exclude<BrowserContextOptions["storageState"], string>,
+) {
+  return openSurface(url, executablePath, signal, storageState, false);
+}
+
+/** 수동 로그인 전용 창. 자동 클릭·입력·자료 접근 기능은 제공하지 않는다. */
+export async function openInputLogin(
+  url: string,
+  executablePath: string,
+  signal: AbortSignal,
+  storageState?: Exclude<BrowserContextOptions["storageState"], string>,
+) {
+  return openSurface(url, executablePath, signal, storageState, true);
+}
+
+async function openSurface(
+  url: string,
+  executablePath: string,
+  signal: AbortSignal,
+  storageState:
+    Exclude<BrowserContextOptions["storageState"], string> | undefined,
+  manualLogin: boolean,
 ) {
   const target = await publicUrl(url);
   signal.throwIfAborted();
@@ -26,7 +50,7 @@ export async function openInputPage(
   };
   try {
     browser = await chromium.launch({
-      headless: true,
+      headless: !manualLogin,
       executablePath,
       chromiumSandbox: true,
       proxy: { server: proxy.url, bypass: "<-loopback>" },
@@ -48,7 +72,10 @@ export async function openInputPage(
         : {}),
     });
     await context.route("**/*", (route) =>
-      inputPageRequestAllowed(route.request(), target.origin)
+      (manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(
+        route.request(),
+        target.origin,
+      )
         ? route.continue()
         : route.abort(),
     );

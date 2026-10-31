@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AgentError } from "./agent-client.mjs";
+import { inputAuthenticationRequired } from "./input-authentication.mjs";
 import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./native-radio.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -123,6 +124,7 @@ export async function captureInputPage(page, context) {
   require(new URL(context.allowedOrigin).protocol === "https:" &&
     new URL(page.url()).origin ===
       context.allowedOrigin, "PC_INPUT_ORIGIN_CHANGED");
+  require(!await inputAuthenticationRequired(page, context.allowedOrigin), "PC_LOGIN_REQUIRED");
   const targets = new Map(),
     fields = [],
     descriptors = [],

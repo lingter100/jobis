@@ -339,9 +339,9 @@ test("실제 입력칸에서 공백·emoji 원문과 사진 바이트를 검증�
     },
   );
 });
-test("현재 값과 비밀번호는 중앙 관찰에 포함하지 않는다", async () => {
+test("지원 양식의 현재 값과 숨겨진 비밀번호는 중앙 관찰에 포함하지 않는다", async () => {
   await fixture(
-    '<label>지원 동기<textarea>개인 원문</textarea></label><label>비밀번호<input type="password" value="secret"></label>',
+    '<label>지원 동기<textarea>개인 원문</textarea></label><label hidden>비밀번호<input type="password" value="secret"></label>',
     async (page, snapshot) => {
       assert.equal(snapshot.input.fields.length, 1);
       assert.doesNotMatch(JSON.stringify(snapshot.input), /개인 원문|secret/);
