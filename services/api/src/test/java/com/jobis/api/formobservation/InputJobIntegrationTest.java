@@ -43,6 +43,33 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     var receipts=((List<Map<String,Object>>)grant.get("bindings")).stream().map(b->Map.of("fieldRef",b.get("fieldRef"),"materialRef",b.get("materialRef"),"sha256",hashes.get(b.get("materialRef")),"inputVerified",true,"persisted",false,"submissionAuthorized",false)).toList();
     return new HashMap<>(Map.of("leaseToken",job.get("leaseToken"),"approvalId",grant.get("id"),"observationId",grant.get("observationId"),"receipts",receipts));
   }
+  @Test void authenticationWaitKeepsLeaseAndDeadlineWithoutReclaimOrEarlyObservation() throws Exception {
+    var job=claimed();String prefix="jobs/"+job.get("id");
+    for(int i=0;i<2;i++)agent(device,prefix+"/auth-required",lease(job)).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("waiting_auth"));
+    agent(device,prefix+"/heartbeat",lease(job)).andExpect(status().isOk()).andExpect(jsonPath("$.expiresAt").value(job.get("expiresAt")));
+    agent(device,"jobs/claim",Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.job").isEmpty());
+    web("",createInput()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_DEVICE_BUSY"));
+    agent(device,prefix+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",observe().get("id"))).andExpect(status().isConflict());
+    for(int i=0;i<2;i++)agent(device,prefix+"/auth-resumed",lease(job)).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("observing"));
+    var grant=ready(job);agent(device,prefix+"/auth-required",lease(job)).andExpect(status().isConflict());
+    start(job,grant);begin(job).andExpect(status().isOk());
+    agent(device,prefix+"/auth-resumed",lease(job)).andExpect(status().isConflict());
+  }
+  @Test void cancelledOrExpiredAuthenticationWaitCannotResume() throws Exception {
+    var job=claimed();String prefix="jobs/"+job.get("id");
+    agent(device,prefix+"/auth-required",lease(job)).andExpect(status().isOk());
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("cancelled"));
+    agent(device,prefix+"/auth-resumed",lease(job)).andExpect(status().isConflict());
+    job=claimed();prefix="jobs/"+job.get("id");agent(device,prefix+"/auth-required",lease(job)).andExpect(status().isOk());
+    jdbc.update("UPDATE automation_input_job SET lease_until=? WHERE id=?",Timestamp.from(Instant.now().minusSeconds(1)),job.get("id"));
+    agent(device,prefix+"/heartbeat",lease(job)).andExpect(jsonPath("$.state").value("expired"));
+    agent(device,prefix+"/auth-resumed",lease(job)).andExpect(status().isConflict());
+  }
+  @Test void authenticationEventsRequireSameDeviceAndLease() throws Exception {
+    var job=claimed();var other=pc.begin("다른 PC","auth-wait");pc.approve(1,(String)other.get("connectionCode"));
+    agent(other,"jobs/"+job.get("id")+"/auth-required",lease(job)).andExpect(status().isForbidden());
+    agent(device,"jobs/"+job.get("id")+"/auth-required",Map.of("leaseToken","f".repeat(64))).andExpect(status().isConflict());
+  }
   @Test void queueObservationApprovalInputAndReceiptKeepSeparateStates() throws Exception {
     var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk()).andExpect(jsonPath("$.job.state").value("applying"));
     var result=receiptInput(job,grant);String route="jobs/"+job.get("id")+"/result";

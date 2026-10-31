@@ -15,7 +15,7 @@ public class InputJobService {
   private final PcQuestionService devices;
   private final InputApprovalService approvals;
   private final ObjectMapper json;
-  private static final Set<String> ACTIVE=Set.of("queued","observing","awaiting_approval","input_queued","applying");
+  private static final Set<String> ACTIVE=Set.of("queued","observing","waiting_auth","awaiting_approval","input_queued","applying");
   private static final Set<String> WRITING=Set.of("input_queued","applying");
   public InputJobService(FormWorkspaceService work,PcQuestionService devices,InputApprovalService approvals,ObjectMapper json) {
     this.work=work;this.devices=devices;this.approvals=approvals;this.json=json;
@@ -81,7 +81,7 @@ public class InputJobService {
       if(!work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE id=?",String.class,input.id().toString()).isEmpty()) {
         var prior=row(owner,input.id().toString());require(prior.requestHash.equals(digest),409,"INPUT_JOB_CONFLICT");return view(expire(prior));
       }
-      for(var id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? AND device_id=? AND state IN ('queued','observing','awaiting_approval','input_queued','applying')",String.class,owner,input.deviceId().toString()))
+      for(var id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? AND device_id=? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying')",String.class,owner,input.deviceId().toString()))
         require(!ACTIVE.contains(expire(row(owner,id)).state),409,"INPUT_DEVICE_BUSY");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND state IN ('running','waiting_auth')",Integer.class,input.deviceId().toString())==0,409,"INPUT_DEVICE_BUSY");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE member_id=? AND created_at>?",Integer.class,owner,Timestamp.from(now().minusSeconds(3600)))<30,429,"INPUT_JOB_RATE_LIMITED");
@@ -92,7 +92,7 @@ public class InputJobService {
   }
   public Map<String,Object> get(long owner,String id) { return work.tx.execute(tx->{lock(owner);return view(expire(row(owner,id)));}); }
   public List<Map<String,Object>> list(long owner) {
-    return work.tx.execute(tx->{lock(owner);return work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? ORDER BY CASE WHEN state IN ('queued','observing','awaiting_approval','input_queued','applying') THEN 0 ELSE 1 END,created_at DESC LIMIT 20",String.class,owner).stream().map(id->view(expire(row(owner,id)))).toList();});
+    return work.tx.execute(tx->{lock(owner);return work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? ORDER BY CASE WHEN state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying') THEN 0 ELSE 1 END,created_at DESC LIMIT 20",String.class,owner).stream().map(id->view(expire(row(owner,id)))).toList();});
   }
   public Map<String,Object> cancel(long owner,String id,String expected) {
     owner(owner,expected);return work.tx.execute(tx->{lock(owner);var row=expire(row(owner,id));
@@ -103,7 +103,7 @@ public class InputJobService {
     long owner=deviceOwner(device,credential);
     return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
       var result=new LinkedHashMap<String,Object>();result.put("job",null);
-      for(String id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE device_id=? AND member_id=? AND state IN ('queued','observing','awaiting_approval','input_queued','applying') ORDER BY created_at",String.class,device,owner)) {
+      for(String id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE device_id=? AND member_id=? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying') ORDER BY created_at",String.class,device,owner)) {
         var row=expire(row(owner,id));if(!ACTIVE.contains(row.state))continue;
         if(!row.state.equals("queued"))return result;
         byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);String token=HexFormat.of().formatHex(bytes);
@@ -120,6 +120,16 @@ public class InputJobService {
     long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
       if(ACTIVE.contains(row.state))work.jdbc.update("UPDATE automation_input_job SET lease_until=?,updated_at=? WHERE id=?",Timestamp.from(now().plusSeconds(60)),Timestamp.from(now()),id);
       return view(row);});
+  }
+  public Map<String,Object> authentication(String device,String credential,String id,Lease input,boolean waiting) {
+    long owner=deviceOwner(device,credential);
+    return work.tx.execute(tx->{
+      var row=leased(owner,device,credential,id,input.leaseToken());
+      require(row.observation==null && Set.of("observing","waiting_auth").contains(row.state),409,"INPUT_JOB_STATE_CHANGED");
+      // 같은 이벤트의 응답 재전송만 허용하며 기존 관찰/입력 회차로 되감지 않는다.
+      state(row,waiting?"waiting_auth":"observing",null);
+      return view(row(owner,id));
+    });
   }
   public Map<String,Object> observed(String device,String credential,String id,Observed input) {
     long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
