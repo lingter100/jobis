@@ -42,6 +42,7 @@ export function InputFieldReview({
   const [grants, setGrants] = useState<InputApproval[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [aiBindings, setAiBindings] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [allowNext, setAllowNext] = useState(false);
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
@@ -91,6 +92,7 @@ export function InputFieldReview({
             setBindings(
               suggestBindings(next.observation.fields, currentMaterials.current.materials),
             );
+            setAiBindings({});
             setRequest(null);
             setApproved(null);
             setConfirmed(false);
@@ -158,6 +160,7 @@ export function InputFieldReview({
         );
       }
       if (!signal.aborted && reviewedObservation.current === observation.id) {
+        setAiBindings((old) => ({ ...old, ...proposed }));
         setBindings((old) => {
           const next = { ...old };
           for (const [field, material] of Object.entries(proposed))
@@ -332,6 +335,7 @@ export function InputFieldReview({
             setSelectedId(event.target.value);
             reviewedObservation.current = event.target.value;
             setBindings(row ? suggestBindings(row.observation.fields, materials) : {});
+            setAiBindings({});
             setConfirmed(false);
             setAllowNext(false);
             setNotice("");
@@ -377,6 +381,11 @@ export function InputFieldReview({
                     {index + 1}. {field.label}{" "}
                     {field.required && <span className="text-xs text-red-700">필수</span>}
                   </p>
+                  {material && aiBindings[field.ref] === material.materialRef && (
+                    <p className="mt-1 text-xs text-primary">
+                      AI가 제안한 자료입니다. 원문을 확인해 주세요.
+                    </p>
+                  )}
                   {field.maxLength !== null && (
                     <p className="mt-1 text-xs text-[#666]">
                       분량 제한: {field.maxLength}{" "}
@@ -400,6 +409,11 @@ export function InputFieldReview({
                     className={`${control} mt-2`}
                     onChange={(event) => {
                       setBindings((old) => ({ ...old, [field.ref]: event.target.value }));
+                      setAiBindings((old) => {
+                        const next = { ...old };
+                        delete next[field.ref];
+                        return next;
+                      });
                       setConfirmed(false);
                     }}
                   >

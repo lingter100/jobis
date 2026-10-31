@@ -480,6 +480,9 @@ try {
       assert.equal(value.inputAuthorized, false);
       assert.equal(value.submissionAuthorized, false);
       await page.getByRole("status").filter({ hasText: "AI가 제안했습니다" }).waitFor();
+      await page
+        .getByText("AI가 제안한 자료입니다. 원문을 확인해 주세요.", { exact: true })
+        .waitFor();
       assert.equal(
         await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).isDisabled(),
         true,
