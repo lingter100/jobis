@@ -16,7 +16,7 @@ export class InputJobClient {
     if (
       !uuid.test(job.id) ||
       !/^[a-f0-9]{64}$/.test(job.leaseToken) ||
-      !["heartbeat", "observed", "begin", "result", "failed"].includes(
+      !["heartbeat", "observed", "begin", "reobserve", "result", "failed"].includes(
         operation,
       )
     )

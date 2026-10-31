@@ -482,9 +482,41 @@ export async function applyApprovedField({
     };
   } catch (error) {
     if (started) snapshot.blocked = true;
+    error.reobserve = !started && ["PC_INPUT_PAGE_CHANGED", "PC_INPUT_FIELD_CHANGED", "PC_INPUT_ELEMENT_CHANGED"].includes(error.message) && page.url() === snapshot.input.pageUrl;
     throw error;
   } finally {
     bytes?.fill(0);
     snapshot.busy = false;
   }
+}
+
+/** 뒤의 입력 이벤트가 앞서 확인한 값을 바꾸지 않았는지 결과 전달 전에 다시 읽는다. */
+export async function verifyAppliedFields(page, snapshot, receipts) {
+  for (const receipt of receipts) {
+    const target = snapshot.targets.get(receipt.fieldRef);
+    require(target && page.url() === snapshot.input.pageUrl && target.frame.url() === target.url &&
+      await target.handle.evaluate((e) => e.isConnected) && await target.handle.isVisible(), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    require(JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    if (target.radio) await radioUnchanged(target);
+    require((await targetState(target)).hash === target.state.hash, "PC_INPUT_PREVIOUS_VALUE_CHANGED");
+    if (target.field.kind === "FILE") {
+      const digest = await target.handle.evaluate(async (e) => e.files.length === 1 ?
+        [...new Uint8Array(await crypto.subtle.digest("SHA-256", await e.files[0].arrayBuffer()))].map(b=>b.toString(16).padStart(2,"0")).join("") : null);
+      require(digest === receipt.sha256, "PC_UPLOAD_CONTENT_MISMATCH");
+    }
+  }
+}
+
+/** 같은 살아 있는 요소에서 재확인한 완료 칸만 새 승인 목록에서 제외한다. */
+export async function remainingInputFields(page, next, completed) {
+  for (const round of completed) await verifyAppliedFields(page, round.snapshot, round.receipts);
+  const fields = [];
+  for (const field of next.input.fields) {
+    const target = next.targets.get(field.ref);
+    const previous = completed.flatMap(round=>round.receipts.map(r=>round.snapshot.targets.get(r.fieldRef)))
+      .filter(t=>t.frame === target.frame).map(t=>t.handle);
+    if (!await target.handle.evaluate((e, prior)=>prior.some(p=>e===p), previous)) fields.push(field);
+  }
+  require(fields.length > 0, "PC_INPUT_NO_REMAINING_FIELDS");
+  next.input.fields = fields;
 }

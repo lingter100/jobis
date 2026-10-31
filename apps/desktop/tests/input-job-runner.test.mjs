@@ -30,14 +30,16 @@ async function fixture(options = {}) {
   await context.route("**/*", (r) =>
     r.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: '<meta charset="utf-8"><label>질문<textarea></textarea></label><label>증명사진<input type="file" accept="image/png"></label><button>최종 제출</button>',
+      body:
+        options.html ||
+        '<meta charset="utf-8"><label>질문<textarea></textarea></label><label>증명사진<input type="file" accept="image/png"></label><button>최종 제출</button>',
     }),
   );
   const page = await context.newPage();
   await page.goto(origin + "/apply");
   // DOM input 이벤트는 한 번의 fill에서도 여러 번 발생한다. 실제 Playwright 명령을 계수한다.
   let entered = 0;
-  const handle = await page.locator("textarea").elementHandle();
+  const handle = await page.locator("textarea").first().elementHandle();
   const prototype = Object.getPrototypeOf(handle),
     originalFill = prototype.fill;
   prototype.fill = async function (...args) {
@@ -66,6 +68,7 @@ async function fixture(options = {}) {
     grant,
     finishCalls = 0,
     beginCalls = 0,
+    reobserveCalls = 0,
     closed = 0;
   const text = "  저장된 답변\n줄바꿈 😀  ",
     file = {
@@ -140,10 +143,24 @@ async function fixture(options = {}) {
       if (operation === "heartbeat" && job.state === "awaiting_approval")
         job = { ...job, state: "input_queued", approvalId: grant.id };
       if (operation === "begin") {
+        assert.equal(input.observationId, observation.id);
+        assert.equal(input.approvalId, grant.id);
         beginCalls++;
         job = { ...job, state: "applying" };
         if (options.loseBegin) throw new Error("PC_NETWORK_UNAVAILABLE");
         return { job, approval: grant, observation };
+      }
+      if (operation === "reobserve") {
+        reobserveCalls++;
+        assert.equal(input.receipts.length, 1);
+        job = {
+          ...job,
+          state: "awaiting_approval",
+          observationId: input.observationId,
+          approvalId: null,
+        };
+        if (options.loseReobserve && reobserveCalls === 1)
+          throw new Error("PC_NETWORK_UNAVAILABLE");
       }
       if (operation === "result") {
         finishCalls++;
@@ -183,6 +200,7 @@ async function fixture(options = {}) {
       closed,
       state: job.state,
     }),
+    reobservations: () => reobserveCalls,
     close: async () => {
       prototype.fill = originalFill;
       await context.close();
@@ -228,6 +246,55 @@ test("결과 응답만 잃으면 영수증을 재전송하고 실제 입력은 �
   } finally {
     await f.close();
   }
+});
+test("조건부 문항은 같은 창의 기존 입력을 보존하고 새 관찰과 승인으로 이어간다", async () => {
+  for (const loseReobserve of [false, true]) {
+    const f = await fixture({
+      loseReobserve,
+      html: '<meta charset="utf-8"><label>질문<textarea oninput="document.querySelector(\'#extra\').hidden=false"></textarea></label><label>증명사진<input type="file" accept="image/png"></label><label hidden id="extra">추가 문항<textarea></textarea></label><button>최종 제출</button>',
+    });
+    try {
+      const result = await runInputJob(f.params);
+      assert.equal(result.rounds.length, 2);
+      assert.equal(result.rounds[0].receipts.length, 1);
+      assert.equal(result.rounds[1].receipts.length, 2);
+      assert.equal(f.read().entered, 2);
+      assert.equal(f.read().beginCalls, 2);
+      assert.equal(f.read().closed, 1);
+      assert.equal(f.reobservations(), loseReobserve ? 2 : 1);
+      assert.deepEqual(
+        await f.page
+          .locator("textarea")
+          .evaluateAll((elements) => elements.map((e) => e.value)),
+        [f.values.answer.text, f.values.answer.text],
+      );
+      assert.equal(f.memory.size, 0);
+    } finally {
+      await f.close();
+    }
+  }
+});
+test("뒤의 입력 이벤트가 앞서 넣은 답변을 바꾸면 성공 영수증을 보내지 않는다", async () => {
+  const f = await fixture({
+    html: '<meta charset="utf-8"><label>질문<textarea></textarea></label><label>증명사진<input type="file" accept="image/png" onchange="document.querySelector(\'textarea\').value=\'changed\'"></label>',
+  });
+  try {
+    await assert.rejects(
+      runInputJob(f.params),
+      /PC_INPUT_PREVIOUS_VALUE_CHANGED/,
+    );
+    assert.equal(f.read().finishCalls, 0);
+    assert.equal(f.read().state, "needs_review");
+  } finally {
+    await f.close();
+  }
+});
+test("파일 이름·크기가 같아도 뒤의 동작이 바이트를 바꾸면 결과를 거절한다", async () => {
+  const f=await fixture({html:`<meta charset="utf-8"><label>증명사진<input type="file" accept="image/png"></label><label>질문<textarea oninput="const input=document.querySelector('input');const data=new DataTransfer();data.items.add(new File([new Uint8Array(${png.length}).fill(7)],'photo.png',{type:'image/png'}));input.files=data.files;"></textarea></label>`});
+  try {
+    await assert.rejects(runInputJob(f.params),/PC_UPLOAD_CONTENT_MISMATCH/);
+    assert.equal(f.read().finishCalls,0);assert.equal(f.read().state,"needs_review");
+  } finally {await f.close();}
 });
 test("시작 응답을 잃으면 입력을 시도하지 않고 중단 기록 보존", async () => {
   const f = await fixture({ loseBegin: true });

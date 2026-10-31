@@ -4,6 +4,8 @@ import { AgentError } from "./agent-client.mjs";
 import {
   captureInputPage,
   applyApprovedField,
+  verifyAppliedFields,
+  remainingInputFields,
 } from "./approved-input-page.mjs";
 
 function require(ok, code) {
@@ -32,6 +34,8 @@ export async function runInputJob({
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
   const localSignal = controller.signal;
+  const snapshots = new Set(),
+    completed = [];
   let session,
     snapshot,
     heartbeat,
@@ -99,106 +103,190 @@ export async function runInputJob({
       positionId: job.positionId,
       siteSessionId: randomUUID(),
     });
-    const observation = await materials.observe(device, snapshot.input);
+    snapshots.add(snapshot);
+    let observation = await materials.observe(device, snapshot.input);
     require(observation.id === snapshot.input.id &&
       observation.deviceId ===
         device.deviceId, "PC_INPUT_OBSERVATION_MISMATCH");
     await jobs.event(device, job, "observed", {
       observationId: observation.id,
     });
-    phase = "awaiting_approval";
-    notify(
-      phase,
-      "현재 페이지를 확인했어요. Jobis에서 문항과 자료 연결을 승인해 주세요.",
-    );
-    let state;
-    do {
-      await wait(pollMs, undefined, { signal: localSignal });
-      state = await ping();
-    } while (state.state === "awaiting_approval");
-    require(state.state === "input_queued", "PC_INPUT_JOB_STATE_CHANGED");
-    // 이 기록과 begin 사이에 종료되더라도 자동 재시작하지 않는다.
-    phase = "starting_input";
-    await store.write(journalKey, {
-      ownerId: device.ownerId,
-      jobId: job.id,
-      phase,
-      at: Date.now(),
-    });
-    await check();
-    const started = await jobs.event(device, job, "begin");
-    require(started.job?.id === job.id &&
-      started.job?.state === "applying" &&
-      started.approval?.id === state.approvalId &&
-      started.approval?.deviceId === device.deviceId &&
-      started.observation?.id === observation.id &&
-      started.observation?.observationHash === observation.observationHash &&
-      started.approval?.approval?.observationId ===
-        observation.id, "PC_INPUT_APPROVAL_MISMATCH");
-    phase = "applying";
-    notify(phase, "승인한 원문과 파일을 현재 입력칸에 넣고 확인하고 있어요.");
-    const receipts = [],
-      bindings = started.approval.approval.bindings;
-    require(Array.isArray(bindings) &&
-      bindings.length > 0 &&
-      bindings.length <= 80 &&
-      new Set(bindings.map((b) => b.fieldRef)).size ===
-        bindings.length, "PC_INPUT_BINDINGS_INVALID");
-    for (const binding of bindings) {
-      const target = snapshot.targets.get(binding.fieldRef);
-      require(target, "PC_INPUT_FIELD_UNKNOWN");
+    let receipts;
+    for (let round = 1; ; round++) {
+      require(round <= 10, "PC_INPUT_ROUND_LIMIT");
+      phase = "awaiting_approval";
+      notify(
+        phase,
+        "현재 페이지를 확인했어요. Jobis에서 문항과 자료 연결을 승인해 주세요.",
+      );
+      let state;
+      do {
+        await wait(pollMs, undefined, { signal: localSignal });
+        state = await ping();
+      } while (state.state === "awaiting_approval");
+      require(state.state === "input_queued", "PC_INPUT_JOB_STATE_CHANGED");
+      // 이 기록과 begin 사이에 종료되더라도 자동 재시작하지 않는다.
+      phase = "starting_input";
       await store.write(journalKey, {
         ownerId: device.ownerId,
         jobId: job.id,
         phase,
-        fieldRef: binding.fieldRef,
+        at: Date.now(),
+      });
+      await check();
+      const started = await jobs.event(device, job, "begin", {
+        observationId: observation.id,
+        approvalId: state.approvalId,
+      });
+      require(started.job?.id === job.id &&
+        started.job?.state === "applying" &&
+        started.approval?.id === state.approvalId &&
+        started.approval?.deviceId === device.deviceId &&
+        started.observation?.id === observation.id &&
+        started.observation?.observationHash === observation.observationHash &&
+        started.approval?.approval?.observationId ===
+          observation.id, "PC_INPUT_APPROVAL_MISMATCH");
+      phase = "applying";
+      notify(phase, "승인한 원문과 파일을 현재 입력칸에 넣고 확인하고 있어요.");
+      receipts = [];
+      const bindings = started.approval.approval.bindings;
+      let nextSnapshot;
+      require(Array.isArray(bindings) &&
+        bindings.length > 0 &&
+        bindings.length <= 80 &&
+        new Set(bindings.map((b) => b.fieldRef)).size ===
+          bindings.length, "PC_INPUT_BINDINGS_INVALID");
+      for (const binding of bindings) {
+        const target = snapshot.targets.get(binding.fieldRef);
+        require(target, "PC_INPUT_FIELD_UNKNOWN");
+        await store.write(journalKey, {
+          ownerId: device.ownerId,
+          jobId: job.id,
+          phase,
+          fieldRef: binding.fieldRef,
+          receipts,
+          at: Date.now(),
+        });
+        try {
+          receipts.push(
+            await applyApprovedField({
+              page: session.page,
+              snapshot,
+              client: materials,
+              device,
+              approvalId: started.approval.id,
+              observationHash: observation.observationHash,
+              action: {
+                action:
+                  target.field.kind === "FILE"
+                    ? "upload"
+                    : target.field.kind === "SELECT"
+                      ? "select"
+                      : target.field.kind === "RADIO"
+                        ? "check"
+                        : "fill",
+                fieldRef: binding.fieldRef,
+                materialRef: binding.materialRef,
+              },
+              signal: localSignal,
+              assertOwner: async () => {
+                await check();
+                require((await ping()).state ===
+                  "applying", "PC_INPUT_JOB_STOPPED");
+              },
+            }),
+          );
+        } catch (error) {
+          if (!error.reobserve) throw error;
+          nextSnapshot = await captureInputPage(session.page, snapshot.context);
+          snapshots.add(nextSnapshot);
+          break;
+        }
+        const refreshed = await captureInputPage(
+          session.page,
+          snapshot.context,
+        );
+        if (refreshed.input.pageRevision !== snapshot.input.pageRevision) {
+          nextSnapshot = refreshed;
+          snapshots.add(refreshed);
+          break;
+        }
+        await refreshed.close();
+      }
+      completed.push({ snapshot, receipts });
+      for (const previous of completed)
+        await verifyAppliedFields(
+          session.page,
+          previous.snapshot,
+          previous.receipts,
+        );
+      if (nextSnapshot) {
+        require(round < 10, "PC_INPUT_ROUND_LIMIT");
+        await remainingInputFields(session.page, nextSnapshot, completed);
+        const nextObservation = await materials.observe(
+          device,
+          nextSnapshot.input,
+        );
+        require(nextObservation.id === nextSnapshot.input.id &&
+          nextObservation.deviceId ===
+            device.deviceId, "PC_INPUT_OBSERVATION_MISMATCH");
+        phase = "reobserving";
+        await store.write(journalKey, {
+          ownerId: device.ownerId,
+          jobId: job.id,
+          phase,
+          observationId: nextObservation.id,
+          approvalId: started.approval.id,
+          receipts,
+          at: Date.now(),
+        });
+        for (let attempt = 0; ; attempt++) {
+          await check();
+          try {
+            const changed = await jobs.event(device, job, "reobserve", {
+              observationId: nextObservation.id,
+              approvalId: started.approval.id,
+              receipts,
+            });
+            require(changed.observationId === nextObservation.id &&
+              ["awaiting_approval", "input_queued"].includes(
+                changed.state,
+              ), "PC_INPUT_REOBSERVATION_UNCONFIRMED");
+            break;
+          } catch (error) {
+            if (attempt >= 2 || (error.status >= 400 && error.status < 500))
+              throw error;
+            await wait(1000, undefined, { signal: localSignal });
+          }
+        }
+        snapshot = nextSnapshot;
+        observation = nextObservation;
+        continue;
+      }
+      phase = "receipt_pending";
+      await store.write(journalKey, {
+        ownerId: device.ownerId,
+        jobId: job.id,
+        phase,
         receipts,
         at: Date.now(),
       });
-      receipts.push(
-        await applyApprovedField({
-          page: session.page,
-          snapshot,
-          client: materials,
-          device,
-          approvalId: started.approval.id,
-          observationHash: observation.observationHash,
-          action: {
-            action: target.field.kind === "FILE" ? "upload" : target.field.kind === "SELECT" ? "select" : target.field.kind === "RADIO" ? "check" : "fill",
-            fieldRef: binding.fieldRef,
-            materialRef: binding.materialRef,
-          },
-          signal: localSignal,
-          assertOwner: async () => {
-            await check();
-            require((await ping()).state ===
-              "applying", "PC_INPUT_JOB_STOPPED");
-          },
-        }),
-      );
-    }
-    phase = "receipt_pending";
-    await store.write(journalKey, {
-      ownerId: device.ownerId,
-      jobId: job.id,
-      phase,
-      receipts,
-      at: Date.now(),
-    });
-    // 재전송은 결과 영수증만 한다. 입력 동작으로 돌아가지 않는다.
-    for (let attempt = 0; ; attempt++) {
-      await check();
-      try {
-        const result = await jobs.event(device, job, "result", { receipts });
-        require(result.state ===
-          "input_verified", "PC_INPUT_RECEIPT_UNCONFIRMED");
-        receiptSent = true;
-        break;
-      } catch (error) {
-        if (attempt >= 2 || (error.status >= 400 && error.status < 500))
-          throw error;
-        await wait(1000, undefined, { signal: localSignal });
+      // 재전송은 결과 영수증만 한다. 입력 동작으로 돌아가지 않는다.
+      for (let attempt = 0; ; attempt++) {
+        await check();
+        try {
+          const result = await jobs.event(device, job, "result", { receipts, observationId: observation.id, approvalId: started.approval.id });
+          require(result.state ===
+            "input_verified", "PC_INPUT_RECEIPT_UNCONFIRMED");
+          receiptSent = true;
+          break;
+        } catch (error) {
+          if (attempt >= 2 || (error.status >= 400 && error.status < 500))
+            throw error;
+          await wait(1000, undefined, { signal: localSignal });
+        }
       }
+      break;
     }
     finished = true;
     await store.remove(journalKey);
@@ -209,6 +297,10 @@ export async function runInputJob({
     return {
       state: "input_verified",
       receipts,
+      rounds: completed.map((round) => ({
+        observationId: round.snapshot.input.id,
+        receipts: round.receipts,
+      })),
       persisted: false,
       submissionAuthorized: false,
     };
@@ -234,7 +326,7 @@ export async function runInputJob({
     controller.abort();
     signal?.removeEventListener("abort", abort);
     await pending.catch(() => {});
-    await snapshot?.close().catch(() => {});
+    for (const saved of snapshots) await saved.close().catch(() => {});
     await session?.close().catch(() => {});
     // 중단 기록은 원문 없이 보호 저장한다. 입력 성공/실패를 임의로 단정하지 않는다.
     if (!finished && journalCreated && phase === "observing")
