@@ -323,10 +323,12 @@ public class MaterialService {
             if (status != STATUS_COMMITTED) storage.remove(key);
           }
         });
-    String type =
-        category == MaterialInput.Category.PORTFOLIO
-            ? "PORTFOLIO"
-            : category == MaterialInput.Category.PHOTO ? "OTHER" : "PROOF";
+    String type = switch (category) {
+      case RESUME -> "RESUME";
+      case PORTFOLIO -> "PORTFOLIO";
+      case PHOTO, CAREER_STATEMENT -> "OTHER";
+      default -> "PROOF";
+    };
     var now = Timestamp.from(clock.instant());
     jdbc.update(
         """

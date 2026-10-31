@@ -22,6 +22,8 @@ public record MaterialInput(
     PHOTO,
     AWARD,
     PORTFOLIO,
+    RESUME,
+    CAREER_STATEMENT,
     TRANSCRIPT,
     GRADUATION,
     MILITARY,

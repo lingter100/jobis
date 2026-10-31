@@ -107,6 +107,22 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
     }
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_approval",Integer.class)).isZero();
   }
+  @Test void resumeAndCareerStatementCannotSubstituteForEachOther() throws Exception {
+    for(String purpose:List.of("RESUME","CAREER_STATEMENT")) {
+      jdbc.update("UPDATE career_material SET category=? WHERE id=?",purpose,material);
+      var field=new HashMap<>(fileField());field.put("filePurpose",purpose);
+      var observation=observationInput();observation.put("fields",List.of(textField(),field));
+      var obs=body(agent(device,"observations",observation).andExpect(status().isOk()));
+      var grant=grantInput(obs);approve(grant,1).andExpect(status().isOk());
+      agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"proof_1"))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.material.purpose").value(purpose));
+      field.put("filePurpose",purpose.equals("RESUME")?"CAREER_STATEMENT":"RESUME");
+      observation.put("id",UUID.randomUUID().toString());
+      var mismatch=body(agent(device,"observations",observation).andExpect(status().isOk()));
+      approve(grantInput(mismatch),1).andExpect(status().isUnprocessableContent())
+          .andExpect(jsonPath("$.code").value("FILE_PURPOSE_MISMATCH"));
+    }
+  }
   @Test void lengthUnitsCountOriginalWithoutTrimmingOrShortening() throws Exception {
     String text="  한글\r\n원문 😀  ";
     for(var unit:List.of("UTF16","CODE_POINT","UTF8_BYTE")) {

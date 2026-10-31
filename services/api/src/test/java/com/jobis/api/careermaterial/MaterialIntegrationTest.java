@@ -183,6 +183,11 @@ class MaterialIntegrationTest {
       var uploaded = category.equals("PHOTO") ? image("사진.jpg") : pdf(false);
       var row = create(UUID.randomUUID().toString(), category, uploaded);
       assertThat(row.get("category").asText()).isEqualTo(category);
+      if (value == MaterialInput.Category.RESUME || value == MaterialInput.Category.CAREER_STATEMENT) {
+        assertThat(jdbc.queryForObject("SELECT file_type FROM attachment_file WHERE id=?",
+            String.class, row.get("currentFile").get("id").asText()))
+            .isEqualTo(value == MaterialInput.Category.RESUME ? "RESUME" : "OTHER");
+      }
       assertThat(row.get("description").asText()).contains("\n");
       String key =
           jdbc.queryForObject(
