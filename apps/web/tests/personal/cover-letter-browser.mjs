@@ -45,6 +45,8 @@ if (process.env.JOBIS_TEST_CSRF_DIAGNOSTICS === "1") {
 const checks = [];
 const conditional = process.env.JOBIS_TEST_CONDITIONAL === "1";
 const nextStep = process.env.JOBIS_TEST_NEXT_STEP === "1";
+const modelSuggestion = process.env.JOBIS_TEST_MODEL_SUGGESTION === "1";
+const modelRequests = [];
 assert.ok(!(conditional && nextStep), "조건부·단계 이동은 독립 시험으로 실행합니다.");
 const authWait = process.env.JOBIS_TEST_AUTH_WAIT === "1";
 const password = "Test-" + randomUUID() + "!";
@@ -256,8 +258,30 @@ try {
         },
       ],
     };
-    catalogServer = createServer((request, response) => {
+    catalogServer = createServer(async (request, response) => {
       response.setHeader("Content-Type", "application/json");
+      if (request.url === "/internal/material-match/suggest" && modelSuggestion) {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const data = JSON.parse(Buffer.concat(chunks).toString());
+        modelRequests.push(data);
+        // 모델 정확도가 아니라 실제 웹→중앙→내부 경로의 계약을 검증하는 응답이다.
+        response.end(
+          JSON.stringify({
+            contract_version: "material-match.v1",
+            model_ref: "synthetic-http-contract-only",
+            suggestions: data.items.map((item) => ({
+              field_ref: item.field_ref,
+              material_ref:
+                item.field.kind === "textarea"
+                  ? (item.candidates.find((c) => c.question === "기존 답변 원문을 보존합니까?")
+                      ?.material_ref ?? null)
+                  : null,
+            })),
+          }),
+        );
+        return;
+      }
       response.end(
         JSON.stringify(
           request.url === "/api/v1/job-postings/synthetic-135"
@@ -441,6 +465,31 @@ try {
     await page
       .getByRole("combobox", { name: "확인한 지원 페이지", exact: true })
       .selectOption(observed.id);
+    if (modelSuggestion) {
+      // 일치 문구 규칙의 기본 선택을 해제한 뒤 모델 제안과 별도 승인 경계를 확인한다.
+      await page.getByRole("combobox", { name: "연결할 자료 1", exact: true }).selectOption("");
+      const suggested = page.waitForResponse(
+        (r) => r.url() === api + "/api/v1/automation-input/suggestions",
+      );
+      await page
+        .getByRole("button", { name: "미연결 문항에 AI 자료 제안 받기", exact: true })
+        .click();
+      const result = await suggested;
+      assert.equal(result.status(), 200, await result.text());
+      const value = await result.json();
+      assert.equal(value.inputAuthorized, false);
+      assert.equal(value.submissionAuthorized, false);
+      await page.getByRole("status").filter({ hasText: "AI가 제안했습니다" }).waitFor();
+      assert.equal(
+        await page.getByRole("button", { name: "이 자료 연결 승인", exact: true }).isDisabled(),
+        true,
+      );
+      assert.ok(modelRequests.length > 0);
+      assert.equal(JSON.stringify(modelRequests).includes(answer), false);
+      assert.equal(JSON.stringify(modelRequests).includes("materialId"), false);
+      assert.equal(modelRequests[0].items[0].field.kind, "textarea");
+      checks.push("actual_model_suggestion_http_with_stub_and_separate_approval");
+    }
     assert.equal(
       await page.getByRole("combobox", { name: "연결할 자료 1", exact: true }).inputValue(),
       `answer:${latest.id}:${latest.items[0].id}`,
@@ -675,7 +724,7 @@ console.log(
   JSON.stringify({
     success: true,
     checks,
-    database: process.env.JOBIS_TEST_DATABASE || "isolated H2",
+    database: process.env.JOBIS_TEST_DATABASE || "configured local API; inspect startup log",
     recruitmentSitesUsed: false,
   }),
 );

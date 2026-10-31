@@ -8,10 +8,12 @@ import {
   bindingProblem,
   canReviewObservation,
   suggestBindings,
+  checkedSuggestions,
   type InputApproval,
   type InputObservation,
   type MaterialSelection,
   type SelectedMaterial,
+  type MaterialSuggestions,
 } from "../input-review";
 
 type ApprovalRequest = {
@@ -123,6 +125,62 @@ export function InputFieldReview({
       grant.approval.selection.positionId === selection.positionId,
   );
   const locked = !!request;
+  async function suggest() {
+    if (busy || locked || !selected || !lifetime.current) return;
+    const missing = fields.filter((field) => !bindings[field.ref]).map((field) => field.ref);
+    if (!missing.length) return;
+    const signal = lifetime.current.signal,
+      observation = selected;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setConfirmed(false);
+    try {
+      const proposed: Record<string, string> = {};
+      for (let i = 0; i < missing.length; i += 8) {
+        const requested = missing.slice(i, i + 8);
+        const result = await personalRequest<MaterialSuggestions>(
+          "/automation-input/suggestions",
+          signal,
+          "POST",
+          {
+            expectedOwnerId: selection.expectedOwnerId,
+            observationId: observation.id,
+            observationHash: observation.observationHash,
+            previewHash,
+            selection,
+            fieldRefs: requested,
+          },
+        );
+        Object.assign(
+          proposed,
+          checkedSuggestions(result, observation, previewHash, requested, materials),
+        );
+      }
+      if (!signal.aborted && reviewedObservation.current === observation.id) {
+        setBindings((old) => {
+          const next = { ...old };
+          for (const [field, material] of Object.entries(proposed))
+            if (!next[field]) next[field] = material;
+          return next;
+        });
+        setNotice(
+          `${Object.keys(proposed).length}개 칸의 자료 연결을 AI가 제안했습니다. 문항과 원문을 확인한 뒤 승인해 주세요. 나머지 칸은 직접 확인이 필요합니다.`,
+        );
+      }
+    } catch (reason) {
+      if (!signal.aborted)
+        setError(
+          reason instanceof PersonalApiError && [429, 502, 503].includes(reason.status)
+            ? "지금 AI 제안을 받을 수 없습니다. 자료를 직접 연결하거나 잠시 뒤 다시 요청해 주세요."
+            : reason instanceof Error
+              ? reason.message
+              : "자료 연결 제안을 받지 못했습니다.",
+        );
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
   async function approve() {
     if (busy || !lifetime.current) return;
     let input = request;
@@ -301,6 +359,14 @@ export function InputFieldReview({
             문항 이름이 같은 답변과 용도가 같은 유일한 파일만 미리 선택했습니다. 다른 답변은 직접
             확인해 주세요.
           </p>
+          <button
+            type="button"
+            className="mt-3 text-sm underline"
+            disabled={busy || locked || fields.every((field) => !!bindings[field.ref])}
+            onClick={() => void suggest()}
+          >
+            미연결 문항에 AI 자료 제안 받기
+          </button>
           <ol className="mt-3 space-y-3">
             {fields.map((field, index) => {
               const material = materials.find((item) => item.materialRef === bindings[field.ref]);

@@ -13,7 +13,7 @@ vm.runInNewContext(
   ).outputText,
   { exports, TextEncoder },
 );
-const { bindingProblem, suggestBindings, canReviewObservation } = exports;
+const { bindingProblem, suggestBindings, canReviewObservation, checkedSuggestions } = exports;
 const field = {
   ref: "f1",
   kind: "TEXT",
@@ -49,6 +49,49 @@ const file = {
   title: "내 성적",
   file: { name: "transcript.pdf", mimeType: "application/pdf", sizeBytes: 10, sha256: "test" },
 };
+test("모델 자료 제안은 현재 원문·관찰에만 적용하며 입력 승인을 만들지 않는다", () => {
+  const observation = {
+    id: "obs",
+    observationHash: "revision",
+    observation: { fields: [field, fileField] },
+  };
+  const result = {
+    observationId: "obs",
+    observationHash: "revision",
+    previewHash: "materials",
+    inputAuthorized: false,
+    submissionAuthorized: false,
+    suggestions: [
+      { fieldRef: "f1", materialRef: answer.materialRef },
+      { fieldRef: "f2", materialRef: null },
+    ],
+  };
+  const check = (value, materialRows = [answer, file]) =>
+    checkedSuggestions(value, observation, "materials", ["f1", "f2"], materialRows);
+  assert.equal(check(result).f1, answer.materialRef);
+  assert.equal(check(result).f2, undefined);
+  for (const invalid of [
+    { ...result, observationId: "old" },
+    { ...result, observationHash: "old" },
+    { ...result, previewHash: "old" },
+    { ...result, inputAuthorized: true },
+    { ...result, submissionAuthorized: true },
+    { ...result, suggestions: result.suggestions.slice(0, 1) },
+    { ...result, suggestions: [result.suggestions[0], result.suggestions[0]] },
+    { ...result, suggestions: [result.suggestions[0], { fieldRef: "other", materialRef: null }] },
+    {
+      ...result,
+      suggestions: [{ fieldRef: "f1", materialRef: "other-answer" }, result.suggestions[1]],
+    },
+    {
+      ...result,
+      suggestions: [result.suggestions[0], { fieldRef: "f2", materialRef: answer.materialRef }],
+    },
+  ])
+    assert.throws(() => check(invalid));
+  assert.throws(() => check(result, [{ ...answer, text: "x".repeat(21) }, file]));
+  assert.equal(answer.text, " 원문 😀 ");
+});
 test("같은 전공 라벨로 다른 학력 원문을 추측하지 않고 승인 후보와 분량만 검사한다", () => {
   const a = {
     materialRef: "profile:row1:major",

@@ -71,6 +71,49 @@ export type InputApproval = {
   };
 };
 
+export type MaterialSuggestions = {
+  observationId: string;
+  observationHash: string;
+  previewHash: string;
+  modelRef: string;
+  inputAuthorized: false;
+  submissionAuthorized: false;
+  suggestions: { fieldRef: string; materialRef: string | null; reason: string }[];
+};
+
+/** 제안은 알려진 현재 칸/자료에만 적용한다. 확정 권한이나 원문을 모델 응답에서 받지 않는다. */
+export function checkedSuggestions(
+  result: MaterialSuggestions,
+  observation: InputObservation,
+  previewHash: string,
+  requested: string[],
+  materials: SelectedMaterial[],
+) {
+  if (
+    result.observationId !== observation.id ||
+    result.observationHash !== observation.observationHash ||
+    result.previewHash !== previewHash ||
+    result.inputAuthorized !== false ||
+    result.submissionAuthorized !== false ||
+    !Array.isArray(result.suggestions) ||
+    result.suggestions.length !== requested.length ||
+    new Set(result.suggestions.map((row) => row.fieldRef)).size !== requested.length
+  )
+    throw new Error("자료나 양식이 바뀌었습니다. 다시 확인해 주세요.");
+  const bindings: Record<string, string> = {};
+  for (const row of result.suggestions) {
+    const field = observation.observation.fields.find((f) => f.ref === row.fieldRef);
+    if (!field || !requested.includes(row.fieldRef))
+      throw new Error("현재 양식과 다른 제안입니다.");
+    if (row.materialRef === null) continue;
+    const material = materials.find((m) => m.materialRef === row.materialRef);
+    if (!material || bindingProblem(field, material))
+      throw new Error("입력 조건에 맞지 않는 제안입니다.");
+    bindings[row.fieldRef] = row.materialRef;
+  }
+  return bindings;
+}
+
 export function bindingProblem(field: InputField, material: SelectedMaterial) {
   if (field.kind === "SELECT" || field.kind === "RADIO") {
     if (material.kind !== "profile") return "이 선택칸에는 저장된 이력 항목을 연결해 주세요.";
