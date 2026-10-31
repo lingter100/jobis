@@ -26,7 +26,7 @@ function exactKeys(value, keys) {
   require(Object.keys(value).sort().join("|") === [...keys].sort().join("|"));
 }
 
-/** 원문을 받지 않는다. 사이트 어댑터가 서버 문자열·전체 파일 바이트를 해시해야 한다. */
+/** FILE은 재조회 바이트, FILE_REFERENCE는 서버 파일 식별자·이름·크기의 해시다. */
 export function canonicalDraftManifest(value) {
   exactKeys(value, [
     "principalSha256",
@@ -50,7 +50,7 @@ export function canonicalDraftManifest(value) {
     .map((field) => {
       exactKeys(
         field,
-        field.kind === "FILE"
+        ["FILE", "FILE_REFERENCE"].includes(field.kind)
           ? ["key", "kind", "sha256", "size"]
           : ["key", "kind", "sha256"],
       );
@@ -58,8 +58,8 @@ export function canonicalDraftManifest(value) {
         typeof field.key === "string" &&
           /^[a-zA-Z0-9_-]{1,100}$/.test(field.key),
       );
-      require(["TEXT", "FILE"].includes(field.kind) && digest(field.sha256));
-      if (field.kind === "FILE")
+      require(["TEXT", "FILE", "FILE_REFERENCE"].includes(field.kind) && digest(field.sha256));
+      if (["FILE", "FILE_REFERENCE"].includes(field.kind))
         require(
           Number.isSafeInteger(field.size) &&
             field.size >= 0 &&
@@ -69,7 +69,7 @@ export function canonicalDraftManifest(value) {
         key: field.key,
         kind: field.kind,
         sha256: field.sha256,
-        ...(field.kind === "FILE" ? { size: field.size } : {}),
+        ...(["FILE", "FILE_REFERENCE"].includes(field.kind) ? { size: field.size } : {}),
       };
     })
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -182,7 +182,7 @@ export async function runDraftSave({
     }
   };
   const result = (status, reason, attempted) => ({
-    status,
+    status: status === "saved_verified" && approval.after.fields.some(f=>f.kind==="FILE_REFERENCE") ? "saved_reference_verified" : status,
     reason,
     writeAttempted: attempted,
     fieldsVerified:
