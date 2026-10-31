@@ -118,3 +118,4 @@
 | [0101](0101-input-repeat-row.md) | 반복 이력 추가를 관찰과 별도 승인에 연결 | 제안 |
 | [0102](0102-draft-save-readback.md) | 임시저장은 한 번 실행하고 새 조회로 검증 | 제안 |
 | [0103](0103-central-draft-approval.md) | 입력 승인과 사이트 임시저장 승인을 분리 | 제안 |
+| [0104](0104-explicit-hidden-file-surface.md) | 숨긴 첨부칸의 표시 라벨 검증 | 제안 |
