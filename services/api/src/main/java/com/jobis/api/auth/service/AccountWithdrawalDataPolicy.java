@@ -33,6 +33,7 @@ final class AccountWithdrawalDataPolicy {
           deleted("experience", "member_id"),
           deleted("experience_skill", "member_id"),
           deleted("cover_letter", "member_id"),
+          deleted("automation_input_job", "member_id"),
           deleted("automation_input_approval", "member_id"),
           deleted("automation_input_observation", "member_id"),
           deleted("career_material", "member_id"),

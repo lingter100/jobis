@@ -7,7 +7,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-@RestControllerAdvice(assignableTypes={InputApprovalController.class,InputAgentController.class})
+@RestControllerAdvice(assignableTypes={InputApprovalController.class,InputAgentController.class,InputJobController.class,InputJobAgentController.class})
 public class InputApprovalErrors {
   @ExceptionHandler(FormWorkspaceService.Failure.class) ResponseEntity<?> failure(FormWorkspaceService.Failure e) { return error(e.status,e.code); }
   @ExceptionHandler(CoverLetterService.Failure.class) ResponseEntity<?> answer(CoverLetterService.Failure e) { return error(e.status(),e.code()); }

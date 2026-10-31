@@ -1,0 +1,157 @@
+package com.jobis.api.formobservation;
+
+import static com.jobis.api.formobservation.InputJobInput.*;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+/** 한 PC의 살아 있는 관찰 세션에만 입력을 지시한다. 중단된 쓰기는 재임대하지 않는다. */
+@Service
+public class InputJobService {
+  private final FormWorkspaceService work;
+  private final PcQuestionService devices;
+  private final InputApprovalService approvals;
+  private final ObjectMapper json;
+  private static final Set<String> ACTIVE=Set.of("queued","observing","awaiting_approval","input_queued","applying");
+  private static final Set<String> WRITING=Set.of("input_queued","applying");
+  public InputJobService(FormWorkspaceService work,PcQuestionService devices,InputApprovalService approvals,ObjectMapper json) {
+    this.work=work;this.devices=devices;this.approvals=approvals;this.json=json;
+  }
+  private Instant now() { return work.clock.instant(); }
+  private static void require(boolean ok,int status,String code) { if(!ok)throw new FormWorkspaceService.Failure(status,code); }
+  private String canonical(Object value) { return FormWorkspaceService.json(json.convertValue(value,Map.class)); }
+  private static String hash(String value) { return FormObservationValidator.hash(value); }
+  private void lock(long owner) {
+    require(!work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty(),401,"AUTHENTICATION_REQUIRED");
+  }
+  private void owner(long owner,String expected) { require(String.valueOf(owner).equals(expected),409,"ACCOUNT_CHANGED"); }
+  private long deviceOwner(String device,String credential) { return work.tx.execute(tx->devices.activeOwner(device,credential)); }
+  private void device(long owner,String id) {
+    require(!work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? AND state='active' AND expires_at>? FOR UPDATE",id,owner,Timestamp.from(now())).isEmpty(),409,"PC_DEVICE_REVOKED_OR_EXPIRED");
+  }
+  record Row(String id,long owner,String device,String requestHash,String posting,String position,Map<String,Object> target,
+      String targetHash,String state,String observation,String approval,String leaseHash,Instant leaseUntil,
+      String result,String resultHash,String error,Instant expires) {}
+  private Row row(long owner,String id) {
+    var rows=work.jdbc.query("SELECT * FROM automation_input_job WHERE id=? AND member_id=?",(r,n)->new Row(r.getString("id"),r.getLong("member_id"),r.getString("device_id"),
+        r.getString("request_hash"),r.getString("posting_id"),r.getString("position_id"),FormObservationValidator.read(r.getString("target_json")),r.getString("target_hash"),
+        r.getString("state"),r.getString("observation_id"),r.getString("approval_id"),r.getString("lease_hash"),r.getTimestamp("lease_until")==null?null:r.getTimestamp("lease_until").toInstant(),
+        r.getString("result_json"),r.getString("result_hash"),r.getString("error_code"),r.getTimestamp("expires_at").toInstant()),id,owner);
+    require(!rows.isEmpty(),404,"INPUT_JOB_NOT_FOUND");return rows.getFirst();
+  }
+  private void state(Row row,String state,String error) {
+    work.jdbc.update("UPDATE automation_input_job SET state=?,error_code=?,updated_at=? WHERE id=?",state,error,Timestamp.from(now()),row.id);
+  }
+  private void revoke(Row row) {
+    if(row.approval!=null)work.jdbc.update("UPDATE automation_input_approval SET state='revoked',revoked_at=? WHERE id=? AND state='active'",Timestamp.from(now()),row.approval);
+  }
+  private Row expire(Row row) {
+    if(ACTIVE.contains(row.state) && (!now().isBefore(row.expires) || row.leaseUntil!=null&&!now().isBefore(row.leaseUntil))) {
+      revoke(row);state(row,WRITING.contains(row.state)?"needs_review":"expired",WRITING.contains(row.state)?"PC_INPUT_INTERRUPTED":"PC_INPUT_SESSION_EXPIRED");
+      return row(row.owner,row.id);
+    }
+    return row;
+  }
+  private Map<String,Object> view(Row row) {
+    var value=new LinkedHashMap<String,Object>();
+    value.put("id",row.id);value.put("ownerId",String.valueOf(row.owner));value.put("deviceId",row.device);
+    value.put("postingId",row.posting);value.put("positionId",row.position);value.put("applicationUrl",row.target.get("applicationUrl"));
+    value.put("state",row.state);value.put("observationId",row.observation);value.put("approvalId",row.approval);
+    value.put("expiresAt",row.expires.toString());value.put("errorCode",row.error);
+    value.put("result",row.result==null?null:FormObservationValidator.read(row.result));
+    value.put("persisted",false);value.put("submissionAuthorized",false);return value;
+  }
+  public Map<String,Object> create(long owner,Create input) {
+    owner(owner,input.expectedOwnerId());var target=work.gateway.materialTarget(input.postingId(),input.positionId());String digest=hash(canonical(input));
+    return work.tx.execute(tx->{
+      lock(owner);device(owner,input.deviceId().toString());
+      if(!work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE id=?",String.class,input.id().toString()).isEmpty()) {
+        var prior=row(owner,input.id().toString());require(prior.requestHash.equals(digest),409,"INPUT_JOB_CONFLICT");return view(expire(prior));
+      }
+      for(var id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? AND device_id=? AND state IN ('queued','observing','awaiting_approval','input_queued','applying')",String.class,owner,input.deviceId().toString()))
+        require(!ACTIVE.contains(expire(row(owner,id)).state),409,"INPUT_DEVICE_BUSY");
+      require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND state IN ('running','waiting_auth')",Integer.class,input.deviceId().toString())==0,409,"INPUT_DEVICE_BUSY");
+      require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE member_id=? AND created_at>?",Integer.class,owner,Timestamp.from(now().minusSeconds(3600)))<30,429,"INPUT_JOB_RATE_LIMITED");
+      work.jdbc.update("INSERT INTO automation_input_job(id,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,state,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)",
+          input.id().toString(),owner,input.deviceId().toString(),digest,input.postingId(),input.positionId(),FormWorkspaceService.json(target),FormWorkspaceService.hash(target),Timestamp.from(now()),Timestamp.from(now()),Timestamp.from(now().plusSeconds(1200)));
+      return view(row(owner,input.id().toString()));
+    });
+  }
+  public Map<String,Object> get(long owner,String id) { return work.tx.execute(tx->{lock(owner);return view(expire(row(owner,id)));}); }
+  public List<Map<String,Object>> list(long owner) {
+    return work.tx.execute(tx->{lock(owner);return work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? ORDER BY CASE WHEN state IN ('queued','observing','awaiting_approval','input_queued','applying') THEN 0 ELSE 1 END,created_at DESC LIMIT 20",String.class,owner).stream().map(id->view(expire(row(owner,id)))).toList();});
+  }
+  public Map<String,Object> cancel(long owner,String id,String expected) {
+    owner(owner,expected);return work.tx.execute(tx->{lock(owner);var row=expire(row(owner,id));
+      if(ACTIVE.contains(row.state)) { revoke(row);state(row,WRITING.contains(row.state)?"needs_review":"cancelled",WRITING.contains(row.state)?"PC_INPUT_CANCELLED_CHECK_REQUIRED":null); }
+      return view(row(owner,id));});
+  }
+  public Map<String,Object> claim(String device,String credential) {
+    long owner=deviceOwner(device,credential);
+    return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
+      var result=new LinkedHashMap<String,Object>();result.put("job",null);
+      for(String id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE device_id=? AND member_id=? AND state IN ('queued','observing','awaiting_approval','input_queued','applying') ORDER BY created_at",String.class,device,owner)) {
+        var row=expire(row(owner,id));if(!ACTIVE.contains(row.state))continue;
+        if(!row.state.equals("queued"))return result;
+        byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);String token=HexFormat.of().formatHex(bytes);
+        work.jdbc.update("UPDATE automation_input_job SET state='observing',lease_hash=?,lease_until=?,updated_at=? WHERE id=?",hash(token),Timestamp.from(now().plusSeconds(60)),Timestamp.from(now()),id);
+        var claimed=new LinkedHashMap<>(view(row(owner,id)));claimed.put("leaseToken",token);result.put("job",claimed);return result;
+      }
+      return result;});
+  }
+  private Row leased(long owner,String device,String credential,String id,String token) {
+    lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");var row=expire(row(owner,id));
+    require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");require(row.leaseHash!=null&&row.leaseHash.equals(hash(token)),409,"INPUT_JOB_LEASE_INVALID");return row;
+  }
+  public Map<String,Object> heartbeat(String device,String credential,String id,Lease input) {
+    long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      if(ACTIVE.contains(row.state))work.jdbc.update("UPDATE automation_input_job SET lease_until=?,updated_at=? WHERE id=?",Timestamp.from(now().plusSeconds(60)),Timestamp.from(now()),id);
+      return view(row);});
+  }
+  public Map<String,Object> observed(String device,String credential,String id,Observed input) {
+    long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      if(row.observation!=null) { require(row.observation.equals(input.observationId().toString())&&row.state.equals("awaiting_approval"),409,"INPUT_JOB_STATE_CHANGED");return view(row); }
+      require(row.state.equals("observing"),409,"INPUT_JOB_STATE_CHANGED");var observation=approvals.getObservation(owner,input.observationId().toString());
+      var payload=(InputApprovalInput.Observation)observation.get("observation");
+      require(device.equals(observation.get("deviceId"))&&row.posting.equals(payload.postingId())&&row.position.equals(payload.positionId())&&row.targetHash.equals(FormWorkspaceService.hash(observation.get("target"))),422,"INPUT_JOB_OBSERVATION_MISMATCH");
+      require(now().isBefore(Instant.parse((String)observation.get("expiresAt"))),409,"INPUT_OBSERVATION_EXPIRED");
+      work.jdbc.update("UPDATE automation_input_job SET observation_id=?,state='awaiting_approval',updated_at=? WHERE id=?",input.observationId().toString(),Timestamp.from(now()),id);
+      return view(row(owner,id));});
+  }
+  private Map<String,Object> grant(Row row,String approvalId) {
+    var grant=approvals.getApproval(row.owner,approvalId);var input=(InputApprovalInput.Approval)grant.get("approval");
+    require(row.device.equals(grant.get("deviceId"))&&input.observationId().toString().equals(row.observation),422,"INPUT_JOB_APPROVAL_MISMATCH");
+    require("active".equals(grant.get("state")),409,"INPUT_APPROVAL_INACTIVE");return grant;
+  }
+  public Map<String,Object> start(long owner,String id,Start input) {
+    owner(owner,input.expectedOwnerId());return work.tx.execute(tx->{lock(owner);var row=expire(row(owner,id));device(owner,row.device);
+      if(row.approval!=null) { require(row.approval.equals(input.approvalId().toString()),409,"INPUT_JOB_APPROVAL_CHANGED");return view(row); }
+      require(row.state.equals("awaiting_approval"),409,"INPUT_JOB_STATE_CHANGED");grant(row,input.approvalId().toString());
+      require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE approval_id=?",Integer.class,input.approvalId().toString())==0,409,"INPUT_APPROVAL_ALREADY_USED");
+      work.jdbc.update("UPDATE automation_input_job SET approval_id=?,state='input_queued',updated_at=? WHERE id=?",input.approvalId().toString(),Timestamp.from(now()),id);return view(row(owner,id));});
+  }
+  public Map<String,Object> begin(String device,String credential,String id,Lease input) {
+    long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      // 응답을 잃어도 두 번째 begin에는 작업을 주지 않는다. 그대로 입력했는지 알 수 없기 때문이다.
+      require(row.state.equals("input_queued"),409,"INPUT_JOB_ALREADY_STARTED_OR_STOPPED");var grant=grant(row,row.approval);
+      state(row,"applying",null);return Map.of("job",view(row(owner,id)),"approval",grant,"observation",approvals.getObservation(owner,row.observation));});
+  }
+  public Map<String,Object> result(String device,String credential,String id,Result input) {
+    long owner=deviceOwner(device,credential);String body=canonical(Map.of("receipts",input.receipts())),digest=hash(body);
+    return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      if(row.resultHash!=null) { require(row.resultHash.equals(digest),409,"INPUT_JOB_RESULT_CONFLICT");return view(row); }
+      require(row.state.equals("applying"),409,"INPUT_JOB_STATE_CHANGED");var grant=grant(row,row.approval);
+      var bindings=((InputApprovalInput.Approval)grant.get("approval")).bindings();
+      require(input.receipts().size()==bindings.size()&&input.receipts().stream().map(Receipt::fieldRef).distinct().count()==bindings.size()
+          &&bindings.stream().allMatch(b->input.receipts().stream().anyMatch(r->b.fieldRef().equals(r.fieldRef())&&b.materialRef().equals(r.materialRef()))),422,"INPUT_JOB_RECEIPTS_MISMATCH");
+      work.jdbc.update("UPDATE automation_input_job SET state='input_verified',result_json=?,result_hash=?,updated_at=? WHERE id=?",body,digest,Timestamp.from(now()),id);
+      return view(row(owner,id));});
+  }
+  public Map<String,Object> fail(String device,String credential,String id,Failed input) {
+    long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      if(ACTIVE.contains(row.state)) { revoke(row);state(row,"needs_review",input.errorCode()); }return view(row(owner,id));});
+  }
+}

@@ -1,0 +1,93 @@
+package com.jobis.api.formobservation;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
+
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:input-job;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+    "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql"})
+class InputJobIntegrationTest extends InputApprovalIntegrationTest {
+  Map<String,Object> createInput() { return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","deviceId",device.get("deviceId"),"postingId","p","positionId","j")); }
+  ResultActions web(String suffix,Object input) throws Exception { return mvc.perform(post("/api/v1/automation-input/jobs"+suffix).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))); }
+  Map<String,Object> queued() throws Exception { return body(web("",createInput()).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("queued"))); }
+  Map<String,Object> claimed() throws Exception { queued();return (Map<String,Object>)body(agent(device,"jobs/claim",Map.of()).andExpect(status().isOk())).get("job"); }
+  Map<String,Object> lease(Map<String,Object> job) { return Map.of("leaseToken",job.get("leaseToken")); }
+  Map<String,Object> ready(Map<String,Object> job) throws Exception {
+    var obs=observe();agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval"));
+    var grant=grantInput(obs);approve(grant,1).andExpect(status().isOk());return grant;
+  }
+  void start(Map<String,Object> job,Map<String,Object> grant) throws Exception { web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",grant.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("input_queued")); }
+  ResultActions begin(Map<String,Object> job) throws Exception { return agent(device,"jobs/"+job.get("id")+"/begin",lease(job)); }
+  Map<String,Object> receiptInput(Map<String,Object> job,Map<String,Object> grant) {
+    var receipts=((List<Map<String,Object>>)grant.get("bindings")).stream().map(b->Map.of("fieldRef",b.get("fieldRef"),"materialRef",b.get("materialRef"),"sha256","c".repeat(64),"inputVerified",true,"persisted",false,"submissionAuthorized",false)).toList();
+    return new HashMap<>(Map.of("leaseToken",job.get("leaseToken"),"receipts",receipts));
+  }
+  @Test void queueObservationApprovalInputAndReceiptKeepSeparateStates() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk()).andExpect(jsonPath("$.job.state").value("applying"));
+    var result=receiptInput(job,grant);String route="jobs/"+job.get("id")+"/result";
+    agent(device,route,result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("input_verified")).andExpect(jsonPath("$.persisted").value(false));
+    agent(device,route,result).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/automation-input/jobs/"+job.get("id")).with(owner(1))).andExpect(status().isOk()).andExpect(jsonPath("$.result.receipts.length()").value(2)).andExpect(jsonPath("$.leaseToken").doesNotExist());
+    assertThat(jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,job.get("id"))).doesNotContain("한글","credential","leaseToken");
+  }
+  @Test void requestRetryReturnsSameJobWithoutExtendingDeadline() throws Exception {
+    var input=createInput();var first=body(web("",input).andExpect(status().isOk()));var second=body(web("",input).andExpect(status().isOk()));assertThat(second).isEqualTo(first);
+    var other=pc.begin("다른 PC","different");pc.approve(1,(String)other.get("connectionCode"));input.put("deviceId",other.get("deviceId"));web("",input).andExpect(status().isConflict());
+    web("",createInput()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_DEVICE_BUSY"));
+  }
+  @Test void memberDeviceAndCsrfBoundariesApplyToJobs() throws Exception {
+    var input=createInput();mvc.perform(post("/api/v1/automation-input/jobs").with(owner(1)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))).andExpect(status().isForbidden());
+    input.put("expectedOwnerId","2");web("",input).andExpect(status().isConflict());var job=claimed();
+    mvc.perform(get("/api/v1/automation-input/jobs/"+job.get("id")).with(owner(2))).andExpect(status().isNotFound());
+    var other=pc.begin("다른 PC","other");pc.approve(1,(String)other.get("connectionCode"));agent(other,"jobs/"+job.get("id")+"/heartbeat",lease(job)).andExpect(status().isForbidden());
+    agent(device,"jobs/"+job.get("id")+"/heartbeat",Map.of("leaseToken","a".repeat(64))).andExpect(status().isConflict());
+  }
+  @Test void losingBeginResponseNeverMakesWritingClaimableAgain() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());begin(job).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_ALREADY_STARTED_OR_STOPPED"));
+    agent(device,"jobs/claim",Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.job").isEmpty());
+    jdbc.update("UPDATE automation_input_job SET lease_until=? WHERE id=?",Timestamp.from(Instant.now().minusSeconds(1)),job.get("id"));
+    agent(device,"jobs/claim",Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.job").isEmpty());
+    mvc.perform(get("/api/v1/automation-input/jobs/"+job.get("id")).with(owner(1))).andExpect(jsonPath("$.state").value("needs_review")).andExpect(jsonPath("$.errorCode").value("PC_INPUT_INTERRUPTED"));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_approval WHERE id=?",String.class,grant.get("id"))).isEqualTo("revoked");
+  }
+  @Test void cancellationBeforeInputAndDuringInputDiffer() throws Exception {
+    var job=claimed();mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("cancelled"));
+    job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(jsonPath("$.state").value("needs_review"));
+    agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isConflict());
+  }
+  @Test void anotherObservationAndRevokedApprovalCannotStartJob() throws Exception {
+    var job=claimed();var grant=ready(job);var other=grantInput(observe());approve(other,1).andExpect(status().isOk());
+    web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",other.get("id"))).andExpect(status().isUnprocessableContent());
+    jdbc.update("UPDATE automation_input_approval SET state='revoked' WHERE id=?",grant.get("id"));web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",grant.get("id"))).andExpect(status().isConflict());
+  }
+  @Test void receiptsCannotInventExtraFieldsOrClaimPersistence() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());String route="jobs/"+job.get("id")+"/result";
+    var result=receiptInput(job,grant);var receipt=new HashMap<>(((List<Map<String,Object>>)result.get("receipts")).getFirst());receipt.put("persisted",true);result.put("receipts",List.of(receipt));agent(device,route,result).andExpect(status().isBadRequest());
+    receipt.put("persisted",false);agent(device,route,result).andExpect(status().isUnprocessableContent());
+    receipt.put("fieldRef","unapproved");agent(device,route,result).andExpect(status().isUnprocessableContent());
+  }
+  @Test void completedReceiptRetryDoesNotAllowDifferentResultOrSecondBegin() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());var result=receiptInput(job,grant);String route="jobs/"+job.get("id")+"/result";
+    agent(device,route,result).andExpect(status().isOk());begin(job).andExpect(status().isConflict());
+    var rows=new ArrayList<>((List<Map<String,Object>>)result.get("receipts"));var receipt=new HashMap<>(rows.getFirst());receipt.put("sha256","d".repeat(64));rows.set(0,receipt);result.put("receipts",rows);agent(device,route,result).andExpect(status().isConflict());
+  }
+  @Test void deviceDeletionCascadesJobsAndApprovals() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);jdbc.update("DELETE FROM pc_question_device WHERE device_id=?",device.get("deviceId"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job",Integer.class)).isZero();
+  }
+  @Test void olderActiveJobRemainsVisibleBeforeTwentyNewerTerminalRecords() throws Exception {
+    var job=queued();jdbc.update("UPDATE automation_input_job SET created_at=? WHERE id=?",Timestamp.from(Instant.now().minusSeconds(300)),job.get("id"));
+    for(int i=0;i<22;i++)jdbc.update("INSERT INTO automation_input_job(id,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,state,created_at,updated_at,expires_at) SELECT ?,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,'cancelled',CURRENT_TIMESTAMP,updated_at,expires_at FROM automation_input_job WHERE id=?",UUID.randomUUID().toString(),job.get("id"));
+    mvc.perform(get("/api/v1/automation-input/jobs").with(owner(1))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(20)).andExpect(jsonPath("$[0].id").value(job.get("id")));
+  }
+}
