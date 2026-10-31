@@ -167,3 +167,4 @@
 | [EXP-0098](experiments/0098-input-receipt-material-hash.md) | PC 입력 결과와 승인 원본 해시 대조 | api | 계획 |
 | [EXP-0099](experiments/0099-approved-radio-input.md) | 라디오 그룹 이력 입력과 변경 감지 | desktop | 계획 |
 | [EXP-0100](experiments/0100-conditional-input-rounds.md) | 조건부 문항 재관찰과 입력 회차 검증 | api · desktop · web | 로컬 검증 완료 |
+| [EXP-0101](experiments/0101-input-site-session-restore.md) | 보호된 사이트 로그인 상태의 입력 브라우저 복원 | desktop | 완료 |
