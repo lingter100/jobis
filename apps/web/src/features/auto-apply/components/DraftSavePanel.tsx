@@ -4,7 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { personalRequest } from "@/features/personal-api";
 import type { MaterialSelection, SelectedMaterial } from "../input-review";
 
-type Question = { key: string; label: string; minLength: number | null; maxLength: number | null };
+type Question = {
+  key: string;
+  label: string;
+  minLength: number | null;
+  maxLength: number | null;
+  kind?: "TEXT" | "FILE_REFERENCE";
+  purpose?: string;
+  sourceSha256?: string;
+  size?: number;
+};
 type Draft = {
   id: string;
   ownerId: string;
@@ -23,7 +32,9 @@ const states: Record<string, string> = {
   awaiting_approval: "저장할 답변을 확인해 주세요.",
   approved: "PC의 임시저장 실행을 기다립니다.",
   consumed: "PC가 임시저장과 새 연결에서의 재조회를 진행하고 있습니다.",
-  saved_verified: "LG 서버에 저장된 자기소개서 답변을 PC가 새 연결로 읽어 원문과 대조했습니다.",
+  saved_verified: "지원 사이트에 저장된 답변을 PC가 새 연결로 읽어 원문과 대조했습니다.",
+  saved_reference_verified:
+    "답변 원문과 첨부 연결을 새 연결에서 확인했습니다. 파일 전체를 다시 내려받는 검증은 미지원입니다.",
   needs_review:
     "저장 결과가 불명확합니다. 자동으로 다시 저장하지 않으니 지원 사이트에서 확인해 주세요.",
   revoked: "저장 승인을 철회했습니다.",
@@ -47,6 +58,12 @@ export function DraftSavePanel({
   const [now, setNow] = useState(() => Date.now());
   const lifetime = useRef<AbortController | null>(null);
   const answers = materials.filter((m) => m.kind === "answer");
+  const candidates = (question: Question) =>
+    question.kind === "FILE_REFERENCE"
+      ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
+      : answers;
+  const digest = (material: SelectedMaterial | undefined) =>
+    !material ? null : material.kind === "file" ? material.file.sha256 : material.sha256;
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -87,7 +104,15 @@ export function DraftSavePanel({
     };
   }, [selection.expectedOwnerId, selection.postingId, selection.positionId]);
   function problem(question: Question, ref: string | undefined) {
-    const answer = answers.find((m) => m.materialRef === ref);
+    const selected = candidates(question).find((m) => m.materialRef === ref);
+    if (question.kind === "FILE_REFERENCE") {
+      if (!selected || selected.kind !== "file") return "입력한 첨부파일을 선택해 주세요.";
+      return selected.file.sha256 === question.sourceSha256 &&
+        selected.file.sizeBytes === question.size
+        ? null
+        : "입력한 파일과 선택한 원본이 다릅니다. 저장할 수 없습니다.";
+    }
+    const answer = selected?.kind === "answer" ? selected : null;
     if (!answer) return "저장할 기존 답변을 선택해 주세요.";
     if (!answer.text.trim() || answer.text.includes("\r"))
       return "비어 있거나 이 사이트에서 원문 그대로 저장할 수 없는 답변입니다.";
@@ -114,7 +139,7 @@ export function DraftSavePanel({
           answers: selection.answers.filter((a) =>
             selectedRefs.has(`answer:${a.documentId}:${a.itemId}`),
           ),
-          files: [],
+          files: selection.files.filter((f) => selectedRefs.has(`file:${f.materialId}`)),
           profile: [],
         };
         const preview = await personalRequest<Preview>(
@@ -123,13 +148,12 @@ export function DraftSavePanel({
           "POST",
           input,
         );
-        const latestAnswers = preview.materials.filter((m) => m.kind === "answer");
         if (
           preview.status !== "ready_for_field_review" ||
           [...selectedRefs].some(
             (ref) =>
-              latestAnswers.find((m) => m.materialRef === ref)?.sha256 !==
-              answers.find((m) => m.materialRef === ref)?.sha256,
+              digest(preview.materials.find((m) => m.materialRef === ref)) !==
+              digest(materials.find((m) => m.materialRef === ref)),
           )
         )
           throw new Error("검토한 답변이 바뀌었습니다. 자료를 새로 확인해 주세요.");
@@ -187,14 +211,11 @@ export function DraftSavePanel({
   }
   if (!rows.length) return null;
   return (
-    <section
-      aria-label="자기소개서 임시저장 승인"
-      className="my-4 rounded border border-[#ddd] p-4"
-    >
-      <h3 className="font-semibold">자기소개서 임시저장</h3>
+    <section aria-label="지원서 임시저장 승인" className="my-4 rounded border border-[#ddd] p-4">
+      <h3 className="font-semibold">지원서 임시저장</h3>
       <p className="mt-1 text-sm text-[#666]">
-        현재 LG 자기소개서 문항만 저장합니다. 사진·증빙·이력 전체의 저장 완료를 뜻하지 않습니다.
-        최종 제출은 하지 않습니다.
+        아래에 표시한 답변과 첨부만 저장합니다. 다른 항목의 완료를 뜻하지 않으며 최종 제출은 하지
+        않습니다.
       </p>
       {error && (
         <p role="alert" className="mt-2 text-red-700">
@@ -213,31 +234,37 @@ export function DraftSavePanel({
               rel="noopener noreferrer"
               className="mt-1 inline-block underline"
             >
-              저장 대상 LG 지원 페이지
+              저장 대상 지원 페이지
             </a>
             {row.savedInSite && (
-              <p>원문 대조 완료 {row.result?.fieldsVerified ?? 0}개 문항 · 최종 제출 안 함</p>
+              <p>확인한 항목 {row.result?.fieldsVerified ?? 0}개 · 최종 제출 안 함</p>
             )}
             {available && (
               <>
                 <p className="mt-2">
-                  선택된 직무의 문항 {row.preparation.questions.length}개입니다. 아래 원문을 그대로
-                  저장합니다.
+                  선택된 지원서의 항목 {row.preparation.questions.length}개입니다. 아래 원문과
+                  파일을 그대로 저장합니다.
                 </p>
                 {row.preparation.questions.map((question) => {
-                  const answer = answers.find((m) => m.materialRef === refs[question.key]),
+                  const selected = candidates(question).find(
+                      (m) => m.materialRef === refs[question.key],
+                    ),
                     issue = problem(question, refs[question.key]);
                   return (
                     <div key={question.key} className="mt-3 rounded border bg-white p-3">
                       <p className="font-medium whitespace-pre-wrap">{question.label}</p>
-                      <p>
-                        최소 {question.minLength ?? "미지정"} · 최대{" "}
-                        {question.maxLength ?? "미지정"}자
-                      </p>
+                      {question.kind !== "FILE_REFERENCE" && (
+                        <p>
+                          최소 {question.minLength ?? "미지정"} · 최대{" "}
+                          {question.maxLength ?? "미지정"}자
+                        </p>
+                      )}
                       <label className="mt-2 block">
-                        저장할 기존 답변
+                        {question.kind === "FILE_REFERENCE"
+                          ? "저장할 첨부 연결"
+                          : "저장할 기존 답변"}
                         <select
-                          aria-label={`임시저장 답변 ${question.key}`}
+                          aria-label={`임시저장 ${question.kind === "FILE_REFERENCE" ? "파일" : "답변"} ${question.key}`}
                           className="mt-1 w-full rounded border p-2"
                           value={refs[question.key] || ""}
                           disabled={busy || !!pending}
@@ -249,16 +276,24 @@ export function DraftSavePanel({
                             setConfirmed((old) => ({ ...old, [row.id]: false }));
                           }}
                         >
-                          <option value="">답변 선택</option>
-                          {answers.map((a) => (
+                          <option value="">자료 선택</option>
+                          {candidates(question).map((a) => (
                             <option key={a.materialRef} value={a.materialRef}>
-                              {a.question}
+                              {a.kind === "file"
+                                ? a.title
+                                : a.kind === "answer"
+                                  ? a.question
+                                  : a.label}
                             </option>
                           ))}
                         </select>
                       </label>
-                      {answer && (
-                        <p className="mt-2 border-l-2 pl-3 whitespace-pre-wrap">{answer.text}</p>
+                      {selected && (
+                        <p className="mt-2 border-l-2 pl-3 whitespace-pre-wrap">
+                          {selected.kind === "file"
+                            ? `${selected.file.name} (${selected.file.sizeBytes}바이트)`
+                            : selected.text}
+                        </p>
                       )}
                       {issue && <p className="mt-1 text-red-700">{issue}</p>}
                     </div>
@@ -273,7 +308,7 @@ export function DraftSavePanel({
                       setConfirmed((old) => ({ ...old, [row.id]: e.target.checked }))
                     }
                   />
-                  문항별 답변 원문을 확인했고, 이 내용의 LG 임시저장을 승인합니다.
+                  답변 원문과 첨부 대상을 확인했고, 이 내용의 임시저장을 승인합니다.
                 </label>
                 <button
                   type="button"

@@ -124,7 +124,7 @@ export async function verifyDraftHttp({
     args = { device, client, store, openSession, assertOwner: async () => {}, signal };
   assert.equal(await runDraftCycle(args), true);
   assert.equal(state.writes, 0);
-  const section = page.getByRole("region", { name: "자기소개서 임시저장 승인" });
+  const section = page.getByRole("region", { name: "지원서 임시저장 승인" });
   await section
     .getByRole("combobox", { name: "임시저장 답변 question-1" })
     .selectOption(materialRef);
@@ -165,7 +165,7 @@ export async function verifyDraftHttp({
   assert.equal(state.value, answer);
   assert.equal(state.contexts, 4);
   assert.equal(state.closed, 4);
-  await section.getByText("원문 대조 완료 1개 문항 · 최종 제출 안 함", { exact: true }).waitFor();
+  await section.getByText("확인한 항목 1개 · 최종 제출 안 함", { exact: true }).waitFor();
   await runDraftCycle(args);
   assert.equal(state.writes, 1);
   assert.equal(records.has("draft-current-task"), false);
