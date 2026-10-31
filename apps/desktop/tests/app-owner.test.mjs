@@ -9,20 +9,32 @@ await build({entryPoints:[join(root,"src/pc-agent.ts")],outfile:join(root,".test
   bundle:true,platform:"node",format:"cjs",target:"node24",external:["playwright"]});
 const {PcAgent}=createRequire(import.meta.url)("../.test-build/owner-agent.cjs");
 function setup(owner){
-  let claims=0;
-  const store={read:async()=>({ownerId:"100",deviceId:"fixture"}),write:async()=>{}};
+  let claims=0,inputClaims=0;
+  const store={read:async()=>({ownerId:"100",deviceId:"fixture"}),write:async()=>{},clear:async()=>{}};
   const agent=new PcAgent(store,()=>{},"unused",owner);
   agent.device={ownerId:"100"};
   agent.client={status:async()=>({state:"active",ownerId:"100"}),claim:async()=>{claims++;return {job:null};}};
-  return {agent,claims:()=>claims};
+  agent.inputJobs={claim:async()=>{inputClaims++;return {job:null};}};
+  return {agent,claims:()=>claims,inputClaims:()=>inputClaims};
 }
 test("앱 로그아웃·다른 회원·인증 통신 실패 시 기기 작업을 받지 않음",async()=>{
   for(const owner of [async()=>null,async()=>"200",async()=>{throw Error("offline");}]){
-    const {agent,claims}=setup(owner);await agent.cycle();assert.equal(claims(),0);await agent.stop();
+    const {agent,claims,inputClaims}=setup(owner);try{await agent.cycle();assert.equal(claims(),0);assert.equal(inputClaims(),0);}finally{await agent.stop();}
   }
 });
 test("같은 회원으로 로그인된 앱만 작업 수신",async()=>{
-  const {agent,claims}=setup(async()=>"100");await agent.cycle();assert.equal(claims(),1);await agent.stop();
+  const {agent,claims,inputClaims}=setup(async()=>"100");try{await agent.cycle();assert.equal(claims(),1);assert.equal(inputClaims(),1);}finally{await agent.stop();}
+});
+test("승인 입력 작업은 기존 PC 주기에서 먼저 실행하고 문항 작업과 겹치지 않음",async()=>{
+  const {agent,claims}=setup(async()=>"100");let execution=0;
+  agent.inputJobs={claim:async()=>({job:{id:"input-fixture"}})};agent.executeInput=async()=>{execution++;};
+  try{await agent.cycle();assert.equal(execution,1);assert.equal(claims(),0);}finally{await agent.stop();}
+});
+test("입력 API 미배포 404만 기존 문항 조회로 진행하고 인증 오류는 무시하지 않음",async()=>{
+  for(const status of [404,401]){
+    const {agent,claims}=setup(async()=>"100");agent.inputJobs={claim:async()=>{throw Object.assign(new Error("PC_REQUEST_FAILED"),{status});}};
+    try{await agent.cycle();assert.equal(claims(),status===404?1:0);}finally{await agent.stop();}
+  }
 });
 test("종료 중 반환된 임대 작업을 실행하지 않음",async()=>{
   const {agent}=setup(async()=>"100");let release, executed=false;

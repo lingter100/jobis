@@ -3,6 +3,10 @@ import { questionAdapter, runQuestionTask } from "../../../services/runner/src/q
 import { AgentClient } from "./agent-client.mjs";
 import { clearRevokedConnection } from "./connection-revocation.mjs";
 import { ProtectedStore } from "./protected-store.mjs";
+import { InputJobClient } from "./input-job-client.mjs";
+import { ApprovedInputClient } from "./approved-input-client.mjs";
+import { runInputJob } from "./input-job-runner.mjs";
+import { openInputPage } from "./input-page-browser.ts";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -18,6 +22,7 @@ export class PcAgent {
   private stopped=false;private cycling=false;private controller:AbortController|null=null;
   private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
   private client=new AgentClient(WEB_ORIGIN);
+  private inputJobs=new InputJobClient(this.client);
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){}
   private async checkAppOwner(){
@@ -61,6 +66,12 @@ export class PcAgent {
       await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
+      // 입력 작업은 이 인스턴스에서 순차 실행한다. 기존 LG 문항 작업과 브라우저를 공유하지 않는다.
+      const input=await this.inputJobs.claim(this.device).catch((error:any)=>{
+        // 새 중앙 API가 아직 배포되지 않았어도 기존 문항 조회를 막지 않는다.
+        if(error.status===404)return {job:null};throw error;
+      });
+      if(input.job&&!this.stopped){await this.executeInput(input.job);return;}
       const {job}=await this.client.claim(this.device);if(job?.jobId&&!this.stopped)await this.execute(job);
     }catch(error:any){
       if(["PC_APP_SIGNIN_REQUIRED","PC_APP_ACCOUNT_CHANGED"].includes(error.message)){
@@ -81,6 +92,17 @@ export class PcAgent {
     this.contexts.set(adapterId,context);
     const page=await context.newPage();await page.goto(startUrl,{waitUntil:"domcontentloaded",timeout:30000});
     return context;
+  }
+  private async executeInput(job:any){
+    const device=this.device!;const controller=new AbortController();this.controller=controller;
+    try {
+      await runInputJob({job,device,jobs:this.inputJobs,materials:new ApprovedInputClient(this.client),store:this.store,
+        signal:controller.signal,assertOwner:()=>this.checkAppOwner(),
+        openPage:(input:any,signal:AbortSignal)=>openInputPage(input.applicationUrl,this.executablePath,signal),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      });
+    } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
+    finally {this.controller=null;}
   }
   private async persist(){
     for(const [id,context]of this.contexts){

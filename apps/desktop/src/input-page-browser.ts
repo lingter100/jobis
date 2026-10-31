@@ -1,0 +1,66 @@
+import { chromium } from "playwright";
+import { publicUrl } from "../../../services/runner/src/security.ts";
+import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
+import { inputPageRequestAllowed } from "./input-page-policy.mjs";
+
+/** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
+export async function openInputPage(
+  url: string,
+  executablePath: string,
+  signal: AbortSignal,
+) {
+  const target = await publicUrl(url);
+  signal.throwIfAborted();
+  const proxy = await startEgressProxy();
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  const close = async () => {
+    signal.removeEventListener("abort", abort);
+    await browser?.close().catch(() => {});
+    proxy.server.closeAllConnections();
+    await new Promise<void>((resolve) => proxy.server.close(() => resolve()));
+  };
+  const abort = () => {
+    void browser?.close().catch(() => {});
+  };
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      executablePath,
+      chromiumSandbox: true,
+      proxy: { server: proxy.url, bypass: "<-loopback>" },
+      args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+    });
+    signal.addEventListener("abort", abort, { once: true });
+    signal.throwIfAborted();
+    const context = await browser.newContext({
+      acceptDownloads: false,
+      serviceWorkers: "block",
+      locale: "ko-KR",
+    });
+    await context.route("**/*", (route) =>
+      inputPageRequestAllowed(route.request(), target.origin)
+        ? route.continue()
+        : route.abort(),
+    );
+    await context.routeWebSocket("**/*", (socket) => socket.close());
+    const page = await context.newPage();
+    context.on("page", (popup) => {
+      if (popup !== page) void popup.close();
+    });
+    page.on("dialog", (dialog) => {
+      void dialog.dismiss();
+    });
+    page.on("download", (download) => {
+      void download.cancel();
+    });
+    await page.goto(target.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 30000,
+    });
+    signal.throwIfAborted();
+    return { page, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
