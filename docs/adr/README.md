@@ -112,3 +112,4 @@
 | [0095](0095-db-session-csrf-lifecycle.md) | DB 로그인 세션의 CSRF 갱신 시점 분리 | 제안 |
 | [0096](0096-input-site-session-scope.md) | 지원 입력 세션을 회원·기기·사이트 범위로 복원 | 제안 |
 | [0097](0097-input-auth-resume.md) | 지원 입력의 로그인 대기와 백그라운드 복귀 | 제안 |
+| [0098](0098-input-next-step.md) | 다단계 양식 이동을 관찰한 버튼과 승인에 연결 | 제안 |
