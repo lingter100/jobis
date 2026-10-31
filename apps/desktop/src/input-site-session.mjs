@@ -1,0 +1,132 @@
+import { createHash } from "node:crypto";
+import { AgentError } from "./agent-client.mjs";
+
+const maxBytes = 2 * 1024 * 1024;
+const days = 7 * 86400_000;
+function require(ok, code = "PC_SESSION_STATE_INVALID") {
+  if (!ok) throw new AgentError(code);
+}
+
+/** 사이트를 추가할 때 확인한 API origin만 여기서 명시한다. 상위 회사 도메인은 허용하지 않는다. */
+export function inputSessionPolicy(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new AgentError("PC_SITE_UNSUPPORTED");
+  }
+  require(url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    (!url.port || url.port === "443"), "PC_SITE_UNSUPPORTED");
+  const lg = url.origin === "https://careers.lg.com";
+  return {
+    origin: url.origin,
+    origins: lg ? [url.origin, "https://api.careers.lg.com"] : [url.origin],
+    cookieDomains: lg
+      ? ["careers.lg.com", "api.careers.lg.com"]
+      : [url.hostname],
+    legacyKey: lg ? "site-lg-careers-v1" : null,
+  };
+}
+
+/** 새로운 객체를 만들며 현재 사이트 밖의 로그인·추적 상태는 복원하지 않는다. */
+export function scopedInputState(state, policy, now = Date.now()) {
+  require(
+    state &&
+      typeof state === "object" &&
+      Array.isArray(state.cookies) &&
+      Array.isArray(state.origins),
+  );
+  let serialized;
+  try {
+    serialized = JSON.stringify(state);
+  } catch {
+    throw new AgentError("PC_SESSION_STATE_INVALID");
+  }
+  require(Buffer.byteLength(serialized, "utf8") <= maxBytes);
+  const value = JSON.parse(serialized);
+  const cookies = value.cookies.filter((cookie) => {
+    require(
+      cookie &&
+        typeof cookie.name === "string" &&
+        typeof cookie.value === "string" &&
+        typeof cookie.domain === "string" &&
+        typeof cookie.path === "string" &&
+        Number.isFinite(cookie.expires),
+    );
+    const domain = cookie.domain.replace(/^\./, "").toLowerCase();
+    return (
+      policy.cookieDomains.includes(domain) &&
+      (cookie.expires === -1 || cookie.expires * 1000 > now) &&
+      (cookie.partitionKey === undefined ||
+        policy.origins.includes(cookie.partitionKey))
+    );
+  });
+  const origins = value.origins.filter((origin) => {
+    require(
+      origin &&
+        typeof origin.origin === "string" &&
+        Array.isArray(origin.localStorage),
+    );
+    return policy.origins.includes(origin.origin);
+  });
+  return { cookies, origins };
+}
+
+export class InputSiteSessions {
+  constructor(store, now = () => Date.now()) {
+    this.store = store;
+    this.now = now;
+  }
+  key(policy) {
+    return (
+      "input-site-" + createHash("sha256").update(policy.origin).digest("hex")
+    );
+  }
+  async load(device, url) {
+    require(typeof device.ownerId === "string" &&
+      /^\d+$/.test(device.ownerId) &&
+      typeof device.deviceId === "string", "PC_SESSION_OWNER_CHANGED");
+    require(Date.parse(device.expiresAt) > this.now(), "PC_SESSION_EXPIRED");
+    const policy = inputSessionPolicy(url);
+    const saved = await this.store.read(this.key(policy));
+    if (saved) {
+      require(saved.schema === "input-site-session.v1" &&
+        saved.ownerId === device.ownerId &&
+        saved.deviceId === device.deviceId &&
+        saved.origin === policy.origin, "PC_SESSION_OWNER_CHANGED");
+      require(Number.isFinite(saved.expiresAt));
+      if (saved.expiresAt <= this.now()) return undefined;
+      return scopedInputState(saved.storageState, policy, this.now());
+    }
+    // 이름이 같은 다른 앱의 폴더를 찾지 않는다. 지금 연결된 앱의 기존 키만 읽는다.
+    if (!policy.legacyKey) return undefined;
+    const legacy = await this.store.read(policy.legacyKey);
+    if (!legacy) return undefined;
+    const current = await this.store.read("device");
+    require(legacy.ownerId === device.ownerId &&
+      current?.ownerId === device.ownerId &&
+      current?.deviceId === device.deviceId, "PC_SESSION_OWNER_CHANGED");
+    return scopedInputState(legacy.storageState, policy, this.now());
+  }
+  async save(device, url, state) {
+    require(
+      typeof device.ownerId === "string" &&
+        /^\d+$/.test(device.ownerId) &&
+        typeof device.deviceId === "string",
+    );
+    const expiresAt = Math.min(this.now() + days, Date.parse(device.expiresAt));
+    require(Number.isFinite(expiresAt) &&
+      expiresAt > this.now(), "PC_SESSION_EXPIRED");
+    const policy = inputSessionPolicy(url);
+    await this.store.write(this.key(policy), {
+      schema: "input-site-session.v1",
+      ownerId: device.ownerId,
+      deviceId: device.deviceId,
+      origin: policy.origin,
+      expiresAt,
+      storageState: scopedInputState(state, policy, this.now()),
+    });
+  }
+}

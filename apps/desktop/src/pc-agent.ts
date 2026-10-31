@@ -7,6 +7,7 @@ import { InputJobClient } from "./input-job-client.mjs";
 import { ApprovedInputClient } from "./approved-input-client.mjs";
 import { runInputJob } from "./input-job-runner.mjs";
 import { openInputPage } from "./input-page-browser.ts";
+import { InputSiteSessions } from "./input-site-session.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -98,7 +99,12 @@ export class PcAgent {
     try {
       await runInputJob({job,device,jobs:this.inputJobs,materials:new ApprovedInputClient(this.client),store:this.store,
         signal:controller.signal,assertOwner:()=>this.checkAppOwner(),
-        openPage:(input:any,signal:AbortSignal)=>openInputPage(input.applicationUrl,this.executablePath,signal),
+        openPage:async(input:any,signal:AbortSignal)=>{
+          const state=await new InputSiteSessions(this.store).load(device,input.applicationUrl);
+          await this.checkAppOwner();signal.throwIfAborted();
+          if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");
+          return openInputPage(input.applicationUrl,this.executablePath,signal,state);
+        },
         notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
       });
     } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }

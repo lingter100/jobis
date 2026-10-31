@@ -1,13 +1,15 @@
-import { chromium } from "playwright";
+import { chromium, type BrowserContextOptions } from "playwright";
 import { publicUrl } from "../../../services/runner/src/security.ts";
 import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
 import { inputPageRequestAllowed } from "./input-page-policy.mjs";
+import { inputSessionPolicy, scopedInputState } from "./input-site-session.mjs";
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
   url: string,
   executablePath: string,
   signal: AbortSignal,
+  storageState?: Exclude<BrowserContextOptions["storageState"], string>,
 ) {
   const target = await publicUrl(url);
   signal.throwIfAborted();
@@ -36,6 +38,14 @@ export async function openInputPage(
       acceptDownloads: false,
       serviceWorkers: "block",
       locale: "ko-KR",
+      ...(storageState
+        ? {
+            storageState: scopedInputState(
+              storageState,
+              inputSessionPolicy(target.href),
+            ),
+          }
+        : {}),
     });
     await context.route("**/*", (route) =>
       inputPageRequestAllowed(route.request(), target.origin)
