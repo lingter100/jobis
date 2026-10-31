@@ -64,6 +64,7 @@
 | [TS-0052](troubleshooting/0052-csrf-read-rotation.md) | 로그인 상태 조회 중 CSRF 토큰 변경으로 승인 요청 실패 | api | 해결 확인 (배포 전) |
 | [TS-0053](troubleshooting/0053-draft-write-redirect.md) | 저장 요청 리다이렉트와 라우팅 검증 범위 | desktop | 해결 |
 | [TS-0054](troubleshooting/0054-draft-mysql-datetime.md) | MySQL 날짜 반환형 차이로 저장 준비 목록 실패 | api | 해결 |
+| [TS-0055](troubleshooting/0055-custom-input-surface-role.md) | 커스텀 입력칸의 표시와 역할 오인 | desktop | 해결 (날짜·명시적 파일 라벨 범위) |
 
 ## 실험
 
@@ -178,3 +179,4 @@
 | [EXP-0107](experiments/0107-input-repeat-row.md) | 반복 이력 추가와 기존 입력 보존 검증 | desktop | 완료 (합성 연결 범위) |
 | [EXP-0108](experiments/0108-draft-save-readback.md) | 임시저장 응답 유실과 원문 재조회 검증 | desktop | 완료 (합성 범위) |
 | [EXP-0109](experiments/0109-central-draft-approval.md) | 중앙 임시저장 승인과 한번 소비 검증 | api / desktop / web | 완료 (합성 연결 범위) |
+| [EXP-0110](experiments/0110-non-lg-product-observation.md) | 비LG 공개 양식의 제품 관찰 범위 검증 | desktop | 완료 (공개 읽기·합성·패키지 초기 화면) |
