@@ -49,6 +49,25 @@ const file = {
   title: "내 성적",
   file: { name: "transcript.pdf", mimeType: "application/pdf", sizeBytes: 10, sha256: "test" },
 };
+test("같은 전공 라벨로 다른 학력 원문을 추측하지 않고 승인 후보와 분량만 검사한다", () => {
+  const a = {
+    materialRef: "profile:row1:major",
+    kind: "profile",
+    label: "학력 · 학교 1 · 전공",
+    text: "전공 A",
+  };
+  const b = {
+    ...a,
+    materialRef: "profile:row2:major",
+    label: "학력 · 학교 2 · 전공",
+    text: "전공 B",
+  };
+  const major = { ...field, label: "전공" };
+  assert.equal(suggestBindings([major], [a, b]).f1, undefined);
+  assert.equal(bindingProblem(major, b), null);
+  assert.ok(bindingProblem({ ...major, maxLength: 1 }, b));
+  assert.ok(bindingProblem(fileField, b));
+});
 test("문항 이름 또는 파일 용도가 일치하는 유일한 자료만 제안한다", () => {
   const result = suggestBindings([field, fileField], [answer, file]);
   assert.equal(result.f1, answer.materialRef);

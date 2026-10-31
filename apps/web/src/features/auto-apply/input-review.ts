@@ -6,8 +6,16 @@ export type MaterialSelection = {
   positionId: string;
   answers: { documentId: string; itemId: string; revision: number }[];
   files: { materialId: string; fileId: string; revision: number }[];
+  profile?: { rowId: string; fieldKey: string; revision: number }[];
 };
 export type SelectedMaterial =
+  | {
+      materialRef: string;
+      kind: "profile";
+      label: string;
+      text: string;
+      sha256: string;
+    }
   | {
       materialRef: string;
       kind: "answer";
@@ -57,7 +65,7 @@ export type InputApproval = {
 
 export function bindingProblem(field: InputField, material: SelectedMaterial) {
   if (field.kind === "TEXT") {
-    if (material.kind !== "answer") return "이 칸에는 답변을 선택해 주세요.";
+    if (material.kind === "file") return "이 칸에는 답변이나 이력 항목을 선택해 주세요.";
     if (!material.text.trim()) return "답변이 비어 있습니다.";
     const count =
       field.lengthUnit === "UTF8_BYTE"
@@ -99,7 +107,8 @@ export function suggestBindings(fields: InputField[], materials: SelectedMateria
     const matches = materials.filter(
       (material) =>
         !bindingProblem(field, material) &&
-        (material.kind === "file" || field.label.trim() === material.question.trim()),
+        (material.kind === "file" ||
+          (material.kind === "answer" && field.label.trim() === material.question.trim())),
     );
     if (matches.length === 1) bindings[field.ref] = matches[0].materialRef;
   }

@@ -8,6 +8,11 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { coverLetterApi, type DraftSummary, type StoredDraft } from "@/features/cover-letter/api";
 import { type CareerMaterial, categoryLabel } from "@/features/career-profile/types";
 import { personalRequest } from "@/features/personal-api";
+import {
+  applicationProfileApi,
+  type ApplicationProfile,
+  type ProfileSection,
+} from "@/features/application-profile/api";
 import { useJobPosting, useJobPostings } from "@/features/job-posting/api";
 import { useIsDesktop } from "@/lib/desktop";
 import { DesktopAppStatus } from "./DesktopAppStatus";
@@ -63,6 +68,9 @@ function OwnedFlow({
   const [letterId, setLetterId] = useState("");
   const [loaded, setLoaded] = useState<StoredDraft | null>(null);
   const [fileIds, setFileIds] = useState<string[]>([]);
+  const [profile, setProfile] = useState<ApplicationProfile | null>(null);
+  const [profileSchema, setProfileSchema] = useState<ProfileSection[]>([]);
+  const [profileKeys, setProfileKeys] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ key: string; value: Preview } | null>(null);
@@ -107,6 +115,24 @@ function OwnedFlow({
       });
     return () => controller.abort();
   }, [letterId, ownerId, refresh]);
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      applicationProfileApi.get(ownerId, controller.signal),
+      applicationProfileApi.schema(controller.signal),
+    ])
+      .then(([value, schema]) => {
+        if (controller.signal.aborted) return;
+        if (value.ownerId !== ownerId) throw new Error("로그인 계정이 변경됐습니다.");
+        setProfile(value);
+        setProfileSchema(schema);
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted)
+          setError(reason instanceof Error ? reason.message : "이력을 불러오지 못했습니다.");
+      });
+    return () => controller.abort();
+  }, [ownerId, refresh]);
   const currentPosting =
     posting.status === "ready" && posting.data.id === jobId ? posting.data : null;
   const currentPosition = currentPosting?.positions.find((value) => value.id === positionId);
@@ -115,6 +141,19 @@ function OwnedFlow({
     (!item.jobPostingId || item.jobPostingId === jobId) &&
     (!item.positionId || item.positionId === positionId);
   const selected = catalog?.files.filter((file) => fileIds.includes(file.id)) ?? [];
+  const profileOptions =
+    profile?.rows.flatMap((row) => {
+      const section = profileSchema.find((s) => s.kind === row.kind);
+      return (section?.fields ?? [])
+        .filter((field) => !!row.values[field.key]?.trim())
+        .map((field) => ({
+          key: `${row.id}:${field.key}`,
+          rowId: row.id,
+          fieldKey: field.key,
+          label: `${section?.label} · ${row.title} · ${field.label}`,
+          text: row.values[field.key],
+        }));
+    }) ?? [];
   const input = {
     expectedOwnerId: ownerId,
     postingId: jobId,
@@ -132,6 +171,13 @@ function OwnedFlow({
       fileId: file.currentFile.id,
       revision: file.revision,
     })),
+    profile: profileOptions
+      .filter((option) => profileKeys.includes(option.key))
+      .map((option) => ({
+        rowId: option.rowId,
+        fieldKey: option.fieldKey,
+        revision: profile!.revision,
+      })),
   };
   const selectionKey = JSON.stringify(input);
   const currentPreview = preview?.key === selectionKey ? preview.value : null;
@@ -139,7 +185,7 @@ function OwnedFlow({
     if (
       busy ||
       !currentPosition ||
-      (!input.answers.length && !input.files.length) ||
+      (!input.answers.length && !input.files.length && !input.profile.length) ||
       !lifetimeRef.current
     )
       return;
@@ -212,6 +258,7 @@ function OwnedFlow({
             setPositionId("");
             setLetterId("");
             setFileIds([]);
+            setProfileKeys([]);
             setPreview(null);
           }}
         >
@@ -312,13 +359,56 @@ function OwnedFlow({
         <Link href={ROUTES.careerProfile} className="text-sm underline">
           사진·증빙 자료 관리
         </Link>
+        <h3 className="mt-5 mb-2 font-semibold">저장된 지원 이력</h3>
+        <p className="mb-2 text-sm text-[#666]">
+          이번 지원에 쓸 항목만 선택하세요. 같은 이름의 학교·경력 항목도 구분 이름과 원문을 확인해
+          주세요.
+        </p>
+        {profileOptions.map((option) => (
+          <label
+            key={option.key}
+            className="mb-2 flex items-start gap-2 rounded border border-[#eee] p-3 text-sm"
+          >
+            <input
+              type="checkbox"
+              aria-label={option.label}
+              disabled={
+                !currentPosition ||
+                (!profileKeys.includes(option.key) && input.profile.length >= 100)
+              }
+              checked={profileKeys.includes(option.key)}
+              onChange={(event) => {
+                setProfileKeys((old) =>
+                  event.target.checked
+                    ? [...old, option.key]
+                    : old.filter((key) => key !== option.key),
+                );
+                setPreview(null);
+              }}
+            />
+            <span>
+              {option.label}
+              <span className="mt-1 block whitespace-pre-wrap text-[#666]">{option.text}</span>
+            </span>
+          </label>
+        ))}
+        {profile && !profileOptions.length && (
+          <p className="mb-2 text-sm">아직 저장된 지원 이력 항목이 없습니다.</p>
+        )}
+        <Link href={ROUTES.careerProfile} className="text-sm underline">
+          학력·경력 등 지원 이력 관리
+        </Link>
       </section>
       <section aria-label="선택 자료 확인" className="rounded-lg bg-white p-5">
         <h2 className="mb-3 text-lg font-semibold">3. 선택 자료 확인</h2>
         <button
           type="button"
           onClick={() => void inspectMaterials()}
-          disabled={busy || !currentPosition || (!input.answers.length && !input.files.length)}
+          disabled={
+            busy ||
+            !currentPosition ||
+            (!input.answers.length && !input.files.length && !input.profile.length)
+          }
           className="rounded bg-primary px-5 py-3 text-white disabled:opacity-40"
         >
           {busy ? "확인 중…" : "최신 저장본 확인"}
@@ -334,9 +424,11 @@ function OwnedFlow({
               <p key={index}>
                 {issue.code === "ANSWER_INCOMPLETE"
                   ? "비어 있는 문항 또는 답변을 작성해 주세요."
-                  : issue.code === "FILE_PURPOSE_UNCONFIRMED"
-                    ? "용도가 ‘기타’인 파일은 어느 칸에 넣을지 확인이 필요합니다."
-                    : "자료를 다시 확인해 주세요."}
+                  : issue.code === "PROFILE_VALUE_EMPTY"
+                    ? "비어 있는 지원 이력 항목을 확인해 주세요."
+                    : issue.code === "FILE_PURPOSE_UNCONFIRMED"
+                      ? "용도가 ‘기타’인 파일은 어느 칸에 넣을지 확인이 필요합니다."
+                      : "자료를 다시 확인해 주세요."}
               </p>
             ))}
             <p className="mt-2">

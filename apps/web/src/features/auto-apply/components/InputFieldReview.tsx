@@ -294,19 +294,21 @@ export function InputFieldReview({
                     <option value="">이번에는 입력하지 않음</option>
                     {materials
                       .filter((item) =>
-                        field.kind === "TEXT" ? item.kind === "answer" : item.kind === "file",
+                        field.kind === "TEXT" ? item.kind !== "file" : item.kind === "file",
                       )
                       .map((item) => (
                         <option key={item.materialRef} value={item.materialRef}>
                           {item.kind === "answer"
                             ? item.question
-                            : `${categoryLabel(item.purpose)} · ${item.title}`}
+                            : item.kind === "profile"
+                              ? item.label
+                              : `${categoryLabel(item.purpose)} · ${item.title}`}
                         </option>
                       ))}
                   </select>
-                  {material?.kind === "answer" && (
+                  {material && material.kind !== "file" && (
                     <details className="mt-2 text-sm">
-                      <summary className="cursor-pointer underline">입력할 답변 원문 확인</summary>
+                      <summary className="cursor-pointer underline">입력할 원문 확인</summary>
                       <p className="mt-2 whitespace-pre-wrap">{material.text}</p>
                     </details>
                   )}
