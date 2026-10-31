@@ -24,16 +24,24 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
   Map<String,Object> lease(Map<String,Object> job) { return Map.of("leaseToken",job.get("leaseToken")); }
   Map<String,Object> ready(Map<String,Object> job) throws Exception {
     var obs=observe();agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval"));
+    job.put("observationId",obs.get("id"));
     var grant=grantInput(obs);approve(grant,1).andExpect(status().isOk());return grant;
   }
-  void start(Map<String,Object> job,Map<String,Object> grant) throws Exception { web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",grant.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("input_queued")); }
-  ResultActions begin(Map<String,Object> job) throws Exception { return agent(device,"jobs/"+job.get("id")+"/begin",lease(job)); }
+  void start(Map<String,Object> job,Map<String,Object> grant) throws Exception { web("/"+job.get("id")+"/start",Map.of("expectedOwnerId","1","approvalId",grant.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("input_queued"));job.put("approvalId",grant.get("id")); }
+  ResultActions begin(Map<String,Object> job) throws Exception { return agent(device,"jobs/"+job.get("id")+"/begin",Map.of("leaseToken",job.get("leaseToken"),"approvalId",job.get("approvalId"),"observationId",job.get("observationId"))); }
+  Map<String,Object> nextObservationInput(Map<String,Object> job) throws Exception {
+    var prior=body(mvc.perform(get("/api/v1/automation-input/observations/"+job.get("observationId")).with(owner(1))));
+    var input=new HashMap<>((Map<String,Object>)prior.get("observation"));input.put("id",UUID.randomUUID().toString());input.put("pageRevision",FormObservationValidator.hash(UUID.randomUUID().toString()));return input;
+  }
+  Map<String,Object> reviewInput(Map<String,Object> job,Map<String,Object> grant,Map<String,Object> obs) throws Exception {
+    var body=receiptInput(job,grant);body.put("approvalId",grant.get("id"));body.put("observationId",obs.get("id"));return body;
+  }
   Map<String,Object> receiptInput(Map<String,Object> job,Map<String,Object> grant) throws Exception {
     var preview=body(preview((Map<String,Object>)grant.get("selection"),1).andExpect(status().isOk()));
     var hashes=new HashMap<String,Object>();
     for(var item:(List<Map<String,Object>>)preview.get("materials"))hashes.put((String)item.get("materialRef"),"file".equals(item.get("kind"))?((Map<?,?>)item.get("file")).get("sha256"):item.get("sha256"));
     var receipts=((List<Map<String,Object>>)grant.get("bindings")).stream().map(b->Map.of("fieldRef",b.get("fieldRef"),"materialRef",b.get("materialRef"),"sha256",hashes.get(b.get("materialRef")),"inputVerified",true,"persisted",false,"submissionAuthorized",false)).toList();
-    return new HashMap<>(Map.of("leaseToken",job.get("leaseToken"),"receipts",receipts));
+    return new HashMap<>(Map.of("leaseToken",job.get("leaseToken"),"approvalId",grant.get("id"),"observationId",grant.get("observationId"),"receipts",receipts));
   }
   @Test void queueObservationApprovalInputAndReceiptKeepSeparateStates() throws Exception {
     var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk()).andExpect(jsonPath("$.job.state").value("applying"));
@@ -119,5 +127,48 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
     var job=queued();jdbc.update("UPDATE automation_input_job SET created_at=? WHERE id=?",Timestamp.from(Instant.now().minusSeconds(300)),job.get("id"));
     for(int i=0;i<22;i++)jdbc.update("INSERT INTO automation_input_job(id,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,state,created_at,updated_at,expires_at) SELECT ?,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,'cancelled',CURRENT_TIMESTAMP,updated_at,expires_at FROM automation_input_job WHERE id=?",UUID.randomUUID().toString(),job.get("id"));
     mvc.perform(get("/api/v1/automation-input/jobs").with(owner(1))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(20)).andExpect(jsonPath("$[0].id").value(job.get("id")));
+  }
+  @Test void conditionalRoundKeepsPartialHistoryAndRequiresFreshApproval() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());var oldJob=new HashMap<>(job);
+    var obs=body(agent(device,"observations",nextObservationInput(job)).andExpect(status().isOk()));
+    var request=reviewInput(job,grant,obs);var receipts=(List<Map<String,Object>>)request.get("receipts");request.put("receipts",List.of(receipts.getFirst()));
+    String route="jobs/"+job.get("id")+"/reobserve";
+    agent(device,route,request).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval")).andExpect(jsonPath("$.approvalId").isEmpty())
+        .andExpect(jsonPath("$.rounds[0].result.receipts.length()").value(1)).andExpect(jsonPath("$.rounds[0].nextObservationId").value(obs.get("id")));
+    agent(device,route,request).andExpect(status().isOk());
+    var conflict=new HashMap<>(request);conflict.put("receipts",List.of());agent(device,route,conflict).andExpect(status().isConflict());
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_approval WHERE id=?",String.class,grant.get("id"))).isEqualTo("revoked");
+    agent(device,"approvals/"+grant.get("id")+"/resolve",resolution(obs,"question_1")).andExpect(status().isConflict());
+    var next=grantInput(obs);approve(next,1).andExpect(status().isOk());job.put("observationId",obs.get("id"));start(job,next);
+    begin(oldJob).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_APPROVAL_CHANGED"));
+    begin(job).andExpect(status().isOk());begin(job).andExpect(status().isConflict());
+    agent(device,"jobs/"+job.get("id")+"/result",receiptInput(oldJob,grant)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_APPROVAL_CHANGED"));
+    agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,next)).andExpect(status().isOk()).andExpect(jsonPath("$.rounds.length()").value(2)).andExpect(jsonPath("$.rounds[1].state").value("verified"));
+    jdbc.update("DELETE FROM pc_question_device WHERE device_id=?",device.get("deviceId"));assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_round",Integer.class)).isZero();
+  }
+  @Test void reobservationRejectsDifferentSessionPageDeviceAndUnchangedRevision() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
+    for(String mode:List.of("session","url","revision","device")) {
+      var input=nextObservationInput(job);var other=device;
+      if(mode.equals("session"))input.put("siteSessionId",UUID.randomUUID().toString());
+      if(mode.equals("url"))input.put("pageUrl","https://careers.example.com/other");
+      if(mode.equals("revision"))input.put("pageRevision","b".repeat(64));
+      if(mode.equals("device")){other=pc.begin("다른 PC","other");pc.approve(1,(String)other.get("connectionCode"));}
+      var obs=body(agent(other,"observations",input).andExpect(status().isOk()));
+      agent(device,"jobs/"+job.get("id")+"/reobserve",reviewInput(job,grant,obs)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_JOB_REOBSERVATION_MISMATCH"));
+    }
+  }
+  @Test void reobservationChecksPartialHashCancellationAndRoundLimit() throws Exception {
+    var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
+    for(int round=1;round<=10;round++) {
+      var obs=body(agent(device,"observations",nextObservationInput(job)).andExpect(status().isOk()));var request=reviewInput(job,grant,obs);
+      String route="jobs/"+job.get("id")+"/reobserve";
+      if(round==1){var invalid=new HashMap<>(request);var r=new HashMap<>(((List<Map<String,Object>>)request.get("receipts")).getFirst());r.put("sha256","f".repeat(64));invalid.put("receipts",List.of(r));agent(device,route,invalid).andExpect(status().isUnprocessableContent());}
+      if(round==10){agent(device,route,request).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_ROUND_LIMIT"));break;}
+      agent(device,route,request).andExpect(status().isOk());job.put("observationId",obs.get("id"));grant=grantInput(obs);approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());
+    }
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(status().isOk());
+    var obs=body(agent(device,"observations",nextObservationInput(job)).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/reobserve",reviewInput(job,grant,obs)).andExpect(status().isConflict());
   }
 }

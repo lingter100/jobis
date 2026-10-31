@@ -62,7 +62,17 @@ public class InputJobService {
     value.put("state",row.state);value.put("observationId",row.observation);value.put("approvalId",row.approval);
     value.put("expiresAt",row.expires.toString());value.put("errorCode",row.error);
     value.put("result",row.result==null?null:FormObservationValidator.read(row.result));
+    value.put("rounds",rounds(row.id));
     value.put("persisted",false);value.put("submissionAuthorized",false);return value;
+  }
+  private List<Map<String,Object>> rounds(String job) {
+    return work.jdbc.query("SELECT * FROM automation_input_round WHERE job_id=? ORDER BY sequence_no",(r,n)->{
+      var value=new LinkedHashMap<String,Object>();value.put("sequence",r.getInt("sequence_no"));
+      value.put("observationId",r.getString("observation_id"));value.put("approvalId",r.getString("approval_id"));
+      value.put("state",r.getString("state"));value.put("nextObservationId",r.getString("next_observation_id"));
+      value.put("result",r.getString("receipts_json")==null?null:FormObservationValidator.read(r.getString("receipts_json")));
+      return (Map<String,Object>)value;
+    },job);
   }
   public Map<String,Object> create(long owner,Create input) {
     owner(owner,input.expectedOwnerId());var target=work.gateway.materialTarget(input.postingId(),input.positionId());String digest=hash(canonical(input));
@@ -131,27 +141,59 @@ public class InputJobService {
       if(row.approval!=null) { require(row.approval.equals(input.approvalId().toString()),409,"INPUT_JOB_APPROVAL_CHANGED");return view(row); }
       require(row.state.equals("awaiting_approval"),409,"INPUT_JOB_STATE_CHANGED");grant(row,input.approvalId().toString());
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE approval_id=?",Integer.class,input.approvalId().toString())==0,409,"INPUT_APPROVAL_ALREADY_USED");
+      require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_round WHERE approval_id=?",Integer.class,input.approvalId().toString())==0,409,"INPUT_APPROVAL_ALREADY_USED");
       work.jdbc.update("UPDATE automation_input_job SET approval_id=?,state='input_queued',updated_at=? WHERE id=?",input.approvalId().toString(),Timestamp.from(now()),id);return view(row(owner,id));});
   }
-  public Map<String,Object> begin(String device,String credential,String id,Lease input) {
+  public Map<String,Object> begin(String device,String credential,String id,Begin input) {
     long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
       // 응답을 잃어도 두 번째 begin에는 작업을 주지 않는다. 그대로 입력했는지 알 수 없기 때문이다.
       require(row.state.equals("input_queued"),409,"INPUT_JOB_ALREADY_STARTED_OR_STOPPED");var grant=grant(row,row.approval);
+      require(input.observationId().toString().equals(row.observation)&&input.approvalId().toString().equals(row.approval),409,"INPUT_JOB_APPROVAL_CHANGED");
+      int sequence=work.jdbc.queryForObject("SELECT COALESCE(MAX(sequence_no),0)+1 FROM automation_input_round WHERE job_id=?",Integer.class,id);
+      require(sequence<=10,409,"INPUT_JOB_ROUND_LIMIT");
+      work.jdbc.update("INSERT INTO automation_input_round(job_id,sequence_no,observation_id,approval_id,state,created_at,updated_at) VALUES(?,?,?,?,'applying',?,?)",id,sequence,row.observation,row.approval,Timestamp.from(now()),Timestamp.from(now()));
       state(row,"applying",null);return Map.of("job",view(row(owner,id)),"approval",grant,"observation",approvals.getObservation(owner,row.observation));});
   }
+  private void validateReceipts(long owner,Row row,List<Receipt> receipts,boolean complete,Map<String,Object> target) {
+    var input=(InputApprovalInput.Approval)grant(row,row.approval).get("approval");var bindings=input.bindings();
+    require((!complete||receipts.size()==bindings.size()) && receipts.stream().map(Receipt::fieldRef).distinct().count()==receipts.size()
+        &&receipts.stream().allMatch(r->bindings.stream().anyMatch(b->b.fieldRef().equals(r.fieldRef())&&b.materialRef().equals(r.materialRef()))),422,"INPUT_JOB_RECEIPTS_MISMATCH");
+    var hashes=approvals.receiptHashes(owner,row.approval,target);
+    require(receipts.stream().allMatch(r->r.sha256().equals(hashes.get(r.fieldRef()))),422,"INPUT_JOB_RECEIPT_HASH_MISMATCH");
+  }
+  public Map<String,Object> reobserve(String device,String credential,String id,Reobserve input) {
+    long owner=deviceOwner(device,credential);var pending=row(owner,id);require(pending.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+    var target=work.gateway.materialTarget(pending.posting,pending.position);
+    String transition=hash(canonical(Map.of("approvalId",input.approvalId(),"observationId",input.observationId(),"receipts",input.receipts())));
+    return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      var prior=work.jdbc.queryForList("SELECT transition_hash FROM automation_input_round WHERE job_id=? AND approval_id=? AND transition_hash IS NOT NULL",String.class,id,input.approvalId().toString());
+      if(!prior.isEmpty()) {require(prior.getFirst().equals(transition),409,"INPUT_JOB_REOBSERVATION_CONFLICT");return view(row);}
+      require(row.state.equals("applying")&&input.approvalId().toString().equals(row.approval),409,"INPUT_JOB_STATE_CHANGED");
+      require(rounds(id).size()<10,409,"INPUT_JOB_ROUND_LIMIT");
+      var previous=(InputApprovalInput.Observation)approvals.getObservation(owner,row.observation).get("observation");
+      var observed=approvals.getObservation(owner,input.observationId().toString());var next=(InputApprovalInput.Observation)observed.get("observation");
+      require(device.equals(observed.get("deviceId"))&&row.posting.equals(next.postingId())&&row.position.equals(next.positionId())
+          &&row.targetHash.equals(FormWorkspaceService.hash(observed.get("target")))
+          &&previous.pageUrl().equals(next.pageUrl())&&previous.siteSessionId().equals(next.siteSessionId())
+          &&!previous.pageRevision().equals(next.pageRevision()),422,"INPUT_JOB_REOBSERVATION_MISMATCH");
+      require(now().isBefore(Instant.parse((String)observed.get("expiresAt"))),409,"INPUT_OBSERVATION_EXPIRED");
+      validateReceipts(owner,row,input.receipts(),false,target);
+      int changed=work.jdbc.update("UPDATE automation_input_round SET state='reobserved',next_observation_id=?,receipts_json=?,transition_hash=?,updated_at=? WHERE job_id=? AND approval_id=? AND state='applying'",
+          input.observationId().toString(),canonical(Map.of("receipts",input.receipts())),transition,Timestamp.from(now()),id,row.approval);
+      require(changed==1,409,"INPUT_JOB_ROUND_CHANGED");revoke(row);
+      work.jdbc.update("UPDATE automation_input_job SET observation_id=?,approval_id=NULL,state='awaiting_approval',updated_at=? WHERE id=?",input.observationId().toString(),Timestamp.from(now()),id);
+      return view(row(owner,id));});
+  }
   public Map<String,Object> result(String device,String credential,String id,Result input) {
-    long owner=deviceOwner(device,credential);String body=canonical(Map.of("receipts",input.receipts())),digest=hash(body);
+    long owner=deviceOwner(device,credential);String body=canonical(Map.of("receipts",input.receipts(),"observationId",input.observationId(),"approvalId",input.approvalId())),digest=hash(body);
     var pending=row(owner,id);require(pending.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
     // 외부 공고 조회는 DB 잠금 전. 이미 수락한 동일 영수증 재전송은 당시 결과만 돌려준다.
     var target=pending.resultHash==null?work.gateway.materialTarget(pending.posting,pending.position):pending.target;
     return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      require(input.observationId().toString().equals(row.observation)&&input.approvalId().toString().equals(row.approval),409,"INPUT_JOB_APPROVAL_CHANGED");
       if(row.resultHash!=null) { require(row.resultHash.equals(digest),409,"INPUT_JOB_RESULT_CONFLICT");return view(row); }
-      require(row.state.equals("applying"),409,"INPUT_JOB_STATE_CHANGED");var grant=grant(row,row.approval);
-      var bindings=((InputApprovalInput.Approval)grant.get("approval")).bindings();
-      require(input.receipts().size()==bindings.size()&&input.receipts().stream().map(Receipt::fieldRef).distinct().count()==bindings.size()
-          &&bindings.stream().allMatch(b->input.receipts().stream().anyMatch(r->b.fieldRef().equals(r.fieldRef())&&b.materialRef().equals(r.materialRef()))),422,"INPUT_JOB_RECEIPTS_MISMATCH");
-      var hashes=approvals.receiptHashes(owner,row.approval,target);
-      require(input.receipts().stream().allMatch(r->r.sha256().equals(hashes.get(r.fieldRef()))),422,"INPUT_JOB_RECEIPT_HASH_MISMATCH");
+      require(row.state.equals("applying"),409,"INPUT_JOB_STATE_CHANGED");validateReceipts(owner,row,input.receipts(),true,target);
+      require(work.jdbc.update("UPDATE automation_input_round SET state='verified',receipts_json=?,updated_at=? WHERE job_id=? AND approval_id=? AND state='applying'",body,Timestamp.from(now()),id,row.approval)==1,409,"INPUT_JOB_ROUND_CHANGED");
       work.jdbc.update("UPDATE automation_input_job SET state='input_verified',result_json=?,result_hash=?,updated_at=? WHERE id=?",body,digest,Timestamp.from(now()),id);
       return view(row(owner,id));});
   }
