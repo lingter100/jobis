@@ -61,6 +61,7 @@
 | [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
 | [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
 | [TS-0051](troubleshooting/0051-integrated-app-auth-smoke.md) | 웹 포함 앱의 실제 인증 검증 안정화 | desktop | 해결 (패키지 검증) |
+| [TS-0052](troubleshooting/0052-csrf-read-rotation.md) | 로그인 상태 조회 중 CSRF 토큰 변경으로 승인 요청 실패 | api | 해결 확인 (배포 전) |
 
 ## 실험
 
@@ -165,3 +166,4 @@
 | [EXP-0097](experiments/0097-approved-select-input.md) | 선택형 지원 항목 승인과 정확한 선택 검증 | desktop | 계획 |
 | [EXP-0098](experiments/0098-input-receipt-material-hash.md) | PC 입력 결과와 승인 원본 해시 대조 | api | 계획 |
 | [EXP-0099](experiments/0099-approved-radio-input.md) | 라디오 그룹 이력 입력과 변경 감지 | desktop | 계획 |
+| [EXP-0100](experiments/0100-conditional-input-rounds.md) | 조건부 문항 재관찰과 입력 회차 검증 | api · desktop · web | 로컬 검증 완료 |
