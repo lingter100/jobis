@@ -121,3 +121,4 @@
 | [0104](0104-explicit-hidden-file-surface.md) | 숨긴 첨부칸의 표시 라벨 검증 | 제안 |
 | [0105](0105-single-group-text-label.md) | 단일 문항 그룹의 표시 라벨 연결 | 제안 |
 | [0106](0106-live-form-model-verification.md) | 실제 지원 양식의 모델 연결과 임시저장 검증 | 제안 |
+| [0107](0107-bounded-site-transfer.md) | 지원서 업로드와 저장 증거 수준 분리 | 제안 |
