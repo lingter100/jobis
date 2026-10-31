@@ -31,7 +31,7 @@
 | `/{id}/result` | `{leaseToken, receipts:[...]}`. 모든 승인 필드의 입력 확인 영수증을 저장. 같은 결과 재전송은 허용하고 다른 결과는 409 |
 | `/{id}/failed` | `{leaseToken,errorCode}`. 정해진 PC 오류 코드만 받고 원문·예외 문자열은 저장하지 않음 |
 
-영수증의 각 항목은 `fieldRef`, `materialRef`, `sha256`, `inputVerified:true`, `persisted:false`, `submissionAuthorized:false`다. 승인하지 않은 필드, 중복/누락, 임의 저장 완료 주장은 거절한다. 서버가 외부 사이트를 독립 검증한 결과가 아니라 **PC의 DOM/파일 바이트 읽기 확인 보고**다.
+영수증의 각 항목은 `fieldRef`, `materialRef`, `sha256`, `inputVerified:true`, `persisted:false`, `submissionAuthorized:false`다. 승인하지 않은 필드, 중복/누락, 임의 저장 완료 주장은 거절한다. 첫 결과 수신 때 현재 공고와 승인 원본 버전·해시를 다시 대조하며 다른 내용 해시는 INPUT_JOB_RECEIPT_HASH_MISMATCH로 거절한다. 이미 수락한 동일 결과의 재전송은 당시 결과 조회로 처리하므로 이후 원본 변경이 과거 성공을 지우지는 않는다. 서버가 외부 사이트를 독립 검증한 결과가 아니라 **PC의 DOM/파일 바이트 읽기 확인 보고**다.
 
 ## 중단과 재시도
 
