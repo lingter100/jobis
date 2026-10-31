@@ -48,6 +48,7 @@ export type InputApproval = {
   state: "active" | "revoked" | "expired";
   expiresAt: string;
   approval: {
+    previewHash: string;
     observationId: string;
     selection: MaterialSelection;
     bindings: { fieldRef: string; materialRef: string }[];

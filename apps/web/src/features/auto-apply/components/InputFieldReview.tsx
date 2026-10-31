@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { categoryLabel, fileSize } from "@/features/career-profile/types";
 import { PersonalApiError, personalRequest } from "@/features/personal-api";
+import { InputJobPanel } from "./InputJobPanel";
 import {
   bindingProblem,
   canReviewObservation,
@@ -87,6 +88,7 @@ export function InputFieldReview({
       grant.state === "active" &&
       Date.parse(grant.expiresAt) > now &&
       grant.approval.selection.expectedOwnerId === selection.expectedOwnerId &&
+      grant.approval.previewHash === previewHash &&
       grant.approval.selection.postingId === selection.postingId &&
       grant.approval.selection.positionId === selection.positionId,
   );
@@ -173,6 +175,11 @@ export function InputFieldReview({
   return (
     <section aria-label="실제 지원 문항과 자료 연결" className="rounded-lg bg-white p-5">
       <h2 className="mb-2 text-lg font-semibold">4. 실제 문항과 자료 연결</h2>
+      <InputJobPanel
+        selection={selection}
+        grants={active}
+        onObserved={() => setRefresh((value) => value + 1)}
+      />
       <p className="text-sm text-[#666]">
         PC가 확인한 현재 페이지의 입력칸입니다. 다음 단계나 조건에 따라 다른 문항이 더 나올 수
         있습니다.
