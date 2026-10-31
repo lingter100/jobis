@@ -211,10 +211,11 @@ export async function captureInputPage(page, context) {
             continue;
           }
           if (
-            meta.maxLength !== null &&
-            (!Number.isSafeInteger(meta.maxLength) ||
-              meta.maxLength < 0 ||
-              meta.maxLength > 1000000)
+            meta.limitRequiresReview ||
+            (meta.maxLength !== null &&
+              (!Number.isSafeInteger(meta.maxLength) ||
+                meta.maxLength < 0 ||
+                meta.maxLength > 1000000))
           ) {
             unread.add("LENGTH_REQUIRES_REVIEW");
             continue;

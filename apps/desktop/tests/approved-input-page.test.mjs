@@ -144,6 +144,52 @@ function radioForm(options = "") {
   return `<fieldset><legend>졸업 상태</legend><label>재학<input type="radio" name="status" value="same"></label><label>졸업<input type="radio" name="status" value="same" ${options}></label></fieldset>`;
 }
 
+const groupedQuestion = (question = "지원 동기 (최대 12자)") =>
+  `<div role="group"><label for="missing-label-target">${question}</label><div><textarea></textarea><div>0/12</div></div></div>`;
+
+test("한 문항 그룹의 끊긴 라벨을 연결하고 표시 분량을 넘는 원문은 입력하지 않는다", async () => {
+  await fixture(groupedQuestion(), async (page, snapshot) => {
+    assert.equal(snapshot.input.fields.length, 1);
+    const field = snapshot.input.fields[0];
+    assert.equal(field.label, "지원 동기 (최대 12자)");
+    assert.equal(field.maxLength, 12);
+    assert.equal(field.lengthUnit, "UTF16");
+    await assert.rejects(applyApprovedField({...authority(snapshot, field, answer("가".repeat(13))), page}), /PC_ANSWER_LENGTH_EXCEEDED/);
+    assert.equal(await page.locator('textarea').inputValue(), "");
+    const original = "  원문 😀\n유지  ";
+    assert.equal(original.length, 12);
+    const receipt = await applyApprovedField({...authority(snapshot, field, answer(original)), page});
+    assert.equal(await page.locator('textarea').inputValue(), original);
+    assert.equal(receipt.persisted, false);
+  });
+});
+
+test("그룹 안에 여러 문항·라벨 또는 다른 칸의 라벨이 있으면 추측하지 않는다", async () => {
+  const cases = [
+    '<div role="group"><label>공통 문항</label><textarea></textarea><textarea></textarea></div>',
+    '<div role="group"><label>지원 동기</label><label>경험</label><textarea></textarea></div>',
+    '<input id="elsewhere" hidden><div role="group"><label for="elsewhere">지원 동기</label><textarea></textarea></div>',
+    '<div role="group"><label hidden>지원 동기</label><textarea></textarea></div>',
+    '<div><label>지원 동기</label><textarea></textarea></div>',
+    groupedQuestion("지원 동기 (최소 2자, 최대 12자)"),
+    groupedQuestion("지원 동기 (최대 12바이트)"),
+  ];
+  for (const html of cases) await fixture('<label>명시적 문항<textarea></textarea></label>' + html, async (page, snapshot) => {
+    assert.deepEqual(snapshot.input.fields.map(f => f.label), ["명시적 문항"]);
+  });
+});
+
+test("그룹 문항의 분량이 승인 후 바뀌면 원문 조회 전에 재관찰한다", async () => {
+  await fixture(groupedQuestion(), async (page, snapshot) => {
+    const auth = authority(snapshot, snapshot.input.fields[0], answer("승인 원문"));
+    let reads = 0;
+    auth.client.resolve = async () => { reads++; throw new Error("should not resolve"); };
+    await page.locator('label').evaluate(e => e.textContent = "지원 동기 (최대 6자)");
+    await assert.rejects(applyApprovedField({...auth, page}), /PC_INPUT_FIELD_CHANGED/);
+    assert.equal(reads, 0);
+  });
+});
+
 test("날짜의 contenteditable spinbutton은 자소서 편집기로 분류하지 않는다", async () => {
   await fixture('<label>지원 동기<textarea></textarea></label>' +
     '<div contenteditable="true" role="spinbutton" aria-label="년" aria-valuemin="1900" aria-valuemax="2100"></div>' +
