@@ -160,3 +160,4 @@
 | [EXP-0078](experiments/0078-posting-work-conditions.md) | 팀 모델 근무조건 여섯 항목 확장 검증 | ai | CPU 완료·GPU 생략 |
 | [EXP-0093](experiments/0093-integrated-desktop-automation.md) | 웹 포함 앱 연결과 파일 용도 오입력 방어 검증 | desktop | CPU·패키지 검증 완료 |
 | [EXP-0094](experiments/0094-central-approved-materials.md) | 중앙 자소서 원본 저장과 승인 무효화 검증 | api · web | 진행 중 |
+| [EXP-0095](experiments/0095-pc-input-job-lifecycle.md) | PC 양식 관찰과 승인 입력 작업 연결 검증 | desktop | 현재 페이지 연결 검증 완료 |
