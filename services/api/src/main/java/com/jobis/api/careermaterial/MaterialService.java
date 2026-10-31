@@ -326,7 +326,7 @@ public class MaterialService {
     String type = switch (category) {
       case RESUME -> "RESUME";
       case PORTFOLIO -> "PORTFOLIO";
-      case PHOTO, CAREER_STATEMENT -> "OTHER";
+      case PHOTO, CAREER_STATEMENT, COVER_LETTER -> "OTHER";
       default -> "PROOF";
     };
     var now = Timestamp.from(clock.instant());

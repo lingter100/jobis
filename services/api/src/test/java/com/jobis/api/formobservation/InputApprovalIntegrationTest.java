@@ -120,8 +120,8 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
     }
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_approval",Integer.class)).isZero();
   }
-  @Test void resumeAndCareerStatementCannotSubstituteForEachOther() throws Exception {
-    for(String purpose:List.of("RESUME","CAREER_STATEMENT")) {
+  @Test void applicationDocumentPurposesCannotSubstituteForEachOther() throws Exception {
+    for(String purpose:List.of("RESUME","CAREER_STATEMENT","COVER_LETTER")) {
       jdbc.update("UPDATE career_material SET category=? WHERE id=?",purpose,material);
       var field=new HashMap<>(fileField());field.put("filePurpose",purpose);
       var observation=observationInput();observation.put("fields",List.of(textField(),field));
