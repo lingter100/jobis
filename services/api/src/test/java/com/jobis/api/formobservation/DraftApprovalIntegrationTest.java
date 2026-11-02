@@ -15,6 +15,57 @@ import org.springframework.test.web.servlet.ResultActions;
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
     "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:draft-approval-test-schema.sql"})
 class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
+  private final String mrsKey="mrs-"+"a".repeat(24);
+  Map<String,Object> mrsSelection;
+  String mrsMaterial;
+  Map<String,Object> mrsInput(String step) throws Exception {
+    String url="https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step="+step;
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
+    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0))),document);
+    mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of());
+    Map<String,Object> field=textField();String observed="question_1";
+    if(step.equals("2")){mrsSelection.put("files",input().get("files"));mrsMaterial="file:"+material;field=fileField();observed="proof_1";}
+    else if(step.equals("3")){
+      String row=UUID.randomUUID().toString();
+      jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","교육 1","values",Map.of("name","고정 원문")))));
+      mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
+    }else{mrsSelection.put("answers",input().get("answers"));mrsMaterial="answer:"+document+":"+answer;}
+    var job=claimed();var oi=observationInput();oi.put("pageUrl",url);oi.put("fields",List.of(field));
+    var obs=body(agent(device,"observations",oi).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
+    var grant=grantInput(obs);grant.put("selection",mrsSelection);grant.put("previewHash",body(preview(mrsSelection,1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef",observed,"materialRef",mrsMaterial)));
+    approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
+    Map<String,Object> savedField=step.equals("2")?Map.of("key",mrsKey,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0):Map.of("key",mrsKey,"kind","TEXT","sha256",FormObservationValidator.hash(""));
+    Map<String,Object> question=step.equals("2")?Map.of("key",mrsKey,"label","성적증명서","kind","FILE_REFERENCE","purpose","TRANSCRIPT","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3):Map.of("key",mrsKey,"label","교육 또는 문항","maxLength",100);
+    return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","inputJobId",job.get("id"),"adapterId","mrs-step.v1","sectorId",step,
+      "before",Map.of("principalSha256","a".repeat(64),"targetSha256",FormWorkspaceService.hash(List.of("mrs-step.v1","12",step)),"formSha256","b".repeat(64),"state","draft","fields",List.of(savedField)),"questions",List.of(question)));
+  }
+  Map<String,Object> mrsGrant(Map<String,Object> prep) throws Exception {
+    return new HashMap<>(Map.of("expectedOwnerId","1","preparationHash",prep.get("preparationHash"),"previewHash",body(preview(mrsSelection,1)).get("previewHash"),"selection",mrsSelection,"bindings",List.of(Map.of("key",mrsKey,"materialRef",mrsMaterial)),"allowSave",true));
+  }
+  @Test void mrsEducationUsesCurrentProfileAndCannotSaveAfterProfileChanges() throws Exception {
+    var prepared=body(agent(device,"drafts",mrsInput("3")).andExpect(status().isOk()).andExpect(jsonPath("$.scope").value("mrs_approved_step")));
+    var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));var consumed=consumeDraft(approved);
+    jdbc.update("UPDATE application_profile SET revision=2 WHERE member_id=1");
+    agent(device,"drafts/"+approved.get("id")+"/check",Map.of("consumeToken",consumed.get("consumeToken"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+  }
+  @Test void mrsTranscriptReferenceHasSeparateVerificationLevel() throws Exception {
+    var prepared=body(agent(device,"drafts",mrsInput("2")).andExpect(status().isOk()));
+    var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));var consumed=consumeDraft(approved);var result=successReceipt(approved,consumed);
+    agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isUnprocessableContent());result.put("status","saved_reference_verified");
+    agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isOk());
+  }
+  @Test void mrsMissingFilePurposeIsRejectedWithoutServerError() throws Exception {
+    var input=mrsInput("2");var question=new HashMap<>((Map<String,Object>)((List<?>)input.get("questions")).getFirst());
+    question.remove("purpose");input.put("questions",List.of(question));
+    agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_FILE_PROOF_INVALID"));
+  }
+  @Test void mrsQuestionAndStageCannotBeRelabeledAsLegacyProviderOrOtherStage() throws Exception {
+    var input=mrsInput("4");input.put("sectorId","3");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_SITE_TARGET_MISMATCH"));
+    input.put("sectorId","4");input.put("adapterId","autoever-application.v1");agent(device,"drafts",input).andExpect(status().isUnprocessableContent());
+    input.put("adapterId","mrs-step.v1");var prep=body(agent(device,"drafts",input).andExpect(status().isOk()));
+    var approved=body(saveGrant((String)prep.get("id"),mrsGrant(prep),1).andExpect(status().isOk()));consumeDraft(approved);agent(device,"drafts/"+approved.get("id")+"/consume",Map.of("approvalHash",approved.get("approvalHash"))).andExpect(status().isConflict());
+  }
   Map<String,Object> autoeverInput() throws Exception {
     String url="https://career.hyundai-autoever.com/ko/o/123/apply";
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","공고","positionName","직무"));
