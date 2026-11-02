@@ -4,6 +4,7 @@ python run_teacher.py --manifest DIR/manifest_pilot.jsonl --out DIR/labels_v3_32
 GPU는 Device0만 보이는 환경(커널 runtime-env의 CUDA_VISIBLE_DEVICES)에서 실행한다.
 """
 import argparse
+import hashlib
 import importlib
 import json
 import os
@@ -12,6 +13,66 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# v4 생산자와 SQL 수입기가 공유하는 CPU 검증 모듈. 독립 GPU 묶음에는 collector도 포함한다.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+def checked_record(record, ext, item):
+    """실패 원출력은 보존하고 성공 label만 반환한다."""
+    result = {k: v for k, v in record.items() if k not in (
+        "label", "stats", "known_ratio", "status", "error", "evidence_repairs", "composition_version",
+        "model_raw", "model_raw_sha256", "raw_kind", "classification_repairs",
+    )}
+    result.update(model_raw=result["raw"], model_raw_sha256=hashlib.sha256(result["raw"].encode("utf-8")).hexdigest(),
+                  raw_kind="model_response")
+    try:
+        if result["finish_reason"] != "stop":
+            raise ValueError(f"incomplete_generation:{result['finish_reason']}")
+        align = getattr(ext, "align_output", None)
+        if callable(align):
+            result["raw"], repairs = align(result["model_raw"], item)
+            if repairs:
+                result.update(raw_kind="evidence_aligned", composition_version="exact-source-evidence-v1",
+                              evidence_repairs=repairs)
+        deduplicate = getattr(ext, "deduplicate_output", None)
+        if callable(deduplicate):
+            result["raw"], repairs = deduplicate(result["raw"], item)
+            if repairs:
+                result.update(raw_kind="source_grounded", composition_version="exact-source-repair-v1",
+                              classification_repairs=repairs)
+        result["label"], result["stats"] = ext.postprocess(result["raw"], item)
+        result["known_ratio"] = round(ext.known_ratio(result["label"]), 3)
+        result["status"], result["error"] = "ok", None
+    except Exception as exc:  # noqa: BLE001 -- 실패도 원문과 함께 남긴다
+        result["label"], result["status"], result["error"] = None, "failed", f"{type(exc).__name__}: {str(exc)[:500]}"
+    return result
+
+
+def validated_attempts(record, item, ext, llm, params, tile_root, retries):
+    """최초 실패와 제한된 재추출을 모두 기록한다. 검사를 완화하거나 값을 보충하지 않는다."""
+    if not 0 <= retries <= 2:
+        raise ValueError("validation_retries는 0~2")
+    current = checked_record(record, ext, item)
+    if retries:
+        current["attempt"] = 0
+    yield current
+    for attempt in range(1, retries + 1):
+        if current["status"] == "ok" or current["finish_reason"] != "stop":
+            break
+        messages = ext.build_repair_messages(item, tile_root, current["raw"], current["error"])
+        started = time.time()
+        output = llm.chat([messages], params, use_tqdm=False)[0]
+        if len(output.outputs) != 1:
+            raise ValueError("검증 재시도는 단일 출력만 허용한다")
+        generated = output.outputs[0]
+        candidate = {
+            **current, "raw": generated.text, "finish_reason": generated.finish_reason,
+            "prompt_tokens": len(output.prompt_token_ids or []), "output_tokens": len(generated.token_ids),
+            "sec_per_item": round(time.time() - started, 2), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "attempt": attempt, "retry_of_raw_sha256": hashlib.sha256(current["raw"].encode("utf-8")).hexdigest(),
+        }
+        current = checked_record(candidate, ext, item)
+        yield current
 
 
 def main():
@@ -35,10 +96,14 @@ def main():
     ap.add_argument("--quantization", help="vLLM 양자화 방식 (예: fp8). 지정하지 않으면 원래 정밀도 (EXP-0007)")
     ap.add_argument("--n", type=int, default=1, help="공고마다 뽑을 출력 수 (self-consistency, EXP-0012). 출력마다 한 줄")
     ap.add_argument("--seed", type=int, default=0, help="vLLM 난수 시드")
+    ap.add_argument("--validation-retries", type=int, choices=(0, 1, 2),
+                    help="검증 실패 피드백 재추출 상한. 생략 시 생산자 설정 (v4.2=2, 기존 v3=0)")
     a = ap.parse_args()
     ext = importlib.import_module(a.extract_module)
     MODEL_SCHEMA, PROMPT_VERSION, build_messages = ext.MODEL_SCHEMA, ext.PROMPT_VERSION, ext.build_messages
-    known_ratio, postprocess = ext.known_ratio, ext.postprocess
+    retries = a.validation_retries if a.validation_retries is not None else getattr(ext, "VALIDATION_RETRIES", 0)
+    if retries and (a.n != 1 or not hasattr(ext, "build_repair_messages")):
+        ap.error("검증 재추출은 n=1 및 피드백을 지원하는 생산자만 허용한다")
 
     # splitlines()는 본문 속 U+2028 같은 문자에서도 줄을 나눠 JSON이 깨지므로 개행 문자로만 나눈다
     items = [json.loads(line) for line in a.manifest.read_text(encoding="utf-8").split("\n") if line.strip()]
@@ -114,15 +179,10 @@ def main():
                     rec["postprocess_version"] = ext.POSTPROCESS_VERSION
                 if a.n > 1:
                     rec["sample"] = k
-                try:
-                    if o.finish_reason != "stop":
-                        raise ValueError(f"incomplete_generation:{o.finish_reason}")
-                    rec["label"], rec["stats"] = postprocess(o.text, it)
-                    rec["known_ratio"] = round(known_ratio(rec["label"]), 3)
-                    rec["status"], rec["error"] = "ok", None
-                except Exception as e:  # noqa: BLE001 -- 실패도 원문과 함께 남긴다
-                    rec["label"], rec["status"], rec["error"] = None, "failed", f"{type(e).__name__}: {str(e)[:500]}"
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                for checked in validated_attempts(rec, it, ext, llm, params, tile_root, retries):
+                    f.write(json.dumps(checked, ensure_ascii=False) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
             f.flush()
             os.fsync(f.fileno())
             print(f"[teacher] {s + len(batch)}/{len(todo)} {sec:.1f}s/건", flush=True)

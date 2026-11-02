@@ -16,11 +16,17 @@
 | `compare_labels.py` | 두 라벨 파일(기준·대상)의 항목별 일치율·지어낸 값 비율 | 안 씀 |
 | `02_teacher_label.ipynb` | v2 시기 초안. v3에서는 `run_teacher.py`를 쓴다 | — |
 
-## 근무조건 v4 서비스 출력 (2026-10-30)
+## 근무조건 v4 서비스 출력 (2026-11-02)
 
-기존 팀 `ckpt/8b-g1-500/merged`를 그대로 사용한다. 별도 로컬 모델·재학습 없이 `extract_v4`의 생성 스키마와 프롬프트를 사용하며 `jobs[]`에 `salary/work_hours/severance`(문자열 Fact), `insurance/benefits/duties`(Fact 목록)를 추가한다. 자세한 상태·근거 규칙은 [ADR-0084](../../../../docs/adr/0084-posting-work-conditions.md)를 따른다. 실제 GPU 추론 검증은 사용자 요청으로 생략했으며 정확도·처리량은 미측정이다(EXP-0078).
+기존 팀 `ckpt/8b-g1-500/merged`를 그대로 사용한다. 별도 로컬 모델·재학습 없이 `extract_v4`의 생성 스키마와 프롬프트를 사용하며 `jobs[]`에 `salary/work_hours/severance`(문자열 Fact), `insurance/benefits/duties`(Fact 목록)를 추가한다. 자세한 상태·근거 규칙은 [ADR-0084](../../../../docs/adr/0084-posting-work-conditions.md)를 따른다. 최초에는 실제 GPU 검증을 생략했지만(EXP-0078), 이후 H200 검증에서 의미 오류를 확인했다([EXP-0081](../../../../docs/records/experiments/0081-posting-h200-v4-validation.md)). 후속 개선과 실제 DB 재검증은 [EXP-0082](../../../../docs/records/experiments/0082-posting-v41-semantic-validation.md)에 기록한다.
 
-`serve_batch.sh`의 기본 추출 모듈은 v4다. **Git/develop 웹 배포만으로 별도 GPU 작업 폴더가 갱신되지는 않는다.** GPU 서버에 저장소의 `extract_v4.py`, `run_teacher.py`, `serve_batch.sh`를 반영하고 기존 v3~v3.5 모듈을 함께 둔 뒤 다음 실행부터 사용한다. 진행 중인 기존 작업은 중지하지 않는다. 같은 날짜의 v3 결과를 보존하려고 v4 출력은 `data/serving/posting_extract/YYYYMMDD-v4/`에 저장한다. `SERVE_EXTRACT=extract_v35`를 지정하면 기존 날짜별 경로와 v3 계약을 쓴다.
+저장소의 `serve_batch.sh` 기본 추출 모듈은 v4다. **Git/develop 웹 배포만으로 별도 GPU 작업 폴더가 갱신되지는 않는다.** 전체 `services/ai` 구조에서 실행하거나, 독립 GPU 폴더에는 `extract_v3.py`~`extract_v35.py`, `extract_v4.py`, `evidence_alignment.py`, `run_teacher.py`와 `collector/__init__.py`, `collector/condition_audit.py`를 함께 배치한다. 이번 검증은 전용 폴더에서만 실행하며 공용 GPU 실행기는 바꾸지 않는다. 같은 날짜의 v3 결과를 보존하려고 v4 출력은 `data/serving/posting_extract/YYYYMMDD-v4/`에 저장한다. `SERVE_EXTRACT=extract_v35`를 지정하면 기존 날짜별 경로와 v3 계약을 쓴다.
+
+`teacher-v4.4-work-conditions` / `v4.4`의 `conditions-v5` 검사는 보험·퇴직제도 혼합, 명시된 보험/퇴직/휴가·식사·주간 근무일과 일부 명확한 업무 목록의 누락, 근거 부적합·부정 조건 손실·값의 제어문자·번호형 해외 근무지 손실·경력 분류와 자격요건의 모순을 검사한다. 범용 의미 정답 판정은 아니며 단서가 없는 임의 문장과 직무별 적용 범위는 별도 검수가 필요하다. 검사 실패 시 같은 모델에 오류 위치와 실제 근거 후보를 돌려주어 최대 2회 재추출하고 모든 시도를 JSONL에 남긴다(`attempt`, `retry_of_raw_sha256`). 값은 있어도 잘못된 인용으로 unknown이 된 경우를 구별하며 규칙으로 값/근거를 채우지 않는다. `--validation-retries 0`은 재시도를 끈다. 기존 v3는 기본 0회이며 다중 샘플(`--n > 1`)과 재추출은 함께 쓰지 않는다. 새 프롬프트 결과는 SQL 수입·소비 어댑터에서도 검사하며 실패한 label을 정상 표로 저장하지 않는다. 문법 컴파일 등 생성 엔진 오류는 의미 수정 재시도를 하지 않는다. 전체 생성 형식은 유지하고 location 문자열만 300자에서 1200자로 늘려 여러 상세 주소를 보존한다.
+
+v4.4는 팀 모델이 학습한 전체 JSON 생성 형식을 유지한다. 단일 직무의 명시적 자격요건/근무지역 구역에서 세부 조항·전체 주소 누락, 본문 경력무관과 enum의 불일치, 주당 근무일수의 benefits 혼입, 고용주 수당의 preferred 혼입과 순수 우대 문구의 requirements 혼입을 추가 검사한다. 구역 제목과 실제 요구사항을 구분하고 우대 조건을 필수로 올리지 않는다. 단일 직무에서 모델이 이미 출력한 known 문자열이 원문에 **정확히 한 번** 있고 같은 절의 부정 조건이 누락되지 않았을 때만, 잘못된 근거 참조를 그 원문 구절에 연결한다(직무명·여섯 확장 필드·자격요건·우대사항). 값 내용·상태·기존 근거는 바꾸지 않는다. 보험/퇴직제도 전용 항목에 정확히 같은 값이 있고 양쪽의 실제 원문 근거와 유일한 일치·부정 조건을 확인한 경우에만 benefits의 중복 사실을 제거한다. 근무시간과 정확히 같은 주간 일정의 benefits 중복, 지급 혜택과 정확히 같은 수당의 preferred 중복도 같은 근거 조건에서 제거한다. preferred와 정확히 같은 순수 우대 문구는 requirements에서 제거하되 필수 기준이나 혼합 문장은 제외한다. 휴가와 일정이 섞인 문장은 통째로 지우지 않고 재추출한다. 전용 항목은 보존하며 새로운 사실을 만들거나 이동하지 않는다. 여러 직무, 반복 출현, 공백 차이, 근무지·경력 분류값, 누락된 사실은 이 방식으로 채우지 않는다. 조립 후에도 같은 의미 검사를 적용하고 남은 오류만 기존 전체 JSON 재추출을 최대 두 번 수행한다.
+
+실제 모델 응답은 `model_raw`와 `model_raw_sha256`에 보존한다. 근거를 연결한 조립본은 `raw_kind=evidence_aligned`, `composition_version=exact-source-evidence-v1`, `evidence_repairs`의 필드 경로·이전/새 참조·원문 위치·해시로 구분한다. 중복 제거가 있으면 `raw_kind=source_grounded`, `composition_version=exact-source-repair-v1`, `classification_repairs`에 제거 경로·전용 항목 경로·제거된 사실 해시를 남긴다. `raw`에는 기존 후처리가 검사할 조립본을 넣으며 이를 순수 모델 출력으로 표시하지 않는다. 원출력과 모든 재시도/보정 이력은 실행 JSONL에 남는다. SQL에는 기존 원문 본문과 검증된 분석 label을 저장하며 DDL은 바뀌지 않는다. 새 필드별 생성 형식은 실제 팀 모델에서 성능이 악화되어 채택하지 않았다([EXP-0083](../../../../docs/records/experiments/0083-posting-field-repair.md)). 나머지 항목 검증은 [EXP-0084](../../../../docs/records/experiments/0084-posting-completeness.md)에 기록한다.
 
 결과 파일을 수집 DB가 있는 환경으로 가져온 뒤 다음 순서로 저장한다. 공유 DB의 다른 표를 덮지 않도록 기존 분석 전용 publish를 쓴다. 실제 결과가 없는 상태에서 합성 결과를 공유 DB에 넣지 않는다.
 
@@ -30,7 +36,7 @@ python -m collector.analysis import /path/to/labels_serving.jsonl --manifest /pa
 python -m collector.shared_db publish --tables posting_analysis
 ```
 
-import는 실행 기록의 `postprocess_version`을 우선 저장하고, 이전 기록에 없으면 명시 옵션 또는 스키마별 기본값(v3.5/v4.0)을 사용한다. 원문은 기존 수집 표에 보존하고 분석 JSON은 `posting_analysis.label` → `collector_posting_analysis.label`에 저장한다. SQL DDL 변경은 없다. 기존 v3 결과는 그대로 조회하며 새 여섯 항목은 v4로 재분석·저장된 공고부터 채워진다. 조회 요청에서 추론하지 않는다. 이미지 전용 공고는 표 대신 이미지만 보여준다.
+import는 실행 기록의 `postprocess_version`을 우선 저장하고, 이전 기록에 없으면 명시 옵션 또는 스키마별 기본값(v3.5/v4.0)을 사용한다. 원문은 기존 수집 표에 보존하고 분석 JSON은 `posting_analysis.label` → `collector_posting_analysis.label`에 저장한다. SQL DDL 변경은 없다. 기존 v3 결과는 그대로 조회하며 새 여섯 항목은 v4로 재분석·저장된 공고부터 채워진다. 조회 요청에서 추론하지 않는다. 학력 표는 원문 근거가 확인된 전문학사도 표시하며, 학력 필수 기준 뒤의 괄호 속 우대 전공 때문에 학력 전체를 숨기지 않는다. 원문·모델 label은 바꾸지 않는다. 이미지 전용 공고는 표 대신 이미지만 보여준다.
 
 ## v3 형식을 쓰는 이유 (2026-10-23)
 
