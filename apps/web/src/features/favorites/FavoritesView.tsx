@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { ROUTES } from "@/constants/routes";
 import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
@@ -14,7 +15,7 @@ export function FavoritesView() {
       <div className="mb-6 flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold text-navy">즐겨찾기한 공고</h1>
         <button
-          className="text-sm text-primary underline"
+          className="min-h-10 rounded-lg border border-[#d8e2eb] px-3 text-sm font-medium text-primary hover:bg-accent disabled:opacity-40"
           onClick={() => void state.refresh()}
           disabled={state.authStatus !== "authenticated"}
         >
@@ -22,9 +23,12 @@ export function FavoritesView() {
         </button>
       </div>
       {state.authStatus === "guest" ? (
-        <div className="rounded-lg border border-[#ddd] p-8 text-center">
+        <div className="rounded-xl border border-[#e1e7ed] bg-[#f8fafc] p-8 text-center">
           <p>로그인하면 저장한 공고를 볼 수 있어요.</p>
-          <Link href={ROUTES.auth} className="mt-3 inline-block text-primary underline">
+          <Link
+            href={ROUTES.auth}
+            className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-white"
+          >
             로그인
           </Link>
         </div>
@@ -32,9 +36,12 @@ export function FavoritesView() {
         <>
           <FavoritesNotice />
           {state.status === "ready" && !state.items.length && (
-            <div className="py-20 text-center text-[#777]">
+            <div className="rounded-xl border border-dashed border-[#d8e2eb] bg-[#f8fafc] px-4 py-12 text-center text-[#667085]">
               <p>즐겨찾기한 공고가 없습니다.</p>
-              <Link href={ROUTES.jobs} className="mt-3 inline-block text-primary underline">
+              <Link
+                href={ROUTES.jobs}
+                className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-white"
+              >
                 채용공고 둘러보기
               </Link>
             </div>
@@ -43,8 +50,12 @@ export function FavoritesView() {
             {state.items.map((item) => (
               <li
                 key={item.postingId}
-                className="flex items-start justify-between gap-3 rounded-lg border border-[#ddd] bg-white p-5"
+                className="flex items-start justify-between gap-3 rounded-xl border border-[#e1e7ed] bg-white p-4 sm:p-5"
               >
+                <CompanyLogo
+                  companyName={item.companyName}
+                  className="hidden size-12 shrink-0 sm:flex"
+                />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-[#777]">{item.companyName}</p>
                   {item.availability === "DELETED" ? (
@@ -52,7 +63,7 @@ export function FavoritesView() {
                   ) : (
                     <Link
                       href={ROUTES.jobView(item.postingId)}
-                      className="mt-1 block font-semibold text-navy hover:underline"
+                      className="mt-1 block text-base leading-6 font-semibold text-navy hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                     >
                       {item.title}
                     </Link>
