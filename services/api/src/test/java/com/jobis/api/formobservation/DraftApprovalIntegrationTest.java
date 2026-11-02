@@ -197,4 +197,18 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     assertThat(stored).doesNotContain("한글","원문",(String)consumed.get("consumeToken"));
     mvc.perform(get("/api/v1/automation-drafts/"+id).with(owner(2))).andExpect(status().isNotFound());
   }
+  @Test void lostReceiptResponseCanBeReplayedAfterApprovalExpiryWithoutNewWritePermission() throws Exception {
+    var approved=approvedDraft();var consumed=consumeDraft(approved);String id=(String)approved.get("id");
+    var result=successReceipt(approved,consumed);
+    var accepted=body(agent(device,"drafts/"+id+"/result",result).andExpect(status().isOk()));
+    var original=jdbc.queryForMap("SELECT result_hash,result_json,updated_at FROM automation_draft_preparation WHERE id=?",id);
+    jdbc.update("UPDATE automation_draft_preparation SET expires_at=? WHERE id=?",java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)),id);
+    var replay=body(agent(device,"drafts/"+id+"/result",result).andExpect(status().isOk()));
+    assertThat(replay.get("result")).isEqualTo(accepted.get("result"));
+    assertThat(replay.get("state")).isEqualTo("saved_verified");
+    assertThat(jdbc.queryForMap("SELECT result_hash,result_json,updated_at FROM automation_draft_preparation WHERE id=?",id)).isEqualTo(original);
+    agent(device,"drafts/"+id+"/consume",Map.of("approvalHash",approved.get("approvalHash"))).andExpect(status().isConflict());
+    var other=pc.begin("다른 PC","receipt-recovery");pc.approve(1,(String)other.get("connectionCode"));
+    agent(other,"drafts/"+id+"/result",result).andExpect(status().isForbidden());
+  }
 }
