@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/pc-question-agent/devices/{device}/input/drafts")
 public class DraftAgentController {
   private final DraftApprovalService service;
-  public DraftAgentController(DraftApprovalService service) { this.service=service; }
+  private final DraftRecheckService rechecks;
+  public DraftAgentController(DraftApprovalService service,DraftRecheckService rechecks) { this.service=service;this.rechecks=rechecks; }
   private String token(String auth) { if(auth==null||!auth.startsWith("Bearer "))throw new FormWorkspaceService.Failure(401,"PC_DEVICE_AUTH_REQUIRED");return auth.substring(7); }
   private ResponseEntity<?> ok(Object body) { return ResponseEntity.ok().header("Cache-Control","private, no-store").body(body); }
   @GetMapping ResponseEntity<?> poll(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth) { return ok(service.poll(device.toString(),token(auth))); }
@@ -18,4 +19,7 @@ public class DraftAgentController {
   @PostMapping("/{id}/consume") ResponseEntity<?> consume(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody DraftApprovalInput.Consume input) { return ok(service.consume(device.toString(),token(auth),id.toString(),input)); }
   @PostMapping("/{id}/check") ResponseEntity<?> check(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody DraftApprovalInput.Lease input) { return ok(service.check(device.toString(),token(auth),id.toString(),input)); }
   @PostMapping("/{id}/result") ResponseEntity<?> result(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody DraftApprovalInput.Result input) { return ok(service.result(device.toString(),token(auth),id.toString(),input)); }
+  @PostMapping("/rechecks/claim") ResponseEntity<?> claimRecheck(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth) { return ok(rechecks.claim(device.toString(),token(auth))); }
+  @PostMapping("/rechecks/{id}/check") ResponseEntity<?> checkRecheck(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody DraftRecheckInput.Lease input) { return ok(rechecks.check(device.toString(),token(auth),id.toString(),input)); }
+  @PostMapping("/rechecks/{id}/result") ResponseEntity<?> recheckResult(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody DraftRecheckInput.Result input) { return ok(rechecks.result(device.toString(),token(auth),id.toString(),input)); }
 }

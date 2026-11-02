@@ -15,6 +15,77 @@ import org.springframework.test.web.servlet.ResultActions;
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
     "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:draft-approval-test-schema.sql"})
 class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
+  Map<String,Object> failedMrs(boolean file) throws Exception {
+    var prep=body(agent(device,"drafts",mrsInput(file?"2":"3",file)).andExpect(status().isOk()));
+    var approved=body(saveGrant((String)prep.get("id"),mrsGrant(prep),1).andExpect(status().isOk()));
+    var consumed=consumeDraft(approved);var result=successReceipt(approved,consumed);
+    result.put("status","needs_review");result.put("reason","PC_DRAFT_READBACK_UNAVAILABLE");result.put("fieldsVerified",0);result.put("manifestSha256",null);
+    agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isOk());return approved;
+  }
+  Map<String,Object> recheckInput(Map<String,Object> draft){return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","approvalHash",draft.get("approvalHash")));}
+  ResultActions requestRecheck(Map<String,Object> draft,Map<String,Object> input,long owner) throws Exception {
+    return mvc.perform(post("/api/v1/automation-drafts/"+draft.get("id")+"/rechecks").with(owner(owner)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)));
+  }
+  Map<String,Object> claimRecheck() throws Exception {return (Map<String,Object>)body(agent(device,"drafts/rechecks/claim",Map.of()).andExpect(status().isOk())).get("recheck");}
+  Map<String,Object> recheckResult(Map<String,Object> job){
+    var body=new HashMap<String,Object>();body.put("leaseToken",job.get("leaseToken"));body.put("approvalHash",job.get("approvalHash"));
+    body.put("observation",((Map<?,?>)job.get("approval")).get("after"));body.put("errorCode",null);body.put("writeAttempted",false);body.put("submissionAuthorized",false);return body;
+  }
+  ResultActions getDraft(Map<String,Object> draft) throws Exception {return mvc.perform(get("/api/v1/automation-drafts/"+draft.get("id")).with(owner(1)));}
+  @Test void readonlyRecheckCorrectsViewWithoutChangingExpiredOriginalOrCreatingInput() throws Exception {
+    var draft=failedMrs(false);jdbc.update("UPDATE automation_draft_preparation SET expires_at=DATEADD('MINUTE',-1,CURRENT_TIMESTAMP)");
+    var original=jdbc.queryForMap("SELECT * FROM automation_draft_preparation WHERE id=?",draft.get("id"));
+    int jobs=jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job",Integer.class);
+    var input=recheckInput(draft);requestRecheck(draft,input,1).andExpect(status().isOk());requestRecheck(draft,input,1).andExpect(status().isOk());
+    var job=claimRecheck();assertThat(job).isNotNull();var result=recheckResult(job);
+    var observation=new HashMap<>((Map<String,Object>)result.get("observation"));observation.put("formSha256","f".repeat(64));result.put("observation",observation);
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("readback_verified")).andExpect(jsonPath("$.result.formMatchesOriginal").value(false));
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk());
+    getDraft(draft).andExpect(jsonPath("$.state").value("readback_verified")).andExpect(jsonPath("$.executionState").value("needs_review")).andExpect(jsonPath("$.result.fieldsVerified").value(0)).andExpect(jsonPath("$.recheck.result.fieldsVerified").value(1));
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_draft_preparation WHERE id=?",draft.get("id"))).isEqualTo(original);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job",Integer.class)).isEqualTo(jobs);
+    agent(device,"drafts/"+draft.get("id")+"/consume",Map.of("approvalHash",draft.get("approvalHash"))).andExpect(status().isConflict());
+    result.put("errorCode","PC_DRAFT_RECHECK_UNAVAILABLE");agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isConflict());
+  }
+  @Test void recheckProtectsOwnerCsrfDeviceLeaseAndApproval() throws Exception {
+    var draft=failedMrs(false);var input=recheckInput(draft);
+    mvc.perform(post("/api/v1/automation-drafts/"+draft.get("id")+"/rechecks").with(owner(1)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))).andExpect(status().isForbidden());
+    input.put("expectedOwnerId","2");requestRecheck(draft,input,2).andExpect(status().isNotFound());input.put("expectedOwnerId","1");
+    input.put("approvalHash","f".repeat(64));requestRecheck(draft,input,1).andExpect(status().isConflict());input.put("approvalHash",draft.get("approvalHash"));requestRecheck(draft,input,1).andExpect(status().isOk());
+    var conflict=new HashMap<>(input);conflict.put("approvalHash","f".repeat(64));requestRecheck(draft,conflict,1).andExpect(status().isConflict());
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isConflict());var job=claimRecheck();assertThat(claimRecheck()).isNull();
+    var other=pc.begin("다른 PC","recheck-other");pc.approve(1,(String)other.get("connectionCode"));
+    agent(other,"drafts/rechecks/"+job.get("id")+"/check",Map.of("leaseToken",job.get("leaseToken"))).andExpect(status().isForbidden());
+    agent(device,"drafts/rechecks/"+job.get("id")+"/check",Map.of("leaseToken","f".repeat(64))).andExpect(status().isConflict());
+    var result=recheckResult(job);result.put("writeAttempted",true);agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isBadRequest());
+    result.put("writeAttempted",false);result.put("submissionAuthorized",true);agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isBadRequest());
+  }
+  @Test void mismatchAndWrongIdentityNeverCorrectTheOriginalState() throws Exception {
+    var draft=failedMrs(false);requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());var job=claimRecheck();var result=recheckResult(job);
+    var observation=new HashMap<>((Map<String,Object>)result.get("observation"));
+    var field=new HashMap<>((Map<String,Object>)((List<?>)observation.get("fields")).getFirst());field.put("sha256","f".repeat(64));observation.put("fields",List.of(field));result.put("observation",observation);
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("needs_review")).andExpect(jsonPath("$.result.fieldsVerified").value(0));
+    getDraft(draft).andExpect(jsonPath("$.state").value("needs_review")).andExpect(jsonPath("$.savedInSite").value(false));
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());job=claimRecheck();result=recheckResult(job);observation=new HashMap<>((Map<String,Object>)result.get("observation"));observation.put("principalSha256","f".repeat(64));result.put("observation",observation);
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.result.reason").value("PC_DRAFT_RECHECK_IDENTITY_CHANGED"));
+  }
+  @Test void fileReferencesRemainReferencesAndMissingKeysAreRejected() throws Exception {
+    var draft=failedMrs(true);requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());var job=claimRecheck();var result=recheckResult(job);
+    var observation=new HashMap<>((Map<String,Object>)result.get("observation"));var field=new HashMap<>((Map<String,Object>)((List<?>)observation.get("fields")).getFirst());field.put("key","mrs-"+"b".repeat(24));observation.put("fields",List.of(field));result.put("observation",observation);
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isUnprocessableContent());
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",recheckResult(job)).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("readback_reference_verified")).andExpect(jsonPath("$.result.fileVerification").value("server_reference"));
+    getDraft(draft).andExpect(jsonPath("$.state").value("readback_reference_verified"));
+  }
+  @Test void cancellationExpiryAndLoginFailureDoNotRenewWritePermission() throws Exception {
+    var draft=failedMrs(false);var input=recheckInput(draft);requestRecheck(draft,input,1).andExpect(status().isOk());var job=claimRecheck();
+    mvc.perform(delete("/api/v1/automation-drafts/"+draft.get("id")+"/rechecks/"+job.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(status().isOk());
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",recheckResult(job)).andExpect(status().isConflict());
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());job=claimRecheck();jdbc.update("UPDATE automation_draft_recheck SET expires_at=DATEADD('MINUTE',-1,CURRENT_TIMESTAMP) WHERE id=?",job.get("id"));
+    agent(device,"drafts/rechecks/"+job.get("id")+"/check",Map.of("leaseToken",job.get("leaseToken"))).andExpect(status().isConflict());
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());job=claimRecheck();var result=recheckResult(job);result.put("observation",null);result.put("errorCode","PC_DRAFT_RECHECK_LOGIN_REQUIRED");
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("needs_review"));
+    getDraft(draft).andExpect(jsonPath("$.recheckHistory.length()").value(3)).andExpect(jsonPath("$.state").value("needs_review"));
+  }
   private final String mrsKey="mrs-"+"a".repeat(24);
   Map<String,Object> mrsSelection;
   String mrsMaterial;

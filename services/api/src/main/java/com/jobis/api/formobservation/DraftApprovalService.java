@@ -15,8 +15,9 @@ public class DraftApprovalService {
   private final PcQuestionService devices;
   private final MaterialPreviewService materials;
   private final ObjectMapper json;
-  public DraftApprovalService(FormWorkspaceService work,PcQuestionService devices,MaterialPreviewService materials,ObjectMapper json) {
-    this.work=work;this.devices=devices;this.materials=materials;this.json=json;
+  private final DraftRecheckService rechecks;
+  public DraftApprovalService(FormWorkspaceService work,PcQuestionService devices,MaterialPreviewService materials,ObjectMapper json,DraftRecheckService rechecks) {
+    this.work=work;this.devices=devices;this.materials=materials;this.json=json;this.rechecks=rechecks;
   }
   private static void require(boolean value,int status,String code){if(!value)throw new FormWorkspaceService.Failure(status,code);}
   private Instant now(){return work.clock.instant();}
@@ -47,7 +48,7 @@ public class DraftApprovalService {
     result.put("savedInSite",Set.of("saved_verified","saved_reference_verified").contains(row.state));
     result.put("scope",row.preparation.adapterId().equals("lg-introduces.v1")?"lg_introductions_only":row.preparation.adapterId().equals("mrs-step.v1")?"mrs_approved_step":"autoever_approved_fields");
     result.put("fileVerification",row.preparation.questions().stream().anyMatch(q->"FILE_REFERENCE".equals(q.kind()))?"server_reference":"not_applicable");
-    result.put("submissionAuthorized",false);return result;
+    result.put("submissionAuthorized",false);rechecks.decorate(row.owner,row.id,result);return result;
   }
   private Map<String,Object> source(long owner,String id){
     var rows=work.jdbc.query("SELECT device_id,posting_id,position_id,target_hash,target_json,state,expires_at FROM automation_input_job WHERE id=? AND member_id=?",
