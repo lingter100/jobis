@@ -45,6 +45,16 @@ class ApplicationProfileIntegrationTest {
     m.put("revision",1);m.put("rows",List.of(second,first,work));
     save(m,1).andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].id").value(second.get("id"))).andExpect(jsonPath("$.revision").value(2));
   }
+  @Test void preservesSchoolChoicesAndExactCareerDatesWithoutInventingDay() throws Exception {
+    var rows=List.of(row("EDUCATION",Map.of("schoolLocation","대전","campusType","본교","entranceType","입학","startMonth","2020-03")),
+      row("EMPLOYMENT",Map.of("workingStatus","퇴사","startDate","2024-03-15","endDate","2025-02-28","retirementReason","합성 기록")));
+    save(input(rows),1).andExpect(status().isOk());
+    var fetched=json.readTree(read(1).andReturn().getResponse().getContentAsByteArray());
+    assertThat(fetched.get("rows")).isEqualTo(json.valueToTree(rows));
+    save(input(List.of(row("EMPLOYMENT",Map.of("startDate","2024-03")))),1).andExpect(status().isBadRequest());
+    save(input(List.of(row("EMPLOYMENT",Map.of("startDate","2024-03-15","endDate","2024-03-14")))),1).andExpect(status().isBadRequest());
+    save(input(List.of(row("EMPLOYMENT",Map.of("startDate","2024-03-15","startMonth","2024-02")))),1).andExpect(status().isBadRequest());
+  }
   @Test void ownerAndSessionChangesCannotReadOrWriteOtherProfile() throws Exception {
     var m=input(List.of(row("PERSONAL",Map.of("fullName","합성 사용자"))));save(m,1).andExpect(status().isOk());
     read(2).andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(0));

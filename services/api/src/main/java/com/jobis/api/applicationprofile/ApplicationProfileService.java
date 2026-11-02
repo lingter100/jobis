@@ -58,6 +58,10 @@ public class ApplicationProfileService {
       }
       String start=row.values().get("startMonth"),end=row.values().get("endMonth");
       require(start==null || start.isEmpty() || end==null || end.isEmpty() || start.compareTo(end)<=0,400,"PROFILE_PERIOD_INVALID","종료 연월은 시작 연월보다 빠를 수 없습니다.");
+      String startDate=row.values().get("startDate"),endDate=row.values().get("endDate");
+      require(startDate==null || startDate.isEmpty() || endDate==null || endDate.isEmpty() || startDate.compareTo(endDate)<=0,400,"PROFILE_PERIOD_INVALID","종료일은 시작일보다 빠를 수 없습니다.");
+      require(startDate==null || startDate.isEmpty() || start==null || start.isEmpty() || startDate.startsWith(start+"-"),400,"PROFILE_PERIOD_INVALID","입사일과 입사 연월이 다릅니다.");
+      require(endDate==null || endDate.isEmpty() || end==null || end.isEmpty() || endDate.startsWith(end+"-"),400,"PROFILE_PERIOD_INVALID","퇴사일과 퇴사 연월이 다릅니다.");
     }
   }
   public ApplicationProfileView save(long owner,ApplicationProfileInput input) {
