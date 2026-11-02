@@ -57,6 +57,7 @@ jobis:
     login-lock-duration: ${AUTH_LOGIN_LOCK_DURATION:PT15M}
     email-verification:
       enabled: ${EMAIL_VERIFICATION_ENABLED:false}
+      signup-required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}
       web-base-url: ${EMAIL_VERIFICATION_WEB_BASE_URL:http://localhost:3000}
       from: ${EMAIL_VERIFICATION_FROM:}
       smtp-host: ${SMTP_HOST:}
@@ -68,6 +69,7 @@ jobis:
       token-duration: ${EMAIL_VERIFICATION_TOKEN_DURATION:PT30M}
       resend-cooldown: ${EMAIL_VERIFICATION_RESEND_COOLDOWN:PT1M}
       hourly-limit: ${EMAIL_VERIFICATION_HOURLY_LIMIT:5}
+      signup-ip-hourly-limit: ${SIGNUP_EMAIL_VERIFICATION_IP_HOURLY_LIMIT:20}
     password-reset:
       enabled: ${PASSWORD_RESET_ENABLED:false}
       web-base-url: ${PASSWORD_RESET_WEB_BASE_URL:http://localhost:3000}

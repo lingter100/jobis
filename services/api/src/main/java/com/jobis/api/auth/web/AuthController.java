@@ -4,6 +4,7 @@ import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.service.AuthResult;
 import com.jobis.api.auth.service.AuthService;
 import com.jobis.api.auth.service.PasswordResetService;
+import com.jobis.api.auth.service.SignupEmailVerificationService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -25,16 +26,19 @@ public class AuthController {
 
   private final AuthService authService;
   private final PasswordResetService passwordResetService;
+  private final SignupEmailVerificationService signupEmailVerificationService;
   private final AuthProperties properties;
   private final SessionCookies sessionCookies;
 
   public AuthController(
       AuthService authService,
       PasswordResetService passwordResetService,
+      SignupEmailVerificationService signupEmailVerificationService,
       AuthProperties properties,
       SessionCookies sessionCookies) {
     this.authService = authService;
     this.passwordResetService = passwordResetService;
+    this.signupEmailVerificationService = signupEmailVerificationService;
     this.properties = properties;
     this.sessionCookies = sessionCookies;
   }
@@ -49,6 +53,25 @@ public class AuthController {
       @Valid @RequestBody SignupRequest request, HttpServletRequest servletRequest) {
     AuthResult result = authService.signup(request, servletRequest.getHeader("User-Agent"));
     return authenticatedResponse(result);
+  }
+
+  @PostMapping("/signup/email-verification/request")
+  ResponseEntity<SignupEmailVerificationRequestResponse> requestSignupEmailVerification(
+      @Valid @RequestBody SignupEmailVerificationRequest request,
+      HttpServletRequest servletRequest) {
+    SignupEmailVerificationService.RequestResult result =
+        signupEmailVerificationService.request(request.email(), servletRequest.getRemoteAddr());
+    return ResponseEntity.accepted()
+        .body(
+            new SignupEmailVerificationRequestResponse(
+                result.expiresAt(), result.resendAvailableAt()));
+  }
+
+  @PostMapping("/signup/email-verification/confirm")
+  SignupEmailVerificationConfirmResponse confirmSignupEmailVerification(
+      @Valid @RequestBody SignupEmailVerificationConfirmRequest request) {
+    return new SignupEmailVerificationConfirmResponse(
+        signupEmailVerificationService.confirm(request.token()));
   }
 
   @PostMapping("/login")
