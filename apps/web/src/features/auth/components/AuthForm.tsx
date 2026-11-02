@@ -24,6 +24,10 @@ export function AuthForm() {
   const [linkPassword, setLinkPassword] = useState("");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleSignupCredential, setGoogleSignupCredential] = useState<string | null>(null);
+  const [signupEmail, setSignupEmail] = useState("");
+  const [signupVerificationToken, setSignupVerificationToken] = useState("");
+  const [signupVerificationPending, setSignupVerificationPending] = useState(false);
+  const [signupVerificationMessage, setSignupVerificationMessage] = useState("");
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -41,6 +45,37 @@ export function AuthForm() {
       active = false;
     };
   }, [status]);
+
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("emailVerificationToken");
+    if (!token) return;
+
+    let active = true;
+    authApi.confirmSignupEmailVerification(token).then(
+      (result) => {
+        if (!active) return;
+        setMode("signup");
+        setErrorMessage("");
+        setSignupEmail(result.email);
+        setSignupVerificationToken(token);
+        setSignupVerificationMessage("이메일 인증이 확인되었습니다. 나머지 정보를 입력해 주세요.");
+        setSignupVerificationPending(false);
+      },
+      (error: unknown) => {
+        if (!active) return;
+        setMode("signup");
+        setErrorMessage(
+          error instanceof AuthApiError
+            ? error.message
+            : "이메일 인증 링크를 확인하지 못했습니다. 인증 메일을 다시 요청해 주세요.",
+        );
+        setSignupVerificationPending(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
@@ -266,21 +301,52 @@ export function AuthForm() {
     setSuccessMessage("");
   };
 
+  const requestSignupEmailVerification = async () => {
+    const email = signupEmail.trim();
+    if (!email) {
+      setErrorMessage("인증할 이메일을 입력해 주세요.");
+      return;
+    }
+
+    setErrorMessage("");
+    setSignupVerificationMessage("");
+    setSignupVerificationPending(true);
+    try {
+      await authApi.requestSignupEmailVerification(email);
+      setSignupVerificationMessage(
+        "인증 메일을 보냈습니다. 메일의 링크를 열어 인증을 완료해 주세요.",
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof AuthApiError
+          ? error.message
+          : "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    } finally {
+      setSignupVerificationPending(false);
+    }
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage("");
     setAdminLoginRequired(false);
+    if (mode === "signup" && !signupVerificationToken) {
+      setErrorMessage("이메일 인증을 완료한 뒤 회원가입해 주세요.");
+      return;
+    }
     setPending(true);
 
     const form = new FormData(event.currentTarget);
     try {
       if (mode === "signup") {
         await signup({
-          email: String(form.get("email") || ""),
+          email: signupEmail,
           password: String(form.get("password") || ""),
           nickname: String(form.get("nickname") || ""),
           termsAgreed: form.get("termsAgreed") === "on",
           privacyAgreed: form.get("privacyAgreed") === "on",
+          emailVerificationToken: signupVerificationToken,
         });
       } else {
         await login({
@@ -335,7 +401,7 @@ export function AuthForm() {
         <p className="mt-2 text-sm leading-6 text-[#777]">
           {mode === "login"
             ? "이메일·비밀번호 또는 연결한 Google 계정으로 로그인하세요."
-            : "이메일과 비밀번호로 회원가입하세요."}
+            : "이메일 인증을 완료한 뒤 회원가입하세요."}
         </p>
       </div>
 
@@ -395,18 +461,72 @@ export function AuthForm() {
           </>
         )}
 
-        <label className="block text-sm font-medium text-[#333]">
-          이메일
-          <Input
-            name="email"
-            type="email"
-            autoComplete="email"
-            maxLength={255}
-            required
-            className="mt-2 h-12"
-            placeholder="name@example.com"
-          />
-        </label>
+        {mode === "signup" ? (
+          <div className="rounded-lg border border-[#e5e5e5] p-4">
+            <label className="block text-sm font-medium text-[#333]">
+              이메일
+              <Input
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={255}
+                required
+                readOnly={Boolean(signupVerificationToken)}
+                value={signupEmail}
+                onChange={(event) => setSignupEmail(event.target.value)}
+                className="mt-2 h-12 bg-white"
+                placeholder="name@example.com"
+              />
+            </label>
+            {signupVerificationToken ? (
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <p role="status" className="text-sm font-medium text-emerald-700">
+                  이메일 인증 완료
+                </p>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-primary hover:underline"
+                  onClick={() => {
+                    setSignupEmail("");
+                    setSignupVerificationToken("");
+                    setSignupVerificationMessage("");
+                    window.history.replaceState({}, "", ROUTES.auth);
+                  }}
+                >
+                  다른 이메일 사용
+                </button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={signupVerificationPending || !signupEmail.trim()}
+                className="mt-3 h-11 w-full"
+                onClick={requestSignupEmailVerification}
+              >
+                {signupVerificationPending ? "인증 메일 전송 중..." : "인증 메일 보내기"}
+              </Button>
+            )}
+            {signupVerificationMessage && (
+              <p role="status" className="mt-3 text-sm leading-5 text-emerald-700">
+                {signupVerificationMessage}
+              </p>
+            )}
+          </div>
+        ) : (
+          <label className="block text-sm font-medium text-[#333]">
+            이메일
+            <Input
+              name="email"
+              type="email"
+              autoComplete="email"
+              maxLength={255}
+              required
+              className="mt-2 h-12"
+              placeholder="name@example.com"
+            />
+          </label>
+        )}
 
         <label className="block text-sm font-medium text-[#333]">
           <span className="flex items-center justify-between gap-3">
@@ -454,10 +574,21 @@ export function AuthForm() {
 
         <Button
           type="submit"
-          disabled={pending || status === "loading"}
+          disabled={
+            pending ||
+            signupVerificationPending ||
+            status === "loading" ||
+            (mode === "signup" && !signupVerificationToken)
+          }
           className="h-12 w-full text-base"
         >
-          {pending ? "처리 중..." : mode === "login" ? "로그인" : "가입하고 로그인"}
+          {pending
+            ? "처리 중..."
+            : mode === "login"
+              ? "로그인"
+              : signupVerificationToken
+                ? "가입하고 로그인"
+                : "이메일 인증 후 가입"}
         </Button>
       </form>
     </section>
