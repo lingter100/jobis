@@ -27,6 +27,36 @@ export function describeInputElement(element) {
     [...(element.labels || [])].map(text).filter(Boolean).join("\n");
   let groupBinding = null;
   let inputBinding = null;
+  let platformBinding = null;
+  // MRS2는 label 대신 숨긴 폭 측정 문구와 같은 제목의 p를 함께 렌더링한다.
+  // 확인한 단일 칸 구조만 연결한다. placeholder만 보고 날짜/검색 위젯을 입력하지 않는다.
+  if (!label && element.ownerDocument.location.origin === "https://wins21.recruiter.co.kr" &&
+      /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(element.ownerDocument.location.pathname) &&
+      ["INPUT", "TEXTAREA"].includes(element.tagName) &&
+      (element.name || element.type === "file")) {
+    let box = element.parentElement;
+    for (let depth = 1; box && depth <= 6; depth++, box = box.parentElement) {
+      if (["BODY", "HTML", "FORM"].includes(box.tagName)) break;
+      const controls = box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable]');
+      if (controls.length !== 1 || controls[0] !== element) break;
+      const mirror = box.querySelector(':scope > span[aria-hidden="true"]');
+      const titles = mirror?.nextElementSibling?.querySelectorAll(':scope > p') || [];
+      if (!mirror || titles.length !== 1) continue;
+      const title = titles[0], value = text(title);
+      if (!value || value !== text(mirror) ||
+          title.closest('[hidden],[inert],[aria-hidden="true"]') ||
+          !title.checkVisibility({visibilityProperty:true,opacityProperty:true,contentVisibilityAuto:true})) break;
+      const counters = [...box.querySelectorAll('p')].filter(p=>p!==title && p.checkVisibility());
+      const limits = counters.map(p=>/^\d+글자 입력 \(최소 (\d+)자 - 최대 (\d+)자\)$/.exec(text(p))).filter(Boolean);
+      if (limits.length > 1) break;
+      label = value;
+      platformBinding = {platform:"mrs2",depth,name:element.name || "",label:value,
+        required:[...title.parentElement.querySelectorAll('span')].some(s=>text(s)==="*"),
+        minLength:limits.length ? Number(limits[0][1]) : null,
+        maxLength:limits.length ? Number(limits[0][2]) : null};
+      break;
+    }
+  }
   // 일부 양식은 label과 input을 같은 작은 영역에 놓고 for/ARIA만 빠뜨린다.
   // 여러 칸의 공통 제목이나 placeholder는 어느 칸의 답인지 보장하지 못한다.
   if (!label && element.tagName === "INPUT" &&
@@ -86,6 +116,11 @@ export function describeInputElement(element) {
     : null;
   let limitRequiresReview = false,
     limitBasis = maxLength === null ? null : "native_utf16";
+  if (platformBinding?.maxLength !== null && platformBinding?.maxLength !== undefined) {
+    if ((maxLength !== null && maxLength !== platformBinding.maxLength) ||
+        platformBinding.minLength > platformBinding.maxLength) limitRequiresReview = true;
+    else {maxLength=platformBinding.maxLength;limitBasis="displayed_characters_conservative_utf16";}
+  }
   if ((groupBinding || inputBinding) && element.type !== "file") {
     const matches = [
       ...label.matchAll(/최대\s*([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)\s*자/g),
@@ -122,11 +157,13 @@ export function describeInputElement(element) {
     group,
     groupBinding,
     inputBinding,
+    platformBinding,
     limitBasis,
     limitRequiresReview,
     required:
       !!element.required ||
       element.getAttribute("aria-required") === "true" ||
+      platformBinding?.required === true ||
       !!(
         groupBinding &&
         element.closest('[role="group"]')?.querySelector("label[data-required]")
