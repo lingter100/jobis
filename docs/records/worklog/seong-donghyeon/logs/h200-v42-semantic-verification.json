@@ -1,0 +1,244 @@
+{
+  "record": "EXP-0082",
+  "model": "team Qwen3-VL 8B G1-500 merged BF16",
+  "independent_gold": false,
+  "manifest_sha256": "1b3bb2a061d2c8f02b6524eaff5301d222bf9e21acd24e9c7e55c46af410a862",
+  "stages": {
+    "v4.0": {
+      "attempts": 5,
+      "stage_validator_ok": 5,
+      "current_validator_ok": 0,
+      "generation_seconds_sum": 120.38,
+      "input_tokens": 11850,
+      "output_tokens": 8348,
+      "final": {
+        "A": {
+          "status": "ok",
+          "error": null
+        },
+        "B": {
+          "status": "ok",
+          "error": null
+        },
+        "D": {
+          "status": "ok",
+          "error": null
+        },
+        "E": {
+          "status": "ok",
+          "error": null
+        },
+        "F": {
+          "status": "ok",
+          "error": null
+        }
+      }
+    },
+    "v4.1": {
+      "attempts": 5,
+      "stage_validator_ok": 1,
+      "current_validator_ok": 0,
+      "generation_seconds_sum": 118.78,
+      "input_tokens": 15495,
+      "output_tokens": 8115,
+      "final": {
+        "A": {
+          "status": "failed",
+          "error": "ValueError: 값의 제어문자"
+        },
+        "B": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:unsupported:jobs[0].name;missing:benefits:line19"
+        },
+        "D": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:classification.retirement:jobs[0].benefits[1]"
+        },
+        "E": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:benefits:line28"
+        },
+        "F": {
+          "status": "ok",
+          "error": null
+        }
+      }
+    },
+    "r2": {
+      "attempts": 12,
+      "stage_validator_ok": 2,
+      "current_validator_ok": 0,
+      "generation_seconds_sum": 118.69,
+      "input_tokens": 49824,
+      "output_tokens": 19227,
+      "final": {
+        "A": {
+          "status": "failed",
+          "error": "ValueError: 값의 제어문자"
+        },
+        "B": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:unsupported:jobs[0].name"
+        },
+        "D": {
+          "status": "ok",
+          "error": null
+        },
+        "E": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:benefits:line28"
+        },
+        "F": {
+          "status": "ok",
+          "error": null
+        }
+      }
+    },
+    "r3": {
+      "attempts": 10,
+      "stage_validator_ok": 5,
+      "current_validator_ok": 1,
+      "generation_seconds_sum": 100.86,
+      "input_tokens": 41142,
+      "output_tokens": 16302,
+      "final": {
+        "A": {
+          "status": "ok",
+          "error": null
+        },
+        "B": {
+          "status": "ok",
+          "error": null
+        },
+        "D": {
+          "status": "ok",
+          "error": null
+        },
+        "E": {
+          "status": "ok",
+          "error": null
+        },
+        "F": {
+          "status": "ok",
+          "error": null
+        }
+      }
+    },
+    "r4": {
+      "attempts": 13,
+      "stage_validator_ok": 4,
+      "current_validator_ok": 2,
+      "generation_seconds_sum": 128.74,
+      "input_tokens": 57416,
+      "output_tokens": 20956,
+      "final": {
+        "A": {
+          "status": "ok",
+          "error": null
+        },
+        "B": {
+          "status": "ok",
+          "error": null
+        },
+        "D": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:duties:line13"
+        },
+        "E": {
+          "status": "ok",
+          "error": null
+        },
+        "F": {
+          "status": "ok",
+          "error": null
+        }
+      }
+    },
+    "r5": {
+      "attempts": 15,
+      "stage_validator_ok": 1,
+      "current_validator_ok": 1,
+      "generation_seconds_sum": 152.55,
+      "input_tokens": 70376,
+      "output_tokens": 24599,
+      "final": {
+        "A": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:location:line29;missing:location:line32;missing:location:line34"
+        },
+        "B": {
+          "status": "ok",
+          "error": null
+        },
+        "D": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:duties:line13"
+        },
+        "E": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:duties:line15;missing:duties:line16;missing:duties:line17;missing:duties:line18;missing:benefits:line28"
+        },
+        "F": {
+          "status": "failed",
+          "error": "ValueError: semantic_validation:missing:benefits:line46"
+        }
+      }
+    }
+  },
+  "final_manual_review": {
+    "A": "해외 근무지 3곳 누락. 실패 차단",
+    "B": "여섯 조건과 직무명 근거·특근수당·연차 보존 확인. 통과",
+    "D": "업무 7구절을 생성했으나 일부가 잘린 공통 근거를 참조. 실패 차단",
+    "E": "경력무관은 수정, 업무 4개·식사 혜택의 근거 참조 오류 잔존. 실패 차단",
+    "F": "문화 혜택 값은 추가했으나 업무 근거를 참조. 실패 차단",
+    "C": "이미지 1개, 표 필드 0개, 모델 호출 0회"
+  },
+  "sql": {
+    "input_and_uploaded_code_verified": true,
+    "import": {
+      "ok": 1,
+      "failed": 4,
+      "not_in_db": 0,
+      "remapped": 0
+    },
+    "original_roundtrip_equal": true,
+    "analysis_roundtrip_equal": true,
+    "upserted": 17
+  },
+  "cleanup": {
+    "isolated_schema_removed": true,
+    "isolated_user_removed": true,
+    "shared_analysis_unchanged": true,
+    "isolated_tunnel_stopped": true,
+    "own_gpu_processes_stopped": true,
+    "own_jupyter_terminal_closed": true,
+    "model_files_unchanged": true,
+    "common_gpu_script_unchanged": true
+  },
+  "local_checks": {
+    "targeted_tests_last_before_intake_addition": 46,
+    "final_suite": {
+      "passed": 1137,
+      "skipped": 10,
+      "warnings": 1,
+      "seconds": 16.56,
+      "excluded": [
+        "tests/test_question_browser_bridge.py"
+      ]
+    },
+    "full_suite_first": {
+      "passed": 1129,
+      "failed": 1,
+      "skipped": 10,
+      "failure": "ConnectionResetError: [WinError 10054]",
+      "single_test_reproduced": true
+    },
+    "lint": "passed",
+    "docker_build": "not run: local engine unavailable",
+    "deploy": "not performed",
+    "jira_write": false
+  },
+  "package_sha256": "2910379c46c474fa35e49526540cf3eb9f05da7b6f7929ad7e0dba54c4e0e082",
+  "download_sha256": "5eba0a6b9e51d04b909ef06a09c76e7d372112756c9634d969719983a7ca3afe",
+  "code_commit": "b16d8709"
+}

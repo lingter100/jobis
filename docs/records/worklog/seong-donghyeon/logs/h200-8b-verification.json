@@ -1,0 +1,245 @@
+{
+  "experiment": "EXP-0081",
+  "date": "2026-10-30",
+  "code_sha": "ee048324a4331939ae685ad014f9d36e6c56af01",
+  "model": "team Qwen3-VL 8B G1-500",
+  "hardware": "H200 NVL Device0",
+  "model_config_sha256": "941c48515f02cd7415e2d8c3f2b0ce3d81d5e6bd41268235750fb2d095fe9e26",
+  "manifest_sha256": "777fbce022bf2736c59a9260398e5e9ccb9ee0b3c93fe813622ea602e5bef108",
+  "versions": {
+    "vllm": "0.32.0+cu129",
+    "torch": "2.13.0+cu129",
+    "transformers": "5.19.0",
+    "pydantic": "2.14.1"
+  },
+  "source_hashes": {
+    "extract_v4.py": "9f3e70d66909787f9e578afe9d8f158e27d204c0bfef1d64e4e071368e24aba2",
+    "extract_v34.py": "c70194fbee40acbc8d8bed72b18dfe33819c44c1f0bfa8e1e973158e665679a9",
+    "extract_v33.py": "ed39a4ddd622d415921592e70b26cd975ebf5f368767ab7667abe33d2c18dd26",
+    "extract_v3.py": "aae6f11fe55a79e6d5093f23ff232ffef69aaca34bd26e5e46973c6993fe92c7",
+    "extract_v32.py": "f72150d06825feae035737a1129b63bdf71bfac48737d04a3b944397af0d0c5e",
+    "run_teacher.py": "db99dda8f16de00ef7bd42927becc6f46ebcb3c5eddd6073ce5434d6d7a9f037",
+    "extract_v35.py": "80f5354931ec8d63d7e5491b258119f261cd048173770f434899b6caf7dbb642"
+  },
+  "verification": {
+    "same_manifest_and_develop_modules": true,
+    "results": {
+      "extract_v35": [
+        {
+          "status": "ok",
+          "error": null,
+          "sec_per_item": 9.01,
+          "prompt_tokens": 1749,
+          "output_tokens": 1291,
+          "stats": {
+            "evidence": 17,
+            "text_verified": 17,
+            "image_unverified": 0,
+            "invalid": 0,
+            "downgraded": 0,
+            "header_url_dropped": 0,
+            "title_tag_stripped": 0,
+            "header_posted_dropped": 0,
+            "quote_control_fixed": 1,
+            "career_any_dropped": 0,
+            "apply_url_dropped": 0,
+            "end_tail_stripped": 0,
+            "quote_repaired": 0
+          },
+          "case": "A"
+        },
+        {
+          "status": "ok",
+          "error": null,
+          "sec_per_item": 5.85,
+          "prompt_tokens": 1845,
+          "output_tokens": 973,
+          "stats": {
+            "evidence": 15,
+            "text_verified": 15,
+            "image_unverified": 0,
+            "invalid": 0,
+            "downgraded": 0,
+            "header_url_dropped": 0,
+            "title_tag_stripped": 0,
+            "header_posted_dropped": 0,
+            "quote_control_fixed": 0,
+            "career_any_dropped": 0,
+            "apply_url_dropped": 0,
+            "end_tail_stripped": 0,
+            "quote_repaired": 0
+          },
+          "case": "B"
+        }
+      ],
+      "extract_v4": [
+        {
+          "status": "ok",
+          "error": null,
+          "sec_per_item": 29.56,
+          "prompt_tokens": 2206,
+          "output_tokens": 1897,
+          "stats": {
+            "evidence": 26,
+            "text_verified": 25,
+            "image_unverified": 0,
+            "invalid": 1,
+            "downgraded": 0,
+            "header_url_dropped": 0,
+            "title_tag_stripped": 0,
+            "header_posted_dropped": 0,
+            "quote_control_fixed": 1,
+            "career_any_dropped": 0,
+            "apply_url_dropped": 0,
+            "end_tail_stripped": 0,
+            "quote_repaired": 0,
+            "work_conditions_downgraded": 0
+          },
+          "case": "A"
+        },
+        {
+          "status": "ok",
+          "error": null,
+          "sec_per_item": 22.37,
+          "prompt_tokens": 2302,
+          "output_tokens": 1669,
+          "stats": {
+            "evidence": 26,
+            "text_verified": 26,
+            "image_unverified": 0,
+            "invalid": 0,
+            "downgraded": 0,
+            "header_url_dropped": 0,
+            "title_tag_stripped": 0,
+            "header_posted_dropped": 0,
+            "quote_control_fixed": 0,
+            "career_any_dropped": 0,
+            "apply_url_dropped": 0,
+            "end_tail_stripped": 0,
+            "quote_repaired": 0,
+            "work_conditions_downgraded": 0
+          },
+          "case": "B"
+        }
+      ]
+    },
+    "import": {
+      "ok": 2,
+      "failed": 0,
+      "not_in_db": 0,
+      "remapped": 0
+    },
+    "publish": {
+      "published_at": "2026-10-30 08:06:36.718604",
+      "upserted": 8,
+      "deleted": 0,
+      "seconds": 0.6
+    },
+    "original_roundtrip_equal": true,
+    "analysis_roundtrip_equal": true,
+    "formats": {
+      "A": {
+        "status": "ready",
+        "inputType": "html",
+        "field_count": 16,
+        "images": 0
+      },
+      "B": {
+        "status": "ready",
+        "inputType": "html",
+        "field_count": 16,
+        "images": 0
+      },
+      "C": {
+        "status": "ready",
+        "inputType": "image",
+        "field_count": 0,
+        "images": 1
+      }
+    }
+  },
+  "browser": [
+    {
+      "width": 1440,
+      "api_status": "ready",
+      "image_only": false,
+      "tables": 2,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "A"
+    },
+    {
+      "width": 1440,
+      "api_status": "ready",
+      "image_only": false,
+      "tables": 2,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "B"
+    },
+    {
+      "width": 1440,
+      "api_status": "ready",
+      "image_only": true,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "C"
+    },
+    {
+      "width": 390,
+      "api_status": "ready",
+      "image_only": false,
+      "tables": 2,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "A"
+    },
+    {
+      "width": 390,
+      "api_status": "ready",
+      "image_only": false,
+      "tables": 2,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "B"
+    },
+    {
+      "width": 390,
+      "api_status": "ready",
+      "image_only": true,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "C"
+    }
+  ],
+  "cleanup": {
+    "isolated_schema_removed": true,
+    "isolated_user_removed": true,
+    "shared_analysis_unchanged": true,
+    "own_inference_processes_gone": true,
+    "owned_terminals_closed": 2,
+    "temporary_ports_closed": true,
+    "existing_local_services_preserved": true
+  },
+  "manual_agent_audit": {
+    "A": [
+      "location_truncated_and_control_characters",
+      "start_precision_inconsistent",
+      "preferred_tail_omitted",
+      "headcount_zero_semantics_unresolved"
+    ],
+    "B": [
+      "occupation_evidence_only_heading",
+      "severance_omitted",
+      "retirement_pension_misclassified_as_insurance",
+      "annual_leave_and_overtime_allowance_omitted"
+    ]
+  },
+  "independent_human_gold": false,
+  "conclusion": "storage_and_rendering_passed_semantic_acceptance_failed",
+  "public_develop_changed": false,
+  "production_changed": false,
+  "source_code_changed": false
+}
