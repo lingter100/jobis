@@ -37,7 +37,7 @@ export function CommunitySidebar() {
 
   return (
     <aside className="hidden lg:sticky lg:top-[60px] lg:flex lg:flex-col lg:gap-4 lg:self-start">
-      <section className="flex flex-col gap-2.5 rounded-lg border border-[#e5e5e5] bg-white p-4">
+      <section className="flex flex-col gap-2.5 rounded-xl border border-[#e1e7ed] bg-white p-4">
         {status === "loading" ? (
           <div
             aria-label="로그인 상태 확인 중"
@@ -56,7 +56,7 @@ export function CommunitySidebar() {
             </div>
             <Link
               href={ROUTES.communityWrite}
-              className="flex h-8 w-full items-center justify-center rounded border border-primary/40 bg-accent text-[13px] text-primary hover:bg-primary/10"
+              className="flex min-h-11 w-full items-center justify-center rounded-lg border border-primary/40 bg-accent text-[13px] text-primary hover:bg-primary/10"
             >
               글쓰기
             </Link>
@@ -72,7 +72,7 @@ export function CommunitySidebar() {
             <p className="text-sm text-[#555]">로그인하고 이야기를 나눠 보세요.</p>
             <Link
               href={ROUTES.auth}
-              className="flex h-8 w-full items-center justify-center rounded border border-primary/40 bg-accent text-[13px] text-primary hover:bg-primary/10"
+              className="flex min-h-11 w-full items-center justify-center rounded-lg border border-primary/40 bg-accent text-[13px] text-primary hover:bg-primary/10"
             >
               로그인
             </Link>
@@ -80,8 +80,8 @@ export function CommunitySidebar() {
         )}
       </section>
 
-      <section className="rounded-lg border border-[#e5e5e5] bg-white px-4 pt-4 pb-5">
-        <h2 className="text-sm text-[#777]">지금 인기 있는 글</h2>
+      <section className="rounded-xl border border-[#e1e7ed] bg-white px-4 pt-4 pb-5">
+        <h2 className="text-base font-semibold text-[#344054]">지금 인기 있는 글</h2>
         {failed ? (
           <p className="mt-3 text-sm text-[#999]">인기 글을 불러오지 못했어요.</p>
         ) : popular === null ? (
