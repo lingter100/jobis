@@ -186,3 +186,4 @@
 | [EXP-0112](experiments/0112-live-model-app-flow.md) | 현재 모델과 PC 앱의 실제 지원 양식 완주 | desktop | 단일 양식 확인·확장 진행 중 |
 | [EXP-0113](experiments/0113-live-draft-recovery.md) | 앱 재시작 후 임시저장 결과 복구 | desktop | 완료 (복구·OS 저장소·중앙 계약) |
 | [EXP-0114](experiments/0114-isolated-input-label.md) | 연결되지 않은 일반 입력 라벨의 범용 관찰 | desktop | 완료 (합성 입력·실제 공개 읽기) |
+| [EXP-0115](experiments/0115-alternate-platform-draft.md) | 다른 플랫폼의 모델 PC 앱 복합 이력 저장 검증 | desktop | 대상 확보·제어 복구 대기 |
