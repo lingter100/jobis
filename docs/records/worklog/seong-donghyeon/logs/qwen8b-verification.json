@@ -1,0 +1,176 @@
+{
+  "extract_v35": [
+    {
+      "status": "ok",
+      "error": null,
+      "raw_validation": "InvalidOutput: evidence[0]",
+      "sec_per_item": 36.999,
+      "prompt_tokens": 1749,
+      "output_tokens": 1045,
+      "stats": {
+        "evidence": 6,
+        "text_verified": 1,
+        "image_unverified": 0,
+        "invalid": 5,
+        "downgraded": 16,
+        "header_url_dropped": 1,
+        "title_tag_stripped": 0,
+        "header_posted_dropped": 0,
+        "quote_control_fixed": 0,
+        "career_any_dropped": 0,
+        "apply_url_dropped": 0,
+        "end_tail_stripped": 0,
+        "quote_repaired": 0
+      },
+      "case": "A"
+    },
+    {
+      "status": "ok",
+      "error": null,
+      "raw_validation": "ok",
+      "sec_per_item": 68.808,
+      "prompt_tokens": 1845,
+      "output_tokens": 1753,
+      "stats": {
+        "evidence": 17,
+        "text_verified": 11,
+        "image_unverified": 0,
+        "invalid": 6,
+        "downgraded": 6,
+        "header_url_dropped": 1,
+        "title_tag_stripped": 0,
+        "header_posted_dropped": 0,
+        "quote_control_fixed": 0,
+        "career_any_dropped": 0,
+        "apply_url_dropped": 0,
+        "end_tail_stripped": 0,
+        "quote_repaired": 0
+      },
+      "case": "B"
+    }
+  ],
+  "extract_v4": [
+    {
+      "status": "failed",
+      "error": "HTTP 500: peg-native output mismatch",
+      "raw_validation": "no_response",
+      "sec_per_item": 57.862,
+      "prompt_tokens": null,
+      "output_tokens": null,
+      "stats": null,
+      "case": "A"
+    },
+    {
+      "status": "failed",
+      "error": "ValueError: 잘못된 근거 참조",
+      "raw_validation": "InvalidOutput: jobs[0].work_hours.evidence_ids",
+      "sec_per_item": 94.403,
+      "prompt_tokens": 2302,
+      "output_tokens": 2570,
+      "stats": null,
+      "case": "B"
+    }
+  ],
+  "import": {
+    "ok": 0,
+    "failed": 2,
+    "not_in_db": 0,
+    "remapped": 0
+  },
+  "publish": {
+    "published_at": "2026-10-30 07:22:18.103288",
+    "upserted": 8,
+    "deleted": 0,
+    "seconds": 0.9
+  },
+  "original_roundtrip_equal": true,
+  "analysis_roundtrip_equal": true,
+  "formats": {
+    "A": {
+      "status": "error",
+      "inputType": "html",
+      "field_count": 0,
+      "images": 0
+    },
+    "B": {
+      "status": "error",
+      "inputType": "html",
+      "field_count": 0,
+      "images": 0
+    },
+    "C": {
+      "status": "ready",
+      "inputType": "image",
+      "field_count": 0,
+      "images": 1
+    }
+  },
+  "browser": [
+    {
+      "width": 1440,
+      "api_status": "error",
+      "image_only": false,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "A"
+    },
+    {
+      "width": 1440,
+      "api_status": "error",
+      "image_only": false,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "B"
+    },
+    {
+      "width": 1440,
+      "api_status": "ready",
+      "image_only": true,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "C"
+    },
+    {
+      "width": 390,
+      "api_status": "error",
+      "image_only": false,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "A"
+    },
+    {
+      "width": 390,
+      "api_status": "error",
+      "image_only": false,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "B"
+    },
+    {
+      "width": 390,
+      "api_status": "ready",
+      "image_only": true,
+      "tables": 0,
+      "page_errors": 0,
+      "horizontal_overflow": false,
+      "case": "C"
+    }
+  ],
+  "cleanup": {
+    "isolated_schema_removed": true,
+    "isolated_user_removed": true,
+    "shared_analysis_unchanged": true
+  },
+  "develop_revision": "ee048324a4331939ae685ad014f9d36e6c56af01",
+  "model": "Qwen3-VL-8B-Instruct-Q4_K_M",
+  "semantic_field_kinds": 20,
+  "ui_field_count": 16,
+  "scope": "base quantized local model; not team fine-tuned checkpoint",
+  "preview_processes_stopped": true,
+  "tunnel_stopped": true
+}

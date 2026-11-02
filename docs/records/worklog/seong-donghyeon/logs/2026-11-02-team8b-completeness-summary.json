@@ -1,0 +1,106 @@
+{
+  "experiment": "EXP-0084",
+  "producer_commit": "9e59d43c",
+  "projection_commit": "5a113e91",
+  "model": "team-8b-g1-500-merged",
+  "manifest_sha256": "1b3bb2a061d2c8f02b6524eaff5301d222bf9e21acd24e9c7e55c46af410a862",
+  "model_config_sha256": "941c48515f02cd7415e2d8c3f2b0ce3d81d5e6bd41268235750fb2d095fe9e26",
+  "final_upload_sha256": "c1e178803323b94555c996c06ea5efa0e7858054f2f20c8109ec80f9d2a80384",
+  "final_download_sha256": "a73f01c419bf1d6a4efcfa5cc9fe954ce841034b5881f22054ccec9d27b4e3fa",
+  "runs": [
+    {
+      "stage": "download-r1",
+      "pass": 5,
+      "responses": 9,
+      "seconds": 94.29,
+      "input_tokens": 42657,
+      "output_tokens": 15089
+    },
+    {
+      "stage": "download-r2",
+      "pass": 5,
+      "responses": 9,
+      "seconds": 94.16,
+      "input_tokens": 42657,
+      "output_tokens": 15089
+    },
+    {
+      "stage": "download",
+      "pass": 5,
+      "responses": 9,
+      "seconds": 94.16,
+      "input_tokens": 43354,
+      "output_tokens": 15153
+    }
+  ],
+  "source_checks": {
+    "baseline": {
+      "passed": 71,
+      "total": 80
+    },
+    "final": {
+      "passed": 80,
+      "total": 80
+    },
+    "additional_final": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "regression": {
+    "passed": 1306,
+    "skipped": 10,
+    "warnings": 1,
+    "seconds": 15.97,
+    "excluded": "tests/test_question_browser_bridge.py"
+  },
+  "sql": {
+    "roundtrip_original_equal": true,
+    "roundtrip_label_equal": true,
+    "rows_each_run": 17,
+    "verification_runs": 2,
+    "text_ready": 5,
+    "fields_each": 16,
+    "image_ready": 1,
+    "image_model_calls": 0
+  },
+  "provenance": {
+    "records": 9,
+    "aligned_records_replayed": 5,
+    "evidence_links_repaired": 9,
+    "remaining_model_values_unchanged": true,
+    "exact_canonical_duplicates_removed": 1,
+    "removed_by_field": {
+      "benefits": 1
+    },
+    "canonical_facts_retained": true,
+    "label_contracts_checked": 5,
+    "label_evidence_offsets_valid": true,
+    "hash_chains_valid": true,
+    "final_ok": 5,
+    "final_failed": 0,
+    "results_sha256": "2d6fe3d765738230e7b2795da5a21f2d219d43b553f6bf54889717aeac7795df"
+  },
+  "cleanup": {
+    "isolated_schema_removed": true,
+    "isolated_user_removed": true,
+    "shared_analysis_unchanged": true,
+    "tunnel_removed": true
+  },
+  "gpu_cleanup": {
+    "runs": 3,
+    "exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "active_owned_processes": [],
+    "common_script_unchanged": true,
+    "model_metadata_unchanged": true
+  },
+  "delivery": {
+    "jira_changed": false,
+    "merged": false,
+    "deployed": false
+  }
+}
