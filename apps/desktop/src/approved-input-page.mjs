@@ -193,8 +193,8 @@ export async function captureInputPage(page, context) {
             unread.add("SENSITIVE_CONTROL");
             continue;
           }
-          // contenteditable은 숫자·날짜·선택 위젯에도 쓰인다. 원문 편집 권한으로 다루지 않는다.
-          if (meta.editable && !["", "textbox"].includes(meta.role)) {
+          // input/contenteditable은 선택·날짜 위젯의 내부 칸이기도 하다. 단순 fill로 선택을 대신하지 않는다.
+          if ((meta.editable || meta.tag === "input") && !["", "textbox"].includes(meta.role)) {
             unread.add("CUSTOM_WIDGET_REQUIRES_REVIEW");
             continue;
           }

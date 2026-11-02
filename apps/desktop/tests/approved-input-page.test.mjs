@@ -315,6 +315,48 @@ test("그룹 문항의 분량이 승인 후 바뀌면 원문 조회 전에 재�
   });
 });
 
+const isolatedInput = (label = "전화번호", attributes = 'type="tel"') =>
+  `<div id="isolated"><label>${label}</label><div><div><div><input ${attributes}></div></div></div></div>`;
+
+test("가까운 단일 일반 입력의 끊긴 라벨을 읽고 승인 원문을 그대로 입력한다", async () => {
+  await fixture(isolatedInput(), async (page, snapshot) => {
+    assert.equal(snapshot.input.fields.length, 1);
+    const field=snapshot.input.fields[0];assert.equal(field.label,"전화번호");
+    const original="010-0000-0000";
+    const receipt=await applyApprovedField({...authority(snapshot,field,{...answer(original),kind:"profile",materialRef:"profile:contact:phone"}),page});
+    assert.equal(await page.locator("input").inputValue(),original);assert.equal(receipt.sha256,sha(original));
+  });
+});
+
+test("일반 입력의 복수 칸·숨김 라벨·다른 대상·먼 라벨·선택 위젯은 추측하지 않는다", async () => {
+  const cases=[
+    '<div><label>이름</label><input placeholder="성"><input placeholder="이름"></div>',
+    isolatedInput().replace('<label>','<label hidden>'),
+    isolatedInput().replace('<label>','<label style="display:none">'),
+    isolatedInput().replace('<label>','<label for="missing">'),
+    '<input id="other" hidden>'+isolatedInput().replace('<label>','<label for="other">'),
+    isolatedInput().replace('<label>전화번호</label>','<label>이름</label><label>전화번호</label>'),
+    isolatedInput().replace('<input type="tel">','<div><input type="tel"></div>'),
+    isolatedInput("이메일",'role="combobox"'),
+    '<label>이메일<input role="combobox"></label>',
+  ];
+  for(const html of cases)await fixture('<label>명시적 문항<textarea></textarea></label>'+html,async(_page,snapshot)=>{
+    assert.deepEqual(snapshot.input.fields.map(f=>f.label),["명시적 문항"]);
+  });
+});
+
+test("일반 입력 라벨·단일 연결이 바뀌면 원문을 가져오거나 입력하지 않는다", async () => {
+  for(const mutation of ["label","extra"])
+    await fixture(isolatedInput(),async(page,snapshot)=>{
+      const auth=authority(snapshot,snapshot.input.fields[0],answer("합성 원문"));let reads=0;
+      auth.client.resolve=async()=>{reads++;throw Error("should not resolve");};
+      if(mutation==="label")await page.locator("label").evaluate(el=>el.textContent="다른 문항");
+      else await page.locator("#isolated").evaluate(el=>el.insertAdjacentHTML("beforeend","<input>"));
+      await assert.rejects(applyApprovedField({...auth,page}),/PC_INPUT_FIELD_CHANGED/);
+      assert.equal(reads,0);assert.equal(await page.locator("input").first().inputValue(),"");
+    });
+});
+
 test("날짜의 contenteditable spinbutton은 자소서 편집기로 분류하지 않는다", async () => {
   await fixture('<label>지원 동기<textarea></textarea></label>' +
     '<div contenteditable="true" role="spinbutton" aria-label="년" aria-valuemin="1900" aria-valuemax="2100"></div>' +
