@@ -149,3 +149,4 @@
 | [EXP-0151](experiments/0151-posting-extract-8b-soup-mix.md) | 공고 분석 8B 정답 가중 모델의 가중치 평균 | ai | 완료 |
 | [EXP-0152](experiments/0152-posting-extract-soup5-serve-speed.md) | 공고 분석 후보 soup5의 서비스 처리 속도와 실패 | ai | 계획 |
 | [EXP-0153](experiments/0153-posting-extract-registered-start.md) | 공고 분석 고용24 등록일시의 접수 시작 오인 후처리 | ai | 완료 |
+| [EXP-0154](experiments/0154-posting-extract-cafe-it-filter.md) | 공고 분석 모델로 공공기관 채용 카페 공고의 전산 직무 거르기 | ai | 계획 |
