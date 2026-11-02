@@ -39,8 +39,11 @@ export function QuickMenu() {
           const Icon = item.icon;
           return (
             <li key={item.label} className={cn("md:w-[128px]", !item.mobile && "hidden md:block")}>
-              <Link href={item.href} className="flex flex-col items-center gap-2">
-                <span className="relative flex size-10 items-center justify-center rounded-2xl bg-ivory md:size-12 md:rounded-xl">
+              <Link
+                href={item.href}
+                className="group flex flex-col items-center gap-2 rounded-xl px-1 py-2 focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <span className="relative flex size-10 items-center justify-center rounded-xl border border-[#edf1f5] bg-[#f5f8fb] group-hover:border-primary/30 group-hover:bg-accent md:size-12">
                   <Icon aria-hidden className="size-5 text-primary md:size-6" />
                   {item.badge && (
                     <span className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white">
@@ -48,7 +51,9 @@ export function QuickMenu() {
                     </span>
                   )}
                 </span>
-                <span className="text-xs text-[#344054] md:text-[13px]">{item.label}</span>
+                <span className="text-[13px] font-medium text-[#475467] group-hover:text-primary">
+                  {item.label}
+                </span>
               </Link>
             </li>
           );
