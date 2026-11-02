@@ -23,7 +23,7 @@ type Draft = {
   preparationHash: string;
   expiresAt: string;
   applicationUrl: string;
-  preparation: { sectorId: string; questions: Question[] };
+  preparation: { adapterId: string; sectorId: string; questions: Question[] };
   savedInSite: boolean;
   result: { fieldsVerified: number; writeAttempted: boolean } | null;
 };
@@ -58,10 +58,11 @@ export function DraftSavePanel({
   const [now, setNow] = useState(() => Date.now());
   const lifetime = useRef<AbortController | null>(null);
   const answers = materials.filter((m) => m.kind === "answer");
-  const candidates = (question: Question) =>
+  const candidates = (row: Draft, question: Question) =>
     question.kind === "FILE_REFERENCE"
       ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
-      : answers;
+      : row.preparation.adapterId === "mrs-step.v1" && row.preparation.sectorId === "3"
+        ? materials.filter((m) => m.kind === "profile") : answers;
   const digest = (material: SelectedMaterial | undefined) =>
     !material ? null : material.kind === "file" ? material.file.sha256 : material.sha256;
   useEffect(() => {
@@ -103,8 +104,8 @@ export function DraftSavePanel({
       lifetime.current = null;
     };
   }, [selection.expectedOwnerId, selection.postingId, selection.positionId]);
-  function problem(question: Question, ref: string | undefined) {
-    const selected = candidates(question).find((m) => m.materialRef === ref);
+  function problem(row: Draft, question: Question, ref: string | undefined) {
+    const selected = candidates(row, question).find((m) => m.materialRef === ref);
     if (question.kind === "FILE_REFERENCE") {
       if (!selected || selected.kind !== "file") return "입력한 첨부파일을 선택해 주세요.";
       return selected.file.sha256 === question.sourceSha256 &&
@@ -112,8 +113,8 @@ export function DraftSavePanel({
         ? null
         : "입력한 파일과 선택한 원본이 다릅니다. 저장할 수 없습니다.";
     }
-    const answer = selected?.kind === "answer" ? selected : null;
-    if (!answer) return "저장할 기존 답변을 선택해 주세요.";
+    const answer = selected && selected.kind !== "file" ? selected : null;
+    if (!answer) return "저장할 기존 자료를 선택해 주세요.";
     if (!answer.text.trim() || answer.text.includes("\r"))
       return "비어 있거나 이 사이트에서 원문 그대로 저장할 수 없는 답변입니다.";
     if (question.minLength != null && answer.text.length < question.minLength)
@@ -131,7 +132,7 @@ export function DraftSavePanel({
       let body = pending?.id === row.id ? pending.body : null;
       if (!body) {
         const refs = chosen[row.id] || {};
-        if (row.preparation.questions.some((q) => problem(q, refs[q.key])))
+        if (row.preparation.questions.some((q) => problem(row, q, refs[q.key])))
           throw new Error("문항과 답변을 모두 확인해 주세요.");
         const selectedRefs = new Set(Object.values(refs));
         const input: MaterialSelection = {
@@ -140,7 +141,7 @@ export function DraftSavePanel({
             selectedRefs.has(`answer:${a.documentId}:${a.itemId}`),
           ),
           files: selection.files.filter((f) => selectedRefs.has(`file:${f.materialId}`)),
-          profile: [],
+          profile: (selection.profile || []).filter((p) => selectedRefs.has(`profile:${p.rowId}:${p.fieldKey}`)),
         };
         const preview = await personalRequest<Preview>(
           "/automation-material-previews",
@@ -246,10 +247,10 @@ export function DraftSavePanel({
                   파일을 그대로 저장합니다.
                 </p>
                 {row.preparation.questions.map((question) => {
-                  const selected = candidates(question).find(
+                  const selected = candidates(row, question).find(
                       (m) => m.materialRef === refs[question.key],
                     ),
-                    issue = problem(question, refs[question.key]);
+                    issue = problem(row, question, refs[question.key]);
                   return (
                     <div key={question.key} className="mt-3 rounded border bg-white p-3">
                       <p className="font-medium whitespace-pre-wrap">{question.label}</p>
@@ -262,7 +263,7 @@ export function DraftSavePanel({
                       <label className="mt-2 block">
                         {question.kind === "FILE_REFERENCE"
                           ? "저장할 첨부 연결"
-                          : "저장할 기존 답변"}
+                          : "저장할 기존 자료"}
                         <select
                           aria-label={`임시저장 ${question.kind === "FILE_REFERENCE" ? "파일" : "답변"} ${question.key}`}
                           className="mt-1 w-full rounded border p-2"
@@ -277,7 +278,7 @@ export function DraftSavePanel({
                           }}
                         >
                           <option value="">자료 선택</option>
-                          {candidates(question).map((a) => (
+                          {candidates(row, question).map((a) => (
                             <option key={a.materialRef} value={a.materialRef}>
                               {a.kind === "file"
                                 ? a.title
@@ -318,7 +319,7 @@ export function DraftSavePanel({
                     (!!pending && pending.id !== row.id) ||
                     (!pending &&
                       (!confirmed[row.id] ||
-                        row.preparation.questions.some((q) => problem(q, refs[q.key]))))
+                        row.preparation.questions.some((q) => problem(row, q, refs[q.key]))))
                   }
                   onClick={() => void approve(row)}
                 >
