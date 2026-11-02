@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Info } from "lucide-react";
 
+import { EventBadge } from "@/features/recruit-calendar/components/EventBadge";
 import { ROUTES } from "@/constants/routes";
 import { WEEKDAY_NAMES_KO, dayKey } from "@/features/recruit-calendar/calendar";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,7 @@ export function CalendarSidePanel({
   onNext,
 }: CalendarSidePanelProps) {
   return (
-    <div className="flex w-[250px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-[#ddd] px-3 py-5">
+    <div className="hidden w-[250px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-[#ddd] px-3 py-5 xl:flex">
       <div>
         <div className="flex items-center justify-between px-3">
           <button type="button" aria-label="이전 달" onClick={onPrev}>
@@ -67,6 +68,21 @@ export function CalendarSidePanel({
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="flex flex-wrap gap-3 px-2 text-xs text-[#526273]" aria-label="일정 종류 안내">
+        <span className="flex items-center gap-1">
+          <EventBadge type="start" />
+          접수 시작
+        </span>
+        <span className="flex items-center gap-1">
+          <EventBadge type="end" />
+          접수 마감
+        </span>
+        <span className="flex items-center gap-1">
+          <EventBadge type="rolling" />
+          수시 채용
+        </span>
       </div>
 
       <div className="rounded-lg border border-mint bg-mint/15 px-4 py-3">
