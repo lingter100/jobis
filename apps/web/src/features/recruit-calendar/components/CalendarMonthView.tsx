@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 
@@ -45,7 +45,18 @@ export function CalendarMonthView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [dayQuery, setDayQuery] = useState("");
+  const [dayType, setDayType] = useState<CalendarEvent["type"] | "all">("all");
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const openingPosting = useRef(false);
   const selectedEvents = selectedDate ? (eventsByDate.get(selectedDate) ?? []) : [];
+  const visibleDayEvents = selectedEvents.filter(
+    (event) =>
+      (dayType === "all" || event.type === dayType) &&
+      `${event.posting.companyName} ${event.posting.title}`
+        .toLocaleLowerCase("ko-KR")
+        .includes(dayQuery.trim().toLocaleLowerCase("ko-KR")),
+  );
 
   // 본문에 보이는 주를 왼쪽 미니 달력에 표시하기 위해 주 행의 노출 여부를 추적한다.
   useEffect(() => {
@@ -194,7 +205,13 @@ export function CalendarMonthView({
                             type="button"
                             aria-haspopup="dialog"
                             aria-label={`${key} 일정 ${events.length}개 전체 보기`}
-                            onClick={() => setSelectedDate(key)}
+                            onClick={(event) => {
+                              returnFocus.current = event.currentTarget;
+                              openingPosting.current = false;
+                              setDayQuery("");
+                              setDayType("all");
+                              setSelectedDate(key);
+                            }}
                             className="w-full px-1.5 py-1 text-left text-[13px] text-primary hover:bg-accent"
                           >
                             {`+${hiddenCount}개 더보기`}
@@ -215,15 +232,73 @@ export function CalendarMonthView({
           if (!open) setSelectedDate(null);
         }}
       >
-        <SheetContent className="w-full gap-0 sm:max-w-lg">
+        <SheetContent
+          className="w-full gap-0 sm:max-w-lg"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!openingPosting.current) returnFocus.current?.focus();
+            openingPosting.current = false;
+          }}
+        >
           <div className="border-b border-[#e1e7ed] px-6 py-5 pr-12">
             <SheetTitle>{selectedDate?.replaceAll("-", ".")} 채용 일정</SheetTitle>
             <SheetDescription className="mt-1">
               총 {selectedEvents.length}개 일정 · 공고를 선택하면 상세 내용을 볼 수 있어요.
             </SheetDescription>
           </div>
+          <div className="space-y-3 border-b border-[#e1e7ed] bg-[#f8fafc] px-5 py-4">
+            <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#d8e2eb] bg-white px-3 focus-within:border-primary">
+              <Search aria-hidden className="size-4 text-[#82909f]" />
+              <input
+                type="search"
+                aria-label="선택한 날짜의 공고 검색"
+                placeholder="기업명이나 공고 제목 검색"
+                value={dayQuery}
+                onChange={(event) => setDayQuery(event.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+              />
+            </label>
+            <div role="group" aria-label="날짜별 일정 종류" className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["all", "전체"],
+                  ["start", "접수 시작"],
+                  ["end", "접수 마감"],
+                  ["rolling", "수시"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={dayType === value}
+                  onClick={() => setDayType(value)}
+                  className={cn(
+                    "min-h-9 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary",
+                    dayType === value
+                      ? "border-primary bg-primary text-white"
+                      : "border-[#d8e2eb] bg-white text-[#526273] hover:bg-accent",
+                  )}
+                >
+                  {label}{" "}
+                  {value === "all"
+                    ? selectedEvents.length
+                    : selectedEvents.filter((event) => event.type === value).length}
+                </button>
+              ))}
+            </div>
+            <p role="status" className="text-xs text-[#667085]">
+              {visibleDayEvents.length}개 일정 표시
+            </p>
+          </div>
           <ul className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-            {selectedEvents.map((event) => (
+            {visibleDayEvents.length === 0 && (
+              <li className="px-4 py-12 text-center text-sm leading-6 text-[#667085]">
+                조건에 맞는 일정이 없습니다.
+                <br />
+                검색어나 일정 종류를 바꿔 주세요.
+              </li>
+            )}
+            {visibleDayEvents.map((event) => (
               <li
                 key={`${event.type}-${event.posting.id}`}
                 className="flex items-center gap-2 border-b border-[#edf1f5] last:border-0"
@@ -231,6 +306,7 @@ export function CalendarMonthView({
                 <button
                   type="button"
                   onClick={() => {
+                    openingPosting.current = true;
                     setSelectedDate(null);
                     onOpenPosting(event.posting.id);
                   }}
