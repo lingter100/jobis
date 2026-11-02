@@ -59,6 +59,7 @@
 | [TS-0047](troubleshooting/0047-local-qwen-json-evidence.md) | 로컬 JSON 제약과 공고 근거 계약 실패 구분 | ai | 원인 확인 |
 | [TS-0048](troubleshooting/0048-posting-semantic-validation.md) | 공고 근거 검사에서 분류 오류·누락 통과 수정 | ai | 검증 로직 수정 완료 |
 | [TS-0049](troubleshooting/0049-posting-batch-publication.md) | 공고 묶음 실행의 허위 완료와 재분석 게시 경합 수정 | ai | 해결 |
+| [TS-0050](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
 
 ## 실험
 
