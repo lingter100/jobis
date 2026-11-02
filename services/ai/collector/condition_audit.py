@@ -6,10 +6,10 @@
 
 import re
 
-VERSION = "conditions-v5"
+VERSION = "conditions-v6"
 AUDITED_PROMPTS = ("teacher-v4.1-work-conditions", "teacher-v4.2-work-conditions", "teacher-v4.3-work-conditions",
                    "teacher-v4.4-work-conditions")
-AUDITED_POSTPROCESS = ("v4.1", "v4.2", "v4.3", "v4.4")
+AUDITED_POSTPROCESS = ("v4.1", "v4.2", "v4.3", "v4.4", "v4.5")
 FIELDS = ("salary", "work_hours", "insurance", "severance", "benefits", "duties")
 RETIREMENT = r"퇴직\s*(?:연금|금)"
 INSURANCE = r"(?:4\s*대\s*보험|국민\s*연금|고용\s*보험|건강\s*보험|산재\s*보험)"
@@ -22,13 +22,18 @@ ANCHORS = {"severance": RETIREMENT, "insurance": INSURANCE, "benefits": BENEFITS
            "work_hours": r"주\s*\d+\s*일(?:제)?"}
 # 상품을 다루는 직무를 근로자의 혜택으로 읽지 않는다.
 ACTIVITY = re.compile(r"(?:상품|판매|영업|설계|운용|고객|상담|심사|청구|업무|경력|자격|관리|개발)")
-EXCLUDED = re.compile(r"담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|우대\s*사항|기업\s*소개")
+EXCLUDED = re.compile(r"담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|우대\s*사항|기업\s*소개|회사\s*소개")
 CONDITIONS = re.compile(r"복리\s*후생|복지|혜택|근무\s*조건|근로\s*조건|급여|임금|사회\s*보험|퇴직금")
-OTHER = re.compile(r"전형\s*절차|접수\s*방법|지원\s*방법|유의\s*사항|모집\s*분야|채용\s*절차")
+RECRUITMENT = re.compile(r"전형\s*(?:절차|방법)|채용\s*(?:절차|전형)")
+OTHER = re.compile(r"전형\s*(?:절차|방법)|접수\s*방법|지원\s*방법|유의\s*사항|모집\s*분야|채용\s*(?:절차|전형)")
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 NEGATIVE = re.compile(r"미제공|미지급|불가|불포함|제외|없음|별도")
 DUTY_HEADING = re.compile(r"^(?:담당\s*업무|주요\s*업무|직무\s*내용)$")
 DUTY_ACTION = re.compile(r"기획|개발|관리|분석|파악|조율|협업|소통|검증|확인|지원|수행|대응|작성|보수|운영|전개|유지|수립|반영")
+DATA_DUTY = re.compile(r"데이터\s*마이닝|(?:[Ff]eature|특성|(?:핵심\s*)?변수)(?:\s*\([^)]*\))?\s*추출")
+HEALTH_CHECK = re.compile(r"건강\s*검진")
+SCREENING = re.compile(r"신원\s*(?:조사|조회)|적\s*/\s*부|적격\s*/\s*부적격|채용\s*(?:건강\s*검진|신체\s*검사)")
+HEALTH_BENEFIT = re.compile(r"지원(?!\s*자)|제공|검진비|무료|매년|정기|유급\s*휴가|연\s*\d+\s*회")
 WORK_SCHEDULE = re.compile(r"주\s*\d+\s*일(?:제)?")
 ALLOWANCE = re.compile(
     r"(?:특근|휴일|야근|연장(?:근로)?|직책|근속|자격|성과)\s*수당.*(?:지급|지원|제공)|명절\s*상여금"
@@ -38,6 +43,59 @@ SECTION_BOUNDARY = re.compile(
     r"^(?:우대사항|주요업무|담당업무|업무내용|근무조건|근로조건|복리후생|복지및혜택|"
     r"전형절차|지원방법|접수기간|접수방법|채용절차|회사소개|기업소개|기업정보|유의사항|모집분야)"
 )
+
+
+def _without_arrow_marker(value):
+    # 문장 앞 목록 표시는 근거의 내용이 아니다. 숫자 앞 부등호는 보존한다.
+    return re.sub(r"^[>＞]\s*(?=[A-Za-z가-힣])", "", value)
+
+
+def _requirement_intro(value):
+    """자격요건 구역의 독립 안내 문구만 제외하고 실제 조건이 섞이면 보존한다."""
+    value = value.strip(" \"'“”‘’[]")
+    if re.search(r"\d|경력|학력|이상|이하|자격|기술|경험|역량|보유|필수|가능|능력|전공|졸업|어학|개발|데이터", value):
+        return False
+    return bool(re.fullmatch(
+        r"(?:이런|이러한)\s*분(?:들)?(?:을\s*찾(?:아요|습니다|고\s*있(?:어요|습니다))|"
+        r"이라면\s+(?:목표|성과|성장|성공)[가-힣\s]{0,60}같(?:아요|습니다))[.!]?", value,
+    ))
+
+
+def _anchor_section(line, section):
+    if len(line) <= 45 and not re.search(r"[.,。]", line):
+        if EXCLUDED.search(line):
+            return "excluded"
+        if CONDITIONS.search(line):
+            return "conditions"
+        if OTHER.search(line):
+            return "recruitment" if RECRUITMENT.search(line) else ""
+    return section
+
+
+def _screening_health_line(line, section):
+    return bool(HEALTH_CHECK.search(line) and not HEALTH_BENEFIT.search(line)
+                and (section == "recruitment" or SCREENING.search(line)))
+
+
+def _health_lines(text):
+    section = ""
+    for line in text.splitlines():
+        line = line.strip()
+        section = _anchor_section(line, section)
+        if HEALTH_CHECK.search(line):
+            yield normalize(line), _screening_health_line(line, section)
+
+
+def _only_screening_quotes(quotes, health_lines):
+    """모든 인용 출처가 명시적 채용검진일 때만 복지 오분류로 판정한다."""
+    if not quotes:
+        return False
+    for quote in quotes:
+        normalized = normalize(quote)
+        matches = [screening for line, screening in health_lines if normalized in line or line in normalized]
+        if not matches or not all(matches):
+            return False
+    return True
 
 
 def is_employer_allowance(value):
@@ -108,6 +166,7 @@ def explicit_source_facts(text):
     section = ""
     for line_no, raw in enumerate(text.splitlines(), 1):
         line = re.sub(r"^[\s•ㆍ·*\-📋🏠🎁🚀🛎️]+", "", raw).strip()
+        line = _without_arrow_marker(line)
         if not line:
             continue
         if re.search(r"이 포지션을 찾고|추천\s*공고", line):
@@ -138,6 +197,8 @@ def explicit_source_facts(text):
         if section == "location" and _address_line(line):
             yield "location", line, line_no
         if section != "requirements":
+            continue
+        if _requirement_intro(line):
             continue
         for clause in re.split(r"[*•ㆍ]", line):
             clause = clause.strip(" -[]")
@@ -193,16 +254,19 @@ def source_anchors(text):
         line = line.strip()
         if not line:
             continue
-        stripped = re.sub(r"^[\s\[\]():：*•·\-📋]+|[\s\[\]():：]+$", "", line)
+        stripped = re.sub(r"^[\s\[\]():：*•·\-📋]+|[\s\[\]():：]+$", "", _without_arrow_marker(line))
         if DUTY_HEADING.fullmatch(stripped):
             duty_section = True
         elif len(line) <= 45 and (EXCLUDED.search(line) or CONDITIONS.search(line) or OTHER.search(line)):
             duty_section = False
         if duty_section and not DUTY_HEADING.fullmatch(stripped):
             for clause in re.split(r"[*•]|\u0001", line):
+                marked_detail = bool(re.match(r"^(?:[>＞]\s*(?=[A-Za-z가-힣])|[-ㆍ]\s*)", clause.strip()))
                 clause = re.sub(r"^(?:담당\s*업무\s*)?[-ㆍ\s]+", "", clause).strip()
+                clause = _without_arrow_marker(clause)
                 # 소속/직급 안내와 업무 묶음의 제목은 실제 수행 업무로 강제하지 않는다.
-                if (clause and not clause.endswith((":", "：")) and ("*" in line or DUTY_ACTION.search(clause))
+                if (clause and not clause.endswith((":", "："))
+                        and ("*" in line or DUTY_ACTION.search(clause) or marked_detail and DATA_DUTY.search(clause))
                         and not re.search(r"부서\s*소속|직급으로|\d+\s*명|니다[.!。]?$", clause)):
                     yield "duties", clause, line_no
         # 번호가 붙은 실제 법인 근무지 목록에서 지역을 삭제한 축약을 막는다.
@@ -214,17 +278,13 @@ def source_anchors(text):
             for match in re.finditer(r"보훈|국가유공자|장애인", line):
                 yield "preferred", match.group(), line_no
         # 짧은 제목은 이후 줄의 문맥으로만 사용한다. 실제 값은 아래 문구에서 찾는다.
-        heading = len(line) <= 45 and not re.search(r"[.,。]", line)
-        if heading and EXCLUDED.search(line):
-            section = "excluded"
-        elif heading and CONDITIONS.search(line):
-            section = "conditions"
-        elif heading and OTHER.search(line):
-            section = ""
+        section = _anchor_section(line, section)
         if section == "excluded" or ACTIVITY.search(line):
             continue
         for field, pattern in ANCHORS.items():
             for match in re.finditer(pattern, line):
+                if field == "benefits" and HEALTH_CHECK.fullmatch(match.group()) and _screening_health_line(line, section):
+                    continue
                 # 항목명만 있는 빈 표 칸은 조건이 기재된 것이 아니다.
                 remainder = re.sub(r"[\s\[\]():：*•·\-]", "", line.replace(match.group(), "", 1))
                 if not remainder and field not in ("insurance", "work_hours"):
@@ -236,6 +296,7 @@ def audit(label, text):
     """검사 코드만 반환한다. 원문/값을 오류 메시지에 싣거나 label을 수정하지 않는다."""
     errors = list(_control_paths(label))
     evidence = {e["id"]: e for e in label["evidence"]}
+    health_lines = list(_health_lines(text))
     for i, job in enumerate(label["jobs"]):
         for key in FIELDS:
             for j, fact in enumerate(facts(job, key)):
@@ -257,6 +318,8 @@ def audit(label, text):
                             errors.append("qualifier_lost:" + path)
                 if key == "insurance" and re.search(RETIREMENT, value):
                     errors.append("classification.retirement:" + path)
+                if key == "insurance" and HEALTH_CHECK.search(value) and not re.search(INSURANCE, value):
+                    errors.append("classification.benefits:" + path)
                 if key == "severance" and re.search(INSURANCE, value):
                     errors.append("classification.insurance:" + path)
                 if key == "benefits" and re.search(RETIREMENT, value):
@@ -265,6 +328,8 @@ def audit(label, text):
                     errors.append("classification.insurance:" + path)
                 if key == "benefits" and WORK_SCHEDULE.search(value):
                     errors.append("classification.work_hours:" + path)
+                if key == "benefits" and HEALTH_CHECK.search(value) and _only_screening_quotes(supporting, health_lines):
+                    errors.append("classification.recruitment_health_check:" + path)
         for j, fact in enumerate(job["preferred"]):
             if fact["state"] == "known" and is_employer_allowance(fact["value"]):
                 errors.append(f"classification.benefits:jobs[{i}].preferred[{j}]")

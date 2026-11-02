@@ -131,7 +131,8 @@ def test_new_values_must_survive_quote_repair_and_missing_evidence(extractor):
     assert stats["downgraded"] == 2
 
 
-def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, extractor):
+@pytest.mark.parametrize("postprocess_version", ["v4.4", "v4.5"])
+def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, extractor, postprocess_version):
     raw, item = raw_input()
     label, _ = extractor.postprocess(json.dumps(raw), item)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
@@ -141,12 +142,12 @@ def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, 
     labels, manifest = tmp_path / "labels.jsonl", tmp_path / "manifest.jsonl"
     labels.write_text(json.dumps({"id": 1, "status": "ok", "model": "synthetic-only", "label": label,
                                  "prompt_version": extractor.PROMPT_VERSION,
-                                 "postprocess_version": extractor.POSTPROCESS_VERSION}), encoding="utf-8")
+                                 "postprocess_version": postprocess_version}), encoding="utf-8")
     manifest.write_text(json.dumps({"id": 1, "source": "test", "mode": "text", "text": item["text"],
                                    "meta": {"url": "https://example.com/job/1"}}), encoding="utf-8")
     assert analysis.import_file(con, labels, manifest, "synthetic-v4")["ok"] == 1
     got = analysis.read(con, [1])[1]
-    assert got["label"] == label and got["postprocessVersion"] == extractor.POSTPROCESS_VERSION
+    assert got["label"] == label and got["postprocessVersion"] == postprocess_version
     cursor = con.execute("SELECT * FROM posting_analysis")
     row = dict(zip((column[0] for column in cursor.description), cursor.fetchone(), strict=True))
     con.close()
@@ -156,6 +157,7 @@ def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, 
     monkeypatch.setattr(central_analysis, "_fetch", lambda keys: ([row], stamp))
     job, _ = extended()
     stored = central_analysis.read([job])[1]
+    assert stored["postprocessVersion"] == postprocess_version
     result = project(job, stored)
     for source, key in KEYS.items():
         assert field(result, key)["values"][0]["text"] == VALUES[source]
