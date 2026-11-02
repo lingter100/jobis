@@ -1,5 +1,5 @@
 #!/bin/bash
-# EXP-0090: 8B G1-500 시드 3개의 가중치 평균(soup)과, 정답 500건을 6번 넣은 학습(시드 2개)을 평가한다.
+# EXP-0150: 8B G1-500 시드 3개의 가중치 평균(soup)과, 정답 500건을 6번 넣은 학습(시드 2개)을 평가한다.
 # 나머지 설정은 EXP-0051 G1-500과 같다.
 # 사용: cd ~/jobis-gpu && setsid nohup bash exp0058_8b_soup_gold.sh > logs/exp0058.log 2>&1 &
 # 시드만 다시: setsid nohup bash exp0058_8b_soup_gold.sh 20261029 > logs/exp0058_s20261029.log 2>&1 &
