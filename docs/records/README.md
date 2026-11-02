@@ -184,3 +184,5 @@
 | [EXP-0110](experiments/0110-non-lg-product-observation.md) | 비LG 공개 양식의 제품 관찰 범위 검증 | desktop | 완료 (공개 읽기·합성·패키지 초기 화면) |
 | [EXP-0111](experiments/0111-autoever-authenticated-observation.md) | 로그인한 비LG 양식의 원문 재조회와 제품 관찰 | desktop | 완료 (관찰 회귀, 저장 미검증) |
 | [EXP-0112](experiments/0112-live-model-app-flow.md) | 현재 모델과 PC 앱의 실제 지원 양식 완주 | desktop | 단일 양식 확인·확장 진행 중 |
+| [EXP-0113](experiments/0113-live-draft-recovery.md) | 앱 재시작 후 임시저장 결과 복구 | desktop | 완료 (복구·OS 저장소·중앙 계약) |
+| [EXP-0114](experiments/0114-isolated-input-label.md) | 연결되지 않은 일반 입력 라벨의 범용 관찰 | desktop | 완료 (합성 입력·실제 공개 읽기) |
