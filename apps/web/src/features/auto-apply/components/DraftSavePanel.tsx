@@ -21,11 +21,22 @@ type Draft = {
   positionId: string;
   state: string;
   preparationHash: string;
+  approvalHash: string | null;
+  executionState: string;
+  canRecheck: boolean;
+  recheck: Recheck | null;
+  recheckHistory: Recheck[];
   expiresAt: string;
   applicationUrl: string;
   preparation: { adapterId: string; sectorId: string; questions: Question[] };
   savedInSite: boolean;
   result: { fieldsVerified: number; writeAttempted: boolean } | null;
+};
+type Recheck = {
+  id: string;
+  state: string;
+  checkedAt: string | null;
+  result: { fieldsVerified: number; fieldsTotal: number; reason: string | null } | null;
 };
 type Preview = { previewHash: string; status: string; materials: SelectedMaterial[] };
 const states: Record<string, string> = {
@@ -37,6 +48,10 @@ const states: Record<string, string> = {
     "답변 원문과 첨부 연결을 새 연결에서 확인했습니다. 파일 전체를 다시 내려받는 검증은 미지원입니다.",
   needs_review:
     "저장 결과가 불명확합니다. 자동으로 다시 저장하지 않으니 지원 사이트에서 확인해 주세요.",
+  readback_verified:
+    "승인했던 항목이 현재 저장본과 일치합니다. 입력하거나 다시 저장하지 않았습니다.",
+  readback_reference_verified:
+    "승인했던 첨부 연결을 현재 저장본에서 확인했습니다. 파일 바이트 재다운로드 검증은 아닙니다.",
   revoked: "저장 승인을 철회했습니다.",
   expired: "저장 승인 기한이 끝났습니다. 지원 양식 확인부터 다시 진행해 주세요.",
 };
@@ -55,6 +70,11 @@ export function DraftSavePanel({
   const [chosen, setChosen] = useState<Record<string, Record<string, string>>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState<{ id: string; body: unknown } | null>(null);
+  const [recheckPending, setRecheckPending] = useState<{
+    draftId: string;
+    id: string;
+    approvalHash: string;
+  } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const lifetime = useRef<AbortController | null>(null);
   const answers = materials.filter((m) => m.kind === "answer");
@@ -62,7 +82,8 @@ export function DraftSavePanel({
     question.kind === "FILE_REFERENCE"
       ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
       : row.preparation.adapterId === "mrs-step.v1" && ["2", "3"].includes(row.preparation.sectorId)
-        ? materials.filter((m) => m.kind === "profile") : answers;
+        ? materials.filter((m) => m.kind === "profile")
+        : answers;
   const digest = (material: SelectedMaterial | undefined) =>
     !material ? null : material.kind === "file" ? material.file.sha256 : material.sha256;
   useEffect(() => {
@@ -84,6 +105,14 @@ export function DraftSavePanel({
           // 승인 응답을 잃어도 서버에 반영된 상태가 확인되면 다른 승인을 막지 않는다.
           setPending((old) =>
             old && list.some((row) => row.id === old.id && row.state !== "awaiting_approval")
+              ? null
+              : old,
+          );
+          setRecheckPending((old) =>
+            old &&
+            list.some(
+              (row) => row.id === old.draftId && row.recheckHistory?.some((r) => r.id === old.id),
+            )
               ? null
               : old,
           );
@@ -141,7 +170,9 @@ export function DraftSavePanel({
             selectedRefs.has(`answer:${a.documentId}:${a.itemId}`),
           ),
           files: selection.files.filter((f) => selectedRefs.has(`file:${f.materialId}`)),
-          profile: (selection.profile || []).filter((p) => selectedRefs.has(`profile:${p.rowId}:${p.fieldKey}`)),
+          profile: (selection.profile || []).filter((p) =>
+            selectedRefs.has(`profile:${p.rowId}:${p.fieldKey}`),
+          ),
         };
         const preview = await personalRequest<Preview>(
           "/automation-material-previews",
@@ -210,6 +241,40 @@ export function DraftSavePanel({
       if (!signal.aborted) setBusy(false);
     }
   }
+  async function recheck(row: Draft, cancel = false) {
+    if (busy || !lifetime.current || !row.approvalHash) return;
+    const signal = lifetime.current.signal;
+    setBusy(true);
+    setError("");
+    try {
+      if (cancel && row.recheck) {
+        await personalRequest(
+          `/automation-drafts/${row.id}/rechecks/${row.recheck.id}?expectedOwnerId=${encodeURIComponent(selection.expectedOwnerId)}`,
+          signal,
+          "DELETE",
+        );
+      } else {
+        const request =
+          recheckPending?.draftId === row.id
+            ? recheckPending
+            : { draftId: row.id, id: crypto.randomUUID(), approvalHash: row.approvalHash };
+        setRecheckPending(request);
+        await personalRequest(`/automation-drafts/${row.id}/rechecks`, signal, "POST", {
+          id: request.id,
+          expectedOwnerId: selection.expectedOwnerId,
+          approvalHash: request.approvalHash,
+        });
+        if (!signal.aborted) setRecheckPending(null);
+      }
+      const current = await personalRequest<Draft>(`/automation-drafts/${row.id}`, signal);
+      if (!signal.aborted) setRows((old) => old.map((r) => (r.id === row.id ? current : r)));
+    } catch (reason) {
+      if (!signal.aborted)
+        setError(reason instanceof Error ? reason.message : "재조회 요청을 확인하지 못했습니다.");
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
   if (!rows.length) return null;
   return (
     <section aria-label="지원서 임시저장 승인" className="my-4 rounded border border-[#ddd] p-4">
@@ -227,7 +292,11 @@ export function DraftSavePanel({
         const refs = chosen[row.id] || {},
           available = row.state === "awaiting_approval" && Date.parse(row.expiresAt) > now;
         return (
-          <article key={row.id} className="mt-3 rounded bg-ivory p-3 text-sm">
+          <article
+            key={row.id}
+            data-draft-id={row.id}
+            className="mt-3 rounded bg-ivory p-3 text-sm"
+          >
             <p role="status">{states[row.state] || "상태를 다시 확인해 주세요."}</p>
             <a
               href={row.applicationUrl}
@@ -238,7 +307,76 @@ export function DraftSavePanel({
               저장 대상 지원 페이지
             </a>
             {row.savedInSite && (
-              <p>확인한 항목 {row.result?.fieldsVerified ?? 0}개 · 최종 제출 안 함</p>
+              <p>
+                확인한 항목{" "}
+                {(row.state.startsWith("readback_")
+                  ? row.recheck?.result?.fieldsVerified
+                  : row.result?.fieldsVerified) ?? 0}
+                개 · 최종 제출 안 함
+              </p>
+            )}
+            {row.canRecheck && (
+              <div className="mt-2 rounded border p-2">
+                <p>
+                  처음 승인한 {row.preparation.questions.length}개 항목의 현재 저장 상태만
+                  대조합니다. 다른 항목의 완료를 뜻하지 않습니다.
+                </p>
+                {row.recheck && (
+                  <p role="status">
+                    {row.recheck.state === "queued"
+                      ? "연결된 PC의 재조회를 기다립니다."
+                      : row.recheck.state === "running"
+                        ? "PC가 읽기 전용으로 재조회하고 있습니다."
+                        : row.recheck.state === "cancelled"
+                          ? "재조회가 취소됐습니다."
+                          : row.recheck.state === "expired"
+                            ? "재조회 기한이 끝났습니다."
+                            : row.recheck.result?.reason === "PC_DRAFT_RECHECK_LOGIN_REQUIRED"
+                              ? "채용 사이트 로그인이 필요합니다. 로그인 후 다시 확인해 주세요."
+                              : row.recheck.state === "needs_review"
+                                ? "저장본이 다르거나 조회하지 못했습니다. 확인 필요 상태를 유지합니다."
+                                : `재조회 확인 ${row.recheck.result?.fieldsVerified ?? 0}/${row.recheck.result?.fieldsTotal ?? 0}개`}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="mt-2 underline"
+                  disabled={busy || (!!recheckPending && recheckPending.draftId !== row.id)}
+                  onClick={() =>
+                    void recheck(row, ["queued", "running"].includes(row.recheck?.state || ""))
+                  }
+                >
+                  {["queued", "running"].includes(row.recheck?.state || "")
+                    ? "읽기 전용 재조회 취소"
+                    : recheckPending?.draftId === row.id
+                      ? "같은 재조회 요청 확인"
+                      : "저장 내용 다시 확인"}
+                </button>
+                {!!row.recheckHistory?.length && (
+                  <details className="mt-2">
+                    <summary>처음 저장 결과와 재조회 이력</summary>
+                    <p>
+                      처음 저장 결과:{" "}
+                      {row.executionState === "needs_review" ? "확인 필요" : row.executionState}{" "}
+                      (원래 기록 보존)
+                    </p>
+                    {row.recheckHistory.map((r) => (
+                      <p key={r.id}>
+                        {r.checkedAt ? new Date(r.checkedAt).toLocaleString() : "대기 중"} ·{" "}
+                        {r.state.startsWith("readback_")
+                          ? "승인 항목 일치"
+                          : r.state === "needs_review"
+                            ? "확인 필요"
+                            : r.state === "cancelled"
+                              ? "취소"
+                              : r.state === "expired"
+                                ? "기한 만료"
+                                : "재조회 중"}
+                      </p>
+                    ))}
+                  </details>
+                )}
+              </div>
             )}
             {available && (
               <>

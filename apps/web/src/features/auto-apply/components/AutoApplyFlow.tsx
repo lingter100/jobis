@@ -18,6 +18,7 @@ import { useIsDesktop } from "@/lib/desktop";
 import { DesktopAppStatus } from "./DesktopAppStatus";
 import { LocalAutomationPanel } from "./LocalAutomationPanel";
 import { InputFieldReview } from "./InputFieldReview";
+import { DraftSavePanel } from "./DraftSavePanel";
 import type { SelectedMaterial } from "../input-review";
 
 type Catalog = { ownerId: string; documents: DraftSummary[]; files: CareerMaterial[] };
@@ -449,6 +450,7 @@ function OwnedFlow({
           previewHash={currentPreview.previewHash}
         />
       )}
+      <DraftSavePanel key={`${ownerId}:${jobId}:${positionId}`} selection={input} materials={currentPreview?.materials ?? []} />
     </div>
   );
 }

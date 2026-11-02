@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { categoryLabel, fileSize } from "@/features/career-profile/types";
 import { PersonalApiError, personalRequest } from "@/features/personal-api";
 import { InputJobPanel } from "./InputJobPanel";
-import { DraftSavePanel } from "./DraftSavePanel";
 import {
   bindingProblem,
   canReviewObservation,
@@ -284,7 +283,6 @@ export function InputFieldReview({
           setRefresh((value) => value + 1);
         }}
       />
-      <DraftSavePanel selection={selection} materials={materials} />
       <p className="text-sm text-[#666]">
         PC가 확인한 현재 페이지의 입력칸입니다. 다음 단계나 조건에 따라 다른 문항이 더 나올 수
         있습니다.
