@@ -15,7 +15,7 @@ from collector.condition_audit import VERSION as AUDIT_VERSION
 
 SCHEMA_VERSION = "posting-extract.v4"
 PROMPT_VERSION = "teacher-v4.4-work-conditions"
-POSTPROCESS_VERSION = "v4.4"
+POSTPROCESS_VERSION = "v4.5"
 VALIDATION_RETRIES = 2
 SCALARS = ("salary", "work_hours", "severance")
 LISTS = ("insurance", "benefits", "duties")

@@ -58,6 +58,7 @@
 | [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
 | [TS-0047](troubleshooting/0047-local-qwen-json-evidence.md) | 로컬 JSON 제약과 공고 근거 계약 실패 구분 | ai | 원인 확인 |
 | [TS-0048](troubleshooting/0048-posting-semantic-validation.md) | 공고 근거 검사에서 분류 오류·누락 통과 수정 | ai | 검증 로직 수정 완료 |
+| [TS-0049](troubleshooting/0049-posting-batch-publication.md) | 공고 묶음 실행의 허위 완료와 재분석 게시 경합 수정 | ai | 해결 |
 
 ## 실험
 
@@ -142,3 +143,4 @@
 | [EXP-0082](experiments/0082-posting-v41-semantic-validation.md) | 팀 8B 공고 항목 분류·누락 검증 개선 | ai | 검증 완료 (품질 미충족) |
 | [EXP-0083](experiments/0083-posting-field-repair.md) | 팀 8B 근거 연결과 중복 분류 보정 검증 | ai | 표본 검증 완료 (잔여 품질 문제) |
 | [EXP-0084](experiments/0084-posting-completeness.md) | 팀 8B 나머지 항목 분류와 누락 보정 검증 | ai | 회귀 표본 검증 완료 |
+| [EXP-0085](experiments/0085-posting-gpu-rollout.md) | 공용 GPU 실행기 갱신과 기존 공고 재분석 | ai | 진행 중 |

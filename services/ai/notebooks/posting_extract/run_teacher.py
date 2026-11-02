@@ -75,6 +75,45 @@ def validated_attempts(record, item, ext, llm, params, tile_root, retries):
         yield current
 
 
+def validated_batch_attempts(pairs, ext, llm, params, tile_root, retries, retry_batch_size):
+    """공고별 피드백을 섞지 않고 같은 재시도 차수의 실패만 묶는다."""
+    if not 0 <= retries <= 2 or retry_batch_size < 1:
+        raise ValueError("validation_retries는 0~2, retry_batch_size는 1 이상")
+    pairs = list(pairs)
+    current = []
+    for record, item in pairs:
+        checked = checked_record(record, ext, item)
+        if retries:
+            checked["attempt"] = 0
+        current.append(checked)
+        # 최초 성공·실패를 모두 저장한 뒤 재추출한다. 한 공고의 지연이 다른 원출력 저장을 막지 않는다.
+        yield checked
+    for attempt in range(1, retries + 1):
+        pending = [i for i, record in enumerate(current)
+                   if record["status"] != "ok" and record["finish_reason"] == "stop"]
+        for start in range(0, len(pending), retry_batch_size):
+            indices = pending[start:start + retry_batch_size]
+            messages = [ext.build_repair_messages(pairs[i][1], tile_root, current[i]["raw"], current[i]["error"])
+                        for i in indices]
+            started = time.time()
+            outputs = llm.chat(messages, params, use_tqdm=False)
+            elapsed = time.time() - started
+            if len(outputs) != len(indices) or any(len(output.outputs) != 1 for output in outputs):
+                raise ValueError("검증 재시도는 공고마다 단일 출력을 순서대로 반환해야 한다")
+            for index, output in zip(indices, outputs, strict=True):
+                previous = current[index]
+                generated = output.outputs[0]
+                candidate = {
+                    **previous, "raw": generated.text, "finish_reason": generated.finish_reason,
+                    "prompt_tokens": len(output.prompt_token_ids or []), "output_tokens": len(generated.token_ids),
+                    "sec_per_item": round(elapsed / len(indices), 2), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "attempt": attempt, "retry_batch_size": len(indices),
+                    "retry_of_raw_sha256": hashlib.sha256(previous["raw"].encode("utf-8")).hexdigest(),
+                }
+                current[index] = checked_record(candidate, ext, pairs[index][1])
+                yield current[index]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", type=Path, required=True)
@@ -98,7 +137,11 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="vLLM 난수 시드")
     ap.add_argument("--validation-retries", type=int, choices=(0, 1, 2),
                     help="검증 실패 피드백 재추출 상한. 생략 시 생산자 설정 (v4.2=2, 기존 v3=0)")
+    ap.add_argument("--retry-batch-size", type=int, default=1,
+                    help="같은 초기 배치의 실패를 재추출할 묶음 크기. 기본 1은 기존 순차 처리")
     a = ap.parse_args()
+    if a.batch < 1 or a.retry_batch_size < 1:
+        ap.error("batch와 retry-batch-size는 1 이상이어야 한다")
     ext = importlib.import_module(a.extract_module)
     MODEL_SCHEMA, PROMPT_VERSION, build_messages = ext.MODEL_SCHEMA, ext.PROMPT_VERSION, ext.build_messages
     retries = a.validation_retries if a.validation_retries is not None else getattr(ext, "VALIDATION_RETRIES", 0)
@@ -167,7 +210,10 @@ def main():
             batch = todo[s:s + a.batch]
             t0 = time.time()
             outs = llm.chat([build_messages(it, tile_root) for it in batch], params, use_tqdm=False)
+            if len(outs) != len(batch) or any(len(out.outputs) != a.n for out in outs):
+                raise ValueError("초기 생성은 입력 공고 수와 n 설정에 맞는 출력을 반환해야 한다")
             sec = (time.time() - t0) / len(batch)
+            retry_pairs = []
             for it, output, o, k in ((it, out, o, k) for it, out in zip(batch, outs) for k, o in enumerate(out.outputs)):
                 rec = {"id": it["id"], "split": it.get("split"), "model": a.model, "prompt_version": PROMPT_VERSION,
                        "sampling": sampling, "finish_reason": o.finish_reason, "raw": o.text,
@@ -179,7 +225,17 @@ def main():
                     rec["postprocess_version"] = ext.POSTPROCESS_VERSION
                 if a.n > 1:
                     rec["sample"] = k
+                if retries and a.retry_batch_size > 1:
+                    retry_pairs.append((rec, it))
+                    continue
                 for checked in validated_attempts(rec, it, ext, llm, params, tile_root, retries):
+                    f.write(json.dumps(checked, ensure_ascii=False) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+            if retry_pairs:
+                for checked in validated_batch_attempts(
+                    retry_pairs, ext, llm, params, tile_root, retries, a.retry_batch_size,
+                ):
                     f.write(json.dumps(checked, ensure_ascii=False) + "\n")
                     f.flush()
                     os.fsync(f.fileno())

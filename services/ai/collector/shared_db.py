@@ -13,6 +13,7 @@ import json
 import socket
 import ssl
 import time
+from contextlib import contextmanager
 
 import pymysql
 
@@ -68,7 +69,75 @@ def _mysql_type(decl, is_pk):
 
 
 def _q(name):
-    return f"`{name}`"
+    return "`" + name.replace("`", "``") + "`"
+
+
+def _value(row, name):
+    """수집기의 tuple cursor와 중앙 조회의 DictCursor를 모두 지원한다."""
+    return row.get(name) if isinstance(row, dict) else row[0]
+
+
+@contextmanager
+def publish_lock(remote, prefix=PREFIX):
+    """같은 DB/수집 표 묶음의 완료 watermark 작성자를 직렬화한다.
+
+    MySQL named lock은 commit에 풀리지 않는다. 모든 부분 commit과 마지막
+    완료 기록이 끝날 때까지 유지하며 잠금 경합 시 대기하지 않고 중단한다.
+    이전 버전 작성자는 이 잠금을 따르지 않으므로 배포 전 실행 중인지 확인한다.
+    """
+    with remote.cursor() as cur:
+        cur.execute("SELECT DATABASE() AS database_name")
+        database = _value(cur.fetchone(), "database_name")
+        if not database:
+            raise RuntimeError("공유 게시 DB가 선택되지 않았습니다.")
+        identity = f"{database}\0{prefix}".encode()
+        lock_name = "jobis-publish:" + hashlib.sha256(identity).hexdigest()[:48]
+        cur.execute("SELECT GET_LOCK(%s, 0) AS acquired", (lock_name,))
+        if _value(cur.fetchone(), "acquired") != 1:
+            raise RuntimeError("다른 공유 게시가 진행 중이거나 잠금을 얻지 못했습니다.")
+    failed = False
+    try:
+        yield
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            with remote.cursor() as cur:
+                cur.execute("SELECT RELEASE_LOCK(%s) AS released", (lock_name,))
+                if _value(cur.fetchone(), "released") != 1:
+                    raise RuntimeError("공유 게시 잠금 해제 상태를 확인하지 못했습니다.")
+        except Exception:
+            # 실패한 연결은 풀에 반환하지 않고 닫아 세션 잠금도 해제한다.
+            remote.close()
+            if not failed:
+                raise
+
+
+def assert_publish_complete(remote, prefix=PREFIX):
+    """이전 게시의 일부 행을 새 완료 기록으로 승인하지 않도록 읽기 검사한다.
+
+    apply 작성자는 publish_lock을 얻은 뒤 호출한다. 이전 게시가 중단되었다면
+    그 게시를 복구하기 전까지 분석만으로 전역 watermark를 앞당길 수 없다.
+    """
+    with remote.cursor() as cur:
+        cur.execute(f"SELECT MAX(published_at) AS watermark FROM {_q(prefix + 'publish')}")
+        watermark = _value(cur.fetchone(), "watermark")
+        cur.execute(
+            "SELECT table_name AS table_name,column_name AS column_name FROM information_schema.columns "
+            "WHERE table_schema=DATABASE() AND LEFT(table_name,%s)=%s AND "
+            "(column_name='synced_at' OR (table_name=%s AND column_name='deleted_at') "
+            "OR (table_name=%s AND column_name='updated_at')) ORDER BY table_name,column_name",
+            (len(prefix), prefix, prefix + "deleted", prefix + "schema"),
+        )
+        columns = cur.fetchall()
+        for column in columns:
+            table, name = (column["table_name"], column["column_name"]) if isinstance(column, dict) else column
+            cur.execute(f"SELECT MAX({_q(name)}) AS max_stamp FROM {_q(table)}")
+            stamp = _value(cur.fetchone(), "max_stamp")
+            if stamp is not None and (watermark is None or stamp > watermark):
+                raise RuntimeError("완료되지 않은 공유 게시가 있습니다. 원래 게시를 복구한 뒤 다시 실행하세요.")
+    return watermark
 
 
 def _ensure_remote_meta(cur, prefix):
@@ -123,6 +192,12 @@ def publish(con, remote, prefix=PREFIX, force=False, tables=None, log=print):
     tables를 주면 그 표만 올린다(다른 표는 올리지도 지우지도 않는다). 수집 DB가 아닌 곳에서 공고 분석 결과
     (posting_analysis)만 보탤 때 쓴다. 이때도 수집 표는 수집을 돌리는 한 곳에서만 올린다.
     """
+    with publish_lock(remote, prefix):
+        return _publish_locked(con, remote, prefix, force, tables, log)
+
+
+def _publish_locked(con, remote, prefix, force, tables, log):
+    """publish_lock 안에서만 호출한다. 기존 게시의 재개·부분 commit 계약을 유지한다."""
     t0 = time.time()
     con.executescript(LOCAL_DDL)
     if tables is not None:
