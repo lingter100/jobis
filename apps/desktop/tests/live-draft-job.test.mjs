@@ -106,7 +106,8 @@ function fixture(options = {}) {
           resultCalls++;
           if (options.loseResult && resultCalls === 1)
             throw new Error("response lost");
-          return { state: body.status };
+          const {consumeToken:_token,...result}=body;
+          return {id,ownerId:device.ownerId,deviceId:device.deviceId,state:body.status,result};
         }
       },
     },

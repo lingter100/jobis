@@ -13,6 +13,7 @@ import { captureInputPage } from "./approved-input-page.mjs";
 import { DraftJobClient } from "./draft-job-client.mjs";
 import { runDraftCycle } from "./draft-job-runner.mjs";
 import { runLiveDraftJob } from "./live-draft-job.mjs";
+import { recoverLiveDraftReceipts } from "./live-draft-recovery.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -128,6 +129,10 @@ export class PcAgent {
   private async executeDraft(){
     const device=this.device!;const controller=new AbortController();this.controller=controller;
     try {
+      if(await recoverLiveDraftReceipts({device,client:this.drafts,store:this.store,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");},
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      }))return true;
       return await runDraftCycle({device,client:this.drafts,store:this.store,signal:controller.signal,
         assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");},
         openSession:async({applicationUrl,signal}:{applicationUrl:string;signal:AbortSignal})=>{

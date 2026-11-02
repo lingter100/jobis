@@ -4,6 +4,7 @@ import {build} from "esbuild";
 import {createRequire} from "node:module";
 import {dirname, resolve, join} from "node:path";
 import {fileURLToPath} from "node:url";
+import {randomUUID} from "node:crypto";
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 await build({entryPoints:[join(root,"src/pc-agent.ts")],outfile:join(root,".test-build/owner-agent.cjs"),
   bundle:true,platform:"node",format:"cjs",target:"node24",external:["playwright"]});
@@ -45,4 +46,27 @@ test("종료 중 반환된 임대 작업을 실행하지 않음",async()=>{
 });
 test("다른 계정으로 재시작해도 이전 연결 해제 경로는 표시",async()=>{
   const {agent}=setup(async()=>"200");await agent.start();assert.equal(agent.status().ownerId,"100");await agent.stop();
+});
+
+test("재시작 때 저장 결과만 복구하고 새 입력이나 사이트 저장은 실행하지 않는다",async()=>{
+  const {agent,claims,inputClaims}=setup(async()=>"100");
+  const deviceId=randomUUID(),id=randomUUID(),jobId=randomUUID();
+  const result={status:"saved_reference_verified",reason:null,writeAttempted:true,fieldsVerified:1,
+    approvalSha256:"a".repeat(64),manifestSha256:"b".repeat(64),submissionAuthorized:false};
+  const key="live-draft-"+jobId;
+  const rows=new Map([[key,{schema:"live-draft-job.v1",id,inputJobId:jobId,ownerId:"100",deviceId,
+    expiresAt:new Date(Date.now()+60000).toISOString(),phase:"receipt_pending",at:Date.now(),
+    approvalSha256:result.approvalSha256,consumeToken:"c".repeat(64),result}]]);
+  agent.device={ownerId:"100",deviceId,expiresAt:new Date(Date.now()+60000).toISOString()};
+  agent.client.status=async()=>({state:"active",ownerId:"100",expiresAt:agent.device.expiresAt});
+  agent.store={read:async key=>rows.get(key),write:async(key,value)=>rows.set(key,structuredClone(value)),
+    listKeys:async prefix=>[...rows.keys()].filter(key=>key.startsWith(prefix))};
+  let delivered=0;
+  agent.drafts={poll:async()=>({drafts:[],candidates:[]}),event:async(_device,received,action,body)=>{
+    assert.equal(received,id);assert.equal(action,"result");assert.deepEqual(body,{...result,consumeToken:"c".repeat(64)});
+    delivered++;return {id,ownerId:"100",deviceId,state:result.status,result};
+  }};
+  try {await agent.cycle();assert.equal(delivered,1);assert.equal(claims(),0);assert.equal(inputClaims(),0);
+    assert.equal(rows.get(key).phase,"finished");assert.equal(rows.get(key).consumeToken,undefined);
+  }finally{await agent.stop();}
 });

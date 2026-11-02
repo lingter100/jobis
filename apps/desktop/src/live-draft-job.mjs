@@ -3,6 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { draftManifestHash, runDraftSave } from "./draft-save-runner.mjs";
 import { createAutoeverDraftAdapter } from "./autoever-draft-state.mjs";
 import { verifyAppliedFields } from "./approved-input-page.mjs";
+import { deliverLiveReceipt } from "./live-draft-recovery.mjs";
 
 const require = (ok, code = "PC_DRAFT_APPROVAL_CHANGED") => {
   if (!ok) throw new Error(code);
@@ -34,13 +35,18 @@ export async function runLiveDraftJob({
   let plan, row, token, result;
   const id = randomUUID(),
     journal = "live-draft-" + job.id;
+  const persist = value => store.write(journal, {
+    schema:"live-draft-job.v1", id, inputJobId:job.id, ownerId:device.ownerId, deviceId:device.deviceId,
+    expiresAt:row?.expiresAt ?? job.expiresAt, at:Date.now(),
+    ...(row?.approvalHash ? {approvalSha256:row.approvalHash} : {}), ...value,
+  });
   try {
     await check();
     require(!(await store.read(journal)), "PC_DRAFT_RESTART_REQUIRES_REVIEW");
     plan = await session.prepareDraft(snapshot, receipts);
     await check();
     require(plan.adapterId === "autoever-application.v1");
-    await store.write(journal, {
+    await persist({
       id,
       ownerId: device.ownerId,
       phase: "preparing",
@@ -86,7 +92,7 @@ export async function runLiveDraftJob({
     );
     await verify(session.page, snapshot, receipts);
     await check();
-    await store.write(journal, {
+    await persist({
       id,
       ownerId: device.ownerId,
       phase: "consuming",
@@ -101,6 +107,8 @@ export async function runLiveDraftJob({
         /^[a-f0-9]{64}$/.test(consumed.consumeToken),
     );
     token = consumed.consumeToken;
+    // 앱이 여기서 종료돼도 결과만 보고할 수 있게 토큰을 사이트 쓰기 전에 보호 보관한다.
+    await persist({phase:"consumed",consumeToken:token});
     const checkApproval = async () => {
       await check();
       const current = await client.event(device, id, "check", {
@@ -142,7 +150,7 @@ export async function runLiveDraftJob({
     plan?.private?.body?.fill(0);
   }
   // 결과 전송 실패는 본문 재저장으로 복구하지 않는다. 토큰/영수증만 OS 보호 저장한다.
-  await store.write(journal, {
+  await persist({
     id,
     ownerId: device.ownerId,
     phase: "receipt_pending",
@@ -153,10 +161,7 @@ export async function runLiveDraftJob({
   for (let attempt = 0; ; attempt++) {
     await check();
     try {
-      await client.event(device, id, "result", {
-        ...result,
-        consumeToken: token,
-      });
+      await deliverLiveReceipt(client,device,{id,result,consumeToken:token,approvalSha256:row.approvalHash});
       break;
     } catch (error) {
       if (attempt >= 2 || (error.status >= 400 && error.status < 500))
@@ -164,7 +169,7 @@ export async function runLiveDraftJob({
       await wait(1000, undefined, { signal });
     }
   }
-  await store.write(journal, {
+  await persist({
     id,
     ownerId: device.ownerId,
     phase: "finished",

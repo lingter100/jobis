@@ -20,6 +20,13 @@ export class ProtectedStore {
     });this.queue = operation.catch(() => {});return operation;
   }
   async remove(key) { await this.queue;await unlink(this.path(key)).catch(e => { if (e.code !== "ENOENT") throw e; }); }
+  async listKeys(prefix) {
+    if (!/^[a-z0-9-]{1,60}$/.test(prefix)) throw new Error("PC_STORAGE_KEY_INVALID");
+    await this.queue;
+    const files = await readdir(this.directory).catch(e => { if(e.code === "ENOENT") return []; throw e; });
+    return files.filter(file => /^[a-z0-9-]{1,80}\.enc$/.test(file) && file.startsWith(prefix))
+      .map(file => file.slice(0,-4)).sort();
+  }
   async clear() {
     await this.queue;const files=await readdir(this.directory).catch(e=>{if(e.code==="ENOENT")return [];throw e;});
     for(const file of files)if(/^[a-z0-9-]{1,80}\.enc(?:\.next)?$/.test(file))await unlink(join(this.directory,file));
