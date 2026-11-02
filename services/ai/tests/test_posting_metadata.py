@@ -67,7 +67,7 @@ def test_preview_enriches_visible_id_without_changing_original_content(tmp_path,
         assert calls == [('demoday', '1', '예시기업')]
         assert item['employmentTypes'] == []
         assert not public_preview.SAFE_ROUTE.fullmatch('/api/v1/auth/me')
-        assert not public_preview.SAFE_ROUTE.fullmatch('/api/v1/companies')
+        assert public_preview.SAFE_ROUTE.fullmatch('/api/v1/companies')
     finally:
         preview.close()
 
@@ -651,3 +651,37 @@ def test_wrong_company_is_not_misreported_as_verified_missing_branding():
     with pytest.raises(ValueError) as error:
         posting_metadata.saramin_organization(body, '예시기업', 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1')
     assert not isinstance(error.value, posting_metadata.BrandingUnavailable)
+
+
+@pytest.mark.parametrize("path", ["/api/v1/companies", "/api/v1/companies/discover", "/api/v1/companies/1234567890123/insights"])
+def test_preview_accepts_public_company_routes(path):
+    assert public_preview.public_route(path)
+
+
+@pytest.mark.parametrize("path", ["/api/v1/companies/private", "/api/v1/companies/123/insights", "/api/v1/companies/1234567890123/delete", "/api/v1/companies/%2e%2e/auth"])
+def test_preview_rejects_unknown_company_routes(path):
+    assert not public_preview.public_route(path)
+
+
+def test_company_response_does_not_enter_posting_overlay(monkeypatch):
+    import json
+    import threading
+    import urllib.request
+    from http.server import HTTPServer
+    from types import SimpleNamespace
+
+    payload = {"items": [{"id": "1234567890123", "name": "시험 기업"}], "totalCount": 1}
+    body = json.dumps(payload).encode()
+    monkeypatch.setattr(public_preview, "public_get", lambda url: (200, "application/json", body))
+    # 공고 전용 메서드가 없는 객체로 기업정보 응답의 완전한 우회를 확인한다.
+    server = HTTPServer(("127.0.0.1", 0), public_preview.handler(SimpleNamespace(upstream="https://example.com")))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/api/v1/companies/discover?page=1") as response:
+            assert response.status == 200
+            assert json.load(response) == payload
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
