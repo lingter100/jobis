@@ -6,7 +6,7 @@ import { ProtectedStore } from "./protected-store.mjs";
 import { InputJobClient } from "./input-job-client.mjs";
 import { ApprovedInputClient } from "./approved-input-client.mjs";
 import { runInputJob } from "./input-job-runner.mjs";
-import { openInputPage, openInputLogin } from "./input-page-browser.ts";
+import { openInputPage, openInputLogin, openInputReadback } from "./input-page-browser.ts";
 import { InputSiteSessions } from "./input-site-session.mjs";
 import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
@@ -14,6 +14,8 @@ import { DraftJobClient } from "./draft-job-client.mjs";
 import { runDraftCycle } from "./draft-job-runner.mjs";
 import { runLiveDraftJob } from "./live-draft-job.mjs";
 import { recoverLiveDraftReceipts } from "./live-draft-recovery.mjs";
+import { DraftRecheckClient } from "./draft-recheck-client.mjs";
+import { runDraftRecheckCycle } from "./draft-recheck-runner.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -31,6 +33,7 @@ export class PcAgent {
   private client=new AgentClient(WEB_ORIGIN);
   private inputJobs=new InputJobClient(this.client);
   private drafts=new DraftJobClient(this.client);
+  private rechecks=new DraftRecheckClient(this.client);
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){}
   private async checkAppOwner(){
@@ -74,6 +77,7 @@ export class PcAgent {
       await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
+      if(await this.executeRecheck())return;
       if(await this.executeDraft())return;
       // 입력 작업은 이 인스턴스에서 순차 실행한다. 기존 LG 문항 작업과 브라우저를 공유하지 않는다.
       const input=await this.inputJobs.claim(this.device).catch((error:any)=>{
@@ -125,6 +129,21 @@ export class PcAgent {
       });
     } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
     finally {this.controller=null;}
+  }
+  private async executeRecheck(){
+    const device=this.device!,controller=new AbortController();this.controller=controller;
+    try {
+      return await runDraftRecheckCycle({device,client:this.rechecks,store:this.store,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+        openReadback:async({applicationUrl,signal}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,
+          await new InputSiteSessions(this.store).load(device,applicationUrl)),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      });
+    } catch(error:any) {
+      if(error.status===404)return false;
+      if(error.status===401||error.message?.startsWith('PC_APP_'))throw error;
+      this.publish('needs_review','재조회 결과를 아직 전달하지 못했어요. 입력·저장은 반복하지 않습니다.');return true;
+    } finally {this.controller=null;}
   }
   private async executeDraft(){
     const device=this.device!;const controller=new AbortController();this.controller=controller;

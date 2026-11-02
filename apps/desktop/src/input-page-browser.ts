@@ -4,6 +4,7 @@ import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
 import {
   inputPageRequestAllowed,
   inputLoginRequestAllowed,
+  inputReadbackRequestAllowed,
 } from "./input-page-policy.mjs";
 import { inputSessionPolicy, scopedInputState } from "./input-site-session.mjs";
 import {
@@ -43,6 +44,13 @@ export async function openInputLogin(
   return openSurface(url, executablePath, signal, storageState, true);
 }
 
+/** 새 연결에서 읽기만 한다. 입력·파일 전송·저장 메서드를 노출하지 않는다. */
+export async function openInputReadback(url:string, executablePath:string, signal:AbortSignal,
+  storageState?:Exclude<BrowserContextOptions["storageState"],string>) {
+  const session=await openSurface(url,executablePath,signal,storageState,false,true);
+  return {page:session.page,close:session.close,audit:session.audit};
+}
+
 async function openSurface(
   url: string,
   executablePath: string,
@@ -50,6 +58,7 @@ async function openSurface(
   storageState:
     Exclude<BrowserContextOptions["storageState"], string> | undefined,
   manualLogin: boolean,
+  readOnly = false,
 ) {
   const target = await publicUrl(url);
   signal.throwIfAborted();
@@ -63,6 +72,7 @@ async function openSurface(
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let draftGate: ReturnType<typeof createDraftWriteGate> | undefined;
   let closing: Promise<void> | undefined;
+  const readAudit={readOnly,allowedReadRequests:0,blockedWriteRequests:0,allowedWriteRequests:0};
   const close = () => (closing ??= closeResources());
   const closeResources = async () => {
     draftGate?.close();
@@ -95,16 +105,20 @@ async function openSurface(
           }
         : {}),
     });
-    await context.route("**/*", async (route) =>
-      !draftGate?.blocksRedirect(route.request()) &&
-      ((manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(
+    await context.route("**/*", async (route) => {
+      const allowed = !draftGate?.blocksRedirect(route.request()) &&
+      ((readOnly ? inputReadbackRequestAllowed : manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(
         route.request(),
         target.origin,
       ) ||
-        (!manualLogin && (await draftGate?.allows(route.request()))))
-        ? route.continue()
-        : route.abort(),
-    );
+        (!readOnly && !manualLogin && (await draftGate?.allows(route.request()))));
+      if(readOnly){
+        const write=!['GET','HEAD','OPTIONS'].includes(route.request().method());
+        if(allowed)readAudit[write?'allowedWriteRequests':'allowedReadRequests']++;
+        else if(write)readAudit.blockedWriteRequests++;
+      }
+      return allowed ? route.continue() : route.abort();
+    });
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const page = await context.newPage();
     let autoeverProtocol:
@@ -141,14 +155,15 @@ async function openSurface(
     });
     const mrs = !manualLogin && target.origin === "https://wins21.recruiter.co.kr" &&
       /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(target.pathname) && page.url()===target.href;
-    if(mrs) await prepareMrsSurface(page);
-    await waitForInputSurface(page, signal);
+    if(mrs && !readOnly) await prepareMrsSurface(page);
+    if(!readOnly) await waitForInputSurface(page, signal);
     signal.throwIfAborted();
     const uploadedReferences = new Map<string, unknown>();
     return {
       page,
       close,
-      ...(mrs ? {
+      audit:()=>({...readAudit}),
+      ...(mrs && !readOnly ? {
         async prepareUpload({file,bytes,check,field,record}:any){
           const config=await readMrsStep(page,mrsTarget(page.url()),"config");
           const binding=mrsFileBinding(config,field);
@@ -158,7 +173,7 @@ async function openSurface(
         prepareDraft:(snapshot:any,receipts:any[],preservePreparation?:any)=>prepareMrsDraft(page,snapshot,receipts,(sha:string)=>uploadedReferences.get(sha),preservePreparation),
       }:{}),
       ...(target.origin === "https://career.hyundai-autoever.com" &&
-      !manualLogin
+      !manualLogin && !readOnly
         ? {
             async prepareUpload({
               file,
@@ -246,7 +261,7 @@ async function openSurface(
         body: string,
         checkApproval: () => Promise<void>,
       ) {
-        if (manualLogin || plan?.pageOrigin !== target.origin || draftGate)
+        if (readOnly || manualLogin || plan?.pageOrigin !== target.origin || draftGate)
           throw new Error("PC_DRAFT_WRITE_PLAN_INVALID");
         draftGate = createDraftWriteGate(plan, checkApproval);
         try {
