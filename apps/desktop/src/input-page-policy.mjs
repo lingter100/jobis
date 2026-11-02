@@ -1,5 +1,6 @@
 import { lgReadRequest } from "../../../services/runner/src/lg-policy.ts";
 import { inputSessionPolicy } from "./input-site-session.mjs";
+import { mrsReadRequest } from "./mrs-read-policy.mjs";
 
 /** 사용자가 직접 로그인하는 별도 창에만 적용한다. 자동 입력은 이 정책을 쓰지 않는다. */
 export function inputLoginRequestAllowed(request, origin) {
@@ -37,7 +38,8 @@ export function inputPageRequestAllowed(request, origin) {
       !target.password &&
       (!target.port || target.port === "443") &&
       (["GET", "HEAD", "OPTIONS"].includes(request.method()) ||
-        lgReadRequest(source.hostname, target, request.method())) &&
+        lgReadRequest(source.hostname, target, request.method()) ||
+        mrsReadRequest(request, origin)) &&
       (!request.isNavigationRequest() || target.origin === origin)
     );
   } catch {

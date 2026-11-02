@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mrsReadRequest } from "../src/mrs-read-policy.mjs";
+const origin="https://wins21.recruiter.co.kr";
+function request(path="college", body={collegeName:"시험 학교"}, changes={}) {
+  const frame={url:()=>origin+"/v1/applicant/resume-form/12?step=2",page:()=>({mainFrame:()=>frame})};
+  return {url:()=>"https://api-mrs-apl.recruiter.co.kr/applicant/v1/search-filter/"+path,
+    method:()=>"POST",isNavigationRequest:()=>false,redirectedFrom:()=>null,postData:()=>JSON.stringify(body),frame:()=>frame,...changes};
+}
+test("확인한 학교·전공·회사 사전 검색의 단일 문자열만 허용",()=>{
+  for(const [path,key] of [["college","collegeName"],["graduate-school","collegeName"],["high-school","highschoolName"],["college-major","majorName"],["company","companyName"]])
+    assert.equal(mrsReadRequest(request(path,{[key]:"시험"}),origin),true);
+});
+test("저장·추가 데이터·리다이렉트·다른 출처·하위 프레임은 거절",()=>{
+  for(const r of [request("register"),request("college",{collegeName:"학교",resume:{}}),request("college",{collegeName:""}),
+    request("college",{collegeName:"x".repeat(101)}),request("college",{collegeName:"x\ny"}),request("college",[],{postData:()=>"{}"}),
+    request("college",{}, {redirectedFrom:()=>({})}),request("college",{}, {isNavigationRequest:()=>true}),
+    request("college",{}, {url:()=>"https://other.test/applicant/v1/search-filter/college"}),
+    request("college",{}, {frame:()=>({page:()=>({mainFrame:()=>({})})})})]) assert.equal(mrsReadRequest(r,origin),false);
+  assert.equal(mrsReadRequest(request(),"https://other.test"),false);
+});
