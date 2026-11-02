@@ -9,7 +9,7 @@ import { EventBadge } from "@/features/recruit-calendar/components/EventBadge";
 import { cn } from "@/lib/utils";
 
 /** 칸마다 처음에 보여 줄 일정 수. 수집 첫날처럼 하루에 수백 건이 몰려도 달력이 늘어지지 않게 한다. */
-const MAX_VISIBLE_EVENTS = 8;
+const MAX_VISIBLE_EVENTS = 5;
 
 type CalendarMonthViewProps = {
   monthLabel: string;

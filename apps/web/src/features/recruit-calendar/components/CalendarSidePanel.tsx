@@ -16,7 +16,7 @@ type CalendarSidePanelProps = {
   onNext: () => void;
 };
 
-/** PC 왼쪽 패널: 미니 달력 → TIP → 광고 자리 */
+/** PC 왼쪽 패널: 미니 달력과 관심 공고 바로가기 */
 export function CalendarSidePanel({
   monthLabel,
   month,
@@ -72,25 +72,17 @@ export function CalendarSidePanel({
       <div className="rounded-lg border border-mint bg-mint/15 px-4 py-3">
         <p className="flex items-center gap-1 text-sm text-[#333]">
           <Info aria-hidden className="size-4 text-mint" />
-          TIP - 관심 기업
+          관심 공고 모아보기
         </p>
         <p className="mt-1 text-[13px] leading-[18px] text-[#555]">
-          관심 있는 기업의 공고를 놓치지 않게 알림을 설정하세요 💡
+          별표로 저장한 공고의 접수 일정과 지원 정보를 한곳에서 확인하세요.
         </p>
         <Link
-          href={ROUTES.comingSoon}
+          href={ROUTES.favorites}
           className="mt-1 block text-right text-[13px] text-[#555] underline underline-offset-2"
         >
-          바로가기
+          관심 공고 보기
         </Link>
-      </div>
-
-      {/* 광고 자리 */}
-      <div
-        aria-hidden
-        className="flex h-[320px] items-center justify-center rounded-lg border border-[#eee] bg-white text-sm text-[#bbb]"
-      >
-        광고
       </div>
     </div>
   );

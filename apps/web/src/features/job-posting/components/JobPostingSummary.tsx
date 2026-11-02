@@ -16,7 +16,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
   const deadline = posting.isRolling ? "채용 시 마감" : formatDeadline(posting.endAt);
   const closed = deadline === "마감";
   return (
-    <section aria-label="공고 요약" className="pt-5 pb-7">
+    <section aria-label="공고 요약" className="pt-3 pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <CompanyLogo
@@ -98,8 +98,8 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           <Share2 aria-hidden className="size-4" />
           공유
         </button>
+        <FavoriteButton postingId={posting.id} className="min-h-11" />
       </div>
-      <FavoriteButton postingId={posting.id} className="mt-3 h-10" />
       <FavoritesNotice />
       {notice && (
         <p role="status" className="mt-3 text-xs text-primary">
