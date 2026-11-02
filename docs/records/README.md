@@ -68,6 +68,7 @@
 | [TS-0056](troubleshooting/0056-broken-group-label.md) | 로그인 양식의 끊긴 라벨 연결로 인한 문항 누락 | desktop | 해결 (단일 textarea 그룹) |
 | [TS-0057](troubleshooting/0057-autoever-transfer.md) | 서버 액션 응답과 첨부 저장 검증 | desktop | 해결 (단일 양식) |
 | [TS-0058](troubleshooting/0058-mrs-state-transition-verification.md) | MRS 저장 식별자와 업로드 요소 제거에 따른 확인 실패 | desktop | 진행 중 |
+| [TS-0059](troubleshooting/0059-mrs-complex-surface.md) | MRS 반복 이력 제목 변화와 사전 조회 차단 | desktop | 해결 (복구 화면은 후속) |
 
 ## 실험
 
@@ -188,3 +189,4 @@
 | [EXP-0113](experiments/0113-live-draft-recovery.md) | 앱 재시작 후 임시저장 결과 복구 | desktop | 완료 (복구·OS 저장소·중앙 계약) |
 | [EXP-0114](experiments/0114-isolated-input-label.md) | 연결되지 않은 일반 입력 라벨의 범용 관찰 | desktop | 완료 (합성 입력·실제 공개 읽기) |
 | [EXP-0115](experiments/0115-alternate-platform-draft.md) | 다른 플랫폼의 모델 PC 앱 복합 이력 저장 검증 | desktop | 일부 원문 저장 확인·전체 기능 진행 중 |
+| [EXP-0116](experiments/0116-mrs-complex-history.md) | MRS 복합 이력 입력과 새 연결 저장 검증 | desktop | 완료 (한 표본 34항목, 전체 기능 미완료) |
