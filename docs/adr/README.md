@@ -124,3 +124,4 @@
 | [0107](0107-bounded-site-transfer.md) | 지원서 업로드와 저장 증거 수준 분리 | 제안 |
 | [0108](0108-receipt-only-recovery.md) | 임시저장 결과만 재전송하는 재시작 복구 | 제안 |
 | [0109](0109-mrs-approved-step-save.md) | MRS2 단계별 승인 저장과 미지원 항목 분리 | 제안 |
+| [0110](0110-mrs-complex-history.md) | MRS 복합 이력의 필드별 승인과 구조 검증 | 승인 |
