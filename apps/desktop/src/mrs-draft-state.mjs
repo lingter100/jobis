@@ -1,0 +1,410 @@
+import { draftManifestHash } from "./draft-save-runner.mjs";
+import {
+  mrsTarget,
+  mrsHash,
+  readMrsStep,
+  mrsFileBinding,
+  MRS_ORIGIN,
+} from "./mrs-transfer.mjs";
+const require = (ok, code = "PC_DRAFT_MRS_UNSUPPORTED") => {
+  if (!ok) throw Error(code);
+};
+const equal = (a, b) => draftManifestHash(a) === draftManifestHash(b);
+export const MRS_ADAPTER = "mrs-step.v1";
+
+/** 조회/저장 JSON의 문항 배열을 DOM의 questionSn/contentSn 경로와 동일하게 만든다. */
+export function normalizeMrs(value) {
+  if (Array.isArray(value)) return value.map(normalizeMrs);
+  if (!value || typeof value !== "object") return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    require(!["__proto__", "constructor", "prototype"].includes(key));
+    if (/^question[A-Za-z]+AnswerList$/.test(key) && Array.isArray(item)) {
+      out[key] = {};
+      for (const row of item) {
+        require(Number.isSafeInteger(row.questionSn) && row.questionSn > 0);
+        const id = "questionSn-" + row.questionSn;
+        require(!Object.hasOwn(out[key], id));
+        if (row.answerContentsList) {
+          const parts = {};
+          for (const content of row.answerContentsList) {
+            require(
+              Number.isSafeInteger(content.questionContentsSn) &&
+                content.questionContentsSn > 0,
+            );
+            const k = "contentSn-" + content.questionContentsSn;
+            require(!Object.hasOwn(parts, k));
+            parts[k] = normalizeMrs(content.answerContents);
+          }
+          out[key][id] = parts;
+        } else out[key][id] = normalizeMrs(row.answerContents);
+      }
+    } else out[key] = normalizeMrs(item);
+  }
+  return out;
+}
+function empty(value) {
+  if (value === null || value === undefined || value === "") return undefined;
+  if (Array.isArray(value)) {
+    const a = value.map((v) => empty(v) ?? null);
+    return a.some((v) => v !== null) ? a : undefined;
+  }
+  if (typeof value === "object") {
+    const a = Object.entries(value)
+      .map(([k, v]) => [k, empty(v)])
+      .filter(([, v]) => v !== undefined);
+    return a.length ? Object.fromEntries(a) : undefined;
+  }
+  return value;
+}
+const at = (obj, path) => path.reduce((value, key) => value?.[key], obj);
+function without(data, fields) {
+  const out = structuredClone(data);
+  for (const { path } of fields) {
+    const p = at(out, path.slice(0, -1));
+    if (p && typeof p === "object") delete p[path.at(-1)];
+  }
+  return empty(out) ?? {};
+}
+function fieldValue(data, field) {
+  const value = at(data, field.path);
+  if (field.kind === "TEXT") {
+    if (value == null) return "";
+    if (field.numeric && typeof value === "number" && Number.isFinite(value))
+      return String(value);
+    require(typeof value === "string");
+    return value;
+  }
+  if (value == null) return null;
+  require(
+    typeof value === "object" &&
+      ["attachFileName,attachFileUid", "attachFileName,attachFileSn,attachFileUid"].includes(Object.keys(value).sort().join()) &&
+      (value.attachFileSn == null || Number.isSafeInteger(value.attachFileSn) && value.attachFileSn > 0) &&
+      typeof value.attachFileName === "string" &&
+      typeof value.attachFileUid === "string",
+  );
+  // 서버 저장 뒤 붙는 행 번호는 파일 바이트 식별자인 UID와 구분한다.
+  return {attachFileName:value.attachFileName,attachFileUid:value.attachFileUid};
+}
+export function mrsDraftManifest(
+  { answer, config, principal },
+  target,
+  fields,
+  assignedRows = [],
+) {
+  require(String(answer.recruitNoticeSn) === target.notice);
+  const data = normalizeMrs(answer.stepResumeItemAnswerDto);
+  // 새 이력의 서버 발급 번호만 비교에서 제외한다. 기존 행 번호·값·순서·추가 행은 보존한다.
+  for (const index of assignedRows) {
+    const row = data.educationAnswers?.[index];
+    if (!row) continue;
+    const id = row.educationActivitySn;
+    require(id == null ||
+      (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
+    delete row.educationActivitySn;
+  }
+  return {
+    principalSha256: draftManifestHash(
+      principal.stepResumeItemAnswerDto.basicInfoGroupAnswers,
+    ),
+    targetSha256: draftManifestHash([MRS_ADAPTER, target.notice, target.step]),
+    formSha256: draftManifestHash([config, without(data, fields)]),
+    state: "draft",
+    fields: fields
+      .map((f) => {
+        const value = fieldValue(data, f);
+        return f.kind === "TEXT"
+          ? { key: f.key, kind: "TEXT", sha256: mrsHash(value) }
+          : {
+              key: f.key,
+              kind: "FILE_REFERENCE",
+              sha256: draftManifestHash(value),
+              size: value ? f.size : 0,
+            };
+      })
+      .sort((a, b) => a.key.localeCompare(b.key)),
+  };
+}
+function uidPaths(value, uid, path = [], out = []) {
+  if (!value || typeof value !== "object") return out;
+  if (value.attachFileUid === uid) out.push(path);
+  for (const [key, child] of Object.entries(value))
+    uidPaths(child, uid, [...path, key], out);
+  return out;
+}
+
+export function buildMrsDraftPlan({
+  target,
+  before,
+  body,
+  snapshot,
+  receipts,
+  proofFor,
+}) {
+  require(
+    equal(target, mrsTarget(target.pageUrl)) &&
+      ["2", "3", "4"].includes(target.step),
+  );
+  require(
+    Buffer.isBuffer(body) &&
+      body.length < 2000000 &&
+      receipts.length > 0 &&
+      receipts.length <= 30,
+  );
+  const payload = JSON.parse(body.toString());
+  require(
+    Object.keys(payload).sort().join() ===
+      "recruitNoticeSn,stepResumeItemAnswerDto" &&
+      String(payload.recruitNoticeSn) === target.notice,
+  );
+  const previous = normalizeMrs(before.answer.stepResumeItemAnswerDto),
+    next = normalizeMrs(payload.stepResumeItemAnswerDto),
+    fields = [],
+    questions = [];
+  for (const receipt of receipts) {
+    require(
+      receipt.inputVerified === true &&
+        receipt.persisted === false &&
+        receipt.submissionAuthorized === false,
+    );
+    const t = snapshot.targets.get(receipt.fieldRef);
+    require(t?.meta.platformBinding?.platform === "mrs2");
+    const meta = t.field;
+    let field;
+    if (meta.kind === "TEXT") {
+      const name = t.meta.platformBinding.name;
+      require(
+        (target.step === "4" &&
+          /^selfIntroductionGroupAnswer\.additionalQuestionAnswers\.questionDescriptiveAnswerList\.questionSn-[1-9][0-9]*\.contentSn-[1-9][0-9]*$/.test(
+            name,
+          )) ||
+          (target.step === "3" &&
+            /^educationAnswers\.[0-9]{1,2}\.(?:educationName|organization|comment|time)$/.test(
+              name,
+            )),
+      );
+      field = {
+        path: name.split("."),
+        kind: "TEXT",
+        numeric: name.endsWith(".time"),
+      };
+      const value = fieldValue(next, field);
+      require(mrsHash(value) === receipt.sha256 &&
+        value === t.state.value, "PC_DRAFT_INPUT_NOT_READY");
+      const min = t.meta.platformBinding.minLength;
+      require(
+        !value.includes("\r") &&
+          (min == null || value.length >= min) &&
+          (meta.maxLength == null || value.length <= meta.maxLength),
+      );
+      field.key = "mrs-" + mrsHash(name).slice(0, 24);
+      questions.push({
+        key: field.key,
+        label: meta.label,
+        minLength: min,
+        maxLength: meta.maxLength,
+      });
+    } else {
+      require(
+        meta.kind === "FILE" &&
+          ["TRANSCRIPT", "GRADUATION"].includes(meta.filePurpose),
+      );
+      const proof = proofFor(receipt.sha256);
+      require(proof && proof.sha256 === receipt.sha256);
+      const paths = uidPaths(next, proof.uid);
+      require(paths.length === 1, "PC_DRAFT_UPLOAD_REFERENCE_MISMATCH");
+      const binding = mrsFileBinding(before.config, meta);
+      require(target.step === "2" &&
+        proof.systemItem === binding.systemItem &&
+        equal(paths[0], binding.path), "PC_DRAFT_UPLOAD_REFERENCE_MISMATCH");
+      field = { path: paths[0], kind: "FILE_REFERENCE", size: proof.size };
+      field.key = "mrs-" + mrsHash(field.path.join(".")).slice(0, 24);
+      const value = fieldValue(next, field);
+      require(value.attachFileName === proof.name);
+      questions.push({
+        key: field.key,
+        label: meta.label,
+        minLength: null,
+        maxLength: null,
+        kind: "FILE_REFERENCE",
+        purpose: meta.filePurpose,
+        sourceSha256: receipt.sha256,
+        referenceSha256: draftManifestHash(value),
+        size: proof.size,
+      });
+    }
+    fields.push(field);
+  }
+  require(new Set(fields.map((f) => f.key)).size === fields.length);
+  require(equal(
+    without(previous, fields),
+    without(next, fields),
+  ), "PC_DRAFT_UNAPPROVED_CHANGE");
+  const assignedRows = [
+    ...new Set(
+      fields
+        .filter(
+          (f) =>
+            f.path[0] === "educationAnswers" &&
+            previous.educationAnswers?.[Number(f.path[1])]
+              ?.educationActivitySn == null,
+        )
+        .map((f) => Number(f.path[1])),
+    ),
+  ];
+  return {
+    adapterId: MRS_ADAPTER,
+    sectorId: target.step,
+    before: mrsDraftManifest(before, target, fields, assignedRows),
+    after: mrsDraftManifest(
+      { ...before, answer: payload },
+      target,
+      fields,
+      assignedRows,
+    ),
+    questions,
+    private: { target, fields, assignedRows, body: Buffer.from(body) },
+  };
+}
+
+export async function readMrsState(page, target) {
+  return {
+    answer: await readMrsStep(page, target),
+    config: await readMrsStep(page, target, "config"),
+    principal: await readMrsStep(page, target, "principal"),
+  };
+}
+
+/** 준비 PUT은 전송하지 않고 관찰한다. 인증 연장만 허용하고 별도 승인 뒤 한 번 저장한다. */
+export async function prepareMrsDraft(page, snapshot, receipts, proofFor) {
+  const target = mrsTarget(page.url()),
+    before = await readMrsState(page, target);
+  let body;
+  const handler = async (route) => {
+    const r = route.request();
+    if (
+      r.url() === MRS_ORIGIN + "/app/applicant/v2/keepLogin" &&
+      r.method() === "POST" &&
+      !r.postData() &&
+      !r.redirectedFrom() &&
+      r.frame() === page.mainFrame()
+    ) {
+      const response = await route.fetch({ maxRedirects: 0, timeout: 15000 });
+      return route.fulfill({ response });
+    }
+    if (
+      r.url() === target.saveUrl &&
+      r.method() === "PUT" &&
+      !r.redirectedFrom() &&
+      r.frame() === page.mainFrame()
+    ) {
+      if (!body) body = r.postDataBuffer();
+      return route.abort();
+    }
+    return route.fallback();
+  };
+  await page.context().route("**/*", handler);
+  try {
+    await page
+      .getByRole("button", { name: "임시저장", exact: true })
+      .click({ timeout: 5000 });
+    const until = Date.now() + 18000;
+    while (!body && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 100));
+    require(body, "PC_DRAFT_REQUEST_UNOBSERVED");
+    const plan = buildMrsDraftPlan({
+      target,
+      before,
+      body,
+      snapshot,
+      receipts,
+      proofFor,
+    });
+    plan.private.page = page;
+    plan.private.state = await page.context().storageState();
+    return plan;
+  } finally {
+    await page.context().unroute("**/*", handler);
+    body?.fill(0);
+  }
+}
+
+export function createMrsDraftAdapter({ plan, openSession, checkApproval }) {
+  let attempted = false;
+  return {
+    id: MRS_ADAPTER,
+    async openReadback({ signal }) {
+      const s = await openSession({
+        applicationUrl: plan.private.target.pageUrl,
+        signal,
+        storageState: plan.private.state,
+      });
+      return {
+        identity: s.page.context(),
+        close: () => s.close(),
+        read: async () =>
+          mrsDraftManifest(
+            await readMrsState(s.page, plan.private.target),
+            plan.private.target,
+            plan.private.fields,
+            plan.private.assignedRows,
+          ),
+      };
+    },
+    async writeOnce({ approval }) {
+      require(!attempted &&
+        equal(approval.before, plan.before) &&
+        equal(approval.after, plan.after), "PC_DRAFT_APPROVAL_CHANGED");
+      attempted = true;
+      const { page, target, body } = plan.private;
+      await checkApproval();
+      let used = false;
+      const handler = async (route) => {
+        const r = route.request();
+        if (r.url() !== target.saveUrl) return route.fallback();
+        try {
+          require(!used &&
+            r.method() === "PUT" &&
+            !r.redirectedFrom() &&
+            !r.isNavigationRequest() &&
+            r.frame() === page.mainFrame() &&
+            page.url() === target.pageUrl &&
+            r.postDataBuffer()?.equals(body), "PC_DRAFT_WRITE_PLAN_INVALID");
+          used = true;
+          await checkApproval();
+          const response = await route.fetch({
+            maxRedirects: 0,
+            timeout: 15000,
+          });
+          return route.fulfill({ response });
+        } catch {
+          await route.abort();
+        }
+      };
+      await page.context().route("**/*", handler);
+      try {
+        return await page.evaluate(
+          async ({ url, body }) => {
+            const token = localStorage.getItem("nmrs-access-token");
+            if (!token) throw Error("PC_LOGIN_REQUIRED");
+            const r = await fetch(url, {
+              method: "PUT",
+              headers: {
+                Authorization: "Bearer " + token,
+                "Content-Type": "application/json",
+              },
+              body,
+              credentials: "include",
+              redirect: "error",
+              signal: AbortSignal.timeout(15000),
+            });
+            return { httpStatus: r.status };
+          },
+          { url: target.saveUrl, body: body.toString() },
+        );
+      } finally {
+        await page.context().unroute("**/*", handler);
+      }
+    },
+  };
+}

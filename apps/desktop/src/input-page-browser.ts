@@ -20,6 +20,8 @@ import {
 } from "./autoever-draft-state.mjs";
 import { waitForInputSurface } from "./input-surface-ready.mjs";
 import { closeInputBrowserResources } from "./input-browser-cleanup.mjs";
+import {mrsTarget,prepareMrsSurface,readMrsStep,attachMrsTransfer,mrsFileBinding} from "./mrs-transfer.mjs";
+import {prepareMrsDraft} from "./mrs-draft-state.mjs";
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -137,12 +139,24 @@ async function openSurface(
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
+    const mrs = !manualLogin && target.origin === "https://wins21.recruiter.co.kr" &&
+      /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(target.pathname) && page.url()===target.href;
+    if(mrs) await prepareMrsSurface(page);
     await waitForInputSurface(page, signal);
     signal.throwIfAborted();
     const uploadedReferences = new Map<string, unknown>();
     return {
       page,
       close,
+      ...(mrs ? {
+        async prepareUpload({file,bytes,check,field,record}:any){
+          const config=await readMrsStep(page,mrsTarget(page.url()),"config");
+          const binding=mrsFileBinding(config,field);
+          const transfer=await attachMrsTransfer(page,{file,bytes,check,systemItem:binding.systemItem,record});
+          return {async verify(){await transfer.verify();uploadedReferences.set(file.sha256,transfer.proof())},close:()=>transfer.close()};
+        },
+        prepareDraft:(snapshot:any,receipts:any[])=>prepareMrsDraft(page,snapshot,receipts,(sha:string)=>uploadedReferences.get(sha)),
+      }:{}),
       ...(target.origin === "https://career.hyundai-autoever.com" &&
       !manualLogin
         ? {

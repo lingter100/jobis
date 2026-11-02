@@ -6,6 +6,7 @@ import { repeatRowScope } from "./input-repeat-row.mjs";
 import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./native-radio.mjs";
 import { describeHiddenFileSurface } from "./hidden-file-surface.mjs";
 import { describeInputElement as metadata } from "./input-element-metadata.mjs";
+import { mrsUploadDisplay } from "./mrs-upload-display.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const purposePatterns = {
@@ -63,14 +64,18 @@ async function targetState(target) {
 }
 // 파일 선택 버튼이 업로드 완료 표시로 바뀌어도 같은 칸의 식별 정보는 보존한다.
 function stableUploadSurface(surface) {
-  if (!surface || !["group_chooser", "group_uploaded"].includes(surface.mode)) return surface;
+  if (!surface || !["group_chooser", "group_uploaded", "mrs_chooser", "mrs_uploaded"].includes(surface.mode)) return surface;
   const {triggerId: _triggerId, ...stable} = surface;
-  return {...stable, mode: "group_file"};
+  return {...stable, mode: surface.mode.startsWith('mrs_')?'mrs_file':"group_file"};
 }
 async function targetVisible(target) {
+  if (target.completedMrs) return target.uploadLabel.evaluate(mrsUploadDisplay, target.completedMrs);
   if (!target.uploadLabel) return target.handle.isVisible();
   const surface = await target.handle.evaluate(describeHiddenFileSurface, {label: target.uploadLabel, trigger: target.uploadTrigger, completed:target.uploaded===true});
   return surface !== null && JSON.stringify(stableUploadSurface(surface)) === JSON.stringify(stableUploadSurface(target.uploadSurface));
+}
+async function targetConnected(target) {
+  return target.completedMrs ? targetVisible(target) : target.handle.evaluate(e=>e.isConnected);
 }
 async function radioUnchanged(target) {
   require(JSON.stringify(await target.handle.evaluate(describeNativeRadio)) === JSON.stringify(target.radio), "PC_INPUT_FIELD_CHANGED");
@@ -109,6 +114,7 @@ export async function captureInputPage(page, context) {
       require(buttons.length <= 256, "PC_FORM_TOO_LARGE");
       for(let i=0;i<buttons.length;i++) {
         const handle=buttons[i], meta=await handle.evaluate(describeNextControl);
+        if(meta.requiresDraftSave&&await handle.isVisible())unread.add('NAVIGATION_REQUIRES_DRAFT_SAVE');
         const rowScope=repeatRowScope(meta);
         if(!await handle.isVisible() || (!isNextControl(meta)&&!rowScope)) {await handle.dispose();continue;}
         require(controls.length<10,"PC_FORM_TOO_LARGE");
@@ -177,7 +183,7 @@ export async function captureInputPage(page, context) {
           descriptors.push({
             frame: frameId,
             url: frame.url(),
-            index: i,
+            index: meta.platformBinding?.platform === 'mrs2' ? 'mrs-' + hash(JSON.stringify(meta)) : i,
             meta,
             uploadSurface: stableUploadSurface(uploadSurface),
           });
@@ -261,10 +267,14 @@ export async function captureInputPage(page, context) {
           require(fields.length < 100, "PC_FORM_TOO_LARGE");
           let uploadLabel, uploadTrigger;
           if (uploadSurface) {
-            uploadLabel = await handle.evaluateHandle(e => e.labels[0] || e.closest('[role="group"]')?.querySelector('label'));
+            uploadLabel = uploadSurface.mrsDepth
+              ? await handle.evaluateHandle((e,depth)=>{let box=e;for(let i=0;i<depth;i++)box=box.parentElement;return box.querySelector(':scope > span[aria-hidden="true"]').nextElementSibling.querySelector(':scope > p')},uploadSurface.mrsDepth)
+              : await handle.evaluateHandle(e => e.labels[0] || e.closest('[role="group"]')?.querySelector('label'));
             acquired.add(uploadLabel);
-            if (uploadSurface.mode === "group_chooser") {
-              const candidate = await handle.evaluateHandle(e => e.closest('[data-scope="file-upload"][data-part="root"]')?.querySelector('[data-part="dropzone"][role="button"],[data-scope="file-upload"][data-part="trigger"]'));
+            if (["group_chooser","mrs_chooser"].includes(uploadSurface.mode)) {
+              const candidate = uploadSurface.mrsDepth
+                ? await handle.evaluateHandle((e,depth)=>{let box=e;for(let i=0;i<depth;i++)box=box.parentElement;return [...box.querySelectorAll('button')].find(b=>b.innerText.trim()==='첨부파일 추가')},uploadSurface.mrsDepth)
+                : await handle.evaluateHandle(e => e.closest('[data-scope="file-upload"][data-part="root"]')?.querySelector('[data-part="dropzone"][role="button"],[data-scope="file-upload"][data-part="trigger"]'));
               acquired.add(candidate);
               uploadTrigger = candidate.asElement();
               require(uploadTrigger, "PC_INPUT_ELEMENT_CHANGED");
@@ -279,7 +289,7 @@ export async function captureInputPage(page, context) {
             field,
             frame,
             url: frame.url(),
-            state: await state(handle),
+            state: {...await state(handle),...(uploadSurface?.mode==='mrs_uploaded'?{empty:false}: {})},
             uploadSurface,
             uploadLabel,
             uploadTrigger,
@@ -290,7 +300,14 @@ export async function captureInputPage(page, context) {
         }
       }
     }
-    require(fields.length > 0, "PC_NO_SUPPORTED_FIELDS");
+    for (const completed of context.completedMrsUploads || []) {
+      require(await targetVisible(completed), "PC_UPLOAD_DISPLAY_CHANGED");
+      descriptors.push(completed.completedDescriptor);
+    }
+    // 완료 파일의 input은 서버 응답 뒤 제거된다. 같은 살아 있는 제목과 전송 영수증을 유지한다.
+    if (context.completedMrsUploads?.length) descriptors.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    else if (descriptors.some(d=>d.meta?.platformBinding?.platform==='mrs2')) descriptors.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    require(fields.length > 0 || context.completedMrsUploads?.length, "PC_NO_SUPPORTED_FIELDS");
     return {
       input: {
         id: randomUUID(),
@@ -306,6 +323,7 @@ export async function captureInputPage(page, context) {
       targets,
       controlTargets,
       fieldRevision: hash(JSON.stringify(descriptors.filter(d=>!("button" in d)))),
+      descriptors,
       context,
       unreadReasons: [...unread].sort(),
       busy: false,
@@ -360,6 +378,7 @@ export async function applyApprovedField({
   assertOwner,
   signal,
   prepareUpload,
+  onUploadTransferred,
 }) {
   require(action &&
     Object.keys(action).sort().join(",") === "action,fieldRef,materialRef" &&
@@ -449,7 +468,8 @@ export async function applyApprovedField({
       const actual = (await targetState(target)).value;
       require(actual.length === 1 && actual[0].index === option.index && actual[0].value === option.value, "PC_INPUT_SELECTION_MISMATCH");
     } else {
-      if (prepareUpload) transfer = await prepareUpload({file: material.file, bytes,
+      if (prepareUpload) transfer = await prepareUpload({file: material.file, bytes, field: target.field,
+        record: onUploadTransferred ? proof=>onUploadTransferred({fieldRef:action.fieldRef,materialRef:action.materialRef,proof}) : undefined,
         check: async () => {
           signal?.throwIfAborted(); await assertOwner();
           const current = await client.resolve(device, approvalId, request); verify(current);
@@ -496,13 +516,26 @@ export async function applyApprovedField({
         actual.sha256 === material.file.sha256, "PC_UPLOAD_CONTENT_MISMATCH");
       if (transfer) await transfer.verify();
       target.uploaded = true;
+      if (target.uploadSurface?.mode === 'mrs_chooser' && transfer) {
+        const deadline=Date.now()+5000;
+        while(await target.handle.evaluate(e=>e.isConnected) && Date.now()<deadline) {
+          signal?.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        require(!await target.handle.evaluate(e=>e.isConnected), "PC_UPLOAD_DISPLAY_CHANGED");
+        target.completedMrs = {label:target.field.label,name:material.file.name,pageUrl:page.url()};
+        require(await targetVisible(target), "PC_UPLOAD_DISPLAY_CHANGED");
+        target.completedDescriptor = snapshot.descriptors.find(d=>d.meta?.platformBinding?.platform==='mrs2' &&
+          d.meta.label===target.meta.label && d.meta.type==='file');
+        require(target.completedDescriptor, "PC_UPLOAD_DISPLAY_CHANGED");
+        snapshot.context.completedMrsUploads ??= [];
+        require(!snapshot.context.completedMrsUploads.some(t=>t.uploadLabel===target.uploadLabel), "PC_UPLOAD_DISPLAY_CHANGED");
+        snapshot.context.completedMrsUploads.push(target);
+      }
     }
     require(page.url() === snapshot.input.pageUrl &&
       target.frame.url() === target.url &&
-      (await target.handle.evaluate(
-        (e) => e.isConnected,
-      )) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
-    require(JSON.stringify(await target.handle.evaluate(metadata)) ===
+      await targetConnected(target) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
+    require(target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
       JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
     target.state = await targetState(target);
     return {
@@ -528,8 +561,8 @@ export async function verifyAppliedFields(page, snapshot, receipts) {
   for (const receipt of receipts) {
     const target = snapshot.targets.get(receipt.fieldRef);
     require(target && page.url() === snapshot.input.pageUrl && target.frame.url() === target.url &&
-      await target.handle.evaluate((e) => e.isConnected) && await targetVisible(target), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
-    require(JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+      await targetConnected(target) && await targetVisible(target), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    require(target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if (target.radio) await radioUnchanged(target);
     require((await targetState(target)).hash === target.state.hash, "PC_INPUT_PREVIOUS_VALUE_CHANGED");
     if (target.field.kind === "FILE") {

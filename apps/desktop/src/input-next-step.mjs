@@ -8,6 +8,10 @@ function require(ok, code) {
 /** 페이지 안에서 실행하는 읽기 함수. 명시적 native 다음 버튼만 후보로 삼는다. */
 export function describeNextControl(element) {
   return {
+    ...(element.ownerDocument.location.origin==='https://wins21.recruiter.co.kr'&&
+      /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(element.ownerDocument.location.pathname)&&
+      ['다음','이전','기본정보','학력 및 연구/경력','어학/자격/기타','자기소개서/역량기술서'].includes(element.innerText.trim())
+      ? {requiresDraftSave:true}:{}),
     type: element.getAttribute("type"),
     label: element.innerText.trim(),
     disabled:
@@ -21,6 +25,7 @@ export function describeNextControl(element) {
 export function isNextControl(meta) {
   return (
     meta.type === "button" &&
+    !meta.requiresDraftSave &&
     !meta.disabled &&
     meta.formAction === null &&
     meta.formMethod === null &&

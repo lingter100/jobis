@@ -260,6 +260,20 @@ test("결과 응답만 잃으면 영수증을 재전송하고 실제 입력은 �
     await f.close();
   }
 });
+
+test("업로드 참조는 입력 완료 뒤에도 보호 기록으로 남고 저장 성공으로 바뀌지 않는다",async()=>{
+  const f=await fixture();try {
+    const open=f.params.openPage;
+    f.params.openPage=async()=>({...await open(),prepareUpload:async({file,record})=>({
+      verify:async()=>record({uid:'local-fixture-reference',name:file.name,sha256:file.sha256,size:file.sizeBytes}),close:async()=>{},
+    })});
+    await runInputJob(f.params);
+    const upload=f.memory.get('input-upload-'+f.params.job.id);
+    assert.equal(upload.phase,'transferred_not_saved');assert.equal(upload.transferredUploads.length,1);
+    assert.equal(upload.transferredUploads[0].proof.sha256,f.values.photo.file.sha256);
+    assert.equal(f.memory.has('input-job-'+f.params.job.id),false);
+  }finally{await f.close()}
+});
 test("조건부 문항은 같은 창의 기존 입력을 보존하고 새 관찰과 승인으로 이어간다", async () => {
   for (const loseReobserve of [false, true]) {
     const f = await fixture({

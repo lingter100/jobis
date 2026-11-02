@@ -118,8 +118,8 @@ export class PcAgent {
         notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
         afterInputVerified:({session,snapshot,receipts,signal}:any)=>runLiveDraftJob({device,job,session,snapshot,receipts,signal,
           client:this.drafts,store:this.store,assertOwner:()=>this.checkAppOwner(),
-          openSession:async({applicationUrl,signal}:any)=>openInputPage(applicationUrl,this.executablePath,signal,
-            await new InputSiteSessions(this.store).load(device,applicationUrl)),
+          openSession:async({applicationUrl,signal,storageState}:any)=>openInputPage(applicationUrl,this.executablePath,signal,
+            storageState ?? await new InputSiteSessions(this.store).load(device,applicationUrl)),
           notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
         }),
       });

@@ -4,6 +4,7 @@ import { draftManifestHash, runDraftSave } from "./draft-save-runner.mjs";
 import { createAutoeverDraftAdapter } from "./autoever-draft-state.mjs";
 import { verifyAppliedFields } from "./approved-input-page.mjs";
 import { deliverLiveReceipt } from "./live-draft-recovery.mjs";
+import {createMrsDraftAdapter,MRS_ADAPTER} from './mrs-draft-state.mjs';
 
 const require = (ok, code = "PC_DRAFT_APPROVAL_CHANGED") => {
   if (!ok) throw new Error(code);
@@ -24,7 +25,7 @@ export async function runLiveDraftJob({
   notify = (_state, _message) => {},
   pollMs = 2000,
   save = runDraftSave,
-  makeAdapter = createAutoeverDraftAdapter,
+  makeAdapter = options => options.plan.adapterId===MRS_ADAPTER ? createMrsDraftAdapter(options) : createAutoeverDraftAdapter(options),
   verify = verifyAppliedFields,
 }) {
   const check = async () => {
@@ -45,7 +46,7 @@ export async function runLiveDraftJob({
     require(!(await store.read(journal)), "PC_DRAFT_RESTART_REQUIRES_REVIEW");
     plan = await session.prepareDraft(snapshot, receipts);
     await check();
-    require(plan.adapterId === "autoever-application.v1");
+    require(["autoever-application.v1",MRS_ADAPTER].includes(plan.adapterId));
     await persist({
       id,
       ownerId: device.ownerId,

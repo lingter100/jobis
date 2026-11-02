@@ -1,5 +1,29 @@
 /** 브라우저 안에서 실행한다. 그룹 후보는 실행 시 실제 파일 선택기까지 대조한다. */
 export function describeHiddenFileSurface(element, expected) {
+  if(element.tagName==='INPUT'&&element.type==='file'&&element.isConnected&&!element.matches(':disabled')&&
+      element.ownerDocument.location.origin==='https://wins21.recruiter.co.kr'&&
+      /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(element.ownerDocument.location.pathname)){
+    let box=element.parentElement;
+    for(let depth=1;box&&depth<=6;depth++,box=box.parentElement){
+      const controls=box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable]');
+      if(controls.length!==1||controls[0]!==element)break;
+      const mirror=box.querySelector(':scope > span[aria-hidden="true"]');
+      const labels=mirror?.nextElementSibling?.querySelectorAll(':scope > p')||[];
+      if(!mirror||labels.length!==1)continue;
+      const label=labels[0],text=label.textContent.trim();
+      if(!text||text!==mirror.textContent.trim()||!label.checkVisibility({visibilityProperty:true,opacityProperty:true}))return null;
+      const buttons=[...box.querySelectorAll('button')].filter(b=>b.innerText.trim()==='첨부파일 추가');
+      const trigger=buttons.length===1?buttons[0]:null;
+      const completed=!trigger&&[...box.querySelectorAll('button,p,a')].find(n=>n!==label&&n.textContent.trim()&&
+        /\.(?:pdf|png|jpg|jpeg|zip|docx?|hwp)$/i.test(n.textContent.trim())&&n.checkVisibility({visibilityProperty:true,opacityProperty:true}));
+      if((!trigger&&!completed)||buttons.length>1||box.closest('[hidden],[inert],[aria-hidden="true"]')||
+        !box.checkVisibility({visibilityProperty:true,opacityProperty:true})||
+        (trigger&&(trigger.type!=='button'||trigger.matches(':disabled')||!trigger.checkVisibility({visibilityProperty:true,opacityProperty:true}))))return null;
+      if(expected&&(expected.label!==label||((expected.trigger||null)!==trigger&&!(expected.completed&&completed))))return null;
+      return {controlId:element.id,label:text,mode:trigger?'mrs_chooser':'mrs_uploaded',labelId:label.id,labelFor:'',triggerId:trigger?.id||null,mrsDepth:depth};
+    }
+    return null;
+  }
   if (
     element.tagName !== "INPUT" ||
     element.type !== "file" ||

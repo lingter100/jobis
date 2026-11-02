@@ -41,6 +41,7 @@ export async function runInputJob({
   const snapshots = new Set(),
     completed = [];
   let currentStep = [];
+  const transferredUploads = [];
   let session,
     snapshot,
     heartbeat,
@@ -178,6 +179,7 @@ export async function runInputJob({
           phase,
           fieldRef: binding.fieldRef,
           receipts,
+          transferredUploads,
           at: Date.now(),
         });
         try {
@@ -203,6 +205,15 @@ export async function runInputJob({
               },
               signal: localSignal,
               prepareUpload: session.prepareUpload,
+              onUploadTransferred: async upload => {
+                transferredUploads.push(upload);
+                // 입력 영수증이 완료돼도 저장 전송은 아직 미완료일 수 있다. 파일 참조를 별도로 보존한다.
+                await store.write("input-upload-" + job.id, {ownerId:device.ownerId,deviceId:device.deviceId,
+                  jobId:job.id,applicationUrl:job.applicationUrl,phase:"transferred_not_saved",transferredUploads,
+                  expiresAt:job.expiresAt,at:Date.now()});
+                await store.write(journalKey, {ownerId:device.ownerId,jobId:job.id,phase,
+                  fieldRef:binding.fieldRef,receipts,transferredUploads,at:Date.now()});
+              },
               assertOwner: async () => {
                 await check();
                 require((await ping()).state ===
@@ -348,6 +359,14 @@ export async function runInputJob({
       ...(draft ? {draft} : {}),
     };
   } catch (error) {
+    // 원문·경로·토큰이 섞일 수 있는 예외 메시지를 남기지 않고 복구 판단에 필요한 코드만 보존한다.
+    if (journalCreated) {
+      const reason = /^[A-Z][A-Z_]{1,79}$/.test(error.code || error.message || "")
+        ? (error.code || error.message) : "UNEXPECTED_ERROR";
+      await store.write("input-failure-" + job.id, {ownerId:device.ownerId,jobId:job.id,phase,
+        reason,type:["TypeError","ReferenceError","AgentError","Error"].includes(error.name)?error.name:"Error",
+        httpStatus:Number.isInteger(error.status)?error.status:0,at:Date.now()}).catch(()=>{});
+    }
     if (!receiptSent) {
       const code =
         /^PC_(?:INPUT|SITE|APP|NETWORK|LOGIN|EXISTING|APPROVED|ANSWER|FILE|EXACT|UPLOAD|SESSION)_[A-Z_]{1,45}$/.test(
