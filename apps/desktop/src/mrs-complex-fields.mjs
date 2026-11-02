@@ -1,0 +1,263 @@
+import { mrsTarget, readMrsStep, mrsHash } from './mrs-transfer.mjs';
+
+const require = (ok, code = 'PC_INPUT_MRS_SCHEMA_CHANGED') => { if (!ok) throw Error(code); };
+const cache = new WeakMap();
+const groups = [
+  { id: 141, title: '대학교', scope: '학력', path: 'collegeGroupAnswers', fields: [
+    [1038, '학위구분', 'degreeTypeCode', 'tab'],
+    [1042, '학교정보', 'academy.academyCodeName', 'school'],
+    [1043, '학교정보', 'academy.locationCode', 'dropdown'],
+    [1044, '학교정보', 'academy.headOrBranch', 'tab'],
+    [1039, '재학기간', 'enrollmentPeriod.startDate', 'month', 0],
+    [1039, '재학기간', 'enrollmentPeriod.endDate', 'month', 1],
+    [1041, '졸업구분', 'graduationTypeCode', 'tab'],
+    [1040, '입학구분', 'entranceTypeCode', 'tab'],
+  ] },
+  { id: 153, title: '직장경력', scope: '경력', path: 'careerGroupAnswers', fields: [
+    [1116, '고용형태', 'careerCriteriaCodeSn', 'dropdown'],
+    [110804, '근무기간', 'workingPeriodAnswer.workingStatusCode', 'tab'],
+    [110805, '근무기간', 'workingPeriodAnswer.workingPeriod.startDate', 'day', 0],
+    [110805, '근무기간', 'workingPeriodAnswer.workingPeriod.endDate', 'day', 1],
+    [1117, '회사명', 'company', 'company'],
+    [1119, '부서', 'department', 'text'],
+    [1120, '직급', 'position', 'text'],
+    [1121, '담당업무', 'assignedTask', 'text'],
+    [1122, '퇴직사유', 'retirementReason', 'text'],
+  ] },
+];
+const flatten = item => [item, ...(item.childrenItemList || []).flatMap(flatten)];
+
+/** 번호는 MRS의 항목 종류다. 공고별 ID·선택 코드·정답은 현재 양식 설정에서 읽는다. */
+export function mrsComplexCatalog(config) {
+  const all = flatten(config.item);
+  return groups.flatMap(group => {
+    const matches = all.filter(i => i.itemSn === group.id && i.activeStatus === 'ACTIVE');
+    if (!matches.length) return [];
+    require(matches.length === 1 && matches[0].title === group.title && Number.isSafeInteger(matches[0].sn));
+    const items = flatten(matches[0]);
+    return [{...group, sn: matches[0].sn, fields: group.fields.flatMap(([id, wrapper, path, mode, part]) => {
+      const found = items.filter(i => i.itemSn === id && i.activeStatus === 'ACTIVE');
+      if (!found.length) return [];
+      require(found.length === 1);
+      const i = found[0], q = i.singleSelectQuestion;
+      const options = q?.contentList.filter(c => c.activeStatus === 'ACTIVE').map(c => ({label:c.label, value:c.value})) || [];
+      if (['tab','dropdown'].includes(mode)) require(i.questionType === 'SINGLE_SELECT' &&
+        q.questionSelectType === (mode === 'tab' ? 'TAB' : 'DROP_DOWN') && options.length > 0 &&
+        options.every(o => typeof o.label === 'string' && o.label && typeof o.value === 'string') &&
+        new Set(options.map(o => o.label)).size === options.length && new Set(options.map(o => o.value)).size === options.length);
+      if (['month','day'].includes(mode)) require(i.questionType === 'DATE' && i.dateQuestion.questionDateType === 'PERIOD' &&
+        i.dateQuestion.questionDateFormat === (mode === 'month' ? 'YEAR_MONTH' : 'YEAR_MONTH_DAY'));
+      if (['school','company'].includes(mode)) require(i.questionType === 'SEARCH');
+      if (mode === 'text') require(i.questionType === 'TEXT');
+      const placeholder = ['month','day'].includes(mode) ? i.dateQuestion.contentList.find(c => c.sortOrder === part)?.placeholder
+        : i.searchQuestion?.placeholder || q?.placeholder || i.textQuestion?.placeholder || null;
+      return [{id, wrapper, path, mode, options, placeholder, part:part ?? null,
+        title: ['month','day'].includes(mode) ? placeholder : i.title,
+        maxLength: mode === 'text' && i.textQuestion.maxLengthActiveStatus === 'ACTIVE' ? i.textQuestion.maxLength : null,
+        direct: mode === 'company' && i.searchQuestion.directInputStatus === 'ACTIVE'}];
+    })}];
+  });
+}
+
+/** 페이지 안에서 실행되는 작은 DOM 어댑터. CSS 해시나 화면 좌표는 사용하지 않는다. */
+export function mrsFieldBox(row, spec) {
+  const candidates = [...row.querySelectorAll('span[aria-hidden="true"]')].filter(s => s.textContent.trim() === spec.wrapper &&
+    s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim() === spec.wrapper).map(s => s.parentElement);
+  return candidates.length === 1 ? candidates[0] : null;
+}
+export function mrsDomValue(box, spec) {
+  if (!box?.isConnected || !box.checkVisibility({visibilityProperty:true})) return null;
+  if (['month','day','text'].includes(spec.mode)) {
+    const inputs = [...box.querySelectorAll('input,textarea')].filter(e => e.placeholder === spec.placeholder);
+    if (inputs.length !== 1 || inputs[0].disabled || inputs[0].readOnly) return null;
+    return spec.mode === 'text' ? inputs[0].value : inputs[0].value.replaceAll('.', '-');
+  }
+  if (spec.mode === 'tab') {
+    const buttons = [...box.querySelectorAll('li > button')].filter(e => spec.options.some(o => o.label === e.textContent.trim()));
+    if (buttons.length !== spec.options.length || buttons.some(e => e.disabled)) return null;
+    const chosen = buttons.filter(e => e.classList.contains('ats-b1-bold'));
+    return chosen.length === 1 ? chosen[0].textContent.trim() : null;
+  }
+  if (spec.mode === 'dropdown') {
+    const buttons = [...box.querySelectorAll('button')].filter(e => !e.closest('li') &&
+      (e.textContent.trim() === spec.placeholder || spec.options.some(o => o.label === e.textContent.trim())));
+    if (buttons.length !== 1 || buttons[0].disabled) return null;
+    const label = buttons[0].textContent.trim();
+    return label === spec.placeholder ? '' : label;
+  }
+  // 검색어는 선택값이 아니다. 선택 뒤 나타나는 이름 칩만 완료 값으로 인정한다.
+  const searching = [...box.querySelectorAll('input')].some(e => e.placeholder === spec.placeholder);
+  if (searching) return '';
+  const chips = [...box.querySelectorAll('div > p')].filter(p => p.nextElementSibling?.tagName.toLowerCase() === 'svg' &&
+    p.parentElement.children.length === 2 && !p.closest('button'));
+  return chips.length === 1 ? chips[0].textContent.trim() : null;
+}
+export function mrsCanonicalDate(value, mode, part = 0) {
+  require(typeof value === 'string' && (mode === 'month' ? /^\d{4}-(0[1-9]|1[0-2])$/ : /^\d{4}-(0[1-9]|1[0-2])-([0-2][0-9]|3[01])$/).test(value), 'PC_INPUT_DATE_PRECISION_REQUIRED');
+  // MRS 기간의 연월 시작은 1일, 종료는 해당 월 말일로 직렬화한다.
+  const day = mode === 'month' && part === 1
+    ? String(new Date(Date.UTC(Number(value.slice(0,4)),Number(value.slice(5,7)),0)).getUTCDate()) : '01';
+  const full = mode === 'month' ? value + '-' + day : value;
+  require(new Date(full + 'T00:00:00Z').toISOString().slice(0,10) === full, 'PC_INPUT_DATE_INVALID');
+  return full + 'T09:00';
+}
+
+export async function readMrsComplex(target) {
+  const value = await target.handle.evaluate(mrsDomValue, target.mrsComplex);
+  require(value !== null, 'PC_INPUT_MRS_FIELD_CHANGED');
+  return {value, empty:value === '', hash:mrsHash(JSON.stringify(value))};
+}
+export async function verifyMrsComplex(target) {
+  require(await target.row.evaluate((row, {box,spec,path}) => {
+    const mirrors = [...row.querySelectorAll('span[aria-hidden="true"]')].filter(s => s.textContent.trim() === spec.wrapper &&
+      s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim() === spec.wrapper);
+    return row.isConnected && mirrors.length === 1 && mirrors[0].parentElement === box &&
+      (!path || [...row.querySelectorAll('input[name],textarea[name]')].some(e=>e.name.startsWith(path)));
+  }, {box:target.handle,spec:target.mrsComplex,path:target.mrsRowPath}), 'PC_INPUT_MRS_FIELD_CHANGED');
+}
+
+// 두 행 이상이면 MRS는 기존 제목에도 1, 2 번호를 붙인다. 번호와 실제 행 인덱스를 함께 확인한다.
+export function mrsRowElements(container,title) {
+  const base='- '+title;
+  const rows=[...container.children].filter(c=>{const t=c.querySelector(':scope > div > p[mandatorytype]')?.textContent.trim();
+    return t===base || t?.startsWith(base+' ')&&/^[1-9][0-9]*$/.test(t.slice(base.length+1));});
+  return rows.every((r,i)=>{const t=r.querySelector(':scope > div > p[mandatorytype]').textContent.trim();return t===base&&rows.length===1||t===base+' '+(i+1);})?rows:[];
+}
+
+/** 현재 설정·이름이 있는 행·제목이 모두 일치하는 칸만 공개한다. */
+export async function captureMrsComplex(page) {
+  let target;
+  try { target = mrsTarget(page.url()); } catch { return null; }
+  if (target.step !== '2') return null;
+  let cached = cache.get(page);
+  if (!cached || cached.url !== page.url()) {
+    cached = {url:page.url(), config:await readMrsStep(page,target,'config'), before:await readMrsStep(page,target)};
+    cache.set(page,cached);
+  }
+  const fields=[], targets=new Map(), descriptors=[], rows=[], controls=[], controlTargets=new Map();
+  try {
+    for (const group of mrsComplexCatalog(cached.config)) {
+      const container = await page.locator(`[id="${group.sn}"]`).elementHandle();
+      if (!container) continue;
+      const rowList=await container.evaluateHandle(mrsRowElements,group.title);
+      const rowCount=await rowList.evaluate(rows=>rows.length);
+      require(rowCount<=20,'PC_FORM_TOO_LARGE');
+      for (let index=0;index<rowCount;index++) {
+        const row = (await rowList.evaluateHandle((rows,index)=>rows[index],index)).asElement();
+        rows.push(row);
+        require(row && await row.evaluate((r,{path,index}) => [...r.querySelectorAll('input[name],textarea[name]')].some(e=>e.name.startsWith(path+'.'+index+'.')),{path:group.path,index}));
+        for(const spec of group.fields) {
+          const handle=(await row.evaluateHandle(mrsFieldBox,spec)).asElement();
+          if(!handle) continue;
+          const value=await handle.evaluate(mrsDomValue,spec);
+          if(value===null){await handle.dispose();continue;}
+          const name=`${group.path}.${index}.${spec.path}`, ref='mc_'+mrsHash(name).slice(0,24);
+          const label=`${group.scope} ${index+1} ${group.title} ${spec.title}`;
+          const meta={platformBinding:{platform:'mrs2',name,minLength:null},complex:spec};
+          const field={ref,kind:'TEXT',label,required:false,maxLength:spec.maxLength,lengthUnit:spec.maxLength===null?null:'UTF16',filePurpose:null,accept:[],maxBytes:null,options:[],controlType:'INPUT'};
+          const t={handle,row,meta,field,frame:page.mainFrame(),url:page.url(),mrsComplex:spec,mrsRowPath:group.path+'.'+index+'.',
+            defaultChoice:!cached.before.stepResumeItemAnswerDto[group.path]?.[index] && ['tab','dropdown'].includes(spec.mode),
+            state:{value,empty:value==='',hash:mrsHash(JSON.stringify(value))}};
+          fields.push(field);targets.set(ref,t);descriptors.push({mrsComplex:name,meta});
+        }
+      }
+      await rowList.dispose();
+      // 빈 행 추가는 중앙 ADD_ROW 승인으로 한 번만 실행한다.
+      const add=(await container.evaluateHandle((e,title)=>{
+        const empty=[...e.querySelectorAll(':scope > button')].filter(b=>b.textContent.trim()===title);
+        const footer=[...e.children].filter(d=>d.tagName==='DIV' && !d.querySelector('p[mandatorytype]') &&
+          d.querySelector(':scope > div > svg') && d.querySelector(':scope > div > p')?.textContent.trim()===title);
+        return empty.length+footer.length===1 ? (empty[0]||footer[0]) : null;
+      },group.title)).asElement();
+      if(add && await add.isVisible()) {
+        const ref='mrs_add_'+group.id, meta={type:'button',disabled:false,formAction:null,formMethod:null,label:group.scope+' 추가',mrsGroup:group.id};
+        controls.push({ref,action:'ADD_ROW',label:group.scope+' 추가'});
+        controlTargets.set(ref,{handle:add,meta,frame:page.mainFrame(),url:page.url(),mrsRepeat:{group,count:rowCount,container}});
+        descriptors.push({button:ref,meta,count:rowCount});
+      } else {await add?.dispose();await container.dispose();}
+    }
+    return {fields,targets,descriptors,rows,controls,controlTargets};
+  } catch(error) {await Promise.all([...targets.values()].map(t=>t.handle.dispose()));await Promise.all(rows.map(r=>r.dispose()));throw error;}
+}
+
+export async function applyMrsComplex(page,target,text,check) {
+  const spec=target.mrsComplex;
+  await verifyMrsComplex(target);
+  require(typeof text==='string'&&text.length>0,'PC_INPUT_MRS_VALUE_REQUIRED');
+  if(['tab','dropdown'].includes(spec.mode)) require(spec.options.filter(o=>o.label===text).length===1,'PC_INPUT_OPTION_REQUIRES_REVIEW');
+  if(['month','day'].includes(spec.mode)) mrsCanonicalDate(text,spec.mode,spec.part);
+  if((await readMrsComplex(target)).value===text) return;
+  await check();
+  if(['text','month','day'].includes(spec.mode)) {
+    const input=await target.handle.$(`input[placeholder=${JSON.stringify(spec.placeholder)}],textarea[placeholder=${JSON.stringify(spec.placeholder)}]`);
+    require(input,'PC_INPUT_MRS_FIELD_CHANGED');
+    try {await input.fill(spec.mode==='text'?text:text.replaceAll('-','.'),{timeout:5000});await input.press('Tab');} finally {await input.dispose();}
+  } else if(spec.mode==='tab') {
+    const handles=await target.handle.$$('li > button');
+    try {const matched=[];for(const h of handles)if((await h.textContent()).trim()===text)matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
+  } else if(spec.mode==='dropdown') {
+    const handles=await target.handle.$$('button');
+    try {const matched=[];for(const h of handles)if(await h.evaluate((e,s)=>!e.closest('li')&&(e.textContent.trim()===s.placeholder||s.options.some(o=>o.label===e.textContent.trim())),spec))matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
+    await chooseMrsOption(target.handle,text,false,check);
+  } else {
+    const input=await target.handle.$(`input[placeholder=${JSON.stringify(spec.placeholder)}]`);require(input);
+    try {await input.fill(text,{timeout:5000});} finally {await input.dispose();}
+    await chooseMrsOption(target.handle,text,spec.direct,check);
+  }
+  require((await readMrsComplex(target)).value===text,'PC_EXACT_FILL_MISMATCH');
+}
+async function chooseMrsOption(box,text,direct,check) {
+  const until=Date.now()+15000;
+  do {
+    const options=await box.$$('[id="dropdown-body"] button');
+    try {
+      const matches=[],create=[];
+      for(const o of options) if(await o.isVisible()) {
+        const value=(await o.textContent()).trim();
+        if(value===text)matches.push(o);
+        if(value===`'${text}'등록하기`)create.push(o);
+      }
+      require(matches.length<=1,'PC_INPUT_SEARCH_AMBIGUOUS');
+      const selected=matches.length===1?matches[0]:direct&&create.length===1?create[0]:null;
+      if(selected){await check();await selected.click({timeout:5000});return;}
+    } finally {await Promise.all(options.map(o=>o.dispose()));}
+    await new Promise(r=>setTimeout(r,100));
+  }while(Date.now()<until);
+  throw Error('PC_INPUT_SEARCH_REQUIRES_REVIEW');
+}
+
+export async function verifyMrsRepeat(target) {
+  const {group,count,container}=target.mrsRepeat;
+  const rows=await container.evaluateHandle(mrsRowElements,group.title);
+  try{require(await rows.evaluate(r=>r.length)===count && await container.evaluate((e,add)=>e.isConnected&&add.isConnected&&e.contains(add),target.handle),'PC_INPUT_CONTROL_CHANGED');}
+  finally{await rows.dispose();}
+}
+
+/** 승인된 표시값과 사이트 코드/날짜가 일치할 때만 저장에 포함한다. */
+export function mrsComplexStored(value,spec) {
+  if(value==null) return '';
+  if(['tab','dropdown'].includes(spec.mode)) {
+    const matches=spec.options.filter(o=>o.value===String(value));require(matches.length===1,'PC_DRAFT_INPUT_NOT_READY');return matches[0].label;
+  }
+  if(['month','day'].includes(spec.mode)) {
+    require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');
+    const display=value.slice(0,spec.mode==='month'?7:10),canonical=mrsCanonicalDate(display,spec.mode,spec.part);
+    // 저장 요청은 T09:00, 조회 응답은 동일한 날짜만 반환한다. 다른 일자/시각은 허용하지 않는다.
+    require(value===canonical || value===canonical.slice(0,10),'PC_DRAFT_INPUT_NOT_READY');return display;
+  }
+  if(['school','company'].includes(spec.mode)) {
+    if(value.code==null&&value.name==null)return '';
+    require(typeof value.code==='string'&&typeof value.name==='string'&&value.name.length>0&&
+      (spec.mode!=='school'||/^[1-9][0-9]*$/.test(value.code)), 'PC_DRAFT_SEARCH_SELECTION_INVALID');
+    require(value.collegeCode==null||value.collegeCode===value.code,'PC_DRAFT_SEARCH_SELECTION_INVALID');
+    require(value.collegeName==null||value.collegeName===value.name,'PC_DRAFT_SEARCH_SELECTION_INVALID');
+    return value.name;
+  }
+  require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');return value;
+}
+
+export function confirmedMrsComplex(config,name) {
+  const match=/^(collegeGroupAnswers|careerGroupAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
+  const group=mrsComplexCatalog(config).find(g=>g.path===match[1]);
+  const spec=group?.fields.find(f=>f.path===match[3]);require(spec,'PC_DRAFT_MRS_UNSUPPORTED');return spec;
+}

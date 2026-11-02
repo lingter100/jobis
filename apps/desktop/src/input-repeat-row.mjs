@@ -1,6 +1,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { describeNextControl } from "./input-next-step.mjs";
+import {verifyMrsRepeat} from './mrs-complex-fields.mjs';
 
 const labels = /^(학력|경력|자격증|어학|활동|수상|교육|프로젝트) 추가$/;
 const require = (ok, code) => {
@@ -49,7 +50,8 @@ export async function expandInputRow({
       target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
     require((await target.handle.evaluate((e) => e.isConnected)) &&
       (await target.handle.isVisible()), "PC_INPUT_ELEMENT_CHANGED");
-    require(JSON.stringify(
+    if(target.mrsRepeat) await verifyMrsRepeat(target);
+    else require(JSON.stringify(
       await target.handle.evaluate(describeNextControl),
     ) === JSON.stringify(target.meta), "PC_INPUT_CONTROL_CHANGED");
     const latest = await capture(page, snapshot.context);
@@ -60,7 +62,8 @@ export async function expandInputRow({
       await latest.close();
     }
     signal?.throwIfAborted();
-    require((await target.handle.evaluate((e) => e.isConnected)) &&
+    if(target.mrsRepeat) await verifyMrsRepeat(target);
+    else require((await target.handle.evaluate((e) => e.isConnected)) &&
       JSON.stringify(await target.handle.evaluate(describeNextControl)) ===
         JSON.stringify(target.meta), "PC_INPUT_CONTROL_CHANGED");
     started = true;
@@ -96,6 +99,9 @@ export async function expandInputRow({
               f.label.startsWith(scope + " ") ||
               f.label.startsWith(scope + "\n"),
           ), "PC_INPUT_ROW_SCOPE_CHANGED");
+          // 기존 미선택 칸(예: 첨부)은 새 행의 승인을 받는 목록에 섞지 않는다.
+          // targets에는 남겨 두어 저장 전 기존 값 보존을 계속 검사한다.
+          next.input.fields = added;
           accepted = true;
           return next;
         }

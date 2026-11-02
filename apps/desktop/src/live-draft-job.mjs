@@ -44,7 +44,9 @@ export async function runLiveDraftJob({
   try {
     await check();
     require(!(await store.read(journal)), "PC_DRAFT_RESTART_REQUIRES_REVIEW");
-    plan = await session.prepareDraft(snapshot, receipts);
+    plan = await session.prepareDraft(snapshot, receipts, checkpoint=>store.write('input-unsaved-'+job.id,{
+      ownerId:device.ownerId,deviceId:device.deviceId,inputJobId:job.id,at:Date.now(),checkpoint,
+    }));
     await check();
     require(["autoever-application.v1",MRS_ADAPTER].includes(plan.adapterId));
     await persist({

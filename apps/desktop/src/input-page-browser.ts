@@ -155,7 +155,7 @@ async function openSurface(
           const transfer=await attachMrsTransfer(page,{file,bytes,check,systemItem:binding.systemItem,record});
           return {async verify(){await transfer.verify();uploadedReferences.set(file.sha256,transfer.proof())},close:()=>transfer.close()};
         },
-        prepareDraft:(snapshot:any,receipts:any[])=>prepareMrsDraft(page,snapshot,receipts,(sha:string)=>uploadedReferences.get(sha)),
+        prepareDraft:(snapshot:any,receipts:any[],preservePreparation?:any)=>prepareMrsDraft(page,snapshot,receipts,(sha:string)=>uploadedReferences.get(sha),preservePreparation),
       }:{}),
       ...(target.origin === "https://career.hyundai-autoever.com" &&
       !manualLogin

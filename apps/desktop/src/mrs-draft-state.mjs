@@ -1,4 +1,5 @@
 import { draftManifestHash } from "./draft-save-runner.mjs";
+import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
 import {
   mrsTarget,
   mrsHash,
@@ -58,6 +59,17 @@ function empty(value) {
   return value;
 }
 const at = (obj, path) => path.reduce((value, key) => value?.[key], obj);
+function normalizeMrsAnswer(value) {
+  const data=normalizeMrs(value);
+  for(const row of data.careerGroupAnswers||[]) {
+    // 조회 응답의 파생 플래그만 제외한다. 빈 행/true는 완료 행으로 승격하지 않는다.
+    if(row.isEmptyAnswer===false) {
+      require(typeof row.company?.name==='string'&&row.company.name.length>0,'PC_DRAFT_SERVER_META_INVALID');
+      delete row.isEmptyAnswer;
+    }
+  }
+  return data;
+}
 function without(data, fields) {
   const out = structuredClone(data);
   for (const { path } of fields) {
@@ -69,6 +81,11 @@ function without(data, fields) {
 function fieldValue(data, field) {
   const value = at(data, field.path);
   if (field.kind === "TEXT") {
+    if(field.complex){
+      const text=mrsComplexStored(value,field.complex);
+      if(text && field.reference) require(equal({code:value.code,name:value.name},field.reference),'PC_DRAFT_SEARCH_SELECTION_INVALID');
+      return text;
+    }
     if (value == null) return "";
     if (field.numeric && typeof value === "number" && Number.isFinite(value))
       return String(value);
@@ -93,15 +110,20 @@ export function mrsDraftManifest(
   assignedRows = [],
 ) {
   require(String(answer.recruitNoticeSn) === target.notice);
-  const data = normalizeMrs(answer.stepResumeItemAnswerDto);
+  const data = normalizeMrsAnswer(answer.stepResumeItemAnswerDto);
   // 새 이력의 서버 발급 번호만 비교에서 제외한다. 기존 행 번호·값·순서·추가 행은 보존한다.
-  for (const index of assignedRows) {
-    const row = data.educationAnswers?.[index];
+  for (const assigned of assignedRows) {
+    const {group,index,key}=typeof assigned==='number'
+      ? {group:'educationAnswers',index:assigned,key:'educationActivitySn'} : assigned;
+    require((group==='educationAnswers'&&key==='educationActivitySn'||group==='collegeGroupAnswers'&&key==='academyActivitySn'||
+      group==='careerGroupAnswers'&&key==='careerActivitySn')&&
+      Number.isSafeInteger(index)&&index>=0&&index<100,'PC_DRAFT_SERVER_ID_INVALID');
+    const row = data[group]?.[index];
     if (!row) continue;
-    const id = row.educationActivitySn;
+    const id = row[key];
     require(id == null ||
       (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
-    delete row.educationActivitySn;
+    delete row[key];
   }
   return {
     principalSha256: draftManifestHash(
@@ -157,8 +179,8 @@ export function buildMrsDraftPlan({
       "recruitNoticeSn,stepResumeItemAnswerDto" &&
       String(payload.recruitNoticeSn) === target.notice,
   );
-  const previous = normalizeMrs(before.answer.stepResumeItemAnswerDto),
-    next = normalizeMrs(payload.stepResumeItemAnswerDto),
+  const previous = normalizeMrsAnswer(before.answer.stepResumeItemAnswerDto),
+    next = normalizeMrsAnswer(payload.stepResumeItemAnswerDto),
     fields = [],
     questions = [];
   for (const receipt of receipts) {
@@ -174,6 +196,8 @@ export function buildMrsDraftPlan({
     if (meta.kind === "TEXT") {
       const name = t.meta.platformBinding.name;
       require(
+        (target.step==='2' && t.mrsComplex &&
+          equal(confirmedMrsComplex(before.config,name),t.mrsComplex)) ||
         (target.step === "4" &&
           /^selfIntroductionGroupAnswer\.additionalQuestionAnswers\.questionDescriptiveAnswerList\.questionSn-[1-9][0-9]*\.contentSn-[1-9][0-9]*$/.test(
             name,
@@ -187,7 +211,13 @@ export function buildMrsDraftPlan({
         path: name.split("."),
         kind: "TEXT",
         numeric: name.endsWith(".time"),
+        ...(t.mrsComplex?{complex:confirmedMrsComplex(before.config,name)}:{}),
       };
+      if(t.mrsComplex && ['school','company'].includes(t.mrsComplex.mode)) {
+        const selected=at(next,field.path);
+        require(selected && typeof selected.code==='string' && typeof selected.name==='string','PC_DRAFT_SEARCH_SELECTION_INVALID');
+        field.reference={code:selected.code,name:selected.name};
+      }
       const value = fieldValue(next, field);
       require(mrsHash(value) === receipt.sha256 &&
         value === t.state.value, "PC_DRAFT_INPUT_NOT_READY");
@@ -252,6 +282,12 @@ export function buildMrsDraftPlan({
         .map((f) => Number(f.path[1])),
     ),
   ];
+  for(const index of new Set(fields.filter(f=>f.path[0]==='collegeGroupAnswers'&&
+    previous.collegeGroupAnswers?.[Number(f.path[1])]?.academyActivitySn==null).map(f=>Number(f.path[1]))))
+    assignedRows.push({group:'collegeGroupAnswers',index,key:'academyActivitySn'});
+  for(const index of new Set(fields.filter(f=>f.path[0]==='careerGroupAnswers'&&
+    previous.careerGroupAnswers?.[Number(f.path[1])]?.careerActivitySn==null).map(f=>Number(f.path[1]))))
+    assignedRows.push({group:'careerGroupAnswers',index,key:'careerActivitySn'});
   return {
     adapterId: MRS_ADAPTER,
     sectorId: target.step,
@@ -276,7 +312,7 @@ export async function readMrsState(page, target) {
 }
 
 /** 준비 PUT은 전송하지 않고 관찰한다. 인증 연장만 허용하고 별도 승인 뒤 한 번 저장한다. */
-export async function prepareMrsDraft(page, snapshot, receipts, proofFor) {
+export async function prepareMrsDraft(page, snapshot, receipts, proofFor, preservePreparation) {
   const target = mrsTarget(page.url()),
     before = await readMrsState(page, target);
   let body;
@@ -312,14 +348,23 @@ export async function prepareMrsDraft(page, snapshot, receipts, proofFor) {
     while (!body && Date.now() < until)
       await new Promise((r) => setTimeout(r, 100));
     require(body, "PC_DRAFT_REQUEST_UNOBSERVED");
-    const plan = buildMrsDraftPlan({
-      target,
-      before,
-      body,
-      snapshot,
-      receipts,
-      proofFor,
-    });
+    let plan;
+    try {
+      plan = buildMrsDraftPlan({target,before,body,snapshot,receipts,proofFor});
+    } catch (error) {
+      // 전송하지 않은 요청도 입력 결과다. 종료 전에 OS 보호 저장소에 보존한다.
+      // 자동 재전송용이 아니며 인증 상태/헤더는 포함하지 않는다.
+      if(preservePreparation) await preservePreparation({
+        schema:'mrs-unsaved-preparation.v1', target,
+        bodyBase64:body.toString('base64'), bodySha256:mrsHash(body),
+        receipts, fields:receipts.map(r=>{const t=snapshot.targets.get(r.fieldRef);return {
+          ref:r.fieldRef,name:t?.meta.platformBinding?.name,kind:t?.field.kind,
+        };}),
+        reason:/^PC_[A-Z_]+$/.test(error.message||'')?error.message:'PC_DRAFT_PREPARATION_FAILED',
+        writeAttempted:false, submissionAuthorized:false,
+      });
+      throw error;
+    }
     plan.private.page = page;
     plan.private.state = await page.context().storageState();
     return plan;

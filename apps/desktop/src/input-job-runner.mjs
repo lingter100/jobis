@@ -346,7 +346,8 @@ export async function runInputJob({
     // 저장 승인을 기다리는 동안 같은 입력 세션을 유지한다. 입력 권한으로 저장하지 않는다.
     if (heartbeat) {clearInterval(heartbeat); heartbeat=undefined;}
     const draft = afterInputVerified && session.prepareDraft
-      ? await afterInputVerified({session,snapshot,receipts,signal:localSignal}) : null;
+      ? await afterInputVerified({session,snapshot:{...snapshot,targets:new Map(currentStep.flatMap(r=>[...r.snapshot.targets]))},
+        receipts:currentStep.flatMap(r=>r.receipts),signal:localSignal}) : null;
     return {
       state: "input_verified",
       receipts,

@@ -4,6 +4,7 @@ import {
   buildMrsDraftPlan,
   normalizeMrs,
   mrsDraftManifest,
+  prepareMrsDraft,
 } from "../src/mrs-draft-state.mjs";
 import { mrsTarget, mrsHash } from "../src/mrs-transfer.mjs";
 
@@ -68,6 +69,22 @@ function fixture() {
 }
 const build = (f) =>
   buildMrsDraftPlan({ ...f, body: Buffer.from(JSON.stringify(f.payload)) });
+
+test('저장 준비 대조 실패도 미전송 요청을 보존하고 원래 버퍼·라우트를 정리한다',async()=>{
+  const f=fixture(),frame={},body=Buffer.from(JSON.stringify(f.payload)),original=body.toString('base64');
+  f.receipts[0].sha256='0'.repeat(64);
+  let handler,aborted=0,removed=0,checkpoint;
+  const context={route:async(_pattern,h)=>{handler=h;},unroute:async(_pattern,h)=>{assert.equal(h,handler);removed++;}};
+  const page={url:()=>f.target.pageUrl,mainFrame:()=>frame,context:()=>context,
+    evaluate:async(_fn,url)=>url===f.target.configUrl?f.before.config:url.includes('step1?')?f.before.principal:f.before.answer,
+    getByRole:()=>({click:async()=>handler({request:()=>({url:()=>f.target.saveUrl,method:()=>'PUT',redirectedFrom:()=>null,frame:()=>frame,postDataBuffer:()=>body}),abort:async()=>{aborted++;},fallback:async()=>{throw Error('unexpected request');}})}),
+  };
+  await assert.rejects(()=>prepareMrsDraft(page,f.snapshot,f.receipts,f.proofFor,async value=>{checkpoint=value;}),/INPUT_NOT_READY/);
+  assert.equal(aborted,1);assert.equal(removed,1);assert.ok(body.every(b=>b===0));
+  assert.equal(checkpoint.bodyBase64,original);assert.equal(checkpoint.writeAttempted,false);
+  assert.equal(checkpoint.submissionAuthorized,false);assert.equal(checkpoint.receipts.length,4);
+  assert.equal(checkpoint.headers,undefined);assert.equal(checkpoint.storageState,undefined);
+});
 test("MRS 단계 저장은 승인 원문과 숫자의 정확한 표기만 허용한다", () => {
   const f = fixture(),
     p = build(f);

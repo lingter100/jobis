@@ -27,6 +27,7 @@ async function fixture(options = {}) {
       contentType: "text/html; charset=utf-8",
       body:
         `<div id="rows"><fieldset><legend>학력 1</legend><label>학교명<input required></label></fieldset></div>` +
+        (options.unselected ? '<label>미선택 문항<input id="unselected"></label>' : '') +
         `<button type="${options.submitType ? "submit" : "button"}" id="add">${options.label ?? "학력 추가"}</button>` +
         '<button type="button">다음</button><button type="submit" onclick="window.submits=(window.submits||0)+1">최종 제출</button>' +
         `<script>document.querySelector('#add').onclick=function(){${script}};</script>`,
@@ -79,7 +80,7 @@ async function fixture(options = {}) {
           deviceId: device.deviceId,
           approval: {
             observationId: input.id,
-            bindings: input.fields.map((f) => {
+            bindings: input.fields.filter(f=>f.label!=='미선택 문항').map((f) => {
               const ref = "profile:" + randomUUID();
               texts.set(ref, values[f.label] ?? "합성 값");
               return { fieldRef: f.ref, materialRef: ref };
@@ -179,6 +180,33 @@ test("추가 승인이 없으면 첫 학력만 입력", async () => {
   } finally {
     await f.close();
   }
+});
+
+test("기존 미선택 칸은 보존하고 반복 추가 관찰에는 새 행만 보낸다",async()=>{
+  const f=await fixture({unselected:true});
+  const observations=[];const observe=f.params.materials.observe;
+  f.params.materials.observe=async(...args)=>{observations.push(args[1]);return observe(...args);};
+  try{
+    const result=await runInputJob(f.params);
+    assert.equal(result.rounds.length,2);
+    assert.deepEqual(observations[1].fields.map(f=>f.label),['학력 2\n학교명']);
+    assert.equal(await f.page.locator('#unselected').inputValue(),'');
+    assert.equal(await f.page.evaluate(()=>window.adds),1);
+  }finally{await f.close();}
+});
+
+test("반복 입력 뒤 저장 준비는 마지막 행뿐 아니라 현재 단계의 모든 영수증을 받는다",async()=>{
+  const f=await fixture();
+  try {
+    const open=f.params.openPage;
+    f.params.openPage=async()=>({...await open(),prepareDraft:async()=>{}});
+    let saved;
+    f.params.afterInputVerified=async value=>{saved=value;return {prepared:true};};
+    await runInputJob(f.params);
+    assert.equal(saved.receipts.length,2);
+    assert.equal(new Set(saved.receipts.map(r=>r.fieldRef)).size,2);
+    assert.deepEqual(saved.receipts.map(r=>saved.snapshot.targets.get(r.fieldRef).state.value),Object.values(f.values));
+  }finally{await f.close();}
 });
 
 for (const options of [

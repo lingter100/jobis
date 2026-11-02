@@ -102,6 +102,12 @@ export async function prepareMrsSurface(page) {
   await page
     .getByRole("button", { name: "임시저장", exact: true })
     .waitFor({ timeout: 15000 });
+  // 첫 빈 학력 편집 구역만 연다. 선택 기본값도 중앙 자료로 승인하기 전에는 저장하지 않는다.
+  if(target.step==='2') {
+    const button=page.getByRole('button',{name:'대학교',exact:true});
+    if(await button.count()===1 && await button.isVisible() && await button.getAttribute('type')==='button')
+      await button.click({timeout:5000});
+  }
   if (
     target.step === "3" &&
     (await page

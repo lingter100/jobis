@@ -7,6 +7,7 @@ import { describeNativeRadio, nativeRadioMember, nativeRadioValue } from "./nati
 import { describeHiddenFileSurface } from "./hidden-file-surface.mjs";
 import { describeInputElement as metadata } from "./input-element-metadata.mjs";
 import { mrsUploadDisplay } from "./mrs-upload-display.mjs";
+import {captureMrsComplex,readMrsComplex,verifyMrsComplex,applyMrsComplex} from './mrs-complex-fields.mjs';
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const purposePatterns = {
@@ -58,6 +59,7 @@ async function state(handle) {
   };
 }
 async function targetState(target) {
+  if(target.mrsComplex) return readMrsComplex(target);
   if (!target.radio) return state(target.handle);
   const value = await target.handle.evaluate(nativeRadioValue);
   return { value, hash: hash(JSON.stringify(value)), empty: value.length === 0 };
@@ -102,6 +104,13 @@ export async function captureInputPage(page, context) {
     unread = new Set(),
     acquired = new Set();
   try {
+    const complex=await captureMrsComplex(page);
+    if(complex){
+      fields.push(...complex.fields);descriptors.push(...complex.descriptors);controls.push(...complex.controls);
+      for(const [ref,target] of complex.targets){targets.set(ref,target);acquired.add(target.handle);acquired.add(target.row);}
+      for(const [ref,target] of complex.controlTargets){controlTargets.set(ref,target);acquired.add(target.handle);acquired.add(target.mrsRepeat.container);}
+      unread.add('MRS_COMPLEX_FIELDS_PARTIAL');
+    }
     let frameIndex = 0;
     for (const frame of page.frames()) {
       const frameId = frameIndex++;
@@ -136,6 +145,7 @@ export async function captureInputPage(page, context) {
         let retained = false;
         try {
           const meta = await handle.evaluate(metadata);
+          if(complex && await handle.evaluate((e,rows)=>rows.some(r=>r.contains(e)),complex.rows)) continue;
           if (meta.type === "radio") {
             const radio = await handle.evaluate(describeNativeRadio);
             if (radio.index !== 0) continue;
@@ -331,10 +341,10 @@ export async function captureInputPage(page, context) {
       async close() {
         this.blocked = true;
         await Promise.all(
-          [...targets.values()].flatMap((t) => [...(t.members || [t.handle]), ...(t.uploadLabel ? [t.uploadLabel] : []), ...(t.uploadTrigger ? [t.uploadTrigger] : [])].map((h) => h.dispose().catch(() => {}))),
+          [...targets.values()].flatMap((t) => [...(t.members || [t.handle]), ...(t.row ? [t.row] : []), ...(t.uploadLabel ? [t.uploadLabel] : []), ...(t.uploadTrigger ? [t.uploadTrigger] : [])].map((h) => h.dispose().catch(() => {}))),
         );
         targets.clear();
-        await Promise.all([...controlTargets.values()].map(t=>t.handle.dispose().catch(()=>{})));
+        await Promise.all([...controlTargets.values()].flatMap(t=>[t.handle,...(t.mrsRepeat?[t.mrsRepeat.container]:[])].map(h=>h.dispose().catch(()=>{}))));
         controlTargets.clear();
       },
     };
@@ -352,7 +362,8 @@ async function unchanged(page, snapshot, target) {
     target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
   require((await target.handle.evaluate((e) => e.isConnected)) &&
     (await targetVisible(target)), "PC_INPUT_ELEMENT_CHANGED");
-  require(JSON.stringify(await target.handle.evaluate(metadata)) ===
+  if(target.mrsComplex) await verifyMrsComplex(target);
+  else require(JSON.stringify(await target.handle.evaluate(metadata)) ===
     JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
   if (target.radio) await radioUnchanged(target);
   require((await targetState(target)).hash ===
@@ -442,7 +453,7 @@ export async function applyApprovedField({
         typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
       require(hash(material.text) ===
         material.sha256, "PC_ANSWER_CONTENT_CHANGED");
-      require(target.state.empty ||
+      require(target.state.empty || target.defaultChoice ||
         target.state.value ===
           material.text, "PC_EXISTING_VALUE_REQUIRES_REVIEW");
       require(target.field.maxLength === null ||
@@ -454,7 +465,10 @@ export async function applyApprovedField({
     await unchanged(page, snapshot, target);
     signal?.throwIfAborted();
     started = true;
-    if (action.action === "fill") {
+    if(target.mrsComplex) {
+      require(action.action==='fill'&&material.kind==='profile','PC_INPUT_KIND_MISMATCH');
+      await applyMrsComplex(page,target,material.text,async()=>{signal?.throwIfAborted();await assertOwner();});
+    } else if (action.action === "fill") {
       await target.handle.fill(material.text, { timeout: 5000 });
       require((await state(target.handle)).value ===
         material.text, "PC_EXACT_FILL_MISMATCH");
@@ -535,7 +549,8 @@ export async function applyApprovedField({
     require(page.url() === snapshot.input.pageUrl &&
       target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
-    require(target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
+    if(target.mrsComplex) await verifyMrsComplex(target);
+    require(target.mrsComplex || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
       JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
     target.state = await targetState(target);
     return {
@@ -562,7 +577,8 @@ export async function verifyAppliedFields(page, snapshot, receipts) {
     const target = snapshot.targets.get(receipt.fieldRef);
     require(target && page.url() === snapshot.input.pageUrl && target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
-    require(target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    if(target.mrsComplex) await verifyMrsComplex(target);
+    require(target.mrsComplex || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if (target.radio) await radioUnchanged(target);
     require((await targetState(target)).hash === target.state.hash, "PC_INPUT_PREVIOUS_VALUE_CHANGED");
     if (target.field.kind === "FILE") {
@@ -579,6 +595,11 @@ export async function remainingInputFields(page, next, completed) {
   const fields = [];
   for (const field of next.input.fields) {
     const target = next.targets.get(field.ref);
+    if(target.mrsComplex){
+      const done=completed.some(r=>r.receipts.some(receipt=>r.snapshot.targets.get(receipt.fieldRef)?.meta.platformBinding?.name===target.meta.platformBinding.name));
+      if(!done) fields.push(field);
+      continue;
+    }
     const previous = completed.flatMap(round=>round.receipts.map(r=>round.snapshot.targets.get(r.fieldRef)))
       .filter(t=>t.frame === target.frame).map(t=>t.handle);
     if (!await target.handle.evaluate((e, prior)=>prior.some(p=>e===p), previous)) fields.push(field);
@@ -592,7 +613,8 @@ export async function verifyExistingInputFields(page, snapshot) {
   for(const target of snapshot.targets.values()) {
     require(page.url()===snapshot.input.pageUrl&&target.frame.url()===target.url&&
       await target.handle.evaluate(e=>e.isConnected)&&await targetVisible(target),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
-    require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    if(target.mrsComplex) await verifyMrsComplex(target);
+    else require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.radio)await radioUnchanged(target);
     require((await targetState(target)).hash===target.state.hash,"PC_INPUT_PREVIOUS_VALUE_CHANGED");
   }

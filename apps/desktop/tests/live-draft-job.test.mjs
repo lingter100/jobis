@@ -148,6 +148,20 @@ test("입력 세션에서 별도 중앙 저장 승인·소비·검증 결과까�
     false,
   );
 });
+
+test('저장 준비 실패는 미전송 입력을 보호 저장소에 남기고 저장 승인을 만들지 않는다',async()=>{
+  const f=fixture();
+  const checkpoint={schema:'mrs-unsaved-preparation.v1',bodyBase64:Buffer.from('synthetic unsaved body').toString('base64'),writeAttempted:false,submissionAuthorized:false};
+  f.args.session.prepareDraft=async(_snapshot,_receipts,preserve)=>{
+    await preserve(checkpoint);throw Error('PC_DRAFT_INPUT_NOT_READY');
+  };
+  await assert.rejects(runLiveDraftJob(f.args),/PC_DRAFT_INPUT_NOT_READY/);
+  const row=f.memory.get('input-unsaved-'+f.args.job.id);
+  assert.equal(row.ownerId,f.args.device.ownerId);
+  assert.equal(row.deviceId,f.args.device.deviceId);
+  assert.deepEqual(row.checkpoint,checkpoint);
+  assert.deepEqual(f.events,[]);assert.equal(f.counts().saveCalls,0);
+});
 test("저장 결과 응답만 유실되면 쓰기를 반복하지 않고 결과만 재전송한다", async () => {
   const f = fixture({ loseResult: true });
   await runLiveDraftJob(f.args);
