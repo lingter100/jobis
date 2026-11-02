@@ -766,7 +766,9 @@ function ExperienceEditor({
                         </span>
                         <span className="text-sm font-bold text-[#344054]">{title}</span>
                         {field === "content" ? (
-                          <span className="text-xs text-primary">*</span>
+                          <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                            필수
+                          </span>
                         ) : (
                           <span className="text-[11px] text-[#98a2b3]">선택</span>
                         )}
@@ -782,9 +784,9 @@ function ExperienceEditor({
                           setForm((previous) => ({ ...previous, [field]: event.target.value }))
                         }
                         placeholder={example}
-                        className="mt-3 min-h-20 w-full resize-y bg-transparent text-sm leading-6 text-[#344054] outline-none placeholder:text-[#96a1ae]"
+                        className="mt-3 min-h-20 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
                       />
-                      <span className="mt-2 text-right text-[11px] text-[#98a2b3] tabular-nums">
+                      <span className="mt-2 text-right text-xs text-[#667085] tabular-nums">
                         {form[field].length.toLocaleString()}자
                         {form[field].length >= limit * 0.9 ? ` / ${limit.toLocaleString()}자` : ""}
                       </span>
@@ -806,7 +808,7 @@ function ExperienceEditor({
                       setForm((previous) => ({ ...previous, content: event.target.value }))
                     }
                     placeholder="어떤 경험이었나요? 상황, 내가 한 일, 기억에 남는 결과를 자유롭게 적어주세요. 정리되지 않은 메모여도 좋아요."
-                    className="mt-3 min-h-60 w-full resize-y bg-transparent text-sm leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
+                    className="mt-3 min-h-60 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
                   />
                   <span className="block text-right text-xs text-[#98a2b3] tabular-nums">
                     {form.content.length.toLocaleString()}자

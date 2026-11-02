@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, RotateCw, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCw, Search, X } from "lucide-react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useJobPostings, usePostingMetadata, type FetchState } from "@/features/job-posting/api";
@@ -128,6 +128,45 @@ function PostingResults({
           초기화
         </button>
       </div>
+      {(keyword || filters.category || filters.companyType || filters.employmentType) && (
+        <div aria-label="적용한 검색 조건" className="mb-3 flex flex-wrap gap-2">
+          {keyword && (
+            <button
+              type="button"
+              aria-label={`검색어 ${keyword} 해제`}
+              onClick={() => {
+                setQuery("");
+                navigate({ keyword: "", page: 1 });
+              }}
+              className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-primary/20 bg-accent px-3 text-sm text-primary"
+            >
+              <span className="truncate">검색어: {keyword}</span>
+              <X aria-hidden className="size-3.5 shrink-0" />
+            </button>
+          )}
+          {(
+            [
+              ["category", "직무"],
+              ["companyType", "기업형태"],
+              ["employmentType", "채용형태"],
+            ] as const
+          ).map(
+            ([key, label]) =>
+              filters[key] && (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={`${label} ${filters[key]} 해제`}
+                  onClick={() => update({ [key]: "" })}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-full border border-primary/20 bg-accent px-3 text-sm text-primary"
+                >
+                  {filters[key]}
+                  <X aria-hidden className="size-3.5" />
+                </button>
+              ),
+          )}
+        </div>
+      )}
       <div
         id="posting-results"
         className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] pt-3 pb-3 text-sm"

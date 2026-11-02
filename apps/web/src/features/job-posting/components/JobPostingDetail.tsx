@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PostingSectionNav } from "./PostingSectionNav";
 
 import { Container } from "@/components/common/Container";
 import { ROUTES } from "@/constants/routes";
@@ -11,12 +12,6 @@ import { JobPostingSummary } from "@/features/job-posting/components/JobPostingS
 import { MiniCalendar } from "@/features/job-posting/components/MiniCalendar";
 import type { JobPosting } from "@/features/job-posting/types";
 
-const DETAIL_TABS = [
-  { id: "description", label: "상세 요강" },
-  { id: "cover-letter", label: "모집 직무·자소서" },
-  { id: "company", label: "기업 정보" },
-];
-
 /**
  * 공고 상세. PC: 왼쪽 달력(110) | 본문(760) | 오른쪽(160), 모바일: 본문만 한 열로 보여준다.
  */
@@ -27,30 +22,7 @@ export function JobPostingDetail({ posting }: { posting: JobPosting }) {
         <JobPostingSummary posting={posting} />
       </Container>
 
-      {/* 헤더(52px) 아래에 붙는 탭 */}
-      <nav
-        aria-label="공고 상세 메뉴"
-        className="sticky top-[52px] z-30 border-b border-[#ddd] bg-white"
-      >
-        <Container size="content">
-          <ul className="grid grid-cols-3">
-            {DETAIL_TABS.map((tab, index) => (
-              <li key={tab.id}>
-                <a
-                  href={`#${tab.id}`}
-                  className={
-                    index === 0
-                      ? "block border-b-2 border-primary py-3 text-center text-[15px] font-semibold text-[#333]"
-                      : "block py-3 text-center text-[15px] text-[#555]"
-                  }
-                >
-                  {tab.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </Container>
-      </nav>
+      <PostingSectionNav />
 
       <div className="bg-ivory/60 py-4 md:py-6">
         <Container size="content" className="flex items-start gap-3">

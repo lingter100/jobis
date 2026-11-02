@@ -78,7 +78,7 @@ export function JobPostingListItem({
           </p>
         </div>
 
-        <div className="hidden w-[128px] shrink-0 flex-col gap-1 text-sm text-[#333] md:flex">
+        <div className="hidden w-[128px] shrink-0 flex-col gap-1 text-sm break-keep text-[#333] md:flex">
           <span className="flex items-center gap-1.5">
             <Building2 aria-hidden className="size-4 text-[#bbb]" />
             {posting.companyType}
