@@ -19,13 +19,16 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   Map<String,Object> mrsSelection;
   String mrsMaterial;
   Map<String,Object> mrsInput(String step) throws Exception {
+    return mrsInput(step,step.equals("2"));
+  }
+  Map<String,Object> mrsInput(String step,boolean withFile) throws Exception {
     String url="https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step="+step;
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
     jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0))),document);
     mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of());
     Map<String,Object> field=textField();String observed="question_1";
-    if(step.equals("2")){mrsSelection.put("files",input().get("files"));mrsMaterial="file:"+material;field=fileField();observed="proof_1";}
-    else if(step.equals("3")){
+    if(withFile){mrsSelection.put("files",input().get("files"));mrsMaterial="file:"+material;field=fileField();observed="proof_1";}
+    else if(!step.equals("4")){
       String row=UUID.randomUUID().toString();
       jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","교육 1","values",Map.of("name","고정 원문")))));
       mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
@@ -35,8 +38,8 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
     var grant=grantInput(obs);grant.put("selection",mrsSelection);grant.put("previewHash",body(preview(mrsSelection,1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef",observed,"materialRef",mrsMaterial)));
     approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
-    Map<String,Object> savedField=step.equals("2")?Map.of("key",mrsKey,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0):Map.of("key",mrsKey,"kind","TEXT","sha256",FormObservationValidator.hash(""));
-    Map<String,Object> question=step.equals("2")?Map.of("key",mrsKey,"label","성적증명서","kind","FILE_REFERENCE","purpose","TRANSCRIPT","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3):Map.of("key",mrsKey,"label","교육 또는 문항","maxLength",100);
+    Map<String,Object> savedField=withFile?Map.of("key",mrsKey,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0):Map.of("key",mrsKey,"kind","TEXT","sha256",FormObservationValidator.hash(""));
+    Map<String,Object> question=withFile?Map.of("key",mrsKey,"label","성적증명서","kind","FILE_REFERENCE","purpose","TRANSCRIPT","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3):Map.of("key",mrsKey,"label","교육 또는 문항","maxLength",100);
     return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","inputJobId",job.get("id"),"adapterId","mrs-step.v1","sectorId",step,
       "before",Map.of("principalSha256","a".repeat(64),"targetSha256",FormWorkspaceService.hash(List.of("mrs-step.v1","12",step)),"formSha256","b".repeat(64),"state","draft","fields",List.of(savedField)),"questions",List.of(question)));
   }
@@ -48,6 +51,12 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));var consumed=consumeDraft(approved);
     jdbc.update("UPDATE application_profile SET revision=2 WHERE member_id=1");
     agent(device,"drafts/"+approved.get("id")+"/check",Map.of("consumeToken",consumed.get("consumeToken"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+  }
+  @Test void mrsStepTwoProfileUsesExactCentralHash() throws Exception {
+    var prepared=body(agent(device,"drafts",mrsInput("2",false)).andExpect(status().isOk()));
+    var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));
+    assertThat(json.writeValueAsString(approved)).contains(FormObservationValidator.hash("고정 원문"));
+    consumeDraft(approved);
   }
   @Test void mrsTranscriptReferenceHasSeparateVerificationLevel() throws Exception {
     var prepared=body(agent(device,"drafts",mrsInput("2")).andExpect(status().isOk()));

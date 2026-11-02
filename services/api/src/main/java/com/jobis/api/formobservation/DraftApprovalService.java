@@ -94,7 +94,7 @@ public class DraftApprovalService {
       if(file) require((autoever||mrs)&&field.kind().equals("FILE_REFERENCE")&&field.size()!=null&&q.size()!=null&&q.sourceSha256()!=null&&q.referenceSha256()!=null
           &&q.minLength()==null&&q.maxLength()==null&&(mrs?(input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
           ((q.key().equals("file-resume")&&"RESUME".equals(q.purpose()))||(q.key().equals("file-cover-letter")&&"COVER_LETTER".equals(q.purpose())))),422,"DRAFT_FILE_PROOF_INVALID");
-      else require(field.kind().equals("TEXT")&&field.size()==null&&(mrs?!input.sectorId().equals("2"):q.key().startsWith("question-"))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
+      else require(field.kind().equals("TEXT")&&field.size()==null&&(mrs||q.key().startsWith("question-"))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
           422,"DRAFT_FIELDS_MISMATCH");
     }
   }
@@ -133,7 +133,7 @@ public class DraftApprovalService {
         var file=(Map<?,?>)material.get("file");
         require(file!=null&&question.sourceSha256().equals(file.get("sha256"))&&file.get("sizeBytes") instanceof Number size&&question.size()==size.longValue(),422,"DRAFT_FILE_SOURCE_CHANGED");
       }else {
-        require(mrs?(row.preparation.sectorId().equals("3")?"profile".equals(material.get("kind")):"answer".equals(material.get("kind"))):"answer".equals(material.get("kind")),422,"DRAFT_MATERIAL_INVALID");
+        require(mrs?(!row.preparation.sectorId().equals("4")?"profile".equals(material.get("kind")):"answer".equals(material.get("kind"))):"answer".equals(material.get("kind")),422,"DRAFT_MATERIAL_INVALID");
         String text=(String)material.get("text");require(!text.contains("\r")&&(question.minLength()==null||text.length()>=question.minLength())&&(question.maxLength()==null||text.length()<=question.maxLength()),422,"DRAFT_ANSWER_LENGTH_OR_FORMAT");
       }
       require(bound.put(binding.key(),material)==null,422,"DRAFT_BINDING_DUPLICATE");
