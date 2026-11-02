@@ -61,7 +61,7 @@ export function DraftSavePanel({
   const candidates = (row: Draft, question: Question) =>
     question.kind === "FILE_REFERENCE"
       ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
-      : row.preparation.adapterId === "mrs-step.v1" && row.preparation.sectorId === "3"
+      : row.preparation.adapterId === "mrs-step.v1" && ["2", "3"].includes(row.preparation.sectorId)
         ? materials.filter((m) => m.kind === "profile") : answers;
   const digest = (material: SelectedMaterial | undefined) =>
     !material ? null : material.kind === "file" ? material.file.sha256 : material.sha256;
