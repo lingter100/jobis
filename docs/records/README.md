@@ -69,6 +69,7 @@
 | [TS-0057](troubleshooting/0057-autoever-transfer.md) | 서버 액션 응답과 첨부 저장 검증 | desktop | 해결 (단일 양식) |
 | [TS-0058](troubleshooting/0058-mrs-state-transition-verification.md) | MRS 저장 식별자와 업로드 요소 제거에 따른 확인 실패 | desktop | 진행 중 |
 | [TS-0059](troubleshooting/0059-mrs-complex-surface.md) | MRS 반복 이력 제목 변화와 사전 조회 차단 | desktop | 해결 (복구 화면은 후속) |
+| [TS-0060](troubleshooting/0060-draft-recheck-datetime.md) | MySQL 날짜 반환 차이로 재조회 접수 실패 | api | 해결 |
 
 ## 실험
 
@@ -190,3 +191,4 @@
 | [EXP-0114](experiments/0114-isolated-input-label.md) | 연결되지 않은 일반 입력 라벨의 범용 관찰 | desktop | 완료 (합성 입력·실제 공개 읽기) |
 | [EXP-0115](experiments/0115-alternate-platform-draft.md) | 다른 플랫폼의 모델 PC 앱 복합 이력 저장 검증 | desktop | 일부 원문 저장 확인·전체 기능 진행 중 |
 | [EXP-0116](experiments/0116-mrs-complex-history.md) | MRS 복합 이력 입력과 새 연결 저장 검증 | desktop | 완료 (한 표본 34항목, 전체 기능 미완료) |
+| [EXP-0117](experiments/0117-draft-readonly-recheck.md) | 기존 저장 작업의 읽기 재검증과 화면 상태 정정 | desktop | 완료 (기존 4건 읽기·화면 정정) |
