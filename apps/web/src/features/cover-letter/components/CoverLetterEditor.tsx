@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { FilePlus2, List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
@@ -114,6 +114,28 @@ function EditorBody({
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [draftKey, initial.title, items]);
+  const hasUnsavedText =
+    (saveResult?.items !== items || !saveResult.saved) &&
+    items.some((item) => item.question.trim() || item.answer.trim());
+
+  useEffect(() => {
+    if (!hasUnsavedText) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedText]);
+
+  const confirmNavigation = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (hasUnsavedText && !saveDraft(draftKey, { title: initial.title, items })) {
+      if (!window.confirm("아직 저장하지 못한 내용이 있습니다. 페이지를 이동할까요?")) {
+        event.preventDefault();
+      }
+    }
+  };
+
   const [activeIndex, setActiveIndex] = useState(0);
   const active = items[activeIndex];
 
@@ -145,8 +167,12 @@ function EditorBody({
       <div className="flex min-h-[60px] items-center gap-2 border-b border-[#ddd] bg-white px-2 md:px-4">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="flex shrink-0">
-            <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
-            <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
+            <ToolButton
+              icon={List}
+              label="자소서 목록"
+              href={ROUTES.coverLetters}
+              onClick={confirmNavigation}
+            />
           </div>
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
@@ -238,9 +264,10 @@ function EditorBody({
               </span>
               <Link
                 href={ROUTES.jobs}
+                onClick={confirmNavigation}
                 className="rounded-sm border border-[#ddd] px-1 text-[11px] text-[#999]"
               >
-                변경
+                공고 목록
               </Link>
             </div>
 
@@ -273,10 +300,12 @@ function ToolButton({
   icon: Icon,
   label,
   href,
+  onClick,
 }: {
   icon: LucideIcon;
   label: string;
   href?: string;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
   const content = (
     <>
@@ -287,7 +316,7 @@ function ToolButton({
   const className = "flex w-16 flex-col items-center gap-0.5 py-1";
 
   return href ? (
-    <Link href={href} className={className}>
+    <Link href={href} onClick={onClick} className={className}>
       {content}
     </Link>
   ) : (
