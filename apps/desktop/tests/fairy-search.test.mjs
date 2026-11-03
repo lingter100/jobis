@@ -57,3 +57,15 @@ test('기관 검색이 여러 결과·미확인 코드·추가 페이지를 반�
   const {browser,page}=await setup(data);try{const c=await captureFairyFields(page),t=[...c.targets.values()][0];await assert.rejects(()=>applyFairyField(page,t,'동명이름',async()=>{}),/REQUIRES_REVIEW/);assert.equal(await t.handle.inputValue(),'');}finally{await browser.close();}
  }
 });
+
+test('검색 응답 오류를 원문 없는 단계 코드로 남기고 입력하지 않는다',async()=>{
+ const {browser,page}=await setup();try{
+  await page.route('**/dialog/**',r=>r.fulfill({status:503,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"data":[],"last_page":1}'}));
+  const capture=await captureFairyFields(page),target=[...capture.targets.values()][0];
+  await assert.rejects(()=>applyFairyField(page,target,'비공개 목업 기관',async()=>{}),error=>{
+   assert.equal(error.message,'PC_INPUT_FAIRY_SEARCH_RESPONSE_INVALID');
+   assert.equal(error.message.includes('비공개'),false);return true;
+  });
+  assert.equal(await target.handle.inputValue(),'');assert.equal(target.fairySelection,undefined);
+ }finally{await browser.close();}
+});
