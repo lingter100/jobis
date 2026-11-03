@@ -17,6 +17,7 @@ import { recoverLiveDraftReceipts } from "./live-draft-recovery.mjs";
 import { DraftRecheckClient } from "./draft-recheck-client.mjs";
 import { runDraftRecheckCycle } from "./draft-recheck-runner.mjs";
 import { verifyPreviousStep } from "./verified-step-continuation.mjs";
+import {resumeFairyDraftPreparation} from './fairy-draft-recovery.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -61,6 +62,22 @@ export class PcAgent {
     this.publish("pairing","웹에서 이 연결 코드를 확인하고 연결해 주세요.");this.schedule(0);
   }
   connectionUrl(){if(!this.device)throw new Error("PC_CONNECTION_MISSING");return WEB_ORIGIN+"/pc-connect/?code="+encodeURIComponent(this.device.connectionCode);}
+  async resumeDraftPreparation(job:any){
+    if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    const device=this.device,controller=new AbortController();let session:any;
+    if(job?.ownerId!==device.ownerId||job.deviceId!==device.deviceId||job.state!=='input_verified'||Date.now()>=Date.parse(job.expiresAt))throw Error('PC_DRAFT_RECOVERY_INVALID');
+    this.cycling=true;this.controller=controller;if(this.timer)clearTimeout(this.timer);
+    try{
+      await this.checkAppOwner();
+      const record=await this.store.read('input-unsaved-'+job.id);
+      if(record?.ownerId!==device.ownerId||record.deviceId!==device.deviceId||record.checkpoint?.target?.pageUrl!==job.applicationUrl)throw Error('PC_DRAFT_RECOVERY_INVALID');
+      session=await openInputPage(job.applicationUrl,this.executablePath,controller.signal,await new InputSiteSessions(this.store).load(device,job.applicationUrl));
+      await resumeFairyDraftPreparation({device,job,session,store:this.store,client:this.drafts,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+        openSession:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);}});
+    }finally{await session?.close();this.controller=null;this.cycling=false;this.schedule(5000);}
+  }
   private schedule(ms:number){if(this.timer)clearTimeout(this.timer);if(!this.stopped)this.timer=setTimeout(()=>void this.cycle(),ms);}
   private async cycle(){
     if(this.stopped||this.cycling)return;this.cycling=true;

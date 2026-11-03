@@ -12,5 +12,6 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     status: () => ipcRenderer.invoke("jobis:automation:status"),
     connect: () => ipcRenderer.invoke("jobis:automation:connect"),
     disconnect: () => ipcRenderer.invoke("jobis:automation:disconnect"),
+    resumeDraft:jobId=>ipcRenderer.invoke('jobis:automation:resume-draft',jobId),
   });
 }

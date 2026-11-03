@@ -9,6 +9,7 @@ import { describeInputElement as metadata } from "./input-element-metadata.mjs";
 import { mrsUploadDisplay } from "./mrs-upload-display.mjs";
 import {captureMrsComplex,readMrsComplex,verifyMrsComplex,applyMrsComplex} from './mrs-complex-fields.mjs';
 import {captureMrsPhoto,readMrsPhoto,applyMrsPhoto} from './mrs-photo.mjs';
+import {captureFairyFields,readFairyField,verifyFairyField,applyFairyField} from './fairy-fields.mjs';
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const purposePatterns = {
@@ -60,6 +61,7 @@ async function state(handle) {
   };
 }
 async function targetState(target) {
+  if(target.fairyField)return readFairyField(target);
   if(target.mrsPhoto)return readMrsPhoto(target);
   if(target.mrsComplex) return readMrsComplex(target);
   if (!target.radio) return state(target.handle);
@@ -106,6 +108,8 @@ export async function captureInputPage(page, context) {
     unread = new Set(),
     acquired = new Set();
   try {
+    const fairy=await captureFairyFields(page);
+    if(fairy){fields.push(...fairy.fields);descriptors.push(...fairy.descriptors);controls.push(...fairy.controls);for(const [ref,t] of fairy.targets){targets.set(ref,t);acquired.add(t.handle);}for(const [ref,t] of fairy.controlTargets){controlTargets.set(ref,t);acquired.add(t.handle);}for(const reason of fairy.unreadReasons)unread.add(reason);}
     const photo=await captureMrsPhoto(page);
     if(photo){fields.push(photo.target.field);targets.set(photo.target.field.ref,photo.target);descriptors.push(photo.descriptor);acquired.add(photo.target.handle);}
     const complex=await captureMrsComplex(page);
@@ -155,6 +159,8 @@ export async function captureInputPage(page, context) {
         let retained = false;
         try {
           const meta = await handle.evaluate(metadata);
+          // Fairy의 이름 있는 칸은 서버 양식 정의와 대조한 전용 관찰만 사용한다.
+          if(fairy&&await handle.evaluate(e=>!!e.name))continue;
           if(complex && await handle.evaluate((e,rows)=>rows.some(r=>r.contains(e)),complex.rows)) continue;
           if (meta.type === "radio") {
             const radio = await handle.evaluate(describeNativeRadio);
@@ -372,7 +378,8 @@ async function unchanged(page, snapshot, target) {
     target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
   require((await target.handle.evaluate((e) => e.isConnected)) &&
     (await targetVisible(target)), "PC_INPUT_ELEMENT_CHANGED");
-  if(target.mrsComplex) await verifyMrsComplex(target);
+  if(target.fairyField)await verifyFairyField(target);
+  else if(target.mrsComplex) await verifyMrsComplex(target);
   else if(!target.mrsPhoto) require(JSON.stringify(await target.handle.evaluate(metadata)) ===
     JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
   if (target.radio) await radioUnchanged(target);
@@ -475,7 +482,10 @@ export async function applyApprovedField({
     await unchanged(page, snapshot, target);
     signal?.throwIfAborted();
     started = true;
-    if(target.mrsComplex) {
+    if(target.fairyField){
+      require(action.action==='fill','PC_INPUT_KIND_MISMATCH');
+      await applyFairyField(page,target,material.text,async()=>{signal?.throwIfAborted();await assertOwner();});
+    } else if(target.mrsComplex) {
       require(action.action==='fill'&&material.kind==='profile','PC_INPUT_KIND_MISMATCH');
       await applyMrsComplex(page,target,material.text,async()=>{signal?.throwIfAborted();await assertOwner();});
     } else if (action.action === "fill") {
@@ -570,7 +580,8 @@ export async function applyApprovedField({
       target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
     if(target.mrsComplex) await verifyMrsComplex(target);
-    require(target.mrsComplex || target.mrsPhoto || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
+    if(target.fairyField)await verifyFairyField(target);
+    require(target.fairyField || target.mrsComplex || target.mrsPhoto || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
       JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
     target.state = await targetState(target);
     return {
@@ -598,7 +609,8 @@ export async function verifyAppliedFields(page, snapshot, receipts) {
     require(target && page.url() === snapshot.input.pageUrl && target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.mrsComplex) await verifyMrsComplex(target);
-    require(target.mrsComplex || target.mrsPhoto || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    if(target.fairyField)await verifyFairyField(target);
+    require(target.fairyField || target.mrsComplex || target.mrsPhoto || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if (target.radio) await radioUnchanged(target);
     require((await targetState(target)).hash === target.state.hash, "PC_INPUT_PREVIOUS_VALUE_CHANGED");
     if (target.field.kind === "FILE") {
@@ -616,7 +628,7 @@ export async function remainingInputFields(page, next, completed) {
   const fields = [];
   for (const field of next.input.fields) {
     const target = next.targets.get(field.ref);
-    if(target.mrsComplex){
+    if(target.mrsComplex||target.fairyField){
       const done=completed.some(r=>r.receipts.some(receipt=>r.snapshot.targets.get(receipt.fieldRef)?.meta.platformBinding?.name===target.meta.platformBinding.name));
       if(!done) fields.push(field);
       continue;
@@ -634,7 +646,8 @@ export async function verifyExistingInputFields(page, snapshot) {
   for(const target of snapshot.targets.values()) {
     require(page.url()===snapshot.input.pageUrl&&target.frame.url()===target.url&&
       await target.handle.evaluate(e=>e.isConnected)&&await targetVisible(target),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
-    if(target.mrsComplex) await verifyMrsComplex(target);
+    if(target.fairyField)await verifyFairyField(target);
+    else if(target.mrsComplex) await verifyMrsComplex(target);
     else if(!target.mrsPhoto) require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.radio)await radioUnchanged(target);
     require((await targetState(target)).hash===target.state.hash,"PC_INPUT_PREVIOUS_VALUE_CHANGED");

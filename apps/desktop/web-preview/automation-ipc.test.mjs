@@ -36,3 +36,13 @@ test("기기 연결은 서버 로그인 확인 뒤에만 실행하고 종료 시
   loggedIn = true; await handlers.get("jobis:automation:connect")(event); assert.equal(connected, 1);
   stop(); assert.equal(handlers.size, 0);
 });
+test('저장 준비 복구는 작업 ID만 받고 중앙에서 읽은 소유 작업으로 실행한다',async()=>{
+ const {window,event}=fixture(),handlers=new Map(),id='11111111-1111-4111-8111-111111111111';let calls=0,reads=0;
+ const job={id,ownerId:'1',state:'input_verified'};
+ const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+  getAgent:()=>({status:()=>({state:'ready'}),resumeDraftPreparation:async value=>{assert.equal(value,job);calls++;}}),requireLogin:async()=>{},readInputJob:async key=>{assert.equal(key,id);reads++;return job;}});
+ const run=handlers.get('jobis:automation:resume-draft');
+ for(const args of [[],[id,'https://evil.test'],[{id}],['file:///secret']])await assert.rejects(()=>run(event,...args));
+ assert.equal(reads,0);await run(event,id);assert.equal(calls,1);assert.equal(reads,1);
+ await assert.rejects(()=>run({...event,senderFrame:{...event.senderFrame}},id));assert.equal(calls,1);stop();assert.equal(handlers.size,0);
+});

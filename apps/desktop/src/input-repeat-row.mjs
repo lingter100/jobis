@@ -2,6 +2,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { describeNextControl } from "./input-next-step.mjs";
 import {verifyMrsRepeat} from './mrs-complex-fields.mjs';
+import {verifyFairyRepeat} from './fairy-fields.mjs';
 
 const labels = /^(학력|경력|자격증|어학|활동|수상|교육|프로젝트) 추가$/;
 const require = (ok, code) => {
@@ -50,7 +51,8 @@ export async function expandInputRow({
       target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
     require((await target.handle.evaluate((e) => e.isConnected)) &&
       (await target.handle.isVisible()), "PC_INPUT_ELEMENT_CHANGED");
-    if(target.mrsRepeat) await verifyMrsRepeat(target);
+    if(target.fairyRepeat)await verifyFairyRepeat(target);
+    else if(target.mrsRepeat) await verifyMrsRepeat(target);
     else require(JSON.stringify(
       await target.handle.evaluate(describeNextControl),
     ) === JSON.stringify(target.meta), "PC_INPUT_CONTROL_CHANGED");
@@ -62,7 +64,8 @@ export async function expandInputRow({
       await latest.close();
     }
     signal?.throwIfAborted();
-    if(target.mrsRepeat) await verifyMrsRepeat(target);
+    if(target.fairyRepeat)await verifyFairyRepeat(target);
+    else if(target.mrsRepeat) await verifyMrsRepeat(target);
     else require((await target.handle.evaluate((e) => e.isConnected)) &&
       JSON.stringify(await target.handle.evaluate(describeNextControl)) ===
         JSON.stringify(target.meta), "PC_INPUT_CONTROL_CHANGED");

@@ -25,6 +25,7 @@ import {mrsTarget,prepareMrsSurface,readMrsStep,attachMrsTransfer,mrsFileBinding
 import {prepareMrsDraft} from "./mrs-draft-state.mjs";
 import {inputAuthenticationRequired} from './input-authentication.mjs';
 import {refreshMrsWriteSession} from './mrs-write-session.mjs';
+import {prepareFairyDraft} from './fairy-draft-state.mjs';
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -169,6 +170,9 @@ async function openSurface(
       close,
       ...authentication,
       audit:()=>({...readAudit}),
+      ...(target.origin==='https://kimm.fairy.im'&&!manualLogin&&!readOnly&&/^\/application\/application-forms\/[1-9][0-9]*$/.test(target.pathname)?{
+        prepareDraft:(snapshot:any,receipts:any[],preservePreparation?:any)=>prepareFairyDraft(page,snapshot,receipts,preservePreparation),
+      }:{}),
       ...(mrs && !readOnly ? {
         async prepareUpload({file,bytes,check,field,record,recoveredProof}:any){
           const config=await readMrsStep(page,mrsTarget(page.url()),"config");

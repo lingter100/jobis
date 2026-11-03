@@ -5,6 +5,8 @@ import { createAutoeverDraftAdapter } from "./autoever-draft-state.mjs";
 import { verifyAppliedFields } from "./approved-input-page.mjs";
 import { deliverLiveReceipt } from "./live-draft-recovery.mjs";
 import {createMrsDraftAdapter,MRS_ADAPTER} from './mrs-draft-state.mjs';
+import {createFairyDraftAdapter} from './fairy-draft-state.mjs';
+import {FAIRY_ADAPTER} from './fairy-form.mjs';
 
 const require = (ok, code = "PC_DRAFT_APPROVAL_CHANGED") => {
   if (!ok) throw new Error(code);
@@ -25,7 +27,7 @@ export async function runLiveDraftJob({
   notify = (_state, _message) => {},
   pollMs = 2000,
   save = runDraftSave,
-  makeAdapter = options => options.plan.adapterId===MRS_ADAPTER ? createMrsDraftAdapter(options) : createAutoeverDraftAdapter(options),
+  makeAdapter = options => options.plan.adapterId===FAIRY_ADAPTER?createFairyDraftAdapter(options):options.plan.adapterId===MRS_ADAPTER ? createMrsDraftAdapter(options) : createAutoeverDraftAdapter(options),
   verify = verifyAppliedFields,
 }) {
   const check = async () => {
@@ -48,7 +50,7 @@ export async function runLiveDraftJob({
       ownerId:device.ownerId,deviceId:device.deviceId,inputJobId:job.id,at:Date.now(),checkpoint,
     }));
     await check();
-    require(["autoever-application.v1",MRS_ADAPTER].includes(plan.adapterId));
+    require(["autoever-application.v1",MRS_ADAPTER,FAIRY_ADAPTER].includes(plan.adapterId));
     await persist({
       id,
       ownerId: device.ownerId,

@@ -19,7 +19,7 @@ export function publicAutomationState(agent, failure = null) {
   ));
 }
 
-export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFailure, requireLogin}) {
+export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFailure, requireLogin,readInputJob}) {
   const handlers = {
     status: () => publicAutomationState(getAgent(), getFailure()),
     connect: async () => {await requireLogin(); await getAgent().connect(); return publicAutomationState(getAgent());},
@@ -32,5 +32,11 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
       return run();
     });
   }
-  return () => Object.keys(handlers).forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  ipcMain.handle('jobis:automation:resume-draft',async(event,...args)=>{
+    assertAutomationCaller(event,window,origin,[]);
+    if(args.length!==1||typeof args[0]!=='string'||!/^[a-f0-9-]{36}$/.test(args[0])||!getAgent()||getFailure()||!readInputJob)throw Error('PC_IPC_REJECTED');
+    await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0])throw Error('PC_IPC_REJECTED');
+    await getAgent().resumeDraftPreparation(job);return publicAutomationState(getAgent());
+  });
+  return () => [...Object.keys(handlers),'resume-draft'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }
