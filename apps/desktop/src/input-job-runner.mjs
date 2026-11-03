@@ -4,6 +4,7 @@ import { AgentError } from "./agent-client.mjs";
 import { advanceInputPage } from "./input-next-step.mjs";
 import { expandInputRow } from "./input-repeat-row.mjs";
 import {recoveredMrsPhoto} from './mrs-upload-recovery.mjs';
+import {preserveInputInterruption} from './input-interruption.mjs';
 import {
   captureInputPage,
   applyApprovedField,
@@ -53,6 +54,7 @@ export async function runInputJob({
   const snapshots = new Set(),
     completed = [];
   let currentStep = [];
+  let activeRound;
   const transferredUploads = [];
   let session,
     snapshot,
@@ -175,6 +177,7 @@ export async function runInputJob({
       phase = "applying";
       notify(phase, "승인한 원문과 파일을 현재 입력칸에 넣고 확인하고 있어요.");
       receipts = [];
+      activeRound = {snapshot,receipts};
       const bindings = started.approval.approval.bindings;
       const addOnly=bindings?.length===0&&snapshot.input.controls.some(c=>c.ref===started.approval.approval.navigationRef&&c.action==='ADD_ROW');
       let nextSnapshot, transitionKind = "CONDITIONAL";
@@ -234,6 +237,9 @@ export async function runInputJob({
               },
             }),
           );
+          // 마지막 칸 직후의 재관찰·검증이 실패해도 방금 받은 영수증을 잃지 않는다.
+          await store.write(journalKey,{ownerId:device.ownerId,jobId:job.id,phase,
+            fieldRef:binding.fieldRef,receipts,transferredUploads,at:Date.now()});
         } catch (error) {
           if (!error.reobserve) throw error;
           nextSnapshot = await captureInputPage(session.page, snapshot.context);
@@ -251,8 +257,8 @@ export async function runInputJob({
         }
         await refreshed.close();
       }
-      completed.push({ snapshot, receipts });
-      currentStep.push({ snapshot, receipts });
+      completed.push(activeRound);
+      currentStep.push(activeRound);
       for (const previous of currentStep)
         await verifyAppliedFields(
           session.page,
@@ -374,6 +380,11 @@ export async function runInputJob({
       ...(draft ? {draft} : {}),
     };
   } catch (error) {
+    if(journalCreated&&!receiptSent){
+      const rounds=activeRound&&!completed.includes(activeRound)?[...completed,activeRound]:completed;
+      // 브라우저 재조작 없이 마지막 확인 증거를 보존한다. 별도 저장 준비 기록으로 승격하지 않는다.
+      await preserveInputInterruption({store,device,job,phase,rounds,transferredUploads}).catch(()=>{});
+    }
     // 원문·경로·토큰이 섞일 수 있는 예외 메시지를 남기지 않고 복구 판단에 필요한 코드만 보존한다.
     if (journalCreated) {
       const reason = /^[A-Z][A-Z_]{1,79}$/.test(error.code || error.message || "")

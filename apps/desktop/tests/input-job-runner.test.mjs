@@ -320,9 +320,44 @@ test("뒤의 입력 이벤트가 앞서 넣은 답변을 바꾸면 성공 영수
     );
     assert.equal(f.read().finishCalls, 0);
     assert.equal(f.read().state, "needs_review");
+    const saved=f.memory.get('input-interrupted-'+f.job.id);
+    assert.equal(saved.rounds[0].fields.length,2);
+    assert.equal(saved.rounds[0].fields[0].lastVerifiedState.value,f.values.answer.text);
+    assert.equal(saved.currentValuesVerified,false);
+    assert.equal(saved.persisted,false);
+    assert.equal(saved.automaticReplayAllowed,false);
+    assert.equal(f.memory.get('input-job-'+f.job.id).receipts.length,2);
   } finally {
     await f.close();
   }
+});
+
+test('중간 파일 실패는 앞선 입력 증거만 보존하고 재시작해도 재입력·기록 덮어쓰기를 하지 않는다',async()=>{
+  const f=await fixture();try{
+    f.params.materials.file=async()=>{throw Error('PC_NETWORK_UNAVAILABLE');};
+    await assert.rejects(runInputJob(f.params),/PC_NETWORK_UNAVAILABLE/);
+    const key='input-interrupted-'+f.job.id,first=structuredClone(f.memory.get(key));
+    assert.equal(first.rounds.length,1);assert.equal(first.rounds[0].fields.length,1);
+    assert.equal(first.rounds[0].fields[0].receipt.materialRef,f.values.answer.materialRef);
+    assert.equal(first.rounds[0].fields[0].lastVerifiedState.value,f.values.answer.text);
+    assert.equal(first.deviceId,f.job.deviceId);assert.equal(first.ownerId,'1');
+    assert.equal(first.submissionAuthorized,false);assert.equal(f.read().entered,1);
+    assert.equal(f.memory.has('input-unsaved-'+f.job.id),false);
+    await assert.rejects(runInputJob(f.params),/PC_INPUT_RESTART_REQUIRES_REVIEW/);
+    assert.deepEqual(f.memory.get(key),first);assert.equal(f.read().entered,1);
+  }finally{await f.close();}
+});
+
+test('조건부 재관찰 전달이 실패해도 이전 라운드 영수증을 보존한다',async()=>{
+  const f=await fixture({html:'<meta charset="utf-8"><label>질문<textarea oninput="document.querySelector(\'#extra\').hidden=false"></textarea></label><label hidden id="extra">추가 문항<textarea></textarea></label>'});
+  try{
+    const observe=f.params.materials.observe;let count=0;
+    f.params.materials.observe=async(...args)=>{if(++count>1)throw Error('PC_NETWORK_UNAVAILABLE');return observe(...args);};
+    await assert.rejects(runInputJob(f.params),/PC_NETWORK_UNAVAILABLE/);
+    const saved=f.memory.get('input-interrupted-'+f.job.id);
+    assert.equal(saved.rounds.length,1);assert.equal(saved.rounds[0].fields.length,1);
+    assert.equal(f.read().entered,1);assert.equal(saved.automaticReplayAllowed,false);
+  }finally{await f.close();}
 });
 test("파일 이름·크기가 같아도 뒤의 동작이 바이트를 바꾸면 결과를 거절한다", async () => {
   const f=await fixture({html:`<meta charset="utf-8"><label>증명사진<input type="file" accept="image/png"></label><label>질문<textarea oninput="const input=document.querySelector('input');const data=new DataTransfer();data.items.add(new File([new Uint8Array(${png.length}).fill(7)],'photo.png',{type:'image/png'}));input.files=data.files;"></textarea></label>`});
