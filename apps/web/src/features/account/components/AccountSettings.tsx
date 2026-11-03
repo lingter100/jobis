@@ -15,7 +15,7 @@ import {
 import { useAuth } from "@/features/auth/components/AuthProvider";
 
 const CARD =
-  "w-full max-w-[600px] rounded-lg border border-[#ddd] bg-white px-5 py-8 shadow-sm md:px-8 md:py-10";
+  "w-full max-w-[600px] rounded-2xl border border-[#e1e7ed] bg-white px-5 py-6 shadow-sm md:px-8 md:py-8";
 
 const LOGIN_METHOD_LABELS: Record<AccountLoginMethod, string> = {
   LOCAL: "이메일·비밀번호",
@@ -309,7 +309,10 @@ export function AccountSettings() {
   return (
     <div className="flex flex-1 flex-col items-center gap-6 bg-[#fafafa] px-4 pt-6 pb-20">
       <section aria-labelledby="account-info-heading" className={CARD}>
-        <h1 id="account-info-heading" className="mb-8 text-xl font-bold text-[#222]">
+        <h1
+          id="account-info-heading"
+          className="mb-6 text-2xl font-bold tracking-tight text-[#243746]"
+        >
           내 계정
         </h1>
 
@@ -387,7 +390,7 @@ export function AccountSettings() {
               minLength={2}
               maxLength={30}
               autoComplete="nickname"
-              className="h-11 min-w-0 flex-1 rounded-md border border-[#ccc] px-3 text-[#222] outline-none focus:border-primary"
+              className="h-11 min-w-0 flex-1 rounded-lg border border-[#d8e2eb] px-3 text-base text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
             />
             <button
               type="submit"

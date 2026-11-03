@@ -21,6 +21,8 @@ export function NoticeDetailView() {
   const noticeId = parseId(useSearchParams().get("id"));
   const [detail, setDetail] = useState<{ id: number; state: DetailState } | null>(null);
 
+  const [retry, setRetry] = useState(0);
+
   useEffect(() => {
     if (noticeId === null) return;
     let active = true;
@@ -39,7 +41,7 @@ export function NoticeDetailView() {
     return () => {
       active = false;
     };
-  }, [noticeId]);
+  }, [noticeId, retry]);
 
   const state: DetailState | null =
     noticeId === null ? { status: "notFound" } : detail?.id === noticeId ? detail.state : null;
@@ -51,26 +53,45 @@ export function NoticeDetailView() {
         공지사항 목록
       </Link>
 
-      {state === null && <p className="py-16 text-center text-sm text-[#777]">불러오는 중...</p>}
+      {state === null && (
+        <p role="status" className="py-16 text-center text-sm text-[#667085]">
+          공지를 불러오는 중입니다…
+        </p>
+      )}
       {state?.status === "notFound" && (
         <p className="py-16 text-center text-sm text-[#777]">
           찾을 수 없는 공지예요. 내려갔거나 주소가 잘못되었을 수 있어요.
         </p>
       )}
       {state?.status === "error" && (
-        <p className="py-16 text-center text-sm text-red-700" role="alert">
-          공지를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
-        </p>
+        <div
+          className="rounded-xl border border-[#e1e7ed] bg-[#f8fafc] px-4 py-8 text-center text-sm text-[#526273]"
+          role="alert"
+        >
+          <p>공지를 불러오지 못했어요.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setDetail(null);
+              setRetry((value) => value + 1);
+            }}
+            className="mt-3 min-h-11 rounded-lg border border-primary/30 bg-white px-4 font-semibold text-primary"
+          >
+            다시 불러오기
+          </button>
+        </div>
       )}
       {state?.status === "ready" && (
         <article className="mt-6">
-          <header className="border-b border-[#333] pb-5">
-            <h1 className="text-2xl font-bold text-navy">{state.notice.title}</h1>
+          <header className="border-b border-[#e1e7ed] pb-5">
+            <h1 className="text-2xl leading-snug font-bold break-keep text-navy">
+              {state.notice.title}
+            </h1>
             <time dateTime={state.notice.publishedAt} className="mt-2 block text-sm text-[#888]">
               {formatDateTime(state.notice.publishedAt)}
             </time>
           </header>
-          <div className="py-8 text-base leading-7 whitespace-pre-wrap text-[#333]">
+          <div className="py-6 text-base leading-8 break-words whitespace-pre-wrap text-[#333]">
             {state.notice.body}
           </div>
         </article>
