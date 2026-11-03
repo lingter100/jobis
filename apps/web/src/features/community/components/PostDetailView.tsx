@@ -8,7 +8,7 @@ import { ChevronLeft, Eye, MessageSquareMore } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { CommunityApiError, communityApi } from "@/features/community/api";
-import { AuthorLink } from "@/features/community/components/AuthorLink";
+import { AuthorMenu } from "@/features/community/components/AuthorMenu";
 import { CommentSection } from "@/features/community/components/CommentSection";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
@@ -108,18 +108,18 @@ export function PostDetailView() {
       <header className="mt-4 mb-4">
         <div className="mb-2 flex items-center gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-            <AuthorLink author={post.author} signedIn />
+            {/* 작성자를 차단하면 이 글은 더 볼 수 없으므로 목록으로 돌아간다. */}
+            <AuthorMenu
+              author={post.author}
+              signedIn
+              onBlocked={() => router.replace(ROUTES.community)}
+            />
             <span className="shrink-0 text-[13px] text-[#777]">
               ·{" "}
               <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>
             </span>
           </div>
-          {/* 작성자를 차단하면 이 글은 더 볼 수 없으므로 목록으로 돌아간다. */}
-          <ContentMenu
-            target={{ type: "POST", id: post.id }}
-            author={post.author}
-            onBlocked={() => router.replace(ROUTES.community)}
-          />
+          <ContentMenu target={{ type: "POST", id: post.id }} author={post.author} />
         </div>
         <h1 className="text-xl font-bold break-keep text-[#222] md:text-2xl">
           {post.type === "POLL" && (

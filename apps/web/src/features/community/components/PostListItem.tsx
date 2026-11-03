@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Eye, MessageSquareMore } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
-import { AuthorLink } from "@/features/community/components/AuthorLink";
+import { AuthorMenu } from "@/features/community/components/AuthorMenu";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
 import { formatRelativeTime } from "@/features/community/format-time";
@@ -32,16 +32,12 @@ export function PostListItem({
     <article className={isFirst ? "pt-2 pb-[22px]" : "pt-8 pb-[22px]"}>
       <header className="mb-3 flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-          <AuthorLink author={post.author} signedIn={signedIn} />
+          <AuthorMenu author={post.author} signedIn={signedIn} onBlocked={onBlocked} />
           <span className="shrink-0 text-[13px] text-[#777]">
             · <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, now)}</time>
           </span>
         </div>
-        <ContentMenu
-          target={{ type: "POST", id: post.id }}
-          author={post.author}
-          onBlocked={onBlocked}
-        />
+        <ContentMenu target={{ type: "POST", id: post.id }} author={post.author} />
       </header>
 
       <Link href={href} className="block">
