@@ -1,0 +1,122 @@
+{
+  "experiment": "EXP-0083",
+  "code_commit": "b306ecb0b463f732fdc1a1a65c9d9427913bc16c",
+  "baseline": {
+    "ok": 1,
+    "failed": 4,
+    "records": 15,
+    "generation_seconds": 152.55
+  },
+  "stages": {
+    "r1": {
+      "records": 15,
+      "ok": 2,
+      "seconds": 110.78,
+      "input_tokens": 47501,
+      "output_tokens": 17966
+    },
+    "r2": {
+      "records": 15,
+      "ok": 0,
+      "seconds": 86.93,
+      "input_tokens": 39145,
+      "output_tokens": 14215
+    },
+    "r3": {
+      "records": 15,
+      "ok": 0,
+      "seconds": 60.31,
+      "input_tokens": 38858,
+      "output_tokens": 9658
+    },
+    "r4": {
+      "records": 12,
+      "ok": 4,
+      "seconds": 125.01,
+      "input_tokens": 54991,
+      "output_tokens": 20092
+    },
+    "r5": {
+      "records": 12,
+      "ok": 5,
+      "seconds": 124.59,
+      "input_tokens": 54915,
+      "output_tokens": 20078
+    }
+  },
+  "final_replay": {
+    "records": 12,
+    "aligned_records_replayed": 8,
+    "evidence_links_repaired": 26,
+    "remaining_model_values_unchanged": true,
+    "exact_canonical_duplicates_removed": 2,
+    "hash_chains_valid": true,
+    "final_ok": 5,
+    "final_failed": 0
+  },
+  "sql": {
+    "import": {
+      "ok": 5,
+      "failed": 0,
+      "not_in_db": 0,
+      "remapped": 0
+    },
+    "upserted": 17,
+    "original_roundtrip_equal": true,
+    "analysis_roundtrip_equal": true,
+    "text_forms_ready": 5,
+    "fields_per_text_form": 16,
+    "image_only_records": 1,
+    "image_model_calls": 0
+  },
+  "cleanup": {
+    "isolated_schema_removed": true,
+    "isolated_user_removed": true,
+    "shared_analysis_unchanged": true,
+    "owned_tunnel_closed": true
+  },
+  "gpu_cleanup": {
+    "completed_runs": 5,
+    "exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "active_owned_processes": [],
+    "model_files_unchanged": true,
+    "common_script_unchanged": true
+  },
+  "manifest_sha256": "1b3bb2a061d2c8f02b6524eaff5301d222bf9e21acd24e9c7e55c46af410a862",
+  "model_config_sha256": "941c48515f02cd7415e2d8c3f2b0ce3d81d5e6bd41268235750fb2d095fe9e26",
+  "source_hashes": {
+    "extract_v4.py": "3cc12d13a63865e2fb12d9023d83b9cce77456fe2d315b001cb562e359960682",
+    "run_teacher.py": "16cf362f7a5dbccbd79893babd81709f2a048b2c3e7933f5711bf5e26bda637b",
+    "evidence_alignment.py": "f505a7e4b343d39d84f130c63a81799b45dc410a7921be75e849ee58981effdc",
+    "collector/condition_audit.py": "ad0083477a7fbb0defaf358a6296643e1a3bdf073c6e3065092508f05aa97f92"
+  },
+  "upload_sha256": "fc556b422f02b1f9bd5d9a330a7ad453a63fcb3b37fd2a720d08f572379577a3",
+  "download_sha256": "c7e96b3dbc3c23699fde1286f2b1e6cd08808301c02f200a18bb666f60d67689",
+  "local_tests": {
+    "passed": 1190,
+    "skipped": 10,
+    "warnings": 1,
+    "excluded": "tests/test_question_browser_bridge.py",
+    "exclusion_reason": "unchanged Windows connection reset reproduced before this change"
+  },
+  "scope": {
+    "jira_writes": false,
+    "merged": false,
+    "deployed": false,
+    "shared_analysis_modified": false
+  },
+  "agent_review_not_human_gold": true,
+  "remaining_findings": [
+    "B allowance also in preferred",
+    "D/F work days also in benefits",
+    "E career normalization differs from explicit wording",
+    "A detailed addresses summarized",
+    "F required technical-stack details omitted"
+  ]
+}

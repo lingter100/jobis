@@ -3,6 +3,7 @@
 import copy
 import importlib
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -76,6 +77,30 @@ def test_producer_preserves_v3_and_all_six_values(extractor, tmp_path):
     assert "미제공" in messages[0]["content"]
 
 
+def test_multiple_long_addresses_fit_location_without_expanding_other_fields(extractor, tmp_path):
+    raw, item = raw_input()
+    addresses = [f"{n}사업장: 서울특별시 예시구 테스트로 {n}길 123 " + "가나다" * 30 for n in range(4)]
+    location = "; ".join(addresses)
+    assert 300 < len(location) < 1200
+    refs = []
+    for index, address in enumerate(addresses):
+        ref = f"address_{index}"
+        raw["evidence"].append({"id": ref, "source": "text", "quote": address})
+        refs.append(ref)
+    raw["jobs"][0]["location"] = fact(location, "known", refs)
+    item["text"] += "\n근무지\n" + "\n".join(addresses)
+    props = extractor.MODEL_SCHEMA["properties"]["jobs"]["items"]["properties"]
+    location_pattern = props["location"]["anyOf"][0]["properties"]["value"]["pattern"]
+    normal_pattern = props["name"]["anyOf"][0]["properties"]["value"]["pattern"]
+    assert re.fullmatch(location_pattern, location)
+    assert not re.fullmatch(normal_pattern, location)
+    assert not re.fullmatch(location_pattern, "주소\n주소")
+    label, _ = extractor.postprocess(json.dumps(raw, ensure_ascii=False), item)
+    assert label["jobs"][0]["location"]["value"] == location
+    message = extractor.build_messages(item, tmp_path)
+    assert all(address in message[1]["content"][0]["text"] for address in addresses)
+
+
 @pytest.mark.parametrize("mutation", ["missing_field", "extra_field", "duplicate_ref", "empty_value", "duplicate_key"])
 def test_producer_rejects_broken_raw_contract(extractor, mutation):
     raw, item = raw_input()
@@ -106,7 +131,8 @@ def test_new_values_must_survive_quote_repair_and_missing_evidence(extractor):
     assert stats["downgraded"] == 2
 
 
-def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, extractor):
+@pytest.mark.parametrize("postprocess_version", ["v4.4", "v4.5"])
+def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, extractor, postprocess_version):
     raw, item = raw_input()
     label, _ = extractor.postprocess(json.dumps(raw), item)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
@@ -115,12 +141,13 @@ def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, 
     con.commit()
     labels, manifest = tmp_path / "labels.jsonl", tmp_path / "manifest.jsonl"
     labels.write_text(json.dumps({"id": 1, "status": "ok", "model": "synthetic-only", "label": label,
-                                 "prompt_version": extractor.PROMPT_VERSION}), encoding="utf-8")
-    manifest.write_text(json.dumps({"id": 1, "source": "test", "mode": "text",
+                                 "prompt_version": extractor.PROMPT_VERSION,
+                                 "postprocess_version": postprocess_version}), encoding="utf-8")
+    manifest.write_text(json.dumps({"id": 1, "source": "test", "mode": "text", "text": item["text"],
                                    "meta": {"url": "https://example.com/job/1"}}), encoding="utf-8")
     assert analysis.import_file(con, labels, manifest, "synthetic-v4")["ok"] == 1
     got = analysis.read(con, [1])[1]
-    assert got["label"] == label and got["postprocessVersion"] == "v4.0"
+    assert got["label"] == label and got["postprocessVersion"] == postprocess_version
     cursor = con.execute("SELECT * FROM posting_analysis")
     row = dict(zip((column[0] for column in cursor.description), cursor.fetchone(), strict=True))
     con.close()
@@ -130,6 +157,7 @@ def test_sql_roundtrip_central_read_and_table_projection(tmp_path, monkeypatch, 
     monkeypatch.setattr(central_analysis, "_fetch", lambda keys: ([row], stamp))
     job, _ = extended()
     stored = central_analysis.read([job])[1]
+    assert stored["postprocessVersion"] == postprocess_version
     result = project(job, stored)
     for source, key in KEYS.items():
         assert field(result, key)["values"][0]["text"] == VALUES[source]
@@ -210,3 +238,27 @@ def test_unbound_review_rejects_schema_artifact_mismatch(tmp_path, case):
     result = inspect(root)["rows"][0]
     assert result["outcome"] == "failed"
     assert any(issue["path"] == "schema_version.artifact_mismatch" for issue in result["issues"])
+
+
+def test_intake_rejects_semantic_error_despite_matching_raw_and_receipt(case, extractor):
+    record, request, _ = case
+    raw = json.loads(record["raw"])
+    doc = request["snapshot"]["documents"][0]
+    doc["text"] += "\n퇴직금"
+    for label in (raw, record["label"]):
+        label["schema_version"] = "posting-extract.v4"
+        for role in label["jobs"]:
+            role.update({key: fact(state="not_stated") for key in WORK_SCALARS})
+            role.update({key: [fact(state="not_stated")] for key in WORK_LISTS})
+            role["insurance"] = [fact("퇴직금", state="known", refs=["retire"])]
+    raw["evidence"].append({"id": "retire", "source": "text", "quote": "퇴직금"})
+    record["label"]["evidence"].append({"id": "retire", "kind": "text", "quote": "퇴직금",
+                                        "document_id": doc["document_id"], "start": len(doc["text"]) - 3,
+                                        "end": len(doc["text"]), "verified": True})
+    record.update(raw=json.dumps(raw), prompt_version=extractor.PROMPT_VERSION)
+    request["expected_artifact"].update(schema_version="posting-extract.v4", prompt_version=extractor.PROMPT_VERSION)
+    refresh(case)
+    result = adapt_v3(*case, now=NOW)
+    assert not result["candidate_valid"]
+    assert any(i["code"] == "SEMANTIC_VALIDATION_FAILED" and "classification.retirement" in i["path"]
+               for i in result["issues"])
