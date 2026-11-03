@@ -28,3 +28,5 @@ jobis:
     allowed-origins: http://localhost:3000
     login-max-failures: 5
     login-lock-duration: PT15M
+    email-verification:
+      signup-required: false

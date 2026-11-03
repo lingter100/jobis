@@ -15,4 +15,5 @@ public record SignupRequest(
         @Size(min = 2, max = 30, message = "닉네임은 2자 이상 30자 이하여야 합니다.")
         String nickname,
     @AssertTrue(message = "이용약관 동의가 필요합니다.") boolean termsAgreed,
-    @AssertTrue(message = "개인정보 수집·이용 동의가 필요합니다.") boolean privacyAgreed) {}
+    @AssertTrue(message = "개인정보 수집·이용 동의가 필요합니다.") boolean privacyAgreed,
+    @Size(max = 512, message = "이메일 인증 토큰이 너무 깁니다.") String emailVerificationToken) {}

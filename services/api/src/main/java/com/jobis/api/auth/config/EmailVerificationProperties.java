@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("jobis.auth.email-verification")
 public record EmailVerificationProperties(
     boolean enabled,
+    boolean signupRequired,
     String webBaseUrl,
     String from,
     String smtpHost,
@@ -16,7 +17,8 @@ public record EmailVerificationProperties(
     boolean smtpStartTls,
     Duration tokenDuration,
     Duration resendCooldown,
-    int hourlyLimit) {
+    int hourlyLimit,
+    int signupIpHourlyLimit) {
 
   public EmailVerificationProperties {
     if (webBaseUrl == null || webBaseUrl.isBlank()) webBaseUrl = "http://localhost:3000";
@@ -28,5 +30,6 @@ public record EmailVerificationProperties(
       resendCooldown = Duration.ofMinutes(1);
     }
     if (hourlyLimit < 1) hourlyLimit = 5;
+    if (signupIpHourlyLimit < 1) signupIpHourlyLimit = 20;
   }
 }

@@ -26,7 +26,7 @@ npm run format       # Prettier (format:check 로 검사만)
 
 ## 회원가입·로그인
 
-`/auth`는 `services/api`의 자체 이메일·비밀번호 인증과 Google 로그인을 사용합니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소와 Google 웹 OAuth client ID를 설정합니다.
+`/auth`는 `services/api`의 자체 이메일·비밀번호 인증과 Google 로그인을 사용합니다. 자체 회원가입은 먼저 이메일 인증 메일을 요청하고 링크로 돌아온 인증 토큰과 같은 이메일을 제출해야 완료됩니다. API를 먼저 실행하고 `apps/web/.env.local`에 공개 API 주소와 Google 웹 OAuth client ID를 설정합니다.
 
 ```dotenv
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
