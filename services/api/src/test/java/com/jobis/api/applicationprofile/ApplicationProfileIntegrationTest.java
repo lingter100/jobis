@@ -79,6 +79,12 @@ class ApplicationProfileIntegrationTest {
     }
     assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
   }
+  @Test void graduateAdvisorAndLaboratoryKeepTheirOwnExactValues() throws Exception {
+    var rows=List.of(row("EDUCATION",Map.of("degree","석사","major","연구 전공","advisor","  연구용 지도교수  ","laboratory","연구용 분석실")),row("EDUCATION",Map.of("degree","학사","major","기존 전공")));
+    save(input(rows),1).andExpect(status().isOk());
+    assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
+    var unchanged=input(rows);unchanged.put("revision",1);save(unchanged,1).andExpect(jsonPath("$.revision").value(1));
+  }
   @Test void noChangePreservesVersionAndStaleSaveCannotResurrectRemovedRows() throws Exception {
     var m=input(List.of(row("PERSONAL",Map.of("fullName","합성"))));save(m,1);m.put("revision",1);
     save(m,1).andExpect(jsonPath("$.revision").value(1));
