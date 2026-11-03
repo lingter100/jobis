@@ -29,7 +29,8 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 - `/api/v1/experiences`: 계정별 경험 등록·조회·수정·소프트 삭제, 원문·기술 트랜잭션 저장, revision 충돌 검사. 상세 요청·응답은 [경험 API 계약](../../docs/contracts/api.md#경험-api) 참조.
 - Flyway `V2__create_experience_tables.sql`: `attachment_file`, `experience`, `experience_skill`. 기존 V1 이후 추가되며 설계 DDL 전체 적용을 뜻하지 않는다.
 
-- `POST /api/v1/auth/signup`: 가입 후 세션 발급
+- `POST /api/v1/auth/signup/email-verification/request`, `/confirm`: 회원 생성 전 SMTP 일회 링크 발송·확인
+- `POST /api/v1/auth/signup`: 인증 링크 토큰과 가입 이메일이 일치할 때 회원 생성·세션 발급
 - `POST /api/v1/auth/login`: 비밀번호 확인 후 세션 발급
 - `POST /api/v1/auth/google`: Google ID 토큰 검증 후 가입 또는 세션 발급
 - `POST /api/v1/auth/google/link`: 로그인 회원에게 Google `sub` 명시적 연결
@@ -44,6 +45,7 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 - Flyway `V1__create_auth_tables.sql`: `app_member`, `member_credential`, `member_session`
 - Flyway `V3__create_oauth_identity.sql`: `member_oauth_identity`
 - Flyway `V14__create_account_security.sql`: 이메일 인증 시각·일회 인증 토큰·탈퇴 파일 삭제 재시도 대기열
+- Flyway `V20__create_signup_email_verification.sql`: 회원가입 전 이메일 소유 확인 일회 토큰
 
 상세 계약은 [인증 API 계약](../../docs/contracts/api.md), 설계와 보완 항목은 [인증 구현 문서](../../docs/authentication.md)를 따른다.
 
@@ -56,7 +58,7 @@ cd services/api
 mvn spring-boot:run
 ```
 
-API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. Google 로그인을 사용하려면 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`에 설정하고 같은 값을 웹 빌드에 전달한다. 자체 이메일 인증은 `EMAIL_VERIFICATION_ENABLED=true`, 비밀번호 재설정은 `PASSWORD_RESET_ENABLED=true`와 각 발신 주소를 설정한다. SMTP host/port/계정/TLS 비밀값은 서버 환경에만 두고 웹 빌드나 Git에 넣지 않는다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
+API 기본 주소는 `http://localhost:8080`, 웹 허용 origin은 `http://localhost:3000`이다. Google 로그인을 사용하려면 Google Cloud Console의 웹 OAuth client ID를 `GOOGLE_OAUTH_CLIENT_ID`에 설정하고 같은 값을 웹 빌드에 전달한다. 자체 회원가입은 `SIGNUP_EMAIL_VERIFICATION_REQUIRED=true`가 기본이며 `EMAIL_VERIFICATION_ENABLED=true`, 발신 주소와 SMTP 설정이 없으면 인증 메일을 보낼 수 없어 가입도 완료할 수 없다. 비밀번호 재설정은 `PASSWORD_RESET_ENABLED=true`와 발신 주소를 설정한다. SMTP host/port/계정/TLS 비밀값은 서버 환경에만 두고 웹 빌드나 Git에 넣지 않는다. 운영에서는 `AUTH_COOKIE_SECURE=true`, HTTPS, 정확한 `AUTH_ALLOWED_ORIGINS`를 사용한다.
 
 MySQL 연결은 기본적으로 `MYSQL_SSL_MODE=VERIFY_IDENTITY`로 서버 인증서와 호스트명을 검증한다. 인증서가 없는 로컬 개발 MySQL에만 `.env.example`의 `MYSQL_SSL_MODE=DISABLED`를 적용한다. 개발·운영을 같은 호스트에서 제공할 때 `AUTH_SESSION_COOKIE_NAME`과 `AUTH_CSRF_COOKIE_NAME`을 환경마다 다르게 설정한다. 쿠키 이름을 나눠도 포트 사이의 보안 격리는 제공되지 않는다.
 
@@ -76,6 +78,6 @@ cd services/api
 mvn test
 ```
 
-통합 테스트는 자체 가입·BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부, Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인, 이메일 일회 인증·비밀번호 변경 후 전 세션 폐기·자체/Google 전용 계정 탈퇴를 H2 격리 DB에서 검증한다. 실제 SMTP 수신, Google 공개 키 ID 토큰과 제공 MySQL Flyway V14 적용은 별도 수행한다.
+통합 테스트는 자체 가입 전 이메일 인증 필수·이메일 일치·만료·재사용·요청 제한, BCrypt 해시·세션 인증·중복 이메일·로그인 성공/실패·로그아웃·CSRF 거부, Google 신규 가입·동의·이메일 자동 병합 금지·명시적 연결·재로그인, 기존 계정 이메일 일회 인증·비밀번호 변경 후 전 세션 폐기·자체/Google 전용 계정 탈퇴를 H2 격리 DB에서 검증한다. 실제 SMTP 수신, Google 공개 키 ID 토큰과 제공 MySQL Flyway V14·V20 적용은 별도 수행한다.
 
 기준은 [시스템 설계서](../../docs/system-design.md), [DB 설계](../../docs/database/README.md), [ADR-0007](../../docs/adr/0007-central-storage-and-pc-execution.md), [ADR-0014](../../docs/adr/0014-local-email-password-authentication.md), [ADR-0047](../../docs/adr/0047-google-oidc-login.md), [ADR-0071](../../docs/adr/0071-account-security-and-withdrawal.md)이다.
