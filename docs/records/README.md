@@ -74,6 +74,7 @@
 | [TS-0062](troubleshooting/0062-fairy-draft-recovery.md) | Fairy 저장 메타데이터 차이와 미전송 요청 복구 | desktop | 완료 (확인한 차이·미전송 복구) |
 | [TS-0063](troubleshooting/0063-conditional-selection-proof.md) | 조건부 재관찰에서 검색 선택 증거 덮어쓰기 | desktop | 완료 |
 | [TS-0064](troubleshooting/0064-partial-input-interruption.md) | 부분 입력 중단의 증거 보존과 검색 진단 | desktop | 미해결 |
+| [TS-0065](troubleshooting/0065-isolated-protected-key-recovery.md) | 시험 앱 보호 키 불일치와 원본 보존 복구 | desktop | 우회 완료 (원인 미확정) |
 
 ## 실험
 
