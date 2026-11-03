@@ -50,7 +50,7 @@ public final class InputApprovalInput {
       @NotNull UUID observationId, @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,
       @NotNull @Valid MaterialPreviewService.Input selection,
-      @NotNull @Size(min=1,max=80) List<@NotNull @Valid Binding> bindings,
+      @NotNull @Size(max=80) List<@NotNull @Valid Binding> bindings,
       @Pattern(regexp="[a-zA-Z0-9_-]{1,80}") String navigationRef) {}
   public record Resolve(
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,

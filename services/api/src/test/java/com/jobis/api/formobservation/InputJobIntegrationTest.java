@@ -226,6 +226,19 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
       var input=observationInput();input.put("controls",List.of(control));agent(device,"observations",input).andExpect(status().isBadRequest());
     }
   }
+  @Test void addOnlyApprovalRechecksAuthorityWithoutRewritingExistingFields() throws Exception {
+    var job=claimed();var input=observationInput();input.put("controls",List.of(Map.of("ref","addSchool","action","ADD_ROW","label","학력 추가"),Map.of("ref","next0","action","NEXT","label","다음")));
+    var obs=body(agent(device,"observations",input).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
+    var grant=grantInput(obs);grant.put("bindings",List.of());grant.put("navigationRef","next0");approve(grant,1).andExpect(status().isUnprocessableContent());
+    grant.put("navigationRef","addSchool");approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());
+    var resolve=Map.of("observationHash",obs.get("observationHash"),"pageRevision",input.get("pageRevision"),"siteSessionId",input.get("siteSessionId"),"fieldRef","addSchool");
+    agent(device,"approvals/"+grant.get("id")+"/resolve",resolve).andExpect(status().isOk()).andExpect(jsonPath("$.action").value("ADD_ROW")).andExpect(jsonPath("$.submissionAuthorized").value(false));
+    var ni=nextObservationInput(job);var field=new HashMap<>(((List<Map<String,Object>>)ni.get("fields")).getFirst());field.put("label","학력 2\n학교명");ni.put("fields",List.of(field));
+    var next=body(agent(device,"observations",ni).andExpect(status().isOk()));var request=reviewInput(job,grant,next);request.put("receipts",List.of());request.put("transitionKind","ADD_ROW");request.put("navigationRef","addSchool");
+    agent(device,"jobs/"+job.get("id")+"/reobserve",request).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval"));
+    agent(device,"approvals/"+grant.get("id")+"/resolve",resolve).andExpect(status().isConflict());
+  }
   @Test void reobservationRejectsDifferentSessionPageDeviceAndUnchangedRevision() throws Exception {
     var job=claimed();var grant=ready(job);start(job,grant);begin(job).andExpect(status().isOk());
     for(String mode:List.of("session","url","revision","device")) {

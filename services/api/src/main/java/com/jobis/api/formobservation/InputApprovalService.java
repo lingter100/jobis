@@ -133,6 +133,7 @@ public class InputApprovalService {
   private void validateBindings(ObservationRow obs,Approval input,Map<String,Object> preview) {
     require("ready_for_field_review".equals(preview.get("status")),422,"MATERIAL_REVIEW_REQUIRED");
     require(input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
+    require(!input.bindings().isEmpty() || input.navigationRef()!=null && obs.input.controls().stream().anyMatch(c->c.ref().equals(input.navigationRef())&&c.action()==Navigation.ADD_ROW),422,"INPUT_EMPTY_BINDINGS");
     require(input.bindings().stream().map(Binding::fieldRef).distinct().count()==input.bindings().size(),422,"DUPLICATE_FIELD_BINDING");
     require(input.navigationRef()==null || obs.input.controls().stream().anyMatch(c->c.ref().equals(input.navigationRef())
         && (c.action()==Navigation.ADD_ROW || obs.input.controls().stream().filter(n->n.action()==Navigation.NEXT).count()==1)),422,"INPUT_NAVIGATION_REQUIRES_REVIEW");
@@ -228,6 +229,8 @@ public class InputApprovalService {
     require("active".equals(grant.state) && now().isBefore(grant.expires),409,"INPUT_APPROVAL_INACTIVE");current(obs,target);
     require(obs.hash.equals(input.observationHash()) && obs.input.pageRevision().equals(input.pageRevision()) && obs.input.siteSessionId().equals(input.siteSessionId()),409,"INPUT_PAGE_CHANGED");
     var preview=previews.resolve(owner,grant.input.selection(),target);validateBindings(obs,grant.input,preview);
+    if(grant.input.bindings().isEmpty() && input.fieldRef().equals(grant.input.navigationRef()))
+      return Map.of("approvalId",id,"navigationRef",input.fieldRef(),"observationHash",obs.hash,"material",Map.of("kind","navigation"),"action","ADD_ROW","submissionAuthorized",false);
     var binding=grant.input.bindings().stream().filter(b->b.fieldRef().equals(input.fieldRef())).findFirst().orElseThrow(()->new FormWorkspaceService.Failure(403,"INPUT_FIELD_NOT_APPROVED"));
     return Map.of("approvalId",id,"fieldRef",input.fieldRef(),"observationHash",obs.hash,"material",selected(preview).get(binding.materialRef()),
         "checkedAt",now().toString(),"submissionAuthorized",false);
