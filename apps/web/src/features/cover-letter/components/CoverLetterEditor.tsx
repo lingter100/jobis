@@ -103,6 +103,7 @@ function EditorBody({
     const saved = loadDraft(draftKey)?.items;
     return Array.isArray(saved) && saved.length > 0 ? saved : initial.items;
   });
+  const [initialItems] = useState(items);
   const [saveResult, setSaveResult] = useState<{ items: CoverLetterItem[]; saved: boolean } | null>(
     null,
   );
@@ -114,27 +115,58 @@ function EditorBody({
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [draftKey, initial.title, items]);
-  const hasUnsavedText =
-    (saveResult?.items !== items || !saveResult.saved) &&
-    items.some((item) => item.question.trim() || item.answer.trim());
+  const hasUnsavedChanges = saveResult?.saved
+    ? saveResult.items !== items
+    : initialItems !== items;
 
   useEffect(() => {
-    if (!hasUnsavedText) return;
+    if (!hasUnsavedChanges) return;
+    const persist = () => saveDraft(draftKey, { title: initial.title, items });
     const warn = (event: BeforeUnloadEvent) => {
+      if (persist()) return;
       event.preventDefault();
       event.returnValue = "";
     };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [hasUnsavedText]);
-
-  const confirmNavigation = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (hasUnsavedText && !saveDraft(draftKey, { title: initial.title, items })) {
-      if (!window.confirm("아직 저장하지 못한 내용이 있습니다. 페이지를 이동할까요?")) {
+    const guard = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        link.hasAttribute("download") ||
+        (link.target && link.target !== "_self")
+      )
+        return;
+      const destination = new URL(link.href);
+      if (!["http:", "https:", "file:"].includes(destination.protocol)) return;
+      if (
+        destination.origin === location.origin &&
+        destination.pathname === location.pathname &&
+        destination.search === location.search
+      )
+        return;
+      if (
+        !persist() &&
+        !window.confirm("아직 저장하지 못한 내용이 있습니다. 페이지를 이동할까요?")
+      ) {
         event.preventDefault();
+        event.stopPropagation();
       }
-    }
-  };
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", guard, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guard, true);
+    };
+  }, [draftKey, hasUnsavedChanges, initial.title, items]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const active = items[activeIndex];
@@ -167,12 +199,7 @@ function EditorBody({
       <div className="flex min-h-[60px] items-center gap-2 border-b border-[#ddd] bg-white px-2 md:px-4">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="flex shrink-0">
-            <ToolButton
-              icon={List}
-              label="자소서 목록"
-              href={ROUTES.coverLetters}
-              onClick={confirmNavigation}
-            />
+            <ToolButton icon={List} label="자소서 목록" href={ROUTES.coverLetters} />
           </div>
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
@@ -264,7 +291,6 @@ function EditorBody({
               </span>
               <Link
                 href={ROUTES.jobs}
-                onClick={confirmNavigation}
                 className="rounded-sm border border-[#ddd] px-1 text-[11px] text-[#999]"
               >
                 공고 목록
@@ -300,12 +326,10 @@ function ToolButton({
   icon: Icon,
   label,
   href,
-  onClick,
 }: {
   icon: LucideIcon;
   label: string;
   href?: string;
-  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
   const content = (
     <>
@@ -316,7 +340,7 @@ function ToolButton({
   const className = "flex w-16 flex-col items-center gap-0.5 py-1";
 
   return href ? (
-    <Link href={href} onClick={onClick} className={className}>
+    <Link href={href} className={className}>
       {content}
     </Link>
   ) : (
@@ -350,3 +374,4 @@ function CharacterCount({ text, maxLength }: { text: string; maxLength: number }
     </div>
   );
 }
+
