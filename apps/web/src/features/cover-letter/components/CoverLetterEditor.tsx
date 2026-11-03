@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { ChevronDown, List, Minus, Plus, type LucideIcon } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
@@ -11,7 +11,7 @@ import { useJobPosting } from "@/features/job-posting/api";
 import { findMockJobPosting } from "@/features/job-posting/mocks/job-postings";
 import type { JobPosting } from "@/features/job-posting/types";
 import { cn } from "@/lib/utils";
-import { FormCheckPanel, type FormCheckHandle } from "@/features/application-form/FormCheckPanel";
+import { FormCheckPanel } from "@/features/application-form/FormCheckPanel";
 
 const DEFAULT_MAX_LENGTH = 1000;
 
@@ -98,7 +98,8 @@ function EditorBody({
   initial: Draft;
   applicationUrl?: string;
 }) {
-  const formCheck = useRef<FormCheckHandle>(null);
+  const [showFormCheck, setShowFormCheck] = useState(false);
+  const [formCheckOpened, setFormCheckOpened] = useState(false);
   const [items, setItems] = useState<CoverLetterItem[]>(() => {
     const saved = loadDraft(draftKey)?.items;
     return Array.isArray(saved) && saved.length > 0 ? saved : initial.items;
@@ -202,17 +203,28 @@ function EditorBody({
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
             type="button"
-            onClick={() => formCheck.current?.start()}
+            aria-expanded={showFormCheck}
+            aria-controls="cover-letter-form-check"
+            onClick={() => {
+              setFormCheckOpened(true);
+              setShowFormCheck((visible) => !visible);
+            }}
             className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary"
           >
-            <Sparkles aria-hidden className="size-3.5" />
+            <ChevronDown aria-hidden className={cn("size-4", showFormCheck && "rotate-180")} />
             지원 문항 확인
           </button>
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-[820px] px-4">
-        <FormCheckPanel applicationUrl={applicationUrl} purpose="prepare_draft" ref={formCheck} />
+      <div
+        id="cover-letter-form-check"
+        hidden={!showFormCheck}
+        className="mx-auto w-full max-w-[820px] px-4"
+      >
+        {showFormCheck || formCheckOpened ? (
+          <FormCheckPanel applicationUrl={applicationUrl} purpose="prepare_draft" />
+        ) : null}
       </div>
       {/* 편집 영역 */}
       <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
