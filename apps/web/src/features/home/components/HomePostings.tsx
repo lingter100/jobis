@@ -41,7 +41,7 @@ export function HomePostings() {
       : true,
   );
   const { latest, closing } = homePostings(filtered, now);
-  const items = (view === "closing" ? closing : latest).slice(0, 4);
+  const items = (view === "closing" ? closing : latest).slice(0, 8);
 
   return (
     <section
