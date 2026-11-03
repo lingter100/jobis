@@ -115,7 +115,7 @@ export function mrsDraftManifest(
   for (const assigned of assignedRows) {
     const {group,index,key}=typeof assigned==='number'
       ? {group:'educationAnswers',index:assigned,key:'educationActivitySn'} : assigned;
-    require((group==='educationAnswers'&&key==='educationActivitySn'||group==='collegeGroupAnswers'&&key==='academyActivitySn'||
+    require((group==='educationAnswers'&&key==='educationActivitySn'||['collegeGroupAnswers','highSchoolGroupAnswers','graduateSchoolGroupAnswers'].includes(group)&&key==='academyActivitySn'||
       group==='careerGroupAnswers'&&key==='careerActivitySn')&&
       Number.isSafeInteger(index)&&index>=0&&index<100,'PC_DRAFT_SERVER_ID_INVALID');
     const row = data[group]?.[index];
@@ -213,7 +213,7 @@ export function buildMrsDraftPlan({
         numeric: name.endsWith(".time"),
         ...(t.mrsComplex?{complex:confirmedMrsComplex(before.config,name)}:{}),
       };
-      if(t.mrsComplex && ['school','company'].includes(t.mrsComplex.mode)) {
+      if(t.mrsComplex && ['school','company','major'].includes(t.mrsComplex.mode)) {
         const selected=at(next,field.path);
         require(selected && typeof selected.code==='string' && typeof selected.name==='string','PC_DRAFT_SEARCH_SELECTION_INVALID');
         field.reference={code:selected.code,name:selected.name};
@@ -285,6 +285,9 @@ export function buildMrsDraftPlan({
   for(const index of new Set(fields.filter(f=>f.path[0]==='collegeGroupAnswers'&&
     previous.collegeGroupAnswers?.[Number(f.path[1])]?.academyActivitySn==null).map(f=>Number(f.path[1]))))
     assignedRows.push({group:'collegeGroupAnswers',index,key:'academyActivitySn'});
+  for(const group of ['highSchoolGroupAnswers','graduateSchoolGroupAnswers'])
+    for(const index of new Set(fields.filter(f=>f.path[0]===group&&previous[group]?.[Number(f.path[1])]?.academyActivitySn==null).map(f=>Number(f.path[1]))))
+      assignedRows.push({group,index,key:'academyActivitySn'});
   for(const index of new Set(fields.filter(f=>f.path[0]==='careerGroupAnswers'&&
     previous.careerGroupAnswers?.[Number(f.path[1])]?.careerActivitySn==null).map(f=>Number(f.path[1]))))
     assignedRows.push({group:'careerGroupAnswers',index,key:'careerActivitySn'});

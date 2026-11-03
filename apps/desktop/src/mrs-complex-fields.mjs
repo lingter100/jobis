@@ -3,6 +3,14 @@ import { mrsTarget, readMrsStep, mrsHash } from './mrs-transfer.mjs';
 const require = (ok, code = 'PC_INPUT_MRS_SCHEMA_CHANGED') => { if (!ok) throw Error(code); };
 const cache = new WeakMap();
 const groups = [
+  {id:140,title:'고등학교',scope:'학력',path:'highSchoolGroupAnswers',fields:[
+    [1033,'졸업구분','graduationTypeCode','tab'],
+    [1031,'학교정보','highSchoolAcademy.academyCodeName','school'],
+    [1034,'학교정보','highSchoolAcademy.locationCode','dropdown'],
+    [1036,'학교정보','highSchoolAcademy.dayOrNight','tab'],
+    [1032,'재학기간','enrollmentPeriod.startDate','month',0],
+    [1032,'재학기간','enrollmentPeriod.endDate','month',1],
+  ]},
   { id: 141, title: '대학교', scope: '학력', path: 'collegeGroupAnswers', fields: [
     [1038, '학위구분', 'degreeTypeCode', 'tab'],
     [1042, '학교정보', 'academy.academyCodeName', 'school'],
@@ -12,7 +20,24 @@ const groups = [
     [1039, '재학기간', 'enrollmentPeriod.endDate', 'month', 1],
     [1041, '졸업구분', 'graduationTypeCode', 'tab'],
     [1040, '입학구분', 'entranceTypeCode', 'tab'],
-  ] },
+    [110103,'학업성적','collegeGrade.score','number'],
+    [110104,'학업성적','collegeGrade.perfectScore','dropdown'],
+  ],majorPath:'collegeMajorList',majorFields:[
+    [1047,'전공','majorCodeName','major'],[110106,'전공','majorTypeCode','tab'],
+    [110107,'전공','majorCategoryCode','dropdown'],[110108,'전공','dayOrNight','tab'],
+    [120000,'전공','majorGrade.score','number'],[120001,'전공','majorGrade.perfectScore','dropdown'],
+    [120014,'전공','rankingAndHeadCount.ranking','number'],[120015,'전공','rankingAndHeadCount.headcount','number'],
+  ]},
+  {id:142,title:'대학원',scope:'학력',path:'graduateSchoolGroupAnswers',fields:[
+    [1052,'학위구분','degreeTypeCode','tab'],[1056,'학교정보','academy.academyCodeName','school'],
+    [1057,'학교정보','academy.locationCode','dropdown'],[1058,'학교정보','academy.headOrBranch','tab'],
+    [1053,'재학기간','enrollmentPeriod.startDate','month',0],[1053,'재학기간','enrollmentPeriod.endDate','month',1],
+    [1055,'졸업구분','graduationTypeCode','tab'],[1054,'입학구분','entranceTypeCode','tab'],
+    [110205,'학업성적','graduateSchoolGrade.score','number'],[110206,'학업성적','graduateSchoolGrade.perfectScore','dropdown'],
+  ],majorPath:'graduateSchoolMajorList',majorFields:[
+    [1061,'전공','majorCodeName','major'],[110210,'전공','majorTypeCode','tab'],
+    [110211,'전공','majorCategoryCode','dropdown'],[110212,'전공','dayOrNight','tab'],
+  ]},
   { id: 153, title: '직장경력', scope: '경력', path: 'careerGroupAnswers', fields: [
     [1116, '고용형태', 'careerCriteriaCodeSn', 'dropdown'],
     [110804, '근무기간', 'workingPeriodAnswer.workingStatusCode', 'tab'],
@@ -35,7 +60,7 @@ export function mrsComplexCatalog(config) {
     if (!matches.length) return [];
     require(matches.length === 1 && matches[0].title === group.title && Number.isSafeInteger(matches[0].sn));
     const items = flatten(matches[0]);
-    return [{...group, sn: matches[0].sn, fields: group.fields.flatMap(([id, wrapper, path, mode, part]) => {
+    const parse=definitions=>definitions.flatMap(([id, wrapper, path, mode, part]) => {
       const found = items.filter(i => i.itemSn === id && i.activeStatus === 'ACTIVE');
       if (!found.length) return [];
       require(found.length === 1);
@@ -47,15 +72,17 @@ export function mrsComplexCatalog(config) {
         new Set(options.map(o => o.label)).size === options.length && new Set(options.map(o => o.value)).size === options.length);
       if (['month','day'].includes(mode)) require(i.questionType === 'DATE' && i.dateQuestion.questionDateType === 'PERIOD' &&
         i.dateQuestion.questionDateFormat === (mode === 'month' ? 'YEAR_MONTH' : 'YEAR_MONTH_DAY'));
-      if (['school','company'].includes(mode)) require(i.questionType === 'SEARCH');
+      if (['school','company','major'].includes(mode)) require(i.questionType === 'SEARCH');
       if (mode === 'text') require(i.questionType === 'TEXT');
+      if (mode === 'number') require(i.questionType === 'NUMBER');
       const placeholder = ['month','day'].includes(mode) ? i.dateQuestion.contentList.find(c => c.sortOrder === part)?.placeholder
-        : i.searchQuestion?.placeholder || q?.placeholder || i.textQuestion?.placeholder || null;
+        : i.searchQuestion?.placeholder ?? q?.placeholder ?? i.textQuestion?.placeholder ?? i.numberQuestion?.placeholder ?? null;
       return [{id, wrapper, path, mode, options, placeholder, part:part ?? null,
         title: ['month','day'].includes(mode) ? placeholder : i.title,
         maxLength: mode === 'text' && i.textQuestion.maxLengthActiveStatus === 'ACTIVE' ? i.textQuestion.maxLength : null,
         direct: mode === 'company' && i.searchQuestion.directInputStatus === 'ACTIVE'}];
-    })}];
+    });
+    return [{...group,sn:matches[0].sn,fields:parse(group.fields),majorFields:parse(group.majorFields||[])}];
   });
 }
 
@@ -63,14 +90,28 @@ export function mrsComplexCatalog(config) {
 export function mrsFieldBox(row, spec) {
   const candidates = [...row.querySelectorAll('span[aria-hidden="true"]')].filter(s => s.textContent.trim() === spec.wrapper &&
     s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim() === spec.wrapper).map(s => s.parentElement);
-  return candidates.length === 1 ? candidates[0] : null;
+  if(candidates.length!==1)return null;
+  if(spec.majorIndex===undefined)return candidates[0];
+  const content=candidates[0].children[2];
+  const rows=content?[...content.children].filter(c=>c.tagName==='DIV'&&c.querySelector(':scope > button > svg')&&
+    c.querySelector(':scope > button')?.textContent.trim()==='').map(c=>c.querySelector(':scope > div')):[];
+  return rows.every(Boolean)?rows[spec.majorIndex]||null:null;
+}
+export function mrsMajorFields(group,index){
+  require(Number.isSafeInteger(index)&&index>=0&&index<20);
+  return group.majorFields.map(spec=>({...spec,majorIndex:index,path:`${group.majorPath}.${index}.${spec.path}`}));
+}
+export function mrsMajorBox(row){
+  const found=[...row.querySelectorAll('span[aria-hidden="true"]')].filter(s=>s.textContent.trim()==='전공'&&s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim()==='전공');
+  return found.length===1?found[0].parentElement:null;
 }
 export function mrsDomValue(box, spec) {
   if (!box?.isConnected || !box.checkVisibility({visibilityProperty:true})) return null;
-  if (['month','day','text'].includes(spec.mode)) {
-    const inputs = [...box.querySelectorAll('input,textarea')].filter(e => e.placeholder === spec.placeholder);
+  if (['month','day','text','number'].includes(spec.mode)) {
+    const inputs = [...box.querySelectorAll('input,textarea')].filter(e => spec.mode==='number'
+      ? e.name.endsWith('.'+spec.path) : e.placeholder === spec.placeholder);
     if (inputs.length !== 1 || inputs[0].disabled || inputs[0].readOnly) return null;
-    return spec.mode === 'text' ? inputs[0].value : inputs[0].value.replaceAll('.', '-');
+    return ['text','number'].includes(spec.mode) ? inputs[0].value : inputs[0].value.replaceAll('.', '-');
   }
   if (spec.mode === 'tab') {
     const buttons = [...box.querySelectorAll('li > button')].filter(e => spec.options.some(o => o.label === e.textContent.trim()));
@@ -108,12 +149,17 @@ export async function readMrsComplex(target) {
   return {value, empty:value === '', hash:mrsHash(JSON.stringify(value))};
 }
 export async function verifyMrsComplex(target) {
-  require(await target.row.evaluate((row, {box,spec,path}) => {
-    const mirrors = [...row.querySelectorAll('span[aria-hidden="true"]')].filter(s => s.textContent.trim() === spec.wrapper &&
-      s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim() === spec.wrapper);
-    return row.isConnected && mirrors.length === 1 && mirrors[0].parentElement === box &&
-      (!path || [...row.querySelectorAll('input[name],textarea[name]')].some(e=>e.name.startsWith(path)));
-  }, {box:target.handle,spec:target.mrsComplex,path:target.mrsRowPath}), 'PC_INPUT_MRS_FIELD_CHANGED');
+  const current=await target.row.evaluateHandle(mrsFieldBox,target.mrsComplex);
+  try{require(await current.evaluate((box,expected)=>box?.isConnected&&box===expected,target.handle),'PC_INPUT_MRS_FIELD_CHANGED');}
+  finally{await current.dispose();}
+  if(target.mrsRowIdentity){
+    const {sn,title,index}=target.mrsRowIdentity;
+    const container=await target.row.ownerFrame().then(f=>f.locator(`[id="${sn}"]`).elementHandle());
+    require(container,'PC_INPUT_MRS_FIELD_CHANGED');
+    const rows=await container.evaluateHandle(mrsRowElements,title);
+    try{require(await rows.evaluate((list,{row,index})=>list[index]===row,{row:target.row,index}),'PC_INPUT_MRS_FIELD_CHANGED');}
+    finally{await rows.dispose();await container.dispose();}
+  }
 }
 
 // 두 행 이상이면 MRS는 기존 제목에도 1, 2 번호를 붙인다. 번호와 실제 행 인덱스를 함께 확인한다.
@@ -145,20 +191,40 @@ export async function captureMrsComplex(page) {
       for (let index=0;index<rowCount;index++) {
         const row = (await rowList.evaluateHandle((rows,index)=>rows[index],index)).asElement();
         rows.push(row);
-        require(row && await row.evaluate((r,{path,index}) => [...r.querySelectorAll('input[name],textarea[name]')].some(e=>e.name.startsWith(path+'.'+index+'.')),{path:group.path,index}));
-        for(const spec of group.fields) {
+        require(row);
+        const majorCount=await row.evaluate((r)=>{
+          const mirrors=[...r.querySelectorAll('span[aria-hidden="true"]')].filter(s=>s.textContent.trim()==='전공'&&s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim()==='전공');
+          if(mirrors.length!==1)return 0;
+          return [...(mirrors[0].parentElement.children[2]?.children||[])].filter(c=>c.tagName==='DIV'&&c.querySelector(':scope > button > svg')&&c.querySelector(':scope > button')?.textContent.trim()==='').length;
+        });
+        require(majorCount<=20,'PC_FORM_TOO_LARGE');
+        const specs=[...group.fields,...Array.from({length:majorCount},(_,i)=>mrsMajorFields(group,i)).flat()];
+        for(const spec of specs) {
           const handle=(await row.evaluateHandle(mrsFieldBox,spec)).asElement();
           if(!handle) continue;
           const value=await handle.evaluate(mrsDomValue,spec);
           if(value===null){await handle.dispose();continue;}
           const name=`${group.path}.${index}.${spec.path}`, ref='mc_'+mrsHash(name).slice(0,24);
-          const label=`${group.scope} ${index+1} ${group.title} ${spec.title}`;
+          const label=`${group.scope} ${index+1} ${group.title} ${spec.majorIndex===undefined?'':`전공 ${spec.majorIndex+1} `}${spec.title}`;
           const meta={platformBinding:{platform:'mrs2',name,minLength:null},complex:spec};
           const field={ref,kind:'TEXT',label,required:false,maxLength:spec.maxLength,lengthUnit:spec.maxLength===null?null:'UTF16',filePurpose:null,accept:[],maxBytes:null,options:[],controlType:'INPUT'};
           const t={handle,row,meta,field,frame:page.mainFrame(),url:page.url(),mrsComplex:spec,mrsRowPath:group.path+'.'+index+'.',
-            defaultChoice:!cached.before.stepResumeItemAnswerDto[group.path]?.[index] && ['tab','dropdown'].includes(spec.mode),
+            mrsRowIdentity:{sn:group.sn,title:group.title,index},
+            defaultChoice:(!cached.before.stepResumeItemAnswerDto[group.path]?.[index] || spec.majorIndex!==undefined&&
+              !cached.before.stepResumeItemAnswerDto[group.path]?.[index]?.[group.majorPath]?.[spec.majorIndex]) && ['tab','dropdown'].includes(spec.mode),
             state:{value,empty:value==='',hash:mrsHash(JSON.stringify(value))}};
           fields.push(field);targets.set(ref,t);descriptors.push({mrsComplex:name,meta});
+        }
+        if(group.majorFields.length){
+          const majorBox=(await row.evaluateHandle(mrsMajorBox)).asElement();
+          // 전공 내용 안의 선택 버튼을 추가 버튼으로 착각하지 않도록 정확한 텍스트로 한정한다.
+          const handle=majorBox&&(await majorBox.evaluateHandle(box=>{const bs=[...box.querySelectorAll('button')].filter(b=>b.type==='button'&&b.textContent.trim()==='추가하기');return bs.length===1?bs[0]:null;})).asElement();
+          if(handle&&await handle.isVisible()){
+            const ref=`mrs_major_${group.id}_${index}`,meta={type:'button',disabled:false,formAction:null,formMethod:null,label:'학력 추가',mrsGroup:group.id,majorFor:index};
+            controls.push({ref,action:'ADD_ROW',label:`학력 추가`});
+            controlTargets.set(ref,{handle,meta,frame:page.mainFrame(),url:page.url(),mrsRepeat:{group,count:majorCount,container:majorBox,nested:true}});
+            descriptors.push({button:ref,meta,count:majorCount});
+          }else{await handle?.dispose();await majorBox?.dispose();}
         }
       }
       await rowList.dispose();
@@ -188,10 +254,11 @@ export async function applyMrsComplex(page,target,text,check) {
   if(['month','day'].includes(spec.mode)) mrsCanonicalDate(text,spec.mode,spec.part);
   if((await readMrsComplex(target)).value===text) return;
   await check();
-  if(['text','month','day'].includes(spec.mode)) {
-    const input=await target.handle.$(`input[placeholder=${JSON.stringify(spec.placeholder)}],textarea[placeholder=${JSON.stringify(spec.placeholder)}]`);
+  if(['text','month','day','number'].includes(spec.mode)) {
+    if(spec.mode==='number')require(/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text)&&Number.isFinite(Number(text)),'PC_INPUT_NUMBER_INVALID');
+    const input=await target.handle.$(spec.mode==='number'?`input[name$=${JSON.stringify('.'+spec.path)}]`:`input[placeholder=${JSON.stringify(spec.placeholder)}],textarea[placeholder=${JSON.stringify(spec.placeholder)}]`);
     require(input,'PC_INPUT_MRS_FIELD_CHANGED');
-    try {await input.fill(spec.mode==='text'?text:text.replaceAll('-','.'),{timeout:5000});await input.press('Tab');} finally {await input.dispose();}
+    try {await input.fill(['text','number'].includes(spec.mode)?text:text.replaceAll('-','.'),{timeout:5000});await input.press('Tab');} finally {await input.dispose();}
   } else if(spec.mode==='tab') {
     const handles=await target.handle.$$('li > button');
     try {const matched=[];for(const h of handles)if((await h.textContent()).trim()===text)matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
@@ -227,7 +294,12 @@ async function chooseMrsOption(box,text,direct,check) {
 }
 
 export async function verifyMrsRepeat(target) {
-  const {group,count,container}=target.mrsRepeat;
+  const {group,count,container,nested}=target.mrsRepeat;
+  if(nested){
+    require(await container.evaluate((box,{add,count})=>box.isConnected&&box.contains(add)&&add.textContent.trim()==='추가하기'&&
+      [...(box.children[2]?.children||[])].filter(c=>c.tagName==='DIV'&&c.querySelector(':scope > button > svg')&&c.querySelector(':scope > button')?.textContent.trim()==='').length===count,{add:target.handle,count}),'PC_INPUT_CONTROL_CHANGED');
+    return;
+  }
   const rows=await container.evaluateHandle(mrsRowElements,group.title);
   try{require(await rows.evaluate(r=>r.length)===count && await container.evaluate((e,add)=>e.isConnected&&add.isConnected&&e.contains(add),target.handle),'PC_INPUT_CONTROL_CHANGED');}
   finally{await rows.dispose();}
@@ -245,19 +317,25 @@ export function mrsComplexStored(value,spec) {
     // 저장 요청은 T09:00, 조회 응답은 동일한 날짜만 반환한다. 다른 일자/시각은 허용하지 않는다.
     require(value===canonical || value===canonical.slice(0,10),'PC_DRAFT_INPUT_NOT_READY');return display;
   }
-  if(['school','company'].includes(spec.mode)) {
+  if(['school','company','major'].includes(spec.mode)) {
     if(value.code==null&&value.name==null)return '';
     require(typeof value.code==='string'&&typeof value.name==='string'&&value.name.length>0&&
-      (spec.mode!=='school'||/^[1-9][0-9]*$/.test(value.code)), 'PC_DRAFT_SEARCH_SELECTION_INVALID');
+      (!['school','major'].includes(spec.mode)||/^[1-9][0-9]*$/.test(value.code)), 'PC_DRAFT_SEARCH_SELECTION_INVALID');
     require(value.collegeCode==null||value.collegeCode===value.code,'PC_DRAFT_SEARCH_SELECTION_INVALID');
     require(value.collegeName==null||value.collegeName===value.name,'PC_DRAFT_SEARCH_SELECTION_INVALID');
     return value.name;
+  }
+  if(spec.mode==='number'){
+    require((typeof value==='number'||typeof value==='string')&&/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(String(value))&&Number.isFinite(Number(value)),'PC_DRAFT_INPUT_NOT_READY');
+    return String(value);
   }
   require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');return value;
 }
 
 export function confirmedMrsComplex(config,name) {
-  const match=/^(collegeGroupAnswers|careerGroupAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
+  const match=/^(highSchoolGroupAnswers|collegeGroupAnswers|graduateSchoolGroupAnswers|careerGroupAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
   const group=mrsComplexCatalog(config).find(g=>g.path===match[1]);
-  const spec=group?.fields.find(f=>f.path===match[3]);require(spec,'PC_DRAFT_MRS_UNSUPPORTED');return spec;
+  const nested=group?.majorPath&&new RegExp('^'+group.majorPath+'\\.(0|[1-9][0-9]?)\\.').exec(match[3]);
+  const spec=group&&[...group.fields,...(nested?mrsMajorFields(group,Number(nested[1])):[])].find(f=>f.path===match[3]);
+  require(spec,'PC_DRAFT_MRS_UNSUPPORTED');return spec;
 }

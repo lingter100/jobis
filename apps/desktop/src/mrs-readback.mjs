@@ -1,4 +1,4 @@
-import {mrsComplexCatalog} from './mrs-complex-fields.mjs';
+import {mrsComplexCatalog,mrsMajorFields} from './mrs-complex-fields.mjs';
 import {mrsHash,mrsTarget,mrsFileBinding} from './mrs-transfer.mjs';
 import {normalizeMrs,mrsDraftManifest,readMrsState} from './mrs-draft-state.mjs';
 
@@ -13,8 +13,12 @@ export function mrsReadbackFields(state,target,preparation,approval){
     const key=keyFor(field.path);require(!possible.has(key));possible.set(key,{...field,key});
   };
   if(target.step==='2'){
-    for(const group of mrsComplexCatalog(state.config))for(let row=0;row<100;row++)
-      for(const spec of group.fields)add({path:[group.path,String(row),...spec.path.split('.')],kind:'TEXT',complex:spec});
+    for(const group of mrsComplexCatalog(state.config))for(let row=0;row<100;row++){
+      const nested=state.answer.stepResumeItemAnswerDto[group.path]?.[row]?.[group.majorPath]||[];
+      require(Array.isArray(nested)&&nested.length<=20);
+      for(const spec of [...group.fields,...nested.flatMap((_,i)=>mrsMajorFields(group,i))])
+        add({path:[group.path,String(row),...spec.path.split('.')],kind:'TEXT',complex:spec});
+    }
     for(const q of preparation.questions.filter(q=>q.kind==='FILE_REFERENCE')){
       const binding=mrsFileBinding(state.config,{label:q.label,filePurpose:q.purpose});
       add({path:binding.path,kind:'FILE_REFERENCE',size:q.size});
