@@ -181,6 +181,20 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     var input=fairyInput();input.put("sectorId","3");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_SITE_TARGET_MISMATCH"));
     input.put("sectorId","4");input.put("adapterId","mrs-step.v1");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_ADAPTER_UNSUPPORTED"));
   }
+  @Test void fairyEmploymentProofCannotBeReplacedByCareerStatement() throws Exception {
+    var input=fairyInput();var key="fairy-"+"b".repeat(24);
+    var before=new HashMap<>((Map<String,Object>)input.get("before"));before.put("fields",List.of(Map.of("key",key,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0)));input.put("before",before);
+    var question=new HashMap<String,Object>(Map.of("key",key,"label","경력증명서","kind","FILE_REFERENCE","purpose","CAREER_STATEMENT","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3));input.put("questions",List.of(question));
+    agent(device,"drafts",input).andExpect(status().isBadRequest());question.put("purpose","RESUME");agent(device,"drafts",input).andExpect(status().isUnprocessableContent());
+    question.put("purpose","EMPLOYMENT_PROOF");var prep=body(agent(device,"drafts",input).andExpect(status().isOk()));
+    jdbc.update("UPDATE career_material SET category='EMPLOYMENT_PROOF' WHERE id=?",material);
+    var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("profile",List.of());var preview=body(preview(selection,1).andExpect(status().isOk()));
+    var grant=new HashMap<String,Object>(Map.of("expectedOwnerId","1","preparationHash",prep.get("preparationHash"),"previewHash",preview.get("previewHash"),"selection",selection,"bindings",List.of(Map.of("key",key,"materialRef","file:"+material)),"allowSave",true));
+    var approved=body(saveGrant((String)prep.get("id"),grant,1).andExpect(status().isOk()));
+    assertThat(json.writeValueAsString(approved)).contains("FILE_REFERENCE");
+    jdbc.update("UPDATE career_material SET category='CAREER_STATEMENT',revision=revision+1 WHERE id=?",material);
+    agent(device,"drafts/"+prep.get("id")+"/consume",Map.of("approvalHash",approved.get("approvalHash"))).andExpect(status().isConflict());
+  }
   Map<String,Object> mrsSelection;
   String mrsMaterial;
   Map<String,Object> mrsInput(String step) throws Exception {
