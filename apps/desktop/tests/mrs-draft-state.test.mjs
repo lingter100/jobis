@@ -94,6 +94,29 @@ test("MRS 단계 저장은 승인 원문과 숫자의 정확한 표기만 허용
   f.payload.stepResumeItemAnswerDto.educationAnswers[0].time = 41;
   assert.throws(() => build(f), /PC_DRAFT_INPUT_NOT_READY/);
 });
+
+test('저장 세션 만료로 PUT이 생성되지 않아도 확인한 입력값을 보호 기록한다',async()=>{
+ const f=fixture(),frame={};let handler,removed=0,checkpoint;
+ const page={url:()=>f.target.pageUrl,mainFrame:()=>frame,
+  context:()=>({route:async(_,h)=>handler=h,unroute:async()=>removed++}),
+  evaluate:async(_fn,url)=>url===f.target.configUrl?f.before.config:url.includes('step1?')?f.before.principal:f.before.answer,
+  getByRole:()=>({click:async()=>handler({request:()=>({url:()=>'https://wins21.recruiter.co.kr/app/applicant/v2/keepLogin',
+    method:()=>'POST',postData:()=>null,redirectedFrom:()=>null,frame:()=>frame}),
+    fetch:async()=>({status:()=>401}),fulfill:async()=>{},fallback:async()=>{throw Error('unexpected');}})})};
+ await assert.rejects(prepareMrsDraft(page,f.snapshot,f.receipts,f.proofFor,async value=>checkpoint=value),/PC_LOGIN_REQUIRED/);
+ assert.equal(removed,1);assert.equal(checkpoint.schema,'mrs-unsaved-preparation.v2');
+ assert.equal(checkpoint.fields[0].value,'mock course');assert.equal(checkpoint.bodyBase64,undefined);
+ assert.equal(checkpoint.writeAttempted,false);assert.equal(checkpoint.reason,'PC_LOGIN_REQUIRED');
+ assert.equal(checkpoint.storageState,undefined);
+});
+
+test('저장 전 조회부터 끊겨도 이미 확인한 입력 원문을 지우지 않는다',async()=>{
+ const f=fixture();let checkpoint;
+ const page={url:()=>f.target.pageUrl,evaluate:async()=>{throw Error('PC_MRS_READ_FAILED');}};
+ await assert.rejects(prepareMrsDraft(page,f.snapshot,f.receipts,f.proofFor,async value=>checkpoint=value),/PC_MRS_READ_FAILED/);
+ assert.equal(checkpoint.fields.length,4);assert.equal(checkpoint.fields[2].value,'40');
+ assert.equal(checkpoint.before,undefined);assert.equal(checkpoint.writeAttempted,false);
+});
 test("승인하지 않은 변경·위치 이동·중복 영수증·다른 단계·주입 경로를 거절한다", () => {
   let f = fixture();
   f.payload.stepResumeItemAnswerDto.unrelated.value = "changed";

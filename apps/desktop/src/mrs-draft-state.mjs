@@ -319,9 +319,25 @@ export async function readMrsState(page, target) {
 
 /** 준비 PUT은 전송하지 않고 관찰한다. 인증 연장만 허용하고 별도 승인 뒤 한 번 저장한다. */
 export async function prepareMrsDraft(page, snapshot, receipts, proofFor, preservePreparation) {
-  const target = mrsTarget(page.url()),
-    before = await readMrsState(page, target);
-  let body;
+  const target = mrsTarget(page.url());
+  let body, before, authenticationExpired=false, routed=false;
+  // 저장 요청 자체가 만들어지지 않아도 확인한 입력값과 파일 전송 증거를 잃지 않는다.
+  // 복구 판단용 기록이며 재입력·재저장 권한이나 인증 상태를 포함하지 않는다.
+  const preserve = async reason => {
+    if(!preservePreparation)return;
+    await preservePreparation({
+      schema:'mrs-unsaved-preparation.v2',target,
+      ...(body?{bodyBase64:body.toString('base64'),bodySha256:mrsHash(body)}:{}),
+      ...(before?{before}:{}),receipts,
+      fields:receipts.map(r=>{const t=snapshot.targets.get(r.fieldRef),proof=t?.field.kind==='FILE'?proofFor(r.sha256):null;return {
+        ref:r.fieldRef,name:t?.meta.platformBinding?.name,kind:t?.field.kind,
+        ...(t?.field.kind==='TEXT'?{value:t.state.value}:{}),
+        ...(proof?{file:{uid:proof.uid,name:proof.name,size:proof.size,sha256:proof.sha256,systemItem:proof.systemItem}}:{}),
+      };}),
+      reason:/^PC_[A-Z_]+$/.test(reason||'')?reason:'PC_DRAFT_PREPARATION_FAILED',
+      writeAttempted:false,submissionAuthorized:false,
+    });
+  };
   const handler = async (route) => {
     const r = route.request();
     if (
@@ -332,6 +348,7 @@ export async function prepareMrsDraft(page, snapshot, receipts, proofFor, preser
       r.frame() === page.mainFrame()
     ) {
       const response = await route.fetch({ maxRedirects: 0, timeout: 15000 });
+      if([401,403].includes(response.status()))authenticationExpired=true;
       return route.fulfill({ response });
     }
     if (
@@ -345,37 +362,28 @@ export async function prepareMrsDraft(page, snapshot, receipts, proofFor, preser
     }
     return route.fallback();
   };
-  await page.context().route("**/*", handler);
   try {
+    await preserve('PC_DRAFT_PREPARING');
+    before=await readMrsState(page,target);
+    await page.context().route("**/*", handler);routed=true;
     await page
       .getByRole("button", { name: "임시저장", exact: true })
       .click({ timeout: 5000 });
     const until = Date.now() + 18000;
-    while (!body && Date.now() < until)
+    while (!body && !authenticationExpired && Date.now() < until)
       await new Promise((r) => setTimeout(r, 100));
+    require(!authenticationExpired,'PC_LOGIN_REQUIRED');
     require(body, "PC_DRAFT_REQUEST_UNOBSERVED");
-    let plan;
-    try {
-      plan = buildMrsDraftPlan({target,before,body,snapshot,receipts,proofFor});
-    } catch (error) {
-      // 전송하지 않은 요청도 입력 결과다. 종료 전에 OS 보호 저장소에 보존한다.
-      // 자동 재전송용이 아니며 인증 상태/헤더는 포함하지 않는다.
-      if(preservePreparation) await preservePreparation({
-        schema:'mrs-unsaved-preparation.v1', target,
-        bodyBase64:body.toString('base64'), bodySha256:mrsHash(body),
-        receipts, fields:receipts.map(r=>{const t=snapshot.targets.get(r.fieldRef);return {
-          ref:r.fieldRef,name:t?.meta.platformBinding?.name,kind:t?.field.kind,
-        };}),
-        reason:/^PC_[A-Z_]+$/.test(error.message||'')?error.message:'PC_DRAFT_PREPARATION_FAILED',
-        writeAttempted:false, submissionAuthorized:false,
-      });
-      throw error;
-    }
+    const plan=buildMrsDraftPlan({target,before,body,snapshot,receipts,proofFor});
+    await preserve('PC_DRAFT_PREPARED_NOT_SENT');
     plan.private.page = page;
     plan.private.state = await page.context().storageState();
     return plan;
+  } catch(error) {
+    await preserve(error.message);
+    throw error;
   } finally {
-    await page.context().unroute("**/*", handler);
+    if(routed)await page.context().unroute("**/*", handler);
     body?.fill(0);
   }
 }
