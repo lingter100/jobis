@@ -5,6 +5,7 @@ export type MaterialCategory =
   | "PORTFOLIO"
   | "RESUME"
   | "CAREER_STATEMENT"
+  | "EMPLOYMENT_PROOF"
   | "COVER_LETTER"
   | "TRANSCRIPT"
   | "GRADUATION"
@@ -58,6 +59,7 @@ export const MATERIAL_CATEGORIES: { value: MaterialCategory; label: string; help
     help: "업무 경력을 정리한 문서를 따로 보관해요",
   },
   { value: "TRANSCRIPT", label: "성적증명서", help: "학교 성적 증빙을 보관해요" },
+  { value: "EMPLOYMENT_PROOF", label: "경력·재직증명서", help: "근무기관이 발급한 증빙을 경력기술서와 구분해 보관해요" },
   { value: "GRADUATION", label: "졸업·학위증명서", help: "졸업과 학위 증빙을 보관해요" },
   { value: "MILITARY", label: "병역증명서", help: "병역 사항 증빙을 보관해요" },
   { value: "EDUCATION", label: "교육증명서", help: "교육 이수·수료 증빙을 보관해요" },
