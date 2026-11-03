@@ -115,9 +115,7 @@ function EditorBody({
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [draftKey, initial.title, items]);
-  const hasUnsavedChanges = saveResult?.saved
-    ? saveResult.items !== items
-    : initialItems !== items;
+  const hasUnsavedChanges = saveResult?.saved ? saveResult.items !== items : initialItems !== items;
 
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -194,9 +192,9 @@ function EditorBody({
   };
 
   return (
-    <div className="flex flex-1 flex-col bg-[#f1f1f1]">
+    <div className="flex flex-1 flex-col bg-[#f6f8fb]">
       {/* 도구 모음 */}
-      <div className="flex min-h-[60px] items-center gap-2 border-b border-[#ddd] bg-white px-2 md:px-4">
+      <div className="flex min-h-[60px] items-center gap-2 border-b border-[#e1e7ed] bg-white px-4 md:px-6">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="flex shrink-0">
             <ToolButton icon={List} label="자소서 목록" href={ROUTES.coverLetters} />
@@ -218,7 +216,7 @@ function EditorBody({
       </div>
       {/* 편집 영역 */}
       <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
-        <div className="flex w-full max-w-[740px] flex-col gap-2 md:flex-row md:items-start">
+        <div className="flex w-full max-w-[820px] flex-col gap-4 md:flex-row md:items-start">
           <div
             className="flex items-center justify-between gap-2 rounded-lg border bg-white p-2 md:hidden"
             aria-label="문항 이동"
@@ -253,8 +251,8 @@ function EditorBody({
                 aria-pressed={index === activeIndex}
                 onClick={() => setActiveIndex(index)}
                 className={cn(
-                  "size-8 rounded-sm bg-[#999] text-sm font-semibold text-white",
-                  index === activeIndex && "bg-primary",
+                  "size-10 rounded-lg border border-[#d8e2eb] bg-white text-sm font-semibold text-[#475467] hover:border-primary",
+                  index === activeIndex && "border-primary bg-primary text-white",
                 )}
               >
                 {index + 1}
@@ -264,7 +262,7 @@ function EditorBody({
               type="button"
               aria-label="문항 추가"
               onClick={addItem}
-              className="flex size-8 items-center justify-center rounded-sm bg-[#999] text-white"
+              className="flex size-10 items-center justify-center rounded-lg border border-[#d8e2eb] bg-white text-[#526273] hover:border-primary"
             >
               <Plus aria-hidden className="size-4" />
             </button>
@@ -273,15 +271,17 @@ function EditorBody({
               aria-label="현재 문항 삭제"
               onClick={removeActive}
               disabled={items.length === 1}
-              className="flex size-8 items-center justify-center rounded-sm bg-[#999] text-white disabled:opacity-40"
+              className="flex size-10 items-center justify-center rounded-lg border border-[#d8e2eb] bg-white text-[#526273] hover:border-primary disabled:opacity-40"
             >
               <Minus aria-hidden className="size-4" />
             </button>
           </div>
 
-          <div className="flex min-h-[600px] flex-1 flex-col">
+          <div className="flex min-h-[480px] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e1e7ed] bg-white shadow-sm">
             <div className="flex flex-wrap items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
-              <span className="text-sm font-semibold text-primary">{initial.title}</span>
+              <span className="basis-full text-lg font-semibold break-words text-navy">
+                {initial.title}
+              </span>
               <span role="status" className="text-xs text-[#667085]">
                 {saveResult?.items !== items
                   ? "저장 대기 중"
@@ -291,27 +291,29 @@ function EditorBody({
               </span>
               <Link
                 href={ROUTES.jobs}
-                className="rounded-sm border border-[#ddd] px-1 text-[11px] text-[#999]"
+                className="ml-auto rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-accent"
               >
                 공고 목록
               </Link>
             </div>
 
-            <div className="flex flex-1 flex-col rounded-tr-md rounded-b-md bg-white px-4 pt-4 pb-3 shadow-sm md:px-6">
+            <div className="flex flex-1 flex-col gap-3 px-4 py-5 md:px-6">
+              <span className="text-sm font-semibold text-[#344054]">지원 문항</span>
               <textarea
                 aria-label="질문"
                 value={active.question}
                 onChange={(event) => updateActive({ question: event.target.value })}
                 placeholder="질문을 입력하세요."
                 rows={3}
-                className="resize-none border-b border-[#ddd] pb-3 text-[15px] leading-6 font-semibold text-[#333] outline-none placeholder:font-normal placeholder:text-[#bbb]"
+                className="resize-y rounded-xl border border-[#d8e2eb] bg-[#f8fafc] p-3 text-base leading-6 font-medium text-[#344054] outline-none focus:border-primary"
               />
+              <span className="mt-2 text-sm font-semibold text-[#344054]">내 답변</span>
               <textarea
                 aria-label="답변"
                 value={active.answer}
                 onChange={(event) => updateActive({ answer: event.target.value })}
                 placeholder="답변을 입력하세요"
-                className="mt-4 flex-1 resize-none text-[15px] leading-7 text-[#333] outline-none placeholder:text-[#bbb]"
+                className="min-h-52 flex-1 resize-y rounded-xl border border-[#d8e2eb] p-3 text-base leading-7 text-[#344054] outline-none focus:border-primary"
               />
               <CharacterCount text={active.answer} maxLength={active.maxLength} />
             </div>
@@ -374,4 +376,3 @@ function CharacterCount({ text, maxLength }: { text: string; maxLength: number }
     </div>
   );
 }
-
