@@ -39,3 +39,14 @@ test('expired login, cancellation and a write-capable read connection fail close
   const b=scenario();b.args.check=async()=>b.controller.abort();await assert.rejects(verifyPreviousStep(b.args));assert.equal(b.calls.length,0);
   const c=scenario();c.args.openReadback=async()=>({audit:()=>({readOnly:false,allowedWriteRequests:1}),close:async()=>c.calls.push('close')});await assert.rejects(verifyPreviousStep(c.args),/PREVIOUS_STEP_NOT_READONLY/);assert.equal(c.calls.at(-1),'close');
 });
+
+test('Fairy는 탭 로그인을 같은 회사에 한정해 새 읽기 연결에 전달하고 현재 단계 목록을 다시 확인한다',async()=>{
+ for(const changed of [false,true]){
+  const s=scenario();s.proof.applicationUrl='https://kimm.fairy.im/application/application-forms/12?page=2';s.proof.nextUrl=s.args.job.applicationUrl='https://kimm.fairy.im/application/application-forms/12?page=3';s.proof.preparation={adapterId:'fairy-step.v1',sectorId:'3'};
+  s.args.session.page={url:()=>s.args.job.applicationUrl,context:()=>({storageState:async()=>({cookies:[],origins:[]})}),evaluate:async()=>[{name:'access_token',value:'synthetic-only'}]};
+  s.args.openReadback=async({storageState})=>{assert.deepEqual(storageState.sessionStorage,[{origin:'https://kimm.fairy.im',entries:[{name:'access_token',value:'synthetic-only'}]}]);return {audit:()=>({readOnly:true,allowedWriteRequests:0}),close:async()=>s.calls.push('close')};};
+  s.args.readNextUrl=async()=>changed?null:s.args.job.applicationUrl;
+  if(changed)await assert.rejects(verifyPreviousStep(s.args),/PREVIOUS_STEP_CHANGED/);else await verifyPreviousStep(s.args);
+  assert.equal(s.calls.at(-1),'close');
+ }
+});

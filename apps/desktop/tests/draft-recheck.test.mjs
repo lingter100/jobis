@@ -38,6 +38,13 @@ test('expired login reports needs review without any login or write action',asyn
   const s=scenario();s.args.read=async()=>{throw Error('PC_LOGIN_REQUIRED');};await runDraftRecheckCycle(s.args);
   assert.equal(s.cache.get('draft-recheck-'+s.job.id).result.errorCode,'PC_DRAFT_RECHECK_LOGIN_REQUIRED');
 });
+
+test('쓰기 가능한 연결의 관찰과 다음 주소는 전송하지 않고 보류한다',async()=>{
+ const s=scenario();s.args.openReadback=async()=>({close:async()=>{},audit:()=>({readOnly:false,allowedWriteRequests:1})});
+ s.args.readNextUrl=async()=>'https://kimm.fairy.im/application/application-forms/1?page=3';
+ await runDraftRecheckCycle(s.args);const result=s.cache.get('draft-recheck-'+s.job.id).result;
+ assert.equal(result.observation,null);assert.equal(result.nextUrl,undefined);assert.equal(result.errorCode,'PC_DRAFT_RECHECK_UNAVAILABLE');
+});
 test('owner change and cancellation stop read work',async()=>{
   const s=scenario();s.args.assertOwner=async()=>{throw Error('PC_APP_ACCOUNT_CHANGED');};
   await assert.rejects(runDraftRecheckCycle(s.args),/ACCOUNT_CHANGED/);assert.deepEqual(s.calls,[]);

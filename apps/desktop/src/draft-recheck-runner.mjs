@@ -1,4 +1,4 @@
-import {readMrsRecheck} from './mrs-readback.mjs';
+import {readDraftRecheck,readDraftNextUrl} from './draft-readback.mjs';
 
 const active=new WeakSet();
 const require=(ok)=>{if(!ok)throw Error('PC_DRAFT_RECHECK_INVALID');};
@@ -12,7 +12,7 @@ const safeError=error=>/PC_(?:LOGIN_REQUIRED|DRAFT_RECHECK_LOGIN_REQUIRED)/.test
 
 /** 재시작 시 보존한 관찰 결과만 전달한다. 입력·업로드·저장 함수는 받지 않는다. */
 export async function runDraftRecheckCycle({device,client,store,signal,assertOwner,openReadback,
-  read=readMrsRecheck,notify=(_state,_message)=>{},now=Date.now}){
+  read=readDraftRecheck,readNextUrl=readDraftNextUrl,notify=(_state,_message)=>{},now=Date.now}){
   require(!active.has(store));active.add(store);
   const check=async()=>{signal.throwIfAborted();await assertOwner();signal.throwIfAborted();require(now()<Date.parse(device.expiresAt));};
   const finish=async(row,phase)=>{
@@ -47,17 +47,18 @@ export async function runDraftRecheckCycle({device,client,store,signal,assertOwn
     row={schema:'draft-recheck.v1',id:job.id,draftId:job.draftId,ownerId:device.ownerId,deviceId:device.deviceId,
       approvalHash:job.approvalHash,leaseToken:job.leaseToken,expiresAt:job.expiresAt,at:now()};
     await store.write(pendingKey,row);
-    let session,observation=null,errorCode=null;
+    let session,observation=null,errorCode=null,nextUrl=null;
     const lease=async()=>{await check();require(now()<Date.parse(job.expiresAt));await client.check(device,job.id,{leaseToken:job.leaseToken});};
     try{
       await lease();notify('running','저장된 항목을 새 연결에서 읽고 있어요. 입력·업로드·저장은 하지 않습니다.');
       session=await openReadback({applicationUrl:job.applicationUrl,signal});
-      await lease();observation=await read(session,job);await lease();
+      await lease();observation=await read(session,job);nextUrl=await readNextUrl(session,job);await lease();
+      require(session.audit()?.readOnly===true&&session.audit()?.allowedWriteRequests===0);
     }catch(error){
       if(signal.aborted||error.status===401||error.message?.startsWith('PC_APP_'))throw error;
-      errorCode=safeError(error);observation=null;
+      errorCode=safeError(error);observation=null;nextUrl=null;
     }finally{if(session?.audit)row={...row,audit:session.audit()};await session?.close();}
-    row={...row,result:{approvalHash:job.approvalHash,observation,errorCode,writeAttempted:false,submissionAuthorized:false}};
+    row={...row,result:{approvalHash:job.approvalHash,observation,errorCode,...(nextUrl?{nextUrl}:{}),writeAttempted:false,submissionAuthorized:false}};
     await store.write(pendingKey,row);await deliver(row);return true;
   }finally{active.delete(store);}
 }
