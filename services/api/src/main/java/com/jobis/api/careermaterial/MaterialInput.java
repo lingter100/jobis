@@ -24,6 +24,7 @@ public record MaterialInput(
     PORTFOLIO,
     RESUME,
     CAREER_STATEMENT,
+    EMPLOYMENT_PROOF,
     COVER_LETTER,
     TRANSCRIPT,
     GRADUATION,
