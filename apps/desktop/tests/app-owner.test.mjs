@@ -11,10 +11,14 @@ await build({entryPoints:[join(root,"src/pc-agent.ts")],outfile:join(root,".test
 const {PcAgent}=createRequire(import.meta.url)("../.test-build/owner-agent.cjs");
 function setup(owner){
   let claims=0,inputClaims=0;
-  const store={read:async()=>({ownerId:"100",deviceId:"fixture"}),write:async()=>{},clear:async()=>{}};
+  const expiresAt=new Date(Date.now()+60000).toISOString();
+  const store={read:async key=>key==='device'?{ownerId:"100",deviceId:"fixture",expiresAt}:null,write:async()=>{},clear:async()=>{}};
   const agent=new PcAgent(store,()=>{},"unused",owner);
   agent.device={ownerId:"100"};
-  agent.client={status:async()=>({state:"active",ownerId:"100"}),claim:async()=>{claims++;return {job:null};}};
+  agent.client={status:async()=>({state:"active",ownerId:"100",expiresAt}),claim:async()=>{claims++;return {job:null};}};
+  // 새로 추가된 재조회/저장 큐도 빈 중앙 응답으로 격리한다. 실제 서비스에 접속하지 않는다.
+  agent.rechecks={claim:async()=>({recheck:null})};
+  agent.drafts={poll:async()=>({drafts:[],candidates:[]})};
   agent.inputJobs={claim:async()=>{inputClaims++;return {job:null};}};
   return {agent,claims:()=>claims,inputClaims:()=>inputClaims};
 }
