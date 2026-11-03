@@ -1,7 +1,7 @@
 import { build as bundle } from "esbuild";
 import { build as packageApp, Platform, Arch } from "electron-builder";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,12 @@ const { version, windowsVersion } = buildIdentity(
 );
 const exportedWeb = process.env.JOBIS_DESKTOP_STATIC_DIR;
 const stage = join(desktop, ".web-preview", String(started));
-const output = join(desktop, "release", "web-preview");
+// 검증용 빌드는 기존 설치본과 결과를 덮어쓰지 않도록 별도 경로를 선택할 수 있다.
+const outputOption = process.argv.find(arg => arg.startsWith("--output-dir="));
+if (outputOption === "--output-dir=") throw new Error("EMPTY_OUTPUT_DIRECTORY");
+const output = outputOption
+  ? resolve(outputOption.slice("--output-dir=".length))
+  : join(desktop, "release", "web-preview");
 const unpackedOnly = process.argv.includes("--unpacked-only");
 const desktopPackage = JSON.parse(
   await readFile(join(desktop, "package.json"), "utf8"),
@@ -36,6 +41,8 @@ if (!["win32", "linux"].includes(process.platform) || process.arch !== "x64")
   throw new Error("WINDOWS_OR_LINUX_X64_REQUIRED");
 await mkdir(stage, { recursive: true });
 await mkdir(output, { recursive: true });
+if (outputOption && (await readdir(output)).length)
+  throw new Error("ISOLATED_OUTPUT_DIRECTORY_NOT_EMPTY");
 if (exportedWeb) {
   const release = JSON.parse(
     await readFile(join(exportedWeb, ".well-known/jobis-release.json"), "utf8"),

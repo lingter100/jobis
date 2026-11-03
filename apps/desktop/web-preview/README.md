@@ -19,6 +19,11 @@ node apps/desktop/web-preview/smoke.mjs
 결과는 `apps/desktop/release/web-preview/Jobis-Web-Preview-<버전>-<소스 SHA>-x64.exe`다.
 `build-info.json`과 `.sha256` 파일에 소스·버전·해시를 기록한다. 사용자 PC에는 Node나 별도 서버 설치가 필요 없다.
 
+기존 시험본을 보존하면서 새 실행본을 확인하려면 `--output-dir=<별도 경로>`를 함께 전달한다.
+지정한 경로가 비어 있지 않으면 빌드를 중단하므로 매번 새 경로를 사용한다.
+예: `node apps/desktop/web-preview/build.mjs --unpacked-only --output-dir=test-runs/desktop-package-check`.
+이 선택은 로컬 출력 위치만 바꾸며 서버 게시나 기존 설치본 갱신을 수행하지 않는다.
+
 ## 실행과 범위
 
 - 웹의 HTML·JS·CSS·이미지는 `app.asar`에 포함한다. 개발 API는 인터넷 연결이 필요하다.
