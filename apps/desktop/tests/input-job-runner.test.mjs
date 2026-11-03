@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { chromium } from "playwright";
-import { runInputJob } from "../src/input-job-runner.mjs";
+import { runInputJob, approvedDraftTargets } from "../src/input-job-runner.mjs";
 import { inputPageRequestAllowed } from "../src/input-page-policy.mjs";
 import { InputJobClient } from "../src/input-job-client.mjs";
 
@@ -24,6 +24,14 @@ const png = Buffer.from(
   "base64",
 );
 const digest = (value) => createHash("sha256").update(value).digest("hex");
+
+test('조건부 재관찰이 앞선 실행의 검색 선택 증거를 덮어쓰지 않는다',()=>{
+ const selected={fairySelection:{value:'검증 전공',code:''}},later={};
+ const first={snapshot:{targets:new Map([['major',selected],['gpa',{}]])},receipts:[{fieldRef:'major'}]};
+ const second={snapshot:{targets:new Map([['major',{}],['gpa',later]])},receipts:[{fieldRef:'gpa'}]};
+ const merged=approvedDraftTargets([first,second]);assert.equal(merged.get('major'),selected);assert.equal(merged.get('gpa'),later);
+ assert.throws(()=>approvedDraftTargets([first,first]),/DUPLICATE/);
+});
 
 async function fixture(options = {}) {
   const context = await browser.newContext();

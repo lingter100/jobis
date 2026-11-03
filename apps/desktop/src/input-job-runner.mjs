@@ -17,6 +17,17 @@ function require(ok, code) {
 }
 const active = ["observing", "waiting_auth", "awaiting_approval", "input_queued", "applying"];
 
+/** 재관찰한 미입력 핸들로 앞선 실행의 검색 선택·첨부 증거를 덮어쓰지 않는다. */
+export function approvedDraftTargets(rounds) {
+  const targets = new Map();
+  for (const round of rounds) for (const receipt of round.receipts) {
+    const target = round.snapshot.targets.get(receipt.fieldRef);
+    require(target && !targets.has(receipt.fieldRef), "PC_DRAFT_FIELDS_DUPLICATE");
+    targets.set(receipt.fieldRef, target);
+  }
+  return targets;
+}
+
 /** 앱 main에서만 호출한다. 쓰기 시작 기록은 보호 저장소에 먼저 쓰며 재시작해 재입력하지 않는다. */
 export async function runInputJob({
   job,
@@ -349,7 +360,7 @@ export async function runInputJob({
     // 저장 승인을 기다리는 동안 같은 입력 세션을 유지한다. 입력 권한으로 저장하지 않는다.
     if (heartbeat) {clearInterval(heartbeat); heartbeat=undefined;}
     const draft = afterInputVerified && session.prepareDraft
-      ? await afterInputVerified({session,snapshot:{...snapshot,targets:new Map(currentStep.flatMap(r=>[...r.snapshot.targets]))},
+      ? await afterInputVerified({session,snapshot:{...snapshot,targets:approvedDraftTargets(currentStep)},
         receipts:currentStep.flatMap(r=>r.receipts),signal:localSignal}) : null;
     return {
       state: "input_verified",
