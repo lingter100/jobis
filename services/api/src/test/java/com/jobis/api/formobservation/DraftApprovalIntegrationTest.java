@@ -98,7 +98,13 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0))),document);
     mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of());
     Map<String,Object> field=textField();String observed="question_1";
-    if(withFile){mrsSelection.put("files",input().get("files"));mrsMaterial="file:"+material;field=fileField();observed="proof_1";}
+    if(withFile){mrsSelection.put("files",input().get("files"));mrsMaterial="file:"+material;field=fileField();observed="proof_1";
+      if(step.equals("1")){
+        jdbc.update("UPDATE career_material SET category='PHOTO' WHERE id=?",material);
+        jdbc.update("UPDATE attachment_file SET mime_type='image/png',display_name='mock.png' WHERE id=?",file);
+        field=new HashMap<>(field);field.put("filePurpose","PHOTO");field.put("label","증명사진");field.put("accept",List.of("image/png"));
+      }
+    }
     else if(!step.equals("4")){
       String row=UUID.randomUUID().toString();
       jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","교육 1","values",Map.of("name","고정 원문")))));
@@ -111,6 +117,7 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
     Map<String,Object> savedField=withFile?Map.of("key",mrsKey,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0):Map.of("key",mrsKey,"kind","TEXT","sha256",FormObservationValidator.hash(""));
     Map<String,Object> question=withFile?Map.of("key",mrsKey,"label","성적증명서","kind","FILE_REFERENCE","purpose","TRANSCRIPT","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3):Map.of("key",mrsKey,"label","교육 또는 문항","maxLength",100);
+    if(withFile&&step.equals("1")){question=new HashMap<>(question);question.put("purpose","PHOTO");question.put("label","증명사진");}
     return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","inputJobId",job.get("id"),"adapterId","mrs-step.v1","sectorId",step,
       "before",Map.of("principalSha256","a".repeat(64),"targetSha256",FormWorkspaceService.hash(List.of("mrs-step.v1","12",step)),"formSha256","b".repeat(64),"state","draft","fields",List.of(savedField)),"questions",List.of(question)));
   }
@@ -134,6 +141,19 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));var consumed=consumeDraft(approved);var result=successReceipt(approved,consumed);
     agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isUnprocessableContent());result.put("status","saved_reference_verified");
     agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isOk());
+  }
+  @Test void mrsPhotoRequiresStepOneAndCurrentOwnedPhotoMaterial() throws Exception {
+    var input=mrsInput("1",true);var prep=body(agent(device,"drafts",input).andExpect(status().isOk()));
+    var granted=body(saveGrant((String)prep.get("id"),mrsGrant(prep),1).andExpect(status().isOk()));
+    consumeDraft(granted);
+    var wrong=new HashMap<>(input);wrong.put("id",UUID.randomUUID().toString());
+    var question=new HashMap<>((Map<String,Object>)((List<?>)input.get("questions")).getFirst());
+    question.put("purpose","TRANSCRIPT");wrong.put("questions",List.of(question));
+    agent(device,"drafts",wrong).andExpect(status().isUnprocessableContent());
+  }
+  @Test void mrsPhotoStepDoesNotPermitChangingUnrelatedBasicInformation() throws Exception {
+    var input=mrsInput("1",false);
+    agent(device,"drafts",input).andExpect(status().isUnprocessableContent());
   }
   @Test void mrsMissingFilePurposeIsRejectedWithoutServerError() throws Exception {
     var input=mrsInput("2");var question=new HashMap<>((Map<String,Object>)((List<?>)input.get("questions")).getFirst());

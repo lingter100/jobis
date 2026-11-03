@@ -20,7 +20,7 @@ public final class DraftApprovalInput {
   public record Question(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}") String key,
       @NotBlank @Size(max=10000) String label,@PositiveOrZero @Max(100000) Integer minLength,
       @PositiveOrZero @Max(100000) Integer maxLength,
-      @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION") String purpose,
+      @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION|PHOTO") String purpose,
       @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,@Pattern(regexp="[a-f0-9]{64}") String referenceSha256,
       @Positive @Max(10485760) Long size) {}
   public record Prepare(@NotNull UUID id,@NotBlank @Size(max=19) String expectedOwnerId,@NotNull UUID inputJobId,

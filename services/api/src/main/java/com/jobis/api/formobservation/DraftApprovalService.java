@@ -79,7 +79,7 @@ public class DraftApprovalService {
     require(source.get("device_id").equals(device)&&"input_verified".equals(source.get("state")),422,"DRAFT_SOURCE_JOB_INVALID");
     require(now().isBefore(((Timestamp)source.get("expires_at")).toInstant()),409,"DRAFT_SOURCE_EXPIRED");currentSource(source,target);
     String url=(String)target.get("applicationUrl");boolean autoever=input.adapterId().equals("autoever-application.v1"),mrs=input.adapterId().equals("mrs-step.v1");
-    require(url!=null&&(mrs?url.matches("https://wins21\\.recruiter\\.co\\.kr/v1/applicant/resume-form/[1-9][0-9]{0,9}\\?step=[2-4]"):autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
+    require(url!=null&&(mrs?url.matches("https://wins21\\.recruiter\\.co\\.kr/v1/applicant/resume-form/[1-9][0-9]{0,9}\\?step=[1-4]"):autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
         url.matches("https://careers\\.lg\\.com/apply/detail\\?id=[1-9][0-9]{0,9}")),422,"DRAFT_ADAPTER_UNSUPPORTED");
     String notice=mrs?url.substring(url.lastIndexOf('/')+1,url.indexOf('?')):autoever?url.split("/")[5]:url.substring(url.lastIndexOf('=')+1);
     require(!autoever||notice.equals(input.sectorId()),422,"DRAFT_SITE_TARGET_MISMATCH");
@@ -93,9 +93,9 @@ public class DraftApprovalService {
       var field=input.before().fields().stream().filter(f->f.key().equals(q.key())).findFirst().orElseThrow();
       boolean file="FILE_REFERENCE".equals(q.kind());
       if(file) require((autoever||mrs)&&field.kind().equals("FILE_REFERENCE")&&field.size()!=null&&q.size()!=null&&q.sourceSha256()!=null&&q.referenceSha256()!=null
-          &&q.minLength()==null&&q.maxLength()==null&&(mrs?(input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
+          &&q.minLength()==null&&q.maxLength()==null&&(mrs?(input.sectorId().equals("1")&&"PHOTO".equals(q.purpose())||input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
           ((q.key().equals("file-resume")&&"RESUME".equals(q.purpose()))||(q.key().equals("file-cover-letter")&&"COVER_LETTER".equals(q.purpose())))),422,"DRAFT_FILE_PROOF_INVALID");
-      else require(field.kind().equals("TEXT")&&field.size()==null&&(mrs||q.key().startsWith("question-"))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
+      else require(field.kind().equals("TEXT")&&field.size()==null&&(mrs?!input.sectorId().equals("1"):q.key().startsWith("question-"))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
           422,"DRAFT_FIELDS_MISMATCH");
     }
   }
