@@ -53,8 +53,9 @@ function loadDraft(key: string): Draft | null {
 function saveDraft(key: string, draft: Draft) {
   try {
     window.localStorage.setItem(DRAFT_KEY_PREFIX + key, JSON.stringify(draft));
+    return true;
   } catch {
-    // 저장소를 쓸 수 없으면 화면을 연 동안만 유지한다
+    return false;
   }
 }
 
@@ -98,16 +99,18 @@ function EditorBody({
   applicationUrl?: string;
 }) {
   const formCheck = useRef<FormCheckHandle>(null);
-  const [items, setItems] = useState<CoverLetterItem[]>(
-    () => loadDraft(draftKey)?.items ?? initial.items,
+  const [items, setItems] = useState<CoverLetterItem[]>(() => {
+    const saved = loadDraft(draftKey)?.items;
+    return Array.isArray(saved) && saved.length > 0 ? saved : initial.items;
+  });
+  const [saveResult, setSaveResult] = useState<{ items: CoverLetterItem[]; saved: boolean } | null>(
+    null,
   );
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
 
   // 입력이 멈추고 1초 뒤 자동 저장
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      saveDraft(draftKey, { title: initial.title, items });
-      setSavedAt(new Date());
+      setSaveResult({ items, saved: saveDraft(draftKey, { title: initial.title, items }) });
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [draftKey, initial.title, items]);
@@ -118,14 +121,22 @@ function EditorBody({
     setItems((prev) => prev.map((item, i) => (i === activeIndex ? { ...item, ...patch } : item)));
 
   const addItem = () => {
-    setItems((prev) => [...prev, createEmptyItem(prev.length)]);
+    const ids = new Set(items.map((item) => item.id));
+    let index = items.length;
+    while (ids.has(createEmptyItem(index).id)) index += 1;
+    setItems([...items, createEmptyItem(index)]);
     setActiveIndex(items.length);
   };
 
   const removeActive = () => {
     if (items.length === 1) return;
+    if (
+      (active.question.trim() || active.answer.trim()) &&
+      !window.confirm("이 문항과 작성한 답변을 삭제할까요?")
+    )
+      return;
     setItems((prev) => prev.filter((_, i) => i !== activeIndex));
-    setActiveIndex(Math.max(0, activeIndex - 1));
+    setActiveIndex(Math.min(activeIndex, items.length - 2));
   };
 
   return (
@@ -216,13 +227,15 @@ function EditorBody({
           </div>
 
           <div className="flex min-h-[600px] flex-1 flex-col">
-            <div className="flex items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
+            <div className="flex flex-wrap items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
               <span className="text-sm font-semibold text-primary">{initial.title}</span>
-              {savedAt && (
-                <span className="text-[11px] text-[#999]">
-                  자동 저장됨 {savedAt.toTimeString().slice(0, 5)}
-                </span>
-              )}
+              <span role="status" className="text-xs text-[#667085]">
+                {saveResult?.items !== items
+                  ? "저장 대기 중"
+                  : saveResult.saved
+                    ? "이 브라우저에 저장됨"
+                    : "저장하지 못했어요. 페이지를 닫기 전에 내용을 복사해 주세요."}
+              </span>
               <Link
                 href={ROUTES.jobs}
                 className="rounded-sm border border-[#ddd] px-1 text-[11px] text-[#999]"
