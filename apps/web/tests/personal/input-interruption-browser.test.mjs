@@ -12,7 +12,7 @@ test('중단 화면은 영수증 전용·값 보호·기록 없음·조회 실�
   await page.evaluate(()=>{window.calls=[];window.mode='receipts_only';window.jobisAutomation={interruption:async id=>{window.calls.push(['read',id]);if(window.mode==='error')throw Error('private error');return{source:window.mode,confirmedFieldCount:7,transferredFileCount:0,valuesPreserved:window.mode==='protected_values',automaticReplayAllowed:false,persistence:'unverified'};},resumeDraft:()=>{window.calls.push(['write']);}};});
   await page.addScriptTag({content:bundle.outputFiles[0].text});const button=page.getByRole('button',{name:'PC 중단 기록 확인',exact:true});
   await button.click();await page.getByText('남아 있는 입력 확인 기록 7개 · 사이트 저장 여부 미확인',{exact:true}).waitFor();
-  await page.getByText('이전 실행은 확인 기록만 남아 있어 입력 원문을 복원할 수 없습니다.',{exact:true}).waitFor();
+  await page.getByText('이 PC에는 확인 기록만 남아 있습니다. 복구할 때 중앙 원본과 당시 확인값의 일치 여부를 검사합니다.',{exact:true}).waitFor();
   await page.evaluate(()=>window.mode='protected_values');await button.click();await page.getByText('당시 확인한 값은 이 PC에 보호 보관돼 있습니다.',{exact:true}).waitFor();
   await page.evaluate(()=>window.mode='none');await button.click();await page.getByText('이 PC에 남은 확인 기록이 없습니다. 입력이 없었다는 뜻은 아닙니다.',{exact:true}).waitFor();
   await page.evaluate(()=>window.mode='error');await button.click();await page.getByRole('alert').waitFor();

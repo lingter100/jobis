@@ -9,6 +9,7 @@ declare global {
       connect(): Promise<AutomationState>;
       disconnect(): Promise<AutomationState>;
       resumeDraft?(jobId:string): Promise<AutomationState>;
+      recoverInterruptedDraft?(jobId:string): Promise<AutomationState>;
       interruption?(jobId:string): Promise<InputInterruption>;
     };
     readonly jobisDesktop?: {

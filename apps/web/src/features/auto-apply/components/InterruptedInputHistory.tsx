@@ -5,7 +5,7 @@ import {personalRequest} from '@/features/personal-api';
 import {useIsDesktop} from '@/lib/desktop';
 import {InterruptedInputNotice} from './InterruptedInputNotice';
 
-type Row={id:string;ownerId:string;postingId:string;positionId:string;state:string};
+type Row={id:string;ownerId:string;postingId:string;positionId:string;state:string;applicationUrl?:string};
 
 /** 자료 재선택·새 승인 없이 기존 중단 작업을 읽는다. */
 export function InterruptedInputHistory({ownerId,postingId,positionId}:{ownerId:string;postingId:string;positionId:string}) {
@@ -27,7 +27,7 @@ export function InterruptedInputHistory({ownerId,postingId,positionId}:{ownerId:
     <p className="mt-1 text-sm">자료를 다시 고르거나 입력을 시작하지 않고 이전 기록만 확인합니다.</p>
     {error&&<p role="alert" className="mt-2 text-sm">{error}</p>}
     <ul className="mt-3 space-y-3">{rows.map((row,index)=><li key={row.id} data-input-job-id={row.id} className="rounded bg-ivory p-3 text-sm">
-      <p>중단 기록 {index+1}</p><InterruptedInputNotice jobId={row.id}/>
+      <p>중단 기록 {index+1}</p><InterruptedInputNotice jobId={row.id} recoverable={row.state==='needs_review'&&row.applicationUrl?.startsWith('https://kimm.fairy.im/application/application-forms/')}/>
     </li>)}</ul>
   </section>;
 }

@@ -29,7 +29,7 @@ type Draft = {
   recheckHistory: Recheck[];
   expiresAt: string;
   applicationUrl: string;
-  preparation: { adapterId: string; sectorId: string; questions: Question[] };
+  preparation: { adapterId: string; sectorId: string; questions: Question[];recovery?:{fields:{key:string}[]} };
   savedInSite: boolean;
   result: { fieldsVerified: number; writeAttempted: boolean } | null;
 };
@@ -82,7 +82,8 @@ export function DraftSavePanel({
   const candidates = (row: Draft, question: Question) =>
     question.kind === "FILE_REFERENCE"
       ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
-      : row.preparation.adapterId === "mrs-step.v1" && ["2", "3"].includes(row.preparation.sectorId)
+      : (row.preparation.adapterId === "mrs-step.v1" && ["2", "3"].includes(row.preparation.sectorId)) ||
+          (row.preparation.adapterId === "fairy-step.v1" && ["1", "2", "3"].includes(row.preparation.sectorId))
         ? materials.filter((m) => m.kind === "profile")
         : answers;
   const digest = (material: SelectedMaterial | undefined) =>
@@ -421,6 +422,11 @@ export function DraftSavePanel({
             )}
             {available && (
               <>
+                {row.preparation.recovery&&<p className="mt-2">
+                  중단 전 확인한 {row.preparation.recovery.fields.length}개 값은 중앙 원본과 대조하여 저장 본문에 복원합니다.
+                  해당 칸의 화면 입력을 반복하지 않고, 남은 {row.preparation.questions.length-row.preparation.recovery.fields.length}개만 처리한 뒤 임시저장합니다.
+                  이전 중단 기록은 보존하며 최종 제출은 하지 않습니다.
+                </p>}
                 <p className="mt-2">
                   선택된 지원서의 항목 {row.preparation.questions.length}개입니다. 아래 원문과
                   파일을 그대로 저장합니다.
