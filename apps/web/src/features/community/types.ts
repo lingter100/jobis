@@ -4,11 +4,16 @@ export type CommunityPostSort = "POPULAR" | "VIEWS" | "COMMENTS" | "LATEST";
 
 export type CommunityPostType = "NORMAL" | "POLL";
 
-/** 작성자는 회원 ID와 가명(닉네임)만 내려온다. */
-export type CommunityAuthor = {
-  memberId: number;
-  nickname: string;
-};
+/**
+ * 작성자는 회원 ID와 가명(닉네임)만 내려온다.
+ * 탈퇴한 회원이면 withdrawn = true이고, memberId 없이 nickname이 "탈퇴한 사용자"로 내려온다.
+ */
+export type CommunityAuthor =
+  | { memberId: number; nickname: string; withdrawn: false }
+  | { memberId: null; nickname: string; withdrawn: true };
+
+/** 탈퇴하지 않은 작성자. 차단·신고·사용자별 글 목록에 쓴다. */
+export type CommunityActiveAuthor = Extract<CommunityAuthor, { withdrawn: false }>;
 
 export type CommunityPostSummary = {
   id: number;
@@ -47,7 +52,7 @@ export type CommunityPoll = {
 
 /** 사용자별 작성 글. blocked면 내가 차단한 사용자라 items가 비어 있다. */
 export type CommunityMemberPosts = {
-  member: CommunityAuthor;
+  member: CommunityActiveAuthor;
   items: CommunityPostSummary[];
   page: number;
   size: number;

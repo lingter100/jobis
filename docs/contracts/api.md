@@ -370,7 +370,7 @@ WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 �
 | --- | --- |
 | `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
 | `GET /admin/members/{memberId}` | 회원 한 명. 신고 관리에서 넘어올 때 쓴다. 관리자 계정도 조회된다 |
-| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다 |
+| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다. 그 회원의 커뮤니티 글·댓글 중 접수 신고가 있는 것을 함께 숨기고 신고를 `RESOLVED`로 닫는다 |
 | `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 회원(이용 중지된 관리자 계정 포함)을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다 |
 
 항목 형식:
@@ -390,6 +390,7 @@ WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 �
 
 - 정지 `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다. 해제 `reason`은 500자 이하다.
 - 정지된 회원의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+- 정지로 숨긴 글·댓글마다 `REPORT_HIDE` 감사 로그(사유 `이용 정지에 따른 숨김`, 변경 내용 `bySuspension: true`)를 남기고, `MEMBER_SUSPEND` 변경 내용에 숨긴 수(`hiddenPosts`·`hiddenComments`)를 더한다. 이미 숨긴 글·댓글은 남은 접수 신고만 닫는다. 정지를 해제해도 자동으로 복구하지 않는다.
 - 관리자 계정 정지는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 이미 정지·탈퇴한 회원 정지는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
 - 감사 로그 `MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
 
@@ -563,7 +564,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 | `GET /admin/reports/{targetType}/{targetId}` | 묶음 상세. 대상 요약, 원문 `body`(글·댓글, 숨긴 것도 보인다), 댓글이면 `postTitle`, 접수 신고 수 `pendingCount`, 모든 상태의 신고 `reports[{id, reporterId, reporterNickname, reason, status, createdAt, handledBy, handledByNickname, handledAt}]`(최신순). 신고가 없으면 `404 REPORT_NOT_FOUND` |
 | `POST /admin/reports/{POST\|COMMENT}/{id}/hide` | 글·댓글을 숨기고 접수 신고를 `RESOLVED`로 닫는다. 댓글이면 글의 `commentCount`에서 1을 뺀다. 감사 로그 `REPORT_HIDE` |
 | `POST /admin/reports/{POST\|COMMENT}/{id}/restore` | 숨긴 글·댓글을 다시 보이게 한다. 댓글이면 `commentCount`에 1을 더한다. 신고 상태는 바꾸지 않는다. 감사 로그 `REPORT_RESTORE` |
-| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다 |
+| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다. 회원 관리의 정지와 같이 신고 접수된 글·댓글도 함께 숨긴다 |
 | `POST /admin/reports/{targetType}/{targetId}/reject` | 조치하지 않고 접수 신고를 `REJECTED`로 닫는다. 감사 로그 `REPORT_REJECT` |
 
 목록 항목:
@@ -596,7 +597,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ## 커뮤니티 API
 
-정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명), `author.withdrawn`만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 탈퇴한 회원의 글·댓글은 남고 작성자는 `{ "memberId": null, "nickname": "탈퇴한 사용자", "withdrawn": true }`로 내려준다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
 
 ### `GET /community/posts`
 
@@ -616,7 +617,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
       "type": "POLL",
       "title": "면접 꼬리질문 폭격 vs 아무 질문도 안 함",
       "bodyPreview": "둘 중 하나라면 어느 쪽이 더 나을까요?",
-      "author": { "memberId": 3, "nickname": "무서운 모기" },
+      "author": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
       "likeCount": 1,
       "commentCount": 0,
       "viewCount": 77,
@@ -647,7 +648,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
       "id": 12,
       "type": "NORMAL",
       "title": "증권사 면접",
-      "author": { "memberId": 3, "nickname": "선생님 딱새" },
+      "author": { "memberId": 3, "nickname": "선생님 딱새", "withdrawn": false },
       "likeCount": 5,
       "commentCount": 2,
       "viewCount": 40
@@ -690,7 +691,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
   "type": "POLL",
   "title": "서류 광탈 vs 최종 불합",
   "body": "",
-  "author": { "memberId": 3, "nickname": "무서운 모기" },
+  "author": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
   "likeCount": 4,
   "commentCount": 2,
   "viewCount": 78,
@@ -721,7 +722,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
     {
       "id": 7,
       "body": "저도 비슷한 경험이 있어요.",
-      "author": { "memberId": 5, "nickname": "읽는 펭귄" },
+      "author": { "memberId": 5, "nickname": "읽는 펭귄", "withdrawn": false },
       "createdAt": "2026-10-23T03:00:00Z"
     }
   ],
@@ -756,7 +757,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ```json
 {
-  "member": { "memberId": 3, "nickname": "무서운 모기" },
+  "member": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
   "items": [],
   "page": 0,
   "size": 20,

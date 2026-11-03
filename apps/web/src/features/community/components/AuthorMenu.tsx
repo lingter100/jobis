@@ -21,6 +21,7 @@ const itemClass =
 /**
  * 작성자 가명 메뉴: 작성한 글 보기, 차단하기, 신고하기.
  * 비로그인은 로그인 화면으로, 내 가명은 메뉴 없이 내가 쓴 글 목록으로 바로 간다.
+ * 탈퇴한 사용자는 메뉴와 링크 없이 글자만 보여 준다.
  */
 export function AuthorMenu({
   author,
@@ -36,6 +37,12 @@ export function AuthorMenu({
 }) {
   const { user } = useAuth();
   const [dialog, setDialog] = useState<OpenDialog>(null);
+
+  if (author.withdrawn) {
+    return (
+      <span className={cn("truncate font-semibold text-[#999]", className)}>{author.nickname}</span>
+    );
+  }
 
   if (!signedIn || !user || user.id === author.memberId) {
     return (

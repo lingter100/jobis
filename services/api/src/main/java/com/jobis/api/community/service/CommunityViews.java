@@ -1,26 +1,41 @@
 package com.jobis.api.community.service;
 
+import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.community.domain.CommunityComment;
 import com.jobis.api.community.domain.CommunityPost;
 import com.jobis.api.community.domain.PostType;
 import java.time.Instant;
 import java.util.List;
 
-/** 커뮤니티 응답. 작성자는 회원 ID와 닉네임(가명)만 내보내고 이메일 등 개인 정보는 담지 않는다. */
+/**
+ * 커뮤니티 응답. 작성자는 회원 ID와 닉네임(가명)만 내보내고 이메일 등 개인 정보는 담지 않는다. 탈퇴한 회원의 글·댓글은 남기고 작성자만
+ * "탈퇴한 사용자"로 바꿔 회원 ID를 내보내지 않는다.
+ */
 public final class CommunityViews {
 
   static final int BODY_PREVIEW_LENGTH = 300;
 
   private CommunityViews() {}
 
-  public record Author(Long memberId, String nickname) {
+  /** withdrawn = true면 탈퇴한 회원이다. 이때 memberId는 null이고 nickname은 "탈퇴한 사용자"다. */
+  public record Author(Long memberId, String nickname, boolean withdrawn) {
+
+    static final String WITHDRAWN_NICKNAME = "탈퇴한 사용자";
+
+    static Author of(Member member) {
+      if (member.getStatus() == MemberStatus.WITHDRAWN) {
+        return new Author(null, WITHDRAWN_NICKNAME, true);
+      }
+      return new Author(member.getId(), member.getNickname(), false);
+    }
 
     static Author of(CommunityPost post) {
-      return new Author(post.getAuthor().getId(), post.getAuthor().getNickname());
+      return of(post.getAuthor());
     }
 
     static Author of(CommunityComment comment) {
-      return new Author(comment.getAuthor().getId(), comment.getAuthor().getNickname());
+      return of(comment.getAuthor());
     }
   }
 

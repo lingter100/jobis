@@ -14,6 +14,16 @@ import org.springframework.data.repository.query.Param;
 
 public interface CommunityPostRepository extends JpaRepository<CommunityPost, Long> {
 
+  /** 작성자의 글 중 접수 신고가 있는 것. 이용 정지 때 함께 숨긴다 (CommunityModerationService). */
+  @Query(
+      "select p from CommunityPost p where p.author.id = :memberId and exists ("
+          + " select 1 from ContentReport r"
+          + " where r.targetType = com.jobis.api.community.domain.ReportTargetType.POST"
+          + " and r.targetId = p.id"
+          + " and r.status = com.jobis.api.community.domain.ReportStatus.RECEIVED)"
+          + " order by p.id")
+  List<CommunityPost> findWithReceivedReportsByAuthor(@Param("memberId") Long memberId);
+
   /** 숨긴 글과 조회자가 차단한 회원의 글을 뺀다. 비로그인(viewerId = null)이면 차단 조건은 항상 통과한다. */
   String VISIBLE_TO_VIEWER =
       """

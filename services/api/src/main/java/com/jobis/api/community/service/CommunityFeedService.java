@@ -82,7 +82,7 @@ public class CommunityFeedService {
             .findById(memberId)
             .filter(found -> found.getDeletedAt() == null)
             .orElseThrow(CommunityException::memberNotFound);
-    Author author = new Author(member.getId(), member.getNickname());
+    Author author = Author.of(member);
     int pageSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
     if (blockRepository.existsById(new CommunityMemberBlockId(viewerId, memberId))) {
       return new MemberPosts(author, List.of(), 0, pageSize, false, true);
