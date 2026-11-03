@@ -6,15 +6,18 @@ import { formCheckMessage, readFormCheck, startFormCheck, type FormCheck } from 
 
 /** 공개 실제 양식 확인 결과. 기존 편집 중 문항·답변을 덮어쓰지 않는다. */
 export type FormCheckHandle = { start: () => void };
+export type ConfirmedFormQuestion = { question: string; maxLength: number };
 export function FormCheckPanel({
   applicationUrl,
   purpose = "check",
   autoStart = false,
+  onUseQuestion,
   ref,
 }: {
   applicationUrl?: string;
   purpose?: FormCheck["purpose"];
   autoStart?: boolean;
+  onUseQuestion?: (question: ConfirmedFormQuestion) => void;
   ref?: Ref<FormCheckHandle>;
 }) {
   const auth = useAuth();
@@ -142,6 +145,21 @@ export function FormCheckPanel({
                       ? ` · HTML 입력 한도 ${q.controls[0].html_maxlength} (UTF-16 단위)`
                       : " · 입력 길이 제한 미확인"}
                   </p>
+                  {onUseQuestion && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUseQuestion({
+                          question: q.label,
+                          maxLength:
+                            q.controls.length === 1 ? (q.controls[0].html_maxlength ?? 0) : 0,
+                        })
+                      }
+                      className="mt-1 rounded border border-primary/30 px-2 py-1 text-xs text-primary"
+                    >
+                      이 문항을 편집기에 사용
+                    </button>
+                  )}
                 </li>
               ))}
             </ol>
