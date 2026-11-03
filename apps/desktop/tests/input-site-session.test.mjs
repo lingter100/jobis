@@ -5,6 +5,8 @@ import {
   InputSiteSessions,
   inputSessionPolicy,
   scopedInputState,
+  captureInputState,
+  restoreInputTabState,
 } from "../src/input-site-session.mjs";
 import { inputPageRequestAllowed } from "../src/input-page-policy.mjs";
 
@@ -36,6 +38,37 @@ const state = () => ({
       ],
     },
   ],
+});
+
+test('Fairy 탭 인증은 확인한 회사의 허용 키만 보호 상태로 넘긴다',()=>{
+  const fairy='https://kimm.fairy.im',policy=inputSessionPolicy(fairy);
+  const raw={cookies:[],origins:[],sessionStorage:[{origin:fairy,entries:[
+    {name:'access_token',value:'SYNTHETIC_ONLY'},{name:'workspace',value:'synthetic-workspace'},
+    {name:'unrelated',value:'DO_NOT_COPY'}]},{origin:'https://other.fairy.im',entries:[{name:'access_token',value:'OTHER'}]}]};
+  const result=scopedInputState(raw,policy,now);
+  assert.deepEqual(result.sessionStorage,[{origin:fairy,entries:raw.sessionStorage[0].entries.slice(0,2)}]);
+  assert.equal(scopedInputState(raw,inputSessionPolicy('https://other.fairy.im'),now).sessionStorage,undefined);
+  assert.equal(raw.sessionStorage[0].entries.length,3);
+});
+
+test('Fairy 새 context에 탭 인증을 복원하고 갱신값·빈 로그아웃 값을 덮어쓰지 않는다',async()=>{
+  const browser=await chromium.launch({headless:true}),fairy='https://kimm.fairy.im',policy=inputSessionPolicy(fairy);
+  try{
+    const source=await browser.newContext();await source.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main>synthetic</main>'}));
+    const page=await source.newPage();await page.goto(fairy+'/sign-in');
+    await page.evaluate(()=>{sessionStorage.setItem('access_token','SYNTHETIC_ONLY');sessionStorage.setItem('workspace','synthetic-workspace');sessionStorage.setItem('unrelated','omit');});
+    const captured=await captureInputState(page,policy);assert.equal(captured.sessionStorage[0].entries.length,2);
+    const context=await browser.newContext();await restoreInputTabState(context,captured,policy);
+    await context.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main>synthetic</main>'}));
+    const fresh=await context.newPage();await fresh.goto(fairy+'/application/application-forms/12?page=1');
+    assert.equal(await fresh.evaluate(()=>sessionStorage.getItem('access_token')),'SYNTHETIC_ONLY');
+    await fresh.evaluate(()=>sessionStorage.setItem('access_token','REFRESHED_SYNTHETIC'));await fresh.reload();
+    assert.equal(await fresh.evaluate(()=>sessionStorage.getItem('access_token')),'REFRESHED_SYNTHETIC');
+    await fresh.evaluate(()=>sessionStorage.setItem('access_token',''));await fresh.reload();
+    assert.equal(await fresh.evaluate(()=>sessionStorage.getItem('access_token')),'');
+    await fresh.goto('https://other.fairy.im/application');
+    assert.equal(await fresh.evaluate(()=>sessionStorage.getItem('access_token')),null);
+  }finally{await browser.close();}
 });
 function fixture() {
   const values = new Map();

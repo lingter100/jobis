@@ -6,7 +6,7 @@ import {
   inputLoginRequestAllowed,
   inputReadbackRequestAllowed,
 } from "./input-page-policy.mjs";
-import { inputSessionPolicy, scopedInputState } from "./input-site-session.mjs";
+import { inputSessionPolicy, scopedInputState, restoreInputTabState } from "./input-site-session.mjs";
 import {
   createDraftWriteGate,
   executeDraftWriteRequest,
@@ -94,19 +94,18 @@ async function openSurface(
     });
     signal.addEventListener("abort", abort, { once: true });
     signal.throwIfAborted();
+    const scopedState = storageState ? scopedInputState(storageState,inputSessionPolicy(target.href)) : undefined;
     const context = await browser.newContext({
       acceptDownloads: false,
       serviceWorkers: "block",
       locale: "ko-KR",
-      ...(storageState
+      ...(scopedState
         ? {
-            storageState: scopedInputState(
-              storageState,
-              inputSessionPolicy(target.href),
-            ),
+            storageState: {cookies:scopedState.cookies,origins:scopedState.origins},
           }
         : {}),
     });
+    if(scopedState)await restoreInputTabState(context,scopedState,inputSessionPolicy(target.href));
     await context.route("**/*", async (route) => {
       const allowed = !draftGate?.blocksRedirect(route.request()) &&
       ((readOnly ? inputReadbackRequestAllowed : manualLogin ? inputLoginRequestAllowed : inputPageRequestAllowed)(

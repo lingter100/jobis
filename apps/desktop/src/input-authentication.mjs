@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
-import { inputSessionPolicy, scopedInputState } from "./input-site-session.mjs";
+import { inputSessionPolicy, captureInputState } from "./input-site-session.mjs";
 
 /** 인증 화면에서는 이메일 등 일반 자료처럼 보이는 칸도 관찰하지 않는다. 값을 읽지 않는다. */
 export async function inputAuthenticationRequired(page, allowedOrigin) {
@@ -60,7 +60,7 @@ export async function openAuthenticatedInput({
     if (!session.authenticationRequired && !(await inputAuthenticationRequired(session.page, policy.origin))) {
       // 저장 세션 확인 중 서버가 갱신한 쿠키까지 보관한다. 이전 로그인 창의 상태로 덮지 않는다.
       await sessions.save(device, job.applicationUrl,
-        scopedInputState(await session.page.context().storageState({ indexedDB: true }), policy));
+        await captureInputState(session.page, policy));
       await checkNow();
       await beforeReady(session);
       await checkNow();
@@ -69,10 +69,7 @@ export async function openAuthenticatedInput({
     }
     const loginUrl = session.loginUrl ?? session.page.url();
     if(new URL(loginUrl).origin!==policy.origin)throw new AgentError('PC_INPUT_ORIGIN_CHANGED');
-    const initialState = scopedInputState(
-      await session.page.context().storageState({ indexedDB: true }),
-      policy,
-    );
+    const initialState = await captureInputState(session.page, policy);
     await session.close();
     session = undefined;
     await authChanged(true);
@@ -87,10 +84,7 @@ export async function openAuthenticatedInput({
       await wait(pollMs, undefined, { signal });
       if (new URL(login.page.url()).origin !== policy.origin)
         throw new AgentError("PC_INPUT_ORIGIN_CHANGED");
-      const state = scopedInputState(
-        await login.page.context().storageState({ indexedDB: true }),
-        policy,
-      );
+      const state = await captureInputState(login.page, policy);
       const digest = createHash("sha256")
         .update(JSON.stringify(state))
         .digest("hex");
@@ -118,7 +112,7 @@ export async function openAuthenticatedInput({
         }
         await checkNow();
         await sessions.save(device, job.applicationUrl,
-          scopedInputState(await session.page.context().storageState({ indexedDB: true }), policy));
+          await captureInputState(session.page, policy));
         await checkNow();
         await beforeReady(session);
         await checkNow();

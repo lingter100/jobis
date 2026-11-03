@@ -20,9 +20,11 @@ export function inputSessionPolicy(value) {
     !url.password &&
     (!url.port || url.port === "443"), "PC_SITE_UNSUPPORTED");
   const lg = url.origin === "https://careers.lg.com";
+  const fairy = url.origin === "https://kimm.fairy.im";
   return {
     origin: url.origin,
-    origins: lg ? [url.origin, "https://api.careers.lg.com"] : [url.origin],
+    origins: lg ? [url.origin, "https://api.careers.lg.com"] : fairy ? [url.origin,"https://app.fairy.im"] : [url.origin],
+    sessionStorageKeys: fairy ? ['access_token','workspace'] : [],
     cookieDomains: lg
       ? ["careers.lg.com", "api.careers.lg.com"]
       : [url.hostname],
@@ -76,7 +78,37 @@ export function scopedInputState(state, policy, now = Date.now()) {
     );
     return policy.origins.includes(origin.origin);
   });
-  return { cookies, origins };
+  const sessionStorage = (Array.isArray(value.sessionStorage) ? value.sessionStorage : []).flatMap(row=>{
+    if(row?.origin!==policy.origin || !policy.sessionStorageKeys?.length)return [];
+    require(Array.isArray(row.entries)&&row.entries.length<=20);
+    const entries=row.entries.filter(e=>policy.sessionStorageKeys.includes(e?.name));
+    require(new Set(entries.map(e=>e.name)).size===entries.length&&entries.every(e=>typeof e.value==='string'&&e.value.length<=16384));
+    return entries.length?[{origin:row.origin,entries}]:[];
+  });
+  require(sessionStorage.length<=1);
+  return { cookies, origins, ...(sessionStorage.length?{sessionStorage}:{}) };
+}
+
+/** 탭 저장소를 쓰는 확인된 사이트만 읽는다. 인증값은 보호 저장소로만 전달한다. */
+export async function captureInputState(page,policy){
+  const state=await page.context().storageState({indexedDB:true});
+  if(policy.sessionStorageKeys?.length){
+    require(new URL(page.url()).origin===policy.origin,'PC_INPUT_ORIGIN_CHANGED');
+    const entries=await page.evaluate(keys=>keys.map(name=>({name,value:sessionStorage.getItem(name)})).filter(e=>e.value!==null),policy.sessionStorageKeys);
+    state.sessionStorage=[{origin:policy.origin,entries}];
+  }
+  return scopedInputState(state,policy);
+}
+
+/** 새 탭의 같은 회사 출처에서만 복원한다. 다른 출처·하위 프레임에는 전달하지 않는다. */
+export async function restoreInputTabState(context,state,policy){
+  const rows=scopedInputState(state,policy).sessionStorage;
+  if(!rows?.length)return;
+  await context.addInitScript(rows=>{
+    if(window!==window.top)return;
+    const row=rows.find(r=>r.origin===location.origin);
+    if(row)for(const entry of row.entries)if(sessionStorage.getItem(entry.name)===null)sessionStorage.setItem(entry.name,entry.value);
+  },rows);
 }
 
 export class InputSiteSessions {
