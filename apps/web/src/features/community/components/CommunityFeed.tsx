@@ -32,7 +32,7 @@ function parseSort(value: string | null): CommunityPostSort {
   );
 }
 
-/** 커뮤니티 본문: 글쓰기 입력, 페르소나, 정렬, 글 목록 */
+/** 커뮤니티 본문: 글쓰기 입력, 정렬, 글 목록 */
 export function CommunityFeed() {
   const { status: authStatus } = useAuth();
   const searchParams = useSearchParams();
