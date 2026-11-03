@@ -513,7 +513,8 @@ CREATE TABLE community_post (
   comment_count  INT          NOT NULL DEFAULT 0 COMMENT '보이는 댓글 수. 댓글 등록 시 +1, 관리자가 댓글을 숨기면 -1, 복구하면 +1을 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬·인기글 점수 기준',
   created_at     DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
   updated_at     DATETIME     NOT NULL COMMENT '수정 시각 (UTC). 사용자 수정 기능은 없고 집계 수 갱신 시 바뀐다',
-  deleted_at     DATETIME     NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다. 복구하면 NULL',
+  deleted_at     DATETIME     NULL     COMMENT '관리자 숨김 시각 (UTC). 관리자 신고 처리(WF-ADM-13)·이용 정지로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다. 복구하면 NULL',
+  author_deleted_at DATETIME  NULL     COMMENT '작성자 삭제 시각 (UTC). 본인 글 삭제(숨김)로 기록하며 행은 지우지 않고 목록·상세에서 제외한다. 관리자 복구와 무관하게 유지되고 되돌리지 않는다',
   PRIMARY KEY (id),
   KEY idx_post_latest (deleted_at, created_at),
   KEY idx_post_like (deleted_at, like_count),
@@ -524,7 +525,8 @@ CREATE TABLE community_post (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='커뮤니티 게시글 (WF-CMT-01·02). 작성자는 회원이다.
 수 컬럼은 목록 정렬용 집계값이다. 정렬은 인기순(like_count)·조회순·댓글순·최신순이며, 같은 값이면 최신 글이 앞선다.
-작성 후 수정·삭제 기능은 제공하지 않는다. 화면에는 작성자의 닉네임(가명)만 표시한다.';
+글 수정은 없고 작성자는 본인 글을 삭제(숨김)할 수 있다(author_deleted_at). 보이는 글은 deleted_at과 author_deleted_at이 모두 NULL인 글이다.
+화면에는 작성자의 닉네임(가명)만 표시한다.';
 
 CREATE TABLE community_comment (
   id          BIGINT    NOT NULL AUTO_INCREMENT COMMENT '댓글 ID',

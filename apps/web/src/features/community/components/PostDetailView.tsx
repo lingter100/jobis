@@ -119,7 +119,12 @@ export function PostDetailView() {
               <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>
             </span>
           </div>
-          <ContentMenu target={{ type: "POST", id: post.id }} author={post.author} />
+          {/* 내 글을 삭제하면 목록으로 돌아간다. */}
+          <ContentMenu
+            target={{ type: "POST", id: post.id }}
+            author={post.author}
+            onDeleted={() => router.replace(ROUTES.community)}
+          />
         </div>
         <h1 className="text-xl font-bold break-keep text-[#222] md:text-2xl">
           {post.type === "POLL" && (

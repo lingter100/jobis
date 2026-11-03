@@ -584,11 +584,13 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
     "memberNickname": "글쓴이",
     "memberEmail": "writer@example.com",
     "memberStatus": "ACTIVE",
-    "hidden": false
+    "hidden": false,
+    "authorDeleted": false
   }
 }
 ```
 
+- `target.authorDeleted`는 작성자가 글을 삭제(숨김)했는지다. 댓글이면 댓글이 달린 글 기준이고 사용자는 항상 `false`다.
 - `target.summary`는 글 제목, 댓글 본문 앞부분, 사용자 닉네임이다. `postId`는 글이면 자신, 댓글이면 달린 글이다. `memberId`는 글·댓글 작성자 또는 신고된 사용자다. 대상 행이 없으면 `exists: false`이고 나머지는 비어 있다.
 - 처리 요청 본문은 `{ "reason": "..." }`이며 1~500자 필수다. 비어 있으면 `400 INVALID_REQUEST`다.
 - 접수 신고가 없으면 `409 NO_PENDING_REPORTS`다(복구 제외). 이미 숨긴 대상을 숨기면 `409 ALREADY_HIDDEN`, 숨기지 않은 대상을 복구하면 `409 NOT_HIDDEN`이다. 다른 경로로 이미 숨기거나 정지한 대상에 남은 신고는 조치 없음으로 정리한다.
@@ -597,7 +599,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ## 커뮤니티 API
 
-정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명), `author.withdrawn`만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 탈퇴한 회원의 글·댓글은 남고 작성자는 `{ "memberId": null, "nickname": "탈퇴한 사용자", "withdrawn": true }`로 내려준다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명), `author.withdrawn`만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 탈퇴한 회원의 글·댓글은 남고 작성자는 `{ "memberId": null, "nickname": "탈퇴한 사용자", "withdrawn": true }`로 내려준다. 숨긴 글·작성자가 삭제한 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
 
 ### `GET /community/posts`
 
@@ -710,7 +712,16 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 - `poll`은 투표 글만 있고 일반 글은 `null`이다.
 - 투표 결과(`voteCount`, `totalVotes`)는 조회자가 투표한 뒤에만 채운다. 투표 전에는 `myOptionId`와 함께 `null`이다.
-- 없는 글·숨긴 글은 `404 POST_NOT_FOUND`다.
+- 없는 글·숨긴 글·작성자가 삭제한 글은 `404 POST_NOT_FOUND`다.
+
+### `DELETE /community/posts/{postId}`
+
+로그인 필요. 본인 글을 삭제(숨김)한다. 행은 지우지 않고 `author_deleted_at`만 기록하며 되돌리기는 없다. 응답은 `204 No Content`다.
+
+- 남의 글이면 `403 NOT_POST_AUTHOR`, 없는 글이면 `404 POST_NOT_FOUND`다.
+- 이미 삭제한 글이나 관리자가 숨긴 본인 글도 `204`다. 관리자가 신고를 복구해도 작성자 삭제는 유지된다.
+- 삭제한 글은 피드·인기글·상세·댓글·투표·좋아요·사용자별 목록·신고에서 숨긴 글과 같이 다룬다.
+- 댓글 삭제 API는 없다.
 
 ### `GET /community/posts/{postId}/comments`
 

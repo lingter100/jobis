@@ -335,7 +335,12 @@ public class AdminReportService {
           CommunityPost post = posts.get(id);
           yield post == null
               ? missing()
-              : target(post.getTitle(), id, post.getAuthor().getId(), post.getHiddenAt() != null);
+              : target(
+                  post.getTitle(),
+                  id,
+                  post.getAuthor().getId(),
+                  post.getHiddenAt() != null,
+                  post.getAuthorDeletedAt() != null);
         }
         case COMMENT -> {
           CommunityComment comment = comments.get(id);
@@ -345,16 +350,18 @@ public class AdminReportService {
                   excerpt(comment.getBody()),
                   comment.getPost().getId(),
                   comment.getAuthor().getId(),
-                  comment.getHiddenAt() != null);
+                  comment.getHiddenAt() != null,
+                  comment.getPost().getAuthorDeletedAt() != null);
         }
         case MEMBER -> {
           Member member = members.get(id);
-          yield member == null ? missing() : target(member.getNickname(), null, id, false);
+          yield member == null ? missing() : target(member.getNickname(), null, id, false, false);
         }
       };
     }
 
-    private Target target(String summary, Long postId, Long memberId, boolean hidden) {
+    private Target target(
+        String summary, Long postId, Long memberId, boolean hidden, boolean authorDeleted) {
       Member member = members.get(memberId);
       return new Target(
           true,
@@ -364,11 +371,12 @@ public class AdminReportService {
           member == null ? null : member.getNickname(),
           member == null ? null : member.getEmail(),
           member == null ? null : member.getStatus().name(),
-          hidden);
+          hidden,
+          authorDeleted);
     }
 
     private static Target missing() {
-      return new Target(false, null, null, null, null, null, null, false);
+      return new Target(false, null, null, null, null, null, null, false, false);
     }
 
     private static String excerpt(String body) {

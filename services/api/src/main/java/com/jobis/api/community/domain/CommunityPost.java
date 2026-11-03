@@ -51,9 +51,13 @@ public class CommunityPost {
   @Column(name = "updated_at", nullable = false)
   private Instant updatedAt;
 
-  /** 관리자 신고 처리로 숨긴 시각. 사용자 삭제 기능은 없다. */
+  /** 관리자 신고 처리로 숨긴 시각. 관리자가 복구하면 null로 돌아간다. */
   @Column(name = "deleted_at")
   private Instant hiddenAt;
+
+  /** 작성자가 삭제(숨김)한 시각. 관리자 숨김과 따로 기록하며 되돌리지 않는다. */
+  @Column(name = "author_deleted_at")
+  private Instant authorDeletedAt;
 
   protected CommunityPost() {}
 
@@ -104,6 +108,18 @@ public class CommunityPost {
 
   public Instant getHiddenAt() {
     return hiddenAt;
+  }
+
+  public Instant getAuthorDeletedAt() {
+    return authorDeletedAt;
+  }
+
+  /** 작성자가 삭제(숨김)한다. 이미 삭제한 글이면 처음 시각을 유지한다. */
+  public void deleteByAuthor(Instant now) {
+    if (authorDeletedAt == null) {
+      authorDeletedAt = now;
+      updatedAt = now;
+    }
   }
 
   /** 관리자 신고 처리로 숨긴다 (WF-ADM-13). */

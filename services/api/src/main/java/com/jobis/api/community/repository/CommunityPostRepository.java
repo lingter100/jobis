@@ -24,10 +24,16 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
           + " order by p.id")
   List<CommunityPost> findWithReceivedReportsByAuthor(@Param("memberId") Long memberId);
 
-  /** 숨긴 글과 조회자가 차단한 회원의 글을 뺀다. 비로그인(viewerId = null)이면 차단 조건은 항상 통과한다. */
+  /** 관리자가 숨기지 않았고 작성자도 삭제하지 않은 글. */
+  String VISIBLE = "p.hiddenAt is null and p.authorDeletedAt is null";
+
+  /**
+   * 숨긴 글·작성자가 삭제한 글과 조회자가 차단한 회원의 글을 뺀다. 비로그인(viewerId = null)이면 차단 조건은 항상 통과한다.
+   */
   String VISIBLE_TO_VIEWER =
       """
       p.hiddenAt is null
+      and p.authorDeletedAt is null
       and not exists (
         select 1 from CommunityMemberBlock b
         where b.id.blockerId = :viewerId and b.id.blockedId = p.author.id)
@@ -46,17 +52,19 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
 
   @Query(
       "select p from CommunityPost p join fetch p.author"
-          + " where p.id = :id and p.hiddenAt is null")
+          + " where p.id = :id and "
+          + VISIBLE)
   Optional<CommunityPost> findVisibleById(@Param("id") Long id);
 
-  /** 한 회원이 쓴 글, 최신순. 숨긴 글은 뺀다. */
+  /** 한 회원이 쓴 글, 최신순. 숨긴 글과 작성자가 삭제한 글은 뺀다. */
   @Query(
       "select p from CommunityPost p join fetch p.author"
-          + " where p.author.id = :memberId and p.hiddenAt is null"
+          + " where p.author.id = :memberId and "
+          + VISIBLE
           + " order by p.createdAt desc, p.id desc")
   Slice<CommunityPost> findByAuthor(@Param("memberId") Long memberId, Pageable pageable);
 
-  /** 숨긴 글과 조회자가 차단한 회원의 글은 "보이지 않는 글"로 본다(요구사항 5.14.1절). */
+  /** 숨긴 글·작성자가 삭제한 글과 조회자가 차단한 회원의 글은 "보이지 않는 글"로 본다(요구사항 5.14.1절). */
   @Query(
       "select p from CommunityPost p join fetch p.author where p.id = :id and "
           + VISIBLE_TO_VIEWER)
@@ -66,8 +74,7 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
   /** 집계 수는 동시 요청에도 값이 유실되지 않도록 DB에서 직접 더한다. */
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(
-      "update CommunityPost p set p.viewCount = p.viewCount + 1"
-          + " where p.id = :id and p.hiddenAt is null")
+      "update CommunityPost p set p.viewCount = p.viewCount + 1 where p.id = :id and " + VISIBLE)
   int incrementViewCount(@Param("id") Long id);
 
   @Modifying(clearAutomatically = true, flushAutomatically = true)

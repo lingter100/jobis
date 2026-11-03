@@ -139,6 +139,14 @@ export const communityApi = {
     return request<CommunityMemberPosts>(`/api/v1/community/members/${memberId}/posts?${query}`);
   },
 
+  /** 본인 글 삭제(숨김). 남의 글이면 403 NOT_POST_AUTHOR, 이미 삭제한 글은 오류 없이 끝난다. */
+  async deletePost(postId: number) {
+    return request<void>(`/api/v1/community/posts/${postId}`, {
+      method: "DELETE",
+      headers: await csrfHeaders(),
+    });
+  },
+
   /** 내가 차단한 사용자 목록 (최근 차단순) */
   getBlocks() {
     return request<{ items: CommunityBlockedMember[] }>("/api/v1/community/blocks");

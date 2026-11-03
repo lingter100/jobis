@@ -112,6 +112,13 @@ export function CommunityFeed() {
     );
   }
 
+  /** 삭제한 내 글을 다시 불러오지 않고 바로 지운다. */
+  function removePost(postId: number) {
+    setFeed((prev) =>
+      prev ? { ...prev, items: prev.items.filter((post) => post.id !== postId) } : prev,
+    );
+  }
+
   function updateLike(postId: number, state: CommunityLikeState) {
     setFeed((prev) =>
       prev
@@ -207,6 +214,7 @@ export function CommunityFeed() {
                   now={feed.fetchedAt}
                   onLikeChange={(state) => updateLike(post.id, state)}
                   onBlocked={removeAuthor}
+                  onDeleted={() => removePost(post.id)}
                 />
               </li>
             ))}

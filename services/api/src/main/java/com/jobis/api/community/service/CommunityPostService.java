@@ -19,7 +19,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 글·투표 작성과 상세 조회. 작성 후 수정·삭제 기능은 제공하지 않는다(요구사항 5.14.1절). */
+/** 글·투표 작성, 상세 조회, 본인 글 삭제(숨김). 글 수정은 제공하지 않는다(요구사항 5.14.1절). */
 @Service
 public class CommunityPostService {
 
@@ -64,6 +64,20 @@ public class CommunityPostService {
     boolean likedByMe = likeRepository.existsById(new PostMemberId(postId, viewerId));
     PollView poll = post.getType() == PostType.POLL ? pollService.view(postId, viewerId) : null;
     return PostDetail.of(post, likedByMe, poll);
+  }
+
+  /**
+   * 작성자 본인의 글을 삭제(숨김)한다. 행은 지우지 않고 author_deleted_at만 기록하며 되돌리지 않는다. 남의 글이면 403, 없는 글이면
+   * 404다. 이미 삭제했거나 관리자가 숨긴 글이어도 오류 없이 삭제 상태로 둔다.
+   */
+  @Transactional
+  public void deleteByAuthor(Long postId, Long memberId) {
+    CommunityPost post =
+        postRepository.findById(postId).orElseThrow(CommunityException::postNotFound);
+    if (!post.getAuthor().getId().equals(memberId)) {
+      throw CommunityException.notPostAuthor();
+    }
+    post.deleteByAuthor(clock.instant());
   }
 
   /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. */

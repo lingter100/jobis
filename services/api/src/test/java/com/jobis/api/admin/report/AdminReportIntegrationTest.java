@@ -1,6 +1,7 @@
 package com.jobis.api.admin.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -288,6 +289,38 @@ class AdminReportIntegrationTest {
         .hasSize(1);
     assertThat(audits("MEMBER_SUSPEND").get(0).get("detail_json").toString())
         .contains("\"reports\":1", "\"hiddenPosts\":1", "\"hiddenComments\":0");
+  }
+
+  @Test
+  void restoringReportKeepsPostDeletedByAuthor() throws Exception {
+    long post = createPost("작성자가 지울 글");
+    long comment = comment(post, "그 글의 댓글");
+    report(first, "POST", post, "광고").andExpect(status().isCreated());
+    report(first, "COMMENT", comment, "욕설").andExpect(status().isCreated());
+    action("POST", post, "hide", "광고 글").andExpect(status().isOk());
+
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/community/posts/" + post), writer))
+        .andExpect(status().isNoContent());
+    action("POST", post, "restore", "오판")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target.hidden").value(false))
+        .andExpect(jsonPath("$.target.authorDeleted").value(true));
+
+    // 관리자 복구는 deleted_at만 되돌리고 작성자 삭제는 그대로라 계속 보이지 않는다.
+    mockMvc
+        .perform(get("/api/v1/community/posts/{id}", post).cookie(first))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(get("/api/v1/admin/reports/COMMENT/" + comment).cookie(admin))
+        .andExpect(jsonPath("$.target.authorDeleted").value(true));
+    mockMvc
+        .perform(
+            get("/api/v1/admin/reports")
+                .param("targetType", "POST")
+                .param("status", "RESOLVED")
+                .cookie(admin))
+        .andExpect(jsonPath("$.items[0].target.authorDeleted").value(true));
   }
 
   @Test

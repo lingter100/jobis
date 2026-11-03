@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,6 +66,13 @@ public class CommunityPostController {
         postService.create(
             member.id(), request.type(), request.title(), request.body(), request.options());
     return Map.of("id", postId);
+  }
+
+  /** 로그인 필요. 본인 글만 삭제(숨김)할 수 있고, 이미 삭제한 글이어도 204다. */
+  @DeleteMapping("/{postId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void delete(@AuthenticationPrincipal AuthenticatedMember member, @PathVariable Long postId) {
+    postService.deleteByAuthor(postId, member.id());
   }
 
   private static Long viewerId(AuthenticatedMember member) {

@@ -31,6 +31,11 @@ public class CommunityException extends RuntimeException {
     return new CommunityException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없습니다.");
   }
 
+  public static CommunityException notPostAuthor() {
+    return new CommunityException(
+        HttpStatus.FORBIDDEN, "NOT_POST_AUTHOR", "본인이 쓴 글만 삭제할 수 있습니다.");
+  }
+
   public static CommunityException memberNotFound() {
     return new CommunityException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "사용자를 찾을 수 없습니다.");
   }

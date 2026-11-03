@@ -18,6 +18,7 @@ export function PostListItem({
   now,
   onLikeChange,
   onBlocked,
+  onDeleted,
 }: {
   post: CommunityPostSummary;
   isFirst: boolean;
@@ -25,6 +26,8 @@ export function PostListItem({
   now: number;
   onLikeChange: (state: CommunityLikeState) => void;
   onBlocked: (memberId: number) => void;
+  /** 내 글을 삭제하면 목록에서 지운다. */
+  onDeleted: () => void;
 }) {
   // 비로그인은 글을 누르면 로그인 화면으로 이동한다.
   const href = signedIn ? ROUTES.communityView(post.id) : ROUTES.auth;
@@ -37,7 +40,11 @@ export function PostListItem({
             · <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, now)}</time>
           </span>
         </div>
-        <ContentMenu target={{ type: "POST", id: post.id }} author={post.author} />
+        <ContentMenu
+          target={{ type: "POST", id: post.id }}
+          author={post.author}
+          onDeleted={onDeleted}
+        />
       </header>
 
       <Link href={href} className="block">
