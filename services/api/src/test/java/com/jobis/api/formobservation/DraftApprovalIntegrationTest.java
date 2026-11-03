@@ -154,6 +154,33 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     getDraft(draft).andExpect(jsonPath("$.recheckHistory.length()").value(3)).andExpect(jsonPath("$.state").value("needs_review"));
   }
   private final String mrsKey="mrs-"+"a".repeat(24);
+  private final String fairyKey="fairy-"+"a".repeat(24);
+  Map<String,Object> fairyInput() throws Exception {
+    String url="https://kimm.fairy.im/application/application-forms/12?page=3",row=UUID.randomUUID().toString();
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","합성 교육","values",Map.of("name","고정 원문")))));
+    mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
+    var job=claimed();var oi=observationInput();oi.put("pageUrl",url);oi.put("fields",List.of(textField()));
+    var obs=body(agent(device,"observations",oi).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
+    var grant=grantInput(obs);grant.put("selection",mrsSelection);grant.put("previewHash",body(preview(mrsSelection,1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef","question_1","materialRef",mrsMaterial)));
+    approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
+    return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","inputJobId",job.get("id"),"adapterId","fairy-step.v1","sectorId","4",
+      "before",Map.of("principalSha256","a".repeat(64),"targetSha256",FormWorkspaceService.hash(List.of("fairy-step.v1","12","4")),"formSha256","b".repeat(64),"state","draft","fields",List.of(Map.of("key",fairyKey,"kind","TEXT","sha256",FormObservationValidator.hash("")))),
+      "questions",List.of(Map.of("key",fairyKey,"label","합성 교육명","maxLength",100))));
+  }
+  @Test void fairyUsesExistingApprovalAndRevocationWithoutRewritingSource() throws Exception {
+    var prepared=body(agent(device,"drafts",fairyInput()).andExpect(status().isOk()).andExpect(jsonPath("$.scope").value("fairy_approved_fields")));
+    var grant=mrsGrant(prepared);grant.put("bindings",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial)));
+    var approved=body(saveGrant((String)prepared.get("id"),grant,1).andExpect(status().isOk()));var consumed=consumeDraft(approved);
+    assertThat(json.writeValueAsString(approved)).contains(FormObservationValidator.hash("고정 원문"));
+    jdbc.update("UPDATE application_profile SET revision=2 WHERE member_id=1");
+    agent(device,"drafts/"+approved.get("id")+"/check",Map.of("consumeToken",consumed.get("consumeToken"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+  }
+  @Test void fairyStageAndLegacyProviderCannotBeSubstituted() throws Exception {
+    var input=fairyInput();input.put("sectorId","3");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_SITE_TARGET_MISMATCH"));
+    input.put("sectorId","4");input.put("adapterId","mrs-step.v1");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_ADAPTER_UNSUPPORTED"));
+  }
   Map<String,Object> mrsSelection;
   String mrsMaterial;
   Map<String,Object> mrsInput(String step) throws Exception {

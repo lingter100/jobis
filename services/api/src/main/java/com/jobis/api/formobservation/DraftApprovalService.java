@@ -47,7 +47,7 @@ public class DraftApprovalService {
     var source=source(row.owner,row.job);var target=FormObservationValidator.read((String)source.get("target_json"));
     result.put("applicationUrl",steps.url(row.job,(String)target.get("applicationUrl")));result.put("postingId",source.get("posting_id"));result.put("positionId",source.get("position_id"));
     result.put("savedInSite",Set.of("saved_verified","saved_reference_verified").contains(row.state));
-    result.put("scope",row.preparation.adapterId().equals("lg-introduces.v1")?"lg_introductions_only":row.preparation.adapterId().equals("mrs-step.v1")?"mrs_approved_step":"autoever_approved_fields");
+    result.put("scope",row.preparation.adapterId().equals("fairy-step.v1")?"fairy_approved_fields":row.preparation.adapterId().equals("lg-introduces.v1")?"lg_introductions_only":row.preparation.adapterId().equals("mrs-step.v1")?"mrs_approved_step":"autoever_approved_fields");
     result.put("fileVerification",row.preparation.questions().stream().anyMatch(q->"FILE_REFERENCE".equals(q.kind()))?"server_reference":"not_applicable");
     result.put("submissionAuthorized",false);rechecks.decorate(row.owner,row.id,result);result.put("nextStep",steps.next(row.owner,row.id));return result;
   }
@@ -79,11 +79,12 @@ public class DraftApprovalService {
   private void validatePreparation(Prepare input,Map<String,Object> source,Map<String,Object> target,String device){
     require(source.get("device_id").equals(device)&&"input_verified".equals(source.get("state")),422,"DRAFT_SOURCE_JOB_INVALID");
     require(now().isBefore(((Timestamp)source.get("expires_at")).toInstant()),409,"DRAFT_SOURCE_EXPIRED");currentSource(source,target);
-    String url=steps.url(input.inputJobId().toString(),(String)target.get("applicationUrl"));boolean autoever=input.adapterId().equals("autoever-application.v1"),mrs=input.adapterId().equals("mrs-step.v1");
+    String url=steps.url(input.inputJobId().toString(),(String)target.get("applicationUrl"));boolean autoever=input.adapterId().equals("autoever-application.v1"),mrs=input.adapterId().equals("mrs-step.v1"),fairy=input.adapterId().equals("fairy-step.v1");
     steps.check(input.inputJobId().toString(),Long.parseLong(input.expectedOwnerId()));
-    require(url!=null&&(mrs?url.matches("https://wins21\\.recruiter\\.co\\.kr/v1/applicant/resume-form/[1-9][0-9]{0,9}\\?step=[1-4]"):autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
+    require(url!=null&&(fairy?url.matches("https://kimm\\.fairy\\.im/application/application-forms/[1-9][0-9]{0,9}\\?page=(?:0|[1-9]|1[0-9])"):mrs?url.matches("https://wins21\\.recruiter\\.co\\.kr/v1/applicant/resume-form/[1-9][0-9]{0,9}\\?step=[1-4]"):autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
         url.matches("https://careers\\.lg\\.com/apply/detail\\?id=[1-9][0-9]{0,9}")),422,"DRAFT_ADAPTER_UNSUPPORTED");
-    String notice=mrs?url.substring(url.lastIndexOf('/')+1,url.indexOf('?')):autoever?url.split("/")[5]:url.substring(url.lastIndexOf('=')+1);
+    String notice=(mrs||fairy)?url.substring(url.lastIndexOf('/')+1,url.indexOf('?')):autoever?url.split("/")[5]:url.substring(url.lastIndexOf('=')+1);
+    require(!fairy||Integer.parseInt(url.substring(url.lastIndexOf('=')+1))+1==Long.parseLong(input.sectorId()),422,"DRAFT_SITE_TARGET_MISMATCH");
     require(!autoever||notice.equals(input.sectorId()),422,"DRAFT_SITE_TARGET_MISMATCH");
     require(!mrs||url.endsWith("?step="+input.sectorId()),422,"DRAFT_SITE_TARGET_MISMATCH");
     require(input.before().targetSha256().equals(FormWorkspaceService.hash(List.of(input.adapterId(),notice,input.sectorId()))),422,"DRAFT_SITE_TARGET_MISMATCH");
@@ -91,13 +92,13 @@ public class DraftApprovalService {
     require(new HashSet<>(keys).size()==keys.size()&&new HashSet<>(questions).size()==questions.size()&&new HashSet<>(keys).equals(new HashSet<>(questions)),422,"DRAFT_FIELDS_MISMATCH");
     require(input.questions().stream().allMatch(q->q.minLength()==null||q.maxLength()==null||q.minLength()<=q.maxLength()),422,"DRAFT_LENGTH_INVALID");
     for(var q:input.questions()) {
-      require(mrs?q.key().matches("mrs-[a-f0-9]{24}"):!q.key().startsWith("mrs-"),422,"DRAFT_FIELDS_MISMATCH");
+      require(fairy?q.key().matches("fairy-[a-f0-9]{24}"):mrs?q.key().matches("mrs-[a-f0-9]{24}"):!q.key().startsWith("mrs-")&&!q.key().startsWith("fairy-"),422,"DRAFT_FIELDS_MISMATCH");
       var field=input.before().fields().stream().filter(f->f.key().equals(q.key())).findFirst().orElseThrow();
       boolean file="FILE_REFERENCE".equals(q.kind());
       if(file) require((autoever||mrs)&&field.kind().equals("FILE_REFERENCE")&&field.size()!=null&&q.size()!=null&&q.sourceSha256()!=null&&q.referenceSha256()!=null
           &&q.minLength()==null&&q.maxLength()==null&&(mrs?(input.sectorId().equals("1")&&"PHOTO".equals(q.purpose())||input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
           ((q.key().equals("file-resume")&&"RESUME".equals(q.purpose()))||(q.key().equals("file-cover-letter")&&"COVER_LETTER".equals(q.purpose())))),422,"DRAFT_FILE_PROOF_INVALID");
-      else require(field.kind().equals("TEXT")&&field.size()==null&&(mrs?!input.sectorId().equals("1"):q.key().startsWith("question-"))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
+      else require(field.kind().equals("TEXT")&&field.size()==null&&(fairy|| (mrs?!input.sectorId().equals("1"):q.key().startsWith("question-")))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
           422,"DRAFT_FIELDS_MISMATCH");
     }
   }
@@ -122,8 +123,8 @@ public class DraftApprovalService {
     steps.check(row.job,row.owner);
     owner(row.owner,input.expectedOwnerId());owner(row.owner,input.selection().expectedOwnerId());var source=source(row.owner,row.job);currentSource(source,target);
     require(source.get("posting_id").equals(input.selection().postingId())&&source.get("position_id").equals(input.selection().positionId()),422,"DRAFT_TARGET_MISMATCH");
-    boolean autoever=row.preparation.adapterId().equals("autoever-application.v1"),mrs=row.preparation.adapterId().equals("mrs-step.v1");
-    require((autoever||mrs||input.selection().files().isEmpty())&&(mrs||input.selection().profile().isEmpty()),422,"DRAFT_SCOPE_UNSUPPORTED");
+    boolean autoever=row.preparation.adapterId().equals("autoever-application.v1"),mrs=row.preparation.adapterId().equals("mrs-step.v1"),fairy=row.preparation.adapterId().equals("fairy-step.v1");
+    require((autoever||mrs||input.selection().files().isEmpty())&&(mrs||fairy||input.selection().profile().isEmpty()),422,"DRAFT_SCOPE_UNSUPPORTED");
     var preview=materials.resolve(row.owner,input.selection(),target);
     require("ready_for_field_review".equals(preview.get("status")),422,"MATERIAL_REVIEW_REQUIRED");require(input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
     var candidates=new HashMap<String,Map<String,Object>>();for(var item:(List<Map<String,Object>>)preview.get("materials"))candidates.put((String)item.get("materialRef"),item);
@@ -137,7 +138,7 @@ public class DraftApprovalService {
         var file=(Map<?,?>)material.get("file");
         require(file!=null&&question.sourceSha256().equals(file.get("sha256"))&&file.get("sizeBytes") instanceof Number size&&question.size()==size.longValue(),422,"DRAFT_FILE_SOURCE_CHANGED");
       }else {
-        require(mrs?(!row.preparation.sectorId().equals("4")?"profile".equals(material.get("kind")):"answer".equals(material.get("kind"))):"answer".equals(material.get("kind")),422,"DRAFT_MATERIAL_INVALID");
+        require(fairy?("profile".equals(material.get("kind"))||"answer".equals(material.get("kind"))):mrs?(!row.preparation.sectorId().equals("4")?"profile".equals(material.get("kind")):"answer".equals(material.get("kind"))):"answer".equals(material.get("kind")),422,"DRAFT_MATERIAL_INVALID");
         String text=(String)material.get("text");require(!text.contains("\r")&&(question.minLength()==null||text.length()>=question.minLength())&&(question.maxLength()==null||text.length()<=question.maxLength()),422,"DRAFT_ANSWER_LENGTH_OR_FORMAT");
       }
       require(bound.put(binding.key(),material)==null,422,"DRAFT_BINDING_DUPLICATE");

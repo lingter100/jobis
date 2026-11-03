@@ -9,7 +9,7 @@ import java.util.UUID;
 public final class DraftApprovalInput {
   private DraftApprovalInput() {}
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-  public record Field(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}") String key,
+  public record Field(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}|fairy-[a-f0-9]{24}") String key,
       @NotBlank @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sha256,
       @PositiveOrZero @Max(10485760) Long size) {}
   public record Manifest(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String principalSha256,
@@ -17,17 +17,17 @@ public final class DraftApprovalInput {
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String formSha256,@NotBlank @Pattern(regexp="draft") String state,
       @NotNull @Size(min=1,max=30) List<@NotNull @Valid Field> fields) {}
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-  public record Question(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}") String key,
+  public record Question(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}|fairy-[a-f0-9]{24}") String key,
       @NotBlank @Size(max=10000) String label,@PositiveOrZero @Max(100000) Integer minLength,
       @PositiveOrZero @Max(100000) Integer maxLength,
       @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION|PHOTO") String purpose,
       @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,@Pattern(regexp="[a-f0-9]{64}") String referenceSha256,
       @Positive @Max(10485760) Long size) {}
   public record Prepare(@NotNull UUID id,@NotBlank @Size(max=19) String expectedOwnerId,@NotNull UUID inputJobId,
-      @NotBlank @Pattern(regexp="lg-introduces\\.v1|autoever-application\\.v1|mrs-step\\.v1") String adapterId,
+      @NotBlank @Pattern(regexp="lg-introduces\\.v1|autoever-application\\.v1|mrs-step\\.v1|fairy-step\\.v1") String adapterId,
       @NotBlank @Pattern(regexp="[1-9][0-9]{0,9}") String sectorId,
       @NotNull @Valid Manifest before,@NotNull @Size(min=1,max=30) List<@NotNull @Valid Question> questions) {}
-  public record Binding(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}") String key,
+  public record Binding(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}|fairy-[a-f0-9]{24}") String key,
       @NotBlank @Size(max=100) String materialRef) {}
   public record Approve(@NotBlank @Size(max=19) String expectedOwnerId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String preparationHash,

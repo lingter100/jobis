@@ -35,7 +35,7 @@ public final class ApplicationProfileSchema {
       new Section(Kind.AWARD,"수상",30,List.of(text("name","수상명"),text("issuer","수여기관"),
           date("awardedDate","수상일"),longText("description","수상 내용"))),
       new Section(Kind.TRAINING,"교육",30,List.of(text("name","교육명"),text("organization","교육기관"),
-          month("startMonth","시작 연월"),month("endMonth","종료 연월"),text("hours","교육 시간"),longText("description","교육 내용"))),
+          month("startMonth","시작 연월"),month("endMonth","종료 연월"),text("hours","교육 시간"),longText("description","교육 내용"),date("startDate","교육 시작일"),date("endDate","교육 종료일"))),
       new Section(Kind.LINK,"링크",20,List.of(text("label","링크 이름"),new Field("url","주소","url",2000)))
   );
   public static Section section(Kind kind) { return SECTIONS.stream().filter(s->s.kind()==kind).findFirst().orElseThrow(); }
