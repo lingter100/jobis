@@ -56,6 +56,12 @@
 | [TS-0044](troubleshooting/0044-posting-list-reconnect.md) | 목록 갱신의 공고별 DB 재연결 지연 | ai | 해결 (로컬) |
 | [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
 | [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
+| [TS-0047](troubleshooting/0047-local-qwen-json-evidence.md) | 로컬 JSON 제약과 공고 근거 계약 실패 구분 | ai | 원인 확인 |
+| [TS-0048](troubleshooting/0048-posting-semantic-validation.md) | 공고 근거 검사에서 분류 오류·누락 통과 수정 | ai | 검증 로직 수정 완료 |
+| [TS-0049](troubleshooting/0049-posting-batch-publication.md) | 공고 묶음 실행의 허위 완료와 재분석 게시 경합 수정 | ai | 해결 |
+| [TS-0050](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
+| [TS-0051](troubleshooting/0051-company-api-proxy-routing.md) | 기업정보 API 프록시 누락으로 인한 인증 오류 | infra | 배포 확인 대기 |
+| [TS-0052](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
 
 ## 실험
 
@@ -135,3 +141,11 @@
 | [EXP-0074](experiments/0074-posting-list-connection-reuse.md) | 공고 목록 갱신 DB 연결 재사용 검증 | ai | 완료 (로컬) |
 | [EXP-0075](experiments/0075-desktop-preview-compression-memory.md) | 데스크톱 프리뷰 압축 메모리 완화 비교 | infra | 진행 중 |
 | [EXP-0078](experiments/0078-posting-work-conditions.md) | 팀 모델 근무조건 여섯 항목 확장 검증 | ai | CPU 완료·GPU 생략 |
+| [EXP-0079](experiments/0079-posting-qwen-v4-validation.md) | 기본 Qwen3 VL 8B의 개발 공고 전체 항목 검증 | ai | 완료 (대체 실패) |
+| [EXP-0081](experiments/0081-posting-h200-v4-validation.md) | H200 팀 8B 모델의 공고 전체 항목 검증 | ai | 완료 (의미 정확도 미충족) |
+| [EXP-0082](experiments/0082-posting-v41-semantic-validation.md) | 팀 8B 공고 항목 분류·누락 검증 개선 | ai | 검증 완료 (품질 미충족) |
+| [EXP-0083](experiments/0083-posting-field-repair.md) | 팀 8B 근거 연결과 중복 분류 보정 검증 | ai | 표본 검증 완료 (잔여 품질 문제) |
+| [EXP-0084](experiments/0084-posting-completeness.md) | 팀 8B 나머지 항목 분류와 누락 보정 검증 | ai | 회귀 표본 검증 완료 |
+| [EXP-0085](experiments/0085-posting-gpu-rollout.md) | 공용 GPU 실행기 갱신과 기존 공고 재분석 | ai | 진행 중 |
+| [EXP-0150](experiments/0150-posting-extract-8b-soup-gold-weight.md) | 공고 분석 8B 가중치 평균과 정답 가중 학습 | ai | 완료 |
+| [EXP-0151](experiments/0151-posting-extract-8b-soup-mix.md) | 공고 분석 8B 정답 가중 모델의 가중치 평균 | ai | 완료 |

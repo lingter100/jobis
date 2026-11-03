@@ -2,6 +2,7 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { Eye, EyeOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ type AuthMode = "login" | "signup";
 export function AuthForm() {
   const router = useRouter();
   const { googleAuthenticate, login, signup, status, user } = useAuth();
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [mode, setMode] = useState<AuthMode>("login");
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -295,6 +297,7 @@ export function AuthForm() {
   }
 
   const switchMode = (nextMode: AuthMode) => {
+    setPasswordVisible(false);
     setMode(nextMode);
     setErrorMessage("");
     setAdminLoginRequired(false);
@@ -405,7 +408,7 @@ export function AuthForm() {
         </p>
       </div>
 
-      <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
+      <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
         {mode === "signup" && (
           <label className="block text-sm font-medium text-[#333]">
             닉네임
@@ -540,16 +543,32 @@ export function AuthForm() {
               </Link>
             )}
           </span>
-          <Input
-            name="password"
-            type="password"
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            minLength={8}
-            maxLength={64}
-            required
-            className="mt-2 h-12"
-            placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
-          />
+          <div className="relative mt-2">
+            <Input
+              name="password"
+              aria-label="비밀번호"
+              type={passwordVisible ? "text" : "password"}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              minLength={8}
+              maxLength={64}
+              required
+              className="h-12 pr-12 text-base"
+              placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
+            />
+            <button
+              type="button"
+              aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 보기"}
+              aria-pressed={passwordVisible}
+              onClick={() => setPasswordVisible((value) => !value)}
+              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-[#667085] hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              {passwordVisible ? (
+                <EyeOff aria-hidden className="size-5" />
+              ) : (
+                <Eye aria-hidden className="size-5" />
+              )}
+            </button>
+          </div>
         </label>
 
         {errorMessage && (
@@ -568,7 +587,7 @@ export function AuthForm() {
 
         {status === "unavailable" && !errorMessage && (
           <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            인증 서버 상태를 확인하지 못했습니다. 서버 실행 여부를 확인해 주세요.
+            로그인 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.
           </p>
         )}
 
