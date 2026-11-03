@@ -16,6 +16,7 @@ import { runLiveDraftJob } from "./live-draft-job.mjs";
 import { recoverLiveDraftReceipts } from "./live-draft-recovery.mjs";
 import { DraftRecheckClient } from "./draft-recheck-client.mjs";
 import { runDraftRecheckCycle } from "./draft-recheck-runner.mjs";
+import { verifyPreviousStep } from "./verified-step-continuation.mjs";
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -118,6 +119,12 @@ export class PcAgent {
             if(Date.now()>=Date.parse(input.expiresAt))throw new Error("PC_INPUT_SESSION_EXPIRED");},
           openPage:(url:string,abort:AbortSignal,state:any)=>openInputPage(url,this.executablePath,abort,state),
           openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
+          beforeReady:(session:any)=>verifyPreviousStep({job:input,session,signal,
+            check:async()=>{await this.checkAppOwner();signal.throwIfAborted();
+              if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
+              if(Date.now()>=Date.parse(input.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');},
+            openReadback:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
+          }),
         }),
         notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
         afterInputVerified:({session,snapshot,receipts,signal}:any)=>runLiveDraftJob({device,job,session,snapshot,receipts,signal,

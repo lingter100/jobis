@@ -41,6 +41,7 @@ export async function openAuthenticatedInput({
   check,
   signal,
   authChanged,
+  beforeReady = async (_session) => {},
   pollMs = 2000,
 }) {
   const policy = inputSessionPolicy(job.applicationUrl);
@@ -60,6 +61,8 @@ export async function openAuthenticatedInput({
       // 저장 세션 확인 중 서버가 갱신한 쿠키까지 보관한다. 이전 로그인 창의 상태로 덮지 않는다.
       await sessions.save(device, job.applicationUrl,
         scopedInputState(await session.page.context().storageState({ indexedDB: true }), policy));
+      await checkNow();
+      await beforeReady(session);
       await checkNow();
       transferred = true;
       return session;
@@ -116,6 +119,8 @@ export async function openAuthenticatedInput({
         await checkNow();
         await sessions.save(device, job.applicationUrl,
           scopedInputState(await session.page.context().storageState({ indexedDB: true }), policy));
+        await checkNow();
+        await beforeReady(session);
         await checkNow();
         await authChanged(false);
         await checkNow();

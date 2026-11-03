@@ -195,6 +195,20 @@ test("로그인 경로·보이는 비밀번호·인증번호 화면의 이메일
     await context.close();
   }
 });
+test("이전 저장 재조회가 실패하면 기존 로그인과 새 로그인 모두 입력 연결을 넘기지 않음", async () => {
+  for (const existing of [true, false]) {
+    const f = await fixture({ existing });
+    let checked = 0;
+    f.args.beforeReady = async () => { checked++; throw Error("PC_INPUT_PREVIOUS_STEP_DIFFERS"); };
+    try {
+      await assert.rejects(openAuthenticatedInput(f.args), /PC_INPUT_PREVIOUS_STEP_DIFFERS/);
+      assert.equal(checked, 1);
+      assert.equal(f.read().contexts, 0);
+      assert.equal(f.events.includes(false), false);
+    } finally { await f.close(); }
+  }
+});
+
 test("같은 앱의 유효한 저장 상태는 인증 창을 띄우지 않고 원래 양식으로 진행", async () => {
   const f = await fixture({ existing: true });
   try {
