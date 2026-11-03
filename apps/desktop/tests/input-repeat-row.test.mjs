@@ -80,7 +80,7 @@ async function fixture(options = {}) {
           deviceId: device.deviceId,
           approval: {
             observationId: input.id,
-            bindings: input.fields.filter(f=>f.label!=='미선택 문항').map((f) => {
+            bindings: input.fields.filter(f=>f.label!=='미선택 문항'&&!(options.addOnly&&input.controls.some(c=>c.action==='ADD_ROW'))).map((f) => {
               const ref = "profile:" + randomUUID();
               texts.set(ref, values[f.label] ?? "합성 값");
               return { fieldRef: f.ref, materialRef: ref };
@@ -95,6 +95,7 @@ async function fixture(options = {}) {
         return observation;
       },
       resolve: async (_d, id, input) => {
+        if(!grant.approval.bindings.length)return {approvalId:id,navigationRef:input.fieldRef,observationHash:observation.observationHash,action:options.invalidAddGrant?'NEXT':'ADD_ROW',submissionAuthorized:false};
         const binding = grant.approval.bindings.find(
             (b) => b.fieldRef === input.fieldRef,
           ),
@@ -180,6 +181,15 @@ test("추가 승인이 없으면 첫 학력만 입력", async () => {
   } finally {
     await f.close();
   }
+});
+test('기존 칸 재입력 없이 행만 추가하고 새 칸은 다시 승인한다',async()=>{
+ const f=await fixture({addOnly:true});try{
+  const result=await runInputJob(f.params);assert.equal(result.rounds[0].receipts.length,0);assert.equal(result.rounds[1].receipts.length,1);
+  assert.deepEqual(await f.page.locator('input').evaluateAll(xs=>xs.map(x=>x.value)),['','둘째 학교']);assert.equal(await f.page.evaluate(()=>window.adds),1);
+ }finally{await f.close();}
+});
+test('행 추가만 승인해도 직전 중앙 승인 확인이 다르면 클릭하지 않는다',async()=>{
+ const f=await fixture({addOnly:true,invalidAddGrant:true});try{await assert.rejects(()=>runInputJob(f.params),/NAVIGATION/);assert.equal(await f.page.evaluate(()=>window.adds||0),0);}finally{await f.close();}
 });
 
 test("기존 미선택 칸은 보존하고 반복 추가 관찰에는 새 행만 보낸다",async()=>{

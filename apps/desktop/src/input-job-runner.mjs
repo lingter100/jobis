@@ -165,9 +165,10 @@ export async function runInputJob({
       notify(phase, "승인한 원문과 파일을 현재 입력칸에 넣고 확인하고 있어요.");
       receipts = [];
       const bindings = started.approval.approval.bindings;
+      const addOnly=bindings?.length===0&&snapshot.input.controls.some(c=>c.ref===started.approval.approval.navigationRef&&c.action==='ADD_ROW');
       let nextSnapshot, transitionKind = "CONDITIONAL";
       require(Array.isArray(bindings) &&
-        bindings.length > 0 &&
+        (bindings.length > 0 || addOnly) &&
         bindings.length <= 80 &&
         new Set(bindings.map((b) => b.fieldRef)).size ===
           bindings.length, "PC_INPUT_BINDINGS_INVALID");
@@ -261,8 +262,9 @@ export async function runInputJob({
           signal:localSignal,check:async()=>{
             await check();
             require((await ping()).state === "applying", "PC_INPUT_JOB_STOPPED");
-            await materials.resolve(device, started.approval.id, {observationHash:observation.observationHash,
-              siteSessionId:snapshot.input.siteSessionId,pageRevision:snapshot.input.pageRevision,fieldRef:bindings[0].fieldRef});
+            const checked=await materials.resolve(device, started.approval.id, {observationHash:observation.observationHash,
+              siteSessionId:snapshot.input.siteSessionId,pageRevision:snapshot.input.pageRevision,fieldRef:addOnly?navigationRef:bindings[0].fieldRef});
+            if(addOnly)require(checked.approvalId===started.approval.id&&checked.navigationRef===navigationRef&&checked.observationHash===observation.observationHash&&checked.action==='ADD_ROW'&&checked.submissionAuthorized===false,'PC_INPUT_NAVIGATION_REQUIRES_REVIEW');
           }});
         snapshots.add(nextSnapshot);
         transitionKind = control.action;
