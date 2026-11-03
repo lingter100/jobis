@@ -24,6 +24,7 @@ type Draft = {
   approvalHash: string | null;
   executionState: string;
   canRecheck: boolean;
+  nextStep?: { available: boolean; jobId: string | null; step: string | null };
   recheck: Recheck | null;
   recheckHistory: Recheck[];
   expiresAt: string;
@@ -275,6 +276,25 @@ export function DraftSavePanel({
       if (!signal.aborted) setBusy(false);
     }
   }
+  async function nextStep(row: Draft) {
+    if (busy || !lifetime.current || !row.approvalHash) return;
+    const signal = lifetime.current.signal;
+    setBusy(true);
+    setError("");
+    try {
+      await personalRequest(`/automation-drafts/${row.id}/next-step`, signal, "POST", {
+        expectedOwnerId: selection.expectedOwnerId,
+        approvalHash: row.approvalHash,
+      });
+      const current = await personalRequest<Draft>(`/automation-drafts/${row.id}`, signal);
+      if (!signal.aborted) setRows((old) => old.map((r) => (r.id === row.id ? current : r)));
+    } catch {
+      if (!signal.aborted)
+        setError("다음 단계 연결을 확인하지 못했습니다. 다시 누르면 같은 요청을 확인합니다.");
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
   if (!rows.length) return null;
   return (
     <section aria-label="지원서 임시저장 승인" className="my-4 rounded border border-[#ddd] p-4">
@@ -313,6 +333,27 @@ export function DraftSavePanel({
                   ? row.recheck?.result?.fieldsVerified
                   : row.result?.fieldsVerified) ?? 0}
                 개 · 최종 제출 안 함
+              </p>
+            )}
+            {row.nextStep?.available && (
+              <div className="mt-2 rounded border p-2">
+                <p>
+                  확인한 저장 내용을 다시 읽고 {row.nextStep.step}단계의 입력칸을 확인합니다. 다음
+                  단계 자료는 별도로 확인하며 이전 입력·첨부·저장은 반복하지 않습니다.
+                </p>
+                <button
+                  type="button"
+                  className="mt-2 underline"
+                  disabled={busy || !!pending || !!recheckPending}
+                  onClick={() => void nextStep(row)}
+                >
+                  다음 단계 이어서 확인
+                </button>
+              </div>
+            )}
+            {row.nextStep?.jobId && (
+              <p className="mt-2">
+                다음 단계 작업이 연결됐습니다. 위 입력 진행 화면에서 확인해 주세요.
               </p>
             )}
             {row.canRecheck && (

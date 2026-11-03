@@ -173,7 +173,8 @@ export function InputJobPanel({
       <h3 className="font-semibold">PC에서 현재 지원 양식 확인</h3>
       <p className="mt-1 text-sm text-[#666]">
         현재 페이지의 답변·파일 입력칸을 가져옵니다. 로그인이 필요하면 PC 앱이 여는 창에서 직접
-        로그인해 주세요. 확인한 ‘다음’ 버튼의 이동까지 승인하면 다음 화면의 문항도 이어서 확인합니다.
+        로그인해 주세요. 확인한 ‘다음’ 버튼의 이동까지 승인하면 다음 화면의 문항도 이어서
+        확인합니다.
       </p>
       <label className="mt-3 block text-sm">
         작업할 PC
@@ -238,7 +239,9 @@ export function InputJobPanel({
                 <p className="mt-1">
                   {job.errorCode === "PC_LOGIN_WINDOW_CLOSED"
                     ? "로그인 창이 닫혔습니다. 양식 확인을 다시 요청해 주세요."
-                    : "로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요."}
+                    : job.errorCode?.startsWith("PC_INPUT_PREVIOUS_STEP_")
+                      ? "이전 단계의 저장 내용을 새 연결에서 확인하지 못했습니다. 다음 단계 입력·업로드·저장은 시작하지 않았으니, 로그인과 기존 저장 내용을 확인해 주세요."
+                      : "로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요."}
                 </p>
               )}
               {job.state === "awaiting_approval" && choices.length === 1 && (
