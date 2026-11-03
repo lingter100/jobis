@@ -63,6 +63,12 @@ class ApplicationProfileIntegrationTest {
     mvc.perform(get("/api/v1/application-profile?expectedOwnerId=1")).andExpect(status().isUnauthorized());
     mvc.perform(put("/api/v1/application-profile").with(owner(1)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(m))).andExpect(status().isForbidden());
   }
+  @Test void preservesAcademicDetailsWithoutReplacingRepeatedEducation() throws Exception {
+    var rows=List.of(row("EDUCATION",Map.of("school","첫 학교","major","컴퓨터","dayOrNight","주간","majorType","주전공","majorCategory","공학계열","majorGpa","3.80","majorGpaScale","4.5","majorRank","3","majorClassSize","80")),
+      row("EDUCATION",Map.of("school","두번째 학교","gpa","3.9","gpaScale","4.3")));
+    save(input(rows),1).andExpect(status().isOk());
+    assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
+  }
   @Test void noChangePreservesVersionAndStaleSaveCannotResurrectRemovedRows() throws Exception {
     var m=input(List.of(row("PERSONAL",Map.of("fullName","합성"))));save(m,1);m.put("revision",1);
     save(m,1).andExpect(jsonPath("$.revision").value(1));
