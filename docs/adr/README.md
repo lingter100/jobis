@@ -128,3 +128,4 @@
 | [0111](0111-draft-readonly-recheck.md) | 기존 저장 작업의 읽기 전용 재조회와 상태 정정 | 승인 |
 | [0112](0112-mrs-photo-step-boundary.md) | MRS 사진 원본 보존과 저장 확인 후 단계 이동 | 제안 |
 | [0113](0113-verified-step-continuation.md) | 검증된 단계 저장에서만 다음 입력 작업 연결 | 제안 |
+| [0114](0114-fairy-approved-draft.md) | Fairy 지원서의 단계별 승인 저장 연결 | 제안 |
