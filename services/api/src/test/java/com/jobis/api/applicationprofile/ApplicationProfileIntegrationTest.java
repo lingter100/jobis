@@ -69,6 +69,16 @@ class ApplicationProfileIntegrationTest {
     save(input(rows),1).andExpect(status().isOk());
     assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
   }
+  @Test void academicDatesAreOptionalExactAndConsistentWithMonths() throws Exception {
+    var rows=List.of(row("EDUCATION",Map.of("school","연월만 아는 학교","startMonth","2020-03")),
+      row("EDUCATION",Map.of("school","날짜를 아는 학교","startMonth","2020-03","startDate","2020-03-02","endMonth","2024-02","endDate","2024-02-29")));
+    save(input(rows),1).andExpect(status().isOk());
+    assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
+    for(var values:List.of(Map.of("startDate","2020-03"),Map.of("startDate","2025-02-29"),Map.of("startDate","2024-03-02","endDate","2024-03-01"),Map.of("startDate","2020-03-02","startMonth","2020-04"),Map.of("endDate","2024-02-29","endMonth","2024-03"))){
+      var request=input(List.of(row("EDUCATION",values)));request.put("revision",1);save(request,1).andExpect(status().isBadRequest());
+    }
+    assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
+  }
   @Test void noChangePreservesVersionAndStaleSaveCannotResurrectRemovedRows() throws Exception {
     var m=input(List.of(row("PERSONAL",Map.of("fullName","합성"))));save(m,1);m.put("revision",1);
     save(m,1).andExpect(jsonPath("$.revision").value(1));
