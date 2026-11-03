@@ -194,3 +194,4 @@
 | [EXP-0116](experiments/0116-mrs-complex-history.md) | MRS 복합 이력 입력과 새 연결 저장 검증 | desktop | 완료 (한 표본 34항목, 전체 기능 미완료) |
 | [EXP-0117](experiments/0117-draft-readonly-recheck.md) | 기존 저장 작업의 읽기 재검증과 화면 상태 정정 | desktop | 완료 (기존 4건 읽기·화면 정정) |
 | [EXP-0118](experiments/0118-mrs-photo-education-steps.md) | MRS 사진·학력 세부·단계 저장 검증 | desktop | 진행 중 (입력 일부 확인·저장 미완료) |
+| [EXP-0119](experiments/0119-verified-step-continuation.md) | 저장 검증 후 단계 연결과 중복 요청 차단 | desktop | 완료 (합성 통합·회귀, 실제 완주 미확인) |

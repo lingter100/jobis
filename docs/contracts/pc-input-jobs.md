@@ -77,6 +77,18 @@ PC는 현재 회차와 같은 화면의 앞선 회차 입력값·파일 바이�
 
 ## 현재 실행 경계
 
+### 저장 확인 후 다음 단계 연결 (ADR-0113)
+
+`POST /api/v1/automation-drafts/{id}/next-step`은 회원 세션·CSRF와 `{expectedOwnerId, approvalHash}`를 받는다. 임의 URL·기기·공고 ID를 받지 않는다. MRS 저장 성공 또는 가장 최근 재조회 성공을 근거로 1→2, 2→3, 3→4의 입력 작업을 생성한다. 4단계 이후는 409 `DRAFT_NEXT_STEP_UNAVAILABLE`이며 최종 제출 경로가 없다.
+
+같은 저장 건에는 다음 작업 하나만 존재한다. 응답 유실 뒤 재요청해도 같은 작업을 돌려주며 취소·만료된 작업을 되살리지 않는다. 공고의 원본 지원 URL과 target hash는 그대로다. 실행 URL과 부모 저장 승인·결과·재조회 근거는 `automation_input_step_link`에 별도 저장한다. 원문 자료는 이 기록에 복제하지 않는다.
+
+입력 작업 응답의 `continuation`은 `verified-step.v1` 근거와 이전/다음 URL, 이전 준비·승인 manifest를 포함한다. PC는 로그인 확인 후 이전 단계만 새 읽기 전용 연결로 확인한다. 승인 항목·계정·공고 해시가 같아야 다음 단계 관찰로 진행한다. 이 조회에는 입력·업로드·저장 메서드가 없고 쓰기 요청을 차단한다. 첨부 참조 확인은 파일 전체 바이트 확인이 아니다.
+
+중앙은 다음 단계 관찰의 정확한 URL을 검사하며 heartbeat·입력 시작·저장 승인에서도 부모 근거 변경을 차단한다. 주요 409: `DRAFT_APPROVAL_CHANGED`, `DRAFT_TARGET_CHANGED`, `DRAFT_NEXT_STEP_UNAVAILABLE`, `INPUT_STEP_SOURCE_CHANGED`, `INPUT_STEP_PAGE_MISMATCH`. PC 읽기 실패는 `PC_INPUT_PREVIOUS_STEP_UNAVAILABLE`, 값 불일치는 `PC_INPUT_PREVIOUS_STEP_DIFFERS`로 다음 쓰기를 중단한다. 다음 단계 자료 선택·입력·저장은 기존의 별도 승인 계약을 따른다.
+
+저장 목록의 `nextStep:{available,jobId,step}`으로 기존 화면에서 연결한다. 버튼을 다시 눌러도 부모 ID가 같으므로 새 작업이 추가되지 않는다. 이 기능은 승인 항목 확인에 대한 연결이며 지원서 모든 필수 항목의 완료를 뜻하지 않는다. 실제 WINS 신규 다단계 완주는 인증 복구 후 검증해야 하며 설치본·서비스 배포는 아직 하지 않았다.
+
 현재 브라우저는 백그라운드에서 중앙이 정한 공개 HTTPS 주소를 연다. TLS 연결을 검사한 공인 IPv4로 고정하는 기존 프록시를 사용한다. ADR-0096에 따라 같은 앱의 OS 보호 저장소에서 회원·기기·사이트가 일치하는 로그인 상태를 복원한다. 다른 앱/일반 Chrome 프로필은 읽지 않는다. 새 상태는 최대 7일 또는 기기 만료까지이며, 같은 앱의 기존 LG 상태는 현재 기기와 회원을 대조한 뒤 읽는다. 복원 자체를 실제 로그인 성공으로 표시하지 않는다.
 
 자동 입력 창의 요청은 GET/HEAD/OPTIONS와 기존에 확인한 LG 조회 POST만 허용한다. 다른 출처로의 페이지 이동·WebSocket·다운로드·지원서 저장 POST를 막는다. 다른 사이트의 읽기용 POST는 확인 필요다. 수동 로그인 창만 동일 사이트/확인된 API origin의 인증 요청을 허용하며, 앱이 자동으로 입력·클릭하지 않는다.
