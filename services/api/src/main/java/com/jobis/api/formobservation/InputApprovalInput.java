@@ -18,7 +18,7 @@ public final class InputApprovalInput {
     @AssertTrue @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isLabelConsistent() {
       return action!=null&&label!=null&&(action==Navigation.NEXT
-          ? label.matches("다음|다음 단계|Next") : label.matches("(학력|경력|자격증|어학|활동|수상|교육|프로젝트) 추가"));
+          ? label.matches("다음|다음 단계|Next") : label.matches("(학력(?: (?:고등학교|대학교|대학원))?|경력|자격증|어학|활동|수상|교육|프로젝트) 추가"));
     }
   }
   public record Option(@NotBlank @Pattern(regexp="o[0-9]{1,3}") String ref,

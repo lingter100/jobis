@@ -226,6 +226,12 @@ class InputJobIntegrationTest extends InputApprovalIntegrationTest {
       var input=observationInput();input.put("controls",List.of(control));agent(device,"observations",input).andExpect(status().isBadRequest());
     }
   }
+  @Test void academicRepeatControlsDistinguishUniversityAndGraduateScope() throws Exception {
+    var input=observationInput();input.put("controls",List.of(Map.of("ref","university","action","ADD_ROW","label","학력 대학교 추가"),Map.of("ref","graduate","action","ADD_ROW","label","학력 대학원 추가")));
+    agent(device,"observations",input).andExpect(status().isOk()).andExpect(jsonPath("$.observation.controls[0].label").value("학력 대학교 추가"));
+    input.put("id",UUID.randomUUID().toString());input.put("controls",List.of(Map.of("ref","x","action","ADD_ROW","label","학력 제출 추가")));
+    agent(device,"observations",input).andExpect(status().isBadRequest());
+  }
   @Test void addOnlyApprovalRechecksAuthorityWithoutRewritingExistingFields() throws Exception {
     var job=claimed();var input=observationInput();input.put("controls",List.of(Map.of("ref","addSchool","action","ADD_ROW","label","학력 추가"),Map.of("ref","next0","action","NEXT","label","다음")));
     var obs=body(agent(device,"observations",input).andExpect(status().isOk()));
