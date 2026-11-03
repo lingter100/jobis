@@ -33,9 +33,9 @@ public class DraftRecheckService {
   }
   private Map<String,Object> row(long owner,String id){var rows=recheckRows("SELECT * FROM automation_draft_recheck WHERE id=? AND member_id=?",id,owner);require(!rows.isEmpty(),404,"DRAFT_RECHECK_NOT_FOUND");return rows.getFirst();}
   private boolean eligible(Map<String,Object> d){
-    if(!"needs_review".equals(d.get("state"))||d.get("grant_hash")==null||d.get("result_hash")==null)return false;
+    if(!Set.of("needs_review","saved_verified","saved_reference_verified").contains(d.get("state"))||d.get("grant_hash")==null||d.get("result_hash")==null)return false;
     var prep=FormObservationValidator.read((String)d.get("preparation_json"));var result=FormObservationValidator.read((String)d.get("result_json"));
-    return "mrs-step.v1".equals(prep.get("adapterId"))&&Boolean.TRUE.equals(result.get("writeAttempted"));
+    return Set.of("mrs-step.v1","fairy-step.v1").contains(prep.get("adapterId"))&&Boolean.TRUE.equals(result.get("writeAttempted"));
   }
   private void expire(long owner){work.jdbc.update("UPDATE automation_draft_recheck SET state='expired',completed_at=? WHERE member_id=? AND state IN ('queued','running') AND expires_at<=?",Timestamp.from(now()),owner,Timestamp.from(now()));}
   private Map<String,Object> view(Map<String,Object> r){
@@ -50,6 +50,7 @@ public class DraftRecheckService {
     var rows=recheckRows("SELECT * FROM automation_draft_recheck WHERE draft_id=? AND member_id=? ORDER BY created_at DESC,id DESC LIMIT 10",id,owner);
     value.put("recheckHistory",rows.stream().map(this::view).toList());value.put("recheck",rows.isEmpty()?null:view(rows.getFirst()));
     if(!rows.isEmpty()&&Set.of("readback_verified","readback_reference_verified").contains(rows.getFirst().get("state"))){value.put("state",rows.getFirst().get("state"));value.put("savedInSite",true);}
+    else if(!rows.isEmpty()&&"needs_review".equals(rows.getFirst().get("state"))){value.put("state","needs_review");value.put("savedInSite",false);}
   }
   public Map<String,Object> request(long owner,String draftId,DraftRecheckInput.Request input){
     require(String.valueOf(owner).equals(input.expectedOwnerId()),409,"ACCOUNT_CHANGED");
@@ -86,11 +87,16 @@ public class DraftRecheckService {
     require(r.get("device_id").equals(device),403,"DRAFT_DEVICE_MISMATCH");require(Objects.equals(r.get("lease_hash"),FormObservationValidator.hash(token)),409,"DRAFT_RECHECK_LEASE_INVALID");return r;}
   public Map<String,Object> check(String device,String credential,String id,DraftRecheckInput.Lease input){long owner=devices.activeOwner(device,credential);return work.tx.execute(tx->{var r=leased(owner,device,credential,id,input.leaseToken());require("running".equals(r.get("state")),409,"DRAFT_RECHECK_INACTIVE");bound(r,draft(owner,(String)r.get("draft_id")));return view(r);});}
   public Map<String,Object> result(String device,String credential,String id,DraftRecheckInput.Result input){
-    long owner=devices.activeOwner(device,credential);var body=map(input);body.remove("leaseToken");String hash=FormWorkspaceService.hash(body);
+    long owner=devices.activeOwner(device,credential);var body=map(input);body.remove("leaseToken");if(input.nextUrl()==null)body.remove("nextUrl");String hash=FormWorkspaceService.hash(body);
     return work.tx.execute(tx->{var r=leased(owner,device,credential,id,input.leaseToken());
       if(r.get("result_hash")!=null){require(r.get("result_hash").equals(hash),409,"DRAFT_RECHECK_RESULT_CONFLICT");return view(r);}
       require("running".equals(r.get("state")),409,"DRAFT_RECHECK_INACTIVE");var d=draft(owner,(String)r.get("draft_id"));bound(r,d);require(input.approvalHash().equals(r.get("approval_hash")),422,"DRAFT_RECHECK_APPROVAL_MISMATCH");
       require((input.observation()==null)!=(input.errorCode()==null),422,"DRAFT_RECHECK_RESULT_INVALID");
+      if(input.nextUrl()!=null){
+        var prep=FormObservationValidator.read((String)d.get("preparation_json"));
+        String previous=steps.url((String)d.get("input_job_id"),(String)FormObservationValidator.read((String)d.get("target_json")).get("applicationUrl"));
+        require(input.observation()!=null&&input.errorCode()==null&&"fairy-step.v1".equals(prep.get("adapterId"))&&InputStepLinks.fairyNext(previous,input.nextUrl(),(String)prep.get("sectorId")),422,"DRAFT_RECHECK_NEXT_INVALID");
+      }
       var grant=FormObservationValidator.read((String)d.get("grant_json"));var expected=json.convertValue(grant.get("after"),DraftApprovalInput.Manifest.class);
       int count=0;String reason=input.errorCode();boolean formMatches=false;
       if(input.observation()!=null){var actual=input.observation();var fields=new HashMap<String,DraftApprovalInput.Field>();
@@ -104,6 +110,7 @@ public class DraftRecheckService {
       boolean reference=expected.fields().stream().anyMatch(f->"FILE_REFERENCE".equals(f.kind()));
       String state=reason==null?(reference?"readback_reference_verified":"readback_verified"):"needs_review";
       var result=new LinkedHashMap<String,Object>();result.put("status",state);result.put("reason",reason);result.put("fieldsVerified",count);result.put("fieldsTotal",expected.fields().size());
+      if(reason==null&&input.nextUrl()!=null)result.put("nextUrl",input.nextUrl());
       result.put("scope","approved_fields");result.put("fileVerification",reference?"server_reference":"not_applicable");result.put("formMatchesOriginal",formMatches);result.put("writeAttempted",false);result.put("submissionAuthorized",false);result.put("approvalHash",r.get("approval_hash"));
       work.jdbc.update("UPDATE automation_draft_recheck SET state=?,result_json=?,result_hash=?,completed_at=? WHERE id=?",state,FormWorkspaceService.json(result),hash,Timestamp.from(now()),id);return view(row(owner,id));
     });

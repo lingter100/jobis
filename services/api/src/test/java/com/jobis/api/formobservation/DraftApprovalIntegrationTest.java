@@ -181,6 +181,37 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     var input=fairyInput();input.put("sectorId","3");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_SITE_TARGET_MISMATCH"));
     input.put("sectorId","4");input.put("adapterId","mrs-step.v1");agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_ADAPTER_UNSUPPORTED"));
   }
+  Map<String,Object> savedFairy() throws Exception {
+    var prepared=body(agent(device,"drafts",fairyInput()).andExpect(status().isOk()));
+    var grant=mrsGrant(prepared);grant.put("bindings",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial)));
+    var approved=body(saveGrant((String)prepared.get("id"),grant,1).andExpect(status().isOk()));
+    agent(device,"drafts/"+approved.get("id")+"/result",successReceipt(approved,consumeDraft(approved))).andExpect(status().isOk());return approved;
+  }
+  @Test void fairyContinuationRequiresFreshReadAndPreservesSavedRecord() throws Exception {
+    var draft=savedFairy();var original=jdbc.queryForMap("SELECT * FROM automation_draft_preparation WHERE id=?",draft.get("id"));
+    getDraft(draft).andExpect(jsonPath("$.canRecheck").value(true)).andExpect(jsonPath("$.nextStep.available").value(false));
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());var job=claimRecheck();var result=recheckResult(job);
+    result.put("nextUrl","https://kimm.fairy.im/application/application-forms/12?page=4");
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("readback_verified"));
+    getDraft(draft).andExpect(jsonPath("$.nextStep.available").value(true)).andExpect(jsonPath("$.nextStep.step").value("5"));
+    var child=body(nextStep(draft,1).andExpect(status().isOk()));assertThat(child.get("applicationUrl")).isEqualTo(result.get("nextUrl"));
+    assertThat(body(nextStep(draft,1).andExpect(status().isOk()))).isEqualTo(child);
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_draft_preparation WHERE id=?",draft.get("id"))).isEqualTo(original);
+  }
+  @Test void fairyReadbackRejectsForeignSkippedAndSubmissionTargetsAndLastPageHasNoNext() throws Exception {
+    var draft=savedFairy();requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());var job=claimRecheck();var result=recheckResult(job);
+    for(String url:List.of("https://kimm.fairy.im/application/application-forms/99?page=4","https://kimm.fairy.im/application/application-forms/12?page=5","https://kimm.fairy.im/application/submit/12","https://other.fairy.im/application/application-forms/12?page=4")){
+      result.put("nextUrl",url);agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isUnprocessableContent());
+    }
+    result.remove("nextUrl");agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk());
+    getDraft(draft).andExpect(jsonPath("$.nextStep.available").value(false));nextStep(draft,1).andExpect(status().isConflict());
+  }
+  @Test void aFailedFreshReadDoesNotKeepShowingOldSuccessOrPermitNextStep() throws Exception {
+    var draft=savedFairy();requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());var job=claimRecheck();var result=recheckResult(job);
+    result.put("observation",null);result.put("errorCode","PC_DRAFT_RECHECK_LOGIN_REQUIRED");
+    agent(device,"drafts/rechecks/"+job.get("id")+"/result",result).andExpect(status().isOk());
+    getDraft(draft).andExpect(jsonPath("$.state").value("needs_review")).andExpect(jsonPath("$.executionState").value("saved_verified")).andExpect(jsonPath("$.savedInSite").value(false)).andExpect(jsonPath("$.nextStep.available").value(false));
+  }
   @Test void fairyEmploymentProofCannotBeReplacedByCareerStatement() throws Exception {
     var input=fairyInput();var key="fairy-"+"b".repeat(24);
     var before=new HashMap<>((Map<String,Object>)input.get("before"));before.put("fields",List.of(Map.of("key",key,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0)));input.put("before",before);
