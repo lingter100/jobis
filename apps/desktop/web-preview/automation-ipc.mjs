@@ -1,4 +1,4 @@
-// 화면에는 아래 세 동작만 노출한다. 경로/스크립트/쿠키를 인자로 받지 않는다.
+// 화면에는 제한된 연결·복구·기록 조회만 노출한다. 경로/스크립트/쿠키를 받지 않는다.
 const PATHS = new Set(["/pc-connect", "/auto-apply"]);
 export function assertAutomationCaller(event, window, origin, args) {
   if (!window || event.sender !== window.webContents ||
@@ -38,5 +38,11 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
     await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0])throw Error('PC_IPC_REJECTED');
     await getAgent().resumeDraftPreparation(job);return publicAutomationState(getAgent());
   });
-  return () => [...Object.keys(handlers),'resume-draft'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  ipcMain.handle('jobis:automation:interruption',async(event,...args)=>{
+    assertAutomationCaller(event,window,origin,[]);
+    if(args.length!==1||typeof args[0]!=='string'||!/^[a-f0-9-]{36}$/.test(args[0])||!getAgent()||getFailure()||!readInputJob)throw Error('PC_IPC_REJECTED');
+    await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0])throw Error('PC_IPC_REJECTED');
+    return getAgent().readInterruptedInput(job);
+  });
+  return () => [...Object.keys(handlers),'resume-draft','interruption'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }

@@ -46,3 +46,15 @@ test('저장 준비 복구는 작업 ID만 받고 중앙에서 읽은 소유 작
  assert.equal(reads,0);await run(event,id);assert.equal(calls,1);assert.equal(reads,1);
  await assert.rejects(()=>run({...event,senderFrame:{...event.senderFrame}},id));assert.equal(calls,1);stop();assert.equal(handlers.size,0);
 });
+
+test('중단 기록은 로그인·중앙 작업 확인 뒤 읽기만 하며 임의 경로를 받지 않는다',async()=>{
+ const {window,event}=fixture(),handlers=new Map(),id='11111111-1111-4111-8111-111111111111';let loggedIn=false,reads=0;
+ const job={id,ownerId:'1',state:'needs_review'},result={confirmedFieldCount:7,persistence:'unverified'};
+ const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+  getAgent:()=>({readInterruptedInput:async value=>{assert.equal(value,job);reads++;return result;}}),
+  requireLogin:async()=>{if(!loggedIn)throw Error('LOGIN_REQUIRED');},readInputJob:async key=>{assert.equal(key,id);return job;}});
+ const run=handlers.get('jobis:automation:interruption');await assert.rejects(()=>run(event,id),/LOGIN_REQUIRED/);assert.equal(reads,0);
+ loggedIn=true;for(const args of [[],['file:///private'],[id,{}]])await assert.rejects(()=>run(event,...args));assert.equal(reads,0);
+ assert.equal(await run(event,id),result);assert.equal(reads,1);
+ await assert.rejects(()=>run({...event,senderFrame:{...event.senderFrame}},id));assert.equal(reads,1);stop();assert.equal(handlers.size,0);
+});

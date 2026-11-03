@@ -18,6 +18,7 @@ import { DraftRecheckClient } from "./draft-recheck-client.mjs";
 import { runDraftRecheckCycle } from "./draft-recheck-runner.mjs";
 import { verifyPreviousStep } from "./verified-step-continuation.mjs";
 import {resumeFairyDraftPreparation} from './fairy-draft-recovery.mjs';
+import {readInputInterruption} from './input-interruption.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -62,6 +63,10 @@ export class PcAgent {
     this.publish("pairing","웹에서 이 연결 코드를 확인하고 연결해 주세요.");this.schedule(0);
   }
   connectionUrl(){if(!this.device)throw new Error("PC_CONNECTION_MISSING");return WEB_ORIGIN+"/pc-connect/?code="+encodeURIComponent(this.device.connectionCode);}
+  async readInterruptedInput(job:any){
+    await this.checkAppOwner();
+    return readInputInterruption({store:this.store,device:this.device,job});
+  }
   async resumeDraftPreparation(job:any){
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
     const device=this.device,controller=new AbortController();let session:any;
