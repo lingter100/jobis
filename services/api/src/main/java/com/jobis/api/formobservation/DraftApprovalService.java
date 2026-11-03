@@ -17,8 +17,10 @@ public class DraftApprovalService {
   private final ObjectMapper json;
   private final DraftRecheckService rechecks;
   private final InputStepLinks steps;
+  private final InterruptedDraftSource interrupted;
   public DraftApprovalService(FormWorkspaceService work,PcQuestionService devices,MaterialPreviewService materials,ObjectMapper json,DraftRecheckService rechecks,InputStepLinks steps) {
     this.work=work;this.devices=devices;this.materials=materials;this.json=json;this.rechecks=rechecks;this.steps=steps;
+    this.interrupted=new InterruptedDraftSource(work,materials,json);
   }
   private static void require(boolean value,int status,String code){if(!value)throw new FormWorkspaceService.Failure(status,code);}
   private Instant now(){return work.clock.instant();}
@@ -77,8 +79,12 @@ public class DraftApprovalService {
     var result=map(input.before());result.put("fields",input.before().fields().stream().sorted(Comparator.comparing(Field::key)).map(this::map).toList());return result;
   }
   private void validatePreparation(Prepare input,Map<String,Object> source,Map<String,Object> target,String device){
-    require(source.get("device_id").equals(device)&&"input_verified".equals(source.get("state")),422,"DRAFT_SOURCE_JOB_INVALID");
-    require(now().isBefore(((Timestamp)source.get("expires_at")).toInstant()),409,"DRAFT_SOURCE_EXPIRED");currentSource(source,target);
+    require(source.get("device_id").equals(device),422,"DRAFT_SOURCE_JOB_INVALID");
+    if(input.recovery()==null){
+      require("input_verified".equals(source.get("state")),422,"DRAFT_SOURCE_JOB_INVALID");
+      require(now().isBefore(((Timestamp)source.get("expires_at")).toInstant()),409,"DRAFT_SOURCE_EXPIRED");
+    }else interrupted.validate(input,interrupted.read(Long.parseLong(input.expectedOwnerId()),device,input.inputJobId().toString(),target));
+    currentSource(source,target);
     String url=steps.url(input.inputJobId().toString(),(String)target.get("applicationUrl"));boolean autoever=input.adapterId().equals("autoever-application.v1"),mrs=input.adapterId().equals("mrs-step.v1"),fairy=input.adapterId().equals("fairy-step.v1");
     steps.check(input.inputJobId().toString(),Long.parseLong(input.expectedOwnerId()));
     require(url!=null&&(fairy?url.matches("https://kimm\\.fairy\\.im/application/application-forms/[1-9][0-9]{0,9}\\?page=(?:0|[1-9]|1[0-9])"):mrs?url.matches("https://wins21\\.recruiter\\.co\\.kr/v1/applicant/resume-form/[1-9][0-9]{0,9}\\?step=[1-4]"):autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
@@ -111,10 +117,15 @@ public class DraftApprovalService {
       var source=source(owner,input.inputJobId().toString());validatePreparation(input,source,target,device);
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_draft_preparation WHERE input_job_id=?",Integer.class,input.inputJobId().toString())==0,409,"DRAFT_JOB_ALREADY_PREPARED");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_draft_preparation WHERE member_id=? AND created_at>?",Integer.class,owner,Timestamp.from(now().minusSeconds(3600)))<60,429,"DRAFT_RATE_LIMITED");
-      Instant expires=now().plusSeconds(600),sourceExpiry=((Timestamp)source.get("expires_at")).toInstant();if(expires.isAfter(sourceExpiry))expires=sourceExpiry;
+      Instant expires=now().plusSeconds(600),sourceExpiry=((Timestamp)source.get("expires_at")).toInstant();if(input.recovery()==null&&expires.isAfter(sourceExpiry))expires=sourceExpiry;
       work.jdbc.update("INSERT INTO automation_draft_preparation(id,member_id,device_id,input_job_id,preparation_json,preparation_hash,state,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,'awaiting_approval',?,?,?)",
           input.id().toString(),owner,device,input.inputJobId().toString(),body,digest,Timestamp.from(now()),Timestamp.from(now()),Timestamp.from(expires));return view(row(owner,input.id().toString()));
     });
+  }
+  public Map<String,Object> recoverySource(String device,String credential,String job){
+    long owner=devices.activeOwner(device,credential);var target=target(source(owner,job));
+    return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");steps.check(job,owner);
+      return interrupted.read(owner,device,job,target);});
   }
   public Map<String,Object> get(long owner,String id){return work.tx.execute(tx->{lock(owner);return view(expire(row(owner,id)));});}
   public List<Map<String,Object>> list(long owner){return work.tx.execute(tx->{lock(owner);return work.jdbc.queryForList("SELECT id FROM automation_draft_preparation WHERE member_id=? ORDER BY created_at DESC LIMIT 20",String.class,owner).stream().map(id->view(expire(row(owner,id)))).toList();});}
@@ -122,6 +133,7 @@ public class DraftApprovalService {
   private Map<String,Map<String,Object>> selected(Row row,Approve input,Map<String,Object> target){
     steps.check(row.job,row.owner);
     owner(row.owner,input.expectedOwnerId());owner(row.owner,input.selection().expectedOwnerId());var source=source(row.owner,row.job);currentSource(source,target);
+    if(row.preparation.recovery()!=null)interrupted.validate(row.preparation,interrupted.read(row.owner,row.device,row.job,target));
     require(source.get("posting_id").equals(input.selection().postingId())&&source.get("position_id").equals(input.selection().positionId()),422,"DRAFT_TARGET_MISMATCH");
     boolean autoever=row.preparation.adapterId().equals("autoever-application.v1"),mrs=row.preparation.adapterId().equals("mrs-step.v1"),fairy=row.preparation.adapterId().equals("fairy-step.v1");
     require((autoever||mrs||fairy||input.selection().files().isEmpty())&&(mrs||fairy||input.selection().profile().isEmpty()),422,"DRAFT_SCOPE_UNSUPPORTED");
@@ -133,6 +145,10 @@ public class DraftApprovalService {
     for(var binding:input.bindings()){
       var question=row.preparation.questions().stream().filter(q->q.key().equals(binding.key())).findFirst().orElseThrow(()->new FormWorkspaceService.Failure(422,"DRAFT_FIELD_UNKNOWN"));
       var material=candidates.get(binding.materialRef());require(material!=null,422,"DRAFT_MATERIAL_INVALID");
+      if(row.preparation.recovery()!=null){
+        var recovered=row.preparation.recovery().fields().stream().filter(f->f.key().equals(binding.key())).findFirst();
+        if(recovered.isPresent())require(recovered.get().materialRef().equals(binding.materialRef())&&recovered.get().sha256().equals(material.get("sha256")),409,"DRAFT_RECOVERY_RECEIPT_MISMATCH");
+      }
       if("FILE_REFERENCE".equals(question.kind())) {
         require((autoever||mrs||fairy)&&"file".equals(material.get("kind"))&&question.purpose().equals(material.get("purpose")),422,"DRAFT_FILE_PURPOSE_MISMATCH");
         var file=(Map<?,?>)material.get("file");

@@ -155,19 +155,47 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   }
   private final String mrsKey="mrs-"+"a".repeat(24);
   private final String fairyKey="fairy-"+"a".repeat(24);
-  Map<String,Object> fairyInput() throws Exception {
+  Map<String,Object> fairyInput() throws Exception {return fairyInput(false);}
+  Map<String,Object> fairyInput(boolean interrupted) throws Exception {
     String url="https://kimm.fairy.im/application/application-forms/12?page=3",row=UUID.randomUUID().toString();
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
     jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","합성 교육","values",Map.of("name","고정 원문")))));
     mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
-    var job=claimed();var oi=observationInput();oi.put("pageUrl",url);oi.put("fields",List.of(textField()));
+    var job=claimed();var oi=observationInput();oi.put("pageUrl",url);var field=new HashMap<>(textField());field.put("ref",fairyKey.replace("fairy-","fairy"));oi.put("fields",List.of(field));
     var obs=body(agent(device,"observations",oi).andExpect(status().isOk()));
     agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
-    var grant=grantInput(obs);grant.put("selection",mrsSelection);grant.put("previewHash",body(preview(mrsSelection,1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef","question_1","materialRef",mrsMaterial)));
-    approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
+    var grant=grantInput(obs);grant.put("selection",mrsSelection);grant.put("previewHash",body(preview(mrsSelection,1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef",field.get("ref"),"materialRef",mrsMaterial)));
+    approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());
+    if(interrupted)agent(device,"jobs/"+job.get("id")+"/failed",Map.of("leaseToken",job.get("leaseToken"),"errorCode","PC_INPUT_CHECK_REQUIRED")).andExpect(status().isOk());
+    else agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
     return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","inputJobId",job.get("id"),"adapterId","fairy-step.v1","sectorId","4",
       "before",Map.of("principalSha256","a".repeat(64),"targetSha256",FormWorkspaceService.hash(List.of("fairy-step.v1","12","4")),"formSha256","b".repeat(64),"state","draft","fields",List.of(Map.of("key",fairyKey,"kind","TEXT","sha256",FormObservationValidator.hash("")))),
       "questions",List.of(Map.of("key",fairyKey,"label","합성 교육명","maxLength",100))));
+  }
+  ResultActions interruptedSource(Map<String,Object> d,Object job) throws Exception {
+    return mvc.perform(get(path(d,"drafts/recovery-source/"+job)).header("Authorization","Bearer "+d.get("credential")));
+  }
+  Map<String,Object> recoveryInput() throws Exception {
+    var input=fairyInput(true);var source=body(interruptedSource(device,input.get("inputJobId")).andExpect(status().isOk()));
+    input.put("recovery",Map.of("sourceHash",source.get("sourceHash"),"fields",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial,"sha256",FormObservationValidator.hash("고정 원문")))));return input;
+  }
+  @Test void interruptedRecoveryUsesFreshApprovalAndNeverRewritesFailedInput() throws Exception {
+    var input=recoveryInput();jdbc.update("UPDATE automation_input_job SET expires_at=DATEADD('MINUTE',-1,CURRENT_TIMESTAMP) WHERE id=?",input.get("inputJobId"));
+    var original=jdbc.queryForMap("SELECT * FROM automation_input_job WHERE id=?",input.get("inputJobId"));
+    var prepared=body(agent(device,"drafts",input).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval")));
+    var grant=mrsGrant(prepared);grant.put("bindings",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial)));
+    var approved=body(saveGrant((String)prepared.get("id"),grant,1).andExpect(status().isOk()));
+    var consumed=consumeDraft(approved);agent(device,"drafts/"+approved.get("id")+"/result",successReceipt(approved,consumed)).andExpect(status().isOk());
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_input_job WHERE id=?",input.get("inputJobId"))).isEqualTo(original);
+    var duplicate=new HashMap<>(input);duplicate.put("id",UUID.randomUUID().toString());agent(device,"drafts",duplicate).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_JOB_ALREADY_PREPARED"));
+  }
+  @Test void recoveryRejectsWrongReceiptOtherDeviceChangedSourceAndUnchangedNormalGate() throws Exception {
+    var input=recoveryInput();var normal=new HashMap<>(input);normal.remove("recovery");agent(device,"drafts",normal).andExpect(status().isUnprocessableContent());
+    var other=pc.begin("다른 PC","recovery-other");pc.approve(1,(String)other.get("connectionCode"));interruptedSource(other,input.get("inputJobId")).andExpect(status().isConflict());
+    var recovery=new HashMap<>((Map<String,Object>)input.get("recovery"));recovery.put("fields",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial,"sha256","e".repeat(64))));input.put("recovery",recovery);
+    agent(device,"drafts",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_RECOVERY_RECEIPT_MISMATCH"));
+    jdbc.update("UPDATE application_profile SET revision=revision+1 WHERE member_id=1");interruptedSource(device,input.get("inputJobId")).andExpect(status().isConflict());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_draft_preparation",Integer.class)).isZero();
   }
   @Test void fairyUsesExistingApprovalAndRevocationWithoutRewritingSource() throws Exception {
     var prepared=body(agent(device,"drafts",fairyInput()).andExpect(status().isOk()).andExpect(jsonPath("$.scope").value("fairy_approved_fields")));

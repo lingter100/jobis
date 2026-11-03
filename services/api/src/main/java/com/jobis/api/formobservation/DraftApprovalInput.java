@@ -23,10 +23,17 @@ public final class DraftApprovalInput {
       @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION|PHOTO|EMPLOYMENT_PROOF") String purpose,
       @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,@Pattern(regexp="[a-f0-9]{64}") String referenceSha256,
       @Positive @Max(10485760) Long size) {}
+  public record RecoveredField(@NotBlank @Pattern(regexp="fairy-[a-f0-9]{24}") String key,
+      @NotBlank @Size(max=100) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sha256) {}
+  public record Recovery(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceHash,
+      @NotNull @Size(min=1,max=30) List<@NotNull @Valid RecoveredField> fields) {}
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   public record Prepare(@NotNull UUID id,@NotBlank @Size(max=19) String expectedOwnerId,@NotNull UUID inputJobId,
       @NotBlank @Pattern(regexp="lg-introduces\\.v1|autoever-application\\.v1|mrs-step\\.v1|fairy-step\\.v1") String adapterId,
       @NotBlank @Pattern(regexp="[1-9][0-9]{0,9}") String sectorId,
-      @NotNull @Valid Manifest before,@NotNull @Size(min=1,max=30) List<@NotNull @Valid Question> questions) {}
+      @NotNull @Valid Manifest before,@NotNull @Size(min=1,max=30) List<@NotNull @Valid Question> questions,@Valid Recovery recovery) {
+    public Prepare(UUID id,String expectedOwnerId,UUID inputJobId,String adapterId,String sectorId,Manifest before,List<Question> questions){this(id,expectedOwnerId,inputJobId,adapterId,sectorId,before,questions,null);}
+  }
   public record Binding(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}|fairy-[a-f0-9]{24}") String key,
       @NotBlank @Size(max=100) String materialRef) {}
   public record Approve(@NotBlank @Size(max=19) String expectedOwnerId,
