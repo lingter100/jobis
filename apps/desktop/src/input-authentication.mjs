@@ -11,6 +11,11 @@ export async function inputAuthenticationRequired(page, allowedOrigin) {
   const authPath =
     /(?:^|\/)(?:login|log-in|signin|sign-in|sign_in|auth|authentication|verify|verification)(?:[/._-]|$)/i;
   if (authPath.test(decodeURIComponent(url.pathname))) return true;
+  // MRS는 URL을 바꾸지 않고 만료 화면을 표시한다. 빈 지원 양식으로 오해하지 않는다.
+  if (url.origin === 'https://wins21.recruiter.co.kr' &&
+      /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(url.pathname) &&
+      await page.getByText('세션이 만료되었어요.', {exact:true}).isVisible() &&
+      await page.getByRole('button', {name:'다시 로그인',exact:true}).isVisible()) return true;
   for (const frame of page.frames()) {
     if (new URL(frame.url()).origin !== allowedOrigin) continue;
     if (
@@ -51,11 +56,16 @@ export async function openAuthenticatedInput({
     const saved = await sessions.load(device, job.applicationUrl);
     session = await openPage(job.applicationUrl, signal, saved);
     await checkNow();
-    if (!(await inputAuthenticationRequired(session.page, policy.origin))) {
+    if (!session.authenticationRequired && !(await inputAuthenticationRequired(session.page, policy.origin))) {
+      // 저장 세션 확인 중 서버가 갱신한 쿠키까지 보관한다. 이전 로그인 창의 상태로 덮지 않는다.
+      await sessions.save(device, job.applicationUrl,
+        scopedInputState(await session.page.context().storageState({ indexedDB: true }), policy));
+      await checkNow();
       transferred = true;
       return session;
     }
-    const loginUrl = session.page.url();
+    const loginUrl = session.loginUrl ?? session.page.url();
+    if(new URL(loginUrl).origin!==policy.origin)throw new AgentError('PC_INPUT_ORIGIN_CHANGED');
     const initialState = scopedInputState(
       await session.page.context().storageState({ indexedDB: true }),
       policy,
@@ -89,7 +99,7 @@ export async function openAuthenticatedInput({
       let snapshot;
       try {
         await checkNow();
-        if (await inputAuthenticationRequired(session.page, policy.origin))
+        if (session.authenticationRequired || await inputAuthenticationRequired(session.page, policy.origin))
           continue;
         try {
           snapshot = await capture(session.page, {
@@ -104,7 +114,8 @@ export async function openAuthenticatedInput({
           throw error;
         }
         await checkNow();
-        await sessions.save(device, job.applicationUrl, state);
+        await sessions.save(device, job.applicationUrl,
+          scopedInputState(await session.page.context().storageState({ indexedDB: true }), policy));
         await checkNow();
         await authChanged(false);
         await checkNow();

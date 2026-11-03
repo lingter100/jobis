@@ -1,4 +1,5 @@
 import { setTimeout as wait } from "node:timers/promises";
+import {inputAuthenticationRequired} from './input-authentication.mjs';
 
 function frameOrigin(frame) {
   while (
@@ -17,6 +18,7 @@ export async function waitForInputSurface(page, signal, timeout = 15000) {
     signal.throwIfAborted();
     if (page.isClosed()) break;
     const origin = new URL(page.url()).origin;
+    if (await inputAuthenticationRequired(page, origin)) return;
     for (const frame of page.frames()) {
       try {
         if (frameOrigin(frame) !== origin) continue;

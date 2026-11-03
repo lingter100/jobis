@@ -23,6 +23,8 @@ import { waitForInputSurface } from "./input-surface-ready.mjs";
 import { closeInputBrowserResources } from "./input-browser-cleanup.mjs";
 import {mrsTarget,prepareMrsSurface,readMrsStep,attachMrsTransfer,mrsFileBinding} from "./mrs-transfer.mjs";
 import {prepareMrsDraft} from "./mrs-draft-state.mjs";
+import {inputAuthenticationRequired} from './input-authentication.mjs';
+import {refreshMrsWriteSession} from './mrs-write-session.mjs';
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -155,13 +157,18 @@ async function openSurface(
     });
     const mrs = !manualLogin && target.origin === "https://wins21.recruiter.co.kr" &&
       /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(target.pathname) && page.url()===target.href;
-    if(mrs && !readOnly) await prepareMrsSurface(page);
     if(!readOnly) await waitForInputSurface(page, signal);
+    let authentication: {authenticationRequired:boolean;loginUrl?:string}|undefined;
+    if(mrs && !readOnly && !await inputAuthenticationRequired(page,target.origin)) {
+      authentication=await refreshMrsWriteSession(page);
+      if(!authentication.authenticationRequired)await prepareMrsSurface(page);
+    }
     signal.throwIfAborted();
     const uploadedReferences = new Map<string, unknown>();
     return {
       page,
       close,
+      ...authentication,
       audit:()=>({...readAudit}),
       ...(mrs && !readOnly ? {
         async prepareUpload({file,bytes,check,field,record}:any){

@@ -26,6 +26,9 @@ export function inputSessionPolicy(value) {
     cookieDomains: lg
       ? ["careers.lg.com", "api.careers.lg.com"]
       : [url.hostname],
+    // MRS가 부모 도메인에 발급하는 갱신 쿠키 한 개만 현재 회사 호스트로 좁혀 복원한다.
+    inheritedCookies: url.origin==='https://wins21.recruiter.co.kr'
+      ? [{name:'appRefreshToken',domain:'recruiter.co.kr',host:url.hostname}] : [],
     legacyKey: lg ? "site-lg-careers-v1" : null,
   };
 }
@@ -46,7 +49,7 @@ export function scopedInputState(state, policy, now = Date.now()) {
   }
   require(Buffer.byteLength(serialized, "utf8") <= maxBytes);
   const value = JSON.parse(serialized);
-  const cookies = value.cookies.filter((cookie) => {
+  const cookies = value.cookies.flatMap((cookie) => {
     require(
       cookie &&
         typeof cookie.name === "string" &&
@@ -56,12 +59,14 @@ export function scopedInputState(state, policy, now = Date.now()) {
         Number.isFinite(cookie.expires),
     );
     const domain = cookie.domain.replace(/^\./, "").toLowerCase();
-    return (
-      policy.cookieDomains.includes(domain) &&
+    const inherited=policy.inheritedCookies?.find(rule=>rule.name===cookie.name&&rule.domain===domain);
+    const allowed=(
+      (policy.cookieDomains.includes(domain)||inherited&&cookie.httpOnly===true&&cookie.secure===true) &&
       (cookie.expires === -1 || cookie.expires * 1000 > now) &&
       (cookie.partitionKey === undefined ||
         policy.origins.includes(cookie.partitionKey))
     );
+    return allowed?[inherited?{...cookie,domain:inherited.host}:cookie]:[];
   });
   const origins = value.origins.filter((origin) => {
     require(

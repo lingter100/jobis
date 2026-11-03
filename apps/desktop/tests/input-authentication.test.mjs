@@ -110,6 +110,12 @@ async function fixture(options = {}) {
       const page = await surface(...args);
       if (options.invalidFirst && probes === 2)
         await foreground.page.context().addCookies([syntheticCookie()]);
+      if (options.rotate && !(await inputAuthenticationRequired(page.page, origin)))
+        await page.page.context().addCookies([{...syntheticCookie('ROTATED_SYNTHETIC'),name:'write-session'}]);
+      if (options.expiredWrite && probes===1) {
+        page.authenticationRequired=true;
+        page.loginUrl=origin+'/signin';
+      }
       return page;
     },
     openLogin: async (...args) => {
@@ -129,6 +135,7 @@ async function fixture(options = {}) {
             ),
           ]);
         await foreground.page.goto(origin + "/account");
+        if(options.expiredWrite)await foreground.page.context().addCookies([{...syntheticCookie('NEW_SYNTHETIC'),name:'login-generation'}]);
         if (options.noForm) setTimeout(() => controller.abort(), 100);
       }
       return foreground;
@@ -282,4 +289,27 @@ test("수동 인증 요청 허용은 자동 입력 창·다른 사이트 쓰기�
     ),
     false,
   );
+});
+
+test('저장 세션 갱신 후의 쿠키를 기존 세션과 새 로그인 모두 보호 저장',async()=>{
+  for(const existing of [false,true]) {
+    const f=await fixture({existing,rotate:true});
+    try {
+      const session=await openAuthenticatedInput(f.args);
+      const saved=await f.args.sessions.load(f.args.device,f.args.job.applicationUrl);
+      assert.equal(saved.cookies.find(c=>c.name==='write-session').value,'ROTATED_SYNTHETIC');
+      await session.close();
+    }finally{await f.close();}
+  }
+});
+
+test('조회 화면이 정상이어도 저장 세션이 만료되면 입력 전에 로그인으로 전환',async()=>{
+  const f=await fixture({existing:true,expiredWrite:true});
+  try {
+    const session=await openAuthenticatedInput(f.args);
+    assert.equal(f.read().loginCount,1);
+    assert.deepEqual(f.events,[true,false]);
+    assert.equal(await session.page.getByLabel('지원 동기').inputValue(),'');
+    await session.close();
+  }finally{await f.close();}
 });

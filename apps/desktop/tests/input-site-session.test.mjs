@@ -47,6 +47,14 @@ function fixture() {
   };
   return { values, store, sessions: new InputSiteSessions(store, () => now) };
 }
+test('MRS 갱신 쿠키는 윈스 호스트로 좁히며 다른 회사·추적 쿠키는 복원하지 않는다',()=>{
+  const raw={cookies:[cookie('.recruiter.co.kr',{name:'appRefreshToken'}),cookie('.recruiter.co.kr',{name:'_ga'}),cookie('other.recruiter.co.kr',{name:'appRefreshToken'})],origins:[]};
+  const wins=scopedInputState(raw,inputSessionPolicy('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=1'),now);
+  assert.equal(wins.cookies.length,1);assert.equal(wins.cookies[0].domain,'wins21.recruiter.co.kr');
+  assert.equal(raw.cookies[0].domain,'.recruiter.co.kr');
+  assert.equal(scopedInputState(raw,inputSessionPolicy('https://another.recruiter.co.kr'),now).cookies.length,0);
+  raw.cookies[0].httpOnly=false;assert.equal(scopedInputState(raw,inputSessionPolicy('https://wins21.recruiter.co.kr'),now).cookies.length,0);
+});
 
 test("같은 회원·기기·사이트만 복원하고 다른 사이트 상태는 별도 키로 격리", async () => {
   const { sessions, store } = fixture();
