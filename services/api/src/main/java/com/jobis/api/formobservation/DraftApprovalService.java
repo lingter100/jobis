@@ -16,8 +16,9 @@ public class DraftApprovalService {
   private final MaterialPreviewService materials;
   private final ObjectMapper json;
   private final DraftRecheckService rechecks;
-  public DraftApprovalService(FormWorkspaceService work,PcQuestionService devices,MaterialPreviewService materials,ObjectMapper json,DraftRecheckService rechecks) {
-    this.work=work;this.devices=devices;this.materials=materials;this.json=json;this.rechecks=rechecks;
+  private final InputStepLinks steps;
+  public DraftApprovalService(FormWorkspaceService work,PcQuestionService devices,MaterialPreviewService materials,ObjectMapper json,DraftRecheckService rechecks,InputStepLinks steps) {
+    this.work=work;this.devices=devices;this.materials=materials;this.json=json;this.rechecks=rechecks;this.steps=steps;
   }
   private static void require(boolean value,int status,String code){if(!value)throw new FormWorkspaceService.Failure(status,code);}
   private Instant now(){return work.clock.instant();}
@@ -44,11 +45,11 @@ public class DraftApprovalService {
     result.put("approval",row.grant==null?null:FormObservationValidator.read(row.grant));result.put("approvalHash",row.grantHash);
     result.put("expiresAt",row.expires.toString());result.put("result",row.result==null?null:FormObservationValidator.read(row.result));
     var source=source(row.owner,row.job);var target=FormObservationValidator.read((String)source.get("target_json"));
-    result.put("applicationUrl",target.get("applicationUrl"));result.put("postingId",source.get("posting_id"));result.put("positionId",source.get("position_id"));
+    result.put("applicationUrl",steps.url(row.job,(String)target.get("applicationUrl")));result.put("postingId",source.get("posting_id"));result.put("positionId",source.get("position_id"));
     result.put("savedInSite",Set.of("saved_verified","saved_reference_verified").contains(row.state));
     result.put("scope",row.preparation.adapterId().equals("lg-introduces.v1")?"lg_introductions_only":row.preparation.adapterId().equals("mrs-step.v1")?"mrs_approved_step":"autoever_approved_fields");
     result.put("fileVerification",row.preparation.questions().stream().anyMatch(q->"FILE_REFERENCE".equals(q.kind()))?"server_reference":"not_applicable");
-    result.put("submissionAuthorized",false);rechecks.decorate(row.owner,row.id,result);return result;
+    result.put("submissionAuthorized",false);rechecks.decorate(row.owner,row.id,result);result.put("nextStep",steps.next(row.owner,row.id));return result;
   }
   private Map<String,Object> source(long owner,String id){
     var rows=work.jdbc.query("SELECT device_id,posting_id,position_id,target_hash,target_json,state,expires_at FROM automation_input_job WHERE id=? AND member_id=?",
@@ -78,7 +79,8 @@ public class DraftApprovalService {
   private void validatePreparation(Prepare input,Map<String,Object> source,Map<String,Object> target,String device){
     require(source.get("device_id").equals(device)&&"input_verified".equals(source.get("state")),422,"DRAFT_SOURCE_JOB_INVALID");
     require(now().isBefore(((Timestamp)source.get("expires_at")).toInstant()),409,"DRAFT_SOURCE_EXPIRED");currentSource(source,target);
-    String url=(String)target.get("applicationUrl");boolean autoever=input.adapterId().equals("autoever-application.v1"),mrs=input.adapterId().equals("mrs-step.v1");
+    String url=steps.url(input.inputJobId().toString(),(String)target.get("applicationUrl"));boolean autoever=input.adapterId().equals("autoever-application.v1"),mrs=input.adapterId().equals("mrs-step.v1");
+    steps.check(input.inputJobId().toString(),Long.parseLong(input.expectedOwnerId()));
     require(url!=null&&(mrs?url.matches("https://wins21\\.recruiter\\.co\\.kr/v1/applicant/resume-form/[1-9][0-9]{0,9}\\?step=[1-4]"):autoever?url.matches("https://career\\.hyundai-autoever\\.com/ko/o/[1-9][0-9]{0,9}/apply"):
         url.matches("https://careers\\.lg\\.com/apply/detail\\?id=[1-9][0-9]{0,9}")),422,"DRAFT_ADAPTER_UNSUPPORTED");
     String notice=mrs?url.substring(url.lastIndexOf('/')+1,url.indexOf('?')):autoever?url.split("/")[5]:url.substring(url.lastIndexOf('=')+1);
@@ -117,6 +119,7 @@ public class DraftApprovalService {
   public List<Map<String,Object>> list(long owner){return work.tx.execute(tx->{lock(owner);return work.jdbc.queryForList("SELECT id FROM automation_draft_preparation WHERE member_id=? ORDER BY created_at DESC LIMIT 20",String.class,owner).stream().map(id->view(expire(row(owner,id)))).toList();});}
   @SuppressWarnings("unchecked")
   private Map<String,Map<String,Object>> selected(Row row,Approve input,Map<String,Object> target){
+    steps.check(row.job,row.owner);
     owner(row.owner,input.expectedOwnerId());owner(row.owner,input.selection().expectedOwnerId());var source=source(row.owner,row.job);currentSource(source,target);
     require(source.get("posting_id").equals(input.selection().postingId())&&source.get("position_id").equals(input.selection().positionId()),422,"DRAFT_TARGET_MISMATCH");
     boolean autoever=row.preparation.adapterId().equals("autoever-application.v1"),mrs=row.preparation.adapterId().equals("mrs-step.v1");

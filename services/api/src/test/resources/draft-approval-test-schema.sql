@@ -44,3 +44,4 @@ CREATE TABLE automation_draft_recheck (
   CONSTRAINT fk_recheck_draft FOREIGN KEY(draft_id) REFERENCES automation_draft_preparation(id) ON DELETE CASCADE,
   CONSTRAINT chk_recheck_state CHECK(state IN ('queued','running','readback_verified','readback_reference_verified','needs_review','expired','cancelled'))
 );
+ALTER TABLE automation_input_step_link ADD CONSTRAINT fk_step_link_parent FOREIGN KEY(parent_draft_id) REFERENCES automation_draft_preparation(id) ON DELETE CASCADE;

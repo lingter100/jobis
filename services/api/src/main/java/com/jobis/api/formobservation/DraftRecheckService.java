@@ -13,7 +13,8 @@ public class DraftRecheckService {
   private final FormWorkspaceService work;
   private final PcQuestionService devices;
   private final ObjectMapper json;
-  public DraftRecheckService(FormWorkspaceService work,PcQuestionService devices,ObjectMapper json){this.work=work;this.devices=devices;this.json=json;}
+  private final InputStepLinks steps;
+  public DraftRecheckService(FormWorkspaceService work,PcQuestionService devices,ObjectMapper json,InputStepLinks steps){this.work=work;this.devices=devices;this.json=json;this.steps=steps;}
   private Instant now(){return work.clock.instant();}
   private static void require(boolean ok,int status,String code){if(!ok)throw new FormWorkspaceService.Failure(status,code);}
   private Map<String,Object> map(Object v){return json.readValue(json.writeValueAsString(v),Map.class);}
@@ -78,7 +79,7 @@ public class DraftRecheckService {
       work.jdbc.update("UPDATE automation_draft_recheck SET state='running',lease_hash=? WHERE id=?",FormObservationValidator.hash(token),r.get("id"));
       var v=view(row(owner,(String)r.get("id")));v.put("ownerId",String.valueOf(owner));v.put("deviceId",device);v.put("leaseToken",token);v.put("approvalHash",d.get("grant_hash"));
       v.put("approval",FormObservationValidator.read((String)d.get("grant_json")));v.put("preparation",FormObservationValidator.read((String)d.get("preparation_json")));
-      v.put("applicationUrl",FormObservationValidator.read((String)d.get("target_json")).get("applicationUrl"));answer.put("recheck",v);return answer;
+      v.put("applicationUrl",steps.url((String)d.get("input_job_id"),(String)FormObservationValidator.read((String)d.get("target_json")).get("applicationUrl")));answer.put("recheck",v);return answer;
     });
   }
   private Map<String,Object> leased(long owner,String device,String credential,String id,String token){lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");expire(owner);var r=row(owner,id);

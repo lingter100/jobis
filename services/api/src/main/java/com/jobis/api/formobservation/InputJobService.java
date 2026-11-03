@@ -15,10 +15,11 @@ public class InputJobService {
   private final PcQuestionService devices;
   private final InputApprovalService approvals;
   private final ObjectMapper json;
+  private final InputStepLinks steps;
   private static final Set<String> ACTIVE=Set.of("queued","observing","waiting_auth","awaiting_approval","input_queued","applying");
   private static final Set<String> WRITING=Set.of("input_queued","applying");
-  public InputJobService(FormWorkspaceService work,PcQuestionService devices,InputApprovalService approvals,ObjectMapper json) {
-    this.work=work;this.devices=devices;this.approvals=approvals;this.json=json;
+  public InputJobService(FormWorkspaceService work,PcQuestionService devices,InputApprovalService approvals,ObjectMapper json,InputStepLinks steps) {
+    this.work=work;this.devices=devices;this.approvals=approvals;this.json=json;this.steps=steps;
   }
   private Instant now() { return work.clock.instant(); }
   private static void require(boolean ok,int status,String code) { if(!ok)throw new FormWorkspaceService.Failure(status,code); }
@@ -58,7 +59,8 @@ public class InputJobService {
   private Map<String,Object> view(Row row) {
     var value=new LinkedHashMap<String,Object>();
     value.put("id",row.id);value.put("ownerId",String.valueOf(row.owner));value.put("deviceId",row.device);
-    value.put("postingId",row.posting);value.put("positionId",row.position);value.put("applicationUrl",row.target.get("applicationUrl"));
+    value.put("postingId",row.posting);value.put("positionId",row.position);value.put("applicationUrl",steps.url(row.id,(String)row.target.get("applicationUrl")));
+    value.put("continuation",steps.continuation(row.id));
     value.put("state",row.state);value.put("observationId",row.observation);value.put("approvalId",row.approval);
     value.put("expiresAt",row.expires.toString());value.put("errorCode",row.error);
     value.put("result",row.result==null?null:FormObservationValidator.read(row.result));
@@ -75,7 +77,11 @@ public class InputJobService {
     },job);
   }
   public Map<String,Object> create(long owner,Create input) {
-    owner(owner,input.expectedOwnerId());var target=work.gateway.materialTarget(input.postingId(),input.positionId());String digest=hash(canonical(input));
+    owner(owner,input.expectedOwnerId());
+    return createWithTarget(owner,input,work.gateway.materialTarget(input.postingId(),input.positionId()));
+  }
+  Map<String,Object> createWithTarget(long owner,Create input,Map<String,Object> target) {
+    owner(owner,input.expectedOwnerId());String digest=hash(canonical(input));
     return work.tx.execute(tx->{
       lock(owner);device(owner,input.deviceId().toString());
       if(!work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE id=?",String.class,input.id().toString()).isEmpty()) {
@@ -118,6 +124,7 @@ public class InputJobService {
   }
   public Map<String,Object> heartbeat(String device,String credential,String id,Lease input) {
     long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      if(ACTIVE.contains(row.state))steps.check(id,owner);
       if(ACTIVE.contains(row.state))work.jdbc.update("UPDATE automation_input_job SET lease_until=?,updated_at=? WHERE id=?",Timestamp.from(now().plusSeconds(60)),Timestamp.from(now()),id);
       return view(row);});
   }
@@ -136,6 +143,7 @@ public class InputJobService {
       if(row.observation!=null) { require(row.observation.equals(input.observationId().toString())&&row.state.equals("awaiting_approval"),409,"INPUT_JOB_STATE_CHANGED");return view(row); }
       require(row.state.equals("observing"),409,"INPUT_JOB_STATE_CHANGED");var observation=approvals.getObservation(owner,input.observationId().toString());
       var payload=(InputApprovalInput.Observation)observation.get("observation");
+      steps.page(row.id,owner,payload.pageUrl());
       require(device.equals(observation.get("deviceId"))&&row.posting.equals(payload.postingId())&&row.position.equals(payload.positionId())&&row.targetHash.equals(FormWorkspaceService.hash(observation.get("target"))),422,"INPUT_JOB_OBSERVATION_MISMATCH");
       require(now().isBefore(Instant.parse((String)observation.get("expiresAt"))),409,"INPUT_OBSERVATION_EXPIRED");
       work.jdbc.update("UPDATE automation_input_job SET observation_id=?,state='awaiting_approval',updated_at=? WHERE id=?",input.observationId().toString(),Timestamp.from(now()),id);
@@ -148,6 +156,7 @@ public class InputJobService {
   }
   public Map<String,Object> start(long owner,String id,Start input) {
     owner(owner,input.expectedOwnerId());return work.tx.execute(tx->{lock(owner);var row=expire(row(owner,id));device(owner,row.device);
+      steps.check(id,owner);
       if(row.approval!=null) { require(row.approval.equals(input.approvalId().toString()),409,"INPUT_JOB_APPROVAL_CHANGED");return view(row); }
       require(row.state.equals("awaiting_approval"),409,"INPUT_JOB_STATE_CHANGED");grant(row,input.approvalId().toString());
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE approval_id=?",Integer.class,input.approvalId().toString())==0,409,"INPUT_APPROVAL_ALREADY_USED");
@@ -156,6 +165,7 @@ public class InputJobService {
   }
   public Map<String,Object> begin(String device,String credential,String id,Begin input) {
     long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
+      steps.check(id,owner);
       // 응답을 잃어도 두 번째 begin에는 작업을 주지 않는다. 그대로 입력했는지 알 수 없기 때문이다.
       require(row.state.equals("input_queued"),409,"INPUT_JOB_ALREADY_STARTED_OR_STOPPED");var grant=grant(row,row.approval);
       require(input.observationId().toString().equals(row.observation)&&input.approvalId().toString().equals(row.approval),409,"INPUT_JOB_APPROVAL_CHANGED");
@@ -190,6 +200,7 @@ public class InputJobService {
           && control!=null && control.action().name().equals(input.transitionKind())
           : input.navigationRef()==null,422,"INPUT_JOB_NAVIGATION_NOT_APPROVED");
       var observed=approvals.getObservation(owner,input.observationId().toString());var next=(InputApprovalInput.Observation)observed.get("observation");
+      steps.page(row.id,owner,next.pageUrl());
       require(device.equals(observed.get("deviceId"))&&row.posting.equals(next.postingId())&&row.position.equals(next.positionId())
           &&row.targetHash.equals(FormWorkspaceService.hash(observed.get("target")))
           &&(advancing || previous.pageUrl().equals(next.pageUrl()))&&previous.siteSessionId().equals(next.siteSessionId())

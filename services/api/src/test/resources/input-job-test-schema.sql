@@ -1,4 +1,12 @@
 -- 174: 임대한 입력 작업은 재배정하지 않는다. 만료 시 실제 입력 여부 확인이 필요하다.
+CREATE TABLE automation_input_step_link (
+  job_id CHAR(36) PRIMARY KEY,
+  parent_draft_id CHAR(36) NOT NULL UNIQUE,
+  execution_url VARCHAR(2048) NOT NULL,
+  proof_json MEDIUMTEXT NOT NULL,
+  proof_hash CHAR(64) NOT NULL,
+  created_at DATETIME(6) NOT NULL
+);
 CREATE TABLE automation_input_job (
   id CHAR(36) PRIMARY KEY,
   member_id BIGINT NOT NULL,
@@ -45,3 +53,4 @@ CREATE TABLE automation_input_round (
   CONSTRAINT fk_input_round_approval FOREIGN KEY(approval_id) REFERENCES automation_input_approval(id) ON DELETE CASCADE,
   CONSTRAINT fk_input_round_next FOREIGN KEY(next_observation_id) REFERENCES automation_input_observation(id) ON DELETE CASCADE
 );
+ALTER TABLE automation_input_step_link ADD CONSTRAINT fk_step_link_job FOREIGN KEY(job_id) REFERENCES automation_input_job(id) ON DELETE CASCADE;

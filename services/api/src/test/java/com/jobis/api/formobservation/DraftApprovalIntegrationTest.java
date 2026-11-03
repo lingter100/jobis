@@ -15,6 +15,73 @@ import org.springframework.test.web.servlet.ResultActions;
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
     "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:draft-approval-test-schema.sql"})
 class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
+  Map<String,Object> savedMrs(String step) throws Exception {
+    var prepared=body(agent(device,"drafts",mrsInput(step,false)).andExpect(status().isOk()));
+    var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));
+    agent(device,"drafts/"+approved.get("id")+"/result",successReceipt(approved,consumeDraft(approved))).andExpect(status().isOk());return approved;
+  }
+  ResultActions nextStep(Map<String,Object> draft,long owner) throws Exception {
+    return mvc.perform(post("/api/v1/automation-drafts/"+draft.get("id")+"/next-step").with(owner(owner)).with(csrf())
+      .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("expectedOwnerId",String.valueOf(owner),"approvalHash",draft.get("approvalHash")))));
+  }
+  @Test void verifiedStepCreatesOneChildAndPreservesOriginalThroughRetriesAndExpiry() throws Exception {
+    var draft=savedMrs("2");var original=jdbc.queryForMap("SELECT * FROM automation_draft_preparation WHERE id=?",draft.get("id"));
+    var target=jdbc.queryForObject("SELECT target_json FROM automation_input_job WHERE id=?",String.class,draft.get("inputJobId"));
+    var first=body(nextStep(draft,1).andExpect(status().isOk()).andExpect(jsonPath("$.applicationUrl").value("https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=3")));
+    assertThat(body(nextStep(draft,1).andExpect(status().isOk()))).isEqualTo(first);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_step_link",Integer.class)).isEqualTo(1);
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_draft_preparation WHERE id=?",draft.get("id"))).isEqualTo(original);
+    assertThat(jdbc.queryForObject("SELECT target_json FROM automation_input_job WHERE id=?",String.class,first.get("id"))).isEqualTo(target);
+    jdbc.update("UPDATE automation_input_job SET expires_at=DATEADD('MINUTE',-1,CURRENT_TIMESTAMP) WHERE id=?",first.get("id"));
+    nextStep(draft,1).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(first.get("id"))).andExpect(jsonPath("$.state").value("expired"));
+    getDraft(draft).andExpect(jsonPath("$.nextStep.available").value(false)).andExpect(jsonPath("$.nextStep.jobId").value(first.get("id")));
+  }
+  @Test void nextStepRequiresOwnerCsrfCurrentTargetAndActiveOriginalDevice() throws Exception {
+    var draft=savedMrs("3");nextStep(draft,2).andExpect(status().isNotFound());
+    mvc.perform(post("/api/v1/automation-drafts/"+draft.get("id")+"/next-step").with(owner(1)).contentType(MediaType.APPLICATION_JSON)
+      .content(json.writeValueAsBytes(Map.of("expectedOwnerId","1","approvalHash",draft.get("approvalHash"))))).andExpect(status().isForbidden());
+    var target=gateway.materialTarget("p","j");when(gateway.materialTarget("p","j")).thenReturn(Map.of("applicationUrl","https://wins21.recruiter.co.kr/v1/applicant/resume-form/99?step=3"));
+    nextStep(draft,1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_TARGET_CHANGED"));
+    when(gateway.materialTarget("p","j")).thenReturn(target);jdbc.update("UPDATE pc_question_device SET state='revoked' WHERE device_id=?",device.get("deviceId"));
+    nextStep(draft,1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PC_DEVICE_REVOKED_OR_EXPIRED"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_step_link",Integer.class)).isZero();
+  }
+  @Test void latestReadbackControlsContinuationAndCannotReuseOlderSuccess() throws Exception {
+    var draft=failedMrs(false);nextStep(draft,1).andExpect(status().isConflict());
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());var check=claimRecheck();
+    agent(device,"drafts/rechecks/"+check.get("id")+"/result",recheckResult(check)).andExpect(status().isOk());
+    getDraft(draft).andExpect(jsonPath("$.nextStep.available").value(true));
+    var child=body(nextStep(draft,1).andExpect(status().isOk()));
+    var claim=(Map<String,Object>)body(agent(device,"jobs/claim",Map.of()).andExpect(status().isOk())).get("job");assertThat(claim.get("id")).isEqualTo(child.get("id"));
+    requestRecheck(draft,recheckInput(draft),1).andExpect(status().isOk());
+    agent(device,"jobs/"+child.get("id")+"/heartbeat",lease(claim)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_STEP_SOURCE_CHANGED"));
+    getDraft(draft).andExpect(jsonPath("$.nextStep.available").value(false));
+  }
+  @Test void lastStageCannotCreateFinalSubmissionWork() throws Exception {
+    var draft=savedMrs("4");nextStep(draft,1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_NEXT_STEP_UNAVAILABLE"));
+    getDraft(draft).andExpect(jsonPath("$.nextStep.available").value(false));
+  }
+  @Test void linkedChildRequiresExactPageAndUsesItsStepForSaveAndRecheck() throws Exception {
+    var parent=savedMrs("3");var child=body(nextStep(parent,1).andExpect(status().isOk()));
+    var job=(Map<String,Object>)body(agent(device,"jobs/claim",Map.of()).andExpect(status().isOk())).get("job");
+    var oi=observationInput();oi.put("fields",List.of(textField()));oi.put("pageUrl","https://wins21.recruiter.co.kr/v1/applicant/resume-form/99?step=4");
+    var wrong=body(agent(device,"observations",oi).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",wrong.get("id"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_STEP_PAGE_MISMATCH"));
+    oi.put("id",UUID.randomUUID().toString());oi.put("pageUrl",child.get("applicationUrl"));
+    var obs=body(agent(device,"observations",oi).andExpect(status().isOk()));
+    agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
+    var selection=new HashMap<>(input());selection.put("files",List.of());selection.put("profile",List.of());
+    var grant=grantInput(obs);grant.put("selection",selection);grant.put("previewHash",body(preview(selection,1)).get("previewHash"));grant.put("bindings",List.of(Map.of("fieldRef","question_1","materialRef","answer:"+document+":"+answer)));
+    approve(grant,1).andExpect(status().isOk());start(job,grant);begin(job).andExpect(status().isOk());agent(device,"jobs/"+job.get("id")+"/result",receiptInput(job,grant)).andExpect(status().isOk());
+    var prepare=new HashMap<>((Map<String,Object>)parent.get("preparation"));prepare.put("id",UUID.randomUUID().toString());prepare.put("inputJobId",job.get("id"));prepare.put("sectorId","4");
+    var before=new HashMap<>((Map<String,Object>)prepare.get("before"));before.put("targetSha256",FormWorkspaceService.hash(List.of("mrs-step.v1","12","4")));prepare.put("before",before);
+    var prepared=body(agent(device,"drafts",prepare).andExpect(status().isOk()).andExpect(jsonPath("$.applicationUrl").value(child.get("applicationUrl"))));
+    mrsSelection=selection;mrsMaterial="answer:"+document+":"+answer;
+    var approved=body(saveGrant((String)prepared.get("id"),mrsGrant(prepared),1).andExpect(status().isOk()));var result=successReceipt(approved,consumeDraft(approved));
+    result.put("status","needs_review");result.put("reason","PC_DRAFT_READBACK_UNAVAILABLE");result.put("fieldsVerified",0);result.put("manifestSha256",null);
+    agent(device,"drafts/"+approved.get("id")+"/result",result).andExpect(status().isOk());
+    requestRecheck(approved,recheckInput(approved),1).andExpect(status().isOk());assertThat(claimRecheck().get("applicationUrl")).isEqualTo(child.get("applicationUrl"));
+  }
   Map<String,Object> failedMrs(boolean file) throws Exception {
     var prep=body(agent(device,"drafts",mrsInput(file?"2":"3",file)).andExpect(status().isOk()));
     var approved=body(saveGrant((String)prep.get("id"),mrsGrant(prep),1).andExpect(status().isOk()));
