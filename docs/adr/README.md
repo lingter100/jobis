@@ -129,3 +129,4 @@
 | [0112](0112-mrs-photo-step-boundary.md) | MRS 사진 원본 보존과 저장 확인 후 단계 이동 | 제안 |
 | [0113](0113-verified-step-continuation.md) | 검증된 단계 저장에서만 다음 입력 작업 연결 | 제안 |
 | [0114](0114-fairy-approved-draft.md) | Fairy 지원서의 단계별 승인 저장 연결 | 제안 |
+| [0115](0115-interrupted-input-draft-recovery.md) | 중단 입력 원본을 분리한 승인 저장 복구 | 제안 |
