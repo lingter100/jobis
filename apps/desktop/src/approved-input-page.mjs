@@ -465,10 +465,10 @@ export async function applyApprovedField({
     } else if (action.action === "select" || action.action === "check") {
       require(target.field.kind === (action.action === "select" ? "SELECT" : "RADIO") && material.kind === "profile" && typeof material.text === "string", "PC_INPUT_KIND_MISMATCH");
       require(hash(material.text) === material.sha256, "PC_ANSWER_CONTENT_CHANGED");
-      const matches = (target.radio || target.meta).options.filter((o) => !o.disabled && o.label === material.text);
+      const matches = (target.fairyField || target.radio || target.meta).options.filter((o) => !o.disabled && o.label === material.text);
       require(matches.length === 1 && material.text.trim(), "PC_INPUT_OPTION_REQUIRES_REVIEW");
       option = matches[0];
-      require(target.state.empty || (target.radio ? target.state.value.length === 1 && target.state.value[0].index === option.index : target.state.value.index === option.index), "PC_EXISTING_VALUE_REQUIRES_REVIEW");
+      require(target.state.empty || (target.fairyField ? target.state.value===material.text : target.radio ? target.state.value.length === 1 && target.state.value[0].index === option.index : target.state.value.index === option.index), "PC_EXISTING_VALUE_REQUIRES_REVIEW");
     } else {
       require(target.field.kind === "TEXT" &&
         (material.kind === "answer" || material.kind === "profile") &&
@@ -488,7 +488,7 @@ export async function applyApprovedField({
     signal?.throwIfAborted();
     started = true;
     if(target.fairyField){
-      require(action.action==='fill','PC_INPUT_KIND_MISMATCH');
+      require(action.action===(target.fairyField.mode==='radio'?'check':'fill'),'PC_INPUT_KIND_MISMATCH');
       await applyFairyField(page,target,material.text,async()=>{signal?.throwIfAborted();await assertOwner();});
     } else if(target.mrsComplex) {
       require(action.action==='fill'&&material.kind==='profile','PC_INPUT_KIND_MISMATCH');

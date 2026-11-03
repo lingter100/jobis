@@ -40,8 +40,9 @@ export async function captureFairyFields(page){
     (binding.mode==='search'&&binding.search&&dom.type==='text'&&dom.readonly)||
     (binding.mode==='text'&&(dom.tag==='TEXTAREA'||['text','email','tel','url'].includes(dom.type))))){unread.add('CONTROL_REQUIRES_PROFILE_MAPPING');continue;}
    const ref='fairy'+fairyHash(dom.name).slice(0,24);
-   const field={ref,kind:'TEXT',label:binding.label,required:binding.required,maxLength:binding.maxLength,lengthUnit:binding.maxLength===null?null:'UTF16',
-    filePurpose:null,accept:[],maxBytes:null,options:[],controlType:dom.tag==='TEXTAREA'?'TEXTAREA':'INPUT'};
+   if(binding.mode==='radio'&&binding.options.some(o=>o.label.length>500)){unread.add('RADIO_REQUIRES_REVIEW');continue;}
+   const field={ref,kind:binding.mode==='radio'?'RADIO':'TEXT',label:binding.label,required:binding.required,maxLength:binding.mode==='radio'?null:binding.maxLength,lengthUnit:binding.mode==='radio'||binding.maxLength===null?null:'UTF16',
+    filePurpose:null,accept:[],maxBytes:null,options:binding.mode==='radio'?binding.options.map((o,i)=>({ref:'o'+i,label:o.label,disabled:false})):[],controlType:binding.mode==='radio'?null:dom.tag==='TEXTAREA'?'TEXTAREA':'INPUT'};
    const t={handle,frame:page.mainFrame(),url:page.url(),field,meta:{platformBinding:{platform:'fairy',name:dom.name}},fairyField:binding,fairyDom:dom};
    t.state=await readFairyField(t);fields.push(field);targets.set(ref,t);descriptors.push({fairy:binding,dom});
   }

@@ -73,7 +73,7 @@ export function buildFairyDraftPlan({target,before,body,snapshot,receipts,upload
    require(binding.mode==='file'&&fairyFilePurpose(binding)===t.field.filePurpose&&proof?.sha256===r.sha256&&proof.fieldName===binding.name&&proof.sectionId===binding.sectionId&&ref&&equal(ref,proof.reference)&&proof.size===ref.filesize,'PC_DRAFT_FILE_PROOF_INVALID');
    fields.push({key,binding,kind:'FILE_REFERENCE',reference:ref});questions.push({key,label:t.field.label,kind:'FILE_REFERENCE',purpose:t.field.filePurpose,sourceSha256:r.sha256,referenceSha256:draftManifestHash(ref),size:ref.filesize});
   }else{
-   require(t.field.kind==='TEXT'&&binding.mode!=='file'&&(binding.mode!=='search'||binding.search));
+   require((t.field.kind==='TEXT'||t.field.kind==='RADIO'&&binding.mode==='radio')&&binding.mode!=='file'&&(binding.mode!=='search'||binding.search));
    const text=textValue(values,binding);validateFairyText(binding,text);
    if(binding.search)require(t.fairySelection?.value===text&&t.fairySelection.code===''&&
     (fairyAt(values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')==='','PC_DRAFT_SEARCH_SELECTION_INVALID');
