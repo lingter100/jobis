@@ -1,4 +1,4 @@
-"""공고 분석 모델 묶음 결과(posting-extract.v3)를 수집 DB에 넣고 꺼낸다.
+"""공고 분석 모델 묶음 결과(posting-extract.v3/v4)를 수집 DB에 넣고 꺼낸다.
 
     python -m collector.analysis import <labels.jsonl> --manifest <manifest.jsonl> --run 20261026
     python -m collector.analysis status
@@ -13,6 +13,7 @@ import sqlite3
 from pathlib import Path
 
 from . import db
+from .condition_audit import AUDITED_POSTPROCESS, AUDITED_PROMPTS, require_valid
 
 DDL = """
 CREATE TABLE IF NOT EXISTS posting_analysis (
@@ -22,12 +23,12 @@ CREATE TABLE IF NOT EXISTS posting_analysis (
   model TEXT, prompt_version TEXT, postprocess_version TEXT,
   input_url TEXT,                   -- 분석할 때 본 공고 주소. 지금 공고 주소와 다르면 다른 공고일 수 있다
   input_mode TEXT,                  -- text / image
-  label TEXT,                       -- posting-extract.v3 JSON (status=ok일 때)
+  label TEXT,                       -- posting-extract.v3/v4 JSON (status=ok일 때)
   stats TEXT, error TEXT,
   analyzed_at TEXT, imported_at TEXT NOT NULL
 );
 """
-SCHEMA_VERSION = "posting-extract.v3"
+SCHEMA_VERSIONS = ("posting-extract.v3", "posting-extract.v4")
 
 
 def ensure(con):
@@ -35,10 +36,12 @@ def ensure(con):
 
 
 def _lines(path):
-    # 본문에 U+2028 같은 문자가 있어 splitlines()를 쓰지 않는다 (TS-0003)
-    for line in Path(path).read_text(encoding="utf-8").split("\n"):
-        if line.strip():
-            yield json.loads(line)
+    # 본문 U+2028을 행 구분자로 보지 않는다(TS-0003). 전체 원출력 JSONL을
+    # read_text/split으로 중복 적재하지 않고 파일의 실제 개행 단위로 읽는다.
+    with Path(path).open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.strip():
+                yield json.loads(line)
 
 
 def _pick(records):
@@ -51,7 +54,7 @@ def _pick(records):
     return best
 
 
-def import_file(con, labels, manifest, run, postprocess_version="v3.5", log=print):
+def import_file(con, labels, manifest, run, postprocess_version=None, log=print):
     ensure(con)
     inputs = {int(it["id"]): it for it in _lines(manifest)}
     url_of = {}
@@ -76,10 +79,25 @@ def import_file(con, labels, manifest, run, postprocess_version="v3.5", log=prin
             continue
         label = r.get("label") if r.get("status") == "ok" else None
         status, error = ("ok", None) if label else ("failed", r.get("error") or "no_label")
-        if label and label.get("schema_version") != SCHEMA_VERSION:
+        if label and label.get("schema_version") not in SCHEMA_VERSIONS:
             status, error, label = "failed", f"schema_version:{label.get('schema_version')}", None
+        version = r.get("postprocess_version") or postprocess_version or (
+            "v4.0" if label and label["schema_version"] == "posting-extract.v4" else "v3.5"
+        )
+        # 확장 생산자가 ok를 잘못 붙여도 원문 기준 의미 검사를 거치기 전에는 정상 저장하지 않는다.
+        # 과거 v3/v4.0 결과는 기존 계약으로 보존하며 새 검증을 수행한 것처럼 버전을 바꾸지 않는다.
+        if label and (version in AUDITED_POSTPROCESS or r.get("prompt_version") in AUDITED_PROMPTS):
+            try:
+                from app.ai.v3_payload import validate_label
+
+                validate_label(label)
+                if label["schema_version"] != "posting-extract.v4" or not isinstance(it.get("text"), str):
+                    raise ValueError("semantic_validation:missing_text_or_schema")
+                require_valid(label, it["text"])
+            except (ValueError, TypeError, KeyError):
+                status, error, label = "failed", "semantic_validation_failed", None
         counts[status] += 1
-        rows.append((pid, run, status, r.get("model"), r.get("prompt_version"), postprocess_version, url, it.get("mode"),
+        rows.append((pid, run, status, r.get("model"), r.get("prompt_version"), version, url, it.get("mode"),
                      json.dumps(label, ensure_ascii=False) if label else None,
                      json.dumps(r.get("stats"), ensure_ascii=False) if r.get("stats") else None,
                      error, r.get("created_at"), stamp))
@@ -135,7 +153,7 @@ def main():
     imp.add_argument("labels", type=Path)
     imp.add_argument("--manifest", type=Path, required=True, help="같은 실행의 manifest_serving.jsonl")
     imp.add_argument("--run", required=True)
-    imp.add_argument("--postprocess-version", default="v3.5")
+    imp.add_argument("--postprocess-version", help="실행 기록에 없는 후처리 버전 지정 (생략 시 스키마별 기본값)")
     sub.add_parser("status", help="실행별 결과 수")
     a = ap.parse_args()
     con = db.connect()

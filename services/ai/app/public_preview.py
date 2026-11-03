@@ -23,7 +23,7 @@ from collector import application_resolver, db, logo_queue, posting_metadata
 from collector import company_logos as logos
 
 SOURCE_ID = re.compile(r"^(demoday|alio_web|alio_api|alio_gap|rallit)-([0-9]{1,12})(?:-1)?$")
-SAFE_ROUTE = re.compile(r"^/api/v1/(?:job-postings(?:/[A-Za-z0-9_%:.-]+){0,2}|posting-formats/[0-9]+|posting-images/[0-9]+\.jpg|images/[a-f0-9]+\.jpg)$")
+SAFE_ROUTE = re.compile(r"^/api/v1/(?:companies(?:/discover|/[0-9]{13}/insights)?|job-postings(?:/[A-Za-z0-9_%:.-]+){0,2}|posting-formats/[0-9]+|posting-images/[0-9]+\.jpg|images/[a-f0-9]+\.jpg)$")
 
 
 def public_route(path):
@@ -400,7 +400,7 @@ def handler(preview):
                     self.reply(status,compressed if use_gzip else body,content_type,'gzip' if use_gzip else None)
                     return
                 status, content_type, body = public_get(preview.upstream + self.path)
-                if status == 200 and "json" in content_type:
+                if status == 200 and "json" in content_type and not path.path.startswith("/api/v1/companies"):
                     value = json.loads(body)
                     preview.remember(value)
                     if isinstance(value, dict) and value.get("positions"):

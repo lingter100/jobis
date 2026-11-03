@@ -11,9 +11,9 @@ class PublicLogoRoutes(unittest.TestCase):
         self.route=re.compile(line.removeprefix("location ~ ").removesuffix(" {"))
 
     def test_public_logo_and_metadata_reach_ai(self):
-        for path in ["/api/v1/job-postings", "/api/v1/job-posting-metadata?ids=demo-1", "/api/v1/company-logos/"+"a"*64+".png", "/api/v1/company-logos/"+"b"*64+".svg"]:
+        for path in ["/api/v1/job-postings", "/api/v1/companies", "/api/v1/companies/discover?page=1", "/api/v1/companies/1234567890123/insights", "/api/v1/job-posting-metadata?ids=demo-1", "/api/v1/company-logos/"+"a"*64+".png", "/api/v1/company-logos/"+"b"*64+".svg"]:
             self.assertIsNotNone(self.route.match(path.split("?",1)[0]),path)
 
     def test_auth_and_private_documents_keep_existing_business_route(self):
-        for path in ["/api/v1/auth/me","/api/v1/career-materials","/api/v1/job-postings-private"]:
+        for path in ["/api/v1/auth/me","/api/v1/career-materials","/api/v1/job-postings-private", "/api/v1/companies-private"]:
             self.assertIsNone(self.route.match(path),path)

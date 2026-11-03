@@ -6,6 +6,9 @@ from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
+from collector.condition_audit import AUDITED_PROMPTS
+from collector.condition_audit import audit as audit_conditions
+
 from .intake_contract import (
     IntakeRequest,
     Receipt,
@@ -104,6 +107,11 @@ def adapt_v3(record: dict, request: dict, receipt: dict | None = None, *, now: d
         label = record.get("label")
         validate_label(raw, raw=True)
         validate_label(label)
+        if record.get("prompt_version") in AUDITED_PROMPTS:
+            for path in audit_conditions(label, "\n".join(d.text for d in req.snapshot.documents)):
+                issue("SEMANTIC_VALIDATION_FAILED", path, "error")
+        if raw["schema_version"] != label["schema_version"] or label["schema_version"] != req.expected_artifact.schema_version:
+            raise InvalidOutput("schema_version.artifact_mismatch")
         if (
             record.get("model") != req.expected_artifact.model_id
             or record.get("prompt_version") != req.expected_artifact.prompt_version

@@ -50,13 +50,13 @@ export function JobPostingListItem({
         </div>
 
         <div className="min-w-0 flex-1 md:pr-4">
-          <p className="text-base font-semibold text-[#333] md:text-xs md:font-normal md:text-[#555]">
+          <p className="text-base font-semibold text-[#333] md:text-sm md:font-medium md:text-[#475467]">
             {posting.companyName}
           </p>
-          <p className="mt-0.5 line-clamp-2 text-sm font-bold text-[#333] md:truncate md:text-base">
+          <p className="mt-0.5 line-clamp-2 text-sm font-bold text-[#333] md:text-base">
             {posting.title}
           </p>
-          <p className="truncate text-xs text-[#667085] md:mt-0.5">
+          <p className="truncate text-sm text-[#667085] md:mt-0.5">
             {matchedPositions && (
               <span className="font-medium text-primary">
                 조건 일치 {matchedPositions.length}개 직무 ·{" "}
@@ -64,7 +64,7 @@ export function JobPostingListItem({
             )}
             {positionNames}
           </p>
-          <p className="flex items-center gap-1.5 text-xs text-[#667085] md:mt-1">
+          <p className="flex items-center gap-1.5 text-sm text-[#667085] md:mt-1">
             <CalendarDays aria-hidden className="hidden size-4 text-[#999] md:block" />
             <span className="md:hidden">
               {posting.isRolling ? "채용 시 마감" : `~ ${formatDateTime(posting.endAt)}`}
@@ -78,7 +78,7 @@ export function JobPostingListItem({
           </p>
         </div>
 
-        <div className="hidden w-[118px] shrink-0 flex-col gap-1 text-xs text-[#333] md:flex">
+        <div className="hidden w-[128px] shrink-0 flex-col gap-1 text-sm break-keep text-[#333] md:flex">
           <span className="flex items-center gap-1.5">
             <Building2 aria-hidden className="size-4 text-[#bbb]" />
             {posting.companyType}

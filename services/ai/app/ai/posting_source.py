@@ -11,6 +11,7 @@ LABELS = {
     "employment": "고용형태", "location": "근무 예정지", "salary": "임금조건", "rank": "채용 직급",
     "preferred": "우대조건", "workSchedule": "근무 형태", "workHours": "근무 시간",
     "insurance": "사회보험", "severance": "퇴직금 지급 방법", "subway": "인근 전철역",
+    "duties": "담당업무", "benefits": "복리후생",
 }
 MAPPINGS = {
     "group:kakao": {"employment": "employeeTypeName", "location": "locationName", "workSchedule": "workTypeName"},

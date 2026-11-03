@@ -6,9 +6,9 @@ import { HomePostings } from "@/features/home/components/HomePostings";
 
 export default function HomePage() {
   return (
-    <Container className="flex flex-col gap-8 py-6 md:gap-10 md:pb-16">
-      <HeroBanner />
+    <Container className="flex flex-col gap-5 py-4 md:gap-6 md:pb-12">
       <HomeSearchBar />
+      <HeroBanner />
       <QuickMenu />
       <HomePostings />
     </Container>

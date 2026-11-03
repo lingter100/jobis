@@ -19,18 +19,18 @@ function PostingCards({ items, now }: { items: JobPosting[]; now: number }) {
       </p>
     );
   return (
-    <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-4 lg:grid-cols-4">
       {items.map((posting) => (
         <li key={posting.id}>
           <Link
             href={ROUTES.jobView(posting.id)}
-            className="flex h-full flex-col rounded-xl border border-[#e5e5e5] bg-white p-5 transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+            className="group flex h-full flex-col rounded-2xl border border-[#e1e7ed] bg-white p-5 transition-colors hover:border-primary/60 hover:bg-[#fbfdff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <div className="flex items-center justify-between gap-3">
               <CompanyLogo
                 companyName={posting.companyName}
                 logoUrl={posting.logoUrl}
-                className="h-10 w-20"
+                className="h-11 w-20"
               />
               <span className="shrink-0 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-primary">
                 {Date.parse(posting.startAt) > now
@@ -40,14 +40,16 @@ function PostingCards({ items, now }: { items: JobPosting[]; now: number }) {
                     : formatDday(posting.endAt, new Date(now))}
               </span>
             </div>
-            <p className="mt-4 text-sm text-[#777]">{posting.companyName}</p>
-            <h3 className="mt-1 line-clamp-2 min-h-12 text-base leading-6 font-semibold text-[#333]">
+            <p className="mt-4 truncate text-sm font-medium text-[#526273]">
+              {posting.companyName}
+            </p>
+            <h3 className="mt-1.5 line-clamp-2 min-h-12 text-base leading-6 font-semibold tracking-tight text-[#243746] group-hover:text-primary">
               {posting.title}
             </h3>
-            {posting.employmentTypes.length > 0 && (
-              <p className="mt-3 text-xs text-[#777]">{posting.employmentTypes.join(" · ")}</p>
-            )}
-            <p className="mt-auto pt-3 text-xs text-[#777]">
+            <p className="mt-3 min-h-10 text-xs leading-5 text-[#667085]">
+              {posting.employmentTypes.join(" · ")}
+            </p>
+            <p className="mt-auto border-t border-[#edf1f5] pt-3 text-xs leading-5 text-[#667085]">
               {posting.isRolling ? "채용 시 마감" : `${formatDateTime(posting.endAt)} 마감`}
             </p>
           </Link>
@@ -59,9 +61,12 @@ function PostingCards({ items, now }: { items: JobPosting[]; now: number }) {
 
 function Heading({ title, href }: { title: string; href: string }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <h2 className="text-xl font-bold text-[#333] md:text-2xl">{title}</h2>
-      <Link href={href} className="flex shrink-0 items-center gap-1 text-sm text-primary">
+    <div className="flex items-center justify-between gap-3 border-b border-[#e7edf3] pb-3">
+      <h2 className="text-xl font-bold tracking-tight text-[#243746] md:text-2xl">{title}</h2>
+      <Link
+        href={href}
+        className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+      >
         전체 보기
         <ArrowRight aria-hidden className="size-4" />
       </Link>
@@ -109,16 +114,16 @@ export function HomePostings() {
     .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))
     .slice(0, 8);
   return (
-    <div className="flex flex-col gap-12 md:gap-16">
-      <section aria-label="최근 채용공고" className="space-y-5">
+    <div className="flex flex-col gap-10 md:gap-12">
+      <section aria-label="최근 채용공고" className="space-y-4">
         <Heading title="최근 채용공고" href={ROUTES.jobs} />
         <PostingCards items={latest} now={now} />
       </section>
-      <section aria-label="마감이 가까운 채용공고" className="space-y-5">
+      <section aria-label="마감이 가까운 채용공고" className="space-y-4">
         <Heading title="마감이 가까운 채용공고" href={`${ROUTES.jobs}/?sort=deadline`} />
         <PostingCards items={closing} now={now} />
       </section>
-      <section aria-label="직무별 채용공고" className="space-y-5">
+      <section aria-label="직무별 채용공고" className="space-y-4">
         <Heading
           title="직무별 채용공고"
           href={`${ROUTES.jobs}/${category ? `?category=${encodeURIComponent(category)}` : ""}`}
@@ -130,7 +135,7 @@ export function HomePostings() {
               key={item}
               aria-pressed={category === item}
               onClick={() => setCategory(item)}
-              className={`rounded-full border px-3 py-2 text-sm ${category === item ? "border-primary bg-primary text-white" : "border-[#ddd] text-[#555] hover:border-primary"}`}
+              className={`rounded-full border px-3 py-2 text-sm ${category === item ? "border-primary bg-primary text-white" : "border-[#dfe6ed] bg-white text-[#526273] hover:border-primary hover:bg-accent"}`}
             >
               {item || "전체"}
             </button>

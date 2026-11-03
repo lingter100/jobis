@@ -1,4 +1,4 @@
-"""생산자 v3 결과의 소비 필드·상태·JSON 형식 검사. 생성 스키마는 정의하지 않는다."""
+"""생산자 v3/v4 결과의 소비 필드·상태·JSON 형식 검사. 생성 스키마는 정의하지 않는다."""
 
 import json
 import math
@@ -7,6 +7,9 @@ STATES = {"known", "not_stated", "unknown", "conflicting", "not_applicable"}
 CAREER = {"신입", "경력", "신입·경력", "무관"}
 PRECISION = {"datetime", "date", "rolling", "until_filled", "unknown"}
 UNITS = {"character": "characters", "byte": "bytes", "word": "words"}
+SCHEMA_VERSIONS = ("posting-extract.v3", "posting-extract.v4")
+WORK_SCALARS = ("salary", "work_hours", "severance")
+WORK_LISTS = ("insurance", "benefits", "duties")
 
 
 class InvalidOutput(ValueError):
@@ -75,7 +78,7 @@ def _fact(value, kind, path, choices=None):
 
 
 def iter_facts(label):
-    """소비하는 v3 필드만 열거한다. 모델 생성 스키마·프롬프트를 정의하지 않는다."""
+    """버전에 있는 필드만 열거한다. 기존 v3에 새 항목을 추정해 넣지 않는다."""
     for key in ("title", "company_name", "company_type", "application_url"):
         yield key, label[key], str, None
     for i, job in enumerate(label["jobs"]):
@@ -86,7 +89,10 @@ def iter_facts(label):
                 int if key == "headcount" else str,
                 CAREER if key == "career_level" else None,
             )
-        for key in ("requirements", "preferred"):
+        if label["schema_version"] == "posting-extract.v4":
+            for key in WORK_SCALARS:
+                yield f"jobs[{i}].{key}", job[key], str, None
+        for key in ("requirements", "preferred") + (WORK_LISTS if label["schema_version"] == "posting-extract.v4" else ()):
             for j, fact in enumerate(job[key]):
                 yield f"jobs[{i}].{key}[{j}]", fact, str, None
     for key in ("start", "end"):
@@ -120,15 +126,16 @@ def validate_label(label, *, raw=False):
         ),
         "label",
     )
-    if label["schema_version"] != "posting-extract.v3":
+    if label["schema_version"] not in SCHEMA_VERSIONS:
         raise InvalidOutput("schema_version")
+    extra = WORK_SCALARS + WORK_LISTS if label["schema_version"] == "posting-extract.v4" else ()
     for i, job in enumerate(_list(label["jobs"], "jobs", 100)):
         require_object(
             job,
-            ("name", "career_level", "employment_type", "location", "headcount", "requirements", "preferred"),
+            ("name", "career_level", "employment_type", "location", "headcount", "requirements", "preferred") + extra,
             f"jobs[{i}]",
         )
-        for key in ("requirements", "preferred"):
+        for key in ("requirements", "preferred") + (WORK_LISTS if extra else ()):
             _list(job[key], f"jobs[{i}].{key}")
     for key in ("start", "end"):
         require_object(label[key], ("raw", "precision"), key)
