@@ -192,7 +192,7 @@ export function InputFieldReview({
     if (busy || !lifetime.current) return;
     let input = request;
     if (!input) {
-      if (!selected || !confirmed || !chosen.length || chosen.some((item) => item.problem)) return;
+      if (!selected || !confirmed || (!chosen.length && !rowControls.some(c=>c.ref===rowControlRef)) || chosen.some((item) => item.problem)) return;
       input = {
         id: crypto.randomUUID(),
         expectedOwnerId: selection.expectedOwnerId,
@@ -516,8 +516,8 @@ export function InputFieldReview({
               onChange={(event) => setConfirmed(event.target.checked)}
             />
             <span>
-              선택한 {chosen.length}개 칸의 문항·답변 원문·첨부파일을 확인했고, 이 연결을
-              승인합니다.
+              {chosen.length?`선택한 ${chosen.length}개 칸의 문항·답변 원문·첨부파일을 확인했고, 이 연결을 승인합니다.`:
+                '선택한 영역에 빈 이력 칸만 추가합니다. 기존 입력은 유지하고 새 칸의 자료는 다음 화면에서 확인합니다.'}
             </span>
           </label>
           <button
@@ -527,7 +527,7 @@ export function InputFieldReview({
             disabled={
               busy ||
               !!approved ||
-              (!request && (!confirmed || !chosen.length || chosen.some((item) => item.problem)))
+              (!request && (!confirmed || (!chosen.length && !rowControls.some(c=>c.ref===rowControlRef)) || chosen.some((item) => item.problem)))
             }
           >
             {busy ? "처리 중…" : request && !approved ? "같은 요청 다시 확인" : "이 자료 연결 승인"}
