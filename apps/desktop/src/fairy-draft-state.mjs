@@ -3,6 +3,7 @@ import {FAIRY_ADAPTER,fairyTarget,fairyHash,fairyGroups,fairyBinding,fairyAt,fai
 import {validateFairyText} from './fairy-fields.mjs';
 import {captureInputState,inputSessionPolicy} from './input-site-session.mjs';
 import {fairyFileReference,fairyFilePurpose} from './fairy-upload.mjs';
+import {recheckFairySearch} from './fairy-search-recovery.mjs';
 const require=(ok,code='PC_DRAFT_FAIRY_UNSUPPORTED')=>{if(!ok)throw Error(code);};
 const equal=(a,b)=>draftManifestHash(a)===draftManifestHash(b);
 const defaultRow=g=>Object.fromEntries(['id','title','code','desc','formId','ctgCode','sections'].map(k=>[k,structuredClone(g[k])]));
@@ -126,7 +127,11 @@ export async function restoreFairyDraftPlan(page,checkpoint){
    if(value&&typeof value==='object')for(const [k,v] of Object.entries(value))visit(v,[...path,k]);
   }
   visit(values);require(targets.size===checkpoint.receipts.length,'PC_DRAFT_RECOVERY_INVALID');
+  const searchRechecks=[];
+  for(const [ref,t] of targets)if(t.fairyField?.search&&!t.fairySelection)
+   searchRechecks.push(await recheckFairySearch(page,t,checkpoint.receipts.find(r=>r.fieldRef===ref),values));
   const plan=buildFairyDraftPlan({target:checkpoint.target,before:checkpoint.before,body,snapshot:{targets},receipts:checkpoint.receipts,uploadProof:ref=>checkpoint.uploadProofs?.[ref]});
+  plan.private.searchRechecks=searchRechecks;
   plan.private.page=page;plan.private.state=await captureInputState(page,inputSessionPolicy(page.url()));
   plan.private.bodySha256=fairyHash(plan.private.body);return plan;
  }finally{body.fill(0);}

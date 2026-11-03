@@ -6,6 +6,7 @@ import {captureFairyFields,applyFairyField,validateFairyText} from '../src/fairy
 import {buildFairyDraftPlan,fairyDraftManifest,restoreFairyDraftPlan} from '../src/fairy-draft-state.mjs';
 import {resumeFairyDraftPreparation} from '../src/fairy-draft-recovery.mjs';
 import {describeNextControl,isNextControl} from '../src/input-next-step.mjs';
+import {repeatRowScope} from '../src/input-repeat-row.mjs';
 
 const section=(id,title,formType,value='',extra={})=>({id,title,formType,value,isRequired:true,...extra});
 export function fixture(){
@@ -16,6 +17,21 @@ export function fixture(){
  return {group,form,target:fairyTarget('https://kimm.fairy.im/application/application-forms/7?page=3')};
 }
 const row=g=>Object.fromEntries(['id','title','code','desc','formId','ctgCode','sections'].map(k=>[k,structuredClone(g[k])]));
+
+test('학력 반복 추가는 대학교·대학원 영역을 구분하고 제출 문구를 거절한다',()=>{
+ const meta={type:'button',disabled:false,formAction:null,formMethod:null};
+ assert.equal(repeatRowScope({...meta,label:'학력 대학교 추가'}),'학력 대학교');
+ assert.equal(repeatRowScope({...meta,label:'학력 대학원 추가'}),'학력 대학원');
+ assert.equal(repeatRowScope({...meta,label:'학력 제출 추가'}),null);
+});
+test('대학교·대학원 추가만 표시하고 계약이 없는 학위논문 추가는 제외한다',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const f=fixture(),titles=['대학교','대학원','학위논문'];f.form.forms=[{code:'school',subCtgs:titles.map((title,i)=>({...f.group,title,formId:`academic_${i+1}`}))}];
+  const page=await browser.newPage();await page.route('**/*',r=>r.fulfill({contentType:r.request().url().includes('/api/')?'application/json':'text/html; charset=utf-8',body:r.request().url().includes('/api/')?JSON.stringify(f.form):titles.map(t=>`<div><div>${t}</div><div><button type="button">추가하기</button></div></div>`).join('')}));
+  await page.goto(f.target.pageUrl);await page.evaluate(()=>{sessionStorage.setItem('access_token',JSON.stringify('synthetic'));sessionStorage.setItem('workspace',JSON.stringify('synthetic'));});
+  const captured=await captureFairyFields(page);assert.deepEqual(captured.controls.map(c=>c.label),['학력 대학교 추가','학력 대학원 추가']);
+ }finally{await browser.close();}
+});
 test('회사·단계·실제 항목과 한계가 맞지 않는 이름 및 값은 거절한다',()=>{
  const f=fixture();for(const url of ['https://other.fairy.im/application/application-forms/7?page=3',f.target.pageUrl+'&page=3',f.target.pageUrl+'#x'])assert.throws(()=>fairyTarget(url));
  assert.equal(fairyBinding(f.form,'training_institute_99.0.sections.0.value'),null);

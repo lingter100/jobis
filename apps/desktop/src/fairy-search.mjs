@@ -10,7 +10,7 @@ export async function readFairySearchCode(target){
 }
 
 /** 서버가 검색 결과 없음과 직접 입력을 제공한 경우만 동일 원문을 선택한다. */
-export async function applyFairySearch(page,target,text,check){
+export async function inspectFairyDirectChoice(page,target,text,check){
  const binding=target.fairyField,site=fairyTarget(page.url());require(binding.search&&text.trim()===text&&text.length>0&&text.length<=200);
  require(await page.getByRole('dialog').count()===0);
  await check();await target.handle.click({timeout:5000});
@@ -27,6 +27,11 @@ export async function applyFairySearch(page,target,text,check){
  // 동일 이름의 기관이 여러 개이거나 검색 코드 계약이 미확인인 경우 임의 선택하지 않는다.
  require(Array.isArray(data.data)&&data.data.length===0&&data.last_page===1);
  const choice=dialog.getByText('['+text+']으로 직접 입력하기',{exact:true});await choice.waitFor({state:'visible',timeout:5000});require(await choice.count()===1);
+ return {dialog,choice};
+}
+
+export async function applyFairySearch(page,target,text,check){
+ const {dialog,choice}=await inspectFairyDirectChoice(page,target,text,check);
  await check();await choice.click({timeout:5000});await dialog.waitFor({state:'hidden',timeout:5000});
  require(await target.handle.inputValue()===text&&await readFairySearchCode(target)==='','PC_FAIRY_SEARCH_CHANGED');
  target.fairySelection={value:text,code:''};

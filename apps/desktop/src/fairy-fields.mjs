@@ -70,11 +70,13 @@ async function captureFairyRepeat(page,form){
   for(const handle of handles){
    if(!await handle.isVisible())continue;
    const matches=[];
-   for(const group of fairyGroups(form).filter(g=>fairyScope(g)!=='기타')){const d=await handle.evaluate(repeatDescription,group);if(d)matches.push({group,d});}
+   // 학위논문처럼 아직 중앙 자료·첨부 계약이 없는 영역의 새 행은 자동 추가 대상으로 광고하지 않는다.
+   for(const group of fairyGroups(form).filter(g=>fairyScope(g)!=='기타'&&(fairyScope(g)!=='학력'||['고등학교','대학교','대학원'].includes(g.title)))){const d=await handle.evaluate(repeatDescription,group);if(d)matches.push({group,d});}
    if(matches.length!==1)continue;
    const {group,d}=matches[0],ref='fairyAdd'+fairyHash(group.formId).slice(0,24);
    require(!controlTargets.has(ref));
-   const meta={type:'button',disabled:false,formAction:null,formMethod:null,label:fairyScope(group)+' 추가'};
+   const scope=fairyScope(group);
+   const meta={type:'button',disabled:false,formAction:null,formMethod:null,label:scope+(scope==='학력'?' '+group.title:'')+' 추가'};
    controls.push({ref,action:'ADD_ROW',label:meta.label});descriptors.push({button:ref,fairyRepeat:d});
    controlTargets.set(ref,{handle,meta,frame:page.mainFrame(),url:page.url(),fairyRepeat:{group,description:d}});
   }

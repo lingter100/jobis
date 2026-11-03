@@ -4,6 +4,7 @@ import {chromium} from 'playwright';
 import {captureFairyFields,applyFairyField,readFairyField} from '../src/fairy-fields.mjs';
 import {buildFairyDraftPlan} from '../src/fairy-draft-state.mjs';
 import {fairyTarget,fairyHash} from '../src/fairy-form.mjs';
+import {recheckFairySearch} from '../src/fairy-search-recovery.mjs';
 const group={id:9,formId:'career_9',title:'직장경력',code:'career',desc:'',limitAppendCount:3,sections:[{id:12,title:'근무기관명',code:'organization_name',formType:'organizations',isRequired:true,value:''}]};
 const form={isSubmitted:false,pages:[{page_idx:2}],forms:[{code:'career',subCtgs:[group]}],values:{}};
 const url='https://kimm.fairy.im/application/application-forms/7?page=2';
@@ -11,10 +12,27 @@ const name='career_9.0.sections.0.value';
 const html=`<meta charset="utf-8"><input name="${name}" readonly onclick="openSearch()"><input name="career_9.0.sections.0.organizations_code" hidden type="text"><script>
 function openSearch(){const d=document.createElement('div');d.role='dialog';d.innerHTML='<h2>기관 선택<button><span aria-hidden="true">clear</span></button></h2><input placeholder="검색어를 입력해주세요."><div id="results"></div>';document.body.append(d);d.querySelector('input').onkeydown=async e=>{if(e.key!=='Enter')return;const text=e.target.value;const data=await fetch('https://app.fairy.im/api/myPage/application/dialog/7/organization_name?page=1&itemId=12&search='+encodeURIComponent(text)).then(r=>r.json());const pick=document.createElement('button');pick.textContent='['+text+']으로 직접 입력하기';pick.onclick=()=>{document.getElementsByName('${name}')[0].value=text;d.remove();};document.getElementById('results').replaceChildren(pick);};}
 </script>`;
-async function setup(data={data:[],last_page:1}){
+async function setup(data={data:[],last_page:1},major=false){
+ const source=structuredClone(form);let markup=html;
+ if(major){const g=source.forms[0].subCtgs[0];source.forms[0].code='school';g.sections[0]={...g.sections[0],title:'전공명',code:'major',formType:'majors'};markup=markup.replaceAll('organization_name','major').replaceAll('organizations_code','majors_code').replaceAll('기관 선택','전공 선택');}
  const browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.addInitScript(()=>{sessionStorage.setItem('access_token',JSON.stringify('synthetic-only'));sessionStorage.setItem('workspace',JSON.stringify('synthetic-only'));});
- await page.route('**/*',r=>r.fulfill(r.request().url()===url?{contentType:'text/html',body:html}:{contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(r.request().url().includes('/forms')?form:data)}));await page.goto(url);return {browser,page};
+ await page.route('**/*',r=>r.fulfill(r.request().url()===url?{contentType:'text/html',body:markup}:{contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(r.request().url().includes('/forms')?source:data)}));await page.goto(url);
+ await page.evaluate(()=>document.addEventListener('click',e=>{if(e.target.closest('h2 button'))e.target.closest('[role=dialog]').remove();}));return {browser,page};
 }
+test('사라진 검색 증거는 현재 선택지만 읽어 재확인하며 지원서 값·숨김 코드를 쓰지 않는다',async()=>{
+ const {browser,page}=await setup();try{
+  const c=await captureFairyFields(page),t=[...c.targets.values()][0],text='재확인 목업 기관';
+  const restored={...t,state:{value:text}},receipt={fieldRef:t.field.ref,sha256:fairyHash(text),inputVerified:true,persisted:false,submissionAuthorized:false};
+  const values={career_9:[{sections:[{value:text,organizations_code:''}]}]};
+  const proof=await recheckFairySearch(page,restored,receipt,values);
+  assert.equal(proof.proofKind,'live_direct_choice_recheck');assert.equal(proof.inputRepeated,false);
+  assert.equal(await t.handle.inputValue(),'');assert.equal(await page.getByRole('dialog').count(),0);
+  values.career_9[0].sections[0].organizations_code='unverified';
+  await assert.rejects(()=>recheckFairySearch(page,restored,receipt,values),/RECHECK/);
+  values.career_9[0].sections[0].organizations_code='';
+  await assert.rejects(()=>recheckFairySearch(page,restored,{...receipt,sha256:'b'.repeat(64)},values),/RECHECK/);
+ }finally{await browser.close();}
+});
 test('기관 검색 결과가 비었을 때만 정확한 직접 입력 항목을 선택하고 저장 계획을 만든다',async()=>{
  const {browser,page}=await setup();let snapshot;try{
   const captured=await captureFairyFields(page);snapshot=captured;const target=[...captured.targets.values()][0];assert.equal(target.fairyField.search.codeKey,'organizations_code');
@@ -24,6 +42,15 @@ test('기관 검색 결과가 비었을 때만 정확한 직접 입력 항목을
   const make=()=>buildFairyDraftPlan({target:fairyTarget(url),before:{form,principalSha256:'a'.repeat(64)},snapshot:captured,receipts,body:Buffer.from(JSON.stringify({...values,btnMode:'tempSave'}))});
   assert.equal(make().questions.length,1);values.career_9[0].sections[0].organizations_code='different';assert.throws(make,/SEARCH_SELECTION/);
  }finally{await browser.close();}
+});
+
+test('전공 검색도 빈 결과의 직접 입력만 처리하며 동명 전공 코드는 임의 선택하지 않는다',async()=>{
+ for(const data of [{data:[],last_page:1},{data:[{name:'컴퓨터공학과',code:'U-1'},{name:'컴퓨터공학과',code:'G-2'}],last_page:1}]){
+  const {browser,page}=await setup(data,true);try{const c=await captureFairyFields(page),t=[...c.targets.values()][0];assert.equal(t.fairyField.search.codeKey,'majors_code');
+   if(data.data.length)await assert.rejects(()=>applyFairyField(page,t,'컴퓨터공학과',async()=>{}),/REQUIRES_REVIEW/);
+   else {await applyFairyField(page,t,'가상 검증 전공',async()=>{});assert.equal(t.fairySelection.code,'');assert.equal((await readFairyField(t)).value,'가상 검증 전공');}
+  }finally{await browser.close();}
+ }
 });
 test('기관 검색이 여러 결과·미확인 코드·추가 페이지를 반환하면 임의 선택하지 않는다',async()=>{
  for(const data of [{data:[{id:1,name:'동명이름'}],last_page:1},{data:[],last_page:2}]){

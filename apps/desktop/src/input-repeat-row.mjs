@@ -4,7 +4,7 @@ import { describeNextControl } from "./input-next-step.mjs";
 import {verifyMrsRepeat} from './mrs-complex-fields.mjs';
 import {verifyFairyRepeat} from './fairy-fields.mjs';
 
-const labels = /^(학력|경력|자격증|어학|활동|수상|교육|프로젝트) 추가$/;
+const labels = /^(학력(?: (?:고등학교|대학교|대학원))?|경력|자격증|어학|활동|수상|교육|프로젝트) 추가$/;
 const require = (ok, code) => {
   if (!ok) throw new AgentError(code);
 };
