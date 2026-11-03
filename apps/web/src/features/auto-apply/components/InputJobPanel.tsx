@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PersonalApiError, personalRequest } from "@/features/personal-api";
 import type { InputApproval, MaterialSelection } from "../input-review";
+import {useIsDesktop} from '@/lib/desktop';
 
 type Device = { deviceId: string; label: string; online: boolean };
 type Job = {
@@ -12,6 +13,7 @@ type Job = {
   postingId: string;
   positionId: string;
   state: string;
+  applicationUrl?: string;
   observationId: string | null;
   approvalId: string | null;
   expiresAt: string;
@@ -63,11 +65,13 @@ export function InputJobPanel({
   grants: InputApproval[];
   onObserved: (observationId: string) => void;
 }) {
+  const isDesktop=useIsDesktop();
   const [devices, setDevices] = useState<Device[]>([]),
     [deviceId, setDeviceId] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [preparedJobs,setPreparedJobs]=useState<string[]>([]);
   const [request, setRequest] = useState<{ id: string; deviceId: string } | null>(null);
   const lifetime = useRef<AbortController | null>(null),
     observed = useRef(new Set<string>());
@@ -81,9 +85,10 @@ export function InputJobPanel({
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
-        const [list, pc] = await Promise.all([
+        const [list, pc, drafts] = await Promise.all([
           personalRequest<Job[]>("/automation-input/jobs", controller.signal),
           personalRequest<Device[]>("/pc-question-devices", controller.signal),
+          personalRequest<{preparation:{inputJobId:string}}[]>("/automation-drafts",controller.signal),
         ]);
         if (controller.signal.aborted) return;
         const current = list.filter(
@@ -94,6 +99,7 @@ export function InputJobPanel({
         );
         setJobs(current);
         setDevices(pc);
+        setPreparedJobs(drafts.map(d=>d.preparation.inputJobId));
         for (const row of current)
           if (
             row.state === "awaiting_approval" &&
@@ -251,7 +257,7 @@ export function InputJobPanel({
                   onClick={() => void change(job, choices[0])}
                   className="mt-2 rounded bg-primary px-3 py-2 text-white disabled:opacity-40"
                 >
-                  승인한 {choices[0].approval.bindings.length}개 칸 입력 확인
+                  {choices[0].approval.bindings.length?`승인한 ${choices[0].approval.bindings.length}개 칸 입력 확인`:'승인한 영역에 새 이력 칸 추가'}
                 </button>
               )}
               {job.state === "awaiting_approval" && choices.length > 1 && (
@@ -268,6 +274,12 @@ export function InputJobPanel({
                   className="mt-2 ml-3 underline"
                 >
                   이 작업 취소
+                </button>
+              )}
+              {isDesktop&&!preparedJobs.includes(job.id)&&job.state==='input_verified'&&job.applicationUrl?.startsWith('https://kimm.fairy.im/application/application-forms/')&&window.jobisAutomation?.resumeDraft&&(
+                <button type="button" disabled={busy||Date.parse(job.expiresAt)<=Date.now()} className="mt-2 ml-3 underline"
+                  onClick={()=>{setBusy(true);setError('');void window.jobisAutomation!.resumeDraft!(job.id).catch(()=>setError('이어갈 미전송 저장 기록이 없거나 현재 연결에서 확인하지 못했습니다. 기존 입력은 반복하지 않았습니다.')).finally(()=>setBusy(false));}}>
+                  보관된 입력으로 저장 준비 이어가기
                 </button>
               )}
             </li>

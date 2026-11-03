@@ -8,6 +8,7 @@ declare global {
       status(): Promise<AutomationState>;
       connect(): Promise<AutomationState>;
       disconnect(): Promise<AutomationState>;
+      resumeDraft?(jobId:string): Promise<AutomationState>;
     };
     readonly jobisDesktop?: {
       readonly isDesktop: true;
