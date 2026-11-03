@@ -169,6 +169,7 @@ function EditorBody({
 
   const [activeIndex, setActiveIndex] = useState(0);
   const active = items[activeIndex];
+  const answeredCount = items.filter((item) => item.answer.trim()).length;
 
   const updateActive = (patch: Partial<CoverLetterItem>) =>
     setItems((prev) => prev.map((item, i) => (i === activeIndex ? { ...item, ...patch } : item)));
@@ -259,15 +260,21 @@ function EditorBody({
               <button
                 key={item.id}
                 type="button"
-                aria-label={`${index + 1}번 문항`}
+                aria-label={`${index + 1}번 문항 · ${item.answer.trim() ? "답변 있음" : "답변 없음"}`}
                 aria-pressed={index === activeIndex}
                 onClick={() => setActiveIndex(index)}
                 className={cn(
-                  "size-10 rounded-lg border border-[#d8e2eb] bg-white text-sm font-semibold text-[#475467] hover:border-primary",
+                  "relative size-10 rounded-lg border border-[#d8e2eb] bg-white text-sm font-semibold text-[#475467] hover:border-primary",
                   index === activeIndex && "border-primary bg-primary text-white",
                 )}
               >
                 {index + 1}
+                {!!item.answer.trim() && (
+                  <span
+                    aria-hidden
+                    className="absolute top-1 right-1 size-1.5 rounded-full bg-emerald-500 ring-1 ring-white"
+                  />
+                )}
               </button>
             ))}
             <button
@@ -293,6 +300,9 @@ function EditorBody({
             <div className="flex flex-wrap items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
               <span className="basis-full text-lg font-semibold break-words text-navy">
                 {initial.title}
+              </span>
+              <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-primary">
+                답변 작성 {answeredCount}/{items.length}
               </span>
               <span role="status" className="text-xs text-[#667085]">
                 {saveResult?.items !== items
