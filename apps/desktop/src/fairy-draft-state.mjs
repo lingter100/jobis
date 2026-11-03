@@ -57,7 +57,7 @@ function validateFileCounts(counts,values,path=[]){
  for(const [k,v] of Object.entries(counts)){require(!['__proto__','constructor','prototype'].includes(k));validateFileCounts(v,values,[...path,k]);}
 }
 /** 승인된 값 외의 변경·행 삭제·기존 첨부 변경은 전체 원본 해시 대조로 막는다. */
-export function buildFairyDraftPlan({target,before,body,snapshot,receipts,uploadProof=()=>undefined}){
+export function buildFairyDraftPlan({target,before,body,snapshot,receipts,uploadProof=()=>undefined,recoveredValues=new Map()}){
  require(equal(target,fairyTarget(target.pageUrl))&&Buffer.isBuffer(body)&&body.length<2000000&&receipts.length>0&&receipts.length<=30);
  const {btnMode,fileCount,...values}=JSON.parse(body.toString());require(btnMode==='tempSave','PC_DRAFT_FINAL_SUBMISSION_BLOCKED');
  validateFileCounts(fileCount,values);
@@ -77,7 +77,9 @@ export function buildFairyDraftPlan({target,before,body,snapshot,receipts,upload
    const text=textValue(values,binding);validateFairyText(binding,text);
    if(binding.search)require(t.fairySelection?.value===text&&t.fairySelection.code===''&&
     (fairyAt(values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')==='','PC_DRAFT_SEARCH_SELECTION_INVALID');
-   require(text===t.state.value&&fairyHash(text)===r.sha256,'PC_DRAFT_INPUT_NOT_READY');
+   const recovered=recoveredValues.get(r.fieldRef);
+   if(recovered)require(!binding.search&&recovered.sha256===r.sha256,'PC_DRAFT_RECOVERY_INVALID');
+   require(text===(recovered?.text??t.state.value)&&fairyHash(text)===r.sha256,'PC_DRAFT_INPUT_NOT_READY');
    fields.push({key,binding});questions.push({key,label:t.field.label,minLength:binding.minLength,maxLength:binding.maxLength});
   }
   if(binding.row>=(before.form.values[binding.groupId]?.length??0)){

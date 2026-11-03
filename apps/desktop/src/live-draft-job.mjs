@@ -29,6 +29,7 @@ export async function runLiveDraftJob({
   save = runDraftSave,
   makeAdapter = options => options.plan.adapterId===FAIRY_ADAPTER?createFairyDraftAdapter(options):options.plan.adapterId===MRS_ADAPTER ? createMrsDraftAdapter(options) : createAutoeverDraftAdapter(options),
   verify = verifyAppliedFields,
+  afterConsume = undefined,
 }) {
   const check = async () => {
     signal?.throwIfAborted();
@@ -65,6 +66,7 @@ export async function runLiveDraftJob({
       sectorId: plan.sectorId,
       before: plan.before,
       questions: plan.questions,
+      ...(plan.recovery?{recovery:plan.recovery}:{}),
     });
     require(
       row.id === id &&
@@ -125,6 +127,7 @@ export async function runLiveDraftJob({
       );
       await verify(session.page, snapshot, receipts);
     };
+    if(afterConsume)await afterConsume({plan,consumed,checkApproval});
     const adapter = makeAdapter({ plan, openSession, checkApproval });
     result = await save({
       approval: row.approval,

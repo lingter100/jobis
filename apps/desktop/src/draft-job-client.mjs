@@ -23,6 +23,10 @@ export class DraftJobClient {
   poll(device) {
     return this.call(device, null, null, undefined);
   }
+  recoverySource(device,jobId){
+    if(!/^[a-f0-9-]{36}$/.test(jobId))throw new AgentError('PC_DRAFT_JOB_INVALID');
+    return this.client.call(this.client.devicePath(device,'/input/drafts/recovery-source/'+jobId),undefined,device.credential);
+  }
   prepare(device, body) {
     return this.call(device, null, null, body);
   }

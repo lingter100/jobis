@@ -44,5 +44,11 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
     await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0])throw Error('PC_IPC_REJECTED');
     return getAgent().readInterruptedInput(job);
   });
-  return () => [...Object.keys(handlers),'resume-draft','interruption'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  ipcMain.handle('jobis:automation:recover-interrupted-draft',async(event,...args)=>{
+    assertAutomationCaller(event,window,origin,[]);
+    if(args.length!==1||typeof args[0]!=='string'||!/^[a-f0-9-]{36}$/.test(args[0])||!getAgent()||getFailure()||!readInputJob)throw Error('PC_IPC_REJECTED');
+    await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0])throw Error('PC_IPC_REJECTED');
+    await getAgent().recoverInterruptedDraft(job);return publicAutomationState(getAgent());
+  });
+  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }

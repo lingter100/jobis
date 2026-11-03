@@ -13,6 +13,7 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     connect: () => ipcRenderer.invoke("jobis:automation:connect"),
     disconnect: () => ipcRenderer.invoke("jobis:automation:disconnect"),
     resumeDraft:jobId=>ipcRenderer.invoke('jobis:automation:resume-draft',jobId),
+    recoverInterruptedDraft:jobId=>ipcRenderer.invoke('jobis:automation:recover-interrupted-draft',jobId),
     interruption:jobId=>ipcRenderer.invoke('jobis:automation:interruption',jobId),
   });
 }

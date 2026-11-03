@@ -19,6 +19,7 @@ import { runDraftRecheckCycle } from "./draft-recheck-runner.mjs";
 import { verifyPreviousStep } from "./verified-step-continuation.mjs";
 import {resumeFairyDraftPreparation} from './fairy-draft-recovery.mjs';
 import {readInputInterruption} from './input-interruption.mjs';
+import {resumeFairyInterruptedDraft} from './fairy-interrupted-draft.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -78,6 +79,28 @@ export class PcAgent {
       if(record?.ownerId!==device.ownerId||record.deviceId!==device.deviceId||record.checkpoint?.target?.pageUrl!==job.applicationUrl)throw Error('PC_DRAFT_RECOVERY_INVALID');
       session=await openInputPage(job.applicationUrl,this.executablePath,controller.signal,await new InputSiteSessions(this.store).load(device,job.applicationUrl));
       await resumeFairyDraftPreparation({device,job,session,store:this.store,client:this.drafts,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+        openSession:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);}});
+    }finally{await session?.close();this.controller=null;this.cycling=false;this.schedule(5000);}
+  }
+  async recoverInterruptedDraft(job:any){
+    if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    const device=this.device,controller=new AbortController();let session:any;
+    if(job?.ownerId!==device.ownerId||job.deviceId!==device.deviceId||job.state!=='needs_review'||!job.applicationUrl?.startsWith('https://kimm.fairy.im/application/application-forms/'))throw Error('PC_DRAFT_RECOVERY_INVALID');
+    this.cycling=true;this.controller=controller;if(this.timer)clearTimeout(this.timer);
+    try{
+      await this.checkAppOwner();
+      const deadline=Date.now()+600000;
+      session=await openAuthenticatedInput({job,device,sessions:new InputSiteSessions(this.store),signal:controller.signal,
+        capture:captureInputPage,
+        check:async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+          if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');
+          if(Date.now()>=deadline)throw Error('PC_INPUT_SESSION_EXPIRED');},
+        authChanged:async(required:boolean)=>this.publish(required?'login_required':'ready',required?'중단 복구를 위해 채용 사이트 로그인이 필요해요. 열린 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 중단된 항목의 저장 준비를 이어갑니다.'),
+        openPage:(url:string,signal:AbortSignal,state:any)=>openInputPage(url,this.executablePath,signal,state),
+        openLogin:(url:string,signal:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,signal,state)});
+      await resumeFairyInterruptedDraft({device,job,session,store:this.store,client:this.drafts,signal:controller.signal,
         assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
         openSession:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
         notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);}});
