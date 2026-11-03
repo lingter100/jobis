@@ -71,6 +71,7 @@
 | [TS-0059](troubleshooting/0059-mrs-complex-surface.md) | MRS 반복 이력 제목 변화와 사전 조회 차단 | desktop | 해결 (복구 화면은 후속) |
 | [TS-0060](troubleshooting/0060-draft-recheck-datetime.md) | MySQL 날짜 반환 차이로 재조회 접수 실패 | api | 해결 |
 | [TS-0061](troubleshooting/0061-mrs-photo-session-boundary.md) | MRS 사진 표시 주소와 저장 인증의 분리 | desktop | 미해결 (저장 인증 복구 대기) |
+| [TS-0062](troubleshooting/0062-fairy-draft-recovery.md) | Fairy 저장 메타데이터 차이와 미전송 요청 복구 | desktop | 완료 (확인한 차이·미전송 복구) |
 
 ## 실험
 
@@ -195,3 +196,4 @@
 | [EXP-0117](experiments/0117-draft-readonly-recheck.md) | 기존 저장 작업의 읽기 재검증과 화면 상태 정정 | desktop | 완료 (기존 4건 읽기·화면 정정) |
 | [EXP-0118](experiments/0118-mrs-photo-education-steps.md) | MRS 사진·학력 세부·단계 저장 검증 | desktop | 진행 중 (입력 일부 확인·저장 미완료) |
 | [EXP-0119](experiments/0119-verified-step-continuation.md) | 저장 검증 후 단계 연결과 중복 요청 차단 | desktop | 완료 (합성 통합·회귀, 실제 완주 미확인) |
+| [EXP-0120](experiments/0120-fairy-live-input.md) | Fairy 기존 앱 입력과 저장 재조회 검증 | desktop | 교육 2행 저장 확인·전체 기능 진행 중 |
