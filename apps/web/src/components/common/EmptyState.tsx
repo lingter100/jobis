@@ -13,14 +13,14 @@ type EmptyStateProps = {
 /** 준비 중·404·빈 목록 등 내용이 없는 화면의 공통 안내 */
 export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="mx-auto flex max-w-page flex-col items-center px-4 py-24 text-center md:py-32">
+    <div className="mx-auto flex max-w-page flex-col items-center px-4 py-12 text-center md:py-16">
       <Icon aria-hidden className="size-12 text-mint" />
       <h1 className="mt-5 text-xl font-bold text-navy md:text-2xl">{title}</h1>
       {description && (
         <p className="mt-2 text-sm text-muted-foreground md:text-base">{description}</p>
       )}
       {action && (
-        <Button asChild className="mt-8">
+        <Button asChild className="mt-5">
           <Link href={action.href}>{action.label}</Link>
         </Button>
       )}

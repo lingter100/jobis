@@ -3,16 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  Download,
-  FilePlus2,
-  FolderOpen,
-  List,
-  Minus,
-  Plus,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { FilePlus2, List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
@@ -140,13 +131,11 @@ function EditorBody({
   return (
     <div className="flex flex-1 flex-col bg-[#f1f1f1]">
       {/* 도구 모음 */}
-      <div className="flex h-[60px] items-center gap-2 border-b border-[#ddd] bg-white px-2 md:px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+      <div className="flex min-h-[60px] items-center gap-2 border-b border-[#ddd] bg-white px-2 md:px-4">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="flex shrink-0">
             <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
-            <ToolButton icon={FolderOpen} label="불러오기" />
             <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
-            <ToolButton icon={Download} label="내보내기" />
           </div>
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
@@ -155,15 +144,9 @@ function EditorBody({
             className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary"
           >
             <Sparkles aria-hidden className="size-3.5" />
-            AI 초안 생성
+            지원 문항 확인
           </button>
         </div>
-        <button
-          type="button"
-          className="h-10 shrink-0 rounded-md bg-primary px-5 text-sm font-semibold text-white md:w-[120px]"
-        >
-          저장하기
-        </button>
       </div>
 
       <div className="mx-auto w-full max-w-[820px] px-4">
@@ -172,8 +155,32 @@ function EditorBody({
       {/* 편집 영역 */}
       <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
         <div className="flex w-full max-w-[740px] flex-col gap-2 md:flex-row md:items-start">
+          <div
+            className="flex items-center justify-between gap-2 rounded-lg border bg-white p-2 md:hidden"
+            aria-label="문항 이동"
+          >
+            <button
+              type="button"
+              disabled={activeIndex === 0}
+              onClick={() => setActiveIndex(activeIndex - 1)}
+              className="min-h-11 rounded-lg px-3 text-sm text-primary disabled:opacity-40"
+            >
+              이전
+            </button>
+            <span role="status" className="text-sm font-semibold">
+              {items.length ? activeIndex + 1 : 0} / {items.length}번 문항
+            </span>
+            <button
+              type="button"
+              disabled={activeIndex >= items.length - 1}
+              onClick={() => setActiveIndex(activeIndex + 1)}
+              className="min-h-11 rounded-lg px-3 text-sm text-primary disabled:opacity-40"
+            >
+              다음
+            </button>
+          </div>
           {/* 문항 번호 탭: PC는 세로, 모바일은 가로 */}
-          <div className="flex shrink-0 gap-1 md:mt-[34px] md:flex-col">
+          <div className="flex shrink-0 flex-wrap gap-1 md:mt-[34px] md:flex-col">
             {items.map((item, index) => (
               <button
                 key={item.id}
