@@ -72,6 +72,7 @@
 | [TS-0060](troubleshooting/0060-draft-recheck-datetime.md) | MySQL 날짜 반환 차이로 재조회 접수 실패 | api | 해결 |
 | [TS-0061](troubleshooting/0061-mrs-photo-session-boundary.md) | MRS 사진 표시 주소와 저장 인증의 분리 | desktop | 미해결 (저장 인증 복구 대기) |
 | [TS-0062](troubleshooting/0062-fairy-draft-recovery.md) | Fairy 저장 메타데이터 차이와 미전송 요청 복구 | desktop | 완료 (확인한 차이·미전송 복구) |
+| [TS-0063](troubleshooting/0063-conditional-selection-proof.md) | 조건부 재관찰에서 검색 선택 증거 덮어쓰기 | desktop | 완료 |
 
 ## 실험
 
