@@ -19,6 +19,7 @@ import { DesktopAppStatus } from "./DesktopAppStatus";
 import { LocalAutomationPanel } from "./LocalAutomationPanel";
 import { InputFieldReview } from "./InputFieldReview";
 import { DraftSavePanel } from "./DraftSavePanel";
+import {InterruptedInputHistory} from './InterruptedInputHistory';
 import type { SelectedMaterial } from "../input-review";
 
 type Catalog = { ownerId: string; documents: DraftSummary[]; files: CareerMaterial[] };
@@ -451,6 +452,7 @@ function OwnedFlow({
         />
       )}
       <DraftSavePanel key={`${ownerId}:${jobId}:${positionId}`} selection={input} materials={currentPreview?.materials ?? []} />
+      <InterruptedInputHistory key={`${ownerId}:${jobId}:${positionId}`} ownerId={ownerId} postingId={jobId} positionId={positionId}/>
     </div>
   );
 }

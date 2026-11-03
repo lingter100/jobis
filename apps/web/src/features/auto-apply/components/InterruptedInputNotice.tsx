@@ -1,0 +1,30 @@
+"use client";
+
+import {useEffect,useRef,useState} from 'react';
+import type {InputInterruption} from '@/lib/desktop';
+
+export function InterruptedInputNotice({jobId}:{jobId:string}) {
+  const [record,setRecord]=useState<InputInterruption|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const generation=useRef(0);
+  useEffect(()=>{generation.current++;setRecord(null);setError('');setBusy(false);return()=>{generation.current++;};},[jobId]);
+  const read=async()=>{
+    const current=generation.current;setBusy(true);setError('');setRecord(null);
+    try{const value=await window.jobisAutomation!.interruption!(jobId);if(current===generation.current)setRecord(value);}
+    catch{if(current===generation.current)setError('이 PC의 중단 기록을 확인하지 못했습니다. 입력은 다시 실행하지 않았습니다.');}
+    finally{if(current===generation.current)setBusy(false);}
+  };
+  return <div className="mt-2" aria-label="PC 중단 기록">
+    <button type="button" className="underline disabled:opacity-40" disabled={busy} onClick={()=>void read()}>
+      {busy?'기록 확인 중':'PC 중단 기록 확인'}
+    </button>
+    {record&&<div role="status" className="mt-1">
+      {record.source==='none'?<p>이 PC에 남은 확인 기록이 없습니다. 입력이 없었다는 뜻은 아닙니다.</p>:<>
+        <p>남아 있는 입력 확인 기록 {record.confirmedFieldCount}개 · 사이트 저장 여부 미확인</p>
+        {!!record.transferredFileCount&&<p>파일 전송 확인 기록 {record.transferredFileCount}개 · 지원서 첨부 저장과는 별개입니다.</p>}
+        <p>{record.valuesPreserved?'당시 확인한 값은 이 PC에 보호 보관돼 있습니다.':'이전 실행은 확인 기록만 남아 있어 입력 원문을 복원할 수 없습니다.'}</p>
+      </>}
+      <p>현재 지원서 상태를 확인하기 전에는 입력·첨부·저장을 반복하지 않습니다.</p>
+    </div>}
+    {error&&<p role="alert" className="mt-1">{error}</p>}
+  </div>;
+}
