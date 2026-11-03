@@ -1,4 +1,6 @@
 import {fairyTarget,readFairyForm,fairyBinding,fairyHash,fairyGroups,fairyScope,FAIRY_ORIGIN} from './fairy-form.mjs';
+import {readFairySearchCode,applyFairySearch} from './fairy-search.mjs';
+import {captureFairyUploads} from './fairy-upload.mjs';
 const require=(ok,code='PC_FAIRY_FIELD_CHANGED')=>{if(!ok)throw Error(code);};
 const sensitive=/비밀번호|인증번호|주민등록|계좌|동의|password|consent/i;
 
@@ -14,7 +16,8 @@ export async function readFairyField(target){
  require(typeof value==='string'||Array.isArray(value)&&value.length<=1);
  const raw=Array.isArray(value)?value[0]??'':value;
  const text=target.fairyField.mode==='radio'&&raw?target.fairyField.options.find(o=>o.value===raw)?.label:raw;
- require(typeof text==='string');return {value:text,hash:fairyHash(JSON.stringify(text)),empty:text===''};
+ require(typeof text==='string');const code=target.fairyField.search?await readFairySearchCode(target):null;
+ return {value:text,hash:fairyHash(JSON.stringify(code===null?text:{text,code})),empty:text===''&&(code===null||code==='')};
 }
 export async function verifyFairyField(target){
  require(await target.handle.evaluate(e=>e.isConnected)&&JSON.stringify(await target.handle.evaluate(describe))===JSON.stringify(target.fairyDom));
@@ -27,13 +30,14 @@ export async function captureFairyFields(page){
  try{
   for(const handle of handles){
    const dom=await handle.evaluate(describe),binding=fairyBinding(form,dom.name);
-   if(!binding||dom.type==='hidden'||dom.disabled||dom.readonly||!await handle.isVisible())continue;
+   if(!binding||dom.type==='hidden'||dom.disabled||dom.readonly&&!binding.search||!await handle.isVisible())continue;
    if(seen.has(dom.name))continue;seen.add(dom.name);
    if(sensitive.test(binding.label)){unread.add('SENSITIVE_CONTROL');continue;}
-   if(['search','file'].includes(binding.mode)){unread.add(binding.mode==='search'?'FAIRY_SEARCH_REQUIRES_REVIEW':'FAIRY_UPLOAD_REQUIRES_REVIEW');continue;}
+   if(binding.mode==='file'||binding.mode==='search'&&!binding.search){unread.add(binding.mode==='search'?'FAIRY_SEARCH_REQUIRES_REVIEW':'FAIRY_UPLOAD_REQUIRES_REVIEW');continue;}
    if(binding.mode==='radio'&&(dom.peers.some(p=>p.type!=='radio'||p.disabled||!p.visible)||
     JSON.stringify(dom.peers.map(p=>p.value))!==JSON.stringify(binding.options.map(o=>o.value)))){unread.add('RADIO_REQUIRES_REVIEW');continue;}
    if(binding.mode!=='radio'&&!((binding.mode==='date'&&dom.type==='date')||(binding.mode==='number'&&dom.type==='number')||
+    (binding.mode==='search'&&binding.search&&dom.type==='text'&&dom.readonly)||
     (binding.mode==='text'&&(dom.tag==='TEXTAREA'||['text','email','tel','url'].includes(dom.type))))){unread.add('CONTROL_REQUIRES_PROFILE_MAPPING');continue;}
    const ref='fairy'+fairyHash(dom.name).slice(0,24);
    const field={ref,kind:'TEXT',label:binding.label,required:binding.required,maxLength:binding.maxLength,lengthUnit:binding.maxLength===null?null:'UTF16',
@@ -42,6 +46,7 @@ export async function captureFairyFields(page){
    t.state=await readFairyField(t);fields.push(field);targets.set(ref,t);descriptors.push({fairy:binding,dom});
   }
   const repeat=await captureFairyRepeat(page,form);
+  const uploads=await captureFairyUploads(page,form);fields.push(...uploads.fields);for(const [ref,t] of uploads.targets)targets.set(ref,t);descriptors.push(...uploads.descriptors);for(const r of uploads.unreadReasons)unread.add(r);
   return {...repeat,fields,targets,descriptors:[...descriptors,...repeat.descriptors],unreadReasons:[...unread]};
  }catch(error){await Promise.all(handles.map(h=>h.dispose()));throw error;}
  finally{await Promise.all(handles.filter(h=>![...targets.values()].some(t=>t.handle===h)).map(h=>h.dispose().catch(()=>{})));}
@@ -95,7 +100,8 @@ export async function applyFairyField(page,target,text,check){
  await verifyFairyField(target);validateFairyText(target.fairyField,text);
  if((await readFairyField(target)).value===text)return;
  await check();
- if(target.fairyField.mode==='radio'){
+ if(target.fairyField.search){await applyFairySearch(page,target,text,check);}
+ else if(target.fairyField.mode==='radio'){
   const option=target.fairyField.options.find(o=>o.label===text),members=await page.locator('input[type="radio"]').elementHandles();
   try{const matched=[];for(const h of members)if(await h.evaluate((e,b)=>e.name===b.name&&e.value===b.value,{name:target.fairyField.name,value:option.value}))matched.push(h);
    require(matched.length===1);await matched[0].check({timeout:5000});

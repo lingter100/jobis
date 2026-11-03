@@ -56,7 +56,7 @@ export function fairyBinding(form,name){
  if(!section||typeof section.title!=='string')return null;
  const mode=section.formType==='radioGroup'?'radio':section.formType==='date'||section.formType==='dateRange'?'date':
   ['textField','textArea'].includes(section.formType)?section.attrs?.textFieldProps?.type==='number'?'number':'text':
-  ['majors','certificates','languageTests'].includes(section.formType)?'search':section.formType==='file'?'file':null;
+  ['organizations','majors','certificates','languageTests'].includes(section.formType)?'search':section.formType==='file'?'file':null;
  if(!mode||section.formType==='dateRange'&&!m[6]||section.formType!=='dateRange'&&m[6])return null;
  const scope=fairyScope(group);
  const options=mode==='radio'?(section.options||[]).map(o=>({label:o.label,value:o.value})):[];
@@ -66,7 +66,8 @@ export function fairyBinding(form,name){
  if([minLength,maxLength].some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0||v>100000)))return null;
  return {name,path:name.split('.'),groupId:group.formId,row:Number(m[2]),section:Number(m[3]),sectionId:section.id,scope,
   mode,conditional,groupTitle:group.title,label:`${scope} ${group.title} ${Number(m[2])+1}행 ${section.title}${m[6]==='start_date'?' 시작일':m[6]==='end_date'?' 종료일':''}`,
-  required:section.isRequired===true,minLength,maxLength,options,min:section.rules?.min?.value??null,max:section.rules?.max?.value??null};
+  required:section.isRequired===true,minLength,maxLength,options,min:section.rules?.min?.value??null,max:section.rules?.max?.value??null,
+  ...(section.formType==='organizations'&&section.code==='organization_name'?{search:{route:section.code,codeKey:'organizations_code',dialog:'기관 선택'}}:{})};
 }
 export const fairyScope=group=>group.ctgCode==='school'?'학력':group.ctgCode==='career'?'경력':group.code==='training_institute'?'교육':group.code==='experience'?'활동':group.code==='certificate'?'자격증':group.code==='language_tests'?'어학':'기타';
 

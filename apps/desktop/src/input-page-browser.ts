@@ -26,6 +26,7 @@ import {prepareMrsDraft} from "./mrs-draft-state.mjs";
 import {inputAuthenticationRequired} from './input-authentication.mjs';
 import {refreshMrsWriteSession} from './mrs-write-session.mjs';
 import {prepareFairyDraft} from './fairy-draft-state.mjs';
+import {attachFairyTransfer,waitFairyUploadDisplay} from './fairy-upload.mjs';
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -171,7 +172,8 @@ async function openSurface(
       ...authentication,
       audit:()=>({...readAudit}),
       ...(target.origin==='https://kimm.fairy.im'&&!manualLogin&&!readOnly&&/^\/application\/application-forms\/[1-9][0-9]*$/.test(target.pathname)?{
-        prepareDraft:(snapshot:any,receipts:any[],preservePreparation?:any)=>prepareFairyDraft(page,snapshot,receipts,preservePreparation),
+        async prepareUpload(args:any){const transfer=await attachFairyTransfer(page,args);return {async verify(){const proof=await transfer.verify();await waitFairyUploadDisplay(page,proof);uploadedReferences.set(args.field.ref,proof);},close:()=>transfer.close()};},
+        prepareDraft:(snapshot:any,receipts:any[],preservePreparation?:any)=>prepareFairyDraft(page,snapshot,receipts,preservePreparation,(ref:string)=>uploadedReferences.get(ref)),
       }:{}),
       ...(mrs && !readOnly ? {
         async prepareUpload({file,bytes,check,field,record,recoveredProof}:any){
