@@ -12,7 +12,13 @@ export function mrsReadbackFields(state,target,preparation,approval){
   const add=field=>{
     const key=keyFor(field.path);require(!possible.has(key));possible.set(key,{...field,key});
   };
-  if(target.step==='2'){
+  if(target.step==='1'){
+    for(const q of preparation.questions){
+      require(q.kind==='FILE_REFERENCE'&&q.purpose==='PHOTO');
+      const binding=mrsFileBinding(state.config,{label:q.label,filePurpose:q.purpose});
+      add({path:binding.path,kind:'FILE_REFERENCE',size:q.size,photo:true});
+    }
+  }else if(target.step==='2'){
     for(const group of mrsComplexCatalog(state.config))for(let row=0;row<100;row++){
       const nested=state.answer.stepResumeItemAnswerDto[group.path]?.[row]?.[group.majorPath]||[];
       require(Array.isArray(nested)&&nested.length<=20);

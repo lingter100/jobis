@@ -93,6 +93,7 @@ function fieldValue(data, field) {
     return value;
   }
   if (value == null) return null;
+  if(field.photo){require(typeof value==='string'&&value.length>0&&value.length<500);return {photoUid:value};}
   require(
     typeof value === "object" &&
       ["attachFileName,attachFileUid", "attachFileName,attachFileSn,attachFileUid"].includes(Object.keys(value).sort().join()) &&
@@ -126,9 +127,10 @@ export function mrsDraftManifest(
     delete row[key];
   }
   return {
-    principalSha256: draftManifestHash(
-      principal.stepResumeItemAnswerDto.basicInfoGroupAnswers,
-    ),
+    // 사진 자체의 변경은 신원 변경이 아니다. 사진 승인에서만 그 칸을 제외하고 나머지 기본정보를 묶는다.
+    principalSha256: draftManifestHash(fields.some(f=>f.photo)?
+      Object.fromEntries(Object.entries(principal.stepResumeItemAnswerDto.basicInfoGroupAnswers).filter(([key])=>key!=='resumePictureFileUid')):
+      principal.stepResumeItemAnswerDto.basicInfoGroupAnswers),
     targetSha256: draftManifestHash([MRS_ADAPTER, target.notice, target.step]),
     formSha256: draftManifestHash([config, without(data, fields)]),
     state: "draft",
@@ -165,7 +167,7 @@ export function buildMrsDraftPlan({
 }) {
   require(
     equal(target, mrsTarget(target.pageUrl)) &&
-      ["2", "3", "4"].includes(target.step),
+      ["1","2", "3", "4"].includes(target.step),
   );
   require(
     Buffer.isBuffer(body) &&
@@ -237,20 +239,21 @@ export function buildMrsDraftPlan({
     } else {
       require(
         meta.kind === "FILE" &&
-          ["TRANSCRIPT", "GRADUATION"].includes(meta.filePurpose),
+          ["PHOTO","TRANSCRIPT", "GRADUATION"].includes(meta.filePurpose),
       );
       const proof = proofFor(receipt.sha256);
       require(proof && proof.sha256 === receipt.sha256);
-      const paths = uidPaths(next, proof.uid);
+      const paths=meta.filePurpose==='PHOTO'&&next.basicInfoGroupAnswers?.resumePictureFileUid===proof.uid
+        ? [['basicInfoGroupAnswers','resumePictureFileUid']]:uidPaths(next,proof.uid);
       require(paths.length === 1, "PC_DRAFT_UPLOAD_REFERENCE_MISMATCH");
       const binding = mrsFileBinding(before.config, meta);
-      require(target.step === "2" &&
+      require(target.step === (meta.filePurpose==='PHOTO'?'1':'2') &&
         proof.systemItem === binding.systemItem &&
         equal(paths[0], binding.path), "PC_DRAFT_UPLOAD_REFERENCE_MISMATCH");
-      field = { path: paths[0], kind: "FILE_REFERENCE", size: proof.size };
+      field = { path: paths[0], kind: "FILE_REFERENCE", size: proof.size,...(meta.filePurpose==='PHOTO'?{photo:true}:{}) };
       field.key = "mrs-" + mrsHash(field.path.join(".")).slice(0, 24);
       const value = fieldValue(next, field);
-      require(value.attachFileName === proof.name);
+      require(field.photo?value.photoUid===proof.uid:value.attachFileName===proof.name);
       questions.push({
         key: field.key,
         label: meta.label,

@@ -3,6 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { advanceInputPage } from "./input-next-step.mjs";
 import { expandInputRow } from "./input-repeat-row.mjs";
+import {recoveredMrsPhoto} from './mrs-upload-recovery.mjs';
 import {
   captureInputPage,
   applyApprovedField,
@@ -204,7 +205,7 @@ export async function runInputJob({
                 materialRef: binding.materialRef,
               },
               signal: localSignal,
-              prepareUpload: session.prepareUpload,
+              prepareUpload: session.prepareUpload?async args=>session.prepareUpload({...args,recoveredProof:await recoveredMrsPhoto(store,device,job,args.field,binding.materialRef,args.file)}):undefined,
               onUploadTransferred: async upload => {
                 transferredUploads.push(upload);
                 // 입력 영수증이 완료돼도 저장 전송은 아직 미완료일 수 있다. 파일 참조를 별도로 보존한다.

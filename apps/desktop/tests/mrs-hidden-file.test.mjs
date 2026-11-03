@@ -8,6 +8,11 @@ import {
 } from "../src/approved-input-page.mjs";
 import { mrsHash, MRS_API } from "../src/mrs-transfer.mjs";
 const origin = "https://wins21.recruiter.co.kr";
+async function mockReadOnlyConfig(page) {
+  await page.addInitScript(()=>localStorage.setItem('nmrs-access-token','synthetic-test-only'));
+  await page.route(MRS_API+'/**',r=>['GET','OPTIONS'].includes(r.request().method())
+    ? r.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization'},body:JSON.stringify({item:{},stepResumeItemAnswerDto:{}})}) : r.fallback());
+}
 const field = `<div><span aria-hidden="true" style="visibility:hidden">성적증명서 첨부</span><div><p>성적증명서 첨부</p></div><div><input type="file" hidden><button type="button" onclick="this.previousElementSibling.click()">첨부파일 추가</button></div></div>`;
 test("MRS 숨김 첨부는 단일 제목·선택기만 받고 기존 첨부를 덮어쓰지 않는다", async () => {
   const browser = await chromium.launch({
@@ -21,6 +26,7 @@ test("MRS 숨김 첨부는 단일 제목·선택기만 받고 기존 첨부를 �
     await page.route("**/*", (r) =>
       r.fulfill({ contentType: "text/html; charset=utf-8", body: field }),
     );
+    await mockReadOnlyConfig(page);
     await page.goto(origin + "/v1/applicant/resume-form/12?step=2");
     const context = {
       allowedOrigin: origin,
@@ -123,6 +129,7 @@ test("MRS 업로드 후 input 제거는 두 파일의 전송·원문·완료 표
         body: markup,
       });
     });
+    await mockReadOnlyConfig(page);
     await page.goto(origin + "/v1/applicant/resume-form/12?step=2");
     await page.locator("input").evaluateAll(
       (elements, api) =>

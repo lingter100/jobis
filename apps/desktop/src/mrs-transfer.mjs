@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import {mrsPhotoBinding,mrsPhotoDimensions} from './mrs-photo.mjs';
+import {verifyMrsPhotoReference} from './mrs-upload-recovery.mjs';
 
 export const MRS_ORIGIN = "https://wins21.recruiter.co.kr";
 export const MRS_API = "https://api-mrs-apl.recruiter.co.kr";
@@ -63,6 +65,7 @@ export async function readMrsStep(page, target, kind = "answer") {
 
 /** 공개 양식 설정과 DOM 제목이 유일하게 일치해야 첨부 슬롯을 선택한다. */
 export function mrsFileBinding(config, field) {
+  if(field.filePurpose==='PHOTO'&&field.label==='증명사진')return mrsPhotoBinding(config);
   const candidates = [];
   const walk = (item) => {
     if (
@@ -94,6 +97,20 @@ export function mrsFileBinding(config, field) {
       "questionSn-" + item.attachFileQuestion.sn,
     ],
   };
+}
+
+/** 사이트의 강제 크롭 결과를 보내지 않고, 별도 승인한 동일 비율 원본 한 개로 고정한다. */
+export async function mrsOriginalPhotoMultipart(body,contentType,file,bytes){
+  mrsPhotoDimensions(bytes,file.mimeType);
+  require(mrsHash(bytes)===file.sha256&&body?.length>0&&body.length<52*1024*1024);
+  const original=await new Response(body,{headers:{'Content-Type':contentType}}).formData();
+  require([...original.keys()].join()==='file');
+  const candidate=original.get('file');
+  require(candidate&&candidate.name===file.name&&candidate.type==='image/jpeg'&&candidate.size>0);
+  const data=new FormData();data.append('file',new Blob([bytes],{type:file.mimeType}),file.name);
+  const response=new Response(data),encoded=Buffer.from(await response.arrayBuffer()),type=response.headers.get('content-type');
+  await verifyMrsMultipart(encoded,type,file,bytes);
+  return {body:encoded,contentType:type};
 }
 
 /** 빈 교육 이력은 추가 버튼만 보여 준다. 저장 없이 첫 이력 편집 구역을 펼친다. */
@@ -157,7 +174,7 @@ export async function verifyMrsMultipart(body, contentType, file, bytes) {
 /** 승인 파일의 해당 첨부 영역에만 전송 1회를 허용한다. 저장과 제출은 계속 차단된다. */
 export async function attachMrsTransfer(
   page,
-  { file, bytes, check, systemItem, record },
+  { file, bytes, check, systemItem, record, recoveredProof },
 ) {
   const target = mrsTarget(page.url());
   require(typeof check === "function" &&
@@ -165,7 +182,12 @@ export async function attachMrsTransfer(
     bytes.length > 0 &&
     bytes.length <= 10485760 &&
     mrsHash(bytes) === file.sha256 &&
-    [143, 9001].includes(systemItem), "PC_MRS_FILE_INVALID");
+    [117,143,9001].includes(systemItem), "PC_MRS_FILE_INVALID");
+  require(systemItem===117?target.step==='1':target.step==='2','PC_MRS_FILE_INVALID');
+  if(recoveredProof){
+    require(systemItem===117&&recoveredProof.systemItem===117&&recoveredProof.name===file.name&&recoveredProof.sha256===file.sha256&&recoveredProof.size===bytes.length,'PC_UPLOAD_RECOVERY_REQUIRES_REVIEW');
+    await check();await verifyMrsPhotoReference(page,recoveredProof);
+  }
   const url = `${MRS_API}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=${systemItem}`;
   let consumed = false,
     closed = false,
@@ -185,15 +207,21 @@ export async function attachMrsTransfer(
           request.frame() === page.mainFrame(),
       );
       consumed = true;
-      await verifyMrsMultipart(
-        request.postDataBuffer(),
-        request.headers()["content-type"] || "",
-        file,
-        bytes,
-      );
+      const photo=systemItem===117?await mrsOriginalPhotoMultipart(request.postDataBuffer(),request.headers()['content-type']||'',file,bytes):null;
+      if(!photo)await verifyMrsMultipart(request.postDataBuffer(),request.headers()['content-type']||'',file,bytes);
       await check();
       require(!closed);
-      const response = await route.fetch({ maxRedirects: 0, timeout: 20000 });
+      if(recoveredProof){
+        photo?.body.fill(0);proof=structuredClone(recoveredProof);
+        if(record)await record(structuredClone(proof));
+        // UI만 이전 파일 참조에 재연결한다. 같은 파일을 외부로 다시 전송하지 않는다.
+        await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':MRS_ORIGIN,'access-control-allow-credentials':'true'},body:JSON.stringify({fileUid:proof.uid,originalFileName:proof.name})});return;
+      }
+      let response;
+      try{const headers={...request.headers()};delete headers['content-length'];
+        if(photo)headers['content-type']=photo.contentType;
+        response=await route.fetch({maxRedirects:0,timeout:20000,...(photo?{headers,postData:photo.body}:{})});
+      }finally{photo?.body.fill(0);}
       require(response.status() === 200, "PC_MRS_UPLOAD_FAILED");
       const raw = await response.body();
       require(raw.length <= 64000);

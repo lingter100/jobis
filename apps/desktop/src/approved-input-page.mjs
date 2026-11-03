@@ -8,6 +8,7 @@ import { describeHiddenFileSurface } from "./hidden-file-surface.mjs";
 import { describeInputElement as metadata } from "./input-element-metadata.mjs";
 import { mrsUploadDisplay } from "./mrs-upload-display.mjs";
 import {captureMrsComplex,readMrsComplex,verifyMrsComplex,applyMrsComplex} from './mrs-complex-fields.mjs';
+import {captureMrsPhoto,readMrsPhoto,applyMrsPhoto} from './mrs-photo.mjs';
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const purposePatterns = {
@@ -59,6 +60,7 @@ async function state(handle) {
   };
 }
 async function targetState(target) {
+  if(target.mrsPhoto)return readMrsPhoto(target);
   if(target.mrsComplex) return readMrsComplex(target);
   if (!target.radio) return state(target.handle);
   const value = await target.handle.evaluate(nativeRadioValue);
@@ -104,6 +106,8 @@ export async function captureInputPage(page, context) {
     unread = new Set(),
     acquired = new Set();
   try {
+    const photo=await captureMrsPhoto(page);
+    if(photo){fields.push(photo.target.field);targets.set(photo.target.field.ref,photo.target);descriptors.push(photo.descriptor);acquired.add(photo.target.handle);}
     const complex=await captureMrsComplex(page);
     if(complex){
       fields.push(...complex.fields);descriptors.push(...complex.descriptors);controls.push(...complex.controls);
@@ -132,9 +136,15 @@ export async function captureInputPage(page, context) {
         descriptors.push({frame:frameId,url:frame.url(),button:i,meta});
         controlTargets.set(ref,{handle,meta,frame,url:frame.url()});
       }
-      const handles = await frame
+      const rawHandles = await frame
         .locator('input,textarea,select,[contenteditable="true"]')
         .elementHandles();
+      const handles=[];
+      for(const handle of rawHandles){
+        // 사진 업로드 뒤 사라지는 선택기는 일반 필드 번호에 포함하지 않는다.
+        if(photo&&await handle.evaluate((e,group)=>e.type==='file'&&group.contains(e),photo.target.handle)){await handle.dispose();continue;}
+        handles.push(handle);
+      }
       handles.forEach((handle) => acquired.add(handle));
       if (handles.length > 256) {
         await Promise.all(handles.map((h) => h.dispose()));
@@ -363,7 +373,7 @@ async function unchanged(page, snapshot, target) {
   require((await target.handle.evaluate((e) => e.isConnected)) &&
     (await targetVisible(target)), "PC_INPUT_ELEMENT_CHANGED");
   if(target.mrsComplex) await verifyMrsComplex(target);
-  else require(JSON.stringify(await target.handle.evaluate(metadata)) ===
+  else if(!target.mrsPhoto) require(JSON.stringify(await target.handle.evaluate(metadata)) ===
     JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
   if (target.radio) await radioUnchanged(target);
   require((await targetState(target)).hash ===
@@ -489,6 +499,15 @@ export async function applyApprovedField({
           const current = await client.resolve(device, approvalId, request); verify(current);
           require(JSON.stringify(current.material) === JSON.stringify(material), "PC_APPROVED_MATERIAL_MISMATCH");
         }});
+      if(target.mrsPhoto){
+        require(transfer,'PC_MRS_PHOTO_TRANSFER_REQUIRED');
+        await applyMrsPhoto(page,target,material.file,bytes,async()=>{signal?.throwIfAborted();await assertOwner();});
+        await transfer.verify();
+        const until=Date.now()+5000;
+        while((await readMrsPhoto(target)).empty&&Date.now()<until)await new Promise(r=>setTimeout(r,50));
+        require(!(await readMrsPhoto(target)).empty,'PC_UPLOAD_DISPLAY_CHANGED');
+        target.uploaded=true;
+      }else{
       if (target.uploadTrigger) {
         const [chooser] = await Promise.all([
           page.waitForEvent("filechooser", {timeout: 5000}),
@@ -545,12 +564,13 @@ export async function applyApprovedField({
         require(!snapshot.context.completedMrsUploads.some(t=>t.uploadLabel===target.uploadLabel), "PC_UPLOAD_DISPLAY_CHANGED");
         snapshot.context.completedMrsUploads.push(target);
       }
+      }
     }
     require(page.url() === snapshot.input.pageUrl &&
       target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
     if(target.mrsComplex) await verifyMrsComplex(target);
-    require(target.mrsComplex || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
+    require(target.mrsComplex || target.mrsPhoto || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) ===
       JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
     target.state = await targetState(target);
     return {
@@ -578,10 +598,11 @@ export async function verifyAppliedFields(page, snapshot, receipts) {
     require(target && page.url() === snapshot.input.pageUrl && target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.mrsComplex) await verifyMrsComplex(target);
-    require(target.mrsComplex || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    require(target.mrsComplex || target.mrsPhoto || target.completedMrs || JSON.stringify(await target.handle.evaluate(metadata)) === JSON.stringify(target.meta), "PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if (target.radio) await radioUnchanged(target);
     require((await targetState(target)).hash === target.state.hash, "PC_INPUT_PREVIOUS_VALUE_CHANGED");
     if (target.field.kind === "FILE") {
+      if(target.mrsPhoto){require(target.photoSourceSha256===receipt.sha256&&!target.state.empty,'PC_UPLOAD_CONTENT_MISMATCH');continue;}
       const digest = await target.handle.evaluate(async (e) => e.files.length === 1 ?
         [...new Uint8Array(await crypto.subtle.digest("SHA-256", await e.files[0].arrayBuffer()))].map(b=>b.toString(16).padStart(2,"0")).join("") : null);
       require(digest === receipt.sha256, "PC_UPLOAD_CONTENT_MISMATCH");
@@ -614,7 +635,7 @@ export async function verifyExistingInputFields(page, snapshot) {
     require(page.url()===snapshot.input.pageUrl&&target.frame.url()===target.url&&
       await target.handle.evaluate(e=>e.isConnected)&&await targetVisible(target),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.mrsComplex) await verifyMrsComplex(target);
-    else require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
+    else if(!target.mrsPhoto) require(JSON.stringify(await target.handle.evaluate(metadata))===JSON.stringify(target.meta),"PC_INPUT_PREVIOUS_FIELD_CHANGED");
     if(target.radio)await radioUnchanged(target);
     require((await targetState(target)).hash===target.state.hash,"PC_INPUT_PREVIOUS_VALUE_CHANGED");
   }

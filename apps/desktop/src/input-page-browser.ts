@@ -171,10 +171,10 @@ async function openSurface(
       ...authentication,
       audit:()=>({...readAudit}),
       ...(mrs && !readOnly ? {
-        async prepareUpload({file,bytes,check,field,record}:any){
+        async prepareUpload({file,bytes,check,field,record,recoveredProof}:any){
           const config=await readMrsStep(page,mrsTarget(page.url()),"config");
           const binding=mrsFileBinding(config,field);
-          const transfer=await attachMrsTransfer(page,{file,bytes,check,systemItem:binding.systemItem,record});
+          const transfer=await attachMrsTransfer(page,{file,bytes,check,systemItem:binding.systemItem,record,recoveredProof});
           return {async verify(){await transfer.verify();uploadedReferences.set(file.sha256,transfer.proof())},close:()=>transfer.close()};
         },
         prepareDraft:(snapshot:any,receipts:any[],preservePreparation?:any)=>prepareMrsDraft(page,snapshot,receipts,(sha:string)=>uploadedReferences.get(sha),preservePreparation),
