@@ -2,6 +2,16 @@
 
 import re
 
+LANGUAGE = re.compile(r'어학|언어\s*시험|\b(?:TOEIC|TOEFL|OPIC|TOPIK|IELTS|TEPS|G-TELP|HSK|JLPT|JPT)\b|\blanguage\s+(?:test|exam)\b', re.IGNORECASE)
+EVIDENCE = re.compile(r'성적\s*(?:표|증명|증빙|확인)|증빙|\bscore\s*(?:report|certificate)\b|\btest\s*(?:report|certificate)\b', re.IGNORECASE)
+ACADEMIC = re.compile(r'학력|학교|대학|학점|졸업|\b(?:academic|university|college|school|gpa|diploma|graduation)\b', re.IGNORECASE)
+
+
+def language_evidence_status(text):
+    if not isinstance(text, str) or not LANGUAGE.search(text) or not EVIDENCE.search(text):
+        return None
+    return 'ambiguous' if ACADEMIC.search(text) else 'language_test'
+
 PATTERNS = {
     "photo": r"증명\s*사진|프로필\s*사진|반명함|얼굴\s*사진|본인\s*사진|\bphoto(?:graph)?\b",
     "resume": r"이력서|\bresume\b|\bcv\b",
@@ -21,7 +31,10 @@ LEGACY_LABELS = {"증명사진": "photo", "이력서": "resume", "포트폴리�
 
 
 def required_purpose(field):
-    label = field.get("label", "")
+    label = field.get("label", "")+' '+(field.get('description') or '')
+    language = language_evidence_status(label)
+    if language is not None:
+        return 'language_test' if language == 'language_test' else None
     found = {purpose for purpose, pattern in PATTERNS.items() if re.search(pattern, label, re.IGNORECASE)}
     return next(iter(found)) if len(found) == 1 else None
 
@@ -29,6 +42,10 @@ def required_purpose(field):
 def material_purpose(item):
     explicit = item.get("purpose")
     if explicit is not None:
+        if isinstance(explicit, str) and explicit.upper() == 'OTHER':
+            # 원본 category는 그대로 두고 승인 제목의 좁은 하위 용도만 파생한다.
+            title = item.get('title') or item.get('label') or ''
+            return 'language_test' if language_evidence_status(title) == 'language_test' else None
         return explicit.lower() if isinstance(explicit, str) and explicit.lower() in PATTERNS else None
     # 과거의 고정 실험 자료만 호환한다. 자유 설명/파일명/모델 응답으로 유형을 만들지 않는다.
     return LEGACY_LABELS.get(item.get("label"))
@@ -41,3 +58,10 @@ def validate_file_purpose(field, item):
     if material_purpose(item) != required:
         raise ValueError("FILE_PURPOSE_MISMATCH")
     return required
+
+
+def file_purpose_evidence(item):
+    original = item.get('purpose')
+    derived = material_purpose(item)
+    return {'original_purpose': original, 'derived_purpose': derived,
+            'basis': 'explicit_title' if str(original).upper() == 'OTHER' and derived == 'language_test' else 'registered_category'}

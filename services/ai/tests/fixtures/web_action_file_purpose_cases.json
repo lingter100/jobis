@@ -1,0 +1,14 @@
+[
+  {"field":"어학 시험 성적표","title":"TOEIC 성적표","purpose":"OTHER","status":"language_test","derived":"LANGUAGE_TEST","allowed":true},
+  {"field":"TOEFL score report","title":"TOEFL score report","purpose":"OTHER","status":"language_test","derived":"LANGUAGE_TEST","allowed":true},
+  {"field":"OPIc 성적 증빙","title":"OPIc 성적증명","purpose":"OTHER","status":"language_test","derived":"LANGUAGE_TEST","allowed":true},
+  {"field":"TOPIK 성적표","title":"TOPIK 성적표","purpose":"OTHER","status":"language_test","derived":"LANGUAGE_TEST","allowed":true},
+  {"field":"어학 시험 성적표","title":"대학교 성적표","purpose":"TRANSCRIPT","status":"language_test","derived":"TRANSCRIPT","allowed":false},
+  {"field":"대학교 성적표","title":"TOEIC 성적표","purpose":"OTHER","status":null,"derived":"LANGUAGE_TEST","allowed":false},
+  {"field":"대학교 TOEIC 성적표","title":"TOEIC 성적표","purpose":"OTHER","status":"ambiguous","derived":"LANGUAGE_TEST","allowed":false},
+  {"field":"TOEIC 성적표","title":"대학교 TOEIC 성적표","purpose":"OTHER","status":"language_test","derived":null,"allowed":false},
+  {"field":"어학 시험 성적표","title":"기타 파일","purpose":"OTHER","filename":"TOEIC 성적표.pdf","status":"language_test","derived":null,"allowed":false},
+  {"field":"어학 시험 성적표","title":"TOEIC","purpose":"OTHER","status":"language_test","derived":null,"allowed":false},
+  {"field":"어학 시험 성적표","title":"성적표","purpose":"OTHER","status":"language_test","derived":null,"allowed":false},
+  {"field":"대학교 성적표","title":"대학교 성적표","purpose":"TRANSCRIPT","status":null,"derived":"TRANSCRIPT","allowed":true}
+]
