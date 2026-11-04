@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:web-action-program;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true","WEB_ACTION_PROGRAM_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql"})
 class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
   record Prepared(Map<String,Object> job,Map<String,Object> program) {}
@@ -82,6 +82,94 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action",action,"element_ref","e0"),"synthetic"));
     var request=proposalInput(prepared,sequence);request.put("elements",List.of(element));
     return body(pcAction(prepared,"suggest",request).andExpect(status().isOk()));
+  }
+  Prepared readyFileProgram() throws Exception {
+    String otherMaterial=UUID.randomUUID().toString(),otherFile=UUID.randomUUID().toString();
+    jdbc.update("INSERT INTO attachment_file(id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,created_at,updated_at,revision,upload_status) VALUES(?,1,'PROOF','graduation.pdf','not-returned-2','application/pdf',4,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0,'READY')",otherFile,"c".repeat(64));
+    jdbc.update("INSERT INTO career_material(id,member_id,category,title,is_primary,current_file_id,revision,created_at,updated_at) VALUES(?,1,'GRADUATION','졸업증명서',false,?,3,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",otherMaterial,otherFile);
+    jdbc.update("INSERT INTO career_material_file(member_id,material_id,file_id,version_number) VALUES(1,?,?,1)",otherMaterial,otherFile);
+    String unselectedMaterial=UUID.randomUUID().toString(),unselectedFile=UUID.randomUUID().toString();
+    jdbc.update("INSERT INTO attachment_file(id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,created_at,updated_at,revision,upload_status) VALUES(?,1,'PROOF','certificate.pdf','not-returned-3','application/pdf',4,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0,'READY')",unselectedFile,"e".repeat(64));
+    jdbc.update("INSERT INTO career_material(id,member_id,category,title,is_primary,current_file_id,revision,created_at,updated_at) VALUES(?,1,'CERTIFICATE','자격증',false,?,3,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",unselectedMaterial,unselectedFile);
+    jdbc.update("INSERT INTO career_material_file(member_id,material_id,file_id,version_number) VALUES(1,?,?,1)",unselectedMaterial,unselectedFile);
+    var request=new HashMap<>(programInput());var selection=new HashMap<>(input());selection.put("files",List.of(Map.of("materialId",material,"fileId",file,"revision",3),Map.of("materialId",otherMaterial,"fileId",otherFile,"revision",3),Map.of("materialId",unselectedMaterial,"fileId",unselectedFile,"revision",3)));
+    request.put("selection",selection);request.put("previewHash",body(preview(selection,1).andExpect(status().isOk())).get("previewHash"));
+    String job=UUID.randomUUID().toString();var program=body(approveProgram(job,request).andExpect(status().isOk()));
+    return new Prepared((Map<String,Object>)jobs.claim((String)device.get("deviceId"),(String)device.get("credential"),true).get("job"),program);
+  }
+  Map<String,Object> multipleProposal(Prepared prepared,boolean present) throws Exception {
+    return controlProposal(prepared,1,"upload",Map.of("ref","e0","tag","input","role","","type","file","name","성적·졸업증명서","multiple",true,"accept",List.of(".pdf"),"valuePresent",present));
+  }
+  Map<String,Object> resolveFiles(Prepared prepared,Map<String,Object> proposal) throws Exception {
+    when(gateway.suggestMaterialSet(any())).thenReturn(Map.of("contract_version","material-set-match.v1","material_refs",List.of("r1","r0")));
+    return body(pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isOk()));
+  }
+  List<Map<String,Object>> fileBindings(Map<String,Object> resolved) {
+    return ((List<Map<String,Object>>)resolved.get("files")).stream().map(m->Map.of("materialRef",m.get("materialRef"),"sourceSha256",m.get("sha256"))).toList();
+  }
+  Map<String,Object> fileAuthorization(Prepared prepared,Map<String,Object> proposal,Map<String,Object> resolved) {
+    var input=authorization(prepared,proposal,resolved);var plan=(Map<String,Object>)input.get("plan");plan.put("operation","upload");plan.put("fileMaterials",fileBindings(resolved));input.put("requestSha256",FormWorkspaceService.hash(plan));return input;
+  }
+  Map<String,Object> fileReceipt(Prepared prepared,Map<String,Object> proposal,Map<String,Object> resolved) {
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",resolved.get("materialRef"));receipt.put("sourceSha256",resolved.get("sha256"));
+    receipt.put("action","upload");receipt.put("verified",true);receipt.put("status","input_verified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);receipt.put("fileMaterials",fileBindings(resolved));return receipt;
+  }
+  Map<String,Object> fileRequest(Prepared prepared,Map<String,Object> proposal,Map<String,Object> resolved,Map<String,Object> lease,List<String> hashes,String digest) {
+    var request=Map.<String,Object>of("method","POST","url","https://careers.example.com/api/upload","bodySha256",digest,"sizeBytes",100,"contentType","multipart/form-data");
+    var proof=new LinkedHashMap<String,Object>();proof.put("verifier","generic-request.v1");proof.put("effect","file_upload");proof.put("elementRef","e0");proof.put("sourceSha256",resolved.get("sha256"));proof.put("materialHashes",hashes);proof.put("originalPreserved",true);proof.put("finalSubmission",false);proof.put("draftIntentVerified",false);proof.put("proofSha256",FormWorkspaceService.hash(Map.of("request",request,"proof",new LinkedHashMap<>(proof))));
+    var input=deviceBody(prepared);input.put("leaseId",lease.get("leaseId"));input.put("operationId","f".repeat(64));for(String key:List.of("sequence","siteSessionId","observationHash","pageRevision"))input.put(key,proposal.get(key));input.put("request",request);input.put("proof",proof);return input;
+  }
+  @Test void multipleFilesBindExactSetAndRequireEveryFileInFreshReadback() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);var bindings=fileBindings(resolved);
+    assertThat(bindings).hasSize(2);assertThat(bindings.getFirst().get("materialRef")).isEqualTo(resolved.get("materialRef"));
+    assertThat(jdbc.queryForObject("SELECT material_set_json FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).doesNotContain("proof.pdf","graduation.pdf","not-returned","credential");
+    var foreign=bound(prepared,proposal);foreign.put("materialRef","file:"+UUID.randomUUID());pcAction(prepared,"file",foreign).andExpect(status().isUnprocessableContent());
+    var authorization=fileAuthorization(prepared,proposal,resolved);var plan=(Map<String,Object>)authorization.get("plan");plan.put("fileMaterials",List.of(bindings.getFirst()));authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_FILE_SET_CHANGED"));
+    pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isOk());
+    var receipt=fileReceipt(prepared,proposal,resolved);var ack=deviceBody(prepared);ack.put("receipt",receipt);receipt.put("fileMaterials",List.of(bindings.getFirst()));
+    pcAction(prepared,"receipt",ack).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECEIPT_FILE_SET_CHANGED"));
+    receipt.put("fileMaterials",bindings);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    var evidence=bindings.stream().map(ref->{var entry=new HashMap<>(ref);entry.put("operationId","f".repeat(64));entry.put("status","bytes_match");entry.put("verificationLevel","bytes");return entry;}).toList();
+    var readback=new HashMap<String,Object>(Map.of("schemaVersion","generic-readback.v1","status","verified","freshContext",true,"writeRequests",0,"fields",List.of(),"files",List.of(evidence.getFirst())));
+    var result=deviceBody(prepared);result.put("status","save_requested_unverified");result.put("receipts",List.of(receipt));result.put("submissionAuthorized",false);result.put("readback",readback);
+    pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_READBACK_INCOMPLETE"));
+    readback.put("files",evidence);pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.readback.files.length()").value(2)).andExpect(jsonPath("$.persisted").value(false));
+  }
+  @Test void multipleFileNetworkRequestsUseDisjointBoundSubsetsAndNeverOtherApprovedMaterial() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);var bindings=fileBindings(resolved);
+    var lease=body(pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isOk()));
+    String first=(String)bindings.get(0).get("sourceSha256"),second=(String)bindings.get(1).get("sourceSha256");
+    pcAction(prepared,"request-authorize",fileRequest(prepared,proposal,resolved,lease,List.of(first,"e".repeat(64)),"1".repeat(64))).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_FILE_SET_CHANGED"));
+    pcAction(prepared,"request-authorize",fileRequest(prepared,proposal,resolved,lease,List.of(first),"2".repeat(64))).andExpect(status().isOk());
+    pcAction(prepared,"request-authorize",fileRequest(prepared,proposal,resolved,lease,List.of(first),"3".repeat(64))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_FILE_ALREADY_SENT"));
+    pcAction(prepared,"request-authorize",fileRequest(prepared,proposal,resolved,lease,List.of(second),"4".repeat(64))).andExpect(status().isOk());
+  }
+  @Test void multipleExistingFilesAreReadOnlyAndPartialOrChangedSourcesCannotBeAuthorized() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,true);var resolved=resolveFiles(prepared,proposal);var bindings=fileBindings(resolved);
+    pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_FILE_REQUIRES_REVIEW"));
+    var input=fileAuthorization(prepared,proposal,resolved);var plan=(Map<String,Object>)input.get("plan");plan.put("alreadyMatched",true);plan.put("existingFileHashes",List.of(bindings.getFirst().get("sourceSha256")));input.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_EXISTING_FILE_UNCONFIRMED"));
+    plan.put("existingFileHashes",bindings.stream().map(b->b.get("sourceSha256")).toList());input.put("requestSha256",FormWorkspaceService.hash(plan));var lease=body(pcAction(prepared,"authorize",input).andExpect(status().isOk()));
+    pcAction(prepared,"request-authorize",fileRequest(prepared,proposal,resolved,lease,List.of((String)bindings.getFirst().get("sourceSha256")),"1".repeat(64))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_READ_ONLY_MATCH"));
+    var receipt=fileReceipt(prepared,proposal,resolved);var ack=deviceBody(prepared);ack.put("receipt",receipt);
+    pcAction(prepared,"receipt",ack).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_READ_ONLY_RECEIPT_INVALID"));
+    receipt.put("alreadyMatched",true);receipt.put("writeAttempted",false);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+  }
+  @Test void multipleInvalidModelSetAndFileFormatDoNotBecomeBindings() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);
+    for(var refs:List.of(List.of("r0","r0"),List.of("r0","r8"))) {
+      when(gateway.suggestMaterialSet(any())).thenReturn(Map.of("contract_version","material-set-match.v1","material_refs",refs));
+      pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_MATERIAL_RESPONSE_INVALID"));
+    }
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease",Integer.class)).isZero();
+    var imageProposal=controlProposal(prepared,2,"upload",Map.of("ref","e0","tag","input","role","","type","file","name","사진","multiple",true,"accept",List.of("image/*"),"valuePresent",false));
+    when(gateway.suggestMaterialSet(any())).thenReturn(Map.of("contract_version","material-set-match.v1","material_refs",List.of("r0","r1")));
+    pcAction(prepared,"resolve",bound(prepared,imageProposal)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_FILE_TYPE_MISMATCH"));
+    proposal=controlProposal(prepared,3,"upload",Map.of("ref","e0","tag","input","role","","type","file","name","증명서","multiple",true,"accept",List.of(".pdf"),"valuePresent",false));
+    var resolved=resolveFiles(prepared,proposal);jdbc.update("UPDATE career_material SET revision=revision+1 WHERE id=?",material);
+    pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
   }
   @Test void nativeSelectRequiresVisibleExactOptionWhileComboboxKeepsScopedOriginalForPcSelection() throws Exception {
     var prepared=readyEducationProgram("school","합성 검증대학교");

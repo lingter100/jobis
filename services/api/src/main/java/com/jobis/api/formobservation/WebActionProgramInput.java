@@ -65,7 +65,7 @@ public final class WebActionProgramInput {
       @NotNull Map<String,Object> receipt) {}
   public record NetworkRequest(@NotBlank @Pattern(regexp="POST|PUT|PATCH") String method,
       @NotBlank @Size(max=2048) String url,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String bodySha256,
-      @Min(1) @Max(12582912) long sizeBytes,@NotBlank @Size(max=100) String contentType) {}
+      @Min(1) @Max(85983232) long sizeBytes,@NotBlank @Size(max=100) String contentType) {}
   public record RequestProof(@NotBlank @Pattern(regexp="generic-request\\.v1") String verifier,
       @NotBlank @Pattern(regexp="field_update|file_upload|navigation|draft_save") String effect,
       @NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,

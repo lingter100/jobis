@@ -97,6 +97,7 @@ public class FormWorkspaceGateway {
   public Map<String,Object> runner(String action,Map<String,Object> data){return call(runner,"/sessions/"+action,token,data,2_000_000);}
   public Map<String,Object> prepare(Map<String,Object> data){return call(ai,"/internal/session-form/prepare",formToken,data,2_000_000);}
   public Map<String,Object> suggestMaterials(Map<String,Object> data){return call(ai,"/internal/material-match/suggest",formToken,data,50_000);}
+  public Map<String,Object> suggestMaterialSet(Map<String,Object> data){return call(ai,"/internal/material-set-match/suggest",formToken,data,50_000);}
   public record ActionSuggestion(Map<String,Object> suggestion,String modelRef) {}
   /** 페이지 출처는 검증한 origin만 전달한다. PC 기기 토큰·회원 ID·URL 경로는 넘기지 않는다. */
   public ActionSuggestion suggestAction(Map<String,Object> data,String pageOrigin) {

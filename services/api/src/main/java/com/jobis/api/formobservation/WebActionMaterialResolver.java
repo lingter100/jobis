@@ -9,6 +9,31 @@ public class WebActionMaterialResolver {
   private final FormWorkspaceGateway gateway;
   public WebActionMaterialResolver(FormWorkspaceGateway gateway) {this.gateway=gateway;}
   private static void require(boolean ok,String code){if(!ok)throw new FormWorkspaceService.Failure(422,code);}
+  /** multiple 칸만 집합 선택을 요청한다. 단일 결과를 같은 종류의 모든 파일로 확대하지 않는다. */
+  @SuppressWarnings("unchecked")
+  List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials) {
+    require("file".equals(element.type())&&Boolean.TRUE.equals(element.multiple()),"WEB_ACTION_MULTIPLE_REQUIRED");
+    var eligible=materials.stream().filter(m->"file".equals(m.get("kind"))).toList();
+    require(!eligible.isEmpty()&&eligible.size()<=40,"WEB_ACTION_FILE_SET_BUDGET");
+    var candidates=new ArrayList<Map<String,Object>>();
+    for(var material:eligible) {
+      var candidate=new LinkedHashMap<String,Object>();candidate.put("material_ref","r"+candidates.size());candidate.put("kind","file");
+      candidate.put("label",material.get("title"));candidate.put("question",null);candidate.put("application","selected");candidate.put("boolean",null);
+      candidate.put("characters",null);candidate.put("utf16_units",null);candidate.put("media_type",((Map<?,?>)material.get("file")).get("mimeType"));candidate.put("purpose",material.get("purpose"));candidates.add(candidate);
+    }
+    var field=new LinkedHashMap<String,Object>();field.put("kind","file");field.put("multiple",true);
+    field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));field.put("max_length",null);
+    field.put("accept",element.accept()==null?"":String.join(",",element.accept()));
+    var response=gateway.suggestMaterialSet(Map.of("contract_version","material-set-match.v1","field",field,"candidates",candidates));
+    require(response!=null&&"material-set-match.v1".equals(response.get("contract_version")),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    require(response.get("material_refs") instanceof List<?> values&&!values.isEmpty()&&values.size()<=8,"WEB_ACTION_MATERIAL_UNCERTAIN");
+    var refs=(List<?>)response.get("material_refs");var chosen=new TreeSet<Integer>();
+    for(Object value:refs) {
+      require(value instanceof String s&&s.matches("r[0-9]{1,2}"),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+      int index=Integer.parseInt(((String)value).substring(1));require(index<eligible.size()&&chosen.add(index),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    }
+    return chosen.stream().map(eligible::get).toList();
+  }
   @SuppressWarnings("unchecked")
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials) {
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
