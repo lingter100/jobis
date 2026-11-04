@@ -1,0 +1,18 @@
+[
+  {
+    "goal": "선택한 회사와 직무의 자료를 그대로 입력하고 임시저장하세요.",
+    "target": {"company": "가상회사", "posting": "채용 시험", "position": "개발"},
+    "materials": [{"material_ref": "r0", "kind": "profile", "label": "대학원 전공", "characters": 4, "utf16_units": 4, "application_ref": "selected", "text": "private-material-value", "path": "private-path"}],
+    "history": [],
+    "elements": [
+      {"ref": "e0", "tag": "input", "role": "", "name": "대학원 전공", "type": "text", "context": "학력 2", "valuePresent": true, "value": "private-field-value", "stateSha256": "private-state-hash", "required": true, "readonly": false},
+      {"ref": "e1", "tag": "select", "role": "", "name": "학위", "type": "select-one", "valuePresent": true, "options": ["선택", "석사", "박사"], "selected": ["석사"], "required": true, "readonly": false},
+      {"ref": "e2", "tag": "input", "role": "", "name": "증명사진", "type": "file", "valuePresent": false, "required": true, "readonly": false}
+    ],
+    "execution_state": {"save_status": "requested", "readback_status": "not_checked"}
+  },
+  {
+    "goal": "공개 자료에서 다음 요소를 찾으세요.", "history": [],
+    "elements": [{"ref": "e3", "tag": "button", "role": "", "name": "다음"}]
+  }
+]

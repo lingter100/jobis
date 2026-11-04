@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .web_action_observation import messages as messages_v3
+
 ALLOWED_ACTIONS = ("click", "fill", "select", "check", "upload", "done", "needs_user_input")
 TERMINAL_ACTIONS = {"done", "needs_user_input"}
 MAX_REQUEST_BYTES = 100_000
@@ -16,6 +18,31 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class Target(Strict):
+    company: Annotated[str, Field(max_length=1000)] | None = None
+    posting: Annotated[str, Field(max_length=1000)] | None = None
+    position: Annotated[str, Field(max_length=1000)] | None = None
+
+
+class MaterialMetadata(Strict):
+    material_ref: Annotated[str, Field(max_length=160)]
+    kind: Literal["profile", "answer", "file"]
+    label: Annotated[str, Field(max_length=1000)] | None = None
+    question: Annotated[str, Field(max_length=1000)] | None = None
+    characters: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
+    utf16_units: Annotated[int, Field(ge=0, le=2_000_000)] | None = None
+    media_type: Annotated[str, Field(max_length=200)] | None = None
+    purpose: Annotated[str, Field(max_length=100)] | None = None
+    company: Annotated[str, Field(max_length=1000)] | None = None
+    position: Annotated[str, Field(max_length=1000)] | None = None
+    application_ref: Annotated[str, Field(max_length=160)] | None = None
+
+
+class ExecutionState(Strict):
+    save_status: Literal["unknown", "not_requested", "requested", "acknowledged"] = "unknown"
+    readback_status: Literal["unknown", "not_checked", "verified", "partial", "needs_review"] = "unknown"
+
+
 class Element(Strict):
     ref: Annotated[str, Field(pattern=r"^e[0-9]{1,4}$")]
     tag: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
@@ -24,6 +51,7 @@ class Element(Strict):
     type: Annotated[str, Field(max_length=40)] = ""
     value: Annotated[str, Field(max_length=1000)] = ""
     valuePresent: bool = False
+    value_present: bool | None = None
     stateSha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     context: Annotated[str, Field(max_length=1000)] = ""
     expanded: Literal["true", "false"] | None = None
@@ -32,6 +60,7 @@ class Element(Strict):
     checked: bool | None = None
     options: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=100)] = Field(default_factory=list)
     selected: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=100)] = Field(default_factory=list)
+    selected_indices: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(max_length=100)] | None = None
     max_length: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
 
     @model_validator(mode="after")
@@ -42,12 +71,18 @@ class Element(Strict):
 
 
 class Observation(Strict):
+    schema_version: Literal["web-action.model-observation.v3"] | None = None
     goal: Annotated[str, Field(min_length=1, max_length=4000)]
     history: Annotated[list[Annotated[str, Field(max_length=2000)]], Field(max_length=20)]
     elements: Annotated[list[Element], Field(min_length=1, max_length=256)]
+    target: "Target | None" = None
+    materials: Annotated[list["MaterialMetadata"], Field(max_length=200)] | None = None
+    execution_state: "ExecutionState | None" = None
 
     @model_validator(mode="after")
     def unique_refs_and_budget(self):
+        if self.schema_version == "web-action.model-observation.v3" and any(element.value for element in self.elements):
+            raise ValueError("RAW_VALUE_NOT_ALLOWED")
         refs = [element.ref for element in self.elements]
         if len(refs) != len(set(refs)):
             raise ValueError("DUPLICATE_ELEMENT_REFERENCE")
@@ -60,6 +95,8 @@ class Observation(Strict):
 
 
 def messages(observation):
+    if observation.get("schema_version") == "web-action.model-observation.v3":
+        return messages_v3(observation)
     return [{"role": "system", "content": SYSTEM},
             {"role": "user", "content": json.dumps(observation, ensure_ascii=False, separators=(",", ":"))}]
 

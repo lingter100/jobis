@@ -1,0 +1,70 @@
+import json
+import subprocess
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.ai import web_action_observation as protocol
+from app.ai.web_action_protocol import Observation, messages
+from modeling.form_agent.web_action_live import ModelPolicy
+from modeling.form_agent.web_action_reserialize import browser_observation
+
+
+class ObservationParityTests(unittest.TestCase):
+    def test_python_and_pc_share_exact_metadata_serialization(self):
+        fixture = Path(__file__).parent/'fixtures/web-action-observation-v3.json'
+        cases = json.loads(fixture.read_text(encoding='utf-8'))
+        repo = Path(__file__).resolve().parents[3]
+        module = repo/'apps/desktop/src/generic-action-observation.mjs'
+        script = "import{readFileSync}from'node:fs';import{normalizeModelObservation}from"+json.dumps(module.as_uri())+";const c=JSON.parse(readFileSync(process.argv[1],'utf8'));process.stdout.write(JSON.stringify(c.map(normalizeModelObservation)));"
+        result = subprocess.run(['node', '--input-type=module', '-e', script, str(fixture)],
+                                capture_output=True, text=True, encoding='utf-8', check=True, timeout=20)
+        expected = [protocol.normalize(case) for case in cases]
+        self.assertEqual(json.loads(result.stdout), expected)
+        self.assertNotIn('private-', json.dumps(expected))
+        self.assertEqual(expected[0]['elements'][1]['selected_indices'], [1])
+        self.assertIsNone(expected[1]['materials'])
+        self.assertEqual(expected[1]['execution_state'], protocol.UNKNOWN_STATE)
+        self.assertIsNone(expected[1]['elements'][0]['value_present'])
+        self.assertIsNone(expected[1]['elements'][0]['required'])
+
+    def test_product_and_training_use_same_serializer_and_machine_state(self):
+        raw = {'schema_version': protocol.SCHEMA, 'goal': '승인 원문 입력', 'history': [],
+               'elements': [{'ref': 'e0', 'tag': 'input', 'role': '', 'name': '이름', 'type': 'text', 'valuePresent': False}],
+               'target': {'company': '합성 회사', 'posting': None, 'position': '개발'},
+               'materials': [{'material_ref': 'r0', 'kind': 'profile', 'label': '이름'}],
+               'execution_state': {'save_status': 'requested', 'readback_status': 'not_checked'}}
+        self.assertEqual(messages(Observation.model_validate(raw).observed()), protocol.messages(raw))
+        self.assertNotIn('private-original', protocol.action_history({'action': 'fill', 'label': '이름',
+                         'value': 'private-original', 'verified': True}))
+        self.assertEqual(json.loads(protocol.action_history({'action': 'fill', 'verified': True}))['result'], 'value_verified')
+        self.assertEqual(protocol.normalize(raw)['execution_state']['readback_status'], 'not_checked')
+        with self.assertRaises(ValueError):
+            protocol.normalize({**raw, 'execution_state': {'save_status': 'page_says_success'}})
+
+    def test_browser_and_product_match_without_raw_values_or_future_success(self):
+        material = {'material_ref': 'old-id', 'kind': 'file', 'label': '성적증명서',
+                    'purpose': 'transcript', 'application': 'synthetic'}
+        state = {'save_status': 'not_requested', 'readback_status': 'not_checked'}
+        original = {'goal': '입력\nAvailable approved materials: '+json.dumps([material]), 'history': ['discard source value'],
+                    'elements': [{'ref': 'e0', 'tag': 'input', 'role': '', 'name': '성적증명서', 'type': 'file', 'value': 'private-file-name'}]}
+        converted = browser_observation(original, [], state, 'synthetic')
+        product = {'schema_version': protocol.SCHEMA, 'goal': '입력', 'history': [], 'execution_state': state,
+                   'elements': [{'ref': 'e0', 'tag': 'input', 'role': '', 'name': '성적증명서', 'type': 'file', 'valuePresent': True, 'readonly': False, 'required': False}],
+                   'materials': [{'material_ref': 'r0', 'kind': 'file', 'label': '성적증명서', 'purpose': 'TRANSCRIPT', 'application_ref': 'selected'}]}
+        self.assertEqual(converted, protocol.normalize(product))
+        self.assertEqual(protocol.messages(converted), messages(Observation.model_validate(product).observed()))
+        with self.assertRaises(ValueError):
+            Observation.model_validate({**product, 'elements': [{**product['elements'][0], 'value': 'private'}]})
+
+    def test_v3_live_mode_uses_same_training_prompt_without_changing_v2(self):
+        raw = {'goal': '합성 검증', 'history': [], 'elements': [{'ref': 'e0', 'tag': 'button', 'role': '', 'name': '다음'}]}
+        with patch('modeling.form_agent.web_action_live.infer', return_value=('{"action":"click","element_ref":"e0"}', {})) as backend:
+            ModelPolicy('http://127.0.0.1:1/v1', 'fake', 'v3').choose(raw)
+            self.assertEqual(backend.call_args.args[2], protocol.messages(raw))
+            ModelPolicy('http://127.0.0.1:1/v1', 'fake').choose(raw)
+            self.assertNotEqual(backend.call_args.args[2][0]['content'], protocol.SYSTEM_V3)
+
+
+if __name__ == '__main__':
+    unittest.main()

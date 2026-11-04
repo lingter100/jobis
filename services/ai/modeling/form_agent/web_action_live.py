@@ -58,12 +58,19 @@ def prior_results(out, case_ids):
 
 
 class ModelPolicy:
-    def __init__(self, endpoint, model):
+    def __init__(self, endpoint, model, observation_schema='v2'):
         self.endpoint, self.model, self.calls = endpoint, model, []
+        if observation_schema not in {'v2', 'v3'}:
+            raise ValueError('OBSERVATION_SCHEMA_INVALID')
+        self.observation_schema = observation_schema
 
     def choose(self, observation):
         started = time.perf_counter()
-        prompts = messages(observation)
+        if self.observation_schema == 'v3':
+            from app.ai.web_action_observation import messages as messages_v3
+            prompts = messages_v3(observation)
+        else:
+            prompts = messages(observation)
         record = {'request_sha256': digest(prompts)}
         try:
             raw, usage = infer(self.endpoint, self.model, prompts)
@@ -165,7 +172,16 @@ def run_case(browser, base_url, case, out, policy, matcher, verify_case, run_dir
                       'omitted_elements': snapshot.omitted_elements}
             try:
                 before = time.perf_counter()
-                action = policy.choose(snapshot.data)
+                model_observation = snapshot.data
+                if getattr(policy, 'observation_schema', 'v2') == 'v3':
+                    from app.ai.web_action_observation import action_history
+
+                    from .web_action_reserialize import browser_observation
+                    model_observation = browser_observation(
+                        snapshot.data, [action_history(item['receipt']) for item in records if item.get('receipt')],
+                        {'save_status': 'not_requested', 'readback_status': 'not_checked'}, materials.application)
+                    record['observation'] = model_observation
+                action = policy.choose(model_observation)
                 record.update(action=action, action_seconds=time.perf_counter()-before)
                 signature = digest([snapshot.data['elements'], action])
                 seen[signature] = seen.get(signature, 0)+1
@@ -230,7 +246,7 @@ def run_case(browser, base_url, case, out, policy, matcher, verify_case, run_dir
               'material_model_calls': len(getattr(matcher, 'calls', []))-matching_calls_before,
               'requests': {'writes': guard.writes, 'blocked': guard.blocked, 'fresh_writes': fresh_guard.writes},
               'fresh_context_used': True, 'submission_authorized': False,
-              'observation_protocol': 'visible-settled-requests.v2',
+              'observation_protocol': 'web-action.model-observation.v3' if getattr(policy, 'observation_schema', 'v2') == 'v3' else 'visible-settled-requests.v2',
               'observation_ready': not any('ObservationReadinessError' in str(value)
                                            for value in [error, *verified.get('errors', [])]),
               'synthetic_only': True, 'installed_app_tested': False, 'real_site_tested': False}
@@ -242,7 +258,7 @@ def run_case(browser, base_url, case, out, policy, matcher, verify_case, run_dir
     return result
 
 
-def evaluate(cases_root, out, endpoint, model, model_ref, executable_path=None, case_ids=None, max_steps=50, resume_out=None):
+def evaluate(cases_root, out, endpoint, model, model_ref, executable_path=None, case_ids=None, max_steps=50, resume_out=None, observation_schema='v2'):
     from playwright.sync_api import sync_playwright
 
     from . import web_action_cases
@@ -259,6 +275,9 @@ def evaluate(cases_root, out, endpoint, model, model_ref, executable_path=None, 
         'case_ids': [case['id'] for case in cases], 'max_steps': max_steps, 'site_specific_selectors': False,
         'history_protocol': 'plain-executed-actions.v2', 'observation_protocol': 'visible-settled-requests.v2',
         'gold_used_for_actions': False, 'synthetic_only': True, 'started_at_unix': time.time()}
+    if observation_schema == 'v3':
+        settings.update(history_protocol='verified-metadata-history.v3',
+                        observation_protocol='web-action.model-observation.v3')
     attempt = 'resume-'+str(time.time_ns()) if resume_out else 'initial'
     if resume_out:
         out = resume_out
@@ -277,7 +296,7 @@ def evaluate(cases_root, out, endpoint, model, model_ref, executable_path=None, 
     write_json(out/('checkpoint-'+attempt+'.json'), {'attempt': attempt, 'remaining': [case['id'] for case in pending],
         'preserved': [key for key, item in indexed.items() if completion_status(item['result']) == 'completed'],
         'retry_from_start_synthetic_only': bool(resume_out), 'source_hash': settings['cases_sha256']})
-    policy, matcher = ModelPolicy(endpoint, model), ObservedMatcher(endpoint, model)
+    policy, matcher = ModelPolicy(endpoint, model, observation_schema), ObservedMatcher(endpoint, model)
     run_dir = attempt_root/'server-state'
     server = web_action_cases.server_for(manifest, cases_root, run_dir) if pending else None
     if server:
@@ -341,5 +360,6 @@ if __name__ == '__main__':
     p.add_argument('--browser', type=Path)
     p.add_argument('--case-id', action='append')
     p.add_argument('--max-steps', type=int, default=50)
+    p.add_argument('--observation-schema', choices=['v2', 'v3'], default='v2')
     a = p.parse_args()
-    evaluate(a.cases, a.out, a.endpoint, a.model, a.model_ref, a.browser, a.case_id, a.max_steps, a.resume_out)
+    evaluate(a.cases, a.out, a.endpoint, a.model, a.model_ref, a.browser, a.case_id, a.max_steps, a.resume_out, a.observation_schema)
