@@ -17,7 +17,14 @@ export function describeGenericElement(element) {
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
     element.getAttribute('placeholder') || element.getAttribute('title') || '';
   const fieldset = element.closest('fieldset');
-  const group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
+  let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
+  if(role==='option'){
+    const list=element.closest('[role="listbox"]');
+    const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
+      ['aria-controls','aria-owns'].some(attribute=>(control.getAttribute(attribute)??'').split(/\s+/).includes(list.id))):[];
+    if(controls.length===1){const control=controls[0],controlName=control.getAttribute('aria-label')||[...(control.labels??[])].map(labelText).join(' ');
+      group=[group,controlName].filter(Boolean).join(' / ');}
+  }
   const descriptions = named('aria-describedby');
   const limits = [];
   if (element.hasAttribute('maxlength')) limits.push({unit:'UTF16',max:Number(element.getAttribute('maxlength')),basis:'native'});
@@ -26,7 +33,7 @@ export function describeGenericElement(element) {
   const state = type === 'file' ? [...element.files].map(file=>({name:file.name,sizeBytes:file.size,mimeType:file.type})) :
     tag === 'select' ? {value:element.value,index:element.selectedIndex,labels:[...element.selectedOptions].map(option=>option.label)} :
     ['checkbox','radio'].includes(type) ? !!element.checked :
-    ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked') :
+    ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     element.isContentEditable ? element.innerText : element.value ?? '';
   return {tag,type,role,name,context:group,description:descriptions,state,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
@@ -77,7 +84,7 @@ export async function captureGenericActionPage(page, context) {
             stateSha256,accept:meta.accept,limits:meta.limits,
             options:meta.options.map(option=>({label:option.label,disabled:option.disabled})),
             selected:meta.tag==='select'?meta.state.labels:[],
-            checked:['checkbox','radio'].includes(meta.type)?meta.state:null};
+            checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
           targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,element:row}); retained=true;
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }

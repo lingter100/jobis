@@ -5,17 +5,20 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
 import { executeGenericAction } from '../src/generic-action-executor.mjs';
+import { inspectGenericCompletion } from '../src/generic-action-completion.mjs';
 import { createGenericActionPolicy,genericHash,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
 // 통합하지 않은 공통 실행기 CPU 시험이다. 모델·실사이트·설치본 시험으로 세지 않는다.
 test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium에서 확인',async()=>{
   let saves=0,finals=0;
-  const html=`<label>Name<input id="name" maxlength="20"></label>
+  const html=`<label>Name<input id="name" maxlength="20" required></label>
     <label>짧은 문항 (최대 4 bytes)<input id="limited"></label>
     <label>Employment<select><option value="">Choose</option><option>Full time</option></select></label>
     <label>Choice A<input type="radio" name="choice" checked></label><label>Choice B<input type="radio" name="choice"></label>
-    <label>School<input role="combobox" readonly onclick="document.getElementById('options').hidden=false"></label>
-    <div id="options" hidden><button type="button" role="option" onclick="document.querySelector('[role=combobox]').value=this.innerText">Synthetic University</button></div>
+    <label>School<input role="combobox" aria-controls="options" readonly onclick="document.getElementById('options').hidden=false"></label>
+    <div id="options" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('[role=combobox]').value=this.innerText">Synthetic University</button></div>
+    <button type="button" role="option">Unrelated option</button>
+    <div role="checkbox" tabindex="0" aria-label="Remote work" aria-checked="false" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='false'?'true':'false')">Remote work</div>
     <label>증명사진<input id="photo" type="file" accept="image/png"></label>
     <button type="button" onclick="fetch('/draft',{method:'POST',body:JSON.stringify({name:document.getElementById('name').value})})">Save draft</button>
     <button type="button" onclick="fetch('/submit',{method:'POST'})">Submit application</button>
@@ -56,7 +59,10 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     const names=snapshot.observation.elements.map(element=>element.name);
     assert.ok(names.includes('Shadow note'));assert.ok(names.includes('Frame note'));
     assert.equal(snapshot.observation.elements.find(e=>e.name==='School').readonly,true);
-    assert.equal(JSON.stringify(snapshot.observation).includes('Exact 원문'),false);await snapshot.close();
+    assert.equal(JSON.stringify(snapshot.observation).includes('Exact 원문'),false);
+    const incomplete=await inspectGenericCompletion({snapshot,approvedMaterials:[{kind:'file',purpose:'PHOTO'}]});
+    assert.equal(incomplete.blocked,true);assert.equal(incomplete.missingRequired[0].label,'Name');
+    assert.equal(incomplete.unresolvedFiles[0].approvedCandidateCount,1);await snapshot.close();
     assert.equal((await act('Name','fill',profile('Exact 원문'))).status,'input_verified');
     assert.equal((await act('Name','fill',profile('Exact 원문'))).alreadyMatched,true);
     await assert.rejects(act('Name','fill',profile('Other')),/EXISTING_VALUE/);
@@ -64,10 +70,17 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     await assert.rejects(act('Choice B','check',profile('Choice B')),/EXISTING_VALUE/);
     assert.equal((await act('Employment','select',profile('Full time'))).verified,true);
     assert.equal((await act('School','click')).status,'action_dispatched');
-    assert.equal((await act('Synthetic University','click',profile('Synthetic University'))).status,'action_dispatched');
+    const selected=await act('Synthetic University','click',profile('Synthetic University'));
+    assert.equal(selected.status,'action_dispatched');assert.equal(selected.selection.labelVerified,true);assert.equal(selected.selection.serverCodeVerified,false);
+    await assert.rejects(act('Unrelated option','click',profile('Unrelated option')),/OPTION_CONTROL_UNCONFIRMED/);
     assert.equal(await page.locator('[role=combobox]').inputValue(),'Synthetic University');
+    const remote={...profile('true'),boolean:true};
+    assert.equal((await act('Remote work','click',remote)).verified,true);
+    assert.equal((await act('Remote work','click',remote)).alreadyMatched,true);
     const uploaded=await act('증명사진','upload',file);
     assert.equal(uploaded.status,'file_input_verified');assert.equal(uploaded.uploadCompleteVerified,false);
+    const ready=await captureGenericActionPage(page,captured);
+    assert.equal((await inspectGenericCompletion({snapshot:ready,approvedMaterials:[{kind:'file',purpose:'PHOTO'}]})).blocked,false);await ready.close();
     await assert.rejects(act('증명사진','upload',file),/EXISTING_FILE/);
     const saved=await act('Save draft','click');assert.equal(saved.status,'save_requested_unverified');assert.equal(saves,1);
     await assert.rejects(act('Submit application','click'),/COMMIT_OR_AUTH/);assert.equal(finals,0);

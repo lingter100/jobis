@@ -8,11 +8,11 @@ const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,
 /** 이 기록은 보호 journal 전용이다. 자료 원문 대신 상태 hash를 보관한다. */
 export async function genericReadbackExpectation(snapshot,receipt,material){
   if(!receipt.verified||!material)return null;
-  const target=snapshot.targets.get(receipt.elementRef);if(!target)return null;
+  const target=snapshot.targets.get(receipt.selection?.controlledElementRef??receipt.elementRef);if(!target)return null;
   const meta=await target.handle.evaluate(describeGenericElement);
   return {operationId:receipt.operationId,materialRef:material.materialRef,sourceSha256:material.sha256,
     pageUrl:snapshot.pageUrl,surface:surface(target.meta),stateSha256:genericDigest(meta.state),
-    ...(material.kind==='file'?{file:{...material.file}}:{})};
+    ...(material.kind==='file'?{file:{...material.file,purpose:material.purpose}}:{})};
 }
 
 async function stable(page,context,signal){
@@ -28,19 +28,23 @@ async function stable(page,context,signal){
 }
 
 async function attached(target,file,page,origin,signal){
-  const matches=await target.handle.evaluate((element,name)=>{
+  const matches=await target.handle.evaluate((element,file)=>{
     const region=element.closest('fieldset,[role="group"]')??element.closest('label')?.parentElement??element.parentElement;
     if(!region)return [];
-    return [...region.querySelectorAll('a[href],span,li,p,div')].filter(item=>item!==element&&
+    const named=[...region.querySelectorAll('a[href],span,li,p,div')].filter(item=>item!==element&&
       item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
-      (item.tagName==='A'||item.childElementCount===0)&&item.textContent.trim()===name)
+      (item.tagName==='A'||item.childElementCount===0)&&item.textContent.trim()===file.name)
       .map(item=>({url:item.tagName==='A'?item.href:null})).slice(0,3);
-  },file.name);
+    if(named.length||file.purpose!=='PHOTO')return named;
+    return [...region.querySelectorAll('img')].filter(item=>item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+      item.complete&&item.naturalWidth>0).map(item=>({url:item.currentSrc||item.src})).slice(0,3);
+  },{name:file.name,purpose:file.purpose});
   if(matches.length!==1)return {status:matches.length?'ambiguous':'missing',verificationLevel:'none'};
   let result={status:'display_match',verificationLevel:'display'};
   if(!matches[0].url)return result;
   const url=new URL(matches[0].url);
-  if(url.origin!==origin||url.username||url.password||/(?:submit|finalize|delete|consent|logout)/i.test(url.pathname))return result;
+  const inlinePhoto=file.purpose==='PHOTO'&&/^data:image\/(?:png|jpeg);base64,[a-z0-9+/=]+$/i.test(matches[0].url)&&matches[0].url.length<=14_000_000;
+  if(!inlinePhoto&&(url.origin!==origin||url.username||url.password||/(?:submit|finalize|delete|consent|logout)/i.test(url.pathname)))return result;
   signal?.throwIfAborted();
   try{
     const actual=await page.evaluate(async({url,limit})=>{

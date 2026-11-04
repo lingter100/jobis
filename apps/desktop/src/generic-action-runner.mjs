@@ -6,21 +6,12 @@ import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { executeGenericAction } from './generic-action-executor.mjs';
 import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
-import { createGenericActionPolicy,genericDigest,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
+import { inspectGenericCompletion } from './generic-action-completion.mjs';
+import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
+import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
-export function genericModelElements(observation) {
-  return observation.elements.map(element=>{
-    const result={ref:element.ref,tag:element.tag,role:element.role,name:element.name,context:element.context,
-      type:element.type,required:element.required,readonly:element.readonly,valuePresent:element.valuePresent,
-      stateSha256:element.stateSha256,options:element.options.map(option=>option.label),selected:element.selected};
-    if(element.expanded!==null)result.expanded=element.expanded;
-    if(element.checked!==null)result.checked=element.checked;
-    const lengths=element.limits.filter(limit=>limit.unit==='UTF16').map(limit=>limit.max);
-    if(lengths.length)result.max_length=Math.min(...lengths);
-    return result;
-  });
-}
+export const genericModelElements=modelElements;
 
 function programValid(program,job,device) {
   genericRequire(program && program.id && program.ownerId===device.ownerId && program.deviceId===device.deviceId &&
@@ -137,7 +128,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const observation=snapshot.observation;
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
         goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
-        history:history.slice(-4),elements:genericModelElements(observation)};
+        history:history.slice(-4),elements:genericModelElements(observation),executionState:executionState({
+          saveRequested:receipts.some(row=>row.saveRequested),readback:journal.readback,
+          saveAcknowledged:receipts.some(row=>row.saveRequested&&row.network?.writeRequests>0&&
+            row.network.requestHashes.every(request=>request.responseReceived&&request.httpStatus>=200&&request.httpStatus<300))})};
       if(program.anchorObservationId)Object.assign(request,{anchorObservationId:program.anchorObservationId,
         anchorObservationHash:program.anchorObservationHash,anchorPageRevision:program.anchorPageRevision});
       else genericRequire(!job.observationId,'PC_INPUT_ANCHOR_MISSING');
@@ -148,6 +142,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
       validateGenericAction(proposal.suggestion,observation);
       genericRequire(program.allowedActions.includes(proposal.suggestion.action),'PC_INPUT_ACTION_OUT_OF_SCOPE');
+      const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
+      if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials:proposal.approvedMaterials??[]});
+        await persist(journal.completion.blocked?'needs_review':'save_prepared');
+        genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
+      }
       const bound=()=>({programId:program.id,sequence,siteSessionId:journal.siteSessionId,observationHash:proposal.observationHash,
         pageRevision:observation.pageRevision,action:proposal.suggestion});
       const receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
@@ -170,8 +170,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
         await persist('action_verified');
       }
-      const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
-      history.push(`[element] ${chosen?.name??'none'} -> ${proposal.suggestion.action.toUpperCase()}; ${receipt.status}`);
+      history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
       if(receipt.saveRequested||['done','needs_user_input'].includes(receipt.action)) {
         const status=receipt.saveRequested?'save_requested_unverified':receipt.action==='done'?'model_stopped_unverified':'needs_user_input';
@@ -187,7 +186,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           if(readback)journal.readback=readback;
           await persist(status);
         }
-        await transport.result(device,job,{programId:program.id,status,receipts,submissionAuthorized:false,...(readback?{readback}:{})},localSignal);
+        await transport.result(device,job,{programId:program.id,status,receipts,submissionAuthorized:false,
+          ...(readback?{readback}:{}),...(journal.completion?{completion:journal.completion}:{})},localSignal);
         notify('needs_review',readback?.status==='verified'?'입력한 자료를 새 연결에서 다시 확인했어요. 지원서 전체의 누락 항목은 확인이 필요합니다.':
           status==='save_requested_unverified'?'임시저장을 요청했어요. 저장된 값과 첨부 중 확인하지 못한 항목이 있어요.':'자동 입력을 멈췄어요. 남은 항목과 결과를 확인해 주세요.');
         return {status,receipts,...(readback?{readback}:{}),submissionAuthorized:false};
@@ -197,8 +197,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   } catch(error) {
     const reason=/^PC_[A-Z_]{1,70}$/.test(error.message)?error.message:'PC_INPUT_ACTION_UNCONFIRMED';
     if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
-    if(!localSignal.aborted)await jobs.event(device,job,'failed',{errorCode:reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason}).catch(()=>{});
-    notify('needs_review','작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
+    let reported=false;
+    if(reason==='PC_GENERIC_INCOMPLETE_FORM'&&!localSignal.aborted){
+      try{await transport.result(device,job,{programId:journal.programId,status:'needs_review',receipts,submissionAuthorized:false,
+        completion:journal.completion},localSignal);reported=true;}catch{}
+    }
+    if(!reported&&!localSignal.aborted)await jobs.event(device,job,'failed',{errorCode:reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason}).catch(()=>{});
+    notify('needs_review',reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
+      [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
+        ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
+      '작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
     throw error;
   } finally {
     if(timer)clearInterval(timer);signal?.removeEventListener('abort',abort);

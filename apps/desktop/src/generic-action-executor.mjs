@@ -10,6 +10,18 @@ const purposes={PHOTO:/증명\s*사진|프로필\s*사진|\bphoto(?:graph)?\b/i,
   COVER_LETTER:/자기\s*소개서|자소서|cover letter/i,CAREER_STATEMENT:/경력\s*기술서|career statement/i,
   EDUCATION:/교육\s*(?:이수|수료)|수료증|training certificate/i,AWARD:/수상|상장|\baward\b/i};
 
+export const genericFilePurposes=meta=>Object.entries(purposes).filter(([,pattern])=>pattern.test(meta.name+' '+meta.description)).map(([purpose])=>purpose);
+
+async function optionControl(snapshot,target){
+  const controls=[];
+  for(const other of snapshot.targets.values())if(other.frame===target.frame&&other.meta.role==='combobox'&&
+    await target.handle.evaluate((option,control)=>{
+      const list=option.closest('[role="listbox"]');
+      return !!list?.id && ['aria-controls','aria-owns'].some(name=>(control.getAttribute(name)??'').split(/\s+/).includes(list.id));
+    },other.handle))controls.push(other);
+  genericRequire(controls.length===1,'PC_GENERIC_OPTION_CONTROL_UNCONFIRMED');return controls[0];
+}
+
 function checkMaterial(material, context) {
   genericRequire(material && material.approved===true && material.ownerId===context.ownerId && material.jobId===context.jobId &&
     typeof material.materialRef==='string' && material.materialRef && typeof material.revision==='string' && material.revision &&
@@ -36,8 +48,8 @@ function checkFile(meta, material, bytes) {
     file.sha256===material.sha256 && genericHash(bytes)===file.sha256 &&
     typeof file.name==='string' && file.name.length<=200 && !/[\x00-\x1f\\/]/.test(file.name) &&
     ['image/png','image/jpeg','application/pdf'].includes(file.mimeType),'PC_GENERIC_FILE_CHANGED');
-  const matches=Object.entries(purposes).filter(([,pattern])=>pattern.test(meta.name+' '+meta.description));
-  genericRequire(matches.length===1 && matches[0][0]===material.purpose,'PC_GENERIC_FILE_PURPOSE_UNCONFIRMED');
+  const matches=genericFilePurposes(meta);
+  genericRequire(matches.length===1 && matches[0]===material.purpose,'PC_GENERIC_FILE_PURPOSE_UNCONFIRMED');
   genericRequire(!meta.accept.length || meta.accept.some(accept=>accept.startsWith('.')?file.name.toLowerCase().endsWith(accept):
     accept.endsWith('/*')?file.mimeType.startsWith(accept.slice(0,-1)):accept===file.mimeType),'PC_GENERIC_FILE_TYPE_MISMATCH');
   genericRequire(meta.state.length===0,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
@@ -53,9 +65,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
   genericRequire(!snapshot.used && !snapshot.busy,'PC_GENERIC_SNAPSHOT_ALREADY_USED');
   snapshot.busy=true;
   const context=snapshot.context,target=snapshot.targets.get(action.element_ref);
-  const operation=action.action==='click' && ['checkbox','radio'].includes(target?.meta.type)?'check':action.action;
+  const checkType=['checkbox','radio'].includes(target?.meta.type)?target.meta.type:target?.meta.role;
+  const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':action.action;
   const operationId=genericDigest([context.jobId,snapshot.observation.id,action]);
-  let material,bytes,lease,reserved=false,attempted=false;
+  let material,bytes,lease,selectionTarget,reserved=false,attempted=false;
   const receipt={schema_version:'web-action.receipt.v1',operationId,ownerId:context.ownerId,jobId:context.jobId,
     observationId:snapshot.observation.id,pageRevision:snapshot.observation.pageRevision,action:action.action,
     elementRef:action.element_ref,status:'needs_review',writeAttempted:false,submissionAuthorized:false};
@@ -73,13 +86,16 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(operation==='click') {
       genericRequire(meta.type!=='file','PC_GENERIC_TYPED_UPLOAD_REQUIRED');
       if(meta.href) genericRequire(genericOrigin(new URL(meta.href,snapshot.pageUrl).href,context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_LINK_ORIGIN_CHANGED');
-      if(meta.role==='option') genericRequire([...snapshot.targets.values()].filter(other=>other.meta.role==='option'&&other.meta.name===meta.name).length===1,'PC_GENERIC_OPTION_AMBIGUOUS');
+      if(meta.role==='option'){
+        genericRequire([...snapshot.targets.values()].filter(other=>other.meta.role==='option'&&other.meta.name===meta.name).length===1,'PC_GENERIC_OPTION_AMBIGUOUS');
+        selectionTarget=await optionControl(snapshot,target);
+      }
     } else {
       genericRequire(typeof resolveMaterial==='function','PC_GENERIC_MATERIAL_RESOLVER_REQUIRED');
       genericRequire(operation!=='fill'||(!meta.readonly && (meta.editable||['input','textarea'].includes(meta.tag)) && !['file','checkbox','radio'].includes(meta.type)),'PC_GENERIC_NOT_FILLABLE');
       genericRequire(operation!=='select'||meta.tag==='select'&&!meta.multiple,'PC_GENERIC_NOT_SELECTABLE');
       genericRequire(operation!=='upload'||meta.type==='file','PC_GENERIC_NOT_UPLOADABLE');
-      genericRequire(operation!=='check'||['checkbox','radio'].includes(meta.type),'PC_GENERIC_NOT_CHECKABLE');
+      genericRequire(operation!=='check'||['checkbox','radio'].includes(checkType),'PC_GENERIC_NOT_CHECKABLE');
     }
     const request={action,element:target.element,observationId:snapshot.observation.id,pageRevision:snapshot.observation.pageRevision,
       ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId};
@@ -95,17 +111,24 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(typeof resolveFile==='function','PC_GENERIC_FILE_RESOLVER_REQUIRED');
       bytes=await resolveFile(material,request,signal);checkFile(meta,material,bytes);
     } else if(operation==='check') {
-      genericRequire(material.kind==='profile' && (typeof material.boolean==='boolean'||meta.type==='radio'&&material.text===meta.name),'PC_GENERIC_BOOLEAN_SOURCE_REQUIRED');
+      genericRequire(typeof meta.state==='boolean','PC_GENERIC_BOOLEAN_STATE_UNCONFIRMED');
+      genericRequire(material.kind==='profile' && (typeof material.boolean==='boolean'||checkType==='radio'&&material.text===meta.name),'PC_GENERIC_BOOLEAN_SOURCE_REQUIRED');
       desired=typeof material.boolean==='boolean'?material.boolean:true;
       genericRequire(!(meta.state===true && !desired),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       if(meta.type==='radio' && desired && !meta.state) genericRequire(!await target.handle.evaluate(element=>
         [...element.getRootNode().querySelectorAll('input[type="radio"]')].some(other=>other!==element && other.name===element.name &&
-          other.form===element.form && other.checked)),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+          element.name&&other.form===element.form && other.checked)),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+      if(meta.role==='radio'&&meta.type!=='radio'&&desired&&!meta.state)genericRequire(await target.handle.evaluate(element=>{
+        const group=element.closest('[role="radiogroup"]');return !!group&&![...group.querySelectorAll('[role="radio"]')].some(other=>other!==element&&other.getAttribute('aria-checked')==='true');
+      }),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       already=meta.state===desired;
     } else if(operation==='fill'||operation==='select'||meta.role==='option') {
       genericRequire(material.kind!=='file' && typeof material.text==='string','PC_GENERIC_TEXT_SOURCE_REQUIRED');
       checkLength(meta,material.text);
-      if(meta.role==='option') genericRequire(material.text===meta.name,'PC_GENERIC_OPTION_SOURCE_MISMATCH');
+      if(meta.role==='option'){
+        genericRequire(material.text===meta.name,'PC_GENERIC_OPTION_SOURCE_MISMATCH');
+        genericRequire(selectionTarget.meta.state===''||selectionTarget.meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+      }
       else if(operation==='select') {
         const matches=meta.options.filter(item=>!item.disabled&&item.label===material.text);
         genericRequire(matches.length===1,'PC_GENERIC_OPTION_AMBIGUOUS');option=matches[0];
@@ -141,12 +164,21 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       if(operation==='click') await target.handle.click({timeout:5000});
       else if(operation==='fill') await target.handle.fill(material.text,{timeout:5000});
       else if(operation==='select') await target.handle.selectOption({index:option.index},{timeout:5000});
-      else if(operation==='check') await target.handle.setChecked(desired,{timeout:5000});
+      else if(operation==='check'){
+        if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
+        else await target.handle.click({timeout:5000});
+      }
       else await target.handle.setInputFiles({name:material.file.name,mimeType:material.file.mimeType,buffer:bytes},{timeout:5000});
     }
     if(operation==='click') {
       receipt.verified=false;receipt.saveRequested=GENERIC_DRAFT.test(meta.name);
       receipt.status=receipt.saveRequested?'save_requested_unverified':'action_dispatched';
+      if(selectionTarget){
+        const selected=await selectionTarget.handle.evaluate(describeGenericElement);
+        genericRequire(selected.state===material.text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
+        receipt.verified=true;receipt.selection={controlledElementRef:selectionTarget.element.ref,labelVerified:true,
+          stateSha256:genericDigest(selected.state),serverCodeVerified:false};
+      }
     } else if(operation==='upload') {
       const actual=await target.handle.evaluate(async element=>{
         if(element.files.length!==1)return null;const file=element.files[0];
@@ -161,6 +193,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(operation==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
         operation==='check'?actual.state===desired:actual.state===material.text,'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.status='input_verified';receipt.verified=true;
+      if(operation==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
     }
     receipt.alreadyMatched=already;
     receipt.network=await lease.verify();
