@@ -176,7 +176,9 @@ public class WebActionProgramService {
     var prior=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND sequence_no=?",program.id,input.sequence());
     boolean multiple=operation.equals("upload")&&Boolean.TRUE.equals(element.multiple());
     List<Map<String,Object>> selected;
-    if(prior.isEmpty())selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials")):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials")));
+    java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
+        operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
+    if(prior.isEmpty())selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
       require(lease.get("material_ref") instanceof String,409,"WEB_ACTION_MATERIAL_CHANGED");
       selected=bindings(lease).stream().map(ref->{var material=chosen(preview,(String)ref.get("materialRef"));require(sourceHash(material).equals(ref.get("sourceSha256")),409,"MATERIAL_PREVIEW_CHANGED");return material;}).toList();}
@@ -363,8 +365,7 @@ public class WebActionProgramService {
       if(input.readback()!=null)result.put("readback",validateReadback(program,input.readback()));
       if(input.completion()!=null)result.put("completion",validateCompletion(program,preview,input.completion()));
       work.jdbc.update("UPDATE automation_action_program SET state='needs_review',result_hash=? WHERE id=?",resultHash,program.id);
-      jobs.actionProgramStopped(context.owner(),job,result);
-      return result;
+      return jobs.actionProgramStopped(context.owner(),job,result);
     });
   }
   private Map<String,Object> recordedResult(long owner,String job,String programId,String digest) {

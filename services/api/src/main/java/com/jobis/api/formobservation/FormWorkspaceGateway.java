@@ -25,6 +25,13 @@ public class FormWorkspaceGateway {
       @Value("${RUNNER_TOKEN:}") String token, @Value("${FORM_OBSERVATION_TOKEN:}") String formToken) {
     this.ai=ai;this.runner=runner;this.token=token;this.formToken=formToken;
   }
+  static String safeModelRef(Object value) {
+    return value instanceof String ref&&ref.matches("[A-Za-z0-9_.:/-]{1,200}")?ref:null;
+  }
+  static class ModelFailure extends FormWorkspaceService.Failure {
+    final String modelRef;
+    ModelFailure(int status,String code,String modelRef){super(status,code);this.modelRef=safeModelRef(modelRef);}
+  }
   Map<String,Object> call(String base,String path,String auth,Map<String,Object> data,int limit) {
     if(auth!=null && auth.length()<32) throw new FormWorkspaceService.Failure(503,"FORM_WORKSPACE_NOT_CONFIGURED");
     try {
@@ -45,8 +52,10 @@ public class FormWorkspaceGateway {
                   ||code==503&&"MATERIAL_TOKENIZER_UNAVAILABLE".equals(detail)
                   ||code==413&&"MATERIAL_REQUEST_TOO_LARGE".equals(detail))safe=(String)detail;
             }catch(RuntimeException ignored){/* 제공자 오류의 원문은 전달하지 않는다. */}
-            if(safe!=null)throw new FormWorkspaceService.Failure(code,safe);
+            if(safe!=null)throw new ModelFailure(code,safe,response.headers().firstValue("X-Material-Model-Ref").orElse(null));
           }
+          if(path.equals("/internal/material-match/suggest")||path.equals("/internal/material-set-match/suggest"))
+            throw new ModelFailure(Set.of(404,409,422,429,503).contains(code)?code:502,"FORM_PROVIDER_UNAVAILABLE",response.headers().firstValue("X-Material-Model-Ref").orElse(null));
           throw new FormWorkspaceService.Failure(Set.of(404,409,422,429,503).contains(code)?code:502,"FORM_PROVIDER_UNAVAILABLE");
         }
         return FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8));
@@ -130,7 +139,7 @@ public class FormWorkspaceGateway {
           try {Object detail=FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)).get("detail");
             if(response.statusCode()==422&&"WEB_ACTION_MODEL_CONTEXT_EXCEEDED".equals(detail)||response.statusCode()==503&&"WEB_ACTION_TOKENIZER_UNAVAILABLE".equals(detail))code=(String)detail;
           }catch(RuntimeException ignored){/* 제공자 원문 오류를 사용자나 로그로 전달하지 않는다. */}
-          throw new FormWorkspaceService.Failure(Set.of(422,429,503).contains(response.statusCode())?response.statusCode():502,code);
+          throw new ModelFailure(Set.of(422,429,503).contains(response.statusCode())?response.statusCode():502,code,response.headers().firstValue("X-Web-Action-Model-Ref").orElse(null));
         }
         return new ActionSuggestion(FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)),
             response.headers().firstValue("X-Web-Action-Model-Ref").orElse(null));

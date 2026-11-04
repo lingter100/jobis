@@ -14,10 +14,10 @@ class WebActionGatewayTest {
     var status=new java.util.concurrent.atomic.AtomicInteger(422);var detail=new AtomicReference<>("MATERIAL_MODEL_CONTEXT_EXCEEDED");
     var calls=new java.util.concurrent.atomic.AtomicInteger();
     var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
-    server.createContext("/internal/material-match/suggest",exchange->{calls.incrementAndGet();exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
+    server.createContext("/internal/material-match/suggest",exchange->{calls.incrementAndGet();exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.getResponseHeaders().set("X-Material-Model-Ref","original-text-checkpoint");exchange.getResponseHeaders().set("X-Web-Action-Model-Ref","original-action-checkpoint");exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
     try {
       var gateway=new FormWorkspaceGateway("http://127.0.0.1:"+server.getAddress().getPort(),"unused","unused","synthetic-token-123456789012345678901234567890");
-      assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_MODEL_CONTEXT_EXCEEDED");
+      assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_MODEL_CONTEXT_EXCEEDED").isInstanceOfSatisfying(FormWorkspaceGateway.ModelFailure.class,e->assertThat(e.modelRef).isEqualTo("original-text-checkpoint"));
       status.set(503);detail.set("MATERIAL_TOKENIZER_UNAVAILABLE");assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_TOKENIZER_UNAVAILABLE");
       status.set(413);detail.set("MATERIAL_REQUEST_TOO_LARGE");assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_REQUEST_TOO_LARGE");
       status.set(503);detail.set("private-provider-body");assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("FORM_PROVIDER_UNAVAILABLE");
@@ -28,10 +28,10 @@ class WebActionGatewayTest {
   }
   @Test void knownContextFailuresAreDistinctWhileProviderBodyNeverLeaks() throws Exception {
     var status=new java.util.concurrent.atomic.AtomicInteger(422);var detail=new AtomicReference<>("WEB_ACTION_MODEL_CONTEXT_EXCEEDED");
-    var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/internal/web-action/suggest",exchange->{exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
+    var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/internal/web-action/suggest",exchange->{exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.getResponseHeaders().set("X-Material-Model-Ref","original-text-checkpoint");exchange.getResponseHeaders().set("X-Web-Action-Model-Ref","original-action-checkpoint");exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
     try {
       var gateway=new FormWorkspaceGateway("http://127.0.0.1:"+server.getAddress().getPort(),"unused","unused","synthetic-token-123456789012345678901234567890");
-      assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_MODEL_CONTEXT_EXCEEDED");
+      assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_MODEL_CONTEXT_EXCEEDED").isInstanceOfSatisfying(FormWorkspaceGateway.ModelFailure.class,e->assertThat(e.modelRef).isEqualTo("original-action-checkpoint"));
       status.set(503);detail.set("WEB_ACTION_TOKENIZER_UNAVAILABLE");assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_TOKENIZER_UNAVAILABLE");
       detail.set("private-provider-body");assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_PROVIDER_UNAVAILABLE");
     }finally{server.stop(0);}

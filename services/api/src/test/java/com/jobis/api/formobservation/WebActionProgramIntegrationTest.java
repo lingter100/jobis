@@ -43,6 +43,38 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     receipt.put("action","fill");receipt.put("verified",true);receipt.put("status","input_verified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
     var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());return receipt;
   }
+  @Test void sourceModelsSurviveFinalRecordAndReplayWithoutChangingReceipts() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    var receipt=verifiedFill(prepared,proposal,material);var original=jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"));
+    var input=deviceBody(prepared);input.put("status","needs_review");input.put("receipts",List.of(receipt));input.put("submissionAuthorized",false);
+    var result=body(pcAction(prepared,"result",input).andExpect(status().isOk()));
+    var trace=(List<Map<String,Object>>)result.get("modelTrace");
+    assertThat(trace).extracting(t->t.get("role")).containsExactly("action","text_material");
+    assertThat(trace).allSatisfy(t->assertThat(t.get("modelRef")).isEqualTo("synthetic"));
+    assertThat(body(pcAction(prepared,"result",input).andExpect(status().isOk()))).isEqualTo(result);
+    assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(original);
+    assertThat(FormObservationValidator.canonical(trace)).doesNotContain("credential","leaseToken","question");
+  }
+  @Test void failedMaterialKeepsItsOwnModelAndUnknownTransportDoesNotInventOne() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);
+    when(gateway.suggestMaterials(any())).thenThrow(new FormWorkspaceGateway.ModelFailure(503,"MATERIAL_TOKENIZER_UNAVAILABLE","text-checkpoint"));
+    pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isServiceUnavailable());
+    when(gateway.suggestAction(any(),anyString())).thenThrow(new FormWorkspaceService.Failure(503,"WEB_ACTION_PROVIDER_UNAVAILABLE"));
+    pcAction(prepared,"suggest",proposalInput(prepared,2)).andExpect(status().isServiceUnavailable());
+    stopProgram(prepared,List.of());
+    var result=FormObservationValidator.read(jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id")));
+    var trace=(List<Map<String,Object>>)result.get("modelTrace");assertThat(trace).hasSize(3);
+    assertThat(trace.get(1)).containsEntry("role","text_material").containsEntry("modelRef","text-checkpoint").containsEntry("errorCode","MATERIAL_TOKENIZER_UNAVAILABLE");
+    assertThat(trace.get(2)).containsEntry("role","action").containsEntry("modelRef",null);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isZero();
+  }
+  @Test void fileSetModelIsSeparateFromActionModel() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);
+    when(gateway.suggestMaterialSet(any())).thenReturn(Map.of("contract_version","material-set-match.v1","model_ref","file-checkpoint","material_refs",List.of("r0","r1")));
+    pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isOk());stopProgram(prepared,List.of());
+    var result=FormObservationValidator.read(jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id")));
+    assertThat((List<Map<String,Object>>)result.get("modelTrace")).anySatisfy(t->assertThat(t).containsEntry("role","file_material").containsEntry("modelRef","file-checkpoint"));
+  }
   @Test void resumeRetainsAcknowledgedWritesAndOriginalResultWithoutExtendingApproval() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);var receipt=verifiedFill(prepared,proposal,material);
     stopProgram(prepared,List.of(receipt));

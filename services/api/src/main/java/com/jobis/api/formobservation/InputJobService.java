@@ -222,11 +222,34 @@ public class InputJobService {
         &&row.leaseUntil!=null&&now().isBefore(row.leaseUntil)&&now().isBefore(row.expires),409,"WEB_ACTION_RESUME_SUPERSEDED");
     var result=new LinkedHashMap<>(view(row));result.put("leaseToken",token);return result;
   }
-  void actionProgramStopped(long owner,String id,Map<String,Object> result) {
-    var row=row(owner,id);if(ACTIVE.contains(row.state)) {
-      state(row,"needs_review",result.get("errorCode") instanceof String code&&code.matches("PC_[A-Z0-9_]{1,97}")?code:"WEB_ACTION_READBACK_REQUIRED");
+  /** 서버 제공자 메타데이터만 보존한다. 원문·실행권·영수증과 분리한다. */
+  @SuppressWarnings("unchecked")
+  void actionModelTrace(long owner,String device,String id,long sequence,String role,String modelRef,String errorCode) {
+    if(!webActionProgramEnabled)return;
+    work.tx.executeWithoutResult(tx->{lock(owner);var row=row(owner,id);
+      if(!ACTIVE.contains(row.state)||!row.device.equals(device))return;
+      if(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_program WHERE job_id=? AND member_id=?",Integer.class,id,owner)==0)return;
+      require(Set.of("action","text_material","file_material").contains(role),422,"WEB_ACTION_MODEL_ROLE_INVALID");
+      var result=row.result==null?new LinkedHashMap<String,Object>():new LinkedHashMap<>(FormObservationValidator.read(row.result));
+      var traces=new ArrayList<Map<String,Object>>();if(result.get("modelTrace") instanceof List<?> existing)traces.addAll((List<Map<String,Object>>)existing);
+      var trace=new LinkedHashMap<String,Object>();trace.put("sequence",sequence);trace.put("role",role);
+      trace.put("modelRef",FormWorkspaceGateway.safeModelRef(modelRef));trace.put("outcome",errorCode==null?"provider_response":"provider_error");
+      trace.put("errorCode",errorCode!=null&&errorCode.matches("[A-Z0-9_]{1,100}")?errorCode:null);
+      if(traces.size()<512)traces.add(trace);else result.put("modelTraceTruncated",true);
+      result.put("modelTrace",traces);
       work.jdbc.update("UPDATE automation_input_job SET result_json=? WHERE id=?",FormObservationValidator.canonical(result),id);
+    });
+  }
+  Map<String,Object> actionProgramStopped(long owner,String id,Map<String,Object> result) {
+    var row=row(owner,id);var recorded=new LinkedHashMap<>(result);
+    recorded.remove("modelTrace");recorded.remove("modelTraceTruncated");
+    if(row.result!=null){var prior=FormObservationValidator.read(row.result);
+      for(String key:List.of("modelTrace","modelTraceTruncated"))if(prior.containsKey(key))recorded.put(key,prior.get(key));}
+    if(ACTIVE.contains(row.state)) {
+      state(row,"needs_review",result.get("errorCode") instanceof String code&&code.matches("PC_[A-Z0-9_]{1,97}")?code:"WEB_ACTION_READBACK_REQUIRED");
+      work.jdbc.update("UPDATE automation_input_job SET result_json=? WHERE id=?",FormObservationValidator.canonical(recorded),id);
     }
+    return recorded;
   }
   ActionProgramContext actionProgramContext(long owner,String id) {
     work.enabled();require(webActionProgramEnabled,503,"WEB_ACTION_PROGRAM_NOT_CONFIGURED");

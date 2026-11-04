@@ -57,7 +57,11 @@ public class WebActionSuggestionService {
       require(previous==null || pending.sequence>previous.sequence,409,"WEB_ACTION_SEQUENCE_STALE");
       latest.put(key,pending);
     }
-    var response=gateway.suggestAction(json.convertValue(observed,Map.class),before.origin());
+    FormWorkspaceGateway.ActionSuggestion response;
+    try {response=gateway.suggestAction(json.convertValue(observed,Map.class),before.origin());}
+    catch(FormWorkspaceService.Failure error){jobs.actionModelTrace(before.owner(),device,id,input.sequence(),"action",
+        error instanceof FormWorkspaceGateway.ModelFailure model?model.modelRef:null,error.code);throw error;}
+    jobs.actionModelTrace(before.owner(),device,id,input.sequence(),"action",response.modelRef(),null);
     var after=jobs.webActionContext(device,credential,id,input);
     require(before.equals(after),409,"WEB_ACTION_CONTEXT_CHANGED");
     require(approved.fingerprint().equals(catalog.read(after.owner(),device,id).fingerprint()),409,"WEB_ACTION_MATERIAL_SCOPE_CHANGED");

@@ -9,9 +9,17 @@ public class WebActionMaterialResolver {
   private final FormWorkspaceGateway gateway;
   public WebActionMaterialResolver(FormWorkspaceGateway gateway) {this.gateway=gateway;}
   private static void require(boolean ok,String code){if(!ok)throw new FormWorkspaceService.Failure(422,code);}
+  record ModelObservation(String modelRef,String errorCode) {}
+  private Map<String,Object> observe(java.util.function.Supplier<Map<String,Object>> request,java.util.function.Consumer<ModelObservation> observer) {
+    Map<String,Object> response;
+    try {response=request.get();}
+    catch(FormWorkspaceService.Failure error){observer.accept(new ModelObservation(error instanceof FormWorkspaceGateway.ModelFailure model?model.modelRef:null,error.code));throw error;}
+    observer.accept(new ModelObservation(FormWorkspaceGateway.safeModelRef(response==null?null:response.get("model_ref")),null));return response;
+  }
   /** multiple 칸만 집합 선택을 요청한다. 단일 결과를 같은 종류의 모든 파일로 확대하지 않는다. */
   @SuppressWarnings("unchecked")
-  List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials) {
+  List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials) {return selectFiles(element,materials,value->{});}
+  List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
     require("file".equals(element.type())&&Boolean.TRUE.equals(element.multiple()),"WEB_ACTION_MULTIPLE_REQUIRED");
     var eligible=materials.stream().filter(m->"file".equals(m.get("kind"))).toList();
     require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
@@ -25,7 +33,7 @@ public class WebActionMaterialResolver {
     var field=new LinkedHashMap<String,Object>();field.put("kind","file");field.put("multiple",true);
     field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));field.put("max_length",null);
     field.put("accept",element.accept()==null?"":String.join(",",element.accept()));
-    var response=gateway.suggestMaterialSet(Map.of("contract_version","material-set-match.v1","field",field,"candidates",candidates));
+    var response=observe(()->gateway.suggestMaterialSet(Map.of("contract_version","material-set-match.v1","field",field,"candidates",candidates)),observer);
     require(response!=null&&"material-set-match.v1".equals(response.get("contract_version")),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     require(response.get("material_refs") instanceof List<?> values&&!values.isEmpty()&&values.size()<=8,"WEB_ACTION_MATERIAL_UNCERTAIN");
     var refs=(List<?>)response.get("material_refs");var chosen=new TreeSet<Integer>();
@@ -36,7 +44,8 @@ public class WebActionMaterialResolver {
     return chosen.stream().map(eligible::get).toList();
   }
   @SuppressWarnings("unchecked")
-  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials) {
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials) {return select(element,materials,value->{});}
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
     var matchingKind=materials.stream().filter(m->file?"file".equals(m.get("kind")):
         "profile".equals(m.get("kind"))||longText&&"answer".equals(m.get("kind"))).toList();
@@ -48,11 +57,11 @@ public class WebActionMaterialResolver {
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
     require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
-    var chosen=choose(element,eligible);
+    var chosen=choose(element,eligible,observer);
     require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
   }
   @SuppressWarnings("unchecked")
-  private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials) {
+  private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
     var candidates=new ArrayList<Map<String,Object>>();
     for(var material:materials) {
       String kind=(String)material.get("kind"),text=(String)material.get("text");
@@ -67,7 +76,7 @@ public class WebActionMaterialResolver {
     field.put("kind","file".equals(element.type())?"file":"select".equals(element.tag())||"combobox".equals(element.role())?"select":"textarea".equals(element.tag())?"textarea":"input");
     field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));
     field.put("max_length",element.maxLength());field.put("accept","");
-    var response=gateway.suggestMaterials(Map.of("contract_version","material-match.v1","items",List.of(Map.of("field_ref","q0","field",field,"candidates",candidates))));
+    var response=observe(()->gateway.suggestMaterials(Map.of("contract_version","material-match.v1","items",List.of(Map.of("field_ref","q0","field",field,"candidates",candidates)))),observer);
     require(response!=null&&"material-match.v1".equals(response.get("contract_version"))&&response.get("suggestions") instanceof List<?> list&&list.size()==1,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     Object raw=((List<?>)response.get("suggestions")).getFirst();
     require(raw instanceof Map<?,?>,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");var selected=(Map<?,?>)raw;
