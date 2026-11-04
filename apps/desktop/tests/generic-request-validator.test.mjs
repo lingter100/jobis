@@ -50,4 +50,8 @@ test('multipart 파일의 실제 bytes·이름·MIME·입력 위치를 승인 �
   const closing=Buffer.from('\r\n--test-boundary--\r\n'),prefix=body.subarray(0,body.length-closing.length);
   const duplicate=Buffer.concat([prefix,Buffer.from('\r\n'),body]);
   await assert.rejects(verifyGenericRequest({request:request(duplicate,type,'/upload'),plan:upload,evidence:ev}),/DUPLICATE_FILE/);
+  const group={...ev,reservedUploadFileHashes:new Set(),uploadSha256s:[sha,otherSha]};
+  await verifyGenericRequest({request:request(body,type,'/upload'),plan:upload,evidence:group});
+  await verifyGenericRequest({request:request(replaced,type,'/upload'),plan:upload,evidence:group});
+  await assert.rejects(verifyGenericRequest({request:request(body,type,'/uploads/retry'),plan:upload,evidence:group}),/DUPLICATE_FILE/);
 });

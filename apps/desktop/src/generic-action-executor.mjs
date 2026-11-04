@@ -1,6 +1,9 @@
 import { assertGenericSnapshot, describeGenericElement } from './generic-action-observer.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox } from './generic-combobox.mjs';
+import { languageEvidenceStatus,genericFilePurposeEvidence } from './generic-file-purpose.mjs';
+import { genericFileSelection,inspectGenericSelectedFiles,genericFilesMatch,
+  assertGenericAttachmentAreaEmpty,loadGenericFileBytes } from './generic-file-selection.mjs';
 import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
   genericOrigin, genericPlanDigest, genericRequire, validateGenericAction } from './generic-action-policy.mjs';
 
@@ -11,7 +14,11 @@ const purposes={PHOTO:/증명\s*사진|프로필\s*사진|\bphoto(?:graph)?\b/i,
   COVER_LETTER:/자기\s*소개서|자소서|cover letter/i,CAREER_STATEMENT:/경력\s*기술서|career statement/i,
   EDUCATION:/교육\s*(?:이수|수료)|수료증|training certificate/i,AWARD:/수상|상장|\baward\b/i};
 
-export const genericFilePurposes=meta=>Object.entries(purposes).filter(([,pattern])=>pattern.test(meta.name+' '+meta.description)).map(([purpose])=>purpose);
+export const genericFilePurposes=meta=>{
+  const description=meta.name+' '+(meta.description??''),language=languageEvidenceStatus(description);
+  return language==='ambiguous'?[]:language==='language_test'?['LANGUAGE_TEST']:
+    Object.entries(purposes).filter(([,pattern])=>pattern.test(description)).map(([purpose])=>purpose);
+};
 
 async function optionControl(snapshot,target){
   const controls=[];
@@ -42,20 +49,6 @@ function checkLength(meta, text) {
   }
 }
 
-function checkFile(meta, material, bytes) {
-  const file=material.file;
-  genericRequire(material.kind==='file' && file && Buffer.isBuffer(bytes) && Number.isSafeInteger(file.sizeBytes) &&
-    file.sizeBytes>0 && file.sizeBytes<=10*1024*1024 && bytes.length===file.sizeBytes &&
-    file.sha256===material.sha256 && genericHash(bytes)===file.sha256 &&
-    typeof file.name==='string' && file.name.length<=200 && !/[\x00-\x1f\\/]/.test(file.name) &&
-    ['image/png','image/jpeg','application/pdf'].includes(file.mimeType),'PC_GENERIC_FILE_CHANGED');
-  const matches=genericFilePurposes(meta);
-  genericRequire(matches.length===1 && matches[0]===material.purpose,'PC_GENERIC_FILE_PURPOSE_UNCONFIRMED');
-  genericRequire(!meta.accept.length || meta.accept.some(accept=>accept.startsWith('.')?file.name.toLowerCase().endsWith(accept):
-    accept.endsWith('/*')?file.mimeType.startsWith(accept.slice(0,-1)):accept===file.mimeType),'PC_GENERIC_FILE_TYPE_MISMATCH');
-  genericRequire(meta.state.length===0,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
-}
-
 /**
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
@@ -69,7 +62,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
   const checkType=['checkbox','radio'].includes(target?.meta.type)?target.meta.type:target?.meta.role;
   const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':action.action;
   const operationId=genericDigest([context.jobId,snapshot.observation.id,action]);
-  let material,bytes,lease,selectionTarget,reserved=false,attempted=false;
+  let material,uploadMaterials,payloads=[],lease,selectionTarget,reserved=false,attempted=false;
   const receipt={schema_version:'web-action.receipt.v1',operationId,ownerId:context.ownerId,jobId:context.jobId,
     observationId:snapshot.observation.id,pageRevision:snapshot.observation.pageRevision,action:action.action,
     elementRef:action.element_ref,status:'needs_review',writeAttempted:false,submissionAuthorized:false};
@@ -111,7 +104,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     let already=false,option,desired;
     if(operation==='upload') {
       genericRequire(typeof resolveFile==='function','PC_GENERIC_FILE_RESOLVER_REQUIRED');
-      bytes=await resolveFile(material,request,signal);checkFile(meta,material,bytes);
+      uploadMaterials=genericFileSelection(material,meta,context,genericFilePurposes(meta));
+      const existing=await inspectGenericSelectedFiles(target.handle);
+      genericRequire(existing!==null,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+      already=genericFilesMatch(existing,uploadMaterials);
+      genericRequire(!existing.length||already,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+      if(!already){await assertGenericAttachmentAreaEmpty(target);payloads=await loadGenericFileBytes(uploadMaterials,resolveFile,request,signal);}
+      if(material.files)receipt.fileMaterials=uploadMaterials.map(item=>({materialRef:item.materialRef,sourceSha256:item.sha256}));
+      receipt.filePurposeEvidence=uploadMaterials.map(item=>({materialRef:item.materialRef,...genericFilePurposeEvidence(item)}));
     } else if(operation==='check') {
       genericRequire(typeof meta.state==='boolean','PC_GENERIC_BOOLEAN_STATE_UNCONFIRMED');
       genericRequire(material.kind==='profile' && (typeof material.boolean==='boolean'||checkType==='radio'&&material.text===meta.name),'PC_GENERIC_BOOLEAN_SOURCE_REQUIRED');
@@ -153,7 +153,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     }
     const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
-      materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null};
+      materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
+      ...(receipt.fileMaterials?{fileMaterials:receipt.fileMaterials}:{}),
+      ...(operation==='upload'&&already?{alreadyMatched:true,existingFileHashes:uploadMaterials.map(item=>item.sha256)}:{})};
     lease=await checkAction(plan);assertGenericLease(lease,plan);
     // 네트워크 승인 대기 중 계정·관찰·자료가 바뀌면 입력하지 않는다.
     if(material) {
@@ -161,7 +163,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
-    lease.bindEvidence(await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials}));
+    lease.bindEvidence(await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials}));
     const previous=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)});
     if(previous?.status==='completed') {
       genericRequire(previous.receipt?.operationId===operationId,'PC_GENERIC_JOURNAL_MISMATCH');
@@ -184,7 +186,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
         else await target.handle.click({timeout:5000});
       }
-      else await target.handle.setInputFiles({name:material.file.name,mimeType:material.file.mimeType,buffer:bytes},{timeout:5000});
+      else await target.handle.setInputFiles(payloads,{timeout:5000});
     }
     if(operation==='click') {
       receipt.verified=false;receipt.saveRequested=GENERIC_DRAFT.test(meta.name);
@@ -196,13 +198,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           stateSha256:genericDigest(selected.state),serverCodeVerified:false};
       }
     } else if(operation==='upload') {
-      const actual=await target.handle.evaluate(async element=>{
-        if(element.files.length!==1)return null;const file=element.files[0];
-        const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-        return {name:file.name,sizeBytes:file.size,mimeType:file.type,sha256:[...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('')};
-      });
-      genericRequire(actual && actual.name===material.file.name && actual.sizeBytes===material.file.sizeBytes &&
-        actual.mimeType===material.file.mimeType && actual.sha256===material.sha256,'PC_GENERIC_FILE_INPUT_MISMATCH');
+      const actual=await inspectGenericSelectedFiles(target.handle);
+      genericRequire(genericFilesMatch(actual,uploadMaterials),'PC_GENERIC_FILE_INPUT_MISMATCH');
       receipt.status='file_input_verified';receipt.verified=true;receipt.uploadCompleteVerified=false;
     } else {
       const actual=await target.handle.evaluate(describeGenericElement);
@@ -220,6 +217,6 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED'}).catch(()=>{});
     throw error;
   } finally {
-    snapshot.busy=false;bytes?.fill(0);await lease?.close();
+    snapshot.busy=false;for(const item of payloads)item.buffer.fill(0);await lease?.close();
   }
 }

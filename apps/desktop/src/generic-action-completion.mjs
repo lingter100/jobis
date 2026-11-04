@@ -1,5 +1,6 @@
 import { genericDigest } from './generic-action-policy.mjs';
 import { genericFilePurposes } from './generic-action-executor.mjs';
+import { genericFilePurposeEvidence } from './generic-file-purpose.mjs';
 
 const signature=meta=>genericDigest({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 const empty=meta=>Array.isArray(meta.state)?!meta.state.length:meta.state&&typeof meta.state==='object'?
@@ -31,7 +32,8 @@ export async function inspectGenericCompletion({snapshot,expectations=[],approve
       });
       if(busy)pendingUploads.push(field);
       if(empty(meta)){
-        const purposes=genericFilePurposes(meta),candidates=approvedFiles.filter(file=>purposes.includes(String(file.purpose??'').toUpperCase()));
+        const purposes=genericFilePurposes(meta),candidates=approvedFiles.filter(file=>purposes.includes(genericFilePurposeEvidence({
+          ...file,purpose:String(file.purpose??'').toUpperCase()}).derivedPurpose));
         unresolvedFiles.push({...field,required:meta.required,approvedCandidateCount:candidates.length,
           reason:candidates.length?'approved_material_not_matched':'no_confirmed_material_match'});
       }

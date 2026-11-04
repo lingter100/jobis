@@ -160,12 +160,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
         checkAction:plan=>policy.checkAction(plan),knownMaterials:[...knownMaterials.values()],
         resolveMaterial:async()=>{const material=await transport.resolve(device,job,bound(),localSignal);
-          if(material)knownMaterials.set(material.materialRef,material);return material;},
+          if(material)for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);return material;},
         resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
         journal:actionJournal,signal:localSignal});
       if(receipt.materialRef){
-        try{const expected=await genericReadbackExpectation(snapshot,receipt,knownMaterials.get(receipt.materialRef));
-          if(expected){journal.readbackExpectations??=[];journal.readbackExpectations.push(expected);}}
+        try{for(const item of receipt.fileMaterials??[{materialRef:receipt.materialRef}]){
+          const expected=await genericReadbackExpectation(snapshot,receipt,knownMaterials.get(item.materialRef));
+          if(expected){journal.readbackExpectations??=[];journal.readbackExpectations.push(expected);}}}
         catch{journal.readbackCaptureIncomplete=true;}
       }
       if(!['done','needs_user_input'].includes(receipt.action)) {
@@ -187,7 +188,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           await policy.close();await persist('readback_pending');
           try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:journal.readbackExpectations,
             openReadback,context,signal:localSignal});
-            if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.filter(row=>row.materialRef).length)
+            if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.reduce((sum,row)=>sum+(row.fileMaterials?.length??(row.materialRef?1:0)),0))
               readback.status='partial';
           }catch(error){journal.readbackErrorCode=/^PC_[A-Z_]+$/.test(error.message)?error.message:'PC_GENERIC_READBACK_UNCONFIRMED';}
           if(readback)journal.readback=readback;

@@ -1,7 +1,7 @@
 import { GENERIC_DRAFT, genericDigest, genericHash, genericIrreversibleUrl,genericPlanDigest, genericRequire } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
 
-const MAX_BODY=12*1024*1024;
+const MAX_BODY=82*1024*1024;
 const key=value=>String(value).toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
 const scalar=value=>value===null?'null':typeof value==='boolean'?String(value):String(value);
 const isDraft=value=>/^(?:draft|temporary|temp|save_draft|임시저장)$/i.test(scalar(value));
@@ -17,7 +17,7 @@ function appendState(set,state){
 }
 
 /** 원문·숨김 토큰은 PC 메모리에서만 보존한다. 반환 객체를 서버나 로그에 직렬화하지 않는다. */
-export async function captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials=[]}) {
+export async function captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials=[],uploadMaterials}) {
   const baseline=new Set(),named=new Map(),fields=[];
   for(const [ref,item] of snapshot.targets){
     appendState(baseline,item.meta.state);
@@ -38,7 +38,7 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
       if(value.name){const values=named.get(value.name)??new Set();values.add(value.value);named.set(value.name,values);}}
   }
   const materials=new Map();
-  for(const value of [...knownMaterials,...(material?[material]:[])]) {
+  for(const value of [...knownMaterials,...(material?[material]:[]),...(uploadMaterials??[])]) {
     genericRequire(value.approved===true&&value.ownerId===snapshot.context.ownerId&&value.jobId===snapshot.context.jobId&&
       /^[a-f0-9]{64}$/.test(value.sha256),'PC_GENERIC_REQUEST_SOURCE_INVALID');
     materials.set(value.materialRef,value);
@@ -56,7 +56,7 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
       approved.set(await target.handle.evaluate(element=>element.value),material.sha256);
   }
   return {page,snapshot,target,baseline,named,fields,materials,approved,
-    sourceSha256:material?.sha256??null,origin:snapshot.context.allowedOrigin,
+    sourceSha256:material?.sha256??null,uploadSha256s:uploadMaterials?.map(item=>item.sha256),origin:snapshot.context.allowedOrigin,
     label:target.meta.name,elementRef:target.element.ref,wireName:await target.handle.getAttribute('name')};
 }
 
@@ -170,8 +170,9 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     genericRequire(material,'PC_GENERIC_REQUEST_FILE_NOT_APPROVED');
     genericRequire(!transmittedFiles.has(sha),'PC_GENERIC_REQUEST_DUPLICATE_FILE');transmittedFiles.add(sha);
     if(plan.operation==='upload'){
-      genericRequire(sha===evidence.sourceSha256,'PC_GENERIC_REQUEST_FILE_SOURCE_CHANGED');
+      genericRequire((evidence.uploadSha256s??[evidence.sourceSha256]).includes(sha),'PC_GENERIC_REQUEST_FILE_SOURCE_CHANGED');
       if(evidence.wireName&&!part.raw)genericRequire(part.name===evidence.wireName,'PC_GENERIC_REQUEST_FILE_TARGET_CHANGED');
+      genericRequire(!evidence.reservedUploadFileHashes?.has(sha),'PC_GENERIC_REQUEST_DUPLICATE_FILE');
     }
     matched.add(sha);changedSource=true;
   }
@@ -198,5 +199,10 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   const metadata={method,url:url.href,bodySha256:genericHash(body),sizeBytes:body.length,contentType:contentType.split(';')[0].trim().toLowerCase()};
   const proof={verifier:'generic-request.v1',effect,elementRef:evidence.elementRef,sourceSha256:evidence.sourceSha256,
     materialHashes:[...matched].sort(),originalPreserved:true,finalSubmission:false,draftIntentVerified:draftIntent};
+  if(effect==='file_upload'){
+    // 동일 행동에서 파일별 요청을 나눠 보내도 같은 원본은 한 번만 예약한다.
+    // 뒤의 중앙 허가가 실패하면 행동 전체가 중단되어 자동 재전송하지 않는다.
+    evidence.reservedUploadFileHashes??=new Set();for(const sha of transmittedFiles)evidence.reservedUploadFileHashes.add(sha);
+  }
   return {request:metadata,proof:{...proof,proofSha256:genericPlanDigest({request:metadata,proof})}};
 }

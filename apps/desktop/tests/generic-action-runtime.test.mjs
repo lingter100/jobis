@@ -95,7 +95,7 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     assert.equal(uploaded.status,'file_input_verified');assert.equal(uploaded.uploadCompleteVerified,false);
     const ready=await captureGenericActionPage(page,captured);
     assert.equal((await inspectGenericCompletion({snapshot:ready,approvedMaterials:[{kind:'file',purpose:'PHOTO'}]})).blocked,false);await ready.close();
-    await assert.rejects(act('증명사진','upload',file),/EXISTING_FILE/);
+    assert.equal((await act('증명사진','upload',file)).alreadyMatched,true);
     const saved=await act('Save draft','click');assert.equal(saved.status,'save_requested_unverified');assert.equal(saves,1);
     await assert.rejects(act('Submit application','click'),/COMMIT_OR_AUTH/);assert.equal(finals,0);
     await assert.rejects(act('Unknown write','click'),/REQUEST_BLOCKED/);assert.ok(policy.blocked.includes('REQUEST_NOT_GRANTED'));

@@ -103,7 +103,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const requestKey=genericDigest([method,url.href,genericHash(payload)]);
     let grant = current?.grants.find(g => g.method === method && g.url === url.href && g.remaining > 0 &&
       payload.length <= g.maxBytes && genericHash(payload) === g.bodySha256);
-    if(!irreversible && !read && !grant && current && !current.used.has(requestKey) &&
+    if(!irreversible && !read && !grant && current && current.plan.alreadyMatched!==true && !current.used.has(requestKey) &&
       Date.now()<current.expiresAt && current.evidence && typeof verifyRequest==='function'&&typeof authorizeRequest==='function'){
       try{
         genericRequire(current.leaseId&&!current.authorizing.has(requestKey)&&current.requestCount<8,'PC_GENERIC_REQUEST_DUPLICATE');
@@ -115,7 +115,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         const permit=await authorizeRequest({leaseId:current.leaseId,plan:current.plan,...verified});
         genericRequire(active===current&&!closed&&permit?.leaseId===current.leaseId&&permit.method===method&&permit.url===url.href&&
           permit.bodySha256===genericHash(payload)&&permit.proofSha256===verified.proof.proofSha256&&permit.count===1&&
-          Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=payload.length&&permit.maxBytes<=12*1024*1024&&
+          Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=payload.length&&permit.maxBytes<=82*1024*1024&&
           Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
         grant={...permit,remaining:1};current.grants.push(grant);
       }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
@@ -159,9 +159,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         genericOrigin(url.href, allowLoopbackForTest);
         genericRequire(url.origin===allowedOrigin&&['POST','PUT','PATCH'].includes(item.method) &&
           /^[a-f0-9]{64}$/.test(item.bodySha256) && Number.isSafeInteger(item.maxBytes) && item.maxBytes >= 0 &&
-          item.maxBytes <= 12*1024*1024 && item.count === 1, 'PC_GENERIC_REQUEST_GRANT_INVALID');
+          item.maxBytes <= 82*1024*1024 && item.count === 1, 'PC_GENERIC_REQUEST_GRANT_INVALID');
         return {...item, url: url.href, remaining: 1};
       });
+      genericRequire(plan.alreadyMatched!==true||grants.length===0,'PC_GENERIC_ALREADY_MATCHED_WRITE_FORBIDDEN');
       let consumed = false, ended = false;
       const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
         leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0};
