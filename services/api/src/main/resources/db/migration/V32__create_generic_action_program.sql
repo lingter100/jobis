@@ -23,7 +23,7 @@ CREATE TABLE automation_action_program (
   CONSTRAINT fk_action_program_device FOREIGN KEY(device_id) REFERENCES pc_question_device(device_id) ON DELETE CASCADE,
   CONSTRAINT chk_action_program_steps CHECK(max_steps BETWEEN 1 AND 200),
   CONSTRAINT chk_action_program_state CHECK(state IN ('active','needs_review','revoked'))
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE automation_action_lease (
   id CHAR(36) PRIMARY KEY,
   program_id CHAR(36) NOT NULL,
@@ -46,4 +46,4 @@ CREATE TABLE automation_action_lease (
   CONSTRAINT uq_action_lease_sequence UNIQUE(program_id,sequence_no),
   CONSTRAINT uq_action_lease_operation UNIQUE(program_id,operation_id),
   CONSTRAINT chk_action_lease_state CHECK(state IN ('prepared','issued','verified','needs_review'))
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
