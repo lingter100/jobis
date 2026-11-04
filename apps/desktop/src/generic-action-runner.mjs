@@ -7,6 +7,7 @@ import { executeGenericAction } from './generic-action-executor.mjs';
 import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
+import { createGenericCoverage } from './generic-action-coverage.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
@@ -80,7 +81,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const controller=new AbortController(),abort=()=>controller.abort();
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   const localSignal=controller.signal,key='generic-job-'+job.id;
-  let session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal,sequence=0;
+  let session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal,sequence=0,coverage;
+  let approvedMaterials=[];
   const receipts=[],history=[],knownMaterials=new Map();
   const check=async()=>{localSignal.throwIfAborted();await assertOwner();
     genericRequire(Date.now()<Date.parse(job.expiresAt)&&Date.now()<Date.parse(device.expiresAt),'PC_INPUT_SESSION_EXPIRED');};
@@ -105,6 +107,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       genericRequire(genericDigest(latest)===programHash,'PC_INPUT_PROGRAM_CHANGED');};
     journal={schema:'generic-action-job.v1',ownerId:device.ownerId,deviceId:device.deviceId,jobId:job.id,programId:program.id,
       programHash,phase:'observing',sequence:0,actions:{},receipts:[],siteSessionId:program.siteSessionId??randomUUID()};
+    coverage=createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
     timer=setInterval(()=>{if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>controller.abort());},10000);
     session=await openPage(job,localSignal,async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
@@ -134,6 +137,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       genericRequire(!await inputAuthenticationRequired(session.page,program.origin),'PC_LOGIN_EXPIRED');
       snapshot=await readySnapshot(session.page,context,localSignal);
       sequence++;
+      await coverage.observe(snapshot,sequence);
       const observation=snapshot.observation;
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
         goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
@@ -154,12 +158,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         proposal.siteSessionId===journal.siteSessionId&&proposal.pageRevision===observation.pageRevision&&
         /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
       validateGenericAction(proposal.suggestion,observation);
+      approvedMaterials=proposal.approvedMaterials??[];
       genericRequire(program.allowedActions.includes(proposal.suggestion.action),'PC_INPUT_ACTION_OUT_OF_SCOPE');
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
         journal.unreadReasons=observation.unreadReasons;
         genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
-        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials:proposal.approvedMaterials??[]});
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials});
+        journal.completion.coverage=coverage.summary();
         await persist(journal.completion.blocked?'needs_review':'save_prepared');
         genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
       }
@@ -167,8 +173,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         pageRevision:observation.pageRevision,action:proposal.suggestion});
       const receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
         checkAction:plan=>policy.checkAction(plan),knownMaterials:[...knownMaterials.values()],
-        resolveMaterial:async()=>{const material=await transport.resolve(device,job,bound(),localSignal);
-          if(material)for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);return material;},
+        resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,bound(),localSignal);
+          if(material)for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);
+          else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
+          return material;}catch(error){coverage.resolution(snapshot,proposal.suggestion.element_ref,error);throw error;}},
         resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
         journal:actionJournal,signal:localSignal});
       if(receipt.materialRef){
@@ -184,7 +192,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
           acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
         journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+        await coverage.receipt(snapshot,receipt);
         await persist('action_verified');
+      }
+      if(['done','needs_user_input'].includes(receipt.action)){
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials});
+        journal.completion.coverage=coverage.summary();
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
@@ -212,11 +225,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     throw new AgentError('PC_INPUT_ACTION_LIMIT');
   } catch(error) {
     const reason=genericActionFailureCode(error);
+    if(journal&&coverage){
+      if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials});}catch{}
+      journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
+        missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[]};
+      journal.completion.coverage=coverage.summary();
+    }
     if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
     let reported=false;
-    if(reason==='PC_GENERIC_INCOMPLETE_FORM'&&!localSignal.aborted){
+    if(journal?.completion&&!localSignal.aborted){
       try{await transport.result(device,job,{programId:journal.programId,status:'needs_review',receipts,submissionAuthorized:false,
-        completion:journal.completion},localSignal);reported=true;}catch{}
+        errorCode:reason,completion:journal.completion},localSignal);reported=true;}catch{}
     }
     if(!reported&&!localSignal.aborted)await jobs.event(device,job,'failed',{errorCode:reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason}).catch(()=>{});
     notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'현재 양식의 내용이 모델 처리 범위를 넘어서 멈췄어요. 이미 입력한 내용은 보존했습니다.':
@@ -229,6 +248,6 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     throw error;
   } finally {
     if(timer)clearInterval(timer);signal?.removeEventListener('abort',abort);
-    await snapshot?.close().catch(()=>{});await policy?.close().catch(()=>{});await session?.close().catch(()=>{});
+    await coverage?.close();await snapshot?.close().catch(()=>{});await policy?.close().catch(()=>{});await session?.close().catch(()=>{});
   }
 }

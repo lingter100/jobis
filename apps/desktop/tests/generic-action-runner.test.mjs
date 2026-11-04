@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AgentClient } from '../src/agent-client.mjs';
@@ -81,5 +82,20 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.deepEqual(entries.get('generic-job-'+job.id),before);assert.equal(saved,1);assert.equal(opens,1);assert.equal(requests.length,requestCount);
     const abort=new AbortController();abort.abort();await assert.rejects(client.actionCall(device,job,'suggest',{},abort.signal),{name:'AbortError'});
     assert.equal(requests.length,requestCount);
+    // 모델이 일찍 done을 반환해도 선택 입력칸의 기존값을 원문 확인 완료로 세지 않는다.
+    const stoppedJob={...job,id:randomUUID()},stoppedResults=[];
+    const stopped=await runGenericActionJob({...args,job:stoppedJob,transport:{
+      program:async()=>({...program,jobId:stoppedJob.id}),
+      suggest:async(_device,input,body)=>({contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,
+        pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),
+        inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'done',element_ref:null}}),
+      result:async(_device,_job,body)=>{stoppedResults.push(body);return{accepted:true};},
+      authorize:async()=>{throw Error('EARLY_DONE_MUST_NOT_WRITE');},
+    }});
+    assert.equal(stopped.status,'model_stopped_unverified');assert.equal(saved,1);
+    assert.equal(stoppedResults[0].completion.coverage.observedFields,1);
+    assert.equal(stoppedResults[0].completion.coverage.existingUnverifiedFields,1);
+    assert.equal(stoppedResults[0].completion.coverage.confirmedFields,0);
+    assert.equal(stoppedResults[0].completion.coverage.wholeFormComplete,false);
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
