@@ -55,3 +55,32 @@ test('multipart 파일의 실제 bytes·이름·MIME·입력 위치를 승인 �
   await verifyGenericRequest({request:request(replaced,type,'/upload'),plan:upload,evidence:group});
   await assert.rejects(verifyGenericRequest({request:request(body,type,'/uploads/retry'),plan:upload,evidence:group}),/DUPLICATE_FILE/);
 });
+
+test('JSON 파일도 원본 바이트·자료·명시된 입력 위치를 대조하고 저장 의미는 별도로 확인한다',async()=>{
+  const bytes=Buffer.from('%PDF-1.7\napproved JSON file'),sha=genericHash(bytes);
+  const file={kind:'file',sha256:sha,file:{name:'resume.pdf',mimeType:'application/pdf',sizeBytes:bytes.length}};
+  const fresh=()=>{const ev=evidence();ev.label='Resume';ev.wireName='resume';ev.sourceSha256=sha;ev.materials.set('f1',file);return ev;};
+  const upload={operation:'upload',action:{action:'upload',element_ref:'e1'}};
+  const encoded={name:'resume.pdf',type:'application/pdf',size:bytes.length,data:bytes.toString('base64')};
+  const result=await verifyGenericRequest({request:request({files:{resume:encoded}},'application/json','/upload'),plan:upload,evidence:fresh()});
+  assert.equal(result.proof.effect,'file_upload');assert.deepEqual(result.proof.materialHashes,[sha]);
+  assert.equal(result.request.bodySha256,genericHash(JSON.stringify({files:{resume:encoded}})));
+  for(const body of [encoded,{attachments:[encoded]},{name:encoded.name,data:'data:application/pdf;base64,'+encoded.data}])
+    assert.equal((await verifyGenericRequest({request:request(body,'application/json','/upload'),plan:upload,evidence:fresh()})).proof.effect,'file_upload');
+  for(const changed of [{...encoded,data:Buffer.from('other bytes').toString('base64')},{...encoded,type:'image/png'},
+    {...encoded,size:bytes.length+1},{...encoded,name:'certificate.pdf'}, {...encoded,data:encoded.data+'\n'},
+    {...encoded,data:encoded.data,base64:encoded.data}, {...encoded,submit:true}])
+    await assert.rejects(verifyGenericRequest({request:request({files:{resume:changed}},'application/json','/upload'),plan:upload,evidence:fresh()}),/PC_GENERIC_/);
+  await assert.rejects(verifyGenericRequest({request:request({files:{certificate:encoded}},'application/json','/upload'),plan:upload,evidence:fresh()}),/FILE_TARGET_CHANGED/);
+  await assert.rejects(verifyGenericRequest({request:request({files:[encoded,encoded]},'application/json','/upload'),plan:upload,evidence:fresh()}),/DUPLICATE_FILE/);
+  const differentSource=fresh();differentSource.sourceSha256='a'.repeat(64);
+  await assert.rejects(verifyGenericRequest({request:request(encoded,'application/json','/upload'),plan:upload,evidence:differentSource}),/FILE_SOURCE_CHANGED/);
+  const save=fresh();save.label='Save draft';
+  await assert.rejects(verifyGenericRequest({request:request({files:[encoded]},'application/json','/opaque'),plan,evidence:save}),/DRAFT_EFFECT_UNCONFIRMED/);
+  assert.equal((await verifyGenericRequest({request:request({files:[encoded],draft:true},'application/json','/opaque'),plan,evidence:save})).proof.effect,'draft_save');
+});
+
+test('파일이 아닌 JSON name/data는 파일로 임의 변환하지 않는다',async()=>{
+  const ev=evidence();ev.approved.set('abcd',genericHash('abcd'));
+  assert.equal((await verifyGenericRequest({request:request({name:source,data:'abcd',draft:true}),plan,evidence:ev})).proof.effect,'draft_save');
+});

@@ -61,10 +61,49 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
     label:target.meta.name,elementRef:target.element.ref,wireName:await target.handle.getAttribute('name')};
 }
 
-function flatten(value,path=[],result=[],depth=0){
+const binaryKeys=new Set(['data','base64','filedata','filecontent','dataurl']);
+const fileContainers=new Set(['files','file','attachments','attachment','documents','document','data']);
+
+/** JSON 파일도 복호화한 실제 원본을 검사한다. 알 수 없는 속성은 아래 일반 값 검사에 남긴다. */
+function jsonFile(value,path,approvedNames){
+  const names=Object.entries(value).filter(([name])=>['filename','name'].includes(key(name)));
+  const blobs=Object.entries(value).filter(([name,item])=>binaryKeys.has(key(name))&&typeof item==='string');
+  if(!names.length||!blobs.length)return null;
+  if(!names.some(([name,item])=>key(name)==='filename'||approvedNames.has(item))&&
+    !path.some(part=>fileContainers.has(key(part)))&&!blobs.some(([,item])=>item.startsWith('data:')))return null;
+  genericRequire(names.every(([,item])=>typeof item==='string'&&item===names[0][1])&&blobs.length===1,
+    'PC_GENERIC_JSON_FILE_METADATA_AMBIGUOUS');
+  const [blobKey,encoded]=blobs[0];let payload=encoded,mimeType=null;
+  if(encoded.startsWith('data:')){
+    const match=/^data:([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+);base64,([A-Za-z0-9+/]*={0,2})$/i.exec(encoded);
+    genericRequire(match,'PC_GENERIC_JSON_FILE_ENCODING_INVALID');mimeType=match[1].toLowerCase();payload=match[2];
+  }
+  genericRequire(payload.length>0&&payload.length%4===0&&/^[A-Za-z0-9+/]*={0,2}$/.test(payload),
+    'PC_GENERIC_JSON_FILE_ENCODING_INVALID');
+  const bytes=Buffer.from(payload,'base64');
+  genericRequire(bytes.length>0&&bytes.toString('base64')===payload,'PC_GENERIC_JSON_FILE_ENCODING_INVALID');
+  const types=Object.entries(value).filter(([name])=>['mimetype','contenttype','type'].includes(key(name)));
+  for(const [,type] of types){
+    genericRequire(typeof type==='string'&&(!mimeType||mimeType===type.toLowerCase()),'PC_GENERIC_JSON_FILE_METADATA_CHANGED');
+    mimeType=type.toLowerCase();
+  }
+  for(const [,size] of Object.entries(value).filter(([name])=>['size','sizebytes'].includes(key(name)))){
+    genericRequire((Number.isSafeInteger(size)||typeof size==='string'&&/^(?:0|[1-9]\d*)$/.test(size))&&Number(size)===bytes.length,
+      'PC_GENERIC_JSON_FILE_METADATA_CHANGED');
+  }
+  // 일반 컨테이너/배열 외에 명시된 필드 경로는 실제 input 이름과 대조한다.
+  const binding=path.filter(part=>!/^\d+$/.test(part)&&!fileContainers.has(key(part))).at(-1)??null;
+  return {blobKey,part:{name:binding,filename:names[0][1],mimeType,bytes,json:true}};
+}
+
+function flatten(value,path=[],result=[],depth=0,files=[],approvedNames=new Set()){
   genericRequire(depth<=15&&result.length<5000,'PC_GENERIC_REQUEST_TOO_COMPLEX');
-  if(Array.isArray(value)){for(let i=0;i<value.length;i++)flatten(value[i],[...path,String(i)],result,depth+1);}
-  else if(value!==null&&typeof value==='object'){for(const [name,item] of Object.entries(value))flatten(item,[...path,name],result,depth+1);}
+  if(Array.isArray(value)){for(let i=0;i<value.length;i++)flatten(value[i],[...path,String(i)],result,depth+1,files,approvedNames);}
+  else if(value!==null&&typeof value==='object'){
+    const encoded=jsonFile(value,path,approvedNames);
+    if(encoded){genericRequire(files.length<128,'PC_GENERIC_REQUEST_TOO_COMPLEX');files.push(encoded.part);}
+    for(const [name,item] of Object.entries(value))if(name!==encoded?.blobKey)flatten(item,[...path,name],result,depth+1,files,approvedNames);
+  }
   else{genericRequire(value===null||['string','boolean'].includes(typeof value)||Number.isFinite(value),'PC_GENERIC_REQUEST_VALUE_UNSUPPORTED');result.push({path,value});}
   return result;
 }
@@ -102,7 +141,7 @@ function multipart(body,contentType){
   genericRequire(count>0&&closed,'PC_GENERIC_MULTIPART_INVALID');rejectDuplicateFields(values);return {values,files};
 }
 
-function parsed(body,contentType){
+function parsed(body,contentType,approvedNames){
   const mime=contentType.split(';')[0].trim().toLowerCase();
   if(mime==='multipart/form-data')return multipart(body,contentType);
   if(mime==='application/json'){
@@ -110,7 +149,7 @@ function parsed(body,contentType){
     genericRequire(data!==null&&typeof data==='object','PC_GENERIC_REQUEST_OPAQUE');
     // 중복 JSON 키는 파서별 의미가 달라질 수 있어 정규 재직렬화와 독립 토큰 검사를 적용한다.
     rejectDuplicateJsonKeys(text);
-    return {values:flatten(data),files:[]};
+    const values=[],files=[];flatten(data,[],values,0,files,approvedNames);return {values,files};
   }
   if(mime==='application/x-www-form-urlencoded'){
     const text=new TextDecoder('utf-8',{fatal:true}).decode(body);
@@ -146,7 +185,8 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   const contentType=request.headers()['content-type']??'';
   genericRequire(url.origin===evidence.origin&&['POST','PUT','PATCH'].includes(method)&&body.length>0&&body.length<=MAX_BODY,'PC_GENERIC_REQUEST_SCOPE_MISMATCH');
   genericRequire(!genericIrreversibleUrl(url),'PC_GENERIC_REQUEST_FINAL_EFFECT');
-  const decoded=parsed(body,contentType),matched=new Set();let changedSource=false,draftMarker=false;
+  const approvedNames=new Set([...evidence.materials.values()].filter(item=>item.kind==='file').map(item=>item.file.name));
+  const decoded=parsed(body,contentType,approvedNames),matched=new Set();let changedSource=false,draftMarker=false;
   const queryValues=[...url.searchParams].map(([name,value])=>({path:[name],value}));
   for(const item of [...decoded.values,...queryValues]){
     const leaf=item.path.at(-1),value=scalar(item.value),normal=key(leaf);
@@ -158,7 +198,7 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     if(item.value===null||value===''||value==='false')continue;
     // 파일 전송의 부수 메타데이터도 승인 원본에서 나온 값에 한한다.
     const file=[...evidence.materials.values()].find(material=>material.kind==='file'&&
-      ['filename','name','mimetype','contenttype','size','sizebytes'].includes(normal)&&
+      ['filename','name','mimetype','contenttype','type','size','sizebytes'].includes(normal)&&
       [material.file.name,material.file.mimeType,String(material.file.sizeBytes)].includes(value));
     if(file){matched.add(file.sha256);continue;}
     throw new Error('PC_GENERIC_REQUEST_UNKNOWN_VALUE');
@@ -167,12 +207,14 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   for(const part of decoded.files){
     const sha=genericHash(part.bytes);
     const material=[...evidence.materials.values()].find(item=>item.kind==='file'&&item.sha256===sha&&
-      item.file.sizeBytes===part.bytes.length&&item.file.mimeType===part.mimeType&&(part.raw||item.file.name===part.filename));
+      item.file.sizeBytes===part.bytes.length&&(item.file.mimeType===part.mimeType||part.json&&part.mimeType===null)&&
+      (part.raw||item.file.name===part.filename));
     genericRequire(material,'PC_GENERIC_REQUEST_FILE_NOT_APPROVED');
     genericRequire(!transmittedFiles.has(sha),'PC_GENERIC_REQUEST_DUPLICATE_FILE');transmittedFiles.add(sha);
     if(plan.operation==='upload'){
       genericRequire((evidence.uploadSha256s??[evidence.sourceSha256]).includes(sha),'PC_GENERIC_REQUEST_FILE_SOURCE_CHANGED');
-      if(evidence.wireName&&!part.raw)genericRequire(part.name===evidence.wireName,'PC_GENERIC_REQUEST_FILE_TARGET_CHANGED');
+      if(evidence.wireName&&!part.raw&&!(part.json&&part.name===null))
+        genericRequire(part.name===evidence.wireName,'PC_GENERIC_REQUEST_FILE_TARGET_CHANGED');
       genericRequire(!evidence.reservedUploadFileHashes?.has(sha),'PC_GENERIC_REQUEST_DUPLICATE_FILE');
     }
     matched.add(sha);changedSource=true;
