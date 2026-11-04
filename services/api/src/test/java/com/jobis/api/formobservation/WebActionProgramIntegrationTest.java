@@ -251,7 +251,8 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(claimed.get("executionMode")).isEqualTo("generic-action.v1");
     assertThat(((Map<?,?>)claimed.get("actionProgram")).get("id")).isEqualTo(first.get("id"));
     var prepared=new Prepared(claimed,first);
-    assertThat(body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk()))).isEqualTo(first);
+    assertThat(body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk())))
+        .containsAllEntriesOf(first).hasSize(first.size()+1).containsKey("approvedMaterials");
     jdbc.update("UPDATE automation_input_job SET state='applying' WHERE id=?",job);
     assertThat(body(approveProgram(job,input).andExpect(status().isOk()))).isEqualTo(first);
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_program WHERE job_id=?",Integer.class,job)).isEqualTo(1);
@@ -262,6 +263,28 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var invalid=new HashMap<>(input);invalid.put("previewHash","f".repeat(64));approveProgram(job,invalid).andExpect(status().isConflict());
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE id=?",Integer.class,job)).isZero();
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_program WHERE job_id=?",Integer.class,job)).isZero();
+  }
+  @Test void programProvidesApprovedInventoryBeforeAnyObservationOrInference() throws Exception {
+    var prepared=readyProgram();
+    var response=body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.approvedMaterials.length()").value(2)));
+    var inventory=(List<Map<String,Object>>)response.get("approvedMaterials");
+    assertThat(inventory).allSatisfy(item->assertThat(item).containsKeys("materialRef","kind","sha256")
+        .doesNotContainKeys("text","value","file","path","storageKey","filename"));
+    assertThat(inventory.stream().filter(item->"file".equals(item.get("kind"))).count()).isEqualTo(1);
+    verify(gateway,never()).suggestAction(any(),anyString());verify(gateway,never()).suggestMaterials(any());
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");
+    completion.put("blocked",true);completion.put("approvedFileCount",1);
+    for(String key:List.of("missingRequired","mismatchedApproved","pendingUploads","unresolvedFiles"))completion.put(key,List.of());
+    var result=deviceBody(prepared);result.put("status","needs_review");result.put("receipts",List.of());
+    result.put("submissionAuthorized",false);result.put("errorCode","PC_INPUT_FORM_NOT_READY");result.put("completion",completion);
+    pcAction(prepared,"result",result).andExpect(status().isOk())
+        .andExpect(jsonPath("$.completion.approvedFileCount").value(1)).andExpect(jsonPath("$.persisted").value(false));
+  }
+  @Test void programInventoryRejectsSourceRevisionChangedBeforeObservation() throws Exception {
+    var prepared=readyProgram();jdbc.update("UPDATE cover_letter SET revision=revision+1 WHERE id=?",document);
+    pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isConflict());
+    verify(gateway,never()).suggestAction(any(),anyString());
   }
   @Test void programActionModelReceivesApprovedDescriptionsWithoutOriginalsOrIdentifiers() throws Exception {
     var prepared=readyProgram();

@@ -19,11 +19,12 @@ public class WebActionProgramService {
   private final MaterialService files;
   private final ObjectMapper json;
   private final WebActionRecheckService rechecks;
+  private final WebActionCatalogReader catalogs;
   private static final List<String> ACTIONS=List.of("click","fill","select","check","upload","done","needs_user_input");
   private static final Pattern RISK=Pattern.compile("최종\\s*(?:제출|지원)|제출|지원\\s*완료|결제|삭제|동의|서약|비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:submit|purchase|checkout|delete|consent|password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   public WebActionProgramService(FormWorkspaceService work,InputJobService jobs,MaterialPreviewService previews,
-      WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks) {
-    this.work=work;this.jobs=jobs;this.previews=previews;this.suggestions=suggestions;this.resolver=resolver;this.files=files;this.json=json;this.rechecks=rechecks;
+      WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks,WebActionCatalogReader catalogs) {
+    this.work=work;this.jobs=jobs;this.previews=previews;this.suggestions=suggestions;this.resolver=resolver;this.files=files;this.json=json;this.rechecks=rechecks;this.catalogs=catalogs;
   }
   private static void require(boolean ok,int status,String code){if(!ok)throw new FormWorkspaceService.Failure(status,code);}
   private Instant now(){return work.clock.instant();}
@@ -106,9 +107,11 @@ public class WebActionProgramService {
   }
   public Map<String,Object> get(String device,String credential,String job,WebActionProgramInput.Device input) {
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+    // 관찰·추론 전에 실패해도 실제 승인 파일 수를 보존한다. 원문·파일 내용은 반환하지 않는다.
+    var catalog=catalogs.read(context.owner(),device,job);
     return work.tx.execute(tx->{lock(context.owner());var row=program(context.owner(),job,input.programId()==null?null:input.programId().toString());current(row,context);
       // 현재 연결에서 진행 중인 행동은 허용하되 새 연결은 미확정 행동을 재실행할 수 없다.
-      return view(row);});
+      var result=view(row);result.put("approvedMaterials",catalog.inventory());return result;});
   }
   private WebActionSuggestionService.BoundObservation bound(String device,String job,long sequence,UUID session,String observationHash,String revision,WebActionInput.Proposal action) {
     var bound=suggestions.bound(device,job,sequence,session,observationHash);
