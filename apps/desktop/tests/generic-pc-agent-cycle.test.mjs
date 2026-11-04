@@ -30,6 +30,7 @@ test('내장 앱과 같은 PcAgent 자동 수신에서 공통 작업을 승인 �
       return Response.json({state:'active',ownerId:'100',expiresAt:device.expiresAt});
     });
     agent.inputJobs=new InputJobClient(agent.client);agent.rechecks={claim:async()=>({recheck:null})};agent.drafts={poll:async()=>({drafts:[],candidates:[]})};
+    agent.genericRechecks={claim:async()=>({recheck:null})};
     let timeout;
     try{await agent.start();await Promise.race([done,new Promise((_resolve,reject)=>{timeout=setTimeout(()=>reject(Error('CYCLE_TIMEOUT')),3000);})]);
       assert.equal(programCalls,owner==='100'&&!prior?1:0);assert.equal(inputClaims,owner==='100'?1:0);assert.equal(otherClaims,0);

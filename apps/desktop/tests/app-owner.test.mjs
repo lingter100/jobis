@@ -18,6 +18,7 @@ function setup(owner){
   agent.client={status:async()=>({state:"active",ownerId:"100",expiresAt}),claim:async()=>{claims++;return {job:null};}};
   // 새로 추가된 재조회/저장 큐도 빈 중앙 응답으로 격리한다. 실제 서비스에 접속하지 않는다.
   agent.rechecks={claim:async()=>({recheck:null})};
+  agent.genericRechecks={claim:async()=>({recheck:null})};
   agent.drafts={poll:async()=>({drafts:[],candidates:[]})};
   agent.inputJobs={claim:async()=>{inputClaims++;return {job:null};}};
   return {agent,claims:()=>claims,inputClaims:()=>inputClaims};

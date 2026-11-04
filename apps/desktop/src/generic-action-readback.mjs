@@ -72,7 +72,7 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
   const check=async()=>{signal?.throwIfAborted();await context.assertCurrent(context);};
   try{
     await check();session=await openReadback({sourcePage,applicationUrl:expectations[0].pageUrl,signal});
-    genericRequire(session.page.context()!==sourcePage.context()&&session.audit?.().readOnly===true&&
+    genericRequire((sourcePage?session.page.context()!==sourcePage.context():session.freshContext===true)&&session.audit?.().readOnly===true&&
       session.audit().allowedWriteRequests===0,'PC_GENERIC_FRESH_READBACK_REQUIRED');
     const page=session.page;
     await page.context().route('**/*',async route=>{

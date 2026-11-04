@@ -52,7 +52,7 @@ export async function openInputLogin(
 export async function openInputReadback(url:string, executablePath:string, signal:AbortSignal,
   storageState?:Exclude<BrowserContextOptions["storageState"],string>) {
   const session=await openSurface(url,executablePath,signal,storageState,false,true);
-  return {page:session.page,close:session.close,audit:session.audit};
+  return {page:session.page,close:session.close,audit:session.audit,freshContext:true};
 }
 
 async function openSurface(
