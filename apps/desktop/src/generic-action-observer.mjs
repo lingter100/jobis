@@ -70,7 +70,8 @@ export async function captureGenericActionPage(page, context) {
         finally { await frameElement.dispose(); }
       }
       if (frameOrigin(frame) !== allowedOrigin) { unread.push('CROSS_ORIGIN_FRAME'); continue; }
-      const handles = await frame.locator(SELECTOR).elementHandles();
+      // 숨겨진 다른 단계는 현재 관찰 예산을 쓰지 않는다. label로 노출된 파일 입력은 따로 확인한다.
+      const handles = await frame.locator(`:is(${SELECTOR}):visible,input[type="file"]`).elementHandles();
       for(const handle of handles)acquired.add(handle);
       genericRequire(handles.length <= 512, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
       for (const handle of handles) {

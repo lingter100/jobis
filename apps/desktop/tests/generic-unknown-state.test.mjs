@@ -7,7 +7,7 @@ import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
 import { modelElements,normalizeModelObservation } from '../src/generic-action-observation.mjs';
 import { inspectGenericCompletion } from '../src/generic-action-completion.mjs';
 
-test('ARIA 선택 상태가 미확인이어도 관찰을 유지하고 빈 값으로 추정하지 않는다',async()=>{
+test('미확인 선택값과 숨겨진 다단계 양식에서도 현재 입력칸과 파일 label을 보존한다',async()=>{
   let writes=0,browser;
   const server=createServer((request,response)=>{
     if(request.method!=='GET')writes++;
@@ -16,7 +16,9 @@ test('ARIA 선택 상태가 미확인이어도 관찰을 유지하고 빈 값으
       <div role="radio" aria-label="Unknown" aria-required="true">Unknown</div>
       <div role="checkbox" aria-label="Unchecked" aria-checked="false">Unchecked</div>
       <div role="checkbox" aria-label="Checked" aria-checked="true">Checked</div>
-      <label>Name<input value="Preserved original"></label>`);
+      <label>Name<input value="Preserved original"></label>
+      <section hidden>${'<input value="not on the current step">'.repeat(600)}</section>
+      <label for="proof">Proof</label><input id="proof" type="file" style="display:none">`);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
@@ -26,6 +28,8 @@ test('ARIA 선택 상태가 미확인이어도 관찰을 유지하고 빈 값으
     const snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'owner',jobId:'job',siteSessionId:'session',allowLoopbackForTest:true,assertCurrent:async()=>{}});
     try{
       const observations=modelElements(snapshot.observation);
+      assert.equal(observations.length,6);
+      assert.equal(observations.filter(row=>row.type==='file').length,1);
       const model=normalizeModelObservation({goal:'Use approved materials',elements:observations});
       const byName=Object.fromEntries(model.elements.map(row=>[row.name,row]));
       for(const name of ['Mixed','Unknown']){
@@ -35,7 +39,7 @@ test('ARIA 선택 상태가 미확인이어도 관찰을 유지하고 빈 값으
       const completion=await inspectGenericCompletion({snapshot});
       assert.equal(completion.blocked,true);
       assert.deepEqual(completion.missingRequired.map(row=>row.label),['Mixed','Unknown']);
-      assert.equal(await page.locator('input').inputValue(),'Preserved original');assert.equal(writes,0);
+      assert.equal(await page.getByLabel('Name',{exact:true}).inputValue(),'Preserved original');assert.equal(writes,0);
     }finally{await snapshot.close();}
   }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 });
