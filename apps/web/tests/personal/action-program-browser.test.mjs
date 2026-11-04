@@ -130,3 +130,26 @@ test('이전 PC 앱은 새 자동 입력 승인을 받지 못하고 기존 양�
     assert.equal(requests.filter((r) => r.method !== 'GET').length, 0);
   } finally { await browser.close(); }
 });
+
+test('범용 중단 결과에 행동 목록이 없어도 표시하고 확인된 입력 동작만 센다', async () => {
+  const { browser, page, requests, state } = await setup();
+  const errors = [];page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: '이 자료로 PC 자동 입력 승인', exact: true }).click();
+    await page.getByRole('button', { name: '자동 입력 승인 철회' }).waitFor();
+    state.jobs[0].state = 'needs_review';
+    state.jobs[0].result = { status: 'needs_review', persisted: false, submissionAuthorized: false };
+    state.programs[state.jobs[0].id].state = 'needs_review';
+    await page.getByText('행동별 확인 기록이 아직 없습니다. 임시저장 여부는 미확인입니다.', { exact: true }).waitFor();
+    state.jobs[0].result.receipts = [
+      { fieldRef: 'e0', action: 'fill', materialRef: 'profile:synthetic', verified: true },
+      { fieldRef: 'e1', action: 'upload', materialRef: 'file:synthetic', verified: false },
+      { fieldRef: 'e2', action: 'click', materialRef: null, verified: true },
+    ];
+    await page.getByText('확인한 입력·첨부 동작 1건 · 임시저장 미확인', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    assert.equal(requests.filter((request) => request.method === 'POST').length, 1);
+    assert.equal(await page.getByRole('button', { name: /승인한 .*칸 입력/ }).count(), 0);
+  } finally { await browser.close(); }
+});

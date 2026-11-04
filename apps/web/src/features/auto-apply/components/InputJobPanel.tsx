@@ -38,7 +38,7 @@ type Job = {
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts: { fieldRef: string }[]; readback?: Readback | null } | null;
+  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: Readback | null } | null;
   rounds?: {
     sequence: number;
     state: string;
@@ -382,7 +382,11 @@ export function InputJobPanel({
               )}
               {job.result && (
                 <p className="mt-1">
-                  확인한 입력칸 {job.result.receipts.length}개 · 임시저장 미확인
+                  {generic
+                    ? Array.isArray(job.result.receipts)
+                      ? `확인한 입력·첨부 동작 ${job.result.receipts.filter((receipt) => receipt.verified === true && receipt.materialRef && ["fill", "select", "check", "upload"].includes(receipt.action ?? "")).length}건 · 임시저장 미확인`
+                      : "행동별 확인 기록이 아직 없습니다. 임시저장 여부는 미확인입니다."
+                    : `확인한 입력칸 ${job.result.receipts?.length ?? 0}개 · 임시저장 미확인`}
                 </p>
               )}
               {generic && job.result?.readback?.schemaVersion === "generic-readback.v1" && job.result.readback.freshContext === true && job.result.readback.writeRequests === 0 && (
