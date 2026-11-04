@@ -26,7 +26,9 @@ public class WebActionProgramAgentController {
     if(request.getHeader("Origin")!=null||auth==null||!auth.startsWith("Bearer "))throw new FormWorkspaceService.Failure(401,"PC_DEVICE_AUTH_REQUIRED");return auth.substring(7);
   }
   private <T> T body(HttpServletRequest request,Class<T> type) throws IOException {
-    byte[] raw=request.getInputStream().readNBytes(200001);if(raw.length>200000)throw new FormWorkspaceService.Failure(413,"WEB_ACTION_REQUEST_TOO_LARGE");
+    // 누적 결과는 제한된 256개 상세와 기존 누락·재조회 목록을 함께 보존한다.
+    int limit=type==WebActionProgramInput.Result.class?2*1024*1024:200000;
+    byte[] raw=request.getInputStream().readNBytes(limit+1);if(raw.length>limit)throw new FormWorkspaceService.Failure(413,"WEB_ACTION_REQUEST_TOO_LARGE");
     try {T input=JSON.readValue(raw,type);if(input==null||!validator.validate(input).isEmpty())throw new IllegalArgumentException();return input;}
     catch(Exception e){throw new FormWorkspaceService.Failure(422,"WEB_ACTION_REQUEST_INVALID");}
   }

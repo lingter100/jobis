@@ -383,6 +383,24 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.unprocessedFields").value(1)).andExpect(jsonPath("$.completion.coverage.wholeFormComplete").value(false));
     assertThat(jdbc.queryForObject("SELECT error_code FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo("PC_GENERIC_UNPROCESSED_FIELDS");
   }
+  @Test void resultKeepsAllBoundedKoreanFieldDetailsWithoutRelaxingOtherActionBodies() throws Exception {
+    var prepared=readyProgram();var items=new ArrayList<Map<String,Object>>();var missing=new ArrayList<Map<String,Object>>();
+    for(int i=0;i<256;i++) {
+      var item=new LinkedHashMap<String,Object>();item.put("fieldKey",String.format("%064x",i));item.put("pageKey","b".repeat(64));item.put("elementRef","e"+i);
+      item.put("label","학".repeat(160));item.put("kind","field");item.put("required",true);item.put("status","unprocessed");items.add(item);
+      missing.add(Map.of("elementRef","e"+i,"label","학".repeat(160),"kind","field"));
+    }
+    var coverage=new LinkedHashMap<String,Object>();coverage.put("schemaVersion","generic-coverage.v1");coverage.put("pagesObserved",1);coverage.put("observedFields",256);
+    coverage.put("confirmedFields",0);coverage.put("unprocessedFields",256);coverage.put("ambiguousFields",0);coverage.put("unavailableFields",0);coverage.put("existingUnverifiedFields",0);
+    coverage.put("overflow",false);coverage.put("wholeFormComplete",false);coverage.put("items",items);
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");completion.put("blocked",true);completion.put("approvedFileCount",1);completion.put("missingRequired",missing);
+    for(String key:List.of("mismatchedApproved","pendingUploads","unresolvedFiles"))completion.put(key,List.of());completion.put("coverage",coverage);
+    var result=deviceBody(prepared);result.put("status","needs_review");result.put("receipts",List.of());result.put("submissionAuthorized",false);result.put("completion",completion);
+    assertThat(json.writeValueAsBytes(result).length).isGreaterThan(200000).isLessThan(2*1024*1024);
+    pcAction(prepared,"authorize",result).andExpect(status().isContentTooLarge());
+    pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.items.length()").value(256));
+    result.put("padding","a".repeat(2*1024*1024));pcAction(prepared,"result",result).andExpect(status().isContentTooLarge());
+  }
   @Test void programStoresIncompleteCoverageWithoutClaimingSavedAndRejectsWrongInventoryCount() throws Exception {
     var prepared=readyProgram();var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");
     completion.put("blocked",false);completion.put("approvedFileCount",1);completion.put("missingRequired",List.of(Map.of("elementRef","e7","label","학력","kind","field")));
