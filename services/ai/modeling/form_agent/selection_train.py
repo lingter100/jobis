@@ -58,7 +58,7 @@ def encode(processor, row, max_tokens=4096):
     return full
 
 
-def main():
+def main(validate_rows=validate_training_rows, encoder=encode, loader=load_rows):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
@@ -75,14 +75,14 @@ def main():
         raise ValueError("GPU0_REQUIRED")
     if not 1 <= args.epochs <= 3 or not 1 <= args.accumulation <= 16:
         raise ValueError("EXPERIMENT_BUDGET_EXCEEDED")
-    train, dev = load_rows(args.data, "train"), load_rows(args.data, "dev")
-    validate_training_rows(train, dev)
+    train, dev = loader(args.data, "train"), loader(args.data, "dev")
+    validate_rows(train, dev)
     args.out.mkdir(parents=True, exist_ok=False)
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
     processor = AutoProcessor.from_pretrained(args.model, trust_remote_code=False)
-    batches = {"train": [encode(processor, row) for row in train], "dev": [encode(processor, row) for row in dev]}
+    batches = {"train": [encoder(processor, row) for row in train], "dev": [encoder(processor, row) for row in dev]}
     encoding = {split: {"examples": len(values), "max_input_tokens": max(b["input_ids"].shape[1] for b in values),
                         "input_tokens": sum(b["input_ids"].shape[1] for b in values),
                         "target_tokens": sum(int((b["labels"] != -100).sum()) for b in values)}
