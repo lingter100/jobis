@@ -162,12 +162,17 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     if(file){matched.add(file.sha256);continue;}
     throw new Error('PC_GENERIC_REQUEST_UNKNOWN_VALUE');
   }
+  const transmittedFiles=new Set();
   for(const part of decoded.files){
     const sha=genericHash(part.bytes);
     const material=[...evidence.materials.values()].find(item=>item.kind==='file'&&item.sha256===sha&&
       item.file.sizeBytes===part.bytes.length&&item.file.mimeType===part.mimeType&&(part.raw||item.file.name===part.filename));
     genericRequire(material,'PC_GENERIC_REQUEST_FILE_NOT_APPROVED');
-    if(plan.operation==='upload'&&evidence.wireName&&!part.raw)genericRequire(part.name===evidence.wireName,'PC_GENERIC_REQUEST_FILE_TARGET_CHANGED');
+    genericRequire(!transmittedFiles.has(sha),'PC_GENERIC_REQUEST_DUPLICATE_FILE');transmittedFiles.add(sha);
+    if(plan.operation==='upload'){
+      genericRequire(sha===evidence.sourceSha256,'PC_GENERIC_REQUEST_FILE_SOURCE_CHANGED');
+      if(evidence.wireName&&!part.raw)genericRequire(part.name===evidence.wireName,'PC_GENERIC_REQUEST_FILE_TARGET_CHANGED');
+    }
     matched.add(sha);changedSource=true;
   }
   // 표준 폼의 기존 비어 있지 않은 값이 다른 값으로 바뀌어 전송되는 것도 막는다.

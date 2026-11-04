@@ -43,4 +43,11 @@ test('multipart 파일의 실제 bytes·이름·MIME·입력 위치를 승인 �
   await assert.rejects(verifyGenericRequest({request:request(tampered,type,'/upload'),plan:upload,evidence:ev}),/FILE_NOT_APPROVED/);
   await assert.rejects(verifyGenericRequest({request:request(Buffer.from(body.toString().replace('name="resume"','name="certificate"')),type,'/upload'),plan:upload,evidence:ev}),/FILE_TARGET_CHANGED/);
   await assert.rejects(verifyGenericRequest({request:request(body.subarray(0,body.length-6),type,'/upload'),plan:upload,evidence:ev}),/MULTIPART_INVALID/);
+  const other=Buffer.from('%PDF-1.7\nother approved bytes'),otherSha=genericHash(other);
+  ev.materials.set('f2',{kind:'file',sha256:otherSha,file:{name:'resume.pdf',mimeType:'application/pdf',sizeBytes:other.length}});
+  const replaced=Buffer.concat([body.subarray(0,body.indexOf(bytes)),other,body.subarray(body.indexOf(bytes)+bytes.length)]);
+  await assert.rejects(verifyGenericRequest({request:request(replaced,type,'/upload'),plan:upload,evidence:ev}),/FILE_SOURCE_CHANGED/);
+  const closing=Buffer.from('\r\n--test-boundary--\r\n'),prefix=body.subarray(0,body.length-closing.length);
+  const duplicate=Buffer.concat([prefix,Buffer.from('\r\n'),body]);
+  await assert.rejects(verifyGenericRequest({request:request(duplicate,type,'/upload'),plan:upload,evidence:ev}),/DUPLICATE_FILE/);
 });
