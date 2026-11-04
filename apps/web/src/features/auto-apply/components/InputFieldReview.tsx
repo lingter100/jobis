@@ -14,6 +14,7 @@ import {
   type MaterialSelection,
   type SelectedMaterial,
   type MaterialSuggestions,
+  type InputTargetSummary,
 } from "../input-review";
 
 type ApprovalRequest = {
@@ -33,10 +34,12 @@ export function InputFieldReview({
   selection,
   materials,
   previewHash,
+  targetSummary,
 }: {
   selection: MaterialSelection;
   materials: SelectedMaterial[];
   previewHash: string;
+  targetSummary?: InputTargetSummary;
 }) {
   const [rows, setRows] = useState<InputObservation[]>([]);
   const [grants, setGrants] = useState<InputApproval[]>([]);
@@ -277,6 +280,9 @@ export function InputFieldReview({
       <h2 className="mb-2 text-lg font-semibold">4. 실제 문항과 자료 연결</h2>
       <InputJobPanel
         selection={selection}
+        materials={materials}
+        previewHash={previewHash}
+        targetSummary={targetSummary}
         grants={active}
         onObserved={(id) => {
           pendingObservation.current = id;

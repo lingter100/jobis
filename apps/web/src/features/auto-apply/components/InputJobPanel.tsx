@@ -2,10 +2,28 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PersonalApiError, personalRequest } from "@/features/personal-api";
-import type { InputApproval, MaterialSelection } from "../input-review";
+import {
+  actionProgramStatus,
+  checkedActionProgram,
+  type ActionProgram,
+  type ActionProgramRequest,
+  type InputApproval,
+  type InputTargetSummary,
+  type MaterialSelection,
+  type SelectedMaterial,
+} from "../input-review";
+import { categoryLabel } from "@/features/career-profile/types";
 import {useIsDesktop} from '@/lib/desktop';
 
-type Device = { deviceId: string; label: string; online: boolean };
+type Device = { deviceId: string; label: string; online: boolean; capabilities?: string[] };
+type Readback = {
+  schemaVersion: "generic-readback.v1";
+  status: "verified" | "partial" | "needs_review";
+  freshContext: true;
+  writeRequests: 0;
+  fields: { status: "exact_match" | "missing" | "ambiguous" | "mismatch" }[];
+  files: { status: "bytes_match" | "display_match" | "missing" | "ambiguous" | "mismatch"; verificationLevel: "bytes" | "display" | "none" }[];
+};
 type Job = {
   id: string;
   ownerId: string;
@@ -13,12 +31,14 @@ type Job = {
   postingId: string;
   positionId: string;
   state: string;
+  executionMode?: string;
+  actionProgram?: { id: string };
   applicationUrl?: string;
   observationId: string | null;
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts: { fieldRef: string }[] } | null;
+  result: { receipts: { fieldRef: string }[]; readback?: Readback | null } | null;
   rounds?: {
     sequence: number;
     state: string;
@@ -52,16 +72,26 @@ function failure(error: unknown) {
       return "이 PC가 다른 작업을 처리하고 있습니다. 먼저 해당 작업을 마치거나 취소해 주세요.";
     if (error.code === "INPUT_APPROVAL_INACTIVE")
       return "자료 승인이 철회되거나 만료됐습니다. 다시 확인해 주세요.";
+    if (error.code === "MATERIAL_PREVIEW_CHANGED")
+      return "선택한 자료가 바뀌었습니다. 최신 자료를 다시 확인한 뒤 승인해 주세요.";
+    if (error.code === "WEB_ACTION_DEVICE_UPGRADE_REQUIRED")
+      return "선택한 PC에서 최신 Jobis 앱을 실행해 주세요. 자동 입력 지원이 확인되면 승인할 수 있습니다.";
   }
   return error instanceof Error ? error.message : "작업 상태를 확인하지 못했습니다.";
 }
 
 export function InputJobPanel({
   selection,
+  materials = [],
+  previewHash,
+  targetSummary,
   grants,
   onObserved,
 }: {
   selection: MaterialSelection;
+  materials?: SelectedMaterial[];
+  previewHash?: string;
+  targetSummary?: InputTargetSummary;
   grants: InputApproval[];
   onObserved: (observationId: string) => void;
 }) {
@@ -73,6 +103,15 @@ export function InputJobPanel({
     [error, setError] = useState("");
   const [preparedJobs,setPreparedJobs]=useState<string[]>([]);
   const [request, setRequest] = useState<{ id: string; deviceId: string } | null>(null);
+  const [programRequest, setProgramRequest] = useState<ActionProgramRequest | null>(null);
+  const pendingProgram = useRef<ActionProgramRequest | null>(null);
+  const [programs, setPrograms] = useState<Record<string, ActionProgram>>({});
+  const [confirmed, setConfirmed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const creatingProgram = useRef(false);
+  const genericReady = devices.some((device) => device.deviceId === deviceId && device.online && device.capabilities?.includes("generic-action.v1"));
   const lifetime = useRef<AbortController | null>(null),
     observed = useRef(new Set<string>());
   const callback = useRef(onObserved);
@@ -84,6 +123,7 @@ export function InputJobPanel({
     lifetime.current = controller;
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
+      setNow(Date.now());
       try {
         const [list, pc, drafts] = await Promise.all([
           personalRequest<Job[]>("/automation-input/jobs", controller.signal),
@@ -100,8 +140,33 @@ export function InputJobPanel({
         setJobs(current);
         setDevices(pc);
         setPreparedJobs(drafts.map(d=>d.preparation.inputJobId));
+        const programStates = await Promise.all(
+          current.filter((row) => row.executionMode === "generic-action.v1").map(async (row) => {
+            const program = await personalRequest<ActionProgram>(
+              `/automation-input/jobs/${row.id}/action-program`, controller.signal,
+            );
+            if (
+              program.ownerId !== selection.expectedOwnerId || program.deviceId !== row.deviceId ||
+              program.jobId !== row.id || program.submissionAuthorized !== false
+            ) throw new Error("자동 입력 승인 범위가 달라 상태를 표시하지 못했습니다.");
+            return program;
+          }),
+        );
+        if (controller.signal.aborted) return;
+        setPrograms(Object.fromEntries(programStates.map((program) => [program.jobId, program])));
+        const pending = pendingProgram.current;
+        const recovered = pending && programStates.find((program) => program.jobId === pending.jobId);
+        if (recovered && pending) {
+          checkedActionProgram(recovered, pending);
+          pendingProgram.current = null;
+          setProgramRequest(null);
+          setConfirmed(false);
+          setError("");
+          setNotice("기존 승인 요청을 확인했습니다. 새 입력 요청은 만들지 않았습니다.");
+        }
         for (const row of current)
           if (
+            row.executionMode !== "generic-action.v1" &&
             row.state === "awaiting_approval" &&
             row.observationId &&
             !observed.current.has(row.observationId)
@@ -121,10 +186,10 @@ export function InputJobPanel({
       clearTimeout(timer);
       lifetime.current = null;
     };
-  }, [selection.expectedOwnerId, selection.postingId, selection.positionId]);
+  }, [selection.expectedOwnerId, selection.postingId, selection.positionId, refresh]);
   const update = (row: Job) => setJobs((old) => [row, ...old.filter((item) => item.id !== row.id)]);
   async function create() {
-    if (busy || !lifetime.current || (!deviceId && !request)) return;
+    if (busy || programRequest || !lifetime.current || (!deviceId && !request)) return;
     const input = request ?? { id: crypto.randomUUID(), deviceId };
     setRequest(input);
     setBusy(true);
@@ -151,12 +216,66 @@ export function InputJobPanel({
       if (!signal.aborted) setBusy(false);
     }
   }
+  async function approveProgram() {
+    if (busy || creatingProgram.current || request || !lifetime.current || !previewHash || !targetSummary) return;
+    if (!pendingProgram.current && (!confirmed || !genericReady || !materials.length || jobs.some((job) => activeStates.includes(job.state)))) return;
+    const input = pendingProgram.current ?? {
+      jobId: crypto.randomUUID(),
+      body: {
+        id: crypto.randomUUID(), deviceId, expectedOwnerId: selection.expectedOwnerId,
+        selection, previewHash, maxSteps: 200,
+      },
+    };
+    pendingProgram.current = input;
+    setProgramRequest(input);
+    creatingProgram.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const signal = lifetime.current.signal;
+    try {
+      const result = checkedActionProgram(
+        await personalRequest<ActionProgram>(
+          `/automation-input/jobs/${input.jobId}/action-program`, signal, "POST", input.body,
+        ), input,
+      );
+      if (signal.aborted) return;
+      setPrograms((old) => ({ ...old, [result.jobId]: result }));
+      pendingProgram.current = null;
+      setProgramRequest(null);
+      setConfirmed(false);
+      setNotice("자동 입력 범위를 승인했습니다. PC 작업 상태를 확인하고 있습니다. 입력·저장 완료를 뜻하지 않습니다.");
+      setRefresh((value) => value + 1);
+    } catch (reason) {
+      if (!signal.aborted) {
+        // 통신 실패는 처리 여부가 불명확하므로 같은 ID와 본문으로만 확인한다.
+        if (reason instanceof PersonalApiError && [400, 401, 403, 422].includes(reason.status)) {
+          pendingProgram.current = null;
+          setProgramRequest(null);
+          setConfirmed(false);
+        }
+        setError(failure(reason));
+      }
+    } finally {
+      creatingProgram.current = false;
+      if (!signal.aborted) setBusy(false);
+    }
+  }
   async function change(job: Job, grant?: InputApproval) {
     if (busy || !lifetime.current) return;
     setBusy(true);
     setError("");
     const signal = lifetime.current.signal;
     try {
+      if (job.executionMode === "generic-action.v1") {
+        if (grant) return;
+        await personalRequest<void>(`/automation-input/jobs/${job.id}/action-program?expectedOwnerId=${encodeURIComponent(selection.expectedOwnerId)}`, signal, "DELETE");
+        if (!signal.aborted) {
+          setNotice("추가 자동 입력 승인을 철회했습니다. 이미 입력된 값은 남을 수 있으므로 반복하지 않고 확인해 주세요.");
+          setRefresh((value) => value + 1);
+        }
+        return;
+      }
       const row = grant
         ? await personalRequest<Job>(`/automation-input/jobs/${job.id}/start`, signal, "POST", {
             expectedOwnerId: selection.expectedOwnerId,
@@ -176,19 +295,19 @@ export function InputJobPanel({
   }
   return (
     <section aria-label="PC 지원 양식 작업" className="my-4 rounded border border-[#ddd] p-4">
-      <h3 className="font-semibold">PC에서 현재 지원 양식 확인</h3>
+      <h3 className="font-semibold">PC에서 지원 양식 확인·입력</h3>
       <p className="mt-1 text-sm text-[#666]">
-        현재 페이지의 답변·파일 입력칸을 가져옵니다. 로그인이 필요하면 PC 앱이 여는 창에서 직접
-        로그인해 주세요. 확인한 ‘다음’ 버튼의 이동까지 승인하면 다음 화면의 문항도 이어서
-        확인합니다.
+        선택한 자료로 자동 입력하거나, 입력칸을 먼저 확인해 개별 연결할 수 있습니다.
+        로그인이 필요하면 PC 앱이 여는 창에서 직접 로그인해 주세요.
+        각 단계에서 확인한 항목과 아직 확인하지 못한 항목은 구분해 표시합니다.
       </p>
       <label className="mt-3 block text-sm">
         작업할 PC
         <select
           aria-label="작업할 PC"
           value={deviceId}
-          disabled={busy || !!request}
-          onChange={(e) => setDeviceId(e.target.value)}
+          disabled={busy || !!request || !!programRequest}
+          onChange={(e) => { setDeviceId(e.target.value); setConfirmed(false); }}
           className="mt-1 block w-full rounded border p-2"
         >
           <option value="">연결한 PC를 선택하세요</option>
@@ -200,10 +319,33 @@ export function InputJobPanel({
         </select>
       </label>
       {!devices.length && <p className="mt-2 text-sm">Jobis PC 앱에서 계정을 연결해 주세요.</p>}
+      {previewHash && targetSummary && materials.length > 0 && (
+        <section aria-label="선택 자료 자동 입력 승인" className="mt-4 rounded border border-[#ddd] p-3">
+          <h4 className="font-semibold">이 자료로 자동 입력</h4>
+          <p className="mt-2 text-sm">{targetSummary.company} · {targetSummary.posting} · {targetSummary.position}</p>
+          <p className="mt-1 text-sm">작업할 PC: {devices.find((pc) => pc.deviceId === deviceId)?.label ?? "선택 필요"}</p>
+          {deviceId && !genericReady && <p className="mt-1 text-sm">이 PC의 자동 입력 지원을 아직 확인하지 못했습니다. 최신 Jobis PC 앱을 실행하고 연결을 확인해 주세요. 양식만 확인하는 기존 기능은 계속 사용할 수 있습니다.</p>}
+          <p className="mt-1 text-sm">이력 {materials.filter((material) => material.kind === "profile").length}개 · 답변 {materials.filter((material) => material.kind === "answer").length}개 · 파일 {materials.filter((material) => material.kind === "file").length}개</p>
+          <ul className="mt-1 text-sm">
+            {materials.filter((material) => material.kind === "file").map((material) => <li key={material.materialRef}>{categoryLabel(material.purpose)} · {material.file.name}</li>)}
+          </ul>
+          <p className="mt-2 text-sm">선택한 회사·직무의 자료만 원문 그대로 사용합니다. 매칭이 불확실하거나 자료가 없고, 분량이 넘거나 기존 값과 충돌하면 멈춥니다. 로그인·새 동의는 직접 확인해야 합니다.</p>
+          <p className="mt-1 text-sm">페이지 이동과 입력을 진행하되 최종 제출은 하지 않습니다. 임시저장은 별도 확인 기록이 있어야 완료로 표시합니다.</p>
+          <label className="mt-3 flex gap-2 text-sm">
+            <input type="checkbox" checked={confirmed} disabled={busy || !!programRequest || !!request} onChange={(event) => setConfirmed(event.target.checked)} />
+            위 회사·직무·PC에서 선택 자료를 변경 없이 자동 입력하는 데 동의합니다. 최종 제출은 제외합니다.
+          </label>
+          <button type="button" disabled={busy || !!request || (!programRequest && (!confirmed || !genericReady || jobs.some((job) => activeStates.includes(job.state))))} onClick={() => void approveProgram()} className="mt-3 rounded bg-primary px-3 py-2 text-sm text-white disabled:opacity-40">
+            {programRequest ? "같은 자동 입력 요청 다시 확인" : "이 자료로 PC 자동 입력 승인"}
+          </button>
+          {programRequest && <p className="mt-2 text-sm">응답을 아직 확인하지 못했습니다. PC나 자료를 바꾸지 않고 같은 요청만 확인하며,
+            새 요청을 중복 생성하지 않습니다.</p>}
+        </section>
+      )}
       <button
         type="button"
         disabled={
-          busy || (!request && (!deviceId || jobs.some((j) => activeStates.includes(j.state))))
+          busy || !!programRequest || (!request && (!deviceId || jobs.some((j) => activeStates.includes(j.state))))
         }
         onClick={() => void create()}
         className="mt-3 rounded bg-primary px-3 py-2 text-sm text-white disabled:opacity-40"
@@ -215,18 +357,20 @@ export function InputJobPanel({
           {error}
         </p>
       )}
+      {notice && <p role="status" className="mt-2 text-sm">{notice}</p>}
       <ul className="mt-3 space-y-3">
         {jobs.slice(0, 5).map((job) => {
+          const generic = job.executionMode === "generic-action.v1";
           const choices = grants.filter(
             (g) =>
               g.state === "active" &&
               g.deviceId === job.deviceId &&
               g.approval.observationId === job.observationId &&
-              Date.parse(g.expiresAt) > Date.now(),
+              Date.parse(g.expiresAt) > now,
           );
           return (
             <li key={job.id} className="rounded bg-ivory p-3 text-sm">
-              <p role="status">{labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
+              <p role="status">{generic ? actionProgramStatus(job.state, programs[job.id]) : labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
               {!!job.rounds?.some((round) => round.state === "reobserved") && (
                 <p className="mt-1">
                   조건 변경이나 다음 단계에서 추가 문항을 확인한 기록이 있습니다. 이전 입력{" "}
@@ -241,16 +385,27 @@ export function InputJobPanel({
                   확인한 입력칸 {job.result.receipts.length}개 · 임시저장 미확인
                 </p>
               )}
+              {generic && job.result?.readback?.schemaVersion === "generic-readback.v1" && job.result.readback.freshContext === true && job.result.readback.writeRequests === 0 && (
+                <div className="mt-2 rounded border p-2">
+                  <p>이번에 입력한 항목의 새 연결 재조회: 원문 일치 {job.result.readback.fields.filter((field) => field.status === "exact_match").length}/{job.result.readback.fields.length}개</p>
+                  <p>첨부 원본 비교 {job.result.readback.files.filter((file) => file.status === "bytes_match" && file.verificationLevel === "bytes").length}개 · 화면 표시만 확인 {job.result.readback.files.filter((file) => file.status === "display_match" && file.verificationLevel === "display").length}개</p>
+                  <p>화면 표시는 파일 원본 일치의 증거가 아닙니다. 이번 입력 부분의 확인이며 전체 지원서 완주·최종 제출을 뜻하지 않습니다.</p>
+                </div>
+              )}
               {job.state === "needs_review" && (
                 <p className="mt-1">
-                  {job.errorCode === "PC_LOGIN_WINDOW_CLOSED"
+                  {job.errorCode === "PC_LOGIN_EXPIRED"
+                    ? "채용 사이트 로그인이 만료됐습니다. PC 앱에서 다시 로그인한 뒤 기존 입력 상태를 먼저 확인해 주세요."
+                    : job.errorCode === "PC_INPUT_RESTART_REQUIRES_REVIEW"
+                      ? "앱이 다시 시작돼 기존 실행 기록을 확인해야 합니다. 이전 입력·업로드는 자동으로 반복하지 않습니다."
+                      : job.errorCode === "PC_LOGIN_WINDOW_CLOSED"
                     ? "로그인 창이 닫혔습니다. 양식 확인을 다시 요청해 주세요."
                     : job.errorCode?.startsWith("PC_INPUT_PREVIOUS_STEP_")
                       ? "이전 단계의 저장 내용을 새 연결에서 확인하지 못했습니다. 다음 단계 입력·업로드·저장은 시작하지 않았으니, 로그인과 기존 저장 내용을 확인해 주세요."
                       : "로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요."}
                 </p>
               )}
-              {job.state === "awaiting_approval" && choices.length === 1 && (
+              {!generic && job.state === "awaiting_approval" && choices.length === 1 && (
                 <button
                   type="button"
                   disabled={busy}
@@ -260,24 +415,24 @@ export function InputJobPanel({
                   {choices[0].approval.bindings.length?`승인한 ${choices[0].approval.bindings.length}개 칸 입력 확인`:'승인한 영역에 새 이력 칸 추가'}
                 </button>
               )}
-              {job.state === "awaiting_approval" && choices.length > 1 && (
+              {!generic && job.state === "awaiting_approval" && choices.length > 1 && (
                 <p className="mt-2">
                   이 양식에 승인이 여러 개 있습니다. 사용할 승인 하나만 남기고 나머지는 철회해
                   주세요.
                 </p>
               )}
-              {activeStates.includes(job.state) && (
+              {(generic ? programs[job.id]?.state === "active" : activeStates.includes(job.state)) && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void change(job)}
                   className="mt-2 ml-3 underline"
                 >
-                  이 작업 취소
+                  {generic ? "자동 입력 승인 철회" : "이 작업 취소"}
                 </button>
               )}
-              {isDesktop&&!preparedJobs.includes(job.id)&&job.state==='input_verified'&&job.applicationUrl?.startsWith('https://kimm.fairy.im/application/application-forms/')&&window.jobisAutomation?.resumeDraft&&(
-                <button type="button" disabled={busy||Date.parse(job.expiresAt)<=Date.now()} className="mt-2 ml-3 underline"
+              {!generic&&isDesktop&&!preparedJobs.includes(job.id)&&job.state==='input_verified'&&job.applicationUrl?.startsWith('https://kimm.fairy.im/application/application-forms/')&&window.jobisAutomation?.resumeDraft&&(
+                <button type="button" disabled={busy||Date.parse(job.expiresAt)<=now} className="mt-2 ml-3 underline"
                   onClick={()=>{setBusy(true);setError('');void window.jobisAutomation!.resumeDraft!(job.id).catch(()=>setError('이어갈 미전송 저장 기록이 없거나 현재 연결에서 확인하지 못했습니다. 기존 입력은 반복하지 않았습니다.')).finally(()=>setBusy(false));}}>
                   보관된 입력으로 저장 준비 이어가기
                 </button>

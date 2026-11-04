@@ -8,6 +8,57 @@ export type MaterialSelection = {
   files: { materialId: string; fileId: string; revision: number }[];
   profile?: { rowId: string; fieldKey: string; revision: number }[];
 };
+export type InputTargetSummary = { company: string; posting: string; position: string };
+export type ActionProgram = {
+  id: string;
+  ownerId: string;
+  deviceId: string;
+  jobId: string;
+  origin: string;
+  expiresAt: string;
+  materialScopeHash: string;
+  allowedActions: string[];
+  maxSteps: number;
+  inputAuthorized: boolean;
+  submissionAuthorized: false;
+  state?: "active" | "needs_review" | "revoked" | "expired";
+  persisted?: false;
+};
+export type ActionProgramRequest = {
+  jobId: string;
+  body: {
+    id: string;
+    deviceId: string;
+    expectedOwnerId: string;
+    selection: MaterialSelection;
+    previewHash: string;
+    maxSteps: number;
+  };
+};
+
+/** 승인 응답은 해당 계정·PC·작업에 한정한다. 동작 종료를 저장 증거로 해석하지 않는다. */
+export function checkedActionProgram(program: ActionProgram, request: ActionProgramRequest) {
+  if (
+    program.id !== request.body.id || program.jobId !== request.jobId ||
+    program.ownerId !== request.body.expectedOwnerId || program.deviceId !== request.body.deviceId ||
+    program.submissionAuthorized !== false || program.maxSteps !== request.body.maxSteps ||
+    !Array.isArray(program.allowedActions) ||
+    program.allowedActions.some((action) => !["click", "fill", "select", "check", "upload", "done", "needs_user_input"].includes(action))
+  ) throw new Error("승인한 작업 범위와 서버 응답이 다릅니다. 새 작업을 만들지 않고 상태를 확인해 주세요.");
+  return program;
+}
+
+export function actionProgramStatus(state: string, program?: ActionProgram) {
+  if (program?.state === "revoked") return "자동 입력 승인을 철회했습니다. 이미 입력된 내용은 남아 있을 수 있으며 저장 여부는 미확인입니다.";
+  if (program?.state === "expired") return "자동 입력 승인 기한이 끝났습니다. 기존 입력을 반복하지 않고 상태를 확인해 주세요.";
+  if (program?.state === "needs_review" || ["input_verified", "needs_review"].includes(state))
+    return "자동 작업이 멈췄습니다. 입력 기록과 실제 지원서를 확인해야 하며 임시저장·재조회 완료는 아직 확인되지 않았습니다.";
+  if (state === "waiting_auth") return "PC 앱이 연 채용 사이트 창에서 로그인해 주세요. 로그인 후 승인한 작업을 이어갑니다.";
+  if (state === "queued") return "승인한 PC가 작업을 받기를 기다리고 있습니다. 앱이 켜져 있어야 합니다.";
+  if (["observing", "awaiting_approval", "input_queued", "applying"].includes(state))
+    return "PC가 현재 양식과 승인 자료를 비교하며 입력하고 있습니다. 저장 완료는 아직 확인되지 않았습니다.";
+  return "자동 작업 상태를 확인해 주세요. 입력·저장 완료로 확인된 상태가 아닙니다.";
+}
 export type SelectedMaterial =
   | {
       materialRef: string;

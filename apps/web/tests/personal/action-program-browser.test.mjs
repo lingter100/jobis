@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(new URL('../../../desktop/package.json', import.meta.url));
+const { chromium } = require('playwright');
+const { build } = require('esbuild');
+const web = fileURLToPath(new URL('../..', import.meta.url));
+const selection = { expectedOwnerId: '1', postingId: 'posting-1', positionId: 'position-1', answers: [{ documentId: 'answer-doc', itemId: 'answer-item', revision: 2 }], files: [{ materialId: 'material', fileId: 'file', revision: 3 }], profile: [] };
+const materials = [{ materialRef: 'answer:1', kind: 'answer', question: '지원 동기', text: ' 원문 😀\n그대로 ', sha256: 'a'.repeat(64) }, { materialRef: 'file:1', kind: 'file', purpose: 'TRANSCRIPT', title: '성적', file: { name: 'transcript.pdf', mimeType: 'application/pdf', sizeBytes: 123, sha256: 'b'.repeat(64) } }];
+
+async function setup() {
+  const bundle = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {InputJobPanel} from './src/features/auto-apply/components/InputJobPanel'; const root=createRoot(document.getElementById('root')); window.mount=props=>root.render(<InputJobPanel key={props.selection.expectedOwnerId+props.selection.postingId} {...props} grants={[]} onObserved={id=>window.observed.push(id)}/>);window.unmount=()=>root.unmount();window.mount(window.props);`, resolveDir: web, loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', plugins: [{ name: 'test-api', setup(b) { b.onResolve({ filter: /^@\/features\/personal-api$/ }, () => ({ path: 'api', namespace: 'test' })); b.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: `export class PersonalApiError extends Error {constructor(message,status,code){super(message);this.status=status;this.code=code;}} export async function personalRequest(path,signal,method='GET',body){const r=await fetch(path,{signal,method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});if(!r.ok){const e=await r.json();throw new PersonalApiError(e.message,r.status,e.code);}return r.status===204?undefined:r.json();}` })); } }] });
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  const requests = [], state = { jobs: [], programs: {}, failFirst: false, failAfterCommit: false, posts: 0 };
+  await page.route('**/*', async (route) => {
+    const req = route.request(), url = new URL(req.url()), path = url.pathname;
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    requests.push({ method: req.method(), path, query: url.search, body: req.postDataJSON() });
+    if (path === '/pc-question-devices') return route.fulfill({ json: [{ deviceId: 'pc-1', label: '내 PC', online: true, capabilities: ['generic-action.v1'] }, { deviceId: 'pc-2', label: '이전 PC', online: true, capabilities: [] }] });
+    if (path === '/automation-drafts') return route.fulfill({ json: [] });
+    if (path === '/automation-input/jobs') return route.fulfill({ json: state.jobs });
+    const match = path.match(/^\/automation-input\/jobs\/([^/]+)\/action-program$/);
+    if (match) {
+      const id = match[1];
+      if (req.method() === 'POST') {
+        state.posts++;
+        if (state.failFirst && state.posts === 1) return route.fulfill({ status: 503, json: { message: '통신 확인 필요', code: 'UNAVAILABLE' } });
+        const body = req.postDataJSON();
+        state.programs[id] = { id: body.id, jobId: id, ownerId: body.expectedOwnerId, deviceId: body.deviceId, origin: 'https://careers.example.test', expiresAt: '2099-01-01T00:00:00Z', materialScopeHash: 'c'.repeat(64), allowedActions: ['click', 'fill', 'select', 'check', 'upload', 'done', 'needs_user_input'], maxSteps: body.maxSteps, inputAuthorized: true, submissionAuthorized: false, state: 'active', persisted: false };
+        state.jobs = [{ id, ownerId: body.expectedOwnerId, deviceId: body.deviceId, postingId: body.selection.postingId, positionId: body.selection.positionId, state: 'awaiting_approval', executionMode: 'generic-action.v1', actionProgram: { id: body.id }, observationId: 'generic-observation', approvalId: null, expiresAt: '2099-01-01T00:00:00Z', errorCode: null, result: null }];
+        if (state.failAfterCommit && state.posts === 1) return route.fulfill({ status: 503, json: { message: '응답 유실', code: 'UNAVAILABLE' } });
+        return route.fulfill({ json: state.programs[id] });
+      }
+      if (req.method() === 'DELETE') {
+        state.programs[id] = { ...state.programs[id], state: 'revoked', inputAuthorized: false };
+        state.jobs[0].state = 'needs_review';
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: state.programs[id] });
+    }
+    throw new Error(`Unexpected ${req.method()} ${path}`);
+  });
+  await page.goto('https://jobis.example.test/');
+  await page.evaluate((props) => { window.props = props; window.observed = []; }, { selection, materials, previewHash: 'd'.repeat(64), targetSummary: { company: '시험 회사', posting: '개발자 채용', position: '백엔드' } });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.getByRole('combobox', { name: '작업할 PC' }).selectOption('pc-1');
+  return { browser, page, requests, state };
+}
+
+test('범위 승인만 전송하며 응답 유실 재확인은 같은 ID/자료이고 완료·저장으로 표시하지 않는다', async () => {
+  const { browser, page, requests, state } = await setup();
+  try {
+    state.failFirst = true;
+    const approve = page.getByRole('button', { name: '이 자료로 PC 자동 입력 승인', exact: true });
+    assert.equal(await approve.isDisabled(), true);
+    await page.getByText('시험 회사 · 개발자 채용 · 백엔드', { exact: true }).waitFor();
+    await page.getByText('성적증명서 · transcript.pdf', { exact: true }).waitFor();
+    await page.getByRole('checkbox').check();
+    await approve.click();
+    await page.getByRole('alert').waitFor();
+    assert.equal(await page.getByRole('combobox').isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'PC에서 지원 양식 확인', exact: true }).isDisabled(), true);
+    await page.getByRole('button', { name: '같은 자동 입력 요청 다시 확인' }).click();
+    await page.getByText('PC가 현재 양식과 승인 자료를 비교하며 입력하고 있습니다. 저장 완료는 아직 확인되지 않았습니다.', { exact: true }).waitFor();
+    const writes = requests.filter((r) => r.method === 'POST');
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[0], writes[1]);
+    assert.deepEqual(writes[0].body.selection, selection);
+    assert.equal(JSON.stringify(writes[0]).includes(materials[0].text), false);
+    assert.equal(JSON.stringify(writes[0]).includes('transcript.pdf'), false);
+    assert.deepEqual(await page.evaluate(() => window.observed), []);
+    state.jobs[0].state = 'input_verified';
+    state.jobs[0].result = { receipts: [], readback: { schemaVersion: 'generic-readback.v1', status: 'partial', freshContext: true, writeRequests: 0, fields: [{ status: 'exact_match' }, { status: 'missing' }], files: [{ status: 'display_match', verificationLevel: 'display' }] } };
+    state.programs[state.jobs[0].id].state = 'needs_review';
+    await page.getByText('자동 작업이 멈췄습니다. 입력 기록과 실제 지원서를 확인해야 하며 임시저장·재조회 완료는 아직 확인되지 않았습니다.', { exact: true }).waitFor();
+    await page.getByText('이번에 입력한 항목의 새 연결 재조회: 원문 일치 1/2개', { exact: true }).waitFor();
+    await page.getByText('첨부 원본 비교 0개 · 화면 표시만 확인 1개', { exact: true }).waitFor();
+    assert.equal(requests.filter((r) => r.method === 'POST').length, 2);
+    assert.equal(await page.getByRole('button', { name: /승인한 .*칸 입력/ }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('승인 철회는 전용 취소만 보내며 계정 변경/화면 종료는 자료·동의를 지운다', async () => {
+  const { browser, page, requests } = await setup();
+  try {
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: '이 자료로 PC 자동 입력 승인', exact: true }).click();
+    await page.getByRole('button', { name: '자동 입력 승인 철회' }).click();
+    await page.getByText('자동 입력 승인을 철회했습니다. 이미 입력된 내용은 남아 있을 수 있으며 저장 여부는 미확인입니다.', { exact: true }).waitFor();
+    const deletes = requests.filter((r) => r.method === 'DELETE');
+    assert.equal(deletes.length, 1);
+    assert.equal(deletes[0].query, '?expectedOwnerId=1');
+    assert.match(deletes[0].path, /\/action-program$/);
+    await page.evaluate(() => window.mount({ ...window.props, selection: { ...window.props.selection, expectedOwnerId: '2' } }));
+    assert.equal(await page.getByRole('checkbox').isChecked(), false);
+    assert.equal(await page.getByRole('combobox').inputValue(), '');
+    await page.getByText('자동 입력 승인을 철회했습니다. 이미 입력된 내용은 남아 있을 수 있으며 저장 여부는 미확인입니다.', { exact: true }).waitFor({ state: 'detached' });
+    await page.evaluate(() => window.unmount());
+    const count = requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    assert.equal(requests.length, count);
+    assert.equal(requests.filter((r) => r.method === 'POST').length, 1);
+  } finally { await browser.close(); }
+});
+
+test('생성 응답만 유실되면 읽기 조회로 원래 작업을 복구하고 다시 입력 요청을 보내지 않는다', async () => {
+  const { browser, page, requests, state } = await setup();
+  try {
+    state.failAfterCommit = true;
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: '이 자료로 PC 자동 입력 승인', exact: true }).click();
+    await page.getByText('기존 승인 요청을 확인했습니다. 새 입력 요청은 만들지 않았습니다.', { exact: true }).waitFor();
+    assert.equal(requests.filter((r) => r.method === 'POST').length, 1);
+    assert.equal(await page.getByRole('alert').count(), 0);
+    assert.equal(await page.getByRole('checkbox').isChecked(), false);
+    assert.equal(await page.getByRole('button', { name: '이 자료로 PC 자동 입력 승인', exact: true }).isDisabled(), true);
+  } finally { await browser.close(); }
+});
+
+test('이전 PC 앱은 새 자동 입력 승인을 받지 못하고 기존 양식 확인 기능만 유지한다', async () => {
+  const { browser, page, requests } = await setup();
+  try {
+    await page.getByRole('combobox').selectOption('pc-2');
+    await page.getByRole('checkbox').check();
+    assert.equal(await page.getByRole('button', { name: '이 자료로 PC 자동 입력 승인', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'PC에서 지원 양식 확인', exact: true }).isEnabled(), true);
+    assert.equal(requests.filter((r) => r.method !== 'GET').length, 0);
+  } finally { await browser.close(); }
+});

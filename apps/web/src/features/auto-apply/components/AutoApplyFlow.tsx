@@ -449,6 +449,11 @@ function OwnedFlow({
           selection={input}
           materials={currentPreview.materials}
           previewHash={currentPreview.previewHash}
+          targetSummary={currentPosting && currentPosition ? {
+            company: currentPosting.companyName,
+            posting: currentPosting.title,
+            position: currentPosition.name,
+          } : undefined}
         />
       )}
       <DraftSavePanel key={`${ownerId}:${jobId}:${positionId}`} selection={input} materials={currentPreview?.materials ?? []} />

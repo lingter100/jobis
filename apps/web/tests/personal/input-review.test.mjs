@@ -14,6 +14,17 @@ vm.runInNewContext(
   { exports, TextEncoder },
 );
 const { bindingProblem, suggestBindings, canReviewObservation, checkedSuggestions } = exports;
+
+test("자동입력 승인 응답은 계정·PC·작업·최종제출 범위를 검사하고 종료를 저장 성공으로 바꾸지 않는다", () => {
+  const request = { jobId: "job", body: { id: "program", deviceId: "pc", expectedOwnerId: "1", maxSteps: 100 } };
+  const program = { id: "program", jobId: "job", ownerId: "1", deviceId: "pc", maxSteps: 100, submissionAuthorized: false, allowedActions: ["fill", "upload", "done"] };
+  assert.equal(exports.checkedActionProgram(program, request), program);
+  for (const changed of [{ ownerId: "2" }, { deviceId: "other" }, { jobId: "other" }, { id: "other" }, { maxSteps: 200 }, { submissionAuthorized: true }, { allowedActions: ["submit"] }]) {
+    assert.throws(() => exports.checkedActionProgram({ ...program, ...changed }, request), /승인한 작업 범위/);
+  }
+  assert.match(exports.actionProgramStatus("input_verified", { ...program, state: "needs_review" }), /임시저장·재조회 완료는 아직 확인되지/);
+  assert.match(exports.actionProgramStatus("unknown", program), /완료로 확인된 상태가 아닙니다/);
+});
 const field = {
   ref: "f1",
   kind: "TEXT",
