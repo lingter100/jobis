@@ -19,7 +19,36 @@ common = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(common)
 
 
-def prepare(source, expected_sha, candidate, out):
+def compose_materials(base, candidate):
+    old = {r['id']: r for r in common.rows(Path(base['baseline_material_path'])/'predictions.jsonl')}
+    new = common.rows(candidate/'materials/predictions.jsonl')
+    source = {r['id']: r for r in common.rows(Path(base['pack'])/'materials/dev.jsonl')}
+    if set(old) != set(source) or {r['id'] for r in new} != set(source) or len(new) != len(source):
+        raise ValueError('COMBINED_MATERIAL_ROWS_DIFFER')
+    chosen = []
+    for row in new:
+        prior, original = old[row['id']], source[row['id']]
+        if (any(row[k] != prior[k] for k in ('kind', 'condition', 'gold'))
+                or row['kind'] != original['field']['kind'] or row['gold'] != original['gold']):
+            raise ValueError('COMBINED_MATERIAL_GOLD_OR_KIND_DIFFERS')
+        chosen.append(prior if row['kind'] == 'file' else row)
+    return {'schema': 'kind-routed-material-offline-composition.v1', 'cases': len(chosen),
+            'correct': sum(r['correct'] for r in chosen), 'errors': sum(r['error'] is not None for r in chosen),
+            'correct_selection': sum(r['correct'] and r['gold'] is not None for r in chosen),
+            'correct_abstention': sum(r['correct'] and r['gold'] is None for r in chosen),
+            'wrong_selection': sum(not r['correct'] and r['selected'] is not None and r['error'] is None for r in chosen),
+            'by_condition': {c: {'n': sum(r['condition'] == c for r in chosen),
+                                 'correct': sum(r['condition'] == c and r['correct'] for r in chosen)}
+                             for c in sorted({r['condition'] for r in chosen})},
+            'routing': 'file -> old; all other field kinds -> new', 'new_model_calls': 0,
+            'generated_new_predictions': False}
+
+
+def material_role(kind, routing):
+    return 'material' if routing == 'all_old' else 'file_material' if kind == 'file' else 'text_material'
+
+
+def prepare(source, expected_sha, candidate, out, routing='all_old'):
     base = common.verify_plan(source, expected_sha)
     new_identity = common.read(candidate/'identity.json')['gate']['identity']
     action_v3 = common.read(candidate/'actions-v3/report.json')
@@ -38,7 +67,11 @@ def prepare(source, expected_sha, candidate, out):
     previous_failure = common.read(candidate/'selection.json')
     if previous_failure.get('selected_for_further_validation') is not False:
         raise ValueError('COMBINED_ORIGINAL_DECISION_NOT_PRESERVED')
-    selection = common.selection(base, action_v3, action_v4, base['baseline_materials'])
+    material_report = base['baseline_materials'] if routing == 'all_old' else compose_materials(base, candidate)
+    if routing != 'all_old':
+        for name in ('materials/predictions.jsonl', 'materials/report.json', 'materials/manifest.json'):
+            files[str(candidate/name)] = common.sha(candidate/name)
+    selection = common.selection(base, action_v3, action_v4, material_report)
     if not selection['eligible_for_dev_flow']:
         raise ValueError('COMBINED_DEV_GATE_FAILED')
     old_identity = common.read(next(Path(p) for p in base['source_files'] if p.endswith('comparison-identity.json')))['identity']
@@ -47,11 +80,12 @@ def prepare(source, expected_sha, candidate, out):
             'reused_action_report': str(candidate/'actions-v4/report.json'),
             'reused_material_report': str(Path(base['baseline_material_path'])/'report.json'),
             'selection_using_completed_results': selection, 'original_standalone_candidate_failed': True,
+            'material_routing': routing, 'composed_material_report': material_report,
             'test_read': False, 'new_model_calls': 0, 'product_accepted': False}
     out.mkdir(parents=True, exist_ok=False)
     common.save(out/'plan.json', plan)
     return {'plan_sha256': common.sha(out/'plan.json'), 'ready': False, 'new_model_calls': 0,
-            'reused_action_exact': action_v4['exact'], 'reused_material_correct': base['baseline_materials']['correct']}
+            'reused_action_exact': action_v4['exact'], 'reused_material_correct': material_report['correct']}
 
 
 def gate_read(path, plan):
@@ -60,6 +94,14 @@ def gate_read(path, plan):
             or gate.get('run') != 'complex-action-old-material-v1'
             or gate.get('verified_date') != datetime.now(common.KST).date().isoformat()):
         raise ValueError('COMBINED_MODELS_NOT_READY')
+    if plan.get('material_routing', 'all_old') != gate.get('material_routing', 'all_old'):
+        raise ValueError('COMBINED_MATERIAL_ROUTING_CHANGED')
+    if gate.get('root_gate'):
+        proof = gate['root_gate']
+        original = common.read(proof['path'])
+        if (common.sha(proof['path']) != proof['sha256'] or original.get('ready') is not True
+                or any(original.get(role) != gate.get(role) for role in ('action', 'material'))):
+            raise ValueError('COMBINED_PARENT_READY_GATE_CHANGED')
     for role in ('action', 'material'):
         backend = gate.get(role, {})
         if backend.get('identity') != plan[role+'_identity']:
@@ -103,6 +145,7 @@ def execute(args):
         raise ValueError('COMBINED_DEADLINE_BY_18_KST')
     common.check_deadline(deadline)
     identity = {'action': gate['action'], 'material': gate['material'], 'plan_sha256': args.plan_sha256,
+                'material_routing': plan.get('material_routing', 'all_old'),
                 'helper_sha256': common.sha(__file__), 'supervisor_sha256': common.sha(SPEC.origin)}
     identity_hash = common.digest(identity)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -119,7 +162,8 @@ def execute(args):
             raise common.EvaluationStop('COMBINED_REDIRECT_FORBIDDEN')
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    requests = {'action': 0, 'material': 0}
+    routing = plan.get('material_routing', 'all_old')
+    requests = {'action': 0, **({'material': 0} if routing == 'all_old' else {'file_material': 0, 'text_material': 0})}
     network_log = args.out/'role-requests.jsonl'
 
     def guard():
@@ -132,14 +176,15 @@ def execute(args):
             raise common.EvaluationStop('COMBINED_ACTIVE_MODELS_CHANGED') from error
         return remaining
 
-    def role_opener(role):
-        backend = gate[role]
+    def role_opener(role, field_kind=None):
+        backend = gate['action' if role in {'action', 'text_material'} else 'material']
 
         def send(request, timeout=90):
             remaining = guard()
             route_check(request, backend)
             requests[role] += 1
             record = {'role': role, 'endpoint': backend['endpoint'], 'model_ref': backend['identity']['model_ref'],
+                      'field_kind': field_kind,
                       'request_sha256': common.hashlib.sha256(request.data).hexdigest(), 'started_at': time.time()}
             started = time.perf_counter()
 
@@ -179,12 +224,26 @@ def execute(args):
 
     original_matcher = web_action_v4_probe.ObservedMatcher
 
+    class KindRoutedMatcher:
+        def __init__(self):
+            self.calls = []
+
+        def select(self, field, candidates):
+            role = material_role(field['kind'], routing)
+            backend = gate['action' if role == 'text_material' else 'material']
+            matcher = original_matcher(backend['endpoint'], backend['identity']['served_name'])
+            try:
+                with patch.object(matching, 'urlopen', role_opener(role, field['kind'])):
+                    return matcher.select(field, candidates)
+            finally:
+                self.calls.extend({**call, 'model_role': role} for call in matcher.calls)
+
     def material_matcher(_action_endpoint, _action_served):
         # 호출부의 생성자를 역할별로 분리한다. 요청 JSON을 보고 모델을 고르지 않는다.
         if (_action_endpoint != gate['action']['endpoint']
                 or _action_served != gate['action']['identity']['served_name']):
             raise common.EvaluationStop('COMBINED_ACTION_CONSTRUCTOR_CHANGED')
-        return original_matcher(gate['material']['endpoint'], gate['material']['identity']['served_name'])
+        return KindRoutedMatcher()
 
     original_execute = web_action_live.execute
 
@@ -197,11 +256,11 @@ def execute(args):
     summary = {'schema': 'combined-action-material-dev-result.v1', 'complete': False,
                'action_model_ref': plan['action_identity']['model_ref'],
                'material_model_ref': plan['material_identity']['model_ref'],
+               'material_routing': routing,
                'original_standalone_candidate_failed': True, 'test_read': False, 'product_accepted': False,
                'completed_cases': 0, 'planned_cases': len(manifest['cases']), 'results': []}
     try:
         with patch.object(urllib.request, 'urlopen', role_opener('action')), \
-                patch.object(matching, 'urlopen', role_opener('material')), \
                 patch.object(web_action_v4_probe, 'ObservedMatcher', material_matcher), \
                 patch.object(web_action_live, 'execute', guarded_action):
             for index, case in enumerate(manifest['cases']):
@@ -262,6 +321,7 @@ def main():
     parser.add_argument('--gate', type=Path)
     parser.add_argument('--deadline')
     parser.add_argument('--browser')
+    parser.add_argument('--material-routing', choices=['all_old', 'text_new_file_old'], default='all_old')
     parser.add_argument('--execute', action='store_true')
     args = parser.parse_args()
     if args.execute:
@@ -271,7 +331,7 @@ def main():
     else:
         if not all((args.base_plan, args.base_plan_sha256, args.completed_candidate)):
             parser.error('CPU 준비에는 기존 plan/hash/completed-candidate가 필요합니다.')
-        result = prepare(args.base_plan, args.base_plan_sha256, args.completed_candidate, args.out)
+        result = prepare(args.base_plan, args.base_plan_sha256, args.completed_candidate, args.out, args.material_routing)
     print(json.dumps(result, ensure_ascii=False))
 
 

@@ -49,6 +49,12 @@ class CombinedModelBoundaryTests(unittest.TestCase):
         self.assertTrue(combined.can_start_case(datetime(2026, 11, 4, 17, 49, 59, tzinfo=combined.common.KST)))
         self.assertFalse(combined.can_start_case(datetime(2026, 11, 4, 17, 50, tzinfo=combined.common.KST)))
 
+    def test_field_kind_alone_selects_fixed_material_role(self):
+        self.assertEqual(combined.material_role('file', 'text_new_file_old'), 'file_material')
+        for kind in ('input', 'text', 'textarea', 'select', 'checkbox'):
+            self.assertEqual(combined.material_role(kind, 'text_new_file_old'), 'text_material')
+            self.assertEqual(combined.material_role(kind, 'all_old'), 'material')
+
 
 if __name__ == '__main__':
     unittest.main()
