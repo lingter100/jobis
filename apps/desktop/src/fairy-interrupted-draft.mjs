@@ -87,7 +87,17 @@ export async function finishFairyInterruptedDraft({plan,consumed,checkApproval,p
  try{await checkApproval();await page.getByRole('button',{name:'임시저장',exact:true}).click({timeout:5000});
   const until=Date.now()+10000;while(!body&&Date.now()<until)await new Promise(r=>setTimeout(r,100));require(body,'PC_DRAFT_REQUEST_UNOBSERVED');
  }finally{await page.context().unroute('**/*',handler);}
- const values=JSON.parse(body.toString()),recoveredValues=new Map();body.fill(0);require(values.btnMode==='tempSave','PC_DRAFT_FINAL_SUBMISSION_BLOCKED');
+ let values;const recoveredValues=new Map();
+ try{
+  require(Buffer.isBuffer(body)&&body.length>0&&body.length<2000000,'PC_DRAFT_RECOVERY_INVALID');
+  // 검증 실패도 완료 입력을 잃지 않도록 차단된 원본만 보호 보관한다.
+  // prepared 본문과 분리하며 이 기록만으로 승인·전송·자동 재시도를 허용하지 않는다.
+  await preserve({phase:'captured_unverified',completedReceipts:receipts,newInputs:receipts.length-p.receipts.length,
+   unverifiedRequest:{schema:'fairy-unverified-draft-request.v1',bodyBase64:body.toString('base64'),bodySha256:fairyHash(body),
+    receipts:structuredClone(receipts),validated:false,writeAuthorized:false,writeAttempted:false,submissionAuthorized:false},writeAttempted:false});
+  values=JSON.parse(body.toString());
+ }finally{body?.fill(0);}
+ require(values.btnMode==='tempSave','PC_DRAFT_FINAL_SUBMISSION_BLOCKED');
  for(const e of p.entries.filter(e=>e.recovered)){
   const current=fairyAt(values,e.binding.path);require(current===''||current==null,'PC_DRAFT_EXISTING_STATE_CHANGED');
   fairySet(values,e.binding.path,e.binding.mode==='radio'?e.binding.options.find(o=>o.label===e.material.text).value:e.material.text);
