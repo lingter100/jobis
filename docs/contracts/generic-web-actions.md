@@ -27,6 +27,10 @@
 
 허용 행동은 `click/fill/select/check/upload/done/needs_user_input`이다. 응답의 `inputAuthorized`와 `submissionAuthorized`는 항상 false다. 이 응답은 작업 제안이며 실행 승인이 아니다.
 
+모델 관찰은 `web-action.model-observation.v3`로 통일한다. 중앙이 승인 프로그램에서 `target:{company,posting,position}`와 `materials` 설명을 주입하며, PC가 임의의 자료 목록을 모델에 넘기게 하지 않는다. 질문·분량·파일 MIME/용도·학력/경력 반복행 구분 label은 포함하고 원문·파일명·자료 UUID는 제외한다. 자료 식별은 모델에만 `r0/r1/...`로 치환한다. 자료 범위를 모르는 경우 materials:null, 실제 빈 자료 범위는 []로 구분한다. PC가 보낸 `executionState:{saveStatus,readbackStatus}`는 모델용 `execution_state`로 변환한다. nonempty element.value는 거절한다. 회사 metadata를 추가해도 기존 공고 대상 hash 모양은 바꾸지 않는다.
+
+PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 없이 실제 materialRef/hash·종류·label·질문·용도·회사/직무를 포함하여 미입력과 자료 부족을 구분할 수 있다. 이 목록은 실행권을 대신하지 않는다.
+
 ## 웹에서 자료 범위 한 번 승인
 
 `POST /api/v1/automation-input/jobs/{job}/action-program`
@@ -67,6 +71,8 @@
 - readback verified는 이번 실행권으로 입력한 모든 자료가 텍스트 exact_match 또는 파일 bytes_match일 때만 인정한다. 이것도 전체 지원서 완주나 지원 완료가 아니다.
 
 중앙 job은 needs_review, persisted:false를 유지하고 `job.result.readback`에 부분 결과를 제공한다. 최종 제출 권한은 어떤 경로에서도 발급하지 않는다. 전체 양식 항목 커버리지·실사이트·설치본 연결은 별도 검증해야 한다.
+
+저장 전에 누락을 발견하면 optional `completion`을 함께 보낸다. `schemaVersion:generic-completion.v1`, `blocked`, `approvedFileCount`, `missingRequired`, `mismatchedApproved`, `pendingUploads`, `unresolvedFiles`로 구성한다. 각 목록의 label은 160자, 최대 256항목이며 값·파일명은 넣지 않는다. 승인 파일 수와 자료 참조를 중앙 범위와 대조한다. 필수 누락·승인 값 변경·업로드 대기·승인 파일의 매칭 미확인이 있으면 blocked:true여야 한다. 이 결과도 `job.result.completion`에 남겨 다음 실행이 이미 완료한 쓰기를 반복하지 않고 원인을 보여주게 한다.
 
 ## 검증 근거와 남은 범위
 
