@@ -14,6 +14,7 @@ import type {
   CommunityPopularPost,
   CommunityPostSort,
   CommunityReportPayload,
+  CommunityTopicSummary,
   CreateCommunityPostPayload,
 } from "@/features/community/types";
 
@@ -85,7 +86,31 @@ export const communityApi = {
     return request<CommunityFeedPage>(`/api/v1/community/posts?${query}`);
   },
 
-  /** 로그인 필요. 작성 후 수정·삭제는 없다. */
+  /** 로그인 필요. 주제 자동완성: 검색어를 포함하는 주제를 보이는 글이 많은 순으로 최대 10개 */
+  searchTopics(query: string, limit = 10) {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    return request<CommunityTopicSummary[]>(`/api/v1/community/topics?${params}`);
+  },
+
+  /** 로그인 필요. 없는 주제는 404 TOPIC_NOT_FOUND */
+  getTopic(topicId: number) {
+    return request<CommunityTopicSummary>(`/api/v1/community/topics/${topicId}`);
+  },
+
+  /** 로그인 필요. 주제별 글. 피드와 같은 형식·정렬 */
+  getTopicPosts(
+    topicId: number,
+    {
+      sort,
+      page,
+      size = COMMUNITY_FEED_PAGE_SIZE,
+    }: { sort: CommunityPostSort; page: number; size?: number },
+  ) {
+    const query = new URLSearchParams({ sort, page: String(page), size: String(size) });
+    return request<CommunityFeedPage>(`/api/v1/community/topics/${topicId}/posts?${query}`);
+  },
+
+  /** 로그인 필요. 글 수정은 없고 본인 글은 삭제(숨김)할 수 있다. */
   async createPost(payload: CreateCommunityPostPayload) {
     return request<{ id: number }>("/api/v1/community/posts", {
       method: "POST",

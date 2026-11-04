@@ -7,10 +7,11 @@ import { ROUTES } from "@/constants/routes";
 import { AuthorMenu } from "@/features/community/components/AuthorMenu";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
+import { TopicLink } from "@/features/community/components/TopicLink";
 import { formatRelativeTime } from "@/features/community/format-time";
 import type { CommunityLikeState, CommunityPostSummary } from "@/features/community/types";
 
-/** 글 목록 한 줄. 피드와 사용자별 작성 글 목록이 같이 쓴다. */
+/** 글 목록 한 줄. 피드·사용자별 작성 글·주제별 목록이 같이 쓴다. 머리 줄은 "가명 > 주제 · 시각"이다. */
 export function PostListItem({
   post,
   isFirst,
@@ -36,6 +37,7 @@ export function PostListItem({
       <header className="mb-3 flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
           <AuthorMenu author={post.author} signedIn={signedIn} onBlocked={onBlocked} />
+          {post.topic && <TopicLink topic={post.topic} signedIn={signedIn} />}
           <span className="shrink-0 text-[13px] text-[#777]">
             · <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, now)}</time>
           </span>

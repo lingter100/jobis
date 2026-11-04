@@ -13,6 +13,7 @@ import { CommentSection } from "@/features/community/components/CommentSection";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { LikeButton } from "@/features/community/components/LikeButton";
 import { PollBox } from "@/features/community/components/PollBox";
+import { TopicLink } from "@/features/community/components/TopicLink";
 import { formatRelativeTime } from "@/features/community/format-time";
 import type { CommunityPostDetail } from "@/features/community/types";
 
@@ -114,6 +115,7 @@ export function PostDetailView() {
               signedIn
               onBlocked={() => router.replace(ROUTES.community)}
             />
+            {post.topic && <TopicLink topic={post.topic} signedIn />}
             <span className="shrink-0 text-[13px] text-[#777]">
               ·{" "}
               <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>

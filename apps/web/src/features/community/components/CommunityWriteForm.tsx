@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -10,11 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { CommunityApiError, communityApi } from "@/features/community/api";
+import { TopicInput } from "@/features/community/components/TopicInput";
 import { COMMUNITY_LIMITS } from "@/features/community/constants";
 import type { CommunityPostType } from "@/features/community/types";
 import { cn } from "@/lib/utils";
 
-type FieldErrors = Partial<Record<"title" | "body" | "options", string>>;
+type FieldErrors = Partial<Record<"title" | "body" | "options" | "topicName", string>>;
 
 type PollOption = { key: number; value: string };
 
@@ -40,10 +41,21 @@ function validate(type: CommunityPostType, title: string, body: string, options:
   return errors;
 }
 
-/** 커뮤니티 글쓰기: 글 / 투표 선택, 투표 선택지 2~5개. 작성 후 최신순 피드로 이동한다. */
+function parseTopicId(value: string | null) {
+  if (!value || !/^\d+$/.test(value)) return null;
+  return Number(value);
+}
+
+/**
+ * 커뮤니티 글쓰기: 글 / 투표 선택, 투표 선택지 2~5개, 주제(선택). 작성 후 최신순 피드로 이동한다.
+ * 주제별 목록의 "이 주제로 글쓰기"(?topic=)로 들어오면 그 주제를 미리 채운다.
+ */
 export function CommunityWriteForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const presetTopicId = parseTopicId(searchParams.get("topic"));
   const { status } = useAuth();
+  const [topicName, setTopicName] = useState<string | null>(null);
   const [type, setType] = useState<CommunityPostType>("NORMAL");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -55,6 +67,21 @@ export function CommunityWriteForm() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (presetTopicId === null || status !== "authenticated") return;
+    let active = true;
+    // 없는 주제면 미리 채우지 않고 빈 칸으로 둔다.
+    communityApi.getTopic(presetTopicId).then(
+      (topic) => {
+        if (active) setTopicName((prev) => prev ?? topic.name);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [presetTopicId, status]);
 
   if (status === "loading") {
     return (
@@ -116,6 +143,7 @@ export function CommunityWriteForm() {
         title: title.trim(),
         body: body.trim(),
         ...(isPoll ? { options: labels.map((label) => label.trim()) } : {}),
+        ...(topicName ? { topicName } : {}),
       });
       router.push(ROUTES.communityLatest);
     } catch (error) {
@@ -125,9 +153,19 @@ export function CommunityWriteForm() {
           setFormError("로그인이 만료되었어요. 다시 로그인한 뒤 작성해 주세요.");
           return;
         }
-        const { title: titleError, body: bodyError, options: optionsError } = error.details;
-        const fieldErrors = { title: titleError, body: bodyError, options: optionsError };
-        if (titleError || bodyError || optionsError) {
+        const {
+          title: titleError,
+          body: bodyError,
+          options: optionsError,
+          topicName: topicError,
+        } = error.details;
+        const fieldErrors = {
+          title: titleError,
+          body: bodyError,
+          options: optionsError,
+          topicName: topicError,
+        };
+        if (titleError || bodyError || optionsError || topicError) {
           setErrors(fieldErrors);
           return;
         }
@@ -166,6 +204,15 @@ export function CommunityWriteForm() {
           );
         })}
       </div>
+
+      <TopicInput
+        value={topicName}
+        onChange={(name) => {
+          setTopicName(name);
+          setErrors((prev) => ({ ...prev, topicName: undefined }));
+        }}
+        error={errors.topicName}
+      />
 
       <Field
         id="community-title"
@@ -255,7 +302,8 @@ export function CommunityWriteForm() {
       </Field>
 
       <p className="rounded-lg bg-[#f7f7f7] px-4 py-3 text-sm text-[#555]">
-        등록한 글은 수정하거나 삭제할 수 없어요. 작성자는 닉네임으로 표시돼요.
+        등록한 글은 수정할 수 없어요. 삭제하면 다른 사람에게 보이지 않고 되돌릴 수 없어요. 작성자는
+        닉네임으로 표시돼요.
       </p>
 
       {formError && (

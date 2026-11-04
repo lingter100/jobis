@@ -15,12 +15,26 @@ export type CommunityAuthor =
 /** 탈퇴하지 않은 작성자. 차단·신고·사용자별 글 목록에 쓴다. */
 export type CommunityActiveAuthor = Extract<CommunityAuthor, { withdrawn: false }>;
 
+/** 글에 붙은 주제. 주제가 없으면 null이다. */
+export type CommunityTopicRef = {
+  id: number;
+  name: string;
+};
+
+/** 주제 정보와 보이는 글 수. 자동완성 항목과 주제별 목록 머리에 쓴다. */
+export type CommunityTopicSummary = {
+  id: number;
+  name: string;
+  postCount: number;
+};
+
 export type CommunityPostSummary = {
   id: number;
   type: CommunityPostType;
   title: string;
   bodyPreview: string;
   author: CommunityAuthor;
+  topic: CommunityTopicRef | null;
   likeCount: number;
   commentCount: number;
   viewCount: number;
@@ -66,6 +80,7 @@ export type CommunityPostDetail = {
   title: string;
   body: string;
   author: CommunityAuthor;
+  topic: CommunityTopicRef | null;
   likeCount: number;
   commentCount: number;
   viewCount: number;
@@ -115,6 +130,8 @@ export type CreateCommunityPostPayload = {
   body: string;
   /** 투표 글만 보낸다. */
   options?: string[];
+  /** 주제(선택). 같은 주제가 있으면 재사용하고 없으면 서버가 만든다. */
+  topicName?: string;
 };
 
 export type CommunityPopularPost = {
@@ -122,6 +139,7 @@ export type CommunityPopularPost = {
   type: CommunityPostType;
   title: string;
   author: CommunityAuthor;
+  topic: CommunityTopicRef | null;
   likeCount: number;
   commentCount: number;
   viewCount: number;
