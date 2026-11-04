@@ -191,12 +191,14 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   const decoded=parsed(body,contentType,approvedNames),matched=new Set();let changedSource=false,draftMarker=false;
   const draftIntent=plan.operation==='click'&&GENERIC_DRAFT.test(evidence.label);
   const native=draftIntent?await verifyNativeDraftForm(evidence.nativeForm,request,decoded):null;
-  const queryValues=[...url.searchParams].map(([name,value])=>({path:[name],value}));
+  const queryValues=[...url.searchParams].map(([name,value])=>({path:[name],value,query:true}));
   for(const item of [...decoded.values,...queryValues]){
     const leaf=item.path.at(-1),value=scalar(item.value),normal=key(leaf);
     genericRequire(!(finalKey(leaf)&&!['false','0','','null'].includes(value.toLowerCase())&&!isDraft(item.value)),'PC_GENERIC_REQUEST_FINAL_EFFECT');
     genericRequire(!(draftKey(leaf)&&/^(?:submit|submitted|final|finalized|complete|completed)$/i.test(value)),'PC_GENERIC_REQUEST_FINAL_EFFECT');
     genericRequire(!(draftIntent&&draftFlag(leaf)&&/^(?:false|0)$/i.test(value)),'PC_GENERIC_REQUEST_DRAFT_FLAG_CONFLICT');
+    // native 증거는 form.action 전체 URL을 이미 대조했다. 이 예외는 본문 값에 적용하지 않는다.
+    if(native&&item.query===true)continue;
     if(draftKey(leaf)&&(isDraft(item.value)||draftFlag(leaf)&&/^(?:true|1)$/.test(value))){draftMarker=true;continue;}
     if(evidence.approved.has(value)){matched.add(evidence.approved.get(value));changedSource=true;continue;}
     if(native){const original=[...evidence.approved].find(([text])=>nativeFormText(text)===value);

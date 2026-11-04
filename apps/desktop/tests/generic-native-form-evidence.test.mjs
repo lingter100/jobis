@@ -15,6 +15,10 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
     {id:'native-urlencoded',pass:true,noFile:true,enctype:'application/x-www-form-urlencoded'},
     {id:'native-redirect',pass:true,redirect:true},
     {id:'approved-personal-field',pass:true,extra:'<label>계좌번호<input name="accountNumber" value="approved-account-reference"></label>'},
+    {id:'opaque-query',pass:true,action:'/state?draftToken=opaque-query-only'},
+    {id:'final-query',action:'/state?submit=true',policyOnly:true,policyError:'FINAL_COMMIT_BLOCKED'},
+    {id:'opaque-body-query',action:'/state?draftToken=opaque-query-only',
+      extra:'<input style="display:none" name="bodyMetadata" value="opaque-query-only">',error:/REQUEST_UNKNOWN_VALUE/},
     {id:'changed-action',button:`onclick="this.form.action='/changed'"`,error:/NATIVE_FORM_CHANGED/},
     {id:'changed-field',form:`onsubmit="this.elements.answer.value='changed original'"`,error:/NATIVE_FORM_CHANGED/},
     {id:'changed-file',form:`onsubmit="this.elements.evidence.value=''"`,error:/NATIVE_FORM_CHANGED/},
@@ -39,7 +43,7 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
     if(request.url==='/receipt'){redirectReads++;response.setHeader('Content-Type','text/html');response.end('<p>Draft response</p>');return;}
     if(request.url.startsWith('/state'))neutralReads++;
     const row=cases.find(item=>'/'+item.id===request.url);response.setHeader('Content-Type','text/html; charset=utf-8');
-    response.end(row?`<form action="/state" method="post" enctype="${row.enctype??'multipart/form-data'}" ${row.form??''}>
+    response.end(row?`<form action="${row.action??'/state'}" method="post" enctype="${row.enctype??'multipart/form-data'}" ${row.form??''}>
       <label>Answer<textarea name="answer">${row.text??text}</textarea></label><input type="hidden" name="csrf" value="existing-token">
       ${row.noFile?'':'<label>Evidence<input name="evidence" type="file"></label>'}${row.extra??''}
       <button ${row.noButtonName?'':'name="operation"'} value="keep" type="submit" ${row.button??''}>Save draft</button>
@@ -78,6 +82,7 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
         else assert.equal(new URLSearchParams(captured.at(-1).toString()).get('answer'),'approved original\r\nsecond line');
       }else{if(item.captureError)await assert.rejects(run,item.captureError);else await assert.rejects(run);
         assert.equal(writes,before,item.id);assert.equal(grants,0,item.id);
+        if(item.policyError)assert.ok(policy.blocked.includes(item.policyError),item.id);
         if(!item.policyOnly&&!item.captureError)assert.ok(errors.some(error=>item.error.test(error)),item.id+': '+errors.join(','));}
       assert.equal(neutralReads,0,'변조된 GET 목적지로 이동하지 않음');
     }finally{clearTimeout(timer);await snapshot.close();await policy.close();await context.close();}
