@@ -61,7 +61,8 @@ export function fairyDraftManifest(state,target,fields,added=[]){
 function validateFileCounts(counts,values,path=[]){
  if(counts==null)return;
  if(typeof counts==='string'||typeof counts==='number'){
-  const files=fairyAt(values,path);require(Array.isArray(files)&&String(files.length)===String(counts),'PC_DRAFT_FILE_COUNT_CHANGED');return;
+  const files=fairyAt(values,path),length=Array.isArray(files)?files.length:(files===''||files==null)?0:null;
+  require(length!==null&&String(length)===String(counts),'PC_DRAFT_FILE_COUNT_CHANGED');return;
  }
  require(typeof counts==='object');
  for(const [k,v] of Object.entries(counts)){require(!['__proto__','constructor','prototype'].includes(k));validateFileCounts(v,values,[...path,k]);}
@@ -90,7 +91,7 @@ export function buildFairyDraftPlan({target,before,body,snapshot,receipts,upload
     (code===''||/^[A-Za-z0-9_-]{1,100}$/.test(code)&&t.fairySelection.proofKind==='live_exact_choice')&&
     String(fairyAt(values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')===code,'PC_DRAFT_SEARCH_SELECTION_INVALID');
    const recovered=recoveredValues.get(r.fieldRef);
-   if(recovered)require(!binding.search&&recovered.sha256===r.sha256,'PC_DRAFT_RECOVERY_INVALID');
+   if(recovered)require(recovered.sha256===r.sha256&&(!binding.search||t.fairySelection?.proofKind==='live_exact_choice'),'PC_DRAFT_RECOVERY_INVALID');
    require(text===(recovered?.text??t.state.value)&&fairyHash(text)===r.sha256,'PC_DRAFT_INPUT_NOT_READY');
    fields.push({key,binding,...(code?{searchSelection:true}:{})});questions.push({key,label:t.field.label,minLength:binding.minLength,maxLength:binding.maxLength,...(code?{siteSelectionSha256:fairyHash(code)}:{})});
   }

@@ -1,6 +1,23 @@
 import {fairyTarget,fairyHash,fairyBinding,fairyGroups,readFairyForm,FAIRY_API} from './fairy-form.mjs';
 const require=(ok,code='PC_FAIRY_UPLOAD_INVALID')=>{if(!ok)throw Error(code);};
-export function fairyFilePurpose(binding){return binding?.mode==='file'&&binding.scope==='경력'&&/(경력|재직)증명서/.test(binding.label)?'EMPLOYMENT_PROOF':null;}
+export function fairyFilePurpose(binding){
+ if(binding?.mode!=='file')return null;
+ if(binding.scope==='경력'&&/(경력|재직)증명서/.test(binding.label))return 'EMPLOYMENT_PROOF';
+ return binding.scope==='자격증'&&binding.filePurpose==='CERTIFICATE'?'CERTIFICATE':null;
+}
+/** 안내가 생략된 자격증 첨부도 DOM 제한과 제품의 10MiB 상한을 함께 적용한다. */
+export function fairyUploadPolicy(section,dom,purpose){
+ const guide=section.attrs?.guideDesc,formats=guide?.allowedFileFormat?.split(',');
+ const omitted=purpose==='CERTIFICATE'&&guide&&guide.allowedFileFormat==null&&guide.allowedFileSize==null;
+ if(!omitted&&(!Array.isArray(formats)||!formats.length||formats.some(f=>!['doc','pdf','image'].includes(f))||!/^\d+$/.test(guide.allowedFileSize)))return null;
+ if(Number(section.rules?.minCount?.value??0)>1||Number(section.rules?.maxCount?.value??1)<1)return null;
+ let accept=[...(omitted||formats.includes('pdf')?['.pdf']:[]),...(omitted||formats.includes('image')?['.png','.jpg','.jpeg']:[])];
+ const declared=(dom.accept||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);
+ const mime={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
+ if(declared.length)accept=accept.filter(ext=>declared.includes(ext)||declared.includes(mime[ext])||ext!=='.pdf'&&declared.includes('image/*'));
+ const maxBytes=omitted?10485760:Math.min(Number(guide.allowedFileSize)*1048576,10485760);
+ return accept.length&&Number.isSafeInteger(maxBytes)&&maxBytes>0?{accept,maxBytes}:null;
+}
 export function describeFairyUpload(e){
  if(e.tagName!=='INPUT'||e.type!=='file'||!e.isConnected||e.disabled||!e.id)return null;
  const box=e.parentElement,files=box?.querySelectorAll('input[type=file]'),counts=box?.querySelectorAll('input[name^="fileCount."]'),labels=box?.querySelectorAll('label');
@@ -26,10 +43,10 @@ export async function captureFairyUploads(page,form){
  const fields=[],targets=new Map(),descriptors=[],unreadReasons=[],handles=await page.locator('input[type=file]').elementHandles();
  try{for(const handle of handles){const dom=await handle.evaluate(describeFairyUpload),binding=dom&&fairyBinding(form,dom.name),purpose=fairyFilePurpose(binding);
   if(!purpose){unreadReasons.push('FAIRY_UPLOAD_REQUIRES_REVIEW');continue;}
-  const section=fairyGroups(form).find(g=>g.formId===binding.groupId).sections[binding.section],guide=section.attrs?.guideDesc;
-  if(guide?.allowedFileFormat!=='pdf,image'||!/^\d+$/.test(guide.allowedFileSize)){unreadReasons.push('FAIRY_UPLOAD_REQUIRES_REVIEW');continue;}
-  const maxBytes=Math.min(Number(guide.allowedFileSize)*1048576,10485760);if(!Number.isSafeInteger(maxBytes)||maxBytes<=0)continue;
-  const field={ref:'fairy'+fairyHash(dom.name).slice(0,24),kind:'FILE',label:binding.label,required:binding.required,maxLength:null,lengthUnit:null,filePurpose:purpose,accept:['.pdf','.png','.jpg','.jpeg'],maxBytes,options:[],controlType:null};
+  const section=fairyGroups(form).find(g=>g.formId===binding.groupId).sections[binding.section],policy=fairyUploadPolicy(section,dom,purpose);
+  if(!policy){unreadReasons.push('FAIRY_UPLOAD_REQUIRES_REVIEW');continue;}
+  const {accept,maxBytes}=policy;
+  const field={ref:'fairy'+fairyHash(dom.name).slice(0,24),kind:'FILE',label:binding.label,required:binding.required,maxLength:null,lengthUnit:null,filePurpose:purpose,accept,maxBytes,options:[],controlType:null};
   const t={handle,frame:page.mainFrame(),url:page.url(),field,meta:{platformBinding:{platform:'fairy',name:dom.name}},fairyUpload:{dom,binding}};t.state=await readFairyUpload(t);
   fields.push(field);targets.set(field.ref,t);descriptors.push({fairyUpload:binding,dom,field});
  }return {fields,targets,descriptors,unreadReasons};}

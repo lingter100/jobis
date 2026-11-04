@@ -376,7 +376,7 @@ export async function captureInputPage(page, context) {
   }
 }
 
-async function unchanged(page, snapshot, target) {
+async function unchanged(page, snapshot, target, allowMatchingAutofill=false) {
   require(!snapshot.blocked &&
     page.url() === snapshot.input.pageUrl &&
     target.frame.url() === target.url, "PC_INPUT_PAGE_CHANGED");
@@ -388,8 +388,9 @@ async function unchanged(page, snapshot, target) {
   else if(!target.mrsPhoto) require(JSON.stringify(await target.handle.evaluate(metadata)) ===
     JSON.stringify(target.meta), "PC_INPUT_FIELD_CHANGED");
   if (target.radio) await radioUnchanged(target);
-  require((await targetState(target)).hash ===
-    target.state.hash, "PC_INPUT_VALUE_CHANGED");
+  const current=await targetState(target);
+  require(current.hash===target.state.hash || allowMatchingAutofill&&target.fairyField?.mode==='text'&&target.state.empty,
+    "PC_INPUT_VALUE_CHANGED");
   const latest = await captureInputPage(page, snapshot.context);
   try {
     require(latest.input.pageRevision ===
@@ -397,6 +398,7 @@ async function unchanged(page, snapshot, target) {
   } finally {
     await latest.close();
   }
+  return current;
 }
 
 /** 승인한 한 칸만 입력한다. 받은 문자열을 코드나 요소 선택자로 해석하지 않는다. */
@@ -422,7 +424,7 @@ export async function applyApprovedField({
   require(target, "PC_INPUT_FIELD_UNKNOWN");
   require(typeof assertOwner === "function", "PC_INPUT_OWNER_CHECK_REQUIRED");
   snapshot.busy = true;
-  let bytes, option, transfer,
+  let inputStage='check_owner', bytes, option, transfer,
     started = false;
   const request = {
     observationHash,
@@ -433,7 +435,9 @@ export async function applyApprovedField({
   try {
     signal?.throwIfAborted();
     await assertOwner();
-    await unchanged(page, snapshot, target);
+    inputStage='check_before_resolve';
+    const observed=await unchanged(page, snapshot, target,true);
+    inputStage='resolve_material';
     let result = await client.resolve(device, approvalId, request);
     const verify = (result) =>
       require(result.approvalId === approvalId &&
@@ -443,6 +447,13 @@ export async function applyApprovedField({
           action.materialRef, "PC_APPROVED_MATERIAL_MISMATCH");
     verify(result);
     let material = result.material;
+    if(observed.hash!==target.state.hash){
+      // 검색 선택이 발급기관 등을 자동 채운 경우, 승인 원문과 같은 값만 읽어 인정한다.
+      // 다른 값·파일·검색 코드·날짜·라디오를 이 예외로 덮어쓰지 않는다.
+      require(action.action==='fill'&&material.kind==='profile'&&target.fairyField?.mode==='text'&&target.state.empty&&
+        observed.value===material.text&&hash(material.text)===material.sha256,'PC_INPUT_VALUE_CHANGED');
+      target.state=observed;
+    }
     if (action.action === "upload") {
       require(target.field.kind === "FILE" &&
         material.kind === "file", "PC_INPUT_KIND_MISMATCH");
@@ -484,9 +495,11 @@ export async function applyApprovedField({
     }
     signal?.throwIfAborted();
     await assertOwner();
+    inputStage='check_before_input';
     await unchanged(page, snapshot, target);
     signal?.throwIfAborted();
     started = true;
+    inputStage='apply_field';
     if(target.fairyField){
       require(action.action===(target.fairyField.mode==='radio'?'check':'fill'),'PC_INPUT_KIND_MISMATCH');
       await applyFairyField(page,target,material.text,async()=>{signal?.throwIfAborted();await assertOwner();});
@@ -582,6 +595,7 @@ export async function applyApprovedField({
       }
       }
     }
+    inputStage='verify_field';
     require(page.url() === snapshot.input.pageUrl &&
       target.frame.url() === target.url &&
       await targetConnected(target) && await targetVisible(target), "PC_INPUT_PAGE_CHANGED");
@@ -600,6 +614,7 @@ export async function applyApprovedField({
       submissionAuthorized: false,
     };
   } catch (error) {
+    error.inputStage=inputStage;
     if (started) snapshot.blocked = true;
     error.reobserve = !started && ["PC_INPUT_PAGE_CHANGED", "PC_INPUT_FIELD_CHANGED", "PC_INPUT_ELEMENT_CHANGED"].includes(error.message) && page.url() === snapshot.input.pageUrl;
     throw error;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {proposeFairyInterruptedDraft,resumeFairyInterruptedDraft,finishFairyInterruptedDraft} from '../src/fairy-interrupted-draft.mjs';
 import {chromium} from 'playwright';
 import {fairyHash,fairyTarget} from '../src/fairy-form.mjs';
+import {recheckFairyStoredSelection} from '../src/fairy-search-recovery.mjs';
 function fixture(){
  const group={id:8,title:'대학원',code:'graduate_school',formId:'graduate_school_8',desc:'합성',limitAppendCount:4,sections:[
   {id:80,title:'학교명',code:'school',formType:'textField',value:''},
@@ -29,6 +30,27 @@ test('원본 변경·누락·잘못된 영수증·기존 행 생성 후에는 �
 });
 test('조건부 원본이 분량·범위를 어기면 보정하거나 잘라 넣지 않는다',()=>{
  const f=fixture();f.source.materials[2].text='5';f.source.materials[2].sha256=fairyHash('5');assert.throws(()=>proposeFairyInterruptedDraft(f),/NUMBER_INVALID/);
+});
+
+test('완료된 검색 선택은 원문·실제 코드 증거가 있어야 별도 해시로 복구한다',()=>{
+ const f=fixture();Object.assign(f.before.form.forms[0].subCtgs[0].sections[0],{formType:'certificates',code:'certificate_name'});
+ assert.throws(()=>proposeFairyInterruptedDraft(f),/SEARCH_RECHECK/);
+ const ref=f.receipts[0].fieldRef;f.selectionProofs={[ref]:{value:f.source.materials[0].text,code:'SYNTHETIC_80',proofKind:'live_exact_choice'}};
+ const plan=proposeFairyInterruptedDraft(f),field=plan.after.fields.find(v=>v.key==='fairy-'+ref.slice(5));
+ assert.equal(field.siteSelectionSha256,fairyHash('SYNTHETIC_80'));assert.equal(plan.private.entries.filter(e=>e.recovered).length,1);
+ assert.equal(JSON.parse(plan.private.body).graduate_school_8[0].sections[0].certificates_code,'SYNTHETIC_80');
+ f.selectionProofs[ref].value='다른 원문';assert.throws(()=>proposeFairyInterruptedDraft(f),/SEARCH_RECHECK/);
+});
+
+test('코드 재확인은 GET만 사용하고 동명·다른 코드·검색 추가 페이지를 거절한다',async()=>{
+ const browser=await chromium.launch({headless:true});try{const page=await browser.newPage();let response,writeRequests=0;
+  await page.route('**/*',r=>{if(r.request().method()!=='GET')writeRequests++;return r.fulfill({contentType:r.request().url().includes('/dialog/')?'application/json':'text/html; charset=utf-8',body:r.request().url().includes('/dialog/')?JSON.stringify(response):'<input value="보존할 원문">'});});
+  await page.goto('https://kimm.fairy.im/application/application-forms/81?page=3');await page.evaluate(()=>{sessionStorage.setItem('access_token',JSON.stringify('synthetic'));sessionStorage.setItem('workspace',JSON.stringify('synthetic'));});
+  const binding={sectionId:80,search:{route:'certificate_name'}},proof={value:'합성 자격',code:'S80',proofKind:'live_exact_choice'};
+  response={data:[{name:proof.value,code:proof.code}],last_page:1};assert.deepEqual(await recheckFairyStoredSelection(page,binding,proof),proof);
+  for(const bad of [{data:[{name:proof.value,code:'OTHER'}],last_page:1},{data:[{name:proof.value,code:'S80'},{name:proof.value,code:'OTHER'}],last_page:1},{data:[{name:proof.value,code:'S80'}],last_page:2}]){response=bad;await assert.rejects(()=>recheckFairyStoredSelection(page,binding,proof),/SEARCH_RECHECK/);}
+  assert.equal(writeRequests,0);assert.equal(await page.locator('input').inputValue(),'보존할 원문');
+ }finally{await browser.close();}
 });
 test('재시작·다른 소유자·첨부가 섞인 복구는 브라우저 동작 전에 거절한다',async()=>{
  const device={ownerId:'1',deviceId:'d'},job={id:'j',state:'needs_review',ownerId:'1',deviceId:'d'};

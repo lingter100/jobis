@@ -5,6 +5,7 @@ import { advanceInputPage } from "./input-next-step.mjs";
 import { expandInputRow } from "./input-repeat-row.mjs";
 import {recoveredMrsPhoto} from './mrs-upload-recovery.mjs';
 import {preserveInputInterruption} from './input-interruption.mjs';
+import {safeInputFailure} from './input-failure.mjs';
 import {
   captureInputPage,
   applyApprovedField,
@@ -387,11 +388,8 @@ export async function runInputJob({
     }
     // 원문·경로·토큰이 섞일 수 있는 예외 메시지를 남기지 않고 복구 판단에 필요한 코드만 보존한다.
     if (journalCreated) {
-      const reason = /^[A-Z][A-Z_]{1,79}$/.test(error.code || error.message || "")
-        ? (error.code || error.message) : "UNEXPECTED_ERROR";
       await store.write("input-failure-" + job.id, {ownerId:device.ownerId,jobId:job.id,phase,
-        reason,type:["TypeError","ReferenceError","AgentError","Error"].includes(error.name)?error.name:"Error",
-        httpStatus:Number.isInteger(error.status)?error.status:0,at:Date.now()}).catch(()=>{});
+        ...safeInputFailure(error),at:Date.now()}).catch(()=>{});
     }
     if (!receiptSent) {
       const code =

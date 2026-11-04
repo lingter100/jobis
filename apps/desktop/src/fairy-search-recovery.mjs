@@ -1,7 +1,24 @@
 import {captureFairyFields,readFairyField} from './fairy-fields.mjs';
 import {inspectFairyDirectChoice} from './fairy-search.mjs';
-import {fairyAt,fairyHash} from './fairy-form.mjs';
+import {fairyAt,fairyHash,fairyTarget,FAIRY_API} from './fairy-form.mjs';
 const require=(ok)=>{if(!ok)throw Error('PC_DRAFT_SEARCH_RECHECK_REQUIRED');};
+
+/** 보호 기록의 실제 선택 코드를 현재 동일 검색의 유일한 결과와 대조한다. 입력·선택은 하지 않는다. */
+export async function recheckFairyStoredSelection(page,binding,proof){
+ const target=fairyTarget(page.url());require(binding.search&&proof?.proofKind==='live_exact_choice'&&typeof proof.value==='string'&&
+  proof.value.length>0&&proof.value.length<=200&&/^[A-Za-z0-9_-]{1,100}$/.test(proof.code));
+ const url=new URL(`${FAIRY_API}/api/myPage/application/dialog/${target.project}/${binding.search.route}`);
+ url.searchParams.set('itemId',String(binding.sectionId));url.searchParams.set('page','1');url.searchParams.set('search',proof.value);
+ const matched=await page.evaluate(async({url,proof})=>{
+  const get=key=>{try{return JSON.parse(sessionStorage.getItem(key)||'""');}catch{return '';}};
+  const token=get('access_token'),workspace=get('workspace');if(!token||!workspace)return false;
+  const r=await fetch(url,{headers:{Authorization:'Bearer '+token,workspace},redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)return false;
+  const raw=await r.text();if(raw.length>1000000)return false;const data=JSON.parse(raw);
+  if(data.last_page!==1||!Array.isArray(data.data)||data.data.length>100)return false;
+  const rows=data.data.filter(v=>v?.name===proof.value);return rows.length===1&&String(rows[0].code)===proof.code;
+ },{url:url.href,proof});require(matched);
+ return {value:proof.value,code:proof.code,proofKind:proof.proofKind};
+}
 
 /** 과거 선택 증거를 만들지 않는다. 현재 검색의 빈 결과·직접 입력 선택지만 읽어 재검증한다. */
 export async function recheckFairySearch(page,target,receipt,values){

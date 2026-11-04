@@ -67,11 +67,12 @@ export function fairyBinding(form,name){
  return {name,path:name.split('.'),groupId:group.formId,row:Number(m[2]),section:Number(m[3]),sectionId:section.id,scope,
   mode,conditional,groupTitle:group.title,label:`${scope} ${group.title} ${Number(m[2])+1}행 ${section.title}${m[6]==='start_date'?' 시작일':m[6]==='end_date'?' 종료일':''}`,
   required:section.isRequired===true,minLength,maxLength,options,min:section.rules?.min?.value??null,max:section.rules?.max?.value??null,
+  ...(mode==='file'&&section.code==='attach_file'&&group.code==='certificate'&&group.sections.some(s=>s.formType==='certificates')?{filePurpose:'CERTIFICATE'}:{}),
   ...(section.formType==='organizations'&&section.code==='organization_name'?{search:{route:section.code,codeKey:'organizations_code',dialog:'기관 선택'}}:
     section.formType==='majors'&&section.code==='major'?{search:{route:section.code,codeKey:'majors_code',dialog:'전공 선택'}}:
     section.formType==='certificates'&&section.code==='certificate_name'?{search:{route:section.code,codeKey:'certificates_code',dialog:'자격증 선택'}}:{})};
 }
-export const fairyScope=group=>group.ctgCode==='school'?'학력':group.ctgCode==='career'?'경력':group.code==='training_institute'?'교육':group.code==='experience'?'활동':group.code==='certificate'?'자격증':group.code==='language_tests'?'어학':'기타';
+export const fairyScope=group=>group.ctgCode==='school'?'학력':group.ctgCode==='career'?'경력':group.code==='training_institute'?'교육':group.code==='experience'?'활동':group.code==='language_tests'||group.sections?.some(s=>s.formType==='languageTests')?'어학':group.code==='certificate'?'자격증':'기타';
 
 export function fairyAt(value,path){let node=value;for(const key of path){if(node==null||!Object.hasOwn(node,key))return undefined;node=node[key];}return node;}
 export function fairySet(value,path,next){let node=value;for(const key of path.slice(0,-1)){require(node&&Object.hasOwn(node,key));node=node[key];}require(node&&Object.hasOwn(node,path.at(-1)));node[path.at(-1)]=next;}

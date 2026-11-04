@@ -4,12 +4,13 @@ import {fairyDraftManifest,buildFairyDraftPlan,verifyFairyPreparedPlan} from './
 import {draftManifestHash} from './draft-save-runner.mjs';
 import {captureInputState,inputSessionPolicy} from './input-site-session.mjs';
 import {runLiveDraftJob} from './live-draft-job.mjs';
+import {recheckFairyStoredSelection} from './fairy-search-recovery.mjs';
 const require=(ok,code='PC_DRAFT_RECOVERY_INVALID')=>{if(!ok)throw Error(code);};
 const equal=(a,b)=>draftManifestHash(a)===draftManifestHash(b);
 const rowFor=g=>Object.fromEntries(['id','title','code','desc','formId','ctgCode','sections'].map(k=>[k,structuredClone(g[k])]));
 
 /** 이미 확인한 영수증과 중앙 원본을 대조한다. 현재 화면에 다시 입력했다는 영수증은 만들지 않는다. */
-export function proposeFairyInterruptedDraft({target,before,receipts,source}){
+export function proposeFairyInterruptedDraft({target,before,receipts,source,selectionProofs={}}){
  require(source.inputJobState==='needs_review'&&source.submissionAuthorized===false&&/^[a-f0-9]{64}$/.test(source.sourceHash));
  require(receipts.length>0&&receipts.length<=30&&new Set(receipts.map(r=>r.fieldRef)).size===receipts.length);
  const names=new Map(),groups=fairyGroups(before.form);
@@ -22,13 +23,14 @@ export function proposeFairyInterruptedDraft({target,before,receipts,source}){
  const originals=new Map(source.bindings.map(b=>[b.fieldRef,b.materialRef])),materials=new Map(source.materials.map(m=>[m.materialRef,m]));
  const recovered=new Map();let groupId;
  for(const r of receipts){const b=names.get(r.fieldRef),m=materials.get(originals.get(r.fieldRef));
-  require(r.inputVerified===true&&r.persisted===false&&r.submissionAuthorized===false&&b&&!b.search&&b.mode!=='file'&&m?.kind==='profile'&&m.sha256===r.sha256&&fairyHash(m.text)===r.sha256&&r.materialRef===m.materialRef,'PC_DRAFT_RECOVERY_RECEIPT_MISMATCH');
+  require(r.inputVerified===true&&r.persisted===false&&r.submissionAuthorized===false&&b&&b.mode!=='file'&&m?.kind==='profile'&&m.sha256===r.sha256&&fairyHash(m.text)===r.sha256&&r.materialRef===m.materialRef,'PC_DRAFT_RECOVERY_RECEIPT_MISMATCH');
+  if(b.search){const proof=selectionProofs[r.fieldRef];require(proof?.proofKind==='live_exact_choice'&&proof.value===m.text&&typeof proof.code==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(proof.code),'PC_DRAFT_SEARCH_RECHECK_REQUIRED');}
   groupId??=b.groupId;require(groupId===b.groupId,'PC_DRAFT_RECOVERY_SCOPE_UNSUPPORTED');recovered.set(r.fieldRef,{...m,receipt:r});
  }
  const entries=[];
  for(const [ref,materialRef] of originals){const b=names.get(ref);if(b?.groupId!==groupId)continue;const m=materials.get(materialRef);
   require(m?.kind==='profile'&&fairyHash(m.text)===m.sha256&&b.mode!=='file');validateFairyText(b,m.text);
-  entries.push({ref,binding:b,material:m,recovered:recovered.has(ref)});
+  entries.push({ref,binding:b,material:m,recovered:recovered.has(ref),...(recovered.has(ref)&&b.search?{selectionProof:structuredClone(selectionProofs[ref])}:{})});
  }
  // 승인 자료의 학점은 성적 기준 라디오가 연 단 하나의 숫자 칸에만 연결한다.
  for(const e of [...entries])if(e.binding.mode==='radio'&&e.material.materialRef.endsWith(':gpaScale')){
@@ -42,13 +44,15 @@ export function proposeFairyInterruptedDraft({target,before,receipts,source}){
  require(entries.length<=30&&entries.length>=receipts.length&&receipts.every(r=>entries.some(e=>e.ref===r.fieldRef)));
  const group=groups.find(g=>g.formId===groupId),row=before.form.values[groupId]?.length??0,values=structuredClone(before.form.values);
  values[groupId]??=[];values[groupId].push(rowFor(group));
- for(const e of entries)fairySet(values,e.binding.path,e.binding.mode==='radio'?e.binding.options.find(o=>o.label===e.material.text).value:e.material.text);
- const fields=entries.map(e=>({key:'fairy-'+e.ref.slice(5),binding:e.binding})),added=[{groupId,count:row+1}];
+ for(const e of entries){fairySet(values,e.binding.path,e.binding.mode==='radio'?e.binding.options.find(o=>o.label===e.material.text).value:e.material.text);
+  if(e.selectionProof)fairyAt(values,e.binding.path.slice(0,-1))[e.binding.search.codeKey]=e.selectionProof.code;
+ }
+ const fields=entries.map(e=>({key:'fairy-'+e.ref.slice(5),binding:e.binding,...(e.selectionProof?{searchSelection:true}:{})})),added=[{groupId,count:row+1}];
  const beforeManifest=fairyDraftManifest(before,target,fields,added),afterManifest=fairyDraftManifest({...before,form:{...before.form,values}},target,fields,added);
  require(beforeManifest.formSha256===afterManifest.formSha256,'PC_DRAFT_UNAPPROVED_CHANGE');
  const body=Buffer.from(JSON.stringify({...values,btnMode:'tempSave'}));
  return {adapterId:FAIRY_ADAPTER,sectorId:target.sectorId,before:beforeManifest,after:afterManifest,
-  questions:entries.map(e=>({key:'fairy-'+e.ref.slice(5),label:e.binding.label,minLength:e.binding.minLength,maxLength:e.binding.maxLength})),
+  questions:entries.map(e=>({key:'fairy-'+e.ref.slice(5),label:e.binding.label,minLength:e.binding.minLength,maxLength:e.binding.maxLength,...(e.selectionProof?{siteSelectionSha256:fairyHash(e.selectionProof.code)}:{})})),
   recovery:{sourceHash:source.sourceHash,fields:receipts.map(r=>({key:'fairy-'+r.fieldRef.slice(5),materialRef:r.materialRef,sha256:r.sha256}))},
   private:{target,fields,added,body,bodySha256:fairyHash(body),before,entries,receipts,groupId}};
 }
@@ -60,6 +64,7 @@ export async function finishFairyInterruptedDraft({plan,consumed,checkApproval,p
  const p=plan.private,page=p.page;require(consumed.materials.length===p.entries.length);
  for(const e of p.entries){const approved=consumed.materials.find(m=>m.key==='fairy-'+e.ref.slice(5))?.material;
   require(approved?.materialRef===e.material.materialRef&&approved.sha256===e.material.sha256&&approved.text===e.material.text,'PC_DRAFT_APPROVAL_CHANGED');}
+ for(const e of p.entries.filter(e=>e.selectionProof))await recheckFairyStoredSelection(page,e.binding,e.selectionProof);
  await checkApproval();let capture=await captureFairyFields(page);const receipts=[...p.receipts],targets=new Map();
  try{
   const add=[...capture.controlTargets.values()].filter(t=>t.fairyRepeat.group.formId===p.groupId);
@@ -86,7 +91,8 @@ export async function finishFairyInterruptedDraft({plan,consumed,checkApproval,p
  for(const e of p.entries.filter(e=>e.recovered)){
   const current=fairyAt(values,e.binding.path);require(current===''||current==null,'PC_DRAFT_EXISTING_STATE_CHANGED');
   fairySet(values,e.binding.path,e.binding.mode==='radio'?e.binding.options.find(o=>o.label===e.material.text).value:e.material.text);
-  targets.set(e.ref,{field:{kind:e.binding.mode==='radio'?'RADIO':'TEXT',label:e.binding.label},fairyField:e.binding});recoveredValues.set(e.ref,e.material);
+  if(e.selectionProof){const parent=fairyAt(values,e.binding.path.slice(0,-1));require(parent[e.binding.search.codeKey]==null||parent[e.binding.search.codeKey]==='','PC_DRAFT_EXISTING_STATE_CHANGED');parent[e.binding.search.codeKey]=e.selectionProof.code;}
+  targets.set(e.ref,{field:{kind:e.binding.mode==='radio'?'RADIO':'TEXT',label:e.binding.label},fairyField:e.binding,fairySelection:e.selectionProof});recoveredValues.set(e.ref,e.material);
  }
  body=Buffer.from(JSON.stringify(values));
  const checked=buildFairyDraftPlan({target:p.target,before:p.before,body,snapshot:{targets},receipts,recoveredValues});
@@ -104,7 +110,9 @@ export async function resumeFairyInterruptedDraft(options){
  require(!(record??legacy).transferredUploads?.length,'PC_DRAFT_RECOVERY_SCOPE_UNSUPPORTED');
  const receipts=record?record.rounds.flatMap(r=>r.fields.map(f=>f.receipt)):legacy.receipts;
  const source=await client.recoverySource(device,job.id),target=fairyTarget(session.page.url()),before=await readFairyState(session.page,target);
- const plan=proposeFairyInterruptedDraft({target,before,receipts,source});
+ const selectionProofs=Object.fromEntries((record?.rounds??[]).flatMap(r=>r.fields.filter(f=>f.selectionProof).map(f=>[f.receipt.fieldRef,f.selectionProof])));
+ const plan=proposeFairyInterruptedDraft({target,before,receipts,source,selectionProofs});
+ for(const e of plan.private.entries.filter(e=>e.selectionProof))await recheckFairyStoredSelection(session.page,e.binding,e.selectionProof);
  plan.private.page=session.page;plan.private.state=await captureInputState(session.page,inputSessionPolicy(target.pageUrl));
  const preserve=async value=>store.write(key,{...await store.read(key),schema:'fairy-interrupted-recovery.v1',ownerId:device.ownerId,deviceId:device.deviceId,inputJobId:job.id,sourceHash:source.sourceHash,at:Date.now(),submissionAuthorized:false,...value});
  await preserve({phase:'preparing',originalReceipts:receipts,writeAttempted:false});

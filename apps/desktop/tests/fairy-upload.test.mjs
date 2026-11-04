@@ -3,7 +3,7 @@ import {createFairyTransfer,verifyFairyUploadRequest,fairyFileReference} from '.
 import {fairyTarget,fairyBinding,fairyHash} from '../src/fairy-form.mjs';
 import {buildFairyDraftPlan,fairyDraftManifest} from '../src/fairy-draft-state.mjs';
 import {chromium} from 'playwright';
-import {captureFairyUploads} from '../src/fairy-upload.mjs';
+import {captureFairyUploads,fairyUploadPolicy} from '../src/fairy-upload.mjs';
 const target=fairyTarget('https://kimm.fairy.im/application/application-forms/7?page=2');
 const group={id:9,formId:'career_9',title:'직장경력',code:'career',desc:'',limitAppendCount:3,sections:[{id:12,title:'경력증명서',formType:'file',value:'',isRequired:true}]};
 const form={isSubmitted:false,pages:[{page_idx:2}],forms:[{code:'career',subCtgs:[group]}],values:{}};
@@ -24,6 +24,28 @@ test('파일 업로드 요청의 항목·원본·기존 파일 교체 경계를 
  const extra=await payload(true);await assert.rejects(()=>verifyFairyUploadRequest(extra.body,extra.type,target,binding,file,bytes));
  assert.throws(()=>fairyFileReference([{...reference,filepath:'../other'}]));
 });
+
+test('자격증 그룹 증빙은 경력·어학과 구분하고 지원하는 형식만 공개한다',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><div><input type="file" id="proof" hidden multiple><input type="text" hidden name="fileCount.certificate_8.0.sections.1.value" value="0"><label for="proof">파일 첨부하기</label></div>'}));await page.goto(target.pageUrl);
+  const g={formId:'certificate_8',title:'자격증',code:'certificate',limitAppendCount:10,sections:[{id:1,title:'자격증명',formType:'certificates',code:'certificate_name'},{id:2,title:'파일첨부',code:'attach_file',formType:'file',attrs:{guideDesc:{allowedFileFormat:'doc,pdf,image',allowedFileSize:'100'}},rules:{minCount:{value:0},maxCount:{value:100}}}]};
+  const source={forms:[{code:'skill',subCtgs:[g]}]};let c=await captureFairyUploads(page,source);assert.equal(c.fields[0].filePurpose,'CERTIFICATE');assert.deepEqual(c.fields[0].accept,['.pdf','.png','.jpg','.jpeg']);assert.equal(c.fields[0].maxBytes,10485760);
+  g.sections[0].formType='languageTests';assert.equal((await captureFairyUploads(page,source)).fields.length,0);
+  g.sections[0].formType='certificates';g.sections[1].attrs.guideDesc.allowedFileFormat='doc';assert.equal((await captureFairyUploads(page,source)).fields.length,0);
+  g.sections[1].attrs.guideDesc.allowedFileFormat='pdf';g.sections[1].rules.minCount.value=2;assert.equal((await captureFairyUploads(page,source)).fields.length,0);
+ }finally{await browser.close();}
+});
+test('자격증 안내 생략 시 제품 상한과 DOM 형식 제한을 함께 지킨다',()=>{
+ const section={attrs:{guideDesc:{allowedFileCount:''}},rules:{minCount:{value:1}}};
+ assert.deepEqual(fairyUploadPolicy(section,{accept:''},'CERTIFICATE'),{accept:['.pdf','.png','.jpg','.jpeg'],maxBytes:10485760});
+ assert.deepEqual(fairyUploadPolicy(section,{accept:'image/*'},'CERTIFICATE').accept,['.png','.jpg','.jpeg']);
+ assert.deepEqual(fairyUploadPolicy(section,{accept:'application/pdf'},'CERTIFICATE').accept,['.pdf']);
+ assert.equal(fairyUploadPolicy(section,{accept:'.docx'},'CERTIFICATE'),null);
+ assert.equal(fairyUploadPolicy(section,{accept:''},'EMPLOYMENT_PROOF'),null);
+ section.attrs.guideDesc.allowedFileFormat='pdf';assert.equal(fairyUploadPolicy(section,{accept:''},'CERTIFICATE'),null);
+ section.attrs.guideDesc.allowedFileSize='2';assert.equal(fairyUploadPolicy(section,{accept:'application/pdf'},'CERTIFICATE').maxBytes,2097152);
+});
+
 test('전송 주소와 바이트·권한·중복을 검사하고 확정 참조만 보호 기록에 전달한다',async()=>{
  for(const mode of ['ok','revoked','wrong-bytes','redirect','wrong-name','duplicate']){
   let handler,forwards=0,aborts=0,recorded;const frame={},context={route:async(_,h)=>handler=h,unroute:async()=>{}};
