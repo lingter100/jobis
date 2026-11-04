@@ -77,7 +77,15 @@ test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완�
     const response={job:{...cleanJob,leaseToken:'c'.repeat(64)},program:cleanProgram,resume:{id:proof.resumeId,receiptsSha256:proof.receiptsSha256,pageRevision:proof.pageRevision,lastSequence:proof.lastSequence,nextSequence:proof.lastSequence+1}};
     await assert.rejects(pauses.take({device,job:cleanPaused,assertOwner:owner,response:{...response,program:{...cleanProgram,materialScopeHash:'e'.repeat(64)}}}),/RESUME_AUTHORIZATION_CHANGED/);
     const originalReceipt=structuredClone(entries.get('generic-job-'+cleanJob.id).receipts[0]);
-    const resumed=await pauses.take({device,job:cleanPaused,assertOwner:owner,response});mode='resume';
+    let resumed=await pauses.take({device,job:cleanPaused,assertOwner:owner,response});
+    await assert.rejects(runGenericActionJob({...cleanArgs,job:resumed.job,resumeState:resumed,transport:{...cleanArgs.transport,
+      program:async()=>{throw Object.assign(Error('PC_NETWORK_UNAVAILABLE'),{code:'PC_NETWORK_UNAVAILABLE',status:503});}}}),/PC_NETWORK_UNAVAILABLE/);
+    assert.equal(pauses.occupied,true);assert.equal(live.isClosed(),false);assert.equal(writes,0);assert.equal(opens,2);
+    assert.equal(await live.evaluate(()=>fetch('/draft',{method:'POST',body:'{}'}).then(()=>false,()=>true)),true);assert.equal(writes,0);
+    const retried=(await pauses.inspect({device,job:cleanPaused,assertOwner:owner})).proof;
+    assert.notEqual(retried.resumeId,proof.resumeId);
+    resumed=await pauses.take({device,job:cleanPaused,assertOwner:owner,response:{...response,job:{...response.job,leaseToken:'d'.repeat(64)},
+      resume:{...response.resume,id:retried.resumeId,pageRevision:retried.pageRevision}}});mode='resume';
     const result=await runGenericActionJob({...cleanArgs,job:resumed.job,resumeState:resumed});
     assert.equal(result.status,'save_requested_unverified');assert.equal(result.readback.status,'verified');
     assert.equal(writes,1);assert.equal(opens,2);assert.deepEqual(saved,{name:materials[0].text,email:materials[1].text});

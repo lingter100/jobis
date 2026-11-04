@@ -97,12 +97,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   };
   const persist=async phase=>{journal.phase=phase;journal.sequence=sequence;journal.receipts=receipts;await store.write(key,journal);};
   const preserve=async reason=>{
-    if(typeof preserveSession!=='function'||!session||!policy||!coverage||!journal||localSignal.aborted||
+    if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
       /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
     try{
       await assertOwner();await policy?.close();
       await snapshot?.close();snapshot=null;
-      preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,allowLoopbackForTest})===true;
+      preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,allowLoopbackForTest,networkFenced:true})===true;
       return preserved;
     }catch{return false;}
   };
@@ -113,7 +113,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     genericRequire(resumeState?resumeState.job===job&&resumeState.journal.pause?.state==='resuming'&&
       genericPlanDigest(previous)===genericPlanDigest(resumeState.journal):!previous,'PC_INPUT_RESTART_REQUIRES_REVIEW');
     try{program=await transport.program(device,job,localSignal);}catch(error){
-      if([404,409,503].includes(error.status)){notify('awaiting_program_approval','공통 자동 입력의 자료·작업 범위 승인을 기다리고 있어요. 기존 내용은 바꾸지 않습니다.');return {status:'awaiting_program_approval',inputAuthorized:false};}throw error;
+      if(!resumeState&&[404,409,503].includes(error.status)){notify('awaiting_program_approval','공통 자동 입력의 자료·작업 범위 승인을 기다리고 있어요. 기존 내용은 바꾸지 않습니다.');return {status:'awaiting_program_approval',inputAuthorized:false};}throw error;
     }
     programValid(program,job,device);
     if(resumeState)genericRequire(genericPlanDigest(program)===genericPlanDigest(resumeState.program),'PC_INPUT_PROGRAM_CHANGED');
