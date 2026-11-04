@@ -70,6 +70,8 @@ def main(validate_rows=validate_training_rows, encoder=encode, loader=load_rows)
     parser.add_argument("--allow-shared-gpu", action="store_true")
     parser.add_argument("--encode-only", action="store_true")
     parser.add_argument("--checkpoint-selection", choices=['minimum-dev-loss', 'final'], default='minimum-dev-loss')
+    parser.add_argument("--keep-epoch-adapters", action="store_true",
+                        help="개발셋 생성 비교를 위해 epoch별 adapter를 별도로 보존한다")
     args = parser.parse_args()
     if not args.encode_only and os.environ.get("CUDA_VISIBLE_DEVICES") != "0":
         raise ValueError("GPU0_REQUIRED")
@@ -123,7 +125,8 @@ def main(validate_rows=validate_training_rows, encoder=encode, loader=load_rows)
               "precision": "bfloat16", "vision_frozen": True, "uses_screenshots": False,
               "memory_cap_gib": cap, "initial_free_mib": free, "existing_pids": active.splitlines(),
               "total_steps": steps, "encoding": encoding, "test_loaded": False,
-              "selection": args.checkpoint_selection, "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              "selection": args.checkpoint_selection, "keep_epoch_adapters": args.keep_epoch_adapters,
+              "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               "data_report_sha256": hashlib.sha256((args.data / "report.json").read_bytes()).hexdigest()}
     (args.out / "config.json").write_text(json.dumps(config, indent=2))
     print(json.dumps({"event": "training_started", "total_steps": steps, "encoding": encoding}), flush=True)
@@ -175,6 +178,11 @@ def main(validate_rows=validate_training_rows, encoder=encode, loader=load_rows)
         metrics.append({"epoch": epoch+1, "dev_loss": dev_loss, "train_loss": loss_sum/len(train)})
         if dev_loss < best_loss:
             best_loss, best_epoch = dev_loss, epoch+1
+        if args.keep_epoch_adapters:
+            epoch_path = args.out / f"adapter-epoch-{epoch+1}"
+            if epoch_path.exists():
+                raise ValueError("EPOCH_ADAPTER_EXISTS_NO_OVERWRITE")
+            model.save_pretrained(epoch_path, safe_serialization=True)
         if ((args.checkpoint_selection == 'minimum-dev-loss' and best_epoch == epoch+1)
                 or (args.checkpoint_selection == 'final' and epoch+1 == args.epochs)):
             model.save_pretrained(args.out / "adapter-best", safe_serialization=True)
