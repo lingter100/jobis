@@ -1,6 +1,7 @@
 import { GENERIC_DRAFT, genericDigest, genericHash, genericIrreversibleUrl,genericPlanDigest, genericRequire } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
 import { reconnectGenericTarget } from './generic-target-rebind.mjs';
+import {captureNativeDraftForm,verifyNativeDraftForm,nativeFormText} from './generic-native-form-evidence.mjs';
 
 const MAX_BODY=82*1024*1024;
 const key=value=>String(value).toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
@@ -56,7 +57,8 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
     if(target.meta.type==='radio' && (material.text===target.meta.name||material.boolean===true))
       approved.set(await target.handle.evaluate(element=>element.value),material.sha256);
   }
-  return {page,snapshot,target,baseline,named,fields,materials,approved,
+  const nativeForm=GENERIC_DRAFT.test(target.meta.name)?await captureNativeDraftForm(target):null;
+  return {page,snapshot,target,baseline,named,fields,materials,approved,nativeForm,
     sourceSha256:material?.sha256??null,uploadSha256s:uploadMaterials?.map(item=>item.sha256),origin:snapshot.context.allowedOrigin,
     label:target.meta.name,elementRef:target.element.ref,wireName:await target.handle.getAttribute('name')};
 }
@@ -188,6 +190,7 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   const approvedNames=new Set([...evidence.materials.values()].filter(item=>item.kind==='file').map(item=>item.file.name));
   const decoded=parsed(body,contentType,approvedNames),matched=new Set();let changedSource=false,draftMarker=false;
   const draftIntent=plan.operation==='click'&&GENERIC_DRAFT.test(evidence.label);
+  const native=draftIntent?await verifyNativeDraftForm(evidence.nativeForm,request,decoded):null;
   const queryValues=[...url.searchParams].map(([name,value])=>({path:[name],value}));
   for(const item of [...decoded.values,...queryValues]){
     const leaf=item.path.at(-1),value=scalar(item.value),normal=key(leaf);
@@ -196,7 +199,10 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     genericRequire(!(draftIntent&&draftFlag(leaf)&&/^(?:false|0)$/i.test(value)),'PC_GENERIC_REQUEST_DRAFT_FLAG_CONFLICT');
     if(draftKey(leaf)&&(isDraft(item.value)||draftFlag(leaf)&&/^(?:true|1)$/.test(value))){draftMarker=true;continue;}
     if(evidence.approved.has(value)){matched.add(evidence.approved.get(value));changedSource=true;continue;}
+    if(native){const original=[...evidence.approved].find(([text])=>nativeFormText(text)===value);
+      if(original){matched.add(original[1]);changedSource=true;continue;}}
     if(evidence.named.get(leaf)?.has(value)||evidence.baseline.has(value))continue;
+    if(native?.textValues.has(value))continue;
     if(item.value===null||value===''||value==='false')continue;
     // 파일 전송의 부수 메타데이터도 승인 원본에서 나온 값에 한한다.
     const file=[...evidence.materials.values()].find(material=>material.kind==='file'&&
@@ -207,6 +213,8 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   }
   const transmittedFiles=new Set();
   for(const part of decoded.files){
+    // 비어 있는 native 파일칸의 표준 multipart 자리표시자는 첨부 성공이 아니다.
+    if(native?.emptyFiles.has(part.name)&&part.filename===''&&part.bytes.length===0)continue;
     const sha=genericHash(part.bytes);
     const material=[...evidence.materials.values()].find(item=>item.kind==='file'&&item.sha256===sha&&
       item.file.sizeBytes===part.bytes.length&&(item.file.mimeType===part.mimeType||part.json&&part.mimeType===null)&&
@@ -225,11 +233,12 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   for(const [name,originals] of evidence.named){
     if(![...originals].some(Boolean)||name===evidence.wireName)continue;
     const supplied=decoded.values.filter(item=>item.path.at(-1)===name);
-    genericRequire(!supplied.length||originals.size===1&&supplied.every(item=>originals.has(scalar(item.value))),'PC_GENERIC_REQUEST_EXISTING_VALUE_CHANGED');
+    genericRequire(!supplied.length||originals.size===1&&supplied.every(item=>originals.has(scalar(item.value))||
+      native&&[...originals].some(value=>nativeFormText(value)===scalar(item.value))),'PC_GENERIC_REQUEST_EXISTING_VALUE_CHANGED');
   }
   if(['fill','select','check','upload'].includes(plan.operation)&&evidence.target)
     await reconnectGenericTarget(evidence.page,evidence.snapshot,evidence.target);
-  for(const original of evidence.fields){
+  for(const original of native?[]:evidence.fields){
     let unchanged=false;
     try{const handle=original.target?(await reconnectGenericTarget(evidence.page,evidence.snapshot,original.target)).handle:original.handle;
       unchanged=await handle.evaluate(element=>element.isConnected)&&genericDigest((await handle.evaluate(describeGenericElement)).state)===original.sha256;}catch{}
@@ -237,7 +246,7 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   }
   let effect;
   if(draftIntent){
-    genericRequire(draftMarker||/(?:^|[/_-])(?:drafts?|temporary|temp-save|save-draft|autosave)(?:$|[/_.?-])/i.test(url.pathname),'PC_GENERIC_DRAFT_EFFECT_UNCONFIRMED');effect='draft_save';
+    genericRequire(native||draftMarker||/(?:^|[/_-])(?:drafts?|temporary|temp-save|save-draft|autosave)(?:$|[/_.?-])/i.test(url.pathname),'PC_GENERIC_DRAFT_EFFECT_UNCONFIRMED');effect='draft_save';
   }else if(plan.operation==='upload'){genericRequire(decoded.files.length>0,'PC_GENERIC_REQUEST_FILE_BYTES_MISSING');effect='file_upload';}
   else if(['fill','select','check'].includes(plan.operation)){genericRequire(changedSource&&matched.has(evidence.sourceSha256),'PC_GENERIC_REQUEST_SOURCE_MISSING');effect='field_update';}
   else if(plan.operation==='click'&&/^(?:다음|다음 단계|이전|이전 단계|next|continue|previous|back)$/i.test(evidence.label))effect='navigation';

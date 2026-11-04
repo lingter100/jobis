@@ -63,7 +63,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
   const checkType=['checkbox','radio'].includes(target?.meta.type)?target.meta.type:target?.meta.role;
   const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':action.action;
   const operationId=genericDigest([context.jobId,snapshot.observation.id,action]);
-  let material,uploadMaterials,payloads=[],lease,selectionTarget,reserved=false,attempted=false;
+  let material,uploadMaterials,payloads=[],lease,requestEvidence,selectionTarget,reserved=false,attempted=false;
   const receipt={schema_version:'web-action.receipt.v1',operationId,ownerId:context.ownerId,jobId:context.jobId,
     observationId:snapshot.observation.id,pageRevision:snapshot.observation.pageRevision,action:action.action,
     elementRef:action.element_ref,status:'needs_review',writeAttempted:false,submissionAuthorized:false};
@@ -164,7 +164,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
-    lease.bindEvidence(await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials}));
+    requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials});
+    lease.bindEvidence(requestEvidence);
     const previous=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)});
     if(previous?.status==='completed') {
       genericRequire(previous.receipt?.operationId===operationId,'PC_GENERIC_JOURNAL_MISMATCH');
@@ -229,6 +230,6 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED'}).catch(()=>{});
     throw error;
   } finally {
-    snapshot.busy=false;for(const item of payloads)item.buffer.fill(0);await lease?.close();
+    snapshot.busy=false;for(const item of payloads)item.buffer.fill(0);await lease?.close();await requestEvidence?.nativeForm?.close();
   }
 }

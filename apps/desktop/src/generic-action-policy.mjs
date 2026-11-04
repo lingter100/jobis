@@ -95,6 +95,12 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const method = request.method();
     const irreversible = genericIrreversibleUrl(url);
     const read = ['GET','HEAD','OPTIONS'].includes(method);
+    if(read&&request.isNavigationRequest()&&active?.evidence?.nativeForm){
+      const prior=request.redirectedFrom();
+      const savedRedirect=method==='GET'&&url.origin===allowedOrigin&&request.frame()===active.evidence.nativeForm.frame&&
+        prior?.method()==='POST'&&active.sent.has(prior)&&(await prior.response())?.status()===303;
+      if(!savedRedirect){active.blocked.push('PC_GENERIC_NATIVE_FORM_REQUEST_CHANGED');return route.abort();}
+    }
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
