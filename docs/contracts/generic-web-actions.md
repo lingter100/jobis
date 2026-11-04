@@ -24,7 +24,7 @@
 
 기존 기기 Bearer 인증을 사용하고 브라우저 Origin 요청은 거절한다. 요청은 `leaseToken`, `expectedOwnerId`, `siteSessionId`, HTTPS `pageOrigin`, `pageRevision`, 증가하는 `sequence`, 기존 관찰이 있는 경우 `anchorObservationId/Hash/PageRevision`, 그리고 `goal/history/elements`를 포함한다.
 
-요소는 최대 256개이고 관찰 JSON은 60KB까지다. 넘는 요소를 몰래 잘라내지 않고 오류로 돌려준다. 비밀번호·숨김 입력은 모델 대상으로 받지 않는다. 모델은 엄격한 JSON `{action, element_ref}`만 돌려주며 임의 JavaScript나 Playwright 코드를 반환하지 않는다. 현재 관찰에 없는 ref는 거절한다.
+요소는 최대 256개, 한 요소의 선택지는 256개이고 관찰 JSON은 512KiB까지다. 80개 이상의 실제 크기 양식이 기존 60KB에서 막혀 PC·중앙·AI의 구조 제한을 맞췄다. 넘는 요소나 선택지를 몰래 잘라내지 않고 오류로 돌려준다. 입력 바이트 제한을 통과해도 모델 문맥 토큰 예산은 별도로 검사한다. 비밀번호·숨김 입력은 모델 대상으로 받지 않는다. 모델은 엄격한 JSON `{action, element_ref}`만 돌려주며 임의 JavaScript나 Playwright 코드를 반환하지 않는다. 현재 관찰에 없는 ref는 거절한다.
 
 실제 DOM에 있는 파일 형식 `accept`, `multiple/disabled`, 수치·날짜의 `min/max/step`, `pattern/minLength`, 분량 `limits`, 선택 비활성 인덱스 `disabledOptions`도 optional로 전달한다. 없는 제약을 추측해서 채우지 않는다. 비활성 요소에는 실행권을 발급하지 않는다. 내부 AI HTTP 전송은 HTTP1.1을 명시한다. ASGI 서버와 h2c 업그레이드의 본문 유실 문제는 [TS-0069](../records/troubleshooting/0069-generic-action-http-body.md)에 기록한다.
 
@@ -92,6 +92,17 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 저장 전에 누락을 발견하면 optional `completion`을 함께 보낸다. `schemaVersion:generic-completion.v1`, `blocked`, `approvedFileCount`, `missingRequired`, `mismatchedApproved`, `pendingUploads`, `unresolvedFiles`로 구성한다. 각 목록의 label은 160자, 최대 256항목이며 값·파일명은 넣지 않는다. 승인 파일 수와 자료 참조를 중앙 범위와 대조한다. 필수 누락·승인 값 변경·업로드 대기·승인 파일의 매칭 미확인이 있으면 blocked:true여야 한다. 이 결과도 `job.result.completion`에 남겨 다음 실행이 이미 완료한 쓰기를 반복하지 않고 원인을 보여주게 한다.
 
+## 앱 종료 뒤 별도 읽기 재조회
+
+앱이 입력한 직후 꺼졌다면 서버가 응답을 못 받았어도 사이트에는 값이 들어갔을 수 있다. 이때 똑같이 다시 입력하면 학력 행이나 첨부가 중복될 수 있다. 따라서 기존 작업을 재실행하는 대신, 웹의 **입력 없이 저장 상태 다시 확인**으로 새 연결에서 읽기만 요청한다. 이전 쓰기 승인이 만료됐어도 현재 소유자와 연결 PC를 확인하여 새 10분 읽기 권한을 발급한다. 입력·첨부·저장 권한을 살리는 것은 아니다.
+
+- 웹 `POST /automation-input/jobs/{job}/action-rechecks`: `{id,expectedOwnerId}`. 같은 ID 재전송은 기존 재조회만 반환한다. `DELETE /.../action-rechecks/{id}?expectedOwnerId=...`는 읽기만 취소한다.
+- 기기 `POST /pc-question-agent/devices/{device}/input/action-rechecks/claim`: 기존 프로그램·원본 자료 hash·행동별 식별자를 묶은 `snapshotHash/expected`와 읽기 lease를 받는다. 같은 경로의 `/{id}/check`와 `/{id}/result`가 현재 소유자·기기·만료·원래 기록 불변을 재검사한다.
+- V34 별도 원장은 원래 action·receipt·job result를 덮어쓰지 않는다. 원문이나 파일 bytes를 새 원장에 저장하지 않는다. PC도 원래 보호 journal을 읽기만 하고 새 `generic-recheck-*` 기록을 사용한다.
+- PC에 원래 기대값이 없는 항목은 추측하지 않는다. 중앙 예상 항목 전부가 텍스트 exact_match 또는 파일 bytes_match이고 PC가 명시적으로 verified를 보고한 경우에만 `readback_verified`다. 파일 표시만 일치하거나 일부만 확인하면 needs_review다.
+- 웹은 별도 재조회 결과로 현재 설명을 정정하되 원래 중단 상태와 당시 기록은 보존한다. 재조회가 확인한 것은 이전 승인 자료의 현재 일치 여부다. 전체 양식 완성·최종 제출을 뜻하지 않는다. 다른 입력 작업이 시작되면 읽기 판정도 중단한다.
+- 결과 응답 유실 시에는 같은 결과 hash만 다시 전달한다. 읽기 조회 자체나 이전 쓰기를 반복할 이유로 사용하지 않는다.
+
 ## 검증 근거와 남은 범위
 
-중앙 계약은 H2/MockMvc 및 로컬 모의 HTTP 시험으로 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단을 확인한다. 추가로 별도 실제 MySQL DB에서 V1~V32 적용과 기존 회원·이력·답변·파일 API 저장, 기기 연결, 프로그램 승인을 확인했다([TS-0068](../records/troubleshooting/0068-generic-action-mysql-collation.md)). 기존 PC 관찰→기기 인증 중앙 API→AI 관찰 계약도 읽기 전용 진단으로 통과했다. 이 진단의 모델 호출·사이트 쓰기는 0건이며, 현재 모델을 붙인 전체 입력·임시저장·새 연결 재조회와 실제 설치본·채용 사이트 검증은 완료되지 않았다.
+중앙 계약은 H2/MockMvc 및 로컬 모의 HTTP 시험으로 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단을 확인한다. 추가로 별도 실제 MySQL DB에서 V1~V33 적용과 기존 회원·이력·답변·파일 API 저장, 기기 연결, 프로그램 승인을 확인했다([TS-0068](../records/troubleshooting/0068-generic-action-mysql-collation.md)). 기존 PC 관찰→기기 인증 중앙 API→AI 관찰 계약도 읽기 전용 진단으로 통과했다. 이 진단의 모델 호출·사이트 쓰기는 0건이며, 현재 모델을 붙인 전체 입력·임시저장·새 연결 재조회와 실제 설치본·채용 사이트 검증은 완료되지 않았다.
