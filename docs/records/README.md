@@ -80,6 +80,7 @@
 | [TS-0068](troubleshooting/0068-generic-action-mysql-collation.md) | 실제 MySQL에서 범용 실행 원장 외래 키 생성 실패 | api | 해결 |
 | [TS-0069](troubleshooting/0069-generic-action-http-body.md) | 내부 AI 요청의 h2c 업그레이드로 본문 유실 | api | 해결 — 전송·계약 검증 |
 | [TS-0070](troubleshooting/0070-packaged-draft-polling.md) | 패키지 초안 조회 타이머 누적 | web | 완료 |
+| [TS-0071](troubleshooting/0071-check-rerender-readback.md) | 체크 입력 뒤 DOM 교체의 재조회 실패 | ai | 완료 |
 
 ## 실험
 
