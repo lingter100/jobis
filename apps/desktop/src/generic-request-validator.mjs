@@ -1,5 +1,6 @@
 import { GENERIC_DRAFT, genericDigest, genericHash, genericIrreversibleUrl,genericPlanDigest, genericRequire } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
+import { reconnectGenericTarget } from './generic-target-rebind.mjs';
 
 const MAX_BODY=82*1024*1024;
 const key=value=>String(value).toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
@@ -27,7 +28,7 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
       const values=named.get(wire.name)??new Set();values.add(scalar(wire.value));named.set(wire.name,values);
     }
     if(ref!==target.element.ref && item.meta.state!=='' && item.meta.state!==false && !(Array.isArray(item.meta.state)&&!item.meta.state.length))
-      fields.push({handle:item.handle,sha256:genericDigest(item.meta.state)});
+      fields.push({handle:item.handle,target:item,sha256:genericDigest(item.meta.state)});
   }
   for(const frame of page.frames()) {
     let parent=frame;while(['about:blank','about:srcdoc'].includes(parent.url())&&parent.parentFrame())parent=parent.parentFrame();
@@ -182,10 +183,12 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     const supplied=decoded.values.filter(item=>item.path.at(-1)===name);
     genericRequire(!supplied.length||originals.size===1&&supplied.every(item=>originals.has(scalar(item.value))),'PC_GENERIC_REQUEST_EXISTING_VALUE_CHANGED');
   }
+  if(['fill','select','check','upload'].includes(plan.operation)&&evidence.target)
+    await reconnectGenericTarget(evidence.page,evidence.snapshot,evidence.target);
   for(const original of evidence.fields){
     let unchanged=false;
-    try{unchanged=await original.handle.evaluate(element=>element.isConnected)&&
-      genericDigest((await original.handle.evaluate(describeGenericElement)).state)===original.sha256;}catch{}
+    try{const handle=original.target?(await reconnectGenericTarget(evidence.page,evidence.snapshot,original.target)).handle:original.handle;
+      unchanged=await handle.evaluate(element=>element.isConnected)&&genericDigest((await handle.evaluate(describeGenericElement)).state)===original.sha256;}catch{}
     genericRequire(unchanged,'PC_GENERIC_REQUEST_EXISTING_DOM_CHANGED');
   }
   let effect;

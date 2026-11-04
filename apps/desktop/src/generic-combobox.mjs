@@ -3,12 +3,13 @@ import { describeGenericElement } from './generic-action-observer.mjs';
 import { genericDigest,genericRequire } from './generic-action-policy.mjs';
 
 /** 입력칸은 모델이 고르고, 값은 중앙 승인 자료에서 받는다. 옵션 순서나 회사명을 알지 않는다. */
-export async function selectGenericCombobox({target,text,signal,check}){
+export async function selectGenericCombobox({target,text,signal,check,reconnect=async()=>target}){
   genericRequire(target.meta.role==='combobox'&&!target.meta.multiple&&typeof text==='string','PC_GENERIC_NOT_SELECTABLE');
   await check();signal?.throwIfAborted();
   if((target.meta.editable||['input','textarea'].includes(target.meta.tag)&&!target.meta.readonly)&&target.meta.state==='')
     await target.handle.fill(text,{timeout:5000});
   else await target.handle.click({timeout:5000});
+  await reconnect();
   const deadline=Date.now()+5000;let prior=null,since=0;
   while(Date.now()<deadline){
     await check();signal?.throwIfAborted();
@@ -32,6 +33,7 @@ export async function selectGenericCombobox({target,text,signal,check}){
         const selected=matches[0],latest=await selected.handle.evaluate(describeGenericElement);
         genericRequire(!latest.disabled&&latest.visible&&latest.name===text,'PC_GENERIC_OPTION_CHANGED');
         await selected.handle.click({timeout:5000});
+        await reconnect();
         const control=await target.handle.evaluate(describeGenericElement);
         genericRequire(control.state===text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
         return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false};

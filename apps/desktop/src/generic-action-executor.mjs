@@ -2,6 +2,7 @@ import { assertGenericSnapshot, describeGenericElement } from './generic-action-
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox } from './generic-combobox.mjs';
 import { languageEvidenceStatus,genericFilePurposeEvidence } from './generic-file-purpose.mjs';
+import { reconnectGenericTarget } from './generic-target-rebind.mjs';
 import { genericFileSelection,inspectGenericSelectedFiles,genericFilesMatch,
   assertGenericAttachmentAreaEmpty,loadGenericFileBytes } from './generic-file-selection.mjs';
 import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
@@ -173,6 +174,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await lease.consume();signal?.throwIfAborted();snapshot.used=true;
     if(!already) {
       attempted=true;receipt.writeAttempted=true;
+      try{
       if(operation==='click') await target.handle.click({timeout:5000});
       else if(operation==='fill') await target.handle.fill(material.text,{timeout:5000});
       else if(operation==='select'){
@@ -180,18 +182,27 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         else receipt.selection=await selectGenericCombobox({target,text:material.text,signal,check:async()=>{
           await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
           genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
-        }});
+        },reconnect:()=>reconnectGenericTarget(page,snapshot,target,signal)});
       }
       else if(operation==='check'){
         if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
         else await target.handle.click({timeout:5000});
       }
       else await target.handle.setInputFiles(payloads,{timeout:5000});
+      }catch(error){
+        // 이미 일어난 클릭/입력을 반복하지 않는다. 교체된 동일 항목의 값 확인만 허용한다.
+        if(!/not attached|detached|not connected/i.test(error.message))throw error;
+        genericRequire((operation!=='click'||selectionTarget)&&!(operation==='select'&&meta.role==='combobox'),'PC_GENERIC_ACTION_DISPATCH_UNCONFIRMED');
+        receipt.dispatchInterruptedByRender=true;
+      }
     }
+    if(operation!=='click')await reconnectGenericTarget(page,snapshot,target,signal);
+    if(target.reconnectedAfterRender)receipt.reconnectedAfterRender=true;
     if(operation==='click') {
       receipt.verified=false;receipt.saveRequested=GENERIC_DRAFT.test(meta.name);
       receipt.status=receipt.saveRequested?'save_requested_unverified':'action_dispatched';
       if(selectionTarget){
+        await reconnectGenericTarget(page,snapshot,selectionTarget,signal);
         const selected=await selectionTarget.handle.evaluate(describeGenericElement);
         genericRequire(selected.state===material.text,'PC_GENERIC_OPTION_SELECTION_MISMATCH');
         receipt.verified=true;receipt.selection={controlledElementRef:selectionTarget.element.ref,labelVerified:true,
@@ -207,6 +218,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         operation==='check'?actual.state===desired:actual.state===material.text,'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.status='input_verified';receipt.verified=true;
       if(operation==='select'&&meta.tag==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
+      else if(operation==='select'&&meta.role==='combobox'&&!receipt.selection)receipt.selection={labelVerified:true,stateSha256:genericDigest(actual.state),serverCodeVerified:false};
     }
     receipt.alreadyMatched=already;
     receipt.network=await lease.verify();
