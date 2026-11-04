@@ -10,10 +10,10 @@ import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-acti
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
-  const html=()=>`<label>Name<input name="name" value="${storedName}"></label><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
+  const html=(value=storedName)=>`<label>Name<input required name="name" value="${value}"></label><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
   const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
     request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
-    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(html());}});
+    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/empty'?html(''):html());}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
   const device={deviceId:'11111111-1111-4111-8111-111111111111',ownerId:'7',credential:'mock-device-credential',expiresAt};
@@ -21,7 +21,7 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt,leaseToken:'a'.repeat(64),actionProgram:{id:'program-1'}};
   const program={id:'program-1',ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin,expiresAt,
     inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'b'.repeat(64),allowedActions:['fill','click','done','needs_user_input'],maxSteps:10};
-  const original='Original 원문',requests=[],results=[];let currentObservation;
+  const original='Original 원문',requests=[],results=[];let currentObservation,suggestions=0;
   const material={approved:true,ownerId:'7',jobId:job.id,materialRef:'profile:name',revision:'1',kind:'profile',text:original,sha256:genericHash(original)};
   const client=new AgentClient('https://k15b103.p.ssafy.io:28443',async(url,options)=>{
     const body=JSON.parse(options.body);requests.push({url,body});
@@ -31,11 +31,14 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     const operation=url.split('/').at(-1);let response;
     if(operation==='program')response=program;
     else if(operation==='suggest'){
+      suggestions++;
       assert.equal(JSON.stringify(body).includes(original),false);currentObservation=body;
+      if(suggestions===2){assert.equal(saved,0);assert.equal(requests.some(row=>row.url.endsWith('/authorize')),false);
+        assert.equal(JSON.parse(body.history.at(-1)).result,'save_blocked');}
       const field=body.elements.find(element=>element.name==='Name'),save=body.elements.find(element=>element.name==='Save draft');
       response={contractVersion:'web-action-suggestion.v1',jobId:job.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
         sequence:body.sequence,observationHash:genericDigest(body.elements),modelRef:'mock-policy-not-trained-model',
-        suggestion:field.valuePresent?{action:'click',element_ref:save.ref}:{action:'fill',element_ref:field.ref},
+        suggestion:suggestions===1||field.valuePresent?{action:'click',element_ref:save.ref}:{action:'fill',element_ref:field.ref},
         inputAuthorized:false,submissionAuthorized:false};
     }else if(operation==='resolve')response=material;
     else if(operation==='authorize'){
@@ -76,7 +79,8 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(observationRecord.request.elements.some(row=>Object.hasOwn(row,'value')),false);
     assert.equal(JSON.stringify(observationRecord).includes(job.leaseToken),false);
     assert.equal(JSON.stringify(observationRecord).includes(device.credential),false);
-    assert.equal(journal.suggestionHttpRequests,2);
+    assert.equal(journal.suggestionHttpRequests,3);
+    assert.equal(journal.saveRecoveries.length,1);assert.equal(journal.saveRecoveries[0].writeDispatched,false);
     const before=structuredClone(journal),requestCount=requests.length;
     await assert.rejects(runGenericActionJob(args),/RESTART_REQUIRES_REVIEW/);
     assert.deepEqual(entries.get('generic-job-'+job.id),before);assert.equal(saved,1);assert.equal(opens,1);assert.equal(requests.length,requestCount);
@@ -97,5 +101,33 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(stoppedResults[0].completion.coverage.existingUnverifiedFields,1);
     assert.equal(stoppedResults[0].completion.coverage.confirmedFields,0);
     assert.equal(stoppedResults[0].completion.coverage.wholeFormComplete,false);
+    // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
+    const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
+    await assert.rejects(runGenericActionJob({...args,job:blockedJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(blockedJob.applicationUrl);return{page,close:()=>context.close()};},
+      transport:{program:async()=>({...program,jobId:blockedJob.id}),
+        suggest:async(_device,input,body)=>{blockedSuggestions++;return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
+          siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),
+          inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'click',element_ref:body.elements.find(row=>row.name==='Save draft').ref}};},
+        authorize:async()=>{throw Error('BLOCKED_SAVE_MUST_NOT_AUTHORIZE');},
+        result:async()=>{blockedResults++;return{accepted:true};},
+      }}),/PC_GENERIC_INCOMPLETE_FORM/);
+    assert.equal(blockedSuggestions,3);assert.equal(blockedResults,1);assert.equal(saved,1);
+    const blockedJournal=entries.get('generic-job-'+blockedJob.id);
+    assert.equal(blockedJournal.saveRecoveries.length,2);assert.equal(blockedJournal.receipts.length,0);
+    for(const cause of ['uncertain_material','login_required']){
+      const guardedJob={...job,id:randomUUID(),applicationUrl:origin+(cause==='login_required'?'/login':'/empty')};let calls=0;
+      await assert.rejects(runGenericActionJob({...args,job:guardedJob,
+        openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(guardedJob.applicationUrl);return{page,close:()=>context.close()};},
+        transport:{program:async()=>({...program,jobId:guardedJob.id}),
+          suggest:async(_device,input,body)=>{calls++;return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
+            siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),
+            inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'fill',element_ref:body.elements.find(row=>row.name==='Name').ref}};},
+          resolve:async()=>{throw Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});},
+          authorize:async()=>{throw Error('UNSAFE_RETRY_MUST_NOT_AUTHORIZE');},result:async()=>({accepted:true}),
+        }}),cause==='login_required'?/PC_LOGIN_EXPIRED/:/WEB_ACTION_MATERIAL_UNCERTAIN/);
+      assert.equal(calls,cause==='login_required'?0:1);
+      assert.equal(entries.get('generic-job-'+guardedJob.id).saveRecoveries,undefined);assert.equal(saved,1);
+    }
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

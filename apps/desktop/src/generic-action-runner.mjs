@@ -8,6 +8,7 @@ import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage } from './generic-action-coverage.mjs';
+import { genericSaveRecoveryFeedback } from './generic-save-recovery.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
@@ -139,6 +140,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       sequence++;
       await coverage.observe(snapshot,sequence);
       const observation=snapshot.observation;
+      if(journal.pendingSaveRecoveryRevision){
+        genericRequire(observation.pageRevision===journal.pendingSaveRecoveryRevision,'PC_GENERIC_PAGE_CHANGED');
+        delete journal.pendingSaveRecoveryRevision;
+      }
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
         goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
         history:history.slice(-4),elements:genericModelElements(observation),executionState:executionState({
@@ -166,6 +171,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials});
         journal.completion.coverage=coverage.summary();
+        if(journal.completion.blocked){
+          const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
+            attempts:journal.saveRecoveries?.length??0,remainingSteps:program.maxSteps-step-1});
+          if(feedback){
+            journal.saveRecoveries??=[];
+            journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,feedback,writeDispatched:false});
+            journal.pendingSaveRecoveryRevision=observation.pageRevision;history.push(feedback);
+            await persist('save_reconsideration_pending');
+            await snapshot.close();snapshot=null;
+            continue;
+          }
+        }
         await persist(journal.completion.blocked?'needs_review':'save_prepared');
         genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
       }
