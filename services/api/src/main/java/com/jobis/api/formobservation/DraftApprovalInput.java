@@ -11,7 +11,9 @@ public final class DraftApprovalInput {
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   public record Field(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}|fairy-[a-f0-9]{24}") String key,
       @NotBlank @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sha256,
-      @PositiveOrZero @Max(10485760) Long size) {}
+      @PositiveOrZero @Max(10485760) Long size,@Pattern(regexp="[a-f0-9]{64}") String siteSelectionSha256) {
+    public Field(String key,String kind,String sha256,Long size){this(key,kind,sha256,size,null);}
+  }
   public record Manifest(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String principalSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String targetSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String formSha256,@NotBlank @Pattern(regexp="draft") String state,
@@ -22,7 +24,9 @@ public final class DraftApprovalInput {
       @PositiveOrZero @Max(100000) Integer maxLength,
       @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION|PHOTO|EMPLOYMENT_PROOF") String purpose,
       @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,@Pattern(regexp="[a-f0-9]{64}") String referenceSha256,
-      @Positive @Max(10485760) Long size) {}
+      @Positive @Max(10485760) Long size,@Pattern(regexp="[a-f0-9]{64}") String siteSelectionSha256) {
+    public Question(String key,String label,Integer minLength,Integer maxLength,String kind,String purpose,String sourceSha256,String referenceSha256,Long size){this(key,label,minLength,maxLength,kind,purpose,sourceSha256,referenceSha256,size,null);}
+  }
   public record RecoveredField(@NotBlank @Pattern(regexp="fairy-[a-f0-9]{24}") String key,
       @NotBlank @Size(max=100) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sha256) {}
   public record Recovery(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceHash,

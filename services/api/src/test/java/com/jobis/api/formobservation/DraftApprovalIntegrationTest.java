@@ -175,6 +175,21 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   ResultActions interruptedSource(Map<String,Object> d,Object job) throws Exception {
     return mvc.perform(get(path(d,"drafts/recovery-source/"+job)).header("Authorization","Bearer "+d.get("credential")));
   }
+  @Test void fairySelectionCodeIsBoundSeparatelyFromOriginalMaterial() throws Exception {
+    var input=fairyInput();var before=new HashMap<>((Map<String,Object>)input.get("before"));
+    var field=new HashMap<>(((List<Map<String,Object>>)before.get("fields")).getFirst());field.put("siteSelectionSha256",FormObservationValidator.hash(""));before.put("fields",List.of(field));input.put("before",before);
+    var question=new HashMap<>(((List<Map<String,Object>>)input.get("questions")).getFirst());question.put("siteSelectionSha256",FormObservationValidator.hash("SYNTHETIC_CODE"));input.put("questions",List.of(question));
+    var prepared=body(agent(device,"drafts",input).andExpect(status().isOk()));var grant=mrsGrant(prepared);grant.put("bindings",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial)));
+    var approved=body(saveGrant((String)prepared.get("id"),grant,1).andExpect(status().isOk())
+      .andExpect(jsonPath("$.approval.after.fields[0].sha256").value(FormObservationValidator.hash("고정 원문")))
+      .andExpect(jsonPath("$.approval.before.fields[0].siteSelectionSha256").value(FormObservationValidator.hash("")))
+      .andExpect(jsonPath("$.approval.after.fields[0].siteSelectionSha256").value(FormObservationValidator.hash("SYNTHETIC_CODE"))));
+    agent(device,"drafts/"+approved.get("id")+"/result",successReceipt(approved,consumeDraft(approved))).andExpect(status().isOk());
+  }
+  @Test void fairySelectionProofMustBePresentInBothPreparationParts() throws Exception {
+    var input=fairyInput();var question=new HashMap<>(((List<Map<String,Object>>)input.get("questions")).getFirst());question.put("siteSelectionSha256","d".repeat(64));input.put("questions",List.of(question));
+    agent(device,"drafts",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_SEARCH_PROOF_INVALID"));
+  }
   Map<String,Object> recoveryInput() throws Exception {
     var input=fairyInput(true);var source=body(interruptedSource(device,input.get("inputJobId")).andExpect(status().isOk()));
     input.put("recovery",Map.of("sourceHash",source.get("sourceHash"),"fields",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial,"sha256",FormObservationValidator.hash("고정 원문")))));return input;

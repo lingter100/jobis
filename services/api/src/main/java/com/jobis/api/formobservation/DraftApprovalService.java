@@ -101,6 +101,8 @@ public class DraftApprovalService {
       require(fairy?q.key().matches("fairy-[a-f0-9]{24}"):mrs?q.key().matches("mrs-[a-f0-9]{24}"):!q.key().startsWith("mrs-")&&!q.key().startsWith("fairy-"),422,"DRAFT_FIELDS_MISMATCH");
       var field=input.before().fields().stream().filter(f->f.key().equals(q.key())).findFirst().orElseThrow();
       boolean file="FILE_REFERENCE".equals(q.kind());
+      require((q.siteSelectionSha256()==null)==(field.siteSelectionSha256()==null)
+          &&(q.siteSelectionSha256()==null||fairy&&!file&&field.kind().equals("TEXT")),422,"DRAFT_SEARCH_PROOF_INVALID");
       if(file) require((autoever||mrs||fairy)&&field.kind().equals("FILE_REFERENCE")&&field.size()!=null&&q.size()!=null&&q.sourceSha256()!=null&&q.referenceSha256()!=null
           &&q.minLength()==null&&q.maxLength()==null&&(fairy?"EMPLOYMENT_PROOF".equals(q.purpose()):mrs?(input.sectorId().equals("1")&&"PHOTO".equals(q.purpose())||input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
           ((q.key().equals("file-resume")&&"RESUME".equals(q.purpose()))||(q.key().equals("file-cover-letter")&&"COVER_LETTER".equals(q.purpose())))),422,"DRAFT_FILE_PROOF_INVALID");
@@ -169,8 +171,10 @@ public class DraftApprovalService {
       var bound=selected(row,input,target);var before=before(row.preparation);var after=new LinkedHashMap<>(before);
       after.put("fields",bound.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e->{
         var question=row.preparation.questions().stream().filter(q->q.key().equals(e.getKey())).findFirst().orElseThrow();
-        return "FILE_REFERENCE".equals(question.kind())?Map.<String,Object>of("key",e.getKey(),"kind","FILE_REFERENCE","sha256",question.referenceSha256(),"size",question.size()):
-          Map.<String,Object>of("key",e.getKey(),"kind","TEXT","sha256",e.getValue().get("sha256"));
+        if("FILE_REFERENCE".equals(question.kind()))return Map.<String,Object>of("key",e.getKey(),"kind","FILE_REFERENCE","sha256",question.referenceSha256(),"size",question.size());
+        var field=new LinkedHashMap<String,Object>(Map.<String,Object>of("key",e.getKey(),"kind","TEXT","sha256",e.getValue().get("sha256")));
+        if(question.siteSelectionSha256()!=null)field.put("siteSelectionSha256",question.siteSelectionSha256());
+        return (Map<String,Object>)field;
       }).toList());
       var grant=Map.of("id",row.id,"ownerId",String.valueOf(owner),"adapterId",row.preparation.adapterId(),"expiresAt",row.expires.toString(),"before",before,"after",after);
       work.jdbc.update("UPDATE automation_draft_preparation SET state='approved',grant_json=?,grant_hash=?,selection_json=?,preview_hash=?,approval_request_hash=?,updated_at=? WHERE id=?",
