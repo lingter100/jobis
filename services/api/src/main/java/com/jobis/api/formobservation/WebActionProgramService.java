@@ -288,11 +288,14 @@ public class WebActionProgramService {
     var proofValue=new LinkedHashMap<>(json.convertValue(proof,Map.class));proofValue.remove("proofSha256");
     require(FormWorkspaceService.hash(Map.of("request",json.convertValue(request,Map.class),"proof",proofValue)).equals(proof.proofSha256())&&Boolean.TRUE.equals(proof.originalPreserved())&&Boolean.FALSE.equals(proof.finalSubmission())
         &&element.ref().equals(proof.elementRef()),422,"WEB_ACTION_REQUEST_PROOF_INVALID");
-    require(Set.of("application/json","application/x-www-form-urlencoded","multipart/form-data").contains(request.contentType()),422,"WEB_ACTION_REQUEST_CONTENT_UNSUPPORTED");
     String operation=operation(observation.suggestion(),element);
+    boolean structured=Set.of("application/json","application/x-www-form-urlencoded","multipart/form-data").contains(request.contentType());
+    // 알 수 없는 MIME을 일반 요청에 허용하지 않는다. raw 파일은 아래에서 승인 원본과 모두 일치해야 한다.
+    boolean rawUpload=!structured&&operation.equals("upload")&&proof.effect().equals("file_upload");
+    require(structured||rawUpload,422,"WEB_ACTION_REQUEST_CONTENT_UNSUPPORTED");
     require(switch(proof.effect()) {
       case "field_update" -> Set.of("fill","select","check").contains(operation);
-      case "file_upload" -> operation.equals("upload")&&request.contentType().equals("multipart/form-data");
+      case "file_upload" -> operation.equals("upload")&&(Set.of("multipart/form-data","application/json").contains(request.contentType())||rawUpload);
       case "navigation" -> operation.equals("click")&&!proof.draftIntentVerified();
       case "draft_save" -> operation.equals("click")&&Boolean.TRUE.equals(proof.draftIntentVerified())
           &&Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE).matcher(element.name()).find();
@@ -311,6 +314,14 @@ public class WebActionProgramService {
       if(operation.equals("upload")) {
         var uploadHashes=bindings(lease).stream().map(value->(String)value.get("sourceSha256")).collect(java.util.stream.Collectors.toSet());
         require(!proof.materialHashes().isEmpty()&&uploadHashes.containsAll(proof.materialHashes()),422,"WEB_ACTION_REQUEST_FILE_SET_CHANGED");
+        if(rawUpload) {
+          require(proof.materialHashes().size()==1&&proof.materialHashes().getFirst().equals(request.bodySha256()),422,"WEB_ACTION_RAW_FILE_CHANGED");
+          var matching=bindings(lease).stream().filter(binding->request.bodySha256().equals(binding.get("sourceSha256"))).toList();
+          require(matching.size()==1,422,"WEB_ACTION_RAW_FILE_CHANGED");
+          var selected=chosen(preview,(String)matching.getFirst().get("materialRef"));require("file".equals(selected.get("kind")),422,"WEB_ACTION_RAW_FILE_CHANGED");
+          var file=(Map<?,?>)selected.get("file");
+          require(request.sizeBytes()==((Number)file.get("sizeBytes")).longValue()&&request.contentType().equals(file.get("mimeType")),422,"WEB_ACTION_RAW_FILE_CHANGED");
+        }
       } else if(proof.sourceSha256()!=null)require(proof.materialHashes().contains(proof.sourceSha256()),422,"WEB_ACTION_REQUEST_MATERIAL_MISSING");
       var grants=lease.get("request_grants_json")==null?new ArrayList<Map<String,Object>>()
           :new ArrayList<>((List<Map<String,Object>>)FormObservationValidator.read((String)lease.get("request_grants_json")).get("requests"));

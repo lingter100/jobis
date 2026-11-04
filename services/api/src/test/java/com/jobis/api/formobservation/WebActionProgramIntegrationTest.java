@@ -208,6 +208,45 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var proof=new LinkedHashMap<String,Object>();proof.put("verifier","generic-request.v1");proof.put("effect","file_upload");proof.put("elementRef","e0");proof.put("sourceSha256",resolved.get("sha256"));proof.put("materialHashes",hashes);proof.put("originalPreserved",true);proof.put("finalSubmission",false);proof.put("draftIntentVerified",false);proof.put("proofSha256",FormWorkspaceService.hash(Map.of("request",request,"proof",new LinkedHashMap<>(proof))));
     var input=deviceBody(prepared);input.put("leaseId",lease.get("leaseId"));input.put("operationId","f".repeat(64));for(String key:List.of("sequence","siteSessionId","observationHash","pageRevision"))input.put(key,proposal.get(key));input.put("request",request);input.put("proof",proof);return input;
   }
+  Map<String,Object> encodedRequest(Map<String,Object> input,String mime,String bodyHash,long size) {
+    var request=new LinkedHashMap<>((Map<String,Object>)input.get("request"));request.put("contentType",mime);request.put("bodySha256",bodyHash);request.put("sizeBytes",size);
+    var proof=new LinkedHashMap<>((Map<String,Object>)input.get("proof"));proof.remove("proofSha256");
+    proof.put("proofSha256",FormWorkspaceService.hash(Map.of("request",request,"proof",new LinkedHashMap<>(proof))));
+    var changed=new HashMap<>(input);changed.put("request",request);changed.put("proof",proof);return changed;
+  }
+  @Test void jsonFileProofKeepsExactSelectedSetAndSingleTransmission() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);
+    var lease=body(pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isOk()));
+    var bindings=fileBindings(resolved);String first=(String)bindings.getFirst().get("sourceSha256");
+    var foreign=encodedRequest(fileRequest(prepared,proposal,resolved,lease,List.of("e".repeat(64)),"1".repeat(64)),"application/json","1".repeat(64),100);
+    pcAction(prepared,"request-authorize",foreign).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_FILE_SET_CHANGED"));
+    var request=encodedRequest(fileRequest(prepared,proposal,resolved,lease,List.of(first),"2".repeat(64)),"application/json","2".repeat(64),100);
+    pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
+    var duplicate=encodedRequest(request,"application/json","3".repeat(64),101);
+    pcAction(prepared,"request-authorize",duplicate).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_FILE_ALREADY_SENT"));
+    assertThat(jdbc.queryForObject("SELECT request_grants_json FROM automation_action_lease WHERE id=?",String.class,lease.get("leaseId"))).doesNotContain("base64","proof.pdf","not-returned");
+  }
+  @Test void rawFileRequestRequiresExactBodyHashSizeAndOriginalMime() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);
+    var lease=body(pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isOk()));
+    var chosen=((List<Map<String,Object>>)resolved.get("files")).getFirst();var metadata=(Map<String,Object>)chosen.get("file");
+    String hash=(String)chosen.get("sha256");long size=((Number)metadata.get("sizeBytes")).longValue();
+    var request=fileRequest(prepared,proposal,resolved,lease,List.of(hash),hash);
+    pcAction(prepared,"request-authorize",encodedRequest(request,"application/pdf",hash,size+1)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RAW_FILE_CHANGED"));
+    pcAction(prepared,"request-authorize",encodedRequest(request,"application/octet-stream",hash,size)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RAW_FILE_CHANGED"));
+    pcAction(prepared,"request-authorize",encodedRequest(request,"application/pdf","4".repeat(64),size)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RAW_FILE_CHANGED"));
+    var notFile=encodedRequest(request,"application/x-www-form-urlencoded",hash,size);pcAction(prepared,"request-authorize",notFile).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_EFFECT_UNCONFIRMED"));
+    pcAction(prepared,"request-authorize",encodedRequest(request,"application/pdf",hash,size)).andExpect(status().isOk());
+  }
+  @Test void rawOctetStreamDoesNotActAsWildcardForOtherStoredMimeTypes() throws Exception {
+    jdbc.update("UPDATE attachment_file SET mime_type='application/octet-stream' WHERE id=?",file);
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);
+    var lease=body(pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isOk()));
+    var chosen=((List<Map<String,Object>>)resolved.get("files")).stream().filter(m->((Map<?,?>)m.get("file")).get("mimeType").equals("application/octet-stream")).findFirst().orElseThrow();
+    var metadata=(Map<String,Object>)chosen.get("file");String hash=(String)chosen.get("sha256");long size=((Number)metadata.get("sizeBytes")).longValue();
+    var request=encodedRequest(fileRequest(prepared,proposal,resolved,lease,List.of(hash),hash),"application/octet-stream",hash,size);
+    pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
+  }
   @Test void multipleFilesBindExactSetAndRequireEveryFileInFreshReadback() throws Exception {
     var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);var bindings=fileBindings(resolved);
     assertThat(bindings).hasSize(2);assertThat(bindings.getFirst().get("materialRef")).isEqualTo(resolved.get("materialRef"));
