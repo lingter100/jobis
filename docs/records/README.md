@@ -75,6 +75,10 @@
 | [TS-0063](troubleshooting/0063-conditional-selection-proof.md) | 조건부 재관찰에서 검색 선택 증거 덮어쓰기 | desktop | 완료 |
 | [TS-0064](troubleshooting/0064-partial-input-interruption.md) | 부분 입력 중단의 증거 보존과 검색 진단 | desktop | 미해결 |
 | [TS-0065](troubleshooting/0065-isolated-protected-key-recovery.md) | 시험 앱 보호 키 불일치와 원본 보존 복구 | desktop | 우회 완료 (원인 미확정) |
+| [TS-0066](troubleshooting/0066-fairy-certificate-autofill.md) | 자격증 자동 채움과 첨부 안내 누락 | desktop | 진행 중 |
+| [TS-0067](troubleshooting/0067-action-evaluation-transport.md) | 행동 평가 연결 지연과 미완료 재개 | ai | 완료 — 재개 검증, 속도 개선 후속 |
+| [TS-0068](troubleshooting/0068-generic-action-mysql-collation.md) | 실제 MySQL에서 범용 실행 원장 외래 키 생성 실패 | api | 해결 |
+| [TS-0069](troubleshooting/0069-generic-action-http-body.md) | 내부 AI 요청의 h2c 업그레이드로 본문 유실 | api | 해결 — 전송·계약 검증 |
 
 ## 실험
 
@@ -201,3 +205,6 @@
 | [EXP-0119](experiments/0119-verified-step-continuation.md) | 저장 검증 후 단계 연결과 중복 요청 차단 | desktop | 완료 (합성 통합·회귀, 실제 완주 미확인) |
 | [EXP-0120](experiments/0120-fairy-live-input.md) | Fairy 기존 앱 입력과 저장 재조회 검증 | desktop | 교육 2행 저장 확인·전체 기능 진행 중 |
 | [EXP-0121](experiments/0121-fairy-search-material-coverage.md) | Fairy 검색 선택과 미검증 자료 연결 | desktop | 진행 중 |
+| [EXP-0122](experiments/0122-mind2web-action-comparison.md) | 미학습 양식의 현재 모델과 Mind2Web 행동 학습 비교 | ai | 1차 비교 완료·전체 흐름 보완 진행 중 |
+| [EXP-0123](experiments/0123-action-mixed-v3.md) | 공통 관찰의 복합 행동 혼합 학습 | ai | 학습 진행 중 |
+| [EXP-0124](experiments/0124-isolated-linear-kernels.md) | 분리 환경의 선형 주의 학습 커널 비교 | ai | 분리 환경·커널 비교 진행 중 |
