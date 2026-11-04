@@ -9,6 +9,13 @@ const editable=meta=>!meta.disabled&&!excluded.has(meta.type)&&(
 const populated=meta=>Array.isArray(meta.state)?meta.state.length>0:meta.state&&typeof meta.state==='object'?
   meta.state.value!=='':meta.state!==''&&meta.state!==false&&meta.state!==null;
 
+function nativeRadioSelection(element,{map,selectedFieldKey}){
+  if(element.tagName!=='INPUT'||element.type!=='radio'||!element.name||!element.isConnected)return false;
+  const selected=[...element.getRootNode().querySelectorAll('input[type="radio"]')].filter(other=>
+    other.name===element.name&&other.form===element.form&&other.checked);
+  return selected.length===1&&map.get(selected[0])?.key===selectedFieldKey;
+}
+
 /** 전체 처리로 승인한 작업의 마지막 저장 경계. 자료 없음이 확인된 선택 항목만 제외한다. */
 export function genericCoverageSaveReady(coverage){
   return !!coverage&&!coverage.overflow&&coverage.unprocessedFields===0&&coverage.ambiguousFields===0&&
@@ -58,6 +65,13 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         const others=state.fields.filter(item=>item.fieldKey!==row.fieldKey&&item.signature===row.signature);
         if(others.length){row.identityAmbiguous=true;row.status='ambiguous';for(const other of others){other.identityAmbiguous=true;other.status='ambiguous';}}
       }
+      // 선택 영수증에 연결한 미선택 동료도 현재 같은 그룹의 선택 상태가 유지돼야 확인 상태다.
+      for(const [ref,fieldKey] of refs){
+        const row=state.fields.find(item=>item.fieldKey===fieldKey),target=snapshot.targets.get(ref);
+        if(row?.status==='confirmed'&&row.radioSelectedFieldKey&&
+          !await target.handle.evaluate(nativeRadioSelection,{map:frames.get(target.frame),selectedFieldKey:row.radioSelectedFieldKey}))
+          row.status='existing_unverified';
+      }
       current.set(snapshot,refs);
     },
     resolution(snapshot,ref,error){
@@ -76,6 +90,20 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       row.status=row.identityAmbiguous?'ambiguous':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
+      if(row.status==='confirmed'&&meta.tag==='input'&&meta.type==='radio'&&meta.state===true&&
+        await target.handle.evaluate(nativeRadioSelection,{map,selectedFieldKey:row.fieldKey})){
+        row.radioSelectedFieldKey=row.fieldKey;
+        for(const [otherRef,other] of snapshot.targets){
+          if(other===target||other.frame!==target.frame||other.meta.tag!=='input'||other.meta.type!=='radio')continue;
+          const peer=rowFor(snapshot,otherRef);if(!peer||peer.identityAmbiguous)continue;
+          const same=await other.handle.evaluate((element,selected)=>element.isConnected&&selected.isConnected&&
+            element.name!==''&&element.name===selected.name&&element.form===selected.form&&
+            element.getRootNode()===selected.getRootNode()&&!element.checked&&selected.checked,target.handle);
+          if(!same)continue;
+          peer.status='confirmed';peer.stateSha256=genericDigest(false);peer.operationId=receipt.operationId;
+          peer.materialRef=receipt.materialRef;peer.radioSelectedFieldKey=row.fieldKey;
+        }
+      }
     },
     summary(){
       const count=status=>state.fields.filter(row=>row.status===status).length;
