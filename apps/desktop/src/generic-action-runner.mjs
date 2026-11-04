@@ -4,6 +4,7 @@ import { AgentError } from './agent-client.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { executeGenericAction } from './generic-action-executor.mjs';
+import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { createGenericActionPolicy,genericDigest,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
@@ -34,6 +35,7 @@ export function genericActionTransport(client) {
     program:(device,job,signal)=>client.actionCall(device,job,'program',{programId:job.actionProgram?.id??null},signal),
     suggest:(device,job,body,signal)=>client.actionCall(device,job,'suggest',body,signal),
     authorize:(device,job,body,signal)=>client.actionCall(device,job,'authorize',body,signal),
+    authorizeRequest:(device,job,body,signal)=>client.actionCall(device,job,'request-authorize',body,signal),
     resolve:(device,job,body,signal)=>client.actionCall(device,job,'resolve',body,signal),
     receipt:(device,job,body,signal)=>client.actionCall(device,job,'receipt',body,signal),
     result:(device,job,body,signal)=>client.actionCall(device,job,'result',body,signal),
@@ -79,7 +81,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   const localSignal=controller.signal,key='generic-job-'+job.id;
   let session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal,sequence=0;
-  const receipts=[],history=[];
+  const receipts=[],history=[],knownMaterials=new Map();
   const check=async()=>{localSignal.throwIfAborted();await assertOwner();
     genericRequire(Date.now()<Date.parse(job.expiresAt)&&Date.now()<Date.parse(device.expiresAt),'PC_INPUT_SESSION_EXPIRED');};
   const ping=()=>{
@@ -111,6 +113,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     let proposal,request;
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,
+      verifyRequest:verifyGenericRequest,
+      authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
+        {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
+          observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...verified},localSignal);},
       authorize:async plan=>{await checkProgram();return transport.authorize(device,job,{programId:program.id,
         observationHash:proposal.observationHash,sequence,siteSessionId:journal.siteSessionId,requestSha256:genericPlanDigest(plan),plan},localSignal);}});
     const actionJournal={
@@ -144,7 +150,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const bound=()=>({programId:program.id,sequence,siteSessionId:journal.siteSessionId,observationHash:proposal.observationHash,
         pageRevision:observation.pageRevision,action:proposal.suggestion});
       const receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
-        checkAction:plan=>policy.checkAction(plan),resolveMaterial:()=>transport.resolve(device,job,bound(),localSignal),
+        checkAction:plan=>policy.checkAction(plan),knownMaterials:[...knownMaterials.values()],
+        resolveMaterial:async()=>{const material=await transport.resolve(device,job,bound(),localSignal);
+          if(material)knownMaterials.set(material.materialRef,material);return material;},
         resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
         journal:actionJournal,signal:localSignal});
       if(!['done','needs_user_input'].includes(receipt.action)) {

@@ -1,4 +1,5 @@
 import { assertGenericSnapshot, describeGenericElement } from './generic-action-observer.mjs';
+import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
   genericOrigin, genericPlanDigest, genericRequire, validateGenericAction } from './generic-action-policy.mjs';
 
@@ -46,7 +47,7 @@ function checkFile(meta, material, bytes) {
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
  */
-export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal}) {
+export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal,knownMaterials=[]}) {
   validateGenericAction(action,snapshot.observation);
   genericRequire(typeof checkAction==='function' && typeof journal?.begin==='function' && typeof journal?.complete==='function','PC_GENERIC_EXECUTION_BOUNDARY_REQUIRED');
   genericRequire(!snapshot.used && !snapshot.busy,'PC_GENERIC_SNAPSHOT_ALREADY_USED');
@@ -127,6 +128,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
+    lease.bindEvidence(await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials}));
     const previous=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)});
     if(previous?.status==='completed') {
       genericRequire(previous.receipt?.operationId===operationId,'PC_GENERIC_JOURNAL_MISMATCH');

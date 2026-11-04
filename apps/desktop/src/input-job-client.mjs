@@ -10,6 +10,7 @@ export class InputJobClient {
       this.client.devicePath(device, "/input/jobs/claim"),
       {},
       device.credential,
+      {"X-Jobis-Capabilities":"generic-action.v1"},
     );
   }
   event(device, job, operation, body = {}) {

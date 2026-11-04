@@ -9,7 +9,7 @@ import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-acti
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0;
-  const html='<label>Name<input></label><button type="button" onclick="fetch(\'/draft\',{method:\'POST\',body:JSON.stringify({name:document.querySelector(\'input\').value})})">Save draft</button>';
+  const html='<label>Name<input name="name"></label><button type="button" onclick="fetch(\'/draft\',{method:\'POST\',headers:{\'content-type\':\'application/json\'},body:JSON.stringify({name:document.querySelector(\'input\').value})})">Save draft</button>';
   const server=createServer((request,response)=>{if(request.method==='POST'){request.resume();request.on('end',()=>{saved++;response.end('{}');});}
     else{response.setHeader('content-type','text/html;charset=utf-8');response.end(html);}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -39,8 +39,14 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     else if(operation==='authorize'){
       assert.equal(body.observationHash,genericDigest(currentObservation.elements));
       assert.equal(body.requestSha256,genericPlanDigest(body.plan));
-      response={requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),
-        requests:body.plan.action.action==='click'?[{method:'POST',url:origin+'/draft',bodySha256:genericHash(JSON.stringify({name:original})),maxBytes:1000,count:1}]:[]};
+      response={leaseId:'lease-'+body.sequence,requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]};
+    }else if(operation==='request-authorize'){
+      assert.equal(saved,0,'실제 요청은 중앙 단발 허가 전까지 전송하지 않는다');
+      assert.equal(JSON.stringify(body).includes(original),false);assert.equal(body.proof.originalPreserved,true);
+      assert.equal(body.proof.effect,'draft_save');assert.deepEqual(body.proof.materialHashes,[material.sha256]);
+      const {proofSha256,...proof}=body.proof;assert.equal(proofSha256,genericPlanDigest({request:body.request,proof}));
+      response={leaseId:body.leaseId,method:body.request.method,url:body.request.url,bodySha256:body.request.bodySha256,
+        maxBytes:body.request.sizeBytes,count:1,proofSha256,expiresAt:new Date(Date.now()+10000).toISOString()};
     }else if(operation==='receipt'){assert.equal(body.receipt.submissionAuthorized,false);response={accepted:true,
       operationId:body.receipt.operationId,receiptSha256:genericPlanDigest(body.receipt),persisted:false,submissionAuthorized:false};}
     else if(operation==='result'){results.push(body);response={accepted:true};}

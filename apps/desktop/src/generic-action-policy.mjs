@@ -43,10 +43,10 @@ export function assertGenericLease(lease, plan) {
 /**
  * 기존 로그인 컨텍스트의 실행 구간에 설치할 네트워크 경계.
  * authorize는 중앙 승인과 자료 해시를 확인하는 신뢰된 호출자이며 모델 응답이 아니다.
- * 준비한 요청의 URL/본문 해시와 맞지 않는 쓰기는 전부 차단한다.
+ * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -59,7 +59,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       owners.set(request,active);active.pending.add(request);active.lastActivity=Date.now();
     }
   };
-  const requestFinished = request => { const state=owners.get(request);if(state){state.pending.delete(request);state.lastActivity=Date.now();} };
+  const requestFinished = async request => { const state=owners.get(request);if(state){
+    try{const response=await request.response(),write=state.sent.get(request);if(write){write.responseReceived=!!response;write.httpStatus=response?.status()??0;}}catch{}
+    finally{state.pending.delete(request);state.lastActivity=Date.now();}
+  }};
   context.on('request',requestStarted);context.on('requestfinished',requestFinished);context.on('requestfailed',requestFinished);
   const route = async route => {
     if(closed)return route.abort();
@@ -76,16 +79,37 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);
     const current=active;
-    const grant = current?.grants.find(g => g.method === method && g.url === url.href && g.remaining > 0 &&
+    const requestKey=genericDigest([method,url.href,genericHash(payload)]);
+    let grant = current?.grants.find(g => g.method === method && g.url === url.href && g.remaining > 0 &&
       payload.length <= g.maxBytes && genericHash(payload) === g.bodySha256);
-    if (!irreversible && !read && grant && Date.now() < active.expiresAt) {
+    if(!irreversible && !read && !grant && current && !current.used.has(requestKey) &&
+      Date.now()<current.expiresAt && current.evidence && typeof verifyRequest==='function'&&typeof authorizeRequest==='function'){
+      try{
+        genericRequire(current.leaseId&&!current.authorizing.has(requestKey)&&current.requestCount<8,'PC_GENERIC_REQUEST_DUPLICATE');
+        current.authorizing.add(requestKey);current.requestCount++;
+        await assertCurrent();
+        const verified=await verifyRequest({request,plan:current.plan,evidence:current.evidence});
+        genericRequire(verified.request.method===method&&verified.request.url===url.href&&
+          verified.request.bodySha256===genericHash(payload)&&verified.request.sizeBytes===payload.length,'PC_GENERIC_REQUEST_CHANGED');
+        const permit=await authorizeRequest({leaseId:current.leaseId,plan:current.plan,...verified});
+        genericRequire(active===current&&!closed&&permit?.leaseId===current.leaseId&&permit.method===method&&permit.url===url.href&&
+          permit.bodySha256===genericHash(payload)&&permit.proofSha256===verified.proof.proofSha256&&permit.count===1&&
+          Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=payload.length&&permit.maxBytes<=12*1024*1024&&
+          Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
+        grant={...permit,remaining:1};current.grants.push(grant);
+      }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
+      finally{current.authorizing.delete(requestKey);}
+    }
+    if (!irreversible && !read && grant && current && Date.now() < current.expiresAt&&!current.used.has(requestKey)) {
       try { await assertCurrent(); }
       catch { current.blocked.push('OWNER_OR_APPROVAL_CHANGED'); return route.abort(); }
       if(active!==current || Date.now()>=current.expiresAt || closed || grant.remaining<1) {
         current.blocked.push('GRANT_CHANGED_OR_ALREADY_USED');return route.abort();
       }
       grant.remaining--;
-      current.writes.push({method, urlSha256: genericHash(url.href), bodySha256: grant.bodySha256});
+      current.used.add(requestKey);
+      const written={method,urlSha256:genericHash(url.href),bodySha256:grant.bodySha256,responseReceived:false,httpStatus:0};
+      current.writes.push(written);current.sent.set(request,written);
       return route.continue();
     }
     const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';
@@ -112,27 +136,29 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       const grants = authorization.requests.map(item => {
         const url = new URL(item.url);
         genericOrigin(url.href, allowLoopbackForTest);
-        genericRequire(['POST','PUT','PATCH'].includes(item.method) &&
+        genericRequire(url.origin===allowedOrigin&&['POST','PUT','PATCH'].includes(item.method) &&
           /^[a-f0-9]{64}$/.test(item.bodySha256) && Number.isSafeInteger(item.maxBytes) && item.maxBytes >= 0 &&
           item.maxBytes <= 12*1024*1024 && item.count === 1, 'PC_GENERIC_REQUEST_GRANT_INVALID');
         return {...item, url: url.href, remaining: 1};
       });
       let consumed = false, ended = false;
-      const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now()};
+      const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
+        leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0};
       const lease = {
         requestSha256: expected,
+        bindEvidence(evidence){genericRequire(!consumed&&!ended&&!state.evidence,'PC_GENERIC_EVIDENCE_ALREADY_BOUND');state.evidence=evidence;},
         async consume() {
           genericRequire(!closed && !consumed && !ended && active === null && Date.now() < expiry, 'PC_GENERIC_LEASE_ALREADY_USED');
           await assertCurrent(); consumed = true; active = state;
         },
         async verify() {
-          const deadline=Date.now()+5000;
+          const deadline=Math.min(expiry,Date.now()+45000);
           while(Date.now()<deadline && (state.pending.size || Date.now()-state.lastActivity<120))await wait(30);
           await assertCurrent();
           genericRequire(!ended && Date.now() < expiry && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
           return {writeRequests: state.writes.length, requestHashes: state.writes};
         },
-        async close() { ended = true; if (active === state) active = null; },
+        async close() { ended = true; if (active === state) active = null;state.evidence=null; },
       };
       leases.add(lease);
       return lease;
