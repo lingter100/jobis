@@ -8,6 +8,27 @@ import { AgentClient } from '../src/agent-client.mjs';
 import { genericActionTransport,runGenericActionJob } from '../src/generic-action-runner.mjs';
 import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
+test('첫 관찰 전 실패도 승인 프로그램의 첨부 분모와 오류를 보존한다',async()=>{
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={deviceId:randomUUID(),ownerId:'7',expiresAt};
+  const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',
+    applicationUrl:'https://example.com/form',expiresAt};
+  const program={id:randomUUID(),ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin:'https://example.com',expiresAt,
+    inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'a'.repeat(64),allowedActions:['fill'],maxSteps:10,
+    approvedMaterials:[{materialRef:'file:1',kind:'file'},{materialRef:'file:2',kind:'file'},{materialRef:'profile:name',kind:'profile'}]};
+  const reported=[],entries=new Map();let calls=0;
+  await assert.rejects(runGenericActionJob({job,device,assertOwner:async()=>{},
+    store:{read:async key=>entries.get(key),write:async(key,value)=>entries.set(key,structuredClone(value))},
+    transport:{program:async()=>program,suggest:async()=>{calls++;throw Error('NO_MODEL_CALL_EXPECTED');},
+      result:async(_device,_job,result)=>{reported.push(result);return{accepted:true};}},
+    jobs:{event:async()=>{throw Error('RESULT_MUST_PRESERVE_COMPLETION');}},
+    openPage:async()=>{throw Object.assign(new Error('PC_INPUT_FORM_NOT_READY'),{code:'PC_INPUT_FORM_NOT_READY'});},
+  }),/PC_INPUT_FORM_NOT_READY/);
+  assert.equal(calls,0);assert.equal(reported.length,1);assert.equal(reported[0].completion.approvedFileCount,2);
+  assert.equal(reported[0].errorCode,'PC_INPUT_FORM_NOT_READY');assert.deepEqual(reported[0].receipts,[]);
+  assert.equal(reported[0].completion.coverage.observedFields,0);
+  assert.equal(reported[0].completion.coverage.wholeFormComplete,false);
+});
+
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
   const html=(value=storedName)=>`<label>Name<input required name="name" value="${value}"></label><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
@@ -115,17 +136,18 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(blockedSuggestions,3);assert.equal(blockedResults,1);assert.equal(saved,1);
     const blockedJournal=entries.get('generic-job-'+blockedJob.id);
     assert.equal(blockedJournal.saveRecoveries.length,2);assert.equal(blockedJournal.receipts.length,0);
-    for(const cause of ['uncertain_material','login_required']){
+    for(const cause of ['uncertain_material','login_required','scope_changed']){
       const guardedJob={...job,id:randomUUID(),applicationUrl:origin+(cause==='login_required'?'/login':'/empty')};let calls=0;
       await assert.rejects(runGenericActionJob({...args,job:guardedJob,
         openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(guardedJob.applicationUrl);return{page,close:()=>context.close()};},
-        transport:{program:async()=>({...program,jobId:guardedJob.id}),
+        transport:{program:async()=>({...program,jobId:guardedJob.id,...(cause==='scope_changed'?{approvedMaterials:[{materialRef:'profile:name',sha256:material.sha256}]}:{})}),
           suggest:async(_device,input,body)=>{calls++;return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
             siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),
-            inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'fill',element_ref:body.elements.find(row=>row.name==='Name').ref}};},
+            inputAuthorized:false,submissionAuthorized:false,...(cause==='scope_changed'?{approvedMaterials:[{materialRef:'profile:other',sha256:'c'.repeat(64)}]}:{}),
+            suggestion:{action:'fill',element_ref:body.elements.find(row=>row.name==='Name').ref}};},
           resolve:async()=>{throw Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});},
           authorize:async()=>{throw Error('UNSAFE_RETRY_MUST_NOT_AUTHORIZE');},result:async()=>({accepted:true}),
-        }}),cause==='login_required'?/PC_LOGIN_EXPIRED/:/WEB_ACTION_MATERIAL_UNCERTAIN/);
+        }}),cause==='login_required'?/PC_LOGIN_EXPIRED/:cause==='scope_changed'?/PC_INPUT_MATERIAL_SCOPE_CHANGED/:/WEB_ACTION_MATERIAL_UNCERTAIN/);
       assert.equal(calls,cause==='login_required'?0:1);
       assert.equal(entries.get('generic-job-'+guardedJob.id).saveRecoveries,undefined);assert.equal(saved,1);
     }

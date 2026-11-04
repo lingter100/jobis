@@ -103,6 +103,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if([404,409,503].includes(error.status)){notify('awaiting_program_approval','공통 자동 입력의 자료·작업 범위 승인을 기다리고 있어요. 기존 내용은 바꾸지 않습니다.');return {status:'awaiting_program_approval',inputAuthorized:false};}throw error;
     }
     programValid(program,job,device);
+    // 첫 관찰/모델 호출 전에 실패해도 서버가 승인한 자료 분모를 잃지 않는다.
+    approvedMaterials=program.approvedMaterials??[];
     const programHash=genericDigest(program);
     const checkProgram=async()=>{await check();const latest=await transport.program(device,job,localSignal);programValid(latest,job,device);
       genericRequire(genericDigest(latest)===programHash,'PC_INPUT_PROGRAM_CHANGED');};
@@ -163,7 +165,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         proposal.siteSessionId===journal.siteSessionId&&proposal.pageRevision===observation.pageRevision&&
         /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
       validateGenericAction(proposal.suggestion,observation);
-      approvedMaterials=proposal.approvedMaterials??[];
+      if(program.approvedMaterials)genericRequire(!proposal.approvedMaterials||
+        genericPlanDigest(proposal.approvedMaterials)===genericPlanDigest(program.approvedMaterials),'PC_INPUT_MATERIAL_SCOPE_CHANGED');
+      else approvedMaterials=proposal.approvedMaterials??approvedMaterials;
       genericRequire(program.allowedActions.includes(proposal.suggestion.action),'PC_INPUT_ACTION_OUT_OF_SCOPE');
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
