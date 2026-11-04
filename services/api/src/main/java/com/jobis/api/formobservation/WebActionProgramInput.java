@@ -31,12 +31,27 @@ public final class WebActionProgramInput {
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
       @NotBlank @Pattern(regexp="save_requested_unverified|model_stopped_unverified|needs_user_input|needs_review") String status,
       @NotNull @Size(max=200) List<@NotNull Map<String,Object>> receipts,
-      @NotNull @AssertFalse Boolean submissionAuthorized,@Valid Readback readback) {}
+      @NotNull @AssertFalse Boolean submissionAuthorized,@Valid Readback readback,@Valid Completion completion) {}
+  public record Completion(@NotBlank @Pattern(regexp="generic-completion\\.v1") String schemaVersion,
+      @NotNull Boolean blocked,@Min(0) @Max(20) int approvedFileCount,
+      @NotNull @Size(max=256) List<@NotNull @Valid MissingRequired> missingRequired,
+      @NotNull @Size(max=256) List<@NotNull @Valid MismatchedApproved> mismatchedApproved,
+      @NotNull @Size(max=256) List<@NotNull @Valid PendingUpload> pendingUploads,
+      @NotNull @Size(max=256) List<@NotNull @Valid UnresolvedFile> unresolvedFiles) {}
+  public record MissingRequired(@NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,
+      @NotNull @Size(max=160) String label,@NotBlank @Pattern(regexp="field|file") String kind) {}
+  public record MismatchedApproved(@NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,
+      @NotNull @Size(max=160) String label,@NotBlank @Size(max=160) String materialRef,
+      @NotBlank @Pattern(regexp="ambiguous|changed") String reason) {}
+  public record PendingUpload(@NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,@NotNull @Size(max=160) String label) {}
+  public record UnresolvedFile(@NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,
+      @NotNull @Size(max=160) String label,@NotNull Boolean required,@Min(0) @Max(20) int approvedCandidateCount,
+      @NotBlank @Pattern(regexp="approved_material_not_matched|no_confirmed_material_match") String reason) {}
   public record Readback(@NotBlank @Pattern(regexp="generic-readback\\.v1") String schemaVersion,
       @NotBlank @Pattern(regexp="verified|partial|needs_review") String status,
       @NotNull @AssertTrue Boolean freshContext,@Min(0) @Max(0) int writeRequests,
-      @NotNull @Size(max=200) List<@Valid ReadbackField> fields,
-      @NotNull @Size(max=200) List<@Valid ReadbackFile> files) {}
+      @NotNull @Size(max=200) List<@NotNull @Valid ReadbackField> fields,
+      @NotNull @Size(max=200) List<@NotNull @Valid ReadbackFile> files) {}
   public record ReadbackField(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
       @NotBlank @Size(max=160) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
       @NotBlank @Pattern(regexp="exact_match|missing|ambiguous|mismatch") String status,

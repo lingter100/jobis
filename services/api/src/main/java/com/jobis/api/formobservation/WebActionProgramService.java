@@ -266,7 +266,7 @@ public class WebActionProgramService {
   public Map<String,Object> record(String device,String credential,String job,WebActionProgramInput.Result input) {
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
     require(!input.submissionAuthorized(),422,"WEB_ACTION_SUBMISSION_FORBIDDEN");
-    return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());current(program,context);
+    return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
       for(var receipt:input.receipts()) {
         require(Boolean.FALSE.equals(receipt.get("submissionAuthorized"))&&job.equals(receipt.get("jobId"))&&input.expectedOwnerId().equals(receipt.get("ownerId")),422,"WEB_ACTION_RECEIPT_INVALID");
         String action=Objects.toString(receipt.get("action"),"");if(Set.of("done","needs_user_input").contains(action))continue;
@@ -279,10 +279,21 @@ public class WebActionProgramService {
       }
       var result=new LinkedHashMap<String,Object>();result.put("status","needs_review");result.put("persisted",false);result.put("submissionAuthorized",false);
       if(input.readback()!=null)result.put("readback",validateReadback(program,input.readback()));
+      if(input.completion()!=null)result.put("completion",validateCompletion(preview,input.completion()));
       work.jdbc.update("UPDATE automation_action_program SET state='needs_review',result_hash=? WHERE id=?",hash(canonical(input)),program.id);
       jobs.actionProgramStopped(context.owner(),job,result);
       return result;
     });
+  }
+  @SuppressWarnings("unchecked")
+  private Map<String,Object> validateCompletion(Map<String,Object> preview,WebActionProgramInput.Completion value) {
+    var materials=(List<Map<String,Object>>)preview.get("materials");long files=materials.stream().filter(m->"file".equals(m.get("kind"))).count();
+    require(value.approvedFileCount()==files&&value.unresolvedFiles().stream().allMatch(f->f.approvedCandidateCount()<=files),422,"WEB_ACTION_COMPLETION_CHANGED");
+    for(var mismatch:value.mismatchedApproved())chosen(preview,mismatch.materialRef());
+    boolean blocked=!value.missingRequired().isEmpty()||!value.mismatchedApproved().isEmpty()||!value.pendingUploads().isEmpty()
+        ||value.unresolvedFiles().stream().anyMatch(f->f.required()||f.approvedCandidateCount()>0);
+    require(!blocked||value.blocked(),422,"WEB_ACTION_COMPLETION_INVALID");
+    return json.convertValue(value,Map.class);
   }
   private Map<String,Object> validateReadback(Program program,WebActionProgramInput.Readback readback) {
     var entries=new ArrayList<Map<String,Object>>();

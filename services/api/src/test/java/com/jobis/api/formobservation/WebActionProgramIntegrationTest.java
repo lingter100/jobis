@@ -182,6 +182,19 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(stopped.get("executionMode")).isEqualTo("generic-action.v1");
     approveProgram(UUID.randomUUID().toString(),programInput()).andExpect(status().isOk());
   }
+  @Test void programStoresIncompleteCoverageWithoutClaimingSavedAndRejectsWrongInventoryCount() throws Exception {
+    var prepared=readyProgram();var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");
+    completion.put("blocked",false);completion.put("approvedFileCount",1);completion.put("missingRequired",List.of(Map.of("elementRef","e7","label","학력","kind","field")));
+    completion.put("mismatchedApproved",List.of());completion.put("pendingUploads",List.of());completion.put("unresolvedFiles",List.of(Map.of("elementRef","e8","label","증빙","required",false,"approvedCandidateCount",1,"reason","approved_material_not_matched")));
+    var result=deviceBody(prepared);result.put("status","needs_review");result.put("receipts",List.of());result.put("submissionAuthorized",false);result.put("completion",completion);
+    pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COMPLETION_INVALID"));
+    completion.put("blocked",true);completion.put("approvedFileCount",0);
+    pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COMPLETION_CHANGED"));
+    completion.put("approvedFileCount",1);
+    pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.blocked").value(true)).andExpect(jsonPath("$.persisted").value(false));
+    var stored=(Map<?,?>)jobs.get(1,(String)prepared.job.get("id")).get("result");
+    assertThat(((Map<?,?>)stored.get("completion")).get("missingRequired")).isEqualTo(completion.get("missingRequired"));
+  }
   @Test void programNetworkLeaseBindsVerifiedRequestOnceAndStoresNoRawUrl() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
     var grant=body(pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk()));
