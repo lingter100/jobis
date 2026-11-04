@@ -134,3 +134,4 @@
 | [0117](0117-recovered-selection-pending-files.md) | 검색 선택 복구와 미전송 첨부 분리 | 제안 |
 | [0118](0118-model-driven-dom-actions.md) | 모델 주도 DOM 행동과 공통 실행기 비교 | 승인 |
 | [0119](0119-generic-input-program-scope.md) | 범용 입력 프로그램의 자료 범위 승인 | 제안 |
+| [0120](0120-shared-action-observation-and-replay.md) | 제품 관찰 공통화와 복합 행동 혼합 학습 | 제안 |
