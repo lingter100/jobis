@@ -141,3 +141,5 @@
 | [0124](0124-observed-form-save-readiness.md) | 전체 처리 대상의 미확인 상태에서 최종 임시저장 차단 | 제안 |
 | [0125](0125-live-session-same-job-resume.md) | 살아 있는 미저장 세션의 동일 작업 재개 | 승인 |
 | [0126](0126-model-observation-format-binding.md) | 모델별 관찰 직렬화의 검증된 선택 적용 | 제안 |
+| [0127](0127-native-form-draft-evidence.md) | 중립 주소 임시저장의 폼과 요청 결합 검증 | 제안 |
+| [0128](0128-whole-material-candidate-budget.md) | 자료 선택의 전체 후보 비교와 토큰 한도 검증 | 제안 |
