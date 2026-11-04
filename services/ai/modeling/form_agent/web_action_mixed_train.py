@@ -12,7 +12,7 @@ from .selection_train import encode, validate_training_rows
 from .selection_train import main as train
 from .web_actions import validate_action
 
-MAX_TOKENS = 3072
+MAX_TOKENS = 4096
 MIX_SCHEMA = 'web-action-material-mix.v1'
 
 
