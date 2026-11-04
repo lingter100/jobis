@@ -224,6 +224,8 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
 
 ## 내 계정 API
 
+관리자 계정은 이 절의 닉네임 변경(`PATCH /account`), 이메일 인증 요청(`POST /account/email-verification`), 비밀번호 변경(`POST /account/password`), 탈퇴(`POST /account/withdrawal`)를 쓸 수 없고 `403 ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED`다. 관리자는 [관리자 내 계정](#관리자-내-계정)과 `POST /admin/auth/password`를 쓰고, 계정 정리는 최고 관리자의 이용 중지·해지로 한다([ADR-0086](../adr/0086-admin-levels-and-revocation.md)).
+
 ### `GET /account`
 
 유효한 Jobis 세션이 필요하다. 이메일·닉네임과 현재 계정에 실제로 존재하는 로그인 수단을 반환한다.
@@ -357,6 +359,19 @@ Google 전용 계정:
 - 성공: 본문 없는 `204 No Content`. 변경 필요 표시가 풀리고 현재 세션을 그대로 쓴다.
 - 현재 비밀번호 오류는 `401 INVALID_CREDENTIALS`이며 로그인과 같은 실패 횟수·잠금을 적용한다.
 - 새 비밀번호가 규칙에 맞지 않으면 `400 WEAK_PASSWORD`, 현재와 같으면 `400 PASSWORD_REUSED`다.
+- 첫 로그인 강제 변경과 관리자 내 계정의 평소 변경이 같은 API를 쓴다.
+
+### 관리자 내 계정
+
+SC-38. 최고 관리자·운영자 모두 쓴다.
+
+| 메서드·경로 | 동작 |
+| --- | --- |
+| `GET /admin/me` | 내 정보 `{ id, email, nickname, level, realName, department, workPhone, createdAt }` |
+| `PUT /admin/me` | `{ "realName": "...", "department": "...", "workPhone": "..." }`. 소속·직무(1~100자)는 필수, 업무 연락처는 선택이며 비우면 지운다. 실명은 비어 있는 계정만 한 번 입력할 수 있고 생략하면 그대로 둔다. 이미 있는 실명과 다른 값이면 `400 REAL_NAME_CHANGE_NOT_ALLOWED`(최고 관리자가 고친다). 응답은 `GET /admin/me`와 같다 |
+| `GET /admin/me/logins` | 최근 로그인 10건, 최신순. `[{ "loggedInAt": "...", "browser": "User-Agent 원문 또는 null", "status": "ACTIVE" }]`. `status`는 `ACTIVE`(사용 중) \| `LOGGED_OUT`(로그아웃·폐기) \| `EXPIRED`(만료). 세션은 지우지 않고 폐기 시각만 남기므로 세션 기록을 그대로 쓴다. IP는 저장하지 않는다 |
+
+- 프로필이 바뀌면 감사 로그 `ADMIN_PROFILE_UPDATE`(실명·소속의 변경 전후, 업무 연락처는 바뀐 여부만)를 남긴다. 바뀐 것이 없으면 남기지 않는다.
 
 ### `GET /admin/accounts`
 
@@ -440,6 +455,17 @@ Google 전용 계정:
 - 성공: `200 OK`, 계정 목록 항목 형식. 같은 단계로 바꾸면 그대로 돌려주고 기록하지 않는다. 바뀐 권한은 대상의 다음 요청부터 적용된다.
 - `level`이 없거나 `SUPER`·`OPERATOR`가 아니면 `400`이다. 본인은 `400 SELF_LEVEL_CHANGE_NOT_ALLOWED`, 해지된 계정은 `409 ADMIN_ACCOUNT_REVOKED`, 마지막 이용 중인 최고 관리자를 운영자로 내리면 `409 LAST_SUPER_ADMIN`이다.
 - 감사 로그 `ADMIN_LEVEL_CHANGE`(권한 변경 전후).
+
+### `PUT /admin/accounts/{memberId}/profile`
+
+최고 관리자가 다른 관리자의 프로필을 고친다.
+
+```json
+{ "realName": "홍길동", "department": "고객지원팀", "workPhone": "" }
+```
+
+- 성공: `200 OK`, 계정 목록 항목 형식. `realName`(1~50자)·`department`(1~100자)는 필수, `workPhone`을 비우면 지운다.
+- 해지된 계정은 `409 ADMIN_ACCOUNT_REVOKED`다. 감사 로그 `ADMIN_PROFILE_UPDATE`(관리자 내 계정과 같은 형식).
 
 ### `POST /admin/accounts/{memberId}/revoke`
 
