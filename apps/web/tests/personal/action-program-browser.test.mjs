@@ -197,3 +197,26 @@ test('문맥 초과와 입력 분량 확인 장애를 모델 오답으로 표시
     await page.getByText('모델의 입력 분량 확인에 연결하지 못해 멈췄습니다. 기존 입력·첨부는 보존했으며 새 모델 생성은 하지 않았습니다.',{exact:true}).waitFor();
   } finally {await browser.close();}
 });
+
+test('저장 전 누락·자료 충돌·업로드·파일 매칭 중단 이유를 원문 없이 표시한다', async () => {
+  const {browser,page,state,requests}=await setup();
+  try {
+    await page.getByRole('checkbox').check();await page.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();
+    await page.getByRole('button',{name:'자동 입력 승인 철회'}).waitFor();
+    state.jobs[0].state='needs_review';state.jobs[0].errorCode='PC_GENERIC_INCOMPLETE_FORM';
+    state.jobs[0].result={receipts:[],completion:{schemaVersion:'generic-completion.v1',blocked:true,approvedFileCount:2,
+      missingRequired:[{elementRef:'e1',label:'대학교 졸업일',kind:'field'}],
+      mismatchedApproved:[{elementRef:'e2',label:'담당 업무',materialRef:'profile:work',reason:'changed'}],
+      pendingUploads:[{elementRef:'e3',label:'포트폴리오'}],
+      unresolvedFiles:[{elementRef:'e4',label:'<img src=x onerror=alert(1)>',required:false,approvedCandidateCount:1,reason:'approved_material_not_matched'}]}};
+    const summary=page.getByRole('region',{name:'저장 전 항목 점검'});await summary.waitFor();
+    await summary.getByText('저장 전에 확인할 항목이 있어 멈췄습니다.',{exact:true}).waitFor();
+    for(const label of ['필수 정보 미입력','승인 자료와 현재 값 재확인','업로드 완료 미확인','첨부 자료 연결 미확인'])await summary.getByText(label+' 1개',{exact:true}).click();
+    await summary.getByText('대학교 졸업일',{exact:true}).waitFor();
+    await summary.getByText('<img src=x onerror=alert(1)>',{exact:true}).waitFor();
+    assert.equal(await summary.locator('img').count(),0);
+    assert.equal(await summary.getByText('승인한 첨부 자료 2개 · 첨부 완료 수를 뜻하지 않습니다.',{exact:true}).count(),1);
+    assert.equal(requests.filter(r=>r.method==='POST').length,1);
+    assert.equal(await page.getByText('로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요.',{exact:true}).count(),0);
+  } finally {await browser.close();}
+});

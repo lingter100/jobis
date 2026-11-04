@@ -15,6 +15,7 @@ import {
 } from "../input-review";
 import { categoryLabel } from "@/features/career-profile/types";
 import {useIsDesktop} from '@/lib/desktop';
+import { GenericCompletionSummary, type GenericCompletion } from './GenericCompletionSummary';
 
 type Device = { deviceId: string; label: string; online: boolean; capabilities?: string[] };
 type Readback = {
@@ -39,7 +40,7 @@ type Job = {
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: Readback | null } | null;
+  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: Readback | null; completion?: GenericCompletion | null } | null;
   rounds?: {
     sequence: number;
     state: string;
@@ -424,9 +425,12 @@ export function InputJobPanel({
                   <p>화면 표시는 파일 원본 일치의 증거가 아닙니다. 이번 입력 부분의 확인이며 전체 지원서 완주·최종 제출을 뜻하지 않습니다.</p>
                 </div>
               )}
+              {generic && job.result?.completion && <GenericCompletionSummary value={job.result.completion} />}
               {job.state === "needs_review" && programs[job.id]?.recheck?.state !== "readback_verified" && (
                 <p className="mt-1">
-                  {job.errorCode === "PC_LOGIN_EXPIRED"
+                  {job.errorCode === "PC_GENERIC_INCOMPLETE_FORM"
+                    ? "저장 전 항목 점검에서 미입력 또는 확인되지 않은 자료를 발견했습니다. 위 점검 기록을 확인해 주세요."
+                    : job.errorCode === "PC_LOGIN_EXPIRED"
                     ? "채용 사이트 로그인이 만료됐습니다. PC 앱에서 다시 로그인한 뒤 기존 입력 상태를 먼저 확인해 주세요."
                     : job.errorCode === "PC_INPUT_MODEL_CONTEXT_EXCEEDED"
                       ? "양식 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 빼거나 원문을 잘라 실행하지 않았으며 기존 입력은 보존했습니다."
