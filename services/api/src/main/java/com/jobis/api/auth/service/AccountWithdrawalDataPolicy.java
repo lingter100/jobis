@@ -44,6 +44,7 @@ final class AccountWithdrawalDataPolicy {
           deleted("community_member_block", "blocked_id"),
           preserved("community_post", "member_id"),
           preserved("community_comment", "member_id"),
+          preserved("community_topic", "created_by"),
           preserved("content_report", "reporter_id"),
           preserved("content_report", "handled_by"),
           preserved("inquiry", "member_id"),
