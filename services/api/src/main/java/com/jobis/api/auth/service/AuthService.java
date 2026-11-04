@@ -41,6 +41,7 @@ public class AuthService {
   private final AuthProperties properties;
   private final Clock clock;
   private final GoogleIdTokenVerifier googleIdTokenVerifier;
+  private final SignupEmailVerificationService signupEmailVerificationService;
   private final String dummyPasswordHash;
 
   public AuthService(
@@ -52,7 +53,8 @@ public class AuthService {
       SessionTokenService tokenService,
       AuthProperties properties,
       Clock clock,
-      GoogleIdTokenVerifier googleIdTokenVerifier) {
+      GoogleIdTokenVerifier googleIdTokenVerifier,
+      SignupEmailVerificationService signupEmailVerificationService) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
@@ -62,6 +64,7 @@ public class AuthService {
     this.properties = properties;
     this.clock = clock;
     this.googleIdTokenVerifier = googleIdTokenVerifier;
+    this.signupEmailVerificationService = signupEmailVerificationService;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -83,7 +86,11 @@ public class AuthService {
     }
 
     Instant now = clock.instant();
+    boolean emailVerified =
+        signupEmailVerificationService.verifyForSignup(
+            email, request.emailVerificationToken(), now);
     Member member = memberRepository.save(new Member(email, nickname, now));
+    if (emailVerified) member.markEmailVerified(now);
     credentialRepository.save(
         new MemberCredential(member, passwordEncoder.encode(request.password()), now));
     return issueSession(member, browserLabel, now);

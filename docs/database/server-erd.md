@@ -1,6 +1,6 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.13](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.15](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)·[0085](../adr/0085-signup-email-verification.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
@@ -60,6 +60,14 @@ erDiagram
         CHAR token_hash UK "원문 저장 안 함"
         DATETIME expires_at
         DATETIME consumed_at
+    }
+    signup_email_verification {
+        BIGINT id PK
+        VARCHAR email
+        CHAR token_hash UK "원문 저장 안 함"
+        DATETIME expires_at
+        DATETIME consumed_at
+        DATETIME created_at
     }
     app_member ||--o{ member_password_reset : "비밀번호 재설정 요청"
     member_password_reset {

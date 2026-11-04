@@ -22,6 +22,53 @@
 }
 ```
 
+### `POST /auth/signup/email-verification/request`
+
+세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 가입할 이메일로 일회 인증 링크를 보낸다.
+
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+성공은 `202 Accepted`이며 서버 기준 만료·재발송 가능 시각을 반환한다.
+
+```json
+{
+  "expiresAt": "2026-11-02T01:30:00Z",
+  "resendAvailableAt": "2026-11-02T01:01:00Z"
+}
+```
+
+기본 제한은 같은 이메일 재요청 간격 1분, 이메일당 시간당 5회, IP당 시간당 20회다. 이미 가입한
+이메일은 `409 EMAIL_ALREADY_EXISTS`, 재요청 대기는 `429 SIGNUP_EMAIL_VERIFICATION_COOLDOWN`,
+요청 한도 초과는 `429 SIGNUP_EMAIL_VERIFICATION_RATE_LIMITED`, 발송 불가는
+`503 EMAIL_DELIVERY_UNAVAILABLE`이다. 이메일 발급 이력은 DB에서 제한하고 IP 제한은 현재 단일 API
+프로세스 메모리를 사용하므로 다중 인스턴스 전환 시 공유 제한 저장소로 교체해야 한다.
+
+### `POST /auth/signup/email-verification/confirm`
+
+메일 링크의 원문 토큰을 확인해 연결된 정규화 이메일을 반환한다. 이 단계는 메일 보안 스캐너가 회원가입
+권한을 소비하지 않도록 토큰을 사용 처리하지 않는다. 최종 소비는 `/auth/signup`에서 회원 생성과 같은
+트랜잭션으로 수행한다.
+
+```json
+{
+  "token": "메일 링크에만 포함된 원문 일회 토큰"
+}
+```
+
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+만료는 `410 SIGNUP_EMAIL_VERIFICATION_TOKEN_EXPIRED`, 잘못된 링크는
+`400 INVALID_SIGNUP_EMAIL_VERIFICATION_TOKEN`, 이미 사용·재발급으로 무효화된 링크는
+`409 SIGNUP_EMAIL_VERIFICATION_TOKEN_ALREADY_USED`다.
+
 ### `POST /auth/signup`
 
 ```json
@@ -30,7 +77,8 @@
   "password": "safe-password1!",
   "nickname": "잡이스사용자",
   "termsAgreed": true,
-  "privacyAgreed": true
+  "privacyAgreed": true,
+  "emailVerificationToken": "메일 링크에만 포함된 원문 일회 토큰"
 }
 ```
 
@@ -38,8 +86,12 @@
 - 비밀번호: 공백 없이 8~64자, UTF-8 72바이트 이하, 영문·숫자·특수문자 포함.
 - 닉네임: 공백 제거 후 2~30자, 중복 불가.
 - 이용약관·개인정보 동의는 모두 `true`여야 한다.
+- 인증 토큰의 이메일과 가입 이메일이 같고 토큰이 만료·사용되지 않았어야 한다. 토큰은 회원 생성과 같은 트랜잭션에서 한 번만 소비한다.
 - 성공: `200 OK`, 세션 쿠키와 회원 응답.
-- 주요 오류: `EMAIL_ALREADY_EXISTS`, `NICKNAME_ALREADY_EXISTS`, `WEAK_PASSWORD`, `VALIDATION_ERROR`.
+- 주요 오류: `EMAIL_VERIFICATION_REQUIRED`, `SIGNUP_EMAIL_VERIFICATION_EMAIL_MISMATCH`,
+  `INVALID_SIGNUP_EMAIL_VERIFICATION_TOKEN`, `SIGNUP_EMAIL_VERIFICATION_TOKEN_EXPIRED`,
+  `SIGNUP_EMAIL_VERIFICATION_TOKEN_ALREADY_USED`, `EMAIL_ALREADY_EXISTS`,
+  `NICKNAME_ALREADY_EXISTS`, `WEAK_PASSWORD`, `VALIDATION_ERROR`.
 
 ### `POST /auth/login`
 

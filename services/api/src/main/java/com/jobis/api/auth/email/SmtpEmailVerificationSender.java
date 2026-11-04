@@ -33,22 +33,37 @@ public class SmtpEmailVerificationSender implements EmailVerificationSender {
 
   @Override
   public void send(String email, String rawToken) {
+    send(
+        email,
+        "[Jobis] 이메일 인증",
+        "/account/verify-email?token=" + rawToken,
+        "아래 링크를 열어 Jobis 이메일 인증을 완료해 주세요.");
+  }
+
+  @Override
+  public void sendSignup(String email, String rawToken) {
+    send(
+        email,
+        "[Jobis] 회원가입 이메일 인증",
+        "/auth?emailVerificationToken=" + rawToken,
+        "아래 링크를 열어 Jobis 회원가입 이메일 인증을 완료해 주세요.");
+  }
+
+  private void send(String email, String subject, String pathWithToken, String instruction) {
     if (!properties.enabled()
         || blank(properties.smtpHost())
         || blank(properties.from())
         || blank(properties.webBaseUrl())) {
       throw unavailable();
     }
-    String link =
-        properties.webBaseUrl().replaceAll("/+$", "")
-            + "/account/verify-email?token="
-            + rawToken;
+    String link = properties.webBaseUrl().replaceAll("/+$", "") + pathWithToken;
     SimpleMailMessage message = new SimpleMailMessage();
     message.setFrom(properties.from());
     message.setTo(email);
-    message.setSubject("[Jobis] 이메일 인증");
+    message.setSubject(subject);
     message.setText(
-        "아래 링크를 열어 Jobis 이메일 인증을 완료해 주세요.\n\n"
+        instruction
+            + "\n\n"
             + link
             + "\n\n이 링크는 "
             + properties.tokenDuration().toMinutes()
