@@ -27,9 +27,14 @@ export function normalizeModelObservation(observation) {
       if(present!==null&&typeof present!=='boolean')throw new Error('ACTION_VALUE_PRESENCE_INVALID');
       const checked=source.checked??null;
       if(checked!==null&&typeof checked!=='boolean')throw new Error('ACTION_CHECKED_INVALID');
+      const rawConstraints=source.constraints??(['accept','multiple','disabled','min','max','step','pattern','minLength','limits','disabledOptions'].some(key=>Object.hasOwn(source,key))?source:null);
+      const constraints=rawConstraints===null?null:{accept:rawConstraints.accept==null?null:rawConstraints.accept.map(value=>text(value,200).toLowerCase()),
+        multiple:rawConstraints.multiple??null,disabled:rawConstraints.disabled??null,min:text(rawConstraints.min,100),max:text(rawConstraints.max,100),
+        step:text(rawConstraints.step,100),limits:rawConstraints.limits??null,pattern:text(rawConstraints.pattern),min_length:rawConstraints.min_length??rawConstraints.minLength??null,
+        disabled_options:rawConstraints.disabled_options??rawConstraints.disabledOptions??null};
       return {ref:text(source.ref,20),tag:text(source.tag,32),role:text(source.role??'',64),name:text(source.name??''),
         type:text(source.type??'',40),context:text(source.context??''),value_present:present,readonly:source.readonly??null,
-        required:source.required??null,checked,expanded:source.expanded??null,options,selected_indices:selected,max_length:source.max_length??null};
+        required:source.required??null,checked,expanded:source.expanded??null,options,selected_indices:selected,max_length:source.max_length??null,constraints};
     }),execution_state:execution};
 }
 
@@ -47,7 +52,10 @@ export function modelElements(observation) {
   return observation.elements.map(element=>{
     const result={ref:element.ref,tag:element.tag,role:element.role,name:element.name,context:element.context,
       type:element.type,required:element.required,readonly:element.readonly,valuePresent:element.valuePresent,
-      stateSha256:element.stateSha256,options:element.options.map(option=>option.label),selected:element.selected};
+      stateSha256:element.stateSha256,options:element.options.map(option=>option.label),selected:element.selected,
+      accept:element.accept,multiple:element.multiple,disabled:element.disabled,min:element.min,max:element.max,step:element.step,
+      pattern:element.pattern,minLength:element.minLength,
+      limits:element.limits,disabledOptions:element.options.flatMap((option,index)=>option.disabled?[index]:[])};
     if(element.expanded!==null)result.expanded=element.expanded;
     if(element.checked!==null)result.checked=element.checked;
     const lengths=element.limits.filter(limit=>limit.unit==='UTF16').map(limit=>limit.max);
