@@ -2,6 +2,7 @@ package com.jobis.api.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,9 +13,12 @@ import com.jobis.api.admin.AdminException;
 import com.jobis.api.admin.account.AdminAccountService;
 import com.jobis.api.admin.account.AdminLevel;
 import com.jobis.api.auth.domain.MemberRole;
+import com.jobis.api.auth.exception.AuthException;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
 import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.auth.service.AccountWithdrawalService;
 import com.jobis.api.auth.service.PasswordPolicy;
+import com.jobis.api.auth.web.AccountWithdrawalRequest;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +55,7 @@ class AdminAccessIntegrationTest {
   @Autowired AdminAccountService accountService;
   @Autowired MemberRepository memberRepository;
   @Autowired MemberCredentialRepository credentialRepository;
+  @Autowired AccountWithdrawalService withdrawalService;
 
   @BeforeEach
   void setUp() {
@@ -447,6 +452,142 @@ class AdminAccessIntegrationTest {
   }
 
   @Test
+  void adminCannotUseUserAccountFeaturesOrWithdraw() throws Exception {
+    Cookie admin = readyAdmin();
+    Long adminId = memberId(ADMIN_EMAIL);
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            withCsrf(patch("/api/v1/account"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nickname\": \"새이름\"}"),
+            postWithCsrf("/api/v1/account/email-verification"),
+            postWithCsrf("/api/v1/account/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"currentPassword\": \"%s\", \"newPassword\": \"another-admin3#\"}"
+                        .formatted(ADMIN_CHANGED)),
+            postWithCsrf("/api/v1/account/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"password\": \"%s\", \"confirmation\": \"회원 탈퇴\"}"
+                        .formatted(ADMIN_CHANGED)))) {
+      mockMvc
+          .perform(request.cookie(admin))
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.code").value("ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED"));
+    }
+
+    // 컨트롤러를 거치지 않아도 탈퇴 서비스가 관리자 계정을 거부한다.
+    Assertions.assertThatThrownBy(
+            () ->
+                withdrawalService.withdraw(
+                    adminId, new AccountWithdrawalRequest(ADMIN_CHANGED, null, "회원 탈퇴")))
+        .isInstanceOfSatisfying(
+            AuthException.class,
+            error -> assertThat(error.getCode()).isEqualTo("ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED"));
+    var member = memberRepository.findById(adminId).orElseThrow();
+    assertThat(member.getNickname()).isEqualTo("admin");
+    assertThat(member.getDeletedAt()).isNull();
+    mockMvc.perform(get("/api/v1/auth/me").cookie(admin)).andExpect(status().isOk());
+  }
+
+  @Test
+  void adminMeShowsProfileAndLetsOwnerFillRealNameOnce() throws Exception {
+    Cookie admin = readyAdmin();
+
+    mockMvc
+        .perform(get("/api/v1/admin/me").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value(ADMIN_EMAIL))
+        .andExpect(jsonPath("$.level").value("SUPER"))
+        .andExpect(jsonPath("$.realName").doesNotExist());
+
+    mockMvc
+        .perform(updateMe(admin, "\"realName\": \"김관리\", \"department\": \"운영팀\""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.realName").value("김관리"))
+        .andExpect(jsonPath("$.department").value("운영팀"));
+    mockMvc
+        .perform(updateMe(admin, "\"realName\": \"다른이름\", \"department\": \"운영팀\""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("REAL_NAME_CHANGE_NOT_ALLOWED"));
+    mockMvc
+        .perform(updateMe(admin, "\"department\": \"운영팀장\", \"workPhone\": \"010-0000-0000\""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.realName").value("김관리"))
+        .andExpect(jsonPath("$.department").value("운영팀장"))
+        .andExpect(jsonPath("$.workPhone").value("010-0000-0000"));
+    mockMvc
+        .perform(updateMe(admin, "\"department\": \" \""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.department").exists());
+
+    assertThat(auditRows("ADMIN_PROFILE_UPDATE"))
+        .hasSize(2)
+        .allSatisfy(
+            row -> assertThat(row.get("detail_json").toString()).doesNotContain("010-0000-0000"));
+  }
+
+  @Test
+  void adminMeListsRecentTenLogins() throws Exception {
+    Cookie admin = readyAdmin();
+    for (int i = 0; i < 11; i++) {
+      mockMvc
+          .perform(
+              login("/api/v1/admin/auth/login", ADMIN_EMAIL, ADMIN_CHANGED)
+                  .header("User-Agent", "TestBrowser/" + i))
+          .andExpect(status().isOk());
+    }
+
+    mockMvc
+        .perform(get("/api/v1/admin/me/logins").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(10))
+        .andExpect(jsonPath("$[0].browser").value("TestBrowser/10"))
+        .andExpect(jsonPath("$[0].status").value("ACTIVE"))
+        .andExpect(jsonPath("$[0].loggedInAt").exists())
+        .andExpect(jsonPath("$[0].sessionTokenHash").doesNotExist());
+  }
+
+  @Test
+  void superAdminEditsOtherProfilesAndOperatorCannot() throws Exception {
+    Cookie admin = readyAdmin();
+    Long adminId = memberId(ADMIN_EMAIL);
+    Cookie staff = readyStaff(admin, "staff@jobis.test", "운영 담당");
+    Long staffId = memberId("staff@jobis.test");
+
+    mockMvc
+        .perform(updateProfile(admin, staffId, "김바뀜", "고객지원팀", ""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.realName").value("김바뀜"))
+        .andExpect(jsonPath("$.department").value("고객지원팀"))
+        .andExpect(jsonPath("$.workPhone").doesNotExist());
+    assertThat(auditRows("ADMIN_PROFILE_UPDATE"))
+        .singleElement()
+        .satisfies(row -> assertThat(row.get("target_id")).isEqualTo(staffId.toString()));
+
+    mockMvc
+        .perform(updateProfile(staff, adminId, "김관리", "운영팀", ""))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/v1/admin/me").cookie(staff))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.level").value("OPERATOR"))
+        .andExpect(jsonPath("$.realName").value("김바뀜"));
+    mockMvc
+        .perform(updateMe(staff, "\"realName\": \"김스스로\", \"department\": \"운영팀\""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("REAL_NAME_CHANGE_NOT_ALLOWED"));
+
+    mockMvc.perform(revoke(admin, staffId, "퇴사")).andExpect(status().isOk());
+    mockMvc
+        .perform(updateProfile(admin, staffId, "김바뀜", "고객지원팀", ""))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("ADMIN_ACCOUNT_REVOKED"));
+  }
+
+  @Test
   void adminAccountCannotLinkGoogle() throws Exception {
     Cookie admin = readyAdmin();
     mockMvc
@@ -521,6 +662,24 @@ class AdminAccessIntegrationTest {
         .cookie(admin)
         .contentType(MediaType.APPLICATION_JSON)
         .content("{\"level\": \"%s\"}".formatted(level));
+  }
+
+  private MockHttpServletRequestBuilder updateMe(Cookie admin, String fields) throws Exception {
+    return withCsrf(put("/api/v1/admin/me"))
+        .cookie(admin)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{" + fields + "}");
+  }
+
+  private MockHttpServletRequestBuilder updateProfile(
+      Cookie admin, Long memberId, String realName, String department, String workPhone)
+      throws Exception {
+    return withCsrf(put("/api/v1/admin/accounts/" + memberId + "/profile"))
+        .cookie(admin)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            "{\"realName\": \"%s\", \"department\": \"%s\", \"workPhone\": \"%s\"}"
+                .formatted(realName, department, workPhone));
   }
 
   private MockHttpServletRequestBuilder revoke(Cookie admin, Long memberId, String reason)

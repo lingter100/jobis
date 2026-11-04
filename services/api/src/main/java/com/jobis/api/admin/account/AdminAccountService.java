@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -238,6 +239,68 @@ public class AdminAccountService {
     return AdminAccountView.from(target, profile);
   }
 
+  /** 최고 관리자가 관리자 프로필(실명·소속·업무 연락처)을 고친다. 해지된 계정은 고칠 수 없다. */
+  @Transactional
+  public AdminAccountView updateProfile(
+      Long actorId, Long targetId, UpdateAdminProfileRequest request) {
+    Member target = findAdmin(targetId);
+    AdminProfile profile = profileOf(target);
+    rejectIfRevoked(profile);
+    String workPhone =
+        request.workPhone() == null || request.workPhone().isBlank()
+            ? null
+            : request.workPhone().trim();
+    applyProfile(
+        actorId,
+        target,
+        profile,
+        request.realName().trim(),
+        request.department().trim(),
+        workPhone);
+    return AdminAccountView.from(target, profile);
+  }
+
+  /**
+   * 프로필을 바꾸고 감사 로그를 남긴다. 실명·소속의 변경 전후만 남기고 업무 연락처는 넣지 않는다. 바뀐 것이 없으면 기록하지 않는다. 관리자 내 계정
+   * 수정도 이 메서드를 쓴다.
+   */
+  public void applyProfile(
+      Long actorId,
+      Member target,
+      AdminProfile profile,
+      String realName,
+      String department,
+      String workPhone) {
+    Map<String, Object> detail = new LinkedHashMap<>();
+    putChange(detail, "realName", profile.getRealName(), realName);
+    putChange(detail, "department", profile.getDepartment(), department);
+    boolean phoneChanged = !Objects.equals(profile.getWorkPhone(), workPhone);
+    if (detail.isEmpty() && !phoneChanged) {
+      return;
+    }
+    if (phoneChanged) {
+      detail.put("workPhoneChanged", true);
+    }
+    profile.updateProfile(realName, department, workPhone, clock.instant());
+    auditService.record(
+        actorId,
+        AdminAuditAction.ADMIN_PROFILE_UPDATE,
+        AdminAuditTarget.MEMBER,
+        target.getId().toString(),
+        null,
+        detail);
+  }
+
+  private static void putChange(
+      Map<String, Object> detail, String field, String before, String after) {
+    if (!Objects.equals(before, after)) {
+      Map<String, Object> change = new LinkedHashMap<>();
+      change.put("before", before);
+      change.put("after", after);
+      detail.put(field, change);
+    }
+  }
+
   /**
    * 관리자가 한 명도 없을 때만 첫 관리자를 만든다. 같은 이메일의 일반 회원이 있어도 승격하지 않는다. 설정이 잘못되어도 API 시작을 막지 않고
    * 로그로 알린다.
@@ -289,7 +352,7 @@ public class AdminAccountService {
   }
 
   /** 프로필 표 도입 전 계정은 마이그레이션에서 채우지만, 빠진 계정이 있으면 운영자로 만든다. */
-  private AdminProfile profileOf(Member admin) {
+  public AdminProfile profileOf(Member admin) {
     return profileRepository
         .findById(admin.getId())
         .orElseGet(

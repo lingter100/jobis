@@ -63,6 +63,14 @@ public class AdminAccountController {
     return accountService.changeLevel(admin.id(), memberId, request.level());
   }
 
+  @PutMapping("/{memberId}/profile")
+  AdminAccountView updateProfile(
+      @AuthenticationPrincipal AuthenticatedMember admin,
+      @PathVariable Long memberId,
+      @Valid @RequestBody UpdateAdminProfileRequest request) {
+    return accountService.updateProfile(admin.id(), memberId, request);
+  }
+
   @PostMapping("/{memberId}/revoke")
   AdminAccountView revoke(
       @AuthenticationPrincipal AuthenticatedMember admin,

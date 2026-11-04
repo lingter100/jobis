@@ -1,6 +1,7 @@
 package com.jobis.api.auth.web;
 
 import com.jobis.api.auth.config.AuthProperties;
+import com.jobis.api.auth.exception.AuthException;
 import com.jobis.api.auth.service.AccountService;
 import com.jobis.api.auth.service.AccountWithdrawalService;
 import com.jobis.api.auth.service.AuthService;
@@ -50,12 +51,14 @@ public class AccountController {
   AccountProfileResponse update(
       @AuthenticationPrincipal AuthenticatedMember member,
       @Valid @RequestBody AccountUpdateRequest request) {
+    rejectAdmin(member);
     return accountService.updateNickname(member.id(), request.nickname());
   }
 
   @PostMapping("/email-verification")
   ResponseEntity<EmailVerificationRequestResponse> requestEmailVerification(
       @AuthenticationPrincipal AuthenticatedMember member) {
+    rejectAdmin(member);
     EmailVerificationService.RequestResult result = emailVerificationService.request(member.id());
     return ResponseEntity.accepted()
         .body(
@@ -74,6 +77,7 @@ public class AccountController {
   ResponseEntity<Void> changePassword(
       @AuthenticationPrincipal AuthenticatedMember member,
       @Valid @RequestBody PasswordChangeRequest request) {
+    rejectAdmin(member);
     authService.changePassword(member.id(), request.currentPassword(), request.newPassword());
     return sessionExpiredResponse();
   }
@@ -82,8 +86,19 @@ public class AccountController {
   ResponseEntity<Void> withdraw(
       @AuthenticationPrincipal AuthenticatedMember member,
       @Valid @RequestBody AccountWithdrawalRequest request) {
+    rejectAdmin(member);
     withdrawalService.withdraw(member.id(), request);
     return sessionExpiredResponse();
+  }
+
+  /**
+   * 관리자 계정은 사용자용 계정 기능(닉네임·이메일 인증·비밀번호 변경·탈퇴)을 쓰지 않는다. 비밀번호·프로필은 관리자 내 계정에서 바꾸고, 계정 정리는
+   * 최고 관리자의 이용 중지·해지로 한다 (ADR-0086).
+   */
+  private static void rejectAdmin(AuthenticatedMember member) {
+    if ("ADMIN".equals(member.role())) {
+      throw AuthException.adminAccountFeatureNotAllowed();
+    }
   }
 
   private ResponseEntity<Void> sessionExpiredResponse() {

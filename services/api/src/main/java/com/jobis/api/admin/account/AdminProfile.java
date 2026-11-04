@@ -73,6 +73,13 @@ public class AdminProfile {
     this.updatedAt = now;
   }
 
+  public void updateProfile(String realName, String department, String workPhone, Instant now) {
+    this.realName = realName;
+    this.department = department;
+    this.workPhone = workPhone;
+    this.updatedAt = now;
+  }
+
   /** 해지는 되돌릴 수 없다. 실명·소속은 감사 로그 식별용으로 남기고 업무 연락처만 지운다. */
   public void revoke(Instant now) {
     this.revokedAt = now;
