@@ -68,7 +68,8 @@ export function fairyBinding(form,name){
   mode,conditional,groupTitle:group.title,label:`${scope} ${group.title} ${Number(m[2])+1}행 ${section.title}${m[6]==='start_date'?' 시작일':m[6]==='end_date'?' 종료일':''}`,
   required:section.isRequired===true,minLength,maxLength,options,min:section.rules?.min?.value??null,max:section.rules?.max?.value??null,
   ...(section.formType==='organizations'&&section.code==='organization_name'?{search:{route:section.code,codeKey:'organizations_code',dialog:'기관 선택'}}:
-    section.formType==='majors'&&section.code==='major'?{search:{route:section.code,codeKey:'majors_code',dialog:'전공 선택'}}:{})};
+    section.formType==='majors'&&section.code==='major'?{search:{route:section.code,codeKey:'majors_code',dialog:'전공 선택'}}:
+    section.formType==='certificates'&&section.code==='certificate_name'?{search:{route:section.code,codeKey:'certificates_code',dialog:'자격증 선택'}}:{})};
 }
 export const fairyScope=group=>group.ctgCode==='school'?'학력':group.ctgCode==='career'?'경력':group.code==='training_institute'?'교육':group.code==='experience'?'활동':group.code==='certificate'?'자격증':group.code==='language_tests'?'어학':'기타';
 

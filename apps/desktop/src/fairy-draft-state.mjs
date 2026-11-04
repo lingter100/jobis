@@ -39,11 +39,21 @@ function textValue(values,binding){
 export function fairyDraftManifest(state,target,fields,added=[]){
  require(state.form.isSubmitted===false,'PC_DRAFT_NOT_EDITABLE');
  const values=normalizedValues(state.form,added),masked=structuredClone(values);
- for(const f of fields)fairySet(masked,f.binding.path,null);
+ for(const f of fields){
+  fairySet(masked,f.binding.path,null);
+  if(f.searchSelection){
+   const parent=fairyAt(masked,f.binding.path.slice(0,-1));require(f.binding.search&&parent);
+   parent[f.binding.search.codeKey]=null;
+  }
+ }
  return {principalSha256:state.principalSha256,targetSha256:draftManifestHash([FAIRY_ADAPTER,target.project,target.sectorId]),
   formSha256:draftManifestHash([state.form.forms,state.form.pages,masked]),state:'draft',
   fields:fields.map(f=>{
-   if(f.kind!=='FILE_REFERENCE')return {key:f.key,kind:'TEXT',sha256:fairyHash(textValue(values,f.binding))};
+   if(f.kind!=='FILE_REFERENCE'){
+    const code=f.searchSelection?(fairyAt(values,[...f.binding.path.slice(0,-1),f.binding.search.codeKey])??''):null;
+    require(code===null||typeof code==='string'||Number.isSafeInteger(code)&&code>0,'PC_DRAFT_SEARCH_SELECTION_INVALID');
+    return {key:f.key,kind:'TEXT',sha256:fairyHash(textValue(values,f.binding)),...(code!==null?{siteSelectionSha256:fairyHash(String(code))}:{})};
+   }
    const ref=fairyFileReference(fairyAt(values,f.binding.path));if(ref&&f.reference)require(equal(ref,f.reference),'PC_DRAFT_FILE_REFERENCE_CHANGED');
    return {key:f.key,kind:'FILE_REFERENCE',sha256:draftManifestHash(ref),size:ref?.filesize??0};
   }).sort((a,b)=>a.key.localeCompare(b.key))};
@@ -75,12 +85,14 @@ export function buildFairyDraftPlan({target,before,body,snapshot,receipts,upload
   }else{
    require((t.field.kind==='TEXT'||t.field.kind==='RADIO'&&binding.mode==='radio')&&binding.mode!=='file'&&(binding.mode!=='search'||binding.search));
    const text=textValue(values,binding);validateFairyText(binding,text);
-   if(binding.search)require(t.fairySelection?.value===text&&t.fairySelection.code===''&&
-    (fairyAt(values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')==='','PC_DRAFT_SEARCH_SELECTION_INVALID');
+   const code=binding.search?t.fairySelection?.code:null;
+   if(binding.search)require(t.fairySelection?.value===text&&typeof code==='string'&&
+    (code===''||/^[A-Za-z0-9_-]{1,100}$/.test(code)&&t.fairySelection.proofKind==='live_exact_choice')&&
+    String(fairyAt(values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')===code,'PC_DRAFT_SEARCH_SELECTION_INVALID');
    const recovered=recoveredValues.get(r.fieldRef);
    if(recovered)require(!binding.search&&recovered.sha256===r.sha256,'PC_DRAFT_RECOVERY_INVALID');
    require(text===(recovered?.text??t.state.value)&&fairyHash(text)===r.sha256,'PC_DRAFT_INPUT_NOT_READY');
-   fields.push({key,binding});questions.push({key,label:t.field.label,minLength:binding.minLength,maxLength:binding.maxLength});
+   fields.push({key,binding,...(code?{searchSelection:true}:{})});questions.push({key,label:t.field.label,minLength:binding.minLength,maxLength:binding.maxLength,...(code?{siteSelectionSha256:fairyHash(code)}:{})});
   }
   if(binding.row>=(before.form.values[binding.groupId]?.length??0)){
    let row=added.find(a=>a.groupId===binding.groupId);if(!row){row={groupId:binding.groupId,count:0};added.push(row);}row.count=Math.max(row.count,binding.row+1);

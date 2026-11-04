@@ -16,8 +16,10 @@ export function fairyReadbackFields(state,target,preparation,approval){
    require(binding&&q&&q.label===binding.label&&!found.has(key));
    if(field.kind==='FILE_REFERENCE')require(binding.mode==='file'&&q.kind==='FILE_REFERENCE'&&q.purpose===fairyFilePurpose(binding));
    else require(field.kind==='TEXT'&&binding.mode!=='file'&&binding.minLength===(q.minLength??null)&&binding.maxLength===(q.maxLength??null));
-   if(binding.search)require((fairyAt(state.form.values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')==='');
-   found.set(key,{key,binding,kind:field.kind});return;
+   const selection=field.siteSelectionSha256!==undefined;
+   if(selection)require(binding.search&&field.kind==='TEXT'&&q.siteSelectionSha256===field.siteSelectionSha256&&/^[a-f0-9]{64}$/.test(field.siteSelectionSha256));
+   else if(binding.search)require((fairyAt(state.form.values,[...binding.path.slice(0,-1),binding.search.codeKey])??'')==='');
+   found.set(key,{key,binding,kind:field.kind,...(selection?{searchSelection:true}:{})});return;
   }
   if(value&&typeof value==='object')for(const [k,v] of Object.entries(value)){require(!['__proto__','constructor','prototype'].includes(k));visit(v,[...path,k]);}
  };

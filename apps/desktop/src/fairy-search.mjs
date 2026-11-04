@@ -16,8 +16,8 @@ export async function readFairySearchCode(target){
  },target.fairyField.search.codeKey);
 }
 
-/** 서버가 검색 결과 없음과 직접 입력을 제공한 경우만 동일 원문을 선택한다. */
-export async function inspectFairyDirectChoice(page,target,text,check){
+/** 모든 결과가 확인된 경우에만 원문과 정확히 같은 유일한 항목을 선택한다. */
+export async function inspectFairyChoice(page,target,text,check,{directOnly=false}={}){
  const binding=target.fairyField,site=fairyTarget(page.url());require(binding.search&&text.trim()===text&&text.length>0&&text.length<=200);
  require(await page.getByRole('dialog').count()===0);
  await check();await searchStage('OPEN_FAILED',()=>target.handle.click({timeout:5000}));
@@ -33,15 +33,25 @@ export async function inspectFairyDirectChoice(page,target,text,check){
  const response=await searchStage('RESPONSE_UNAVAILABLE',()=>responsePromise);
  require(response.ok()&&!response.request().redirectedFrom(),'PC_INPUT_FAIRY_SEARCH_RESPONSE_INVALID');
  const data=await searchStage('RESPONSE_INVALID',async()=>{const raw=await response.body();require(raw.length<1000000);return JSON.parse(raw.toString());});
- // 동일 이름의 기관이 여러 개이거나 검색 코드 계약이 미확인인 경우 임의 선택하지 않는다.
- require(Array.isArray(data.data)&&data.data.length===0&&data.last_page===1);
- const choice=dialog.getByText('['+text+']으로 직접 입력하기',{exact:true});await searchStage('CHOICE_UNAVAILABLE',()=>choice.waitFor({state:'visible',timeout:5000}));require(await choice.count()===1);
- return {dialog,choice};
+ require(Array.isArray(data.data)&&data.data.length<=100&&data.last_page===1);
+ let code='',proofKind='live_direct_choice';
+ if(data.data.length){
+  require(!directOnly);
+  const matches=data.data.filter(row=>row?.name===text);require(matches.length===1);
+  const raw=matches[0].code;require(typeof raw==='string'||Number.isSafeInteger(raw)&&raw>0);
+  code=String(raw);require(/^[A-Za-z0-9_-]{1,100}$/.test(code));proofKind='live_exact_choice';
+ }
+ const choice=dialog.getByText('['+text+']'+(code?'':'으로 직접 입력하기'),{exact:true});
+ await searchStage('CHOICE_UNAVAILABLE',()=>choice.waitFor({state:'visible',timeout:5000}));require(await choice.count()===1);
+ return {dialog,choice,code,proofKind};
 }
 
+/** 과거 직접 입력 증거의 읽기 재확인은 코드 선택으로 승격하지 않는다. */
+export const inspectFairyDirectChoice=(page,target,text,check)=>inspectFairyChoice(page,target,text,check,{directOnly:true});
+
 export async function applyFairySearch(page,target,text,check){
- const {dialog,choice}=await inspectFairyDirectChoice(page,target,text,check);
+ const {dialog,choice,code,proofKind}=await inspectFairyChoice(page,target,text,check);
  await check();await searchStage('SELECTION_UNCONFIRMED',async()=>{await choice.click({timeout:5000});await dialog.waitFor({state:'hidden',timeout:5000});});
- require(await target.handle.inputValue()===text&&await readFairySearchCode(target)==='','PC_FAIRY_SEARCH_CHANGED');
- target.fairySelection={value:text,code:''};
+ require(await target.handle.inputValue()===text&&await readFairySearchCode(target)===code,'PC_FAIRY_SEARCH_CHANGED');
+ target.fairySelection={value:text,code,proofKind};
 }

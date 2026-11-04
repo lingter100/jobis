@@ -52,13 +52,14 @@ export function canonicalDraftManifest(value) {
         field,
         ["FILE", "FILE_REFERENCE"].includes(field.kind)
           ? ["key", "kind", "sha256", "size"]
-          : ["key", "kind", "sha256"],
+          : ["key", "kind", "sha256",...(Object.hasOwn(field,'siteSelectionSha256')?['siteSelectionSha256']:[])],
       );
       require(
         typeof field.key === "string" &&
           /^[a-zA-Z0-9_-]{1,100}$/.test(field.key),
       );
       require(["TEXT", "FILE", "FILE_REFERENCE"].includes(field.kind) && digest(field.sha256));
+      if(Object.hasOwn(field,'siteSelectionSha256'))require(field.kind==='TEXT'&&digest(field.siteSelectionSha256));
       if (["FILE", "FILE_REFERENCE"].includes(field.kind))
         require(
           Number.isSafeInteger(field.size) &&
@@ -69,6 +70,7 @@ export function canonicalDraftManifest(value) {
         key: field.key,
         kind: field.kind,
         sha256: field.sha256,
+        ...(Object.hasOwn(field,'siteSelectionSha256')?{siteSelectionSha256:field.siteSelectionSha256}:{}),
         ...(["FILE", "FILE_REFERENCE"].includes(field.kind) ? { size: field.size } : {}),
       };
     })
