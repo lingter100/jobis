@@ -105,6 +105,12 @@ export const adminAccountApi = {
       method: "PUT",
       body: { level },
     }),
+  /** 다른 관리자의 실명·소속·업무 연락처를 고친다. 연락처를 비우면 지운다. */
+  updateProfile: (id: number, input: { realName: string; department: string; workPhone: string }) =>
+    adminRequest<AdminAccount>(`/admin/accounts/${id}/profile`, {
+      method: "PUT",
+      body: input,
+    }),
   /** 해지는 되돌릴 수 없다. 사유 필수. */
   revoke: (id: number, reason: string) =>
     adminRequest<AdminAccount>(`/admin/accounts/${id}/revoke`, {

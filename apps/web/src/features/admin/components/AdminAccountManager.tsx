@@ -57,6 +57,7 @@ function AdminAccountList({ myId }: { myId: number }) {
   const [rowError, setRowError] = useState<{ id: number; message: string } | null>(null);
   const [issued, setIssued] = useState<IssuedAdminAccount | null>(null);
   const [revoking, setRevoking] = useState<AdminAccount | null>(null);
+  const [editing, setEditing] = useState<AdminAccount | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -185,6 +186,11 @@ function AdminAccountList({ myId }: { myId: number }) {
                         {ADMIN_LEVEL_LABEL.OPERATOR}
                       </NativeSelectOption>
                     </NativeSelect>
+                    {!self && (
+                      <Button variant="outline" size="sm" onClick={() => setEditing(account)}>
+                        프로필 수정…
+                      </Button>
+                    )}
                     {!locked && (
                       <>
                         <MemberStatusControls
@@ -219,6 +225,16 @@ function AdminAccountList({ myId }: { myId: number }) {
         </ul>
       </div>
 
+      {editing && (
+        <ProfileDialog
+          account={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await reload();
+          }}
+        />
+      )}
       <RevokeDialog
         account={revoking}
         onClose={() => setRevoking(null)}
@@ -228,6 +244,99 @@ function AdminAccountList({ myId }: { myId: number }) {
         }}
       />
     </section>
+  );
+}
+
+/** 최고 관리자가 다른 관리자의 실명·소속·업무 연락처를 고친다. 바뀐 실명·소속은 감사 로그에 남는다. */
+function ProfileDialog({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: AdminAccount;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [realName, setRealName] = useState(account.realName ?? "");
+  const [department, setDepartment] = useState(account.department ?? "");
+  const [workPhone, setWorkPhone] = useState(account.workPhone ?? "");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPending(true);
+    setError("");
+    try {
+      await adminAccountApi.updateProfile(account.id, {
+        realName: realName.trim(),
+        department: department.trim(),
+        workPhone: workPhone.trim(),
+      });
+      await onSaved();
+    } catch (caught) {
+      setError(adminErrorMessage(caught));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <DialogContent
+        showCloseButton={!pending}
+        onPointerDownOutside={(event) => event.preventDefault()}
+      >
+        <DialogHeader>
+          <DialogTitle>프로필 수정</DialogTitle>
+          <DialogDescription>{`${account.nickname}(${account.email})`}</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={submit}>
+          <label className="block space-y-1 text-sm font-medium text-[#333]">
+            <span>실명</span>
+            <Input
+              value={realName}
+              maxLength={50}
+              required
+              onChange={(event) => setRealName(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1 text-sm font-medium text-[#333]">
+            <span>소속·직무</span>
+            <Input
+              value={department}
+              maxLength={100}
+              required
+              onChange={(event) => setDepartment(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1 text-sm font-medium text-[#333]">
+            <span>
+              업무 연락처 <span className="font-normal text-[#888]">(선택)</span>
+            </span>
+            <Input
+              type="tel"
+              value={workPhone}
+              maxLength={30}
+              onChange={(event) => setWorkPhone(event.target.value)}
+            />
+          </label>
+          {error && (
+            <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
+              취소
+            </Button>
+            <Button type="submit" disabled={pending || !realName.trim() || !department.trim()}>
+              {pending ? "저장 중…" : "저장"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

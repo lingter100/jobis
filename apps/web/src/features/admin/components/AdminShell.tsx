@@ -153,7 +153,13 @@ function AdminTopBar({ nickname }: { nickname: string }) {
           {error}
         </p>
       )}
-      <span className="text-[#555]">{nickname}</span>
+      <Link
+        href={ROUTES.adminMe}
+        className="text-[#555] underline-offset-4 hover:underline"
+        title="내 계정"
+      >
+        {nickname}
+      </Link>
       <Link href={ROUTES.home} className="text-[#555] underline-offset-4 hover:underline">
         사용자 화면
       </Link>

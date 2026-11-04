@@ -73,57 +73,61 @@ export function PcAccountActions({ member }: { member: AuthUser }) {
                 </li>
               </ul>
             )}
-            {PROFILE_MENU_GROUPS.map((group, index) => (
-              <ul key={index} className="border-t border-[#ddd] py-2">
-                {group.map((link) => (
-                  <li key={link.label}>
-                    {link.action === "inquiry" ? (
+            {/* 관리자 계정은 사용자 계정 기능을 쓰지 않으므로 첫 묶음(내 계정·이력)을 비우고 로그아웃만 남긴다 (ADR-0086). */}
+            {PROFILE_MENU_GROUPS.map((links, index) => {
+              const group = member.role === "ADMIN" && index === 0 ? [] : links;
+              return (
+                <ul key={index} className="border-t border-[#ddd] py-2">
+                  {group.map((link) => (
+                    <li key={link.label}>
+                      {link.action === "inquiry" ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            close();
+                            setInquiryOpen(true);
+                          }}
+                          className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory"
+                        >
+                          {link.label}
+                        </button>
+                      ) : (
+                        <Link
+                          href={link.href}
+                          onClick={close}
+                          className="block px-4 py-2.5 text-base text-[#333] hover:bg-ivory"
+                        >
+                          {link.label}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                  {index === 0 && (
+                    <li>
                       <button
                         type="button"
-                        onClick={() => {
-                          close();
-                          setInquiryOpen(true);
+                        disabled={loggingOut}
+                        onClick={async () => {
+                          setLogoutError("");
+                          setLoggingOut(true);
+                          try {
+                            await logout();
+                            close();
+                          } catch {
+                            setLogoutError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+                          } finally {
+                            setLoggingOut(false);
+                          }
                         }}
-                        className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory"
+                        className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory disabled:opacity-50"
                       >
-                        {link.label}
+                        {loggingOut ? "로그아웃 중..." : "로그아웃"}
                       </button>
-                    ) : (
-                      <Link
-                        href={link.href}
-                        onClick={close}
-                        className="block px-4 py-2.5 text-base text-[#333] hover:bg-ivory"
-                      >
-                        {link.label}
-                      </Link>
-                    )}
-                  </li>
-                ))}
-                {index === 0 && (
-                  <li>
-                    <button
-                      type="button"
-                      disabled={loggingOut}
-                      onClick={async () => {
-                        setLogoutError("");
-                        setLoggingOut(true);
-                        try {
-                          await logout();
-                          close();
-                        } catch {
-                          setLogoutError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
-                        } finally {
-                          setLoggingOut(false);
-                        }
-                      }}
-                      className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory disabled:opacity-50"
-                    >
-                      {loggingOut ? "로그아웃 중..." : "로그아웃"}
-                    </button>
-                  </li>
-                )}
-              </ul>
-            ))}
+                    </li>
+                  )}
+                </ul>
+              );
+            })}
             {logoutError && (
               <p className="px-4 pt-2 text-sm text-red-700" role="alert">
                 {logoutError}

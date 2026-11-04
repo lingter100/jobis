@@ -51,6 +51,8 @@ export const ROUTES = {
   admin: "/admin",
   adminLogin: "/admin/login",
   adminPassword: "/admin/password",
+  /** 관리자 내 계정 (SC-38) */
+  adminMe: "/admin/me",
   adminNotices: "/admin/notices",
   adminFaqs: "/admin/faqs",
   adminInquiries: "/admin/inquiries",
