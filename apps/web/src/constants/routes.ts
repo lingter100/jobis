@@ -1,3 +1,6 @@
+/** 고객센터 탭 */
+export type SupportTab = "notice" | "faq" | "inquiry";
+
 /** 화면 경로. 링크·메뉴는 문자열 대신 이 상수를 사용한다. */
 export const ROUTES = {
   home: "/",
@@ -40,6 +43,8 @@ export const ROUTES = {
   myInquiries: "/account/inquiries",
   faq: "/faq",
   notices: "/notices",
+  /** 고객센터. 공지사항·FAQ·1:1 문의 탭을 쿼리로 고른다. */
+  support: (tab: SupportTab = "notice") => `/support/?tab=${tab}`,
   /** 공지 상세. 정적 export라 id를 쿼리로 넘긴다. */
   noticeView: (noticeId: number) => `/notices/view/?id=${noticeId}`,
   /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0072) */
