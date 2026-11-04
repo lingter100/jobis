@@ -34,6 +34,7 @@ export function describeGenericElement(element) {
     tag === 'select' ? {value:element.value,index:element.selectedIndex,labels:[...element.selectedOptions].map(option=>option.label)} :
     ['checkbox','radio'].includes(type) ? !!element.checked :
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
+    role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
     element.isContentEditable ? element.innerText : element.value ?? '';
   return {tag,type,role,name,context:group,description:descriptions,state,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,

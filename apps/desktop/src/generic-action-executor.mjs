@@ -1,5 +1,6 @@
 import { assertGenericSnapshot, describeGenericElement } from './generic-action-observer.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
+import { selectGenericCombobox } from './generic-combobox.mjs';
 import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
   genericOrigin, genericPlanDigest, genericRequire, validateGenericAction } from './generic-action-policy.mjs';
 
@@ -94,7 +95,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     } else {
       genericRequire(typeof resolveMaterial==='function','PC_GENERIC_MATERIAL_RESOLVER_REQUIRED');
       genericRequire(operation!=='fill'||(!meta.readonly && (meta.editable||['input','textarea'].includes(meta.tag)) && !['file','checkbox','radio'].includes(meta.type)),'PC_GENERIC_NOT_FILLABLE');
-      genericRequire(operation!=='select'||meta.tag==='select'&&!meta.multiple,'PC_GENERIC_NOT_SELECTABLE');
+      genericRequire(operation!=='select'||(meta.tag==='select'||meta.role==='combobox')&&!meta.multiple,'PC_GENERIC_NOT_SELECTABLE');
       genericRequire(operation!=='upload'||meta.type==='file','PC_GENERIC_NOT_UPLOADABLE');
       genericRequire(operation!=='check'||['checkbox','radio'].includes(checkType),'PC_GENERIC_NOT_CHECKABLE');
     }
@@ -130,11 +131,13 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         genericRequire(material.text===meta.name,'PC_GENERIC_OPTION_SOURCE_MISMATCH');
         genericRequire(selectionTarget.meta.state===''||selectionTarget.meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }
-      else if(operation==='select') {
+      else if(operation==='select'&&meta.tag==='select') {
         const matches=meta.options.filter(item=>!item.disabled&&item.label===material.text);
         genericRequire(matches.length===1,'PC_GENERIC_OPTION_AMBIGUOUS');option=matches[0];
         already=meta.state.index===option.index;
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+      }else if(operation==='select'&&meta.role==='combobox'){
+        genericRequire(meta.state===''||meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       } else {
         already=meta.state===material.text;
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
@@ -170,7 +173,13 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       attempted=true;receipt.writeAttempted=true;
       if(operation==='click') await target.handle.click({timeout:5000});
       else if(operation==='fill') await target.handle.fill(material.text,{timeout:5000});
-      else if(operation==='select') await target.handle.selectOption({index:option.index},{timeout:5000});
+      else if(operation==='select'){
+        if(meta.tag==='select')await target.handle.selectOption({index:option.index},{timeout:5000});
+        else receipt.selection=await selectGenericCombobox({target,text:material.text,signal,check:async()=>{
+          await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
+          genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
+        }});
+      }
       else if(operation==='check'){
         if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
         else await target.handle.click({timeout:5000});
@@ -197,10 +206,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       receipt.status='file_input_verified';receipt.verified=true;receipt.uploadCompleteVerified=false;
     } else {
       const actual=await target.handle.evaluate(describeGenericElement);
-      genericRequire(operation==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
+      genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
         operation==='check'?actual.state===desired:actual.state===material.text,'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.status='input_verified';receipt.verified=true;
-      if(operation==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
+      if(operation==='select'&&meta.tag==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
     }
     receipt.alreadyMatched=already;
     receipt.network=await lease.verify();

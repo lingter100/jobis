@@ -19,6 +19,10 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     <label>Choice A<input type="radio" name="choice" checked></label><label>Choice B<input type="radio" name="choice"></label>
     <label>School<input role="combobox" aria-controls="options" readonly onclick="document.getElementById('options').hidden=false"></label>
     <div id="options" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('[role=combobox]').value=this.innerText">Synthetic University</button></div>
+    <label>Major<input role="combobox" aria-controls="majors" oninput="document.getElementById('majors').hidden=false"></label>
+    <div id="majors" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('[aria-controls=majors]').value=this.innerText">Computer science</button></div>
+    <label>Duplicate school<input role="combobox" aria-controls="duplicates" readonly onclick="document.getElementById('duplicates').hidden=false"></label>
+    <div id="duplicates" role="listbox" hidden><button type="button" role="option">Ambiguous University</button><button type="button" role="option">Ambiguous University</button></div>
     <button type="button" role="option">Unrelated option</button>
     <div role="checkbox" tabindex="0" aria-label="Remote work" aria-checked="false" onclick="this.setAttribute('aria-checked',this.getAttribute('aria-checked')==='false'?'true':'false')">Remote work</div>
     <label>증명사진<input id="photo" type="file" accept="image/png"></label>
@@ -81,7 +85,9 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     const selected=await act('Synthetic University','click',profile('Synthetic University'));
     assert.equal(selected.status,'action_dispatched');assert.equal(selected.selection.labelVerified,true);assert.equal(selected.selection.serverCodeVerified,false);
     await assert.rejects(act('Unrelated option','click',profile('Unrelated option')),/OPTION_CONTROL_UNCONFIRMED/);
-    assert.equal(await page.locator('[role=combobox]').inputValue(),'Synthetic University');
+    assert.equal(await page.locator('[aria-controls=options]').inputValue(),'Synthetic University');
+    assert.equal((await act('Major','select',profile('Computer science'))).selection.labelVerified,true);
+    await assert.rejects(act('Duplicate school','select',profile('Ambiguous University')),/OPTION_AMBIGUOUS/);
     const remote={...profile('true'),boolean:true};
     assert.equal((await act('Remote work','click',remote)).verified,true);
     assert.equal((await act('Remote work','click',remote)).alreadyMatched,true);
