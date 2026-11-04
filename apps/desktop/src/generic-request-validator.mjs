@@ -187,11 +187,13 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   genericRequire(!genericIrreversibleUrl(url),'PC_GENERIC_REQUEST_FINAL_EFFECT');
   const approvedNames=new Set([...evidence.materials.values()].filter(item=>item.kind==='file').map(item=>item.file.name));
   const decoded=parsed(body,contentType,approvedNames),matched=new Set();let changedSource=false,draftMarker=false;
+  const draftIntent=plan.operation==='click'&&GENERIC_DRAFT.test(evidence.label);
   const queryValues=[...url.searchParams].map(([name,value])=>({path:[name],value}));
   for(const item of [...decoded.values,...queryValues]){
     const leaf=item.path.at(-1),value=scalar(item.value),normal=key(leaf);
     genericRequire(!(finalKey(leaf)&&!['false','0','','null'].includes(value.toLowerCase())&&!isDraft(item.value)),'PC_GENERIC_REQUEST_FINAL_EFFECT');
     genericRequire(!(draftKey(leaf)&&/^(?:submit|submitted|final|finalized|complete|completed)$/i.test(value)),'PC_GENERIC_REQUEST_FINAL_EFFECT');
+    genericRequire(!(draftIntent&&draftFlag(leaf)&&/^(?:false|0)$/i.test(value)),'PC_GENERIC_REQUEST_DRAFT_FLAG_CONFLICT');
     if(draftKey(leaf)&&(isDraft(item.value)||draftFlag(leaf)&&/^(?:true|1)$/.test(value))){draftMarker=true;continue;}
     if(evidence.approved.has(value)){matched.add(evidence.approved.get(value));changedSource=true;continue;}
     if(evidence.named.get(leaf)?.has(value)||evidence.baseline.has(value))continue;
@@ -234,7 +236,6 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     genericRequire(unchanged,'PC_GENERIC_REQUEST_EXISTING_DOM_CHANGED');
   }
   let effect;
-  const draftIntent=plan.operation==='click'&&GENERIC_DRAFT.test(evidence.label);
   if(draftIntent){
     genericRequire(draftMarker||/(?:^|[/_-])(?:drafts?|temporary|temp-save|save-draft|autosave)(?:$|[/_.?-])/i.test(url.pathname),'PC_GENERIC_DRAFT_EFFECT_UNCONFIRMED');effect='draft_save';
   }else if(plan.operation==='upload'){genericRequire(decoded.files.length>0,'PC_GENERIC_REQUEST_FILE_BYTES_MISSING');effect='file_upload';}

@@ -27,6 +27,8 @@ test('실제 JSON·form 본문과 승인 원문을 묶고 제출·변조·중복
   await assert.rejects(verifyGenericRequest({request:request('name=a&name=b','application/x-www-form-urlencoded'),plan,evidence:evidence()}),/DUPLICATE_FORM/);
   await assert.rejects(verifyGenericRequest({request:request({name:source},'application/json','/submit'),plan,evidence:evidence()}),/FINAL_EFFECT/);
   await assert.rejects(verifyGenericRequest({request:request({name:source},'application/json','/opaque'),plan,evidence:evidence()}),/DRAFT_EFFECT_UNCONFIRMED/);
+  for(const body of [{draft:false},{isDraft:0},{temporary:'false'}])
+    await assert.rejects(verifyGenericRequest({request:request({...body,name:source}),plan,evidence:evidence()}),/DRAFT_FLAG_CONFLICT/);
   const changed=evidence();changed.fields=[{handle:{evaluate:async()=>false},sha256:'a'.repeat(64)}];
   await assert.rejects(verifyGenericRequest({request:request({name:source}),plan,evidence:changed}),/EXISTING_DOM_CHANGED/);
 });
