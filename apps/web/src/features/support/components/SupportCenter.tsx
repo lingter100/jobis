@@ -21,7 +21,11 @@ function currentTab(value: string | null): SupportTab {
 
 /** 고객센터: 공지사항·FAQ·1:1 문의(내 문의 내역)를 탭으로 오간다. 각 탭은 기존 화면을 그대로 쓴다. */
 export function SupportCenter() {
-  const tab = currentTab(useSearchParams().get("tab"));
+  const params = useSearchParams();
+  const tab = currentTab(params.get("tab"));
+  // 문의 답변 알림에서 들어오면 해당 문의를 펼친다.
+  const inquiryParam = Number(params.get("inquiry"));
+  const openInquiryId = Number.isInteger(inquiryParam) && inquiryParam > 0 ? inquiryParam : null;
 
   return (
     <div className="flex w-full flex-1 flex-col">
@@ -60,7 +64,7 @@ export function SupportCenter() {
                 답변을 확인하고 이어서 물어볼 수 있어요. 답변 후 7일 동안 추가 질문이 없으면
                 자동으로 종료되고, 종료 30일 뒤 삭제돼요.
               </p>
-              <MyInquiries />
+              <MyInquiries key={openInquiryId ?? "list"} openInquiryId={openInquiryId} />
             </>
           )}
         </div>

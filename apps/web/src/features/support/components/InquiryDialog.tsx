@@ -89,7 +89,8 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
   const [receipt, setReceipt] = useState<InquiryReceipt | null>(null);
   const email = emailOverride ?? user?.email ?? "";
 
-  const canSubmit = Boolean(type && content.trim() && email.trim() && agreed && !pending);
+  // 이메일은 선택이다. 적으면 답변이 등록됐다는 안내 메일만 보낸다(답변 본문 미포함).
+  const canSubmit = Boolean(type && content.trim() && agreed && !pending);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -109,7 +110,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
           clientRequestId: requestId,
           type,
           content,
-          replyEmail: email,
+          replyEmail: email.trim() || undefined,
           privacyAgreed: agreed,
           ...reported,
         },
@@ -219,7 +220,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
         />
       </Field>
 
-      <Field label="이메일" htmlFor="inquiry-email" required>
+      <Field label="이메일 (선택)" htmlFor="inquiry-email">
         <div className="flex h-12 items-center rounded border border-[#ddd] px-4 focus-within:border-navy">
           <input
             id="inquiry-email"
@@ -227,7 +228,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             value={email}
             maxLength={255}
             onChange={(event) => setEmailOverride(event.target.value)}
-            placeholder="연락받을 이메일을 입력하세요."
+            placeholder="답변 등록 안내를 받을 이메일을 입력하세요."
             className="w-full text-[#222] placeholder:text-[#999] focus:outline-none"
           />
           {email && (
@@ -236,6 +237,10 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             </button>
           )}
         </div>
+        <p className="mt-2 text-sm text-[#777]">
+          답변이 등록되면 서비스 알림으로 알려 드려요. 이메일을 적으면 안내 메일도 보내 드려요(답변
+          내용은 포함하지 않아요).
+        </p>
       </Field>
 
       <div className="mb-6">
@@ -283,12 +288,13 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             <br />
             1. 수집 및 이용 목적: 회원 식별, 문의 유형에 따른 확인 및 답변
             <br />
-            2. 수집하는 항목: 회원식별값, 이메일 주소, 문의 내용, 직접 선택한 첨부 이미지
+            2. 수집하는 항목: 회원식별값, 문의 내용, 직접 선택한 첨부 이미지, 이메일 주소(입력한
+            경우)
             <br />
             3. <strong>보유 및 이용 기간: 문의 처리가 끝난 날부터 30일 보관 후 삭제</strong>
             <br />
-            답변은 이메일로 보내지 않고 내 문의 내역에서 확인할 수 있어요. 동의하지 않을 권리가
-            있으며, 동의하지 않으면 문의를 보낼 수 없어요.
+            답변은 내 문의 내역에서 확인하고, 이메일을 적으면 답변 등록 안내만 메일로 보내요.
+            동의하지 않을 권리가 있으며, 동의하지 않으면 문의를 보낼 수 없어요.
           </p>
         </div>
       </div>

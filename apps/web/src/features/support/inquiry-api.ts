@@ -35,7 +35,8 @@ export type InquiryPayload = {
   clientRequestId: string;
   type: InquiryType;
   content: string;
-  replyEmail: string;
+  /** 답변 등록 안내를 받을 이메일 (선택). 안내 메일에는 답변 본문을 넣지 않는다 */
+  replyEmail?: string;
   privacyAgreed: boolean;
   postingId?: string;
   postingUrl?: string;
@@ -86,7 +87,7 @@ export type MyInquiryDetail = MyInquirySummary & {
   /** 첫 질문과 그 첨부 */
   content: string;
   attachments: InquiryAttachmentMeta[];
-  replyEmail: string;
+  replyEmail: string | null;
   postingId: string | null;
   postingUrl: string | null;
   closedAt: string | null;

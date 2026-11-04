@@ -128,7 +128,13 @@ function MemberNotifications() {
         items: previous.items.map((saved) => (saved.id === updated.id ? updated : saved)),
         unreadCount: Math.max(0, previous.unreadCount - (item.readAt ? 0 : 1)),
       }));
-      if (updated.targetStatus === "DELETED")
+      // 문의 답변 알림은 고객센터의 해당 문의로 간다. 공고 알림 처리는 아래 그대로다.
+      if (updated.type === "INQUIRY_ANSWERED" && updated.inquiryId !== null) {
+        setOpen(false);
+        router.push(ROUTES.supportInquiry(updated.inquiryId));
+      } else if (!updated.postingId) {
+        setNotice({ message: "알림 대상을 확인할 수 없습니다." });
+      } else if (updated.targetStatus === "DELETED")
         setNotice({ message: "삭제되었거나 더 이상 제공하지 않는 공고입니다." });
       else if (updated.targetStatus === "UNAVAILABLE")
         setNotice({ message: "현재 대상 공고를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요." });

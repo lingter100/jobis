@@ -12,7 +12,7 @@ export type AdminInquirySummary = {
   type: InquiryType;
   status: InquiryStatus;
   memberId: number;
-  replyEmail: string;
+  replyEmail: string | null;
   createdAt: string;
   lastAnsweredAt: string | null;
   closedAt: string | null;

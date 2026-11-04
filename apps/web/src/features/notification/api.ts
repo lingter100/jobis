@@ -2,13 +2,18 @@ import { personalRequest } from "@/features/personal-api";
 
 export type NotificationItem = {
   id: string;
-  type: "FAVORITE_DEADLINE";
+  /** 즐겨찾기 공고 마감 | 문의 답변 등록 */
+  type: "FAVORITE_DEADLINE" | "INQUIRY_ANSWERED";
   title: string;
   message: string;
   createdAt: string;
   readAt: string | null;
-  postingId: string;
-  targetStatus: "AVAILABLE" | "CLOSED" | "DELETED" | "UNAVAILABLE";
+  /** 공고 알림만 있다 */
+  postingId: string | null;
+  /** 공고 알림만 있다 */
+  targetStatus: "AVAILABLE" | "CLOSED" | "DELETED" | "UNAVAILABLE" | null;
+  /** 문의 답변 알림만 있다 */
+  inquiryId: number | null;
 };
 export type NotificationPage = { items: NotificationItem[]; unreadCount: number; total: number };
 

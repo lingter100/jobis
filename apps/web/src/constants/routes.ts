@@ -45,6 +45,8 @@ export const ROUTES = {
   notices: "/notices",
   /** 고객센터. 공지사항·FAQ·1:1 문의 탭을 쿼리로 고른다. */
   support: (tab: SupportTab = "notice") => `/support/?tab=${tab}`,
+  /** 고객센터 1:1 문의 탭에서 해당 문의를 펼친다 (문의 답변 알림). */
+  supportInquiry: (inquiryId: number) => `/support/?tab=inquiry&inquiry=${inquiryId}`,
   /** 공지 상세. 정적 export라 id를 쿼리로 넘긴다. */
   noticeView: (noticeId: number) => `/notices/view/?id=${noticeId}`,
   /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0072) */
