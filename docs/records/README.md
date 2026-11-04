@@ -208,3 +208,4 @@
 | [EXP-0122](experiments/0122-mind2web-action-comparison.md) | 미학습 양식의 현재 모델과 Mind2Web 행동 학습 비교 | ai | 1차 비교 완료·전체 흐름 보완 진행 중 |
 | [EXP-0123](experiments/0123-action-mixed-v3.md) | 공통 관찰의 복합 행동 혼합 학습 | ai | 학습 진행 중 |
 | [EXP-0124](experiments/0124-isolated-linear-kernels.md) | 분리 환경의 선형 주의 학습 커널 비교 | ai | 커널·축소 LoRA 완료, 전체4B 대기 |
+| [EXP-0125](experiments/0125-generic-observation-capacity.md) | 큰 양식 관찰 계약과 모델 토큰 한도 비교 | ai | CPU 길이 비교·경계 보완 완료, 압축 정확도 미검증 |
