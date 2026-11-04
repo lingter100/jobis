@@ -92,6 +92,16 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 저장 전에 누락을 발견하면 optional `completion`을 함께 보낸다. `schemaVersion:generic-completion.v1`, `blocked`, `approvedFileCount`, `missingRequired`, `mismatchedApproved`, `pendingUploads`, `unresolvedFiles`로 구성한다. 각 목록의 label은 160자, 최대 256항목이며 값·파일명은 넣지 않는다. 승인 파일 수와 자료 참조를 중앙 범위와 대조한다. 필수 누락·승인 값 변경·업로드 대기·승인 파일의 매칭 미확인이 있으면 blocked:true여야 한다. 이 결과도 `job.result.completion`에 남겨 다음 실행이 이미 완료한 쓰기를 반복하지 않고 원인을 보여주게 한다.
 
+`completion.coverage`는 지금까지 본 **필수·선택 입력칸 전체**를 누적한다. 예를 들어 대학원 전공이 사이트에서 선택 항목이어도, 그 칸을 건드리지 않은 채 필수 이름만 넣었다면 전체 이력 입력이 끝난 것이 아니다. 다음 단계로 이동했다고 앞 단계의 미처리 칸을 분모에서 빼지 않는다. 모델이 `done`을 반환한 경우와 오류로 멈춘 경우에도 가능한 마지막 관찰과 이 누적 기록을 보관한다.
+
+- `schemaVersion: generic-coverage.v1`, `pagesObserved`, `observedFields`, `confirmedFields`, `unprocessedFields`, `ambiguousFields`, `unavailableFields`, `existingUnverifiedFields`, `overflow`, `wholeFormComplete:false`, `items`다. 상태별 개수의 합은 `observedFields`와 같아야 한다. 화면은 최대 200개, 관찰한 칸은 최대 51,200개다.
+- 상세 항목에는 `fieldKey`·`pageKey` SHA256, `elementRef`, 160자 이내 이름, `kind:field|file`, 필수 여부와 상태를 넣는다. `operationId`·`materialRef`는 확인 근거가 있을 때만 넣는다. 원문 값, 계정·세션, 파일 경로를 보내지 않는다. 상세는 최대 256개이며 초과하면 `overflow:true`와 전체 개수를 함께 남긴다. 목록 밖의 칸을 완료로 추정하지 않는다.
+- 같은 이름의 학교·경력 두 줄을 하나로 합치지 않는다. PC는 같은 DOM 노드임을 확인한 동안만 항목 식별자를 재사용한다. 재렌더링 등으로 동일성을 증명할 수 없으면 이전 확인 결과를 새 칸에 넘겨주지 않는다. 중앙도 중복 `fieldKey`를 거절한다.
+- `confirmed`는 **그 칸의 화면 입력을 확인했다**는 뜻이다. 중앙은 같은 작업의 `verified` 행동 영수증과 자료 참조를 대조한다. 저장 또는 새 연결 재조회는 다른 증거이므로 이 개수만으로 저장·전체 완주를 표시하지 않는다.
+- `unavailable`은 실제 자료 조회가 `WEB_ACTION_MATERIAL_MISSING`으로 끝난 경우에만 쓴다. 이 코드는 승인한 범위에 해당 종류의 자료가 없는 경우다. 자료는 있지만 분량 때문에 사용할 수 없으면 `WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH`, 모델이 연결을 확정하지 못하면 `WEB_ACTION_MATERIAL_UNCERTAIN`이다. 조회를 하지 않은 칸은 `unprocessed`, 동명 항목이나 연결이 불명확한 칸은 `ambiguous`, 원래 채워져 있으나 원문 일치를 확인하지 않은 칸은 `existing_unverified`다.
+
+종료 요청에는 `PC_[A-Z0-9_]+` 형식·100자 이내의 optional `errorCode`를 보낼 수 있다. 중앙은 오류 원문을 받지 않고 이 코드만 작업 상태와 결과에 보관한다. 웹은 이 누적 요약과 저장 전 누락 목록을 기존 작업 카드에 표시한다. 필수 항목만 없는지 검사했다는 이유나 모델의 종료 선언만으로 전체 완료를 표시하지 않는다.
+
 ## 앱 종료 뒤 별도 읽기 재조회
 
 앱이 입력한 직후 꺼졌다면 서버가 응답을 못 받았어도 사이트에는 값이 들어갔을 수 있다. 이때 똑같이 다시 입력하면 학력 행이나 첨부가 중복될 수 있다. 따라서 기존 작업을 재실행하는 대신, 웹의 **입력 없이 저장 상태 다시 확인**으로 새 연결에서 읽기만 요청한다. 이전 쓰기 승인이 만료됐어도 현재 소유자와 연결 PC를 확인하여 새 10분 읽기 권한을 발급한다. 입력·첨부·저장 권한을 살리는 것은 아니다.
@@ -106,3 +116,5 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 ## 검증 근거와 남은 범위
 
 중앙 계약은 H2/MockMvc 및 로컬 모의 HTTP 시험으로 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단을 확인한다. 추가로 별도 실제 MySQL DB에서 V1~V33 적용과 기존 회원·이력·답변·파일 API 저장, 기기 연결, 프로그램 승인을 확인했다([TS-0068](../records/troubleshooting/0068-generic-action-mysql-collation.md)). 기존 PC 관찰→기기 인증 중앙 API→AI 관찰 계약도 읽기 전용 진단으로 통과했다. 이 진단의 모델 호출·사이트 쓰기는 0건이며, 현재 모델을 붙인 전체 입력·임시저장·새 연결 재조회와 실제 설치본·채용 사이트 검증은 완료되지 않았다.
+
+2026-11-04 후속에서는 같은 전용 DB의 자료를 보존하고 V34 읽기 재조회 원장을 적용했다. 현재 웹을 포함한 Windows 패키지에서 전용 합성 회원으로 실제 중앙 로그인·PC 연결·빈 작업 수신을 확인했고, 지원서 자동 입력 화면에서 합성 공고를 고른 뒤 저장 이력 3개·답변 2개·사진/PDF 2개를 실제 중앙 자료 미리보기로 확인했다(HTTP 200). 미리보기 이후 범위 승인 화면 확인 중 대기가 끝나 해당 패키지 시험의 전체 성공은 `false`로 보존했다. 마지막 DOM 상태가 없어 정확히 어느 조건에서 멈췄는지는 미확정이다. 신규 작업 생성·모델 호출·채용 사이트 쓰기는 모두 0이다. 근거는 로컬 `test-runs/214-generic-integration-20261104/package-auth-1793767790981/report.json`이며, 인증·미리보기의 부분 성공을 자동 입력 완주나 서비스 배포 성공으로 확대하지 않는다.
