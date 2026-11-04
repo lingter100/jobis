@@ -1,6 +1,6 @@
 # TS-0054: 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패
 
-- **상태:** 수정 완료, CI 재실행 확인 대기
+- **상태:** 해결 (develop 파이프라인 성공 확인)
 - **날짜:** 2026-11-04
 - **영역:** api
 - **관련:** 원인 병합 `386d69ff`(feature/S15P31B103-228-community-followup → develop, 커뮤니티 주제 V22), Jenkins `jobis/develop #121`, 수정 브랜치 `bugfix/S15P31B103-234-withdrawal-policy-topic`, 이전 기록 TS-0053
