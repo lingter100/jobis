@@ -2,7 +2,7 @@
 
 - **날짜:** 2026-11-04
 - **영역:** web
-- **상태:** 진행 중
+- **상태:** 완료
 - **연결:** S15P31B103-214 · [TS-0070](../troubleshooting/0070-packaged-draft-polling.md)
 
 ## 목적과 가설
@@ -36,13 +36,17 @@
 | ref 소유권 수정 package-v4 | 20 | 4개 체인, AbortController 중단 0 | 첫 수정 실패 |
 | 같은 v4 ASAR JS / 일반 Chromium | 10 | 0·27ms부터 2개 체인 | Electron 제거 후에도 재현 |
 | 공유 채널 수정 정적 웹 / 일반 Chromium | 6 | 0/2014/4023/6041/8047/10054ms | 1개 2초 체인, 마지막 1건은 측정 경계 |
-| 공유 채널 수정 패키지 | 미실행 | 미확인 | 결과 대기 |
+| 공유 채널 수정 package-v5 | 5 | 0/2107/4123/6151/8168ms, 생성5/실행4 | 1개 2초 체인 확인 |
 
 별도 production React 컴포넌트 시험에서는 수정 전부터 같은 scope 재렌더·scope 변경·unmount 정리가 정상이다. 따라서 단독 시험 통과만으로 패키지 오류가 해결됐다고 결론 내리지 않는다. ref 수정은 같은 effect의 cleanup 누락 회귀에는 통과했지만 실제 패키지에서 실패했다. 후속은 서로 다른 React root가 남은 경우, 같은 계정의 여러 패널, 계정 교체와 늦은 이전 cleanup까지 포함한 Chromium 5개 및 TypeScript 검사를 통과했다.
 
 일반 Chromium 분리는 실제 ASAR의 HTML/JS와 합성 읽기 API 응답으로 실행했다. Electron, preload, 실제 인증, 중앙 API 전송을 제거해도 2개 체인이 재현됐다. 수정 웹은 같은 API 응답 조건에서 1개 체인이 됐다. 10초 대기가 공고 선택칸 표시 후 시작하므로 첫 fetch부터 정확히 10초 안의 요청만 보면 10→5이지만, 원본 관측값 6을 삭제하거나 5로 바꾸지 않았다. 첫 수정 웹 분리 시 기본 API 주소가 패키지 주소와 달라 로딩이 실패했으며, 두 주소 모두 같은 합성 응답으로만 처리한 뒤 측정했다.
 
-원본: 비공개 `test-runs/214-generic-integration-20261104/`의 `package-auth-1793769333432/polling-diagnostic.json`, `package-auth-1793769773359/polling-diagnostic.json`, `package-auth-1793770328951/polling-diagnostic.json`, `polling-isolate-chromium-v4.json`, `polling-isolate-chromium-shared.json`, `polling-channel-tests.log`. 원본은 Git에 넣지 않는다.
+최종 실제 package-v5도 기존 자체 세션·기기·프로필을 그대로 사용했다. 같은 읽기 10초에 GET 5회, page error 0이었다. 초기 v3의 15회와 실패한 ref 수정 v4의 20회를 모두 보존한다. v4 대비 요청 수는 이 표본에서 75% 줄었으나 API 지연·전체 앱 처리량의 75% 개선을 의미하지 않는다. 새 로그인·미리보기·지원 작업·모델·기업 쓰기는 모두 0이다.
+
+검증 패키지 소스는 `c23dfdeaef62997458cc375017564ebe958672d7`이며 공유 채널 코드 `5c37a8ce`를 포함한다. ASAR SHA-256은 `ea69b5e8794ad4fd4fb9803c57fd3ed4273ea4048e6468ec76f95d3ef3ec2f81`이다.
+
+원본: 비공개 `test-runs/214-generic-integration-20261104/`의 `package-auth-1793769333432/polling-diagnostic.json`, `package-auth-1793769773359/polling-diagnostic.json`, `package-auth-1793770328951/polling-diagnostic.json`, `polling-isolate-chromium-v4.json`, `polling-isolate-chromium-shared.json`, `polling-channel-tests.log`, `package-auth-1793771571703/polling-diagnostic.json` 및 같은 폴더 `report.json`. 원본은 Git에 넣지 않는다.
 
 ## 해석과 한계
 
@@ -50,4 +54,4 @@
 
 ## 다음 행동
 
-공유 채널 수정이 포함된 최종 패키지의 같은 10초 시험을 한 번 수행한다. 전체 앱 입력 검증과 GPU 후보 평가는 별도 절차로 유지한다.
+공유 채널 수정을 채택한다. 전체 앱 입력 검증과 GPU 후보 평가는 별도 절차로 유지한다. 성공한 인증·미리보기·읽기 검증을 다시 반복하지 않고 현재 자체 프로필을 다음 후보 모델 연결에 사용한다.

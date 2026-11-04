@@ -79,7 +79,7 @@
 | [TS-0067](troubleshooting/0067-action-evaluation-transport.md) | 행동 평가 연결 지연과 미완료 재개 | ai | 완료 — 재개 검증, 속도 개선 후속 |
 | [TS-0068](troubleshooting/0068-generic-action-mysql-collation.md) | 실제 MySQL에서 범용 실행 원장 외래 키 생성 실패 | api | 해결 |
 | [TS-0069](troubleshooting/0069-generic-action-http-body.md) | 내부 AI 요청의 h2c 업그레이드로 본문 유실 | api | 해결 — 전송·계약 검증 |
-| [TS-0070](troubleshooting/0070-packaged-draft-polling.md) | 패키지 초안 조회 타이머 누적 | web | 진행 중 |
+| [TS-0070](troubleshooting/0070-packaged-draft-polling.md) | 패키지 초안 조회 타이머 누적 | web | 완료 |
 
 ## 실험
 
@@ -211,5 +211,5 @@
 | [EXP-0124](experiments/0124-isolated-linear-kernels.md) | 분리 환경의 선형 주의 학습 커널 비교 | ai | 커널·축소 LoRA 완료, 전체4B 대기 |
 | [EXP-0125](experiments/0125-generic-observation-capacity.md) | 큰 양식 관찰 계약과 모델 토큰 한도 비교 | ai | CPU 길이 비교·경계 보완 완료, 압축 정확도 미검증 |
 | [EXP-0126](experiments/0126-lossless-observation-v4.md) | 무손실 관찰 v4와 복합 행동 보충 비교 준비 | ai | CPU 자료 준비 완료·모델 비교 대기 |
-| [EXP-0127](experiments/0127-packaged-draft-polling.md) | 패키지 초안 조회 수명 전후 비교 | web | 계획 |
+| [EXP-0127](experiments/0127-packaged-draft-polling.md) | 패키지 초안 조회 수명 전후 비교 | web | 완료 |
 | [EXP-0128](experiments/0128-cached-eightb-practical-comparison.md) | 4B 학습 후보와 캐시 8B 실용 비교 준비 | ai | 계획 |
