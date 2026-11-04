@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { captureGenericActionPage,describeGenericElement } from './generic-action-observer.mjs';
 import { approvedPageAsset,genericDigest,genericIrreversibleUrl,genericOrigin,genericRequire } from './generic-action-policy.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
+import { genericAttachmentRegion } from './generic-file-selection.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -28,17 +29,19 @@ async function stable(page,context,signal){
 }
 
 async function attached(target,file,page,origin,signal){
-  const matches=await target.handle.evaluate((element,file)=>{
-    const region=element.closest('fieldset,[role="group"]')??element.closest('label')?.parentElement??element.parentElement;
-    if(!region)return [];
-    const named=[...region.querySelectorAll('a[href],span,li,p,div')].filter(item=>item!==element&&
-      item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
-      (item.tagName==='A'||item.childElementCount===0)&&item.textContent.trim()===file.name)
-      .map(item=>({url:item.tagName==='A'?item.href:null})).slice(0,3);
-    if(named.length||file.purpose!=='PHOTO')return named;
-    return [...region.querySelectorAll('img')].filter(item=>item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
-      item.complete&&item.naturalWidth>0).map(item=>({url:item.currentSrc||item.src})).slice(0,3);
-  },{name:file.name,purpose:file.purpose});
+  const scope=await target.handle.evaluateHandle(genericAttachmentRegion);let matches;
+  try{
+    if(!scope.asElement())return {status:'ambiguous',verificationLevel:'none'};
+    matches=await scope.evaluate((region,file)=>{
+      const named=[...region.querySelectorAll('a[href],span,li,p,div')].filter(item=>
+        item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+        (item.tagName==='A'||item.childElementCount===0)&&item.textContent.trim()===file.name)
+        .map(item=>({url:item.tagName==='A'?item.href:null})).slice(0,3);
+      if(named.length||file.purpose!=='PHOTO')return named;
+      return [...region.querySelectorAll('img')].filter(item=>item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+        item.complete&&item.naturalWidth>0).map(item=>({url:item.currentSrc||item.src})).slice(0,3);
+    },{name:file.name,purpose:file.purpose});
+  }finally{await scope.dispose();}
   if(matches.length!==1)return {status:matches.length?'ambiguous':'missing',verificationLevel:'none'};
   let result={status:'display_match',verificationLevel:'display'};
   if(!matches[0].url)return result;
