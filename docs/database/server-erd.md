@@ -92,7 +92,7 @@ erDiagram
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
 - 전화번호·광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
-- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)).
+- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)). 권한 단계·프로필·해지는 `admin_profile`에 둔다 ([ADR-0086](../adr/0086-admin-levels-and-revocation.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
 - 자체 이메일 인증 토큰도 원문 대신 SHA-256 해시만 저장하고 만료·일회 사용·재발송 제한을 적용한다.
 - 비밀번호 재설정 토큰도 원문 대신 SHA-256 해시만 저장한다. 새 토큰을 발급하면 기존 미사용 토큰을 무효화하고 조건부 갱신으로 한 번만 소비한다.
@@ -567,7 +567,17 @@ WF-ADM-01·10. 관리자도 개인 이력·자소서 본문·첨부, 채용 사�
 ```mermaid
 erDiagram
     app_member ||--o{ admin_audit_log : "행위(관리자)"
+    app_member ||--o| admin_profile : "권한·프로필(관리자만)"
     app_member ||--o{ faq : "작성(관리자)"
+
+    admin_profile {
+        BIGINT member_id PK,FK
+        VARCHAR admin_level "SUPER | OPERATOR"
+        VARCHAR real_name "발급 시 필수"
+        VARCHAR department "소속·직무, 발급 시 필수"
+        VARCHAR work_phone "선택, 해지 시 삭제"
+        DATETIME revoked_at "NULL 아니면 해지(되돌릴 수 없음)"
+    }
 
     admin_audit_log {
         BIGINT id PK
@@ -592,6 +602,8 @@ erDiagram
 
 | 규칙 | 내용 |
 | --- | --- |
+| 권한 단계 | 최고 관리자(`SUPER`)만 관리자 계정 발급·이용 중지·다시 사용·해지·권한 변경을 한다. 운영자(`OPERATOR`)는 공지·FAQ·문의·회원·신고. 첫 관리자는 최고 관리자, 새 발급 계정은 운영자다. 이용 중인 최고 관리자는 최소 1명을 유지한다 ([ADR-0086](../adr/0086-admin-levels-and-revocation.md)) |
+| 해지 | 퇴사·자격 상실. `app_member.status = SUSPENDED` + `admin_profile.revoked_at`. 되돌릴 수 없고 세션을 모두 폐기한다. 업무 연락처만 지우고 실명·소속은 감사 로그 식별용으로 남긴다. 관리자 계정은 회원 탈퇴 대상이 아니다 |
 | 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
 | 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
 | 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |

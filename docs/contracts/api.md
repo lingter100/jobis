@@ -168,11 +168,12 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
   "email": "user@example.com",
   "nickname": "잡이스사용자",
   "role": "USER",
-  "passwordChangeRequired": false
+  "passwordChangeRequired": false,
+  "adminLevel": null
 }
 ```
 
-세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다. `passwordChangeRequired`는 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았을 때만 `true`다. 가입·로그인 응답도 같은 형식이다.
+세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다. `passwordChangeRequired`는 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았을 때만 `true`다. `adminLevel`은 관리자 계정의 권한 단계(`SUPER` 최고 관리자 | `OPERATOR` 운영자)이고 일반 회원은 `null`이다([ADR-0086](../adr/0086-admin-levels-and-revocation.md)). 가입·로그인 응답도 같은 형식이다.
 
 ### `POST /auth/logout`
 
@@ -336,7 +337,7 @@ Google 전용 계정:
 
 ## 관리자 API
 
-[ADR-0072](../adr/0072-admin-account-and-area.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
+[ADR-0072](../adr/0072-admin-account-and-area.md)·[ADR-0086](../adr/0086-admin-levels-and-revocation.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. `/admin/accounts/**`(관리자 계정 관리)는 최고 관리자만 쓰며 운영자도 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
 
 초기 비밀번호를 바꾸기 전(`passwordChangeRequired = true`)에는 `GET /auth/csrf`, `GET /auth/me`, `POST /auth/logout`, `POST /admin/auth/password`만 허용하고 나머지는 `403 PASSWORD_CHANGE_REQUIRED`다.
 
@@ -368,24 +369,37 @@ Google 전용 계정:
     "email": "jobis_admin@jobis.ssafy",
     "nickname": "jobis_admin",
     "status": "ACTIVE",
-    "createdAt": "2026-10-27T05:00:00Z"
+    "level": "SUPER",
+    "realName": null,
+    "department": null,
+    "workPhone": null,
+    "createdAt": "2026-10-27T05:00:00Z",
+    "revokedAt": null
   }
 ]
 ```
+
+- `status`는 `ACTIVE`(이용 중) | `SUSPENDED`(이용 중지) | `REVOKED`(해지)다.
+- `level`은 `SUPER`(최고 관리자) | `OPERATOR`(운영자)다. 표 도입 전 관리자는 `realName`·`department`가 `null`일 수 있다.
 
 ### `POST /admin/accounts`
 
 ```json
 {
   "email": "staff@example.com",
-  "name": "운영 담당"
+  "name": "운영 담당",
+  "realName": "홍길동",
+  "department": "운영팀 매니저",
+  "workPhone": "02-1234-5678"
 }
 ```
 
 - 성공: `201 Created`. 서버가 비밀번호 규칙에 맞는 16자 초기 비밀번호를 만들어 **이 응답에서 한 번만** 돌려준다. 서버에는 해시만 저장하며 다시 조회할 수 없다.
-- 이메일은 소문자로 정규화하며 도메인은 제한하지 않는다. `name`은 앞뒤 공백 제거 후 2~30자이고 닉네임으로 쓴다.
+- 이메일은 소문자로 정규화하며 도메인은 제한하지 않는다. `name`은 앞뒤 공백 제거 후 2~30자이고 화면에 보이는 표시 이름(닉네임)으로 쓴다.
+- `realName`(1~50자)·`department`(1~100자)는 필수, `workPhone`은 선택이며 30자 이하의 숫자·`+`·`(`·`)`·`-`·공백만 받는다.
+- 새 계정은 운영자(`OPERATOR`)로 발급한다.
 - 이미 쓰는 이메일·이름은 `409 EMAIL_ALREADY_EXISTS` · `NICKNAME_ALREADY_EXISTS`다. 일반 회원을 관리자로 승격하는 API는 없다.
-- 감사 로그 `ADMIN_ACCOUNT_CREATE`(대상 `MEMBER`, 변경 내용에 이메일·이름. 비밀번호는 넣지 않음).
+- 감사 로그 `ADMIN_ACCOUNT_CREATE`(대상 `MEMBER`, 변경 내용에 이메일·이름·권한·실명·소속. 비밀번호·업무 연락처는 넣지 않음).
 
 ```json
 {
@@ -398,7 +412,7 @@ Google 전용 계정:
 
 ### `POST /admin/accounts/{memberId}/suspend`
 
-관리자 권한 회수는 해당 관리자 계정의 이용 중지로 한다.
+일시적인 권한 회수(휴직 등)는 이용 중지로 한다. 다시 사용할 수 있다.
 
 ```json
 { "reason": "담당 종료" }
@@ -406,13 +420,43 @@ Google 전용 계정:
 
 - 성공: `200 OK`, 계정 목록 항목 형식(`status: "SUSPENDED"`). 중지된 계정의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
 - `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다.
-- 본인은 `400 SELF_SUSPEND_NOT_ALLOWED`, 관리자 계정이 아니거나 없으면 `404 ADMIN_ACCOUNT_NOT_FOUND`, 이미 중지된 계정은 `409 ADMIN_ACCOUNT_NOT_ACTIVE`다.
+- 본인은 `400 SELF_SUSPEND_NOT_ALLOWED`, 관리자 계정이 아니거나 없으면 `404 ADMIN_ACCOUNT_NOT_FOUND`, 이미 중지된 계정은 `409 ADMIN_ACCOUNT_NOT_ACTIVE`, 해지된 계정은 `409 ADMIN_ACCOUNT_REVOKED`, 마지막 이용 중인 최고 관리자는 `409 LAST_SUPER_ADMIN`이다.
 - 감사 로그 `ROLE_REVOKE`(사유, 상태 변경 전후).
-- 다시 쓰게 하려면 [회원 관리](#회원-관리)의 `POST /admin/members/{memberId}/unsuspend`를 쓴다.
+
+### `POST /admin/accounts/{memberId}/unsuspend`
+
+이용 중지한 관리자 계정을 다시 쓰게 한다. 본문 선택 `{ "reason": "복직" }`(500자 이하).
+
+- 성공: `200 OK`, 계정 목록 항목 형식(`status: "ACTIVE"`).
+- 이용 중지 상태가 아니면 `409 ADMIN_ACCOUNT_NOT_SUSPENDED`, 해지된 계정은 `409 ADMIN_ACCOUNT_REVOKED`다.
+- 감사 로그 `MEMBER_UNSUSPEND`(사유, 상태 변경 전후, 역할 `ADMIN`).
+
+### `PUT /admin/accounts/{memberId}/level`
+
+```json
+{ "level": "SUPER" }
+```
+
+- 성공: `200 OK`, 계정 목록 항목 형식. 같은 단계로 바꾸면 그대로 돌려주고 기록하지 않는다. 바뀐 권한은 대상의 다음 요청부터 적용된다.
+- `level`이 없거나 `SUPER`·`OPERATOR`가 아니면 `400`이다. 본인은 `400 SELF_LEVEL_CHANGE_NOT_ALLOWED`, 해지된 계정은 `409 ADMIN_ACCOUNT_REVOKED`, 마지막 이용 중인 최고 관리자를 운영자로 내리면 `409 LAST_SUPER_ADMIN`이다.
+- 감사 로그 `ADMIN_LEVEL_CHANGE`(권한 변경 전후).
+
+### `POST /admin/accounts/{memberId}/revoke`
+
+퇴사·자격 상실로 관리자 계정을 해지한다. **되돌릴 수 없다.**
+
+```json
+{ "reason": "퇴사" }
+```
+
+- 성공: `200 OK`, 계정 목록 항목 형식(`status: "REVOKED"`, `revokedAt` 채움, `workPhone: null`). 계정은 이용 중지 상태가 되고 기존 세션은 모두 폐기되며 로그인은 `403 ACCOUNT_UNAVAILABLE`이다. 실명·소속은 감사 로그 식별용으로 남기고 업무 연락처는 지운다.
+- `reason`은 필수이며 1~500자다. 본인은 `400 SELF_REVOKE_NOT_ALLOWED`, 이미 해지된 계정은 `409 ADMIN_ACCOUNT_REVOKED`, 마지막 이용 중인 최고 관리자는 `409 LAST_SUPER_ADMIN`이다.
+- 해지된 계정은 다시 사용·권한 변경·이용 중지·해지 모두 `409 ADMIN_ACCOUNT_REVOKED`다. 같은 이메일로 다시 발급할 수 없다(`409 EMAIL_ALREADY_EXISTS`).
+- 감사 로그 `ADMIN_ACCOUNT_REVOKE`(사유, 상태 변경 전후, 권한).
 
 ### 첫 관리자
 
-API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BOOTSTRAP_INITIAL_PASSWORD`가 모두 있을 때만 관리자 계정 1개를 만든다. 같은 이메일의 일반 회원이 있거나 초기 비밀번호가 비밀번호 규칙에 맞지 않으면 만들지 않고 로그만 남긴다. 닉네임은 이메일 `@` 앞부분이다. 감사 로그 `ADMIN_BOOTSTRAP`의 수행자는 생성된 계정 자신이다. 첫 로그인 비밀번호 변경 규칙도 같다.
+API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BOOTSTRAP_INITIAL_PASSWORD`가 모두 있을 때만 관리자 계정 1개를 최고 관리자로 만든다(실명·소속은 비어 있음). 같은 이메일의 일반 회원이 있거나 초기 비밀번호가 비밀번호 규칙에 맞지 않으면 만들지 않고 로그만 남긴다. 닉네임은 이메일 `@` 앞부분이다. 감사 로그 `ADMIN_BOOTSTRAP`의 수행자는 생성된 계정 자신이다. 첫 로그인 비밀번호 변경 규칙도 같다.
 
 ### 회원 관리
 
@@ -423,7 +467,7 @@ WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 �
 | `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
 | `GET /admin/members/{memberId}` | 회원 한 명. 신고 관리에서 넘어올 때 쓴다. 관리자 계정도 조회된다 |
 | `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다. 그 회원의 커뮤니티 글·댓글 중 접수 신고가 있는 것을 함께 숨기고 신고를 `RESOLVED`로 닫는다 |
-| `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 회원(이용 중지된 관리자 계정 포함)을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다 |
+| `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 일반 회원을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다. 관리자 계정은 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 다시 사용을 쓴다) |
 
 항목 형식:
 

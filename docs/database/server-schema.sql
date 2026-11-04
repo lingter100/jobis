@@ -746,7 +746,7 @@ CREATE TABLE runner_instance (
 CREATE TABLE admin_audit_log (
   id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '감사 로그 ID',
   actor_member_id  BIGINT       NOT NULL COMMENT '행위를 한 관리자 회원 ID',
-  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT',
+  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, ADMIN_LEVEL_CHANGE, ADMIN_ACCOUNT_REVOKE, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT',
   target_type      VARCHAR(30)  NOT NULL COMMENT '대상 종류. 예: MEMBER, JOB_POSTING, COMPANY, CRAWL_SOURCE, INQUIRY, NOTICE, FAQ, APPLICATION_RUN, COMMUNITY_POST, COMMUNITY_COMMENT',
   target_id        VARCHAR(64)  NOT NULL COMMENT '대상 ID. 공개 ID(BIGINT)와 개인 실행 ID(UUID)를 모두 담기 위해 문자열로 저장하고 FK를 두지 않는다',
   reason           VARCHAR(500) NULL     COMMENT '사유. 정지·강제 중단·공고 삭제·병합은 API가 필수로 검사한다',
@@ -760,6 +760,22 @@ CREATE TABLE admin_audit_log (
   COMMENT='관리자 행위 감사 로그 (WF-ADM-01, 설계서 4장). 추가 전용이며 수정·삭제하지 않는다.
 DB 제약으로는 수정을 막을 수 없으므로 API용 DB 계정에는 이 표의 INSERT·SELECT 권한만 준다(마이그레이션 계정과 분리, security-and-lifecycle 3장).
 보관 기간은 TD-03 운영 정책과 함께 정한다 (확인 필요).';
+
+CREATE TABLE admin_profile (
+  member_id    BIGINT       NOT NULL COMMENT '관리자 회원 ID (app_member.role = ADMIN)',
+  admin_level  VARCHAR(20)  NOT NULL COMMENT '권한 단계. SUPER(최고 관리자: 관리자 계정 관리 포함) | OPERATOR(운영자: 공지·FAQ·문의·회원·신고)',
+  real_name    VARCHAR(50)  NULL     COMMENT '실명. 새로 발급할 때는 필수이며, 이 표 도입 전 관리자만 NULL일 수 있다',
+  department   VARCHAR(100) NULL     COMMENT '소속·직무. 새로 발급할 때는 필수',
+  work_phone   VARCHAR(30)  NULL     COMMENT '업무 연락처 (선택). 해지하면 지운다',
+  revoked_at   DATETIME     NULL     COMMENT '해지 시각 (UTC). NULL이 아니면 해지된 계정으로 되돌릴 수 없다. 해지 사유·처리자는 감사 로그에 남긴다',
+  created_at   DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  updated_at   DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (member_id),
+  KEY idx_admin_profile_level (admin_level, revoked_at),
+  CONSTRAINT ck_admin_profile_level CHECK (admin_level IN ('SUPER', 'OPERATOR')),
+  CONSTRAINT fk_admin_profile_member FOREIGN KEY (member_id) REFERENCES app_member (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='관리자 권한 단계와 프로필 (WF-ADM-01, ADR-0086). 최고 관리자는 이용 중인 계정 기준 최소 1명을 유지한다';
 
 CREATE TABLE faq (
   id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT 'FAQ ID',
