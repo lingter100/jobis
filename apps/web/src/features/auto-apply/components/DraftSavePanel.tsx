@@ -83,7 +83,7 @@ export function DraftSavePanel({
     question.kind === "FILE_REFERENCE"
       ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
       : (row.preparation.adapterId === "mrs-step.v1" && ["2", "3"].includes(row.preparation.sectorId)) ||
-          (row.preparation.adapterId === "fairy-step.v1" && ["1", "2", "3"].includes(row.preparation.sectorId))
+          (row.preparation.adapterId === "fairy-step.v1" && ["1", "2", "3", "4"].includes(row.preparation.sectorId))
         ? materials.filter((m) => m.kind === "profile")
         : answers;
   const digest = (material: SelectedMaterial | undefined) =>
