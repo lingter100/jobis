@@ -20,6 +20,9 @@ const resumeArg=process.argv.find(value=>value.startsWith('--resume-report='));
 const resumeDir=resumeArg?resolve(resumeArg.slice('--resume-report='.length)):null;
 const pollingOnly=process.argv.includes('--polling-only'),preserveSession=process.argv.includes('--preserve-session');
 if((pollingOnly||preserveSession)&&(!resumeDir||!uiPath))throw Error('EXISTING_TEST_SESSION_REQUIRED');
+const inspectJobArg=process.argv.find(value=>value.startsWith('--inspect-existing-job='));
+const inspectJobId=inspectJobArg?.slice('--inspect-existing-job='.length)??null;
+if(inspectJobId&&(!/^[a-f0-9-]{36}$/.test(inspectJobId)||!pollingOnly||!preserveSession))throw Error('EXISTING_JOB_READ_ONLY_REQUIRED');
 const flowArg=process.argv.find(value=>value.startsWith('--flow-config='));
 const flowPath=flowArg?resolve(flowArg.slice('--flow-config='.length)):null;
 let flow=null;
@@ -191,6 +194,26 @@ try{
     assert.equal(report.approve.status,200,report.approve.code);
   }else report.approve={reusedOwnTestDevice:true};
   const ready=await status('ready');assert.equal(ready.ownerId,String(report.member.id));
+  if(inspectJobId){
+    stage='existing-job-read-only';
+    report.existingJobReadOnly=await page.evaluate(async jobId=>{
+      const response=await fetch('/api/v1/automation-input/jobs/'+jobId,{credentials:'include'});
+      if(response.status!==200)throw Error('EXISTING_JOB_UNAVAILABLE');
+      const value=await response.json();
+      const digest=async content=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(content)))))
+        .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+      const before=await digest(value);
+      const pause=await window.jobisAutomation.genericPause(jobId);
+      const after=await fetch('/api/v1/automation-input/jobs/'+jobId,{credentials:'include'});
+      if(after.status!==200)throw Error('EXISTING_JOB_RECHECK_UNAVAILABLE');
+      return {jobId,state:value.state,resultSha256:before,unchanged:before===await digest(await after.json()),pause,
+        inputRequested:false,resumeRequested:false,saveRequested:false};
+    },inspectJobId);
+    assert.equal(report.existingJobReadOnly.unchanged,true);
+    assert.equal(report.existingJobReadOnly.state,'needs_review');
+    assert.equal(report.existingJobReadOnly.pause.available,false);
+    assert.equal(report.existingJobReadOnly.pause.browserPreserved,false);
+  }
   await sleep(5500);
   report.connectedState=(await status('ready')).state;
   report.deviceView=await api('/pc-question-devices');
@@ -212,6 +235,8 @@ try{
     await status('account_required');}
   else report.sessionPreserved=true;
   const events=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents);
+  if(inspectJobId)assert.equal(events.some(row=>row.method==='POST'&&
+    (/\/action-program$|\/actions\/|\/action-rechecks$/.test(row.path)||row.path==='/api/v1/automation-input/jobs')),false);
   report.inputClaims=events.filter(row=>row.path.endsWith('/input/jobs/claim')).length;
   report.genericRecheckClaims=events.filter(row=>row.path.endsWith('/input/action-rechecks/claim')).length;
   assert.ok(report.inputClaims>0);assert.ok(report.genericRecheckClaims>0);
