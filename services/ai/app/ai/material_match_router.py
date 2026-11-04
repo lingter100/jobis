@@ -6,6 +6,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -40,7 +41,7 @@ class Description(Strict):
 
 
 class Candidate(Strict):
-    material_ref: Annotated[str, Field(pattern=r"^r[0-9]{1,2}$")]
+    material_ref: Annotated[str, Field(pattern=r"^r(?:[0-9]{1,2}|1[0-5][0-9])$")]
     kind: Literal["profile", "answer", "file"]
     label: Annotated[str, Field(min_length=1, max_length=2000)]
     question: Annotated[str, Field(max_length=2000)] | None
@@ -55,7 +56,7 @@ class Candidate(Strict):
 class Item(Strict):
     field_ref: Annotated[str, Field(pattern=r"^q[0-7]$")]
     field: Description
-    candidates: Annotated[list[Candidate], Field(min_length=1, max_length=40)]
+    candidates: Annotated[list[Candidate], Field(min_length=1, max_length=160)]
 
     @model_validator(mode="after")
     def unique_refs(self):
@@ -77,13 +78,35 @@ class Batch(Strict):
         return self
 
 
-async def select(client, endpoint, model, item):
+class MaterialTokenizerUnavailable(ValueError):
+    """생성 전에 모델의 실제 길이 확인에 실패했다."""
+
+
+class MaterialContextExceeded(ValueError):
+    def __init__(self, count, maximum):
+        super().__init__("MATERIAL_MODEL_CONTEXT_EXCEEDED")
+        self.count, self.maximum = count, maximum
+
+
+async def select(client, endpoint, model, item, requests=None):
     candidates = [c.model_dump(exclude_none=False) for c in item.candidates]
     body = {"model": model, "temperature": 0, "seed": 214, "max_tokens": 128,
+            "add_generation_prompt": True, "add_special_tokens": False,
             "chat_template_kwargs": {"enable_thinking": False},
             "messages": messages(item.field.model_dump(), candidates),
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "material_selection", "strict": True, "schema": selection_schema(candidates)}}}
+    # 행동 서비스가 local_endpoint를 가져가므로 호출 시 가져와 순환 초기화를 피한다.
+    # 기존 messages/학습 계약은 그대로, 동일 대화와 출력 128 토큰을 실제 서버로 검사한다.
+    from .web_action_service import TokenBudgetExceeded, TokenizerUnavailable, check_token_budget
+    try:
+        await check_token_budget(client, SimpleNamespace(endpoint=endpoint), body)
+    except TokenBudgetExceeded as error:
+        raise MaterialContextExceeded(error.count, error.maximum) from None
+    except TokenizerUnavailable:
+        raise MaterialTokenizerUnavailable("MATERIAL_TOKENIZER_UNAVAILABLE") from None
+    if requests is not None:
+        requests.count += 1  # 생성 요청을 보내려는 시점만 센다. tokenizer·대기 취소는 제외한다.
     async with client.stream("POST", endpoint + "/chat/completions", json=body) as response:
         if response.status_code != 200:
             raise ValueError("MODEL_UNAVAILABLE")
@@ -110,8 +133,7 @@ async def select_with_policy(client, endpoint, model, item, policy, requests):
     if policy not in {"single", "order_consensus"}:
         raise ValueError("MATERIAL_POLICY_INVALID")
     if policy == "single":
-        requests.count += 1
-        return await select(client, endpoint, model, item)
+        return await select(client, endpoint, model, item, requests)
     candidates = item.candidates
     count = len(candidates)
     offsets = sorted({0, count // 3, 2 * count // 3})
@@ -121,8 +143,7 @@ async def select_with_policy(client, endpoint, model, item, policy, requests):
         aliases = {f"r{i}": candidate.material_ref for i, candidate in enumerate(ordered)}
         variant = item.model_copy(update={"candidates": [
             candidate.model_copy(update={"material_ref": f"r{i}"}) for i, candidate in enumerate(ordered)]})
-        requests.count += 1
-        selected = await select(client, endpoint, model, variant)
+        selected = await select(client, endpoint, model, variant, requests)
         if selected is not None and selected not in aliases:
             raise ValueError("SELECTION_UNKNOWN")
         selections.append(aliases.get(selected))
@@ -167,6 +188,14 @@ async def suggest(request: Request, response: Response):
         async with _slot, asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             values = [{"field_ref": item.field_ref,
                        "material_ref": await select_with_policy(client, endpoint, model, item, policy, requests)} for item in batch.items]
+    except MaterialContextExceeded as error:
+        raise HTTPException(422, "MATERIAL_MODEL_CONTEXT_EXCEEDED", headers={
+            "X-Material-Model-Requests": str(requests.count),
+            "X-Material-Input-Tokens": str(error.count),
+            "X-Material-Max-Tokens": str(error.maximum)}) from None
+    except MaterialTokenizerUnavailable:
+        raise HTTPException(503, "MATERIAL_TOKENIZER_UNAVAILABLE",
+                            headers={"X-Material-Model-Requests": str(requests.count)}) from None
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "MATERIAL_MODEL_UNAVAILABLE",
                             headers={"X-Material-Model-Requests": str(requests.count)}) from None

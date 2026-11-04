@@ -58,7 +58,8 @@ def test_original_text_paths_credentials_and_duplicate_refs_are_rejected(setup):
 def test_stub_selection_and_abstention_are_not_execution_authority(setup, monkeypatch):
     calls = []
 
-    async def choose(_client, _endpoint, _model, item):
+    async def choose(_client, _endpoint, _model, item, requests):
+        requests.count += 1
         calls.append(item.model_dump()); return "r0"
     monkeypatch.setattr(module, "select", choose)
     result = post(setup)
@@ -79,7 +80,8 @@ def test_stub_selection_and_abstention_are_not_execution_authority(setup, monkey
 ])
 def test_actual_model_http_adapter_rejects_incomplete_and_unlisted_outputs(setup, choice):
     async def run():
-        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"choices": [choice]}))
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json=
+            {"count": 100, "max_model_len": 8192} if request.url.path == "/tokenize" else {"choices": [choice]}))
         async with httpx.AsyncClient(transport=transport) as client:
             with pytest.raises(ValueError):
                 await module.select(client, "http://127.0.0.1:8899/v1", "synthetic", module.Item.model_validate(setup[2]["items"][0]))
@@ -90,6 +92,8 @@ def test_actual_model_adapter_uses_fixed_prompt_enum_without_raw_answer(setup):
     async def run():
         def respond(request):
             body = json.loads(request.content)
+            if request.url.path == "/tokenize":
+                return httpx.Response(200, json={"count": 100, "max_model_len": 8192})
             assert body["response_format"]["json_schema"]["schema"]["properties"]["material_ref"]["enum"] == ["__none__", "r0"]
             assert body["temperature"] == 0 and body["max_tokens"] == 128
             assert "어려운 문제" in body["messages"][1]["content"]
@@ -106,11 +110,11 @@ def test_model_errors_do_not_echo_private_input(setup, monkeypatch):
     assert result.status_code == 503 and "private-marker" not in result.text
 
 
-@pytest.mark.parametrize("size,expected_calls", [(1, 1), (2, 2), (3, 3), (40, 3)])
+@pytest.mark.parametrize("size,expected_calls", [(1, 1), (2, 2), (3, 3), (40, 3), (41, 3), (160, 3)])
 def test_consensus_http_restores_original_material_identity_without_mutation(setup, size, expected_calls):
     item = copy.deepcopy(setup[2]["items"][0])
     template = item["candidates"][0]
-    item["candidates"] = [{**template, "material_ref": f"r{39-i}", "label": f"자료 {i}"} for i in range(size)]
+    item["candidates"] = [{**template, "material_ref": f"r{size-1-i}", "label": f"자료 {i}"} for i in range(size)]
     original = copy.deepcopy(item)
     target = f"자료 {size-1}"
     observed = []
@@ -118,6 +122,8 @@ def test_consensus_http_restores_original_material_identity_without_mutation(set
     async def run():
         def respond(request):
             body = json.loads(request.content)
+            if request.url.path == "/tokenize":
+                return httpx.Response(200, json={"count": 100, "max_model_len": 8192})
             candidates = json.loads(body["messages"][1]["content"])["candidates"]
             assert [c["material_ref"] for c in candidates] == [f"r{i}" for i in range(size)]
             selected = next(c["material_ref"] for c in candidates if c["label"] == target)
@@ -131,7 +137,7 @@ def test_consensus_http_restores_original_material_identity_without_mutation(set
         assert counter.count == expected_calls
         return result
 
-    assert asyncio.run(run()) == f"r{40-size}"
+    assert asyncio.run(run()) == "r0"
     assert len(observed) == expected_calls and item == original
     assert len({tuple(order) for order in observed}) == expected_calls
 
@@ -142,7 +148,9 @@ def test_consensus_disagreement_or_abstention_never_uses_majority(setup, monkeyp
     setup[2]["items"][0]["candidates"] = [
         {**setup[2]["items"][0]["candidates"][0], "material_ref": f"r{i}"} for i in range(3)]
     values = iter(results)
-    async def choose(*_args): return next(values)
+    async def choose(*args):
+        args[-1].count += 1
+        return next(values)
     monkeypatch.setattr(module, "select", choose)
     result = post(setup)
     assert result.status_code == 200
@@ -154,7 +162,8 @@ def test_consensus_disagreement_or_abstention_never_uses_majority(setup, monkeyp
 def test_consensus_mid_batch_error_discards_partial_proposals_and_reports_attempts(setup, monkeypatch):
     monkeypatch.setenv("MATERIAL_MATCH_POLICY", "order_consensus")
     setup[2]["items"].append({**copy.deepcopy(setup[2]["items"][0]), "field_ref": "q1"})
-    async def choose(_client, _endpoint, _model, item):
+    async def choose(_client, _endpoint, _model, item, requests):
+        requests.count += 1
         if item.field_ref == "q1": raise ValueError("private-marker")
         return "r0"
     monkeypatch.setattr(module, "select", choose)
@@ -170,10 +179,91 @@ def test_enabled_feature_defaults_to_consensus_without_changing_disabled_default
     monkeypatch.delenv("MATERIAL_MATCH_POLICY")
     setup[2]["items"][0]["candidates"] = [
         {**setup[2]["items"][0]["candidates"][0], "material_ref": f"r{i}"} for i in range(3)]
-    async def choose(*_args): return "r0"
+    async def choose(*args):
+        args[-1].count += 1
+        return "r0"
     monkeypatch.setattr(module, "select", choose)
     result = post(setup)
     assert result.json()["suggestions"][0]["material_ref"] is None
     assert result.headers["X-Material-Model-Requests"] == "3"
     monkeypatch.delenv("MATERIAL_MATCH_ENABLED")
     assert post(setup).status_code == 503
+
+
+@pytest.mark.parametrize("size,target", [(40, 39), (41, 40), (160, 159)])
+def test_whole_candidates_preserve_prompt_bytes_and_exact_enum(setup, size, target):
+    item = copy.deepcopy(setup[2]["items"][0])
+    item["candidates"] = [{**item["candidates"][0], "material_ref": f"r{i}", "label": f"자료 {i}"}
+                          for i in range(size)]
+    validated = module.Item.model_validate(item)
+    original_messages = module.messages(validated.field.model_dump(),
+        [candidate.model_dump(exclude_none=False) for candidate in validated.candidates])
+    calls = []
+    async def run():
+        def respond(request):
+            body = json.loads(request.content); calls.append((request.url.path, body))
+            assert json.dumps(body["messages"], ensure_ascii=False).encode() == json.dumps(original_messages, ensure_ascii=False).encode()
+            if request.url.path == "/tokenize":
+                return httpx.Response(200, json={"count": 8064, "max_model_len": 8192})
+            enum = body["response_format"]["json_schema"]["schema"]["properties"]["material_ref"]["enum"]
+            assert enum == ["__none__", *[f"r{i}" for i in range(size)]]
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+                "content": json.dumps({"material_ref": f"r{target}"})}}]})
+        counter = module.ModelRequests()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            selected = await module.select_with_policy(client, "http://127.0.0.1:8899/v1", "test", validated, "single", counter)
+        assert counter.count == 1
+        return selected
+    assert asyncio.run(run()) == f"r{target}"
+    assert [path for path, _ in calls] == ["/tokenize", "/v1/chat/completions"]
+    for key in ("model", "messages", "chat_template_kwargs", "add_generation_prompt", "add_special_tokens"):
+        assert calls[0][1][key] == calls[1][1][key]
+
+
+def test_candidate_boundaries_reject_without_generation(setup):
+    item = copy.deepcopy(setup[2]["items"][0]); template = item["candidates"][0]
+    item["candidates"] = [{**template, "material_ref": f"r{i}"} for i in range(160)]
+    assert len(module.Item.model_validate(item).candidates) == 160
+    item["candidates"].append({**template, "material_ref": "r160"})
+    with pytest.raises(ValueError): module.Item.model_validate(item)
+    for alias in ("r160", "r999", "r-1"):
+        with pytest.raises(ValueError): module.Candidate.model_validate({**template, "material_ref": alias})
+
+
+@pytest.mark.parametrize("token_response,status,code", [
+    ({"count": 8065, "max_model_len": 8192}, 422, "MATERIAL_MODEL_CONTEXT_EXCEEDED"),
+    ({"count": "private-marker", "max_model_len": 8192}, 503, "MATERIAL_TOKENIZER_UNAVAILABLE"),
+    ({"count": 100}, 503, "MATERIAL_TOKENIZER_UNAVAILABLE"),
+    (None, 503, "MATERIAL_TOKENIZER_UNAVAILABLE"),
+])
+def test_token_budget_failure_has_no_generation_or_partial_proposal(setup, monkeypatch, token_response, status, code):
+    calls = []
+    real_client = httpx.AsyncClient
+    def respond(request):
+        calls.append(request.url.path)
+        assert request.url.path == "/tokenize"
+        return httpx.Response(503 if token_response is None else 200, json=token_response)
+    monkeypatch.setattr(module.httpx, "AsyncClient", lambda **kwargs: real_client(
+        transport=httpx.MockTransport(respond), **kwargs))
+    result = post(setup)
+    assert result.status_code == status and result.json() == {"detail": code}
+    assert result.headers["X-Material-Model-Requests"] == "0"
+    assert calls == ["/tokenize"] and "private-marker" not in result.text
+
+
+def test_large_consensus_none_or_ambiguity_never_reduces_to_partial_candidates(setup):
+    template = setup[2]["items"][0]
+    item = module.Item.model_validate({**template, "candidates": [
+        {**template["candidates"][0], "material_ref": f"r{i}"} for i in range(41)]})
+    async def run():
+        sizes = []
+        def respond(request):
+            body = json.loads(request.content)
+            if request.url.path == "/tokenize": return httpx.Response(200, json={"count": 1000, "max_model_len": 8192})
+            sizes.append(len(json.loads(body["messages"][1]["content"])["candidates"]))
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"material_ref":"__none__"}'}}]})
+        counter = module.ModelRequests()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            selected = await module.select_with_policy(client, "http://127.0.0.1:8899/v1", "test", item, "order_consensus", counter)
+        assert selected is None and sizes == [41, 41, 41] and counter.count == 3
+    asyncio.run(run())
