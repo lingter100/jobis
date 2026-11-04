@@ -185,3 +185,15 @@ test('중단 뒤 별도 읽기 재조회와 취소를 연결하고 일치 결과
     assert.equal(job.state,'needs_review');
   } finally {await browser.close();}
 });
+
+test('문맥 초과와 입력 분량 확인 장애를 모델 오답으로 표시하지 않는다', async () => {
+  const {browser,page,state}=await setup();
+  try {
+    await page.getByRole('checkbox').check();await page.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();
+    await page.getByRole('button',{name:'자동 입력 승인 철회'}).waitFor();
+    state.jobs[0].state='needs_review';state.jobs[0].errorCode='PC_INPUT_MODEL_CONTEXT_EXCEEDED';
+    await page.getByText('양식 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 빼거나 원문을 잘라 실행하지 않았으며 기존 입력은 보존했습니다.',{exact:true}).waitFor();
+    state.jobs[0].errorCode='PC_INPUT_TOKENIZER_UNAVAILABLE';
+    await page.getByText('모델의 입력 분량 확인에 연결하지 못해 멈췄습니다. 기존 입력·첨부는 보존했으며 새 모델 생성은 하지 않았습니다.',{exact:true}).waitFor();
+  } finally {await browser.close();}
+});
