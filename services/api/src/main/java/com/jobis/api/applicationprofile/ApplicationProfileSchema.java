@@ -15,7 +15,7 @@ public final class ApplicationProfileSchema {
   public static final List<Section> SECTIONS=List.of(
       new Section(Kind.PERSONAL,"기본정보",1,List.of(text("fullName","성명"),text("englishName","영문 성명"),
           date("birthDate","생년월일"),text("email","연락 이메일"),text("phone","휴대전화"),
-          text("postalCode","우편번호"),text("address","주소"),text("addressDetail","상세주소"))),
+          text("postalCode","우편번호"),text("address","주소"),text("addressDetail","상세주소"),text("preferredLocation","희망 근무지"))),
       new Section(Kind.EDUCATION,"학력",20,List.of(text("school","학교명"),text("major","전공"),
           text("degree","학위·학교 구분"),text("graduationStatus","졸업 상태"),month("startMonth","입학 연월"),
           month("endMonth","졸업·졸업예정 연월"),text("gpa","평점"),text("gpaScale","평점 만점"),
