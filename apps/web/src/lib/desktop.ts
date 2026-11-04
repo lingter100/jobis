@@ -11,6 +11,8 @@ declare global {
       resumeDraft?(jobId:string): Promise<AutomationState>;
       recoverInterruptedDraft?(jobId:string): Promise<AutomationState>;
       interruption?(jobId:string): Promise<InputInterruption>;
+      genericPause?(jobId:string):Promise<{available:boolean;browserPreserved:boolean;persisted:false;expiresAt?:string;confirmedOperations?:number}>;
+      resumeGeneric?(jobId:string):Promise<AutomationState>;
     };
     readonly jobisDesktop?: {
       readonly isDesktop: true;

@@ -16,6 +16,7 @@ import {
 import { categoryLabel } from "@/features/career-profile/types";
 import {useIsDesktop} from '@/lib/desktop';
 import { GenericCompletionSummary, type GenericCompletion } from './GenericCompletionSummary';
+import { GenericPauseNotice } from './GenericPauseNotice';
 
 type Device = { deviceId: string; label: string; online: boolean; capabilities?: string[] };
 type Readback = {
@@ -426,6 +427,8 @@ export function InputJobPanel({
                 </div>
               )}
               {generic && job.result?.completion && <GenericCompletionSummary value={job.result.completion} />}
+              {generic&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
+                authorizationActive={programs[job.id]?.state==='needs_review'&&Date.parse(programs[job.id].expiresAt)>now}/>}
               {job.state === "needs_review" && programs[job.id]?.recheck?.state !== "readback_verified" && (
                 <p className="mt-1">
                   {job.errorCode === "PC_GENERIC_INCOMPLETE_FORM"
