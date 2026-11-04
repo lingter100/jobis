@@ -209,3 +209,4 @@
 | [EXP-0123](experiments/0123-action-mixed-v3.md) | 공통 관찰의 복합 행동 혼합 학습 | ai | 학습 진행 중 |
 | [EXP-0124](experiments/0124-isolated-linear-kernels.md) | 분리 환경의 선형 주의 학습 커널 비교 | ai | 커널·축소 LoRA 완료, 전체4B 대기 |
 | [EXP-0125](experiments/0125-generic-observation-capacity.md) | 큰 양식 관찰 계약과 모델 토큰 한도 비교 | ai | CPU 길이 비교·경계 보완 완료, 압축 정확도 미검증 |
+| [EXP-0126](experiments/0126-lossless-observation-v4.md) | 무손실 관찰 v4와 복합 행동 보충 비교 준비 | ai | CPU 자료 준비 완료·모델 비교 대기 |
