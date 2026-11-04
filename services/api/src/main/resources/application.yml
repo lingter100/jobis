@@ -46,10 +46,21 @@ jobis:
     cleanup-enabled: ${NOTICE_CLEANUP_ENABLED:true}
     deleted-retention: ${NOTICE_DELETED_RETENTION:P10D}
   inquiry:
-    # 문의 자동 종료·보관 (ADR-0073). 30일은 기술 기본값이며 최종 기간은 TD-03에서 정한다
+    # 문의 자동 종료·보관 (ADR-0073). 종료 후 30일 보관 (2026-11-04 확정)
     cleanup-enabled: ${INQUIRY_CLEANUP_ENABLED:true}
     auto-close-after: ${INQUIRY_AUTO_CLOSE_AFTER:P7D}
     retention: ${INQUIRY_RETENTION:P30D}
+    # 답변 등록 안내 메일 (본문 미포함). 문의할 때 이메일을 적은 경우에만 보낸다. SMTP 서버는 공통 SMTP_* 값을 쓴다
+    answer-mail:
+      enabled: ${INQUIRY_ANSWER_MAIL_ENABLED:false}
+      web-base-url: ${INQUIRY_ANSWER_MAIL_WEB_BASE_URL:http://localhost:3000}
+      from: ${INQUIRY_ANSWER_MAIL_FROM:}
+      smtp-host: ${SMTP_HOST:}
+      smtp-port: ${SMTP_PORT:587}
+      smtp-username: ${SMTP_USERNAME:}
+      smtp-password: ${SMTP_PASSWORD:}
+      smtp-auth: ${SMTP_AUTH:true}
+      smtp-start-tls: ${SMTP_STARTTLS:true}
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
     csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}

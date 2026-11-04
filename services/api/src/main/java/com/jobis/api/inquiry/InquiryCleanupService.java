@@ -17,21 +17,27 @@ public class InquiryCleanupService {
   private final InquiryMessageRepository messageRepository;
   private final InquiryAttachmentRepository attachmentRepository;
   private final InquiryProperties properties;
+  private final InquiryAnswerNotifier answerNotifier;
 
   public InquiryCleanupService(
       InquiryRepository inquiryRepository,
       InquiryMessageRepository messageRepository,
       InquiryAttachmentRepository attachmentRepository,
-      InquiryProperties properties) {
+      InquiryProperties properties,
+      InquiryAnswerNotifier answerNotifier) {
     this.inquiryRepository = inquiryRepository;
     this.messageRepository = messageRepository;
     this.attachmentRepository = attachmentRepository;
     this.properties = properties;
+    this.answerNotifier = answerNotifier;
   }
 
   public record Result(int autoClosed, int deleted) {}
 
-  /** 기준 시각을 받아 테스트에서 날짜를 정해 확인할 수 있게 한다. */
+  /**
+   * 기준 시각을 받아 테스트에서 날짜를 정해 확인할 수 있게 한다. 종료된 문의는 추가 질문·답변·상태 변경을 받지 않으므로 종료 시각이 곧 마지막
+   * 수정 시각이다. 삭제는 종료 시각 기준이다 (ADR-0073).
+   */
   @Transactional
   public Result run(Instant now) {
     List<Long> expired = inquiryRepository.findIdsClosedBefore(now.minus(properties.retention()));
@@ -40,6 +46,7 @@ public class InquiryCleanupService {
       attachmentRepository.deleteByInquiryIds(expired);
       messageRepository.deleteByInquiryIds(expired);
       inquiryRepository.deleteAllByIdInBatch(expired);
+      answerNotifier.deleteForInquiries(expired);
     }
 
     List<Inquiry> idle =

@@ -10,4 +10,5 @@ public record NotificationView(
     Instant createdAt,
     Instant readAt,
     String postingId,
-    String targetStatus) {}
+    String targetStatus,
+    Long inquiryId) {}

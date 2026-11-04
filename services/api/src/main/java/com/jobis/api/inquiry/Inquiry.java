@@ -41,7 +41,7 @@ public class Inquiry {
   @Column(nullable = false, columnDefinition = "TEXT")
   private String content;
 
-  @Column(name = "reply_email", nullable = false, length = 255)
+  @Column(name = "reply_email", length = 255)
   private String replyEmail;
 
   @Column(name = "posting_id", length = 191)
