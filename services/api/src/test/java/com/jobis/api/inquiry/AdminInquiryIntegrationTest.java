@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -20,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.admin.account.AdminAccountService;
 import com.jobis.api.posting.PostingCatalog;
+import com.jobis.api.posting.PostingCatalogUnavailableException;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -73,9 +75,12 @@ class AdminInquiryIntegrationTest {
 
   @BeforeEach
   void setUp() throws Exception {
+    // 알림 목록이 공고 즐겨찾기 표(다른 테스트가 다른 칼럼으로 만들 수 있음)를 읽지 않게 공고 서버를 사용할 수 없는 상태로 둔다.
+    // 문의 답변 알림은 공고 상태와 상관없이 그대로 보여야 한다.
+    when(catalog.all()).thenThrow(new PostingCatalogUnavailableException());
     new ResourceDatabasePopulator(
             new ClassPathResource("admin-test-schema.sql"),
-            new ClassPathResource("notification-test-schema.sql"))
+            new ClassPathResource("inquiry-notification-test-schema.sql"))
         .execute(dataSource);
     cleanDatabase();
     admin = readyAdmin();
