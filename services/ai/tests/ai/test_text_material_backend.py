@@ -114,3 +114,22 @@ def test_http_request_cannot_supply_backend_and_multiple_files_stay_on_old_model
         "contract_version": "material-set-match.v1", "field": {**file["field"], "multiple": True}, "candidates": file["candidates"]})
     assert result.status_code == 200 and result.json()["model_ref"] == OLD[2]
     assert calls == [(OLD[0], OLD[1], "multiple")]
+
+
+@pytest.mark.parametrize("kind", ["input", "file"])
+def test_failed_provider_reports_selected_model_without_private_error(setup, monkeypatch, kind):
+    for key, value in zip(KEYS, NEW): monkeypatch.setenv(key, value)
+
+    async def failed(*args):
+        raise ValueError("private-provider-value")
+
+    monkeypatch.setattr(module, "select", failed)
+    result = request(setup, [item(kind)])
+    assert result.status_code == 503
+    assert result.headers["X-Material-Model-Ref"] == (OLD if kind == "file" else NEW)[2]
+    assert "private-provider-value" not in result.text
+    file = item("file")
+    monkeypatch.setattr(material_set_router, "propose", failed)
+    result = setup[0].post("/internal/material-set-match/suggest", headers=setup[1], json={
+        "contract_version": "material-set-match.v1", "field": {**file["field"], "multiple": True}, "candidates": file["candidates"]})
+    assert result.status_code == 503 and result.headers["X-Material-Model-Ref"] == OLD[2]

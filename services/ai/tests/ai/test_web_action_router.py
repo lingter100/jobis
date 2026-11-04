@@ -320,3 +320,14 @@ def test_main_app_registers_action_route_without_enabling_it(setup, monkeypatch)
     response = TestClient(app).post(PATH, headers=setup[1], json=setup[2])
     assert response.status_code == 503
     assert response.json()["detail"] == "WEB_ACTION_NOT_CONFIGURED"
+
+
+def test_failed_action_records_only_configured_checkpoint(setup, monkeypatch):
+    async def failed(*args):
+        raise ValueError("private-provider-value")
+
+    monkeypatch.setattr(module, "propose", failed)
+    result = setup[0].post(PATH, headers=setup[1], json=setup[2])
+    assert result.status_code == 503
+    assert result.headers["X-Web-Action-Model-Ref"] == "synthetic-checkpoint"
+    assert "private-provider-value" not in result.text

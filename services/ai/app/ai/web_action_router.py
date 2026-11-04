@@ -56,18 +56,18 @@ async def suggest(request: Request, response: Response):
             value = validate_action(value, observation.observed())
     except FormatterUnavailable:
         raise HTTPException(503, "WEB_ACTION_NOT_CONFIGURED",
-                            headers={"Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0"}) from None
+                            headers={"Cache-Control": "no-store", "X-Web-Action-Model-Ref": backend.model_ref, "X-Web-Action-Model-Requests": "0"}) from None
     except TokenBudgetExceeded as error:
         raise HTTPException(422, "WEB_ACTION_MODEL_CONTEXT_EXCEEDED", headers={
-            "Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0",
+            "Cache-Control": "no-store", "X-Web-Action-Model-Ref": backend.model_ref, "X-Web-Action-Model-Requests": "0",
             "X-Web-Action-Input-Tokens": str(error.count),
             "X-Web-Action-Max-Tokens": str(error.maximum)}) from None
     except TokenizerUnavailable:
         raise HTTPException(503, "WEB_ACTION_TOKENIZER_UNAVAILABLE",
-                            headers={"Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0"}) from None
+                            headers={"Cache-Control": "no-store", "X-Web-Action-Model-Ref": backend.model_ref, "X-Web-Action-Model-Requests": "0"}) from None
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "WEB_ACTION_MODEL_UNAVAILABLE",
-                            headers={"X-Web-Action-Model-Requests": str(attempted)}) from None
+                            headers={"X-Web-Action-Model-Ref": backend.model_ref, "X-Web-Action-Model-Requests": str(attempted)}) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Web-Action-Model-Requests"] = str(attempted)
     response.headers["X-Web-Action-Model-Ref"] = backend.model_ref

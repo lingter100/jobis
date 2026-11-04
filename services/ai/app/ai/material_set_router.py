@@ -117,7 +117,7 @@ async def suggest(request: Request, response: Response):
             attempted = 1
             refs = await propose(client, backend, batch)
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):
-        raise HTTPException(503, "MATERIAL_MODEL_UNAVAILABLE", headers={"X-Material-Model-Requests": str(attempted)}) from None
+        raise HTTPException(503, "MATERIAL_MODEL_UNAVAILABLE", headers={"X-Material-Model-Ref": backend.model_ref, "X-Material-Model-Requests": str(attempted)}) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Material-Model-Requests"] = str(attempted)
     return {"contract_version": "material-set-match.v1", "model_ref": backend.model_ref, "material_refs": refs}

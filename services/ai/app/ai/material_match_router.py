@@ -218,15 +218,15 @@ async def suggest(request: Request, response: Response):
                        "material_ref": await select_with_policy(client, backend.endpoint, backend.model, item, policy, requests)} for item in batch.items]
     except MaterialContextExceeded as error:
         raise HTTPException(422, "MATERIAL_MODEL_CONTEXT_EXCEEDED", headers={
-            "X-Material-Model-Requests": str(requests.count),
+            "X-Material-Model-Ref": backend.model_ref, "X-Material-Model-Requests": str(requests.count),
             "X-Material-Input-Tokens": str(error.count),
             "X-Material-Max-Tokens": str(error.maximum)}) from None
     except MaterialTokenizerUnavailable:
         raise HTTPException(503, "MATERIAL_TOKENIZER_UNAVAILABLE",
-                            headers={"X-Material-Model-Requests": str(requests.count)}) from None
+                            headers={"X-Material-Model-Ref": backend.model_ref, "X-Material-Model-Requests": str(requests.count)}) from None
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "MATERIAL_MODEL_UNAVAILABLE",
-                            headers={"X-Material-Model-Requests": str(requests.count)}) from None
+                            headers={"X-Material-Model-Ref": backend.model_ref, "X-Material-Model-Requests": str(requests.count)}) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Material-Model-Requests"] = str(requests.count)
     response.headers["X-Material-Match-Policy"] = policy
