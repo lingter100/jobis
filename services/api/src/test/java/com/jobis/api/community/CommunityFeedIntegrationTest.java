@@ -55,6 +55,7 @@ class CommunityFeedIntegrationTest {
     jdbcTemplate.update("DELETE FROM community_member_block");
     jdbcTemplate.update("DELETE FROM community_poll_option");
     postRepository.deleteAll();
+    jdbcTemplate.update("DELETE FROM community_topic");
     sessionRepository.deleteAll();
     oauthIdentityRepository.deleteAll();
     credentialRepository.deleteAll();

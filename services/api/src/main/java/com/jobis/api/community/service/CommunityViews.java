@@ -1,28 +1,55 @@
 package com.jobis.api.community.service;
 
+import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.community.domain.CommunityComment;
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.domain.CommunityTopic;
 import com.jobis.api.community.domain.PostType;
 import java.time.Instant;
 import java.util.List;
 
-/** 커뮤니티 응답. 작성자는 회원 ID와 닉네임(가명)만 내보내고 이메일 등 개인 정보는 담지 않는다. */
+/**
+ * 커뮤니티 응답. 작성자는 회원 ID와 닉네임(가명)만 내보내고 이메일 등 개인 정보는 담지 않는다. 탈퇴한 회원의 글·댓글은 남기고 작성자만
+ * "탈퇴한 사용자"로 바꿔 회원 ID를 내보내지 않는다.
+ */
 public final class CommunityViews {
 
   static final int BODY_PREVIEW_LENGTH = 300;
 
   private CommunityViews() {}
 
-  public record Author(Long memberId, String nickname) {
+  /** withdrawn = true면 탈퇴한 회원이다. 이때 memberId는 null이고 nickname은 "탈퇴한 사용자"다. */
+  public record Author(Long memberId, String nickname, boolean withdrawn) {
+
+    static final String WITHDRAWN_NICKNAME = "탈퇴한 사용자";
+
+    static Author of(Member member) {
+      if (member.getStatus() == MemberStatus.WITHDRAWN) {
+        return new Author(null, WITHDRAWN_NICKNAME, true);
+      }
+      return new Author(member.getId(), member.getNickname(), false);
+    }
 
     static Author of(CommunityPost post) {
-      return new Author(post.getAuthor().getId(), post.getAuthor().getNickname());
+      return of(post.getAuthor());
     }
 
     static Author of(CommunityComment comment) {
-      return new Author(comment.getAuthor().getId(), comment.getAuthor().getNickname());
+      return of(comment.getAuthor());
     }
   }
+
+  /** 글에 붙은 주제. 주제가 없으면 응답의 topic은 null이다. */
+  public record TopicRef(Long id, String name) {
+
+    static TopicRef of(CommunityTopic topic) {
+      return topic == null ? null : new TopicRef(topic.getId(), topic.getName());
+    }
+  }
+
+  /** 주제 정보와 보이는 글 수. 자동완성 항목과 주제 화면 머리에 쓴다. */
+  public record TopicSummary(Long id, String name, long postCount) {}
 
   public record PostSummary(
       Long id,
@@ -30,6 +57,7 @@ public final class CommunityViews {
       String title,
       String bodyPreview,
       Author author,
+      TopicRef topic,
       int likeCount,
       int commentCount,
       int viewCount,
@@ -43,6 +71,7 @@ public final class CommunityViews {
           post.getTitle(),
           preview(post.getBody()),
           Author.of(post),
+          TopicRef.of(post.getTopic()),
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount(),
@@ -71,6 +100,7 @@ public final class CommunityViews {
       PostType type,
       String title,
       Author author,
+      TopicRef topic,
       int likeCount,
       int commentCount,
       int viewCount) {
@@ -81,6 +111,7 @@ public final class CommunityViews {
           post.getType(),
           post.getTitle(),
           Author.of(post),
+          TopicRef.of(post.getTopic()),
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount());
@@ -96,6 +127,7 @@ public final class CommunityViews {
       String title,
       String body,
       Author author,
+      TopicRef topic,
       int likeCount,
       int commentCount,
       int viewCount,
@@ -110,6 +142,7 @@ public final class CommunityViews {
           post.getTitle(),
           post.getBody(),
           Author.of(post),
+          TopicRef.of(post.getTopic()),
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount(),

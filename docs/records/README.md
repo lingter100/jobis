@@ -62,6 +62,7 @@
 | [TS-0050](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
 | [TS-0051](troubleshooting/0051-company-api-proxy-routing.md) | 기업정보 API 프록시 누락으로 인한 인증 오류 | infra | 배포 확인 대기 |
 | [TS-0052](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
+| [TS-0053](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
 
 ## 실험
 

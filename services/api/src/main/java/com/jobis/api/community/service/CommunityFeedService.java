@@ -8,6 +8,7 @@ import com.jobis.api.community.exception.CommunityException;
 import com.jobis.api.community.repository.CommunityMemberBlockRepository;
 import com.jobis.api.community.repository.CommunityPostLikeRepository;
 import com.jobis.api.community.repository.CommunityPostRepository;
+import com.jobis.api.community.repository.CommunityTopicRepository;
 import com.jobis.api.community.service.CommunityViews.Author;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
 import com.jobis.api.community.service.CommunityViews.MemberPosts;
@@ -42,6 +43,7 @@ public class CommunityFeedService {
   private final CommunityPostLikeRepository likeRepository;
   private final CommunityMemberBlockRepository blockRepository;
   private final MemberRepository memberRepository;
+  private final CommunityTopicRepository topicRepository;
   private final Clock clock;
 
   public CommunityFeedService(
@@ -49,11 +51,13 @@ public class CommunityFeedService {
       CommunityPostLikeRepository likeRepository,
       CommunityMemberBlockRepository blockRepository,
       MemberRepository memberRepository,
+      CommunityTopicRepository topicRepository,
       Clock clock) {
     this.postRepository = postRepository;
     this.likeRepository = likeRepository;
     this.blockRepository = blockRepository;
     this.memberRepository = memberRepository;
+    this.topicRepository = topicRepository;
     this.clock = clock;
   }
 
@@ -82,7 +86,7 @@ public class CommunityFeedService {
             .findById(memberId)
             .filter(found -> found.getDeletedAt() == null)
             .orElseThrow(CommunityException::memberNotFound);
-    Author author = new Author(member.getId(), member.getNickname());
+    Author author = Author.of(member);
     int pageSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
     if (blockRepository.existsById(new CommunityMemberBlockId(viewerId, memberId))) {
       return new MemberPosts(author, List.of(), 0, pageSize, false, true);
@@ -93,6 +97,28 @@ public class CommunityFeedService {
     Set<Long> liked = likedPostIds(viewerId, slice.getContent());
     return new MemberPosts(
         author,
+        slice.getContent().stream()
+            .map(post -> PostSummary.of(post, liked.contains(post.getId())))
+            .toList(),
+        slice.getNumber(),
+        slice.getSize(),
+        slice.hasNext(),
+        false);
+  }
+
+  /**
+   * 주제별 글 (WF-CMT-07). 피드와 같은 형식·정렬이고 차단한 회원의 글·숨긴 글·작성자가 삭제한 글은 뺀다. 로그인 필요. 없는 주제는 404다.
+   */
+  public FeedPage getTopicPosts(
+      Long viewerId, Long topicId, CommunityPostSort sort, int page, int size) {
+    if (!topicRepository.existsById(topicId)) {
+      throw CommunityException.topicNotFound();
+    }
+    Pageable pageable =
+        PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sort.toSort());
+    Slice<CommunityPost> slice = postRepository.findByTopic(topicId, viewerId, pageable);
+    Set<Long> liked = likedPostIds(viewerId, slice.getContent());
+    return new FeedPage(
         slice.getContent().stream()
             .map(post -> PostSummary.of(post, liked.contains(post.getId())))
             .toList(),
