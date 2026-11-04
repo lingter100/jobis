@@ -1,4 +1,5 @@
 import { adminRequest } from "@/features/admin/api";
+import type { AdminLevel } from "@/features/auth/api";
 
 export type MemberStatus = "ACTIVE" | "SUSPENDED" | "WITHDRAWN";
 
@@ -26,12 +27,29 @@ export type AdminMemberPage = {
   hasNext: boolean;
 };
 
+/** ACTIVE(이용 중) | SUSPENDED(이용 중지) | REVOKED(해지, 되돌릴 수 없음) */
+export type AdminAccountStatus = "ACTIVE" | "SUSPENDED" | "REVOKED";
+
 export type AdminAccount = {
   id: number;
   email: string;
   nickname: string;
-  status: MemberStatus;
+  status: AdminAccountStatus;
+  level: AdminLevel;
+  realName: string | null;
+  department: string | null;
+  workPhone: string | null;
   createdAt: string;
+  revokedAt: string | null;
+};
+
+export type IssueAdminAccountInput = {
+  email: string;
+  /** 표시 이름(닉네임). 회원 닉네임과 겹치면 안 된다 */
+  name: string;
+  realName: string;
+  department: string;
+  workPhone?: string;
 };
 
 /** 초기 비밀번호는 이 응답에서 한 번만 받는다. */
@@ -56,7 +74,7 @@ export const adminMemberApi = {
       method: "POST",
       body: { reason },
     }),
-  /** 이용 중지된 관리자 계정도 이 API로 다시 쓰게 한다. */
+  /** 일반 회원만. 관리자 계정은 adminAccountApi.unsuspend를 쓴다. */
   unsuspend: (id: number, reason?: string) =>
     adminRequest<AdminMember>(`/admin/members/${id}/unsuspend`, {
       method: "POST",
@@ -64,16 +82,32 @@ export const adminMemberApi = {
     }),
 };
 
-/** SC-39 관리자 계정 (ADR-0072). */
+/** SC-39 관리자 계정 (ADR-0072·0086). 최고 관리자만 호출할 수 있다. */
 export const adminAccountApi = {
   list: () => adminRequest<AdminAccount[]>("/admin/accounts"),
-  issue: (email: string, name: string) =>
+  issue: (input: IssueAdminAccountInput) =>
     adminRequest<IssuedAdminAccount>("/admin/accounts", {
       method: "POST",
-      body: { email, name },
+      body: { ...input, workPhone: input.workPhone?.trim() || undefined },
     }),
   suspend: (id: number, reason: string) =>
     adminRequest<AdminAccount>(`/admin/accounts/${id}/suspend`, {
+      method: "POST",
+      body: { reason },
+    }),
+  unsuspend: (id: number, reason?: string) =>
+    adminRequest<AdminAccount>(`/admin/accounts/${id}/unsuspend`, {
+      method: "POST",
+      body: reason?.trim() ? { reason } : undefined,
+    }),
+  changeLevel: (id: number, level: AdminLevel) =>
+    adminRequest<AdminAccount>(`/admin/accounts/${id}/level`, {
+      method: "PUT",
+      body: { level },
+    }),
+  /** 해지는 되돌릴 수 없다. 사유 필수. */
+  revoke: (id: number, reason: string) =>
+    adminRequest<AdminAccount>(`/admin/accounts/${id}/revoke`, {
       method: "POST",
       body: { reason },
     }),
