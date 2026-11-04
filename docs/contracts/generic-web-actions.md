@@ -13,6 +13,7 @@
 
 - AI: `WEB_ACTION_ENABLED=false`. 기존 `MATERIAL_MATCH_ENDPOINT/MODEL/MODEL_REF`와 내부 서비스 인증을 재사용한다.
 - 중앙: `WEB_ACTION_PROGRAM_ENABLED=false`. V32는 프로그램·행동 원장 두 표와 기기의 nullable `generic_action_seen_at`을 추가한다. 기존 자료 값은 수정하지 않는다.
+- V33은 행동 원장에 승인 파일 집합 JSON과 동일 첨부 읽기 확인 여부를 추가한다. 파일 본문은 기존 비공개 저장소에 그대로 두고 원장에는 참조·원본 hash만 남긴다.
 - PC는 기존 기기 상태 조회와 입력 작업 claim에서 `X-Jobis-Capabilities: generic-action.v1`을 보낸다. 인증된 최근 120초 광고만 웹 기기 목록의 `capabilities`에 나타난다. 헤더 없는 구 앱은 범용 작업을 claim하지 못한다.
 - 기기 상태 조회: `GET /api/v1/pc-question-agent/devices/{device}`. 범용 작업 claim은 기존 `POST .../devices/{device}/input/jobs/claim`이다.
 - 시간 제한은 PC 45초, 중앙 모델 게이트웨이 35초, AI 25초 순서다. 사이트 로그인 정보는 PC에만 둔다.
@@ -63,6 +64,16 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 `select`는 native `<select>`와 ARIA `role=combobox`를 대상으로 한다. 중앙이 선택할 승인 이력 원문 1개를 전달하고, PC가 연결된 검색 popup에서 원문과 정확히 같은 활성 옵션이 1개일 때만 선택한다. 모델이 검색어를 새로 만들거나 popup 밖의 비슷한 항목을 고르게 하지 않는다. native select는 중앙에서도 현재 옵션의 exact 1개 조건을 검사한다. 이미 다른 값이 있으면 충돌로 멈춘다. ARIA checkbox/radio의 click은 단순 버튼 클릭이 아니라 승인 값이 필요한 check로 처리한다.
 
+### 여러 파일을 받는 한 첨부 칸
+
+실제 DOM의 `multiple:true`인 파일 칸만 파일 집합을 고른다. 기존 내부 인증·모델 설정을 사용하는 `/internal/material-set-match/suggest`가 `material-set-match.v1` 설명 목록에서 `material_refs` 1~8개 또는 null을 반환한다. 다른 종류의 파일까지 자동으로 모두 붙이지 않으며, 목록이 40개를 넘거나 집합이 모호하면 확인 필요로 중단한다. 단일 파일 칸은 기존 1개 선택 계약을 유지한다.
+
+중앙 `resolve`는 기존 primary 자료와 `files:[자료...]`를 함께 반환한다. primary는 배열 첫 자료와 동일하다. 모델의 선택 순서는 승인 목록 순서로 정규화한다. 각 파일은 승인 회사·직무 범위와 최신 자료 버전, 실제 accept, 개별 10MiB·최대 8개·총 80MiB 제한을 확인한다. 참조·hash·파일명 중복은 허용하지 않는다. PC는 원본 bytes·크기·MIME·이름을 다시 대조한다.
+
+다중 첨부 `plan/receipt`에는 `fileMaterials:[{materialRef,sourceSha256}]`가 정확한 순서로 들어간다. `file` 조회는 이 집합의 구성원만 허용한다. 실제 upload 요청은 집합의 비어 있지 않은 부분집합만 전송할 수 있으므로 사이트가 파일별로 나눠 보내는 경우도 처리한다. 같은 행동에서 같은 파일의 두 번째 전송은 거절한다. 단일 요청은 기존 12MiB, 다중 multipart 요청은 82MiB까지 허용한다. 이 상한은 파일 형식·원본 검증을 대신하지 않는다.
+
+입력칸의 현재 FileList bytes가 승인 집합과 전부 같으면 `alreadyMatched:true/existingFileHashes`를 보낸다. 중앙은 동일 집합임을 확인한 읽기 전용 실행권만 발급하고 모든 `request-authorize`를 거절한다. 영수증도 `alreadyMatched:true/writeAttempted:false/network.writeRequests:0`이어야 한다. 일부 파일만 같거나 기존 서버 첨부를 읽기 확인할 수 없으면 덮어쓰거나 재업로드하지 않는다.
+
 `request-authorize`의 request는 `method/url/bodySha256/sizeBytes/contentType`, proof는 `verifier:generic-request.v1`, `effect:field_update|file_upload|navigation|draft_save`, `elementRef/sourceSha256/materialHashes/originalPreserved/finalSubmission/draftIntentVerified/proofSha256`이다. proof hash는 **`{request, proof: proofSha256을 제외한 proof}`**의 canonical SHA-256이다. 중앙은 같은 origin, 자료 범위, 현재 제안과 실행권, 명시적 임시저장 의도, 요청당 한 번 조건을 검증한다. 반환한 단일 grant는 원래 실행권 만료를 넘지 않는다. DB에는 URL 원문 대신 URL hash를 보관한다. 요청 body나 쿠키는 전송·저장하지 않는다.
 
 ## 재조회와 성공 표시
@@ -73,6 +84,9 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 - 파일: `bytes_match/display_match/missing/ambiguous/mismatch`와 `verificationLevel:bytes|display|none`.
 - 파일 이름·화면 표시만 확인했다면 display_match다. 원본 bytes 일치로 바꾸지 않는다. 실제 다운로드 hash가 다르면 mismatch/bytes다.
 - readback verified는 이번 실행권으로 입력한 모든 자료가 텍스트 exact_match 또는 파일 bytes_match일 때만 인정한다. 이것도 전체 지원서 완주나 지원 완료가 아니다.
+- 다중 첨부는 같은 operationId 아래 각 materialRef를 따로 재조회한다. 2개 중 1개만 확인한 결과는 verified가 될 수 없다.
+
+통신 응답을 놓친 경우 같은 영수증·같은 결과 hash의 재전송은 기존 ack만 반환한다. 이 읽기 재확인은 원래 기기·소유자·작업 lease hash를 확인한 뒤 이미 만료되거나 종료된 작업에도 가능하다. 새로운 실행권을 주거나 입력·첨부를 반복하지 않는다. 내용이 달라지면 충돌로 거절한다. 웹에는 중앙이 대조한 원문 없는 영수증 요약만 제공하며 오래된 결과에 receipts가 없으면 확인 수를 추측하지 않는다.
 
 중앙 job은 needs_review, persisted:false를 유지하고 `job.result.readback`에 부분 결과를 제공한다. 최종 제출 권한은 어떤 경로에서도 발급하지 않는다. 전체 양식 항목 커버리지·실사이트·설치본 연결은 별도 검증해야 한다.
 
