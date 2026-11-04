@@ -78,6 +78,10 @@ export function DraftSavePanel({
   } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const lifetime = useRef<AbortController | null>(null);
+  const polling = useRef<{
+    controller: AbortController;
+    timer?: ReturnType<typeof setTimeout>;
+  } | null>(null);
   const answers = materials.filter((m) => m.kind === "answer");
   const candidates = (row: Draft, question: Question) =>
     question.kind === "FILE_REFERENCE"
@@ -89,10 +93,16 @@ export function DraftSavePanel({
   const digest = (material: SelectedMaterial | undefined) =>
     !material ? null : material.kind === "file" ? material.file.sha256 : material.sha256;
   useEffect(() => {
+    // 새 조회 수명이 시작되면 이전 타이머도 종료한다. 패키지의 effect 재연결
+    // 순서에만 기대지 않고 현재 수명 하나만 다음 조회를 예약하게 한다.
+    polling.current?.controller.abort();
+    clearTimeout(polling.current?.timer);
     const controller = new AbortController();
     lifetime.current = controller;
-    let timer: ReturnType<typeof setTimeout>;
+    const current: NonNullable<typeof polling.current> = { controller };
+    polling.current = current;
     const load = async () => {
+      if (controller.signal.aborted || polling.current !== current) return;
       try {
         const list = await personalRequest<Draft[]>("/automation-drafts", controller.signal);
         if (!controller.signal.aborted) {
@@ -122,17 +132,18 @@ export function DraftSavePanel({
       } catch {
         /* 아직 배포되지 않은 API는 기존 입력 화면을 막지 않는다. 저장 완료 표시는 하지 않는다. */
       } finally {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && polling.current === current) {
           setNow(Date.now());
-          timer = setTimeout(() => void load(), 2000);
+          current.timer = setTimeout(() => void load(), 2000);
         }
       }
     };
     void load();
     return () => {
       controller.abort();
-      clearTimeout(timer);
-      lifetime.current = null;
+      clearTimeout(current.timer);
+      if (polling.current === current) polling.current = null;
+      if (lifetime.current === controller) lifetime.current = null;
     };
   }, [selection.expectedOwnerId, selection.postingId, selection.positionId]);
   function problem(row: Draft, question: Question, ref: string | undefined) {
