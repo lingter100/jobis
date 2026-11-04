@@ -37,3 +37,10 @@
 최소 회귀는 중립 주소의 실제 브라우저 폼 전송, 다른 submitter·목적지·필드·파일로 바뀐 요청 거절, 취소된 폼과 자바스크립트 요청의 오승격 방지다. 합성 양식의 성공을 실제 채용 사이트 전체 성공으로 보고하지 않는다. 기존 패키지·완료 입력·저장·평가 자료는 재실행하거나 교체하지 않는다.
 
 수집한 원문·파일 bytes·인증정보는 요청 검증에 필요한 PC 메모리에서만 사용하며 Git·중앙 증거 원장에 복제하지 않는다. 이번 결정은 최종 제출이나 검증 전 병합·배포를 허용하지 않는다.
+
+## 확인한 공식 근거
+
+- [WHATWG HTML: 폼 전송과 entry list 구성](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-entry-list): 실제 submitter와 전송 항목 구성 절차를 기준으로 삼는다. entry list 구성은 `formdata` 이벤트를 발생시키고 사이트 코드가 내용을 바꿀 수 있다. 따라서 관찰용 `new FormData(form)`을 무조건 부작용 없는 읽기로 취급하지 않는다. 실제 승인 클릭에서 발생한 이벤트와 요청을 관찰하고, 그 전의 필드 스냅샷과 비교한다.
+- [Playwright Request](https://playwright.dev/docs/api/class-request#request-is-navigation-request): navigation 요청 여부와 시작 frame을 확인할 수 있다. 이 정보는 같은 frame의 표준 폼 전송을 구분하는 데 쓰며, 요청 완료 이벤트만으로 서버 저장 성공을 주장하지 않는다.
+
+공식 문서는 브라우저 동작의 근거다. 특정 채용 서버가 데이터를 임시저장했다는 증거는 여전히 해당 실행의 응답과 새 연결 재조회로 확보해야 한다.

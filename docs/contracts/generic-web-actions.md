@@ -130,6 +130,8 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 V35는 후속 전용 로컬 MySQL 검증에서 적용했다. 진행 중 작업·미확정 행동이 없는 상태에서 해당 시험 API만 갱신했으며, 14개 기존 자료·작업 테이블의 행 수와 내용 hash, 기존 마이그레이션 checksum이 모두 유지됐다. 이전 작업 6개·행동 기록 5개를 보존했고 새 재개 원장은 0행이다. 실제 설치본과 같은 작업 재개를 연결한 검증 및 실사이트 복구는 아직 별도이며, 이 준비 과정에서 새 지원 작업·모델 호출·사이트 쓰기는 하지 않았다.
 
+이후 Windows 패키지 v8를 기존 시험 계정·기기로 실행해 종료 작업의 GET 조회와 `genericPause` 읽기를 확인했다. 작업 본문 hash는 전후 같았고, 이미 닫힌 v6 브라우저에 대해 `available:false`, `browserPreserved:false`, `resumeAuthorized:false`를 반환했다. 새 입력·재개·저장·모델 요청은 0이며 기존 로그인은 보존했다. 이 확인은 ‘닫힌 화면을 재개 가능하다고 거짓 안내하지 않는다’는 근거이지, 살아 있는 화면의 실제 재개 성공은 아니다. 로컬 증거는 `test-runs/214-generic-integration-20261104/package-auth-1793778121436/report.json`, 패키지 ASAR SHA256은 `a818b8518b543383cc47284eb908d1055eee0f107161462d731f2345d1ddd824`다. 격리 API 연결이며 배포 서비스·기업 양식 완주 검증을 대신하지 않는다.
+
 ### JSON 파일 전송의 원본 검증
 
 PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 canonical base64 또는 data URI JSON도 읽는다. 승인한 bytes·파일명·명시된 MIME·크기·선택 자료 hash를 대조하며, 파일 객체에 대상 필드 경로가 있으면 현재 input 이름과 같아야 한다. 일반 `name`·`data` 속성만으로 파일이라고 간주하지 않는다.
