@@ -40,6 +40,62 @@ type Recheck = {
   result: { fieldsVerified: number; fieldsTotal: number; reason: string | null } | null;
 };
 type Preview = { previewHash: string; status: string; materials: SelectedMaterial[] };
+type DraftListener = (rows: Draft[] | null, checkedAt: number) => void;
+type PollingLifetime = {
+  ownerId: string;
+  controller: AbortController;
+  timer?: ReturnType<typeof setTimeout>;
+  listeners: Map<string, DraftListener>;
+  latest: Draft[] | null;
+};
+// 같은 문서의 같은 계정은 목록 조회 하나를 공유한다. 각 패널은 구독만 한다.
+// 계정 교체 또는 마지막 구독 종료 시 이전 요청·캐시·타이머를 함께 폐기한다.
+let activePolling: PollingLifetime | null = null;
+function subscribeDrafts(ownerId: string, consumerId: string, listener: DraftListener) {
+  let current = activePolling;
+  if (!current || current.ownerId !== ownerId || current.controller.signal.aborted) {
+    current?.controller.abort();
+    clearTimeout(current?.timer);
+    current?.listeners.clear();
+    if (current) current.latest = null;
+    current = { ownerId, controller: new AbortController(), listeners: new Map(), latest: null };
+    activePolling = current;
+  }
+  const channel = current;
+  const first = channel.listeners.size === 0;
+  channel.listeners.set(consumerId, listener);
+  if (channel.latest) listener(channel.latest, Date.now());
+  const load = async () => {
+    if (channel.controller.signal.aborted || activePolling !== channel) return;
+    let rows: Draft[] | null = null;
+    try {
+      rows = await personalRequest<Draft[]>("/automation-drafts", channel.controller.signal);
+      if (channel.controller.signal.aborted || activePolling !== channel) return;
+      channel.latest = rows;
+    } catch (error) {
+      if (error && typeof error === "object" && "status" in error && [401, 403].includes(Number(error.status))) {
+        channel.controller.abort();
+        channel.latest = null;
+      }
+    } finally {
+      if (!channel.controller.signal.aborted && activePolling === channel) {
+        const checkedAt = Date.now();
+        for (const subscriber of channel.listeners.values()) subscriber(rows, checkedAt);
+        channel.timer = setTimeout(() => void load(), 2000);
+      }
+    }
+  };
+  if (first) void load();
+  return () => {
+    if (channel.listeners.get(consumerId) === listener) channel.listeners.delete(consumerId);
+    if (!channel.listeners.size) {
+      channel.controller.abort();
+      clearTimeout(channel.timer);
+      channel.latest = null;
+      if (activePolling === channel) activePolling = null;
+    }
+  };
+}
 const states: Record<string, string> = {
   awaiting_approval: "저장할 답변을 확인해 주세요.",
   approved: "PC의 임시저장 실행을 기다립니다.",
@@ -61,9 +117,11 @@ const states: Record<string, string> = {
 export function DraftSavePanel({
   selection,
   materials,
+  pollingKey = "auto-apply",
 }: {
   selection: MaterialSelection;
   materials: SelectedMaterial[];
+  pollingKey?: string;
 }) {
   const [rows, setRows] = useState<Draft[]>([]),
     [busy, setBusy] = useState(false),
@@ -78,10 +136,6 @@ export function DraftSavePanel({
   } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const lifetime = useRef<AbortController | null>(null);
-  const polling = useRef<{
-    controller: AbortController;
-    timer?: ReturnType<typeof setTimeout>;
-  } | null>(null);
   const answers = materials.filter((m) => m.kind === "answer");
   const candidates = (row: Draft, question: Question) =>
     question.kind === "FILE_REFERENCE"
@@ -93,19 +147,12 @@ export function DraftSavePanel({
   const digest = (material: SelectedMaterial | undefined) =>
     !material ? null : material.kind === "file" ? material.file.sha256 : material.sha256;
   useEffect(() => {
-    // 새 조회 수명이 시작되면 이전 타이머도 종료한다. 패키지의 effect 재연결
-    // 순서에만 기대지 않고 현재 수명 하나만 다음 조회를 예약하게 한다.
-    polling.current?.controller.abort();
-    clearTimeout(polling.current?.timer);
     const controller = new AbortController();
     lifetime.current = controller;
-    const current: NonNullable<typeof polling.current> = { controller };
-    polling.current = current;
-    const load = async () => {
-      if (controller.signal.aborted || polling.current !== current) return;
-      try {
-        const list = await personalRequest<Draft[]>("/automation-drafts", controller.signal);
-        if (!controller.signal.aborted) {
+    const unsubscribe = subscribeDrafts(selection.expectedOwnerId, pollingKey, (list, checkedAt) => {
+      if (!controller.signal.aborted) {
+        setNow(checkedAt);
+        if (list) {
           setRows(
             list.filter(
               (row) =>
@@ -129,23 +176,14 @@ export function DraftSavePanel({
               : old,
           );
         }
-      } catch {
-        /* 아직 배포되지 않은 API는 기존 입력 화면을 막지 않는다. 저장 완료 표시는 하지 않는다. */
-      } finally {
-        if (!controller.signal.aborted && polling.current === current) {
-          setNow(Date.now());
-          current.timer = setTimeout(() => void load(), 2000);
-        }
       }
-    };
-    void load();
+    });
     return () => {
       controller.abort();
-      clearTimeout(current.timer);
-      if (polling.current === current) polling.current = null;
+      unsubscribe();
       if (lifetime.current === controller) lifetime.current = null;
     };
-  }, [selection.expectedOwnerId, selection.postingId, selection.positionId]);
+  }, [selection.expectedOwnerId, selection.postingId, selection.positionId, pollingKey]);
   function problem(row: Draft, question: Question, ref: string | undefined) {
     const selected = candidates(row, question).find((m) => m.materialRef === ref);
     if (question.kind === "FILE_REFERENCE") {
