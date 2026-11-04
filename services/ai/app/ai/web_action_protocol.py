@@ -57,7 +57,7 @@ class Element(Strict):
     name: Annotated[str, Field(max_length=1000)]
     type: Annotated[str, Field(max_length=40)] = ""
     value: Annotated[str, Field(max_length=1000)] = ""
-    valuePresent: bool = False
+    valuePresent: bool | None = None
     value_present: bool | None = None
     stateSha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     context: Annotated[str, Field(max_length=1000)] = ""

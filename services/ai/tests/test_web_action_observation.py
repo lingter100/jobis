@@ -44,6 +44,18 @@ class ObservationParityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             protocol.normalize({**raw, 'execution_state': {'save_status': 'page_says_success'}})
 
+    def test_unknown_aria_state_remains_unknown_at_product_boundary(self):
+        for role in ('checkbox', 'radio'):
+            for present in (None, False, True):
+                raw = {'schema_version': protocol.SCHEMA, 'goal': '승인 상태 확인', 'history': [],
+                       'elements': [{'ref': 'e0', 'tag': 'div', 'role': role, 'name': '합성 선택',
+                                     'checked': None, 'valuePresent': present}]}
+                observed = Observation.model_validate(raw).observed()
+                element = json.loads(messages(observed)[1]['content'])['elements'][0]
+                self.assertIs(element['value_present'], present)
+                self.assertIsNone(element['checked'])
+                self.assertEqual(messages(observed), protocol.messages(raw))
+
     def test_browser_and_product_match_without_raw_values_or_future_success(self):
         material = {'material_ref': 'old-id', 'kind': 'file', 'label': '성적증명서',
                     'purpose': 'transcript', 'application': 'synthetic'}
