@@ -1,0 +1,137 @@
+import { createHash } from 'node:crypto';
+import { AgentError } from './agent-client.mjs';
+import { setTimeout as wait } from 'node:timers/promises';
+
+export const genericHash = value => createHash('sha256').update(value).digest('hex');
+export const genericDigest = value => genericHash(JSON.stringify(value));
+export const genericRequire = (ok, code) => { if (!ok) throw new AgentError(code); };
+export const GENERIC_RISK = /최종\s*(?:제출|지원)|제출|지원\s*완료|결제|삭제|동의|서약|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|\bsubmit\b|\bpurchase\b|\bcheckout\b|\bdelete\b|\bconsent\b|\bpassword\b|\bcaptcha\b|\baccept all\b/i;
+export const GENERIC_DRAFT = /임시\s*저장|\bsave\s+(?:a\s+)?draft\b/i;
+const actions = new Set(['click','fill','select','check','upload','done','needs_user_input']);
+const leases = new WeakSet();
+
+export function genericOrigin(value, allowLoopbackForTest = false) {
+  const url = new URL(value);
+  genericRequire(!url.username && !url.password && (url.protocol === 'https:' ||
+    allowLoopbackForTest && url.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname)), 'PC_GENERIC_ORIGIN_INVALID');
+  return url.origin;
+}
+
+export function validateGenericAction(action, observation) {
+  genericRequire(action && Object.keys(action).sort().join(',') === 'action,element_ref' &&
+    actions.has(action.action), 'PC_GENERIC_ACTION_INVALID');
+  const terminal = ['done','needs_user_input'].includes(action.action);
+  genericRequire(terminal ? action.element_ref === null : observation.elements.some(e => e.ref === action.element_ref), 'PC_GENERIC_TARGET_UNKNOWN');
+  return action;
+}
+
+/** 실행기가 사용할 네트워크 권한은 이 정책이 발급한 일회성 객체여야 한다. */
+export function assertGenericLease(lease, plan) {
+  genericRequire(leases.has(lease) && lease.requestSha256 === genericDigest(plan), 'PC_GENERIC_NETWORK_LEASE_REQUIRED');
+}
+
+/**
+ * 기존 로그인 컨텍스트의 실행 구간에 설치할 네트워크 경계.
+ * authorize는 중앙 승인과 자료 해시를 확인하는 신뢰된 호출자이며 모델 응답이 아니다.
+ * 준비한 요청의 URL/본문 해시와 맞지 않는 쓰기는 전부 차단한다.
+ */
+export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
+  authorize, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
+  genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
+  genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
+  genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
+  const readable = new Set([allowedOrigin, ...readOrigins.map(url => genericOrigin(url, allowLoopbackForTest))]);
+  let active = null, closed = false;
+  const blocked = [];
+  const owners = new WeakMap();
+  const requestStarted = request => {
+    if(active && ['document','xhr','fetch'].includes(request.resourceType())) {
+      owners.set(request,active);active.pending.add(request);active.lastActivity=Date.now();
+    }
+  };
+  const requestFinished = request => { const state=owners.get(request);if(state){state.pending.delete(request);state.lastActivity=Date.now();} };
+  context.on('request',requestStarted);context.on('requestfinished',requestFinished);context.on('requestfailed',requestFinished);
+  const route = async route => {
+    if(closed)return route.abort();
+    const request = route.request();
+    let url;
+    try { url = new URL(request.url()); genericOrigin(url.href, allowLoopbackForTest);
+      if(allowLoopbackForTest) genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
+      else await assertPublicUrl(url.href);
+    }
+    catch { blocked.push('INVALID_ORIGIN'); return route.abort(); }
+    const method = request.method();
+    const irreversible = /(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname);
+    const read = ['GET','HEAD','OPTIONS'].includes(method);
+    if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
+    const payload = request.postDataBuffer() ?? Buffer.alloc(0);
+    const current=active;
+    const grant = current?.grants.find(g => g.method === method && g.url === url.href && g.remaining > 0 &&
+      payload.length <= g.maxBytes && genericHash(payload) === g.bodySha256);
+    if (!irreversible && !read && grant && Date.now() < active.expiresAt) {
+      try { await assertCurrent(); }
+      catch { current.blocked.push('OWNER_OR_APPROVAL_CHANGED'); return route.abort(); }
+      if(active!==current || Date.now()>=current.expiresAt || closed || grant.remaining<1) {
+        current.blocked.push('GRANT_CHANGED_OR_ALREADY_USED');return route.abort();
+      }
+      grant.remaining--;
+      current.writes.push({method, urlSha256: genericHash(url.href), bodySha256: grant.bodySha256});
+      return route.continue();
+    }
+    const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';
+    blocked.push(reason);
+    active?.blocked.push(reason);
+    return route.abort();
+  };
+  await context.route('**/*', route);
+  await context.routeWebSocket('**/*', socket => socket.close());
+  const popup = opened => { if (opened !== page) opened.close().catch(() => {}); };
+  context.on('page', popup);
+  const download = item => item.cancel().catch(() => {});
+  page.on('download', download);
+  return {
+    blocked,
+    async checkAction(plan) {
+      genericRequire(!closed && active === null, 'PC_GENERIC_LEASE_BUSY');
+      await assertCurrent();
+      const authorization = await authorize(plan);
+      const expected = genericDigest(plan), expiry = Date.parse(authorization?.expiresAt);
+      genericRequire(authorization?.requestSha256 === expected && Number.isFinite(expiry) &&
+        expiry > Date.now() && expiry <= Date.now()+60_000 && Array.isArray(authorization.requests) &&
+        authorization.requests.length <= 8, 'PC_GENERIC_ACTION_NOT_AUTHORIZED');
+      const grants = authorization.requests.map(item => {
+        const url = new URL(item.url);
+        genericOrigin(url.href, allowLoopbackForTest);
+        genericRequire(['POST','PUT','PATCH'].includes(item.method) &&
+          /^[a-f0-9]{64}$/.test(item.bodySha256) && Number.isSafeInteger(item.maxBytes) && item.maxBytes >= 0 &&
+          item.maxBytes <= 12*1024*1024 && item.count === 1, 'PC_GENERIC_REQUEST_GRANT_INVALID');
+        return {...item, url: url.href, remaining: 1};
+      });
+      let consumed = false, ended = false;
+      const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now()};
+      const lease = {
+        requestSha256: expected,
+        async consume() {
+          genericRequire(!closed && !consumed && !ended && active === null && Date.now() < expiry, 'PC_GENERIC_LEASE_ALREADY_USED');
+          await assertCurrent(); consumed = true; active = state;
+        },
+        async verify() {
+          const deadline=Date.now()+5000;
+          while(Date.now()<deadline && (state.pending.size || Date.now()-state.lastActivity<120))await wait(30);
+          await assertCurrent();
+          genericRequire(!ended && Date.now() < expiry && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
+          return {writeRequests: state.writes.length, requestHashes: state.writes};
+        },
+        async close() { ended = true; if (active === state) active = null; },
+      };
+      leases.add(lease);
+      return lease;
+    },
+    async close() {
+      closed = true; active = null;
+      context.off('page', popup); page.off('download', download);
+      context.off('request',requestStarted);context.off('requestfinished',requestFinished);context.off('requestfailed',requestFinished);
+      // 닫힌 정책을 읽기/쓰기 모두 거부하는 상태로 유지한다. 컨텍스트는 호출자가 닫는다.
+    },
+  };
+}

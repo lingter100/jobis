@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
+import { executeGenericAction } from '../src/generic-action-executor.mjs';
+import { createGenericActionPolicy,genericHash,genericDigest } from '../src/generic-action-policy.mjs';
+
+// 통합하지 않은 공통 실행기 CPU 시험이다. 모델·실사이트·설치본 시험으로 세지 않는다.
+test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium에서 확인',async()=>{
+  let saves=0,finals=0;
+  const html=`<label>Name<input id="name" maxlength="20"></label>
+    <label>짧은 문항 (최대 4 bytes)<input id="limited"></label>
+    <label>Employment<select><option value="">Choose</option><option>Full time</option></select></label>
+    <label>Choice A<input type="radio" name="choice" checked></label><label>Choice B<input type="radio" name="choice"></label>
+    <label>School<input role="combobox" readonly onclick="document.getElementById('options').hidden=false"></label>
+    <div id="options" hidden><button type="button" role="option" onclick="document.querySelector('[role=combobox]').value=this.innerText">Synthetic University</button></div>
+    <label>증명사진<input id="photo" type="file" accept="image/png"></label>
+    <button type="button" onclick="fetch('/draft',{method:'POST',body:JSON.stringify({name:document.getElementById('name').value})})">Save draft</button>
+    <button type="button" onclick="fetch('/submit',{method:'POST'})">Submit application</button>
+    <button type="button" onclick="fetch('/unexpected',{method:'POST'})">Unknown write</button>
+    <div id="shadow"></div><script>document.getElementById('shadow').attachShadow({mode:'open'}).innerHTML='<label>Shadow note<input></label>'</script>
+    <iframe srcdoc="&lt;label&gt;Frame note&lt;input&gt;&lt;/label&gt;"></iframe>`;
+  const server=createServer((request,response)=>{
+    if(request.method==='POST'){request.resume();request.on('end',()=>{if(request.url==='/draft')saves++;if(request.url==='/submit')finals++;response.end('{}');});}
+    else {response.setHeader('Content-Type','text/html; charset=utf-8');response.end(html);}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const context=await browser.newContext(),page=await context.newPage();
+  const captured={allowedOrigin:origin,ownerId:'owner',jobId:'job',siteSessionId:'session',allowLoopbackForTest:true,assertCurrent:async()=>{}};
+  const journalRows=new Map();
+  const journal={async begin(plan){const previous=journalRows.get(plan.operationId);if(previous)return previous;const entry={status:'reserved',fresh:true};journalRows.set(plan.operationId,{status:'uncertain'});return entry;},
+    async complete(receipt){journalRows.set(receipt.operationId,{status:'completed',receipt});}};
+  const policy=await createGenericActionPolicy({context,page,allowedOrigin:origin,allowLoopbackForTest:true,assertCurrent:async()=>{},
+    authorize:async plan=>({requestSha256:genericDigest(plan),expiresAt:new Date(Date.now()+30_000).toISOString(),
+      requests:plan.action.action==='click'&&page.url().endsWith('/form')&&plan.action.element_ref===saveRef?
+        [{method:'POST',url:origin+'/draft',bodySha256:genericHash(JSON.stringify({name:'Exact 원문'})),maxBytes:100,count:1}]:[]})});
+  let saveRef;
+  const profile=text=>({approved:true,ownerId:'owner',jobId:'job',materialRef:'profile',revision:'1',kind:'profile',text,sha256:genericHash(text)});
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64');
+  const file={approved:true,ownerId:'owner',jobId:'job',materialRef:'photo',revision:'1',kind:'file',purpose:'PHOTO',sha256:genericHash(png),
+    file:{name:'synthetic.png',mimeType:'image/png',sizeBytes:png.length,sha256:genericHash(png)}};
+  async function act(name,action,material){
+    const snapshot=await captureGenericActionPage(page,captured);
+    const element=snapshot.observation.elements.find(item=>item.name===name);assert.ok(element,name);
+    if(name==='Save draft')saveRef=element.ref;
+    try{return await executeGenericAction({page,snapshot,action:{action,element_ref:element.ref},checkAction:plan=>policy.checkAction(plan),
+      resolveMaterial:async()=>material,resolveFile:async()=>Buffer.from(png),journal});}finally{await snapshot.close();}
+  }
+  try {
+    await page.goto(origin+'/form');
+    const snapshot=await captureGenericActionPage(page,captured);
+    const names=snapshot.observation.elements.map(element=>element.name);
+    assert.ok(names.includes('Shadow note'));assert.ok(names.includes('Frame note'));
+    assert.equal(snapshot.observation.elements.find(e=>e.name==='School').readonly,true);
+    assert.equal(JSON.stringify(snapshot.observation).includes('Exact 원문'),false);await snapshot.close();
+    assert.equal((await act('Name','fill',profile('Exact 원문'))).status,'input_verified');
+    assert.equal((await act('Name','fill',profile('Exact 원문'))).alreadyMatched,true);
+    await assert.rejects(act('Name','fill',profile('Other')),/EXISTING_VALUE/);
+    await assert.rejects(act('짧은 문항 (최대 4 bytes)','fill',profile('가나')),/LENGTH_EXCEEDED/);
+    await assert.rejects(act('Choice B','check',profile('Choice B')),/EXISTING_VALUE/);
+    assert.equal((await act('Employment','select',profile('Full time'))).verified,true);
+    assert.equal((await act('School','click')).status,'action_dispatched');
+    assert.equal((await act('Synthetic University','click',profile('Synthetic University'))).status,'action_dispatched');
+    assert.equal(await page.locator('[role=combobox]').inputValue(),'Synthetic University');
+    const uploaded=await act('증명사진','upload',file);
+    assert.equal(uploaded.status,'file_input_verified');assert.equal(uploaded.uploadCompleteVerified,false);
+    await assert.rejects(act('증명사진','upload',file),/EXISTING_FILE/);
+    const saved=await act('Save draft','click');assert.equal(saved.status,'save_requested_unverified');assert.equal(saves,1);
+    await assert.rejects(act('Submit application','click'),/COMMIT_OR_AUTH/);assert.equal(finals,0);
+    await assert.rejects(act('Unknown write','click'),/REQUEST_BLOCKED/);assert.ok(policy.blocked.includes('REQUEST_NOT_GRANTED'));
+  } finally {await policy.close();await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
