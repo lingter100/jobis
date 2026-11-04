@@ -17,7 +17,8 @@ export function packageFailureBoundary(code='') {
   return code?'browser_or_execution':'unclassified';
 }
 
-export async function runPackageApprovedFlow(page,{outDir,flow}) {
+export async function runPackageApprovedFlow(page,{outDir,flow,deviceId}) {
+  assert.match(deviceId,/^[a-f0-9-]{36}$/);
   const root=dirname(flow.checkpointPath),steps=[];
   const mark=async(step,details={})=>{steps.push({step,at:Date.now(),...details});
     await writeFile(join(outDir,'flow-progress.json'),JSON.stringify({schema:'package-flow-progress.v1',steps},null,2));};
@@ -47,10 +48,13 @@ export async function runPackageApprovedFlow(page,{outDir,flow}) {
   const preview=await previewPromise;assert.equal(preview.status(),200);
   const materialView=await preview.json();assert.equal(materialView.status,'ready_for_field_review');
   assert.equal(materialView.inputAuthorized,false);assert.equal(materialView.submissionAuthorized,false);
+  await mark('central-preview-confirmed',{status:preview.status(),resultStatus:materialView.status});
   const approval=page.getByRole('region',{name:'선택 자료 자동 입력 승인',exact:true});
+  await approval.waitFor();
   const pc=page.getByRole('combobox',{name:'작업할 PC',exact:true});
-  const candidates=await pc.locator('option').evaluateAll(options=>options.filter(row=>row.value&&row.textContent.endsWith('· 연결됨')).map(row=>row.value));
-  assert.equal(candidates.length,1,'ONE_CURRENT_TEST_PC_REQUIRED');await pc.selectOption(candidates[0]);
+  await pc.locator('option[value="'+deviceId+'"]').waitFor({state:'attached'});
+  await page.waitForFunction(id=>document.querySelector('select[aria-label="작업할 PC"] option[value="'+id+'"]')?.textContent.endsWith('· 연결됨'),deviceId);
+  await pc.selectOption(deviceId);
   await approval.getByRole('checkbox').check();
   const start=approval.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true});
   const buttonDeadline=Date.now()+5000;while(await start.isDisabled()&&Date.now()<buttonDeadline)await wait(100);

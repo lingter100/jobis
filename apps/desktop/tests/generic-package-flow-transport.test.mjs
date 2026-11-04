@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
-import { fixtureRequestTarget,installPackageFixtureTransport } from './generic-package-flow-transport.mjs';
+import { fixtureRequestTarget,installPackageFixtureTransport,verifyPackageFixture } from './generic-package-flow-transport.mjs';
+import { createHash } from 'node:crypto';
 import { packageFailureBoundary } from './generic-package-flow-ui.mjs';
 
 const scope={origin:'https://example.com',caseId:'wa-3520d308cd4fe147',fixtureOrigin:'http://127.0.0.1:31537'};
@@ -19,6 +20,17 @@ test('합성 대상의 승인 경로만 치환하고 원인 범주를 보존한�
   assert.equal(packageFailureBoundary('PC_INPUT_MODEL_CONTEXT_EXCEEDED'),'model_capacity');
   assert.equal(packageFailureBoundary('WEB_ACTION_MATERIAL_UNCERTAIN'),'material_matching');
   assert.equal(packageFailureBoundary('PC_NETWORK_UNAVAILABLE'),'network_or_authorization');
+});
+
+test('실제 동결 HTML 확인 전에 metadata 서버 404를 성공으로 처리하지 않는다',async()=>{
+  const html='<input aria-label="Name">',fixtureHtmlSha256=createHash('sha256').update(html).digest('hex');
+  const checked=await verifyPackageFixture({...scope,fixtureOrigin:'http://127.0.0.1:50374',fixtureHtmlSha256},async(url,options)=>{
+    assert.equal(url,'http://127.0.0.1:50374/form/'+scope.caseId);assert.equal(options.redirect,'error');
+    return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
+  });
+  assert.equal(checked.sha256,fixtureHtmlSha256);assert.equal(checked.writeRequests,0);
+  await assert.rejects(verifyPackageFixture({...scope,fixtureHtmlSha256},async()=>new Response('{}',{status:404})),/HTML_UNAVAILABLE/);
+  await assert.rejects(verifyPackageFixture({...scope,fixtureHtmlSha256},async()=>new Response('changed',{headers:{'content-type':'text/html'}})),/HTML_CHANGED/);
 });
 
 test('실제 Chromium의 정책 거절은 전송하지 않고 continue 이후만 치환한다',async t=>{

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { _electron } from 'playwright';
 import { WEB_ORIGIN } from '../web-preview/settings.mjs';
+import { verifyPackageFixture } from './generic-package-flow-transport.mjs';
 
 const desktop=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const packageDir=resolve(process.argv[2]),configPath=resolve(process.argv[3]),root=dirname(configPath);
@@ -27,19 +28,20 @@ if(flowPath){
     dirname(flowPath)!==root||basename(flowPath)!=='package-flow-approved.json')throw Error('PACKAGE_FLOW_APPROVAL_REQUIRED');
   flow=JSON.parse(await readFile(flowPath,'utf8'));
   assert.equal(flow.schema,'generic-package-flow.v1');assert.equal(flow.syntheticOnly,true);
-  assert.equal(flow.origin,'https://example.com');assert.equal(flow.fixtureOrigin,'http://127.0.0.1:31537');
+  assert.equal(flow.origin,'https://example.com');
   assert.match(flow.caseId,/^wa-[a-f0-9]{16}$/);assert.match(flow.candidateMarkerSha256,/^[a-f0-9]{64}$/);
   assert.equal(dirname(resolve(flow.checkpointPath)),root);
   assert.match(basename(flow.checkpointPath),/^package-flow-once-[a-z0-9-]+\.json$/);
   const ready=JSON.parse(await readFile(join(root,'model-ready.json'),'utf8'));
   assert.equal(ready.ready,true);assert.equal(ready.modelRef,flow.expectedModelRef);
-  const health=await fetch(flow.fixtureOrigin+'/health',{signal:AbortSignal.timeout(5000)}).then(response=>response.json());
+  const health=await fetch('http://127.0.0.1:31537/health',{signal:AbortSignal.timeout(5000)}).then(response=>response.json());
   assert.equal(health.status,'ready');assert.equal(health.syntheticOnly,true);assert.equal(health.modelStatus,'ready');
   const candidate=await readFile(flow.candidateMarkerPath);
   assert.equal(createHash('sha256').update(candidate).digest('hex'),flow.candidateMarkerSha256);
   assert.equal(JSON.parse(candidate).ready,true);
   try{await readFile(flow.checkpointPath);throw Error('PACKAGE_FLOW_ALREADY_STARTED');}
   catch(error){if(error.code!=='ENOENT')throw error;}
+  await verifyPackageFixture(flow);
 }
 if(resumeDir&&(dirname(resumeDir).toLowerCase()!==root.toLowerCase()||!/^package-auth-[0-9]+$/.test(basename(resumeDir))))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 if(!/[\\/]test-runs[\\/]214-generic-integration-20261104$/i.test(root)||basename(configPath)!=='package-auth.dpapi'||
@@ -105,7 +107,7 @@ try{
       fs.writeFileSync(flow.checkpointPath+'.tmp',JSON.stringify(value,null,2));fs.renameSync(flow.checkpointPath+'.tmp',flow.checkpointPath);
     };
     if(flow){
-      const {installPackageFixtureTransport}=await import(fixtureTransportModule);
+      const {installPackageFixtureTransport}=require(require('node:url').fileURLToPath(fixtureTransportModule));
       const packageRequire=createRequire(app.getAppPath()+'/package.json');
       globalThis.__jobisPackageFixture=await installPackageFixtureTransport({...flow,undiciPath,playwrightPath:packageRequire.resolve('playwright')});
     }
@@ -189,7 +191,9 @@ try{
   report.deviceView=await api('/pc-question-devices');
   assert.ok(report.deviceView.capabilities.some(items=>items?.includes('generic-action.v1')));
   if(flow){stage='approved-flow';const {runPackageApprovedFlow}=await import('./generic-package-flow-ui.mjs');
-    report.flow=await runPackageApprovedFlow(page,{outDir:out,flow});}
+    const deviceId=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents.find(row=>
+      /\/pc-question-agent\/devices\/([a-f0-9-]{36})$/.test(row.path))?.path.match(/\/devices\/([a-f0-9-]{36})$/)?.[1]);
+    report.flow=await runPackageApprovedFlow(page,{outDir:out,flow,deviceId});}
   else if(uiPath){stage=pollingOnly?'ui-polling':'ui-preview';const helper=await import(pathToFileURL(uiPath).href);
     const inspect=pollingOnly?helper.inspectPackagePolling:helper.inspectPackageApprovalFlow;
     report[pollingOnly?'uiPolling':'uiPreview']=await inspect(page,{outDir:out});}
@@ -213,7 +217,7 @@ try{
   report.success=flow?report.flow?.readback?.status==='verified'&&!report.flow?.timedOut:false;
   if(!flow)report.success=true;
 }catch(error){report.error=/^[A-Z_0-9]{1,100}$/.test(error.code??error.message)?error.code??error.message:'PACKAGE_AUTH_VERIFICATION_FAILED';
-  report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-auth\.mjs:\d+/.test(line));
+  report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-(auth|flow-ui)\.mjs:\d+/.test(line));
   if(['api-transport','initial-page'].includes(stage))report.transportError=error.message.slice(0,500);
   if(stage==='ui-preview'){report.uiFailure=error.message.slice(0,700);
     // 그림 저장 실패 때문에 같은 화면을 오래 기다리거나 기능 시험을 다시 실행하지 않는다.

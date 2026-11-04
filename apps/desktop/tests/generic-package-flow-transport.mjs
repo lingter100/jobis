@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export function fixtureRequestTarget(url,method,{origin,caseId,fixtureOrigin}) {
-  if(origin!=='https://example.com'||fixtureOrigin!=='http://127.0.0.1:31537'||!/^wa-[a-f0-9]{16}$/.test(caseId))
+  if(origin!=='https://example.com'||!/^http:\/\/127\.0\.0\.1:[0-9]{2,5}$/.test(fixtureOrigin)||
+    Number(new URL(fixtureOrigin).port)<1024||Number(new URL(fixtureOrigin).port)>65535||!/^wa-[a-f0-9]{16}$/.test(caseId))
     throw Error('PACKAGE_FIXTURE_CONFIGURATION_INVALID');
   const parsed=new URL(url);
   if(parsed.origin!==origin||parsed.search||parsed.hash||parsed.username||parsed.password)
@@ -17,6 +18,17 @@ export function fixtureRequestTarget(url,method,{origin,caseId,fixtureOrigin}) {
     method==='POST'&&path==='/state/'+caseId;
   if(!allowed)throw Error('PACKAGE_FIXTURE_REQUEST_OUT_OF_SCOPE');
   return fixtureOrigin+path;
+}
+
+/** 작업 생성 전에 동결된 HTML을 읽어 실제 양식 서버와 metadata 서버 혼동을 잡는다. */
+export async function verifyPackageFixture(flow,fetcher=fetch){
+  if(!/^[a-f0-9]{64}$/.test(flow.fixtureHtmlSha256??''))throw Error('PACKAGE_FIXTURE_HASH_REQUIRED');
+  const target=fixtureRequestTarget(flow.origin+'/jobis214/form/'+flow.caseId,'GET',flow);
+  const response=await fetcher(target,{redirect:'error',signal:AbortSignal.timeout(5000)});
+  if(response.status!==200||!response.headers.get('content-type')?.startsWith('text/html'))throw Error('PACKAGE_FIXTURE_HTML_UNAVAILABLE');
+  const bytes=Buffer.from(await response.arrayBuffer());
+  if(digest(bytes)!==flow.fixtureHtmlSha256)throw Error('PACKAGE_FIXTURE_HTML_CHANGED');
+  return {status:200,bytes:bytes.length,sha256:digest(bytes),writeRequests:0};
 }
 
 /** Electron main에서 실제 패키지가 이미 읽은 Playwright 객체에만 시험 전송을 주입한다. */
