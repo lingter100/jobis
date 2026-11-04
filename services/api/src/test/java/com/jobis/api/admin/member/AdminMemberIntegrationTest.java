@@ -137,14 +137,16 @@ class AdminMemberIntegrationTest {
   }
 
   @Test
-  void adminAccountsAreSuspendedOnAccountScreenButCanBeReactivatedHere() throws Exception {
+  void adminAccountsAreSuspendedAndReactivatedOnlyOnAccountScreen() throws Exception {
     MvcResult issued =
         mockMvc
             .perform(
                 withCsrf(
                     post("/api/v1/admin/accounts")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"second-admin@jobis.test\",\"name\":\"둘째관리자\"}"),
+                        .content(
+                            "{\"email\":\"second-admin@jobis.test\",\"name\":\"둘째관리자\","
+                                + "\"realName\":\"김둘째\",\"department\":\"운영팀\"}"),
                     admin))
             .andExpect(status().isCreated())
             .andReturn();
@@ -169,8 +171,18 @@ class AdminMemberIntegrationTest {
         .andExpect(status().isOk());
     mockMvc
         .perform(unsuspend(otherAdmin, "복직"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN"));
+    assertThat(audits("MEMBER_UNSUSPEND")).isEmpty();
+
+    mockMvc
+        .perform(
+            withCsrf(
+                post("/api/v1/admin/accounts/" + otherAdmin + "/unsuspend")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"reason\":\"복직\"}"),
+                admin))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.role").value("ADMIN"))
         .andExpect(jsonPath("$.status").value("ACTIVE"));
     assertThat(audits("MEMBER_UNSUSPEND").get(0).get("reason")).isEqualTo("복직");
   }

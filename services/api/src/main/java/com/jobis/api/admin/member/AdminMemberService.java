@@ -104,10 +104,16 @@ public class AdminMemberService {
     return AdminMemberView.from(member);
   }
 
-  /** 정지된 일반 회원과 이용 중지된 관리자 계정을 다시 쓸 수 있게 한다. */
+  /** 정지된 일반 회원을 다시 쓸 수 있게 한다. 관리자 계정은 최고 관리자가 관리자 계정 화면에서 다시 사용한다 (ADR-0086). */
   @Transactional
   public AdminMemberView unsuspend(Long adminId, Long memberId, String reason) {
     Member member = find(memberId);
+    if (member.isAdmin()) {
+      throw new AdminException(
+          HttpStatus.BAD_REQUEST,
+          "ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN",
+          "관리자 계정은 관리자 계정 화면에서 다시 사용해 주세요.");
+    }
     if (member.getStatus() != MemberStatus.SUSPENDED) {
       throw new AdminException(
           HttpStatus.CONFLICT, "MEMBER_NOT_SUSPENDED", "정지된 회원이 아닙니다.");

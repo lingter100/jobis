@@ -1,5 +1,6 @@
 package com.jobis.api.auth.service;
 
+import com.jobis.api.admin.account.AdminProfileRepository;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberCredential;
@@ -42,6 +43,7 @@ public class AuthService {
   private final Clock clock;
   private final GoogleIdTokenVerifier googleIdTokenVerifier;
   private final SignupEmailVerificationService signupEmailVerificationService;
+  private final AdminProfileRepository adminProfileRepository;
   private final String dummyPasswordHash;
 
   public AuthService(
@@ -54,7 +56,8 @@ public class AuthService {
       AuthProperties properties,
       Clock clock,
       GoogleIdTokenVerifier googleIdTokenVerifier,
-      SignupEmailVerificationService signupEmailVerificationService) {
+      SignupEmailVerificationService signupEmailVerificationService,
+      AdminProfileRepository adminProfileRepository) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
@@ -65,6 +68,7 @@ public class AuthService {
     this.clock = clock;
     this.googleIdTokenVerifier = googleIdTokenVerifier;
     this.signupEmailVerificationService = signupEmailVerificationService;
+    this.adminProfileRepository = adminProfileRepository;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -414,7 +418,17 @@ public class AuthService {
                     member.getEmail(),
                     member.getNickname(),
                     member.getRole().name(),
-                    isPasswordChangeRequired(member)));
+                    isPasswordChangeRequired(member),
+                    adminLevel(member)));
+  }
+
+  /** 관리자 권한 단계. 일반 회원은 추가 조회하지 않고 null이다. 프로필이 없는 관리자는 운영자로 본다. */
+  public String adminLevel(Member member) {
+    if (!member.isAdmin()) return null;
+    return adminProfileRepository
+        .findLevelByMemberId(member.getId())
+        .map(Enum::name)
+        .orElse("OPERATOR");
   }
 
   @Transactional

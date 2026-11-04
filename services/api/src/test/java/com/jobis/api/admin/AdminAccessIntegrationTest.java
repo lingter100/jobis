@@ -3,11 +3,14 @@ package com.jobis.api.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.jobis.api.admin.AdminException;
 import com.jobis.api.admin.account.AdminAccountService;
+import com.jobis.api.admin.account.AdminLevel;
 import com.jobis.api.auth.domain.MemberRole;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
 import com.jobis.api.auth.repository.MemberRepository;
@@ -15,6 +18,7 @@ import com.jobis.api.auth.service.PasswordPolicy;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.api.Assertions;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +34,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 관리자 권한 검사·관리자 로그인·첫 로그인 비밀번호 변경·계정 발급·이용 중지·감사 로그 (WF-ADM-01, ADR-0072). */
+/**
+ * 관리자 권한 검사·관리자 로그인·첫 로그인 비밀번호 변경·계정 발급·이용 중지·권한 단계·해지·감사 로그 (WF-ADM-01, ADR-0072·0086).
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 class AdminAccessIntegrationTest {
@@ -181,7 +187,8 @@ class AdminAccessIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """
-                        {"email": "Staff@Jobis.test", "name": "운영 담당"}
+                        {"email": "Staff@Jobis.test", "name": "운영 담당",
+                         "realName": "김운영", "department": "운영팀 매니저"}
                         """))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.email").value("staff@jobis.test"))
@@ -205,9 +212,18 @@ class AdminAccessIntegrationTest {
             });
 
     mockMvc
+        .perform(get("/api/v1/admin/accounts").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].level").value("SUPER"))
+        .andExpect(jsonPath("$[1].level").value("OPERATOR"))
+        .andExpect(jsonPath("$[1].realName").value("김운영"))
+        .andExpect(jsonPath("$[1].department").value("운영팀 매니저"))
+        .andExpect(jsonPath("$[1].status").value("ACTIVE"));
+    mockMvc
         .perform(login("/api/v1/admin/auth/login", "staff@jobis.test", initialPassword))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.passwordChangeRequired").value(true));
+        .andExpect(jsonPath("$.passwordChangeRequired").value(true))
+        .andExpect(jsonPath("$.adminLevel").value("OPERATOR"));
     mockMvc
         .perform(
             postWithCsrf("/api/v1/admin/accounts")
@@ -215,7 +231,8 @@ class AdminAccessIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"email": "staff@jobis.test", "name": "다른 담당"}
+                    {"email": "staff@jobis.test", "name": "다른 담당",
+                     "realName": "이다른", "department": "운영팀"}
                     """))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
@@ -269,6 +286,167 @@ class AdminAccessIntegrationTest {
   }
 
   @Test
+  void issueRequiresRealNameAndDepartment() throws Exception {
+    Cookie admin = readyAdmin();
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/admin/accounts")
+                .cookie(admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email": "staff@jobis.test", "name": "운영 담당", "workPhone": "연락처"}
+                    """))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.realName").exists())
+        .andExpect(jsonPath("$.details.department").exists())
+        .andExpect(jsonPath("$.details.workPhone").exists());
+  }
+
+  @Test
+  void operatorCannotUseAdminAccountApiButKeepsOtherAdminWork() throws Exception {
+    Cookie admin = readyAdmin();
+    mockMvc
+        .perform(get("/api/v1/auth/me").cookie(admin))
+        .andExpect(jsonPath("$.adminLevel").value("SUPER"));
+    Cookie staff = readyStaff(admin, "staff@jobis.test", "운영 담당");
+
+    mockMvc
+        .perform(get("/api/v1/auth/me").cookie(staff))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.adminLevel").value("OPERATOR"));
+    mockMvc
+        .perform(get("/api/v1/admin/accounts").cookie(staff))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    mockMvc
+        .perform(suspend(staff, memberId(ADMIN_EMAIL), "권한 없음"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/v1/admin/notices").cookie(staff)).andExpect(status().isOk());
+    mockMvc.perform(get("/api/v1/admin/members").cookie(staff)).andExpect(status().isOk());
+  }
+
+  @Test
+  void superAdminChangesLevelButNotOwnAndKeepsAtLeastOneSuper() throws Exception {
+    Cookie admin = readyAdmin();
+    Long adminId = memberId(ADMIN_EMAIL);
+    Cookie staff = readyStaff(admin, "staff@jobis.test", "운영 담당");
+    Long staffId = memberId("staff@jobis.test");
+
+    mockMvc
+        .perform(changeLevel(admin, adminId, "OPERATOR"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("SELF_LEVEL_CHANGE_NOT_ALLOWED"));
+    mockMvc
+        .perform(changeLevel(admin, staffId, "OWNER"))
+        .andExpect(status().isBadRequest());
+
+    mockMvc
+        .perform(changeLevel(admin, staffId, "SUPER"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.level").value("SUPER"));
+    assertThat(auditRows("ADMIN_LEVEL_CHANGE"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.get("actor_member_id")).isEqualTo(adminId);
+              assertThat(row.get("target_id")).isEqualTo(staffId.toString());
+              assertThat(row.get("detail_json").toString()).contains("OPERATOR", "SUPER");
+            });
+    // 권한은 매 요청 세션에서 다시 읽으므로 다시 로그인하지 않아도 바로 반영된다.
+    mockMvc.perform(get("/api/v1/admin/accounts").cookie(staff)).andExpect(status().isOk());
+
+    mockMvc
+        .perform(changeLevel(staff, adminId, "OPERATOR"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.level").value("OPERATOR"));
+    mockMvc
+        .perform(get("/api/v1/admin/accounts").cookie(admin))
+        .andExpect(status().isForbidden());
+
+    // 화면·보안 설정을 거치지 않은 동시 요청에서도 마지막 최고 관리자는 내릴 수 없다.
+    Assertions.assertThatThrownBy(
+            () -> accountService.changeLevel(adminId, staffId, AdminLevel.OPERATOR))
+        .isInstanceOfSatisfying(
+            AdminException.class, error -> assertThat(error.getCode()).isEqualTo("LAST_SUPER_ADMIN"));
+    Assertions.assertThatThrownBy(() -> accountService.revoke(adminId, staffId, "퇴사"))
+        .isInstanceOfSatisfying(
+            AdminException.class, error -> assertThat(error.getCode()).isEqualTo("LAST_SUPER_ADMIN"));
+    Assertions.assertThatThrownBy(() -> accountService.suspend(adminId, staffId, "휴직"))
+        .isInstanceOfSatisfying(
+            AdminException.class, error -> assertThat(error.getCode()).isEqualTo("LAST_SUPER_ADMIN"));
+  }
+
+  @Test
+  void revokedAdminCannotLoginOrBeRestored() throws Exception {
+    Cookie admin = readyAdmin();
+    Long adminId = memberId(ADMIN_EMAIL);
+    Cookie staff = readyStaff(admin, "staff@jobis.test", "운영 담당");
+    Long staffId = memberId("staff@jobis.test");
+
+    mockMvc
+        .perform(revoke(admin, adminId, "본인 해지 시도"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("SELF_REVOKE_NOT_ALLOWED"));
+    mockMvc
+        .perform(revoke(admin, staffId, " "))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    mockMvc
+        .perform(revoke(admin, staffId, "퇴사"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("REVOKED"))
+        .andExpect(jsonPath("$.revokedAt").exists())
+        .andExpect(jsonPath("$.realName").value("실명운영 담당"))
+        .andExpect(jsonPath("$.workPhone").doesNotExist());
+    assertThat(auditRows("ADMIN_ACCOUNT_REVOKE"))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.get("actor_member_id")).isEqualTo(adminId);
+              assertThat(row.get("reason")).isEqualTo("퇴사");
+            });
+
+    mockMvc.perform(get("/api/v1/auth/me").cookie(staff)).andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(login("/api/v1/admin/auth/login", "staff@jobis.test", ADMIN_CHANGED))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCOUNT_UNAVAILABLE"));
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            unsuspend(admin, staffId),
+            changeLevel(admin, staffId, "SUPER"),
+            revoke(admin, staffId, "다시"),
+            suspend(admin, staffId, "다시"))) {
+      mockMvc
+          .perform(request)
+          .andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("ADMIN_ACCOUNT_REVOKED"));
+    }
+  }
+
+  @Test
+  void suspendedAdminIsRestoredOnAccountScreen() throws Exception {
+    Cookie admin = readyAdmin();
+    readyStaff(admin, "staff@jobis.test", "운영 담당");
+    Long staffId = memberId("staff@jobis.test");
+
+    mockMvc
+        .perform(unsuspend(admin, staffId))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("ADMIN_ACCOUNT_NOT_SUSPENDED"));
+    mockMvc.perform(suspend(admin, staffId, "휴직")).andExpect(status().isOk());
+    mockMvc
+        .perform(unsuspend(admin, staffId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("ACTIVE"));
+    mockMvc
+        .perform(login("/api/v1/admin/auth/login", "staff@jobis.test", ADMIN_CHANGED))
+        .andExpect(status().isOk());
+  }
+
+  @Test
   void adminAccountCannotLinkGoogle() throws Exception {
     Cookie admin = readyAdmin();
     mockMvc
@@ -314,12 +492,47 @@ class AdminAccessIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """
-                        {"email": "%s", "name": "%s"}
+                        {"email": "%s", "name": "%s", "realName": "실명%s",
+                         "department": "운영팀", "workPhone": "02-1234-5678"}
                         """
-                            .formatted(email, name)))
+                            .formatted(email, name, name)))
             .andExpect(status().isCreated())
             .andReturn();
     return JsonPath.read(result.getResponse().getContentAsString(), "$.initialPassword");
+  }
+
+  /** 발급한 운영자 계정으로 로그인하고 초기 비밀번호를 바꾼 세션. */
+  private Cookie readyStaff(Cookie admin, String email, String name) throws Exception {
+    String initial = issue(admin, email, name);
+    Cookie staff =
+        mockMvc
+            .perform(login("/api/v1/admin/auth/login", email, initial))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getCookie("JOBIS_SESSION");
+    mockMvc.perform(changePassword(staff, initial, ADMIN_CHANGED)).andExpect(status().isNoContent());
+    return staff;
+  }
+
+  private MockHttpServletRequestBuilder changeLevel(Cookie admin, Long memberId, String level)
+      throws Exception {
+    return withCsrf(put("/api/v1/admin/accounts/" + memberId + "/level"))
+        .cookie(admin)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"level\": \"%s\"}".formatted(level));
+  }
+
+  private MockHttpServletRequestBuilder revoke(Cookie admin, Long memberId, String reason)
+      throws Exception {
+    return postWithCsrf("/api/v1/admin/accounts/" + memberId + "/revoke")
+        .cookie(admin)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"reason\": \"%s\"}".formatted(reason));
+  }
+
+  private MockHttpServletRequestBuilder unsuspend(Cookie admin, Long memberId) throws Exception {
+    return postWithCsrf("/api/v1/admin/accounts/" + memberId + "/unsuspend").cookie(admin);
   }
 
   private MockHttpServletRequestBuilder suspend(Cookie admin, Long memberId, String reason)
@@ -394,10 +607,15 @@ class AdminAccessIntegrationTest {
   }
 
   private MockHttpServletRequestBuilder postWithCsrf(String path) throws Exception {
+    return withCsrf(post(path));
+  }
+
+  private MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request)
+      throws Exception {
     MvcResult csrfResult =
         mockMvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
     String token = JsonPath.read(csrfResult.getResponse().getContentAsString(), "$.token");
     Cookie csrfCookie = csrfResult.getResponse().getCookie("XSRF-TOKEN");
-    return post(path).cookie(csrfCookie).header("X-XSRF-TOKEN", token);
+    return request.cookie(csrfCookie).header("X-XSRF-TOKEN", token);
   }
 }
