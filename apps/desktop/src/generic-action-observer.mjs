@@ -84,7 +84,7 @@ export async function captureGenericActionPage(page, context) {
             type:meta.type,required:meta.required,readonly:meta.readonly,expanded:meta.expanded,
             multiple:meta.multiple,disabled:meta.disabled,min:meta.min,max:meta.max,step:meta.step,
             pattern:meta.pattern,minLength:meta.minLength,
-            valuePresent:Array.isArray(meta.state)?meta.state.length>0:typeof meta.state==='object'?meta.state.value!=='':meta.state!=='' && meta.state!==false,
+            valuePresent:meta.state===null?null:Array.isArray(meta.state)?meta.state.length>0:typeof meta.state==='object'?meta.state.value!=='':meta.state!=='' && meta.state!==false,
             stateSha256,accept:meta.accept,limits:meta.limits,
             options:meta.options.map(option=>({label:option.label,disabled:option.disabled})),
             selected:meta.tag==='select'?meta.state.labels:[],
