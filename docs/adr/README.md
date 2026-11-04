@@ -136,3 +136,4 @@
 | [0119](0119-generic-input-program-scope.md) | 범용 입력 프로그램의 자료 범위 승인 | 제안 |
 | [0120](0120-shared-action-observation-and-replay.md) | 제품 관찰 공통화와 복합 행동 혼합 학습 | 제안 |
 | [0121](0121-generic-search-and-file-set.md) | 범용 검색 선택과 승인 파일 집합의 실행 경계 | 제안 |
+| [0122](0122-generic-action-readonly-recovery.md) | 범용 입력 중단 작업의 읽기 재조회 분리 | 제안 |
