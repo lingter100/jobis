@@ -12,7 +12,10 @@ public class InputJobAgentController {
   public InputJobAgentController(InputJobService service) { this.service=service; }
   private String token(String value) { if(value==null||!value.startsWith("Bearer "))throw new FormWorkspaceService.Failure(401,"PC_DEVICE_AUTH_REQUIRED");return value.substring(7); }
   private ResponseEntity<?> ok(Object body) { return ResponseEntity.ok().header("Cache-Control","no-store").body(body); }
-  @PostMapping("/claim") ResponseEntity<?> claim(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth) { return ok(service.claim(device.toString(),token(auth))); }
+  @PostMapping("/claim") ResponseEntity<?> claim(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth,
+      @RequestHeader(value="X-Jobis-Capabilities",required=false) String capabilities) {
+    return ok(service.claim(device.toString(),token(auth),WebActionProgramInput.supportsGeneric(capabilities)));
+  }
   @PostMapping("/{id}/heartbeat") ResponseEntity<?> heartbeat(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody InputJobInput.Lease input) { return ok(service.heartbeat(device.toString(),token(auth),id.toString(),input)); }
   @PostMapping("/{id}/auth-required") ResponseEntity<?> authRequired(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody InputJobInput.Lease input) { return ok(service.authentication(device.toString(),token(auth),id.toString(),input,true)); }
   @PostMapping("/{id}/auth-resumed") ResponseEntity<?> authResumed(@PathVariable UUID device,@PathVariable UUID id,@RequestHeader(value="Authorization",required=false) String auth,@Valid @RequestBody InputJobInput.Lease input) { return ok(service.authentication(device.toString(),token(auth),id.toString(),input,false)); }

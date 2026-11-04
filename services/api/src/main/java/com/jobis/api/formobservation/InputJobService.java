@@ -16,6 +16,8 @@ public class InputJobService {
   private final InputApprovalService approvals;
   private final ObjectMapper json;
   private final InputStepLinks steps;
+  @org.springframework.beans.factory.annotation.Value("${WEB_ACTION_PROGRAM_ENABLED:false}")
+  private boolean webActionProgramEnabled;
   private static final Set<String> ACTIVE=Set.of("queued","observing","waiting_auth","awaiting_approval","input_queued","applying");
   private static final Set<String> WRITING=Set.of("input_queued","applying");
   public InputJobService(FormWorkspaceService work,PcQuestionService devices,InputApprovalService approvals,ObjectMapper json,InputStepLinks steps) {
@@ -65,7 +67,12 @@ public class InputJobService {
     value.put("expiresAt",row.expires.toString());value.put("errorCode",row.error);
     value.put("result",row.result==null?null:FormObservationValidator.read(row.result));
     value.put("rounds",rounds(row.id));
-    value.put("persisted",false);value.put("submissionAuthorized",false);return value;
+    value.put("persisted",false);value.put("submissionAuthorized",false);
+    if(webActionProgramEnabled) {
+      var programs=work.jdbc.queryForList("SELECT id FROM automation_action_program WHERE job_id=? AND member_id=?",String.class,row.id,row.owner);
+      if(!programs.isEmpty()) {value.put("executionMode","generic-action.v1");value.put("actionProgram",Map.of("id",programs.getFirst()));}
+    }
+    return value;
   }
   private List<Map<String,Object>> rounds(String job) {
     return work.jdbc.query("SELECT * FROM automation_input_round WHERE job_id=? ORDER BY sequence_no",(r,n)->{
@@ -106,11 +113,16 @@ public class InputJobService {
       return view(row(owner,id));});
   }
   public Map<String,Object> claim(String device,String credential) {
+    return claim(device,credential,false);
+  }
+  public Map<String,Object> claim(String device,String credential,boolean supportsGeneric) {
     long owner=deviceOwner(device,credential);
     return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
+        devices.advertiseGeneric(device,supportsGeneric);
       var result=new LinkedHashMap<String,Object>();result.put("job",null);
       for(String id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE device_id=? AND member_id=? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying') ORDER BY created_at",String.class,device,owner)) {
         var row=expire(row(owner,id));if(!ACTIVE.contains(row.state))continue;
+          if(webActionProgramEnabled&&!supportsGeneric&&work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_program WHERE job_id=?",Integer.class,id)>0)return result;
         if(!row.state.equals("queued"))return result;
         byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);String token=HexFormat.of().formatHex(bytes);
         work.jdbc.update("UPDATE automation_input_job SET state='observing',lease_hash=?,lease_until=?,updated_at=? WHERE id=?",hash(token),Timestamp.from(now().plusSeconds(60)),Timestamp.from(now()),id);
@@ -153,6 +165,53 @@ public class InputJobService {
             &&now().isBefore(Instant.parse((String)view.get("expiresAt"))),409,"WEB_ACTION_OBSERVATION_CHANGED");
       }
       return new WebActionContext(owner,row.state,row.targetHash,origin,row.observation,row.approval,anchorHash,anchorRevision);
+    });
+  }
+  record ActionProgramContext(String id,long owner,String device,String posting,String position,
+      Map<String,Object> target,String targetHash,String origin,String state,Instant expires) {}
+  /** 단발 실행권 발급부터 부분 입력 가능성을 기록해 취소·만료를 단순 취소로 오인하지 않는다. */
+  void actionProgramStarted(long owner,String id) {
+    var row=row(owner,id);require(ACTIVE.contains(row.state),409,"INPUT_JOB_STATE_CHANGED");
+    state(row,"applying",null);
+  }
+  boolean actionProgramSupported(long owner,String device) {return devices.supportsGeneric(owner,device);}
+  void actionProgramStopped(long owner,String id,Map<String,Object> result) {
+    var row=row(owner,id);if(ACTIVE.contains(row.state)) {
+      state(row,"needs_review","WEB_ACTION_READBACK_REQUIRED");
+      work.jdbc.update("UPDATE automation_input_job SET result_json=? WHERE id=?",FormObservationValidator.canonical(result),id);
+    }
+  }
+  ActionProgramContext actionProgramContext(long owner,String id) {
+    work.enabled();require(webActionProgramEnabled,503,"WEB_ACTION_PROGRAM_NOT_CONFIGURED");
+    var pending=row(owner,id);var target=work.gateway.materialTarget(pending.posting,pending.position);
+    return actionProgramContext(owner,id,target);
+  }
+  ActionProgramContext actionProgramContext(long owner,String id,Map<String,Object> target) {
+    work.enabled();require(webActionProgramEnabled,503,"WEB_ACTION_PROGRAM_NOT_CONFIGURED");
+    return work.tx.execute(tx->{lock(owner);var row=row(owner,id);device(owner,row.device);
+      require(now().isBefore(row.expires)&&Set.of("queued","observing","awaiting_approval","input_queued","applying").contains(row.state),409,"INPUT_JOB_STATE_CHANGED");
+      require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
+      return new ActionProgramContext(row.id,owner,row.device,row.posting,row.position,target,row.targetHash,
+          WebActionInput.origin((String)target.get("applicationUrl"),false),row.state,row.expires);
+    });
+  }
+  Map<String,Object> actionProgramAnchor(long owner,String id) {
+    var row=row(owner,id);var result=new LinkedHashMap<String,Object>();
+    result.put("siteSessionId",null);result.put("anchorObservationId",null);result.put("anchorObservationHash",null);result.put("anchorPageRevision",null);
+    if(row.observation!=null) {
+      var view=approvals.getObservation(owner,row.observation);var observation=(InputApprovalInput.Observation)view.get("observation");
+      result.put("siteSessionId",observation.siteSessionId().toString());result.put("anchorObservationId",row.observation);
+      result.put("anchorObservationHash",view.get("observationHash"));result.put("anchorPageRevision",observation.pageRevision());
+    }
+    return result;
+  }
+  ActionProgramContext actionProgramContext(String device,String credential,String id,String leaseToken,String expectedOwner) {
+    long owner=deviceOwner(device,credential);owner(owner,expectedOwner);var context=actionProgramContext(owner,id);
+    return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
+      var row=row(owner,id);require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+      require(row.leaseHash!=null&&row.leaseHash.equals(hash(leaseToken)),409,"INPUT_JOB_LEASE_INVALID");
+      require(row.leaseUntil!=null&&now().isBefore(row.leaseUntil)&&now().isBefore(row.expires),409,"INPUT_JOB_LEASE_EXPIRED");
+      require(row.state.equals(context.state)&&row.targetHash.equals(context.targetHash),409,"INPUT_JOB_STATE_CHANGED");return context;
     });
   }
   public Map<String,Object> heartbeat(String device,String credential,String id,Lease input) {

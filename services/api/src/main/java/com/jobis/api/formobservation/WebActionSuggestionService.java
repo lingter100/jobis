@@ -16,7 +16,17 @@ public class WebActionSuggestionService {
   private final ObjectMapper json;
   private final Clock clock;
   private final Map<String,Pending> latest=new ConcurrentHashMap<>();
-  private record Pending(long sequence,UUID session,String hash,Instant expires) {}
+  private record Pending(long sequence,UUID session,String hash,String revision,List<WebActionInput.Element> elements,
+      WebActionInput.Proposal suggestion,Instant expires) {}
+  record BoundObservation(String revision,List<WebActionInput.Element> elements,WebActionInput.Proposal suggestion) {}
+  BoundObservation bound(String device,String job,long sequence,UUID session,String hash) {
+    synchronized(latest) {
+      var value=latest.get(device+":"+job);
+      require(value!=null&&value.sequence==sequence&&value.session.equals(session)&&value.hash.equals(hash)
+          &&value.suggestion!=null&&clock.instant().isBefore(value.expires),409,"WEB_ACTION_OBSERVATION_STALE");
+      return new BoundObservation(value.revision,value.elements,value.suggestion);
+    }
+  }
   private static final Set<String> ACTIONS=Set.of("click","fill","select","check","upload","done","needs_user_input");
   public WebActionSuggestionService(InputJobService jobs,FormWorkspaceGateway gateway,ObjectMapper json,Clock clock) {
     this.jobs=jobs;this.gateway=gateway;this.json=json;this.clock=clock;
@@ -32,7 +42,7 @@ public class WebActionSuggestionService {
     String observationHash=FormObservationValidator.hash(canonical);
     var before=jobs.webActionContext(device,credential,id,input);
     String key=device+":"+id;
-    var pending=new Pending(input.sequence(),input.siteSessionId(),observationHash,clock.instant().plusSeconds(300));
+    var pending=new Pending(input.sequence(),input.siteSessionId(),observationHash,input.pageRevision(),input.elements(),null,clock.instant().plusSeconds(300));
     synchronized(latest) {
       latest.entrySet().removeIf(e->!clock.instant().isBefore(e.getValue().expires));
       require(latest.size()<1000 || latest.containsKey(key),429,"WEB_ACTION_CAPACITY");
@@ -52,7 +62,12 @@ public class WebActionSuggestionService {
     boolean terminal=Set.of("done","needs_user_input").contains(action);
     require(terminal?ref==null:ref instanceof String s&&input.elements().stream().anyMatch(e->e.ref().equals(s)),502,"WEB_ACTION_RESPONSE_INVALID");
     require(response.modelRef()!=null&&response.modelRef().matches("[A-Za-z0-9_.:/-]{1,200}"),502,"WEB_ACTION_RESPONSE_INVALID");
+    var suggestion=new WebActionInput.Proposal(action,(String)ref);
+    synchronized(latest) {
+      require(latest.get(key)==pending,409,"WEB_ACTION_OBSERVATION_SUPERSEDED");
+      latest.put(key,new Pending(pending.sequence,pending.session,pending.hash,pending.revision,pending.elements,suggestion,pending.expires));
+    }
     return new WebActionInput.Response("web-action-suggestion.v1",id,input.sequence(),input.siteSessionId(),
-        input.pageRevision(),observationHash,response.modelRef(),new WebActionInput.Proposal(action,(String)ref),false,false);
+        input.pageRevision(),observationHash,response.modelRef(),suggestion,false,false);
   }
 }

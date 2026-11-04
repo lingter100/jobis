@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 public class PcQuestionService {
   private final FormWorkspaceService work;
   private final LocalQuestionService questions;
+  @org.springframework.beans.factory.annotation.Value("${WEB_ACTION_PROGRAM_ENABLED:false}")
+  private boolean webActionProgramEnabled;
   private static final SecureRandom RANDOM=new SecureRandom();
   private static final Set<String> TERMINAL=Set.of("succeeded","failed","cancelled","expired");
   public PcQuestionService(FormWorkspaceService work,LocalQuestionService questions){this.work=work;this.questions=questions;}
@@ -59,12 +61,23 @@ public class PcQuestionService {
     });
   }
   public Map<String,Object> status(String id,String token){
+    return status(id,token,false);
+  }
+  void advertiseGeneric(String id,boolean supported) {
+    if(webActionProgramEnabled)work.jdbc.update("UPDATE pc_question_device SET generic_action_seen_at=? WHERE device_id=? AND state='active'",supported?stamp(now()):null,id);
+  }
+  boolean supportsGeneric(long owner,String id) {
+    return webActionProgramEnabled&&work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_device WHERE device_id=? AND member_id=? AND state='active' AND expires_at>? AND generic_action_seen_at>?",Integer.class,id,owner,stamp(now()),stamp(now().minusSeconds(120)))==1;
+  }
+  public Map<String,Object> status(String id,String token,boolean supportsGeneric){
     var d=device(id,token,true,false);if(d.state.equals("active"))work.jdbc.update("UPDATE pc_question_device SET last_seen_at=? WHERE device_id=?",stamp(now()),id);
+    if(d.state.equals("active"))advertiseGeneric(id,supportsGeneric);
     var out=new LinkedHashMap<String,Object>();out.put("deviceId",id);out.put("state",d.state);out.put("ownerId",d.owner==null?null:String.valueOf(d.owner));out.put("expiresAt",d.expires.toString());return out;
   }
   public List<Map<String,Object>> list(long owner){
     return work.jdbc.query("SELECT device_id,label,last_seen_at,expires_at FROM pc_question_device WHERE member_id=? AND state='active' AND expires_at>? ORDER BY created_at",(r,n)->{
       var out=new LinkedHashMap<String,Object>();out.put("deviceId",r.getString("device_id"));out.put("label",r.getString("label"));
+      out.put("capabilities",supportsGeneric(owner,r.getString("device_id"))?List.of("generic-action.v1"):List.of());
       var seen=r.getTimestamp("last_seen_at");out.put("online",seen!=null&&seen.toInstant().isAfter(now().minusSeconds(45)));out.put("lastSeenAt",seen==null?null:seen.toInstant().toString());out.put("expiresAt",r.getTimestamp("expires_at").toInstant().toString());return out;
     },owner,stamp(now()));
   }

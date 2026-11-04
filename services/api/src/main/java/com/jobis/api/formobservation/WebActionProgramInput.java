@@ -1,0 +1,68 @@
+package com.jobis.api.formobservation;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class WebActionProgramInput {
+  private WebActionProgramInput() {}
+  static boolean supportsGeneric(String header) {
+    return header!=null&&header.length()<=200&&java.util.Arrays.stream(header.split(",")).anyMatch(value->value.strip().equals("generic-action.v1"));
+  }
+  public record Create(@NotNull UUID id,@NotNull UUID deviceId,@NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,
+      @NotNull @Valid MaterialPreviewService.Input selection,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,@Min(1) @Max(200) int maxSteps) {}
+  public record Device(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,UUID programId) {}
+  public record Bound(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
+      @Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,@NotNull WebActionInput.Proposal action,
+      @Size(max=160) String materialRef) {}
+  public record Authorize(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
+      @Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String requestSha256,@NotNull Map<String,Object> plan) {}
+  public record Result(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
+      @NotBlank @Pattern(regexp="save_requested_unverified|model_stopped_unverified|needs_user_input|needs_review") String status,
+      @NotNull @Size(max=200) List<@NotNull Map<String,Object>> receipts,
+      @NotNull @AssertFalse Boolean submissionAuthorized,@Valid Readback readback) {}
+  public record Readback(@NotBlank @Pattern(regexp="generic-readback\\.v1") String schemaVersion,
+      @NotBlank @Pattern(regexp="verified|partial|needs_review") String status,
+      @NotNull @AssertTrue Boolean freshContext,@Min(0) @Max(0) int writeRequests,
+      @NotNull @Size(max=200) List<@Valid ReadbackField> fields,
+      @NotNull @Size(max=200) List<@Valid ReadbackFile> files) {}
+  public record ReadbackField(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
+      @NotBlank @Size(max=160) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
+      @NotBlank @Pattern(regexp="exact_match|missing|ambiguous|mismatch") String status,
+      @Pattern(regexp="[a-f0-9]{64}") String stateSha256) {}
+  public record ReadbackFile(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
+      @NotBlank @Size(max=160) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
+      @NotBlank @Pattern(regexp="bytes_match|display_match|missing|ambiguous|mismatch") String status,
+      @NotBlank @Pattern(regexp="bytes|display|none") String verificationLevel) {}
+  public record Receipt(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
+      @NotNull Map<String,Object> receipt) {}
+  public record NetworkRequest(@NotBlank @Pattern(regexp="POST|PUT|PATCH") String method,
+      @NotBlank @Size(max=2048) String url,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String bodySha256,
+      @Min(1) @Max(12582912) long sizeBytes,@NotBlank @Size(max=100) String contentType) {}
+  public record RequestProof(@NotBlank @Pattern(regexp="generic-request\\.v1") String verifier,
+      @NotBlank @Pattern(regexp="field_update|file_upload|navigation|draft_save") String effect,
+      @NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,
+      @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
+      @NotNull @Size(max=180) List<@NotBlank @Pattern(regexp="[a-f0-9]{64}") String> materialHashes,
+      @NotNull @AssertTrue Boolean originalPreserved,@NotNull @AssertFalse Boolean finalSubmission,
+      @NotNull Boolean draftIntentVerified,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String proofSha256) {}
+  public record RequestAuthorize(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,@NotNull UUID leaseId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
+      @Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
+      @NotNull @Valid NetworkRequest request,@NotNull @Valid RequestProof proof) {}
+}
