@@ -112,8 +112,13 @@ public class FormWorkspaceGateway {
       try(var in=response.body()) {
         byte[] bytes=in.readNBytes(32769);
         if(bytes.length>32768)throw new FormWorkspaceService.Failure(502,"WEB_ACTION_RESPONSE_TOO_LARGE");
-        if(response.statusCode()!=200)throw new FormWorkspaceService.Failure(
-            Set.of(422,429,503).contains(response.statusCode())?response.statusCode():502,"WEB_ACTION_PROVIDER_UNAVAILABLE");
+        if(response.statusCode()!=200){
+          String code="WEB_ACTION_PROVIDER_UNAVAILABLE";
+          try {Object detail=FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)).get("detail");
+            if(response.statusCode()==422&&"WEB_ACTION_MODEL_CONTEXT_EXCEEDED".equals(detail)||response.statusCode()==503&&"WEB_ACTION_TOKENIZER_UNAVAILABLE".equals(detail))code=(String)detail;
+          }catch(RuntimeException ignored){/* 제공자 원문 오류를 사용자나 로그로 전달하지 않는다. */}
+          throw new FormWorkspaceService.Failure(Set.of(422,429,503).contains(response.statusCode())?response.statusCode():502,code);
+        }
         return new ActionSuggestion(FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)),
             response.headers().firstValue("X-Web-Action-Model-Ref").orElse(null));
       }

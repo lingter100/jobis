@@ -10,6 +10,16 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class WebActionGatewayTest {
+  @Test void knownContextFailuresAreDistinctWhileProviderBodyNeverLeaks() throws Exception {
+    var status=new java.util.concurrent.atomic.AtomicInteger(422);var detail=new AtomicReference<>("WEB_ACTION_MODEL_CONTEXT_EXCEEDED");
+    var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/internal/web-action/suggest",exchange->{exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
+    try {
+      var gateway=new FormWorkspaceGateway("http://127.0.0.1:"+server.getAddress().getPort(),"unused","unused","synthetic-token-123456789012345678901234567890");
+      assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_MODEL_CONTEXT_EXCEEDED");
+      status.set(503);detail.set("WEB_ACTION_TOKENIZER_UNAVAILABLE");assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_TOKENIZER_UNAVAILABLE");
+      detail.set("private-provider-body");assertThatThrownBy(()->gateway.suggestAction(Map.of(),"https://careers.example.test")).hasMessage("WEB_ACTION_PROVIDER_UNAVAILABLE");
+    }finally{server.stop(0);}
+  }
   @Test void publicCompanyMetadataDoesNotChangeExistingTargetHashShape() throws Exception {
     var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
     server.createContext("/api/v1/job-postings/p",exchange->{
