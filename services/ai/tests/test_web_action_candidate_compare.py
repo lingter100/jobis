@@ -66,6 +66,7 @@ class CandidateCompareTests(unittest.TestCase):
     def test_product_80_and_live_completion_denominators_are_distinct(self):
         ref = self.proof['identity']['model_ref']
         self.assertTrue(compare.complete_report({'model_ref': ref, 'cases': 80, 'model_calls': 72,
+                                                 'inference_requests': 72,
                                                  'no_candidate_cases': 8}, 'material80', ref))
         self.assertFalse(compare.complete_report({'model_ref': ref, 'cases': 80, 'model_calls': 80,
                                                   'no_candidate_cases': 0}, 'material80', ref))
@@ -74,6 +75,16 @@ class CandidateCompareTests(unittest.TestCase):
         self.assertFalse(compare.complete_report(report, 'live16', ref))
         report['transport_incomplete'] = 0
         self.assertTrue(compare.complete_report(report, 'live16', ref))
+
+    def test_configuration_rejection_is_not_completed_model_evaluation(self):
+        ref = self.proof['identity']['model_ref']
+        # 실제 8B 시도: model_ref의 @가 기존 API 문법에 거절되어 72문항의
+        # ASGI 응답만 생겼고, 모델로 전달된 요청은 0이었다.
+        report = {'model_ref': ref, 'cases': 80, 'model_calls': 72,
+                  'no_candidate_cases': 8, 'inference_requests': 0, 'errors': 72}
+        self.assertFalse(compare.complete_report(report, 'material80', ref))
+        report.pop('inference_requests')
+        self.assertFalse(compare.complete_report(report, 'material80', ref))
 
     def test_baseline_must_share_input_and_material_policy(self):
         report = self.root/'report.json'

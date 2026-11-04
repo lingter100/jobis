@@ -111,7 +111,12 @@ def complete_report(report, suite, model_ref):
     if suite == 'action141':
         return report.get('rows') == 141 and type(report.get('exact')) is int and type(report.get('errors')) is int
     if suite == 'material80':
-        return report.get('cases') == 80 and report.get('model_calls') == 72 and report.get('no_candidate_cases') == 8
+        # model_calls는 ASGI 요청을 시도한 문항 수다. 설정 오류로 실제 추론이
+        # 전혀 없었어도 72가 되므로 모델에 전달된 요청 수를 별도로 확인한다.
+        actual_requests = report.get('inference_requests')
+        return (report.get('cases') == 80 and report.get('model_calls') == 72
+                and report.get('no_candidate_cases') == 8
+                and type(actual_requests) is int and actual_requests >= 72)
     count = COUNTS[suite]
     return (report.get('complete') is True and report.get('planned_cases') == count
             and report.get('completed_cases') == count and not report.get('remaining_case_ids')
