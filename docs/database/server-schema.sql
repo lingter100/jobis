@@ -515,9 +515,23 @@ CREATE TABLE ai_usage (
 -- 명세서 범위: 후속 (WF-CMT). 첫 출시 완료 조건에는 포함되지 않는다
 -- =====================================================================
 
+CREATE TABLE community_topic (
+  id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '주제 ID',
+  name             VARCHAR(30)  NOT NULL COMMENT '표시 이름. 처음 만든 회원이 입력한 이름(공백 정리 후)',
+  normalized_name  VARCHAR(30)  NOT NULL COMMENT '같은 주제 판단용 이름. 공백을 빼고 소문자로 바꾼 값',
+  created_by       BIGINT       NOT NULL COMMENT '처음 만든 회원 ID. 도배 대응용',
+  created_at       DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_topic_normalized (normalized_name),
+  CONSTRAINT fk_topic_creator FOREIGN KEY (created_by) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='커뮤니티 주제 (WF-CMT-07). 기업·직무·면접 등 자유 주제. 이름은 공백 정리 후 1~30자, 글자·숫자·공백과 · & - + . 만 허용한다.
+공백을 뺀 소문자 이름이 같으면 같은 주제로 보고 처음 만든 이름을 표시한다. 글 수는 저장하지 않고 조회할 때 보이는 글만 센다.';
+
 CREATE TABLE community_post (
   id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '게시글 ID',
   member_id      BIGINT       NOT NULL COMMENT '작성 회원 ID',
+  topic_id       BIGINT       NULL     COMMENT '주제 ID (WF-CMT-07). 글당 0~1개이며 없으면 NULL',
   post_type      VARCHAR(20)  NOT NULL COMMENT '글 종류. NORMAL(일반) | POLL(투표)',
   title          VARCHAR(100) NOT NULL COMMENT '제목',
   body           TEXT         NOT NULL COMMENT '본문',
@@ -534,7 +548,9 @@ CREATE TABLE community_post (
   KEY idx_post_view (deleted_at, view_count),
   KEY idx_post_comment (deleted_at, comment_count),
   KEY idx_post_member (member_id, created_at),
-  CONSTRAINT fk_post_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+  KEY idx_post_topic (topic_id, created_at),
+  CONSTRAINT fk_post_member FOREIGN KEY (member_id) REFERENCES app_member (id),
+  CONSTRAINT fk_post_topic FOREIGN KEY (topic_id) REFERENCES community_topic (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='커뮤니티 게시글 (WF-CMT-01·02). 작성자는 회원이다.
 수 컬럼은 목록 정렬용 집계값이다. 정렬은 인기순(like_count)·조회순·댓글순·최신순이며, 같은 값이면 최신 글이 앞선다.

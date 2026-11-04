@@ -651,7 +651,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ## 커뮤니티 API
 
-정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명), `author.withdrawn`만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 탈퇴한 회원의 글·댓글은 남고 작성자는 `{ "memberId": null, "nickname": "탈퇴한 사용자", "withdrawn": true }`로 내려준다. 숨긴 글·작성자가 삭제한 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명), `author.withdrawn`만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 탈퇴한 회원의 글·댓글은 남고 작성자는 `{ "memberId": null, "nickname": "탈퇴한 사용자", "withdrawn": true }`로 내려준다. 피드·인기글·상세·사용자별·주제별 목록의 글 항목에는 주제 `topic: { id, name }`이 있고 주제가 없으면 `null`이다(WF-CMT-07). 숨긴 글·작성자가 삭제한 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
 
 ### `GET /community/posts`
 
@@ -672,6 +672,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
       "title": "면접 꼬리질문 폭격 vs 아무 질문도 안 함",
       "bodyPreview": "둘 중 하나라면 어느 쪽이 더 나을까요?",
       "author": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
+      "topic": { "id": 4, "name": "삼성전자" },
       "likeCount": 1,
       "commentCount": 0,
       "viewCount": 77,
@@ -703,6 +704,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
       "type": "NORMAL",
       "title": "증권사 면접",
       "author": { "memberId": 3, "nickname": "선생님 딱새", "withdrawn": false },
+      "topic": null,
       "likeCount": 5,
       "commentCount": 2,
       "viewCount": 40
@@ -713,14 +715,15 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `POST /community/posts`
 
-로그인과 CSRF 헤더가 필요하다. 글 또는 투표를 작성한다. 작성자는 요청 본문이 아니라 세션의 회원으로 기록하며, 작성 후 수정·삭제는 제공하지 않는다.
+로그인과 CSRF 헤더가 필요하다. 글 또는 투표를 작성한다. 작성자는 요청 본문이 아니라 세션의 회원으로 기록한다. 글 수정은 없고 본인 글은 `DELETE`로 삭제(숨김)할 수 있다.
 
 ```json
 {
   "type": "POLL",
   "title": "서류 광탈 vs 최종 불합",
   "body": "",
-  "options": ["서류 광탈", "최종 불합"]
+  "options": ["서류 광탈", "최종 불합"],
+  "topicName": "삼성전자"
 }
 ```
 
@@ -730,9 +733,10 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 | `title` | 앞뒤 공백 제거 후 1~100자. 투표 글은 질문 |
 | `body` | 앞뒤 공백 제거. 일반 글 1~5,000자, 투표 글 0~5,000자(생략 가능) |
 | `options` | 투표 글만. 앞뒤 공백 제거 후 각 1~100자, 2~5개, 같은 문구 중복 불가. 일반 글에 넣으면 오류 |
+| `topicName` | 선택. 주제 이름(WF-CMT-07). 앞뒤 공백을 지우고 연속 공백을 1칸으로 정리한 뒤 1~30자, 글자·숫자·공백과 `· & - + .`만. 공백을 뺀 소문자가 같은 주제가 있으면 재사용하고 없으면 만든다. 생략·빈 값이면 주제 없음 |
 
 - 성공: `201 Created`, `{ "id": 13 }`.
-- 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
+- 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`, `topicName`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
 - 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
 
 ### `GET /community/posts/{postId}`
@@ -746,6 +750,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
   "title": "서류 광탈 vs 최종 불합",
   "body": "",
   "author": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
+  "topic": { "id": 4, "name": "삼성전자" },
   "likeCount": 4,
   "commentCount": 2,
   "viewCount": 78,
@@ -816,7 +821,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `GET /community/members/{memberId}/posts`
 
-로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
+로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글과 작성자가 삭제한 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
 
 ```json
 {
@@ -832,6 +837,28 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 - `member`는 ID와 가명(닉네임)만 담고 이메일 등 개인 정보는 넣지 않는다.
 - 조회자가 차단한 사용자면 `blocked: true`이고 `items`는 비어 있다.
 - 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `GET /community/topics`
+
+로그인 필요. 주제 자동완성이다. `q`를 정리(공백·소문자)한 값을 포함하는 주제를 보이는 글이 많은 순, 같으면 이름순으로 `limit`(기본 10, 1~10)개까지 응답한다.
+
+```json
+[
+  { "id": 4, "name": "삼성전자", "postCount": 12 },
+  { "id": 9, "name": "삼성전기", "postCount": 4 }
+]
+```
+
+- `postCount`는 관리자가 숨긴 글과 작성자가 삭제한 글을 뺀 수다. 글이 0개인 주제도 재사용 후보로 나온다.
+- `q`가 비었거나 주제에 쓸 수 없는 문자가 있으면 빈 배열이다.
+
+### `GET /community/topics/{topicId}`
+
+로그인 필요. 주제 정보 `{ "id": 4, "name": "삼성전자", "postCount": 12 }`. 없는 주제는 `404 TOPIC_NOT_FOUND`다.
+
+### `GET /community/topics/{topicId}/posts`
+
+로그인 필요. 주제별 글 목록이다. 파라미터(`sort` 기본 `POPULAR`, `page`, `size`)와 응답 형식은 [피드 목록](#get-communityposts)과 같고 `limited`는 항상 `false`다. 조회자가 차단한 회원의 글, 관리자가 숨긴 글, 작성자가 삭제한 글은 빠진다. 없는 주제는 `404 TOPIC_NOT_FOUND`다.
 
 ### `GET /community/blocks`
 

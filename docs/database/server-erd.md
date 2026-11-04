@@ -340,6 +340,8 @@ erDiagram
 ```mermaid
 erDiagram
     app_member ||--o{ community_post : "작성"
+    community_topic |o--o{ community_post : "주제"
+    app_member ||--o{ community_topic : "생성"
     community_post ||--o{ community_comment : "댓글"
     app_member ||--o{ community_comment : "작성"
     community_post ||--o{ community_post_like : "좋아요"
@@ -350,9 +352,16 @@ erDiagram
     app_member ||--o{ community_member_block : "차단됨"
     app_member ||--o{ content_report : "신고"
 
+    community_topic {
+        BIGINT id PK
+        VARCHAR name
+        VARCHAR normalized_name UK
+        BIGINT created_by FK
+    }
     community_post {
         BIGINT id PK
         BIGINT member_id FK
+        BIGINT topic_id FK "주제 0~1개"
         VARCHAR post_type "NORMAL | POLL"
         VARCHAR title
         INT view_count
@@ -407,6 +416,7 @@ erDiagram
 | 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
 | 수정·삭제 | 글 수정은 없고, 작성자는 본인 글을 삭제(숨김)할 수 있다. 행은 지우지 않고 `author_deleted_at`에 기록하며 되돌리지 않는다. 댓글은 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)·이용 정지로 숨길 때만 쓰고, 관리자가 복구해도 `author_deleted_at`은 그대로라 작성자가 삭제한 글은 다시 보이지 않는다. 보이는 글은 두 컬럼이 모두 NULL인 글이다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |
 | 차단 | 단방향. 차단한 회원에게만 상대의 글·댓글을 목록·상세·사용자별 목록에서 숨긴다. 자기 자신은 차단할 수 없다 (CHECK 제약) |
+| 주제 | 글당 0~1개(WF-CMT-07). 이름은 공백 정리 후 1~30자, 글자·숫자·공백과 `· & - + .`만 허용한다. 공백을 뺀 소문자 이름(`normalized_name`, UNIQUE)이 같으면 같은 주제로 보고 처음 만든 이름을 표시한다. 글 작성 때 같은 주제가 있으면 재사용하고 없으면 만든다. 글 수는 저장하지 않고 관리자 숨김·작성자 삭제를 뺀 글만 조회할 때 센다. 주제별 목록은 `(topic_id, created_at)` 인덱스를 쓴다 |
 | 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회하고, 같은 대상의 접수 신고를 묶어 한 번에 처리한다. 처리 사유는 감사 로그(`REPORT_HIDE`·`REPORT_RESTORE`·`REPORT_REJECT`)에 남긴다 |
 | 제외 | 대댓글·팔로우는 설계하지 않는다 |
 
