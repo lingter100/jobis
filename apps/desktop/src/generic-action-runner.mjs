@@ -5,6 +5,7 @@ import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { executeGenericAction } from './generic-action-executor.mjs';
 import { verifyGenericRequest } from './generic-request-validator.mjs';
+import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { createGenericActionPolicy,genericDigest,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
@@ -73,7 +74,7 @@ async function readySnapshot(page,context,signal) {
 }
 
 /** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
-export async function runGenericActionJob({job,device,jobs,transport,store,openPage,assertOwner,assertPublicUrl,signal,
+export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPublicUrl,signal,
   notify=(_state,_message)=>{},allowLoopbackForTest=false}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
     job.state==='observing','PC_INPUT_JOB_INVALID');
@@ -155,6 +156,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           if(material)knownMaterials.set(material.materialRef,material);return material;},
         resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
         journal:actionJournal,signal:localSignal});
+      if(receipt.materialRef){
+        try{const expected=await genericReadbackExpectation(snapshot,receipt,knownMaterials.get(receipt.materialRef));
+          if(expected){journal.readbackExpectations??=[];journal.readbackExpectations.push(expected);}}
+        catch{journal.readbackCaptureIncomplete=true;}
+      }
       if(!['done','needs_user_input'].includes(receipt.action)) {
         await persist('receipt_pending');
         const acknowledgement=await transport.receipt(device,job,{programId:program.id,receipt},localSignal);
@@ -170,9 +176,21 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(receipt.saveRequested||['done','needs_user_input'].includes(receipt.action)) {
         const status=receipt.saveRequested?'save_requested_unverified':receipt.action==='done'?'model_stopped_unverified':'needs_user_input';
         await persist(status);
-        await transport.result(device,job,{programId:program.id,status,receipts,submissionAuthorized:false},localSignal);
-        notify('needs_review',status==='save_requested_unverified'?'임시저장을 요청했어요. 새 연결에서 저장된 값과 첨부를 확인해야 합니다.':'자동 입력을 멈췄어요. 남은 항목과 결과를 확인해 주세요.');
-        return {status,receipts,submissionAuthorized:false};
+        let readback;
+        if(receipt.saveRequested&&openReadback&&journal.readbackExpectations?.length){
+          await policy.close();await persist('readback_pending');
+          try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:journal.readbackExpectations,
+            openReadback,context,signal:localSignal});
+            if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.filter(row=>row.materialRef).length)
+              readback.status='partial';
+          }catch(error){journal.readbackErrorCode=/^PC_[A-Z_]+$/.test(error.message)?error.message:'PC_GENERIC_READBACK_UNCONFIRMED';}
+          if(readback)journal.readback=readback;
+          await persist(status);
+        }
+        await transport.result(device,job,{programId:program.id,status,receipts,submissionAuthorized:false,...(readback?{readback}:{})},localSignal);
+        notify('needs_review',readback?.status==='verified'?'입력한 자료를 새 연결에서 다시 확인했어요. 지원서 전체의 누락 항목은 확인이 필요합니다.':
+          status==='save_requested_unverified'?'임시저장을 요청했어요. 저장된 값과 첨부 중 확인하지 못한 항목이 있어요.':'자동 입력을 멈췄어요. 남은 항목과 결과를 확인해 주세요.');
+        return {status,receipts,...(readback?{readback}:{}),submissionAuthorized:false};
       }
     }
     throw new AgentError('PC_INPUT_ACTION_LIMIT');

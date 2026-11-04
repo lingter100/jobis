@@ -8,10 +8,11 @@ import { genericActionTransport,runGenericActionJob } from '../src/generic-actio
 import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
-  let saved=0;
-  const html='<label>Name<input name="name"></label><button type="button" onclick="fetch(\'/draft\',{method:\'POST\',headers:{\'content-type\':\'application/json\'},body:JSON.stringify({name:document.querySelector(\'input\').value})})">Save draft</button>';
-  const server=createServer((request,response)=>{if(request.method==='POST'){request.resume();request.on('end',()=>{saved++;response.end('{}');});}
-    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(html);}});
+  let saved=0,storedName='';
+  const html=()=>`<label>Name<input name="name" value="${storedName}"></label><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
+  const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
+    request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
+    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(html());}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
   const device={deviceId:'11111111-1111-4111-8111-111111111111',ownerId:'7',credential:'mock-device-credential',expiresAt};
@@ -56,13 +57,17 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
   const entries=new Map(),store={async read(key){return structuredClone(entries.get(key)??null);},async write(key,value){entries.set(key,structuredClone(value));}};
   const jobs={async event(){return {id:job.id,ownerId:'7',deviceId:device.deviceId,state:'observing'};}};
   const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
-  let opens=0;
+  let opens=0,readbacks=0;
   const openPage=async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);return {page,close:()=>context.close()};};
-  const args={job,device,jobs,transport:genericActionTransport(client),store,openPage,assertOwner:async()=>{},allowLoopbackForTest:true};
+  const openReadback=async()=>{readbacks++;const context=await browser.newContext(),page=await context.newPage();
+    await context.route('**/*',route=>route.request().method()==='GET'?route.continue():route.abort());await page.goto(job.applicationUrl);
+    return {page,audit:()=>({readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0}),close:()=>context.close()};};
+  const args={job,device,jobs,transport:genericActionTransport(client),store,openPage,openReadback,assertOwner:async()=>{},allowLoopbackForTest:true};
   try{
     const result=await runGenericActionJob(args);
     assert.equal(result.status,'save_requested_unverified');assert.equal(saved,1);assert.equal(opens,1);
     assert.equal(results.length,1);assert.equal(results[0].submissionAuthorized,false);
+    assert.equal(result.readback.status,'verified');assert.equal(results[0].readback.fields[0].status,'exact_match');assert.equal(readbacks,1);
     const journal=entries.get('generic-job-'+job.id);assert.equal(journal.phase,'save_requested_unverified');
     assert.equal(journal.receipts.length,2);assert.equal(JSON.stringify(journal).includes(original),false);
     const before=structuredClone(journal),requestCount=requests.length;
