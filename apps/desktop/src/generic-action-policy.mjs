@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AgentError } from './agent-client.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
+import { genericNetworkProgress } from './generic-network-progress.mjs';
 
 export const genericHash = value => createHash('sha256').update(value).digest('hex');
 export const genericDigest = value => genericHash(JSON.stringify(value));
@@ -68,6 +69,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
   const readable = new Set([allowedOrigin, ...readOrigins.map(url => genericOrigin(url, allowLoopbackForTest))]);
+  const networkProgress=await genericNetworkProgress(context,page,allowedOrigin);
   let active = null, closed = false;
   const blocked = [];
   const owners = new WeakMap();
@@ -172,9 +174,14 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         },
         async verify() {
           const deadline=Math.min(expiry,Date.now()+45000);
-          while(Date.now()<deadline && (state.pending.size || Date.now()-state.lastActivity<120))await wait(30);
+          // 파일 bytes 대조가 오래 걸렸어도, 동작 직후 아직 도착하지 않은 요청을 기다린다.
+          state.lastActivity=Date.now();
+          let browserPending=await networkProgress.pending();
+          while(Date.now()<deadline && (browserPending||state.pending.size||Date.now()-state.lastActivity<120)){
+            await wait(30);browserPending=await networkProgress.pending();
+          }
           await assertCurrent();
-          genericRequire(!ended && Date.now() < expiry && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
+          genericRequire(!ended && Date.now() < expiry && !browserPending && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
           return {writeRequests: state.writes.length, requestHashes: state.writes};
         },
         async close() { ended = true; if (active === state) active = null;state.evidence=null; },
