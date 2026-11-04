@@ -130,3 +130,4 @@
 | [0113](0113-verified-step-continuation.md) | 검증된 단계 저장에서만 다음 입력 작업 연결 | 제안 |
 | [0114](0114-fairy-approved-draft.md) | Fairy 지원서의 단계별 승인 저장 연결 | 제안 |
 | [0115](0115-interrupted-input-draft-recovery.md) | 중단 입력 원본을 분리한 승인 저장 복구 | 제안 |
+| [0116](0116-search-selection-draft-proof.md) | 검색 선택 코드의 저장 승인과 재조회 검증 | 제안 |
