@@ -44,12 +44,17 @@ class WebActionSuggestionIntegrationTest extends InputApprovalIntegrationTest {
   }
   @Test void actionGenericButtonProposalRequiresNoLegacyControlAndGrantsNoWrites() throws Exception {
     var job=claimedJob();var input=actionInput(job);
+    var element=new HashMap<>(((List<Map<String,Object>>)input.get("elements")).getFirst());
+    element.put("accept",List.of(".pdf"));element.put("multiple",false);element.put("disabled",false);element.put("min","1");element.put("max","10");element.put("step","1");
+    element.put("pattern","[0-9]+");element.put("minLength",2);
+    element.put("limits",List.of(Map.of("unit","UTF16","max",500,"basis","native")));element.put("disabledOptions",List.of(0));input.put("elements",List.of(element));
     Timestamp lease=jdbc.queryForObject("SELECT lease_until FROM automation_input_job WHERE id=?",Timestamp.class,job.get("id"));
     when(gateway.suggestAction(any(),anyString())).thenAnswer(call->{
       Map<String,Object> request=call.getArgument(0);
       assertThat(request.keySet()).containsExactlyInAnyOrder("schema_version","goal","history","elements","target","materials","execution_state");
       assertThat(json.writeValueAsString(request)).contains("Continue to next section","valuePresent","stateSha256")
           .doesNotContain("leaseToken","credential","expectedOwnerId","storage_key",document,answer,material,file);
+      assertThat(json.writeValueAsString(request)).contains(".pdf","disabledOptions","UTF16","500","native","[0-9]+","minLength");
       assertThat((String)call.getArgument(1)).isEqualTo("https://careers.example.com");return model("click","e0");
     });
     action(device,job,input).andExpect(status().isOk()).andExpect(jsonPath("$.suggestion.action").value("click"))

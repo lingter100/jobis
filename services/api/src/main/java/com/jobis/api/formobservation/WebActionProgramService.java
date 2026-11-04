@@ -118,6 +118,7 @@ public class WebActionProgramService {
     String kind=Objects.toString(element.type(),"");String op="click".equals(action.action())&&Set.of("checkbox","radio").contains(kind)?"check":action.action();
     require(ACTIONS.contains(op)&&!Set.of("done","needs_user_input").contains(op),422,"WEB_ACTION_NOT_EXECUTABLE");
     require(!RISK.matcher(element.name()+" "+Objects.toString(element.context(),"")).find(),422,"WEB_ACTION_REQUIRES_USER");
+    require(!Boolean.TRUE.equals(element.disabled()),422,"WEB_ACTION_CONTROL_DISABLED");
     require(!Set.of("password","hidden","reset").contains(kind),422,"WEB_ACTION_CONTROL_INVALID");
     require(switch(op){case "fill" -> !Boolean.TRUE.equals(element.readonly())&&(Set.of("input","textarea").contains(element.tag())||"textbox".equals(element.role()))&&!Set.of("file","checkbox","radio").contains(kind);
       case "upload" -> kind.equals("file");case "select" -> element.tag().equals("select");case "check" -> Set.of("checkbox","radio").contains(kind);default -> true;},422,"WEB_ACTION_CONTROL_INVALID");return op;
