@@ -80,6 +80,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       return {...receipt,status:operation==='done'?'model_stopped':'needs_user_input',verified:false};
     }
     const meta=target.meta;
+    genericRequire(!meta.disabled,'PC_GENERIC_DISABLED_FIELD');
     genericRequire(!((operation==='click'||operation==='check') && GENERIC_RISK.test(meta.name+' '+meta.context)) &&
       !/비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|password|captcha|verification code/i.test(meta.name),'PC_GENERIC_COMMIT_OR_AUTH_BLOCKED');
     genericRequire(!(meta.type==='submit' && !GENERIC_DRAFT.test(meta.name)),'PC_GENERIC_FINAL_SUBMIT_BLOCKED');
@@ -137,6 +138,12 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       } else {
         already=meta.state===material.text;
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+        if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
+          (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
+        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,text)=>{
+          const probe=element.cloneNode(false);probe.removeAttribute('id');probe.removeAttribute('name');probe.value=text;
+          return probe.value===text&&probe.validity.valid;
+        },material.text),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
         if(['date','month'].includes(meta.type)) genericRequire((meta.type==='date'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/).test(material.text) &&
           !Number.isNaN(Date.parse(material.text)) && (!meta.min||material.text>=meta.min)&&(!meta.max||material.text<=meta.max),'PC_GENERIC_DATE_REQUIRES_REVIEW');
       }

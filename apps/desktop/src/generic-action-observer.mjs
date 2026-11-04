@@ -41,7 +41,8 @@ export function describeGenericElement(element) {
     required:!!element.required || element.getAttribute('aria-required') === 'true',
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
-    limits,min:element.getAttribute('min'),max:element.getAttribute('max'),
+    limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),
+    pattern:element.getAttribute('pattern'),minLength:element.hasAttribute('minlength')?Number(element.getAttribute('minlength')):null,
     visible:element.checkVisibility({visibilityProperty:true,opacityProperty:true}) ||
       type === 'file' && labels.some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true})),
     options:tag === 'select' ? [...element.options].map((option,index)=>({index,label:option.label,value:option.value,
@@ -75,11 +76,13 @@ export async function captureGenericActionPage(page, context) {
         let retained = false;
         try {
           const meta = await handle.evaluate(describeGenericElement);
-          if (!meta.visible || meta.disabled || ['hidden','password','reset'].includes(meta.type)) continue;
+          if (!meta.visible || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),
             type:meta.type,required:meta.required,readonly:meta.readonly,expanded:meta.expanded,
+            multiple:meta.multiple,disabled:meta.disabled,min:meta.min,max:meta.max,step:meta.step,
+            pattern:meta.pattern,minLength:meta.minLength,
             valuePresent:Array.isArray(meta.state)?meta.state.length>0:typeof meta.state==='object'?meta.state.value!=='':meta.state!=='' && meta.state!==false,
             stateSha256,accept:meta.accept,limits:meta.limits,
             options:meta.options.map(option=>({label:option.label,disabled:option.disabled})),

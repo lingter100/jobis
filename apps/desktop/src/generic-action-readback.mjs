@@ -87,7 +87,7 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       genericRequire(!await inputAuthenticationRequired(page,context.allowedOrigin),'PC_LOGIN_EXPIRED');
       let snapshot;
       try{
-        snapshot=await stable(page,context,signal);
+        snapshot=await stable(page,{...context,includeDisabled:true},signal);
         for(const expected of expectations.filter(item=>item.pageUrl===url)){
           const base={operationId:expected.operationId,materialRef:expected.materialRef,sourceSha256:expected.sourceSha256};
           const matches=[...snapshot.targets.values()].filter(item=>genericDigest(surface(item.meta))===genericDigest(expected.surface));

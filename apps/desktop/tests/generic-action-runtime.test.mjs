@@ -13,6 +13,8 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
   let saves=0,finals=0;
   const html=`<label>Name<input id="name" maxlength="20" required></label>
     <label>짧은 문항 (최대 4 bytes)<input id="limited"></label>
+    <label>Score<input type="number" min="0" max="4.5" step="0.1"></label>
+    <label>Digits<input pattern="[0-9]{3}" minlength="3"></label>
     <label>Employment<select><option value="">Choose</option><option>Full time</option></select></label>
     <label>Choice A<input type="radio" name="choice" checked></label><label>Choice B<input type="radio" name="choice"></label>
     <label>School<input role="combobox" aria-controls="options" readonly onclick="document.getElementById('options').hidden=false"></label>
@@ -69,6 +71,10 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     assert.equal((await act('Name','fill',profile('Exact 원문'))).alreadyMatched,true);
     await assert.rejects(act('Name','fill',profile('Other')),/EXISTING_VALUE/);
     await assert.rejects(act('짧은 문항 (최대 4 bytes)','fill',profile('가나')),/LENGTH_EXCEEDED/);
+    await assert.rejects(act('Score','fill',profile('5.1')),/NATIVE_CONSTRAINT/);
+    await assert.rejects(act('Digits','fill',profile('ab1')),/NATIVE_CONSTRAINT/);
+    assert.equal((await act('Score','fill',profile('4.5'))).verified,true);
+    assert.equal((await act('Digits','fill',profile('123'))).verified,true);
     await assert.rejects(act('Choice B','check',profile('Choice B')),/EXISTING_VALUE/);
     assert.equal((await act('Employment','select',profile('Full time'))).verified,true);
     assert.equal((await act('School','click')).status,'action_dispatched');

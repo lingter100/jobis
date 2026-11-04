@@ -11,7 +11,7 @@ test('새 연결 GET 재조회에서 원문·선택값과 파일 bytes를 확인
   const bytes=Buffer.from('%PDF-1.7\napproved mock document'),sha=genericHash(bytes);
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64');
   let name='',employment='',display=false,download=true,writes=0,reads=0;
-  const html=()=>`<label>Name<input value="${name}"></label><label>Employment<select><option value="">Choose</option><option ${employment?'selected':''}>Full time</option></select></label>
+  const html=()=>`<label>Name<input value="${name}" ${display?'disabled':''}></label><label>Employment<select><option value="">Choose</option><option ${employment?'selected':''}>Full time</option></select></label>
     <fieldset><legend>Documents</legend><label>Resume<input type="file" accept="application/pdf"></label>${display?(download?'<a href="/file">resume.pdf</a>':'<span>resume.pdf</span>'):''}</fieldset>
     <fieldset><legend>Photo</legend><label>Photo file<input type="file" accept="image/png"></label>${display?`<img width="80" height="100" src="data:image/png;base64,${png.toString('base64')}">`:''}</fieldset>`;
   const server=createServer((request,response)=>{if(request.method!=='GET'){writes++;response.statusCode=405;response.end();return;}if(['/form','/file'].includes(request.url))reads++;

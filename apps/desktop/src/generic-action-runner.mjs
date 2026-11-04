@@ -145,6 +145,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       genericRequire(program.allowedActions.includes(proposal.suggestion.action),'PC_INPUT_ACTION_OUT_OF_SCOPE');
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
+        journal.unreadReasons=observation.unreadReasons;
+        genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials:proposal.approvedMaterials??[]});
         await persist(journal.completion.blocked?'needs_review':'save_prepared');
         genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
@@ -204,7 +206,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         completion:journal.completion},localSignal);reported=true;}catch{}
     }
     if(!reported&&!localSignal.aborted)await jobs.event(device,job,'failed',{errorCode:reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason}).catch(()=>{});
-    notify('needs_review',reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
+    notify('needs_review',reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
+      reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
         ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
       '작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
