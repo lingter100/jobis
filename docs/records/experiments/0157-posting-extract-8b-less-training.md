@@ -83,6 +83,7 @@ cd ~/jobis-gpu && setsid nohup bash exp0157_8b_less_training.sh > logs/exp0157.l
 ### C) lr 2e-4
 
 - 2026-11-04 09:11 학습 시작(B 재학습과 나란히, 단계당 약 42~47초). `bash exp0157_8b_less_training.sh lr2e4-s20261023`
+- **중단:** 2026-11-04 09:36, 팀원이 Device0 메모리 약 30GB를 요청해 C 학습(약 30/458단계)을 멈췄다(프로세스 그룹 SIGTERM). 체크포인트 없음. Device0 사용량 130GB → 65GB(B만 남음). C는 GPU 여유가 생기면 처음부터 다시 돌리며, 다시 돌리지 않으면 결과 없이 계획 보강분으로만 남긴다.
 
 ## 7. 해석
 
