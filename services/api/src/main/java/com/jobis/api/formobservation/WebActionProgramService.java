@@ -18,11 +18,12 @@ public class WebActionProgramService {
   private final WebActionMaterialResolver resolver;
   private final MaterialService files;
   private final ObjectMapper json;
+  private final WebActionRecheckService rechecks;
   private static final List<String> ACTIONS=List.of("click","fill","select","check","upload","done","needs_user_input");
   private static final Pattern RISK=Pattern.compile("최종\\s*(?:제출|지원)|제출|지원\\s*완료|결제|삭제|동의|서약|비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:submit|purchase|checkout|delete|consent|password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   public WebActionProgramService(FormWorkspaceService work,InputJobService jobs,MaterialPreviewService previews,
-      WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json) {
-    this.work=work;this.jobs=jobs;this.previews=previews;this.suggestions=suggestions;this.resolver=resolver;this.files=files;this.json=json;
+      WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks) {
+    this.work=work;this.jobs=jobs;this.previews=previews;this.suggestions=suggestions;this.resolver=resolver;this.files=files;this.json=json;this.rechecks=rechecks;
   }
   private static void require(boolean ok,int status,String code){if(!ok)throw new FormWorkspaceService.Failure(status,code);}
   private Instant now(){return work.clock.instant();}
@@ -100,7 +101,7 @@ public class WebActionProgramService {
   public Map<String,Object> webState(long owner,String job) {
     return work.tx.execute(tx->{lock(owner);var row=readProgram(owner,job,null);var result=view(row);
       String state=row.state.equals("active")&&!now().isBefore(row.expires)?"expired":row.state;
-      result.put("state",state);result.put("inputAuthorized",state.equals("active"));result.put("persisted",false);return result;
+      result.put("state",state);result.put("inputAuthorized",state.equals("active"));result.put("persisted",false);rechecks.decorate(owner,job,result);return result;
     });
   }
   public Map<String,Object> get(String device,String credential,String job,WebActionProgramInput.Device input) {

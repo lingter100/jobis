@@ -15,9 +15,10 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:web-action-program;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true","WEB_ACTION_PROGRAM_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql,classpath:db/migration/V34__create_generic_action_recheck.sql"})
 class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
+  @Autowired WebActionRecheckService rechecks;
   record Prepared(Map<String,Object> job,Map<String,Object> program) {}
   Map<String,Object> programInput() throws Exception {
     pc.status((String)device.get("deviceId"),(String)device.get("credential"),true);
@@ -170,6 +171,50 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     proposal=controlProposal(prepared,3,"upload",Map.of("ref","e0","tag","input","role","","type","file","name","증명서","multiple",true,"accept",List.of(".pdf"),"valuePresent",false));
     var resolved=resolveFiles(prepared,proposal);jdbc.update("UPDATE career_material SET revision=revision+1 WHERE id=?",material);
     pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+  }
+  Map<String,Object> requestRecheck(Prepared prepared) throws Exception {
+    return body(mvc.perform(post("/api/v1/automation-input/jobs/"+prepared.job.get("id")+"/action-rechecks").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsBytes(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1")))).andExpect(status().isOk()));
+  }
+  Map<String,Object> claimRecheck() throws Exception {return (Map<String,Object>)body(agent(device,"action-rechecks/claim",Map.of()).andExpect(status().isOk())).get("recheck");}
+  Map<String,Object> recheckResult(Map<String,Object> claim,boolean file,Map<String,Object> material,String status) {
+    var entry=new HashMap<String,Object>(Map.of("operationId","f".repeat(64),"materialRef",material.get("materialRef"),"sourceSha256",material.get("sha256"),"status",status));if(file)entry.put("verificationLevel","display_match".equals(status)?"display":"bytes");
+    var readback=Map.of("schemaVersion","generic-readback.v1","status","display_match".equals(status)?"partial":"verified","freshContext",true,"writeRequests",0,"fields",file?List.of():List.of(entry),"files",file?List.of(entry):List.of());
+    return new HashMap<>(Map.of("leaseToken",claim.get("leaseToken"),"snapshotHash",claim.get("snapshotHash"),"readback",readback,"writeAttempted",false,"submissionAuthorized",false));
+  }
+  @Test void recheckAfterExpiredWritePermissionCorrectsDisplayAndPreservesOriginalLease() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk());
+    jobs.cancel(1,(String)prepared.job.get("id"),"1");jdbc.update("UPDATE automation_action_program SET expires_at=? WHERE id=?",java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(5)),prepared.program.get("id"));
+    var before=jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"));
+    var requested=requestRecheck(prepared);var claimed=claimRecheck();assertThat(claimed.get("id")).isEqualTo(requested.get("id"));assertThat(claimed.get("readOnly")).isEqualTo(true);assertThat(claimed).doesNotContainKeys("inputAuthorized","approval","materials");
+    var result=recheckResult(claimed,false,material,"exact_match");var path="action-rechecks/"+claimed.get("id")+"/result";
+    var first=body(agent(device,path,result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("readback_verified")));
+    jdbc.update("UPDATE automation_action_recheck SET expires_at=? WHERE id=?",java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)),claimed.get("id"));
+    assertThat(body(agent(device,path,result).andExpect(status().isOk())).get("result")).isEqualTo(first.get("result"));
+    mvc.perform(get("/api/v1/automation-input/jobs/"+prepared.job.get("id")+"/action-program").with(owner(1))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("expired")).andExpect(jsonPath("$.recheck.state").value("readback_verified")).andExpect(jsonPath("$.recheck.result.wholeFormComplete").value(false));
+    assertThat(jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"))).isEqualTo(before);
+    assertThat(jobs.get(1,(String)prepared.job.get("id")).get("state")).isEqualTo("needs_review");
+    pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isConflict());
+  }
+  @Test void recheckDisplayOnlyFilesRemainUnconfirmedAndForeignDeviceCannotRecord() throws Exception {
+    var prepared=readyProgram();var proposal=controlProposal(prepared,1,"upload",Map.of("ref","e0","tag","input","role","","type","file","name","성적증명서","valuePresent",false));
+    var material=resolve(prepared,proposal);var auth=authorization(prepared,proposal,material);var plan=(Map<String,Object>)auth.get("plan");plan.put("operation","upload");auth.put("requestSha256",FormWorkspaceService.hash(plan));pcAction(prepared,"authorize",auth).andExpect(status().isOk());jobs.cancel(1,(String)prepared.job.get("id"),"1");
+    requestRecheck(prepared);var claimed=claimRecheck();var result=recheckResult(claimed,true,material,"display_match");
+    var other=pc.begin("다른 PC","other");pc.approve(1,(String)other.get("connectionCode"));agent(other,"action-rechecks/"+claimed.get("id")+"/result",result).andExpect(status().isForbidden());
+    result.put("writeAttempted",true);agent(device,"action-rechecks/"+claimed.get("id")+"/result",result).andExpect(status().isUnprocessableContent());result.put("writeAttempted",false);
+    agent(device,"action-rechecks/"+claimed.get("id")+"/result",result).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("needs_review")).andExpect(jsonPath("$.result.fieldsVerified").value(0));
+  }
+  @Test void recheckRejectsChangedSnapshotAndUserCancellationStopsReadLease() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk());jobs.cancel(1,(String)prepared.job.get("id"),"1");
+    requestRecheck(prepared);var claimed=claimRecheck();String path="action-rechecks/"+claimed.get("id");
+    String nextJob=UUID.randomUUID().toString();jobs.create(1,new InputJobInput.Create(UUID.fromString(nextJob),"1",UUID.fromString((String)device.get("deviceId")),"p","j"));
+    agent(device,path+"/check",Map.of("leaseToken",claimed.get("leaseToken"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECHECK_BUSY"));jobs.cancel(1,nextJob,"1");
+    jdbc.update("UPDATE automation_action_lease SET result_hash=? WHERE program_id=?","d".repeat(64),prepared.program.get("id"));
+    agent(device,path+"/check",Map.of("leaseToken",claimed.get("leaseToken"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECHECK_SOURCE_CHANGED"));
+    mvc.perform(delete("/api/v1/automation-input/jobs/"+prepared.job.get("id")+"/action-rechecks/"+claimed.get("id")+"?expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("cancelled"));
+    agent(device,path+"/check",Map.of("leaseToken",claimed.get("leaseToken"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECHECK_INACTIVE"));
   }
   @Test void nativeSelectRequiresVisibleExactOptionWhileComboboxKeepsScopedOriginalForPcSelection() throws Exception {
     var prepared=readyEducationProgram("school","합성 검증대학교");
