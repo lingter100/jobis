@@ -58,18 +58,27 @@ export function genericFilesMatch(actual,items){
 
 /** 기존 서버 첨부로 보이는 항목이 있으면 FileList가 비어 있어도 재업로드하지 않는다. */
 export async function assertGenericAttachmentAreaEmpty(target){
-  const occupied=await target.handle.evaluate(element=>{
-    const label=element.closest('label'),parent=label?.parentElement??element.parentElement;
-    const region=element.closest('fieldset,[role="group"]')??(['BODY','HTML'].includes(parent?.tagName)?label:parent);
-    if(!region)return false;
-    const inputs=[...region.querySelectorAll('input[type="file"]')];
-    if(inputs.length!==1)return true;
-    return [...region.querySelectorAll('a[href],img')].some(item=>item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+  const state=await target.handle.evaluate(element=>{
+    let region=null;
+    // 여러 첨부가 들어 있는 fieldset 전체를 기존 파일로 오인하지 않는다.
+    // 다른 파일 입력을 만나는 경계 직전까지만 현재 입력의 독립 영역이다.
+    for(let parent=element.parentElement;parent&&!['BODY','HTML'].includes(parent.tagName);parent=parent.parentElement){
+      const inputs=[...parent.querySelectorAll('input[type="file"]')];
+      if(inputs.length!==1||inputs[0]!==element)break;
+      region=parent;if(parent.matches('fieldset,[role="group"],form'))break;
+    }
+    if(!region)return 'ambiguous';
+    const occupied=[...region.querySelectorAll('a[href],img,[role="status"],output')].some(item=>item.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
       (item.tagName==='IMG'&&item.complete&&item.naturalWidth>0||item.tagName==='A'&&
         (item.hasAttribute('download')||/\.(?:pdf|png|jpe?g|docx?|hwp|hwpx|zip)(?:$|[?#])/i.test(item.textContent.trim())||
-          /\bdownload\b|다운로드|첨부\s*파일/i.test(item.getAttribute('aria-label')??item.textContent))));
+          /\bdownload\b|다운로드|첨부\s*파일/i.test(item.getAttribute('aria-label')??item.textContent))||
+        (item.getAttribute('role')==='status'||item.tagName==='OUTPUT')&&
+          /첨부됨|업로드\s*완료|등록된\s*파일|\battached\b|\buploaded\b/i.test(item.textContent)&&
+          /[^\s./]+\.(?:pdf|png|jpe?g|docx?|hwp|hwpx|zip)(?:$|\s|[?#])/i.test(item.textContent.trim())));
+    return occupied?'occupied':'clear';
   });
-  genericRequire(!occupied,'PC_GENERIC_EXISTING_ATTACHMENT_REQUIRES_REVIEW');
+  genericRequire(state!=='ambiguous','PC_GENERIC_ATTACHMENT_AREA_AMBIGUOUS');
+  genericRequire(state==='clear','PC_GENERIC_EXISTING_ATTACHMENT_REQUIRES_REVIEW');
 }
 
 export async function loadGenericFileBytes(items,resolveFile,request,signal){
