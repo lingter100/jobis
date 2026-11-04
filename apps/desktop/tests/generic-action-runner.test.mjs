@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { AgentClient } from '../src/agent-client.mjs';
+import { genericActionTransport,runGenericActionJob } from '../src/generic-action-runner.mjs';
+import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-action-policy.mjs';
+
+test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
+  let saved=0;
+  const html='<label>Name<input></label><button type="button" onclick="fetch(\'/draft\',{method:\'POST\',body:JSON.stringify({name:document.querySelector(\'input\').value})})">Save draft</button>';
+  const server=createServer((request,response)=>{if(request.method==='POST'){request.resume();request.on('end',()=>{saved++;response.end('{}');});}
+    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(html);}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
+  const device={deviceId:'11111111-1111-4111-8111-111111111111',ownerId:'7',credential:'mock-device-credential',expiresAt};
+  const job={id:'22222222-2222-4222-8222-222222222222',deviceId:device.deviceId,ownerId:'7',state:'observing',
+    executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt,leaseToken:'a'.repeat(64),actionProgram:{id:'program-1'}};
+  const program={id:'program-1',ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin,expiresAt,
+    inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'b'.repeat(64),allowedActions:['fill','click','done','needs_user_input'],maxSteps:10};
+  const original='Original 원문',requests=[],results=[];let currentObservation;
+  const material={approved:true,ownerId:'7',jobId:job.id,materialRef:'profile:name',revision:'1',kind:'profile',text:original,sha256:genericHash(original)};
+  const client=new AgentClient('https://k15b103.p.ssafy.io:28443',async(url,options)=>{
+    const body=JSON.parse(options.body);requests.push({url,body});
+    assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');assert.ok(options.signal);
+    assert.equal(options.headers.Authorization,'Bearer mock-device-credential');assert.equal(options.headers.Origin,undefined);
+    assert.equal(body.leaseToken,job.leaseToken);assert.equal(body.expectedOwnerId,'7');
+    const operation=url.split('/').at(-1);let response;
+    if(operation==='program')response=program;
+    else if(operation==='suggest'){
+      assert.equal(JSON.stringify(body).includes(original),false);currentObservation=body;
+      const field=body.elements.find(element=>element.name==='Name'),save=body.elements.find(element=>element.name==='Save draft');
+      response={contractVersion:'web-action-suggestion.v1',jobId:job.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+        sequence:body.sequence,observationHash:genericDigest(body.elements),modelRef:'mock-policy-not-trained-model',
+        suggestion:field.valuePresent?{action:'click',element_ref:save.ref}:{action:'fill',element_ref:field.ref},
+        inputAuthorized:false,submissionAuthorized:false};
+    }else if(operation==='resolve')response=material;
+    else if(operation==='authorize'){
+      assert.equal(body.observationHash,genericDigest(currentObservation.elements));
+      assert.equal(body.requestSha256,genericPlanDigest(body.plan));
+      response={requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),
+        requests:body.plan.action.action==='click'?[{method:'POST',url:origin+'/draft',bodySha256:genericHash(JSON.stringify({name:original})),maxBytes:1000,count:1}]:[]};
+    }else if(operation==='receipt'){assert.equal(body.receipt.submissionAuthorized,false);response={accepted:true,
+      operationId:body.receipt.operationId,receiptSha256:genericPlanDigest(body.receipt),persisted:false,submissionAuthorized:false};}
+    else if(operation==='result'){results.push(body);response={accepted:true};}
+    else throw Error('Unexpected mock operation');
+    return new Response(JSON.stringify(response),{headers:{'content-type':'application/json'}});
+  });
+  const entries=new Map(),store={async read(key){return structuredClone(entries.get(key)??null);},async write(key,value){entries.set(key,structuredClone(value));}};
+  const jobs={async event(){return {id:job.id,ownerId:'7',deviceId:device.deviceId,state:'observing'};}};
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  let opens=0;
+  const openPage=async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);return {page,close:()=>context.close()};};
+  const args={job,device,jobs,transport:genericActionTransport(client),store,openPage,assertOwner:async()=>{},allowLoopbackForTest:true};
+  try{
+    const result=await runGenericActionJob(args);
+    assert.equal(result.status,'save_requested_unverified');assert.equal(saved,1);assert.equal(opens,1);
+    assert.equal(results.length,1);assert.equal(results[0].submissionAuthorized,false);
+    const journal=entries.get('generic-job-'+job.id);assert.equal(journal.phase,'save_requested_unverified');
+    assert.equal(journal.receipts.length,2);assert.equal(JSON.stringify(journal).includes(original),false);
+    const before=structuredClone(journal),requestCount=requests.length;
+    await assert.rejects(runGenericActionJob(args),/RESTART_REQUIRES_REVIEW/);
+    assert.deepEqual(entries.get('generic-job-'+job.id),before);assert.equal(saved,1);assert.equal(opens,1);assert.equal(requests.length,requestCount);
+    const abort=new AbortController();abort.abort();await assert.rejects(client.actionCall(device,job,'suggest',{},abort.signal),{name:'AbortError'});
+    assert.equal(requests.length,requestCount);
+  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});

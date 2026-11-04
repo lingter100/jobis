@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
 import { executeGenericAction } from '../src/generic-action-executor.mjs';
-import { createGenericActionPolicy,genericHash,genericDigest } from '../src/generic-action-policy.mjs';
+import { createGenericActionPolicy,genericHash,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
 // 통합하지 않은 공통 실행기 CPU 시험이다. 모델·실사이트·설치본 시험으로 세지 않는다.
 test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium에서 확인',async()=>{
@@ -35,7 +35,7 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
   const journal={async begin(plan){const previous=journalRows.get(plan.operationId);if(previous)return previous;const entry={status:'reserved',fresh:true};journalRows.set(plan.operationId,{status:'uncertain'});return entry;},
     async complete(receipt){journalRows.set(receipt.operationId,{status:'completed',receipt});}};
   const policy=await createGenericActionPolicy({context,page,allowedOrigin:origin,allowLoopbackForTest:true,assertCurrent:async()=>{},
-    authorize:async plan=>({requestSha256:genericDigest(plan),expiresAt:new Date(Date.now()+30_000).toISOString(),
+    authorize:async plan=>({requestSha256:genericPlanDigest(plan),expiresAt:new Date(Date.now()+30_000).toISOString(),
       requests:plan.action.action==='click'&&page.url().endsWith('/form')&&plan.action.element_ref===saveRef?
         [{method:'POST',url:origin+'/draft',bodySha256:genericHash(JSON.stringify({name:'Exact 원문'})),maxBytes:100,count:1}]:[]})});
   let saveRef;

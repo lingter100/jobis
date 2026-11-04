@@ -12,7 +12,7 @@ export function describeGenericElement(element) {
     .map(id => text(root.getElementById?.(id) ?? document.getElementById(id))).filter(Boolean).join(' ');
   const labels = [...(element.labels ?? [])];
   const tag = element.tagName.toLowerCase(), type = (element.type ?? '').toLowerCase();
-  const role = element.getAttribute('role') ?? '';
+  const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
   const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
     element.getAttribute('placeholder') || element.getAttribute('title') || '';

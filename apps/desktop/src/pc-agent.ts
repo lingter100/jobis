@@ -20,6 +20,9 @@ import { verifyPreviousStep } from "./verified-step-continuation.mjs";
 import {resumeFairyDraftPreparation} from './fairy-draft-recovery.mjs';
 import {readInputInterruption} from './input-interruption.mjs';
 import {resumeFairyInterruptedDraft} from './fairy-interrupted-draft.mjs';
+import { runGenericActionJob, genericActionTransport } from './generic-action-runner.mjs';
+import { captureGenericActionPage } from './generic-action-observer.mjs';
+import { publicUrl } from '../../../services/runner/src/security.ts';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -153,6 +156,7 @@ export class PcAgent {
     return context;
   }
   private async executeInput(job:any){
+    if(job.executionMode==='generic-action.v1'){await this.executeGenericInput(job);return;}
     const device=this.device!;const controller=new AbortController();this.controller=controller;
     try {
       await runInputJob({job,device,jobs:this.inputJobs,materials:new ApprovedInputClient(this.client),store:this.store,
@@ -181,6 +185,28 @@ export class PcAgent {
       });
     } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
     finally {this.controller=null;}
+  }
+  /** 중앙이 명시한 신규 실행 모드만 연결한다. 제안 응답은 입력 승인으로 사용하지 않는다. */
+  private async executeGenericInput(job:any){
+    const device=this.device!,controller=new AbortController();this.controller=controller;
+    const check=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+      if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
+      if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
+    try{
+      await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
+        signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        openPage:(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>openAuthenticatedInput({
+          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,
+          capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,
+            ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
+          // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
+          openPage:(url:string,abort:AbortSignal,state:any)=>openInputReadback(url,this.executablePath,abort,state),
+          openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
+        }),
+      });
+    }catch{/* 실행기가 보호 기록과 중앙 실패 상태를 보존한다. 자동 재입력하지 않는다. */}
+    finally{this.controller=null;}
   }
   private async executeRecheck(){
     const device=this.device!,controller=new AbortController();this.controller=controller;

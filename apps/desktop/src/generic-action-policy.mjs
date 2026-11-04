@@ -4,6 +4,16 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 export const genericHash = value => createHash('sha256').update(value).digest('hex');
 export const genericDigest = value => genericHash(JSON.stringify(value));
+/** 중앙과 공유하는 계획 해시만 키를 재귀 정렬한다. 기존 관찰/자료 해시는 바꾸지 않는다. */
+export function genericPlanDigest(value) {
+  const ordered = item => {
+    if(Array.isArray(item))return item.map(ordered);
+    if(item!==null && typeof item==='object')return Object.fromEntries(Object.keys(item).sort().map(key=>[key,ordered(item[key])]));
+    genericRequire(item===null || ['string','boolean'].includes(typeof item) || Number.isSafeInteger(item),'PC_GENERIC_PLAN_INVALID');
+    return item;
+  };
+  return genericHash(JSON.stringify(ordered(value)));
+}
 export const genericRequire = (ok, code) => { if (!ok) throw new AgentError(code); };
 export const GENERIC_RISK = /최종\s*(?:제출|지원)|제출|지원\s*완료|결제|삭제|동의|서약|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|\bsubmit\b|\bpurchase\b|\bcheckout\b|\bdelete\b|\bconsent\b|\bpassword\b|\bcaptcha\b|\baccept all\b/i;
 export const GENERIC_DRAFT = /임시\s*저장|\bsave\s+(?:a\s+)?draft\b/i;
@@ -27,7 +37,7 @@ export function validateGenericAction(action, observation) {
 
 /** 실행기가 사용할 네트워크 권한은 이 정책이 발급한 일회성 객체여야 한다. */
 export function assertGenericLease(lease, plan) {
-  genericRequire(leases.has(lease) && lease.requestSha256 === genericDigest(plan), 'PC_GENERIC_NETWORK_LEASE_REQUIRED');
+  genericRequire(leases.has(lease) && lease.requestSha256 === genericPlanDigest(plan), 'PC_GENERIC_NETWORK_LEASE_REQUIRED');
 }
 
 /**
@@ -95,7 +105,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       genericRequire(!closed && active === null, 'PC_GENERIC_LEASE_BUSY');
       await assertCurrent();
       const authorization = await authorize(plan);
-      const expected = genericDigest(plan), expiry = Date.parse(authorization?.expiresAt);
+      const expected = genericPlanDigest(plan), expiry = Date.parse(authorization?.expiresAt);
       genericRequire(authorization?.requestSha256 === expected && Number.isFinite(expiry) &&
         expiry > Date.now() && expiry <= Date.now()+60_000 && Array.isArray(authorization.requests) &&
         authorization.requests.length <= 8, 'PC_GENERIC_ACTION_NOT_AUTHORIZED');

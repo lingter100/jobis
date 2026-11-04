@@ -18,6 +18,22 @@ export class AgentClient {
     if(!response.ok)throw new AgentError(typeof data.code==="string"&&/^[A-Z_]{1,80}$/.test(data.code)?data.code:"PC_REQUEST_FAILED",response.status);
     return data;
   }
+  /** 모델 행동 호출만 긴 제한을 쓴다. 기존 연결·heartbeat의 제한은 바꾸지 않는다. */
+  async actionCall(device, job, operation, body, signal) {
+    if(!/^[a-f0-9-]{36}$/.test(job.id)||!/^[a-f0-9]{64}$/.test(job.leaseToken)||
+      !['suggest','program','authorize','resolve','receipt','result'].includes(operation))throw new AgentError('PC_INPUT_ACTION_REQUEST_INVALID');
+    signal?.throwIfAborted();
+    const path=this.devicePath(device,`/input/jobs/${job.id}/actions/${operation}`);
+    const response=await this.fetcher(this.origin+path,{method:'POST',redirect:'error',credentials:'omit',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+device.credential},
+      body:JSON.stringify({...body,leaseToken:job.leaseToken,expectedOwnerId:device.ownerId}),
+      signal:signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000),
+    }).catch(()=>{if(signal?.aborted)throw new AgentError('PC_INPUT_CANCELLED');throw new AgentError('PC_NETWORK_UNAVAILABLE');});
+    const text=await response.text();if(text.length>1_000_000)throw new AgentError('PC_RESPONSE_TOO_LARGE');
+    let data;try{data=JSON.parse(text);}catch{throw new AgentError('PC_RESPONSE_INVALID',response.status);}
+    if(!response.ok)throw new AgentError(typeof data.code==='string'&&/^[A-Z_]{1,80}$/.test(data.code)?data.code:'PC_REQUEST_FAILED',response.status);
+    return data;
+  }
   devicePath(device, suffix="") {
     if(!/^[a-f0-9-]{36}$/.test(device.deviceId))throw new AgentError("PC_DEVICE_INVALID");
     return "/api/v1/pc-question-agent/devices/"+device.deviceId+suffix;

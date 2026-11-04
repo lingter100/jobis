@@ -1,6 +1,6 @@
 import { assertGenericSnapshot, describeGenericElement } from './generic-action-observer.mjs';
 import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
-  genericOrigin, genericRequire, validateGenericAction } from './generic-action-policy.mjs';
+  genericOrigin, genericPlanDigest, genericRequire, validateGenericAction } from './generic-action-policy.mjs';
 
 const purposes={PHOTO:/증명\s*사진|프로필\s*사진|\bphoto(?:graph)?\b/i,TRANSCRIPT:/성적\s*(?:증명|표)|\btranscript\b/i,
   GRADUATION:/졸업\s*증명|\bdiploma\b|graduation certificate/i,CERTIFICATE:/자격증|자격\s*증빙|\bcertification\b|qualification certificate/i,
@@ -127,7 +127,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
-    const previous=await journal.begin({...plan,requestSha256:genericDigest(plan)});
+    const previous=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)});
     if(previous?.status==='completed') {
       genericRequire(previous.receipt?.operationId===operationId,'PC_GENERIC_JOURNAL_MISMATCH');
       snapshot.used=true;return {...previous.receipt,replayedReceipt:true};
