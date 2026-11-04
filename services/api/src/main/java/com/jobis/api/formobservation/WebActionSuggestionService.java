@@ -45,7 +45,7 @@ public class WebActionSuggestionService {
         "target",approved.target(),"execution_state",Map.of("save_status",state.saveStatus(),"readback_status",state.readbackStatus())));
     observed.put("materials",approved.materials());
     String canonical=FormObservationValidator.canonical(json.convertValue(observed,Map.class));
-    require(canonical.getBytes(StandardCharsets.UTF_8).length<=60000,413,"WEB_ACTION_OBSERVATION_TOO_LARGE");
+    require(canonical.getBytes(StandardCharsets.UTF_8).length<=524288,413,"WEB_ACTION_OBSERVATION_TOO_LARGE");
     String observationHash=FormObservationValidator.hash(canonical);
     String key=device+":"+id;
     var pending=new Pending(input.sequence(),input.siteSessionId(),observationHash,input.pageRevision(),input.elements(),null,clock.instant().plusSeconds(300));

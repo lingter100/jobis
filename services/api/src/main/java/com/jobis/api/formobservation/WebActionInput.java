@@ -21,13 +21,13 @@ public final class WebActionInput {
       @Size(max=40) String type,@Size(max=1000) String value,Boolean valuePresent,
       @Pattern(regexp="[a-f0-9]{64}") String stateSha256,@Size(max=1000) String context,
       @Pattern(regexp="true|false") String expanded,Boolean readonly,Boolean required,Boolean checked,
-      @Size(max=100) List<@NotNull @Size(max=300) String> options,
-      @Size(max=100) List<@NotNull @Size(max=300) String> selected,
+      @Size(max=256) List<@NotNull @Size(max=300) String> options,
+      @Size(max=256) List<@NotNull @Size(max=300) String> selected,
       @JsonProperty("max_length") @Min(0) @Max(1000000) Integer maxLength,
-      @Size(max=100) List<@NotNull @Size(max=150) String> accept,Boolean multiple,Boolean disabled,
+      @Size(max=100) List<@NotNull @Size(max=200) String> accept,Boolean multiple,Boolean disabled,
       @Size(max=100) String min,@Size(max=100) String max,@Size(max=100) String step,
       @Size(max=1000) String pattern,@Min(0) @Max(1000000) Integer minLength,
-      @Size(max=20) List<@NotNull @Valid Limit> limits,@Size(max=100) List<@NotNull @Min(0) @Max(99) Integer> disabledOptions) {}
+      @Size(max=20) List<@NotNull @Valid Limit> limits,@Size(max=256) List<@NotNull @Min(0) @Max(255) Integer> disabledOptions) {}
   public record Limit(@NotBlank @Pattern(regexp="UTF16|UTF8_BYTE|UNSUPPORTED_WORD") String unit,
       @Min(0) @Max(1000000) int max,@NotBlank @Pattern(regexp="native|displayed") String basis) {}
   public record Request(

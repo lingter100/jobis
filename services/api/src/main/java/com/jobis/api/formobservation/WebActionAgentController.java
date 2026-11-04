@@ -25,8 +25,8 @@ public class WebActionAgentController {
   ResponseEntity<?> suggest(@PathVariable UUID device,@PathVariable UUID id,HttpServletRequest request) throws IOException {
     String auth=request.getHeader("Authorization");
     if(request.getHeader("Origin")!=null||auth==null||!auth.startsWith("Bearer "))throw new FormWorkspaceService.Failure(401,"PC_DEVICE_AUTH_REQUIRED");
-    byte[] raw=request.getInputStream().readNBytes(100001);
-    if(raw.length>100000)throw new FormWorkspaceService.Failure(413,"WEB_ACTION_REQUEST_TOO_LARGE");
+    byte[] raw=request.getInputStream().readNBytes(524289);
+    if(raw.length>524288)throw new FormWorkspaceService.Failure(413,"WEB_ACTION_REQUEST_TOO_LARGE");
     WebActionInput.Request input;
     try {input=JSON.readValue(raw,WebActionInput.Request.class);if(input==null||!validator.validate(input).isEmpty())throw new IllegalArgumentException();}
     catch(Exception e) {throw new FormWorkspaceService.Failure(422,"WEB_ACTION_REQUEST_INVALID");}

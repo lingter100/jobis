@@ -125,8 +125,15 @@ class WebActionSuggestionIntegrationTest extends InputApprovalIntegrationTest {
     element.put("value","private-marker");action(device,job,input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RAW_VALUE_FORBIDDEN"));element.remove("value");
     input.put("elements",List.of(element,element));action(device,job,input).andExpect(status().isUnprocessableContent());
     mvc.perform(post(path(device,"jobs/"+job.get("id")+"/actions/suggest")).header("Authorization","Bearer "+device.get("credential"))
-        .contentType(MediaType.APPLICATION_JSON).content(" ".repeat(100001))).andExpect(status().isContentTooLarge());
+        .contentType(MediaType.APPLICATION_JSON).content(" ".repeat(524289))).andExpect(status().isContentTooLarge());
     verify(gateway,never()).suggestAction(any(),anyString());
+  }
+  @Test void actionKeepsLargeLegalObservationWithoutDroppingFieldsOrOptions() throws Exception {
+    var job=claimedJob();var input=actionInput(job);var elements=new ArrayList<Map<String,Object>>();
+    for(int i=0;i<160;i++)elements.add(Map.of("ref","e"+i,"tag","select","role","combobox","name","학교 및 직무 선택 "+i,"context","반복 이력의 개별 원문 라벨을 유지합니다. ".repeat(15),"options",List.of("학교 A","학교 B"),"selected",List.of(),"disabledOptions",List.of(1)));
+    input.put("elements",elements);assertThat(json.writeValueAsBytes(input).length).isGreaterThan(60000).isLessThan(524288);
+    when(gateway.suggestAction(any(),anyString())).thenAnswer(call->{var request=(Map<String,Object>)call.getArgument(0);assertThat((List<?>)request.get("elements")).hasSize(160);assertThat(json.writeValueAsString(request)).contains("e159","학교 B");return model("select","e159");});
+    action(device,job,input).andExpect(status().isOk()).andExpect(jsonPath("$.suggestion.element_ref").value("e159"));
   }
   @Test void actionOlderInflightObservationIsNotReturnedAfterNewerRequest() throws Exception {
     var job=claimedJob();var first=actionInput(job);var second=new HashMap<>(first);second.put("sequence",2);second.put("pageRevision","d".repeat(64));
