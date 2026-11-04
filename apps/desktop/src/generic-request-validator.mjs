@@ -1,4 +1,4 @@
-import { GENERIC_DRAFT, genericDigest, genericHash, genericPlanDigest, genericRequire } from './generic-action-policy.mjs';
+import { GENERIC_DRAFT, genericDigest, genericHash, genericIrreversibleUrl,genericPlanDigest, genericRequire } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
 
 const MAX_BODY=12*1024*1024;
@@ -6,7 +6,7 @@ const key=value=>String(value).toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
 const scalar=value=>value===null?'null':typeof value==='boolean'?String(value):String(value);
 const isDraft=value=>/^(?:draft|temporary|temp|save_draft|임시저장)$/i.test(scalar(value));
 const draftKey=value=>/^(?:draft|isdraft|temporary|istemporary|tempsave|istempsave|savetemporary|savetype|status|state|mode|action)$/.test(key(value));
-const finalKey=value=>/^(?:finalsubmit|finalsubmission|issubmitted|submitted|submit|submissionstatus|applicationstatus|applystatus)$/.test(key(value));
+const finalKey=value=>/^(?:final|isfinal|finalsubmit|finalsubmission|issubmitted|submitted|submit|submissionstatus|applicationstatus|applystatus)$/.test(key(value));
 const draftFlag=value=>/^(?:draft|isdraft|temporary|istemporary|tempsave|istempsave|savetemporary)$/.test(key(value));
 
 function add(set,value){if(value!==undefined&&value!==null&&scalar(value)!=='')set.add(scalar(value));}
@@ -144,7 +144,7 @@ export async function verifyGenericRequest({request,plan,evidence}) {
   const url=new URL(request.url()),method=request.method(),body=request.postDataBuffer()??Buffer.alloc(0);
   const contentType=request.headers()['content-type']??'';
   genericRequire(url.origin===evidence.origin&&['POST','PUT','PATCH'].includes(method)&&body.length>0&&body.length<=MAX_BODY,'PC_GENERIC_REQUEST_SCOPE_MISMATCH');
-  genericRequire(!/(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent)(?:$|[/_.?-])/i.test(url.pathname),'PC_GENERIC_REQUEST_FINAL_EFFECT');
+  genericRequire(!genericIrreversibleUrl(url),'PC_GENERIC_REQUEST_FINAL_EFFECT');
   const decoded=parsed(body,contentType),matched=new Set();let changedSource=false,draftMarker=false;
   const queryValues=[...url.searchParams].map(([name,value])=>({path:[name],value}));
   for(const item of [...decoded.values,...queryValues]){

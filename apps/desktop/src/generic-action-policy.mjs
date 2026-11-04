@@ -20,6 +20,17 @@ export const GENERIC_DRAFT = /임시\s*저장|\bsave\s+(?:a\s+)?draft\b/i;
 const actions = new Set(['click','fill','select','check','upload','done','needs_user_input']);
 const leases = new WeakSet();
 
+export function genericIrreversibleUrl(url){
+  if(/(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname))return true;
+  return [...url.searchParams].some(([name,value])=>{
+    const key=name.toLowerCase().replace(/[^a-z]/g,''),word=value.toLowerCase();
+    if(/^(?:final|isfinal|finalsubmit|finalsubmission|issubmitted|submitted|submit)$/.test(key))
+      return !['false','0','','draft','temporary','null'].includes(word);
+    return /^(?:action|operation|command|method|mode|status)$/.test(key)&&
+      /^(?:submit|submitted|final|finalize|finalized|purchase|checkout|delete|consent|logout|apply)$/.test(word);
+  });
+}
+
 export function genericOrigin(value, allowLoopbackForTest = false) {
   const url = new URL(value);
   genericRequire(!url.username && !url.password && (url.protocol === 'https:' ||
@@ -74,7 +85,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     }
     catch { blocked.push('INVALID_ORIGIN'); return route.abort(); }
     const method = request.method();
-    const irreversible = /(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname);
+    const irreversible = genericIrreversibleUrl(url);
     const read = ['GET','HEAD','OPTIONS'].includes(method);
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);

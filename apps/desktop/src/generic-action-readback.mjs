@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { captureGenericActionPage,describeGenericElement } from './generic-action-observer.mjs';
-import { genericDigest,genericOrigin,genericRequire } from './generic-action-policy.mjs';
+import { genericDigest,genericIrreversibleUrl,genericOrigin,genericRequire } from './generic-action-policy.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
@@ -44,7 +44,7 @@ async function attached(target,file,page,origin,signal){
   if(!matches[0].url)return result;
   const url=new URL(matches[0].url);
   const inlinePhoto=file.purpose==='PHOTO'&&/^data:image\/(?:png|jpeg);base64,[a-z0-9+/=]+$/i.test(matches[0].url)&&matches[0].url.length<=14_000_000;
-  if(!inlinePhoto&&(url.origin!==origin||url.username||url.password||/(?:submit|finalize|delete|consent|logout)/i.test(url.pathname)))return result;
+  if(!inlinePhoto&&(url.origin!==origin||url.username||url.password||genericIrreversibleUrl(url)))return result;
   signal?.throwIfAborted();
   try{
     const actual=await page.evaluate(async({url,limit})=>{
@@ -78,7 +78,7 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       const request=route.request();
       if(!['GET','HEAD','OPTIONS'].includes(request.method())){blockedWrites++;return route.abort();}
       const url=new URL(request.url());
-      if(url.origin!==context.allowedOrigin||/(?:^|[/_-])(?:submit|finalize|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname))return route.abort();
+      if(url.origin!==context.allowedOrigin||genericIrreversibleUrl(url))return route.abort();
       try{await check();return route.continue();}catch{return route.abort();}
     });
     for(const url of [...new Set(expectations.map(item=>item.pageUrl))]){

@@ -8,7 +8,7 @@ import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
-import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
+import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
 export const genericModelElements=modelElements;
@@ -85,6 +85,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const persist=async phase=>{journal.phase=phase;journal.sequence=sequence;journal.receipts=receipts;await store.write(key,journal);};
   try {
     await check();
+    genericRequire(!genericIrreversibleUrl(new URL(job.applicationUrl)),'PC_GENERIC_FINAL_SUBMIT_BLOCKED');
     genericRequire(!await store.read(key),'PC_INPUT_RESTART_REQUIRES_REVIEW');
     let program;
     try{program=await transport.program(device,job,localSignal);}catch(error){
