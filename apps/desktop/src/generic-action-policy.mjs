@@ -22,7 +22,7 @@ const actions = new Set(['click','fill','select','check','upload','done','needs_
 const leases = new WeakSet();
 const publicAssetTypes = new Set(['script','stylesheet','image','font','media','manifest']);
 
-function approvedPageAsset(request, allowedOrigin) {
+export function approvedPageAsset(request, allowedOrigin) {
   if(request.method()!=='GET'||request.isNavigationRequest()||!publicAssetTypes.has(request.resourceType()))return false;
   try{return new URL(request.frame().url()).origin===allowedOrigin;}catch{return false;}
 }

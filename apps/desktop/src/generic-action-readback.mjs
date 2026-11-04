@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { captureGenericActionPage,describeGenericElement } from './generic-action-observer.mjs';
-import { genericDigest,genericIrreversibleUrl,genericOrigin,genericRequire } from './generic-action-policy.mjs';
+import { approvedPageAsset,genericDigest,genericIrreversibleUrl,genericOrigin,genericRequire } from './generic-action-policy.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
@@ -10,7 +10,7 @@ export async function genericReadbackExpectation(snapshot,receipt,material){
   if(!receipt.verified||!material)return null;
   const target=snapshot.targets.get(receipt.selection?.controlledElementRef??receipt.elementRef);if(!target)return null;
   const meta=await target.handle.evaluate(describeGenericElement);
-  return {operationId:receipt.operationId,materialRef:material.materialRef,sourceSha256:material.sha256,
+  return {operationId:receipt.operationId,elementRef:receipt.elementRef,materialRef:material.materialRef,sourceSha256:material.sha256,
     pageUrl:snapshot.pageUrl,surface:surface(target.meta),stateSha256:genericDigest(meta.state),
     ...(material.kind==='file'?{file:{...material.file,purpose:material.purpose}}:{})};
 }
@@ -65,8 +65,9 @@ async function attached(target,file,page,origin,signal){
 }
 
 /** 새 보호 연결에서 이미 방문한 URL만 GET으로 다시 읽는다. 입력·업로드·저장은 실행하지 않는다. */
-export async function verifyGenericReadback({sourcePage,expectations,openReadback,context,signal}){
+export async function verifyGenericReadback({sourcePage,expectations,openReadback,context,signal,assertPublicUrl}){
   genericRequire(typeof openReadback==='function'&&expectations.length>0,'PC_GENERIC_READBACK_UNAVAILABLE');
+  genericRequire(context.allowLoopbackForTest||typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   const fields=[],files=[];let session,blockedWrites=0;
   const check=async()=>{signal?.throwIfAborted();await context.assertCurrent(context);};
   try{
@@ -78,8 +79,14 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       const request=route.request();
       if(!['GET','HEAD','OPTIONS'].includes(request.method())){blockedWrites++;return route.abort();}
       const url=new URL(request.url());
-      if(url.origin!==context.allowedOrigin||genericIrreversibleUrl(url))return route.abort();
-      try{await check();return route.continue();}catch{return route.abort();}
+      if(genericIrreversibleUrl(url))return route.abort();
+      try{
+        genericOrigin(url.href,context.allowLoopbackForTest);
+        if(context.allowLoopbackForTest)genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
+        else await assertPublicUrl(url.href);
+        if(url.origin!==context.allowedOrigin&&!approvedPageAsset(request,context.allowedOrigin))return route.abort();
+        await check();return route.continue();
+      }catch{return route.abort();}
     });
     for(const url of [...new Set(expectations.map(item=>item.pageUrl))]){
       await check();genericRequire(genericOrigin(url,context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_READBACK_ORIGIN_CHANGED');

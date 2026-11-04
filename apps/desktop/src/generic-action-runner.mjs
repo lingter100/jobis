@@ -187,7 +187,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(receipt.saveRequested&&openReadback&&journal.readbackExpectations?.length){
           await policy.close();await persist('readback_pending');
           try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:journal.readbackExpectations,
-            openReadback,context,signal:localSignal});
+            openReadback,context,signal:localSignal,assertPublicUrl});
             if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.reduce((sum,row)=>sum+(row.fileMaterials?.length??(row.materialRef?1:0)),0))
               readback.status='partial';
           }catch(error){journal.readbackErrorCode=/^PC_[A-Z_]+$/.test(error.message)?error.message:'PC_GENERIC_READBACK_UNCONFIRMED';}
