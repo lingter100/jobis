@@ -130,7 +130,11 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 ### JSON 파일 전송의 원본 검증
 
-PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 canonical base64 또는 data URI JSON도 읽는다. 승인한 bytes·파일명·명시된 MIME·크기·선택 자료 hash를 대조하며, 파일 객체에 대상 필드 경로가 있으면 현재 input 이름과 같아야 한다. 일반 `name`·`data` 속성만으로 파일이라고 간주하지 않는다. 기존 최종 제출·불명확 저장 효과 검사는 그대로이고 URL 허용 목록도 추가하지 않았다. 코드와 합성 요청 회귀를 통과한 것이 실제 사이트의 전체 저장 완주를 증명하지는 않는다.
+PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 canonical base64 또는 data URI JSON도 읽는다. 승인한 bytes·파일명·명시된 MIME·크기·선택 자료 hash를 대조하며, 파일 객체에 대상 필드 경로가 있으면 현재 input 이름과 같아야 한다. 일반 `name`·`data` 속성만으로 파일이라고 간주하지 않는다.
+
+중앙 `request-authorize`도 `file_upload`의 multipart와 JSON 증명을 받는다. 해당 행동에서 선택한 파일 집합 안의 원본 hash만 허용하며, 같은 파일의 두 번째 전송을 거절한다. raw 전송은 파일 한 개로 한정해 요청 전체 body SHA256·바이트 수·Content-Type이 승인 원본의 hash·크기·등록 MIME과 모두 같은지 추가 대조한다. `application/octet-stream`은 등록 MIME도 그 값인 파일에만 허용하며 PDF·사진 MIME을 대신하는 와일드카드가 아니다. JSON 원문이나 파일 bytes를 중앙 승인 원장에 복제하지 않는다. 기존 요청 크기 상한도 유지하므로 큰 base64 묶음은 원본 파일 크기가 허용 범위여도 전송 크기 제한에 걸릴 수 있다.
+
+최종 제출·불명확 저장 효과 검사는 그대로이고 URL 허용 목록도 추가하지 않았다. 중앙 H2/MockMvc 57건 중 추가 3건에서 JSON 집합 이탈·중복 전송과 raw hash·크기·MIME 불일치 차단을 확인했다. PC의 bytes 검증과 중앙의 증명 결합 검증을 나눠 기록하며, 코드와 합성 요청 회귀를 통과한 것이 실제 사이트의 전체 저장 완주를 증명하지는 않는다.
 
 ## 검증 근거와 남은 범위
 
