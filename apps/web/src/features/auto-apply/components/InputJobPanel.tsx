@@ -79,8 +79,9 @@ function failure(error: unknown) {
       return "선택한 자료가 바뀌었습니다. 최신 자료를 다시 확인한 뒤 승인해 주세요.";
     if (error.code === "WEB_ACTION_DEVICE_UPGRADE_REQUIRED")
       return "선택한 PC에서 최신 Jobis 앱을 실행해 주세요. 자동 입력 지원이 확인되면 승인할 수 있습니다.";
-    if (error.code === "WEB_ACTION_MODEL_CONTEXT_EXCEEDED") return "양식 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 잘라 진행하지 않고 기존 입력을 보존했습니다.";
-    if (error.code === "WEB_ACTION_TOKENIZER_UNAVAILABLE") return "모델의 입력 분량 확인에 연결하지 못했습니다. 입력·첨부를 반복하지 않고 잠시 후 상태를 확인해 주세요.";
+    if (["WEB_ACTION_MODEL_CONTEXT_EXCEEDED", "MATERIAL_MODEL_CONTEXT_EXCEEDED"].includes(error.code)) return "양식이나 자료 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 잘라 진행하지 않고 멈췄습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다.";
+    if (["WEB_ACTION_TOKENIZER_UNAVAILABLE", "MATERIAL_TOKENIZER_UNAVAILABLE"].includes(error.code)) return "모델의 입력 분량을 확인하지 못했습니다. 입력·첨부를 반복하지 않고 현재 작업 상태를 확인해 주세요.";
+    if (error.code === "MATERIAL_REQUEST_TOO_LARGE") return "비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었습니다. 자료를 잘라 진행하지 않고 멈췄습니다.";
   }
   return error instanceof Error ? error.message : "작업 상태를 확인하지 못했습니다.";
 }
@@ -436,9 +437,11 @@ export function InputJobPanel({
                     : job.errorCode === "PC_LOGIN_EXPIRED"
                     ? "채용 사이트 로그인이 만료됐습니다. PC 앱에서 다시 로그인한 뒤 기존 입력 상태를 먼저 확인해 주세요."
                     : job.errorCode === "PC_INPUT_MODEL_CONTEXT_EXCEEDED"
-                      ? "양식 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 빼거나 원문을 잘라 실행하지 않았으며 기존 입력은 보존했습니다."
+                      ? "양식이나 자료 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 빼거나 원문을 잘라 실행하지 않았습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다."
                     : job.errorCode === "PC_INPUT_TOKENIZER_UNAVAILABLE"
-                      ? "모델의 입력 분량 확인에 연결하지 못해 멈췄습니다. 기존 입력·첨부는 보존했으며 새 모델 생성은 하지 않았습니다."
+                      ? "모델의 입력 분량을 확인하지 못해 멈췄습니다. 분량 확인에 실패한 요청은 모델로 보내지 않았습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다."
+                    : job.errorCode === "PC_INPUT_MATERIAL_REQUEST_TOO_LARGE"
+                      ? "비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었습니다. 자료를 잘라 진행하지 않고 멈췄으며 기존 입력·첨부는 자동으로 반복하지 않습니다."
                     : job.errorCode === "PC_INPUT_RESTART_REQUIRES_REVIEW"
                       ? "앱이 다시 시작돼 기존 실행 기록을 확인해야 합니다. 이전 입력·업로드는 자동으로 반복하지 않습니다."
                       : job.errorCode === "PC_LOGIN_WINDOW_CLOSED"

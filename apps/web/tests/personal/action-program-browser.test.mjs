@@ -187,14 +187,19 @@ test('중단 뒤 별도 읽기 재조회와 취소를 연결하고 일치 결과
 });
 
 test('문맥 초과와 입력 분량 확인 장애를 모델 오답으로 표시하지 않는다', async () => {
-  const {browser,page,state}=await setup();
+  const {browser,page,state,requests}=await setup();
   try {
     await page.getByRole('checkbox').check();await page.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();
     await page.getByRole('button',{name:'자동 입력 승인 철회'}).waitFor();
     state.jobs[0].state='needs_review';state.jobs[0].errorCode='PC_INPUT_MODEL_CONTEXT_EXCEEDED';
-    await page.getByText('양식 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 빼거나 원문을 잘라 실행하지 않았으며 기존 입력은 보존했습니다.',{exact:true}).waitFor();
+    await page.getByText('양식이나 자료 정보가 현재 모델의 처리 범위를 넘었습니다. 항목을 빼거나 원문을 잘라 실행하지 않았습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다.',{exact:true}).waitFor();
     state.jobs[0].errorCode='PC_INPUT_TOKENIZER_UNAVAILABLE';
-    await page.getByText('모델의 입력 분량 확인에 연결하지 못해 멈췄습니다. 기존 입력·첨부는 보존했으며 새 모델 생성은 하지 않았습니다.',{exact:true}).waitFor();
+    await page.getByText('모델의 입력 분량을 확인하지 못해 멈췄습니다. 분량 확인에 실패한 요청은 모델로 보내지 않았습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다.',{exact:true}).waitFor();
+    state.jobs[0].errorCode='PC_INPUT_MATERIAL_REQUEST_TOO_LARGE';
+    await page.getByText('비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었습니다. 자료를 잘라 진행하지 않고 멈췄으며 기존 입력·첨부는 자동으로 반복하지 않습니다.',{exact:true}).waitFor();
+    assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/action-program')).length,1);
+    assert.equal(requests.filter(r=>r.method==='POST'&&r.path.includes('/actions/')).length,0);
+    assert.equal(await page.getByText('로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요.',{exact:true}).count(),0);
   } finally {await browser.close();}
 });
 
