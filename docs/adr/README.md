@@ -138,3 +138,4 @@
 | [0121](0121-generic-search-and-file-set.md) | 범용 검색 선택과 승인 파일 집합의 실행 경계 | 제안 |
 | [0122](0122-generic-action-readonly-recovery.md) | 범용 입력 중단 작업의 읽기 재조회 분리 | 제안 |
 | [0123](0123-bounded-save-feedback.md) | 저장 전 검증의 제한된 모델 재판단 | 제안 |
+| [0124](0124-observed-form-save-readiness.md) | 전체 처리 대상의 미확인 상태에서 최종 임시저장 차단 | 제안 |
