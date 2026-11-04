@@ -68,6 +68,47 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var request=deviceBody(prepared);request.put("sequence",proposal.get("sequence"));request.put("siteSessionId",proposal.get("siteSessionId"));
     request.put("observationHash",proposal.get("observationHash"));request.put("plan",plan);request.put("requestSha256",FormWorkspaceService.hash(plan));return request;
   }
+  Prepared readyEducationProgram(String field,String value) throws Exception {
+    String row=UUID.randomUUID().toString();
+    mvc.perform(put("/api/v1/application-profile").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsBytes(Map.of("expectedOwnerId","1","revision",0,"rows",List.of(Map.of("id",row,"kind","EDUCATION","title","합성 학력","values",Map.of(field,value))))))).andExpect(status().isOk());
+    var input=new HashMap<>(programInput());var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());
+    selection.put("profile",List.of(Map.of("rowId",row,"fieldKey",field,"revision",1)));
+    var preview=body(preview(selection,1).andExpect(status().isOk()));input.put("selection",selection);input.put("previewHash",preview.get("previewHash"));
+    String job=UUID.randomUUID().toString();var program=body(approveProgram(job,input).andExpect(status().isOk()));
+    return new Prepared((Map<String,Object>)jobs.claim((String)device.get("deviceId"),(String)device.get("credential"),true).get("job"),program);
+  }
+  Map<String,Object> controlProposal(Prepared prepared,int sequence,String action,Map<String,Object> element) throws Exception {
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action",action,"element_ref","e0"),"synthetic"));
+    var request=proposalInput(prepared,sequence);request.put("elements",List.of(element));
+    return body(pcAction(prepared,"suggest",request).andExpect(status().isOk()));
+  }
+  @Test void nativeSelectRequiresVisibleExactOptionWhileComboboxKeepsScopedOriginalForPcSelection() throws Exception {
+    var prepared=readyEducationProgram("school","합성 검증대학교");
+    var nativeProposal=controlProposal(prepared,1,"select",Map.of("ref","e0","tag","select","role","combobox","name","학교","options",List.of()));
+    when(gateway.suggestMaterials(any())).thenReturn(Map.of("contract_version","material-match.v1","suggestions",List.of(Map.of("field_ref","q0","material_ref","r0"))));
+    pcAction(prepared,"resolve",bound(prepared,nativeProposal)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INPUT_OPTION_REQUIRES_REVIEW"));
+    var combo=controlProposal(prepared,2,"select",Map.of("ref","e0","tag","input","role","combobox","name","학교 검색","valuePresent",false,"options",List.of()));
+    var original=resolve(prepared,combo);assertThat(original.get("text")).isEqualTo("합성 검증대학교");
+    var authorization=authorization(prepared,combo,original);((Map<String,Object>)authorization.get("plan")).put("operation","select");authorization.put("requestSha256",FormWorkspaceService.hash(authorization.get("plan")));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk()).andExpect(jsonPath("$.requests").isEmpty());
+    assertThat(jdbc.queryForObject("SELECT action_name FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("select");
+  }
+  @Test void comboboxExistingDifferentValueIsNotOverwritten() throws Exception {
+    var prepared=readyEducationProgram("school","합성 검증대학교");
+    var proposal=controlProposal(prepared,1,"select",Map.of("ref","e0","tag","input","role","combobox","name","학교 검색","valuePresent",true,"stateSha256","a".repeat(64)));
+    when(gateway.suggestMaterials(any())).thenReturn(Map.of("contract_version","material-match.v1","suggestions",List.of(Map.of("field_ref","q0","material_ref","r0"))));
+    pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EXISTING_VALUE_CONFLICT"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease",Integer.class)).isZero();
+  }
+  @Test void ariaRadioClickRequiresTheApprovedProfileSelection() throws Exception {
+    var prepared=readyEducationProgram("degree","석사");
+    var proposal=controlProposal(prepared,1,"click",Map.of("ref","e0","tag","button","role","radio","name","석사","checked",false,"valuePresent",false));
+    var original=resolve(prepared,proposal);assertThat(original.get("text")).isEqualTo("석사");
+    var authorization=authorization(prepared,proposal,original);((Map<String,Object>)authorization.get("plan")).put("operation","check");authorization.put("requestSha256",FormWorkspaceService.hash(authorization.get("plan")));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT action_name FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("check");
+  }
   @Test void programApprovalIsAtomicWithJobAndStoresOnlyReferences() throws Exception {
     String job=UUID.randomUUID().toString();var input=programInput();var first=body(approveProgram(job,input).andExpect(status().isOk()));
     assertThat(body(approveProgram(job,input).andExpect(status().isOk()))).isEqualTo(first);

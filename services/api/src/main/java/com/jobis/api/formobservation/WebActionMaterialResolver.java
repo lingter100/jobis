@@ -42,7 +42,7 @@ public class WebActionMaterialResolver {
       if(kind.equals("file"))candidate.put("purpose",material.get("purpose"));candidates.add(candidate);
     }
     var field=new LinkedHashMap<String,Object>();
-    field.put("kind","file".equals(element.type())?"file":"select".equals(element.tag())?"select":"textarea".equals(element.tag())?"textarea":"input");
+    field.put("kind","file".equals(element.type())?"file":"select".equals(element.tag())||"combobox".equals(element.role())?"select":"textarea".equals(element.tag())?"textarea":"input");
     field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));
     field.put("max_length",element.maxLength());field.put("accept","");
     var response=gateway.suggestMaterials(Map.of("contract_version","material-match.v1","items",List.of(Map.of("field_ref","q0","field",field,"candidates",candidates))));

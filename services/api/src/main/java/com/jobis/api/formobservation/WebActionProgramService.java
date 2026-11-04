@@ -115,13 +115,15 @@ public class WebActionProgramService {
     return bound.elements().stream().filter(e->e.ref().equals(bound.suggestion().element_ref())).findFirst().orElseThrow(()->new FormWorkspaceService.Failure(422,"WEB_ACTION_TARGET_MISSING"));
   }
   private String operation(WebActionInput.Proposal action,WebActionInput.Element element) {
-    String kind=Objects.toString(element.type(),"");String op="click".equals(action.action())&&Set.of("checkbox","radio").contains(kind)?"check":action.action();
+    String kind=Objects.toString(element.type(),"");
+    boolean checkControl=Set.of("checkbox","radio").contains(kind)||Set.of("checkbox","radio").contains(element.role());
+    String op="click".equals(action.action())&&checkControl?"check":action.action();
     require(ACTIONS.contains(op)&&!Set.of("done","needs_user_input").contains(op),422,"WEB_ACTION_NOT_EXECUTABLE");
     require(!RISK.matcher(element.name()+" "+Objects.toString(element.context(),"")).find(),422,"WEB_ACTION_REQUIRES_USER");
     require(!Boolean.TRUE.equals(element.disabled()),422,"WEB_ACTION_CONTROL_DISABLED");
     require(!Set.of("password","hidden","reset").contains(kind),422,"WEB_ACTION_CONTROL_INVALID");
     require(switch(op){case "fill" -> !Boolean.TRUE.equals(element.readonly())&&(Set.of("input","textarea").contains(element.tag())||"textbox".equals(element.role()))&&!Set.of("file","checkbox","radio").contains(kind);
-      case "upload" -> kind.equals("file");case "select" -> element.tag().equals("select");case "check" -> Set.of("checkbox","radio").contains(kind);default -> true;},422,"WEB_ACTION_CONTROL_INVALID");return op;
+      case "upload" -> kind.equals("file");case "select" -> element.tag().equals("select")||"combobox".equals(element.role());case "check" -> checkControl;default -> true;},422,"WEB_ACTION_CONTROL_INVALID");return op;
   }
   @SuppressWarnings("unchecked")
   private Map<String,Object> chosen(Map<String,Object> preview,String ref) {
@@ -176,10 +178,14 @@ public class WebActionProgramService {
     }
     require(!kind.equals("file")&&text!=null&&!text.isBlank(),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
     require(element.maxLength()==null||text.length()<=element.maxLength(),422,"ANSWER_LENGTH_EXCEEDED");
-    if(operation.equals("select"))require(element.options()!=null&&element.options().stream().filter(text::equals).count()==1,422,"INPUT_OPTION_REQUIRES_REVIEW");
-    if(operation.equals("check"))require(kind.equals("profile")&&(Set.of("true","false").contains(text)||"radio".equals(element.type())&&text.equals(element.name())),422,"WEB_ACTION_BOOLEAN_UNCONFIRMED");
+    if(operation.equals("select")) {
+      require(kind.equals("profile"),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
+      // ARIA 검색 옵션은 펼친 뒤에 나타날 수 있다. PC가 연결된 popup의 원문 exact 1개만 선택한다.
+      if(element.tag().equals("select"))require(element.options()!=null&&element.options().stream().filter(text::equals).count()==1,422,"INPUT_OPTION_REQUIRES_REVIEW");
+    }
+    if(operation.equals("check"))require(kind.equals("profile")&&(Set.of("true","false").contains(text)||("radio".equals(element.type())||"radio".equals(element.role()))&&text.equals(element.name())),422,"WEB_ACTION_BOOLEAN_UNCONFIRMED");
     if(Boolean.TRUE.equals(element.valuePresent())) {
-      boolean identical=operation.equals("select")?element.selected()!=null&&element.selected().equals(List.of(text)):
+      boolean identical=operation.equals("select")?(element.selected()!=null&&element.selected().equals(List.of(text))||"combobox".equals(element.role())&&hash(json.writeValueAsString(text)).equals(element.stateSha256())):
           operation.equals("check")?Boolean.TRUE.equals(element.checked())&&(text.equals("true")||text.equals(element.name())):
           hash(json.writeValueAsString(text)).equals(element.stateSha256());
       require(identical,409,"WEB_ACTION_EXISTING_VALUE_CONFLICT");
