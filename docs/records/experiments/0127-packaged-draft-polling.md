@@ -16,7 +16,7 @@
 - Windows의 실제 unpacked Electron 패키지와 내장 Next 정적 웹. Electron 45, React 19.3, Next 16.4.2.
 - 같은 자체 합성 계정·기기·보호 프로필·중앙 시험 API를 재사용한다. 실제 사용자 자료와 기업 사이트는 사용하지 않는다.
 - `/auto-apply` 첫 화면을 열고 10초 동안 읽기 요청만 관찰한다. 새 로그인·PC 연결·자료 미리보기·작업 생성·모델 호출·기업 입력은 모두 0이다.
-- 변경 변수는 `DraftSavePanel` 조회 수명의 소유권 관리다. 원래 2초 간격은 유지한다.
+- 변경 변수는 `DraftSavePanel` 조회 수명의 소유권 관리다. 첫 ref 방식이 실패한 뒤 계정별 공유 조회/화면별 구독 방식으로 후속 가설을 추가했다. 원래 2초 간격은 유지한다.
 - 지표: 브라우저의 실제 초안 fetch 수, 살아 있는 2초 타이머 체인 수, 이전 요청 취소/타이머 제거 여부. API 원문·쿠키·자소서·파일명은 수집하지 않는다.
 - 동일한 Playwright helper `inspectPackagePolling`을 사용하고 수정 패키지는 별도 출력 폴더에 만든다. 이전 패키지·결과를 덮어쓰지 않는다.
 
@@ -32,17 +32,22 @@
 | 조건 | 초안 fetch / 10초 | 타이머/정리 | 판정 |
 | --- | ---: | --- | --- |
 | 수정 전 package-v3, 1회 | 15 | 3개 체인, 타이머 해제 0 | 누적 재현 |
-| 수정 전 package-v3, 추가 원인 진단 | 15 | AbortController 중단 0, DOM 공고 선택 1개, 중복 script 0 | DOM 중복 화면 가설 기각 |
-| 수정 후 패키지 | 미실행 | 미확인 | 결과 대기 |
+| 수정 전 package-v3, 추가 원인 진단 | 15 | AbortController 중단 0, DOM 공고 선택 1개, 중복 script 0 | 화면·script 중복은 미관찰 |
+| ref 소유권 수정 package-v4 | 20 | 4개 체인, AbortController 중단 0 | 첫 수정 실패 |
+| 같은 v4 ASAR JS / 일반 Chromium | 10 | 0·27ms부터 2개 체인 | Electron 제거 후에도 재현 |
+| 공유 채널 수정 정적 웹 / 일반 Chromium | 6 | 0/2014/4023/6041/8047/10054ms | 1개 2초 체인, 마지막 1건은 측정 경계 |
+| 공유 채널 수정 패키지 | 미실행 | 미확인 | 결과 대기 |
 
-별도 production React 컴포넌트 시험에서는 수정 전부터 같은 scope 재렌더·scope 변경·unmount 정리가 정상이다. 따라서 단독 시험 통과만으로 패키지 오류가 해결됐다고 결론 내리지 않는다. 수정 후 단독 회귀 2개와 TypeScript 검사는 통과했다.
+별도 production React 컴포넌트 시험에서는 수정 전부터 같은 scope 재렌더·scope 변경·unmount 정리가 정상이다. 따라서 단독 시험 통과만으로 패키지 오류가 해결됐다고 결론 내리지 않는다. ref 수정은 같은 effect의 cleanup 누락 회귀에는 통과했지만 실제 패키지에서 실패했다. 후속은 서로 다른 React root가 남은 경우, 같은 계정의 여러 패널, 계정 교체와 늦은 이전 cleanup까지 포함한 Chromium 5개 및 TypeScript 검사를 통과했다.
 
-원본: 비공개 `test-runs/214-generic-integration-20261104/package-auth-1793769333432/polling-diagnostic.json`, `package-auth-1793769773359/polling-diagnostic.json`. 원본은 Git에 넣지 않는다.
+일반 Chromium 분리는 실제 ASAR의 HTML/JS와 합성 읽기 API 응답으로 실행했다. Electron, preload, 실제 인증, 중앙 API 전송을 제거해도 2개 체인이 재현됐다. 수정 웹은 같은 API 응답 조건에서 1개 체인이 됐다. 10초 대기가 공고 선택칸 표시 후 시작하므로 첫 fetch부터 정확히 10초 안의 요청만 보면 10→5이지만, 원본 관측값 6을 삭제하거나 5로 바꾸지 않았다. 첫 수정 웹 분리 시 기본 API 주소가 패키지 주소와 달라 로딩이 실패했으며, 두 주소 모두 같은 합성 응답으로만 처리한 뒤 측정했다.
+
+원본: 비공개 `test-runs/214-generic-integration-20261104/`의 `package-auth-1793769333432/polling-diagnostic.json`, `package-auth-1793769773359/polling-diagnostic.json`, `package-auth-1793770328951/polling-diagnostic.json`, `polling-isolate-chromium-v4.json`, `polling-isolate-chromium-shared.json`, `polling-channel-tests.log`. 원본은 Git에 넣지 않는다.
 
 ## 해석과 한계
 
-패키지에서 effect 생성이 여러 번 관찰됐고 이전 수명은 종료되지 않았다. React 내부에서 그 순서가 발생하는 정확한 이유까지 입증한 것은 아니다. 컴포넌트의 새 수명이 이전 타이머를 정리하는 방식으로 실제 중복 요청이 없어지는지를 수정 패키지에서 확인해야 한다. 이 실험은 조회 부하 검증이며 모델 정확도, 입력·저장 성공, 배포 준비 완료의 근거가 아니다.
+패키지에서 effect 생성이 여러 번 관찰됐고 이전 수명은 종료되지 않았다. 단일 컴포넌트 ref로는 다른 렌더 수명의 타이머를 종료할 수 없었다. 계정별 채널 하나에 조회를 묶고 화면별 구독을 교체하면 이 경계에서도 요청이 누적되지 않는다. 계정 교체 시 이전 캐시·요청을 폐기하고 마지막 구독 종료 때 타이머를 멈춘다. React 내부에서 수명이 남는 정확한 이유나 숨은/폐기된 fiber의 전체 수까지 입증한 것은 아니다. 이 실험은 조회 부하 검증이며 모델 정확도, 입력·저장 성공, 배포 준비 완료의 근거가 아니다.
 
 ## 다음 행동
 
-수정 패키지의 같은 10초 시험을 한 번 수행한다. 개선되지 않으면 이전 타이머가 다른 React ref 수명에 속하는지 추가로 분리한다. 전체 앱 입력 검증과 GPU 후보 평가는 별도 절차로 유지한다.
+공유 채널 수정이 포함된 최종 패키지의 같은 10초 시험을 한 번 수행한다. 전체 앱 입력 검증과 GPU 후보 평가는 별도 절차로 유지한다.
