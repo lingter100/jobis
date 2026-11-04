@@ -17,6 +17,30 @@ const uiPath=uiArg?resolve(uiArg.slice('--ui-helper='.length)):null;
 if(uiPath&&(dirname(uiPath).toLowerCase()!==root.toLowerCase()||basename(uiPath)!=='package-ui-preview.mjs'))throw Error('DEDICATED_UI_HELPER_REQUIRED');
 const resumeArg=process.argv.find(value=>value.startsWith('--resume-report='));
 const resumeDir=resumeArg?resolve(resumeArg.slice('--resume-report='.length)):null;
+const pollingOnly=process.argv.includes('--polling-only'),preserveSession=process.argv.includes('--preserve-session');
+if((pollingOnly||preserveSession)&&(!resumeDir||!uiPath))throw Error('EXISTING_TEST_SESSION_REQUIRED');
+const flowArg=process.argv.find(value=>value.startsWith('--flow-config='));
+const flowPath=flowArg?resolve(flowArg.slice('--flow-config='.length)):null;
+let flow=null;
+if(flowPath){
+  if(!process.argv.includes('--run-approved-flow')||!resumeDir||!preserveSession||pollingOnly||
+    dirname(flowPath)!==root||basename(flowPath)!=='package-flow-approved.json')throw Error('PACKAGE_FLOW_APPROVAL_REQUIRED');
+  flow=JSON.parse(await readFile(flowPath,'utf8'));
+  assert.equal(flow.schema,'generic-package-flow.v1');assert.equal(flow.syntheticOnly,true);
+  assert.equal(flow.origin,'https://example.com');assert.equal(flow.fixtureOrigin,'http://127.0.0.1:31537');
+  assert.match(flow.caseId,/^wa-[a-f0-9]{16}$/);assert.match(flow.candidateMarkerSha256,/^[a-f0-9]{64}$/);
+  assert.equal(dirname(resolve(flow.checkpointPath)),root);
+  assert.match(basename(flow.checkpointPath),/^package-flow-once-[a-z0-9-]+\.json$/);
+  const ready=JSON.parse(await readFile(join(root,'model-ready.json'),'utf8'));
+  assert.equal(ready.ready,true);assert.equal(ready.modelRef,flow.expectedModelRef);
+  const health=await fetch(flow.fixtureOrigin+'/health',{signal:AbortSignal.timeout(5000)}).then(response=>response.json());
+  assert.equal(health.status,'ready');assert.equal(health.syntheticOnly,true);assert.equal(health.modelStatus,'ready');
+  const candidate=await readFile(flow.candidateMarkerPath);
+  assert.equal(createHash('sha256').update(candidate).digest('hex'),flow.candidateMarkerSha256);
+  assert.equal(JSON.parse(candidate).ready,true);
+  try{await readFile(flow.checkpointPath);throw Error('PACKAGE_FLOW_ALREADY_STARTED');}
+  catch(error){if(error.code!=='ENOENT')throw error;}
+}
 if(resumeDir&&(dirname(resumeDir).toLowerCase()!==root.toLowerCase()||!/^package-auth-[0-9]+$/.test(basename(resumeDir))))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 if(!/[\\/]test-runs[\\/]214-generic-integration-20261104$/i.test(root)||basename(configPath)!=='package-auth.dpapi'||
   dirname(packageDir).toLowerCase()!==root.toLowerCase())throw Error('DEDICATED_PACKAGE_AUTH_CONFIGURATION_REQUIRED');
@@ -29,6 +53,7 @@ const profile=resumeDir?JSON.parse(await readFile(join(resumeDir,'profile-locati
   await mkdtemp(join(tmpdir(),'jobis-native-174-generic-package-'));
 if(!profile.startsWith(join(tmpdir(),'jobis-native-174-generic-package-')))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 const build=JSON.parse(await readFile(join(packageDir,'build-info.json'),'utf8'));
+if(flow)assert.equal(build.sourceRevision,flow.packageSourceRevision);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const asarPath=join(packageDir,'win-unpacked/resources/app.asar');
 const {listPackage,extractFile,statFile}=createRequire(import.meta.url)('@electron/asar');
@@ -44,6 +69,7 @@ const report={schema:'generic-package-auth.v1',scope:'packaged-app-local-central
   staticWebManifestSha256:hash(JSON.stringify(webManifest)),staticWebFiles:webManifest.length,
   electronMainSha256:hash(await extractFile(asarPath,'main.cjs')),electronPreloadSha256:hash(await extractFile(asarPath,'preload.cjs')),
   publicUrlPolicyModified:false,apiTransportInjected:true};
+if(flow){report.scope='packaged-app-local-central-real-model-synthetic-flow';report.modelCalls=null;}
 await writeFile(join(out,'profile-location.json'),JSON.stringify({profile},null,2));
 let electron,page,stage='launch';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -67,20 +93,49 @@ try{
     args:['--jobis-test-user-data='+profile,'--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>'],timeout:60000});
   page=await electron.firstWindow();
   stage='api-transport';
-  await electron.evaluate(async({session},{apiOrigin,origin,undiciPath,fixtureListings})=>{
+  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,fixtureTransportModule})=>{
     const {createRequire}=process.getBuiltinModule('module'),require=createRequire(undiciPath);
     const {Agent,Dispatcher,setGlobalDispatcher}=require(undiciPath);
-    const apiDispatcher=new Agent(),events=[];
+    const apiDispatcher=new Agent(),events=[],fs=require('node:fs');
     globalThis.__jobisPackageAuthEvents=events;
+    let flowJobId=null;
+    const checkpoint=(update)=>{
+      const prior=fs.existsSync(flow.checkpointPath)?JSON.parse(fs.readFileSync(flow.checkpointPath,'utf8')):{};
+      const value={...prior,...update,updatedAt:new Date().toISOString()};
+      fs.writeFileSync(flow.checkpointPath+'.tmp',JSON.stringify(value,null,2));fs.renameSync(flow.checkpointPath+'.tmp',flow.checkpointPath);
+    };
+    if(flow){
+      const {installPackageFixtureTransport}=await import(fixtureTransportModule);
+      const packageRequire=createRequire(app.getAppPath()+'/package.json');
+      globalThis.__jobisPackageFixture=await installPackageFixtureTransport({...flow,undiciPath,playwrightPath:packageRequire.resolve('playwright')});
+    }
     class ApiTransport extends Dispatcher{
       dispatch(options,handler){
         if(String(options.origin)!==origin||!options.path.startsWith('/api/'))throw Error('PACKAGE_TEST_NETWORK_OUT_OF_SCOPE');
         const path=options.path.split('?')[0];
-        if(path.includes('/actions/')||path.includes('/files/'))throw Error('PACKAGE_TEST_INPUT_FORBIDDEN');
-        events.push({path,method:options.method,via:'node',at:Date.now()});
+        const program=path.match(/^\/api\/v1\/automation-input\/jobs\/([a-f0-9-]{36})\/action-program$/);
+        if(program&&options.method==='POST'){
+          if(!flow||flowJobId||fs.existsSync(flow.checkpointPath))throw Error('PACKAGE_FLOW_CREATE_ALREADY_ATTEMPTED');
+          flowJobId=program[1];checkpoint({schema:'generic-package-flow-checkpoint.v1',jobId:flowJobId,
+            phase:'create_dispatched',syntheticOnly:true,expectedModelRef:flow.expectedModelRef,caseId:flow.caseId});
+        }
+        if(path.includes('/actions/')||path.includes('/files/')){
+          if(!flow||!flowJobId||!path.includes('/input/jobs/'+flowJobId+'/actions/'))throw Error('PACKAGE_TEST_INPUT_FORBIDDEN');
+        }
+        const event={path,method:options.method,via:'node',at:Date.now()};events.push(event);
+        let errorBody='';
+        const observed=new Proxy(handler,{get(target,key){
+          const value=Reflect.get(target,key,target);
+          if(key==='onHeaders')return(status,...args)=>{event.status=status;return value.call(target,status,...args);};
+          if(key==='onData')return chunk=>{if(event.status>=400&&errorBody.length<2000)errorBody+=chunk.toString();return value.call(target,chunk);};
+          if(key==='onComplete')return(...args)=>{event.durationMs=Date.now()-event.at;
+            if(errorBody){try{const code=JSON.parse(errorBody).code;if(/^[A-Z_0-9]{1,100}$/.test(code))event.code=code;}catch{}}
+            return value.apply(target,args);};
+          return typeof value==='function'?value.bind(target):value;
+        }});
         const fixtureGet=fixtureListings&&options.method==='GET'&&
           (path==='/api/v1/job-postings'||path.startsWith('/api/v1/job-postings/')||path==='/api/v1/job-posting-metadata');
-        return apiDispatcher.dispatch({...options,origin:fixtureGet?'http://127.0.0.1:31537':apiOrigin},handler);
+        return apiDispatcher.dispatch({...options,origin:fixtureGet?'http://127.0.0.1:31537':apiOrigin},observed);
       }
     }
     setGlobalDispatcher(new ApiTransport());
@@ -95,6 +150,8 @@ try{
       const cookies=await target.cookies.get({url:origin});
       if(cookies.length)headers.set('Cookie',cookies.map(row=>row.name+'='+row.value).join('; '));
       const response=await fetch(url.href,{method,headers,body,redirect:'error',signal:options.signal});
+      if(flow&&method==='POST'&&url.pathname==='/api/v1/automation-input/jobs/'+flowJobId+'/action-program')
+        checkpoint({phase:response.ok?'created':'create_response_failed',creationStatus:response.status});
       for(const cookie of response.headers.getSetCookie()){
         const [pair,...attributes]=cookie.split(';'),split=pair.indexOf('='),name=pair.slice(0,split),value=pair.slice(split+1);
         const attrs=Object.fromEntries(attributes.map(part=>{const [key,...rest]=part.trim().split('=');return[key.toLowerCase(),rest.join('=')];}));
@@ -106,7 +163,8 @@ try{
       const safeHeaders=new Headers(response.headers);safeHeaders.delete('set-cookie');
       return new Response(response.body,{status:response.status,headers:safeHeaders});
     };
-  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath});
+  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,
+    fixtureTransportModule:pathToFileURL(join(desktop,'tests/generic-package-flow-transport.mjs')).href});
   stage='initial-page';
   await page.waitForURL(WEB_ORIGIN+'/',{waitUntil:'networkidle'});
   await page.goto(WEB_ORIGIN+'/auto-apply/',{waitUntil:'domcontentloaded'});
@@ -130,24 +188,30 @@ try{
   report.connectedState=(await status('ready')).state;
   report.deviceView=await api('/pc-question-devices');
   assert.ok(report.deviceView.capabilities.some(items=>items?.includes('generic-action.v1')));
-  if(uiPath){stage='ui-preview';const {inspectPackageApprovalFlow}=await import(pathToFileURL(uiPath).href);
-    report.uiPreview=await inspectPackageApprovalFlow(page,{outDir:out});}
+  if(flow){stage='approved-flow';const {runPackageApprovedFlow}=await import('./generic-package-flow-ui.mjs');
+    report.flow=await runPackageApprovedFlow(page,{outDir:out,flow});}
+  else if(uiPath){stage=pollingOnly?'ui-polling':'ui-preview';const helper=await import(pathToFileURL(uiPath).href);
+    const inspect=pollingOnly?helper.inspectPackagePolling:helper.inspectPackageApprovalFlow;
+    report[pollingOnly?'uiPolling':'uiPreview']=await inspect(page,{outDir:out});}
   const files=await readdir(join(profile,'automation-protected'));
   assert.ok(files.includes('device.enc'));report.protectedDeviceStored=true;
   const encrypted=await readFile(join(profile,'automation-protected/device.enc'));
   assert.equal(encrypted.includes(Buffer.from('"credential"')),false);
   report.rendererNodeDisabled=await page.evaluate(()=>typeof window.require==='undefined');
   report.sandbox=await electron.evaluate(({BrowserWindow})=>{const web=BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();return{sandbox:web.sandbox,contextIsolation:web.contextIsolation,nodeIntegration:web.nodeIntegration,webSecurity:web.webSecurity};});
-  report.logout=await api('/auth/logout','POST');assert.equal(report.logout.status,204);
-  await status('account_required');
+  if(!preserveSession){report.logout=await api('/auth/logout','POST');assert.equal(report.logout.status,204);
+    await status('account_required');}
+  else report.sessionPreserved=true;
   const events=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents);
   report.inputClaims=events.filter(row=>row.path.endsWith('/input/jobs/claim')).length;
   report.genericRecheckClaims=events.filter(row=>row.path.endsWith('/input/action-rechecks/claim')).length;
   assert.ok(report.inputClaims>0);assert.ok(report.genericRecheckClaims>0);
-  const count=events.filter(row=>row.path.endsWith('/claim')).length;await sleep(5500);
-  assert.equal((await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents)).filter(row=>row.path.endsWith('/claim')).length,count);
-  report.logoutStopsClaims=true;
-  report.success=true;
+  if(!preserveSession){const count=events.filter(row=>row.path.endsWith('/claim')).length;await sleep(5500);
+    assert.equal((await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents)).filter(row=>row.path.endsWith('/claim')).length,count);
+    report.logoutStopsClaims=true;}
+  report.harnessCompleted=true;
+  report.success=flow?report.flow?.readback?.status==='verified'&&!report.flow?.timedOut:false;
+  if(!flow)report.success=true;
 }catch(error){report.error=/^[A-Z_0-9]{1,100}$/.test(error.code??error.message)?error.code??error.message:'PACKAGE_AUTH_VERIFICATION_FAILED';
   report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-auth\.mjs:\d+/.test(line));
   if(['api-transport','initial-page'].includes(stage))report.transportError=error.message.slice(0,500);
@@ -157,6 +221,9 @@ try{
   process.exitCode=1;}
 finally{
   if(electron){report.requests=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents??[]).catch(()=>[]);
+    if(flow)report.fixtureTransport=await electron.evaluate(()=>globalThis.__jobisPackageFixture?.summary()??null).catch(()=>null);
+    if(flow){report.modelSuggestionRequests=report.requests.filter(row=>row.via==='node'&&row.path.endsWith('/actions/suggest')).length;
+      report.syntheticWriteRequests=report.fixtureTransport?.events?.filter(row=>row.method==='POST'&&row.phase==='policy_allowed_transport').length??0;}
     report.inputClaims=report.requests.filter(row=>row.path.endsWith('/input/jobs/claim')&&row.via==='node').length;
     report.genericRecheckClaims=report.requests.filter(row=>row.path.endsWith('/input/action-rechecks/claim')&&row.via==='node').length;
     await electron.close();}
