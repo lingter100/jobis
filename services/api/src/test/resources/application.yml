@@ -18,6 +18,8 @@ jobis:
     purge-enabled: false
   notifications:
     enabled: false
+  notice:
+    cleanup-enabled: false
   inquiry:
     cleanup-enabled: false
   auth:

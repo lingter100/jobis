@@ -41,6 +41,10 @@ jobis:
     purge-enabled: ${CAREER_PURGE_ENABLED:true}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
+  notice:
+    # 삭제한 공지는 보관 기간(기본 10일) 뒤 매일 03:40 정리 작업이 실제로 지운다
+    cleanup-enabled: ${NOTICE_CLEANUP_ENABLED:true}
+    deleted-retention: ${NOTICE_DELETED_RETENTION:P10D}
   inquiry:
     # 문의 자동 종료·보관 (ADR-0073). 30일은 기술 기본값이며 최종 기간은 TD-03에서 정한다
     cleanup-enabled: ${INQUIRY_CLEANUP_ENABLED:true}
