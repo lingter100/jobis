@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from .material_match_router import local_endpoint
-from .web_action_protocol import action_schema, messages, validate_action
+from .web_action_formatter import configured_format, messages_for_model
+from .web_action_protocol import action_schema, validate_action
 
 OUTPUT_TOKENS = 128
 MAX_TOKENIZER_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -57,6 +58,7 @@ def configured_backend():
     model_ref = os.environ.get("MATERIAL_MATCH_MODEL_REF", "")
     if any(not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", value) for value in (model, model_ref)):
         raise ValueError("MODEL_NOT_CONFIGURED")
+    configured_format(model_ref)
     return Backend(endpoint, model, model_ref)
 
 
@@ -95,7 +97,7 @@ async def propose(client, backend, observation):
     observed = observation.observed()
     body = {"model": backend.model, "temperature": 0, "seed": 214, "max_tokens": OUTPUT_TOKENS,
             "add_generation_prompt": True, "add_special_tokens": False,
-            "chat_template_kwargs": {"enable_thinking": False}, "messages": messages(observed),
+            "chat_template_kwargs": {"enable_thinking": False}, "messages": messages_for_model(backend.model_ref, observed),
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "web_action", "strict": True, "schema": action_schema()}}}
     await check_token_budget(client, backend, body)

@@ -8,6 +8,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from .material_match_router import _slot
+from .web_action_formatter import FormatterUnavailable
 from .web_action_protocol import MAX_REQUEST_BYTES, Observation, validate_action
 from .web_action_service import TokenBudgetExceeded, TokenizerUnavailable, configured_backend, https_origin, propose
 
@@ -27,7 +28,8 @@ async def suggest(request: Request, response: Response):
     try:
         backend = configured_backend()
     except ValueError:
-        raise HTTPException(503, "WEB_ACTION_NOT_CONFIGURED") from None
+        raise HTTPException(503, "WEB_ACTION_NOT_CONFIGURED",
+                            headers={"X-Web-Action-Model-Requests": "0"}) from None
     try:
         https_origin(request.headers.get("x-jobis-page-origin", ""))
     except ValueError:
@@ -52,6 +54,9 @@ async def suggest(request: Request, response: Response):
             attempted = 1
             value = await propose(client, backend, observation)
             value = validate_action(value, observation.observed())
+    except FormatterUnavailable:
+        raise HTTPException(503, "WEB_ACTION_NOT_CONFIGURED",
+                            headers={"Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0"}) from None
     except TokenBudgetExceeded as error:
         raise HTTPException(422, "WEB_ACTION_MODEL_CONTEXT_EXCEEDED", headers={
             "Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0",
