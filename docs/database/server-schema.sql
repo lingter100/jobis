@@ -683,6 +683,7 @@ CREATE TABLE major_job_category_map (
 -- =====================================================================
 -- 공지사항 (WF-ADM-10, 필수)
 -- 게시·내림 이력은 admin_audit_log(NOTICE_PUBLISH·NOTICE_UNPUBLISH)에 남긴다
+-- 삭제는 deleted_at만 기록하고 10일 뒤 정리 작업이 실제로 지운다. 게시 중인 공지는 수정·삭제할 수 없다
 -- =====================================================================
 
 CREATE TABLE notice (
@@ -694,10 +695,12 @@ CREATE TABLE notice (
   created_by    BIGINT        NOT NULL COMMENT '작성한 운영자 회원 ID (role = ADMIN)',
   created_at    DATETIME      NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at    DATETIME      NOT NULL COMMENT '수정 시각 (UTC)',
+  deleted_at    DATETIME      NULL     COMMENT '삭제 시각 (UTC). NULL이 아니면 삭제 대기로 목록·조회에서 빠지고 보관 기간 뒤 실제 삭제',
   PRIMARY KEY (id),
+  KEY idx_notice_deleted (deleted_at),
   CONSTRAINT fk_notice_creator FOREIGN KEY (created_by) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='서비스 공지사항. 운영자만 작성한다. 내리려면 published_at을 NULL로 바꾸거나 행을 삭제한다';
+  COMMENT='서비스 공지사항. 운영자만 작성한다. 내리면 published_at을 NULL로 바꾸고, 삭제하면 deleted_at을 기록한다';
 
 
 -- =====================================================================

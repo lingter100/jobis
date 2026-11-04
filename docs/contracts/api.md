@@ -475,14 +475,19 @@ WF-ADM-10·SC-31. 공지 상태는 저장하지 않고 조회 시각으로 계�
 
 | 메서드·경로 | 동작 |
 | --- | --- |
-| `GET /admin/notices?page&size` | 작성 중·예약을 포함한 전체 공지를 ID 최신순으로. 항목은 `id`·`title`·`pinned`·`status`·`publishedAt`·`updatedAt` |
+| `GET /admin/notices?page&size` | 작성 중·예약을 포함한 전체 공지를 ID 최신순으로. 삭제 대기 공지는 뺀다. 항목은 `id`·`title`·`pinned`·`status`·`publishedAt`·`updatedAt` |
 | `GET /admin/notices/{id}` | 본문·상태·생성·수정 시각 포함 상세 |
 | `POST /admin/notices` | 작성. 항상 작성 중으로 저장하고 `201 Created` |
-| `PUT /admin/notices/{id}` | 제목·본문·상단 고정 수정. 게시 상태는 바꾸지 않는다 |
+| `PUT /admin/notices/{id}` | 제목·본문·상단 고정 수정. 게시 상태는 바꾸지 않는다. 작성 중·예약 공지만 가능하고 게시 중이면 `409 NOTICE_PUBLISHED_LOCKED`("게시 중인 게시글입니다.") |
+| `DELETE /admin/notices/{id}` | 삭제. 작성 중·예약 공지만 가능하고 게시 중이면 `409 NOTICE_PUBLISHED_LOCKED`. `deleted_at`만 기록하고 `204 No Content`. 감사 로그는 남기지 않는다 |
 | `POST /admin/notices/{id}/publish` | 게시. 본문 `{ "publishAt": "..." }`는 생략 가능하며 비었거나 지난 시각이면 지금, 미래면 예약. 작성 중·예약 공지만 가능하고 게시 중이면 `409 NOTICE_ALREADY_PUBLISHED`. 감사 로그 `NOTICE_PUBLISH` |
 | `POST /admin/notices/{id}/unpublish` | 내리기. 게시 시각을 지워 작성 중으로 되돌린다. 작성 중이면 `409 NOTICE_NOT_PUBLISHED`. 감사 로그 `NOTICE_UNPUBLISH` |
 
-작성·수정 요청은 `{ "title": "...", "body": "...", "pinned": false }`다. 제목은 앞뒤 공백 제거 후 1~200자, 본문은 공백만이 아닌 1~20,000자다. 없는 공지는 `404 NOTICE_NOT_FOUND`다. 감사 로그의 변경 내용에는 제목과 게시(또는 내리기 전) 시각을 남긴다. 공지 삭제 API는 없다.
+작성·수정 요청은 `{ "title": "...", "body": "...", "pinned": false }`다. 제목은 앞뒤 공백 제거 후 1~200자, 본문은 공백만이 아닌 1~20,000자다. 없거나 삭제 대기인 공지는 모든 관리자 API에서 `404 NOTICE_NOT_FOUND`다. 감사 로그의 변경 내용에는 제목과 게시(또는 내리기 전) 시각을 남긴다. 게시 중인 공지는 내린 뒤 수정·삭제한다.
+
+#### 공지 정리 작업
+
+API가 매일 03:40(한국 시간)에 실행한다. 삭제한 지 10일(`NOTICE_DELETED_RETENTION`)이 지난 공지를 실제로 지운다. 복구 기능은 없으며, 보관 기간은 실수로 지운 공지를 DB에서 되살릴 수 있게 두는 기간이다. 시스템 동작이라 감사 로그 대신 서버 로그에 건수만 남긴다. `NOTICE_CLEANUP_ENABLED=false`면 실행하지 않는다.
 
 ## FAQ API
 

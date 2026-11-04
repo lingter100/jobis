@@ -469,6 +469,7 @@ erDiagram
         BOOLEAN pinned
         DATETIME published_at "NULL=비공개"
         BIGINT created_by FK
+        DATETIME deleted_at "NULL 아니면 삭제 대기, 10일 뒤 실제 삭제"
     }
 ```
 
