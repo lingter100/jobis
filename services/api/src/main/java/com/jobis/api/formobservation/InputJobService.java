@@ -122,6 +122,39 @@ public class InputJobService {
     lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");var row=expire(row(owner,id));
     require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");require(row.leaseHash!=null&&row.leaseHash.equals(hash(token)),409,"INPUT_JOB_LEASE_INVALID");return row;
   }
+  record WebActionContext(long owner,String state,String targetHash,String origin,String observation,
+      String approval,String anchorHash,String anchorRevision) {}
+  /** 추론 전후 읽기 검증. 임대 연장·상태 변경·입력/저장 승인 발급은 하지 않는다. */
+  WebActionContext webActionContext(String device,String credential,String id,WebActionInput.Request input) {
+    work.enabled();long owner=deviceOwner(device,credential);owner(owner,input.expectedOwnerId());
+    var pending=row(owner,id);require(pending.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+    // 공고 원문 변경 확인은 DB 잠금 밖에서 한다.
+    var target=work.gateway.materialTarget(pending.posting,pending.position);
+    return work.tx.execute(tx->{
+      lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
+      var row=row(owner,id);require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+      require(row.leaseHash!=null&&row.leaseHash.equals(hash(input.leaseToken())),409,"INPUT_JOB_LEASE_INVALID");
+      require(row.leaseUntil!=null&&now().isBefore(row.leaseUntil)&&now().isBefore(row.expires),409,"INPUT_JOB_LEASE_EXPIRED");
+      require(Set.of("observing","awaiting_approval","input_queued","applying").contains(row.state),409,"INPUT_JOB_STATE_CHANGED");
+      require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
+      String origin=WebActionInput.origin((String)row.target.get("applicationUrl"),false);
+      require(origin.equals(WebActionInput.origin(input.pageOrigin(),true)),422,"WEB_ACTION_ORIGIN_MISMATCH");
+      String anchorHash=null,anchorRevision=null;
+      if(row.observation==null) {
+        require(input.anchorObservationId()==null&&input.anchorObservationHash()==null&&input.anchorPageRevision()==null,
+            409,"WEB_ACTION_OBSERVATION_CHANGED");
+      } else {
+        require(input.anchorObservationId()!=null&&row.observation.equals(input.anchorObservationId().toString()),409,"WEB_ACTION_OBSERVATION_CHANGED");
+        var view=approvals.getObservation(owner,row.observation);var observation=(InputApprovalInput.Observation)view.get("observation");
+        anchorHash=(String)view.get("observationHash");anchorRevision=observation.pageRevision();
+        require(device.equals(view.get("deviceId"))&&input.siteSessionId().equals(observation.siteSessionId())
+            &&anchorHash.equals(input.anchorObservationHash())&&anchorRevision.equals(input.anchorPageRevision())
+            &&row.targetHash.equals(FormWorkspaceService.hash(view.get("target")))
+            &&now().isBefore(Instant.parse((String)view.get("expiresAt"))),409,"WEB_ACTION_OBSERVATION_CHANGED");
+      }
+      return new WebActionContext(owner,row.state,row.targetHash,origin,row.observation,row.approval,anchorHash,anchorRevision);
+    });
+  }
   public Map<String,Object> heartbeat(String device,String credential,String id,Lease input) {
     long owner=deviceOwner(device,credential);return work.tx.execute(tx->{var row=leased(owner,device,credential,id,input.leaseToken());
       if(ACTIVE.contains(row.state))steps.check(id,owner);

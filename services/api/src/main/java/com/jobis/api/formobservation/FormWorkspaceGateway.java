@@ -88,4 +88,27 @@ public class FormWorkspaceGateway {
   public Map<String,Object> runner(String action,Map<String,Object> data){return call(runner,"/sessions/"+action,token,data,2_000_000);}
   public Map<String,Object> prepare(Map<String,Object> data){return call(ai,"/internal/session-form/prepare",formToken,data,2_000_000);}
   public Map<String,Object> suggestMaterials(Map<String,Object> data){return call(ai,"/internal/material-match/suggest",formToken,data,50_000);}
+  public record ActionSuggestion(Map<String,Object> suggestion,String modelRef) {}
+  /** 페이지 출처는 검증한 origin만 전달한다. PC 기기 토큰·회원 ID·URL 경로는 넘기지 않는다. */
+  public ActionSuggestion suggestAction(Map<String,Object> data,String pageOrigin) {
+    if(formToken==null||formToken.length()<32)throw new FormWorkspaceService.Failure(503,"FORM_WORKSPACE_NOT_CONFIGURED");
+    String origin=WebActionInput.origin(pageOrigin,true);
+    try {
+      var request=HttpRequest.newBuilder(URI.create(ai+"/internal/web-action/suggest"))
+          .timeout(Duration.ofSeconds(35)).header("Authorization","Bearer "+formToken)
+          .header("Content-Type","application/json").header("X-Jobis-Page-Origin",origin)
+          .POST(HttpRequest.BodyPublishers.ofString(FormObservationValidator.canonical(data))).build();
+      var response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());
+      try(var in=response.body()) {
+        byte[] bytes=in.readNBytes(32769);
+        if(bytes.length>32768)throw new FormWorkspaceService.Failure(502,"WEB_ACTION_RESPONSE_TOO_LARGE");
+        if(response.statusCode()!=200)throw new FormWorkspaceService.Failure(
+            Set.of(422,429,503).contains(response.statusCode())?response.statusCode():502,"WEB_ACTION_PROVIDER_UNAVAILABLE");
+        return new ActionSuggestion(FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)),
+            response.headers().firstValue("X-Web-Action-Model-Ref").orElse(null));
+      }
+    } catch(FormWorkspaceService.Failure e){throw e;}
+    catch(InterruptedException e){Thread.currentThread().interrupt();throw new FormWorkspaceService.Failure(503,"WEB_ACTION_PROVIDER_UNAVAILABLE");}
+    catch(Exception e){throw new FormWorkspaceService.Failure(502,"WEB_ACTION_PROVIDER_UNAVAILABLE");}
+  }
 }

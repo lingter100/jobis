@@ -1,0 +1,58 @@
+package com.jobis.api.formobservation;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+/** 다음 행동 제안만 반환한다. 회원 원문·파일·세션과 쓰기 승인은 이 경로에서 조회하지 않는다. */
+@Service
+public class WebActionSuggestionService {
+  private final InputJobService jobs;
+  private final FormWorkspaceGateway gateway;
+  private final ObjectMapper json;
+  private final Clock clock;
+  private final Map<String,Pending> latest=new ConcurrentHashMap<>();
+  private record Pending(long sequence,UUID session,String hash,Instant expires) {}
+  private static final Set<String> ACTIONS=Set.of("click","fill","select","check","upload","done","needs_user_input");
+  public WebActionSuggestionService(InputJobService jobs,FormWorkspaceGateway gateway,ObjectMapper json,Clock clock) {
+    this.jobs=jobs;this.gateway=gateway;this.json=json;this.clock=clock;
+  }
+  private static void require(boolean ok,int status,String code) {if(!ok)throw new FormWorkspaceService.Failure(status,code);}
+  @SuppressWarnings("unchecked")
+  public WebActionInput.Response suggest(String device,String credential,String id,WebActionInput.Request input) {
+    require(input.elements().stream().map(WebActionInput.Element::ref).distinct().count()==input.elements().size(),422,"WEB_ACTION_DUPLICATE_REF");
+    require(input.elements().stream().noneMatch(e->Set.of("password","hidden","reset").contains(Objects.toString(e.type(),"").toLowerCase(Locale.ROOT))),422,"WEB_ACTION_CONTROL_INVALID");
+    var observed=Map.<String,Object>of("goal",input.goal(),"history",input.history(),"elements",input.elements());
+    String canonical=FormObservationValidator.canonical(json.convertValue(observed,Map.class));
+    require(canonical.getBytes(StandardCharsets.UTF_8).length<=60000,413,"WEB_ACTION_OBSERVATION_TOO_LARGE");
+    String observationHash=FormObservationValidator.hash(canonical);
+    var before=jobs.webActionContext(device,credential,id,input);
+    String key=device+":"+id;
+    var pending=new Pending(input.sequence(),input.siteSessionId(),observationHash,clock.instant().plusSeconds(300));
+    synchronized(latest) {
+      latest.entrySet().removeIf(e->!clock.instant().isBefore(e.getValue().expires));
+      require(latest.size()<1000 || latest.containsKey(key),429,"WEB_ACTION_CAPACITY");
+      var previous=latest.get(key);
+      require(previous==null || previous.session.equals(pending.session),409,"WEB_ACTION_SESSION_CHANGED");
+      require(previous==null || pending.sequence>previous.sequence,409,"WEB_ACTION_SEQUENCE_STALE");
+      latest.put(key,pending);
+    }
+    var response=gateway.suggestAction(json.convertValue(observed,Map.class),before.origin());
+    var after=jobs.webActionContext(device,credential,id,input);
+    require(before.equals(after),409,"WEB_ACTION_CONTEXT_CHANGED");
+    synchronized(latest) {require(latest.get(key)==pending,409,"WEB_ACTION_OBSERVATION_SUPERSEDED");}
+    var value=response.suggestion();
+    require(value!=null&&value.keySet().equals(Set.of("action","element_ref"))
+        &&value.get("action") instanceof String action&&ACTIONS.contains(action),502,"WEB_ACTION_RESPONSE_INVALID");
+    String action=(String)value.get("action");Object ref=value.get("element_ref");
+    boolean terminal=Set.of("done","needs_user_input").contains(action);
+    require(terminal?ref==null:ref instanceof String s&&input.elements().stream().anyMatch(e->e.ref().equals(s)),502,"WEB_ACTION_RESPONSE_INVALID");
+    require(response.modelRef()!=null&&response.modelRef().matches("[A-Za-z0-9_.:/-]{1,200}"),502,"WEB_ACTION_RESPONSE_INVALID");
+    return new WebActionInput.Response("web-action-suggestion.v1",id,input.sequence(),input.siteSessionId(),
+        input.pageRevision(),observationHash,response.modelRef(),new WebActionInput.Proposal(action,(String)ref),false,false);
+  }
+}

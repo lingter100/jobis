@@ -1,0 +1,54 @@
+package com.jobis.api.formobservation;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.net.URI;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/** 범용 관찰 계약. DOM ref는 이번 관찰에만 유효하며 버튼 이름으로 실행권을 만들지 않는다. */
+public final class WebActionInput {
+  private WebActionInput() {}
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Element(
+      @NotBlank @Pattern(regexp="e[0-9]{1,4}") String ref,
+      @NotBlank @Pattern(regexp="[a-z][a-z0-9-]{0,31}") String tag,
+      @NotNull @Size(max=64) String role,@NotNull @Size(max=1000) String name,
+      @Size(max=40) String type,@Size(max=1000) String value,Boolean valuePresent,
+      @Pattern(regexp="[a-f0-9]{64}") String stateSha256,@Size(max=1000) String context,
+      @Pattern(regexp="true|false") String expanded,Boolean readonly,Boolean required,Boolean checked,
+      @Size(max=100) List<@NotNull @Size(max=300) String> options,
+      @Size(max=100) List<@NotNull @Size(max=300) String> selected,
+      @JsonProperty("max_length") @Min(0) @Max(1000000) Integer maxLength) {}
+  public record Request(
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,
+      @NotNull UUID siteSessionId,@NotBlank @Size(max=255) String pageOrigin,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
+      @Min(1) @Max(10000) long sequence,
+      UUID anchorObservationId,@Pattern(regexp="[a-f0-9]{64}") String anchorObservationHash,
+      @Pattern(regexp="[a-f0-9]{64}") String anchorPageRevision,
+      @NotBlank @Size(max=4000) String goal,
+      @NotNull @Size(max=20) List<@NotNull @Size(max=2000) String> history,
+      @NotNull @Size(min=1,max=256) List<@NotNull @Valid Element> elements) {}
+  public record Proposal(String action,String element_ref) {}
+  public record Response(String contractVersion,String jobId,long sequence,UUID siteSessionId,
+      String pageRevision,String observationHash,String modelRef,Proposal suggestion,
+      boolean inputAuthorized,boolean submissionAuthorized) {}
+  static String origin(String value,boolean originOnly) {
+    try {
+      var uri=URI.create(value);var host=uri.getHost();
+      if(!"https".equals(uri.getScheme()) || host==null || uri.getUserInfo()!=null || uri.getFragment()!=null
+          || uri.getPort()!=-1&&uri.getPort()!=443 || !host.contains(".") || host.matches("[0-9.]+")
+          || !host.matches("[A-Za-z0-9.-]+") || host.endsWith(".localhost") || host.endsWith(".local")
+          || host.endsWith(".internal") || originOnly&&(!uri.getRawPath().isEmpty()||uri.getRawQuery()!=null))
+        throw new IllegalArgumentException();
+      return "https://"+host.toLowerCase(Locale.ROOT);
+    } catch(IllegalArgumentException | NullPointerException e) {
+      throw new FormWorkspaceService.Failure(422,"WEB_ACTION_ORIGIN_INVALID");
+    }
+  }
+}
