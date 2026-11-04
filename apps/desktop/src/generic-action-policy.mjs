@@ -19,6 +19,12 @@ export const GENERIC_RISK = /최종\s*(?:제출|지원)|제출|지원\s*완료|�
 export const GENERIC_DRAFT = /임시\s*저장|\bsave\s+(?:a\s+)?draft\b/i;
 const actions = new Set(['click','fill','select','check','upload','done','needs_user_input']);
 const leases = new WeakSet();
+const publicAssetTypes = new Set(['script','stylesheet','image','font','media','manifest']);
+
+function approvedPageAsset(request, allowedOrigin) {
+  if(request.method()!=='GET'||request.isNavigationRequest()||!publicAssetTypes.has(request.resourceType()))return false;
+  try{return new URL(request.frame().url()).origin===allowedOrigin;}catch{return false;}
+}
 
 export function genericIrreversibleUrl(url){
   if(/(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname))return true;
@@ -88,6 +94,8 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const irreversible = genericIrreversibleUrl(url);
     const read = ['GET','HEAD','OPTIONS'].includes(method);
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
+    // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
+    if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);
     const current=active;
     const requestKey=genericDigest([method,url.href,genericHash(payload)]);
