@@ -7,7 +7,7 @@ import { executeGenericAction } from './generic-action-executor.mjs';
 import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
-import { createGenericCoverage } from './generic-action-coverage.mjs';
+import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
 import { genericSaveRecoveryFeedback } from './generic-save-recovery.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
@@ -171,9 +171,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials});
         journal.completion.coverage=coverage.summary();
+        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);
         if(journal.completion.blocked){
           const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
-            attempts:journal.saveRecoveries?.length??0,remainingSteps:program.maxSteps-step-1});
+            attempts:journal.saveRecoveries?.length??0,remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot)});
           if(feedback){
             journal.saveRecoveries??=[];
             journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,feedback,writeDispatched:false});
@@ -188,14 +189,26 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       const bound=()=>({programId:program.id,sequence,siteSessionId:journal.siteSessionId,observationHash:proposal.observationHash,
         pageRevision:observation.pageRevision,action:proposal.suggestion});
-      const receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
-        checkAction:plan=>policy.checkAction(plan),knownMaterials:[...knownMaterials.values()],
+      let receipt,materialResolved=false,authorizationAttempted=false;
+      try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
+        checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],
         resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,bound(),localSignal);
-          if(material)for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);
+          if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
           return material;}catch(error){coverage.resolution(snapshot,proposal.suggestion.element_ref,error);throw error;}},
         resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
-        journal:actionJournal,signal:localSignal});
+        journal:actionJournal,signal:localSignal});}
+      catch(error){
+        const field=coverage.field(snapshot,proposal.suggestion.element_ref);
+        if(error?.code==='WEB_ACTION_MATERIAL_MISSING'&&!materialResolved&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false){
+          journal.optionalNoMaterial??=[];
+          genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false});
+          history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false}));
+          await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        throw error;
+      }
       if(receipt.materialRef){
         try{for(const item of receipt.fileMaterials??[{materialRef:receipt.materialRef}]){
           const expected=await genericReadbackExpectation(snapshot,receipt,knownMaterials.get(item.materialRef));
@@ -215,6 +228,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(['done','needs_user_input'].includes(receipt.action)){
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials});
         journal.completion.coverage=coverage.summary();
+        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
@@ -247,6 +261,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
         missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[]};
       journal.completion.coverage=coverage.summary();
+      journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);
     }
     if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
     let reported=false;
@@ -260,7 +275,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
-        ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
+        ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0),
+        ...journal.completion.coverage.items.filter(row=>['unprocessed','ambiguous','existing_unverified'].includes(row.status)||row.status==='unavailable'&&row.required)].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
       '작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
     throw error;
   } finally {

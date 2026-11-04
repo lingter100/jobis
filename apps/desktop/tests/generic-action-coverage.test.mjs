@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
-import { createGenericCoverage } from '../src/generic-action-coverage.mjs';
+import { createGenericCoverage,genericCoverageSaveReady } from '../src/generic-action-coverage.mjs';
 
 test('선택 항목·이전 단계·동명 반복을 보존하고 모델 미호출을 자료없음으로 보지 않는다',async()=>{
   const server=createServer((_request,response)=>{response.setHeader('content-type','text/html;charset=utf-8');response.end('<label>Career<input></label><label>Saved<input value="private existing"></label><label>School<input></label><label>School<input></label><label>Document<input type="file"></label><button>Next</button>');});
@@ -37,4 +37,29 @@ test('선택 항목·이전 단계·동명 반복을 보존하고 모델 미호�
     snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,4);
     assert.equal(coverage.summary().observedFields,11);assert.equal(coverage.summary().items.find(row=>row.label==='New role').status,'unprocessed');
   }finally{await coverage.close();await snapshot?.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('검색어 입력만으로 학교 선택을 완료 처리하지 않으며 자료없는 선택 항목은 구분한다',async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const page=await browser.newPage(),origin='https://example.com',coverage=createGenericCoverage();let snapshot;
+  try{
+    await page.route(origin+'/**',route=>route.fulfill({contentType:'text/html',body:'<label>School<input role="combobox"></label><label>Optional career<input></label>'}));
+    await page.goto(origin+'/form');
+    snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'7',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{}});
+    await coverage.observe(snapshot,1);
+    const school=[...snapshot.targets.values()].find(row=>row.meta.name==='School');
+    const career=[...snapshot.targets.values()].find(row=>row.meta.name==='Optional career');
+    await school.handle.fill('Approved school');
+    const receipt={verified:true,elementRef:school.element.ref,operationId:'a'.repeat(64),materialRef:'profile:school'};
+    await coverage.receipt(snapshot,receipt);
+    assert.equal(coverage.summary().existingUnverifiedFields,1);
+    assert.equal(genericCoverageSaveReady(coverage.summary()),false);
+    coverage.resolution(snapshot,career.element.ref,{code:'WEB_ACTION_MATERIAL_MISSING'});
+    assert.equal(coverage.summary().unavailableFields,1);
+    await coverage.receipt(snapshot,{...receipt,selection:{labelVerified:true,serverCodeVerified:false}});
+    assert.equal(genericCoverageSaveReady(coverage.summary()),true);
+    assert.equal(coverage.summary().wholeFormComplete,false);
+    coverage.state.fields.find(row=>row.elementRef===career.element.ref).required=true;
+    assert.equal(genericCoverageSaveReady(coverage.summary()),false);
+  }finally{await coverage.close();await snapshot?.close();await browser.close();}
 });

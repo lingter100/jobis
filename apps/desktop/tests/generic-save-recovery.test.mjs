@@ -19,3 +19,14 @@ test('실제 빈칸 피드백만 허용하며 충돌·동의·업로드·불명�
   assert.equal(genericSaveRecoveryFeedback({...args,completion:{...completion,missingRequired:[{elementRef:'e0',kind:'file'}]}}),null);
   assert.equal(genericSaveRecoveryFeedback({...args,completion:{...completion,blocked:false}}),null);
 });
+
+test('현재의 미처리 항목만 재판단하고 이전 단계·기존값·검색 모호성은 저장 전에 멈춘다',()=>{
+  const field={fieldKey:'a',elementRef:'e0',status:'unprocessed',required:false};
+  const coverage={overflow:false,unprocessedFields:1,ambiguousFields:0,existingUnverifiedFields:0,items:[field]};
+  const args={completion:{blocked:true,missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],coverage},
+    observation:{unreadReasons:[],elements:[{ref:'e0',name:'School',context:'Education'}]},attempts:0,remainingSteps:5,currentFields:[field]};
+  assert.deepEqual(JSON.parse(genericSaveRecoveryFeedback(args)).issues,[{ref:'e0',issue:'observed_field_not_reviewed'}]);
+  assert.equal(genericSaveRecoveryFeedback({...args,currentFields:[]}),null);
+  for(const changed of [{ambiguousFields:1},{existingUnverifiedFields:1},{overflow:true}])
+    assert.equal(genericSaveRecoveryFeedback({...args,completion:{...args.completion,coverage:{...coverage,...changed}}}),null);
+});

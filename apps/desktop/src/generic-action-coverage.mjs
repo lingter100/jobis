@@ -9,6 +9,12 @@ const editable=meta=>!meta.disabled&&!excluded.has(meta.type)&&(
 const populated=meta=>Array.isArray(meta.state)?meta.state.length>0:meta.state&&typeof meta.state==='object'?
   meta.state.value!=='':meta.state!==''&&meta.state!==false&&meta.state!==null;
 
+/** 전체 처리로 승인한 작업의 마지막 저장 경계. 자료 없음이 확인된 선택 항목만 제외한다. */
+export function genericCoverageSaveReady(coverage){
+  return !!coverage&&!coverage.overflow&&coverage.unprocessedFields===0&&coverage.ambiguousFields===0&&
+    coverage.existingUnverifiedFields===0&&!coverage.items.some(row=>row.status==='unavailable'&&row.required);
+}
+
 /** 보호 journal만 갱신한다. DOM 원문이나 모델 입력은 바꾸지 않는다. */
 export function createGenericCoverage(state={schemaVersion:'generic-coverage-journal.v1',pages:[],fields:[]}){
   const frames=new Map(),current=new WeakMap(),omitted=new Set();
@@ -28,6 +34,8 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     kind:row.kind,required:row.required,status:row.status,
     ...(row.operationId?{operationId:row.operationId}:{}),...(row.materialRef?{materialRef:row.materialRef}:{})});
   return {state,
+    field:(snapshot,ref)=>{const row=rowFor(snapshot,ref);return row?publicItem(row):null;},
+    currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
     async observe(snapshot,sequence){
       const pageKey=genericDigest(snapshot.pageUrl),refs=new Map(),batch=[];
       for(const [ref,target] of snapshot.targets){
@@ -64,7 +72,9 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       const meta=await target.handle.evaluate(describeGenericElement);
       // 재렌더 후 공통 실행기가 유일한 제어를 재확인한 경우만 같은 확인 기록에 연결한다.
       const map=frames.get(target.frame);if(map)await target.handle.evaluate((element,{map,key,signature})=>map.set(element,{key,signature}),{map,key:row.fieldKey,signature:row.signature});
-      row.status=row.identityAmbiguous?'ambiguous':'confirmed';row.stateSha256=genericDigest(meta.state);
+      // 검색어가 원문과 같아도 연결된 선택지를 고른 증거가 없으면 선택 완료가 아니다.
+      row.status=row.identityAmbiguous?'ambiguous':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
+        'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
     },
     summary(){

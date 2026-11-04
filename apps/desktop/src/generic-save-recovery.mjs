@@ -1,10 +1,20 @@
 import { GENERIC_RISK } from './generic-action-policy.mjs';
 
 /** 검증된 빈칸만 알린다. 다음 행동·자료·값을 정답으로 제공하지 않는다. */
-export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps}) {
+export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[]}) {
   if(attempts>=2||remainingSteps<1||!completion?.blocked||observation.unreadReasons.length||
     completion.mismatchedApproved.length||completion.pendingUploads.length)return null;
+  const coverage=completion.coverage;
+  if(coverage&&(coverage.overflow||coverage.ambiguousFields||coverage.existingUnverifiedFields||
+    coverage.items.some(row=>row.status==='unavailable'&&row.required)))return null;
   const reasons=new Map();
+  if(coverage?.unprocessedFields){
+    const remaining=coverage.items.filter(row=>row.status==='unprocessed'),current=new Map(currentFields.map(row=>[row.fieldKey,row]));
+    if(remaining.length!==coverage.unprocessedFields||remaining.some(row=>!current.has(row.fieldKey)))return null;
+    for(const row of remaining){const element=observation.elements.find(item=>item.ref===current.get(row.fieldKey).elementRef);
+      if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
+      reasons.set(element.ref,'observed_field_not_reviewed');}
+  }
   for(const field of completion.missingRequired){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
