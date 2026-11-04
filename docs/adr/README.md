@@ -131,3 +131,6 @@
 | [0114](0114-fairy-approved-draft.md) | Fairy 지원서의 단계별 승인 저장 연결 | 제안 |
 | [0115](0115-interrupted-input-draft-recovery.md) | 중단 입력 원본을 분리한 승인 저장 복구 | 제안 |
 | [0116](0116-search-selection-draft-proof.md) | 검색 선택 코드의 저장 승인과 재조회 검증 | 제안 |
+| [0117](0117-recovered-selection-pending-files.md) | 검색 선택 복구와 미전송 첨부 분리 | 제안 |
+| [0118](0118-model-driven-dom-actions.md) | 모델 주도 DOM 행동과 공통 실행기 비교 | 승인 |
+| [0119](0119-generic-input-program-scope.md) | 범용 입력 프로그램의 자료 범위 승인 | 제안 |
