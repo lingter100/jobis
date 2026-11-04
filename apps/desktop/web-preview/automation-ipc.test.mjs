@@ -70,3 +70,19 @@ test('중단 복구는 로그인한 앱의 중앙 작업만 넘기며 외부 프
  await assert.rejects(()=>run({...event,senderFrame:{...event.senderFrame}},id));assert.equal(calls,0);
  await run(event,id);assert.equal(calls,1);stop();assert.equal(handlers.size,0);
 });
+
+test('범용 미저장 재개는 같은 앱의 중앙 작업만 받고 임의 값·외부 프레임은 거부한다',async()=>{
+ const {window,event}=fixture(),handlers=new Map(),id='11111111-1111-4111-8111-111111111111';let loggedIn=false,reads=0,resumes=0;
+ const job={id,ownerId:'1',state:'needs_review',executionMode:'generic-action.v1'};
+ const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+  getAgent:()=>({status:()=>({state:'paused_unsaved'}),readGenericPause:async value=>{assert.equal(value,job);reads++;return{available:true};},
+   resumeGenericInput:async value=>{assert.equal(value,job);resumes++;}}),
+  requireLogin:async()=>{if(!loggedIn)throw Error('LOGIN_REQUIRED');},readInputJob:async key=>{assert.equal(key,id);return job;}});
+ const read=handlers.get('jobis:automation:generic-pause'),resume=handlers.get('jobis:automation:resume-generic');
+ await assert.rejects(()=>resume(event,id),/LOGIN_REQUIRED/);loggedIn=true;
+ for(const args of [[],['file:///private'],[id,{replay:true}]])await assert.rejects(()=>resume(event,...args));
+ await assert.rejects(()=>read({...event,senderFrame:{...event.senderFrame}},id));
+ assert.deepEqual(await read(event,id),{available:true});assert.equal(reads,1);assert.equal(resumes,0);
+ assert.equal((await resume(event,id)).state,'paused_unsaved');assert.equal(resumes,1);
+ stop();assert.equal(handlers.size,0);
+});

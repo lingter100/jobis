@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import { captureGenericActionPage } from './generic-action-observer.mjs';
+import { inspectGenericSelectedFiles } from './generic-file-selection.mjs';
+import { inputAuthenticationRequired } from './input-authentication.mjs';
+import { genericDigest,genericPlanDigest,genericRequire } from './generic-action-policy.mjs';
+
+const key=job=>'generic-job-'+job.id;
+const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
+const acknowledgements=row=>row.receipts.map(receipt=>({operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt)}))
+  .sort((left,right)=>left.operationId.localeCompare(right.operationId));
+
+/** 미저장 DOM은 이 앱 프로세스 메모리에만 둔다. 보호 기록은 재입력 권한이 아니다. */
+export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000}){
+  let held=null,timer=null;
+  const write=async row=>store.write(key(row.job),row.journal);
+  async function close(reason='closed'){
+    const row=held;if(!row)return;
+    held=null;if(timer)clearTimeout(timer);timer=null;
+    row.journal.pause={...row.journal.pause,state:'closed',closedReason:reason,closedAt:now(),
+      browserPreserved:false,resumeAuthorized:false,persisted:false};
+    await write(row).catch(()=>{});
+    await row.coverage.close().catch(()=>{});await row.session.close().catch(()=>{});
+    row.knownMaterials?.clear();
+  }
+  const valid=async(device,job,assertOwner)=>{
+    await assertOwner();
+    genericRequire(held&&held.job.id===job.id&&held.device.ownerId===device.ownerId&&held.device.deviceId===device.deviceId&&
+      job.ownerId===device.ownerId&&job.deviceId===device.deviceId,'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
+    if(now()>=held.journal.pause.expiresAt||held.session.page.isClosed()){
+      await close('session_expired_or_closed');throw Error('PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
+    }
+    genericRequire(['needs_review','observing'].includes(job.state),'PC_GENERIC_RESUME_JOB_CHANGED');
+    return held;
+  };
+  return {
+    get occupied(){return !!held;},
+    async retain(row){
+      genericRequire(!held&&!row.session.page.isClosed(),'PC_GENERIC_PAUSED_SESSION_BUSY');
+      const expiresAt=Math.min(now()+ttlMs,Date.parse(row.program.expiresAt),Date.parse(row.device.expiresAt));
+      genericRequire(expiresAt>now(),'PC_GENERIC_PAUSED_SESSION_EXPIRED');
+      row.journal.pause={schemaVersion:'generic-live-pause.v1',state:'held',pausedAt:now(),expiresAt,
+        browserPreserved:true,resumeAuthorized:false,persisted:false,receiptsSha256:genericPlanDigest(acknowledgements(row))};
+      row.resumeId=null;row.proof=null;
+      await write(row);held=row;
+      timer=setTimeout(()=>void close('retention_expired'),Math.max(1,expiresAt-now()));timer.unref?.();
+      return true;
+    },
+    async status({device,job,assertOwner}){
+      try{const row=await valid(device,job,assertOwner);return {available:true,browserPreserved:true,persisted:false,
+        resumeAuthorized:false,expiresAt:new Date(row.journal.pause.expiresAt).toISOString(),
+        confirmedOperations:row.journal.acknowledgedOperations?.length??0};}
+      catch(error){if(error.message?.startsWith('PC_APP_'))throw error;return {available:false,browserPreserved:false,
+        persisted:false,resumeAuthorized:false,reason:'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE'};}
+    },
+    async inspect({device,job,assertOwner}){
+      const row=await valid(device,job,assertOwner),page=row.session.page;
+      genericRequire(new URL(page.url()).origin===row.program.origin&&!await inputAuthenticationRequired(page,row.program.origin),
+        'PC_GENERIC_RESUME_LOGIN_REQUIRED');
+      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'),
+        'PC_GENERIC_RESUME_ACTION_UNCONFIRMED');
+      const acknowledged=new Set(row.journal.acknowledgedOperations??[]);
+      genericRequire(row.receipts.every(receipt=>acknowledged.has(receipt.operationId)),'PC_GENERIC_RESUME_ACK_MISSING');
+      genericRequire(!row.receipts.some(receipt=>receipt.saveRequested),'PC_GENERIC_RESUME_SAVE_REQUIRES_RECHECK');
+      const expectations=row.journal.readbackExpectations??[];
+      genericRequire(expectations.length===row.receipts.reduce((sum,receipt)=>sum+(receipt.fileMaterials?.length??(receipt.materialRef?1:0)),0),
+        'PC_GENERIC_RESUME_EVIDENCE_MISSING');
+      const snapshot=await captureGenericActionPage(page,{allowedOrigin:row.program.origin,ownerId:device.ownerId,jobId:job.id,
+        siteSessionId:row.journal.siteSessionId,allowLoopbackForTest:row.allowLoopbackForTest,assertCurrent:assertOwner});
+      try{
+        await row.coverage.observe(snapshot,row.sequence);
+        const fields=row.coverage.currentFields(snapshot),verified=[];
+        for(const expected of expectations){
+          const primary=row.receipts.find(receipt=>receipt.operationId===expected.operationId);
+          const matches=fields.filter(field=>{
+            const meta=snapshot.targets.get(field.elementRef)?.meta;
+            const identity=expected.fieldKey?field.fieldKey===expected.fieldKey:field.operationId===expected.operationId;
+            return meta&&identity&&field.materialRef===primary.materialRef&&field.status==='confirmed'&&
+              genericDigest({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context})===genericDigest(expected.surface);
+          });
+          genericRequire(matches.length===1,'PC_GENERIC_RESUME_VALUE_CHANGED');
+          const target=snapshot.targets.get(matches[0].elementRef);
+          genericRequire(target&&genericDigest(target.meta.state)===expected.stateSha256,'PC_GENERIC_RESUME_VALUE_CHANGED');
+          if(expected.file){const files=await inspectGenericSelectedFiles(target.handle);
+            genericRequire(Array.isArray(files)&&files.filter(file=>file.sha256===expected.sourceSha256&&file.name===expected.file.name&&
+              file.sizeBytes===expected.file.sizeBytes&&file.mimeType===expected.file.mimeType).length===1,'PC_GENERIC_RESUME_FILE_CHANGED');}
+          verified.push({operationId:expected.operationId,materialRef:expected.materialRef,sourceSha256:expected.sourceSha256,stateSha256:expected.stateSha256});
+        }
+        genericRequire(new Set(verified.map(verifiedKey)).size===verified.length,'PC_GENERIC_RESUME_EVIDENCE_CHANGED');
+        const proof={resumeId:row.resumeId??=randomUUID(),programId:row.program.id,siteSessionId:row.journal.siteSessionId,
+          lastSequence:row.sequence,pageRevision:snapshot.observation.pageRevision,receiptsSha256:genericPlanDigest(acknowledgements(row)),
+          acknowledgements:acknowledgements(row),materialScopeHash:row.program.materialScopeHash,verifiedOperations:verified,
+          liveSession:true,submissionAuthorized:false};
+        row.proof=proof;return {job:row.job,proof};
+      }finally{await snapshot.close();}
+    },
+    async take({device,job,assertOwner,response}){
+      const row=await valid(device,job,assertOwner),proof=row.proof;
+      genericRequire(proof&&response?.job?.id===row.job.id&&response.job.ownerId===device.ownerId&&response.job.deviceId===device.deviceId&&
+        response.job.state==='observing'&&typeof response.job.leaseToken==='string'&&response.job.leaseToken.length===64&&
+        response.resume?.id===proof.resumeId&&response.resume.receiptsSha256===proof.receiptsSha256&&
+        response.resume.pageRevision===proof.pageRevision&&response.resume.lastSequence===proof.lastSequence&&
+        response.resume.nextSequence===proof.lastSequence+1&&
+        response.program?.id===row.program.id&&response.program.materialScopeHash===row.program.materialScopeHash&&
+        genericPlanDigest(response.program)===genericPlanDigest(row.program),'PC_GENERIC_RESUME_AUTHORIZATION_CHANGED');
+      row.job=response.job;row.journal.pause={...row.journal.pause,state:'resuming',resumeId:proof.resumeId,resumeAuthorized:true};
+      row.journal.pendingResumeRevision=proof.pageRevision;
+      try{await write(row);}catch(error){await close('resume_record_failed');throw error;}
+      genericRequire(held===row&&!row.session.page.isClosed()&&now()<row.journal.pause.expiresAt,'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
+      held=null;if(timer)clearTimeout(timer);timer=null;return row;
+    },
+    close,
+  };
+}

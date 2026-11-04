@@ -50,5 +50,13 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
     await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0])throw Error('PC_IPC_REJECTED');
     await getAgent().recoverInterruptedDraft(job);return publicAutomationState(getAgent());
   });
-  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  for(const [channel,method] of [['generic-pause','readGenericPause'],['resume-generic','resumeGenericInput']]){
+    ipcMain.handle('jobis:automation:'+channel,async(event,...args)=>{
+      assertAutomationCaller(event,window,origin,[]);
+      if(args.length!==1||typeof args[0]!=='string'||!/^[a-f0-9-]{36}$/.test(args[0])||!getAgent()||getFailure()||!readInputJob)throw Error('PC_IPC_REJECTED');
+      await requireLogin();const job=await readInputJob(args[0]);if(job.id!==args[0]||job.executionMode!=='generic-action.v1')throw Error('PC_IPC_REJECTED');
+      const result=await getAgent()[method](job);return channel==='generic-pause'?result:publicAutomationState(getAgent());
+    });
+  }
+  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }

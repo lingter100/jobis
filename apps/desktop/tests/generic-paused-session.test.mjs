@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
+import {runGenericActionJob} from '../src/generic-action-runner.mjs';
+import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
+
+test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완료 입력과 저장은 반복하지 않는다',async()=>{
+  let writes=0,saved={name:'',email:''},mode='fail';
+  const server=createServer((request,response)=>{
+    if(request.method==='POST'){writes++;const chunks=[];request.on('data',part=>chunks.push(part));request.on('end',()=>{saved=JSON.parse(Buffer.concat(chunks));response.end('{}');});return;}
+    response.setHeader('content-type','text/html;charset=utf-8');
+    response.end(`<label>Name<input name="name" value="${saved.name}" required></label><label>Email<input name="email" value="${saved.email}" required></label>
+      <button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries([...document.querySelectorAll('input')].map(e=>[e.name,e.value])))})">Save draft</button>
+      <script>window.nameInputs=0;document.querySelector('[name=name]').addEventListener('input',()=>window.nameInputs++);</script>`);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
+  const device={ownerId:'7',deviceId:randomUUID(),expiresAt},job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,
+    executionMode:'generic-action.v1',state:'observing',applicationUrl:origin+'/form',expiresAt,leaseToken:'a'.repeat(64)};
+  const materials=['name','email'].map((label,index)=>({materialRef:'profile:'+label,approved:true,kind:'profile',ownerId:'7',jobId:job.id,
+    revision:'1',label,text:index?'synthetic@example.test':'Synthetic name',sha256:genericHash(index?'synthetic@example.test':'Synthetic name')}));
+  const inventory=materials.map(({text,approved,ownerId,jobId,revision,...rest})=>rest);
+  const program={id:randomUUID(),ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+    materialScopeHash:'b'.repeat(64),allowedActions:['fill','click'],maxSteps:10,approvedMaterials:inventory};
+  const entries=new Map(),store={read:async key=>structuredClone(entries.get(key)??null),write:async(key,value)=>entries.set(key,structuredClone(value))};
+  const pauses=createGenericPausedSessions({store}),results=[],sequences=[];let opens=0,live,duplicateCheck=false;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const transport={program:async()=>program,
+    suggest:async(_device,input,body)=>{sequences.push(body.sequence);const named=name=>body.elements.find(row=>row.name===name);
+      let action;if(!named('Name').valuePresent)action={action:'fill',element_ref:named('Name').ref};
+      else if(mode==='resume'&&!duplicateCheck){duplicateCheck=true;action={action:'fill',element_ref:named('Name').ref};}
+      else if(!named('Email').valuePresent)action={action:'fill',element_ref:named('Email').ref};
+      else action={action:'click',element_ref:named('Save draft').ref};
+      return {contractVersion:'web-action-suggestion.v1',jobId:input.id,sequence:body.sequence,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+        observationHash:genericDigest(body.elements),suggestion:action,inputAuthorized:false,submissionAuthorized:false,approvedMaterials:inventory};},
+    resolve:async(_device,_job,body)=>{
+      if(mode==='fail'&&body.sequence===2)throw Object.assign(Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+      return body.sequence<=3?materials[0]:materials[1];},
+    authorize:async(_device,_job,body)=>({leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]}),
+    authorizeRequest:async(_device,_job,body)=>({leaseId:body.leaseId,...body.request,maxBytes:body.request.sizeBytes,count:1,proofSha256:body.proof.proofSha256,expiresAt:new Date(Date.now()+15000).toISOString()}),
+    receipt:async(_device,_job,{receipt})=>({accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false}),
+    result:async(_device,_job,result)=>{results.push(structuredClone(result));return{accepted:true};}};
+  const args={job,device,store,transport,allowLoopbackForTest:true,assertOwner:async()=>{},
+    jobs:{event:async()=>({...job,state:'observing'})},preserveSession:row=>pauses.retain(row),
+    openPage:async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);live=page;return{page,close:()=>context.close()};},
+    openReadback:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);
+      return{page,audit:()=>({readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0}),close:()=>context.close()};}};
+  try{
+    await assert.rejects(runGenericActionJob(args),/WEB_ACTION_MATERIAL_UNCERTAIN/);
+    assert.equal(pauses.occupied,true);assert.equal(live.isClosed(),false);assert.equal(opens,1);assert.equal(writes,0);
+    assert.equal(await live.inputValue('[name=name]'),materials[0].text);assert.equal(await live.evaluate(()=>window.nameInputs),1);
+    assert.equal(await live.evaluate(()=>fetch('/draft',{method:'POST',body:'{}'}).then(()=>false,()=>true)),true);assert.equal(writes,0);
+    const pausedJob={...job,state:'needs_review'},owner=async()=>{};
+    assert.equal((await pauses.status({device,job:pausedJob,assertOwner:owner})).available,true);
+    await assert.rejects(pauses.inspect({device:{...device,ownerId:'8'},job:pausedJob,assertOwner:owner}),/PAUSED_SESSION_UNAVAILABLE/);
+    const original=structuredClone(entries.get('generic-job-'+job.id).receipts);
+    const prepared=await pauses.inspect({device,job:pausedJob,assertOwner:owner});assert.equal(prepared.proof.verifiedOperations.length,1);
+    assert.equal(JSON.stringify(prepared.proof).includes(materials[0].text),false);
+    await live.locator('[name=name]').evaluate(element=>{element.value='changed';});
+    await assert.rejects(pauses.inspect({device,job:pausedJob,assertOwner:owner}),/RESUME_VALUE_CHANGED/);
+    // 상태 불일치로 확인 상태가 내려간 작업은 값을 되돌려도 임의 복구하지 않는다.
+    await pauses.close('test_conflict');assert.equal(live.isClosed(),true);
+    assert.deepEqual(entries.get('generic-job-'+job.id).receipts,original);
+    assert.equal(entries.get('generic-job-'+job.id).pause.browserPreserved,false);
+    assert.equal((await pauses.status({device,job:pausedJob,assertOwner:owner})).available,false);
+
+    // 별도 CPU 작업에서 정상 재개를 검증한다. 실제 사이트의 기존 작업은 재실행하지 않는다.
+    const cleanJob={...job,id:randomUUID()},cleanProgram={...program,jobId:cleanJob.id};
+    for(const material of materials)material.jobId=cleanJob.id;
+    const cleanArgs={...args,job:cleanJob,transport:{...transport,program:async()=>cleanProgram}};
+    await assert.rejects(runGenericActionJob(cleanArgs),/WEB_ACTION_MATERIAL_UNCERTAIN/);
+    const cleanPaused={...cleanJob,state:'needs_review'},proof=(await pauses.inspect({device,job:cleanPaused,assertOwner:owner})).proof;
+    const response={job:{...cleanJob,leaseToken:'c'.repeat(64)},program:cleanProgram,resume:{id:proof.resumeId,receiptsSha256:proof.receiptsSha256,pageRevision:proof.pageRevision,lastSequence:proof.lastSequence,nextSequence:proof.lastSequence+1}};
+    await assert.rejects(pauses.take({device,job:cleanPaused,assertOwner:owner,response:{...response,program:{...cleanProgram,materialScopeHash:'e'.repeat(64)}}}),/RESUME_AUTHORIZATION_CHANGED/);
+    const originalReceipt=structuredClone(entries.get('generic-job-'+cleanJob.id).receipts[0]);
+    const resumed=await pauses.take({device,job:cleanPaused,assertOwner:owner,response});mode='resume';
+    const result=await runGenericActionJob({...cleanArgs,job:resumed.job,resumeState:resumed});
+    assert.equal(result.status,'save_requested_unverified');assert.equal(result.readback.status,'verified');
+    assert.equal(writes,1);assert.equal(opens,2);assert.deepEqual(saved,{name:materials[0].text,email:materials[1].text});
+    assert.deepEqual(sequences,[1,2,1,2,3,4,5]);
+    const journal=entries.get('generic-job-'+cleanJob.id);assert.equal(journal.receipts[1].alreadyMatched,true);
+    assert.equal(journal.receipts[1].writeAttempted,false);assert.equal(journal.receipts[1].network.writeRequests,0);
+    assert.deepEqual(journal.receipts[0],originalReceipt);assert.equal(journal.pause.browserPreserved,false);
+    assert.equal(JSON.stringify(journal).includes(materials[0].text),false);assert.equal(pauses.occupied,false);
+  }finally{await pauses.close('test_finished');await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('보관 기한·앱 종료는 메모리 화면만 정리하고 원영수증·미저장 표시를 보존한다',async()=>{
+  let clock=Date.now(),closed=0,cleaned=0;const entries=new Map(),expiresAt=new Date(clock+10000).toISOString();
+  const device={ownerId:'7',deviceId:randomUUID(),expiresAt},job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'needs_review'};
+  const store={write:async(key,value)=>entries.set(key,structuredClone(value))},pauses=createGenericPausedSessions({store,now:()=>clock,ttlMs:50});
+  const receipt={operationId:'a'.repeat(64)},journal={receipts:[receipt]},row={job,device,program:{expiresAt},journal,receipts:[receipt],
+    coverage:{close:async()=>{cleaned++;}},session:{page:{isClosed:()=>false},close:async()=>{closed++;}}};
+  await pauses.retain(row);clock+=51;
+  assert.equal((await pauses.status({device,job,assertOwner:async()=>{}})).available,false);
+  assert.equal(closed,1);assert.equal(cleaned,1);assert.deepEqual(entries.get('generic-job-'+job.id).receipts,[receipt]);
+  assert.equal(entries.get('generic-job-'+job.id).pause.persisted,false);
+  await pauses.retain({...row,journal:{receipts:[receipt]}});await pauses.close('app_stopped');
+  assert.equal(closed,2);assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'app_stopped');
+});

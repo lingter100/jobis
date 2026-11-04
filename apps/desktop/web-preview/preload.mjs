@@ -15,5 +15,7 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     resumeDraft:jobId=>ipcRenderer.invoke('jobis:automation:resume-draft',jobId),
     recoverInterruptedDraft:jobId=>ipcRenderer.invoke('jobis:automation:recover-interrupted-draft',jobId),
     interruption:jobId=>ipcRenderer.invoke('jobis:automation:interruption',jobId),
+    genericPause:jobId=>ipcRenderer.invoke('jobis:automation:generic-pause',jobId),
+    resumeGeneric:jobId=>ipcRenderer.invoke('jobis:automation:resume-generic',jobId),
   });
 }

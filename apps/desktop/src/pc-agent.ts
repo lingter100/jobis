@@ -21,6 +21,7 @@ import {resumeFairyDraftPreparation} from './fairy-draft-recovery.mjs';
 import {readInputInterruption} from './input-interruption.mjs';
 import {resumeFairyInterruptedDraft} from './fairy-interrupted-draft.mjs';
 import { runGenericActionJob, genericActionTransport } from './generic-action-runner.mjs';
+import { createGenericPausedSessions } from './generic-paused-session.mjs';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { publicUrl } from '../../../services/runner/src/security.ts';
 import { GenericRecheckClient } from './generic-recheck-client.mjs';
@@ -44,8 +45,9 @@ export class PcAgent {
   private drafts=new DraftJobClient(this.client);
   private rechecks=new DraftRecheckClient(this.client);
   private genericRechecks=new GenericRecheckClient(this.client);
+  private pausedGeneric:ReturnType<typeof createGenericPausedSessions>;
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
-    private activeOwner?:()=>Promise<string|null>){}
+    private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});}
   private async checkAppOwner(){
     if(!this.activeOwner)return;
     let owner:string|null;
@@ -73,6 +75,21 @@ export class PcAgent {
   async readInterruptedInput(job:any){
     await this.checkAppOwner();
     return readInputInterruption({store:this.store,device:this.device,job});
+  }
+  async readGenericPause(job:any){
+    await this.checkAppOwner();if(!this.device)throw Error('PC_DEVICE_INVALID');
+    return this.pausedGeneric.status({device:this.device,job,assertOwner:()=>this.checkAppOwner()});
+  }
+  async resumeGenericInput(job:any){
+    if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    const device=this.device,controller=new AbortController();this.cycling=true;this.controller=controller;
+    if(this.timer)clearTimeout(this.timer);
+    try{
+      const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner()});
+      const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
+      const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
+      await this.executeGenericInput(retained.job,retained);
+    }finally{this.controller=null;this.cycling=false;this.schedule(5000);}
   }
   async resumeDraftPreparation(job:any){
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
@@ -128,6 +145,7 @@ export class PcAgent {
       this.device={...this.device,ownerId:current.ownerId,expiresAt:current.expiresAt};
       await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
+      if(this.pausedGeneric.occupied){this.publish('paused_unsaved','미저장 지원서 화면을 보관하고 있어요. 이어가거나 앱을 종료할 때까지 다른 입력 작업은 시작하지 않습니다.');return;}
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
       if(await this.executeRecheck())return;
       if(await this.executeGenericRecheck())return;
@@ -191,13 +209,16 @@ export class PcAgent {
     finally {this.controller=null;}
   }
   /** 중앙이 명시한 신규 실행 모드만 연결한다. 제안 응답은 입력 승인으로 사용하지 않는다. */
-  private async executeGenericInput(job:any){
+  private async executeGenericInput(job:any,resumeState?:any){
+    if(this.stopped){await resumeState?.coverage.close();await resumeState?.session.close();throw Error('PC_INPUT_CANCELLED');}
     const device=this.device!,controller=new AbortController();this.controller=controller;
     const check=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+      if(this.stopped)throw Error('PC_INPUT_CANCELLED');
       if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
       if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
     try{
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
+        resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
         notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
         openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
@@ -291,6 +312,7 @@ export class PcAgent {
     }};
   }
   private async closeBrowsers(){
+    await this.pausedGeneric.close(this.stopped?'app_stopped':'connection_or_account_closed');
     await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
     await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
   }
