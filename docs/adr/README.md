@@ -139,4 +139,5 @@
 | [0122](0122-generic-action-readonly-recovery.md) | 범용 입력 중단 작업의 읽기 재조회 분리 | 제안 |
 | [0123](0123-bounded-save-feedback.md) | 저장 전 검증의 제한된 모델 재판단 | 제안 |
 | [0124](0124-observed-form-save-readiness.md) | 전체 처리 대상의 미확인 상태에서 최종 임시저장 차단 | 제안 |
+| [0125](0125-live-session-same-job-resume.md) | 살아 있는 미저장 세션의 동일 작업 재개 | 승인 |
 | [0126](0126-model-observation-format-binding.md) | 모델별 관찰 직렬화의 검증된 선택 적용 | 제안 |

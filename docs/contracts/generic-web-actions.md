@@ -117,6 +117,21 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 - 웹은 별도 재조회 결과로 현재 설명을 정정하되 원래 중단 상태와 당시 기록은 보존한다. 재조회가 확인한 것은 이전 승인 자료의 현재 일치 여부다. 전체 양식 완성·최종 제출을 뜻하지 않는다. 다른 입력 작업이 시작되면 읽기 판정도 중단한다.
 - 결과 응답 유실 시에는 같은 결과 hash만 다시 전달한다. 읽기 조회 자체나 이전 쓰기를 반복할 이유로 사용하지 않는다.
 
+## 살아 있는 미저장 세션의 같은 작업 재개
+
+관련 결정은 [ADR-0125](../adr/0125-live-session-same-job-resume.md)다. 기존 작업의 입력·첨부를 처음부터 반복하는 경로가 아니다. PC에 원래 브라우저가 살아 있고 원 승인도 유효할 때만 사용한다. 앱 재시작·종료된 화면 복구는 지원하지 않는다.
+
+- 기기 인증 `POST /pc-question-agent/devices/{device}/input/jobs/{job}/actions/resume`. 본문은 `leaseToken`, `expectedOwnerId`, `programId`, `resumeId`, `siteSessionId`, `lastSequence`, `pageRevision`, `receiptsSha256`, `materialScopeHash`, `liveSession:true`, `submissionAuthorized:false`, `acknowledgements`, `verifiedOperations`다. 최대 1MiB이며 원문·로그인 정보는 넣지 않는다.
+- `acknowledgements`는 `{operationId,receiptSha256}` 최대 200개다. operationId 순으로 정렬한 목록을 canonical SHA256하여 `receiptsSha256`로 보낸다. 중앙의 원래 verified 행동 receipt hash 목록과 정확히 같아야 한다.
+- `verifiedOperations`는 `{operationId,materialRef,sourceSha256,stateSha256}` 최대 1,600개다. 같은 행동의 파일 묶음도 파일별 한 행이다. PC는 원래 보호 journal과 현재 동일 DOM 노드·값·파일 bytes를 읽어서 대조한다. 중앙은 이 읽기 증거가 ACK된 모든 자료와 1:1로 연결되는지 검증한다.
+- 응답은 `{job,program,resume}`다. `job`은 같은 ID의 observing 상태와 새 leaseToken을, `program`은 기존 `/program`과 동일한 불변 범위·approvedMaterials를 담는다. `resume`은 id/jobId/programId/lastSequence/nextSequence/pageRevision/receiptsSha256/siteSessionId/submissionAuthorized:false다. 원 프로그램 만료·행동 예산은 늘리지 않는다.
+- 같은 resumeId와 동일 본문은 원 토큰으로 재전송해도 같은 새 토큰을 반환한다. 본문 변경·다른 회원이나 기기·이미 대체되거나 만료된 새 임대는 거절한다. V35에 원 결과와 증거를 보존하고 기존 행동 원장은 바꾸지 않는다. 이전 sequence는 실행권을 다시 받을 수 없다.
+- 실행 여부가 불확실한 issued/needs_review 행동, 현재 확인 못 하는 이전 값, 자료 버전 변경, 이미 저장을 요청한 상태는 재개하지 않는다. 실행 계획·요청 허가·결과가 모두 없는 prepared 자료 조회는 보존한 채 다음 sequence로 이어갈 수 있다. 웹의 재개 버튼이 전체 양식 완료나 저장 성공을 뜻하지 않는다.
+
+### JSON 파일 전송의 원본 검증
+
+PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 canonical base64 또는 data URI JSON도 읽는다. 승인한 bytes·파일명·명시된 MIME·크기·선택 자료 hash를 대조하며, 파일 객체에 대상 필드 경로가 있으면 현재 input 이름과 같아야 한다. 일반 `name`·`data` 속성만으로 파일이라고 간주하지 않는다. 기존 최종 제출·불명확 저장 효과 검사는 그대로이고 URL 허용 목록도 추가하지 않았다. 코드와 합성 요청 회귀를 통과한 것이 실제 사이트의 전체 저장 완주를 증명하지는 않는다.
+
 ## 검증 근거와 남은 범위
 
 중앙 계약은 H2/MockMvc 및 로컬 모의 HTTP 시험으로 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단을 확인한다. 추가로 별도 실제 MySQL DB에서 V1~V33 적용과 기존 회원·이력·답변·파일 API 저장, 기기 연결, 프로그램 승인을 확인했다([TS-0068](../records/troubleshooting/0068-generic-action-mysql-collation.md)). 기존 PC 관찰→기기 인증 중앙 API→AI 관찰 계약도 읽기 전용 진단으로 통과했다. 이 진단의 모델 호출·사이트 쓰기는 0건이며, 현재 모델을 붙인 전체 입력·임시저장·새 연결 재조회와 실제 설치본·채용 사이트 검증은 완료되지 않았다.
