@@ -13,6 +13,14 @@ import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversib
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
 export const genericModelElements=modelElements;
 
+/** 모델 호출 전 분량 검증 실패를 행동 실패나 모델 오답으로 바꾸지 않는다. */
+export function genericActionFailureCode(error) {
+  const code=error?.code??error?.message;
+  if(code==='WEB_ACTION_MODEL_CONTEXT_EXCEEDED')return 'PC_INPUT_MODEL_CONTEXT_EXCEEDED';
+  if(code==='WEB_ACTION_TOKENIZER_UNAVAILABLE')return 'PC_INPUT_TOKENIZER_UNAVAILABLE';
+  return /^PC_[A-Z_]{1,70}$/.test(code??'')?code:'PC_INPUT_ACTION_UNCONFIRMED';
+}
+
 function programValid(program,job,device) {
   genericRequire(program && program.id && program.ownerId===device.ownerId && program.deviceId===device.deviceId &&
     program.jobId===job.id && program.origin===new URL(job.applicationUrl).origin && Date.parse(program.expiresAt)>Date.now() &&
@@ -203,7 +211,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     }
     throw new AgentError('PC_INPUT_ACTION_LIMIT');
   } catch(error) {
-    const reason=/^PC_[A-Z_]{1,70}$/.test(error.message)?error.message:'PC_INPUT_ACTION_UNCONFIRMED';
+    const reason=genericActionFailureCode(error);
     if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
     let reported=false;
     if(reason==='PC_GENERIC_INCOMPLETE_FORM'&&!localSignal.aborted){
@@ -211,7 +219,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         completion:journal.completion},localSignal);reported=true;}catch{}
     }
     if(!reported&&!localSignal.aborted)await jobs.event(device,job,'failed',{errorCode:reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason}).catch(()=>{});
-    notify('needs_review',reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
+    notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'현재 양식의 내용이 모델 처리 범위를 넘어서 멈췄어요. 이미 입력한 내용은 보존했습니다.':
+      reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하는 서비스에 연결하지 못했어요. 현재 양식과 입력은 보존했습니다.':
+      reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
         ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
