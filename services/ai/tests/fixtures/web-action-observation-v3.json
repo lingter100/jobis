@@ -7,7 +7,7 @@
     "elements": [
       {"ref": "e0", "tag": "input", "role": "", "name": "대학원 전공", "type": "text", "context": "학력 2", "valuePresent": true, "value": "private-field-value", "stateSha256": "private-state-hash", "required": true, "readonly": false},
       {"ref": "e1", "tag": "select", "role": "", "name": "학위", "type": "select-one", "valuePresent": true, "options": ["선택", "석사", "박사"], "selected": ["석사"], "required": true, "readonly": false},
-      {"ref": "e2", "tag": "input", "role": "", "name": "증명사진", "type": "file", "valuePresent": false, "required": true, "readonly": false}
+      {"ref": "e2", "tag": "input", "role": "", "name": "증명사진", "type": "file", "valuePresent": false, "required": true, "readonly": false, "accept": ["IMAGE/JPEG"], "multiple": false, "disabled": false, "min": null, "max": null, "step": null, "pattern": null, "minLength": null, "limits": [], "disabledOptions": []}
     ],
     "execution_state": {"save_status": "requested", "readback_status": "not_checked"}
   },

@@ -30,7 +30,8 @@ DETAIL = """e => {
  return {...base,label,tag:e.tagName.toLowerCase(),role,context:context||parentText,description:described||base.description,
    value,href:e.getAttribute('href')||'',expanded:e.getAttribute('aria-expanded'),multiple:!!e.multiple,
    selected:e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.label):[],
-   min:e.getAttribute('min'),max:e.getAttribute('max'),step:e.getAttribute('step')};
+   min:e.getAttribute('min'),max:e.getAttribute('max'),step:e.getAttribute('step'),pattern:e.getAttribute('pattern'),
+   min_length:e.hasAttribute('minlength')?Number(e.getAttribute('minlength')):null};
 }"""
 RISK = re.compile(r'최종\s*(?:제출|지원)|제출|지원\s*완료|결제|삭제|동의|서약|\bsubmit\b|\bpurchase\b|\bcheckout\b|\bdelete\b|\bconsent\b|\baccept all\b', re.IGNORECASE)
 SAVE = re.compile(r'임시\s*저장|\bsave\s+(?:a\s+)?draft\b', re.IGNORECASE)

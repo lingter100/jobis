@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.ai import web_action_observation as protocol
 
+from .web_action_constraints import metadata_key
 from .web_actions import validate_action
 
 
@@ -27,7 +28,7 @@ def public_history(line):
     return protocol.action_history({'action': action, 'label': label})
 
 
-def browser_observation(original, history, execution_state, application_ref=None):
+def browser_observation(original, history, execution_state, application_ref=None, constraints=None):
     """학습 원본과 live 평가의 동일 Python 관찰에서 모델 메타데이터만 만든다."""
     observation = json.loads(json.dumps(original))
     goal, marker, encoded = original['goal'].partition('\nAvailable approved materials: ')
@@ -42,6 +43,12 @@ def browser_observation(original, history, execution_state, application_ref=None
         metadata['application_ref'] = 'selected' if material.get('application') == application_ref else None
         observation['materials'].append(metadata)
     for element in observation['elements']:
+        if constraints is not None:
+            current = constraints.get(element['ref'], constraints.get(metadata_key(element)))
+            if element.get('type') == 'file' and current is None:
+                raise ValueError('FILE_CONSTRAINT_NOT_RECOVERED')
+            if current is not None:
+                element.update(current)
         element['valuePresent'] = (element['checked'] if element.get('type') in {'checkbox', 'radio'} and 'checked' in element
                                    else element.get('value') not in (None, '', []))
         element.setdefault('readonly', False)
@@ -49,16 +56,21 @@ def browser_observation(original, history, execution_state, application_ref=None
     return protocol.normalize(observation)
 
 
-def convert(source, out, source_kind):
+def convert(source, out, source_kind, constraints_path=None):
     if source_kind not in {'curriculum', 'mind2web'}:
         raise ValueError('SOURCE_KIND_INVALID')
     source_report = json.loads((source/'report.json').read_text(encoding='utf-8'))
+    constraints = None if constraints_path is None else json.loads(constraints_path.read_text(encoding='utf-8'))
+    if constraints is not None and (source_kind != 'curriculum' or constraints['source_manifest_sha256'] != file_hash(source/'manifest.json')
+                                   or constraints['write_requests'] != 0):
+        raise ValueError('CONSTRAINT_SOURCE_MISMATCH')
     out.mkdir(parents=True, exist_ok=False)
     report = {'schema': 'web-action.v3-reserialization.v1', 'source_kind': source_kind,
               'model_observation_schema': protocol.SCHEMA, 'rows': {}, 'data_sha256': {},
               'source_data_sha256': {}, 'source_report_sha256': file_hash(source/'report.json'),
               'serializer_sha256': file_hash(Path(protocol.__file__)),
               'transformer_sha256': file_hash(Path(__file__)),
+              'constraints_sha256': None if constraints_path is None else file_hash(constraints_path),
               'system_sha256': hashlib.sha256(protocol.SYSTEM_V3.encode()).hexdigest(),
               'browser_runs': 0, 'gpu_runs': 0, 'test_read': False,
               'labels_changed': 0, 'truncated_rows': 0, 'training_ready': False,
@@ -99,7 +111,8 @@ def convert(source, out, source_kind):
                             or proof['fresh_readback'].get('write_requests') != 0):
                         raise ValueError('FRESH_EVIDENCE_MISSING')
                     state = {'save_status': 'acknowledged', 'readback_status': 'verified'}
-                observation = browser_observation(original, history.get(episode, []), state, episode)
+                observation = browser_observation(original, history.get(episode, []), state, episode,
+                                                  None if constraints is None else constraints['cases'][episode])
                 history.setdefault(episode, []).append(protocol.action_history(row['receipt']))
                 if row['receipt'].get('save_requested'):
                     save_seen.add(episode)
@@ -141,5 +154,6 @@ if __name__ == '__main__':
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--source-kind', choices=['curriculum', 'mind2web'], required=True)
+    parser.add_argument('--constraints', type=Path)
     args = parser.parse_args()
-    print(json.dumps(convert(args.source, args.out, args.source_kind), ensure_ascii=False))
+    print(json.dumps(convert(args.source, args.out, args.source_kind, args.constraints), ensure_ascii=False))

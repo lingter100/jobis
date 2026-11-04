@@ -43,6 +43,12 @@ class ExecutionState(Strict):
     readback_status: Literal["unknown", "not_checked", "verified", "partial", "needs_review"] = "unknown"
 
 
+class Limit(Strict):
+    unit: Literal["UTF16", "CODE_POINT", "UTF8_BYTE", "UNSUPPORTED_WORD"]
+    max: Annotated[int, Field(ge=0, le=1_000_000)]
+    basis: Literal["native", "displayed"]
+
+
 class Element(Strict):
     ref: Annotated[str, Field(pattern=r"^e[0-9]{1,4}$")]
     tag: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
@@ -62,6 +68,16 @@ class Element(Strict):
     selected: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=100)] = Field(default_factory=list)
     selected_indices: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(max_length=100)] | None = None
     max_length: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
+    accept: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=100)] | None = None
+    multiple: bool | None = None
+    disabled: bool | None = None
+    min: Annotated[str, Field(max_length=100)] | None = None
+    max: Annotated[str, Field(max_length=100)] | None = None
+    step: Annotated[str, Field(max_length=100)] | None = None
+    pattern: Annotated[str, Field(max_length=1000)] | None = None
+    minLength: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
+    limits: Annotated[list[Limit], Field(max_length=20)] | None = None
+    disabledOptions: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(max_length=100)] | None = None
 
     @model_validator(mode="after")
     def exclude_secret_controls(self):

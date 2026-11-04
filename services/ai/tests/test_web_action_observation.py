@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from app.ai import web_action_observation as protocol
 from app.ai.web_action_protocol import Observation, messages
+from modeling.form_agent.web_action_constraints import constraint_metadata
 from modeling.form_agent.web_action_live import ModelPolicy
 from modeling.form_agent.web_action_reserialize import browser_observation
 
@@ -23,6 +24,7 @@ class ObservationParityTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertNotIn('private-', json.dumps(expected))
         self.assertEqual(expected[0]['elements'][1]['selected_indices'], [1])
+        self.assertEqual(expected[0]['elements'][2]['constraints']['accept'], ['image/jpeg'])
         self.assertIsNone(expected[1]['materials'])
         self.assertEqual(expected[1]['execution_state'], protocol.UNKNOWN_STATE)
         self.assertIsNone(expected[1]['elements'][0]['value_present'])
@@ -64,6 +66,19 @@ class ObservationParityTests(unittest.TestCase):
             self.assertEqual(backend.call_args.args[2], protocol.messages(raw))
             ModelPolicy('http://127.0.0.1:1/v1', 'fake').choose(raw)
             self.assertNotEqual(backend.call_args.args[2][0]['content'], protocol.SYSTEM_V3)
+
+    def test_dom_constraints_are_observed_not_guessed_from_gold(self):
+        actual = constraint_metadata({'accept': '.PDF, image/jpeg', 'multiple': True, 'disabled': False,
+                                     'min': '2', 'max': '10', 'step': '2', 'pattern': '[A-Z]+', 'min_length': 3,
+                                     'max_length': 30, 'options': [{'label': '잠김', 'disabled': True}, {'label': '열림', 'disabled': False}]})
+        raw = {'schema_version': protocol.SCHEMA, 'goal': '입력', 'history': [], 'elements': [
+            {'ref': 'e0', 'tag': 'input', 'role': '', 'name': '자료', **actual}]}
+        normalized = json.loads(messages(Observation.model_validate(raw).observed())[1]['content'])['elements'][0]
+        self.assertEqual(normalized['constraints']['accept'], ['.pdf', 'image/jpeg'])
+        self.assertEqual(normalized['constraints']['disabled_options'], [0])
+        self.assertEqual(normalized['constraints']['pattern'], '[A-Z]+')
+        self.assertEqual(normalized['constraints']['min_length'], 3)
+        self.assertEqual(normalized['constraints']['limits'], [{'unit': 'UTF16', 'max': 30, 'basis': 'native'}])
 
 
 if __name__ == '__main__':

@@ -8,6 +8,7 @@ UNKNOWN_STATE = {"save_status": "unknown", "readback_status": "unknown"}
 SAVE_STATES = {"unknown", "not_requested", "requested", "acknowledged"}
 READBACK_STATES = {"unknown", "not_checked", "verified", "partial", "needs_review"}
 MATERIAL_TEXT = ("material_ref", "kind", "label", "question", "media_type", "purpose", "company", "position", "application_ref")
+CONSTRAINT_FIELDS = ("accept", "multiple", "disabled", "min", "max", "step", "pattern", "minLength", "limits", "disabledOptions")
 
 
 def text(value, limit=1000):
@@ -36,13 +37,25 @@ def normalize_element(source):
     checked = source.get("checked")
     if checked is not None and type(checked) is not bool:
         raise ValueError("ACTION_CHECKED_INVALID")
+    raw_constraints = source.get('constraints')
+    if raw_constraints is None and any(key in source for key in CONSTRAINT_FIELDS):
+        raw_constraints = source
+    constraints = None
+    if raw_constraints is not None:
+        accepted = raw_constraints.get('accept')
+        constraints = {'accept': None if accepted is None else [text(value, 200).lower() for value in accepted],
+                       'multiple': raw_constraints.get('multiple'), 'disabled': raw_constraints.get('disabled'),
+                       'min': text(raw_constraints.get('min'), 100), 'max': text(raw_constraints.get('max'), 100),
+                       'step': text(raw_constraints.get('step'), 100), 'limits': raw_constraints.get('limits'),
+                       'pattern': text(raw_constraints.get('pattern')), 'min_length': raw_constraints.get('min_length', raw_constraints.get('minLength')),
+                       'disabled_options': raw_constraints.get('disabled_options', raw_constraints.get('disabledOptions'))}
     return {"ref": text(source["ref"], 20), "tag": text(source["tag"], 32),
             "role": text(source.get("role", ""), 64), "name": text(source.get("name", "")),
             "type": text(source.get("type", ""), 40), "context": text(source.get("context", "")),
             "value_present": present, "readonly": source.get("readonly"),
             "required": source.get("required"), "checked": checked,
             "expanded": source.get("expanded"), "options": options,
-            "selected_indices": selected, "max_length": source.get("max_length")}
+            "selected_indices": selected, "max_length": source.get("max_length"), 'constraints': constraints}
 
 
 def normalize(observation):

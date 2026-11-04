@@ -176,10 +176,12 @@ def run_case(browser, base_url, case, out, policy, matcher, verify_case, run_dir
                 if getattr(policy, 'observation_schema', 'v2') == 'v3':
                     from app.ai.web_action_observation import action_history
 
+                    from .web_action_constraints import constraint_metadata
                     from .web_action_reserialize import browser_observation
                     model_observation = browser_observation(
                         snapshot.data, [action_history(item['receipt']) for item in records if item.get('receipt')],
-                        {'save_status': 'not_requested', 'readback_status': 'not_checked'}, materials.application)
+                        {'save_status': 'not_requested', 'readback_status': 'not_checked'}, materials.application,
+                        {ref: constraint_metadata(meta) for ref, meta in snapshot.metadata.items()})
                     record['observation'] = model_observation
                 action = policy.choose(model_observation)
                 record.update(action=action, action_seconds=time.perf_counter()-before)
