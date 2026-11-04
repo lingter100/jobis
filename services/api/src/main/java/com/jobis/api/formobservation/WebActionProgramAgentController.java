@@ -17,17 +17,18 @@ import tools.jackson.databind.json.JsonMapper;
 @RequestMapping("/api/v1/pc-question-agent/devices/{device}/input/jobs/{job}/actions")
 public class WebActionProgramAgentController {
   private final WebActionProgramService service;
+  private final WebActionResumeService resumes;
   private final Validator validator;
   private static final JsonMapper JSON=JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
       .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
-  public WebActionProgramAgentController(WebActionProgramService service,Validator validator){this.service=service;this.validator=validator;}
+  public WebActionProgramAgentController(WebActionProgramService service,WebActionResumeService resumes,Validator validator){this.service=service;this.resumes=resumes;this.validator=validator;}
   private String credential(HttpServletRequest request) {
     String auth=request.getHeader("Authorization");
     if(request.getHeader("Origin")!=null||auth==null||!auth.startsWith("Bearer "))throw new FormWorkspaceService.Failure(401,"PC_DEVICE_AUTH_REQUIRED");return auth.substring(7);
   }
   private <T> T body(HttpServletRequest request,Class<T> type) throws IOException {
     // 누적 결과는 제한된 256개 상세와 기존 누락·재조회 목록을 함께 보존한다.
-    int limit=type==WebActionProgramInput.Result.class?2*1024*1024:200000;
+    int limit=type==WebActionProgramInput.Result.class?2*1024*1024:type==WebActionResumeInput.class?1024*1024:200000;
     byte[] raw=request.getInputStream().readNBytes(limit+1);if(raw.length>limit)throw new FormWorkspaceService.Failure(413,"WEB_ACTION_REQUEST_TOO_LARGE");
     try {T input=JSON.readValue(raw,type);if(input==null||!validator.validate(input).isEmpty())throw new IllegalArgumentException();return input;}
     catch(Exception e){throw new FormWorkspaceService.Failure(422,"WEB_ACTION_REQUEST_INVALID");}
@@ -35,6 +36,9 @@ public class WebActionProgramAgentController {
   private ResponseEntity<?> ok(Object result){return ResponseEntity.ok().header("Cache-Control","private, no-store").body(result);}
   @PostMapping(value="/program",consumes="application/json") ResponseEntity<?> program(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(service.get(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Device.class)));
+  }
+  @PostMapping(value="/resume",consumes="application/json") ResponseEntity<?> resume(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
+    String credential=credential(request);return ok(resumes.resume(device.toString(),credential,job.toString(),body(request,WebActionResumeInput.class)));
   }
   @PostMapping(value="/resolve",consumes="application/json") ResponseEntity<?> resolve(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(service.resolve(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Bound.class)));

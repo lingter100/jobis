@@ -114,6 +114,7 @@ public class WebActionProgramService {
       var result=view(row);result.put("approvedMaterials",catalog.inventory());return result;});
   }
   private WebActionSuggestionService.BoundObservation bound(String device,String job,long sequence,UUID session,String observationHash,String revision,WebActionInput.Proposal action) {
+    jobs.actionResumeSequence(job,sequence,session);
     var bound=suggestions.bound(device,job,sequence,session,observationHash);
     require(bound.revision().equals(revision)&&bound.suggestion().equals(action),409,"WEB_ACTION_OBSERVATION_CHANGED");return bound;
   }
@@ -230,6 +231,7 @@ public class WebActionProgramService {
   }
   public Map<String,Object> authorize(String device,String credential,String job,WebActionProgramInput.Authorize input) {
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+    jobs.actionResumeSequence(job,input.sequence(),input.siteSessionId());
     var observation=suggestions.bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash());
     var element=target(observation);String operation=operation(observation.suggestion(),element);
     var plan=input.plan();boolean multiple=operation.equals("upload")&&Boolean.TRUE.equals(element.multiple());
@@ -277,6 +279,7 @@ public class WebActionProgramService {
   @SuppressWarnings("unchecked")
   public Map<String,Object> authorizeRequest(String device,String credential,String job,WebActionProgramInput.RequestAuthorize input) {
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+    jobs.actionResumeSequence(job,input.sequence(),input.siteSessionId());
     var observation=suggestions.bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash());
     var element=target(observation);var request=input.request();var proof=input.proof();
     require(context.origin().equals(WebActionInput.origin(request.url(),false))&&observation.revision().equals(input.pageRevision()),422,"WEB_ACTION_REQUEST_SCOPE_MISMATCH");

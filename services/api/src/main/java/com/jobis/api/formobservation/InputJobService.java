@@ -148,6 +148,7 @@ public class InputJobService {
       require(row.leaseHash!=null&&row.leaseHash.equals(hash(input.leaseToken())),409,"INPUT_JOB_LEASE_INVALID");
       require(row.leaseUntil!=null&&now().isBefore(row.leaseUntil)&&now().isBefore(row.expires),409,"INPUT_JOB_LEASE_EXPIRED");
       require(Set.of("observing","awaiting_approval","input_queued","applying").contains(row.state),409,"INPUT_JOB_STATE_CHANGED");
+      actionResumeSequence(id,input.sequence(),input.siteSessionId());
       require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
       String origin=WebActionInput.origin((String)row.target.get("applicationUrl"),false);
       require(origin.equals(WebActionInput.origin(input.pageOrigin(),true)),422,"WEB_ACTION_ORIGIN_MISMATCH");
@@ -183,6 +184,44 @@ public class InputJobService {
     state(row,"applying",null);
   }
   boolean actionProgramSupported(long owner,String device) {return devices.supportsGeneric(owner,device);}
+  /** 서버가 재시작되어 제안 캐시가 없어져도 이전 준비 행동은 재발급하지 않는다. */
+  void actionResumeSequence(String id,long sequence,UUID session) {
+    if(!webActionProgramEnabled)return;
+    var resumed=work.jdbc.queryForList("SELECT next_sequence,proof_json FROM automation_action_resume WHERE job_id=? ORDER BY next_sequence DESC,created_at DESC LIMIT 1",id);
+    if(resumed.isEmpty())return;
+    var latest=resumed.getFirst();
+    require(sequence>=((Number)latest.get("next_sequence")).longValue(),409,"WEB_ACTION_RESUME_SEQUENCE_CHANGED");
+    require(session.toString().equals(FormObservationValidator.read((String)latest.get("proof_json")).get("siteSessionId")),409,"WEB_ACTION_RESUME_SESSION_CHANGED");
+  }
+  /** 재개는 원래 기기/회원만 요청한다. 만료된 이전 임대 토큰은 새 실행권으로 쓰지 않는다. */
+  long actionResumeOwner(String device,String credential,String id,String expectedOwner) {
+    work.enabled();require(webActionProgramEnabled,503,"WEB_ACTION_PROGRAM_NOT_CONFIGURED");
+    long owner=deviceOwner(device,credential);owner(owner,expectedOwner);
+    return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
+      require(row(owner,id).device.equals(device),403,"INPUT_DEVICE_MISMATCH");return owner;});
+  }
+  Map<String,Object> actionResumeTarget(long owner,String id) {
+    var row=row(owner,id);return work.gateway.materialTarget(row.posting,row.position);
+  }
+  void actionResumeValidate(long owner,String device,String id,String oldToken,Map<String,Object> target) {
+    lock(owner);device(owner,device);var row=row(owner,id);
+    require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+    require("needs_review".equals(row.state)&&now().isBefore(row.expires),409,"WEB_ACTION_RESUME_UNAVAILABLE");
+    require(Objects.equals(row.leaseHash,hash(oldToken)),409,"INPUT_JOB_LEASE_INVALID");
+    require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
+    require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE device_id=? AND id<>? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying')",Integer.class,device,id)==0,409,"INPUT_DEVICE_BUSY");
+    require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND state IN ('running','waiting_auth')",Integer.class,device)==0,409,"INPUT_DEVICE_BUSY");
+    require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_recheck WHERE device_id=? AND state IN ('queued','running')",Integer.class,device)==0,409,"WEB_ACTION_RECHECK_BUSY");
+  }
+  void actionResumeIssue(long owner,String id,String token,Instant until) {
+    var row=row(owner,id);require("needs_review".equals(row.state)&&now().isBefore(row.expires),409,"WEB_ACTION_RESUME_UNAVAILABLE");
+    require(work.jdbc.update("UPDATE automation_input_job SET state='observing',lease_hash=?,lease_until=?,error_code=NULL,updated_at=? WHERE id=? AND state='needs_review'",hash(token),Timestamp.from(until),Timestamp.from(now()),id)==1,409,"INPUT_JOB_STATE_CHANGED");
+  }
+  Map<String,Object> actionResumeView(long owner,String id,String token) {
+    var row=row(owner,id);require(ACTIVE.contains(row.state)&&Objects.equals(row.leaseHash,hash(token))
+        &&row.leaseUntil!=null&&now().isBefore(row.leaseUntil)&&now().isBefore(row.expires),409,"WEB_ACTION_RESUME_SUPERSEDED");
+    var result=new LinkedHashMap<>(view(row));result.put("leaseToken",token);return result;
+  }
   void actionProgramStopped(long owner,String id,Map<String,Object> result) {
     var row=row(owner,id);if(ACTIVE.contains(row.state)) {
       state(row,"needs_review",result.get("errorCode") instanceof String code&&code.matches("PC_[A-Z0-9_]{1,97}")?code:"WEB_ACTION_READBACK_REQUIRED");

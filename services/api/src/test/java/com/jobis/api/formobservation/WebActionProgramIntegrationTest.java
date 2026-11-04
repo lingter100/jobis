@@ -15,11 +15,98 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:web-action-program;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true","WEB_ACTION_PROGRAM_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql,classpath:db/migration/V34__create_generic_action_recheck.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql,classpath:db/migration/V34__create_generic_action_recheck.sql,classpath:db/migration/V35__create_generic_action_resume.sql"})
 class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
   @Autowired WebActionRecheckService rechecks;
   record Prepared(Map<String,Object> job,Map<String,Object> program) {}
+  Map<String,Object> resumeInput(Prepared prepared,int sequence,List<Map<String,Object>> receipts) {
+    var input=deviceBody(prepared);input.put("resumeId",UUID.randomUUID().toString());input.put("siteSessionId","00000000-0000-4000-8000-000000000214");
+    input.put("lastSequence",sequence);input.put("pageRevision","b".repeat(64));input.put("materialScopeHash",prepared.program.get("materialScopeHash"));
+    input.put("liveSession",true);input.put("submissionAuthorized",false);
+    var acks=receipts.stream().map(r->Map.of("operationId",r.get("operationId"),"receiptSha256",FormWorkspaceService.hash(r)))
+        .sorted(Comparator.comparing(a->(String)a.get("operationId"))).toList();
+    input.put("acknowledgements",acks);input.put("receiptsSha256",FormWorkspaceService.hash(acks));
+    input.put("verifiedOperations",receipts.stream().flatMap(r->{
+      var bindings=r.containsKey("fileMaterials")?(List<Map<String,Object>>)r.get("fileMaterials"):List.of(Map.of("materialRef",r.get("materialRef"),"sourceSha256",r.get("sourceSha256")));
+      return bindings.stream().map(b->Map.of("operationId",r.get("operationId"),"materialRef",b.get("materialRef"),"sourceSha256",b.get("sourceSha256"),"stateSha256","d".repeat(64)));
+    }).toList());return input;
+  }
+  void stopProgram(Prepared prepared,List<Map<String,Object>> receipts) throws Exception {
+    var result=deviceBody(prepared);result.put("status","needs_review");result.put("receipts",receipts);result.put("submissionAuthorized",false);
+    pcAction(prepared,"result",result).andExpect(status().isOk());
+  }
+  Map<String,Object> verifiedFill(Prepared prepared,Map<String,Object> proposal,Map<String,Object> material) throws Exception {
+    pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","fill");receipt.put("verified",true);receipt.put("status","input_verified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());return receipt;
+  }
+  @Test void resumeRetainsAcknowledgedWritesAndOriginalResultWithoutExtendingApproval() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);var receipt=verifiedFill(prepared,proposal,material);
+    stopProgram(prepared,List.of(receipt));
+    var before=jdbc.queryForMap("SELECT result_json,lease_hash FROM automation_input_job WHERE id=?",prepared.job.get("id"));
+    var actionBefore=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"));
+    var input=resumeInput(prepared,1,List.of(receipt));var resumed=body(pcAction(prepared,"resume",input).andExpect(status().isOk()));
+    var job=(Map<String,Object>)resumed.get("job");var program=(Map<String,Object>)resumed.get("program");
+    assertThat(job.get("id")).isEqualTo(prepared.job.get("id"));assertThat(job.get("state")).isEqualTo("observing");assertThat(job.get("leaseToken")).isNotEqualTo(prepared.job.get("leaseToken"));
+    assertThat(program.get("expiresAt")).isEqualTo(prepared.program.get("expiresAt"));assertThat(program.get("approvedMaterials")).isNotNull();
+    assertThat(((Map<?,?>)resumed.get("resume")).get("nextSequence")).isEqualTo(2);
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"))).isEqualTo(actionBefore);
+    var ledger=jdbc.queryForMap("SELECT * FROM automation_action_resume WHERE id=?",input.get("resumeId"));
+    assertThat(ledger.get("prior_result_json")).isEqualTo(before.get("result_json"));assertThat(ledger.get("previous_lease_hash")).isEqualTo(before.get("lease_hash"));
+    assertThat(jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo(before.get("result_json"));
+    assertThat((String)ledger.get("proof_json")).doesNotContain("한글","leaseToken","credential","not-returned");
+    var retry=body(pcAction(prepared,"resume",input).andExpect(status().isOk()));assertThat(((Map<?,?>)retry.get("job")).get("leaseToken")).isEqualTo(job.get("leaseToken"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_resume WHERE job_id=?",Integer.class,job.get("id"))).isEqualTo(1);
+    var altered=new HashMap<>(input);altered.put("pageRevision","a".repeat(64));pcAction(prepared,"resume",altered).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_CONFLICT"));
+    var next=new Prepared(job,program);pcAction(next,"suggest",proposalInput(next,1)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_SEQUENCE_CHANGED"));
+    proposal(next,2);
+    var old=authorization(next,proposal,material);pcAction(next,"authorize",old).andExpect(status().isConflict());
+  }
+  @Test void readOnlyPreparedLeaseCanResumeButOldSequenceCannotAuthorize() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);stopProgram(prepared,List.of());
+    var input=resumeInput(prepared,1,List.of());var response=body(pcAction(prepared,"resume",input).andExpect(status().isOk()));
+    var next=new Prepared((Map<String,Object>)response.get("job"),(Map<String,Object>)response.get("program"));
+    pcAction(next,"authorize",authorization(next,proposal,material)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_SEQUENCE_CHANGED"));
+    var changed=proposalInput(next,2);changed.put("siteSessionId",UUID.randomUUID().toString());pcAction(next,"suggest",changed).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_SESSION_CHANGED"));
+    proposal(next,2);assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("prepared");
+  }
+  @Test void resumeRejectsMissingCurrentValuesWrongAcknowledgementAndScope() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);var receipt=verifiedFill(prepared,proposal,material);stopProgram(prepared,List.of(receipt));
+    var input=resumeInput(prepared,1,List.of(receipt));var altered=new HashMap<>(input);altered.put("verifiedOperations",List.of());
+    pcAction(prepared,"resume",altered).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_CURRENT_VALUES_UNVERIFIED"));
+    altered=new HashMap<>(input);altered.put("receiptsSha256","a".repeat(64));pcAction(prepared,"resume",altered).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_ACK_CHANGED"));
+    altered=new HashMap<>(input);altered.put("materialScopeHash","a".repeat(64));pcAction(prepared,"resume",altered).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROGRAM_CHANGED"));
+    altered=new HashMap<>(input);altered.put("siteSessionId",UUID.randomUUID().toString());pcAction(prepared,"resume",altered).andExpect(status().isConflict());
+    altered=new HashMap<>(input);altered.put("liveSession",false);pcAction(prepared,"resume",altered).andExpect(status().isUnprocessableContent());
+    var another=pc.begin("다른 PC","other");pc.approve(1,(String)another.get("connectionCode"));
+    agent(another,"jobs/"+prepared.job.get("id")+"/actions/resume",input).andExpect(status().isForbidden());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_resume",Integer.class)).isZero();
+  }
+  @Test void resumeRejectsOutstandingActionAndAnyKnownDraftSaveRequest() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk());stopProgram(prepared,List.of());
+    var input=resumeInput(prepared,1,List.of());pcAction(prepared,"resume",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PRIOR_ACTION_UNCONFIRMED"));
+    jdbc.update("UPDATE automation_action_lease SET state='verified',result_hash=?,request_grants_json=? WHERE program_id=?","c".repeat(64),"{\"requests\":[{\"effect\":\"draft_save\"}]}",prepared.program.get("id"));
+    pcAction(prepared,"resume",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_USE_READBACK"));
+  }
+  @Test void resumeRejectsExpiredApprovalAndChangedOriginalMaterial() throws Exception {
+    var prepared=readyProgram();stopProgram(prepared,List.of());var input=resumeInput(prepared,0,List.of());
+    jdbc.update("UPDATE cover_letter SET revision=revision+1 WHERE id=?",document);pcAction(prepared,"resume",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+    jdbc.update("UPDATE automation_action_program SET expires_at=? WHERE id=?",java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)),prepared.program.get("id"));
+    pcAction(prepared,"resume",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_APPROVAL_EXPIRED"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_resume",Integer.class)).isZero();
+  }
+  @Test void resumeRequiresEveryFileInAcknowledgedBundle() throws Exception {
+    var prepared=readyFileProgram();var proposal=multipleProposal(prepared,false);var resolved=resolveFiles(prepared,proposal);
+    pcAction(prepared,"authorize",fileAuthorization(prepared,proposal,resolved)).andExpect(status().isOk());var receipt=fileReceipt(prepared,proposal,resolved);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());stopProgram(prepared,List.of(receipt));
+    var input=resumeInput(prepared,1,List.of(receipt));var missing=new HashMap<>(input);missing.put("verifiedOperations",((List<?>)input.get("verifiedOperations")).subList(0,1));
+    pcAction(prepared,"resume",missing).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_CURRENT_VALUES_UNVERIFIED"));
+    pcAction(prepared,"resume",input).andExpect(status().isOk());
+  }
   Map<String,Object> programInput() throws Exception {
     pc.status((String)device.get("deviceId"),(String)device.get("credential"),true);
     var target=gateway.materialTarget("p","j");
