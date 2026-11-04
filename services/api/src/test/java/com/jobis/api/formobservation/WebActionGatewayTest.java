@@ -25,10 +25,12 @@ class WebActionGatewayTest {
   }
   @Test void privateGatewaySendsOnlyOriginAndInternalCredentialAndChecksResponseHeader() throws Exception {
     var seen=new AtomicReference<Map<String,Object>>();var origin=new AtomicReference<String>();var auth=new AtomicReference<String>();
+    var upgrade=new AtomicReference<String>();var http2Settings=new AtomicReference<String>();
     var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
     server.createContext("/internal/web-action/suggest",exchange->{
       seen.set(FormObservationValidator.read(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8)));
       origin.set(exchange.getRequestHeaders().getFirst("X-Jobis-Page-Origin"));auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      upgrade.set(exchange.getRequestHeaders().getFirst("Upgrade"));http2Settings.set(exchange.getRequestHeaders().getFirst("HTTP2-Settings"));
       byte[] body="{\"action\":\"needs_user_input\",\"element_ref\":null}".getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().set("X-Web-Action-Model-Ref","synthetic-model");exchange.sendResponseHeaders(200,body.length);
       exchange.getResponseBody().write(body);exchange.close();
@@ -41,6 +43,7 @@ class WebActionGatewayTest {
       var response=gateway.suggestAction(request,"https://careers.example.test");
       assertThat(seen.get()).isEqualTo(request);assertThat(origin.get()).isEqualTo("https://careers.example.test");
       assertThat(auth.get()).isEqualTo("Bearer "+token);assertThat(response.modelRef()).isEqualTo("synthetic-model");
+      assertThat(upgrade.get()).isNull();assertThat(http2Settings.get()).isNull();
       assertThat(response.suggestion().get("element_ref")).isNull();
       assertThatThrownBy(()->gateway.suggestAction(request,"https://user:private-marker@careers.example.test"))
           .isInstanceOf(FormWorkspaceService.Failure.class).hasMessage("WEB_ACTION_ORIGIN_INVALID");

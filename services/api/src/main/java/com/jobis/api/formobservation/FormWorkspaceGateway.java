@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
 public class FormWorkspaceGateway {
   private final String ai, runner, token, formToken;
   private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
-      .followRedirects(HttpClient.Redirect.NEVER).build();
+      // 내부 ASGI 서버가 h2c 업그레이드를 지원하지 않아 POST 본문이 유실되는 것을 방지한다.
+      .version(HttpClient.Version.HTTP_1_1).followRedirects(HttpClient.Redirect.NEVER).build();
   public FormWorkspaceGateway(@Value("${FORM_WORKSPACE_AI_URL:http://ai:24482}") String ai,
       @Value("${FORM_WORKSPACE_RUNNER_URL:http://runner:24483}") String runner,
       @Value("${RUNNER_TOKEN:}") String token, @Value("${FORM_OBSERVATION_TOKEN:}") String formToken) {
