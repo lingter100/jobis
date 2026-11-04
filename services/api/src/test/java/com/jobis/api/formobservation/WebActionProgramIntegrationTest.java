@@ -21,6 +21,8 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   record Prepared(Map<String,Object> job,Map<String,Object> program) {}
   Map<String,Object> programInput() throws Exception {
     pc.status((String)device.get("deviceId"),(String)device.get("credential"),true);
+    var target=gateway.materialTarget("p","j");
+    when(gateway.actionTarget("p","j")).thenReturn(new FormWorkspaceGateway.ActionTarget(target,Map.of("company","합성회사","posting","공고","position","직무")));
     var preview=body(preview(input(),1).andExpect(status().isOk()));
     return Map.of("id",UUID.randomUUID().toString(),"deviceId",device.get("deviceId"),"expectedOwnerId","1","selection",input(),"previewHash",preview.get("previewHash"),"maxSteps",20);
   }
@@ -40,11 +42,14 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   }
   Map<String,Object> proposal(Prepared prepared,int sequence) throws Exception {
     when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","fill","element_ref","e0"),"synthetic"));
+    return body(pcAction(prepared,"suggest",proposalInput(prepared,sequence)).andExpect(status().isOk()));
+  }
+  Map<String,Object> proposalInput(Prepared prepared,int sequence) {
     var request=new HashMap<String,Object>();request.put("leaseToken",prepared.job.get("leaseToken"));request.put("expectedOwnerId","1");
     request.put("siteSessionId","00000000-0000-4000-8000-000000000214");request.put("pageOrigin","https://careers.example.com");request.put("pageRevision","b".repeat(64));
     request.put("sequence",sequence);request.put("goal","승인 원문 입력");request.put("history",List.of());
     request.put("elements",List.of(Map.of("ref","e0","tag","textarea","role","textbox","name","질문","valuePresent",false)));
-    return body(pcAction(prepared,"suggest",request).andExpect(status().isOk()));
+    return request;
   }
   Map<String,Object> bound(Prepared prepared,Map<String,Object> proposal) {
     var request=deviceBody(prepared);for(String key:List.of("sequence","siteSessionId","observationHash","pageRevision"))request.put(key,proposal.get(key));
@@ -83,6 +88,28 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var invalid=new HashMap<>(input);invalid.put("previewHash","f".repeat(64));approveProgram(job,invalid).andExpect(status().isConflict());
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE id=?",Integer.class,job)).isZero();
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_program WHERE job_id=?",Integer.class,job)).isZero();
+  }
+  @Test void programActionModelReceivesApprovedDescriptionsWithoutOriginalsOrIdentifiers() throws Exception {
+    var prepared=readyProgram();
+    when(gateway.suggestAction(any(),anyString())).thenAnswer(call->{
+      Map<String,Object> payload=call.getArgument(0);String text=json.writeValueAsString(payload);
+      assertThat(payload.get("schema_version")).isEqualTo("web-action.model-observation.v3");
+      assertThat(text).contains("합성회사","직무","질문","성적증명서","TRANSCRIPT","application/pdf","r0","r1")
+          .doesNotContain("한글","원문","proof.pdf","storage_key",document,answer,material,file,"credential","leaseToken");
+      assertThat(payload.get("execution_state")).isEqualTo(Map.of("save_status","requested","readback_status","not_checked"));
+      return new FormWorkspaceGateway.ActionSuggestion(Map.of("action","fill","element_ref","e0"),"synthetic");
+    });
+    var request=proposalInput(prepared,1);request.put("goal","선택 자료 입력");request.put("executionState",Map.of("saveStatus","requested","readbackStatus","not_checked"));
+    pcAction(prepared,"suggest",request).andExpect(status().isOk()).andExpect(jsonPath("$.approvedMaterials.length()").value(2))
+        .andExpect(jsonPath("$.target.company").value("합성회사")).andExpect(jsonPath("$.inputAuthorized").value(false));
+  }
+  @Test void programActionDiscardsInferenceWhenApprovedSourceChangesDuringModelCall() throws Exception {
+    var prepared=readyProgram();
+    when(gateway.suggestAction(any(),anyString())).thenAnswer(call->{
+      jdbc.update("UPDATE cover_letter SET revision=revision+1 WHERE id=?",document);
+      return new FormWorkspaceGateway.ActionSuggestion(Map.of("action","fill","element_ref","e0"),"synthetic");
+    });
+    pcAction(prepared,"suggest",proposalInput(prepared,1)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
   }
   @Test void programNeedsRecentAuthenticatedCapabilityAndOldAppCannotClaimIt() throws Exception {
     String path="/api/v1/pc-question-agent/devices/"+device.get("deviceId");String job=UUID.randomUUID().toString();var input=programInput();

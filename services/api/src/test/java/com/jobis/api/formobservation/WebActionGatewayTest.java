@@ -10,6 +10,19 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class WebActionGatewayTest {
+  @Test void publicCompanyMetadataDoesNotChangeExistingTargetHashShape() throws Exception {
+    var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+    server.createContext("/api/v1/job-postings/p",exchange->{
+      byte[] body="{\"title\":\"Posting\",\"companyName\":\"Synthetic Company\",\"applyUrl\":\"https://careers.example.test/apply\",\"positions\":[{\"id\":\"j\",\"name\":\"Engineer\"}]}".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200,body.length);exchange.getResponseBody().write(body);exchange.close();
+    });server.start();
+    try {
+      var gateway=new FormWorkspaceGateway("http://127.0.0.1:"+server.getAddress().getPort(),"unused","unused","unused");
+      var prior=gateway.materialTarget("p","j");var current=gateway.actionTarget("p","j");
+      assertThat(current.target()).isEqualTo(prior);assertThat(prior.keySet()).containsExactlyInAnyOrder("sourcePosting","sourcePosition","applicationUrl","title","positionName");
+      assertThat(current.metadata()).isEqualTo(Map.of("company","Synthetic Company","posting","Posting","position","Engineer"));
+    } finally {server.stop(0);}
+  }
   @Test void privateGatewaySendsOnlyOriginAndInternalCredentialAndChecksResponseHeader() throws Exception {
     var seen=new AtomicReference<Map<String,Object>>();var origin=new AtomicReference<String>();var auth=new AtomicReference<String>();
     var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

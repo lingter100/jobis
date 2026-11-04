@@ -15,6 +15,7 @@ public class WebActionSuggestionService {
   private final FormWorkspaceGateway gateway;
   private final ObjectMapper json;
   private final Clock clock;
+  private final WebActionCatalogReader catalog;
   private final Map<String,Pending> latest=new ConcurrentHashMap<>();
   private record Pending(long sequence,UUID session,String hash,String revision,List<WebActionInput.Element> elements,
       WebActionInput.Proposal suggestion,Instant expires) {}
@@ -28,19 +29,24 @@ public class WebActionSuggestionService {
     }
   }
   private static final Set<String> ACTIONS=Set.of("click","fill","select","check","upload","done","needs_user_input");
-  public WebActionSuggestionService(InputJobService jobs,FormWorkspaceGateway gateway,ObjectMapper json,Clock clock) {
-    this.jobs=jobs;this.gateway=gateway;this.json=json;this.clock=clock;
+  public WebActionSuggestionService(InputJobService jobs,FormWorkspaceGateway gateway,ObjectMapper json,Clock clock,WebActionCatalogReader catalog) {
+    this.jobs=jobs;this.gateway=gateway;this.json=json;this.clock=clock;this.catalog=catalog;
   }
   private static void require(boolean ok,int status,String code) {if(!ok)throw new FormWorkspaceService.Failure(status,code);}
   @SuppressWarnings("unchecked")
   public WebActionInput.Response suggest(String device,String credential,String id,WebActionInput.Request input) {
     require(input.elements().stream().map(WebActionInput.Element::ref).distinct().count()==input.elements().size(),422,"WEB_ACTION_DUPLICATE_REF");
     require(input.elements().stream().noneMatch(e->Set.of("password","hidden","reset").contains(Objects.toString(e.type(),"").toLowerCase(Locale.ROOT))),422,"WEB_ACTION_CONTROL_INVALID");
-    var observed=Map.<String,Object>of("goal",input.goal(),"history",input.history(),"elements",input.elements());
+    require(input.elements().stream().allMatch(e->e.value()==null||e.value().isEmpty()),422,"WEB_ACTION_RAW_VALUE_FORBIDDEN");
+    var before=jobs.webActionContext(device,credential,id,input);
+    var approved=catalog.read(before.owner(),device,id);
+    var state=input.executionState()==null?new WebActionInput.ExecutionState("not_requested","not_checked"):input.executionState();
+    var observed=new LinkedHashMap<String,Object>(Map.of("schema_version","web-action.model-observation.v3","goal",input.goal(),"history",input.history(),"elements",input.elements(),
+        "target",approved.target(),"execution_state",Map.of("save_status",state.saveStatus(),"readback_status",state.readbackStatus())));
+    observed.put("materials",approved.materials());
     String canonical=FormObservationValidator.canonical(json.convertValue(observed,Map.class));
     require(canonical.getBytes(StandardCharsets.UTF_8).length<=60000,413,"WEB_ACTION_OBSERVATION_TOO_LARGE");
     String observationHash=FormObservationValidator.hash(canonical);
-    var before=jobs.webActionContext(device,credential,id,input);
     String key=device+":"+id;
     var pending=new Pending(input.sequence(),input.siteSessionId(),observationHash,input.pageRevision(),input.elements(),null,clock.instant().plusSeconds(300));
     synchronized(latest) {
@@ -54,6 +60,7 @@ public class WebActionSuggestionService {
     var response=gateway.suggestAction(json.convertValue(observed,Map.class),before.origin());
     var after=jobs.webActionContext(device,credential,id,input);
     require(before.equals(after),409,"WEB_ACTION_CONTEXT_CHANGED");
+    require(approved.fingerprint().equals(catalog.read(after.owner(),device,id).fingerprint()),409,"WEB_ACTION_MATERIAL_SCOPE_CHANGED");
     synchronized(latest) {require(latest.get(key)==pending,409,"WEB_ACTION_OBSERVATION_SUPERSEDED");}
     var value=response.suggestion();
     require(value!=null&&value.keySet().equals(Set.of("action","element_ref"))
@@ -68,6 +75,6 @@ public class WebActionSuggestionService {
       latest.put(key,new Pending(pending.sequence,pending.session,pending.hash,pending.revision,pending.elements,suggestion,pending.expires));
     }
     return new WebActionInput.Response("web-action-suggestion.v1",id,input.sequence(),input.siteSessionId(),
-        input.pageRevision(),observationHash,response.modelRef(),suggestion,false,false);
+        input.pageRevision(),observationHash,response.modelRef(),suggestion,false,false,approved.target(),approved.inventory());
   }
 }

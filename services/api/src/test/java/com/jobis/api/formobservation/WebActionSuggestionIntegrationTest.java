@@ -47,7 +47,7 @@ class WebActionSuggestionIntegrationTest extends InputApprovalIntegrationTest {
     Timestamp lease=jdbc.queryForObject("SELECT lease_until FROM automation_input_job WHERE id=?",Timestamp.class,job.get("id"));
     when(gateway.suggestAction(any(),anyString())).thenAnswer(call->{
       Map<String,Object> request=call.getArgument(0);
-      assertThat(request.keySet()).containsExactlyInAnyOrder("goal","history","elements");
+      assertThat(request.keySet()).containsExactlyInAnyOrder("schema_version","goal","history","elements","target","materials","execution_state");
       assertThat(json.writeValueAsString(request)).contains("Continue to next section","valuePresent","stateSha256")
           .doesNotContain("leaseToken","credential","expectedOwnerId","storage_key",document,answer,material,file);
       assertThat((String)call.getArgument(1)).isEqualTo("https://careers.example.com");return model("click","e0");
@@ -117,6 +117,7 @@ class WebActionSuggestionIntegrationTest extends InputApprovalIntegrationTest {
     var element=new HashMap<>(((List<Map<String,Object>>)input.get("elements")).getFirst());
     element.put("type","password");input.put("elements",List.of(element));
     action(device,job,input).andExpect(status().isUnprocessableContent());element.remove("type");
+    element.put("value","private-marker");action(device,job,input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RAW_VALUE_FORBIDDEN"));element.remove("value");
     input.put("elements",List.of(element,element));action(device,job,input).andExpect(status().isUnprocessableContent());
     mvc.perform(post(path(device,"jobs/"+job.get("id")+"/actions/suggest")).header("Authorization","Bearer "+device.get("credential"))
         .contentType(MediaType.APPLICATION_JSON).content(" ".repeat(100001))).andExpect(status().isContentTooLarge());

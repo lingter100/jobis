@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -33,11 +34,13 @@ public final class WebActionInput {
       @Pattern(regexp="[a-f0-9]{64}") String anchorPageRevision,
       @NotBlank @Size(max=4000) String goal,
       @NotNull @Size(max=20) List<@NotNull @Size(max=2000) String> history,
-      @NotNull @Size(min=1,max=256) List<@NotNull @Valid Element> elements) {}
+      @NotNull @Size(min=1,max=256) List<@NotNull @Valid Element> elements,@Valid ExecutionState executionState) {}
+  public record ExecutionState(@NotBlank @Pattern(regexp="not_requested|requested|acknowledged") String saveStatus,
+      @NotBlank @Pattern(regexp="not_checked|verified|partial|needs_review") String readbackStatus) {}
   public record Proposal(String action,String element_ref) {}
   public record Response(String contractVersion,String jobId,long sequence,UUID siteSessionId,
       String pageRevision,String observationHash,String modelRef,Proposal suggestion,
-      boolean inputAuthorized,boolean submissionAuthorized) {}
+      boolean inputAuthorized,boolean submissionAuthorized,Map<String,Object> target,List<Map<String,Object>> approvedMaterials) {}
   static String origin(String value,boolean originOnly) {
     try {
       var uri=URI.create(value);var host=uri.getHost();

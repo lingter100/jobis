@@ -54,6 +54,12 @@ public class FormWorkspaceGateway {
   /** 자료 검토용 공개 대상 조회. 이 결과만으로 사이트 실행을 허용하지 않는다. */
   @SuppressWarnings("unchecked")
   public Map<String,Object> materialTarget(String posting,String position) {
+    return actionTarget(posting,position).target();
+  }
+  public record ActionTarget(Map<String,Object> target,Map<String,Object> metadata) {}
+  /** 공개 회사·공고·직무 설명만 분리한다. 기존 원문 대상 hash 계약은 바꾸지 않는다. */
+  @SuppressWarnings("unchecked")
+  public ActionTarget actionTarget(String posting,String position) {
     var p=call(ai,"/api/v1/job-postings/"+URLEncoder.encode(posting,StandardCharsets.UTF_8),null,null,8_000_000);
     var positions=(List<Map<String,Object>>)p.get("positions");
     var pos=positions.stream().filter(v->position.equals(v.get("id"))).findFirst()
@@ -66,8 +72,10 @@ public class FormWorkspaceGateway {
           || host.matches("[0-9.]+") || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal"))
         throw new IllegalArgumentException();
     } catch(Exception e){throw new FormWorkspaceService.Failure(422,"APPLICATION_URL_INVALID");}
-    return Map.of("sourcePosting",posting,"sourcePosition",position,"applicationUrl",url,
-        "title",p.get("title"),"positionName",pos.get("name"));
+    var metadata=new java.util.LinkedHashMap<String,Object>();metadata.put("company",p.get("companyName"));
+    metadata.put("posting",p.get("title"));metadata.put("position",pos.get("name"));
+    return new ActionTarget(Map.of("sourcePosting",posting,"sourcePosition",position,"applicationUrl",url,
+        "title",p.get("title"),"positionName",pos.get("name")),metadata);
   }
   static void allowedUrl(String value) {
     try {
