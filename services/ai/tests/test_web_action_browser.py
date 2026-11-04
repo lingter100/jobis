@@ -152,6 +152,25 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(len(matcher.calls), 1)
         self.assertIn('error', matcher.calls[0])
 
+    def test_hidden_controls_do_not_consume_budget_and_labeled_hidden_upload_is_visible(self):
+        self.open('<input type="hidden">'*600+
+                  ''.join(f'<label>항목{i}<input></label>' for i in range(5))+
+                  '<label for="photo">증명사진</label><input id="photo" type="file" accept="image/png" style="display:none">'+
+                  '<label hidden for="inactive">숨긴 첨부</label><input id="inactive" type="file" style="display:none">')
+        snapshot = self.snapshot()
+        self.assertEqual(snapshot.total_elements, 6)
+        ref = next(item['ref'] for item in snapshot.data['elements'] if item.get('type') == 'file')
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'synthetic.png'
+            path.write_bytes(b'SYNTHETIC FILE BYTES')
+            value = Material('m1', 'file', '증명사진', 'owner', 'application', '1', hashlib.sha256(path.read_bytes()).hexdigest(),
+                             path=path, media_type='image/png', purpose='PHOTO', approved=True)
+            receipt = execute(self.page, snapshot, {'action': 'upload', 'element_ref': ref},
+                              Materials([value], 'owner', 'application'), Matcher('m1'), 'http://127.0.0.1:49152')
+            self.assertTrue(receipt['file_input_verified'])
+            self.assertEqual(self.page.locator('#photo').evaluate('e=>e.files[0].size'), path.stat().st_size)
+        snapshot.close()
+
 
 if __name__ == '__main__':
     unittest.main()

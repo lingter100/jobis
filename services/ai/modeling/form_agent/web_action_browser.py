@@ -16,6 +16,9 @@ from .web_actions import validate_action
 SELECTOR = ('input,textarea,select,button,a[href],summary,[contenteditable="true"],'
             '[role="button"],[role="link"],[role="combobox"],[role="option"],'
             '[role="menuitem"],[role="tab"],[role="checkbox"],[role="radio"]')
+OBSERVABLE_SELECTOR = ':is('+SELECTOR+'):visible,input[type="file"]'
+VISIBLE = """e => e.checkVisibility({visibilityProperty:true,opacityProperty:true}) ||
+ e.type==='file' && [...(e.labels||[])].some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true}))"""
 DETAIL = """e => {
  const base=(""" + META + """)(e);
  const text=n=>(n?.innerText||n?.textContent||'').replace(/\\s+/g,' ').trim();
@@ -127,13 +130,13 @@ def observe(page, goal, history, allowed_origin):
         for frame in page.frames:
             if frame_origin(frame) != allowed_origin:
                 raise ValueError('FRAME_ORIGIN_NOT_ALLOWED')
-            candidates = frame.locator(SELECTOR).element_handles()
+            candidates = frame.locator(OBSERVABLE_SELECTOR).element_handles()
             if len(candidates) > 512:
                 for h in candidates:
                     h.dispose()
                 raise ValueError('OBSERVATION_TOO_LARGE')
             for handle in candidates:
-                if not handle.is_visible():
+                if not handle.evaluate(VISIBLE):
                     handle.dispose()
                     continue
                 meta = handle.evaluate(DETAIL)
@@ -221,7 +224,7 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
         observation.used = True
         return {'action': operation, 'verified': False}
     handle, meta, frame = observation.handles[ref], observation.metadata[ref], observation.frames[ref]
-    if frame.url != observation.urls[ref] or not handle.evaluate('e=>e.isConnected') or not handle.is_visible():
+    if frame.url != observation.urls[ref] or not handle.evaluate('e=>e.isConnected') or not handle.evaluate(VISIBLE):
         raise ValueError('ELEMENT_CHANGED')
     current = handle.evaluate(DETAIL)
     if current != meta:
@@ -297,9 +300,9 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
         if page.url != observation.page_url or frame.url != observation.urls[ref]:
             raise ValueError('PAGE_CHANGED')
         materials.verify(selected)
-        current_handles = frame.locator(SELECTOR).element_handles()
+        current_handles = frame.locator(OBSERVABLE_SELECTOR).element_handles()
         try:
-            matches = [item.evaluate(DETAIL) for item in current_handles if item.is_visible()]
+            matches = [item.evaluate(DETAIL) for item in current_handles if item.evaluate(VISIBLE)]
             matches = [item for item in matches if {key: item[key] for key in identity_keys} == identity]
             if len(matches) != 1 or matches[0]['checked'] != material.value:
                 raise ValueError('EXACT_CHECK_MISMATCH')
@@ -318,7 +321,7 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
                 materials.verify(selected)
                 if (page.url != observation.page_url or local_origin(page.url) != allowed_origin or
                         frame.url != observation.urls[ref] or not handle.evaluate('e=>e.isConnected') or
-                        not handle.is_visible() or not handle.is_enabled()):
+                        not handle.evaluate(VISIBLE) or not handle.is_enabled()):
                     raise ValueError('ELEMENT_CHANGED')
             receipt['selection'] = select_combobox(page, handle, frame, meta, material.value, check)
         elif old_value == material.value:
