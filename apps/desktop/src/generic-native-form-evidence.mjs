@@ -22,8 +22,8 @@ export async function captureNativeDraftForm(target){
     const form=button.form;if(!form)return null;
     const normalize=value=>String(value).replace(/\r\n|\r|\n/g,'\r\n');
     const securityControl=control=>control.type!=='file'&&(control.type==='password'||
-      /(?:^|\s)(?:current-password|new-password|one-time-code|cc-number|cc-csc)(?:\s|$)/i.test(control.autocomplete??'')||
-      /password|passwd|(?:^|[_-])(?:pwd|otp|pin)(?:$|[_-])|captcha|verification\s*code|security\s*code|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|계좌\s*번호|카드\s*번호/i.test(
+      /(?:^|\s)(?:current-password|new-password|one-time-code)(?:\s|$)/i.test(control.autocomplete??'')||
+      /password|passwd|(?:^|[_-])(?:pwd|otp|pin)(?:$|[_-])|captcha|verification\s*code|security\s*code|(?:access|refresh)[_-]?token|client[_-]?secret|비밀번호|인증\s*(?:번호|코드)|보안\s*문자/i.test(
         [control.name,control.id,control.getAttribute('aria-label'),...[...(control.labels??[])].map(label=>label.textContent)].join(' ')));
     // 성공 controls의 보안 입력은 원문을 읽기 전에 거절한다. CSRF 같은 기존 숨김 메타데이터는 이력 자료가 아니다.
     if([...form.elements].some(control=>control.name&&!control.matches(':disabled')&&securityControl(control)))
@@ -121,5 +121,6 @@ export async function verifyNativeDraftForm(native,request,decoded){
   genericRequire(genericPlanDigest(values)===genericPlanDigest(expectedValues)&&genericPlanDigest(files)===genericPlanDigest(expectedFiles),
     'PC_GENERIC_NATIVE_FORM_BODY_CHANGED');
   native.used=true;
-  return {textValues:new Set(values.map(row=>row.value)),emptyFiles:new Set(files.filter(row=>row.name===''&&row.sizeBytes===0).map(row=>row.key))};
+  return {submitter:{key:state.submitter.name,value:nativeFormText(state.submitter.value)},
+    emptyFiles:new Set(files.filter(row=>row.name===''&&row.sizeBytes===0).map(row=>row.key))};
 }

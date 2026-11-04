@@ -14,6 +14,7 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
     {id:'native',pass:true,extra:'<label>Optional file<input type="file" name="optional"></label>'},
     {id:'native-urlencoded',pass:true,noFile:true,enctype:'application/x-www-form-urlencoded'},
     {id:'native-redirect',pass:true,redirect:true},
+    {id:'approved-personal-field',pass:true,extra:'<label>계좌번호<input name="accountNumber" value="approved-account-reference"></label>'},
     {id:'changed-action',button:`onclick="this.form.action='/changed'"`,error:/NATIVE_FORM_CHANGED/},
     {id:'changed-field',form:`onsubmit="this.elements.answer.value='changed original'"`,error:/NATIVE_FORM_CHANGED/},
     {id:'changed-file',form:`onsubmit="this.elements.evidence.value=''"`,error:/NATIVE_FORM_CHANGED/},
@@ -26,6 +27,8 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
     {id:'final-flag',extra:'<input type="hidden" name="finalSubmit" value="true">',error:/FINAL_EFFECT/},
     {id:'password',extra:'<input type="password" name="password" value="synthetic-test-only">',captureError:/NATIVE_FORM_AUTH_BLOCKED/},
     {id:'otp',extra:'<input name="code" autocomplete="one-time-code" value="test-only">',captureError:/NATIVE_FORM_AUTH_BLOCKED/},
+    {id:'access-token',extra:'<input type="hidden" name="accessToken" value="test-only">',captureError:/NATIVE_FORM_AUTH_BLOCKED/},
+    {id:'unobserved-value',extra:'<input style="display:none" name="privateValue" value="not-in-approved-or-baseline">',error:/REQUEST_UNKNOWN_VALUE/},
   ];
   let writes=0,neutralReads=0,redirectReads=0;const captured=[];
   const server=createServer((request,response)=>{
@@ -47,6 +50,7 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
   const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
   const common={approved:true,ownerId:'owner',jobId:'job',revision:'1'};
   const materials=[{...common,kind:'answer',materialRef:'answer',sha256:genericHash(text),text},
+    {...common,kind:'profile',materialRef:'account',sha256:genericHash('approved-account-reference'),text:'approved-account-reference'},
     {...common,kind:'file',materialRef:'evidence',sha256:genericHash(bytes),purpose:'CERTIFICATE',
       file:{name:'evidence.pdf',mimeType:'application/pdf',sizeBytes:bytes.length,sha256:genericHash(bytes)}}];
   try{for(const item of cases){

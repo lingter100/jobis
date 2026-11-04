@@ -202,7 +202,8 @@ export async function verifyGenericRequest({request,plan,evidence}) {
     if(native){const original=[...evidence.approved].find(([text])=>nativeFormText(text)===value);
       if(original){matched.add(original[1]);changedSource=true;continue;}}
     if(evidence.named.get(leaf)?.has(value)||evidence.baseline.has(value))continue;
-    if(native?.textValues.has(value))continue;
+    if(native&&([...evidence.baseline].some(original=>nativeFormText(original)===value)||
+      item.path.length===1&&leaf===native.submitter.key&&value===native.submitter.value))continue;
     if(item.value===null||value===''||value==='false')continue;
     // 파일 전송의 부수 메타데이터도 승인 원본에서 나온 값에 한한다.
     const file=[...evidence.materials.values()].find(material=>material.kind==='file'&&
