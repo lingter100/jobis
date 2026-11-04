@@ -8,8 +8,9 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from .dom import META, frame_origin, origin
-from .file_purpose import validate_file_purpose
+from .file_purpose import file_purpose_evidence, validate_file_purpose
 from .mind2web_actions import rank_candidates
+from .web_action_combobox import STATE, select_combobox
 from .web_actions import validate_action
 
 SELECTOR = ('input,textarea,select,button,a[href],summary,[contenteditable="true"],'
@@ -26,7 +27,7 @@ DETAIL = """e => {
  const label=base.label||e.getAttribute('placeholder')||e.getAttribute('title')||
    (['a','summary'].includes(e.tagName.toLowerCase())||e.getAttribute('role')==='option'?text(e):'')||parentText;
  const role=e.getAttribute('role')||'';
- const value=e.isContentEditable?e.innerText:e.type==='file'?[...e.files].map(f=>({name:f.name,size:f.size})):e.value??'';
+ const value=e.isContentEditable?e.innerText:e.type==='file'?[...e.files].map(f=>({name:f.name,size:f.size})):e.value??e.getAttribute('aria-valuetext')??'';
  return {...base,label,tag:e.tagName.toLowerCase(),role,context:context||parentText,description:described||base.description,
    value,href:e.getAttribute('href')||'',expanded:e.getAttribute('aria-expanded'),multiple:!!e.multiple,
    selected:e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.label):[],
@@ -183,7 +184,7 @@ def observe(page, goal, history, allowed_origin):
 
 def field_for(meta):
     kind = ('file' if meta['type'] == 'file' else 'checkbox' if meta['type'] in {'checkbox', 'radio'} else
-            'select' if meta['tag'] == 'select' else 'editor' if meta['kind'] == 'editor' else
+            'select' if meta['tag'] == 'select' or meta['role'] == 'combobox' else 'editor' if meta['kind'] == 'editor' else
             'textarea' if meta['tag'] == 'textarea' else 'text')
     return {'kind': kind, 'label': meta['label'], 'group': meta['context'], 'description': meta['description'],
             'max_length': meta['max_length'], 'required': meta['required'], 'accept': meta['accept'],
@@ -246,7 +247,7 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
                 'save_requested': bool(SAVE.search(meta['label']))}
     if operation == 'fill' and (meta['readonly'] or meta['kind'] not in {'text', 'textarea', 'editor'}):
         raise ValueError('FIELD_NOT_FILLABLE')
-    if operation == 'select' and meta['tag'] != 'select':
+    if operation == 'select' and (meta['tag'] != 'select' and meta['role'] != 'combobox' or meta['multiple']):
         raise ValueError('FIELD_NOT_SELECTABLE')
     if operation == 'upload' and meta['type'] != 'file':
         raise ValueError('FIELD_NOT_UPLOADABLE')
@@ -265,6 +266,7 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
                'material_label': material.label, 'sha256': material.sha256, 'verified': True, 'already_matched': False}
     if operation == 'upload':
         validate_file_purpose(field_for(meta), material.catalog())
+        receipt['file_purpose_validation'] = file_purpose_evidence(material.catalog())
         size = material.path.stat().st_size
         if size > 10*1024*1024:
             raise ValueError('FILE_SIZE_NOT_ALLOWED')
@@ -282,9 +284,28 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
             raise ValueError('EXISTING_VALUE_REQUIRES_REVIEW')
         receipt['already_matched'] = bool(meta['checked']) == material.value
         if not receipt['already_matched']:
-            handle.set_checked(material.value, timeout=5000)
-        if handle.is_checked() != material.value:
-            raise ValueError('EXACT_CHECK_MISMATCH')
+            # change로 제어가 재렌더될 수 있다. 클릭은 한 번만 보내고 현재 제어를
+            # 다시 읽는다. 전송 후 핸들 오류 때문에 입력을 재시도하지 않는다.
+            from playwright.sync_api import Error as PlaywrightError
+            try:
+                handle.click(timeout=5000)
+            except PlaywrightError:
+                if handle.evaluate('e=>e.isConnected'):
+                    raise
+        identity_keys = ('tag', 'role', 'type', 'label', 'context', 'description', 'required', 'readonly')
+        identity = {key: meta[key] for key in identity_keys}
+        if page.url != observation.page_url or frame.url != observation.urls[ref]:
+            raise ValueError('PAGE_CHANGED')
+        materials.verify(selected)
+        current_handles = frame.locator(SELECTOR).element_handles()
+        try:
+            matches = [item.evaluate(DETAIL) for item in current_handles if item.is_visible()]
+            matches = [item for item in matches if {key: item[key] for key in identity_keys} == identity]
+            if len(matches) != 1 or matches[0]['checked'] != material.value:
+                raise ValueError('EXACT_CHECK_MISMATCH')
+        finally:
+            for item in current_handles:
+                item.dispose()
         receipt['value'] = material.value
     else:
         if not isinstance(material.value, str):
@@ -294,6 +315,14 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
             receipt['already_matched'] = True
         elif meta['value']:
             raise ValueError('EXISTING_VALUE_REQUIRES_REVIEW')
+        elif operation == 'select' and meta['role'] == 'combobox':
+            def check():
+                materials.verify(selected)
+                if (page.url != observation.page_url or local_origin(page.url) != allowed_origin or
+                        frame.url != observation.urls[ref] or not handle.evaluate('e=>e.isConnected') or
+                        not handle.is_visible() or not handle.is_enabled()):
+                    raise ValueError('ELEMENT_CHANGED')
+            receipt['selection'] = select_combobox(page, handle, frame, meta, material.value, check)
         elif operation == 'select':
             matches = [o for o in meta['options'] if o['label'] == material.value and not o['disabled']]
             if len(matches) != 1:
@@ -303,8 +332,8 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
             if meta['type'] in {'date', 'month'} and not re.fullmatch(r'\d{4}-\d{2}' + (r'-\d{2}' if meta['type'] == 'date' else ''), material.value):
                 raise ValueError('DATE_FORMAT_REQUIRES_REVIEW')
             handle.fill(material.value, timeout=5000)
-        actual = (handle.evaluate('e=>e.selectedOptions[0]?.label') if operation == 'select' else
-                  handle.evaluate('e=>e.isContentEditable?e.innerText:e.value'))
+        actual = (handle.evaluate('e=>e.selectedOptions[0]?.label') if operation == 'select' and meta['tag'] == 'select' else
+                  handle.evaluate(STATE))
         if actual != material.value:
             raise ValueError('EXACT_FILL_MISMATCH')
         if material.kind == 'profile':
