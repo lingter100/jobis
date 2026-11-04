@@ -125,13 +125,18 @@ try{
           if(!flow||!flowJobId||!path.includes('/input/jobs/'+flowJobId+'/actions/'))throw Error('PACKAGE_TEST_INPUT_FORBIDDEN');
         }
         const event={path,method:options.method,via:'node',at:Date.now()};events.push(event);
-        let errorBody='';
+        let errorBody='',catalogBody='';const catalogResponse=path.endsWith('/actions/program');
         const observed=new Proxy(handler,{get(target,key){
           const value=Reflect.get(target,key,target);
           if(key==='onHeaders')return(status,...args)=>{event.status=status;return value.call(target,status,...args);};
-          if(key==='onData')return chunk=>{if(event.status>=400&&errorBody.length<2000)errorBody+=chunk.toString();return value.call(target,chunk);};
+          if(key==='onData')return chunk=>{if(event.status>=400&&errorBody.length<2000)errorBody+=chunk.toString();
+            if(catalogResponse&&event.status===200&&catalogBody.length<262144)catalogBody+=chunk.toString();return value.call(target,chunk);};
           if(key==='onComplete')return(...args)=>{event.durationMs=Date.now()-event.at;
             if(errorBody){try{const code=JSON.parse(errorBody).code;if(/^[A-Z_0-9]{1,100}$/.test(code))event.code=code;}catch{}}
+            if(catalogResponse){try{const inventory=JSON.parse(catalogBody).approvedMaterials;
+              event.approvedCatalogPresent=Array.isArray(inventory);
+              if(Array.isArray(inventory)){event.approvedMaterialCount=inventory.length;event.approvedFileCount=inventory.filter(row=>row.kind==='file').length;}}
+              catch{event.approvedCatalogPresent=false;}catalogBody='';}
             return value.apply(target,args);};
           return typeof value==='function'?value.bind(target):value;
         }});
