@@ -24,6 +24,8 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
     {id:'changed-formdata',form:`onformdata="event.formData.set('csrf','changed-token')"`,error:/NATIVE_FORM_CHANGED/},
     {id:'duplicate-name',extra:'<input name="answer" value="same-name-conflict">',error:/DUPLICATE_FORM_FIELD/},
     {id:'final-flag',extra:'<input type="hidden" name="finalSubmit" value="true">',error:/FINAL_EFFECT/},
+    {id:'password',extra:'<input type="password" name="password" value="synthetic-test-only">',captureError:/NATIVE_FORM_AUTH_BLOCKED/},
+    {id:'otp',extra:'<input name="code" autocomplete="one-time-code" value="test-only">',captureError:/NATIVE_FORM_AUTH_BLOCKED/},
   ];
   let writes=0,neutralReads=0,redirectReads=0;const captured=[];
   const server=createServer((request,response)=>{
@@ -70,8 +72,9 @@ test('native 임시저장은 중립 주소에서도 submitter·폼·본문·파�
         if(item.redirect){assert.equal(redirectReads,1);assert.equal(new URL(page.url()).pathname,'/receipt');assert.equal(receipt.network.requestHashes[0].httpStatus,303);}
         if(!item.noFile){assert.ok(captured.at(-1).includes(bytes));assert.ok(captured.at(-1).includes(Buffer.from('approved original\r\nsecond line')));}
         else assert.equal(new URLSearchParams(captured.at(-1).toString()).get('answer'),'approved original\r\nsecond line');
-      }else{await assert.rejects(run);assert.equal(writes,before,item.id);assert.equal(grants,0,item.id);
-        if(!item.policyOnly)assert.ok(errors.some(error=>item.error.test(error)),item.id+': '+errors.join(','));}
+      }else{if(item.captureError)await assert.rejects(run,item.captureError);else await assert.rejects(run);
+        assert.equal(writes,before,item.id);assert.equal(grants,0,item.id);
+        if(!item.policyOnly&&!item.captureError)assert.ok(errors.some(error=>item.error.test(error)),item.id+': '+errors.join(','));}
       assert.equal(neutralReads,0,'변조된 GET 목적지로 이동하지 않음');
     }finally{clearTimeout(timer);await snapshot.close();await policy.close();await context.close();}
   }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

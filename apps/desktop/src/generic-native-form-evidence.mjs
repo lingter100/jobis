@@ -21,6 +21,13 @@ export async function captureNativeDraftForm(target){
   try{handle=await target.handle.evaluateHandle(async(button,{binding,token})=>{
     const form=button.form;if(!form)return null;
     const normalize=value=>String(value).replace(/\r\n|\r|\n/g,'\r\n');
+    const securityControl=control=>control.type!=='file'&&(control.type==='password'||
+      /(?:^|\s)(?:current-password|new-password|one-time-code|cc-number|cc-csc)(?:\s|$)/i.test(control.autocomplete??'')||
+      /password|passwd|(?:^|[_-])(?:pwd|otp|pin)(?:$|[_-])|captcha|verification\s*code|security\s*code|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|계좌\s*번호|카드\s*번호/i.test(
+        [control.name,control.id,control.getAttribute('aria-label'),...[...(control.labels??[])].map(label=>label.textContent)].join(' ')));
+    // 성공 controls의 보안 입력은 원문을 읽기 전에 거절한다. CSRF 같은 기존 숨김 메타데이터는 이력 자료가 아니다.
+    if([...form.elements].some(control=>control.name&&!control.matches(':disabled')&&securityControl(control)))
+      throw Error('PC_GENERIC_NATIVE_FORM_AUTH_BLOCKED');
     const files=new WeakMap();
     const digest=async file=>({kind:'file',name:file.name,mimeType:file.type,sizeBytes:file.size,
       sha256:[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')});
@@ -49,6 +56,7 @@ export async function captureNativeDraftForm(target){
       for(const control of [...form.elements]){
         if(control.matches(':disabled')||!control.name||['reset','button','image'].includes(control.type)||
           control.type==='submit'&&control!==button||['radio','checkbox'].includes(control.type)&&!control.checked)continue;
+        if(securityControl(control))throw Error('FORM_AUTH_CHANGED');
         if(!['INPUT','TEXTAREA','SELECT','BUTTON'].includes(control.tagName)||control.hasAttribute('dirname')||control.name==='_charset_'||names.has(control.name))throw Error('FORM_FIELD_AMBIGUOUS');
         names.add(control.name);
         if(control.type==='file'){
