@@ -75,14 +75,14 @@ cd ~/jobis-gpu && setsid nohup bash exp0157_8b_less_training.sh > logs/exp0157.l
 - 항목별(v3.7 엄격, 1 epoch / 서비스): 직무 수 0.942 / 0.983, 직무명 0.767 / 0.817, 근무지 0.850 / 0.892, 경력 0.850 / 0.867, 고용형태 0.833 / 0.842, 시작 0.942 / 0.967, 제목 0.933 / 0.950, 회사명 0.892 / 0.900, 마감 0.858 / 0.833, 마감 정밀도 0.933 / 0.917, 지원 URL 같음
 - 문항 F1은 정답 문항이 적어(EXP-0022) 참고만 한다.
 
-### C) lr 2e-4
-
-- 2026-11-04 09:2x 시작 예정(B와 나란히). `bash exp0157_8b_less_training.sh lr2e4-s20261023`
-
 ### B) lr 5e-5
 
 - 첫 학습은 2026-11-03 20:14에 192/458단계에서 실패했다: `RuntimeError: Expected mha_graph.execute(handle, variant_pack, workspace_ptr.get()).is_good() to be true, but got false.` (`trl` `compute_loss` → 모델 순전파의 어텐션 연산). 체크포인트 저장 전이라 남은 것이 없다.
 - 같은 명령(`bash exp0157_8b_less_training.sh lr5e5-s20261023`)으로 2026-11-04 09:10에 GPU 단독으로 다시 시작했다. 같은 오류가 다시 나면 트러블슈팅 기록을 만든다.
+
+### C) lr 2e-4
+
+- 2026-11-04 09:11 학습 시작(B 재학습과 나란히, 단계당 약 42~47초). `bash exp0157_8b_less_training.sh lr2e4-s20261023`
 
 ## 7. 해석
 
