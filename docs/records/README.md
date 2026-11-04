@@ -212,3 +212,4 @@
 | [EXP-0125](experiments/0125-generic-observation-capacity.md) | 큰 양식 관찰 계약과 모델 토큰 한도 비교 | ai | CPU 길이 비교·경계 보완 완료, 압축 정확도 미검증 |
 | [EXP-0126](experiments/0126-lossless-observation-v4.md) | 무손실 관찰 v4와 복합 행동 보충 비교 준비 | ai | CPU 자료 준비 완료·모델 비교 대기 |
 | [EXP-0127](experiments/0127-packaged-draft-polling.md) | 패키지 초안 조회 수명 전후 비교 | web | 계획 |
+| [EXP-0128](experiments/0128-cached-eightb-practical-comparison.md) | 4B 학습 후보와 캐시 8B 실용 비교 준비 | ai | 계획 |
