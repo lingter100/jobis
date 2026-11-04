@@ -288,7 +288,7 @@ erDiagram
         CHAR client_request_id "회원별 UK, 재전송 방지"
         VARCHAR inquiry_type
         TEXT content
-        VARCHAR reply_email
+        VARCHAR reply_email "선택, 답변 등록 안내 메일"
         VARCHAR posting_id "오류 신고, FK 없음"
         VARCHAR posting_url "오류 신고"
         VARCHAR status "RECEIVED | IN_PROGRESS | ANSWERED | CLOSED"

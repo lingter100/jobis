@@ -616,7 +616,7 @@ WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 �
 | `clientRequestId` | 웹이 문의 창을 열 때 만든 UUID. 같은 회원이 같은 값으로 다시 보내면 새로 접수하지 않고 처음 결과를 `200 OK`로 준다(새 접수는 `201 Created`). 대소문자는 구분하지 않는다 |
 | `type` | `SERVICE`(서비스 이용) · `COVER_LETTER`(자기소개서 작성·관리) · `AUTO_APPLY`(지원서 자동 입력) · `JOB_POSTING`(채용공고) · `ACCOUNT`(계정·로그인) · `BUG_REPORT`(오류 신고) · `OTHER`(기타) |
 | `content` | 앞뒤 공백 제거 후 1~5,000자 |
-| `replyEmail` | 이메일 형식, 255자 이하. 답변은 이메일로 보내지 않고 앱의 내 문의 내역에서 확인한다 |
+| `replyEmail` | 선택. 이메일 형식, 255자 이하. 비우거나 생략하면 `null`로 저장한다. 적으면 답변이 등록될 때 안내 메일(답변 본문 미포함)을 보낸다. 답변 자체는 앱의 내 문의 내역에서 확인한다 |
 | `privacyAgreed` | `true`여야 한다 |
 | `postingId`·`postingUrl` | 공고 오류 신고용. `type`이 `JOB_POSTING`일 때만 넣을 수 있고 URL은 http(s)만 허용한다 |
 | 첨부 | PNG·JPEG·GIF·WebP만. 확장자·요청 형식이 아니라 파일 시그니처로 판별하고 저장 형식도 판별 결과로 정한다. 각 2MiB, 글당 최대 3개, 문의당 10개(대화 글 포함). 중앙 DB에 저장한다 |
@@ -651,7 +651,7 @@ WF-SUP-02~04·WF-JOB-09. 로그인한 회원만 쓴다(로그인할 수 없는 �
 | --- | --- |
 | `content`·`attachments` | 첫 질문과 그 첨부 `[{id, originalName, contentType, sizeBytes}]`. 파일 내용은 넣지 않는다 |
 | `messages` | 첫 질문 뒤의 대화를 시간순으로. `[{id, authorType: "USER"|"ADMIN", body, createdAt, attachments[]}]`. 관리자 회원 ID는 넣지 않는다 |
-| `replyEmail`·`postingId`·`postingUrl` | 접수 때 보낸 값 |
+| `replyEmail`·`postingId`·`postingUrl` | 접수 때 보낸 값(없으면 `null`) |
 | `answeredAt`·`closedAt` | 첫 답변 시각, 종료 시각. 종료 후 30일 뒤 문의·대화·첨부가 삭제된다 |
 
 ### `GET /inquiries/{inquiryId}/attachments/{attachmentId}`
@@ -667,8 +667,15 @@ WF-ADM-09·[ADR-0073](../adr/0073-inquiry-conversation.md). 관리자 세션이 
 | `GET /admin/inquiries?status&type&page&size` | 최신순 목록. `status`·`type`은 생략하면 거르지 않는다. 항목은 `id`·`inquiryNo`·`type`·`status`·`memberId`·`replyEmail`·`createdAt`·`lastAnsweredAt`·`closedAt` |
 | `GET /admin/inquiries/{id}` | 목록 항목에 `content`·`postingId`·`postingUrl`·`answeredAt`·`closedReason`, 첫 질문 첨부 `attachments`, 대화 `messages[{id, authorType, authorNickname, body, createdAt, attachments[]}]`를 더한다. `authorNickname`은 관리자 글에만 있다 |
 | `GET /admin/inquiries/{id}/attachments/{attachmentId}` | 첨부 이미지 원본. 사용자 API와 같은 헤더(`nosniff`, `private, no-store`) |
-| `POST /admin/inquiries/{id}/messages` | 답변. 사용자 추가 질문과 같은 multipart 형식(`message` JSON `{clientRequestId, body}` + 이미지 0~3개)과 규칙(재전송 시 처음 글 `200`, 종료 문의 `409 INQUIRY_CLOSED`, 문의당 첨부 10개). 저장하면 `ANSWERED`, 첫 답변이면 `answeredAt`, 항상 `lastAnsweredAt`을 갱신한다. 감사 로그 `INQUIRY_ANSWER`(대상 `INQUIRY`, 변경 내용은 글 ID·글자 수·첨부 수만이고 본문은 넣지 않는다) |
+| `POST /admin/inquiries/{id}/messages` | 답변. 사용자 추가 질문과 같은 multipart 형식(`message` JSON `{clientRequestId, body}` + 이미지 0~3개)과 규칙(재전송 시 처음 글 `200`, 종료 문의 `409 INQUIRY_CLOSED`, 문의당 첨부 10개). 저장하면 `ANSWERED`, 첫 답변이면 `answeredAt`, 항상 `lastAnsweredAt`을 갱신한다. 감사 로그 `INQUIRY_ANSWER`(대상 `INQUIRY`, 변경 내용은 글 ID·글자 수·첨부 수만이고 본문은 넣지 않는다). 새로 저장한 답변이면 [답변 알림](#문의-답변-알림)을 보낸다(재전송은 다시 알리지 않음) |
 | `PUT /admin/inquiries/{id}/status` | `{ "status": "IN_PROGRESS", "reason": "..." }`. 아래 규칙. 감사 로그 `INQUIRY_STATUS`(전후 상태, 종료면 사유) |
+
+### 문의 답변 알림
+
+관리자 답변이 새로 저장되면 다음을 한다. 둘 다 답변 본문·문의 내용을 넣지 않는다.
+
+- **서비스 알림:** 답변과 같은 트랜잭션에서 `notification`에 `INQUIRY_ANSWERED` 1건을 만든다(제목 "문의에 답변이 등록되었어요", 메시지에 접수번호). [알림 API](favorites-notifications.md) 응답의 `inquiryId`로 고객센터 1:1 문의(`/support/?tab=inquiry&inquiry={id}`)로 이동한다. 이 알림의 `postingId`·`targetStatus`는 `null`이다. 문의가 보관 기간 뒤 삭제되면 알림도 함께 지운다.
+- **안내 메일:** 문의에 `replyEmail`이 있을 때만 답변 저장(커밋) 뒤 "[Jobis] 문의에 답변이 등록되었습니다" 메일을 보낸다. 링크는 위 고객센터 주소다. `INQUIRY_ANSWER_MAIL_ENABLED=true`와 `INQUIRY_ANSWER_MAIL_FROM`·`SMTP_HOST`가 있어야 보내고, 발송에 실패해도 답변은 성공이며 서버 로그에 문의 ID와 오류 유형만 남긴다.
 
 상태 변경 규칙:
 

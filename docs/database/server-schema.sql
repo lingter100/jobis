@@ -432,7 +432,7 @@ CREATE TABLE inquiry (
   client_request_id  CHAR(36)     NOT NULL COMMENT '웹이 문의 창을 열 때 만든 요청 ID(UUID). 같은 요청을 다시 보내면 새로 접수하지 않고 처음 접수번호를 돌려준다 (WF-SUP-03)',
   inquiry_type       VARCHAR(30)  NOT NULL COMMENT '문의 유형. SERVICE(서비스 이용) | COVER_LETTER(자기소개서 작성·관리) | AUTO_APPLY(지원서 자동 입력) | JOB_POSTING(채용공고) | ACCOUNT(계정·로그인) | BUG_REPORT(오류 신고) | OTHER(기타)',
   content            TEXT         NOT NULL COMMENT '문의 내용. 중앙 개인 자료가 자동으로 첨부되지 않는다',
-  reply_email        VARCHAR(255) NOT NULL COMMENT '답변 받을 이메일',
+  reply_email        VARCHAR(255) NULL     COMMENT '답변 등록 안내를 받을 이메일 (선택). 안내 메일에는 답변 본문을 넣지 않는다',
   posting_id         VARCHAR(191) COLLATE utf8mb4_bin NULL COMMENT '공고 오류 신고일 때 공개 공고 API의 문자열 ID (WF-JOB-09). 중앙 공고 표가 없어 FK를 두지 않는다 (ADR-0072). 그 외에는 NULL',
   posting_url        VARCHAR(2048) NULL    COMMENT '공고 오류 신고일 때 신고한 공고 상세 주소. 그 외에는 NULL',
   status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 답변 → ANSWERED, 사용자 추가 질문 → RECEIVED, 관리자 사유 종료 또는 답변 후 7일 무응답 자동 종료 → CLOSED. CLOSED에는 더 쓸 수 없다 (WF-ADM-09, ADR-0073)',
