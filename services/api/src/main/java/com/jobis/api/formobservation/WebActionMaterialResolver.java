@@ -14,7 +14,8 @@ public class WebActionMaterialResolver {
   List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials) {
     require("file".equals(element.type())&&Boolean.TRUE.equals(element.multiple()),"WEB_ACTION_MULTIPLE_REQUIRED");
     var eligible=materials.stream().filter(m->"file".equals(m.get("kind"))).toList();
-    require(!eligible.isEmpty()&&eligible.size()<=40,"WEB_ACTION_FILE_SET_BUDGET");
+    require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
+    require(eligible.size()<=40,"WEB_ACTION_FILE_SET_BUDGET");
     var candidates=new ArrayList<Map<String,Object>>();
     for(var material:eligible) {
       var candidate=new LinkedHashMap<String,Object>();candidate.put("material_ref","r"+candidates.size());candidate.put("kind","file");
@@ -37,11 +38,13 @@ public class WebActionMaterialResolver {
   @SuppressWarnings("unchecked")
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials) {
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
-    var eligible=materials.stream().filter(m->file?"file".equals(m.get("kind")):
-        "profile".equals(m.get("kind"))||longText&&"answer".equals(m.get("kind"))).filter(m->{
+    var matchingKind=materials.stream().filter(m->file?"file".equals(m.get("kind")):
+        "profile".equals(m.get("kind"))||longText&&"answer".equals(m.get("kind"))).toList();
+    require(!matchingKind.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
+    var eligible=matchingKind.stream().filter(m->{
       String text=(String)m.get("text");return text==null||element.maxLength()==null||text.length()<=element.maxLength();
     }).toList();
-    require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
+    require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
     // 40개씩 독립 선택한 후보를 다시 비교한다. 큰 자료 범위를 조용히 잘라내지 않는다.
     var finalists=new ArrayList<Map<String,Object>>();
     for(int start=0;start<eligible.size();start+=40) {

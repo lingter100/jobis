@@ -341,9 +341,10 @@ public class WebActionProgramService {
         item.put("action",lease.get("action_name"));item.put("materialRef",lease.get("material_ref"));item.put("verified","verified".equals(lease.get("state")));summary.add(item);
       }
       var result=new LinkedHashMap<String,Object>();result.put("status","needs_review");result.put("persisted",false);result.put("submissionAuthorized",false);
+      if(input.errorCode()!=null)result.put("errorCode",input.errorCode());
       result.put("receipts",List.copyOf(summary));
       if(input.readback()!=null)result.put("readback",validateReadback(program,input.readback()));
-      if(input.completion()!=null)result.put("completion",validateCompletion(preview,input.completion()));
+      if(input.completion()!=null)result.put("completion",validateCompletion(program,preview,input.completion()));
       work.jdbc.update("UPDATE automation_action_program SET state='needs_review',result_hash=? WHERE id=?",resultHash,program.id);
       jobs.actionProgramStopped(context.owner(),job,result);
       return result;
@@ -358,14 +359,36 @@ public class WebActionProgramService {
     require(result!=null,409,"WEB_ACTION_RESULT_UNAVAILABLE");return FormObservationValidator.read(result);
   }
   @SuppressWarnings("unchecked")
-  private Map<String,Object> validateCompletion(Map<String,Object> preview,WebActionProgramInput.Completion value) {
+  private Map<String,Object> validateCompletion(Program program,Map<String,Object> preview,WebActionProgramInput.Completion value) {
     var materials=(List<Map<String,Object>>)preview.get("materials");long files=materials.stream().filter(m->"file".equals(m.get("kind"))).count();
     require(value.approvedFileCount()==files&&value.unresolvedFiles().stream().allMatch(f->f.approvedCandidateCount()<=files),422,"WEB_ACTION_COMPLETION_CHANGED");
     for(var mismatch:value.mismatchedApproved())chosen(preview,mismatch.materialRef());
     boolean blocked=!value.missingRequired().isEmpty()||!value.mismatchedApproved().isEmpty()||!value.pendingUploads().isEmpty()
         ||value.unresolvedFiles().stream().anyMatch(f->f.required()||f.approvedCandidateCount()>0);
     require(!blocked||value.blocked(),422,"WEB_ACTION_COMPLETION_INVALID");
+    if(value.coverage()!=null)validateCoverage(program,preview,value.coverage());
     return json.convertValue(value,Map.class);
+  }
+  private void validateCoverage(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage value) {
+    var counts=Map.of("confirmed",value.confirmedFields(),"unprocessed",value.unprocessedFields(),
+        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields());
+    require(counts.values().stream().mapToInt(Integer::intValue).sum()==value.observedFields()
+        &&value.items().size()==Math.min(256,value.observedFields())
+        &&(value.observedFields()<=256||value.overflow())
+        &&(value.observedFields()==0||value.pagesObserved()>0),422,"WEB_ACTION_COVERAGE_INVALID");
+    var fieldKeys=new HashSet<String>();var pageKeys=new HashSet<String>();var recorded=new HashMap<String,Integer>();
+    for(var item:value.items()) {
+      require(fieldKeys.add(item.fieldKey()),422,"WEB_ACTION_COVERAGE_DUPLICATE");pageKeys.add(item.pageKey());
+      recorded.merge(item.status(),1,Integer::sum);
+      if(item.materialRef()!=null)chosen(preview,item.materialRef());
+      if(item.status().equals("confirmed")) {
+        require(item.operationId()!=null&&item.materialRef()!=null,422,"WEB_ACTION_COVERAGE_EVIDENCE_REQUIRED");
+        var rows=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND operation_id=? AND state='verified'",program.id,item.operationId());
+        require(rows.size()==1&&bindings(rows.getFirst()).stream().anyMatch(binding->item.materialRef().equals(binding.get("materialRef"))),422,"WEB_ACTION_COVERAGE_EVIDENCE_CHANGED");
+      }
+    }
+    require(pageKeys.size()<=value.pagesObserved(),422,"WEB_ACTION_COVERAGE_INVALID");
+    for(var entry:counts.entrySet())require(value.observedFields()<=256?recorded.getOrDefault(entry.getKey(),0).equals(entry.getValue()):recorded.getOrDefault(entry.getKey(),0)<=entry.getValue(),422,"WEB_ACTION_COVERAGE_INVALID");
   }
   private Map<String,Object> validateReadback(Program program,WebActionProgramInput.Readback readback) {
     var entries=new ArrayList<Map<String,Object>>();

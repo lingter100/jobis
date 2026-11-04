@@ -31,13 +31,26 @@ public final class WebActionProgramInput {
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
       @NotBlank @Pattern(regexp="save_requested_unverified|model_stopped_unverified|needs_user_input|needs_review") String status,
       @NotNull @Size(max=200) List<@NotNull Map<String,Object>> receipts,
-      @NotNull @AssertFalse Boolean submissionAuthorized,@Valid Readback readback,@Valid Completion completion) {}
+      @NotNull @AssertFalse Boolean submissionAuthorized,@Valid Readback readback,@Valid Completion completion,
+      @Size(max=100) @Pattern(regexp="PC_[A-Z0-9_]+") String errorCode) {}
   public record Completion(@NotBlank @Pattern(regexp="generic-completion\\.v1") String schemaVersion,
       @NotNull Boolean blocked,@Min(0) @Max(20) int approvedFileCount,
       @NotNull @Size(max=256) List<@NotNull @Valid MissingRequired> missingRequired,
       @NotNull @Size(max=256) List<@NotNull @Valid MismatchedApproved> mismatchedApproved,
       @NotNull @Size(max=256) List<@NotNull @Valid PendingUpload> pendingUploads,
-      @NotNull @Size(max=256) List<@NotNull @Valid UnresolvedFile> unresolvedFiles) {}
+      @NotNull @Size(max=256) List<@NotNull @Valid UnresolvedFile> unresolvedFiles,@Valid Coverage coverage) {}
+  public record Coverage(@NotBlank @Pattern(regexp="generic-coverage\\.v1") String schemaVersion,
+      @Min(0) @Max(200) int pagesObserved,@Min(0) @Max(51200) int observedFields,
+      @Min(0) @Max(51200) int confirmedFields,@Min(0) @Max(51200) int unprocessedFields,
+      @Min(0) @Max(51200) int ambiguousFields,@Min(0) @Max(51200) int unavailableFields,
+      @Min(0) @Max(51200) int existingUnverifiedFields,@NotNull Boolean overflow,
+      @NotNull @AssertFalse Boolean wholeFormComplete,@NotNull @Size(max=256) List<@NotNull @Valid CoverageItem> items) {}
+  public record CoverageItem(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldKey,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageKey,
+      @NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,@NotNull @Size(max=160) String label,
+      @NotBlank @Pattern(regexp="field|file") String kind,@NotNull Boolean required,
+      @NotBlank @Pattern(regexp="confirmed|unprocessed|ambiguous|unavailable|existing_unverified") String status,
+      @Pattern(regexp="[a-f0-9]{64}") String operationId,@Size(max=160) String materialRef) {}
   public record MissingRequired(@NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,
       @NotNull @Size(max=160) String label,@NotBlank @Pattern(regexp="field|file") String kind) {}
   public record MismatchedApproved(@NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,

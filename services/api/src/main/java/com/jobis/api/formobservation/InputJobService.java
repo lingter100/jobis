@@ -185,7 +185,7 @@ public class InputJobService {
   boolean actionProgramSupported(long owner,String device) {return devices.supportsGeneric(owner,device);}
   void actionProgramStopped(long owner,String id,Map<String,Object> result) {
     var row=row(owner,id);if(ACTIVE.contains(row.state)) {
-      state(row,"needs_review","WEB_ACTION_READBACK_REQUIRED");
+      state(row,"needs_review",result.get("errorCode") instanceof String code&&code.matches("PC_[A-Z0-9_]{1,97}")?code:"WEB_ACTION_READBACK_REQUIRED");
       work.jdbc.update("UPDATE automation_input_job SET result_json=? WHERE id=?",FormObservationValidator.canonical(result),id);
     }
   }

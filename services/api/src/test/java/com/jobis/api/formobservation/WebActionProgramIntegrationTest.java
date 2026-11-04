@@ -367,6 +367,22 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(stopped.get("executionMode")).isEqualTo("generic-action.v1");
     approveProgram(UUID.randomUUID().toString(),programInput()).andExpect(status().isOk());
   }
+  @Test void programCoveragePreservesOptionalAndEarlierFieldsAndRejectsForgedConfirmation() throws Exception {
+    var prepared=readyProgram();var item=new LinkedHashMap<String,Object>();item.put("fieldKey","1".repeat(64));item.put("pageKey","2".repeat(64));
+    item.put("elementRef","e7");item.put("label","대학원 전공");item.put("kind","field");item.put("required",false);item.put("status","unprocessed");
+    var coverage=new LinkedHashMap<String,Object>();coverage.put("schemaVersion","generic-coverage.v1");coverage.put("pagesObserved",1);coverage.put("observedFields",1);
+    coverage.put("confirmedFields",0);coverage.put("unprocessedFields",1);coverage.put("ambiguousFields",0);coverage.put("unavailableFields",0);coverage.put("existingUnverifiedFields",0);
+    coverage.put("overflow",false);coverage.put("wholeFormComplete",false);coverage.put("items",List.of(item));
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");completion.put("blocked",false);completion.put("approvedFileCount",1);
+    for(String key:List.of("missingRequired","mismatchedApproved","pendingUploads","unresolvedFiles"))completion.put(key,List.of());completion.put("coverage",coverage);
+    var result=deviceBody(prepared);result.put("status","model_stopped_unverified");result.put("receipts",List.of());result.put("submissionAuthorized",false);result.put("completion",completion);result.put("errorCode","PC_GENERIC_UNPROCESSED_FIELDS");
+    coverage.put("wholeFormComplete",true);pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent());coverage.put("wholeFormComplete",false);
+    coverage.put("unprocessedFields",0);pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COVERAGE_INVALID"));
+    coverage.put("confirmedFields",1);item.put("status","confirmed");pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COVERAGE_EVIDENCE_REQUIRED"));
+    coverage.put("confirmedFields",0);coverage.put("unprocessedFields",1);item.put("status","unprocessed");
+    pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.unprocessedFields").value(1)).andExpect(jsonPath("$.completion.coverage.wholeFormComplete").value(false));
+    assertThat(jdbc.queryForObject("SELECT error_code FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo("PC_GENERIC_UNPROCESSED_FIELDS");
+  }
   @Test void programStoresIncompleteCoverageWithoutClaimingSavedAndRejectsWrongInventoryCount() throws Exception {
     var prepared=readyProgram();var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");
     completion.put("blocked",false);completion.put("approvedFileCount",1);completion.put("missingRequired",List.of(Map.of("elementRef","e7","label","학력","kind","field")));
