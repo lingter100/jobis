@@ -169,6 +169,14 @@ public class InputJobService {
   }
   record ActionProgramContext(String id,long owner,String device,String posting,String position,
       Map<String,Object> target,String targetHash,String origin,String state,Instant expires) {}
+  /** 이미 기록한 응답 확인 전용. 만료된 실행 임대를 연장하거나 새 쓰기를 승인하지 않는다. */
+  long actionProgramAcknowledgementOwner(String device,String credential,String id,String leaseToken,String expectedOwner) {
+    work.enabled();require(webActionProgramEnabled,503,"WEB_ACTION_PROGRAM_NOT_CONFIGURED");
+    long owner=deviceOwner(device,credential);owner(owner,expectedOwner);
+    return work.tx.execute(tx->{lock(owner);require(devices.activeOwner(device,credential)==owner,409,"ACCOUNT_CHANGED");
+      var row=row(owner,id);require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
+      require(row.leaseHash!=null&&row.leaseHash.equals(hash(leaseToken)),409,"INPUT_JOB_LEASE_INVALID");return owner;});
+  }
   /** 단발 실행권 발급부터 부분 입력 가능성을 기록해 취소·만료를 단순 취소로 오인하지 않는다. */
   void actionProgramStarted(long owner,String id) {
     var row=row(owner,id);require(ACTIVE.contains(row.state),409,"INPUT_JOB_STATE_CHANGED");

@@ -44,6 +44,8 @@ public class WebActionProgramService {
   }
   @SuppressWarnings("unchecked")
   private Map<String,Object> current(Program program,InputJobService.ActionProgramContext context) {
+    // 추론/원문 조회를 기다리는 동안 취소·만료됐는지 현재 트랜잭션에서 다시 확인한다.
+    jobs.actionProgramContext(context.owner(),program.job,context.target());
     require(context.owner()==program.owner&&context.device().equals(program.device)&&context.origin().equals(program.origin)
         &&context.targetHash().equals(program.targetHash),409,"WEB_ACTION_PROGRAM_CHANGED");
     var preview=previews.resolve(program.owner,program.selection,context.target());
@@ -271,9 +273,15 @@ public class WebActionProgramService {
     });
   }
   public Map<String,Object> record(String device,String credential,String job,WebActionProgramInput.Result input) {
-    var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
     require(!input.submissionAuthorized(),422,"WEB_ACTION_SUBMISSION_FORBIDDEN");
-    return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
+    long owner=jobs.actionProgramAcknowledgementOwner(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+    String resultHash=hash(canonical(input));
+    var replay=work.tx.execute(tx->{lock(owner);return recordedResult(owner,job,input.programId().toString(),resultHash);});
+    if(replay!=null)return replay;
+    var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+    return work.tx.execute(tx->{lock(owner);var raced=recordedResult(owner,job,input.programId().toString(),resultHash);if(raced!=null)return raced;
+      var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
+      var summary=new ArrayList<Map<String,Object>>();var seen=new HashSet<String>();
       for(var receipt:input.receipts()) {
         require(Boolean.FALSE.equals(receipt.get("submissionAuthorized"))&&job.equals(receipt.get("jobId"))&&input.expectedOwnerId().equals(receipt.get("ownerId")),422,"WEB_ACTION_RECEIPT_INVALID");
         String action=Objects.toString(receipt.get("action"),"");if(Set.of("done","needs_user_input").contains(action))continue;
@@ -283,14 +291,26 @@ public class WebActionProgramService {
         require(Objects.equals(lease.get("page_revision"),receipt.get("pageRevision"))&&Objects.equals(lease.get("element_ref"),receipt.get("elementRef")),422,"WEB_ACTION_RECEIPT_CHANGED");
         String receiptHash=FormWorkspaceService.hash(receipt);
         require(receiptHash.equals(lease.get("result_hash")),409,"WEB_ACTION_RECEIPT_ACK_REQUIRED");
+        require(seen.add((String)receipt.get("operationId")),422,"WEB_ACTION_RECEIPT_DUPLICATE");
+        var item=new LinkedHashMap<String,Object>();item.put("operationId",lease.get("operation_id"));item.put("fieldRef",lease.get("element_ref"));
+        item.put("action",lease.get("action_name"));item.put("materialRef",lease.get("material_ref"));item.put("verified","verified".equals(lease.get("state")));summary.add(item);
       }
       var result=new LinkedHashMap<String,Object>();result.put("status","needs_review");result.put("persisted",false);result.put("submissionAuthorized",false);
+      result.put("receipts",List.copyOf(summary));
       if(input.readback()!=null)result.put("readback",validateReadback(program,input.readback()));
       if(input.completion()!=null)result.put("completion",validateCompletion(preview,input.completion()));
-      work.jdbc.update("UPDATE automation_action_program SET state='needs_review',result_hash=? WHERE id=?",hash(canonical(input)),program.id);
+      work.jdbc.update("UPDATE automation_action_program SET state='needs_review',result_hash=? WHERE id=?",resultHash,program.id);
       jobs.actionProgramStopped(context.owner(),job,result);
       return result;
     });
+  }
+  private Map<String,Object> recordedResult(long owner,String job,String programId,String digest) {
+    var program=readProgram(owner,job,programId);
+    var prior=work.jdbc.queryForList("SELECT result_hash FROM automation_action_program WHERE id=?",program.id).getFirst().get("result_hash");
+    if(prior==null)return null;
+    require(prior.equals(digest),409,"WEB_ACTION_RESULT_CONFLICT");
+    String result=work.jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=? AND member_id=?",String.class,job,owner);
+    require(result!=null,409,"WEB_ACTION_RESULT_UNAVAILABLE");return FormObservationValidator.read(result);
   }
   @SuppressWarnings("unchecked")
   private Map<String,Object> validateCompletion(Map<String,Object> preview,WebActionProgramInput.Completion value) {
@@ -328,8 +348,11 @@ public class WebActionProgramService {
     return json.convertValue(readback,Map.class);
   }
   public Map<String,Object> receipt(String device,String credential,String job,WebActionProgramInput.Receipt input) {
+    long owner=jobs.actionProgramAcknowledgementOwner(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+    var replay=work.tx.execute(tx->{lock(owner);return acknowledgedReceipt(owner,job,input);});if(replay!=null)return replay;
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
-    return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());current(program,context);
+    return work.tx.execute(tx->{lock(context.owner());var raced=acknowledgedReceipt(owner,job,input);if(raced!=null)return raced;
+      var program=program(context.owner(),job,input.programId().toString());current(program,context);
       var receipt=input.receipt();require(Boolean.FALSE.equals(receipt.get("submissionAuthorized"))&&job.equals(receipt.get("jobId"))
           &&input.expectedOwnerId().equals(receipt.get("ownerId"))&&receipt.get("operationId") instanceof String op&&op.matches("[a-f0-9]{64}"),422,"WEB_ACTION_RECEIPT_INVALID");
       var matches=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND operation_id=?",program.id,receipt.get("operationId"));
@@ -346,6 +369,15 @@ public class WebActionProgramService {
       }
       return Map.of("operationId",receipt.get("operationId"),"receiptSha256",digest,"accepted",true,"persisted",false,"submissionAuthorized",false);
     });
+  }
+  private Map<String,Object> acknowledgedReceipt(long owner,String job,WebActionProgramInput.Receipt input) {
+    var program=readProgram(owner,job,input.programId().toString());var receipt=input.receipt();
+    require(Boolean.FALSE.equals(receipt.get("submissionAuthorized"))&&job.equals(receipt.get("jobId"))
+        &&input.expectedOwnerId().equals(receipt.get("ownerId"))&&receipt.get("operationId") instanceof String op&&op.matches("[a-f0-9]{64}"),422,"WEB_ACTION_RECEIPT_INVALID");
+    var rows=work.jdbc.queryForList("SELECT result_hash FROM automation_action_lease WHERE program_id=? AND operation_id=?",program.id,receipt.get("operationId"));
+    if(rows.isEmpty()||rows.getFirst().get("result_hash")==null)return null;
+    String digest=FormWorkspaceService.hash(receipt);require(digest.equals(rows.getFirst().get("result_hash")),409,"WEB_ACTION_RECEIPT_CONFLICT");
+    return Map.of("operationId",receipt.get("operationId"),"receiptSha256",digest,"accepted",true,"persisted",false,"submissionAuthorized",false);
   }
   @SuppressWarnings("unchecked")
   private boolean networkReceiptMatches(Map<String,Object> lease,Object value) {

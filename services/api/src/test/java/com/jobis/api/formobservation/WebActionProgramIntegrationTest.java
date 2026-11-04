@@ -195,7 +195,18 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_READBACK_INCOMPLETE"));
     field.put("status","exact_match");field.put("sourceSha256","0".repeat(64));pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent());
     field.put("sourceSha256",material.get("sha256"));
-    pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.readback.status").value("verified")).andExpect(jsonPath("$.persisted").value(false));
+    result.put("receipts",List.of(receipt,receipt));pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECEIPT_DUPLICATE"));
+    result.put("receipts",List.of(receipt));
+    var recorded=body(pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.readback.status").value("verified"))
+        .andExpect(jsonPath("$.persisted").value(false)).andExpect(jsonPath("$.receipts[0].verified").value(true)));
+    assertThat(json.writeValueAsString(recorded)).doesNotContain("한글","credential","leaseToken");
+    assertThat(body(pcAction(prepared,"result",result).andExpect(status().isOk()))).isEqualTo(recorded);
+    jdbc.update("UPDATE automation_input_job SET lease_until=? WHERE id=?",java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)),prepared.job.get("id"));
+    assertThat(body(pcAction(prepared,"result",result).andExpect(status().isOk()))).isEqualTo(recorded);
+    assertThat(body(pcAction(prepared,"receipt",ack).andExpect(status().isOk()))).isEqualTo(first);
+    result.put("status","needs_review");pcAction(prepared,"result",result).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESULT_CONFLICT"));
+    result.put("status","save_requested_unverified");result.put("leaseToken","0".repeat(64));
+    pcAction(prepared,"result",result).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_LEASE_INVALID"));
     var stopped=jobs.get(1,(String)prepared.job.get("id"));assertThat(stopped.get("state")).isEqualTo("needs_review");
     assertThat(stopped.get("executionMode")).isEqualTo("generic-action.v1");
     assertThat(((Map<?,?>)stopped.get("result")).get("readback")).isNotNull();
