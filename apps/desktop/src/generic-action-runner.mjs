@@ -136,6 +136,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(program.anchorObservationId)Object.assign(request,{anchorObservationId:program.anchorObservationId,
         anchorObservationHash:program.anchorObservationHash,anchorPageRevision:program.anchorPageRevision});
       else genericRequire(!job.observationId,'PC_INPUT_ANCHOR_MISSING');
+      const observationKey='generic-observation-'+job.id+'-'+String(sequence).padStart(4,'0');
+      await store.write(observationKey,{schema:'generic-action-observation-record.v1',ownerId:device.ownerId,jobId:job.id,request});
+      journal.latestObservationKey=observationKey;
+      journal.suggestionHttpRequests=(journal.suggestionHttpRequests??0)+1;
       await persist('model_pending');
       proposal=await transport.suggest(device,job,request,localSignal);
       genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&

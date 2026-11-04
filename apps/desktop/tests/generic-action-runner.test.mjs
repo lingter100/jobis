@@ -70,6 +70,12 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(result.readback.status,'verified');assert.equal(results[0].readback.fields[0].status,'exact_match');assert.equal(readbacks,1);
     const journal=entries.get('generic-job-'+job.id);assert.equal(journal.phase,'save_requested_unverified');
     assert.equal(journal.receipts.length,2);assert.equal(JSON.stringify(journal).includes(original),false);
+    const observationRecord=entries.get(journal.latestObservationKey);
+    assert.equal(observationRecord.schema,'generic-action-observation-record.v1');
+    assert.equal(observationRecord.request.elements.some(row=>Object.hasOwn(row,'value')),false);
+    assert.equal(JSON.stringify(observationRecord).includes(job.leaseToken),false);
+    assert.equal(JSON.stringify(observationRecord).includes(device.credential),false);
+    assert.equal(journal.suggestionHttpRequests,2);
     const before=structuredClone(journal),requestCount=requests.length;
     await assert.rejects(runGenericActionJob(args),/RESTART_REQUIRES_REVIEW/);
     assert.deepEqual(entries.get('generic-job-'+job.id),before);assert.equal(saved,1);assert.equal(opens,1);assert.equal(requests.length,requestCount);
