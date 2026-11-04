@@ -4,6 +4,7 @@ import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.community.domain.CommunityComment;
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.domain.CommunityTopic;
 import com.jobis.api.community.domain.PostType;
 import java.time.Instant;
 import java.util.List;
@@ -39,12 +40,24 @@ public final class CommunityViews {
     }
   }
 
+  /** 글에 붙은 주제. 주제가 없으면 응답의 topic은 null이다. */
+  public record TopicRef(Long id, String name) {
+
+    static TopicRef of(CommunityTopic topic) {
+      return topic == null ? null : new TopicRef(topic.getId(), topic.getName());
+    }
+  }
+
+  /** 주제 정보와 보이는 글 수. 자동완성 항목과 주제 화면 머리에 쓴다. */
+  public record TopicSummary(Long id, String name, long postCount) {}
+
   public record PostSummary(
       Long id,
       PostType type,
       String title,
       String bodyPreview,
       Author author,
+      TopicRef topic,
       int likeCount,
       int commentCount,
       int viewCount,
@@ -58,6 +71,7 @@ public final class CommunityViews {
           post.getTitle(),
           preview(post.getBody()),
           Author.of(post),
+          TopicRef.of(post.getTopic()),
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount(),
@@ -86,6 +100,7 @@ public final class CommunityViews {
       PostType type,
       String title,
       Author author,
+      TopicRef topic,
       int likeCount,
       int commentCount,
       int viewCount) {
@@ -96,6 +111,7 @@ public final class CommunityViews {
           post.getType(),
           post.getTitle(),
           Author.of(post),
+          TopicRef.of(post.getTopic()),
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount());
@@ -111,6 +127,7 @@ public final class CommunityViews {
       String title,
       String body,
       Author author,
+      TopicRef topic,
       int likeCount,
       int commentCount,
       int viewCount,
@@ -125,6 +142,7 @@ public final class CommunityViews {
           post.getTitle(),
           post.getBody(),
           Author.of(post),
+          TopicRef.of(post.getTopic()),
           post.getLikeCount(),
           post.getCommentCount(),
           post.getViewCount(),

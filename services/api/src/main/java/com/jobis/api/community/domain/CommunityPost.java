@@ -26,6 +26,11 @@ public class CommunityPost {
   @JoinColumn(name = "member_id", nullable = false)
   private Member author;
 
+  /** 주제. 글당 0~1개이며 없으면 null이다 (WF-CMT-07). */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "topic_id")
+  private CommunityTopic topic;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "post_type", nullable = false, length = 20)
   private PostType type;
@@ -62,7 +67,13 @@ public class CommunityPost {
   protected CommunityPost() {}
 
   public CommunityPost(Member author, PostType type, String title, String body, Instant now) {
+    this(author, null, type, title, body, now);
+  }
+
+  public CommunityPost(
+      Member author, CommunityTopic topic, PostType type, String title, String body, Instant now) {
     this.author = author;
+    this.topic = topic;
     this.type = type;
     this.title = title;
     this.body = body;
@@ -76,6 +87,10 @@ public class CommunityPost {
 
   public Member getAuthor() {
     return author;
+  }
+
+  public CommunityTopic getTopic() {
+    return topic;
   }
 
   public PostType getType() {

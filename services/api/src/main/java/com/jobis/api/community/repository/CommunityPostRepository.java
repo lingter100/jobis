@@ -39,26 +39,41 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
         where b.id.blockerId = :viewerId and b.id.blockedId = p.author.id)
       """;
 
-  @Query("select p from CommunityPost p join fetch p.author where " + VISIBLE_TO_VIEWER)
+  @Query(
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic where "
+          + VISIBLE_TO_VIEWER)
   Slice<CommunityPost> findFeed(@Param("viewerId") Long viewerId, Pageable pageable);
+
+  /** 주제별 글. 피드와 같은 정렬·차단·숨김·작성자 삭제 조건을 쓴다 (WF-CMT-07). */
+  @Query(
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic"
+          + " where p.topic.id = :topicId and "
+          + VISIBLE_TO_VIEWER)
+  Slice<CommunityPost> findByTopic(
+      @Param("topicId") Long topicId, @Param("viewerId") Long viewerId, Pageable pageable);
+
+  /** 주제의 보이는 글 수. 관리자가 숨긴 글과 작성자가 삭제한 글은 세지 않는다. */
+  @Query("select count(p) from CommunityPost p where p.topic.id = :topicId and " + VISIBLE)
+  long countVisibleByTopic(@Param("topicId") Long topicId);
 
   /** 지금 인기 있는 글: 좋아요×3 + 댓글×2 + 조회×1 (요구사항 5.14.1절). */
   @Query(
-      "select p from CommunityPost p join fetch p.author where p.createdAt >= :since and "
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic"
+          + " where p.createdAt >= :since and "
           + VISIBLE_TO_VIEWER
           + " order by (p.likeCount * 3 + p.commentCount * 2 + p.viewCount) desc, p.id desc")
   List<CommunityPost> findPopular(
       @Param("viewerId") Long viewerId, @Param("since") Instant since, Limit limit);
 
   @Query(
-      "select p from CommunityPost p join fetch p.author"
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic"
           + " where p.id = :id and "
           + VISIBLE)
   Optional<CommunityPost> findVisibleById(@Param("id") Long id);
 
   /** 한 회원이 쓴 글, 최신순. 숨긴 글과 작성자가 삭제한 글은 뺀다. */
   @Query(
-      "select p from CommunityPost p join fetch p.author"
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic"
           + " where p.author.id = :memberId and "
           + VISIBLE
           + " order by p.createdAt desc, p.id desc")

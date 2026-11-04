@@ -4,6 +4,7 @@ import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.community.domain.CommunityPollOption;
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.domain.CommunityTopic;
 import com.jobis.api.community.domain.PostMemberId;
 import com.jobis.api.community.domain.PostType;
 import com.jobis.api.community.exception.CommunityException;
@@ -31,6 +32,7 @@ public class CommunityPostService {
   private final CommunityPostLikeRepository likeRepository;
   private final CommunityPollService pollService;
   private final MemberRepository memberRepository;
+  private final CommunityTopicService topicService;
   private final Clock clock;
 
   public CommunityPostService(
@@ -39,12 +41,14 @@ public class CommunityPostService {
       CommunityPostLikeRepository likeRepository,
       CommunityPollService pollService,
       MemberRepository memberRepository,
+      CommunityTopicService topicService,
       Clock clock) {
     this.postRepository = postRepository;
     this.pollOptionRepository = pollOptionRepository;
     this.likeRepository = likeRepository;
     this.pollService = pollService;
     this.memberRepository = memberRepository;
+    this.topicService = topicService;
     this.clock = clock;
   }
 
@@ -80,10 +84,15 @@ public class CommunityPostService {
     post.deleteByAuthor(clock.instant());
   }
 
-  /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. */
+  /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. 주제 이름(선택)은 같은 주제가 있으면 재사용하고 없으면 만든다. */
   @Transactional
   public Long create(
-      Long authorId, PostType type, String rawTitle, String rawBody, List<String> rawOptions) {
+      Long authorId,
+      PostType type,
+      String rawTitle,
+      String rawBody,
+      List<String> rawOptions,
+      String topicName) {
     String title = rawTitle.strip();
     String body = rawBody == null ? "" : rawBody.strip();
     List<String> options =
@@ -105,7 +114,9 @@ public class CommunityPostService {
 
     Member author = memberRepository.getReferenceById(authorId);
     Instant now = clock.instant();
-    CommunityPost post = postRepository.save(new CommunityPost(author, type, title, body, now));
+    CommunityTopic topic = topicService.resolve(topicName, authorId, now);
+    CommunityPost post =
+        postRepository.save(new CommunityPost(author, topic, type, title, body, now));
     for (int i = 0; i < options.size(); i++) {
       short sortOrder = (short) (i + 1);
       pollOptionRepository.save(new CommunityPollOption(post, sortOrder, options.get(i), now));

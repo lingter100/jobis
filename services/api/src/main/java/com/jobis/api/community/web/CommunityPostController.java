@@ -64,7 +64,12 @@ public class CommunityPostController {
       @Valid @RequestBody CreatePostRequest request) {
     Long postId =
         postService.create(
-            member.id(), request.type(), request.title(), request.body(), request.options());
+            member.id(),
+            request.type(),
+            request.title(),
+            request.body(),
+            request.options(),
+            request.topicName());
     return Map.of("id", postId);
   }
 
