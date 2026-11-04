@@ -21,9 +21,15 @@ final class InterruptedDraftSource {
       var preview=materials.resolve(owner,grant.selection(),target);
       require("ready_for_field_review".equals(preview.get("status"))&&grant.previewHash().equals(preview.get("previewHash")),"DRAFT_RECOVERY_MATERIAL_CHANGED");
       var values=(List<Map<String,Object>>)preview.get("materials");
-      require(!values.isEmpty()&&values.size()<=30&&values.stream().allMatch(v->"profile".equals(v.get("kind"))),"DRAFT_RECOVERY_SCOPE_UNSUPPORTED");
+      require(!values.isEmpty()&&values.size()<=30&&values.stream().allMatch(v->Set.of("profile","file").contains(v.get("kind"))),"DRAFT_RECOVERY_SCOPE_UNSUPPORTED");
+      // 아직 전송하지 않은 파일은 이 복구의 권한에 포함하지 않는다. 별도 입력·저장 승인으로 이어간다.
+      var profiles=values.stream().filter(v->"profile".equals(v.get("kind"))).toList();
+      require(!profiles.isEmpty(),"DRAFT_RECOVERY_SCOPE_UNSUPPORTED");
+      var refs=profiles.stream().map(v->v.get("materialRef")).collect(java.util.stream.Collectors.toSet());
+      var bindings=grant.bindings().stream().filter(b->refs.contains(b.materialRef())).toList();
+      require(!bindings.isEmpty(),"DRAFT_RECOVERY_SCOPE_UNSUPPORTED");
       return Map.of("sourceHash",FormWorkspaceService.hash(List.of(job,row.get("approval_id"),grant.previewHash(),grant.bindings().stream().map(b->Map.of("fieldRef",b.fieldRef(),"materialRef",b.materialRef())).toList())),
-        "selection",grant.selection(),"previewHash",grant.previewHash(),"bindings",grant.bindings(),"materials",values,
+        "selection",grant.selection(),"previewHash",grant.previewHash(),"bindings",bindings,"materials",profiles,"deferredFileCount",values.size()-profiles.size(),
         "inputJobState","needs_review","submissionAuthorized",false);
   }
   @SuppressWarnings("unchecked")

@@ -22,7 +22,7 @@ public final class DraftApprovalInput {
   public record Question(@NotBlank @Pattern(regexp="question-[1-9][0-9]{0,12}|file-resume|file-cover-letter|mrs-[a-f0-9]{24}|fairy-[a-f0-9]{24}") String key,
       @NotBlank @Size(max=10000) String label,@PositiveOrZero @Max(100000) Integer minLength,
       @PositiveOrZero @Max(100000) Integer maxLength,
-      @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION|PHOTO|EMPLOYMENT_PROOF") String purpose,
+      @Pattern(regexp="TEXT|FILE_REFERENCE") String kind,@Pattern(regexp="RESUME|COVER_LETTER|TRANSCRIPT|GRADUATION|PHOTO|EMPLOYMENT_PROOF|CERTIFICATE") String purpose,
       @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,@Pattern(regexp="[a-f0-9]{64}") String referenceSha256,
       @Positive @Max(10485760) Long size,@Pattern(regexp="[a-f0-9]{64}") String siteSelectionSha256) {
     public Question(String key,String label,Integer minLength,Integer maxLength,String kind,String purpose,String sourceSha256,String referenceSha256,Long size){this(key,label,minLength,maxLength,kind,purpose,sourceSha256,referenceSha256,size,null);}

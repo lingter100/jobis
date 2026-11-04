@@ -156,11 +156,12 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   private final String mrsKey="mrs-"+"a".repeat(24);
   private final String fairyKey="fairy-"+"a".repeat(24);
   Map<String,Object> fairyInput() throws Exception {return fairyInput(false);}
-  Map<String,Object> fairyInput(boolean interrupted) throws Exception {
+  Map<String,Object> fairyInput(boolean interrupted) throws Exception {return fairyInput(interrupted,false);}
+  Map<String,Object> fairyInput(boolean interrupted,boolean pendingFile) throws Exception {
     String url="https://kimm.fairy.im/application/application-forms/12?page=3",row=UUID.randomUUID().toString();
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
     jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","합성 교육","values",Map.of("name","고정 원문")))));
-    mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
+    mrsSelection=new HashMap<>(input());if(!pendingFile)mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
     var job=claimed();var oi=observationInput();oi.put("pageUrl",url);var field=new HashMap<>(textField());field.put("ref",fairyKey.replace("fairy-","fairy"));oi.put("fields",List.of(field));
     var obs=body(agent(device,"observations",oi).andExpect(status().isOk()));
     agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));
@@ -193,6 +194,15 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   Map<String,Object> recoveryInput() throws Exception {
     var input=fairyInput(true);var source=body(interruptedSource(device,input.get("inputJobId")).andExpect(status().isOk()));
     input.put("recovery",Map.of("sourceHash",source.get("sourceHash"),"fields",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial,"sha256",FormObservationValidator.hash("고정 원문")))));return input;
+  }
+  @Test void interruptedProfileRecoveryDoesNotGrantPendingFileUpload() throws Exception {
+    var input=fairyInput(true,true);var result=body(interruptedSource(device,input.get("inputJobId")).andExpect(status().isOk())
+      .andExpect(jsonPath("$.deferredFileCount").value(1)).andExpect(jsonPath("$.materials.length()").value(1))
+      .andExpect(jsonPath("$.materials[0].kind").value("profile")).andExpect(jsonPath("$.bindings.length()").value(1)));
+    input.put("recovery",Map.of("sourceHash",result.get("sourceHash"),"fields",List.of(Map.of("key",fairyKey,"materialRef",mrsMaterial,"sha256",FormObservationValidator.hash("고정 원문")))));
+    agent(device,"drafts",input).andExpect(status().isOk());
+    jdbc.update("UPDATE career_material SET revision=revision+1 WHERE id=?",material);
+    interruptedSource(device,input.get("inputJobId")).andExpect(status().isConflict());
   }
   @Test void interruptedRecoveryUsesFreshApprovalAndNeverRewritesFailedInput() throws Exception {
     var input=recoveryInput();jdbc.update("UPDATE automation_input_job SET expires_at=DATEADD('MINUTE',-1,CURRENT_TIMESTAMP) WHERE id=?",input.get("inputJobId"));
@@ -270,6 +280,16 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     agent(device,"drafts/"+prep.get("id")+"/consume",Map.of("approvalHash",approved.get("approvalHash"))).andExpect(status().isConflict());
   }
   Map<String,Object> mrsSelection;
+  @Test void fairyCertificateRequiresMatchingOriginalFileCategory() throws Exception {
+    var input=fairyInput();var key="fairy-"+"b".repeat(24);
+    var before=new HashMap<>((Map<String,Object>)input.get("before"));before.put("fields",List.of(Map.of("key",key,"kind","FILE_REFERENCE","sha256","c".repeat(64),"size",0)));input.put("before",before);
+    input.put("questions",List.of(Map.of("key",key,"label","자격증 파일첨부","kind","FILE_REFERENCE","purpose","CERTIFICATE","sourceSha256","a".repeat(64),"referenceSha256","d".repeat(64),"size",3)));
+    var prep=body(agent(device,"drafts",input).andExpect(status().isOk()));var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("profile",List.of());
+    var grant=new HashMap<String,Object>(Map.of("expectedOwnerId","1","preparationHash",prep.get("preparationHash"),"previewHash",body(preview(selection,1)).get("previewHash"),"selection",selection,"bindings",List.of(Map.of("key",key,"materialRef","file:"+material)),"allowSave",true));
+    saveGrant((String)prep.get("id"),grant,1).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DRAFT_FILE_PURPOSE_MISMATCH"));
+    jdbc.update("UPDATE career_material SET category='CERTIFICATE' WHERE id=?",material);grant.put("previewHash",body(preview(selection,1)).get("previewHash"));
+    saveGrant((String)prep.get("id"),grant,1).andExpect(status().isOk());
+  }
   String mrsMaterial;
   Map<String,Object> mrsInput(String step) throws Exception {
     return mrsInput(step,step.equals("2"));

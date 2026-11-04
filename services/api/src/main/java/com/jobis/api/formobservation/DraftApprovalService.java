@@ -104,7 +104,7 @@ public class DraftApprovalService {
       require((q.siteSelectionSha256()==null)==(field.siteSelectionSha256()==null)
           &&(q.siteSelectionSha256()==null||fairy&&!file&&field.kind().equals("TEXT")),422,"DRAFT_SEARCH_PROOF_INVALID");
       if(file) require((autoever||mrs||fairy)&&field.kind().equals("FILE_REFERENCE")&&field.size()!=null&&q.size()!=null&&q.sourceSha256()!=null&&q.referenceSha256()!=null
-          &&q.minLength()==null&&q.maxLength()==null&&(fairy?"EMPLOYMENT_PROOF".equals(q.purpose()):mrs?(input.sectorId().equals("1")&&"PHOTO".equals(q.purpose())||input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
+          &&q.minLength()==null&&q.maxLength()==null&&(fairy?("EMPLOYMENT_PROOF".equals(q.purpose())||input.sectorId().equals("4")&&"CERTIFICATE".equals(q.purpose())):mrs?(input.sectorId().equals("1")&&"PHOTO".equals(q.purpose())||input.sectorId().equals("2")&&("TRANSCRIPT".equals(q.purpose())||"GRADUATION".equals(q.purpose()))):
           ((q.key().equals("file-resume")&&"RESUME".equals(q.purpose()))||(q.key().equals("file-cover-letter")&&"COVER_LETTER".equals(q.purpose())))),422,"DRAFT_FILE_PROOF_INVALID");
       else require(field.kind().equals("TEXT")&&field.size()==null&&(fairy|| (mrs?!input.sectorId().equals("1"):q.key().startsWith("question-")))&&q.purpose()==null&&q.sourceSha256()==null&&q.referenceSha256()==null&&q.size()==null,
           422,"DRAFT_FIELDS_MISMATCH");
