@@ -25,6 +25,8 @@
 
 요소는 최대 256개이고 관찰 JSON은 60KB까지다. 넘는 요소를 몰래 잘라내지 않고 오류로 돌려준다. 비밀번호·숨김 입력은 모델 대상으로 받지 않는다. 모델은 엄격한 JSON `{action, element_ref}`만 돌려주며 임의 JavaScript나 Playwright 코드를 반환하지 않는다. 현재 관찰에 없는 ref는 거절한다.
 
+실제 DOM에 있는 파일 형식 `accept`, `multiple/disabled`, 수치·날짜의 `min/max/step`, `pattern/minLength`, 분량 `limits`, 선택 비활성 인덱스 `disabledOptions`도 optional로 전달한다. 없는 제약을 추측해서 채우지 않는다. 비활성 요소에는 실행권을 발급하지 않는다. 내부 AI HTTP 전송은 HTTP1.1을 명시한다. ASGI 서버와 h2c 업그레이드의 본문 유실 문제는 [TS-0069](../records/troubleshooting/0069-generic-action-http-body.md)에 기록한다.
+
 허용 행동은 `click/fill/select/check/upload/done/needs_user_input`이다. 응답의 `inputAuthorized`와 `submissionAuthorized`는 항상 false다. 이 응답은 작업 제안이며 실행 승인이 아니다.
 
 모델 관찰은 `web-action.model-observation.v3`로 통일한다. 중앙이 승인 프로그램에서 `target:{company,posting,position}`와 `materials` 설명을 주입하며, PC가 임의의 자료 목록을 모델에 넘기게 하지 않는다. 질문·분량·파일 MIME/용도·학력/경력 반복행 구분 label은 포함하고 원문·파일명·자료 UUID는 제외한다. 자료 식별은 모델에만 `r0/r1/...`로 치환한다. 자료 범위를 모르는 경우 materials:null, 실제 빈 자료 범위는 []로 구분한다. PC가 보낸 `executionState:{saveStatus,readbackStatus}`는 모델용 `execution_state`로 변환한다. nonempty element.value는 거절한다. 회사 metadata를 추가해도 기존 공고 대상 hash 모양은 바꾸지 않는다.
@@ -59,6 +61,8 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 첫 실행권의 `requests:[]`는 네트워크 쓰기를 허용하지 않는다. 실제 요청별 후속 승인이 필요하다. PC 공통 검증기는 현재 DOM 원문·숨김 값 보존, 승인 텍스트 또는 파일 bytes·크기·MIME·이름, 행동 효과를 먼저 확인한다. 알아볼 수 없는 payload나 최종 제출 의미가 불명확한 동작은 보내지 않는다.
 
+`select`는 native `<select>`와 ARIA `role=combobox`를 대상으로 한다. 중앙이 선택할 승인 이력 원문 1개를 전달하고, PC가 연결된 검색 popup에서 원문과 정확히 같은 활성 옵션이 1개일 때만 선택한다. 모델이 검색어를 새로 만들거나 popup 밖의 비슷한 항목을 고르게 하지 않는다. native select는 중앙에서도 현재 옵션의 exact 1개 조건을 검사한다. 이미 다른 값이 있으면 충돌로 멈춘다. ARIA checkbox/radio의 click은 단순 버튼 클릭이 아니라 승인 값이 필요한 check로 처리한다.
+
 `request-authorize`의 request는 `method/url/bodySha256/sizeBytes/contentType`, proof는 `verifier:generic-request.v1`, `effect:field_update|file_upload|navigation|draft_save`, `elementRef/sourceSha256/materialHashes/originalPreserved/finalSubmission/draftIntentVerified/proofSha256`이다. proof hash는 **`{request, proof: proofSha256을 제외한 proof}`**의 canonical SHA-256이다. 중앙은 같은 origin, 자료 범위, 현재 제안과 실행권, 명시적 임시저장 의도, 요청당 한 번 조건을 검증한다. 반환한 단일 grant는 원래 실행권 만료를 넘지 않는다. DB에는 URL 원문 대신 URL hash를 보관한다. 요청 body나 쿠키는 전송·저장하지 않는다.
 
 ## 재조회와 성공 표시
@@ -76,4 +80,4 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 ## 검증 근거와 남은 범위
 
-중앙 계약은 실제 모델·외부 채용 사이트·운영 DB에 연결하지 않는 H2/MockMvc 및 로컬 모의 HTTP 시험으로 검증한다. 주요 시험은 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단이다. 실제 PC 실행기와 모델을 붙인 동일 흐름 검증은 214 후속으로 남아 있다.
+중앙 계약은 H2/MockMvc 및 로컬 모의 HTTP 시험으로 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단을 확인한다. 추가로 별도 실제 MySQL DB에서 V1~V32 적용과 기존 회원·이력·답변·파일 API 저장, 기기 연결, 프로그램 승인을 확인했다([TS-0068](../records/troubleshooting/0068-generic-action-mysql-collation.md)). 기존 PC 관찰→기기 인증 중앙 API→AI 관찰 계약도 읽기 전용 진단으로 통과했다. 이 진단의 모델 호출·사이트 쓰기는 0건이며, 현재 모델을 붙인 전체 입력·임시저장·새 연결 재조회와 실제 설치본·채용 사이트 검증은 완료되지 않았다.
