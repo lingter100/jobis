@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from .material_match_router import _slot
 from .web_action_protocol import MAX_REQUEST_BYTES, Observation, validate_action
-from .web_action_service import configured_backend, https_origin, propose
+from .web_action_service import TokenBudgetExceeded, TokenizerUnavailable, configured_backend, https_origin, propose
 
 router = APIRouter()
 
@@ -52,6 +52,14 @@ async def suggest(request: Request, response: Response):
             attempted = 1
             value = await propose(client, backend, observation)
             value = validate_action(value, observation.observed())
+    except TokenBudgetExceeded as error:
+        raise HTTPException(422, "WEB_ACTION_MODEL_CONTEXT_EXCEEDED", headers={
+            "Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0",
+            "X-Web-Action-Input-Tokens": str(error.count),
+            "X-Web-Action-Max-Tokens": str(error.maximum)}) from None
+    except TokenizerUnavailable:
+        raise HTTPException(503, "WEB_ACTION_TOKENIZER_UNAVAILABLE",
+                            headers={"Cache-Control": "no-store", "X-Web-Action-Model-Requests": "0"}) from None
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "WEB_ACTION_MODEL_UNAVAILABLE",
                             headers={"X-Web-Action-Model-Requests": str(attempted)}) from None

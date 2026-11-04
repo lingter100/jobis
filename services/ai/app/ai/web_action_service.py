@@ -1,13 +1,30 @@
 """기존 자체 모델에서 제한된 행동 제안을 얻는다. 브라우저·자료·DB에는 접근하지 않는다."""
 
+import asyncio
 import json
 import os
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+import httpx
+
 from .material_match_router import local_endpoint
 from .web_action_protocol import action_schema, messages, validate_action
+
+OUTPUT_TOKENS = 128
+MAX_TOKENIZER_RESPONSE_BYTES = 8 * 1024 * 1024
+
+
+class TokenizerUnavailable(ValueError):
+    """실제 모델의 길이를 확인하지 못해 생성 요청을 보내지 않았다."""
+
+
+class TokenBudgetExceeded(ValueError):
+    def __init__(self, count, maximum):
+        super().__init__("WEB_ACTION_MODEL_CONTEXT_EXCEEDED")
+        self.count = count
+        self.maximum = maximum
 
 
 def https_origin(value):
@@ -43,12 +60,45 @@ def configured_backend():
     return Backend(endpoint, model, model_ref)
 
 
+async def check_token_budget(client, backend, body):
+    """동일 서버·대화 서식의 실제 길이를 확인한다. 일부 입력을 자르지 않는다."""
+    request = {key: body[key] for key in (
+        "model", "messages", "chat_template_kwargs", "add_generation_prompt", "add_special_tokens")}
+    request["return_token_strs"] = False
+    try:
+        async with asyncio.timeout(8):
+            async with client.stream("POST", backend.endpoint.removesuffix("/v1") + "/tokenize",
+                                     json=request) as response:
+                if response.status_code != 200:
+                    raise ValueError()
+                raw = bytearray()
+                async for chunk in response.aiter_bytes():
+                    raw.extend(chunk)
+                    if len(raw) > MAX_TOKENIZER_RESPONSE_BYTES:
+                        raise ValueError()
+        result = json.loads(raw)
+        count, maximum = result["count"], result["max_model_len"]
+        if type(count) is not int or count < 1 or type(maximum) is not int or maximum <= OUTPUT_TOKENS:
+            raise ValueError()
+        tokens = result.get("tokens")
+        if tokens is not None and (not isinstance(tokens, list) or len(tokens) != count
+                                   or any(type(token) is not int or token < 0 for token in tokens)):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError, httpx.HTTPError, TimeoutError):
+        # 서버 응답이나 DOM을 오류 문자열에 포함하지 않는다.
+        raise TokenizerUnavailable("WEB_ACTION_TOKENIZER_UNAVAILABLE") from None
+    if count + OUTPUT_TOKENS > maximum:
+        raise TokenBudgetExceeded(count, maximum)
+
+
 async def propose(client, backend, observation):
     observed = observation.observed()
-    body = {"model": backend.model, "temperature": 0, "seed": 214, "max_tokens": 128,
+    body = {"model": backend.model, "temperature": 0, "seed": 214, "max_tokens": OUTPUT_TOKENS,
+            "add_generation_prompt": True, "add_special_tokens": False,
             "chat_template_kwargs": {"enable_thinking": False}, "messages": messages(observed),
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "web_action", "strict": True, "schema": action_schema()}}}
+    await check_token_budget(client, backend, body)
     async with client.stream("POST", backend.endpoint + "/chat/completions", json=body) as response:
         if response.status_code != 200:
             raise ValueError("MODEL_UNAVAILABLE")
