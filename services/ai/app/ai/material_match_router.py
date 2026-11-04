@@ -78,6 +78,31 @@ class Batch(Strict):
         return self
 
 
+@dataclass(frozen=True)
+class SelectionBackend:
+    endpoint: str
+    model: str
+    model_ref: str
+
+
+def configured_selection_backend(field_kind):
+    """중앙이 확인한 필드 종류로만 라우팅한다. 후보 내용·정답·응답은 보지 않는다."""
+    if field_kind not in {"input", "textarea", "editor", "file", "select", "radio"}:
+        raise ValueError("MATERIAL_FIELD_KIND_INVALID")
+    prefix = "MATERIAL_MATCH_"
+    if field_kind != "file":
+        override = tuple(os.environ.get("TEXT_MATERIAL_MATCH_" + key, "") for key in ("ENDPOINT", "MODEL", "MODEL_REF"))
+        if any(override):
+            if not all(override):
+                raise ValueError("MATERIAL_TEXT_MODEL_NOT_CONFIGURED")
+            prefix = "TEXT_MATERIAL_MATCH_"
+    endpoint = local_endpoint(os.environ.get(prefix + "ENDPOINT", ""))
+    model, model_ref = (os.environ.get(prefix + key, "") for key in ("MODEL", "MODEL_REF"))
+    if any(not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", value) for value in (model, model_ref)):
+        raise ValueError("MATERIAL_MODEL_NOT_CONFIGURED")
+    return SelectionBackend(endpoint, model, model_ref)
+
+
 class MaterialTokenizerUnavailable(ValueError):
     """생성 전에 모델의 실제 길이 확인에 실패했다."""
 
@@ -161,16 +186,9 @@ async def suggest(request: Request, response: Response):
         raise HTTPException(401, "MATERIAL_MODEL_AUTH_REQUIRED")
     if os.environ.get("MATERIAL_MATCH_ENABLED") != "true":
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
-    model, model_ref = os.environ.get("MATERIAL_MATCH_MODEL", ""), os.environ.get("MATERIAL_MATCH_MODEL_REF", "")
     policy = os.environ.get("MATERIAL_MATCH_POLICY", "order_consensus")
-    try:
-        endpoint = local_endpoint(os.environ.get("MATERIAL_MATCH_ENDPOINT", ""))
-        if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model_ref) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", model):
-            raise ValueError()
-        if policy not in {"single", "order_consensus"}:
-            raise ValueError()
-    except ValueError:
-        raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED") from None
+    if policy not in {"single", "order_consensus"}:
+        raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
     raw = bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
@@ -181,13 +199,23 @@ async def suggest(request: Request, response: Response):
     except ValueError:
         # 검증 오류에 입력 원문이 포함될 수 있어 상세 본문을 반환하지 않는다.
         raise HTTPException(422, "MATERIAL_REQUEST_INVALID") from None
+    try:
+        backends = [configured_selection_backend(item.field.kind) for item in batch.items]
+    except ValueError:
+        raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED",
+                            headers={"X-Material-Model-Requests": "0"}) from None
+    # 응답의 model_ref는 하나다. 서로 다른 모델의 결과를 하나로 가장하지 않는다.
+    backend = backends[0]
+    if any(value != backend for value in backends[1:]):
+        raise HTTPException(422, "MATERIAL_MIXED_BACKENDS_UNSUPPORTED",
+                            headers={"X-Material-Model-Requests": "0"})
     if _slot.locked():
         raise HTTPException(429, "MATERIAL_MODEL_BUSY")
     requests = ModelRequests()
     try:
         async with _slot, asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             values = [{"field_ref": item.field_ref,
-                       "material_ref": await select_with_policy(client, endpoint, model, item, policy, requests)} for item in batch.items]
+                       "material_ref": await select_with_policy(client, backend.endpoint, backend.model, item, policy, requests)} for item in batch.items]
     except MaterialContextExceeded as error:
         raise HTTPException(422, "MATERIAL_MODEL_CONTEXT_EXCEEDED", headers={
             "X-Material-Model-Requests": str(requests.count),
@@ -202,4 +230,4 @@ async def suggest(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Material-Model-Requests"] = str(requests.count)
     response.headers["X-Material-Match-Policy"] = policy
-    return {"contract_version": "material-match.v1", "model_ref": model_ref, "suggestions": values}
+    return {"contract_version": "material-match.v1", "model_ref": backend.model_ref, "suggestions": values}
