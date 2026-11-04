@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, model_validator
 
 from .material_match_router import Candidate, Description, Strict, _slot
-from .web_action_service import configured_backend
+from .web_action_service import configured_material_backend
 
 router = APIRouter()
 
@@ -97,7 +97,7 @@ async def suggest(request: Request, response: Response):
     if request.headers.get("origin") or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + token):
         raise HTTPException(401, "MATERIAL_MODEL_AUTH_REQUIRED")
     try:
-        backend = configured_backend()
+        backend = configured_material_backend()
     except ValueError:
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED") from None
     raw = bytearray()

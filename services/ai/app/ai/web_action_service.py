@@ -51,15 +51,31 @@ class Backend:
     model_ref: str
 
 
-def configured_backend():
-    # 모델을 새로 띄우거나 기본 체크포인트를 바꾸지 않는다.
-    endpoint = local_endpoint(os.environ.get("MATERIAL_MATCH_ENDPOINT", ""))
-    model = os.environ.get("MATERIAL_MATCH_MODEL", "")
-    model_ref = os.environ.get("MATERIAL_MATCH_MODEL_REF", "")
+def validated_backend(endpoint, model, model_ref):
+    endpoint = local_endpoint(endpoint)
     if any(not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", value) for value in (model, model_ref)):
         raise ValueError("MODEL_NOT_CONFIGURED")
-    configured_format(model_ref)
     return Backend(endpoint, model, model_ref)
+
+
+def configured_material_backend():
+    """단일·복수 자료 선택은 행동 모델의 override나 서식 설정을 따르지 않는다."""
+    return validated_backend(*(os.environ.get(key, "") for key in (
+        "MATERIAL_MATCH_ENDPOINT", "MATERIAL_MATCH_MODEL", "MATERIAL_MATCH_MODEL_REF")))
+
+
+def configured_backend():
+    # 모델을 새로 띄우거나 기본 체크포인트를 바꾸지 않는다. HTTP 요청은 경로를 선택하지 못한다.
+    override = tuple(os.environ.get(key, "") for key in (
+        "WEB_ACTION_MODEL_ENDPOINT", "WEB_ACTION_MODEL", "WEB_ACTION_MODEL_REF"))
+    if any(override):
+        if not all(override):
+            raise ValueError("MODEL_NOT_CONFIGURED")
+        backend = validated_backend(*override)
+    else:
+        backend = configured_material_backend()
+    configured_format(backend.model_ref)
+    return backend
 
 
 async def check_token_budget(client, backend, body):

@@ -12,7 +12,7 @@ import httpx
 from app.ai import web_action_compact as compact
 from app.ai import web_action_formatter as formatter
 from app.ai.web_action_protocol import Observation, messages
-from app.ai.web_action_service import Backend, propose
+from app.ai.web_action_service import Backend, configured_backend, configured_material_backend, propose
 from modeling.form_agent.web_action_format_binding import prove
 
 
@@ -49,6 +49,19 @@ class ActionFormatterTests(unittest.TestCase):
             (self.out/'parity.json').write_text('{}', encoding='utf-8')
             with self.assertRaises(formatter.FormatterUnavailable):
                 formatter.messages_for_model('model-epoch-1', self.observation)
+
+    def test_separate_action_backend_requires_its_own_exact_v4_evidence(self):
+        env = {**self.env, 'WEB_ACTION_MODEL_ENDPOINT': 'http://127.0.0.1:8894/v1',
+               'WEB_ACTION_MODEL': 'action-only', 'WEB_ACTION_MODEL_REF': 'model-epoch-1',
+               'MATERIAL_MATCH_ENDPOINT': 'http://127.0.0.1:8893/v1',
+               'MATERIAL_MATCH_MODEL': 'material-only', 'MATERIAL_MATCH_MODEL_REF': 'old-material'}
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(configured_backend().model_ref, 'model-epoch-1')
+            self.assertEqual(configured_material_backend().model_ref, 'old-material')
+        with patch.dict(os.environ, {**env, 'WEB_ACTION_MODEL_REF': 'model-epoch-2'}, clear=True):
+            with self.assertRaises(formatter.FormatterUnavailable):
+                configured_backend()
+            self.assertEqual(configured_material_backend().model_ref, 'old-material')
 
     def test_source_code_change_invalidates_previous_binding(self):
         with patch.dict(os.environ, self.env, clear=True), patch.object(
