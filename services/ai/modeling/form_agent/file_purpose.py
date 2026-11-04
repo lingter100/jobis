@@ -10,7 +10,7 @@ PATTERNS = {
     "portfolio": r"포트폴리오|작품집|작업\s*결과물|프로젝트\s*산출물|\bportfolio\b",
     "transcript": r"성적\s*(?:증명|표|증빙|확인)|\btranscript\b",
     "graduation": r"졸업|학위\s*취득|\bdiploma\b|\bgraduation\b",
-    "certificate": r"자격증|자격\s*(?:취득|증빙|사항)|\bcertification\b",
+    "certificate": r"자격증|자격\s*(?:취득|증빙|사항)|\bcertification\b|\bqualification\s+certificate\b",
     "award": r"수상|상장|입상|\baward\b",
     "military": r"병적\s*증명|병역\s*증명|군\s*경력\s*증명",
 }
