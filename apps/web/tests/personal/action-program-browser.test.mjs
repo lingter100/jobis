@@ -22,6 +22,13 @@ async function setup() {
     if (path === '/pc-question-devices') return route.fulfill({ json: [{ deviceId: 'pc-1', label: '내 PC', online: true, capabilities: ['generic-action.v1'] }, { deviceId: 'pc-2', label: '이전 PC', online: true, capabilities: [] }] });
     if (path === '/automation-drafts') return route.fulfill({ json: [] });
     if (path === '/automation-input/jobs') return route.fulfill({ json: state.jobs });
+    const recheck = path.match(/^\/automation-input\/jobs\/([^/]+)\/action-rechecks(?:\/([^/]+))?$/);
+    if (recheck) {
+      const program = state.programs[recheck[1]];
+      if (req.method() === 'POST') program.recheck = {id:req.postDataJSON().id,jobId:recheck[1],state:'queued',readOnly:true,result:null};
+      else if (req.method() === 'DELETE') program.recheck = {...program.recheck,state:'cancelled'};
+      return route.fulfill({json:program.recheck});
+    }
     const match = path.match(/^\/automation-input\/jobs\/([^/]+)\/action-program$/);
     if (match) {
       const id = match[1];
@@ -147,9 +154,34 @@ test('범용 중단 결과에 행동 목록이 없어도 표시하고 확인된 
       { fieldRef: 'e1', action: 'upload', materialRef: 'file:synthetic', verified: false },
       { fieldRef: 'e2', action: 'click', materialRef: null, verified: true },
     ];
-    await page.getByText('확인한 입력·첨부 동작 1건 · 임시저장 미확인', { exact: true }).waitFor();
+    await page.getByText('확인한 입력·첨부 동작 1건 · 당시 임시저장 미확인', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     assert.equal(requests.filter((request) => request.method === 'POST').length, 1);
     assert.equal(await page.getByRole('button', { name: /승인한 .*칸 입력/ }).count(), 0);
   } finally { await browser.close(); }
+});
+
+test('중단 뒤 별도 읽기 재조회와 취소를 연결하고 일치 결과만 화면에서 정정한다', async () => {
+  const {browser,page,requests,state}=await setup();
+  try {
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();
+    await page.getByRole('button',{name:'자동 입력 승인 철회'}).waitFor();
+    const job=state.jobs[0],program=state.programs[job.id];job.state='needs_review';job.errorCode='PC_INPUT_RESTART_REQUIRES_REVIEW';program.state='expired';program.canRecheck=true;
+    await page.getByRole('button',{name:'입력 없이 저장 상태 다시 확인'}).click();
+    await page.getByText('PC의 읽기 전용 재조회를 기다립니다. 기존 입력·첨부·저장은 반복하지 않습니다.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'읽기 재조회 취소'}).click();
+    await page.getByRole('button',{name:'입력 없이 저장 상태 다시 확인'}).click();
+    await page.getByRole('button',{name:'읽기 재조회 취소'}).waitFor();
+    program.recheck={...program.recheck,state:'needs_review',result:{fieldsTotal:2,fieldsVerified:1,wholeFormComplete:false,writeAttempted:false,submissionAuthorized:false}};
+    await page.getByText('재조회에서 일부 항목을 확인하지 못했습니다. 기존 입력은 그대로 보존했으며 첨부 표시만으로 성공 처리하지 않습니다.',{exact:true}).waitFor();
+    program.recheck={...program.recheck,state:'readback_verified',result:{...program.recheck.result,fieldsVerified:2}};
+    await page.getByText('기존 입력 자료를 새 연결에서 읽어 원문과 모두 일치함을 확인했습니다. 전체 양식 완성·최종 제출을 뜻하지 않습니다.',{exact:true}).waitFor();
+    await page.getByText('별도 읽기 재조회: 원본 일치 2/2개. 원래 실행 기록은 그대로 보관합니다.',{exact:true}).waitFor();
+    assert.equal(await page.getByText('앱이 다시 시작돼 기존 실행 기록을 확인해야 합니다. 이전 입력·업로드는 자동으로 반복하지 않습니다.',{exact:true}).count(),0);
+    assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/action-program')).length,1);
+    assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/action-rechecks')).length,2);
+    assert.equal(requests.filter(r=>r.method==='DELETE'&&r.path.includes('/action-rechecks/')).length,1);
+    assert.equal(job.state,'needs_review');
+  } finally {await browser.close();}
 });

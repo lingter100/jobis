@@ -23,6 +23,16 @@ export type ActionProgram = {
   submissionAuthorized: false;
   state?: "active" | "needs_review" | "revoked" | "expired";
   persisted?: false;
+  canRecheck?: boolean;
+  recheck?: ActionRecheck | null;
+  recheckHistory?: ActionRecheck[];
+};
+export type ActionRecheck = {
+  id: string;
+  jobId: string;
+  state: "queued" | "running" | "readback_verified" | "needs_review" | "expired" | "cancelled";
+  readOnly: true;
+  result: { fieldsTotal: number; fieldsVerified: number; wholeFormComplete: false; writeAttempted: false; submissionAuthorized: false } | null;
 };
 export type ActionProgramRequest = {
   jobId: string;
@@ -49,6 +59,10 @@ export function checkedActionProgram(program: ActionProgram, request: ActionProg
 }
 
 export function actionProgramStatus(state: string, program?: ActionProgram) {
+  if (program?.recheck?.readOnly && program.recheck.state === "readback_verified") return "기존 입력 자료를 새 연결에서 읽어 원문과 모두 일치함을 확인했습니다. 전체 양식 완성·최종 제출을 뜻하지 않습니다.";
+  if (program?.recheck?.state === "queued") return "PC의 읽기 전용 재조회를 기다립니다. 기존 입력·첨부·저장은 반복하지 않습니다.";
+  if (program?.recheck?.state === "running") return "PC가 새 연결에서 기존 입력을 읽어 확인하고 있습니다. 새 입력·저장은 하지 않습니다.";
+  if (program?.recheck?.state === "needs_review") return "재조회에서 일부 항목을 확인하지 못했습니다. 기존 입력은 그대로 보존했으며 첨부 표시만으로 성공 처리하지 않습니다.";
   if (program?.state === "revoked") return "자동 입력 승인을 철회했습니다. 이미 입력된 내용은 남아 있을 수 있으며 저장 여부는 미확인입니다.";
   if (program?.state === "expired") return "자동 입력 승인 기한이 끝났습니다. 기존 입력을 반복하지 않고 상태를 확인해 주세요.";
   if (program?.state === "needs_review" || ["input_verified", "needs_review"].includes(state))

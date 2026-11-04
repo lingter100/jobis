@@ -6,6 +6,7 @@ import {
   actionProgramStatus,
   checkedActionProgram,
   type ActionProgram,
+  type ActionRecheck,
   type ActionProgramRequest,
   type InputApproval,
   type InputTargetSummary,
@@ -105,6 +106,7 @@ export function InputJobPanel({
   const [request, setRequest] = useState<{ id: string; deviceId: string } | null>(null);
   const [programRequest, setProgramRequest] = useState<ActionProgramRequest | null>(null);
   const pendingProgram = useRef<ActionProgramRequest | null>(null);
+  const pendingRechecks = useRef<Record<string, string>>({});
   const [programs, setPrograms] = useState<Record<string, ActionProgram>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -154,6 +156,9 @@ export function InputJobPanel({
         );
         if (controller.signal.aborted) return;
         setPrograms(Object.fromEntries(programStates.map((program) => [program.jobId, program])));
+        for (const program of programStates) {
+          if (program.recheck?.id === pendingRechecks.current[program.jobId]) delete pendingRechecks.current[program.jobId];
+        }
         const pending = pendingProgram.current;
         const recovered = pending && programStates.find((program) => program.jobId === pending.jobId);
         if (recovered && pending) {
@@ -293,6 +298,27 @@ export function InputJobPanel({
       if (!signal.aborted) setBusy(false);
     }
   }
+  async function recheck(job: Job, cancel = false) {
+    if (busy || !lifetime.current) return;
+    const prior = programs[job.id]?.recheck;
+    const id = cancel ? prior?.id : pendingRechecks.current[job.id] ?? crypto.randomUUID();
+    if (!id) return;
+    if (!cancel) pendingRechecks.current[job.id] = id;
+    setBusy(true);setError("");
+    const signal = lifetime.current.signal;
+    try {
+      const base = `/automation-input/jobs/${job.id}/action-rechecks`;
+      const result = await personalRequest<ActionRecheck>(cancel ? `${base}/${id}?expectedOwnerId=${encodeURIComponent(selection.expectedOwnerId)}` : base, signal, cancel ? "DELETE" : "POST", cancel ? undefined : {id,expectedOwnerId:selection.expectedOwnerId});
+      if (result.id !== id || result.jobId !== job.id || result.readOnly !== true) throw new Error("재조회 범위를 확인하지 못했습니다.");
+      if (signal.aborted) return;
+      delete pendingRechecks.current[job.id];
+      setPrograms((old) => ({...old,[job.id]:{...old[job.id],recheck:result}}));
+      setNotice(cancel ? "읽기 재조회를 취소했습니다. 기존 입력 기록은 보존합니다." : "읽기 재조회를 요청했습니다. 이전 입력·첨부·저장은 반복하지 않습니다.");
+      setRefresh((value) => value + 1);
+    } catch (reason) {
+      if (!signal.aborted) setError(failure(reason));
+    } finally { if (!signal.aborted) setBusy(false); }
+  }
   return (
     <section aria-label="PC 지원 양식 작업" className="my-4 rounded border border-[#ddd] p-4">
       <h3 className="font-semibold">PC에서 지원 양식 확인·입력</h3>
@@ -384,7 +410,7 @@ export function InputJobPanel({
                 <p className="mt-1">
                   {generic
                     ? Array.isArray(job.result.receipts)
-                      ? `확인한 입력·첨부 동작 ${job.result.receipts.filter((receipt) => receipt.verified === true && receipt.materialRef && ["fill", "select", "check", "upload"].includes(receipt.action ?? "")).length}건 · 임시저장 미확인`
+                      ? `확인한 입력·첨부 동작 ${job.result.receipts.filter((receipt) => receipt.verified === true && receipt.materialRef && ["fill", "select", "check", "upload"].includes(receipt.action ?? "")).length}건 · 당시 임시저장 미확인`
                       : "행동별 확인 기록이 아직 없습니다. 임시저장 여부는 미확인입니다."
                     : `확인한 입력칸 ${job.result.receipts?.length ?? 0}개 · 임시저장 미확인`}
                 </p>
@@ -396,7 +422,7 @@ export function InputJobPanel({
                   <p>화면 표시는 파일 원본 일치의 증거가 아닙니다. 이번 입력 부분의 확인이며 전체 지원서 완주·최종 제출을 뜻하지 않습니다.</p>
                 </div>
               )}
-              {job.state === "needs_review" && (
+              {job.state === "needs_review" && programs[job.id]?.recheck?.state !== "readback_verified" && (
                 <p className="mt-1">
                   {job.errorCode === "PC_LOGIN_EXPIRED"
                     ? "채용 사이트 로그인이 만료됐습니다. PC 앱에서 다시 로그인한 뒤 기존 입력 상태를 먼저 확인해 주세요."
@@ -408,6 +434,15 @@ export function InputJobPanel({
                       ? "이전 단계의 저장 내용을 새 연결에서 확인하지 못했습니다. 다음 단계 입력·업로드·저장은 시작하지 않았으니, 로그인과 기존 저장 내용을 확인해 주세요."
                       : "로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요."}
                 </p>
+              )}
+              {generic && programs[job.id]?.recheck?.result && (
+                <p className="mt-2">별도 읽기 재조회: 원본 일치 {programs[job.id].recheck!.result!.fieldsVerified}/{programs[job.id].recheck!.result!.fieldsTotal}개. 원래 실행 기록은 그대로 보관합니다.</p>
+              )}
+              {generic && programs[job.id]?.canRecheck && !["queued", "running"].includes(programs[job.id]?.recheck?.state ?? "") && (
+                <button type="button" disabled={busy} onClick={() => void recheck(job)} className="mt-2 rounded border px-3 py-2 disabled:opacity-40">입력 없이 저장 상태 다시 확인</button>
+              )}
+              {generic && ["queued", "running"].includes(programs[job.id]?.recheck?.state ?? "") && (
+                <button type="button" disabled={busy} onClick={() => void recheck(job,true)} className="mt-2 underline disabled:opacity-40">읽기 재조회 취소</button>
               )}
               {!generic && job.state === "awaiting_approval" && choices.length === 1 && (
                 <button
