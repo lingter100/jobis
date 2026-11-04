@@ -200,3 +200,4 @@
 | [EXP-0118](experiments/0118-mrs-photo-education-steps.md) | MRS 사진·학력 세부·단계 저장 검증 | desktop | 진행 중 (입력 일부 확인·저장 미완료) |
 | [EXP-0119](experiments/0119-verified-step-continuation.md) | 저장 검증 후 단계 연결과 중복 요청 차단 | desktop | 완료 (합성 통합·회귀, 실제 완주 미확인) |
 | [EXP-0120](experiments/0120-fairy-live-input.md) | Fairy 기존 앱 입력과 저장 재조회 검증 | desktop | 교육 2행 저장 확인·전체 기능 진행 중 |
+| [EXP-0121](experiments/0121-fairy-search-material-coverage.md) | Fairy 검색 선택과 미검증 자료 연결 | desktop | 진행 중 |
