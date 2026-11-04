@@ -45,16 +45,10 @@ public class WebActionMaterialResolver {
       String text=(String)m.get("text");return text==null||element.maxLength()==null||text.length()<=element.maxLength();
     }).toList();
     require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
-    // 40개씩 독립 선택한 후보를 다시 비교한다. 큰 자료 범위를 조용히 잘라내지 않는다.
-    var finalists=new ArrayList<Map<String,Object>>();
-    for(int start=0;start<eligible.size();start+=40) {
-      var chosen=choose(element,eligible.subList(start,Math.min(start+40,eligible.size())));
-      // null은 '없음'과 '모호함'을 구분하지 못한다. 일부 묶음의 모호함을 버리고 다른 답을 확정하지 않는다.
-      require(chosen!=null||eligible.size()<=40,"WEB_ACTION_MATERIAL_UNCERTAIN");
-      if(chosen!=null)finalists.add(chosen);
-    }
-    require(!finalists.isEmpty(),"WEB_ACTION_MATERIAL_UNCERTAIN");
-    var chosen=finalists.size()==1?finalists.getFirst():choose(element,finalists);
+    // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
+    // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
+    require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
+    var chosen=choose(element,eligible);
     require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
   }
   @SuppressWarnings("unchecked")
@@ -79,7 +73,7 @@ public class WebActionMaterialResolver {
     require(raw instanceof Map<?,?>,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");var selected=(Map<?,?>)raw;
     require(selected.keySet().equals(Set.of("field_ref","material_ref"))&&"q0".equals(selected.get("field_ref")),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     if(selected.get("material_ref")==null)return null;
-    require(selected.get("material_ref") instanceof String s&&s.matches("r[0-9]{1,2}"),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    require(selected.get("material_ref") instanceof String s&&s.matches("r(?:[0-9]{1,2}|1[0-5][0-9])"),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     int index=Integer.parseInt(((String)selected.get("material_ref")).substring(1));
     require(index<materials.size(),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");return materials.get(index);
   }

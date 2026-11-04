@@ -38,6 +38,15 @@ public class FormWorkspaceGateway {
         if(response.statusCode()!=200) {
           // 외부 오류 본문·URL·로그인 정보는 API 오류에 싣지 않는다.
           int code=response.statusCode();
+          if("/internal/material-match/suggest".equals(path)) {
+            String safe=null;
+            try {Object detail=FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)).get("detail");
+              if(code==422&&"MATERIAL_MODEL_CONTEXT_EXCEEDED".equals(detail)
+                  ||code==503&&"MATERIAL_TOKENIZER_UNAVAILABLE".equals(detail)
+                  ||code==413&&"MATERIAL_REQUEST_TOO_LARGE".equals(detail))safe=(String)detail;
+            }catch(RuntimeException ignored){/* 제공자 오류의 원문은 전달하지 않는다. */}
+            if(safe!=null)throw new FormWorkspaceService.Failure(code,safe);
+          }
           throw new FormWorkspaceService.Failure(Set.of(404,409,422,429,503).contains(code)?code:502,"FORM_PROVIDER_UNAVAILABLE");
         }
         return FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8));
@@ -96,7 +105,11 @@ public class FormWorkspaceGateway {
   }
   public Map<String,Object> runner(String action,Map<String,Object> data){return call(runner,"/sessions/"+action,token,data,2_000_000);}
   public Map<String,Object> prepare(Map<String,Object> data){return call(ai,"/internal/session-form/prepare",formToken,data,2_000_000);}
-  public Map<String,Object> suggestMaterials(Map<String,Object> data){return call(ai,"/internal/material-match/suggest",formToken,data,50_000);}
+  public Map<String,Object> suggestMaterials(Map<String,Object> data){
+    if(FormObservationValidator.canonical(data).getBytes(StandardCharsets.UTF_8).length>300_000)
+      throw new FormWorkspaceService.Failure(413,"MATERIAL_REQUEST_TOO_LARGE");
+    return call(ai,"/internal/material-match/suggest",formToken,data,50_000);
+  }
   public Map<String,Object> suggestMaterialSet(Map<String,Object> data){return call(ai,"/internal/material-set-match/suggest",formToken,data,50_000);}
   public record ActionSuggestion(Map<String,Object> suggestion,String modelRef) {}
   /** 페이지 출처는 검증한 origin만 전달한다. PC 기기 토큰·회원 ID·URL 경로는 넘기지 않는다. */

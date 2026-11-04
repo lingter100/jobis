@@ -10,6 +10,22 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class WebActionGatewayTest {
+  @Test void materialBudgetFailuresRemainExplicitWithoutProviderDetailsOrOversizeTransmission() throws Exception {
+    var status=new java.util.concurrent.atomic.AtomicInteger(422);var detail=new AtomicReference<>("MATERIAL_MODEL_CONTEXT_EXCEEDED");
+    var calls=new java.util.concurrent.atomic.AtomicInteger();
+    var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+    server.createContext("/internal/material-match/suggest",exchange->{calls.incrementAndGet();exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
+    try {
+      var gateway=new FormWorkspaceGateway("http://127.0.0.1:"+server.getAddress().getPort(),"unused","unused","synthetic-token-123456789012345678901234567890");
+      assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_MODEL_CONTEXT_EXCEEDED");
+      status.set(503);detail.set("MATERIAL_TOKENIZER_UNAVAILABLE");assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_TOKENIZER_UNAVAILABLE");
+      status.set(413);detail.set("MATERIAL_REQUEST_TOO_LARGE");assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("MATERIAL_REQUEST_TOO_LARGE");
+      status.set(503);detail.set("private-provider-body");assertThatThrownBy(()->gateway.suggestMaterials(Map.of())).hasMessage("FORM_PROVIDER_UNAVAILABLE");
+      int before=calls.get();
+      assertThatThrownBy(()->gateway.suggestMaterials(Map.of("label","가".repeat(100001)))).hasMessage("MATERIAL_REQUEST_TOO_LARGE");
+      assertThat(calls.get()).isEqualTo(before);
+    }finally{server.stop(0);}
+  }
   @Test void knownContextFailuresAreDistinctWhileProviderBodyNeverLeaks() throws Exception {
     var status=new java.util.concurrent.atomic.AtomicInteger(422);var detail=new AtomicReference<>("WEB_ACTION_MODEL_CONTEXT_EXCEEDED");
     var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/internal/web-action/suggest",exchange->{exchange.getRequestBody().readAllBytes();byte[] body=("{\"detail\":\""+detail.get()+"\"}").getBytes(StandardCharsets.UTF_8);exchange.sendResponseHeaders(status.get(),body.length);exchange.getResponseBody().write(body);exchange.close();});server.start();
