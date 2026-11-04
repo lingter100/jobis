@@ -1,0 +1,73 @@
+# 범용 지원서 행동 제안과 실행 승인 계약
+
+상태: 214 구현 중. 기본 비활성. 실사이트·설치본 전체 검증 완료를 의미하지 않는다.
+관련 결정: [ADR-0119](../adr/0119-generic-input-program-scope.md).
+
+## 왜 제안과 실행을 나누는가
+
+모델은 현재 화면에서 다음에 다룰 입력칸이나 버튼을 고른다. 그 선택만으로 회원 자료를 읽거나 외부 사이트에 저장할 권한은 생기지 않는다. 웹에서 사용자가 승인한 자료 범위, 현재 로그인한 회원, 연결한 PC, 공고와 직무가 모두 맞아야 중앙 API가 해당 자료 원문을 돌려준다. PC는 이 원문을 그대로 사용한다.
+
+하나의 행동은 한 번만 실행할 수 있다. 같은 요청을 다시 보내서 사진·학력·경력 행을 두 번 만드는 일을 막기 위해 실행권과 실행 영수증을 따로 기록한다. 저장 요청이 전달됐다는 사실과 새 연결에서 저장된 값이 읽힌다는 사실도 분리한다.
+
+## 연결과 기본 설정
+
+- AI: `WEB_ACTION_ENABLED=false`. 기존 `MATERIAL_MATCH_ENDPOINT/MODEL/MODEL_REF`와 내부 서비스 인증을 재사용한다.
+- 중앙: `WEB_ACTION_PROGRAM_ENABLED=false`. V32는 프로그램·행동 원장 두 표와 기기의 nullable `generic_action_seen_at`을 추가한다. 기존 자료 값은 수정하지 않는다.
+- PC는 기존 기기 상태 조회와 입력 작업 claim에서 `X-Jobis-Capabilities: generic-action.v1`을 보낸다. 인증된 최근 120초 광고만 웹 기기 목록의 `capabilities`에 나타난다. 헤더 없는 구 앱은 범용 작업을 claim하지 못한다.
+- 기기 상태 조회: `GET /api/v1/pc-question-agent/devices/{device}`. 범용 작업 claim은 기존 `POST .../devices/{device}/input/jobs/claim`이다.
+- 시간 제한은 PC 45초, 중앙 모델 게이트웨이 35초, AI 25초 순서다. 사이트 로그인 정보는 PC에만 둔다.
+
+## 모델 제안
+
+`POST /api/v1/pc-question-agent/devices/{device}/input/jobs/{job}/actions/suggest`
+
+기존 기기 Bearer 인증을 사용하고 브라우저 Origin 요청은 거절한다. 요청은 `leaseToken`, `expectedOwnerId`, `siteSessionId`, HTTPS `pageOrigin`, `pageRevision`, 증가하는 `sequence`, 기존 관찰이 있는 경우 `anchorObservationId/Hash/PageRevision`, 그리고 `goal/history/elements`를 포함한다.
+
+요소는 최대 256개이고 관찰 JSON은 60KB까지다. 넘는 요소를 몰래 잘라내지 않고 오류로 돌려준다. 비밀번호·숨김 입력은 모델 대상으로 받지 않는다. 모델은 엄격한 JSON `{action, element_ref}`만 돌려주며 임의 JavaScript나 Playwright 코드를 반환하지 않는다. 현재 관찰에 없는 ref는 거절한다.
+
+허용 행동은 `click/fill/select/check/upload/done/needs_user_input`이다. 응답의 `inputAuthorized`와 `submissionAuthorized`는 항상 false다. 이 응답은 작업 제안이며 실행 승인이 아니다.
+
+## 웹에서 자료 범위 한 번 승인
+
+`POST /api/v1/automation-input/jobs/{job}/action-program`
+
+웹 로그인·CSRF로 `{id, deviceId, expectedOwnerId, selection, previewHash, maxSteps}`를 보낸다. `selection/previewHash`는 기존 자료 미리보기 계약 그대로다. `maxSteps`는 1~200이다. 해당 공고·직무 자료인지, 원문과 파일 버전이 최신인지 다시 확인한다. 새 job과 program은 같은 트랜잭션에서 만든다. 새 앱의 최근 기능 광고가 없으면 `WEB_ACTION_DEVICE_UPGRADE_REQUIRED`다.
+
+동일 ID·동일 승인 내용의 재요청은 기존 승인만 반환한다. 이미 실행 중이어도 새 실행권을 만들지 않는다. 다른 내용이면 충돌이다. 웹은 같은 경로 GET으로 상태를 보고 DELETE(`expectedOwnerId`)로 취소한다. 실행권 발급 전 취소는 cancelled, 실행권 발급 후 취소는 needs_review로 남긴다. 둘 다 장치의 진행 중 작업을 해제한다. 취소된 작업도 `executionMode: generic-action.v1`을 유지한다.
+
+프로그램 응답은 `id/ownerId/deviceId/jobId/origin/expiresAt/materialScopeHash/allowedActions/maxSteps`와 `inputAuthorized:true`, `submissionAuthorized:false`, nullable 기존 관찰 anchor를 포함한다. 기기 조회에서는 이 불변 필드만 반환한다.
+
+## 기기 실행 경로
+
+아래 경로는 모두 `POST .../actions/{이름}`이다. `leaseToken/expectedOwnerId/programId`를 본문에 넣는다. 인증정보를 URL에 넣지 않는다.
+
+| 이름 | 역할 |
+| --- | --- |
+| `program` | 현재 소유자·PC·작업 임대·공고·자료 범위를 다시 확인한다. |
+| `resolve` | 최신 제안의 sequence/session/관찰 hash/revision/ref와 연결하여 승인 자료 원문을 찾는다. 원문 변경·기존 값 충돌·분량 초과는 중단한다. |
+| `file` | resolve와 동일한 결합 정보 및 materialRef로 승인 파일 bytes를 받는다. |
+| `authorize` | canonical plan hash를 검증하여 행동 실행권을 한 번 예약한다. 같은 sequence/operationId의 두 번째 실행권은 거절한다. |
+| `request-authorize` | PC가 실제 쓰기 요청을 보류한 뒤 공통 검증기로 확인한 method/url/body hash를 실행권에 한 번 묶는다. |
+| `receipt` | 로컬 실행 결과 영수증을 확인한다. 동일 operationId·동일 영수증 hash 재전송만 동일 응답이다. |
+| `result` | 작업을 멈추고 부분 재조회 결과를 기존 작업에 연결한다. 전체 저장 성공으로 승격하지 않는다. |
+
+`authorize`의 plan은 operationId/ownerId/jobId/siteSessionId/origin/pageUrl/pageRevision/action/operation/materialRef/sourceSha256로 구성된다. canonical hash는 객체 키를 재귀 정렬한 JSON UTF-8 SHA-256이다. 배열 순서는 유지한다. 모델이 선택한 자료의 본문을 수정하거나 다른 자료로 바꾸지 않는다.
+
+첫 실행권의 `requests:[]`는 네트워크 쓰기를 허용하지 않는다. 실제 요청별 후속 승인이 필요하다. PC 공통 검증기는 현재 DOM 원문·숨김 값 보존, 승인 텍스트 또는 파일 bytes·크기·MIME·이름, 행동 효과를 먼저 확인한다. 알아볼 수 없는 payload나 최종 제출 의미가 불명확한 동작은 보내지 않는다.
+
+`request-authorize`의 request는 `method/url/bodySha256/sizeBytes/contentType`, proof는 `verifier:generic-request.v1`, `effect:field_update|file_upload|navigation|draft_save`, `elementRef/sourceSha256/materialHashes/originalPreserved/finalSubmission/draftIntentVerified/proofSha256`이다. proof hash는 **`{request, proof: proofSha256을 제외한 proof}`**의 canonical SHA-256이다. 중앙은 같은 origin, 자료 범위, 현재 제안과 실행권, 명시적 임시저장 의도, 요청당 한 번 조건을 검증한다. 반환한 단일 grant는 원래 실행권 만료를 넘지 않는다. DB에는 URL 원문 대신 URL hash를 보관한다. 요청 body나 쿠키는 전송·저장하지 않는다.
+
+## 재조회와 성공 표시
+
+`result`는 각 행동의 중앙 영수증 ack를 먼저 받은 경우만 수락한다. optional `readback`은 `schemaVersion:generic-readback.v1`, `freshContext:true`, `writeRequests:0`, `status`, `fields`, `files`를 담는다. 각 항목은 operationId/materialRef/sourceSha256로 원장과 대조한다.
+
+- 텍스트: `exact_match/missing/ambiguous/mismatch`, optional stateSha256.
+- 파일: `bytes_match/display_match/missing/ambiguous/mismatch`와 `verificationLevel:bytes|display|none`.
+- 파일 이름·화면 표시만 확인했다면 display_match다. 원본 bytes 일치로 바꾸지 않는다. 실제 다운로드 hash가 다르면 mismatch/bytes다.
+- readback verified는 이번 실행권으로 입력한 모든 자료가 텍스트 exact_match 또는 파일 bytes_match일 때만 인정한다. 이것도 전체 지원서 완주나 지원 완료가 아니다.
+
+중앙 job은 needs_review, persisted:false를 유지하고 `job.result.readback`에 부분 결과를 제공한다. 최종 제출 권한은 어떤 경로에서도 발급하지 않는다. 전체 양식 항목 커버리지·실사이트·설치본 연결은 별도 검증해야 한다.
+
+## 검증 근거와 남은 범위
+
+중앙 계약은 실제 모델·외부 채용 사이트·운영 DB에 연결하지 않는 H2/MockMvc 및 로컬 모의 HTTP 시험으로 검증한다. 주요 시험은 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단이다. 실제 PC 실행기와 모델을 붙인 동일 흐름 검증은 214 후속으로 남아 있다.
