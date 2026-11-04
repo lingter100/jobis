@@ -6,6 +6,14 @@ export type GenericCompletion = {
   mismatchedApproved: { elementRef: string; label: string; materialRef: string; reason: "ambiguous" | "changed" }[];
   pendingUploads: { elementRef: string; label: string }[];
   unresolvedFiles: { elementRef: string; label: string; required: boolean; approvedCandidateCount: number; reason: "approved_material_not_matched" | "no_confirmed_material_match" }[];
+  coverage?: {
+    schemaVersion: "generic-coverage.v1";
+    pagesObserved: number; observedFields: number; confirmedFields: number;
+    unprocessedFields: number; ambiguousFields: number; unavailableFields: number; existingUnverifiedFields: number;
+    overflow: boolean; wholeFormComplete: false;
+    items: { fieldKey: string; pageKey: string; elementRef: string; label: string; kind: "field" | "file"; required: boolean;
+      status: "confirmed" | "unprocessed" | "ambiguous" | "unavailable" | "existing_unverified"; operationId?: string; materialRef?: string }[];
+  } | null;
 };
 
 /** 입력 원문 없이 중앙이 확인한 저장 전 중단 이유를 보여 준다. */
@@ -17,12 +25,25 @@ export function GenericCompletionSummary({ value }: { value: GenericCompletion }
     { title: "업로드 완료 미확인", rows: value.pendingUploads },
     { title: "첨부 자료 연결 미확인", rows: value.unresolvedFiles },
   ];
+  const coverage = value.coverage?.schemaVersion === "generic-coverage.v1" ? value.coverage : null;
+  const coverageLabels = { unprocessed: "아직 처리하지 않음", ambiguous: "항목 구분 또는 자료 연결이 불명확함", unavailable: "연결 가능한 승인 자료가 없음", existing_unverified: "기존 값의 원문 일치 미확인" };
   return (
     <section aria-label="저장 전 항목 점검" className="mt-2 rounded border p-2">
       <p className="font-semibold">
         {value.blocked ? "저장 전에 확인할 항목이 있어 멈췄습니다." : "현재 화면의 저장 전 항목 점검 기록입니다."}
       </p>
       <p>승인한 첨부 자료 {value.approvedFileCount}개 · 첨부 완료 수를 뜻하지 않습니다.</p>
+      {coverage && <div className="mt-2" aria-label="관찰한 전체 입력 항목">
+        <p>지금까지 확인한 화면 {coverage.pagesObserved}개 · 필수·선택 입력 항목 {coverage.observedFields}개 중 화면 입력 확인 {coverage.confirmedFields}개</p>
+        <p>미처리 {coverage.unprocessedFields}개 · 구분 불명확 {coverage.ambiguousFields}개 · 승인 자료 없음 {coverage.unavailableFields}개 · 기존 값 미확인 {coverage.existingUnverifiedFields}개</p>
+        <p>화면 입력 확인은 서버 저장 확인이 아닙니다. 아직 열지 않은 단계나 조건부 항목이 남아 있을 수 있습니다.</p>
+        {coverage.overflow && <p>항목명은 최대 256개까지 표시하며 전체 개수는 유지했습니다. 나머지 항목을 확인하기 전에는 전체 완료로 판단하지 않습니다.</p>}
+        {coverage.items.some((item) => item.status !== "confirmed") && <details className="mt-1">
+          <summary>처리되지 않은 항목 확인</summary>
+          <ul className="mt-1 list-inside list-disc">{coverage.items.filter((item) => item.status !== "confirmed").map((item) =>
+            <li key={item.fieldKey}>{item.label || "이름 없는 항목"} · {item.required ? "필수" : "선택"} · {coverageLabels[item.status as keyof typeof coverageLabels]}</li>)}</ul>
+        </details>}
+      </div>}
       {groups.filter((group) => group.rows.length > 0).map((group) => (
         <details key={group.title} className="mt-1">
           <summary>{group.title} {group.rows.length}개</summary>

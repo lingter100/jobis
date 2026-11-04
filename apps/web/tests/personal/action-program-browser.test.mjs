@@ -216,6 +216,16 @@ test('저장 전 누락·자료 충돌·업로드·파일 매칭 중단 이유�
     await summary.getByText('<img src=x onerror=alert(1)>',{exact:true}).waitFor();
     assert.equal(await summary.locator('img').count(),0);
     assert.equal(await summary.getByText('승인한 첨부 자료 2개 · 첨부 완료 수를 뜻하지 않습니다.',{exact:true}).count(),1);
+    state.jobs[0].result.completion.coverage={schemaVersion:'generic-coverage.v1',pagesObserved:2,observedFields:3,confirmedFields:0,
+      unprocessedFields:1,ambiguousFields:1,unavailableFields:0,existingUnverifiedFields:1,overflow:false,wholeFormComplete:false,items:[
+        {fieldKey:'a'.repeat(64),pageKey:'1'.repeat(64),elementRef:'e9',label:'대학원 전공',kind:'field',required:false,status:'unprocessed'},
+        {fieldKey:'b'.repeat(64),pageKey:'1'.repeat(64),elementRef:'e10',label:'담당 업무',kind:'field',required:false,status:'ambiguous'},
+        {fieldKey:'c'.repeat(64),pageKey:'2'.repeat(64),elementRef:'e11',label:'기존 경력',kind:'field',required:true,status:'existing_unverified'}]};
+    await summary.getByText('지금까지 확인한 화면 2개 · 필수·선택 입력 항목 3개 중 화면 입력 확인 0개',{exact:true}).waitFor();
+    await summary.getByText('처리되지 않은 항목 확인',{exact:true}).click();
+    await summary.getByText('대학원 전공 · 선택 · 아직 처리하지 않음',{exact:true}).waitFor();
+    await summary.getByText('담당 업무 · 선택 · 항목 구분 또는 자료 연결이 불명확함',{exact:true}).waitFor();
+    assert.equal(await summary.getByText('미처리 1개 · 구분 불명확 1개 · 승인 자료 없음 0개 · 기존 값 미확인 1개',{exact:true}).count(),1);
     assert.equal(requests.filter(r=>r.method==='POST').length,1);
     assert.equal(await page.getByText('로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요.',{exact:true}).count(),0);
   } finally {await browser.close();}
