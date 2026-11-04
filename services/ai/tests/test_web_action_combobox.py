@@ -46,7 +46,7 @@ class ComboboxBrowserTest(unittest.TestCase):
           <div role="listbox" id="unrelated"><button role="option">가상대학교</button></div>
           <div role="listbox" id="school-options" hidden></div>
           <script>const input=document.querySelector('input'),list=document.querySelector('#school-options');
-          window.searchInputs=0;window.selectedCode=null;
+          window.searchInputs=0;window.selectedCode=null;input.onclick=()=>{if(list.children.length)list.hidden=false;};
           input.oninput=()=>{window.searchInputs++;setTimeout(()=>{list.hidden=false;
             list.innerHTML='<button role="option">다른대학교</button><button role="option">가상대학교</button>';
             if(DUPLICATE)list.insertAdjacentHTML('beforeend','<button role="option">가상대학교</button>');
@@ -65,12 +65,15 @@ class ComboboxBrowserTest(unittest.TestCase):
         finally:
             snapshot.close()
 
-    def test_async_linked_exact_choice_and_already_matched_skip(self):
+    def test_async_linked_exact_choice_and_same_text_still_requires_selection(self):
         self.open()
         receipt = self.act()
         self.assertEqual('campus-1', self.page.evaluate('window.selectedCode'))
         self.assertEqual({'label_verified': True, 'server_code_verified': False}, receipt['selection'])
-        self.assertTrue(self.act()['already_matched'])
+        self.page.evaluate('window.selectedCode=null')
+        repeated = self.act()
+        self.assertFalse(repeated['already_matched'])
+        self.assertEqual('campus-1', self.page.evaluate('window.selectedCode'))
         self.assertEqual(1, self.page.evaluate('window.searchInputs'))
 
     def test_duplicate_or_existing_value_never_clicks_or_overwrites(self):

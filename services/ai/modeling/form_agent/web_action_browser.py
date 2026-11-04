@@ -311,11 +311,9 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
         if not isinstance(material.value, str):
             raise ValueError('TEXT_MATERIAL_REQUIRED')
         old_value = meta['selected'][0] if operation == 'select' and meta['selected'] else meta['value']
-        if old_value == material.value:
-            receipt['already_matched'] = True
-        elif meta['value']:
-            raise ValueError('EXISTING_VALUE_REQUIRES_REVIEW')
-        elif operation == 'select' and meta['role'] == 'combobox':
+        if operation == 'select' and meta['role'] == 'combobox':
+            if old_value not in ('', material.value):
+                raise ValueError('EXISTING_VALUE_REQUIRES_REVIEW')
             def check():
                 materials.verify(selected)
                 if (page.url != observation.page_url or local_origin(page.url) != allowed_origin or
@@ -323,6 +321,10 @@ def execute(page, observation, action, materials, matcher, allowed_origin):
                         not handle.is_visible() or not handle.is_enabled()):
                     raise ValueError('ELEMENT_CHANGED')
             receipt['selection'] = select_combobox(page, handle, frame, meta, material.value, check)
+        elif old_value == material.value:
+            receipt['already_matched'] = True
+        elif meta['value']:
+            raise ValueError('EXISTING_VALUE_REQUIRES_REVIEW')
         elif operation == 'select':
             matches = [o for o in meta['options'] if o['label'] == material.value and not o['disabled']]
             if len(matches) != 1:
