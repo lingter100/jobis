@@ -12,6 +12,7 @@ from app.ai.web_action_protocol import (
     action_schema,
     action_targets,
     current_confirmed_refs,
+    current_verified_query_refs,
     validate_action,
 )
 from app.ai.web_action_service import Backend, propose
@@ -118,15 +119,18 @@ def test_missing_stale_or_ambiguous_progress_never_hides_current_targets(history
     assert action_targets(value) == action_targets(observed())
 
 
+def snapshot_fingerprint(value):
+    rows = [[*(element.get(key) or "" for key in ("ref", "tag", "role", "name", "context", "type")),
+             element.get("stateSha256")] for element in value["elements"]]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
 def compact_observed():
     value = observed()
     for element in value["elements"]:
         element["stateSha256"] = "a" * 64
-    rows = [[*(element.get(key) or "" for key in ("ref", "tag", "role", "name", "context", "type")),
-             element.get("stateSha256")] for element in value["elements"]]
-    fingerprint = hashlib.sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     payload = json.loads(progress([{"ref": "e2", "status": "existing_unverified", "selection_pending": True}], omitted=10))
-    payload.update(confirmed_ref_mask="01000110100", snapshot_sha256=fingerprint)
+    payload.update(confirmed_ref_mask="01000110100", snapshot_sha256=snapshot_fingerprint(value))
     value["history"] = [json.dumps(payload, ensure_ascii=False)]
     return value, payload
 
@@ -154,3 +158,47 @@ def test_compact_mask_must_match_current_snapshot_and_listed_status(change):
     elif change == "duplicate": value["elements"][2]["ref"] = "e1"
     value["history"] = [json.dumps(payload, ensure_ascii=False)]
     assert current_confirmed_refs(value) == set()
+
+
+def query_observed():
+    value, payload = compact_observed()
+    payload.update(confirmed_ref_mask="00000110100", verified_query_ref_mask="01000000000",
+                   fields=[{"ref": "e1", "status": "existing_unverified", "selection_pending": True}])
+    value["history"] = [json.dumps(payload, ensure_ascii=False)]
+    return value, payload
+
+
+def test_approved_current_query_masks_only_fill_without_promoting_option_completion():
+    value, payload = query_observed()
+    assert current_verified_query_refs(value) == {"e1"}
+    assert "e1" not in current_confirmed_refs(value)
+    assert "e1" not in action_targets(value)["fill"]
+    for action, ref in (("select", "e1"), ("click", "e1"), ("click", "e0")):
+        assert validate_action({"action": action, "element_ref": ref}, value)["element_ref"] == ref
+    with pytest.raises(ValueError, match="ACTION_TARGET_INCOMPATIBLE"):
+        validate_action({"action": "fill", "element_ref": "e1"}, value)
+    payload["fields"] = []; payload["omitted_fields"] = 11
+    value["history"] = [json.dumps(payload)]
+    assert current_verified_query_refs(value) == {"e1"}  # 상세 축약은 현재 ACK bitmap을 삭제하지 않는다.
+
+
+@pytest.mark.parametrize("change", ["absent", "wrong_length", "invalid_bit", "stale", "overlap", "non_combo", "readonly", "disabled", "unprocessed", "not_pending", "missing_state", "old_history"])
+def test_unapproved_or_changed_query_cannot_supply_fill_mask(change):
+    value, payload = query_observed()
+    if change == "absent": del payload["verified_query_ref_mask"]
+    elif change == "wrong_length": payload["verified_query_ref_mask"] = "1"
+    elif change == "invalid_bit": payload["verified_query_ref_mask"] = "x" * 11
+    elif change == "stale": payload["snapshot_sha256"] = "0" * 64
+    elif change == "overlap": payload["confirmed_ref_mask"] = "01000110100"
+    elif change == "non_combo": value["elements"][1]["role"] = "textbox"
+    elif change == "readonly": value["elements"][1]["readonly"] = True
+    elif change == "disabled": value["elements"][1]["disabled"] = True
+    elif change == "unprocessed": payload["fields"][0]["status"] = "unprocessed"
+    elif change == "not_pending": payload["fields"][0]["selection_pending"] = False
+    elif change == "missing_state": del value["elements"][1]["stateSha256"]
+    if change in {"non_combo", "readonly", "disabled", "missing_state"}:
+        payload["snapshot_sha256"] = snapshot_fingerprint(value)
+    value["history"] = [json.dumps(payload)]
+    if change == "old_history": value["history"].insert(0, "past action")
+    assert current_verified_query_refs(value) == set()
+    if change == "absent": assert "e1" in action_targets(value)["fill"]

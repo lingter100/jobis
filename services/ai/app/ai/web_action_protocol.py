@@ -122,69 +122,108 @@ def messages(observation):
             {"role": "user", "content": json.dumps(observation, ensure_ascii=False, separators=(",", ":"))}]
 
 
-def current_confirmed_refs(observation):
-    """PC가 현재 snapshot으로 만든 첫 진행 이벤트만 읽는다. 생략·과거 기록은 추론하지 않는다."""
+def _current_progress(observation):
+    """PC가 현재 snapshot으로 만든 첫 진행 이벤트만 읽는다. 과거 기록은 추론하지 않는다."""
     history = observation.get("history")
     if not isinstance(history, list) or not history or not isinstance(history[0], str):
-        return set()
+        return None
     try:
         progress = json.loads(history[0])
     except (ValueError, TypeError):
-        return set()
+        return None
     if (not isinstance(progress, dict) or progress.get("event") != "verified_progress"
             or progress.get("whole_form_complete") is not False):
-        return set()
+        return None
     fields = progress.get("fields")
     omitted = progress.get("omitted_fields")
     if (not isinstance(fields, list) or len(fields) > 256
             or type(omitted) is not int or omitted < 0):
-        return set()
+        return None
     elements = observation["elements"]
     current = {element["ref"] for element in elements}
     if len(current) != len(elements):
-        return set()
-    seen, confirmed = set(), set()
+        return None
+    seen = set()
     statuses = {"confirmed", "unprocessed", "ambiguous", "unavailable", "existing_unverified", "inactive"}
     for field in fields:
         if (not isinstance(field, dict) or not isinstance(field.get("ref"), str)
                 or field["ref"] not in current or field["ref"] in seen
                 or not isinstance(field.get("status"), str) or field["status"] not in statuses
                 or "selection_pending" in field and type(field["selection_pending"]) is not bool):
-            return set()
+            return None
         seen.add(field["ref"])
-        if field["status"] == "confirmed" and field.get("selection_pending") is not True:
-            confirmed.add(field["ref"])
-    if "confirmed_ref_mask" not in progress and "snapshot_sha256" not in progress:
-        return confirmed  # 이전 계약은 실제 나열된 현재 필드만 사용한다.
-    mask, snapshot_hash = progress.get("confirmed_ref_mask"), progress.get("snapshot_sha256")
+    return progress
+
+
+def _snapshot_mask_refs(observation, progress, key):
+    elements = observation["elements"]
+    mask, snapshot_hash = progress.get(key), progress.get("snapshot_sha256")
     if (not isinstance(mask, str) or re.fullmatch(r"[01]{1,256}", mask) is None or len(mask) != len(elements)
             or not isinstance(snapshot_hash, str) or re.fullmatch(r"[a-f0-9]{64}", snapshot_hash) is None):
-        return set()
+        return None
     rows = [[*(element.get(key) or "" for key in ("ref", "tag", "role", "name", "context", "type")),
              element.get("stateSha256")] for element in elements]
     try:
         actual_hash = hashlib.sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
     except (TypeError, UnicodeError):
-        return set()
+        return None
     if actual_hash != snapshot_hash:
-        return set()
+        return None
     compact = set()
     for bit, element in zip(mask, elements, strict=True):
         if bit == "1":
             state_hash = element.get("stateSha256")
             if not isinstance(state_hash, str) or re.fullmatch(r"[a-f0-9]{64}", state_hash) is None:
-                return set()
+                return None
             compact.add(element["ref"])
+    return compact
+
+
+def current_confirmed_refs(observation):
+    progress = _current_progress(observation)
+    if progress is None:
+        return set()
+    fields = progress["fields"]
+    confirmed = {field["ref"] for field in fields
+                 if field["status"] == "confirmed" and field.get("selection_pending") is not True}
+    if "confirmed_ref_mask" not in progress and "snapshot_sha256" not in progress:
+        return confirmed  # 이전 계약은 실제 나열된 현재 필드만 사용한다.
+    compact = _snapshot_mask_refs(observation, progress, "confirmed_ref_mask")
+    if compact is None:
+        return set()
     if not confirmed <= compact or any(field["ref"] in compact and (
             field["status"] != "confirmed" or field.get("selection_pending") is True) for field in fields):
         return set()
     return compact
 
 
+def current_verified_query_refs(observation):
+    """현재 승인 원문·ACK·필드 상태를 PC가 대조한 검색어. 옵션 선택 완료는 아니다."""
+    progress = _current_progress(observation)
+    if progress is None or "verified_query_ref_mask" not in progress:
+        return set()
+    queries = _snapshot_mask_refs(observation, progress, "verified_query_ref_mask")
+    completed = _snapshot_mask_refs(observation, progress, "confirmed_ref_mask")
+    if queries is None or completed is None or queries & completed:
+        return set()
+    for element in observation["elements"]:
+        if element["ref"] not in queries:
+            continue
+        if (element.get("role") != "combobox" or element.get("tag") not in {"input", "textarea"}
+                or element.get("readonly") is True or element.get("disabled") is True
+                or element.get("type", "") not in {"", "text", "search", "tel", "url", "email"}):
+            return set()
+    if any(field["ref"] in queries and (field["status"] != "existing_unverified"
+            or field.get("selection_pending") is not True) for field in progress["fields"]):
+        return set()
+    return queries
+
+
 def action_targets(observation):
     """현재 DOM의 구조로 실행 가능한 쌍만 제안한다. 자료·실행권·제출 허용은 판단하지 않는다."""
     targets = {action: [] for action in ALLOWED_ACTIONS if action not in TERMINAL_ACTIONS}
     confirmed = current_confirmed_refs(observation)
+    verified_queries = current_verified_query_refs(observation)
     for element in observation["elements"]:
         tag, role, kind = (str(element.get(key, "")).lower() for key in ("tag", "role", "type"))
         if element.get("disabled") is True or kind in {"hidden", "password", "reset"}:
@@ -205,7 +244,7 @@ def action_targets(observation):
             continue
         if (tag == "select" or role == "combobox") and element.get("multiple") is not True:
             targets["select"].append(ref)
-        if (element.get("readonly") is not True and role not in {"option", "button", "link", "tab", "menuitem"}
+        if (ref not in verified_queries and element.get("readonly") is not True and role not in {"option", "button", "link", "tab", "menuitem"}
                 and kind not in {"button", "submit", "image", "range", "color"}
                 and (tag in {"input", "textarea"} or tag not in {"button", "select", "a"} and role == "textbox")):
             targets["fill"].append(ref)
