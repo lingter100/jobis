@@ -42,19 +42,28 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     ...(row.operationId?{operationId:row.operationId}:{}),...(row.materialRef?{materialRef:row.materialRef}:{})});
   return {state,
     field:(snapshot,ref)=>{const row=rowFor(snapshot,ref);return row?publicItem(row):null;},
+    scope:(snapshot,ref)=>rowFor(snapshot,ref)?.scopeKey??null,
+    identityAmbiguous:(snapshot,ref)=>rowFor(snapshot,ref)?.identityAmbiguous===true,
     currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
     async observe(snapshot,sequence){
       const pageKey=genericDigest(snapshot.pageUrl),refs=new Map(),batch=[];
       for(const [ref,target] of snapshot.targets){
         if(!editable(target.meta))continue;
         if(!state.pages.includes(pageKey))state.pages.push(pageKey);
+        // 명시적인 DOM 소유 그룹만 구분한다. 행 번호·같은 제목으로 다른 이력을 합치지 않는다.
+        const owner=await target.handle.evaluateHandle(element=>element.closest('fieldset,[role="group"]'));
+        let scopeKey=null;
+        try{if(await owner.evaluate(element=>!!element)){
+          scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}));
+          target.coverageScope={map:frames.get(target.frame),key:scopeKey};
+        }}finally{await owner.dispose();}
         const signature=genericDigest({pageKey,frame:target.frameUrl,tag:target.meta.tag,type:target.meta.type,
-          role:target.meta.role,name:target.meta.name,context:target.meta.context});
+          role:target.meta.role,name:target.meta.name,context:target.meta.context,scopeKey});
         const fieldKey=await identity(target,signature);refs.set(ref,fieldKey);
         let row=state.fields.find(item=>item.fieldKey===fieldKey);
         if(!row&&state.fields.length>=1024){omitted.add(fieldKey);state.omittedFields=omitted.size;continue;}
         if(!row){row={fieldKey,pageKey,elementRef:ref,label:target.meta.name.slice(0,160),kind:target.meta.type==='file'?'file':'field',
-          required:target.meta.required,status:populated(target.meta)?'existing_unverified':'unprocessed',signature,
+          required:target.meta.required,status:populated(target.meta)?'existing_unverified':'unprocessed',signature,scopeKey,
           firstSeen:sequence,lastSeen:sequence};state.fields.push(row);}
         row.lastSeen=sequence;row.elementRef=ref;row.required=target.meta.required;
         if(row.status==='confirmed'&&row.stateSha256!==genericDigest(target.meta.state))row.status='existing_unverified';

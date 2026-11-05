@@ -31,6 +31,14 @@ async function optionControl(snapshot,target){
   genericRequire(controls.length===1,'PC_GENERIC_OPTION_CONTROL_UNCONFIRMED');return controls[0];
 }
 
+/** 옵션 클릭도 실제 소유 combobox의 자료 묶음으로 연결한다. 일반 버튼은 자료 대상이 아니다. */
+export async function genericActionMaterialTarget(snapshot,action){
+  const target=snapshot.targets.get(action.element_ref);if(!target)return null;
+  if(action.action!=='click')return ['fill','select','check'].includes(action.action)?target:null;
+  if(target.meta.role==='option')return optionControl(snapshot,target);
+  return ['checkbox','radio'].includes(target.meta.type)||['checkbox','radio'].includes(target.meta.role)?target:null;
+}
+
 function checkMaterial(material, context) {
   genericRequire(material && material.approved===true && material.ownerId===context.ownerId && material.jobId===context.jobId &&
     typeof material.materialRef==='string' && material.materialRef && typeof material.revision==='string' && material.revision &&
@@ -54,7 +62,7 @@ function checkLength(meta, text) {
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
  */
-export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal,knownMaterials=[]}) {
+export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal,knownMaterials=[],sourceScopeKey,sourceBinding}) {
   validateGenericAction(action,snapshot.observation);
   genericRequire(typeof checkAction==='function' && typeof journal?.begin==='function' && typeof journal?.complete==='function','PC_GENERIC_EXECUTION_BOUNDARY_REQUIRED');
   genericRequire(!snapshot.used && !snapshot.busy,'PC_GENERIC_SNAPSHOT_ALREADY_USED');
@@ -100,6 +108,12 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       material=await resolveMaterial(request,signal);
       genericRequire(material!==null,'PC_GENERIC_MATCH_REQUIRES_USER');
       checkMaterial(material,context);
+      if(material.kind==='profile'&&sourceScopeKey){
+        genericRequire(/^[a-f0-9]{64}$/.test(sourceScopeKey),'PC_GENERIC_SOURCE_SCOPE_INVALID');
+        if(sourceBinding)genericRequire(sourceBinding.sourceScopeKey===sourceScopeKey&&
+          material.sourceRecordRef===sourceBinding.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
+        receipt.sourceScopeKey=sourceScopeKey;
+      }
       receipt.materialRef=material.materialRef;receipt.sourceSha256=material.sha256;
     }
     let already=false,option,desired;
@@ -155,6 +169,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
       materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
+      ...(material?.kind==='profile'&&sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{})}:{}),
       ...(receipt.fileMaterials?{fileMaterials:receipt.fileMaterials}:{}),
       ...(operation==='upload'&&already?{alreadyMatched:true,existingFileHashes:uploadMaterials.map(item=>item.sha256)}:{})};
     lease=await checkAction(plan);assertGenericLease(lease,plan);

@@ -90,8 +90,10 @@ test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완�
     assert.equal(result.status,'save_requested_unverified');assert.equal(result.readback.status,'verified');
     assert.equal(writes,1);assert.equal(opens,2);assert.deepEqual(saved,{name:materials[0].text,email:materials[1].text});
     assert.deepEqual(sequences,[1,2,1,2,3,4,5]);
-    const journal=entries.get('generic-job-'+cleanJob.id);assert.equal(journal.receipts[1].alreadyMatched,true);
-    assert.equal(journal.receipts[1].writeAttempted,false);assert.equal(journal.receipts[1].network.writeRequests,0);
+    const journal=entries.get('generic-job-'+cleanJob.id);assert.equal(journal.completedActionChecks.length,1);
+    assert.equal(journal.completedActionChecks[0].writeDispatched,false);
+    assert.equal(journal.completedActionChecks[0].operationId,originalReceipt.operationId);
+    assert.equal(journal.receipts.length,3);assert.equal(journal.receipts.filter(row=>row.materialRef===materials[0].materialRef).length,1);
     assert.deepEqual(journal.receipts[0],originalReceipt);assert.equal(journal.pause.browserPreserved,false);
     assert.equal(JSON.stringify(journal).includes(materials[0].text),false);assert.equal(pauses.occupied,false);
   }finally{await pauses.close('test_finished');await browser.close();await new Promise(resolve=>server.close(resolve));}

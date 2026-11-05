@@ -48,9 +48,10 @@ test('모델이 기존값·앞 단계 항목을 건너뛰면 최종 저장하지
       assert.equal(entries.get('generic-job-'+job.id).optionalNoMaterial[0].writeDispatched,false);
     }else{
       await assert.rejects(runGenericActionJob(args),/PC_GENERIC_INCOMPLETE_FORM/);
-      assert.equal(calls,mode==='prior'?2:1);assert.equal(authorizes,mode==='prior'?1:0);assert.equal(resolves,0);
+      assert.equal(calls,mode==='prior'?4:1);assert.equal(authorizes,mode==='prior'?1:0);assert.equal(resolves,0);
       assert.equal(results[0].completion.blocked,true);assert.equal(results[0].completion.coverage.wholeFormComplete,false);
-      assert.equal(entries.get('generic-job-'+job.id).saveRecoveries,undefined);
+      if(mode==='prior')assert.equal(entries.get('generic-job-'+job.id).saveRecoveries.length,2);
+      else assert.equal(entries.get('generic-job-'+job.id).saveRecoveries,undefined);
       if(mode==='existing')assert.equal(results[0].completion.coverage.existingUnverifiedFields,1);
       else assert.equal(results[0].completion.coverage.unprocessedFields,1);
     }
