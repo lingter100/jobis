@@ -83,6 +83,7 @@
 | [TS-0071](troubleshooting/0071-check-rerender-readback.md) | 체크 입력 뒤 DOM 교체의 재조회 실패 | ai | 완료 |
 | [TS-0072](troubleshooting/0072-vllm-concurrent-profile-interference.md) | 동시 모델 기동의 GPU 메모리 측정 간섭 | ai | 진행 중 |
 | [TS-0073](troubleshooting/0073-mind2web-positive-target-loss.md) | Mind2Web 공식 복수 정답 손실과 복구 | ai | 완료 |
+| [TS-0074](troubleshooting/0074-chromium-redirect-policy-boundary.md) | 브라우저 리디렉션이 요청 승인 경계를 우회하던 문제 | desktop | 완료 |
 
 ## 실험
 
