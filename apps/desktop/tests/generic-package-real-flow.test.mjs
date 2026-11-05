@@ -94,3 +94,24 @@ test('기존 값 보존은 같은 기준 원본과 한 번의 저장 마스킹 �
   receipt.protocolPreservation.afterFormSha256='c'.repeat(64);receipt.protocolPreservation.baselineSha256='e'.repeat(64);
   assert.equal(realFlowPreservation(scope,[receipt]).verified,false);
 });
+
+test('같은 생성 작업의 수동 재개만 명시 승인 시 한 번 허용하며 저장 시도 후에는 막는다',async t=>{
+  for(const authorized of [undefined,false,true]){
+    const {scope}=await config(t);if(authorized!==undefined)scope.manualResumeAuthorized=authorized;
+    const guard=createPackageRealFlowGuard(scope),prefix='/api/v1/pc-question-agent/devices/'+device+'/input/jobs/';
+    const resume=prefix+job+'/actions/resume';
+    guard.decide('/api/v1/automation-input/jobs/'+job+'/action-program','POST',JSON.stringify(body(scope)));
+    assert.throws(()=>guard.decide(resume,'POST','{}'),/MUTATION_FORBIDDEN/);guard.created();
+    assert.throws(()=>guard.decide(prefix+row+'/actions/resume','POST','{}'),/MUTATION_FORBIDDEN/);
+    if(authorized===true){
+      assert.equal(guard.decide(resume,'POST','{}'),'allow');
+      assert.equal(JSON.parse(await readFile(scope.checkpointPath)).manualResumeAttempted,true);
+      assert.throws(()=>guard.decide(resume,'POST','{}'),/MUTATION_FORBIDDEN/);
+    }else assert.throws(()=>guard.decide(resume,'POST','{}'),/MUTATION_FORBIDDEN/);
+  }
+  const {scope}=await config(t);scope.manualResumeAuthorized=true;
+  const guard=createPackageRealFlowGuard(scope),prefix='/api/v1/pc-question-agent/devices/'+device+'/input/jobs/'+job+'/actions/';
+  guard.decide('/api/v1/automation-input/jobs/'+job+'/action-program','POST',JSON.stringify(body(scope)));guard.created();
+  guard.decide(prefix+'request-authorize','POST',JSON.stringify({proof:{effect:'draft_save'}}));
+  assert.throws(()=>guard.decide(prefix+'resume','POST','{}'),/MUTATION_FORBIDDEN/);
+});

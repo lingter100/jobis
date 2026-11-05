@@ -51,6 +51,7 @@ export function validatePackageRealFlow(config,root){
   assert.equal(config.postingId,'native-fairy-294');assert.equal(config.positionId,'native-position');
   assert.match(config.packageSourceRevision,/^[a-f0-9]{40}$/);assert.match(config.expectedModelRef,/^[A-Za-z0-9._:-]{1,160}$/);
   assert.equal(config.maxSteps,200);assert.equal(config.saveRetryAuthorized,false);
+  assert.ok(config.manualResumeAuthorized===undefined||typeof config.manualResumeAuthorized==='boolean');
   assert.ok(Array.isArray(config.materialRefs)&&config.materialRefs.length>0&&config.materialRefs.length<=101);
   assert.equal(new Set(config.materialRefs).size,config.materialRefs.length);
   for(const ref of config.materialRefs)assert.match(ref,/^(?:profile:[a-f0-9-]{36}:[a-zA-Z][a-zA-Z0-9_]*|file:[a-f0-9-]{36})$/);
@@ -73,7 +74,7 @@ export function validatePackageRealFlow(config,root){
 
 /** 새 승인 1회와 그 작업의 제품 프로토콜만 통과시킨다. 재시작·불확실 저장의 자동 재실행은 없다. */
 export function createPackageRealFlowGuard(config){
-  let jobId=null,created=false,claimed=false,saveAuthorizationAttempted=false;
+  let jobId=null,created=false,claimed=false,saveAuthorizationAttempted=false,resumeAttempted=false;
   const device='/api/v1/pc-question-agent/devices/'+config.deviceId;
   return {get jobId(){return jobId;},created(){created=true;},decide(path,method,body){
     if(method==='GET'&&path===device+'/input/drafts')return 'empty_claim';
@@ -95,11 +96,21 @@ export function createPackageRealFlowGuard(config){
       writeFileSync(config.checkpointPath,JSON.stringify({schema:'generic-package-real-flow-checkpoint.v1',jobId:program[1],programId:input.id,
         ownerId:config.ownerId,deviceId:config.deviceId,applicationUrl:config.applicationUrl,materialRefs:config.materialRefs,
         baselineSha256:config.baselineSha256,previewHash:input.previewHash,bodySha256:hash(JSON.stringify(input)),
-        phase:'create_dispatched',submissionAuthorized:false,saveRetryAuthorized:false,at:new Date().toISOString()},null,2),{flag:'wx'});
+        phase:'create_dispatched',submissionAuthorized:false,saveRetryAuthorized:false,
+        manualResumeAuthorized:config.manualResumeAuthorized===true,at:new Date().toISOString()},null,2),{flag:'wx'});
       jobId=program[1];return 'allow';
     }
     if(method==='POST'&&jobId&&['heartbeat','auth-required','auth-resumed','failed'].some(action=>path===device+'/input/jobs/'+jobId+'/'+action))return 'allow';
     if(method==='DELETE'&&jobId&&path==='/api/v1/automation-input/jobs/'+jobId+'/action-program')return 'allow';
+    if(method==='POST'&&jobId&&path===device+'/input/jobs/'+jobId+'/actions/resume'){
+      if(config.manualResumeAuthorized!==true||!created||saveAuthorizationAttempted||resumeAttempted)
+        throw Error('PACKAGE_REAL_FLOW_MUTATION_FORBIDDEN');
+      const checkpoint=JSON.parse(readFileSync(config.checkpointPath,'utf8'));
+      assert.equal(checkpoint.jobId,jobId);
+      if(checkpoint.manualResumeAttempted===true)throw Error('PACKAGE_REAL_FLOW_MUTATION_FORBIDDEN');
+      writeFileSync(config.checkpointPath,JSON.stringify({...checkpoint,manualResumeAttempted:true,manualResumeAt:new Date().toISOString()},null,2));
+      resumeAttempted=true;return 'allow'; // 서버의 소유자·program·ACK 재검증은 그대로 통과해야 한다.
+    }
     if(method==='POST'&&jobId&&path===device+'/input/jobs/'+jobId+'/actions/request-authorize'){
       const input=JSON.parse(typeof body==='string'?body:Buffer.from(body??[]).toString());
       if(input.proof?.effect==='draft_save'){

@@ -9,7 +9,8 @@ export async function holdPackageLiveFlow(page,{outDir,flow,report,pollMs=1000})
   const commandPath=join(outDir,'live-command.json'),journalPath=join(outDir,'live-session.json');
   const handled=new Set(),events=[];
   const status=()=>page.evaluate(id=>window.jobisAutomation.genericPause(id),jobId);
-  let pause=null,statusReadConfirmed=false,readError=null;
+  let pause=null,statusReadConfirmed=false,readError=null,manualResumeAttempted=false;
+  const shouldRetain=()=>!statusReadConfirmed||pause?.available===true||pause?.browserPreserved===true;
   const record=async()=>writeFile(journalPath,JSON.stringify({schema:'package-live-hold.v1',jobId,pause,events,
     statusReadConfirmed,readError,automaticResume:false,existingWritesRepeated:false,finalSubmission:false},null,2));
   // 중앙 조회 실패는 보존 세션 종료의 근거가 아니다. 원문·IPC 예외 본문은 기록하지 않는다.
@@ -22,11 +23,11 @@ export async function holdPackageLiveFlow(page,{outDir,flow,report,pollMs=1000})
     await record();
   };
   await readStatus();
-  if(statusReadConfirmed&&!pause.available)return;
+  if(!shouldRetain())return;
   await record();
   await writeFile(join(outDir,'report.json'),JSON.stringify({...report,liveBrowserHeld:true},null,2));
   process.stdout.write(JSON.stringify({event:'package-live-browser-held',jobId,outDir,expiresAt:pause?.expiresAt??null})+'\n');
-  while((!statusReadConfirmed||pause.available)&&!page.isClosed()){
+  while(shouldRetain()&&!page.isClosed()){
     let command;
     try{command=JSON.parse(await readFile(commandPath,'utf8'));}catch{command=null;}
     if(command&&!handled.has(command.id)){
@@ -40,7 +41,10 @@ export async function holdPackageLiveFlow(page,{outDir,flow,report,pollMs=1000})
       events.push(event);await record(); // 불확실한 재개를 다시 전송하지 않도록 호출 전 기록한다.
       if(command.action==='close'){event.status='operator_close';await record();break;}
       if(command.action==='resume'){
-        try{const response=await page.evaluate(id=>window.jobisAutomation.resumeGeneric(id),jobId);
+        if(pause?.available!==true){event.status='resume_not_available';await record();}
+        else if(flow?.schema==='generic-package-real-flow.v1'&&(flow.manualResumeAuthorized!==true||manualResumeAttempted)){
+          event.status='manual_resume_not_authorized';await record();
+        }else try{manualResumeAttempted=true;const response=await page.evaluate(id=>window.jobisAutomation.resumeGeneric(id),jobId);
           event.status='response_received';event.resultState=response?.state??null;
         }catch{event.status='response_unconfirmed_no_retry';}
         // 재개는 제품이 같은 소유자·ACK·현재 원문을 확인한 뒤 남은 행동에만 허용한다.
