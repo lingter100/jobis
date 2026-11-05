@@ -279,3 +279,49 @@ v21(source `64497438`, 빌드 중)과 API `16643e09`로 같은 중앙 자료·�
 v27(`0.1.0-preview.231`, source `c9a5665bf7b0c059f01c36e5923925970eccd481`)의 읽기 전용 화면 확인은 `package-auth-1793865056571/saved-recovery-ui-result.json`에서 통과했다. 기존 작업 JSON 불변, 모델·입력·업로드·저장·새 재조회 요청0이다. 앞선 화면 확인 두 번은 실패 원본을 보존했다. 첫 시도는 자료 미리보기 전 패널이 숨겨진 상태였고, 두 번째는 같은 문구가 상태 영역과 카드 제목 두 곳에 있어 시험 선택자가 모호했다. 제품의 저장 실패가 아니며, 상태 역할로 좁힌 후 확인했다. 같은 저장을 다시 실행하지 않았다.
 
 결론: 현재 모델·기존 앱·중앙 승인과 실제 기업 지원서 사이에서 **중단된 전송의 복구 → 남은 선택 → 임시저장 → 새 연결 값/첨부 표시 확인**을 완료했다. 이는 일반 첫 입력의 전체 지원서 완주나 모든 채용 사이트 지원을 증명하지 않는다. 앞선 합성 59개 자료 바이트 검증과 이번 실제 자격 5개 자료 부분 검증을 합쳐 정확도로 계산하지 않는다. 실제 설치본·배포 서비스 연결은 아직 미검증이고 전체 기능 완료·병합·배포·최종 제출은 없다. 사용한 우리 모델 프로세스는 종료하고 Device0 메모리 반환을 확인했다. 추가 학습은 실행하지 않았다.
+
+### 9.17. 실제 서비스 계약 차이와 설치본·배포 검증의 경계
+
+2026-11-05 17시대에 현재 앱을 공개 개발 서비스에 연결할 수 있는지 읽기 전용으로 점검했다. 기준 작업 코드 `2146c77f`와 최신 원격 `develop`을 비교하고, 공개 health·배포 manifest·설치본 manifest만 GET으로 읽었다. 로그인·회원 자료 조회·브라우저 행동·모델 호출은 없었다. `git fetch origin develop --no-tags`는 원격 참조만 갱신했으며 checkout·merge·배포·DB 변경은 하지 않았다.
+
+| 확인 대상 | 관찰한 값 | 판단 범위 |
+| --- | --- | --- |
+| 최신 원격 develop | `03118c4b7b6b0f4ece8e29f3e92234c1d9c13b05`, 2026-11-05 17:00:32 +0900 | cover-letter AI 활성화 기록 병합까지 포함한 원격 소스 |
+| 개발 서비스 배포 manifest | `7ef0e26f14910808984a390942bd46049f68a835`, environment=`dev` | 조회 시점의 배포 식별자; 최신 develop과 다름 |
+| 공개 Windows 설치본 | `0.1.0-preview.256`, 파일명 revision=`7ef0e26f` | SHA256 `2eaae2b71f7903c8334ae02194ad850cf551586aa0d3990e8887908684c95baf`; 설치·실행 검증은 하지 않음 |
+| 공개 web/API/AI health | 각각 HTTP 200 | 서비스 생존 확인이며 범용 입력 기능이나 모델 준비 완료 증거가 아님 |
+| 현재 로컬 앱 흐름 | §9.16의 별도 branch 패키지와 격리 중앙 API | 공개 서비스의 회원·작업·원장과 같은 환경이라고 보지 않음 |
+
+배포 식별자와 최신 develop의 소스를 각각 확인했다. 둘 다 현재 214의 `InputJob`, `WebAction`, `DraftRecheck` API와 `material_match_router`, `source_record_router`, `web_action_router`가 없다. 공개 앱에도 현재 `automation-host` 연결이 없다. 따라서 공개 health가 정상이어도 자료 범위 승인 → 기기 claim → 행동·자료 선택 → 단회 쓰기 허가 → ACK·저장·재조회 계약은 제공된다고 판단할 수 없다. 내부 인증이나 실제 서버 환경 파일은 열람하지 않았고, 최신 원격 커밋의 CI 성공·배포 완료 여부도 확인한 것으로 기록하지 않는다.
+
+**기존 DB 이력과 충돌하는 마이그레이션 번호**는 다음과 같다. 경로는 모두 `services/api/src/main/resources/db/migration/`이다.
+
+| 번호 | 최신 develop의 파일 | 214의 파일 |
+| --- | --- | --- |
+| V20 | `V20__create_signup_email_verification.sql` | `V20__create_cover_letter.sql` |
+| V21 | `V21__add_community_post_author_deleted_at.sql` | `V21__create_input_approval.sql` |
+| V22 | `V22__create_community_topic.sql` | `V22__create_input_job.sql` |
+| V23 | `V23__add_notice_deleted_at.sql` | `V23__expand_application_document_categories.sql` |
+| V24 | `V24__create_admin_profile.sql` | `V24__create_application_profile.sql` |
+| V25 | `V25__add_inquiry_answer_notification.sql` | `V25__create_input_round.sql` |
+| V26 | `V26__create_member_sanction.sql` | `V26__create_draft_preparation.sql` |
+| V27 | `V27__create_admin_privacy_access_log.sql` | `V27__add_cover_letter_document_category.sql` |
+| V28 | `V28__add_member_identity.sql` | `V28__add_reference_verified_draft_state.sql` |
+
+두 파일 집합을 그대로 합치면 같은 Flyway 버전에 다른 마이그레이션이 존재한다. 기존 DB에 적용된 파일을 이름만 바꾸거나 history/checksum을 고치면 보존한 검증 근거가 달라진다. 이번 점검에서는 번호·파일 내용·DB history를 변경하지 않았다. 214의 V29~V37이 존재한다는 사실도 개발 서비스에 적용됐다는 뜻은 아니다.
+
+**추가로 맞춰야 할 서비스 설정과 계약**은 다음과 같다. 아래는 현재 코드의 요구사항이며 실제 배포 환경의 값이 설정됐거나 누락됐다는 직접 관측은 아니다.
+
+- 중앙 API에는 해당 기능 라우터와 마이그레이션, `WEB_ACTION_PROGRAM_ENABLED`, `FORM_WORKSPACE_AI_URL`, AI와 일치하는 서버 전용 `FORM_OBSERVATION_TOKEN`이 필요하다. 복구는 새 승인·현재 기기 capability·이전 ACK 증거를 함께 검사하는 [ADR-0140](../../adr/0140-prior-transfer-draft-recovery.md)의 경계를 유지한다.
+- AI에는 자료·반복 원본·행동 라우터 등록, `MATERIAL_MATCH_ENABLED`와 `WEB_ACTION_ENABLED`, 정확한 모델 식별자와 tokenizer 연결이 필요하다. 파일의 `MATERIAL_MATCH_*`, 텍스트의 `TEXT_MATERIAL_MATCH_*`, 행동의 `WEB_ACTION_MODEL_*` 역할을 유지하고 각 override는 endpoint/model/ref 세 값을 함께 지정한다. 행동 v4를 사용할 때는 해당 모델과 일치하는 formatter manifest·SHA 검증도 필요하다. 기존 단일 모델 fallback이 있다는 사실을 현재 검증한 역할 조합과 동일하다고 보지 않는다.
+- 현재 모델 endpoint 검사는 AI 프로세스의 loopback `/v1`만 허용하며 `/tokenize`도 같은 모델 연결을 사용한다. 배포 compose의 AI는 별도 CPU 컨테이너이므로 원격 GPU 주소나 PC의 loopback 주소를 환경 변수에 그대로 넣는 것만으로 연결되지 않는다. 승인된 모델을 잇는 relay가 **AI와 같은 네트워크 네임스페이스의 loopback에서 실제로 응답하는지** 별도 확인해야 한다. 이 점검에서 relay를 새로 만들거나 실행하지 않았다.
+- 현재 패키지와 `AgentClient`는 개발 서비스 origin을 고정한다. §9.16의 실제 사이트 저장은 시험용 API transport를 기존 격리 중앙에 연결해 검증했다. 같은 패키지를 portable 실행 파일로 포장하는 것만으로 공개 서비스에 로컬 자료·작업·승인 원장이 생기지 않으며, 설치·실행 검증과 서비스 계약 검증을 나누어 기록해야 한다.
+
+후속 통합 순서는 다음과 같이 **준비안**으로 남긴다. 새 배포 결정이나 실행 승인이 아니다.
+
+1. 최신 develop의 가입·커뮤니티·관리자·자소서 변경을 보존하면서 214의 자동 입력 라우터·공통 DTO·IPC 등록 지점을 파일별로 대조한다. `app/main.py`와 공통 웹 파일을 214 버전으로 통째 교체하지 않는다.
+2. 별도 통합 작업에서만 미배포 214 DDL의 충돌 없는 버전 배치를 정하고 검증한다. 현재 격리 DB의 원래 마이그레이션·자료·ACK는 유지하고, 검증하지 않은 통합 JAR를 기존 DB에 연결하지 않는다. 현재 파일 번호를 바꾸기로 확정한 것은 아니다.
+3. 서버 인증·기능 flag·모델별 endpoint/ref·formatter·tokenizer/relay 계약을 맞춘 뒤, 자료 선택부터 저장·재조회까지 같은 작업의 증거를 확인한다. 완료한 입력·업로드·저장은 다시 실행하지 않는다.
+4. 설치본·공개 서비스 연결의 검증 범위와 배포 허용 여부를 별도로 결정한다. 현재 Jenkinsfile은 develop의 검증/빌드 뒤 `Backup and deploy`와 `Publish desktop preview`를 수행하므로, 이를 단순 검증 명목으로 실행하면 현재 배포 금지와 충돌한다.
+
+결론: 현재 남은 검증에는 기존 branch 앱 → 격리 중앙 API → 기존 AI 연결을 계속 사용할 수 있지만, 그 결과를 공개 설치본·서비스 전체 연결 완료로 확대할 수 없다. 이번 작업은 서비스 격차 확인과 통합 준비안 기록만 수행했다. 소스 기능 수정·DB 변경·서비스 재시작·원격 쓰기·GPU 실행·병합·배포·최종제출은 모두0이다.
