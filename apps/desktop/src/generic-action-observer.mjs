@@ -87,7 +87,10 @@ export async function captureGenericActionPage(page, context) {
       for (const handle of handles) {
         let retained = false;
         try {
-          const meta = await handle.evaluate(describeGenericElement);
+          const rawMeta = await handle.evaluate(describeGenericElement);
+          const protocol = context.protocol && rawMeta.visible ? await context.protocol.describe(handle,rawMeta) : null;
+          if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
+          const meta = protocol?.meta??rawMeta;
           if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
@@ -101,7 +104,8 @@ export async function captureGenericActionPage(page, context) {
             selected:meta.tag==='select'?meta.state.labels:[],
             checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
-          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,element:row}); retained=true;
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta,element:row,
+            ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
       }
     }
@@ -120,7 +124,7 @@ export async function assertGenericSnapshot(page,snapshot,target) {
   genericRequire(page.url()===snapshot.pageUrl && genericOrigin(page.url(),context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_PAGE_CHANGED');
   if(target) {
     genericRequire(target.frame.url()===target.frameUrl && await target.handle.evaluate(element=>element.isConnected),'PC_GENERIC_ELEMENT_CHANGED');
-    genericRequire(genericDigest(await target.handle.evaluate(describeGenericElement))===genericDigest(target.meta),'PC_GENERIC_ELEMENT_CHANGED');
+    genericRequire(genericDigest(await target.handle.evaluate(describeGenericElement))===genericDigest(target.rawMeta??target.meta),'PC_GENERIC_ELEMENT_CHANGED');
   }
   const latest=await captureGenericActionPage(page,context);
   try { genericRequire(latest.observation.pageRevision===snapshot.observation.pageRevision,'PC_GENERIC_PAGE_CHANGED'); }

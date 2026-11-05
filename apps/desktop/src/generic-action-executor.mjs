@@ -159,7 +159,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }else if(operation==='select'&&meta.role==='combobox'){
         genericRequire(meta.state===''||meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
-        const selected=await inspectGenericComboboxSelection(target,material.text);
+        const selected=target.protocolBinding?.search?await context.protocol.selection(target,material.text):await inspectGenericComboboxSelection(target,material.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
         already=meta.state===material.text;
@@ -188,10 +188,11 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
-    if(already&&operation==='select'&&meta.role==='combobox')genericRequire(
+    if(already&&operation==='select'&&meta.role==='combobox'&&!target.protocolBinding?.search)genericRequire(
       genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
       'PC_GENERIC_OPTION_SELECTION_CHANGED');
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials});
+    await context.protocol?.prepare({snapshot,target,material,uploadMaterials,payloads,plan,evidence:requestEvidence});
     lease.bindEvidence(requestEvidence);
     const expectedState=operation==='fill'?material.text:operation==='check'?desired:
       operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:material.text):
@@ -212,6 +213,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       else if(operation==='fill') await target.handle.fill(material.text,{timeout:5000});
       else if(operation==='select'){
         if(meta.tag==='select')await target.handle.selectOption({index:option.index},{timeout:5000});
+        else if(target.protocolBinding?.search)receipt.selection=await context.protocol.select(target,material.text,async()=>{
+          await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
+          genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
+        });
         else receipt.selection=await selectGenericCombobox({target,text:material.text,signal,check:async()=>{
           await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
           genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
@@ -243,12 +248,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           stateSha256:genericDigest(selected.state),serverCodeVerified:false};
       }
     } else if(operation==='upload') {
+      const protocolUpload=await context.protocol?.uploaded(plan);
       const actual=await inspectGenericSelectedFiles(target.handle);
       genericRequire(genericFilesMatch(actual,uploadMaterials),'PC_GENERIC_FILE_INPUT_MISMATCH');
       receipt.status='file_input_verified';receipt.verified=true;receipt.uploadCompleteVerified=false;
+      if(protocolUpload){receipt.uploadCompleteVerified=true;receipt.protocolUpload=protocolUpload;}
     } else {
       const actual=await target.handle.evaluate(describeGenericElement);
-      if(already&&operation==='select'&&meta.role==='combobox')genericRequire(
+      if(already&&operation==='select'&&meta.role==='combobox'&&!target.protocolBinding?.search)genericRequire(
         genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
         'PC_GENERIC_OPTION_SELECTION_CHANGED');
       genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
@@ -265,6 +272,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
     }
     receipt.network=await lease.verify();
+    if(receipt.saveRequested&&context.protocol)receipt.protocolPreservation=context.protocol.preservation();
     await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId});
     await journal.complete(receipt);return receipt;
   } catch(error) {

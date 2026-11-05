@@ -6,6 +6,8 @@ import { genericAttachmentRegion } from './generic-file-selection.mjs';
 import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
 import { genericFieldOwner } from './generic-field-owner.mjs';
 import { uniqueGenericGroupMatches } from './generic-group-transition.mjs';
+import { FAIRY_API } from './fairy-form.mjs';
+import { readGenericFairyExpectations } from './generic-fairy-protocol.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -19,6 +21,7 @@ export async function genericReadbackExpectation(snapshot,receipt,material){
     ...(target.coverageScope?{sourceScopeKey:target.coverageScope.key}:{}),
     ...(material.sourceRecordRef?{sourceRecordRef:material.sourceRecordRef}:{}),
     ...(receipt.conditionalEffects?.length?{conditionalEffects:structuredClone(receipt.conditionalEffects)}:{}),
+    ...(target.protocolBinding?{protocol:{...snapshot.context.protocol.expectation(target),selection:receipt.selection?.protocolSelection??null}}:{}),
     ...(material.kind==='file'?{file:{...material.file,purpose:material.purpose}}:{})};
 }
 
@@ -136,7 +139,8 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
         genericOrigin(url.href,context.allowLoopbackForTest);
         if(context.allowLoopbackForTest)genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
         else await assertPublicUrl(url.href);
-        if(url.origin!==context.allowedOrigin&&!approvedPageAsset(request,context.allowedOrigin))return route.abort();
+        const protocolRead=url.origin===FAIRY_API&&expectations.every(item=>item.protocol?.adapter==='fairy-step.v1')&&!request.isNavigationRequest();
+        if(url.origin!==context.allowedOrigin&&!protocolRead&&!approvedPageAsset(request,context.allowedOrigin))return route.abort();
         await check();return route.continue();
       }catch{return route.abort();}
     });
@@ -144,6 +148,11 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       await check();genericRequire(genericOrigin(url,context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_READBACK_ORIGIN_CHANGED');
       if(page.url()!==url)await page.goto(url,{waitUntil:'domcontentloaded',timeout:15000});
       genericRequire(!await inputAuthenticationRequired(page,context.allowedOrigin),'PC_LOGIN_EXPIRED');
+      const protocolExpected=expectations.filter(item=>item.pageUrl===url);
+      if(protocolExpected.every(item=>item.protocol?.adapter==='fairy-step.v1')){
+        const result=await readGenericFairyExpectations(page,protocolExpected);
+        context.protocol?.verifyReadbackPreservation(result.current);fields.push(...result.fields);files.push(...result.files);continue;
+      }
       let snapshot;
       try{
         snapshot=await stable(page,{...context,includeDisabled:true},signal);

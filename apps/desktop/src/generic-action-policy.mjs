@@ -65,7 +65,7 @@ export function assertGenericLease(lease, plan) {
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -116,6 +116,8 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       if(!savedRedirect){active.blocked.push('PC_GENERIC_NATIVE_FORM_REQUEST_CHANGED');return route.abort();}
     }
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
+    if(!irreversible&&method==='OPTIONS'&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
+      await allowProtocolRead?.(request))return route.continue();
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);
@@ -137,7 +139,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           permit.bodySha256===genericHash(payload)&&permit.proofSha256===verified.proof.proofSha256&&permit.count===1&&
           Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=payload.length&&permit.maxBytes<=82*1024*1024&&
           Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
-        grant={...permit,remaining:1};current.grants.push(grant);
+        grant={...permit,remaining:1,verified};current.grants.push(grant);
       }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
       finally{current.authorizing.delete(requestKey);}
     }
@@ -151,6 +153,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       current.used.add(requestKey);
       const written={method,urlSha256:genericHash(url.href),bodySha256:grant.bodySha256,responseReceived:false,httpStatus:0};
       current.writes.push(written);current.sent.set(request,written);
+      if(dispatchAuthorized&&grant.verified){
+        try{if(await dispatchAuthorized({route,request,plan:current.plan,leaseId:current.leaseId,verified:grant.verified}))return;}
+        catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'PROTOCOL_RESPONSE_UNCONFIRMED');return route.abort();}
+      }
       return route.continue();
     }
     const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';

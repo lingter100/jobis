@@ -12,6 +12,7 @@ import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from './gen
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
+import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
@@ -43,6 +44,7 @@ export function genericActionTransport(client) {
     suggest:(device,job,body,signal)=>client.actionCall(device,job,'suggest',body,signal),
     authorize:(device,job,body,signal)=>client.actionCall(device,job,'authorize',body,signal),
     authorizeRequest:(device,job,body,signal)=>client.actionCall(device,job,'request-authorize',body,signal),
+    protocolResponse:(device,job,body,signal)=>client.actionCall(device,job,'protocol-response',body,signal),
     resolve:(device,job,body,signal)=>client.actionCall(device,job,'resolve',body,signal),
     allocateSource:(device,job,body,signal)=>client.actionCall(device,job,'allocate-source',body,signal),
     receipt:(device,job,body,signal)=>client.actionCall(device,job,'receipt',body,signal),
@@ -139,9 +141,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     const context={allowedOrigin:program.origin,ownerId:device.ownerId,jobId:job.id,siteSessionId:journal.siteSessionId,
       allowLoopbackForTest,assertCurrent:check};
     let proposal,request;
+    context.protocol=await createGenericFairyProtocol({page:session.page,journal,persist,assertCurrent:check,assertPublicUrl,
+      registerResponse:async({plan,...response})=>{await checkProgram();return transport.protocolResponse(device,job,
+        {programId:program.id,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
+          observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}});
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
-      allowLoopbackForTest,assertPublicUrl,assertCurrent:check,
-      verifyRequest:verifyGenericRequest,
+      allowLoopbackForTest,assertPublicUrl,assertCurrent:check,readOrigins:context.protocol?.readOrigins,
+      verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
+      dispatchAuthorized:context.protocol?.dispatchAuthorized,allowProtocolRead:context.protocol?.allowProtocolRead,
       authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
         {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...verified},localSignal);},
@@ -298,6 +305,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
           acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
         journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+        await context.protocol?.record(snapshot,receipt,knownMaterials.get(receipt.materialRef));
         await coverage.receipt(snapshot,receipt);
         const material=knownMaterials.get(receipt.materialRef);
         if(receipt.verified&&receipt.sourceScopeKey&&material?.kind==='profile'&&material.sourceRecordRef){

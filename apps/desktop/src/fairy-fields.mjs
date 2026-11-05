@@ -53,7 +53,7 @@ export async function captureFairyFields(page){
  finally{await Promise.all(handles.filter(h=>![...targets.values()].some(t=>t.handle===h)).map(h=>h.dispose().catch(()=>{})));}
 }
 
-function repeatDescription(button,group){
+export function repeatDescription(button,group){
  const box=button.parentElement?.parentElement;
  if(!box||button.type!=='button'||button.disabled||button.textContent.trim()!=='추가하기'||button.formAction&&button.hasAttribute('formaction'))return null;
  const titles=[...box.querySelectorAll('div')].filter(e=>e.childElementCount===0&&e.textContent.trim()===group.title);
