@@ -4,13 +4,27 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {createPackageRecheckGuard,verifySavedPackageFixture,validatePackageRecheck,packageRecheckJobHash,packageRecheckStateMatches,savePackageRecheckResult} from './generic-package-recheck.mjs';
+import {createPackageRecheckGuard,createPackageInspectionGuard,verifySavedPackageFixture,validatePackageRecheck,packageRecheckJobHash,packageRecheckStateMatches,savePackageRecheckResult} from './generic-package-recheck.mjs';
 import {fixtureRequestTarget} from './generic-package-flow-transport.mjs';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const job='11111111-1111-4111-8111-111111111111',device='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const scope={schema:'generic-package-recheck.v1',syntheticOnly:true,readOnly:true,origin:'https://example.com',caseId:'wa-3520d308cd4fe147',
   fixtureOrigin:'http://127.0.0.1:64275',jobId:job,deviceId:device,expectedOwnerId:'2'};
+
+test('완료 작업 화면 조회는 모든 수신 요청을 전송 전에 비우고 승인·재조회·저장을 차단한다',()=>{
+  const guard=createPackageInspectionGuard(job),prefix='/api/v1/pc-question-agent/devices/'+device;
+  for(const suffix of ['/claim','/input/jobs/claim','/input/drafts/claim','/input/drafts/rechecks/claim'])
+    assert.equal(guard.decide(prefix+suffix,'POST'),'empty_claim');
+  assert.equal(guard.decide(prefix+'/input/action-rechecks/claim','POST'),'empty_recheck');
+  assert.equal(guard.decide('/api/v1/automation-input/jobs/'+job,'GET'),'allow');
+  assert.equal(guard.decide('/api/v1/automation-material-previews','POST'),'allow');
+  for(const path of ['/api/v1/automation-input/jobs','/api/v1/automation-input/jobs/'+job+'/action-program',
+    '/api/v1/automation-input/jobs/'+job+'/action-rechecks',prefix+'/input/jobs/'+job+'/actions/result',prefix+'/revoke'])
+    assert.throws(()=>guard.decide(path,'POST'),/INSPECTION_MUTATION_FORBIDDEN/);
+  assert.throws(()=>guard.decide('/api/v1/automation-input/jobs/'+job,'DELETE'),/INSPECTION_MUTATION_FORBIDDEN/);
+  assert.throws(()=>createPackageInspectionGuard('invalid'));
+});
 
 test('화면 이미지 실패 전에 읽기 결과를 보존하고 실패한 문구 검증을 성공으로 바꾸지 않는다',async t=>{
   const root=await mkdtemp(join(tmpdir(),'jobis-recheck-'));t.after(()=>rm(root,{recursive:true,force:true}));

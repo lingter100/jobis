@@ -18,6 +18,18 @@ export function packageRecheckStateMatches(current,expected,recheck){
     current?.state==='needs_review'&&current.ownerId===recheck.expectedOwnerId;
 }
 
+/** 완료 작업의 화면 조회에서는 자동 수신까지 차단한다. 새 읽기 재조회도 만들지 않는다. */
+export function createPackageInspectionGuard(jobId){
+  assert.match(jobId,uuid);
+  return {decide(path,method){
+    if(method==='GET'||method==='HEAD')return 'allow';
+    if(method==='POST'&&['/api/v1/auth/login','/api/v1/automation-material-previews'].includes(path))return 'allow';
+    const claim=path.match(/^\/api\/v1\/pc-question-agent\/devices\/([a-f0-9-]{36})\/(claim|input\/jobs\/claim|input\/drafts\/claim|input\/drafts\/rechecks\/claim|input\/action-rechecks\/claim)$/);
+    if(method==='POST'&&claim&&uuid.test(claim[1]))return claim[2]==='input/action-rechecks/claim'?'empty_recheck':'empty_claim';
+    throw Error('PACKAGE_INSPECTION_MUTATION_FORBIDDEN');
+  }};
+}
+
 export function validatePackageRecheck(config,jobId,root,inspectRecheckId=null){
   assert.equal(config.schema,'generic-package-recheck.v1');assert.equal(config.syntheticOnly,true);
   assert.equal(config.readOnly,true);assert.equal(config.jobId,jobId);assert.match(jobId,uuid);

@@ -138,13 +138,14 @@ try{
     args:['--jobis-test-user-data='+profile,'--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>'],timeout:60000});
   page=await electron.firstWindow();
   stage='api-transport';
-  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,inspectRecheckId,observe,realFlow,fixtureTransportModule,recheckModule,observeModule,realFlowModule})=>{
+  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,inspectRecheckId,inspectJobId,observe,realFlow,fixtureTransportModule,recheckModule,observeModule,realFlowModule})=>{
     const {createRequire}=process.getBuiltinModule('module'),require=createRequire(undiciPath);
     const {Agent,Dispatcher,setGlobalDispatcher}=require(undiciPath);
     const apiDispatcher=new Agent(),events=[],fs=require('node:fs');
     globalThis.__jobisPackageAuthEvents=events;
     let flowJobId=null,recheckCreationBody,observeCreationBody,realFlowCreationBody;
     const recheckGuard=recheck?require(require('node:url').fileURLToPath(recheckModule)).createPackageRecheckGuard(recheck,inspectRecheckId):null;
+    const inspectionGuard=inspectJobId?require(require('node:url').fileURLToPath(recheckModule)).createPackageInspectionGuard(inspectJobId):null;
     const observeGuard=observe?require(require('node:url').fileURLToPath(observeModule)).createPackageObserveGuard(observe):null;
     const realFlowTools=realFlow?require(require('node:url').fileURLToPath(realFlowModule)):null;
     const realFlowGuard=realFlowTools?.createPackageRealFlowGuard(realFlow);
@@ -166,12 +167,12 @@ try{
           realFlowTools.collectRealFlowRequestBody(options.body).then(body=>this.dispatch({...options,body},handler)).catch(error=>handler.onError(error));
           return true;
         }
-        if(recheckGuard||observeGuard||realFlowGuard){
-          const creating=options.method==='POST'&&(recheckGuard?path==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks':
+        if(recheckGuard||observeGuard||realFlowGuard||inspectionGuard){
+          const creating=!inspectionGuard&&options.method==='POST'&&(recheckGuard?path==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks':
             observeGuard?path==='/api/v1/automation-input/jobs':/^\/api\/v1\/automation-input\/jobs\/[a-f0-9-]{36}\/action-program$/.test(path));
           let decision;
-          try{decision=(recheckGuard??observeGuard??realFlowGuard).decide(path,options.method,creating?(recheckGuard?recheckCreationBody:observeGuard?observeCreationBody:realFlowCreationBody):options.body);}
-          catch(error){events.push({path,method:options.method,via:'blocked',at:Date.now(),code:observeGuard?'PACKAGE_OBSERVE_MUTATION_FORBIDDEN':realFlowGuard?'PACKAGE_REAL_FLOW_MUTATION_FORBIDDEN':'PACKAGE_RECHECK_MUTATION_FORBIDDEN'});throw error;}
+          try{decision=(recheckGuard??observeGuard??realFlowGuard??inspectionGuard).decide(path,options.method,creating?(recheckGuard?recheckCreationBody:observeGuard?observeCreationBody:realFlowCreationBody):options.body);}
+          catch(error){events.push({path,method:options.method,via:'blocked',at:Date.now(),code:inspectionGuard?'PACKAGE_INSPECTION_MUTATION_FORBIDDEN':observeGuard?'PACKAGE_OBSERVE_MUTATION_FORBIDDEN':realFlowGuard?'PACKAGE_REAL_FLOW_MUTATION_FORBIDDEN':'PACKAGE_RECHECK_MUTATION_FORBIDDEN'});throw error;}
           if(creating){recheckCreationBody=undefined;observeCreationBody=undefined;realFlowCreationBody=undefined;}
           if(decision.startsWith('empty_')){
             events.push({path,method:options.method,via:'suppressed-claim',status:200,at:Date.now()});
@@ -244,7 +245,7 @@ try{
       const safeHeaders=new Headers(response.headers);safeHeaders.delete('set-cookie');
       return new Response(response.body,{status:response.status,headers:safeHeaders});
     };
-  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,inspectRecheckId,observe,realFlow,
+  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,inspectRecheckId,inspectJobId,observe,realFlow,
     realFlowModule:pathToFileURL(join(desktop,'tests/generic-package-real-flow.mjs')).href,
     observeModule:pathToFileURL(join(desktop,'tests/generic-package-observe.mjs')).href,
     recheckModule:pathToFileURL(join(desktop,'tests/generic-package-recheck.mjs')).href,
@@ -319,6 +320,11 @@ try{
     (/\/action-program$|\/actions\/|\/action-rechecks$/.test(row.path)||row.path==='/api/v1/automation-input/jobs')),false);
   report.inputClaims=events.filter(row=>row.path.endsWith('/input/jobs/claim')).length;
   report.genericRecheckClaims=events.filter(row=>row.path.endsWith('/input/action-rechecks/claim')).length;
+  if(inspectJobId){
+    report.claimsSentToServer=events.filter(row=>row.path.endsWith('/claim')&&row.via==='node').length;
+    report.claimsSuppressed=events.filter(row=>row.path.endsWith('/claim')&&row.via==='suppressed-claim').length;
+    assert.equal(report.claimsSentToServer,0);assert.ok(report.claimsSuppressed>0);
+  }
   if(!recheck)assert.ok(report.inputClaims>0);if(!observe&&!realFlow)assert.ok(report.genericRecheckClaims>0);
   if(!preserveSession){const count=events.filter(row=>row.path.endsWith('/claim')).length;await sleep(5500);
     assert.equal((await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents)).filter(row=>row.path.endsWith('/claim')).length,count);
