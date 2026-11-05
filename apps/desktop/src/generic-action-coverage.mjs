@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { genericDigest } from './generic-action-policy.mjs';
+import { genericDigest,genericRequire } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
 import { genericFieldOwner } from './generic-field-owner.mjs';
 import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
@@ -49,6 +49,43 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     scope:(snapshot,ref)=>rowFor(snapshot,ref)?.scopeKey??null,
     identityAmbiguous:(snapshot,ref)=>rowFor(snapshot,ref)?.identityAmbiguous===true,
     currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
+    // 미저장 재개 전용: 기존 DOM 신원이 남은 숨은 단계도 실제 상태를 읽는다. 새 노드는 추정 연결하지 않는다.
+    async readRetainedFields(page,fieldKeys,origin){
+      const keys=new Set(fieldKeys),result=new Map();
+      try{for(const [frame,map] of frames){
+        if(!page.frames().includes(frame))continue;
+        let originFrame=frame;
+        while(['about:blank','about:srcdoc'].includes(originFrame.url())&&originFrame.parentFrame())originFrame=originFrame.parentFrame();
+        if(new URL(originFrame.url()).origin!==origin)continue;
+        const matches=await frame.evaluateHandle(({map,keys})=>{
+          const wanted=new Set(keys),found=[];
+          const visit=root=>{for(const element of root.querySelectorAll('*')){
+            if(wanted.has(map.get(element)?.key))found.push(element);
+            if(element.shadowRoot)visit(element.shadowRoot);
+          }};visit(document);return found;
+        },{map,keys:[...keys]});
+        const acquired=new Set((await matches.getProperties()).values());
+        try{for(const handle of acquired){
+          const element=handle.asElement();if(!element){await handle.dispose();acquired.delete(handle);continue;}
+          let retained=false;
+          try{
+            const fieldKey=await element.evaluate((node,map)=>map.get(node)?.key,map),row=state.fields.find(item=>item.fieldKey===fieldKey);
+            genericRequire(row&&!row.identityAmbiguous&&!result.has(fieldKey),'PC_GENERIC_RESUME_FIELD_AMBIGUOUS');
+            const sameOwner=await element.evaluate((node,{map,key,scopeKey})=>{
+              if(!node.isConnected||map.get(node)?.key!==key)return false;
+              if(!scopeKey)return true;
+              for(let parent=node.parentElement;parent&&parent.getRootNode()===node.getRootNode();parent=parent.parentElement)
+                if(map.get(parent)?.key===scopeKey)return true;
+              return false;
+            },{map,key:fieldKey,scopeKey:row.scopeKey});
+            genericRequire(sameOwner,'PC_GENERIC_RESUME_FIELD_CHANGED');
+            const meta=await element.evaluate(describeGenericElement);
+            result.set(fieldKey,{field:publicItem(row),handle:element,meta,frame,frameUrl:frame.url()});retained=true;acquired.delete(handle);
+          }finally{if(!retained){await handle.dispose();acquired.delete(handle);}}
+        }}finally{await Promise.all([...acquired].map(handle=>handle.dispose().catch(()=>{})));await matches.dispose();}
+      }return result;
+      }catch(error){await Promise.all([...result.values()].map(target=>target.handle.dispose().catch(()=>{})));throw error;}
+    },
     async observe(snapshot,sequence){
       const pageKey=genericDigest(snapshot.pageUrl),refs=new Map(),batch=[];
       for(const [ref,target] of snapshot.targets){
