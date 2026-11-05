@@ -11,6 +11,7 @@ from app.ai.web_action_observation import normalize
 from app.ai.web_action_protocol import (
     action_schema,
     action_targets,
+    draft_save_review_messages,
     pending_record_selection_refs,
     pending_record_selection_review_messages,
     validate_action,
@@ -167,3 +168,40 @@ def test_attachment_in_same_dom_group_is_counted_separately_from_profile_record(
         field["scope"] = "s1"
     freeze(value, progress)
     assert pending_record_selection_refs(value) is None
+
+
+@pytest.mark.parametrize("phase", ["selection", "draft"])
+@pytest.mark.parametrize("change", [None, "missing_scope", "extra_source", "verified_dom", "transfer", "negative", "bool_count"])
+def test_recovery_scope_metadata_is_preserved_without_claiming_new_dom_inputs(phase, change):
+    value = observation()
+    progress = json.loads(value["history"][0])
+    if phase == "draft":
+        progress["fields"][0]["status"] = "confirmed"
+        progress["total"].update(confirmed=5, unprocessed=0)
+        progress["records"][0].update(confirmed_fields=4, target_not_confirmed=0)
+        progress["confirmed_ref_mask"] = "11111000"
+    recovery = {"staged_fields": 3, "staged_files": 1, "current_dom_verified": False, "file_transfers": 0}
+    progress.update(input_scope="remaining_after_protocol_recovery", protocol_recovery=recovery)
+    if change == "missing_scope":
+        del progress["input_scope"]
+    elif change == "extra_source":
+        recovery["source"] = "not-allowed"
+    elif change == "verified_dom":
+        recovery["current_dom_verified"] = True
+    elif change == "transfer":
+        recovery["file_transfers"] = 1
+    elif change == "negative":
+        recovery["staged_fields"] = -1
+    elif change == "bool_count":
+        recovery["staged_files"] = True
+    freeze(value, progress)
+    before = copy.deepcopy(value)
+    result = (pending_record_selection_review_messages if phase == "selection" else draft_save_review_messages)(value)
+    if change is None:
+        payload = json.loads(result[1]["content"])
+        assert payload["verified_progress"]["input_scope"] == "remaining_after_protocol_recovery"
+        assert payload["verified_progress"]["protocol_recovery"] == recovery
+        assert payload["verified_progress"]["total"] == progress["total"]  # 복구3+1을 DOM 확인 수에 합산하지 않는다.
+    else:
+        assert result is None
+    assert value == before

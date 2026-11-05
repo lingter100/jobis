@@ -227,10 +227,26 @@ def current_verified_query_refs(observation):
     return queries
 
 
+def _review_progress_metadata(progress):
+    """복구 예정 자료를 현재 DOM 확인으로 오인하지 않도록 한정된 범위 표지만 보존한다."""
+    if "input_scope" not in progress and "protocol_recovery" not in progress:
+        return {}
+    recovery = progress.get("protocol_recovery")
+    if (progress.get("input_scope") != "remaining_after_protocol_recovery"
+            or not isinstance(recovery, dict)
+            or set(recovery) != {"staged_fields", "staged_files", "current_dom_verified", "file_transfers"}
+            or any(type(recovery.get(key)) is not int or not 0 <= recovery[key] <= 256 for key in ("staged_fields", "staged_files"))
+            or recovery["staged_fields"] + recovery["staged_files"] < 1
+            or recovery.get("current_dom_verified") is not False
+            or type(recovery.get("file_transfers")) is not int or recovery["file_transfers"] != 0):
+        return None
+    return {"input_scope": progress["input_scope"], "protocol_recovery": dict(recovery)}
+
+
 def pending_record_selection_refs(observation):
     """현재 ACK로 묶인 이력의 선택만 남았다는 완전한 관찰이 있을 때만 단계를 좁힌다."""
     progress = _current_progress(observation)
-    if (progress is None or progress.get("overflow") is not False
+    if (progress is None or _review_progress_metadata(progress) is None or progress.get("overflow") is not False
             or progress.get("prior_page_unprocessed") != 0
             or progress.get("omitted_fields") != 0 or progress.get("omitted_records") != 0):
         return None
@@ -328,8 +344,9 @@ def pending_record_selection_review_messages(observation):
     expanded = normalize(observation)
     progress = _current_progress(observation)
     payload = {**expanded, "phase": "pending_record_selection_review", "eligible_selection_refs": list(refs),
-               "verified_progress": {key: progress[key] for key in (
-                   "total", "prior_page_unprocessed", "overflow", "records", "attachments", "fields", "whole_form_complete")}}
+               "verified_progress": {**{key: progress[key] for key in (
+                   "total", "prior_page_unprocessed", "overflow", "records", "attachments", "fields", "whole_form_complete")},
+                   **_review_progress_metadata(progress)}}
     system = "Review the complete current observation and machine-verified progress. An already bound record has unfinished selection controls; its other observed values and approved attachments are confirmed. Choose exactly one select action for an eligible_selection_ref, or needs_user_input if uncertain. A readonly combobox can require select: the executor resolves the approved original and selects its unique matching option without fill or text generation. Do not add another row, repeat confirmed inputs, save, finish, or click other controls in this review phase. The model still chooses the field; a separate resolver must verify the approved material. This phase is not proof of successful selection or storage. Return JSON with action and element_ref only."
     return [{"role": "system", "content": system},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
@@ -338,7 +355,8 @@ def pending_record_selection_review_messages(observation):
 def draft_save_review_messages(observation):
     """같은 관찰의 알려진 범위 전체가 확인된 때만 저장 후보 판단을 분리한다. 실행 허가는 아니다."""
     progress = _current_progress(observation)
-    if progress is None or progress.get("overflow") is not False or progress.get("prior_page_unprocessed") != 0:
+    if (progress is None or _review_progress_metadata(progress) is None
+            or progress.get("overflow") is not False or progress.get("prior_page_unprocessed") != 0):
         return None
     total, records, attachments = (progress.get(key) for key in ("total", "records", "attachments"))
     counts = ("observed", "confirmed", "unprocessed", "ambiguous", "unavailable", "existing_unverified", "inactive")
@@ -380,6 +398,7 @@ def draft_save_review_messages(observation):
         return None
     expanded = normalize(observation)
     reviewed = {key: progress[key] for key in ("total", "prior_page_unprocessed", "overflow", "records", "attachments", "fields", "whole_form_complete")}
+    reviewed.update(_review_progress_metadata(progress))
     payload = {"phase": "draft_save_candidate_review", "goal": expanded["goal"],
                "execution_state": expanded["execution_state"], "verified_progress": reviewed, "elements": expanded["elements"]}
     system = "The application workflow has finished checking the saved originals against every observed field and file. Review the machine verified_progress and the observed buttons, and choose exactly one next action for the user's request to save a draft. If unresolved known fields remain or there is no unambiguous enabled draft-save button, return needs_user_input. Otherwise choose click on the observed draft-save button. Never choose final submission, agreement, purchase or delete. HTML type=submit alone does not mean final application submission: draft-save forms also use it. whole_form_complete=false means unseen site states are not proven; use the actual known unresolved counts. A click is only a request, not proof of storage. Return JSON with action and element_ref only."
