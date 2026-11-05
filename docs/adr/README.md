@@ -144,3 +144,4 @@
 | [0127](0127-native-form-draft-evidence.md) | 중립 주소 임시저장의 폼과 요청 결합 검증 | 제안 |
 | [0128](0128-whole-material-candidate-budget.md) | 자료 선택의 전체 후보 비교와 토큰 한도 검증 | 제안 |
 | [0129](0129-action-material-checkpoint-composition.md) | 행동 판단과 자료 선택 체크포인트의 분리 검증 | 제안 |
+| [0130](0130-repeated-profile-source-binding.md) | 반복 이력의 원본 묶음과 DOM 범위 연결 | 제안 |
