@@ -81,6 +81,7 @@
 | [TS-0069](troubleshooting/0069-generic-action-http-body.md) | 내부 AI 요청의 h2c 업그레이드로 본문 유실 | api | 해결 — 전송·계약 검증 |
 | [TS-0070](troubleshooting/0070-packaged-draft-polling.md) | 패키지 초안 조회 타이머 누적 | web | 완료 |
 | [TS-0071](troubleshooting/0071-check-rerender-readback.md) | 체크 입력 뒤 DOM 교체의 재조회 실패 | ai | 완료 |
+| [TS-0072](troubleshooting/0072-vllm-concurrent-profile-interference.md) | 동시 모델 기동의 GPU 메모리 측정 간섭 | ai | 진행 중 |
 
 ## 실험
 
