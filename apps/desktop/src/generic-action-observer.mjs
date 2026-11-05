@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
 
-const SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="link"],[role="textbox"],[role="combobox"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"]';
+const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
+const SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="link"],[role="textbox"],[role="combobox"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],'+
+  `:is([onclick],[tabindex="0"]):not(:has(:is(${NESTED_CONTROL})))`;
 
 /** 회사명·정답 위치 없이 현재 DOM/ARIA만 읽는 브라우저 함수. */
 export function describeGenericElement(element) {
@@ -13,9 +15,15 @@ export function describeGenericElement(element) {
   const labels = [...(element.labels ?? [])];
   const tag = element.tagName.toLowerCase(), type = (element.type ?? '').toLowerCase();
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
+  const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
+    !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
+    (element.hasAttribute('onclick')||element.getAttribute('tabindex')==='0');
+  const nested='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
+  const genericContainer=genericInteraction&&!!(element.querySelector(nested)||element.shadowRoot?.querySelector(nested));
+  const caption=genericInteraction&&!genericContainer?labelText(element):'';
   const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
-    element.getAttribute('placeholder') || element.getAttribute('title') || '';
+    element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
   const fieldset = element.closest('fieldset');
   let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
   if(role==='option'){
@@ -36,7 +44,7 @@ export function describeGenericElement(element) {
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
     element.isContentEditable ? element.innerText : element.value ?? '';
-  return {tag,type,role,name,context:group,description:descriptions,state,
+  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
     required:!!element.required || element.getAttribute('aria-required') === 'true',
@@ -78,7 +86,7 @@ export async function captureGenericActionPage(page, context) {
         let retained = false;
         try {
           const meta = await handle.evaluate(describeGenericElement);
-          if (!meta.visible || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
+          if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),

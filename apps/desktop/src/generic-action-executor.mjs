@@ -90,6 +90,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       !/비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|password|captcha|verification code/i.test(meta.name),'PC_GENERIC_COMMIT_OR_AUTH_BLOCKED');
     genericRequire(!(meta.type==='submit' && !GENERIC_DRAFT.test(meta.name)),'PC_GENERIC_FINAL_SUBMIT_BLOCKED');
     if(operation==='click') {
+      genericRequire(!meta.genericInteraction||!!meta.name.trim(),'PC_GENERIC_CONTROL_INTENT_UNKNOWN');
       genericRequire(meta.type!=='file','PC_GENERIC_TYPED_UPLOAD_REQUIRED');
       if(meta.href) genericRequire(genericOrigin(new URL(meta.href,snapshot.pageUrl).href,context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_LINK_ORIGIN_CHANGED');
       if(meta.role==='option'){
