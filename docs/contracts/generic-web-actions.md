@@ -140,6 +140,18 @@ PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 can
 
 최종 제출·불명확 저장 효과 검사는 그대로이고 URL 허용 목록도 추가하지 않았다. 중앙 H2/MockMvc 57건 중 추가 3건에서 JSON 집합 이탈·중복 전송과 raw hash·크기·MIME 불일치 차단을 확인했다. PC의 bytes 검증과 중앙의 증명 결합 검증을 나눠 기록하며, 코드와 합성 요청 회귀를 통과한 것이 실제 사이트의 전체 저장 완주를 증명하지는 않는다.
 
+### Fairy의 파일 등록·전송·임시저장 증명
+
+`fairy-step.v1`은 기존 PC의 Fairy 원문 보존·업로드 검증기를 범용 행동 lease에 연결한다. 자료 선택·기기/회원/작업 권한·최종 제출 금지·단발 전송은 그대로다. 일반적인 교차 출처 요청을 허용하는 계약이 아니며, 현재 지원 대상은 `kimm.fairy.im`의 동일 project·현재 step이다. 신규 표나 기존 자료 변경은 없다.
+
+- 실제 요청의 `proof.protocol`에 adapter, `stage`, `pageUrl`, `fieldBindingSha256`을 포함하고 기존 `{request, proof}` 정규 해시에 결합한다. 중앙은 실행 승인 때 보존한 현재 page URL hash와 대조한다. 프로토콜 증명이 없는 요청에는 기존 same-origin 제한을 그대로 적용한다.
+- `upload_metadata`는 기존 PC 검증기가 원본 파일명·MIME·크기·대상 필드의 multipart를 확인한 `app.fairy.im/api/project/uploadStorage/{project}` POST다. 중앙은 선택된 파일 한 개와 처음 발급하는 요청인지 확인한다. 이 단계는 파일 bytes 전송 완료가 아니다.
+- PC는 redirect 없이 받은 정상 등록 응답을 제한된 크기로 읽고 파일 참조·원본 크기/이름·발급 URL을 대조한 뒤 `POST /actions/protocol-response`로 등록한다. 기존 lease/operation/sequence/session/관찰과 metadata 요청 proof hash, response/reference/source/field hash를 묶는다. 동일 등록은 멱등 ACK를 주고 바뀐 등록은 거절한다. PC는 이 ACK 뒤에만 응답을 페이지에 전달한다.
+- `upload_bytes`는 등록된 발급 URL hash와 정확히 일치하는 PUT 한 번이다. 실제 body SHA·크기·MIME이 승인 원본과 같고 response/reference/field hash가 앞 단계와 같아야 한다. 등록 없는 전송·다른 원본·변경된 참조·중복 전송은 거절한다. 발급 URL은 bearer 성격이 있으므로 중앙 원장에는 URL hash만 남기며 로그·오류 응답·문서에 원문을 남기지 않는다. 공개 목적지·DNS·redirect 검사는 PC에서 계속 수행한다.
+- `draft_save`는 현재 project/step의 `/forms` JSON POST와 명시적인 임시저장 동작만 연결한다. PC는 기존 `buildFairyDraftPlan`으로 `btnMode=tempSave`, 승인한 변경 외의 전체 form 보존, 파일 참조/수, principal을 검증한다. 중앙은 principal hash, 보존 부분의 before/after form hash 일치, 승인 페이지·자료 hash·단발 요청을 대조한다. 일반 `/forms` 쓰기나 최종 제출 권한을 만들지 않는다.
+
+등록 응답은 인증된 PC가 검증한 증거를 중앙에 결합하는 것이며, 중앙이 플랫폼 응답 본문을 직접 읽었다는 뜻은 아니다. 파일 참조가 저장되고 화면에 표시된 것은 원본 파일 bytes 재다운로드 일치와 구분한다. CPU의 모의 API 계약 통과는 실제 지원서 입력·임시저장·새 연결 재조회 완주 증거를 대신하지 않는다.
+
 ## 검증 근거와 남은 범위
 
 중앙 계약은 H2/MockMvc 및 로컬 모의 HTTP 시험으로 원문 보존, 범위 변경 차단, 응답 유실 재요청, 단발 행동·네트워크 요청, 영수증 재전송, 취소·장치 해제, 재조회 hash 결합, 구 앱 차단을 확인한다. 추가로 별도 실제 MySQL DB에서 V1~V33 적용과 기존 회원·이력·답변·파일 API 저장, 기기 연결, 프로그램 승인을 확인했다([TS-0068](../records/troubleshooting/0068-generic-action-mysql-collation.md)). 기존 PC 관찰→기기 인증 중앙 API→AI 관찰 계약도 읽기 전용 진단으로 통과했다. 이 진단의 모델 호출·사이트 쓰기는 0건이며, 현재 모델을 붙인 전체 입력·임시저장·새 연결 재조회와 실제 설치본·채용 사이트 검증은 완료되지 않았다.
