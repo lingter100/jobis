@@ -2,7 +2,7 @@ import {genericDigest,genericRequire} from './generic-action-policy.mjs';
 import {inspectGenericSelectedFiles,genericFilesMatch} from './generic-file-selection.mjs';
 
 /** 원문·자료 UUID 없는 전체 진행 요약. 상세를 줄였으면 그 개수를 명시한다. */
-export function genericProgressHistory({coverage,snapshot,bindings={},approvedMaterials=[]}){
+export function genericProgressHistory({coverage,snapshot,bindings={},approvedMaterials=[],receipts=[],expectations=[],knownMaterials,acknowledged=[]}){
   const summary=coverage.summary(),current=coverage.currentFields(snapshot),groups=new Map();
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef);if(key&&!groups.has(key))groups.set(key,'s'+groups.size);}
   const aliases=new Map(approvedMaterials.filter(item=>item.sourceRecordRef&&item.sourceGroupAlias)
@@ -27,6 +27,9 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
     // 상세 목록이 잘려도 현재 완료 항목은 빠지지 않는다. 비트 위치는 같은 관찰 해시에만 결합된다.
     result.confirmed_ref_mask=elements.map(element=>currentByRef.get(element.ref)?.status==='confirmed'&&
       /^[a-f0-9]{64}$/.test(element.stateSha256??'')&&!coverage.identityAmbiguous?.(snapshot,element.ref)?'1':'0').join('');
+    const queryMask=elements.map(element=>genericVerifiedQuery({snapshot,ref:element.ref,coverage,receipts,expectations,
+      knownMaterials,approvedMaterials,acknowledged})?'1':'0').join('');
+    if(queryMask.includes('1'))result.verified_query_ref_mask=queryMask;
     result.snapshot_sha256=genericDigest(elements.map(element=>[element.ref,element.tag??'',element.role??'',element.name??'',
       element.context??'',element.type??'',element.stateSha256??null]));
   }
@@ -48,9 +51,31 @@ export function genericProgressVersion(coverage){
     .map(row=>[row.fieldKey,row.status,row.operationId??null,row.materialRef??null,row.stateSha256??null]).sort());
 }
 
+/** 검색어 ACK는 선택 완료가 아니다. 같은 항목·승인 원문·현재 값이 확인된 재입력만 막는다. */
+export function genericVerifiedQuery({snapshot,ref,coverage,receipts=[],expectations=[],knownMaterials,approvedMaterials=[],acknowledged=[]}){
+  const field=coverage.field?.(snapshot,ref),target=snapshot.targets?.get(ref),meta=target?.meta;
+  if(field?.status!=='existing_unverified'||meta?.role!=='combobox'||meta.readonly||meta.disabled||
+    coverage.identityAmbiguous?.(snapshot,ref))return null;
+  const receipt=receipts.find(row=>row.operationId===field.operationId);
+  if(!receipt?.verified||receipt.action!=='fill'||receipt.selection?.labelVerified||receipt.status!=='input_verified'||
+    !acknowledged.includes(receipt.operationId)||receipt.materialRef!==field.materialRef)return null;
+  const stateSha256=genericDigest(meta.state),expected=expectations.filter(row=>row.operationId===receipt.operationId&&row.fieldKey===field.fieldKey);
+  if(receipt.afterStateSha256!==stateSha256||expected.length!==1)return null;
+  const evidence=expected[0],material=knownMaterials?.get(receipt.materialRef);
+  if(evidence.stateSha256!==stateSha256||evidence.materialRef!==receipt.materialRef||evidence.sourceSha256!==receipt.sourceSha256||
+    !evidence.sourceRevision||!material?.approved||material.revision!==evidence.sourceRevision||material.sha256!==receipt.sourceSha256||
+    typeof material.text!=='string'||material.text!==meta.state||
+    !approvedMaterials.some(item=>item.materialRef===receipt.materialRef&&item.sha256===receipt.sourceSha256))return null;
+  return receipt;
+}
+
 /** 같은 승인·필드·원문 버전과 현재 상태가 모두 같을 때만 이미 받은 영수증을 재사용한다. */
 export async function genericCompletedAction({snapshot,action,coverage,receipts,expectations=[],knownMaterials,approvedMaterials,acknowledged=[]}){
   if(!['fill','select','check','upload'].includes(action.action))return null;
+  if(action.action==='fill'){
+    const query=genericVerifiedQuery({snapshot,ref:action.element_ref,coverage,receipts,expectations,knownMaterials,approvedMaterials,acknowledged});
+    if(query)return query;
+  }
   const field=coverage.field(snapshot,action.element_ref),target=snapshot.targets.get(action.element_ref);
   if(field?.status!=='confirmed'||!target)return null;
   const receipt=receipts.find(row=>row.operationId===field.operationId);

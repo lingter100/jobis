@@ -173,7 +173,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
         goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
-        history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,approvedMaterials}),...history.slice(-3)],
+        history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,approvedMaterials,receipts,
+          expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations}),...history.slice(-3)],
         elements:genericModelElements(observation),executionState:executionState({
           saveRequested:receipts.some(row=>row.saveRequested),readback:journal.readback,
           saveAcknowledged:receipts.some(row=>row.saveRequested&&row.network?.writeRequests>0&&
@@ -201,10 +202,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         expectations:journal.readbackExpectations,knownMaterials,approvedMaterials,acknowledged:journal.acknowledgedOperations});
       if(completed){
         const field=coverage.field(snapshot,proposal.suggestion.element_ref);journal.completedActionChecks??=[];
+        const queryPending=field.status==='existing_unverified';
         genericRequire(journal.completedActionChecks.filter(row=>row.progressVersion===progressVersion&&row.fieldKey===field.fieldKey).length<2,
-          'PC_GENERIC_COMPLETED_ACTION_LOOP');
-        journal.completedActionChecks.push({sequence,progressVersion,fieldKey:field.fieldKey,operationId:completed.operationId,writeDispatched:false});
-        history.push(JSON.stringify({event:'verified_action_already_complete',ref:proposal.suggestion.element_ref,result:'already_verified',write_dispatched:false}));
+          queryPending?'PC_GENERIC_QUERY_SELECTION_LOOP':'PC_GENERIC_COMPLETED_ACTION_LOOP');
+        journal.completedActionChecks.push({sequence,progressVersion,fieldKey:field.fieldKey,operationId:completed.operationId,writeDispatched:false,
+          ...(queryPending?{querySelectionPending:true}:{})});
+        history.push(JSON.stringify({event:queryPending?'verified_query_selection_pending':'verified_action_already_complete',
+          ref:proposal.suggestion.element_ref,result:queryPending?'select_required':'already_verified',write_dispatched:false}));
         await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
       }
       const beforeNext=genericForwardNeedsComparison(proposal.suggestion,chosen,coverage.currentFields(snapshot));
