@@ -1,8 +1,8 @@
 # 자소서 AI 초안·첨삭 계약
 
 - 상태: 구현
-- 결정: [ADR-0086](../adr/0086-cover-letter-openai-gpt-5-4-mini.md)
-- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md)
+- 결정: [ADR-0087](../adr/0087-cover-letter-ai-ssafy-gms.md)
+- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md)
 - Jira: 브라우저 URL 확인 실패로 신규/기존 이슈 확인·반영 대기
 
 ## 흐름과 권한
@@ -12,12 +12,12 @@
 3. 중앙 API가 로그인 회원의 최근 저장 경험을 직접 조회한다. 브라우저가 회원 ID나 경험 목록을
    지정하지 않는다.
 4. 중앙 API는 전용 서버 토큰으로 AI 서비스의 내부 경로를 호출한다.
-5. AI 서비스만 OpenAI 키를 읽어 Responses API를 `store=false`로 호출하고, 구조화 결과의 길이와
+5. AI 서비스만 GMS 팀 키를 읽어 Chat Completions API를 `store=false`로 호출하고, 구조화 결과의 길이와
    경험 ID를 검사한다.
 6. 웹은 결과·이유·근거·부족 정보를 미리 보여 준다. 사용자가 적용하기 전에는 현재 답변을 바꾸지
    않으며, 요청 이후 문항·답변·한도가 달라졌으면 늦게 도착한 결과를 적용하지 않는다.
 
-계정 이메일·닉네임·첨부 원본·채용 사이트 세션은 OpenAI에 보내지 않는다. AI 서비스는 입력·출력
+계정 이메일·닉네임·첨부 원본·채용 사이트 세션은 GMS에 보내지 않는다. AI 서비스는 입력·출력
 본문을 로그나 별도 저장소에 남기지 않는다. 모델 결과에는 저장·입력·제출 권한이 없다.
 
 ## 사용자 API
@@ -40,7 +40,7 @@
 
 ```json
 {
-  "model": "gpt-5.4-mini",
+  "model": "gpt-5.4-nano",
   "answer": "사용자에게 미리 보여 줄 제안",
   "characterCount": 680,
   "maxLength": 700,
@@ -70,8 +70,9 @@
 - 브라우저 `Origin` 헤더가 있으면 거부
 - 요청·응답 최대 256,000바이트, 중앙 API 전체 제한 시간 80초, 웹 제한 시간 90초
 - 회원별 동시 1건, API 프로세스 기준 1분당 5건. 다중 인스턴스 공통 한도는 후속 원장 연결 필요
-- OpenAI 모델 기본값: `gpt-5.4-mini`
-- OpenAI 요청: Responses API, 구조화 출력, `store=false`, reasoning effort `low`
+- GMS 모델 기본값: `gpt-5.4-nano`
+- GMS 요청: Chat Completions API, 구조화 출력, `store=false`, reasoning effort `low`
+- GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 HTTPS `gms.ssafy.io`만 허용
 - 자동 재시도·다른 모델 자동 전환 없음
 
 ## 오류
@@ -88,10 +89,11 @@
 
 | 변수 | 위치 | 설명 |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | AI 전용 환경 | OpenAI 서버 키. 웹·중앙 API에 제공하지 않음 |
-| `OPENAI_COVER_LETTER_MODEL` | AI 전용 환경 | 기본 `gpt-5.4-mini`, 필요하면 검증한 snapshot 지정 |
+| `GMS_API_KEY` | AI 전용 환경 | SSAFY GMS 팀 키. 웹·중앙 API에 제공하지 않음 |
+| `GMS_BASE_URL` | AI 전용 환경 | 기본 GMS OpenAI 호환 주소. HTTPS `gms.ssafy.io`만 허용 |
+| `GMS_COVER_LETTER_MODEL` | AI 전용 환경 | 기본 `gpt-5.4-nano`, 필요하면 검증한 모델 ID 지정 |
 | `COVER_LETTER_AI_INTERNAL_TOKEN` | API·AI 환경 | 두 서비스만 공유하는 환경별 32자 이상 토큰 |
 | `COVER_LETTER_AI_URL` | API 환경 | AI 내부 주소. 로컬 분리 실행은 `http://localhost:8000` |
 
-실제 키가 없는 테스트는 고정 합성 응답만 사용한다. 키 등록 뒤 실제 모델 품질·지연·토큰·비용과
+실제 키가 없는 테스트는 고정 합성 응답만 사용한다. 키 등록 뒤 실제 모델 품질·지연·토큰·크레딧과
 공급자 보존 조건을 후속 측정하기 전에는 운영 검증 완료로 표시하지 않는다.
