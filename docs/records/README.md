@@ -86,6 +86,7 @@
 | [TS-0074](troubleshooting/0074-chromium-redirect-policy-boundary.md) | 브라우저 리디렉션이 요청 승인 경계를 우회하던 문제 | desktop | 완료 |
 | [TS-0075](troubleshooting/0075-packaged-live-hold-read-failure.md) | 통신 단절 중 시험 도구의 미저장 앱 종료 | desktop | 진행 중 |
 | [TS-0076](troubleshooting/0076-combobox-query-resume-state.md) | 학교 검색어 ACK를 선택 완료로 오해한 재개 거절 | desktop | 해결 (재개 경계) |
+| [TS-0077](troubleshooting/0077-real-form-matching-paused-session.md) | 실제 양식 자료 선택 중단과 미저장 세션 종료 | desktop | 소스 보완 확인 · 실제 후속 대기 |
 
 ## 실험
 
