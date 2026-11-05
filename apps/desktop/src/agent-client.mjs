@@ -21,11 +21,12 @@ export class AgentClient {
   /** 모델 행동 호출만 긴 제한을 쓴다. 기존 연결·heartbeat의 제한은 바꾸지 않는다. */
   async actionCall(device, job, operation, body, signal) {
     if(!/^[a-f0-9-]{36}$/.test(job.id)||!/^[a-f0-9]{64}$/.test(job.leaseToken)||
-      !['suggest','program','authorize','request-authorize','protocol-response','resolve','allocate-source','receipt','result','resume'].includes(operation))throw new AgentError('PC_INPUT_ACTION_REQUEST_INVALID');
+      !['suggest','program','authorize','request-authorize','protocol-response','recovery-evidence','resolve','allocate-source','receipt','result','resume'].includes(operation))throw new AgentError('PC_INPUT_ACTION_REQUEST_INVALID');
     signal?.throwIfAborted();
     const path=this.devicePath(device,`/input/jobs/${job.id}/actions/${operation}`);
     const response=await this.fetcher(this.origin+path,{method:'POST',redirect:'error',credentials:'omit',
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+device.credential},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+device.credential,
+        'X-Jobis-Capabilities':'generic-action.v1,generic-protocol-recovery.v1'},
       body:JSON.stringify({...body,leaseToken:job.leaseToken,expectedOwnerId:device.ownerId}),
       signal:signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000),
     }).catch(()=>{if(signal?.aborted)throw new AgentError('PC_INPUT_CANCELLED');throw new AgentError('PC_NETWORK_UNAVAILABLE');});
@@ -39,7 +40,7 @@ export class AgentClient {
     return "/api/v1/pc-question-agent/devices/"+device.deviceId+suffix;
   }
   begin(label){return this.call("/api/v1/pc-question-agent/pairings",{label});}
-  status(d){return this.call(this.devicePath(d),undefined,d.credential,{"X-Jobis-Capabilities":"generic-action.v1"});}
+  status(d){return this.call(this.devicePath(d),undefined,d.credential,{"X-Jobis-Capabilities":"generic-action.v1,generic-protocol-recovery.v1"});}
   claim(d){return this.call(this.devicePath(d,"/claim"),{},d.credential);}
   revoke(d){return this.call(this.devicePath(d,"/revoke"),{},d.credential);}
   event(d,j,sequence,state,errorCode=null){return this.call(this.devicePath(d,"/jobs/"+j.jobId+"/events"),{generation:j.generation,leaseToken:j.leaseToken,sequence,state,errorCode},d.credential);}

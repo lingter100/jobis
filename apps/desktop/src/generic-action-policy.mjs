@@ -121,6 +121,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);
+    let outboundPayload=payload;
     const current=active;
     const requestKey=genericDigest([method,url.href,genericHash(payload)]);
     let grant = current?.grants.find(g => g.method === method && g.url === url.href && g.remaining > 0 &&
@@ -132,12 +133,20 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         current.authorizing.add(requestKey);current.requestCount++;
         await assertCurrent();
         const verified=await verifyRequest({request,plan:current.plan,evidence:current.evidence});
+        if(verified.replacementBody!==undefined){
+          genericRequire(Buffer.isBuffer(verified.replacementBody)&&verified.replacementBody.length<2_000_000&&
+            verified.originalBodySha256===genericHash(payload)&&verified.proof?.protocol?.adapter==='fairy-step.v1'&&
+            verified.proof.protocol.stage==='draft_save'&&verified.proof.protocol.recovery?.version==='fairy-prepared-draft-recovery.v1'&&
+            current.evidence.fairyDraft===true&&typeof dispatchAuthorized==='function','PC_GENERIC_RECOVERY_REQUEST_CHANGED');
+          outboundPayload=verified.replacementBody;
+        }
         genericRequire(verified.request.method===method&&verified.request.url===url.href&&
-          verified.request.bodySha256===genericHash(payload)&&verified.request.sizeBytes===payload.length,'PC_GENERIC_REQUEST_CHANGED');
-        const permit=await authorizeRequest({leaseId:current.leaseId,plan:current.plan,...verified});
+          verified.request.bodySha256===genericHash(outboundPayload)&&verified.request.sizeBytes===outboundPayload.length,'PC_GENERIC_REQUEST_CHANGED');
+        // 결합 원문은 PC 안에만 남긴다. 중앙은 실제 전송할 본문의 해시와 복구 증거만 승인한다.
+        const permit=await authorizeRequest({leaseId:current.leaseId,plan:current.plan,request:verified.request,proof:verified.proof});
         genericRequire(active===current&&!closed&&permit?.leaseId===current.leaseId&&permit.method===method&&permit.url===url.href&&
-          permit.bodySha256===genericHash(payload)&&permit.proofSha256===verified.proof.proofSha256&&permit.count===1&&
-          Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=payload.length&&permit.maxBytes<=82*1024*1024&&
+          permit.bodySha256===genericHash(outboundPayload)&&permit.proofSha256===verified.proof.proofSha256&&permit.count===1&&
+          Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=outboundPayload.length&&permit.maxBytes<=82*1024*1024&&
           Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
         grant={...permit,remaining:1,verified};current.grants.push(grant);
       }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
@@ -154,7 +163,8 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       const written={method,urlSha256:genericHash(url.href),bodySha256:grant.bodySha256,responseReceived:false,httpStatus:0};
       current.writes.push(written);current.sent.set(request,written);
       if(dispatchAuthorized&&grant.verified){
-        try{if(await dispatchAuthorized({route,request,plan:current.plan,leaseId:current.leaseId,verified:grant.verified}))return;}
+        try{if(await dispatchAuthorized({route,request,plan:current.plan,leaseId:current.leaseId,verified:grant.verified}))return;
+          genericRequire(!grant.verified.replacementBody,'PC_GENERIC_RECOVERY_DISPATCH_REQUIRED');}
         catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'PROTOCOL_RESPONSE_UNCONFIRMED');return route.abort();}
       }
       return route.continue();

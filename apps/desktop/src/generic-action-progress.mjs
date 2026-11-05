@@ -2,7 +2,7 @@ import {genericDigest,genericRequire} from './generic-action-policy.mjs';
 import {inspectGenericSelectedFiles,genericFilesMatch} from './generic-file-selection.mjs';
 
 /** 원문·자료 UUID 없는 전체 진행 요약. 상세를 줄였으면 그 개수를 명시한다. */
-export function genericProgressHistory({coverage,snapshot,bindings={},approvedMaterials=[],receipts=[],expectations=[],knownMaterials,acknowledged=[]}){
+export function genericProgressHistory({coverage,snapshot,bindings={},approvedMaterials=[],receipts=[],expectations=[],knownMaterials,acknowledged=[],protocolRecovery}){
   const summary=coverage.summary(),current=coverage.currentFields(snapshot),groups=new Map();
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef);if(key&&!groups.has(key))groups.set(key,'s'+groups.size);}
   const aliases=new Map(approvedMaterials.filter(item=>item.sourceRecordRef&&item.sourceGroupAlias)
@@ -20,6 +20,12 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
     overflow:summary.overflow,records,omitted_records:0,
     attachments:{approved:files.length,confirmed:files.filter(item=>confirmed.has(item.materialRef)).length},fields:[],omitted_fields:0,
     instruction:'Resolve selection_pending before unrelated edits: a combobox query is not a completed option selection; select the field or its linked exact option. Preserve verified values. Unused materials have unconfirmed targets, not mandatory slots. Choose navigation or add a row only from visible evidence; never invent missing data.'};
+  if(protocolRecovery){
+    result.input_scope='remaining_after_protocol_recovery';
+    result.protocol_recovery={staged_fields:protocolRecovery.restoredFields,staged_files:protocolRecovery.restoredFiles,
+      current_dom_verified:false,file_transfers:0};
+    result.instruction='Counts cover only remaining DOM inputs. Prior ACK values/references are staged for the checked draft body, not current DOM or new uploads. Do not repeat them. Select unresolved combobox options; queries are not completed selections. Act only on observed controls, preserve verified values, and review draft save after remaining fields are checked.';
+  }
   const elements=snapshot.observation?.elements??[];
   if(elements.length){
     genericRequire(elements.length<=256&&new Set(elements.map(row=>row.ref)).size===elements.length,'PC_GENERIC_PROGRESS_SNAPSHOT_INVALID');

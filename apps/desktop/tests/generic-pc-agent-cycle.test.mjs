@@ -24,8 +24,8 @@ test('내장 앱과 같은 PcAgent 자동 수신에서 공통 작업을 승인 �
     agent=new PcAgent(store,()=>{if(['awaiting_program_approval','account_required','needs_review'].includes(agent.status().state))finish();},'NO_BROWSER_ALLOWED',async()=>owner);
     agent.client=new AgentClient('https://k15b103.p.ssafy.io:28443',async(url,options)=>{
       const path=new URL(url).pathname;
-      if(path.endsWith('/actions/program')){programCalls++;return new Response('{"code":"WEB_ACTION_PROGRAM_MISSING"}',{status:404});}
-      if(path.endsWith('/input/jobs/claim')){inputClaims++;assert.equal(options.headers['X-Jobis-Capabilities'],'generic-action.v1');return Response.json({job});}
+      if(path.endsWith('/actions/program')){programCalls++;assert.equal(options.headers['X-Jobis-Capabilities'],'generic-action.v1,generic-protocol-recovery.v1');return new Response('{"code":"WEB_ACTION_PROGRAM_MISSING"}',{status:404});}
+      if(path.endsWith('/input/jobs/claim')){inputClaims++;assert.equal(options.headers['X-Jobis-Capabilities'],'generic-action.v1,generic-protocol-recovery.v1');return Response.json({job});}
       if(path.endsWith('/claim')){otherClaims++;return Response.json({job:null});}
       return Response.json({state:'active',ownerId:'100',expiresAt:device.expiresAt});
     });

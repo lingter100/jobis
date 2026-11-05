@@ -45,6 +45,7 @@ export function genericActionTransport(client) {
     authorize:(device,job,body,signal)=>client.actionCall(device,job,'authorize',body,signal),
     authorizeRequest:(device,job,body,signal)=>client.actionCall(device,job,'request-authorize',body,signal),
     protocolResponse:(device,job,body,signal)=>client.actionCall(device,job,'protocol-response',body,signal),
+    recoveryEvidence:(device,job,body,signal)=>client.actionCall(device,job,'recovery-evidence',body,signal),
     resolve:(device,job,body,signal)=>client.actionCall(device,job,'resolve',body,signal),
     allocateSource:(device,job,body,signal)=>client.actionCall(device,job,'allocate-source',body,signal),
     receipt:(device,job,body,signal)=>client.actionCall(device,job,'receipt',body,signal),
@@ -142,11 +143,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     const context={allowedOrigin:program.origin,ownerId:device.ownerId,jobId:job.id,siteSessionId:journal.siteSessionId,
       allowLoopbackForTest,assertCurrent:check};
     let proposal,request;
+    const recoverySource=program.protocolRecoverySourceJobId?
+      await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
     context.protocol=await createGenericFairyProtocol({page:session.page,journal,persist,assertCurrent:check,assertPublicUrl,
+      recoverySource,program,device,checkRecovery:async recovery=>{await checkProgram();
+        genericRequire(typeof transport.recoveryEvidence==='function','PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+        return transport.recoveryEvidence(device,job,{programId:program.id,siteSessionId:journal.siteSessionId,recovery},localSignal);},
       registerResponse:async({plan,...response})=>{await checkProgram();return transport.protocolResponse(device,job,
         {programId:program.id,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}});
     protocol=context.protocol;
+    genericRequire(!program.protocolRecoverySourceJobId||protocol?.state.recovery?.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+    if(protocol?.state.recovery)notify('protocol_recovery_prepared','이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,readOrigins:context.protocol?.readOrigins,
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
@@ -182,7 +190,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
         goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
-        history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,approvedMaterials,receipts,
+        history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,
+          approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary(),receipts,
           expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations}),...history.slice(-3)],
         elements:genericModelElements(observation),executionState:executionState({
           saveRequested:receipts.some(row=>row.saveRequested),readback:journal.readback,
@@ -307,6 +316,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
           acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
         journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+        if(receipt.saveRequested&&protocol?.state.recovery){
+          journal.readbackExpectations??=[];journal.readbackExpectations.push(...protocol.recoveryExpectations(receipt.operationId));
+        }
         await context.protocol?.record(snapshot,receipt,knownMaterials.get(receipt.materialRef));
         await coverage.receipt(snapshot,receipt);
         const material=knownMaterials.get(receipt.materialRef);
@@ -332,7 +344,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           await policy.close();await persist('readback_pending');
           try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:journal.readbackExpectations,
             openReadback,context,signal:localSignal,assertPublicUrl});
-            if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.reduce((sum,row)=>sum+(row.fileMaterials?.length??(row.materialRef?1:0)),0))
+            if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.reduce((sum,row)=>sum+(row.fileMaterials?.length??(row.materialRef?1:0)),0)+(protocol?.state.recovery?.entries.length??0))
               readback.status='partial';
           }catch(error){journal.readbackErrorCode=/^PC_[A-Z_]+$/.test(error.message)?error.message:'PC_GENERIC_READBACK_UNCONFIRMED';}
           if(readback)journal.readback=readback;

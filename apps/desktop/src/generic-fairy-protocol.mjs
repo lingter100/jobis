@@ -7,6 +7,7 @@ import { describeFairyUpload, fairyFilePurpose, fairyUploadPolicy, verifyFairyUp
 import { buildFairyDraftPlan, fairyDraftManifest } from './fairy-draft-state.mjs';
 import { draftManifestHash } from './draft-save-runner.mjs';
 import { genericDigest, genericHash, genericPlanDigest, genericRequire, GENERIC_DRAFT } from './generic-action-policy.mjs';
+import {prepareGenericFairyRecovery,composeGenericFairyRecovery,genericFairyRecoveryExpectations} from './generic-fairy-recovery.mjs';
 
 const fail=(ok,code='PC_GENERIC_PROTOCOL_CHANGED')=>genericRequire(ok,code);
 const same=(a,b)=>draftManifestHash(a)===draftManifestHash(b);
@@ -52,10 +53,21 @@ export function genericFairyRequestProof(request,plan,{stage,binding,material,ma
 }
 
 /** 원문·발급 URL은 보호 journal과 PC 메모리에만 있다. 중앙에는 원문 대신 검증 해시를 보낸다. */
-export async function createGenericFairyProtocol({page,journal,persist,assertCurrent,assertPublicUrl,registerResponse}){
+export async function createGenericFairyProtocol({page,journal,persist,assertCurrent,assertPublicUrl,registerResponse,
+  recoverySource,program,device,checkRecovery}){
   const target=genericFairyTarget(page.url());if(!target)return null;
   const state=journal.protocol??={adapter:FAIRY_ADAPTER,target,before:await readFairyState(page,target),fields:{},uploads:{}};
   fail(state.adapter===FAIRY_ADAPTER&&same(state.target,target));
+  if(program?.protocolRecoverySourceJobId){
+    const recovery=prepareGenericFairyRecovery({prior:recoverySource,program,target,current:state.before,device});
+    fail(typeof checkRecovery==='function','PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+    const accepted=await checkRecovery(recovery.evidence);
+    const entries=recovery.entries.map(row=>({operationId:row.operationId,materialRef:row.materialRef,sourceSha256:row.sourceSha256,kind:row.file?'file':'field'}));
+    fail(accepted?.accepted===true&&accepted.recoverySha256===genericPlanDigest(recovery.evidence)&&
+      Array.isArray(accepted.entries)&&accepted.entries.length===entries.length&&entries.every(row=>accepted.entries.some(item=>same(item,row))),
+      'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+    recovery.accepted=true;state.recovery=recovery;
+  }else fail(!state.recovery,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
   await persist('protocol_baseline_preserved');
   const transfer=new Map();
   const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
@@ -72,6 +84,16 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
     const name=upload?.name??await handle.getAttribute('name');
     const binding=name?fairyBinding(state.before.form,name):null;
     if(!binding)return {meta:raw};
+    const recovered=state.recovery?.entries.find(row=>row.binding.name===binding.name);
+    if(recovered){
+      fail(state.recovery.accepted&&same(recovered.binding,binding),'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+      // 복구할 원본은 화면에 넣지 않는다. 비어 있는 실제 제어만 본문 결합 대상으로 분리한다.
+      if(recovered.file){
+        fail(Array.isArray(raw.state)&&raw.state.length===0&&await handle.evaluate(e=>
+          e.parentElement.querySelector('input[name^="fileCount."]')?.value)==='0','PC_GENERIC_RECOVERY_TARGET_CHANGED');
+      }else fail((await readFairyField({handle,fairyField:binding})).value==='','PC_GENERIC_RECOVERY_TARGET_CHANGED');
+      return {preserved:true,bindingSha256:draftManifestHash(binding),recoveredForDraft:true};
+    }
     const old=fairyAt(state.before.form.values,binding.path);
     if(nonempty(old)){
       // 기존 저장 항목은 입력 성공으로 세지 않고, 원래 서버 값과 같은 경우에만 제외한다.
@@ -115,6 +137,7 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
   async function prepare({snapshot,target:t,material,uploadMaterials,payloads,plan,evidence}){
     await assertPage();
     if(plan.operation==='upload'&&!plan.alreadyMatched){
+      fail(!state.recovery,'PC_GENERIC_RECOVERY_REUPLOAD_FORBIDDEN');
       fail(t.protocolBinding?.mode==='file'&&uploadMaterials.length===1&&payloads.length===1,'PC_GENERIC_PROTOCOL_FILE_UNSUPPORTED');
       const count=await t.handle.evaluate(e=>e.parentElement.querySelector('input[name^="fileCount."]')?.value);
       fail(count==='0','PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
@@ -134,6 +157,7 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
     if(!evidence.fairy)return null;
     const row=transfer.get(plan.operationId),endpoint=`${FAIRY_API}/api/project/uploadStorage/${target.project}`;
     const url=request.url();
+    if(state.recovery)fail(request.method()!=='PUT'&&url!==endpoint,'PC_GENERIC_RECOVERY_REUPLOAD_FORBIDDEN');
     if(url!==endpoint&&url!==target.apiUrl&&url!==row?.issuedUrl)return null;
     await assertPage();fail(!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame());
     if(url===endpoint){
@@ -150,27 +174,46 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
         issuedUrlSha256:row.registration.issuedUrlSha256,fileReferenceSha256:row.registration.fileReferenceSha256}});
     }
     fail(evidence.fairyDraft&&request.method()==='POST'&&/^application\/json(?:;|$)/i.test(request.headers()['content-type']??''));
-    const body=request.postDataBuffer();fail(Buffer.isBuffer(body)&&body.length<2_000_000);
-    state.unverifiedDraft={bodyBase64:body.toString('base64'),bodySha256:genericHash(body),writeAuthorized:false};
+    const originalBody=request.postDataBuffer();fail(Buffer.isBuffer(originalBody)&&originalBody.length<2_000_000);
+    state.unverifiedDraft={bodyBase64:originalBody.toString('base64'),bodySha256:genericHash(originalBody),writeAuthorized:false};
     await persist('protocol_draft_validation_pending');
-    const rows=Object.values(state.fields),targets=new Map(),receipts=[];
+    const body=state.recovery?composeGenericFairyRecovery(originalBody,state.recovery):originalBody;
+    const rows=[...Object.values(state.fields),...(state.recovery?.entries??[])],targets=new Map(),receipts=[],recoveredValues=new Map();
     for(const item of rows){
       const binding=item.binding,key=binding.name;
+      fail(!targets.has(key),'PC_GENERIC_RECOVERY_TARGET_CHANGED');
       targets.set(key,{fairyField:binding,field:{kind:item.file?'FILE':'TEXT',filePurpose:fairyFilePurpose(binding),label:binding.label},
         state:{value:item.text},fairySelection:item.selection});
       receipts.push({fieldRef:key,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:item.sourceSha256});
+      if(state.recovery?.entries.includes(item)&&!item.file)recoveredValues.set(key,{text:item.text,sha256:item.sourceSha256});
     }
-    const draft=buildFairyDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,uploadProof:name=>state.uploads[name]});
+    const draft=buildFairyDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,recoveredValues,
+      uploadProof:name=>state.uploads[name]??state.recovery?.entries.find(row=>row.binding.name===name)?.upload});
     state.draft={before:draft.before,after:draft.after,fields:draft.private.fields,added:draft.private.added,
       bodySha256:genericHash(body),preservedBaselineSha256:draftManifestHash(state.before),
       originalPreserved:true,submissionAuthorized:false};
     await persist('protocol_draft_verified');
-    return genericFairyRequestProof(request,plan,{stage:'draft_save',binding:draft.private.fields.map(f=>f.binding),
+    const outbound=state.recovery?{...request,method:()=>request.method(),url:()=>request.url(),headers:()=>request.headers(),postDataBuffer:()=>body}:request;
+    const verified=genericFairyRequestProof(outbound,plan,{stage:'draft_save',binding:draft.private.fields.map(f=>f.binding),
       materials:rows.map(r=>({sha256:r.sourceSha256})),extra:{principalSha256:state.before.principalSha256,
-        beforeFormSha256:draft.before.formSha256,afterFormSha256:draft.after.formSha256}});
+        beforeFormSha256:draft.before.formSha256,afterFormSha256:draft.after.formSha256,
+        ...(state.recovery?{recovery:state.recovery.evidence}:{})}});
+    if(state.recovery){state.recovery.preparedBodySha256=genericHash(body);
+      verified.replacementBody=body;verified.originalBodySha256=genericHash(originalBody);}
+    return verified;
   }
   async function dispatchAuthorized({route,request,plan,leaseId,verified}){
     const stage=verified?.proof.protocol?.stage;
+    if(stage==='draft_save'&&state.recovery){
+      fail(Buffer.isBuffer(verified.replacementBody)&&verified.originalBodySha256===genericHash(request.postDataBuffer())&&
+        genericHash(verified.replacementBody)===state.recovery.preparedBodySha256&&!state.recovery.dispatched,
+        'PC_GENERIC_RECOVERY_REQUEST_CHANGED');
+      await assertPage();state.recovery.dispatched=true;await persist('protocol_recovery_draft_dispatched');
+      try{const response=await route.fetch({postData:verified.replacementBody,maxRedirects:0,timeout:15000});
+        fail(response.ok(),'PC_GENERIC_RECOVERY_SAVE_UNCONFIRMED');await route.fulfill({response});
+      }finally{verified.replacementBody.fill(0);}
+      return true;
+    }
     if(!['upload_metadata','upload_bytes'].includes(stage))return false;
     const row=transfer.get(plan.operationId);fail(row);await assertPage();
     const response=await route.fetch({maxRedirects:0,timeout:stage==='upload_metadata'?15000:20000});
@@ -211,6 +254,11 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
     await persist('protocol_field_acknowledged');
   }
   return {adapter:FAIRY_ADAPTER,readOrigins:[FAIRY_API],state,describe,selection,select,prepare,verifyRequest,dispatchAuthorized,uploaded,record,
+    recoverySummary:()=>state.recovery?{version:state.recovery.evidence.version,priorJobId:state.recovery.evidence.priorJobId,
+      recoverySha256:genericPlanDigest(state.recovery.evidence),restoredFields:state.recovery.entries.filter(row=>!row.file).length,
+      restoredFiles:state.recovery.entries.filter(row=>row.file).length,domInputs:0,fileTransfers:0,currentDomVerified:false}:null,
+    remainingMaterials:materials=>state.recovery?materials.filter(item=>!state.recovery.entries.some(row=>row.materialRef===item.materialRef)):materials,
+    recoveryExpectations:operationId=>genericFairyRecoveryExpectations(state.recovery,target,operationId),
     expectation:t=>t.protocolBinding?{adapter:FAIRY_ADAPTER,binding:t.protocolBinding,
       selection:state.fields[t.protocolBinding.name]?.selection??null,
       reference:state.uploads[t.protocolBinding.name]?.reference??null}:null,

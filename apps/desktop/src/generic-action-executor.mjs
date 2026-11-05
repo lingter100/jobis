@@ -272,7 +272,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
     }
     receipt.network=await lease.verify();
-    if(receipt.saveRequested&&context.protocol)receipt.protocolPreservation=context.protocol.preservation();
+    if(receipt.saveRequested&&context.protocol){receipt.protocolPreservation=context.protocol.preservation();
+      const recovery=context.protocol.recoverySummary?.();if(recovery)receipt.protocolRecovery=recovery;}
     await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId});
     await journal.complete(receipt);return receipt;
   } catch(error) {
