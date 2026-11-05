@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { _electron } from 'playwright';
 import { WEB_ORIGIN } from '../web-preview/settings.mjs';
 import { verifyPackageFixture } from './generic-package-flow-transport.mjs';
+import {validatePackageRecheck,verifySavedPackageFixture,runPackageExistingRecheck,packageRecheckJobHash} from './generic-package-recheck.mjs';
 
 const desktop=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const packageDir=resolve(process.argv[2]),configPath=resolve(process.argv[3]),root=dirname(configPath);
@@ -23,10 +24,22 @@ if((pollingOnly||preserveSession)&&(!resumeDir||!uiPath))throw Error('EXISTING_T
 const inspectJobArg=process.argv.find(value=>value.startsWith('--inspect-existing-job='));
 const inspectJobId=inspectJobArg?.slice('--inspect-existing-job='.length)??null;
 if(inspectJobId&&(!/^[a-f0-9-]{36}$/.test(inspectJobId)||!pollingOnly||!preserveSession))throw Error('EXISTING_JOB_READ_ONLY_REQUIRED');
+const recheckArg=process.argv.find(value=>value.startsWith('--recheck-existing-job='));
+const recheckJobId=recheckArg?.slice('--recheck-existing-job='.length)??null;
+const recheckConfigArg=process.argv.find(value=>value.startsWith('--recheck-config='));
+let recheck=null;
+if(recheckJobId||recheckConfigArg){
+  if(!recheckJobId||!recheckConfigArg||!resumeDir||!preserveSession||pollingOnly||inspectJobId)throw Error('EXISTING_JOB_RECHECK_SCOPE_REQUIRED');
+  const path=resolve(recheckConfigArg.slice('--recheck-config='.length));
+  assert.equal(dirname(path),root);assert.equal(basename(path),'package-recheck-approved.json');
+  recheck=JSON.parse(await readFile(path,'utf8'));validatePackageRecheck(recheck,recheckJobId,root);
+  await verifySavedPackageFixture(recheck);
+}
 const flowArg=process.argv.find(value=>value.startsWith('--flow-config='));
 const flowPath=flowArg?resolve(flowArg.slice('--flow-config='.length)):null;
 let flow=null;
 if(flowPath){
+  if(recheck)throw Error('RECHECK_CANNOT_START_INPUT_FLOW');
   if(!process.argv.includes('--run-approved-flow')||!resumeDir||!preserveSession||pollingOnly||
     dirname(flowPath)!==root||basename(flowPath)!=='package-flow-approved.json')throw Error('PACKAGE_FLOW_APPROVAL_REQUIRED');
   flow=JSON.parse(await readFile(flowPath,'utf8'));
@@ -60,7 +73,7 @@ const profile=resumeDir?JSON.parse(await readFile(join(resumeDir,'profile-locati
   await mkdtemp(join(tmpdir(),'jobis-native-174-generic-package-'));
 if(!profile.startsWith(join(tmpdir(),'jobis-native-174-generic-package-')))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 const build=JSON.parse(await readFile(join(packageDir,'build-info.json'),'utf8'));
-if(flow)assert.equal(build.sourceRevision,flow.packageSourceRevision);
+if(flow||recheck)assert.equal(build.sourceRevision,(flow??recheck).packageSourceRevision);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const asarPath=join(packageDir,'win-unpacked/resources/app.asar');
 const {listPackage,extractFile,statFile}=createRequire(import.meta.url)('@electron/asar');
@@ -76,6 +89,7 @@ const report={schema:'generic-package-auth.v1',scope:'packaged-app-local-central
   staticWebManifestSha256:hash(JSON.stringify(webManifest)),staticWebFiles:webManifest.length,
   electronMainSha256:hash(await extractFile(asarPath,'main.cjs')),electronPreloadSha256:hash(await extractFile(asarPath,'preload.cjs')),
   publicUrlPolicyModified:false,apiTransportInjected:true};
+if(recheck)report.scope='packaged-app-existing-job-read-only-recheck';
 if(flow){report.scope='packaged-app-local-central-real-model-synthetic-flow';report.modelCalls=null;}
 await writeFile(join(out,'profile-location.json'),JSON.stringify({profile},null,2));
 let electron,page,stage='launch';
@@ -100,26 +114,39 @@ try{
     args:['--jobis-test-user-data='+profile,'--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>'],timeout:60000});
   page=await electron.firstWindow();
   stage='api-transport';
-  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,fixtureTransportModule})=>{
+  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,fixtureTransportModule,recheckModule})=>{
     const {createRequire}=process.getBuiltinModule('module'),require=createRequire(undiciPath);
     const {Agent,Dispatcher,setGlobalDispatcher}=require(undiciPath);
     const apiDispatcher=new Agent(),events=[],fs=require('node:fs');
     globalThis.__jobisPackageAuthEvents=events;
-    let flowJobId=null;
+    let flowJobId=null,recheckCreationBody;
+    const recheckGuard=recheck?require(require('node:url').fileURLToPath(recheckModule)).createPackageRecheckGuard(recheck):null;
     const checkpoint=(update)=>{
       const prior=fs.existsSync(flow.checkpointPath)?JSON.parse(fs.readFileSync(flow.checkpointPath,'utf8')):{};
       const value={...prior,...update,updatedAt:new Date().toISOString()};
       fs.writeFileSync(flow.checkpointPath+'.tmp',JSON.stringify(value,null,2));fs.renameSync(flow.checkpointPath+'.tmp',flow.checkpointPath);
     };
-    if(flow){
+    if(flow||recheck){
       const {installPackageFixtureTransport}=require(require('node:url').fileURLToPath(fixtureTransportModule));
       const packageRequire=createRequire(app.getAppPath()+'/package.json');
-      globalThis.__jobisPackageFixture=await installPackageFixtureTransport({...flow,undiciPath,playwrightPath:packageRequire.resolve('playwright')});
+      globalThis.__jobisPackageFixture=await installPackageFixtureTransport({...flow,...recheck,undiciPath,playwrightPath:packageRequire.resolve('playwright')});
     }
     class ApiTransport extends Dispatcher{
       dispatch(options,handler){
         if(String(options.origin)!==origin||!options.path.startsWith('/api/'))throw Error('PACKAGE_TEST_NETWORK_OUT_OF_SCOPE');
         const path=options.path.split('?')[0];
+        if(recheckGuard){
+          const creating=path==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks';
+          let decision;
+          try{decision=recheckGuard.decide(path,options.method,creating?recheckCreationBody:options.body);}
+          catch(error){events.push({path,method:options.method,via:'blocked',at:Date.now(),code:'PACKAGE_RECHECK_MUTATION_FORBIDDEN'});throw error;}
+          if(creating)recheckCreationBody=undefined;
+          if(decision.startsWith('empty_')){
+            events.push({path,method:options.method,via:'suppressed-claim',status:200,at:Date.now()});
+            queueMicrotask(()=>{handler.onConnect(()=>{},null);handler.onHeaders(200,[Buffer.from('content-type'),Buffer.from('application/json')],()=>{},'OK');
+              handler.onData(Buffer.from(JSON.stringify(decision==='empty_recheck'?{recheck:null}:{job:null,draft:null,recheck:null})));handler.onComplete([]);});return true;
+          }
+        }
         const program=path.match(/^\/api\/v1\/automation-input\/jobs\/([a-f0-9-]{36})\/action-program$/);
         if(program&&options.method==='POST'){
           if(!flow||flowJobId||fs.existsSync(flow.checkpointPath))throw Error('PACKAGE_FLOW_CREATE_ALREADY_ATTEMPTED');
@@ -159,6 +186,8 @@ try{
       const method=options.method??(typeof input==='string'?'GET':input.method);
       let body=options.body;
       if(body===undefined&&typeof input!=='string'&&!['GET','HEAD'].includes(method))body=Buffer.from(await input.arrayBuffer());
+      if(recheck&&method==='POST'&&url.pathname==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks')
+        recheckCreationBody=body;
       const cookies=await target.cookies.get({url:origin});
       if(cookies.length)headers.set('Cookie',cookies.map(row=>row.name+'='+row.value).join('; '));
       const response=await fetch(url.href,{method,headers,body,redirect:'error',signal:options.signal});
@@ -175,7 +204,8 @@ try{
       const safeHeaders=new Headers(response.headers);safeHeaders.delete('set-cookie');
       return new Response(response.body,{status:response.status,headers:safeHeaders});
     };
-  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,
+  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,
+    recheckModule:pathToFileURL(join(desktop,'tests/generic-package-recheck.mjs')).href,
     fixtureTransportModule:pathToFileURL(join(desktop,'tests/generic-package-flow-transport.mjs')).href});
   stage='initial-page';
   await page.waitForURL(WEB_ORIGIN+'/',{waitUntil:'networkidle'});
@@ -222,7 +252,9 @@ try{
   report.connectedState=(await status('ready')).state;
   report.deviceView=await api('/pc-question-devices');
   assert.ok(report.deviceView.capabilities.some(items=>items?.includes('generic-action.v1')));
-  if(flow){stage='approved-flow';const {runPackageApprovedFlow}=await import('./generic-package-flow-ui.mjs');
+  if(recheck){stage='existing-job-recheck';report.recheck=await runPackageExistingRecheck(page,{outDir:out,config:recheck});
+    report.savedFixtureAfter=await verifySavedPackageFixture(recheck);}
+  else if(flow){stage='approved-flow';const {runPackageApprovedFlow}=await import('./generic-package-flow-ui.mjs');
     const deviceId=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents.find(row=>
       /\/pc-question-agent\/devices\/([a-f0-9-]{36})$/.test(row.path))?.path.match(/\/devices\/([a-f0-9-]{36})$/)?.[1]);
     report.flow=await runPackageApprovedFlow(page,{outDir:out,flow,deviceId});}
@@ -243,13 +275,14 @@ try{
     (/\/action-program$|\/actions\/|\/action-rechecks$/.test(row.path)||row.path==='/api/v1/automation-input/jobs')),false);
   report.inputClaims=events.filter(row=>row.path.endsWith('/input/jobs/claim')).length;
   report.genericRecheckClaims=events.filter(row=>row.path.endsWith('/input/action-rechecks/claim')).length;
-  assert.ok(report.inputClaims>0);assert.ok(report.genericRecheckClaims>0);
+  if(!recheck)assert.ok(report.inputClaims>0);assert.ok(report.genericRecheckClaims>0);
   if(!preserveSession){const count=events.filter(row=>row.path.endsWith('/claim')).length;await sleep(5500);
     assert.equal((await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents)).filter(row=>row.path.endsWith('/claim')).length,count);
     report.logoutStopsClaims=true;}
   report.harnessCompleted=true;
   report.success=flow?report.flow?.readback?.status==='verified'&&!report.flow?.timedOut:false;
-  if(!flow)report.success=true;
+  if(!flow)report.success=recheck?report.recheck?.success===true:true;
+  if(recheck&&!report.success)process.exitCode=1;
   if(preserveLiveFlow){const {holdPackageLiveFlow}=await import('./generic-package-live-hold.mjs');
     await holdPackageLiveFlow(page,{outDir:out,flow,report});}
 }catch(error){report.error=/^[A-Z_0-9]{1,100}$/.test(error.code??error.message)?error.code??error.message:'PACKAGE_AUTH_VERIFICATION_FAILED';
@@ -261,9 +294,22 @@ try{
   process.exitCode=1;}
 finally{
   if(electron){report.requests=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents??[]).catch(()=>[]);
-    if(flow)report.fixtureTransport=await electron.evaluate(()=>globalThis.__jobisPackageFixture?.summary()??null).catch(()=>null);
-    if(flow){report.modelSuggestionRequests=report.requests.filter(row=>row.via==='node'&&row.path.endsWith('/actions/suggest')).length;
+    if(flow||recheck)report.fixtureTransport=await electron.evaluate(()=>globalThis.__jobisPackageFixture?.summary()??null).catch(()=>null);
+    if(flow||recheck){report.modelSuggestionRequests=report.requests.filter(row=>row.via==='node'&&row.path.endsWith('/actions/suggest')).length;
       report.syntheticWriteRequests=report.fixtureTransport?.events?.filter(row=>row.method==='POST'&&row.phase==='policy_allowed_transport').length??0;}
+    if(recheck){report.forbiddenWrites=report.requests.filter(row=>row.via==='node'&&row.method!=='GET'&&
+      (/\/actions\/|\/action-program$/.test(row.path)||row.path==='/api/v1/automation-input/jobs')).length;
+      report.blockedRequests=report.requests.filter(row=>row.via==='blocked').length;
+      report.blockedFixtureWrites=report.fixtureTransport?.events?.filter(row=>row.method!=='GET').length??0;
+      try{
+        report.savedFixtureAfter=await verifySavedPackageFixture(recheck);
+        const latest=await page.evaluate(async id=>{const response=await fetch('/api/v1/automation-input/jobs/'+id,{credentials:'include',cache:'no-store'});
+          if(response.status!==200)throw Error('PACKAGE_ORIGINAL_JOB_UNAVAILABLE');return response.json();},recheck.jobId);
+        assert.equal(packageRecheckJobHash(latest),recheck.originalJobSha256,'PACKAGE_ORIGINAL_JOB_CHANGED');
+        await writeFile(join(out,'recheck-original-job-after.json'),JSON.stringify(latest,null,2));report.originalJobUnchanged=true;
+      }catch{report.success=false;report.error='PACKAGE_RECHECK_PRESERVATION_UNCONFIRMED';process.exitCode=1;}
+      if(report.forbiddenWrites||report.syntheticWriteRequests||report.modelSuggestionRequests||report.blockedRequests||report.blockedFixtureWrites){
+        report.success=false;report.error='PACKAGE_RECHECK_WRITE_OBSERVED';process.exitCode=1;}}
     report.inputClaims=report.requests.filter(row=>row.path.endsWith('/input/jobs/claim')&&row.via==='node').length;
     report.genericRecheckClaims=report.requests.filter(row=>row.path.endsWith('/input/action-rechecks/claim')&&row.via==='node').length;
     await electron.close();}

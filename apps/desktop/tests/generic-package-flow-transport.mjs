@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-export function fixtureRequestTarget(url,method,{origin,caseId,fixtureOrigin}) {
+export function fixtureRequestTarget(url,method,{origin,caseId,fixtureOrigin,readOnly=false}) {
   if(origin!=='https://example.com'||!/^http:\/\/127\.0\.0\.1:[0-9]{2,5}$/.test(fixtureOrigin)||
     Number(new URL(fixtureOrigin).port)<1024||Number(new URL(fixtureOrigin).port)>65535||!/^wa-[a-f0-9]{16}$/.test(caseId))
     throw Error('PACKAGE_FIXTURE_CONFIGURATION_INVALID');
@@ -18,7 +18,7 @@ export function fixtureRequestTarget(url,method,{origin,caseId,fixtureOrigin}) {
   if(parsed.hash&&!formPath)throw Error('PACKAGE_FIXTURE_REQUEST_OUT_OF_SCOPE');
   const filePath=new RegExp('^/files/'+caseId+'/[a-f0-9]{64}$').test(path);
   const allowed=method==='GET'&&(formPath||path==='/state/'+caseId||filePath)||
-    method==='POST'&&path==='/state/'+caseId;
+    !readOnly&&method==='POST'&&path==='/state/'+caseId;
   if(!allowed)throw Error('PACKAGE_FIXTURE_REQUEST_OUT_OF_SCOPE');
   return fixtureOrigin+path;
 }
@@ -35,7 +35,7 @@ export async function verifyPackageFixture(flow,fetcher=fetch){
 }
 
 /** Electron main에서 실제 패키지가 이미 읽은 Playwright 객체에만 시험 전송을 주입한다. */
-export async function installPackageFixtureTransport({playwrightPath,undiciPath,origin,caseId,fixtureOrigin}) {
+export async function installPackageFixtureTransport({playwrightPath,undiciPath,origin,caseId,fixtureOrigin,readOnly=false}) {
   fixtureRequestTarget(origin+'/jobis214/form/'+caseId,'GET',{origin,caseId,fixtureOrigin});
   const require=createRequire(import.meta.url),{chromium}=require(playwrightPath),{Agent,fetch}=require(undiciPath);
   const transport=new Agent(),originalLaunch=chromium.launch,events=[],browsers=new Set();
@@ -54,7 +54,7 @@ export async function installPackageFixtureTransport({playwrightPath,undiciPath,
             if(closed||overrides&&Object.keys(overrides).length)throw Error('PACKAGE_FIXTURE_TRANSPORT_OVERRIDE_FORBIDDEN');
             const request=target.request(),method=request.method(),startedAt=Date.now();
             let destination;
-            try{destination=fixtureRequestTarget(request.url(),method,{origin,caseId,fixtureOrigin});}
+            try{destination=fixtureRequestTarget(request.url(),method,{origin,caseId,fixtureOrigin,readOnly});}
             catch{events.push({contextId,method,at:startedAt,phase:'out_of_scope_blocked'});return target.abort();}
             const body=request.postDataBuffer(),headers={};
             const contentType=request.headers()['content-type'];if(contentType)headers['Content-Type']=contentType;
@@ -88,7 +88,7 @@ export async function installPackageFixtureTransport({playwrightPath,undiciPath,
   chromium.launch=launch;
   return {
     summary:()=>({schema:'packaged-policy-fixture-transport.v1',transportInjected:true,productPolicyModified:false,
-      publicDnsGuardReplaced:false,realEmployerVerified:false,redirectResponsesSupported:false,contexts,events:[...events]}),
+      publicDnsGuardReplaced:false,realEmployerVerified:false,redirectResponsesSupported:false,readOnly,contexts,events:[...events]}),
     async close(){closed=true;if(chromium.launch===launch)chromium.launch=originalLaunch;
       for(const browser of browsers)await browser.close().catch(()=>{});await transport.close();},
   };
