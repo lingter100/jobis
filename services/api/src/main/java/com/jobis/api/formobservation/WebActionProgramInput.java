@@ -99,7 +99,25 @@ public final class WebActionProgramInput {
       @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
       @NotNull @Size(max=180) List<@NotBlank @Pattern(regexp="[a-f0-9]{64}") String> materialHashes,
       @NotNull @AssertTrue Boolean originalPreserved,@NotNull @AssertFalse Boolean finalSubmission,
-      @NotNull Boolean draftIntentVerified,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String proofSha256) {}
+      @NotNull Boolean draftIntentVerified,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String proofSha256,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      @Valid ProtocolProof protocol) {}
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  public record ProtocolProof(@NotBlank @Pattern(regexp="fairy-step\\.v1") String adapter,
+      @NotBlank @Pattern(regexp="upload_metadata|upload_bytes|draft_save") String stage,
+      @NotBlank @Size(max=2048) String pageUrl,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
+      @Pattern(regexp="[a-f0-9]{64}") String priorResponseSha256,@Pattern(regexp="[a-f0-9]{64}") String issuedUrlSha256,
+      @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,@Pattern(regexp="[a-f0-9]{64}") String principalSha256,
+      @Pattern(regexp="[a-f0-9]{64}") String beforeFormSha256,@Pattern(regexp="[a-f0-9]{64}") String afterFormSha256) {}
+  public record ProtocolResponse(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,@NotNull UUID leaseId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,@Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String metadataRequestProofSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String responseSha256,@NotBlank @Size(max=2048) String issuedUrl,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
+      @Min(200) @Max(299) int responseStatus) {}
   public record RequestAuthorize(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,@NotNull UUID leaseId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,

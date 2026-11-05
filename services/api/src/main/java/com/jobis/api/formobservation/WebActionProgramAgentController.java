@@ -52,6 +52,9 @@ public class WebActionProgramAgentController {
   @PostMapping(value="/receipt",consumes="application/json") ResponseEntity<?> receipt(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(service.receipt(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Receipt.class)));
   }
+  @PostMapping(value="/protocol-response",consumes="application/json") ResponseEntity<?> protocolResponse(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
+    String credential=credential(request);return ok(service.protocolResponse(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.ProtocolResponse.class)));
+  }
   @PostMapping(value="/request-authorize",consumes="application/json") ResponseEntity<?> requestAuthorize(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(service.authorizeRequest(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.RequestAuthorize.class)));
   }

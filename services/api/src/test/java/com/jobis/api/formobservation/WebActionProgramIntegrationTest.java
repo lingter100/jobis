@@ -834,6 +834,74 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var stored=(Map<?,?>)jobs.get(1,(String)prepared.job.get("id")).get("result");
     assertThat(((Map<?,?>)stored.get("completion")).get("missingRequired")).isEqualTo(completion.get("missingRequired"));
   }
+  Prepared readyFairyProgram() throws Exception {
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl","https://kimm.fairy.im/application/application-forms/42?page=3","title","합성 프로토콜","positionName","시험"));
+    return readyProgram();
+  }
+  Map<String,Object> fairyProposal(Prepared prepared,String action,Map<String,Object> element) throws Exception {
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action",action,"element_ref","e0"),"synthetic"));
+    var observed=new LinkedHashMap<>(element);observed.putIfAbsent("role","");
+    var request=proposalInput(prepared,1);request.put("pageOrigin","https://kimm.fairy.im");request.put("elements",List.of(observed));
+    return body(pcAction(prepared,"suggest",request).andExpect(status().isOk()));
+  }
+  Map<String,Object> fairyLease(Prepared prepared,Map<String,Object> proposal,Map<String,Object> material,String operation) throws Exception {
+    var input=authorization(prepared,proposal,material);var plan=(Map<String,Object>)input.get("plan");
+    plan.put("origin","https://kimm.fairy.im");plan.put("pageUrl","https://kimm.fairy.im/application/application-forms/42?page=3");plan.put("operation",operation);
+    input.put("requestSha256",FormWorkspaceService.hash(plan));return body(pcAction(prepared,"authorize",input).andExpect(status().isOk()));
+  }
+  Map<String,Object> fairyProtocol(String stage) {
+    return new LinkedHashMap<>(Map.of("adapter","fairy-step.v1","stage",stage,"pageUrl","https://kimm.fairy.im/application/application-forms/42?page=3","fieldBindingSha256","d".repeat(64)));
+  }
+  Map<String,Object> proofInput(Map<String,Object> source,String method,String url,String type,String digest,long size,Map<String,Object> protocol) {
+    var changed=new HashMap<>(source);var request=new LinkedHashMap<>((Map<String,Object>)source.get("request"));
+    request.put("method",method);request.put("url",url);request.put("contentType",type);request.put("bodySha256",digest);request.put("sizeBytes",size);
+    var proof=new LinkedHashMap<>((Map<String,Object>)source.get("proof"));proof.remove("proofSha256");
+    if(protocol==null)proof.remove("protocol");else proof.put("protocol",protocol);
+    proof.put("proofSha256",FormWorkspaceService.hash(Map.of("request",request,"proof",new LinkedHashMap<>(proof))));changed.put("request",request);changed.put("proof",proof);return changed;
+  }
+  @Test void fairyUploadRequiresMetadataResponseBindingBeforeOneExactByteTransfer() throws Exception {
+    var prepared=readyFairyProgram();var proposal=fairyProposal(prepared,"upload",Map.of("ref","e0","tag","input","type","file","name","성적증명서","accept",List.of(".pdf"),"valuePresent",false));
+    var material=resolve(prepared,proposal);var lease=fairyLease(prepared,proposal,material,"upload");var file=(Map<String,Object>)material.get("file");
+    String source=(String)material.get("sha256"),url="https://storage.example.com/object?signature=private-marker";
+    var base=fileRequest(prepared,proposal,material,lease,List.of(source),"1".repeat(64));
+    var metadata=proofInput(base,"POST","https://app.fairy.im/api/project/uploadStorage/42","multipart/form-data","1".repeat(64),500,fairyProtocol("upload_metadata"));
+    var bytesProtocol=fairyProtocol("upload_bytes");bytesProtocol.put("priorResponseSha256","2".repeat(64));bytesProtocol.put("issuedUrlSha256",FormObservationValidator.hash(url));bytesProtocol.put("fileReferenceSha256","3".repeat(64));
+    var bytes=proofInput(base,"PUT",url,(String)file.get("mimeType"),source,((Number)file.get("sizeBytes")).longValue(),bytesProtocol);
+    pcAction(prepared,"request-authorize",bytes).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_RESPONSE_REQUIRED"));
+    pcAction(prepared,"request-authorize",proofInput(metadata,"POST","https://app.fairy.im/api/project/uploadStorage/43","multipart/form-data","1".repeat(64),500,fairyProtocol("upload_metadata"))).andExpect(status().isUnprocessableContent());
+    pcAction(prepared,"request-authorize",proofInput(metadata,"POST","https://app.fairy.im/api/project/uploadStorage/42","multipart/form-data","1".repeat(64),500,null)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_SCOPE_MISMATCH"));
+    var response=deviceBody(prepared);for(String key:List.of("sequence","siteSessionId","observationHash","pageRevision","leaseId","operationId"))response.put(key,metadata.get(key));
+    response.put("metadataRequestProofSha256",((Map<?,?>)metadata.get("proof")).get("proofSha256"));response.put("responseSha256","2".repeat(64));response.put("issuedUrl",url);
+    response.put("fileReferenceSha256","3".repeat(64));response.put("sourceSha256",source);response.put("fieldBindingSha256","d".repeat(64));response.put("responseStatus",200);
+    pcAction(prepared,"protocol-response",response).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_METADATA_REQUIRED"));
+    pcAction(prepared,"request-authorize",metadata).andExpect(status().isOk());
+    pcAction(prepared,"request-authorize",bytes).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_RESPONSE_REQUIRED"));
+    var wrong=new HashMap<>(response);wrong.put("sourceSha256","f".repeat(64));pcAction(prepared,"protocol-response",wrong).andExpect(status().isConflict());
+    wrong=new HashMap<>(response);wrong.put("issuedUrl","https://127.0.0.1/object?signature=x");pcAction(prepared,"protocol-response",wrong).andExpect(status().isUnprocessableContent());
+    pcAction(prepared,"protocol-response",response).andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(true));
+    pcAction(prepared,"protocol-response",response).andExpect(status().isOk());
+    wrong=new HashMap<>(response);wrong.put("responseSha256","4".repeat(64));pcAction(prepared,"protocol-response",wrong).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_RESPONSE_CONFLICT"));
+    pcAction(prepared,"request-authorize",proofInput(bytes,"PUT",url,"image/png",source,((Number)file.get("sizeBytes")).longValue(),bytesProtocol)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RAW_FILE_CHANGED"));
+    var altered=new HashMap<>(bytesProtocol);altered.put("fileReferenceSha256","5".repeat(64));
+    pcAction(prepared,"request-authorize",proofInput(bytes,"PUT",url,(String)file.get("mimeType"),source,((Number)file.get("sizeBytes")).longValue(),altered)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_RESPONSE_CHANGED"));
+    pcAction(prepared,"request-authorize",bytes).andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1));
+    pcAction(prepared,"request-authorize",bytes).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_ALREADY_GRANTED"));
+    String stored=jdbc.queryForObject("SELECT request_grants_json FROM automation_action_lease WHERE id=?",String.class,lease.get("leaseId"));
+    assertThat(stored).doesNotContain("private-marker","storage.example.com","kimm.fairy.im","proof.pdf");
+    assertThat(((List<?>)FormObservationValidator.read(stored).get("requests"))).hasSize(2);
+  }
+  @Test void fairyDraftAllowsOnlyCurrentStepTemporarySaveAndPreservedBaseline() throws Exception {
+    var prepared=readyFairyProgram();var proposal=fairyProposal(prepared,"click",Map.of("ref","e0","tag","button","type","button","name","임시저장"));
+    var lease=fairyLease(prepared,proposal,Map.of(),"click");
+    var base=fileRequest(prepared,proposal,Map.of(),lease,List.of(),"1".repeat(64));var proof=(Map<String,Object>)base.get("proof");proof.put("effect","draft_save");proof.put("draftIntentVerified",true);
+    var protocol=fairyProtocol("draft_save");protocol.put("principalSha256","6".repeat(64));protocol.put("beforeFormSha256","7".repeat(64));protocol.put("afterFormSha256","7".repeat(64));
+    var request=proofInput(base,"POST","https://app.fairy.im/api/project/42/3/forms","application/json","1".repeat(64),800,protocol);
+    var wrong=new HashMap<>(protocol);wrong.put("afterFormSha256","8".repeat(64));pcAction(prepared,"request-authorize",proofInput(request,"POST","https://app.fairy.im/api/project/42/3/forms","application/json","1".repeat(64),800,wrong)).andExpect(status().isUnprocessableContent());
+    wrong=new HashMap<>(protocol);wrong.put("pageUrl","https://kimm.fairy.im/application/application-forms/42?page=2");pcAction(prepared,"request-authorize",proofInput(request,"POST","https://app.fairy.im/api/project/42/2/forms","application/json","1".repeat(64),800,wrong)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_PAGE_CHANGED"));
+    pcAction(prepared,"request-authorize",proofInput(request,"POST","https://app.fairy.im/api/project/42/3/submit","application/json","1".repeat(64),800,protocol)).andExpect(status().isUnprocessableContent());
+    pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
+    pcAction(prepared,"request-authorize",request).andExpect(status().isConflict());
+  }
   @Test void programNetworkLeaseBindsVerifiedRequestOnceAndStoresNoRawUrl() throws Exception {
     var prepared=readyEducationProgram("school","합성 학교");var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
     var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");plan.put("sourceScopeKey","d".repeat(64));
