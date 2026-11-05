@@ -570,6 +570,18 @@ erDiagram
     app_member ||--o{ admin_audit_log : "행위(관리자)"
     app_member ||--o| admin_profile : "권한·프로필(관리자만)"
     app_member ||--o{ member_sanction : "제재 이력"
+    app_member ||--o{ admin_privacy_access_log : "개인정보 조회(관리자)"
+
+    admin_privacy_access_log {
+        BIGINT id PK
+        BIGINT admin_member_id FK
+        VARCHAR action "MEMBER_LIST | MEMBER_DETAIL | MEMBER_EMAIL_VIEW | INQUIRY_DETAIL"
+        VARCHAR target_type "MEMBER | INQUIRY, 목록은 NULL"
+        BIGINT target_id
+        JSON detail_json "조회 조건·결과 회원 ID"
+        VARCHAR client_ip
+        DATETIME created_at
+    }
 
     member_sanction {
         BIGINT id PK
@@ -620,6 +632,7 @@ erDiagram
 | 권한 단계 | 최고 관리자(`SUPER`)만 관리자 계정 발급·이용 중지·다시 사용·해지·권한 변경을 한다. 운영자(`OPERATOR`)는 공지·FAQ·문의·회원·신고. 첫 관리자는 최고 관리자, 새 발급 계정은 운영자다. 이용 중인 최고 관리자는 최소 1명을 유지한다 ([ADR-0086](../adr/0086-admin-levels-and-revocation.md)) |
 | 해지 | 퇴사·자격 상실. `app_member.status = SUSPENDED` + `admin_profile.revoked_at`. 되돌릴 수 없고 세션을 모두 폐기한다. 업무 연락처만 지우고 실명·소속은 감사 로그 식별용으로 남긴다. 관리자 계정은 회원 탈퇴 대상이 아니다 |
 | 회원 제재 | 경고는 기록만, 정지는 `app_member.status`·`suspended_until`과 함께 바꾼다. 재정지는 기존 정지를 대체, 영구 정지 중에는 해제 후 다시 정지. 기간 정지는 10분마다·로그인 시 자동 해제하고 해제 정보는 같은 행에 남긴다. 탈퇴해도 보존한다 ([ADR-0087](../adr/0087-member-sanctions.md)) |
+| 개인정보 조회 기록 | 회원 목록·상세 조회, 전체 이메일 보기, 문의 상세 열람을 조회와 같은 요청에서 남긴다. 추가 전용, 2년 보관 후 정리, 최고 관리자만 점검 ([ADR-0088](../adr/0088-privacy-access-log.md)) |
 | 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
 | 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
 | 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |

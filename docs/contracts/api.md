@@ -487,7 +487,7 @@ API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BO
 
 ### 회원 관리
 
-WF-ADM-08·[ADR-0087](../adr/0087-member-sanctions.md). 개인 이력·자소서·첨부·채용 사이트 세션은 보여 주지 않는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다. **이메일은 가린 값**(`us**@example.com`, 아이디 앞 2글자 + `**`, 2글자 이하면 첫 글자 + `**`, 도메인 그대로)만 주고 전체 이메일은 보기 API로만 준다.
+WF-ADM-08·[ADR-0087](../adr/0087-member-sanctions.md). 개인 이력·자소서·첨부·채용 사이트 세션은 보여 주지 않는다. 회원 목록·단건·상세 조회와 전체 이메일 보기는 [개인정보 조회 기록](#개인정보-조회-기록)에 남는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다. **이메일은 가린 값**(`us**@example.com`, 아이디 앞 2글자 + `**`, 2글자 이하면 첫 글자 + `**`, 도메인 그대로)만 주고 전체 이메일은 보기 API로만 준다.
 
 | 메서드·경로 | 동작 |
 | --- | --- |
@@ -549,6 +549,38 @@ WF-ADM-08·[ADR-0087](../adr/0087-member-sanctions.md). 개인 이력·자소서
 - 정지로 숨긴 글·댓글마다 `REPORT_HIDE` 감사 로그(사유 `이용 정지에 따른 숨김`, 변경 내용 `bySuspension: true`)를 남기고, `MEMBER_SUSPEND` 변경 내용에 숨긴 수(`hiddenPosts`·`hiddenComments`)를 더한다. 이미 숨긴 글·댓글은 남은 접수 신고만 닫는다. 정지를 해제해도 자동으로 복구하지 않는다.
 - 관리자 계정 제재는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 탈퇴한 회원 제재는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
 - 감사 로그 `MEMBER_WARN`·`MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
+
+### 개인정보 조회 기록
+
+[ADR-0088](../adr/0088-privacy-access-log.md). 관리자가 회원 목록·검색(`MEMBER_LIST`), 회원 단건·상세(`MEMBER_DETAIL`), 전체 이메일 보기(`MEMBER_EMAIL_VIEW`), 문의 상세(`INQUIRY_DETAIL`)를 조회하면 같은 요청에서 기록 1건을 남긴다. 기록에 실패하면 조회도 실패하고, 없는 대상(404)은 기록하지 않는다. 기록은 2년 보관 후 매일 04:10에 지워지며 수정·삭제 API는 없다.
+
+#### `GET /admin/privacy-access-logs?from&to&adminId&action&page&size`
+
+최고 관리자만 쓴다(운영자 `403 ACCESS_DENIED`). `from`·`to`는 한국 날짜 `YYYY-MM-DD`이고 `to`는 그날 끝까지 포함한다. `action`은 위 네 값, `size`는 기본 50·최대 100이다. 최신순.
+
+```json
+{
+  "items": [
+    {
+      "id": 31,
+      "createdAt": "2026-11-05T02:10:00Z",
+      "adminId": 1,
+      "adminNickname": "admin",
+      "action": "MEMBER_LIST",
+      "targetType": null,
+      "targetId": null,
+      "detail": "{\"query\":\"user1\",\"page\":0,\"memberIds\":[12]}",
+      "clientIp": "203.0.113.7"
+    }
+  ],
+  "page": 0,
+  "size": 50,
+  "hasNext": false
+}
+```
+
+- `targetType`은 `MEMBER` · `INQUIRY`이고 목록 조회는 `null`이다(결과 회원 ID는 `detail`에 있다). 문의 상세의 `detail`에는 문의한 회원 ID(`memberId`)가 있다.
+- `detail`은 JSON 문자열이며 이메일 원문·문의 본문은 담지 않는다.
 
 ## 공지사항 API
 
