@@ -3,6 +3,7 @@ package com.jobis.api.admin.member;
 import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.auth.web.AuthenticatedMember;
 import jakarta.validation.Valid;
+import java.util.Map;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,9 +19,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminMemberController {
 
   private final AdminMemberService memberService;
+  private final AdminMemberDetailService detailService;
 
-  public AdminMemberController(AdminMemberService memberService) {
+  public AdminMemberController(
+      AdminMemberService memberService, AdminMemberDetailService detailService) {
     this.memberService = memberService;
+    this.detailService = detailService;
   }
 
   @GetMapping
@@ -38,12 +42,26 @@ public class AdminMemberController {
     return memberService.get(memberId);
   }
 
+  /** 회원 상세: 기본 정보(이메일 가림)·제재 이력·받은 신고·문의 목록. */
+  @GetMapping("/{memberId}/detail")
+  AdminMemberDetail detail(@PathVariable Long memberId) {
+    return detailService.detail(memberId);
+  }
+
+  /** 전체 이메일. 관리자가 '보기'를 누를 때만 부른다. */
+  @GetMapping("/{memberId}/email")
+  Map<String, String> email(@PathVariable Long memberId) {
+    return Map.of("email", memberService.email(memberId));
+  }
+
+  /** 경고·기간 정지·영구 정지. 종류를 생략하면 영구 정지다. */
   @PostMapping("/{memberId}/suspend")
   AdminMemberView suspend(
       @AuthenticationPrincipal AuthenticatedMember admin,
       @PathVariable Long memberId,
       @Valid @RequestBody SuspendMemberRequest request) {
-    return memberService.suspend(admin.id(), memberId, request.reason());
+    return memberService.suspend(
+        admin.id(), memberId, request.typeOrDefault(), request.reason());
   }
 
   @PostMapping("/{memberId}/unsuspend")

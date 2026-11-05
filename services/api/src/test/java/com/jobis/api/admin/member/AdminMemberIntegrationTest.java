@@ -1,6 +1,7 @@
 package com.jobis.api.admin.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -9,8 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.admin.account.AdminAccountService;
 import jakarta.servlet.http.Cookie;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +45,7 @@ class AdminMemberIntegrationTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired DataSource dataSource;
   @Autowired AdminAccountService accountService;
+  @Autowired MemberSanctionService sanctionService;
 
   private Cookie admin;
 
@@ -55,6 +61,9 @@ class AdminMemberIntegrationTest {
   void cleanDatabase() {
     for (String table :
         List.of(
+            "member_sanction",
+            "content_report",
+            "inquiry",
             "admin_audit_log",
             "member_session",
             "member_oauth_identity",
@@ -75,7 +84,7 @@ class AdminMemberIntegrationTest {
         .perform(get("/api/v1/admin/members").cookie(admin))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items.length()").value(3))
-        .andExpect(jsonPath("$.items[0].email").value("third@example.com"))
+        .andExpect(jsonPath("$.items[0].email").value("th**@example.com"))
         .andExpect(jsonPath("$.items[0].role").value("USER"))
         .andExpect(jsonPath("$.items[0].passwordHash").doesNotExist())
         .andExpect(jsonPath("$.hasNext").value(false));
@@ -86,7 +95,7 @@ class AdminMemberIntegrationTest {
     mockMvc
         .perform(get("/api/v1/admin/members").param("query", "첫").cookie(admin))
         .andExpect(jsonPath("$.items.length()").value(1))
-        .andExpect(jsonPath("$.items[0].email").value("first@example.com"));
+        .andExpect(jsonPath("$.items[0].email").value("fi**@example.com"));
     mockMvc
         .perform(get("/api/v1/admin/members").param("query", "%").cookie(admin))
         .andExpect(jsonPath("$.items.length()").value(0));
@@ -118,7 +127,11 @@ class AdminMemberIntegrationTest {
     mockMvc
         .perform(login("user@example.com"))
         .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value("ACCOUNT_UNAVAILABLE"));
+        .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"))
+        .andExpect(jsonPath("$.message").value(containsString("광고 도배")))
+        .andExpect(jsonPath("$.message").value(containsString("영구")))
+        .andExpect(jsonPath("$.details.reason").value("광고 도배"))
+        .andExpect(jsonPath("$.details.suspendedUntil").doesNotExist());
 
     mockMvc
         .perform(unsuspend(userId, null))
@@ -188,6 +201,182 @@ class AdminMemberIntegrationTest {
   }
 
   @Test
+  void emailIsMaskedEverywhereExceptRevealApi() throws Exception {
+    Cookie user = signup("user1@example.com", "가림회원");
+    long userId = memberId(user);
+
+    mockMvc
+        .perform(get("/api/v1/admin/members/" + userId).cookie(admin))
+        .andExpect(jsonPath("$.email").value("us**@example.com"));
+    mockMvc
+        .perform(suspend(userId, "SUSPEND_3D", "광고"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("us**@example.com"));
+    mockMvc
+        .perform(get("/api/v1/admin/members/" + userId + "/detail").cookie(admin))
+        .andExpect(jsonPath("$.member.email").value("us**@example.com"));
+    mockMvc
+        .perform(get("/api/v1/admin/members/" + userId + "/email").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("user1@example.com"));
+
+    Cookie other = signup("other@example.com", "다른회원");
+    mockMvc
+        .perform(get("/api/v1/admin/members/" + userId + "/email").cookie(other))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/v1/admin/members/" + userId + "/email"))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void warningIsRecordedWithoutRestrictingTheMember() throws Exception {
+    Cookie user = signup("warn@example.com", "경고회원");
+    long userId = memberId(user);
+
+    mockMvc
+        .perform(suspend(userId, "WARNING", "욕설 주의"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.suspendedUntil").doesNotExist());
+    mockMvc.perform(get("/api/v1/auth/me").cookie(user)).andExpect(status().isOk());
+    mockMvc.perform(login("warn@example.com")).andExpect(status().isOk());
+
+    assertThat(audits("MEMBER_WARN"))
+        .singleElement()
+        .satisfies(row -> assertThat(row.get("reason")).isEqualTo("욕설 주의"));
+    assertThat(audits("MEMBER_SUSPEND")).isEmpty();
+    assertThat(sanctions(userId))
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.get("sanction_type")).isEqualTo("WARNING");
+              assertThat(row.get("ends_at")).isNull();
+              assertThat(row.get("released_at")).isNull();
+            });
+  }
+
+  @Test
+  void periodSuspensionIsReplacedButPermanentMustBeReleasedFirst() throws Exception {
+    Cookie user = signup("period@example.com", "기간회원");
+    long userId = memberId(user);
+    Instant before = Instant.now();
+
+    mockMvc
+        .perform(suspend(userId, "SUSPEND_7D", "도배"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SUSPENDED"));
+    Instant until = suspendedUntil(userId);
+    assertThat(until)
+        .isBetween(
+            before.plus(Duration.ofDays(7)).minusSeconds(2),
+            Instant.now().plus(Duration.ofDays(7)).plusSeconds(2));
+    mockMvc
+        .perform(login("period@example.com"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"))
+        .andExpect(jsonPath("$.message").value(containsString("까지(한국 시간)")))
+        .andExpect(jsonPath("$.details.suspendedUntil").exists());
+
+    mockMvc.perform(suspend(userId, "SUSPEND_3D", "재발")).andExpect(status().isOk());
+    assertThat(suspendedUntil(userId)).isBefore(until);
+    List<Map<String, Object>> rows = sanctions(userId);
+    assertThat(rows).hasSize(2);
+    assertThat(rows.get(0).get("release_reason")).isEqualTo("새 정지로 대체");
+    assertThat(rows.get(0).get("released_at")).isNotNull();
+    assertThat(rows.get(1).get("sanction_type")).isEqualTo("SUSPEND_3D");
+    assertThat(rows.get(1).get("released_at")).isNull();
+    assertThat(audits("MEMBER_SUSPEND").get(1).get("detail_json").toString())
+        .contains("SUSPEND_3D", "replacedSanctionId");
+
+    mockMvc.perform(suspend(userId, "PERMANENT", "상습")).andExpect(status().isOk());
+    assertThat(suspendedUntil(userId)).isNull();
+    mockMvc
+        .perform(suspend(userId, "SUSPEND_3D", "다시 기간으로"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("MEMBER_PERMANENTLY_SUSPENDED"));
+
+    mockMvc.perform(unsuspend(userId, "이의 수용")).andExpect(status().isOk());
+    assertThat(sanctions(userId).get(2).get("release_reason")).isEqualTo("이의 수용");
+    assertThat(sanctions(userId).get(2).get("released_by")).isNotNull();
+  }
+
+  @Test
+  void expiredSuspensionsAreReleasedBySchedulerAndAtLogin() throws Exception {
+    long scheduled = memberId(signup("auto@example.com", "자동해제"));
+    long atLogin = memberId(signup("login@example.com", "로그인해제"));
+    mockMvc.perform(suspend(scheduled, "SUSPEND_3D", "도배")).andExpect(status().isOk());
+    mockMvc.perform(suspend(atLogin, "SUSPEND_3D", "도배")).andExpect(status().isOk());
+
+    // 자동 해제 작업: 종료 시각 직전에는 그대로, 지나면 해제
+    Instant until = suspendedUntil(scheduled);
+    assertThat(sanctionService.releaseExpired(until.minusSeconds(1))).isZero();
+    assertThat(sanctionService.releaseExpired(until.plusSeconds(1))).isEqualTo(2);
+    assertThat(statusOf(scheduled)).isEqualTo("ACTIVE");
+    assertThat(sanctions(scheduled).get(0).get("release_reason")).isEqualTo("기간 만료");
+    assertThat(sanctions(scheduled).get(0).get("released_by")).isNull();
+    mockMvc.perform(login("auto@example.com")).andExpect(status().isOk());
+
+    // 작업 주기 사이에 기간이 끝났으면 로그인할 때 바로 해제한다.
+    long again = memberId(signup("again@example.com", "다시정지"));
+    mockMvc.perform(suspend(again, "SUSPEND_3D", "도배")).andExpect(status().isOk());
+    Timestamp past = Timestamp.from(Instant.now().minus(Duration.ofMinutes(1)));
+    jdbc.update("UPDATE app_member SET suspended_until = ? WHERE id = ?", past, again);
+    jdbc.update("UPDATE member_sanction SET ends_at = ? WHERE member_id = ?", past, again);
+    mockMvc.perform(login("again@example.com")).andExpect(status().isOk());
+    assertThat(statusOf(again)).isEqualTo("ACTIVE");
+    assertThat(sanctions(again).get(0).get("release_reason")).isEqualTo("기간 만료");
+  }
+
+  @Test
+  void detailShowsSanctionsReceivedReportsAndInquiriesWithoutBodies() throws Exception {
+    Cookie user = signup("detail@example.com", "상세회원");
+    long userId = memberId(user);
+    long reporter = memberId(signup("reporter@example.com", "신고자"));
+    mockMvc.perform(suspend(userId, "WARNING", "첫 경고")).andExpect(status().isOk());
+    mockMvc.perform(suspend(userId, "SUSPEND_7D", "두 번째")).andExpect(status().isOk());
+    Timestamp now = Timestamp.from(Instant.now());
+    jdbc.update(
+        "INSERT INTO content_report (target_type, target_id, reporter_id, reason, status, "
+            + "created_at, updated_at) VALUES ('MEMBER', ?, ?, '사칭 계정', 'RECEIVED', ?, ?)",
+        userId, reporter, now, now);
+    jdbc.update(
+        "INSERT INTO content_report (target_type, target_id, reporter_id, reason, status, "
+            + "created_at, updated_at) VALUES ('MEMBER', ?, ?, '다른 사람 신고', 'RECEIVED', ?, ?)",
+        reporter, userId, now, now);
+    jdbc.update(
+        "INSERT INTO inquiry (inquiry_no, member_id, client_request_id, inquiry_type, content, "
+            + "status, privacy_agreed_at, created_at, updated_at) VALUES "
+            + "('INQ-20261105-0001', ?, ?, 'SERVICE', '비밀 문의 본문', 'RECEIVED', ?, ?, ?)",
+        userId, UUID.randomUUID().toString(), now, now, now);
+
+    mockMvc
+        .perform(get("/api/v1/admin/members/" + userId + "/detail").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.member.id").value(userId))
+        .andExpect(jsonPath("$.member.status").value("SUSPENDED"))
+        .andExpect(jsonPath("$.sanctions.length()").value(2))
+        .andExpect(jsonPath("$.sanctions[0].type").value("SUSPEND_7D"))
+        .andExpect(jsonPath("$.sanctions[0].createdByNickname").value("admin"))
+        .andExpect(jsonPath("$.sanctions[0].endsAt").exists())
+        .andExpect(jsonPath("$.sanctions[1].type").value("WARNING"))
+        .andExpect(jsonPath("$.receivedReports.length()").value(1))
+        .andExpect(jsonPath("$.receivedReports[0].reason").value("사칭 계정"))
+        .andExpect(jsonPath("$.receivedReports[0].targetType").value("MEMBER"))
+        .andExpect(jsonPath("$.receivedReports[0].reporterId").doesNotExist())
+        .andExpect(jsonPath("$.inquiries.length()").value(1))
+        .andExpect(jsonPath("$.inquiries[0].inquiryNo").value("INQ-20261105-0001"))
+        .andExpect(jsonPath("$.inquiries[0].content").doesNotExist());
+    String body =
+        mockMvc
+            .perform(get("/api/v1/admin/members/" + userId + "/detail").cookie(admin))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(body).doesNotContain("비밀 문의 본문", "detail@example.com");
+  }
+
+  @Test
   void usersCannotUseMemberAdminApi() throws Exception {
     Cookie user = signup("user@example.com", "일반회원");
     mockMvc.perform(get("/api/v1/admin/members").cookie(user)).andExpect(status().isForbidden());
@@ -210,6 +399,34 @@ class AdminMemberIntegrationTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"reason\":\"%s\"}".formatted(reason)),
         admin);
+  }
+
+  private MockHttpServletRequestBuilder suspend(long memberId, String type, String reason)
+      throws Exception {
+    return withCsrf(
+        post("/api/v1/admin/members/" + memberId + "/suspend")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"type\":\"%s\",\"reason\":\"%s\"}".formatted(type, reason)),
+        admin);
+  }
+
+  private List<Map<String, Object>> sanctions(long memberId) {
+    return jdbc.queryForList(
+        "SELECT sanction_type, ends_at, released_at, released_by, release_reason "
+            + "FROM member_sanction WHERE member_id = ? ORDER BY id",
+        memberId);
+  }
+
+  private Instant suspendedUntil(long memberId) {
+    Timestamp value =
+        jdbc.queryForObject(
+            "SELECT suspended_until FROM app_member WHERE id = ?", Timestamp.class, memberId);
+    return value == null ? null : value.toInstant();
+  }
+
+  private String statusOf(long memberId) {
+    return jdbc.queryForObject(
+        "SELECT status FROM app_member WHERE id = ?", String.class, memberId);
   }
 
   private MockHttpServletRequestBuilder unsuspend(long memberId, String reason) throws Exception {

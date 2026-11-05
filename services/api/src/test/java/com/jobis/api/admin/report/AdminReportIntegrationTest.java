@@ -65,6 +65,7 @@ class AdminReportIntegrationTest {
   void cleanDatabase() {
     for (String table :
         List.of(
+            "member_sanction",
             "admin_audit_log",
             "content_report",
             "community_poll_vote",
@@ -214,6 +215,52 @@ class AdminReportIntegrationTest {
     mockMvc
         .perform(get("/api/v1/admin/reports").param("status", "REJECTED").cookie(admin))
         .andExpect(jsonPath("$.items.length()").value(1));
+  }
+
+  @Test
+  void memberReportWarningClosesReportsWithoutHidingOrSuspending() throws Exception {
+    long reported = createPost("신고된 글");
+    report(first, "POST", reported, "광고").andExpect(status().isCreated());
+    report(first, "MEMBER", writerId, "사칭").andExpect(status().isCreated());
+
+    mockMvc
+        .perform(
+            withCsrf(
+                post("/api/v1/admin/reports/MEMBER/" + writerId + "/suspend-member")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"type\":\"WARNING\",\"reason\":\"주의\"}"),
+                admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target.memberStatus").value("ACTIVE"))
+        .andExpect(jsonPath("$.reports[0].status").value("RESOLVED"));
+    assertThat(hiddenAt("community_post", reported)).isNull();
+    assertThat(audits("MEMBER_WARN").get(0).get("detail_json").toString())
+        .contains("\"reports\":1", "WARNING");
+    assertThat(audits("MEMBER_SUSPEND")).isEmpty();
+    login("writer@example.com").andExpect(status().isOk());
+  }
+
+  @Test
+  void memberReportCanGivePeriodSuspension() throws Exception {
+    report(first, "MEMBER", writerId, "사칭").andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            withCsrf(
+                post("/api/v1/admin/reports/MEMBER/" + writerId + "/suspend-member")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"type\":\"SUSPEND_30D\",\"reason\":\"사칭\"}"),
+                admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target.memberStatus").value("SUSPENDED"));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT sanction_type FROM member_sanction WHERE member_id = ?",
+                String.class,
+                writerId))
+        .isEqualTo("SUSPEND_30D");
+    login("writer@example.com")
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
   }
 
   @Test

@@ -1,6 +1,7 @@
 package com.jobis.api.auth.service;
 
 import com.jobis.api.admin.account.AdminProfileRepository;
+import com.jobis.api.admin.member.MemberSanctionService;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberCredential;
@@ -23,7 +24,11 @@ import com.jobis.api.auth.web.SignupRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,6 +49,7 @@ public class AuthService {
   private final GoogleIdTokenVerifier googleIdTokenVerifier;
   private final SignupEmailVerificationService signupEmailVerificationService;
   private final AdminProfileRepository adminProfileRepository;
+  private final MemberSanctionService sanctionService;
   private final String dummyPasswordHash;
 
   public AuthService(
@@ -57,7 +63,8 @@ public class AuthService {
       Clock clock,
       GoogleIdTokenVerifier googleIdTokenVerifier,
       SignupEmailVerificationService signupEmailVerificationService,
-      AdminProfileRepository adminProfileRepository) {
+      AdminProfileRepository adminProfileRepository,
+      MemberSanctionService sanctionService) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
@@ -69,6 +76,7 @@ public class AuthService {
     this.googleIdTokenVerifier = googleIdTokenVerifier;
     this.signupEmailVerificationService = signupEmailVerificationService;
     this.adminProfileRepository = adminProfileRepository;
+    this.sanctionService = sanctionService;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -149,10 +157,7 @@ public class AuthService {
       throw invalidCredentials();
     }
 
-    if (member.getStatus() != MemberStatus.ACTIVE || member.getDeletedAt() != null) {
-      throw new AuthException(
-          HttpStatus.FORBIDDEN, "ACCOUNT_UNAVAILABLE", "사용할 수 없는 계정입니다.");
-    }
+    ensureAvailable(member);
 
     // 비밀번호가 맞은 경우에만 계정 종류를 알려 줘 이메일 존재 여부가 드러나지 않게 한다.
     credential.clearFailures(now);
@@ -499,11 +504,46 @@ public class AuthService {
     }
   }
 
+  /**
+   * 로그인·재인증할 수 있는 계정인지 확인한다. 정지된 일반 회원은 사유·기간과 이의 안내를 받고(ADR-0087), 기간이 이미 지났으면 바로 해제한다.
+   * 탈퇴 회원과 이용 중지된 관리자 계정은 사유를 알리지 않는다.
+   */
   private void ensureAvailable(Member member) {
+    if (member.getStatus() == MemberStatus.SUSPENDED
+        && !member.isAdmin()
+        && member.getDeletedAt() == null) {
+      if (sanctionService.releaseIfExpired(member, clock.instant())) {
+        return;
+      }
+      throw suspended(member);
+    }
     if (member.getStatus() != MemberStatus.ACTIVE || member.getDeletedAt() != null) {
       throw new AuthException(
           HttpStatus.FORBIDDEN, "ACCOUNT_UNAVAILABLE", "사용할 수 없는 계정입니다.");
     }
+  }
+
+  private static final DateTimeFormatter SUSPENDED_UNTIL_FORMAT =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Seoul"));
+
+  /** 로그인 화면이 메시지를 그대로 보여 주므로 메시지에 사유·기간·이의 안내를 모두 담는다. */
+  private static AuthException suspended(Member member) {
+    String period =
+        member.getSuspendedUntil() == null
+            ? "영구"
+            : SUSPENDED_UNTIL_FORMAT.format(member.getSuspendedUntil()) + "까지(한국 시간)";
+    String message =
+        "이용이 정지된 계정입니다. 사유: "
+            + member.getSuspendReason()
+            + " / 기간: "
+            + period
+            + ". 이의가 있으면 고객센터 FAQ의 안내를 확인해 주세요.";
+    Map<String, String> details = new LinkedHashMap<>();
+    details.put("reason", member.getSuspendReason());
+    if (member.getSuspendedUntil() != null) {
+      details.put("suspendedUntil", member.getSuspendedUntil().toString());
+    }
+    return new AuthException(HttpStatus.FORBIDDEN, "ACCOUNT_SUSPENDED", message, details);
   }
 
   private void reauthenticatePassword(Member member, String password, Instant now) {

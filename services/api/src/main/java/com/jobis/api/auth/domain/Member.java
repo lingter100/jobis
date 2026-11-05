@@ -38,6 +38,10 @@ public class Member {
   @Column(name = "suspend_reason", length = 500)
   private String suspendReason;
 
+  /** 정지 종료 시각. 정지 상태에서 null이면 영구 정지다 (ADR-0087). */
+  @Column(name = "suspended_until")
+  private Instant suspendedUntil;
+
   /** 발급한 관리자 계정은 서비스 이용자가 아니라 동의 시각이 없다 (ADR-0072). */
   @Column(name = "terms_agreed_at")
   private Instant termsAgreedAt;
@@ -82,10 +86,17 @@ public class Member {
     return member;
   }
 
+  /** 기한 없이 정지한다. 관리자 계정의 이용 중지·해지도 이것을 쓴다. */
   public void suspend(String reason, Instant now) {
+    suspend(reason, null, now);
+  }
+
+  /** @param until 정지 종료 시각. null이면 영구 정지 */
+  public void suspend(String reason, Instant until, Instant now) {
     this.status = MemberStatus.SUSPENDED;
     this.suspendedAt = now;
     this.suspendReason = reason;
+    this.suspendedUntil = until;
     this.updatedAt = now;
   }
 
@@ -149,6 +160,7 @@ public class Member {
     this.status = MemberStatus.ACTIVE;
     this.suspendedAt = null;
     this.suspendReason = null;
+    this.suspendedUntil = null;
     this.updatedAt = now;
   }
 
@@ -158,6 +170,10 @@ public class Member {
 
   public String getSuspendReason() {
     return suspendReason;
+  }
+
+  public Instant getSuspendedUntil() {
+    return suspendedUntil;
   }
 
   public boolean isAdmin() {

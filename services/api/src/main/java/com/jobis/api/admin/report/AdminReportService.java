@@ -5,6 +5,7 @@ import com.jobis.api.admin.audit.AdminAuditAction;
 import com.jobis.api.admin.audit.AdminAuditService;
 import com.jobis.api.admin.audit.AdminAuditTarget;
 import com.jobis.api.admin.member.AdminMemberService;
+import com.jobis.api.admin.member.MemberSanctionType;
 import com.jobis.api.admin.report.AdminReportViews.Bundle;
 import com.jobis.api.admin.report.AdminReportViews.BundlePage;
 import com.jobis.api.admin.report.AdminReportViews.Detail;
@@ -208,11 +209,15 @@ public class AdminReportService {
     return detail(targetType, targetId);
   }
 
-  /** 신고된 사용자를 이용 정지하고 접수 신고를 조치 완료로 닫는다. 감사 로그는 MEMBER_SUSPEND 하나다. */
+  /**
+   * 신고된 사용자에게 경고·정지를 주고 접수 신고를 조치 완료로 닫는다. 감사 로그는 MEMBER_WARN 또는 MEMBER_SUSPEND 하나다. 경고는 글·댓글을
+   * 숨기지 않는다 (ADR-0087).
+   */
   @Transactional
-  public Detail suspendMember(Long adminId, Long memberId, String reason) {
+  public Detail suspendMember(
+      Long adminId, Long memberId, MemberSanctionType type, String reason) {
     long pending = requirePending(ReportTargetType.MEMBER, memberId);
-    memberService.suspend(adminId, memberId, reason, Map.of("reports", pending));
+    memberService.suspend(adminId, memberId, type, reason, Map.of("reports", pending));
     reportRepository.handleReceived(
         ReportTargetType.MEMBER, memberId, ReportStatus.RESOLVED, adminId, clock.instant());
     return detail(ReportTargetType.MEMBER, memberId);
