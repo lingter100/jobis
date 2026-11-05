@@ -42,7 +42,8 @@ type Job = {
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: Readback | null; completion?: GenericCompletion | null } | null;
+  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: Readback | null; completion?: GenericCompletion | null;
+    latestResultAccepted?: boolean; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
   rounds?: {
     sequence: number;
     state: string;
@@ -420,6 +421,12 @@ export function InputJobPanel({
                       ? `확인한 입력·첨부 동작 ${job.result.receipts.filter((receipt) => receipt.verified === true && receipt.materialRef && ["fill", "select", "check", "upload"].includes(receipt.action ?? "")).length}건 · 당시 임시저장 미확인`
                       : "행동별 확인 기록이 아직 없습니다. 임시저장 여부는 미확인입니다."
                     : `확인한 입력칸 ${job.result.receipts?.length ?? 0}개 · 임시저장 미확인`}
+                </p>
+              )}
+              {generic && job.result?.latestResultAccepted === false && (
+                <p className="mt-1">
+                  최근 중단 결과는 아직 확정되지 않았습니다. 이전 점검·재조회 결과는 현재 상태로 표시하지 않습니다.
+                  {` 완료 여부가 미확정인 동작 ${job.result.unconfirmedActions?.length ?? 0}건은 자동으로 반복하지 않습니다.`}
                 </p>
               )}
               {generic && job.result?.readback?.schemaVersion === "generic-readback.v1" && job.result.readback.freshContext === true && job.result.readback.writeRequests === 0 && (

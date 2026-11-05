@@ -58,6 +58,23 @@ async function setup() {
   return { browser, page, requests, state };
 }
 
+test('재개 뒤 결과 미수락은 현재 ACK와 미확정 동작을 구분하고 이전 점검을 재사용하지 않는다', async () => {
+  const {browser,page,requests,state}=await setup();
+  try {
+    state.programs['stopped']={id:'program',state:'active',expiresAt:'2099-01-01T00:00:00Z',inputAuthorized:false,submissionAuthorized:false};
+    state.jobs=[{id:'stopped',ownerId:'1',deviceId:'pc-1',postingId:'posting-1',positionId:'position-1',state:'needs_review',
+      executionMode:'generic-action.v1',actionProgram:{id:'program'},observationId:null,approvalId:null,expiresAt:'2099-01-01T00:00:00Z',
+      errorCode:'PC_INPUT_ACTION_UNCONFIRMED',result:{latestResultAccepted:false,receipts:Array.from({length:4},(_,i)=>({fieldRef:`e${i}`,action:'fill',materialRef:`profile:${i}`,verified:true})),
+        unconfirmedActions:[{fieldRef:'e8',action:'select',state:'issued'}]},
+      previousResult:{errorCode:'PC_INPUT_TOKENIZER_UNAVAILABLE',receipts:[],readback:{schemaVersion:'generic-readback.v1',freshContext:true,writeRequests:0,fields:[{status:'exact_match'}],files:[]}}}];
+    await page.getByText('확인한 입력·첨부 동작 4건 · 당시 임시저장 미확인',{exact:true}).waitFor();
+    await page.getByText(/완료 여부가 미확정인 동작 1건은 자동으로 반복하지 않습니다/).waitFor();
+    assert.equal(await page.getByText(/이번에 입력한 항목의 새 연결 재조회/).count(),0);
+    assert.equal(await page.getByText(/모델의 입력 분량을 확인하지 못해/).count(),0);
+    assert.equal(requests.filter(request=>request.method==='POST').length,0);
+  } finally {await browser.close();}
+});
+
 test('범위 승인만 전송하며 응답 유실 재확인은 같은 ID/자료이고 완료·저장으로 표시하지 않는다', async () => {
   const { browser, page, requests, state } = await setup();
   try {
