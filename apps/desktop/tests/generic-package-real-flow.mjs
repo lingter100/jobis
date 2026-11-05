@@ -44,6 +44,7 @@ export function realFlowPreservation(config,receipts){
 }
 
 export function validatePackageRealFlow(config,root){
+  root=resolve(root);
   assert.equal(config.schema,'generic-package-real-flow.v1');assert.equal(config.ready,true,'REAL_FLOW_APPROVAL_NOT_READY');
   assert.equal(config.submissionAuthorized,false);assert.equal(config.responseMocking,false);
   assert.equal(config.ownerId,'2');assert.match(config.deviceId,uuid);
@@ -60,15 +61,16 @@ export function validatePackageRealFlow(config,root){
   assert.ok(Array.isArray(config.materials));assert.deepEqual(config.materials.map(row=>row.materialRef).sort(),[...config.materialRefs].sort());
   for(const item of config.materials){assert.ok(['profile','file'].includes(item.kind));assert.match(item.sha256,/^[a-f0-9]{64}$/);}
   for(const [pathKey,hashKey]of [['baselinePath','baselineSha256'],['candidateMarkerPath','candidateMarkerSha256']]){
-    assert.ok(resolve(config[pathKey]).startsWith(root+sep));assert.match(config[hashKey],/^[a-f0-9]{64}$/);
+    assert.ok(resolve(config[pathKey]).startsWith(root+sep),'REAL_FLOW_PROOF_PATH_OUT_OF_SCOPE');assert.match(config[hashKey],/^[a-f0-9]{64}$/,'REAL_FLOW_PROOF_HASH_INVALID');
     assert.equal(hash(readFileSync(config[pathKey])),config[hashKey],pathKey+'_CHANGED');
   }
-  assert.equal(JSON.parse(readFileSync(config.candidateMarkerPath,'utf8')).ready,true);
+  assert.equal(JSON.parse(readFileSync(config.candidateMarkerPath,'utf8')).ready,true,'REAL_FLOW_CANDIDATE_NOT_READY');
   const baseline=JSON.parse(readFileSync(config.baselinePath,'utf8'));
   assert.equal(baseline.schema,'fairy-current-readonly-baseline.v1');assert.equal(baseline.target?.pageUrl,config.applicationUrl);
   assert.match(baseline.current?.principalSha256??'',/^[a-f0-9]{64}$/);
   assert.ok(baseline.current?.form&&typeof baseline.current.form==='object'&&!Array.isArray(baseline.current.form));
-  assert.equal(dirname(resolve(config.checkpointPath)),root);assert.match(basename(config.checkpointPath),/^package-real-flow-once-[a-z0-9-]+\.json$/);
+  assert.equal(dirname(resolve(config.checkpointPath)),root,'REAL_FLOW_CHECKPOINT_ROOT_MISMATCH');
+  assert.match(basename(config.checkpointPath),/^package-real-flow-once-[a-z0-9-]+\.json$/,'REAL_FLOW_CHECKPOINT_NAME_INVALID');
   if(existsSync(config.checkpointPath))throw Error('PACKAGE_REAL_FLOW_ALREADY_ATTEMPTED');
 }
 
@@ -145,8 +147,9 @@ export async function runPackageRealFlow(page,{outDir,config}){
   await pc.locator('option[value="'+config.deviceId+'"]').waitFor({state:'attached'});await pc.selectOption(config.deviceId);
   const approval=panel.getByRole('region',{name:'선택 자료 자동 입력 승인',exact:true});await approval.getByRole('checkbox').check();
   // root가 확정한 원본 기준값·후보·자료 범위를 승인 직전에 다시 확인한다.
-  validatePackageRealFlow(config,dirname(config.checkpointPath));
-  const ready=JSON.parse(await readFile(join(dirname(config.checkpointPath),'model-ready.json'),'utf8'));
+  const root=dirname(resolve(config.checkpointPath));
+  validatePackageRealFlow(config,root);
+  const ready=JSON.parse(await readFile(join(root,'model-ready.json'),'utf8'));
   assert.equal(ready.ready,true);assert.equal(ready.modelRef,config.expectedModelRef);
   const created=page.waitForResponse(r=>r.request().method()==='POST'&&/\/automation-input\/jobs\/[a-f0-9-]{36}\/action-program$/.test(new URL(r.url()).pathname));
   await approval.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();

@@ -40,6 +40,16 @@ test('실사이트 준비는 승인 대기·기준 원본 변경·다른 URL이�
   assert.throws(()=>validatePackageRealFlow({...scope,baselineSha256:hash('{}')},root));
 });
 
+test('Windows 정방향 구분자 설정도 승인 직전 동일한 범위로 정규화한다',async t=>{
+  const {root,scope}=await config(t),forward=structuredClone(scope);
+  for(const key of ['baselinePath','candidateMarkerPath','checkpointPath'])forward[key]=forward[key].replaceAll('\\','/');
+  const before=JSON.stringify(forward);
+  validatePackageRealFlow(forward,root.replaceAll('\\','/'));
+  assert.equal(JSON.stringify(forward),before);
+  assert.throws(()=>validatePackageRealFlow({...forward,checkpointPath:join(root,'nested','package-real-flow-once-other.json')},root),
+    /REAL_FLOW_CHECKPOINT_ROOT_MISMATCH/);
+});
+
 test('승인 자료 집합과 소유자 일치 뒤 한 작업만 생성하고 같은 작업 전송만 허용한다',async t=>{
   const {root,scope}=await config(t),guard=createPackageRealFlowGuard(scope),prefix='/api/v1/pc-question-agent/devices/'+device;
   const path='/api/v1/automation-input/jobs/'+job+'/action-program',input=body(scope);

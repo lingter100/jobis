@@ -330,7 +330,7 @@ try{
     if(realFlow)report.success=report.flow?.success===true; // 보존·재조회 증거 없는 일반 hold 성공값을 실사이트 성공으로 바꾸지 않는다.
   }
 }catch(error){report.error=/^[A-Z_0-9]{1,100}$/.test(error.code??error.message)?error.code??error.message:'PACKAGE_AUTH_VERIFICATION_FAILED';
-  report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-(auth|flow-ui)\.mjs:\d+/.test(line));
+  report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-(auth|flow-ui|real-flow)\.mjs:\d+/.test(line));
   if(['api-transport','initial-page'].includes(stage))report.transportError=error.message.slice(0,500);
   if(stage==='ui-preview'){report.uiFailure=error.message.slice(0,700);
     // 그림 저장 실패 때문에 같은 화면을 오래 기다리거나 기능 시험을 다시 실행하지 않는다.
