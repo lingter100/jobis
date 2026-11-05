@@ -49,7 +49,7 @@ export function sourceGroupOrder(labels){
     evidenceLabels:[...new Set([...equivalent,...ordered])]};
 }
 
-export async function captureGenericSourceGroup(snapshot,coverage,target){
+async function captureSourceGroup(snapshot,coverage,target){
   const sourceScopeKey=coverage.scope(snapshot,target.element.ref);
   if(!sourceScopeKey||target.meta.type==='file')return null;
   const fields=coverage.currentFields(snapshot).filter(field=>coverage.scope(snapshot,field.elementRef)===sourceScopeKey&&field.kind==='field');
@@ -93,6 +93,39 @@ export async function captureGenericSourceGroup(snapshot,coverage,target){
       instructions:instructions.texts,instructionCoverage:{complete:instructions.complete,reasons:[...new Set(instructions.reasons)]},
       orderConstraint:sourceGroupOrder([description.label,...description.descriptions,...instructions.texts])};
   }finally{await owner.dispose();}
+}
+
+/** 같은 관찰의 다른 기존 카드도 보존한다. 값은 이미 중앙에 묶인 관찰의 해시로만 대조한다. */
+export async function captureGenericSourceGroup(snapshot,coverage,target){
+  const group=await captureSourceGroup(snapshot,coverage,target);
+  if(!group)return null;
+  const scopes=new Map();
+  for(const field of coverage.currentFields(snapshot)){
+    if(field.kind!=='field')continue;
+    const scope=coverage.scope(snapshot,field.elementRef);
+    if(!scope||scope===group.sourceScopeKey)continue;
+    if(!scopes.has(scope))scopes.set(scope,[]);
+    scopes.get(scope).push(field.elementRef);
+  }
+  const otherOccupiedGroups=[],seen=new Set(group.fieldRefs);
+  for(const refs of scopes.values()){
+    const occupied=refs.map(ref=>snapshot.targets.get(ref)).find(item=>item?.element.valuePresent===true);
+    if(!occupied)continue;
+    const other=await captureSourceGroup(snapshot,coverage,occupied);
+    // 단순 기본정보 fieldset 등 반복 구조가 아닌 영역을 원본 예약으로 해석하지 않는다.
+    if(!other)continue;
+    genericRequire(other.fieldRefs.every(ref=>!seen.has(ref)&&!coverage.identityAmbiguous(snapshot,ref)),
+      'PC_GENERIC_FIELD_SCOPE_UNCONFIRMED');
+    genericRequire(otherOccupiedGroups.length<64,'PC_GENERIC_SOURCE_GROUP_DESCRIPTION_TOO_LARGE');
+    for(const ref of other.fieldRefs)seen.add(ref);
+    otherOccupiedGroups.push({sourceScopeKey:other.sourceScopeKey,fieldRefs:other.fieldRefs});
+    if(!other.instructionCoverage.complete){
+      group.instructionCoverage.complete=false;
+      group.instructionCoverage.reasons=[...new Set([...group.instructionCoverage.reasons,...other.instructionCoverage.reasons])];
+    }
+  }
+  group.otherOccupiedGroups=otherOccupiedGroups;
+  return group;
 }
 
 /** 원문 대신 중앙 배정 영수증만 보호 기록에 남긴다. 다른 카드·관찰 응답은 재사용하지 않는다. */

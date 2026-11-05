@@ -52,6 +52,34 @@ test('원본 묶음은 현재 카드 구조와 명시 안내만 읽고 기존 �
  }finally{await snapshot?.close();await coverage.close();await browser.close();}
 });
 
+test('빈 반복 카드를 먼저 선택해도 다른 기존 카드는 같은 관찰의 원문 없는 참조로 보존한다',{timeout:15000},async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+ const page=await browser.newPage(),coverage=createGenericCoverage();let snapshot;
+ try{
+  const card=(name,major)=>`<fieldset><legend>Education</legend><label>School<input value="${name}"></label><label>Major<input value="${major}"></label></fieldset>`;
+  await page.route('https://example.com/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:
+   '<form><fieldset><legend>Basic</legend><label>Email<input value="cpu@example.test"></label><label>Phone<input></label></fieldset><section>'+card('private school A','private major A')+card('private school B','private major B')+card('','')+'</section></form>'}));
+  await page.goto('https://example.com/form');
+  const scope={allowedOrigin:'https://example.com',ownerId:'cpu',jobId:'cpu',siteSessionId:'cpu',assertCurrent:async()=>{}};
+  snapshot=await captureGenericActionPage(page,scope);await coverage.observe(snapshot,1);
+  const schools=[...snapshot.targets.values()].filter(row=>row.meta.name==='School');
+  const group=await captureGenericSourceGroup(snapshot,coverage,schools[2]);
+  assert.equal(group.otherOccupiedGroups.length,2);
+  assert.deepEqual(group.otherOccupiedGroups.map(row=>row.sourceScopeKey),schools.slice(0,2).map(row=>coverage.scope(snapshot,row.element.ref)));
+  assert.equal(new Set([...group.fieldRefs,...group.otherOccupiedGroups.flatMap(row=>row.fieldRefs)]).size,6);
+  const wire=modelElements(snapshot.observation),serialized=JSON.stringify(group);
+  assert.equal(serialized.includes('private'),false);assert.equal(serialized.includes('cpu@example.test'),false);
+  for(const row of group.otherOccupiedGroups){
+   assert.deepEqual(Object.keys(row).sort(),['fieldRefs','sourceScopeKey']);
+   assert.ok(row.fieldRefs.every(ref=>wire.some(field=>field.ref===ref&&field.valuePresent===true)));
+  }
+  assert.equal(group.instructionCoverage.complete,true);
+  // 중복·불명확한 소유권은 빈 카드의 자유 배정으로 바꾸지 않는다.
+  const uncertain={...coverage,identityAmbiguous:(_snapshot,ref)=>ref===schools[0].element.ref};
+  await assert.rejects(captureGenericSourceGroup(snapshot,uncertain,schools[2]),/FIELD_SCOPE_UNCONFIRMED/);
+ }finally{await snapshot?.close();await coverage.close();await browser.close();}
+});
+
 test('표시순서 정책도 제약·관찰·기존 원본 배정을 넘지 못하며 모호한 결과는 입력권이 아니다',()=>{
  const program={id:'p',expiresAt:new Date(Date.now()+60000).toISOString(),materialScopeHash:'a'.repeat(64),
   sourceAllocationPolicy:{defaultOrder:'approved_display_order',constraintsFirst:true,sourceRecordOrder:['r']}};
