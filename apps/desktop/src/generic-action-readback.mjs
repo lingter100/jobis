@@ -3,6 +3,7 @@ import { captureGenericActionPage,describeGenericElement } from './generic-actio
 import { approvedPageAsset,genericDigest,genericIrreversibleUrl,genericOrigin,genericRequire } from './generic-action-policy.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericAttachmentRegion } from './generic-file-selection.mjs';
+import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -13,6 +14,7 @@ export async function genericReadbackExpectation(snapshot,receipt,material){
   const meta=await target.handle.evaluate(describeGenericElement);
   return {operationId:receipt.operationId,elementRef:receipt.elementRef,materialRef:material.materialRef,sourceSha256:material.sha256,
     pageUrl:snapshot.pageUrl,surface:surface(target.meta),stateSha256:genericDigest(meta.state),
+    ...(receipt.conditionalEffects?.length?{conditionalEffects:structuredClone(receipt.conditionalEffects)}:{}),
     ...(material.kind==='file'?{file:{...material.file,purpose:material.purpose}}:{})};
 }
 
@@ -103,8 +105,10 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
           const matches=[...snapshot.targets.values()].filter(item=>genericDigest(surface(item.meta))===genericDigest(expected.surface));
           if(expected.file){files.push({...base,...(matches.length===1?await attached(matches[0],expected.file,page,context.allowedOrigin,signal):
             {status:matches.length?'ambiguous':'missing',verificationLevel:'none'})});}
-          else fields.push({...base,status:matches.length===1?(genericDigest(matches[0].meta.state)===expected.stateSha256?'exact_match':'mismatch'):
-            matches.length?'ambiguous':'missing',...(matches.length===1?{stateSha256:genericDigest(matches[0].meta.state)}:{})});
+          else{let conditions=true;if(matches.length===1)for(const effect of expected.conditionalEffects??[])
+            conditions&&=await verifyGenericConditionalEffect(matches[0],effect);
+            fields.push({...base,status:matches.length===1?(genericDigest(matches[0].meta.state)===expected.stateSha256&&conditions?'exact_match':'mismatch'):
+              matches.length?'ambiguous':'missing',...(matches.length===1?{stateSha256:genericDigest(matches[0].meta.state)}:{})});}
         }
       }finally{await snapshot?.close();}
     }

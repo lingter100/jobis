@@ -14,7 +14,7 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
   const files=approvedMaterials.filter(item=>item.kind==='file');
   const result={event:'verified_progress',whole_form_complete:false,
     total:{observed:summary.observedFields,confirmed:summary.confirmedFields,unprocessed:summary.unprocessedFields,
-      ambiguous:summary.ambiguousFields,unavailable:summary.unavailableFields,existing_unverified:summary.existingUnverifiedFields},
+      ambiguous:summary.ambiguousFields,unavailable:summary.unavailableFields,existing_unverified:summary.existingUnverifiedFields,inactive:summary.inactiveFields??0},
     prior_page_unprocessed:coverage.state.fields.filter(row=>!current.some(field=>field.fieldKey===row.fieldKey)&&
       ['unprocessed','ambiguous','existing_unverified'].includes(row.status)).length,
     overflow:summary.overflow,records,omitted_records:0,

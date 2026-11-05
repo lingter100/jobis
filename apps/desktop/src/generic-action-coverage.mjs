@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { genericDigest } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
 import { genericFieldOwner } from './generic-field-owner.mjs';
+import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
 
 const excluded=new Set(['hidden','password','reset','button','submit','image']);
 const editable=meta=>!meta.disabled&&!excluded.has(meta.type)&&(
@@ -40,6 +41,8 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
   const rowFor=(snapshot,ref)=>state.fields.find(row=>row.fieldKey===current.get(snapshot)?.get(ref));
   const publicItem=row=>({fieldKey:row.fieldKey,pageKey:row.pageKey,elementRef:row.elementRef,label:row.label,
     kind:row.kind,required:row.required,status:row.status,
+    ...(row.status==='inactive'?{triggerOperationId:row.triggerOperationId,conditionStateSha256:row.conditionStateSha256,
+      conditionFieldKey:row.conditionFieldKey,conditionRelation:'aria-controls',conditionTargetStateSha256:row.conditionEffect.stateSha256}:{}),
     ...(row.operationId?{operationId:row.operationId}:{}),...(row.materialRef?{materialRef:row.materialRef}:{})});
   return {state,
     field:(snapshot,ref)=>{const row=rowFor(snapshot,ref);return row?publicItem(row):null;},
@@ -61,6 +64,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         const signature=genericDigest({pageKey,frame:target.frameUrl,tag:target.meta.tag,type:target.meta.type,
           role:target.meta.role,name:target.meta.name,context:target.meta.context,scopeKey});
         const fieldKey=await identity(target,signature);refs.set(ref,fieldKey);
+        target.coverageIdentity={map:frames.get(target.frame),key:fieldKey};
         let row=state.fields.find(item=>item.fieldKey===fieldKey);
         if(!row&&state.fields.length>=1024){omitted.add(fieldKey);state.omittedFields=omitted.size;continue;}
         if(!row){row={fieldKey,pageKey,elementRef:ref,label:target.meta.name.slice(0,160),kind:target.meta.type==='file'?'file':'field',
@@ -83,6 +87,13 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
           row.status='existing_unverified';
       }
       current.set(snapshot,refs);
+      for(const row of state.fields.filter(item=>item.status==='inactive')){
+        const triggerEntry=[...refs].find(([,key])=>key===row.conditionFieldKey),trigger=triggerEntry?snapshot.targets.get(triggerEntry[0]):null;
+        const valid=trigger&&genericDigest(trigger.meta.state)===row.conditionStateSha256&&await verifyGenericConditionalEffect(trigger,row.conditionEffect);
+        if(!valid){const fieldEntry=[...refs].find(([,key])=>key===row.fieldKey),target=fieldEntry?snapshot.targets.get(fieldEntry[0]):null;
+          row.status=row.conditionPreviousStatus==='confirmed'&&target&&row.stateSha256===genericDigest(target.meta.state)?'confirmed':
+            target&&populated(target.meta)?'existing_unverified':'unprocessed';}
+      }
     },
     resolution(snapshot,ref,error){
       const row=rowFor(snapshot,ref);if(!row)return;
@@ -97,10 +108,18 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       // 재렌더 후 공통 실행기가 유일한 제어를 재확인한 경우만 같은 확인 기록에 연결한다.
       const map=frames.get(target.frame);if(map)await target.handle.evaluate((element,{map,key,signature})=>map.set(element,{key,signature}),{map,key:row.fieldKey,signature:row.signature});
       // 검색어가 원문과 같아도 연결된 선택지를 고른 증거가 없으면 선택 완료가 아니다.
-      row.status=row.identityAmbiguous?'ambiguous':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
+      row.status=row.identityAmbiguous?'ambiguous':receipt.afterStateSha256&&receipt.afterStateSha256!==genericDigest(meta.state)?'existing_unverified':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
       row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);
+      if(row.status==='confirmed'&&receipt.afterStateSha256)for(const effect of receipt.conditionalEffects??[]){
+        const dependent=state.fields.find(item=>item.fieldKey===effect.fieldKey&&item.pageKey===row.pageKey);
+        if(!dependent||dependent.identityAmbiguous||effect.relation!=='aria-controls'||effect.required||!(effect.hidden||effect.disabled)||
+          !await verifyGenericConditionalEffect(target,effect))continue;
+        dependent.conditionPreviousStatus=dependent.status;dependent.status='inactive';dependent.required=false;
+        dependent.triggerOperationId=receipt.operationId;dependent.conditionFieldKey=row.fieldKey;
+        dependent.conditionStateSha256=receipt.afterStateSha256;dependent.conditionEffect=structuredClone(effect);
+      }
       if(row.status==='confirmed'&&meta.tag==='input'&&meta.type==='radio'&&meta.state===true&&
         await target.handle.evaluate(nativeRadioSelection,{map,selectedFieldKey:row.fieldKey})){
         row.radioSelectedFieldKey=row.fieldKey;
@@ -122,6 +141,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       return {schemaVersion:'generic-coverage.v1',pagesObserved:state.pages.length,observedFields:state.fields.length+omittedCount,
         confirmedFields:count('confirmed'),unprocessedFields:count('unprocessed')+omittedCount,ambiguousFields:count('ambiguous'),
         unavailableFields:count('unavailable'),existingUnverifiedFields:count('existing_unverified'),
+        inactiveFields:count('inactive'),
         overflow:state.fields.length>256||omittedCount>0,wholeFormComplete:false,items:state.fields.slice(0,256).map(publicItem)};
     },
     async close(){await Promise.all([...frames.values()].map(map=>map.dispose().catch(()=>{})));frames.clear();},

@@ -3,6 +3,8 @@ import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox } from './generic-combobox.mjs';
 import { languageEvidenceStatus,genericFilePurposeEvidence } from './generic-file-purpose.mjs';
 import { reconnectGenericTarget } from './generic-target-rebind.mjs';
+import { captureGenericGroupTransition } from './generic-group-transition.mjs';
+import { captureGenericConditionalTransition,inspectGenericConditionalTransition } from './generic-conditional-transition.mjs';
 import { genericFileSelection,inspectGenericSelectedFiles,genericFilesMatch,
   assertGenericAttachmentAreaEmpty,loadGenericFileBytes } from './generic-file-selection.mjs';
 import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
@@ -181,6 +183,11 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials});
     lease.bindEvidence(requestEvidence);
+    const expectedState=operation==='fill'?material.text:operation==='check'?desired:
+      operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:material.text):
+      operation==='upload'?uploadMaterials.map(item=>({name:item.file.name,sizeBytes:item.file.sizeBytes,mimeType:item.file.mimeType})):undefined;
+    target.groupTransition=await captureGenericGroupTransition({snapshot,target,material,expectedState,uploadMaterials});
+    const conditionalTransition=await captureGenericConditionalTransition(snapshot,target,operation);
     const previous=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)});
     if(previous?.status==='completed') {
       genericRequire(previous.receipt?.operationId===operationId,'PC_GENERIC_JOURNAL_MISMATCH');
@@ -214,6 +221,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     }
     if(operation!=='click')await reconnectGenericTarget(page,snapshot,target,signal);
     if(target.reconnectedAfterRender)receipt.reconnectedAfterRender=true;
+    if(target.groupReconnectedAfterRender)receipt.groupReconnectedAfterRender=true;
     if(operation==='click') {
       receipt.verified=false;receipt.saveRequested=GENERIC_DRAFT.test(meta.name);
       receipt.status=receipt.saveRequested?'save_requested_unverified':'action_dispatched';
@@ -237,6 +245,12 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       else if(operation==='select'&&meta.role==='combobox'&&!receipt.selection)receipt.selection={labelVerified:true,stateSha256:genericDigest(actual.state),serverCodeVerified:false};
     }
     receipt.alreadyMatched=already;
+    if(receipt.verified&&expectedState!==undefined){
+      const finalMeta=await target.handle.evaluate(describeGenericElement);
+      genericRequire(genericDigest(finalMeta.state)===genericDigest(expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+      receipt.afterStateSha256=genericDigest(finalMeta.state);
+      const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
+    }
     receipt.network=await lease.verify();
     await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId});
     await journal.complete(receipt);return receipt;
@@ -246,5 +260,6 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     throw error;
   } finally {
     snapshot.busy=false;for(const item of payloads)item.buffer.fill(0);await lease?.close();await requestEvidence?.nativeForm?.close();
+    await target?.groupTransition?.close();if(target)delete target.groupTransition;
   }
 }

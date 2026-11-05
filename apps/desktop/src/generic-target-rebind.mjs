@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { genericDigest,genericRequire } from './generic-action-policy.mjs';
 import { genericFieldOwner } from './generic-field-owner.mjs';
+import { restoreGenericGroup } from './generic-group-transition.mjs';
 
 const signature=meta=>genericDigest({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -21,6 +22,7 @@ async function reconnect(page,snapshot,target,signal){
     signal?.throwIfAborted();await snapshot.context.assertCurrent(snapshot.context);let current;
     try{
       current=await captureGenericActionPage(page,{...snapshot.context,includeDisabled:true});
+      if(target.groupTransition&&await restoreGenericGroup(current,target.groupTransition))target.groupReconnectedAfterRender=true;
       let matches=[...current.targets.entries()].filter(([,item])=>item.frame===target.frame&&item.frameUrl===target.frameUrl&&signature(item.meta)===signature(target.meta));
       if(target.coverageScope){const scoped=[];
         for(const entry of matches){const owner=await entry[1].handle.evaluateHandle(genericFieldOwner);
