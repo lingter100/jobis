@@ -53,7 +53,7 @@ let realFlow=null;
 if(realFlowArg){
   if(recheck||observe||inspectJobId||pollingOnly||!resumeDir||!preserveSession||!process.argv.includes('--run-approved-real-flow')||
     !process.argv.includes('--preserve-live-flow'))throw Error('PACKAGE_REAL_FLOW_SCOPE_REQUIRED');
-  const path=resolve(realFlowArg.slice('--real-flow-config='.length));assert.equal(dirname(path),root);assert.match(basename(path),/^package-real-flow-(?:approved|recovery-v[1-9][0-9]*)\.json$/,'REAL_FLOW_CONFIG_NAME_INVALID');
+  const path=resolve(realFlowArg.slice('--real-flow-config='.length));assert.equal(dirname(path),root);assert.match(basename(path),/^package-real-flow-(?:approved|(?:recovery|language)-v[1-9][0-9]*)\.json$/,'REAL_FLOW_CONFIG_NAME_INVALID');
   realFlow=JSON.parse(await readFile(path,'utf8'));validatePackageRealFlow(realFlow,root);
 }
 const flowArg=process.argv.find(value=>value.startsWith('--flow-config='));
