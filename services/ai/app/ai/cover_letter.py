@@ -1,10 +1,11 @@
-"""자소서 초안·첨삭의 OpenAI Responses API 어댑터와 출력 검증."""
+"""자소서 초안·첨삭의 SSAFY GMS Chat Completions 어댑터와 출력 검증."""
 
 from __future__ import annotations
 
 import json
 import os
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -122,18 +123,21 @@ maxLength가 0이면 제한 미표기이므로 1,000자 이내로 간결하게 �
 """.strip()
 
 
-def _extract_output_text(payload: dict) -> str:
-    direct = payload.get("output_text")
-    if isinstance(direct, str) and direct:
-        return direct
-    for output in payload.get("output", []):
-        if not isinstance(output, dict):
-            continue
-        for content in output.get("content", []):
-            if isinstance(content, dict) and content.get("type") == "output_text":
-                text = content.get("text")
-                if isinstance(text, str) and text:
-                    return text
+def _extract_message_content(payload: dict) -> str:
+    if not isinstance(payload, dict):
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+    choice = choices[0]
+    if not isinstance(choice, dict) or choice.get("finish_reason") != "stop":
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+    content = message.get("content")
+    if isinstance(content, str) and content:
+        return content
     raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
 
 
@@ -171,27 +175,48 @@ def _fit_answer(answer: str, max_length: int) -> tuple[str, bool]:
     return candidate, True
 
 
-class OpenAICoverLetterClient:
+class GmsCoverLetterClient:
+    DEFAULT_BASE_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1"
+
     def __init__(
         self,
         api_key: str,
-        model: str = "gpt-5.4-mini",
+        model: str = "gpt-5.4-nano",
         *,
+        base_url: str = DEFAULT_BASE_URL,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout_seconds: float = 75.0,
     ):
         if not api_key.strip():
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_NOT_CONFIGURED")
+        normalized_base_url = base_url.strip().rstrip("/")
+        try:
+            parsed_base_url = urlsplit(normalized_base_url)
+            port = parsed_base_url.port
+        except ValueError:
+            raise CoverLetterGenerationError(503, "COVER_LETTER_AI_NOT_CONFIGURED") from None
+        if (
+            parsed_base_url.scheme != "https"
+            or parsed_base_url.hostname != "gms.ssafy.io"
+            or port not in {None, 443}
+            or parsed_base_url.username
+            or parsed_base_url.password
+            or parsed_base_url.query
+            or parsed_base_url.fragment
+        ):
+            raise CoverLetterGenerationError(503, "COVER_LETTER_AI_NOT_CONFIGURED")
         self.api_key = api_key.strip()
-        self.model = model.strip() or "gpt-5.4-mini"
+        self.model = model.strip() or "gpt-5.4-nano"
+        self.base_url = normalized_base_url
         self.transport = transport
         self.timeout_seconds = timeout_seconds
 
     @classmethod
-    def from_environment(cls) -> OpenAICoverLetterClient:
+    def from_environment(cls) -> GmsCoverLetterClient:
         return cls(
-            os.environ.get("OPENAI_API_KEY", ""),
-            os.environ.get("OPENAI_COVER_LETTER_MODEL", "gpt-5.4-mini"),
+            os.environ.get("GMS_API_KEY", ""),
+            os.environ.get("GMS_COVER_LETTER_MODEL", "gpt-5.4-nano"),
+            base_url=os.environ.get("GMS_BASE_URL", cls.DEFAULT_BASE_URL),
         )
 
     async def generate(self, request: CoverLetterGenerationRequest) -> CoverLetterGenerationResult:
@@ -199,27 +224,35 @@ class OpenAICoverLetterClient:
         payload = {
             "model": self.model,
             "store": False,
-            "instructions": _INSTRUCTIONS,
-            "input": json.dumps(input_payload, ensure_ascii=False, separators=(",", ":")),
-            "max_output_tokens": min(12_000, max(2_000, (request.max_length or 1_000) * 2)),
-            "reasoning": {"effort": "low"},
-            "text": {
-                "format": {
-                    "type": "json_schema",
+            "messages": [
+                {"role": "developer", "content": _INSTRUCTIONS},
+                {
+                    "role": "user",
+                    "content": json.dumps(input_payload, ensure_ascii=False, separators=(",", ":")),
+                },
+            ],
+            "max_completion_tokens": min(12_000, max(2_000, (request.max_length or 1_000) * 2)),
+            "reasoning_effort": "low",
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
                     "name": "cover_letter_suggestion",
                     "strict": True,
                     "schema": _OUTPUT_SCHEMA,
-                }
+                },
             },
         }
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         try:
             async with httpx.AsyncClient(
-                base_url="https://api.openai.com",
                 timeout=self.timeout_seconds,
                 transport=self.transport,
             ) as client:
-                response = await client.post("/v1/responses", headers=headers, json=payload)
+                response = await client.post(
+                    self.base_url + "/chat/completions",
+                    headers=headers,
+                    json=payload,
+                )
         except httpx.RequestError:
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_UNAVAILABLE") from None
 
@@ -233,7 +266,7 @@ class OpenAICoverLetterClient:
             raise CoverLetterGenerationError(502, "COVER_LETTER_AI_PROVIDER_REJECTED")
 
         try:
-            raw = RawGenerationResult.model_validate_json(_extract_output_text(response.json()))
+            raw = RawGenerationResult.model_validate_json(_extract_message_content(response.json()))
         except (ValueError, TypeError, json.JSONDecodeError):
             raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT") from None
 
