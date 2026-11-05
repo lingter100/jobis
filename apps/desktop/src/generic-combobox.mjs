@@ -10,6 +10,30 @@ function popupState(control){
     collapsed:control.getAttribute('aria-expanded')==='false'};
 }
 
+/** 검색어가 같다는 이유만으로 선택 완료라 하지 않는다. 연결된 유일 선택 옵션의 명시 증거가 필요하다. */
+export async function inspectGenericComboboxSelection(target,text){
+  const selected=await target.handle.evaluateHandle((control,text)=>{
+    if(control.getAttribute('role')!=='combobox'||control.getAttribute('aria-expanded')!=='false'||
+      control.getAttribute('aria-valuetext')!==text||'value' in control&&control.value!==text)return null;
+    const root=control.getRootNode(),ids=[...new Set(['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean)))];
+    const lists=ids.map(id=>[...root.querySelectorAll('[id]')].filter(node=>node.id===id));
+    if(lists.length!==1||lists[0].length!==1)return null;
+    const list=lists[0][0];
+    if(!list.matches('[role="listbox"]')||list.getAttribute('aria-multiselectable')==='true')return null;
+    const owners=[...root.querySelectorAll('[role="combobox"]')].filter(node=>
+      ['aria-controls','aria-owns'].some(name=>(node.getAttribute(name)??'').split(/\s+/).includes(list.id)));
+    if(owners.length!==1||owners[0]!==control)return null;
+    const choices=[...list.querySelectorAll('[role="option"][aria-selected="true"]')].filter(node=>node.closest('[role="listbox"]')===list);
+    return choices.length===1?choices[0]:null;
+  },text);
+  try{
+    if(!await selected.evaluate(node=>!!node))return null;
+    const option=await selected.evaluate(describeGenericElement),control=await target.handle.evaluate(describeGenericElement);
+    if(option.disabled||option.name!==text||control.state!==text)return null;
+    return {labelVerified:true,stateSha256:genericDigest(control.state),serverCodeVerified:false,evidence:'linked_selected_option'};
+  }finally{await selected.dispose();}
+}
+
 /** 같은 팝업을 가리키는 명시적인 비제출 버튼만 보조 개방으로 사용한다. */
 async function openLinkedPopup(target,check,signal){
   const handles=await target.frame.locator('button,[role="button"]').elementHandles(),matches=[];

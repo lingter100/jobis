@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
 import { executeGenericAction } from '../src/generic-action-executor.mjs';
 import { inspectGenericCompletion } from '../src/generic-action-completion.mjs';
+import { inspectGenericComboboxSelection } from '../src/generic-combobox.mjs';
 import { createGenericActionPolicy,genericHash,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
 // 통합하지 않은 공통 실행기 CPU 시험이다. 모델·실사이트·설치본 시험으로 세지 않는다.
@@ -21,6 +22,8 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     <div id="options" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('[role=combobox]').value=this.innerText">Synthetic University</button></div>
     <label>Major<input role="combobox" aria-controls="majors" oninput="document.getElementById('majors').hidden=false"></label>
     <div id="majors" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('[aria-controls=majors]').value=this.innerText">Computer science</button></div>
+    <label>Already selected school<input role="combobox" aria-controls="selected-school" value="Selected University" aria-valuetext="Selected University" aria-expanded="false" onclick="window.selectedClicks=(window.selectedClicks??0)+1" oninput="window.selectedInputs=(window.selectedInputs??0)+1" onkeydown="window.selectedKeys=(window.selectedKeys??0)+1"></label>
+    <div id="selected-school" role="listbox" hidden><button type="button" role="option" aria-selected="true" onclick="window.optionClicks=(window.optionClicks??0)+1">Selected University</button></div>
     <label>Duplicate school<input role="combobox" aria-controls="duplicates" readonly onclick="document.getElementById('duplicates').hidden=false"></label>
     <div id="duplicates" role="listbox" hidden><button type="button" role="option">Ambiguous University</button><button type="button" role="option">Ambiguous University</button></div>
     <button type="button" role="option">Unrelated option</button>
@@ -91,6 +94,19 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     await assert.rejects(act('Unrelated option','click',profile('Unrelated option')),/OPTION_CONTROL_UNCONFIRMED/);
     assert.equal(await page.locator('[aria-controls=options]').inputValue(),'Synthetic University');
     assert.equal((await act('Major','select',profile('Computer science'))).selection.labelVerified,true);
+    const reusedSchool=await act('Already selected school','select',profile('Selected University'));
+    assert.equal(reusedSchool.alreadyMatched,true);assert.equal(reusedSchool.writeAttempted,false);
+    assert.equal(reusedSchool.selection.evidence,'linked_selected_option');assert.equal(reusedSchool.selection.serverCodeVerified,false);
+    assert.deepEqual(await page.evaluate(()=>[window.selectedClicks??0,window.selectedInputs??0,window.selectedKeys??0,window.optionClicks??0]),[0,0,0,0]);
+    const selectedSnapshot=await captureGenericActionPage(page,captured);
+    try{const target=[...selectedSnapshot.targets.values()].find(row=>row.meta.name==='Already selected school');
+      await page.locator('#selected-school [role=option]').evaluate(option=>option.removeAttribute('aria-selected'));
+      assert.equal(await inspectGenericComboboxSelection(target,'Selected University'),null,'문자열만 같은 검색어는 선택 완료가 아니다');
+      await page.locator('#selected-school [role=option]').evaluate(option=>{option.setAttribute('aria-selected','true');option.after(option.cloneNode(true));});
+      assert.equal(await inspectGenericComboboxSelection(target,'Selected University'),null,'동일한 선택 옵션 둘은 모호하다');
+      await page.locator('#selected-school [role=option]').last().evaluate(option=>option.remove());
+      assert.equal(await inspectGenericComboboxSelection(target,'Other University'),null);
+    }finally{await selectedSnapshot.close();}
     await assert.rejects(act('Duplicate school','select',profile('Ambiguous University')),/OPTION_AMBIGUOUS/);
     const remote={...profile('true'),boolean:true};
     assert.equal((await act('Remote work','click',remote)).verified,true);

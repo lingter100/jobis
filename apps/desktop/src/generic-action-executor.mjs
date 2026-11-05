@@ -1,6 +1,6 @@
 import { assertGenericSnapshot, describeGenericElement } from './generic-action-observer.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
-import { selectGenericCombobox } from './generic-combobox.mjs';
+import { selectGenericCombobox,inspectGenericComboboxSelection } from './generic-combobox.mjs';
 import { languageEvidenceStatus,genericFilePurposeEvidence } from './generic-file-purpose.mjs';
 import { reconnectGenericTarget } from './generic-target-rebind.mjs';
 import { captureGenericGroupTransition } from './generic-group-transition.mjs';
@@ -159,6 +159,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }else if(operation==='select'&&meta.role==='combobox'){
         genericRequire(meta.state===''||meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+        const selected=await inspectGenericComboboxSelection(target,material.text);
+        if(selected){already=true;receipt.selection=selected;}
       } else {
         already=meta.state===material.text;
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
@@ -186,6 +188,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
+    if(already&&operation==='select'&&meta.role==='combobox')genericRequire(
+      genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
+      'PC_GENERIC_OPTION_SELECTION_CHANGED');
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials});
     lease.bindEvidence(requestEvidence);
     const expectedState=operation==='fill'?material.text:operation==='check'?desired:
@@ -243,6 +248,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       receipt.status='file_input_verified';receipt.verified=true;receipt.uploadCompleteVerified=false;
     } else {
       const actual=await target.handle.evaluate(describeGenericElement);
+      if(already&&operation==='select'&&meta.role==='combobox')genericRequire(
+        genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
+        'PC_GENERIC_OPTION_SELECTION_CHANGED');
       genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
         operation==='check'?actual.state===desired:actual.state===material.text,'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.status='input_verified';receipt.verified=true;
