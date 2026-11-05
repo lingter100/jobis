@@ -117,7 +117,9 @@ export function MemberSanctionControls({
         maxLength={500}
         autoFocus
         onChange={(event) => setReason(event.target.value)}
-        placeholder={mode === "release" ? "해제 사유 (선택)" : "제재 사유 (예: 광고 도배)"}
+        placeholder={
+          mode === "release" ? "해제 사유 (선택)" : "회원에게 보이는 제재 사유 (예: 광고 도배)"
+        }
         className="h-8 w-52"
       />
       <Button
@@ -138,6 +140,11 @@ export function MemberSanctionControls({
             ? "영구 정지 중이에요. 다른 정지는 해제한 뒤 줄 수 있어요."
             : SANCTION_HINT[type]}
       </p>
+      {mode === "sanction" && type !== "WARNING" && (
+        <p className="w-full text-right text-xs text-[#888]">
+          사유는 회원의 로그인 화면에 그대로 보여요.
+        </p>
+      )}
       {error && (
         <p role="alert" className="w-full text-right text-xs text-red-700">
           {error}

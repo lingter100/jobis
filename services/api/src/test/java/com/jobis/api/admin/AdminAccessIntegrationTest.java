@@ -152,7 +152,8 @@ class AdminAccessIntegrationTest {
     mockMvc
         .perform(get("/api/v1/admin/accounts").cookie(admin))
         .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"))
+        .andExpect(jsonPath("$.message").value("초기 비밀번호를 먼저 변경해 주세요."));
     mockMvc
         .perform(get("/api/v1/auth/me").cookie(admin))
         .andExpect(status().isOk())

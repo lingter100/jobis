@@ -70,4 +70,7 @@ test("로그인 화면은 아이디 찾기로 가고, 가입 화면은 이름·�
   assert.match(findForm, /authApi\.findEmail/);
   assert.match(findForm, /maskedEmail/);
   assert.match(findForm, /계정을 찾지 못했습니다/);
+  // 문의는 로그인해야 쓸 수 있으므로, 로그인하지 못하는 사람에게 문의를 안내하지 않는다 (S15P31B103-318).
+  assert.doesNotMatch(findForm, /고객센터로 문의/);
+  assert.match(findForm, /ROUTES\.support\("faq"\)/);
 });

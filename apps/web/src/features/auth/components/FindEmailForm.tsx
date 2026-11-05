@@ -49,8 +49,8 @@ export function FindEmailForm() {
           <div role="status" className="mt-4 space-y-3 text-sm leading-6 text-[#555]">
             <p>입력한 이름과 휴대폰 번호로 가입한 계정을 찾지 못했습니다.</p>
             <p className="rounded-lg bg-[#f7f8fa] px-4 py-3 text-[#666]">
-              가입할 때 이름·휴대폰 번호를 입력하지 않았다면 찾을 수 없습니다. 고객센터로 문의해
-              주세요.
+              가입할 때 이름·휴대폰 번호를 입력하지 않았다면 찾을 수 없습니다. 가입 이메일이
+              떠오르면 비밀번호 찾기로 다시 로그인할 수 있어요.
             </p>
           </div>
         ) : (
@@ -85,6 +85,9 @@ export function FindEmailForm() {
           </Button>
           <Button asChild variant="outline" className="h-11 w-full">
             <Link href={ROUTES.forgotPassword}>비밀번호 찾기</Link>
+          </Button>
+          <Button asChild variant="outline" className="h-11 w-full">
+            <Link href={ROUTES.support("faq")}>고객센터 FAQ</Link>
           </Button>
         </div>
       </PasswordResetCard>
