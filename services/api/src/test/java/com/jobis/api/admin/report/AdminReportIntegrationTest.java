@@ -102,6 +102,7 @@ class AdminReportIntegrationTest {
         .andExpect(jsonPath("$.items[2].reportCount").value(2))
         .andExpect(jsonPath("$.items[2].target.summary").value("신고될 글"))
         .andExpect(jsonPath("$.items[2].target.memberId").value(writerId))
+        .andExpect(jsonPath("$.items[2].target.memberEmail").value("wr**@example.com"))
         .andExpect(jsonPath("$.items[2].target.hidden").value(false));
     mockMvc
         .perform(get("/api/v1/admin/reports").param("targetType", "COMMENT").cookie(admin))

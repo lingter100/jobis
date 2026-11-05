@@ -13,6 +13,7 @@ import com.jobis.api.admin.report.AdminReportViews.Report;
 import com.jobis.api.admin.report.AdminReportViews.Target;
 import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.common.privacy.EmailMasking;
 import com.jobis.api.community.domain.CommunityComment;
 import com.jobis.api.community.domain.CommunityPost;
 import com.jobis.api.community.domain.ContentReport;
@@ -374,7 +375,8 @@ public class AdminReportService {
           postId,
           memberId,
           member == null ? null : member.getNickname(),
-          member == null ? null : member.getEmail(),
+          // 회원 관리와 같이 가린 이메일만 준다. 전체 이메일은 회원 이메일 보기 API로 본다 (ADR-0087).
+          member == null ? null : EmailMasking.mask(member.getEmail()),
           member == null ? null : member.getStatus().name(),
           hidden,
           authorDeleted);
