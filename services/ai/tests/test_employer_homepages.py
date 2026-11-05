@@ -33,6 +33,27 @@ def row(name='예시기업',ident='1101110000001',date='20261028',homepage='http
     return {'corpNm':name,'crno':ident,'lastOpegDt':date,'enpHmpgUrl':homepage,'enpRprFnm':'저장하면 안 되는 원본 필드'}
 
 
+def test_posting_search_labels_share_only_verified_identity(con, monkeypatch):
+    monkeypatch.setattr(homes, "registry", lambda: {})
+    for name, identity, alias in [
+        ("한빛전자", "entity-a", "Hanbit Electronics"),
+        ("한빛테크", "entity-a", "Hanbit Tech"),
+        ("한빛물산", "entity-b", "Hanbit Trading"),
+    ]:
+        db.upsert_company(con, "fsc_logo_lookup", identity + ":" + homes.key(name),
+                          name, raw={"aliases": [alias]})
+    labels = homes.posting_search_labels(con)
+    assert "Hanbit Tech" in labels[homes.key("한빛전자")]
+    assert "Hanbit Electronics" in labels[homes.key("한빛테크")]
+    assert "Hanbit Trading" not in labels[homes.key("한빛전자")]
+
+
+def test_posting_search_labels_accept_legacy_database(monkeypatch):
+    monkeypatch.setattr(homes, "registry", lambda: {})
+    with sqlite3.connect(":memory:") as connection:
+        assert homes.posting_search_labels(connection) == {}
+
+
 def test_lookup_uses_latest_exact_single_legal_entity(monkeypatch):
     mock_provider(monkeypatch,[row(date='20260101',homepage='https://old.example.com'),row(name='주식회사 예시기업'),row(name='큰예시기업',ident='1101110000002')])
     result=homes.lookup('예시기업')
