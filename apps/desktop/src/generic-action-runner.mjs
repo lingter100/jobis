@@ -106,6 +106,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const persist=async phase=>{journal.phase=phase;journal.sequence=sequence;journal.receipts=receipts;await store.write(key,journal);};
   const preserve=async reason=>{
     if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
+      reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
       /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
     try{
       await assertOwner();await policy?.close();

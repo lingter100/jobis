@@ -7,6 +7,48 @@ import {chromium} from 'playwright';
 import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
 import {runGenericActionJob} from '../src/generic-action-runner.mjs';
 import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {inspectGenericSelectedFiles} from '../src/generic-file-selection.mjs';
+
+test('삭제 안전거절은 앞선 원문·파일 ACK와 쓰기차단 화면을 보존하고 실제 로그인 만료만 닫는다',{timeout:20000},async()=>{
+  let writes=0;const server=createServer((request,response)=>{if(request.method!=='GET')writes++;
+    response.setHeader('content-type','text/html;charset=utf-8');response.end('<label>Name<input></label><label>자격증 증빙<input type="file" accept="application/pdf"></label><button type="button" onclick="window.deleted=true">Delete</button>');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({headless:true}),bytes=Buffer.from('%PDF-1.4\nsynthetic document');
+  try{for(const expired of [false,true]){
+    const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
+    const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'observing',executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt};
+    const material={approved:true,ownerId:'7',jobId:job.id,materialRef:'name',revision:'1',kind:'profile',text:'Synthetic issuer',sha256:genericHash('Synthetic issuer')};
+    const file={approved:true,ownerId:'7',jobId:job.id,materialRef:'file',revision:'1',kind:'file',purpose:'CERTIFICATE',sha256:genericHash(bytes),
+      file:{name:'synthetic.pdf',mimeType:'application/pdf',sizeBytes:bytes.length,sha256:genericHash(bytes)}};
+    const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+      materialScopeHash:'a'.repeat(64),allowedActions:['fill','upload','click'],maxSteps:10};
+    const entries=new Map(),store={read:async key=>structuredClone(entries.get(key)??null),write:async(key,value)=>entries.set(key,structuredClone(value))};
+    const pauses=createGenericPausedSessions({store}),ack=[];let live,authorizations=0;
+    const transport={program:async()=>program,suggest:async(_d,_j,body)=>({contractVersion:'web-action-suggestion.v1',jobId:job.id,
+      sequence:body.sequence,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,observationHash:genericDigest(body.elements),
+      inputAuthorized:false,submissionAuthorized:false,suggestion:{action:body.sequence===1?'fill':body.sequence===2?'upload':'click',
+        element_ref:body.elements.find(e=>e.name===(body.sequence===1?'Name':body.sequence===2?'자격증 증빙':'Delete')).ref}}),
+      resolve:async(_d,_j,body)=>body.action.action==='upload'?file:material,file:async()=>Buffer.from(bytes),
+      authorize:async(_d,_j,body)=>{authorizations++;return {leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]};},
+      receipt:async(_d,_j,{receipt})=>{ack.push(structuredClone(receipt));if(expired&&receipt.action==='upload')await live.evaluate(()=>{const e=document.createElement('input');e.type='password';document.body.append(e)});
+        return{accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},result:async()=>({accepted:true})};
+    try{
+      await assert.rejects(runGenericActionJob({job,device,store,transport,assertOwner:async()=>{},allowLoopbackForTest:true,
+        jobs:{event:async()=>({...job,state:'observing'})},preserveSession:row=>pauses.retain(row),openPage:async()=>{
+          const context=await browser.newContext();live=await context.newPage();await live.goto(job.applicationUrl);return{page:live,close:()=>context.close()};}}),
+        expired?/PC_LOGIN_EXPIRED/:/PC_GENERIC_COMMIT_OR_AUTH_BLOCKED/);
+      assert.equal(ack.length,2);assert.equal(authorizations,2);assert.equal(writes,0);
+      assert.deepEqual(entries.get('generic-job-'+job.id).receipts,ack);
+      assert.equal(pauses.occupied,!expired);assert.equal(live.isClosed(),expired);
+      if(!expired){
+        assert.equal(await live.evaluate(()=>window.deleted??false),false);assert.equal(await live.locator('input').first().inputValue(),material.text);
+        const h=await live.locator('input[type=file]').elementHandle();assert.equal((await inspectGenericSelectedFiles(h))[0].sha256,file.sha256);await h.dispose();
+        assert.equal(await live.evaluate(()=>fetch('/unexpected',{method:'POST',body:'blocked'}).then(()=>false,()=>true)),true);
+        assert.equal(writes,0);
+      }
+    }finally{await pauses.close('test_finished');}
+  }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
 
 test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완료 입력과 저장은 반복하지 않는다',async()=>{
   let writes=0,saved={name:'',email:''},mode='fail';
