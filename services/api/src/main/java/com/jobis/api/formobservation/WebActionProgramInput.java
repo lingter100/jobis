@@ -21,7 +21,10 @@ public final class WebActionProgramInput {
       @Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,@NotNull WebActionInput.Proposal action,
-      @Size(max=160) String materialRef) {}
+      @Size(max=160) String materialRef,@Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,
+      @Valid SourceBinding sourceBinding) {}
+  public record SourceBinding(@NotBlank @Pattern(regexp="profile:[a-f0-9-]{36}") String sourceRecordRef,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,@NotNull Map<String,Object> receipt) {}
   public record Authorize(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
       @Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,

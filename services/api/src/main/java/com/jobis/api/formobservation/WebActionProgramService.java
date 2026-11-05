@@ -162,6 +162,7 @@ public class WebActionProgramService {
   }
   private Map<String,Object> materialView(Program program,Map<String,Object> material) {
     var result=new LinkedHashMap<>(material);result.put("approved",true);result.put("ownerId",String.valueOf(program.owner));result.put("jobId",program.job);
+    WebActionSourceGroups.describe(material,result);
     result.put("revision",Objects.toString(material.get("revision")));result.put("sha256",sourceHash(material));
     if("profile".equals(material.get("kind"))&&Set.of("true","false").contains(Objects.toString(material.get("text"))))result.put("boolean",Boolean.parseBoolean((String)material.get("text")));
     return result;
@@ -173,20 +174,23 @@ public class WebActionProgramService {
     var element=target(observation);String operation=operation(input.action(),element);
     require(!operation.equals("click")||"option".equals(element.role()),422,"WEB_ACTION_NO_MATERIAL_REQUIRED");
     var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
+    String sourceRecord=sourceBinding(program,preview,input.sequence(),input.siteSessionId(),input.sourceScopeKey(),input.sourceBinding());
     var prior=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND sequence_no=?",program.id,input.sequence());
     boolean multiple=operation.equals("upload")&&Boolean.TRUE.equals(element.multiple());
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
-    if(prior.isEmpty())selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace));
+    if(prior.isEmpty())selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),sourceRecord,modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
       require(lease.get("material_ref") instanceof String,409,"WEB_ACTION_MATERIAL_CHANGED");
       selected=bindings(lease).stream().map(ref->{var material=chosen(preview,(String)ref.get("materialRef"));require(sourceHash(material).equals(ref.get("sourceSha256")),409,"MATERIAL_PREVIEW_CHANGED");return material;}).toList();}
+    require(sourceRecord==null||selected.stream().allMatch(value->!"profile".equals(value.get("kind"))||sourceRecord.equals(WebActionSourceGroups.recordRef(value))),409,"WEB_ACTION_SOURCE_BINDING_CHANGED");
     var selectedBindings=bindings(selected);String selectedRef=(String)selected.getFirst().get("materialRef"),selectedHash=sourceHash(selected.getFirst());
     var freshContext=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
     return work.tx.execute(tx->{lock(context.owner());var freshProgram=program(context.owner(),job,input.programId().toString());
       var fresh=current(freshProgram,freshContext);var materials=selectedBindings.stream().map(ref->{var material=chosen(fresh,(String)ref.get("materialRef"));require(ref.get("sourceSha256").equals(sourceHash(material)),409,"MATERIAL_PREVIEW_CHANGED");return material;}).toList();var material=materials.getFirst();
       require(suggestions.bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash()).equals(observation),409,"WEB_ACTION_OBSERVATION_CHANGED");
+      require(Objects.equals(sourceRecord,sourceBinding(freshProgram,fresh,input.sequence(),input.siteSessionId(),input.sourceScopeKey(),input.sourceBinding())),409,"WEB_ACTION_SOURCE_BINDING_CHANGED");
       for(var value:materials)validateOriginal(element,operation,value,true);
       if(operation.equals("upload"))validateFiles(element,materials);
       var existing=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND sequence_no=?",program.id,input.sequence());
@@ -198,6 +202,29 @@ public class WebActionProgramService {
         require(selectedBindings.equals(bindings(existing.getFirst())),409,"WEB_ACTION_MATERIAL_CHANGED");}
       var result=materialView(freshProgram,material);if(multiple)result.put("files",materials.stream().map(value->materialView(freshProgram,value)).toList());return result;
     });
+  }
+  private Map<String,Object> grantMetadata(Map<String,Object> lease) {
+    return lease.get("request_grants_json")==null?new LinkedHashMap<>():new LinkedHashMap<>(FormObservationValidator.read((String)lease.get("request_grants_json")));
+  }
+  /** 원래 ACK된 같은 DOM 묶음의 이력만 좁힌다. scope 이름만으로 원본을 추측하지 않는다. */
+  private String sourceBinding(Program program,Map<String,Object> preview,long sequence,UUID session,String scope,WebActionProgramInput.SourceBinding proof) {
+    require(scope==null||scope.matches("[a-f0-9]{64}"),422,"WEB_ACTION_SOURCE_BINDING_INVALID");
+    require(proof==null||scope!=null&&scope.equals(proof.sourceScopeKey()),422,"WEB_ACTION_SOURCE_BINDING_INVALID");
+    if(scope==null)return null;
+    var prior=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND site_session_id=? AND state='verified'",program.id,session.toString()).stream()
+        .filter(row->scope.equals(grantMetadata(row).get("sourceScopeKey"))).toList();
+    if(proof==null){require(prior.isEmpty(),409,"WEB_ACTION_SOURCE_BINDING_REQUIRED");return null;}
+    var receipt=proof.receipt();require(receipt!=null&&receipt.get("operationId") instanceof String
+        &&scope.equals(receipt.get("sourceScopeKey")),422,"WEB_ACTION_SOURCE_BINDING_INVALID");
+    var matches=prior.stream().filter(row->Objects.equals(row.get("operation_id"),receipt.get("operationId"))).toList();
+    require(matches.size()==1,409,"WEB_ACTION_SOURCE_BINDING_UNCONFIRMED");var original=matches.getFirst();
+    require(((Number)original.get("sequence_no")).longValue()<sequence
+        &&Objects.equals(original.get("result_hash"),FormWorkspaceService.hash(receipt))
+        &&Objects.equals(original.get("material_ref"),receipt.get("materialRef")),409,"WEB_ACTION_SOURCE_BINDING_CHANGED");
+    var material=chosen(preview,(String)original.get("material_ref"));String record=WebActionSourceGroups.recordRef(material);
+    require(record!=null&&record.equals(proof.sourceRecordRef())&&Objects.equals(sourceHash(material),original.get("material_hash"))
+        &&prior.stream().allMatch(row->record.equals(grantMetadata(row).get("sourceRecordRef"))),409,"WEB_ACTION_SOURCE_BINDING_CHANGED");
+    return record;
   }
   private void validateLease(Map<String,Object> lease,UUID session,String observationHash,String revision,String ref) {
     require(session.toString().equals(lease.get("site_session_id"))&&observationHash.equals(lease.get("observation_hash"))
@@ -239,6 +266,12 @@ public class WebActionProgramService {
     var plan=input.plan();boolean multiple=operation.equals("upload")&&Boolean.TRUE.equals(element.multiple());
     boolean readOnlyMatch=Boolean.TRUE.equals(plan.get("alreadyMatched"));
     var keys=new HashSet<>(Set.of("operationId","ownerId","jobId","siteSessionId","origin","pageUrl","pageRevision","action","operation","materialRef","sourceSha256"));
+    if(plan.containsKey("sourceScopeKey"))keys.add("sourceScopeKey");if(plan.containsKey("sourceBinding"))keys.add("sourceBinding");
+    String sourceScope=plan.get("sourceScopeKey") instanceof String value?value:null;
+    require(!plan.containsKey("sourceScopeKey")||sourceScope!=null&&sourceScope.matches("[a-f0-9]{64}"),422,"WEB_ACTION_SOURCE_BINDING_INVALID");
+    WebActionProgramInput.SourceBinding proof=null;
+    if(plan.containsKey("sourceBinding")){try{proof=json.convertValue(plan.get("sourceBinding"),WebActionProgramInput.SourceBinding.class);}catch(RuntimeException error){throw new FormWorkspaceService.Failure(422,"WEB_ACTION_SOURCE_BINDING_INVALID");}}
+    final var sourceProof=proof;
     if(multiple)keys.add("fileMaterials");if(readOnlyMatch){require(operation.equals("upload"),422,"WEB_ACTION_PLAN_INVALID");keys.addAll(Set.of("alreadyMatched","existingFileHashes"));}
     require(plan.keySet().equals(keys),422,"WEB_ACTION_PLAN_INVALID");
     require(plan.get("operationId") instanceof String op&&op.matches("[a-f0-9]{64}")&&input.expectedOwnerId().equals(plan.get("ownerId"))&&job.equals(plan.get("jobId"))
@@ -250,6 +283,8 @@ public class WebActionProgramService {
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=? AND state IN ('issued','needs_review')",Integer.class,program.id)==0,409,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
       var prior=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND sequence_no=?",program.id,input.sequence());
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=? AND operation_id=? AND sequence_no<>?",Integer.class,program.id,plan.get("operationId"),input.sequence())==0,409,"WEB_ACTION_OPERATION_REPLAY");
+      String boundRecord=sourceBinding(program,preview,input.sequence(),input.siteSessionId(),sourceScope,sourceProof);
+      String selectedRecord=null;
       boolean needsMaterial=!operation.equals("click")||"option".equals(element.role());
       if(needsMaterial) {
         require(!prior.isEmpty(),409,"WEB_ACTION_MATERIAL_NOT_RESOLVED");var lease=prior.getFirst();
@@ -257,6 +292,9 @@ public class WebActionProgramService {
         require("prepared".equals(lease.get("state"))&&Objects.equals(plan.get("materialRef"),lease.get("material_ref"))&&Objects.equals(plan.get("sourceSha256"),lease.get("material_hash")),409,"WEB_ACTION_LEASE_ALREADY_ISSUED");
         var boundMaterials=bindings(lease);require(!multiple||boundMaterials.equals(plan.get("fileMaterials")),422,"WEB_ACTION_FILE_SET_CHANGED");
         var materials=boundMaterials.stream().map(ref->{var value=chosen(preview,(String)ref.get("materialRef"));require(sourceHash(value).equals(ref.get("sourceSha256")),409,"MATERIAL_PREVIEW_CHANGED");return value;}).toList();
+        selectedRecord=WebActionSourceGroups.recordRef(materials.getFirst());
+        require(sourceScope==null||selectedRecord!=null,422,"WEB_ACTION_SOURCE_BINDING_INVALID");
+        require(boundRecord==null||boundRecord.equals(selectedRecord),409,"WEB_ACTION_SOURCE_BINDING_CHANGED");
         if(readOnlyMatch) {
           require(Boolean.TRUE.equals(element.valuePresent())&&plan.get("existingFileHashes") instanceof List<?>,422,"WEB_ACTION_EXISTING_FILE_UNCONFIRMED");
           var existing=(List<?>)plan.get("existingFileHashes");var hashes=boundMaterials.stream().map(value->value.get("sourceSha256")).toList();
@@ -267,12 +305,14 @@ public class WebActionProgramService {
       } else require(prior.isEmpty()&&plan.get("materialRef")==null&&plan.get("sourceSha256")==null,409,"WEB_ACTION_LEASE_ALREADY_ISSUED");
       require(suggestions.bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash()).equals(observation),409,"WEB_ACTION_OBSERVATION_CHANGED");
       Instant expires=now().plusSeconds(45);if(expires.isAfter(program.expires))expires=program.expires;
+      require(sourceScope==null||needsMaterial,422,"WEB_ACTION_SOURCE_BINDING_INVALID");
+      String sourceMetadata=sourceScope==null?null:FormObservationValidator.canonical(Map.of("requests",List.of(),"sourceScopeKey",sourceScope,"sourceRecordRef",selectedRecord));
       String leaseId=prior.isEmpty()?UUID.randomUUID().toString():(String)prior.getFirst().get("id");
       if(prior.isEmpty()) {
         require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,program.id)<program.maxSteps,409,"WEB_ACTION_STEP_LIMIT");
         work.jdbc.update("INSERT INTO automation_action_lease(id,program_id,sequence_no,operation_id,site_session_id,observation_hash,page_revision,action_name,element_ref,plan_hash,state,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,'issued',?,?)",
             leaseId,program.id,input.sequence(),plan.get("operationId"),input.siteSessionId().toString(),input.observationHash(),observation.revision(),operation,element.ref(),planHash,Timestamp.from(now()),Timestamp.from(expires));
-      } else require(work.jdbc.update("UPDATE automation_action_lease SET operation_id=?,plan_hash=?,read_only_match=?,state='issued',expires_at=? WHERE id=? AND state='prepared'",plan.get("operationId"),planHash,readOnlyMatch,Timestamp.from(expires),leaseId)==1,409,"WEB_ACTION_LEASE_ALREADY_ISSUED");
+      } else require(work.jdbc.update("UPDATE automation_action_lease SET operation_id=?,plan_hash=?,read_only_match=?,request_grants_json=?,state='issued',expires_at=? WHERE id=? AND state='prepared'",plan.get("operationId"),planHash,readOnlyMatch,sourceMetadata,Timestamp.from(expires),leaseId)==1,409,"WEB_ACTION_LEASE_ALREADY_ISSUED");
       jobs.actionProgramStarted(context.owner(),job);
       // DOM 실행 lease를 먼저 발급하고, 보류된 실제 쓰기 요청은 공통 검증기 증명과 별도로 묶는다.
       return Map.of("leaseId",leaseId,"requestSha256",planHash,"expiresAt",expires.toString(),"requests",List.of());
@@ -331,7 +371,8 @@ public class WebActionProgramService {
       String urlHash=hash(request.url());require(grants.stream().noneMatch(g->request.method().equals(g.get("method"))&&urlHash.equals(g.get("urlSha256"))&&request.bodySha256().equals(g.get("bodySha256"))),409,"WEB_ACTION_REQUEST_ALREADY_GRANTED");
       if(operation.equals("upload"))require(grants.stream().noneMatch(g->g.get("materialHashes") instanceof List<?> hashes&&hashes.stream().anyMatch(proof.materialHashes()::contains)),409,"WEB_ACTION_FILE_ALREADY_SENT");
       grants.add(Map.of("method",request.method(),"urlSha256",urlHash,"bodySha256",request.bodySha256(),"sizeBytes",request.sizeBytes(),"proofSha256",proof.proofSha256(),"effect",proof.effect(),"materialHashes",proof.materialHashes()));
-      work.jdbc.update("UPDATE automation_action_lease SET request_grants_json=? WHERE id=?",FormObservationValidator.canonical(Map.of("requests",grants)),lease.get("id"));
+      var metadata=grantMetadata(lease);metadata.put("requests",grants);
+      work.jdbc.update("UPDATE automation_action_lease SET request_grants_json=? WHERE id=?",FormObservationValidator.canonical(metadata),lease.get("id"));
       return Map.of("leaseId",lease.get("id"),"method",request.method(),"url",request.url(),"bodySha256",request.bodySha256(),
           "maxBytes",request.sizeBytes(),"count",1,"proofSha256",proof.proofSha256(),"expiresAt",PcQuestionService.instant(lease,"expires_at").toString());
     });
@@ -383,8 +424,12 @@ public class WebActionProgramService {
     for(var mismatch:value.mismatchedApproved())chosen(preview,mismatch.materialRef());
     boolean blocked=!value.missingRequired().isEmpty()||!value.mismatchedApproved().isEmpty()||!value.pendingUploads().isEmpty()
         ||value.unresolvedFiles().stream().anyMatch(f->f.required()||f.approvedCandidateCount()>0);
+    if(value.coverage()!=null){
+      validateCoverage(program,preview,value.coverage());var coverage=value.coverage();
+      blocked|=coverage.overflow()||coverage.unprocessedFields()>0||coverage.ambiguousFields()>0
+          ||coverage.existingUnverifiedFields()>0||coverage.items().stream().anyMatch(item->item.required()&&item.status().equals("unavailable"));
+    }
     require(!blocked||value.blocked(),422,"WEB_ACTION_COMPLETION_INVALID");
-    if(value.coverage()!=null)validateCoverage(program,preview,value.coverage());
     return json.convertValue(value,Map.class);
   }
   private void validateCoverage(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage value) {
@@ -446,6 +491,7 @@ public class WebActionProgramService {
       require(Objects.equals(lease.get("page_revision"),receipt.get("pageRevision"))&&Objects.equals(lease.get("element_ref"),receipt.get("elementRef"))
           &&Objects.equals(lease.get("material_ref"),receipt.get("materialRef"))&&Objects.equals(lease.get("material_hash"),receipt.get("sourceSha256")),422,"WEB_ACTION_RECEIPT_CHANGED");
       require(lease.get("material_set_json")==null?!receipt.containsKey("fileMaterials"):bindings(lease).equals(receipt.get("fileMaterials")),422,"WEB_ACTION_RECEIPT_FILE_SET_CHANGED");
+      require(Objects.equals(grantMetadata(lease).get("sourceScopeKey"),receipt.get("sourceScopeKey")),422,"WEB_ACTION_SOURCE_BINDING_CHANGED");
       if(readOnlyMatch(lease))require(Boolean.TRUE.equals(receipt.get("alreadyMatched"))&&Boolean.FALSE.equals(receipt.get("writeAttempted"))
           &&receipt.get("network") instanceof Map<?,?> network&&network.get("writeRequests") instanceof Number count&&count.doubleValue()==0
           &&lease.get("request_grants_json")==null,422,"WEB_ACTION_READ_ONLY_RECEIPT_INVALID");

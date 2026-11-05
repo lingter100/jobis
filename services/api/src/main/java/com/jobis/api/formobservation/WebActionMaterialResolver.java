@@ -46,9 +46,13 @@ public class WebActionMaterialResolver {
   @SuppressWarnings("unchecked")
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials) {return select(element,materials,value->{});}
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
+    return select(element,materials,null,observer);
+  }
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,java.util.function.Consumer<ModelObservation> observer) {
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
     var matchingKind=materials.stream().filter(m->file?"file".equals(m.get("kind")):
-        "profile".equals(m.get("kind"))||longText&&"answer".equals(m.get("kind"))).toList();
+        "profile".equals(m.get("kind"))&&(sourceRecord==null||sourceRecord.equals(WebActionSourceGroups.recordRef(m)))
+        ||longText&&"answer".equals(m.get("kind"))).toList();
     require(!matchingKind.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
     var eligible=matchingKind.stream().filter(m->{
       String text=(String)m.get("text");return text==null||element.maxLength()==null||text.length()<=element.maxLength();
@@ -57,16 +61,16 @@ public class WebActionMaterialResolver {
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
     require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
-    var chosen=choose(element,eligible,observer);
+    var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
     require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
   }
   @SuppressWarnings("unchecked")
-  private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
+  private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials,WebActionSourceGroups groups,java.util.function.Consumer<ModelObservation> observer) {
     var candidates=new ArrayList<Map<String,Object>>();
     for(var material:materials) {
       String kind=(String)material.get("kind"),text=(String)material.get("text");
       var candidate=new LinkedHashMap<String,Object>();candidate.put("material_ref","r"+candidates.size());candidate.put("kind",kind);
-      candidate.put("label",material.get(kind.equals("answer")?"question":kind.equals("file")?"title":"label"));
+      candidate.put("label",groups.modelLabel(material));
       candidate.put("question",kind.equals("answer")?material.get("question"):null);candidate.put("application","selected");candidate.put("boolean",null);
       candidate.put("characters",text==null?null:text.codePointCount(0,text.length()));candidate.put("utf16_units",text==null?null:text.length());
       candidate.put("media_type",kind.equals("file")?((Map<?,?>)material.get("file")).get("mimeType"):null);

@@ -40,10 +40,11 @@ public class WebActionCatalogReader {
       require(preview.get("previewHash").equals(program.get("preview_hash")),"MATERIAL_PREVIEW_CHANGED");
       var catalog=new ArrayList<Map<String,Object>>();
       var inventory=new ArrayList<Map<String,Object>>();
+      var groups=new WebActionSourceGroups((List<Map<String,Object>>)preview.get("materials"));
       for(var material:(List<Map<String,Object>>)preview.get("materials")) {
         String kind=(String)material.get("kind"),text=(String)material.get("text");
         var item=new LinkedHashMap<String,Object>();item.put("material_ref","r"+catalog.size());item.put("kind",kind);
-        item.put("label",material.get(kind.equals("answer")?"question":kind.equals("file")?"title":"label"));
+        item.put("label",groups.modelLabel(material));
         item.put("question",kind.equals("answer")?material.get("question"):null);
         item.put("characters",text==null?null:text.codePointCount(0,text.length()));item.put("utf16_units",text==null?null:text.length());
         item.put("media_type",kind.equals("file")?((Map<?,?>)material.get("file")).get("mimeType"):null);
@@ -51,7 +52,9 @@ public class WebActionCatalogReader {
         item.put("company",publicTarget.metadata().get("company"));item.put("position",publicTarget.metadata().get("position"));item.put("application_ref","selected");catalog.add(item);
         var pcItem=new LinkedHashMap<String,Object>();pcItem.put("materialRef",material.get("materialRef"));pcItem.put("kind",kind);pcItem.put("label",item.get("label"));
         pcItem.put("question",item.get("question"));pcItem.put("purpose",item.get("purpose"));pcItem.put("company",item.get("company"));pcItem.put("position",item.get("position"));
-        pcItem.put("sha256",kind.equals("file")?((Map<?,?>)material.get("file")).get("sha256"):material.get("sha256"));inventory.add(pcItem);
+        pcItem.put("sha256",kind.equals("file")?((Map<?,?>)material.get("file")).get("sha256"):material.get("sha256"));
+        WebActionSourceGroups.describe(material,pcItem);
+        if(groups.alias(material)!=null)pcItem.put("sourceGroupAlias",groups.alias(material));inventory.add(pcItem);
       }
       String fingerprint=FormWorkspaceService.hash(Map.of("programId",program.get("id"),"scopeHash",program.get("material_scope_hash"),"previewHash",preview.get("previewHash"),"target",publicTarget.metadata()));
       return new Catalog(fingerprint,publicTarget.metadata(),List.copyOf(catalog),List.copyOf(inventory));

@@ -20,6 +20,11 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
   @Autowired WebActionRecheckService rechecks;
   record Prepared(Map<String,Object> job,Map<String,Object> program) {}
+  static void captureSyntheticModelRequest(String name,Map<?,?> value) throws java.io.IOException {
+    String directory=System.getProperty("jobis.syntheticEvidenceDir");if(directory==null)return;
+    var target=java.nio.file.Path.of(directory).resolve(name);
+    java.nio.file.Files.writeString(target,FormObservationValidator.canonical(value),java.nio.charset.StandardCharsets.UTF_8,java.nio.file.StandardOpenOption.CREATE_NEW);
+  }
   Map<String,Object> resumeInput(Prepared prepared,int sequence,List<Map<String,Object>> receipts) {
     var input=deviceBody(prepared);input.put("resumeId",UUID.randomUUID().toString());input.put("siteSessionId","00000000-0000-4000-8000-000000000214");
     input.put("lastSequence",sequence);input.put("pageRevision","b".repeat(64));input.put("materialScopeHash",prepared.program.get("materialScopeHash"));
@@ -42,6 +47,70 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
     receipt.put("action","fill");receipt.put("verified",true);receipt.put("status","input_verified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
     var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());return receipt;
+  }
+  Prepared readyRepeatedProfileProgram(String kind,String key) throws Exception {
+    String a=UUID.randomUUID().toString(),b=UUID.randomUUID().toString();
+    var rows=List.of(Map.of("id",a,"kind",kind,"title","같은 이력 제목","values",Map.of(key,"원본 A","startDate","2020-03-01")),
+        Map.of("id",b,"kind",kind,"title","같은 이력 제목","values",Map.of(key,"원본 B","startDate","2024-04-02")));
+    mvc.perform(put("/api/v1/application-profile").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsBytes(Map.of("expectedOwnerId","1","revision",0,"rows",rows)))).andExpect(status().isOk());
+    var input=new HashMap<>(programInput());var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());
+    selection.put("profile",List.of(Map.of("rowId",a,"fieldKey",key,"revision",1),Map.of("rowId",b,"fieldKey",key,"revision",1),
+        Map.of("rowId",a,"fieldKey","startDate","revision",1),Map.of("rowId",b,"fieldKey","startDate","revision",1)));
+    var preview=body(preview(selection,1).andExpect(status().isOk()));input.put("selection",selection);input.put("previewHash",preview.get("previewHash"));
+    String job=UUID.randomUUID().toString();var program=body(approveProgram(job,input).andExpect(status().isOk()));
+    assertThat(body(preview(selection,1).andExpect(status().isOk())).get("previewHash")).isEqualTo(preview.get("previewHash"));
+    return new Prepared((Map<String,Object>)jobs.claim((String)device.get("deviceId"),(String)device.get("credential"),true).get("job"),program);
+  }
+  @Test void repeatedSchoolsKeepOriginalRecordAndFieldInProgramAndModelCatalog() throws Exception {
+    var prepared=readyRepeatedProfileProgram("EDUCATION","school");
+    var program=body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk()));
+    var inventory=(List<Map<String,Object>>)program.get("approvedMaterials");assertThat(inventory).hasSize(4);
+    assertThat(inventory.get(0).get("sourceRecordRef")).isEqualTo(inventory.get(2).get("sourceRecordRef")).isNotEqualTo(inventory.get(1).get("sourceRecordRef"));
+    assertThat(inventory.get(1).get("sourceRecordRef")).isEqualTo(inventory.get(3).get("sourceRecordRef"));
+    assertThat(inventory).extracting(i->i.get("sourceFieldKey")).containsExactly("school","school","startDate","startDate");
+    when(gateway.suggestAction(any(),anyString())).thenAnswer(call->{var data=(Map<String,Object>)call.getArgument(0);
+      var candidates=(List<Map<String,Object>>)data.get("materials");
+      assertThat(candidates.get(0).get("label")).asString().contains("g0");assertThat(candidates.get(2).get("label")).asString().contains("g0");
+      assertThat(candidates.get(1).get("label")).asString().contains("g1");assertThat(FormObservationValidator.canonical(data)).doesNotContain("原本", "원본 A","원본 B","2020-03-01","profile:");
+      captureSyntheticModelRequest("actions-grouped.json",data);
+      return new FormWorkspaceGateway.ActionSuggestion(Map.of("action","fill","element_ref","e0"),"group-test");});
+    pcAction(prepared,"suggest",proposalInput(prepared,1)).andExpect(status().isOk());
+  }
+  @Test void acknowledgedEmploymentScopeRestrictsLaterDatesAndRejectsChangedProof() throws Exception {
+    var prepared=readyRepeatedProfileProgram("EMPLOYMENT","company");var first=proposal(prepared,1);var material=resolve(prepared,first);String scope="a".repeat(64);
+    var authorization=authorization(prepared,first,material);var plan=(Map<String,Object>)authorization.get("plan");plan.put("sourceScopeKey",scope);authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",first.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","fill");receipt.put("verified",true);receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);receipt.put("sourceScopeKey",scope);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    var second=proposal(prepared,2);var input=bound(prepared,second);input.put("sourceScopeKey",scope);
+    pcAction(prepared,"resolve",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_BINDING_REQUIRED"));
+    var proof=new HashMap<String,Object>(Map.of("sourceRecordRef",material.get("sourceRecordRef"),"sourceScopeKey",scope,"receipt",receipt));input.put("sourceBinding",proof);
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{var data=(Map<?,?>)call.getArgument(0);var item=(Map<?,?>)((List<?>)data.get("items")).getFirst();
+      var candidates=(List<Map<String,Object>>)item.get("candidates");assertThat(candidates).hasSize(2);
+      assertThat(candidates).allSatisfy(value->assertThat(value.get("label")).asString().contains("g0"));
+      captureSyntheticModelRequest("materials-grouped-bound.json",data);
+      return Map.of("contract_version","material-match.v1","model_ref","text-test","suggestions",List.of(Map.of("field_ref","q0","material_ref","r1")));});
+    var date=body(pcAction(prepared,"resolve",input).andExpect(status().isOk()));assertThat(date.get("text")).isEqualTo("2020-03-01");
+    assertThat(date.get("sourceRecordRef")).isEqualTo(material.get("sourceRecordRef"));assertThat(date.get("sourceFieldKey")).isEqualTo("startDate");
+    var changed=new LinkedHashMap<>(receipt);changed.put("sourceScopeKey","b".repeat(64));proof.put("receipt",changed);
+    pcAction(prepared,"resolve",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_BINDING_INVALID"));
+    proof.put("receipt",receipt);proof.put("sourceRecordRef","profile:"+UUID.randomUUID());
+    pcAction(prepared,"resolve",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_BINDING_CHANGED"));
+    proof.put("sourceRecordRef",material.get("sourceRecordRef"));
+    var nextAuthorization=authorization(prepared,second,date);var nextPlan=(Map<String,Object>)nextAuthorization.get("plan");
+    nextPlan.put("operationId","e".repeat(64));nextPlan.put("sourceScopeKey",scope);
+    nextAuthorization.put("requestSha256",FormWorkspaceService.hash(nextPlan));
+    pcAction(prepared,"authorize",nextAuthorization).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_BINDING_REQUIRED"));
+    nextPlan.put("sourceBinding",proof);nextAuthorization.put("requestSha256",FormWorkspaceService.hash(nextPlan));
+    pcAction(prepared,"authorize",nextAuthorization).andExpect(status().isOk());
+    var nextReceipt=new LinkedHashMap<>(receipt);nextReceipt.put("operationId","e".repeat(64));nextReceipt.put("materialRef",date.get("materialRef"));nextReceipt.put("sourceSha256",date.get("sha256"));
+    nextReceipt.remove("sourceScopeKey");ack.put("receipt",nextReceipt);
+    pcAction(prepared,"receipt",ack).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_BINDING_CHANGED"));
+    nextReceipt.put("sourceScopeKey",scope);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE operation_id=?",String.class,"f".repeat(64))).isEqualTo(FormWorkspaceService.hash(receipt));
   }
   @Test void sourceModelsSurviveFinalRecordAndReplayWithoutChangingReceipts() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
@@ -561,6 +630,8 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     coverage.put("unprocessedFields",0);pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COVERAGE_INVALID"));
     coverage.put("confirmedFields",1);item.put("status","confirmed");pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COVERAGE_EVIDENCE_REQUIRED"));
     coverage.put("confirmedFields",0);coverage.put("unprocessedFields",1);item.put("status","unprocessed");
+    pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COMPLETION_INVALID"));
+    completion.put("blocked",true);
     pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.unprocessedFields").value(1)).andExpect(jsonPath("$.completion.coverage.wholeFormComplete").value(false));
     assertThat(jdbc.queryForObject("SELECT error_code FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo("PC_GENERIC_UNPROCESSED_FIELDS");
   }
@@ -596,8 +667,10 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(((Map<?,?>)stored.get("completion")).get("missingRequired")).isEqualTo(completion.get("missingRequired"));
   }
   @Test void programNetworkLeaseBindsVerifiedRequestOnceAndStoresNoRawUrl() throws Exception {
-    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
-    var grant=body(pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk()));
+    var prepared=readyEducationProgram("school","합성 학교");var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");plan.put("sourceScopeKey","d".repeat(64));
+    authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    var grant=body(pcAction(prepared,"authorize",authorization).andExpect(status().isOk()));
     var request=new LinkedHashMap<String,Object>();request.put("method","POST");request.put("url","https://careers.example.com/api/form/value?private-marker=1");
     request.put("bodySha256","a".repeat(64));request.put("sizeBytes",80);request.put("contentType","application/json");
     var proof=new LinkedHashMap<String,Object>();proof.put("verifier","generic-request.v1");proof.put("effect","field_update");proof.put("elementRef","e0");
@@ -610,6 +683,8 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"request-authorize",input).andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1)).andExpect(jsonPath("$.bodySha256").value("a".repeat(64)));
     pcAction(prepared,"request-authorize",input).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_ALREADY_GRANTED"));
     assertThat(jdbc.queryForObject("SELECT request_grants_json FROM automation_action_lease WHERE id=?",String.class,grant.get("leaseId"))).doesNotContain("private-marker","careers.example.com");
+    var source=FormObservationValidator.read(jdbc.queryForObject("SELECT request_grants_json FROM automation_action_lease WHERE id=?",String.class,grant.get("leaseId")));
+    assertThat(source).containsEntry("sourceScopeKey","d".repeat(64)).containsEntry("sourceRecordRef",material.get("sourceRecordRef"));
     request.put("bodySha256","b".repeat(64));pcAction(prepared,"request-authorize",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_PROOF_INVALID"));
     request.put("url","https://another.example.com/upload");pcAction(prepared,"request-authorize",input).andExpect(status().isUnprocessableContent());
     request.put("url","https://careers.example.com/finalize");pcAction(prepared,"request-authorize",input).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SUBMISSION_FORBIDDEN"));
