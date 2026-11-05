@@ -56,6 +56,8 @@ final class AccountWithdrawalDataPolicy {
           preserved("member_sanction", "member_id"),
           preserved("member_sanction", "created_by"),
           preserved("member_sanction", "released_by"),
+          // 개인정보 조회 기록은 법정 보관 기간(2년) 동안 남긴다 (ADR-0088).
+          preserved("admin_privacy_access_log", "admin_member_id"),
           preserved("notice", "created_by"),
           preserved("faq", "created_by"));
   private static final Map<MemberReference, Handling> REFERENCES = referencesByKey();

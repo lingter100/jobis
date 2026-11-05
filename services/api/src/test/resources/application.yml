@@ -20,6 +20,8 @@ jobis:
     enabled: false
   member-sanction:
     release-enabled: false
+  privacy-access-log:
+    purge-enabled: false
   notice:
     cleanup-enabled: false
   inquiry:

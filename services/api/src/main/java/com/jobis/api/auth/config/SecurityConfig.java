@@ -96,6 +96,10 @@ public class SecurityConfig {
                     // 관리자 계정 관리는 최고 관리자만 한다 (ADR-0086).
                     .requestMatchers("/api/v1/admin/accounts", "/api/v1/admin/accounts/**")
                     .hasRole("SUPER_ADMIN")
+                    // 개인정보 조회 기록 점검도 최고 관리자만 한다 (ADR-0088).
+                    .requestMatchers(
+                        "/api/v1/admin/privacy-access-logs", "/api/v1/admin/privacy-access-logs/**")
+                    .hasRole("SUPER_ADMIN")
                     // 관리자 화면을 숨기는 것과 별개로 서버에서 매 요청 관리자 역할을 검사한다 (WF-ADM-01).
                     .requestMatchers("/api/v1/admin/**")
                     .hasRole("ADMIN")

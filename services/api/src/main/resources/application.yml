@@ -41,6 +41,9 @@ jobis:
     purge-enabled: ${CAREER_PURGE_ENABLED:true}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
+  privacy-access-log:
+    # 개인정보 조회 기록 2년 보관 후 매일 04:10 정리 (ADR-0088)
+    purge-enabled: ${PRIVACY_ACCESS_LOG_PURGE_ENABLED:true}
   member-sanction:
     # 기간 정지 자동 해제 (ADR-0087). 기본 10분마다 MEMBER_SANCTION_RELEASE_CRON으로 바꿀 수 있다
     release-enabled: ${MEMBER_SANCTION_RELEASE_ENABLED:true}
