@@ -18,7 +18,7 @@ const desktop=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const packageDir=resolve(process.argv[2]),configPath=resolve(process.argv[3]),root=dirname(configPath);
 const uiArg=process.argv.find(value=>value.startsWith('--ui-helper='));
 const uiPath=uiArg?resolve(uiArg.slice('--ui-helper='.length)):null;
-if(uiPath&&(dirname(uiPath).toLowerCase()!==root.toLowerCase()||basename(uiPath)!=='package-ui-preview.mjs'))throw Error('DEDICATED_UI_HELPER_REQUIRED');
+if(uiPath&&(dirname(uiPath).toLowerCase()!==root.toLowerCase()||!['package-ui-preview.mjs','package-ui-saved-recovery-result.mjs'].includes(basename(uiPath))))throw Error('DEDICATED_UI_HELPER_REQUIRED');
 const resumeArg=process.argv.find(value=>value.startsWith('--resume-report='));
 const resumeDir=resumeArg?resolve(resumeArg.slice('--resume-report='.length)):null;
 const pollingOnly=process.argv.includes('--polling-only'),preserveSession=process.argv.includes('--preserve-session');
@@ -26,6 +26,7 @@ if((pollingOnly||preserveSession)&&(!resumeDir||!uiPath))throw Error('EXISTING_T
 const inspectJobArg=process.argv.find(value=>value.startsWith('--inspect-existing-job='));
 const inspectJobId=inspectJobArg?.slice('--inspect-existing-job='.length)??null;
 if(inspectJobId&&(!/^[a-f0-9-]{36}$/.test(inspectJobId)||!pollingOnly||!preserveSession))throw Error('EXISTING_JOB_READ_ONLY_REQUIRED');
+if(uiPath&&basename(uiPath)==='package-ui-saved-recovery-result.mjs'&&!inspectJobId)throw Error('SAVED_RESULT_READ_ONLY_REQUIRED');
 const recheckArg=process.argv.find(value=>value.startsWith('--recheck-existing-job='));
 const recheckJobId=recheckArg?.slice('--recheck-existing-job='.length)??null;
 const recheckConfigArg=process.argv.find(value=>value.startsWith('--recheck-config='));
