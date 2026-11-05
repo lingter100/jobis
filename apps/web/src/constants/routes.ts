@@ -33,6 +33,7 @@ export const ROUTES = {
   communityWriteWithTopic: (topicId: number) => `/community/write/?topic=${topicId}`,
   auth: "/auth",
   forgotPassword: "/auth/forgot-password",
+  findEmail: "/auth/find-email",
   resetPassword: "/auth/reset-password",
   account: "/account",
   accountPassword: "/account/password",

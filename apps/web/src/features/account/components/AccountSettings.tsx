@@ -12,6 +12,7 @@ import {
   type AccountProfile,
   type EmailVerificationRequestResult,
 } from "@/features/account/api";
+import { AccountIdentityForm } from "@/features/account/components/AccountIdentityForm";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 
 const CARD =
@@ -412,6 +413,8 @@ export function AccountSettings() {
             </p>
           )}
         </form>
+
+        <AccountIdentityForm key={profile.id} profile={profile} onSaved={setProfile} />
       </section>
 
       <section aria-labelledby="account-security-heading" className={CARD}>

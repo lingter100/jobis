@@ -6,6 +6,10 @@ export type AccountProfile = {
   nickname: string;
   emailVerified: boolean;
   loginMethods: AccountLoginMethod[];
+  /** 아이디 찾기 본인 확인용. 기존·Google 회원은 비어 있을 수 있다 (ADR-0089) */
+  realName: string | null;
+  /** 숫자만 저장된 휴대폰 번호 */
+  phoneNumber: string | null;
 };
 
 export type AccountWithdrawalPayload = {
@@ -87,6 +91,14 @@ export const accountApi = {
       method: "PATCH",
       headers: await csrfHeaders(signal),
       body: JSON.stringify({ nickname }),
+    });
+  },
+
+  async updateIdentity(realName: string, phoneNumber: string, signal: AbortSignal) {
+    return request<AccountProfile>("/api/v1/account/identity", signal, {
+      method: "PUT",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify({ realName, phoneNumber }),
     });
   },
 
