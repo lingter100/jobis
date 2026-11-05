@@ -38,7 +38,7 @@ def observed():
 
 def test_schema_and_validator_allow_only_typed_pairs_and_terminal_null():
     value = observed()
-    expected = {"click": [f"e{i}" for i in range(11) if i not in {6, 7}],
+    expected = {"click": [f"e{i}" for i in range(11) if i not in {6, 7, 9}],
                 "fill": ["e1", "e8"], "select": ["e1", "e2", "e3"], "check": ["e5"], "upload": ["e6"]}
     assert action_targets(value) == expected
     branches = action_schema(value)["anyOf"]
