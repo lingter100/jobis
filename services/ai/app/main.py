@@ -26,6 +26,7 @@ from app.ai.material_match_router import router as material_match_router
 from app.ai.material_set_router import router as material_set_router
 from app.ai.posting_delivery import RefreshWorker, read_content
 from app.ai.session_form_router import router as session_form_router
+from app.ai.source_record_router import router as source_record_router
 from app.ai.web_action_router import router as web_action_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
@@ -69,6 +70,7 @@ app.include_router(companies_router)
 app.include_router(session_form_router)
 app.include_router(material_match_router)
 app.include_router(material_set_router)
+app.include_router(source_record_router)
 app.include_router(web_action_router)
 app.include_router(posting_format_router)
 _content_worker = None

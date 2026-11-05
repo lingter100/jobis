@@ -78,7 +78,7 @@ def configured_backend():
     return backend
 
 
-async def check_token_budget(client, backend, body):
+async def check_token_budget(client, backend, body, output_tokens=OUTPUT_TOKENS):
     """동일 서버·대화 서식의 실제 길이를 확인한다. 일부 입력을 자르지 않는다."""
     request = {key: body[key] for key in (
         "model", "messages", "chat_template_kwargs", "add_generation_prompt", "add_special_tokens")}
@@ -96,7 +96,7 @@ async def check_token_budget(client, backend, body):
                         raise ValueError()
         result = json.loads(raw)
         count, maximum = result["count"], result["max_model_len"]
-        if type(count) is not int or count < 1 or type(maximum) is not int or maximum <= OUTPUT_TOKENS:
+        if type(count) is not int or count < 1 or type(maximum) is not int or maximum <= output_tokens:
             raise ValueError()
         tokens = result.get("tokens")
         if tokens is not None and (not isinstance(tokens, list) or len(tokens) != count
@@ -105,7 +105,7 @@ async def check_token_budget(client, backend, body):
     except (ValueError, TypeError, KeyError, httpx.HTTPError, TimeoutError):
         # 서버 응답이나 DOM을 오류 문자열에 포함하지 않는다.
         raise TokenizerUnavailable("WEB_ACTION_TOKENIZER_UNAVAILABLE") from None
-    if count + OUTPUT_TOKENS > maximum:
+    if count + output_tokens > maximum:
         raise TokenBudgetExceeded(count, maximum)
 
 
