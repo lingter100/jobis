@@ -197,6 +197,8 @@ test('문맥 초과와 입력 분량 확인 장애를 모델 오답으로 표시
     await page.getByText('모델의 입력 분량을 확인하지 못해 멈췄습니다. 분량 확인에 실패한 요청은 모델로 보내지 않았습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다.',{exact:true}).waitFor();
     state.jobs[0].errorCode='PC_INPUT_MATERIAL_REQUEST_TOO_LARGE';
     await page.getByText('비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었습니다. 자료를 잘라 진행하지 않고 멈췄으며 기존 입력·첨부는 자동으로 반복하지 않습니다.',{exact:true}).waitFor();
+    state.jobs[0].errorCode='PC_INPUT_MATERIAL_UNCERTAIN';
+    await page.getByText('어떤 승인 자료를 이 항목에 넣을지 확정하지 못했습니다. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다.',{exact:true}).waitFor();
     assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/action-program')).length,1);
     assert.equal(requests.filter(r=>r.method==='POST'&&r.path.includes('/actions/')).length,0);
     assert.equal(await page.getByText('로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요.',{exact:true}).count(),0);

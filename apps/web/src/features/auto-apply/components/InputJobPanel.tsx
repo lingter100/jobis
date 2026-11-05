@@ -442,6 +442,8 @@ export function InputJobPanel({
                       ? "모델의 입력 분량을 확인하지 못해 멈췄습니다. 분량 확인에 실패한 요청은 모델로 보내지 않았습니다. 기존 입력·첨부는 자동으로 반복하지 않습니다."
                     : job.errorCode === "PC_INPUT_MATERIAL_REQUEST_TOO_LARGE"
                       ? "비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었습니다. 자료를 잘라 진행하지 않고 멈췄으며 기존 입력·첨부는 자동으로 반복하지 않습니다."
+                    : job.errorCode === "PC_INPUT_MATERIAL_UNCERTAIN"
+                      ? "어떤 승인 자료를 이 항목에 넣을지 확정하지 못했습니다. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다."
                     : job.errorCode === "PC_INPUT_RESTART_REQUIRES_REVIEW"
                       ? "앱이 다시 시작돼 기존 실행 기록을 확인해야 합니다. 이전 입력·업로드는 자동으로 반복하지 않습니다."
                       : job.errorCode === "PC_LOGIN_WINDOW_CLOSED"
