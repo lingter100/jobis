@@ -45,6 +45,13 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     superOnly: true,
   },
   {
+    screenId: "SC-29",
+    label: "개인정보 조회 기록",
+    href: ROUTES.adminPrivacyLogs,
+    description: "회원·문의 개인정보 조회 기록 점검 (월 1회 이상)",
+    superOnly: true,
+  },
+  {
     screenId: "SC-34",
     label: "신고",
     href: ROUTES.adminReports,
