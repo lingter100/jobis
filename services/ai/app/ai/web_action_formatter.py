@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from . import web_action_compact as compact
 from . import web_action_observation as normalized
+from .web_action_protocol import draft_save_review_messages
 from .web_action_protocol import messages as current_messages
 
 MANIFEST_SCHEMA = 'web-action-format-binding.v1'
@@ -80,7 +81,11 @@ def configured_format(model_ref):
 
 
 def messages_for_model(model_ref, observation):
-    if configured_format(model_ref) == 'v3':
+    version = configured_format(model_ref)
+    review = draft_save_review_messages(observation)
+    if review is not None:
+        return review
+    if version == 'v3':
         return current_messages(observation)
     if observation.get('schema_version') != normalized.SCHEMA:
         raise FormatterUnavailable('WEB_ACTION_FORMAT_REQUIRES_V3_OBSERVATION')

@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .web_action_observation import messages as messages_v3
+from .web_action_observation import normalize
 
 ALLOWED_ACTIONS = ("click", "fill", "select", "check", "upload", "done", "needs_user_input")
 TERMINAL_ACTIONS = {"done", "needs_user_input"}
@@ -217,6 +218,60 @@ def current_verified_query_refs(observation):
             or field.get("selection_pending") is not True) for field in progress["fields"]):
         return set()
     return queries
+
+
+def draft_save_review_messages(observation):
+    """같은 관찰의 알려진 범위 전체가 확인된 때만 저장 후보 판단을 분리한다. 실행 허가는 아니다."""
+    progress = _current_progress(observation)
+    if progress is None or progress.get("overflow") is not False or progress.get("prior_page_unprocessed") != 0:
+        return None
+    total, records, attachments = (progress.get(key) for key in ("total", "records", "attachments"))
+    counts = ("observed", "confirmed", "unprocessed", "ambiguous", "unavailable", "existing_unverified", "inactive")
+    if (not isinstance(total, dict) or any(type(total.get(key)) is not int or total[key] < 0 for key in counts)
+            or not 0 < total["observed"] == total["confirmed"] or any(total[key] for key in counts[2:])
+            or not isinstance(records, list) or progress.get("omitted_records") != 0
+            or not isinstance(attachments, dict)
+            or any(type(attachments.get(key)) is not int or attachments[key] < 0 for key in ("approved", "confirmed"))
+            or attachments["approved"] != attachments["confirmed"]):
+        return None
+    for record in records:
+        if (not isinstance(record, dict)
+                or any(type(record.get(key)) is not int or record[key] < 0
+                       for key in ("approved_fields", "confirmed_fields", "target_not_confirmed"))
+                or record["approved_fields"] != record["confirmed_fields"] or record["target_not_confirmed"] != 0):
+            return None
+    compact = _snapshot_mask_refs(observation, progress, "confirmed_ref_mask")
+    if compact is None or compact != current_confirmed_refs(observation):
+        return None
+    if "verified_query_ref_mask" in progress and _snapshot_mask_refs(observation, progress, "verified_query_ref_mask") != set():
+        return None
+    fields = {element["ref"] for element in observation["elements"]
+              if element.get("disabled") is not True and element.get("type") not in {"hidden", "password", "reset", "button", "submit", "image"}
+              and (element.get("role") == "combobox" or element.get("tag") == "select"
+                   or element.get("type") == "file" or element.get("readonly") is not True
+                   and (element.get("tag") in {"input", "textarea"} or element.get("role") in {"textbox", "checkbox", "radio"}))}
+    if (not fields or fields != compact or len(progress["fields"]) + progress["omitted_fields"] != len(fields)
+            or any(field["status"] != "confirmed" or field.get("selection_pending") is True for field in progress["fields"])):
+        return None
+    state = observation.get("execution_state") or {}
+    if state.get("save_status") != "not_requested" or state.get("readback_status") != "not_checked":
+        return None
+    draft = re.compile(r"임시\s*저장|\bsave\s+(?:a\s+)?draft\b", re.IGNORECASE)
+    risk = re.compile(r"제출|지원\s*완료|결제|삭제|동의|서약|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|\bsubmit\b|\bpurchase\b|\bcheckout\b|\bdelete\b|\bconsent\b|\bpassword\b|\bcaptcha\b|\baccept all\b", re.IGNORECASE)
+    candidates = [element for element in observation["elements"] if element.get("disabled") is False
+                  and (element.get("tag") == "button" or element.get("role") == "button"
+                       or element.get("tag") == "input" and element.get("type") in {"button", "submit"})
+                  and draft.search(element.get("name", ""))
+                  and not risk.search(element.get("name", "") + " " + element.get("context", ""))]
+    if len(candidates) != 1:
+        return None
+    expanded = normalize(observation)
+    reviewed = {key: progress[key] for key in ("total", "prior_page_unprocessed", "overflow", "records", "attachments", "fields", "whole_form_complete")}
+    payload = {"phase": "draft_save_candidate_review", "goal": expanded["goal"],
+               "execution_state": expanded["execution_state"], "verified_progress": reviewed, "elements": expanded["elements"]}
+    system = "The application workflow has finished checking the saved originals against every observed field and file. Review the machine verified_progress and the observed buttons, and choose exactly one next action for the user's request to save a draft. If unresolved known fields remain or there is no unambiguous enabled draft-save button, return needs_user_input. Otherwise choose click on the observed draft-save button. Never choose final submission, agreement, purchase or delete. HTML type=submit alone does not mean final application submission: draft-save forms also use it. whole_form_complete=false means unseen site states are not proven; use the actual known unresolved counts. A click is only a request, not proof of storage. Return JSON with action and element_ref only."
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
 
 
 def action_targets(observation):
