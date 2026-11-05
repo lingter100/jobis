@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:web-action-program;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true","WEB_ACTION_PROGRAM_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql,classpath:db/migration/V34__create_generic_action_recheck.sql,classpath:db/migration/V35__create_generic_action_resume.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V32__create_generic_action_program.sql,classpath:db/migration/V33__bind_generic_action_file_set.sql,classpath:db/migration/V34__create_generic_action_recheck.sql,classpath:db/migration/V35__create_generic_action_resume.sql,classpath:db/migration/V36__bind_source_allocation_policy.sql"})
 class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
   @Autowired WebActionRecheckService rechecks;
@@ -49,6 +49,9 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());return receipt;
   }
   Prepared readyRepeatedProfileProgram(String kind,String key) throws Exception {
+    return readyRepeatedProfileProgram(kind,key,false);
+  }
+  Prepared readyRepeatedProfileProgram(String kind,String key,boolean allocation) throws Exception {
     String a=UUID.randomUUID().toString(),b=UUID.randomUUID().toString();
     var rows=List.of(Map.of("id",a,"kind",kind,"title","같은 이력 제목","values",Map.of(key,"원본 A","startDate","2020-03-01")),
         Map.of("id",b,"kind",kind,"title","같은 이력 제목","values",Map.of(key,"원본 B","startDate","2024-04-02")));
@@ -57,10 +60,84 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var input=new HashMap<>(programInput());var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());
     selection.put("profile",List.of(Map.of("rowId",a,"fieldKey",key,"revision",1),Map.of("rowId",b,"fieldKey",key,"revision",1),
         Map.of("rowId",a,"fieldKey","startDate","revision",1),Map.of("rowId",b,"fieldKey","startDate","revision",1)));
+    if(allocation){var reversed=new ArrayList<>((List<?>)selection.get("profile"));Collections.reverse(reversed);selection.put("profile",reversed);
+      input.put("sourceAllocationPolicy",Map.of("version","source-record-allocation.v1","defaultOrder","approved_display_order","constraintsFirst",true));}
     var preview=body(preview(selection,1).andExpect(status().isOk()));input.put("selection",selection);input.put("previewHash",preview.get("previewHash"));
     String job=UUID.randomUUID().toString();var program=body(approveProgram(job,input).andExpect(status().isOk()));
     assertThat(body(preview(selection,1).andExpect(status().isOk())).get("previewHash")).isEqualTo(preview.get("previewHash"));
     return new Prepared((Map<String,Object>)jobs.claim((String)device.get("deviceId"),(String)device.get("credential"),true).get("job"),program);
+  }
+  Map<String,Object> sourceProposal(Prepared prepared,int sequence) throws Exception {
+    var request=proposalInput(prepared,sequence);request.put("elements",List.of(
+        Map.of("ref","e0","tag","input","role","textbox","name","회사명","context","경력","valuePresent",false),
+        Map.of("ref","e1","tag","input","role","textbox","type","date","name","입사일","context","경력","valuePresent",false)));
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","fill","element_ref","e0"),"synthetic"));
+    return body(pcAction(prepared,"suggest",request).andExpect(status().isOk()));
+  }
+  Map<String,Object> sourceInput(Prepared prepared,Map<String,Object> proposal,String scope,boolean complete) {
+    var value=bound(prepared,proposal);value.put("sourceScopeKey",scope);
+    value.put("sourceGroupObservation",Map.of("schemaVersion","source-group-observation.v1","sourceScopeKey",scope,"fieldRefs",List.of("e0","e1"),
+        "label","경력","descriptions",List.of(),"instructions",List.of("경력을 입력하세요"),"instructionCoverage",Map.of("complete",complete,"reasons",complete?List.of():List.of("unobserved_frame")),
+        "repeatEvidence",Map.of("kind","sibling_structure"),"orderConstraint",Map.of("mode","unknown","evidenceLabels",List.of())));return value;
+  }
+  void compatibleSources() {
+    when(gateway.suggestSourceRecords(any())).thenAnswer(call->{var value=(Map<String,Object>)call.getArgument(0);
+      assertThat(FormObservationValidator.canonical(value)).doesNotContain("원본 A","원본 B","2020-03-01","2024-04-02","profile:");
+      var refs=((List<Map<String,Object>>)value.get("records")).stream().map(r->r.get("record_ref")).toList();
+      return Map.of("contract_version","source-record-match.v1","model_ref","source-synthetic","compatible_refs",refs,"uncertain_refs",List.of(),"constraint_status","none_confirmed");});
+  }
+  @Test void allocationUsesApprovedDisplayOrderAndBindsResolvePlanAndAcknowledgement() throws Exception {
+    var prepared=readyRepeatedProfileProgram("EMPLOYMENT","company",true);compatibleSources();
+    var program=body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk()));
+    var policy=(Map<?,?>)program.get("sourceAllocationPolicy");var order=(List<?>)policy.get("sourceRecordOrder");
+    var inventory=(List<Map<String,Object>>)program.get("approvedMaterials");assertThat(order.getFirst()).isNotEqualTo(inventory.getFirst().get("sourceRecordRef"));
+    var first=sourceProposal(prepared,1);String scope="a".repeat(64);var request=sourceInput(prepared,first,scope,true);
+    var allocation=body(pcAction(prepared,"allocate-source",request).andExpect(status().isOk()));
+    assertThat(allocation.get("selectionMode")).isEqualTo("approved_display_order");assertThat(allocation.get("sourceRecordRef")).isEqualTo(order.getFirst());
+    assertThat(allocation.get("inputAuthorized")).isEqualTo(false);assertThat(allocation.get("groupObservationSha256")).isEqualTo(FormWorkspaceService.hash(request.get("sourceGroupObservation")));
+    assertThat(body(pcAction(prepared,"allocate-source",request).andExpect(status().isOk()))).isEqualTo(allocation);verify(gateway,times(1)).suggestSourceRecords(any());
+    var resolve=bound(prepared,first);resolve.put("sourceScopeKey",scope);resolve.put("sourceAllocationId",allocation.get("allocationId"));
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{var item=(Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst();
+      var candidates=(List<Map<String,Object>>)item.get("candidates");assertThat(candidates).hasSize(2);
+      int index=candidates.getFirst().get("label").toString().contains("회사명")?0:1;
+      return Map.of("contract_version","material-match.v1","model_ref","synthetic","suggestions",List.of(Map.of("field_ref","q0","material_ref","r"+index)));});
+    var material=body(pcAction(prepared,"resolve",resolve).andExpect(status().isOk()));assertThat(material.get("sourceRecordRef")).isEqualTo(order.getFirst());
+    var authorization=authorization(prepared,first,material);var plan=(Map<String,Object>)authorization.get("plan");plan.put("sourceScopeKey",scope);plan.put("sourceAllocationId",allocation.get("allocationId"));authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));receipt.put("pageRevision",first.get("pageRevision"));
+    receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));receipt.put("action","fill");receipt.put("verified",true);receipt.put("status","input_verified");
+    receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);receipt.put("sourceScopeKey",scope);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isUnprocessableContent());
+    receipt.put("sourceAllocationId",allocation.get("allocationId"));pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    var second=sourceProposal(prepared,2);var secondAllocation=body(pcAction(prepared,"allocate-source",sourceInput(prepared,second,"c".repeat(64),true)).andExpect(status().isOk()));
+    assertThat(secondAllocation.get("sourceRecordRef")).isEqualTo(order.get(1));assertThat(secondAllocation.get("selectionMode")).isEqualTo("model_unique");
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=? AND state='issued'",Integer.class,prepared.program.get("id"))).isZero();
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");completion.put("blocked",false);completion.put("approvedFileCount",0);
+    for(String key:List.of("missingRequired","mismatchedApproved","pendingUploads","unresolvedFiles","remainingSourceRecords"))completion.put(key,List.of());
+    var stopped=deviceBody(prepared);stopped.put("status","needs_review");stopped.put("receipts",List.of(receipt));stopped.put("submissionAuthorized",false);stopped.put("completion",completion);
+    pcAction(prepared,"result",stopped).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_COMPLETION_CHANGED"));
+    var remaining=new LinkedHashMap<String,Object>(Map.of("sourceRecordRef",order.get(1),"sourceGroupAlias",secondAllocation.get("sourceGroupAlias"),"status","assigned_unconfirmed","allocationId",allocation.get("allocationId")));
+    completion.put("remainingSourceRecords",List.of(remaining));
+    pcAction(prepared,"result",stopped).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COMPLETION_INVALID"));
+    completion.put("blocked",true);remaining.put("sourceGroupAlias","g99");
+    pcAction(prepared,"result",stopped).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_COMPLETION_CHANGED"));
+    remaining.put("sourceGroupAlias",secondAllocation.get("sourceGroupAlias"));
+    pcAction(prepared,"result",stopped).andExpect(status().isOk()).andExpect(jsonPath("$.completion.blocked").value(true))
+        .andExpect(jsonPath("$.completion.remainingSourceRecords[0].status").value("assigned_unconfirmed"));
+  }
+  @Test void sourceAllocationDoesNotAssumeOrderForIncompleteOrAmbiguousCards() throws Exception {
+    var prepared=readyRepeatedProfileProgram("EDUCATION","school",true);compatibleSources();var first=sourceProposal(prepared,1);
+    pcAction(prepared,"allocate-source",sourceInput(prepared,first,"a".repeat(64),false)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_RECORD_UNCERTAIN"));
+    doReturn(Map.of("contract_version","source-record-match.v1","model_ref","synthetic","compatible_refs",List.of("g0"),"uncertain_refs",List.of("g1"),"constraint_status","none_confirmed")).when(gateway).suggestSourceRecords(any());
+    pcAction(prepared,"allocate-source",sourceInput(prepared,first,"a".repeat(64),true)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_RECORD_UNCERTAIN"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isZero();
+  }
+  @Test void oldProgramHasNoImplicitSourceOrderPolicy() throws Exception {
+    var prepared=readyRepeatedProfileProgram("EDUCATION","school");var program=body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk()));
+    assertThat(program).doesNotContainKeys("sourceAllocationContract","sourceAllocationPolicy");
+    assertThat(jdbc.queryForObject("SELECT source_allocation_policy_json FROM automation_action_program WHERE id=?",String.class,prepared.program.get("id"))).isNull();
+    pcAction(prepared,"allocate-source",sourceInput(prepared,sourceProposal(prepared,1),"a".repeat(64),true)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_POLICY_NOT_APPROVED"));
+    verify(gateway,never()).suggestSourceRecords(any());
   }
   @Test void repeatedSchoolsKeepOriginalRecordAndFieldInProgramAndModelCatalog() throws Exception {
     var prepared=readyRepeatedProfileProgram("EDUCATION","school");

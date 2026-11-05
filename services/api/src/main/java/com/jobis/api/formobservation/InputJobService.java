@@ -229,7 +229,7 @@ public class InputJobService {
     work.tx.executeWithoutResult(tx->{lock(owner);var row=row(owner,id);
       if(!ACTIVE.contains(row.state)||!row.device.equals(device))return;
       if(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_program WHERE job_id=? AND member_id=?",Integer.class,id,owner)==0)return;
-      require(Set.of("action","text_material","file_material").contains(role),422,"WEB_ACTION_MODEL_ROLE_INVALID");
+      require(Set.of("action","text_material","file_material","source_record").contains(role),422,"WEB_ACTION_MODEL_ROLE_INVALID");
       var result=row.result==null?new LinkedHashMap<String,Object>():new LinkedHashMap<>(FormObservationValidator.read(row.result));
       var traces=new ArrayList<Map<String,Object>>();if(result.get("modelTrace") instanceof List<?> existing)traces.addAll((List<Map<String,Object>>)existing);
       var trace=new LinkedHashMap<String,Object>();trace.put("sequence",sequence);trace.put("role",role);

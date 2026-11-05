@@ -45,7 +45,7 @@ public class FormWorkspaceGateway {
         if(response.statusCode()!=200) {
           // 외부 오류 본문·URL·로그인 정보는 API 오류에 싣지 않는다.
           int code=response.statusCode();
-          if("/internal/material-match/suggest".equals(path)) {
+          if("/internal/material-match/suggest".equals(path)||"/internal/source-record/suggest".equals(path)) {
             String safe=null;
             try {Object detail=FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)).get("detail");
               if(code==422&&"MATERIAL_MODEL_CONTEXT_EXCEEDED".equals(detail)
@@ -54,7 +54,7 @@ public class FormWorkspaceGateway {
             }catch(RuntimeException ignored){/* 제공자 오류의 원문은 전달하지 않는다. */}
             if(safe!=null)throw new ModelFailure(code,safe,response.headers().firstValue("X-Material-Model-Ref").orElse(null));
           }
-          if(path.equals("/internal/material-match/suggest")||path.equals("/internal/material-set-match/suggest"))
+          if(path.equals("/internal/material-match/suggest")||path.equals("/internal/material-set-match/suggest")||path.equals("/internal/source-record/suggest"))
             throw new ModelFailure(Set.of(404,409,422,429,503).contains(code)?code:502,"FORM_PROVIDER_UNAVAILABLE",response.headers().firstValue("X-Material-Model-Ref").orElse(null));
           throw new FormWorkspaceService.Failure(Set.of(404,409,422,429,503).contains(code)?code:502,"FORM_PROVIDER_UNAVAILABLE");
         }
@@ -120,6 +120,10 @@ public class FormWorkspaceGateway {
     return call(ai,"/internal/material-match/suggest",formToken,data,50_000);
   }
   public Map<String,Object> suggestMaterialSet(Map<String,Object> data){return call(ai,"/internal/material-set-match/suggest",formToken,data,50_000);}
+  public Map<String,Object> suggestSourceRecords(Map<String,Object> data){
+    if(FormObservationValidator.canonical(data).getBytes(StandardCharsets.UTF_8).length>300_000)throw new FormWorkspaceService.Failure(413,"MATERIAL_REQUEST_TOO_LARGE");
+    return call(ai,"/internal/source-record/suggest",formToken,data,50_000);
+  }
   public record ActionSuggestion(Map<String,Object> suggestion,String modelRef) {}
   /** 페이지 출처는 검증한 origin만 전달한다. PC 기기 토큰·회원 ID·URL 경로는 넘기지 않는다. */
   public ActionSuggestion suggestAction(Map<String,Object> data,String pageOrigin) {

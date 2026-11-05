@@ -43,6 +43,9 @@ public class WebActionProgramAgentController {
   @PostMapping(value="/resolve",consumes="application/json") ResponseEntity<?> resolve(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(service.resolve(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Bound.class)));
   }
+  @PostMapping(value="/allocate-source",consumes="application/json") ResponseEntity<?> allocateSource(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
+    String credential=credential(request);return ok(service.allocateSource(device.toString(),credential,job.toString(),body(request,WebActionSourceInput.Allocate.class)));
+  }
   @PostMapping(value="/authorize",consumes="application/json") ResponseEntity<?> authorize(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(service.authorize(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Authorize.class)));
   }

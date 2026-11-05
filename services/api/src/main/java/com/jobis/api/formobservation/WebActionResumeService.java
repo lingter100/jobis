@@ -48,7 +48,11 @@ public class WebActionResumeService {
       var verified=new ArrayList<Map<String,Object>>();var expectedBindings=new HashMap<String,String>();
       for(var lease:leases) {
         if("prepared".equals(lease.get("state"))) {
-          require(lease.get("plan_hash")==null&&lease.get("request_grants_json")==null&&lease.get("result_hash")==null,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");continue;
+          boolean allocationOnly=false;
+          if(lease.get("request_grants_json") instanceof String encoded){var meta=FormObservationValidator.read(encoded);
+            allocationOnly=meta.keySet().equals(Set.of("requests","sourceScopeKey","sourceRecordRef","sourceAllocationId","sourceAllocation"))
+                &&List.of().equals(meta.get("requests"))&&Objects.equals(meta.get("sourceAllocationId"),lease.get("id"));}
+          require(lease.get("plan_hash")==null&&(lease.get("request_grants_json")==null||allocationOnly)&&lease.get("result_hash")==null,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");continue;
         }
         require("verified".equals(lease.get("state"))&&lease.get("result_hash") instanceof String,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
         if(lease.get("request_grants_json")!=null) {

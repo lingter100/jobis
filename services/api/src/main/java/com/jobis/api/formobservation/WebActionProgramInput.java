@@ -13,7 +13,8 @@ public final class WebActionProgramInput {
   }
   public record Create(@NotNull UUID id,@NotNull UUID deviceId,@NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,
       @NotNull @Valid MaterialPreviewService.Input selection,
-      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,@Min(1) @Max(200) int maxSteps) {}
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,@Min(1) @Max(200) int maxSteps,
+      @Valid WebActionSourceInput.Policy sourceAllocationPolicy) {}
   public record Device(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,UUID programId) {}
   public record Bound(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
@@ -22,7 +23,7 @@ public final class WebActionProgramInput {
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,@NotNull WebActionInput.Proposal action,
       @Size(max=160) String materialRef,@Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,
-      @Valid SourceBinding sourceBinding) {}
+      @Valid SourceBinding sourceBinding,UUID sourceAllocationId) {}
   public record SourceBinding(@NotBlank @Pattern(regexp="profile:[a-f0-9-]{36}") String sourceRecordRef,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,@NotNull Map<String,Object> receipt) {}
   public record Authorize(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
@@ -41,7 +42,12 @@ public final class WebActionProgramInput {
       @NotNull @Size(max=256) List<@NotNull @Valid MissingRequired> missingRequired,
       @NotNull @Size(max=256) List<@NotNull @Valid MismatchedApproved> mismatchedApproved,
       @NotNull @Size(max=256) List<@NotNull @Valid PendingUpload> pendingUploads,
-      @NotNull @Size(max=256) List<@NotNull @Valid UnresolvedFile> unresolvedFiles,@Valid Coverage coverage) {}
+      @NotNull @Size(max=256) List<@NotNull @Valid UnresolvedFile> unresolvedFiles,@Valid Coverage coverage,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      @Size(max=160) List<@NotNull @Valid RemainingSourceRecord> remainingSourceRecords) {}
+  public record RemainingSourceRecord(@NotBlank @Pattern(regexp="profile:[a-f0-9-]{36}") String sourceRecordRef,
+      @NotBlank @Pattern(regexp="g[0-9]{1,3}") String sourceGroupAlias,
+      @NotBlank @Pattern(regexp="unassigned|assigned_unconfirmed") String status,@NotNull UUID allocationId) {}
   public record Coverage(@NotBlank @Pattern(regexp="generic-coverage\\.v1") String schemaVersion,
       @Min(0) @Max(200) int pagesObserved,@Min(0) @Max(51200) int observedFields,
       @Min(0) @Max(51200) int confirmedFields,@Min(0) @Max(51200) int unprocessedFields,

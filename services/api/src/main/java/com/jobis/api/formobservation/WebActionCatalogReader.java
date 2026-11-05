@@ -54,6 +54,9 @@ public class WebActionCatalogReader {
         pcItem.put("question",item.get("question"));pcItem.put("purpose",item.get("purpose"));pcItem.put("company",item.get("company"));pcItem.put("position",item.get("position"));
         pcItem.put("sha256",kind.equals("file")?((Map<?,?>)material.get("file")).get("sha256"):material.get("sha256"));
         WebActionSourceGroups.describe(material,pcItem);
+        if(program.get("source_allocation_policy_json") instanceof String encoded){
+          var order=(List<String>)FormObservationValidator.read(encoded).get("sourceRecordOrder");int index=order.indexOf(pcItem.get("sourceRecordRef"));if(index>=0)pcItem.put("sourceDisplayOrder",index);
+        }
         if(groups.alias(material)!=null)pcItem.put("sourceGroupAlias",groups.alias(material));inventory.add(pcItem);
       }
       String fingerprint=FormWorkspaceService.hash(Map.of("programId",program.get("id"),"scopeHash",program.get("material_scope_hash"),"previewHash",preview.get("previewHash"),"target",publicTarget.metadata()));
