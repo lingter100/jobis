@@ -19,6 +19,7 @@ public record MaterialInput(
     @NotNull @PositiveOrZero Long revision) {
   public enum Category {
     CERTIFICATE,
+    LANGUAGE_TEST,
     PHOTO,
     AWARD,
     PORTFOLIO,

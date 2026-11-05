@@ -68,6 +68,19 @@ class MaterialPreviewIntegrationTest {
     jdbc.update("UPDATE career_material SET category='OTHER' WHERE id=?",material);
     preview(input(),1).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("needs_review")).andExpect(jsonPath("$.issues[0].code").value("FILE_PURPOSE_UNCONFIRMED"));
   }
+  @Test void explicitLanguagePurposeReachesPreviewWithoutGuessingFromTitle() throws Exception {
+    jdbc.update("UPDATE career_material SET category='LANGUAGE_TEST',title='합성 증빙' WHERE id=?",material);
+    preview(input(),1).andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("ready_for_field_review"))
+        .andExpect(jsonPath("$.issues").isEmpty())
+        .andExpect(jsonPath("$.materials[1].purpose").value("LANGUAGE_TEST"))
+        .andExpect(jsonPath("$.materials[1].file.id").value(file))
+        .andExpect(jsonPath("$.materials[1].file.sha256").value("a".repeat(64)))
+        .andExpect(jsonPath("$.inputAuthorized").value(false));
+    jdbc.update("UPDATE career_material SET category='OTHER',title='어학 성적표' WHERE id=?",material);
+    preview(input(),1).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("needs_review"))
+        .andExpect(jsonPath("$.issues[0].code").value("FILE_PURPOSE_UNCONFIRMED"));
+  }
   @Test void catalogHasNoAnswerBodyAndChecksExpectedAccount() throws Exception {
     mvc.perform(get("/api/v1/automation-material-previews/catalog?expectedOwnerId=1").with(owner(1)))
         .andExpect(status().isOk()).andExpect(jsonPath("$.documents[0].items").doesNotExist())

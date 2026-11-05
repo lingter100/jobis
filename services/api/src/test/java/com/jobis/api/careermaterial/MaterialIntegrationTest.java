@@ -326,6 +326,34 @@ class MaterialIntegrationTest {
   }
 
   @Test
+  void confirmsLanguagePurposeWithoutReplacingFileAndKeepsOwnerRevisionGuards() throws Exception {
+    var upload = pdf(false);
+    var row = create(UUID.randomUUID().toString(), "OTHER", upload);
+    String id = row.get("id").asText();
+    var change = metadata(id, "LANGUAGE_TEST", 0);
+    var fileBefore = jdbc.queryForMap("SELECT * FROM attachment_file WHERE id=?", row.path("currentFile").path("id").asText());
+    mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(2)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(change)))
+        .andExpect(status().isNotFound());
+    mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(metadata(id, "CERTIFICATE", 0))))
+        .andExpect(status().isConflict());
+    var updated = json(mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(change)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.category").value("LANGUAGE_TEST"))
+        .andExpect(jsonPath("$.revision").value(1)).andExpect(jsonPath("$.versionCount").value(1)).andReturn());
+    assertThat(updated.get("currentFile")).isEqualTo(row.get("currentFile"));
+    assertThat(jdbc.queryForMap("SELECT * FROM attachment_file WHERE id=?", row.path("currentFile").path("id").asText()))
+        .isEqualTo(fileBefore);
+    assertThat(diskFiles()).isEqualTo(1);
+    mvc.perform(get(fileUrl(updated)).with(owner(1))).andExpect(status().isOk())
+        .andExpect(content().bytes(upload.getBytes()));
+    mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(change)))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
   void retainsImmutableVersionsAndRetriesReplacementWithoutDuplicates() throws Exception {
     var row = created("PORTFOLIO");
     String id = row.get("id").asText();
