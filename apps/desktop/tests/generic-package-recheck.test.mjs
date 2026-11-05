@@ -46,6 +46,21 @@ test('읽기 전송은 파일 GET을 유지하고 저장 POST를 차단한다',(
   assert.throws(()=>fixtureRequestTarget(scope.origin+'/state/'+scope.caseId,'POST',scope),/OUT_OF_SCOPE/);
 });
 
+test('완료 재조회 표시 확인은 기존 UUID만 읽고 생성과 PC 재조회를 다시 실행하지 않는다',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'jobis-recheck-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const config={...scope,checkpointPath:join(root,'package-recheck-once-test.json'),savedStatePath:join(root,'saved-state.json'),
+    savedStateSha256:'a'.repeat(64),fixtureHtmlSha256:'b'.repeat(64),originalJobSha256:'c'.repeat(64)};
+  await writeFile(config.checkpointPath,JSON.stringify({jobId:job,recheckId:id,readOnly:true,originalJobSha256:config.originalJobSha256}));
+  validatePackageRecheck(config,job,root,id);
+  assert.throws(()=>validatePackageRecheck(config,job,root,device));
+  assert.throws(()=>validatePackageRecheck(config,job,root),/ALREADY_ATTEMPTED/);
+  const guard=createPackageRecheckGuard(config,id),prefix='/api/v1/pc-question-agent/devices/'+device;
+  assert.equal(guard.decide('/api/v1/automation-input/jobs/'+job+'/action-program','GET'),'allow');
+  assert.equal(guard.decide(prefix+'/input/action-rechecks/claim','POST','{}'),'empty_recheck');
+  assert.throws(()=>guard.decide('/api/v1/automation-input/jobs/'+job+'/action-rechecks','POST',JSON.stringify({id,expectedOwnerId:'2'})),/INSPECTION_ONLY/);
+  assert.throws(()=>guard.decide(prefix+'/input/action-rechecks/'+id+'/result','POST','{}'),/MUTATION_FORBIDDEN/);
+});
+
 test('저장 파일·현재 GET·저장 후 HTML을 대조하고 기존 초기 해시나 상태 변경을 거절한다',async t=>{
   const root=await mkdtemp(join(tmpdir(),'jobis-recheck-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const bytes=JSON.stringify({fields:{name:'synthetic'},files:{photo:{sha256:'a'.repeat(64)}}},null,2),html='<input value="synthetic">';

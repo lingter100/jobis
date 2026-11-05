@@ -27,12 +27,15 @@ if(inspectJobId&&(!/^[a-f0-9-]{36}$/.test(inspectJobId)||!pollingOnly||!preserve
 const recheckArg=process.argv.find(value=>value.startsWith('--recheck-existing-job='));
 const recheckJobId=recheckArg?.slice('--recheck-existing-job='.length)??null;
 const recheckConfigArg=process.argv.find(value=>value.startsWith('--recheck-config='));
+const inspectRecheckArg=process.argv.find(value=>value.startsWith('--inspect-existing-recheck='));
+const inspectRecheckId=inspectRecheckArg?.slice('--inspect-existing-recheck='.length)??null;
+if(inspectRecheckId&&!recheckJobId)throw Error('EXISTING_RECHECK_JOB_REQUIRED');
 let recheck=null;
 if(recheckJobId||recheckConfigArg){
   if(!recheckJobId||!recheckConfigArg||!resumeDir||!preserveSession||pollingOnly||inspectJobId)throw Error('EXISTING_JOB_RECHECK_SCOPE_REQUIRED');
   const path=resolve(recheckConfigArg.slice('--recheck-config='.length));
   assert.equal(dirname(path),root);assert.equal(basename(path),'package-recheck-approved.json');
-  recheck=JSON.parse(await readFile(path,'utf8'));validatePackageRecheck(recheck,recheckJobId,root);
+  recheck=JSON.parse(await readFile(path,'utf8'));validatePackageRecheck(recheck,recheckJobId,root,inspectRecheckId);
   await verifySavedPackageFixture(recheck);
 }
 const flowArg=process.argv.find(value=>value.startsWith('--flow-config='));
@@ -114,13 +117,13 @@ try{
     args:['--jobis-test-user-data='+profile,'--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>'],timeout:60000});
   page=await electron.firstWindow();
   stage='api-transport';
-  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,fixtureTransportModule,recheckModule})=>{
+  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,inspectRecheckId,fixtureTransportModule,recheckModule})=>{
     const {createRequire}=process.getBuiltinModule('module'),require=createRequire(undiciPath);
     const {Agent,Dispatcher,setGlobalDispatcher}=require(undiciPath);
     const apiDispatcher=new Agent(),events=[],fs=require('node:fs');
     globalThis.__jobisPackageAuthEvents=events;
     let flowJobId=null,recheckCreationBody;
-    const recheckGuard=recheck?require(require('node:url').fileURLToPath(recheckModule)).createPackageRecheckGuard(recheck):null;
+    const recheckGuard=recheck?require(require('node:url').fileURLToPath(recheckModule)).createPackageRecheckGuard(recheck,inspectRecheckId):null;
     const checkpoint=(update)=>{
       const prior=fs.existsSync(flow.checkpointPath)?JSON.parse(fs.readFileSync(flow.checkpointPath,'utf8')):{};
       const value={...prior,...update,updatedAt:new Date().toISOString()};
@@ -204,7 +207,7 @@ try{
       const safeHeaders=new Headers(response.headers);safeHeaders.delete('set-cookie');
       return new Response(response.body,{status:response.status,headers:safeHeaders});
     };
-  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,
+  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,inspectRecheckId,
     recheckModule:pathToFileURL(join(desktop,'tests/generic-package-recheck.mjs')).href,
     fixtureTransportModule:pathToFileURL(join(desktop,'tests/generic-package-flow-transport.mjs')).href});
   stage='initial-page';
@@ -252,7 +255,7 @@ try{
   report.connectedState=(await status('ready')).state;
   report.deviceView=await api('/pc-question-devices');
   assert.ok(report.deviceView.capabilities.some(items=>items?.includes('generic-action.v1')));
-  if(recheck){stage='existing-job-recheck';report.recheck=await runPackageExistingRecheck(page,{outDir:out,config:recheck});
+  if(recheck){stage='existing-job-recheck';report.recheck=await runPackageExistingRecheck(page,{outDir:out,config:recheck,inspectRecheckId});
     report.savedFixtureAfter=await verifySavedPackageFixture(recheck);}
   else if(flow){stage='approved-flow';const {runPackageApprovedFlow}=await import('./generic-package-flow-ui.mjs');
     const deviceId=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents.find(row=>

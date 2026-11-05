@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
-import {existsSync,writeFileSync} from 'node:fs';
+import {existsSync,writeFileSync,readFileSync} from 'node:fs';
 import {dirname,join,resolve,basename,sep} from 'node:path';
 import {fixtureRequestTarget,verifyPackageFixture} from './generic-package-flow-transport.mjs';
 
@@ -18,7 +18,7 @@ export function packageRecheckStateMatches(current,expected,recheck){
     current?.state==='needs_review'&&current.ownerId===recheck.expectedOwnerId;
 }
 
-export function validatePackageRecheck(config,jobId,root){
+export function validatePackageRecheck(config,jobId,root,inspectRecheckId=null){
   assert.equal(config.schema,'generic-package-recheck.v1');assert.equal(config.syntheticOnly,true);
   assert.equal(config.readOnly,true);assert.equal(config.jobId,jobId);assert.match(jobId,uuid);
   assert.match(config.deviceId,uuid);assert.match(config.expectedOwnerId,/^[0-9]{1,19}$/);
@@ -29,7 +29,12 @@ export function validatePackageRecheck(config,jobId,root){
   assert.equal(basename(saved),'saved-state.json');
   for(const key of ['savedStateSha256','fixtureHtmlSha256','originalJobSha256'])assert.match(config[key],/^[a-f0-9]{64}$/);
   fixtureRequestTarget(config.origin+'/jobis214/form/'+config.caseId,'GET',config);
-  if(existsSync(config.checkpointPath))throw Error('PACKAGE_RECHECK_ALREADY_ATTEMPTED');
+  if(inspectRecheckId){
+    assert.match(inspectRecheckId,uuid);
+    const checkpoint=JSON.parse(readFileSync(config.checkpointPath,'utf8'));
+    assert.equal(checkpoint.jobId,jobId);assert.equal(checkpoint.recheckId,inspectRecheckId);
+    assert.equal(checkpoint.readOnly,true);assert.equal(checkpoint.originalJobSha256,config.originalJobSha256);
+  }else if(existsSync(config.checkpointPath))throw Error('PACKAGE_RECHECK_ALREADY_ATTEMPTED');
 }
 
 /** 저장된 파일과 현재 GET을 비교한다. 최초 빈 양식의 HTML 해시는 재사용하지 않는다. */
@@ -45,7 +50,7 @@ export async function verifySavedPackageFixture(config,fetcher=fetch){
 }
 
 /** 전송 전에 UUID를 배타 생성한다. 응답 유실·재시작도 새 재조회 요청으로 자동 재시도하지 않는다. */
-export function createPackageRecheckGuard(config){
+export function createPackageRecheckGuard(config,inspectRecheckId=null){
   let requestId=null;
   return {get requestId(){return requestId;},decide(path,method,body){
     const device='/api/v1/pc-question-agent/devices/'+config.deviceId;
@@ -53,9 +58,10 @@ export function createPackageRecheckGuard(config){
     if(method==='GET'||method==='HEAD')return 'allow';
     if(method==='POST'&&['/api/v1/auth/login','/api/v1/automation-material-previews'].includes(path))return 'allow';
     if(method==='POST'&&[device+'/claim',device+'/input/jobs/claim',device+'/input/drafts/claim',device+'/input/drafts/rechecks/claim'].includes(path))return 'empty_claim';
-    if(method==='POST'&&path===device+'/input/action-rechecks/claim')return requestId?'allow':'empty_recheck';
+    if(method==='POST'&&path===device+'/input/action-rechecks/claim')return requestId&&!inspectRecheckId?'allow':'empty_recheck';
     if(method==='POST'&&requestId&&[device+'/input/action-rechecks/'+requestId+'/check',device+'/input/action-rechecks/'+requestId+'/result'].includes(path))return 'allow';
     if(method==='POST'&&path==='/api/v1/automation-input/jobs/'+config.jobId+'/action-rechecks'){
+      if(inspectRecheckId)throw Error('PACKAGE_RECHECK_INSPECTION_ONLY');
       if(requestId||existsSync(config.checkpointPath))throw Error('PACKAGE_RECHECK_ALREADY_ATTEMPTED');
       const input=JSON.parse(typeof body==='string'?body:Buffer.from(body??[]).toString());
       assert.deepEqual(Object.keys(input).sort(),['expectedOwnerId','id']);assert.match(input.id,uuid);
@@ -69,7 +75,7 @@ export function createPackageRecheckGuard(config){
   }};
 }
 
-export async function runPackageExistingRecheck(page,{outDir,config}){
+export async function runPackageExistingRecheck(page,{outDir,config,inspectRecheckId=null}){
   const get=async path=>{const response=await page.evaluate(async path=>{const response=await fetch('/api/v1'+path,{credentials:'include',cache:'no-store'});
     return {status:response.status,value:await response.json()};},path);assert.equal(response.status,200);return response.value;};
   const before=await get('/automation-input/jobs/'+config.jobId);
@@ -99,14 +105,21 @@ export async function runPackageExistingRecheck(page,{outDir,config}){
   const rows=(await get('/automation-input/jobs')).filter(row=>row.ownerId===config.expectedOwnerId&&row.postingId===config.caseId&&row.positionId===config.positionId).slice(0,5);
   const index=rows.findIndex(row=>row.id===config.jobId);assert.ok(index>=0,'EXISTING_JOB_NOT_ON_SCREEN');
   const card=panel.locator(':scope > ul > li').nth(index),button=card.getByRole('button',{name:'입력 없이 저장 상태 다시 확인',exact:true});
-  await button.waitFor();
+  if(!inspectRecheckId)await button.waitFor();
   const currentRows=(await get('/automation-input/jobs')).filter(row=>row.ownerId===config.expectedOwnerId&&row.postingId===config.caseId&&row.positionId===config.positionId).slice(0,5);
   assert.deepEqual(currentRows.map(row=>row.id),rows.map(row=>row.id),'PACKAGE_JOB_ORDER_CHANGED');
-  const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/automation-input/jobs/'+config.jobId+'/action-rechecks'&&response.request().method()==='POST');
-  await button.click();const response=await created;assert.equal(response.status(),200);
-  const request=await response.json(),checkpoint=JSON.parse(await readFile(config.checkpointPath,'utf8'));
+  let request;
+  if(inspectRecheckId){
+    request=(await get('/automation-input/jobs/'+config.jobId+'/action-program')).recheck;
+    assert.equal(request?.id,inspectRecheckId,'PACKAGE_RECHECK_ID_CHANGED');
+    assert.equal(['queued','running'].includes(request.state),false,'PACKAGE_RECHECK_NOT_FINISHED');
+  }else{
+    const created=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/automation-input/jobs/'+config.jobId+'/action-rechecks'&&response.request().method()==='POST');
+    await button.click();const response=await created;assert.equal(response.status(),200);request=await response.json();
+  }
+  const checkpoint=JSON.parse(await readFile(config.checkpointPath,'utf8'));
   assert.equal(request.id,checkpoint.recheckId);assert.equal(request.jobId,config.jobId);assert.equal(request.readOnly,true);
-  await writeFile(join(outDir,'recheck-created.json'),JSON.stringify(request,null,2));
+  await writeFile(join(outDir,inspectRecheckId?'recheck-existing.json':'recheck-created.json'),JSON.stringify(request,null,2));
   const deadline=Date.now()+10*60_000;let latest;
   do{latest=(await get('/automation-input/jobs/'+config.jobId+'/action-program')).recheck;
     assert.equal(latest?.id,request.id);await writeFile(join(outDir,'recheck-latest.json'),JSON.stringify(latest,null,2));
@@ -116,12 +129,19 @@ export async function runPackageExistingRecheck(page,{outDir,config}){
   assert.equal(canonical(after),canonical(before),'PACKAGE_ORIGINAL_JOB_CHANGED');
   await writeFile(join(outDir,'recheck-original-job-after.json'),JSON.stringify(after,null,2));
   const result=latest?.result,summary=result?`별도 읽기 재조회: 원본 일치 ${result.fieldsVerified}/${result.fieldsTotal}개.`:null;
-  if(summary)await card.getByText(summary,{exact:false}).waitFor({timeout:15000});
+  // 중앙 결과와 연결한 유일한 문구를 찾는다. 행 위치가 바뀌면 잘못된 행을 기다리지 않고 실제 위치를 기록한다.
+  let uiError=null;
+  if(summary){try{await panel.getByText(summary,{exact:false}).waitFor({timeout:15000});}catch(error){uiError=error.name;}}
+  const uiRows=await panel.locator(':scope > ul > li').allInnerTexts();
+  const matchedRows=summary?uiRows.map((text,index)=>text.includes(summary)?index:-1).filter(index=>index>=0):[];
+  await writeFile(join(outDir,'recheck-ui-evidence.json'),JSON.stringify({expectedJobId:config.jobId,recheckId:request.id,
+    expectedRow:index,apiRowIds:rows.map(row=>row.id),summary,matchedRows,rows:uiRows,error:uiError},null,2));
   await page.screenshot({path:join(outDir,'recheck-web-result.png'),fullPage:false,timeout:5000});
   const artifact={schema:'generic-package-existing-recheck.v1',jobId:config.jobId,recheckId:request.id,
     state:latest?.state,originalJobUnchanged:true,originalJobSha256:config.originalJobSha256,
-    readOnly:latest?.readOnly===true,uiResultVisible:!!summary,result:result??null,
-    success:latest?.state==='readback_verified'&&result?.writeAttempted===false&&result?.submissionAuthorized===false,
+    readOnly:latest?.readOnly===true,uiResultVisible:!uiError&&matchedRows.length===1&&matchedRows[0]===index,result:result??null,
+    success:!uiError&&matchedRows.length===1&&matchedRows[0]===index&&latest?.state==='readback_verified'&&result?.writeAttempted===false&&result?.submissionAuthorized===false,
+    reusedCompletedRecheck:!!inspectRecheckId,recheckCreationRequested:!inspectRecheckId,
     wholeFormComplete:false,newInputRequested:false,newSaveRequested:false};
   await writeFile(join(outDir,'recheck-result.json'),JSON.stringify(artifact,null,2));return artifact;
 }
