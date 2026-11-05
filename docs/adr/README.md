@@ -150,3 +150,4 @@
 | [0133](0133-source-record-allocation.md) | 반복 이력 원본 묶음 배정과 승인 표시순서 | 승인 |
 | [0134](0134-bound-profile-exact-field-match.md) | 승인 이력 묶음의 정확한 항목명 우선 연결 | 제안 |
 | [0135](0135-occupied-source-group-preservation.md) | 기존 반복 카드의 원본 보존 후 빈 카드 배정 | 제안 |
+| [0136](0136-verified-scope-draft-phase.md) | 확인된 입력 범위의 임시저장 판단 단계 분리 | 제안 |
