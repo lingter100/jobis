@@ -227,6 +227,111 @@ def current_verified_query_refs(observation):
     return queries
 
 
+def pending_record_selection_refs(observation):
+    """현재 ACK로 묶인 이력의 선택만 남았다는 완전한 관찰이 있을 때만 단계를 좁힌다."""
+    progress = _current_progress(observation)
+    if (progress is None or progress.get("overflow") is not False
+            or progress.get("prior_page_unprocessed") != 0
+            or progress.get("omitted_fields") != 0 or progress.get("omitted_records") != 0):
+        return None
+    total, records, attachments = (progress.get(key) for key in ("total", "records", "attachments"))
+    counts = ("observed", "confirmed", "unprocessed", "ambiguous", "unavailable", "existing_unverified", "inactive")
+    if (not isinstance(total, dict) or any(type(total.get(key)) is not int or total[key] < 0 for key in counts)
+            or total["ambiguous"] or total["unavailable"] or total["inactive"]
+            or total["observed"] != len(progress["fields"])
+            or total["observed"] != sum(total[key] for key in counts[1:])
+            or not isinstance(records, list) or not records
+            or not isinstance(attachments, dict)
+            or any(type(attachments.get(key)) is not int or attachments[key] < 0 for key in ("approved", "confirmed"))
+            or attachments["approved"] != attachments["confirmed"]):
+        return None
+    state = observation.get("execution_state") or {}
+    if state.get("save_status") != "not_requested" or state.get("readback_status") != "not_checked":
+        return None
+    confirmed = _snapshot_mask_refs(observation, progress, "confirmed_ref_mask")
+    if confirmed is None or confirmed != current_confirmed_refs(observation) or not confirmed:
+        return None
+    if "verified_query_ref_mask" in progress:
+        queries = _snapshot_mask_refs(observation, progress, "verified_query_ref_mask")
+        if queries is None or queries != current_verified_query_refs(observation):
+            return None
+    elements = {element["ref"]: element for element in observation["elements"]}
+    fields = {element["ref"] for element in observation["elements"]
+              if element.get("disabled") is not True and element.get("type") not in {"hidden", "password", "reset", "button", "submit", "image"}
+              and (element.get("role") == "combobox" or element.get("tag") == "select"
+                   or element.get("type") == "file" or element.get("readonly") is not True
+                   and (element.get("tag") in {"input", "textarea"} or element.get("role") in {"textbox", "checkbox", "radio"}))}
+    if fields != {field["ref"] for field in progress["fields"]}:
+        return None
+    if confirmed != {field["ref"] for field in progress["fields"] if field["status"] == "confirmed"}:
+        return None
+    if any(total[status] != sum(field["status"] == status for field in progress["fields"]) for status in counts[1:]):
+        return None
+    for field in progress["fields"]:
+        if any(key in field and (not isinstance(field[key], str) or re.fullmatch(pattern, field[key]) is None)
+               for key, pattern in (("scope", r"s\d+"), ("record", r"g\d+"))):
+            return None
+    by_record = {}
+    for record in records:
+        if (not isinstance(record, dict) or not isinstance(record.get("record"), str)
+                or re.fullmatch(r"g\d+", record["record"]) is None or record["record"] in by_record
+                or any(type(record.get(key)) is not int or record[key] < 0
+                       for key in ("approved_fields", "confirmed_fields", "target_not_confirmed"))
+                or record["approved_fields"] != record["confirmed_fields"] + record["target_not_confirmed"]):
+            return None
+        by_record[record["record"]] = record
+    if any("record" in field and field["record"] not in by_record for field in progress["fields"]):
+        return None
+    pending = []
+    for field in progress["fields"]:
+        if field["status"] == "confirmed":
+            continue
+        element = elements[field["ref"]]
+        scope, record = field.get("scope"), field.get("record")
+        if (field["status"] not in {"unprocessed", "existing_unverified"}
+                or field["status"] == "existing_unverified" and field.get("selection_pending") is not True
+                or not isinstance(scope, str) or re.fullmatch(r"s\d+", scope) is None
+                or not isinstance(record, str) or record not in by_record
+                or not (element.get("tag") == "select" or element.get("role") == "combobox")
+                or element.get("multiple") is True or element.get("disabled") is True
+                or element.get("type") in {"hidden", "password", "reset", "submit", "file"}
+                or not isinstance(element.get("stateSha256"), str)
+                or re.fullmatch(r"[a-f0-9]{64}", element["stateSha256"]) is None
+                or _SENSITIVE_FIELD.search(str(element.get("name", "")))
+                or by_record[record]["confirmed_fields"] < 1 or by_record[record]["target_not_confirmed"] < 1
+                or not any(other["status"] == "confirmed" and other.get("scope") == scope and other.get("record") == record
+                           for other in progress["fields"])):
+            return None
+        pending.append(field)
+    if not pending:
+        return None
+    for record, summary in by_record.items():
+        grouped = [field for field in progress["fields"] if field.get("record") == record]
+        if (sum(field["status"] != "confirmed" for field in grouped) > summary["target_not_confirmed"]
+                or sum(field["status"] == "confirmed" for field in grouped) > summary["confirmed_fields"]):
+            return None
+        # 한 화면에서 한 DOM 묶음이 서로 다른 원본 이력으로 바뀌는 증거는 인정하지 않는다.
+        for field in grouped:
+            if any(other.get("scope") == field.get("scope") and other.get("record") not in {None, record}
+                   for other in progress["fields"]):
+                return None
+    return tuple(field["ref"] for field in pending)
+
+
+def pending_record_selection_review_messages(observation):
+    refs = pending_record_selection_refs(observation)
+    if refs is None:
+        return None
+    expanded = normalize(observation)
+    progress = _current_progress(observation)
+    payload = {**expanded, "phase": "pending_record_selection_review", "eligible_selection_refs": list(refs),
+               "verified_progress": {key: progress[key] for key in (
+                   "total", "prior_page_unprocessed", "overflow", "records", "attachments", "fields", "whole_form_complete")}}
+    system = "Review the complete current observation and machine-verified progress. An already bound record has unfinished selection controls; its other observed values and approved attachments are confirmed. Choose exactly one select action for an eligible_selection_ref, or needs_user_input if uncertain. A readonly combobox can require select: the executor resolves the approved original and selects its unique matching option without fill or text generation. Do not add another row, repeat confirmed inputs, save, finish, or click other controls in this review phase. The model still chooses the field; a separate resolver must verify the approved material. This phase is not proof of successful selection or storage. Return JSON with action and element_ref only."
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
+
+
 def draft_save_review_messages(observation):
     """같은 관찰의 알려진 범위 전체가 확인된 때만 저장 후보 판단을 분리한다. 실행 허가는 아니다."""
     progress = _current_progress(observation)
@@ -314,6 +419,11 @@ def action_targets(observation):
                 and kind not in {"button", "submit", "image", "range", "color"}
                 and (tag in {"input", "textarea"} or tag not in {"button", "select", "a"} and role == "textbox")):
             targets["fill"].append(ref)
+    pending = pending_record_selection_refs(observation)
+    if pending is not None:
+        # 일반 구조·위험 검사를 통과한 선택만 남긴다. 정답 필드나 자료를 대신 고르지 않는다.
+        return {action: [ref for ref in refs if action == "select" and ref in pending]
+                for action, refs in targets.items()}
     return targets
 
 
@@ -326,7 +436,8 @@ def action_schema(observation=None):
         return base  # 기존 학습·동결 평가용 호출 형식은 보존한다.
     branches = [{"properties": {"action": {"const": action}, "element_ref": {"enum": refs}}}
                 for action, refs in action_targets(observation).items() if refs]
-    branches.append({"properties": {"action": {"enum": ["done", "needs_user_input"]}, "element_ref": {"type": "null"}}})
+    terminal = ["needs_user_input"] if pending_record_selection_refs(observation) is not None else ["done", "needs_user_input"]
+    branches.append({"properties": {"action": {"enum": terminal}, "element_ref": {"type": "null"}}})
     return {**base, "anyOf": branches}
 
 
@@ -339,6 +450,8 @@ def validate_action(value, observation):
     if action in TERMINAL_ACTIONS:
         if ref is not None:
             raise ValueError("TERMINAL_REF_INVALID")
+        if action == "done" and pending_record_selection_refs(observation) is not None:
+            raise ValueError("ACTION_PHASE_INCOMPATIBLE")
     elif not isinstance(ref, str) or ref not in {element["ref"] for element in observation["elements"]}:
         raise ValueError("ACTION_TARGET_INVALID")
     elif ref not in action_targets(observation)[action]:

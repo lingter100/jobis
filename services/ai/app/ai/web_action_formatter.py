@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from . import web_action_compact as compact
 from . import web_action_observation as normalized
-from .web_action_protocol import draft_save_review_messages
+from .web_action_protocol import draft_save_review_messages, pending_record_selection_review_messages
 from .web_action_protocol import messages as current_messages
 
 MANIFEST_SCHEMA = 'web-action-format-binding.v1'
@@ -82,7 +82,7 @@ def configured_format(model_ref):
 
 def messages_for_model(model_ref, observation):
     version = configured_format(model_ref)
-    review = draft_save_review_messages(observation)
+    review = pending_record_selection_review_messages(observation) or draft_save_review_messages(observation)
     if review is not None:
         return review
     if version == 'v3':
