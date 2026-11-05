@@ -44,9 +44,10 @@ public class WebActionSourceAllocator {
       Set<String> excluded,Map<String,Object> policy,java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> trace) {
     var profile=profiles.get(owner,Long.toString(owner));
     require(((Number)policy.get("profileRevision")).longValue()==profile.revision(),"MATERIAL_REVISION_CHANGED");
+    var existingRecord=existingRecord(fields,profile.rows(),approved,excluded);
     var groups=new WebActionSourceGroups(approved);var records=new ArrayList<Map<String,Object>>();var aliases=new LinkedHashMap<String,String>();
     for(var row:profile.rows()){
-      String record="profile:"+row.id();if(excluded.contains(record))continue;
+      String record="profile:"+row.id();if(excluded.contains(record)||existingRecord!=null&&!existingRecord.equals(record))continue;
       var values=approved.stream().filter(m->record.equals(WebActionSourceGroups.recordRef(m))).toList();if(values.isEmpty())continue;
       var section=ApplicationProfileSchema.section(row.kind());if(section.maxRows()==1)continue;
       var described=new ArrayList<Map<String,Object>>();
@@ -94,5 +95,49 @@ public class WebActionSourceAllocator {
       mode=equivalent?"stable_equivalent":"approved_display_order";
     }
     return new Choice(selected,aliases.entrySet().stream().filter(e->e.getValue().equals(selected)).findFirst().orElseThrow().getKey(),eligible,mode,constraints,model);
+  }
+
+  /** 새 작업의 카드에 이미 있는 값은 표시순서보다 먼저 대조한다. 원문·해시는 모델로 보내지 않는다. */
+  private String existingRecord(List<WebActionInput.Element> fields,
+      List<com.jobis.api.applicationprofile.ApplicationProfileInput.Row> rows,List<Map<String,Object>> approved,Set<String> excluded) {
+    var occupied=fields.stream().filter(e->Boolean.TRUE.equals(e.valuePresent())).toList();
+    if(occupied.isEmpty())return null;
+    require(fields.stream().allMatch(e->e.valuePresent()!=null)
+        &&occupied.stream().allMatch(e->e.stateSha256()!=null),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
+    var sections=ApplicationProfileSchema.SECTIONS.stream().filter(section->section.maxRows()>1).toList();
+    var officialLabels=sections.stream().flatMap(section->section.fields().stream()).map(ApplicationProfileSchema.Field::label).collect(java.util.stream.Collectors.toSet());
+    var knownLabels=fields.stream().map(WebActionInput.Element::name).filter(officialLabels::contains).toList();
+    // 서로 다른 종류에 공통인 날짜/선택값 하나만으로 종류를 추측하지 않는다.
+    var possible=sections.stream().filter(section->!knownLabels.isEmpty()&&knownLabels.stream()
+        .allMatch(label->section.fields().stream().anyMatch(field->field.label().equals(label)))).toList();
+    require(possible.size()==1,"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");var section=possible.getFirst();
+    var candidates=new ArrayList<String>();
+    for(var row:rows){String record="profile:"+row.id();if(row.kind()!=section.kind()||excluded.contains(record))continue;
+      boolean matches=true;
+      for(var current:occupied){
+        var official=section.fields().stream().filter(field->field.label().equals(current.name())).toList();
+        if(official.size()!=1){matches=false;break;}
+        var originals=approved.stream().filter(material->"profile".equals(material.get("kind"))
+            &&record.equals(WebActionSourceGroups.recordRef(material))&&official.getFirst().key().equals(material.get("fieldKey"))).toList();
+        if(originals.size()!=1||!(originals.getFirst().get("text") instanceof String text)||!existingValueMatches(current,text)){matches=false;break;}
+      }
+      if(matches)candidates.add(record);
+    }
+    require(candidates.size()==1,"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");return candidates.getFirst();
+  }
+  private boolean existingValueMatches(WebActionInput.Element field,String text) {
+    if("select".equals(field.tag())) {
+      // native select의 stateSha256는 {value,index,labels} 객체 해시다. 문자열 해시로 오인하지 않는다.
+      // 현재 관찰에 결합된 selected 라벨과 사용 가능한 유일 옵션을 기존 원문 검증 방식대로 비교한다.
+      if(Boolean.TRUE.equals(field.multiple())||field.selected()==null||!field.selected().equals(List.of(text))||field.options()==null)return false;
+      int index=field.options().indexOf(text);
+      return field.options().stream().filter(text::equals).count()==1&&(field.disabledOptions()==null||!field.disabledOptions().contains(index));
+    }
+    if(Set.of("checkbox","radio").contains(Objects.toString(field.type(),""))||Set.of("checkbox","radio").contains(Objects.toString(field.role(),""))) {
+      boolean expected=text.equals("true")||text.equals(field.name());
+      return (expected||text.equals("false"))&&field.checked()!=null&&field.checked()==expected
+          &&FormObservationValidator.hash(json.writeValueAsString(expected)).equals(field.stateSha256());
+    }
+    return FormObservationValidator.hash(json.writeValueAsString(text)).equals(field.stateSha256());
   }
 }
