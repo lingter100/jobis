@@ -187,3 +187,29 @@ def labels_for(con, name):
         except (ValueError, AttributeError):
             pass
     return labels
+
+
+def posting_search_labels(con):
+    """공고 검색에 쓸 이름을 검증된 법인 단위로 한 번에 색인한다."""
+    company_ids = identities(con)
+    by_id = {}
+    for name, company_id in company_ids.items():
+        by_id.setdefault(company_id, set()).add(name)
+    columns = {row[1] for row in con.execute("PRAGMA table_info(companies)")}
+    if {"source", "source_id", "raw"}.issubset(columns):
+        for name, sid, raw in con.execute(
+            "SELECT name,source_id,raw FROM companies WHERE source='fsc_logo_lookup'"
+        ):
+            company_id = "fsc_logo_lookup:" + sid.split(":", 1)[0]
+            if company_ids.get(key(name)) != company_id:
+                continue
+            try:
+                aliases = json.loads(raw or "{}").get("aliases", [])
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(aliases, list):
+                by_id[company_id].update(alias for alias in aliases if isinstance(alias, str))
+    labels = {name: sorted(by_id[company_id]) for name, company_id in company_ids.items()}
+    for name, record in registry().items():
+        labels[name] = sorted({record["name"], *record.get("aliases", [])})
+    return labels
