@@ -146,3 +146,4 @@
 | [0129](0129-action-material-checkpoint-composition.md) | 행동 판단과 자료 선택 체크포인트의 분리 검증 | 제안 |
 | [0130](0130-repeated-profile-source-binding.md) | 반복 이력의 원본 묶음과 DOM 범위 연결 | 제안 |
 | [0131](0131-conditional-field-inactivity-evidence.md) | 조건부 항목의 비활성 증거와 입력 완료 분리 | 제안 |
+| [0132](0132-chromium-redirect-guard.md) | Chromium 리디렉션의 요청·응답별 승인 경계 | 제안 |
