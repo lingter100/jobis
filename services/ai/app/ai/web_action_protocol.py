@@ -120,19 +120,58 @@ def messages(observation):
             {"role": "user", "content": json.dumps(observation, ensure_ascii=False, separators=(",", ":"))}]
 
 
+def current_confirmed_refs(observation):
+    """PC가 현재 snapshot으로 만든 첫 진행 이벤트만 읽는다. 생략·과거 기록은 추론하지 않는다."""
+    history = observation.get("history")
+    if not isinstance(history, list) or not history or not isinstance(history[0], str):
+        return set()
+    try:
+        progress = json.loads(history[0])
+    except (ValueError, TypeError):
+        return set()
+    if (not isinstance(progress, dict) or progress.get("event") != "verified_progress"
+            or progress.get("whole_form_complete") is not False):
+        return set()
+    fields = progress.get("fields")
+    omitted = progress.get("omitted_fields")
+    if (not isinstance(fields, list) or len(fields) > 256
+            or type(omitted) is not int or omitted < 0):
+        return set()
+    current = {element["ref"] for element in observation["elements"]}
+    seen, confirmed = set(), set()
+    statuses = {"confirmed", "unprocessed", "ambiguous", "unavailable", "existing_unverified", "inactive"}
+    for field in fields:
+        if (not isinstance(field, dict) or not isinstance(field.get("ref"), str)
+                or field["ref"] not in current or field["ref"] in seen
+                or not isinstance(field.get("status"), str) or field["status"] not in statuses
+                or "selection_pending" in field and type(field["selection_pending"]) is not bool):
+            return set()
+        seen.add(field["ref"])
+        if field["status"] == "confirmed" and field.get("selection_pending") is not True:
+            confirmed.add(field["ref"])
+    return confirmed
+
+
 def action_targets(observation):
     """현재 DOM의 구조로 실행 가능한 쌍만 제안한다. 자료·실행권·제출 허용은 판단하지 않는다."""
     targets = {action: [] for action in ALLOWED_ACTIONS if action not in TERMINAL_ACTIONS}
+    confirmed = current_confirmed_refs(observation)
     for element in observation["elements"]:
         tag, role, kind = (str(element.get(key, "")).lower() for key in ("tag", "role", "type"))
         if element.get("disabled") is True or kind in {"hidden", "password", "reset"}:
             continue
         ref = element["ref"]
         if kind == "file":
-            targets["upload"].append(ref)
+            if ref not in confirmed:
+                targets["upload"].append(ref)
             continue
+        checked_control = kind in {"checkbox", "radio"} or role in {"checkbox", "radio"}
+        if ref in confirmed and checked_control:
+            continue  # click도 이미 확인한 체크 값을 바꾸므로 제외한다.
         targets["click"].append(ref)
-        if kind in {"checkbox", "radio"} or role in {"checkbox", "radio"}:
+        if ref in confirmed:
+            continue  # 일반 click 탐색은 유지하고 값 쓰기 제안만 제외한다.
+        if checked_control:
             targets["check"].append(ref)
             continue
         if (tag == "select" or role == "combobox") and element.get("multiple") is not True:

@@ -6,7 +6,13 @@ import json
 import httpx
 import pytest
 
-from app.ai.web_action_protocol import Observation, action_schema, action_targets, validate_action
+from app.ai.web_action_protocol import (
+    Observation,
+    action_schema,
+    action_targets,
+    current_confirmed_refs,
+    validate_action,
+)
 from app.ai.web_action_service import Backend, propose
 
 
@@ -69,3 +75,43 @@ def test_provider_receives_pair_schema_and_invalid_fill_is_rejected_without_rewr
                 await propose(client, Backend("http://127.0.0.1:1/v1", "mock", "synthetic"), Observation.model_validate(observed()))
     asyncio.run(run())
     assert calls == ["/tokenize", "/v1/chat/completions"]
+
+
+def progress(fields, omitted=0):
+    return json.dumps({"event": "verified_progress", "whole_form_complete": False,
+                       "fields": fields, "omitted_fields": omitted})
+
+
+def test_current_confirmed_writes_masked_but_pending_and_omitted_targets_remain():
+    value = observed()
+    value["history"] = [progress([
+        *[{"ref": ref, "status": "confirmed"} for ref in ("e1", "e3", "e5", "e6")],
+        {"ref": "e2", "status": "existing_unverified", "selection_pending": True}], omitted=6),
+        json.dumps({"event": "verified_action_already_complete", "ref": "e8"})]
+    targets = action_targets(value)
+    assert targets["fill"] == ["e8"]
+    assert targets["select"] == ["e2"]
+    assert targets["check"] == targets["upload"] == []
+    assert "e5" not in targets["click"]
+    assert {"e1", "e2", "e3"} <= set(targets["click"])
+    for action, ref in (("fill", "e1"), ("select", "e3"), ("check", "e5"), ("upload", "e6")):
+        assert not any(branch["properties"]["action"].get("const") == action
+                       and ref in branch["properties"]["element_ref"]["enum"]
+                       for branch in action_schema(value)["anyOf"])
+        with pytest.raises(ValueError, match="ACTION_TARGET_INCOMPATIBLE"):
+            validate_action({"action": action, "element_ref": ref}, value)
+
+
+@pytest.mark.parametrize("history", [
+    ["past plain text", progress([{"ref": "e1", "status": "confirmed"}])],
+    ["{"],
+    [progress([{"ref": "e1", "status": "confirmed"}, {"ref": "e1", "status": "unprocessed"}])],
+    [progress([{"ref": "e999", "status": "confirmed"}])],
+    [progress([{"ref": "e1", "status": "confirmed", "selection_pending": True}])],
+    [progress([{"ref": "e1", "status": "existing_unverified"}])],
+    [progress([], omitted=11)],
+])
+def test_missing_stale_or_ambiguous_progress_never_hides_current_targets(history):
+    value = observed(); value["history"] = history
+    assert current_confirmed_refs(value) == set()
+    assert action_targets(value) == action_targets(observed())
