@@ -25,7 +25,16 @@ export type JobPosition = {
   applyUrl?: string;
   /** 기업 접수 페이지에서 마감을 직접 확인한 직무 */
   applicationClosed?: boolean;
-  applicationLinkStatus?: "pending" | "resolved" | "platform" | "located" | "closed" | "offline" | "review" | "blocked" | "error";
+  applicationLinkStatus?:
+    | "pending"
+    | "resolved"
+    | "platform"
+    | "located"
+    | "closed"
+    | "offline"
+    | "review"
+    | "blocked"
+    | "error";
   /** 직무별 접수기간 (ISO 8601). 묶인 공고에서는 직무마다 다를 수 있다 */
   startAt?: string;
   endAt?: string;
@@ -49,6 +58,8 @@ export type JobPosition = {
 export type JobPosting = {
   id: string;
   companyName: string;
+  /** 수집 서버가 확인한 기업명 검색용 표기 */
+  companySearchNames?: string[];
   /** 수집 서버에 저장된 기업 로고. 없으면 기존 정적 로고를 사용한다. */
   logoUrl?: string | null;
   companyType: CompanyType;
