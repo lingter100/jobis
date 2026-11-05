@@ -116,7 +116,8 @@ export function InputJobPanel({
   const [now, setNow] = useState(() => Date.now());
   const creatingProgram = useRef(false);
   const genericReady = devices.some((device) => device.deviceId === deviceId && device.online && device.capabilities?.includes("generic-action.v1"));
-  const recoveryReady = devices.some((device) => device.deviceId === deviceId && device.online && device.capabilities?.includes("generic-protocol-recovery.v1"));
+  // 상세 복구 지원은 PC가 작업을 받기 전에 중앙 계약으로 확인한다. 기존 접속 표시는 별도 권한이 아니다.
+  const recoveryReady = genericReady;
   // 화면의 후보 표시는 복구 가능 판정이 아니다. 중앙과 PC가 원 ACK·현재 원본을 다시 대조한다.
   const recoveryCandidates = jobs.filter((job) => job.ownerId === selection.expectedOwnerId && job.deviceId === deviceId &&
     job.postingId === selection.postingId && job.positionId === selection.positionId && job.executionMode === "generic-action.v1" &&
