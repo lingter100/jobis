@@ -180,7 +180,11 @@ train의 추가 제외9개는 TYPE4·SELECT5다. 대체 요소가 실제 editabl
 
 혼합 보고서 SHA는 `e164736121febc9eef3e85830aff79eba6fcf3d0eb08b0c58473e91bcd26859d`, CPU 준비 ZIP SHA는 `02d1c4a16aa2410c3f39ad04d8b74070eb2abd0ddb9c718e8c14493c5aa42ae2`다. 패키지는 공용 자료의 정제 관찰·목업 데이터와 출처·코드 증거만 포함하고 원본 HTML·시험 자료·개인 지원 자료는 넣지 않았다. 실제 tokenizer 검사는 별도이며 학습 준비 상태는false다.
 
-유효 batch8이면1epoch595step이다. 앞선 학습의 약9.25초/step을 적용한92분은 **추정**이며 실제 새 학습을 시작하거나 측정한 시간이 아니다. 현재 앱의 그룹·진행 문맥과 합성 train/dev 정합, 실제 앱 실패 원인, 시간·GPU 예산을 확인한 뒤 추가 학습 여부를 결정한다. 6개 CPU 회귀와 Ruff는 통과했지만 새 자료로 모델 성능이 개선됐다는 결과는 아직 없다.
+유효 batch8이면1epoch595step이다. 처음 제시한92분은 진행 중 로그의 약9.25초/step을 적용한 추정이었다. 이후 완료 원본 `training-report.json`의408step/3,864.0698초를 확인해 같은 비율을 적용하면 **약93.9분**이다. 원본 SHA는 `5c412bdee8a13d2148557a709804244844b558ea778362ea3e6f52c75f51d8ad`, accumulation8을 확인한 설정 SHA는 `d4a1b7918cc12fca0ed784c2b98c7f758b6bcbc753e38648d7d0abd716187e89`다. 전체 경과 비례이므로 순수 optimizer 속도가 아니며 새 문맥 길이·개발 평가 비용·점유에 따라 달라진다. 병합·기동·생성 평가는 추가 시간이다. 새 학습을 시작하거나 실제 소요시간을 측정한 것은 아니다.
+
+후속 CPU 준비 v2는 혼합4,753/500뿐 아니라 추가806/45도 각각 실제 tokenizer로 검사한다. 이전 패키지는 보존했다. `official-positive-cpu-pack-v2.zip` SHA는 `8ad8367310b3007c4984b43701571e1f6d125e27ad1638f4f1f09f0949e36809`, 크기는4,858,704바이트다. 명령은 `official-positive-cpu-commands-v2/`의 업로드 검증·CPU 배경 시작·읽기 결과 확인으로 나뉜다. 기존 로컬 모델의 processor만 읽고 `CUDA_VISIBLE_DEVICES=''`, offline, `trust_remote_code=False`로 실행하도록 준비했다. 학습과 같은 전체 템플릿의 실제 `input_ids.shape[1]`과 assistant 경계를 검사하며 첫 행은 문자열 템플릿을 다시 토큰화해 길이를 교차 확인한다. 초과 행을 자르지 않고 개수·최대 길이·파일 해시만 보고한다. 현재 구문·ZIP 무결성 확인만 완료했고 실제 원격 CPU 결과는 아직 없다.
+
+현재 앱의 그룹·진행 문맥과 합성 train/dev 정합, 실제 앱 실패 원인, 시간·GPU 예산을 확인한 뒤 추가 학습 여부를 결정한다. 6개 CPU 회귀와 Ruff는 통과했지만 새 자료로 모델 성능이 개선됐다는 결과는 아직 없다.
 
 ## 8. 한계·위협 요인
 
