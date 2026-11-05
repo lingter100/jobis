@@ -148,3 +148,4 @@
 | [0131](0131-conditional-field-inactivity-evidence.md) | 조건부 항목의 비활성 증거와 입력 완료 분리 | 제안 |
 | [0132](0132-chromium-redirect-guard.md) | Chromium 리디렉션의 요청·응답별 승인 경계 | 제안 |
 | [0133](0133-source-record-allocation.md) | 반복 이력 원본 묶음 배정과 승인 표시순서 | 승인 |
+| [0134](0134-bound-profile-exact-field-match.md) | 승인 이력 묶음의 정확한 항목명 우선 연결 | 제안 |
