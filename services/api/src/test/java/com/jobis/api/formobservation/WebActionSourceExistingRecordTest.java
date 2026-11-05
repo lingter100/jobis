@@ -34,11 +34,14 @@ class WebActionSourceExistingRecordTest {
     return json.convertValue(item,WebActionInput.Element.class);
   }
   WebActionSourceAllocator.Choice choose(List<WebActionInput.Element> fields) {
+    return choose(fields,List.of());
+  }
+  WebActionSourceAllocator.Choice choose(List<WebActionInput.Element> fields,List<List<WebActionInput.Element>> otherOccupied) {
     when(profiles.get(1,"1")).thenReturn(new ApplicationProfileView("1",7,rows,null));
     var group=new WebActionSourceInput.Group("source-group-observation.v1","a".repeat(64),fields.stream().map(WebActionInput.Element::ref).toList(),
         "반복 카드",List.of(),new WebActionSourceInput.Repeat("sibling_structure",null),new WebActionSourceInput.Order("confirmed_unspecified",List.of()),List.of(),new WebActionSourceInput.Coverage(true,List.of()));
     return allocator.choose(1,group,fields,approved,Set.of(),Map.of("profileRevision",7,"defaultOrder","approved_display_order",
-        "sourceRecordOrder",rows.stream().map(row->"profile:"+row.id()).toList()),value->{});
+        "sourceRecordOrder",rows.stream().map(row->"profile:"+row.id()).toList()),value->{},otherOccupied);
   }
   void compatibleModel() {
     when(gateway.suggestSourceRecords(any())).thenAnswer(call->{
@@ -87,5 +90,43 @@ class WebActionSourceExistingRecordTest {
     var unknown=json.convertValue(Map.of("ref","e1","tag","input","role","textbox","name","학교명","valuePresent",true),WebActionInput.Element.class);
     assertThatThrownBy(()->choose(List.of(unknown,field("e2","전공",null)))).isInstanceOf(FormWorkspaceService.Failure.class);verifyNoInteractions(gateway);
     compatibleModel();assertThat(choose(List.of(field("e1","학교명",null),field("e2","전공",null))).record()).isEqualTo(first);
+  }
+  @Test void emptyThirdCardExcludesExactRecordsAlreadyPresentInOtherCards() {
+    row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","private-school-a","major","private-major-a"));
+    row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","private-school-b","major","private-major-b"));
+    String third=row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","private-school-c","major","private-major-c"));compatibleModel();
+    var result=choose(List.of(field("e5","학교명",null),field("e6","전공",null)),List.of(
+        List.of(field("e1","학교명","private-school-a"),field("e2","전공","private-major-a")),
+        List.of(field("e3","학교명","private-school-b"),field("e4","전공","private-major-b"))));
+    assertThat(result.record()).isEqualTo(third);assertThat(result.eligible()).containsExactly(third);
+  }
+  @Test void duplicateOrAmbiguousOtherCardsAndOccupiedSelectedDuplicateStopBeforeModel() {
+    row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","school-a","major","major-a"));
+    row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","school-b","major","major-b"));
+    var first=List.of(field("e1","학교명","school-a"),field("e2","전공","major-a"));
+    var duplicate=List.of(field("e3","학교명","school-a"),field("e4","전공","major-a"));
+    var missing=List.of(field("e3","학교명","school-missing"),field("e4","전공","major-a"));
+    var blank=List.of(field("e5","학교명",null),field("e6","전공",null));
+    assertThatThrownBy(()->choose(blank,List.of(first,duplicate))).isInstanceOf(FormWorkspaceService.Failure.class);
+    assertThatThrownBy(()->choose(blank,List.of(missing))).isInstanceOf(FormWorkspaceService.Failure.class);
+    assertThatThrownBy(()->choose(duplicate,List.of(first))).isInstanceOf(FormWorkspaceService.Failure.class);
+    verifyNoInteractions(gateway);
+  }
+  WebActionSourceInput.Group withOthers(List<WebActionSourceInput.OccupiedGroup> others) {
+    return new WebActionSourceInput.Group("source-group-observation.v1","a".repeat(64),List.of("e5","e6"),"학력",List.of(),
+        new WebActionSourceInput.Repeat("sibling_structure",null),new WebActionSourceInput.Order("unknown",List.of()),List.of(),new WebActionSourceInput.Coverage(true,List.of()),others);
+  }
+  @Test void otherGroupsMustBeDisjointOccupiedReferencesInSameBoundObservation() {
+    var observation=new WebActionSuggestionService.BoundObservation("a".repeat(64),List.of(
+        field("e1","학교명","school-a"),field("e2","전공",null),field("e3","학교명","school-b"),field("e4","전공",null),
+        field("e5","학교명",null),field("e6","전공",null)),new WebActionInput.Proposal("fill","e5"));
+    var good=new WebActionSourceInput.OccupiedGroup("b".repeat(64),List.of("e1","e2"));
+    assertThat(WebActionSourceAllocator.otherOccupiedFields(withOthers(List.of(good)),observation)).hasSize(1);
+    for(var others:List.of(List.of(good,good),List.of(new WebActionSourceInput.OccupiedGroup("a".repeat(64),List.of("e1","e2"))),
+        List.of(new WebActionSourceInput.OccupiedGroup("b".repeat(64),List.of("e1","e5"))),
+        List.of(new WebActionSourceInput.OccupiedGroup("b".repeat(64),List.of("e1","e99"))),
+        List.of(new WebActionSourceInput.OccupiedGroup("b".repeat(64),List.of("e1","e1")))))
+      assertThatThrownBy(()->WebActionSourceAllocator.otherOccupiedFields(withOthers(others),observation)).isInstanceOf(FormWorkspaceService.Failure.class);
+    assertThat(json.writeValueAsString(withOthers(null))).doesNotContain("otherOccupiedGroups");
   }
 }

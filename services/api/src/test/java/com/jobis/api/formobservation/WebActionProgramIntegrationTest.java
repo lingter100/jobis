@@ -78,7 +78,7 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var value=bound(prepared,proposal);value.put("sourceScopeKey",scope);
     value.put("sourceGroupObservation",Map.of("schemaVersion","source-group-observation.v1","sourceScopeKey",scope,"fieldRefs",List.of("e0","e1"),
         "label","경력","descriptions",List.of(),"instructions",List.of("경력을 입력하세요"),"instructionCoverage",Map.of("complete",complete,"reasons",complete?List.of():List.of("unobserved_frame")),
-        "repeatEvidence",Map.of("kind","sibling_structure"),"orderConstraint",Map.of("mode","unknown","evidenceLabels",List.of())));return value;
+        "repeatEvidence",Map.of("kind","sibling_structure"),"orderConstraint",Map.of("mode","unknown","evidenceLabels",List.of()),"otherOccupiedGroups",List.of()));return value;
   }
   void compatibleSources() {
     when(gateway.suggestSourceRecords(any())).thenAnswer(call->{var value=(Map<String,Object>)call.getArgument(0);
@@ -131,6 +131,16 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     doReturn(Map.of("contract_version","source-record-match.v1","model_ref","synthetic","compatible_refs",List.of("g0"),"uncertain_refs",List.of("g1"),"constraint_status","none_confirmed")).when(gateway).suggestSourceRecords(any());
     pcAction(prepared,"allocate-source",sourceInput(prepared,first,"a".repeat(64),true)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_RECORD_UNCERTAIN"));
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isZero();
+  }
+  @Test void newSourceAllocationRequiresExplicitOtherGroupObservationBeforeModelOrLease() throws Exception {
+    var prepared=readyRepeatedProfileProgram("EMPLOYMENT","company",true);compatibleSources();
+    var request=sourceInput(prepared,sourceProposal(prepared,1),"a".repeat(64),true);
+    var group=new LinkedHashMap<>((Map<String,Object>)request.get("sourceGroupObservation"));group.remove("otherOccupiedGroups");request.put("sourceGroupObservation",group);
+    pcAction(prepared,"allocate-source",request).andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("WEB_ACTION_SOURCE_GROUP_OBSERVATION_REQUIRED"));
+    verify(gateway,never()).suggestSourceRecords(any());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isZero();
+    group.put("otherOccupiedGroups",List.of());pcAction(prepared,"allocate-source",request).andExpect(status().isOk());
   }
   @Test void oldProgramHasNoImplicitSourceOrderPolicy() throws Exception {
     var prepared=readyRepeatedProfileProgram("EDUCATION","school");var program=body(pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk()));

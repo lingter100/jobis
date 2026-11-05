@@ -15,12 +15,21 @@ public final class WebActionSourceInput {
   public record Order(@NotBlank @Pattern(regexp="unknown|confirmed_unspecified|explicit_equivalent|explicit_ordered") String mode,
       @NotNull @Size(max=20) List<@NotNull @Size(max=1000) String> evidenceLabels) {}
   public record Coverage(@NotNull Boolean complete,@NotNull @Size(max=20) List<@NotNull @Size(max=100) String> reasons) {}
+  public record OccupiedGroup(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,
+      @NotNull @Size(min=2,max=64) List<@NotBlank @Pattern(regexp="e[0-9]{1,4}") String> fieldRefs) {}
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   public record Group(@NotBlank @Pattern(regexp="source-group-observation\\.v1") String schemaVersion,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,
       @NotNull @Size(min=2,max=64) List<@NotBlank @Pattern(regexp="e[0-9]{1,4}") String> fieldRefs,
       @NotNull @Size(max=1000) String label,@NotNull @Size(max=20) List<@NotNull @Size(max=1000) String> descriptions,
       @NotNull @Valid Repeat repeatEvidence,@NotNull @Valid Order orderConstraint,
-      @NotNull @Size(max=64) List<@NotNull @Size(max=1000) String> instructions,@NotNull @Valid Coverage instructionCoverage) {}
+      @NotNull @Size(max=64) List<@NotNull @Size(max=1000) String> instructions,@NotNull @Valid Coverage instructionCoverage,
+      @Size(max=64) List<@NotNull @Valid OccupiedGroup> otherOccupiedGroups) {
+    public Group(String schemaVersion,String sourceScopeKey,List<String> fieldRefs,String label,List<String> descriptions,
+        Repeat repeatEvidence,Order orderConstraint,List<String> instructions,Coverage instructionCoverage) {
+      this(schemaVersion,sourceScopeKey,fieldRefs,label,descriptions,repeatEvidence,orderConstraint,instructions,instructionCoverage,null);
+    }
+  }
   public record Allocate(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,
       @Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,

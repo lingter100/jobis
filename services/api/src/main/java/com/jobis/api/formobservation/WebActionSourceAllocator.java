@@ -42,12 +42,43 @@ public class WebActionSourceAllocator {
   @SuppressWarnings("unchecked")
   Choice choose(long owner,WebActionSourceInput.Group group,List<WebActionInput.Element> fields,List<Map<String,Object>> approved,
       Set<String> excluded,Map<String,Object> policy,java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> trace) {
+    return choose(owner,group,fields,approved,excluded,policy,trace,List.of());
+  }
+  static List<List<WebActionInput.Element>> otherOccupiedFields(WebActionSourceInput.Group group,WebActionSuggestionService.BoundObservation observation) {
+    if(group.otherOccupiedGroups()==null)return List.of();
+    Set<String> scopes=new HashSet<>(Set.of(group.sourceScopeKey())),refs=new HashSet<>(group.fieldRefs());
+    var result=new ArrayList<List<WebActionInput.Element>>();
+    for(var other:group.otherOccupiedGroups()) {
+      require(scopes.add(other.sourceScopeKey()),"WEB_ACTION_SOURCE_GROUP_INVALID");
+      var fields=new ArrayList<WebActionInput.Element>();
+      for(var ref:other.fieldRefs()) {
+        require(refs.add(ref),"WEB_ACTION_SOURCE_GROUP_INVALID");
+        var field=observation.elements().stream().filter(e->e.ref().equals(ref)).findFirst()
+            .orElseThrow(()->new FormWorkspaceService.Failure(422,"WEB_ACTION_SOURCE_GROUP_INVALID"));
+        require(!Set.of("hidden","password","file","button","submit").contains(Objects.toString(field.type(),""))
+            &&(Set.of("input","textarea","select").contains(field.tag())||Set.of("textbox","combobox","checkbox","radio").contains(field.role())),"WEB_ACTION_SOURCE_GROUP_INVALID");
+        fields.add(field);
+      }
+      require(fields.size()>=2&&fields.stream().anyMatch(e->Boolean.TRUE.equals(e.valuePresent())),"WEB_ACTION_SOURCE_GROUP_INVALID");result.add(fields);
+    }
+    return result;
+  }
+  @SuppressWarnings("unchecked")
+  Choice choose(long owner,WebActionSourceInput.Group group,List<WebActionInput.Element> fields,List<Map<String,Object>> approved,
+      Set<String> excluded,Map<String,Object> policy,java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> trace,
+      List<List<WebActionInput.Element>> otherOccupiedFields) {
     var profile=profiles.get(owner,Long.toString(owner));
     require(((Number)policy.get("profileRevision")).longValue()==profile.revision(),"MATERIAL_REVISION_CHANGED");
-    var existingRecord=existingRecord(fields,profile.rows(),approved,excluded);
+    var occupiedRecords=new HashSet<String>();
+    for(var other:otherOccupiedFields) {
+      String record=existingRecord(other,profile.rows(),approved,Set.of());
+      require(record!=null&&occupiedRecords.add(record),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
+    }
+    var unavailable=new HashSet<>(excluded);unavailable.addAll(occupiedRecords);
+    var existingRecord=existingRecord(fields,profile.rows(),approved,unavailable);
     var groups=new WebActionSourceGroups(approved);var records=new ArrayList<Map<String,Object>>();var aliases=new LinkedHashMap<String,String>();
     for(var row:profile.rows()){
-      String record="profile:"+row.id();if(excluded.contains(record)||existingRecord!=null&&!existingRecord.equals(record))continue;
+      String record="profile:"+row.id();if(unavailable.contains(record)||existingRecord!=null&&!existingRecord.equals(record))continue;
       var values=approved.stream().filter(m->record.equals(WebActionSourceGroups.recordRef(m))).toList();if(values.isEmpty())continue;
       var section=ApplicationProfileSchema.section(row.kind());if(section.maxRows()==1)continue;
       var described=new ArrayList<Map<String,Object>>();

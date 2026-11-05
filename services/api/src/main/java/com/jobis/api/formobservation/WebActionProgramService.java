@@ -135,6 +135,7 @@ public class WebActionProgramService {
     var observation=bound(device,job,input.sequence(),input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action());
     require(Set.of("fill","select","check").contains(input.action().action())&&input.sourceScopeKey().equals(input.sourceGroupObservation().sourceScopeKey()),422,"WEB_ACTION_SOURCE_GROUP_INVALID");
     var fields=WebActionSourceAllocator.fields(input.sourceGroupObservation(),observation);var program=program(context.owner(),job,input.programId().toString());
+    var otherOccupiedFields=WebActionSourceAllocator.otherOccupiedFields(input.sourceGroupObservation(),observation);
     require(program.sourcePolicy!=null,409,"WEB_ACTION_SOURCE_POLICY_NOT_APPROVED");var preview=current(program,context);
     String groupHash=hash(canonical(input.sourceGroupObservation()));
     var prior=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND sequence_no=?",program.id,input.sequence());
@@ -142,6 +143,7 @@ public class WebActionProgramService {
       validateLease(prior.getFirst(),input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
       var saved=sourceAllocation(prior.getFirst());require(saved!=null&&groupHash.equals(saved.get("groupObservationSha256")),409,"WEB_ACTION_SOURCE_ALLOCATION_CHANGED");return saved;
     }
+    require(input.sourceGroupObservation().otherOccupiedGroups()!=null,422,"WEB_ACTION_SOURCE_GROUP_OBSERVATION_REQUIRED");
     var rows=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",program.id);
     Set<String> excluded=new HashSet<>(),same=new HashSet<>();
     for(var row:rows){var metadata=grantMetadata(row);Object ref=metadata.get("sourceRecordRef");if(ref instanceof String record){
@@ -150,7 +152,7 @@ public class WebActionProgramService {
     var approved=(List<Map<String,Object>>)preview.get("materials");
     if(!same.isEmpty())for(var material:approved){String ref=WebActionSourceGroups.recordRef(material);if(ref!=null&&!same.contains(ref))excluded.add(ref);}
     var choice=sourceAllocator.choose(context.owner(),input.sourceGroupObservation(),fields,approved,excluded,program.sourcePolicy,
-        value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),"source_record",value.modelRef(),value.errorCode()));
+        value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),"source_record",value.modelRef(),value.errorCode()),otherOccupiedFields);
     if(choice==null){require(approved.stream().noneMatch(m->"profile".equals(m.get("kind"))),422,"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
       var notApplicable=allocationContext(program,input,groupHash);notApplicable.put("status","not_applicable");notApplicable.put("reason","no_profile_candidates");return notApplicable;}
     var freshContext=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
