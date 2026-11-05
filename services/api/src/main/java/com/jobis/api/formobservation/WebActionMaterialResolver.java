@@ -1,5 +1,6 @@
 package com.jobis.api.formobservation;
 
+import com.jobis.api.applicationprofile.ApplicationProfileSchema;
 import java.util.*;
 import org.springframework.stereotype.Service;
 
@@ -61,8 +62,23 @@ public class WebActionMaterialResolver {
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
     require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
+    var exact=exactBoundProfile(element,eligible,sourceRecord);
+    if(exact!=null)return exact;
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
     require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
+  }
+  /** 배정·ACK가 확인한 한 원본 행 안의 공식 필드명만 비교한다. 모델 null의 대체 경로가 아니다. */
+  private Map<String,Object> exactBoundProfile(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord) {
+    if(sourceRecord==null||"file".equals(element.type())||materials.stream().anyMatch(m->!"profile".equals(m.get("kind"))))return null;
+    var matched=materials.stream().filter(material->{
+      if(!sourceRecord.equals(WebActionSourceGroups.recordRef(material)))return false;
+      String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
+      // section 접두와 마지막 필드명은 MaterialPreviewService가 저장 schema로 만든 메타데이터다.
+      return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
+          .flatMap(section->section.fields().stream()).anyMatch(field->field.key().equals(key)
+              &&field.label().equals(element.name())&&label.endsWith(" · "+field.label()));
+    }).toList();
+    return matched.size()==1?matched.getFirst():null;
   }
   @SuppressWarnings("unchecked")
   private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials,WebActionSourceGroups groups,java.util.function.Consumer<ModelObservation> observer) {
