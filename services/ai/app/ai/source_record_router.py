@@ -21,8 +21,10 @@ PROMPT = """지원서의 반복 카드 전체와 승인 이력 묶음의 호환�
 compatible_refs에는 이 카드의 확인된 제약을 충족하는 묶음을 모두 넣으세요. 여러 개를 하나로 임의 선택하지 마세요.
 확실히 부적합한 것은 제외하고 판단에 필요한 정보가 없거나 모호한 것은 uncertain_refs에 넣으세요.
 compatible_options는 중앙이 원본과 공개 옵션을 대조한 인덱스입니다. 값이나 학력을 추측하지 마세요.
-constraint_status는 none_confirmed(카드·안내가 완전히 관찰되었고 추가 제약 없음), specified(명시 제약 있음), uncertain 중 하나입니다.
-입력이 불완전하면 none_confirmed로 답하지 마세요. 순서 배정과 실제 입력은 중앙이 수행합니다.
+호환 조건과 배정 순서 지시를 구분하세요. 필수 입력·학위/종류 선택지·허용 형식은 호환 조건이며 그 자체로 입력 순서를 지정하지 않습니다.
+constraint_status는 배정 순서 지시만 분류합니다: none_confirmed(안내를 완전히 관찰했고 순서 지시 없음), specified(최근순·시간순·학위순 등 순서 지시 있음), uncertain(순서 판단에 필요한 안내가 불완전하거나 모호함).
+여러 묶음이 필드·선택지 조건에 맞고 안내에 순서 지시가 없다면 모두 compatible_refs에 넣고 none_confirmed로 답하세요. 카드별 조건이 있다는 이유만으로 specified를 반환하지 마세요.
+instruction_coverage.complete가 false이면 none_confirmed로 답하지 마세요. 실제 순서 배정과 입력은 중앙이 별도로 승인받은 정책에 따라 수행합니다.
 출력은 compatible_refs, uncertain_refs, constraint_status만 가진 JSON입니다."""
 
 
