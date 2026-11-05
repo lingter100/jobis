@@ -120,11 +120,41 @@ def messages(observation):
             {"role": "user", "content": json.dumps(observation, ensure_ascii=False, separators=(",", ":"))}]
 
 
-def action_schema():
-    return {"type": "object", "properties": {
+def action_targets(observation):
+    """현재 DOM의 구조로 실행 가능한 쌍만 제안한다. 자료·실행권·제출 허용은 판단하지 않는다."""
+    targets = {action: [] for action in ALLOWED_ACTIONS if action not in TERMINAL_ACTIONS}
+    for element in observation["elements"]:
+        tag, role, kind = (str(element.get(key, "")).lower() for key in ("tag", "role", "type"))
+        if element.get("disabled") is True or kind in {"hidden", "password", "reset"}:
+            continue
+        ref = element["ref"]
+        if kind == "file":
+            targets["upload"].append(ref)
+            continue
+        targets["click"].append(ref)
+        if kind in {"checkbox", "radio"} or role in {"checkbox", "radio"}:
+            targets["check"].append(ref)
+            continue
+        if (tag == "select" or role == "combobox") and element.get("multiple") is not True:
+            targets["select"].append(ref)
+        if (element.get("readonly") is not True and role not in {"option", "button", "link", "tab", "menuitem"}
+                and kind not in {"button", "submit", "image", "range", "color"}
+                and (tag in {"input", "textarea"} or tag not in {"button", "select", "a"} and role == "textbox")):
+            targets["fill"].append(ref)
+    return targets
+
+
+def action_schema(observation=None):
+    base = {"type": "object", "properties": {
         "action": {"type": "string", "enum": list(ALLOWED_ACTIONS)},
         "element_ref": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
         "required": ["action", "element_ref"], "additionalProperties": False}
+    if observation is None:
+        return base  # 기존 학습·동결 평가용 호출 형식은 보존한다.
+    branches = [{"properties": {"action": {"const": action}, "element_ref": {"enum": refs}}}
+                for action, refs in action_targets(observation).items() if refs]
+    branches.append({"properties": {"action": {"enum": ["done", "needs_user_input"]}, "element_ref": {"type": "null"}}})
+    return {**base, "anyOf": branches}
 
 
 def validate_action(value, observation):
@@ -138,4 +168,6 @@ def validate_action(value, observation):
             raise ValueError("TERMINAL_REF_INVALID")
     elif not isinstance(ref, str) or ref not in {element["ref"] for element in observation["elements"]}:
         raise ValueError("ACTION_TARGET_INVALID")
+    elif ref not in action_targets(observation)[action]:
+        raise ValueError("ACTION_TARGET_INCOMPATIBLE")
     return value

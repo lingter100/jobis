@@ -115,7 +115,7 @@ async def propose(client, backend, observation):
             "add_generation_prompt": True, "add_special_tokens": False,
             "chat_template_kwargs": {"enable_thinking": False}, "messages": messages_for_model(backend.model_ref, observed),
             "response_format": {"type": "json_schema", "json_schema": {
-                "name": "web_action", "strict": True, "schema": action_schema()}}}
+                "name": "web_action", "strict": True, "schema": action_schema(observed)}}}
     await check_token_budget(client, backend, body)
     async with client.stream("POST", backend.endpoint + "/chat/completions", json=body) as response:
         if response.status_code != 200:

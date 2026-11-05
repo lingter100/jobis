@@ -124,7 +124,7 @@ def test_only_reference_suggestion_no_execution_authority_and_no_original_loggin
     assert "private-marker" not in caplog.text
 
 
-def test_actual_adapter_uses_same_frozen_protocol_and_returns_no_text(setup):
+def test_actual_adapter_keeps_frozen_messages_and_narrows_typed_action_pairs(setup):
     from modeling.form_agent import web_actions
 
     assert SYSTEM == web_actions.SYSTEM
@@ -145,7 +145,7 @@ def test_actual_adapter_uses_same_frozen_protocol_and_returns_no_text(setup):
             for key in ('model', 'messages', 'chat_template_kwargs', 'add_generation_prompt', 'add_special_tokens'):
                 assert calls[0][1][key] == body[key]
             assert body["response_format"]["json_schema"]["strict"] is True
-            assert body["response_format"]["json_schema"]["schema"] == action_schema()
+            assert body["response_format"]["json_schema"]["schema"] == action_schema(Observation.model_validate(setup[2]).observed())
             assert body["max_tokens"] == 128 and body["temperature"] == 0
             assert body["messages"][0]["content"] == SYSTEM
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
