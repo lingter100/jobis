@@ -55,3 +55,26 @@ exports.fetch=async(url,options)=>{exports.calls.push({url,method:options.method
   assert.equal(transport.summary().events.filter(event=>event.method==='POST').length,0);
   assert.equal(transport.summary().productPolicyModified,false);
 });
+
+test('합성 전송의 303은 명시 차단하며 원래 POST 재실행이나 실제 공개 주소로 이동하지 않는다',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'jobis-package-redirect-')),fake=join(folder,'transport.cjs');
+  await writeFile(fake,`exports.calls=[];exports.Agent=class{async close(){}};
+exports.fetch=async(url,options)=>{exports.calls.push({url,method:options.method});
+if(options.method==='POST')return new Response(null,{status:303,headers:{location:'/form/${scope.caseId}#step=2'}});
+return new Response('<form method="post" action="/state/${scope.caseId}"><input name="title" value="mock"><button>Save draft</button></form>',{headers:{'content-type':'text/html'}});};`);
+  const require=createRequire(import.meta.url),transport=await installPackageFixtureTransport({...scope,
+    playwrightPath:require.resolve('playwright'),undiciPath:fake});
+  const browser=await chromium.launch({headless:true,executablePath:resolve('browser/chromium-1248/chrome-win64/chrome.exe')});
+  t.after(async()=>{await browser.close();await transport.close();await unlink(fake);await rmdir(folder);});
+  const context=await browser.newContext(),page=await context.newPage();const requests=[],observed=[];
+  context.on('request',request=>observed.push(request.method()));
+  await context.route('**/*',route=>{requests.push({method:route.request().method(),url:route.request().url()});return route.continue();});
+  await page.goto(scope.origin+'/jobis214/form/'+scope.caseId);
+  await page.getByRole('button',{name:'Save draft'}).click().catch(()=>{});
+  assert.deepEqual(requests.map(row=>row.method),['GET','POST']);
+  assert.deepEqual(observed,['GET','POST']);
+  assert.deepEqual(require(fake).calls.map(row=>row.method),['GET','POST']);
+  assert.equal(transport.summary().events.filter(row=>row.status===303).length,1);
+  assert.equal(transport.summary().events.at(-1).errorCode,'PACKAGE_FIXTURE_REDIRECT_UNSUPPORTED');
+  assert.equal(transport.summary().redirectResponsesSupported,false);
+});

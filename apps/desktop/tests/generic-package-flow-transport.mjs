@@ -63,11 +63,19 @@ export async function installPackageFixtureTransport({playwrightPath,undiciPath,
               requestBytes:body?.length??0,bodySha256:body?digest(body):null};events.push(event);
             try{
               const response=await fetch(destination,{method,body:body??undefined,headers,dispatcher:transport,
-                redirect:'error',signal:AbortSignal.timeout(45000)});
+                redirect:'manual',signal:AbortSignal.timeout(45000)});
               const bytes=Buffer.from(await response.arrayBuffer());
               event.status=response.status;event.durationMs=Date.now()-startedAt;event.responseBytes=bytes.length;
-              return target.fulfill({status:response.status,headers:{'Content-Type':response.headers.get('content-type')??'application/octet-stream'},body:bytes});
-            }catch(error){event.errorType=error.name;event.phase='fixture_transport_failed';return target.abort();}
+              const responseHeaders={'Content-Type':response.headers.get('content-type')??'application/octet-stream'};
+              if([301,302,303,307,308].includes(response.status)){
+                // fulfill(3xx)의 다음 요청은 Playwright route를 다시 거치지 않아 합성 전송 밖으로 나간다.
+                // Node에서 따라가거나 200으로 위장하지 않는다. 이 시험 전송은 저장 HTML 200만 지원한다.
+                throw Error('PACKAGE_FIXTURE_REDIRECT_UNSUPPORTED');
+              }
+              return target.fulfill({status:response.status,headers:responseHeaders,body:bytes});
+            }catch(error){event.errorType=error.name;event.phase='fixture_transport_failed';
+              if(/^PACKAGE_FIXTURE_[A-Z_]+$/.test(error.message))event.errorCode=error.message;
+              return target.abort();}
           };
           const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;
         }});
@@ -80,7 +88,7 @@ export async function installPackageFixtureTransport({playwrightPath,undiciPath,
   chromium.launch=launch;
   return {
     summary:()=>({schema:'packaged-policy-fixture-transport.v1',transportInjected:true,productPolicyModified:false,
-      publicDnsGuardReplaced:false,realEmployerVerified:false,contexts,events:[...events]}),
+      publicDnsGuardReplaced:false,realEmployerVerified:false,redirectResponsesSupported:false,contexts,events:[...events]}),
     async close(){closed=true;if(chromium.launch===launch)chromium.launch=originalLaunch;
       for(const browser of browsers)await browser.close().catch(()=>{});await transport.close();},
   };
