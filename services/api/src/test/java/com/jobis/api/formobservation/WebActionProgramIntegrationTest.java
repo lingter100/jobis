@@ -617,6 +617,47 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(stopped.get("executionMode")).isEqualTo("generic-action.v1");
     approveProgram(UUID.randomUUID().toString(),programInput()).andExpect(status().isOk());
   }
+  record ConditionalResult(Prepared prepared,Map<String,Object> result,Map<String,Object> coverage,Map<String,Object> inactive) {}
+  ConditionalResult conditionalCoverage(boolean hidden) throws Exception {
+    var prepared=readyEducationProgram("graduationStatus","졸업");
+    var proposal=controlProposal(prepared,1,"select",Map.of("ref","e0","tag","select","role","combobox","name","졸업 상태","options",List.of("졸업","재학"),"valuePresent",false));
+    var material=resolve(prepared,proposal);var authorization=authorization(prepared,proposal,material);
+    ((Map<String,Object>)authorization.get("plan")).put("operation","select");authorization.put("requestSha256",FormWorkspaceService.hash(authorization.get("plan")));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","select");receipt.put("verified",true);receipt.put("status","input_verified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
+    receipt.put("afterStateSha256","4".repeat(64));receipt.put("conditionalEffects",List.of(Map.of("fieldKey","3".repeat(64),"relation","aria-controls","stateSha256","5".repeat(64),"hidden",hidden,"disabled",false,"required",false)));
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    var trigger=new LinkedHashMap<String,Object>();trigger.put("fieldKey","1".repeat(64));trigger.put("pageKey","2".repeat(64));trigger.put("elementRef","e0");trigger.put("label","졸업 상태");
+    trigger.put("kind","field");trigger.put("required",true);trigger.put("status","confirmed");trigger.put("operationId","f".repeat(64));trigger.put("materialRef",material.get("materialRef"));
+    var inactive=new LinkedHashMap<String,Object>();inactive.put("fieldKey","3".repeat(64));inactive.put("pageKey","2".repeat(64));inactive.put("elementRef","e1");inactive.put("label","재학 예정일");
+    inactive.put("kind","field");inactive.put("required",false);inactive.put("status","inactive");inactive.put("triggerOperationId","f".repeat(64));inactive.put("conditionFieldKey","1".repeat(64));
+    inactive.put("conditionStateSha256","4".repeat(64));inactive.put("conditionRelation","aria-controls");inactive.put("conditionTargetStateSha256","5".repeat(64));
+    var coverage=new LinkedHashMap<String,Object>();coverage.put("schemaVersion","generic-coverage.v1");coverage.put("pagesObserved",1);coverage.put("observedFields",2);coverage.put("confirmedFields",1);
+    for(String key:List.of("unprocessedFields","ambiguousFields","unavailableFields","existingUnverifiedFields"))coverage.put(key,0);
+    coverage.put("inactiveFields",1);coverage.put("overflow",false);coverage.put("wholeFormComplete",false);coverage.put("items",List.of(trigger,inactive));
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");completion.put("blocked",false);completion.put("approvedFileCount",0);
+    for(String key:List.of("missingRequired","mismatchedApproved","pendingUploads","unresolvedFiles"))completion.put(key,List.of());completion.put("coverage",coverage);
+    var result=deviceBody(prepared);result.put("status","model_stopped_unverified");result.put("receipts",List.of(receipt));result.put("submissionAuthorized",false);result.put("completion",completion);
+    return new ConditionalResult(prepared,result,coverage,inactive);
+  }
+  @Test void inactiveCoverageRequiresExactConditionAckAndRemainsSeparateFromConfirmedInput() throws Exception {
+    var test=conditionalCoverage(true);var prepared=test.prepared();var inactive=test.inactive();
+    inactive.put("conditionStateSha256","8".repeat(64));pcAction(prepared,"result",test.result()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_CONDITION_ACK_CHANGED"));inactive.put("conditionStateSha256","4".repeat(64));
+    inactive.put("conditionFieldKey","9".repeat(64));pcAction(prepared,"result",test.result()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_CONDITION_TRIGGER_CHANGED"));inactive.put("conditionFieldKey","1".repeat(64));
+    inactive.put("required",true);pcAction(prepared,"result",test.result()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_CONDITION_EVIDENCE_REQUIRED"));inactive.put("required",false);
+    inactive.put("conditionTargetStateSha256","6".repeat(64));pcAction(prepared,"result",test.result()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_CONDITION_EFFECT_CHANGED"));inactive.put("conditionTargetStateSha256","5".repeat(64));
+    jdbc.update("UPDATE automation_action_lease SET action_name='fill' WHERE program_id=?",prepared.program.get("id"));
+    pcAction(prepared,"result",test.result()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_CONDITION_TRIGGER_CHANGED"));
+    jdbc.update("UPDATE automation_action_lease SET action_name='select' WHERE program_id=?",prepared.program.get("id"));
+    pcAction(prepared,"result",test.result()).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.inactiveFields").value(1))
+        .andExpect(jsonPath("$.completion.coverage.confirmedFields").value(1)).andExpect(jsonPath("$.completion.coverage.wholeFormComplete").value(false)).andExpect(jsonPath("$.persisted").value(false));
+  }
+  @Test void requiredReleaseWithoutHiddenOrDisabledDoesNotMakeAFieldInactive() throws Exception {
+    var test=conditionalCoverage(false);
+    pcAction(test.prepared(),"result",test.result()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_CONDITION_EFFECT_CHANGED"));
+  }
   @Test void programCoveragePreservesOptionalAndEarlierFieldsAndRejectsForgedConfirmation() throws Exception {
     var prepared=readyProgram();var item=new LinkedHashMap<String,Object>();item.put("fieldKey","1".repeat(64));item.put("pageKey","2".repeat(64));
     item.put("elementRef","e7");item.put("label","대학원 전공");item.put("kind","field");item.put("required",false);item.put("status","unprocessed");

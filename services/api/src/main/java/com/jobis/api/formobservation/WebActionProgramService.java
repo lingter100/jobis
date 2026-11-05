@@ -404,7 +404,7 @@ public class WebActionProgramService {
       if(input.errorCode()!=null)result.put("errorCode",input.errorCode());
       result.put("receipts",List.copyOf(summary));
       if(input.readback()!=null)result.put("readback",validateReadback(program,input.readback()));
-      if(input.completion()!=null)result.put("completion",validateCompletion(program,preview,input.completion()));
+      if(input.completion()!=null)result.put("completion",validateCompletion(program,preview,input.completion(),input.receipts()));
       work.jdbc.update("UPDATE automation_action_program SET state='needs_review',result_hash=? WHERE id=?",resultHash,program.id);
       return jobs.actionProgramStopped(context.owner(),job,result);
     });
@@ -418,23 +418,23 @@ public class WebActionProgramService {
     require(result!=null,409,"WEB_ACTION_RESULT_UNAVAILABLE");return FormObservationValidator.read(result);
   }
   @SuppressWarnings("unchecked")
-  private Map<String,Object> validateCompletion(Program program,Map<String,Object> preview,WebActionProgramInput.Completion value) {
+  private Map<String,Object> validateCompletion(Program program,Map<String,Object> preview,WebActionProgramInput.Completion value,List<Map<String,Object>> receipts) {
     var materials=(List<Map<String,Object>>)preview.get("materials");long files=materials.stream().filter(m->"file".equals(m.get("kind"))).count();
     require(value.approvedFileCount()==files&&value.unresolvedFiles().stream().allMatch(f->f.approvedCandidateCount()<=files),422,"WEB_ACTION_COMPLETION_CHANGED");
     for(var mismatch:value.mismatchedApproved())chosen(preview,mismatch.materialRef());
     boolean blocked=!value.missingRequired().isEmpty()||!value.mismatchedApproved().isEmpty()||!value.pendingUploads().isEmpty()
         ||value.unresolvedFiles().stream().anyMatch(f->f.required()||f.approvedCandidateCount()>0);
     if(value.coverage()!=null){
-      validateCoverage(program,preview,value.coverage());var coverage=value.coverage();
+      validateCoverage(program,preview,value.coverage(),receipts);var coverage=value.coverage();
       blocked|=coverage.overflow()||coverage.unprocessedFields()>0||coverage.ambiguousFields()>0
           ||coverage.existingUnverifiedFields()>0||coverage.items().stream().anyMatch(item->item.required()&&item.status().equals("unavailable"));
     }
     require(!blocked||value.blocked(),422,"WEB_ACTION_COMPLETION_INVALID");
     return json.convertValue(value,Map.class);
   }
-  private void validateCoverage(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage value) {
+  private void validateCoverage(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage value,List<Map<String,Object>> receipts) {
     var counts=Map.of("confirmed",value.confirmedFields(),"unprocessed",value.unprocessedFields(),
-        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields());
+        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields(),"inactive",value.inactiveFields());
     require(counts.values().stream().mapToInt(Integer::intValue).sum()==value.observedFields()
         &&value.items().size()==Math.min(256,value.observedFields())
         &&(value.observedFields()<=256||value.overflow())
@@ -444,6 +444,9 @@ public class WebActionProgramService {
       require(fieldKeys.add(item.fieldKey()),422,"WEB_ACTION_COVERAGE_DUPLICATE");pageKeys.add(item.pageKey());
       recorded.merge(item.status(),1,Integer::sum);
       if(item.materialRef()!=null)chosen(preview,item.materialRef());
+      if(item.status().equals("inactive"))validateInactive(program,preview,value,item,receipts);
+      else require(item.triggerOperationId()==null&&item.conditionFieldKey()==null&&item.conditionStateSha256()==null&&item.conditionRelation()==null&&item.conditionTargetStateSha256()==null,
+          422,"WEB_ACTION_CONDITION_EVIDENCE_INVALID");
       if(item.status().equals("confirmed")) {
         require(item.operationId()!=null&&item.materialRef()!=null,422,"WEB_ACTION_COVERAGE_EVIDENCE_REQUIRED");
         var rows=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND operation_id=? AND state='verified'",program.id,item.operationId());
@@ -452,6 +455,33 @@ public class WebActionProgramService {
     }
     require(pageKeys.size()<=value.pagesObserved(),422,"WEB_ACTION_COVERAGE_INVALID");
     for(var entry:counts.entrySet())require(value.observedFields()<=256?recorded.getOrDefault(entry.getKey(),0).equals(entry.getValue()):recorded.getOrDefault(entry.getKey(),0)<=entry.getValue(),422,"WEB_ACTION_COVERAGE_INVALID");
+  }
+  /** 중앙은 PC의 직접 연결·같은 노드 관찰과 이미 받은 ACK의 일치를 확인한다. 서버의 DOM 관찰이나 입력 성공이 아니다. */
+  private void validateInactive(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage coverage,
+      WebActionProgramInput.CoverageItem item,List<Map<String,Object>> receipts) {
+    require(!item.required()&&item.operationId()==null&&item.materialRef()==null&&item.triggerOperationId()!=null
+        &&item.conditionFieldKey()!=null&&item.conditionStateSha256()!=null&&item.conditionTargetStateSha256()!=null&&"aria-controls".equals(item.conditionRelation())
+        &&!item.fieldKey().equals(item.conditionFieldKey()),422,"WEB_ACTION_CONDITION_EVIDENCE_REQUIRED");
+    var triggers=coverage.items().stream().filter(candidate->candidate.fieldKey().equals(item.conditionFieldKey())).toList();
+    require(triggers.size()==1,422,"WEB_ACTION_CONDITION_TRIGGER_CHANGED");var trigger=triggers.getFirst();
+    require(trigger.status().equals("confirmed")&&trigger.pageKey().equals(item.pageKey())
+        &&item.triggerOperationId().equals(trigger.operationId())&&trigger.materialRef()!=null,422,"WEB_ACTION_CONDITION_TRIGGER_CHANGED");
+    var rows=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND operation_id=? AND state='verified'",program.id,item.triggerOperationId());
+    require(rows.size()==1,422,"WEB_ACTION_CONDITION_ACK_REQUIRED");var lease=rows.getFirst();
+    require(Set.of("check","select").contains(lease.get("action_name"))&&Objects.equals(trigger.elementRef(),lease.get("element_ref"))
+        &&Objects.equals(trigger.materialRef(),lease.get("material_ref")),422,"WEB_ACTION_CONDITION_TRIGGER_CHANGED");
+    var original=chosen(preview,trigger.materialRef());
+    require("profile".equals(original.get("kind"))&&sourceHash(original).equals(lease.get("material_hash")),422,"WEB_ACTION_CONDITION_SOURCE_CHANGED");
+    var matching=receipts.stream().filter(receipt->item.triggerOperationId().equals(receipt.get("operationId"))).toList();
+    require(matching.size()==1,422,"WEB_ACTION_CONDITION_ACK_REQUIRED");var receipt=matching.getFirst();
+    require(FormWorkspaceService.hash(receipt).equals(lease.get("result_hash"))&&Boolean.TRUE.equals(receipt.get("verified"))
+        &&"input_verified".equals(receipt.get("status"))&&item.conditionStateSha256().equals(receipt.get("afterStateSha256")),422,"WEB_ACTION_CONDITION_ACK_CHANGED");
+    require(receipt.get("conditionalEffects") instanceof List<?> effects&&effects.size()<=256,422,"WEB_ACTION_CONDITION_EFFECT_REQUIRED");
+    var effects=((List<?>)receipt.get("conditionalEffects")).stream().filter(value->value instanceof Map<?,?> effect&&item.fieldKey().equals(effect.get("fieldKey"))).toList();
+    require(effects.size()==1,422,"WEB_ACTION_CONDITION_EFFECT_REQUIRED");var effect=(Map<?,?>)effects.getFirst();
+    require("aria-controls".equals(effect.get("relation"))&&Boolean.FALSE.equals(effect.get("required"))
+        &&(Boolean.TRUE.equals(effect.get("hidden"))||Boolean.TRUE.equals(effect.get("disabled")))
+        &&item.conditionTargetStateSha256().equals(effect.get("stateSha256")),422,"WEB_ACTION_CONDITION_EFFECT_CHANGED");
   }
   private Map<String,Object> validateReadback(Program program,WebActionProgramInput.Readback readback) {
     var entries=new ArrayList<Map<String,Object>>();
