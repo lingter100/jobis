@@ -7,6 +7,47 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 class WebActionMaterialResolverTest {
+  private static Map<String,Object> file(String title,String mime,String name) {
+    var file=new LinkedHashMap<String,Object>();if(mime!=null)file.put("mimeType",mime);if(name!=null)file.put("name",name);
+    return Map.of("kind","file","materialRef","file:"+title,"title",title,"purpose","OTHER","file",file);
+  }
+  private static WebActionInput.Element fileField(List<String> accept) {
+    return new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","","type","file","name","증빙 파일","accept",accept),WebActionInput.Element.class);
+  }
+  @Test void singleFilePassesActualAcceptAndRemovesOnlyDefiniteMimeMismatchBeforeModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var pdf=file("PDF","application/pdf","private.pdf");var image=file("PNG","image/png","private.png");var unknown=file("Unknown",null,"private.bin");
+    var materials=List.of(pdf,image,unknown);String before=FormObservationValidator.canonical(materials);
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      var item=(Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst();
+      assertThat(((Map<?,?>)item.get("field")).get("accept")).isEqualTo("application/pdf");
+      var candidates=(List<Map<String,Object>>)item.get("candidates");
+      assertThat(candidates.stream().map(c->c.get("label"))).containsExactly("PDF","Unknown");
+      assertThat(candidates.stream().map(c->c.get("material_ref"))).containsExactly("r0","r1");
+      assertThat(FormObservationValidator.canonical(item)).doesNotContain("private.pdf","private.png","private.bin");
+      return response("r0");
+    });
+    assertThat(resolver.select(fileField(List.of("application/pdf")),materials)).isSameAs(pdf);
+    assertThat(FormObservationValidator.canonical(materials)).isEqualTo(before);
+    verify(gateway,times(1)).suggestMaterials(any());
+  }
+  @Test void extensionWildcardAndUnknownMetadataRemainConservativeWithoutAutomaticSelection() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var pdf=file("PDF","application/pdf","private.PDF");var image=file("PNG","image/png","private.PNG");
+    var unknownName=file("Unknown name","image/png",null);var genericMime=file("Generic MIME","application/octet-stream","private.bin");
+    var captured=new ArrayList<Map<?,?>>();
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{captured.add((Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst());return response(null);});
+    for(var accept:List.of(List.of(".pdf"),List.of("image/*"),List.of("application/pdf",".unknown"),List.of("invalid accept")))
+      assertThatThrownBy(()->resolver.select(fileField(accept),List.of(pdf,image,unknownName,genericMime))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var labels=captured.stream().map(item->((List<Map<String,Object>>)item.get("candidates")).stream().map(c->c.get("label")).toList()).toList();
+    assertThat(labels.get(0)).containsExactly("PDF","Unknown name");
+    assertThat(labels.get(1)).containsExactly("PNG","Unknown name","Generic MIME");
+    assertThat(labels.get(2)).containsExactly("PDF","Unknown name","Generic MIME");
+    assertThat(labels.get(3)).containsExactly("PDF","PNG","Unknown name","Generic MIME");
+    verify(gateway,times(4)).suggestMaterials(any());
+    assertThatThrownBy(()->resolver.select(fileField(List.of("application/pdf")),List.of(image))).hasMessage("WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    verifyNoMoreInteractions(gateway);
+  }
   private static Map<String,Object> boundProfile(String row,String key,String label,String text) {
     return Map.of("kind","profile","materialRef","profile:"+row+":"+key,"rowId",row,"fieldKey",key,"label",label,"text",text);
   }

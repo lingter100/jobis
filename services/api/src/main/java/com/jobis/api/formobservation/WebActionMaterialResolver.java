@@ -56,7 +56,8 @@ public class WebActionMaterialResolver {
         ||longText&&"answer".equals(m.get("kind"))).toList();
     require(!matchingKind.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
     var eligible=matchingKind.stream().filter(m->{
-      String text=(String)m.get("text");return text==null||element.maxLength()==null||text.length()<=element.maxLength();
+      String text=(String)m.get("text");return (text==null||element.maxLength()==null||text.length()<=element.maxLength())
+          &&(!file||fileTypeMayMatch(element,m));
     }).toList();
     require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
@@ -66,6 +67,24 @@ public class WebActionMaterialResolver {
     if(exact!=null)return exact;
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
     require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
+  }
+  /** accept와 등록 메타데이터로 명확히 불가능한 파일만 제외한다. 정보 부족은 선택·허가가 아니다. */
+  private boolean fileTypeMayMatch(WebActionInput.Element element,Map<String,Object> material) {
+    if(element.accept()==null||element.accept().isEmpty()||!(material.get("file") instanceof Map<?,?> file))return true;
+    String name=file.get("name") instanceof String s&&!s.isBlank()?s.toLowerCase(Locale.ROOT):null;
+    String mime=file.get("mimeType") instanceof String s?s.toLowerCase(Locale.ROOT).strip():null;
+    if(mime!=null&&(!mime.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")||mime.equals("application/octet-stream")))mime=null;
+    boolean unknown=false;
+    for(String raw:element.accept()) {
+      String accept=raw==null?"":raw.toLowerCase(Locale.ROOT).strip();
+      if(accept.matches("\\.[a-z0-9][a-z0-9._+-]*")) {
+        if(name==null)unknown=true;else if(name.endsWith(accept))return true;
+      } else if(accept.matches("[a-z0-9!#$&^_.+-]+/(?:[a-z0-9!#$&^_.+-]+|\\*)")) {
+        if(mime==null)unknown=true;
+        else if(accept.endsWith("/*")?mime.startsWith(accept.substring(0,accept.length()-1)):mime.equals(accept))return true;
+      } else unknown=true;
+    }
+    return unknown;
   }
   /** 배정·ACK가 확인한 한 원본 행 안의 공식 필드명만 비교한다. 모델 null의 대체 경로가 아니다. */
   private Map<String,Object> exactBoundProfile(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord) {
@@ -95,7 +114,7 @@ public class WebActionMaterialResolver {
     var field=new LinkedHashMap<String,Object>();
     field.put("kind","file".equals(element.type())?"file":"select".equals(element.tag())||"combobox".equals(element.role())?"select":"textarea".equals(element.tag())?"textarea":"input");
     field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));
-    field.put("max_length",element.maxLength());field.put("accept","");
+    field.put("max_length",element.maxLength());field.put("accept","file".equals(element.type())&&element.accept()!=null?String.join(",",element.accept()):"");
     var response=observe(()->gateway.suggestMaterials(Map.of("contract_version","material-match.v1","items",List.of(Map.of("field_ref","q0","field",field,"candidates",candidates)))),observer);
     require(response!=null&&"material-match.v1".equals(response.get("contract_version"))&&response.get("suggestions") instanceof List<?> list&&list.size()==1,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     Object raw=((List<?>)response.get("suggestions")).getFirst();
