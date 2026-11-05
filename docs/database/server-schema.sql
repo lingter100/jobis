@@ -25,6 +25,7 @@ CREATE TABLE app_member (
   status            VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT '상태. ACTIVE | SUSPENDED | WITHDRAWN. 정지 시 로그인·자동 지원 실행을 차단하고 진행 중 실행은 SYSTEM 중단한다 (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
   suspend_reason    VARCHAR(500) NULL     COMMENT '정지 사유. 정지·해제의 수행자는 감사 로그에 남긴다',
+  suspended_until   DATETIME     NULL     COMMENT '정지 종료 시각 (UTC). 정지 상태에서 NULL이면 영구 정지. 지나면 자동 해제된다 (ADR-0087)',
   terms_agreed_at   DATETIME     NULL     COMMENT '이용약관 동의 시각 (UTC). USER는 가입 시 필수 동의. 발급한 ADMIN 계정은 서비스 이용자가 아니므로 NULL',
   privacy_agreed_at DATETIME     NULL     COMMENT '개인정보 수집·이용 동의 시각 (UTC). USER는 가입 시 필수 동의. 발급한 ADMIN 계정은 NULL',
   email_verified_at DATETIME(6)  NULL     COMMENT '현재 로그인 이메일 소유 확인 시각 (UTC). 자체 메일 확인 또는 같은 Google 검증 이메일',
@@ -36,6 +37,7 @@ CREATE TABLE app_member (
   UNIQUE KEY uk_member_nickname (nickname),
   CONSTRAINT ck_member_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
   CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL)),
+  CONSTRAINT ck_member_suspended_until CHECK (suspended_until IS NULL OR status = 'SUSPENDED'),
   CONSTRAINT ck_member_agreement CHECK (role = 'ADMIN' OR (terms_agreed_at IS NOT NULL AND privacy_agreed_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
@@ -746,7 +748,7 @@ CREATE TABLE runner_instance (
 CREATE TABLE admin_audit_log (
   id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '감사 로그 ID',
   actor_member_id  BIGINT       NOT NULL COMMENT '행위를 한 관리자 회원 ID',
-  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, ADMIN_LEVEL_CHANGE, ADMIN_ACCOUNT_REVOKE, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT',
+  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, ADMIN_LEVEL_CHANGE, ADMIN_ACCOUNT_REVOKE, ADMIN_PROFILE_UPDATE, MEMBER_WARN, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT',
   target_type      VARCHAR(30)  NOT NULL COMMENT '대상 종류. 예: MEMBER, JOB_POSTING, COMPANY, CRAWL_SOURCE, INQUIRY, NOTICE, FAQ, APPLICATION_RUN, COMMUNITY_POST, COMMUNITY_COMMENT',
   target_id        VARCHAR(64)  NOT NULL COMMENT '대상 ID. 공개 ID(BIGINT)와 개인 실행 ID(UUID)를 모두 담기 위해 문자열로 저장하고 FK를 두지 않는다',
   reason           VARCHAR(500) NULL     COMMENT '사유. 정지·강제 중단·공고 삭제·병합은 API가 필수로 검사한다',
@@ -776,6 +778,29 @@ CREATE TABLE admin_profile (
   CONSTRAINT fk_admin_profile_member FOREIGN KEY (member_id) REFERENCES app_member (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='관리자 권한 단계와 프로필 (WF-ADM-01, ADR-0086). 최고 관리자는 이용 중인 계정 기준 최소 1명을 유지한다';
+
+CREATE TABLE member_sanction (
+  id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '제재 기록 ID',
+  member_id       BIGINT       NOT NULL COMMENT '제재 받은 회원 ID',
+  sanction_type   VARCHAR(20)  NOT NULL COMMENT 'WARNING(경고, 이용 제한 없음) | SUSPEND_3D | SUSPEND_7D | SUSPEND_30D | PERMANENT',
+  reason          VARCHAR(500) NOT NULL COMMENT '제재 사유',
+  started_at      DATETIME     NOT NULL COMMENT '제재 시각 (UTC)',
+  ends_at         DATETIME     NULL     COMMENT '기간 정지 종료 시각 (UTC). 경고·영구 정지는 NULL',
+  created_by      BIGINT       NULL     COMMENT '제재한 관리자 회원 ID. 표 도입 전 정지를 옮긴 기록은 NULL',
+  released_at     DATETIME     NULL     COMMENT '정지 해제 시각 (UTC). 경고는 NULL',
+  released_by     BIGINT       NULL     COMMENT '해제한 관리자 회원 ID. 기간 만료 자동 해제·새 정지로 대체는 NULL',
+  release_reason  VARCHAR(500) NULL     COMMENT '해제 사유. 예: 기간 만료, 새 정지로 대체, 관리자가 적은 사유',
+  created_at      DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
+  PRIMARY KEY (id),
+  KEY idx_sanction_member (member_id, started_at),
+  KEY idx_sanction_expiry (released_at, ends_at),
+  CONSTRAINT ck_sanction_type CHECK (sanction_type IN ('WARNING', 'SUSPEND_3D', 'SUSPEND_7D', 'SUSPEND_30D', 'PERMANENT')),
+  CONSTRAINT ck_sanction_period CHECK ((ends_at IS NOT NULL) = (sanction_type IN ('SUSPEND_3D', 'SUSPEND_7D', 'SUSPEND_30D'))),
+  CONSTRAINT fk_sanction_member FOREIGN KEY (member_id) REFERENCES app_member (id),
+  CONSTRAINT fk_sanction_creator FOREIGN KEY (created_by) REFERENCES app_member (id),
+  CONSTRAINT fk_sanction_releaser FOREIGN KEY (released_by) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='회원 제재 이력. 회원 상세의 제재 이력과 기간 정지 자동 해제가 이 표를 쓴다. 관리자 계정의 이용 중지는 담지 않는다';
 
 CREATE TABLE faq (
   id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT 'FAQ ID',

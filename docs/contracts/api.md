@@ -105,7 +105,8 @@
 - 성공: `200 OK`, 기존 세션과 별개인 새 세션 쿠키와 회원 응답.
 - 이메일 또는 비밀번호 오류는 모두 `401 INVALID_CREDENTIALS`로 통일한다.
 - 연속 실패 5회 이후 잠금 기간에는 `423 ACCOUNT_TEMPORARILY_LOCKED`를 반환한다.
-- 정지·탈퇴 계정은 `403 ACCOUNT_UNAVAILABLE`을 반환한다.
+- 정지된 일반 회원은 `403 ACCOUNT_SUSPENDED`다. 메시지에 사유·기간·이의 안내가 들어 있어 화면은 메시지를 그대로 보여 주면 된다. `details`에 `reason`과 `suspendedUntil`(영구 정지면 없음)을 준다. 정지 기간이 이미 지났으면 바로 해제하고 로그인시킨다([ADR-0087](../adr/0087-member-sanctions.md)). Google 로그인도 같다.
+- 탈퇴 계정과 이용 중지된 관리자 계정은 `403 ACCOUNT_UNAVAILABLE`을 반환한다.
 - 관리자 계정은 비밀번호가 맞아도 `403 ADMIN_LOGIN_REQUIRED`다. 관리자는 `POST /admin/auth/login`을 쓴다.
 
 ### `POST /auth/google`
@@ -486,35 +487,68 @@ API 시작 시 관리자가 한 명도 없고 `ADMIN_BOOTSTRAP_EMAIL`·`ADMIN_BO
 
 ### 회원 관리
 
-WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 주지 않는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다.
+WF-ADM-08·[ADR-0087](../adr/0087-member-sanctions.md). 개인 이력·자소서·첨부·채용 사이트 세션은 보여 주지 않는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다. **이메일은 가린 값**(`us**@example.com`, 아이디 앞 2글자 + `**`, 2글자 이하면 첫 글자 + `**`, 도메인 그대로)만 주고 전체 이메일은 보기 API로만 준다.
 
 | 메서드·경로 | 동작 |
 | --- | --- |
-| `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
-| `GET /admin/members/{memberId}` | 회원 한 명. 신고 관리에서 넘어올 때 쓴다. 관리자 계정도 조회된다 |
-| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다. 그 회원의 커뮤니티 글·댓글 중 접수 신고가 있는 것을 함께 숨기고 신고를 `RESOLVED`로 닫는다 |
-| `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 일반 회원을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다. 관리자 계정은 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 다시 사용을 쓴다) |
+| `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시, 전체 이메일로 검색 가능), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
+| `GET /admin/members/{memberId}` | 회원 한 명(항목 형식). 관리자 계정도 조회된다 |
+| `GET /admin/members/{memberId}/detail` | 회원 상세 `{ member, sanctions[], receivedReports[], inquiries[] }`. 아래 형식 |
+| `GET /admin/members/{memberId}/email` | 전체 이메일 `{ "email": "user@example.com" }`. 관리자가 '보기'를 누를 때만 부른다 |
+| `POST /admin/members/{memberId}/suspend` | 제재. `{ "type": "SUSPEND_7D", "reason": "광고 도배" }`. 아래 제재 규칙 |
+| `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 일반 회원을 `ACTIVE`로 되돌리고, 현재 정지 기록에 해제 시각·해제자·사유(없으면 "관리자 해제")를 남긴다. 관리자 계정은 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 다시 사용을 쓴다) |
 
 항목 형식:
 
 ```json
 {
   "id": 12,
-  "email": "user@example.com",
+  "email": "us**@example.com",
   "nickname": "잡이스",
   "role": "USER",
   "status": "SUSPENDED",
   "createdAt": "2026-10-01T03:00:00Z",
   "suspendedAt": "2026-10-28T05:00:00Z",
-  "suspendReason": "광고 도배"
+  "suspendReason": "광고 도배",
+  "suspendedUntil": "2026-11-04T05:00:00Z"
 }
 ```
 
-- 정지 `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다. 해제 `reason`은 500자 이하다.
-- 정지된 회원의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+`suspendedUntil`은 정지 종료 시각이다. 정지 중인데 `null`이면 영구 정지다.
+
+제재 규칙:
+
+- `type`은 `WARNING`(경고) · `SUSPEND_3D` · `SUSPEND_7D` · `SUSPEND_30D` · `PERMANENT`(영구 정지)이고, 생략하면 `PERMANENT`다. `reason`은 필수이며 1~500자다(비면 `400 INVALID_REQUEST`). 해제 `reason`은 500자 이하다.
+- 경고는 제재 기록만 남기고 상태를 바꾸지 않는다. 글·댓글도 숨기지 않는다. 감사 로그 `MEMBER_WARN`.
+- 정지는 `SUSPENDED`로 바꾸고 기간 정지면 `suspendedUntil`을 지금 + 기간으로 둔다. 그 회원의 커뮤니티 글·댓글 중 접수 신고가 있는 것을 함께 숨기고 신고를 `RESOLVED`로 닫는다. 감사 로그 `MEMBER_SUSPEND`(변경 내용에 `sanctionType`·`suspendedUntil`).
+- 기간 정지 중 다시 정지하면 기존 정지를 "새 정지로 대체"로 해제하고 새 기간을 지금부터 센다(변경 내용에 `replacedSanctionId`). 영구 정지 중에는 경고 외의 제재가 `409 MEMBER_PERMANENTLY_SUSPENDED`다(해제 후 다시 정지).
+- 기간이 끝난 정지는 API가 기본 10분마다 자동 해제하고(`MEMBER_SANCTION_RELEASE_ENABLED`, `MEMBER_SANCTION_RELEASE_CRON`), 그 사이에 로그인하면 바로 해제한다. 자동 해제는 해제자 없이 제재 기록(`release_reason` "기간 만료")에만 남는다.
+- 정지된 회원의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_SUSPENDED`다([자체 로그인](#post-authlogin) 참고).
+
+회원 상세 형식(각 목록은 최근 50건):
+
+```json
+{
+  "member": { "id": 12, "email": "us**@example.com", "status": "SUSPENDED", "...": "항목 형식" },
+  "sanctions": [
+    { "id": 3, "type": "SUSPEND_7D", "reason": "도배", "startedAt": "...", "endsAt": "...",
+      "createdByNickname": "admin", "releasedAt": null, "releasedByNickname": null, "releaseReason": null }
+  ],
+  "receivedReports": [
+    { "id": 9, "targetType": "MEMBER", "targetId": 12, "reason": "사칭 계정", "status": "RECEIVED", "createdAt": "..." }
+  ],
+  "inquiries": [
+    { "id": 5, "inquiryNo": "INQ-20261105-0001", "type": "SERVICE", "status": "RECEIVED", "createdAt": "..." }
+  ]
+}
+```
+
+- `sanctions`의 `createdByNickname`이 `null`이면 표 도입 전 정지를 옮긴 기록이고, `releasedByNickname`이 `null`이면 기간 만료·새 정지로 대체다.
+- `receivedReports`는 회원 직접 신고와 그 회원이 쓴 글(`POST`)·댓글(`COMMENT`) 신고다. 신고한 사람과 신고된 글 본문은 담지 않는다.
+- `inquiries`에는 본문·첨부·답변 이메일을 담지 않는다.
 - 정지로 숨긴 글·댓글마다 `REPORT_HIDE` 감사 로그(사유 `이용 정지에 따른 숨김`, 변경 내용 `bySuspension: true`)를 남기고, `MEMBER_SUSPEND` 변경 내용에 숨긴 수(`hiddenPosts`·`hiddenComments`)를 더한다. 이미 숨긴 글·댓글은 남은 접수 신고만 닫는다. 정지를 해제해도 자동으로 복구하지 않는다.
-- 관리자 계정 정지는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 이미 정지·탈퇴한 회원 정지는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
-- 감사 로그 `MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
+- 관리자 계정 제재는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 탈퇴한 회원 제재는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
+- 감사 로그 `MEMBER_WARN`·`MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
 
 ## 공지사항 API
 
@@ -698,7 +732,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 | `GET /admin/reports/{targetType}/{targetId}` | 묶음 상세. 대상 요약, 원문 `body`(글·댓글, 숨긴 것도 보인다), 댓글이면 `postTitle`, 접수 신고 수 `pendingCount`, 모든 상태의 신고 `reports[{id, reporterId, reporterNickname, reason, status, createdAt, handledBy, handledByNickname, handledAt}]`(최신순). 신고가 없으면 `404 REPORT_NOT_FOUND` |
 | `POST /admin/reports/{POST\|COMMENT}/{id}/hide` | 글·댓글을 숨기고 접수 신고를 `RESOLVED`로 닫는다. 댓글이면 글의 `commentCount`에서 1을 뺀다. 감사 로그 `REPORT_HIDE` |
 | `POST /admin/reports/{POST\|COMMENT}/{id}/restore` | 숨긴 글·댓글을 다시 보이게 한다. 댓글이면 `commentCount`에 1을 더한다. 신고 상태는 바꾸지 않는다. 감사 로그 `REPORT_RESTORE` |
-| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다. 회원 관리의 정지와 같이 신고 접수된 글·댓글도 함께 숨긴다 |
+| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 제재하고 접수 신고를 `RESOLVED`로 닫는다. 본문은 회원 관리 제재와 같은 `{ "type": "...", "reason": "..." }`(`type` 생략 시 영구 정지)이고 규칙·오류도 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_WARN` 또는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다. 정지면 신고 접수된 글·댓글도 함께 숨기고, 경고면 숨기지 않는다 |
 | `POST /admin/reports/{targetType}/{targetId}/reject` | 조치하지 않고 접수 신고를 `REJECTED`로 닫는다. 감사 로그 `REPORT_REJECT` |
 
 목록 항목:
