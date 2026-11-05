@@ -155,3 +155,4 @@
 | [0138](0138-unsaved-view-retention-authorization.md) | 미저장 화면 보존과 쓰기 권한 만료 분리 | 승인 |
 | [0139](0139-verified-pending-selection.md) | 확인된 진행 상태에 따른 남은 선택 단계 분리 | 제안 |
 | [0140](0140-prior-transfer-draft-recovery.md) | 중단된 전송 증거의 새 승인과 임시저장 복구 | 제안 |
+| [0141](0141-language-proof-purpose.md) | 어학 성적표의 명시적 파일 목적 분리 | 제안 |
