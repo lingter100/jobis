@@ -52,6 +52,42 @@ export type ActionReadback = {
   files: { status: "bytes_match" | "display_match" | "missing" | "ambiguous" | "mismatch"; verificationLevel: "bytes" | "display" | "none" }[];
 };
 
+export type ActionExecutionReceipt = {
+  fieldRef: string;
+  action?: string;
+  materialRef?: string | null;
+  verified?: boolean;
+  saveRequested?: boolean;
+  network?: { writeRequests: number; requestMethods: string[] };
+};
+
+/** 저장 요청 증거와 새 연결 대조를 함께 읽는다. 첨부 표시는 바이트 검증으로 승격하지 않는다. */
+export function savedActionReadback(result?: {
+  receipts?: ActionExecutionReceipt[];
+  readback?: ActionReadback | null;
+  latestResultAccepted?: boolean;
+  unconfirmedActions?: unknown[];
+} | null) {
+  const readback = result?.readback;
+  if (!result || result.latestResultAccepted === false || result.unconfirmedActions?.length ||
+    !readback || readback.schemaVersion !== "generic-readback.v1" ||
+    !["verified", "partial"].includes(readback.status) || readback.freshContext !== true || readback.writeRequests !== 0 ||
+    readback.fields.length + readback.files.length === 0 ||
+    readback.fields.some((field) => field.status !== "exact_match") ||
+    readback.files.some((file) => !(file.status === "bytes_match" && file.verificationLevel === "bytes") &&
+      !(file.status === "display_match" && file.verificationLevel === "display"))) return null;
+  const saves = result.receipts?.filter((receipt) => receipt.saveRequested === true) ?? [];
+  if (saves.length !== 1 || saves[0].verified !== true || saves[0].network?.writeRequests !== 1 ||
+    !Array.isArray(saves[0].network.requestMethods) ||
+    saves[0].network.requestMethods.length !== 1 || saves[0].network.requestMethods[0] !== "POST") return null;
+  return {
+    fields: readback.fields.length,
+    files: readback.files.length,
+    byteVerifiedFiles: readback.files.filter((file) => file.status === "bytes_match").length,
+    displayOnlyFiles: readback.files.filter((file) => file.status === "display_match").length,
+  };
+}
+
 /** 별도 읽기 확인이 수락된 경우만 이전 실행 당시의 표시보다 우선한다. */
 export function verifiedActionRecheck(recheck?: ActionRecheck | null) {
   const result = recheck?.result;

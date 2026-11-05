@@ -6,10 +6,12 @@ import {
   actionProgramStatus,
   checkedActionProgram,
   verifiedActionRecheck,
+  savedActionReadback,
   SOURCE_ALLOCATION_POLICY,
   type ActionProgram,
   type ActionRecheck,
   type ActionReadback,
+  type ActionExecutionReceipt,
   type ActionProgramRequest,
   type InputApproval,
   type InputTargetSummary,
@@ -36,7 +38,7 @@ type Job = {
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: ActionReadback | null; completion?: GenericCompletion | null;
+  result: { receipts?: ActionExecutionReceipt[]; readback?: ActionReadback | null; completion?: GenericCompletion | null;
     latestResultAccepted?: boolean; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
   rounds?: {
     sequence: number;
@@ -418,6 +420,10 @@ export function InputJobPanel({
           const generic = job.executionMode === "generic-action.v1";
           const latestRecheck = generic && programs[job.id]?.recheck?.jobId === job.id
             ? verifiedActionRecheck(programs[job.id].recheck) : null;
+          const savedReadback = generic ? savedActionReadback(job.result) : null;
+          const savedStatus = savedReadback?.displayOnlyFiles
+            ? "임시저장 후 값 확인 · 첨부 표시 확인 · 파일 내용 미검증"
+            : "임시저장 후 입력 자료 확인 · 전체 지원서 완료를 뜻하지 않습니다.";
           const ExecutionRecord = latestRecheck ? "details" : "div";
           const choices = grants.filter(
             (g) =>
@@ -428,7 +434,8 @@ export function InputJobPanel({
           );
           return (
             <li key={job.id} className="rounded bg-ivory p-3 text-sm">
-              <p role="status">{generic ? actionProgramStatus(job.state, programs[job.id]) : labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
+              <p role="status">{generic ? savedReadback && !programs[job.id]?.recheck
+                ? savedStatus : actionProgramStatus(job.state, programs[job.id]) : labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
               {latestRecheck && <section aria-label="최신 저장 상태 확인" className="mt-2 rounded border p-2">
                 <p className="font-semibold">최신 읽기 재조회 결과</p>
                 <p>별도 읽기 재조회: 원본 일치 {latestRecheck.fieldsVerified}/{latestRecheck.fieldsTotal}개. 원래 실행 기록은 그대로 보관합니다.</p>
@@ -453,7 +460,7 @@ export function InputJobPanel({
                 <p className="mt-1">
                   {generic
                     ? Array.isArray(job.result.receipts)
-                      ? `확인한 입력·첨부 동작 ${job.result.receipts.filter((receipt) => receipt.verified === true && receipt.materialRef && ["fill", "select", "check", "upload"].includes(receipt.action ?? "")).length}건 · 당시 임시저장 미확인`
+                      ? `확인한 입력·첨부 동작 ${job.result.receipts.filter((receipt) => receipt.verified === true && receipt.materialRef && ["fill", "select", "check", "upload"].includes(receipt.action ?? "")).length}건 · ${savedReadback ? "임시저장 후 값 재조회" : "당시 임시저장 미확인"}`
                       : "행동별 확인 기록이 아직 없습니다. 임시저장 여부는 미확인입니다."
                     : `확인한 입력칸 ${job.result.receipts?.length ?? 0}개 · 임시저장 미확인`}
                 </p>
@@ -466,18 +473,23 @@ export function InputJobPanel({
               )}
               {generic && job.result?.readback?.schemaVersion === "generic-readback.v1" && job.result.readback.freshContext === true && job.result.readback.writeRequests === 0 && (
                 <div className="mt-2 rounded border p-2">
-                  <p>이번에 입력한 항목의 새 연결 재조회: 원문 일치 {job.result.readback.fields.filter((field) => field.status === "exact_match").length}/{job.result.readback.fields.length}개</p>
+                  {savedReadback && <p className="font-semibold">{savedStatus}</p>}
+                  <p>{savedReadback ? "작업 대상 항목의 새 연결 재조회" : "이번에 입력한 항목의 새 연결 재조회"}: 원문 일치 {job.result.readback.fields.filter((field) => field.status === "exact_match").length}/{job.result.readback.fields.length}개</p>
                   <p>첨부 원본 비교 {job.result.readback.files.filter((file) => file.status === "bytes_match" && file.verificationLevel === "bytes").length}개 · 화면 표시만 확인 {job.result.readback.files.filter((file) => file.status === "display_match" && file.verificationLevel === "display").length}개</p>
                   <p>화면 표시는 파일 원본 일치의 증거가 아닙니다. 이번 입력 부분의 확인이며 전체 지원서 완주·최종 제출을 뜻하지 않습니다.</p>
                 </div>
               )}
               {generic && job.result?.completion && <GenericCompletionSummary value={job.result.completion} />}
               </ExecutionRecord>
-              {generic&&!latestRecheck&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
+              {generic&&!latestRecheck&&!savedReadback&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
                 authorizationActive={programs[job.id]?.state==='needs_review'&&Date.parse(programs[job.id].expiresAt)>now}/>}
               {job.state === "needs_review" && !latestRecheck && (
                 <p className="mt-1">
-                  {job.errorCode === "PC_GENERIC_INCOMPLETE_FORM"
+                  {savedReadback
+                    ? savedReadback.displayOnlyFiles > 0
+                      ? "작업 기록은 확인 필요 상태로 유지합니다. 파일 내용 비교는 아직 확인되지 않았으며 입력·첨부·저장을 반복하지 않습니다."
+                      : "원래 작업 상태와 실행 기록은 보존합니다. 확인한 입력 부분의 결과이며 전체 지원서 완료로 바꾸지 않습니다."
+                    : job.errorCode === "PC_GENERIC_INCOMPLETE_FORM"
                     ? "저장 전 항목 점검에서 미입력 또는 확인되지 않은 자료를 발견했습니다. 위 점검 기록을 확인해 주세요."
                     : job.errorCode === "PC_LOGIN_EXPIRED"
                     ? "채용 사이트 로그인이 만료됐습니다. PC 앱에서 다시 로그인한 뒤 기존 입력 상태를 먼저 확인해 주세요."

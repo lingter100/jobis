@@ -15,6 +15,27 @@ vm.runInNewContext(
 );
 const { bindingProblem, suggestBindings, canReviewObservation, checkedSuggestions } = exports;
 
+test("저장 후 값 일치와 첨부 표시를 구분하고 누락·불일치·미확정은 성공 요약에서 제외한다", () => {
+  const result = {
+    receipts: [{fieldRef:'save',verified:true,saveRequested:true,network:{writeRequests:1,requestMethods:['POST']}}],
+    readback: {schemaVersion:'generic-readback.v1',status:'partial',freshContext:true,writeRequests:0,
+      fields:[{status:'exact_match'}],files:[{status:'display_match',verificationLevel:'display'}]},
+  };
+  const original=JSON.stringify(result);
+  const summary=exports.savedActionReadback(result);
+  assert.equal(summary.fields,1);assert.equal(summary.byteVerifiedFiles,0);assert.equal(summary.displayOnlyFiles,1);
+  for(const alter of [
+    r=>{r.receipts=[]},r=>{r.receipts[0].verified=false},r=>{r.receipts[0].network.requestMethods=['PUT']},
+    r=>{delete r.receipts[0].network.requestMethods},r=>{r.receipts.push(structuredClone(r.receipts[0]))},
+    r=>{r.readback.freshContext=false},r=>{r.readback.writeRequests=1},r=>{r.readback.status='needs_review'},
+    r=>{r.latestResultAccepted=false},r=>{r.unconfirmedActions=[{}]},
+    r=>{r.readback.fields[0].status='missing'},r=>{r.readback.fields[0].status='mismatch'},
+    r=>{r.readback.files[0].status='ambiguous'},r=>{r.readback.files[0].status='mismatch'},
+    r=>{r.readback.files[0].verificationLevel='bytes'},
+  ]) {const changed=structuredClone(result);alter(changed);assert.equal(exports.savedActionReadback(changed),null);}
+  assert.equal(JSON.stringify(result),original);
+});
+
 test("자동입력 승인 응답은 계정·PC·작업·최종제출 범위를 검사하고 종료를 저장 성공으로 바꾸지 않는다", () => {
   const request = { jobId: "job", body: { id: "program", deviceId: "pc", expectedOwnerId: "1", maxSteps: 100 } };
   const program = { id: "program", jobId: "job", ownerId: "1", deviceId: "pc", maxSteps: 100, submissionAuthorized: false, allowedActions: ["fill", "upload", "done"] };

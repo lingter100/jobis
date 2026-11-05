@@ -76,6 +76,31 @@ test('재개 뒤 결과 미수락은 현재 ACK와 미확정 동작을 구분하
   } finally {await browser.close();}
 });
 
+test('저장 후 값 일치와 첨부 표시만 확인된 작업은 원래 상태를 보존하고 파일 내용 미검증을 표시한다', {timeout:20000}, async () => {
+  const {browser,page,requests,state}=await setup();
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  try {
+    state.programs['saved']={id:'program',state:'needs_review',expiresAt:'2099-01-01T00:00:00Z',inputAuthorized:false,submissionAuthorized:false};
+    const job={id:'saved',ownerId:'1',deviceId:'pc-1',postingId:'posting-1',positionId:'position-1',state:'needs_review',
+      executionMode:'generic-action.v1',actionProgram:{id:'program'},observationId:null,approvalId:null,expiresAt:'2099-01-01T00:00:00Z',errorCode:'PC_GENERIC_READBACK_PARTIAL',
+      result:{receipts:[{fieldRef:'save',action:'click',verified:true,saveRequested:true,network:{writeRequests:1,requestMethods:['POST']}}],
+        readback:{schemaVersion:'generic-readback.v1',status:'partial',freshContext:true,writeRequests:0,
+          fields:Array.from({length:4},()=>({status:'exact_match'})),files:[{status:'display_match',verificationLevel:'display'}]}}};
+    state.jobs=[job];const original=JSON.stringify(job);
+    await page.getByRole('status').filter({hasText:'임시저장 후 값 확인 · 첨부 표시 확인 · 파일 내용 미검증'}).waitFor();
+    await page.getByText('작업 대상 항목의 새 연결 재조회: 원문 일치 4/4개',{exact:true}).waitFor();
+    await page.getByText('첨부 원본 비교 0개 · 화면 표시만 확인 1개',{exact:true}).waitFor();
+    await page.getByText('작업 기록은 확인 필요 상태로 유지합니다. 파일 내용 비교는 아직 확인되지 않았으며 입력·첨부·저장을 반복하지 않습니다.',{exact:true}).waitFor();
+    assert.equal(await page.getByText(/임시저장·재조회 완료는 아직 확인되지 않았습니다/).count(),0);
+    assert.equal(JSON.stringify(job),original);
+    job.result.readback.files[0]={status:'mismatch',verificationLevel:'none'};
+    await page.getByRole('status').filter({hasText:'임시저장·재조회 완료는 아직 확인되지 않았습니다'}).waitFor();
+    assert.equal(await page.getByText('임시저장 후 값 확인 · 첨부 표시 확인 · 파일 내용 미검증',{exact:true}).count(),0);
+    assert.equal(requests.filter(request=>request.method!=='GET').length,0);
+    assert.deepEqual(errors,[]);
+  } finally {await browser.close();}
+});
+
 test('범위 승인만 전송하며 응답 유실 재확인은 같은 ID/자료이고 완료·저장으로 표시하지 않는다', async () => {
   const { browser, page, requests, state } = await setup();
   try {
