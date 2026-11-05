@@ -10,6 +10,7 @@ import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
 import { genericSaveRecoveryFeedback } from './generic-save-recovery.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction } from './generic-action-progress.mjs';
+import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
@@ -23,6 +24,7 @@ export function genericActionFailureCode(error) {
   if(code==='WEB_ACTION_TOKENIZER_UNAVAILABLE'||code==='MATERIAL_TOKENIZER_UNAVAILABLE')return 'PC_INPUT_TOKENIZER_UNAVAILABLE';
   if(code==='MATERIAL_REQUEST_TOO_LARGE')return 'PC_INPUT_MATERIAL_REQUEST_TOO_LARGE';
   if(code==='WEB_ACTION_MATERIAL_UNCERTAIN')return 'PC_INPUT_MATERIAL_UNCERTAIN';
+  if(code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN')return 'PC_INPUT_SOURCE_RECORD_UNCERTAIN';
   return /^PC_[A-Z_]{1,70}$/.test(code??'')?code:'PC_INPUT_ACTION_UNCONFIRMED';
 }
 
@@ -42,6 +44,7 @@ export function genericActionTransport(client) {
     authorize:(device,job,body,signal)=>client.actionCall(device,job,'authorize',body,signal),
     authorizeRequest:(device,job,body,signal)=>client.actionCall(device,job,'request-authorize',body,signal),
     resolve:(device,job,body,signal)=>client.actionCall(device,job,'resolve',body,signal),
+    allocateSource:(device,job,body,signal)=>client.actionCall(device,job,'allocate-source',body,signal),
     receipt:(device,job,body,signal)=>client.actionCall(device,job,'receipt',body,signal),
     result:(device,job,body,signal)=>client.actionCall(device,job,'result',body,signal),
     resume:(device,job,body,signal)=>client.actionCall(device,job,'resume',body,signal),
@@ -209,7 +212,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
         journal.completion.coverage=coverage.summary();
-        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);
+        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
         if(journal.completion.blocked){
           const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
@@ -229,12 +232,34 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
+      let sourceAllocation;
       const bound=()=>({programId:program.id,sequence,siteSessionId:journal.siteSessionId,observationHash:proposal.observationHash,
-        pageRevision:observation.pageRevision,action:proposal.suggestion,...(sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{})}:{})});
+        pageRevision:observation.pageRevision,action:proposal.suggestion,...(sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{})}:{}),
+        ...(sourceAllocation?{sourceAllocationId:sourceAllocation.allocationId}:{})});
       let receipt,materialResolved=false,authorizationAttempted=false;
       genericRequire(!coverage.identityAmbiguous(snapshot,materialTarget?.element.ref??proposal.suggestion.element_ref),'PC_GENERIC_FIELD_SCOPE_UNCONFIRMED');
+      if(program.sourceAllocationContract==='source-record-allocation.v1'&&!sourceBinding&&materialTarget&&
+        ['fill','select','check'].includes(proposal.suggestion.action)&&
+        new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef).map(item=>item.sourceRecordRef)).size>1){
+        const group=await captureGenericSourceGroup(snapshot,coverage,materialTarget);
+        if(group){
+          genericRequire(typeof transport.allocateSource==='function','PC_GENERIC_SOURCE_ALLOCATION_UNAVAILABLE');
+          journal.sourceGroupAttempts??=[];journal.sourceGroupAttempts.push({sequence,sourceScopeKey,observation:group,state:'pending',writeDispatched:false});
+          const attempt=journal.sourceGroupAttempts.at(-1);await persist('source_group_pending');
+          try{
+            genericRequire(group.instructionCoverage.complete,'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED');
+            const allocation=await transport.allocateSource(device,job,{...bound(),sourceGroupObservation:group},localSignal);
+            sourceAllocation=validateGenericSourceAllocation(allocation,{program,request,group,approvedMaterials,
+              bindings:journal.sourceBindings,allocations:journal.sourceAllocations});
+            attempt.state=sourceAllocation?'allocated':'not_applicable';attempt.result=allocation;
+            if(sourceAllocation){journal.sourceAllocations??={};journal.sourceAllocations[sourceScopeKey]=sourceAllocation;}
+            await persist('source_group_checked');
+          }catch(error){attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
+            coverage.resolution(snapshot,materialTarget.element.ref,error);await persist('source_group_needs_review');throw error;}
+        }
+      }
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
-        checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,
+        checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,sourceAllocation,
         resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,bound(),localSignal);
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
@@ -279,7 +304,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(['done','needs_user_input'].includes(receipt.action)){
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
         journal.completion.coverage=coverage.summary();
-        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);
+        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
@@ -314,7 +339,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
         missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[]};
       journal.completion.coverage=coverage.summary();
-      journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);
+      journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
     }
     if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
     let reported=false;
@@ -328,11 +353,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하지 못해 멈췄어요. 입력·첨부를 반복하지 않습니다.':
       reason==='PC_INPUT_MATERIAL_REQUEST_TOO_LARGE'?'비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었어요. 자료를 잘라 진행하지 않고 멈췄습니다.':
       reason==='PC_INPUT_MATERIAL_UNCERTAIN'?'어떤 승인 자료를 이 항목에 넣을지 확정하지 못했어요. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다.':
+      reason==='PC_INPUT_SOURCE_RECORD_UNCERTAIN'?'이 학력·경력 묶음에 어떤 승인 이력을 넣을지 확정하지 못했어요. 다른 이력과 섞거나 완료한 입력을 반복하지 않고 멈췄습니다.':
+      reason==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'?'이력의 입력 순서와 양식 안내를 모두 확인하지 못해 멈췄어요. 순서를 추측하거나 완료한 입력을 반복하지 않습니다.':
       reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
         ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0),
-        ...journal.completion.coverage.items.filter(row=>['unprocessed','ambiguous','existing_unverified'].includes(row.status)||row.status==='unavailable'&&row.required)].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
+        ...journal.completion.coverage.items.filter(row=>['unprocessed','ambiguous','existing_unverified'].includes(row.status)||row.status==='unavailable'&&row.required),
+        ...(journal.completion.remainingSourceRecords?.length?[{label:`반복 입력할 승인 이력 ${journal.completion.remainingSourceRecords.length}개`}]:[])].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
       '작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
     if(preserved)notify('paused_unsaved','입력을 반복하지 않고 현재 지원서 화면을 잠시 보관했어요. 앱을 종료하기 전에 이어가기에서 기존 값을 확인해 주세요. 서버 저장은 아직 확인되지 않았습니다.');
     else notify('needs_review','작업 기록을 보존했어요. 현재 브라우저 화면은 닫히며, 서버에 저장되지 않은 값은 유지되지 않을 수 있습니다. 자동으로 다시 입력하지 않습니다.');

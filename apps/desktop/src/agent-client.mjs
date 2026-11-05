@@ -21,7 +21,7 @@ export class AgentClient {
   /** 모델 행동 호출만 긴 제한을 쓴다. 기존 연결·heartbeat의 제한은 바꾸지 않는다. */
   async actionCall(device, job, operation, body, signal) {
     if(!/^[a-f0-9-]{36}$/.test(job.id)||!/^[a-f0-9]{64}$/.test(job.leaseToken)||
-      !['suggest','program','authorize','request-authorize','resolve','receipt','result','resume'].includes(operation))throw new AgentError('PC_INPUT_ACTION_REQUEST_INVALID');
+      !['suggest','program','authorize','request-authorize','resolve','allocate-source','receipt','result','resume'].includes(operation))throw new AgentError('PC_INPUT_ACTION_REQUEST_INVALID');
     signal?.throwIfAborted();
     const path=this.devicePath(device,`/input/jobs/${job.id}/actions/${operation}`);
     const response=await this.fetcher(this.origin+path,{method:'POST',redirect:'error',credentials:'omit',

@@ -28,10 +28,12 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     reasons.set(field.elementRef,'approved_file_not_matched');
   }
-  if(!reasons.size&&!priorUnprocessed)return null;
+  const remainingRecords=completion.remainingSourceRecords??[];
+  if(!reasons.size&&!priorUnprocessed&&!remainingRecords.length)return null;
   const feedback={event:'validation_feedback',result:'save_blocked',write_dispatched:false,
     issues:[...reasons].map(([ref,issue])=>({ref,issue})),
     ...(priorUnprocessed?{prior_step_unprocessed:priorUnprocessed}:{}),
+    ...(remainingRecords.length?{compatible_records_unconfirmed:remainingRecords.map(item=>({record:item.sourceGroupAlias,status:item.status}))}:{}),
     instruction:'Reconsider the next action from this unchanged observation. Preserve completed inputs. Do not guess missing data.'};
   // 중앙 history 한도를 넘는 진단을 조용히 잘라 전달하지 않는다.
   const text=JSON.stringify(feedback);return text.length<=2000?text:null;

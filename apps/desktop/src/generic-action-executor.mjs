@@ -64,7 +64,7 @@ function checkLength(meta, text) {
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
  */
-export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal,knownMaterials=[],sourceScopeKey,sourceBinding}) {
+export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal,knownMaterials=[],sourceScopeKey,sourceBinding,sourceAllocation}) {
   validateGenericAction(action,snapshot.observation);
   genericRequire(typeof checkAction==='function' && typeof journal?.begin==='function' && typeof journal?.complete==='function','PC_GENERIC_EXECUTION_BOUNDARY_REQUIRED');
   genericRequire(!snapshot.used && !snapshot.busy,'PC_GENERIC_SNAPSHOT_ALREADY_USED');
@@ -111,11 +111,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       material=await resolveMaterial(request,signal);
       genericRequire(material!==null,'PC_GENERIC_MATCH_REQUIRES_USER');
       checkMaterial(material,context);
+      if(sourceAllocation)genericRequire(material.kind==='profile'&&sourceAllocation.sourceScopeKey===sourceScopeKey&&
+        material.sourceRecordRef===sourceAllocation.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
       if(material.kind==='profile'&&sourceScopeKey){
         genericRequire(/^[a-f0-9]{64}$/.test(sourceScopeKey),'PC_GENERIC_SOURCE_SCOPE_INVALID');
         if(sourceBinding)genericRequire(sourceBinding.sourceScopeKey===sourceScopeKey&&
           material.sourceRecordRef===sourceBinding.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
         receipt.sourceScopeKey=sourceScopeKey;
+        if(sourceAllocation)receipt.sourceAllocationId=sourceAllocation.allocationId;
       }
       receipt.materialRef=material.materialRef;receipt.sourceSha256=material.sha256;
     }
@@ -172,7 +175,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
       materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
-      ...(material?.kind==='profile'&&sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{})}:{}),
+      ...(material?.kind==='profile'&&sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{}),
+        ...(sourceAllocation?{sourceAllocationId:sourceAllocation.allocationId}:{})}:{}),
       ...(receipt.fileMaterials?{fileMaterials:receipt.fileMaterials}:{}),
       ...(operation==='upload'&&already?{alreadyMatched:true,existingFileHashes:uploadMaterials.map(item=>item.sha256)}:{})};
     lease=await checkAction(plan);assertGenericLease(lease,plan);

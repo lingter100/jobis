@@ -8,7 +8,7 @@ const SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable=
 /** 회사명·정답 위치 없이 현재 DOM/ARIA만 읽는 브라우저 함수. */
 export function describeGenericElement(element) {
   const text = node => (node?.innerText ?? node?.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const labelText = node => {const copy=node.cloneNode(true);copy.querySelectorAll('input,textarea,select,[contenteditable],script,style').forEach(child=>child.remove());return text(copy);};
+  const labelText = node => {const copy=node.cloneNode(true);copy.querySelectorAll('input,textarea,select,[contenteditable],script,style,[role="listbox"],[role="option"],datalist,output,[role="status"],[hidden],[aria-hidden="true"]').forEach(child=>child.remove());return text(copy);};
   const root = element.getRootNode(), document = element.ownerDocument;
   const named = attribute => (element.getAttribute(attribute) ?? '').split(/\s+/).filter(Boolean)
     .map(id => text(root.getElementById?.(id) ?? document.getElementById(id))).filter(Boolean).join(' ');

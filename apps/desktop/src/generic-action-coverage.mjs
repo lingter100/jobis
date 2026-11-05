@@ -99,7 +99,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       const row=rowFor(snapshot,ref);if(!row)return;
       const code=error?.code??error?.message;
       if(code==='WEB_ACTION_MATERIAL_MISSING'&&!row.identityAmbiguous)row.status='unavailable';
-      else if(code==='WEB_ACTION_MATERIAL_UNCERTAIN'||code==='PC_GENERIC_MATCH_REQUIRES_USER')row.status='ambiguous';
+      else if(['WEB_ACTION_MATERIAL_UNCERTAIN','PC_GENERIC_MATCH_REQUIRES_USER','WEB_ACTION_SOURCE_RECORD_UNCERTAIN'].includes(code))row.status='ambiguous';
     },
     async receipt(snapshot,receipt){
       const ref=receipt.selection?.controlledElementRef??receipt.elementRef,row=rowFor(snapshot,ref),target=snapshot.targets.get(ref);

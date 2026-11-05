@@ -16,7 +16,7 @@ test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 �
  let siteWrites=0;const server=createServer((request,response)=>{if(request.method!=='GET')siteWrites++;response.setHeader('content-type','text/html;charset=utf-8');response.end(html);});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
- try{for(const mode of ['valid','wrong_record','changed_file']){
+ try{for(const mode of ['valid','wrong_record','changed_file','uncertain_allocation']){
   const expiresAt=new Date(Date.now()+120000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
   const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt};
   const common={approved:true,ownerId:'7',jobId:job.id,revision:'original-v1'};
@@ -26,11 +26,12 @@ test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 �
   const bytes=Buffer.from('%PDF-1.7 synthetic exact file'),file={...common,kind:'file',materialRef:'file:cert',purpose:'CERTIFICATE',label:'자격증 증빙',sha256:genericHash(bytes),
     file:{name:'certificate.pdf',mimeType:'application/pdf',sizeBytes:bytes.length,sha256:genericHash(bytes)}};materials.push(file);
   const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+    ...(['valid','uncertain_allocation'].includes(mode)?{sourceAllocationContract:'source-record-allocation.v1'}:{}),
     materialScopeHash:'b'.repeat(64),allowedActions:['fill','upload','click','done'],maxSteps:30,
     approvedMaterials:materials.map(({text,file,approved,ownerId,jobId,...metadata})=>metadata)};
   const actions=[['click','Save draft',0],['fill','School',0],['fill','Start',0],['click','Save draft',0],
     ['fill','School',1],['fill','Start',1],['click','Save draft',0],['upload','자격증 증빙',0],['upload','자격증 증빙',0],['fill','School',0],['done',null,0]];
-  let step=0,last,authorizes=0,loads=0;const entries=new Map(),results=[],requests=[],acks=[];let surface;
+  let step=0,last,authorizes=0,loads=0,allocations=0;const entries=new Map(),results=[],requests=[],acks=[];let surface;
   const transport={program:async()=>program,
    suggest:async(_d,_j,request)=>{requests.push(structuredClone(request));const spec=actions[step++];assert.ok(spec,'bounded test action list');
     if(mode==='changed_file'&&step===9)await surface.locator('input[type=file]').evaluate(element=>{
@@ -39,6 +40,15 @@ test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 �
     last={spec,request};return {contractVersion:'web-action-suggestion.v1',jobId:job.id,sequence:request.sequence,siteSessionId:request.siteSessionId,
      pageRevision:request.pageRevision,observationHash:genericDigest(request.elements),inputAuthorized:false,submissionAuthorized:false,
      suggestion:{action:spec[0],element_ref:spec[1]?request.elements.filter(row=>row.name===spec[1])[spec[2]].ref:null}};},
+   allocateSource:async(_d,_j,body)=>{allocations++;const index=last.spec[2],group=body.sourceGroupObservation;
+    if(mode==='uncertain_allocation')throw Object.assign(Error('WEB_ACTION_SOURCE_RECORD_UNCERTAIN'),{code:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN'});
+    assert.equal(last.spec[1],'School');assert.equal(group.fieldRefs.length,2);assert.equal(group.repeatEvidence.kind,'sibling_structure');
+    assert.equal(JSON.stringify(group).includes('Approved School'),false);
+    return {contractVersion:'source-record-allocation.v1',status:'allocated',programId:program.id,allocationId:'allocation-'+index,
+     sequence:body.sequence,sourceRecordRef:'profile:row'+index,sourceGroupAlias:'g'+index,sourceScopeKey:body.sourceScopeKey,
+     eligibleSourceRecordRefs:['profile:row'+index],
+     siteSessionId:body.siteSessionId,groupObservationSha256:genericPlanDigest(group),materialScopeHash:program.materialScopeHash,
+     selectionMode:'model_unique',expiresAt,inputAuthorized:false,submissionAuthorized:false};},
    resolve:async(_d,_j,body)=>{const [action,label,index]=last.spec;if(action==='upload')return file;
     let selected=materials[index*2+(label==='Start'?1:0)];
     assert.match(body.sourceScopeKey,/^[a-f0-9]{64}$/);
@@ -47,11 +57,12 @@ test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 �
      assert.equal(body.sourceBinding.sourceScopeKey,body.sourceScopeKey);
      assert.ok(acks.some(receipt=>genericPlanDigest(receipt)===genericPlanDigest(body.sourceBinding.receipt)));
      if(mode==='wrong_record')selected=materials[3];
-    }else assert.equal(body.sourceBinding,undefined);
+    }else {assert.equal(body.sourceBinding,undefined);if(mode==='valid')assert.equal(body.sourceAllocationId,'allocation-'+index);}
     return selected;},
    file:async()=>{loads++;return Buffer.from(bytes);},
    authorize:async(_d,_j,{plan})=>{authorizes++;assert.notEqual(plan.operation,'click','blocked save is never dispatched');
     if(plan.operation==='fill')assert.match(plan.sourceScopeKey,/^[a-f0-9]{64}$/);
+    if(mode==='valid'&&last.spec[1]==='School')assert.equal(plan.sourceAllocationId,'allocation-'+last.spec[2]);
     return {leaseId:plan.operationId,requestSha256:genericPlanDigest(plan),expiresAt:new Date(Date.now()+10000).toISOString(),requests:[]};},
    receipt:async(_d,_j,{receipt})=>{acks.push(structuredClone(receipt));return {accepted:true,operationId:receipt.operationId,
     receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},
@@ -61,7 +72,13 @@ test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 �
    jobs:{event:async()=>({...job,state:'observing'})},
    openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();surface=page;await page.goto(job.applicationUrl);
     return {page,close:async()=>{entries.set('actualInputs',await page.evaluate(()=>window.changes));await context.close();}};}};
-  if(mode==='wrong_record'){await assert.rejects(runGenericActionJob(args),/PC_GENERIC_SOURCE_RECORD_CHANGED/);assert.equal(authorizes,1);assert.equal(loads,0);}
+  if(mode==='uncertain_allocation'){
+   await assert.rejects(runGenericActionJob(args),/WEB_ACTION_SOURCE_RECORD_UNCERTAIN/);
+   assert.equal(authorizes,0);assert.equal(loads,0);assert.equal(acks.length,0);assert.equal(allocations,1);
+   const stopped=entries.get('generic-job-'+job.id);assert.equal(stopped.errorCode,'PC_INPUT_SOURCE_RECORD_UNCERTAIN');
+   assert.equal(stopped.sourceGroupAttempts[0].state,'needs_review');assert.equal(stopped.completion.coverage.ambiguousFields,1);
+  }
+  else if(mode==='wrong_record'){await assert.rejects(runGenericActionJob(args),/PC_GENERIC_SOURCE_RECORD_CHANGED/);assert.equal(authorizes,1);assert.equal(loads,0);}
   else if(mode==='changed_file'){await assert.rejects(runGenericActionJob(args),/PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW/);assert.equal(authorizes,5);assert.equal(loads,1);assert.equal(acks.length,5);}
   else{
    const result=await runGenericActionJob(args),journal=entries.get('generic-job-'+job.id);
@@ -69,6 +86,9 @@ test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 �
    assert.equal(journal.receipts.length,5);assert.equal(journal.readbackExpectations.length,5);assert.equal(journal.completedActionChecks.length,2);
    assert.equal(journal.saveRecoveries.length,3);assert.equal(new Set(journal.saveRecoveries.map(row=>row.progressVersion)).size,3);
    assert.equal(Object.keys(journal.sourceBindings).length,2);
+   assert.equal(allocations,2);assert.equal(journal.sourceGroupAttempts.length,2);
+   assert.equal(journal.sourceGroupAttempts.every(row=>row.state==='allocated'&&row.writeDispatched===false),true);
+   assert.equal(journal.receipts.filter(row=>row.sourceAllocationId).length,2);
    assert.equal(results[0].completion.coverage.confirmedFields,5);assert.equal(results[0].completion.coverage.ambiguousFields,0);
    assert.equal(results[0].completion.blocked,false);assert.equal(results[0].completion.coverage.wholeFormComplete,false);
    const initial=JSON.parse(requests[0].history[0]);assert.equal(new Set(initial.fields.filter(row=>row.scope).map(row=>row.scope)).size,3);

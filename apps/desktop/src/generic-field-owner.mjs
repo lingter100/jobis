@@ -8,7 +8,9 @@ export function genericFieldOwner(element){
     (node.form??node.closest('form'))===form&&!node.disabled&&!excluded.has(node.type)&&
     (visible(node)||node.type==='file'&&[...(node.labels??[])].some(visible))&&
     (!node.readOnly||node.getAttribute('role')==='combobox'));
-  const label=node=>node.getAttribute('aria-label')||[...(node.labels??[])].map(item=>item.textContent.trim()).join(' ')||'';
+  const label=node=>node.getAttribute('aria-label')||[...(node.labels??[])].map(item=>{const copy=item.cloneNode(true);
+    copy.querySelectorAll('input,textarea,select,[contenteditable],[role="listbox"],[role="option"],datalist,output,[role="status"],[hidden],[aria-hidden="true"]').forEach(child=>child.remove());
+    return copy.textContent.trim();}).join(' ')||'';
   const shape=items=>JSON.stringify(items.map(node=>[node.tagName,node.type??'',node.getAttribute('role')??'',label(node),
     (node.getAttribute('name')??'').replace(/\[\d+\]|\.\d+(?=[.\[]|$)/g,'[#]')]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
   const indexed=items=>{const paths=items.map(node=>{const name=node.getAttribute('name')??'';
