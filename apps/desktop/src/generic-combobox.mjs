@@ -1,6 +1,37 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { describeGenericElement } from './generic-action-observer.mjs';
-import { genericDigest,genericRequire } from './generic-action-policy.mjs';
+import { genericDigest,genericRequire,GENERIC_RISK } from './generic-action-policy.mjs';
+import { createComboboxSearchGuard } from './generic-combobox-search-guard.mjs';
+
+function popupState(control){
+  const root=control.getRootNode(),ids=[...new Set(['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean)))];
+  const lists=ids.map(id=>root.getElementById?.(id)).filter(node=>node?.matches('[role="listbox"]'));
+  return {linked:lists.length>0,visible:lists.some(node=>node.checkVisibility({visibilityProperty:true,opacityProperty:true})),
+    collapsed:control.getAttribute('aria-expanded')==='false'};
+}
+
+/** 같은 팝업을 가리키는 명시적인 비제출 버튼만 보조 개방으로 사용한다. */
+async function openLinkedPopup(target,check,signal){
+  const handles=await target.frame.locator('button,[role="button"]').elementHandles(),matches=[];
+  try{
+    genericRequire(handles.length<=512,'PC_GENERIC_OPTION_SET_TOO_LARGE');
+    for(const handle of handles){
+      const linked=await handle.evaluate((button,control)=>{
+        if(button===control||button.getRootNode()!==control.getRootNode()||button.closest('[role="listbox"]')||
+          (button.form??button.closest('form'))!==(control.form??control.closest('form'))||
+          button.matches('a,[href],input')||button.tagName==='BUTTON'&&button.type!=='button')return false;
+        const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean));
+        return (button.getAttribute('aria-controls')??'').split(/\s+/).some(id=>ids.includes(id));
+      },target.handle);
+      if(!linked)continue;
+      const meta=await handle.evaluate(describeGenericElement);
+      if(meta.visible&&!meta.disabled&&!GENERIC_RISK.test(meta.name)&&/(?:검색|목록\s*(?:열기|보기)|펼치기|\bsearch\b|\bopen\b|\bshow\s+(?:options|suggestions)\b)/i.test(meta.name))matches.push(handle);
+    }
+    genericRequire(matches.length<2,'PC_GENERIC_OPTION_OPENER_AMBIGUOUS');
+    if(!matches.length)return false;
+    await check();signal?.throwIfAborted();await matches[0].click({timeout:5000});return true;
+  }finally{await Promise.all(handles.map(handle=>handle.dispose().catch(()=>{})));}
+}
 
 /** 입력칸은 모델이 고르고, 값은 중앙 승인 자료에서 받는다. 옵션 순서나 회사명을 알지 않는다. */
 export async function selectGenericCombobox({target,text,signal,check,reconnect=async()=>target}){
@@ -10,16 +41,40 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
     await target.handle.fill(text,{timeout:5000});
   else await target.handle.click({timeout:5000});
   await reconnect();
-  const deadline=Date.now()+5000;let prior=null,since=0;
+  const existingQuery=target.meta.state!=='';
+  const rawValue=await target.handle.evaluate(control=>'value' in control?control.value:null);
+  const preserveQuery=async()=>{
+    const current=await target.handle.evaluate(describeGenericElement),actualValue=await target.handle.evaluate(control=>'value' in control?control.value:null);
+    genericRequire(current.state===text&&actualValue===rawValue,'PC_GENERIC_OPTION_QUERY_CHANGED');
+  };
+  const deadline=Date.now()+5000;let prior=null,since=0,arrowAt=null,openerAt=null,enterTried=false,searchGuard;
+  try{
   while(Date.now()<deadline){
     await check();signal?.throwIfAborted();
+    await searchGuard?.assertReadOnly();
+    const popup=await target.handle.evaluate(popupState);
+    if(existingQuery&&popup.linked&&popup.collapsed&&!popup.visible){
+      if(arrowAt===null){
+        // ARIA 표준 목록 열기이다. 같은 원문을 다시 입력하지 않는다.
+        await preserveQuery();await target.handle.press('ArrowDown',{timeout:5000});arrowAt=Date.now();await reconnect();await preserveQuery();
+      }else if(openerAt===null&&Date.now()-arrowAt>=200){
+        openerAt=Date.now();await preserveQuery();
+        if(await openLinkedPopup(target,check,signal)){await reconnect();await preserveQuery();}
+      }else if(openerAt!==null&&!enterTried&&Date.now()-openerAt>=200&&!target.meta.readonly&&
+        (target.meta.editable||['input','textarea'].includes(target.meta.tag))){
+        enterTried=true;await preserveQuery();searchGuard=await createComboboxSearchGuard(target);
+        try{await target.handle.press('Enter',{timeout:5000,noWaitAfter:true});}
+        catch(error){await searchGuard.assertReadOnly();throw error;}
+        await searchGuard.assertReadOnly();await reconnect();await preserveQuery();
+      }
+    }
     const handles=await target.frame.locator('[role="option"]').elementHandles(),related=[];
     try{
       genericRequire(handles.length<=512,'PC_GENERIC_OPTION_SET_TOO_LARGE');
       for(const handle of handles){
         const linked=await handle.evaluate((option,control)=>{
           const list=option.closest('[role="listbox"]');
-          return !!list?.id&&list.getAttribute('aria-multiselectable')!=='true'&&
+          return option.getRootNode()===control.getRootNode()&&!!list?.id&&list.getAttribute('aria-multiselectable')!=='true'&&
             ['aria-controls','aria-owns'].some(name=>(control.getAttribute(name)??'').split(/\s+/).includes(list.id));
         },target.handle);
         if(!linked)continue;const meta=await handle.evaluate(describeGenericElement);
@@ -30,6 +85,7 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
       const fingerprint=genericDigest(related.map(item=>({name:item.meta.name,disabled:item.meta.disabled})));
       if(matches.length===1&&fingerprint===prior&&Date.now()-since>=120){
         await check();signal?.throwIfAborted();
+        await searchGuard?.assertReadOnly();await searchGuard?.close();searchGuard=null;
         const selected=matches[0],latest=await selected.handle.evaluate(describeGenericElement);
         genericRequire(!latest.disabled&&latest.visible&&latest.name===text,'PC_GENERIC_OPTION_CHANGED');
         await selected.handle.click({timeout:5000});
@@ -43,4 +99,5 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
     await wait(40,undefined,{signal});
   }
   throw Error('PC_GENERIC_OPTION_REQUIRES_USER');
+  }finally{await searchGuard?.close();}
 }
