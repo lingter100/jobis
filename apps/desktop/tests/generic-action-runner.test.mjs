@@ -137,7 +137,7 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     const blockedJournal=entries.get('generic-job-'+blockedJob.id);
     assert.equal(blockedJournal.saveRecoveries.length,2);assert.equal(blockedJournal.receipts.length,0);
     for(const cause of ['uncertain_material','login_required','scope_changed']){
-      const guardedJob={...job,id:randomUUID(),applicationUrl:origin+(cause==='login_required'?'/login':'/empty')};let calls=0;
+      const guardedJob={...job,id:randomUUID(),applicationUrl:origin+(cause==='login_required'?'/login':'/empty')};let calls=0;const failures=[];
       await assert.rejects(runGenericActionJob({...args,job:guardedJob,
         openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(guardedJob.applicationUrl);return{page,close:()=>context.close()};},
         transport:{program:async()=>({...program,jobId:guardedJob.id,...(cause==='scope_changed'?{approvedMaterials:[{materialRef:'profile:name',sha256:material.sha256}]}:{})}),
@@ -146,10 +146,15 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
             inputAuthorized:false,submissionAuthorized:false,...(cause==='scope_changed'?{approvedMaterials:[{materialRef:'profile:other',sha256:'c'.repeat(64)}]}:{}),
             suggestion:{action:'fill',element_ref:body.elements.find(row=>row.name==='Name').ref}};},
           resolve:async()=>{throw Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});},
-          authorize:async()=>{throw Error('UNSAFE_RETRY_MUST_NOT_AUTHORIZE');},result:async()=>({accepted:true}),
+          authorize:async()=>{throw Error('UNSAFE_RETRY_MUST_NOT_AUTHORIZE');},result:async(_device,_job,body)=>{failures.push(body);return{accepted:true};},
         }}),cause==='login_required'?/PC_LOGIN_EXPIRED/:cause==='scope_changed'?/PC_INPUT_MATERIAL_SCOPE_CHANGED/:/WEB_ACTION_MATERIAL_UNCERTAIN/);
       assert.equal(calls,cause==='login_required'?0:1);
       assert.equal(entries.get('generic-job-'+guardedJob.id).saveRecoveries,undefined);assert.equal(saved,1);
+      if(cause==='uncertain_material'){
+        assert.equal(failures[0].errorCode,'PC_INPUT_MATERIAL_UNCERTAIN');
+        assert.equal(entries.get('generic-job-'+guardedJob.id).errorCode,'PC_INPUT_MATERIAL_UNCERTAIN');
+        assert.equal(failures[0].completion.coverage.ambiguousFields,1);assert.deepEqual(failures[0].receipts,[]);
+      }
     }
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

@@ -22,6 +22,7 @@ export function genericActionFailureCode(error) {
   if(code==='WEB_ACTION_MODEL_CONTEXT_EXCEEDED'||code==='MATERIAL_MODEL_CONTEXT_EXCEEDED')return 'PC_INPUT_MODEL_CONTEXT_EXCEEDED';
   if(code==='WEB_ACTION_TOKENIZER_UNAVAILABLE'||code==='MATERIAL_TOKENIZER_UNAVAILABLE')return 'PC_INPUT_TOKENIZER_UNAVAILABLE';
   if(code==='MATERIAL_REQUEST_TOO_LARGE')return 'PC_INPUT_MATERIAL_REQUEST_TOO_LARGE';
+  if(code==='WEB_ACTION_MATERIAL_UNCERTAIN')return 'PC_INPUT_MATERIAL_UNCERTAIN';
   return /^PC_[A-Z_]{1,70}$/.test(code??'')?code:'PC_INPUT_ACTION_UNCONFIRMED';
 }
 
@@ -326,6 +327,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'양식이나 자료 정보가 모델 처리 범위를 넘어 멈췄어요. 항목을 줄이거나 입력·첨부를 반복하지 않습니다.':
       reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하지 못해 멈췄어요. 입력·첨부를 반복하지 않습니다.':
       reason==='PC_INPUT_MATERIAL_REQUEST_TOO_LARGE'?'비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었어요. 자료를 잘라 진행하지 않고 멈췄습니다.':
+      reason==='PC_INPUT_MATERIAL_UNCERTAIN'?'어떤 승인 자료를 이 항목에 넣을지 확정하지 못했어요. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다.':
       reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,

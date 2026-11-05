@@ -14,6 +14,7 @@ test('자료 비교의 분량·토크나이저·요청 크기 오류를 모델 �
     ['MATERIAL_MODEL_CONTEXT_EXCEEDED','PC_INPUT_MODEL_CONTEXT_EXCEEDED'],
     ['MATERIAL_TOKENIZER_UNAVAILABLE','PC_INPUT_TOKENIZER_UNAVAILABLE'],
     ['MATERIAL_REQUEST_TOO_LARGE','PC_INPUT_MATERIAL_REQUEST_TOO_LARGE'],
+    ['WEB_ACTION_MATERIAL_UNCERTAIN','PC_INPUT_MATERIAL_UNCERTAIN'],
   ]) {
     assert.equal(genericActionFailureCode({code:source,message:'private-provider-body'}),expected);
     assert.equal(genericActionFailureCode(Error(source)),expected);
