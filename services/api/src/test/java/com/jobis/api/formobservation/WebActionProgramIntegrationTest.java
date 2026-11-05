@@ -261,6 +261,32 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var changed=proposalInput(next,2);changed.put("siteSessionId",UUID.randomUUID().toString());pcAction(next,"suggest",changed).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_SESSION_CHANGED"));
     proposal(next,2);assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("prepared");
   }
+  @Test void rejectedResultAfterResumeShowsCurrentAcknowledgementsWithoutChangingOriginalEvidence() throws Exception {
+    var prepared=readyProgram();var stopped=deviceBody(prepared);stopped.put("status","needs_review");stopped.put("receipts",List.of());
+    stopped.put("submissionAuthorized",false);stopped.put("errorCode","PC_INPUT_TOKENIZER_UNAVAILABLE");
+    pcAction(prepared,"result",stopped).andExpect(status().isOk());
+    var resumed=body(pcAction(prepared,"resume",resumeInput(prepared,1,List.of())).andExpect(status().isOk()));
+    var next=new Prepared((Map<String,Object>)resumed.get("job"),(Map<String,Object>)resumed.get("program"));
+    var proposal=proposal(next,2);var material=resolve(next,proposal);var receipt=verifiedFill(next,proposal,material);
+    var pending=proposal(next,3);var pendingMaterial=resolve(next,pending);var authorize=authorization(next,pending,pendingMaterial);
+    var plan=(Map<String,Object>)authorize.get("plan");plan.put("operationId","e".repeat(64));authorize.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(next,"authorize",authorize).andExpect(status().isOk());
+    var unacknowledged=new LinkedHashMap<>(receipt);unacknowledged.put("operationId","e".repeat(64));
+    var rejected=deviceBody(next);rejected.put("status","needs_review");rejected.put("receipts",List.of(receipt,unacknowledged));
+    rejected.put("submissionAuthorized",false);rejected.put("errorCode","PC_GENERIC_OPTION_REQUIRES_USER");
+    pcAction(next,"result",rejected).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECEIPT_ACK_REQUIRED"));
+    String id=(String)next.job.get("id"),original=jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,id);
+    var leases=jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? ORDER BY sequence_no",next.program.get("id"));
+    jobs.fail((String)device.get("deviceId"),(String)device.get("credential"),id,new InputJobInput.Failed((String)next.job.get("leaseToken"),"PC_INPUT_ACTION_UNCONFIRMED"));
+    var view=jobs.get(1,id);var current=(Map<String,Object>)view.get("result");
+    assertThat(current).containsEntry("latestResultAccepted",false).containsEntry("persisted",false).containsEntry("errorCode","PC_INPUT_ACTION_UNCONFIRMED");
+    assertThat((List<?>)current.get("receipts")).hasSize(1);assertThat((List<?>)current.get("unconfirmedActions")).hasSize(1);
+    assertThat(current).doesNotContainKeys("completion","readback");
+    assertThat((Map<String,Object>)view.get("previousResult")).containsEntry("errorCode","PC_INPUT_TOKENIZER_UNAVAILABLE");
+    assertThat(jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,id)).isEqualTo(original);
+    assertThat(jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? ORDER BY sequence_no",next.program.get("id"))).isEqualTo(leases);
+    assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_program WHERE id=?",String.class,next.program.get("id"))).isNull();
+  }
   @Test void resumeRejectsMissingCurrentValuesWrongAcknowledgementAndScope() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);var receipt=verifiedFill(prepared,proposal,material);stopProgram(prepared,List.of(receipt));
     var input=resumeInput(prepared,1,List.of(receipt));var altered=new HashMap<>(input);altered.put("verifiedOperations",List.of());

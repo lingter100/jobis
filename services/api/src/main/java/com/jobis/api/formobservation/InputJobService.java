@@ -69,10 +69,33 @@ public class InputJobService {
     value.put("rounds",rounds(row.id));
     value.put("persisted",false);value.put("submissionAuthorized",false);
     if(webActionProgramEnabled) {
-      var programs=work.jdbc.queryForList("SELECT id FROM automation_action_program WHERE job_id=? AND member_id=?",String.class,row.id,row.owner);
-      if(!programs.isEmpty()) {value.put("executionMode","generic-action.v1");value.put("actionProgram",Map.of("id",programs.getFirst()));}
+      var programs=work.jdbc.queryForList("SELECT id,result_hash FROM automation_action_program WHERE job_id=? AND member_id=?",row.id,row.owner);
+      if(!programs.isEmpty()) {
+        var program=programs.getFirst();value.put("executionMode","generic-action.v1");value.put("actionProgram",Map.of("id",program.get("id")));
+        if("needs_review".equals(row.state)&&program.get("result_hash")==null) {
+          // 재개 후 새 결과가 거절되거나 도착하지 않았으면 이전 completion/readback을 현재 결과로 재사용하지 않는다.
+          // 조회 투영만 바꾸며 원래 result_json과 단발 행동 원장은 그대로 보존한다.
+          if(value.get("result")!=null)value.put("previousResult",value.get("result"));
+          value.put("result",unacceptedActionResult(row,(String)program.get("id")));
+        }
+      }
     }
     return value;
+  }
+  private Map<String,Object> unacceptedActionResult(Row row,String program) {
+    var confirmed=new ArrayList<Map<String,Object>>();var unconfirmed=new ArrayList<Map<String,Object>>();
+    for(var lease:work.jdbc.queryForList("SELECT operation_id,element_ref,action_name,material_ref,state,result_hash FROM automation_action_lease WHERE program_id=? ORDER BY sequence_no",program)) {
+      boolean verified="verified".equals(lease.get("state"))&&lease.get("result_hash")!=null;
+      if(!verified&&!Set.of("issued","needs_review").contains(lease.get("state")))continue;
+      var item=new LinkedHashMap<String,Object>();item.put("operationId",lease.get("operation_id"));item.put("fieldRef",lease.get("element_ref"));
+      item.put("action",lease.get("action_name"));item.put("materialRef",lease.get("material_ref"));item.put("verified",verified);
+      if(verified)confirmed.add(item);else{item.put("state",lease.get("state"));unconfirmed.add(item);}
+    }
+    var result=new LinkedHashMap<String,Object>();result.put("status","needs_review");result.put("latestResultAccepted",false);
+    result.put("evidenceSource","action_ledger");result.put("errorCode",row.error);result.put("receipts",confirmed);result.put("unconfirmedActions",unconfirmed);
+    result.put("persisted",false);result.put("submissionAuthorized",false);
+    if(row.result!=null){var old=FormObservationValidator.read(row.result);for(String key:List.of("modelTrace","modelTraceTruncated"))if(old.containsKey(key))result.put(key,old.get(key));}
+    return result;
   }
   private List<Map<String,Object>> rounds(String job) {
     return work.jdbc.query("SELECT * FROM automation_input_round WHERE job_id=? ORDER BY sequence_no",(r,n)->{
