@@ -10,6 +10,7 @@ test('원문·파일명·해시는 관찰/실행 이력에 넣지 않고 회사�
   assert.equal(JSON.stringify(result).includes('private-'),false);
   assert.equal(result.target.company,'합성회사');assert.equal(result.materials[0].purpose,'transcript');
   assert.equal(result.elements[0].value_present,true);assert.equal(result.elements[0].required,null);
+  assert.equal(JSON.parse(actionHistory({action:'fill',verified:true,alreadyMatched:true},{role:'combobox',name:'학교'})).result,'query_verified_selection_pending');
 });
 
 test('페이지 문구나 saveRequested만으로 저장·재조회 성공을 만들지 않는다',()=>{

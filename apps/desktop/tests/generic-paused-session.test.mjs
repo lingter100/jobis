@@ -112,3 +112,49 @@ test('보관 기한·앱 종료는 메모리 화면만 정리하고 원영수증
   await pauses.retain({...row,journal:{receipts:[receipt]}});await pauses.close('app_stopped');
   assert.equal(closed,2);assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'app_stopped');
 });
+
+test('선택 전 검색어 ACK는 값 변경으로 오인하지 않고 재개하되 선택 완료로 승격하지 않는다',{timeout:15000},async()=>{
+  let writes=0;const server=createServer((request,response)=>{if(request.method!=='GET')writes++;
+    response.setHeader('content-type','text/html;charset=utf-8');response.end(`<label>School<input role="combobox" aria-controls="options" oninput="window.inputs=(window.inputs??0)+1;document.getElementById('options').hidden=false" onclick="document.getElementById('options').hidden=false"></label>
+      <div id="options" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('input').value=this.textContent;this.parentElement.hidden=true">Synthetic University</button></div>`);});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
+  const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'observing',executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt};
+  const material={approved:true,ownerId:'7',jobId:job.id,materialRef:'profile:school',kind:'profile',revision:'1',text:'Synthetic University',sha256:genericHash('Synthetic University')};
+  const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+    materialScopeHash:'a'.repeat(64),allowedActions:['fill','select','done'],maxSteps:10};
+  const entries=new Map(),store={write:async(key,value)=>entries.set(key,structuredClone(value)),read:async key=>structuredClone(entries.get(key)??null)};
+  const pauses=createGenericPausedSessions({store});let live,phase='query',lastProgress;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const transport={program:async()=>program,suggest:async(_d,_j,body)=>{lastProgress=JSON.parse(body.history[0]);
+    const done=phase==='select'&&body.sequence===4;
+    return{contractVersion:'web-action-suggestion.v1',jobId:job.id,sequence:body.sequence,siteSessionId:body.siteSessionId,
+      pageRevision:body.pageRevision,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+      suggestion:{action:done?'done':phase==='select'?'select':'fill',element_ref:done?null:body.elements.find(row=>row.name===(body.sequence===2?'Synthetic University':'School')).ref}};},
+    resolve:async()=>material,authorize:async(_d,_j,body)=>({leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt,requests:[]}),
+    receipt:async(_d,_j,{receipt})=>({accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false}),
+    result:async()=>({accepted:true})};
+  const args={job,device,store,transport,assertOwner:async()=>{},allowLoopbackForTest:true,jobs:{event:async()=>({...job,state:'observing'})},
+    preserveSession:row=>pauses.retain(row),openPage:async()=>{const context=await browser.newContext();live=await context.newPage();await live.goto(job.applicationUrl);
+      return{page:live,close:()=>context.close()};}};
+  try{
+    await assert.rejects(runGenericActionJob(args),/NOT_FILLABLE/);
+    const paused={...job,state:'needs_review'},owner=async()=>{},journal=entries.get('generic-job-'+job.id),original=structuredClone(journal.receipts);
+    assert.equal(journal.completion.coverage.existingUnverifiedFields,1);assert.equal(journal.completion.coverage.confirmedFields,0);
+    assert.equal(lastProgress.fields[0].selection_pending,true);assert.equal(await live.evaluate(()=>window.inputs),1);
+    const proof=(await pauses.inspect({device,job:paused,assertOwner:owner})).proof;
+    assert.equal(proof.verifiedOperations.length,1);assert.equal(entries.get('generic-job-'+job.id).pause.pendingSelectionOperations.length,1);
+    await live.locator('input').evaluate(element=>element.value='Changed query');
+    await assert.rejects(pauses.inspect({device,job:paused,assertOwner:owner}),/RESUME_VALUE_CHANGED/);
+    // 같은 시험 검색어로 돌려놓더라도 선택 완료가 아니며, 다음 동작은 원문 재입력이 아닌 옵션 선택이다.
+    await live.locator('input').evaluate(element=>element.value='Synthetic University');
+    const latest=(await pauses.inspect({device,job:paused,assertOwner:owner})).proof;
+    const resumed=await pauses.take({device,job:paused,assertOwner:owner,response:{job:{...job,leaseToken:'b'.repeat(64)},program,
+      resume:{id:latest.resumeId,receiptsSha256:latest.receiptsSha256,pageRevision:latest.pageRevision,lastSequence:latest.lastSequence,nextSequence:latest.lastSequence+1}}});
+    phase='select';const result=await runGenericActionJob({...args,job:resumed.job,resumeState:resumed});
+    assert.equal(result.status,'model_stopped_unverified');assert.equal(writes,0);assert.equal(await live.evaluate(()=>window.inputs),1);
+    const after=entries.get('generic-job-'+job.id);assert.deepEqual(after.receipts[0],original[0]);assert.equal(after.receipts[1].selection.labelVerified,true);
+    assert.equal(after.completion.coverage.confirmedFields,1);assert.equal(after.completion.coverage.existingUnverifiedFields,0);
+    assert.equal(after.receipts.length,2);
+  }finally{await pauses.close('test_finished');await browser.close();await new Promise(resolve=>server.close(resolve));}
+});

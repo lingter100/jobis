@@ -19,11 +19,13 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
       ['unprocessed','ambiguous','existing_unverified'].includes(row.status)).length,
     overflow:summary.overflow,records,omitted_records:0,
     attachments:{approved:files.length,confirmed:files.filter(item=>confirmed.has(item.materialRef)).length},fields:[],omitted_fields:0,
-    instruction:'Continue with remaining fields. Preserve verified values. Unused materials have unconfirmed targets, not mandatory slots. Choose navigation or add a row only from visible evidence; never invent missing data.'};
+    instruction:'Resolve selection_pending before unrelated edits: a combobox query is not a completed option selection; select the field or its linked exact option. Preserve verified values. Unused materials have unconfirmed targets, not mandatory slots. Choose navigation or add a row only from visible evidence; never invent missing data.'};
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef),binding=key?bindings[key]:null;
     result.fields.push({ref:field.elementRef,status:field.status,...(key?{scope:groups.get(key)}:{}),
+      ...(field.status==='existing_unverified'&&snapshot.targets.get(field.elementRef)?.meta.role==='combobox'?{selection_pending:true}:{}),
       ...(binding&&aliases.has(binding.sourceRecordRef)?{record:aliases.get(binding.sourceRecordRef)}:{})});
   }
+  result.fields.sort((left,right)=>Number(!!right.selection_pending)-Number(!!left.selection_pending));
   while(JSON.stringify(result).length>2000&&result.fields.length){result.fields.pop();result.omitted_fields++;}
   while(JSON.stringify(result).length>2000&&result.records.length){result.records.pop();result.omitted_records++;}
   return JSON.stringify(result);

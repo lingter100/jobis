@@ -68,24 +68,31 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         siteSessionId:row.journal.siteSessionId,allowLoopbackForTest:row.allowLoopbackForTest,assertCurrent:assertOwner});
       try{
         await row.coverage.observe(snapshot,row.sequence);
-        const fields=row.coverage.currentFields(snapshot),verified=[];
+        const fields=row.coverage.currentFields(snapshot),verified=[],pendingSelections=[];
         for(const expected of expectations){
           const primary=row.receipts.find(receipt=>receipt.operationId===expected.operationId);
+          // 검색어 입력 ACK는 실제 옵션 선택의 증거가 아니다. 같은 원문·항목을 보존했는지만 확인해 이어간다.
+          const queryOnly=primary?.verified&&primary.action==='fill'&&expected.surface.role==='combobox'&&
+            !primary.selection?.labelVerified&&primary.afterStateSha256===expected.stateSha256;
           const matches=fields.filter(field=>{
             const meta=snapshot.targets.get(field.elementRef)?.meta;
             const identity=expected.fieldKey?field.fieldKey===expected.fieldKey:field.operationId===expected.operationId;
-            return meta&&identity&&field.materialRef===primary.materialRef&&field.status==='confirmed'&&
+            const pending=queryOnly&&field.operationId===primary.operationId&&field.status==='existing_unverified'&&
+              !row.coverage.identityAmbiguous(snapshot,field.elementRef);
+            return meta&&identity&&field.materialRef===primary.materialRef&&(field.status==='confirmed'||pending)&&
               genericDigest({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context})===genericDigest(expected.surface);
           });
           genericRequire(matches.length===1,'PC_GENERIC_RESUME_VALUE_CHANGED');
           const target=snapshot.targets.get(matches[0].elementRef);
           genericRequire(target&&genericDigest(target.meta.state)===expected.stateSha256,'PC_GENERIC_RESUME_VALUE_CHANGED');
+          if(queryOnly&&matches[0].status==='existing_unverified')pendingSelections.push({operationId:expected.operationId,fieldKey:matches[0].fieldKey});
           if(expected.file){const files=await inspectGenericSelectedFiles(target.handle);
             genericRequire(Array.isArray(files)&&files.filter(file=>file.sha256===expected.sourceSha256&&file.name===expected.file.name&&
               file.sizeBytes===expected.file.sizeBytes&&file.mimeType===expected.file.mimeType).length===1,'PC_GENERIC_RESUME_FILE_CHANGED');}
           verified.push({operationId:expected.operationId,materialRef:expected.materialRef,sourceSha256:expected.sourceSha256,stateSha256:expected.stateSha256});
         }
         genericRequire(new Set(verified.map(verifiedKey)).size===verified.length,'PC_GENERIC_RESUME_EVIDENCE_CHANGED');
+        row.journal.pause.pendingSelectionOperations=pendingSelections;await write(row);
         const proof={resumeId:row.resumeId??=randomUUID(),programId:row.program.id,siteSessionId:row.journal.siteSessionId,
           lastSequence:row.sequence,pageRevision:snapshot.observation.pageRevision,receiptsSha256:genericPlanDigest(acknowledgements(row)),
           acknowledgements:acknowledgements(row),materialScopeHash:row.program.materialScopeHash,verifiedOperations:verified,

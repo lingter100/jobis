@@ -41,6 +41,7 @@ export function normalizeModelObservation(observation) {
 export function actionHistory(receipt,element={}) {
   const action=receipt.action??'unknown';
   const result=receipt.saveRequested||receipt.save_requested?'save_requested':
+    action==='fill'&&element.role==='combobox'&&receipt.verified===true&&!receipt.selection?.labelVerified?'query_verified_selection_pending':
     receipt.already_matched||receipt.alreadyMatched?'already_matched':
     receipt.verified===true||receipt.status==='verified'?'value_verified':
     ['done','needs_user_input'].includes(action)?'stopped':'unverified';
