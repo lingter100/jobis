@@ -1,6 +1,8 @@
 """DOM에서 다음 행동 하나만 제안한다. 저장 자료나 실행 권한을 생성하지 않는다."""
 
+import hashlib
 import json
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -137,7 +139,10 @@ def current_confirmed_refs(observation):
     if (not isinstance(fields, list) or len(fields) > 256
             or type(omitted) is not int or omitted < 0):
         return set()
-    current = {element["ref"] for element in observation["elements"]}
+    elements = observation["elements"]
+    current = {element["ref"] for element in elements}
+    if len(current) != len(elements):
+        return set()
     seen, confirmed = set(), set()
     statuses = {"confirmed", "unprocessed", "ambiguous", "unavailable", "existing_unverified", "inactive"}
     for field in fields:
@@ -149,7 +154,31 @@ def current_confirmed_refs(observation):
         seen.add(field["ref"])
         if field["status"] == "confirmed" and field.get("selection_pending") is not True:
             confirmed.add(field["ref"])
-    return confirmed
+    if "confirmed_ref_mask" not in progress and "snapshot_sha256" not in progress:
+        return confirmed  # 이전 계약은 실제 나열된 현재 필드만 사용한다.
+    mask, snapshot_hash = progress.get("confirmed_ref_mask"), progress.get("snapshot_sha256")
+    if (not isinstance(mask, str) or re.fullmatch(r"[01]{1,256}", mask) is None or len(mask) != len(elements)
+            or not isinstance(snapshot_hash, str) or re.fullmatch(r"[a-f0-9]{64}", snapshot_hash) is None):
+        return set()
+    rows = [[*(element.get(key) or "" for key in ("ref", "tag", "role", "name", "context", "type")),
+             element.get("stateSha256")] for element in elements]
+    try:
+        actual_hash = hashlib.sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+    except (TypeError, UnicodeError):
+        return set()
+    if actual_hash != snapshot_hash:
+        return set()
+    compact = set()
+    for bit, element in zip(mask, elements, strict=True):
+        if bit == "1":
+            state_hash = element.get("stateSha256")
+            if not isinstance(state_hash, str) or re.fullmatch(r"[a-f0-9]{64}", state_hash) is None:
+                return set()
+            compact.add(element["ref"])
+    if not confirmed <= compact or any(field["ref"] in compact and (
+            field["status"] != "confirmed" or field.get("selection_pending") is True) for field in fields):
+        return set()
+    return compact
 
 
 def action_targets(observation):

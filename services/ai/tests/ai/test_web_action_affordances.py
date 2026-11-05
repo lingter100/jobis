@@ -1,6 +1,7 @@
 """모델 출력의 행동·대상 조합과 PC의 typed control 경계를 대조한다. 모델 호출은 없다."""
 
 import asyncio
+import hashlib
 import json
 
 import httpx
@@ -115,3 +116,41 @@ def test_missing_stale_or_ambiguous_progress_never_hides_current_targets(history
     value = observed(); value["history"] = history
     assert current_confirmed_refs(value) == set()
     assert action_targets(value) == action_targets(observed())
+
+
+def compact_observed():
+    value = observed()
+    for element in value["elements"]:
+        element["stateSha256"] = "a" * 64
+    rows = [[*(element.get(key) or "" for key in ("ref", "tag", "role", "name", "context", "type")),
+             element.get("stateSha256")] for element in value["elements"]]
+    fingerprint = hashlib.sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    payload = json.loads(progress([{"ref": "e2", "status": "existing_unverified", "selection_pending": True}], omitted=10))
+    payload.update(confirmed_ref_mask="01000110100", snapshot_sha256=fingerprint)
+    value["history"] = [json.dumps(payload, ensure_ascii=False)]
+    return value, payload
+
+
+def test_complete_snapshot_mask_preserves_confirmed_refs_omitted_from_verbose_progress():
+    value, _ = compact_observed()
+    assert current_confirmed_refs(value) == {"e1", "e5", "e6", "e8"}
+    assert action_targets(value)["fill"] == []
+    assert action_targets(value)["select"] == ["e2", "e3"]  # 선택 미확인은 제외하지 않는다.
+    assert action_targets(value)["upload"] == []
+
+
+@pytest.mark.parametrize("change", ["short", "invalid_bit", "hash", "partial", "missing_state", "changed_context", "changed_state", "pending", "conflict", "duplicate"])
+def test_compact_mask_must_match_current_snapshot_and_listed_status(change):
+    value, payload = compact_observed()
+    if change == "short": payload["confirmed_ref_mask"] = "1"
+    elif change == "invalid_bit": payload["confirmed_ref_mask"] = "x" * len(value["elements"])
+    elif change == "hash": payload["snapshot_sha256"] = "0" * 64
+    elif change == "partial": del payload["snapshot_sha256"]
+    elif change == "missing_state": del value["elements"][1]["stateSha256"]
+    elif change == "changed_context": value["elements"][1]["context"] = "다른 페이지의 같은 ref"
+    elif change == "changed_state": value["elements"][1]["stateSha256"] = "b" * 64
+    elif change == "pending": payload["fields"].append({"ref": "e1", "status": "confirmed", "selection_pending": True})
+    elif change == "conflict": payload["fields"].append({"ref": "e3", "status": "confirmed"})
+    elif change == "duplicate": value["elements"][2]["ref"] = "e1"
+    value["history"] = [json.dumps(payload, ensure_ascii=False)]
+    assert current_confirmed_refs(value) == set()
