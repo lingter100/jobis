@@ -220,4 +220,4 @@
 | [EXP-0129](experiments/0129-complex-material-supervision.md) | 복합 이력 영수증 기반 자료 매칭 감독 추출 | ai | CPU 자료 검증 완료·모델 효과 미측정 |
 | [EXP-0130](experiments/0130-complex-material-refinement-4b.md) | 복합 자료 감독과 행동 개발셋 선택을 포함한 4B 보충 학습 | ai | 계획 |
 | [EXP-0131](experiments/0131-balanced-dev-model-selection.md) | 탐색·양식·자료를 분리한 개발 후보 선정 기준 | ai | 가중치 비교 완료 · 앱 후보 검증 대기 |
-| [EXP-0132](experiments/0132-packaged-repeat-material-flow.md) | 웹 포함 PC 앱의 복합 자료 연결과 새 연결 재조회 | ai | 계획 |
+| [EXP-0132](experiments/0132-packaged-repeat-material-flow.md) | 웹 포함 PC 앱의 복합 자료 연결과 새 연결 재조회 | ai | 실험 중 |
