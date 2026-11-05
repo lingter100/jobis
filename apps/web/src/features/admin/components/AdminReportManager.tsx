@@ -45,7 +45,7 @@ const ACTION_LABEL: Record<ReportAction, string> = {
 const ACTION_PLACEHOLDER: Record<ReportAction, string> = {
   hide: "숨김 사유 (예: 광고 글)",
   restore: "복구 사유 (예: 오판)",
-  "suspend-member": "제재 사유 (예: 사칭 계정)",
+  "suspend-member": "회원에게 보이는 제재 사유 (예: 사칭 계정)",
   reject: "사유 (예: 규칙 위반 아님)",
 };
 
@@ -489,7 +489,7 @@ function ActionBar({
             {active === "suspend-member"
               ? sanctionType === "WARNING"
                 ? "경고는 기록만 남기고 글·댓글은 숨기지 않아요. 접수 신고는 조치 완료로 닫혀요."
-                : "정지하면 바로 로그아웃되고 기간 정지는 끝나면 자동으로 해제돼요. 접수 신고는 조치 완료로 닫혀요."
+                : "정지하면 바로 로그아웃되고 기간 정지는 끝나면 자동으로 해제돼요. 접수 신고는 조치 완료로 닫혀요. 사유는 회원의 로그인 화면에 그대로 보여요."
               : active === "hide"
                 ? "숨기면 커뮤니티에서 바로 빠지고 접수 신고는 조치 완료로 닫혀요."
                 : active === "restore"
