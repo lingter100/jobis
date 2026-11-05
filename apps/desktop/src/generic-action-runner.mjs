@@ -8,7 +8,7 @@ import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
-import { genericSaveRecoveryFeedback } from './generic-save-recovery.mjs';
+import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from './generic-save-recovery.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
@@ -207,7 +207,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:'verified_action_already_complete',ref:proposal.suggestion.element_ref,result:'already_verified',write_dispatched:false}));
         await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
       }
-      if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
+      const beforeNext=genericForwardNeedsComparison(proposal.suggestion,chosen,coverage.currentFields(snapshot));
+      if(beforeNext||proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
         journal.unreadReasons=observation.unreadReasons;
         genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
         journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
@@ -216,12 +217,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(journal.completion.blocked){
           const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
-            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot)});
+            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot),existingValuesOnly:beforeNext});
           if(feedback){
             journal.saveRecoveries??=[];
-            journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,progressVersion,feedback,writeDispatched:false});
+            journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,progressVersion,feedback,writeDispatched:false,
+              ...(beforeNext?{boundary:'before_next_step'}:{})});
             journal.pendingSaveRecoveryRevision=observation.pageRevision;history.push(feedback);
-            await persist('save_reconsideration_pending');
+            await persist(beforeNext?'navigation_reconsideration_pending':'save_reconsideration_pending');
             await snapshot.close();snapshot=null;
             continue;
           }

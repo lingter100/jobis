@@ -71,9 +71,13 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     const incomplete=await inspectGenericCompletion({snapshot,approvedMaterials:[{kind:'file',purpose:'PHOTO'}]});
     assert.equal(incomplete.blocked,true);assert.equal(incomplete.missingRequired[0].label,'Name');
     assert.equal(incomplete.unresolvedFiles[0].approvedCandidateCount,1);await snapshot.close();
+    await page.evaluate(()=>{window.testInputEvents=0;document.getElementById('name').addEventListener('input',()=>window.testInputEvents++);});
     assert.equal((await act('Name','fill',profile('Exact 원문'))).status,'input_verified');
-    assert.equal((await act('Name','fill',profile('Exact 원문'))).alreadyMatched,true);
+    const inputEvents=await page.evaluate(()=>window.testInputEvents);
+    const existing=await act('Name','fill',profile('Exact 원문'));
+    assert.equal(existing.alreadyMatched,true);assert.equal(existing.writeAttempted,false);
     await assert.rejects(act('Name','fill',profile('Other')),/EXISTING_VALUE/);
+    assert.equal(await page.evaluate(()=>window.testInputEvents),inputEvents);
     await assert.rejects(act('짧은 문항 (최대 4 bytes)','fill',profile('가나')),/LENGTH_EXCEEDED/);
     await assert.rejects(act('Score','fill',profile('5.1')),/NATIVE_CONSTRAINT/);
     await assert.rejects(act('Digits','fill',profile('ab1')),/NATIVE_CONSTRAINT/);

@@ -1,14 +1,29 @@
 import { GENERIC_RISK } from './generic-action-policy.mjs';
 
-/** 검증된 빈칸만 알린다. 다음 행동·자료·값을 정답으로 제공하지 않는다. */
-export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[]}) {
+// 요청 검증기의 명시 navigation 이름 중 전진 제어만 사용한다. 임의 링크·뒤로 이동은 추측하지 않는다.
+export function genericForwardNeedsComparison(action,element,currentFields){
+  return action?.action==='click'&&/^(?:다음|다음 단계|next|continue)$/i.test(element?.name?.trim()??'')&&
+    currentFields.some(row=>row.status==='existing_unverified');
+}
+
+/** 미처리·기존값 대조 필요만 알린다. 다음 행동·자료·값을 정답으로 제공하지 않는다. */
+export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[],existingValuesOnly=false}) {
   if(attempts>=2||remainingSteps<1||!completion?.blocked||observation.unreadReasons.length||
     completion.mismatchedApproved.length||completion.pendingUploads.length)return null;
   const coverage=completion.coverage;
-  if(coverage&&(coverage.overflow||coverage.ambiguousFields||coverage.existingUnverifiedFields||
+  if(coverage&&(coverage.overflow||coverage.ambiguousFields||
     coverage.items.some(row=>row.status==='unavailable'&&row.required)))return null;
   const reasons=new Map();let priorUnprocessed=0;
-  if(coverage?.unprocessedFields){
+  if(coverage?.existingUnverifiedFields){
+    const existing=coverage.items.filter(row=>row.status==='existing_unverified'),current=new Map(currentFields.map(row=>[row.fieldKey,row]));
+    if(existing.length!==coverage.existingUnverifiedFields)return null;
+    for(const row of existing){
+      const field=current.get(row.fieldKey),element=field&&observation.elements.find(item=>item.ref===field.elementRef);
+      if(!element||field.status!=='existing_unverified'||GENERIC_RISK.test(element.name+' '+element.context))return null;
+      reasons.set(element.ref,'existing_value_requires_approved_comparison');
+    }
+  }
+  if(!existingValuesOnly&&coverage?.unprocessedFields){
     const remaining=coverage.items.filter(row=>row.status==='unprocessed'),current=new Map(currentFields.map(row=>[row.fieldKey,row]));
     if(remaining.length!==coverage.unprocessedFields)return null;
     for(const row of remaining){
@@ -17,24 +32,24 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
       if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
       reasons.set(element.ref,'observed_field_not_reviewed');}
   }
-  for(const field of completion.missingRequired){
+  for(const field of existingValuesOnly?[]:completion.missingRequired){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     if(field.kind==='file'&&!completion.unresolvedFiles.some(row=>row.elementRef===field.elementRef&&row.approvedCandidateCount>0))return null;
     reasons.set(field.elementRef,'required_empty');
   }
-  for(const field of completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)){
+  for(const field of existingValuesOnly?[]:completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     reasons.set(field.elementRef,'approved_file_not_matched');
   }
-  const remainingRecords=completion.remainingSourceRecords??[];
+  const remainingRecords=existingValuesOnly?[]:completion.remainingSourceRecords??[];
   if(!reasons.size&&!priorUnprocessed&&!remainingRecords.length)return null;
-  const feedback={event:'validation_feedback',result:'save_blocked',write_dispatched:false,
+  const feedback={event:'validation_feedback',result:existingValuesOnly?'next_step_blocked':'save_blocked',write_dispatched:false,
     issues:[...reasons].map(([ref,issue])=>({ref,issue})),
     ...(priorUnprocessed?{prior_step_unprocessed:priorUnprocessed}:{}),
     ...(remainingRecords.length?{compatible_records_unconfirmed:remainingRecords.map(item=>({record:item.sourceGroupAlias,status:item.status}))}:{}),
-    instruction:'Reconsider the next action from this unchanged observation. Preserve completed inputs. Do not guess missing data.'};
+    instruction:'Reconsider the next action from this unchanged observation. Compare existing values with approved originals without changing them. Preserve completed inputs. Do not guess missing data.'};
   // 중앙 history 한도를 넘는 진단을 조용히 잘라 전달하지 않는다.
   const text=JSON.stringify(feedback);return text.length<=2000?text:null;
 }

@@ -31,7 +31,7 @@ test('첫 관찰 전 실패도 승인 프로그램의 첨부 분모와 오류를
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
-  const html=(value=storedName)=>`<label>Name<input required name="name" value="${value}"></label><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
+  const html=(value=storedName)=>`<label>Name<input required name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label><button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
   const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
     request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
     else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/empty'?html(''):html());}});
@@ -122,6 +122,27 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(stoppedResults[0].completion.coverage.existingUnverifiedFields,1);
     assert.equal(stoppedResults[0].completion.coverage.confirmedFields,0);
     assert.equal(stoppedResults[0].completion.coverage.wholeFormComplete,false);
+    // 다음 화면으로 떠나기 전에 기존 원문 대조를 요청하고, 일치 확인은 재입력 없이 ACK한다.
+    const comparisonJob={...job,id:randomUUID()};let comparisonCalls=0,comparisonWrites,comparisonClicks;
+    const compared=await runGenericActionJob({...args,job:comparisonJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(comparisonJob.applicationUrl);
+        return{page,close:async()=>{({writes:comparisonWrites,next:comparisonClicks}=await page.evaluate(()=>({writes:window.testInputWrites??0,next:window.testNextClicks??0})));await context.close();}};},
+      transport:{program:async()=>({...program,jobId:comparisonJob.id}),
+        suggest:async(_device,input,body)=>{comparisonCalls++;
+          if(comparisonCalls===2)assert.equal(JSON.parse(body.history.at(-1)).result,'next_step_blocked');
+          const action=comparisonCalls===2?'fill':comparisonCalls===4?'done':'click';
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+            sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+            suggestion:{action,element_ref:action==='done'?null:body.elements.find(row=>row.name===(action==='fill'?'Name':'Next')).ref}};},
+        resolve:async()=>({...material,jobId:comparisonJob.id}),
+        authorize:async(_device,_job,body)=>({leaseId:'comparison-'+body.sequence,requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]}),
+        receipt:async(_device,_job,body)=>({accepted:true,operationId:body.receipt.operationId,receiptSha256:genericPlanDigest(body.receipt),persisted:false,submissionAuthorized:false}),
+        result:async()=>({accepted:true})}});
+    assert.equal(compared.status,'model_stopped_unverified');assert.equal(comparisonWrites,0);assert.equal(comparisonClicks,1);assert.equal(saved,1);
+    const comparisonJournal=entries.get('generic-job-'+comparisonJob.id);
+    assert.equal(comparisonJournal.saveRecoveries[0].boundary,'before_next_step');
+    assert.equal(comparisonJournal.receipts[0].alreadyMatched,true);assert.equal(comparisonJournal.receipts[0].writeAttempted,false);
+    assert.equal(comparisonJournal.completion.coverage.confirmedFields,1);
     // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
     const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,
