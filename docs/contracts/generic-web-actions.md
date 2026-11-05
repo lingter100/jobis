@@ -96,7 +96,7 @@ PC에 반환하는 `approvedMaterials`는 진단용 목록이다. 자료 원문 
 
 `completion.coverage`는 지금까지 본 **필수·선택 입력칸 전체**를 누적한다. 예를 들어 대학원 전공이 사이트에서 선택 항목이어도, 그 칸을 건드리지 않은 채 필수 이름만 넣었다면 전체 이력 입력이 끝난 것이 아니다. 다음 단계로 이동했다고 앞 단계의 미처리 칸을 분모에서 빼지 않는다. 모델이 `done`을 반환한 경우와 오류로 멈춘 경우에도 가능한 마지막 관찰과 이 누적 기록을 보관한다.
 
-- `schemaVersion: generic-coverage.v1`, `pagesObserved`, `observedFields`, `confirmedFields`, `unprocessedFields`, `ambiguousFields`, `unavailableFields`, `existingUnverifiedFields`, `overflow`, `wholeFormComplete:false`, `items`다. 상태별 개수의 합은 `observedFields`와 같아야 한다. 화면은 최대 200개, 관찰한 칸은 최대 51,200개다.
+- `schemaVersion: generic-coverage.v1`, `pagesObserved`, `observedFields`, `confirmedFields`, `unprocessedFields`, `ambiguousFields`, `unavailableFields`, `existingUnverifiedFields`, `inactiveFields`, `overflow`, `wholeFormComplete:false`, `items`다. 이전 PC가 `inactiveFields`를 생략하면 0이다. 상태별 개수의 합은 `observedFields`와 같아야 한다. 화면은 최대 200개, 관찰한 칸은 최대 51,200개다.
 - 상세 항목에는 `fieldKey`·`pageKey` SHA256, `elementRef`, 160자 이내 이름, `kind:field|file`, 필수 여부와 상태를 넣는다. `operationId`·`materialRef`는 확인 근거가 있을 때만 넣는다. 원문 값, 계정·세션, 파일 경로를 보내지 않는다. 상세는 최대 256개이며 초과하면 `overflow:true`와 전체 개수를 함께 남긴다. 목록 밖의 칸을 완료로 추정하지 않는다.
 - 같은 이름의 학교·경력 두 줄을 하나로 합치지 않는다. PC는 같은 DOM 노드임을 확인한 동안만 항목 식별자를 재사용한다. 재렌더링 등으로 동일성을 증명할 수 없으면 이전 확인 결과를 새 칸에 넘겨주지 않는다. 중앙도 중복 `fieldKey`를 거절한다.
 - `confirmed`는 **그 칸의 화면 입력을 확인했다**는 뜻이다. 중앙은 같은 작업의 `verified` 행동 영수증과 자료 참조를 대조한다. 저장 또는 새 연결 재조회는 다른 증거이므로 이 개수만으로 저장·전체 완주를 표시하지 않는다.
@@ -166,4 +166,13 @@ PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 can
 - 연결된 scope에서는 profile 후보만 해당 원본 행으로 좁힌다. 답변·파일에는 학교나 경력 행에 대한 원본 소속 정보가 없으므로 이 증거로 임의 필터링하지 않는다. 같은 textarea에 답변이 적합할 가능성을 원천 배제하지 않는다. 실제 선택 결과가 profile일 때만 plan·receipt의 행 연결을 적용한다.
 
 이 변경은 원본 관계를 잃지 않도록 하는 제품 계약 보완이다. 그룹 표기가 모델 입력에 추가되므로 기존 학습·평가 결과가 그대로 적용된다고 주장하지 않는다. 실제 학교 검색·반복행 추가·저장·재조회 성공은 별도로 검증해야 한다. 중앙도 `coverage`에 미처리·모호·기존 값 미확인·필수 자료 부재·목록 초과가 있으면 `completion.blocked:false`를 거절한다. 선택 항목의 자료 부재가 명시적으로 확인된 경우는 일괄 실패로 바꾸지 않는다.
+
+### 승인된 선택으로 비활성화된 항목
+
+조건을 선택해 더 이상 작성하지 않는 칸은 `inactive`로 별도 기록한다. 예를 들어 선택 직후 직접 연결된 칸이 숨겨지거나 비활성화되고 필수 속성까지 해제된 경우다. 단순히 다음 화면으로 이동하거나 노드가 사라진 것, 필수 표시만 사라졌지만 여전히 입력할 수 있는 칸은 이 상태가 아니다. `inactiveFields`는 화면 입력 확인 수인 `confirmedFields`와 합치지 않는다.
+
+- PC는 같은 페이지·프레임·연결된 노드의 `aria-controls` 관계를 읽어 인과를 확인한다. 먼저 발급된 `check`/`select`의 ACK receipt에 `afterStateSha256`와 `conditionalEffects:[{fieldKey,relation:'aria-controls',stateSha256,hidden,disabled,required:false}]`를 남긴다. 효과 기록은 최대 256개다.
+- 비활성 coverage 항목에는 `triggerOperationId`, `conditionFieldKey`(선택한 칸의 coverage 키), `conditionStateSha256`(선택한 칸의 실행 후 hash), `conditionTargetStateSha256`(비활성 칸의 상태 hash), `conditionRelation:'aria-controls'`를 넣는다. 해당 칸 자체의 `operationId`나 `materialRef`는 넣지 않는다.
+- 중앙은 같은 프로그램의 verified check/select, 현재 승인 profile 자료의 hash, 같은 페이지의 confirmed 선택 항목, 원 ACK 전체 hash와 두 상태 hash를 대조한다. 원 ACK에 없는 효과나 다른 자료·필드의 근거는 거절한다. 서버가 직접 브라우저 DOM을 읽어 인과를 증명했다는 뜻은 아니다.
+- 비활성 기록만으로 임시저장·재조회·전체 지원서 완료 상태가 되지 않는다. `wholeFormComplete:false`와 기존 미처리·모호·충돌 차단은 그대로 유지한다.
 
