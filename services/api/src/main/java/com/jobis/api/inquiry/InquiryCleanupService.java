@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class InquiryCleanupService {
 
   static final String AUTO_CLOSE_REASON = "자동 종료";
+  static final String WITHDRAWN_CLOSE_REASON = "회원 탈퇴";
 
   private final InquiryRepository inquiryRepository;
   private final InquiryMessageRepository messageRepository;
@@ -32,7 +33,10 @@ public class InquiryCleanupService {
     this.answerNotifier = answerNotifier;
   }
 
-  public record Result(int autoClosed, int deleted) {}
+  /**
+   * @param withdrawnClosed 탈퇴 회원의 미종료 문의를 종료한 수. 이 문의들도 보관 기간(30일) 뒤 지워진다
+   */
+  public record Result(int autoClosed, int deleted, int withdrawnClosed) {}
 
   /**
    * 기준 시각을 받아 테스트에서 날짜를 정해 확인할 수 있게 한다. 종료된 문의는 추가 질문·답변·상태 변경을 받지 않으므로 종료 시각이 곧 마지막
@@ -52,6 +56,11 @@ public class InquiryCleanupService {
     List<Inquiry> idle =
         inquiryRepository.findAnsweredBefore(now.minus(properties.autoCloseAfter()));
     idle.forEach(inquiry -> inquiry.close(AUTO_CLOSE_REASON, now));
-    return new Result(idle.size(), expired.size());
+
+    // 탈퇴해도 바로 지우지 않고, 다른 문의와 같이 종료 후 보관 기간을 둔다. 답변 전 문의는 자동 종료 조건에
+    // 걸리지 않아 그대로 두면 계속 남으므로 여기서 종료한다.
+    List<Inquiry> withdrawn = inquiryRepository.findOpenOfWithdrawnMembers();
+    withdrawn.forEach(inquiry -> inquiry.close(WITHDRAWN_CLOSE_REASON, now));
+    return new Result(idle.size(), expired.size(), withdrawn.size());
   }
 }

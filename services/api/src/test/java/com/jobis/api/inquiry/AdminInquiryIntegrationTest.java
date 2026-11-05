@@ -224,6 +224,55 @@ class AdminInquiryIntegrationTest {
   }
 
   @Test
+  void openInquiriesOfWithdrawnMembersAreClosedThenDeletedAfterRetention() throws Exception {
+    long open = submitInquiry("SERVICE");
+    long answered = submitInquiry("SERVICE");
+    mockMvc
+        .perform(answer(answered, UUID.randomUUID().toString(), "답변"))
+        .andExpect(status().isCreated());
+    Cookie other = signup("other@example.com", "다른회원");
+    long othersOpen = submitInquiryBy(other);
+    jdbc.update(
+        "UPDATE app_member SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP "
+            + "WHERE email = 'user@example.com'");
+
+    Instant now = Instant.now();
+    InquiryCleanupService.Result result = cleanupService.run(now);
+    assertThat(result.withdrawnClosed()).isEqualTo(2);
+    assertThat(statusOf(open)).isEqualTo("CLOSED");
+    assertThat(statusOf(answered)).isEqualTo("CLOSED");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT closed_reason FROM inquiry WHERE id = ?", String.class, open))
+        .isEqualTo("회원 탈퇴");
+    assertThat(statusOf(othersOpen)).isEqualTo("RECEIVED");
+
+    // 탈퇴해도 바로 지우지 않고 종료 후 보관 기간(30일)이 지나야 지운다.
+    assertThat(count("inquiry", open)).isEqualTo(1);
+    cleanupService.run(now.plus(Duration.ofDays(29)));
+    assertThat(count("inquiry", open)).isEqualTo(1);
+    cleanupService.run(now.plus(Duration.ofDays(31)));
+    assertThat(count("inquiry", open)).isZero();
+    assertThat(count("inquiry", answered)).isZero();
+    assertThat(count("inquiry", othersOpen)).isEqualTo(1);
+  }
+
+  @Test
+  void answeringWithdrawnMembersInquirySendsNoNotificationOrMail() throws Exception {
+    long inquiry = submitInquiry("SERVICE");
+    jdbc.update(
+        "UPDATE app_member SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP "
+            + "WHERE email = 'user@example.com'");
+
+    mockMvc
+        .perform(answer(inquiry, UUID.randomUUID().toString(), "답변"))
+        .andExpect(status().isCreated());
+
+    assertThat(notificationCount(inquiry)).isZero();
+    verify(answerMailer, never()).sendAnswered(any(), any(), any());
+  }
+
+  @Test
   void cleanupAlsoDeletesAnswerNotificationsOfDeletedInquiries() throws Exception {
     long expired = submitInquiry("SERVICE");
     long kept = submitInquiry("SERVICE");
@@ -336,6 +385,14 @@ class AdminInquiryIntegrationTest {
 
   /** 답변 받을 이메일은 선택이다. 빈 문자열이면 적지 않은 문의다. */
   private long submitInquiry(String type, String replyEmail) throws Exception {
+    return submitInquiry(type, replyEmail, user);
+  }
+
+  private long submitInquiryBy(Cookie session) throws Exception {
+    return submitInquiry("SERVICE", "", session);
+  }
+
+  private long submitInquiry(String type, String replyEmail, Cookie session) throws Exception {
     String json =
         """
         {"clientRequestId":"%s","type":"%s","content":"문의 내용","replyEmail":"%s",
@@ -347,7 +404,7 @@ class AdminInquiryIntegrationTest {
             multipart("/api/v1/inquiries")
                 .file(jsonPart("inquiry", json))
                 .file(new MockMultipartFile("attachments", "first.png", "image/png", PNG)),
-            user);
+            session);
     return id(mockMvc.perform(request).andExpect(status().isCreated()).andReturn());
   }
 

@@ -1,5 +1,7 @@
 package com.jobis.api.inquiry;
 
+import com.jobis.api.auth.domain.MemberStatus;
+import com.jobis.api.auth.repository.MemberRepository;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,15 +24,32 @@ public class InquiryAnswerNotifier {
 
   private final JdbcTemplate jdbc;
   private final InquiryAnswerMailer mailer;
+  private final MemberRepository memberRepository;
   private final Clock clock;
 
-  public InquiryAnswerNotifier(JdbcTemplate jdbc, InquiryAnswerMailer mailer, Clock clock) {
+  public InquiryAnswerNotifier(
+      JdbcTemplate jdbc,
+      InquiryAnswerMailer mailer,
+      MemberRepository memberRepository,
+      Clock clock) {
     this.jdbc = jdbc;
     this.mailer = mailer;
+    this.memberRepository = memberRepository;
     this.clock = clock;
   }
 
+  /** 문의한 회원이 탈퇴했으면 알림도 안내 메일도 보내지 않는다. */
   public void answered(Inquiry inquiry) {
+    boolean withdrawn =
+        memberRepository
+            .findById(inquiry.getMemberId())
+            .map(
+                member ->
+                    member.getStatus() == MemberStatus.WITHDRAWN || member.getDeletedAt() != null)
+            .orElse(true);
+    if (withdrawn) {
+      return;
+    }
     Instant now = clock.instant();
     jdbc.update(
         """
