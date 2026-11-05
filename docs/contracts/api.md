@@ -78,7 +78,9 @@
   "nickname": "잡이스사용자",
   "termsAgreed": true,
   "privacyAgreed": true,
-  "emailVerificationToken": "메일 링크에만 포함된 원문 일회 토큰"
+  "emailVerificationToken": "메일 링크에만 포함된 원문 일회 토큰",
+  "realName": "홍길동",
+  "phoneNumber": "010-1234-5678"
 }
 ```
 
@@ -86,12 +88,13 @@
 - 비밀번호: 공백 없이 8~64자, UTF-8 72바이트 이하, 영문·숫자·특수문자 포함.
 - 닉네임: 공백 제거 후 2~30자, 중복 불가.
 - 이용약관·개인정보 동의는 모두 `true`여야 한다.
+- 이름·휴대폰 번호(선택, [ADR-0089](../adr/0089-member-identity-and-find-email.md)): 화면은 필수로 받지만 API는 둘 다 생략할 수 있다. 보내면 둘 다 있어야 한다. 이름은 앞뒤 공백 제거 후 1~50자, 휴대폰 번호는 숫자만 남겨 `01[016789]`로 시작하는 10~11자리다. 인증하지 않으며 아이디 찾기에만 쓴다. 틀리면 `400 INVALID_MEMBER_IDENTITY`.
 - 인증 토큰의 이메일과 가입 이메일이 같고 토큰이 만료·사용되지 않았어야 한다. 토큰은 회원 생성과 같은 트랜잭션에서 한 번만 소비한다.
 - 성공: `200 OK`, 세션 쿠키와 회원 응답.
 - 주요 오류: `EMAIL_VERIFICATION_REQUIRED`, `SIGNUP_EMAIL_VERIFICATION_EMAIL_MISMATCH`,
   `INVALID_SIGNUP_EMAIL_VERIFICATION_TOKEN`, `SIGNUP_EMAIL_VERIFICATION_TOKEN_EXPIRED`,
   `SIGNUP_EMAIL_VERIFICATION_TOKEN_ALREADY_USED`, `EMAIL_ALREADY_EXISTS`,
-  `NICKNAME_ALREADY_EXISTS`, `WEAK_PASSWORD`, `VALIDATION_ERROR`.
+  `NICKNAME_ALREADY_EXISTS`, `WEAK_PASSWORD`, `INVALID_MEMBER_IDENTITY`, `VALIDATION_ERROR`.
 
 ### `POST /auth/login`
 
@@ -124,7 +127,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 ```
 
 - 이미 연결된 Google `sub`이면 `signup`과 가입 필드는 무시하고 기존 회원으로 로그인한다.
-- 처음 보는 Google `sub`는 `signup: true`, 2~30자 닉네임, 두 필수 동의가 있어야 회원을 생성한다. Google 전용 회원에는 비밀번호 자격증명을 만들지 않는다.
+- 처음 보는 Google `sub`는 `signup: true`, 2~30자 닉네임, 두 필수 동의가 있어야 회원을 생성한다. 이름·휴대폰 번호(`realName`, `phoneNumber`)는 이메일 가입과 같은 규칙의 선택 값이다. Google 전용 회원에는 비밀번호 자격증명을 만들지 않는다.
 - 처음 보는 `sub`로 로그인만 요청하면 `409 GOOGLE_SIGNUP_REQUIRED`다.
 - 같은 이메일의 기존 자체 회원이 있으면 자동 병합하지 않고 `409 GOOGLE_ACCOUNT_LINK_REQUIRED`다. 자체 로그인 후 `/auth/google/link`를 사용한다.
 - 토큰의 서명·만료·발급자·대상 client ID·`sub`·검증 이메일을 확인하지 못하면 `401 INVALID_GOOGLE_ID_TOKEN`이다.
@@ -223,9 +226,34 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
   `400 INVALID_PASSWORD_RESET_TOKEN`, 이미 사용·재발급으로 무효화된 링크는
   `409 PASSWORD_RESET_TOKEN_ALREADY_USED`다.
 
+### `POST /auth/find-email`
+
+아이디(이메일) 찾기([ADR-0089](../adr/0089-member-identity-and-find-email.md)). 세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다.
+
+```json
+{
+  "realName": "홍길동",
+  "phoneNumber": "010-1234-5678"
+}
+```
+
+```json
+{
+  "accounts": [
+    { "maskedEmail": "us**@example.com", "loginMethods": ["LOCAL"] },
+    { "maskedEmail": "ho**@gmail.com", "loginMethods": ["GOOGLE"] }
+  ]
+}
+```
+
+- 이름이 정확히 같고 휴대폰 번호(숫자만 비교)가 같은 일반 회원을 모두 준다. 관리자 계정과 탈퇴 계정은 빼고, 정지 계정은 포함한다.
+- 휴대폰 번호를 인증하지 않으므로 이메일은 가린 값만 준다. 아이디 부분 앞 2글자(2글자 이하면 첫 글자) 뒤를 `**`로 바꾸고 도메인은 그대로 둔다.
+- 일치하는 계정이 없어도 `200`과 빈 `accounts`다. 이름·번호를 넣지 않고 가입한 회원도 찾을 수 없다.
+- 형식 오류는 `400 INVALID_MEMBER_IDENTITY`. IP당 1시간 10회, 같은 이름·번호 조합 1시간 5회를 넘으면 `429 FIND_EMAIL_RATE_LIMITED`다. 단일 API 인스턴스의 메모리 제한이다.
+
 ## 내 계정 API
 
-관리자 계정은 이 절의 닉네임 변경(`PATCH /account`), 이메일 인증 요청(`POST /account/email-verification`), 비밀번호 변경(`POST /account/password`), 탈퇴(`POST /account/withdrawal`)를 쓸 수 없고 `403 ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED`다. 관리자는 [관리자 내 계정](#관리자-내-계정)과 `POST /admin/auth/password`를 쓰고, 계정 정리는 최고 관리자의 이용 중지·해지로 한다([ADR-0086](../adr/0086-admin-levels-and-revocation.md)).
+관리자 계정은 이 절의 닉네임 변경(`PATCH /account`), 이름·휴대폰 번호 등록(`PUT /account/identity`), 이메일 인증 요청(`POST /account/email-verification`), 비밀번호 변경(`POST /account/password`), 탈퇴(`POST /account/withdrawal`)를 쓸 수 없고 `403 ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED`다. 관리자는 [관리자 내 계정](#관리자-내-계정)과 `POST /admin/auth/password`를 쓰고, 계정 정리는 최고 관리자의 이용 중지·해지로 한다([ADR-0086](../adr/0086-admin-levels-and-revocation.md)).
 
 ### `GET /account`
 
@@ -237,10 +265,13 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
   "email": "user@example.com",
   "nickname": "잡이스사용자",
   "emailVerified": false,
-  "loginMethods": ["LOCAL", "GOOGLE"]
+  "loginMethods": ["LOCAL", "GOOGLE"],
+  "realName": "홍길동",
+  "phoneNumber": "01012345678"
 }
 ```
 
+- `realName`·`phoneNumber`는 등록하지 않았으면 `null`이다. 번호는 숫자만 준다.
 - `LOCAL`은 비밀번호 자격증명이 있을 때, `GOOGLE`은 Google `sub` 연결이 있을 때만 포함한다.
 - `emailVerified`는 자체 이메일 인증을 완료했거나 검증된 Google 연결 이메일과 Jobis 로그인 이메일이 같을 때 `true`다.
 - Google 연결 이메일이 다르더라도 계정 연결이나 Jobis 로그인 이메일을 자동 변경하지 않는다.
@@ -259,6 +290,20 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
 - 성공은 `GET /account`와 같은 최신 계정 응답이다.
 - 중복은 `409 NICKNAME_ALREADY_EXISTS`, 길이 오류는 `400 INVALID_NICKNAME`이다.
 - 이메일 변경은 이 API의 범위가 아니다.
+
+### `PUT /account/identity`
+
+유효한 세션과 CSRF 토큰이 필요하다. 아이디 찾기용 이름·휴대폰 번호를 등록하거나 바꾼다([ADR-0089](../adr/0089-member-identity-and-find-email.md)).
+
+```json
+{
+  "realName": "홍길동",
+  "phoneNumber": "010-1234-5678"
+}
+```
+
+- 둘 다 필수다. 형식은 가입과 같고 틀리면 `400 INVALID_MEMBER_IDENTITY`다.
+- 성공은 `GET /account`와 같은 최신 계정 응답이다.
 
 ### `POST /account/email-verification`
 

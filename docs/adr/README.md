@@ -95,3 +95,4 @@
 | [0086](0086-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
 | [0087](0087-member-sanctions.md) | 회원 제재 종류·이력과 기간 정지 자동 해제 | 승인 |
 | [0088](0088-privacy-access-log.md) | 관리자 개인정보 조회 기록 분리·보관·점검 | 승인 |
+| [0089](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |

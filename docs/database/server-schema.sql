@@ -21,6 +21,8 @@ CREATE TABLE app_member (
   id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '회원 ID',
   email             VARCHAR(255) NOT NULL COMMENT '로그인 이메일. 소문자로 정규화하며 중복 불가',
   nickname          VARCHAR(30)  NOT NULL COMMENT '서비스 표시 이름. 중복 불가',
+  real_name         VARCHAR(50)  NULL     COMMENT '실명. 아이디 찾기 본인 확인용. 탈퇴 시 비운다 (ADR-0089)',
+  phone_number      VARCHAR(20)  NULL     COMMENT '휴대폰 번호. 숫자만 저장한다 (예: 01012345678). 인증하지 않은 값이며 아이디 찾기 본인 확인용. 탈퇴 시 비운다 (ADR-0089)',
   role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. ADMIN 계정은 관리자가 발급하며 일반 회원을 승격하지 않는다. 발급·이용 중지는 admin_audit_log(ADMIN_ACCOUNT_CREATE·ROLE_REVOKE), 첫 관리자 생성은 ADMIN_BOOTSTRAP에 남긴다 (WF-ADM-01, ADR-0072)',
   status            VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT '상태. ACTIVE | SUSPENDED | WITHDRAWN. 정지 시 로그인·자동 지원 실행을 차단하고 진행 중 실행은 SYSTEM 중단한다 (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
@@ -35,12 +37,13 @@ CREATE TABLE app_member (
   PRIMARY KEY (id),
   UNIQUE KEY uk_member_email (email),
   UNIQUE KEY uk_member_nickname (nickname),
+  KEY idx_member_phone (phone_number),
   CONSTRAINT ck_member_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
   CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL)),
   CONSTRAINT ck_member_suspended_until CHECK (suspended_until IS NULL OR status = 'SUSPENDED'),
   CONSTRAINT ck_member_agreement CHECK (role = 'ADMIN' OR (terms_agreed_at IS NOT NULL AND privacy_agreed_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 전화번호·광고 수신 동의는 받지 않는다 (WF-ACC-02)';
+  COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 이름·휴대폰 번호는 아이디 찾기용으로만 받고 광고 수신 동의는 받지 않는다 (WF-ACC-02, ADR-0089)';
 
 CREATE TABLE member_credential (
   member_id             BIGINT       NOT NULL COMMENT '회원 ID',

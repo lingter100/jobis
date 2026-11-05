@@ -14,6 +14,8 @@ erDiagram
         BIGINT id PK
         VARCHAR email UK "로그인 식별자"
         VARCHAR nickname UK
+        VARCHAR real_name "아이디 찾기용, 선택"
+        VARCHAR phone_number "숫자만, 미인증, 선택"
         VARCHAR role "USER | ADMIN"
         VARCHAR status "ACTIVE | SUSPENDED | WITHDRAWN"
         DATETIME suspended_at
@@ -91,7 +93,7 @@ erDiagram
 - 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
 - 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
-- 전화번호·광고 수신 동의는 받지 않는다.
+- 이름·휴대폰 번호는 아이디 찾기용으로만 받는다. 번호는 인증하지 않고 숫자만 저장하며, 탈퇴 시 비운다([ADR-0089](../adr/0089-member-identity-and-find-email.md)). 광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
 - 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)). 권한 단계·프로필·해지는 `admin_profile`에 둔다 ([ADR-0086](../adr/0086-admin-levels-and-revocation.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
