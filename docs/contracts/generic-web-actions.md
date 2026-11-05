@@ -184,6 +184,7 @@ PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 can
 - 신규 범위 승인에만 `sourceAllocationPolicy:{version:'source-record-allocation.v1',defaultOrder:'approved_display_order',constraintsFirst:true}`를 명시한다. 중앙은 현재 profile revision과 실제 저장 이력 표시순서 `sourceRecordOrder`를 함께 고정한다. 선택 배열·UUID·gN 순서로 대신하지 않는다. V36의 nullable `source_allocation_policy_json` 한 컬럼에만 저장하며, 기존 null 행은 새 기능을 광고하지 않는다. 기존 preview/선택 원본과 이미 받은 영수증은 변경하지 않는다.
 - `/program`은 새 정책이 있을 때만 `sourceAllocationContract:'source-record-allocation.v1'`, 고정 정책과 `approvedMaterials[].sourceDisplayOrder`를 보낸다. 이 식별자와 순서는 인증된 PC용이다. 모델에는 가명 `gN`, 이력 종류·사용자 제목·필드명·공개 선택지와 원본의 일치 인덱스만 전달한다. 원본 값·UUID·파일 bytes는 보내지 않는다.
 - `POST /actions/allocate-source`는 기존 기기·작업·lease·sequence·세션·관찰 hash·pageRevision·action과 `sourceScopeKey`, `sourceGroupObservation`을 받는다. 그룹에는 현재 관찰의 fieldRefs 2~64개, owner label, 직접 연결 descriptions, 안내 instructions(64개/개당1,000자/합계8,000자), instructionCoverage, repeatEvidence, orderConstraint를 넣는다. 중앙은 저장된 같은 관찰에서 필드·선택지를 재구성한다. PC가 원문 필드를 새로 만드는 계약이 아니다.
+- 새 배정 요청은 `sourceGroupObservation.otherOccupiedGroups`를 반드시 명시한다. 같은 관찰에서 값이 있는 다른 반복 카드별 `{sourceScopeKey,fieldRefs}` 목록이며, 없으면 `[]`다. 선택 카드와 겹치는 범위·중복 참조·관찰에 없는 요소를 거절한다. 중앙은 기존 값/선택의 증거를 승인 원본과 대조해 다른 카드가 사용하는 이력을 후보에서 제외한다. 원문을 모델에 보내거나 다른 카드의 입력 ACK를 만드는 기능이 아니다. 미확인/충돌한 기존 카드를 표시순서로 덮어 해결하지 않는다(ADR-0135). 기존 같은 sequence 재전송은 원래 hash의 멱등 확인을 유지한다.
 - 내부 AI `/internal/source-record/suggest`는 명시적으로 호환인 `compatible_refs` 전체, 정보가 부족한 `uncertain_refs`, 배정 **순서 지시**만 나타내는 `constraint_status`를 반환한다. 학위·종류 선택지와 필수 입력 조건은 호환 집합 판정에 사용하며 그 자체가 순서 지시는 아니다. `specified`는 최근순·시간순·학위순 같은 실제 순서 지시, `none_confirmed`는 안내를 완전히 관찰했고 순서 지시가 없는 경우, `uncertain`은 순서 판단에 필요한 안내가 부족하거나 모호한 경우다. 기존 텍스트 자료 모델 설정과 내부 인증을 재사용한다. 실제 토큰 검사에 출력 512토큰을 포함하며 초과·토크나이저 장애 시 생성하지 않는다. `null`/불확실을 성공이나 임의 첫 후보로 바꾸지 않는다.
 - 호환 1개는 `model_unique`다. 여러 호환 후보는 명시 동등 순서(`stable_equivalent`) 또는 완전히 관찰된 안내에서 추가 제약 없음이 확인되고 사용자가 승인한 기본 표시순서(`approved_display_order`)일 때만 배정한다. 명시된 순서·학위 제약이 우선이며, 불완전 관찰이나 정렬에 필요한 정보 부족은 보류한다. 모델의 제약 판단은 서버가 DOM을 직접 검증했다는 뜻이 아니다.
 - allocated 응답은 allocationId, sourceRecordRef/sourceGroupAlias, eligibleSourceRecordRefs, groupObservationSha256, materialScopeHash, siteSessionId/sourceScopeKey/sequence, expiresAt, selectionMode/constraintStatus를 포함한다. `inputAuthorized:false`, `submissionAuthorized:false`이며 실행권이 아니다. 후보가 객관적으로 없는 경우만 별도 `not_applicable`을 반환하고 모호함과 구분한다.
@@ -191,3 +192,9 @@ PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 can
 - `completion.remainingSourceRecords`는 `{sourceRecordRef,sourceGroupAlias,status:'unassigned'|'assigned_unconfirmed',allocationId}` 최대 160개다. 중앙은 원장의 실제 호환 집합에서 verified 묶음을 뺀 집합과 정확히 대조한다. 남은 항목이 있는데 빈 배열/누락을 보내거나 blocked:false를 보내면 거절한다. 일반 미사용 승인 자료 전체를 이 분모에 넣지는 않는다. 묶음 첫 ACK는 그 묶음 전체 필드 입력 완료가 아니므로, 개별 필드 coverage와 저장·새 연결 재조회 검증은 별도로 남는다.
 
 검증은 H2 기반 기존 프로그램 API 67건과 새 AI/기존 모델 설정의 모의 HTTP 계약 42건이다. 실제 모델 호출·새 지원 작업·외부 사이트 쓰기는 하지 않았다. 이 계약과 기본순서 정책이 기존 평가 결과에 소급 적용되거나 실제 반복 지원서 완주로 인정되는 것은 아니다.
+
+### 결과 전송이 수락되지 않은 중단
+
+확인 완료되지 않은 행동은 `/actions/result`에 넣었다는 이유만으로 ACK가 되지 않는다. 중앙은 `WEB_ACTION_RECEIPT_ACK_REQUIRED`로 거절하고 해당 원장의 `issued` 상태를 보존한다.
+
+재개 후 새 결과가 수락되지 않고 실패 보고만 온 경우, 조회는 이전 `result_json`을 현재 결과처럼 재사용하지 않는다. 이전 값은 `previousResult`로 구분하고, 현재 결과에는 실제 verified 영수증과 미확정 행동을 따로 보여준다. 과거 completion/readback으로 새 실행을 완료 처리하지 않는다. 이는 표시용 조회 변경이며 원래 ACK hash·실행권·원문 결과를 수정하는 복구 작업이 아니다.
