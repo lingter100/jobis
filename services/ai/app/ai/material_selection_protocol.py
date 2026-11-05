@@ -1,6 +1,7 @@
 """실험과 제품이 공유하는 자료 참조 선택 프롬프트·출력 검증. GPU 의존성은 없다."""
 
 import json
+import re
 
 NONE = "__none__"
 PROMPT = """입력 필드의 요구와 저장 자료를 비교하여 대응하는 자료 하나를 선택하세요.
@@ -12,9 +13,33 @@ PROMPT = """입력 필드의 요구와 저장 자료를 비교하여 대응하�
 """
 
 
-def messages(field, candidates):
+def presented_field(field, presentation="original"):
+    """조립된 행 설명의 원문은 보존하고, 유일하게 구분되는 질문 이름만 앞에 둔다."""
+    if presentation not in {"original", "generated-leaf.v1"}:
+        raise ValueError("MATERIAL_PRESENTATION_INVALID")
+    if presentation == "original" or field.get("kind") == "file":
+        return field
+    label = field.get("label")
+    if not isinstance(label, str) or label.count("\n") != 1:
+        return field
+    scope, composite = label.split("\n")
+    if not scope or scope != scope.strip() or not composite.startswith(scope + " "):
+        return field
+    suffix = composite[len(scope) + 1:]
+    markers = list(re.finditer(r" ([1-9][0-9]?)행 ", suffix))
+    if len(markers) != 1:
+        return field
+    marker = markers[0]
+    group, leaf = suffix[:marker.start()], suffix[marker.end():]
+    if not group or not leaf or group != group.strip() or leaf != leaf.strip():
+        return field
+    # 후보/정답을 읽지 않는다. 서버 설명을 잘라 버리지 않고 별도 원문으로 함께 전달한다.
+    return {**field, "label": scope + "\n" + leaf, "source_label": label}
+
+
+def messages(field, candidates, *, presentation="original"):
     return [{"role": "system", "content": PROMPT}, {"role": "user", "content": json.dumps(
-        {"field": field, "candidates": candidates}, ensure_ascii=False)}]
+        {"field": presented_field(field, presentation), "candidates": candidates}, ensure_ascii=False)}]
 
 
 def selection_schema(candidates):

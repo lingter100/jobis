@@ -115,10 +115,11 @@ class MaterialContextExceeded(ValueError):
 
 async def select(client, endpoint, model, item, requests=None):
     candidates = [c.model_dump(exclude_none=False) for c in item.candidates]
+    presentation = "original" if item.field.kind == "file" else os.environ.get("TEXT_MATERIAL_MATCH_PRESENTATION", "original")
     body = {"model": model, "temperature": 0, "seed": 214, "max_tokens": 128,
             "add_generation_prompt": True, "add_special_tokens": False,
             "chat_template_kwargs": {"enable_thinking": False},
-            "messages": messages(item.field.model_dump(), candidates),
+            "messages": messages(item.field.model_dump(), candidates, presentation=presentation),
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "material_selection", "strict": True, "schema": selection_schema(candidates)}}}
     # 행동 서비스가 local_endpoint를 가져가므로 호출 시 가져와 순환 초기화를 피한다.
@@ -188,6 +189,8 @@ async def suggest(request: Request, response: Response):
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
     policy = os.environ.get("MATERIAL_MATCH_POLICY", "order_consensus")
     if policy not in {"single", "order_consensus"}:
+        raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
+    if os.environ.get("TEXT_MATERIAL_MATCH_PRESENTATION", "original") not in {"original", "generated-leaf.v1"}:
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED")
     raw = bytearray()
     async for chunk in request.stream():
