@@ -30,7 +30,8 @@ test('자격증 그룹 증빙은 경력·어학과 구분하고 지원하는 형
   const page=await browser.newPage();await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><div><input type="file" id="proof" hidden multiple><input type="text" hidden name="fileCount.certificate_8.0.sections.1.value" value="0"><label for="proof">파일 첨부하기</label></div>'}));await page.goto(target.pageUrl);
   const g={formId:'certificate_8',title:'자격증',code:'certificate',limitAppendCount:10,sections:[{id:1,title:'자격증명',formType:'certificates',code:'certificate_name'},{id:2,title:'파일첨부',code:'attach_file',formType:'file',attrs:{guideDesc:{allowedFileFormat:'doc,pdf,image',allowedFileSize:'100'}},rules:{minCount:{value:0},maxCount:{value:100}}}]};
   const source={forms:[{code:'skill',subCtgs:[g]}]};let c=await captureFairyUploads(page,source);assert.equal(c.fields[0].filePurpose,'CERTIFICATE');assert.deepEqual(c.fields[0].accept,['.pdf','.png','.jpg','.jpeg']);assert.equal(c.fields[0].maxBytes,10485760);
-  g.sections[0].formType='languageTests';assert.equal((await captureFairyUploads(page,source)).fields.length,0);
+  g.sections[0].formType='languageTests';c=await captureFairyUploads(page,source);assert.equal(c.fields[0].filePurpose,'LANGUAGE_TEST');assert.equal(c.fields[0].maxBytes,10485760);
+  g.sections[1].code='unconfirmed_file';assert.equal((await captureFairyUploads(page,source)).fields.length,0);g.sections[1].code='attach_file';
   g.sections[0].formType='certificates';g.sections[1].attrs.guideDesc.allowedFileFormat='doc';assert.equal((await captureFairyUploads(page,source)).fields.length,0);
   g.sections[1].attrs.guideDesc.allowedFileFormat='pdf';g.sections[1].rules.minCount.value=2;assert.equal((await captureFairyUploads(page,source)).fields.length,0);
  }finally{await browser.close();}

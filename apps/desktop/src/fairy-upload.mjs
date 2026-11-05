@@ -3,6 +3,7 @@ const require=(ok,code='PC_FAIRY_UPLOAD_INVALID')=>{if(!ok)throw Error(code);};
 export function fairyFilePurpose(binding){
  if(binding?.mode!=='file')return null;
  if(binding.scope==='경력'&&/(경력|재직)증명서/.test(binding.label))return 'EMPLOYMENT_PROOF';
+ if(binding.scope==='어학'&&binding.filePurpose==='LANGUAGE_TEST')return 'LANGUAGE_TEST';
  return binding.scope==='자격증'&&binding.filePurpose==='CERTIFICATE'?'CERTIFICATE':null;
 }
 /** 안내가 생략된 자격증 첨부도 DOM 제한과 제품의 10MiB 상한을 함께 적용한다. */

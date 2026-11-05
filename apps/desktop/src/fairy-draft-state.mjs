@@ -18,7 +18,7 @@ function normalizedValues(form,added){
    for(const k of ['limitAppendCount','hasTitled','requiredCount','isRequired'])if(Object.hasOwn(row,k)){require(equal(row[k],group[k]),'PC_DRAFT_FORM_METADATA_CHANGED');delete row[k];}
    for(const s of row.sections||[]){
     // 검색 코드가 없는 기존 항목에 브라우저가 추가한 빈 숨김 칸은 선택 완료 증거가 아니다.
-    const key={certificates:'certificates_code',majors:'majors_code',organizations:'organizations_code'}[s.formType];if(key&&s[key]==='')delete s[key];
+    const key={certificates:'certificates_code',majors:'majors_code',organizations:'organizations_code',languageTests:'languageTests_code'}[s.formType];if(key&&s[key]==='')delete s[key];
    }
   }
  }

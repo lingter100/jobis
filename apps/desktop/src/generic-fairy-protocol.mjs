@@ -116,6 +116,8 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
       const section=fairyGroups(state.before.form).find(g=>g.formId===binding.groupId)?.sections[binding.section];
       const policy=fairyUploadPolicy(section,upload,fairyFilePurpose(binding));fail(policy,'PC_GENERIC_PROTOCOL_FILE_UNSUPPORTED');
       meta.accept=policy.accept;
+      // 파일명 추측 대신 서버의 languageTests/attach_file 구조로 증빙 용도를 설명한다.
+      if(fairyFilePurpose(binding)==='LANGUAGE_TEST')meta.description=[raw.description,'어학 시험 증빙'].filter(Boolean).join(' ');
     }
     return {meta,binding};
   }
