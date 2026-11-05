@@ -4,6 +4,8 @@ import { approvedPageAsset,genericDigest,genericIrreversibleUrl,genericOrigin,ge
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericAttachmentRegion } from './generic-file-selection.mjs';
 import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
+import { genericFieldOwner } from './generic-field-owner.mjs';
+import { uniqueGenericGroupMatches } from './generic-group-transition.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -13,7 +15,9 @@ export async function genericReadbackExpectation(snapshot,receipt,material){
   const target=snapshot.targets.get(receipt.selection?.controlledElementRef??receipt.elementRef);if(!target)return null;
   const meta=await target.handle.evaluate(describeGenericElement);
   return {operationId:receipt.operationId,elementRef:receipt.elementRef,materialRef:material.materialRef,sourceSha256:material.sha256,
-    pageUrl:snapshot.pageUrl,surface:surface(target.meta),stateSha256:genericDigest(meta.state),
+    pageUrl:snapshot.pageUrl,frameUrl:target.frameUrl,surface:surface(target.meta),stateSha256:genericDigest(meta.state),
+    ...(target.coverageScope?{sourceScopeKey:target.coverageScope.key}:{}),
+    ...(material.sourceRecordRef?{sourceRecordRef:material.sourceRecordRef}:{}),
     ...(receipt.conditionalEffects?.length?{conditionalEffects:structuredClone(receipt.conditionalEffects)}:{}),
     ...(material.kind==='file'?{file:{...material.file,purpose:material.purpose}}:{})};
 }
@@ -69,6 +73,49 @@ async function attached(target,file,page,origin,signal){
   return result;
 }
 
+/** 새 연결의 반복 카드는 확인된 구조/원문 hash 집합을 카드 안에서 함께 대조한다. */
+async function readbackGroups(snapshot,expectations,page,origin,signal){
+  const scopes=new Map(),frames=new Map(),groups=new Map(),structures=new Map(),exact=new Map(),cache=new Map();
+  for(const expected of expectations)if(expected.sourceScopeKey){if(!scopes.has(expected.sourceScopeKey))scopes.set(expected.sourceScopeKey,[]);scopes.get(expected.sourceScopeKey).push(expected);}
+  const matchSurface=(target,expected)=>(!expected.frameUrl||target.frameUrl===expected.frameUrl)&&genericDigest(surface(target.meta))===genericDigest(expected.surface);
+  try{
+    for(const target of snapshot.targets.values()){
+      if(![...scopes.values()].some(rows=>rows.some(expected=>matchSurface(target,expected))))continue;
+      if(!frames.has(target.frame))frames.set(target.frame,await target.frame.evaluateHandle(()=>({owners:new WeakMap(),next:0})));
+      const owner=await target.handle.evaluateHandle(genericFieldOwner);
+      try{if(!await owner.evaluate(element=>!!element))continue;
+        const local=await owner.evaluate((element,state)=>{if(!state.owners.has(element))state.owners.set(element,++state.next);return state.owners.get(element);},frames.get(target.frame));
+        const key=[...frames.keys()].indexOf(target.frame)+':'+local;
+        if(!groups.has(key))groups.set(key,{key,targets:[]});groups.get(key).targets.push(target);
+      }finally{await owner.dispose();}
+    }
+    for(const [scope,expected] of scopes){const candidates=[];
+      for(const group of groups.values()){
+        const pairs=expected.map(item=>({expected:item,targets:group.targets.filter(target=>matchSurface(target,item))}));
+        if(pairs.every(pair=>pair.targets.length===1))candidates.push({group,pairs});
+      }
+      structures.set(scope,candidates);const checked=[];
+      // 동일한 여러 카드 중 텍스트 한 값만으로 원본 행을 선택하지 않는다.
+      const anchors=new Set(expected.map(item=>genericDigest(item.surface))).size;
+      if(candidates.length>1&&anchors<2&&!expected.every(item=>item.file)){exact.set(scope,[]);continue;}
+      for(const candidate of candidates){let valid=true;
+        for(const pair of candidate.pairs){const target=pair.targets[0],item=pair.expected;
+          if(item.file){const key=target.element.ref+':'+item.materialRef;
+            if(!cache.has(key))cache.set(key,await attached(target,item.file,page,origin,signal));
+            valid&&=cache.get(key).status==='bytes_match';
+          }else{valid&&=genericDigest(target.meta.state)===item.stateSha256;
+            if(valid)for(const effect of item.conditionalEffects??[])valid&&=await verifyGenericConditionalEffect(target,effect);}
+        }
+        if(valid)checked.push(candidate);
+      }exact.set(scope,checked);
+    }
+    const matched=uniqueGenericGroupMatches(exact),structural=uniqueGenericGroupMatches(structures);
+    // 고유한 구조 하나는 기존의 단일 필드 읽기와 동일하다. 파일 표시만 확인됐으면 그 수준을 보존한다.
+    for(const [scope,match] of structural)if(!matched.has(scope)&&![...matched.values()].some(item=>item.group===match.group))matched.set(scope,match);
+    return {scopes,matched,cache};
+  }finally{await Promise.all([...frames.values()].map(frame=>frame.dispose()));}
+}
+
 /** 새 보호 연결에서 이미 방문한 URL만 GET으로 다시 읽는다. 입력·업로드·저장은 실행하지 않는다. */
 export async function verifyGenericReadback({sourcePage,expectations,openReadback,context,signal,assertPublicUrl}){
   genericRequire(typeof openReadback==='function'&&expectations.length>0,'PC_GENERIC_READBACK_UNAVAILABLE');
@@ -100,15 +147,19 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       let snapshot;
       try{
         snapshot=await stable(page,{...context,includeDisabled:true},signal);
-        for(const expected of expectations.filter(item=>item.pageUrl===url)){
+        const pageExpectations=expectations.filter(item=>item.pageUrl===url),grouped=await readbackGroups(snapshot,pageExpectations,page,context.allowedOrigin,signal);
+        for(const expected of pageExpectations){
           const base={operationId:expected.operationId,materialRef:expected.materialRef,sourceSha256:expected.sourceSha256};
-          const matches=[...snapshot.targets.values()].filter(item=>genericDigest(surface(item.meta))===genericDigest(expected.surface));
-          if(expected.file){files.push({...base,...(matches.length===1?await attached(matches[0],expected.file,page,context.allowedOrigin,signal):
-            {status:matches.length?'ambiguous':'missing',verificationLevel:'none'})});}
+          const group=expected.sourceScopeKey?grouped.matched.get(expected.sourceScopeKey):null;
+          const candidates=expected.sourceScopeKey?(group?.group.targets??[]):[...snapshot.targets.values()];
+          const matches=candidates.filter(item=>(!expected.frameUrl||item.frameUrl===expected.frameUrl)&&genericDigest(surface(item.meta))===genericDigest(expected.surface));
+          const unresolved=!!expected.sourceScopeKey&&!group;
+          if(expected.file){files.push({...base,...(matches.length===1?(grouped.cache.get(matches[0].element.ref+':'+expected.materialRef)??await attached(matches[0],expected.file,page,context.allowedOrigin,signal)):
+            {status:matches.length||unresolved?'ambiguous':'missing',verificationLevel:'none'})});}
           else{let conditions=true;if(matches.length===1)for(const effect of expected.conditionalEffects??[])
             conditions&&=await verifyGenericConditionalEffect(matches[0],effect);
             fields.push({...base,status:matches.length===1?(genericDigest(matches[0].meta.state)===expected.stateSha256&&conditions?'exact_match':'mismatch'):
-              matches.length?'ambiguous':'missing',...(matches.length===1?{stateSha256:genericDigest(matches[0].meta.state)}:{})});}
+              matches.length||unresolved?'ambiguous':'missing',...(matches.length===1?{stateSha256:genericDigest(matches[0].meta.state)}:{})});}
         }
       }finally{await snapshot?.close();}
     }
