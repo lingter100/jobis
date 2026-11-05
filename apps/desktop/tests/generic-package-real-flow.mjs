@@ -57,18 +57,20 @@ export function realFlowRecovery(config,receipts){
   if(!config.protocolRecoverySourceJobId)return {required:false,verified:true};
   const saves=receipts.filter(row=>row.saveRequested===true),proof=saves[0]?.protocolRecovery;
   const newUploads=receipts.filter(row=>row.action==='upload').length;
+  const methodsFor=row=>Array.isArray(row.network?.requestMethods)?row.network.requestMethods:
+    Array.isArray(row.network?.requestHashes)?row.network.requestHashes.map(request=>request.method):null;
   const networkComplete=receipts.length>0&&receipts.every(row=>Number.isSafeInteger(row.network?.writeRequests)&&
-    Array.isArray(row.network?.requestHashes)&&row.network.writeRequests===row.network.requestHashes.length);
-  const writes=receipts.flatMap(row=>row.network?.requestHashes??[]),putRequests=writes.filter(row=>row.method==='PUT').length;
-  const postRequests=writes.filter(row=>row.method==='POST').length;
+    row.network.writeRequests>=0&&Array.isArray(methodsFor(row))&&row.network.writeRequests===methodsFor(row).length&&
+    methodsFor(row).every(method=>['POST','PUT','PATCH'].includes(method)));
+  const methods=receipts.flatMap(row=>methodsFor(row)??[]),putRequests=methods.filter(method=>method==='PUT').length;
+  const postRequests=methods.filter(method=>method==='POST').length;
   const verified=saves.length===1&&proof?.version==='fairy-prepared-draft-recovery.v1'&&
     proof.priorJobId===config.protocolRecoverySourceJobId&&/^[a-f0-9]{64}$/.test(proof.recoverySha256??'')&&
     proof.restoredFields===config.expectedRecovery.restoredFields&&proof.restoredFiles===config.expectedRecovery.restoredFiles&&
     proof.domInputs===0&&proof.fileTransfers===0&&proof.currentDomVerified===false&&
-    newUploads===0&&networkComplete&&writes.length===1&&postRequests===1&&putRequests===0&&
-    writes.every(row=>row.responseReceived===true&&row.httpStatus>=200&&row.httpStatus<300);
+    newUploads===0&&networkComplete&&methods.length===1&&postRequests===1&&putRequests===0;
   return {required:true,verified,proof:proof??null,newUploads,networkComplete,putRequests,postRequests,
-    restoredEvidenceIsNewDomInput:false,restoredEvidenceIsNewUpload:false};
+    responseStatusVerified:false,freshReadbackRequired:true,restoredEvidenceIsNewDomInput:false,restoredEvidenceIsNewUpload:false};
 }
 
 export function validatePackageRealFlow(config,root){

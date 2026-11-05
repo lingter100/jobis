@@ -176,4 +176,9 @@ test('복구 본문 결합 증거는 새 입력·업로드와 분리하고 실�
   assert.equal(realFlowRecovery(scope,[{...receipt,network:{writeRequests:1,requestHashes:[{method:'PUT',responseReceived:true,httpStatus:200}]}}]).verified,false);
   assert.equal(realFlowRecovery(scope,[{action:'upload',network:{writeRequests:0,requestHashes:[]}},receipt]).verified,false);
   assert.equal(realFlowRecovery(scope,[receipt,receipt]).verified,false);
+  const projected={...receipt,network:{writeRequests:1,requestMethods:['POST']}};
+  const result=realFlowRecovery(scope,[{action:'select',network:{writeRequests:0,requestMethods:[]}},projected]);
+  assert.equal(result.verified,true);assert.equal(result.responseStatusVerified,false);assert.equal(result.freshReadbackRequired,true);
+  assert.equal(realFlowRecovery(scope,[{...projected,network:{writeRequests:2,requestMethods:['POST']}}]).verified,false);
+  assert.equal(realFlowRecovery(scope,[{...projected,network:{writeRequests:1,requestMethods:['GET']}}]).verified,false);
 });
