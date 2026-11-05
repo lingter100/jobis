@@ -60,6 +60,8 @@ node tests/generic-package-auth.mjs <package-v12> <package-auth-repeat-v1.dpapi>
 | 전체 완주 |실패, `needs_review`|
 | 중단 보존 |기존4개 입력과 살아 있는 브라우저를 제품의10분 유효기간까지 보관, 자동 재개0|
 
+10:15 유효기간 종료 후 미저장 브라우저는 닫혔고 `live-final-result.json`의 기존4개 영수증·실패 상태는 그대로 보존했다. 합성 서버 기록도 POST0·임시저장0·최종제출0이었다. 이를 저장된 지원서로 취급하지 않는다. 10:23 우리 비교 서버 종료를 확인했고 최대 GPU 표본은29,304MiB(28.617GiB)였다. 추가 학습은 하지 않았다.
+
 출력의 `PC_INPUT_ACTION_UNCONFIRMED`는 원래 `WEB_ACTION_MATERIAL_UNCERTAIN`이 일반 오류로 치환된 결과로 좁혔다. 중앙 resolver는 정상 계약 응답의 `material_ref:null`에 이 코드를 내며, coverage의 학교명 `ambiguous`·자료/operationRef 없음과 일치한다. 실행기 학교 선택이나 전송 권한 실패로 분류하지 않는다. 이 오류를 구분하는 후속 PC/웹 안내는 `e95997cf`·`3a7adfe7`이며 현재 실패 출력 자체는 수정하지 않았다.
 
 패키지 sourceRevision `3097d7f9cffa25fc2950bf97f3cda240184a0ec3`, ASAR SHA256 `acde5592929b497831dde307d1d410d308bffbe28033c36e92e154f74327bc46`, 웹 manifest SHA256 `c336ea36d967501e00f69db86d7ffab3684a6330f445461a0fb5307164397244`다. 사전v11의 로그인·PC 연결·로그아웃 확인과 이번 실제 모델 입력을 구분한다.
