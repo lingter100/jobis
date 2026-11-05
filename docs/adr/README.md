@@ -153,3 +153,4 @@
 | [0136](0136-verified-scope-draft-phase.md) | 확인된 입력 범위의 임시저장 판단 단계 분리 | 제안 |
 | [0137](0137-generic-site-protocol-evidence.md) | 범용 판단과 사이트 저장 증거의 어댑터 연결 | 제안 |
 | [0138](0138-unsaved-view-retention-authorization.md) | 미저장 화면 보존과 쓰기 권한 만료 분리 | 승인 |
+| [0139](0139-verified-pending-selection.md) | 확인된 진행 상태에 따른 남은 선택 단계 분리 | 제안 |
