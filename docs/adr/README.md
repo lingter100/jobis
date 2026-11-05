@@ -87,7 +87,7 @@
 | [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
 | [0071](0071-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
 | [0072](0072-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 (권한 회수 방식은 ADR-0086으로 일부 대체) |
-| [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 (2026-11-04 보관 30일 확정·답변 알림 추가 기록) |
+| [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 (2026-11-04 보관 30일 확정·답변 알림, 2026-11-05 탈퇴 회원 문의 정리 추가 기록) |
 | [0074](0074-posting-extract-serve-8b.md) | 공고 분석 서비스 모델을 8B 정답 500건 학습 모델로 교체 | 승인 |
 | [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |

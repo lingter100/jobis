@@ -738,7 +738,7 @@ WF-ADM-09·[ADR-0073](../adr/0073-inquiry-conversation.md). 관리자 세션이 
 
 ### 문의 답변 알림
 
-관리자 답변이 새로 저장되면 다음을 한다. 둘 다 답변 본문·문의 내용을 넣지 않는다.
+관리자 답변이 새로 저장되면 다음을 한다. 둘 다 답변 본문·문의 내용을 넣지 않는다. 문의한 회원이 탈퇴했으면 둘 다 보내지 않는다.
 
 - **서비스 알림:** 답변과 같은 트랜잭션에서 `notification`에 `INQUIRY_ANSWERED` 1건을 만든다(제목 "문의에 답변이 등록되었어요", 메시지에 접수번호). [알림 API](favorites-notifications.md) 응답의 `inquiryId`로 고객센터 1:1 문의(`/support/?tab=inquiry&inquiry={id}`)로 이동한다. 이 알림의 `postingId`·`targetStatus`는 `null`이다. 문의가 보관 기간 뒤 삭제되면 알림도 함께 지운다.
 - **안내 메일:** 문의에 `replyEmail`이 있을 때만 답변 저장(커밋) 뒤 "[Jobis] 문의에 답변이 등록되었습니다" 메일을 보낸다. 링크는 위 고객센터 주소다. `INQUIRY_ANSWER_MAIL_ENABLED=true`와 `INQUIRY_ANSWER_MAIL_FROM`·`SMTP_HOST`가 있어야 보내고, 발송에 실패해도 답변은 성공이며 서버 로그에 문의 ID와 오류 유형만 남긴다.
@@ -752,7 +752,7 @@ WF-ADM-09·[ADR-0073](../adr/0073-inquiry-conversation.md). 관리자 세션이 
 
 ### 정리 작업
 
-API가 매일 03:30(한국 시간)에 실행한다. 마지막 답변 뒤 7일(`INQUIRY_AUTO_CLOSE_AFTER`) 동안 사용자 응답이 없는 `ANSWERED` 문의를 `CLOSED`(사유 "자동 종료")로 바꾸고, 종료 후 30일(`INQUIRY_RETENTION`)이 지난 문의를 첨부·대화와 함께 삭제한다. 시스템 동작이라 감사 로그 대신 서버 로그에 건수만 남긴다. `INQUIRY_CLEANUP_ENABLED=false`면 실행하지 않는다.
+API가 매일 03:30(한국 시간)에 실행한다. 마지막 답변 뒤 7일(`INQUIRY_AUTO_CLOSE_AFTER`) 동안 사용자 응답이 없는 `ANSWERED` 문의를 `CLOSED`(사유 "자동 종료")로 바꾸고, 탈퇴한 회원의 미종료 문의를 `CLOSED`(사유 "회원 탈퇴")로 바꾸며, 종료 후 30일(`INQUIRY_RETENTION`)이 지난 문의를 첨부·대화와 함께 삭제한다. 탈퇴해도 문의를 바로 지우지 않고 다른 문의와 같이 종료 후 30일을 여유 기간으로 둔다. 시스템 동작이라 감사 로그 대신 서버 로그에 건수만 남긴다. `INQUIRY_CLEANUP_ENABLED=false`면 실행하지 않는다.
 
 ## 관리자 신고 API
 
