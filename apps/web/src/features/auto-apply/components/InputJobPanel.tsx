@@ -110,17 +110,26 @@ export function InputJobPanel({
   const pendingRechecks = useRef<Record<string, string>>({});
   const [programs, setPrograms] = useState<Record<string, ActionProgram>>({});
   const [confirmed, setConfirmed] = useState(false);
+  const [recoverySourceJobId, setRecoverySourceJobId] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const creatingProgram = useRef(false);
   const genericReady = devices.some((device) => device.deviceId === deviceId && device.online && device.capabilities?.includes("generic-action.v1"));
+  const recoveryReady = devices.some((device) => device.deviceId === deviceId && device.online && device.capabilities?.includes("generic-protocol-recovery.v1"));
+  // 화면의 후보 표시는 복구 가능 판정이 아니다. 중앙과 PC가 원 ACK·현재 원본을 다시 대조한다.
+  const recoveryCandidates = jobs.filter((job) => job.ownerId === selection.expectedOwnerId && job.deviceId === deviceId &&
+    job.postingId === selection.postingId && job.positionId === selection.positionId && job.executionMode === "generic-action.v1" &&
+    ["needs_review", "expired"].includes(job.state) && job.result?.latestResultAccepted !== false &&
+    job.result?.receipts?.some((receipt) => receipt.action === "upload" && receipt.verified === true));
   const lifetime = useRef<AbortController | null>(null),
     observed = useRef(new Set<string>());
   const callback = useRef(onObserved);
   useEffect(() => {
     callback.current = onObserved;
   }, [onObserved]);
+  useEffect(() => { setRecoverySourceJobId(""); setConfirmed(false); },
+    [selection.expectedOwnerId, selection.postingId, selection.positionId, previewHash]);
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -225,11 +234,15 @@ export function InputJobPanel({
   async function approveProgram() {
     if (busy || creatingProgram.current || request || !lifetime.current || !previewHash || !targetSummary) return;
     if (!pendingProgram.current && (!confirmed || !genericReady || !materials.length || jobs.some((job) => activeStates.includes(job.state)))) return;
+    if (!pendingProgram.current && recoverySourceJobId && (!recoveryReady || !recoveryCandidates.some((job) => job.id === recoverySourceJobId))) {
+      setError("선택한 이전 전송 기록을 현재 PC에서 다시 확인할 수 없습니다. 새 입력을 시작하지 않았습니다."); return;
+    }
     const input = pendingProgram.current ?? {
       jobId: crypto.randomUUID(),
       body: {
         id: crypto.randomUUID(), deviceId, expectedOwnerId: selection.expectedOwnerId,
         selection, previewHash, maxSteps: 200, sourceAllocationPolicy: SOURCE_ALLOCATION_POLICY,
+        ...(recoverySourceJobId ? { protocolRecoverySourceJobId: recoverySourceJobId } : {}),
       },
     };
     pendingProgram.current = input;
@@ -334,7 +347,7 @@ export function InputJobPanel({
           aria-label="작업할 PC"
           value={deviceId}
           disabled={busy || !!request || !!programRequest}
-          onChange={(e) => { setDeviceId(e.target.value); setConfirmed(false); }}
+          onChange={(e) => { setDeviceId(e.target.value); setRecoverySourceJobId(""); setConfirmed(false); }}
           className="mt-1 block w-full rounded border p-2"
         >
           <option value="">연결한 PC를 선택하세요</option>
@@ -359,6 +372,19 @@ export function InputJobPanel({
           <p className="mt-2 text-sm">선택한 회사·직무의 자료만 원문 그대로 사용합니다. 매칭이 불확실하거나 자료가 없고, 분량이 넘거나 기존 값과 충돌하면 멈춥니다. 로그인·새 동의는 직접 확인해야 합니다.</p>
           <p className="mt-2 text-sm">학력·경력은 한 이력의 학교·전공·날짜를 묶어서 입력합니다. 지원서의 학위·순서 지시를 먼저 따르고, 지시가 없는 일반 반복 양식은 이번에 승인한 Jobis 저장 이력의 표시순서를 따릅니다. 안내를 확인하지 못하거나 어느 이력을 넣을지 모호하면 멈춥니다.</p>
           <p className="mt-1 text-sm">페이지 이동과 입력을 진행하되 최종 제출은 하지 않습니다. 임시저장은 별도 확인 기록이 있어야 완료로 표시합니다.</p>
+          {recoveryCandidates.length > 0 && <div className="mt-3 rounded border p-3 text-sm">
+            <label>이전 전송 기록 재사용
+              <select aria-label="이전 전송 기록 재사용" className="mt-1 block w-full rounded border p-2"
+                value={recoverySourceJobId} disabled={!recoveryReady || busy || !!programRequest || !!request}
+                onChange={(event) => {setRecoverySourceJobId(event.target.value);setConfirmed(false);}}>
+                <option value="">재사용할 기록 선택 안 함</option>
+                {recoveryCandidates.map((job, index) => <option key={job.id} value={job.id}>중단된 전송 기록 {index + 1} · {job.id.slice(0, 8)}</option>)}
+              </select>
+            </label>
+            {!recoveryReady && <p className="mt-1">이전 전송 복구를 지원하는 최신 PC 앱을 연결해 주세요.</p>}
+            <p className="mt-1">지원되는 양식에서 이전 전송 증거와 현재 지원서가 같을 때만 완료한 값·파일을 다시 보내지 않고 임시저장에 연결합니다. 기록 선택만으로 작업을 시작하지 않습니다.</p>
+            {recoverySourceJobId && <p className="mt-1">아래 승인에는 선택한 이전 기록의 재사용이 포함됩니다. 새로 입력한 항목과 복구한 항목은 구분하며, 저장·재조회 전에는 완료로 표시하지 않습니다.</p>}
+          </div>}
           <label className="mt-3 flex gap-2 text-sm">
             <input type="checkbox" checked={confirmed} disabled={busy || !!programRequest || !!request} onChange={(event) => setConfirmed(event.target.checked)} />
             위 회사·직무·PC에서 선택 자료를 변경 없이 자동 입력하고 위 이력 배정 순서를 적용하는 데 동의합니다. 최종 제출은 제외합니다.

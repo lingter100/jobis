@@ -19,6 +19,11 @@ test("자동입력 승인 응답은 계정·PC·작업·최종제출 범위를 �
   const request = { jobId: "job", body: { id: "program", deviceId: "pc", expectedOwnerId: "1", maxSteps: 100 } };
   const program = { id: "program", jobId: "job", ownerId: "1", deviceId: "pc", maxSteps: 100, submissionAuthorized: false, allowedActions: ["fill", "upload", "done"] };
   assert.equal(exports.checkedActionProgram(program, request), program);
+  const recoveryRequest={...request,body:{...request.body,protocolRecoverySourceJobId:'previous-job'}};
+  assert.equal(exports.checkedActionProgram({...program,protocolRecoverySourceJobId:'previous-job'},recoveryRequest).protocolRecoverySourceJobId,'previous-job');
+  assert.throws(()=>exports.checkedActionProgram(program,recoveryRequest),/승인한 작업 범위/);
+  assert.throws(()=>exports.checkedActionProgram({...program,protocolRecoverySourceJobId:'other-job'},recoveryRequest),/승인한 작업 범위/);
+  assert.throws(()=>exports.checkedActionProgram({...program,protocolRecoverySourceJobId:'unexpected'},request),/승인한 작업 범위/);
   for (const changed of [{ ownerId: "2" }, { deviceId: "other" }, { jobId: "other" }, { id: "other" }, { maxSteps: 200 }, { submissionAuthorized: true }, { allowedActions: ["submit"] }]) {
     assert.throws(() => exports.checkedActionProgram({ ...program, ...changed }, request), /승인한 작업 범위/);
   }

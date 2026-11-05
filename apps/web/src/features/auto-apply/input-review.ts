@@ -33,6 +33,7 @@ export type ActionProgram = {
   recheckHistory?: ActionRecheck[];
   sourceAllocationContract?: "source-record-allocation.v1";
   sourceAllocationPolicy?: typeof SOURCE_ALLOCATION_POLICY;
+  protocolRecoverySourceJobId?: string | null;
 };
 export type ActionRecheck = {
   id: string;
@@ -75,6 +76,7 @@ export type ActionProgramRequest = {
     previewHash: string;
     maxSteps: number;
     sourceAllocationPolicy?: typeof SOURCE_ALLOCATION_POLICY;
+    protocolRecoverySourceJobId?: string;
   };
 };
 
@@ -84,6 +86,7 @@ export function checkedActionProgram(program: ActionProgram, request: ActionProg
     program.id !== request.body.id || program.jobId !== request.jobId ||
     program.ownerId !== request.body.expectedOwnerId || program.deviceId !== request.body.deviceId ||
     program.submissionAuthorized !== false || program.maxSteps !== request.body.maxSteps ||
+    (program.protocolRecoverySourceJobId ?? null) !== (request.body.protocolRecoverySourceJobId ?? null) ||
     (request.body.sourceAllocationPolicy && (program.sourceAllocationContract !== SOURCE_ALLOCATION_POLICY.version ||
       program.sourceAllocationPolicy?.version !== request.body.sourceAllocationPolicy.version ||
       program.sourceAllocationPolicy?.defaultOrder !== request.body.sourceAllocationPolicy.defaultOrder ||

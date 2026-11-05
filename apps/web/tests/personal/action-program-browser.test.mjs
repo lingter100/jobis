@@ -19,7 +19,7 @@ async function setup() {
     const req = route.request(), url = new URL(req.url()), path = url.pathname;
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
     requests.push({ method: req.method(), path, query: url.search, body: req.postDataJSON() });
-    if (path === '/pc-question-devices') return route.fulfill({ json: [{ deviceId: 'pc-1', label: '내 PC', online: true, capabilities: ['generic-action.v1'] }, { deviceId: 'pc-2', label: '이전 PC', online: true, capabilities: [] }] });
+    if (path === '/pc-question-devices') return route.fulfill({ json: [{ deviceId: 'pc-1', label: '내 PC', online: true, capabilities: ['generic-action.v1','generic-protocol-recovery.v1'] }, { deviceId: 'pc-2', label: '이전 PC', online: true, capabilities: [] }] });
     if (path === '/automation-drafts') return route.fulfill({ json: [] });
     if (path === '/automation-input/jobs') return route.fulfill({ json: state.jobs });
     const recheck = path.match(/^\/automation-input\/jobs\/([^/]+)\/action-rechecks(?:\/([^/]+))?$/);
@@ -38,6 +38,7 @@ async function setup() {
         const body = req.postDataJSON();
         state.programs[id] = { id: body.id, jobId: id, ownerId: body.expectedOwnerId, deviceId: body.deviceId, origin: 'https://careers.example.test', expiresAt: '2099-01-01T00:00:00Z', materialScopeHash: 'c'.repeat(64), allowedActions: ['click', 'fill', 'select', 'check', 'upload', 'done', 'needs_user_input'], maxSteps: body.maxSteps, inputAuthorized: true, submissionAuthorized: false, state: 'active', persisted: false };
         if(body.sourceAllocationPolicy)Object.assign(state.programs[id],{sourceAllocationContract:'source-record-allocation.v1',sourceAllocationPolicy:body.sourceAllocationPolicy});
+        if(body.protocolRecoverySourceJobId)state.programs[id].protocolRecoverySourceJobId=body.protocolRecoverySourceJobId;
         state.jobs = [{ id, ownerId: body.expectedOwnerId, deviceId: body.deviceId, postingId: body.selection.postingId, positionId: body.selection.positionId, state: 'awaiting_approval', executionMode: 'generic-action.v1', actionProgram: { id: body.id }, observationId: 'generic-observation', approvalId: null, expiresAt: '2099-01-01T00:00:00Z', errorCode: null, result: null }];
         if (state.failAfterCommit && state.posts === 1) return route.fulfill({ status: 503, json: { message: '응답 유실', code: 'UNAVAILABLE' } });
         return route.fulfill({ json: state.programs[id] });
@@ -304,5 +305,28 @@ test('저장 전 누락·자료 충돌·업로드·파일 매칭 중단 이유�
     assert.equal(await summary.getByText('퇴사일 · 필수 · 아직 처리하지 않음',{exact:true}).count(),0);
     assert.equal(requests.filter(r=>r.method==='POST').length,1);
     assert.equal(await page.getByText('로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요.',{exact:true}).count(),0);
+  } finally {await browser.close();}
+});
+
+test('이전 전송은 같은 PC·공고 기록을 명시 선택하고 새 승인에만 결합한다', async () => {
+  const {browser,page,state,requests}=await setup();
+  try {
+    const prior='21111111-1111-4111-8111-111111111111';
+    const source={id:prior,ownerId:'1',deviceId:'pc-1',postingId:'posting-1',positionId:'position-1',state:'needs_review',
+      executionMode:'generic-action.v1',observationId:null,approvalId:null,expiresAt:'2000-01-01T00:00:00Z',errorCode:'PC_GENERIC_COMMIT_OR_AUTH_BLOCKED',
+      result:{receipts:[{fieldRef:'e1',action:'upload',verified:true}]}};
+    state.programs[prior]={id:'old-program',jobId:prior,ownerId:'1',deviceId:'pc-1',submissionAuthorized:false,state:'expired'};
+    state.jobs=[source,{...source,id:'other-owner',ownerId:'2'}, {...source,id:'other-posting',postingId:'posting-2'}];
+    const reuse=page.getByRole('combobox',{name:'이전 전송 기록 재사용'});await reuse.waitFor();
+    assert.equal(await reuse.locator('option').count(),2);
+    assert.equal(await reuse.inputValue(),'');
+    await page.getByRole('checkbox').check();await reuse.selectOption(prior);
+    assert.equal(await page.getByRole('checkbox').isChecked(),false);
+    assert.equal(requests.filter(r=>r.method==='POST').length,0);
+    await page.getByRole('checkbox').check();await page.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();
+    await page.getByText('자동 입력 범위를 승인했습니다. PC 작업 상태를 확인하고 있습니다. 입력·저장 완료를 뜻하지 않습니다.',{exact:true}).waitFor();
+    const writes=requests.filter(r=>r.method==='POST');assert.equal(writes.length,1);
+    assert.equal(writes[0].body.protocolRecoverySourceJobId,prior);
+    assert.ok(!writes[0].path.includes(prior));assert.deepEqual(writes[0].body.selection,selection);
   } finally {await browser.close();}
 });
