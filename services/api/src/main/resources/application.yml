@@ -41,11 +41,32 @@ jobis:
     purge-enabled: ${CAREER_PURGE_ENABLED:true}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
+  privacy-access-log:
+    # 개인정보 조회 기록 2년 보관 후 매일 04:10 정리 (ADR-0088)
+    purge-enabled: ${PRIVACY_ACCESS_LOG_PURGE_ENABLED:true}
+  member-sanction:
+    # 기간 정지 자동 해제 (ADR-0087). 기본 10분마다 MEMBER_SANCTION_RELEASE_CRON으로 바꿀 수 있다
+    release-enabled: ${MEMBER_SANCTION_RELEASE_ENABLED:true}
+  notice:
+    # 삭제한 공지는 보관 기간(기본 10일) 뒤 매일 03:40 정리 작업이 실제로 지운다
+    cleanup-enabled: ${NOTICE_CLEANUP_ENABLED:true}
+    deleted-retention: ${NOTICE_DELETED_RETENTION:P10D}
   inquiry:
-    # 문의 자동 종료·보관 (ADR-0073). 30일은 기술 기본값이며 최종 기간은 TD-03에서 정한다
+    # 문의 자동 종료·보관 (ADR-0073). 종료 후 30일 보관 (2026-11-04 확정)
     cleanup-enabled: ${INQUIRY_CLEANUP_ENABLED:true}
     auto-close-after: ${INQUIRY_AUTO_CLOSE_AFTER:P7D}
     retention: ${INQUIRY_RETENTION:P30D}
+    # 답변 등록 안내 메일 (본문 미포함). 문의할 때 이메일을 적은 경우에만 보낸다. SMTP 서버는 공통 SMTP_* 값을 쓴다
+    answer-mail:
+      enabled: ${INQUIRY_ANSWER_MAIL_ENABLED:false}
+      web-base-url: ${INQUIRY_ANSWER_MAIL_WEB_BASE_URL:http://localhost:3000}
+      from: ${INQUIRY_ANSWER_MAIL_FROM:}
+      smtp-host: ${SMTP_HOST:}
+      smtp-port: ${SMTP_PORT:587}
+      smtp-username: ${SMTP_USERNAME:}
+      smtp-password: ${SMTP_PASSWORD:}
+      smtp-auth: ${SMTP_AUTH:true}
+      smtp-start-tls: ${SMTP_STARTTLS:true}
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
     csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}

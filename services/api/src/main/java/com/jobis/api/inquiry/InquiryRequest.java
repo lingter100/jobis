@@ -24,8 +24,7 @@ public record InquiryRequest(
     @NotBlank(message = "문의 내용을 입력해 주세요.")
         @Size(max = 5000, message = "문의 내용은 5,000자 이하여야 합니다.")
         String content,
-    @NotBlank(message = "답변 받을 이메일을 입력해 주세요.")
-        @Email(message = "올바른 이메일 형식이 아닙니다.")
+    @Email(message = "올바른 이메일 형식이 아닙니다.")
         @Size(max = 255, message = "이메일은 255자 이하여야 합니다.")
         String replyEmail,
     @AssertTrue(message = "개인정보 수집·이용에 동의해 주세요.") boolean privacyAgreed,

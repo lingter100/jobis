@@ -1,14 +1,18 @@
 package com.jobis.api.inquiry;
 
+import com.jobis.api.admin.privacy.PrivacyAccessAction;
+import com.jobis.api.admin.privacy.PrivacyAccessLogService;
 import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.inquiry.AdminInquiryViews.AdminInquiryDetail;
 import com.jobis.api.inquiry.AdminInquiryViews.AdminInquiryPage;
 import com.jobis.api.inquiry.AdminInquiryViews.AdminInquirySummary;
 import com.jobis.api.inquiry.InquiryViews.MessageResult;
 import com.jobis.api.inquiry.InquiryViews.MessageView;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -32,9 +36,12 @@ import org.springframework.web.multipart.MultipartFile;
 public class AdminInquiryController {
 
   private final AdminInquiryService adminInquiryService;
+  private final PrivacyAccessLogService accessLog;
 
-  public AdminInquiryController(AdminInquiryService adminInquiryService) {
+  public AdminInquiryController(
+      AdminInquiryService adminInquiryService, PrivacyAccessLogService accessLog) {
     this.adminInquiryService = adminInquiryService;
+    this.accessLog = accessLog;
   }
 
   @GetMapping
@@ -46,9 +53,21 @@ public class AdminInquiryController {
     return adminInquiryService.list(status, type, page, size);
   }
 
+  /** 문의 상세 열람은 개인정보 조회 기록에 남긴다(대상: 문의, 문의한 회원 ID) (ADR-0088). */
   @GetMapping("/{inquiryId}")
-  AdminInquiryDetail detail(@PathVariable Long inquiryId) {
-    return adminInquiryService.detail(inquiryId);
+  AdminInquiryDetail detail(
+      @AuthenticationPrincipal AuthenticatedMember admin,
+      @PathVariable Long inquiryId,
+      HttpServletRequest request) {
+    AdminInquiryDetail detail = adminInquiryService.detail(inquiryId);
+    accessLog.record(
+        admin.id(),
+        PrivacyAccessAction.INQUIRY_DETAIL,
+        "INQUIRY",
+        inquiryId,
+        Map.of("memberId", detail.memberId()),
+        request.getRemoteAddr());
+    return detail;
   }
 
   @GetMapping("/{inquiryId}/attachments/{attachmentId}")

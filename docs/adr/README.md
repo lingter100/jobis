@@ -86,10 +86,14 @@
 | [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
 | [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
 | [0071](0071-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
-| [0072](0072-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 |
-| [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 |
+| [0072](0072-admin-account-and-area.md) | 관리자 계정 발급과 관리자 영역 분리 | 승인 (권한 회수 방식은 ADR-0090으로 일부 대체) |
+| [0073](0073-inquiry-conversation.md) | 문의 대화 방식과 종료·보관 규칙 | 승인 (2026-11-04 보관 30일 확정·답변 알림, 2026-11-05 탈퇴 회원 문의 정리 추가 기록) |
 | [0074](0074-posting-extract-serve-8b.md) | 공고 분석 서비스 모델을 8B 정답 500건 학습 모델로 교체 | 승인 |
 | [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |
 | [0085](0085-signup-email-verification.md) | 회원가입 전 이메일 소유 확인 | 승인 |
 | [0086](0086-cover-letter-openai-gpt-5-4-mini.md) | 자소서 생성에 OpenAI GPT-5.4 mini 사용 | 승인 |
+| [0087](0087-member-sanctions.md) | 회원 제재 종류·이력과 기간 정지 자동 해제 | 승인 |
+| [0088](0088-privacy-access-log.md) | 관리자 개인정보 조회 기록 분리·보관·점검 | 승인 |
+| [0089](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |
+| [0090](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |

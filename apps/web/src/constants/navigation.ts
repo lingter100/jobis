@@ -120,6 +120,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
   { label: "기업정보", href: ROUTES.companies },
   { label: "커뮤니티", href: ROUTES.community },
+  { label: "고객센터", href: ROUTES.support() },
 ];
 
 /** PC·모바일 공통 푸터 링크 */
@@ -139,8 +140,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
     { label: "이력 · 관심기업 관리", href: ROUTES.accountCareer },
   ],
   [
-    { label: "FAQ", href: ROUTES.faq },
+    { label: "고객센터", href: ROUTES.support() },
     { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
-    { label: "내 문의 내역", href: ROUTES.myInquiries },
   ],
 ];

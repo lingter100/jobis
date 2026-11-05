@@ -1,6 +1,16 @@
 package com.jobis.api.inquiry;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.admin.account.AdminAccountService;
+import com.jobis.api.posting.PostingCatalog;
+import com.jobis.api.posting.PostingCatalogUnavailableException;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -31,6 +43,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
@@ -54,13 +67,20 @@ class AdminInquiryIntegrationTest {
   @Autowired DataSource dataSource;
   @Autowired AdminAccountService accountService;
   @Autowired InquiryCleanupService cleanupService;
+  @MockitoBean InquiryAnswerMailer answerMailer;
+  @MockitoBean PostingCatalog catalog;
 
   private Cookie admin;
   private Cookie user;
 
   @BeforeEach
   void setUp() throws Exception {
-    new ResourceDatabasePopulator(new ClassPathResource("admin-test-schema.sql"))
+    // 알림 목록이 공고 즐겨찾기 표(다른 테스트가 다른 칼럼으로 만들 수 있음)를 읽지 않게 공고 서버를 사용할 수 없는 상태로 둔다.
+    // 문의 답변 알림은 공고 상태와 상관없이 그대로 보여야 한다.
+    when(catalog.all()).thenThrow(new PostingCatalogUnavailableException());
+    new ResourceDatabasePopulator(
+            new ClassPathResource("admin-test-schema.sql"),
+            new ClassPathResource("inquiry-notification-test-schema.sql"))
         .execute(dataSource);
     cleanDatabase();
     admin = readyAdmin();
@@ -71,6 +91,7 @@ class AdminInquiryIntegrationTest {
   void cleanDatabase() {
     for (String table :
         List.of(
+            "notification",
             "inquiry_attachment",
             "inquiry_message",
             "inquiry",
@@ -157,6 +178,114 @@ class AdminInquiryIntegrationTest {
         .andExpect(jsonPath("$.messages.length()").value(3))
         .andExpect(jsonPath("$.messages[1].authorType").value("USER"))
         .andExpect(jsonPath("$.messages[2].body").value("두 번째 답변"));
+  }
+
+  @Test
+  void answerNotifiesUserAndMailsOnlyWhenEmailWasGiven() throws Exception {
+    Long withEmail = submitInquiry("SERVICE");
+    Long withoutEmail = submitInquiry("SERVICE", "");
+
+    mockMvc
+        .perform(get("/api/v1/admin/inquiries/" + withoutEmail).cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.replyEmail").doesNotExist());
+
+    String requestId = UUID.randomUUID().toString();
+    mockMvc.perform(answer(withEmail, requestId, "비밀 답변 본문")).andExpect(status().isCreated());
+    mockMvc.perform(answer(withEmail, requestId, "비밀 답변 본문")).andExpect(status().isOk());
+    mockMvc
+        .perform(answer(withoutEmail, UUID.randomUUID().toString(), "다른 답변"))
+        .andExpect(status().isCreated());
+
+    // 재전송은 다시 알리지 않는다.
+    assertThat(notificationCount(withEmail)).isEqualTo(1);
+    assertThat(notificationCount(withoutEmail)).isEqualTo(1);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT title, message FROM notification WHERE notification_type = 'INQUIRY_ANSWERED'"))
+        .allSatisfy(
+            row ->
+                assertThat(row.values().toString())
+                    .doesNotContain("비밀 답변 본문", "다른 답변"));
+    verify(answerMailer, times(1)).sendAnswered(eq("user@example.com"), anyString(), eq(withEmail));
+    verify(answerMailer, never()).sendAnswered(any(), any(), eq(withoutEmail));
+
+    mockMvc
+        .perform(get("/api/v1/notifications?limit=10").cookie(user))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[*].type", everyItem(is("INQUIRY_ANSWERED"))))
+        .andExpect(
+            jsonPath(
+                "$.items[*].inquiryId",
+                containsInAnyOrder(withEmail.intValue(), withoutEmail.intValue())))
+        .andExpect(jsonPath("$.items[0].postingId").doesNotExist())
+        .andExpect(jsonPath("$.items[0].targetStatus").doesNotExist());
+  }
+
+  @Test
+  void openInquiriesOfWithdrawnMembersAreClosedThenDeletedAfterRetention() throws Exception {
+    long open = submitInquiry("SERVICE");
+    long answered = submitInquiry("SERVICE");
+    mockMvc
+        .perform(answer(answered, UUID.randomUUID().toString(), "답변"))
+        .andExpect(status().isCreated());
+    Cookie other = signup("other@example.com", "다른회원");
+    long othersOpen = submitInquiryBy(other);
+    jdbc.update(
+        "UPDATE app_member SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP "
+            + "WHERE email = 'user@example.com'");
+
+    Instant now = Instant.now();
+    InquiryCleanupService.Result result = cleanupService.run(now);
+    assertThat(result.withdrawnClosed()).isEqualTo(2);
+    assertThat(statusOf(open)).isEqualTo("CLOSED");
+    assertThat(statusOf(answered)).isEqualTo("CLOSED");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT closed_reason FROM inquiry WHERE id = ?", String.class, open))
+        .isEqualTo("회원 탈퇴");
+    assertThat(statusOf(othersOpen)).isEqualTo("RECEIVED");
+
+    // 탈퇴해도 바로 지우지 않고 종료 후 보관 기간(30일)이 지나야 지운다.
+    assertThat(count("inquiry", open)).isEqualTo(1);
+    cleanupService.run(now.plus(Duration.ofDays(29)));
+    assertThat(count("inquiry", open)).isEqualTo(1);
+    cleanupService.run(now.plus(Duration.ofDays(31)));
+    assertThat(count("inquiry", open)).isZero();
+    assertThat(count("inquiry", answered)).isZero();
+    assertThat(count("inquiry", othersOpen)).isEqualTo(1);
+  }
+
+  @Test
+  void answeringWithdrawnMembersInquirySendsNoNotificationOrMail() throws Exception {
+    long inquiry = submitInquiry("SERVICE");
+    jdbc.update(
+        "UPDATE app_member SET status = 'WITHDRAWN', deleted_at = CURRENT_TIMESTAMP "
+            + "WHERE email = 'user@example.com'");
+
+    mockMvc
+        .perform(answer(inquiry, UUID.randomUUID().toString(), "답변"))
+        .andExpect(status().isCreated());
+
+    assertThat(notificationCount(inquiry)).isZero();
+    verify(answerMailer, never()).sendAnswered(any(), any(), any());
+  }
+
+  @Test
+  void cleanupAlsoDeletesAnswerNotificationsOfDeletedInquiries() throws Exception {
+    long expired = submitInquiry("SERVICE");
+    long kept = submitInquiry("SERVICE");
+    mockMvc.perform(answer(expired, UUID.randomUUID().toString(), "답변")).andExpect(status().isCreated());
+    mockMvc.perform(answer(kept, UUID.randomUUID().toString(), "답변")).andExpect(status().isCreated());
+    Instant now = Instant.now();
+    closedAt(expired, now.minus(Duration.ofDays(31)));
+
+    cleanupService.run(now);
+
+    assertThat(count("inquiry", expired)).isZero();
+    assertThat(notificationCount(expired)).isZero();
+    assertThat(notificationCount(kept)).isEqualTo(1);
   }
 
   @Test
@@ -251,18 +380,31 @@ class AdminInquiryIntegrationTest {
   }
 
   private long submitInquiry(String type) throws Exception {
+    return submitInquiry(type, "user@example.com");
+  }
+
+  /** 답변 받을 이메일은 선택이다. 빈 문자열이면 적지 않은 문의다. */
+  private long submitInquiry(String type, String replyEmail) throws Exception {
+    return submitInquiry(type, replyEmail, user);
+  }
+
+  private long submitInquiryBy(Cookie session) throws Exception {
+    return submitInquiry("SERVICE", "", session);
+  }
+
+  private long submitInquiry(String type, String replyEmail, Cookie session) throws Exception {
     String json =
         """
-        {"clientRequestId":"%s","type":"%s","content":"문의 내용","replyEmail":"user@example.com",
+        {"clientRequestId":"%s","type":"%s","content":"문의 내용","replyEmail":"%s",
          "privacyAgreed":true}
         """
-            .formatted(UUID.randomUUID(), type);
+            .formatted(UUID.randomUUID(), type, replyEmail);
     MockMultipartHttpServletRequestBuilder request =
         withCsrf(
             multipart("/api/v1/inquiries")
                 .file(jsonPart("inquiry", json))
                 .file(new MockMultipartFile("attachments", "first.png", "image/png", PNG)),
-            user);
+            session);
     return id(mockMvc.perform(request).andExpect(status().isCreated()).andReturn());
   }
 
@@ -349,6 +491,14 @@ class AdminInquiryIntegrationTest {
   private Timestamp timestamp(String column, long id) {
     return jdbc.queryForObject(
         "SELECT " + column + " FROM inquiry WHERE id = ?", Timestamp.class, id);
+  }
+
+  private long notificationCount(long inquiryId) {
+    return jdbc.queryForObject(
+        "SELECT COUNT(*) FROM notification WHERE notification_type = 'INQUIRY_ANSWERED' "
+            + "AND inquiry_id = ?",
+        Long.class,
+        inquiryId);
   }
 
   private long count(String table, long inquiryId) {

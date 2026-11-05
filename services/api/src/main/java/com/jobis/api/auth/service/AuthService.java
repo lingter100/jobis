@@ -1,7 +1,10 @@
 package com.jobis.api.auth.service;
 
+import com.jobis.api.admin.account.AdminProfileRepository;
+import com.jobis.api.admin.member.MemberSanctionService;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberIdentity;
 import com.jobis.api.auth.domain.MemberCredential;
 import com.jobis.api.auth.domain.MemberOAuthIdentity;
 import com.jobis.api.auth.domain.MemberRole;
@@ -22,7 +25,11 @@ import com.jobis.api.auth.web.SignupRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -42,6 +49,8 @@ public class AuthService {
   private final Clock clock;
   private final GoogleIdTokenVerifier googleIdTokenVerifier;
   private final SignupEmailVerificationService signupEmailVerificationService;
+  private final AdminProfileRepository adminProfileRepository;
+  private final MemberSanctionService sanctionService;
   private final String dummyPasswordHash;
 
   public AuthService(
@@ -54,7 +63,9 @@ public class AuthService {
       AuthProperties properties,
       Clock clock,
       GoogleIdTokenVerifier googleIdTokenVerifier,
-      SignupEmailVerificationService signupEmailVerificationService) {
+      SignupEmailVerificationService signupEmailVerificationService,
+      AdminProfileRepository adminProfileRepository,
+      MemberSanctionService sanctionService) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
@@ -65,6 +76,8 @@ public class AuthService {
     this.clock = clock;
     this.googleIdTokenVerifier = googleIdTokenVerifier;
     this.signupEmailVerificationService = signupEmailVerificationService;
+    this.adminProfileRepository = adminProfileRepository;
+    this.sanctionService = sanctionService;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -77,6 +90,8 @@ public class AuthService {
       throw new AuthException(
           HttpStatus.BAD_REQUEST, "INVALID_NICKNAME", "닉네임은 공백을 제외하고 2자 이상 30자 이하여야 합니다.");
     }
+    MemberIdentity memberIdentity =
+        MemberIdentity.ofOptional(request.realName(), request.phoneNumber());
 
     if (memberRepository.existsByEmailIgnoreCase(email)) {
       throw new AuthException(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입된 이메일입니다.");
@@ -89,7 +104,9 @@ public class AuthService {
     boolean emailVerified =
         signupEmailVerificationService.verifyForSignup(
             email, request.emailVerificationToken(), now);
-    Member member = memberRepository.save(new Member(email, nickname, now));
+    Member member = new Member(email, nickname, now);
+    if (memberIdentity != null) member.updateIdentity(memberIdentity, now);
+    member = memberRepository.save(member);
     if (emailVerified) member.markEmailVerified(now);
     credentialRepository.save(
         new MemberCredential(member, passwordEncoder.encode(request.password()), now));
@@ -145,10 +162,7 @@ public class AuthService {
       throw invalidCredentials();
     }
 
-    if (member.getStatus() != MemberStatus.ACTIVE || member.getDeletedAt() != null) {
-      throw new AuthException(
-          HttpStatus.FORBIDDEN, "ACCOUNT_UNAVAILABLE", "사용할 수 없는 계정입니다.");
-    }
+    ensureAvailable(member);
 
     // 비밀번호가 맞은 경우에만 계정 종류를 알려 줘 이메일 존재 여부가 드러나지 않게 한다.
     credential.clearFailures(now);
@@ -226,12 +240,15 @@ public class AuthService {
 
     String nickname = request.nickname() == null ? "" : request.nickname().trim();
     validateGoogleSignup(nickname, request.termsAgreed(), request.privacyAgreed());
+    MemberIdentity memberIdentity =
+        MemberIdentity.ofOptional(request.realName(), request.phoneNumber());
     if (memberRepository.existsByNicknameIgnoreCase(nickname)) {
       throw new AuthException(
           HttpStatus.CONFLICT, "NICKNAME_ALREADY_EXISTS", "이미 사용 중인 닉네임입니다.");
     }
 
     Member member = new Member(googleEmail, nickname, now);
+    if (memberIdentity != null) member.updateIdentity(memberIdentity, now);
     member.markEmailVerified(now);
     member = memberRepository.save(member);
     oauthIdentityRepository.save(
@@ -414,7 +431,17 @@ public class AuthService {
                     member.getEmail(),
                     member.getNickname(),
                     member.getRole().name(),
-                    isPasswordChangeRequired(member)));
+                    isPasswordChangeRequired(member),
+                    adminLevel(member)));
+  }
+
+  /** 관리자 권한 단계. 일반 회원은 추가 조회하지 않고 null이다. 프로필이 없는 관리자는 운영자로 본다. */
+  public String adminLevel(Member member) {
+    if (!member.isAdmin()) return null;
+    return adminProfileRepository
+        .findLevelByMemberId(member.getId())
+        .map(Enum::name)
+        .orElse("OPERATOR");
   }
 
   @Transactional
@@ -485,11 +512,46 @@ public class AuthService {
     }
   }
 
+  /**
+   * 로그인·재인증할 수 있는 계정인지 확인한다. 정지된 일반 회원은 사유·기간과 이의 안내를 받고(ADR-0087), 기간이 이미 지났으면 바로 해제한다.
+   * 탈퇴 회원과 이용 중지된 관리자 계정은 사유를 알리지 않는다.
+   */
   private void ensureAvailable(Member member) {
+    if (member.getStatus() == MemberStatus.SUSPENDED
+        && !member.isAdmin()
+        && member.getDeletedAt() == null) {
+      if (sanctionService.releaseIfExpired(member, clock.instant())) {
+        return;
+      }
+      throw suspended(member);
+    }
     if (member.getStatus() != MemberStatus.ACTIVE || member.getDeletedAt() != null) {
       throw new AuthException(
           HttpStatus.FORBIDDEN, "ACCOUNT_UNAVAILABLE", "사용할 수 없는 계정입니다.");
     }
+  }
+
+  private static final DateTimeFormatter SUSPENDED_UNTIL_FORMAT =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Seoul"));
+
+  /** 로그인 화면이 메시지를 그대로 보여 주므로 메시지에 사유·기간·이의 안내를 모두 담는다. */
+  private static AuthException suspended(Member member) {
+    String period =
+        member.getSuspendedUntil() == null
+            ? "영구"
+            : SUSPENDED_UNTIL_FORMAT.format(member.getSuspendedUntil()) + "까지(한국 시간)";
+    String message =
+        "이용이 정지된 계정입니다. 사유: "
+            + member.getSuspendReason()
+            + " / 기간: "
+            + period
+            + ". 이의가 있으면 고객센터 FAQ의 안내를 확인해 주세요.";
+    Map<String, String> details = new LinkedHashMap<>();
+    details.put("reason", member.getSuspendReason());
+    if (member.getSuspendedUntil() != null) {
+      details.put("suspendedUntil", member.getSuspendedUntil().toString());
+    }
+    return new AuthException(HttpStatus.FORBIDDEN, "ACCOUNT_SUSPENDED", message, details);
   }
 
   private void reauthenticatePassword(Member member, String password, Instant now) {

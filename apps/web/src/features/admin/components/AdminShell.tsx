@@ -7,7 +7,8 @@ import { ShieldAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
-import { ADMIN_MENU } from "@/features/admin/constants";
+import { adminMenuFor } from "@/features/admin/constants";
+import type { AdminLevel } from "@/features/auth/api";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +63,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#f7f7f8] md:flex-row">
-      <AdminSidebar pathname={pathname} />
+      <AdminSidebar pathname={pathname} level={user.adminLevel} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AdminTopBar nickname={user.nickname} />
         <main className="flex-1">{children}</main>
@@ -102,7 +103,13 @@ function AdminDenied() {
   );
 }
 
-function AdminSidebar({ pathname }: { pathname: string }) {
+function AdminSidebar({
+  pathname,
+  level,
+}: {
+  pathname: string;
+  level: AdminLevel | null | undefined;
+}) {
   return (
     <aside className="border-b border-[#e5e5e5] bg-navy text-white md:min-h-dvh md:w-56 md:shrink-0 md:border-b-0">
       <Link href={ROUTES.admin} className="block px-5 py-5 text-lg font-bold">
@@ -110,7 +117,7 @@ function AdminSidebar({ pathname }: { pathname: string }) {
       </Link>
       <nav aria-label="관리자 메뉴">
         <ul className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible">
-          {ADMIN_MENU.map((item) => {
+          {adminMenuFor(level).map((item) => {
             const active = pathname === item.href;
             return (
               <li key={item.href} className="shrink-0">
@@ -146,7 +153,13 @@ function AdminTopBar({ nickname }: { nickname: string }) {
           {error}
         </p>
       )}
-      <span className="text-[#555]">{nickname}</span>
+      <Link
+        href={ROUTES.adminMe}
+        className="text-[#555] underline-offset-4 hover:underline"
+        title="내 계정"
+      >
+        {nickname}
+      </Link>
       <Link href={ROUTES.home} className="text-[#555] underline-offset-4 hover:underline">
         사용자 화면
       </Link>

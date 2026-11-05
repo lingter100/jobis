@@ -1,7 +1,7 @@
 # 회원가입·로그인·계정 보안 구현
 
-- 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28, 비밀번호 재설정 2026-10-30, 가입 전 이메일 인증 2026-11-02
-- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md), [ADR-0085](adr/0085-signup-email-verification.md)
+- 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28, 비밀번호 재설정 2026-10-30, 가입 전 이메일 인증 2026-11-02, 아이디 찾기 2026-11-05
+- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md), [ADR-0085](adr/0085-signup-email-verification.md), [ADR-0089](adr/0089-member-identity-and-find-email.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
 
@@ -15,13 +15,15 @@
 
 로그인 화면의 비밀번호 찾기는 계정 존재 여부와 무관하게 같은 안내를 반환한다. 로컬 자격증명이 있는 활성 계정에만 일회 재설정 링크를 메일로 보내며, 완료 시 새 비밀번호를 저장하고 모든 기존 Jobis 세션을 폐기한다.
 
+가입할 때 이름·휴대폰 번호를 함께 받는다(화면 필수, API 선택, 번호 인증 없음). 로그인 화면의 아이디 찾기(`/auth/find-email`)는 이름·번호가 같은 계정의 가린 이메일과 로그인 방법만 보여 준다. 기존 회원은 내 계정에서 이름·번호를 등록·수정한다. 탈퇴하면 이름·번호를 비운다([ADR-0089](adr/0089-member-identity-and-find-email.md)).
+
 API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성한다. 웹은 Next.js 정적 export를 유지하며 브라우저에서 `services/api`를 호출한다.
 
 ## 저장 구조
 
 | 테이블 | 저장 내용 | 저장하지 않는 내용 |
 | --- | --- | --- |
-| `app_member` | 정규화 이메일, 닉네임, 역할, 상태, 동의 시각, 이메일 인증 시각 | 비밀번호, 채용 사이트 쿠키 |
+| `app_member` | 정규화 이메일, 닉네임, 이름·휴대폰 번호(숫자만, 미인증·선택), 역할, 상태, 동의 시각, 이메일 인증 시각 | 비밀번호, 채용 사이트 쿠키 |
 | `member_credential` | BCrypt 해시, 실패 횟수, 잠금 만료, 비밀번호 변경 시각 | 비밀번호 원문·복호화 키 |
 | `member_oauth_identity` | 제공자, Google `sub`, 최근 검증 이메일, 연결·최근 로그인 시각 | Google access token·client secret |
 | `member_session` | 세션 토큰 SHA-256, 브라우저 표시값, 만료·폐기 시각 | 세션 토큰 원문 |
@@ -43,6 +45,7 @@ API는 Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway로 구성한�
 - 비밀번호 변경은 현재 비밀번호 재인증 후 수행하며 성공 즉시 모든 Jobis 세션을 폐기한다.
 - 비밀번호 재설정 요청은 존재하지 않는 이메일·Google 전용 계정·로컬 계정에 같은 `202`와 같은 안내를 반환한다. 로컬 자격증명이 있는 계정에만 메일을 보내고 발송 실패도 계정 존재를 드러내지 않는다.
 - 재설정 토큰은 메일에만 원문을 넣고 DB에는 SHA-256 해시를 저장한다. 기본 30분 만료이며 재발급 시 이전 미사용 토큰을 무효화하고 조건부 갱신으로 한 번만 소비한다. 이메일당 시간당 5회, IP당 시간당 20회로 제한한다. 현재 단일 API 프로세스 기준 제한이며 다중 인스턴스 전환 시 공유 제한 저장소가 필요하다.
+- 아이디 찾기는 휴대폰 번호를 인증하지 않으므로 가린 이메일만 준다. 일치하는 계정이 없어도 `200`과 빈 목록이며, IP당 시간당 10회·같은 이름·번호 조합 시간당 5회로 제한한다. 관리자·탈퇴 계정은 찾지 않는다.
 - 재설정 완료는 가입과 같은 비밀번호 정책을 적용하고 성공 즉시 모든 기존 Jobis 세션을 폐기한다.
 - Google 전용 계정 탈퇴는 새 Google ID 토큰의 `sub`가 현재 회원에 연결된 `sub`와 같은지 확인한다.
 - 탈퇴 시 인증·세션·개인 이력·첨부 메타데이터·관심 정보·PC 작업을 삭제하고 회원 이메일·닉네임을 식별 불가능한 tombstone으로 바꾼다. 커뮤니티 글·댓글과 신고는 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
@@ -83,13 +86,14 @@ npm.cmd run dev
 | 영역 | 주요 파일 |
 | --- | --- |
 | API 보안·인증 | `services/api/src/main/java/com/jobis/api/auth/` |
-| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V14__create_account_security.sql`, `V19__create_password_reset.sql`, `V20__create_signup_email_verification.sql` |
-| API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AccountIntegrationTest.java`, `AuthIntegrationTest.java`, `PasswordResetIntegrationTest.java`, `SignupEmailVerificationIntegrationTest.java` |
+| Flyway 스키마 | `V1__create_auth_tables.sql`, `V3__create_oauth_identity.sql`, `V14__create_account_security.sql`, `V19__create_password_reset.sql`, `V20__create_signup_email_verification.sql`, `V28__add_member_identity.sql` |
+| API 통합 테스트 | `services/api/src/test/java/com/jobis/api/auth/AccountIntegrationTest.java`, `AuthIntegrationTest.java`, `PasswordResetIntegrationTest.java`, `SignupEmailVerificationIntegrationTest.java`, `FindEmailIntegrationTest.java` |
 | 웹 계정·복구 화면 | `apps/web/src/features/account/`, `apps/web/src/features/auth/`, `apps/web/src/app/(site)/account/`, `apps/web/src/app/(site)/auth/` |
 
 ## 검증한 내용
 
 - H2 통합 테스트로 자체 가입 전 이메일 인증 필수·이메일 일치·만료·재사용·요청 제한, 로그인·세션·잠금·Google 가입·연결, 기존 회원 이메일 일회 인증, 비밀번호 변경, 계정 탈퇴를 확인한다. 탈퇴는 여러 기기 Jobis 세션 차단, PC 기기 자격 401 무효화, 비밀번호 재설정 토큰 삭제를 함께 확인한다. 비밀번호 재설정은 동일 202 응답·로컬 계정만 발송·해시 저장·재발급 무효화·만료·원자적 일회 사용·전 세션 폐기·이메일/IP 제한을 확인한다.
+- 아이디 찾기는 가입 시 이름·번호 정규화 저장, 부분 입력·형식 오류 거부, 가린 이메일만 응답, 여러 계정 안내, 탈퇴·관리자 계정 제외, 탈퇴 시 이름·번호 삭제, 내 계정 등록, 이름·번호와 IP 요청 제한을 H2 통합 테스트로 확인한다.
 - Flyway 마이그레이션의 모든 `app_member` 외래 키를 삭제 또는 근거 있는 보존으로 분류하는 회귀 검사와 실제 `MaterialStorage` 파일 삭제 실패·재시도 검사를 실행한다.
 - 웹 개인 기능 테스트로 API 경로·CSRF 헤더·비밀번호 폼·탈퇴 재인증·이메일 확인·비밀번호 재설정 상태 화면을 확인한다.
 - 이번 가입 전 이메일 인증 API 통합 테스트는 작성했지만 현재 개발 PC에 Maven과 Java 21이 없어 로컬에서 실행하지 못했다. Linux CI 또는 개발 서버에서 실행 결과를 확인해야 한다.

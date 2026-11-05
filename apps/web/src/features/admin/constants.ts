@@ -1,4 +1,5 @@
 import { ROUTES } from "@/constants/routes";
+import type { AdminLevel } from "@/features/auth/api";
 
 export type AdminMenuItem = {
   /** 요구사항 명세서 3.2절 화면 ID */
@@ -6,6 +7,8 @@ export type AdminMenuItem = {
   label: string;
   href: string;
   description: string;
+  /** 최고 관리자만 보는 메뉴. 권한 경계는 API가 검사한다 (ADR-0090). */
+  superOnly?: boolean;
 };
 
 /** 관리자 메뉴. 순서는 운영 업무 빈도 순이다. 대시보드·수집·공고·기업·실행 모니터링은 후속 범위다. */
@@ -38,7 +41,15 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     screenId: "SC-39",
     label: "관리자 계정",
     href: ROUTES.adminAccounts,
-    description: "관리자 계정 발급·이용 중지",
+    description: "관리자 계정 발급·권한 변경·이용 중지·해지",
+    superOnly: true,
+  },
+  {
+    screenId: "SC-29",
+    label: "개인정보 조회 기록",
+    href: ROUTES.adminPrivacyLogs,
+    description: "회원·문의 개인정보 조회 기록 점검 (월 1회 이상)",
+    superOnly: true,
   },
   {
     screenId: "SC-34",
@@ -47,3 +58,13 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     description: "커뮤니티 신고 확인·숨김·복구",
   },
 ];
+
+/** 권한 단계에 맞는 메뉴. 운영자에게는 최고 관리자 전용 메뉴를 숨긴다. */
+export function adminMenuFor(level: AdminLevel | null | undefined): AdminMenuItem[] {
+  return ADMIN_MENU.filter((item) => !item.superOnly || level === "SUPER");
+}
+
+export const ADMIN_LEVEL_LABEL: Record<AdminLevel, string> = {
+  SUPER: "최고 관리자",
+  OPERATOR: "운영자",
+};
