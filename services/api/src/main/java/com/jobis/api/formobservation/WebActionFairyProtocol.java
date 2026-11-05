@@ -53,4 +53,21 @@ final class WebActionFairyProtocol {
         new String[]{"priorResponseSha256",p.priorResponseSha256()},new String[]{"issuedUrlSha256",p.issuedUrlSha256()},new String[]{"fileReferenceSha256",p.fileReferenceSha256()}))if(pair[1]!=null)value.put(pair[0],pair[1]);
     return value;
   }
+  @SuppressWarnings("unchecked")
+  static Map<String,Object> recovery(Map<String,Object> lease){
+    if(!(lease.get("request_grants_json") instanceof String encoded))return null;
+    for(var grant:(List<Map<String,Object>>)FormObservationValidator.read(encoded).getOrDefault("requests",List.of()))
+      if(stage(grant,"draft_save")&&grant.get("recovery") instanceof Map<?,?> value)return (Map<String,Object>)value;
+    return null;
+  }
+  @SuppressWarnings("unchecked")
+  static List<Map<String,Object>> recoveryBindings(Map<String,Object> lease){
+    var value=recovery(lease);return value==null?List.of():(List<Map<String,Object>>)value.get("entries");
+  }
+  static Map<String,Object> recoverySummary(Map<String,Object> lease){
+    var value=recovery(lease);if(value==null)return null;var entries=recoveryBindings(lease);
+    return Map.of("version","fairy-prepared-draft-recovery.v1","priorJobId",value.get("priorJobId"),"recoverySha256",value.get("recoverySha256"),
+        "restoredFields",entries.stream().filter(e->"field".equals(e.get("kind"))).count(),"restoredFiles",entries.stream().filter(e->"file".equals(e.get("kind"))).count(),
+        "domInputs",0,"fileTransfers",0,"currentDomVerified",false);
+  }
 }

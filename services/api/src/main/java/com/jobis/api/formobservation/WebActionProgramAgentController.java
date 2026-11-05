@@ -35,7 +35,14 @@ public class WebActionProgramAgentController {
   }
   private ResponseEntity<?> ok(Object result){return ResponseEntity.ok().header("Cache-Control","private, no-store").body(result);}
   @PostMapping(value="/program",consumes="application/json") ResponseEntity<?> program(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
-    String credential=credential(request);return ok(service.get(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Device.class)));
+    String credential=credential(request);var result=service.get(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.Device.class));
+    String capabilities=request.getHeader("X-Jobis-Capabilities");
+    if(result.containsKey("protocolRecoverySourceJobId")&&(capabilities==null||capabilities.length()>200||java.util.Arrays.stream(capabilities.split(",")).noneMatch(value->value.strip().equals("generic-protocol-recovery.v1"))))
+      throw new FormWorkspaceService.Failure(409,"WEB_ACTION_RECOVERY_DEVICE_UPGRADE_REQUIRED");
+    return ok(result);
+  }
+  @PostMapping(value="/recovery-evidence",consumes="application/json") ResponseEntity<?> recoveryEvidence(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
+    String credential=credential(request);return ok(service.recoveryEvidence(device.toString(),credential,job.toString(),body(request,WebActionProgramInput.RecoveryEvidence.class)));
   }
   @PostMapping(value="/resume",consumes="application/json") ResponseEntity<?> resume(@PathVariable UUID device,@PathVariable UUID job,HttpServletRequest request) throws IOException {
     String credential=credential(request);return ok(resumes.resume(device.toString(),credential,job.toString(),body(request,WebActionResumeInput.class)));

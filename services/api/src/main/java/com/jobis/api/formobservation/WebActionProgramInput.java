@@ -14,7 +14,9 @@ public final class WebActionProgramInput {
   public record Create(@NotNull UUID id,@NotNull UUID deviceId,@NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,
       @NotNull @Valid MaterialPreviewService.Input selection,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previewHash,@Min(1) @Max(200) int maxSteps,
-      @Valid WebActionSourceInput.Policy sourceAllocationPolicy) {}
+      @Valid WebActionSourceInput.Policy sourceAllocationPolicy,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      UUID protocolRecoverySourceJobId) {}
   public record Device(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,UUID programId) {}
   public record Bound(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
@@ -108,7 +110,23 @@ public final class WebActionProgramInput {
       @NotBlank @Size(max=2048) String pageUrl,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
       @Pattern(regexp="[a-f0-9]{64}") String priorResponseSha256,@Pattern(regexp="[a-f0-9]{64}") String issuedUrlSha256,
       @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,@Pattern(regexp="[a-f0-9]{64}") String principalSha256,
-      @Pattern(regexp="[a-f0-9]{64}") String beforeFormSha256,@Pattern(regexp="[a-f0-9]{64}") String afterFormSha256) {}
+      @Pattern(regexp="[a-f0-9]{64}") String beforeFormSha256,@Pattern(regexp="[a-f0-9]{64}") String afterFormSha256,
+      @Valid Recovery recovery) {}
+  public record Recovery(@NotBlank @Pattern(regexp="fairy-prepared-draft-recovery\\.v1") String version,
+      @NotNull UUID priorJobId,@NotNull UUID priorProgramId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previousBaselineSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String currentBaselineSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String principalSha256,
+      @NotNull @Size(min=1,max=30) List<@NotNull @Valid RecoveryField> fields) {}
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  public record RecoveryField(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String receiptSha256,
+      @NotBlank @Size(max=160) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
+      @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256) {}
+  public record RecoveryEvidence(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,@NotNull UUID siteSessionId,
+      @NotNull @Valid Recovery recovery) {}
   public record ProtocolResponse(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,@NotNull UUID leaseId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,@Min(1) @Max(10000) long sequence,@NotNull UUID siteSessionId,
