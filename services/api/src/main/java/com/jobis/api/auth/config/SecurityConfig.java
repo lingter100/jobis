@@ -4,6 +4,7 @@ import com.jobis.api.auth.security.PasswordChangeRequiredFilter;
 import com.jobis.api.auth.security.SessionAuthenticationFilter;
 import com.jobis.api.common.api.ApiError;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -165,6 +166,7 @@ public class SecurityConfig {
       throws IOException {
     response.setStatus(status.value());
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
     objectMapper.writeValue(response.getWriter(), ApiError.of(code, message));
   }
 }

@@ -11,6 +11,7 @@ import com.jobis.api.notice.NoticeViews.NoticePage;
 import com.jobis.api.notice.NoticeViews.NoticeSummary;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.data.domain.PageRequest;
@@ -100,7 +101,11 @@ public class NoticeService {
       throw new NoticeException(
           HttpStatus.CONFLICT, "NOTICE_ALREADY_PUBLISHED", "이미 게시 중인 공지입니다.");
     }
-    Instant publishAt = requestedAt == null || requestedAt.isBefore(now) ? now : requestedAt;
+    // DB DATETIME은 초 단위로 반올림하므로 지금 게시는 초 아래를 버려 미래 시각(예약)으로 저장되지 않게 한다.
+    Instant publishAt =
+        requestedAt == null || requestedAt.isBefore(now)
+            ? now.truncatedTo(ChronoUnit.SECONDS)
+            : requestedAt;
     notice.publish(publishAt, now);
     record(adminId, AdminAuditAction.NOTICE_PUBLISH, notice, publishAt);
     return AdminNoticeDetail.from(notice, now);

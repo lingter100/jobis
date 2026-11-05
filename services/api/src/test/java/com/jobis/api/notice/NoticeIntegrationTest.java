@@ -157,6 +157,31 @@ class NoticeIntegrationTest {
         .andExpect(jsonPath("$.items[0].status").value("DRAFT"));
   }
 
+  /** DB가 초 단위로 반올림해도 지금 게시한 공지가 예약 상태로 보이지 않는다 (S15P31B103-318). */
+  @Test
+  void publishNowStoresWholeSecondsAndIsVisibleImmediately() throws Exception {
+    long id = create("지금 게시 공지", false);
+
+    MvcResult result =
+        mockMvc
+            .perform(withCsrf(post("/api/v1/admin/notices/" + id + "/publish")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PUBLISHED"))
+            .andReturn();
+    Instant publishedAt =
+        Instant.parse(JsonPath.read(result.getResponse().getContentAsString(), "$.publishedAt"));
+    assertThat(publishedAt.getNano()).isZero();
+
+    mockMvc
+        .perform(get("/api/v1/notices"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].id").value(id));
+    mockMvc
+        .perform(withJson(put("/api/v1/admin/notices/" + id), noticeJson("수정 시도", false)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("NOTICE_PUBLISHED_LOCKED"));
+  }
+
   @Test
   void scheduledNoticeCanBeRescheduledOrUnpublished() throws Exception {
     long id = create("예약 공지", false);
