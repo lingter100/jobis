@@ -184,6 +184,12 @@ export function MemberPostsView() {
                 onBlocked={() =>
                   patchData((prev) => ({ ...prev, items: [], hasNext: false, blocked: true }))
                 }
+                onDeleted={() =>
+                  patchData((prev) => ({
+                    ...prev,
+                    items: prev.items.filter((item) => item.id !== post.id),
+                  }))
+                }
               />
             </li>
           ))}

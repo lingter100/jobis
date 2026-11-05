@@ -422,7 +422,7 @@ WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 �
 | --- | --- |
 | `GET /admin/members?query&status&page&size` | 일반 회원(`USER`)만 최신 가입순. `query`는 이메일·닉네임 부분 일치(대소문자 무시), `status`는 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`이며 생략하면 거르지 않는다. `size`는 최대 50. 응답 `{ items, page, size, hasNext }` |
 | `GET /admin/members/{memberId}` | 회원 한 명. 신고 관리에서 넘어올 때 쓴다. 관리자 계정도 조회된다 |
-| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다 |
+| `POST /admin/members/{memberId}/suspend` | `{ "reason": "광고 도배" }`. `ACTIVE` 일반 회원을 `SUSPENDED`로 바꾼다. 그 회원의 커뮤니티 글·댓글 중 접수 신고가 있는 것을 함께 숨기고 신고를 `RESOLVED`로 닫는다 |
 | `POST /admin/members/{memberId}/unsuspend` | 본문 선택 `{ "reason": "..." }`. `SUSPENDED` 회원(이용 중지된 관리자 계정 포함)을 `ACTIVE`로 되돌리고 정지 시각·사유를 지운다 |
 
 항목 형식:
@@ -442,6 +442,7 @@ WF-ADM-08. 개인 이력·자소서·첨부·채용 사이트 세션은 보여 �
 
 - 정지 `reason`은 필수이며 1~500자다. 비어 있으면 `400 INVALID_REQUEST`다. 해제 `reason`은 500자 이하다.
 - 정지된 회원의 기존 세션은 다음 요청부터 인증되지 않고 로그인은 `403 ACCOUNT_UNAVAILABLE`이다.
+- 정지로 숨긴 글·댓글마다 `REPORT_HIDE` 감사 로그(사유 `이용 정지에 따른 숨김`, 변경 내용 `bySuspension: true`)를 남기고, `MEMBER_SUSPEND` 변경 내용에 숨긴 수(`hiddenPosts`·`hiddenComments`)를 더한다. 이미 숨긴 글·댓글은 남은 접수 신고만 닫는다. 정지를 해제해도 자동으로 복구하지 않는다.
 - 관리자 계정 정지는 `400 ADMIN_ACCOUNT_USE_ACCOUNT_SCREEN`(관리자 계정 API의 이용 중지를 쓴다). 이미 정지·탈퇴한 회원 정지는 `409 MEMBER_NOT_ACTIVE`, 정지되지 않은 회원 해제는 `409 MEMBER_NOT_SUSPENDED`다.
 - 감사 로그 `MEMBER_SUSPEND`·`MEMBER_UNSUSPEND`(대상 `MEMBER`, 사유, 상태 변경 전후와 역할).
 
@@ -615,7 +616,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 | `GET /admin/reports/{targetType}/{targetId}` | 묶음 상세. 대상 요약, 원문 `body`(글·댓글, 숨긴 것도 보인다), 댓글이면 `postTitle`, 접수 신고 수 `pendingCount`, 모든 상태의 신고 `reports[{id, reporterId, reporterNickname, reason, status, createdAt, handledBy, handledByNickname, handledAt}]`(최신순). 신고가 없으면 `404 REPORT_NOT_FOUND` |
 | `POST /admin/reports/{POST\|COMMENT}/{id}/hide` | 글·댓글을 숨기고 접수 신고를 `RESOLVED`로 닫는다. 댓글이면 글의 `commentCount`에서 1을 뺀다. 감사 로그 `REPORT_HIDE` |
 | `POST /admin/reports/{POST\|COMMENT}/{id}/restore` | 숨긴 글·댓글을 다시 보이게 한다. 댓글이면 `commentCount`에 1을 더한다. 신고 상태는 바꾸지 않는다. 감사 로그 `REPORT_RESTORE` |
-| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다 |
+| `POST /admin/reports/MEMBER/{memberId}/suspend-member` | 신고된 회원을 이용 정지하고 접수 신고를 `RESOLVED`로 닫는다. 정지 규칙·오류는 [회원 관리](#회원-관리)와 같다. 감사 로그는 `MEMBER_SUSPEND` 하나이며 변경 내용에 처리한 신고 수(`reports`)를 더한다. 회원 관리의 정지와 같이 신고 접수된 글·댓글도 함께 숨긴다 |
 | `POST /admin/reports/{targetType}/{targetId}/reject` | 조치하지 않고 접수 신고를 `REJECTED`로 닫는다. 감사 로그 `REPORT_REJECT` |
 
 목록 항목:
@@ -635,11 +636,13 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
     "memberNickname": "글쓴이",
     "memberEmail": "writer@example.com",
     "memberStatus": "ACTIVE",
-    "hidden": false
+    "hidden": false,
+    "authorDeleted": false
   }
 }
 ```
 
+- `target.authorDeleted`는 작성자가 글을 삭제(숨김)했는지다. 댓글이면 댓글이 달린 글 기준이고 사용자는 항상 `false`다.
 - `target.summary`는 글 제목, 댓글 본문 앞부분, 사용자 닉네임이다. `postId`는 글이면 자신, 댓글이면 달린 글이다. `memberId`는 글·댓글 작성자 또는 신고된 사용자다. 대상 행이 없으면 `exists: false`이고 나머지는 비어 있다.
 - 처리 요청 본문은 `{ "reason": "..." }`이며 1~500자 필수다. 비어 있으면 `400 INVALID_REQUEST`다.
 - 접수 신고가 없으면 `409 NO_PENDING_REPORTS`다(복구 제외). 이미 숨긴 대상을 숨기면 `409 ALREADY_HIDDEN`, 숨기지 않은 대상을 복구하면 `409 NOT_HIDDEN`이다. 다른 경로로 이미 숨기거나 정지한 대상에 남은 신고는 조치 없음으로 정리한다.
@@ -648,7 +651,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ## 커뮤니티 API
 
-정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명)만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 숨긴 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
+정책 기준은 [요구사항 5.14.1절](../requirements.md)이다. 작성자는 `author.memberId`와 `author.nickname`(가명), `author.withdrawn`만 내려주고 이메일 등 개인 정보는 응답에 넣지 않는다. 탈퇴한 회원의 글·댓글은 남고 작성자는 `{ "memberId": null, "nickname": "탈퇴한 사용자", "withdrawn": true }`로 내려준다. 피드·인기글·상세·사용자별·주제별 목록의 글 항목에는 주제 `topic: { id, name }`이 있고 주제가 없으면 `null`이다(WF-CMT-07). 숨긴 글·작성자가 삭제한 글과 조회자가 차단한 회원의 글은 모든 목록에서 빠지고, 상세·댓글·투표·좋아요에서는 없는 글처럼 `404 POST_NOT_FOUND`다. 조회자가 차단한 회원의 댓글은 댓글 목록에서 빠진다. 글의 `commentCount`는 차단과 관계없이 전체 댓글 수다.
 
 ### `GET /community/posts`
 
@@ -668,7 +671,8 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
       "type": "POLL",
       "title": "면접 꼬리질문 폭격 vs 아무 질문도 안 함",
       "bodyPreview": "둘 중 하나라면 어느 쪽이 더 나을까요?",
-      "author": { "memberId": 3, "nickname": "무서운 모기" },
+      "author": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
+      "topic": { "id": 4, "name": "삼성전자" },
       "likeCount": 1,
       "commentCount": 0,
       "viewCount": 77,
@@ -699,7 +703,8 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
       "id": 12,
       "type": "NORMAL",
       "title": "증권사 면접",
-      "author": { "memberId": 3, "nickname": "선생님 딱새" },
+      "author": { "memberId": 3, "nickname": "선생님 딱새", "withdrawn": false },
+      "topic": null,
       "likeCount": 5,
       "commentCount": 2,
       "viewCount": 40
@@ -710,14 +715,15 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `POST /community/posts`
 
-로그인과 CSRF 헤더가 필요하다. 글 또는 투표를 작성한다. 작성자는 요청 본문이 아니라 세션의 회원으로 기록하며, 작성 후 수정·삭제는 제공하지 않는다.
+로그인과 CSRF 헤더가 필요하다. 글 또는 투표를 작성한다. 작성자는 요청 본문이 아니라 세션의 회원으로 기록한다. 글 수정은 없고 본인 글은 `DELETE`로 삭제(숨김)할 수 있다.
 
 ```json
 {
   "type": "POLL",
   "title": "서류 광탈 vs 최종 불합",
   "body": "",
-  "options": ["서류 광탈", "최종 불합"]
+  "options": ["서류 광탈", "최종 불합"],
+  "topicName": "삼성전자"
 }
 ```
 
@@ -727,9 +733,10 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 | `title` | 앞뒤 공백 제거 후 1~100자. 투표 글은 질문 |
 | `body` | 앞뒤 공백 제거. 일반 글 1~5,000자, 투표 글 0~5,000자(생략 가능) |
 | `options` | 투표 글만. 앞뒤 공백 제거 후 각 1~100자, 2~5개, 같은 문구 중복 불가. 일반 글에 넣으면 오류 |
+| `topicName` | 선택. 주제 이름(WF-CMT-07). 앞뒤 공백을 지우고 연속 공백을 1칸으로 정리한 뒤 1~30자, 글자·숫자·공백과 `· & - + .`만. 공백을 뺀 소문자가 같은 주제가 있으면 재사용하고 없으면 만든다. 생략·빈 값이면 주제 없음 |
 
 - 성공: `201 Created`, `{ "id": 13 }`.
-- 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
+- 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`, `topicName`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
 - 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
 
 ### `GET /community/posts/{postId}`
@@ -742,7 +749,8 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
   "type": "POLL",
   "title": "서류 광탈 vs 최종 불합",
   "body": "",
-  "author": { "memberId": 3, "nickname": "무서운 모기" },
+  "author": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
+  "topic": { "id": 4, "name": "삼성전자" },
   "likeCount": 4,
   "commentCount": 2,
   "viewCount": 78,
@@ -761,7 +769,16 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 - `poll`은 투표 글만 있고 일반 글은 `null`이다.
 - 투표 결과(`voteCount`, `totalVotes`)는 조회자가 투표한 뒤에만 채운다. 투표 전에는 `myOptionId`와 함께 `null`이다.
-- 없는 글·숨긴 글은 `404 POST_NOT_FOUND`다.
+- 없는 글·숨긴 글·작성자가 삭제한 글은 `404 POST_NOT_FOUND`다.
+
+### `DELETE /community/posts/{postId}`
+
+로그인 필요. 본인 글을 삭제(숨김)한다. 행은 지우지 않고 `author_deleted_at`만 기록하며 되돌리기는 없다. 응답은 `204 No Content`다.
+
+- 남의 글이면 `403 NOT_POST_AUTHOR`, 없는 글이면 `404 POST_NOT_FOUND`다.
+- 이미 삭제한 글이나 관리자가 숨긴 본인 글도 `204`다. 관리자가 신고를 복구해도 작성자 삭제는 유지된다.
+- 삭제한 글은 피드·인기글·상세·댓글·투표·좋아요·사용자별 목록·신고에서 숨긴 글과 같이 다룬다.
+- 댓글 삭제 API는 없다.
 
 ### `GET /community/posts/{postId}/comments`
 
@@ -773,7 +790,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
     {
       "id": 7,
       "body": "저도 비슷한 경험이 있어요.",
-      "author": { "memberId": 5, "nickname": "읽는 펭귄" },
+      "author": { "memberId": 5, "nickname": "읽는 펭귄", "withdrawn": false },
       "createdAt": "2026-10-23T03:00:00Z"
     }
   ],
@@ -804,11 +821,11 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `GET /community/members/{memberId}/posts`
 
-로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
+로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글과 작성자가 삭제한 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
 
 ```json
 {
-  "member": { "memberId": 3, "nickname": "무서운 모기" },
+  "member": { "memberId": 3, "nickname": "무서운 모기", "withdrawn": false },
   "items": [],
   "page": 0,
   "size": 20,
@@ -820,6 +837,28 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 - `member`는 ID와 가명(닉네임)만 담고 이메일 등 개인 정보는 넣지 않는다.
 - 조회자가 차단한 사용자면 `blocked: true`이고 `items`는 비어 있다.
 - 없는·탈퇴한 회원은 `404 MEMBER_NOT_FOUND`다.
+
+### `GET /community/topics`
+
+로그인 필요. 주제 자동완성이다. `q`를 정리(공백·소문자)한 값을 포함하는 주제를 보이는 글이 많은 순, 같으면 이름순으로 `limit`(기본 10, 1~10)개까지 응답한다.
+
+```json
+[
+  { "id": 4, "name": "삼성전자", "postCount": 12 },
+  { "id": 9, "name": "삼성전기", "postCount": 4 }
+]
+```
+
+- `postCount`는 관리자가 숨긴 글과 작성자가 삭제한 글을 뺀 수다. 글이 0개인 주제도 재사용 후보로 나온다.
+- `q`가 비었거나 주제에 쓸 수 없는 문자가 있으면 빈 배열이다.
+
+### `GET /community/topics/{topicId}`
+
+로그인 필요. 주제 정보 `{ "id": 4, "name": "삼성전자", "postCount": 12 }`. 없는 주제는 `404 TOPIC_NOT_FOUND`다.
+
+### `GET /community/topics/{topicId}/posts`
+
+로그인 필요. 주제별 글 목록이다. 파라미터(`sort` 기본 `POPULAR`, `page`, `size`)와 응답 형식은 [피드 목록](#get-communityposts)과 같고 `limited`는 항상 `false`다. 조회자가 차단한 회원의 글, 관리자가 숨긴 글, 작성자가 삭제한 글은 빠진다. 없는 주제는 `404 TOPIC_NOT_FOUND`다.
 
 ### `GET /community/blocks`
 

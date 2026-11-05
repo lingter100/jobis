@@ -29,6 +29,8 @@ export type ReportTarget = {
   memberEmail: string | null;
   memberStatus: MemberStatus | null;
   hidden: boolean;
+  /** 작성자가 글을 삭제(숨김)했는지. 댓글이면 댓글이 달린 글 기준 */
+  authorDeleted: boolean;
 };
 
 export type ReportBundle = {

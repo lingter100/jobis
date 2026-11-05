@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { communityApi } from "@/features/community/api";
-import type { CommunityAuthor } from "@/features/community/types";
+import type { CommunityActiveAuthor } from "@/features/community/types";
 
 /** 차단 확인 창. 차단은 단방향이며 차단 목록에서 해제할 수 있다. */
 export function BlockDialog({
@@ -21,7 +21,7 @@ export function BlockDialog({
   onBlocked,
 }: {
   open: boolean;
-  author: CommunityAuthor;
+  author: CommunityActiveAuthor;
   onOpenChange: (open: boolean) => void;
   onBlocked: () => void;
 }) {

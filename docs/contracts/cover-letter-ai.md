@@ -2,7 +2,7 @@
 
 - 상태: 구현
 - 결정: [ADR-0086](../adr/0086-cover-letter-openai-gpt-5-4-mini.md)
-- 검증: [EXP-0152](../records/experiments/0152-cover-letter-ai-generation.md)
+- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md)
 - Jira: 브라우저 URL 확인 실패로 신규/기존 이슈 확인·반영 대기
 
 ## 흐름과 권한

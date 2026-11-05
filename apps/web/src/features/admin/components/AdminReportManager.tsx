@@ -211,16 +211,25 @@ export function AdminReportManager() {
   );
 }
 
-/** 대상의 지금 상태. 글·댓글은 숨김 여부, 사용자는 회원 상태. */
+/** 대상의 지금 상태. 글·댓글은 숨김·작성자 삭제 여부, 사용자는 회원 상태. */
 function TargetState({ bundle }: { bundle: Pick<ReportBundle, "targetType" | "target"> }) {
   const { target } = bundle;
   if (!target.exists) return null;
   if (bundle.targetType === "MEMBER") {
     return target.memberStatus ? <MemberStatusBadge status={target.memberStatus} /> : null;
   }
-  return target.hidden ? (
-    <span className="rounded bg-[#eee] px-2 py-0.5 text-xs font-semibold text-[#777]">숨김</span>
-  ) : null;
+  const badgeClass = "rounded bg-[#eee] px-2 py-0.5 text-xs font-semibold text-[#777]";
+  if (!target.hidden && !target.authorDeleted) return null;
+  return (
+    <>
+      {target.hidden && <span className={badgeClass}>숨김</span>}
+      {target.authorDeleted && (
+        <span className={badgeClass}>
+          {bundle.targetType === "POST" ? "작성자 삭제" : "글 작성자 삭제"}
+        </span>
+      )}
+    </>
+  );
 }
 
 function BundleDetail({
@@ -301,14 +310,16 @@ function BundleDetail({
               </Link>
             </Button>
           )}
-          {target.postId !== null && !(targetType === "POST" && target.hidden) && (
-            <Button asChild variant="outline" size="sm">
-              <a href={ROUTES.communityView(target.postId)} target="_blank" rel="noreferrer">
-                <ExternalLink aria-hidden />
-                커뮤니티 글 보기
-              </a>
-            </Button>
-          )}
+          {target.postId !== null &&
+            !target.authorDeleted &&
+            !(targetType === "POST" && target.hidden) && (
+              <Button asChild variant="outline" size="sm">
+                <a href={ROUTES.communityView(target.postId)} target="_blank" rel="noreferrer">
+                  <ExternalLink aria-hidden />
+                  커뮤니티 글 보기
+                </a>
+              </Button>
+            )}
         </div>
       </div>
 

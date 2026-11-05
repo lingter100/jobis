@@ -24,6 +24,10 @@ export const ROUTES = {
   communityBlocks: "/community/blocks",
   /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
+  /** 주제별 글. 정적 export라 id를 쿼리로 넘긴다. */
+  communityTopic: (topicId: number) => `/community/topic/?id=${topicId}`,
+  /** 주제를 미리 채운 글쓰기 */
+  communityWriteWithTopic: (topicId: number) => `/community/write/?topic=${topicId}`,
   auth: "/auth",
   forgotPassword: "/auth/forgot-password",
   resetPassword: "/auth/reset-password",

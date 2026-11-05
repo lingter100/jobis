@@ -62,6 +62,8 @@
 | [TS-0050](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
 | [TS-0051](troubleshooting/0051-company-api-proxy-routing.md) | 기업정보 API 프록시 누락으로 인한 인증 오류 | infra | 배포 확인 대기 |
 | [TS-0052](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
+| [TS-0053](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
+| [TS-0054](troubleshooting/0054-withdrawal-policy-member-fk.md) | 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패 | api | 수정 완료 (CI 확인 대기) |
 
 ## 실험
 
@@ -149,4 +151,8 @@
 | [EXP-0085](experiments/0085-posting-gpu-rollout.md) | 공용 GPU 실행기 갱신과 기존 공고 재분석 | ai | 진행 중 |
 | [EXP-0150](experiments/0150-posting-extract-8b-soup-gold-weight.md) | 공고 분석 8B 가중치 평균과 정답 가중 학습 | ai | 완료 |
 | [EXP-0151](experiments/0151-posting-extract-8b-soup-mix.md) | 공고 분석 8B 정답 가중 모델의 가중치 평균 | ai | 완료 |
-| [EXP-0152](experiments/0152-cover-letter-ai-generation.md) | 자소서 AI 초안 생성과 첨삭 계약 검증 | ai | 완료 (계약·합성, 실모델 후속) |
+| [EXP-0152](experiments/0152-posting-extract-soup5-serve-speed.md) | 공고 분석 후보 soup5의 서비스 처리 속도와 실패 | ai | 완료 |
+| [EXP-0153](experiments/0153-posting-extract-registered-start.md) | 공고 분석 고용24 등록일시의 접수 시작 오인 후처리 | ai | 완료 |
+| [EXP-0155](experiments/0155-posting-extract-8b-epoch-rank.md) | 공고 분석 8B 학습 반복 횟수와 LoRA rank | ai | 완료 (미채택) |
+| [EXP-0156](experiments/0156-posting-extract-job-name-suffix.md) | 공고 분석 직무명의 인원·경력·채용 꼬리 제거 후처리 | ai | 완료 (미채택) |
+| [EXP-0157](experiments/0157-cover-letter-ai-generation.md) | 자소서 AI 초안 생성과 첨삭 계약 검증 | ai | 완료 (계약·합성, 실모델 후속) |

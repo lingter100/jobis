@@ -8,6 +8,8 @@ import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.domain.MemberRole;
 import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.community.service.CommunityModerationService;
+import com.jobis.api.community.service.CommunityModerationService.HiddenContent;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -30,12 +32,17 @@ public class AdminMemberService {
 
   private final MemberRepository memberRepository;
   private final AdminAuditService auditService;
+  private final CommunityModerationService moderationService;
   private final Clock clock;
 
   public AdminMemberService(
-      MemberRepository memberRepository, AdminAuditService auditService, Clock clock) {
+      MemberRepository memberRepository,
+      AdminAuditService auditService,
+      CommunityModerationService moderationService,
+      Clock clock) {
     this.memberRepository = memberRepository;
     this.auditService = auditService;
+    this.moderationService = moderationService;
     this.clock = clock;
   }
 
@@ -68,6 +75,8 @@ public class AdminMemberService {
   }
 
   /**
+   * 정지와 함께 그 회원의 신고 접수된 커뮤니티 글·댓글을 숨긴다. 회원 관리와 신고 관리의 정지가 모두 이 메서드를 거친다.
+   *
    * @param extraDetail 감사 로그 변경 내용에 더할 값. 신고 처리에서 정지할 때 처리한 신고 수를 남긴다
    */
   @Transactional
@@ -86,14 +95,12 @@ public class AdminMemberService {
     }
     String trimmed = reason.strip();
     member.suspend(trimmed, clock.instant());
+    HiddenContent hidden = moderationService.hideReportedContentOf(adminId, member.getId());
+    Map<String, Object> detail = new LinkedHashMap<>(extraDetail);
+    detail.put("hiddenPosts", hidden.hiddenPosts());
+    detail.put("hiddenComments", hidden.hiddenComments());
     record(
-        adminId,
-        AdminAuditAction.MEMBER_SUSPEND,
-        member,
-        "ACTIVE",
-        "SUSPENDED",
-        trimmed,
-        extraDetail);
+        adminId, AdminAuditAction.MEMBER_SUSPEND, member, "ACTIVE", "SUSPENDED", trimmed, detail);
     return AdminMemberView.from(member);
   }
 

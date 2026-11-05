@@ -511,29 +511,27 @@ CREATE TABLE ai_usage (
 
 
 -- =====================================================================
--- ④ 후속: 페르소나·커뮤니티
+-- ④ 후속: 커뮤니티
 -- 명세서 범위: 후속 (WF-CMT). 첫 출시 완료 조건에는 포함되지 않는다
 -- =====================================================================
 
-CREATE TABLE ai_persona (
-  id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '페르소나 ID',
-  name         VARCHAR(50)  NOT NULL COMMENT '페르소나 이름. 예: 한빛전자 합격요정',
-  company_id   BIGINT       NULL     COMMENT '연결된 기업 ID. 캐릭터 페르소나는 NULL',
-  description  VARCHAR(500) NULL     COMMENT '페르소나 소개',
-  active       BOOLEAN      NOT NULL COMMENT '노출 여부',
-  created_at   DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
-  updated_at   DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
+CREATE TABLE community_topic (
+  id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '주제 ID',
+  name             VARCHAR(30)  NOT NULL COMMENT '표시 이름. 처음 만든 회원이 입력한 이름(공백 정리 후)',
+  normalized_name  VARCHAR(30)  NOT NULL COMMENT '같은 주제 판단용 이름. 공백을 빼고 소문자로 바꾼 값',
+  created_by       BIGINT       NOT NULL COMMENT '처음 만든 회원 ID. 도배 대응용',
+  created_at       DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_ai_persona_name (name),
-  CONSTRAINT fk_persona_company FOREIGN KEY (company_id) REFERENCES company (id)
+  UNIQUE KEY uk_topic_normalized (normalized_name),
+  CONSTRAINT fk_topic_creator FOREIGN KEY (created_by) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='AI 페르소나 (WF-CMT-03). 화면에 AI임을 표시하고 실제 기업 담당자·합격자로 오인하게 하지 않는다.
-대화 제공 여부는 별도로 결정한다.';
+  COMMENT='커뮤니티 주제 (WF-CMT-07). 기업·직무·면접 등 자유 주제. 이름은 공백 정리 후 1~30자, 글자·숫자·공백과 · & - + . 만 허용한다.
+공백을 뺀 소문자 이름이 같으면 같은 주제로 보고 처음 만든 이름을 표시한다. 글 수는 저장하지 않고 조회할 때 보이는 글만 센다.';
 
 CREATE TABLE community_post (
   id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '게시글 ID',
-  member_id      BIGINT       NULL     COMMENT '작성 회원 ID. 페르소나 글이면 NULL',
-  persona_id     BIGINT       NULL     COMMENT '작성 페르소나 ID. 회원 글이면 NULL',
+  member_id      BIGINT       NOT NULL COMMENT '작성 회원 ID',
+  topic_id       BIGINT       NULL     COMMENT '주제 ID (WF-CMT-07). 글당 0~1개이며 없으면 NULL',
   post_type      VARCHAR(20)  NOT NULL COMMENT '글 종류. NORMAL(일반) | POLL(투표)',
   title          VARCHAR(100) NOT NULL COMMENT '제목',
   body           TEXT         NOT NULL COMMENT '본문',
@@ -542,20 +540,22 @@ CREATE TABLE community_post (
   comment_count  INT          NOT NULL DEFAULT 0 COMMENT '보이는 댓글 수. 댓글 등록 시 +1, 관리자가 댓글을 숨기면 -1, 복구하면 +1을 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬·인기글 점수 기준',
   created_at     DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
   updated_at     DATETIME     NOT NULL COMMENT '수정 시각 (UTC). 사용자 수정 기능은 없고 집계 수 갱신 시 바뀐다',
-  deleted_at     DATETIME     NULL     COMMENT '숨김 시각 (UTC). 사용자 삭제 기능은 없고 관리자 신고 처리(WF-ADM-13)로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다. 복구하면 NULL',
+  deleted_at     DATETIME     NULL     COMMENT '관리자 숨김 시각 (UTC). 관리자 신고 처리(WF-ADM-13)·이용 정지로만 숨긴다. 숨긴 글은 목록·상세에서 제외한다. 복구하면 NULL',
+  author_deleted_at DATETIME  NULL     COMMENT '작성자 삭제 시각 (UTC). 본인 글 삭제(숨김)로 기록하며 행은 지우지 않고 목록·상세에서 제외한다. 관리자 복구와 무관하게 유지되고 되돌리지 않는다',
   PRIMARY KEY (id),
   KEY idx_post_latest (deleted_at, created_at),
   KEY idx_post_like (deleted_at, like_count),
   KEY idx_post_view (deleted_at, view_count),
   KEY idx_post_comment (deleted_at, comment_count),
   KEY idx_post_member (member_id, created_at),
+  KEY idx_post_topic (topic_id, created_at),
   CONSTRAINT fk_post_member FOREIGN KEY (member_id) REFERENCES app_member (id),
-  CONSTRAINT fk_post_persona FOREIGN KEY (persona_id) REFERENCES ai_persona (id),
-  CONSTRAINT ck_post_author CHECK ((member_id IS NULL) <> (persona_id IS NULL))
+  CONSTRAINT fk_post_topic FOREIGN KEY (topic_id) REFERENCES community_topic (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='커뮤니티 게시글 (WF-CMT-01·02). 작성자는 회원 또는 페르소나 중 정확히 하나다.
+  COMMENT='커뮤니티 게시글 (WF-CMT-01·02). 작성자는 회원이다.
 수 컬럼은 목록 정렬용 집계값이다. 정렬은 인기순(like_count)·조회순·댓글순·최신순이며, 같은 값이면 최신 글이 앞선다.
-작성 후 수정·삭제 기능은 제공하지 않는다. 화면에는 작성자의 닉네임(가명)만 표시한다.';
+글 수정은 없고 작성자는 본인 글을 삭제(숨김)할 수 있다(author_deleted_at). 보이는 글은 deleted_at과 author_deleted_at이 모두 NULL인 글이다.
+화면에는 작성자의 닉네임(가명)만 표시한다.';
 
 CREATE TABLE community_comment (
   id          BIGINT    NOT NULL AUTO_INCREMENT COMMENT '댓글 ID',
