@@ -55,6 +55,7 @@ const icons = {
   RESUME: FileText,
   CAREER_STATEMENT: FileText,
   EMPLOYMENT_PROOF: FileText,
+  LANGUAGE_TEST: FileText,
   COVER_LETTER: FileText,
   TRANSCRIPT: FileText,
   GRADUATION: BookOpen,

@@ -1,5 +1,6 @@
 export type MaterialCategory =
   | "CERTIFICATE"
+  | "LANGUAGE_TEST"
   | "PHOTO"
   | "AWARD"
   | "PORTFOLIO"
@@ -48,6 +49,7 @@ export type CareerMaterial = MaterialInput & {
 
 export const MATERIAL_CATEGORIES: { value: MaterialCategory; label: string; help: string }[] = [
   { value: "CERTIFICATE", label: "자격증", help: "취득한 자격과 증빙을 함께 보관해요" },
+  { value: "LANGUAGE_TEST", label: "어학 성적표", help: "어학 시험 성적 증빙을 학교 성적증명서·자격증과 구분해 보관해요" },
   { value: "PHOTO", label: "증명사진", help: "지원서에 사용할 사진을 준비해요" },
   { value: "AWARD", label: "상장·수상", help: "수상 내역과 상장을 기록해요" },
   { value: "PORTFOLIO", label: "포트폴리오", help: "프로젝트를 보여주는 자료를 모아요" },
