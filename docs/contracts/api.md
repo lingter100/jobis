@@ -750,7 +750,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
     "postId": 7,
     "memberId": 12,
     "memberNickname": "글쓴이",
-    "memberEmail": "writer@example.com",
+    "memberEmail": "wr**@example.com",
     "memberStatus": "ACTIVE",
     "hidden": false,
     "authorDeleted": false
@@ -759,7 +759,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 ```
 
 - `target.authorDeleted`는 작성자가 글을 삭제(숨김)했는지다. 댓글이면 댓글이 달린 글 기준이고 사용자는 항상 `false`다.
-- `target.summary`는 글 제목, 댓글 본문 앞부분, 사용자 닉네임이다. `postId`는 글이면 자신, 댓글이면 달린 글이다. `memberId`는 글·댓글 작성자 또는 신고된 사용자다. 대상 행이 없으면 `exists: false`이고 나머지는 비어 있다.
+- `target.summary`는 글 제목, 댓글 본문 앞부분, 사용자 닉네임이다. `postId`는 글이면 자신, 댓글이면 달린 글이다. `memberId`는 글·댓글 작성자 또는 신고된 사용자다. `memberEmail`은 회원 관리와 같은 규칙으로 가린 값이고 전체 이메일은 `GET /admin/members/{memberId}/email`로 본다([ADR-0087](../adr/0087-member-sanctions.md)). 대상 행이 없으면 `exists: false`이고 나머지는 비어 있다.
 - 처리 요청 본문은 `{ "reason": "..." }`이며 1~500자 필수다. 비어 있으면 `400 INVALID_REQUEST`다.
 - 접수 신고가 없으면 `409 NO_PENDING_REPORTS`다(복구 제외). 이미 숨긴 대상을 숨기면 `409 ALREADY_HIDDEN`, 숨기지 않은 대상을 복구하면 `409 NOT_HIDDEN`이다. 다른 경로로 이미 숨기거나 정지한 대상에 남은 신고는 조치 없음으로 정리한다.
 - 사용자 신고에 숨김·복구를 요청하면 `400 REPORT_ACTION_NOT_SUPPORTED`다. 사용자 정지 해제는 회원 관리에서 한다.
