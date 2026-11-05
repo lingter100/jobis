@@ -85,6 +85,7 @@
 | [TS-0073](troubleshooting/0073-mind2web-positive-target-loss.md) | Mind2Web 공식 복수 정답 손실과 복구 | ai | 완료 |
 | [TS-0074](troubleshooting/0074-chromium-redirect-policy-boundary.md) | 브라우저 리디렉션이 요청 승인 경계를 우회하던 문제 | desktop | 완료 |
 | [TS-0075](troubleshooting/0075-packaged-live-hold-read-failure.md) | 통신 단절 중 시험 도구의 미저장 앱 종료 | desktop | 진행 중 |
+| [TS-0076](troubleshooting/0076-combobox-query-resume-state.md) | 학교 검색어 ACK를 선택 완료로 오해한 재개 거절 | desktop | 해결 (재개 경계) |
 
 ## 실험
 
