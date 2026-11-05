@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.ai.cover_letter import (
     CoverLetterGenerationError,
     CoverLetterGenerationRequest,
-    OpenAICoverLetterClient,
+    GmsCoverLetterClient,
 )
 from app.ai.cover_letter_router import router
 
@@ -37,7 +37,7 @@ def request_payload(**overrides):
     return payload
 
 
-def response_payload(answer, *, evidence_id="experience-1"):
+def response_payload(answer, *, evidence_id="experience-1", finish_reason="stop"):
     output = {
         "answer": answer,
         "reasons": ["문항에 맞게 경험과 목표를 연결했습니다."],
@@ -45,30 +45,41 @@ def response_payload(answer, *, evidence_id="experience-1"):
         "missingInformation": [],
     }
     return {
-        "id": "resp_synthetic",
-        "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(output)}]}],
+        "id": "chatcmpl_synthetic",
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": finish_reason,
+                "message": {"role": "assistant", "content": json.dumps(output)},
+            }
+        ],
     }
 
 
-def test_responses_api_uses_server_model_structured_output_and_no_store():
+def test_gms_chat_completions_uses_server_config_structured_output_and_no_store():
     captured = {}
 
     async def handler(request: httpx.Request):
+        captured["url"] = str(request.url)
         captured["authorization"] = request.headers["authorization"]
         captured["payload"] = json.loads(request.content)
         return httpx.Response(200, json=response_payload("배포 자동화 경험을 바탕으로 안정적인 개발에 기여하겠습니다."))
 
-    client = OpenAICoverLetterClient(
-        "synthetic-openai-key",
+    client = GmsCoverLetterClient(
+        "synthetic-gms-key",
         transport=httpx.MockTransport(handler),
     )
     result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
 
-    assert captured["authorization"] == "Bearer synthetic-openai-key"
-    assert captured["payload"]["model"] == "gpt-5.4-mini"
+    assert captured["url"] == "https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions"
+    assert captured["authorization"] == "Bearer synthetic-gms-key"
+    assert captured["payload"]["model"] == "gpt-5.4-nano"
     assert captured["payload"]["store"] is False
-    assert captured["payload"]["reasoning"] == {"effort": "low"}
-    assert captured["payload"]["text"]["format"]["type"] == "json_schema"
+    assert captured["payload"]["reasoning_effort"] == "low"
+    assert captured["payload"]["response_format"]["type"] == "json_schema"
+    assert captured["payload"]["response_format"]["json_schema"]["strict"] is True
+    assert [message["role"] for message in captured["payload"]["messages"]] == ["developer", "user"]
+    assert json.loads(captured["payload"]["messages"][1]["content"])["question"] == request_payload()["question"]
     assert "example.com" not in json.dumps(captured["payload"])
     assert result.character_count == len(result.answer)
     assert result.evidence[0].title == "배포 자동화"
@@ -79,7 +90,7 @@ def test_output_limit_and_known_experience_ids_are_enforced_by_code():
         answer = "첫 문장입니다. " + "가" * 100
         return httpx.Response(200, json=response_payload(answer, evidence_id="unknown-experience"))
 
-    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=20))
     result = asyncio.run(client.generate(request))
 
@@ -92,7 +103,7 @@ def test_unstated_limit_still_has_a_server_side_safety_ceiling():
     async def handler(_request: httpx.Request):
         return httpx.Response(200, json=response_payload("가" * 1_200))
 
-    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=0))
     result = asyncio.run(client.generate(request))
 
@@ -105,7 +116,7 @@ def test_output_limit_uses_the_same_utf16_units_as_browser_maxlength():
     async def handler(_request: httpx.Request):
         return httpx.Response(200, json=response_payload("😀가"))
 
-    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=2))
     result = asyncio.run(client.generate(request))
 
@@ -122,12 +133,37 @@ def test_provider_rate_limit_is_not_retried_or_hidden():
         calls += 1
         return httpx.Response(429, json={"error": {"message": "synthetic"}})
 
-    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     with pytest.raises(CoverLetterGenerationError) as error:
         asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
     assert error.value.status == 429
     assert error.value.code == "COVER_LETTER_AI_RATE_LIMITED"
     assert calls == 1
+
+
+def test_incomplete_chat_completion_is_rejected():
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("미완성", finish_reason="length"))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    with pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+    assert error.value.status == 502
+    assert error.value.code == "COVER_LETTER_AI_INVALID_OUTPUT"
+
+
+def test_gms_key_cannot_be_sent_to_a_non_gms_endpoint():
+    invalid_endpoints = [
+        "https://api.openai.com/v1",
+        "http://gms.ssafy.io/v1",
+        "https://gms.ssafy.io:invalid/v1",
+        "https://gms.ssafy.io@invalid.example/v1",
+    ]
+    for endpoint in invalid_endpoints:
+        with pytest.raises(CoverLetterGenerationError) as error:
+            GmsCoverLetterClient("synthetic", base_url=endpoint)
+        assert error.value.status == 503
+        assert error.value.code == "COVER_LETTER_AI_NOT_CONFIGURED"
 
 
 def test_internal_route_requires_server_token_and_rejects_browser_origin(monkeypatch):
@@ -150,10 +186,11 @@ def test_internal_route_requires_server_token_and_rejects_browser_origin(monkeyp
     )
 
 
-def test_missing_openai_key_is_reported_without_calling_provider(monkeypatch):
+def test_missing_gms_key_is_reported_without_accepting_openai_key(monkeypatch):
     token = "synthetic-cover-letter-token-123456789"
     monkeypatch.setenv("COVER_LETTER_AI_INTERNAL_TOKEN", token)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GMS_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "must-not-be-used")
     app = FastAPI()
     app.include_router(router)
     response = TestClient(app).post(

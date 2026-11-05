@@ -92,8 +92,9 @@
 | [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |
 | [0085](0085-signup-email-verification.md) | 회원가입 전 이메일 소유 확인 | 승인 |
-| [0086](0086-cover-letter-openai-gpt-5-4-mini.md) | 자소서 생성에 OpenAI GPT-5.4 mini 사용 | 승인 |
+| [0086](0086-cover-letter-openai-gpt-5-4-mini.md) | 자소서 생성에 OpenAI GPT-5.4 mini 사용 | 대체됨 (ADR-0091) |
 | [0087](0087-member-sanctions.md) | 회원 제재 종류·이력과 기간 정지 자동 해제 | 승인 |
 | [0088](0088-privacy-access-log.md) | 관리자 개인정보 조회 기록 분리·보관·점검 | 승인 |
 | [0089](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |
 | [0090](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
+| [0091](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |

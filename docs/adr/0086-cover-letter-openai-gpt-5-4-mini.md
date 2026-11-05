@@ -1,6 +1,6 @@
 # ADR-0086: 자소서 생성에 OpenAI GPT-5.4 mini 사용
 
-- **상태:** 승인
+- **상태:** 대체됨 (ADR-0091)
 - **날짜:** 2026-11-03
 - **결정자:** 사용자
 
@@ -40,6 +40,8 @@
   구독 연결도 만들지 않는다.
 
 ## 결과
+
+2026-11-05부터 OpenAI 직접 키 대신 SSAFY GMS 팀 키를 사용하도록 ADR-0091이 이 결정을 대체한다.
 
 서버 환경에 `OPENAI_API_KEY`, `OPENAI_COVER_LETTER_MODEL`, API와 AI가 공유하는
 `COVER_LETTER_AI_INTERNAL_TOKEN`, 중앙 API의 AI 내부 주소가 필요하다. 키가 없으면 기존 직접

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from .cover_letter import (
     CoverLetterGenerationError,
     CoverLetterGenerationRequest,
-    OpenAICoverLetterClient,
+    GmsCoverLetterClient,
 )
 
 router = APIRouter()
@@ -34,7 +34,7 @@ async def generate_cover_letter(request: Request, response: Response):
 
     try:
         payload = CoverLetterGenerationRequest.model_validate(json.loads(body))
-        result = await OpenAICoverLetterClient.from_environment().generate(payload)
+        result = await GmsCoverLetterClient.from_environment().generate(payload)
     except (ValidationError, ValueError, TypeError, json.JSONDecodeError):
         raise HTTPException(422, "COVER_LETTER_AI_INVALID_REQUEST") from None
     except CoverLetterGenerationError as error:

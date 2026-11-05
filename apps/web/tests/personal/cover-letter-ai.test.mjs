@@ -31,7 +31,7 @@ const input = {
 };
 
 const suggestion = {
-  model: "gpt-5.4-mini",
+  model: "gpt-5.4-nano",
   answer: "저장 경험을 바탕으로 작성한 합성 답변",
   characterCount: 20,
   maxLength: 700,
@@ -57,7 +57,7 @@ test("AI 요청은 CSRF와 세션을 사용하고 확인한 문항만 중앙 API
   });
   const result = await requestCoverLetterSuggestion(input, new AbortController().signal);
 
-  assert.equal(result.model, "gpt-5.4-mini");
+  assert.equal(result.model, "gpt-5.4-nano");
   assert.ok(calls[0].url.endsWith("/auth/csrf"));
   assert.ok(calls[1].url.endsWith("/cover-letter-ai/suggestions"));
   assert.equal(calls[1].options.credentials, "include");
