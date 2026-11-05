@@ -19,6 +19,10 @@ export function packageFailureBoundary(code='') {
 
 export async function runPackageApprovedFlow(page,{outDir,flow,deviceId}) {
   assert.match(deviceId,/^[a-f0-9-]{36}$/);
+  const expected=flow.expectedMaterials??{profile:3,answers:2,files:2};
+  assert.deepEqual(Object.keys(expected).sort(),['answers','files','profile']);
+  for(const [kind,count]of Object.entries(expected))assert.ok(Number.isInteger(count)&&count>=0&&count<=(kind==='profile'?100:20),'INVALID_EXPECTED_MATERIAL_COUNT');
+  assert.ok(expected.answers>0,'SAVED_ANSWER_DOCUMENT_REQUIRED');
   const root=dirname(flow.checkpointPath),steps=[];
   const mark=async(step,details={})=>{steps.push({step,at:Date.now(),...details});
     await writeFile(join(outDir,'flow-progress.json'),JSON.stringify({schema:'package-flow-progress.v1',steps},null,2));};
@@ -39,15 +43,18 @@ export async function runPackageApprovedFlow(page,{outDir,flow,deviceId}) {
   await page.waitForFunction(()=>document.querySelector('select[aria-label="저장된 자기소개서"]')?.options.length===2);
   await letter.selectOption({index:1});
   const selection=page.getByRole('region',{name:'저장된 자소서와 첨부 선택',exact:true});
-  await page.waitForFunction(()=>document.querySelector('section[aria-label="저장된 자소서와 첨부 선택"] ol')?.children.length===2);
-  const boxes=selection.getByRole('checkbox');assert.equal(await boxes.count(),5);
+  await page.waitForFunction(count=>document.querySelector('section[aria-label="저장된 자소서와 첨부 선택"] ol')?.children.length===count,expected.answers);
+  const boxes=selection.getByRole('checkbox');assert.equal(await boxes.count(),expected.profile+expected.files);
   for(const box of await boxes.all())await box.check();
-  await mark('existing-materials-selected',{profile:3,answers:2,files:2});
+  await mark('existing-materials-selected',expected);
   const previewPromise=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/automation-material-previews'&&response.request().method()==='POST');
   await page.getByRole('button',{name:'최신 저장본 확인',exact:true}).click();
   const preview=await previewPromise;assert.equal(preview.status(),200);
   const materialView=await preview.json();assert.equal(materialView.status,'ready_for_field_review');
   assert.equal(materialView.inputAuthorized,false);assert.equal(materialView.submissionAuthorized,false);
+  assert.deepEqual({profile:materialView.materials.filter(row=>row.kind==='profile').length,
+    answers:materialView.materials.filter(row=>row.kind==='answer').length,
+    files:materialView.materials.filter(row=>row.kind==='file').length},expected,'CENTRAL_SELECTED_MATERIALS_DIFFER');
   await mark('central-preview-confirmed',{status:preview.status(),resultStatus:materialView.status});
   const approval=page.getByRole('region',{name:'선택 자료 자동 입력 승인',exact:true});
   await approval.waitFor();

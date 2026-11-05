@@ -14,9 +14,13 @@ const scope={origin:'https://example.com',caseId:'wa-3520d308cd4fe147',fixtureOr
 test('합성 대상의 승인 경로만 치환하고 원인 범주를 보존한다',()=>{
   assert.equal(fixtureRequestTarget(scope.origin+'/jobis214/form/'+scope.caseId,'GET',scope),scope.fixtureOrigin+'/form/'+scope.caseId);
   assert.equal(fixtureRequestTarget(scope.origin+'/state/'+scope.caseId,'POST',scope),scope.fixtureOrigin+'/state/'+scope.caseId);
+  assert.equal(fixtureRequestTarget(scope.origin+'/jobis214/form/'+scope.caseId+'#step=2','GET',scope),scope.fixtureOrigin+'/form/'+scope.caseId);
+  assert.equal(fixtureRequestTarget(scope.origin+'/files/'+scope.caseId+'/'+'a'.repeat(64),'GET',scope),scope.fixtureOrigin+'/files/'+scope.caseId+'/'+'a'.repeat(64));
   for(const [path,method] of [['/submit/'+scope.caseId,'POST'],['/state/'+scope.caseId+'?secret=1','GET'],['/state/wa-0000000000000000','POST']])
     assert.throws(()=>fixtureRequestTarget(scope.origin+path,method,scope));
   assert.throws(()=>fixtureRequestTarget('http://127.0.0.1/state/'+scope.caseId,'POST',scope));
+  for(const [path,method]of [['/files/'+scope.caseId+'/'+'a'.repeat(64),'POST'],['/files/wa-0000000000000000/'+'a'.repeat(64),'GET'],['/state/'+scope.caseId+'#step=2','GET'],['/jobis214/form/'+scope.caseId+'#submit','GET']])
+    assert.throws(()=>fixtureRequestTarget(scope.origin+path,method,scope));
   assert.equal(packageFailureBoundary('PC_INPUT_MODEL_CONTEXT_EXCEEDED'),'model_capacity');
   assert.equal(packageFailureBoundary('WEB_ACTION_MATERIAL_UNCERTAIN'),'material_matching');
   assert.equal(packageFailureBoundary('PC_NETWORK_UNAVAILABLE'),'network_or_authorization');

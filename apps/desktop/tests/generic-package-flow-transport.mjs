@@ -10,11 +10,14 @@ export function fixtureRequestTarget(url,method,{origin,caseId,fixtureOrigin}) {
     Number(new URL(fixtureOrigin).port)<1024||Number(new URL(fixtureOrigin).port)>65535||!/^wa-[a-f0-9]{16}$/.test(caseId))
     throw Error('PACKAGE_FIXTURE_CONFIGURATION_INVALID');
   const parsed=new URL(url);
-  if(parsed.origin!==origin||parsed.search||parsed.hash||parsed.username||parsed.password)
+  if(parsed.origin!==origin||parsed.search||parsed.hash&&!/^#step=[1-9][0-9]?$/.test(parsed.hash)||parsed.username||parsed.password)
     throw Error('PACKAGE_FIXTURE_REQUEST_OUT_OF_SCOPE');
   let path=parsed.pathname;
   if(path==='/jobis214/form/'+caseId)path='/form/'+caseId;
-  const allowed=method==='GET'&&['/form/','/frame/','/state/'].some(prefix=>path===prefix+caseId)||
+  const formPath=['/form/','/frame/'].some(prefix=>path===prefix+caseId);
+  if(parsed.hash&&!formPath)throw Error('PACKAGE_FIXTURE_REQUEST_OUT_OF_SCOPE');
+  const filePath=new RegExp('^/files/'+caseId+'/[a-f0-9]{64}$').test(path);
+  const allowed=method==='GET'&&(formPath||path==='/state/'+caseId||filePath)||
     method==='POST'&&path==='/state/'+caseId;
   if(!allowed)throw Error('PACKAGE_FIXTURE_REQUEST_OUT_OF_SCOPE');
   return fixtureOrigin+path;

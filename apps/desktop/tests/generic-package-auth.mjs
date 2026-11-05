@@ -47,7 +47,7 @@ if(flowPath){
   await verifyPackageFixture(flow);
 }
 if(resumeDir&&(dirname(resumeDir).toLowerCase()!==root.toLowerCase()||!/^package-auth-[0-9]+$/.test(basename(resumeDir))))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
-if(!/[\\/]test-runs[\\/]214-generic-integration-20261104$/i.test(root)||basename(configPath)!=='package-auth.dpapi'||
+if(!/[\\/]test-runs[\\/]214-generic-integration-20261104$/i.test(root)||!/^package-auth(?:-[a-z0-9]+)*\.dpapi$/.test(basename(configPath))||
   dirname(packageDir).toLowerCase()!==root.toLowerCase())throw Error('DEDICATED_PACKAGE_AUTH_CONFIGURATION_REQUIRED');
 const {readProtected}=await import(pathToFileURL(join(root,'private-state.mjs')).href);
 const config=await readProtected(configPath);
@@ -182,7 +182,9 @@ try{
   report.initialState=resumeDir?'resuming_own_test_profile':(await status('account_required')).state;
   stage='login';
   const current=resumeDir?await api('/auth/me'):null;
-  if(resumeDir&&current?.status!==200)throw Error('PACKAGE_TEST_SESSION_EXPIRED');
+  // 같은 전용 시험 프로필의 웹 로그인만 만료됐다면 보호 설정의 시험 계정으로 갱신한다.
+  // 기존 PC 소유자는 아래 ready.ownerId 대조를 통과해야 하며 지원서 작업은 다시 만들지 않는다.
+  if(resumeDir&&current?.status!==200&&current?.status!==401)throw Error('PACKAGE_TEST_SESSION_UNAVAILABLE');
   if(current?.status===200)report.login={status:200,reusedOwnTestSession:true};
   else {report.login=await api('/auth/login','POST',{email:config.memberEmail,password:config.memberPassword});assert.equal(report.login.status,200,report.login.code);}
   await page.reload({waitUntil:'domcontentloaded'});await status(resumeDir?'ready':'disconnected');
