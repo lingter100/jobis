@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { adminErrorMessage } from "@/features/admin/api";
 import {
@@ -13,6 +12,7 @@ import {
   suspensionLabel,
 } from "@/features/admin/components/MemberSanctionControls";
 import { MemberStatusBadge } from "@/features/admin/components/MemberStatusControls";
+import { RevealableEmail } from "@/features/admin/components/RevealableEmail";
 import {
   SANCTION_LABEL,
   adminMemberApi,
@@ -149,23 +149,7 @@ export function AdminMemberDetailView() {
 }
 
 function BasicInfo({ member, onChange }: { member: AdminMember; onChange: () => void }) {
-  const [email, setEmail] = useState<string | null>(null);
-  const [emailError, setEmailError] = useState("");
-  const [loadingEmail, setLoadingEmail] = useState(false);
   const suspension = suspensionLabel(member);
-
-  // 조회 기록을 남길 수 있게 누를 때마다 서버에서 받는다. 화면을 벗어나면 다시 가려진다.
-  const reveal = async () => {
-    setLoadingEmail(true);
-    setEmailError("");
-    try {
-      setEmail((await adminMemberApi.email(member.id)).email);
-    } catch (caught) {
-      setEmailError(adminErrorMessage(caught));
-    } finally {
-      setLoadingEmail(false);
-    }
-  };
 
   return (
     <div className="rounded border border-[#e5e5e5] bg-white p-5">
@@ -178,23 +162,8 @@ function BasicInfo({ member, onChange }: { member: AdminMember; onChange: () => 
           </p>
           <dl className="mt-3 grid grid-cols-[72px_1fr] gap-y-2 text-sm">
             <dt className="text-[#888]">이메일</dt>
-            <dd className="flex flex-wrap items-center gap-2 text-[#333]">
-              <span className="break-all">{email ?? member.email}</span>
-              {email === null ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={loadingEmail}
-                  onClick={() => void reveal()}
-                >
-                  보기
-                </Button>
-              ) : (
-                <Button variant="ghost" size="sm" onClick={() => setEmail(null)}>
-                  가리기
-                </Button>
-              )}
-              {emailError && <span className="text-xs text-red-700">{emailError}</span>}
+            <dd className="text-[#333]">
+              <RevealableEmail memberId={member.id} maskedEmail={member.email} />
             </dd>
             <dt className="text-[#888]">가입</dt>
             <dd className="text-[#333]">{formatDateTime(member.createdAt)}</dd>

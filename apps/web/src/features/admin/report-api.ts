@@ -27,6 +27,7 @@ export type ReportTarget = {
   /** 글·댓글 작성자 또는 신고된 사용자 */
   memberId: number | null;
   memberNickname: string | null;
+  /** 가린 이메일. 전체 이메일은 adminMemberApi.email로만 본다 */
   memberEmail: string | null;
   memberStatus: MemberStatus | null;
   hidden: boolean;

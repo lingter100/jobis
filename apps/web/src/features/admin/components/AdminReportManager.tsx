@@ -10,6 +10,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { ROUTES } from "@/constants/routes";
 import { adminErrorMessage } from "@/features/admin/api";
 import { MemberStatusBadge } from "@/features/admin/components/MemberStatusControls";
+import { RevealableEmail } from "@/features/admin/components/RevealableEmail";
 import { SANCTION_LABEL, SANCTION_TYPES, type SanctionType } from "@/features/admin/member-api";
 import {
   REPORT_STATUS_LABEL,
@@ -299,7 +300,13 @@ function BundleDetail({
           {target.memberId !== null && (
             <p className="mt-1 text-xs text-[#888]">
               {targetType === "MEMBER" ? "신고된 회원" : "작성자"} {target.memberNickname} ·{" "}
-              {target.memberEmail}
+              {target.memberEmail && (
+                <RevealableEmail
+                  memberId={target.memberId}
+                  maskedEmail={target.memberEmail}
+                  size="xs"
+                />
+              )}
             </p>
           )}
         </div>
