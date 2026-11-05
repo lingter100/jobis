@@ -39,8 +39,32 @@ export type ActionRecheck = {
   jobId: string;
   state: "queued" | "running" | "readback_verified" | "needs_review" | "expired" | "cancelled";
   readOnly: true;
-  result: { fieldsTotal: number; fieldsVerified: number; wholeFormComplete: false; writeAttempted: false; submissionAuthorized: false } | null;
+  result: { fieldsTotal: number; fieldsVerified: number; wholeFormComplete: false; writeAttempted: false; submissionAuthorized: false;
+    readback?: ActionReadback | null } | null;
 };
+export type ActionReadback = {
+  schemaVersion: "generic-readback.v1";
+  status: "verified" | "partial" | "needs_review";
+  freshContext: true;
+  writeRequests: 0;
+  fields: { status: "exact_match" | "missing" | "ambiguous" | "mismatch" }[];
+  files: { status: "bytes_match" | "display_match" | "missing" | "ambiguous" | "mismatch"; verificationLevel: "bytes" | "display" | "none" }[];
+};
+
+/** 별도 읽기 확인이 수락된 경우만 이전 실행 당시의 표시보다 우선한다. */
+export function verifiedActionRecheck(recheck?: ActionRecheck | null) {
+  const result = recheck?.result;
+  if (recheck?.state !== "readback_verified" || recheck.readOnly !== true || !result ||
+    result.writeAttempted !== false || result.submissionAuthorized !== false || result.wholeFormComplete !== false ||
+    !Number.isSafeInteger(result.fieldsTotal) || result.fieldsTotal <= 0 || result.fieldsVerified !== result.fieldsTotal) return null;
+  const readback = result.readback;
+  if (readback && (readback.schemaVersion !== "generic-readback.v1" || readback.status !== "verified" ||
+    readback.freshContext !== true || readback.writeRequests !== 0 ||
+    readback.fields.length + readback.files.length !== result.fieldsTotal ||
+    readback.fields.some((field) => field.status !== "exact_match") ||
+    readback.files.some((file) => file.status !== "bytes_match" || file.verificationLevel !== "bytes"))) return null;
+  return result;
+}
 export type ActionProgramRequest = {
   jobId: string;
   body: {
@@ -71,7 +95,7 @@ export function checkedActionProgram(program: ActionProgram, request: ActionProg
 }
 
 export function actionProgramStatus(state: string, program?: ActionProgram) {
-  if (program?.recheck?.readOnly && program.recheck.state === "readback_verified") return "기존 입력 자료를 새 연결에서 읽어 원문과 모두 일치함을 확인했습니다. 전체 양식 완성·최종 제출을 뜻하지 않습니다.";
+  if (verifiedActionRecheck(program?.recheck)) return "기존 입력 자료를 새 연결에서 읽어 원문과 모두 일치함을 확인했습니다. 전체 양식 완성·최종 제출을 뜻하지 않습니다.";
   if (program?.recheck?.state === "queued") return "PC의 읽기 전용 재조회를 기다립니다. 기존 입력·첨부·저장은 반복하지 않습니다.";
   if (program?.recheck?.state === "running") return "PC가 새 연결에서 기존 입력을 읽어 확인하고 있습니다. 새 입력·저장은 하지 않습니다.";
   if (program?.recheck?.state === "needs_review") return "재조회에서 일부 항목을 확인하지 못했습니다. 기존 입력은 그대로 보존했으며 첨부 표시만으로 성공 처리하지 않습니다.";

@@ -205,6 +205,44 @@ test('중단 뒤 별도 읽기 재조회와 취소를 연결하고 일치 결과
   } finally {await browser.close();}
 });
 
+test('성공한 최신 읽기 재조회를 우선 표시하고 이전 미확인 기록과 재개 안내를 분리한다', {timeout:20000},async () => {
+  const {browser,page,requests,state}=await setup();
+  try {
+    await page.evaluate(()=>{window.resumeCalls=[];window.jobisDesktop={isDesktop:true};window.jobisAutomation={
+      genericPause:async()=>({available:true,browserPreserved:true,persisted:false}),resumeGeneric:async id=>window.resumeCalls.push(id)};});
+    const readback={schemaVersion:'generic-readback.v1',status:'verified',freshContext:true,writeRequests:0,
+      fields:Array.from({length:2},()=>({status:'exact_match'})),files:[{status:'bytes_match',verificationLevel:'bytes'}]};
+    const recheck={id:'read-only-check',jobId:'saved-job',state:'readback_verified',readOnly:true,
+      result:{fieldsTotal:3,fieldsVerified:3,wholeFormComplete:false,writeAttempted:false,submissionAuthorized:false,readback}};
+    const program={id:'program',jobId:'saved-job',ownerId:'1',deviceId:'pc-1',state:'needs_review',
+      expiresAt:'2099-01-01T00:00:00Z',submissionAuthorized:false,recheck};
+    const job={id:'saved-job',ownerId:'1',deviceId:'pc-1',postingId:'posting-1',positionId:'position-1',state:'needs_review',
+      executionMode:'generic-action.v1',errorCode:'PC_GENERIC_INCOMPLETE_FORM',result:{receipts:[],
+        readback:{...readback,status:'partial',files:[{status:'ambiguous',verificationLevel:'none'}]},
+        completion:{schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:1,missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[]}}};
+    const original=structuredClone(job);state.jobs=[job];state.programs[job.id]=program;
+    const latest=page.getByRole('region',{name:'최신 저장 상태 확인'});await latest.waitFor();
+    await latest.getByText('원문 대조 기록 2/2건 · 첨부 원본 바이트 일치 1/1개',{exact:true}).waitFor();
+    assert.match(await latest.innerText(),/전체 양식 완성·최종 제출을 뜻하지 않습니다/);
+    const previous=page.locator('details').filter({has:page.getByText('이전 실행 당시 기록',{exact:true})});
+    assert.equal(await previous.getAttribute('open'),null);
+    assert.equal(await page.getByRole('button',{name:'기존 입력 확인 후 남은 작업 이어가기'}).count(),0);
+    assert.equal(await page.getByText('승인한 첨부 자료 1개 · 첨부 완료 수를 뜻하지 않습니다.',{exact:true}).isVisible(),false);
+    await previous.locator('summary').first().click();
+    await previous.getByText('첨부 원본 비교 0개 · 화면 표시만 확인 0개',{exact:true}).waitFor();
+    await previous.getByText('승인한 첨부 자료 1개 · 첨부 완료 수를 뜻하지 않습니다.',{exact:true}).waitFor();
+    recheck.result.writeAttempted=true;
+    await latest.waitFor({state:'detached'});
+    await page.getByRole('button',{name:'기존 입력 확인 후 남은 작업 이어가기'}).waitFor();
+    assert.equal(await page.getByText('이전 실행 당시 기록',{exact:true}).count(),0);
+    recheck.result.writeAttempted=false;recheck.state='needs_review';readback.status='partial';
+    await page.getByText('재조회에서 일부 항목을 확인하지 못했습니다. 기존 입력은 그대로 보존했으며 첨부 표시만으로 성공 처리하지 않습니다.',{exact:true}).waitFor();
+    assert.equal(await latest.count(),0);assert.deepEqual(job,original);
+    assert.deepEqual(await page.evaluate(()=>window.resumeCalls),[]);
+    assert.equal(requests.filter(request=>request.method!=='GET').length,0);
+  } finally {await browser.close();}
+});
+
 test('문맥 초과와 입력 분량 확인 장애를 모델 오답으로 표시하지 않는다', async () => {
   const {browser,page,state,requests}=await setup();
   try {

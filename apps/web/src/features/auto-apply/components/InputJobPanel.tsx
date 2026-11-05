@@ -5,9 +5,11 @@ import { PersonalApiError, personalRequest } from "@/features/personal-api";
 import {
   actionProgramStatus,
   checkedActionProgram,
+  verifiedActionRecheck,
   SOURCE_ALLOCATION_POLICY,
   type ActionProgram,
   type ActionRecheck,
+  type ActionReadback,
   type ActionProgramRequest,
   type InputApproval,
   type InputTargetSummary,
@@ -20,14 +22,6 @@ import { GenericCompletionSummary, type GenericCompletion } from './GenericCompl
 import { GenericPauseNotice } from './GenericPauseNotice';
 
 type Device = { deviceId: string; label: string; online: boolean; capabilities?: string[] };
-type Readback = {
-  schemaVersion: "generic-readback.v1";
-  status: "verified" | "partial" | "needs_review";
-  freshContext: true;
-  writeRequests: 0;
-  fields: { status: "exact_match" | "missing" | "ambiguous" | "mismatch" }[];
-  files: { status: "bytes_match" | "display_match" | "missing" | "ambiguous" | "mismatch"; verificationLevel: "bytes" | "display" | "none" }[];
-};
 type Job = {
   id: string;
   ownerId: string;
@@ -42,7 +36,7 @@ type Job = {
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: Readback | null; completion?: GenericCompletion | null;
+  result: { receipts?: { fieldRef: string; action?: string; materialRef?: string | null; verified?: boolean }[]; readback?: ActionReadback | null; completion?: GenericCompletion | null;
     latestResultAccepted?: boolean; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
   rounds?: {
     sequence: number;
@@ -395,6 +389,9 @@ export function InputJobPanel({
       <ul className="mt-3 space-y-3">
         {jobs.slice(0, 5).map((job) => {
           const generic = job.executionMode === "generic-action.v1";
+          const latestRecheck = generic && programs[job.id]?.recheck?.jobId === job.id
+            ? verifiedActionRecheck(programs[job.id].recheck) : null;
+          const ExecutionRecord = latestRecheck ? "details" : "div";
           const choices = grants.filter(
             (g) =>
               g.state === "active" &&
@@ -405,6 +402,17 @@ export function InputJobPanel({
           return (
             <li key={job.id} className="rounded bg-ivory p-3 text-sm">
               <p role="status">{generic ? actionProgramStatus(job.state, programs[job.id]) : labels[job.state] ?? "작업 상태를 다시 확인해 주세요."}</p>
+              {latestRecheck && <section aria-label="최신 저장 상태 확인" className="mt-2 rounded border p-2">
+                <p className="font-semibold">최신 읽기 재조회 결과</p>
+                <p>별도 읽기 재조회: 원본 일치 {latestRecheck.fieldsVerified}/{latestRecheck.fieldsTotal}개. 원래 실행 기록은 그대로 보관합니다.</p>
+                {latestRecheck.readback && <>
+                  <p>원문 대조 기록 {latestRecheck.readback.fields.length}/{latestRecheck.readback.fields.length}건 · 첨부 원본 바이트 일치 {latestRecheck.readback.files.length}/{latestRecheck.readback.files.length}개</p>
+                  <p>동일 항목을 확인한 여러 기록이 포함될 수 있습니다.</p>
+                </>}
+                <p>입력·첨부·저장을 반복하지 않고 확인했습니다. 확인한 자료 범위의 결과이며 전체 양식 완성·최종 제출을 뜻하지 않습니다.</p>
+              </section>}
+              <ExecutionRecord className={latestRecheck ? "mt-2 rounded border p-2" : undefined}>
+              {latestRecheck && <summary>이전 실행 당시 기록</summary>}
               {!!job.rounds?.some((round) => round.state === "reobserved") && (
                 <p className="mt-1">
                   조건 변경이나 다음 단계에서 추가 문항을 확인한 기록이 있습니다. 이전 입력{" "}
@@ -437,9 +445,10 @@ export function InputJobPanel({
                 </div>
               )}
               {generic && job.result?.completion && <GenericCompletionSummary value={job.result.completion} />}
-              {generic&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
+              </ExecutionRecord>
+              {generic&&!latestRecheck&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
                 authorizationActive={programs[job.id]?.state==='needs_review'&&Date.parse(programs[job.id].expiresAt)>now}/>}
-              {job.state === "needs_review" && programs[job.id]?.recheck?.state !== "readback_verified" && (
+              {job.state === "needs_review" && !latestRecheck && (
                 <p className="mt-1">
                   {job.errorCode === "PC_GENERIC_INCOMPLETE_FORM"
                     ? "저장 전 항목 점검에서 미입력 또는 확인되지 않은 자료를 발견했습니다. 위 점검 기록을 확인해 주세요."
@@ -466,7 +475,7 @@ export function InputJobPanel({
                       : "로그인을 마치지 못했거나 양식·승인·연결 상태가 바뀌었습니다. 현재 지원 페이지를 확인해 주세요."}
                 </p>
               )}
-              {generic && programs[job.id]?.recheck?.result && (
+              {generic && !latestRecheck && programs[job.id]?.recheck?.result && (
                 <p className="mt-2">별도 읽기 재조회: 원본 일치 {programs[job.id].recheck!.result!.fieldsVerified}/{programs[job.id].recheck!.result!.fieldsTotal}개. 원래 실행 기록은 그대로 보관합니다.</p>
               )}
               {generic && programs[job.id]?.canRecheck && !["queued", "running"].includes(programs[job.id]?.recheck?.state ?? "") && (
