@@ -15,6 +15,22 @@ export const INITIAL_POSTING_FILTERS: PostingFilters = {
 };
 export const POSTINGS_PER_PAGE = 24;
 
+// 공식 영문명과 국내에서 통용되는 표기를 같은 검색어로 처리한다.
+const COMPANY_NAME_ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(?<![a-z])(?:l[\s.·-]*g(?![a-z])|엘[\s.·-]*지)/g, "lg"],
+  [/(?<![a-z])(?:s[\s.·-]*k(?![a-z])|에스[\s.·-]*케이)/g, "sk"],
+  [/(?<![a-z])(?:k[\s.·-]*t(?![a-z])|케이[\s.·-]*티)/g, "kt"],
+  [/(?<![a-z])(?:c[\s.·-]*j(?![a-z])|씨[\s.·-]*제이)/g, "cj"],
+];
+
+function normalizeSearchText(value: string) {
+  let normalized = value.normalize("NFKC").toLowerCase();
+  for (const [pattern, canonicalName] of COMPANY_NAME_ALIASES) {
+    normalized = normalized.replace(pattern, canonicalName);
+  }
+  return normalized.replace(/[·._-]+/g, " ").trim();
+}
+
 export function matchesPosition(position: JobPosition, filters: PostingFilters) {
   return (
     (!filters.category || position.category === filters.category) &&
@@ -38,7 +54,7 @@ export function searchPostings(
   sort: PostingSort,
   now: number,
 ) {
-  const words = keyword.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const words = normalizeSearchText(keyword).split(/\s+/).filter(Boolean);
   return items
     .filter((posting) => {
       if (filters.excludeClosed && isPostingClosed(posting, now)) return false;
@@ -48,16 +64,18 @@ export function searchPostings(
         !posting.positions.some((position) => matchesPosition(position, filters))
       )
         return false;
-      const text = [
-        posting.companyName,
-        posting.title,
-        ...posting.positions
-          .filter((position) => matchesPosition(position, filters))
-          .map((position) => position.name),
-        ...(posting.tags ?? []),
-      ]
-        .join(" ")
-        .toLocaleLowerCase();
+      if (!words.length) return true;
+      const text = normalizeSearchText(
+        [
+          posting.companyName,
+          ...(posting.companySearchNames ?? []),
+          posting.title,
+          ...posting.positions
+            .filter((position) => matchesPosition(position, filters))
+            .map((position) => position.name),
+          ...(posting.tags ?? []),
+        ].join(" "),
+      );
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => {

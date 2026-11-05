@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 회원 목록과 제재(경고·기간 정지·영구 정지)·해제 (WF-ADM-08, ADR-0087). 정지된 회원은 로그인과 기존 세션이 막힌다(인증 필터의 상태 검사).
- * 관리자 계정의 이용 중지·다시 사용은 관리자 계정 화면에서 한다 (ADR-0086).
+ * 관리자 계정의 이용 중지·다시 사용은 관리자 계정 화면에서 한다 (ADR-0090).
  */
 @Service
 public class AdminMemberService {
@@ -128,7 +128,7 @@ public class AdminMemberService {
     return AdminMemberView.from(member);
   }
 
-  /** 정지된 일반 회원을 다시 쓸 수 있게 한다. 관리자 계정은 최고 관리자가 관리자 계정 화면에서 다시 사용한다 (ADR-0086). */
+  /** 정지된 일반 회원을 다시 쓸 수 있게 한다. 관리자 계정은 최고 관리자가 관리자 계정 화면에서 다시 사용한다 (ADR-0090). */
   @Transactional
   public AdminMemberView unsuspend(Long adminId, Long memberId, String reason) {
     Member member = find(memberId);

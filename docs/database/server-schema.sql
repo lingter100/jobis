@@ -780,7 +780,7 @@ CREATE TABLE admin_profile (
   CONSTRAINT ck_admin_profile_level CHECK (admin_level IN ('SUPER', 'OPERATOR')),
   CONSTRAINT fk_admin_profile_member FOREIGN KEY (member_id) REFERENCES app_member (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='관리자 권한 단계와 프로필 (WF-ADM-01, ADR-0086). 최고 관리자는 이용 중인 계정 기준 최소 1명을 유지한다';
+  COMMENT='관리자 권한 단계와 프로필 (WF-ADM-01, ADR-0090). 최고 관리자는 이용 중인 계정 기준 최소 1명을 유지한다';
 
 CREATE TABLE member_sanction (
   id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '제재 기록 ID',

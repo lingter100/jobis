@@ -103,7 +103,7 @@ public class AccountController {
 
   /**
    * 관리자 계정은 사용자용 계정 기능(닉네임·이름·휴대폰 번호·이메일 인증·비밀번호 변경·탈퇴)을 쓰지 않는다. 비밀번호·프로필은 관리자 내 계정에서 바꾸고, 계정 정리는
-   * 최고 관리자의 이용 중지·해지로 한다 (ADR-0086).
+   * 최고 관리자의 이용 중지·해지로 한다 (ADR-0090).
    */
   private static void rejectAdmin(AuthenticatedMember member) {
     if ("ADMIN".equals(member.role())) {

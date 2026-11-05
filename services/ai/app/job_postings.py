@@ -593,8 +593,13 @@ def list_job_postings(con: sqlite3.Connection, since: date | None = None, until:
     _fill_company_types(items, rows)
     _count_questions(con, items)
     items = bundle(items)
+    from collector import employer_homepages
+    search_labels = employer_homepages.posting_search_labels(con)
     for p in items:
         p["questionCount"] = sum(pos["questionCount"] for pos in p["positions"])
+        aliases = search_labels.get(employer_homepages.key(p["companyName"]))
+        if aliases:
+            p["companySearchNames"] = aliases
     items.sort(key=lambda p: (p["startAt"], p["companyName"]))
     from collector import company_logos
     company_logos.attach(con, items)

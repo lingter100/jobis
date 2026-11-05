@@ -155,3 +155,4 @@
 | [EXP-0153](experiments/0153-posting-extract-registered-start.md) | 공고 분석 고용24 등록일시의 접수 시작 오인 후처리 | ai | 완료 |
 | [EXP-0155](experiments/0155-posting-extract-8b-epoch-rank.md) | 공고 분석 8B 학습 반복 횟수와 LoRA rank | ai | 완료 (미채택) |
 | [EXP-0156](experiments/0156-posting-extract-job-name-suffix.md) | 공고 분석 직무명의 인원·경력·채용 꼬리 제거 후처리 | ai | 완료 (미채택) |
+| [EXP-0157](experiments/0157-cover-letter-ai-generation.md) | 자소서 AI 초안 생성과 첨삭 계약 검증 | ai | 완료 (계약·합성, 실모델 후속) |

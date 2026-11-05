@@ -9,7 +9,7 @@ public class AuthException extends RuntimeException {
   private final String code;
   private final Map<String, String> details;
 
-  /** 관리자 계정이 사용자용 계정 기능을 부를 때 (ADR-0086). */
+  /** 관리자 계정이 사용자용 계정 기능을 부를 때 (ADR-0090). */
   public static AuthException adminAccountFeatureNotAllowed() {
     return new AuthException(
         HttpStatus.FORBIDDEN,

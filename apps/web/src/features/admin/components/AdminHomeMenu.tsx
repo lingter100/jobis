@@ -5,7 +5,7 @@ import Link from "next/link";
 import { adminMenuFor } from "@/features/admin/constants";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 
-/** 관리자 홈 메뉴 바로가기. 운영자에게는 최고 관리자 전용 메뉴를 숨긴다 (ADR-0086). */
+/** 관리자 홈 메뉴 바로가기. 운영자에게는 최고 관리자 전용 메뉴를 숨긴다 (ADR-0090). */
 export function AdminHomeMenu() {
   const { user } = useAuth();
   return (

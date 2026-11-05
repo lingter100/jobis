@@ -7,7 +7,7 @@ export type AdminMenuItem = {
   label: string;
   href: string;
   description: string;
-  /** 최고 관리자만 보는 메뉴. 권한 경계는 API가 검사한다 (ADR-0086). */
+  /** 최고 관리자만 보는 메뉴. 권한 경계는 API가 검사한다 (ADR-0090). */
   superOnly?: boolean;
 };
 

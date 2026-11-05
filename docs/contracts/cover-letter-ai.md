@@ -1,0 +1,97 @@
+# 자소서 AI 초안·첨삭 계약
+
+- 상태: 구현
+- 결정: [ADR-0086](../adr/0086-cover-letter-openai-gpt-5-4-mini.md)
+- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md)
+- Jira: 브라우저 URL 확인 실패로 신규/기존 이슈 확인·반영 대기
+
+## 흐름과 권한
+
+1. 사용자는 실제 지원 페이지에서 문항·글자 수를 확인하고 편집기에서 확인 완료를 선택한다.
+2. 웹은 문항, 기업·직무 제목, 현재 답변, 글자 수, `draft|revise`만 중앙 API에 보낸다.
+3. 중앙 API가 로그인 회원의 최근 저장 경험을 직접 조회한다. 브라우저가 회원 ID나 경험 목록을
+   지정하지 않는다.
+4. 중앙 API는 전용 서버 토큰으로 AI 서비스의 내부 경로를 호출한다.
+5. AI 서비스만 OpenAI 키를 읽어 Responses API를 `store=false`로 호출하고, 구조화 결과의 길이와
+   경험 ID를 검사한다.
+6. 웹은 결과·이유·근거·부족 정보를 미리 보여 준다. 사용자가 적용하기 전에는 현재 답변을 바꾸지
+   않으며, 요청 이후 문항·답변·한도가 달라졌으면 늦게 도착한 결과를 적용하지 않는다.
+
+계정 이메일·닉네임·첨부 원본·채용 사이트 세션은 OpenAI에 보내지 않는다. AI 서비스는 입력·출력
+본문을 로그나 별도 저장소에 남기지 않는다. 모델 결과에는 저장·입력·제출 권한이 없다.
+
+## 사용자 API
+
+`POST /api/v1/cover-letter-ai/suggestions`
+
+- 인증: Jobis 회원 세션과 CSRF
+- 응답: `Cache-Control: no-store`
+
+```json
+{
+  "question": "지원 동기와 입사 후 목표를 작성해 주세요.",
+  "jobContext": "기업명 직무명",
+  "maxLength": 700,
+  "mode": "draft",
+  "currentAnswer": "",
+  "questionConfirmed": true
+}
+```
+
+```json
+{
+  "model": "gpt-5.4-mini",
+  "answer": "사용자에게 미리 보여 줄 제안",
+  "characterCount": 680,
+  "maxLength": 700,
+  "reasons": ["문항과 경험을 연결한 이유"],
+  "evidence": [
+    {
+      "experienceId": "저장 경험 ID",
+      "title": "서버가 다시 붙인 경험 제목",
+      "usedFacts": ["답변에 사용한 사실"]
+    }
+  ],
+  "missingInformation": ["추가 확인이 필요한 정보"],
+  "safetyTrimmed": false
+}
+```
+
+`maxLength=0`은 지원 페이지에 제한이 표시되지 않았다는 뜻이며, AI 서비스는 이 경우에도 1,000자를
+내부 안전 상한으로 적용한다. 글자 수는 브라우저 `textarea maxlength`와 같은 UTF-16 코드 단위다.
+지정 한도를 넘은 모델 결과는 문장 경계 우선으로 줄이고
+`safetyTrimmed=true`로 표시한다. 중앙 API는 글자 수와 회원이 실제 보유한 경험 ID를 다시 검사한다.
+
+## 내부 API
+
+`POST /internal/cover-letter/generate`
+
+- 인증: `Authorization: Bearer <COVER_LETTER_AI_INTERNAL_TOKEN>`, 32자 이상
+- 브라우저 `Origin` 헤더가 있으면 거부
+- 요청·응답 최대 256,000바이트, 중앙 API 전체 제한 시간 80초, 웹 제한 시간 90초
+- 회원별 동시 1건, API 프로세스 기준 1분당 5건. 다중 인스턴스 공통 한도는 후속 원장 연결 필요
+- OpenAI 모델 기본값: `gpt-5.4-mini`
+- OpenAI 요청: Responses API, 구조화 출력, `store=false`, reasoning effort `low`
+- 자동 재시도·다른 모델 자동 전환 없음
+
+## 오류
+
+| 코드 | HTTP | 처리 |
+| --- | ---: | --- |
+| `COVER_LETTER_AI_NOT_CONFIGURED` | 503 | 키 또는 내부 토큰을 설정하고 재시작 |
+| `COVER_LETTER_AI_UNAVAILABLE` | 503 | 현재 답변을 유지하고 잠시 후 수동 재요청 |
+| `COVER_LETTER_AI_RATE_LIMITED` | 429 | 자동 반복 없이 대기 후 수동 재요청 |
+| `COVER_LETTER_AI_ALREADY_RUNNING` | 409 | 진행 중 요청 완료·취소 뒤 다시 요청 |
+| `COVER_LETTER_AI_INVALID_OUTPUT` | 502 | 결과 미적용, 다시 생성 또는 직접 작성 |
+
+## 환경 변수
+
+| 변수 | 위치 | 설명 |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | AI 전용 환경 | OpenAI 서버 키. 웹·중앙 API에 제공하지 않음 |
+| `OPENAI_COVER_LETTER_MODEL` | AI 전용 환경 | 기본 `gpt-5.4-mini`, 필요하면 검증한 snapshot 지정 |
+| `COVER_LETTER_AI_INTERNAL_TOKEN` | API·AI 환경 | 두 서비스만 공유하는 환경별 32자 이상 토큰 |
+| `COVER_LETTER_AI_URL` | API 환경 | AI 내부 주소. 로컬 분리 실행은 `http://localhost:8000` |
+
+실제 키가 없는 테스트는 고정 합성 응답만 사용한다. 키 등록 뒤 실제 모델 품질·지연·토큰·비용과
+공급자 보존 조건을 후속 측정하기 전에는 운영 검증 완료로 표시하지 않는다.

@@ -177,7 +177,7 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 }
 ```
 
-세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다. `passwordChangeRequired`는 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았을 때만 `true`다. `adminLevel`은 관리자 계정의 권한 단계(`SUPER` 최고 관리자 | `OPERATOR` 운영자)이고 일반 회원은 `null`이다([ADR-0086](../adr/0086-admin-levels-and-revocation.md)). 가입·로그인 응답도 같은 형식이다.
+세션이 없거나 만료·폐기되었으면 `401 AUTHENTICATION_REQUIRED`다. `passwordChangeRequired`는 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았을 때만 `true`다. `adminLevel`은 관리자 계정의 권한 단계(`SUPER` 최고 관리자 | `OPERATOR` 운영자)이고 일반 회원은 `null`이다([ADR-0090](../adr/0090-admin-levels-and-revocation.md)). 가입·로그인 응답도 같은 형식이다.
 
 ### `POST /auth/logout`
 
@@ -253,7 +253,7 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
 
 ## 내 계정 API
 
-관리자 계정은 이 절의 닉네임 변경(`PATCH /account`), 이름·휴대폰 번호 등록(`PUT /account/identity`), 이메일 인증 요청(`POST /account/email-verification`), 비밀번호 변경(`POST /account/password`), 탈퇴(`POST /account/withdrawal`)를 쓸 수 없고 `403 ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED`다. 관리자는 [관리자 내 계정](#관리자-내-계정)과 `POST /admin/auth/password`를 쓰고, 계정 정리는 최고 관리자의 이용 중지·해지로 한다([ADR-0086](../adr/0086-admin-levels-and-revocation.md)).
+관리자 계정은 이 절의 닉네임 변경(`PATCH /account`), 이름·휴대폰 번호 등록(`PUT /account/identity`), 이메일 인증 요청(`POST /account/email-verification`), 비밀번호 변경(`POST /account/password`), 탈퇴(`POST /account/withdrawal`)를 쓸 수 없고 `403 ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED`다. 관리자는 [관리자 내 계정](#관리자-내-계정)과 `POST /admin/auth/password`를 쓰고, 계정 정리는 최고 관리자의 이용 중지·해지로 한다([ADR-0090](../adr/0090-admin-levels-and-revocation.md)).
 
 ### `GET /account`
 
@@ -385,7 +385,7 @@ Google 전용 계정:
 
 ## 관리자 API
 
-[ADR-0072](../adr/0072-admin-account-and-area.md)·[ADR-0086](../adr/0086-admin-levels-and-revocation.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. `/admin/accounts/**`(관리자 계정 관리)는 최고 관리자만 쓰며 운영자도 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
+[ADR-0072](../adr/0072-admin-account-and-area.md)·[ADR-0090](../adr/0090-admin-levels-and-revocation.md) 기준이다. `/admin/auth/login`을 뺀 `/admin/**`는 관리자 세션이 필요하며 서버가 매 요청 역할을 검사한다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, 일반 회원은 `403 ACCESS_DENIED`다. `/admin/accounts/**`(관리자 계정 관리)는 최고 관리자만 쓰며 운영자도 `403 ACCESS_DENIED`다. 관리 행위는 감사 로그(`admin_audit_log`)에 남고 감사 로그를 고치거나 지우는 API는 없다.
 
 초기 비밀번호를 바꾸기 전(`passwordChangeRequired = true`)에는 `GET /auth/csrf`, `GET /auth/me`, `POST /auth/logout`, `POST /admin/auth/password`만 허용하고 나머지는 `403 PASSWORD_CHANGE_REQUIRED`다.
 

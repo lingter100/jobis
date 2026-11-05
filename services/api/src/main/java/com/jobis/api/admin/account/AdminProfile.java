@@ -15,7 +15,7 @@ import java.time.Instant;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
-/** 관리자 권한 단계·프로필·해지 상태. 관리자 계정만 1:1로 가진다 (ADR-0086). */
+/** 관리자 권한 단계·프로필·해지 상태. 관리자 계정만 1:1로 가진다 (ADR-0090). */
 @Entity
 @Table(name = "admin_profile")
 public class AdminProfile {

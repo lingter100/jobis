@@ -17,7 +17,7 @@ import {
 import { formatDateTime } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
-/** SC-38 관리자 내 계정: 내 정보, 비밀번호 변경, 최근 로그인 기록 (ADR-0086). */
+/** SC-38 관리자 내 계정: 내 정보, 비밀번호 변경, 최근 로그인 기록 (ADR-0090). */
 export function AdminMyAccount() {
   const [me, setMe] = useState<AdminMe | null>(null);
   const [logins, setLogins] = useState<AdminLogin[]>([]);

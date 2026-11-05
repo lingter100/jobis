@@ -29,7 +29,7 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { formatDateTime } from "@/lib/date";
 
 /**
- * SC-39 관리자 계정 관리 (ADR-0072·0086). 최고 관리자만 쓴다. 발급하면 초기 비밀번호를 한 번만 보여 준다.
+ * SC-39 관리자 계정 관리 (ADR-0072·0090). 최고 관리자만 쓴다. 발급하면 초기 비밀번호를 한 번만 보여 준다.
  * 일시적인 권한 회수는 이용 중지, 퇴사·자격 상실은 해지(되돌릴 수 없음)로 한다. 본인 계정과 마지막 최고 관리자는
  * 이용 중지·해지·권한 변경할 수 없다.
  */

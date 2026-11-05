@@ -73,7 +73,7 @@ export function PcAccountActions({ member }: { member: AuthUser }) {
                 </li>
               </ul>
             )}
-            {/* 관리자 계정은 사용자 계정 기능을 쓰지 않으므로 첫 묶음(내 계정·이력)을 비우고 로그아웃만 남긴다 (ADR-0086). */}
+            {/* 관리자 계정은 사용자 계정 기능을 쓰지 않으므로 첫 묶음(내 계정·이력)을 비우고 로그아웃만 남긴다 (ADR-0090). */}
             {PROFILE_MENU_GROUPS.map((links, index) => {
               const group = member.role === "ADMIN" && index === 0 ? [] : links;
               return (

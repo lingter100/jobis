@@ -15,7 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 관리자 내 계정: 내 정보 조회·수정과 최근 로그인 기록 (SC-38, ADR-0086). 비밀번호 변경은 관리자 인증 API를 쓴다. */
+/** 관리자 내 계정: 내 정보 조회·수정과 최근 로그인 기록 (SC-38, ADR-0090). 비밀번호 변경은 관리자 인증 API를 쓴다. */
 @Service
 public class AdminMeService {
 

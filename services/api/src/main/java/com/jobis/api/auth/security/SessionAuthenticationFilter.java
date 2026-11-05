@@ -50,7 +50,7 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
         .findFirst();
   }
 
-  /** 최고 관리자는 관리자 계정 API용 ROLE_SUPER_ADMIN을 함께 받는다 (ADR-0086). */
+  /** 최고 관리자는 관리자 계정 API용 ROLE_SUPER_ADMIN을 함께 받는다 (ADR-0090). */
   private void authenticate(AuthenticatedMember member) {
     List<SimpleGrantedAuthority> authorities =
         member.isSuperAdmin()

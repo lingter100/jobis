@@ -146,7 +146,7 @@ export const adminMemberApi = {
     }),
 };
 
-/** SC-39 관리자 계정 (ADR-0072·0086). 최고 관리자만 호출할 수 있다. */
+/** SC-39 관리자 계정 (ADR-0072·0090). 최고 관리자만 호출할 수 있다. */
 export const adminAccountApi = {
   list: () => adminRequest<AdminAccount[]>("/admin/accounts"),
   issue: (input: IssueAdminAccountInput) =>

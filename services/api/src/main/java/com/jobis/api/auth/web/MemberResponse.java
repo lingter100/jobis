@@ -2,7 +2,7 @@ package com.jobis.api.auth.web;
 
 import com.jobis.api.auth.domain.Member;
 
-/** @param adminLevel 관리자 권한 단계(SUPER | OPERATOR). 일반 회원은 null (ADR-0086) */
+/** @param adminLevel 관리자 권한 단계(SUPER | OPERATOR). 일반 회원은 null (ADR-0090) */
 public record MemberResponse(
     Long id,
     String email,

@@ -94,7 +94,7 @@ public class SecurityConfig {
                     .requestMatchers(
                         HttpMethod.GET, "/api/v1/notices", "/api/v1/notices/*", "/api/v1/faqs")
                     .permitAll()
-                    // 관리자 계정 관리는 최고 관리자만 한다 (ADR-0086).
+                    // 관리자 계정 관리는 최고 관리자만 한다 (ADR-0090).
                     .requestMatchers("/api/v1/admin/accounts", "/api/v1/admin/accounts/**")
                     .hasRole("SUPER_ADMIN")
                     // 개인정보 조회 기록 점검도 최고 관리자만 한다 (ADR-0088).

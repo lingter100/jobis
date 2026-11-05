@@ -5,7 +5,7 @@ export type AuthUser = {
   role: "USER" | "ADMIN";
   /** 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았으면 true (ADR-0072) */
   passwordChangeRequired: boolean;
-  /** 관리자 권한 단계. 일반 회원은 null (ADR-0086) */
+  /** 관리자 권한 단계. 일반 회원은 null (ADR-0090) */
   adminLevel?: AdminLevel | null;
 };
 

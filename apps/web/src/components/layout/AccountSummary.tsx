@@ -6,7 +6,7 @@ import type { AuthUser } from "@/features/auth/api";
 
 /**
  * 프로필 메뉴 상단: 계정 정보 + 지원 진행상황 바로가기 (PC 드롭다운·모바일 메뉴 공용). 관리자 계정은 구직자 기능을 쓰지 않으므로
- * 바로가기를 숨긴다 (ADR-0086).
+ * 바로가기를 숨긴다 (ADR-0090).
  */
 export function AccountSummary({
   member,

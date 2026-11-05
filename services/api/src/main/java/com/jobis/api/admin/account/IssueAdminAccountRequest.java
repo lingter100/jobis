@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
  * 관리자 계정 발급 요청.
  *
  * @param name 화면에 보이는 표시 이름(닉네임). 회원 닉네임과 겹치면 안 된다
- * @param realName 실명 (ADR-0086)
+ * @param realName 실명 (ADR-0090)
  * @param department 소속·직무
  * @param workPhone 업무 연락처 (선택)
  */

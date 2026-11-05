@@ -50,7 +50,7 @@ final class AccountWithdrawalDataPolicy {
           preserved("inquiry", "member_id"),
           preserved("inquiry_message", "author_member_id"),
           preserved("admin_audit_log", "actor_member_id"),
-          // 관리자 계정은 탈퇴 대상이 아니다. 해지 후에도 감사 로그 식별용으로 남긴다 (ADR-0086).
+          // 관리자 계정은 탈퇴 대상이 아니다. 해지 후에도 감사 로그 식별용으로 남긴다 (ADR-0090).
           preserved("admin_profile", "member_id"),
           // 제재 이력은 운영 기록으로 남긴다. 신고 처리 기록과 같다 (ADR-0087).
           preserved("member_sanction", "member_id"),

@@ -22,6 +22,7 @@
 | [기술 스택](tech-stack.md) | ADR-0002·0003의 구현 기준, ADR-0004의 제공 서버 구성과 실제 확인 상태 |
 | [인증 구현](authentication.md) | 회원가입·로그인 방식, API·스키마·보안 설정, 실행 방법과 공개 전 보완 항목 |
 | [이력 첨부자료](contracts/career-materials.md) | 자격증·증명사진·상장·포트폴리오, 서버 파일·MySQL 관리 정보, 버전·권한·휴지통·복구 계약 |
+| [자소서 AI 초안·첨삭](contracts/cover-letter-ai.md) | 확인 문항·회원 경험 기반 OpenAI 생성, 서버 키·근거·길이·명시 적용 계약 |
 | [CI/CD 운영 문서](cicd/README.md) | Jenkins·GitLab 연동, 개발/운영 배포, 서버 변경 내역·복구·검증 기록 |
 | [데이터베이스](database/README.md) | 중앙 공개/개인/실행 DB(MySQL)의 ERD·DDL, 서버 runner 원장·저장 위치·공통 규칙 |
 | [1차 발표 자료](presentations/S15P31B103_1차_발표.pptx) | 이미 완료한 발표의 당시 자료. 최신 개발 기준은 통합 요구사항 참고 |

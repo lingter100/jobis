@@ -29,7 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 관리자 계정 발급·이용 중지·다시 사용·해지·권한 변경과 첫 관리자 생성 (WF-ADM-01, ADR-0072·0086). 최고 관리자만 호출할 수 있게 보안 설정이
+ * 관리자 계정 발급·이용 중지·다시 사용·해지·권한 변경과 첫 관리자 생성 (WF-ADM-01, ADR-0072·0090). 최고 관리자만 호출할 수 있게 보안 설정이
  * 막는다. 이용 중인 최고 관리자는 최소 1명을 유지한다.
  */
 @Service

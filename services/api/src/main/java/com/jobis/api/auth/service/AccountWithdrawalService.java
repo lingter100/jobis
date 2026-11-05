@@ -49,7 +49,7 @@ public class AccountWithdrawalService {
   }
 
   public void withdraw(Long memberId, AccountWithdrawalRequest request) {
-    // 관리자 계정은 탈퇴하지 않는다. 마지막 관리자가 탈퇴해 관리자가 없어지는 것을 막는다 (ADR-0086).
+    // 관리자 계정은 탈퇴하지 않는다. 마지막 관리자가 탈퇴해 관리자가 없어지는 것을 막는다 (ADR-0090).
     if (memberRepository.findById(memberId).map(Member::isAdmin).orElse(false)) {
       throw AuthException.adminAccountFeatureNotAllowed();
     }
