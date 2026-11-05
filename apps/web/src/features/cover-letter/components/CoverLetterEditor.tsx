@@ -297,8 +297,8 @@ function EditorBody({
           </div>
 
           <div className="flex min-h-[480px] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e1e7ed] bg-white shadow-sm">
-            <div className="flex flex-wrap items-center gap-2 self-start rounded-t-md bg-white px-4 py-2">
-              <span className="basis-full text-lg font-semibold break-words text-navy">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#e1e7ed] bg-[#f8fafc] px-4 py-4 md:px-6">
+              <span className="basis-full text-xl font-bold break-words text-navy">
                 {initial.title}
               </span>
               <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-primary">
@@ -327,7 +327,7 @@ function EditorBody({
                 onChange={(event) => updateActive({ question: event.target.value })}
                 placeholder="질문을 입력하세요."
                 rows={3}
-                className="resize-y rounded-xl border border-[#d8e2eb] bg-[#f8fafc] p-3 text-base leading-6 font-medium text-[#344054] outline-none focus:border-primary"
+                className="resize-y rounded-xl border border-[#d8e2eb] bg-[#f8fafc] p-3 text-base leading-6 font-medium text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
               />
               <span className="mt-2 text-sm font-semibold text-[#344054]">내 답변</span>
               <textarea
@@ -335,7 +335,7 @@ function EditorBody({
                 value={active.answer}
                 onChange={(event) => updateActive({ answer: event.target.value })}
                 placeholder="답변을 입력하세요"
-                className="min-h-52 flex-1 resize-y rounded-xl border border-[#d8e2eb] p-3 text-base leading-7 text-[#344054] outline-none focus:border-primary"
+                className="min-h-64 flex-1 resize-y rounded-xl border border-[#d8e2eb] px-4 py-3 text-base leading-7 text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
               />
               <CharacterCount text={active.answer} maxLength={active.maxLength} />
             </div>

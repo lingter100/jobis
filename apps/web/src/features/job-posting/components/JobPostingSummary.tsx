@@ -53,7 +53,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           </span>
         ))}
       </div>
-      <div className="mt-5 flex items-start gap-2 rounded-xl bg-[#f7f9fb] p-4 text-sm text-[#475467]">
+      <div className="mt-5 flex items-start gap-2 border-y border-[#e1e7ed] py-3 text-sm text-[#475467]">
         <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-[#82909f]" />
         <div>
           <p className="text-xs font-semibold text-[#728093]">접수기간</p>
@@ -73,7 +73,7 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
             rel="noreferrer"
             className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-white sm:flex-none"
           >
-            채용 사이트에서 확인
+            {closed ? "원문 공고 보기" : "채용 사이트에서 지원 확인"}
             <ArrowUpRight aria-hidden className="size-4" />
           </a>
         )}

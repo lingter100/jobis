@@ -649,7 +649,7 @@ function ExperienceEditor({
               disabled={locked}
               className={preview ? "hidden" : "space-y-5 disabled:opacity-60"}
             >
-              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="grid items-start gap-4 rounded-xl border border-[#e1e7ed] bg-[#f8fafc] p-4 xl:grid-cols-[minmax(0,1fr)_340px]">
                 <label className="block text-sm font-medium">
                   경험 제목 <span className="text-primary">*</span>
                   <input
@@ -689,6 +689,7 @@ function ExperienceEditor({
                 </p>
               )}
               <div className="border-b border-[#edf0f3] pb-4">
+                <h3 className="mb-2 text-sm font-semibold text-[#344054]">경험 내용</h3>
                 <div
                   role="group"
                   aria-label="경험 기록 방식"
@@ -808,7 +809,7 @@ function ExperienceEditor({
                       setForm((previous) => ({ ...previous, content: event.target.value }))
                     }
                     placeholder="어떤 경험이었나요? 상황, 내가 한 일, 기억에 남는 결과를 자유롭게 적어주세요. 정리되지 않은 메모여도 좋아요."
-                    className="mt-3 min-h-60 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
+                    className="mt-3 min-h-72 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
                   />
                   <span className="block text-right text-xs text-[#98a2b3] tabular-nums">
                     {form.content.length.toLocaleString()}자
