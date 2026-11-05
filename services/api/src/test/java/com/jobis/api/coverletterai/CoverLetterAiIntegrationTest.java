@@ -60,7 +60,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-mini",
+                "gpt-5.4-nano",
                 "저장 경험을 근거로 문제를 개선했습니다.",
                 22,
                 700,
@@ -83,7 +83,7 @@ class CoverLetterAiIntegrationTest {
                 .content(body("draft", "", true)))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(jsonPath("$.model").value("gpt-5.4-mini"))
+        .andExpect(jsonPath("$.model").value("gpt-5.4-nano"))
         .andExpect(jsonPath("$.evidence.length()").value(1))
         .andExpect(jsonPath("$.evidence[0].title").value("내 경험"));
 
@@ -127,7 +127,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-mini", "짧은 답변", 99, 700, List.of("이유"), List.of(), List.of(), false));
+                "gpt-5.4-nano", "짧은 답변", 99, 700, List.of("이유"), List.of(), List.of(), false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
                 .with(owner(1))
@@ -143,7 +143,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-mini", "😀", 2, 700, List.of("이유"), List.of(), List.of(), false));
+                "gpt-5.4-nano", "😀", 2, 700, List.of("이유"), List.of(), List.of(), false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
                 .with(owner(1))
@@ -159,7 +159,7 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-mini",
+                "gpt-5.4-nano",
                 "합성 답변",
                 5,
                 700,

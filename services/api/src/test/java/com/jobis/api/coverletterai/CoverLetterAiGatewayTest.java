@@ -24,7 +24,7 @@ class CoverLetterAiGatewayTest {
     status = 200;
     response =
         """
-        {"model":"gpt-5.4-mini","answer":"합성 답변","characterCount":5,"maxLength":700,
+        {"model":"gpt-5.4-nano","answer":"합성 답변","characterCount":5,"maxLength":700,
          "reasons":["경험 연결"],"evidence":[],"missingInformation":[],"safetyTrimmed":false}
         """;
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -68,7 +68,7 @@ class CoverLetterAiGatewayTest {
     assertThat(authorization).isEqualTo("Bearer " + token);
     assertThat(requestBody).contains("\"question\":\"지원 동기\"");
     assertThat(requestBody).doesNotContain("memberId", "email");
-    assertThat(result.model()).isEqualTo("gpt-5.4-mini");
+    assertThat(result.model()).isEqualTo("gpt-5.4-nano");
     assertThat(result.answer()).isEqualTo("합성 답변");
   }
 
