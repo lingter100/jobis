@@ -4,6 +4,7 @@ import com.jobis.api.admin.account.AdminProfileRepository;
 import com.jobis.api.admin.member.MemberSanctionService;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberIdentity;
 import com.jobis.api.auth.domain.MemberCredential;
 import com.jobis.api.auth.domain.MemberOAuthIdentity;
 import com.jobis.api.auth.domain.MemberRole;
@@ -89,6 +90,8 @@ public class AuthService {
       throw new AuthException(
           HttpStatus.BAD_REQUEST, "INVALID_NICKNAME", "닉네임은 공백을 제외하고 2자 이상 30자 이하여야 합니다.");
     }
+    MemberIdentity memberIdentity =
+        MemberIdentity.ofOptional(request.realName(), request.phoneNumber());
 
     if (memberRepository.existsByEmailIgnoreCase(email)) {
       throw new AuthException(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입된 이메일입니다.");
@@ -101,7 +104,9 @@ public class AuthService {
     boolean emailVerified =
         signupEmailVerificationService.verifyForSignup(
             email, request.emailVerificationToken(), now);
-    Member member = memberRepository.save(new Member(email, nickname, now));
+    Member member = new Member(email, nickname, now);
+    if (memberIdentity != null) member.updateIdentity(memberIdentity, now);
+    member = memberRepository.save(member);
     if (emailVerified) member.markEmailVerified(now);
     credentialRepository.save(
         new MemberCredential(member, passwordEncoder.encode(request.password()), now));
@@ -235,12 +240,15 @@ public class AuthService {
 
     String nickname = request.nickname() == null ? "" : request.nickname().trim();
     validateGoogleSignup(nickname, request.termsAgreed(), request.privacyAgreed());
+    MemberIdentity memberIdentity =
+        MemberIdentity.ofOptional(request.realName(), request.phoneNumber());
     if (memberRepository.existsByNicknameIgnoreCase(nickname)) {
       throw new AuthException(
           HttpStatus.CONFLICT, "NICKNAME_ALREADY_EXISTS", "이미 사용 중인 닉네임입니다.");
     }
 
     Member member = new Member(googleEmail, nickname, now);
+    if (memberIdentity != null) member.updateIdentity(memberIdentity, now);
     member.markEmailVerified(now);
     member = memberRepository.save(member);
     oauthIdentityRepository.save(

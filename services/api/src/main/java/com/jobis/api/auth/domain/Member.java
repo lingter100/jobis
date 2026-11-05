@@ -24,6 +24,14 @@ public class Member {
   @Column(nullable = false, unique = true, length = 30)
   private String nickname;
 
+  /** 실명. 아이디 찾기 본인 확인용이며 기존·Google 회원은 비어 있을 수 있다 (ADR-0089). */
+  @Column(name = "real_name", length = 50)
+  private String realName;
+
+  /** 휴대폰 번호. 숫자만 저장하며 인증하지 않은 값이다 (ADR-0089). */
+  @Column(name = "phone_number", length = 20)
+  private String phoneNumber;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 20)
   private MemberRole role;
@@ -117,6 +125,21 @@ public class Member {
     this.updatedAt = now;
   }
 
+  public String getRealName() {
+    return realName;
+  }
+
+  public String getPhoneNumber() {
+    return phoneNumber;
+  }
+
+  /** 이름·휴대폰 번호는 함께 저장하거나 함께 비운다. 값 검증은 {@link MemberIdentity}가 한다. */
+  public void updateIdentity(MemberIdentity identity, Instant now) {
+    this.realName = identity == null ? null : identity.realName();
+    this.phoneNumber = identity == null ? null : identity.phoneNumber();
+    this.updatedAt = now;
+  }
+
   public boolean isEmailVerified() {
     return emailVerifiedAt != null;
   }
@@ -134,6 +157,8 @@ public class Member {
     }
     email = "withdrawn+" + id + "@deleted.invalid";
     nickname = "탈퇴회원" + id;
+    realName = null;
+    phoneNumber = null;
     status = MemberStatus.WITHDRAWN;
     deletedAt = now;
     updatedAt = now;
