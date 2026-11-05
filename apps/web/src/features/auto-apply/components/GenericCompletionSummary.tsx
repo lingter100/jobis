@@ -10,9 +10,11 @@ export type GenericCompletion = {
     schemaVersion: "generic-coverage.v1";
     pagesObserved: number; observedFields: number; confirmedFields: number;
     unprocessedFields: number; ambiguousFields: number; unavailableFields: number; existingUnverifiedFields: number;
+    inactiveFields?: number;
     overflow: boolean; wholeFormComplete: false;
     items: { fieldKey: string; pageKey: string; elementRef: string; label: string; kind: "field" | "file"; required: boolean;
-      status: "confirmed" | "unprocessed" | "ambiguous" | "unavailable" | "existing_unverified"; operationId?: string; materialRef?: string }[];
+      status: "confirmed" | "unprocessed" | "ambiguous" | "unavailable" | "existing_unverified" | "inactive"; operationId?: string; materialRef?: string;
+      triggerOperationId?: string; conditionStateSha256?: string; conditionFieldKey?: string }[];
   } | null;
 };
 
@@ -38,10 +40,16 @@ export function GenericCompletionSummary({ value }: { value: GenericCompletion }
         <p>미처리 {coverage.unprocessedFields}개 · 구분 불명확 {coverage.ambiguousFields}개 · 승인 자료 없음 {coverage.unavailableFields}개 · 기존 값 미확인 {coverage.existingUnverifiedFields}개</p>
         <p>화면 입력 확인은 서버 저장 확인이 아닙니다. 아직 열지 않은 단계나 조건부 항목이 남아 있을 수 있습니다.</p>
         {coverage.overflow && <p>항목명은 최대 256개까지 표시하며 전체 개수는 유지했습니다. 나머지 항목을 확인하기 전에는 전체 완료로 판단하지 않습니다.</p>}
-        {coverage.items.some((item) => item.status !== "confirmed") && <details className="mt-1">
+        {!!coverage.inactiveFields && <p>현재 선택 조건으로 비활성인 항목 {coverage.inactiveFields}개 · 입력 확인 수에는 포함하지 않습니다.</p>}
+        {coverage.items.some((item) => item.status !== "confirmed" && item.status !== "inactive") && <details className="mt-1">
           <summary>처리되지 않은 항목 확인</summary>
-          <ul className="mt-1 list-inside list-disc">{coverage.items.filter((item) => item.status !== "confirmed").map((item) =>
+          <ul className="mt-1 list-inside list-disc">{coverage.items.filter((item) => item.status !== "confirmed" && item.status !== "inactive").map((item) =>
             <li key={item.fieldKey}>{item.label || "이름 없는 항목"} · {item.required ? "필수" : "선택"} · {coverageLabels[item.status as keyof typeof coverageLabels]}</li>)}</ul>
+        </details>}
+        {coverage.items.some((item) => item.status === "inactive") && <details className="mt-1">
+          <summary>현재 조건에서 비활성인 항목</summary>
+          <ul className="mt-1 list-inside list-disc">{coverage.items.filter((item) => item.status === "inactive").map((item) =>
+            <li key={item.fieldKey}>{item.label || "이름 없는 항목"} · 조건을 다시 바꾸면 확인이 필요합니다.</li>)}</ul>
         </details>}
       </div>}
       {groups.filter((group) => group.rows.length > 0).map((group) => (
