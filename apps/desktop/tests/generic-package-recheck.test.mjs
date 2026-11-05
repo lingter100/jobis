@@ -4,13 +4,24 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {createPackageRecheckGuard,verifySavedPackageFixture,validatePackageRecheck,packageRecheckJobHash} from './generic-package-recheck.mjs';
+import {createPackageRecheckGuard,verifySavedPackageFixture,validatePackageRecheck,packageRecheckJobHash,packageRecheckStateMatches} from './generic-package-recheck.mjs';
 import {fixtureRequestTarget} from './generic-package-flow-transport.mjs';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const job='11111111-1111-4111-8111-111111111111',device='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const scope={schema:'generic-package-recheck.v1',syntheticOnly:true,readOnly:true,origin:'https://example.com',caseId:'wa-3520d308cd4fe147',
   fixtureOrigin:'http://127.0.0.1:64275',jobId:job,deviceId:device,expectedOwnerId:'2'};
+
+test('같은 소유자의 확인 필요 상태만 기존 작업 읽기 재조회에서 허용한다',()=>{
+  const current={state:'needs_review',ownerId:'2'};
+  assert.equal(packageRecheckStateMatches(current,'ready',scope),true);
+  assert.equal(packageRecheckStateMatches(current,'ready',null),false);
+  assert.equal(packageRecheckStateMatches({...current,ownerId:'1'},'ready',scope),false);
+  assert.equal(packageRecheckStateMatches(current,'account_required',scope),false);
+  for(const state of ['offline','storage_error','account_required','disconnected','paused_unsaved','running'])
+    assert.equal(packageRecheckStateMatches({...current,state},'ready',scope),false);
+  assert.equal(packageRecheckStateMatches({state:'ready'},'ready',null),true);
+});
 
 test('기존 작업 재조회는 UUID를 전송 전에 한 번 기록하며 입력과 재생성을 거절한다',async t=>{
   const root=await mkdtemp(join(tmpdir(),'jobis-recheck-'));t.after(()=>rm(root,{recursive:true,force:true}));

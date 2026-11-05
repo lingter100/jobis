@@ -12,6 +12,12 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const canonical=value=>JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)
   ?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a.localeCompare(b))):item);
 
+/** 기존 작업의 확인 필요 표시는 연결 해제와 다르다. 재조회 모드에서 같은 소유자만 허용한다. */
+export function packageRecheckStateMatches(current,expected,recheck){
+  return current?.state===expected||expected==='ready'&&recheck?.readOnly===true&&
+    current?.state==='needs_review'&&current.ownerId===recheck.expectedOwnerId;
+}
+
 export function validatePackageRecheck(config,jobId,root){
   assert.equal(config.schema,'generic-package-recheck.v1');assert.equal(config.syntheticOnly,true);
   assert.equal(config.readOnly,true);assert.equal(config.jobId,jobId);assert.match(jobId,uuid);

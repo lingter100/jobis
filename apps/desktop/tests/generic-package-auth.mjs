@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { _electron } from 'playwright';
 import { WEB_ORIGIN } from '../web-preview/settings.mjs';
 import { verifyPackageFixture } from './generic-package-flow-transport.mjs';
-import {validatePackageRecheck,verifySavedPackageFixture,runPackageExistingRecheck,packageRecheckJobHash} from './generic-package-recheck.mjs';
+import {validatePackageRecheck,verifySavedPackageFixture,runPackageExistingRecheck,packageRecheckJobHash,packageRecheckStateMatches} from './generic-package-recheck.mjs';
 
 const desktop=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const packageDir=resolve(process.argv[2]),configPath=resolve(process.argv[3]),root=dirname(configPath);
@@ -96,7 +96,7 @@ let electron,page,stage='launch';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function status(expected,timeout=25000){
   const deadline=Date.now()+timeout;let current;
-  do {current=await page.evaluate(()=>window.jobisAutomation.status());if(current.state===expected)return current;await sleep(200);}while(Date.now()<deadline);
+  do {current=await page.evaluate(()=>window.jobisAutomation.status());if(packageRecheckStateMatches(current,expected,recheck))return current;await sleep(200);}while(Date.now()<deadline);
   throw Error('PACKAGE_STATE_'+current?.state?.toUpperCase());
 }
 async function api(path,method='GET',body){
