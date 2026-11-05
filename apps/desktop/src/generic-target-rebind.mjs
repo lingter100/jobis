@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { genericDigest,genericRequire } from './generic-action-policy.mjs';
+import { genericFieldOwner } from './generic-field-owner.mjs';
 
 const signature=meta=>genericDigest({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -22,8 +23,9 @@ async function reconnect(page,snapshot,target,signal){
       current=await captureGenericActionPage(page,{...snapshot.context,includeDisabled:true});
       let matches=[...current.targets.entries()].filter(([,item])=>item.frame===target.frame&&item.frameUrl===target.frameUrl&&signature(item.meta)===signature(target.meta));
       if(target.coverageScope){const scoped=[];
-        for(const entry of matches)if(await entry[1].handle.evaluate((element,{map,key})=>
-          map.get(element.closest('fieldset,[role="group"]'))?.key===key,target.coverageScope))scoped.push(entry);
+        for(const entry of matches){const owner=await entry[1].handle.evaluateHandle(genericFieldOwner);
+          try{if(await owner.evaluate((element,{map,key})=>map.get(element)?.key===key,target.coverageScope))scoped.push(entry);}
+          finally{await owner.dispose();}}
         matches=scoped;
       }
       genericRequire(matches.length<=1,'PC_GENERIC_REBOUND_TARGET_AMBIGUOUS');

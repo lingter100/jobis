@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { genericDigest } from './generic-action-policy.mjs';
 import { describeGenericElement } from './generic-action-observer.mjs';
+import { genericFieldOwner } from './generic-field-owner.mjs';
 
 const excluded=new Set(['hidden','password','reset','button','submit','image']);
 const editable=meta=>!meta.disabled&&!excluded.has(meta.type)&&(
@@ -50,8 +51,8 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       for(const [ref,target] of snapshot.targets){
         if(!editable(target.meta))continue;
         if(!state.pages.includes(pageKey))state.pages.push(pageKey);
-        // 명시적인 DOM 소유 그룹만 구분한다. 행 번호·같은 제목으로 다른 이력을 합치지 않는다.
-        const owner=await target.handle.evaluateHandle(element=>element.closest('fieldset,[role="group"]'));
+        // 명시 소유권 또는 독립 반복 입력 집합을 구분한다. 행 번호를 신원으로 쓰지 않는다.
+        const owner=await target.handle.evaluateHandle(genericFieldOwner);
         let scopeKey=null;
         try{if(await owner.evaluate(element=>!!element)){
           scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}));
@@ -99,6 +100,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       row.status=row.identityAmbiguous?'ambiguous':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
+      row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);
       if(row.status==='confirmed'&&meta.tag==='input'&&meta.type==='radio'&&meta.state===true&&
         await target.handle.evaluate(nativeRadioSelection,{map,selectedFieldKey:row.fieldKey})){
         row.radioSelectedFieldKey=row.fieldKey;

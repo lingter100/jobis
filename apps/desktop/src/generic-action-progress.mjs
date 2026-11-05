@@ -7,7 +7,7 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef);if(key&&!groups.has(key))groups.set(key,'s'+groups.size);}
   const aliases=new Map(approvedMaterials.filter(item=>item.sourceRecordRef&&item.sourceGroupAlias)
     .map(item=>[item.sourceRecordRef,item.sourceGroupAlias]));
-  const confirmed=new Set(coverage.state.fields.filter(row=>row.status==='confirmed').map(row=>row.materialRef));
+  const confirmed=new Set(coverage.state.fields.filter(row=>row.status==='confirmed').flatMap(row=>row.materialRefs??[row.materialRef]));
   const records=[...aliases].map(([record,alias])=>{const materials=approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef===record);
     const count=materials.filter(item=>confirmed.has(item.materialRef)).length;
     return {record:alias,approved_fields:materials.length,confirmed_fields:count,target_not_confirmed:materials.length-count};});

@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {runGenericActionJob} from '../src/generic-action-runner.mjs';
 import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
-import {genericCompletedAction} from '../src/generic-action-progress.mjs';
+import {genericCompletedAction,genericProgressHistory} from '../src/generic-action-progress.mjs';
 
 // 행동·매칭 응답은 계약 시험용이다. 실제 모델 정확도나 채용 사이트 성공으로 세지 않는다.
 test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 완료 행동은 재전송하지 않는다',{timeout:40000},async()=>{
@@ -89,4 +89,12 @@ test('같은 원문 해시라도 승인 자료 버전이 달라지면 완료 건
   receipts:[receipt],acknowledged:['op'],expectations:[{operationId:'op',fieldKey:'field',materialRef:'p',sourceRevision:'before',stateSha256:genericDigest('same original')}],
   knownMaterials:new Map([['p',{approved:true,revision:'after',sha256:receipt.sourceSha256}]]),approvedMaterials:[{materialRef:'p',sha256:receipt.sourceSha256}]
  }),/PC_GENERIC_COMPLETED_MATERIAL_CHANGED/);
+});
+
+test('하나의 첨부 영역에 확인한 여러 원본 파일도 각각 진행 요약에 보존한다',()=>{
+ const result=JSON.parse(genericProgressHistory({snapshot:{},bindings:{},
+  coverage:{state:{fields:[{fieldKey:'f',status:'confirmed',materialRef:'file:a',materialRefs:['file:a','file:b']}]},
+   summary:()=>({observedFields:1,confirmedFields:1,unprocessedFields:0,ambiguousFields:0,unavailableFields:0,existingUnverifiedFields:0,overflow:false}),
+   currentFields:()=>[],scope:()=>null},approvedMaterials:[{kind:'file',materialRef:'file:a'},{kind:'file',materialRef:'file:b'}]}));
+ assert.deepEqual(result.attachments,{approved:2,confirmed:2});
 });
