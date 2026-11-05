@@ -4,6 +4,7 @@ import com.jobis.api.auth.domain.Member;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.community.domain.CommunityPollOption;
 import com.jobis.api.community.domain.CommunityPost;
+import com.jobis.api.community.domain.CommunityTopic;
 import com.jobis.api.community.domain.PostMemberId;
 import com.jobis.api.community.domain.PostType;
 import com.jobis.api.community.exception.CommunityException;
@@ -19,7 +20,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 글·투표 작성과 상세 조회. 작성 후 수정·삭제 기능은 제공하지 않는다(요구사항 5.14.1절). */
+/** 글·투표 작성, 상세 조회, 본인 글 삭제(숨김). 글 수정은 제공하지 않는다(요구사항 5.14.1절). */
 @Service
 public class CommunityPostService {
 
@@ -31,6 +32,7 @@ public class CommunityPostService {
   private final CommunityPostLikeRepository likeRepository;
   private final CommunityPollService pollService;
   private final MemberRepository memberRepository;
+  private final CommunityTopicService topicService;
   private final Clock clock;
 
   public CommunityPostService(
@@ -39,12 +41,14 @@ public class CommunityPostService {
       CommunityPostLikeRepository likeRepository,
       CommunityPollService pollService,
       MemberRepository memberRepository,
+      CommunityTopicService topicService,
       Clock clock) {
     this.postRepository = postRepository;
     this.pollOptionRepository = pollOptionRepository;
     this.likeRepository = likeRepository;
     this.pollService = pollService;
     this.memberRepository = memberRepository;
+    this.topicService = topicService;
     this.clock = clock;
   }
 
@@ -66,10 +70,29 @@ public class CommunityPostService {
     return PostDetail.of(post, likedByMe, poll);
   }
 
-  /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. */
+  /**
+   * 작성자 본인의 글을 삭제(숨김)한다. 행은 지우지 않고 author_deleted_at만 기록하며 되돌리지 않는다. 남의 글이면 403, 없는 글이면
+   * 404다. 이미 삭제했거나 관리자가 숨긴 글이어도 오류 없이 삭제 상태로 둔다.
+   */
+  @Transactional
+  public void deleteByAuthor(Long postId, Long memberId) {
+    CommunityPost post =
+        postRepository.findById(postId).orElseThrow(CommunityException::postNotFound);
+    if (!post.getAuthor().getId().equals(memberId)) {
+      throw CommunityException.notPostAuthor();
+    }
+    post.deleteByAuthor(clock.instant());
+  }
+
+  /** 작성자는 요청 본문이 아니라 인증 세션의 회원이다. 주제 이름(선택)은 같은 주제가 있으면 재사용하고 없으면 만든다. */
   @Transactional
   public Long create(
-      Long authorId, PostType type, String rawTitle, String rawBody, List<String> rawOptions) {
+      Long authorId,
+      PostType type,
+      String rawTitle,
+      String rawBody,
+      List<String> rawOptions,
+      String topicName) {
     String title = rawTitle.strip();
     String body = rawBody == null ? "" : rawBody.strip();
     List<String> options =
@@ -91,7 +114,9 @@ public class CommunityPostService {
 
     Member author = memberRepository.getReferenceById(authorId);
     Instant now = clock.instant();
-    CommunityPost post = postRepository.save(new CommunityPost(author, type, title, body, now));
+    CommunityTopic topic = topicService.resolve(topicName, authorId, now);
+    CommunityPost post =
+        postRepository.save(new CommunityPost(author, topic, type, title, body, now));
     for (int i = 0; i < options.size(); i++) {
       short sortOrder = (short) (i + 1);
       pollOptionRepository.save(new CommunityPollOption(post, sortOrder, options.get(i), now));

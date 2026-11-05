@@ -1,10 +1,10 @@
 # 서버 공통 DB ERD (MySQL)
 
-- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.13](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)
+- 기준: [ADR-0006](../adr/0006-mysql-database.md), [요구사항 명세서 v0.15](../requirements.md), [ADR-0010](../adr/0010-web-first-server-auto-apply.md)·[0011](../adr/0011-runner-service.md)·[0014](../adr/0014-local-email-password-authentication.md)·[0047](../adr/0047-google-oidc-login.md)·[0085](../adr/0085-signup-email-verification.md)
 - DDL과 컬럼 설명: [server-schema.sql](server-schema.sql)
 - 표기 규칙: [README](README.md)
 
-이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. 커뮤니티·페르소나·기업 통계·전공별 추천은 후속 기능이며 제외 테이블은 개념 기록이다. 교육공고·인턴 전용·채팅·과외·합격코치는 2026-10-21 와이어프레임에서 삭제되어 테이블을 두지 않는다.
+이 문서는 중앙 공개·공통 영역이다. 개인 이력·자소서·지원 상태는 같은 중앙 MySQL의 [개인 ERD](personal-erd.md), 실행·승인은 [실행 ERD](execution-erd.md)에 둔다. 커뮤니티·기업 통계·전공별 추천은 후속 기능이며 제외 테이블은 개념 기록이다. 교육공고·인턴 전용·채팅·과외·합격코치는 2026-10-21 와이어프레임에서 삭제되어 테이블을 두지 않는다.
 
 ## ① 계정
 
@@ -60,6 +60,14 @@ erDiagram
         CHAR token_hash UK "원문 저장 안 함"
         DATETIME expires_at
         DATETIME consumed_at
+    }
+    signup_email_verification {
+        BIGINT id PK
+        VARCHAR email
+        CHAR token_hash UK "원문 저장 안 함"
+        DATETIME expires_at
+        DATETIME consumed_at
+        DATETIME created_at
     }
     app_member ||--o{ member_password_reset : "비밀번호 재설정 요청"
     member_password_reset {
@@ -325,15 +333,15 @@ erDiagram
 | 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
 
-## ④ 후속: 페르소나·커뮤니티
+## ④ 후속: 커뮤니티
 
-명세서 범위는 후속(WF-CMT, 신고 처리 WF-ADM-13)이며 첫 출시 완료 조건에 포함되지 않는다. 2026-10-23 커뮤니티 정책(요구사항 5.14.1절)에 맞춰 차단 테이블과 사용자 신고를 추가했다. 페르소나(`ai_persona`, `persona_id`)는 페르소나 기능 구현 때 마이그레이션에 추가한다.
+명세서 범위는 후속(WF-CMT, 신고 처리 WF-ADM-13)이며 첫 출시 완료 조건에 포함되지 않는다. 2026-10-23 커뮤니티 정책(요구사항 5.14.1절)에 맞춰 차단 테이블과 사용자 신고를 추가했다. AI 페르소나(WF-CMT-03)는 2026-11-03 제외해 테이블을 두지 않는다.
 
 ```mermaid
 erDiagram
-    company |o--o{ ai_persona : "기업 페르소나"
-    app_member |o--o{ community_post : "작성"
-    ai_persona |o--o{ community_post : "작성"
+    app_member ||--o{ community_post : "작성"
+    community_topic |o--o{ community_post : "주제"
+    app_member ||--o{ community_topic : "생성"
     community_post ||--o{ community_comment : "댓글"
     app_member ||--o{ community_comment : "작성"
     community_post ||--o{ community_post_like : "좋아요"
@@ -344,22 +352,23 @@ erDiagram
     app_member ||--o{ community_member_block : "차단됨"
     app_member ||--o{ content_report : "신고"
 
-    ai_persona {
+    community_topic {
         BIGINT id PK
-        VARCHAR name UK
-        BIGINT company_id FK
-        BOOLEAN active
+        VARCHAR name
+        VARCHAR normalized_name UK
+        BIGINT created_by FK
     }
     community_post {
         BIGINT id PK
-        BIGINT member_id FK "둘 중 하나"
-        BIGINT persona_id FK "둘 중 하나"
+        BIGINT member_id FK
+        BIGINT topic_id FK "주제 0~1개"
         VARCHAR post_type "NORMAL | POLL"
         VARCHAR title
         INT view_count
         INT like_count
         INT comment_count
-        DATETIME deleted_at
+        DATETIME deleted_at "관리자 숨김"
+        DATETIME author_deleted_at "작성자 삭제"
     }
     community_comment {
         BIGINT id PK
@@ -399,14 +408,15 @@ erDiagram
 
 | 규칙 | 내용 |
 | --- | --- |
-| 작성자 | 게시글 작성자는 회원 또는 페르소나 중 정확히 하나 (CHECK 제약). 페르소나는 AI임을 표시한다. 회원 작성자는 닉네임(가명)만 응답에 포함하고 이메일 등 개인 정보는 내보내지 않는다 |
+| 작성자 | 게시글 작성자는 회원이다. 작성자는 닉네임(가명)만 응답에 포함하고 이메일 등 개인 정보는 내보내지 않는다 |
 | 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 같은 트랜잭션에서 원자적으로(`x = x + 1`) 갱신한다. 조회 수는 상세 조회마다 1 증가한다 |
 | 정렬 | 인기순 `like_count`, 조회순 `view_count`, 댓글순 `comment_count`, 최신순 `created_at`. 모두 내림차순이고 같으면 `id` 내림차순 |
 | 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다 |
 | 좋아요 | 1인 1회. `(post_id, member_id)` PK로 중복을 막고 취소하면 행을 삭제한다 |
 | 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
-| 수정·삭제 | 사용자는 글·댓글을 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)로 숨길 때만 쓰고 숨긴 글·댓글은 조회에서 제외한다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |
+| 수정·삭제 | 글 수정은 없고, 작성자는 본인 글을 삭제(숨김)할 수 있다. 행은 지우지 않고 `author_deleted_at`에 기록하며 되돌리지 않는다. 댓글은 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)·이용 정지로 숨길 때만 쓰고, 관리자가 복구해도 `author_deleted_at`은 그대로라 작성자가 삭제한 글은 다시 보이지 않는다. 보이는 글은 두 컬럼이 모두 NULL인 글이다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |
 | 차단 | 단방향. 차단한 회원에게만 상대의 글·댓글을 목록·상세·사용자별 목록에서 숨긴다. 자기 자신은 차단할 수 없다 (CHECK 제약) |
+| 주제 | 글당 0~1개(WF-CMT-07). 이름은 공백 정리 후 1~30자, 글자·숫자·공백과 `· & - + .`만 허용한다. 공백을 뺀 소문자 이름(`normalized_name`, UNIQUE)이 같으면 같은 주제로 보고 처음 만든 이름을 표시한다. 글 작성 때 같은 주제가 있으면 재사용하고 없으면 만든다. 글 수는 저장하지 않고 관리자 숨김·작성자 삭제를 뺀 글만 조회할 때 센다. 주제별 목록은 `(topic_id, created_at)` 인덱스를 쓴다 |
 | 신고 | 신고는 대상 종류(글·댓글·사용자) + ID로 공통 관리하며 같은 대상 중복 신고 불가. 관리자 신고 관리에서 접수 상태별로 조회하고, 같은 대상의 접수 신고를 묶어 한 번에 처리한다. 처리 사유는 감사 로그(`REPORT_HIDE`·`REPORT_RESTORE`·`REPORT_REJECT`)에 남긴다 |
 | 제외 | 대댓글·팔로우는 설계하지 않는다 |
 

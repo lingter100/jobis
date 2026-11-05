@@ -19,6 +19,7 @@ export const COMMUNITY_LIMITS = {
   pollOptionMax: 5,
   pollOptionLabelMax: 100,
   commentMax: 1000,
+  topicNameMax: 30,
 } as const;
 
 export const COMMUNITY_COMMENT_PAGE_SIZE = 20;

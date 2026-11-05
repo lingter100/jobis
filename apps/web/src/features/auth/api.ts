@@ -13,6 +13,16 @@ export type SignupPayload = {
   nickname: string;
   termsAgreed: boolean;
   privacyAgreed: boolean;
+  emailVerificationToken: string;
+};
+
+export type SignupEmailVerificationRequestResult = {
+  expiresAt: string;
+  resendAvailableAt: string;
+};
+
+export type SignupEmailVerificationConfirmResult = {
+  email: string;
 };
 
 export type LoginPayload = {
@@ -99,6 +109,28 @@ export const authApi = {
       headers: await csrfHeaders(),
       body: JSON.stringify(payload),
     });
+  },
+
+  async requestSignupEmailVerification(email: string) {
+    return request<SignupEmailVerificationRequestResult>(
+      "/api/v1/auth/signup/email-verification/request",
+      {
+        method: "POST",
+        headers: await csrfHeaders(),
+        body: JSON.stringify({ email }),
+      },
+    );
+  },
+
+  async confirmSignupEmailVerification(token: string) {
+    return request<SignupEmailVerificationConfirmResult>(
+      "/api/v1/auth/signup/email-verification/confirm",
+      {
+        method: "POST",
+        headers: await csrfHeaders(),
+        body: JSON.stringify({ token }),
+      },
+    );
   },
 
   async login(payload: LoginPayload) {

@@ -1,0 +1,240 @@
+package com.jobis.api.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.jobis.api.auth.domain.SignupEmailVerification;
+import com.jobis.api.auth.email.EmailVerificationSender;
+import com.jobis.api.auth.repository.MemberCredentialRepository;
+import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
+import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.auth.repository.MemberSessionRepository;
+import com.jobis.api.auth.repository.SignupEmailVerificationRepository;
+import com.jobis.api.auth.service.SessionTokenService;
+import jakarta.servlet.http.Cookie;
+import java.time.Duration;
+import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@SpringBootTest(
+    properties = {
+      "jobis.auth.email-verification.enabled=true",
+      "jobis.auth.email-verification.signup-required=true",
+      "jobis.auth.email-verification.signup-ip-hourly-limit=3"
+    })
+@AutoConfigureMockMvc
+@Import(SignupEmailVerificationIntegrationTest.EmailSenderTestConfig.class)
+class SignupEmailVerificationIntegrationTest {
+
+  @Autowired MockMvc mockMvc;
+  @Autowired MemberRepository memberRepository;
+  @Autowired MemberCredentialRepository credentialRepository;
+  @Autowired MemberOAuthIdentityRepository oauthIdentityRepository;
+  @Autowired MemberSessionRepository sessionRepository;
+  @Autowired SignupEmailVerificationRepository verificationRepository;
+  @Autowired SessionTokenService tokenService;
+  @Autowired TestEmailSender emailSender;
+
+  @BeforeEach
+  void cleanDatabase() {
+    verificationRepository.deleteAll();
+    sessionRepository.deleteAll();
+    oauthIdentityRepository.deleteAll();
+    credentialRepository.deleteAll();
+    memberRepository.deleteAll();
+    emailSender.clear();
+  }
+
+  @Test
+  void localSignupRequiresEmailVerificationToken() throws Exception {
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson("required@example.com", "인증필수", null)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_REQUIRED"));
+
+    assertThat(memberRepository.count()).isZero();
+  }
+
+  @Test
+  void verifiedEmailCreatesVerifiedMemberAndUsableSession() throws Exception {
+    requestVerification("USER@Example.com", "192.0.2.10", 202);
+    assertThat(emailSender.email).isEqualTo("user@example.com");
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup/email-verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"%s\"}".formatted(emailSender.token)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("user@example.com"));
+
+    MvcResult signup =
+        mockMvc
+            .perform(
+                postWithCsrf("/api/v1/auth/signup")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(signupJson("USER@Example.com", "인증회원", emailSender.token)))
+            .andExpect(status().isOk())
+            .andExpect(cookie().exists("JOBIS_SESSION"))
+            .andReturn();
+
+    var member = memberRepository.findByEmailIgnoreCase("user@example.com").orElseThrow();
+    assertThat(member.isEmailVerified()).isTrue();
+    mockMvc
+        .perform(get("/api/v1/auth/me").cookie(signup.getResponse().getCookie("JOBIS_SESSION")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value("user@example.com"));
+  }
+
+  @Test
+  void verificationTokenRejectsEmailMismatchAndReuse() throws Exception {
+    requestVerification("verified@example.com", "192.0.2.20", 202);
+    String token = emailSender.token;
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson("other@example.com", "다른이메일", token)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("SIGNUP_EMAIL_VERIFICATION_EMAIL_MISMATCH"));
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson("verified@example.com", "인증회원", token)))
+        .andExpect(status().isOk());
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson("unused@example.com", "재사용시도", token)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("SIGNUP_EMAIL_VERIFICATION_TOKEN_ALREADY_USED"));
+  }
+
+  @Test
+  void expiredAndInvalidVerificationTokensAreRejected() throws Exception {
+    String expiredToken = "expired-signup-email-token";
+    Instant now = Instant.now();
+    verificationRepository.saveAndFlush(
+        new SignupEmailVerification(
+            "expired@example.com",
+            tokenService.hash(expiredToken),
+            now.minus(Duration.ofMinutes(31)),
+            now.minusSeconds(1)));
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup/email-verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"%s\"}".formatted(expiredToken)))
+        .andExpect(status().isGone())
+        .andExpect(jsonPath("$.code").value("SIGNUP_EMAIL_VERIFICATION_TOKEN_EXPIRED"));
+
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup/email-verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"never-issued-token\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_SIGNUP_EMAIL_VERIFICATION_TOKEN"));
+  }
+
+  @Test
+  void publicVerificationRequestEnforcesCooldownAndIpLimit() throws Exception {
+    requestVerification("cooldown@example.com", "192.0.2.30", 202);
+    requestVerification("cooldown@example.com", "192.0.2.31", 429);
+
+    requestVerification("ip-one@example.com", "192.0.2.40", 202);
+    requestVerification("ip-two@example.com", "192.0.2.40", 202);
+    requestVerification("ip-three@example.com", "192.0.2.40", 202);
+    requestVerification("ip-four@example.com", "192.0.2.40", 429);
+  }
+
+  private void requestVerification(String email, String remoteAddress, int expectedStatus)
+      throws Exception {
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup/email-verification/request")
+                .with(
+                    request -> {
+                      request.setRemoteAddr(remoteAddress);
+                      return request;
+                    })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\"}".formatted(email)))
+        .andExpect(status().is(expectedStatus));
+  }
+
+  private String signupJson(String email, String nickname, String token) {
+    String tokenValue = token == null ? "null" : "\"" + token + "\"";
+    return """
+        {
+          "email":"%s",
+          "password":"safe-password1!",
+          "nickname":"%s",
+          "termsAgreed":true,
+          "privacyAgreed":true,
+          "emailVerificationToken":%s
+        }
+        """
+        .formatted(email, nickname, tokenValue);
+  }
+
+  private MockHttpServletRequestBuilder postWithCsrf(String path) throws Exception {
+    MvcResult csrfResult =
+        mockMvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
+    String token = JsonPath.read(csrfResult.getResponse().getContentAsString(), "$.token");
+    Cookie csrfCookie = csrfResult.getResponse().getCookie("XSRF-TOKEN");
+    return post(path).cookie(csrfCookie).header("X-XSRF-TOKEN", token);
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class EmailSenderTestConfig {
+
+    @Bean
+    @Primary
+    TestEmailSender testEmailSender() {
+      return new TestEmailSender();
+    }
+  }
+
+  static class TestEmailSender implements EmailVerificationSender {
+    String email = "";
+    String token = "";
+
+    @Override
+    public void send(String email, String rawToken) {
+      this.email = email;
+      this.token = rawToken;
+    }
+
+    void clear() {
+      email = "";
+      token = "";
+    }
+  }
+}

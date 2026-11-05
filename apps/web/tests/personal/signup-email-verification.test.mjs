@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+
+function load(source, additions = {}) {
+  const exports = {};
+  const code = ts.transpileModule(readFileSync(new URL(source, import.meta.url), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.runInNewContext(code, {
+    exports,
+    process: { env: {} },
+    Error,
+    TypeError,
+    ...additions,
+  });
+  return exports;
+}
+
+const apiSource = "../../src/features/auth/api.ts";
+
+test("회원가입 이메일 인증 요청·확인·가입은 CSRF 보호된 공개 API를 사용한다", async () => {
+  const calls = [];
+  const { authApi } = load(apiSource, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/csrf")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token: "csrf-token", headerName: "X-XSRF-TOKEN" }),
+        };
+      }
+      if (url.endsWith("/email-verification/request")) {
+        return {
+          ok: true,
+          status: 202,
+          json: async () => ({
+            expiresAt: "2026-11-02T01:30:00Z",
+            resendAvailableAt: "2026-11-02T01:01:00Z",
+          }),
+        };
+      }
+      if (url.endsWith("/email-verification/confirm")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: "member@example.com" }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 1,
+          email: "member@example.com",
+          nickname: "인증회원",
+          role: "USER",
+          passwordChangeRequired: false,
+        }),
+      };
+    },
+  });
+
+  await authApi.requestSignupEmailVerification("member@example.com");
+  await authApi.confirmSignupEmailVerification("signup-token");
+  await authApi.signup({
+    email: "member@example.com",
+    password: "safe-password1!",
+    nickname: "인증회원",
+    termsAgreed: true,
+    privacyAgreed: true,
+    emailVerificationToken: "signup-token",
+  });
+
+  const writes = calls.filter((call) => !call.url.endsWith("/auth/csrf"));
+  assert.match(writes[0].url, /signup\/email-verification\/request$/);
+  assert.deepEqual(JSON.parse(writes[0].options.body), { email: "member@example.com" });
+  assert.match(writes[1].url, /signup\/email-verification\/confirm$/);
+  assert.deepEqual(JSON.parse(writes[1].options.body), { token: "signup-token" });
+  assert.match(writes[2].url, /auth\/signup$/);
+  assert.equal(JSON.parse(writes[2].options.body).emailVerificationToken, "signup-token");
+  for (const write of writes) assert.equal(write.options.headers["X-XSRF-TOKEN"], "csrf-token");
+});
+
+test("회원가입 화면은 인증 링크 확인 전 가입 제출을 막는다", () => {
+  const source = readFileSync(
+    new URL("../../src/features/auth/components/AuthForm.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(source, /emailVerificationToken/);
+  assert.match(source, /authApi\.requestSignupEmailVerification/);
+  assert.match(source, /authApi\.confirmSignupEmailVerification/);
+  assert.match(source, /이메일 인증을 완료한 뒤 회원가입해 주세요/);
+  assert.match(source, /이메일 인증 완료/);
+  assert.match(source, /readOnly=\{Boolean\(signupVerificationToken\)\}/);
+  assert.match(source, /mode === "signup" && !signupVerificationToken/);
+});

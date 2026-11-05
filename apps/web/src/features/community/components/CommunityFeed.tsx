@@ -32,7 +32,7 @@ function parseSort(value: string | null): CommunityPostSort {
   );
 }
 
-/** 커뮤니티 본문: 글쓰기 입력, 페르소나, 정렬, 글 목록 */
+/** 커뮤니티 본문: 글쓰기 입력, 정렬, 글 목록 */
 export function CommunityFeed() {
   const { status: authStatus } = useAuth();
   const searchParams = useSearchParams();
@@ -109,6 +109,13 @@ export function CommunityFeed() {
       prev
         ? { ...prev, items: prev.items.filter((post) => post.author.memberId !== memberId) }
         : prev,
+    );
+  }
+
+  /** 삭제한 내 글을 다시 불러오지 않고 바로 지운다. */
+  function removePost(postId: number) {
+    setFeed((prev) =>
+      prev ? { ...prev, items: prev.items.filter((post) => post.id !== postId) } : prev,
     );
   }
 
@@ -207,6 +214,7 @@ export function CommunityFeed() {
                   now={feed.fetchedAt}
                   onLikeChange={(state) => updateLike(post.id, state)}
                   onBlocked={removeAuthor}
+                  onDeleted={() => removePost(post.id)}
                 />
               </li>
             ))}

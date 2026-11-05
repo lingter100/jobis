@@ -1,0 +1,165 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.ai.cover_letter import (
+    CoverLetterGenerationError,
+    CoverLetterGenerationRequest,
+    OpenAICoverLetterClient,
+)
+from app.ai.cover_letter_router import router
+
+
+def request_payload(**overrides):
+    payload = {
+        "question": "지원 동기와 입사 후 목표를 작성해 주세요.",
+        "jobContext": "합성기업 백엔드 개발",
+        "maxLength": 80,
+        "mode": "draft",
+        "currentAnswer": "",
+        "experiences": [
+            {
+                "id": "experience-1",
+                "title": "배포 자동화",
+                "content": "반복 배포 절차를 자동화했다.",
+                "role": "개발 담당",
+                "action": "검증 단계를 스크립트로 만들었다.",
+                "result": "배포 누락을 줄였다.",
+                "skills": ["Python"],
+            }
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def response_payload(answer, *, evidence_id="experience-1"):
+    output = {
+        "answer": answer,
+        "reasons": ["문항에 맞게 경험과 목표를 연결했습니다."],
+        "evidence": [{"experienceId": evidence_id, "usedFacts": ["배포 절차 자동화"]}],
+        "missingInformation": [],
+    }
+    return {
+        "id": "resp_synthetic",
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(output)}]}],
+    }
+
+
+def test_responses_api_uses_server_model_structured_output_and_no_store():
+    captured = {}
+
+    async def handler(request: httpx.Request):
+        captured["authorization"] = request.headers["authorization"]
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json=response_payload("배포 자동화 경험을 바탕으로 안정적인 개발에 기여하겠습니다."))
+
+    client = OpenAICoverLetterClient(
+        "synthetic-openai-key",
+        transport=httpx.MockTransport(handler),
+    )
+    result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+
+    assert captured["authorization"] == "Bearer synthetic-openai-key"
+    assert captured["payload"]["model"] == "gpt-5.4-mini"
+    assert captured["payload"]["store"] is False
+    assert captured["payload"]["reasoning"] == {"effort": "low"}
+    assert captured["payload"]["text"]["format"]["type"] == "json_schema"
+    assert "example.com" not in json.dumps(captured["payload"])
+    assert result.character_count == len(result.answer)
+    assert result.evidence[0].title == "배포 자동화"
+
+
+def test_output_limit_and_known_experience_ids_are_enforced_by_code():
+    async def handler(_request: httpx.Request):
+        answer = "첫 문장입니다. " + "가" * 100
+        return httpx.Response(200, json=response_payload(answer, evidence_id="unknown-experience"))
+
+    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=20))
+    result = asyncio.run(client.generate(request))
+
+    assert len(result.answer) <= 20
+    assert result.safety_trimmed is True
+    assert result.evidence == []
+
+
+def test_unstated_limit_still_has_a_server_side_safety_ceiling():
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("가" * 1_200))
+
+    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=0))
+    result = asyncio.run(client.generate(request))
+
+    assert result.max_length == 0
+    assert len(result.answer) == 1_000
+    assert result.safety_trimmed is True
+
+
+def test_output_limit_uses_the_same_utf16_units_as_browser_maxlength():
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("😀가"))
+
+    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=2))
+    result = asyncio.run(client.generate(request))
+
+    assert result.answer == "😀"
+    assert result.character_count == 2
+    assert result.safety_trimmed is True
+
+
+def test_provider_rate_limit_is_not_retried_or_hidden():
+    calls = 0
+
+    async def handler(_request: httpx.Request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(429, json={"error": {"message": "synthetic"}})
+
+    client = OpenAICoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    with pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+    assert error.value.status == 429
+    assert error.value.code == "COVER_LETTER_AI_RATE_LIMITED"
+    assert calls == 1
+
+
+def test_internal_route_requires_server_token_and_rejects_browser_origin(monkeypatch):
+    token = "synthetic-cover-letter-token-123456789"
+    monkeypatch.setenv("COVER_LETTER_AI_INTERNAL_TOKEN", token)
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    path = "/internal/cover-letter/generate"
+
+    assert client.post(path, json=request_payload()).status_code == 401
+    headers = {"Authorization": "Bearer " + token}
+    assert (
+        client.post(
+            path,
+            headers={**headers, "Origin": "https://example.test"},
+            json=request_payload(),
+        ).status_code
+        == 401
+    )
+
+
+def test_missing_openai_key_is_reported_without_calling_provider(monkeypatch):
+    token = "synthetic-cover-letter-token-123456789"
+    monkeypatch.setenv("COVER_LETTER_AI_INTERNAL_TOKEN", token)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    app = FastAPI()
+    app.include_router(router)
+    response = TestClient(app).post(
+        "/internal/cover-letter/generate",
+        headers={"Authorization": "Bearer " + token},
+        json=request_payload(),
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "COVER_LETTER_AI_NOT_CONFIGURED"
