@@ -300,13 +300,16 @@ def pending_record_selection_refs(observation):
                 or _SENSITIVE_FIELD.search(str(element.get("name", "")))
                 or by_record[record]["confirmed_fields"] < 1 or by_record[record]["target_not_confirmed"] < 1
                 or not any(other["status"] == "confirmed" and other.get("scope") == scope and other.get("record") == record
+                           and elements[other["ref"]].get("type") != "file"
                            for other in progress["fields"])):
             return None
         pending.append(field)
     if not pending:
         return None
     for record, summary in by_record.items():
-        grouped = [field for field in progress["fields"] if field.get("record") == record]
+        # PC의 records는 profile 속성만 센다. 같은 DOM 행의 첨부는 attachments에서 별도로 확인한다.
+        grouped = [field for field in progress["fields"] if field.get("record") == record
+                   and elements[field["ref"]].get("type") != "file"]
         if (sum(field["status"] != "confirmed" for field in grouped) > summary["target_not_confirmed"]
                 or sum(field["status"] == "confirmed" for field in grouped) > summary["confirmed_fields"]):
             return None

@@ -154,3 +154,16 @@ def test_existing_unverified_requires_explicit_pending_selection_and_native_sele
     freeze(value, progress)
     assert pending_record_selection_refs(value) == ("e0",)
     assert action_targets(value)["select"] == ["e0"]
+
+
+def test_attachment_in_same_dom_group_is_counted_separately_from_profile_record():
+    value = observation()
+    progress = json.loads(value["history"][0])
+    progress["fields"][4].update(scope="s0", record="g0")
+    freeze(value, progress)
+    assert pending_record_selection_refs(value) == ("e0",)
+    # 파일 ACK 하나만 같은 그룹에 있고 profile ACK는 다른 그룹이면 행 바인딩 근거가 부족하다.
+    for field in progress["fields"][1:4]:
+        field["scope"] = "s1"
+    freeze(value, progress)
+    assert pending_record_selection_refs(value) is None
