@@ -216,3 +216,4 @@
 | [EXP-0128](experiments/0128-cached-eightb-practical-comparison.md) | 4B 학습 후보와 캐시 8B 실용 비교 준비 | ai | 계획 |
 | [EXP-0129](experiments/0129-complex-material-supervision.md) | 복합 이력 영수증 기반 자료 매칭 감독 추출 | ai | CPU 자료 검증 완료·모델 효과 미측정 |
 | [EXP-0130](experiments/0130-complex-material-refinement-4b.md) | 복합 자료 감독과 행동 개발셋 선택을 포함한 4B 보충 학습 | ai | 계획 |
+| [EXP-0131](experiments/0131-balanced-dev-model-selection.md) | 탐색·양식·자료를 분리한 개발 후보 선정 기준 | ai | 계획 |
