@@ -370,6 +370,20 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var request=deviceBody(prepared);request.put("sequence",proposal.get("sequence"));request.put("siteSessionId",proposal.get("siteSessionId"));
     request.put("observationHash",proposal.get("observationHash"));request.put("plan",plan);request.put("requestSha256",FormWorkspaceService.hash(plan));return request;
   }
+  @Test void currentPageFragmentAllowsSameOriginButPreservesRevisionAndOriginalPlanHash() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    var request=authorization(prepared,proposal,material);var plan=(Map<String,Object>)request.get("plan");
+    plan.put("pageUrl","https://foreign.example.com/apply#step=2");request.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_PLAN_INVALID"));
+    plan.put("pageUrl","https://careers.example.com/apply#step=2");plan.put("pageRevision","c".repeat(64));request.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_PLAN_INVALID"));
+    plan.put("pageRevision",proposal.get("pageRevision"));
+    pcAction(prepared,"authorize",request).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_PLAN_HASH_MISMATCH"));
+    request.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",request).andExpect(status().isOk()).andExpect(jsonPath("$.requestSha256").value(request.get("requestSha256")));
+    assertThat(jdbc.queryForObject("SELECT plan_hash FROM automation_action_lease WHERE program_id=? AND sequence_no=1",String.class,prepared.program.get("id")))
+        .isEqualTo(request.get("requestSha256"));
+  }
   Prepared readyEducationProgram(String field,String value) throws Exception {
     String row=UUID.randomUUID().toString();
     mvc.perform(put("/api/v1/application-profile").with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON)

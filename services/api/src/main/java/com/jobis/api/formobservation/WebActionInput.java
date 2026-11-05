@@ -48,9 +48,16 @@ public final class WebActionInput {
       String pageRevision,String observationHash,String modelRef,Proposal suggestion,
       boolean inputAuthorized,boolean submissionAuthorized,Map<String,Object> target,List<Map<String,Object>> approvedMaterials) {}
   static String origin(String value,boolean originOnly) {
+    return origin(value,originOnly,false);
+  }
+  /** 브라우저의 현재 페이지 식별자만 fragment를 허용한다. 전송 URL·origin 헤더용이 아니다. */
+  static String pageOrigin(String value) {
+    return origin(value,false,true);
+  }
+  private static String origin(String value,boolean originOnly,boolean allowFragment) {
     try {
       var uri=URI.create(value);var host=uri.getHost();
-      if(!"https".equals(uri.getScheme()) || host==null || uri.getUserInfo()!=null || uri.getFragment()!=null
+      if(!"https".equals(uri.getScheme()) || host==null || uri.getUserInfo()!=null || !allowFragment&&uri.getFragment()!=null
           || uri.getPort()!=-1&&uri.getPort()!=443 || !host.contains(".") || host.matches("[0-9.]+")
           || !host.matches("[A-Za-z0-9.-]+") || host.endsWith(".localhost") || host.endsWith(".local")
           || host.endsWith(".internal") || originOnly&&(!uri.getRawPath().isEmpty()||uri.getRawQuery()!=null))

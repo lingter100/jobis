@@ -354,7 +354,7 @@ public class WebActionProgramService {
     require(plan.keySet().equals(keys),422,"WEB_ACTION_PLAN_INVALID");
     require(plan.get("operationId") instanceof String op&&op.matches("[a-f0-9]{64}")&&input.expectedOwnerId().equals(plan.get("ownerId"))&&job.equals(plan.get("jobId"))
         &&input.siteSessionId().toString().equals(plan.get("siteSessionId"))&&context.origin().equals(plan.get("origin"))
-        &&plan.get("pageUrl") instanceof String url&&context.origin().equals(WebActionInput.origin(url,false))&&observation.revision().equals(plan.get("pageRevision"))
+        &&plan.get("pageUrl") instanceof String url&&context.origin().equals(WebActionInput.pageOrigin(url))&&observation.revision().equals(plan.get("pageRevision"))
         &&operation.equals(plan.get("operation"))&&json.convertValue(observation.suggestion(),Map.class).equals(plan.get("action")),422,"WEB_ACTION_PLAN_INVALID");
     String planHash=hash(FormObservationValidator.canonical(plan));require(planHash.equals(input.requestSha256()),422,"WEB_ACTION_PLAN_HASH_MISMATCH");
     return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
