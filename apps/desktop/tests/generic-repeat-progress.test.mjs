@@ -7,6 +7,7 @@ import {chromium} from 'playwright';
 import {runGenericActionJob} from '../src/generic-action-runner.mjs';
 import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {genericCompletedAction,genericProgressHistory} from '../src/generic-action-progress.mjs';
+import {normalizeModelObservation} from '../src/generic-action-observation.mjs';
 
 // 행동·매칭 응답은 계약 시험용이다. 실제 모델 정확도나 채용 사이트 성공으로 세지 않는다.
 test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 완료 행동은 재전송하지 않는다',{timeout:40000},async()=>{
@@ -117,4 +118,26 @@ test('하나의 첨부 영역에 확인한 여러 원본 파일도 각각 진행
    summary:()=>({observedFields:1,confirmedFields:1,unprocessedFields:0,ambiguousFields:0,unavailableFields:0,existingUnverifiedFields:0,overflow:false}),
    currentFields:()=>[],scope:()=>null},approvedMaterials:[{kind:'file',materialRef:'file:a'},{kind:'file',materialRef:'file:b'}]}));
  assert.deepEqual(result.attachments,{approved:2,confirmed:2});
+});
+
+test('256개 현재 항목의 완료 정보는 상세 생략과 2000자 정규화 뒤에도 빠지지 않는다',()=>{
+ const elements=Array.from({length:256},(_,i)=>({ref:'e'+i,tag:'input',role:i===1?'combobox':'',name:'Field '+i,
+  context:'Current group',type:'text',stateSha256:genericDigest('synthetic-state-'+i)}));
+ const fields=elements.map((element,i)=>({fieldKey:'field'+i,elementRef:element.ref,status:i===1?'existing_unverified':i===255?'unprocessed':'confirmed'}));
+ const coverage={state:{fields},summary:()=>({observedFields:256,confirmedFields:254,unprocessedFields:1,ambiguousFields:0,
+  unavailableFields:0,existingUnverifiedFields:1,overflow:false}),currentFields:()=>fields,scope:()=>null};
+ const snapshot={observation:{elements},targets:new Map(elements.map(element=>[element.ref,{meta:{role:element.role}}]))};
+ const source=genericProgressHistory({coverage,snapshot}),progress=JSON.parse(source);
+ assert.ok(source.length<=2000);assert.equal(progress.confirmed_ref_mask.length,256);
+ assert.equal(progress.confirmed_ref_mask.split('1').length-1,254);
+ assert.equal(progress.confirmed_ref_mask[12],'1');assert.equal(progress.confirmed_ref_mask[1],'0');assert.equal(progress.confirmed_ref_mask[255],'0');
+ assert.ok(progress.omitted_fields>0);assert.equal(progress.fields.some(row=>row.ref==='e200'),false);assert.equal(progress.confirmed_ref_mask[200],'1');
+ assert.ok(progress.fields.some(row=>row.ref==='e1'&&row.selection_pending===true));
+ const normalized=normalizeModelObservation({goal:'Continue',history:[source],elements});
+ assert.equal(normalized.history[0],source);
+ const original=progress.snapshot_sha256;
+ elements[12]={...elements[12],context:'Different current group'};
+ assert.notEqual(JSON.parse(genericProgressHistory({coverage,snapshot})).snapshot_sha256,original);
+ elements[12]={...elements[12],context:'Current group',stateSha256:genericDigest('changed-state')};
+ assert.notEqual(JSON.parse(genericProgressHistory({coverage,snapshot})).snapshot_sha256,original);
 });

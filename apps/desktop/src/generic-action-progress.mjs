@@ -20,6 +20,16 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
     overflow:summary.overflow,records,omitted_records:0,
     attachments:{approved:files.length,confirmed:files.filter(item=>confirmed.has(item.materialRef)).length},fields:[],omitted_fields:0,
     instruction:'Resolve selection_pending before unrelated edits: a combobox query is not a completed option selection; select the field or its linked exact option. Preserve verified values. Unused materials have unconfirmed targets, not mandatory slots. Choose navigation or add a row only from visible evidence; never invent missing data.'};
+  const elements=snapshot.observation?.elements??[];
+  if(elements.length){
+    genericRequire(elements.length<=256&&new Set(elements.map(row=>row.ref)).size===elements.length,'PC_GENERIC_PROGRESS_SNAPSHOT_INVALID');
+    const currentByRef=new Map(current.map(field=>[field.elementRef,field]));
+    // 상세 목록이 잘려도 현재 완료 항목은 빠지지 않는다. 비트 위치는 같은 관찰 해시에만 결합된다.
+    result.confirmed_ref_mask=elements.map(element=>currentByRef.get(element.ref)?.status==='confirmed'&&
+      /^[a-f0-9]{64}$/.test(element.stateSha256??'')&&!coverage.identityAmbiguous?.(snapshot,element.ref)?'1':'0').join('');
+    result.snapshot_sha256=genericDigest(elements.map(element=>[element.ref,element.tag??'',element.role??'',element.name??'',
+      element.context??'',element.type??'',element.stateSha256??null]));
+  }
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef),binding=key?bindings[key]:null;
     result.fields.push({ref:field.elementRef,status:field.status,...(key?{scope:groups.get(key)}:{}),
       ...(field.status==='existing_unverified'&&snapshot.targets.get(field.elementRef)?.meta.role==='combobox'?{selection_pending:true}:{}),
@@ -28,6 +38,7 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
   result.fields.sort((left,right)=>Number(!!right.selection_pending)-Number(!!left.selection_pending));
   while(JSON.stringify(result).length>2000&&result.fields.length){result.fields.pop();result.omitted_fields++;}
   while(JSON.stringify(result).length>2000&&result.records.length){result.records.pop();result.omitted_records++;}
+  genericRequire(JSON.stringify(result).length<=2000,'PC_GENERIC_PROGRESS_SNAPSHOT_INVALID');
   return JSON.stringify(result);
 }
 
