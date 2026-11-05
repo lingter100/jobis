@@ -4,7 +4,8 @@ import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {validatePackageRealFlow,createPackageRealFlowGuard,verifyRealFlowPreview,realFlowPreservation,collectRealFlowRequestBody} from './generic-package-real-flow.mjs';
+import {validatePackageRealFlow,createPackageRealFlowGuard,verifyRealFlowPreview,realFlowPreservation,collectRealFlowRequestBody,
+  realFlowApprovalBody,realFlowRecovery} from './generic-package-real-flow.mjs';
 import {genericPlanDigest} from '../src/generic-action-policy.mjs';
 
 const device='22222222-2222-4222-8222-222222222222',job='11111111-1111-4111-8111-111111111111';
@@ -124,4 +125,55 @@ test('같은 생성 작업의 수동 재개만 명시 승인 시 한 번 허용�
   guard.decide('/api/v1/automation-input/jobs/'+job+'/action-program','POST',JSON.stringify(body(scope)));guard.created();
   guard.decide(prefix+'request-authorize','POST',JSON.stringify({proof:{effect:'draft_save'}}));
   assert.throws(()=>guard.decide(prefix+'resume','POST','{}'),/MUTATION_FORBIDDEN/);
+});
+
+test('복구 출처는 제품 UI의 명시 승인 본문과 같아야 하며 하네스가 주입하거나 변경하지 않는다',async t=>{
+  const {root,scope}=await config(t),input=body(scope),source='66666666-6666-4666-8666-666666666666';
+  const original=Buffer.from(JSON.stringify(input));
+  assert.equal(realFlowApprovalBody(scope,original),original);
+  assert.throws(()=>realFlowApprovalBody(scope,JSON.stringify({...input,protocolRecoverySourceJobId:source})),/RECOVERY_NOT_AUTHORIZED/);
+  scope.protocolRecoverySourceJobId=source;
+  assert.throws(()=>validatePackageRealFlow(scope,root),/RECOVERY_COUNTS_REQUIRED/);
+  scope.expectedRecovery={restoredFields:1,restoredFiles:1};validatePackageRealFlow(scope,root);
+  assert.throws(()=>realFlowApprovalBody(scope,original),/RECOVERY_SOURCE_CHANGED/);
+  assert.throws(()=>realFlowApprovalBody(scope,JSON.stringify({...input,protocolRecoverySourceJobId:job})),/RECOVERY_SOURCE_CHANGED/);
+  const approved=Buffer.from(JSON.stringify({...input,protocolRecoverySourceJobId:source}));
+  assert.equal(realFlowApprovalBody(scope,approved),approved);
+  const guard=createPackageRealFlowGuard(scope),path='/api/v1/automation-input/jobs/'+job+'/action-program';
+  assert.throws(()=>guard.decide(path,'POST',original),/RECOVERY_SOURCE_CHANGED/);
+  assert.throws(()=>guard.decide('/api/v1/automation-input/jobs/'+source+'/action-program','POST',approved),/RECOVERY_SOURCE_REEXECUTION/);
+  assert.equal(guard.decide(path,'POST',approved),'allow');guard.created();
+  const checkpoint=JSON.parse(await readFile(scope.checkpointPath));assert.equal(checkpoint.protocolRecoverySourceJobId,source);
+  assert.deepEqual(checkpoint.expectedRecovery,scope.expectedRecovery);
+  const actions='/api/v1/pc-question-agent/devices/'+device+'/input/jobs/'+job+'/actions/';
+  const evidence={expectedOwnerId:scope.ownerId,programId:input.id,recovery:{priorJobId:source}};
+  assert.equal(guard.decide(actions+'recovery-evidence','POST',JSON.stringify(evidence)),'allow');
+  assert.throws(()=>guard.decide(actions+'recovery-evidence','POST',JSON.stringify({...evidence,recovery:{priorJobId:job}})),/RECOVERY_SOURCE_CHANGED/);
+  assert.throws(()=>guard.decide(actions+'recovery-evidence','POST',JSON.stringify({...evidence,expectedOwnerId:'1'})),/RECOVERY_OWNER_CHANGED/);
+  assert.throws(()=>guard.decide(actions+'recovery-evidence','POST',JSON.stringify({...evidence,programId:job})),/RECOVERY_PROGRAM_CHANGED/);
+  for(const request of [{proof:{effect:'file_upload'}},{proof:{protocol:{stage:'upload_metadata'}}},
+    {proof:{protocol:{stage:'upload_bytes'}}},{request:{method:'PUT'}}])
+    assert.throws(()=>guard.decide(actions+'request-authorize','POST',JSON.stringify(request)),/RECOVERY_REUPLOAD_FORBIDDEN/);
+  assert.equal(guard.decide(actions+'request-authorize','POST',JSON.stringify({request:{method:'POST'},proof:{effect:'draft_save'}})),'allow');
+  assert.throws(()=>guard.decide(actions+'request-authorize','POST',JSON.stringify({proof:{effect:'draft_save'}})),/SAVE_RETRY_FORBIDDEN/);
+  assert.throws(()=>guard.decide('/api/v1/automation-input/jobs/'+source+'/action-program','DELETE'),/MUTATION_FORBIDDEN/);
+});
+
+test('복구 본문 결합 증거는 새 입력·업로드와 분리하고 실제 저장 요청 1개와 전송 0을 검사한다',async t=>{
+  const {scope}=await config(t);scope.protocolRecoverySourceJobId=job;scope.expectedRecovery={restoredFields:1,restoredFiles:1};
+  const proof={version:'fairy-prepared-draft-recovery.v1',priorJobId:job,recoverySha256:'e'.repeat(64),
+    restoredFields:1,restoredFiles:1,domInputs:0,fileTransfers:0,currentDomVerified:false};
+  const receipt={saveRequested:true,action:'click',protocolRecovery:proof,network:{writeRequests:1,
+    requestHashes:[{method:'POST',responseReceived:true,httpStatus:200}]}};
+  const verified=realFlowRecovery(scope,[receipt]);assert.equal(verified.verified,true);
+  assert.equal(verified.restoredEvidenceIsNewUpload,false);assert.equal(verified.newUploads,0);assert.equal(verified.putRequests,0);
+  assert.equal(realFlowRecovery(scope,[]).verified,false);
+  for(const field of ['domInputs','fileTransfers'])
+    assert.equal(realFlowRecovery(scope,[{...receipt,protocolRecovery:{...proof,[field]:1}}]).verified,false);
+  assert.equal(realFlowRecovery(scope,[{...receipt,protocolRecovery:{...proof,priorJobId:row}}]).verified,false);
+  assert.equal(realFlowRecovery(scope,[{...receipt,protocolRecovery:{...proof,restoredFields:2}}]).verified,false);
+  assert.equal(realFlowRecovery(scope,[{...receipt,network:undefined}]).verified,false);
+  assert.equal(realFlowRecovery(scope,[{...receipt,network:{writeRequests:1,requestHashes:[{method:'PUT',responseReceived:true,httpStatus:200}]}}]).verified,false);
+  assert.equal(realFlowRecovery(scope,[{action:'upload',network:{writeRequests:0,requestHashes:[]}},receipt]).verified,false);
+  assert.equal(realFlowRecovery(scope,[receipt,receipt]).verified,false);
 });

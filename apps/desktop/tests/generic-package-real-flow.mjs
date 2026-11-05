@@ -43,6 +43,34 @@ export function realFlowPreservation(config,receipts){
   return {verified,status:verified?'approved_changes_only_preserved':'baseline_preservation_unconfirmed',proof:proof??null};
 }
 
+/** 제품 UI가 보낸 복구 출처를 검사만 한다. 요청을 고쳐 보이지 않는 승인 범위를 추가하지 않는다. */
+export function realFlowApprovalBody(config,body){
+  const input=JSON.parse(typeof body==='string'?body:Buffer.from(body??[]).toString());
+  if(config.protocolRecoverySourceJobId){
+    assert.match(config.protocolRecoverySourceJobId,uuid,'REAL_FLOW_RECOVERY_SOURCE_INVALID');
+    assert.equal(input.protocolRecoverySourceJobId,config.protocolRecoverySourceJobId,'REAL_FLOW_RECOVERY_SOURCE_CHANGED');return body;
+  }
+  assert.ok(input.protocolRecoverySourceJobId==null,'REAL_FLOW_RECOVERY_NOT_AUTHORIZED');return body;
+}
+
+export function realFlowRecovery(config,receipts){
+  if(!config.protocolRecoverySourceJobId)return {required:false,verified:true};
+  const saves=receipts.filter(row=>row.saveRequested===true),proof=saves[0]?.protocolRecovery;
+  const newUploads=receipts.filter(row=>row.action==='upload').length;
+  const networkComplete=receipts.length>0&&receipts.every(row=>Number.isSafeInteger(row.network?.writeRequests)&&
+    Array.isArray(row.network?.requestHashes)&&row.network.writeRequests===row.network.requestHashes.length);
+  const writes=receipts.flatMap(row=>row.network?.requestHashes??[]),putRequests=writes.filter(row=>row.method==='PUT').length;
+  const postRequests=writes.filter(row=>row.method==='POST').length;
+  const verified=saves.length===1&&proof?.version==='fairy-prepared-draft-recovery.v1'&&
+    proof.priorJobId===config.protocolRecoverySourceJobId&&/^[a-f0-9]{64}$/.test(proof.recoverySha256??'')&&
+    proof.restoredFields===config.expectedRecovery.restoredFields&&proof.restoredFiles===config.expectedRecovery.restoredFiles&&
+    proof.domInputs===0&&proof.fileTransfers===0&&proof.currentDomVerified===false&&
+    newUploads===0&&networkComplete&&writes.length===1&&postRequests===1&&putRequests===0&&
+    writes.every(row=>row.responseReceived===true&&row.httpStatus>=200&&row.httpStatus<300);
+  return {required:true,verified,proof:proof??null,newUploads,networkComplete,putRequests,postRequests,
+    restoredEvidenceIsNewDomInput:false,restoredEvidenceIsNewUpload:false};
+}
+
 export function validatePackageRealFlow(config,root){
   root=resolve(root);
   assert.equal(config.schema,'generic-package-real-flow.v1');assert.equal(config.ready,true,'REAL_FLOW_APPROVAL_NOT_READY');
@@ -53,6 +81,13 @@ export function validatePackageRealFlow(config,root){
   assert.match(config.packageSourceRevision,/^[a-f0-9]{40}$/);assert.match(config.expectedModelRef,/^[A-Za-z0-9._:-]{1,160}$/);
   assert.equal(config.maxSteps,200);assert.equal(config.saveRetryAuthorized,false);
   assert.ok(config.manualResumeAuthorized===undefined||typeof config.manualResumeAuthorized==='boolean');
+  if(config.protocolRecoverySourceJobId!==undefined){
+    assert.match(config.protocolRecoverySourceJobId,uuid,'REAL_FLOW_RECOVERY_SOURCE_INVALID');
+    assert.ok(config.expectedRecovery&&Object.keys(config.expectedRecovery).sort().join(',')==='restoredFields,restoredFiles',
+      'REAL_FLOW_RECOVERY_COUNTS_REQUIRED');
+    for(const key of ['restoredFields','restoredFiles'])assert.ok(Number.isSafeInteger(config.expectedRecovery[key])&&config.expectedRecovery[key]>=0);
+    assert.ok(config.expectedRecovery.restoredFields+config.expectedRecovery.restoredFiles>0);
+  }else assert.equal(config.expectedRecovery,undefined,'REAL_FLOW_RECOVERY_NOT_AUTHORIZED');
   assert.ok(Array.isArray(config.materialRefs)&&config.materialRefs.length>0&&config.materialRefs.length<=101);
   assert.equal(new Set(config.materialRefs).size,config.materialRefs.length);
   for(const ref of config.materialRefs)assert.match(ref,/^(?:profile:[a-f0-9-]{36}:[a-zA-Z][a-zA-Z0-9_]*|file:[a-f0-9-]{36})$/);
@@ -91,6 +126,8 @@ export function createPackageRealFlowGuard(config){
     if(method==='POST'&&program){
       if(jobId||existsSync(config.checkpointPath))throw Error('PACKAGE_REAL_FLOW_ALREADY_ATTEMPTED');
       const input=JSON.parse(typeof body==='string'?body:Buffer.from(body??[]).toString());assert.match(input.id,uuid);
+      assert.equal(input.protocolRecoverySourceJobId??null,config.protocolRecoverySourceJobId??null,'REAL_FLOW_RECOVERY_SOURCE_CHANGED');
+      assert.notEqual(program[1],config.protocolRecoverySourceJobId,'REAL_FLOW_RECOVERY_SOURCE_REEXECUTION');
       assert.equal(input.deviceId,config.deviceId);assert.equal(input.expectedOwnerId,config.ownerId);assert.equal(input.maxSteps,config.maxSteps);
       assert.equal(input.selection.expectedOwnerId,config.ownerId);assert.equal(input.selection.postingId,config.postingId);
       assert.equal(input.selection.positionId,config.positionId);assert.match(input.previewHash,/^[a-f0-9]{64}$/);
@@ -99,6 +136,7 @@ export function createPackageRealFlowGuard(config){
         ownerId:config.ownerId,deviceId:config.deviceId,applicationUrl:config.applicationUrl,materialRefs:config.materialRefs,
         baselineSha256:config.baselineSha256,previewHash:input.previewHash,bodySha256:hash(JSON.stringify(input)),
         phase:'create_dispatched',submissionAuthorized:false,saveRetryAuthorized:false,
+        protocolRecoverySourceJobId:config.protocolRecoverySourceJobId??null,expectedRecovery:config.expectedRecovery??null,
         manualResumeAuthorized:config.manualResumeAuthorized===true,at:new Date().toISOString()},null,2),{flag:'wx'});
       jobId=program[1];return 'allow';
     }
@@ -115,10 +153,21 @@ export function createPackageRealFlowGuard(config){
     }
     if(method==='POST'&&jobId&&path===device+'/input/jobs/'+jobId+'/actions/request-authorize'){
       const input=JSON.parse(typeof body==='string'?body:Buffer.from(body??[]).toString());
+      if(config.protocolRecoverySourceJobId&&(input.proof?.effect==='file_upload'||
+        ['upload_metadata','upload_bytes'].includes(input.proof?.protocol?.stage)||input.request?.method==='PUT'))
+        throw Error('PACKAGE_REAL_FLOW_RECOVERY_REUPLOAD_FORBIDDEN');
       if(input.proof?.effect==='draft_save'){
         if(saveAuthorizationAttempted)throw Error('PACKAGE_REAL_FLOW_SAVE_RETRY_FORBIDDEN');
         saveAuthorizationAttempted=true; // 응답이 유실돼도 저장을 다시 승인하지 않는다.
       }
+    }
+    if(method==='POST'&&jobId&&path===device+'/input/jobs/'+jobId+'/actions/recovery-evidence'){
+      if(!config.protocolRecoverySourceJobId)throw Error('PACKAGE_REAL_FLOW_RECOVERY_NOT_AUTHORIZED');
+      const input=JSON.parse(typeof body==='string'?body:Buffer.from(body??[]).toString());
+      const checkpoint=JSON.parse(readFileSync(config.checkpointPath,'utf8'));
+      assert.equal(input.expectedOwnerId,config.ownerId,'REAL_FLOW_RECOVERY_OWNER_CHANGED');
+      assert.equal(input.programId,checkpoint.programId,'REAL_FLOW_RECOVERY_PROGRAM_CHANGED');
+      assert.equal(input.recovery?.priorJobId,config.protocolRecoverySourceJobId,'REAL_FLOW_RECOVERY_SOURCE_CHANGED');return 'allow';
     }
     if(method==='POST'&&jobId&&['program','suggest','authorize','request-authorize','protocol-response','resolve','allocate-source','file','receipt','result']
       .some(action=>path===device+'/input/jobs/'+jobId+'/actions/'+action))return 'allow';
@@ -130,6 +179,13 @@ export async function runPackageRealFlow(page,{outDir,config}){
   const get=async path=>page.evaluate(async path=>{const response=await fetch('/api/v1'+path,{credentials:'include',cache:'no-store'});
     if(!response.ok)throw Error('REAL_FLOW_READ_UNAVAILABLE');return response.json();},path);
   const before=await get('/automation-input/jobs');assert.equal(before.some(row=>active.has(row.state)),false,'EXISTING_ACTIVE_JOB_MUST_BE_PRESERVED');
+  const recoverySource=config.protocolRecoverySourceJobId?before.find(row=>row.id===config.protocolRecoverySourceJobId):null;
+  if(config.protocolRecoverySourceJobId){
+    assert.ok(recoverySource,'REAL_FLOW_RECOVERY_SOURCE_MISSING');
+    assert.equal(recoverySource.deviceId,config.deviceId,'REAL_FLOW_RECOVERY_DEVICE_CHANGED');
+    assert.equal(recoverySource.applicationUrl,config.applicationUrl,'REAL_FLOW_RECOVERY_TARGET_CHANGED');
+    assert.equal((recoverySource.result?.receipts??[]).some(row=>row.saveRequested===true),false,'REAL_FLOW_RECOVERY_SAVE_UNCERTAIN');
+  }
   await writeFile(join(outDir,'real-flow-existing-jobs-before.json'),JSON.stringify(before,null,2));
   await page.goto(new URL(page.url()).origin+'/auto-apply/',{waitUntil:'domcontentloaded'});
   const posting=page.getByRole('combobox',{name:'지원 공고',exact:true});
@@ -145,7 +201,13 @@ export async function runPackageRealFlow(page,{outDir,config}){
   const preview=await response.json();verifyRealFlowPreview(preview,config);
   const panel=page.getByRole('region',{name:'PC 지원 양식 작업',exact:true}),pc=panel.getByRole('combobox',{name:'작업할 PC',exact:true});
   await pc.locator('option[value="'+config.deviceId+'"]').waitFor({state:'attached'});await pc.selectOption(config.deviceId);
-  const approval=panel.getByRole('region',{name:'선택 자료 자동 입력 승인',exact:true});await approval.getByRole('checkbox').check();
+  const approval=panel.getByRole('region',{name:'선택 자료 자동 입력 승인',exact:true});
+  if(config.protocolRecoverySourceJobId){
+    const recovery=panel.getByRole('combobox',{name:'이전 전송 기록 재사용',exact:true});
+    await recovery.locator('option[value="'+config.protocolRecoverySourceJobId+'"]').waitFor({state:'attached'});
+    await recovery.selectOption(config.protocolRecoverySourceJobId);
+  }
+  await approval.getByRole('checkbox').check();
   // root가 확정한 원본 기준값·후보·자료 범위를 승인 직전에 다시 확인한다.
   const root=dirname(resolve(config.checkpointPath));
   validatePackageRealFlow(config,root);
@@ -157,6 +219,7 @@ export async function runPackageRealFlow(page,{outDir,config}){
   const checkpoint=JSON.parse(await readFile(config.checkpointPath,'utf8'));
   assert.equal(program.jobId,checkpoint.jobId);assert.equal(program.id,checkpoint.programId);
   assert.equal(program.origin,config.origin);assert.equal(program.submissionAuthorized,false);
+  assert.equal(program.protocolRecoverySourceJobId??null,config.protocolRecoverySourceJobId??null,'REAL_FLOW_RECOVERY_SOURCE_CHANGED');
   process.stdout.write(JSON.stringify({event:'package-real-flow-created',jobId:program.jobId,outDir})+'\n');
   let latest=null,lastState=null;
   // 같은 요청을 새로 만들거나 저장을 재시도하지 않는다. 로그인·작업 중에는 타임아웃으로 창을 닫지 않는다.
@@ -172,6 +235,7 @@ export async function runPackageRealFlow(page,{outDir,config}){
   }
   const readback=latest?.result?.readback,receipts=latest?.result?.receipts??[];
   const preservation=realFlowPreservation(config,receipts);
+  const recovery=realFlowRecovery(config,receipts);
   let existingJobsUnchanged=false;
   try{const after=await get('/automation-input/jobs');
     existingJobsUnchanged=before.every(original=>after.some(row=>row.id===original.id&&packageRecheckJobHash(row)===packageRecheckJobHash(original)));
@@ -182,9 +246,11 @@ export async function runPackageRealFlow(page,{outDir,config}){
     responseMocking:false,syntheticOnly:false,errorCode:latest?.errorCode??null,errorBoundary:packageFailureBoundary(latest?.errorCode),
     receipts,saveRequests:receipts.filter(row=>row.saveRequested===true).length,readback:readback??null,completion:latest?.result?.completion??null,
     baselinePreservationVerified:preservation.verified,baselinePreservationStatus:preservation.status,protocolPreservation:preservation.proof,
+    protocolRecovery:recovery,protocolRecoverySourceJobId:config.protocolRecoverySourceJobId??null,
+    protocolRecoverySourceJobSha256:recoverySource?packageRecheckJobHash(recoverySource):null,
     existingJobsUnchanged,
     saveRetryAuthorized:false,finalSubmissionAuthorized:false,wholeFeatureComplete:false,
-    success:preservation.verified&&existingJobsUnchanged&&readback?.status==='verified'&&readback.freshContext===true&&readback.writeRequests===0};
+    success:preservation.verified&&recovery.verified&&existingJobsUnchanged&&readback?.status==='verified'&&readback.freshContext===true&&readback.writeRequests===0};
   await writeFile(join(outDir,'flow-result.json'),JSON.stringify(result,null,2));
   await writeFile(config.checkpointPath,JSON.stringify({...checkpoint,phase:'terminal_observed',state:result.state,
     resultPath:join(outDir,'flow-result.json'),saveRetryAuthorized:false},null,2));

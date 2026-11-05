@@ -161,7 +161,7 @@ try{
       dispatch(options,handler){
         if(String(options.origin)!==origin||!options.path.startsWith('/api/'))throw Error('PACKAGE_TEST_NETWORK_OUT_OF_SCOPE');
         const path=options.path.split('?')[0];
-        if(realFlowGuard&&options.method==='POST'&&path.endsWith('/actions/request-authorize')&&options.body?.[Symbol.asyncIterator]){
+        if(realFlowGuard&&options.method==='POST'&&/\/actions\/(?:request-authorize|recovery-evidence)$/.test(path)&&options.body?.[Symbol.asyncIterator]){
           realFlowTools.collectRealFlowRequestBody(options.body).then(body=>this.dispatch({...options,body},handler)).catch(error=>handler.onError(error));
           return true;
         }
@@ -224,7 +224,9 @@ try{
       if(recheck&&method==='POST'&&url.pathname==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks')
         recheckCreationBody=body;
       if(observe&&method==='POST'&&url.pathname==='/api/v1/automation-input/jobs')observeCreationBody=body;
-      if(realFlow&&method==='POST'&&/^\/api\/v1\/automation-input\/jobs\/[a-f0-9-]{36}\/action-program$/.test(url.pathname))realFlowCreationBody=body;
+      if(realFlow&&method==='POST'&&/^\/api\/v1\/automation-input\/jobs\/[a-f0-9-]{36}\/action-program$/.test(url.pathname)){
+        realFlowTools.realFlowApprovalBody(realFlow,body);realFlowCreationBody=body;
+      }
       const cookies=await target.cookies.get({url:origin});
       if(cookies.length)headers.set('Cookie',cookies.map(row=>row.name+'='+row.value).join('; '));
       const response=await fetch(url.href,{method,headers,body,redirect:'error',signal:options.signal});
