@@ -86,6 +86,8 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
       fail(groups.length<=1,'PC_GENERIC_PROTOCOL_REPEAT_AMBIGUOUS');
       if(groups.length===1){const {group,evidence}=groups[0];return {meta:{...raw,name:`${fairyScope(group)} ${group.title} 추가`,
         context:`${group.title} / 현재 ${evidence.count}개`}};}
+      // 기존 행 사이의 삽입 버튼을 문맥 없는 일반 click으로 되돌리지 않는다.
+      return {nonActionable:true};
     }
     const upload=raw.type==='file'?await handle.evaluate(describeFairyUpload):null;
     const name=upload?.name??await handle.getAttribute('name');

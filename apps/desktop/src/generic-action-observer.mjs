@@ -16,6 +16,8 @@ export function describeGenericElement(element) {
     .map(id => text(root.getElementById?.(id) ?? document.getElementById(id))).filter(Boolean).join(' ');
   const labels = [...(element.labels ?? [])];
   const tag = element.tagName.toLowerCase(), type = (element.type ?? '').toLowerCase();
+  const fileLabel=tag==='label'?element:element.closest('label');
+  const filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
   const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
     !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
@@ -46,7 +48,7 @@ export function describeGenericElement(element) {
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
     element.isContentEditable ? element.innerText : element.value ?? '';
-  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,
+  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
     required:!!element.required || element.getAttribute('aria-required') === 'true',
@@ -88,7 +90,10 @@ export async function captureGenericActionPage(page, context) {
         let retained = false;
         try {
           const rawMeta = await handle.evaluate(describeGenericElement);
+          // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
+          if(rawMeta.filePickerAlias)continue;
           const protocol = context.protocol && rawMeta.visible ? await context.protocol.describe(handle,rawMeta) : null;
+          if(protocol?.nonActionable){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
           const meta = protocol?.meta??rawMeta;
           if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
