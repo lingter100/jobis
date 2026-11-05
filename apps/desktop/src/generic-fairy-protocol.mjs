@@ -29,7 +29,14 @@ export async function readGenericFairyExpectations(page,expectations){
       let displayed=false;if(matches)try{await waitFairyUploadDisplay(page,{fieldName:proof.binding.name,name:reference.filename});displayed=true;}catch{}
       files.push({...base,status:displayed?'display_match':matches?'missing':'mismatch',verificationLevel:displayed?'display':'none'});
     }else{
-      const actual=textValue(proof.binding,value),stateSha256=genericDigest(actual);
+      let actual=textValue(proof.binding,value);
+      if(proof.binding.mode==='radio'){
+        const option=proof.radioOption;
+        fail(option&&proof.binding.options.filter(o=>same(o,option)).length===1&&
+          genericHash(option.label)===expected.sourceSha256,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
+        actual=value===option.value;
+      }
+      const stateSha256=genericDigest(actual);
       const selected=!proof.selection||String(fairyAt(current.form.values,[...proof.binding.path.slice(0,-1),proof.binding.search.codeKey])??'')===proof.selection.code;
       fields.push({...base,stateSha256,status:stateSha256===expected.stateSha256&&selected?'exact_match':'mismatch'});
     }
@@ -110,6 +117,16 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
       return {preserved:true,bindingSha256:draftManifestHash(binding)};
     }
     let meta={...raw,name:binding.label,context:binding.scope,required:binding.required};
+    if(binding.mode==='radio'){
+      fail(raw.tag==='input'&&raw.type==='radio','PC_GENERIC_PROTOCOL_RADIO_CHANGED');
+      const dom=await handle.evaluate(e=>({value:e.value,peers:[...e.getRootNode().querySelectorAll('input[name]')]
+        .filter(p=>p.name===e.name&&p.form===e.form).map(p=>({type:p.type,value:p.value}))}));
+      const options=binding.options.filter(o=>o.value===dom.value);
+      fail(options.length===1&&binding.options.filter(o=>o.label===options[0].label).length===1&&
+        dom.peers.length===binding.options.length&&dom.peers.every(p=>p.type==='radio')&&
+        binding.options.every(o=>dom.peers.filter(p=>p.value===o.value).length===1),'PC_GENERIC_PROTOCOL_RADIO_CHANGED');
+      meta.name=options[0].label;meta.context=binding.label;
+    }
     if(binding.search){fail(raw.tag==='input'&&raw.type==='text'&&raw.readonly);meta.role='combobox';}
     if(binding.mode==='file'){
       fail(upload,'PC_GENERIC_PROTOCOL_FILE_UNSUPPORTED');
@@ -138,6 +155,8 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
   }
   async function prepare({snapshot,target:t,material,uploadMaterials,payloads,plan,evidence}){
     await assertPage();
+    if(t.protocolBinding?.mode==='radio')fail(plan.operation==='check'&&material?.text===t.meta.name&&
+      typeof material.boolean!=='boolean','PC_GENERIC_PROTOCOL_RADIO_SOURCE_CHANGED');
     if(plan.operation==='upload'&&!plan.alreadyMatched){
       fail(!state.recovery,'PC_GENERIC_RECOVERY_REUPLOAD_FORBIDDEN');
       fail(t.protocolBinding?.mode==='file'&&uploadMaterials.length===1&&payloads.length===1,'PC_GENERIC_PROTOCOL_FILE_UNSUPPORTED');
@@ -262,6 +281,7 @@ export async function createGenericFairyProtocol({page,journal,persist,assertCur
     remainingMaterials:materials=>state.recovery?materials.filter(item=>!state.recovery.entries.some(row=>row.materialRef===item.materialRef)):materials,
     recoveryExpectations:operationId=>genericFairyRecoveryExpectations(state.recovery,target,operationId),
     expectation:t=>t.protocolBinding?{adapter:FAIRY_ADAPTER,binding:t.protocolBinding,
+      ...(t.protocolBinding.mode==='radio'?{radioOption:t.protocolBinding.options.find(o=>o.label===t.meta.name)}:{}),
       selection:state.fields[t.protocolBinding.name]?.selection??null,
       reference:state.uploads[t.protocolBinding.name]?.reference??null}:null,
     verifyReadbackPreservation:current=>{if(state.draft){const actual=fairyDraftManifest(current,target,state.draft.fields,state.draft.added);
