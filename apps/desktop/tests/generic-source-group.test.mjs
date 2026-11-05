@@ -6,7 +6,8 @@ import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
 import {captureGenericSourceGroup,sourceGroupOrder,validateGenericSourceAllocation,sourceGroupCompletion} from '../src/generic-source-group.mjs';
 import {genericSaveRecoveryFeedback} from '../src/generic-save-recovery.mjs';
-import {genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {genericPlanDigest,genericDigest} from '../src/generic-action-policy.mjs';
+import {modelElements} from '../src/generic-action-observation.mjs';
 import {AgentClient} from '../src/agent-client.mjs';
 import {genericActionTransport} from '../src/generic-action-runner.mjs';
 
@@ -14,14 +15,23 @@ test('원본 묶음은 현재 카드 구조와 명시 안내만 읽고 기존 �
  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
  const page=await browser.newPage(),coverage=createGenericCoverage();let snapshot;
  try{
-  await page.route('https://example.com/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:'<p id="rules">가장 최근 순으로 작성하세요.</p><main><form><div><fieldset><legend>Education 1</legend><label>School<input value="private existing school"></label><label>Start<input></label></fieldset></div><button type="button">Add education</button></form></main>'}));
+  await page.route('https://example.com/**',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:'<p id="rules">가장 최근 순으로 작성하세요.</p><main><form><div><fieldset><legend>Education 1</legend><label>School<input value="private existing school"></label><label>Start<input></label><label>Degree<select><option value="">Choose</option><option value="bsc" selected>Bachelor</option></select></label></fieldset></div><button type="button">Add education</button></form></main>'}));
   await page.goto('https://example.com/form');
   const scope={allowedOrigin:'https://example.com',ownerId:'cpu',jobId:'cpu',siteSessionId:'cpu',assertCurrent:async()=>{}};
   snapshot=await captureGenericActionPage(page,scope);await coverage.observe(snapshot,1);
   const target=[...snapshot.targets.values()].find(row=>row.meta.name==='School'),group=await captureGenericSourceGroup(snapshot,coverage,target);
-  assert.equal(group.repeatEvidence.kind,'explicit_add_control');assert.equal(group.fieldRefs.length,2);
+  assert.equal(group.repeatEvidence.kind,'explicit_add_control');assert.equal(group.fieldRefs.length,3);
   assert.equal(group.instructionCoverage.complete,true);assert.equal(group.orderConstraint.mode,'explicit_ordered');
   assert.equal(JSON.stringify(group).includes('private existing school'),false);
+  // 배정 단계는 새 원문을 보내지 않고 먼저 중앙에 묶인 동일 관찰의 타입별 증거를 재사용한다.
+  const wire=modelElements(snapshot.observation),bound=wire.filter(field=>group.fieldRefs.includes(field.ref));
+  assert.equal(bound.find(field=>field.name==='School').stateSha256,genericDigest('private existing school'));
+  assert.equal(bound.find(field=>field.name==='School').valuePresent,true);
+  assert.equal(bound.find(field=>field.name==='Start').valuePresent,false);
+  const degree=bound.find(field=>field.name==='Degree');
+  assert.equal(degree.stateSha256,genericDigest({value:'bsc',index:1,labels:['Bachelor']}));
+  assert.deepEqual(degree.selected,['Bachelor']);assert.deepEqual(degree.options,['Choose','Bachelor']);
+  assert.equal(JSON.stringify(wire).includes('private existing school'),false);assert.equal(bound.some(field=>Object.hasOwn(field,'value')),false);
   await page.evaluate(()=>{const parent=document.querySelector('fieldset').parentElement,first=parent.firstElementChild;
     for(let index=0;index<3;index++){const card=index?first.cloneNode(true):first;if(index)parent.append(card);
       card.querySelector('input').value='';const list=document.createElement('div');list.setAttribute('role','listbox');list.hidden=true;
