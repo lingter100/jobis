@@ -51,10 +51,10 @@ test('결과 보고 거절은 원래 실행 오류와 분리하고 failed 계약
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
-  const html=(value=storedName)=>`<label>Name<input required name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label><button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
+  const html=(value=storedName,optional=false)=>`<label>Name<input ${optional?'':'required'} name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label>${optional?'<label hidden>Hidden<input></label><label>Disabled<input disabled></label>':''}<button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
   const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
     request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
-    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/empty'?html(''):html());}});
+    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/optional'?html('',true):request.url==='/empty'?html(''):html());}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
   const device={deviceId:'11111111-1111-4111-8111-111111111111',ownerId:'7',credential:'mock-device-credential',expiresAt};
@@ -163,6 +163,30 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(comparisonJournal.saveRecoveries[0].boundary,'before_next_step');
     assert.equal(comparisonJournal.receipts[0].alreadyMatched,true);assert.equal(comparisonJournal.receipts[0].writeAttempted,false);
     assert.equal(comparisonJournal.completion.coverage.confirmedFields,1);
+    // 빈 선택 항목도 떠나기 전에 확인하되 실제 승인 자료 없음이 확인되면 입력 없이 다음을 허용한다.
+    const optionalJob={...job,id:randomUUID(),applicationUrl:origin+'/optional'};let optionalCalls=0,optionalWrites,optionalClicks;
+    await runGenericActionJob({...args,job:optionalJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(optionalJob.applicationUrl);
+        return{page,close:async()=>{({writes:optionalWrites,next:optionalClicks}=await page.evaluate(()=>({writes:window.testInputWrites??0,next:window.testNextClicks??0})));await context.close();}};},
+      transport:{program:async()=>({...program,jobId:optionalJob.id}),
+        suggest:async(_device,input,body)=>{optionalCalls++;
+          if(optionalCalls===2){const feedback=JSON.parse(body.history.at(-1));
+            assert.equal(feedback.result,'next_step_blocked');assert.equal(feedback.issues.length,1);
+            assert.equal(feedback.issues[0].issue,'observed_field_not_reviewed');
+            assert.equal(entries.get('generic-job-'+optionalJob.id).receipts.length,0);}
+          const action=optionalCalls===2?'fill':optionalCalls===4?'done':'click';
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+            sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+            suggestion:{action,element_ref:action==='done'?null:body.elements.find(row=>row.name===(action==='fill'?'Name':'Next')).ref}};},
+        resolve:async()=>{throw Object.assign(Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'});},
+        authorize:async(_device,_job,body)=>{assert.equal(optionalCalls,3);assert.equal(body.plan.action.action,'click');
+          return{leaseId:'optional-next',requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]};},
+        receipt:async(_device,_job,body)=>({accepted:true,operationId:body.receipt.operationId,receiptSha256:genericPlanDigest(body.receipt),persisted:false,submissionAuthorized:false}),
+        result:async()=>({accepted:true})}});
+    assert.equal(optionalCalls,4);assert.equal(optionalWrites,0);assert.equal(optionalClicks,1);assert.equal(saved,1);
+    const optionalJournal=entries.get('generic-job-'+optionalJob.id);
+    assert.equal(optionalJournal.completion.coverage.observedFields,1);assert.equal(optionalJournal.completion.coverage.unavailableFields,1);
+    assert.equal(optionalJournal.receipts.length,1);assert.equal(optionalJournal.optionalNoMaterial.length,1);
     // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
     const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,

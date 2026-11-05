@@ -45,6 +45,28 @@ test('현재 화면의 기존값은 원문 대조 피드백만 허용하며 이�
   assert.equal(genericSaveRecoveryFeedback({...args,completion:{...args.completion,mismatchedApproved:[{elementRef:'new-ref',reason:'changed'}]}}),null);
   assert.equal(genericForwardNeedsComparison({action:'click'},{name:'다음 단계'},[field]),true);
   for(const name of ['이전','Back','학력 추가','Next school','임시저장'])assert.equal(genericForwardNeedsComparison({action:'click'},{name},[field]),false);
-  const forward=JSON.parse(genericSaveRecoveryFeedback({...args,existingValuesOnly:true}));
+  const forward=JSON.parse(genericSaveRecoveryFeedback({...args,currentFieldsOnly:true}));
   assert.equal(forward.result,'next_step_blocked');assert.equal(forward.issues[0].ref,'new-ref');
+});
+
+test('다음 단계 피드백은 현재 미처리만 포함하고 이전 단계·비활성·자료 없는 선택 항목을 섞지 않는다',()=>{
+  const visible={fieldKey:'current',elementRef:'e1',status:'unprocessed',required:false};
+  const others=[{fieldKey:'previous',elementRef:'e1',status:'unprocessed'},
+    {fieldKey:'prior-value',elementRef:'e2',status:'existing_unverified'},
+    {fieldKey:'hidden',elementRef:'e3',status:'inactive'},
+    {fieldKey:'no-material',elementRef:'e4',status:'unavailable',required:false}];
+  const args={completion:{blocked:true,missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],
+    coverage:{overflow:false,unprocessedFields:2,existingUnverifiedFields:1,ambiguousFields:0,items:[visible,...others]}},
+    observation:{unreadReasons:[],elements:[{ref:'e1',name:'경력',context:'현재 단계'}]},
+    currentFields:[visible,others[3]],currentFieldsOnly:true,attempts:0,remainingSteps:4};
+  assert.equal(genericForwardNeedsComparison({action:'click'},{name:'Next'},args.currentFields),true);
+  const feedback=JSON.parse(genericSaveRecoveryFeedback(args));
+  assert.equal(feedback.result,'next_step_blocked');assert.equal(feedback.write_dispatched,false);
+  assert.deepEqual(feedback.issues,[{ref:'e1',issue:'observed_field_not_reviewed'}]);
+  assert.equal(Object.hasOwn(feedback,'prior_step_unprocessed'),false);
+  assert.equal(Object.hasOwn(feedback,'action'),false);assert.equal(Object.hasOwn(feedback,'materialRef'),false);
+  assert.equal(genericForwardNeedsComparison({action:'click'},{name:'Next'},others.slice(2)),false);
+  assert.equal(genericSaveRecoveryFeedback({...args,attempts:2}),null);
+  assert.equal(genericSaveRecoveryFeedback({...args,currentFields:others.slice(2)}),null);
+  assert.equal(genericSaveRecoveryFeedback({...args,observation:{...args.observation,elements:[{...args.observation.elements[0],disabled:true}]}}),null);
 });

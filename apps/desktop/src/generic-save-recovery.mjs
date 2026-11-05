@@ -3,49 +3,51 @@ import { GENERIC_RISK } from './generic-action-policy.mjs';
 // 요청 검증기의 명시 navigation 이름 중 전진 제어만 사용한다. 임의 링크·뒤로 이동은 추측하지 않는다.
 export function genericForwardNeedsComparison(action,element,currentFields){
   return action?.action==='click'&&/^(?:다음|다음 단계|next|continue)$/i.test(element?.name?.trim()??'')&&
-    currentFields.some(row=>row.status==='existing_unverified');
+    currentFields.some(row=>['existing_unverified','unprocessed'].includes(row.status));
 }
 
 /** 미처리·기존값 대조 필요만 알린다. 다음 행동·자료·값을 정답으로 제공하지 않는다. */
-export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[],existingValuesOnly=false}) {
+export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[],currentFieldsOnly=false}) {
   if(attempts>=2||remainingSteps<1||!completion?.blocked||observation.unreadReasons.length||
     completion.mismatchedApproved.length||completion.pendingUploads.length)return null;
   const coverage=completion.coverage;
   if(coverage&&(coverage.overflow||coverage.ambiguousFields||
     coverage.items.some(row=>row.status==='unavailable'&&row.required)))return null;
-  const reasons=new Map();let priorUnprocessed=0;
+  const reasons=new Map(),current=new Map(currentFields.map(row=>[row.fieldKey,row]));let priorUnprocessed=0;
+  // 전진 경계는 같은 관찰에 남은 편집 항목만 다룬다. 과거 단계 ref를 현재 화면에 붙이지 않는다.
+  const reviewItems=currentFieldsOnly?coverage?.items.filter(row=>current.has(row.fieldKey)):coverage?.items;
   if(coverage?.existingUnverifiedFields){
-    const existing=coverage.items.filter(row=>row.status==='existing_unverified'),current=new Map(currentFields.map(row=>[row.fieldKey,row]));
-    if(existing.length!==coverage.existingUnverifiedFields)return null;
+    const existing=reviewItems.filter(row=>row.status==='existing_unverified');
+    if(!currentFieldsOnly&&existing.length!==coverage.existingUnverifiedFields)return null;
     for(const row of existing){
       const field=current.get(row.fieldKey),element=field&&observation.elements.find(item=>item.ref===field.elementRef);
       if(!element||field.status!=='existing_unverified'||GENERIC_RISK.test(element.name+' '+element.context))return null;
       reasons.set(element.ref,'existing_value_requires_approved_comparison');
     }
   }
-  if(!existingValuesOnly&&coverage?.unprocessedFields){
-    const remaining=coverage.items.filter(row=>row.status==='unprocessed'),current=new Map(currentFields.map(row=>[row.fieldKey,row]));
-    if(remaining.length!==coverage.unprocessedFields)return null;
+  if(coverage?.unprocessedFields){
+    const remaining=reviewItems.filter(row=>row.status==='unprocessed');
+    if(!currentFieldsOnly&&remaining.length!==coverage.unprocessedFields)return null;
     for(const row of remaining){
       if(!current.has(row.fieldKey)){priorUnprocessed++;continue;}
-      const element=observation.elements.find(item=>item.ref===current.get(row.fieldKey).elementRef);
-      if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
+      const field=current.get(row.fieldKey),element=observation.elements.find(item=>item.ref===field.elementRef);
+      if(!element||field.status!=='unprocessed'||element.disabled||GENERIC_RISK.test(element.name+' '+element.context))return null;
       reasons.set(element.ref,'observed_field_not_reviewed');}
   }
-  for(const field of existingValuesOnly?[]:completion.missingRequired){
+  for(const field of currentFieldsOnly?[]:completion.missingRequired){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     if(field.kind==='file'&&!completion.unresolvedFiles.some(row=>row.elementRef===field.elementRef&&row.approvedCandidateCount>0))return null;
     reasons.set(field.elementRef,'required_empty');
   }
-  for(const field of existingValuesOnly?[]:completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)){
+  for(const field of currentFieldsOnly?[]:completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     reasons.set(field.elementRef,'approved_file_not_matched');
   }
-  const remainingRecords=existingValuesOnly?[]:completion.remainingSourceRecords??[];
+  const remainingRecords=currentFieldsOnly?[]:completion.remainingSourceRecords??[];
   if(!reasons.size&&!priorUnprocessed&&!remainingRecords.length)return null;
-  const feedback={event:'validation_feedback',result:existingValuesOnly?'next_step_blocked':'save_blocked',write_dispatched:false,
+  const feedback={event:'validation_feedback',result:currentFieldsOnly?'next_step_blocked':'save_blocked',write_dispatched:false,
     issues:[...reasons].map(([ref,issue])=>({ref,issue})),
     ...(priorUnprocessed?{prior_step_unprocessed:priorUnprocessed}:{}),
     ...(remainingRecords.length?{compatible_records_unconfirmed:remainingRecords.map(item=>({record:item.sourceGroupAlias,status:item.status}))}:{}),
