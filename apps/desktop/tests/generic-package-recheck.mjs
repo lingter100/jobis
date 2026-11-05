@@ -75,6 +75,16 @@ export function createPackageRecheckGuard(config,inspectRecheckId=null){
   }};
 }
 
+/** 판정 근거를 먼저 기록한다. 부가 화면 이미지의 실패는 이미 확인한 읽기 결과를 바꾸지 않는다. */
+export async function savePackageRecheckResult(page,outDir,artifact){
+  const path=join(outDir,'recheck-result.json');
+  await writeFile(path,JSON.stringify(artifact,null,2));
+  try{await page.screenshot({path:join(outDir,'recheck-web-result.png'),fullPage:false,timeout:5000});
+    artifact.screenshot={saved:true};
+  }catch(error){artifact.screenshot={saved:false,errorType:error.name??'Error',verificationUnaffected:true};}
+  await writeFile(path,JSON.stringify(artifact,null,2));return artifact;
+}
+
 export async function runPackageExistingRecheck(page,{outDir,config,inspectRecheckId=null}){
   const get=async path=>{const response=await page.evaluate(async path=>{const response=await fetch('/api/v1'+path,{credentials:'include',cache:'no-store'});
     return {status:response.status,value:await response.json()};},path);assert.equal(response.status,200);return response.value;};
@@ -136,14 +146,13 @@ export async function runPackageExistingRecheck(page,{outDir,config,inspectReche
   const matchedRows=summary?uiRows.map((text,index)=>text.includes(summary)?index:-1).filter(index=>index>=0):[];
   await writeFile(join(outDir,'recheck-ui-evidence.json'),JSON.stringify({expectedJobId:config.jobId,recheckId:request.id,
     expectedRow:index,apiRowIds:rows.map(row=>row.id),summary,matchedRows,rows:uiRows,error:uiError},null,2));
-  await page.screenshot({path:join(outDir,'recheck-web-result.png'),fullPage:false,timeout:5000});
   const artifact={schema:'generic-package-existing-recheck.v1',jobId:config.jobId,recheckId:request.id,
     state:latest?.state,originalJobUnchanged:true,originalJobSha256:config.originalJobSha256,
     readOnly:latest?.readOnly===true,uiResultVisible:!uiError&&matchedRows.length===1&&matchedRows[0]===index,result:result??null,
     success:!uiError&&matchedRows.length===1&&matchedRows[0]===index&&latest?.state==='readback_verified'&&result?.writeAttempted===false&&result?.submissionAuthorized===false,
     reusedCompletedRecheck:!!inspectRecheckId,recheckCreationRequested:!inspectRecheckId,
     wholeFormComplete:false,newInputRequested:false,newSaveRequested:false};
-  await writeFile(join(outDir,'recheck-result.json'),JSON.stringify(artifact,null,2));return artifact;
+  return savePackageRecheckResult(page,outDir,artifact);
 }
 
 export const packageRecheckJobHash=value=>hash(canonical(value));

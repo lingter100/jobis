@@ -4,13 +4,27 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {createPackageRecheckGuard,verifySavedPackageFixture,validatePackageRecheck,packageRecheckJobHash,packageRecheckStateMatches} from './generic-package-recheck.mjs';
+import {createPackageRecheckGuard,verifySavedPackageFixture,validatePackageRecheck,packageRecheckJobHash,packageRecheckStateMatches,savePackageRecheckResult} from './generic-package-recheck.mjs';
 import {fixtureRequestTarget} from './generic-package-flow-transport.mjs';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const job='11111111-1111-4111-8111-111111111111',device='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const scope={schema:'generic-package-recheck.v1',syntheticOnly:true,readOnly:true,origin:'https://example.com',caseId:'wa-3520d308cd4fe147',
   fixtureOrigin:'http://127.0.0.1:64275',jobId:job,deviceId:device,expectedOwnerId:'2'};
+
+test('화면 이미지 실패 전에 읽기 결과를 보존하고 실패한 문구 검증을 성공으로 바꾸지 않는다',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'jobis-recheck-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  let calls=0;
+  for(const success of [true,false]){
+    const result=await savePackageRecheckResult({async screenshot(){calls++;
+      assert.equal(JSON.parse(await readFile(join(root,'recheck-result.json'))).success,success);
+      throw Object.assign(Error('synthetic timeout'),{name:'TimeoutError'});
+    }},root,{success,uiResultVisible:success,wholeFormComplete:false});
+    assert.equal(result.success,success);assert.equal(result.screenshot.saved,false);
+    assert.equal(JSON.parse(await readFile(join(root,'recheck-result.json'))).success,success);
+  }
+  assert.equal(calls,2);
+});
 
 test('같은 소유자의 확인 필요 상태만 기존 작업 읽기 재조회에서 허용한다',()=>{
   const current={state:'needs_review',ownerId:'2'};
