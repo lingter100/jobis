@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { AgentError } from './agent-client.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { genericNetworkProgress } from './generic-network-progress.mjs';
+import { createGenericRedirectGuard } from './generic-redirect-guard.mjs';
 
 export const genericHash = value => createHash('sha256').update(value).digest('hex');
 export const genericDigest = value => genericHash(JSON.stringify(value));
@@ -72,6 +73,18 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   const networkProgress=await genericNetworkProgress(context,page,allowedOrigin);
   let active = null, closed = false;
   const blocked = [];
+  const redirectGuard=await createGenericRedirectGuard({context,page,
+    onBlocked:code=>{blocked.push(code);active?.blocked.push(code);},
+    validateDestination:async value=>{
+      const url=new URL(value);
+      genericOrigin(value,allowLoopbackForTest);
+      // 이동 응답으로 새로운 origin 권한을 얻을 수 없다. 직접 허용한 CDN 자산 읽기는 기존 route가 처리한다.
+      genericRequire(url.origin===allowedOrigin&&!genericIrreversibleUrl(url),'PC_GENERIC_REDIRECT_DESTINATION_BLOCKED');
+      if(allowLoopbackForTest)genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
+      else await assertPublicUrl(value);
+      await assertCurrent();
+      genericRequire(!closed,'PC_GENERIC_REDIRECT_GUARD_CLOSED');
+    }});
   const owners = new WeakMap();
   const requestStarted = request => {
     if(active && ['document','xhr','fetch'].includes(request.resourceType())) {
@@ -87,7 +100,8 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     if(closed)return route.abort();
     const request = route.request();
     let url;
-    try { url = new URL(request.url()); genericOrigin(url.href, allowLoopbackForTest);
+    try { await redirectGuard.ensureFrame(request.frame());
+      url = new URL(request.url()); genericOrigin(url.href, allowLoopbackForTest);
       if(allowLoopbackForTest) genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
       else await assertPublicUrl(url.href);
     }
@@ -198,6 +212,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     },
     async close() {
       closed = true; active = null;
+      redirectGuard.close();
       context.off('page', popup); page.off('download', download);
       context.off('request',requestStarted);context.off('requestfinished',requestFinished);context.off('requestfailed',requestFinished);
       // 닫힌 정책을 읽기/쓰기 모두 거부하는 상태로 유지한다. 컨텍스트는 호출자가 닫는다.
