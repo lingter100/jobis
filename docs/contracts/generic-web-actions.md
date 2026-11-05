@@ -204,3 +204,5 @@ PC 요청 검증기는 multipart/raw 이외에 명시적인 파일 객체의 can
 PC가 매 관찰마다 만드는 `history[0]`의 `verified_progress`는 상세 `fields`를 2,000자에 맞춰 줄여도 완료 항목 전체를 `confirmed_ref_mask`에 남긴다. 현재 `elements` 순서의 0/1 문자열이며 최대256자다. `snapshot_sha256`은 같은 순서의 `[ref,tag,role,name,context,type,stateSha256]` 배열을 UTF-8 JSON(공백 없음, 한글 그대로)으로 해시한 값이다. 문자열 메타데이터의 없음은 빈 문자열, 상태 해시의 없음은 null이다.
 
 AI는 현재 요소 목록·해시·마스크 길이·실제 나열한 상태의 정합을 확인한 경우에만 완료 참조를 복원한다. 확인된 칸은 다시 fill/select/check/upload 대상으로 제안하지 않으며, 체크 항목의 상태를 바꾸는 click도 제외한다. 미선택 검색어·기존 미확인 값·다른 화면의 같은 참조·생략된 상세를 임의 완료 처리하지 않는다. 이 목록은 반복 제안을 줄이는 정보이며, 자료 원문 대조·단발 실행권·실제 영수증·저장·재조회 검사를 대신하지 않는다. 이전 형식은 실제 나열된 현재 완료 항목만 사용한다.
+
+검색어 입력 확인은 `verified_query_ref_mask`로 별도 구분한다. PC가 승인 원문·ACK·같은 필드 identity·자료 revision/hash·현재 상태까지 확인한 query에만 비트를 넣으며, 동일 `snapshot_sha256`에 결합한다. AI는 현재 combobox의 fill만 제외하고 select와 옵션 클릭은 유지한다. 완료 마스크와 겹치거나 다른 상태의 참조면 적용하지 않는다. `selection_pending` 또는 기존 값 존재만으로 이 근거를 대신하지 않는다. PC도 동일 query 제안에 새 원장·입력·영수증을 만들지 않고, 같은 진행 상태에서 반복되면 제한 횟수 후 중단한다.
