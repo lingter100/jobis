@@ -347,9 +347,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     let reported=false;
     if(journal?.completion&&!localSignal.aborted){
       try{await transport.result(device,job,{programId:journal.programId,status:'needs_review',receipts,submissionAuthorized:false,
-        errorCode:reason,completion:journal.completion},localSignal);reported=true;}catch{}
+        errorCode:reason,completion:journal.completion},localSignal);reported=true;}catch(reportError){
+        const code=reportError?.code??reportError?.message;
+        journal.resultReportFailure={errorCode:/^(?:PC|WEB)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RESULT_REPORT_UNCONFIRMED',
+          status:Number.isInteger(reportError?.status)?reportError.status:null};
+        await persist('needs_review').catch(()=>{});
+      }
     }
-    if(!reported&&!localSignal.aborted)await jobs.event(device,job,'failed',{errorCode:reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason}).catch(()=>{});
+    if(!reported&&!localSignal.aborted){
+      // 기존 failed 계약이 허용하는 접두로 바꾸되 실제 실패 종류를 버리지 않는다.
+      const eventCode=/^PC_GENERIC_[A-Z_]{1,45}$/.test(reason)?reason.replace('PC_GENERIC_','PC_INPUT_'):
+        reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason;
+      await jobs.event(device,job,'failed',{errorCode:eventCode}).catch(()=>{});
+    }
     await preserve(reason);
     notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'양식이나 자료 정보가 모델 처리 범위를 넘어 멈췄어요. 항목을 줄이거나 입력·첨부를 반복하지 않습니다.':
       reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하지 못해 멈췄어요. 입력·첨부를 반복하지 않습니다.':

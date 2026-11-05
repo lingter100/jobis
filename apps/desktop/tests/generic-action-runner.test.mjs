@@ -29,6 +29,26 @@ test('첫 관찰 전 실패도 승인 프로그램의 첨부 분모와 오류를
   assert.equal(reported[0].completion.coverage.wholeFormComplete,false);
 });
 
+test('결과 보고 거절은 원래 실행 오류와 분리하고 failed 계약에서도 실패 종류를 보존한다',async()=>{
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={deviceId:randomUUID(),ownerId:'7',expiresAt};
+  const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',
+    applicationUrl:'https://example.com/form',expiresAt};
+  const program={id:randomUUID(),ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin:'https://example.com',expiresAt,
+    inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'a'.repeat(64),allowedActions:['select'],maxSteps:10,approvedMaterials:[]};
+  const entries=new Map(),events=[];let reports=0;
+  await assert.rejects(runGenericActionJob({job,device,assertOwner:async()=>{},
+    store:{read:async key=>entries.get(key),write:async(key,value)=>entries.set(key,structuredClone(value))},
+    transport:{program:async()=>program,result:async()=>{reports++;throw Object.assign(Error('private body must not be logged'),{code:'WEB_ACTION_RECEIPT_ACK_REQUIRED',status:409});}},
+    jobs:{event:async(_device,_job,event,data)=>events.push({event,...data})},
+    openPage:async()=>{throw Error('PC_GENERIC_OPTION_REQUIRES_USER');}
+  }),/PC_GENERIC_OPTION_REQUIRES_USER/);
+  const saved=entries.get('generic-job-'+job.id);
+  assert.equal(reports,1);assert.equal(saved.errorCode,'PC_GENERIC_OPTION_REQUIRES_USER');
+  assert.deepEqual(saved.resultReportFailure,{errorCode:'WEB_ACTION_RECEIPT_ACK_REQUIRED',status:409});
+  assert.equal(JSON.stringify(saved).includes('private body'),false);
+  assert.deepEqual(events.filter(row=>row.event==='failed'),[{event:'failed',errorCode:'PC_INPUT_OPTION_REQUIRES_USER'}]);
+});
+
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
   const html=(value=storedName)=>`<label>Name<input required name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label><button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
