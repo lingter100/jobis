@@ -1,0 +1,108 @@
+package com.jobis.api.coverletterai;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+
+class CoverLetterAiGatewayTest {
+  private HttpServer server;
+  private String response;
+  private int status;
+  private String authorization;
+  private String requestBody;
+
+  @BeforeEach
+  void setup() throws Exception {
+    status = 200;
+    response =
+        """
+        {"model":"gpt-5.4-mini","answer":"합성 답변","characterCount":5,"maxLength":700,
+         "reasons":["경험 연결"],"evidence":[],"missingInformation":[],"safetyTrimmed":false}
+        """;
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/internal/cover-letter/generate",
+        exchange -> {
+          authorization = exchange.getRequestHeaders().getFirst("Authorization");
+          requestBody =
+              new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+          byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(status, bytes.length);
+          exchange.getResponseBody().write(bytes);
+          exchange.close();
+        });
+    server.start();
+  }
+
+  @AfterEach
+  void stop() {
+    server.stop(0);
+  }
+
+  @Test
+  void sendsOnlyInternalAuthenticatedJsonAndReadsValidatedShape() {
+    String token = "synthetic-cover-letter-token-123456789";
+    var gateway =
+        new CoverLetterAiGateway(
+            "http://127.0.0.1:" + server.getAddress().getPort(), token, new ObjectMapper());
+    var result =
+        gateway.generate(
+            new CoverLetterAiGateway.Request(
+                "지원 동기",
+                "합성기업 백엔드 개발",
+                700,
+                "draft",
+                "",
+                List.of(
+                    new CoverLetterAiGateway.Experience(
+                        "experience-1", "경험", "내용", "역할", "행동", "결과", List.of("Java")))));
+
+    assertThat(authorization).isEqualTo("Bearer " + token);
+    assertThat(requestBody).contains("\"question\":\"지원 동기\"");
+    assertThat(requestBody).doesNotContain("memberId", "email");
+    assertThat(result.model()).isEqualTo("gpt-5.4-mini");
+    assertThat(result.answer()).isEqualTo("합성 답변");
+  }
+
+  @Test
+  void mapsProviderConfigurationErrorWithoutExposingBody() {
+    status = 503;
+    response = "{\"detail\":\"COVER_LETTER_AI_NOT_CONFIGURED\"}";
+    var gateway =
+        new CoverLetterAiGateway(
+            "http://127.0.0.1:" + server.getAddress().getPort(),
+            "synthetic-cover-letter-token-123456789",
+            new ObjectMapper());
+
+    assertThatThrownBy(
+            () ->
+                gateway.generate(
+                    new CoverLetterAiGateway.Request(
+                        "문항", "합성기업", 0, "draft", "", List.of())))
+        .isInstanceOf(CoverLetterAiException.class)
+        .hasMessageContaining("서버 키");
+  }
+
+  @Test
+  void rejectsShortInternalTokenBeforeNetworkCall() {
+    var gateway =
+        new CoverLetterAiGateway(
+            "http://127.0.0.1:" + server.getAddress().getPort(), "short", new ObjectMapper());
+    assertThatThrownBy(
+            () ->
+                gateway.generate(
+                    new CoverLetterAiGateway.Request(
+                        "문항", "합성기업", 0, "draft", "", List.of())))
+        .isInstanceOf(CoverLetterAiException.class)
+        .hasMessageContaining("서버 키");
+    assertThat(requestBody).isNull();
+  }
+}
