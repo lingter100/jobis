@@ -243,6 +243,45 @@ def _review_progress_metadata(progress):
     return {"input_scope": progress["input_scope"], "protocol_recovery": dict(recovery)}
 
 
+def _recovery_only_selection_refs(observation, progress):
+    """복구 증거를 DOM 확인으로 올리지 않고 남은 단일 읽기 전용 선택만 검토한다."""
+    if (progress.get("input_scope") != "remaining_after_protocol_recovery"
+            or progress["total"]["observed"] != 1 or progress["total"]["unprocessed"] != 1
+            or len(progress["records"]) != 1 or progress["attachments"] != {"approved": 0, "confirmed": 0}
+            or progress["protocol_recovery"]["staged_fields"] < 1 or progress["protocol_recovery"]["staged_files"] < 1
+            or _snapshot_mask_refs(observation, progress, "confirmed_ref_mask") != set()
+            or "verified_query_ref_mask" in progress and _snapshot_mask_refs(observation, progress, "verified_query_ref_mask") != set()):
+        return None
+    record = progress["records"][0]
+    if (not isinstance(record, dict) or not isinstance(record.get("record"), str)
+            or re.fullmatch(r"g\d+", record["record"]) is None
+            or any(type(record.get(key)) is not int or record[key] != expected
+                   for key, expected in (("approved_fields", 1), ("confirmed_fields", 0), ("target_not_confirmed", 1)))):
+        return None
+    field = progress["fields"][0]
+    if (field["status"] != "unprocessed" or field.get("selection_pending") is True
+            or not isinstance(field.get("scope"), str) or re.fullmatch(r"s\d+", field["scope"]) is None
+            or field.get("record") is not None and not isinstance(field["record"], str)
+            or field.get("record") not in {None, record["record"]}):
+        return None
+    fields = [element for element in observation["elements"]
+              if element.get("disabled") is not True and element.get("type") not in {"hidden", "password", "reset", "button", "submit", "image"}
+              and (element.get("role") == "combobox" or element.get("tag") == "select"
+                   or element.get("type") == "file" or element.get("readonly") is not True
+                   and (element.get("tag") in {"input", "textarea"} or element.get("role") in {"textbox", "checkbox", "radio"}))]
+    if len(fields) != 1:
+        return None
+    element = fields[0]
+    if (element["ref"] != field["ref"] or element.get("tag") != "input" or element.get("type") != "text"
+            or element.get("role") != "combobox" or element.get("readonly") is not True
+            or element.get("disabled") is not False or element.get("multiple") is True
+            or _SENSITIVE_FIELD.search(str(element.get("name", "")))
+            or not isinstance(element.get("stateSha256"), str)
+            or re.fullmatch(r"[a-f0-9]{64}", element["stateSha256"]) is None):
+        return None
+    return (field["ref"],)
+
+
 def pending_record_selection_refs(observation):
     """현재 ACK로 묶인 이력의 선택만 남았다는 완전한 관찰이 있을 때만 단계를 좁힌다."""
     progress = _current_progress(observation)
@@ -264,6 +303,8 @@ def pending_record_selection_refs(observation):
     state = observation.get("execution_state") or {}
     if state.get("save_status") != "not_requested" or state.get("readback_status") != "not_checked":
         return None
+    if total["confirmed"] == 0:
+        return _recovery_only_selection_refs(observation, progress)
     confirmed = _snapshot_mask_refs(observation, progress, "confirmed_ref_mask")
     if confirmed is None or confirmed != current_confirmed_refs(observation) or not confirmed:
         return None
@@ -348,6 +389,10 @@ def pending_record_selection_review_messages(observation):
                    "total", "prior_page_unprocessed", "overflow", "records", "attachments", "fields", "whole_form_complete")},
                    **_review_progress_metadata(progress)}}
     system = "Review the complete current observation and machine-verified progress. An already bound record has unfinished selection controls; its other observed values and approved attachments are confirmed. Choose exactly one select action for an eligible_selection_ref, or needs_user_input if uncertain. A readonly combobox can require select: the executor resolves the approved original and selects its unique matching option without fill or text generation. Do not add another row, repeat confirmed inputs, save, finish, or click other controls in this review phase. The model still chooses the field; a separate resolver must verify the approved material. This phase is not proof of successful selection or storage. Return JSON with action and element_ref only."
+    if progress["total"]["confirmed"] == 0:
+        payload["phase"] = "recovery_pending_selection_review"
+        payload["material_catalog_scope"] = "original_approved_scope"
+        system = "Review the complete current observation and the remaining_after_protocol_recovery scope. Previously acknowledged values and uploaded file references are staged for a separately verified draft body. They are NOT current DOM inputs, confirmed DOM values, new uploads, or proof of storage. The materials catalog is the full original approved scope, not a list of remaining controls; never infer extra rows from its length. Recovery counts do not identify or generate a material answer. Exactly one observed readonly combobox remains unprocessed in the remaining approved profile scope. Choose select for an eligible_selection_ref or needs_user_input if uncertain. The executor resolves the approved original and selects its unique matching option; do not generate text, fill, add rows, repeat recovered inputs or uploads, save, or finish in this phase. The field and material still require normal approval and validation. Return JSON with action and element_ref only."
     return [{"role": "system", "content": system},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
 

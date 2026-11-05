@@ -205,3 +205,77 @@ def test_recovery_scope_metadata_is_preserved_without_claiming_new_dom_inputs(ph
     else:
         assert result is None
     assert value == before
+
+
+def recovery_only_observation():
+    value = observation()
+    value["elements"] = [value["elements"][0], *value["elements"][5:]]
+    progress = json.loads(value["history"][0])
+    progress["fields"] = [{"ref": "e0", "status": "unprocessed", "scope": "s0"}]
+    progress["total"].update(observed=1, confirmed=0, unprocessed=1)
+    progress["records"][0].update(approved_fields=1, confirmed_fields=0, target_not_confirmed=1)
+    progress["attachments"] = {"approved": 0, "confirmed": 0}
+    progress["confirmed_ref_mask"] = "0000"
+    progress["input_scope"] = "remaining_after_protocol_recovery"
+    progress["protocol_recovery"] = {"staged_fields": 3, "staged_files": 1, "current_dom_verified": False, "file_transfers": 0}
+    freeze(value, progress)
+    return value
+
+
+def test_recovery_only_remaining_control_keeps_staged_values_separate_and_requires_model_choice():
+    value = recovery_only_observation()
+    value["materials"] = [{"material_ref": f"r{i}", "kind": "profile" if i < 4 else "file", "label": f"승인 속성 {i}"} for i in range(5)]
+    before = copy.deepcopy(value)
+    assert pending_record_selection_refs(value) == ("e0",)
+    payload = json.loads(pending_record_selection_review_messages(value)[1]["content"])
+    assert payload["phase"] == "recovery_pending_selection_review"
+    assert payload["verified_progress"]["total"]["confirmed"] == 0
+    assert payload["verified_progress"]["protocol_recovery"]["staged_fields"] == 3
+    assert payload["material_catalog_scope"] == "original_approved_scope"
+    assert payload["materials"] == normalize(value)["materials"] and len(payload["materials"]) == 5
+    assert len(payload["elements"]) == 4
+    assert action_targets(value)["select"] == ["e0"] and action_targets(value)["click"] == []
+    assert validate_action({"action": "needs_user_input", "element_ref": None}, value)["action"] == "needs_user_input"
+    with pytest.raises(ValueError, match="ACTION_PHASE_INCOMPATIBLE"):
+        validate_action({"action": "done", "element_ref": None}, value)
+    assert value == before
+
+
+@pytest.mark.parametrize("change", ["no_recovery", "no_file_proof", "stale", "missing_mask", "fake_confirmed", "extra_control",
+    "not_readonly", "missing_state", "other_record", "malformed_record", "record_count", "prior", "omitted", "pending_file"])
+def test_recovery_only_phase_requires_exact_remaining_scope_and_original_snapshot(change):
+    value = recovery_only_observation()
+    progress = json.loads(value["history"][0])
+    if change == "no_recovery":
+        del progress["input_scope"]
+        del progress["protocol_recovery"]
+    elif change == "no_file_proof":
+        progress["protocol_recovery"]["staged_files"] = 0
+    elif change == "stale":
+        value["elements"][0]["context"] = "changed"
+    elif change == "missing_mask":
+        del progress["confirmed_ref_mask"]
+    elif change == "fake_confirmed":
+        progress["confirmed_ref_mask"] = "1000"
+    elif change == "extra_control":
+        value["elements"].append({**value["elements"][0], "ref": "e8"})
+        progress["confirmed_ref_mask"] += "0"
+    elif change == "not_readonly":
+        value["elements"][0]["readonly"] = False
+    elif change == "missing_state":
+        del value["elements"][0]["stateSha256"]
+    elif change in {"other_record", "malformed_record"}:
+        progress["fields"][0]["record"] = "g1" if change == "other_record" else ["g0"]
+    elif change == "record_count":
+        progress["records"][0]["approved_fields"] = 2
+    elif change == "prior":
+        progress["prior_page_unprocessed"] = 1
+    elif change == "omitted":
+        progress["omitted_fields"] = 1
+    else:
+        progress["attachments"]["approved"] = 1
+    if change == "stale":
+        value["history"] = [json.dumps(progress)]
+    else:
+        freeze(value, progress)
+    assert pending_record_selection_refs(value) is None
