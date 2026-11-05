@@ -46,6 +46,8 @@ if(flowPath){
   catch(error){if(error.code!=='ENOENT')throw error;}
   await verifyPackageFixture(flow);
 }
+const preserveLiveFlow=process.argv.includes('--preserve-live-flow');
+if(preserveLiveFlow&&(!flow||!preserveSession))throw Error('LIVE_FLOW_SCOPE_REQUIRED');
 if(resumeDir&&(dirname(resumeDir).toLowerCase()!==root.toLowerCase()||!/^package-auth-[0-9]+$/.test(basename(resumeDir))))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 if(!/[\\/]test-runs[\\/]214-generic-integration-20261104$/i.test(root)||!/^package-auth(?:-[a-z0-9]+)*\.dpapi$/.test(basename(configPath))||
   dirname(packageDir).toLowerCase()!==root.toLowerCase())throw Error('DEDICATED_PACKAGE_AUTH_CONFIGURATION_REQUIRED');
@@ -248,6 +250,8 @@ try{
   report.harnessCompleted=true;
   report.success=flow?report.flow?.readback?.status==='verified'&&!report.flow?.timedOut:false;
   if(!flow)report.success=true;
+  if(preserveLiveFlow){const {holdPackageLiveFlow}=await import('./generic-package-live-hold.mjs');
+    await holdPackageLiveFlow(page,{outDir:out,flow,report});}
 }catch(error){report.error=/^[A-Z_0-9]{1,100}$/.test(error.code??error.message)?error.code??error.message:'PACKAGE_AUTH_VERIFICATION_FAILED';
   report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-(auth|flow-ui)\.mjs:\d+/.test(line));
   if(['api-transport','initial-page'].includes(stage))report.transportError=error.message.slice(0,500);
