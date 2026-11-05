@@ -12,6 +12,7 @@ import { WEB_ORIGIN } from '../web-preview/settings.mjs';
 import { verifyPackageFixture } from './generic-package-flow-transport.mjs';
 import {validatePackageRecheck,verifySavedPackageFixture,runPackageExistingRecheck,packageRecheckJobHash,packageRecheckStateMatches} from './generic-package-recheck.mjs';
 import {validatePackageObserve,runPackageObserve} from './generic-package-observe.mjs';
+import {validatePackageRealFlow,runPackageRealFlow} from './generic-package-real-flow.mjs';
 
 const desktop=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const packageDir=resolve(process.argv[2]),configPath=resolve(process.argv[3]),root=dirname(configPath);
@@ -46,11 +47,19 @@ if(observeArg){
   const path=resolve(observeArg.slice('--observe-config='.length));assert.equal(dirname(path),root);assert.equal(basename(path),'package-observe-approved.json');
   observe=JSON.parse(await readFile(path,'utf8'));validatePackageObserve(observe,root);
 }
+const realFlowArg=process.argv.find(value=>value.startsWith('--real-flow-config='));
+let realFlow=null;
+if(realFlowArg){
+  if(recheck||observe||inspectJobId||pollingOnly||!resumeDir||!preserveSession||!process.argv.includes('--run-approved-real-flow')||
+    !process.argv.includes('--preserve-live-flow'))throw Error('PACKAGE_REAL_FLOW_SCOPE_REQUIRED');
+  const path=resolve(realFlowArg.slice('--real-flow-config='.length));assert.equal(dirname(path),root);assert.equal(basename(path),'package-real-flow-approved.json');
+  realFlow=JSON.parse(await readFile(path,'utf8'));validatePackageRealFlow(realFlow,root);
+}
 const flowArg=process.argv.find(value=>value.startsWith('--flow-config='));
 const flowPath=flowArg?resolve(flowArg.slice('--flow-config='.length)):null;
 let flow=null;
 if(flowPath){
-  if(recheck||observe)throw Error('READ_ONLY_MODE_CANNOT_START_INPUT_FLOW');
+  if(recheck||observe||realFlow)throw Error('READ_ONLY_MODE_CANNOT_START_INPUT_FLOW');
   if(!process.argv.includes('--run-approved-flow')||!resumeDir||!preserveSession||pollingOnly||
     dirname(flowPath)!==root||basename(flowPath)!=='package-flow-approved.json')throw Error('PACKAGE_FLOW_APPROVAL_REQUIRED');
   flow=JSON.parse(await readFile(flowPath,'utf8'));
@@ -71,7 +80,7 @@ if(flowPath){
   await verifyPackageFixture(flow);
 }
 const preserveLiveFlow=process.argv.includes('--preserve-live-flow');
-if(preserveLiveFlow&&(!flow||!preserveSession))throw Error('LIVE_FLOW_SCOPE_REQUIRED');
+if(preserveLiveFlow&&(!(flow||realFlow)||!preserveSession))throw Error('LIVE_FLOW_SCOPE_REQUIRED');
 if(resumeDir&&(dirname(resumeDir).toLowerCase()!==root.toLowerCase()||!/^package-auth-[0-9]+$/.test(basename(resumeDir))))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 if(!/[\\/]test-runs[\\/]214-generic-integration-20261104$/i.test(root)||!/^package-auth(?:-[a-z0-9]+)*\.dpapi$/.test(basename(configPath))||
   dirname(packageDir).toLowerCase()!==root.toLowerCase())throw Error('DEDICATED_PACKAGE_AUTH_CONFIGURATION_REQUIRED');
@@ -84,7 +93,7 @@ const profile=resumeDir?JSON.parse(await readFile(join(resumeDir,'profile-locati
   await mkdtemp(join(tmpdir(),'jobis-native-174-generic-package-'));
 if(!profile.startsWith(join(tmpdir(),'jobis-native-174-generic-package-')))throw Error('DEDICATED_TEST_PROFILE_REQUIRED');
 const build=JSON.parse(await readFile(join(packageDir,'build-info.json'),'utf8'));
-if(flow||recheck||observe)assert.equal(build.sourceRevision,(flow??recheck??observe).packageSourceRevision);
+if(flow||recheck||observe||realFlow)assert.equal(build.sourceRevision,(flow??recheck??observe??realFlow).packageSourceRevision);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const asarPath=join(packageDir,'win-unpacked/resources/app.asar');
 const {listPackage,extractFile,statFile}=createRequire(import.meta.url)('@electron/asar');
@@ -100,6 +109,7 @@ const report={schema:'generic-package-auth.v1',scope:'packaged-app-local-central
   staticWebManifestSha256:hash(JSON.stringify(webManifest)),staticWebFiles:webManifest.length,
   electronMainSha256:hash(await extractFile(asarPath,'main.cjs')),electronPreloadSha256:hash(await extractFile(asarPath,'preload.cjs')),
   publicUrlPolicyModified:false,apiTransportInjected:true};
+if(realFlow){report.scope='packaged-app-approved-real-employer-flow';report.modelCalls=null;report.employerWrites=null;report.responseMocking=false;}
 if(observe){report.scope='packaged-app-real-employer-observation-only';report.realEmployerVerified=false;report.applicationWritesAuthorized=false;
   report.employerWrites=null;report.employerRequestAuditAvailable=false;}
 if(recheck)report.scope='packaged-app-existing-job-read-only-recheck';
@@ -109,7 +119,7 @@ let electron,page,stage='launch';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function status(expected,timeout=25000){
   const deadline=Date.now()+timeout;let current;
-  do {current=await page.evaluate(()=>window.jobisAutomation.status());if(packageRecheckStateMatches(current,expected,recheck??observe))return current;await sleep(200);}while(Date.now()<deadline);
+  do {current=await page.evaluate(()=>window.jobisAutomation.status());if(packageRecheckStateMatches(current,expected,recheck??observe??(realFlow?{readOnly:true,expectedOwnerId:realFlow.ownerId}:null)))return current;await sleep(200);}while(Date.now()<deadline);
   throw Error('PACKAGE_STATE_'+current?.state?.toUpperCase());
 }
 async function api(path,method='GET',body){
@@ -127,14 +137,16 @@ try{
     args:['--jobis-test-user-data='+profile,'--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>'],timeout:60000});
   page=await electron.firstWindow();
   stage='api-transport';
-  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,inspectRecheckId,observe,fixtureTransportModule,recheckModule,observeModule})=>{
+  await electron.evaluate(async({session,app},{apiOrigin,origin,undiciPath,fixtureListings,flow,recheck,inspectRecheckId,observe,realFlow,fixtureTransportModule,recheckModule,observeModule,realFlowModule})=>{
     const {createRequire}=process.getBuiltinModule('module'),require=createRequire(undiciPath);
     const {Agent,Dispatcher,setGlobalDispatcher}=require(undiciPath);
     const apiDispatcher=new Agent(),events=[],fs=require('node:fs');
     globalThis.__jobisPackageAuthEvents=events;
-    let flowJobId=null,recheckCreationBody,observeCreationBody;
+    let flowJobId=null,recheckCreationBody,observeCreationBody,realFlowCreationBody;
     const recheckGuard=recheck?require(require('node:url').fileURLToPath(recheckModule)).createPackageRecheckGuard(recheck,inspectRecheckId):null;
     const observeGuard=observe?require(require('node:url').fileURLToPath(observeModule)).createPackageObserveGuard(observe):null;
+    const realFlowTools=realFlow?require(require('node:url').fileURLToPath(realFlowModule)):null;
+    const realFlowGuard=realFlowTools?.createPackageRealFlowGuard(realFlow);
     const checkpoint=(update)=>{
       const prior=fs.existsSync(flow.checkpointPath)?JSON.parse(fs.readFileSync(flow.checkpointPath,'utf8')):{};
       const value={...prior,...update,updatedAt:new Date().toISOString()};
@@ -149,12 +161,17 @@ try{
       dispatch(options,handler){
         if(String(options.origin)!==origin||!options.path.startsWith('/api/'))throw Error('PACKAGE_TEST_NETWORK_OUT_OF_SCOPE');
         const path=options.path.split('?')[0];
-        if(recheckGuard||observeGuard){
-          const creating=options.method==='POST'&&(recheckGuard?path==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks':path==='/api/v1/automation-input/jobs');
+        if(realFlowGuard&&options.method==='POST'&&path.endsWith('/actions/request-authorize')&&options.body?.[Symbol.asyncIterator]){
+          realFlowTools.collectRealFlowRequestBody(options.body).then(body=>this.dispatch({...options,body},handler)).catch(error=>handler.onError(error));
+          return true;
+        }
+        if(recheckGuard||observeGuard||realFlowGuard){
+          const creating=options.method==='POST'&&(recheckGuard?path==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks':
+            observeGuard?path==='/api/v1/automation-input/jobs':/^\/api\/v1\/automation-input\/jobs\/[a-f0-9-]{36}\/action-program$/.test(path));
           let decision;
-          try{decision=(recheckGuard??observeGuard).decide(path,options.method,creating?(recheckGuard?recheckCreationBody:observeCreationBody):options.body);}
-          catch(error){events.push({path,method:options.method,via:'blocked',at:Date.now(),code:observeGuard?'PACKAGE_OBSERVE_MUTATION_FORBIDDEN':'PACKAGE_RECHECK_MUTATION_FORBIDDEN'});throw error;}
-          if(creating){recheckCreationBody=undefined;observeCreationBody=undefined;}
+          try{decision=(recheckGuard??observeGuard??realFlowGuard).decide(path,options.method,creating?(recheckGuard?recheckCreationBody:observeGuard?observeCreationBody:realFlowCreationBody):options.body);}
+          catch(error){events.push({path,method:options.method,via:'blocked',at:Date.now(),code:observeGuard?'PACKAGE_OBSERVE_MUTATION_FORBIDDEN':realFlowGuard?'PACKAGE_REAL_FLOW_MUTATION_FORBIDDEN':'PACKAGE_RECHECK_MUTATION_FORBIDDEN'});throw error;}
+          if(creating){recheckCreationBody=undefined;observeCreationBody=undefined;realFlowCreationBody=undefined;}
           if(decision.startsWith('empty_')){
             events.push({path,method:options.method,via:'suppressed-claim',status:200,at:Date.now()});
             queueMicrotask(()=>{handler.onConnect(()=>{},null);handler.onHeaders(200,[Buffer.from('content-type'),Buffer.from('application/json')],()=>{},'OK');
@@ -162,13 +179,14 @@ try{
           }
         }
         const program=path.match(/^\/api\/v1\/automation-input\/jobs\/([a-f0-9-]{36})\/action-program$/);
-        if(program&&options.method==='POST'){
+        if(program&&options.method==='POST'&&!realFlowGuard){
           if(!flow||flowJobId||fs.existsSync(flow.checkpointPath))throw Error('PACKAGE_FLOW_CREATE_ALREADY_ATTEMPTED');
           flowJobId=program[1];checkpoint({schema:'generic-package-flow-checkpoint.v1',jobId:flowJobId,
             phase:'create_dispatched',syntheticOnly:true,expectedModelRef:flow.expectedModelRef,caseId:flow.caseId});
         }
         if(path.includes('/actions/')||path.includes('/files/')){
-          if(!flow||!flowJobId||!path.includes('/input/jobs/'+flowJobId+'/actions/'))throw Error('PACKAGE_TEST_INPUT_FORBIDDEN');
+          const allowedJob=realFlowGuard?.jobId??flowJobId;
+          if(!(flow||realFlow)||!allowedJob||!path.includes('/input/jobs/'+allowedJob+'/actions/'))throw Error('PACKAGE_TEST_INPUT_FORBIDDEN');
         }
         const event={path,method:options.method,via:'node',at:Date.now()};events.push(event);
         let errorBody='',catalogBody='';const catalogResponse=path.endsWith('/actions/program');
@@ -176,6 +194,7 @@ try{
           const value=Reflect.get(target,key,target);
           if(key==='onHeaders')return(status,...args)=>{event.status=status;
             if(observeGuard&&path==='/api/v1/automation-input/jobs'&&options.method==='POST'&&status===200)observeGuard.created();
+            if(realFlowGuard&&program&&options.method==='POST'&&status===200)realFlowGuard.created();
             return value.call(target,status,...args);};
           if(key==='onData')return chunk=>{if(event.status>=400&&errorBody.length<2000)errorBody+=chunk.toString();
             if(catalogResponse&&event.status===200&&catalogBody.length<262144)catalogBody+=chunk.toString();return value.call(target,chunk);};
@@ -205,6 +224,7 @@ try{
       if(recheck&&method==='POST'&&url.pathname==='/api/v1/automation-input/jobs/'+recheck.jobId+'/action-rechecks')
         recheckCreationBody=body;
       if(observe&&method==='POST'&&url.pathname==='/api/v1/automation-input/jobs')observeCreationBody=body;
+      if(realFlow&&method==='POST'&&/^\/api\/v1\/automation-input\/jobs\/[a-f0-9-]{36}\/action-program$/.test(url.pathname))realFlowCreationBody=body;
       const cookies=await target.cookies.get({url:origin});
       if(cookies.length)headers.set('Cookie',cookies.map(row=>row.name+'='+row.value).join('; '));
       const response=await fetch(url.href,{method,headers,body,redirect:'error',signal:options.signal});
@@ -221,7 +241,8 @@ try{
       const safeHeaders=new Headers(response.headers);safeHeaders.delete('set-cookie');
       return new Response(response.body,{status:response.status,headers:safeHeaders});
     };
-  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,inspectRecheckId,observe,
+  },{apiOrigin:config.apiOrigin,origin:WEB_ORIGIN,undiciPath:join(desktop,'node_modules/undici'),fixtureListings:!!uiPath,flow,recheck,inspectRecheckId,observe,realFlow,
+    realFlowModule:pathToFileURL(join(desktop,'tests/generic-package-real-flow.mjs')).href,
     observeModule:pathToFileURL(join(desktop,'tests/generic-package-observe.mjs')).href,
     recheckModule:pathToFileURL(join(desktop,'tests/generic-package-recheck.mjs')).href,
     fixtureTransportModule:pathToFileURL(join(desktop,'tests/generic-package-flow-transport.mjs')).href});
@@ -270,7 +291,8 @@ try{
   report.connectedState=(await status('ready')).state;
   report.deviceView=await api('/pc-question-devices');
   assert.ok(report.deviceView.capabilities.some(items=>items?.includes('generic-action.v1')));
-  if(observe){stage='observation-only';report.observe=await runPackageObserve(page,{outDir:out,config:observe});}
+  if(realFlow){stage='approved-real-flow';report.flow=await runPackageRealFlow(page,{outDir:out,config:realFlow});}
+  else if(observe){stage='observation-only';report.observe=await runPackageObserve(page,{outDir:out,config:observe});}
   else if(recheck){stage='existing-job-recheck';report.recheck=await runPackageExistingRecheck(page,{outDir:out,config:recheck,inspectRecheckId});
     report.savedFixtureAfter=await verifySavedPackageFixture(recheck);}
   else if(flow){stage='approved-flow';const {runPackageApprovedFlow}=await import('./generic-package-flow-ui.mjs');
@@ -294,22 +316,33 @@ try{
     (/\/action-program$|\/actions\/|\/action-rechecks$/.test(row.path)||row.path==='/api/v1/automation-input/jobs')),false);
   report.inputClaims=events.filter(row=>row.path.endsWith('/input/jobs/claim')).length;
   report.genericRecheckClaims=events.filter(row=>row.path.endsWith('/input/action-rechecks/claim')).length;
-  if(!recheck)assert.ok(report.inputClaims>0);if(!observe)assert.ok(report.genericRecheckClaims>0);
+  if(!recheck)assert.ok(report.inputClaims>0);if(!observe&&!realFlow)assert.ok(report.genericRecheckClaims>0);
   if(!preserveSession){const count=events.filter(row=>row.path.endsWith('/claim')).length;await sleep(5500);
     assert.equal((await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents)).filter(row=>row.path.endsWith('/claim')).length,count);
     report.logoutStopsClaims=true;}
   report.harnessCompleted=true;
   report.success=flow?report.flow?.readback?.status==='verified'&&!report.flow?.timedOut:false;
-  if(!flow)report.success=recheck?report.recheck?.success===true:observe?report.observe?.success===true:true;
-  if((recheck||observe)&&!report.success)process.exitCode=1;
+  if(realFlow)report.success=report.flow?.success===true;
+  else if(!flow)report.success=recheck?report.recheck?.success===true:observe?report.observe?.success===true:true;
+  if((recheck||observe||realFlow)&&!report.success)process.exitCode=1;
   if(preserveLiveFlow){const {holdPackageLiveFlow}=await import('./generic-package-live-hold.mjs');
-    await holdPackageLiveFlow(page,{outDir:out,flow,report});}
+    await holdPackageLiveFlow(page,{outDir:out,flow:flow??realFlow,report});
+    if(realFlow)report.success=report.flow?.success===true; // 보존·재조회 증거 없는 일반 hold 성공값을 실사이트 성공으로 바꾸지 않는다.
+  }
 }catch(error){report.error=/^[A-Z_0-9]{1,100}$/.test(error.code??error.message)?error.code??error.message:'PACKAGE_AUTH_VERIFICATION_FAILED';
   report.errorStage=stage;report.errorType=error.name;report.errorLocation=error.stack?.split('\n').filter(line=>/generic-package-(auth|flow-ui)\.mjs:\d+/.test(line));
   if(['api-transport','initial-page'].includes(stage))report.transportError=error.message.slice(0,500);
   if(stage==='ui-preview'){report.uiFailure=error.message.slice(0,700);
     // 그림 저장 실패 때문에 같은 화면을 오래 기다리거나 기능 시험을 다시 실행하지 않는다.
     await page?.screenshot({path:join(out,'ui-interrupted.png'),fullPage:false,timeout:5000}).catch(()=>{});}
+  if(realFlow&&preserveLiveFlow&&page&&!page.isClosed()){
+    // 승인 이후 보고·조회가 실패해도 기존 제품의 미저장 세션 보존 구간을 건너뛰지 않는다.
+    let checkpoint;try{checkpoint=JSON.parse(await readFile(realFlow.checkpointPath,'utf8'));}catch{}
+    if(checkpoint?.jobId){report.flow??={jobId:checkpoint.jobId,success:false};
+      const {holdPackageLiveFlow}=await import('./generic-package-live-hold.mjs');
+      await holdPackageLiveFlow(page,{outDir:out,flow:realFlow,report}).catch(()=>{report.liveHoldReadUnconfirmed=true;});
+      report.success=false;}
+  }
   process.exitCode=1;}
 finally{
   if(electron){report.requests=await electron.evaluate(()=>globalThis.__jobisPackageAuthEvents??[]).catch(()=>[]);
@@ -329,6 +362,8 @@ finally{
       }catch{report.success=false;report.error='PACKAGE_RECHECK_PRESERVATION_UNCONFIRMED';process.exitCode=1;}
       if(report.forbiddenWrites||report.syntheticWriteRequests||report.modelSuggestionRequests||report.blockedRequests||report.blockedFixtureWrites){
         report.success=false;report.error='PACKAGE_RECHECK_WRITE_OBSERVED';process.exitCode=1;}}
+    if(realFlow){report.modelSuggestionRequests=report.requests.filter(row=>row.via==='node'&&row.path.endsWith('/actions/suggest')).length;
+      report.employerRequestAuditAvailable=false;report.blockedRequests=report.requests.filter(row=>row.via==='blocked').length;}
     if(observe){report.observationRequests=report.requests.filter(row=>row.via==='node'&&row.path.endsWith('/input/observations')).length;
       report.modelSuggestionRequests=report.requests.filter(row=>row.via==='node'&&/\/suggest(?:ions)?$/.test(row.path)).length;
       report.forbiddenWrites=report.requests.filter(row=>row.via==='node'&&row.method==='POST'&&/\/actions\/|\/begin$|\/start$|\/approvals(?:\/|$)|\/drafts(?:\/|$)/.test(row.path)).length;
@@ -336,7 +371,7 @@ finally{
       if(report.forbiddenWrites||report.modelSuggestionRequests){report.success=false;report.error='PACKAGE_OBSERVE_WRITE_OBSERVED';process.exitCode=1;}}
     report.inputClaims=report.requests.filter(row=>row.path.endsWith('/input/jobs/claim')&&row.via==='node').length;
     report.genericRecheckClaims=report.requests.filter(row=>row.path.endsWith('/input/action-rechecks/claim')&&row.via==='node').length;
-    await electron.close();}
+    if(!report.liveHoldReadUnconfirmed)await electron.close();}
   delete config.memberPassword;delete config.memberEmail;
   await writeFile(join(out,'report.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify({success:!!report.success,error:report.error??null,inputClaims:report.inputClaims??0,out}));
