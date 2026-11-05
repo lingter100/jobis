@@ -37,6 +37,7 @@ async function setup() {
         if (state.failFirst && state.posts === 1) return route.fulfill({ status: 503, json: { message: '통신 확인 필요', code: 'UNAVAILABLE' } });
         const body = req.postDataJSON();
         state.programs[id] = { id: body.id, jobId: id, ownerId: body.expectedOwnerId, deviceId: body.deviceId, origin: 'https://careers.example.test', expiresAt: '2099-01-01T00:00:00Z', materialScopeHash: 'c'.repeat(64), allowedActions: ['click', 'fill', 'select', 'check', 'upload', 'done', 'needs_user_input'], maxSteps: body.maxSteps, inputAuthorized: true, submissionAuthorized: false, state: 'active', persisted: false };
+        if(body.sourceAllocationPolicy)Object.assign(state.programs[id],{sourceAllocationContract:'source-record-allocation.v1',sourceAllocationPolicy:body.sourceAllocationPolicy});
         state.jobs = [{ id, ownerId: body.expectedOwnerId, deviceId: body.deviceId, postingId: body.selection.postingId, positionId: body.selection.positionId, state: 'awaiting_approval', executionMode: 'generic-action.v1', actionProgram: { id: body.id }, observationId: 'generic-observation', approvalId: null, expiresAt: '2099-01-01T00:00:00Z', errorCode: null, result: null }];
         if (state.failAfterCommit && state.posts === 1) return route.fulfill({ status: 503, json: { message: '응답 유실', code: 'UNAVAILABLE' } });
         return route.fulfill({ json: state.programs[id] });
@@ -76,6 +77,7 @@ test('범위 승인만 전송하며 응답 유실 재확인은 같은 ID/자료�
     assert.equal(writes.length, 2);
     assert.deepEqual(writes[0], writes[1]);
     assert.deepEqual(writes[0].body.selection, selection);
+    assert.deepEqual(writes[0].body.sourceAllocationPolicy,{version:'source-record-allocation.v1',defaultOrder:'approved_display_order',constraintsFirst:true});
     assert.equal(JSON.stringify(writes[0]).includes(materials[0].text), false);
     assert.equal(JSON.stringify(writes[0]).includes('transcript.pdf'), false);
     assert.deepEqual(await page.evaluate(() => window.observed), []);
@@ -215,7 +217,8 @@ test('저장 전 누락·자료 충돌·업로드·파일 매칭 중단 이유�
       missingRequired:[{elementRef:'e1',label:'대학교 졸업일',kind:'field'}],
       mismatchedApproved:[{elementRef:'e2',label:'담당 업무',materialRef:'profile:work',reason:'changed'}],
       pendingUploads:[{elementRef:'e3',label:'포트폴리오'}],
-      unresolvedFiles:[{elementRef:'e4',label:'<img src=x onerror=alert(1)>',required:false,approvedCandidateCount:1,reason:'approved_material_not_matched'}]}};
+      unresolvedFiles:[{elementRef:'e4',label:'<img src=x onerror=alert(1)>',required:false,approvedCandidateCount:1,reason:'approved_material_not_matched'}],
+      remainingSourceRecords:[{sourceRecordRef:'profile:second-school',sourceGroupAlias:'g1',allocationId:'allocation',status:'unassigned'}]}};
     const summary=page.getByRole('region',{name:'저장 전 항목 점검'});await summary.waitFor();
     await summary.getByText('저장 전에 확인할 항목이 있어 멈췄습니다.',{exact:true}).waitFor();
     for(const label of ['필수 정보 미입력','승인 자료와 현재 값 재확인','업로드 완료 미확인','첨부 자료 연결 미확인'])await summary.getByText(label+' 1개',{exact:true}).click();
@@ -223,6 +226,8 @@ test('저장 전 누락·자료 충돌·업로드·파일 매칭 중단 이유�
     await summary.getByText('<img src=x onerror=alert(1)>',{exact:true}).waitFor();
     assert.equal(await summary.locator('img').count(),0);
     assert.equal(await summary.getByText('승인한 첨부 자료 2개 · 첨부 완료 수를 뜻하지 않습니다.',{exact:true}).count(),1);
+    await summary.getByText('이 반복 양식에 넣을 수 있다고 확인한 승인 이력 중 1개가 아직 입력 확인되지 않았습니다. 현재 한 행만 채웠다는 이유로 저장하지 않습니다.',{exact:true}).waitFor();
+    assert.equal((await summary.textContent()).includes('profile:second-school'),false);
     state.jobs[0].result.completion.coverage={schemaVersion:'generic-coverage.v1',pagesObserved:2,observedFields:3,confirmedFields:0,
       unprocessedFields:1,ambiguousFields:1,unavailableFields:0,existingUnverifiedFields:1,overflow:false,wholeFormComplete:false,items:[
         {fieldKey:'a'.repeat(64),pageKey:'1'.repeat(64),elementRef:'e9',label:'대학원 전공',kind:'field',required:false,status:'unprocessed'},

@@ -6,6 +6,7 @@ export type GenericCompletion = {
   mismatchedApproved: { elementRef: string; label: string; materialRef: string; reason: "ambiguous" | "changed" }[];
   pendingUploads: { elementRef: string; label: string }[];
   unresolvedFiles: { elementRef: string; label: string; required: boolean; approvedCandidateCount: number; reason: "approved_material_not_matched" | "no_confirmed_material_match" }[];
+  remainingSourceRecords?: { sourceRecordRef: string; sourceGroupAlias: string; allocationId: string; status: "unassigned" | "assigned_unconfirmed" }[];
   coverage?: {
     schemaVersion: "generic-coverage.v1";
     pagesObserved: number; observedFields: number; confirmedFields: number;
@@ -35,6 +36,7 @@ export function GenericCompletionSummary({ value }: { value: GenericCompletion }
         {value.blocked ? "저장 전에 확인할 항목이 있어 멈췄습니다." : "현재 화면의 저장 전 항목 점검 기록입니다."}
       </p>
       <p>승인한 첨부 자료 {value.approvedFileCount}개 · 첨부 완료 수를 뜻하지 않습니다.</p>
+      {!!value.remainingSourceRecords?.length && <p>이 반복 양식에 넣을 수 있다고 확인한 승인 이력 중 {value.remainingSourceRecords.length}개가 아직 입력 확인되지 않았습니다. 현재 한 행만 채웠다는 이유로 저장하지 않습니다.</p>}
       {coverage && <div className="mt-2" aria-label="관찰한 전체 입력 항목">
         <p>지금까지 확인한 화면 {coverage.pagesObserved}개 · 필수·선택 입력 항목 {coverage.observedFields}개 중 화면 입력 확인 {coverage.confirmedFields}개</p>
         <p>미처리 {coverage.unprocessedFields}개 · 구분 불명확 {coverage.ambiguousFields}개 · 승인 자료 없음 {coverage.unavailableFields}개 · 기존 값 미확인 {coverage.existingUnverifiedFields}개</p>

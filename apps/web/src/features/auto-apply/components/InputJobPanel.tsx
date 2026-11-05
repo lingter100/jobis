@@ -5,6 +5,7 @@ import { PersonalApiError, personalRequest } from "@/features/personal-api";
 import {
   actionProgramStatus,
   checkedActionProgram,
+  SOURCE_ALLOCATION_POLICY,
   type ActionProgram,
   type ActionRecheck,
   type ActionProgramRequest,
@@ -233,7 +234,7 @@ export function InputJobPanel({
       jobId: crypto.randomUUID(),
       body: {
         id: crypto.randomUUID(), deviceId, expectedOwnerId: selection.expectedOwnerId,
-        selection, previewHash, maxSteps: 200,
+        selection, previewHash, maxSteps: 200, sourceAllocationPolicy: SOURCE_ALLOCATION_POLICY,
       },
     };
     pendingProgram.current = input;
@@ -361,10 +362,11 @@ export function InputJobPanel({
             {materials.filter((material) => material.kind === "file").map((material) => <li key={material.materialRef}>{categoryLabel(material.purpose)} · {material.file.name}</li>)}
           </ul>
           <p className="mt-2 text-sm">선택한 회사·직무의 자료만 원문 그대로 사용합니다. 매칭이 불확실하거나 자료가 없고, 분량이 넘거나 기존 값과 충돌하면 멈춥니다. 로그인·새 동의는 직접 확인해야 합니다.</p>
+          <p className="mt-2 text-sm">학력·경력은 한 이력의 학교·전공·날짜를 묶어서 입력합니다. 지원서의 학위·순서 지시를 먼저 따르고, 지시가 없는 일반 반복 양식은 이번에 승인한 Jobis 저장 이력의 표시순서를 따릅니다. 안내를 확인하지 못하거나 어느 이력을 넣을지 모호하면 멈춥니다.</p>
           <p className="mt-1 text-sm">페이지 이동과 입력을 진행하되 최종 제출은 하지 않습니다. 임시저장은 별도 확인 기록이 있어야 완료로 표시합니다.</p>
           <label className="mt-3 flex gap-2 text-sm">
             <input type="checkbox" checked={confirmed} disabled={busy || !!programRequest || !!request} onChange={(event) => setConfirmed(event.target.checked)} />
-            위 회사·직무·PC에서 선택 자료를 변경 없이 자동 입력하는 데 동의합니다. 최종 제출은 제외합니다.
+            위 회사·직무·PC에서 선택 자료를 변경 없이 자동 입력하고 위 이력 배정 순서를 적용하는 데 동의합니다. 최종 제출은 제외합니다.
           </label>
           <button type="button" disabled={busy || !!request || (!programRequest && (!confirmed || !genericReady || jobs.some((job) => activeStates.includes(job.state))))} onClick={() => void approveProgram()} className="mt-3 rounded bg-primary px-3 py-2 text-sm text-white disabled:opacity-40">
             {programRequest ? "같은 자동 입력 요청 다시 확인" : "이 자료로 PC 자동 입력 승인"}
@@ -444,6 +446,10 @@ export function InputJobPanel({
                       ? "비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었습니다. 자료를 잘라 진행하지 않고 멈췄으며 기존 입력·첨부는 자동으로 반복하지 않습니다."
                     : job.errorCode === "PC_INPUT_MATERIAL_UNCERTAIN"
                       ? "어떤 승인 자료를 이 항목에 넣을지 확정하지 못했습니다. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다."
+                    : job.errorCode === "PC_INPUT_SOURCE_RECORD_UNCERTAIN"
+                      ? "이 학력·경력 묶음에 어떤 승인 이력을 넣을지 확정하지 못했습니다. 다른 이력과 섞거나 완료한 입력을 반복하지 않고 멈췄습니다."
+                    : job.errorCode === "PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED"
+                      ? "이력의 입력 순서와 양식 안내를 모두 확인하지 못해 멈췄습니다. 순서를 추측하거나 완료한 입력을 반복하지 않습니다."
                     : job.errorCode === "PC_INPUT_RESTART_REQUIRES_REVIEW"
                       ? "앱이 다시 시작돼 기존 실행 기록을 확인해야 합니다. 이전 입력·업로드는 자동으로 반복하지 않습니다."
                       : job.errorCode === "PC_LOGIN_WINDOW_CLOSED"

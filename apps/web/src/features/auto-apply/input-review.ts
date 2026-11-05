@@ -9,6 +9,11 @@ export type MaterialSelection = {
   profile?: { rowId: string; fieldKey: string; revision: number }[];
 };
 export type InputTargetSummary = { company: string; posting: string; position: string };
+export const SOURCE_ALLOCATION_POLICY = {
+  version: "source-record-allocation.v1",
+  defaultOrder: "approved_display_order",
+  constraintsFirst: true,
+} as const;
 export type ActionProgram = {
   id: string;
   ownerId: string;
@@ -26,6 +31,8 @@ export type ActionProgram = {
   canRecheck?: boolean;
   recheck?: ActionRecheck | null;
   recheckHistory?: ActionRecheck[];
+  sourceAllocationContract?: "source-record-allocation.v1";
+  sourceAllocationPolicy?: typeof SOURCE_ALLOCATION_POLICY;
 };
 export type ActionRecheck = {
   id: string;
@@ -43,6 +50,7 @@ export type ActionProgramRequest = {
     selection: MaterialSelection;
     previewHash: string;
     maxSteps: number;
+    sourceAllocationPolicy?: typeof SOURCE_ALLOCATION_POLICY;
   };
 };
 
@@ -52,6 +60,10 @@ export function checkedActionProgram(program: ActionProgram, request: ActionProg
     program.id !== request.body.id || program.jobId !== request.jobId ||
     program.ownerId !== request.body.expectedOwnerId || program.deviceId !== request.body.deviceId ||
     program.submissionAuthorized !== false || program.maxSteps !== request.body.maxSteps ||
+    (request.body.sourceAllocationPolicy && (program.sourceAllocationContract !== SOURCE_ALLOCATION_POLICY.version ||
+      program.sourceAllocationPolicy?.version !== request.body.sourceAllocationPolicy.version ||
+      program.sourceAllocationPolicy?.defaultOrder !== request.body.sourceAllocationPolicy.defaultOrder ||
+      program.sourceAllocationPolicy?.constraintsFirst !== true)) ||
     !Array.isArray(program.allowedActions) ||
     program.allowedActions.some((action) => !["click", "fill", "select", "check", "upload", "done", "needs_user_input"].includes(action))
   ) throw new Error("승인한 작업 범위와 서버 응답이 다릅니다. 새 작업을 만들지 않고 상태를 확인해 주세요.");
