@@ -59,6 +59,8 @@ export const ROUTES = {
   adminFaqs: "/admin/faqs",
   adminInquiries: "/admin/inquiries",
   adminUsers: "/admin/users",
+  /** 회원 상세. 정적 export라 id를 쿼리로 넘긴다. */
+  adminUserView: (memberId: number) => `/admin/users/view/?id=${memberId}`,
   adminAccounts: "/admin/admins",
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */

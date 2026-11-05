@@ -1,4 +1,5 @@
 import { adminRequest } from "@/features/admin/api";
+import type { SanctionType } from "@/features/admin/member-api";
 import type { MemberStatus } from "@/features/admin/member-api";
 
 export type ReportTargetType = "POST" | "COMMENT" | "MEMBER";
@@ -84,9 +85,16 @@ export const adminReportApi = {
   },
   get: (targetType: ReportTargetType, targetId: number) =>
     adminRequest<ReportDetail>(`/admin/reports/${targetType}/${targetId}`),
-  act: (targetType: ReportTargetType, targetId: number, action: ReportAction, reason: string) =>
+  /** sanctionType은 사용자 제재(suspend-member)에서만 쓴다. 생략하면 영구 정지다 */
+  act: (
+    targetType: ReportTargetType,
+    targetId: number,
+    action: ReportAction,
+    reason: string,
+    sanctionType?: SanctionType,
+  ) =>
     adminRequest<ReportDetail>(`/admin/reports/${targetType}/${targetId}/${action}`, {
       method: "POST",
-      body: { reason },
+      body: sanctionType ? { reason, type: sanctionType } : { reason },
     }),
 };

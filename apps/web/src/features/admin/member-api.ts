@@ -9,8 +9,28 @@ export const MEMBER_STATUS_LABEL: Record<MemberStatus, string> = {
   WITHDRAWN: "탈퇴",
 };
 
+/** 경고(기록만) | 3·7·30일 정지 | 영구 정지 (ADR-0087) */
+export type SanctionType = "WARNING" | "SUSPEND_3D" | "SUSPEND_7D" | "SUSPEND_30D" | "PERMANENT";
+
+export const SANCTION_TYPES: SanctionType[] = [
+  "WARNING",
+  "SUSPEND_3D",
+  "SUSPEND_7D",
+  "SUSPEND_30D",
+  "PERMANENT",
+];
+
+export const SANCTION_LABEL: Record<SanctionType, string> = {
+  WARNING: "경고",
+  SUSPEND_3D: "3일 정지",
+  SUSPEND_7D: "7일 정지",
+  SUSPEND_30D: "30일 정지",
+  PERMANENT: "영구 정지",
+};
+
 export type AdminMember = {
   id: number;
+  /** 가린 이메일 (us**@example.com). 전체 이메일은 adminMemberApi.email로만 받는다 */
   email: string;
   nickname: string;
   role: "USER" | "ADMIN";
@@ -18,6 +38,46 @@ export type AdminMember = {
   createdAt: string;
   suspendedAt: string | null;
   suspendReason: string | null;
+  /** 정지 종료 시각. 정지 중인데 null이면 영구 정지 */
+  suspendedUntil: string | null;
+};
+
+export type MemberSanction = {
+  id: number;
+  type: SanctionType;
+  reason: string;
+  startedAt: string;
+  endsAt: string | null;
+  createdByNickname: string | null;
+  releasedAt: string | null;
+  /** 해제한 관리자. 기간 만료·새 정지로 대체면 null */
+  releasedByNickname: string | null;
+  releaseReason: string | null;
+};
+
+export type ReceivedReport = {
+  id: number;
+  targetType: "MEMBER" | "POST" | "COMMENT";
+  targetId: number;
+  reason: string;
+  status: "RECEIVED" | "RESOLVED" | "REJECTED";
+  createdAt: string;
+};
+
+export type MemberInquirySummary = {
+  id: number;
+  inquiryNo: string;
+  type: string;
+  status: string;
+  createdAt: string;
+};
+
+/** 회원 상세. 각 목록은 최근 50건이고 자료 본문은 없다 */
+export type AdminMemberDetail = {
+  member: AdminMember;
+  sanctions: MemberSanction[];
+  receivedReports: ReceivedReport[];
+  inquiries: MemberInquirySummary[];
 };
 
 export type AdminMemberPage = {
@@ -69,10 +129,14 @@ export const adminMemberApi = {
     return adminRequest<AdminMemberPage>(`/admin/members?${params}`);
   },
   get: (id: number) => adminRequest<AdminMember>(`/admin/members/${id}`),
-  suspend: (id: number, reason: string) =>
+  detail: (id: number) => adminRequest<AdminMemberDetail>(`/admin/members/${id}/detail`),
+  /** 전체 이메일. '보기'를 누를 때만 부른다 */
+  email: (id: number) => adminRequest<{ email: string }>(`/admin/members/${id}/email`),
+  /** 경고·정지. 정지 중 다시 정지하면 기존 정지를 대체한다 */
+  suspend: (id: number, type: SanctionType, reason: string) =>
     adminRequest<AdminMember>(`/admin/members/${id}/suspend`, {
       method: "POST",
-      body: { reason },
+      body: { type, reason },
     }),
   /** 일반 회원만. 관리자 계정은 adminAccountApi.unsuspend를 쓴다. */
   unsuspend: (id: number, reason?: string) =>
