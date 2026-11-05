@@ -67,7 +67,11 @@ public class InquiryService {
     Posting posting = posting(request);
     List<Image> images = InquiryImages.prepare(files);
     String content = request.content().strip();
-    String replyEmail = request.replyEmail().strip();
+    // 답변 받을 이메일은 선택이다. 적으면 답변 등록 안내 메일만 보낸다.
+    String replyEmail =
+        request.replyEmail() == null || request.replyEmail().isBlank()
+            ? null
+            : request.replyEmail().strip();
 
     for (int attempt = 1; ; attempt++) {
       try {

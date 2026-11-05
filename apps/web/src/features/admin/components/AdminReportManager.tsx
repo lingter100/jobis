@@ -6,10 +6,12 @@ import { ExternalLink } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ROUTES } from "@/constants/routes";
 import { adminErrorMessage } from "@/features/admin/api";
 import { MemberStatusBadge } from "@/features/admin/components/MemberStatusControls";
+import { RevealableEmail } from "@/features/admin/components/RevealableEmail";
+import { SANCTION_LABEL, SANCTION_TYPES, type SanctionType } from "@/features/admin/member-api";
 import {
   REPORT_STATUS_LABEL,
   REPORT_TARGET_LABEL,
@@ -36,14 +38,14 @@ const STATUS_STYLE: Record<ReportStatus, string> = {
 const ACTION_LABEL: Record<ReportAction, string> = {
   hide: "숨김",
   restore: "복구",
-  "suspend-member": "이용 정지",
+  "suspend-member": "제재",
   reject: "조치 없음",
 };
 
 const ACTION_PLACEHOLDER: Record<ReportAction, string> = {
   hide: "숨김 사유 (예: 광고 글)",
   restore: "복구 사유 (예: 오판)",
-  "suspend-member": "정지 사유 (예: 사칭 계정)",
+  "suspend-member": "제재 사유 (예: 사칭 계정)",
   reject: "사유 (예: 규칙 위반 아님)",
 };
 
@@ -298,16 +300,20 @@ function BundleDetail({
           {target.memberId !== null && (
             <p className="mt-1 text-xs text-[#888]">
               {targetType === "MEMBER" ? "신고된 회원" : "작성자"} {target.memberNickname} ·{" "}
-              {target.memberEmail}
+              {target.memberEmail && (
+                <RevealableEmail
+                  memberId={target.memberId}
+                  maskedEmail={target.memberEmail}
+                  size="xs"
+                />
+              )}
             </p>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
           {target.memberId !== null && (
             <Button asChild variant="outline" size="sm">
-              <Link href={`${ROUTES.adminUsers}?memberId=${target.memberId}`}>
-                회원 관리에서 보기
-              </Link>
+              <Link href={ROUTES.adminUserView(target.memberId)}>회원 상세 보기</Link>
             </Button>
           )}
           {target.postId !== null &&
@@ -368,8 +374,14 @@ function BundleDetail({
       {actions.length > 0 ? (
         <ActionBar
           actions={actions}
-          onAct={async (action, reason) => {
-            const result = await adminReportApi.act(targetType, targetId, action, reason);
+          onAct={async (action, reason, sanctionType) => {
+            const result = await adminReportApi.act(
+              targetType,
+              targetId,
+              action,
+              reason,
+              sanctionType,
+            );
             setDetail(result);
             onChange(result);
           }}
@@ -392,10 +404,11 @@ function ActionBar({
   onAct,
 }: {
   actions: ReportAction[];
-  onAct: (action: ReportAction, reason: string) => Promise<void>;
+  onAct: (action: ReportAction, reason: string, sanctionType?: SanctionType) => Promise<void>;
 }) {
   const [active, setActive] = useState<ReportAction | null>(null);
   const [reason, setReason] = useState("");
+  const [sanctionType, setSanctionType] = useState<SanctionType>("WARNING");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -404,7 +417,7 @@ function ActionBar({
     setPending(true);
     setError("");
     try {
-      await onAct(active, reason);
+      await onAct(active, reason, active === "suspend-member" ? sanctionType : undefined);
       setActive(null);
       setReason("");
     } catch (caught) {
@@ -434,6 +447,20 @@ function ActionBar({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
+          {active === "suspend-member" && (
+            <NativeSelect
+              size="sm"
+              aria-label="제재 종류"
+              value={sanctionType}
+              onChange={(event) => setSanctionType(event.target.value as SanctionType)}
+            >
+              {SANCTION_TYPES.map((value) => (
+                <NativeSelectOption key={value} value={value}>
+                  {SANCTION_LABEL[value]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
           <Input
             aria-label={`${ACTION_LABEL[active]} 사유`}
             value={reason}
@@ -444,19 +471,25 @@ function ActionBar({
             className="max-w-sm"
           />
           <Button
-            variant={active === "hide" || active === "suspend-member" ? "destructive" : "default"}
+            variant={
+              active === "hide" || (active === "suspend-member" && sanctionType !== "WARNING")
+                ? "destructive"
+                : "default"
+            }
             size="sm"
             disabled={pending || !reason.trim()}
             onClick={() => void submit()}
           >
-            {ACTION_LABEL[active]} 확인
+            {active === "suspend-member" ? SANCTION_LABEL[sanctionType] : ACTION_LABEL[active]} 확인
           </Button>
           <Button variant="ghost" size="sm" disabled={pending} onClick={() => setActive(null)}>
             취소
           </Button>
           <p className="w-full text-xs text-[#888]">
             {active === "suspend-member"
-              ? "정지하면 바로 로그아웃되고 다시 로그인할 수 없어요. 접수 신고는 조치 완료로 닫혀요."
+              ? sanctionType === "WARNING"
+                ? "경고는 기록만 남기고 글·댓글은 숨기지 않아요. 접수 신고는 조치 완료로 닫혀요."
+                : "정지하면 바로 로그아웃되고 기간 정지는 끝나면 자동으로 해제돼요. 접수 신고는 조치 완료로 닫혀요."
               : active === "hide"
                 ? "숨기면 커뮤니티에서 바로 빠지고 접수 신고는 조치 완료로 닫혀요."
                 : active === "restore"

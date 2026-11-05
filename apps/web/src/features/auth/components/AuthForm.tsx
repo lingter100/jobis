@@ -135,9 +135,11 @@ export function AuthForm() {
     const nickname = String(form.get("nickname") || "").trim();
     const termsAgreed = form.get("termsAgreed") === "on";
     const privacyAgreed = form.get("privacyAgreed") === "on";
+    const realName = String(form.get("realName") || "").trim();
+    const phoneNumber = String(form.get("phoneNumber") || "").trim();
 
-    if (nickname.length < 2 || !termsAgreed || !privacyAgreed) {
-      setErrorMessage("닉네임을 입력하고 필수 약관에 모두 동의해 주세요.");
+    if (nickname.length < 2 || !realName || !phoneNumber || !termsAgreed || !privacyAgreed) {
+      setErrorMessage("닉네임·이름·휴대폰 번호를 입력하고 필수 약관에 모두 동의해 주세요.");
       setPending(false);
       return;
     }
@@ -149,6 +151,8 @@ export function AuthForm() {
         nickname,
         termsAgreed,
         privacyAgreed,
+        realName,
+        phoneNumber,
       });
       router.push(ROUTES.home);
     } catch (error) {
@@ -248,6 +252,8 @@ export function AuthForm() {
             />
           </label>
 
+          <IdentityFields />
+
           <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
             <label className="flex items-start gap-2">
               <input
@@ -265,7 +271,13 @@ export function AuthForm() {
                 required
                 className="mt-1 size-4 accent-primary"
               />
-              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
+              <span>
+                개인정보 수집·이용에 동의합니다. (필수)
+                <span className="mt-1 block text-xs leading-5 text-[#888]">
+                  수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
+                  보유 기간: 탈퇴 시까지
+                </span>
+              </span>
             </label>
           </div>
 
@@ -350,6 +362,8 @@ export function AuthForm() {
           termsAgreed: form.get("termsAgreed") === "on",
           privacyAgreed: form.get("privacyAgreed") === "on",
           emailVerificationToken: signupVerificationToken,
+          realName: String(form.get("realName") || "").trim(),
+          phoneNumber: String(form.get("phoneNumber") || "").trim(),
         });
       } else {
         await login({
@@ -424,6 +438,8 @@ export function AuthForm() {
           </label>
         )}
 
+        {mode === "signup" && <IdentityFields />}
+
         {mode === "signup" && (
           <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
             <label className="flex items-start gap-2">
@@ -442,7 +458,13 @@ export function AuthForm() {
                 required
                 className="mt-1 size-4 accent-primary"
               />
-              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
+              <span>
+                개인정보 수집·이용에 동의합니다. (필수)
+                <span className="mt-1 block text-xs leading-5 text-[#888]">
+                  수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
+                  보유 기간: 탈퇴 시까지
+                </span>
+              </span>
             </label>
           </div>
         )}
@@ -535,12 +557,14 @@ export function AuthForm() {
           <span className="flex items-center justify-between gap-3">
             <span>비밀번호</span>
             {mode === "login" && (
-              <Link
-                href={ROUTES.forgotPassword}
-                className="font-normal text-primary hover:underline"
-              >
-                비밀번호 찾기
-              </Link>
+              <span className="flex gap-3 font-normal">
+                <Link href={ROUTES.findEmail} className="text-primary hover:underline">
+                  아이디 찾기
+                </Link>
+                <Link href={ROUTES.forgotPassword} className="text-primary hover:underline">
+                  비밀번호 찾기
+                </Link>
+              </span>
             )}
           </span>
           <div className="relative mt-2">
@@ -611,5 +635,42 @@ export function AuthForm() {
         </Button>
       </form>
     </section>
+  );
+}
+
+/** 가입 때 받는 이름·휴대폰 번호. 아이디 찾기 본인 확인에만 쓰고 번호는 인증하지 않는다 (ADR-0089). */
+function IdentityFields() {
+  return (
+    <>
+      <label className="block text-sm font-medium text-[#333]">
+        이름
+        <Input
+          name="realName"
+          autoComplete="name"
+          maxLength={50}
+          required
+          className="mt-2 h-12"
+          placeholder="홍길동"
+        />
+      </label>
+      <label className="block text-sm font-medium text-[#333]">
+        휴대폰 번호
+        <Input
+          name="phoneNumber"
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel"
+          pattern="01[016789]-?[0-9]{3,4}-?[0-9]{4}"
+          title="010-1234-5678 형식으로 입력해 주세요."
+          maxLength={20}
+          required
+          className="mt-2 h-12"
+          placeholder="010-1234-5678"
+        />
+        <span className="mt-1 block text-xs font-normal text-[#888]">
+          아이디(이메일)를 잊었을 때 찾는 데 사용합니다.
+        </span>
+      </label>
+    </>
   );
 }

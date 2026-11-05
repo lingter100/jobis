@@ -1,7 +1,7 @@
 # 기술 스택
 
 - 기준일: 2026-11-05 (자소서 SSAFY GMS 연결, 자원 확인 표는 기존 확인 시점 유지)
-- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md), [계정 보안 ADR-0071](adr/0071-account-security-and-withdrawal.md), [자소서 GMS ADR-0087](adr/0087-cover-letter-ai-ssafy-gms.md)
+- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md), [계정 보안 ADR-0071](adr/0071-account-security-and-withdrawal.md), [자소서 GMS ADR-0091](adr/0091-cover-letter-ai-ssafy-gms.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
 ## 확정한 구현 기준
@@ -20,7 +20,7 @@ ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며
 | 비즈니스 API | Java 21 + Spring Boot 4.1.1 | 공개·개인 자료·파일·revision·실행 lease·승인 원장·문의·접근 권한 |
 | AI·수집 서비스 | Python + FastAPI | 수집·정규화·AI 입출력 검증·공용 GPU 서버 연결. 원격 개인 본문은 실행 중 최소 처리 |
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | Device0 H200 NVL 배정 확인. 첫 한국 공고 수집은 준비된 Qwen3-VL-8B/32B 무학습 비교·조건부 BF16 LoRA(ADR-0031). 외부 교사는 조건부 검토만(ADR-0032). 실제 평가 후 고정 |
-| 자소서 생성·첨삭 | SSAFY GMS Chat Completions API `gpt-5.4-nano` | AI 서비스의 팀 키만 사용, `store=false`, 구조화 출력과 코드 길이·근거 검증. 사용자별 키·구독 연결과 자동 대체 없음(ADR-0087) |
+| 자소서 생성·첨삭 | SSAFY GMS Chat Completions API `gpt-5.4-nano` | AI 서비스의 팀 키만 사용, `store=false`, 구조화 출력과 코드 길이·근거 검증. 사용자별 키·구독 연결과 자동 대체 없음(ADR-0091) |
 | 수집 | Python Playwright + BeautifulSoup + AI 탐색·구조화 | 관찰 링크/영역 선택·공고 요건/문항 추출은 AI, 공개 읽기 실행·검증·중복·게시는 수집기. ADR-0028의 연결 제안이며 실제 AI 수집 검증 전. 개인 인증 양식은 runner 책임 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
 | 이력 첨부 검증·보관 | Apache PDFBox 3.0.8, JDK ImageIO·AES-256-GCM | PDF/JPEG/PNG 검증, 비공개 영속 파일 암호화, MySQL 경로·관리 정보·불변 버전. [ADR-0060](adr/0060-career-materials-private-storage.md), [계약](contracts/career-materials.md) |
@@ -49,7 +49,7 @@ ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며
 
 EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공개/개인 원본·지원 원장, GPU는 모델 실행을 맡는다. 제공 MySQL의 버전·TLS·현재 권한은 확인했으며 제약·마이그레이션·백업 복구와 파일 저장소는 계속 검증한다. 현재 계정으로 추가 스키마·계정을 만들 수 없어 사용자가 EC2 내부 개발 전용 MySQL 배치를 승인했다(ADR-0016). 개발 MySQL 8.4와 운영 Azure MySQL 8.0.46은 버전이 달라 운영 호환성을 별도로 검증한다. 별도 유료 DB를 구매하거나 EC2에 운영 DB를 중복 배치하지 않는다. PC 로컬 개발용 DB는 유지한다.
 
-제공 자원의 외부 서비스 허용 범위와 이용 종료일을 확인한 뒤 단계적으로 공개한다. 인프라는 추가 지출 0원 범위로 운영하고, 자소서 AI는 ADR-0087의 SSAFY GMS 팀 크레딧을 사용한다. RunPod·다른 유료 API·추가 저장소를 대체 자원으로 자동 사용하지 않는다.
+제공 자원의 외부 서비스 허용 범위와 이용 종료일을 확인한 뒤 단계적으로 공개한다. 인프라는 추가 지출 0원 범위로 운영하고, 자소서 AI는 ADR-0091의 SSAFY GMS 팀 크레딧을 사용한다. RunPod·다른 유료 API·추가 저장소를 대체 자원으로 자동 사용하지 않는다.
 
 ## 추가 측정이 필요한 도구
 

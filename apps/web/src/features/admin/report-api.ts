@@ -1,4 +1,5 @@
 import { adminRequest } from "@/features/admin/api";
+import type { SanctionType } from "@/features/admin/member-api";
 import type { MemberStatus } from "@/features/admin/member-api";
 
 export type ReportTargetType = "POST" | "COMMENT" | "MEMBER";
@@ -26,6 +27,7 @@ export type ReportTarget = {
   /** 글·댓글 작성자 또는 신고된 사용자 */
   memberId: number | null;
   memberNickname: string | null;
+  /** 가린 이메일. 전체 이메일은 adminMemberApi.email로만 본다 */
   memberEmail: string | null;
   memberStatus: MemberStatus | null;
   hidden: boolean;
@@ -84,9 +86,16 @@ export const adminReportApi = {
   },
   get: (targetType: ReportTargetType, targetId: number) =>
     adminRequest<ReportDetail>(`/admin/reports/${targetType}/${targetId}`),
-  act: (targetType: ReportTargetType, targetId: number, action: ReportAction, reason: string) =>
+  /** sanctionType은 사용자 제재(suspend-member)에서만 쓴다. 생략하면 영구 정지다 */
+  act: (
+    targetType: ReportTargetType,
+    targetId: number,
+    action: ReportAction,
+    reason: string,
+    sanctionType?: SanctionType,
+  ) =>
     adminRequest<ReportDetail>(`/admin/reports/${targetType}/${targetId}/${action}`, {
       method: "POST",
-      body: { reason },
+      body: sanctionType ? { reason, type: sanctionType } : { reason },
     }),
 };

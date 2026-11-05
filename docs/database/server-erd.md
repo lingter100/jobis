@@ -14,10 +14,13 @@ erDiagram
         BIGINT id PK
         VARCHAR email UK "로그인 식별자"
         VARCHAR nickname UK
+        VARCHAR real_name "아이디 찾기용, 선택"
+        VARCHAR phone_number "숫자만, 미인증, 선택"
         VARCHAR role "USER | ADMIN"
         VARCHAR status "ACTIVE | SUSPENDED | WITHDRAWN"
         DATETIME suspended_at
         VARCHAR suspend_reason
+        DATETIME suspended_until "정지 종료, 정지 중 NULL = 영구"
         DATETIME terms_agreed_at "ADMIN은 NULL"
         DATETIME privacy_agreed_at "ADMIN은 NULL"
         DATETIME email_verified_at
@@ -90,9 +93,9 @@ erDiagram
 - 회원은 소문자로 정규화한 이메일로 식별하며 DB 고유 제약으로 중복을 막는다.
 - 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
-- 전화번호·광고 수신 동의는 받지 않는다.
+- 이름·휴대폰 번호는 아이디 찾기용으로만 받는다. 번호는 인증하지 않고 숫자만 저장하며, 탈퇴 시 비운다([ADR-0089](../adr/0089-member-identity-and-find-email.md)). 광고 수신 동의는 받지 않는다.
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
-- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)).
+- 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)). 권한 단계·프로필·해지는 `admin_profile`에 둔다 ([ADR-0090](../adr/0090-admin-levels-and-revocation.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
 - 자체 이메일 인증 토큰도 원문 대신 SHA-256 해시만 저장하고 만료·일회 사용·재발송 제한을 적용한다.
 - 비밀번호 재설정 토큰도 원문 대신 SHA-256 해시만 저장한다. 새 토큰을 발급하면 기존 미사용 토큰을 무효화하고 조건부 갱신으로 한 번만 소비한다.
@@ -288,7 +291,7 @@ erDiagram
         CHAR client_request_id "회원별 UK, 재전송 방지"
         VARCHAR inquiry_type
         TEXT content
-        VARCHAR reply_email
+        VARCHAR reply_email "선택, 답변 등록 안내 메일"
         VARCHAR posting_id "오류 신고, FK 없음"
         VARCHAR posting_url "오류 신고"
         VARCHAR status "RECEIVED | IN_PROGRESS | ANSWERED | CLOSED"
@@ -469,6 +472,7 @@ erDiagram
         BOOLEAN pinned
         DATETIME published_at "NULL=비공개"
         BIGINT created_by FK
+        DATETIME deleted_at "NULL 아니면 삭제 대기, 10일 뒤 실제 삭제"
     }
 ```
 
@@ -566,7 +570,43 @@ WF-ADM-01·10. 관리자도 개인 이력·자소서 본문·첨부, 채용 사�
 ```mermaid
 erDiagram
     app_member ||--o{ admin_audit_log : "행위(관리자)"
+    app_member ||--o| admin_profile : "권한·프로필(관리자만)"
+    app_member ||--o{ member_sanction : "제재 이력"
+    app_member ||--o{ admin_privacy_access_log : "개인정보 조회(관리자)"
+
+    admin_privacy_access_log {
+        BIGINT id PK
+        BIGINT admin_member_id FK
+        VARCHAR action "MEMBER_LIST | MEMBER_DETAIL | MEMBER_EMAIL_VIEW | INQUIRY_DETAIL"
+        VARCHAR target_type "MEMBER | INQUIRY, 목록은 NULL"
+        BIGINT target_id
+        JSON detail_json "조회 조건·결과 회원 ID"
+        VARCHAR client_ip
+        DATETIME created_at
+    }
+
+    member_sanction {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR sanction_type "WARNING | SUSPEND_3D | SUSPEND_7D | SUSPEND_30D | PERMANENT"
+        VARCHAR reason
+        DATETIME started_at
+        DATETIME ends_at "기간 정지만"
+        BIGINT created_by FK "관리자, 기존 정지 백필은 NULL"
+        DATETIME released_at
+        BIGINT released_by FK "NULL = 자동 해제·대체"
+        VARCHAR release_reason
+    }
     app_member ||--o{ faq : "작성(관리자)"
+
+    admin_profile {
+        BIGINT member_id PK,FK
+        VARCHAR admin_level "SUPER | OPERATOR"
+        VARCHAR real_name "발급 시 필수"
+        VARCHAR department "소속·직무, 발급 시 필수"
+        VARCHAR work_phone "선택, 해지 시 삭제"
+        DATETIME revoked_at "NULL 아니면 해지(되돌릴 수 없음)"
+    }
 
     admin_audit_log {
         BIGINT id PK
@@ -591,6 +631,10 @@ erDiagram
 
 | 규칙 | 내용 |
 | --- | --- |
+| 권한 단계 | 최고 관리자(`SUPER`)만 관리자 계정 발급·이용 중지·다시 사용·해지·권한 변경을 한다. 운영자(`OPERATOR`)는 공지·FAQ·문의·회원·신고. 첫 관리자는 최고 관리자, 새 발급 계정은 운영자다. 이용 중인 최고 관리자는 최소 1명을 유지한다 ([ADR-0090](../adr/0090-admin-levels-and-revocation.md)) |
+| 해지 | 퇴사·자격 상실. `app_member.status = SUSPENDED` + `admin_profile.revoked_at`. 되돌릴 수 없고 세션을 모두 폐기한다. 업무 연락처만 지우고 실명·소속은 감사 로그 식별용으로 남긴다. 관리자 계정은 회원 탈퇴 대상이 아니다 |
+| 회원 제재 | 경고는 기록만, 정지는 `app_member.status`·`suspended_until`과 함께 바꾼다. 재정지는 기존 정지를 대체, 영구 정지 중에는 해제 후 다시 정지. 기간 정지는 10분마다·로그인 시 자동 해제하고 해제 정보는 같은 행에 남긴다. 탈퇴해도 보존한다 ([ADR-0087](../adr/0087-member-sanctions.md)) |
+| 개인정보 조회 기록 | 회원 목록·상세 조회, 전체 이메일 보기, 문의 상세 열람을 조회와 같은 요청에서 남긴다. 추가 전용, 2년 보관 후 정리, 최고 관리자만 점검 ([ADR-0088](../adr/0088-privacy-access-log.md)) |
 | 감사 로그 | 추가 전용. 수정·삭제를 막기 위해 API용 DB 계정에는 INSERT·SELECT 권한만 준다. 보관 기간 (확인 필요, TD-03) |
 | 대상 ID | 공개 ID(BIGINT)와 실행 ID(UUID)를 함께 담기 위해 문자열로 저장하고 FK를 두지 않는다 |
 | 개인 자료 | `detail_json`에는 공개 필드의 변경 전후만 넣고 개인 본문·사이트 세션·원격 화면 내용은 넣지 않는다 |

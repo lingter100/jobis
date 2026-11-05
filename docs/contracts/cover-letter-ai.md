@@ -1,7 +1,7 @@
 # 자소서 AI 초안·첨삭 계약
 
 - 상태: 구현
-- 결정: [ADR-0087](../adr/0087-cover-letter-ai-ssafy-gms.md)
+- 결정: [ADR-0091](../adr/0091-cover-letter-ai-ssafy-gms.md)
 - 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md)
 - Jira: 브라우저 URL 확인 실패로 신규/기존 이슈 확인·반영 대기
 

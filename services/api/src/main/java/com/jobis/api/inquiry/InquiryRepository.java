@@ -32,6 +32,14 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
           + "and i.lastAnsweredAt < :before")
   List<Inquiry> findAnsweredBefore(@Param("before") Instant before);
 
+  /** 탈퇴한 회원의 미종료 문의. 정리 작업이 "회원 탈퇴"로 종료해 보관 기간(30일) 뒤 지워지게 한다 (ADR-0073). */
+  @Query(
+      "select i from Inquiry i where i.status <> com.jobis.api.inquiry.InquiryStatus.CLOSED "
+          + "and i.memberId in (select m.id from Member m "
+          + "where m.status = com.jobis.api.auth.domain.MemberStatus.WITHDRAWN "
+          + "or m.deletedAt is not null)")
+  List<Inquiry> findOpenOfWithdrawnMembers();
+
   /** 종료 후 보관 기간이 지난 문의 ID (삭제 대상). */
   @Query("select i.id from Inquiry i where i.closedAt < :before")
   List<Long> findIdsClosedBefore(@Param("before") Instant before);

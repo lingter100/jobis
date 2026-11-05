@@ -18,6 +18,12 @@ public class NoticeException extends RuntimeException {
     return new NoticeException(HttpStatus.NOT_FOUND, "NOTICE_NOT_FOUND", "공지사항을 찾을 수 없습니다.");
   }
 
+  /** 게시 중인 공지는 내린 뒤에만 수정·삭제할 수 있다. */
+  public static NoticeException publishedLocked() {
+    return new NoticeException(
+        HttpStatus.CONFLICT, "NOTICE_PUBLISHED_LOCKED", "게시 중인 게시글입니다.");
+  }
+
   public HttpStatus getStatus() {
     return status;
   }

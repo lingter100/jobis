@@ -19,7 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 공지 조회와 관리자 작성·게시·내리기 (WF-ADM-10). */
+/** 공지 조회와 관리자 작성·수정·게시·내리기·삭제 (WF-ADM-10). */
 @Service
 public class NoticeService {
 
@@ -81,10 +81,12 @@ public class NoticeService {
     return AdminNoticeDetail.from(notice, now);
   }
 
+  /** 초안·예약 공지만 수정한다. 게시 중이면 내린 뒤 수정한다. */
   @Transactional
   public AdminNoticeDetail update(Long id, NoticeRequest request) {
     Instant now = clock.instant();
     Notice notice = find(id);
+    rejectIfPublished(notice, now);
     notice.edit(request.title().trim(), request.body(), request.pinned(), now);
     return AdminNoticeDetail.from(notice, now);
   }
@@ -118,6 +120,21 @@ public class NoticeService {
     return AdminNoticeDetail.from(notice, now);
   }
 
+  /** 초안·예약 공지만 삭제 대기로 바꾼다. 감사 로그는 남기지 않는다. */
+  @Transactional
+  public void delete(Long id) {
+    Instant now = clock.instant();
+    Notice notice = find(id);
+    rejectIfPublished(notice, now);
+    notice.markDeleted(now);
+  }
+
+  private static void rejectIfPublished(Notice notice, Instant now) {
+    if (notice.statusAt(now) == NoticeStatus.PUBLISHED) {
+      throw NoticeException.publishedLocked();
+    }
+  }
+
   private void record(Long adminId, AdminAuditAction action, Notice notice, Instant publishedAt) {
     Map<String, Object> detail = new LinkedHashMap<>();
     detail.put("title", notice.getTitle());
@@ -127,7 +144,7 @@ public class NoticeService {
   }
 
   private Notice find(Long id) {
-    return noticeRepository.findById(id).orElseThrow(NoticeException::notFound);
+    return noticeRepository.findActiveById(id).orElseThrow(NoticeException::notFound);
   }
 
   private static PageRequest pageRequest(int page, int size) {

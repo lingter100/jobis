@@ -1,6 +1,7 @@
 package com.jobis.api.auth.service;
 
 import com.jobis.api.auth.domain.Member;
+import com.jobis.api.auth.domain.MemberIdentity;
 import com.jobis.api.auth.domain.MemberOAuthIdentity;
 import com.jobis.api.auth.domain.MemberStatus;
 import com.jobis.api.auth.domain.OAuthProvider;
@@ -68,6 +69,16 @@ public class AccountService {
     return profile(member);
   }
 
+  /** 이름·휴대폰 번호를 등록하거나 바꾼다. 인증하지 않은 값이며 아이디 찾기에만 쓴다 (ADR-0089). */
+  @Transactional
+  public AccountProfileResponse updateIdentity(Long memberId, String realName, String phoneNumber) {
+    MemberIdentity identity = MemberIdentity.of(realName, phoneNumber);
+    Member member = availableMember(memberId, true);
+    member.updateIdentity(identity, clock.instant());
+    memberRepository.save(member);
+    return profile(member);
+  }
+
   private Member availableMember(Long memberId, boolean forUpdate) {
     Optional<Member> found =
         forUpdate
@@ -108,7 +119,9 @@ public class AccountService {
         member.getEmail(),
         member.getNickname(),
         emailVerified,
-        List.copyOf(methods));
+        List.copyOf(methods),
+        member.getRealName(),
+        member.getPhoneNumber());
   }
 
   private AuthException nicknameConflict() {
