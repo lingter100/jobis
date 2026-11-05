@@ -151,3 +151,4 @@
 | [0134](0134-bound-profile-exact-field-match.md) | 승인 이력 묶음의 정확한 항목명 우선 연결 | 제안 |
 | [0135](0135-occupied-source-group-preservation.md) | 기존 반복 카드의 원본 보존 후 빈 카드 배정 | 제안 |
 | [0136](0136-verified-scope-draft-phase.md) | 확인된 입력 범위의 임시저장 판단 단계 분리 | 제안 |
+| [0137](0137-generic-site-protocol-evidence.md) | 범용 판단과 사이트 저장 증거의 어댑터 연결 | 제안 |
