@@ -4,6 +4,9 @@ import { chromium } from 'playwright';
 import { createGenericFairyProtocol,readGenericFairyExpectations } from '../src/generic-fairy-protocol.mjs';
 import { captureGenericActionPage } from '../src/generic-action-observer.mjs';
 import { executeGenericAction } from '../src/generic-action-executor.mjs';
+import { createGenericCoverage } from '../src/generic-action-coverage.mjs';
+import { createGenericPausedSessions } from '../src/generic-paused-session.mjs';
+import { genericReadbackExpectation } from '../src/generic-action-readback.mjs';
 import { createGenericActionPolicy,genericHash,genericPlanDigest } from '../src/generic-action-policy.mjs';
 import { fairyBinding,fairyTarget } from '../src/fairy-form.mjs';
 
@@ -83,6 +86,7 @@ test('실제 DOM에서 기존 저장 행을 보존하고 공통 실행기로 새
     const state=journal(),protocol=await createGenericFairyProtocol({page,journal:state,persist:async()=>{},assertCurrent:async()=>{},assertPublicUrl:async()=>{},registerResponse:async()=>{}});
     const context={allowedOrigin:'https://kimm.fairy.im',ownerId:'owner',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol};
     const snapshot=await captureGenericActionPage(page,context);
+    const coverage=createGenericCoverage();await coverage.observe(snapshot,1);
     const t=[...snapshot.targets.values()].find(t=>t.protocolBinding?.name===name);assert.ok(t);assert.equal(t.meta.role,'combobox');assert.equal(t.meta.readonly,true);
     assert.equal(snapshot.observation.elements.some(e=>e.name==='기존'),false);
     const policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,
@@ -93,12 +97,26 @@ test('실제 DOM에서 기존 저장 행을 보존하고 공통 실행기로 새
       resolveMaterial:async()=>source,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
     const selected=receipt.selection;assert.equal(selected.labelVerified,true);assert.equal(selected.serverCodeVerified,false);
     assert.equal(JSON.stringify(selected).includes('새 합성 자격'),false);
-    await protocol.record(snapshot,{verified:true,elementRef:t.element.ref,operationId:'select',selection:selected},
-      {materialRef:'name',text:'새 합성 자격',sha256:genericHash('새 합성 자격')});
+    await protocol.record(snapshot,receipt,source);await coverage.receipt(snapshot,receipt);
     assert.ok(await protocol.selection(t,'새 합성 자격'));assert.equal(posts,0);
+    const expected=await genericReadbackExpectation(snapshot,receipt,source);
+    expected.fieldKey=coverage.field(snapshot,t.element.ref).fieldKey;
+    const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'owner',deviceId:'device',expiresAt};
+    const job={id:'job',ownerId:'owner',deviceId:'device',state:'needs_review'};
+    Object.assign(state,{actions:{[receipt.operationId]:{status:'completed',receipt}},receipts:[receipt],
+      acknowledgedOperations:[receipt.operationId],siteSessionId:'session',readbackExpectations:[expected]});
+    const pauses=createGenericPausedSessions({store:{write:async()=>{}}}),row={device,job,program:{id:'program',origin:context.allowedOrigin,expiresAt,materialScopeHash:'b'.repeat(64)},
+      protocol,journal:state,coverage,sequence:1,receipts:[receipt],session:{page,close:async()=>{}}};
+    await policy.close();await pauses.retain(row);
+    const proof=(await pauses.inspect({device,job,assertOwner:async()=>{}})).proof;
+    assert.equal(proof.verifiedOperations.length,1);
+    row.protocol=null;await assert.rejects(pauses.inspect({device,job,assertOwner:async()=>{}}),/RESUME_PROTOCOL_UNAVAILABLE/);row.protocol=protocol;
+    await t.handle.evaluate(e=>e.style.display='none');
+    assert.equal((await pauses.inspect({device,job,assertOwner:async()=>{}})).proof.verifiedOperations.length,1);
+    assert.equal(state.pause.retainedFieldChecks.length,1);assert.equal(posts,0);
     await page.locator('[name="certificate_9.0.sections.1.value"]').evaluate(e=>e.value='changed');
     await assert.rejects(captureGenericActionPage(page,context),/BASELINE_VALUE_CHANGED/);
-    await policy.close();
+    await pauses.close('test_finished');
     await snapshot.close();
   }finally{await browser.close();}
 });

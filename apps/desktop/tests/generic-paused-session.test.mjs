@@ -99,18 +99,25 @@ test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완�
   }finally{await pauses.close('test_finished');await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
 
-test('보관 기한·앱 종료는 메모리 화면만 정리하고 원영수증·미저장 표시를 보존한다',async()=>{
+test('검토 기한과 쓰기 권한이 만료돼도 미저장 화면은 보존하고 명시 앱 종료에서만 닫는다',async()=>{
   let clock=Date.now(),closed=0,cleaned=0;const entries=new Map(),expiresAt=new Date(clock+10000).toISOString();
   const device={ownerId:'7',deviceId:randomUUID(),expiresAt},job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'needs_review'};
   const store={write:async(key,value)=>entries.set(key,structuredClone(value))},pauses=createGenericPausedSessions({store,now:()=>clock,ttlMs:50});
   const receipt={operationId:'a'.repeat(64)},journal={receipts:[receipt]},row={job,device,program:{expiresAt},journal,receipts:[receipt],
     coverage:{close:async()=>{cleaned++;}},session:{page:{isClosed:()=>false},close:async()=>{closed++;}}};
   await pauses.retain(row);clock+=51;
-  assert.equal((await pauses.status({device,job,assertOwner:async()=>{}})).available,false);
-  assert.equal(closed,1);assert.equal(cleaned,1);assert.deepEqual(entries.get('generic-job-'+job.id).receipts,[receipt]);
+  const held=await pauses.status({device,job,assertOwner:async()=>{}});
+  assert.equal(held.available,true);assert.equal(held.browserPreserved,true);assert.equal(held.reviewExpired,true);
+  assert.equal(held.resumeAuthorized,false);assert.equal(closed,0);assert.equal(cleaned,0);
+  assert.deepEqual(entries.get('generic-job-'+job.id).receipts,[receipt]);
   assert.equal(entries.get('generic-job-'+job.id).pause.persisted,false);
-  await pauses.retain({...row,journal:{receipts:[receipt]}});await pauses.close('app_stopped');
-  assert.equal(closed,2);assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'app_stopped');
+  clock=Date.parse(expiresAt)+1;
+  const expired=await pauses.status({device,job,assertOwner:async()=>{}});
+  assert.equal(expired.available,false);assert.equal(expired.browserPreserved,true);assert.equal(expired.writeAuthorizationExpired,true);
+  await assert.rejects(pauses.inspect({device,job,assertOwner:async()=>{}}),/RESUME_AUTHORIZATION_EXPIRED/);
+  assert.equal(closed,0);assert.equal(cleaned,0);assert.equal(pauses.occupied,true);
+  await pauses.close('app_stopped');
+  assert.equal(closed,1);assert.equal(cleaned,1);assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'app_stopped');
 });
 
 test('선택 전 검색어 ACK는 값 변경으로 오인하지 않고 재개하되 선택 완료로 승격하지 않는다',{timeout:15000},async()=>{

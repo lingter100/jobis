@@ -11,8 +11,9 @@ const acknowledgements=row=>row.receipts.map(receipt=>({operationId:receipt.oper
 
 /** 미저장 DOM은 이 앱 프로세스 메모리에만 둔다. 보호 기록은 재입력 권한이 아니다. */
 export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000}){
-  let held=null,timer=null;
-  const write=async row=>store.write(key(row.job),row.journal);
+  let held=null,timer=null,writing=Promise.resolve();
+  const write=row=>{const journal=structuredClone(row.journal);
+    writing=writing.catch(()=>{}).then(()=>store.write(key(row.job),journal));return writing;};
   async function close(reason='closed'){
     const row=held;if(!row)return;
     held=null;if(timer)clearTimeout(timer);timer=null;
@@ -22,32 +23,47 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
     await row.coverage.close().catch(()=>{});await row.session.close().catch(()=>{});
     row.knownMaterials?.clear();
   }
-  const valid=async(device,job,assertOwner)=>{
+  const expireReview=async row=>{
+    if(held!==row)return;
+    row.journal.pause={...row.journal.pause,state:'held_read_only',reviewExpired:true,resumeAuthorized:false,
+      browserPreserved:true,persisted:false};
+    await write(row).catch(()=>{});
+  };
+  const valid=async(device,job,assertOwner,requireAuthorization=true)=>{
     await assertOwner();
     genericRequire(held&&held.job.id===job.id&&held.device.ownerId===device.ownerId&&held.device.deviceId===device.deviceId&&
       job.ownerId===device.ownerId&&job.deviceId===device.deviceId,'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
-    if(now()>=held.journal.pause.expiresAt||held.session.page.isClosed()){
-      await close('session_expired_or_closed');throw Error('PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
+    if(held.session.page.isClosed()){
+      await close('browser_closed');throw Error('PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
     }
-    genericRequire(['needs_review','observing'].includes(job.state),'PC_GENERIC_RESUME_JOB_CHANGED');
+    if(now()>=held.journal.pause.reviewExpiresAt&&!held.journal.pause.reviewExpired)await expireReview(held);
+    if(requireAuthorization){
+      genericRequire(now()<held.journal.pause.expiresAt,'PC_GENERIC_RESUME_AUTHORIZATION_EXPIRED');
+      genericRequire(['needs_review','observing'].includes(job.state),'PC_GENERIC_RESUME_JOB_CHANGED');
+    }
     return held;
   };
   return {
     get occupied(){return !!held;},
     async retain(row){
       genericRequire(!held&&!row.session.page.isClosed(),'PC_GENERIC_PAUSED_SESSION_BUSY');
-      const expiresAt=Math.min(now()+ttlMs,Date.parse(row.program.expiresAt),Date.parse(row.device.expiresAt));
-      genericRequire(expiresAt>now(),'PC_GENERIC_PAUSED_SESSION_EXPIRED');
+      const expiresAt=Math.min(Date.parse(row.program.expiresAt),Date.parse(row.device.expiresAt));
+      genericRequire(Number.isFinite(expiresAt),'PC_GENERIC_PAUSED_SESSION_EXPIRED');
+      const reviewExpiresAt=Math.min(now()+ttlMs,expiresAt);
       row.journal.pause={schemaVersion:'generic-live-pause.v1',state:'held',pausedAt:now(),expiresAt,
-        browserPreserved:true,resumeAuthorized:false,persisted:false,receiptsSha256:genericPlanDigest(acknowledgements(row))};
+        reviewExpiresAt,browserPreserved:true,resumeAuthorized:false,persisted:false,receiptsSha256:genericPlanDigest(acknowledgements(row))};
       row.resumeId=null;row.proof=null;
       await write(row);held=row;
-      timer=setTimeout(()=>void close('retention_expired'),Math.max(1,expiresAt-now()));timer.unref?.();
+      // 검토 시간은 쓰기 권한이 아니다. 만료로 미저장 DOM을 지우지 않으며 중앙 승인 기한은 연장하지 않는다.
+      timer=setTimeout(()=>void expireReview(row),Math.max(1,reviewExpiresAt-now()));timer.unref?.();
       return true;
     },
     async status({device,job,assertOwner}){
-      try{const row=await valid(device,job,assertOwner);return {available:true,browserPreserved:true,persisted:false,
+      try{const row=await valid(device,job,assertOwner,false),expired=now()>=row.journal.pause.expiresAt;
+        return {available:!expired&&['needs_review','observing'].includes(job.state),browserPreserved:true,persisted:false,
         resumeAuthorized:false,expiresAt:new Date(row.journal.pause.expiresAt).toISOString(),
+        reviewExpired:!!row.journal.pause.reviewExpired,writeAuthorizationExpired:expired,
+        ...(expired?{reason:'PC_GENERIC_RESUME_AUTHORIZATION_EXPIRED'}:{}),
         confirmedOperations:row.journal.acknowledgedOperations?.length??0};}
       catch(error){if(error.message?.startsWith('PC_APP_'))throw error;return {available:false,browserPreserved:false,
         persisted:false,resumeAuthorized:false,reason:'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE'};}
@@ -64,8 +80,9 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       const expectations=row.journal.readbackExpectations??[];
       genericRequire(expectations.length===row.receipts.reduce((sum,receipt)=>sum+(receipt.fileMaterials?.length??(receipt.materialRef?1:0)),0),
         'PC_GENERIC_RESUME_EVIDENCE_MISSING');
+      genericRequire(!row.journal.protocol||row.protocol?.adapter===row.journal.protocol.adapter,'PC_GENERIC_RESUME_PROTOCOL_UNAVAILABLE');
       const snapshot=await captureGenericActionPage(page,{allowedOrigin:row.program.origin,ownerId:device.ownerId,jobId:job.id,
-        siteSessionId:row.journal.siteSessionId,allowLoopbackForTest:row.allowLoopbackForTest,assertCurrent:assertOwner});
+        siteSessionId:row.journal.siteSessionId,allowLoopbackForTest:row.allowLoopbackForTest,assertCurrent:assertOwner,protocol:row.protocol});
       let retained=new Map();
       try{
         await row.coverage.observe(snapshot,row.sequence);
@@ -73,6 +90,11 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         const absent=expectations.filter(expected=>expected.fieldKey&&!fields.some(field=>field.fieldKey===expected.fieldKey));
         if(absent.length&&typeof row.coverage.readRetainedFields==='function')
           retained=await row.coverage.readRetainedFields(page,absent.map(expected=>expected.fieldKey),row.program.origin);
+        if(row.protocol)for(const previous of retained.values()){
+          const described=await row.protocol.describe(previous.handle,previous.meta);
+          genericRequire(!described.preserved,'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
+          previous.meta=described.meta;previous.protocolBinding=described.binding;
+        }
         for(const expected of expectations){
           const primary=row.receipts.find(receipt=>receipt.operationId===expected.operationId);
           // 검색어 입력 ACK는 실제 옵션 선택의 증거가 아니다. 같은 원문·항목을 보존했는지만 확인해 이어간다.

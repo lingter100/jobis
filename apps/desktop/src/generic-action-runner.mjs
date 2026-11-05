@@ -92,7 +92,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   const localSignal=controller.signal,key='generic-job-'+job.id;
   let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
-    sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,preserved=false;
+    sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
   let approvedMaterials=program?.approvedMaterials??[];
   const receipts=resumeState?.receipts??[],history=resumeState?.history??[],knownMaterials=resumeState?.knownMaterials??new Map();
   const check=async()=>{localSignal.throwIfAborted();await assertOwner();
@@ -110,7 +110,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     try{
       await assertOwner();await policy?.close();
       await snapshot?.close();snapshot=null;
-      preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,allowLoopbackForTest,networkFenced:true})===true;
+      preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,protocol,allowLoopbackForTest,networkFenced:true})===true;
       return preserved;
     }catch{return false;}
   };
@@ -145,6 +145,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       registerResponse:async({plan,...response})=>{await checkProgram();return transport.protocolResponse(device,job,
         {programId:program.id,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}});
+    protocol=context.protocol;
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,readOrigins:context.protocol?.readOrigins,
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
