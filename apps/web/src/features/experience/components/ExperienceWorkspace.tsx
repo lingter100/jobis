@@ -627,15 +627,14 @@ function ExperienceEditor({
                     className="mt-2 w-full border-b border-[#bfc6cf] bg-transparent pb-3 text-xl outline-none focus:border-primary"
                   />
                 </label>
-                <div>
-                  <p className="mb-2 text-sm font-medium">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <p className="text-sm font-medium">
                     활동 기간 <span className="font-normal text-[#82909f]">(선택)</span>
                   </p>
-                  <div className="grid max-w-md grid-cols-2 gap-4">
+                  <div className="grid w-full max-w-md grid-cols-2 gap-3">
                     {(["startYm", "endYm"] as const).map((field, index) => (
                       <label key={field} className="text-sm font-medium">
-                        {index === 0 ? "시작일" : "종료일"}
-                        <span className="ml-1 text-[10px] font-normal text-[#98a2b3]">선택</span>
+                        <span className="sr-only">{index === 0 ? "시작일" : "종료일"}</span>
                         <input
                           type="date"
                           aria-invalid={invalidPeriod}
@@ -648,7 +647,7 @@ function ExperienceEditor({
                               [field]: event.target.value || null,
                             })
                           }
-                          className={`${inputClass} mt-2`}
+                          className={`${inputClass} min-h-10`}
                         />
                       </label>
                     ))}
@@ -698,7 +697,6 @@ function ExperienceEditor({
                         number: "01",
                         title: "상황·과제",
                         hint: "어떤 경험이었고, 해결해야 할 문제나 목표는 무엇이었나요?",
-                        example: "배경과 목표를 짧게 적어주세요.",
                         limit: 50000,
                       },
                       {
@@ -706,7 +704,6 @@ function ExperienceEditor({
                         number: "02",
                         title: "역할·행동",
                         hint: "내가 내린 판단과 직접 실행한 일을 구체적으로 적어주세요.",
-                        example: "직접 판단하고 실행한 과정을 적어주세요.",
                         limit: 10000,
                       },
                       {
@@ -714,7 +711,6 @@ function ExperienceEditor({
                         number: "03",
                         title: "결과·배운 점",
                         hint: "무엇이 달라졌고, 무엇을 배웠나요?",
-                        example: "성과가 작아도 괜찮아요. 달라진 점과 배운 것을 적어주세요.",
                         limit: 10000,
                       },
                     ] as const
@@ -841,7 +837,7 @@ function ExperienceEditor({
             </fieldset>
             {authStatus !== "authenticated" && (
               <div
-                className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[#f0e4d2] bg-[#fff8ee] px-4 py-3 text-xs leading-5 text-[#405b6b] sm:text-sm"
+                className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#f0e4d2] bg-[#fff8ee] px-4 py-2.5 text-xs leading-5 text-[#6b573b] sm:text-sm"
                 role="status"
               >
                 {authStatus === "loading" ? (
@@ -865,7 +861,7 @@ function ExperienceEditor({
                 )}
                 {authStatus !== "loading" && (
                   <button
-                    className="font-semibold underline"
+                    className="ml-auto min-h-8 shrink-0 font-semibold text-primary underline underline-offset-4"
                     type="button"
                     onClick={() => void refreshAuth()}
                   >
@@ -888,13 +884,13 @@ function ExperienceEditor({
                   </button>
                 )}
               </div>
-              <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <button
                   type="button"
                   aria-label="파일 받기"
                   onClick={downloadExperience}
                   disabled={!hasContent || locked}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#dce2e8] px-2 py-2.5 text-xs font-semibold whitespace-nowrap text-[#5a6675] hover:bg-[#f6f8fa] disabled:opacity-40 sm:flex-none sm:px-3 sm:text-sm"
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#dce2e8] px-3 text-xs font-medium whitespace-nowrap text-[#5a6675] hover:bg-[#f6f8fa] disabled:opacity-40 sm:text-sm"
                 >
                   <Download className="size-4" />
                   파일 받기
@@ -904,7 +900,7 @@ function ExperienceEditor({
                   aria-label="내용 복사"
                   onClick={() => void copyExperience()}
                   disabled={!hasContent || locked}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#dce2e8] px-2 py-2.5 text-xs font-semibold whitespace-nowrap text-[#5a6675] hover:bg-[#f6f8fa] disabled:opacity-40 sm:flex-none sm:px-4 sm:text-sm"
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#dce2e8] px-3 text-xs font-medium whitespace-nowrap text-[#5a6675] hover:bg-[#f6f8fa] disabled:opacity-40 sm:text-sm"
                 >
                   <Copy className="size-4" />
                   내용 복사
@@ -913,7 +909,7 @@ function ExperienceEditor({
                   disabled={!canSave}
                   aria-label="경험 저장"
                   type="submit"
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-2 py-2.5 text-xs font-semibold whitespace-nowrap text-white disabled:opacity-50 sm:flex-none sm:px-6 sm:py-3 sm:text-sm"
+                  className="ml-auto flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold whitespace-nowrap text-white hover:bg-primary/90 disabled:opacity-50 sm:px-6 sm:text-sm"
                 >
                   {exists && !dirty ? <Check className="size-4" /> : <Save className="size-4" />}
                   {busy ? "처리 중…" : "경험 저장"}
@@ -926,7 +922,7 @@ function ExperienceEditor({
                 : skillsError
                   ? "사용 기술의 개수와 길이를 확인해 주세요."
                   : authStatus !== "authenticated"
-                    ? "현재 입력은 서버에 저장되지 않습니다. 내용을 복사해 보관하거나, 연결 확인 후 로그인해 저장해 주세요."
+                    ? ""
                     : conflict
                       ? "다른 곳에서 수정된 내용이 있습니다. 최신 내용과 비교한 뒤 저장해 주세요."
                       : missingFields.length > 0
