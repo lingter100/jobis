@@ -1,5 +1,5 @@
 #!/bin/bash
-# EXP-0160: 긴 이미지 공고에서 타일 40장·출력 24,576토큰으로 늘린 서비스 8B 분석과 정답 120건 회귀를 돌린다.
+# EXP-0162: 긴 이미지 공고에서 타일 40장·출력 24,576토큰으로 늘린 서비스 8B 분석과 정답 120건 회귀를 돌린다.
 # 모델·프롬프트·후처리(v3.5 저장, 채점 때 v3.7 재처리)·배치·메모리 비율은 기존 서비스 평가와 같다.
 # 사용: cd ~/jobis-gpu && setsid nohup bash exp0160_long_image_limits.sh <긴 공고 manifest> > logs/exp0160.log 2>&1 < /dev/null &
 #   긴 공고 manifest의 타일은 manifest와 같은 폴더 기준 상대 경로여야 한다(run_teacher.py 규칙).

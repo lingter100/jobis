@@ -1,0 +1,128 @@
+package com.jobis.api.formobservation;
+
+import com.jobis.api.applicationprofile.ApplicationProfileSchema;
+import java.util.*;
+import org.springframework.stereotype.Service;
+
+/** 승인된 자료 설명만 모델로 비교한다. 본문·경로·파일 bytes는 모델에 전달하지 않는다. */
+@Service
+public class WebActionMaterialResolver {
+  private final FormWorkspaceGateway gateway;
+  public WebActionMaterialResolver(FormWorkspaceGateway gateway) {this.gateway=gateway;}
+  private static void require(boolean ok,String code){if(!ok)throw new FormWorkspaceService.Failure(422,code);}
+  record ModelObservation(String modelRef,String errorCode) {}
+  private Map<String,Object> observe(java.util.function.Supplier<Map<String,Object>> request,java.util.function.Consumer<ModelObservation> observer) {
+    Map<String,Object> response;
+    try {response=request.get();}
+    catch(FormWorkspaceService.Failure error){observer.accept(new ModelObservation(error instanceof FormWorkspaceGateway.ModelFailure model?model.modelRef:null,error.code));throw error;}
+    observer.accept(new ModelObservation(FormWorkspaceGateway.safeModelRef(response==null?null:response.get("model_ref")),null));return response;
+  }
+  /** multiple 칸만 집합 선택을 요청한다. 단일 결과를 같은 종류의 모든 파일로 확대하지 않는다. */
+  @SuppressWarnings("unchecked")
+  List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials) {return selectFiles(element,materials,value->{});}
+  List<Map<String,Object>> selectFiles(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
+    require("file".equals(element.type())&&Boolean.TRUE.equals(element.multiple()),"WEB_ACTION_MULTIPLE_REQUIRED");
+    var eligible=materials.stream().filter(m->"file".equals(m.get("kind"))).toList();
+    require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
+    require(eligible.size()<=40,"WEB_ACTION_FILE_SET_BUDGET");
+    var candidates=new ArrayList<Map<String,Object>>();
+    for(var material:eligible) {
+      var candidate=new LinkedHashMap<String,Object>();candidate.put("material_ref","r"+candidates.size());candidate.put("kind","file");
+      candidate.put("label",material.get("title"));candidate.put("question",null);candidate.put("application","selected");candidate.put("boolean",null);
+      candidate.put("characters",null);candidate.put("utf16_units",null);candidate.put("media_type",((Map<?,?>)material.get("file")).get("mimeType"));candidate.put("purpose",material.get("purpose"));candidates.add(candidate);
+    }
+    var field=new LinkedHashMap<String,Object>();field.put("kind","file");field.put("multiple",true);
+    field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));field.put("max_length",null);
+    field.put("accept",element.accept()==null?"":String.join(",",element.accept()));
+    var response=observe(()->gateway.suggestMaterialSet(Map.of("contract_version","material-set-match.v1","field",field,"candidates",candidates)),observer);
+    require(response!=null&&"material-set-match.v1".equals(response.get("contract_version")),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    require(response.get("material_refs") instanceof List<?> values&&!values.isEmpty()&&values.size()<=8,"WEB_ACTION_MATERIAL_UNCERTAIN");
+    var refs=(List<?>)response.get("material_refs");var chosen=new TreeSet<Integer>();
+    for(Object value:refs) {
+      require(value instanceof String s&&s.matches("r[0-9]{1,2}"),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+      int index=Integer.parseInt(((String)value).substring(1));require(index<eligible.size()&&chosen.add(index),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    }
+    return chosen.stream().map(eligible::get).toList();
+  }
+  @SuppressWarnings("unchecked")
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials) {return select(element,materials,value->{});}
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,java.util.function.Consumer<ModelObservation> observer) {
+    return select(element,materials,null,observer);
+  }
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,java.util.function.Consumer<ModelObservation> observer) {
+    boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
+    var matchingKind=materials.stream().filter(m->file?"file".equals(m.get("kind")):
+        "profile".equals(m.get("kind"))&&(sourceRecord==null||sourceRecord.equals(WebActionSourceGroups.recordRef(m)))
+        ||longText&&"answer".equals(m.get("kind"))).toList();
+    require(!matchingKind.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
+    var eligible=matchingKind.stream().filter(m->{
+      String text=(String)m.get("text");return (text==null||element.maxLength()==null||text.length()<=element.maxLength())
+          &&(!file||fileTypeMayMatch(element,m));
+    }).toList();
+    require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
+    // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
+    require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
+    var exact=exactBoundProfile(element,eligible,sourceRecord);
+    if(exact!=null)return exact;
+    var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
+    require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
+  }
+  /** accept와 등록 메타데이터로 명확히 불가능한 파일만 제외한다. 정보 부족은 선택·허가가 아니다. */
+  private boolean fileTypeMayMatch(WebActionInput.Element element,Map<String,Object> material) {
+    if(element.accept()==null||element.accept().isEmpty()||!(material.get("file") instanceof Map<?,?> file))return true;
+    String name=file.get("name") instanceof String s&&!s.isBlank()?s.toLowerCase(Locale.ROOT):null;
+    String mime=file.get("mimeType") instanceof String s?s.toLowerCase(Locale.ROOT).strip():null;
+    if(mime!=null&&(!mime.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")||mime.equals("application/octet-stream")))mime=null;
+    boolean unknown=false;
+    for(String raw:element.accept()) {
+      String accept=raw==null?"":raw.toLowerCase(Locale.ROOT).strip();
+      if(accept.matches("\\.[a-z0-9][a-z0-9._+-]*")) {
+        if(name==null)unknown=true;else if(name.endsWith(accept))return true;
+      } else if(accept.matches("[a-z0-9!#$&^_.+-]+/(?:[a-z0-9!#$&^_.+-]+|\\*)")) {
+        if(mime==null)unknown=true;
+        else if(accept.endsWith("/*")?mime.startsWith(accept.substring(0,accept.length()-1)):mime.equals(accept))return true;
+      } else unknown=true;
+    }
+    return unknown;
+  }
+  /** 배정·ACK가 확인한 한 원본 행 안의 공식 필드명만 비교한다. 모델 null의 대체 경로가 아니다. */
+  private Map<String,Object> exactBoundProfile(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord) {
+    if(sourceRecord==null||"file".equals(element.type())||materials.stream().anyMatch(m->!"profile".equals(m.get("kind"))))return null;
+    var matched=materials.stream().filter(material->{
+      if(!sourceRecord.equals(WebActionSourceGroups.recordRef(material)))return false;
+      String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
+      // section 접두와 마지막 필드명은 MaterialPreviewService가 저장 schema로 만든 메타데이터다.
+      return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
+          .flatMap(section->section.fields().stream()).anyMatch(field->field.key().equals(key)
+              &&field.label().equals(element.name())&&label.endsWith(" · "+field.label()));
+    }).toList();
+    return matched.size()==1?matched.getFirst():null;
+  }
+  @SuppressWarnings("unchecked")
+  private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials,WebActionSourceGroups groups,java.util.function.Consumer<ModelObservation> observer) {
+    var candidates=new ArrayList<Map<String,Object>>();
+    for(var material:materials) {
+      String kind=(String)material.get("kind"),text=(String)material.get("text");
+      var candidate=new LinkedHashMap<String,Object>();candidate.put("material_ref","r"+candidates.size());candidate.put("kind",kind);
+      candidate.put("label",groups.modelLabel(material));
+      candidate.put("question",kind.equals("answer")?material.get("question"):null);candidate.put("application","selected");candidate.put("boolean",null);
+      candidate.put("characters",text==null?null:text.codePointCount(0,text.length()));candidate.put("utf16_units",text==null?null:text.length());
+      candidate.put("media_type",kind.equals("file")?((Map<?,?>)material.get("file")).get("mimeType"):null);
+      if(kind.equals("file"))candidate.put("purpose",material.get("purpose"));candidates.add(candidate);
+    }
+    var field=new LinkedHashMap<String,Object>();
+    field.put("kind","file".equals(element.type())?"file":"select".equals(element.tag())||"combobox".equals(element.role())?"select":"textarea".equals(element.tag())?"textarea":"input");
+    field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));
+    field.put("max_length",element.maxLength());field.put("accept","file".equals(element.type())&&element.accept()!=null?String.join(",",element.accept()):"");
+    var response=observe(()->gateway.suggestMaterials(Map.of("contract_version","material-match.v1","items",List.of(Map.of("field_ref","q0","field",field,"candidates",candidates)))),observer);
+    require(response!=null&&"material-match.v1".equals(response.get("contract_version"))&&response.get("suggestions") instanceof List<?> list&&list.size()==1,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    Object raw=((List<?>)response.get("suggestions")).getFirst();
+    require(raw instanceof Map<?,?>,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");var selected=(Map<?,?>)raw;
+    require(selected.keySet().equals(Set.of("field_ref","material_ref"))&&"q0".equals(selected.get("field_ref")),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    if(selected.get("material_ref")==null)return null;
+    require(selected.get("material_ref") instanceof String s&&s.matches("r(?:[0-9]{1,2}|1[0-5][0-9])"),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    int index=Integer.parseInt(((String)selected.get("material_ref")).substring(1));
+    require(index<materials.size(),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");return materials.get(index);
+  }
+}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# EXP-0159(계획 당시 EXP-0157): 8B G1-500을 1 epoch(A) 또는 lr 5e-5(B)로만 바꿔 학습·평가한다. 나머지는 EXP-0051 G1-500과 같다.
+# EXP-0161(계획 당시 EXP-0157): 8B G1-500을 1 epoch(A) 또는 lr 5e-5(B)로만 바꿔 학습·평가한다. 나머지는 EXP-0051 G1-500과 같다.
 # C) lr 2e-4는 2026-11-04 계획 보강으로 추가: bash exp0157_8b_less_training.sh lr2e4-s20261023
 # 두 학습을 200초 간격으로 나란히 돌린다. 인자로 태그를 주면 그 조건만 돌린다(예: e1-s20261029).
 # 사용: cd ~/jobis-gpu && setsid nohup bash exp0157_8b_less_training.sh > logs/exp0157.log 2>&1 < /dev/null &

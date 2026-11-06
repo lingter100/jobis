@@ -4,7 +4,7 @@
 이 도구는 공개 API(목록·상세·원문 캡처)만 읽고, 내려받은 공유 DB(--shared-db)와 대조해
 1) 공유 DB에 공고가 없거나 2) 있어도 성공 분석이 없는 직무만 고른다.
 - 공유 DB에 있는 직무: 그 행의 id·url을 그대로 쓴다.
-- 없는 직무: id는 --id-offset + 개발 행 번호, url은 출처 규칙으로 복원한다(겹치는 공고 대조 98.9% 일치, EXP-0160).
+- 없는 직무: id는 --id-offset + 개발 행 번호, url은 출처 규칙으로 복원한다(겹치는 공고 대조 98.9% 일치, EXP-0162).
   복원이 틀리면 개발 API가 결과를 ANALYSIS_INPUT_MISMATCH로 보여 주므로 잘못 붙지는 않는다.
 입력 규칙(본문 300자, 캡처가 있으면 이미지 타일 + 본문 4,000자)은 build_serving_manifest.py와 같다.
 
@@ -127,7 +127,7 @@ def main():
     ap.add_argument("--shared-db", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--id-offset", type=int, default=9_000_000)
-    ap.add_argument("--max-tiles", type=int, default=40)  # EXP-0160
+    ap.add_argument("--max-tiles", type=int, default=40)  # EXP-0162
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--limit", type=int)
     a = ap.parse_args()

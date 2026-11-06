@@ -300,9 +300,18 @@ test("여러 카드가 동시에 보여도 썸네일은 한 번에 하나씩 읽
   assert.deepEqual(order, [1, 2, 3, 4]);
 });
 
-test("증명서 5종은 기관과 발급일을 유지하고 자격번호·만료일 등 숨겨진 값은 보내지 않는다", () => {
+test("증명서와 지원 문서는 기관·날짜를 유지하고 자격번호·만료일 등 숨겨진 값은 보내지 않는다", () => {
   const { normalizeMaterialInput, materialInputError } = load(validationSource);
-  for (const category of ["TRANSCRIPT", "GRADUATION", "MILITARY", "EDUCATION", "OTHER"]) {
+  for (const category of [
+    "TRANSCRIPT",
+    "GRADUATION",
+    "MILITARY",
+    "EDUCATION",
+    "OTHER",
+    "RESUME",
+    "CAREER_STATEMENT",
+    "COVER_LETTER",
+  ]) {
     const normalized = normalizeMaterialInput({
       ...input,
       category,

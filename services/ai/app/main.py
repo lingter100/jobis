@@ -21,10 +21,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import images, recommend, semantic
 from app.ai import central_analysis
+from app.ai.automation_model_relay import router as automation_model_relay_router, start_model_relay_from_env
 from app.ai.cover_letter_router import router as cover_letter_router
 from app.ai.form_check_worker import configured_worker
+from app.ai.material_match_router import router as material_match_router
+from app.ai.material_set_router import router as material_set_router
 from app.ai.posting_delivery import RefreshWorker, read_content
+from app.ai.question_suggestion_router import router as question_suggestion_router
 from app.ai.session_form_router import router as session_form_router
+from app.ai.source_record_router import router as source_record_router
+from app.ai.web_action_router import router as web_action_router
 from app.companies import router as companies_router
 from app.job_postings import is_new, list_job_postings
 from app.posting_format import FormatService
@@ -49,9 +55,14 @@ async def _lifespan(_app):
     form_worker = configured_worker()
     _logo_worker = company_logos.LogoWorker()
     _application_worker = application_resolver.ResolverWorker(connect=_connect)
+    _app.state.model_relay = None
     try:
+        _app.state.model_relay = start_model_relay_from_env()
         yield
     finally:
+        if _app.state.model_relay is not None:
+            _app.state.model_relay.close()
+            _app.state.model_relay = None
         _application_worker.close()
         _application_worker = None
         _logo_worker.close()
@@ -66,6 +77,12 @@ app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
 app.include_router(cover_letter_router)
 app.include_router(session_form_router)
+app.include_router(material_match_router)
+app.include_router(material_set_router)
+app.include_router(source_record_router)
+app.include_router(web_action_router)
+app.include_router(question_suggestion_router)
+app.include_router(automation_model_relay_router)
 app.include_router(posting_format_router)
 _content_worker = None
 _logo_worker = None

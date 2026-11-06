@@ -138,13 +138,13 @@ public class AuthController {
   ResponseEntity<Void> logout(HttpServletRequest request) {
     authService.logout(findSessionToken(request));
     return ResponseEntity.noContent()
-        .header(HttpHeaders.SET_COOKIE, sessionCookies.clear().toString())
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.clear().toString(), sessionCookies.clearCsrf().toString())
         .build();
   }
 
   private ResponseEntity<MemberResponse> authenticatedResponse(AuthResult result) {
     return ResponseEntity.ok()
-        .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString())
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString(), sessionCookies.clearCsrf().toString())
         .body(MemberResponse.from(result.member(), result.passwordChangeRequired()));
   }
 

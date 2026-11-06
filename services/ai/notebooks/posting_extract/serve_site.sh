@@ -1,6 +1,6 @@
 #!/bin/bash
-# 개발 사이트 미분석 공고(build_site_manifest.py 결과)를 서비스 모델로 분석한다 (EXP-0161).
-# 모델 8B G1-500, 후처리 v3.7(EXP-0153), 한도는 EXP-0160 채택값. 끝난 행은 건너뛰므로 다시 실행하면 이어서 한다.
+# 개발 사이트 미분석 공고(build_site_manifest.py 결과)를 서비스 모델로 분석한다 (EXP-0163).
+# 모델 8B G1-500, 후처리 v3.7(EXP-0153), 한도는 EXP-0162 채택값. 끝난 행은 건너뛰므로 다시 실행하면 이어서 한다.
 # 사용: cd ~/jobis-gpu && setsid nohup bash serve_site.sh data/site_fill/<날짜> > logs/serve_site_<날짜>.log 2>&1 < /dev/null &
 set -uo pipefail
 cd ~/jobis-gpu

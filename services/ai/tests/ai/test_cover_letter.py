@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 
 import httpx
 import pytest
@@ -141,15 +142,61 @@ def test_provider_rate_limit_is_not_retried_or_hidden():
     assert calls == 1
 
 
-def test_incomplete_chat_completion_is_rejected():
+def test_incomplete_chat_completion_reports_truncation_without_logging_content(caplog):
     async def handler(_request: httpx.Request):
         return httpx.Response(200, json=response_payload("미완성", finish_reason="length"))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
-    with pytest.raises(CoverLetterGenerationError) as error:
-        asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+    with caplog.at_level(logging.WARNING), pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(
+            client.generate(
+                CoverLetterGenerationRequest.model_validate(request_payload()),
+                request_id="00000000-0000-4000-8000-000000000001",
+            )
+        )
     assert error.value.status == 502
-    assert error.value.code == "COVER_LETTER_AI_INVALID_OUTPUT"
+    assert error.value.code == "COVER_LETTER_AI_OUTPUT_TRUNCATED"
+    assert "request_id=00000000-0000-4000-8000-000000000001" in caplog.text
+    assert "finish_reason=length" in caplog.text
+    assert "미완성" not in caplog.text
+
+
+def test_content_filter_and_refusal_are_reported_separately():
+    responses = [
+        response_payload("중단", finish_reason="content_filter"),
+        response_payload("거부"),
+    ]
+    responses[1]["choices"][0]["message"]["refusal"] = "synthetic refusal"
+
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=responses.pop(0))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    for _ in range(2):
+        with pytest.raises(CoverLetterGenerationError) as error:
+            asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+        assert error.value.code == "COVER_LETTER_AI_CONTENT_FILTERED"
+
+
+def test_schema_mismatch_and_provider_rejection_have_distinct_codes():
+    invalid = response_payload("합성 답변")
+    invalid["choices"][0]["message"]["content"] = json.dumps(
+        {"answer": "합성 답변", "reasons": [], "evidence": [], "missingInformation": []}
+    )
+    responses = [
+        httpx.Response(200, json=invalid),
+        httpx.Response(400, json={"error": {"message": "synthetic"}}),
+    ]
+
+    async def handler(_request: httpx.Request):
+        return responses.pop(0)
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    expected = ["COVER_LETTER_AI_SCHEMA_MISMATCH", "COVER_LETTER_AI_PROVIDER_REJECTED"]
+    for code in expected:
+        with pytest.raises(CoverLetterGenerationError) as error:
+            asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+        assert error.value.code == code
 
 
 def test_gms_key_cannot_be_sent_to_a_non_gms_endpoint():

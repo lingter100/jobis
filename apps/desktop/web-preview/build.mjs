@@ -1,13 +1,14 @@
 import { build as bundle } from "esbuild";
 import { build as packageApp, Platform, Arch } from "electron-builder";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME, VERSION, WEB_ORIGIN } from "./settings.mjs";
 import { normalizeExport } from "./normalize-export.mjs";
-import { buildIdentity } from "./build-options.mjs";
+import { buildIdentity, AUTOMATION_CAPABILITIES } from "./build-options.mjs";
+import { packageAutomation } from "./package-automation.mjs";
 
 const source = dirname(fileURLToPath(import.meta.url));
 const desktop = resolve(source, "..");
@@ -25,7 +26,13 @@ const { version, windowsVersion } = buildIdentity(
 );
 const exportedWeb = process.env.JOBIS_DESKTOP_STATIC_DIR;
 const stage = join(desktop, ".web-preview", String(started));
-const output = join(desktop, "release", "web-preview");
+// 검증용 빌드는 기존 설치본과 결과를 덮어쓰지 않도록 별도 경로를 선택할 수 있다.
+const outputOption = process.argv.find(arg => arg.startsWith("--output-dir="));
+if (outputOption === "--output-dir=") throw new Error("EMPTY_OUTPUT_DIRECTORY");
+const output = outputOption
+  ? resolve(outputOption.slice("--output-dir=".length))
+  : join(desktop, "release", "web-preview");
+const unpackedOnly = process.argv.includes("--unpacked-only");
 const desktopPackage = JSON.parse(
   await readFile(join(desktop, "package.json"), "utf8"),
 );
@@ -34,6 +41,8 @@ if (!["win32", "linux"].includes(process.platform) || process.arch !== "x64")
   throw new Error("WINDOWS_OR_LINUX_X64_REQUIRED");
 await mkdir(stage, { recursive: true });
 await mkdir(output, { recursive: true });
+if (outputOption && (await readdir(output)).length)
+  throw new Error("ISOLATED_OUTPUT_DIRECTORY_NOT_EMPTY");
 if (exportedWeb) {
   const release = JSON.parse(
     await readFile(join(exportedWeb, ".well-known/jobis-release.json"), "utf8"),
@@ -59,6 +68,7 @@ await cp(exportedWeb || join(web, "out"), join(stage, "web"), {
   recursive: true,
 });
 const rscAliases = await normalizeExport(join(stage, "web"));
+const automation = await packageAutomation(desktop, stage);
 await bundle({
   entryPoints: [join(source, "main.mjs"), join(source, "preload.mjs")],
   outdir: stage,
@@ -68,7 +78,7 @@ await bundle({
   format: "cjs",
   target: "node24",
   define: { __JOBIS_DESKTOP_VERSION__: JSON.stringify(version) },
-  external: ["electron"],
+  external: ["electron", "playwright"],
 });
 await writeFile(
   join(stage, "package.json"),
@@ -81,6 +91,7 @@ await writeFile(
       description: "현재 Jobis 웹을 포함한 Windows 시험 앱",
       author: "Jobis",
       license: "UNLICENSED",
+      dependencies: automation.dependencies,
     },
     null,
     2,
@@ -101,12 +112,15 @@ const info = {
   automaticSubmission: false,
   automaticUpdates: false,
   codeSigned: false,
+  automationBrowserRevision: automation.revision,
+  // 포함된 실행 계약의 식별자이며, 사이트별 완료나 최종 제출 지원을 뜻하지 않는다.
+  automationCapabilities: AUTOMATION_CAPABILITIES,
 };
 await writeFile(join(stage, "build-info.json"), JSON.stringify(info, null, 2));
 const artifactName = `Jobis-Web-Preview-${version}-${revision.slice(0, 8)}-x64.exe`;
 await packageApp({
   projectDir: stage,
-  targets: Platform.WINDOWS.createTarget(["portable"], Arch.x64),
+  targets: Platform.WINDOWS.createTarget([unpackedOnly ? "dir" : "portable"], Arch.x64),
   publish: "never",
   config: {
     extends: null,
@@ -124,13 +138,23 @@ await packageApp({
       "web/**/*",
       "build-info.json",
       "package.json",
+      "node_modules/playwright/**/*",
+      "node_modules/playwright-core/**/*",
     ],
     asar: true,
+    asarUnpack: ["node_modules/playwright*/**/*"],
+    extraResources: [{from: automation.browser, to: "automation-browser/" + automation.folder}],
     npmRebuild: false,
     win: { target: "portable", signExecutable: false },
     portable: { artifactName },
   },
 });
+// 실행 회귀는 압축 전 동일 패키지로 먼저 확인한다. 공개 배포 기본 경로는 portable을 유지한다.
+if (unpackedOnly) {
+  await writeFile(join(output, "build-info.json"), JSON.stringify({...info, unpackedOnly: true}, null, 2));
+  console.log(JSON.stringify({unpackedOnly: true, sourceRevision: revision, durationMs: Date.now() - started}));
+  process.exit(0);
+}
 const artifact = join(output, artifactName);
 const bytes = await readFile(artifact);
 const report = {

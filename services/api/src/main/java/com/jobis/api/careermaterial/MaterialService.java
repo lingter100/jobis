@@ -146,15 +146,19 @@ public class MaterialService {
   public MaterialView update(long owner, UUID id, MaterialInput input) {
     lockOwner(owner);
     var previous = active(owner, id.toString());
+    // 명시하지 않았던 어학 증빙의 용도만 정정한다. 원본 파일과 파일 버전은 유지한다.
+    boolean confirmsLanguagePurpose = previous.category() == MaterialInput.Category.OTHER
+        && input.category() == MaterialInput.Category.LANGUAGE_TEST;
     if (!id.equals(input.id())
         || previous.revision() != input.revision()
-        || previous.category() != input.category()) throw conflict();
+        || previous.category() != input.category() && !confirmsLanguagePurpose) throw conflict();
     if (input.isPrimary()) clearPrimary(owner, id.toString());
     jdbc.update(
         """
-        UPDATE career_material SET title=?,issuer=?,occurred_on=?,expires_on=?,credential_number=?,description=?,link_url=?,is_primary=?,revision=revision+1,updated_at=?
+        UPDATE career_material SET category=?,title=?,issuer=?,occurred_on=?,expires_on=?,credential_number=?,description=?,link_url=?,is_primary=?,revision=revision+1,updated_at=?
         WHERE member_id=? AND id=? AND revision=?
         """,
+        input.category().name(),
         input.title().trim(),
         optional(input.issuer()),
         input.occurredOn(),
@@ -323,10 +327,12 @@ public class MaterialService {
             if (status != STATUS_COMMITTED) storage.remove(key);
           }
         });
-    String type =
-        category == MaterialInput.Category.PORTFOLIO
-            ? "PORTFOLIO"
-            : category == MaterialInput.Category.PHOTO ? "OTHER" : "PROOF";
+    String type = switch (category) {
+      case RESUME -> "RESUME";
+      case PORTFOLIO -> "PORTFOLIO";
+      case PHOTO, CAREER_STATEMENT, COVER_LETTER -> "OTHER";
+      default -> "PROOF";
+    };
     var now = Timestamp.from(clock.instant());
     jdbc.update(
         """

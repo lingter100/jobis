@@ -233,15 +233,23 @@ export function MaterialFormDialog({
                   id="material-category"
                   className={field}
                   value={input.category}
-                  disabled={mode === "edit"}
+                  disabled={mode === "edit" && item?.category !== "OTHER"}
                   onChange={(event) => changeCategory(event.target.value as MaterialCategory)}
                 >
-                  {MATERIAL_CATEGORIES.map((category) => (
+                  {MATERIAL_CATEGORIES.filter((category) =>
+                    mode !== "edit" || item?.category !== "OTHER" ||
+                    category.value === "OTHER" || category.value === "LANGUAGE_TEST",
+                  ).map((category) => (
                     <option key={category.value} value={category.value}>
                       {category.label}
                     </option>
                   ))}
                 </select>
+                {mode === "edit" && item?.category === "OTHER" && (
+                  <p className="mt-1 text-xs text-[#666]">
+                    어학 성적표라면 종류를 바로잡을 수 있어요. 첨부파일은 그대로 유지돼요.
+                  </p>
+                )}
               </div>
             )}
             {mode !== "edit" && (

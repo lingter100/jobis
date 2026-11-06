@@ -47,7 +47,7 @@ def main():
     ap.add_argument("--data", type=Path, required=True, help="jobs.db와 posting_images/가 있는 폴더")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--today", required=True, help="YYYYMMDD. 이 날짜 이후 마감 공고만")
-    ap.add_argument("--max-tiles", type=int, default=MAX_TILES, help="공고 이미지 하나의 타일 최대 수 (EXP-0160)")
+    ap.add_argument("--max-tiles", type=int, default=MAX_TILES, help="공고 이미지 하나의 타일 최대 수 (EXP-0162)")
     a = ap.parse_args()
     out = a.out.expanduser()
     if (out / "manifest_serving.jsonl").exists():

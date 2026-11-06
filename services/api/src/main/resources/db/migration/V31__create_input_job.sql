@@ -1,0 +1,28 @@
+-- 174: 임대한 입력 작업은 재배정하지 않는다. 만료 시 실제 입력 여부 확인이 필요하다.
+CREATE TABLE automation_input_job (
+  id CHAR(36) PRIMARY KEY,
+  member_id BIGINT NOT NULL,
+  device_id CHAR(36) NOT NULL,
+  request_hash CHAR(64) NOT NULL,
+  posting_id VARCHAR(200) NOT NULL,
+  position_id VARCHAR(200) NOT NULL,
+  target_json TEXT NOT NULL,
+  target_hash CHAR(64) NOT NULL,
+  state VARCHAR(24) NOT NULL,
+  observation_id CHAR(36) NULL UNIQUE,
+  approval_id CHAR(36) NULL UNIQUE,
+  lease_hash CHAR(64) NULL,
+  lease_until DATETIME(6) NULL,
+  result_json MEDIUMTEXT NULL,
+  result_hash CHAR(64) NULL,
+  error_code VARCHAR(64) NULL,
+  created_at DATETIME(6) NOT NULL,
+  updated_at DATETIME(6) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  KEY idx_input_job_owner(member_id,created_at),
+  KEY idx_input_job_device(device_id,state,created_at),
+  CONSTRAINT fk_input_job_member FOREIGN KEY(member_id) REFERENCES app_member(id),
+  CONSTRAINT fk_input_job_device FOREIGN KEY(device_id) REFERENCES pc_question_device(device_id) ON DELETE CASCADE,
+  CONSTRAINT fk_input_job_observation FOREIGN KEY(observation_id) REFERENCES automation_input_observation(id) ON DELETE CASCADE,
+  CONSTRAINT fk_input_job_approval FOREIGN KEY(approval_id) REFERENCES automation_input_approval(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

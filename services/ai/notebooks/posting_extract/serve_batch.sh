@@ -11,7 +11,7 @@ source gpu_wait.sh
 export CUDA_VISIBLE_DEVICES=$GPU0 HF_HUB_OFFLINE=1
 MODEL=${SERVE_MODEL:-ckpt/8b-g1-500/merged}  # ADR-0074 (이전: ckpt/4b-v32-e2/merged)
 EXTRACT=${SERVE_EXTRACT:-extract_v4}
-# 긴 이미지 공고의 타일·출력 한도 (EXP-0160). 이전: 타일 16, 출력 12288, 문맥 49152
+# 긴 이미지 공고의 타일·출력 한도 (EXP-0162). 이전: 타일 16, 출력 12288, 문맥 49152
 LIMITS=${SERVE_LIMITS:---max-images 40 --max-tokens 24576 --max-model-len 98304}
 # 이전 날짜별 v3 실행 산출물을 덮거나 v3 성공 행을 새 분석으로 오인하지 않는다.
 OUT=data/serving/posting_extract/$TODAY

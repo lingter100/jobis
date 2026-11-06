@@ -1,0 +1,180 @@
+import {genericFieldOwner} from './generic-field-owner.mjs';
+import {genericPlanDigest,genericRequire} from './generic-action-policy.mjs';
+
+/** 원본 묶음 선택에 쓰는 카드 구조만 읽는다. 값·행 번호를 원본 신원으로 쓰지 않는다. */
+function describeSourceOwner(owner){
+  const clean=node=>{if(!node)return '';const copy=node.cloneNode(true);
+    copy.querySelectorAll('input,textarea,select,[contenteditable],script,style,[role="listbox"],[role="option"],datalist,output,[role="status"],[hidden],[aria-hidden="true"]').forEach(child=>child.remove());
+    return (copy.textContent??'').replace(/\s+/g,' ').trim();};
+  const root=owner.getRootNode(),named=node=>(node?.getAttribute('aria-describedby')??'').split(/\s+/).filter(Boolean)
+    .map(id=>root.getElementById?.(id)).filter(Boolean).map(clean).filter(Boolean);
+  const label=owner.getAttribute('aria-label')||clean(owner.querySelector(':scope > legend,:scope > [role="heading"],:scope > h2,:scope > h3,:scope > h4'));
+  const selector='input,textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"],[role="checkbox"],[role="radio"]';
+  const fields=node=>[...node.querySelectorAll(selector)].filter(field=>field.getRootNode()===root&&
+    !['hidden','password','submit','button','reset'].includes(field.type)&&!field.disabled&&field.checkVisibility({visibilityProperty:true,opacityProperty:true}));
+  const signature=node=>JSON.stringify(fields(node).map(field=>[field.tagName,field.type??'',field.getAttribute('role')??'',
+    field.getAttribute('aria-label')||[...(field.labels??[])].map(clean).join(' ')]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const items=fields(owner),shape=signature(owner),siblings=[...(owner.parentElement?.children??[])];
+  const sibling=siblings.some(node=>node!==owner&&fields(node).length===items.length&&signature(node)===shape);
+  const indexed=items.map(field=>{const name=field.getAttribute('name')??'',part=[...name.matchAll(/\[\d+\]|\.\d+(?=[.\[]|$)/g)].at(-1);
+    return part?{prefix:name.slice(0,part.index+part[0].length),suffix:name.slice(part.index+part[0].length)}:null;});
+  const hasIndexed=items.length>=2&&indexed.every(Boolean)&&new Set(indexed.map(item=>item.prefix)).size===1&&new Set(indexed.map(item=>item.suffix)).size>=2;
+  const descriptions=[...new Set([...named(owner),...named(owner.parentElement),...named(owner.closest('form'))])];
+  return {label,descriptions,sibling,hasIndexed};
+}
+
+/** 안내 전체를 길이 제한 안에서 읽으며 현재 입력 원문은 내보내지 않는다. 생략이 있으면 완전 관찰이 아니다. */
+function sourceInstructions(owner,values){
+  const root=owner.getRootNode(),scope=owner.ownerDocument.body,reasons=[];
+  if(root!==owner.ownerDocument)reasons.push('SHADOW_INSTRUCTIONS_UNCONFIRMED');
+  if(!scope)return {complete:false,reasons:['FORM_SCOPE_UNCONFIRMED'],texts:[]};
+  const walker=owner.ownerDocument.createTreeWalker(scope,NodeFilter.SHOW_TEXT),texts=[];let total=0,node;
+  while((node=walker.nextNode())){
+    const parent=node.parentElement;if(!parent||parent.closest('input,textarea,select,option,[contenteditable],script,style,noscript,[role="listbox"],[role="option"],datalist,output,[role="status"]')||
+      !parent.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
+    const text=node.textContent.replace(/\s+/g,' ').trim();if(!text)continue;
+    if(values.some(value=>text===value||value.length>=3&&text.includes(value))){reasons.push('EXISTING_VALUE_IN_TEXT');continue;}
+    total+=text.length;
+    if(text.length>1000||texts.length>=64||total>8000){reasons.push('INSTRUCTION_LIMIT');continue;}
+    if(!texts.includes(text))texts.push(text);
+  }
+  return {complete:reasons.length===0,reasons:[...new Set(reasons)],texts};
+}
+
+/** 명시된 순서 문구만 분류한다. 문구가 없거나 충돌하면 자유 순서로 보정하지 않는다. */
+export function sourceGroupOrder(labels){
+  const equivalent=labels.filter(value=>/(?:순서(?:는|에)?\s*(?:상관|관계)\s*없|순서\s*무관|아무\s*순서|any\s+order|order\s+does\s+not\s+matter)/i.test(value));
+  const ordered=labels.filter(value=>/(?:최신\s*순|최근\s*순|오래된\s*순|시간\s*순|학위\s*순|높은\s*학력|most\s+recent\s+first|chronological|descending|ascending)/i.test(value));
+  return {mode:equivalent.length&&!ordered.length?'explicit_equivalent':ordered.length&&!equivalent.length?'explicit_ordered':'unknown',
+    evidenceLabels:[...new Set([...equivalent,...ordered])]};
+}
+
+async function captureSourceGroup(snapshot,coverage,target){
+  const sourceScopeKey=coverage.scope(snapshot,target.element.ref);
+  if(!sourceScopeKey||target.meta.type==='file')return null;
+  const fields=coverage.currentFields(snapshot).filter(field=>coverage.scope(snapshot,field.elementRef)===sourceScopeKey&&field.kind==='field');
+  if(fields.length<2||fields.length>32)return null;
+  const owner=await target.handle.evaluateHandle(genericFieldOwner);
+  try{
+    if(!await owner.evaluate(node=>!!node))return null;
+    const description=await owner.evaluate(describeSourceOwner),addControls=[];
+    for(const candidate of snapshot.targets.values()){
+      if(candidate.frame!==target.frame||candidate.meta.disabled||!/(?:추가|\badd\b|\bnew\b)/i.test(candidate.meta.name))continue;
+      const related=await owner.evaluate((node,{control,label})=>{
+        if(node.contains(control)||control.getRootNode()!==node.getRootNode()||!node.parentElement)return false;
+        const controlled=(control.getAttribute('aria-controls')??'').split(/\s+/);
+        if(node.parentElement.id&&controlled.includes(node.parentElement.id))return true;
+        const base=label.replace(/[\d\s#()[\]·.:-]+/g,'').toLowerCase(),caption=(control.getAttribute('aria-label')||control.textContent||'').replace(/\s+/g,'').toLowerCase();
+        if(node.parentElement.nextElementSibling===control&&base&&caption.includes(base))return true;
+        if(!node.parentElement.contains(control))return false;
+        if(node.parentElement.matches('form,body,html'))return false;
+        const groups=[...node.parentElement.children].filter(item=>item.matches('fieldset,[role="group"]'));
+        return groups.length===1&&groups[0]===node;
+      },{control:candidate.handle,label:description.label});
+      if(related)addControls.push(candidate.element.ref);
+    }
+    const kind=description.sibling?'sibling_structure':description.hasIndexed?'indexed_names':addControls.length===1?'explicit_add_control':null;
+    if(!kind)return null;
+    genericRequire(description.label.length<=500&&description.descriptions.length<=8&&description.descriptions.every(value=>value.length<=1000),
+      'PC_GENERIC_SOURCE_GROUP_DESCRIPTION_TOO_LARGE');
+    const values=[...snapshot.targets.values()].flatMap(item=>typeof item.meta.state==='string'?[item.meta.state]:
+      Array.isArray(item.meta.state)?item.meta.state.map(file=>file.name).filter(Boolean):
+      item.meta.state&&typeof item.meta.state==='object'?[item.meta.state.value,...(item.meta.state.labels??[])]:[]).filter(value=>typeof value==='string'&&value);
+    const instructions=await owner.evaluate(sourceInstructions,values);
+    const containsValue=text=>values.some(value=>text===value||value.length>=3&&text.includes(value));
+    if(containsValue(description.label)||description.descriptions.some(containsValue)){
+      instructions.complete=false;instructions.reasons.push('EXISTING_VALUE_IN_TEXT');
+      if(containsValue(description.label))description.label='';description.descriptions=description.descriptions.filter(value=>!containsValue(value));
+    }
+    if(snapshot.observation.unreadReasons?.length){instructions.complete=false;instructions.reasons.push(...snapshot.observation.unreadReasons);}
+    return {schemaVersion:'source-group-observation.v1',sourceScopeKey,fieldRefs:fields.map(field=>field.elementRef),
+      label:description.label,descriptions:description.descriptions,
+      repeatEvidence:{kind,...(addControls.length===1?{addControlRef:addControls[0]}:{})},
+      instructions:instructions.texts,instructionCoverage:{complete:instructions.complete,reasons:[...new Set(instructions.reasons)]},
+      orderConstraint:sourceGroupOrder([description.label,...description.descriptions,...instructions.texts])};
+  }finally{await owner.dispose();}
+}
+
+/** 같은 관찰의 다른 기존 카드도 보존한다. 값은 이미 중앙에 묶인 관찰의 해시로만 대조한다. */
+export async function captureGenericSourceGroup(snapshot,coverage,target){
+  const group=await captureSourceGroup(snapshot,coverage,target);
+  if(!group)return null;
+  const scopes=new Map();
+  for(const field of coverage.currentFields(snapshot)){
+    if(field.kind!=='field')continue;
+    const scope=coverage.scope(snapshot,field.elementRef);
+    if(!scope||scope===group.sourceScopeKey)continue;
+    if(!scopes.has(scope))scopes.set(scope,[]);
+    scopes.get(scope).push(field.elementRef);
+  }
+  const otherOccupiedGroups=[],seen=new Set(group.fieldRefs);
+  for(const refs of scopes.values()){
+    const occupied=refs.map(ref=>snapshot.targets.get(ref)).find(item=>item?.element.valuePresent===true);
+    if(!occupied)continue;
+    const other=await captureSourceGroup(snapshot,coverage,occupied);
+    // 단순 기본정보 fieldset 등 반복 구조가 아닌 영역을 원본 예약으로 해석하지 않는다.
+    if(!other)continue;
+    genericRequire(other.fieldRefs.every(ref=>!seen.has(ref)&&!coverage.identityAmbiguous(snapshot,ref)),
+      'PC_GENERIC_FIELD_SCOPE_UNCONFIRMED');
+    genericRequire(otherOccupiedGroups.length<64,'PC_GENERIC_SOURCE_GROUP_DESCRIPTION_TOO_LARGE');
+    for(const ref of other.fieldRefs)seen.add(ref);
+    otherOccupiedGroups.push({sourceScopeKey:other.sourceScopeKey,fieldRefs:other.fieldRefs});
+    if(!other.instructionCoverage.complete){
+      group.instructionCoverage.complete=false;
+      group.instructionCoverage.reasons=[...new Set([...group.instructionCoverage.reasons,...other.instructionCoverage.reasons])];
+    }
+  }
+  group.otherOccupiedGroups=otherOccupiedGroups;
+  return group;
+}
+
+/** 원문 대신 중앙 배정 영수증만 보호 기록에 남긴다. 다른 카드·관찰 응답은 재사용하지 않는다. */
+export function validateGenericSourceAllocation(allocation,{program,request,group,approvedMaterials,bindings={},allocations={}}){
+  genericRequire(allocation?.contractVersion==='source-record-allocation.v1'&&
+    allocation.sequence===request.sequence&&
+    allocation.programId===program.id&&allocation.siteSessionId===request.siteSessionId&&allocation.sourceScopeKey===group.sourceScopeKey&&
+    allocation.groupObservationSha256===genericPlanDigest(group)&&allocation.materialScopeHash===program.materialScopeHash&&
+    allocation.inputAuthorized===false&&allocation.submissionAuthorized===false,'PC_GENERIC_SOURCE_ALLOCATION_CHANGED');
+  if(allocation.status==='not_applicable'){
+    genericRequire(['no_profile_candidates','answer_or_file_only'].includes(allocation.reason)&&!allocation.sourceRecordRef,
+      'PC_GENERIC_SOURCE_SELECTION_UNCONFIRMED');return null;
+  }
+  genericRequire(allocation.status==='allocated'&&typeof allocation.allocationId==='string'&&allocation.allocationId.length<=80&&
+    Date.parse(allocation.expiresAt)>Date.now()&&Date.parse(allocation.expiresAt)<=Date.parse(program.expiresAt),
+    'PC_GENERIC_SOURCE_SELECTION_UNCONFIRMED');
+  genericRequire(group.instructionCoverage.complete,'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED');
+  genericRequire(approvedMaterials.some(item=>item.kind==='profile'&&item.sourceRecordRef===allocation.sourceRecordRef),'PC_GENERIC_SOURCE_RECORD_CHANGED');
+  const eligible=allocation.eligibleSourceRecordRefs;
+  genericRequire(Array.isArray(eligible)&&eligible.length>0&&eligible.length<=100&&new Set(eligible).size===eligible.length&&
+    eligible.includes(allocation.sourceRecordRef)&&eligible.every(ref=>approvedMaterials.some(item=>item.kind==='profile'&&item.sourceRecordRef===ref)),
+    'PC_GENERIC_SOURCE_RECORD_CHANGED');
+  for(const [scope,prior] of [...Object.entries(bindings),...Object.entries(allocations)])
+    genericRequire(scope===group.sourceScopeKey?prior.sourceRecordRef===allocation.sourceRecordRef:prior.sourceRecordRef!==allocation.sourceRecordRef,
+      'PC_GENERIC_SOURCE_RECORD_ALREADY_ASSIGNED');
+  genericRequire(allocation.selectionMode!=='stable_equivalent'||group.orderConstraint.mode==='explicit_equivalent',
+    'PC_GENERIC_SOURCE_ORDER_UNCONFIRMED');
+  if(allocation.selectionMode==='approved_display_order')genericRequire(group.instructionCoverage.complete&&
+    group.orderConstraint.mode!=='explicit_ordered'&&allocation.constraintStatus==='none_confirmed'&&
+    program.sourceAllocationPolicy?.defaultOrder==='approved_display_order'&&program.sourceAllocationPolicy?.constraintsFirst===true,
+    'PC_GENERIC_SOURCE_ORDER_UNCONFIRMED');
+  genericRequire(['model_unique','stable_equivalent','approved_display_order'].includes(allocation.selectionMode),'PC_GENERIC_SOURCE_SELECTION_UNCONFIRMED');
+  if(allocation.selectionMode==='model_unique')genericRequire(eligible.length===1,'PC_GENERIC_SOURCE_SELECTION_UNCONFIRMED');
+  else genericRequire(Array.isArray(program.sourceAllocationPolicy?.sourceRecordOrder)&&
+    program.sourceAllocationPolicy.sourceRecordOrder.find(ref=>eligible.includes(ref))===allocation.sourceRecordRef,'PC_GENERIC_SOURCE_ORDER_UNCONFIRMED');
+  return structuredClone(allocation);
+}
+
+/** 카드에 호환된다고 확인한 원본만 센다. 아직 대상이 없는 모든 승인 자료를 필수로 만들지 않는다. */
+export function sourceGroupCompletion(completion,journal,approvedMaterials){
+  if(!journal?.sourceAllocations)return completion;
+  const assignments=Object.values(journal.sourceAllocations),confirmed=new Set(Object.values(journal.sourceBindings??{}).map(binding=>binding.sourceRecordRef));
+  const remaining=new Map();
+  for(const allocation of assignments)for(const record of allocation.eligibleSourceRecordRefs){
+    if(confirmed.has(record)||remaining.has(record))continue;
+    const approved=approvedMaterials.find(item=>item.kind==='profile'&&item.sourceRecordRef===record);
+    genericRequire(approved?.sourceGroupAlias,'PC_GENERIC_SOURCE_RECORD_CHANGED');
+    remaining.set(record,{sourceRecordRef:record,sourceGroupAlias:approved.sourceGroupAlias,allocationId:allocation.allocationId,
+      status:assignments.some(item=>item.sourceRecordRef===record)?'assigned_unconfirmed':'unassigned'});
+  }
+  completion.remainingSourceRecords=[...remaining.values()];completion.blocked||=remaining.size>0;return completion;
+}

@@ -1,0 +1,27 @@
+-- 174: 입력 확인과 별도로 사이트 임시저장을 승인하고 한 번만 소비한다.
+CREATE TABLE automation_draft_preparation (
+  id CHAR(36) PRIMARY KEY,
+  member_id BIGINT NOT NULL,
+  device_id CHAR(36) NOT NULL,
+  input_job_id CHAR(36) NOT NULL UNIQUE,
+  preparation_json MEDIUMTEXT NOT NULL,
+  preparation_hash CHAR(64) NOT NULL,
+  state VARCHAR(24) NOT NULL,
+  grant_json MEDIUMTEXT NULL,
+  grant_hash CHAR(64) NULL,
+  selection_json TEXT NULL,
+  preview_hash CHAR(64) NULL,
+  approval_request_hash CHAR(64) NULL,
+  consume_hash CHAR(64) NULL,
+  result_json TEXT NULL,
+  result_hash CHAR(64) NULL,
+  created_at DATETIME(6) NOT NULL,
+  updated_at DATETIME(6) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  KEY idx_draft_owner(member_id,created_at),
+  KEY idx_draft_job(input_job_id,created_at),
+  CONSTRAINT chk_draft_state CHECK(state IN ('awaiting_approval','approved','consumed','saved_verified','needs_review','revoked','expired')),
+  CONSTRAINT fk_draft_member FOREIGN KEY(member_id) REFERENCES app_member(id),
+  CONSTRAINT fk_draft_device FOREIGN KEY(device_id) REFERENCES pc_question_device(device_id) ON DELETE CASCADE,
+  CONSTRAINT fk_draft_input FOREIGN KEY(input_job_id) REFERENCES automation_input_job(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

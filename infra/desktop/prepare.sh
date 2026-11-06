@@ -32,7 +32,10 @@ if [[ ! -d "$result" ]]; then
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  git archive "$revision" apps/desktop/package.json apps/desktop/web-preview apps/web/src/lib/desktop-release.ts | tar -x -C "$stage"
+  # 웹 셸이 직접 불러오는 PcAgent와 공용 실행기 보안 코드를 같은 소스 SHA로 묶는다.
+  git archive "$revision" apps/desktop/package.json apps/desktop/tsconfig.json \
+    apps/desktop/web-preview apps/desktop/src services/runner/src \
+    apps/web/src/lib/desktop-release.ts | tar -x -C "$stage"
   mkdir -p "$stage/web" "$state/cache" "$stage/apps/desktop"
   container=$(docker create "$image")
   docker cp "$container:/usr/share/nginx/html/." "$stage/web/"

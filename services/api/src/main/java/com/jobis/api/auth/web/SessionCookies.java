@@ -23,6 +23,13 @@ public class SessionCookies {
     return build("", Duration.ZERO);
   }
 
+  /** 실제 로그인·로그아웃 경계에서만 제거하고 다음 CSRF 조회가 새 토큰을 발급한다. */
+  public ResponseCookie clearCsrf() {
+    return ResponseCookie.from(properties.csrfCookieName(), "")
+        .httpOnly(true).secure(properties.cookieSecure()).sameSite(properties.cookieSameSite())
+        .path("/").maxAge(Duration.ZERO).build();
+  }
+
   private ResponseCookie build(String token, Duration maxAge) {
     return ResponseCookie.from(properties.sessionCookieName(), token)
         .httpOnly(true)

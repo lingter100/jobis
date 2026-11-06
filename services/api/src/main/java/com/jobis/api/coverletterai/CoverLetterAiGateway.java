@@ -35,7 +35,7 @@ public class CoverLetterAiGateway {
             .build();
   }
 
-  public CoverLetterAiResult generate(Request body) {
+  public CoverLetterAiResult generate(Request body, String requestId) {
     if (token.length() < 32) throw CoverLetterAiException.notConfigured();
     try {
       var request =
@@ -43,6 +43,7 @@ public class CoverLetterAiGateway {
               .timeout(Duration.ofSeconds(80))
               .header("Authorization", "Bearer " + token)
               .header("Content-Type", "application/json")
+              .header("X-Request-ID", requestId)
               .POST(
                   HttpRequest.BodyPublishers.ofString(
                       mapper.writeValueAsString(body), StandardCharsets.UTF_8))
@@ -69,23 +70,31 @@ public class CoverLetterAiGateway {
   }
 
   private CoverLetterAiException providerFailure(int status, byte[] body) {
-    if (status == 401 || status == 429) {
-      return status == 401
-          ? CoverLetterAiException.notConfigured()
-          : CoverLetterAiException.rateLimited();
+    String detail = "";
+    try {
+      detail = mapper.readTree(body).path("detail").asString("");
+    } catch (Exception ignored) {
+      // 내부 AI 응답 원문은 사용자나 로그에 전달하지 않고 알려진 코드만 해석한다.
     }
-    if (status == 503) {
-      try {
-        String detail = mapper.readTree(body).path("detail").asString("");
-        if ("COVER_LETTER_AI_NOT_CONFIGURED".equals(detail)) {
-          return CoverLetterAiException.notConfigured();
-        }
-      } catch (Exception ignored) {
-        // 외부 오류 본문은 사용자나 로그에 전달하지 않고 상태 코드만 사용한다.
-      }
-      return CoverLetterAiException.unavailable();
-    }
-    return CoverLetterAiException.invalidOutput();
+    return switch (detail) {
+      case "COVER_LETTER_AI_NOT_CONFIGURED" -> CoverLetterAiException.notConfigured();
+      case "COVER_LETTER_AI_UNAVAILABLE" -> CoverLetterAiException.unavailable();
+      case "COVER_LETTER_AI_RATE_LIMITED" -> CoverLetterAiException.rateLimited();
+      case "COVER_LETTER_AI_OUTPUT_TRUNCATED" -> CoverLetterAiException.outputTruncated();
+      case "COVER_LETTER_AI_SCHEMA_MISMATCH" -> CoverLetterAiException.schemaMismatch();
+      case "COVER_LETTER_AI_CONTENT_FILTERED" -> CoverLetterAiException.contentFiltered();
+      case "COVER_LETTER_AI_PROVIDER_REJECTED" -> CoverLetterAiException.providerRejected();
+      case "COVER_LETTER_AI_INVALID_REQUEST" -> CoverLetterAiException.invalidRequest();
+      case "COVER_LETTER_AI_INVALID_OUTPUT" -> CoverLetterAiException.invalidOutput();
+      default ->
+          status == 401
+              ? CoverLetterAiException.notConfigured()
+              : status == 429
+                  ? CoverLetterAiException.rateLimited()
+                  : status == 503
+                      ? CoverLetterAiException.unavailable()
+                      : CoverLetterAiException.invalidOutput();
+    };
   }
 
   public record Request(

@@ -7,6 +7,41 @@ import pytest
 from modeling.question_navigation.trace_capture import record_trace, unpack_trace
 
 
+def test_trace_member_mode_skips_resources_without_raising_full_archive_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr("modeling.question_navigation.trace_capture.MAX_BYTES", 100)
+    archive = tmp_path / "large-resources.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("trace.trace", '{"type":"context-options"}\n')
+        z.writestr("resources/large.bin", b"x" * 200)
+    with pytest.raises(ValueError, match="TRACE_TOO_LARGE"):
+        unpack_trace(archive, tmp_path / "full")
+    report = unpack_trace(archive, tmp_path / "selected", trace_members_only=True)
+    assert report["scope"] == "trace_members_only" and report["ignored_members"] == 1
+    assert [x["path"] for x in report["files"]] == ["trace.trace"]
+    assert not (tmp_path / "selected/resources").exists()
+    assert not report["redaction_verified"] and report["training_use"] == "not_approved"
+
+
+@pytest.mark.parametrize("fault,code", [
+    ("missing", "TRACE_EVENTS_MISSING"),
+    ("large_trace", "TRACE_TOO_LARGE"),
+    ("unsafe_ignored", "UNSAFE_TRACE_ARCHIVE"),
+    ("duplicate", "UNSAFE_TRACE_ARCHIVE"),
+])
+def test_selective_trace_read_preserves_bounds_and_archive_checks(tmp_path, monkeypatch, fault, code):
+    monkeypatch.setattr("modeling.question_navigation.trace_capture.MAX_BYTES", 100)
+    archive = tmp_path / "invalid.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("trace.trace" if fault != "missing" else "only.bin", b" " * (101 if fault == "large_trace" else 1))
+        if fault == "unsafe_ignored":
+            z.writestr("../ignored.bin", b"x")
+        if fault == "duplicate":
+            z.writestr("TRACE.TRACE", b"x")
+    with pytest.raises(ValueError, match=code):
+        unpack_trace(archive, tmp_path / "out", trace_members_only=True)
+    assert not (tmp_path / "out").exists()
+
+
 def test_trace_unpack_rejects_escape_and_preserves_existing_data(tmp_path):
     for i, name in enumerate(["../escape", "C:/escape", "resources/CON.txt", "..\\escape"]):
         archive = tmp_path / f"bad-{i}.zip"

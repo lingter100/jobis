@@ -124,7 +124,7 @@ def main():
     ap.add_argument("--exclude", type=Path, help="학습에서 뺄 공고 id 목록 jsonl ({\"id\": ...})")
     ap.add_argument("--max-model-len", type=int, default=49152)
     ap.add_argument("--max-tokens", type=int, default=6144)
-    ap.add_argument("--max-images", type=int, default=16, help="프롬프트 하나에 넣는 이미지(타일) 최대 수 (EXP-0160)")
+    ap.add_argument("--max-images", type=int, default=16, help="프롬프트 하나에 넣는 이미지(타일) 최대 수 (EXP-0162)")
     ap.add_argument("--gpu-mem", type=float, default=0.85)
     # 결정적 생성(0)은 반복에 한 번 빠지면 못 빠져나온다. 실패 건 재시도에서만 무작위성·반복 억제를 준다 (TS-0005)
     ap.add_argument("--temperature", type=float, default=0.0)

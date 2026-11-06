@@ -1,0 +1,422 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { AgentError } from './agent-client.mjs';
+import { inputAuthenticationRequired } from './input-authentication.mjs';
+import { captureGenericActionPage } from './generic-action-observer.mjs';
+import { executeGenericAction,genericActionMaterialTarget } from './generic-action-executor.mjs';
+import { verifyGenericRequest } from './generic-request-validator.mjs';
+import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
+import { inspectGenericCompletion } from './generic-action-completion.mjs';
+import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
+import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from './generic-save-recovery.mjs';
+import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
+import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
+import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
+import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
+import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
+
+/** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
+export const genericModelElements=modelElements;
+
+/** 모델 호출 전 분량 검증 실패를 행동 실패나 모델 오답으로 바꾸지 않는다. */
+export function genericActionFailureCode(error) {
+  const code=error?.code??error?.message;
+  if(code==='WEB_ACTION_MODEL_CONTEXT_EXCEEDED'||code==='MATERIAL_MODEL_CONTEXT_EXCEEDED')return 'PC_INPUT_MODEL_CONTEXT_EXCEEDED';
+  if(code==='WEB_ACTION_TOKENIZER_UNAVAILABLE'||code==='MATERIAL_TOKENIZER_UNAVAILABLE')return 'PC_INPUT_TOKENIZER_UNAVAILABLE';
+  if(code==='MATERIAL_REQUEST_TOO_LARGE')return 'PC_INPUT_MATERIAL_REQUEST_TOO_LARGE';
+  if(code==='WEB_ACTION_MATERIAL_UNCERTAIN')return 'PC_INPUT_MATERIAL_UNCERTAIN';
+  if(code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN')return 'PC_INPUT_SOURCE_RECORD_UNCERTAIN';
+  return /^PC_[A-Z_]{1,70}$/.test(code??'')?code:'PC_INPUT_ACTION_UNCONFIRMED';
+}
+
+function programValid(program,job,device) {
+  genericRequire(program && program.id && program.ownerId===device.ownerId && program.deviceId===device.deviceId &&
+    program.jobId===job.id && program.origin===new URL(job.applicationUrl).origin && Date.parse(program.expiresAt)>Date.now() &&
+    program.inputAuthorized===true && program.submissionAuthorized===false && /^[a-f0-9]{64}$/.test(program.materialScopeHash) &&
+    Array.isArray(program.allowedActions) && program.allowedActions.every(action=>['click','fill','select','check','upload','done','needs_user_input'].includes(action)) &&
+    Number.isInteger(program.maxSteps)&&program.maxSteps>0&&program.maxSteps<=200,'PC_INPUT_PROGRAM_NOT_AUTHORIZED');
+}
+
+/** 기존 기기 인증을 사용하는 중앙 연결. 응답 속 inputAuthorized는 서버 조회 후에만 검사한다. */
+export function genericActionTransport(client) {
+  return {
+    program:(device,job,signal)=>client.actionCall(device,job,'program',{programId:job.actionProgram?.id??null},signal),
+    suggest:(device,job,body,signal)=>client.actionCall(device,job,'suggest',body,signal),
+    authorize:(device,job,body,signal)=>client.actionCall(device,job,'authorize',body,signal),
+    authorizeRequest:(device,job,body,signal)=>client.actionCall(device,job,'request-authorize',body,signal),
+    protocolResponse:(device,job,body,signal)=>client.actionCall(device,job,'protocol-response',body,signal),
+    recoveryEvidence:(device,job,body,signal)=>client.actionCall(device,job,'recovery-evidence',body,signal),
+    resolve:(device,job,body,signal)=>client.actionCall(device,job,'resolve',body,signal),
+    allocateSource:(device,job,body,signal)=>client.actionCall(device,job,'allocate-source',body,signal),
+    receipt:(device,job,body,signal)=>client.actionCall(device,job,'receipt',body,signal),
+    result:(device,job,body,signal)=>client.actionCall(device,job,'result',body,signal),
+    resume:(device,job,body,signal)=>client.actionCall(device,job,'resume',body,signal),
+    async file(device,job,body,metadata,signal) {
+      genericRequire(Number.isSafeInteger(metadata.sizeBytes)&&metadata.sizeBytes>0&&metadata.sizeBytes<=10*1024*1024,'PC_FILE_METADATA_INVALID');
+      const response=await client.fetcher(client.origin+client.devicePath(device,`/input/jobs/${job.id}/actions/file`),{
+        method:'POST',redirect:'error',credentials:'omit',headers:{'Content-Type':'application/json',Authorization:'Bearer '+device.credential},
+        body:JSON.stringify({...body,leaseToken:job.leaseToken,expectedOwnerId:device.ownerId}),
+        signal:signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000),
+      });
+      genericRequire(response.ok && response.body && response.headers.get('content-type')?.split(';')[0]===metadata.mimeType &&
+        response.headers.get('content-length')===String(metadata.sizeBytes),'PC_APPROVED_FILE_UNAVAILABLE');
+      const bytes=Buffer.alloc(metadata.sizeBytes),reader=response.body.getReader();let offset=0;
+      try {for(;;){signal?.throwIfAborted();const item=await reader.read();if(item.done)break;
+        genericRequire(offset+item.value.byteLength<=bytes.length,'PC_FILE_TOO_LARGE');bytes.set(item.value,offset);offset+=item.value.byteLength;}
+        genericRequire(offset===bytes.length,'PC_FILE_CONTENT_CHANGED');return bytes;
+      }catch(error){bytes.fill(0);throw error;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+    },
+  };
+}
+
+async function readySnapshot(page,context,signal) {
+  const deadline=Date.now()+5000;let revision=null,since=0;
+  while(Date.now()<deadline){
+    signal.throwIfAborted();let snapshot;
+    try{snapshot=await captureGenericActionPage(page,context);}catch(error){if(error.code!=='PC_GENERIC_OBSERVATION_EMPTY')throw error;}
+    if(snapshot){
+      if(snapshot.observation.pageRevision===revision && Date.now()-since>=150)return snapshot;
+      if(snapshot.observation.pageRevision!==revision){revision=snapshot.observation.pageRevision;since=Date.now();}
+      await snapshot.close();
+    }
+    await wait(40,undefined,{signal});
+  }
+  throw new AgentError('PC_INPUT_FORM_NOT_READY');
+}
+
+/** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
+export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPublicUrl,signal,
+  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState}) {
+  genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
+    job.state==='observing','PC_INPUT_JOB_INVALID');
+  const controller=new AbortController(),abort=()=>controller.abort();
+  signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
+  const localSignal=controller.signal,key='generic-job-'+job.id;
+  let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
+    sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
+  let approvedMaterials=program?.approvedMaterials??[];
+  const receipts=resumeState?.receipts??[],history=resumeState?.history??[],knownMaterials=resumeState?.knownMaterials??new Map();
+  const check=async()=>{localSignal.throwIfAborted();await assertOwner();
+    genericRequire(Date.now()<Date.parse(job.expiresAt)&&Date.now()<Date.parse(device.expiresAt),'PC_INPUT_SESSION_EXPIRED');};
+  const ping=()=>{
+    const current=heartbeat.then(async()=>{await check();const state=await jobs.event(device,job,'heartbeat');
+      genericRequire(state.id===job.id&&state.ownerId===device.ownerId&&state.deviceId===device.deviceId&&
+        ['observing','waiting_auth','awaiting_approval','input_queued','applying'].includes(state.state),'PC_INPUT_JOB_STOPPED');lastAck=Date.now();});
+    heartbeat=current.catch(()=>{});return current;
+  };
+  const persist=async phase=>{journal.phase=phase;journal.sequence=sequence;journal.receipts=receipts;await store.write(key,journal);};
+  const preserve=async reason=>{
+    if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
+      reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
+      /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
+    try{
+      await assertOwner();await policy?.close();
+      await snapshot?.close();snapshot=null;
+      preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,protocol,allowLoopbackForTest,networkFenced:true})===true;
+      return preserved;
+    }catch{return false;}
+  };
+  try {
+    await check();
+    genericRequire(!genericIrreversibleUrl(new URL(job.applicationUrl)),'PC_GENERIC_FINAL_SUBMIT_BLOCKED');
+    const previous=await store.read(key);
+    genericRequire(resumeState?resumeState.job===job&&resumeState.journal.pause?.state==='resuming'&&
+      genericPlanDigest(previous)===genericPlanDigest(resumeState.journal):!previous,'PC_INPUT_RESTART_REQUIRES_REVIEW');
+    try{program=await transport.program(device,job,localSignal);}catch(error){
+      if(!resumeState&&[404,409,503].includes(error.status)){notify('awaiting_program_approval','공통 자동 입력의 자료·작업 범위 승인을 기다리고 있어요. 기존 내용은 바꾸지 않습니다.');return {status:'awaiting_program_approval',inputAuthorized:false};}throw error;
+    }
+    programValid(program,job,device);
+    if(resumeState)genericRequire(genericPlanDigest(program)===genericPlanDigest(resumeState.program),'PC_INPUT_PROGRAM_CHANGED');
+    // 첫 관찰/모델 호출 전에 실패해도 서버가 승인한 자료 분모를 잃지 않는다.
+    approvedMaterials=program.approvedMaterials??[];
+    const programHash=genericDigest(program);
+    const checkProgram=async()=>{await check();const latest=await transport.program(device,job,localSignal);programValid(latest,job,device);
+      genericRequire(genericDigest(latest)===programHash,'PC_INPUT_PROGRAM_CHANGED');};
+    journal=resumeState?.journal??{schema:'generic-action-job.v1',ownerId:device.ownerId,deviceId:device.deviceId,jobId:job.id,programId:program.id,
+      programHash,phase:'observing',sequence:0,actions:{},receipts:[],siteSessionId:program.siteSessionId??randomUUID()};
+    sequence=resumeState?.sequence??0;
+    coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
+    await persist('observing');
+    timer=setInterval(()=>{if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>controller.abort());},10000);
+    session=resumeState?.session??await openPage(job,localSignal,async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
+      notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');});
+    const context={allowedOrigin:program.origin,ownerId:device.ownerId,jobId:job.id,siteSessionId:journal.siteSessionId,
+      allowLoopbackForTest,assertCurrent:check};
+    let proposal,request;
+    const recoverySource=program.protocolRecoverySourceJobId?
+      await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
+    context.protocol=await createGenericFairyProtocol({page:session.page,journal,persist,assertCurrent:check,assertPublicUrl,
+      recoverySource,program,device,checkRecovery:async recovery=>{await checkProgram();
+        genericRequire(typeof transport.recoveryEvidence==='function','PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+        return transport.recoveryEvidence(device,job,{programId:program.id,siteSessionId:journal.siteSessionId,recovery},localSignal);},
+      registerResponse:async({plan,...response})=>{await checkProgram();return transport.protocolResponse(device,job,
+        {programId:program.id,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
+          observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}});
+    protocol=context.protocol;
+    genericRequire(!program.protocolRecoverySourceJobId||protocol?.state.recovery?.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+    if(protocol?.state.recovery)notify('protocol_recovery_prepared','이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
+    policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
+      allowLoopbackForTest,assertPublicUrl,assertCurrent:check,readOrigins:context.protocol?.readOrigins,
+      verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
+      dispatchAuthorized:context.protocol?.dispatchAuthorized,allowProtocolRead:context.protocol?.allowProtocolRead,
+      authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
+        {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
+          observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...verified},localSignal);},
+      authorize:async plan=>{await checkProgram();return transport.authorize(device,job,{programId:program.id,
+        observationHash:proposal.observationHash,sequence,siteSessionId:journal.siteSessionId,requestSha256:genericPlanDigest(plan),plan},localSignal);}});
+    const actionJournal={
+      async begin(plan){const prior=journal.actions[plan.operationId];if(prior)return prior.status==='completed'?prior:{status:'uncertain'};
+        genericRequire(!Object.values(journal.actions).some(item=>item.status==='uncertain'),'PC_INPUT_RESTART_REQUIRES_REVIEW');
+        journal.actions[plan.operationId]={status:'uncertain',requestSha256:plan.requestSha256};await persist('action_started');
+        return {status:'reserved',fresh:true};},
+      async complete(receipt){journal.actions[receipt.operationId]={status:'completed',receipt};
+        if(!receipts.some(prior=>prior.operationId===receipt.operationId))receipts.push(receipt);
+        await persist(receipt.status==='needs_review'?'needs_review':'action_verified');},
+    };
+    for(let step=sequence;step<program.maxSteps;step++) {
+      await checkProgram();
+      genericRequire(!await inputAuthenticationRequired(session.page,program.origin),'PC_LOGIN_EXPIRED');
+      snapshot=await readySnapshot(session.page,context,localSignal);
+      sequence++;
+      await coverage.observe(snapshot,sequence);
+      const observation=snapshot.observation;
+      journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
+      if(journal.pendingResumeRevision){
+        genericRequire(observation.pageRevision===journal.pendingResumeRevision,'PC_GENERIC_RESUME_VALUE_CHANGED');
+        delete journal.pendingResumeRevision;
+      }
+      if(journal.pendingSaveRecoveryRevision){
+        genericRequire(observation.pageRevision===journal.pendingSaveRecoveryRevision,'PC_GENERIC_PAGE_CHANGED');
+        delete journal.pendingSaveRecoveryRevision;
+      }
+      request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
+        goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
+        history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,
+          approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary(),receipts,
+          expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations}),...history.slice(-3)],
+        elements:genericModelElements(observation),executionState:executionState({
+          saveRequested:receipts.some(row=>row.saveRequested),readback:journal.readback,
+          saveAcknowledged:receipts.some(row=>row.saveRequested&&row.network?.writeRequests>0&&
+            row.network.requestHashes.every(request=>request.responseReceived&&request.httpStatus>=200&&request.httpStatus<300))})};
+      if(program.anchorObservationId)Object.assign(request,{anchorObservationId:program.anchorObservationId,
+        anchorObservationHash:program.anchorObservationHash,anchorPageRevision:program.anchorPageRevision});
+      else genericRequire(!job.observationId,'PC_INPUT_ANCHOR_MISSING');
+      const observationKey='generic-observation-'+job.id+'-'+String(sequence).padStart(4,'0');
+      await store.write(observationKey,{schema:'generic-action-observation-record.v1',ownerId:device.ownerId,jobId:job.id,request});
+      journal.latestObservationKey=observationKey;
+      journal.suggestionHttpRequests=(journal.suggestionHttpRequests??0)+1;
+      await persist('model_pending');
+      proposal=await transport.suggest(device,job,request,localSignal);
+      genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&
+        proposal.siteSessionId===journal.siteSessionId&&proposal.pageRevision===observation.pageRevision&&
+        /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
+      validateGenericAction(proposal.suggestion,observation);
+      if(program.approvedMaterials)genericRequire(!proposal.approvedMaterials||
+        genericPlanDigest(proposal.approvedMaterials)===genericPlanDigest(program.approvedMaterials),'PC_INPUT_MATERIAL_SCOPE_CHANGED');
+      else approvedMaterials=proposal.approvedMaterials??approvedMaterials;
+      genericRequire(program.allowedActions.includes(proposal.suggestion.action),'PC_INPUT_ACTION_OUT_OF_SCOPE');
+      const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
+      const progressVersion=genericProgressVersion(coverage);
+      const completed=await genericCompletedAction({snapshot,action:proposal.suggestion,coverage,receipts,
+        expectations:journal.readbackExpectations,knownMaterials,approvedMaterials,acknowledged:journal.acknowledgedOperations});
+      if(completed){
+        const field=coverage.field(snapshot,proposal.suggestion.element_ref);journal.completedActionChecks??=[];
+        const queryPending=field.status==='existing_unverified';
+        genericRequire(journal.completedActionChecks.filter(row=>row.progressVersion===progressVersion&&row.fieldKey===field.fieldKey).length<2,
+          queryPending?'PC_GENERIC_QUERY_SELECTION_LOOP':'PC_GENERIC_COMPLETED_ACTION_LOOP');
+        journal.completedActionChecks.push({sequence,progressVersion,fieldKey:field.fieldKey,operationId:completed.operationId,writeDispatched:false,
+          ...(queryPending?{querySelectionPending:true}:{})});
+        history.push(JSON.stringify({event:queryPending?'verified_query_selection_pending':'verified_action_already_complete',
+          ref:proposal.suggestion.element_ref,result:queryPending?'select_required':'already_verified',write_dispatched:false}));
+        await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
+      }
+      const beforeNext=genericForwardNeedsComparison(proposal.suggestion,chosen,coverage.currentFields(snapshot));
+      if(beforeNext||proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
+        journal.unreadReasons=observation.unreadReasons;
+        genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
+        journal.completion.coverage=coverage.summary();
+        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
+        if(journal.completion.blocked){
+          const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
+            attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
+            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot),currentFieldsOnly:beforeNext});
+          if(feedback){
+            journal.saveRecoveries??=[];
+            journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,progressVersion,feedback,writeDispatched:false,
+              ...(beforeNext?{boundary:'before_next_step'}:{})});
+            journal.pendingSaveRecoveryRevision=observation.pageRevision;history.push(feedback);
+            await persist(beforeNext?'navigation_reconsideration_pending':'save_reconsideration_pending');
+            await snapshot.close();snapshot=null;
+            continue;
+          }
+        }
+        await persist(journal.completion.blocked?'needs_review':'save_prepared');
+        genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
+      }
+      const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
+      if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,
+        'PC_GENERIC_CLICK_NO_PROGRESS');
+      const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
+      const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
+      const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
+      let sourceAllocation;
+      const bound=()=>({programId:program.id,sequence,siteSessionId:journal.siteSessionId,observationHash:proposal.observationHash,
+        pageRevision:observation.pageRevision,action:proposal.suggestion,...(sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{})}:{}),
+        ...(sourceAllocation?{sourceAllocationId:sourceAllocation.allocationId}:{})});
+      let receipt,materialResolved=false,authorizationAttempted=false;
+      genericRequire(!coverage.identityAmbiguous(snapshot,materialTarget?.element.ref??proposal.suggestion.element_ref),'PC_GENERIC_FIELD_SCOPE_UNCONFIRMED');
+      if(program.sourceAllocationContract==='source-record-allocation.v1'&&!sourceBinding&&materialTarget&&
+        ['fill','select','check'].includes(proposal.suggestion.action)&&
+        new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef).map(item=>item.sourceRecordRef)).size>1){
+        const group=await captureGenericSourceGroup(snapshot,coverage,materialTarget);
+        if(group){
+          genericRequire(typeof transport.allocateSource==='function','PC_GENERIC_SOURCE_ALLOCATION_UNAVAILABLE');
+          journal.sourceGroupAttempts??=[];journal.sourceGroupAttempts.push({sequence,sourceScopeKey,observation:group,state:'pending',writeDispatched:false});
+          const attempt=journal.sourceGroupAttempts.at(-1);await persist('source_group_pending');
+          try{
+            genericRequire(group.instructionCoverage.complete,'PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED');
+            const allocation=await transport.allocateSource(device,job,{...bound(),sourceGroupObservation:group},localSignal);
+            sourceAllocation=validateGenericSourceAllocation(allocation,{program,request,group,approvedMaterials,
+              bindings:journal.sourceBindings,allocations:journal.sourceAllocations});
+            attempt.state=sourceAllocation?'allocated':'not_applicable';attempt.result=allocation;
+            if(sourceAllocation){journal.sourceAllocations??={};journal.sourceAllocations[sourceScopeKey]=sourceAllocation;}
+            await persist('source_group_checked');
+          }catch(error){attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
+            coverage.resolution(snapshot,materialTarget.element.ref,error);await persist('source_group_needs_review');throw error;}
+        }
+      }
+      try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
+        checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,sourceAllocation,
+        resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,bound(),localSignal);
+          if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
+          else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
+          return material;}catch(error){coverage.resolution(snapshot,proposal.suggestion.element_ref,error);throw error;}},
+        resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
+        journal:actionJournal,signal:localSignal});}
+      catch(error){
+        const field=coverage.field(snapshot,proposal.suggestion.element_ref);
+        if(error?.code==='WEB_ACTION_MATERIAL_MISSING'&&!materialResolved&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false){
+          journal.optionalNoMaterial??=[];
+          genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false});
+          history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false}));
+          await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        throw error;
+      }
+      if(receipt.materialRef){
+        try{for(const item of receipt.fileMaterials??[{materialRef:receipt.materialRef}]){
+          const expected=await genericReadbackExpectation(snapshot,receipt,knownMaterials.get(item.materialRef));
+          if(expected){expected.fieldKey=coverage.field(snapshot,receipt.selection?.controlledElementRef??receipt.elementRef)?.fieldKey;
+            expected.sourceRevision=knownMaterials.get(item.materialRef)?.revision;
+            journal.readbackExpectations??=[];journal.readbackExpectations.push(expected);}}}
+        catch{journal.readbackCaptureIncomplete=true;}
+      }
+      if(!['done','needs_user_input'].includes(receipt.action)) {
+        await persist('receipt_pending');
+        const acknowledgement=await transport.receipt(device,job,{programId:program.id,receipt},localSignal);
+        genericRequire(acknowledgement.accepted===true&&acknowledgement.operationId===receipt.operationId&&
+          acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
+          acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
+        journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+        if(clickTargetSha256&&receipt.writeAttempted&&!receipt.alreadyMatched&&!receipt.saveRequested)
+          journal.clickProgress.dispatches.push({targetSha256:clickTargetSha256,operationId:receipt.operationId,sequence});
+        if(receipt.saveRequested&&protocol?.state.recovery){
+          journal.readbackExpectations??=[];journal.readbackExpectations.push(...protocol.recoveryExpectations(receipt.operationId));
+        }
+        await context.protocol?.record(snapshot,receipt,knownMaterials.get(receipt.materialRef));
+        await coverage.receipt(snapshot,receipt);
+        const material=knownMaterials.get(receipt.materialRef);
+        if(receipt.verified&&receipt.sourceScopeKey&&material?.kind==='profile'&&material.sourceRecordRef){
+          journal.sourceBindings??={};const prior=journal.sourceBindings[receipt.sourceScopeKey];
+          genericRequire(!prior||prior.sourceRecordRef===material.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
+          journal.sourceBindings[receipt.sourceScopeKey]??={sourceRecordRef:material.sourceRecordRef,sourceScopeKey:receipt.sourceScopeKey,receipt:structuredClone(receipt)};
+        }
+        await persist('action_verified');
+      }
+      if(['done','needs_user_input'].includes(receipt.action)){
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
+        journal.completion.coverage=coverage.summary();
+        journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
+      }
+      history.push(actionHistory(receipt,chosen));
+      await snapshot.close();snapshot=null;
+      if(receipt.saveRequested||['done','needs_user_input'].includes(receipt.action)) {
+        const status=receipt.saveRequested?'save_requested_unverified':receipt.action==='done'?'model_stopped_unverified':'needs_user_input';
+        await persist(status);
+        let readback;
+        if(receipt.saveRequested&&openReadback&&journal.readbackExpectations?.length){
+          await policy.close();await persist('readback_pending');
+          try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:journal.readbackExpectations,
+            openReadback,context,signal:localSignal,assertPublicUrl});
+            if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.reduce((sum,row)=>sum+(row.fileMaterials?.length??(row.materialRef?1:0)),0)+(protocol?.state.recovery?.entries.length??0))
+              readback.status='partial';
+          }catch(error){journal.readbackErrorCode=/^PC_[A-Z_]+$/.test(error.message)?error.message:'PC_GENERIC_READBACK_UNCONFIRMED';}
+          if(readback)journal.readback=readback;
+          await persist(status);
+        }
+        await transport.result(device,job,{programId:program.id,status,receipts,submissionAuthorized:false,
+          ...(readback?{readback}:{}),...(journal.completion?{completion:journal.completion}:{})},localSignal);
+        if(!receipt.saveRequested)await preserve(status);
+        notify('needs_review',readback?.status==='verified'?'입력한 자료를 새 연결에서 다시 확인했어요. 지원서 전체의 누락 항목은 확인이 필요합니다.':
+          status==='save_requested_unverified'?'임시저장을 요청했어요. 저장된 값과 첨부 중 확인하지 못한 항목이 있어요.':'자동 입력을 멈췄어요. 남은 항목과 결과를 확인해 주세요.');
+        if(preserved)notify('paused_unsaved','현재 지원서 화면과 입력을 이 앱에 잠시 보관했어요. 웹의 이어가기에서 기존 값을 확인한 뒤 남은 작업을 진행할 수 있습니다. 앱을 종료하면 미저장 화면은 사라집니다.');
+        return {status,receipts,...(readback?{readback}:{}),livePaused:preserved,submissionAuthorized:false};
+      }
+    }
+    throw new AgentError('PC_INPUT_ACTION_LIMIT');
+  } catch(error) {
+    const reason=genericActionFailureCode(error);
+    if(journal&&coverage){
+      if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});}catch{}
+      journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
+        missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[]};
+      journal.completion.coverage=coverage.summary();
+      journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
+    }
+    if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
+    let reported=false;
+    if(journal?.completion&&!localSignal.aborted){
+      try{await transport.result(device,job,{programId:journal.programId,status:'needs_review',receipts,submissionAuthorized:false,
+        errorCode:reason,completion:journal.completion},localSignal);reported=true;}catch(reportError){
+        const code=reportError?.code??reportError?.message;
+        journal.resultReportFailure={errorCode:/^(?:PC|WEB)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RESULT_REPORT_UNCONFIRMED',
+          status:Number.isInteger(reportError?.status)?reportError.status:null};
+        await persist('needs_review').catch(()=>{});
+      }
+    }
+    if(!reported&&!localSignal.aborted){
+      // 기존 failed 계약이 허용하는 접두로 바꾸되 실제 실패 종류를 버리지 않는다.
+      const eventCode=/^PC_GENERIC_[A-Z_]{1,45}$/.test(reason)?reason.replace('PC_GENERIC_','PC_INPUT_'):
+        reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason;
+      await jobs.event(device,job,'failed',{errorCode:eventCode}).catch(()=>{});
+    }
+    await preserve(reason);
+    notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'양식이나 자료 정보가 모델 처리 범위를 넘어 멈췄어요. 항목을 줄이거나 입력·첨부를 반복하지 않습니다.':
+      reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하지 못해 멈췄어요. 입력·첨부를 반복하지 않습니다.':
+      reason==='PC_INPUT_MATERIAL_REQUEST_TOO_LARGE'?'비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었어요. 자료를 잘라 진행하지 않고 멈췄습니다.':
+      reason==='PC_INPUT_MATERIAL_UNCERTAIN'?'어떤 승인 자료를 이 항목에 넣을지 확정하지 못했어요. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다.':
+      reason==='PC_INPUT_SOURCE_RECORD_UNCERTAIN'?'이 학력·경력 묶음에 어떤 승인 이력을 넣을지 확정하지 못했어요. 다른 이력과 섞거나 완료한 입력을 반복하지 않고 멈췄습니다.':
+      reason==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'?'이력의 입력 순서와 양식 안내를 모두 확인하지 못해 멈췄어요. 순서를 추측하거나 완료한 입력을 반복하지 않습니다.':
+      reason==='PC_GENERIC_CLICK_NO_PROGRESS'?'같은 항목을 눌러도 화면이나 선택 상태가 달라지지 않아 멈췄어요. 완료한 입력·첨부를 반복하거나 임시저장을 자동으로 진행하지 않습니다.':
+      reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
+      reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
+      [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,
+        ...journal.completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0),
+        ...journal.completion.coverage.items.filter(row=>['unprocessed','ambiguous','existing_unverified'].includes(row.status)||row.status==='unavailable'&&row.required),
+        ...(journal.completion.remainingSourceRecords?.length?[{label:`반복 입력할 승인 이력 ${journal.completion.remainingSourceRecords.length}개`}]:[])].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
+      '작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
+    if(preserved)notify('paused_unsaved','입력을 반복하지 않고 현재 지원서 화면을 잠시 보관했어요. 앱을 종료하기 전에 이어가기에서 기존 값을 확인해 주세요. 서버 저장은 아직 확인되지 않았습니다.');
+    else notify('needs_review','작업 기록을 보존했어요. 현재 브라우저 화면은 닫히며, 서버에 저장되지 않은 값은 유지되지 않을 수 있습니다. 자동으로 다시 입력하지 않습니다.');
+    throw error;
+  } finally {
+    if(timer)clearInterval(timer);signal?.removeEventListener('abort',abort);
+    await snapshot?.close().catch(()=>{});await policy?.close().catch(()=>{});
+    if(!preserved){
+      await coverage?.close();await session?.close().catch(()=>{});
+      if(journal?.pause){journal.pause={...journal.pause,state:'closed',browserPreserved:false,resumeAuthorized:false,
+        closedReason:localSignal.aborted?'cancelled_or_app_closed':'execution_ended',closedAt:Date.now()};await store.write(key,journal).catch(()=>{});}
+    }
+  }
+}
