@@ -158,3 +158,4 @@
 | [EXP-0157](experiments/0157-cover-letter-ai-generation.md) | 자소서 AI 초안 생성과 첨삭 계약 검증 | ai | 완료 (계약·합성, 실모델 후속) |
 | [EXP-0158](experiments/0158-cover-letter-ai-gms-migration.md) | 자소서 AI GMS 전환 계약 검증 | ai | 완료 (계약·회귀, 실모델 후속) |
 | [EXP-0159](experiments/0159-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |
+| [EXP-0160](experiments/0160-posting-extract-long-image-limits.md) | 공고 분석 긴 이미지 공고의 입력 타일·출력 한도 확대 | ai | 계획 |
