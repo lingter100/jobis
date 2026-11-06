@@ -252,7 +252,6 @@ try{
     fixtureTransportModule:pathToFileURL(join(desktop,'tests/generic-package-flow-transport.mjs')).href});
   stage='initial-page';
   await page.waitForURL(WEB_ORIGIN+'/',{waitUntil:'networkidle'});
-  await page.goto(WEB_ORIGIN+'/auto-apply/',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>!!window.jobisAutomation);
   report.initialState=resumeDir?'resuming_own_test_profile':(await status('account_required')).state;
   stage='login';
@@ -262,7 +261,9 @@ try{
   if(resumeDir&&current?.status!==200&&current?.status!==401)throw Error('PACKAGE_TEST_SESSION_UNAVAILABLE');
   if(current?.status===200)report.login={status:200,reusedOwnTestSession:true};
   else {report.login=await api('/auth/login','POST',{email:config.memberEmail,password:config.memberPassword});assert.equal(report.login.status,200,report.login.code);}
-  await page.reload({waitUntil:'domcontentloaded'});await status(resumeDir?'ready':'disconnected');
+  // 로그인 만료 상태에서 보호 페이지부터 열면 클라이언트의 로그인 이동과 경합한다.
+  // 홈에서 정상 인증을 끝낸 다음 첫 보호 페이지를 연다. 기업 작업은 아직 생성하지 않는다.
+  await page.goto(WEB_ORIGIN+'/auto-apply/',{waitUntil:'domcontentloaded'});await status(resumeDir?'ready':'disconnected');
   report.member=await api('/auth/me');assert.equal(report.member.status,200);
   stage='pairing';
   if(!resumeDir){const pairing=await page.evaluate(()=>window.jobisAutomation.connect());
