@@ -17,5 +17,7 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     interruption:jobId=>ipcRenderer.invoke('jobis:automation:interruption',jobId),
     genericPause:jobId=>ipcRenderer.invoke('jobis:automation:generic-pause',jobId),
     resumeGeneric:jobId=>ipcRenderer.invoke('jobis:automation:resume-generic',jobId),
+    previewStatus:()=>ipcRenderer.invoke('jobis:automation:preview-status'),
+    previewCapture:request=>ipcRenderer.invoke('jobis:automation:preview-capture',request),
   });
 }
