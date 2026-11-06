@@ -119,7 +119,7 @@ export function AdminPasswordForm({ mode = "initial" }: { mode?: "initial" | "ch
         )}
         {done && (
           <p role="status" className="rounded-lg bg-mint/20 px-4 py-3 text-sm text-navy">
-            비밀번호를 바꿨어요.
+            비밀번호를 바꿨어요. 다른 기기의 로그인을 종료했어요.
           </p>
         )}
         <Button type="submit" disabled={pending} className="h-12 w-full text-base">
