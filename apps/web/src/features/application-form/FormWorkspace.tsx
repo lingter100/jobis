@@ -43,8 +43,13 @@ function OwnedWorkspace() {
     position = params.get("positionId");
   useEffect(() => {
     let active = true;
-    if (id)
-      readWorkspace(id)
+    const request = id
+      ? readWorkspace(id)
+      : posting && position
+        ? createWorkspace(posting, position)
+        : null;
+    if (request)
+      request
         .then((v) => {
           if (active) setValue(v);
         })
@@ -54,7 +59,7 @@ function OwnedWorkspace() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, posting, position]);
   useEffect(() => {
     let active = true;
     const refresh = () =>
@@ -134,9 +139,8 @@ function OwnedWorkspace() {
       setBusy(false);
     }
   }
-  async function collect(includeAuthenticated = false) {
+  async function collect(includeAuthenticated = false, forceRefresh = false) {
     const collector = window.jobisQuestionCollector;
-    if (!collector && !deviceId) throw new Error("문항 확인에 사용할 PC 앱을 먼저 연결해 주세요.");
     const app = value || (posting && position ? await createWorkspace(posting, position) : null);
     if (!app) throw new Error("공고의 직무에서 문항 확인을 시작해 주세요.");
     setValue(app);
@@ -145,11 +149,17 @@ function OwnedWorkspace() {
       "",
       `/application-forms/?id=${encodeURIComponent(app.applicationId)}`,
     );
-    if (deviceId) {
+    if (deviceId || !collector) {
       const queued = await pcCall<PcJob>(
         `application-form-workspaces/${app.applicationId}/pc-jobs`,
-        { deviceId, includeAuthenticated },
+        { deviceId: deviceId || undefined, includeAuthenticated, forceRefresh },
       );
+      if (queued.state === "cached") {
+        setValue(await readWorkspace(app.applicationId));
+        setJob(null);
+        setMessage(pcJobMessage(queued));
+        return;
+      }
       setJob(queued);
       setMessage(pcJobMessage(queued));
       return;
@@ -197,8 +207,8 @@ function OwnedWorkspace() {
     <main className="mx-auto max-w-6xl space-y-4 p-6">
       <h1 className="text-xl font-semibold">LG 지원 문항 확인</h1>
       <p className="text-sm text-[#666]">
-        PC에서 LG 모집 분야별 문항을 자동으로 확인합니다. 로그인이 필요할 때만 LG 로그인 화면이
-        열려요.
+        저장된 문항을 먼저 보여 드립니다. 새 확인이 필요하면 PC에서 LG 모집 분야별 문항을 수집하며,
+        로그인이 필요할 때만 LG 로그인 화면이 열려요.
       </p>
       {value && (
         <div className="rounded border p-3">
@@ -245,14 +255,14 @@ function OwnedWorkspace() {
       <div className="flex flex-wrap gap-2">
         <button
           className={button}
-          disabled={busy || activePcJob(job) || (!connected && !deviceId)}
+          disabled={busy || activePcJob(job)}
           onClick={() => void run(collect)}
         >
-          문항 자동 확인·저장
+          저장 문항 확인·필요 시 수집
         </button>
         <button
           className={button}
-          disabled={busy || activePcJob(job) || (!connected && !deviceId)}
+          disabled={busy || activePcJob(job)}
           onClick={() => void run(() => collect(true))}
         >
           로그인 후 분량까지 확인
@@ -268,6 +278,15 @@ function OwnedWorkspace() {
             }
           >
             저장한 문항 조회
+          </button>
+        )}
+        {value?.observation && (
+          <button
+            className={button}
+            disabled={busy || activePcJob(job) || (!connected && !deviceId)}
+            onClick={() => void run(() => collect(!!collection?.formMetadata, true))}
+          >
+            지원 사이트에서 새로 확인
           </button>
         )}
       </div>
@@ -297,6 +316,11 @@ function OwnedWorkspace() {
       {collection && (
         <section className="space-y-4 rounded border p-4" aria-label="중앙 DB에 저장한 LG 문항">
           <h2 className="font-semibold">모집 분야별 자기소개서 문항</h2>
+          <p className="text-sm text-[#666]">
+            이 계정의 공고·직무에 저장된 문항입니다. 조회만으로 다시 수집하지 않습니다. 최근 확인된
+            같은 범위는 재사용하며, 5분이 지나거나 선택 조건이 바뀌면 새 확인이 필요합니다. 실제
+            지원서 입력 전에는 현재 문항을 다시 대조합니다.
+          </p>
           <p className="text-xs text-[#777]">
             확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")}
           </p>

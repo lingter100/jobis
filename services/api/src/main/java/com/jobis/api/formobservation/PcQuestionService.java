@@ -89,11 +89,28 @@ public class PcQuestionService {
   });}
   public void disconnect(String id,String credential){var d=device(id,credential,false,false);revoke(d.owner,id);}
   public Map<String,Object> enqueue(long owner,String app,String id,boolean authenticated){
+    return enqueue(owner,app,id,authenticated,false);
+  }
+  public Map<String,Object> enqueue(long owner,String app,String id,boolean authenticated,boolean forceRefresh){
     work.enabled();return work.tx.execute(tx->{
       ownerLock(owner);
-      if(work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? AND state='active' AND expires_at>? FOR UPDATE",id,owner,stamp(now())).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
+      if(id!=null && work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? AND state='active' AND expires_at>? FOR UPDATE",id,owner,stamp(now())).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
+      var application=work.own(owner,app,false);work.current(application);
+      // 같은 요청의 재시도는 진행 중인 수집을 취소하거나 새 실행을 만들지 않는다.
+      var active=work.jdbc.queryForList("SELECT j.job_id,j.device_id,j.include_authenticated FROM pc_question_job j JOIN local_question_request q ON q.request_id=j.request_id WHERE j.application_id=? AND j.state IN ('queued','running','waiting_auth') AND j.expires_at>? AND q.binding_revision=? ORDER BY j.created_at DESC LIMIT 1",app,stamp(now()),application.revision());
+      if(!forceRefresh && !active.isEmpty()){
+        var running=active.getFirst();
+        Object auth=running.get("include_authenticated");
+        boolean sameScope=authenticated==(Boolean.TRUE.equals(auth) || auth instanceof Number n && n.intValue()==1);
+        if((id==null || id.equals(str(running,"device_id"))) && sameScope)
+          return view(owner,app,str(running,"job_id"));
+        throw fail(409,"PC_QUESTION_ALREADY_RUNNING");
+      }
+      var cache=work.questionCache(application,work.observation(application));
+      if(!forceRefresh && Boolean.TRUE.equals(cache.get(authenticated?"authenticatedReusable":"previewReusable")))
+        return Map.<String,Object>of("state","cached","applicationId",app,"questionCache",cache);
+      if(id==null)throw fail(400,"PC_DEVICE_REQUIRED");
       // 이전 작업이 늦게 도착해 새 양식을 덮어쓰지 않도록 새 local_question_request revision을 발급한다.
-      work.own(owner,app,false);
       var request=questions.request(owner,app);String job=UUID.randomUUID().toString();
       work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_JOB_REPLACED',updated_at=? WHERE application_id=? AND state IN ('queued','running','waiting_auth')",stamp(now()),app);
       work.jdbc.update("INSERT INTO pc_question_job(job_id,device_id,application_id,request_id,application_url,adapter_id,include_authenticated,state,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,'lg-careers.v1',?,'queued',?,?,?)",

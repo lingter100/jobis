@@ -32,6 +32,10 @@ export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
         "연결 코드가 없거나 만료됐습니다. PC 앱의 코드를 다시 확인해 주세요.",
       PC_DEVICE_LIMIT: "연결된 PC가 5개입니다. 사용하지 않는 연결을 먼저 해제해 주세요.",
       PC_DEVICE_NOT_FOUND: "이 PC 연결이 해제되거나 만료됐습니다. 다시 연결해 주세요.",
+      PC_DEVICE_REQUIRED:
+        "새 문항을 확인하려면 PC 앱을 연결해 주세요. 저장된 문항은 계속 볼 수 있습니다.",
+      PC_QUESTION_ALREADY_RUNNING:
+        "다른 조회가 진행 중입니다. 완료를 기다리거나 기존 요청을 취소한 뒤 다시 확인해 주세요.",
       AUTHENTICATION_REQUIRED: "Jobis에 로그인한 뒤 이용해 주세요.",
       SOURCE_POSITION_CHANGED:
         "공고의 직무나 지원 주소가 바뀌었습니다. 공고에서 다시 시작해 주세요.",
@@ -52,6 +56,7 @@ export const pcJobMessage = (job: PcJob) =>
     running: "PC에서 문항을 자동으로 확인하고 있어요.",
     waiting_auth: "PC에 열린 채용 사이트에서 로그인해 주세요. 완료되면 자동으로 이어갑니다.",
     succeeded: "문항을 중앙에 저장했어요. 저장된 결과를 다시 불러왔습니다.",
+    cached: "저장된 문항을 불러왔어요. 새 수집이나 로그인은 실행하지 않았습니다.",
     cancelled: "문항 확인 요청이 취소됐어요.",
     expired: "PC 요청 시간이 지났습니다. 앱을 켜고 다시 요청해 주세요.",
     failed:

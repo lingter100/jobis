@@ -60,8 +60,19 @@ public class FormWorkspaceService {
     out.put("applicationId",r.id);out.put("postingRef",r.postingRef);out.put("positionRef",r.target);
     out.put("sourcePosting",r.posting);out.put("sourcePosition",r.position);out.put("title",r.title);out.put("positionName",r.name);
     out.put("applicationUrl",r.url);out.put("state",r.state);out.put("hasSession",r.session!=null);
-    out.put("observation",r.observation==null?null:FormObservationValidator.read(jdbc.queryForObject("SELECT payload FROM private_form_observation WHERE observation_id=? AND application_id=?",String.class,r.observation,r.id)));
+    var observation=observation(r);
+    out.put("observation",observation);
+    out.put("questionCache",questionCache(r,observation));
     out.put("generationAuthorized",false);out.put("submissionAuthorized",false);return out;
+  }
+  Map<String,Object> observation(Row r){
+    return r.observation==null?null:FormObservationValidator.read(jdbc.queryForObject(
+        "SELECT payload FROM private_form_observation WHERE observation_id=? AND application_id=?",String.class,r.observation,r.id));
+  }
+  Map<String,Object> questionCache(Row r,Map<String,Object> observation){
+    boolean unchanged=r.observation!=null && "observed_partial".equals(r.state)
+        && jdbc.queryForObject("SELECT binding_revision FROM private_form_observation WHERE observation_id=? AND application_id=?",Long.class,r.observation,r.id)+1==r.revision;
+    return QuestionCachePolicy.describe(observation,unchanged,clock.instant());
   }
   Map<String,Object> session(Row r){if(r.session==null)throw new Failure(409,"SITE_SESSION_REQUIRED");return Map.of("ownerId",String.valueOf(r.owner),"sessionId",r.session);}
   void current(Row r){if(!r.target.equals(hash(gateway.target(r.posting,r.position))))throw new Failure(409,"SOURCE_POSITION_CHANGED");}
