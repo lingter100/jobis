@@ -3,7 +3,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, Download, FilePlus2, FolderOpen, List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  FilePlus2,
+  FolderOpen,
+  List,
+  Minus,
+  Plus,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import {
@@ -92,7 +102,7 @@ export function CoverLetterEditor() {
         ...draftFor(posting, positionId),
         id: letterId ?? crypto.randomUUID(),
         jobPostingId: jobId,
-        positionId,
+        positionId: position?.id ?? positionId,
       }}
       applicationUrl={position?.applyUrl || posting?.applyUrl}
     />
@@ -179,9 +189,7 @@ function EditorBody({
         destination.search === location.search
       )
         return;
-      if (
-        !window.confirm("아직 저장하지 못한 내용이 있습니다. 페이지를 이동할까요?")
-      ) {
+      if (!window.confirm("아직 저장하지 못한 내용이 있습니다. 페이지를 이동할까요?")) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -296,15 +304,26 @@ function EditorBody({
     });
   };
 
-  const useConfirmedQuestion = ({ question, maxLength }: ConfirmedFormQuestion) => {
+  const useConfirmedQuestion = ({
+    question,
+    maxLength,
+    requiresConfirmation,
+  }: ConfirmedFormQuestion) => {
     cancelAiRequest();
     updateActive({ question, maxLength: Math.min(10_000, maxLength) });
-    setConfirmedItems((prev) => new Set(prev).add(active.id));
+    setConfirmedItems((prev) => {
+      const next = new Set(prev);
+      if (requiresConfirmation) next.delete(active.id);
+      else next.add(active.id);
+      return next;
+    });
     setSuggestion(null);
     setAiMessage(
-      maxLength > 10_000
-        ? "확인한 문항을 반영했습니다. AI 제안은 현재 최대 10,000자로 생성됩니다."
-        : "확인한 실제 지원 문항을 편집기에 반영했습니다.",
+      requiresConfirmation
+        ? "모델이 찾은 문항 후보를 가져왔습니다. 자소서 문항인지와 원문·분량을 실제 지원 페이지에서 확인한 뒤 확인 완료를 선택해 주세요. 기존 답변은 그대로 두었습니다."
+        : maxLength > 10_000
+          ? "확인한 문항을 반영했습니다. AI 제안은 현재 최대 10,000자로 생성됩니다."
+          : "확인한 실제 지원 문항을 편집기에 반영했습니다.",
     );
   };
 
@@ -434,6 +453,8 @@ function EditorBody({
       >
         {showFormCheck || formCheckOpened ? (
           <FormCheckPanel
+            postingId={draft.jobPostingId || undefined}
+            positionId={draft.positionId || undefined}
             applicationUrl={applicationUrl}
             purpose="prepare_draft"
             onUseQuestion={useConfirmedQuestion}
@@ -454,8 +475,7 @@ function EditorBody({
                     window.confirm(
                       "현재 화면의 작성 내용을 바꾸고 중앙 저장본을 다시 불러올까요? 필요한 내용은 먼저 내보내 주세요.",
                     )
-                  )
-                  {
+                  ) {
                     cancelAiRequest();
                     setConfirmedItems(new Set());
                     setSuggestion(null);
@@ -564,7 +584,15 @@ function EditorBody({
                 답변 작성 {answeredCount}/{items.length}
               </span>
               <span role="status" className="text-xs text-[#667085]">
-                {state.error ? "중앙 저장 미확인" : state.busy ? "중앙에 저장 중…" : state.dirty ? "저장 대기 중" : savedAt ? "중앙 저장됨" : "작성 시작"}
+                {state.error
+                  ? "중앙 저장 미확인"
+                  : state.busy
+                    ? "중앙에 저장 중…"
+                    : state.dirty
+                      ? "저장 대기 중"
+                      : savedAt
+                        ? "중앙 저장됨"
+                        : "작성 시작"}
               </span>
               <Link
                 href={ROUTES.jobs}
