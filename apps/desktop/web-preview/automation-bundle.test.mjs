@@ -30,6 +30,8 @@ test("배포 웹 앱에 자동지원 IPC와 현재 PC 실행기를 함께 묶는
     "apps/desktop/src/generic-action-runner.mjs",
     "apps/desktop/src/generic-question-runner.mjs",
     "apps/desktop/src/automation-preview.mjs",
+    "apps/desktop/src/automation-interaction.mjs",
+    "apps/desktop/src/interactive-browser-window.mjs",
     "apps/desktop/src/generic-fairy-protocol.mjs",
     "services/runner/src/question-adapters.ts",
     "services/runner/src/security.ts",
@@ -40,4 +42,7 @@ test("배포 웹 앱에 자동지원 IPC와 현재 PC 실행기를 함께 묶는
   assert.match(preload.text, /resumeGeneric/);
   assert.match(preload.text, /previewStatus/);
   assert.match(preload.text, /previewCapture/);
+  assert.match(preload.text, /interactionStatus/);
+  assert.match(preload.text, /takeControl/);
+  assert.match(preload.text, /returnControl/);
 });

@@ -109,8 +109,8 @@ export function LocalAutomationPanel() {
       </div>
       {error && <p role="alert">{error}</p>}
       <p className="text-sm text-[#555]">
-        로그인이 필요할 때만 채용 사이트 창이 열려요. 연결 준비와 지원서 입력 완료는 진행 상태에서
-        따로 확인할 수 있어요.
+        평소에는 백그라운드에서 작업해요. 로그인이 필요하거나 직접 수정하기를 선택하면 채용 사이트
+        창이 열려요. 연결 준비와 입력·저장 결과는 진행 상태에서 따로 확인할 수 있어요.
       </p>
       <AutomationWorkPreview />
     </section>
