@@ -113,7 +113,8 @@ const info = {
   automaticUpdates: false,
   codeSigned: false,
   automationBrowserRevision: automation.revision,
-  automationCapabilities: ["question_collection"],
+  // 포함된 실행 계약의 식별자이며, 사이트별 완료나 최종 제출 지원을 뜻하지 않는다.
+  automationCapabilities: ["question_collection", "generic-action.v1", "generic-protocol-recovery.v1"],
 };
 await writeFile(join(stage, "build-info.json"), JSON.stringify(info, null, 2));
 const artifactName = `Jobis-Web-Preview-${version}-${revision.slice(0, 8)}-x64.exe`;
