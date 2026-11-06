@@ -24,7 +24,7 @@ test('실제 PcAgent 범용 문항 경로가 로그인 대기·복귀 상태를 
   let loginOpened=0,loginClosed=0,suggestions=0,result,loginTimer;
   const expiresAt=new Date(Date.now()+45000).toISOString(),device={ownerId:'100',deviceId:randomUUID(),credential:'SYNTHETIC_DEVICE_TOKEN',expiresAt};
   const job={jobId:randomUUID(),ownerId:'100',applicationId:randomUUID(),requestId:randomUUID(),applicationUrl,
-    adapterId:'generic-question.v1',includeAuthenticated:false,generation:1,leaseToken:'a'.repeat(64),expiresAt};
+    adapterId:'generic-question.v1',includeAuthenticated:false,generation:1,leaseToken:'A'.repeat(40)+'_-A',expiresAt};
   const store={read:async key=>saved.get(key)??null,write:async(key,value)=>saved.set(key,value),clear:async()=>saved.clear()};
   let agent;
   async function surface(url,storageState,login=false){
@@ -49,7 +49,8 @@ test('실제 PcAgent 범용 문항 경로가 로그인 대기·복귀 상태를 
   agent.client=new AgentClient('https://k15b103.p.ssafy.io:28443',async(url,options)=>{
     const body=JSON.parse(options.body),path=new URL(url).pathname;
     if(path.endsWith('/events')){events.push(body.state);return Response.json({stored:true});}
-    if(path.endsWith('/question-suggestions')){suggestions++;assert.equal(body.observation.elements.some(e=>e.type==='password'||e.type==='email'),false);
+    if(path.endsWith('/question-suggestions')){suggestions++;assert.match(body.leaseToken,/^[A-Za-z0-9_-]{43}$/);assert.equal(body.generation,1);
+      assert.equal(body.observation.elements.some(e=>e.type==='password'||e.type==='email'),false);
       return Response.json({suggestion:{question_refs:body.observation.elements.filter(e=>e.tag==='textarea').map(e=>e.ref),next_action:{action:'done',element_ref:null}},modelRef:'synthetic-selector'});}
     if(path.endsWith('/result')){result=body;return Response.json({stored:true});}
     throw Error('UNEXPECTED_CENTRAL_REQUEST');
