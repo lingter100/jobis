@@ -119,7 +119,7 @@ public class InputJobService {
       }
       for(var id:work.jdbc.queryForList("SELECT id FROM automation_input_job WHERE member_id=? AND device_id=? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying')",String.class,owner,input.deviceId().toString()))
         require(!ACTIVE.contains(expire(row(owner,id)).state),409,"INPUT_DEVICE_BUSY");
-      require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND state IN ('running','waiting_auth')",Integer.class,input.deviceId().toString())==0,409,"INPUT_DEVICE_BUSY");
+      require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND expires_at>? AND state IN ('running','waiting_auth')",Integer.class,input.deviceId().toString(),Timestamp.from(now()))==0,409,"INPUT_DEVICE_BUSY");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE member_id=? AND created_at>?",Integer.class,owner,Timestamp.from(now().minusSeconds(3600)))<30,429,"INPUT_JOB_RATE_LIMITED");
       work.jdbc.update("INSERT INTO automation_input_job(id,member_id,device_id,request_hash,posting_id,position_id,target_json,target_hash,state,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)",
           input.id().toString(),owner,input.deviceId().toString(),digest,input.postingId(),input.positionId(),FormWorkspaceService.json(target),FormWorkspaceService.hash(target),Timestamp.from(now()),Timestamp.from(now()),Timestamp.from(now().plusSeconds(1200)));
@@ -233,7 +233,7 @@ public class InputJobService {
     require(Objects.equals(row.leaseHash,hash(oldToken)),409,"INPUT_JOB_LEASE_INVALID");
     require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
     require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE device_id=? AND id<>? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying')",Integer.class,device,id)==0,409,"INPUT_DEVICE_BUSY");
-    require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND state IN ('running','waiting_auth')",Integer.class,device)==0,409,"INPUT_DEVICE_BUSY");
+    require(work.jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE device_id=? AND expires_at>? AND state IN ('running','waiting_auth')",Integer.class,device,Timestamp.from(now()))==0,409,"INPUT_DEVICE_BUSY");
     require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_recheck WHERE device_id=? AND state IN ('queued','running')",Integer.class,device)==0,409,"WEB_ACTION_RECHECK_BUSY");
   }
   void actionResumeIssue(long owner,String id,String token,Instant until) {
