@@ -45,6 +45,8 @@
 - 실행기3회귀: 실제 Chromium DOM/네트워크에서 모델 대기 중 이전 제안 폐기, 첨부 전송 후 중앙 ACK 대기 중 창 인계0, 재개 후 입력·업로드·저장 각1회, 문항 재관찰 뒤 새 원문·제약만 사용을 확인했다. 중앙·모델·창 표시는 대역이다.
 - 수동 재검증5회귀: 같은 값·파일 유지, AI 확인 원문 변경, 같은 이름·크기의 다른 파일bytes, 반복 행 교체·삭제·추가를 구분했다. 읽기 검사 중 클릭·입력·행 추가·HTTP 쓰기는0이다. 첫 시도는 시험 label 조회 오류로 실패해 fixture만 수정했다.
 - Windows 창3회귀, IPC10·빌드옵션3·실제배포의존성묶음1, 웹 화면1, PC/웹 타입·대상lint 통과. 기존 문항·입력8회귀도 통과했다. 반복 실행·상속 사례를 고유 실사이트 수로 합산하지 않는다.
+- 실제 개발 서비스 연결: 로컬 패키지60214·60215의 자동 반환은 실패했다. 클릭 전달과 Windows foreground 이동이 달라 `PC_INTERACTION_RETURN_FROM_APP_REQUIRED`로 안전 중단한 것이며 TS-0081에 원인을 기록했다. 보호 검사를 제거하지 않았다.
+- 로컬 패키지60216(fdcc61ae)에서 실제 Jobis 창으로 돌아와 반환 버튼을 누르자 `user_control → ai_running`과 기존 모델 재개를 확인했다. 같은 작업의 중앙 관찰을 앱 종료 후 새 프로세스에서 다시 읽어 해시 일치를 확인했다. 개발 API·모델·채용 페이지는 실제이며 대역이 없다. 이 시험은 외부 입력·업로드·저장·제출0이고, 수동 값 변경은 앞의 로컬 양식 검사와 구분한다. 결과는 2화면·문항0의 부분 관찰로 수집 정확도 통과가 아니다.
 
 실행 명령: `node --test tests/automation-interaction.test.mjs tests/generic-interaction-runner.test.mjs tests/generic-manual-recheck.test.mjs tests/interactive-browser-window.test.mjs`, 기존 `generic-question.test.mjs`·`generic-action-runner.test.mjs`, `web-preview/automation-ipc.test.mjs`·`build-options.test.mjs`·`automation-bundle.test.mjs`를 범위별로 실행했다. 최종 창 영수증은 `window-module-probe-v2.json`이다. 초기 실패 실험도 같은 폴더에 보존한다.
 
@@ -58,4 +60,4 @@
 
 ## 9. 결론과 다음 행동
 
-현재 앱 실행기·화면 연결과 위 로컬 검증을 완료했다. 설치본·실제 개발 서비스의 직접 조작 인계는 별도 확인 대상이다. 추가 GPU 실행·학습·최종 제출은 없다.
+현재 앱 실행기·화면 연결, 로컬 값·첨부 보존 검사, 로컬 패키지와 실제 개발 서비스의 직접 창 인계·복귀를 확인했다. 공개 배포 파일의 동일 기능은 배포 후 확인한다. 추가 GPU 실행·학습·최종 제출은 없다.
