@@ -13,12 +13,13 @@ python build_site_manifest.py --base https://<개발 사이트> --shared-db <pul
 import argparse
 import io
 import json
+import re
 import sqlite3
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 from build_serving_manifest import IMAGE_TEXT, MAX_TEXT, MIN_TEXT, TILE_H, TILE_OVERLAP, html_to_text
@@ -89,6 +90,35 @@ def tiles_from(image_bytes, tile_dir, out, pid, max_tiles):
             im.crop((0, top, w, min(top + TILE_H, h))).save(path, quality=90)
             paths.append(path.relative_to(out).as_posix())
     return paths, len(tops) > max_tiles
+
+
+IMG_SRC = re.compile(r"""<img[^>]+src=["']([^"']+)["']""", re.IGNORECASE)
+
+
+def tiles_from_urls(session, urls, tile_dir, out, pid, max_tiles):
+    """본문이 짧은 이미지 공고: 본문 속 원문 이미지를 받아 카페 공고와 같은 규칙(가로 1,200px, 높이 1,400px 타일)으로 자른다."""
+    paths = []
+    for k, src in enumerate(urls[:40]):
+        if len(paths) >= max_tiles:
+            break
+        try:
+            r = session.get(src, headers=UA, timeout=30)
+            im = Image.open(io.BytesIO(r.content)).convert("RGB") if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001 -- 받지 못한 이미지는 건너뛴다
+            im = None
+        if im is None or im.size[0] < 300 or im.size[1] < 200:
+            continue
+        w, h = im.size
+        if w > 1200:
+            im = im.resize((1200, int(h * 1200 / w)))
+            w, h = im.size
+        for i, top in enumerate(range(0, max(h - TILE_OVERLAP, 1), TILE_H - TILE_OVERLAP)):
+            if len(paths) >= max_tiles:
+                break
+            path = tile_dir / f"{pid}_{k:02d}_{i:02d}.jpg"
+            im.crop((0, top, w, min(top + TILE_H, h))).save(path, quality=90)
+            paths.append(path.relative_to(out).as_posix())
+    return paths
 
 
 def main():
@@ -162,8 +192,13 @@ def main():
                 rec["tiles"], rec["too_long"] = tiles_from(img.content, tile_dir, out, job["id"], a.max_tiles)
             elif len(text) >= MIN_TEXT:
                 rec.update(mode="text", text=text[:MAX_TEXT])
+            elif tiles := tiles_from_urls(s, [urljoin(a.base + "/", u) for u in IMG_SRC.findall(dpos.get("content") or "")], tile_dir, out, job["id"],
+                                          a.max_tiles):
+                rec.update(mode="image", text=text[:IMAGE_TEXT], tiles=tiles, too_long=False, image_source="content")
+                results.append((job, rec, "ok_content_images"))
+                continue
             else:
-                results.append((job, None, "short_text_no_capture"))
+                results.append((job, None, "short_text_no_image"))
                 continue
             results.append((job, rec, "ok"))
         return results
