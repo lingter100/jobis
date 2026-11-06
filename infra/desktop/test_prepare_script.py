@@ -22,6 +22,14 @@ class PrepareScriptTests(unittest.TestCase):
     def test_shared_builder_cache_is_not_deleted(self):
         self.assertNotRegex(self.script, r"rm\s+-rf\s+.*(?:state/cache|/cache)")
 
+    def test_archive_includes_automation_sources_at_the_same_revision(self):
+        archive = re.search(r'git archive "\$revision"(.*?)\| tar', self.script, re.DOTALL)
+        self.assertIsNotNone(archive)
+        paths = archive.group(1).replace("\\\n", " ").split()
+        for required in ["apps/desktop/src", "apps/desktop/tsconfig.json", "services/runner/src"]:
+            self.assertIn(required, paths)
+        self.assertIn("node --test apps/desktop/web-preview/*.test.mjs", self.script)
+
 
 if __name__ == "__main__":
     unittest.main()
