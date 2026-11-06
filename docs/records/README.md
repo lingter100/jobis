@@ -95,6 +95,7 @@
 | [TS-0052](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
 | [TS-0053](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
 | [TS-0054](troubleshooting/0054-withdrawal-policy-member-fk.md) | 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패 | api | 해결 |
+| [TS-0055](troubleshooting/0055-cover-letter-ai-error-feedback.md) | 자소서 AI 실패 원인 피드백 누락 | api | 해결 |
 
 ## 실험
 

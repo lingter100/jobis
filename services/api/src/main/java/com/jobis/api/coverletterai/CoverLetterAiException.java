@@ -47,4 +47,39 @@ public class CoverLetterAiException extends RuntimeException {
         "COVER_LETTER_AI_INVALID_OUTPUT",
         "AI 응답을 안전하게 적용할 수 없습니다. 다시 생성해 주세요.");
   }
+
+  static CoverLetterAiException outputTruncated() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_OUTPUT_TRUNCATED",
+        "AI 응답이 길이 제한으로 중단되었습니다. 다시 생성해 주세요.");
+  }
+
+  static CoverLetterAiException schemaMismatch() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_SCHEMA_MISMATCH",
+        "AI 응답 형식이 올바르지 않습니다. 다시 생성해 주세요.");
+  }
+
+  static CoverLetterAiException contentFiltered() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_CONTENT_FILTERED",
+        "AI 안전 정책으로 생성이 중단되었습니다. 문항과 경험 내용을 확인해 주세요.");
+  }
+
+  static CoverLetterAiException providerRejected() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_PROVIDER_REJECTED",
+        "AI 제공자가 요청을 처리하지 못했습니다. 오류 ID와 함께 관리자에게 문의해 주세요.");
+  }
+
+  static CoverLetterAiException invalidRequest() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_INVALID_REQUEST",
+        "AI 요청 데이터 검증에 실패했습니다. 오류 ID와 함께 관리자에게 문의해 주세요.");
+  }
 }

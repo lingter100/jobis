@@ -2,6 +2,7 @@ package com.jobis.api.coverletterai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -57,7 +58,7 @@ class CoverLetterAiIntegrationTest {
     }
     insertExperience("00000000-0000-4000-8000-000000000001", 1, "내 경험", "가".repeat(5000));
     insertExperience("00000000-0000-4000-8000-000000000002", 2, "다른 회원 경험", "전송 금지");
-    when(gateway.generate(any()))
+    when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano",
@@ -83,16 +84,19 @@ class CoverLetterAiIntegrationTest {
                 .content(body("draft", "", true)))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(header().exists("X-Request-ID"))
         .andExpect(jsonPath("$.model").value("gpt-5.4-nano"))
         .andExpect(jsonPath("$.evidence.length()").value(1))
         .andExpect(jsonPath("$.evidence[0].title").value("내 경험"));
 
     var captor = ArgumentCaptor.forClass(CoverLetterAiGateway.Request.class);
-    org.mockito.Mockito.verify(gateway).generate(captor.capture());
+    var requestId = ArgumentCaptor.forClass(String.class);
+    org.mockito.Mockito.verify(gateway).generate(captor.capture(), requestId.capture());
     var request = captor.getValue();
     assertThat(request.experiences()).hasSize(1);
     assertThat(request.experiences().getFirst().content()).hasSize(4000);
     assertThat(request.experiences().getFirst().title()).isEqualTo("내 경험");
+    assertThat(java.util.UUID.fromString(requestId.getValue())).isNotNull();
   }
 
   @Test
@@ -124,7 +128,7 @@ class CoverLetterAiIntegrationTest {
 
   @Test
   void invalidProviderLengthCannotReachBrowser() throws Exception {
-    when(gateway.generate(any()))
+    when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano", "짧은 답변", 99, 700, List.of("이유"), List.of(), List.of(), false));
@@ -135,12 +139,30 @@ class CoverLetterAiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body("draft", "", true)))
         .andExpect(status().isBadGateway())
-        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_INVALID_OUTPUT"));
+        .andExpect(header().exists("X-Request-ID"))
+        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_INVALID_OUTPUT"))
+        .andExpect(jsonPath("$.details.requestId").isString());
+  }
+
+  @Test
+  void returnsDistinctAiFailureCodeWithTraceableRequestId() throws Exception {
+    when(gateway.generate(any(), anyString()))
+        .thenThrow(CoverLetterAiException.outputTruncated());
+    mvc.perform(
+            post("/api/v1/cover-letter-ai/suggestions")
+                .with(owner(1))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body("draft", "", true)))
+        .andExpect(status().isBadGateway())
+        .andExpect(header().exists("X-Request-ID"))
+        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_OUTPUT_TRUNCATED"))
+        .andExpect(jsonPath("$.details.requestId").isString());
   }
 
   @Test
   void validatesCharacterCountInBrowserUtf16Units() throws Exception {
-    when(gateway.generate(any()))
+    when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano", "😀", 2, 700, List.of("이유"), List.of(), List.of(), false));
@@ -156,7 +178,7 @@ class CoverLetterAiIntegrationTest {
 
   @Test
   void invalidProviderTextListCannotReachBrowser() throws Exception {
-    when(gateway.generate(any()))
+    when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano",
@@ -174,7 +196,9 @@ class CoverLetterAiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body("draft", "", true)))
         .andExpect(status().isBadGateway())
-        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_INVALID_OUTPUT"));
+        .andExpect(header().exists("X-Request-ID"))
+        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_INVALID_OUTPUT"))
+        .andExpect(jsonPath("$.details.requestId").isString());
   }
 
   private void insertExperience(String id, long memberId, String title, String content) {
