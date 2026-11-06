@@ -35,6 +35,8 @@ const messages: Record<string, string> = {
   COVER_LETTER_AI_PROVIDER_REJECTED:
     "AI 제공자가 요청을 처리하지 못했습니다. 관리자에게 문의해 주세요.",
   COVER_LETTER_AI_INVALID_REQUEST: "AI 요청 데이터 검증에 실패했습니다. 관리자에게 문의해 주세요.",
+  COVER_LETTER_AI_INTERNAL_ERROR:
+    "AI 응답 처리 중 내부 오류가 발생했습니다. 관리자에게 문의해 주세요.",
   COVER_LETTER_AI_INVALID_OUTPUT: "AI 응답을 안전하게 적용할 수 없습니다. 다시 생성해 주세요.",
 };
 
