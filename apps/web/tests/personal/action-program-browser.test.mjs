@@ -11,7 +11,7 @@ const selection = { expectedOwnerId: '1', postingId: 'posting-1', positionId: 'p
 const materials = [{ materialRef: 'answer:1', kind: 'answer', question: '지원 동기', text: ' 원문 😀\n그대로 ', sha256: 'a'.repeat(64) }, { materialRef: 'file:1', kind: 'file', purpose: 'TRANSCRIPT', title: '성적', file: { name: 'transcript.pdf', mimeType: 'application/pdf', sizeBytes: 123, sha256: 'b'.repeat(64) } }];
 
 async function setup() {
-  const bundle = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {InputJobPanel} from './src/features/auto-apply/components/InputJobPanel'; const root=createRoot(document.getElementById('root')); window.mount=props=>root.render(<InputJobPanel key={props.selection.expectedOwnerId+props.selection.postingId} {...props} grants={[]} onObserved={id=>window.observed.push(id)}/>);window.unmount=()=>root.unmount();window.mount(window.props);`, resolveDir: web, loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', plugins: [{ name: 'test-api', setup(b) { b.onResolve({ filter: /^@\/features\/personal-api$/ }, () => ({ path: 'api', namespace: 'test' })); b.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: `export class PersonalApiError extends Error {constructor(message,status,code){super(message);this.status=status;this.code=code;}} export async function personalRequest(path,signal,method='GET',body){const r=await fetch(path,{signal,method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});if(!r.ok){const e=await r.json();throw new PersonalApiError(e.message,r.status,e.code);}return r.status===204?undefined:r.json();}` })); } }] });
+  const bundle = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {InputJobPanel} from './src/features/auto-apply/components/InputJobPanel'; const root=createRoot(document.getElementById('root')); window.mount=props=>root.render(<InputJobPanel {...props} grants={[]} onObserved={id=>window.observed.push(id)}/>);window.unmount=()=>root.unmount();window.mount(window.props);`, resolveDir: web, loader: 'tsx' }, bundle: true, write: false, format: 'iife', jsx: 'automatic', plugins: [{ name: 'test-api', setup(b) { b.onResolve({ filter: /^@\/features\/personal-api$/ }, () => ({ path: 'api', namespace: 'test' })); b.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: `export class PersonalApiError extends Error {constructor(message,status,code){super(message);this.status=status;this.code=code;}} export async function personalRequest(path,signal,method='GET',body){const r=await fetch(path,{signal,method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});if(!r.ok){const e=await r.json();throw new PersonalApiError(e.message,r.status,e.code);}return r.status===204?undefined:r.json();}` })); } }] });
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const requests = [], state = { jobs: [], programs: {}, failFirst: false, failAfterCommit: false, posts: 0 };
@@ -348,6 +348,14 @@ test('이전 전송은 같은 PC·공고 기록을 명시 선택하고 새 승�
     await page.getByRole('checkbox').check();await reuse.selectOption(prior);
     assert.equal(await page.getByRole('checkbox').isChecked(),false);
     assert.equal(requests.filter(r=>r.method==='POST').length,0);
+    await page.getByRole('checkbox').check();
+    await page.evaluate(()=>window.mount({...window.props,previewHash:'e'.repeat(64)}));
+    await page.waitForFunction(()=>document.querySelector('select[aria-label="작업할 PC"]')?.value==='');
+    assert.equal(await page.getByRole('checkbox').isChecked(),false);
+    await page.getByRole('combobox',{name:'작업할 PC'}).selectOption('pc-1');
+    await reuse.waitFor();assert.equal(await reuse.inputValue(),'');
+    assert.equal(requests.filter(r=>r.method==='POST').length,0);
+    await reuse.selectOption(prior);
     await page.getByRole('checkbox').check();await page.getByRole('button',{name:'이 자료로 PC 자동 입력 승인',exact:true}).click();
     await page.getByText('자동 입력 범위를 승인했습니다. PC 작업 상태를 확인하고 있습니다. 입력·저장 완료를 뜻하지 않습니다.',{exact:true}).waitFor();
     const writes=requests.filter(r=>r.method==='POST');assert.equal(writes.length,1);
