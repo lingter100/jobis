@@ -263,6 +263,9 @@ def run(config, state):
 
     try:
         require(not (state / "stop.request").exists(), "STOP_REQUESTED")
+        supervisor = proc_identity(os.getpid())
+        require(supervisor is not None, "SUPERVISOR_IDENTITY_MISSING")
+        atomic_json(state / "supervisor-process.json", supervisor.__dict__)
         require(int(nvidia("--query-gpu=memory.free").strip()) >= START_FREE_MIB, "NOT_ENOUGH_FREE_MEMORY")
         for port in PORTS.values():
             with socket.socket() as probe:
@@ -288,6 +291,7 @@ def run(config, state):
                 require(time.monotonic() < deadline, "MODEL_STARTUP_TIMEOUT")
                 stop.wait(2)
         atomic_json(state / "ready.json", {"ready": True, "identityProofSha256": file_sha(state / "identity-proof.json"),
+                    "supervisorProcessSha256": file_sha(state / "supervisor-process.json"),
                     "ports": PORTS, "productActivated": False, "trainingStarted": False})
         missed = {role: 0 for role in PORTS}
         while True:
