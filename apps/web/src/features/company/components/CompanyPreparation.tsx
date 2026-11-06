@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Copy, Download, ExternalLink, FilePenLine } from "lucide-react";
+import { ROUTES } from "@/constants/routes";
 import { getCompanyProfile } from "@/features/company/company-profiles";
 import type { Company } from "@/features/company/api";
 
@@ -184,7 +185,7 @@ export function CompanyPreparation({
           메모 내려받기
         </button>
         <Link
-          href="/cover-letters/new/"
+          href={ROUTES.coverLetterNew}
           className="inline-flex items-center gap-1.5 rounded border border-border bg-white px-3 py-2 text-xs"
         >
           자소서 직접 작성 <ExternalLink className="size-3.5" />

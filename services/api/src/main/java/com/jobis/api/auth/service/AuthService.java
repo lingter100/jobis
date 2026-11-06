@@ -173,12 +173,16 @@ public class AuthService {
     return issueSession(member, browserLabel, now, credential.isPasswordChangeRequired());
   }
 
-  /** 현재 비밀번호를 확인한 뒤 바꾼다. 발급한 초기 비밀번호의 변경 필요 표시도 함께 지운다. */
+  /**
+   * 현재 비밀번호를 확인한 뒤 바꾼다. 발급한 초기 비밀번호의 변경 필요 표시도 함께 지운다. 지금 쓰는 세션은 유지하고 같은 계정의
+   * 다른 세션은 모두 폐기한다. 현재 세션 토큰을 알 수 없으면 모든 세션을 폐기한다.
+   */
   @Transactional(
       noRollbackFor = {
         AuthException.class
       })
-  public void changeAdminPassword(Long memberId, String currentPassword, String newPassword) {
+  public void changeAdminPassword(
+      Long memberId, String currentPassword, String newPassword, String currentSessionToken) {
     Member member =
         memberRepository
             .findById(memberId)
@@ -201,6 +205,12 @@ public class AuthService {
     }
     credential.changePassword(passwordEncoder.encode(newPassword), now);
     credentialRepository.save(credential);
+    if (currentSessionToken == null || currentSessionToken.isBlank()) {
+      sessionRepository.revokeAllActiveByMemberId(memberId, now);
+    } else {
+      sessionRepository.revokeOtherActiveByMemberId(
+          memberId, tokenService.hash(currentSessionToken), now);
+    }
   }
 
   @Transactional

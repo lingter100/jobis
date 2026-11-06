@@ -181,6 +181,32 @@ class AdminAccessIntegrationTest {
   }
 
   @Test
+  void changingAdminPasswordKeepsCurrentSessionAndRevokesOtherSessions() throws Exception {
+    Cookie current = readyAdmin();
+    Cookie otherDevice =
+        mockMvc
+            .perform(login("/api/v1/admin/auth/login", ADMIN_EMAIL, ADMIN_CHANGED))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getCookie("JOBIS_SESSION");
+    Cookie otherAdmin = readyStaff(current, "staff@jobis.test", "운영 담당");
+    String next = "changed-again3#";
+
+    mockMvc.perform(changePassword(current, ADMIN_CHANGED, next)).andExpect(status().isNoContent());
+
+    mockMvc.perform(get("/api/v1/auth/me").cookie(current)).andExpect(status().isOk());
+    mockMvc.perform(get("/api/v1/admin/accounts").cookie(current)).andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/v1/auth/me").cookie(otherDevice))
+        .andExpect(status().isUnauthorized());
+    mockMvc.perform(get("/api/v1/auth/me").cookie(otherAdmin)).andExpect(status().isOk());
+    mockMvc
+        .perform(login("/api/v1/admin/auth/login", ADMIN_EMAIL, next))
+        .andExpect(status().isOk());
+  }
+
+  @Test
   void issuedAccountGetsOneTimeInitialPasswordAndAuditLog() throws Exception {
     Cookie admin = readyAdmin();
     Long adminId = memberId(ADMIN_EMAIL);

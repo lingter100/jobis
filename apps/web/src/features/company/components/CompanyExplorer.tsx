@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronRight, Search, X, CircleAlert } from "lucide-react";
 import { Container } from "@/components/common/Container";
+import { ROUTES } from "@/constants/routes";
 import {
   Dialog,
   DialogContent,
@@ -506,7 +507,7 @@ function CompanyJobs({ company }: { company: Company }) {
                   {!closed && posting.positions.length > 0 && (
                     <Link
                       className="text-primary underline underline-offset-2"
-                      href={`/cover-letters/new/?jobId=${encodeURIComponent(posting.id)}&positionId=${encodeURIComponent(posting.positions[0].id)}`}
+                      href={`${ROUTES.coverLetterNew}?jobId=${encodeURIComponent(posting.id)}&positionId=${encodeURIComponent(posting.positions[0].id)}`}
                     >
                       이 공고로 자소서 작성
                     </Link>

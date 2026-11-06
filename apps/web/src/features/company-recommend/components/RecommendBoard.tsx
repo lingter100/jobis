@@ -50,25 +50,33 @@ export function RecommendBoard() {
         </form>
 
         {searched ? (
-          <ol className="mx-auto grid w-full max-w-[900px] gap-2 md:grid-cols-2">
-            {MOCK_COMPANY_APPLY_STATS.map((stat, rank) => (
-              <li key={stat.companyId}>
-                <Link
-                  href={ROUTES.comingSoon}
-                  className="flex items-center gap-3 rounded-lg bg-white p-4 hover:shadow-md"
-                >
-                  <span className="w-6 text-center font-bold text-primary">{rank + 1}</span>
-                  <CompanyLogo companyName={stat.companyName} className="size-12 text-lg" />
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-[#333]">{stat.companyName}</span>
-                    <span className="block truncate text-sm text-[#777]">
-                      {stat.positionName} · 지원자 {stat.applicantCount}명
+          <>
+            <p className="mx-auto mb-3 flex w-full max-w-[900px] items-center gap-2 text-sm text-[#777]">
+              <span className="rounded border border-[#ddd] bg-white px-2 py-0.5 text-xs font-semibold text-[#555]">
+                예시 데이터
+              </span>
+              실제 지원 통계가 아닌 화면 예시예요.
+            </p>
+            <ol className="mx-auto grid w-full max-w-[900px] gap-2 md:grid-cols-2">
+              {MOCK_COMPANY_APPLY_STATS.map((stat, rank) => (
+                <li key={stat.companyId}>
+                  <Link
+                    href={ROUTES.comingSoon}
+                    className="flex items-center gap-3 rounded-lg bg-white p-4 hover:shadow-md"
+                  >
+                    <span className="w-6 text-center font-bold text-primary">{rank + 1}</span>
+                    <CompanyLogo companyName={stat.companyName} className="size-12 text-lg" />
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-[#333]">{stat.companyName}</span>
+                      <span className="block truncate text-sm text-[#777]">
+                        {stat.positionName} · 지원자 {stat.applicantCount}명
+                      </span>
                     </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ol>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </>
         ) : (
           <p className="mb-5 flex h-[300px] items-center justify-center text-center text-sm leading-normal text-slate-400 md:h-[500px] md:text-base">
             전공과 학교를 선택 후 검색버튼을 클릭하면 기업 정보가 나옵니다 🧚🏼‍♀️
