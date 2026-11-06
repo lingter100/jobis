@@ -98,6 +98,7 @@
 | [TS-0055](troubleshooting/0055-cover-letter-ai-error-feedback.md) | 자소서 AI 실패 원인 피드백 누락 | api | 해결 |
 | [TS-0078](troubleshooting/0078-automation-rollout-regressions.md) | 자동입력 통합 배포 회귀 보완 | web | 진행 중 |
 | [TS-0079](troubleshooting/0079-generic-question-schema-dom.md) | 문항 모델 스키마 호환성과 일반 양식 원문 연결 보완 | ai | 해결 |
+| [TS-0080](troubleshooting/0080-cover-letter-ai-exception-misclassification.md) | 자소서 AI 내부 예외의 요청 검증 오류 오분류 | ai | 해결 |
 
 ## 실험
 

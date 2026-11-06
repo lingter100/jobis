@@ -82,4 +82,11 @@ public class CoverLetterAiException extends RuntimeException {
         "COVER_LETTER_AI_INVALID_REQUEST",
         "AI 요청 데이터 검증에 실패했습니다. 오류 ID와 함께 관리자에게 문의해 주세요.");
   }
+
+  static CoverLetterAiException internalError() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_INTERNAL_ERROR",
+        "AI 응답 처리 중 내부 오류가 발생했습니다. 오류 ID와 함께 관리자에게 문의해 주세요.");
+  }
 }

@@ -97,6 +97,7 @@ test("AI 실패 유형과 오류 ID를 구분해 안내한다", async () => {
     ["COVER_LETTER_AI_CONTENT_FILTERED", "안전 정책"],
     ["COVER_LETTER_AI_PROVIDER_REJECTED", "AI 제공자"],
     ["COVER_LETTER_AI_INVALID_REQUEST", "요청 데이터 검증"],
+    ["COVER_LETTER_AI_INTERNAL_ERROR", "내부 오류"],
   ];
   for (const [code, expected] of cases) {
     let call = 0;

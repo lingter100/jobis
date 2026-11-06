@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.ai import cover_letter
 from app.ai.cover_letter import (
     CoverLetterGenerationError,
     CoverLetterGenerationRequest,
@@ -199,6 +200,46 @@ def test_schema_mismatch_and_provider_rejection_have_distinct_codes():
         assert error.value.code == code
 
 
+def test_unexpected_provider_error_reports_stage_without_logging_message(caplog):
+    async def handler(_request: httpx.Request):
+        raise TypeError("private-secret")
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    with caplog.at_level(logging.WARNING), pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(
+            client.generate(
+                CoverLetterGenerationRequest.model_validate(request_payload()),
+                request_id="00000000-0000-4000-8000-000000000001",
+            )
+        )
+    assert error.value.code == "COVER_LETTER_AI_INTERNAL_ERROR"
+    assert "stage=provider_request" in caplog.text
+    assert "exception_class=TypeError" in caplog.text
+    assert "private-secret" not in caplog.text
+
+
+def test_output_transform_error_reports_stage_without_logging_message(monkeypatch, caplog):
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("합성 답변"))
+
+    def fail_utf16(_value: str):
+        raise ValueError("private-secret")
+
+    monkeypatch.setattr(cover_letter, "_utf16_length", fail_utf16)
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    with caplog.at_level(logging.WARNING), pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(
+            client.generate(
+                CoverLetterGenerationRequest.model_validate(request_payload()),
+                request_id="00000000-0000-4000-8000-000000000001",
+            )
+        )
+    assert error.value.code == "COVER_LETTER_AI_INTERNAL_ERROR"
+    assert "stage=output_transform" in caplog.text
+    assert "exception_class=ValueError" in caplog.text
+    assert "private-secret" not in caplog.text
+
+
 def test_gms_key_cannot_be_sent_to_a_non_gms_endpoint():
     invalid_endpoints = [
         "https://api.openai.com/v1",
@@ -231,6 +272,75 @@ def test_internal_route_requires_server_token_and_rejects_browser_origin(monkeyp
         ).status_code
         == 401
     )
+
+
+def test_internal_route_logs_safe_request_schema_details(monkeypatch, caplog):
+    token = "synthetic-cover-letter-token-123456789"
+    monkeypatch.setenv("COVER_LETTER_AI_INTERNAL_TOKEN", token)
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    with caplog.at_level(logging.WARNING):
+        response = client.post(
+            "/internal/cover-letter/generate",
+            headers={"Authorization": "Bearer " + token},
+            json=request_payload(question="private-secret", maxLength=-1),
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "COVER_LETTER_AI_INVALID_REQUEST"
+    assert "stage=request_schema" in caplog.text
+    assert '"location":"maxLength"' in caplog.text
+    assert '"type":"greater_than_equal"' in caplog.text
+    assert "private-secret" not in caplog.text
+
+
+def test_internal_route_logs_json_error_class_without_request_body(monkeypatch, caplog):
+    token = "synthetic-cover-letter-token-123456789"
+    monkeypatch.setenv("COVER_LETTER_AI_INTERNAL_TOKEN", token)
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    with caplog.at_level(logging.WARNING):
+        response = client.post(
+            "/internal/cover-letter/generate",
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+            content=b'{"question":"private-secret"',
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "COVER_LETTER_AI_INVALID_REQUEST"
+    assert "stage=request_json" in caplog.text
+    assert "exception_class=JSONDecodeError" in caplog.text
+    assert "private-secret" not in caplog.text
+
+
+def test_internal_route_does_not_misclassify_unhandled_generation_error(monkeypatch, caplog):
+    token = "synthetic-cover-letter-token-123456789"
+    monkeypatch.setenv("COVER_LETTER_AI_INTERNAL_TOKEN", token)
+
+    class FailingClient:
+        async def generate(self, _payload, *, request_id):
+            raise RuntimeError(f"private-secret-{request_id}")
+
+    monkeypatch.setattr(GmsCoverLetterClient, "from_environment", lambda: FailingClient())
+    app = FastAPI()
+    app.include_router(router)
+
+    with caplog.at_level(logging.WARNING):
+        response = TestClient(app).post(
+            "/internal/cover-letter/generate",
+            headers={"Authorization": "Bearer " + token},
+            json=request_payload(),
+        )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "COVER_LETTER_AI_INTERNAL_ERROR"
+    assert "stage=generation_unhandled" in caplog.text
+    assert "exception_class=RuntimeError" in caplog.text
+    assert "private-secret" not in caplog.text
 
 
 def test_missing_gms_key_is_reported_without_accepting_openai_key(monkeypatch):
