@@ -13,6 +13,8 @@ declare global {
       interruption?(jobId:string): Promise<InputInterruption>;
       genericPause?(jobId:string):Promise<{available:boolean;browserPreserved:boolean;persisted:false;expiresAt?:string;confirmedOperations?:number}>;
       resumeGeneric?(jobId:string):Promise<AutomationState>;
+      previewStatus?(): Promise<AutomationPreviewState>;
+      previewCapture?(request: AutomationPreviewRequest): Promise<AutomationPreviewCapture>;
     };
     readonly jobisDesktop?: {
       readonly isDesktop: true;
@@ -28,6 +30,16 @@ export type AutomationState = {
   ownerId: string;
   lastJob: string;
 };
+
+export type AutomationPreviewRequest = { previewId: string; jobId: string; revision: number };
+export type AutomationPreviewAvailable = AutomationPreviewRequest & {
+  available: true;
+  kind: "generic_input" | "generic_question";
+  phase: "observing" | "thinking" | "applying" | "reading_back" | "waiting_user" | "authentication";
+  captureAllowed: boolean;
+};
+export type AutomationPreviewState = { available: false } | AutomationPreviewAvailable;
+export type AutomationPreviewCapture = AutomationPreviewAvailable & { capturedAt: string; imageDataUrl: string };
 
 export type InputInterruption = {
   source: 'protected_values'|'receipts_only'|'none';
