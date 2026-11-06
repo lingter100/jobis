@@ -159,4 +159,58 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
       .thenReturn(Map.of("changed","target"));
     assertThatThrownBy(()->pc.enqueue(1,app,null,false)).hasMessage("SOURCE_POSITION_CHANGED");
   }
+  @Test void expiredGetAndLatestAreReadOnlyAndPreserveTerminalStates()throws Exception{
+    var d=paired();String app=app();var queued=pc.enqueue(1,app,id(d),false);String job=job(queued);
+    jdbc.update("UPDATE pc_question_job SET expires_at=? WHERE job_id=?",Timestamp.from(Instant.now().minusSeconds(30)),job);
+    String path="/api/v1/application-form-workspaces/"+app+"/pc-jobs/";
+    for(String state:List.of("queued","running","waiting_auth","succeeded","failed","cancelled","expired")){
+      jdbc.update("UPDATE pc_question_job SET state=?,error_code='SYNTHETIC_REASON' WHERE job_id=?",state,job);
+      var beforeJob=jdbc.queryForMap("SELECT * FROM pc_question_job WHERE job_id=?",job);
+      var beforeDevice=jdbc.queryForMap("SELECT * FROM pc_question_device WHERE device_id=?",id(d));
+      var beforeWorkspace=jdbc.queryForMap("SELECT * FROM form_workspace WHERE application_id=?",app);
+      boolean active=List.of("queued","running","waiting_auth").contains(state);
+      for(String suffix:List.of(job,"latest"))mvc.perform(get(path+suffix).with(owner(1)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.state").value(active?"expired":state))
+        .andExpect(jsonPath("$.errorCode").value(active?"PC_JOB_EXPIRED":"SYNTHETIC_REASON"));
+      mvc.perform(get(path+job).with(owner(2))).andExpect(status().isNotFound());
+      assertThat(jdbc.queryForMap("SELECT * FROM pc_question_job WHERE job_id=?",job)).isEqualTo(beforeJob);
+      assertThat(jdbc.queryForMap("SELECT * FROM pc_question_device WHERE device_id=?",id(d))).isEqualTo(beforeDevice);
+      assertThat(jdbc.queryForMap("SELECT * FROM form_workspace WHERE application_id=?",app)).isEqualTo(beforeWorkspace);
+    }
+  }
+  @Test void expiredReadProjectionCannotBeChangedToCancelledOrReclaimed(){
+    var d=paired();String app=app();pc.enqueue(1,app,id(d),false);var running=claim(d);String old=job(running);
+    jdbc.update("UPDATE pc_question_job SET expires_at=? WHERE job_id=?",Timestamp.from(Instant.now().minusSeconds(30)),old);
+    assertThat(pc.view(1,app,old).get("state")).isEqualTo("expired");
+    pc.cancel(1,app,old);
+    assertThat(pc.view(1,app,old).get("state")).isEqualTo("expired");
+    assertThatThrownBy(()->pc.event(id(d),token(d),old,gen(running),lease(running),1,"running",null)).hasMessage("PC_LEASE_LOST");
+    var replacement=pc.enqueue(1,app,id(d),false);
+    assertThat(replacement.get("state")).isEqualTo("queued");assertThat(job(replacement)).isNotEqualTo(old);
+    assertThat(pc.view(1,app,old).get("state")).isEqualTo("expired");
+    var claimed=claim(d);assertThat(job(claimed)).isEqualTo(job(replacement));
+    assertThat(jdbc.queryForObject("SELECT state FROM pc_question_job WHERE job_id=?",String.class,old)).isEqualTo("expired");
+    assertThat(jdbc.queryForObject("SELECT generation FROM pc_question_job WHERE job_id=?",Integer.class,old)).isEqualTo(1);
+    pc.revoke(1,id(d));assertThat(pc.view(1,app,old).get("state")).isEqualTo("expired");
+    assertThat(pc.view(1,app,job(claimed)).get("state")).isEqualTo("cancelled");
+  }
+  @Test void statusReadDoesNotWaitForAJobWriteLock()throws Exception{
+    var d=paired();String app=app();var queued=pc.enqueue(1,app,id(d),false);String job=job(queued);
+    jdbc.update("UPDATE pc_question_job SET expires_at=? WHERE job_id=?",Timestamp.from(Instant.now().minusSeconds(30)),job);
+    var locked=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+    try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+      var writer=pool.submit(()->workspace.tx.executeWithoutResult(tx->{
+        jdbc.queryForList("SELECT id FROM app_member WHERE id=1 FOR UPDATE");
+        jdbc.queryForList("SELECT job_id FROM pc_question_job WHERE job_id=? FOR UPDATE",job);locked.countDown();
+        try{if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("TEST_RELEASE_TIMEOUT");}
+        catch(InterruptedException error){Thread.currentThread().interrupt();throw new AssertionError(error);}
+      }));
+      try{
+        assertThat(locked.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        var read=pool.submit(()->pc.latest(1,app));
+        assertThat(read.get(3,java.util.concurrent.TimeUnit.SECONDS).get("state")).isEqualTo("expired");
+      }finally{release.countDown();writer.get(5,java.util.concurrent.TimeUnit.SECONDS);}
+    }
+    assertThat(jdbc.queryForObject("SELECT state FROM pc_question_job WHERE job_id=?",String.class,job)).isEqualTo("queued");
+  }
 }
