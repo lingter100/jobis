@@ -1,0 +1,158 @@
+"""자연어 추천 질의 GPU 작업자 (S15P31B103-331, ADR-0146).
+
+GPU 서버는 들어오는 연결을 받지 못하므로 개발 AI 서비스의 /api/v1/nl-worker/next 를 long poll 해서
+문장을 받아 오고, 8B 모델로 추천 조건 JSON을 만들어 /results/{id} 로 돌려준다.
+전송 경로는 ADR-0143 작업자와 같다: HTTPS origin(기본 개발 사이트), 직접 연결이 막힌 망에서는
+미리 구성된 SSH local forward 포트(NL_WORKER_CONNECT_PORT)로 접속하되 원래 Host·SNI·인증서 검증은 유지한다.
+토큰은 NL_WORKER_TOKEN 환경 변수로만 받으며 출력·로그에 남기지 않는다.
+
+  # 서버 연결 없이 모델 해석만 확인
+  python nl_query_worker.py --test "서울 신입 AI 개발" "부산 공기업 사무직"
+  # 작업자 실행 (Device0만 보이게)
+  CUDA_VISIBLE_DEVICES=<Device0> NL_WORKER_TOKEN=... python nl_query_worker.py
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+
+CATEGORIES = ["경영·사무", "마케팅·광고·홍보", "무역·유통", "IT·인터넷", "생산·제조", "영업·고객상담", "건설", "금융",
+              "연구개발·설계", "디자인", "미디어", "전문·특수직"]
+EMPLOYMENT = ["신입", "경력", "정규직", "인턴", "계약직"]
+COMPANY = ["대기업", "공기업", "중견기업", "기타기업"]
+REGIONS = ["서울", "경기", "인천", "부산", "대구", "광주", "대전", "울산", "세종", "강원", "충북", "충남", "전북", "전남",
+           "경북", "경남", "제주", "재택", "해외"]
+DEFAULT_ORIGIN = "https://k15b103.p.ssafy.io:28443"
+TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}\Z")
+
+
+def schema(allowed=None):
+    allowed = allowed or {"categories": CATEGORIES, "employmentTypes": EMPLOYMENT, "companyTypes": COMPANY,
+                          "regions": REGIONS}
+
+    def enum_list(values, most):
+        return {"type": "array", "items": {"type": "string", "enum": list(dict.fromkeys(values))}, "maxItems": most}
+
+    return {
+        "type": "object", "additionalProperties": False, "required": ["conditions", "profile"],
+        "properties": {
+            "conditions": {
+                "type": "object", "additionalProperties": False,
+                "required": ["categories", "employmentTypes", "companyTypes", "regions"],
+                "properties": {"categories": enum_list(allowed["categories"], 3),
+                               "employmentTypes": enum_list(allowed["employmentTypes"], 3),
+                               "companyTypes": enum_list(allowed["companyTypes"], 4),
+                               "regions": enum_list(allowed["regions"], 5)}},
+            "profile": {
+                "type": "object", "additionalProperties": False, "required": ["skills"],
+                "properties": {"skills": {"type": "array", "maxItems": 15,
+                                          "items": {"type": "string", "minLength": 1, "maxLength": 40}}}},
+        },
+    }
+
+
+SYSTEM = (
+    "너는 채용 공고 추천 검색 조건을 만드는 도우미다. 구직자의 문장을 읽고 JSON만 출력한다.\n"
+    "- conditions는 문장에 적혀 있거나 분명히 뜻하는 것만 고른다. 언급이 없으면 빈 배열로 둔다(추측 금지).\n"
+    "- categories: 희망 직무 분야. employmentTypes: 신입/경력/정규직/인턴/계약직. companyTypes: 대기업/공기업/중견기업/"
+    "기타기업(스타트업·중소기업 포함). regions: 시·도 이름(판교·분당·수원은 경기, 강남·여의도는 서울), 원격은 재택.\n"
+    "- profile.skills: 구직자가 가진 기술·도구·자격·역량 키워드(예: Python, Spring, 회계, 데이터 분석). 조건 단어는 넣지 않는다."
+)
+EXAMPLES = [
+    ("판교 스타트업에서 백엔드 경력 3년, Java랑 Spring 써요",
+     {"conditions": {"categories": ["IT·인터넷"], "employmentTypes": ["경력"], "companyTypes": ["기타기업"],
+                     "regions": ["경기"]}, "profile": {"skills": ["Java", "Spring", "백엔드"]}}),
+    ("공공기관 사무직 신입 자리 찾아요. 컴활 1급 있어요",
+     {"conditions": {"categories": ["경영·사무"], "employmentTypes": ["신입"], "companyTypes": ["공기업"], "regions": []},
+      "profile": {"skills": ["컴퓨터활용능력 1급"]}}),
+]
+
+
+def messages(text):
+    out = [{"role": "system", "content": SYSTEM}]
+    for q, a in EXAMPLES:
+        out += [{"role": "user", "content": q}, {"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}]
+    return out + [{"role": "user", "content": text[:1000]}]
+
+
+class Model:
+    def __init__(self, path, gpu_mem):
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        from vllm import LLM, SamplingParams
+        from vllm.sampling_params import StructuredOutputsParams
+
+        self.llm = LLM(model=path, max_model_len=4096, gpu_memory_utilization=gpu_mem, limit_mm_per_prompt={"image": 0})
+        self._params = lambda allowed: SamplingParams(
+            temperature=0.0, max_tokens=400,
+            structured_outputs=StructuredOutputsParams(json=schema(allowed), disable_any_whitespace=True))
+
+    def parse(self, text, allowed=None):
+        out = self.llm.chat([messages(text)], self._params(allowed), use_tqdm=False)[0].outputs[0]
+        return json.loads(out.text)
+
+
+def connection(origin, connect_port):
+    import httpx
+
+    if not connect_port:
+        return origin, {}, {}
+    configured = httpx.URL(origin)
+    return (f"https://127.0.0.1:{int(connect_port)}", {"Host": configured.netloc.decode("ascii")},
+            {"sni_hostname": configured.raw_host.decode("ascii")})
+
+
+def serve(model, origin, token, connect_port):
+    import httpx
+
+    base, host, ext = connection(origin, connect_port)
+    headers = {"x-nl-worker-token": token, **host}
+    client = httpx.Client(verify=True, trust_env=False, follow_redirects=False, timeout=40)
+    backoff = 1
+    print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", flush=True)
+    while True:
+        try:
+            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20}, headers=headers, extensions=ext)
+            if r.status_code == 204:
+                backoff = 1
+                continue
+            if r.status_code != 200:
+                raise RuntimeError(f"next HTTP {r.status_code}")  # 404면 토큰·설정 불일치
+            job = r.json()
+            started = time.time()
+            try:
+                result = model.parse(job["text"], job.get("allowed"))
+            except Exception as exc:  # noqa: BLE001 -- 한 질의 실패로 작업자를 멈추지 않는다(서버는 규칙 해석으로 응답)
+                print("[nl-worker] 해석 실패", type(exc).__name__, flush=True)
+                continue
+            client.post(f"{base}/api/v1/nl-worker/results/{job['id']}", json=result, headers=headers, extensions=ext)
+            print(f"[nl-worker] 응답 {time.time() - started:.2f}초", flush=True)  # 질의 문장은 남기지 않는다
+            backoff = 1
+        except Exception as exc:  # noqa: BLE001 -- 망·서버 재시작은 잠시 뒤 다시 붙는다
+            print("[nl-worker] 연결 오류", type(exc).__name__, str(exc)[:80], flush=True)
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=os.environ.get("NL_WORKER_MODEL", "Qwen/Qwen3-VL-8B-Instruct"))
+    ap.add_argument("--gpu-mem", type=float, default=float(os.environ.get("NL_WORKER_GPU_MEM", "0.22")))
+    ap.add_argument("--test", nargs="*", help="서버 없이 문장 해석만 해 본다")
+    a = ap.parse_args()
+    token = os.environ.get("NL_WORKER_TOKEN", "")
+    if a.test is None and not TOKEN_RE.fullmatch(token):
+        sys.exit("NL_WORKER_TOKEN(43자 이상 URL-safe 난수)이 필요하다")
+    model = Model(a.model, a.gpu_mem)
+    if a.test is not None:
+        for text in a.test:
+            t = time.time()
+            print(json.dumps({"text": text, "parsed": model.parse(text), "sec": round(time.time() - t, 2)},
+                             ensure_ascii=False), flush=True)
+        return
+    serve(model, os.environ.get("NL_WORKER_ORIGIN", DEFAULT_ORIGIN), token, os.environ.get("NL_WORKER_CONNECT_PORT"))
+
+
+if __name__ == "__main__":
+    main()
