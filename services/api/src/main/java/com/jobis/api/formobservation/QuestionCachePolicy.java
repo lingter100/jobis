@@ -17,7 +17,7 @@ final class QuestionCachePolicy {
     out.put("previewReusable", false); out.put("authenticatedReusable", false);
     out.put("observedAt", null); out.put("refreshAfter", null);
     out.put("reason", observation == null ? "NOT_COLLECTED" : "CONTEXT_RECHECK_REQUIRED");
-    if (observation == null || !"private-lg-question-observation.v1".equals(observation.get("contractVersion"))
+    if (observation == null || !("private-lg-question-observation.v1".equals(observation.get("contractVersion"))||"generic-question-observation.v1".equals(observation.get("contractVersion")))
         || !(observation.get("collection") instanceof Map<?,?> collection)) return out;
     Instant observed;
     try { observed = Instant.parse((String)collection.get("observedAt")); }
@@ -27,6 +27,13 @@ final class QuestionCachePolicy {
     if (!unchanged) return out;
     if (observed.isAfter(now) || !now.isBefore(observed.plusSeconds(FRESH_SECONDS))) {
       out.put("reason", "REFRESH_REQUIRED"); return out;
+    }
+    if("generic-question-observation.v1".equals(observation.get("contractVersion"))){
+      // 재표시는 부분 관찰 재사용일 뿐, 전체 양식이 확인됐다는 뜻이 아니다.
+      boolean nonempty=collection.get("pages") instanceof List<?> pages&&pages.stream().anyMatch(p->p instanceof Map<?,?> page&&page.get("questions") instanceof List<?> qs&&!qs.isEmpty());
+      if(!nonempty){out.put("reason","PARTIAL_RESULT");return out;}
+      out.put("previewReusable",true);out.put("authenticatedReusable",Boolean.TRUE.equals(observation.get("includeAuthenticated")));
+      out.put("reason","SAVED_PARTIAL_QUESTIONS");return out;
     }
     // 일부 분야의 실패·빈 결과를 전체 문항을 확인한 캐시로 취급하지 않는다.
     if (!(collection.get("sectors") instanceof List<?> sectors) || sectors.isEmpty()

@@ -19,7 +19,12 @@ public class PcAgentController {
   @PostMapping("/pairings") ResponseEntity<?> begin(@RequestBody Pairing value,HttpServletRequest request){return ok(service.begin(value.label(),request.getRemoteAddr()));}
   @GetMapping("/devices/{device}") ResponseEntity<?> status(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth,
       @RequestHeader(value="X-Jobis-Capabilities",required=false) String capabilities){return ok(service.status(device.toString(),token(auth),WebActionProgramInput.supportsGeneric(capabilities)));}
-  @PostMapping("/devices/{device}/claim") ResponseEntity<?> claim(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth){return ok(service.claim(device.toString(),token(auth)));}
+  @PostMapping("/devices/{device}/claim") ResponseEntity<?> claim(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth,
+      @RequestHeader(value="X-Jobis-Capabilities",required=false) String capabilities){return ok(service.claim(device.toString(),token(auth),capabilities!=null&&java.util.Arrays.stream(capabilities.split(",")).map(String::trim).anyMatch("generic-question.v1"::equals)));}
+  @PostMapping("/devices/{device}/jobs/{job}/question-suggestions") ResponseEntity<?> questions(@PathVariable UUID device,@PathVariable UUID job,
+      @RequestHeader(value="Authorization",required=false) String auth,@RequestBody byte[] bytes){
+    return ok(service.suggestQuestions(device.toString(),token(auth),job.toString(),QuestionSuggestionInput.parse(bytes)));
+  }
   @PostMapping("/devices/{device}/revoke") ResponseEntity<?> revoke(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth){service.disconnect(device.toString(),token(auth));return ok(java.util.Map.of("revoked",true));}
   @PostMapping("/devices/{device}/jobs/{job}/events") ResponseEntity<?> event(@PathVariable UUID device,@PathVariable UUID job,@RequestHeader(value="Authorization",required=false) String auth,@RequestBody Event value){return ok(service.event(device.toString(),token(auth),job.toString(),value.generation(),value.leaseToken(),value.sequence(),value.state(),value.errorCode()));}
   @PostMapping("/devices/{device}/jobs/{job}/result") ResponseEntity<?> result(@PathVariable UUID device,@PathVariable UUID job,@RequestHeader(value="Authorization",required=false) String auth,@RequestHeader("X-Job-Generation") long generation,@RequestHeader("X-Job-Lease") String lease,@RequestBody byte[] value){return ok(service.complete(device.toString(),token(auth),job.toString(),generation,lease,value));}
