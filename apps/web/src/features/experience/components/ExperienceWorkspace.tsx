@@ -11,6 +11,8 @@ import {
   Download,
   FileText,
   Eye,
+  Info,
+  Upload,
   Plus,
   Save,
   Search,
@@ -388,7 +390,7 @@ function ExperienceEditor({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="제목·사용 기술 검색"
-                  className="w-full min-w-0 text-sm outline-none"
+                  className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-[#667085]"
                 />
               </label>
               <div className="mb-3 flex items-center justify-between gap-2 text-xs text-[#89929e]">
@@ -463,8 +465,9 @@ function ExperienceEditor({
                 type="button"
                 disabled={locked}
                 onClick={importDraft}
-                className="mt-5 min-h-11 w-full shrink-0 rounded-lg border border-[#d8dde5] bg-white text-sm font-medium text-[#475467] hover:bg-accent"
+                className="mt-5 inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-[#d8dde5] bg-white text-sm font-medium text-[#475467] hover:bg-accent"
               >
+                <Upload aria-hidden className="size-4" />
                 기존 초안 가져오기
               </button>
             </div>
@@ -632,7 +635,7 @@ function ExperienceEditor({
                     value={form.title}
                     onChange={(event) => setForm({ ...form, title: event.target.value })}
                     placeholder="경험에 이름을 붙여주세요"
-                    className="mt-2 w-full border-b border-[#bfc6cf] bg-transparent pb-3 text-xl outline-none focus:border-primary"
+                    className="mt-2 w-full border-b border-[#bfc6cf] bg-transparent pb-3 text-xl outline-none placeholder:text-[#7c838e] focus:border-primary"
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -724,7 +727,10 @@ function ExperienceEditor({
                     ] as const
                   ).map(({ field, number, title, hint, limit }) => (
                     <div key={field} className="group flex min-w-0 flex-col">
-                      <span className="flex items-center gap-2.5">
+                      <label
+                        htmlFor={`experience-${field}`}
+                        className="flex w-fit cursor-text items-center gap-2.5"
+                      >
                         <span className="text-sm font-semibold text-primary">{number}</span>
                         <span className="text-base font-bold text-[#252936]">{title}</span>
                         {field === "content" ? (
@@ -736,8 +742,9 @@ function ExperienceEditor({
                             선택
                           </span>
                         )}
-                      </span>
+                      </label>
                       <textarea
+                        id={`experience-${field}`}
                         required={field === "content"}
                         aria-label={title}
                         maxLength={limit}
@@ -747,14 +754,16 @@ function ExperienceEditor({
                           setForm((previous) => ({ ...previous, [field]: event.target.value }))
                         }
                         placeholder={hint}
-                        className="mt-2 min-h-[72px] w-full resize-y rounded-lg border border-[#cdd3dc] bg-white px-3 py-2 text-sm leading-6 text-[#344054] outline-none placeholder:text-[#96a1ae] focus:border-primary focus:ring-2 focus:ring-primary/10"
+                        className="mt-2 min-h-[72px] w-full resize-y rounded-lg border border-[#cdd3dc] bg-white px-3 py-2 text-sm leading-6 text-[#344054] outline-none placeholder:text-[#737d8b] hover:border-[#aab4c0] focus:border-primary focus:ring-2 focus:ring-primary/10"
                       />
                       {field === "action" && (
                         <details
                           className="mt-2 text-xs text-[#667085]"
                           open={form.role ? true : undefined}
                         >
-                          <summary className="cursor-pointer">내 역할 별도로 기록</summary>
+                          <summary className="w-fit cursor-pointer rounded py-1 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            내 역할 별도로 기록
+                          </summary>
                           <label className="mt-2 block">
                             <span className="sr-only">내 역할</span>
                             <input
@@ -860,6 +869,7 @@ function ExperienceEditor({
                   "로그인 상태를 확인하고 있습니다."
                 ) : authStatus === "unavailable" ? (
                   <>
+                    <Info aria-hidden className="size-4 shrink-0 text-[#bd741b]" />
                     <span className="sm:hidden">
                       현재 서버 저장을 쓸 수 없어요. 파일로 보관해 주세요.
                     </span>
@@ -921,11 +931,19 @@ function ExperienceEditor({
                   <Copy className="size-4" />
                   내용 복사
                 </button>
+                <span className="ml-auto hidden items-center gap-1.5 text-xs text-[#667085] xl:inline-flex">
+                  <Info aria-hidden className="size-3.5" />
+                  {authStatus !== "authenticated"
+                    ? "서버 저장 불가"
+                    : !dirty && exists
+                      ? "저장됨"
+                      : "저장 대기"}
+                </span>
                 <button
                   disabled={!canSave}
                   aria-label="경험 저장"
                   type="submit"
-                  className="ml-auto flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold whitespace-nowrap text-white hover:bg-primary/90 disabled:opacity-50 sm:px-6 sm:text-sm"
+                  className="ml-auto flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold whitespace-nowrap text-white hover:bg-primary/90 disabled:opacity-50 sm:px-6 sm:text-sm xl:ml-0"
                 >
                   {exists && !dirty ? <Check className="size-4" /> : <Save className="size-4" />}
                   {busy ? "처리 중…" : "경험 저장"}
