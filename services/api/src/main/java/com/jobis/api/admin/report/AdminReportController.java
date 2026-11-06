@@ -1,5 +1,6 @@
 package com.jobis.api.admin.report;
 
+import com.jobis.api.admin.member.SuspendMemberRequest;
 import com.jobis.api.admin.report.AdminReportViews.BundlePage;
 import com.jobis.api.admin.report.AdminReportViews.Detail;
 import com.jobis.api.auth.web.AuthenticatedMember;
@@ -62,8 +63,9 @@ public class AdminReportController {
   Detail suspendMember(
       @AuthenticationPrincipal AuthenticatedMember admin,
       @PathVariable Long memberId,
-      @Valid @RequestBody ReportActionRequest request) {
-    return reportService.suspendMember(admin.id(), memberId, request.reason());
+      @Valid @RequestBody SuspendMemberRequest request) {
+    return reportService.suspendMember(
+        admin.id(), memberId, request.typeOrDefault(), request.reason());
   }
 
   @PostMapping("/{targetType}/{targetId}/reject")

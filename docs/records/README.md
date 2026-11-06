@@ -55,11 +55,15 @@
 | [TS-0043](troubleshooting/0043-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
 | [TS-0044](troubleshooting/0044-posting-list-reconnect.md) | 목록 갱신의 공고별 DB 재연결 지연 | ai | 해결 (로컬) |
 | [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
-| [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 진행 중 |
+| [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 해결 |
 | [TS-0047](troubleshooting/0047-local-qwen-json-evidence.md) | 로컬 JSON 제약과 공고 근거 계약 실패 구분 | ai | 원인 확인 |
 | [TS-0048](troubleshooting/0048-posting-semantic-validation.md) | 공고 근거 검사에서 분류 오류·누락 통과 수정 | ai | 검증 로직 수정 완료 |
 | [TS-0049](troubleshooting/0049-posting-batch-publication.md) | 공고 묶음 실행의 허위 완료와 재분석 게시 경합 수정 | ai | 해결 |
 | [TS-0050](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
+| [TS-0051](troubleshooting/0051-company-api-proxy-routing.md) | 기업정보 API 프록시 누락으로 인한 인증 오류 | infra | 배포 확인 대기 |
+| [TS-0052](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
+| [TS-0053](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
+| [TS-0054](troubleshooting/0054-withdrawal-policy-member-fk.md) | 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패 | api | 해결 |
 
 ## 실험
 
@@ -137,7 +141,7 @@
 | [EXP-0072](experiments/0072-posting-tables-development.md) | 중앙 팀 분석 공고 표의 개발 배포 검증 | ai | 완료 |
 | [EXP-0073](experiments/0073-home-live-postings.md) | 홈 실제 공고 연결 검증 | web | 완료 (로컬) |
 | [EXP-0074](experiments/0074-posting-list-connection-reuse.md) | 공고 목록 갱신 DB 연결 재사용 검증 | ai | 완료 (로컬) |
-| [EXP-0075](experiments/0075-desktop-preview-compression-memory.md) | 데스크톱 프리뷰 압축 메모리 완화 비교 | infra | 진행 중 |
+| [EXP-0075](experiments/0075-desktop-preview-compression-memory.md) | 데스크톱 프리뷰 압축 메모리 완화 비교 | infra | 완료 |
 | [EXP-0078](experiments/0078-posting-work-conditions.md) | 팀 모델 근무조건 여섯 항목 확장 검증 | ai | CPU 완료·GPU 생략 |
 | [EXP-0079](experiments/0079-posting-qwen-v4-validation.md) | 기본 Qwen3 VL 8B의 개발 공고 전체 항목 검증 | ai | 완료 (대체 실패) |
 | [EXP-0081](experiments/0081-posting-h200-v4-validation.md) | H200 팀 8B 모델의 공고 전체 항목 검증 | ai | 완료 (의미 정확도 미충족) |
@@ -151,4 +155,6 @@
 | [EXP-0153](experiments/0153-posting-extract-registered-start.md) | 공고 분석 고용24 등록일시의 접수 시작 오인 후처리 | ai | 완료 |
 | [EXP-0155](experiments/0155-posting-extract-8b-epoch-rank.md) | 공고 분석 8B 학습 반복 횟수와 LoRA rank | ai | 완료 (미채택) |
 | [EXP-0156](experiments/0156-posting-extract-job-name-suffix.md) | 공고 분석 직무명의 인원·경력·채용 꼬리 제거 후처리 | ai | 완료 (미채택) |
-| [EXP-0157](experiments/0157-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |
+| [EXP-0157](experiments/0157-cover-letter-ai-generation.md) | 자소서 AI 초안 생성과 첨삭 계약 검증 | ai | 완료 (계약·합성, 실모델 후속) |
+| [EXP-0158](experiments/0158-cover-letter-ai-gms-migration.md) | 자소서 AI GMS 전환 계약 검증 | ai | 완료 (계약·회귀, 실모델 후속) |
+| [EXP-0159](experiments/0159-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |

@@ -62,12 +62,7 @@ export function CompanyExplorer() {
     <div className="flex-1 bg-background pb-20 text-foreground">
       <section className="bg-white">
         <Container size="content" className="pt-5 pb-6 md:pt-7">
-          <span className="inline-block rounded bg-[#f3edf9] px-2 py-0.5 text-xs font-medium text-[#9273b8]">
-            데이터랩
-          </span>
-          <h1 className="mt-2 text-xl font-bold text-foreground md:text-2xl">
-            기업정보를 확인해 보세요 ✔️
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#243746]">기업정보</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             기업별 기본정보, 주요 사업과 직무·채용 정보를 살펴보세요.
             <br />
@@ -86,11 +81,11 @@ export function CompanyExplorer() {
               aria-invalid={!!validation}
               aria-describedby={validation ? "company-validation" : undefined}
               placeholder="궁금한 기업의 이름을 입력해 주세요"
-              className="h-10 w-full rounded border border-transparent bg-[#f4f4f4] pr-12 pl-4 text-sm outline-none placeholder:text-[#999] focus:border-primary focus:ring-2 focus:ring-ring/10"
+              className="h-12 w-full rounded-xl border border-[#d8e2eb] bg-white pr-12 pl-4 text-base outline-none placeholder:text-[#82909f] focus:border-primary focus:ring-2 focus:ring-primary/10"
             />
             <button
               type="submit"
-              className="absolute top-0 right-0 flex h-10 w-11 items-center justify-center text-[#999] hover:text-primary"
+              className="absolute top-0 right-0 flex h-12 w-12 items-center justify-center text-[#999] hover:text-primary"
             >
               <Search aria-hidden className="size-5" />
               <span className="sr-only">검색</span>
@@ -113,26 +108,29 @@ export function CompanyExplorer() {
               </button>
             ))}
           </div>
+          {keyword && (
+            <button
+              type="button"
+              onClick={() => {
+                setKeyword("");
+                setInput("");
+                setSearchPage(1);
+                setValidation("");
+              }}
+              className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-primary hover:bg-accent"
+            >
+              <X aria-hidden className="size-4" />
+              검색 초기화
+            </button>
+          )}
           {previewState.status === "ready" && previewState.data.items.length > 0 && (
             <section className="mt-8" aria-label="검색 기업 미리보기">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-base font-semibold text-[#333]">
                   {keyword
                     ? `‘${keyword}’ 검색 결과 ${previewState.data.total}건`
-                    : "기업 미리보기 🏢"}
+                    : "주요 기업 살펴보기"}
                 </h2>
-                {keyword && (
-                  <button
-                    onClick={() => {
-                      setKeyword("");
-                      setInput("");
-                      setSearchPage(1);
-                    }}
-                    className="text-xs text-muted-foreground underline"
-                  >
-                    검색 결과 닫기
-                  </button>
-                )}
               </div>
               <div
                 className={
@@ -185,7 +183,14 @@ export function CompanyExplorer() {
           )}
           {keyword && searchState.status === "error" && (
             <p role="alert" className="mt-5 text-sm text-destructive">
-              {searchState.message}
+              {searchState.message}{" "}
+              <button
+                type="button"
+                onClick={() => setRevision((value) => value + 1)}
+                className="min-h-9 px-2 font-semibold underline underline-offset-2"
+              >
+                다시 검색
+              </button>
             </p>
           )}
           {keyword && searchState.status === "ready" && !searchState.data.items.length && (
@@ -202,7 +207,7 @@ export function CompanyExplorer() {
             (state.status === "loading" || !!state.data.quickItems?.length) && (
               <section className="mb-8" aria-labelledby="quick-company-heading">
                 <h2 id="quick-company-heading" className="mb-3 text-base font-semibold text-[#333]">
-                  기업 바로 찾아보기 🏢
+                  기업 바로 찾아보기
                 </h2>
                 <div className="grid grid-cols-4 overflow-hidden rounded border border-[#eee] bg-white md:grid-cols-8">
                   {state.status === "ready"
@@ -334,6 +339,8 @@ function CompanyCard({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button
+          title={company.name}
+          aria-label={`${company.name} 기업정보 보기`}
           className={
             featured
               ? "group flex min-h-36 w-full items-center gap-5 rounded-lg border border-[#eee] bg-white px-5 py-4 text-left transition hover:border-primary/30 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-primary"
@@ -364,7 +371,9 @@ function CompanyCard({
               <ChevronRight className="ml-auto hidden size-4 shrink-0 text-[#bbb] sm:block" />
             </>
           ) : (
-            <h3 className="w-full truncate text-xs text-[#333] sm:text-sm">{company.name}</h3>
+            <h3 className="mt-1 line-clamp-2 min-h-10 w-full text-xs leading-5 font-medium text-[#344054] sm:text-sm">
+              {company.name}
+            </h3>
           )}
         </button>
       </DialogTrigger>

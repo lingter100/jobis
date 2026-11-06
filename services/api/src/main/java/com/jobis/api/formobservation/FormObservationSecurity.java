@@ -60,6 +60,7 @@ public class FormObservationSecurity {
             if (status != 0) {
               response.setStatus(status);
               response.setContentType("application/json");
+              response.setCharacterEncoding(StandardCharsets.UTF_8.name());
               mapper.writeValue(response.getWriter(), ApiError.of(code, "내부 양식 저장 인증을 확인하세요."));
               return;
             }

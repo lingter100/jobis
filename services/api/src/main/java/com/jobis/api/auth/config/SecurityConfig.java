@@ -4,6 +4,7 @@ import com.jobis.api.auth.security.PasswordChangeRequiredFilter;
 import com.jobis.api.auth.security.SessionAuthenticationFilter;
 import com.jobis.api.common.api.ApiError;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -74,10 +75,13 @@ public class SecurityConfig {
                     .requestMatchers(
                         HttpMethod.POST,
                         "/api/v1/auth/signup",
+                        "/api/v1/auth/signup/email-verification/request",
+                        "/api/v1/auth/signup/email-verification/confirm",
                         "/api/v1/auth/login",
                         "/api/v1/auth/google",
                         "/api/v1/auth/password-reset/request",
                         "/api/v1/auth/password-reset/confirm",
+                        "/api/v1/auth/find-email",
                         "/api/v1/admin/auth/login",
                         "/api/v1/account/email-verification/confirm")
                     .permitAll()
@@ -91,6 +95,13 @@ public class SecurityConfig {
                     .requestMatchers(
                         HttpMethod.GET, "/api/v1/notices", "/api/v1/notices/*", "/api/v1/faqs")
                     .permitAll()
+                    // 관리자 계정 관리는 최고 관리자만 한다 (ADR-0090).
+                    .requestMatchers("/api/v1/admin/accounts", "/api/v1/admin/accounts/**")
+                    .hasRole("SUPER_ADMIN")
+                    // 개인정보 조회 기록 점검도 최고 관리자만 한다 (ADR-0088).
+                    .requestMatchers(
+                        "/api/v1/admin/privacy-access-logs", "/api/v1/admin/privacy-access-logs/**")
+                    .hasRole("SUPER_ADMIN")
                     // 관리자 화면을 숨기는 것과 별개로 서버에서 매 요청 관리자 역할을 검사한다 (WF-ADM-01).
                     .requestMatchers("/api/v1/admin/**")
                     .hasRole("ADMIN")
@@ -155,6 +166,7 @@ public class SecurityConfig {
       throws IOException {
     response.setStatus(status.value());
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
     objectMapper.writeValue(response.getWriter(), ApiError.of(code, message));
   }
 }

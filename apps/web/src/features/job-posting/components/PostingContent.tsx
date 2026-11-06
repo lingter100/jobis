@@ -163,7 +163,7 @@ function PositionText({
   const preparing = ["queued", "running", "deferred"].includes(refreshState ?? "");
   const link = position?.applyUrl || applyUrl;
   return (
-    <div className="flex min-h-[160px] flex-col items-center justify-center gap-3 rounded-md bg-ivory px-4 py-6 text-center text-sm text-[#777]">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-[#e1e7ed] bg-[#f8fafc] px-4 py-4 text-sm text-[#475467]">
       <p role="status" aria-live="polite">
         {loading
           ? "공고 원문을 불러오는 중입니다…"

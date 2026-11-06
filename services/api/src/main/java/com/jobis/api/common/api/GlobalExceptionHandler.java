@@ -7,6 +7,7 @@ import com.jobis.api.faq.FaqException;
 import com.jobis.api.inquiry.InquiryException;
 import com.jobis.api.notice.NoticeException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,7 +27,12 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(AuthException.class)
   ResponseEntity<ApiError> handleAuthException(AuthException exception) {
     return ResponseEntity.status(exception.getStatus())
-        .body(ApiError.of(exception.getCode(), exception.getMessage()));
+        .body(
+            new ApiError(
+                exception.getCode(),
+                exception.getMessage(),
+                Instant.now(),
+                exception.getDetails()));
   }
 
   @ExceptionHandler(AdminException.class)

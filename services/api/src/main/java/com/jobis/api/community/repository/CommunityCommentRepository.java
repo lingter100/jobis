@@ -1,6 +1,7 @@
 package com.jobis.api.community.repository;
 
 import com.jobis.api.community.domain.CommunityComment;
+import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -8,6 +9,16 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface CommunityCommentRepository extends JpaRepository<CommunityComment, Long> {
+
+  /** 작성자의 댓글 중 접수 신고가 있는 것. 이용 정지 때 함께 숨긴다 (CommunityModerationService). */
+  @Query(
+      "select c from CommunityComment c where c.author.id = :memberId and exists ("
+          + " select 1 from ContentReport r"
+          + " where r.targetType = com.jobis.api.community.domain.ReportTargetType.COMMENT"
+          + " and r.targetId = c.id"
+          + " and r.status = com.jobis.api.community.domain.ReportStatus.RECEIVED)"
+          + " order by c.id")
+  List<CommunityComment> findWithReceivedReportsByAuthor(@Param("memberId") Long memberId);
 
   /** 오래된 댓글부터. 숨긴 댓글과 조회자가 차단한 회원의 댓글은 뺀다. */
   @Query(

@@ -1,3 +1,6 @@
+/** 고객센터 탭 */
+export type SupportTab = "notice" | "faq" | "inquiry";
+
 /** 화면 경로. 링크·메뉴는 문자열 대신 이 상수를 사용한다. */
 export const ROUTES = {
   home: "/",
@@ -24,8 +27,13 @@ export const ROUTES = {
   communityBlocks: "/community/blocks",
   /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
+  /** 주제별 글. 정적 export라 id를 쿼리로 넘긴다. */
+  communityTopic: (topicId: number) => `/community/topic/?id=${topicId}`,
+  /** 주제를 미리 채운 글쓰기 */
+  communityWriteWithTopic: (topicId: number) => `/community/write/?topic=${topicId}`,
   auth: "/auth",
   forgotPassword: "/auth/forgot-password",
+  findEmail: "/auth/find-email",
   resetPassword: "/auth/reset-password",
   account: "/account",
   accountPassword: "/account/password",
@@ -36,17 +44,27 @@ export const ROUTES = {
   myInquiries: "/account/inquiries",
   faq: "/faq",
   notices: "/notices",
+  /** 고객센터. 공지사항·FAQ·1:1 문의 탭을 쿼리로 고른다. */
+  support: (tab: SupportTab = "notice") => `/support/?tab=${tab}`,
+  /** 고객센터 1:1 문의 탭에서 해당 문의를 펼친다 (문의 답변 알림). */
+  supportInquiry: (inquiryId: number) => `/support/?tab=inquiry&inquiry=${inquiryId}`,
   /** 공지 상세. 정적 export라 id를 쿼리로 넘긴다. */
   noticeView: (noticeId: number) => `/notices/view/?id=${noticeId}`,
   /** 관리자 영역. 사용자 화면과 분리된 레이아웃·로그인을 쓴다 (ADR-0072) */
   admin: "/admin",
   adminLogin: "/admin/login",
   adminPassword: "/admin/password",
+  /** 관리자 내 계정 (SC-38) */
+  adminMe: "/admin/me",
   adminNotices: "/admin/notices",
   adminFaqs: "/admin/faqs",
   adminInquiries: "/admin/inquiries",
   adminUsers: "/admin/users",
+  /** 회원 상세. 정적 export라 id를 쿼리로 넘긴다. */
+  adminUserView: (memberId: number) => `/admin/users/view/?id=${memberId}`,
   adminAccounts: "/admin/admins",
+  /** 개인정보 조회 기록 점검 (최고 관리자) */
+  adminPrivacyLogs: "/admin/privacy-logs",
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",

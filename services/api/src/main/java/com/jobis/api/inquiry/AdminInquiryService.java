@@ -38,6 +38,7 @@ public class AdminInquiryService {
   private final MemberRepository memberRepository;
   private final InquiryService inquiryService;
   private final AdminAuditService auditService;
+  private final InquiryAnswerNotifier answerNotifier;
   private final Clock clock;
 
   public AdminInquiryService(
@@ -47,6 +48,7 @@ public class AdminInquiryService {
       MemberRepository memberRepository,
       InquiryService inquiryService,
       AdminAuditService auditService,
+      InquiryAnswerNotifier answerNotifier,
       Clock clock) {
     this.inquiryRepository = inquiryRepository;
     this.messageRepository = messageRepository;
@@ -54,6 +56,7 @@ public class AdminInquiryService {
     this.memberRepository = memberRepository;
     this.inquiryService = inquiryService;
     this.auditService = auditService;
+    this.answerNotifier = answerNotifier;
     this.clock = clock;
   }
 
@@ -94,7 +97,10 @@ public class AdminInquiryService {
         .orElseThrow(InquiryException::notFound);
   }
 
-  /** 대화에 답변을 이어 쓴다. 감사 로그에는 본문 없이 글자 수와 첨부 수만 남긴다. */
+  /**
+   * 대화에 답변을 이어 쓴다. 감사 로그에는 본문 없이 글자 수와 첨부 수만 남긴다. 새로 저장한 답변이면 사용자에게 서비스 알림을 남기고, 답변 받을
+   * 이메일을 적은 문의면 저장 뒤 안내 메일을 보낸다(재전송이면 다시 알리지 않는다).
+   */
   public MessageResult answer(
       Long adminId, Long inquiryId, InquiryMessageRequest request, List<MultipartFile> files) {
     Inquiry inquiry = inquiryRepository.findById(inquiryId).orElseThrow(InquiryException::notFound);
@@ -117,6 +123,7 @@ public class AdminInquiryService {
               saved.getId().toString(),
               null,
               detail);
+          answerNotifier.answered(saved);
         });
   }
 

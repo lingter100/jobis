@@ -24,6 +24,14 @@ public class Member {
   @Column(nullable = false, unique = true, length = 30)
   private String nickname;
 
+  /** 실명. 아이디 찾기 본인 확인용이며 기존·Google 회원은 비어 있을 수 있다 (ADR-0089). */
+  @Column(name = "real_name", length = 50)
+  private String realName;
+
+  /** 휴대폰 번호. 숫자만 저장하며 인증하지 않은 값이다 (ADR-0089). */
+  @Column(name = "phone_number", length = 20)
+  private String phoneNumber;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 20)
   private MemberRole role;
@@ -37,6 +45,10 @@ public class Member {
 
   @Column(name = "suspend_reason", length = 500)
   private String suspendReason;
+
+  /** 정지 종료 시각. 정지 상태에서 null이면 영구 정지다 (ADR-0087). */
+  @Column(name = "suspended_until")
+  private Instant suspendedUntil;
 
   /** 발급한 관리자 계정은 서비스 이용자가 아니라 동의 시각이 없다 (ADR-0072). */
   @Column(name = "terms_agreed_at")
@@ -82,10 +94,17 @@ public class Member {
     return member;
   }
 
+  /** 기한 없이 정지한다. 관리자 계정의 이용 중지·해지도 이것을 쓴다. */
   public void suspend(String reason, Instant now) {
+    suspend(reason, null, now);
+  }
+
+  /** @param until 정지 종료 시각. null이면 영구 정지 */
+  public void suspend(String reason, Instant until, Instant now) {
     this.status = MemberStatus.SUSPENDED;
     this.suspendedAt = now;
     this.suspendReason = reason;
+    this.suspendedUntil = until;
     this.updatedAt = now;
   }
 
@@ -106,6 +125,21 @@ public class Member {
     this.updatedAt = now;
   }
 
+  public String getRealName() {
+    return realName;
+  }
+
+  public String getPhoneNumber() {
+    return phoneNumber;
+  }
+
+  /** 이름·휴대폰 번호는 함께 저장하거나 함께 비운다. 값 검증은 {@link MemberIdentity}가 한다. */
+  public void updateIdentity(MemberIdentity identity, Instant now) {
+    this.realName = identity == null ? null : identity.realName();
+    this.phoneNumber = identity == null ? null : identity.phoneNumber();
+    this.updatedAt = now;
+  }
+
   public boolean isEmailVerified() {
     return emailVerifiedAt != null;
   }
@@ -123,6 +157,8 @@ public class Member {
     }
     email = "withdrawn+" + id + "@deleted.invalid";
     nickname = "탈퇴회원" + id;
+    realName = null;
+    phoneNumber = null;
     status = MemberStatus.WITHDRAWN;
     deletedAt = now;
     updatedAt = now;
@@ -149,6 +185,7 @@ public class Member {
     this.status = MemberStatus.ACTIVE;
     this.suspendedAt = null;
     this.suspendReason = null;
+    this.suspendedUntil = null;
     this.updatedAt = now;
   }
 
@@ -158,6 +195,10 @@ public class Member {
 
   public String getSuspendReason() {
     return suspendReason;
+  }
+
+  public Instant getSuspendedUntil() {
+    return suspendedUntil;
   }
 
   public boolean isAdmin() {

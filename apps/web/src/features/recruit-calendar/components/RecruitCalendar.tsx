@@ -92,7 +92,11 @@ export function RecruitCalendar() {
 
       {/* PC */}
       <div className="hidden h-[calc(100dvh-52px)] flex-col md:flex">
-        <CalendarFilterBar filters={filters} onChange={updateFilters} />
+        <CalendarFilterBar
+          filters={filters}
+          onChange={updateFilters}
+          resultCount={fetched.status === "ready" ? postings.length : undefined}
+        />
         <div className="flex min-h-0 flex-1">
           {panelOpen && (
             <CalendarSidePanel
@@ -113,6 +117,10 @@ export function RecruitCalendar() {
             todayKey={todayKey}
             panelOpen={panelOpen}
             onTogglePanel={() => setPanelOpen(!panelOpen)}
+            onToday={() => {
+              setViewMonth(null);
+              setSelectedDayKey(null);
+            }}
             onPrev={() => moveMonth(-1)}
             onNext={() => moveMonth(1)}
             onOpenPosting={setOpenPostingId}

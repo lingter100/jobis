@@ -19,6 +19,7 @@ public final class AdminReportViews {
    * @param memberId 글·댓글 작성자 또는 신고된 사용자
    * @param memberStatus memberId 회원의 상태
    * @param hidden 글·댓글을 숨겼는지. 사용자는 항상 false
+   * @param authorDeleted 작성자가 글을 삭제(숨김)했는지. 댓글이면 댓글이 달린 글 기준. 사용자는 항상 false
    */
   public record Target(
       boolean exists,
@@ -28,7 +29,8 @@ public final class AdminReportViews {
       String memberNickname,
       String memberEmail,
       String memberStatus,
-      boolean hidden) {}
+      boolean hidden,
+      boolean authorDeleted) {}
 
   public record Bundle(
       ReportTargetType targetType,

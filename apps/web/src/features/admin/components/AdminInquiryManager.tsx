@@ -237,7 +237,8 @@ function InquiryDetail({
             <span className="text-sm text-[#555]">{INQUIRY_TYPE_LABEL[detail.type]}</span>
           </p>
           <p className="mt-1 text-xs text-[#888]">
-            회원 #{detail.memberId} · {detail.replyEmail} · 접수 {formatDateTime(detail.createdAt)}
+            회원 #{detail.memberId} · {detail.replyEmail ?? "안내 메일 없음"} · 접수{" "}
+            {formatDateTime(detail.createdAt)}
           </p>
         </div>
         {detail.postingId && (

@@ -11,6 +11,7 @@ import com.jobis.api.notice.NoticeViews.NoticePage;
 import com.jobis.api.notice.NoticeViews.NoticeSummary;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.data.domain.PageRequest;
@@ -19,7 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 공지 조회와 관리자 작성·게시·내리기 (WF-ADM-10). */
+/** 공지 조회와 관리자 작성·수정·게시·내리기·삭제 (WF-ADM-10). */
 @Service
 public class NoticeService {
 
@@ -81,10 +82,12 @@ public class NoticeService {
     return AdminNoticeDetail.from(notice, now);
   }
 
+  /** 초안·예약 공지만 수정한다. 게시 중이면 내린 뒤 수정한다. */
   @Transactional
   public AdminNoticeDetail update(Long id, NoticeRequest request) {
     Instant now = clock.instant();
     Notice notice = find(id);
+    rejectIfPublished(notice, now);
     notice.edit(request.title().trim(), request.body(), request.pinned(), now);
     return AdminNoticeDetail.from(notice, now);
   }
@@ -98,7 +101,11 @@ public class NoticeService {
       throw new NoticeException(
           HttpStatus.CONFLICT, "NOTICE_ALREADY_PUBLISHED", "이미 게시 중인 공지입니다.");
     }
-    Instant publishAt = requestedAt == null || requestedAt.isBefore(now) ? now : requestedAt;
+    // DB DATETIME은 초 단위로 반올림하므로 지금 게시는 초 아래를 버려 미래 시각(예약)으로 저장되지 않게 한다.
+    Instant publishAt =
+        requestedAt == null || requestedAt.isBefore(now)
+            ? now.truncatedTo(ChronoUnit.SECONDS)
+            : requestedAt;
     notice.publish(publishAt, now);
     record(adminId, AdminAuditAction.NOTICE_PUBLISH, notice, publishAt);
     return AdminNoticeDetail.from(notice, now);
@@ -118,6 +125,21 @@ public class NoticeService {
     return AdminNoticeDetail.from(notice, now);
   }
 
+  /** 초안·예약 공지만 삭제 대기로 바꾼다. 감사 로그는 남기지 않는다. */
+  @Transactional
+  public void delete(Long id) {
+    Instant now = clock.instant();
+    Notice notice = find(id);
+    rejectIfPublished(notice, now);
+    notice.markDeleted(now);
+  }
+
+  private static void rejectIfPublished(Notice notice, Instant now) {
+    if (notice.statusAt(now) == NoticeStatus.PUBLISHED) {
+      throw NoticeException.publishedLocked();
+    }
+  }
+
   private void record(Long adminId, AdminAuditAction action, Notice notice, Instant publishedAt) {
     Map<String, Object> detail = new LinkedHashMap<>();
     detail.put("title", notice.getTitle());
@@ -127,7 +149,7 @@ public class NoticeService {
   }
 
   private Notice find(Long id) {
-    return noticeRepository.findById(id).orElseThrow(NoticeException::notFound);
+    return noticeRepository.findActiveById(id).orElseThrow(NoticeException::notFound);
   }
 
   private static PageRequest pageRequest(int page, int size) {
