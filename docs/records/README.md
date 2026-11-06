@@ -248,3 +248,4 @@
 | [EXP-0156](experiments/0156-posting-extract-job-name-suffix.md) | 공고 분석 직무명의 인원·경력·채용 꼬리 제거 후처리 | ai | 완료 (미채택) |
 | [EXP-0157](experiments/0157-cover-letter-ai-generation.md) | 자소서 AI 초안 생성과 첨삭 계약 검증 | ai | 완료 (계약·합성, 실모델 후속) |
 | [EXP-0158](experiments/0158-cover-letter-ai-gms-migration.md) | 자소서 AI GMS 전환 계약 검증 | ai | 완료 (계약·회귀, 실모델 후속) |
+| [EXP-0159](experiments/0159-question-cache-reuse.md) | 저장 문항 재사용과 중복 PC 요청 검증 | api | 계획 |

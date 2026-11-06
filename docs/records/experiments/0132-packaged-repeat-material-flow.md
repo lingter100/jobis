@@ -426,6 +426,8 @@ develop98fc895a와 기능214의 통합 후보는 팀원 자소서 AI 제안/적�
 
 Linux CI AI 전체는2308 passed·9 skipped·20 subtests, API의 동일조건 전체검사는643 passed·오류/실패/skip0이다. 이 수치를 모델 정확도나 일반 채용 사이트 성공률로 바꾸지 않는다.
 
+후속 MR !168/Jenkins134는 source `9fa2d03d9413419864103ffe227dda8f229007ef`로 배포·앱 게시 성공했다. 개발 AI 4GiB 제한과 새 컨테이너 restart0/OOM0/health 정상, 기존 DB migration·키·설정 보존 읽기 감사 통과. 공개 앱261은310582670bytes/SHA256 `373ed84558ea1b51fd8262485e3953dac195eeb5787e4d57d9a5db4ea7e9afca`로 확인했고, 실제 게시 실행파일의 기존 계정·자료 조회200 및 새 프로세스 ready를 다시 확인했다. 기존 기기 연결을 재사용했으며 외부 지원서 쓰기는0이다. GPU 두 모델은 동일 합성 요청 tokenize/추론200(각22tokens), old777/712ms, new315/265ms이며 이 역시 단일 연결 검사다. 이력·첨부0인 계정을 임의의 목업으로 채우지 않았다.
+
 원본 증거: 비공개 실행 폴더 `214-generic-integration-20261104/develop-service-20261106-v1/`의 다운로드 receipt, `model-service-probe.json`, `native-service-before-list-diagnosis.json`, 새 프로세스 결과·화면·메모리 복구 기록. DB 읽기 감사는 `dev-service-postdeploy-20261106-v1/audit-1793930701254.json`이다. 최초 앱 검사에서 초기 화면 로딩 도중 검증기가 이동해 종료된 시도는 연결 성공으로 세지 않으며, 로딩 완료를 기다린 후 확인했다.
 
 결론: 기존 develop 서비스에서 기능을 사용할 연결은 마련했다. 이력 관리에 한 번 저장한 구조화 이력·사진·증빙을 자동 입력에서 재사용하며, 저장된 자소서도 같은 회원 범위로 조회한다. 현재 개발 계정의 자료 등록과 승인한 실제 양식의 남은 입력·저장·첨부 검증은 후속이다. 이전 실사이트의 파일 표시 확인을 파일 원본 동일이나 전체 기능 완료로 높이지 않는다.

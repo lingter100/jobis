@@ -25,7 +25,7 @@ Jobis 웹 로그인과 채용 사이트 로그인은 별개다. 기존 Chrome �
 | `/pc-question-devices` | GET | 본인의 활성 기기·온라인 여부 |
 | `/pc-question-devices/approve` | POST | `{connectionCode}` 명시 승인 |
 | `/pc-question-devices/{deviceId}/revoke` | POST | 기기 폐기·미완료 작업 취소 |
-| `/application-form-workspaces/{id}/pc-jobs` | POST | `{deviceId, includeAuthenticated}` 문항 읽기 요청 |
+| `/application-form-workspaces/{id}/pc-jobs` | POST | `{deviceId?, includeAuthenticated, forceRefresh?}` DB 우선 문항 확인 |
 | `/application-form-workspaces/{id}/pc-jobs/latest` | GET | 새로고침 뒤 마지막 작업 복구, 없으면 `{}` |
 | `/application-form-workspaces/{id}/pc-jobs/{jobId}` | GET | 상태·만료·오류 코드 |
 | `/application-form-workspaces/{id}/pc-jobs/{jobId}/cancel` | POST | 미완료 작업 취소 |
@@ -33,6 +33,23 @@ Jobis 웹 로그인과 채용 사이트 로그인은 별개다. 기존 Chrome �
 작업 상태는 `queued/running/waiting_auth/succeeded/failed/cancelled/expired`다.
 `succeeded`는 관찰 저장 성공이며 전체 문항·개인 조건 확인 완료를 뜻하지 않는다.
 결과 내부의 `needs_auth/unavailable/empty_unverified`와 범위 미확인은 그대로 표시한다.
+
+### 저장 문항 재사용 (ADR-0144)
+
+workspace 조회는 외부 수집 없이 기존 관찰과 `questionCache`를 반환한다. 확인 시각과
+`previewReusable`, `authenticatedReusable`, `refreshAfter`, `reason`을 표시한다.
+저장 원문은 5분 이후에도 유지되지만, 새 확인 요청의 자동 재사용은 같은 회원·대상·조회 범위의
+5분 이내 결과에만 적용한다. workspace 변경·부분 수집·미확인 분기에는 적용하지 않는다.
+
+POST가 최근 결과를 재사용하면 `{state:"cached", applicationId, questionCache}`를 반환하며
+작업 ID·revision·관찰을 새로 만들지 않는다. 이 경우 PC 연결이 없어도 되고, 웹은 workspace를
+다시 읽는다. `cached`는 실제 작업 상태가 아니다. 수집이 필요한데 PC가 없으면
+`400 PC_DEVICE_REQUIRED`다. 같은 활성 요청은 기존 작업을 반환하고 다른 실행 범위의 충돌은
+`409 PC_QUESTION_ALREADY_RUNNING`이다. `forceRefresh:true`는 명시적 새 확인이며 기존 원문은
+지우지 않는다. 생략하면 false로 처리해 이전 앱 요청과 호환한다.
+
+개인 조건·이후 단계·실제 입력 승인은 이 재사용 판정으로 확인되지 않는다. 채용 사이트 세션은
+PC 보호 저장소에만 보관하며 문항 결과에 포함하지 않는다.
 
 ## PC 전용 API
 
