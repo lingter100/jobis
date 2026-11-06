@@ -19,7 +19,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import images, recommend, semantic
+from app import images, nl_jobs, nl_query, recommend, semantic
 from app.ai import central_analysis
 from app.ai.automation_model_relay import router as automation_model_relay_router, start_model_relay_from_env
 from app.ai.cover_letter_router import router as cover_letter_router
@@ -376,6 +376,58 @@ def recommendations(body: RecommendRequest):
     _share_categories(engine)
     result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
     return {**result, "notice": ANALYSIS_NOTICE}
+
+
+class ParseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+
+NL_WORKER_TOKEN = os.environ.get("NL_WORKER_TOKEN", "")
+NL_MODEL_WAIT_SEC = float(os.environ.get("NL_MODEL_WAIT_SEC", "8"))
+
+
+@app.post("/api/v1/job-postings/recommendations/parse")
+def parse_recommendation_query(body: ParseRequest):
+    """자연어 질의 → 추천 조건·기술 (S15P31B103-331). 문장은 저장하지 않는다.
+    GPU 모델 작업자가 연결돼 있으면 모델 해석을 쓰고, 없거나 늦으면 규칙 해석을 쓴다(source로 구분)."""
+    rule = nl_query.parse(body.text)
+    model = nl_jobs.clean(nl_jobs.ask(body.text, NL_MODEL_WAIT_SEC)) if NL_WORKER_TOKEN else None
+    if model is None:
+        reason = "model_not_configured" if not NL_WORKER_TOKEN else (
+            "worker_offline" if not nl_jobs.worker_alive() else "model_timeout_or_invalid")
+        return {**rule, "fallbackReason": reason}
+    # 모델이 비운 조건은 규칙 값으로 채우지 않는다(모델 판단 존중). 기술은 둘을 합친다.
+    skills = list(dict.fromkeys([*model["skills"], *rule["profile"]["skills"]]))[:20]
+    return {"conditions": model["conditions"], "profile": {**rule["profile"], "skills": skills}, "source": "model"}
+
+
+def _nl_worker(request: Request):
+    if not nl_jobs.token_ok(NL_WORKER_TOKEN, request.headers.get("x-nl-worker-token", "")):
+        raise HTTPException(404, detail="Not Found")  # 설정·토큰이 맞지 않으면 경로 존재도 알리지 않는다
+
+
+@app.get("/api/v1/nl-worker/next")
+def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20):
+    """GPU 작업자의 long poll. 일감이 없으면 204."""
+    _nl_worker(request)
+    job = nl_jobs.next_job(wait)
+    if job is None:
+        return Response(status_code=204)
+    return {"id": job["id"], "text": job["text"], "allowed": nl_jobs.ALLOWED}
+
+
+class WorkerResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    conditions: dict = Field(default_factory=dict)
+    profile: dict = Field(default_factory=dict)
+
+
+@app.post("/api/v1/nl-worker/results/{job_id}")
+def nl_worker_result(job_id: Annotated[str, Field(max_length=20)], body: WorkerResult, request: Request):
+    _nl_worker(request)
+    nl_jobs.submit(job_id, body.model_dump())
+    return {"ok": True}
 
 
 @app.get("/api/v1/job-postings/{posting_id}/similar")
