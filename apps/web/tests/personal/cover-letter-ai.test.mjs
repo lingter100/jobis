@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import ts from "typescript";
 
@@ -176,4 +178,80 @@ test("편집기는 문항 선택, 초안, 첨삭, 명시 적용 UI를 모두 제
     assert.ok(editor.includes(text));
   }
   assert.ok(formCheck.includes("이 문항을 편집기에 사용"));
+});
+
+test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 전 AI 요청을 보내지 않는다", async () => {
+  const desktopRequire = createRequire(new URL("../../../desktop/package.json", import.meta.url));
+  const { chromium } = desktopRequire("playwright");
+  const { build } = desktopRequire("esbuild");
+  const web = fileURLToPath(new URL("../..", import.meta.url));
+  const bundle = await build({
+    stdin: {
+      contents: "import React from 'react';import{createRoot}from'react-dom/client';import{CoverLetterEditor}from'./src/features/cover-letter/components/CoverLetterEditor';createRoot(document.getElementById('root')).render(<CoverLetterEditor/>);",
+      resolveDir: web,
+      loader: "tsx",
+    },
+    bundle: true, write: false, format: "iife", jsx: "automatic",
+    define: { "process.env.NEXT_PUBLIC_API_BASE_URL": '"https://jobis.example.test"' },
+    plugins: [{ name: "synthetic-editor-dependencies", setup(builder) {
+      builder.onResolve({ filter: /^(next\/(navigation|link)|@\/features\/(auth\/components\/AuthProvider|job-posting\/api|application-form\/FormCheckPanel))$/ }, args => ({ path: args.path, namespace: "test" }));
+      builder.onLoad({ filter: /.*/, namespace: "test" }, args => {
+        const source = {
+          "next/navigation": "export function useSearchParams(){return new URLSearchParams(location.search)}",
+          "next/link": "import React from 'react';export default function Link(props){return React.createElement('a',props)}",
+          "@/features/auth/components/AuthProvider": "export function useAuth(){return {status:'authenticated',user:{id:1,nickname:'합성 회원'}}}",
+          "@/features/job-posting/api": "export function useJobPosting(){return {status:'ready',data:{companyName:'합성 회사',positions:[{id:'j',name:'합성 직무',questions:[],applyUrl:'https://recruit.example.test/apply'}]}}}",
+          "@/features/application-form/FormCheckPanel": "import React from 'react';export function FormCheckPanel({onUseQuestion}){return <><button onClick={()=>onUseQuestion({question:'합성 문항 후보',maxLength:500,requiresConfirmation:true})}>합성 후보 가져오기</button><button onClick={()=>onUseQuestion({question:'공식 문항 원문',maxLength:700})}>공식 문항 가져오기</button></>}",
+        }[args.path];
+        return { contents: source, loader: "jsx", resolveDir: web };
+      });
+    }}],
+  });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.JOBIS_TEST_BROWSER ?? fileURLToPath(new URL("../../../desktop/browser/chromium-1248/chrome-win64/chrome.exe", import.meta.url)) });
+  try {
+    const page = await browser.newPage(), aiRequests = [], errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (!path.startsWith("/api/")) return route.fulfill({ contentType: "text/html; charset=utf-8", body: '<div id="root"></div>' });
+      let value;
+      if (path.endsWith("/csrf")) value = { token: "synthetic", headerName: "X-Test-CSRF" };
+      else if (path.endsWith("/cover-letter-ai/suggestions")) {
+        aiRequests.push(request.postDataJSON());
+        value = suggestion;
+      } else {
+        value = { ...request.postDataJSON(), ownerId: "1", revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      }
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(value) });
+    });
+    await page.goto("https://jobis.example.test/cover-letters/write/?jobId=p&positionId=j");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const answer = page.getByRole("textbox", { name: "답변", exact: true });
+    const confirmed = page.getByRole("checkbox", { name: "실제 지원 페이지에서 이 문항과 글자 수를 확인했습니다." });
+    await answer.fill("기존 답변 원문을 유지합니다.");
+    await confirmed.check();
+    await page.getByRole("button", { name: "지원 문항 확인", exact: true }).click();
+    await page.getByRole("button", { name: "합성 후보 가져오기", exact: true }).click();
+    assert.equal(await confirmed.isChecked(), false);
+    assert.equal(await page.getByRole("textbox", { name: "질문", exact: true }).inputValue(), "합성 문항 후보");
+    assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
+    await page.getByText("모델이 찾은 문항 후보를 가져왔습니다.", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "AI 초안 생성", exact: true }).click();
+    await page.getByText("실제 지원 페이지에서 문항과 글자 수를 확인한 뒤 확인 완료를 선택해 주세요.", { exact: true }).waitFor();
+    assert.equal(aiRequests.length, 0);
+    await confirmed.check();
+    const sent = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/cover-letter-ai/suggestions"));
+    await page.getByRole("button", { name: "AI 초안 생성", exact: true }).click();
+    await sent;
+    assert.equal(aiRequests.length, 1);
+    assert.equal(aiRequests[0].question, "합성 문항 후보");
+    assert.equal(aiRequests[0].questionConfirmed, true);
+    assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
+    await page.getByRole("button", { name: "합성 후보 가져오기", exact: true }).click();
+    assert.equal(await confirmed.isChecked(), false);
+    await page.getByRole("button", { name: "공식 문항 가져오기", exact: true }).click();
+    assert.equal(await confirmed.isChecked(), true);
+    assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });

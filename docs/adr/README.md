@@ -165,3 +165,5 @@
 | [0091](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |
 | [0142](0142-service-integration-migration-history.md) | 서비스 통합에서 기존 마이그레이션 이력 보존 | 제안 |
 | [0143](0143-authenticated-gpu-outbound-relay.md) | 개발 서비스와 GPU의 외향 인증 추론 연결 | 제안 |
+| [0144](0144-question-cache-and-local-login.md) | 지원 문항의 DB 우선 재사용과 PC 로그인 경계 | 승인 |
+| [0145](0145-generic-question-model-and-local-preview.md) | 범용 모델의 읽기 전용 문항 수집과 PC 화면 확인 | 승인 |

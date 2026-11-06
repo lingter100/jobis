@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME, VERSION, WEB_ORIGIN } from "./settings.mjs";
 import { normalizeExport } from "./normalize-export.mjs";
-import { buildIdentity } from "./build-options.mjs";
+import { buildIdentity, AUTOMATION_CAPABILITIES } from "./build-options.mjs";
 import { packageAutomation } from "./package-automation.mjs";
 
 const source = dirname(fileURLToPath(import.meta.url));
@@ -114,7 +114,7 @@ const info = {
   codeSigned: false,
   automationBrowserRevision: automation.revision,
   // 포함된 실행 계약의 식별자이며, 사이트별 완료나 최종 제출 지원을 뜻하지 않는다.
-  automationCapabilities: ["question_collection", "generic-action.v1", "generic-protocol-recovery.v1"],
+  automationCapabilities: AUTOMATION_CAPABILITIES,
 };
 await writeFile(join(stage, "build-info.json"), JSON.stringify(info, null, 2));
 const artifactName = `Jobis-Web-Preview-${version}-${revision.slice(0, 8)}-x64.exe`;

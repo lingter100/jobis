@@ -67,7 +67,8 @@ public class FormWorkspaceGateway {
   @SuppressWarnings("unchecked")
   public Map<String,Object> target(String posting,String position) {
     var result=materialTarget(posting,position);
-    allowedUrl((String)result.get("applicationUrl"));
+    // 문항 PC 조회는 공개 HTTPS 대상을 허용한다. 기존 서버 runner는 호출 직전에 별도 제한한다.
+    WebActionInput.origin((String)result.get("applicationUrl"),false);
     return result;
   }
   /** 자료 검토용 공개 대상 조회. 이 결과만으로 사이트 실행을 허용하지 않는다. */
@@ -125,6 +126,35 @@ public class FormWorkspaceGateway {
     return call(ai,"/internal/source-record/suggest",formToken,data,50_000);
   }
   public record ActionSuggestion(Map<String,Object> suggestion,String modelRef) {}
+  public ActionSuggestion suggestQuestions(Map<String,Object> data,String pageOrigin) {
+    if(formToken==null||formToken.length()<32)throw new FormWorkspaceService.Failure(503,"FORM_WORKSPACE_NOT_CONFIGURED");
+    String origin=WebActionInput.origin(pageOrigin,true);
+    try {
+      var request=HttpRequest.newBuilder(URI.create(ai+"/internal/question-selection/suggest"))
+          .timeout(Duration.ofSeconds(35)).header("Authorization","Bearer "+formToken)
+          .header("Content-Type","application/json").header("X-Jobis-Page-Origin",origin)
+          .POST(HttpRequest.BodyPublishers.ofString(FormObservationValidator.canonical(data))).build();
+      var response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());
+      try(var in=response.body()) {
+        byte[] bytes=in.readNBytes(32769);
+        if(bytes.length>32768)throw new FormWorkspaceService.Failure(502,"QUESTION_RESPONSE_TOO_LARGE");
+        String modelRef=safeModelRef(response.headers().firstValue("X-Question-Model-Ref").orElse(null));
+        if(response.statusCode()!=200){
+          String code="QUESTION_MODEL_UNAVAILABLE";
+          try {Object detail=FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)).get("detail");
+            if(Set.of("QUESTION_MODEL_CONTEXT_EXCEEDED","QUESTION_TOKENIZER_UNAVAILABLE","QUESTION_MODEL_BUSY").contains(detail))code=(String)detail;
+          }catch(RuntimeException ignored){/* 원문 오류는 전달하지 않는다. */}
+          throw new ModelFailure(Set.of(422,429,503).contains(response.statusCode())?response.statusCode():502,code,modelRef);
+        }
+        var result=new java.util.LinkedHashMap<>(FormObservationValidator.read(new String(bytes,StandardCharsets.UTF_8)));
+        String reported=safeModelRef(result.remove("model_ref"));
+        if(modelRef==null||!modelRef.equals(reported))throw new FormWorkspaceService.Failure(502,"QUESTION_MODEL_REFERENCE_INVALID");
+        return new ActionSuggestion(result,modelRef);
+      }
+    } catch(FormWorkspaceService.Failure e){throw e;}
+    catch(InterruptedException e){Thread.currentThread().interrupt();throw new FormWorkspaceService.Failure(503,"QUESTION_MODEL_UNAVAILABLE");}
+    catch(Exception e){throw new FormWorkspaceService.Failure(502,"QUESTION_MODEL_UNAVAILABLE");}
+  }
   /** 페이지 출처는 검증한 origin만 전달한다. PC 기기 토큰·회원 ID·URL 경로는 넘기지 않는다. */
   public ActionSuggestion suggestAction(Map<String,Object> data,String pageOrigin) {
     if(formToken==null||formToken.length()<32)throw new FormWorkspaceService.Failure(503,"FORM_WORKSPACE_NOT_CONFIGURED");

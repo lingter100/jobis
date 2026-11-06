@@ -28,6 +28,8 @@ test("배포 웹 앱에 자동지원 IPC와 현재 PC 실행기를 함께 묶는
     "apps/desktop/web-preview/automation-ipc.mjs",
     "apps/desktop/src/pc-agent.ts",
     "apps/desktop/src/generic-action-runner.mjs",
+    "apps/desktop/src/generic-question-runner.mjs",
+    "apps/desktop/src/automation-preview.mjs",
     "apps/desktop/src/generic-fairy-protocol.mjs",
     "services/runner/src/question-adapters.ts",
     "services/runner/src/security.ts",
@@ -36,4 +38,6 @@ test("배포 웹 앱에 자동지원 IPC와 현재 PC 실행기를 함께 묶는
   const preload = result.outputFiles.find((file) => file.path.endsWith("preload.cjs"));
   assert.match(preload.text, /jobisAutomation/);
   assert.match(preload.text, /resumeGeneric/);
+  assert.match(preload.text, /previewStatus/);
+  assert.match(preload.text, /previewCapture/);
 });

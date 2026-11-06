@@ -39,10 +39,18 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                 </span>
                 <span className="flex-1 text-[15px] text-[#333]">
                   {position.name}
-                  {position.applicationClosed && <span className="ml-2 text-xs text-red-600">접수 마감 확인</span>}
-                  {position.applicationLinkStatus === "located" && <span className="ml-2 text-xs text-[#777]">원문에서 접수처 주소 확인</span>}
-                  {position.applicationLinkStatus === "offline" && <span className="ml-2 text-xs text-[#777]">이메일·방문 접수 확인</span>}
-                  {["review", "blocked", "error"].includes(position.applicationLinkStatus ?? "") && <span className="ml-2 text-xs text-[#777]">실제 지원처 확인 필요</span>}
+                  {position.applicationClosed && (
+                    <span className="ml-2 text-xs text-red-600">접수 마감 확인</span>
+                  )}
+                  {position.applicationLinkStatus === "located" && (
+                    <span className="ml-2 text-xs text-[#777]">원문에서 접수처 주소 확인</span>
+                  )}
+                  {position.applicationLinkStatus === "offline" && (
+                    <span className="ml-2 text-xs text-[#777]">이메일·방문 접수 확인</span>
+                  )}
+                  {["review", "blocked", "error"].includes(
+                    position.applicationLinkStatus ?? "",
+                  ) && <span className="ml-2 text-xs text-[#777]">실제 지원처 확인 필요</span>}
                   {position.endAt && position.endAt !== posting.endAt && (
                     <span className="ml-2 text-xs text-[#999]">
                       {position.isRolling ? "수시" : `~${formatShortDate(position.endAt)}`}
@@ -74,6 +82,8 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
               {isOpen && (
                 <div className="border-t border-[#eee] bg-ivory/50 px-4 py-4">
                   <FormCheckPanel
+                    postingId={posting.id}
+                    positionId={position.id}
                     applicationUrl={position.applyUrl || posting.applyUrl}
                     autoStart
                   />
@@ -81,7 +91,7 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                     href={`/application-forms/?postingId=${encodeURIComponent(posting.id)}&positionId=${encodeURIComponent(position.id)}`}
                     className="mb-3 inline-block text-sm text-primary underline"
                   >
-                    로그인 후 실제 지원 페이지에서 문항 확인
+                    문항 확인·PC 진행 상태 자세히 보기
                   </Link>
                   <p className="mb-2 text-xs text-[#777]">
                     아래는 기존 공고에서 가져온 문항입니다. 실제 지원 양식 확인 결과와 구분해 확인해
@@ -89,7 +99,7 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                   </p>
                   {position.questions.length === 0 && (
                     <p className="text-sm leading-6 text-[#777]">
-                      아직 등록된 자소서 문항이 없습니다. 문항은{" "}
+                      공고 본문에 등록된 자소서 문항은 없습니다. 위에서 문항 가져오기를 요청하거나{" "}
                       <a
                         href={position.applyUrl || posting.applyUrl}
                         target="_blank"
@@ -98,7 +108,7 @@ export function JobPositionList({ posting }: { posting: JobPosting }) {
                       >
                         채용 사이트
                       </a>
-                      에서 확인해 주세요.
+                      에서 직접 확인할 수 있어요.
                     </p>
                   )}
                   <ol className="flex flex-col gap-3">
