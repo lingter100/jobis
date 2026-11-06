@@ -33,8 +33,7 @@ def schema(allowed=None):
                           "regions": REGIONS}
 
     def enum_list(values, most):
-        return {"type": "array", "items": {"type": "string", "enum": list(dict.fromkeys(values))}, "maxItems": most,
-                "uniqueItems": True}
+        return {"type": "array", "items": {"type": "string", "enum": list(dict.fromkeys(values))}, "maxItems": most}
 
     return {
         "type": "object", "additionalProperties": False, "required": ["conditions", "profile"],
@@ -93,7 +92,12 @@ class Model:
 
     def parse(self, text, allowed=None):
         out = self.llm.chat([messages(text)], self._params(allowed), use_tqdm=False)[0].outputs[0]
-        return json.loads(out.text)
+        parsed = json.loads(out.text)
+        # xgrammar는 uniqueItems를 지원하지 않아 중복은 여기서 지운다
+        for key, values in parsed["conditions"].items():
+            parsed["conditions"][key] = list(dict.fromkeys(values))
+        parsed["profile"]["skills"] = list(dict.fromkeys(parsed["profile"]["skills"]))
+        return parsed
 
 
 def connection(origin, connect_port):
