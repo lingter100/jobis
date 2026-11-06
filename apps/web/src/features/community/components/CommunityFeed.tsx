@@ -3,24 +3,19 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Bot, ChevronRight, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import { COMMUNITY_DEFAULT_SORT, COMMUNITY_SORT_OPTIONS } from "@/features/community/constants";
 import { PostListItem } from "@/features/community/components/PostListItem";
-import { MOCK_PERSONAS } from "@/features/community/mocks/community";
 import type {
   CommunityFeedPage,
   CommunityLikeState,
   CommunityPostSort,
 } from "@/features/community/types";
-import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 import { cn } from "@/lib/utils";
-
-/** 페르소나 화면이 생기기 전까지 연결 대상 */
-const PENDING_HREF = ROUTES.comingSoon;
 
 type FeedState = CommunityFeedPage & {
   /** 응답이 어떤 정렬의 결과인지. 정렬을 바꾼 뒤 늦게 온 "더 보기" 응답을 버리는 데 쓴다. */
@@ -37,7 +32,7 @@ function parseSort(value: string | null): CommunityPostSort {
   );
 }
 
-/** 커뮤니티 본문: 글쓰기 입력, 페르소나, 정렬, 글 목록 */
+/** 커뮤니티 본문: 글쓰기 입력, 정렬, 글 목록 */
 export function CommunityFeed() {
   const { status: authStatus } = useAuth();
   const searchParams = useSearchParams();
@@ -117,6 +112,13 @@ export function CommunityFeed() {
     );
   }
 
+  /** 삭제한 내 글을 다시 불러오지 않고 바로 지운다. */
+  function removePost(postId: number) {
+    setFeed((prev) =>
+      prev ? { ...prev, items: prev.items.filter((post) => post.id !== postId) } : prev,
+    );
+  }
+
   function updateLike(postId: number, state: CommunityLikeState) {
     setFeed((prev) =>
       prev
@@ -134,54 +136,17 @@ export function CommunityFeed() {
 
   return (
     <div className="min-w-0">
-      <h1 className="sr-only">잡이스 커뮤니티</h1>
+      <h1 className="text-2xl font-bold tracking-tight text-[#243746]">커뮤니티</h1>
+      <p className="mt-2 mb-5 text-sm text-[#667085]">
+        취업 준비 경험과 궁금한 점을 함께 나눠 보세요.
+      </p>
       <Link
         href={isGuest ? ROUTES.auth : ROUTES.communityWrite}
-        className="mb-5 flex w-full items-center gap-2.5 border-b border-[#e5e5e5] px-1 pt-2.5 pb-4 text-[#999] hover:text-[#777]"
+        className="mb-5 flex min-h-14 w-full items-center gap-2.5 rounded-xl border border-[#d8e2eb] bg-[#f8fafc] px-4 text-[#526273] hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
       >
         <Pencil aria-hidden className="size-5" />
         <span className="text-sm">무슨 이야기를 나누고 싶은가요?</span>
       </Link>
-
-      <section aria-label="합격요정 페르소나" className="mb-7">
-        <ul className="flex [scrollbar-width:none] items-start gap-3 overflow-x-auto">
-          {MOCK_PERSONAS.map((persona) => (
-            <li key={persona.id} className="shrink-0">
-              <Link href={PENDING_HREF} className="flex w-14 flex-col items-center gap-1.5">
-                <span className="relative block size-14">
-                  {persona.companyName ? (
-                    <CompanyLogo
-                      companyName={persona.companyName}
-                      className="size-14 rounded-full border border-[#e5e5e5] text-lg"
-                    />
-                  ) : (
-                    <span className="flex size-14 items-center justify-center rounded-full border border-[#e5e5e5] bg-accent text-2xl">
-                      ☁️
-                    </span>
-                  )}
-                  {persona.companyName && (
-                    <span className="absolute right-0 bottom-0 flex size-[22px] items-center justify-center rounded-full border border-[#e5e5e5] bg-mint/40">
-                      <Bot aria-hidden className="size-3.5 text-navy" />
-                    </span>
-                  )}
-                </span>
-                <span className="w-full truncate text-center text-[11px] text-[#555]">
-                  {persona.name}
-                </span>
-              </Link>
-            </li>
-          ))}
-          <li className="shrink-0 self-center">
-            <Link
-              href={PENDING_HREF}
-              className="inline-flex items-center gap-0.5 px-1 text-sm whitespace-nowrap text-[#555]"
-            >
-              더 보기
-              <ChevronRight aria-hidden className="size-3.5" />
-            </Link>
-          </li>
-        </ul>
-      </section>
 
       <div className="mb-2 flex items-center gap-2">
         <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">
@@ -249,6 +214,7 @@ export function CommunityFeed() {
                   now={feed.fetchedAt}
                   onLikeChange={(state) => updateLike(post.id, state)}
                   onBlocked={removeAuthor}
+                  onDeleted={() => removePost(post.id)}
                 />
               </li>
             ))}

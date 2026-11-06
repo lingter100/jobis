@@ -504,34 +504,20 @@ function ExperienceEditor({
                 <FileText className="size-5 text-primary" />
                 {exists ? "경험 수정" : "새 경험 기록"}
               </h2>
-              <span className="text-xs text-[#888]">
+              <span className="order-last w-full text-xs text-[#667085]">
                 {dirty
                   ? "저장하지 않은 변경 사항"
                   : exists
                     ? "저장된 경험"
                     : "제목과 내용만으로도 저장할 수 있어요"}
               </span>
-            </div>
-            <div
-              role="group"
-              aria-label="경험 작성 화면"
-              className="mb-5 inline-flex rounded-lg bg-[#f0f3f6] p-1"
-            >
-              <button
-                type="button"
-                aria-pressed={!preview}
-                onClick={() => setPreview(false)}
-                className={`rounded-md px-4 py-2 text-xs font-semibold transition ${!preview ? "bg-white text-primary shadow-sm" : "text-[#82909f] hover:text-[#344054]"}`}
-              >
-                경험 작성
-              </button>
               <button
                 type="button"
                 aria-pressed={preview}
-                onClick={() => setPreview(true)}
-                className={`rounded-md px-4 py-2 text-xs font-semibold transition ${preview ? "bg-white text-primary shadow-sm" : "text-[#82909f] hover:text-[#344054]"}`}
+                onClick={() => setPreview((value) => !value)}
+                className="rounded-lg border border-[#d8e0e8] px-3 py-2 text-sm font-medium text-[#475467] hover:bg-[#f7f9fb]"
               >
-                미리보기
+                {preview ? "작성으로 돌아가기" : "미리보기"}
               </button>
             </div>
             {error && (
@@ -663,7 +649,7 @@ function ExperienceEditor({
               disabled={locked}
               className={preview ? "hidden" : "space-y-5 disabled:opacity-60"}
             >
-              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="grid items-start gap-4 rounded-xl border border-[#e1e7ed] bg-[#f8fafc] p-4 xl:grid-cols-[minmax(0,1fr)_340px]">
                 <label className="block text-sm font-medium">
                   경험 제목 <span className="text-primary">*</span>
                   <input
@@ -703,6 +689,7 @@ function ExperienceEditor({
                 </p>
               )}
               <div className="border-b border-[#edf0f3] pb-4">
+                <h3 className="mb-2 text-sm font-semibold text-[#344054]">경험 내용</h3>
                 <div
                   role="group"
                   aria-label="경험 기록 방식"
@@ -780,7 +767,9 @@ function ExperienceEditor({
                         </span>
                         <span className="text-sm font-bold text-[#344054]">{title}</span>
                         {field === "content" ? (
-                          <span className="text-xs text-primary">*</span>
+                          <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                            필수
+                          </span>
                         ) : (
                           <span className="text-[11px] text-[#98a2b3]">선택</span>
                         )}
@@ -796,9 +785,9 @@ function ExperienceEditor({
                           setForm((previous) => ({ ...previous, [field]: event.target.value }))
                         }
                         placeholder={example}
-                        className="mt-3 min-h-20 w-full resize-y bg-transparent text-sm leading-6 text-[#344054] outline-none placeholder:text-[#96a1ae]"
+                        className="mt-3 min-h-20 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
                       />
-                      <span className="mt-2 text-right text-[11px] text-[#98a2b3] tabular-nums">
+                      <span className="mt-2 text-right text-xs text-[#667085] tabular-nums">
                         {form[field].length.toLocaleString()}자
                         {form[field].length >= limit * 0.9 ? ` / ${limit.toLocaleString()}자` : ""}
                       </span>
@@ -820,7 +809,7 @@ function ExperienceEditor({
                       setForm((previous) => ({ ...previous, content: event.target.value }))
                     }
                     placeholder="어떤 경험이었나요? 상황, 내가 한 일, 기억에 남는 결과를 자유롭게 적어주세요. 정리되지 않은 메모여도 좋아요."
-                    className="mt-3 min-h-60 w-full resize-y bg-transparent text-sm leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
+                    className="mt-3 min-h-72 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
                   />
                   <span className="block text-right text-xs text-[#98a2b3] tabular-nums">
                     {form.content.length.toLocaleString()}자
@@ -876,7 +865,7 @@ function ExperienceEditor({
                 </span>
               </label>
             </fieldset>
-            <div className="sticky bottom-0 z-10 -mx-5 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#e5e7eb] bg-white/95 px-5 py-4 backdrop-blur md:-mx-7 md:px-7">
+            <div className="sticky bottom-0 z-10 -mx-5 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-white/95 px-5 py-3 backdrop-blur md:-mx-7 md:px-7">
               <div>
                 {exists && (
                   <button

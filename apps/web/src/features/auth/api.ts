@@ -5,7 +5,12 @@ export type AuthUser = {
   role: "USER" | "ADMIN";
   /** 발급한 관리자 계정이 초기 비밀번호를 아직 바꾸지 않았으면 true (ADR-0072) */
   passwordChangeRequired: boolean;
+  /** 관리자 권한 단계. 일반 회원은 null (ADR-0090) */
+  adminLevel?: AdminLevel | null;
 };
+
+/** 최고 관리자(관리자 계정 관리 포함) | 운영자 */
+export type AdminLevel = "SUPER" | "OPERATOR";
 
 export type SignupPayload = {
   email: string;
@@ -13,6 +18,19 @@ export type SignupPayload = {
   nickname: string;
   termsAgreed: boolean;
   privacyAgreed: boolean;
+  emailVerificationToken: string;
+  /** 아이디 찾기 본인 확인용. 화면에서는 필수로 받는다 (ADR-0089) */
+  realName?: string;
+  phoneNumber?: string;
+};
+
+export type SignupEmailVerificationRequestResult = {
+  expiresAt: string;
+  resendAvailableAt: string;
+};
+
+export type SignupEmailVerificationConfirmResult = {
+  email: string;
 };
 
 export type LoginPayload = {
@@ -26,6 +44,15 @@ export type GoogleAuthPayload = {
   nickname?: string;
   termsAgreed: boolean;
   privacyAgreed: boolean;
+  realName?: string;
+  phoneNumber?: string;
+};
+
+/** 아이디 찾기 결과. 휴대폰 번호를 인증하지 않아 가린 이메일만 온다 (ADR-0089) */
+export type FoundAccount = {
+  maskedEmail: string;
+  /** LOCAL(이메일·비밀번호) | GOOGLE */
+  loginMethods: ("LOCAL" | "GOOGLE")[];
 };
 
 export type PasswordChangePayload = {
@@ -101,6 +128,28 @@ export const authApi = {
     });
   },
 
+  async requestSignupEmailVerification(email: string) {
+    return request<SignupEmailVerificationRequestResult>(
+      "/api/v1/auth/signup/email-verification/request",
+      {
+        method: "POST",
+        headers: await csrfHeaders(),
+        body: JSON.stringify({ email }),
+      },
+    );
+  },
+
+  async confirmSignupEmailVerification(token: string) {
+    return request<SignupEmailVerificationConfirmResult>(
+      "/api/v1/auth/signup/email-verification/confirm",
+      {
+        method: "POST",
+        headers: await csrfHeaders(),
+        body: JSON.stringify({ token }),
+      },
+    );
+  },
+
   async login(payload: LoginPayload) {
     return request<AuthUser>("/api/v1/auth/login", {
       method: "POST",
@@ -114,6 +163,15 @@ export const authApi = {
       method: "POST",
       headers: await csrfHeaders(),
       body: JSON.stringify({ email }),
+    });
+  },
+
+  /** 일치하는 계정이 없으면 빈 목록. 요청이 많으면 429 FIND_EMAIL_RATE_LIMITED */
+  async findEmail(realName: string, phoneNumber: string) {
+    return request<{ accounts: FoundAccount[] }>("/api/v1/auth/find-email", {
+      method: "POST",
+      headers: await csrfHeaders(),
+      body: JSON.stringify({ realName, phoneNumber }),
     });
   },
 

@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { Textarea } from "@/components/ui/textarea";
+import { ROUTES } from "@/constants/routes";
 import { CommunityApiError, communityApi } from "@/features/community/api";
-import { AuthorLink } from "@/features/community/components/AuthorLink";
+import { AuthorMenu } from "@/features/community/components/AuthorMenu";
 import { ContentMenu } from "@/features/community/components/ContentMenu";
 import { COMMUNITY_LIMITS } from "@/features/community/constants";
 import { formatRelativeTime } from "@/features/community/format-time";
@@ -35,6 +37,7 @@ export function CommentSection({
   commentCount: number;
   onCreated: () => void;
 }) {
+  const router = useRouter();
   const [comments, setComments] = useState<CommentsState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -87,15 +90,6 @@ export function CommentSection({
     } finally {
       setLoadingMore(false);
     }
-  }
-
-  /** 차단한 사용자의 댓글을 다시 불러오지 않고 바로 지운다. */
-  function removeAuthor(memberId: number) {
-    setComments((prev) =>
-      prev
-        ? { ...prev, items: prev.items.filter((comment) => comment.author.memberId !== memberId) }
-        : prev,
-    );
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -183,7 +177,12 @@ export function CommentSection({
             <li key={comment.id} className="py-4">
               <div className="mb-1.5 flex items-center gap-3">
                 <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-                  <AuthorLink author={comment.author} signedIn />
+                  {/* 댓글 작성자를 차단하면 글 상세를 떠나 목록으로 돌아간다. */}
+                  <AuthorMenu
+                    author={comment.author}
+                    signedIn
+                    onBlocked={() => router.replace(ROUTES.community)}
+                  />
                   <span className="shrink-0 text-[13px] text-[#999]">
                     ·{" "}
                     <time dateTime={comment.createdAt}>
@@ -191,11 +190,7 @@ export function CommentSection({
                     </time>
                   </span>
                 </div>
-                <ContentMenu
-                  target={{ type: "COMMENT", id: comment.id }}
-                  author={comment.author}
-                  onBlocked={removeAuthor}
-                />
+                <ContentMenu target={{ type: "COMMENT", id: comment.id }} author={comment.author} />
               </div>
               <p className="leading-relaxed break-words whitespace-pre-line text-[#333]">
                 {comment.body}

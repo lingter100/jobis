@@ -37,6 +37,15 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
       @Param("query") String query,
       Pageable pageable);
 
+  /** 아이디 찾기 후보. 일반 회원 중 탈퇴하지 않은 계정만 본다. 이름 비교는 서비스에서 한다 (ADR-0089). */
+  @Query(
+      "select m from Member m where m.phoneNumber = :phoneNumber and m.role = :role "
+          + "and m.status <> :withdrawn and m.deletedAt is null order by m.id asc")
+  List<Member> findFindEmailCandidates(
+      @Param("phoneNumber") String phoneNumber,
+      @Param("role") MemberRole role,
+      @Param("withdrawn") MemberStatus withdrawn);
+
   boolean existsByNicknameIgnoreCaseAndIdNot(String nickname, Long id);
 
   @Lock(LockModeType.PESSIMISTIC_WRITE)

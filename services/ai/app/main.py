@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import images, recommend, semantic
 from app.ai import central_analysis
+from app.ai.cover_letter_router import router as cover_letter_router
 from app.ai.form_check_worker import configured_worker
 from app.ai.material_match_router import router as material_match_router
 from app.ai.material_set_router import router as material_set_router
@@ -67,6 +68,7 @@ async def _lifespan(_app):
 
 app = FastAPI(title="B103 AI", version="0.1.0", lifespan=_lifespan)
 app.include_router(companies_router)
+app.include_router(cover_letter_router)
 app.include_router(session_form_router)
 app.include_router(material_match_router)
 app.include_router(material_set_router)

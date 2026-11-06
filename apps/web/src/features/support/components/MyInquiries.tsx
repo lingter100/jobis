@@ -31,8 +31,11 @@ const STATUS_STYLE: Record<InquiryStatus, string> = {
   CLOSED: "bg-[#eee] text-[#888]",
 };
 
-/** 내 문의 내역. 본인 문의만 보이고, 펼치면 내용·답변·첨부를 불러온다 (WF-SUP-03). */
-export function MyInquiries() {
+/**
+ * 내 문의 내역. 본인 문의만 보이고, 펼치면 내용·답변·첨부를 불러온다 (WF-SUP-03). openInquiryId를 주면(답변 알림에서
+ * 들어온 경우) 그 문의를 펼친 채로 시작한다.
+ */
+export function MyInquiries({ openInquiryId = null }: { openInquiryId?: number | null }) {
   const { status } = useAuth();
   if (status === "loading") {
     return <p className="py-16 text-center text-sm text-[#777]">불러오는 중...</p>;
@@ -47,15 +50,15 @@ export function MyInquiries() {
       </div>
     );
   }
-  return <InquiryList />;
+  return <InquiryList initialOpenId={openInquiryId} />;
 }
 
-function InquiryList() {
+function InquiryList({ initialOpenId }: { initialOpenId: number | null }) {
   const [items, setItems] = useState<MyInquirySummary[]>([]);
   const [page, setPage] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(initialOpenId);
 
   const apply = useCallback((nextPage: number, result: MyInquiryPage) => {
     setItems((current) => (nextPage === 0 ? result.items : [...current, ...result.items]));

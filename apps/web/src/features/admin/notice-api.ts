@@ -50,4 +50,10 @@ export const adminNoticeApi = {
     }),
   unpublish: (id: number) =>
     adminRequest<AdminNoticeDetail>(`/admin/notices/${id}/unpublish`, { method: "POST" }),
+  /** 초안·예약 공지만 지울 수 있다. 삭제 대기로 바뀌고 10일 뒤 실제로 지워진다. */
+  remove: (id: number) => adminRequest<void>(`/admin/notices/${id}`, { method: "DELETE" }),
 };
+
+/** 게시 중인 공지는 내린 뒤에만 수정·삭제할 수 있다. 서버 거부 문구와 맞춘다. */
+export const NOTICE_PUBLISHED_LOCKED_MESSAGE =
+  "게시 중인 게시글입니다. 내린 뒤 수정·삭제할 수 있어요.";

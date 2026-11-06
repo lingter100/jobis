@@ -6,6 +6,7 @@ import com.jobis.api.notice.NoticeViews.AdminNoticePage;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,6 +51,12 @@ public class AdminNoticeController {
   AdminNoticeDetail update(
       @PathVariable Long noticeId, @Valid @RequestBody NoticeRequest request) {
     return noticeService.update(noticeId, request);
+  }
+
+  @DeleteMapping("/{noticeId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void delete(@PathVariable Long noticeId) {
+    noticeService.delete(noticeId);
   }
 
   @PostMapping("/{noticeId}/publish")

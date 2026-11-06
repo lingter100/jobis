@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -41,6 +42,7 @@ public class PasswordChangeRequiredFilter extends OncePerRequestFilter {
     if (requiresPasswordChange() && !ALLOWED.contains(request.getMethod() + " " + path(request))) {
       response.setStatus(HttpStatus.FORBIDDEN.value());
       response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+      response.setCharacterEncoding(StandardCharsets.UTF_8.name());
       objectMapper.writeValue(
           response.getWriter(),
           ApiError.of("PASSWORD_CHANGE_REQUIRED", "초기 비밀번호를 먼저 변경해 주세요."));

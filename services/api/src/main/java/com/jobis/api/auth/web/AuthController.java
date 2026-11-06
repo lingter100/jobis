@@ -3,7 +3,9 @@ package com.jobis.api.auth.web;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.service.AuthResult;
 import com.jobis.api.auth.service.AuthService;
+import com.jobis.api.auth.service.FindEmailService;
 import com.jobis.api.auth.service.PasswordResetService;
+import com.jobis.api.auth.service.SignupEmailVerificationService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -25,18 +27,24 @@ public class AuthController {
 
   private final AuthService authService;
   private final PasswordResetService passwordResetService;
+  private final SignupEmailVerificationService signupEmailVerificationService;
   private final AuthProperties properties;
   private final SessionCookies sessionCookies;
+  private final FindEmailService findEmailService;
 
   public AuthController(
       AuthService authService,
       PasswordResetService passwordResetService,
+      SignupEmailVerificationService signupEmailVerificationService,
       AuthProperties properties,
-      SessionCookies sessionCookies) {
+      SessionCookies sessionCookies,
+      FindEmailService findEmailService) {
     this.authService = authService;
     this.passwordResetService = passwordResetService;
+    this.signupEmailVerificationService = signupEmailVerificationService;
     this.properties = properties;
     this.sessionCookies = sessionCookies;
+    this.findEmailService = findEmailService;
   }
 
   @GetMapping("/csrf")
@@ -49,6 +57,25 @@ public class AuthController {
       @Valid @RequestBody SignupRequest request, HttpServletRequest servletRequest) {
     AuthResult result = authService.signup(request, servletRequest.getHeader("User-Agent"));
     return authenticatedResponse(result);
+  }
+
+  @PostMapping("/signup/email-verification/request")
+  ResponseEntity<SignupEmailVerificationRequestResponse> requestSignupEmailVerification(
+      @Valid @RequestBody SignupEmailVerificationRequest request,
+      HttpServletRequest servletRequest) {
+    SignupEmailVerificationService.RequestResult result =
+        signupEmailVerificationService.request(request.email(), servletRequest.getRemoteAddr());
+    return ResponseEntity.accepted()
+        .body(
+            new SignupEmailVerificationRequestResponse(
+                result.expiresAt(), result.resendAvailableAt()));
+  }
+
+  @PostMapping("/signup/email-verification/confirm")
+  SignupEmailVerificationConfirmResponse confirmSignupEmailVerification(
+      @Valid @RequestBody SignupEmailVerificationConfirmRequest request) {
+    return new SignupEmailVerificationConfirmResponse(
+        signupEmailVerificationService.confirm(request.token()));
   }
 
   @PostMapping("/login")
@@ -64,6 +91,14 @@ public class AuthController {
       HttpServletRequest servletRequest) {
     passwordResetService.request(request.email(), servletRequest.getRemoteAddr());
     return ResponseEntity.accepted().body(PasswordResetRequestResponse.accepted());
+  }
+
+  /** 아이디(이메일) 찾기. 일치하는 계정이 없어도 200과 빈 목록을 준다 (ADR-0089). */
+  @PostMapping("/find-email")
+  FindEmailResponse findEmail(
+      @Valid @RequestBody FindEmailRequest request, HttpServletRequest servletRequest) {
+    return findEmailService.find(
+        request.realName(), request.phoneNumber(), servletRequest.getRemoteAddr());
   }
 
   @PostMapping("/password-reset/confirm")

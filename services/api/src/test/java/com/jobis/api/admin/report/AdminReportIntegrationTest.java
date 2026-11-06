@@ -1,6 +1,7 @@
 package com.jobis.api.admin.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -64,6 +65,7 @@ class AdminReportIntegrationTest {
   void cleanDatabase() {
     for (String table :
         List.of(
+            "member_sanction",
             "admin_audit_log",
             "content_report",
             "community_poll_vote",
@@ -72,6 +74,7 @@ class AdminReportIntegrationTest {
             "community_poll_option",
             "community_member_block",
             "community_post",
+            "community_topic",
             "member_session",
             "member_oauth_identity",
             "member_credential",
@@ -99,6 +102,7 @@ class AdminReportIntegrationTest {
         .andExpect(jsonPath("$.items[2].reportCount").value(2))
         .andExpect(jsonPath("$.items[2].target.summary").value("신고될 글"))
         .andExpect(jsonPath("$.items[2].target.memberId").value(writerId))
+        .andExpect(jsonPath("$.items[2].target.memberEmail").value("wr**@example.com"))
         .andExpect(jsonPath("$.items[2].target.hidden").value(false));
     mockMvc
         .perform(get("/api/v1/admin/reports").param("targetType", "COMMENT").cookie(admin))
@@ -215,6 +219,160 @@ class AdminReportIntegrationTest {
   }
 
   @Test
+  void memberReportWarningClosesReportsWithoutHidingOrSuspending() throws Exception {
+    long reported = createPost("신고된 글");
+    report(first, "POST", reported, "광고").andExpect(status().isCreated());
+    report(first, "MEMBER", writerId, "사칭").andExpect(status().isCreated());
+
+    mockMvc
+        .perform(
+            withCsrf(
+                post("/api/v1/admin/reports/MEMBER/" + writerId + "/suspend-member")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"type\":\"WARNING\",\"reason\":\"주의\"}"),
+                admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target.memberStatus").value("ACTIVE"))
+        .andExpect(jsonPath("$.reports[0].status").value("RESOLVED"));
+    assertThat(hiddenAt("community_post", reported)).isNull();
+    assertThat(audits("MEMBER_WARN").get(0).get("detail_json").toString())
+        .contains("\"reports\":1", "WARNING");
+    assertThat(audits("MEMBER_SUSPEND")).isEmpty();
+    login("writer@example.com").andExpect(status().isOk());
+  }
+
+  @Test
+  void memberReportCanGivePeriodSuspension() throws Exception {
+    report(first, "MEMBER", writerId, "사칭").andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            withCsrf(
+                post("/api/v1/admin/reports/MEMBER/" + writerId + "/suspend-member")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"type\":\"SUSPEND_30D\",\"reason\":\"사칭\"}"),
+                admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target.memberStatus").value("SUSPENDED"));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT sanction_type FROM member_sanction WHERE member_id = ?",
+                String.class,
+                writerId))
+        .isEqualTo("SUSPEND_30D");
+    login("writer@example.com")
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
+  }
+
+  @Test
+  void suspendingMemberHidesOnlyTheirReportedContent() throws Exception {
+    long reported = createPost("신고된 글");
+    long normal = createPost("신고 없는 글");
+    long othersPost = createPostBy(first, "다른 사람 글");
+    long reportedComment = comment(othersPost, "신고된 댓글");
+    long normalComment = comment(othersPost, "신고 없는 댓글");
+    report(first, "POST", reported, "광고").andExpect(status().isCreated());
+    report(second, "POST", reported, "도배").andExpect(status().isCreated());
+    report(second, "COMMENT", reportedComment, "욕설").andExpect(status().isCreated());
+    report(second, "POST", othersPost, "그냥").andExpect(status().isCreated());
+
+    // 회원 관리의 이용 정지
+    mockMvc
+        .perform(
+            withCsrf(
+                post("/api/v1/admin/members/" + writerId + "/suspend")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"reason\":\"광고 도배\"}"),
+                admin))
+        .andExpect(status().isOk());
+
+    assertThat(hiddenAt("community_post", reported)).isNotNull();
+    assertThat(hiddenAt("community_post", normal)).isNull();
+    assertThat(hiddenAt("community_post", othersPost)).isNull();
+    assertThat(hiddenAt("community_comment", reportedComment)).isNotNull();
+    assertThat(hiddenAt("community_comment", normalComment)).isNull();
+    assertThat(commentCount(othersPost)).isEqualTo(1);
+    assertThat(reportStatuses("POST", reported)).containsOnly("RESOLVED");
+    assertThat(reportStatuses("COMMENT", reportedComment)).containsOnly("RESOLVED");
+    assertThat(reportStatuses("POST", othersPost)).containsOnly("RECEIVED");
+
+    List<Map<String, Object>> hides = audits("REPORT_HIDE");
+    assertThat(hides).hasSize(2);
+    assertThat(hides).allSatisfy(row -> assertThat(row.get("reason")).isEqualTo("이용 정지에 따른 숨김"));
+    assertThat(hides.get(0).get("target_type")).isEqualTo("COMMUNITY_POST");
+    assertThat(hides.get(0).get("detail_json").toString())
+        .contains("\"reports\":2", "\"bySuspension\":true");
+    assertThat(hides.get(1).get("target_type")).isEqualTo("COMMUNITY_COMMENT");
+    assertThat(audits("MEMBER_SUSPEND").get(0).get("detail_json").toString())
+        .contains("\"hiddenPosts\":1", "\"hiddenComments\":1");
+
+    mockMvc
+        .perform(get("/api/v1/community/posts").cookie(first))
+        .andExpect(jsonPath("$.items.length()").value(2));
+  }
+
+  @Test
+  void suspendingFromMemberReportAlsoHidesReportedContent() throws Exception {
+    long reported = createPost("신고된 글");
+    long alreadyHidden = createPost("이미 숨긴 글");
+    report(first, "POST", reported, "광고").andExpect(status().isCreated());
+    report(first, "POST", alreadyHidden, "광고").andExpect(status().isCreated());
+    report(second, "POST", alreadyHidden, "도배").andExpect(status().isCreated());
+    report(first, "MEMBER", writerId, "사칭").andExpect(status().isCreated());
+    action("POST", alreadyHidden, "hide", "광고 글").andExpect(status().isOk());
+    // 숨긴 뒤 들어온 신고는 접수 상태로 남는다.
+    jdbc.update(
+        "UPDATE content_report SET status = 'RECEIVED', handled_by = NULL, handled_at = NULL"
+            + " WHERE target_type = 'POST' AND target_id = ? AND reporter_id = ?",
+        alreadyHidden,
+        memberId("second@example.com"));
+
+    action("MEMBER", writerId, "suspend-member", "사칭 계정").andExpect(status().isOk());
+
+    assertThat(hiddenAt("community_post", reported)).isNotNull();
+    assertThat(reportStatuses("POST", reported)).containsOnly("RESOLVED");
+    assertThat(reportStatuses("POST", alreadyHidden)).containsOnly("RESOLVED");
+    // 이미 숨긴 글은 다시 숨기지 않으므로 정지로 남긴 숨김 기록은 1건이다.
+    assertThat(audits("REPORT_HIDE"))
+        .filteredOn(row -> "이용 정지에 따른 숨김".equals(row.get("reason")))
+        .hasSize(1);
+    assertThat(audits("MEMBER_SUSPEND").get(0).get("detail_json").toString())
+        .contains("\"reports\":1", "\"hiddenPosts\":1", "\"hiddenComments\":0");
+  }
+
+  @Test
+  void restoringReportKeepsPostDeletedByAuthor() throws Exception {
+    long post = createPost("작성자가 지울 글");
+    long comment = comment(post, "그 글의 댓글");
+    report(first, "POST", post, "광고").andExpect(status().isCreated());
+    report(first, "COMMENT", comment, "욕설").andExpect(status().isCreated());
+    action("POST", post, "hide", "광고 글").andExpect(status().isOk());
+
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/community/posts/" + post), writer))
+        .andExpect(status().isNoContent());
+    action("POST", post, "restore", "오판")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target.hidden").value(false))
+        .andExpect(jsonPath("$.target.authorDeleted").value(true));
+
+    // 관리자 복구는 deleted_at만 되돌리고 작성자 삭제는 그대로라 계속 보이지 않는다.
+    mockMvc
+        .perform(get("/api/v1/community/posts/{id}", post).cookie(first))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(get("/api/v1/admin/reports/COMMENT/" + comment).cookie(admin))
+        .andExpect(jsonPath("$.target.authorDeleted").value(true));
+    mockMvc
+        .perform(
+            get("/api/v1/admin/reports")
+                .param("targetType", "POST")
+                .param("status", "RESOLVED")
+                .cookie(admin))
+        .andExpect(jsonPath("$.items[0].target.authorDeleted").value(true));
+  }
+
+  @Test
   void usersCannotUseReportAdminApi() throws Exception {
     mockMvc.perform(get("/api/v1/admin/reports").cookie(first)).andExpect(status().isForbidden());
   }
@@ -287,6 +445,19 @@ class AdminReportIntegrationTest {
                 .content(
                     "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, USER_PASSWORD)),
             null));
+  }
+
+  private Object hiddenAt(String table, long id) {
+    return jdbc.queryForObject(
+        "SELECT deleted_at FROM " + table + " WHERE id = ?", Object.class, id);
+  }
+
+  private List<String> reportStatuses(String targetType, long targetId) {
+    return jdbc.queryForList(
+        "SELECT status FROM content_report WHERE target_type = ? AND target_id = ?",
+        String.class,
+        targetType,
+        targetId);
   }
 
   private List<Map<String, Object>> audits(String action) {

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, RotateCw, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCw, Search, X } from "lucide-react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useJobPostings, usePostingMetadata, type FetchState } from "@/features/job-posting/api";
@@ -128,20 +128,62 @@ function PostingResults({
           초기화
         </button>
       </div>
+      {(keyword || filters.category || filters.companyType || filters.employmentType) && (
+        <div aria-label="적용한 검색 조건" className="mb-3 flex flex-wrap gap-2">
+          {keyword && (
+            <button
+              type="button"
+              aria-label={`검색어 ${keyword} 해제`}
+              onClick={() => {
+                setQuery("");
+                navigate({ keyword: "", page: 1 });
+              }}
+              className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-primary/20 bg-accent px-3 text-sm text-primary"
+            >
+              <span className="truncate">검색어: {keyword}</span>
+              <X aria-hidden className="size-3.5 shrink-0" />
+            </button>
+          )}
+          {(
+            [
+              ["category", "직무"],
+              ["companyType", "기업형태"],
+              ["employmentType", "채용형태"],
+            ] as const
+          ).map(
+            ([key, label]) =>
+              filters[key] && (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={`${label} ${filters[key]} 해제`}
+                  onClick={() => update({ [key]: "" })}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-full border border-primary/20 bg-accent px-3 text-sm text-primary"
+                >
+                  {filters[key]}
+                  <X aria-hidden className="size-3.5" />
+                </button>
+              ),
+          )}
+        </div>
+      )}
       <div
         id="posting-results"
         className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] pt-3 pb-3 text-sm"
       >
-        <p aria-live="polite" className="text-[#475467]">
+        <h2
+          aria-live="polite"
+          className="min-w-0 text-base font-semibold break-words text-[#344054]"
+        >
           {keyword && <span className="font-semibold">‘{keyword}’ </span>}
           {state.status === "ready" ? (
             <>
               공고 <strong className="text-primary">{postings.length.toLocaleString()}</strong>건
             </>
           ) : (
-            "공고 조회"
+            "채용공고"
           )}
-        </p>
+        </h2>
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-xs text-[#667085]">
             마감 공고 제외
@@ -156,7 +198,7 @@ function PostingResults({
             onChange={(event) => {
               navigate({ sort: event.target.value as PostingSort, page: 1 });
             }}
-            className="rounded-lg border border-[#d8e0e8] bg-white px-2 py-2 text-xs"
+            className="min-h-10 rounded-lg border border-[#d8e0e8] bg-white px-3 text-sm text-[#344054]"
           >
             <option value="latest">접수 시작일순</option>
             <option value="deadline">마감 임박순</option>
@@ -175,23 +217,22 @@ function PostingResults({
           ))}
         </div>
       ) : state.status === "error" ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-[#e5e9ef] bg-white px-5 py-14 text-center"
-        >
-          <p className="font-semibold text-[#344054]">공고를 불러오지 못했어요</p>
-          <p className="mt-1 text-xs text-[#728093] sm:text-sm">{state.message}</p>
+        <div className="rounded-2xl border border-[#e5e9ef] bg-white px-5 py-10 text-center sm:py-14">
+          <div role="alert" className="mx-auto max-w-md">
+            <p className="text-lg font-semibold text-[#344054]">공고를 불러오지 못했어요</p>
+            <p className="mt-2 text-sm leading-relaxed text-[#475467]">{state.message}</p>
+          </div>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 rounded-lg border border-primary/30 px-4 py-2 text-sm text-primary"
+            className="mt-5 min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             다시 불러오기
           </button>
         </div>
       ) : visible.length ? (
         <>
-          <ul aria-label="채용공고 목록" className="flex flex-col md:gap-2">
+          <ul aria-label="채용공고 목록" className="flex flex-col gap-2">
             {enriched.map((posting) => (
               <li key={posting.id}>
                 <JobPostingListItem

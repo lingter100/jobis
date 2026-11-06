@@ -35,7 +35,11 @@ public class AdminAuthController {
     AuthResult result = authService.adminLogin(request, servletRequest.getHeader("User-Agent"));
     return ResponseEntity.ok()
         .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString(), sessionCookies.clearCsrf().toString())
-        .body(MemberResponse.from(result.member(), result.passwordChangeRequired()));
+        .body(
+            MemberResponse.from(
+                result.member(),
+                result.passwordChangeRequired(),
+                authService.adminLevel(result.member())));
   }
 
   @PostMapping("/password")

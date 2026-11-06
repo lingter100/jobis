@@ -7,8 +7,8 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 /**
- * 글 작성 요청. 글 종류에 따라 달라지는 규칙(일반 글 본문 필수, 투표 선택지 2~5개·중복 금지)은 서비스에서 검사한다.
- * 기준은 요구사항 5.14.1절.
+ * 글 작성 요청. 글 종류에 따라 달라지는 규칙(일반 글 본문 필수, 투표 선택지 2~5개·중복 금지)과 주제 이름 규칙(공백 정리 후 1~30자, 허용
+ * 문자)은 서비스에서 검사한다. 기준은 요구사항 5.14.1절.
  */
 public record CreatePostRequest(
     @NotNull(message = "글 종류를 선택해 주세요.") PostType type,
@@ -21,4 +21,5 @@ public record CreatePostRequest(
                 @NotBlank(message = "선택지 내용을 입력해 주세요.")
                 @Size(max = 100, message = "선택지는 100자 이하여야 합니다.")
                 String>
-            options) {}
+            options,
+    @Size(max = 100, message = "주제는 30자 이하여야 합니다.") String topicName) {}

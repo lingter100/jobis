@@ -148,6 +148,103 @@ def test_only_supplements_explicit_grounded_education_and_career_requirement():
     assert [item["text"] for item in field(result, "career")["values"]] == ["경력", "경력 3년 이상"]
 
 
+@pytest.mark.parametrize("qualification,expected", [
+    ("전문학사 이상", "전문학사 이상"),
+    ("학력 : 전문학사 이상", "학력 : 전문학사 이상"),
+    ("전문학사 이상 (컴퓨터공학 및 관련 전공 우대)", "전문학사 이상"),
+    ("전문학사 우대", None),
+    ("전문학사 이상 (우대)", None),
+    ("석사 우대 (관련 전공 우대)", None),
+])
+def test_projects_only_source_backed_required_degree_prefix(qualification, expected):
+    job, analysis = sample()
+    source_html = job["html"]
+    job["html"] += f"<p>{qualification}</p>"
+    analysis["label"]["evidence"].append({"id": "degree", "kind": "text", "document_id": "body", "start": 0,
+                                          "end": len(qualification), "quote": qualification, "verified": True})
+    analysis["label"]["jobs"][0]["requirements"] = [fact(qualification, "known", ["degree"])]
+    original = copy.deepcopy(analysis)
+    education = field(project(job, analysis), "education")
+    assert [item["text"] for item in education["values"]] == ([expected] if expected else [])
+    assert education["status"] == ("known" if expected else "unknown")
+    assert analysis == original
+    job["html"] = source_html
+    assert field(project(job, analysis), "education")["values"] == []
+
+
+def degree_with_preferred_major():
+    job, analysis = sample()
+    major = "컴퓨터공학 및 관련 전공 우대"
+    qualification = f"전문학사 이상 ({major})"
+    job["html"] += f"<p>{qualification}</p>"
+    analysis["label"]["evidence"].append({"id": "degree", "kind": "text", "document_id": "body", "start": 0,
+                                          "end": len(qualification), "quote": qualification, "verified": True})
+    analysis["label"]["jobs"][0]["requirements"] = [fact(qualification, "known", ["degree"])]
+    return job, analysis, major
+
+
+@pytest.mark.parametrize("already_present", [False, True])
+def test_required_degree_keeps_verified_major_preference_without_duplicate(already_present):
+    job, analysis, major = degree_with_preferred_major()
+    if already_present:
+        analysis["label"]["jobs"][0]["preferred"].append(fact(major, "known", ["degree"]))
+    original = copy.deepcopy((job, analysis))
+    result = project(job, analysis)
+    matching = [value for value in field(result, "preferred")["values"] if value["text"] == major]
+    assert len(matching) == 1
+    if not already_present:
+        assert matching[0]["sourcePath"] == "analysis.label.jobs[0].requirements[0]"
+    assert field(result, "education")["values"][0]["text"] == "전문학사 이상"
+    assert (job, analysis) == original
+
+
+@pytest.mark.parametrize("state", ["unknown", "conflicting"])
+def test_projected_major_does_not_hide_existing_preference_uncertainty(state):
+    job, analysis, major = degree_with_preferred_major()
+    refs = ["e1", "degree"] if state == "conflicting" else []
+    analysis["label"]["jobs"][0]["preferred"] = [fact(state=state, refs=refs)]
+    preferred = field(project(job, analysis), "preferred")
+    assert preferred["status"] == state
+    assert [value["text"] for value in preferred["values"]] == [major]
+
+
+@pytest.mark.parametrize("mutation", ["unverified", "missing_source", "fabricated_major", "optional_degree"])
+def test_major_projection_requires_current_source_and_required_degree(mutation):
+    job, analysis, major = degree_with_preferred_major()
+    evidence = analysis["label"]["evidence"][-1]
+    if mutation == "unverified":
+        evidence["verified"] = False
+    elif mutation == "missing_source":
+        job["html"] = job["html"].replace(major, "일반 안내")
+    elif mutation == "fabricated_major":
+        evidence["quote"] = "전문학사 이상"
+        evidence["end"] = len(evidence["quote"])
+    else:
+        qualification = f"전문학사 우대 ({major})"
+        job["html"] = job["html"].replace("전문학사 이상", "전문학사 우대")
+        evidence.update(quote=qualification, end=len(qualification))
+        analysis["label"]["jobs"][0]["requirements"][0]["value"] = qualification
+    result = project(job, analysis)
+    assert major not in [value["text"] for value in field(result, "preferred")["values"]]
+    if mutation == "optional_degree":
+        assert field(result, "education")["values"] == []
+
+
+def test_major_preference_duplicate_check_stays_within_its_role():
+    job, analysis, major = degree_with_preferred_major()
+    other = copy.deepcopy(analysis["label"]["jobs"][0])
+    other["requirements"] = []
+    other["preferred"] = [fact(major, "known", ["degree"])]
+    analysis["label"]["jobs"].append(other)
+    original = copy.deepcopy(analysis)
+    result = project(job, analysis)
+    matches = [value for value in field(result, "preferred")["values"] if value["text"] == major]
+    assert {value["position"] for value in matches} == set(result["positions"])
+    assert len(matches) == 2
+    assert [value["position"] for value in field(result, "education")["values"]] == [result["positions"][0]]
+    assert analysis == original
+
+
 def test_never_scans_html_for_unmodeled_fields():
     job, analysis = sample()
     job["html"] += "<h2>개발자</h2><p>급여: 연봉 5,000만원</p><h2>디자이너</h2><p>급여: 연봉 3,000만원</p>"

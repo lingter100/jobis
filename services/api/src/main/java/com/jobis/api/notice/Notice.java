@@ -8,7 +8,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** 공지사항. 게시 시각이 없으면 초안, 미래면 예약, 지났으면 게시 중이다. */
+/**
+ * 공지사항. 게시 시각이 없으면 초안, 미래면 예약, 지났으면 게시 중이다. 삭제는 삭제 시각만 기록하고 보관 기간이 지나면 정리 작업이 실제로
+ * 지운다.
+ */
 @Entity
 @Table(name = "notice")
 public class Notice {
@@ -38,6 +41,9 @@ public class Notice {
   @Column(name = "updated_at", nullable = false)
   private Instant updatedAt;
 
+  @Column(name = "deleted_at")
+  private Instant deletedAt;
+
   protected Notice() {}
 
   /** 새 공지는 초안으로 만든다. 게시는 별도 행위로 감사 로그에 남긴다. */
@@ -64,6 +70,12 @@ public class Notice {
 
   public void unpublish(Instant now) {
     this.publishedAt = null;
+    this.updatedAt = now;
+  }
+
+  /** 삭제 대기로 표시한다. 목록·조회에서 빠지고 보관 기간 뒤 실제로 지워진다. */
+  public void markDeleted(Instant now) {
+    this.deletedAt = now;
     this.updatedAt = now;
   }
 

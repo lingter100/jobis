@@ -2,11 +2,10 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronUp, PanelLeft, PenLine, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, PanelLeft, Plus, Search } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import {
-  LIST_VIEW_MODES,
   PROGRESS_BOARD,
   type ProgressColumn,
 } from "@/features/cover-letter/constants";
@@ -46,7 +45,7 @@ export function CoverLetterBoard() {
     <div className="flex flex-col gap-4">
       <section
         aria-label="자소서 검색"
-        className="overflow-hidden rounded-lg border border-[#ddd] bg-white"
+        className="overflow-hidden rounded-xl border border-[#e1e7ed] bg-white"
       >
         <ViewModeBar />
 
@@ -58,9 +57,19 @@ export function CoverLetterBoard() {
               </h1>
               <span className="text-sm text-[#777]">중앙에 저장한 문서 {saved.data.length}개</span>
             </div>
+            <Link
+              href={ROUTES.coverLetterNew}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
+            >
+              <Plus aria-hidden className="size-4" />
+              새로 작성
+            </Link>
           </div>
 
-          <label className="mt-3 flex h-14 items-center rounded-md bg-[#f5f5f5] px-4 md:px-6">
+          <p className="mt-3 rounded-lg bg-[#f0f5f9] px-3 py-2 text-xs leading-5 text-[#526273]">
+            내 계정으로 중앙에 저장한 문서입니다. 입력 승인과 최종 제출은 별도로 진행합니다.
+          </p>
+          <label className="mt-3 flex h-12 items-center rounded-xl border border-[#d8e2eb] bg-white px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10 md:px-6">
             <span className="sr-only">자기소개서 검색</span>
             <input
               type="search"
@@ -72,6 +81,14 @@ export function CoverLetterBoard() {
             <Search aria-hidden className="size-6 text-[#aaa]" />
           </label>
 
+          {keyword.trim() && coverLetters.length === 0 && (
+            <p
+              role="status"
+              className="mt-3 rounded-lg bg-[#f8fafc] px-3 py-3 text-sm text-[#667085]"
+            >
+              검색 결과가 없습니다. 제목을 바꿔 보세요.
+            </p>
+          )}
           <ul className="mt-4 flex items-center text-sm">
             {SORT_OPTIONS.map((option, index) => (
               <li key={option} className="flex items-center">
@@ -107,7 +124,7 @@ export function CoverLetterBoard() {
           <section
             key={box.id}
             className={cn(
-              "rounded-lg border border-[#ddd] bg-white px-4",
+              "rounded-xl border border-[#e1e7ed] bg-white px-4",
               box.stacked ? "flex flex-col" : "grid gap-x-4 md:auto-cols-fr md:grid-flow-col",
             )}
           >
@@ -123,50 +140,16 @@ export function CoverLetterBoard() {
           </section>
         ))}
       </div>
-
-      <Link
-        href={ROUTES.coverLetterNew}
-        aria-label="새 자기소개서 쓰기"
-        className="fixed right-6 bottom-6 z-30 flex size-[72px] items-center justify-center rounded-full bg-primary text-white shadow-lg md:right-10 md:bottom-10"
-      >
-        <PenLine aria-hidden className="size-8" />
-      </Link>
     </div>
   );
 }
 
 /** 보기 방식 선택 띠 (스케쥴러 보기만 제공) */
 function ViewModeBar() {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="relative bg-navy px-4 md:px-7">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex h-11 items-center gap-2 text-sm text-white"
-      >
-        <PanelLeft aria-hidden className="size-4" />
-        {LIST_VIEW_MODES[0]}
-        <ChevronDown aria-hidden className="size-4" />
-      </button>
-      {open && (
-        <ul className="absolute top-full left-4 z-10 w-44 rounded-md border border-[#ddd] bg-white py-1 shadow-md md:left-7">
-          {LIST_VIEW_MODES.map((mode, index) => (
-            <li key={mode}>
-              <button
-                type="button"
-                disabled={index > 0}
-                onClick={() => setOpen(false)}
-                className="flex w-full items-center justify-between px-3 py-2 text-sm text-[#333] hover:bg-ivory disabled:text-[#bbb]"
-              >
-                {mode}
-                {index === 0 && <Check aria-hidden className="size-4 text-primary" />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="flex min-h-11 items-center gap-2 border-b border-[#e1e7ed] bg-[#f8fafc] px-4 text-sm font-medium text-[#526273] md:px-7">
+      <PanelLeft aria-hidden className="size-4" />
+      지원 단계별 보기
     </div>
   );
 }
@@ -215,11 +198,11 @@ function ProgressGroupList({
   coverLetters: DraftSummary[];
   wide?: boolean;
 }) {
-  const [open, setOpen] = useState(true);
-  const Arrow = open ? ChevronDown : ChevronUp;
+  const [open, setOpen] = useState(() => coverLetters.length > 0);
+  const Arrow = open ? ChevronUp : ChevronDown;
 
   return (
-    <div className="min-h-[140px] py-3">
+    <div className="py-3">
       <button
         type="button"
         aria-expanded={open}
@@ -229,13 +212,18 @@ function ProgressGroupList({
         {label} ({coverLetters.length})
         <Arrow aria-hidden className="size-4 text-[#999]" />
       </button>
+      {open && coverLetters.length === 0 && (
+        <p className="mt-2 rounded-lg border border-dashed border-[#e1e7ed] px-3 py-4 text-xs text-[#82909f]">
+          이 단계의 문서가 없습니다.
+        </p>
+      )}
       {open && coverLetters.length > 0 && (
         <ul className={cn("mt-2 grid gap-2", wide && "sm:grid-cols-2")}>
           {coverLetters.map((letter) => (
             <li key={letter.id}>
               <Link
                 href={`${ROUTES.coverLetterNew}?${new URLSearchParams({ letterId: letter.id, ...(letter.jobPostingId ? { jobId: letter.jobPostingId } : {}), ...(letter.positionId ? { positionId: letter.positionId } : {}) })}`}
-                className="block rounded-sm border border-[#eee] bg-[#f7f7f7] px-3 py-4 text-[15px] text-[#333] hover:border-primary"
+                className="block rounded-lg border border-[#e1e7ed] bg-[#f8fafc] px-3 py-4 text-sm leading-6 text-[#344054] hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
               >
                 {letter.title}
                 <span className="mt-1 block text-xs text-[#777]">문항 {letter.itemCount}개</span>

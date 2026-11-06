@@ -168,10 +168,7 @@ export function MobileRecruitCalendar({
         ))}
       </div>
 
-      <Sheet
-        open={selectedKey !== null && selectedEvents.length > 0}
-        onOpenChange={(open) => !open && onSelectDay(null)}
-      >
+      <Sheet open={selectedKey !== null} onOpenChange={(open) => !open && onSelectDay(null)}>
         <SheetContent
           side="bottom"
           showCloseButton={false}
@@ -179,9 +176,14 @@ export function MobileRecruitCalendar({
           className="max-h-[80dvh] gap-0 rounded-t-2xl"
         >
           <span aria-hidden className="mx-auto mt-2 h-1 w-10 rounded-full bg-[#ddd]" />
-          <SheetTitle className="px-4 pt-5 pb-2 text-base font-bold text-[#333]">
+          <SheetTitle className="px-4 pt-5 text-lg font-bold text-[#333]">
             {selectedKey && formatDayTitle(selectedKey)}
           </SheetTitle>
+          <p className="border-b px-4 pt-1 pb-3 text-sm text-muted-foreground">
+            {selectedEvents.length
+              ? `채용 일정 ${selectedEvents.length}건`
+              : "이 날짜에 표시할 채용 일정이 없어요."}
+          </p>
           <ul className="overflow-y-auto">
             {selectedEvents.map((event) => (
               <li key={`${event.type}-${event.posting.id}`} className="border-b border-[#eee]">

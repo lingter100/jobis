@@ -1,0 +1,198 @@
+package com.jobis.api.auth.service;
+
+import com.jobis.api.auth.config.EmailVerificationProperties;
+import com.jobis.api.auth.domain.SignupEmailVerification;
+import com.jobis.api.auth.email.EmailVerificationSender;
+import com.jobis.api.auth.exception.AuthException;
+import com.jobis.api.auth.repository.MemberRepository;
+import com.jobis.api.auth.repository.SignupEmailVerificationRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Locale;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class SignupEmailVerificationService {
+
+  private final MemberRepository memberRepository;
+  private final SignupEmailVerificationRepository verificationRepository;
+  private final SignupEmailVerificationRateLimiter rateLimiter;
+  private final SessionTokenService tokenService;
+  private final EmailVerificationSender sender;
+  private final EmailVerificationProperties properties;
+  private final Clock clock;
+  private final TransactionTemplate transaction;
+
+  public SignupEmailVerificationService(
+      MemberRepository memberRepository,
+      SignupEmailVerificationRepository verificationRepository,
+      SignupEmailVerificationRateLimiter rateLimiter,
+      SessionTokenService tokenService,
+      EmailVerificationSender sender,
+      EmailVerificationProperties properties,
+      Clock clock,
+      PlatformTransactionManager transactionManager) {
+    this.memberRepository = memberRepository;
+    this.verificationRepository = verificationRepository;
+    this.rateLimiter = rateLimiter;
+    this.tokenService = tokenService;
+    this.sender = sender;
+    this.properties = properties;
+    this.clock = clock;
+    this.transaction = new TransactionTemplate(transactionManager);
+  }
+
+  public RequestResult request(String requestedEmail, String remoteAddress) {
+    if (!properties.enabled()) throw unavailable();
+    String email = normalizeEmail(requestedEmail);
+    rateLimiter.check(email, remoteAddress);
+    if (memberRepository.existsByEmailIgnoreCase(email)) {
+      throw new AuthException(
+          HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입된 이메일입니다.");
+    }
+
+    PendingVerification pending = transaction.execute(status -> create(email));
+    if (pending == null) throw unavailable();
+    try {
+      sender.sendSignup(pending.email(), pending.rawToken());
+    } catch (RuntimeException exception) {
+      transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
+      throw exception instanceof AuthException ? exception : unavailable();
+    }
+    return new RequestResult(pending.expiresAt(), pending.resendAvailableAt());
+  }
+
+  @Transactional(readOnly = true)
+  public String confirm(String rawToken) {
+    SignupEmailVerification verification =
+        verificationRepository
+            .findByTokenHash(tokenService.hash(rawToken))
+            .orElseThrow(this::invalidToken);
+    validateUsable(verification, clock.instant());
+    return verification.getEmail();
+  }
+
+  @Transactional
+  public boolean verifyForSignup(String normalizedEmail, String rawToken, Instant now) {
+    if (!properties.signupRequired()) return false;
+    if (rawToken == null || rawToken.isBlank()) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "EMAIL_VERIFICATION_REQUIRED",
+          "이메일 인증을 완료한 뒤 회원가입해 주세요.");
+    }
+    SignupEmailVerification verification =
+        verificationRepository
+            .findByTokenHashForUpdate(tokenService.hash(rawToken))
+            .orElseThrow(this::invalidToken);
+    validateUsable(verification, now);
+    if (!verification.getEmail().equalsIgnoreCase(normalizedEmail)) {
+      throw new AuthException(
+          HttpStatus.BAD_REQUEST,
+          "SIGNUP_EMAIL_VERIFICATION_EMAIL_MISMATCH",
+          "인증한 이메일과 회원가입 이메일이 일치하지 않습니다.");
+    }
+    verification.consume(now);
+    verificationRepository.save(verification);
+    return true;
+  }
+
+  private PendingVerification create(String email) {
+    Instant now = clock.instant();
+    verificationRepository
+        .findFirstByEmailOrderByCreatedAtDesc(email)
+        .ifPresent(
+            latest -> {
+              if (latest.getCreatedAt().plus(properties.resendCooldown()).isAfter(now)) {
+                throw new AuthException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "SIGNUP_EMAIL_VERIFICATION_COOLDOWN",
+                    "인증 메일은 잠시 뒤 다시 요청할 수 있습니다.");
+              }
+              if (latest.getConsumedAt() == null) latest.consume(now);
+            });
+    long recentRequests =
+        verificationRepository.countByEmailAndCreatedAtAfter(
+            email, now.minus(Duration.ofHours(1)));
+    if (recentRequests >= properties.hourlyLimit()) {
+      throw new AuthException(
+          HttpStatus.TOO_MANY_REQUESTS,
+          "SIGNUP_EMAIL_VERIFICATION_RATE_LIMITED",
+          "회원가입 이메일 인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+    }
+
+    String rawToken = tokenService.createToken();
+    String tokenHash = tokenService.hash(rawToken);
+    Instant expiresAt = now.plus(properties.tokenDuration());
+    verificationRepository.saveAndFlush(
+        new SignupEmailVerification(email, tokenHash, now, expiresAt));
+    return new PendingVerification(
+        email,
+        rawToken,
+        tokenHash,
+        expiresAt,
+        now.plus(properties.resendCooldown()));
+  }
+
+  private void validateUsable(SignupEmailVerification verification, Instant now) {
+    if (verification.getConsumedAt() != null) throw alreadyUsedToken();
+    if (!verification.getExpiresAt().isAfter(now)) throw expiredToken();
+  }
+
+  private void consume(String tokenHash) {
+    verificationRepository
+        .findByTokenHashForUpdate(tokenHash)
+        .filter(found -> found.getConsumedAt() == null)
+        .ifPresent(
+            found -> {
+              found.consume(clock.instant());
+              verificationRepository.save(found);
+            });
+  }
+
+  private static String normalizeEmail(String email) {
+    return email.trim().toLowerCase(Locale.ROOT);
+  }
+
+  private AuthException invalidToken() {
+    return new AuthException(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_SIGNUP_EMAIL_VERIFICATION_TOKEN",
+        "회원가입 이메일 인증 링크가 올바르지 않습니다.");
+  }
+
+  private AuthException expiredToken() {
+    return new AuthException(
+        HttpStatus.GONE,
+        "SIGNUP_EMAIL_VERIFICATION_TOKEN_EXPIRED",
+        "회원가입 이메일 인증 링크가 만료되었습니다.");
+  }
+
+  private AuthException alreadyUsedToken() {
+    return new AuthException(
+        HttpStatus.CONFLICT,
+        "SIGNUP_EMAIL_VERIFICATION_TOKEN_ALREADY_USED",
+        "이미 사용했거나 새 요청으로 무효화된 회원가입 이메일 인증 링크입니다.");
+  }
+
+  private static AuthException unavailable() {
+    return new AuthException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "EMAIL_DELIVERY_UNAVAILABLE",
+        "인증 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요.");
+  }
+
+  public record RequestResult(Instant expiresAt, Instant resendAvailableAt) {}
+
+  private record PendingVerification(
+      String email,
+      String rawToken,
+      String tokenHash,
+      Instant expiresAt,
+      Instant resendAvailableAt) {}
+}

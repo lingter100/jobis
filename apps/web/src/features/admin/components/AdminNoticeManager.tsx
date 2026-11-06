@@ -4,10 +4,18 @@ import { useCallback, useEffect, useState } from "react";
 import { Pin, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { adminErrorMessage } from "@/features/admin/api";
 import {
+  NOTICE_PUBLISHED_LOCKED_MESSAGE,
   NOTICE_STATUS_LABEL,
   adminNoticeApi,
   type AdminNoticeDetail,
@@ -34,7 +42,7 @@ function StatusBadge({ status }: { status: AdminNoticeStatus }) {
   );
 }
 
-/** SC-31 공지 관리. 작성(초안) → 저장 → 지금 게시 또는 예약 → 내리기. */
+/** SC-31 공지 관리. 작성(초안) → 저장 → 지금 게시 또는 예약 → 내리기 → 수정·삭제. */
 export function AdminNoticeManager() {
   const [items, setItems] = useState<AdminNoticeSummary[]>([]);
   const [page, setPage] = useState(0);
@@ -48,6 +56,8 @@ export function AdminNoticeManager() {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const applyPage = useCallback((nextPage: number, result: AdminNoticePage) => {
     setItems((current) => (nextPage === 0 ? result.items : [...current, ...result.items]));
@@ -120,6 +130,40 @@ export function AdminNoticeManager() {
   const dirty =
     saved !== null &&
     (saved.title !== form.title || saved.body !== form.body || saved.pinned !== form.pinned);
+  const published = saved?.status === "PUBLISHED";
+
+  /** 게시 중인 공지의 저장·삭제는 서버에 보내지 않고 내리기를 안내한다. */
+  const guidePublishedLocked = () => {
+    setMessage("");
+    setError(NOTICE_PUBLISHED_LOCKED_MESSAGE);
+  };
+
+  const requestDelete = () => {
+    if (published) {
+      guidePublishedLocked();
+      return;
+    }
+    setDeleteError("");
+    setConfirmDelete(true);
+  };
+
+  const deleteNotice = async () => {
+    if (!saved) return;
+    setPending(true);
+    setDeleteError("");
+    try {
+      await adminNoticeApi.remove(saved.id);
+      setConfirmDelete(false);
+      setSelected(null);
+      setError("");
+      setMessage("삭제했어요.");
+      await loadPage(0);
+    } catch (caught) {
+      setDeleteError(adminErrorMessage(caught));
+    } finally {
+      setPending(false);
+    }
+  };
 
   return (
     <section className="px-6 py-8">
@@ -182,14 +226,25 @@ export function AdminNoticeManager() {
 
         <div className="rounded border border-[#e5e5e5] bg-white p-5">
           {selected === null ? (
-            <p className="py-16 text-center text-sm text-[#777]">
-              왼쪽에서 공지를 고르거나 새 공지를 작성해 주세요.
-            </p>
+            <div className="py-16 text-center">
+              {message && (
+                <p role="status" className="mb-3 text-sm font-semibold text-navy">
+                  {message}
+                </p>
+              )}
+              <p className="text-sm text-[#777]">
+                왼쪽에서 공지를 고르거나 새 공지를 작성해 주세요.
+              </p>
+            </div>
           ) : (
             <form
               className="space-y-4"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (published) {
+                  guidePublishedLocked();
+                  return;
+                }
                 void run(
                   () =>
                     saved ? adminNoticeApi.update(saved.id, form) : adminNoticeApi.create(form),
@@ -247,7 +302,10 @@ export function AdminNoticeManager() {
               )}
 
               <div className="flex flex-wrap items-center gap-2 border-t border-[#f0f0f0] pt-4">
-                <Button type="submit" disabled={pending || (saved !== null && !dirty)}>
+                <Button
+                  type="submit"
+                  disabled={pending || (saved !== null && !published && !dirty)}
+                >
                   저장
                 </Button>
                 {saved && saved.status !== "PUBLISHED" && (
@@ -295,16 +353,63 @@ export function AdminNoticeManager() {
                     내리기
                   </Button>
                 )}
+                {saved && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={requestDelete}
+                    className="ml-auto text-red-700"
+                  >
+                    삭제
+                  </Button>
+                )}
               </div>
-              {dirty && (
+              {published ? (
                 <p className="text-xs text-[#888]">
-                  바꾼 내용을 저장해야 게시할 수 있어요. 게시 중인 공지는 저장하면 바로 반영돼요.
+                  게시 중인 공지는 내린 뒤 수정·삭제할 수 있어요.
                 </p>
+              ) : (
+                dirty && (
+                  <p className="text-xs text-[#888]">바꾼 내용을 저장해야 게시할 수 있어요.</p>
+                )
               )}
             </form>
           )}
         </div>
       </div>
+
+      <Dialog
+        open={confirmDelete}
+        onOpenChange={(open) => {
+          if (!open && !pending) setConfirmDelete(false);
+        }}
+      >
+        <DialogContent
+          showCloseButton={!pending}
+          onPointerDownOutside={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>공지를 삭제할까요?</DialogTitle>
+            <DialogDescription>
+              {`‘${saved?.title ?? ""}’은(는) 목록에서 사라지고 10일 뒤 완전히 지워져요.`}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError && (
+            <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+              {deleteError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={pending} onClick={() => setConfirmDelete(false)}>
+              취소
+            </Button>
+            <Button variant="destructive" disabled={pending} onClick={() => void deleteNotice()}>
+              {pending ? "삭제 중…" : "삭제"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

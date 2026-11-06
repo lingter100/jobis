@@ -26,27 +26,28 @@ export function JobPostingView() {
     );
   }
   if (state.status === "loading") {
-    return <p className="py-24 text-center text-sm text-[#777]">공고를 불러오는 중입니다…</p>;
+    return (
+      <p role="status" className="py-24 text-center text-sm text-[#777]">
+        공고를 불러오는 중입니다…
+      </p>
+    );
   }
   if (state.status === "error") {
     return (
-      <div>
-        <EmptyState
-          icon={FileSearch}
-          title="공고를 불러오지 못했습니다"
-          description={state.message}
-          action={{ label: "채용공고 목록으로", href: returnHref }}
-        />
-        <div className="-mt-16 mb-16 text-center">
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-lg border border-primary/30 px-4 py-2 text-sm text-primary"
-          >
-            다시 불러오기
-          </button>
-        </div>
-      </div>
+      <EmptyState
+        icon={FileSearch}
+        title="공고를 불러오지 못했습니다"
+        description={state.message}
+        action={{ label: "채용공고 목록으로", href: returnHref }}
+      >
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-lg border border-primary/30 px-4 py-2 text-sm text-primary"
+        >
+          다시 불러오기
+        </button>
+      </EmptyState>
     );
   }
   return (

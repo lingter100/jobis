@@ -1,6 +1,7 @@
 package com.jobis.api.notice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -29,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 공지 조회 노출 규칙과 관리자 작성·게시·내리기·감사 로그 (WF-ADM-10, SC-31). */
+/** 공지 조회 노출 규칙과 관리자 작성·게시·내리기·삭제·감사 로그 (WF-ADM-10, SC-31). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class NoticeIntegrationTest {
@@ -42,6 +43,7 @@ class NoticeIntegrationTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired DataSource dataSource;
   @Autowired AdminAccountService accountService;
+  @Autowired NoticeCleanupService cleanupService;
 
   private Cookie admin;
 
@@ -155,6 +157,31 @@ class NoticeIntegrationTest {
         .andExpect(jsonPath("$.items[0].status").value("DRAFT"));
   }
 
+  /** DB가 초 단위로 반올림해도 지금 게시한 공지가 예약 상태로 보이지 않는다 (S15P31B103-318). */
+  @Test
+  void publishNowStoresWholeSecondsAndIsVisibleImmediately() throws Exception {
+    long id = create("지금 게시 공지", false);
+
+    MvcResult result =
+        mockMvc
+            .perform(withCsrf(post("/api/v1/admin/notices/" + id + "/publish")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PUBLISHED"))
+            .andReturn();
+    Instant publishedAt =
+        Instant.parse(JsonPath.read(result.getResponse().getContentAsString(), "$.publishedAt"));
+    assertThat(publishedAt.getNano()).isZero();
+
+    mockMvc
+        .perform(get("/api/v1/notices"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].id").value(id));
+    mockMvc
+        .perform(withJson(put("/api/v1/admin/notices/" + id), noticeJson("수정 시도", false)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("NOTICE_PUBLISHED_LOCKED"));
+  }
+
   @Test
   void scheduledNoticeCanBeRescheduledOrUnpublished() throws Exception {
     long id = create("예약 공지", false);
@@ -169,6 +196,103 @@ class NoticeIntegrationTest {
         .perform(withCsrf(post("/api/v1/admin/notices/" + id + "/unpublish")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("DRAFT"));
+  }
+
+  @Test
+  void publishedNoticeCannotBeEditedOrDeletedUntilUnpublished() throws Exception {
+    long id = publish(create("게시 중 공지", false), null);
+
+    mockMvc
+        .perform(withJson(put("/api/v1/admin/notices/" + id), noticeJson("바꾼 제목", false)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("NOTICE_PUBLISHED_LOCKED"))
+        .andExpect(jsonPath("$.message").value("게시 중인 게시글입니다."));
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/admin/notices/" + id)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("NOTICE_PUBLISHED_LOCKED"));
+    mockMvc
+        .perform(get("/api/v1/notices/" + id))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title").value("게시 중 공지"));
+
+    mockMvc
+        .perform(withCsrf(post("/api/v1/admin/notices/" + id + "/unpublish")))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(withJson(put("/api/v1/admin/notices/" + id), noticeJson("바꾼 제목", false)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title").value("바꾼 제목"));
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/admin/notices/" + id)))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void scheduledNoticeCanBeEditedAndDeleted() throws Exception {
+    long id =
+        publish(create("예약 공지", false), Instant.now().plus(Duration.ofDays(1)).toString());
+
+    mockMvc
+        .perform(withJson(put("/api/v1/admin/notices/" + id), noticeJson("예약 공지 수정", false)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("SCHEDULED"))
+        .andExpect(jsonPath("$.title").value("예약 공지 수정"));
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/admin/notices/" + id)))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void deletedNoticeIsHiddenEverywhereWithoutAuditLog() throws Exception {
+    long kept = create("남는 공지", false);
+    long deleted = create("지운 공지", false);
+
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/admin/notices/" + deleted)))
+        .andExpect(status().isNoContent());
+
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notice", Long.class)).isEqualTo(2);
+    assertThat(auditCount()).isZero();
+    mockMvc
+        .perform(get("/api/v1/admin/notices").cookie(admin))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].id").value(kept));
+    mockMvc
+        .perform(get("/api/v1/admin/notices/" + deleted).cookie(admin))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("NOTICE_NOT_FOUND"));
+    mockMvc
+        .perform(withJson(put("/api/v1/admin/notices/" + deleted), noticeJson("다시", false)))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(withCsrf(post("/api/v1/admin/notices/" + deleted + "/publish")))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(withCsrf(delete("/api/v1/admin/notices/" + deleted)))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void cleanupRemovesOnlyNoticesPastTenDayRetention() throws Exception {
+    long recent = create("최근 삭제", false);
+    long old = create("오래전 삭제", false);
+    long active = create("삭제 안 함", false);
+    Instant now = Instant.parse("2026-11-20T00:00:00Z");
+    // JDBC 직접 입력은 JVM 시간대 영향을 받을 수 있어 10일 경계에서 하루씩 떨어뜨린다.
+    jdbc.update(
+        "UPDATE notice SET deleted_at = ? WHERE id = ?",
+        java.sql.Timestamp.from(now.minus(Duration.ofDays(9))),
+        recent);
+    jdbc.update(
+        "UPDATE notice SET deleted_at = ? WHERE id = ?",
+        java.sql.Timestamp.from(now.minus(Duration.ofDays(11))),
+        old);
+
+    assertThat(cleanupService.run(now)).isEqualTo(1);
+    assertThat(jdbc.queryForList("SELECT id FROM notice ORDER BY id", Long.class))
+        .containsExactly(recent, active);
   }
 
   @Test

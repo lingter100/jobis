@@ -54,7 +54,7 @@ public class NotificationService {
     var items =
         jdbc.query(
             """
-            SELECT id, notification_type, title, message, created_at, read_at, posting_id
+            SELECT id, notification_type, title, message, created_at, read_at, posting_id, inquiry_id
             FROM notification WHERE member_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
             """,
             (rs, row) ->
@@ -68,7 +68,8 @@ public class NotificationService {
                         ? null
                         : rs.getTimestamp("read_at").toInstant(),
                     rs.getString("posting_id"),
-                    targetStatus(rs.getString("posting_id"), current)),
+                    targetStatus(rs.getString("posting_id"), current),
+                    inquiryId(rs.getObject("inquiry_id"))),
             memberId,
             limit,
             offset);
@@ -93,7 +94,7 @@ public class NotificationService {
     var rows =
         jdbc.query(
             """
-            SELECT id, notification_type, title, message, created_at, read_at, posting_id
+            SELECT id, notification_type, title, message, created_at, read_at, posting_id, inquiry_id
             FROM notification WHERE member_id = ? AND id = ?
             """,
             (rs, row) ->
@@ -105,7 +106,8 @@ public class NotificationService {
                     rs.getTimestamp("created_at").toInstant(),
                     rs.getTimestamp("read_at").toInstant(),
                     rs.getString("posting_id"),
-                    targetStatus(rs.getString("posting_id"), current)),
+                    targetStatus(rs.getString("posting_id"), current),
+                    inquiryId(rs.getObject("inquiry_id"))),
             memberId,
             id);
     if (rows.isEmpty()) throw notFound();
@@ -186,7 +188,9 @@ public class NotificationService {
     }
   }
 
+  /** 공고가 없는 알림(문의 답변 알림)은 공고 상태를 계산하지 않는다. */
   private String targetStatus(String postingId, CatalogState current) {
+    if (postingId == null) return null;
     if (!current.available()) return "UNAVAILABLE";
     PostingSummary posting = current.postings().get(postingId);
     if (posting == null) return "DELETED";
@@ -194,6 +198,10 @@ public class NotificationService {
         && posting.deadlineAt() != null
         && !posting.deadlineAt().isAfter(clock.instant())) return "CLOSED";
     return "AVAILABLE";
+  }
+
+  private static Long inquiryId(Object value) {
+    return value == null ? null : ((Number) value).longValue();
   }
 
   private NotificationException notFound() {

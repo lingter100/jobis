@@ -2,6 +2,7 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { Eye, EyeOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ type AuthMode = "login" | "signup";
 export function AuthForm() {
   const router = useRouter();
   const { googleAuthenticate, login, signup, status, user } = useAuth();
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [mode, setMode] = useState<AuthMode>("login");
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -24,6 +26,10 @@ export function AuthForm() {
   const [linkPassword, setLinkPassword] = useState("");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleSignupCredential, setGoogleSignupCredential] = useState<string | null>(null);
+  const [signupEmail, setSignupEmail] = useState("");
+  const [signupVerificationToken, setSignupVerificationToken] = useState("");
+  const [signupVerificationPending, setSignupVerificationPending] = useState(false);
+  const [signupVerificationMessage, setSignupVerificationMessage] = useState("");
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -41,6 +47,37 @@ export function AuthForm() {
       active = false;
     };
   }, [status]);
+
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("emailVerificationToken");
+    if (!token) return;
+
+    let active = true;
+    authApi.confirmSignupEmailVerification(token).then(
+      (result) => {
+        if (!active) return;
+        setMode("signup");
+        setErrorMessage("");
+        setSignupEmail(result.email);
+        setSignupVerificationToken(token);
+        setSignupVerificationMessage("이메일 인증이 확인되었습니다. 나머지 정보를 입력해 주세요.");
+        setSignupVerificationPending(false);
+      },
+      (error: unknown) => {
+        if (!active) return;
+        setMode("signup");
+        setErrorMessage(
+          error instanceof AuthApiError
+            ? error.message
+            : "이메일 인증 링크를 확인하지 못했습니다. 인증 메일을 다시 요청해 주세요.",
+        );
+        setSignupVerificationPending(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
@@ -98,9 +135,11 @@ export function AuthForm() {
     const nickname = String(form.get("nickname") || "").trim();
     const termsAgreed = form.get("termsAgreed") === "on";
     const privacyAgreed = form.get("privacyAgreed") === "on";
+    const realName = String(form.get("realName") || "").trim();
+    const phoneNumber = String(form.get("phoneNumber") || "").trim();
 
-    if (nickname.length < 2 || !termsAgreed || !privacyAgreed) {
-      setErrorMessage("닉네임을 입력하고 필수 약관에 모두 동의해 주세요.");
+    if (nickname.length < 2 || !realName || !phoneNumber || !termsAgreed || !privacyAgreed) {
+      setErrorMessage("닉네임·이름·휴대폰 번호를 입력하고 필수 약관에 모두 동의해 주세요.");
       setPending(false);
       return;
     }
@@ -112,6 +151,8 @@ export function AuthForm() {
         nickname,
         termsAgreed,
         privacyAgreed,
+        realName,
+        phoneNumber,
       });
       router.push(ROUTES.home);
     } catch (error) {
@@ -211,6 +252,8 @@ export function AuthForm() {
             />
           </label>
 
+          <IdentityFields />
+
           <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
             <label className="flex items-start gap-2">
               <input
@@ -228,7 +271,13 @@ export function AuthForm() {
                 required
                 className="mt-1 size-4 accent-primary"
               />
-              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
+              <span>
+                개인정보 수집·이용에 동의합니다. (필수)
+                <span className="mt-1 block text-xs leading-5 text-[#888]">
+                  수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
+                  보유 기간: 탈퇴 시까지
+                </span>
+              </span>
             </label>
           </div>
 
@@ -260,27 +309,61 @@ export function AuthForm() {
   }
 
   const switchMode = (nextMode: AuthMode) => {
+    setPasswordVisible(false);
     setMode(nextMode);
     setErrorMessage("");
     setAdminLoginRequired(false);
     setSuccessMessage("");
   };
 
+  const requestSignupEmailVerification = async () => {
+    const email = signupEmail.trim();
+    if (!email) {
+      setErrorMessage("인증할 이메일을 입력해 주세요.");
+      return;
+    }
+
+    setErrorMessage("");
+    setSignupVerificationMessage("");
+    setSignupVerificationPending(true);
+    try {
+      await authApi.requestSignupEmailVerification(email);
+      setSignupVerificationMessage(
+        "인증 메일을 보냈습니다. 메일의 링크를 열어 인증을 완료해 주세요.",
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof AuthApiError
+          ? error.message
+          : "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    } finally {
+      setSignupVerificationPending(false);
+    }
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage("");
     setAdminLoginRequired(false);
+    if (mode === "signup" && !signupVerificationToken) {
+      setErrorMessage("이메일 인증을 완료한 뒤 회원가입해 주세요.");
+      return;
+    }
     setPending(true);
 
     const form = new FormData(event.currentTarget);
     try {
       if (mode === "signup") {
         await signup({
-          email: String(form.get("email") || ""),
+          email: signupEmail,
           password: String(form.get("password") || ""),
           nickname: String(form.get("nickname") || ""),
           termsAgreed: form.get("termsAgreed") === "on",
           privacyAgreed: form.get("privacyAgreed") === "on",
+          emailVerificationToken: signupVerificationToken,
+          realName: String(form.get("realName") || "").trim(),
+          phoneNumber: String(form.get("phoneNumber") || "").trim(),
         });
       } else {
         await login({
@@ -335,11 +418,11 @@ export function AuthForm() {
         <p className="mt-2 text-sm leading-6 text-[#777]">
           {mode === "login"
             ? "이메일·비밀번호 또는 연결한 Google 계정으로 로그인하세요."
-            : "이메일과 비밀번호로 회원가입하세요."}
+            : "이메일 인증을 완료한 뒤 회원가입하세요."}
         </p>
       </div>
 
-      <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
+      <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
         {mode === "signup" && (
           <label className="block text-sm font-medium text-[#333]">
             닉네임
@@ -354,6 +437,8 @@ export function AuthForm() {
             />
           </label>
         )}
+
+        {mode === "signup" && <IdentityFields />}
 
         {mode === "signup" && (
           <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
@@ -373,7 +458,13 @@ export function AuthForm() {
                 required
                 className="mt-1 size-4 accent-primary"
               />
-              <span>개인정보 수집·이용에 동의합니다. (필수)</span>
+              <span>
+                개인정보 수집·이용에 동의합니다. (필수)
+                <span className="mt-1 block text-xs leading-5 text-[#888]">
+                  수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
+                  보유 기간: 탈퇴 시까지
+                </span>
+              </span>
             </label>
           </div>
         )}
@@ -395,41 +486,113 @@ export function AuthForm() {
           </>
         )}
 
-        <label className="block text-sm font-medium text-[#333]">
-          이메일
-          <Input
-            name="email"
-            type="email"
-            autoComplete="email"
-            maxLength={255}
-            required
-            className="mt-2 h-12"
-            placeholder="name@example.com"
-          />
-        </label>
+        {mode === "signup" ? (
+          <div className="rounded-lg border border-[#e5e5e5] p-4">
+            <label className="block text-sm font-medium text-[#333]">
+              이메일
+              <Input
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={255}
+                required
+                readOnly={Boolean(signupVerificationToken)}
+                value={signupEmail}
+                onChange={(event) => setSignupEmail(event.target.value)}
+                className="mt-2 h-12 bg-white"
+                placeholder="name@example.com"
+              />
+            </label>
+            {signupVerificationToken ? (
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <p role="status" className="text-sm font-medium text-emerald-700">
+                  이메일 인증 완료
+                </p>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-primary hover:underline"
+                  onClick={() => {
+                    setSignupEmail("");
+                    setSignupVerificationToken("");
+                    setSignupVerificationMessage("");
+                    window.history.replaceState({}, "", ROUTES.auth);
+                  }}
+                >
+                  다른 이메일 사용
+                </button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={signupVerificationPending || !signupEmail.trim()}
+                className="mt-3 h-11 w-full"
+                onClick={requestSignupEmailVerification}
+              >
+                {signupVerificationPending ? "인증 메일 전송 중..." : "인증 메일 보내기"}
+              </Button>
+            )}
+            {signupVerificationMessage && (
+              <p role="status" className="mt-3 text-sm leading-5 text-emerald-700">
+                {signupVerificationMessage}
+              </p>
+            )}
+          </div>
+        ) : (
+          <label className="block text-sm font-medium text-[#333]">
+            이메일
+            <Input
+              name="email"
+              type="email"
+              autoComplete="email"
+              maxLength={255}
+              required
+              className="mt-2 h-12"
+              placeholder="name@example.com"
+            />
+          </label>
+        )}
 
         <label className="block text-sm font-medium text-[#333]">
           <span className="flex items-center justify-between gap-3">
             <span>비밀번호</span>
             {mode === "login" && (
-              <Link
-                href={ROUTES.forgotPassword}
-                className="font-normal text-primary hover:underline"
-              >
-                비밀번호 찾기
-              </Link>
+              <span className="flex gap-3 font-normal">
+                <Link href={ROUTES.findEmail} className="text-primary hover:underline">
+                  아이디 찾기
+                </Link>
+                <Link href={ROUTES.forgotPassword} className="text-primary hover:underline">
+                  비밀번호 찾기
+                </Link>
+              </span>
             )}
           </span>
-          <Input
-            name="password"
-            type="password"
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            minLength={8}
-            maxLength={64}
-            required
-            className="mt-2 h-12"
-            placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
-          />
+          <div className="relative mt-2">
+            <Input
+              name="password"
+              aria-label="비밀번호"
+              type={passwordVisible ? "text" : "password"}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              minLength={8}
+              maxLength={64}
+              required
+              className="h-12 pr-12 text-base"
+              placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
+            />
+            <button
+              type="button"
+              aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 보기"}
+              aria-pressed={passwordVisible}
+              onClick={() => setPasswordVisible((value) => !value)}
+              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-[#667085] hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              {passwordVisible ? (
+                <EyeOff aria-hidden className="size-5" />
+              ) : (
+                <Eye aria-hidden className="size-5" />
+              )}
+            </button>
+          </div>
         </label>
 
         {errorMessage && (
@@ -448,18 +611,66 @@ export function AuthForm() {
 
         {status === "unavailable" && !errorMessage && (
           <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            인증 서버 상태를 확인하지 못했습니다. 서버 실행 여부를 확인해 주세요.
+            로그인 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.
           </p>
         )}
 
         <Button
           type="submit"
-          disabled={pending || status === "loading"}
+          disabled={
+            pending ||
+            signupVerificationPending ||
+            status === "loading" ||
+            (mode === "signup" && !signupVerificationToken)
+          }
           className="h-12 w-full text-base"
         >
-          {pending ? "처리 중..." : mode === "login" ? "로그인" : "가입하고 로그인"}
+          {pending
+            ? "처리 중..."
+            : mode === "login"
+              ? "로그인"
+              : signupVerificationToken
+                ? "가입하고 로그인"
+                : "이메일 인증 후 가입"}
         </Button>
       </form>
     </section>
+  );
+}
+
+/** 가입 때 받는 이름·휴대폰 번호. 아이디 찾기 본인 확인에만 쓰고 번호는 인증하지 않는다 (ADR-0089). */
+function IdentityFields() {
+  return (
+    <>
+      <label className="block text-sm font-medium text-[#333]">
+        이름
+        <Input
+          name="realName"
+          autoComplete="name"
+          maxLength={50}
+          required
+          className="mt-2 h-12"
+          placeholder="홍길동"
+        />
+      </label>
+      <label className="block text-sm font-medium text-[#333]">
+        휴대폰 번호
+        <Input
+          name="phoneNumber"
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel"
+          pattern="01[016789]-?[0-9]{3,4}-?[0-9]{4}"
+          title="010-1234-5678 형식으로 입력해 주세요."
+          maxLength={20}
+          required
+          className="mt-2 h-12"
+          placeholder="010-1234-5678"
+        />
+        <span className="mt-1 block text-xs font-normal text-[#888]">
+          아이디(이메일)를 잊었을 때 찾는 데 사용합니다.
+        </span>
+      </label>
+    </>
   );
 }
