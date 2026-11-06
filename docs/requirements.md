@@ -173,11 +173,11 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 
 ## 3. 화면 목록
 
-독립 페이지 19개와 공통 알림·문의 창을 대상으로 한다. 화면 번호는 경로를 식별하기 위한 번호이며 개발 우선순위가 아니다. 2026-10-21에 삭제한 화면(SC-05·06·14·15·22)의 번호는 비워 두고 재사용하지 않는다. 일반 채용공고의 인턴 채용형태는 유지한다.
+독립 페이지 20개와 공통 알림·문의 창을 대상으로 한다. 화면 번호는 경로를 식별하기 위한 번호이며 개발 우선순위가 아니다. 2026-10-21에 삭제한 화면(SC-05·06·14·15·22)의 번호는 비워 두고 재사용하지 않는다. 일반 채용공고의 인턴 채용형태는 유지한다.
 
 | 화면 ID | 화면 및 경로 | 주요 구성 | 요구사항 | 현재 상태 |
 | --- | --- | --- | --- | --- |
-| SC-01 | [홈](../apps/web/src/app/(site)/page.tsx) / | 배너, 검색, 바로가기, 추천·테마·Pick, 최근·마감 공고, 직무별 탐색, 취준 미션, 인기 지원, 신입·경력 공고 탐색 | WF-HOME | 공고 둘러보기와 즐겨찾기는 실제 API 연결 구현. 다른 추천·테마 영역은 기존 예시 자료이며 배포 상태는 EXP-0028 참조 |
+| SC-01 | [홈](../apps/web/src/app/(site)/page.tsx) / | 배너, 검색, 바로가기, 공고 둘러보기(최신·마감 임박·신입·인턴, 직무 선택) | WF-HOME | 공고 둘러보기·검색어 전달·즐겨찾기는 실제 API 연결 구현. 추천·테마·Pick·미션 예시 영역은 화면에 표시되지 않음. 배포 상태는 EXP-0028 참조 |
 | SC-02 | [채용공고 목록](../apps/web/src/app/(site)/jobs/page.tsx) /jobs | 직무·기업·채용형태 필터, 마감 제외, 목록 | WF-JOB | 실제 수집 공고 필터·상세 이동·중앙 즐겨찾기 연결 구현. 배포 상태는 EXP-0028 참조 |
 | SC-03 | [채용공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 요약, 문항, 상세 요강, 기업 정보, 자동 지원 | WF-JOB, WF-AUTO | develop에서 수집 공고 상세 경로로 통일. 실제 자동 지원 연결은 후속 |
 | SC-04 | [채용달력](../apps/web/src/app/(app)/calendar/page.tsx) /calendar | 월 이동, 필터, 시작·마감 일정, 공고 창(직무별 마감·자소서 쓰기·원문), 즐겨찾기 | WF-CAL | 실제 수집 공고 조회 연결. 계정별 중앙 즐겨찾기 연결 구현, 배포 상태는 EXP-0028 참조 |
@@ -185,18 +185,19 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-08 | [자소서 편집](../apps/web/src/app/(app)/cover-letters/write/page.tsx) /cover-letters/write | 문항 탭, 질문·답변, 글자 수, 저장·AI 도구 | WF-CL | 공개 문항·브라우저 임시 저장, 중앙 저장·AI·작성 전 지원 폼 탐색 미연결 |
 | SC-09 | [지원서 자동 입력](../apps/web/src/app/(site)/auto-apply/page.tsx) /auto-apply | 공고 선택, 자소서 선택, 내용 확인, 실행 안내 | WF-AUTO | 선택·안내 동작, 실제 자동화 미연결 |
 | SC-10 | [내 이력·첨부자료](../apps/web/src/app/(site)/career-profile/page.tsx) /career-profile | 자격증·증명사진·상장·포트폴리오 등록, 필터, 정보 수정, 파일 교체·버전·다운로드, 휴지통·복원 | WF-DATA-01/04/06 | 서버 비공개 파일·MySQL 관리 정보 연결 구현. 검증·배포 상태는 EXP-0030 참조. 경력기술서 AI 생성·PDF 출력은 이번 화면 범위에서 제외 |
-| SC-11 | [취준 성장 로드맵](../apps/web/src/app/(site)/roadmap/page.tsx) /roadmap | 직무 찾기, 경험노트, 기업노트, 지원 준비 | WF-RM | 소개 표시, 단계별 실제 작성 미연결 |
+| SC-11 | [취준 성장 로드맵](../apps/web/src/app/(site)/roadmap/page.tsx) /roadmap | 직무 찾기, 경험노트, 기업노트, 지원 준비 | WF-RM | 소개 표시. 직무 찾기·경험 정리·기업노트는 준비 중 표시, 단계별 실제 작성 미연결 |
 | SC-12 | [기업정보](../apps/web/src/app/(site)/companies/page.tsx) /companies | 기업 검색, 지원·인기 기업, 기업 카드 | WF-COMP | 모의 기업 검색, 상세·통계 미연결 |
-| SC-13 | [기업추천](../apps/web/src/app/(site)/recommend-company/page.tsx) /recommend-company | 전공·학교 입력, 기업·직무 결과 | WF-REC | 입력 후 고정 예시 결과 표시 |
+| SC-13 | [기업추천](../apps/web/src/app/(site)/recommend-company/page.tsx) /recommend-company | 전공·학교 입력, 기업·직무 결과 | WF-REC | 입력 후 고정 예시 결과를 예시 데이터로 표시, 조건별 추천 미연결 |
 | SC-16 | [커뮤니티](../apps/web/src/app/(site)/community/page.tsx) /community, /community/write, /community/view?id=, /community/member?id=, /community/topic?id=, /community/blocks | 글 목록·정렬·인기글, 글쓰기·투표 생성·주제 입력, 글 상세·댓글·좋아요·투표 참여, 사용자별 작성 글, 주제별 글, 차단 목록, ~~페르소나 진입~~(2026-11-03 기능 삭제) | WF-CMT | 모의 목록 정렬. 커뮤니티 API·화면 구현 중(2026-10-23) |
 | SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account, /account/verify-email, /account/password, /account/withdrawal | 가입 정보, 닉네임 변경, 이름·휴대폰 번호 등록·수정, 이메일 인증 상태, 로그인 방식, 비밀번호 변경·탈퇴 | WF-ACC | 실제 인증 회원 조회·닉네임 저장·로그인 방식·자체 이메일 인증·비밀번호 변경·중앙 계정 탈퇴 연결. PC 기기 자격 즉시 폐기와 앱 재연결 시 사이트 세션 삭제를 검증. SMTP·MySQL 실환경과 백업 삭제 전파는 별도 검증, 수신 동의 저장은 미연결 |
 | SC-18 | [이력·관심기업 관리](../apps/web/src/app/(site)/account/career/page.tsx) /account/career | 학력·경력·직무·관심 기업 입력 | WF-ACC | 입력 동작, 영구 저장 미연결 |
-| SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq, [고객센터](../apps/web/src/app/(site)/support/page.tsx) /support/?tab=notice\|faq\|inquiry | 카테고리, 질문·답변, 문의 진입. 고객센터는 공지사항·FAQ·1:1 문의(내 문의 내역) 탭으로 기존 화면을 모아 보여 준다 | WF-SUP | 정적 내용·필터·펼치기 동작 |
+| SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq, [고객센터](../apps/web/src/app/(site)/support/page.tsx) /support/?tab=notice\|faq\|inquiry, [공지사항](../apps/web/src/app/(site)/notices/page.tsx) /notices, /notices/view/?id=, [내 문의 내역](../apps/web/src/app/(site)/account/inquiries/page.tsx) /account/inquiries | 카테고리, 질문·답변, 문의 진입, 공지 목록·상세, 내 문의 내역. 고객센터는 공지사항·FAQ·1:1 문의(내 문의 내역) 탭으로 기존 화면을 모아 보여 준다 | WF-SUP | 정적 내용·필터·펼치기 동작 |
 | SC-20 | [준비 중](../apps/web/src/app/(site)/coming-soon/page.tsx) /coming-soon | 미제공 기능 안내 | WF-COM, WF-REF | 안내 표시 |
 | SC-21 | [알림 목록 창](../apps/web/src/features/notification/components/NotificationMenu.tsx) | 알림 종류, 메시지, 생성 시각·읽음·대상 이동 | WF-NOT | 실제 마감 알림 API 연결 구현. 추천·작업 결과 생산자는 후속, 배포 상태는 EXP-0028 참조 |
 | SC-23 | [문의 창](../apps/web/src/features/support/components/InquiryDialog.tsx) | 유형, 내용, 이메일, 첨부, 동의 | WF-SUP | 입력·필수값 검사, 실제 접수 미연결 |
 | SC-24 | [수집 공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 회사·공고명·접수기간, 모집 직무, 공고 원문(HTML·이미지) | WF-JOB, WF-NFR-10 | 실제 수집 공고 조회와 계정별 즐겨찾기 연결 구현. 자동 지원 버튼은 별도 작업 |
 | SC-35 | [회원가입·로그인](../apps/web/src/app/(site)/auth/page.tsx) /auth | 이메일 인증 후 이메일·비밀번호 가입/로그인, Google 로그인 후 최초 가입 정보·필수 동의, 이름·휴대폰 번호 입력, 기존 계정 연결, 아이디 찾기(/auth/find-email), 비밀번호 찾기·재설정, 오류 안내 | WF-COM-02, WF-ACC-01, WF-APP-03 | 실제 Spring API·MySQL 세션 연결. 자체 가입은 일회 인증 링크로 이메일 소유를 먼저 확인하고 인증 이메일과 가입 이메일이 같을 때만 회원·세션을 생성. 이메일 자동 병합 금지. 기존 미인증 계정의 이메일 확인은 내 계정에서 유지. 비밀번호 재설정은 계정 존재 여부를 숨기는 공개 요청·일회 링크로 구현. Google 연결 해제는 미구현 |
+| SC-40 | [즐겨찾기](../apps/web/src/app/(site)/favorites/page.tsx) /favorites | 즐겨찾기한 공고 목록, 마감·공고 상태, 해제, 상세 이동 | WF-JOB-06, WF-CAL-05 | 계정별 중앙 즐겨찾기 조회·해제 연결 구현. 검증은 EXP-0028 참조 |
 | SC-36 | [경험 등록·관리](../apps/web/src/app/(app)/cover-letters/new/page.tsx) /cover-letters/new | 제목·본문·기간·역할·행동·결과·기술, 본인 경험 목록 | WF-DATA-02 | 인증된 Spring API·MySQL 등록·조회·수정·소프트 삭제 연결. 자소서 연결·AI 활용은 후속 |
 
 공고 수집 관리 화면과 지원 실행 결과 화면은 현재 없다. 경험 관리·지원 결과 확인 기능은 필수이며 화면 유무로 제외하지 않는다. 별도 페이지 또는 기존 화면 확장 여부는 8장에서 정한다. 관리자 화면은 제공하기로 확정했으며 와이어프레임이 아직 없어 3.2절에 번호와 경로(안)만 정의한다.
@@ -214,10 +215,10 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 
 | 항목 | 현재 상태 | 필요한 연결 |
 | --- | --- | --- |
-| 공고 데이터 | 채용달력·수집 공고 상세는 [공고 API](../apps/web/src/features/job-posting/api.ts)로 실제 수집 공고 조회. 홈·[공고 목록](../apps/web/src/features/job-posting/components/JobPostingSearch.tsx)은 [모의 공고](../apps/web/src/features/job-posting/mocks/job-postings.ts)를 직접 참조 | 홈·목록도 수집→검증→저장→조회로 교체. WF-SRC |
+| 공고 데이터 | 홈·[공고 목록](../apps/web/src/features/job-posting/components/JobPostingSearch.tsx)·채용달력·수집 공고 상세 모두 [공고 API](../apps/web/src/features/job-posting/api.ts)로 실제 수집 공고 조회. 홈의 기존 [모의 공고](../apps/web/src/features/job-posting/mocks/job-postings.ts) 영역은 화면에 표시되지 않음 | 화면 연결 완료. 수집→검증→저장 품질은 WF-SRC |
 | 신규 공고 상세 | 수집 공고는 고정 [상세 경로](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id=에서 조회. 기존 /jobs/[jobId] 모의 경로는 develop에서 제거 | 목록·홈의 상세 진입도 /jobs/view/?id=로 통일. WF-NFR-10 |
-| 홈 검색·직무 탭 | [추천 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 일반 목록으로 이동, [직무 탭](../apps/web/src/features/home/components/JobCategorySection.tsx)은 선택 표시만 변경 | 검색어·필터를 결과에 반영. WF-HOME-02·05 |
-| 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)에 23:59 고정 문구 | 원문 일정과 시간 정밀도 사용. WF-JOB-04 |
+| 홈 검색·직무 탭 | [홈 검색어](../apps/web/src/features/home/components/HomeSearchBar.tsx)는 공고 목록의 검색어(`q`)로 전달되어 결과에 반영. [직무 선택](../apps/web/src/features/home/components/HomePostings.tsx)은 홈 공고 둘러보기 결과를 거름 | 화면 연결 완료. WF-HOME-02·05 |
+| 공고 마감 안내 | [상세 요약](../apps/web/src/features/job-posting/components/JobPostingSummary.tsx)은 수집한 마감 시각을 한국 시간으로 표시하고 수시 공고는 '채용 시 마감'으로 표시. 23:59 고정 문구 없음 | 화면 연결 완료. WF-JOB-04 |
 | 즐겨찾기 | [중앙 즐겨찾기](../apps/web/src/features/favorites/FavoritesProvider.tsx)와 프로필 `/favorites` 진입 구현 | 로그인 계정별 저장·복원, 실패·계정 전환 검증은 [EXP-0028](records/experiments/0028-favorites-notifications-verification.md). WF-JOB-06, WF-CAL-05 |
 | 회원가입·로그인 | 자체 이메일 가입 전 소유 확인·비밀번호와 Google OIDC API, 명시적 계정 연결, 세션 쿠키, 실제 헤더·내 계정 조회·닉네임 변경·로그인 방식·기존 계정 이메일 확인·비밀번호 변경·분실 재설정·중앙 계정 탈퇴 연결. 탈퇴 시 PC 실행권 폐기와 앱의 보호 사이트 세션 삭제 연결 | Google 연결 해제·전체 세션 조회/개별 폐기·다중 인스턴스 공유 속도 제한·백업 삭제 전파 보완. WF-ACC, WF-APP-03 |
 | 자소서 저장·AI | [편집기](../apps/web/src/features/cover-letter/components/CoverLetterEditor.tsx)는 공고의 공개 문항과 브라우저 localStorage 초안을 사용. 미확인 문항은 직접 입력, AI 버튼은 미연결 | 작성 전 실제 지원 문항 탐색·중앙 저장·저장 이력 자동 선택·AI 초안·이유를 포함한 첨삭 연결. WF-CL·JOB-05 |
