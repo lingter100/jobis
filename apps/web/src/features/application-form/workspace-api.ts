@@ -22,6 +22,14 @@ export type Workspace = {
   applicationUrl: string;
   state: string;
   hasSession: boolean;
+  questionCache?: {
+    scope: "member_position";
+    previewReusable: boolean;
+    authenticatedReusable: boolean;
+    observedAt: string | null;
+    refreshAfter: string | null;
+    reason: string;
+  };
   observation: PrivateObservation | LgQuestionObservation | null;
 };
 export type LgQuestionCollection = {
