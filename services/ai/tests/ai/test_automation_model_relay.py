@@ -1,0 +1,285 @@
+"""CPU loopback·가짜 모델로 검증한다. 실제 GPU/서비스/브라우저는 호출하지 않는다."""
+
+import copy
+import json
+import socket
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.ai import automation_model_relay as relay_module
+from scripts import automation_model_relay_worker as worker_module
+
+TOKEN = "test-only-" + "x" * 40
+WORKER = "1" * 32
+HEADERS = {"Authorization": "Bearer " + TOKEN}
+PREFIX = relay_module.PREFIX
+
+
+def request_body():
+    return {"model": "jobis-dom4b", "messages": [{"role": "user", "content": "private-marker"}],
+            "add_generation_prompt": True, "add_special_tokens": False,
+            "chat_template_kwargs": {"enable_thinking": False}}
+
+
+def reply(task, body=None):
+    return {"id": task["id"], "lease_id": task["lease_id"], "worker_id": WORKER,
+            "response": {"status": 200, "body": body or {"count": 2, "max_model_len": 8192, "tokens": [1, 2]}}}
+
+
+def wait_pending(relay, count=1):
+    end = time.monotonic()+2
+    while time.monotonic() < end:
+        if relay.health()["pending"] == count:
+            return
+        time.sleep(.005)
+    raise AssertionError("CPU_TASK_NOT_QUEUED")
+
+
+@pytest.fixture
+def relay():
+    value = relay_module.ModelRelay(TOKEN)
+    yield value
+    value.close()
+
+
+def public_client(relay):
+    app = FastAPI()
+    app.state.model_relay = relay
+    app.include_router(relay_module.router)
+    return TestClient(app)
+
+
+def test_lifecycle_disabled_default_and_no_ports_on_import(monkeypatch):
+    monkeypatch.delenv("AUTOMATION_MODEL_RELAY_ENABLED", raising=False)
+    monkeypatch.setattr(relay_module.ModelRelay, "start", lambda *_a: pytest.fail("unexpected bind"))
+    assert relay_module.start_model_relay_from_env() is None
+    monkeypatch.setenv("AUTOMATION_MODEL_RELAY_ENABLED", "true")
+    monkeypatch.setenv("WEB_CONCURRENCY", "2")
+    with pytest.raises(ValueError, match="SINGLE_PROCESS"):
+        relay_module.start_model_relay_from_env()
+    monkeypatch.setenv("WEB_CONCURRENCY", "1")
+    monkeypatch.setenv("AUTOMATION_MODEL_RELAY_TOKEN", "short")
+    with pytest.raises(ValueError, match="STRONG_TOKEN"):
+        relay_module.start_model_relay_from_env()
+
+
+def test_second_port_collision_preserves_existing_listener_and_closes_first(relay):
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        with pytest.raises(ValueError, match="PORT_UNAVAILABLE"):
+            relay.start({"new": 0, "old": occupied.getsockname()[1]})
+        assert relay.servers == []
+        assert occupied.fileno() >= 0
+
+
+@pytest.mark.parametrize("headers,query", [({}, ""),
+    ({"Authorization": "Bearer wrong"}, ""),
+    ({**HEADERS, "Origin": "https://browser.example.test"}, ""),
+    ({**HEADERS, "Cookie": "session=private-marker"}, ""),
+    (HEADERS, "?token=private-marker")])
+def test_public_auth_blocks_browser_cookie_query_and_wrong_token(relay, headers, query):
+    client = public_client(relay)
+    response = client.get(PREFIX+"/health"+query, headers=headers)
+    assert response.status_code == 401
+    assert "private-marker" not in response.text
+    assert client.post("/v1/chat/completions", headers={"X-Forwarded-For": "127.0.0.1"},
+                       json=request_body()).status_code == 404
+
+
+@pytest.mark.parametrize("change", [
+    {"model": "unapproved-model"}, {"url": "https://elsewhere.example.test"}, {"stream": True},
+    {"headers": {"Cookie": "private-marker"}}, {"seed": 215}, {"max_tokens": 513},
+    {"temperature": float("nan")}, {"add_special_tokens": True},
+    {"chat_template_kwargs": {"enable_thinking": True}}, {"messages": [{"role": "tool", "content": "x"}]},
+    {"messages": [{"role": [], "content": "x"}]},
+])
+def test_request_allowlist_rejects_non_model_capabilities(change):
+    with pytest.raises(relay_module.RelayError):
+        relay_module.validate_request("/v1/chat/completions", {**request_body(), **change})
+
+
+def test_json_and_body_limits_are_before_queue(relay):
+    for raw in (b'{"model":"a","model":"b"}', b'{"value":NaN}'):
+        with pytest.raises(relay_module.RelayError):
+            relay_module.strict_json(raw)
+    huge = request_body()
+    huge["messages"][0]["content"] = "x" * relay_module.MAX_REQUEST_BYTES
+    with pytest.raises(relay_module.RelayError) as error:
+        relay.submit("new", "/tokenize", huge)
+    assert error.value.status == 413 and relay.health()["pending"] == 0
+    client = public_client(relay)
+    response = client.post(PREFIX+"/next", headers=HEADERS, content=b'x'*1025)
+    assert response.status_code == 415
+    response = client.post(PREFIX+"/next", headers={**HEADERS, "Content-Type": "application/json"}, content=b'x'*1025)
+    assert response.status_code == 413
+
+
+@pytest.mark.parametrize("role", ["old", "new"])
+def test_real_loopback_to_authenticated_queue_result_and_exact_duplicate(relay, role, caplog):
+    relay.start({"new": 0, "old": 0})
+    server = next(server for server in relay.servers if server.role == role)
+    client = public_client(relay)
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(httpx.post, f'http://127.0.0.1:{server.server_port}/tokenize', json=request_body(),
+                             timeout=5, trust_env=False)
+        wait_pending(relay)
+        task = client.post(PREFIX+"/next", headers=HEADERS, json={"worker_id": WORKER}).json()["task"]
+        assert task["role"] == role and task["request"] == request_body()
+        assert client.post(PREFIX+"/next", headers=HEADERS, json={"worker_id": WORKER}).json()["task"] is None
+        wrong = {**reply(task), "worker_id": "2"*32}
+        assert client.post(PREFIX+"/result", headers=HEADERS, json=wrong).status_code == 409
+        assert client.post(PREFIX+"/result", headers=HEADERS, json=reply(task)).json() == {
+            "accepted": True, "duplicate": False}
+        assert future.result().json() == {"count": 2, "max_model_len": 8192, "tokens": [1, 2]}
+        assert client.post(PREFIX+"/result", headers=HEADERS, json=reply(task)).json()["duplicate"] is True
+        conflict = reply(task, {"count": 1, "max_model_len": 8192, "tokens": [3]})
+        assert client.post(PREFIX+"/result", headers=HEADERS, json=conflict).status_code == 409
+    health = client.get(PREFIX+"/health", headers=HEADERS).json()
+    assert health["pending"] == 0 and health["counts"]["completed"] == 1
+    assert "private-marker" not in json.dumps(health) and "private-marker" not in repr(relay.completed)
+    assert TOKEN not in caplog.text and "private-marker" not in caplog.text
+
+
+def test_loopback_browser_and_bad_host_are_rejected_despite_forwarded_headers(relay):
+    relay.start({"new": 0, "old": 0})
+    port = relay.servers[0].server_port
+    for extra in ({"Host": "attacker.example.test", "X-Forwarded-For": "127.0.0.1"},
+                  {"Origin": "https://browser.example.test"}, {"Cookie": "private-marker"}):
+        response = httpx.post(f'http://127.0.0.1:{port}/tokenize', headers=extra, json=request_body(), trust_env=False)
+        assert response.status_code == 403
+    assert relay.health()["counts"] == {}
+
+
+def test_four_inflight_capacity_and_shutdown_resolves_waiters(relay):
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tasks = [pool.submit(relay.submit, "new", "/tokenize", request_body()) for _ in range(4)]
+        wait_pending(relay, 4)
+        with pytest.raises(relay_module.RelayError) as error:
+            relay.submit("old", "/tokenize", request_body())
+        assert error.value.status == 429
+        relay.close()
+        assert all(task.result()["status"] == 503 for task in tasks)
+
+
+def test_expired_lease_is_not_reissued_or_accepted():
+    relay = relay_module.ModelRelay(TOKEN, deadlines={"/tokenize": .08, "/v1/chat/completions": .08})
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(relay.submit, "new", "/tokenize", request_body())
+        wait_pending(relay)
+        task = relay.next(WORKER)
+        with pytest.raises(relay_module.RelayError) as error:
+            future.result()
+        assert error.value.status == 504
+        with pytest.raises(relay_module.RelayError, match="STALE"):
+            relay.result(reply(task))
+        assert relay.next(WORKER) is None and relay.health()["pending"] == 0
+    relay.close()
+
+
+def test_malformed_large_tokenizer_response_rejected_without_completing(relay):
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(relay.submit, "old", "/tokenize", request_body())
+        wait_pending(relay)
+        task = relay.next(WORKER)
+        with pytest.raises(relay_module.RelayError):
+            relay.result(reply(task, {"count": 3, "max_model_len": 8192, "tokens": [1]}))
+        with pytest.raises(relay_module.RelayError) as error:
+            relay.result(reply(task, {"count": 2, "max_model_len": 8192,
+                                     "padding": "x" * relay_module.MAX_RESPONSE_BYTES}))
+        assert error.value.status == 413
+        relay.close()
+        assert future.result()["status"] == 503
+
+
+def task_body(role="new"):
+    return {"id": "3"*32, "lease_id": "4"*32, "role": role, "route": "/tokenize",
+            "expires_in_ms": 6000, "request": request_body()}
+
+
+@pytest.mark.parametrize("key,value", [("role", []), ("route", {})])
+def test_gpu_worker_malformed_task_types_fail_closed(key, value):
+    task = task_body()
+    task[key] = value
+    assert worker_module.task_valid(task) is False
+
+
+@pytest.mark.parametrize("role,port", [("old", 8894), ("new", 8893)])
+def test_gpu_worker_only_fixed_local_route_no_headers_cookies_or_duplicate_inference(role, port):
+    calls, results = [], []
+    local_headers = []
+
+    def remote(request):
+        assert request.headers["Authorization"] == "Bearer " + TOKEN
+        assert "cookie" not in request.headers
+        calls.append(request.url.path)
+        if request.url.path.endswith('/next'):
+            return httpx.Response(200, json={"task": task_body(role)}, headers={"set-cookie": "private=marker"})
+        results.append(json.loads(request.content))
+        if len(results) == 1:
+            raise httpx.ReadTimeout("synthetic result acknowledgement loss")
+        return httpx.Response(200, json={"accepted": True, "duplicate": True})
+
+    def local(request):
+        assert str(request.url) == f'http://127.0.0.1:{port}/tokenize'
+        assert json.loads(request.content) == request_body()
+        local_headers.append(dict(request.headers))
+        return httpx.Response(200, json={"count": 2, "max_model_len": 8192, "tokens": [1, 2]})
+
+    worker = worker_module.RelayWorker("https://develop.example.test", TOKEN,
+        public=httpx.Client(transport=httpx.MockTransport(remote)),
+        local=httpx.Client(transport=httpx.MockTransport(local)), sleep=lambda _: None)
+    assert worker.once() is True
+    assert len(local_headers) == 1 and "authorization" not in local_headers[0] and "cookie" not in local_headers[0]
+    assert results[0] == results[1] and worker.model_requests == 1 and worker.result_retries == 1
+    worker.close()
+
+
+@pytest.mark.parametrize("mutation", [{"role": "untrusted"}, {"route": "/admin"},
+    {"url": "https://external.example.test"}, {"expires_in_ms": 999999},
+    {"request": {**request_body(), "model": "other"}}])
+def test_gpu_worker_rejects_untrusted_task_before_any_model_call(mutation):
+    task = {**task_body(), **copy.deepcopy(mutation)}
+    worker = worker_module.RelayWorker("https://develop.example.test", TOKEN,
+        public=httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"task": task}))),
+        local=httpx.Client(transport=httpx.MockTransport(lambda _r: pytest.fail("unexpected model request"))))
+    with pytest.raises(worker_module.WorkerError, match="TASK_INVALID"):
+        worker.once()
+    assert worker.model_requests == 0
+    worker.close()
+
+
+def test_worker_resource_limits_and_tls_origin_are_checked_independently():
+    for origin in ("http://develop.example.test", "https://u:p@example.test", "https://example.test/path",
+                   "https://example.test?token=secret", "https://localhost", "https://example.test:99999"):
+        with pytest.raises(worker_module.WorkerError, match="HTTPS"):
+            worker_module.public_origin(origin)
+    for change in ({"max_tokens": 513}, {"seed": 1}, {"temperature": float('nan')},
+                   {"chat_template_kwargs": {"enable_thinking": True}}):
+        task = task_body()
+        task["route"] = "/v1/chat/completions"
+        task["request"].update(change)
+        assert worker_module.task_valid(task) is False
+
+
+def test_worker_recent_poll_is_not_claimed_as_model_inference(relay):
+    assert relay.health()["worker_recently_seen"] is False
+    assert relay.next(WORKER) is None
+    assert relay.health()["worker_recently_seen"] is True
+    assert relay.health()["counts"] == {}
+
+
+def test_worker_never_follows_public_redirect_or_sends_token_to_local_on_failure():
+    worker = worker_module.RelayWorker("https://develop.example.test", TOKEN,
+        public=httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(307,
+            headers={"location": "https://other.example.test"})), follow_redirects=False),
+        local=httpx.Client(transport=httpx.MockTransport(lambda _r: pytest.fail("unexpected model request"))))
+    with pytest.raises(worker_module.WorkerError, match="HTTP_ERROR"):
+        worker.once()
+    assert worker.model_requests == 0
+    worker.close()

@@ -1,0 +1,224 @@
+"""기존 GPU 모델 2개를 사용하는 외향 HTTPS 작업자. 모델/학습/브라우저를 시작하지 않는다.
+
+서버 토큰은 AUTOMATION_MODEL_RELAY_TOKEN 환경 변수로만 받는다. 실제 배포 주소는
+AUTOMATION_MODEL_RELAY_ORIGIN(기본 develop HTTPS)이며 redirect·환경 proxy·쿠키를 쓰지 않는다.
+모든 작업의 role/route/model을 다시 검사하고 고정 loopback 모델만 호출한다.
+"""
+
+import argparse
+import json
+import math
+import os
+import re
+import signal
+import threading
+import time
+import uuid
+from urllib.parse import urlsplit
+
+import httpx
+
+PREFIX = "/api/v1/automation-model-relay"
+DEFAULT_ORIGIN = "https://k15b103.p.ssafy.io:28443"
+MODELS = {"new": "http://127.0.0.1:8893", "old": "http://127.0.0.1:8894"}
+MODEL = "jobis-dom4b"
+ROUTES = {"/tokenize", "/v1/chat/completions"}
+MAX_REQUEST_BYTES = 512 * 1024
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}\Z")
+ID_RE = re.compile(r"[a-f0-9]{32}\Z")
+
+
+class WorkerError(ValueError):
+    pass
+
+
+def public_origin(value):
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                or parsed.path not in {"", "/"} or parsed.query or parsed.fragment
+                or parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+                or any(c.isspace() for c in value) or "\\" in value or parsed.port == 0):
+            raise ValueError()
+        return value.rstrip("/")
+    except (ValueError, TypeError):
+        raise WorkerError("RELAY_HTTPS_ORIGIN_REQUIRED") from None
+
+
+def read_json(response, limit, *, deadline=None, monotonic=time.monotonic):
+    data = bytearray()
+    for chunk in response.iter_bytes():
+        if deadline is not None and monotonic() >= deadline:
+            raise WorkerError("MODEL_TIMEOUT")
+        data.extend(chunk)
+        if len(data) > limit:
+            raise WorkerError("RELAY_RESPONSE_TOO_LARGE")
+    try:
+        def constant(_value):
+            raise ValueError()
+        return json.loads(data, parse_constant=constant)
+    except (ValueError, UnicodeError, RecursionError):
+        raise WorkerError("RELAY_RESPONSE_INVALID") from None
+
+
+def task_valid(task):
+    if not isinstance(task, dict) or set(task) != {"id", "lease_id", "role", "route", "request", "expires_in_ms"}:
+        return False
+    if (any(not isinstance(task[k], str) or not ID_RE.fullmatch(task[k]) for k in ("id", "lease_id"))
+            or not isinstance(task["role"], str) or task["role"] not in MODELS
+            or not isinstance(task["route"], str) or task["route"] not in ROUTES
+            or type(task["expires_in_ms"]) is not int or not 0 < task["expires_in_ms"] <= 40_000):
+        return False
+    request = task["request"]
+    if not isinstance(request, dict) or request.get("model") != MODEL:
+        return False
+    allowed = {"model", "messages", "add_generation_prompt", "add_special_tokens", "chat_template_kwargs"}
+    allowed |= {"return_token_strs"} if task["route"] == "/tokenize" else {
+        "temperature", "max_tokens", "response_format", "seed"}
+    messages = request.get("messages")
+    if (set(request)-allowed or not isinstance(messages, list) or not 1 <= len(messages) <= 64
+            or any(not isinstance(m, dict) or set(m) != {"role", "content"}
+                   or not isinstance(m["role"], str) or m["role"] not in {"system", "user", "assistant"}
+                   or not isinstance(m["content"], str) for m in messages)):
+        return False
+    if (request.get("add_generation_prompt", True) is not True
+            or request.get("add_special_tokens", False) is not False
+            or request.get("chat_template_kwargs", {"enable_thinking": False}) != {"enable_thinking": False}):
+        return False
+    if task["route"] == "/tokenize":
+        if request.get("return_token_strs", False) is not False:
+            return False
+    else:
+        maximum, temperature = request.get("max_tokens", 128), request.get("temperature", 0)
+        if (type(maximum) is not int or not 1 <= maximum <= 512
+                or type(temperature) not in {int, float} or not math.isfinite(temperature) or not 0 <= temperature <= 2
+                or "seed" in request and (type(request["seed"]) is not int or request["seed"] != 214)):
+            return False
+        fmt = request.get("response_format", {"type": "json_object"})
+        if (not isinstance(fmt, dict) or not (fmt == {"type": "json_object"}
+                or set(fmt) == {"type", "json_schema"} and fmt.get("type") == "json_schema"
+                and isinstance(fmt.get("json_schema"), dict))):
+            return False
+    try:
+        return len(json.dumps(request, ensure_ascii=False, allow_nan=False).encode()) <= MAX_REQUEST_BYTES
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+
+def failure(code, status=502):
+    return {"status": status, "body": {"error": {"code": code}}}
+
+
+class RelayWorker:
+    def __init__(self, origin, token, *, public=None, local=None, sleep=time.sleep, monotonic=time.monotonic):
+        self.origin = public_origin(origin)
+        if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+            raise WorkerError("RELAY_STRONG_TOKEN_REQUIRED")
+        self.headers = {"Authorization": "Bearer " + token}
+        # 별도 client를 써서 공개 서버 토큰이 모델 서버에 전달되지 않게 한다.
+        self.public = public or httpx.Client(verify=True, trust_env=False, follow_redirects=False, timeout=10)
+        self.local = local or httpx.Client(trust_env=False, follow_redirects=False, timeout=40)
+        self.worker_id, self.sleep, self.monotonic = uuid.uuid4().hex, sleep, monotonic
+        self.model_requests = 0
+        self.result_retries = 0
+
+    def _public(self, suffix, payload, maximum):
+        # 응답 Set-Cookie는 저장되더라도 다음 요청에 보내지 않는다.
+        self.public.cookies.clear()
+        with self.public.stream("POST", self.origin+PREFIX+suffix, headers=self.headers, json=payload) as response:
+            if response.status_code != 200:
+                if response.status_code == 409:
+                    raise WorkerError("RELAY_STALE_RESULT")
+                raise WorkerError("RELAY_HTTP_ERROR")
+            return read_json(response, maximum)
+
+    def _infer(self, task, deadline):
+        remaining = deadline-self.monotonic()-.25
+        if remaining <= .1:
+            return failure("MODEL_TIMEOUT", 504)
+        self.local.cookies.clear()
+        try:
+            self.model_requests += 1
+            # URL·headers는 요청 데이터에서 가져오지 않는다. model alias도 변경하지 않는다.
+            with self.local.stream("POST", MODELS[task["role"]]+task["route"], json=task["request"],
+                                   timeout=min(40, remaining)) as response:
+                if response.status_code != 200:
+                    return failure("MODEL_HTTP_ERROR")
+                body = read_json(response, MAX_RESPONSE_BYTES, deadline=deadline-.1, monotonic=self.monotonic)
+            if not isinstance(body, dict):
+                return failure("MODEL_RESPONSE_INVALID")
+            return {"status": 200, "body": body}
+        except httpx.TimeoutException:
+            return failure("MODEL_TIMEOUT", 504)
+        except httpx.HTTPError:
+            return failure("MODEL_UNAVAILABLE", 503)
+        except WorkerError as error:
+            return failure("MODEL_TIMEOUT", 504) if str(error) == "MODEL_TIMEOUT" else failure("MODEL_RESPONSE_INVALID")
+
+    def once(self):
+        received = self._public("/next", {"worker_id": self.worker_id}, MAX_REQUEST_BYTES+2048)
+        if not isinstance(received, dict) or set(received) != {"task"}:
+            raise WorkerError("RELAY_TASK_INVALID")
+        task = received["task"]
+        if task is None:
+            return False
+        if not task_valid(task):
+            raise WorkerError("RELAY_TASK_INVALID")
+        deadline = self.monotonic()+task["expires_in_ms"]/1000
+        result = {"id": task["id"], "lease_id": task["lease_id"], "worker_id": self.worker_id,
+                  "response": self._infer(task, deadline)}
+        # 응답 유실만 같은 lease·결과로 재전송한다. 모델 추론 자체는 다시 실행하지 않는다.
+        for attempt in range(3):
+            try:
+                accepted = self._public("/result", result, 1024)
+                if not isinstance(accepted, dict) or accepted.get("accepted") is not True:
+                    raise WorkerError("RELAY_ACK_INVALID")
+                return True
+            except (httpx.HTTPError, WorkerError) as error:
+                if str(error) in {"RELAY_STALE_RESULT", "RELAY_ACK_INVALID"} or attempt == 2:
+                    raise WorkerError("RELAY_RESULT_NOT_CONFIRMED") from None
+                self.result_retries += 1
+                self.sleep(.2*(attempt+1))
+        return True
+
+    def close(self):
+        self.public.close()
+        self.local.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="기존 GPU 모델 외향 HTTPS 중계")
+    parser.add_argument("--check-config", action="store_true", help="설정만 검사하며 네트워크를 호출하지 않음")
+    args = parser.parse_args()
+    worker = RelayWorker(os.environ.get("AUTOMATION_MODEL_RELAY_ORIGIN", DEFAULT_ORIGIN),
+                         os.environ.get("AUTOMATION_MODEL_RELAY_TOKEN", ""))
+    if args.check_config:
+        worker.close()
+        print(json.dumps({"configured": True, "network_requests": 0, "models_started": 0}))
+        return
+    stop = threading.Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_args: stop.set())
+    print(json.dumps({"event": "worker_started", "models_started": 0}), flush=True)
+    try:
+        while not stop.is_set():
+            try:
+                if not worker.once():
+                    stop.wait(.2)
+            except (httpx.HTTPError, WorkerError):
+                # 응답/URL/키/입력 원문을 로그에 기록하지 않는다.
+                print(json.dumps({"event": "relay_wait", "code": "CONNECTION_OR_TASK_UNAVAILABLE"}), flush=True)
+                stop.wait(2)
+    finally:
+        worker.close()
+        print(json.dumps({"event": "worker_stopped", "model_requests": worker.model_requests,
+                          "result_retries": worker.result_retries}), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except WorkerError as error:
+        print(json.dumps({"event": "configuration_failed", "code": str(error)}), flush=True)
+        raise SystemExit(1) from None
