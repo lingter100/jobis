@@ -16,7 +16,7 @@ import json
 import sqlite3
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -97,7 +97,7 @@ def main():
     ap.add_argument("--shared-db", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--id-offset", type=int, default=9_000_000)
-    ap.add_argument("--max-tiles", type=int, default=16)
+    ap.add_argument("--max-tiles", type=int, default=40)  # EXP-0160
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--limit", type=int)
     a = ap.parse_args()
@@ -137,34 +137,49 @@ def main():
     print(f"[site] 목록 {len(listing)}건, 대상 직무 {len(jobs)} (새 공고 {sum(j['new'] for j in jobs)}), 제외 {dict(skipped)}",
           flush=True)
 
-    def build(job):
-        item, pos = job["item"], job["pos"]
+    def build(group):
+        """공고 하나의 상세를 한 번만 읽고 그 안의 대상 직무를 모두 처리한다."""
+        item = group[0]["item"]
         detail = get(s, f"{a.base}/api/v1/job-postings/{quote(item['id'], safe='')}")
         if detail is None:
-            return job, None, "detail_failed"
-        dpos = next((p for p in detail.json().get("positions", []) if p.get("id") == pos["id"]), None)
-        if dpos is None or dpos.get("contentStatus") != "ok":
-            return job, None, "no_content"
-        text = html_to_text(dpos.get("content") or "")
-        meta = {"title": item["title"], "org": item["companyName"], "url": job["url"],
-                "posted": (pos.get("startAt") or "").replace("-", "")[:8], "due": (pos.get("endAt") or "").replace("-", "")[:8]}
-        rec = {"id": job["id"], "source": job["source"], "org": (item["companyName"] or "").strip(),
-               "rule_questions": [], "meta": meta, "split": "site"}
-        img = get(s, a.base + dpos["imageUrl"]) if dpos.get("imageUrl") else None
-        if img is not None and img.headers.get("content-type", "").startswith("image/"):
-            rec.update(mode="image", text=text[:IMAGE_TEXT])
-            rec["tiles"], rec["too_long"] = tiles_from(img.content, tile_dir, out, job["id"], a.max_tiles)
-        elif len(text) >= MIN_TEXT:
-            rec.update(mode="text", text=text[:MAX_TEXT])
-        else:
-            return job, None, "short_text_no_capture"
-        return job, rec, "ok"
+            return [(job, None, "detail_failed") for job in group]
+        dposs = {p.get("id"): p for p in detail.json().get("positions", [])}
+        results = []
+        for job in group:
+            pos, dpos = job["pos"], dposs.get(job["pos"]["id"])
+            if dpos is None or dpos.get("contentStatus") != "ok":
+                results.append((job, None, "no_content"))
+                continue
+            text = html_to_text(dpos.get("content") or "")
+            meta = {"title": item["title"], "org": item["companyName"], "url": job["url"],
+                    "posted": (pos.get("startAt") or "").replace("-", "")[:8],
+                    "due": (pos.get("endAt") or "").replace("-", "")[:8]}
+            rec = {"id": job["id"], "source": job["source"], "org": (item["companyName"] or "").strip(),
+                   "rule_questions": [], "meta": meta, "split": "site"}
+            img = get(s, a.base + dpos["imageUrl"]) if dpos.get("imageUrl") else None
+            if img is not None and img.headers.get("content-type", "").startswith("image/"):
+                rec.update(mode="image", text=text[:IMAGE_TEXT])
+                rec["tiles"], rec["too_long"] = tiles_from(img.content, tile_dir, out, job["id"], a.max_tiles)
+            elif len(text) >= MIN_TEXT:
+                rec.update(mode="text", text=text[:MAX_TEXT])
+            else:
+                results.append((job, None, "short_text_no_capture"))
+                continue
+            results.append((job, rec, "ok"))
+        return results
 
+    groups = {}
+    for job in jobs:
+        groups.setdefault(job["item"]["id"], []).append(job)
     items, rows, status = [], [], Counter()
+    t0 = time.time()
     with ThreadPoolExecutor(a.workers) as ex:
-        for n, (job, rec, st) in enumerate(ex.map(build, jobs), 1):
-            status[st] += 1
-            if rec:
+        futures = [ex.submit(build, g) for g in groups.values()]
+        for n, fut in enumerate(as_completed(futures), 1):
+            for job, rec, st in fut.result():
+                status[st] += 1
+                if not rec:
+                    continue
                 items.append(rec)
                 if job["new"]:
                     it, pos = job["item"], job["pos"]
@@ -172,9 +187,9 @@ def main():
                                  "title": it["title"], "org": it["companyName"], "url": job["url"],
                                  "posted_date": rec["meta"]["posted"] or None, "due_date": rec["meta"]["due"] or None,
                                  "first_seen": pos.get("firstSeenAt"), "dev_row_id": pos["rowId"],
-                                 "public_id": pos["id"], "html": None})
-            if n % 200 == 0:
-                print(f"[site] {n}/{len(jobs)} {dict(status)}", flush=True)
+                                 "public_id": pos["id"]})
+            if n % 100 == 0:
+                print(f"[site] 공고 {n}/{len(groups)} {time.time() - t0:.0f}초 {dict(status)}", flush=True)
     with (out / "manifest_site.jsonl").open("w", encoding="utf-8") as f:
         for it in items:
             f.write(json.dumps(it, ensure_ascii=False) + "\n")
