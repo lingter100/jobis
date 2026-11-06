@@ -41,7 +41,10 @@ def apply(con, folder, labels, run):
         raise SystemExit("seed 먼저")
     cols = [c[1] for c in con.execute("PRAGMA table_info(postings)")]
     added = 0
-    for line in (folder / "new_postings.jsonl").read_text(encoding="utf-8").splitlines():
+    # splitlines()는 본문 속 U+2028 등에서도 줄을 나눠 JSON이 깨진다. 개행 문자로만 나눈다
+    for line in (folder / "new_postings.jsonl").read_text(encoding="utf-8").split("\n"):
+        if not line.strip():
+            continue
         r = json.loads(line)
         raw = json.dumps({"origin": "dev-site-api", "public_id": r["public_id"], "dev_row_id": r["dev_row_id"]},
                          ensure_ascii=False)
@@ -58,7 +61,9 @@ def apply(con, folder, labels, run):
     ok = folder / f"labels_ok_{run}.jsonl"
     kept = skipped = 0
     with ok.open("w", encoding="utf-8") as f:
-        for line in Path(labels).read_text(encoding="utf-8").splitlines():
+        for line in Path(labels).read_text(encoding="utf-8").split("\n"):
+            if not line.strip():
+                continue
             r = json.loads(line)
             if r.get("status") != "ok" or int(r["id"]) in done:
                 skipped += 1
