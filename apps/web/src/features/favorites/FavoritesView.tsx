@@ -13,7 +13,13 @@ export function FavoritesView() {
   return (
     <section className="mx-auto w-full max-w-5xl px-4 py-8 md:py-12">
       <div className="mb-6 flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-navy">즐겨찾기한 공고</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-navy">즐겨찾기한 공고</h1>
+          <p className="mt-2 text-sm text-[#777]">
+            즐겨찾기한 공고는 마감 3일 전에 알림으로 알려 드려요. 수시·마감 미정 공고는 알림이
+            없어요.
+          </p>
+        </div>
         <button
           className="min-h-10 rounded-lg border border-[#d8e2eb] px-3 text-sm font-medium text-primary hover:bg-accent disabled:opacity-40"
           onClick={() => void state.refresh()}

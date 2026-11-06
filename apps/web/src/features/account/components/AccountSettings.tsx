@@ -73,6 +73,7 @@ function clearVerificationDelivery(memberId: number) {
 /** 내 계정: 서버의 현재 회원 정보와 인증 수단을 조회하고 닉네임 변경을 저장한다. */
 export function AccountSettings() {
   const { status, user, refresh } = useAuth();
+  const [authRetrying, setAuthRetrying] = useState(false);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [nickname, setNickname] = useState("");
   const [loadFailure, setLoadFailure] = useState<{
@@ -236,6 +237,32 @@ export function AccountSettings() {
 
   if (status === "loading") {
     return <AccountLoading />;
+  }
+
+  if (status === "unavailable") {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-[#fafafa] px-4 py-20">
+        <section className={`${CARD} text-center`}>
+          <CircleAlert aria-hidden className="mx-auto size-8 text-[#e5484d]" />
+          <h1 className="mt-4 text-xl font-bold text-[#222]">로그인 상태를 확인하지 못했어요</h1>
+          <p className="mt-3 text-sm text-[#777]" role="alert">
+            서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.
+          </p>
+          <button
+            type="button"
+            disabled={authRetrying}
+            onClick={async () => {
+              setAuthRetrying(true);
+              await refresh();
+              setAuthRetrying(false);
+            }}
+            className="mt-6 h-11 rounded-md bg-primary px-6 font-semibold text-white disabled:bg-[#bbb]"
+          >
+            {authRetrying ? "확인 중..." : "다시 시도"}
+          </button>
+        </section>
+      </div>
+    );
   }
 
   if (status !== "authenticated" || !user) {
