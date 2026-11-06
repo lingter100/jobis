@@ -14,18 +14,46 @@ export function fairyTarget(value){
  return {pageUrl:u.href,project:m[1],step,sectorId:String(Number(step)+1),apiUrl:`${FAIRY_API}/api/project/${m[1]}/${step}/forms`};
 }
 
+function assertFairyReadTarget(page,target){
+ const current=new URL(page.url());
+ if(current.origin===FAIRY_ORIGIN&&/(?:^|\/)(?:login|log-in|signin|sign-in|auth|authentication)(?:[/._-]|$)/i.test(current.pathname))
+  throw Error('PC_LOGIN_REQUIRED');
+ require(page.url()===target.pageUrl&&JSON.stringify(fairyTarget(page.url()))===JSON.stringify(target));
+}
+
+async function withinReadDeadline(promise,deadline){
+ let timer;
+ try{return await Promise.race([promise,new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(Error('PC_FAIRY_READ_TIMEOUT')),Math.max(1,deadline-Date.now()));
+ })]);}finally{clearTimeout(timer);}
+}
+
 /** 공개 클라이언트의 정상 읽기 계약을 사용한다. 인증값은 페이지 안에서만 사용한다. */
 export async function readFairyForm(page,target,index=Number(target.step)){
- require(page.url()===target.pageUrl&&JSON.stringify(fairyTarget(page.url()))===JSON.stringify(target));
  require(Number.isSafeInteger(index)&&index>=0&&index<20);
- const result=await page.evaluate(async url=>{
-  const get=key=>{try{return JSON.parse(sessionStorage.getItem(key)||'""');}catch{return '';}};
-  const token=get('access_token'),workspace=get('workspace');
-  if(typeof token!=='string'||!token||typeof workspace!=='string'||!workspace)throw Error('PC_LOGIN_REQUIRED');
-  const r=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token,workspace},redirect:'error',signal:AbortSignal.timeout(15000)});
-  if(!r.ok)throw Error([401,403].includes(r.status)?'PC_LOGIN_REQUIRED':'PC_FAIRY_READ_FAILED');
-  const text=await r.text();if(text.length>4000000)throw Error('PC_FAIRY_FORM_TOO_LARGE');return JSON.parse(text);
- },`${FAIRY_API}/api/project/${target.project}/${index}/forms`);
+ const deadline=Date.now()+15000;let result;
+ for(let attempt=0;attempt<3;attempt++){
+  assertFairyReadTarget(page,target);
+  try{
+   result=await withinReadDeadline(page.evaluate(async({url,pageUrl,timeout})=>{
+    if(location.href!==pageUrl)throw Error('PC_FAIRY_FORM_CHANGED');
+    const get=key=>{try{return JSON.parse(sessionStorage.getItem(key)||'""');}catch{return '';}};
+    const token=get('access_token'),workspace=get('workspace');
+    if(typeof token!=='string'||!token||typeof workspace!=='string'||!workspace)throw Error('PC_LOGIN_REQUIRED');
+    const r=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token,workspace},redirect:'error',signal:AbortSignal.timeout(timeout)});
+    if(!r.ok)throw Error([401,403].includes(r.status)?'PC_LOGIN_REQUIRED':'PC_FAIRY_READ_FAILED');
+    const text=await r.text();if(text.length>4000000)throw Error('PC_FAIRY_FORM_TOO_LARGE');return JSON.parse(text);
+   },{url:`${FAIRY_API}/api/project/${target.project}/${index}/forms`,pageUrl:target.pageUrl,
+    timeout:Math.max(1,deadline-Date.now())}),deadline);
+   assertFairyReadTarget(page,target);break;
+  }catch(error){
+   assertFairyReadTarget(page,target);
+   // GET만 재조회한다. 인증·응답·파싱 실패나 단순 연결 오류에는 재시도하지 않는다.
+   if(!/^(?:page\.evaluate:\s*)?Execution context was destroyed, most likely because of a navigation\.?\s*$/.test(error?.message??''))throw error;
+   if(attempt===2||Date.now()>=deadline)throw Error('PC_FAIRY_READ_NAVIGATION_UNSTABLE');
+   await withinReadDeadline(page.waitForLoadState('domcontentloaded',{timeout:Math.max(1,deadline-Date.now())}),deadline);
+  }
+ }
  require(result&&result.isSubmitted===false&&Array.isArray(result.pages)&&result.pages.length<=20&&
   result.pages.some(p=>p.page_idx===index)&&Array.isArray(result.forms)&&result.forms.length<=20&&
   result.values&&typeof result.values==='object'&&!Array.isArray(result.values),'PC_FAIRY_NOT_EDITABLE');
