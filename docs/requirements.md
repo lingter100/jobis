@@ -188,13 +188,13 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | SC-11 | [취준 성장 로드맵](../apps/web/src/app/(site)/roadmap/page.tsx) /roadmap | 직무 찾기, 경험노트, 기업노트, 지원 준비 | WF-RM | 소개 표시. 직무 찾기·경험 정리·기업노트는 준비 중 표시, 단계별 실제 작성 미연결 |
 | SC-12 | [기업정보](../apps/web/src/app/(site)/companies/page.tsx) /companies | 기업 검색, 지원·인기 기업, 기업 카드 | WF-COMP | 모의 기업 검색, 상세·통계 미연결 |
 | SC-13 | [기업추천](../apps/web/src/app/(site)/recommend-company/page.tsx) /recommend-company | 전공·학교 입력, 기업·직무 결과 | WF-REC | 입력 후 고정 예시 결과를 예시 데이터로 표시, 조건별 추천 미연결 |
-| SC-16 | [커뮤니티](../apps/web/src/app/(site)/community/page.tsx) /community, /community/write, /community/view?id=, /community/member?id=, /community/topic?id=, /community/blocks | 글 목록·정렬·인기글, 글쓰기·투표 생성·주제 입력, 글 상세·댓글·좋아요·투표 참여, 사용자별 작성 글, 주제별 글, 차단 목록, ~~페르소나 진입~~(2026-11-03 기능 삭제) | WF-CMT | 모의 목록 정렬. 커뮤니티 API·화면 구현 중(2026-10-23) |
-| SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account, /account/verify-email, /account/password, /account/withdrawal | 가입 정보, 닉네임 변경, 이름·휴대폰 번호 등록·수정, 이메일 인증 상태, 로그인 방식, 비밀번호 변경·탈퇴 | WF-ACC | 실제 인증 회원 조회·닉네임 저장·로그인 방식·자체 이메일 인증·비밀번호 변경·중앙 계정 탈퇴 연결. PC 기기 자격 즉시 폐기와 앱 재연결 시 사이트 세션 삭제를 검증. SMTP·MySQL 실환경과 백업 삭제 전파는 별도 검증, 수신 동의 저장은 미연결 |
+| SC-16 | [커뮤니티](../apps/web/src/app/(site)/community/page.tsx) /community, /community/write, /community/view?id=, /community/member?id=, /community/topic?id=, /community/blocks | 글 목록·정렬·인기글, 글쓰기·투표 생성·주제 입력, 글 상세·댓글·좋아요·투표 참여, 사용자별 작성 글, 주제별 글, 차단 목록, ~~페르소나 진입~~(2026-11-03 기능 삭제) | WF-CMT | 커뮤니티 API·화면 연결 구현(목록·정렬·인기글, 글쓰기·투표·주제, 상세·댓글·좋아요·투표 참여, 사용자별·주제별 글, 차단·신고) |
+| SC-17 | [내 계정](../apps/web/src/app/(site)/account/page.tsx) /account, /account/verify-email, /account/password, /account/withdrawal | 가입 정보, 닉네임 변경, 이름·휴대폰 번호 등록·수정, 이메일 인증 상태, 로그인 방식, 비밀번호 변경·탈퇴 | WF-ACC | 실제 인증 회원 조회·닉네임 저장·로그인 방식·자체 이메일 인증·비밀번호 변경·중앙 계정 탈퇴 연결. PC 기기 자격 즉시 폐기와 앱 재연결 시 사이트 세션 삭제를 검증. SMTP·MySQL 실환경과 백업 삭제 전파는 별도 검증. 광고 수신 동의는 받지 않음(WF-ACC-02, 2026-11-05) |
 | SC-18 | [이력·관심기업 관리](../apps/web/src/app/(site)/account/career/page.tsx) /account/career | 학력·경력·직무·관심 기업 입력 | WF-ACC | 입력 동작, 영구 저장 미연결 |
-| SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq, [고객센터](../apps/web/src/app/(site)/support/page.tsx) /support/?tab=notice\|faq\|inquiry, [공지사항](../apps/web/src/app/(site)/notices/page.tsx) /notices, /notices/view/?id=, [내 문의 내역](../apps/web/src/app/(site)/account/inquiries/page.tsx) /account/inquiries | 카테고리, 질문·답변, 문의 진입, 공지 목록·상세, 내 문의 내역. 고객센터는 공지사항·FAQ·1:1 문의(내 문의 내역) 탭으로 기존 화면을 모아 보여 준다 | WF-SUP | 정적 내용·필터·펼치기 동작 |
+| SC-19 | [FAQ](../apps/web/src/app/(site)/faq/page.tsx) /faq, [고객센터](../apps/web/src/app/(site)/support/page.tsx) /support/?tab=notice\|faq\|inquiry, [공지사항](../apps/web/src/app/(site)/notices/page.tsx) /notices, /notices/view/?id=, [내 문의 내역](../apps/web/src/app/(site)/account/inquiries/page.tsx) /account/inquiries | 카테고리, 질문·답변, 문의 진입, 공지 목록·상세, 내 문의 내역. 고객센터는 공지사항·FAQ·1:1 문의(내 문의 내역) 탭으로 기존 화면을 모아 보여 준다 | WF-SUP | 공지사항·FAQ는 관리자가 등록한 항목을 API로 조회, 카테고리 필터·펼치기. 내 문의 내역 조회·추가 질문 연결 |
 | SC-20 | [준비 중](../apps/web/src/app/(site)/coming-soon/page.tsx) /coming-soon | 미제공 기능 안내 | WF-COM, WF-REF | 안내 표시 |
-| SC-21 | [알림 목록 창](../apps/web/src/features/notification/components/NotificationMenu.tsx) | 알림 종류, 메시지, 생성 시각·읽음·대상 이동 | WF-NOT | 실제 마감 알림 API 연결 구현. 추천·작업 결과 생산자는 후속, 배포 상태는 EXP-0028 참조 |
-| SC-23 | [문의 창](../apps/web/src/features/support/components/InquiryDialog.tsx) | 유형, 내용, 이메일, 첨부, 동의 | WF-SUP | 입력·필수값 검사, 실제 접수 미연결 |
+| SC-21 | [알림 목록 창](../apps/web/src/features/notification/components/NotificationMenu.tsx) | 알림 종류, 메시지, 생성 시각·읽음·대상 이동 | WF-NOT | 즐겨찾기 마감 알림(마감 3일 전, 2026-11-06 24시간에서 변경)·문의 답변 알림 API 연결, 종류별 표시. 추천·작업 결과 알림은 후속, 배포 상태는 EXP-0028 참조 |
+| SC-23 | [문의 창](../apps/web/src/features/support/components/InquiryDialog.tsx) | 유형, 내용, 이메일, 첨부, 동의 | WF-SUP | 회원 문의 접수 API 연결(유형·내용·선택 이메일(가입 이메일 미리 채움)·이미지 첨부·동의), 접수번호 표시, 중복 접수 방지 |
 | SC-24 | [수집 공고 상세](../apps/web/src/app/(site)/jobs/view/page.tsx) /jobs/view/?id= | 회사·공고명·접수기간, 모집 직무, 공고 원문(HTML·이미지) | WF-JOB, WF-NFR-10 | 실제 수집 공고 조회와 계정별 즐겨찾기 연결 구현. 자동 지원 버튼은 별도 작업 |
 | SC-35 | [회원가입·로그인](../apps/web/src/app/(site)/auth/page.tsx) /auth | 이메일 인증 후 이메일·비밀번호 가입/로그인, Google 로그인 후 최초 가입 정보·필수 동의, 이름·휴대폰 번호 입력, 기존 계정 연결, 아이디 찾기(/auth/find-email), 비밀번호 찾기·재설정, 오류 안내 | WF-COM-02, WF-ACC-01, WF-APP-03 | 실제 Spring API·MySQL 세션 연결. 자체 가입은 일회 인증 링크로 이메일 소유를 먼저 확인하고 인증 이메일과 가입 이메일이 같을 때만 회원·세션을 생성. 이메일 자동 병합 금지. 기존 미인증 계정의 이메일 확인은 내 계정에서 유지. 비밀번호 재설정은 계정 존재 여부를 숨기는 공개 요청·일회 링크로 구현. Google 연결 해제는 미구현 |
 | SC-40 | [즐겨찾기](../apps/web/src/app/(site)/favorites/page.tsx) /favorites | 즐겨찾기한 공고 목록, 마감·공고 상태, 해제, 상세 이동 | WF-JOB-06, WF-CAL-05 | 계정별 중앙 즐겨찾기 조회·해제 연결 구현. 검증은 EXP-0028 참조 |
@@ -227,8 +227,8 @@ AI 공고 수집·검증·게시 → 저장 이력·관심 조건에 맞는 공�
 | 자동 지원 | [자동 입력](../apps/web/src/features/auto-apply/components/AutoApplyFlow.tsx)은 데스크톱 안내만 표시 | 서버 실행기·원격 화면·세션 보관과 실제 입력·첨부·승인·저장·접수 결과 연결. WF-AUTO |
 | 개인 이력 | [이력 입력](../apps/web/src/features/account/components/CareerManagementForm.tsx)은 화면 상태만 유지, 주석은 회원 API 저장 언급 | 개인 자료의 중앙 저장·소유권 기준으로 연결. WF-ACC-07 |
 | 기업 추천 | [추천 결과](../apps/web/src/features/company-recommend/components/RecommendBoard.tsx)는 전공 입력 후 고정 목록 표시 | 조건별 결과·근거 데이터 정의. WF-REC |
-| 문의 | [문의](../apps/web/src/features/support/components/InquiryDialog.tsx)는 제출을 막고 있음 | 실제 전송·접수와 보관 정책 연결. WF-SUP |
-| 수신 동의·탈퇴·FAQ 정책 | 중앙 계정 탈퇴는 재인증·개인 자료 삭제·회원 비식별화·파일 삭제 재시도·PC 기기 자격 폐기와 앱 재연결 시 사이트 세션 삭제까지 연결. 수신 동의와 FAQ는 화면 문구 중심 | 백업 최대 보존·복원 후 삭제 재적용·내보내기와 수신 동의 저장을 실제 정책에 맞게 연결. WF-ACC·SUP |
+| 문의 | [문의](../apps/web/src/features/support/components/InquiryDialog.tsx)는 실제 접수 API에 연결. 답변 알림·안내 메일, 내 문의 내역, 답변 7일 뒤 자동 종료, 종료 30일 뒤 삭제 구현 | 로그인할 수 없는 사람의 계정 문의 창구는 TD-03 결정 후 연결. WF-SUP |
+| 수신 동의·탈퇴·FAQ 정책 | 중앙 계정 탈퇴는 재인증·개인 자료 삭제·회원 비식별화·파일 삭제 재시도·PC 기기 자격 폐기와 앱 재연결 시 사이트 세션 삭제까지 연결. 광고 수신 동의는 받지 않음(WF-ACC-02, 2026-11-05). FAQ는 관리자 등록 항목 조회 | 백업 최대 보존·복원 후 삭제 재적용·내보내기를 실제 정책에 맞게 연결. WF-ACC·SUP |
 
 ### 3.2 관리자 화면 (와이어프레임 없음)
 
