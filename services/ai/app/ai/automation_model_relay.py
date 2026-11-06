@@ -315,7 +315,36 @@ class _ModelHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
 
+    def discard_rejected_body(self):
+        """작은 선언 본문만 소진해 Windows의 unread-body TCP reset을 피한다."""
+        if self.body_read_started or self.headers.get("Transfer-Encoding"):
+            return
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1:
+            return
+        try:
+            remaining = int(lengths[0])
+        except ValueError:
+            return
+        if not 0 < remaining <= MAX_REQUEST_BYTES:
+            return
+        # 비인가 요청이므로 파싱/큐 진입 없이 최대 1초·512KiB만 버린다.
+        deadline = time.monotonic()+1
+        timeout = self.connection.gettimeout()
+        try:
+            while remaining and time.monotonic() < deadline:
+                self.connection.settimeout(max(.001, deadline-time.monotonic()))
+                chunk = self.rfile.read1(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+        finally:
+            self.connection.settimeout(timeout)
+
     def do_POST(self):
+        self.body_read_started = False
         try:
             host = self.headers.get("Host", "")
             if (not ipaddress.ip_address(self.client_address[0]).is_loopback
@@ -332,12 +361,14 @@ class _ModelHandler(BaseHTTPRequestHandler):
                 length = 0
             if not 0 < length <= MAX_REQUEST_BYTES:
                 raise RelayError(413, "RELAY_REQUEST_TOO_LARGE")
+            self.body_read_started = True
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise RelayError(400, "RELAY_BODY_INCOMPLETE")
             response = self.server.relay.submit(self.server.role, self.path, strict_json(raw))
             self.reply(response["status"], response["body"])
         except RelayError as error:
+            self.discard_rejected_body()
             self.reply(error.status, {"error": {"code": error.code}})
         except TimeoutError:
             self.reply(408, {"error": {"code": "RELAY_BODY_TIMEOUT"}})

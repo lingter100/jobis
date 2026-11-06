@@ -157,6 +157,34 @@ def test_loopback_browser_and_bad_host_are_rejected_despite_forwarded_headers(re
     assert relay.health()["counts"] == {}
 
 
+def test_loopback_reject_consumes_delayed_small_body_without_connection_reset(relay):
+    relay.start({"new": 0, "old": 0})
+    port = relay.servers[0].server_port
+    body = json.dumps(request_body()).encode()
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
+        client.sendall((f"POST /tokenize HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                        "Origin: https://browser.example.test\r\nContent-Type: application/json\r\n"
+                        f"Content-Length: {len(body)}\r\n\r\n").encode())
+        time.sleep(.03)
+        client.sendall(body)
+        response = client.makefile("rb").read()
+    assert b"403 Forbidden" in response and b"RELAY_LOCAL_ONLY" in response
+    assert relay.health()["counts"] == {}
+
+
+def test_loopback_reject_body_drain_has_absolute_deadline(relay):
+    relay.start({"new": 0, "old": 0})
+    port = relay.servers[0].server_port
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
+        client.sendall((f"POST /tokenize HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                        "Origin: https://browser.example.test\r\nContent-Length: 500\r\n\r\n").encode())
+        started = time.monotonic()
+        response = client.makefile("rb").read()
+        assert time.monotonic()-started < 2.5
+    assert b"403 Forbidden" in response and b"RELAY_LOCAL_ONLY" in response
+    assert relay.health()["counts"] == {}
+
+
 def test_four_inflight_capacity_and_shutdown_resolves_waiters(relay):
     with ThreadPoolExecutor(max_workers=4) as pool:
         tasks = [pool.submit(relay.submit, "new", "/tokenize", request_body()) for _ in range(4)]
