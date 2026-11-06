@@ -164,3 +164,4 @@
 | [0090](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
 | [0091](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |
 | [0142](0142-service-integration-migration-history.md) | 서비스 통합에서 기존 마이그레이션 이력 보존 | 제안 |
+| [0143](0143-authenticated-gpu-outbound-relay.md) | 개발 서비스와 GPU의 외향 인증 추론 연결 | 제안 |
