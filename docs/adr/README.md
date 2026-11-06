@@ -156,3 +156,4 @@
 | [0139](0139-verified-pending-selection.md) | 확인된 진행 상태에 따른 남은 선택 단계 분리 | 제안 |
 | [0140](0140-prior-transfer-draft-recovery.md) | 중단된 전송 증거의 새 승인과 임시저장 복구 | 제안 |
 | [0141](0141-language-proof-purpose.md) | 어학 성적표의 명시적 파일 목적 분리 | 제안 |
+| [0142](0142-service-integration-migration-history.md) | 서비스 통합에서 기존 마이그레이션 이력 보존 | 제안 |
