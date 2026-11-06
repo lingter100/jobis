@@ -253,4 +253,4 @@
 | [EXP-0160](experiments/0160-generic-question-model-preview.md) | 범용 문항 수집과 로컬 작업 화면 연결 검증 | desktop | 로컬·모델 검증 완료 |
 | [EXP-0161](experiments/0161-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |
 | [EXP-0162](experiments/0162-posting-extract-long-image-limits.md) | 공고 분석 긴 이미지 공고의 입력 타일·출력 한도 확대 | ai | 완료 (채택) |
-| [EXP-0163](experiments/0163-dev-site-analysis-coverage.md) | 개발 사이트 공고 분석 커버리지 채우기 | ai | 진행 중 |
+| [EXP-0163](experiments/0163-dev-site-analysis-coverage.md) | 개발 사이트 공고 분석 커버리지 채우기 | ai | 완료 (개발 반영) |
