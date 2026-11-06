@@ -88,6 +88,45 @@ test("AI 오류 코드는 키 미설정과 요청 한도를 구분해 안내한�
   );
 });
 
+test("AI 실패 유형과 오류 ID를 구분해 안내한다", async () => {
+  const cases = [
+    ["COVER_LETTER_AI_OUTPUT_TRUNCATED", "길이 제한"],
+    ["COVER_LETTER_AI_SCHEMA_MISMATCH", "응답 형식"],
+    ["COVER_LETTER_AI_CONTENT_FILTERED", "안전 정책"],
+    ["COVER_LETTER_AI_PROVIDER_REJECTED", "AI 제공자"],
+    ["COVER_LETTER_AI_INVALID_REQUEST", "요청 데이터 검증"],
+  ];
+  for (const [code, expected] of cases) {
+    let call = 0;
+    const { requestCoverLetterSuggestion } = load("../../src/features/cover-letter/ai-api.ts", {
+      fetch: async () =>
+        ++call === 1
+          ? {
+              ok: true,
+              status: 200,
+              json: async () => ({ token: "synthetic", headerName: "X-Test" }),
+            }
+          : {
+              ok: false,
+              status: 502,
+              headers: { get: () => null },
+              json: async () => ({
+                code,
+                details: { requestId: "00000000-0000-4000-8000-000000000001" },
+              }),
+            },
+    });
+    await assert.rejects(
+      requestCoverLetterSuggestion(input, new AbortController().signal),
+      (error) =>
+        error.code === code &&
+        error.requestId === "00000000-0000-4000-8000-000000000001" &&
+        error.message.includes(expected) &&
+        error.message.includes("오류 ID"),
+    );
+  }
+});
+
 test("90초 제한을 넘으면 현재 답변을 유지한다는 오류를 반환한다", async () => {
   let expire;
   const { requestCoverLetterSuggestion } = load("../../src/features/cover-letter/ai-api.ts", {

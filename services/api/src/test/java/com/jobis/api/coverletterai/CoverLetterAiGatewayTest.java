@@ -13,10 +13,12 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 class CoverLetterAiGatewayTest {
+  private static final String REQUEST_ID = "00000000-0000-4000-8000-000000000001";
   private HttpServer server;
   private String response;
   private int status;
   private String authorization;
+  private String requestId;
   private String requestBody;
 
   @BeforeEach
@@ -32,6 +34,7 @@ class CoverLetterAiGatewayTest {
         "/internal/cover-letter/generate",
         exchange -> {
           authorization = exchange.getRequestHeaders().getFirst("Authorization");
+          requestId = exchange.getRequestHeaders().getFirst("X-Request-ID");
           requestBody =
               new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
           byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
@@ -63,9 +66,11 @@ class CoverLetterAiGatewayTest {
                 "",
                 List.of(
                     new CoverLetterAiGateway.Experience(
-                        "experience-1", "경험", "내용", "역할", "행동", "결과", List.of("Java")))));
+                        "experience-1", "경험", "내용", "역할", "행동", "결과", List.of("Java")))),
+            REQUEST_ID);
 
     assertThat(authorization).isEqualTo("Bearer " + token);
+    assertThat(requestId).isEqualTo(REQUEST_ID);
     assertThat(requestBody).contains("\"question\":\"지원 동기\"");
     assertThat(requestBody).doesNotContain("memberId", "email");
     assertThat(result.model()).isEqualTo("gpt-5.4-nano");
@@ -86,7 +91,8 @@ class CoverLetterAiGatewayTest {
             () ->
                 gateway.generate(
                     new CoverLetterAiGateway.Request(
-                        "문항", "합성기업", 0, "draft", "", List.of())))
+                        "문항", "합성기업", 0, "draft", "", List.of()),
+                    REQUEST_ID))
         .isInstanceOf(CoverLetterAiException.class)
         .hasMessageContaining("서버 키");
   }
@@ -100,9 +106,37 @@ class CoverLetterAiGatewayTest {
             () ->
                 gateway.generate(
                     new CoverLetterAiGateway.Request(
-                        "문항", "합성기업", 0, "draft", "", List.of())))
+                        "문항", "합성기업", 0, "draft", "", List.of()),
+                    REQUEST_ID))
         .isInstanceOf(CoverLetterAiException.class)
         .hasMessageContaining("서버 키");
     assertThat(requestBody).isNull();
+  }
+
+  @Test
+  void preservesKnownFailureCodesFromAiService() {
+    var gateway =
+        new CoverLetterAiGateway(
+            "http://127.0.0.1:" + server.getAddress().getPort(),
+            "synthetic-cover-letter-token-123456789",
+            new ObjectMapper());
+    status = 502;
+    for (String code :
+        List.of(
+            "COVER_LETTER_AI_OUTPUT_TRUNCATED",
+            "COVER_LETTER_AI_SCHEMA_MISMATCH",
+            "COVER_LETTER_AI_CONTENT_FILTERED",
+            "COVER_LETTER_AI_PROVIDER_REJECTED",
+            "COVER_LETTER_AI_INVALID_REQUEST")) {
+      response = "{\"detail\":\"" + code + "\"}";
+      assertThatThrownBy(
+              () ->
+                  gateway.generate(
+                      new CoverLetterAiGateway.Request(
+                          "문항", "합성기업", 0, "draft", "", List.of()),
+                      REQUEST_ID))
+          .isInstanceOf(CoverLetterAiException.class)
+          .satisfies(error -> assertThat(((CoverLetterAiException) error).code()).isEqualTo(code));
+    }
   }
 }

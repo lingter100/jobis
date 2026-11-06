@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+logger = logging.getLogger(__name__)
 
 ShortText = Annotated[str, Field(min_length=1, max_length=1_000)]
 FactText = Annotated[str, Field(min_length=1, max_length=500)]
@@ -123,21 +126,90 @@ maxLength가 0이면 제한 미표기이므로 1,000자 이내로 간결하게 �
 """.strip()
 
 
-def _extract_message_content(payload: dict) -> str:
+def _usage_details(payload: object) -> tuple[int | None, int | None]:
     if not isinstance(payload, dict):
+        return None, None
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        return None, None
+    completion_tokens = usage.get("completion_tokens")
+    details = usage.get("completion_tokens_details")
+    reasoning_tokens = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    return (
+        completion_tokens if isinstance(completion_tokens, int) else None,
+        reasoning_tokens if isinstance(reasoning_tokens, int) else None,
+    )
+
+
+def _log_failure(
+    request_id: str,
+    stage: str,
+    *,
+    payload: object = None,
+    provider_status: int | None = None,
+    finish_reason: object = None,
+):
+    completion_tokens, reasoning_tokens = _usage_details(payload)
+    logger.warning(
+        "자소서 AI 요청 실패. request_id=%s stage=%s provider_status=%s finish_reason=%s "
+        "completion_tokens=%s reasoning_tokens=%s",
+        request_id,
+        stage,
+        provider_status,
+        finish_reason if isinstance(finish_reason, str) else None,
+        completion_tokens,
+        reasoning_tokens,
+    )
+
+
+def _extract_message_content(payload: dict, request_id: str) -> str:
+    if not isinstance(payload, dict):
+        _log_failure(request_id, "provider_payload", payload=payload)
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
+        _log_failure(request_id, "provider_choices", payload=payload)
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
     choice = choices[0]
-    if not isinstance(choice, dict) or choice.get("finish_reason") != "stop":
+    if not isinstance(choice, dict):
+        _log_failure(request_id, "provider_choice", payload=payload)
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+    finish_reason = choice.get("finish_reason")
+    if finish_reason == "length":
+        _log_failure(
+            request_id,
+            "output_truncated",
+            payload=payload,
+            finish_reason=finish_reason,
+        )
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_OUTPUT_TRUNCATED")
+    if finish_reason == "content_filter":
+        _log_failure(
+            request_id,
+            "content_filtered",
+            payload=payload,
+            finish_reason=finish_reason,
+        )
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_CONTENT_FILTERED")
+    if finish_reason != "stop":
+        _log_failure(
+            request_id,
+            "finish_reason",
+            payload=payload,
+            finish_reason=finish_reason,
+        )
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
     message = choice.get("message")
     if not isinstance(message, dict):
+        _log_failure(request_id, "provider_message", payload=payload, finish_reason=finish_reason)
         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+    if message.get("refusal"):
+        _log_failure(request_id, "content_refusal", payload=payload, finish_reason=finish_reason)
+        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_CONTENT_FILTERED")
     content = message.get("content")
     if isinstance(content, str) and content:
         return content
+    _log_failure(request_id, "provider_content", payload=payload, finish_reason=finish_reason)
     raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
 
 
@@ -219,7 +291,12 @@ class GmsCoverLetterClient:
             base_url=os.environ.get("GMS_BASE_URL", cls.DEFAULT_BASE_URL),
         )
 
-    async def generate(self, request: CoverLetterGenerationRequest) -> CoverLetterGenerationResult:
+    async def generate(
+        self,
+        request: CoverLetterGenerationRequest,
+        *,
+        request_id: str = "unavailable",
+    ) -> CoverLetterGenerationResult:
         input_payload = request.model_dump(by_alias=True)
         payload = {
             "model": self.model,
@@ -254,21 +331,37 @@ class GmsCoverLetterClient:
                     json=payload,
                 )
         except httpx.RequestError:
+            _log_failure(request_id, "provider_network")
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_UNAVAILABLE") from None
 
         if response.status_code == 429:
+            _log_failure(request_id, "provider_rate_limit", provider_status=response.status_code)
             raise CoverLetterGenerationError(429, "COVER_LETTER_AI_RATE_LIMITED")
         if response.status_code in {401, 403}:
+            _log_failure(request_id, "provider_auth", provider_status=response.status_code)
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_NOT_CONFIGURED")
         if response.status_code >= 500:
+            _log_failure(request_id, "provider_unavailable", provider_status=response.status_code)
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_UNAVAILABLE")
         if response.status_code >= 400:
+            _log_failure(request_id, "provider_rejected", provider_status=response.status_code)
             raise CoverLetterGenerationError(502, "COVER_LETTER_AI_PROVIDER_REJECTED")
 
         try:
-            raw = RawGenerationResult.model_validate_json(_extract_message_content(response.json()))
+            payload = response.json()
         except (ValueError, TypeError, json.JSONDecodeError):
-            raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT") from None
+            _log_failure(request_id, "provider_json", provider_status=response.status_code)
+            raise CoverLetterGenerationError(502, "COVER_LETTER_AI_SCHEMA_MISMATCH") from None
+        try:
+            raw = RawGenerationResult.model_validate_json(_extract_message_content(payload, request_id))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            _log_failure(
+                request_id,
+                "output_schema",
+                payload=payload,
+                provider_status=response.status_code,
+            )
+            raise CoverLetterGenerationError(502, "COVER_LETTER_AI_SCHEMA_MISMATCH") from None
 
         answer, trimmed = _fit_answer(raw.answer, request.max_length or 1_000)
         experiences = {experience.id: experience for experience in request.experiences}
