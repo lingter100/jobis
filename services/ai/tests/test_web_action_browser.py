@@ -43,8 +43,7 @@ class BrowserTests(unittest.TestCase):
     def setUpClass(cls):
         from playwright.sync_api import sync_playwright
         cls.playwright = sync_playwright().start()
-        executable = Path(__file__).resolve().parents[3]/'apps/desktop/browser/chromium-1248/chrome-win64/chrome.exe'
-        cls.browser = cls.playwright.chromium.launch(headless=True, executable_path=str(executable))
+        cls.browser = cls.playwright.chromium.launch(headless=True)
 
     @classmethod
     def tearDownClass(cls):

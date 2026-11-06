@@ -28,7 +28,8 @@ python3 -m unittest discover -s infra/scheduler -p 'test_*.py'
 python3 -m unittest discover -s infra/desktop -p 'test_*.py'
 docker build --target test --tag "jobis/web-test:$revision" --file apps/web/Dockerfile .
 docker build --target test --tag "jobis/api-test:$revision" services/api
-docker build --target test --tag "jobis/ai-test:$revision" services/ai
+docker build --target test --build-context pc_observation=apps/desktop/src \
+  --tag "jobis/ai-test:$revision" services/ai
 if [[ "$target" == dev ]]; then
   docker build --target runtime --label "org.opencontainers.image.revision=$revision" \
     --tag "jobis/runner:$revision" --file services/runner/Dockerfile .

@@ -18,6 +18,10 @@ FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen
 # 합성 DOM/반복 입력 회귀도 실제 headless Chromium으로 검증한다.
 RUN playwright install --with-deps chromium
+# PC가 사용하는 실제 직렬화기와 Python 계약을 같은 fixture로 대조한다.
+# CI는 저장소의 apps/desktop/src를 pc_observation named context로 제공한다.
+COPY --from=pc_observation generic-action-observation.mjs /test-contracts/generic-action-observation.mjs
+ENV JOBIS_PC_OBSERVATION_MODULE=/test-contracts/generic-action-observation.mjs
 COPY modeling ./modeling
 COPY tests ./tests
 # GPU 없이 검증하는 출력 계약·후처리·묶음 실행 진입점을 시험 이미지에 포함한다.

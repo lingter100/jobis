@@ -5,6 +5,9 @@
 !app/**
 !collector/
 !collector/**
+!scripts/
+!scripts/automation_model_relay_worker.py
+!scripts/automation_model_supervisor.py
 !modeling/
 !modeling/**
 !tests/
@@ -12,6 +15,9 @@
 !notebooks/
 !notebooks/posting_extract/
 !notebooks/posting_extract/extract_v*.py
+!notebooks/posting_extract/run_teacher.py
+!notebooks/posting_extract/evidence_alignment.py
+!notebooks/posting_extract/serve_batch.sh
 !evaluation/
 evaluation/*
 !evaluation/collection/
