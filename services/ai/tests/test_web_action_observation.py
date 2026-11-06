@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -11,14 +13,48 @@ from modeling.form_agent.web_action_live import ModelPolicy
 from modeling.form_agent.web_action_reserialize import browser_observation
 
 
+def pc_observation_module():
+    configured = os.environ.get('JOBIS_PC_OBSERVATION_MODULE')
+    if configured:
+        module = Path(configured).resolve()
+        if not module.is_file():
+            raise FileNotFoundError('JOBIS_PC_OBSERVATION_MODULE_NOT_FOUND')
+        return module
+    for parent in Path(__file__).resolve().parents:
+        module = parent/'apps/desktop/src/generic-action-observation.mjs'
+        if module.is_file():
+            return module
+    raise FileNotFoundError('PC_OBSERVATION_MODULE_REQUIRED')
+
+
+def node_executable():
+    installed = shutil.which('node')
+    if installed:
+        return installed
+    # Python Playwright ships the actual Node runtime used by its browser driver.
+    import playwright
+    bundled = Path(playwright.__file__).parent/'driver'/('node.exe' if os.name == 'nt' else 'node')
+    if not bundled.is_file():
+        raise FileNotFoundError('PC_OBSERVATION_NODE_REQUIRED')
+    return str(bundled)
+
+
 class ObservationParityTests(unittest.TestCase):
+    def test_explicit_module_and_playwright_node_keep_real_js_parity(self):
+        module = pc_observation_module()
+        with patch.dict(os.environ, {'JOBIS_PC_OBSERVATION_MODULE': str(module)}), \
+             patch('shutil.which', return_value=None):
+            self.test_python_and_pc_share_exact_metadata_serialization()
+        with patch.dict(os.environ, {'JOBIS_PC_OBSERVATION_MODULE': str(module/'not-a-file')}), \
+             self.assertRaisesRegex(FileNotFoundError, 'JOBIS_PC_OBSERVATION_MODULE_NOT_FOUND'):
+            pc_observation_module()
+
     def test_python_and_pc_share_exact_metadata_serialization(self):
         fixture = Path(__file__).parent/'fixtures/web-action-observation-v3.json'
         cases = json.loads(fixture.read_text(encoding='utf-8'))
-        repo = Path(__file__).resolve().parents[3]
-        module = repo/'apps/desktop/src/generic-action-observation.mjs'
+        module = pc_observation_module()
         script = "import{readFileSync}from'node:fs';import{normalizeModelObservation}from"+json.dumps(module.as_uri())+";const c=JSON.parse(readFileSync(process.argv[1],'utf8'));process.stdout.write(JSON.stringify(c.map(normalizeModelObservation)));"
-        result = subprocess.run(['node', '--input-type=module', '-e', script, str(fixture)],
+        result = subprocess.run([node_executable(), '--input-type=module', '-e', script, str(fixture)],
                                 capture_output=True, text=True, encoding='utf-8', check=True, timeout=20)
         expected = [protocol.normalize(case) for case in cases]
         self.assertEqual(json.loads(result.stdout), expected)
