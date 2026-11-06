@@ -26,6 +26,10 @@ import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { publicUrl } from '../../../services/runner/src/security.ts';
 import { GenericRecheckClient } from './generic-recheck-client.mjs';
 import { runGenericRecheckCycle } from './generic-recheck-runner.mjs';
+import { openGenericQuestionPage } from './generic-question-browser.mjs';
+import { runGenericQuestionTask } from './generic-question-runner.mjs';
+import { startEgressProxy } from '../../../services/runner/src/proxy.ts';
+import { createAutomationPreview } from './automation-preview.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -46,8 +50,10 @@ export class PcAgent {
   private rechecks=new DraftRecheckClient(this.client);
   private genericRechecks=new GenericRecheckClient(this.client);
   private pausedGeneric:ReturnType<typeof createGenericPausedSessions>;
+  private preview:ReturnType<typeof createAutomationPreview>;
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
-    private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});}
+    private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});
+      this.preview=createAutomationPreview({getOwner:async()=>this.activeOwner?this.activeOwner():this.device?.ownerId??null,onChange:changed});}
   private async checkAppOwner(){
     if(!this.activeOwner)return;
     let owner:string|null;
@@ -56,6 +62,8 @@ export class PcAgent {
     if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
   }
   status(){return {...this.statusValue};}
+  async previewStatus(){return this.preview.status();}
+  async previewCapture(request:any){return this.preview.capture(request);}
   private publish(state:string,message:string){this.statusValue={...this.statusValue,state,message};this.changed();}
   async start(){
     try{this.device=await this.store.read("device");
@@ -216,11 +224,14 @@ export class PcAgent {
       if(this.stopped)throw Error('PC_INPUT_CANCELLED');
       if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
       if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
+    let preview:any;
+    const observe=(session:any)=>{try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.id,kind:'generic_input',page:session.page});}catch{/* 선택적 화면 확인 실패는 실행을 막지 않는다. */}return session;};
+    if(resumeState?.session)observe(resumeState.session);
     try{
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
-        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        notify:(state:string,message:string)=>{preview?.setPhase(state==='waiting_auth'?'authentication':state==='applying'?'applying':state.includes('review')?'waiting_user':'observing');this.statusValue.lastJob=message;this.publish(state,message);},
         openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
           await check();
           const baseline=await new InputSiteSessions(this.store).load(device,job.applicationUrl);
@@ -228,17 +239,17 @@ export class PcAgent {
           // 입력 후 로컬 draft cache를 복제하지 않는다. 인증 쿠키만 갱신하고 이전 보호 세션을 사용한다.
           return openInputReadback(applicationUrl,this.executablePath,signal,{...baseline,cookies:current.cookies,origins:baseline?.origins??[]});
         },
-        openPage:(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>openAuthenticatedInput({
+        openPage:async(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>observe(await openAuthenticatedInput({
           job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,
           capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,
             ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
           // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
           openPage:(url:string,abort:AbortSignal,state:any)=>openInputReadback(url,this.executablePath,abort,state),
           openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
-        }),
+        })),
       });
     }catch{/* 실행기가 보호 기록과 중앙 실패 상태를 보존한다. 자동 재입력하지 않는다. */}
-    finally{this.controller=null;}
+    finally{if(this.pausedGeneric.occupied)preview?.setPhase('waiting_user');else preview?.close();this.controller=null;}
   }
   private async executeGenericRecheck(){
     const device=this.device!,controller=new AbortController();this.controller=controller;
@@ -312,6 +323,7 @@ export class PcAgent {
     }};
   }
   private async closeBrowsers(){
+    this.preview.clear();
     await this.pausedGeneric.close(this.stopped?'app_stopped':'connection_or_account_closed');
     await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
     await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
@@ -332,12 +344,16 @@ export class PcAgent {
     let page:Page|undefined;
     try{
       if(job.ownerId!==device.ownerId||!Number.isInteger(job.generation)||job.generation<1)throw new Error("PC_JOB_INVALID");
-      const adapter=questionAdapter(job.adapterId,job.applicationUrl);
-      const context=await this.context(adapter.id,adapter.startUrl);page=context.pages()[0]||await context.newPage();
-      if(new URL(page.url()).origin!==new URL(adapter.startUrl).origin)await page.goto(adapter.startUrl,{waitUntil:"domcontentloaded",timeout:30000});
-      const close=()=>{for(const p of this.contexts.get(adapter.id)?.pages()||[])void p.close().catch(()=>{});void this.loginBrowser?.close().catch(()=>{});};
-      controller.signal.addEventListener("abort",close,{once:true});
-      const result=await runQuestionTask(page,adapter,job,event,controller.signal,()=>this.loginSurface(adapter.id,adapter.startUrl,context));
+      let result;
+      if(job.adapterId==='generic-question.v1')result=await this.executeGenericQuestion(job,device,event,controller.signal);
+      else{
+        const adapter=questionAdapter(job.adapterId,job.applicationUrl);
+        const context=await this.context(adapter.id,adapter.startUrl);page=context.pages()[0]||await context.newPage();
+        if(new URL(page.url()).origin!==new URL(adapter.startUrl).origin)await page.goto(adapter.startUrl,{waitUntil:"domcontentloaded",timeout:30000});
+        const close=()=>{for(const p of this.contexts.get(adapter.id)?.pages()||[])void p.close().catch(()=>{});void this.loginBrowser?.close().catch(()=>{});};
+        controller.signal.addEventListener("abort",close,{once:true});
+        result=await runQuestionTask(page,adapter,job,event,controller.signal,()=>this.loginSurface(adapter.id,adapter.startUrl,context));
+      }
       await this.persist();
       const body=JSON.stringify(result);
       // 응답 유실 시 같은 바이트를 재전송한다. 재시작 후는 중앙 임대 만료에 따라 읽기만 재실행한다.
@@ -346,7 +362,9 @@ export class PcAgent {
         try{await this.client.result(device,job,body);break;}
         catch(e:any){if(e.status===401||e.status===409||e.status===422||attempt>=3)throw e;await new Promise(r=>setTimeout(r,2000));}
       }
-      this.statusValue.lastJob="문항을 저장했습니다. 웹에서 결과를 확인해 주세요.";
+      this.statusValue.lastJob=job.adapterId==='generic-question.v1'?
+        "확인한 범위의 문항을 저장했습니다. 웹에서 문항과 추가 확인이 필요한 항목을 확인해 주세요.":
+        "문항을 저장했습니다. 웹에서 결과를 확인해 주세요.";
       this.publish("ready",this.statusValue.lastJob);
     }catch(e:any){
       if(!controller.signal.aborted){
@@ -355,6 +373,36 @@ export class PcAgent {
       }
       this.publish("ready",controller.signal.aborted?"요청이 취소되거나 실행 시간이 끝났어요.":"문항 확인을 마치지 못했어요. 웹에서 상태를 확인해 주세요.");
     }finally{clearInterval(heartbeat);await events.catch(()=>{});await this.closeBrowsers();this.controller=null;}
+  }
+  private async executeGenericQuestion(job:Job,device:Device,event:(state:'running'|'waiting_auth')=>Promise<void>,signal:AbortSignal){
+    let session:any,preview:any;
+    const check=async()=>{signal.throwIfAborted();await this.checkAppOwner();
+      if(this.device?.deviceId!==device.deviceId||this.device?.ownerId!==job.ownerId)throw Error('PC_SESSION_OWNER_CHANGED');
+      if(Date.now()>=Date.parse(job.expiresAt))throw Error('PC_JOB_CANCELLED');};
+    const open=async(applicationUrl:string,loginUrl?:string)=>{
+      preview?.close();await session?.close();
+      let requireObservedLogin=!!loginUrl;
+      session=await openAuthenticatedInput({job:{...job,applicationUrl},device,sessions:new InputSiteSessions(this.store),signal,check,
+        authChanged:async(required:boolean)=>{preview?.setPhase('authentication');await event(required?'waiting_auth':'running');},
+        capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,ownerId:device.ownerId,
+          jobId:job.jobId,siteSessionId:context.siteSessionId,assertCurrent:check}),
+        openPage:async(url:string,abort:AbortSignal,state:any)=>{
+          const opened=await openGenericQuestionPage({url,executablePath:this.executablePath,signal:abort,
+            storageState:state,assertPublicUrl:publicUrl,startEgressProxy,assertCurrent:check});
+          if(requireObservedLogin){requireObservedLogin=false;return {...opened,authenticationRequired:true,loginUrl};}return opened;
+        },
+        openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
+      });
+      try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.jobId,kind:'generic_question',page:session.page});}catch{/* 선택적 보기 기능이다. */}
+      return session;
+    };
+    try{
+      await event('running');await open(job.applicationUrl);
+      return await runGenericQuestionTask({job,device,session,assertCurrent:check,signal,
+        authenticate:({applicationUrl,loginUrl}:{applicationUrl:string;loginUrl:string})=>open(applicationUrl,loginUrl),
+        transport:{suggest:(d:any,j:any,body:any,abort:AbortSignal)=>this.client.questionSuggestions(d,j,body,abort)},
+        onPhase:(phase:string)=>preview?.setPhase(phase)});
+    }finally{preview?.close();await session?.close();}
   }
   async forget(){
     this.controller?.abort();await this.closeBrowsers();

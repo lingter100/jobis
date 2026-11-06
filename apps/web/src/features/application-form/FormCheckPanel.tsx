@@ -3,11 +3,37 @@
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { formCheckMessage, readFormCheck, startFormCheck, type FormCheck } from "./api";
+import { PositionQuestionPanel } from "./FormWorkspace";
 
 /** 공개 실제 양식 확인 결과. 기존 편집 중 문항·답변을 덮어쓰지 않는다. */
 export type FormCheckHandle = { start: () => void };
-export type ConfirmedFormQuestion = { question: string; maxLength: number };
-export function FormCheckPanel({
+export type ConfirmedFormQuestion = {
+  question: string;
+  maxLength: number;
+  requiresConfirmation?: boolean;
+};
+type FormCheckPanelProps = {
+  postingId?: string;
+  positionId?: string;
+  applicationUrl?: string;
+  purpose?: FormCheck["purpose"];
+  autoStart?: boolean;
+  onUseQuestion?: (question: ConfirmedFormQuestion) => void;
+  ref?: Ref<FormCheckHandle>;
+};
+export function FormCheckPanel({ postingId, positionId, ref, ...props }: FormCheckPanelProps) {
+  if (postingId && positionId)
+    return (
+      <PositionQuestionPanel
+        postingId={postingId}
+        positionId={positionId}
+        onUseQuestion={props.onUseQuestion}
+        ref={ref}
+      />
+    );
+  return <PublicFormCheckPanel {...props} ref={ref} />;
+}
+function PublicFormCheckPanel({
   applicationUrl,
   purpose = "check",
   autoStart = false,

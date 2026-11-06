@@ -86,3 +86,21 @@ test('범용 미저장 재개는 같은 앱의 중앙 작업만 받고 임의 �
  assert.equal((await resume(event,id)).state,'paused_unsaved');assert.equal(resumes,1);
  stop();assert.equal(handlers.size,0);
 });
+
+test('작업 화면은 허용된 앱 최상위 경로와 로그인에서만 읽고 임의 URL·파일·스크립트를 받지 않는다', async () => {
+ const {window,event}=fixture(),handlers=new Map();let loggedIn=false,captures=0;
+ const id='11111111-1111-4111-8111-111111111111', request={jobId:id,previewId:id,revision:0};
+ const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+  getAgent:()=>({previewStatus:async()=>({available:false}),previewCapture:async value=>{assert.deepEqual(value,request);captures++;return {available:true};}}),
+  requireLogin:async()=>{if(!loggedIn)throw Error('LOGIN_REQUIRED');}});
+ const status=handlers.get('jobis:automation:preview-status'),capture=handlers.get('jobis:automation:preview-capture');
+ await assert.rejects(()=>status(event),/LOGIN_REQUIRED/); loggedIn=true;
+ for(const path of ['/auto-apply/','/application-forms/','/jobs/view/','/cover-letters/write/']){
+  event.senderFrame.url=origin+path;assert.deepEqual(await status(event),{available:false});
+ }
+ await capture(event,request);assert.equal(captures,1);
+ for(const args of [[],[request,'extra'],[{...request,path:'secret.png'}],[{...request,url:'https://evil.test'}],[{...request,revision:'0'}]])await assert.rejects(()=>capture(event,...args));
+ await assert.rejects(()=>capture({...event,senderFrame:{...event.senderFrame}},request));
+ event.senderFrame.url=origin+'/auth/';await assert.rejects(()=>capture(event,request));
+ assert.equal(captures,1);stop();assert.equal(handlers.size,0);
+});

@@ -36,6 +36,10 @@ export async function pcCall<T>(path: string, body?: unknown): Promise<T> {
         "새 문항을 확인하려면 PC 앱을 연결해 주세요. 저장된 문항은 계속 볼 수 있습니다.",
       PC_QUESTION_ALREADY_RUNNING:
         "다른 조회가 진행 중입니다. 완료를 기다리거나 기존 요청을 취소한 뒤 다시 확인해 주세요.",
+      GENERIC_QUESTION_NOT_ENABLED:
+        "범용 문항 확인 연결을 준비 중입니다. 저장된 문항은 계속 볼 수 있어요.",
+      GENERIC_QUESTION_RESULT_INVALID:
+        "문항 결과를 저장하기 전 검증을 통과하지 못했습니다. 앱의 진행 상태를 확인해 주세요.",
       AUTHENTICATION_REQUIRED: "Jobis에 로그인한 뒤 이용해 주세요.",
       SOURCE_POSITION_CHANGED:
         "공고의 직무나 지원 주소가 바뀌었습니다. 공고에서 다시 시작해 주세요.",

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { pcCall } from "@/features/application-form/pc-api";
 import { type AutomationState, useIsDesktop } from "@/lib/desktop";
+import { AutomationWorkPreview } from "./AutomationWorkPreview";
 
 /** 앱 표식은 실행 준비 증거가 아니다. main의 현재 연결 상태를 별도로 조회한다. */
 export function LocalAutomationPanel() {
@@ -111,6 +112,7 @@ export function LocalAutomationPanel() {
         로그인이 필요할 때만 채용 사이트 창이 열려요. 연결 준비와 지원서 입력 완료는 진행 상태에서
         따로 확인할 수 있어요.
       </p>
+      <AutomationWorkPreview />
     </section>
   );
 }

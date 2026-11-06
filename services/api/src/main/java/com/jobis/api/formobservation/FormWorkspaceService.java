@@ -78,28 +78,29 @@ public class FormWorkspaceService {
   void current(Row r){if(!r.target.equals(hash(gateway.target(r.posting,r.position))))throw new Failure(409,"SOURCE_POSITION_CHANGED");}
   public Map<String,Object> open(long owner,String id){
     enabled();Row r=own(owner,id,false);current(r);
+    FormWorkspaceGateway.allowedUrl(r.url);
     var result=gateway.runner("open",Map.of("ownerId",String.valueOf(owner),"applicationId",id,"url",r.url));
     String session=(String)result.get("sessionId");UUID.fromString(session);
     tx.execute(s->{Row latest=own(owner,id,true);if(latest.revision!=r.revision)throw new Failure(409,"FORM_WORKSPACE_CHANGED");
       jdbc.update("UPDATE form_workspace SET session_id=?,revision=revision+1,state='opened',updated_at=? WHERE application_id=?",session,now(),id);return null;});
     return result;
   }
-  public Map<String,Object> screen(long owner,String id){enabled();return gateway.runner("screen",session(own(owner,id,false)));}
+  public Map<String,Object> screen(long owner,String id){enabled();var r=own(owner,id,false);FormWorkspaceGateway.allowedUrl(r.url);return gateway.runner("screen",session(r));}
   public Map<String,Object> command(long owner,String id,Map<String,Object> envelope){
     enabled();if(json(envelope).length()>30000)throw new Failure(413,"COMMAND_TOO_LARGE");
     // 먼저 revision을 올려 이전 화면 관찰이 뒤늦게 저장되는 것을 막는다.
-    Row r=tx.execute(s->{Row row=own(owner,id,true);session(row);jdbc.update("UPDATE form_workspace SET revision=revision+1,state='opened',updated_at=? WHERE application_id=?",now(),id);return row;});
+    Row r=tx.execute(s->{Row row=own(owner,id,true);FormWorkspaceGateway.allowedUrl(row.url);session(row);jdbc.update("UPDATE form_workspace SET revision=revision+1,state='opened',updated_at=? WHERE application_id=?",now(),id);return row;});
     var body=new LinkedHashMap<>(session(r));body.put("envelope",envelope);return gateway.runner("command",body);
   }
   public Map<String,Object> revoke(long owner,String id){
-    Row r=own(owner,id,false);gateway.runner("forget",Map.of("ownerId",String.valueOf(owner),"url",r.url));
+    Row r=own(owner,id,false);FormWorkspaceGateway.allowedUrl(r.url);gateway.runner("forget",Map.of("ownerId",String.valueOf(owner),"url",r.url));
     tx.execute(s->{Row latest=own(owner,id,true);if(latest.revision!=r.revision)throw new Failure(409,"FORM_WORKSPACE_CHANGED");
       jdbc.update("UPDATE form_workspace SET session_id=NULL,revision=revision+1,state='closed',updated_at=? WHERE application_id=?",now(),id);return null;});return Map.of("state","closed");
   }
   @SuppressWarnings("unchecked")
   public Map<String,Object> capture(long owner,String id,boolean confirmed){
     enabled();if(!confirmed)throw new Failure(422,"CURRENT_POSITION_CONFIRMATION_REQUIRED");
-    Row r=own(owner,id,false);session(r);current(r);Instant issued=clock.instant();String job=UUID.randomUUID().toString();
+    Row r=own(owner,id,false);FormWorkspaceGateway.allowedUrl(r.url);session(r);current(r);Instant issued=clock.instant();String job=UUID.randomUUID().toString();
     var raw=gateway.runner("capture",session(r));
     if(!"authenticated".equals(raw.get("access")))return Map.of("status",raw.get("access"),"stored",false);
     var choices=(List<?>)raw.get("selections");String branch=hash(List.of(r.target,choices,raw.get("pageHash")));

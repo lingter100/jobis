@@ -30,7 +30,33 @@ export type Workspace = {
     refreshAfter: string | null;
     reason: string;
   };
-  observation: PrivateObservation | LgQuestionObservation | null;
+  observation: PrivateObservation | LgQuestionObservation | GenericQuestionObservation | null;
+};
+export type GenericQuestionCollection = {
+  contractVersion: "generic-question-collection.v1";
+  requestId: string;
+  applicationUrl: string;
+  observedAt: string;
+  durationMs: number;
+  coverage: "observed_pages_only";
+  pages: {
+    pageUrl: string;
+    pageHash: string;
+    questions: {
+      fieldRef: string;
+      text: string;
+      maxLength: number | null;
+      lengthUnit: "UTF16" | "UTF8_BYTE" | "UNSUPPORTED_WORD" | null;
+      required: boolean | null;
+    }[];
+  }[];
+  unreadReasons: string[];
+  modelRef: string;
+};
+export type GenericQuestionObservation = {
+  contractVersion: "generic-question-observation.v1";
+  collection: GenericQuestionCollection;
+  coverageVerified: false;
 };
 export type LgQuestionCollection = {
   contractVersion: "lg-question-preview.v1" | "lg-question-collection.v2";

@@ -1,12 +1,13 @@
 // 화면에는 제한된 연결·복구·기록 조회만 노출한다. 경로/스크립트/쿠키를 받지 않는다.
 const PATHS = new Set(["/pc-connect", "/auto-apply"]);
-export function assertAutomationCaller(event, window, origin, args) {
+const PREVIEW_PATHS = new Set([...PATHS, "/application-forms", "/jobs/view", "/cover-letters/write"]);
+export function assertAutomationCaller(event, window, origin, args, paths = PATHS) {
   if (!window || event.sender !== window.webContents ||
       event.senderFrame !== window.webContents.mainFrame || args.length) {
     throw new Error("PC_IPC_REJECTED");
   }
   const url = new URL(event.senderFrame.url);
-  if (url.origin !== origin || !PATHS.has(url.pathname.replace(/\/$/, "")))
+  if (url.origin !== origin || !paths.has(url.pathname.replace(/\/$/, "")))
     throw new Error("PC_IPC_REJECTED");
 }
 
@@ -58,5 +59,21 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
       const result=await getAgent()[method](job);return channel==='generic-pause'?result:publicAutomationState(getAgent());
     });
   }
-  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  for (const [channel, method] of [['preview-status', 'previewStatus'], ['preview-capture', 'previewCapture']]) {
+    ipcMain.handle('jobis:automation:' + channel, async (event, ...args) => {
+      assertAutomationCaller(event, window, origin, [], PREVIEW_PATHS);
+      const agent = getAgent();
+      if (!agent || getFailure() || typeof agent[method] !== 'function') throw Error('PC_PREVIEW_UNAVAILABLE');
+      if (channel === 'preview-status' ? args.length !== 0 : args.length !== 1) throw Error('PC_IPC_REJECTED');
+      if (channel === 'preview-capture') {
+        const request = args[0];
+        if (!request || typeof request !== 'object' || Object.keys(request).sort().join(',') !== 'jobId,previewId,revision' ||
+            !/^[a-f0-9-]{36}$/i.test(request.jobId) || !/^[a-f0-9-]{36}$/i.test(request.previewId) || !Number.isSafeInteger(request.revision))
+          throw Error('PC_IPC_REJECTED');
+      }
+      await requireLogin();
+      return agent[method](...args);
+    });
+  }
+  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic','preview-status','preview-capture'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }
