@@ -19,9 +19,14 @@ public record MaterialInput(
     @NotNull @PositiveOrZero Long revision) {
   public enum Category {
     CERTIFICATE,
+    LANGUAGE_TEST,
     PHOTO,
     AWARD,
     PORTFOLIO,
+    RESUME,
+    CAREER_STATEMENT,
+    EMPLOYMENT_PROOF,
+    COVER_LETTER,
     TRANSCRIPT,
     GRADUATION,
     MILITARY,

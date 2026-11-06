@@ -15,6 +15,7 @@ export async function personalRequest<T>(
   path: string,
   signal: AbortSignal,
   method = "GET",
+  body?: unknown,
 ): Promise<T> {
   signal.throwIfAborted();
   const timeout = new AbortController();
@@ -30,12 +31,14 @@ export async function personalRequest<T>(
       combined.throwIfAborted();
       headers = { [csrf.headerName]: csrf.token };
     }
+    if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(`${base}/api/v1${path}`, {
       method,
       signal: combined,
       credentials: "include",
       cache: "no-store",
       headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));

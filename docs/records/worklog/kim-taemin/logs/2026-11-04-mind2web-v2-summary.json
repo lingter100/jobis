@@ -1,0 +1,21 @@
+{
+  "issue": "S15P31B103-214",
+  "date": "2026-11-04",
+  "experiment": "EXP-0122",
+  "train_rows": 980,
+  "dev_rows": 100,
+  "test_used_for_training": false,
+  "optimizer_steps": 123,
+  "training_seconds": 1130.1579865589738,
+  "gpu_sampled_peak_mib": 27064,
+  "torch_peak_allocated_gib": 13.11177110671997,
+  "torch_peak_reserved_gib": 25.5234375,
+  "training_config_sha256": "b70660a8b519c7c85c52eb80eb9dc8323a8ff10c4d4c93e20f6bafc1f93af897",
+  "conditional_action_comparison": {"denominator": 141, "before": 44, "after": 74},
+  "synthetic_positive_complete": {"denominator": 12, "before": 0, "after": 0},
+  "synthetic_negative_correct_stop": {"denominator": 4, "before": 1, "after": 1},
+  "final_submit_calls": 0,
+  "fresh_readback_write_requests": 0,
+  "installed_app_or_real_site_test": false,
+  "model_adopted_for_service": false
+}

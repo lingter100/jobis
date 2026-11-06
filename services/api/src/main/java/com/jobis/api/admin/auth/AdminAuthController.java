@@ -34,7 +34,7 @@ public class AdminAuthController {
       @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
     AuthResult result = authService.adminLogin(request, servletRequest.getHeader("User-Agent"));
     return ResponseEntity.ok()
-        .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString())
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString(), sessionCookies.clearCsrf().toString())
         .body(
             MemberResponse.from(
                 result.member(),

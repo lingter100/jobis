@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { ApplicationProfileEditor } from "@/features/application-profile/ApplicationProfileEditor";
 import { materialApi, MaterialApiError } from "../api";
 import {
   MATERIAL_CATEGORIES,
@@ -51,6 +52,11 @@ const icons = {
   PHOTO: ImageIcon,
   AWARD: Award,
   PORTFOLIO: FolderOpen,
+  RESUME: FileText,
+  CAREER_STATEMENT: FileText,
+  EMPLOYMENT_PROOF: FileText,
+  LANGUAGE_TEST: FileText,
+  COVER_LETTER: FileText,
   TRANSCRIPT: FileText,
   GRADUATION: BookOpen,
   MILITARY: ShieldCheck,
@@ -75,6 +81,7 @@ export function CareerMaterialLibrary() {
       <p className="mt-3 text-sm leading-6 text-[#647587] sm:text-base">
         자격증부터 포트폴리오까지, 지원에 필요한 자료를 한곳에 보관하세요.
       </p>
+      <ApplicationProfileEditor />
     </div>
   );
   return (

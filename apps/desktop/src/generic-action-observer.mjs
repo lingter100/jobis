@@ -1,0 +1,137 @@
+import { randomUUID } from 'node:crypto';
+import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
+
+const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
+const SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="link"],[role="textbox"],[role="combobox"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],'+
+  `:is([onclick],[tabindex="0"]):not(:has(:is(${NESTED_CONTROL})))`;
+
+/** 회사명·정답 위치 없이 현재 DOM/ARIA만 읽는 브라우저 함수. */
+export function describeGenericElement(element) {
+  const text = node => (node?.innerText ?? node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const labelText = node => {const copy=node.cloneNode(true);copy.querySelectorAll('input,textarea,select,[contenteditable],script,style,[role="listbox"],[role="option"],datalist,output,[role="status"],[hidden],[aria-hidden="true"]').forEach(child=>child.remove());
+    // 저장 후 붙은 명시 다운로드 표시는 파일 문항의 이름이 아니다. 일반 안내 링크는 보존한다.
+    if(element.type==='file')copy.querySelectorAll('a[download]').forEach(child=>child.remove());return text(copy);};
+  const root = element.getRootNode(), document = element.ownerDocument;
+  const named = attribute => (element.getAttribute(attribute) ?? '').split(/\s+/).filter(Boolean)
+    .map(id => text(root.getElementById?.(id) ?? document.getElementById(id))).filter(Boolean).join(' ');
+  const labels = [...(element.labels ?? [])];
+  const tag = element.tagName.toLowerCase(), type = (element.type ?? '').toLowerCase();
+  const fileLabel=tag==='label'?element:element.closest('label');
+  const filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
+  const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
+  const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
+    !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
+    (element.hasAttribute('onclick')||element.getAttribute('tabindex')==='0');
+  const nested='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
+  const genericContainer=genericInteraction&&!!(element.querySelector(nested)||element.shadowRoot?.querySelector(nested));
+  const caption=genericInteraction&&!genericContainer?labelText(element):'';
+  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
+    (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
+    element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
+  const fieldset = element.closest('fieldset');
+  let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
+  if(role==='option'){
+    const list=element.closest('[role="listbox"]');
+    const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
+      ['aria-controls','aria-owns'].some(attribute=>(control.getAttribute(attribute)??'').split(/\s+/).includes(list.id))):[];
+    if(controls.length===1){const control=controls[0],controlName=control.getAttribute('aria-label')||[...(control.labels??[])].map(labelText).join(' ');
+      group=[group,controlName].filter(Boolean).join(' / ');}
+  }
+  const descriptions = named('aria-describedby');
+  const limits = [];
+  if (element.hasAttribute('maxlength')) limits.push({unit:'UTF16',max:Number(element.getAttribute('maxlength')),basis:'native'});
+  const displayed = [...(name+' '+descriptions).matchAll(/(?:최대|maximum|max)\s*[:：]?\s*([\d,]+)\s*(bytes?|바이트|characters?|자|words?|단어)/gi)];
+  for (const match of displayed) limits.push({unit:/byte|바이트/i.test(match[2])?'UTF8_BYTE':/word|단어/i.test(match[2])?'UNSUPPORTED_WORD':'UTF16',max:Number(match[1].replaceAll(',','')),basis:'displayed'});
+  const state = type === 'file' ? [...element.files].map(file=>({name:file.name,sizeBytes:file.size,mimeType:file.type})) :
+    tag === 'select' ? {value:element.value,index:element.selectedIndex,labels:[...element.selectedOptions].map(option=>option.label)} :
+    ['checkbox','radio'].includes(type) ? !!element.checked :
+    ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
+    role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
+    element.isContentEditable ? element.innerText : element.value ?? '';
+  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,
+    href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
+    disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
+    required:!!element.required || element.getAttribute('aria-required') === 'true',
+    expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
+    accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
+    limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),
+    pattern:element.getAttribute('pattern'),minLength:element.hasAttribute('minlength')?Number(element.getAttribute('minlength')):null,
+    visible:element.checkVisibility({visibilityProperty:true,opacityProperty:true}) ||
+      type === 'file' && labels.some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true})),
+    options:tag === 'select' ? [...element.options].map((option,index)=>({index,label:option.label,value:option.value,
+      disabled:option.disabled || !!option.closest('optgroup')?.disabled})) : []};
+}
+
+function frameOrigin(frame) {
+  while (['about:blank','about:srcdoc'].includes(frame.url()) && frame.parentFrame()) frame = frame.parentFrame();
+  return new URL(frame.url()).origin;
+}
+
+/** 현재 원문과 DOM handle은 PC 메모리에만 남기며 공개 관찰에는 해시를 넣는다. */
+export async function captureGenericActionPage(page, context) {
+  const {allowedOrigin,ownerId,jobId,siteSessionId,assertCurrent,allowLoopbackForTest=false} = context;
+  genericRequire(typeof assertCurrent === 'function' && ownerId && jobId && siteSessionId, 'PC_GENERIC_CONTEXT_REQUIRED');
+  genericRequire(genericOrigin(page.url(),allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_CHANGED');
+  await assertCurrent({ownerId,jobId,siteSessionId,pageUrl:page.url()});
+  const elements=[], targets=new Map(), descriptors=[], unread=[], acquired=new Set();
+  try {
+    for (const frame of page.frames()) {
+      if (frame !== page.mainFrame()) {
+        const frameElement = await frame.frameElement();
+        try { if (!await frameElement.isVisible()) continue; }
+        finally { await frameElement.dispose(); }
+      }
+      if (frameOrigin(frame) !== allowedOrigin) { unread.push('CROSS_ORIGIN_FRAME'); continue; }
+      // 숨겨진 다른 단계는 현재 관찰 예산을 쓰지 않는다. label로 노출된 파일 입력은 따로 확인한다.
+      const handles = await frame.locator(`:is(${SELECTOR}):visible,input[type="file"]`).elementHandles();
+      for(const handle of handles)acquired.add(handle);
+      genericRequire(handles.length <= 512, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
+      for (const handle of handles) {
+        let retained = false;
+        try {
+          const rawMeta = await handle.evaluate(describeGenericElement);
+          // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
+          if(rawMeta.filePickerAlias)continue;
+          const protocol = context.protocol && rawMeta.visible ? await context.protocol.describe(handle,rawMeta) : null;
+          if(protocol?.nonActionable){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
+          if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
+          const meta = protocol?.meta??rawMeta;
+          if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
+          genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
+          const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
+          const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),
+            type:meta.type,required:meta.required,readonly:meta.readonly,expanded:meta.expanded,
+            multiple:meta.multiple,disabled:meta.disabled,min:meta.min,max:meta.max,step:meta.step,
+            pattern:meta.pattern,minLength:meta.minLength,
+            valuePresent:meta.state===null?null:Array.isArray(meta.state)?meta.state.length>0:typeof meta.state==='object'?meta.state.value!=='':meta.state!=='' && meta.state!==false,
+            stateSha256,accept:meta.accept,limits:meta.limits,
+            options:meta.options.map(option=>({label:option.label,disabled:option.disabled})),
+            selected:meta.tag==='select'?meta.state.labels:[],
+            checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
+          elements.push(row); descriptors.push({frame:frame.url(),meta});
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta,element:row,
+            ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
+        } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
+      }
+    }
+    genericRequire(elements.length>0,'PC_GENERIC_OBSERVATION_EMPTY');
+    const observation={schema_version:'web-action.observation.v1',id:randomUUID(),pageUrl:page.url(),
+      pageRevision:genericDigest(descriptors),elements,unreadReasons:[...new Set(unread)]};
+    return {observation,targets,context,pageUrl:page.url(),used:false,busy:false,
+      async close(){this.used=true;await Promise.all([...targets.values()].map(target=>target.handle.dispose().catch(()=>{})));targets.clear();}};
+  } catch(error) { await Promise.all([...acquired].map(handle=>handle.dispose().catch(()=>{}))); throw error; }
+}
+
+export async function assertGenericSnapshot(page,snapshot,target) {
+  const context=snapshot.context;
+  await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
+    pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision});
+  genericRequire(page.url()===snapshot.pageUrl && genericOrigin(page.url(),context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_PAGE_CHANGED');
+  if(target) {
+    genericRequire(target.frame.url()===target.frameUrl && await target.handle.evaluate(element=>element.isConnected),'PC_GENERIC_ELEMENT_CHANGED');
+    genericRequire(genericDigest(await target.handle.evaluate(describeGenericElement))===genericDigest(target.rawMeta??target.meta),'PC_GENERIC_ELEMENT_CHANGED');
+  }
+  const latest=await captureGenericActionPage(page,context);
+  try { genericRequire(latest.observation.pageRevision===snapshot.observation.pageRevision,'PC_GENERIC_PAGE_CHANGED'); }
+  finally { await latest.close(); }
+}

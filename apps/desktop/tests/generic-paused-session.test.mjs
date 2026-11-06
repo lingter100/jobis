@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
+import {runGenericActionJob} from '../src/generic-action-runner.mjs';
+import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {inspectGenericSelectedFiles} from '../src/generic-file-selection.mjs';
+
+test('삭제 안전거절은 앞선 원문·파일 ACK와 쓰기차단 화면을 보존하고 실제 로그인 만료만 닫는다',{timeout:20000},async()=>{
+  let writes=0;const server=createServer((request,response)=>{if(request.method!=='GET')writes++;
+    response.setHeader('content-type','text/html;charset=utf-8');response.end('<label>Name<input></label><label>자격증 증빙<input type="file" accept="application/pdf"></label><button type="button" onclick="window.deleted=true">Delete</button>');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({headless:true}),bytes=Buffer.from('%PDF-1.4\nsynthetic document');
+  try{for(const expired of [false,true]){
+    const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
+    const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'observing',executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt};
+    const material={approved:true,ownerId:'7',jobId:job.id,materialRef:'name',revision:'1',kind:'profile',text:'Synthetic issuer',sha256:genericHash('Synthetic issuer')};
+    const file={approved:true,ownerId:'7',jobId:job.id,materialRef:'file',revision:'1',kind:'file',purpose:'CERTIFICATE',sha256:genericHash(bytes),
+      file:{name:'synthetic.pdf',mimeType:'application/pdf',sizeBytes:bytes.length,sha256:genericHash(bytes)}};
+    const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+      materialScopeHash:'a'.repeat(64),allowedActions:['fill','upload','click'],maxSteps:10};
+    const entries=new Map(),store={read:async key=>structuredClone(entries.get(key)??null),write:async(key,value)=>entries.set(key,structuredClone(value))};
+    const pauses=createGenericPausedSessions({store}),ack=[];let live,authorizations=0;
+    const transport={program:async()=>program,suggest:async(_d,_j,body)=>({contractVersion:'web-action-suggestion.v1',jobId:job.id,
+      sequence:body.sequence,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,observationHash:genericDigest(body.elements),
+      inputAuthorized:false,submissionAuthorized:false,suggestion:{action:body.sequence===1?'fill':body.sequence===2?'upload':'click',
+        element_ref:body.elements.find(e=>e.name===(body.sequence===1?'Name':body.sequence===2?'자격증 증빙':'Delete')).ref}}),
+      resolve:async(_d,_j,body)=>body.action.action==='upload'?file:material,file:async()=>Buffer.from(bytes),
+      authorize:async(_d,_j,body)=>{authorizations++;return {leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]};},
+      receipt:async(_d,_j,{receipt})=>{ack.push(structuredClone(receipt));if(expired&&receipt.action==='upload')await live.evaluate(()=>{const e=document.createElement('input');e.type='password';document.body.append(e)});
+        return{accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},result:async()=>({accepted:true})};
+    try{
+      await assert.rejects(runGenericActionJob({job,device,store,transport,assertOwner:async()=>{},allowLoopbackForTest:true,
+        jobs:{event:async()=>({...job,state:'observing'})},preserveSession:row=>pauses.retain(row),openPage:async()=>{
+          const context=await browser.newContext();live=await context.newPage();await live.goto(job.applicationUrl);return{page:live,close:()=>context.close()};}}),
+        expired?/PC_LOGIN_EXPIRED/:/PC_GENERIC_COMMIT_OR_AUTH_BLOCKED/);
+      assert.equal(ack.length,2);assert.equal(authorizations,2);assert.equal(writes,0);
+      assert.deepEqual(entries.get('generic-job-'+job.id).receipts,ack);
+      assert.equal(pauses.occupied,!expired);assert.equal(live.isClosed(),expired);
+      if(!expired){
+        assert.equal(await live.evaluate(()=>window.deleted??false),false);assert.equal(await live.locator('input').first().inputValue(),material.text);
+        const h=await live.locator('input[type=file]').elementHandle();assert.equal((await inspectGenericSelectedFiles(h))[0].sha256,file.sha256);await h.dispose();
+        assert.equal(await live.evaluate(()=>fetch('/unexpected',{method:'POST',body:'blocked'}).then(()=>false,()=>true)),true);
+        assert.equal(writes,0);
+      }
+    }finally{await pauses.close('test_finished');}
+  }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완료 입력과 저장은 반복하지 않는다',async()=>{
+  let writes=0,saved={name:'',email:''},mode='fail';
+  const server=createServer((request,response)=>{
+    if(request.method==='POST'){writes++;const chunks=[];request.on('data',part=>chunks.push(part));request.on('end',()=>{saved=JSON.parse(Buffer.concat(chunks));response.end('{}');});return;}
+    response.setHeader('content-type','text/html;charset=utf-8');
+    response.end(`<label>Name<input name="name" value="${saved.name}" required></label><label>Email<input name="email" value="${saved.email}" required></label>
+      <button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries([...document.querySelectorAll('input')].map(e=>[e.name,e.value])))})">Save draft</button>
+      <script>window.nameInputs=0;document.querySelector('[name=name]').addEventListener('input',()=>window.nameInputs++);</script>`);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
+  const device={ownerId:'7',deviceId:randomUUID(),expiresAt},job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,
+    executionMode:'generic-action.v1',state:'observing',applicationUrl:origin+'/form',expiresAt,leaseToken:'a'.repeat(64)};
+  const materials=['name','email'].map((label,index)=>({materialRef:'profile:'+label,approved:true,kind:'profile',ownerId:'7',jobId:job.id,
+    revision:'1',label,text:index?'synthetic@example.test':'Synthetic name',sha256:genericHash(index?'synthetic@example.test':'Synthetic name')}));
+  const inventory=materials.map(({text,approved,ownerId,jobId,revision,...rest})=>rest);
+  const program={id:randomUUID(),ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+    materialScopeHash:'b'.repeat(64),allowedActions:['fill','click'],maxSteps:10,approvedMaterials:inventory};
+  const entries=new Map(),store={read:async key=>structuredClone(entries.get(key)??null),write:async(key,value)=>entries.set(key,structuredClone(value))};
+  const pauses=createGenericPausedSessions({store}),results=[],sequences=[];let opens=0,live,duplicateCheck=false;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const transport={program:async()=>program,
+    suggest:async(_device,input,body)=>{sequences.push(body.sequence);const named=name=>body.elements.find(row=>row.name===name);
+      let action;if(!named('Name').valuePresent)action={action:'fill',element_ref:named('Name').ref};
+      else if(mode==='resume'&&!duplicateCheck){duplicateCheck=true;action={action:'fill',element_ref:named('Name').ref};}
+      else if(!named('Email').valuePresent)action={action:'fill',element_ref:named('Email').ref};
+      else action={action:'click',element_ref:named('Save draft').ref};
+      return {contractVersion:'web-action-suggestion.v1',jobId:input.id,sequence:body.sequence,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+        observationHash:genericDigest(body.elements),suggestion:action,inputAuthorized:false,submissionAuthorized:false,approvedMaterials:inventory};},
+    resolve:async(_device,_job,body)=>{
+      if(mode==='fail'&&body.sequence===2)throw Object.assign(Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+      return body.sequence<=3?materials[0]:materials[1];},
+    authorize:async(_device,_job,body)=>({leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]}),
+    authorizeRequest:async(_device,_job,body)=>({leaseId:body.leaseId,...body.request,maxBytes:body.request.sizeBytes,count:1,proofSha256:body.proof.proofSha256,expiresAt:new Date(Date.now()+15000).toISOString()}),
+    receipt:async(_device,_job,{receipt})=>({accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false}),
+    result:async(_device,_job,result)=>{results.push(structuredClone(result));return{accepted:true};}};
+  const args={job,device,store,transport,allowLoopbackForTest:true,assertOwner:async()=>{},
+    jobs:{event:async()=>({...job,state:'observing'})},preserveSession:row=>pauses.retain(row),
+    openPage:async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);live=page;return{page,close:()=>context.close()};},
+    openReadback:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);
+      return{page,audit:()=>({readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0}),close:()=>context.close()};}};
+  try{
+    await assert.rejects(runGenericActionJob(args),/WEB_ACTION_MATERIAL_UNCERTAIN/);
+    assert.equal(pauses.occupied,true);assert.equal(live.isClosed(),false);assert.equal(opens,1);assert.equal(writes,0);
+    assert.equal(await live.inputValue('[name=name]'),materials[0].text);assert.equal(await live.evaluate(()=>window.nameInputs),1);
+    assert.equal(await live.evaluate(()=>fetch('/draft',{method:'POST',body:'{}'}).then(()=>false,()=>true)),true);assert.equal(writes,0);
+    const pausedJob={...job,state:'needs_review'},owner=async()=>{};
+    assert.equal((await pauses.status({device,job:pausedJob,assertOwner:owner})).available,true);
+    await assert.rejects(pauses.inspect({device:{...device,ownerId:'8'},job:pausedJob,assertOwner:owner}),/PAUSED_SESSION_UNAVAILABLE/);
+    const original=structuredClone(entries.get('generic-job-'+job.id).receipts);
+    const prepared=await pauses.inspect({device,job:pausedJob,assertOwner:owner});assert.equal(prepared.proof.verifiedOperations.length,1);
+    assert.equal(JSON.stringify(prepared.proof).includes(materials[0].text),false);
+    await live.locator('[name=name]').evaluate(element=>{element.value='changed';});
+    await assert.rejects(pauses.inspect({device,job:pausedJob,assertOwner:owner}),/RESUME_VALUE_CHANGED/);
+    // 상태 불일치로 확인 상태가 내려간 작업은 값을 되돌려도 임의 복구하지 않는다.
+    await pauses.close('test_conflict');assert.equal(live.isClosed(),true);
+    assert.deepEqual(entries.get('generic-job-'+job.id).receipts,original);
+    assert.equal(entries.get('generic-job-'+job.id).pause.browserPreserved,false);
+    assert.equal((await pauses.status({device,job:pausedJob,assertOwner:owner})).available,false);
+
+    // 별도 CPU 작업에서 정상 재개를 검증한다. 실제 사이트의 기존 작업은 재실행하지 않는다.
+    const cleanJob={...job,id:randomUUID()},cleanProgram={...program,jobId:cleanJob.id};
+    for(const material of materials)material.jobId=cleanJob.id;
+    const cleanArgs={...args,job:cleanJob,transport:{...transport,program:async()=>cleanProgram}};
+    await assert.rejects(runGenericActionJob(cleanArgs),/WEB_ACTION_MATERIAL_UNCERTAIN/);
+    const cleanPaused={...cleanJob,state:'needs_review'},proof=(await pauses.inspect({device,job:cleanPaused,assertOwner:owner})).proof;
+    const response={job:{...cleanJob,leaseToken:'c'.repeat(64)},program:cleanProgram,resume:{id:proof.resumeId,receiptsSha256:proof.receiptsSha256,pageRevision:proof.pageRevision,lastSequence:proof.lastSequence,nextSequence:proof.lastSequence+1}};
+    await assert.rejects(pauses.take({device,job:cleanPaused,assertOwner:owner,response:{...response,program:{...cleanProgram,materialScopeHash:'e'.repeat(64)}}}),/RESUME_AUTHORIZATION_CHANGED/);
+    const originalReceipt=structuredClone(entries.get('generic-job-'+cleanJob.id).receipts[0]);
+    let resumed=await pauses.take({device,job:cleanPaused,assertOwner:owner,response});
+    await assert.rejects(runGenericActionJob({...cleanArgs,job:resumed.job,resumeState:resumed,transport:{...cleanArgs.transport,
+      program:async()=>{throw Object.assign(Error('PC_NETWORK_UNAVAILABLE'),{code:'PC_NETWORK_UNAVAILABLE',status:503});}}}),/PC_NETWORK_UNAVAILABLE/);
+    assert.equal(pauses.occupied,true);assert.equal(live.isClosed(),false);assert.equal(writes,0);assert.equal(opens,2);
+    assert.equal(await live.evaluate(()=>fetch('/draft',{method:'POST',body:'{}'}).then(()=>false,()=>true)),true);assert.equal(writes,0);
+    const retried=(await pauses.inspect({device,job:cleanPaused,assertOwner:owner})).proof;
+    assert.notEqual(retried.resumeId,proof.resumeId);
+    resumed=await pauses.take({device,job:cleanPaused,assertOwner:owner,response:{...response,job:{...response.job,leaseToken:'d'.repeat(64)},
+      resume:{...response.resume,id:retried.resumeId,pageRevision:retried.pageRevision}}});mode='resume';
+    const result=await runGenericActionJob({...cleanArgs,job:resumed.job,resumeState:resumed});
+    assert.equal(result.status,'save_requested_unverified');assert.equal(result.readback.status,'verified');
+    assert.equal(writes,1);assert.equal(opens,2);assert.deepEqual(saved,{name:materials[0].text,email:materials[1].text});
+    assert.deepEqual(sequences,[1,2,1,2,3,4,5]);
+    const journal=entries.get('generic-job-'+cleanJob.id);assert.equal(journal.completedActionChecks.length,1);
+    assert.equal(journal.completedActionChecks[0].writeDispatched,false);
+    assert.equal(journal.completedActionChecks[0].operationId,originalReceipt.operationId);
+    assert.equal(journal.receipts.length,3);assert.equal(journal.receipts.filter(row=>row.materialRef===materials[0].materialRef).length,1);
+    assert.deepEqual(journal.receipts[0],originalReceipt);assert.equal(journal.pause.browserPreserved,false);
+    assert.equal(JSON.stringify(journal).includes(materials[0].text),false);assert.equal(pauses.occupied,false);
+  }finally{await pauses.close('test_finished');await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('검토 기한과 쓰기 권한이 만료돼도 미저장 화면은 보존하고 명시 앱 종료에서만 닫는다',async()=>{
+  let clock=Date.now(),closed=0,cleaned=0;const entries=new Map(),expiresAt=new Date(clock+10000).toISOString();
+  const device={ownerId:'7',deviceId:randomUUID(),expiresAt},job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'needs_review'};
+  const store={write:async(key,value)=>entries.set(key,structuredClone(value))},pauses=createGenericPausedSessions({store,now:()=>clock,ttlMs:50});
+  const receipt={operationId:'a'.repeat(64)},journal={receipts:[receipt]},row={job,device,program:{expiresAt},journal,receipts:[receipt],
+    coverage:{close:async()=>{cleaned++;}},session:{page:{isClosed:()=>false},close:async()=>{closed++;}}};
+  await pauses.retain(row);clock+=51;
+  const held=await pauses.status({device,job,assertOwner:async()=>{}});
+  assert.equal(held.available,true);assert.equal(held.browserPreserved,true);assert.equal(held.reviewExpired,true);
+  assert.equal(held.resumeAuthorized,false);assert.equal(closed,0);assert.equal(cleaned,0);
+  assert.deepEqual(entries.get('generic-job-'+job.id).receipts,[receipt]);
+  assert.equal(entries.get('generic-job-'+job.id).pause.persisted,false);
+  clock=Date.parse(expiresAt)+1;
+  const expired=await pauses.status({device,job,assertOwner:async()=>{}});
+  assert.equal(expired.available,false);assert.equal(expired.browserPreserved,true);assert.equal(expired.writeAuthorizationExpired,true);
+  await assert.rejects(pauses.inspect({device,job,assertOwner:async()=>{}}),/RESUME_AUTHORIZATION_EXPIRED/);
+  assert.equal(closed,0);assert.equal(cleaned,0);assert.equal(pauses.occupied,true);
+  await pauses.close('app_stopped');
+  assert.equal(closed,1);assert.equal(cleaned,1);assert.equal(entries.get('generic-job-'+job.id).pause.closedReason,'app_stopped');
+});
+
+test('선택 전 검색어 ACK는 값 변경으로 오인하지 않고 재개하되 선택 완료로 승격하지 않는다',{timeout:15000},async()=>{
+  let writes=0;const server=createServer((request,response)=>{if(request.method!=='GET')writes++;
+    response.setHeader('content-type','text/html;charset=utf-8');response.end(`<label>School<input role="combobox" aria-controls="options" oninput="window.inputs=(window.inputs??0)+1;document.getElementById('options').hidden=false" onclick="document.getElementById('options').hidden=false"></label>
+      <div id="options" role="listbox" hidden><button type="button" role="option" onclick="document.querySelector('input').value=this.textContent;this.parentElement.hidden=true">Synthetic University</button></div>`);});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
+  const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'observing',executionMode:'generic-action.v1',applicationUrl:origin+'/form',expiresAt};
+  const material={approved:true,ownerId:'7',jobId:job.id,materialRef:'profile:school',kind:'profile',revision:'1',text:'Synthetic University',sha256:genericHash('Synthetic University')};
+  const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,inputAuthorized:true,submissionAuthorized:false,
+    materialScopeHash:'a'.repeat(64),allowedActions:['fill','select','done'],maxSteps:10};
+  const entries=new Map(),store={write:async(key,value)=>entries.set(key,structuredClone(value)),read:async key=>structuredClone(entries.get(key)??null)};
+  const pauses=createGenericPausedSessions({store});let live,phase='query',lastProgress;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+  const transport={program:async()=>program,suggest:async(_d,_j,body)=>{lastProgress=JSON.parse(body.history[0]);
+    const done=phase==='select'&&body.sequence===4;
+    return{contractVersion:'web-action-suggestion.v1',jobId:job.id,sequence:body.sequence,siteSessionId:body.siteSessionId,
+      pageRevision:body.pageRevision,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+      suggestion:{action:done?'done':phase==='select'?'select':'fill',element_ref:done?null:body.elements.find(row=>row.name===(body.sequence===2?'Synthetic University':'School')).ref}};},
+    resolve:async()=>material,authorize:async(_d,_j,body)=>({leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt,requests:[]}),
+    receipt:async(_d,_j,{receipt})=>({accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false}),
+    result:async()=>({accepted:true})};
+  const args={job,device,store,transport,assertOwner:async()=>{},allowLoopbackForTest:true,jobs:{event:async()=>({...job,state:'observing'})},
+    preserveSession:row=>pauses.retain(row),openPage:async()=>{const context=await browser.newContext();live=await context.newPage();await live.goto(job.applicationUrl);
+      return{page:live,close:()=>context.close()};}};
+  try{
+    await assert.rejects(runGenericActionJob(args),/NOT_FILLABLE/);
+    const paused={...job,state:'needs_review'},owner=async()=>{},journal=entries.get('generic-job-'+job.id),original=structuredClone(journal.receipts);
+    assert.equal(journal.completion.coverage.existingUnverifiedFields,1);assert.equal(journal.completion.coverage.confirmedFields,0);
+    assert.equal(lastProgress.fields[0].selection_pending,true);assert.equal(await live.evaluate(()=>window.inputs),1);
+    const proof=(await pauses.inspect({device,job:paused,assertOwner:owner})).proof;
+    assert.equal(proof.verifiedOperations.length,1);assert.equal(entries.get('generic-job-'+job.id).pause.pendingSelectionOperations.length,1);
+    await live.locator('input').evaluate(element=>element.value='Changed query');
+    await assert.rejects(pauses.inspect({device,job:paused,assertOwner:owner}),/RESUME_VALUE_CHANGED/);
+    // 같은 시험 검색어로 돌려놓더라도 선택 완료가 아니며, 다음 동작은 원문 재입력이 아닌 옵션 선택이다.
+    await live.locator('input').evaluate(element=>element.value='Synthetic University');
+    const latest=(await pauses.inspect({device,job:paused,assertOwner:owner})).proof;
+    const resumed=await pauses.take({device,job:paused,assertOwner:owner,response:{job:{...job,leaseToken:'b'.repeat(64)},program,
+      resume:{id:latest.resumeId,receiptsSha256:latest.receiptsSha256,pageRevision:latest.pageRevision,lastSequence:latest.lastSequence,nextSequence:latest.lastSequence+1}}});
+    phase='select';const result=await runGenericActionJob({...args,job:resumed.job,resumeState:resumed});
+    assert.equal(result.status,'model_stopped_unverified');assert.equal(writes,0);assert.equal(await live.evaluate(()=>window.inputs),1);
+    const after=entries.get('generic-job-'+job.id);assert.deepEqual(after.receipts[0],original[0]);assert.equal(after.receipts[1].selection.labelVerified,true);
+    assert.equal(after.completion.coverage.confirmedFields,1);assert.equal(after.completion.coverage.existingUnverifiedFields,0);
+    assert.equal(after.receipts.length,2);
+  }finally{await pauses.close('test_finished');await browser.close();await new Promise(resolve=>server.close(resolve));}
+});

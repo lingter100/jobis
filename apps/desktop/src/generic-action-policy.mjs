@@ -1,0 +1,237 @@
+import { createHash } from 'node:crypto';
+import { AgentError } from './agent-client.mjs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { genericNetworkProgress } from './generic-network-progress.mjs';
+import { createGenericRedirectGuard } from './generic-redirect-guard.mjs';
+
+export const genericHash = value => createHash('sha256').update(value).digest('hex');
+export const genericDigest = value => genericHash(JSON.stringify(value));
+/** 중앙과 공유하는 계획 해시만 키를 재귀 정렬한다. 기존 관찰/자료 해시는 바꾸지 않는다. */
+export function genericPlanDigest(value) {
+  const ordered = item => {
+    if(Array.isArray(item))return item.map(ordered);
+    if(item!==null && typeof item==='object')return Object.fromEntries(Object.keys(item).sort().map(key=>[key,ordered(item[key])]));
+    genericRequire(item===null || ['string','boolean'].includes(typeof item) || Number.isSafeInteger(item),'PC_GENERIC_PLAN_INVALID');
+    return item;
+  };
+  return genericHash(JSON.stringify(ordered(value)));
+}
+export const genericRequire = (ok, code) => { if (!ok) throw new AgentError(code); };
+export const GENERIC_RISK = /최종\s*(?:제출|지원)|제출|지원\s*완료|결제|삭제|동의|서약|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|\bsubmit\b|\bpurchase\b|\bcheckout\b|\bdelete\b|\bconsent\b|\bpassword\b|\bcaptcha\b|\baccept all\b/i;
+export const GENERIC_DRAFT = /임시\s*저장|\bsave\s+(?:a\s+)?draft\b/i;
+const actions = new Set(['click','fill','select','check','upload','done','needs_user_input']);
+const leases = new WeakSet();
+const publicAssetTypes = new Set(['script','stylesheet','image','font','media','manifest']);
+
+export function approvedPageAsset(request, allowedOrigin) {
+  if(request.method()!=='GET'||request.isNavigationRequest()||!publicAssetTypes.has(request.resourceType()))return false;
+  try{return new URL(request.frame().url()).origin===allowedOrigin;}catch{return false;}
+}
+
+export function genericIrreversibleUrl(url){
+  if(/(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname))return true;
+  return [...url.searchParams].some(([name,value])=>{
+    const key=name.toLowerCase().replace(/[^a-z]/g,''),word=value.toLowerCase();
+    if(/^(?:final|isfinal|finalsubmit|finalsubmission|issubmitted|submitted|submit)$/.test(key))
+      return !['false','0','','draft','temporary','null'].includes(word);
+    return /^(?:action|operation|command|method|mode|status)$/.test(key)&&
+      /^(?:submit|submitted|final|finalize|finalized|purchase|checkout|delete|consent|logout|apply)$/.test(word);
+  });
+}
+
+export function genericOrigin(value, allowLoopbackForTest = false) {
+  const url = new URL(value);
+  genericRequire(!url.username && !url.password && (url.protocol === 'https:' ||
+    allowLoopbackForTest && url.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname)), 'PC_GENERIC_ORIGIN_INVALID');
+  return url.origin;
+}
+
+export function validateGenericAction(action, observation) {
+  genericRequire(action && Object.keys(action).sort().join(',') === 'action,element_ref' &&
+    actions.has(action.action), 'PC_GENERIC_ACTION_INVALID');
+  const terminal = ['done','needs_user_input'].includes(action.action);
+  genericRequire(terminal ? action.element_ref === null : observation.elements.some(e => e.ref === action.element_ref), 'PC_GENERIC_TARGET_UNKNOWN');
+  return action;
+}
+
+/** 실행기가 사용할 네트워크 권한은 이 정책이 발급한 일회성 객체여야 한다. */
+export function assertGenericLease(lease, plan) {
+  genericRequire(leases.has(lease) && lease.requestSha256 === genericPlanDigest(plan), 'PC_GENERIC_NETWORK_LEASE_REQUIRED');
+}
+
+/**
+ * 기존 로그인 컨텍스트의 실행 구간에 설치할 네트워크 경계.
+ * authorize는 중앙 승인과 자료 해시를 확인하는 신뢰된 호출자이며 모델 응답이 아니다.
+ * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
+ */
+export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
+  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
+  genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
+  genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
+  genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
+  const readable = new Set([allowedOrigin, ...readOrigins.map(url => genericOrigin(url, allowLoopbackForTest))]);
+  const networkProgress=await genericNetworkProgress(context,page,allowedOrigin);
+  let active = null, closed = false;
+  const blocked = [];
+  const redirectGuard=await createGenericRedirectGuard({context,page,
+    onBlocked:code=>{blocked.push(code);active?.blocked.push(code);},
+    validateDestination:async value=>{
+      const url=new URL(value);
+      genericOrigin(value,allowLoopbackForTest);
+      // 이동 응답으로 새로운 origin 권한을 얻을 수 없다. 직접 허용한 CDN 자산 읽기는 기존 route가 처리한다.
+      genericRequire(url.origin===allowedOrigin&&!genericIrreversibleUrl(url),'PC_GENERIC_REDIRECT_DESTINATION_BLOCKED');
+      if(allowLoopbackForTest)genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
+      else await assertPublicUrl(value);
+      await assertCurrent();
+      genericRequire(!closed,'PC_GENERIC_REDIRECT_GUARD_CLOSED');
+    }});
+  const owners = new WeakMap();
+  const requestStarted = request => {
+    if(active && ['document','xhr','fetch'].includes(request.resourceType())) {
+      owners.set(request,active);active.pending.add(request);active.lastActivity=Date.now();
+    }
+  };
+  const requestFinished = async request => { const state=owners.get(request);if(state){
+    try{const response=await request.response(),write=state.sent.get(request);if(write){write.responseReceived=!!response;write.httpStatus=response?.status()??0;}}catch{}
+    finally{state.pending.delete(request);state.lastActivity=Date.now();}
+  }};
+  context.on('request',requestStarted);context.on('requestfinished',requestFinished);context.on('requestfailed',requestFinished);
+  const route = async route => {
+    if(closed)return route.abort();
+    const request = route.request();
+    let url;
+    try { await redirectGuard.ensureFrame(request.frame());
+      url = new URL(request.url()); genericOrigin(url.href, allowLoopbackForTest);
+      if(allowLoopbackForTest) genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
+      else await assertPublicUrl(url.href);
+    }
+    catch { blocked.push('INVALID_ORIGIN'); return route.abort(); }
+    const method = request.method();
+    const irreversible = genericIrreversibleUrl(url);
+    const read = ['GET','HEAD','OPTIONS'].includes(method);
+    if(read&&request.isNavigationRequest()&&active?.evidence?.nativeForm){
+      const prior=request.redirectedFrom();
+      const savedRedirect=method==='GET'&&url.origin===allowedOrigin&&request.frame()===active.evidence.nativeForm.frame&&
+        prior?.method()==='POST'&&active.sent.has(prior)&&(await prior.response())?.status()===303;
+      if(!savedRedirect){active.blocked.push('PC_GENERIC_NATIVE_FORM_REQUEST_CHANGED');return route.abort();}
+    }
+    if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
+    if(!irreversible&&method==='OPTIONS'&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
+      await allowProtocolRead?.(request))return route.continue();
+    // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
+    if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
+    const payload = request.postDataBuffer() ?? Buffer.alloc(0);
+    let outboundPayload=payload;
+    const current=active;
+    const requestKey=genericDigest([method,url.href,genericHash(payload)]);
+    let grant = current?.grants.find(g => g.method === method && g.url === url.href && g.remaining > 0 &&
+      payload.length <= g.maxBytes && genericHash(payload) === g.bodySha256);
+    if(!irreversible && !read && !grant && current && current.plan.alreadyMatched!==true && !current.used.has(requestKey) &&
+      Date.now()<current.expiresAt && current.evidence && typeof verifyRequest==='function'&&typeof authorizeRequest==='function'){
+      try{
+        genericRequire(current.leaseId&&!current.authorizing.has(requestKey)&&current.requestCount<8,'PC_GENERIC_REQUEST_DUPLICATE');
+        current.authorizing.add(requestKey);current.requestCount++;
+        await assertCurrent();
+        const verified=await verifyRequest({request,plan:current.plan,evidence:current.evidence});
+        if(verified.replacementBody!==undefined){
+          genericRequire(Buffer.isBuffer(verified.replacementBody)&&verified.replacementBody.length<2_000_000&&
+            verified.originalBodySha256===genericHash(payload)&&verified.proof?.protocol?.adapter==='fairy-step.v1'&&
+            verified.proof.protocol.stage==='draft_save'&&verified.proof.protocol.recovery?.version==='fairy-prepared-draft-recovery.v1'&&
+            current.evidence.fairyDraft===true&&typeof dispatchAuthorized==='function','PC_GENERIC_RECOVERY_REQUEST_CHANGED');
+          outboundPayload=verified.replacementBody;
+        }
+        genericRequire(verified.request.method===method&&verified.request.url===url.href&&
+          verified.request.bodySha256===genericHash(outboundPayload)&&verified.request.sizeBytes===outboundPayload.length,'PC_GENERIC_REQUEST_CHANGED');
+        // 결합 원문은 PC 안에만 남긴다. 중앙은 실제 전송할 본문의 해시와 복구 증거만 승인한다.
+        const permit=await authorizeRequest({leaseId:current.leaseId,plan:current.plan,request:verified.request,proof:verified.proof});
+        genericRequire(active===current&&!closed&&permit?.leaseId===current.leaseId&&permit.method===method&&permit.url===url.href&&
+          permit.bodySha256===genericHash(outboundPayload)&&permit.proofSha256===verified.proof.proofSha256&&permit.count===1&&
+          Number.isSafeInteger(permit.maxBytes)&&permit.maxBytes>=outboundPayload.length&&permit.maxBytes<=82*1024*1024&&
+          Date.parse(permit.expiresAt)>Date.now()&&Date.parse(permit.expiresAt)<=current.expiresAt,'PC_GENERIC_REQUEST_NOT_AUTHORIZED');
+        grant={...permit,remaining:1,verified};current.grants.push(grant);
+      }catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'REQUEST_VALIDATION_FAILED');return route.abort();}
+      finally{current.authorizing.delete(requestKey);}
+    }
+    if (!irreversible && !read && grant && current && Date.now() < current.expiresAt&&!current.used.has(requestKey)) {
+      try { await assertCurrent(); }
+      catch { current.blocked.push('OWNER_OR_APPROVAL_CHANGED'); return route.abort(); }
+      if(active!==current || Date.now()>=current.expiresAt || closed || grant.remaining<1) {
+        current.blocked.push('GRANT_CHANGED_OR_ALREADY_USED');return route.abort();
+      }
+      grant.remaining--;
+      current.used.add(requestKey);
+      const written={method,urlSha256:genericHash(url.href),bodySha256:grant.bodySha256,responseReceived:false,httpStatus:0};
+      current.writes.push(written);current.sent.set(request,written);
+      if(dispatchAuthorized&&grant.verified){
+        try{if(await dispatchAuthorized({route,request,plan:current.plan,leaseId:current.leaseId,verified:grant.verified}))return;
+          genericRequire(!grant.verified.replacementBody,'PC_GENERIC_RECOVERY_DISPATCH_REQUIRED');}
+        catch(error){current.blocked.push(/^PC_[A-Z_]+$/.test(error.message)?error.message:'PROTOCOL_RESPONSE_UNCONFIRMED');return route.abort();}
+      }
+      return route.continue();
+    }
+    const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';
+    blocked.push(reason);
+    active?.blocked.push(reason);
+    return route.abort();
+  };
+  await context.route('**/*', route);
+  await context.routeWebSocket('**/*', socket => socket.close());
+  const popup = opened => { if (opened !== page) opened.close().catch(() => {}); };
+  context.on('page', popup);
+  const download = item => item.cancel().catch(() => {});
+  page.on('download', download);
+  return {
+    blocked,
+    async checkAction(plan) {
+      genericRequire(!closed && active === null, 'PC_GENERIC_LEASE_BUSY');
+      await assertCurrent();
+      const authorization = await authorize(plan);
+      const expected = genericPlanDigest(plan), expiry = Date.parse(authorization?.expiresAt);
+      genericRequire(authorization?.requestSha256 === expected && Number.isFinite(expiry) &&
+        expiry > Date.now() && expiry <= Date.now()+60_000 && Array.isArray(authorization.requests) &&
+        authorization.requests.length <= 8, 'PC_GENERIC_ACTION_NOT_AUTHORIZED');
+      const grants = authorization.requests.map(item => {
+        const url = new URL(item.url);
+        genericOrigin(url.href, allowLoopbackForTest);
+        genericRequire(url.origin===allowedOrigin&&['POST','PUT','PATCH'].includes(item.method) &&
+          /^[a-f0-9]{64}$/.test(item.bodySha256) && Number.isSafeInteger(item.maxBytes) && item.maxBytes >= 0 &&
+          item.maxBytes <= 82*1024*1024 && item.count === 1, 'PC_GENERIC_REQUEST_GRANT_INVALID');
+        return {...item, url: url.href, remaining: 1};
+      });
+      genericRequire(plan.alreadyMatched!==true||grants.length===0,'PC_GENERIC_ALREADY_MATCHED_WRITE_FORBIDDEN');
+      let consumed = false, ended = false;
+      const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
+        leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0};
+      const lease = {
+        requestSha256: expected,
+        bindEvidence(evidence){genericRequire(!consumed&&!ended&&!state.evidence,'PC_GENERIC_EVIDENCE_ALREADY_BOUND');state.evidence=evidence;},
+        async consume() {
+          genericRequire(!closed && !consumed && !ended && active === null && Date.now() < expiry, 'PC_GENERIC_LEASE_ALREADY_USED');
+          await assertCurrent(); consumed = true; active = state;
+        },
+        async verify() {
+          const deadline=Math.min(expiry,Date.now()+45000);
+          // 파일 bytes 대조가 오래 걸렸어도, 동작 직후 아직 도착하지 않은 요청을 기다린다.
+          state.lastActivity=Date.now();
+          let browserPending=await networkProgress.pending();
+          while(Date.now()<deadline && (browserPending||state.pending.size||Date.now()-state.lastActivity<120)){
+            await wait(30);browserPending=await networkProgress.pending();
+          }
+          await assertCurrent();
+          genericRequire(!ended && Date.now() < expiry && !browserPending && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
+          return {writeRequests: state.writes.length, requestHashes: state.writes};
+        },
+        async close() { ended = true; if (active === state) active = null;state.evidence=null; },
+      };
+      leases.add(lease);
+      return lease;
+    },
+    async close() {
+      closed = true; active = null;
+      redirectGuard.close();
+      context.off('page', popup); page.off('download', download);
+      context.off('request',requestStarted);context.off('requestfinished',requestFinished);context.off('requestfailed',requestFinished);
+      // 닫힌 정책을 읽기/쓰기 모두 거부하는 상태로 유지한다. 컨텍스트는 호출자가 닫는다.
+    },
+  };
+}

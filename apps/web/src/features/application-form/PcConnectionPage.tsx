@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { pcCall, pcDevices, type PcDevice } from "./pc-api";
+import { LocalAutomationPanel } from "@/features/auto-apply/components/LocalAutomationPanel";
 export function PcConnectionPage() {
   const auth = useAuth();
   if (auth.status !== "authenticated" || !auth.user)
@@ -47,6 +48,7 @@ function Connection() {
   return (
     <main className="mx-auto max-w-3xl space-y-5 p-6">
       <h1 className="text-2xl font-semibold">문항 확인용 PC 연결</h1>
+      <LocalAutomationPanel />
       <p>
         Jobis PC 앱에 표시된 연결 코드를 확인해 주세요. 연결하면 웹의 문항 확인 요청을 이 PC가
         처리합니다.

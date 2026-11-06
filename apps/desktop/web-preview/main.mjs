@@ -1,9 +1,11 @@
 import { app, BrowserWindow, Menu, net, session, shell } from "electron";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
 import { PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
 import { isReleasePath } from "./release-path.mjs";
+import { startAutomationHost } from "./automation-host.mjs";
+import { createSessionBootstrap } from "./session-bootstrap.mjs";
 
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
@@ -15,7 +17,16 @@ app.setPath(
     smoke ? "Jobis-Web-Preview-Smoke" : "Jobis-Web-Preview-219",
   ),
 );
+// 네이티브 검증만 격리된 임시 경로를 쓴다. 기존 사용자 로그인 폴더를 열지 않는다.
+const testPath = process.argv.find(arg => arg.startsWith("--jobis-test-user-data="))?.split("=").slice(1).join("=");
+if (testPath) {
+  const path = resolve(testPath), base = resolve(app.getPath("temp")) + sep;
+  if (!path.toLowerCase().startsWith(base.toLowerCase()) || !path.includes("jobis-native-174-"))
+    throw new Error("PC_TEST_PATH_REJECTED");
+  app.setPath("userData", path);
+}
 let window;
+let automation, quitting = false;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -31,6 +42,7 @@ if (!app.requestSingleInstanceLock()) {
       const webSession = session.fromPartition(
         smoke ? "web-preview-smoke" : "persist:web-preview",
       );
+      const ensureSession = createSessionBootstrap(webSession, WEB_ORIGIN);
       webSession.setPermissionRequestHandler(
         (_contents, _permission, callback) => callback(false),
       );
@@ -44,6 +56,7 @@ if (!app.requestSingleInstanceLock()) {
           isApiPath(url.pathname) ||
           isReleasePath(url.pathname)
         ) {
+          if (url.origin === WEB_ORIGIN && isApiPath(url.pathname)) await ensureSession();
           return webSession.fetch(request, {
             bypassCustomProtocolHandlers: true,
           });
@@ -67,7 +80,7 @@ if (!app.requestSingleInstanceLock()) {
         minWidth: 980,
         minHeight: 680,
         title: PRODUCT_NAME,
-        show: !smoke,
+        show: !smoke && !testPath,
         backgroundColor: "#fbfaf7",
         autoHideMenuBar: true,
         webPreferences: {
@@ -133,6 +146,7 @@ if (!app.requestSingleInstanceLock()) {
           },
         ]),
       );
+      if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession);
       await window.loadURL(WEB_ORIGIN + "/");
     })
     .catch((error) => {
@@ -140,4 +154,9 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1);
     });
   app.on("window-all-closed", () => app.quit());
+  app.on("before-quit", event => {
+    if (quitting || !automation) return;
+    event.preventDefault(); quitting = true;
+    void automation.stop().finally(() => app.quit());
+  });
 }

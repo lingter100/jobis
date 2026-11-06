@@ -3,6 +3,29 @@ import { questionAdapter, runQuestionTask } from "../../../services/runner/src/q
 import { AgentClient } from "./agent-client.mjs";
 import { clearRevokedConnection } from "./connection-revocation.mjs";
 import { ProtectedStore } from "./protected-store.mjs";
+import { InputJobClient } from "./input-job-client.mjs";
+import { ApprovedInputClient } from "./approved-input-client.mjs";
+import { runInputJob } from "./input-job-runner.mjs";
+import { openInputPage, openInputLogin, openInputReadback } from "./input-page-browser.ts";
+import { InputSiteSessions,captureInputState,inputSessionPolicy } from "./input-site-session.mjs";
+import { openAuthenticatedInput } from "./input-authentication.mjs";
+import { captureInputPage } from "./approved-input-page.mjs";
+import { DraftJobClient } from "./draft-job-client.mjs";
+import { runDraftCycle } from "./draft-job-runner.mjs";
+import { runLiveDraftJob } from "./live-draft-job.mjs";
+import { recoverLiveDraftReceipts } from "./live-draft-recovery.mjs";
+import { DraftRecheckClient } from "./draft-recheck-client.mjs";
+import { runDraftRecheckCycle } from "./draft-recheck-runner.mjs";
+import { verifyPreviousStep } from "./verified-step-continuation.mjs";
+import {resumeFairyDraftPreparation} from './fairy-draft-recovery.mjs';
+import {readInputInterruption} from './input-interruption.mjs';
+import {resumeFairyInterruptedDraft} from './fairy-interrupted-draft.mjs';
+import { runGenericActionJob, genericActionTransport } from './generic-action-runner.mjs';
+import { createGenericPausedSessions } from './generic-paused-session.mjs';
+import { captureGenericActionPage } from './generic-action-observer.mjs';
+import { publicUrl } from '../../../services/runner/src/security.ts';
+import { GenericRecheckClient } from './generic-recheck-client.mjs';
+import { runGenericRecheckCycle } from './generic-recheck-runner.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -18,11 +41,26 @@ export class PcAgent {
   private stopped=false;private cycling=false;private controller:AbortController|null=null;
   private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
   private client=new AgentClient(WEB_ORIGIN);
-  constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string){}
+  private inputJobs=new InputJobClient(this.client);
+  private drafts=new DraftJobClient(this.client);
+  private rechecks=new DraftRecheckClient(this.client);
+  private genericRechecks=new GenericRecheckClient(this.client);
+  private pausedGeneric:ReturnType<typeof createGenericPausedSessions>;
+  constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
+    private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});}
+  private async checkAppOwner(){
+    if(!this.activeOwner)return;
+    let owner:string|null;
+    try{owner=await this.activeOwner();}catch{throw new Error("PC_APP_SESSION_UNAVAILABLE");}
+    if(!owner)throw new Error("PC_APP_SIGNIN_REQUIRED");
+    if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
+  }
   status(){return {...this.statusValue};}
   private publish(state:string,message:string){this.statusValue={...this.statusValue,state,message};this.changed();}
   async start(){
-    try{this.device=await this.store.read("device");}
+    try{this.device=await this.store.read("device");
+      this.statusValue.ownerId=this.device?.ownerId||"";
+      this.statusValue.connectionCode=this.device?.ownerId?"":this.device?.connectionCode||"";}
     catch{this.publish("storage_error","보호된 연결 정보를 열지 못했습니다. 이 PC에서 연결을 초기화해 주세요.");return;}
     this.schedule(0);
   }
@@ -34,10 +72,69 @@ export class PcAgent {
     this.publish("pairing","웹에서 이 연결 코드를 확인하고 연결해 주세요.");this.schedule(0);
   }
   connectionUrl(){if(!this.device)throw new Error("PC_CONNECTION_MISSING");return WEB_ORIGIN+"/pc-connect/?code="+encodeURIComponent(this.device.connectionCode);}
+  async readInterruptedInput(job:any){
+    await this.checkAppOwner();
+    return readInputInterruption({store:this.store,device:this.device,job});
+  }
+  async readGenericPause(job:any){
+    await this.checkAppOwner();if(!this.device)throw Error('PC_DEVICE_INVALID');
+    return this.pausedGeneric.status({device:this.device,job,assertOwner:()=>this.checkAppOwner()});
+  }
+  async resumeGenericInput(job:any){
+    if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    const device=this.device,controller=new AbortController();this.cycling=true;this.controller=controller;
+    if(this.timer)clearTimeout(this.timer);
+    try{
+      const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner()});
+      const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
+      const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
+      await this.executeGenericInput(retained.job,retained);
+    }finally{this.controller=null;this.cycling=false;this.schedule(5000);}
+  }
+  async resumeDraftPreparation(job:any){
+    if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    const device=this.device,controller=new AbortController();let session:any;
+    if(job?.ownerId!==device.ownerId||job.deviceId!==device.deviceId||job.state!=='input_verified'||Date.now()>=Date.parse(job.expiresAt))throw Error('PC_DRAFT_RECOVERY_INVALID');
+    this.cycling=true;this.controller=controller;if(this.timer)clearTimeout(this.timer);
+    try{
+      await this.checkAppOwner();
+      const record=await this.store.read('input-unsaved-'+job.id);
+      if(record?.ownerId!==device.ownerId||record.deviceId!==device.deviceId||record.checkpoint?.target?.pageUrl!==job.applicationUrl)throw Error('PC_DRAFT_RECOVERY_INVALID');
+      session=await openInputPage(job.applicationUrl,this.executablePath,controller.signal,await new InputSiteSessions(this.store).load(device,job.applicationUrl));
+      await resumeFairyDraftPreparation({device,job,session,store:this.store,client:this.drafts,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+        openSession:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);}});
+    }finally{await session?.close();this.controller=null;this.cycling=false;this.schedule(5000);}
+  }
+  async recoverInterruptedDraft(job:any){
+    if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    const device=this.device,controller=new AbortController();let session:any;
+    if(job?.ownerId!==device.ownerId||job.deviceId!==device.deviceId||job.state!=='needs_review'||!job.applicationUrl?.startsWith('https://kimm.fairy.im/application/application-forms/'))throw Error('PC_DRAFT_RECOVERY_INVALID');
+    this.cycling=true;this.controller=controller;if(this.timer)clearTimeout(this.timer);
+    try{
+      await this.checkAppOwner();
+      const deadline=Date.now()+600000;
+      session=await openAuthenticatedInput({job,device,sessions:new InputSiteSessions(this.store),signal:controller.signal,
+        capture:captureInputPage,
+        check:async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+          if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');
+          if(Date.now()>=deadline)throw Error('PC_INPUT_SESSION_EXPIRED');},
+        authChanged:async(required:boolean)=>this.publish(required?'login_required':'ready',required?'중단 복구를 위해 채용 사이트 로그인이 필요해요. 열린 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 중단된 항목의 저장 준비를 이어갑니다.'),
+        openPage:(url:string,signal:AbortSignal,state:any)=>openInputPage(url,this.executablePath,signal,state),
+        openLogin:(url:string,signal:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,signal,state)});
+      await resumeFairyInterruptedDraft({device,job,session,store:this.store,client:this.drafts,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+        openSession:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);}});
+    }finally{await session?.close();this.controller=null;this.cycling=false;this.schedule(5000);}
+  }
   private schedule(ms:number){if(this.timer)clearTimeout(this.timer);if(!this.stopped)this.timer=setTimeout(()=>void this.cycle(),ms);}
   private async cycle(){
     if(this.stopped||this.cycling)return;this.cycling=true;
     try{
+      await this.checkAppOwner();
+      if(this.stopped)return;
       if(!this.device){this.publish("disconnected","웹에서 문항을 확인하려면 이 PC를 연결해 주세요.");return;}
       const current=await this.client.status(this.device);
       if(current.state==="pending"){
@@ -46,11 +143,25 @@ export class PcAgent {
       if(current.state!=="active"||!/^\d+$/.test(current.ownerId))throw new Error("PC_DEVICE_INVALID");
       if(this.device.ownerId&&this.device.ownerId!==current.ownerId){await this.forget();return;}
       this.device={...this.device,ownerId:current.ownerId,expiresAt:current.expiresAt};
+      await this.checkAppOwner();
       await this.store.write("device",this.device);this.statusValue.ownerId=current.ownerId;this.statusValue.connectionCode="";
+      if(this.pausedGeneric.occupied){this.publish('paused_unsaved','미저장 지원서 화면을 보관하고 있어요. 이어가거나 앱을 종료할 때까지 다른 입력 작업은 시작하지 않습니다.');return;}
       this.publish("ready","연결됐어요. 웹에서 문항 확인을 누르면 이 PC가 자동으로 처리합니다.");
-      const {job}=await this.client.claim(this.device);if(job?.jobId)await this.execute(job);
+      if(await this.executeRecheck())return;
+      if(await this.executeGenericRecheck())return;
+      if(await this.executeDraft())return;
+      // 입력 작업은 이 인스턴스에서 순차 실행한다. 기존 LG 문항 작업과 브라우저를 공유하지 않는다.
+      const input=await this.inputJobs.claim(this.device).catch((error:any)=>{
+        // 새 중앙 API가 아직 배포되지 않았어도 기존 문항 조회를 막지 않는다.
+        if(error.status===404)return {job:null};throw error;
+      });
+      if(input.job&&!this.stopped){await this.executeInput(input.job);return;}
+      const {job}=await this.client.claim(this.device);if(job?.jobId&&!this.stopped)await this.execute(job);
     }catch(error:any){
-      if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
+      if(["PC_APP_SIGNIN_REQUIRED","PC_APP_ACCOUNT_CHANGED"].includes(error.message)){
+        this.controller?.abort();await this.closeBrowsers();
+        this.publish("account_required",error.message==="PC_APP_SIGNIN_REQUIRED"?"앱에서 Jobis 계정에 로그인해 주세요.":"다른 계정에 연결된 PC입니다. 연결을 해제한 뒤 현재 계정으로 다시 연결해 주세요.");
+      }else if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
       else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
     }finally{this.cycling=false;this.schedule(5000);}
   }
@@ -65,6 +176,119 @@ export class PcAgent {
     this.contexts.set(adapterId,context);
     const page=await context.newPage();await page.goto(startUrl,{waitUntil:"domcontentloaded",timeout:30000});
     return context;
+  }
+  private async executeInput(job:any){
+    if(job.executionMode==='generic-action.v1'){await this.executeGenericInput(job);return;}
+    const device=this.device!;const controller=new AbortController();this.controller=controller;
+    try {
+      await runInputJob({job,device,jobs:this.inputJobs,materials:new ApprovedInputClient(this.client),store:this.store,
+        signal:controller.signal,assertOwner:()=>this.checkAppOwner(),
+        openPage:(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>openAuthenticatedInput({
+          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,capture:captureInputPage,
+          check:async()=>{await this.checkAppOwner();signal.throwIfAborted();
+            if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");
+            if(Date.now()>=Date.parse(input.expiresAt))throw new Error("PC_INPUT_SESSION_EXPIRED");},
+          openPage:(url:string,abort:AbortSignal,state:any)=>openInputPage(url,this.executablePath,abort,state),
+          openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
+          beforeReady:(session:any)=>verifyPreviousStep({job:input,session,signal,
+            check:async()=>{await this.checkAppOwner();signal.throwIfAborted();
+              if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
+              if(Date.now()>=Date.parse(input.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');},
+            openReadback:({applicationUrl,signal,storageState}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,storageState),
+          }),
+        }),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        afterInputVerified:({session,snapshot,receipts,signal}:any)=>runLiveDraftJob({device,job,session,snapshot,receipts,signal,
+          client:this.drafts,store:this.store,assertOwner:()=>this.checkAppOwner(),
+          openSession:async({applicationUrl,signal,storageState}:any)=>openInputPage(applicationUrl,this.executablePath,signal,
+            storageState ?? await new InputSiteSessions(this.store).load(device,applicationUrl)),
+          notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        }),
+      });
+    } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
+    finally {this.controller=null;}
+  }
+  /** 중앙이 명시한 신규 실행 모드만 연결한다. 제안 응답은 입력 승인으로 사용하지 않는다. */
+  private async executeGenericInput(job:any,resumeState?:any){
+    if(this.stopped){await resumeState?.coverage.close();await resumeState?.session.close();throw Error('PC_INPUT_CANCELLED');}
+    const device=this.device!,controller=new AbortController();this.controller=controller;
+    const check=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+      if(this.stopped)throw Error('PC_INPUT_CANCELLED');
+      if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
+      if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
+    try{
+      await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
+        resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
+        signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+        openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
+          await check();
+          const baseline=await new InputSiteSessions(this.store).load(device,job.applicationUrl);
+          const current=await captureInputState(sourcePage,inputSessionPolicy(applicationUrl));
+          // 입력 후 로컬 draft cache를 복제하지 않는다. 인증 쿠키만 갱신하고 이전 보호 세션을 사용한다.
+          return openInputReadback(applicationUrl,this.executablePath,signal,{...baseline,cookies:current.cookies,origins:baseline?.origins??[]});
+        },
+        openPage:(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>openAuthenticatedInput({
+          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,
+          capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,
+            ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
+          // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
+          openPage:(url:string,abort:AbortSignal,state:any)=>openInputReadback(url,this.executablePath,abort,state),
+          openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
+        }),
+      });
+    }catch{/* 실행기가 보호 기록과 중앙 실패 상태를 보존한다. 자동 재입력하지 않는다. */}
+    finally{this.controller=null;}
+  }
+  private async executeGenericRecheck(){
+    const device=this.device!,controller=new AbortController();this.controller=controller;
+    try{return await runGenericRecheckCycle({device,client:this.genericRechecks,store:this.store,signal:controller.signal,
+      assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+      assertPublicUrl:(url:string)=>publicUrl(url),
+      openReadback:async({applicationUrl,signal}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,
+        await new InputSiteSessions(this.store).load(device,applicationUrl)),
+      notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+    });}catch(error:any){
+      if(error.status===404)return false;
+      if(error.status===401||error.message?.startsWith('PC_APP_'))throw error;
+      this.publish('needs_review','재조회 결과를 아직 전달하지 못했어요. 입력·첨부·저장은 반복하지 않습니다.');return true;
+    }finally{this.controller=null;}
+  }
+  private async executeRecheck(){
+    const device=this.device!,controller=new AbortController();this.controller=controller;
+    try {
+      return await runDraftRecheckCycle({device,client:this.rechecks,store:this.store,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw Error('PC_SESSION_OWNER_CHANGED');},
+        openReadback:async({applicationUrl,signal}:any)=>openInputReadback(applicationUrl,this.executablePath,signal,
+          await new InputSiteSessions(this.store).load(device,applicationUrl)),
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      });
+    } catch(error:any) {
+      if(error.status===404)return false;
+      if(error.status===401||error.message?.startsWith('PC_APP_'))throw error;
+      this.publish('needs_review','재조회 결과를 아직 전달하지 못했어요. 입력·저장은 반복하지 않습니다.');return true;
+    } finally {this.controller=null;}
+  }
+  private async executeDraft(){
+    const device=this.device!;const controller=new AbortController();this.controller=controller;
+    try {
+      if(await recoverLiveDraftReceipts({device,client:this.drafts,store:this.store,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");},
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      }))return true;
+      return await runDraftCycle({device,client:this.drafts,store:this.store,signal:controller.signal,
+        assertOwner:async()=>{await this.checkAppOwner();if(this.device?.deviceId!==device.deviceId)throw new Error("PC_SESSION_OWNER_CHANGED");},
+        openSession:async({applicationUrl,signal}:{applicationUrl:string;signal:AbortSignal})=>{
+          const sessions=new InputSiteSessions(this.store),state=await sessions.load(device,applicationUrl);
+          return openInputPage(applicationUrl,this.executablePath,signal,state);
+        },
+        notify:(state:string,message:string)=>{this.statusValue.lastJob=message;this.publish(state,message);},
+      });
+    } catch(error:any) {
+      if(error.status===404)return false;
+      if(error.status===401||error.message?.startsWith("PC_APP_"))throw error;
+      this.publish("needs_review","임시저장 승인을 확인하지 못했습니다. 저장을 반복하지 않고 상태를 다시 확인합니다.");return false;
+    } finally {this.controller=null;}
   }
   private async persist(){
     for(const [id,context]of this.contexts){
@@ -88,6 +312,7 @@ export class PcAgent {
     }};
   }
   private async closeBrowsers(){
+    await this.pausedGeneric.close(this.stopped?'app_stopped':'connection_or_account_closed');
     await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
     await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
   }
@@ -101,8 +326,8 @@ export class PcAgent {
     };
     const heartbeat=setInterval(()=>{
       if(Date.now()>Date.parse(job.expiresAt)||Date.now()-lastAck>50000){controller.abort();return;}
-      events=events.catch(()=>{}).then(async()=>{try{await this.client.event(device,job,++seq,state);lastAck=Date.now();await this.persist();}
-        catch(e:any){if(e.status===401||e.status===409)controller.abort();}});
+      events=events.catch(()=>{}).then(async()=>{try{await this.checkAppOwner();await this.client.event(device,job,++seq,state);lastAck=Date.now();await this.persist();}
+        catch(e:any){if(e.status===401||e.status===409||e.message?.startsWith("PC_APP_"))controller.abort();}});
     },15000);
     let page:Page|undefined;
     try{
@@ -138,7 +363,8 @@ export class PcAgent {
   }
   async stop(){
     this.stopped=true;if(this.timer)clearTimeout(this.timer);
-    await this.persist().catch(()=>{});this.controller?.abort();await this.closeBrowsers();
+    this.controller?.abort();await this.closeBrowsers();
+    while(this.cycling)await new Promise(r=>setTimeout(r,100));
   }
   async disconnect(){
     // 원격 폐기가 확인된 뒤 로컬 정보도 제거한다. 오프라인에서 폐기 완료라고 표시하지 않는다.

@@ -1,0 +1,136 @@
+package com.jobis.api.formobservation;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+class WebActionMaterialResolverTest {
+  private static Map<String,Object> file(String title,String mime,String name) {
+    var file=new LinkedHashMap<String,Object>();if(mime!=null)file.put("mimeType",mime);if(name!=null)file.put("name",name);
+    return Map.of("kind","file","materialRef","file:"+title,"title",title,"purpose","OTHER","file",file);
+  }
+  private static WebActionInput.Element fileField(List<String> accept) {
+    return new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","","type","file","name","증빙 파일","accept",accept),WebActionInput.Element.class);
+  }
+  @Test void singleFilePassesActualAcceptAndRemovesOnlyDefiniteMimeMismatchBeforeModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var pdf=file("PDF","application/pdf","private.pdf");var image=file("PNG","image/png","private.png");var unknown=file("Unknown",null,"private.bin");
+    var materials=List.of(pdf,image,unknown);String before=FormObservationValidator.canonical(materials);
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      var item=(Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst();
+      assertThat(((Map<?,?>)item.get("field")).get("accept")).isEqualTo("application/pdf");
+      var candidates=(List<Map<String,Object>>)item.get("candidates");
+      assertThat(candidates.stream().map(c->c.get("label"))).containsExactly("PDF","Unknown");
+      assertThat(candidates.stream().map(c->c.get("material_ref"))).containsExactly("r0","r1");
+      assertThat(FormObservationValidator.canonical(item)).doesNotContain("private.pdf","private.png","private.bin");
+      return response("r0");
+    });
+    assertThat(resolver.select(fileField(List.of("application/pdf")),materials)).isSameAs(pdf);
+    assertThat(FormObservationValidator.canonical(materials)).isEqualTo(before);
+    verify(gateway,times(1)).suggestMaterials(any());
+  }
+  @Test void extensionWildcardAndUnknownMetadataRemainConservativeWithoutAutomaticSelection() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var pdf=file("PDF","application/pdf","private.PDF");var image=file("PNG","image/png","private.PNG");
+    var unknownName=file("Unknown name","image/png",null);var genericMime=file("Generic MIME","application/octet-stream","private.bin");
+    var captured=new ArrayList<Map<?,?>>();
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{captured.add((Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst());return response(null);});
+    for(var accept:List.of(List.of(".pdf"),List.of("image/*"),List.of("application/pdf",".unknown"),List.of("invalid accept")))
+      assertThatThrownBy(()->resolver.select(fileField(accept),List.of(pdf,image,unknownName,genericMime))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var labels=captured.stream().map(item->((List<Map<String,Object>>)item.get("candidates")).stream().map(c->c.get("label")).toList()).toList();
+    assertThat(labels.get(0)).containsExactly("PDF","Unknown name");
+    assertThat(labels.get(1)).containsExactly("PNG","Unknown name","Generic MIME");
+    assertThat(labels.get(2)).containsExactly("PDF","Unknown name","Generic MIME");
+    assertThat(labels.get(3)).containsExactly("PDF","PNG","Unknown name","Generic MIME");
+    verify(gateway,times(4)).suggestMaterials(any());
+    assertThatThrownBy(()->resolver.select(fileField(List.of("application/pdf")),List.of(image))).hasMessage("WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    verifyNoMoreInteractions(gateway);
+  }
+  private static Map<String,Object> boundProfile(String row,String key,String label,String text) {
+    return Map.of("kind","profile","materialRef","profile:"+row+":"+key,"rowId",row,"fieldKey",key,"label",label,"text",text);
+  }
+  @Test void approvedRecordExactCanonicalFieldIsSelectedBeforeModelWithoutChangingOriginal() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name","학위·학교 구분","options",List.of("고등학교","학사")),WebActionInput.Element.class);
+    var degree=boundProfile(row,"degree","학력 · 승인 학교 · 학위·학교 구분","고등학교");
+    var materials=List.of(boundProfile(row,"school","학력 · 승인 학교 · 학교명","승인 학교"),degree);
+    String original=FormObservationValidator.canonical(materials);
+    assertThat(resolver.select(field,materials,"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(degree);
+    assertThat(FormObservationValidator.canonical(materials)).isEqualTo(original);verifyNoInteractions(gateway);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    assertThatThrownBy(()->resolver.select(field,materials)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(field,List.of(degree,degree),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var unknown=boundProfile(row,"unregistered","학력 · 승인 학교 · 학위·학교 구분","고등학교");
+    assertThatThrownBy(()->resolver.select(field,List.of(unknown),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(3)).suggestMaterials(any());
+  }
+  private static WebActionInput.Element field() {
+    return new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","반복 이력 담당 업무"),WebActionInput.Element.class);
+  }
+  private static List<Map<String,Object>> materials(int size) {
+    var values=new ArrayList<Map<String,Object>>();
+    for(int i=0;i<size;i++)values.add(Map.of("kind",i<100?"profile":"answer","materialRef","source:"+i,"label","자료 "+i,"question","질문 "+i,"text","private-original-"+i));
+    return values;
+  }
+  private static Map<String,Object> response(String selected) {
+    var suggestion=new HashMap<String,Object>();suggestion.put("field_ref","q0");suggestion.put("material_ref",selected);
+    return Map.of("contract_version","material-match.v1","suggestions",List.of(suggestion));
+  }
+  @Test void fortyFirstAndLastCandidatesAreComparedTogetherWithoutSourceOrChunkLoss() {
+    for(int size:List.of(41,160)) {
+      var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var original=materials(size);
+      String before=FormObservationValidator.canonical(original);
+      when(gateway.suggestMaterials(any())).thenAnswer(call->{
+        var request=(Map<?,?>)call.getArgument(0);var item=(Map<?,?>)((List<?>)request.get("items")).getFirst();
+        var candidates=(List<?>)item.get("candidates");assertThat(candidates).hasSize(size);
+        for(int i=0;i<size;i++)assertThat(((Map<?,?>)candidates.get(i)).get("material_ref")).isEqualTo("r"+i);
+        assertThat(FormObservationValidator.canonical(request)).doesNotContain("private-original","source:");
+        return response("r"+(size-1));
+      });
+      assertThat(resolver.select(field(),original)).isEqualTo(original.getLast());verify(gateway,times(1)).suggestMaterials(any());
+      assertThat(FormObservationValidator.canonical(original)).isEqualTo(before);
+    }
+  }
+  @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    values.set(40,values.getFirst());
+    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(2)).suggestMaterials(any());
+  }
+  @Test void tooManyCandidatesAndUnlistedModelReferencesAreRejected() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    assertThatThrownBy(()->resolver.select(field(),materials(161))).hasMessage("WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");verifyNoInteractions(gateway);
+    for(String invalid:List.of("r159","r160","r999","answer:unapproved")) {
+      when(gateway.suggestMaterials(any())).thenReturn(response(invalid));
+      assertThatThrownBy(()->resolver.select(field(),materials(41))).hasMessage("WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    }
+  }
+  @Test void missingSourceIsDifferentFromLengthConflictOrUncertainModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name","성명","max_length",2),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(field,List.of())).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    var original=Map.<String,Object>of("kind","profile","materialRef","profile:row:name","label","성명","text","합성원문");
+    assertThatThrownBy(()->resolver.select(field,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    verifyNoInteractions(gateway);
+    var shorter=new HashMap<>(original);shorter.put("text","합성");
+    var unknown=new HashMap<String,Object>();unknown.put("field_ref","q0");unknown.put("material_ref",null);
+    when(gateway.suggestMaterials(any())).thenReturn(Map.of("contract_version","material-match.v1","suggestions",List.of(unknown)));
+    assertThatThrownBy(()->resolver.select(field,List.of(shorter))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+  }
+  @Test void textareaIncludesProfileAndAnswerWithoutSendingTheirText() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","담당 업무"),WebActionInput.Element.class);
+    var profile=Map.<String,Object>of("kind","profile","materialRef","profile:row:work","label","담당 업무","text","private-profile");
+    var answer=Map.<String,Object>of("kind","answer","materialRef","answer:doc:item","question","질문","text","private-answer");
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      var request=(Map<?,?>)call.getArgument(0);String canonical=FormObservationValidator.canonical(request);
+      assertThat(canonical).contains("profile","answer").doesNotContain("private-profile","private-answer");
+      return Map.of("contract_version","material-match.v1","suggestions",List.of(Map.of("field_ref","q0","material_ref","r0")));
+    });
+    assertThat(resolver.select(field,List.of(profile,answer))).isEqualTo(profile);
+  }
+}

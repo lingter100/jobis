@@ -17,7 +17,8 @@ public class PcAgentController {
   private String token(String value){if(value==null||!value.startsWith("Bearer "))throw new FormWorkspaceService.Failure(401,"PC_DEVICE_AUTH_REQUIRED");return value.substring(7);}
   private ResponseEntity<?> ok(Object value){return ResponseEntity.ok().header("Cache-Control","no-store").body(value);}
   @PostMapping("/pairings") ResponseEntity<?> begin(@RequestBody Pairing value,HttpServletRequest request){return ok(service.begin(value.label(),request.getRemoteAddr()));}
-  @GetMapping("/devices/{device}") ResponseEntity<?> status(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth){return ok(service.status(device.toString(),token(auth)));}
+  @GetMapping("/devices/{device}") ResponseEntity<?> status(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth,
+      @RequestHeader(value="X-Jobis-Capabilities",required=false) String capabilities){return ok(service.status(device.toString(),token(auth),WebActionProgramInput.supportsGeneric(capabilities)));}
   @PostMapping("/devices/{device}/claim") ResponseEntity<?> claim(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth){return ok(service.claim(device.toString(),token(auth)));}
   @PostMapping("/devices/{device}/revoke") ResponseEntity<?> revoke(@PathVariable UUID device,@RequestHeader(value="Authorization",required=false) String auth){service.disconnect(device.toString(),token(auth));return ok(java.util.Map.of("revoked",true));}
   @PostMapping("/devices/{device}/jobs/{job}/events") ResponseEntity<?> event(@PathVariable UUID device,@PathVariable UUID job,@RequestHeader(value="Authorization",required=false) String auth,@RequestBody Event value){return ok(service.event(device.toString(),token(auth),job.toString(),value.generation(),value.leaseToken(),value.sequence(),value.state(),value.errorCode()));}

@@ -83,6 +83,17 @@
 | [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
 | [0067](0067-question-navigation-evaluation.md) | 다중 사이트 문항 탐색과 근거 기반 모델 평가 | 승인 |
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
+| [0075](0075-workflow-data-sufficiency.md) | 다중 기업 수집 자료의 충분성 판정과 분할 기준 | 제안 |
+| [0076](0076-outcome-pilot-model-selection.md) | 과제별 다중 모델 비교와 LoRA 파일럿 | 승인 (4B/8B 비교, 최종 모델 미정) |
+| [0086](0086-autonomous-browser-data.md) | 자율 수집용 공개 조작 자료와 로컬 폼 선택 | 승인 (GPU 조건 ADR-0079·주 경로 ADR-0080 부분 대체) |
+| [0078](0078-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
+| [0079](0079-shared-gpu-training-budget.md) | 명시적 메모리 예산의 GPU 공유 학습 | 승인 |
+| [0080](0080-dom-first-form-agent-review.md) | 범용 폼 에이전트의 DOM 우선 결합 | 승인 (기준선 구현, 제품 완료 아님) |
+| [0081](0081-semantic-selection-boundary.md) | DOM 의미 선택과 실행 권한의 분리 | 승인 |
+| [0082](0082-scoped-form-flow.md) | 지원 대상과 반복 행에 묶인 자료 실행 | 승인 |
+| [0083](0083-heldout-form-model-evaluation.md) | 미학습 양식의 고정 모델 완주 평가 | 승인 |
+| [0087](0087-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
+| [0085](0085-prospective-lora-comparison.md) | 선고정 평가와 동일 예산 LoRA 비교 | 제안 |
 | [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
 | [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
 | [0071](0071-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
@@ -91,6 +102,60 @@
 | [0074](0074-posting-extract-serve-8b.md) | 공고 분석 서비스 모델을 8B 정답 500건 학습 모델로 교체 | 승인 |
 | [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |
+| [0088](0088-integrated-desktop-automation.md) | 웹 포함 앱의 자동지원 연결과 출시 검증 기준 | 승인 (출시 미완료) |
+| [0089](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
+| [0090](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 부분 대체 제안 (0094) |
+| [0091](0091-application-profile-references.md) | 지원 이력의 버전과 항목별 원문 참조 | 제안 |
+| [0092](0092-approved-select-options.md) | 지원 선택지는 표시 원문으로 일치 확인 | 제안 |
+| [0093](0093-approved-radio-group.md) | 라디오 항목을 실제 HTML 그룹 단위로 승인 | 제안 |
+| [0094](0094-conditional-input-rounds.md) | 조건부 문항은 같은 PC 세션에서 새 승인으로 연결 | 제안 |
+| [0095](0095-db-session-csrf-lifecycle.md) | DB 로그인 세션의 CSRF 갱신 시점 분리 | 제안 |
+| [0096](0096-input-site-session-scope.md) | 지원 입력 세션을 회원·기기·사이트 범위로 복원 | 제안 |
+| [0097](0097-input-auth-resume.md) | 지원 입력의 로그인 대기와 백그라운드 복귀 | 제안 |
+| [0098](0098-input-next-step.md) | 다단계 양식 이동을 관찰한 버튼과 승인에 연결 | 제안 |
+| [0099](0099-material-match-suggestion.md) | 자료 매칭 모델의 제안과 실행 승인을 분리 | 제안 |
+| [0100](0100-material-order-consistency.md) | 자료 순서 교차 확인과 선택 보류 | 제안 |
+| [0101](0101-input-repeat-row.md) | 반복 이력 추가를 관찰과 별도 승인에 연결 | 제안 |
+| [0102](0102-draft-save-readback.md) | 임시저장은 한 번 실행하고 새 조회로 검증 | 제안 |
+| [0103](0103-central-draft-approval.md) | 입력 승인과 사이트 임시저장 승인을 분리 | 제안 |
+| [0104](0104-explicit-hidden-file-surface.md) | 숨긴 첨부칸의 표시 라벨 검증 | 제안 |
+| [0105](0105-single-group-text-label.md) | 단일 문항 그룹의 표시 라벨 연결 | 제안 |
+| [0106](0106-live-form-model-verification.md) | 실제 지원 양식의 모델 연결과 임시저장 검증 | 제안 |
+| [0107](0107-bounded-site-transfer.md) | 지원서 업로드와 저장 증거 수준 분리 | 제안 |
+| [0108](0108-receipt-only-recovery.md) | 임시저장 결과만 재전송하는 재시작 복구 | 제안 |
+| [0109](0109-mrs-approved-step-save.md) | MRS2 단계별 승인 저장과 미지원 항목 분리 | 제안 |
+| [0110](0110-mrs-complex-history.md) | MRS 복합 이력의 필드별 승인과 구조 검증 | 승인 |
+| [0111](0111-draft-readonly-recheck.md) | 기존 저장 작업의 읽기 전용 재조회와 상태 정정 | 승인 |
+| [0112](0112-mrs-photo-step-boundary.md) | MRS 사진 원본 보존과 저장 확인 후 단계 이동 | 제안 |
+| [0113](0113-verified-step-continuation.md) | 검증된 단계 저장에서만 다음 입력 작업 연결 | 제안 |
+| [0114](0114-fairy-approved-draft.md) | Fairy 지원서의 단계별 승인 저장 연결 | 제안 |
+| [0115](0115-interrupted-input-draft-recovery.md) | 중단 입력 원본을 분리한 승인 저장 복구 | 제안 |
+| [0116](0116-search-selection-draft-proof.md) | 검색 선택 코드의 저장 승인과 재조회 검증 | 제안 |
+| [0117](0117-recovered-selection-pending-files.md) | 검색 선택 복구와 미전송 첨부 분리 | 제안 |
+| [0118](0118-model-driven-dom-actions.md) | 모델 주도 DOM 행동과 공통 실행기 비교 | 승인 |
+| [0119](0119-generic-input-program-scope.md) | 범용 입력 프로그램의 자료 범위 승인 | 제안 |
+| [0120](0120-shared-action-observation-and-replay.md) | 제품 관찰 공통화와 복합 행동 혼합 학습 | 제안 |
+| [0121](0121-generic-search-and-file-set.md) | 범용 검색 선택과 승인 파일 집합의 실행 경계 | 제안 |
+| [0122](0122-generic-action-readonly-recovery.md) | 범용 입력 중단 작업의 읽기 재조회 분리 | 제안 |
+| [0123](0123-bounded-save-feedback.md) | 저장 전 검증의 제한된 모델 재판단 | 제안 |
+| [0124](0124-observed-form-save-readiness.md) | 전체 처리 대상의 미확인 상태에서 최종 임시저장 차단 | 제안 |
+| [0125](0125-live-session-same-job-resume.md) | 살아 있는 미저장 세션의 동일 작업 재개 | 보류 시간 정책 대체 (0138) |
+| [0126](0126-model-observation-format-binding.md) | 모델별 관찰 직렬화의 검증된 선택 적용 | 제안 |
+| [0127](0127-native-form-draft-evidence.md) | 중립 주소 임시저장의 폼과 요청 결합 검증 | 제안 |
+| [0128](0128-whole-material-candidate-budget.md) | 자료 선택의 전체 후보 비교와 토큰 한도 검증 | 제안 |
+| [0129](0129-action-material-checkpoint-composition.md) | 행동 판단과 자료 선택 체크포인트의 분리 검증 | 제안 |
+| [0130](0130-repeated-profile-source-binding.md) | 반복 이력의 원본 묶음과 DOM 범위 연결 | 제안 |
+| [0131](0131-conditional-field-inactivity-evidence.md) | 조건부 항목의 비활성 증거와 입력 완료 분리 | 제안 |
+| [0132](0132-chromium-redirect-guard.md) | Chromium 리디렉션의 요청·응답별 승인 경계 | 제안 |
+| [0133](0133-source-record-allocation.md) | 반복 이력 원본 묶음 배정과 승인 표시순서 | 승인 |
+| [0134](0134-bound-profile-exact-field-match.md) | 승인 이력 묶음의 정확한 항목명 우선 연결 | 제안 |
+| [0135](0135-occupied-source-group-preservation.md) | 기존 반복 카드의 원본 보존 후 빈 카드 배정 | 제안 |
+| [0136](0136-verified-scope-draft-phase.md) | 확인된 입력 범위의 임시저장 판단 단계 분리 | 제안 |
+| [0137](0137-generic-site-protocol-evidence.md) | 범용 판단과 사이트 저장 증거의 어댑터 연결 | 제안 |
+| [0138](0138-unsaved-view-retention-authorization.md) | 미저장 화면 보존과 쓰기 권한 만료 분리 | 승인 |
+| [0139](0139-verified-pending-selection.md) | 확인된 진행 상태에 따른 남은 선택 단계 분리 | 제안 |
+| [0140](0140-prior-transfer-draft-recovery.md) | 중단된 전송 증거의 새 승인과 임시저장 복구 | 제안 |
+| [0141](0141-language-proof-purpose.md) | 어학 성적표의 명시적 파일 목적 분리 | 제안 |
 | [0085](0085-signup-email-verification.md) | 회원가입 전 이메일 소유 확인 | 승인 |
 | [0086](0086-cover-letter-openai-gpt-5-4-mini.md) | 자소서 생성에 OpenAI GPT-5.4 mini 사용 | 대체됨 (ADR-0091) |
 | [0087](0087-member-sanctions.md) | 회원 제재 종류·이력과 기간 정지 자동 해제 | 승인 |
@@ -98,3 +163,5 @@
 | [0089](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |
 | [0090](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
 | [0091](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |
+| [0142](0142-service-integration-migration-history.md) | 서비스 통합에서 기존 마이그레이션 이력 보존 | 제안 |
+| [0143](0143-authenticated-gpu-outbound-relay.md) | 개발 서비스와 GPU의 외향 인증 추론 연결 | 제안 |

@@ -12,6 +12,7 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 COPY app ./app
 COPY collector ./collector
+COPY scripts ./scripts
 
 FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen

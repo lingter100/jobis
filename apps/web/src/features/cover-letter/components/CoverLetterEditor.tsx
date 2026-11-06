@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { ChevronDown, Download, FilePlus2, FolderOpen, List, Minus, Plus, Sparkles, type LucideIcon } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import {
@@ -17,7 +17,9 @@ import {
 } from "@/features/cover-letter/suggestion-guard";
 import type { CoverLetterItem } from "@/features/cover-letter/types";
 import { useJobPosting } from "@/features/job-posting/api";
-import { findMockJobPosting } from "@/features/job-posting/mocks/job-postings";
+import { useAuth } from "@/features/auth/components/AuthProvider";
+import { coverLetterApi, type DraftContent } from "../api";
+import { DraftSession } from "../draft-session";
 import type { JobPosting } from "@/features/job-posting/types";
 import { cn } from "@/lib/utils";
 import {
@@ -27,19 +29,17 @@ import {
 
 const DEFAULT_MAX_LENGTH = 1000;
 
-function createEmptyItem(index: number): CoverLetterItem {
-  return { id: `new-${index}`, question: "", answer: "", maxLength: DEFAULT_MAX_LENGTH };
+function createEmptyItem(): CoverLetterItem {
+  return { id: crypto.randomUUID(), question: "", answer: "", maxLength: DEFAULT_MAX_LENGTH };
 }
 
 type Draft = { title: string; items: CoverLetterItem[] };
 
-const DRAFT_KEY_PREFIX = "b103.coverLetterDraft.";
-
 function draftFor(posting: JobPosting | undefined, positionId: string | null): Draft {
   const position = posting?.positions.find((p) => p.id === positionId) ?? posting?.positions[0];
-  if (!posting || !position) return { title: "새 자기소개서", items: [createEmptyItem(0)] };
+  if (!posting || !position) return { title: "새 자기소개서", items: [createEmptyItem()] };
   const items = position.questions.map((q) => ({
-    id: q.id,
+    id: crypto.randomUUID(),
     question: q.question,
     answer: "",
     // 0은 공고에 글자 수 제한이 적혀 있지 않은 문항
@@ -48,53 +48,52 @@ function draftFor(posting: JobPosting | undefined, positionId: string | null): D
   // 공개된 문항이 없는 공고는 빈 문항 하나로 시작해 지원서의 문항을 직접 옮겨 적는다
   return {
     title: `${posting.companyName} ${position.name}`,
-    items: items.length ? items : [createEmptyItem(0)],
+    items: items.length ? items : [createEmptyItem()],
   };
-}
-
-/** 작성 중인 자소서를 이 브라우저에 자동 저장한다. 저장소를 못 쓰는 환경이면 저장하지 않는다. */
-function loadDraft(key: string): Draft | null {
-  try {
-    const raw = window.localStorage.getItem(DRAFT_KEY_PREFIX + key);
-    return raw ? (JSON.parse(raw) as Draft) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveDraft(key: string, draft: Draft) {
-  try {
-    window.localStorage.setItem(DRAFT_KEY_PREFIX + key, JSON.stringify(draft));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
  * 공고에서 넘어온 경우(?jobId=&positionId=) 그 직무의 문항으로 시작한다.
- * 더미 공고가 아니면 공고 API에서 공고를 받아 문항을 가져온다.
+ * 저장된 원문은 중앙 문서 ID로 조회한다. 계정 없는 과거 로컬 초안은 자동 이관하지 않는다.
  */
 export function CoverLetterEditor() {
   const searchParams = useSearchParams();
   const jobId = searchParams.get("jobId");
   const positionId = searchParams.get("positionId");
-  const mock = jobId ? findMockJobPosting(jobId) : undefined;
-  const fetched = useJobPosting(jobId && !mock ? jobId : null);
+  const letterId = searchParams.get("letterId");
+  const { user, status } = useAuth();
+  const fetched = useJobPosting(jobId);
 
-  if (jobId && !mock && fetched.status === "loading") {
+  if (status === "loading" || (jobId && fetched.status === "loading")) {
     return (
       <p className="flex-1 py-24 text-center text-sm text-[#777]">공고 문항을 불러오는 중입니다…</p>
     );
   }
-  const posting = mock ?? (fetched.status === "ready" ? fetched.data : undefined);
-  const draftKey = `${jobId ?? "new"}:${positionId ?? ""}`;
+  if (!user || status !== "authenticated")
+    return (
+      <p className="p-8">
+        로그인 후 자기소개서를 저장할 수 있습니다.{" "}
+        <Link href={ROUTES.auth} className="underline">
+          로그인
+        </Link>
+      </p>
+    );
+  if (letterId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(letterId))
+    return <p className="p-8">올바른 자기소개서 주소가 아닙니다.</p>;
+  const posting = fetched.status === "ready" ? fetched.data : undefined;
+  const draftKey = `${user.id}:${letterId ?? "new"}:${jobId ?? ""}:${positionId ?? ""}`;
   const position = posting?.positions.find((p) => p.id === positionId) ?? posting?.positions[0];
   return (
     <EditorBody
       key={draftKey}
-      draftKey={draftKey}
-      initial={draftFor(posting, positionId)}
+      ownerId={String(user.id)}
+      exists={!!letterId}
+      initial={{
+        ...draftFor(posting, positionId),
+        id: letterId ?? crypto.randomUUID(),
+        jobPostingId: jobId,
+        positionId,
+      }}
       applicationUrl={position?.applyUrl || posting?.applyUrl}
     />
   );
@@ -102,24 +101,24 @@ export function CoverLetterEditor() {
 
 /** 자소서 편집기: 상단 도구 모음 + 문항 번호 탭 + 질문·답변 입력 + 글자 수 */
 function EditorBody({
-  draftKey,
+  ownerId,
+  exists,
   initial,
   applicationUrl,
 }: {
-  draftKey: string;
-  initial: Draft;
+  ownerId: string;
+  exists: boolean;
+  initial: DraftContent;
   applicationUrl?: string;
 }) {
+  const [session] = useState(() => new DraftSession(ownerId, initial, exists, coverLetterApi));
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  const { draft, savedAt } = state;
+  const items = draft.items;
+  const setItems = (update: (before: CoverLetterItem[]) => CoverLetterItem[]) =>
+    session.change({ ...draft, items: update(items) });
   const [showFormCheck, setShowFormCheck] = useState(false);
   const [formCheckOpened, setFormCheckOpened] = useState(false);
-  const [items, setItems] = useState<CoverLetterItem[]>(() => {
-    const saved = loadDraft(draftKey)?.items;
-    return Array.isArray(saved) && saved.length > 0 ? saved : initial.items;
-  });
-  const [initialItems] = useState(items);
-  const [saveResult, setSaveResult] = useState<{ items: CoverLetterItem[]; saved: boolean } | null>(
-    null,
-  );
   const aiRequest = useRef<AbortController | null>(null);
   const [confirmedItems, setConfirmedItems] = useState<Set<string>>(() => new Set());
   const [aiBusy, setAiBusy] = useState(false);
@@ -131,18 +130,27 @@ function EditorBody({
 
   // 입력이 멈추고 1초 뒤 자동 저장
   useEffect(() => {
+    session.activate();
+    void session.load();
+    return () => session.dispose();
+  }, [session]);
+  // 저장 중 입력은 그대로 두고 다음 요청에서 저장한다. 실패 뒤에는 자동 재시도하지 않는다.
+  useEffect(() => {
+    if (!state.dirty || state.busy || state.loading || state.error) return;
     const timer = window.setTimeout(() => {
-      setSaveResult({ items, saved: saveDraft(draftKey, { title: initial.title, items }) });
+      void session.save();
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [draftKey, initial.title, items]);
-  const hasUnsavedChanges = saveResult?.saved ? saveResult.items !== items : initialItems !== items;
-
+  }, [session, state]);
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    const persist = () => saveDraft(draftKey, { title: initial.title, items });
+    if (!state.exists || state.dirty || !state.savedAt || exists) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("letterId", draft.id);
+    window.history.replaceState(null, "", url);
+  }, [draft.id, exists, state.dirty, state.exists, state.savedAt]);
+  useEffect(() => {
+    if (!state.dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (persist()) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -172,7 +180,6 @@ function EditorBody({
       )
         return;
       if (
-        !persist() &&
         !window.confirm("아직 저장하지 못한 내용이 있습니다. 페이지를 이동할까요?")
       ) {
         event.preventDefault();
@@ -185,7 +192,7 @@ function EditorBody({
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("click", guard, true);
     };
-  }, [draftKey, hasUnsavedChanges, initial.title, items]);
+  }, [state.dirty]);
 
   useEffect(
     () => () => {
@@ -194,11 +201,11 @@ function EditorBody({
     [],
   );
   const [activeIndex, setActiveIndex] = useState(0);
-  const active = items[activeIndex];
+  const active = items[Math.min(activeIndex, items.length - 1)];
   const answeredCount = items.filter((item) => item.answer.trim()).length;
 
   const updateActive = (patch: Partial<CoverLetterItem>) =>
-    setItems((prev) => prev.map((item, i) => (i === activeIndex ? { ...item, ...patch } : item)));
+    setItems((prev) => prev.map((item) => (item.id === active.id ? { ...item, ...patch } : item)));
 
   const cancelAiRequest = () => {
     aiRequest.current?.abort();
@@ -208,14 +215,34 @@ function EditorBody({
 
   const addItem = () => {
     cancelAiRequest();
-    const ids = new Set(items.map((item) => item.id));
-    let index = items.length;
-    while (ids.has(createEmptyItem(index).id)) index += 1;
-    setItems([...items, createEmptyItem(index)]);
+    if (items.length >= 60) return;
+    setItems((prev) => [...prev, createEmptyItem()]);
     setActiveIndex(items.length);
     setSuggestion(null);
     setAiMessage("");
   };
+
+  const exportDraft = () => {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "jobis-cover-letter.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  if (state.loading) return <p className="p-8">저장된 자기소개서를 불러오는 중입니다…</p>;
+  if (state.exists && !state.savedAt)
+    return (
+      <div className="p-8">
+        <p role="alert">{state.error}</p>
+        <button onClick={() => void session.load()} className="mt-3 underline">
+          다시 불러오기
+        </button>
+      </div>
+    );
 
   const removeActive = () => {
     if (items.length === 1) return;
@@ -306,7 +333,7 @@ function EditorBody({
       const result = await requestCoverLetterSuggestion(
         {
           question: active.question,
-          jobContext: initial.title,
+          jobContext: draft.title,
           maxLength: active.maxLength,
           mode,
           currentAnswer: mode === "revise" ? active.answer : "",
@@ -352,7 +379,10 @@ function EditorBody({
       <div className="flex min-h-[60px] items-center gap-2 border-b border-[#e1e7ed] bg-white px-4 md:px-6">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="flex shrink-0">
-            <ToolButton icon={List} label="자소서 목록" href={ROUTES.coverLetters} />
+            <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
+            <ToolButton icon={FolderOpen} label="불러오기" href={ROUTES.coverLetters} />
+            <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
+            <ToolButton icon={Download} label="내보내기" onClick={exportDraft} />
           </div>
           <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
           <button
@@ -387,6 +417,14 @@ function EditorBody({
             AI 첨삭
           </button>
         </div>
+        <button
+          type="button"
+          onClick={() => void session.save()}
+          disabled={state.busy || !state.dirty}
+          className="h-10 shrink-0 rounded-md bg-primary px-5 text-sm font-semibold text-white md:w-[120px]"
+        >
+          {state.busy ? "저장 중…" : "저장하기"}
+        </button>
       </div>
 
       <div
@@ -403,6 +441,34 @@ function EditorBody({
         ) : null}
       </div>
       <div className="mx-auto w-full max-w-[820px] px-4">
+        {state.error && (
+          <div role="alert" className="my-3 rounded border border-red-300 bg-red-50 p-3 text-sm">
+            <p>{state.error} 입력 내용은 화면에 유지됩니다.</p>
+            <button onClick={exportDraft} className="mt-2 mr-4 underline">
+              작성 내용 내보내기
+            </button>
+            {state.exists && (
+              <button
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "현재 화면의 작성 내용을 바꾸고 중앙 저장본을 다시 불러올까요? 필요한 내용은 먼저 내보내 주세요.",
+                    )
+                  )
+                  {
+                    cancelAiRequest();
+                    setConfirmedItems(new Set());
+                    setSuggestion(null);
+                    void session.load();
+                  }
+                }}
+                className="underline"
+              >
+                중앙 저장본 다시 불러오기
+              </button>
+            )}
+          </div>
+        )}
         <AiSuggestionPanel
           busy={aiBusy}
           message={aiMessage}
@@ -487,18 +553,18 @@ function EditorBody({
 
           <div className="flex min-h-[480px] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e1e7ed] bg-white shadow-sm">
             <div className="flex flex-wrap items-center gap-2 border-b border-[#e1e7ed] bg-[#f8fafc] px-4 py-4 md:px-6">
-              <span className="basis-full text-xl font-bold break-words text-navy">
-                {initial.title}
-              </span>
+              <input
+                aria-label="자기소개서 제목"
+                value={draft.title}
+                maxLength={300}
+                onChange={(event) => session.change({ ...draft, title: event.target.value })}
+                className="min-w-0 text-sm font-semibold text-primary"
+              />
               <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-primary">
                 답변 작성 {answeredCount}/{items.length}
               </span>
               <span role="status" className="text-xs text-[#667085]">
-                {saveResult?.items !== items
-                  ? "저장 대기 중"
-                  : saveResult.saved
-                    ? "이 브라우저에 저장됨"
-                    : "저장하지 못했어요. 페이지를 닫기 전에 내용을 복사해 주세요."}
+                {state.error ? "중앙 저장 미확인" : state.busy ? "중앙에 저장 중…" : state.dirty ? "저장 대기 중" : savedAt ? "중앙 저장됨" : "작성 시작"}
               </span>
               <Link
                 href={ROUTES.jobs}
@@ -560,10 +626,12 @@ function ToolButton({
   icon: Icon,
   label,
   href,
+  onClick,
 }: {
   icon: LucideIcon;
   label: string;
   href?: string;
+  onClick?: () => void;
 }) {
   const content = (
     <>
@@ -578,7 +646,7 @@ function ToolButton({
       {content}
     </Link>
   ) : (
-    <button type="button" className={className}>
+    <button type="button" className={className} onClick={onClick}>
       {content}
     </button>
   );
@@ -691,8 +759,8 @@ function AiSuggestionPanel({
 
 /** 글자 수 (공백 포함 / 공백 제외). maxLength 0은 제한이 정해지지 않은 문항 */
 function CharacterCount({ text, maxLength }: { text: string; maxLength: number }) {
-  const length = text.length;
-  const withoutSpaces = text.replace(/\s/g, "").length;
+  const length = [...text].length;
+  const withoutSpaces = [...text.replace(/\s/gu, "")].length;
   const ratio = maxLength > 0 ? Math.min(1, length / maxLength) : 0;
   return (
     <div className="mt-3 flex items-center gap-4 border-t border-[#eee] pt-3">
