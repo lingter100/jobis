@@ -33,7 +33,8 @@ def schema(allowed=None):
                           "regions": REGIONS}
 
     def enum_list(values, most):
-        return {"type": "array", "items": {"type": "string", "enum": list(dict.fromkeys(values))}, "maxItems": most}
+        return {"type": "array", "items": {"type": "string", "enum": list(dict.fromkeys(values))}, "maxItems": most,
+                "uniqueItems": True}
 
     return {
         "type": "object", "additionalProperties": False, "required": ["conditions", "profile"],
@@ -56,8 +57,10 @@ def schema(allowed=None):
 SYSTEM = (
     "너는 채용 공고 추천 검색 조건을 만드는 도우미다. 구직자의 문장을 읽고 JSON만 출력한다.\n"
     "- conditions는 문장에 적혀 있거나 분명히 뜻하는 것만 고른다. 언급이 없으면 빈 배열로 둔다(추측 금지).\n"
-    "- categories: 희망 직무 분야. employmentTypes: 신입/경력/정규직/인턴/계약직. companyTypes: 대기업/공기업/중견기업/"
+    "- categories: 희망 직무 분야. 개발·데이터 분석·AI·보안은 IT·인터넷, 연구·설계·반도체는 연구개발·설계, "
+    "행정·인사·회계는 경영·사무로 본다. employmentTypes: 신입/경력/정규직/인턴/계약직. companyTypes: 대기업/공기업/중견기업/"
     "기타기업(스타트업·중소기업 포함). regions: 시·도 이름(판교·분당·수원은 경기, 강남·여의도는 서울), 원격은 재택.\n"
+    "- 'N년 했어요·N년 차'처럼 경험 연수가 있으면 employmentTypes에 경력을 넣는다.\n"
     "- profile.skills: 구직자가 가진 기술·도구·자격·역량 키워드(예: Python, Spring, 회계, 데이터 분석). 조건 단어는 넣지 않는다."
 )
 EXAMPLES = [
