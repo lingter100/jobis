@@ -3,10 +3,16 @@
 import {useEffect,useRef,useState} from 'react';
 import type {InputInterruption} from '@/lib/desktop';
 
-export function InterruptedInputNotice({jobId,recoverable=false}:{jobId:string;recoverable?:boolean}) {
+type NoticeProps={jobId:string;recoverable?:boolean};
+
+export function InterruptedInputNotice(props:NoticeProps) {
+  return <JobInterruptionNotice key={props.jobId} {...props}/>;
+}
+
+function JobInterruptionNotice({jobId,recoverable=false}:NoticeProps) {
   const [record,setRecord]=useState<InputInterruption|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const generation=useRef(0);
-  useEffect(()=>{generation.current++;setRecord(null);setError('');setBusy(false);return()=>{generation.current++;};},[jobId]);
+  useEffect(()=>()=>{generation.current++;},[]);
   const read=async()=>{
     const current=generation.current;setBusy(true);setError('');setRecord(null);
     try{const value=await window.jobisAutomation!.interruption!(jobId);if(current===generation.current)setRecord(value);}
@@ -26,9 +32,9 @@ export function InterruptedInputNotice({jobId,recoverable=false}:{jobId:string;r
       <p>현재 지원서 상태를 확인하기 전에는 입력·첨부·저장을 반복하지 않습니다.</p>
       {recoverable&&!!record.confirmedFieldCount&&!record.transferredFileCount&&window.jobisAutomation?.recoverInterruptedDraft&&
        <button type="button" disabled={busy} className="mt-2 underline disabled:opacity-40" onClick={()=>{
-         setBusy(true);setError('');void window.jobisAutomation!.recoverInterruptedDraft!(jobId)
-          .catch(()=>setError('중단 복구를 완료하지 못했습니다. 이전 입력을 자동 반복하지 않았습니다. 저장 내역과 PC 연결 상태를 확인해 주세요.'))
-          .finally(()=>setBusy(false));
+         const current=generation.current;setBusy(true);setError('');void window.jobisAutomation!.recoverInterruptedDraft!(jobId)
+          .catch(()=>{if(current===generation.current)setError('중단 복구를 완료하지 못했습니다. 이전 입력을 자동 반복하지 않았습니다. 저장 내역과 PC 연결 상태를 확인해 주세요.');})
+          .finally(()=>{if(current===generation.current)setBusy(false);});
        }}>중단 복구·저장 준비</button>}
     </div>}
     {error&&<p role="alert" className="mt-1">{error}</p>}

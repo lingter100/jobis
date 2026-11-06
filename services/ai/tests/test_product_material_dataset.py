@@ -64,7 +64,8 @@ def test_evaluation_counts_model_requests_separately_from_decisions(tmp_path, mo
     for key in ("FORM_OBSERVATION_TOKEN", "MATERIAL_MATCH_ENABLED", "MATERIAL_MATCH_ENDPOINT",
                 "MATERIAL_MATCH_MODEL", "MATERIAL_MATCH_MODEL_REF", "MATERIAL_MATCH_POLICY"):
         monkeypatch.setenv(key, "previous-test-value")
-    async def choose(_client, _endpoint, _model, item):
+    async def choose(_client, _endpoint, _model, item, requests):
+        requests.count += 1
         return next(c.material_ref for c in item.candidates if c.label == "이메일")
     monkeypatch.setattr(material_match_router, "select", choose)
     row = source()

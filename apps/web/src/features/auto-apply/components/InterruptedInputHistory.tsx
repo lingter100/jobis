@@ -6,13 +6,19 @@ import {useIsDesktop} from '@/lib/desktop';
 import {InterruptedInputNotice} from './InterruptedInputNotice';
 
 type Row={id:string;ownerId:string;postingId:string;positionId:string;state:string;applicationUrl?:string};
+type HistoryScope={ownerId:string;postingId:string;positionId:string};
 
 /** 자료 재선택·새 승인 없이 기존 중단 작업을 읽는다. */
-export function InterruptedInputHistory({ownerId,postingId,positionId}:{ownerId:string;postingId:string;positionId:string}) {
-  const desktop=useIsDesktop(),[rows,setRows]=useState<Row[]>([]),[error,setError]=useState('');
+export function InterruptedInputHistory(props:HistoryScope) {
+  const desktop=useIsDesktop();
+  if(!desktop||!props.postingId||!props.positionId)return null;
+  return <ScopedInterruptedInputHistory key={JSON.stringify([props.ownerId,props.postingId,props.positionId])} {...props}/>;
+}
+
+function ScopedInterruptedInputHistory({ownerId,postingId,positionId}:HistoryScope) {
+  const [rows,setRows]=useState<Row[]>([]),[error,setError]=useState('');
   useEffect(()=>{
-    setRows([]);setError('');
-    if(!desktop||!postingId||!positionId||!window.jobisAutomation?.interruption)return;
+    if(!window.jobisAutomation?.interruption)return;
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
     const load=async()=>{try{
       const all=await personalRequest<Row[]>('/automation-input/jobs',controller.signal);
@@ -20,7 +26,7 @@ export function InterruptedInputHistory({ownerId,postingId,positionId}:{ownerId:
     }catch{if(!controller.signal.aborted){setRows([]);setError('중단된 작업 목록을 확인하지 못했습니다. 다시 연결되면 조회합니다.');}}
     finally{if(!controller.signal.aborted)timer=setTimeout(()=>void load(),5000);}};
     void load();return()=>{controller.abort();clearTimeout(timer);};
-  },[desktop,ownerId,postingId,positionId]);
+  },[ownerId,postingId,positionId]);
   if(!rows.length&&!error)return null;
   return <section className="rounded-xl border border-[#ddd] bg-white p-5" aria-label="중단된 입력 기록">
     <h2 className="font-semibold">중단된 입력 확인</h2>
