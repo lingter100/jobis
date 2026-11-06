@@ -39,7 +39,9 @@ Jobis 웹 로그인과 채용 사이트 로그인은 별개다. 기존 Chrome �
 workspace 조회는 외부 수집 없이 기존 관찰과 `questionCache`를 반환한다. 확인 시각과
 `previewReusable`, `authenticatedReusable`, `refreshAfter`, `reason`을 표시한다.
 저장 원문은 5분 이후에도 유지되지만, 새 확인 요청의 자동 재사용은 같은 회원·대상·조회 범위의
-5분 이내 결과에만 적용한다. workspace 변경·부분 수집·미확인 분기에는 적용하지 않는다.
+5분 이내 결과에만 적용한다. workspace 변경에는 적용하지 않는다. LG의 일부 분야 실패는 재수집 대상이다.
+범용 결과는 문항이 있는 부분 관찰 자체를 재표시할 수 있지만 `SAVED_PARTIAL_QUESTIONS`로 구분하고
+전체 조건·단계 확인으로 승격하지 않는다.
 
 POST가 최근 결과를 재사용하면 `{state:"cached", applicationId, questionCache}`를 반환하며
 작업 ID·revision·관찰을 새로 만들지 않는다. 이 경우 PC 연결이 없어도 되고, 웹은 workspace를
@@ -64,6 +66,7 @@ PC 보호 저장소에만 보관하며 문항 결과에 포함하지 않는다.
 | `/revoke` | POST | 본인 기기 폐기 |
 | `/jobs/{jobId}/events` | POST | `generation, leaseToken, sequence, state, errorCode` |
 | `/jobs/{jobId}/result` | POST | 기존 v2 결과 JSON, `X-Job-Generation`·`X-Job-Lease` |
+| `/jobs/{jobId}/question-suggestions` | POST | 범용 읽기 전용 DOM 판단, `generation/leaseToken/pageOrigin/observation` |
 
 임대에는 작업/요청/양식 ID, URL, 수집기 ID, 인증 범위, 소유 회원 ID, 세대·임대 비밀·만료가 포함된다.
 기기 자격과 임대 비밀은 서로 다르며 DB에는 해시만 둔다. 결과는 동일 바이트 재전송만 멱등 허용한다.
@@ -81,13 +84,46 @@ PC 보호 저장소에만 보관하며 문항 결과에 포함하지 않는다.
 - PC 프로세스가 종료되면 실행 작업은 임대 만료 후 재실행할 수 있다. 읽기만 재시도하며 입력·동의·저장은 실행하지 않는다.
 - 같은 Windows 사용자 권한을 가진 악성 프로그램까지 OS 암호화가 막는다고 보장하지 않는다.
 
-## 사이트 추가
+## 범용 PC 문항 모드 (ADR-0145)
 
-`services/runner/src/question-adapters.ts`의 수집기 계약에 ID, 고정 출처/로그인 URL,
-대상 URL 검사, 인증 판별, 문항 투영, 로그인 필요 판정을 등록한다. 실행 호스트·암호화 저장·중앙 임대는 재사용한다.
-현재 중앙 요청/검증은 LG 계약만 승인한다. 새 사이트를 실제 지원하려면 그 사이트의 입력/결과 검증과
-중앙 대상 선택도 함께 추가해야 한다. 등록만으로 모든 사이트가 동작하는 것은 아니다.
+LG는 `lg-careers.v1` 공식 조회를 유지한다. 그 외 공개 HTTPS 지원 대상은 `generic-question.v1`로
+기존 PC DOM 관찰과 구성된 4B 모델을 사용한다. `/claim`의 `X-Jobis-Capabilities`에 이 식별자가
+없는 구버전 앱에는 범용 작업을 주지 않는다. 기존 서버 runner 조작 API의 LG 제한은 그대로다.
 
-공식 문항 API가 있으면 읽기 응답을 우선 사용한다. 없으면 DOM/접근성 트리에서 문항·분량·조건과
-원문 근거를 추출하는 별도 수집기를 만든다. AI는 이 해석 부분의 후보이며, 로그인/권한/요청 URL/저장
-판정을 모델에 맡기거나 모델이 만든 임의 코드를 실행하지 않는다. 이번에는 AI 호출을 추가하지 않았다.
+모델 입력은 `generic-question-model-observation.v1`의 `history/elements`다. 값·체크 상태·선택값·
+암호·쿠키·자료 파일은 포함하지 않는다. 응답은 `{suggestion:{question_refs,next_action},modelRef}`다.
+`next_action`은 `click|done|needs_user_input`과 현재 `element_ref`뿐이며 임의 코드나 질문 원문을 생성하지 않는다.
+중앙은 기기·소유자·세대·실행권·출처를 호출 전후에 확인한다. 문항 판단은 기존 GPU 행동 모델과 같은 슬롯을 사용한다.
+
+결과는 다음 필드만 허용한다.
+
+```text
+contractVersion: generic-question-collection.v1
+requestId, applicationUrl, observedAt, durationMs
+coverage: observed_pages_only
+pages[]: pageUrl, pageHash, questions[]
+  questions[]: fieldRef, text, maxLength, lengthUnit, required
+unreadReasons[], modelRef
+```
+
+`text`는 PC가 DOM에서 다시 읽은 원문이다. `lengthUnit`은 `UTF16|UTF8_BYTE|UNSUPPORTED_WORD|null`,
+`required`는 `true|false|null`이다. 명시되지 않은 필수 여부는 `null`이며 바이트 제한을 글자 수로 바꾸지 않는다.
+`CODE_POINT` 등 현재 투영 계약 밖의 단위는 알 수 없는 값과 사유로 남긴다. 빈 질문 배열은 '문항 없음'의 확정이 아니다.
+
+중앙은 `generic-question-observation.v1`로 기존 회원·공고·직무 관찰에 저장한다.
+`coverageVerified/reviewApproved/noQuestionsConfirmed`는 false다. 개인 조건을 본 결과를 다른 회원에게 공유하지 않는다.
+명시적 새 조회가 실패하면 이전 원문은 관찰 이력에 보존하지만 현재 결과는 새로운 부분 관찰일 수 있다.
+
+최초 페이지부터 읽기 요청 정책을 적용하며, 입력·업로드·동의·임시저장·최종 제출을 실행하지 않는다.
+페이지가 모델 판단 중 바뀌면 클릭 전에 이전 판단을 버리고 최대 두 번만 재관찰한다. 무한 재시도나
+쓰기 재전송은 없다. 지원서 생성이나 동의가 필요한 다음 단계는 자동 확인 완료로 표시하지 않는다.
+
+## 작업 화면 확인
+
+웹은 작업 상태를 조회한다. `local-work-preview.v1`을 포함한 PC 앱은 공고 문항/자동 지원 화면의
+`현재 작업 화면 보기` 버튼으로 해당 PC·같은 회원·같은 작업의 현재 화면을 볼 수 있다. 로컬 IPC에
+`previewStatus/previewCapture`를 추가하며 서버 이미지 API를 만들지 않는다. 사진은 메모리에서만
+표시하고 로그인·인증·확인할 수 없는 외부 프레임을 제외한다. 계정·작업·페이지가 바뀌면 이전 이미지를 지운다.
+
+등록된 어댑터는 공식 API처럼 검증된 사이트별 최적화가 필요한 경우에만 추가한다.
+범용 경로는 사이트마다 전용 스크립트를 요구하지 않지만 모든 채용 사이트 완주를 보장하지 않는다.
