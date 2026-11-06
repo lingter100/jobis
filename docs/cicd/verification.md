@@ -1,5 +1,11 @@
 # CI/CD 검증 기록
 
+## 2026-11-06 지원서 자동 입력 개발 연결
+
+Jenkins develop #133은 `b3a74a5cd615387fea10ee650da19f079d1304b2`를 배포하고 공개 앱 `0.1.0-preview.260`을 게시했다. 실제 다운로드 파일 해시 확인, 기존 개발 DB V1~28 보존/V29~47 적용, 웹·API·AI health, 개발 API→GPU 두4B 왕복, 실제 회원의 앱 기기 연결·새 프로세스 재연결을 확인했다. 계정의 지원 자료는0건이므로 전체 입력·저장 성공을 주장하지 않는다.
+
+배포 뒤 개발 AI의2GiB OOM/137 재시작을 발견해, 기존 서버 여유 내에서 개발 컨테이너만4GiB로 복구했다. 앱 원래 코드의 공고10279건 조회가2121ms에 회복됐다. durable Compose 반영과 상세 증거는 [TS-0078](../records/troubleshooting/0078-automation-rollout-regressions.md), 범위·한계는 [EXP-0132 §9.22](../records/experiments/0132-packaged-repeat-material-flow.md), 사용 순서는 [서비스 연결 안내](automation-input-service.md)를 따른다. 최종 제출·운영 변경·추가 학습은 없다. 아래 기록은 각 과거 시점의 상태다.
+
 2026-10-27 현재 팀원 승인 의무는 [ADR-0058](../adr/0058-optional-peer-approval.md)로 폐지했다. 아래 승인 관련 내용은 당시 검증 기록이며 현재의 병합 조건으로 적용하지 않는다.
 
 - 기준일: 2026-10-22
