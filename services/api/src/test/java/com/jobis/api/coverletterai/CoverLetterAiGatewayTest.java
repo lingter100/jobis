@@ -127,7 +127,8 @@ class CoverLetterAiGatewayTest {
             "COVER_LETTER_AI_SCHEMA_MISMATCH",
             "COVER_LETTER_AI_CONTENT_FILTERED",
             "COVER_LETTER_AI_PROVIDER_REJECTED",
-            "COVER_LETTER_AI_INVALID_REQUEST")) {
+            "COVER_LETTER_AI_INVALID_REQUEST",
+            "COVER_LETTER_AI_INTERNAL_ERROR")) {
       response = "{\"detail\":\"" + code + "\"}";
       assertThatThrownBy(
               () ->
