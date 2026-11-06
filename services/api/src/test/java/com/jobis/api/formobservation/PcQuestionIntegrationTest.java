@@ -65,7 +65,7 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
   @Test void cancelRevokeAndReplacementRejectOldWork(){
     var d=paired();String app=app();pc.enqueue(1,app,id(d),true);var first=claim(d);
     pc.cancel(1,app,job(first));assertThatThrownBy(()->pc.event(id(d),token(d),job(first),gen(first),lease(first),1,"running",null)).hasMessage("PC_LEASE_LOST");
-    pc.enqueue(1,app,id(d),true);var second=claim(d);pc.enqueue(1,app,id(d),true);
+    pc.enqueue(1,app,id(d),true);var second=claim(d);pc.enqueue(1,app,id(d),true,true);
     assertThat(pc.view(1,app,job(second)).get("state")).isEqualTo("cancelled");
     pc.revoke(1,id(d));assertThatThrownBy(()->claim(d)).hasMessage("PC_DEVICE_REVOKED_OR_EXPIRED");
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job WHERE state='cancelled'",Integer.class)).isEqualTo(3);
@@ -111,5 +111,52 @@ class PcQuestionIntegrationTest extends LocalQuestionIntegrationTest {
     var expected=Instant.parse("2026-10-27T06:00:01.123456Z");
     assertThat(PcQuestionService.instant(Map.of("expires_at",java.time.LocalDateTime.ofInstant(expected,java.time.ZoneOffset.UTC)),"expires_at")).isEqualTo(expected);
     assertThat(PcQuestionService.instant(Map.of("expires_at",Timestamp.from(expected)),"expires_at")).isEqualTo(expected);
+  }
+  @Test void duplicateClickAndParallelRetryKeepTheSameRunningCollection()throws Exception{
+    var d=paired();String app=app();var queued=pc.enqueue(1,app,id(d),true);var running=claim(d);
+    try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+      var a=pool.submit(()->pc.enqueue(1,app,id(d),true));
+      var b=pool.submit(()->pc.enqueue(1,app,id(d),true));
+      assertThat(job(a.get())).isEqualTo(job(queued));assertThat(job(b.get())).isEqualTo(job(queued));
+    }
+    assertThat(pc.view(1,app,job(running)).get("state")).isEqualTo("running");
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job",Integer.class)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM local_question_request",Integer.class)).isEqualTo(1);
+    assertThatThrownBy(()->pc.enqueue(1,app,id(d),false)).hasMessage("PC_QUESTION_ALREADY_RUNNING");
+  }
+  void completePreview(Map<String,Object>d,String app,boolean auth){
+    pc.enqueue(1,app,id(d),auth);var j=claim(d);
+    var value=auth?extended((String)j.get("requestId")):result((String)j.get("requestId"));
+    pc.complete(id(d),token(d),job(j),gen(j),lease(j),bytes(value));
+  }
+  @Test void cachedQuestionsWorkWithoutPcAndDoNotCreateRequestsOrRevisions()throws Exception{
+    var d=paired();String app=app();completePreview(d,app,true);
+    var before=jdbc.queryForMap("SELECT * FROM form_workspace WHERE application_id=?",app);
+    var saved=workspace.get(1,app).get("observation");
+    mvc.perform(post("/api/v1/application-form-workspaces/"+app+"/pc-jobs").with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"includeAuthenticated\":true}"))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("cached"));
+    assertThat(pc.enqueue(1,app,null,false).get("state")).isEqualTo("cached");
+    assertThat(workspace.get(1,app).get("observation")).isEqualTo(saved);
+    assertThat(jdbc.queryForMap("SELECT * FROM form_workspace WHERE application_id=?",app)).isEqualTo(before);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pc_question_job",Integer.class)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM private_form_observation",Integer.class)).isEqualTo(1);
+    assertThatThrownBy(()->pc.enqueue(2,app,null,false)).hasMessage("FORM_WORKSPACE_NOT_FOUND");
+  }
+  @Test void previewDoesNotSatisfyAuthenticatedMetadataAndRefreshPreservesHistory(){
+    var d=paired();String app=app();completePreview(d,app,false);
+    assertThatThrownBy(()->pc.enqueue(1,app,null,true)).hasMessage("PC_DEVICE_REQUIRED");
+    var prior=workspace.get(1,app).get("observation");
+    assertThat(pc.enqueue(1,app,id(d),false,true).get("state")).isEqualTo("queued");
+    assertThat(workspace.get(1,app).get("observation")).isEqualTo(prior);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM private_form_observation",Integer.class)).isEqualTo(1);
+  }
+  @Test void changedWorkspaceOrSourceCannotReuseOldQuestions(){
+    var d=paired();String app=app();completePreview(d,app,false);
+    jdbc.update("UPDATE form_workspace SET revision=revision+1 WHERE application_id=?",app);
+    assertThatThrownBy(()->pc.enqueue(1,app,null,false)).hasMessage("PC_DEVICE_REQUIRED");
+    org.mockito.Mockito.when(gateway.target(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
+      .thenReturn(Map.of("changed","target"));
+    assertThatThrownBy(()->pc.enqueue(1,app,null,false)).hasMessage("SOURCE_POSITION_CHANGED");
   }
 }
