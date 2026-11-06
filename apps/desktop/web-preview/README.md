@@ -31,7 +31,8 @@ node apps/desktop/web-preview/smoke.mjs
 - Electron 전용 세션 안에서 개발 웹 출처의 정적 요청만 패키지로 처리하고, `/api/`와 외부 요청은 정상 TLS로 전송한다. 파일 경로 이탈·렌더러 Node 접근·임의 프로토콜을 차단한다.
 - 기존 브라우저/PC 연결 앱의 로그인은 복사하지 않는다. 로컬 앱 데이터는 별도 사용자 폴더에 보관한다.
 - 외부 링크는 기본 브라우저에서 열린다. Google OAuth는 별도 데스크톱 인증 설계와 실제 검증이 필요하다. 일반 로그인 화면과 인증 API 연동 여부는 별도로 기록한다.
-- 174 후속으로 기존 PcAgent를 같은 앱에 포함한다. `/pc-connect/`와 `/auto-apply/`에서 이 앱을 본인 계정에 연결·해제한다. 현재 실행 가능한 기능은 LG 문항 조회이며 전체 이력 입력·첨부·임시저장은 별도 완료 검증이 필요하다. 최종 제출·코드 서명·사용자 PC 자동 설치는 포함하지 않는다.
+- 기존 PcAgent와 범용 자동지원 실행기를 같은 앱에 포함한다. `/pc-connect/`와 `/auto-apply/`에서 이 앱을 본인 계정에 연결·해제한다. LG 문항 조회와 함께, `/auto-apply/`에서 선택한 저장 이력·답변·파일의 범위를 승인하면 입력·첨부·임시저장 및 별도 읽기 재조회를 실행한다. 기존 전송 기록 복구는 지원되는 프로토콜과 원래 영수증 검증을 통과할 때만 가능하다. 기능 포함은 모든 사이트의 입력 정확도나 전체 완료를 보장하지 않으며, 실제 완료 범위는 작업 영수증·저장·재조회 결과로 구분한다. 최종 제출·코드 서명·사용자 PC 자동 설치는 포함하지 않는다.
+- 앱에는 브라우저와 PC 실행기가 포함되며 모델 가중치는 포함하지 않는다. 자동지원에는 현재 로그인 계정에 연결된 PC, 중앙 API의 양식 작업·범위 승인 기능 활성화, AI 서버의 행동 제안·자료 매칭·반복 이력 배정 모델 연결이 필요하다. 중앙 또는 모델이 준비되지 않으면 앱 설치만으로 입력을 시작할 수 없다. `build-info.json`의 `automationCapabilities`는 포함된 실행 계약을 기록하며 서버 가용성·자료 권한·실제 완료를 대신하지 않는다.
 - 220부터 격리된 preload가 `window.jobisDesktop = { isDesktop: true, version }`를 읽기 전용으로 제공한다. 221부터 `/auto-apply/`는 앱 버전을 서버와 비교하고 일반 브라우저에는 다운로드 버튼을 표시한다. 이 값은 인증·인가·자동화 준비 여부의 근거가 아니다.
 - portable 시험 앱이므로 설치 없이 실행하며, 서명되지 않은 파일에 Windows 경고가 나타날 수 있다.
 - Playwright와 맞는 Windows Chromium을 `resources/automation-browser`에 포함한다. `JOBIS_DESKTOP_BROWSER_DIR`로 이미 준비된 브라우저를 빌드에 재사용할 수 있다. 지정한 폴더에 맞는 revision이 없으면 실패한다. 기본 경로가 비어 있으면 공식 Playwright CLI로 빌드 시 준비한다. 사용자 실행 중에는 다운로드하지 않는다.
@@ -68,5 +69,7 @@ node apps/desktop/web-preview/smoke.mjs
 ## MR 병합 자동 배포 (S15P31B103-223)
 
 develop의 새 SHA마다 CI가 다음 preview 번호를 예약하고 Windows exe·앱 내장 버전·파일 속성·latest JSON에 반영한다. 같은 SHA 재실행은 같은 파일을 재사용한다. 웹 배포가 확인된 뒤에만 최신 파일을 게시하며 운영/master는 대상이 아니다. [서버 준비·실패 복구·검증 절차](../../../docs/cicd/desktop-preview.md)를 따른다.
+
+배포 준비 폴더에는 웹 셸뿐 아니라 같은 SHA의 `apps/desktop/src`와 `services/runner/src`도 포함한다. `automation-bundle.test.mjs`는 그 격리된 폴더에서 실제 main/preload를 묶어 IPC·PcAgent·범용 실행기·공용 네트워크 보안 코드의 의존성이 빠지지 않았는지 검사한다. 이 CPU 검사는 설치 파일 실행이나 실제 사이트 검증을 대신하지 않는다.
 
 로컬 `node build.mjs`는 수동 시험용이며 기본 버전을 공개 게시하지 않는다. CI 빌드는 같은 SHA의 dev 정적 이미지를 사용하고, 버전 문자열은 컴파일 시 고정한다. `googleClientConfigured: null`은 dev 웹 이미지의 설정을 재사용했다는 의미이며 실제 Google 로그인 검증을 뜻하지 않는다.
