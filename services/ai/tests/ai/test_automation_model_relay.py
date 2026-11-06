@@ -3,6 +3,7 @@
 import copy
 import json
 import socket
+import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -207,6 +208,54 @@ def test_gpu_worker_malformed_task_types_fail_closed(key, value):
     task = task_body()
     task[key] = value
     assert worker_module.task_valid(task) is False
+
+
+@pytest.mark.parametrize("port", ["", "0", "65536", "-1", "+443", "443/path", "1.2", " 443", 443, True])
+def test_gpu_worker_tunnel_port_is_trusted_strict_configuration(port):
+    with pytest.raises(worker_module.WorkerError, match="CONNECT_PORT_INVALID"):
+        worker_module.RelayWorker(worker_module.DEFAULT_ORIGIN, TOKEN, connect_port=port)
+
+
+def test_gpu_worker_tunnel_preserves_origin_host_sni_and_tls_verification():
+    observed = []
+
+    def remote(request):
+        observed.append(request)
+        assert str(request.url) == "https://127.0.0.1:30443"+PREFIX+"/next"
+        assert request.headers["Host"] == "k15b103.p.ssafy.io:28443"
+        assert request.extensions["sni_hostname"] == "k15b103.p.ssafy.io"
+        assert request.headers["Authorization"] == "Bearer "+TOKEN
+        assert "cookie" not in request.headers
+        return httpx.Response(200, json={"task": None}, headers={"set-cookie": "private=marker"})
+
+    worker = worker_module.RelayWorker(worker_module.DEFAULT_ORIGIN, TOKEN, connect_port="30443")
+    tls = worker.public._transport._pool._ssl_context
+    assert tls.check_hostname is True and tls.verify_mode == ssl.CERT_REQUIRED
+    assert worker.public.follow_redirects is False and worker.public.trust_env is False
+    assert worker.connect_origin == "https://127.0.0.1:30443"
+    worker.public.close()
+    worker.public = httpx.Client(transport=httpx.MockTransport(remote), follow_redirects=False, trust_env=False)
+    assert worker.once() is False
+    assert worker.once() is False
+    assert len(observed) == 2 and worker.model_requests == 0
+    worker.close()
+
+
+def test_gpu_worker_default_connection_is_unchanged_and_tunnel_redirect_not_followed():
+    assert worker_module.connection_target(worker_module.DEFAULT_ORIGIN, None) == (
+        worker_module.DEFAULT_ORIGIN, {}, {})
+    calls = []
+
+    def redirect(request):
+        calls.append(request)
+        return httpx.Response(307, headers={"Location": "https://different.example.test/"})
+
+    worker = worker_module.RelayWorker(worker_module.DEFAULT_ORIGIN, TOKEN, connect_port="65535",
+                                      public=httpx.Client(transport=httpx.MockTransport(redirect), follow_redirects=False))
+    with pytest.raises(worker_module.WorkerError, match="HTTP_ERROR"):
+        worker.once()
+    assert len(calls) == 1 and worker.model_requests == 0
+    worker.close()
 
 
 @pytest.mark.parametrize("role,port", [("old", 8894), ("new", 8893)])

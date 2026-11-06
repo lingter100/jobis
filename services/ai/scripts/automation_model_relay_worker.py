@@ -2,6 +2,8 @@
 
 서버 토큰은 AUTOMATION_MODEL_RELAY_TOKEN 환경 변수로만 받는다. 실제 배포 주소는
 AUTOMATION_MODEL_RELAY_ORIGIN(기본 develop HTTPS)이며 redirect·환경 proxy·쿠키를 쓰지 않는다.
+선택적 CONNECT_PORT는 미리 승인·구성된 SSH 터널의 loopback 포트이며 TLS 검증은 원래
+origin 호스트를 유지한다. 작업 데이터에서는 이 포트나 TLS 설정을 받을 수 없다.
 모든 작업의 role/route/model을 다시 검사하고 고정 loopback 모델만 호출한다.
 """
 
@@ -44,6 +46,19 @@ def public_origin(value):
         return value.rstrip("/")
     except (ValueError, TypeError):
         raise WorkerError("RELAY_HTTPS_ORIGIN_REQUIRED") from None
+
+
+def connection_target(origin, connect_port):
+    if connect_port is None:
+        return origin, {}, {}
+    if (not isinstance(connect_port, str) or not re.fullmatch(r"[0-9]{1,5}", connect_port)
+            or not 1 <= int(connect_port) <= 65535):
+        raise WorkerError("RELAY_CONNECT_PORT_INVALID")
+    configured = httpx.URL(origin)
+    # 공식 HTTPX sni_hostname은 인증서 이름 검증에도 사용된다.
+    # https://www.python-httpx.org/advanced/extensions/#sni_hostname
+    return (f"https://127.0.0.1:{int(connect_port)}", {"Host": configured.netloc.decode("ascii")},
+            {"sni_hostname": configured.raw_host.decode("ascii")})
 
 
 def read_json(response, limit, *, deadline=None, monotonic=time.monotonic):
@@ -111,11 +126,13 @@ def failure(code, status=502):
 
 
 class RelayWorker:
-    def __init__(self, origin, token, *, public=None, local=None, sleep=time.sleep, monotonic=time.monotonic):
+    def __init__(self, origin, token, *, connect_port=None, public=None, local=None,
+                 sleep=time.sleep, monotonic=time.monotonic):
         self.origin = public_origin(origin)
         if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
             raise WorkerError("RELAY_STRONG_TOKEN_REQUIRED")
-        self.headers = {"Authorization": "Bearer " + token}
+        self.connect_origin, host, self.extensions = connection_target(self.origin, connect_port)
+        self.headers = {"Authorization": "Bearer " + token, **host}
         # 별도 client를 써서 공개 서버 토큰이 모델 서버에 전달되지 않게 한다.
         self.public = public or httpx.Client(verify=True, trust_env=False, follow_redirects=False, timeout=10)
         self.local = local or httpx.Client(trust_env=False, follow_redirects=False, timeout=40)
@@ -126,7 +143,8 @@ class RelayWorker:
     def _public(self, suffix, payload, maximum):
         # 응답 Set-Cookie는 저장되더라도 다음 요청에 보내지 않는다.
         self.public.cookies.clear()
-        with self.public.stream("POST", self.origin+PREFIX+suffix, headers=self.headers, json=payload) as response:
+        with self.public.stream("POST", self.connect_origin+PREFIX+suffix, headers=self.headers,
+                                extensions=self.extensions, json=payload) as response:
             if response.status_code != 200:
                 if response.status_code == 409:
                     raise WorkerError("RELAY_STALE_RESULT")
@@ -192,7 +210,8 @@ def main():
     parser.add_argument("--check-config", action="store_true", help="설정만 검사하며 네트워크를 호출하지 않음")
     args = parser.parse_args()
     worker = RelayWorker(os.environ.get("AUTOMATION_MODEL_RELAY_ORIGIN", DEFAULT_ORIGIN),
-                         os.environ.get("AUTOMATION_MODEL_RELAY_TOKEN", ""))
+                         os.environ.get("AUTOMATION_MODEL_RELAY_TOKEN", ""),
+                         connect_port=os.environ.get("AUTOMATION_MODEL_RELAY_CONNECT_PORT"))
     if args.check_config:
         worker.close()
         print(json.dumps({"configured": True, "network_requests": 0, "models_started": 0}))
