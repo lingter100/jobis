@@ -9,7 +9,7 @@ import { genericReadbackExpectation,verifyGenericReadback } from './generic-acti
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from './generic-save-recovery.mjs';
-import { genericProgressHistory,genericProgressVersion,genericCompletedAction } from './generic-action-progress.mjs';
+import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
@@ -180,6 +180,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       sequence++;
       await coverage.observe(snapshot,sequence);
       const observation=snapshot.observation;
+      journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
         genericRequire(observation.pageRevision===journal.pendingResumeRevision,'PC_GENERIC_RESUME_VALUE_CHANGED');
         delete journal.pendingResumeRevision;
@@ -253,6 +254,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await persist(journal.completion.blocked?'needs_review':'save_prepared');
         genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
       }
+      const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
+      if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,
+        'PC_GENERIC_CLICK_NO_PROGRESS');
       const materialTarget=await genericActionMaterialTarget(snapshot,proposal.suggestion);
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
@@ -316,6 +320,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
           acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
         journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+        if(clickTargetSha256&&receipt.writeAttempted&&!receipt.alreadyMatched&&!receipt.saveRequested)
+          journal.clickProgress.dispatches.push({targetSha256:clickTargetSha256,operationId:receipt.operationId,sequence});
         if(receipt.saveRequested&&protocol?.state.recovery){
           journal.readbackExpectations??=[];journal.readbackExpectations.push(...protocol.recoveryExpectations(receipt.operationId));
         }
@@ -393,6 +399,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       reason==='PC_INPUT_MATERIAL_UNCERTAIN'?'어떤 승인 자료를 이 항목에 넣을지 확정하지 못했어요. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다.':
       reason==='PC_INPUT_SOURCE_RECORD_UNCERTAIN'?'이 학력·경력 묶음에 어떤 승인 이력을 넣을지 확정하지 못했어요. 다른 이력과 섞거나 완료한 입력을 반복하지 않고 멈췄습니다.':
       reason==='PC_GENERIC_SOURCE_INSTRUCTIONS_UNCONFIRMED'?'이력의 입력 순서와 양식 안내를 모두 확인하지 못해 멈췄어요. 순서를 추측하거나 완료한 입력을 반복하지 않습니다.':
+      reason==='PC_GENERIC_CLICK_NO_PROGRESS'?'같은 항목을 눌러도 화면이나 선택 상태가 달라지지 않아 멈췄어요. 완료한 입력·첨부를 반복하거나 임시저장을 자동으로 진행하지 않습니다.':
       reason==='PC_GENERIC_UNREAD_FRAME'?'확인할 수 없는 다른 출처의 입력 영역이 있어 저장을 멈췄어요. 현재 입력은 보존했습니다.':
       reason==='PC_GENERIC_INCOMPLETE_FORM'?`입력·첨부 확인이 필요한 항목이 있어 저장을 멈췄어요: ${
       [...journal.completion.missingRequired,...journal.completion.mismatchedApproved,...journal.completion.pendingUploads,

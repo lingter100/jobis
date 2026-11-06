@@ -57,6 +57,12 @@ export function genericProgressVersion(coverage){
     .map(row=>[row.fieldKey,row.status,row.operationId??null,row.materialRef??null,row.stateSha256??null]).sort());
 }
 
+/** 새 관찰 ID나 ACK만으로 클릭 예산을 되돌리지 않는다. 실제 관찰 상태가 달라져야 한다. */
+export function genericClickProgress(snapshot,previous){
+  const stateSha256=genericDigest([snapshot.pageUrl,snapshot.observation.pageRevision]);
+  return previous?.stateSha256===stateSha256?previous:{stateSha256,dispatches:[]};
+}
+
 /** 검색어 ACK는 선택 완료가 아니다. 같은 항목·승인 원문·현재 값이 확인된 재입력만 막는다. */
 export function genericVerifiedQuery({snapshot,ref,coverage,receipts=[],expectations=[],knownMaterials,approvedMaterials=[],acknowledged=[]}){
   const field=coverage.field?.(snapshot,ref),target=snapshot.targets?.get(ref),meta=target?.meta;
