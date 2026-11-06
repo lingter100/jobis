@@ -21,7 +21,7 @@ public class CoverLetterAiService {
     this.usageGuard = usageGuard;
   }
 
-  public CoverLetterAiResult generate(long memberId, CoverLetterAiInput input) {
+  public CoverLetterAiResult generate(long memberId, CoverLetterAiInput input, String requestId) {
     usageGuard.acquire(memberId);
     try {
       var selected =
@@ -46,7 +46,7 @@ public class CoverLetterAiService {
               input.mode(),
               input.currentAnswer() == null ? "" : input.currentAnswer(),
               selected);
-      return validate(gateway.generate(request), selected, input.maxLength());
+      return validate(gateway.generate(request, requestId), selected, input.maxLength());
     } finally {
       usageGuard.release(memberId);
     }
