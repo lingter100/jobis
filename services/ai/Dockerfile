@@ -16,6 +16,8 @@ COPY scripts ./scripts
 
 FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen
+# 합성 DOM/반복 입력 회귀도 실제 headless Chromium으로 검증한다.
+RUN playwright install --with-deps chromium
 COPY modeling ./modeling
 COPY tests ./tests
 # GPU 없이 검증하는 출력 계약·후처리·묶음 실행 진입점을 시험 이미지에 포함한다.
