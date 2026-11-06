@@ -6,7 +6,7 @@ import { ProtectedStore } from "./protected-store.mjs";
 import { InputJobClient } from "./input-job-client.mjs";
 import { ApprovedInputClient } from "./approved-input-client.mjs";
 import { runInputJob } from "./input-job-runner.mjs";
-import { openInputPage, openInputLogin, openInputReadback } from "./input-page-browser.ts";
+import { openInputPage, openInputLogin, openInputReadback, openInteractiveInputReadback } from "./input-page-browser.ts";
 import { InputSiteSessions,captureInputState,inputSessionPolicy } from "./input-site-session.mjs";
 import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
@@ -30,6 +30,7 @@ import { openGenericQuestionPage } from './generic-question-browser.mjs';
 import { runGenericQuestionTask } from './generic-question-runner.mjs';
 import { startEgressProxy } from '../../../services/runner/src/proxy.ts';
 import { createAutomationPreview } from './automation-preview.mjs';
+import { createAutomationInteraction } from './automation-interaction.mjs';
 
 export const WEB_ORIGIN="https://k15b103.p.ssafy.io:28443";
 type Device={deviceId:string;credential:string;connectionCode:string;expiresAt:string;ownerId?:string};
@@ -51,9 +52,12 @@ export class PcAgent {
   private genericRechecks=new GenericRecheckClient(this.client);
   private pausedGeneric:ReturnType<typeof createGenericPausedSessions>;
   private preview:ReturnType<typeof createAutomationPreview>;
+  private interaction:ReturnType<typeof createAutomationInteraction>;
+  private legacyInteraction=false;
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});
-      this.preview=createAutomationPreview({getOwner:async()=>this.activeOwner?this.activeOwner():this.device?.ownerId??null,onChange:changed});}
+      this.preview=createAutomationPreview({getOwner:async()=>this.activeOwner?this.activeOwner():this.device?.ownerId??null,onChange:changed});
+      this.interaction=createAutomationInteraction({getOwner:async()=>this.activeOwner?this.activeOwner():this.device?.ownerId??null,onChange:changed,pollMs:1000});}
   private async checkAppOwner(){
     if(!this.activeOwner)return;
     let owner:string|null;
@@ -64,6 +68,9 @@ export class PcAgent {
   status(){return {...this.statusValue};}
   async previewStatus(){return this.preview.status();}
   async previewCapture(request:any){return this.preview.capture(request);}
+  async interactionStatus(){return this.legacyInteraction?{available:false,reasonCode:'PC_INTERACTION_UNSUPPORTED'}:this.interaction.status();}
+  async takeControl(request:any){await this.checkAppOwner();return this.interaction.takeControl(request);}
+  async returnControl(request:any){await this.checkAppOwner();return this.interaction.returnControl(request);}
   private publish(state:string,message:string){this.statusValue={...this.statusValue,state,message};this.changed();}
   async start(){
     try{this.device=await this.store.read("device");
@@ -187,6 +194,7 @@ export class PcAgent {
   }
   private async executeInput(job:any){
     if(job.executionMode==='generic-action.v1'){await this.executeGenericInput(job);return;}
+    this.legacyInteraction=true;
     const device=this.device!;const controller=new AbortController();this.controller=controller;
     try {
       await runInputJob({job,device,jobs:this.inputJobs,materials:new ApprovedInputClient(this.client),store:this.store,
@@ -214,7 +222,7 @@ export class PcAgent {
         }),
       });
     } catch { /* 실행기는 원문 없이 실패 상태를 중앙에 남긴다. 기존 문항 조회는 다음 주기에 계속한다. */ }
-    finally {this.controller=null;}
+    finally {this.legacyInteraction=false;this.controller=null;}
   }
   /** 중앙이 명시한 신규 실행 모드만 연결한다. 제안 응답은 입력 승인으로 사용하지 않는다. */
   private async executeGenericInput(job:any,resumeState?:any){
@@ -224,12 +232,15 @@ export class PcAgent {
       if(this.stopped)throw Error('PC_INPUT_CANCELLED');
       if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
       if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
-    let preview:any;
-    const observe=(session:any)=>{try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.id,kind:'generic_input',page:session.page});}catch{/* 선택적 화면 확인 실패는 실행을 막지 않는다. */}return session;};
+    let preview:any,interaction:any;
+    const observe=(session:any)=>{try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.id,kind:'generic_input',page:session.page});}catch{/* 선택적 화면 확인 실패는 실행을 막지 않는다. */}
+      if(session.interactiveWindow)interaction=this.interaction.register({ownerId:device.ownerId,jobId:job.id,kind:'generic_input',
+        page:session.page,window:session.interactiveWindow,assertCurrent:check,signal:controller.signal});return session;};
     if(resumeState?.session)observe(resumeState.session);
     try{
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
+        interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
         signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
         notify:(state:string,message:string)=>{preview?.setPhase(state==='waiting_auth'?'authentication':state==='applying'?'applying':state.includes('review')?'waiting_user':'observing');this.statusValue.lastJob=message;this.publish(state,message);},
         openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
@@ -244,12 +255,12 @@ export class PcAgent {
           capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,
             ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
           // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
-          openPage:(url:string,abort:AbortSignal,state:any)=>openInputReadback(url,this.executablePath,abort,state),
+          openPage:(url:string,abort:AbortSignal,state:any)=>openInteractiveInputReadback(url,this.executablePath,abort,state),
           openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
         })),
       });
     }catch{/* 실행기가 보호 기록과 중앙 실패 상태를 보존한다. 자동 재입력하지 않는다. */}
-    finally{if(this.pausedGeneric.occupied)preview?.setPhase('waiting_user');else preview?.close();this.controller=null;}
+    finally{if(this.pausedGeneric.occupied)preview?.setPhase('waiting_user');else preview?.close();await interaction?.close();this.controller=null;}
   }
   private async executeGenericRecheck(){
     const device=this.device!,controller=new AbortController();this.controller=controller;
@@ -323,6 +334,7 @@ export class PcAgent {
     }};
   }
   private async closeBrowsers(){
+    await this.interaction.close();
     this.preview.clear();
     await this.pausedGeneric.close(this.stopped?'app_stopped':'connection_or_account_closed');
     await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
@@ -347,6 +359,7 @@ export class PcAgent {
       let result;
       if(job.adapterId==='generic-question.v1')result=await this.executeGenericQuestion(job,device,event,controller.signal);
       else{
+        this.legacyInteraction=true;
         const adapter=questionAdapter(job.adapterId,job.applicationUrl);
         const context=await this.context(adapter.id,adapter.startUrl);page=context.pages()[0]||await context.newPage();
         if(new URL(page.url()).origin!==new URL(adapter.startUrl).origin)await page.goto(adapter.startUrl,{waitUntil:"domcontentloaded",timeout:30000});
@@ -372,15 +385,15 @@ export class PcAgent {
         await this.client.event(device,job,++seq,"failed",errorCode).catch(()=>{});
       }
       this.publish("ready",controller.signal.aborted?"요청이 취소되거나 실행 시간이 끝났어요.":"문항 확인을 마치지 못했어요. 웹에서 상태를 확인해 주세요.");
-    }finally{clearInterval(heartbeat);await events.catch(()=>{});await this.closeBrowsers();this.controller=null;}
+    }finally{this.legacyInteraction=false;clearInterval(heartbeat);await events.catch(()=>{});await this.closeBrowsers();this.controller=null;}
   }
   private async executeGenericQuestion(job:Job,device:Device,event:(state:'running'|'waiting_auth')=>Promise<void>,signal:AbortSignal){
-    let session:any,preview:any;
+    let session:any,preview:any,interaction:any;
     const check=async()=>{signal.throwIfAborted();await this.checkAppOwner();
       if(this.device?.deviceId!==device.deviceId||this.device?.ownerId!==job.ownerId)throw Error('PC_SESSION_OWNER_CHANGED');
       if(Date.now()>=Date.parse(job.expiresAt))throw Error('PC_JOB_CANCELLED');};
     const open=async(applicationUrl:string,loginUrl?:string)=>{
-      preview?.close();await session?.close();
+      await interaction?.close();preview?.close();await session?.close();
       let requireObservedLogin=!!loginUrl;
       session=await openAuthenticatedInput({job:{...job,applicationUrl},device,sessions:new InputSiteSessions(this.store),signal,check,
         authChanged:async(required:boolean)=>{preview?.setPhase('authentication');await event(required?'waiting_auth':'running');},
@@ -394,6 +407,8 @@ export class PcAgent {
         openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
       });
       try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.jobId,kind:'generic_question',page:session.page});}catch{/* 선택적 보기 기능이다. */}
+      if(session.interactiveWindow)interaction=this.interaction.register({ownerId:device.ownerId,jobId:job.jobId,kind:'generic_question',
+        page:session.page,window:session.interactiveWindow,assertCurrent:check,signal});
       return session;
     };
     try{
@@ -401,8 +416,9 @@ export class PcAgent {
       return await runGenericQuestionTask({job,device,session,assertCurrent:check,signal,
         authenticate:({applicationUrl,loginUrl}:{applicationUrl:string;loginUrl:string})=>open(applicationUrl,loginUrl),
         transport:{suggest:(d:any,j:any,body:any,abort:AbortSignal)=>this.client.questionSuggestions(d,j,body,abort)},
+        interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
         onPhase:(phase:string)=>preview?.setPhase(phase)});
-    }finally{preview?.close();await session?.close();}
+    }finally{await interaction?.close();preview?.close();await session?.close();}
   }
   async forget(){
     this.controller?.abort();await this.closeBrowsers();
