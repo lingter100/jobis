@@ -14,6 +14,7 @@ from app.ai.web_action_protocol import (
     draft_save_review_messages,
     pending_record_selection_refs,
     pending_record_selection_review_messages,
+    pending_unbound_selection_refs,
     validate_action,
 )
 
@@ -168,6 +169,65 @@ def test_attachment_in_same_dom_group_is_counted_separately_from_profile_record(
         field["scope"] = "s1"
     freeze(value, progress)
     assert pending_record_selection_refs(value) is None
+
+
+def unbound_observation():
+    value = observation()
+    progress = json.loads(value["history"][0])
+    for field in progress["fields"]:
+        field.pop("scope", None)
+        field.pop("record", None)
+    freeze(value, progress)
+    return value
+
+
+def test_unbound_complete_snapshot_proposes_selection_without_claiming_record_binding(monkeypatch):
+    monkeypatch.setenv("WEB_ACTION_MODEL_FORMAT", "v3")
+    value = unbound_observation()
+    before = copy.deepcopy(value)
+    assert pending_record_selection_refs(value) is None
+    assert pending_unbound_selection_refs(value) == ("e0",)
+    payload = json.loads(messages_for_model("same-model", value)[1]["content"])
+    assert payload["phase"] == "unbound_pending_selection_review"
+    assert all(payload[key] == normalize(value)[key] for key in normalize(value))
+    assert all("record" not in field for field in payload["verified_progress"]["fields"])
+    assert action_targets(value)["select"] == ["e0"]
+    assert not action_targets(value)["click"]
+    assert validate_action({"action": "needs_user_input", "element_ref": None}, value)
+    for action, ref in [("click", "e7"), ("click", "e5"), ("fill", "e1"), ("upload", "e4"), ("done", None)]:
+        with pytest.raises(ValueError, match="ACTION_(TARGET|PHASE)_INCOMPATIBLE"):
+            validate_action({"action": action, "element_ref": ref}, value)
+    assert value == before
+
+
+@pytest.mark.parametrize("change", ["scope", "record", "stale", "mask", "missing", "extra", "pending_file",
+    "overflow", "prior", "omitted", "counts", "unverified", "not_readonly", "disabled", "multiple", "missing_state", "save", "recovery"])
+def test_unbound_selection_does_not_infer_missing_or_contradictory_evidence(change):
+    value = unbound_observation()
+    progress = json.loads(value["history"][0])
+    if change in {"scope", "record"}: progress["fields"][1][change] = "s0" if change == "scope" else "g0"
+    elif change == "stale": value["elements"][0]["context"] = "다른 화면"
+    elif change == "mask": progress["confirmed_ref_mask"] = "11111000"
+    elif change == "missing": progress["fields"].pop()
+    elif change == "extra":
+        value["elements"].append({**value["elements"][1], "ref": "e8"})
+        progress["confirmed_ref_mask"] += "0"
+    elif change == "pending_file": progress["attachments"]["confirmed"] = 0
+    elif change == "overflow": progress["overflow"] = True
+    elif change == "prior": progress["prior_page_unprocessed"] = 1
+    elif change == "omitted": progress["omitted_fields"] = 1
+    elif change == "counts": progress["total"]["confirmed"] = 3
+    elif change == "unverified":
+        progress["fields"][0]["status"] = "existing_unverified"
+        progress["total"].update(unprocessed=0, existing_unverified=1)
+    elif change == "not_readonly": value["elements"][0]["readonly"] = False
+    elif change in {"disabled", "multiple"}: value["elements"][0][change] = True
+    elif change == "missing_state": del value["elements"][0]["stateSha256"]
+    elif change == "save": value["execution_state"]["save_status"] = "requested"
+    elif change == "recovery": progress["input_scope"] = "remaining_after_protocol_recovery"
+    if change == "stale": value["history"] = [json.dumps(progress)]
+    else: freeze(value, progress)
+    assert pending_unbound_selection_refs(value) is None
 
 
 @pytest.mark.parametrize("phase", ["selection", "draft"])
