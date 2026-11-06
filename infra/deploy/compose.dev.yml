@@ -7,6 +7,10 @@ services:
       - default
       - dev-database
   ai:
+    # 실제 개발 데이터 초기화 중 2GiB 한도 OOM(137)을 확인했다(TS-0078).
+    # 운영 설정은 유지하며 개발 컨테이너만 상한을 늘린다.
+    mem_limit: 4g
+    memswap_limit: 4g
     volumes:
       # 모델 가중치가 아닌 검증한 직렬화기 binding/parity만 읽기 전용으로 제공한다.
       - /etc/jobis/model-format:/app/model-format:ro
