@@ -61,14 +61,15 @@ export function FaqCenter() {
 
   return (
     <div className="flex-1 bg-white">
-      <section className="border-b border-[#e0edf3] bg-accent px-4 py-8 text-center text-[#243746] md:py-10">
+      <section className="mx-auto max-w-[1040px] border-b border-[#e1e7ed] px-4 pt-6 pb-5 text-[#243746] md:pt-8">
         <p className="mb-2 text-sm font-medium text-primary">잡이스 고객센터</p>
-        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">궁금한 점이 있으신가요?</h1>
+        <h1 className="text-2xl font-bold tracking-tight">자주 묻는 질문</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">이용 중 궁금한 내용을 검색하거나 문의를 남겨 주세요.</p>
         <InquiryDialog
           trigger={
             <button
               type="button"
-              className="mt-4 min-h-11 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-primary/90"
+              className="mt-4 min-h-11 rounded-lg border border-[#d8e2eb] bg-white px-4 text-sm font-semibold text-[#344054] hover:bg-accent"
             >
               문의 등록
             </button>
@@ -88,7 +89,7 @@ export function FaqCenter() {
             className="min-w-0 flex-1 text-base outline-none"
           />
         </label>
-        <h2 className="mb-5 text-xl font-bold text-[#222]">카테고리</h2>
+        <h2 className="mb-3 text-sm font-semibold text-[#475467]">주제별로 찾기</h2>
         <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {FAQ_CATEGORIES.map((name) => {
             const Icon = CATEGORY_ICON[name];

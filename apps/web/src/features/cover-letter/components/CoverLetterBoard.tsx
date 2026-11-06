@@ -66,11 +66,12 @@ export function CoverLetterBoard() {
             </Link>
           </div>
 
-          <p className="mt-3 rounded-lg bg-[#f0f5f9] px-3 py-2 text-xs leading-5 text-[#526273]">
+          <p className="mt-2 text-xs leading-5 text-[#667085]">
             내 계정으로 중앙에 저장한 문서입니다. 입력 승인과 최종 제출은 별도로 진행합니다.
           </p>
-          <label className="mt-3 flex h-12 items-center rounded-xl border border-[#d8e2eb] bg-white px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10 md:px-6">
+          <label className="mt-4 flex h-12 items-center gap-3 rounded-lg border border-[#d8e2eb] bg-white px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
             <span className="sr-only">자기소개서 검색</span>
+            <Search aria-hidden className="size-5 shrink-0 text-[#82909f]" />
             <input
               type="search"
               value={keyword}
@@ -78,7 +79,6 @@ export function CoverLetterBoard() {
               placeholder="자기소개서 제목을 검색하세요"
               className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[#aaa]"
             />
-            <Search aria-hidden className="size-6 text-[#aaa]" />
           </label>
 
           {keyword.trim() && coverLetters.length === 0 && (
