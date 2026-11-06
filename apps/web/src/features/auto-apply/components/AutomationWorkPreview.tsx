@@ -21,6 +21,8 @@ const reasonText: Record<string, string> = {
   PC_INTERACTION_WINDOW_CLOSED: "지원 페이지 창이 닫혔어요. 미저장 변경이 남아 있는지는 확인하지 못했어요. 작업 결과를 먼저 확인해 주세요.",
   PC_INTERACTION_WINDOW_UNAVAILABLE: "지원 페이지 창을 제어하지 못해 멈췄어요. 현재 작업과 저장 결과를 먼저 확인해 주세요.",
   PC_INTERACTION_REVIEW_REQUIRED: "직접 수정한 내용이나 페이지 상태를 자동으로 확인하지 못했어요. 승인한 자료와 충돌하는 값을 덮어쓰지 않고 멈췄어요.",
+  PC_INTERACTION_RETURN_FROM_APP_REQUIRED: "작업 창에서 Jobis 앱으로 돌아온 상태를 확인하지 못해 멈췄어요. 입력·저장은 다시 실행하지 않았어요.",
+  PC_INTERACTION_PAGE_CHANGED: "다른 사이트로 이동했거나 페이지 연결이 끊겨 이어갈 수 없어요. 현재 지원 페이지와 로그인 상태를 확인해 주세요.",
 };
 
 /** 기존 연결점을 유지하되 캡처 대신 실제 작업 브라우저의 제어권을 전환한다. */
