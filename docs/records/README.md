@@ -255,3 +255,4 @@
 | [EXP-0159](experiments/0159-question-cache-reuse.md) | 저장 문항 재사용과 중복 PC 요청 검증 | api | 계획 |
 | [EXP-0160](experiments/0160-generic-question-model-preview.md) | 범용 문항 수집과 로컬 작업 화면 연결 검증 | desktop | 로컬·모델 검증 완료 |
 | [EXP-0161](experiments/0161-live-browser-handoff.md) | 실제 작업 브라우저 인계와 입력 보존 검증 | desktop | 진행 중 |
+| [EXP-0162](experiments/0162-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |
