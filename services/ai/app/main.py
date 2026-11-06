@@ -343,7 +343,7 @@ class RecommendConditions(BaseModel):
     """필수 조건. 같은 조건 안은 OR, 조건끼리는 AND. 비우면 그 조건으로 거르지 않는다."""
     model_config = ConfigDict(extra="forbid")
     categories: list[Annotated[str, Field(max_length=30)]] = Field(default=[], max_length=12)
-    employmentTypes: list[Literal["신입", "경력", "인턴", "계약직"]] = Field(default=[], max_length=4)
+    employmentTypes: list[Literal["신입", "경력", "정규직", "인턴", "계약직"]] = Field(default=[], max_length=5)
     companyTypes: list[Literal["대기업", "공기업", "중견기업", "기타기업"]] = Field(default=[], max_length=4)
     regions: list[Literal[tuple(recommend.REGION_NAMES)]] = Field(default=[], max_length=len(recommend.REGION_NAMES))
 
