@@ -374,6 +374,19 @@ export function AccountSettings() {
               </span>
             ))}
           </div>
+          {hasLocalPassword && !hasGoogleLogin && (
+            <>
+              <Link
+                href={ROUTES.auth}
+                className="mt-3 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary"
+              >
+                Google 계정 연결
+              </Link>
+              <p className="mt-2 text-xs text-[#777]">
+                로그인 화면에서 현재 비밀번호를 확인한 뒤 연결해요.
+              </p>
+            </>
+          )}
         </div>
 
         <form className="mt-7" onSubmit={handleSubmit}>

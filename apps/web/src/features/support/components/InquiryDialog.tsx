@@ -154,7 +154,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             새 문의 작성
           </button>
           <Link
-            href={ROUTES.myInquiries}
+            href={ROUTES.support("inquiry")}
             className="flex h-12 flex-1 items-center justify-center rounded bg-primary font-medium text-white"
           >
             내 문의 내역
