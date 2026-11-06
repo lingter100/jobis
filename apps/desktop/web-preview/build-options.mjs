@@ -1,6 +1,6 @@
 // 포함된 계약 식별자다. 실제 사이트 전체 지원이나 최종 제출 완료를 의미하지 않는다.
 export const AUTOMATION_CAPABILITIES = Object.freeze([
-  "question_collection", "generic-question.v1", "local-work-preview.v1", "generic-action.v1", "generic-protocol-recovery.v1",
+  "question_collection", "generic-question.v1", "local-work-preview.v1", "local-browser-control.v1", "generic-action.v1", "generic-protocol-recovery.v1",
 ]);
 
 export function buildIdentity(version, revision) {

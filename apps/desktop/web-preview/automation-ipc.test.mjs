@@ -104,3 +104,24 @@ test('작업 화면은 허용된 앱 최상위 경로와 로그인에서만 읽�
  event.senderFrame.url=origin+'/auth/';await assert.rejects(()=>capture(event,request));
  assert.equal(captures,1);stop();assert.equal(handlers.size,0);
 });
+
+test('실제 창 제어 전환은 같은 앱·로그인·작업 식별자만 받고 추가 조작값과 중복 인자를 거부한다', async () => {
+ const {window,event}=fixture(),handlers=new Map();let loggedIn=false,takes=0,returns=0;
+ const id='11111111-1111-4111-8111-111111111111',request={jobId:id,controlId:id,revision:0};
+ const state={available:true,...request,kind:'generic_input',state:'ai_running'};
+ const stop=registerAutomationIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},window,origin,getFailure:()=>null,
+  getAgent:()=>({interactionStatus:async()=>state,takeControl:async value=>{assert.deepEqual(value,request);takes++;return{...state,state:'pause_requested'};},returnControl:async value=>{assert.deepEqual(value,request);returns++;return{...state,state:'resuming'};}}),
+  requireLogin:async()=>{if(!loggedIn)throw Error('LOGIN_REQUIRED');}});
+ const status=handlers.get('jobis:automation:interaction-status'),take=handlers.get('jobis:automation:take-control'),giveBack=handlers.get('jobis:automation:return-control');
+ await assert.rejects(()=>take(event,request),/LOGIN_REQUIRED/);loggedIn=true;
+ for(const path of ['/auto-apply/','/application-forms/','/jobs/view/','/cover-letters/write/']){event.senderFrame.url=origin+path;assert.equal((await status(event)).state,'ai_running');}
+ for(const args of [[],[request,{}],[{...request,url:'https://evil.test'}],[{...request,script:'save()'}],[{...request,revision:-1}],[{...request,jobId:'------------------------------------'}]]){
+  await assert.rejects(()=>take(event,...args));await assert.rejects(()=>giveBack(event,...args));
+ }
+ await assert.rejects(()=>take({...event,senderFrame:{...event.senderFrame}},request));
+ assert.equal(takes,0);assert.equal(returns,0);
+ assert.equal((await take(event,request)).state,'pause_requested');assert.equal(takes,1);assert.equal(returns,0);
+ assert.equal((await giveBack(event,request)).state,'resuming');assert.equal(returns,1);
+ event.senderFrame.url=origin+'/auth/';await assert.rejects(()=>giveBack(event,request));assert.equal(returns,1);
+ stop();assert.equal(handlers.size,0);
+});
