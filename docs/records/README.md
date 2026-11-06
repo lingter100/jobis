@@ -96,6 +96,7 @@
 | [TS-0053](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
 | [TS-0054](troubleshooting/0054-withdrawal-policy-member-fk.md) | 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패 | api | 해결 |
 | [TS-0055](troubleshooting/0055-cover-letter-ai-error-feedback.md) | 자소서 AI 실패 원인 피드백 누락 | api | 해결 |
+| [TS-0078](troubleshooting/0078-cover-letter-ai-exception-misclassification.md) | 자소서 AI 내부 예외의 요청 검증 오류 오분류 | ai | 해결 |
 
 ## 실험
 
