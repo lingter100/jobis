@@ -92,12 +92,14 @@ python services/ai/scripts/automation_model_supervisor.py "$MODEL_CONFIG" \
 작업자는 [automation_model_relay_worker.py](../../services/ai/scripts/automation_model_relay_worker.py)를 사용한다. 보호된 환경 설정 주입 후 다음 순서로 확인한다.
 
 ```bash
-python services/ai/scripts/automation_model_relay_worker.py --check-config
+python services/ai/scripts/automation_model_relay_worker.py \
+  --model-state-dir "$MODEL_STATE" --check-config
 # 설정·모델 준비·SSH 연결 확인 후, 운영자 승인으로 실행
-python services/ai/scripts/automation_model_relay_worker.py
+python services/ai/scripts/automation_model_relay_worker.py \
+  --model-state-dir "$MODEL_STATE"
 ```
 
-`--check-config`는 네트워크·모델을 호출하지 않는다. 작업자는 이미 실행된 두 모델을 사용하며 모델 서버나 학습을 시작하지 않는다. API 경로는 `/api/v1/automation-model-relay/{next,result,health}`이고 전용 토큰이 필요하다.
+개발 서비스 작업자는 감독기의 실제 `--run` 디렉터리를 `--model-state-dir`로 반드시 지정한다. `--check-config`는 현재 상태·프로세스 신원을 검사하지만 네트워크·모델은 호출하지 않는다. 작업자는 시작·작업 수신·모델 호출 직전에 manifest SHA와 감독기/모델의 PID·시작 시각·프로세스 그룹을 대조한다. 준비 상태 해제·감독기 종료·PID 재사용을 감지하면 모델 호출 없이 종료하고, 다른 감독기를 자동 채택하지 않는다. 이미 실행된 두 모델을 사용할 뿐 모델 서버나 학습을 시작하지 않는다. API 경로는 `/api/v1/automation-model-relay/{next,result,health}`이고 전용 토큰이 필요하다.
 
 정상 종료는 모델 감독기에 SIGTERM/SIGINT를 보내거나 다음 파일을 만든다.
 
@@ -105,7 +107,7 @@ python services/ai/scripts/automation_model_relay_worker.py
 touch "$MODEL_STATE/stop.request"
 ```
 
-감독기는 자신이 시작한 모델 그룹만 정리한다. 모델 종료·연속 health 실패·메모리 초과 때도 준비 상태를 내리고 종료하며, 자동 재시작하지 않는다. **모델 감독기는 relay 작업자와 SSH 터널의 수명까지 관리하지 않는다.** 운영자가 각각의 소유 프로세스를 기록하고 작업자 → 모델 → 전용 터널 순서로 종료한다. 이 수명 연결을 추가하기 전까지 세 프로세스가 자동으로 함께 복구된다고 가정하지 않는다.
+감독기는 자신이 시작한 모델 그룹만 정리한다. 모델 종료·연속 health 실패·메모리 초과 때도 준비 상태를 내리고 종료하며, 자동 재시작하지 않는다. 작업자는 감독기 상태에 결합되어 중단하지만 **SSH 터널까지 감독기가 종료하는 것은 아니다.** 운영자가 각각의 소유 프로세스를 기록하고 작업자 → 모델 → 전용 터널 순서로 종료한다. 세 프로세스가 자동으로 함께 복구된다고 가정하지 않는다.
 
 ## 배포 후 정상 여부 확인
 
