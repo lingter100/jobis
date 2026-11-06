@@ -84,21 +84,23 @@ function failure(error: unknown) {
   return error instanceof Error ? error.message : "작업 상태를 확인하지 못했습니다.";
 }
 
-export function InputJobPanel({
-  selection,
-  materials = [],
-  previewHash,
-  targetSummary,
-  grants,
-  onObserved,
-}: {
+type InputJobPanelProps = {
   selection: MaterialSelection;
   materials?: SelectedMaterial[];
   previewHash?: string;
   targetSummary?: InputTargetSummary;
   grants: InputApproval[];
   onObserved: (observationId: string) => void;
-}) {
+};
+
+export function InputJobPanel(props: InputJobPanelProps) {
+  const {selection, previewHash} = props;
+  // 승인 범위가 달라지면 조회·요청·동의 상태를 함께 폐기하고 이전 조회를 중단한다.
+  const scope = JSON.stringify([selection.expectedOwnerId, selection.postingId, selection.positionId, previewHash]);
+  return <ScopedInputJobPanel key={scope} {...props} />;
+}
+
+function ScopedInputJobPanel({selection, materials = [], previewHash, targetSummary, grants, onObserved}: InputJobPanelProps) {
   const isDesktop=useIsDesktop();
   const [devices, setDevices] = useState<Device[]>([]),
     [deviceId, setDeviceId] = useState("");
@@ -131,8 +133,6 @@ export function InputJobPanel({
   useEffect(() => {
     callback.current = onObserved;
   }, [onObserved]);
-  useEffect(() => { setRecoverySourceJobId(""); setConfirmed(false); },
-    [selection.expectedOwnerId, selection.postingId, selection.positionId, previewHash]);
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;

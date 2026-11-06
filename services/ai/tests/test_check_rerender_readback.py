@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 
 from modeling.form_agent.dom import observe
 from modeling.form_agent.executor import execute
+from modeling.form_agent.flow import observe_flow
 from modeling.form_agent.materials import Material, Materials
 from modeling.form_agent.policy import proposal
 
@@ -93,6 +94,50 @@ def test_already_matching_checkbox_does_not_receive_a_click(browser):
     try:
         assert execute(page, snapshot, action, materials, {"about://"})["verified"]
         assert page.evaluate("window.clicks") == 0
+    finally:
+        snapshot.close()
+        page.close()
+
+
+@pytest.mark.parametrize("group", ["fieldset", "aria"])
+@pytest.mark.parametrize("change,error", [
+    ("input", None),
+    ("duplicate", "CHECK_TARGET_AMBIGUOUS"),
+    ("group", "FIELD_METADATA_CHANGED"),
+    ("reorder", "FIELD_METADATA_CHANGED"),
+])
+def test_repeated_checkbox_readback_keeps_original_group(browser, group, change, error):
+    page = browser.new_page()
+    start, end = ("<fieldset><legend>경력</legend>", "</fieldset>") if group == "fieldset" else (
+        '<div role="group" aria-label="경력">', "</div>")
+    page.set_content('<section role="region" aria-label="이력">' +
+                     (start + '<label>재직 중<input type="checkbox"></label>' + end) * 2 +
+                     '</section><script>window.clicks=0;document.addEventListener("click",e=>{'
+                     'if(e.target.matches("input"))window.clicks++;});</script>')
+    page.locator("input").nth(1).evaluate("""(e,change)=>e.addEventListener('change',()=>{
+      const group=e.closest('fieldset,[role=group]'),replacement=e.cloneNode(true);
+      replacement.checked=e.checked;
+      if(change==='group'){group.replaceWith(group.cloneNode(true));return;}
+      e.replaceWith(replacement);
+      if(change==='duplicate')replacement.closest('label').after(replacement.closest('label').cloneNode(true));
+      if(change==='reorder')group.parentElement.prepend(group);
+    })""", change)
+    snapshot = observe_flow(page, {"about://"})
+    material = Material("profile:current", "profile", "재직 중", "owner", "application", "1",
+                        hashlib.sha256(str(True).encode()).hexdigest(), value=True, approved=True)
+    materials = Materials([material], "owner", "application")
+    action = proposal(snapshot, "check", snapshot.data["elements"][1]["ref"], material.ref)
+    try:
+        assert snapshot.data["unread_reasons"] == []
+        if error:
+            with pytest.raises(ValueError, match=error):
+                execute(page, snapshot, action, materials, {"about://"})
+        else:
+            assert execute(page, snapshot, action, materials, {"about://"})["verified"]
+            assert page.locator("input").nth(0).is_checked() is False
+            assert page.locator("input").nth(1).is_checked() is True
+        assert page.evaluate("window.clicks") == 1
+        assert snapshot.used is True
     finally:
         snapshot.close()
         page.close()

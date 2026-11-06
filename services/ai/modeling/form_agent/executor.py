@@ -7,7 +7,21 @@ from .file_purpose import validate_file_purpose
 
 ACTIONS = {"fill", "select", "check", "upload", "next", "add_row", "save_draft", "needs_user_input", "done"}
 
-CHECK_IDENTITY = """e=>({tag:e.tagName,id:e.id,name:e.name,role:e.getAttribute('role'),value:e.value})"""
+CHECK_IDENTITY = """e=>{
+ const group=e.closest('fieldset,[role=group][aria-label]');
+ const region=e.closest('[role=region][aria-label]');
+ const label=n=>n?.tagName==='FIELDSET'?(n.querySelector(':scope > legend')?.textContent||'').trim():
+   (n?.getAttribute('aria-label')||'');
+ const peers=group?[...group.parentElement.children].filter(n=>
+   n.matches('fieldset,[role=group][aria-label]')&&label(n)===label(group)):[];
+ return {tag:e.tagName,id:e.id,name:e.name,role:e.getAttribute('role'),value:e.value,
+   group:label(group),step:label(region),row:group?peers.indexOf(group):null};
+}"""
+CHECK_SCOPE = """e=>({root:e.getRootNode(),group:e.closest('fieldset,[role=group][aria-label]'),
+ region:e.closest('[role=region][aria-label]'),form:e.form})"""
+CHECK_SCOPE_MATCH = """(e,s)=>e.getRootNode()===s.root&&
+ e.closest('fieldset,[role=group][aria-label]')===s.group&&
+ e.closest('[role=region][aria-label]')===s.region&&e.form===s.form"""
 
 
 def _check_scope(page, snapshot, frame, frame_url, allowed_origins):
@@ -16,8 +30,8 @@ def _check_scope(page, snapshot, frame, frame_url, allowed_origins):
         raise ValueError("PAGE_CHANGED")
 
 
-def _read_checked(page, snapshot, frame, frame_url, row, identity, expected, allowed_origins):
-    """같은 frame에서 정확히 하나인 현재 항목만 읽는다. 클릭/선택 재시도는 없다."""
+def _read_checked(page, snapshot, frame, frame_url, row, identity, scope, expected, allowed_origins):
+    """같은 frame·생존 범위에서 유일한 항목만 읽는다. 클릭/선택 재시도는 없다."""
     _check_scope(page, snapshot, frame, frame_url, allowed_origins)
     handles = frame.locator('input[type="checkbox"],input[type="radio"]').element_handles()
     try:
@@ -26,6 +40,8 @@ def _read_checked(page, snapshot, frame, frame_url, row, identity, expected, all
         matches = []
         for candidate in handles:
             if not candidate.evaluate("e=>e.isConnected") or not candidate.is_visible():
+                continue
+            if not candidate.evaluate(CHECK_SCOPE_MATCH, scope):
                 continue
             meta = candidate.evaluate(META)
             if signature(meta) == signature(row) and candidate.evaluate(CHECK_IDENTITY) == identity:
@@ -117,18 +133,22 @@ def execute(page, snapshot, action, materials, allowed_origins):
         from playwright.sync_api import Error as PlaywrightError
 
         identity = handle.evaluate(CHECK_IDENTITY)
-        snapshot.used = True
-        if current["checked"] != material.value:
-            try:
-                handle.set_checked(material.value, timeout=5000)
-            except PlaywrightError as error:
-                # change handler가 이미 적용한 값을 다시 클릭하면 반대로 바뀔 수 있다.
-                # 실제 분리된 이전 핸들의 오류에만 읽기 재확인을 허용한다.
-                _check_scope(page, snapshot, frame, url, allowed_origins)
-                if (not re.search(r"not attached|detached|not connected", str(error), re.IGNORECASE)
-                        or handle.evaluate("e=>e.isConnected")):
-                    raise
-        _read_checked(page, snapshot, frame, url, row, identity, material.value, allowed_origins)
+        scope = handle.evaluate_handle(CHECK_SCOPE)
+        try:
+            snapshot.used = True
+            if current["checked"] != material.value:
+                try:
+                    handle.set_checked(material.value, timeout=5000)
+                except PlaywrightError as error:
+                    # change handler가 이미 적용한 값을 다시 클릭하면 반대로 바뀔 수 있다.
+                    # 실제 분리된 이전 핸들의 오류에만 읽기 재확인을 허용한다.
+                    _check_scope(page, snapshot, frame, url, allowed_origins)
+                    if (not re.search(r"not attached|detached|not connected", str(error), re.IGNORECASE)
+                            or handle.evaluate("e=>e.isConnected")):
+                        raise
+            _read_checked(page, snapshot, frame, url, row, identity, scope, material.value, allowed_origins)
+        finally:
+            scope.dispose()
         if materials.verify(action["material_ref"]) != material:
             raise ValueError("MATERIAL_CHANGED")
     else:
