@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   FileText,
+  Eye,
   Plus,
   Save,
   Search,
@@ -315,15 +316,21 @@ function ExperienceEditor({
     dirty &&
     Boolean(form.title.trim() && form.content.trim());
   return (
-    <section className="flex-1 bg-[#f7f8fa] px-4 py-5 text-[#252936] md:px-8 md:py-6">
-      <div className="mx-auto max-w-[1320px]">
-        <div className="mb-5 flex items-center justify-between gap-3">
+    <section className="flex-1 bg-[#f5f6f8] px-4 py-5 text-[#252936] md:px-8 md:py-6">
+      <div className="mx-auto max-w-[1280px]">
+        <p className="mb-4 text-xs text-[#667085]">
+          <Link href={ROUTES.coverLetters} className="hover:text-primary">
+            자기소개서
+          </Link>
+          <span className="mx-3">/</span>내 경험
+        </p>
+        <div className="mb-6 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight sm:text-2xl">
-              <BookOpen className="size-6 text-primary" /> 내 경험
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
+              내 경험
             </h1>
             <p className="mt-2 hidden text-sm text-[#777] sm:block">
-              편한 방식으로 기록하고, 자소서에 쓸 나만의 경험을 모아보세요.
+              기록해 둔 경험이 나만의 자기소개서가 됩니다.
             </p>
           </div>
           <Link
@@ -333,46 +340,10 @@ function ExperienceEditor({
             자소서 작성 <ArrowRight className="size-4" />
           </Link>
         </div>
-        {authStatus !== "authenticated" && (
-          <div
-            className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[#dce7ed] bg-[#edf5f8] px-4 py-3 text-xs leading-5 text-[#405b6b] sm:text-sm"
-            role="status"
-          >
-            {authStatus === "loading" ? (
-              "로그인 상태를 확인하고 있습니다."
-            ) : authStatus === "unavailable" ? (
-              <>
-                <span className="sm:hidden">
-                  현재 서버 저장을 쓸 수 없어요. 파일로 보관해 주세요.
-                </span>
-                <span className="hidden sm:inline">
-                  서버에 연결되지 않았어요. 작성한 내용은 복사하거나 파일로 내려받을 수 있어요.
-                </span>
-              </>
-            ) : (
-              "로그인하면 경험을 저장하고 다음에도 이어서 볼 수 있어요."
-            )}{" "}
-            {authStatus === "guest" && (
-              <Link className="font-semibold underline" href={ROUTES.auth}>
-                로그인
-              </Link>
-            )}
-            {authStatus !== "loading" && (
-              <button
-                className="font-semibold underline"
-                type="button"
-                onClick={() => void refreshAuth()}
-              >
-                다시 확인
-              </button>
-            )}
-          </div>
-        )}
-        <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
-          <aside className="rounded-xl border border-[#e5e7eb] bg-white p-4 lg:sticky lg:top-24">
+        <div className="grid items-stretch overflow-hidden rounded-xl border border-[#d8dde5] bg-white lg:grid-cols-[320px_minmax(0,1fr)]">
+          <aside className="flex flex-col border-b border-[#d8dde5] bg-[#f8f9fb] p-5 lg:border-r lg:border-b-0">
             <div className="flex items-center gap-2 lg:mb-4">
-              <BookOpen className="size-4 text-primary" />
-              <h2 className="font-semibold">내 경험</h2>
+              <h2 className="text-lg font-bold">경험 목록</h2>
               <span className="rounded-full bg-[#f0f3f6] px-2 py-0.5 text-xs text-[#667085]">
                 {entries.length}
               </span>
@@ -399,7 +370,7 @@ function ExperienceEditor({
                     setListOpen(false);
                   }
                 }}
-                className="mb-3 flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                className="mb-3 flex w-full items-center justify-center gap-2 rounded-lg border border-primary py-3 text-sm font-semibold text-primary hover:bg-accent disabled:opacity-50"
               >
                 <Plus className="size-4" />새 경험
               </button>
@@ -462,8 +433,8 @@ function ExperienceEditor({
                   </button>
                 ))}
                 {visibleEntries.length === 0 && (
-                  <div className="rounded-lg bg-[#f8fafb] px-4 py-6 text-center">
-                    <BookOpen aria-hidden className="mx-auto mb-2 size-6 text-[#a9b8c2]" />
+                  <div className="px-4 py-16 text-center lg:py-24">
+                    <BookOpen aria-hidden className="mx-auto mb-5 size-10 text-[#89929e]" />
                     <p className="text-sm font-medium text-[#667085]">
                       {query
                         ? "검색 결과가 없어요"
@@ -471,12 +442,12 @@ function ExperienceEditor({
                           ? "경험을 불러오는 중이에요"
                           : authStatus === "authenticated" && listStatus === "error"
                             ? "목록을 불러오지 못했어요"
-                            : "경험을 하나씩 모아보세요"}
+                            : "첫 경험을 기록해 보세요"}
                     </p>
                     <p className="mt-2 text-xs leading-5 text-[#8a939f]">
                       {query
                         ? "다른 제목이나 기술로 검색해 보세요."
-                        : "프로젝트, 동아리, 아르바이트도\n나만의 자소서 소재가 됩니다."}
+                        : "프로젝트부터 아르바이트까지, 직접 해본 일이라면 충분해요."}
                     </p>
                   </div>
                 )}
@@ -485,31 +456,23 @@ function ExperienceEditor({
                 type="button"
                 disabled={locked}
                 onClick={importDraft}
-                className="mt-4 w-full text-xs text-[#777] underline"
+                className="mt-6 min-h-11 w-full rounded-lg border border-[#d8dde5] bg-white text-sm font-medium text-[#475467] hover:bg-accent"
               >
-                기존 브라우저 초안 가져오기
+                기존 초안 가져오기
               </button>
               <p className="mt-5 border-t border-[#edf0f3] pt-4 text-xs leading-5 text-[#98a2b3]">
                 큰 성과가 아니어도 괜찮아요. 직접 한 일부터 하나씩 남겨보세요.
               </p>
             </div>
           </aside>
-          <form
-            onSubmit={save}
-            className="min-w-0 rounded-xl border border-[#e5e7eb] bg-white p-5 md:p-7"
-            aria-busy={locked}
-          >
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <form onSubmit={save} className="min-w-0 bg-white p-5 md:px-7 md:py-5" aria-busy={locked}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-lg font-bold">
                 <FileText className="size-5 text-primary" />
-                {exists ? "경험 수정" : "새 경험 기록"}
+                {exists ? "경험 수정" : "새 경험"}
               </h2>
               <span className="order-last w-full text-xs text-[#667085]">
-                {dirty
-                  ? "저장하지 않은 변경 사항"
-                  : exists
-                    ? "저장된 경험"
-                    : "제목과 내용만으로도 저장할 수 있어요"}
+                {dirty ? "저장하지 않은 변경 사항" : exists ? "저장된 경험" : ""}
               </span>
               <button
                 type="button"
@@ -517,7 +480,10 @@ function ExperienceEditor({
                 onClick={() => setPreview((value) => !value)}
                 className="rounded-lg border border-[#d8e0e8] px-3 py-2 text-sm font-medium text-[#475467] hover:bg-[#f7f9fb]"
               >
-                {preview ? "작성으로 돌아가기" : "미리보기"}
+                <span className="flex items-center gap-2">
+                  <Eye aria-hidden className="size-4" />
+                  {preview ? "작성으로 돌아가기" : "미리보기"}
+                </span>
               </button>
             </div>
             {error && (
@@ -647,9 +613,9 @@ function ExperienceEditor({
             )}
             <fieldset
               disabled={locked}
-              className={preview ? "hidden" : "space-y-5 disabled:opacity-60"}
+              className={preview ? "hidden" : "space-y-4 disabled:opacity-60"}
             >
-              <div className="grid items-start gap-4 rounded-xl border border-[#e1e7ed] bg-[#f8fafc] p-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="space-y-4">
                 <label className="block text-sm font-medium">
                   경험 제목 <span className="text-primary">*</span>
                   <input
@@ -657,30 +623,36 @@ function ExperienceEditor({
                     maxLength={300}
                     value={form.title}
                     onChange={(event) => setForm({ ...form, title: event.target.value })}
-                    className={`${inputClass} mt-2`}
+                    placeholder="경험에 이름을 붙여주세요"
+                    className="mt-2 w-full border-b border-[#bfc6cf] bg-transparent pb-3 text-xl outline-none focus:border-primary"
                   />
                 </label>
-                <div className="grid grid-cols-2 gap-4">
-                  {(["startYm", "endYm"] as const).map((field, index) => (
-                    <label key={field} className="text-sm font-medium">
-                      {index === 0 ? "시작일" : "종료일"}
-                      <span className="ml-1 text-[10px] font-normal text-[#98a2b3]">선택</span>
-                      <input
-                        type="date"
-                        aria-invalid={invalidPeriod}
-                        aria-describedby={invalidPeriod ? "experience-period-error" : undefined}
-                        min={field === "endYm" ? form.startYm?.slice(0, 10) : undefined}
-                        value={form[field]?.slice(0, 10) || ""}
-                        onChange={(event) =>
-                          setForm({
-                            ...form,
-                            [field]: event.target.value || null,
-                          })
-                        }
-                        className={`${inputClass} mt-2`}
-                      />
-                    </label>
-                  ))}
+                <div>
+                  <p className="mb-2 text-sm font-medium">
+                    활동 기간 <span className="font-normal text-[#82909f]">(선택)</span>
+                  </p>
+                  <div className="grid max-w-md grid-cols-2 gap-4">
+                    {(["startYm", "endYm"] as const).map((field, index) => (
+                      <label key={field} className="text-sm font-medium">
+                        {index === 0 ? "시작일" : "종료일"}
+                        <span className="ml-1 text-[10px] font-normal text-[#98a2b3]">선택</span>
+                        <input
+                          type="date"
+                          aria-invalid={invalidPeriod}
+                          aria-describedby={invalidPeriod ? "experience-period-error" : undefined}
+                          min={field === "endYm" ? form.startYm?.slice(0, 10) : undefined}
+                          value={form[field]?.slice(0, 10) || ""}
+                          onChange={(event) =>
+                            setForm({
+                              ...form,
+                              [field]: event.target.value || null,
+                            })
+                          }
+                          className={`${inputClass} mt-2`}
+                        />
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </div>
               {invalidPeriod && (
@@ -688,18 +660,17 @@ function ExperienceEditor({
                   종료일을 시작일 이후로 선택해 주세요.
                 </p>
               )}
-              <div className="border-b border-[#edf0f3] pb-4">
-                <h3 className="mb-2 text-sm font-semibold text-[#344054]">경험 내용</h3>
+              <div className="pb-1">
                 <div
                   role="group"
                   aria-label="경험 기록 방식"
-                  className="inline-flex rounded-lg bg-[#f0f3f6] p-1"
+                  className="flex gap-2 border-b border-[#d8dde5]"
                 >
                   <button
                     type="button"
                     aria-pressed={writingStyle === "guided"}
                     onClick={() => setWritingStyle("guided")}
-                    className={`rounded-md px-4 py-2 text-sm font-semibold transition ${writingStyle === "guided" ? "bg-white text-primary shadow-sm" : "text-[#728093] hover:text-[#344054]"}`}
+                    className={`border-b-2 px-5 py-3 text-sm font-semibold transition ${writingStyle === "guided" ? "border-primary text-primary" : "border-transparent text-[#728093] hover:text-[#344054]"}`}
                   >
                     항목별로 정리
                   </button>
@@ -707,16 +678,15 @@ function ExperienceEditor({
                     type="button"
                     aria-pressed={writingStyle === "free"}
                     onClick={() => setWritingStyle("free")}
-                    className={`rounded-md px-4 py-2 text-sm font-semibold transition ${writingStyle === "free" ? "bg-white text-primary shadow-sm" : "text-[#728093] hover:text-[#344054]"}`}
+                    className={`border-b-2 px-5 py-3 text-sm font-semibold transition ${writingStyle === "free" ? "border-primary text-primary" : "border-transparent text-[#728093] hover:text-[#344054]"}`}
                   >
                     자유롭게 기록
                   </button>
                 </div>
                 <p className="mt-3 text-xs leading-5 text-[#82909f]">
                   {writingStyle === "guided"
-                    ? "상황·과제부터 적어보세요. 역할·행동·결과는 나중에 채워도 괜찮아요."
-                    : "형식에 맞추지 않아도 괜찮아요. 내가 겪은 일과 직접 한 행동을 자유롭게 남겨보세요."}{" "}
-                  방식만 바꾸며 입력한 내용은 그대로 유지해요.
+                    ? "기억나는 내용부터 적어도 괜찮아요."
+                    : "내가 겪은 일과 직접 한 행동을 자유롭게 남겨보세요."}
                 </p>
               </div>
               {writingStyle === "guided" ? (
@@ -732,39 +702,26 @@ function ExperienceEditor({
                         limit: 50000,
                       },
                       {
-                        field: "role",
-                        number: "02",
-                        title: "내 역할",
-                        hint: "그중 내가 맡은 책임은 무엇이었나요?",
-                        example: "팀 전체의 일보다 내 역할에 집중해 주세요.",
-                        limit: 10000,
-                      },
-                      {
                         field: "action",
-                        number: "03",
-                        title: "행동",
+                        number: "02",
+                        title: "역할·행동",
                         hint: "내가 내린 판단과 직접 실행한 일을 구체적으로 적어주세요.",
                         example: "직접 판단하고 실행한 과정을 적어주세요.",
                         limit: 10000,
                       },
                       {
                         field: "result",
-                        number: "04",
+                        number: "03",
                         title: "결과·배운 점",
                         hint: "무엇이 달라졌고, 무엇을 배웠나요?",
                         example: "성과가 작아도 괜찮아요. 달라진 점과 배운 것을 적어주세요.",
                         limit: 10000,
                       },
                     ] as const
-                  ).map(({ field, number, title, hint, example, limit }) => (
-                    <label
-                      key={field}
-                      className="group flex min-w-0 flex-col rounded-xl border border-[#e3e8ee] bg-white p-4 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/5 sm:p-5"
-                    >
+                  ).map(({ field, number, title, hint, limit }) => (
+                    <div key={field} className="group flex min-w-0 flex-col">
                       <span className="flex items-center gap-2.5">
-                        <span className="flex size-7 items-center justify-center rounded-lg bg-[#eaf2f7] text-xs font-bold text-primary">
-                          {number}
-                        </span>
+                        <span className="text-sm font-semibold text-primary">{number}</span>
                         <span className="text-sm font-bold text-[#344054]">{title}</span>
                         {field === "content" ? (
                           <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-primary">
@@ -774,24 +731,36 @@ function ExperienceEditor({
                           <span className="text-[11px] text-[#98a2b3]">선택</span>
                         )}
                       </span>
-                      <span className="mt-2 text-xs leading-5 text-[#728093]">{hint}</span>
+                      {field === "action" && (
+                        <label className="mt-2 text-xs text-[#667085]">
+                          내 역할
+                          <input
+                            value={form.role}
+                            maxLength={10000}
+                            onChange={(event) =>
+                              setForm((previous) => ({ ...previous, role: event.target.value }))
+                            }
+                            className={`${inputClass} mt-1`}
+                          />
+                        </label>
+                      )}
                       <textarea
                         required={field === "content"}
                         aria-label={title}
                         maxLength={limit}
-                        rows={field === "action" ? 5 : field === "role" ? 2 : 3}
+                        rows={2}
                         value={form[field]}
                         onChange={(event) =>
                           setForm((previous) => ({ ...previous, [field]: event.target.value }))
                         }
-                        placeholder={example}
-                        className="mt-3 min-h-20 w-full resize-y bg-transparent text-base leading-7 text-[#344054] outline-none placeholder:text-[#96a1ae]"
+                        placeholder={hint}
+                        className="mt-2 min-h-20 w-full resize-y rounded-lg border border-[#cdd3dc] bg-white px-3 py-2 text-sm leading-6 text-[#344054] outline-none placeholder:text-[#96a1ae] focus:border-primary focus:ring-2 focus:ring-primary/10"
                       />
-                      <span className="mt-2 text-right text-xs text-[#667085] tabular-nums">
+                      <span className="sr-only">
                         {form[field].length.toLocaleString()}자
                         {form[field].length >= limit * 0.9 ? ` / ${limit.toLocaleString()}자` : ""}
                       </span>
-                    </label>
+                    </div>
                   ))}
                 </div>
               ) : (
@@ -821,50 +790,90 @@ function ExperienceEditor({
                   )}
                 </label>
               )}
-              <label className="block text-sm font-medium">
-                사용 기술 <span className="ml-1 text-xs font-normal text-[#98a2b3]">선택</span>
-                <input
-                  aria-invalid={skillsError}
-                  aria-describedby="experience-skills-help"
-                  value={skillsText}
-                  onChange={(event) => {
-                    setSkillsText(event.target.value);
-                    setForm({
-                      ...form,
-                      skills: [
-                        ...new Set(
-                          event.target.value
-                            .split(",")
-                            .map((skill) => skill.trim())
-                            .filter(Boolean),
-                        ),
-                      ],
-                    });
-                  }}
-                  className={`${inputClass} mt-2`}
-                  placeholder="쉼표로 구분해 주세요"
-                />
-                <span
-                  id="experience-skills-help"
-                  className={`mt-2 block text-xs ${skillsError ? "text-red-600" : "text-[#88909d]"}`}
-                  role={skillsError ? "alert" : undefined}
-                >
-                  {skillsError
-                    ? "기술은 최대 30개, 각각 100자 이내로 입력해 주세요."
-                    : `${form.skills.length} / 30개 · 쉼표로 구분해 주세요. 중복 기술은 한 번만 저장해요.`}
-                </span>
-                <span className="mt-2 flex flex-wrap gap-1.5">
-                  {form.skills.slice(0, 30).map((skill) => (
-                    <span
-                      key={skill}
-                      className="max-w-full truncate rounded-full bg-accent px-2.5 py-1 text-xs font-normal text-primary"
-                    >
-                      {skill}
-                    </span>
-                  ))}
-                </span>
-              </label>
+              <details className="border-t border-[#edf0f3] pt-3">
+                <summary className="cursor-pointer text-sm font-medium text-[#667085]">
+                  사용 기술 추가 (선택)
+                </summary>
+                <label className="mt-3 block text-sm font-medium">
+                  사용 기술 <span className="ml-1 text-xs font-normal text-[#98a2b3]">선택</span>
+                  <input
+                    aria-invalid={skillsError}
+                    aria-describedby="experience-skills-help"
+                    value={skillsText}
+                    onChange={(event) => {
+                      setSkillsText(event.target.value);
+                      setForm({
+                        ...form,
+                        skills: [
+                          ...new Set(
+                            event.target.value
+                              .split(",")
+                              .map((skill) => skill.trim())
+                              .filter(Boolean),
+                          ),
+                        ],
+                      });
+                    }}
+                    className={`${inputClass} mt-2`}
+                    placeholder="쉼표로 구분해 주세요"
+                  />
+                  <span
+                    id="experience-skills-help"
+                    className={`mt-2 block text-xs ${skillsError ? "text-red-600" : "text-[#88909d]"}`}
+                    role={skillsError ? "alert" : undefined}
+                  >
+                    {skillsError
+                      ? "기술은 최대 30개, 각각 100자 이내로 입력해 주세요."
+                      : `${form.skills.length} / 30개 · 쉼표로 구분해 주세요. 중복 기술은 한 번만 저장해요.`}
+                  </span>
+                  <span className="mt-2 flex flex-wrap gap-1.5">
+                    {form.skills.slice(0, 30).map((skill) => (
+                      <span
+                        key={skill}
+                        className="max-w-full truncate rounded-full bg-accent px-2.5 py-1 text-xs font-normal text-primary"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </span>
+                </label>
+              </details>
             </fieldset>
+            {authStatus !== "authenticated" && (
+              <div
+                className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[#f0e4d2] bg-[#fff8ee] px-4 py-3 text-xs leading-5 text-[#405b6b] sm:text-sm"
+                role="status"
+              >
+                {authStatus === "loading" ? (
+                  "로그인 상태를 확인하고 있습니다."
+                ) : authStatus === "unavailable" ? (
+                  <>
+                    <span className="sm:hidden">
+                      현재 서버 저장을 쓸 수 없어요. 파일로 보관해 주세요.
+                    </span>
+                    <span className="hidden sm:inline">
+                      서버에 연결되지 않았어요. 작성한 내용은 복사하거나 파일로 내려받을 수 있어요.
+                    </span>
+                  </>
+                ) : (
+                  "로그인하면 경험을 저장하고 다음에도 이어서 볼 수 있어요."
+                )}{" "}
+                {authStatus === "guest" && (
+                  <Link className="font-semibold underline" href={ROUTES.auth}>
+                    로그인
+                  </Link>
+                )}
+                {authStatus !== "loading" && (
+                  <button
+                    className="font-semibold underline"
+                    type="button"
+                    onClick={() => void refreshAuth()}
+                  >
+                    다시 확인
+                  </button>
+                )}
+              </div>
+            )}
             <div className="sticky bottom-0 z-10 -mx-5 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-white/95 px-5 py-3 backdrop-blur md:-mx-7 md:px-7">
               <div>
                 {exists && (
