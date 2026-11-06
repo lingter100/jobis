@@ -201,8 +201,8 @@ class NotificationIntegrationTest {
     when(catalog.all())
         .thenReturn(
             Map.of(
-                "boundary", posting("boundary", NOW.plusSeconds(24 * 3600)),
-                "later", posting("later", NOW.plusSeconds(24 * 3600 + 1)),
+                "boundary", posting("boundary", NOW.plusSeconds(72 * 3600)),
+                "later", posting("later", NOW.plusSeconds(72 * 3600 + 1)),
                 "rolling", new PostingSummary("rolling", "회사", "상시", NOW.plusSeconds(60), true),
                 "unknown", posting("unknown", null)));
     service.generatePending();
