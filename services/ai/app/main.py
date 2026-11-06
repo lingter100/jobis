@@ -27,6 +27,7 @@ from app.ai.form_check_worker import configured_worker
 from app.ai.material_match_router import router as material_match_router
 from app.ai.material_set_router import router as material_set_router
 from app.ai.posting_delivery import RefreshWorker, read_content
+from app.ai.question_suggestion_router import router as question_suggestion_router
 from app.ai.session_form_router import router as session_form_router
 from app.ai.source_record_router import router as source_record_router
 from app.ai.web_action_router import router as web_action_router
@@ -80,6 +81,7 @@ app.include_router(material_match_router)
 app.include_router(material_set_router)
 app.include_router(source_record_router)
 app.include_router(web_action_router)
+app.include_router(question_suggestion_router)
 app.include_router(automation_model_relay_router)
 app.include_router(posting_format_router)
 _content_worker = None
