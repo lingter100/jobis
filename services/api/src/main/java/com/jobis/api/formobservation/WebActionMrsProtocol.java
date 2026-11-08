@@ -41,4 +41,9 @@ final class WebActionMrsProtocol {
   static boolean stage(Map<String,Object> grant,String stage){
     return grant.get("protocol") instanceof Map<?,?> p&&"mrs-step.v1".equals(p.get("adapter"))&&stage.equals(p.get("stage"));
   }
+  static boolean nextDraftIntent(WebActionProgramInput.RequestProof proof,String name){
+    var p=proof.protocol();
+    if(p==null||!"mrs-step.v1".equals(p.adapter())||!"draft_save".equals(p.stage())||!"다음".equals(name.trim()))return false;
+    return Integer.parseInt(target(p.pageUrl()).step())<4;
+  }
 }

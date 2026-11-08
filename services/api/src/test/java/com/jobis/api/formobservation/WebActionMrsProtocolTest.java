@@ -33,4 +33,12 @@ class WebActionMrsProtocolTest {
     assertThrows(FormWorkspaceService.Failure.class,()->scope(page,"draft_save",url,"POST","application/json"));
     assertThrows(FormWorkspaceService.Failure.class,()->scope(page,"draft_save",url,"PUT","text/plain"));
   }
+  @Test void nextIsDraftOnlyBeforeTheFinalStepAndOnlyForMrs(){
+    for(int step=1;step<=3;step++)assertTrue(WebActionMrsProtocol.nextDraftIntent(proof(ORIGIN+"/v1/applicant/resume-form/12?step="+step,"draft_save","mrs-step.v1"),"다음"));
+    assertFalse(WebActionMrsProtocol.nextDraftIntent(proof(ORIGIN+"/v1/applicant/resume-form/12?step=4","draft_save","mrs-step.v1"),"다음"));
+    var p=proof(ORIGIN+"/v1/applicant/resume-form/12?step=1","draft_save","mrs-step.v1");
+    for(String name:List.of("최종 제출","다음 및 제출","지원 완료","Next"))assertFalse(WebActionMrsProtocol.nextDraftIntent(p,name));
+    assertFalse(WebActionMrsProtocol.nextDraftIntent(proof(ORIGIN+"/v1/applicant/resume-form/12?step=1","upload_file","mrs-step.v1"),"다음"));
+    assertFalse(WebActionMrsProtocol.nextDraftIntent(proof(ORIGIN+"/v1/applicant/resume-form/12?step=1","draft_save","fairy-step.v1"),"다음"));
+  }
 }
