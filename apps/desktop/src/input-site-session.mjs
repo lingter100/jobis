@@ -7,6 +7,14 @@ function require(ok, code = "PC_SESSION_STATE_INVALID") {
   if (!ok) throw new AgentError(code);
 }
 
+/** 확인된 플랫폼 조회 출처. 읽기 허용을 인증 저장·쓰기 권한으로 재사용하지 않는다. */
+export function inputReadOrigins(value) {
+  const policy=inputSessionPolicy(value);
+  return policy.origin==='https://wins21.recruiter.co.kr'
+    ? [...policy.origins,'https://api-recruiter.recruiter.co.kr','https://api-mrs-apl.recruiter.co.kr']
+    : [...policy.origins];
+}
+
 /** 사이트를 추가할 때 확인한 API origin만 여기서 명시한다. 상위 회사 도메인은 허용하지 않는다. */
 export function inputSessionPolicy(value) {
   let url;

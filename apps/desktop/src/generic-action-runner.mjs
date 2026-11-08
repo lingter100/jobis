@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AgentError } from './agent-client.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
+import { inputReadOrigins } from './input-site-session.mjs';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { executeGenericAction,genericActionMaterialTarget } from './generic-action-executor.mjs';
 import { verifyGenericRequest } from './generic-request-validator.mjs';
@@ -168,7 +169,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
       allowEntryNavigation:()=>coverage.summary().observedFields===0&&receipts.every(row=>row.action==='click'&&
         !row.materialRef&&!row.saveRequested&&row.status==='action_dispatched'&&row.network?.writeRequests===0),
-      allowLoopbackForTest,assertPublicUrl,assertCurrent:check,readOrigins:context.protocol?.readOrigins,
+      allowLoopbackForTest,assertPublicUrl,assertCurrent:check,
+      readOrigins:[...new Set([...(allowLoopbackForTest?[]:inputReadOrigins(program.origin)),...(context.protocol?.readOrigins??[])])],
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
       dispatchAuthorized:context.protocol?.dispatchAuthorized,allowProtocolRead:context.protocol?.allowProtocolRead,
       authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
