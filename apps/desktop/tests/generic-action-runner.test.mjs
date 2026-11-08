@@ -73,7 +73,7 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
   const html=(value=storedName,optional=false)=>`<label>Name<input ${optional?'':'required'} name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label>${optional?'<label hidden>Hidden<input></label><label>Disabled<input disabled></label>':''}<button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
   const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
     request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
-    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/optional'?html('',true):request.url==='/empty'?html(''):html());}});
+    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/radio'?'<label>A<input type="radio" name="choice" value="a"></label><label>B<input type="radio" name="choice" value="b"></label>':request.url==='/optional'?html('',true):request.url==='/empty'?html(''):html());}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
   const device={deviceId:'11111111-1111-4111-8111-111111111111',ownerId:'7',credential:'mock-device-credential',expiresAt};
@@ -229,6 +229,23 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(uncertainCalls,2);assert.equal(uncertainWrites,0);
     assert.equal(uncertainJournal.completion.coverage.ambiguousFields,1);assert.equal(uncertainJournal.completion.blocked,true);
     assert.equal(uncertainJournal.optionalNoMaterial[0].reason,'WEB_ACTION_MATERIAL_UNCERTAIN');
+    const radioJob={...job,id:randomUUID(),applicationUrl:origin+'/radio'};let radioCalls=0,selectedRadio;
+    await runGenericActionJob({...args,job:radioJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(radioJob.applicationUrl);
+        return{page,close:async()=>{selectedRadio=await page.locator('input:checked').getAttribute('value');await context.close();}};},
+      transport:{program:async()=>({...program,jobId:radioJob.id,allowedActions:['click','check','done']}),
+        suggest:async(_device,input,body)=>{radioCalls++;
+          if(radioCalls===2)assert.equal(JSON.parse(body.history.at(-1)).result,'selected_option_does_not_match_approved_material');
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+            sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+            suggestion:radioCalls===3?{action:'done',element_ref:null}:{action:'check',element_ref:body.elements.find(row=>row.name===(radioCalls===1?'A':'B')).ref}};},
+        resolve:async()=>{if(radioCalls===1)throw Object.assign(Error('WEB_ACTION_BOOLEAN_UNCONFIRMED'),{code:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
+          return{...material,jobId:radioJob.id,kind:'profile',text:'B',sha256:genericHash('B')};},
+        authorize:async(_device,_job,body)=>({leaseId:'radio',requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]}),
+        receipt:async(_device,_job,body)=>({accepted:true,operationId:body.receipt.operationId,receiptSha256:genericPlanDigest(body.receipt),persisted:false,submissionAuthorized:false}),result:async()=>({accepted:true})}});
+    assert.equal(radioCalls,3);assert.equal(selectedRadio,'b');
+    const radioJournal=entries.get('generic-job-'+radioJob.id);assert.equal(radioJournal.receipts.length,1);
+    assert.equal(radioJournal.optionReconsiderations.length,1);assert.equal(radioJournal.optionReconsiderations[0].writeDispatched,false);
     // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
     const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,

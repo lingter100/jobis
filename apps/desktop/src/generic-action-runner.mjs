@@ -381,6 +381,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal:actionJournal,signal:localSignal});}
       catch(error){
         const field=coverage.field(snapshot,proposal.suggestion.element_ref);
+        // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
+        // 원본 값을 바꾸거나 선택지를 대신 확정하지 않는다.
+        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&
+          field&&(chosen.role==='radio'||chosen.type==='radio')){
+          journal.optionReconsiderations??=[];
+          genericRequire(!journal.optionReconsiderations.some(row=>row.fieldKey===field.fieldKey&&row.progressVersion===progressVersion),
+            'PC_GENERIC_OPTION_REQUIRES_USER');
+          journal.optionReconsiderations.push({fieldKey:field.fieldKey,sequence,progressVersion,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'selected_option_does_not_match_approved_material',ref:chosen.ref,
+            write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
+          await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
+        }
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!materialResolved&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false){
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
@@ -483,7 +495,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.completion.coverage=coverage.summary();
       journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
     }
-    if(journal){journal.errorCode=reason;await persist('needs_review').catch(()=>{});}
+    if(journal){journal.errorCode=reason;
+      const cause=error?.code??error?.message;
+      if(/^(?:PC|WEB|INPUT|MATERIAL)_[A-Z_]{1,100}$/.test(cause??''))journal.failureCauseCode=cause;
+      await persist('needs_review').catch(()=>{});}
     let reported=false;
     if(journal?.completion&&!localSignal.aborted){
       try{await transport.result(device,job,{programId:journal.programId,status:'needs_review',receipts,submissionAuthorized:false,
