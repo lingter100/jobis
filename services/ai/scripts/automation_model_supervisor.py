@@ -208,9 +208,13 @@ def model_ready(entry, port):
         models = json.loads(data)["data"]
     except (urllib.error.URLError, TimeoutError, ConnectionError):
         return False
+    # 설정 검사와 같은 표기 규칙으로 승인한 실행 인자를 비교한다.
+    context = next((token.split("=", 1)[1] if "=" in token else entry["cmd"][i + 1]
+                    for i, token in enumerate(entry["cmd"])
+                    if token.split("=", 1)[0].replace("_", "-") == "--max-model-len"), None)
     require(isinstance(models, list) and len(models) == 1
             and models[0].get("root") == entry["identity"]["model_path"]
-            and models[0].get("id") == "jobis-dom4b" and models[0].get("max_model_len") == 8192,
+            and models[0].get("id") == "jobis-dom4b" and models[0].get("max_model_len") == int(context),
             "MODEL_SERVED_IDENTITY_CHANGED")
     return True
 

@@ -77,6 +77,27 @@ def test_duplicate_flags_config_override_and_path_escape(config):
         supervisor.validate_config(config)
 
 
+@pytest.mark.parametrize("length,inline", [(8192, False), (16384, False), (16384, True)])
+def test_served_context_must_match_the_approved_command(config, length, inline):
+    entry = config["models"]["new"]
+    cmd = entry["cmd"]
+    index = cmd.index("--max-model-len")
+    cmd[index:index + 2] = [f"--max_model_len={length}"] if inline else ["--max-model-len", str(length)]
+    supervisor.validate_config(config)
+    model = {"root": entry["identity"]["model_path"], "id": "jobis-dom4b", "max_model_len": length}
+    response = MagicMock()
+    opener = Mock()
+    opener.open.return_value.__enter__ = Mock(return_value=response)
+    opener.open.return_value.__exit__ = Mock(return_value=False)
+    with patch.object(supervisor.urllib.request, "build_opener", return_value=opener):
+        response.read.return_value = json.dumps({"data": [model]}).encode()
+        assert supervisor.model_ready(entry, 8893)
+        model["max_model_len"] = 32768
+        response.read.return_value = json.dumps({"data": [model]}).encode()
+        with pytest.raises(supervisor.SupervisorError, match="MODEL_SERVED_IDENTITY_CHANGED"):
+            supervisor.model_ready(entry, 8893)
+
+
 def test_verify_only_hashes_all_files_without_gpu_http_or_processes(config, tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
