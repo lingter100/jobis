@@ -12,5 +12,5 @@ public record ApplicationProfileInput(
     @NotNull @Size(max=100) List<@NotNull @Valid Row> rows) {
   public record Row(@NotNull UUID id, @NotNull ApplicationProfileSchema.Kind kind,
       @NotBlank @Size(max=120) String title,
-      @NotNull @Size(max=20) Map<@NotBlank String, @NotNull @Size(max=5000) String> values) {}
+      @NotNull @Size(max=40) Map<@NotBlank String, @NotNull @Size(max=5000) String> values) {}
 }
