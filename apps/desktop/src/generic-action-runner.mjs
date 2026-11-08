@@ -10,6 +10,7 @@ import { genericReadbackExpectation,verifyGenericReadback } from './generic-acti
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from './generic-save-recovery.mjs';
+import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
@@ -262,7 +263,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const rejectedOptions=coverage.currentFields(snapshot).filter(field=>!coverage.identityAmbiguous(snapshot,field.elementRef))
         .flatMap(field=>(journal.optionReconsiderations??[]).filter(row=>row.fieldKey===field.fieldKey&&row.stateSha256)
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
-      const decisionObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
+      const decisionObservation=genericFileFocus(genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions),journal.pendingFileFocus,coverage.currentFields(snapshot));
+      delete journal.pendingFileFocus;
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
         genericRequire(observation.pageRevision===journal.pendingResumeRevision,'PC_GENERIC_RESUME_VALUE_CHANGED');
@@ -315,6 +317,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal.entryReconsiderations.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
         history.push(entryFeedback);await persist('entry_reconsideration_pending');
         await snapshot.close();snapshot=null;continue;
+      }
+      if(['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
+        const completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
+        const reconsider=genericFileReconsideration({action:proposal.suggestion.action,completion,observation,
+          currentFields:coverage.currentFields(snapshot).filter(f=>!coverage.identityAmbiguous(snapshot,f.elementRef)),
+          attempts:journal.fileReconsiderations??[],remainingSteps:program.maxSteps-step-1});
+        if(reconsider){
+          journal.fileReconsiderations??=[];journal.fileReconsiderations.push({...reconsider,sequence,writeDispatched:false});
+          journal.pendingFileFocus=reconsider;history.push(reconsider.feedback);await persist('file_reconsideration_pending');
+          await snapshot.close();snapshot=null;continue;
+        }
       }
       const requiredAction=protocol?.requiredAction?.(snapshot.targets.get(proposal.suggestion.element_ref));
       if(proposal.suggestion.action==='click'&&requiredAction){
