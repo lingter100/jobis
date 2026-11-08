@@ -299,6 +299,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       const progressVersion=genericProgressVersion(coverage);
+      const requiredAction=protocol?.requiredAction?.(snapshot.targets.get(proposal.suggestion.element_ref));
+      if(proposal.suggestion.action==='click'&&requiredAction){
+        const fieldKey=coverage.field(snapshot,proposal.suggestion.element_ref)?.fieldKey;
+        journal.actionReconsiderations??=[];
+        genericRequire(fieldKey&&!journal.actionReconsiderations.some(row=>row.fieldKey===fieldKey&&row.progressVersion===progressVersion),
+          'PC_GENERIC_SELECTION_ACTION_REQUIRED');
+        journal.actionReconsiderations.push({fieldKey,progressVersion,sequence,requiredAction,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'material_selection_action_required',ref:chosen.ref,
+          action:requiredAction,write_dispatched:false,instruction:'Use the indicated action for this observed field so the approved material is resolved and compared before selection. Do not click a raw option or invent a value.'}));
+        await persist('action_reconsideration_pending');await snapshot.close();snapshot=null;continue;
+      }
       const completed=await genericCompletedAction({snapshot,action:proposal.suggestion,coverage,receipts,
         expectations:journal.readbackExpectations,knownMaterials,approvedMaterials,acknowledged:journal.acknowledgedOperations});
       if(completed){

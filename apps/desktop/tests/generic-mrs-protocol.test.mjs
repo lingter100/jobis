@@ -152,6 +152,7 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
   for(const [sequence,[name,action,text]] of [['생년월일','fill','2000-02-29'],['남','check','남'],['지원경로','select','기타경로'],['입대일','fill','2020-02-29'],['군필','check','군필'],[boundary,'click',null]].entries()){
    snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,sequence+1);
    const targets=[...snapshot.targets.values()].filter(t=>t.meta.name===name);assert.equal(targets.length,1,name);const t=targets[0];
+   assert.equal(protocol.requiredAction(t),name==='지원경로'?'select':null);
    const material=text===null?null:{kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:name,revision:'1',sha256:genericHash(text),text};
    const receipt=await executeGenericAction({page,snapshot,action:{action,element_ref:t.element.ref},checkAction:policy.checkAction,
     resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async r=>store[r.operationId]=r}});

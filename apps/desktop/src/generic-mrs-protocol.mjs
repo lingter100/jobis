@@ -233,6 +233,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,
+  // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
+  // 단순 click은 자료 없이 포털 옵션을 열어 원문 대조를 건너뛸 수 있다.
+  requiredAction:t=>t?.meta.role==='combobox'&&t.protocolBinding?.basic?.options?.length?'select':null,
   additionalHandles:(frame,selector)=>frame===page.mainFrame()&&complexCatalog.length?genericMrsRepeatHandles(frame,complexCatalog,selector):[],
   groupLabel:t=>t.protocolBinding?.complex?t.protocolBinding.rowIdentity.title:null,
   addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
