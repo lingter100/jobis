@@ -398,9 +398,11 @@ def parse_recommendation_query(body: ParseRequest):
         reason = "model_not_configured" if not NL_WORKER_TOKEN_SHA256 else (
             "worker_offline" if not nl_jobs.worker_alive() else "model_timeout_or_invalid")
         return {**rule, "fallbackReason": reason}
-    # 모델이 비운 조건은 규칙 값으로 채우지 않는다(모델 판단 존중). 기술은 둘을 합친다.
+    # 규칙이 찾은 칸은 규칙 값, 규칙이 비운 칸만 모델 값을 쓴다(EXP-0165: 두 평가 세트 모두 가장 높음).
+    # 규칙은 명시 단어에 정밀하고, 모델은 간접 표현("병원에서 환자 돌보는 일")을 보완한다. 기술은 둘을 합친다.
+    conditions = {key: rule["conditions"][key] or values for key, values in model["conditions"].items()}
     skills = list(dict.fromkeys([*model["skills"], *rule["profile"]["skills"]]))[:20]
-    return {"conditions": model["conditions"], "profile": {**rule["profile"], "skills": skills}, "source": "model"}
+    return {"conditions": conditions, "profile": {**rule["profile"], "skills": skills}, "source": "model"}
 
 
 def _nl_worker(request: Request):

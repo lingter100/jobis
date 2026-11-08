@@ -117,3 +117,25 @@ def test_worker_auth_uses_hash_only(monkeypatch):
     assert not worker_auth.check("", token)
     monkeypatch.setenv("SOME_WORKER_TOKEN_SHA256", token)  # 원문을 잘못 넣으면 설정되지 않은 것으로 본다
     assert worker_auth.configured("SOME_WORKER_TOKEN_SHA256") == ""
+
+
+def test_rule_values_win_and_model_fills_only_empty_fields(client, monkeypatch):
+    token = "t" * 43
+    monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", worker_auth.digest(token))
+    headers = {"x-nl-worker-token": token}
+    client.get("/api/v1/nl-worker/next?wait=0", headers=headers)
+
+    def worker():
+        job = client.get("/api/v1/nl-worker/next?wait=5", headers=headers).json()
+        client.post(f"/api/v1/nl-worker/results/{job['id']}", headers=headers,
+                    json={"conditions": {"regions": ["경기"], "categories": ["전문·특수직"], "employmentTypes": ["신입"]},
+                          "profile": {"skills": []}})
+
+    t = threading.Thread(target=worker)
+    t.start()
+    # 규칙은 '서울'을 찾고 분야는 못 찾는다 → 지역은 규칙, 분야·고용형태는 모델
+    body = client.post("/api/v1/job-postings/recommendations/parse", json={"text": "서울 병원에서 환자 돌보는 일"}).json()
+    t.join()
+    assert body["source"] == "model"
+    assert body["conditions"] == {"categories": ["전문·특수직"], "employmentTypes": ["신입"], "companyTypes": [],
+                                  "regions": ["서울"]}

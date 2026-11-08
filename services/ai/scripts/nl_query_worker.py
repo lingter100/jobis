@@ -107,7 +107,7 @@ EXAMPLES_V2 = EXAMPLES + [
 PROMPTS = {"v1": (SYSTEM, EXAMPLES), "v2": (SYSTEM_V2, EXAMPLES_V2)}
 
 
-def messages(text, prompt="v1"):
+def messages(text, prompt="v2"):
     system, examples = PROMPTS[prompt]
     out = [{"role": "system", "content": system}]
     for q, a in examples:
@@ -116,7 +116,7 @@ def messages(text, prompt="v1"):
 
 
 class Model:
-    def __init__(self, path, gpu_mem, prompt="v1"):
+    def __init__(self, path, gpu_mem, prompt="v2"):
         self.prompt = prompt
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from vllm import LLM, SamplingParams
@@ -198,7 +198,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=os.environ.get("NL_WORKER_MODEL", "Qwen/Qwen3-VL-8B-Instruct"))
     ap.add_argument("--gpu-mem", type=float, default=float(os.environ.get("NL_WORKER_GPU_MEM", "0.22")))
-    ap.add_argument("--prompt", choices=sorted(PROMPTS), default=os.environ.get("NL_WORKER_PROMPT", "v1"))
+    # v2가 기본(EXP-0165: v1은 IT·인터넷 쏠림 18문장, v2는 0문장)
+    ap.add_argument("--prompt", choices=sorted(PROMPTS), default=os.environ.get("NL_WORKER_PROMPT", "v2"))
     ap.add_argument("--test", nargs="*", help="서버 없이 문장 해석만 해 본다")
     a = ap.parse_args()
     token = read_token()
