@@ -53,6 +53,18 @@ def test_required_runtime_boundary(config, flag, value):
         supervisor.validate_config(config)
 
 
+def test_new_model_context_can_grow_without_changing_gpu_budget(config):
+    cmd = config["models"]["new"]["cmd"]
+    cmd[cmd.index("--max-model-len") + 1] = "16384"
+    assert supervisor.validate_config(config) is config
+    for flag, value in [("--max-model-len", "32768"), ("--gpu-memory-utilization", "0.11")]:
+        bad = copy.deepcopy(config)
+        command = bad["models"]["new"]["cmd"]
+        command[command.index(flag) + 1] = value
+        with pytest.raises(supervisor.SupervisorError, match="BOUNDARY"):
+            supervisor.validate_config(bad)
+
+
 def test_duplicate_flags_config_override_and_path_escape(config):
     for extra in (["--host=0.0.0.0"], ["--config", "/other.json"], ["--tensor-parallel-size", "2"],
                   ["--gpu_memory_utilization", "0.9"]):
