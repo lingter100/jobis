@@ -7,11 +7,15 @@ export function genericForwardNeedsComparison(action,element,currentFields){
 }
 
 /** 미처리·기존값 대조 필요만 알린다. 다음 행동·자료·값을 정답으로 제공하지 않는다. */
-export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[],currentFieldsOnly=false}) {
+export function genericSaveRecoveryFeedback({completion,observation,attempts,remainingSteps,currentFields=[],currentFieldsOnly=false,deferredOptional=[]}) {
   if(attempts>=2||remainingSteps<1||!completion?.blocked||observation.unreadReasons.length||
     completion.mismatchedApproved.length||completion.pendingUploads.length)return null;
   const coverage=completion.coverage;
-  if(coverage&&(coverage.overflow||coverage.ambiguousFields||
+  const ambiguous=coverage?.items.filter(row=>row.status==='ambiguous')??[];
+  const safelyDeferred=row=>!row.required&&deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN')&&
+    currentFields.some(item=>item.fieldKey===row.fieldKey&&item.status==='ambiguous'&&!item.required)&&
+    observation.elements.some(item=>item.ref===row.elementRef&&item.valuePresent===false&&!item.required&&!item.disabled);
+  if(coverage&&(coverage.overflow||coverage.ambiguousFields!==ambiguous.length||ambiguous.some(row=>!safelyDeferred(row))||
     coverage.items.some(row=>row.status==='unavailable'&&row.required)))return null;
   const reasons=new Map(),current=new Map(currentFields.map(row=>[row.fieldKey,row]));let priorUnprocessed=0;
   // 전진 경계는 같은 관찰에 남은 편집 항목만 다룬다. 과거 단계 ref를 현재 화면에 붙이지 않는다.
@@ -51,7 +55,7 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
     issues:[...reasons].map(([ref,issue])=>({ref,issue})),
     ...(priorUnprocessed?{prior_step_unprocessed:priorUnprocessed}:{}),
     ...(remainingRecords.length?{compatible_records_unconfirmed:remainingRecords.map(item=>({record:item.sourceGroupAlias,status:item.status}))}:{}),
-    instruction:'Reconsider the next action from this unchanged observation. Compare existing values with approved originals without changing them. Preserve completed inputs. Do not guess missing data.'};
+    instruction:'Reconsider the next action from this unchanged observation. Compare existing values with approved originals without changing them. Preserve completed inputs. Leave deferred empty optional fields unchanged and work on the remaining issues. Do not guess missing data.'};
   // 중앙 history 한도를 넘는 진단을 조용히 잘라 전달하지 않는다.
   const text=JSON.stringify(feedback);return text.length<=2000?text:null;
 }

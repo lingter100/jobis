@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from '../src/generic-save-recovery.mjs';
+test('보류한 빈 선택 항목은 필수 항목 재판단을 막지 않으며 저장 차단은 유지한다',()=>{
+ const optional={fieldKey:'a',elementRef:'e0',status:'ambiguous',required:false},required={fieldKey:'b',elementRef:'e1',status:'unprocessed',required:true};
+ const completion={blocked:true,missingRequired:[{elementRef:'e1',kind:'field'}],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],
+  coverage:{overflow:false,ambiguousFields:1,unprocessedFields:1,existingUnverifiedFields:0,items:[optional,required]}};
+ const args={completion,observation:{unreadReasons:[],elements:[{ref:'e0',name:'Optional',valuePresent:false,required:false},{ref:'e1',name:'Name',required:true}]},
+  currentFields:[optional,required],attempts:0,remainingSteps:4,deferredOptional:[{fieldKey:'a',reason:'WEB_ACTION_MATERIAL_UNCERTAIN'}]};
+ const result=JSON.parse(genericSaveRecoveryFeedback(args));assert.equal(result.result,'save_blocked');assert.equal(result.write_dispatched,false);
+ assert.ok(result.issues.some(x=>x.ref==='e1'));assert.equal(completion.blocked,true);assert.equal(optional.status,'ambiguous');
+ assert.equal(genericSaveRecoveryFeedback({...args,deferredOptional:[]}),null);
+ args.observation.elements[0].valuePresent=true;assert.equal(genericSaveRecoveryFeedback(args),null);
+ args.observation.elements[0].valuePresent=false;optional.required=true;assert.equal(genericSaveRecoveryFeedback(args),null);
+});
 
 test('실제 빈칸 피드백만 허용하며 충돌·동의·업로드·불명확한 파일은 재판단하지 않는다',()=>{
   const observation={unreadReasons:[],elements:[{ref:'e0',name:'Email',context:'Profile'}]};

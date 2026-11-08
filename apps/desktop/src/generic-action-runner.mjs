@@ -321,7 +321,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(journal.completion.blocked){
           const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
-            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot),currentFieldsOnly:beforeNext});
+            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot),currentFieldsOnly:beforeNext,
+            deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
+              const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
+              return current&&!coverage.identityAmbiguous(snapshot,current.elementRef);
+            })});
           if(feedback){
             journal.saveRecoveries??=[];
             journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,progressVersion,feedback,writeDispatched:false,
