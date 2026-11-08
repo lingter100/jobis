@@ -173,3 +173,4 @@
 | [0149](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
 | [0150](0150-mrs-existing-draft-auth-continuation.md) | 기존 지원서 읽기 확인 후 인증 진입 연결 | 제안 |
 | [0151](0151-personal-required-material-budget.md) | 누락된 지원 기본정보의 중앙 보관과 승인 자료 총량 | 승인 |
+| [0152](0152-generic-mrs-protocol.md) | 범용 입력 실행기와 MRS 저장 프로토콜 연결 | 제안 |
