@@ -39,11 +39,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  const isStepSave=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
- async function describe(handle,raw){
+ async function describe(handle,raw,{includeRecorded=false}={}){
   if(questionCatalog.length){
    const question=await handle.evaluate(describeMrsQuestionElement,questionCatalog);
    if(question){const old=at(before,question.path),recorded=state.fields[question.name],expected=recorded?.text??old??'';
-    fail(typeof expected==='string');if(expected!==''){fail(raw.state===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');return{preserved:true,bindingSha256:draftManifestHash(question)};}
+    fail(typeof expected==='string');if(expected!==''){fail(raw.state===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
+     if(!includeRecorded||!recorded)return{preserved:true,bindingSha256:draftManifestHash(question)};}
     return{binding:{name:question.name,question,field:{kind:'TEXT',label:question.label,maxLength:question.maxLength}},
      meta:{...raw,name:question.label,context:'자기소개서',required:raw.required||question.minLength>0,
       limits:[...raw.limits,{unit:'UTF16',max:question.maxLength,basis:'public_schema'}]}};
@@ -58,7 +59,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
     const expected=recorded?mrsComplexProjection(recorded.text,b.complex):old;
     if(expected!==''){
      fail(b.option?b.value===(b.option.label===expected):b.value===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
-     return {preserved:true,bindingSha256:draftManifestHash(b)};
+     if(!includeRecorded||!recorded)return {preserved:true,bindingSha256:draftManifestHash(b)};
     }
     const {value,...binding}=b,isChoice=['school','company','major','dropdown'].includes(b.complex.mode);
     return {binding:{...binding,...(isChoice?{search:true}:{})},meta:{...raw,
@@ -75,7 +76,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    const expected=recorded?mrsBasicProjection(recorded.text,basic):old;
    if(expected!==''){
     fail(dom.option?dom.value===(dom.option.label===expected):dom.value===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
-    return {preserved:true,bindingSha256:draftManifestHash(basic)};
+    if(!includeRecorded||!recorded)return {preserved:true,bindingSha256:draftManifestHash(basic)};
    }
    const binding={name:basic.name,basic,...(basic.options&&!dom.option?{search:true}:{})};
    return {binding,meta:{...raw,name:dom.option?.label??basic.label,context:dom.option?basic.label:'기본정보',state:dom.value,

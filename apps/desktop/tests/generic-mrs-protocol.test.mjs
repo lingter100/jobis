@@ -9,6 +9,50 @@ import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
 import {readGenericMrsExpectations,verifyGenericMrsStepReadback} from '../src/generic-mrs-readback.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
+import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
+
+test('MRS 완료 항목을 재입력 없이 중단 화면에서 대조하고 변경된 값은 거절한다',{timeout:20000},async()=>{
+ const browser=await chromium.launch({headless:true});let snapshot,pauses,policy;
+ try{
+  const page=await browser.newPage(),journal={siteSessionId:'session',actions:{},receipts:[],acknowledgedOperations:[],readbackExpectations:[]},coverage=createGenericCoverage();
+  const headers={'Access-Control-Allow-Origin':'https://wins21.recruiter.co.kr','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization'};
+  let writes=0,inputs=0;
+  await page.route('**/*',route=>{const request=route.request();if(!['GET','OPTIONS'].includes(request.method())){writes++;return route.abort();}
+   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(request.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:request.url().includes('/resume/item?')?config:initial,headers});
+   return route.fulfill({contentType:'text/html',body:html});});
+  await page.goto(target.pageUrl);await page.evaluate(()=>{localStorage.setItem('nmrs-access-token','synthetic');window.testWrites=0;document.addEventListener('input',()=>window.testWrites++);});
+  const protocol=await createGenericMrsProtocol({page,journal,persist:async()=>{},assertCurrent:async()=>{}});
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'1',deviceId:'device',expiresAt},job={id:'job',ownerId:'1',deviceId:'device',state:'needs_review'};
+  const program={id:'program',origin:'https://wins21.recruiter.co.kr',expiresAt,materialScopeHash:'a'.repeat(64)};
+  const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:program.origin,assertCurrent:async()=>{},protocol};
+  policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:program.origin,readOrigins:protocol.readOrigins,
+   assertPublicUrl:async()=>{},assertCurrent:async()=>{},authorize:async plan=>({leaseId:'test-lease',requestSha256:genericPlanDigest(plan),expiresAt,requests:[]})});
+  const knownMaterials=new Map();let sequence=0;
+  for(const [name,action,text] of [['생년월일','fill','2000-02-29'],['남','check','남'],['지원경로','select','기타경로']]){
+   snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,++sequence);
+   const t=[...snapshot.targets.values()].find(t=>t.meta.name===name),material={kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:name,revision:'1',sha256:genericHash(text),text};
+   const receipt=await executeGenericAction({page,snapshot,action:{action,element_ref:t.element.ref},checkAction:policy.checkAction,resolveMaterial:async()=>material,
+    journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+   knownMaterials.set(name,material);journal.receipts.push(receipt);journal.acknowledgedOperations.push(receipt.operationId);
+   journal.actions[receipt.operationId]={status:'completed',receipt};
+   const expected=await genericReadbackExpectation(snapshot,receipt,material);expected.fieldKey=coverage.field(snapshot,receipt.elementRef).fieldKey;
+   journal.readbackExpectations.push(expected);await coverage.receipt(snapshot,receipt);await protocol.record(snapshot,receipt,material);await snapshot.close();snapshot=null;
+  }
+  inputs=await page.evaluate(()=>window.testWrites);
+  pauses=createGenericPausedSessions({store:{write:async()=>{}}});
+  await pauses.retain({job,device,program,journal,sequence,receipts:journal.receipts,session:{page,close:async()=>{}},coverage,protocol,knownMaterials});
+  const proof=(await pauses.inspect({device,job,assertOwner:async()=>{}})).proof;
+  assert.equal(proof.verifiedOperations.length,3);assert.equal(journal.pause.retainedFieldChecks.length,3);
+  assert.equal(await page.evaluate(()=>window.testWrites),inputs);assert.equal(writes,0);
+  snapshot=await captureGenericActionPage(page,context);
+  assert.equal(snapshot.observation.elements.some(e=>['생년월일','남','지원경로'].includes(e.name)),false);
+  await snapshot.close();snapshot=null;
+  await page.locator('#birthday').fill('2001.03.01');
+  await assert.rejects(pauses.inspect({device,job,assertOwner:async()=>{}}),/BASELINE_VALUE_CHANGED/);
+  assert.equal(writes,0);
+ }finally{await snapshot?.close();await pauses?.close();await policy?.close();await browser.close();}
+});
 
 const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=1');
 const item=(id,title,type,extra={})=>({itemSn:id,sn:id+1000,title,questionType:type,activeStatus:'ACTIVE',...extra});
