@@ -10,6 +10,9 @@ const config={item:{childrenItemList:[{itemSn:141,sn:99,title:'대학교',active
   {itemSn:1039,title:'재학기간',questionType:'DATE',activeStatus:'ACTIVE',dateQuestion:{questionDateType:'PERIOD',questionDateFormat:'YEAR_MONTH',contentList:[{sortOrder:0,placeholder:'입학일'},{sortOrder:1,placeholder:'졸업일'}]}},
 ]}]}};
 test('연월/연월일을 분리하고 날짜·정밀도·선택 코드 변경을 거절한다',()=>{
+  const daily=structuredClone(config);daily.item.childrenItemList[0].childrenItemList[1].dateQuestion.questionDateFormat='YEAR_MONTH_DAY';
+  assert.deepEqual(mrsComplexCatalog(daily)[0].fields.filter(s=>s.part!==null).map(s=>s.mode),['day','day']);
+  daily.item.childrenItemList[0].childrenItemList[1].dateQuestion.questionDateFormat='YEAR';assert.throws(()=>mrsComplexCatalog(daily));
   assert.equal(mrsCanonicalDate('2024-02','month'),'2024-02-01T09:00');
   assert.equal(mrsCanonicalDate('2024-02','month',1),'2024-02-29T09:00');
   assert.equal(mrsCanonicalDate('2023-02','month',1),'2023-02-28T09:00');
