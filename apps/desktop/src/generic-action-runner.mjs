@@ -291,6 +291,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         genericPlanDigest(proposal.approvedMaterials)===genericPlanDigest(program.approvedMaterials),'PC_INPUT_MATERIAL_SCOPE_CHANGED');
       else approvedMaterials=proposal.approvedMaterials??approvedMaterials;
       genericRequire(program.allowedActions.includes(proposal.suggestion.action),'PC_INPUT_ACTION_OUT_OF_SCOPE');
+      // 중단 제안에는 실행 영수증이 없다. 관찰과 검증된 응답을 함께 보존해
+      // 모델 판단과 실행 실패를 구분한다. 원문 자료·기기 토큰은 기록하지 않는다.
+      await store.write(observationKey,{schema:'generic-action-observation-record.v1',ownerId:device.ownerId,jobId:job.id,request,
+        response:{observationHash:proposal.observationHash,modelRef:proposal.modelRef,
+          suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       const progressVersion=genericProgressVersion(coverage);
       const completed=await genericCompletedAction({snapshot,action:proposal.suggestion,coverage,receipts,

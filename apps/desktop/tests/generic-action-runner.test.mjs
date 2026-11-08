@@ -139,6 +139,8 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(observationRecord.request.elements.some(row=>Object.hasOwn(row,'value')),false);
     assert.equal(JSON.stringify(observationRecord).includes(job.leaseToken),false);
     assert.equal(JSON.stringify(observationRecord).includes(device.credential),false);
+    assert.deepEqual(observationRecord.response,{observationHash:genericDigest(currentObservation.elements),
+      modelRef:'mock-policy-not-trained-model',suggestion:{action:'click',element_ref:currentObservation.elements.find(item=>item.name==='Save draft').ref},approvedMaterialOrder:[]});
     assert.equal(journal.suggestionHttpRequests,3);
     assert.equal(journal.saveRecoveries.length,1);assert.equal(journal.saveRecoveries[0].writeDispatched,false);
     const before=structuredClone(journal),requestCount=requests.length;
@@ -161,6 +163,9 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(stoppedResults[0].completion.coverage.existingUnverifiedFields,1);
     assert.equal(stoppedResults[0].completion.coverage.confirmedFields,0);
     assert.equal(stoppedResults[0].completion.coverage.wholeFormComplete,false);
+    const stoppedJournal=entries.get('generic-job-'+stoppedJob.id);
+    assert.equal(stoppedJournal.receipts.length,0);
+    assert.deepEqual(entries.get(stoppedJournal.latestObservationKey).response.suggestion,{action:'done',element_ref:null});
     // 다음 화면으로 떠나기 전에 기존 원문 대조를 요청하고, 일치 확인은 재입력 없이 ACK한다.
     const comparisonJob={...job,id:randomUUID()};let comparisonCalls=0,comparisonWrites,comparisonClicks;
     const compared=await runGenericActionJob({...args,job:comparisonJob,
