@@ -211,6 +211,24 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     const optionalJournal=entries.get('generic-job-'+optionalJob.id);
     assert.equal(optionalJournal.completion.coverage.observedFields,1);assert.equal(optionalJournal.completion.coverage.unavailableFields,1);
     assert.equal(optionalJournal.receipts.length,1);assert.equal(optionalJournal.optionalNoMaterial.length,1);
+    // 빈 선택 칸의 불확실성은 다른 항목 관찰을 막지 않지만 저장/완료 승격도 하지 않는다.
+    const uncertainJob={...job,id:randomUUID(),applicationUrl:origin+'/optional'};let uncertainCalls=0,uncertainWrites;
+    await runGenericActionJob({...args,job:uncertainJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(uncertainJob.applicationUrl);
+        return{page,close:async()=>{uncertainWrites=await page.evaluate(()=>window.testInputWrites??0);await context.close();}};},
+      transport:{program:async()=>({...program,jobId:uncertainJob.id}),
+        suggest:async(_device,input,body)=>{uncertainCalls++;
+          if(uncertainCalls===2)assert.equal(JSON.parse(body.history.at(-1)).result,'optional_field_matching_deferred');
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+            sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+            suggestion:uncertainCalls===1?{action:'fill',element_ref:body.elements.find(row=>row.name==='Name').ref}:{action:'needs_user_input',element_ref:null}};},
+        resolve:async()=>{throw Object.assign(Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});},
+        authorize:async()=>{throw Error('UNCERTAIN_MUST_NOT_WRITE');},
+        result:async()=>({accepted:true})}});
+    const uncertainJournal=entries.get('generic-job-'+uncertainJob.id);
+    assert.equal(uncertainCalls,2);assert.equal(uncertainWrites,0);
+    assert.equal(uncertainJournal.completion.coverage.ambiguousFields,1);assert.equal(uncertainJournal.completion.blocked,true);
+    assert.equal(uncertainJournal.optionalNoMaterial[0].reason,'WEB_ACTION_MATERIAL_UNCERTAIN');
     // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
     const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,

@@ -377,11 +377,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal:actionJournal,signal:localSignal});}
       catch(error){
         const field=coverage.field(snapshot,proposal.suggestion.element_ref);
-        if(error?.code==='WEB_ACTION_MATERIAL_MISSING'&&!materialResolved&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false){
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!materialResolved&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false){
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
-          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false});
-          history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false}));
+          const uncertain=error.code==='WEB_ACTION_MATERIAL_UNCERTAIN';
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,reason:error.code});
+          history.push(JSON.stringify({event:'material_resolution',result:uncertain?'optional_field_matching_deferred':'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false,
+            ...(uncertain?{instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}:{})}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
         // 실행기는 실패한 동작도 로컬 영수증에 남긴다. 이 부정 결과를 중앙에
