@@ -73,15 +73,51 @@ EXAMPLES = [
 ]
 
 
-def messages(text):
-    out = [{"role": "system", "content": SYSTEM}]
-    for q, a in EXAMPLES:
+# v2 (EXP-0165): 분야마다 뜻을 적어 IT·인터넷으로 쏠리는 것을 막고, 근거 없는 조건은 비우게 한다
+SYSTEM_V2 = (
+    "너는 채용 공고 추천 검색 조건을 만드는 도우미다. 구직자의 문장을 읽고 JSON만 출력한다.\n"
+    "- 문장에 적혀 있거나 분명히 뜻하는 조건만 고른다. 근거가 없거나 애매하면 그 칸은 빈 배열로 둔다. 추측하지 않는다.\n"
+    "- categories(희망 직무 분야, 최대 3개)는 아래 뜻으로 고른다. 꼭 맞는 분야가 없으면 비운다. IT·인터넷을 기본값으로 쓰지 않는다.\n"
+    "  IT·인터넷: 소프트웨어·웹·앱 개발, 데이터 분석·AI, 정보보안, 클라우드·인프라\n"
+    "  연구개발·설계: 연구원·R&D, 반도체·회로·제품 설계, 임베디드·펌웨어, 기계·제어 설계\n"
+    "  금융: 은행·증권·보험·자산운용 업무, 리스크·투자·계리\n"
+    "  디자인: 시각·UI/UX·그래픽·일러스트·원화\n"
+    "  마케팅·광고·홍보: 마케팅, 광고, 홍보·PR, 브랜드\n"
+    "  미디어: 방송·PD·기자·영상 편집·출판\n"
+    "  영업·고객상담: 영업, 고객센터·CS·상담원, 제약 영업(MR)\n"
+    "  무역·유통: 무역, 물류·구매·유통·MD·매장 관리\n"
+    "  생산·제조: 생산·품질·설비·공장·정비\n"
+    "  건설: 건설·건축·토목·플랜트·현장·안전관리\n"
+    "  전문·특수직: 의료·간호·약사·변호사 등 면허 직종, 교사·강사·보육, 요양·사회복지, 조리·영양사, 운전·배송, 경비·미화\n"
+    "  경영·사무: 사무·행정·인사·총무·회계·재무·법무·기획·경리\n"
+    "- employmentTypes: 신입(신입·졸업 예정·경력 무관), 경력('N년'·'N년 차'·경력직 등 경험 연수), 정규직, 인턴, "
+    "계약직(계약직·기간제·프리랜서로 일하길 원할 때). 과거 경험을 말했을 뿐 원하는 고용 형태가 아니면 넣지 않는다.\n"
+    "- companyTypes: 대기업, 공기업(공공기관·공사·공단), 중견기업, 기타기업(스타트업·중소기업). 기업 규모·성격이 문장에 없으면 비운다.\n"
+    "- regions: 시·도 이름(판교·분당·수원·용인·화성·평택은 경기, 강남·여의도는 서울), 원격·재택은 재택, 해외 근무는 해외.\n"
+    "- profile.skills: 구직자가 가진 기술·도구·자격증·역량 키워드. 지역·고용형태 같은 조건 단어는 넣지 않는다."
+)
+EXAMPLES_V2 = EXAMPLES + [
+    ("치위생사 면허 있어요, 충남 천안 쪽 병원",
+     {"conditions": {"categories": ["전문·특수직"], "employmentTypes": [], "companyTypes": [], "regions": ["충남"]},
+      "profile": {"skills": ["치위생사 면허"]}}),
+    ("아무 회사나 괜찮으니 일하고 싶어요",
+     {"conditions": {"categories": [], "employmentTypes": [], "companyTypes": [], "regions": []},
+      "profile": {"skills": []}}),
+]
+PROMPTS = {"v1": (SYSTEM, EXAMPLES), "v2": (SYSTEM_V2, EXAMPLES_V2)}
+
+
+def messages(text, prompt="v1"):
+    system, examples = PROMPTS[prompt]
+    out = [{"role": "system", "content": system}]
+    for q, a in examples:
         out += [{"role": "user", "content": q}, {"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}]
     return out + [{"role": "user", "content": text[:1000]}]
 
 
 class Model:
-    def __init__(self, path, gpu_mem):
+    def __init__(self, path, gpu_mem, prompt="v1"):
+        self.prompt = prompt
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from vllm import LLM, SamplingParams
         from vllm.sampling_params import StructuredOutputsParams
@@ -91,14 +127,20 @@ class Model:
             temperature=0.0, max_tokens=400,
             structured_outputs=StructuredOutputsParams(json=schema(allowed), disable_any_whitespace=True))
 
-    def parse(self, text, allowed=None):
-        out = self.llm.chat([messages(text)], self._params(allowed), use_tqdm=False)[0].outputs[0]
-        parsed = json.loads(out.text)
-        # xgrammar는 uniqueItems를 지원하지 않아 중복은 여기서 지운다
-        for key, values in parsed["conditions"].items():
-            parsed["conditions"][key] = list(dict.fromkeys(values))
-        parsed["profile"]["skills"] = list(dict.fromkeys(parsed["profile"]["skills"]))
-        return parsed
+    def parse(self, text, allowed=None, prompt=None):
+        return self.parse_many([text], allowed, prompt)[0]
+
+    def parse_many(self, texts, allowed=None, prompt=None):
+        outs = self.llm.chat([messages(t, prompt or self.prompt) for t in texts], self._params(allowed), use_tqdm=False)
+        results = []
+        for out in outs:
+            parsed = json.loads(out.outputs[0].text)
+            # xgrammar는 uniqueItems를 지원하지 않아 중복은 여기서 지운다
+            for key, values in parsed["conditions"].items():
+                parsed["conditions"][key] = list(dict.fromkeys(values))
+            parsed["profile"]["skills"] = list(dict.fromkeys(parsed["profile"]["skills"]))
+            results.append(parsed)
+        return results
 
 
 def connection(origin, connect_port):
@@ -156,12 +198,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=os.environ.get("NL_WORKER_MODEL", "Qwen/Qwen3-VL-8B-Instruct"))
     ap.add_argument("--gpu-mem", type=float, default=float(os.environ.get("NL_WORKER_GPU_MEM", "0.22")))
+    ap.add_argument("--prompt", choices=sorted(PROMPTS), default=os.environ.get("NL_WORKER_PROMPT", "v1"))
     ap.add_argument("--test", nargs="*", help="서버 없이 문장 해석만 해 본다")
     a = ap.parse_args()
     token = read_token()
     if a.test is None and not TOKEN_RE.fullmatch(token):
         sys.exit("작업자 토큰(43자 이상 URL-safe 난수)이 필요하다: python worker_token.py nl")
-    model = Model(a.model, a.gpu_mem)
+    model = Model(a.model, a.gpu_mem, a.prompt)
     if a.test is not None:
         for text in a.test:
             t = time.time()
