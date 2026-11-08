@@ -41,9 +41,26 @@ export function describeGenericElement(element) {
       required:[...title.parentElement.querySelectorAll('span')].some(node=>text(node)==='*')};
     break;
   }
+  // 숨긴 native 파일 입력을 품은 하나의 클릭 영역이다. 다른 입력/파일과
+  // 섞인 상위 영역까지 올라가거나 숨겨진 영역을 새 입력칸으로 만들지 않는다.
+  let fileSurface=null;
+  if(type==='file'&&!labels.length){
+    const box=element.closest('[role="button"],[tabindex="0"]');
+    if(box&&box!==element&&!box.closest('[hidden],[inert],[aria-hidden="true"]')&&
+      box.checkVisibility({visibilityProperty:true,opacityProperty:true})){
+      const inputs=[...box.querySelectorAll('input,select,textarea,[contenteditable="true"]')];
+      const captions=[...box.querySelectorAll('p,span')].filter(node=>!node.children.length&&
+        node.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+        !node.closest('[hidden],[inert],[aria-hidden="true"]')).map(text);
+      const names=[...new Set(captions.filter(value=>value.length<=100&&
+        /(?:사진|파일|문서|서류|첨부|photo|file|document).*(?:등록|첨부|추가|선택|업로드|upload|attach|choose)|(?:upload|attach|choose).*(?:photo|file|document)/i.test(value)))];
+      if(inputs.length===1&&inputs[0]===element&&names.length===1)
+        fileSurface={name:names[0],description:captions.filter(value=>value!==names[0]).join(' '),required:captions.some(value=>/^(?:필수|\*|required)$/i.test(value))};
+    }
+  }
   const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
-    (mirrored?.single?mirrored.heading:'') ||
+    (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
   const fieldset = element.closest('fieldset');
   let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
@@ -55,7 +72,7 @@ export function describeGenericElement(element) {
     if(controls.length===1){const control=controls[0],controlName=control.getAttribute('aria-label')||[...(control.labels??[])].map(labelText).join(' ');
       group=[group,controlName].filter(Boolean).join(' / ');}
   }
-  const descriptions = named('aria-describedby');
+  const descriptions = named('aria-describedby') || fileSurface?.description || '';
   const limits = [];
   if (element.hasAttribute('maxlength')) limits.push({unit:'UTF16',max:Number(element.getAttribute('maxlength')),basis:'native'});
   const displayed = [...(name+' '+descriptions).matchAll(/(?:최대|maximum|max)\s*[:：]?\s*([\d,]+)\s*(bytes?|바이트|characters?|자|words?|단어)/gi)];
@@ -69,13 +86,13 @@ export function describeGenericElement(element) {
   return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required,
+    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required,
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
     limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),
     pattern:element.getAttribute('pattern'),minLength:element.hasAttribute('minlength')?Number(element.getAttribute('minlength')):null,
     visible:element.checkVisibility({visibilityProperty:true,opacityProperty:true}) ||
-      type === 'file' && labels.some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true})),
+      type === 'file' && (labels.some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true})) || !!fileSurface),
     options:tag === 'select' ? [...element.options].map((option,index)=>({index,label:option.label,value:option.value,
       disabled:option.disabled || !!option.closest('optgroup')?.disabled})) : []};
 }

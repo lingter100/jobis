@@ -30,3 +30,26 @@ test('복제 제목과 보이는 제목의 일치로 날짜·라디오 문맥을
   await assert.rejects(assertGenericSnapshot(page,snapshot,target),/ELEMENT_CHANGED/);
  }finally{await snapshot?.close();await browser.close();}
 });
+
+test('숨긴 파일 입력은 보이는 단일 첨부 영역에 연결하고 다른 입력·숨긴 영역·중복 제목은 제외한다',async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
+ const page=await browser.newPage();let snapshot;
+ const region=(id,body,extra='')=>`<div tabindex="0" ${extra}><p>필수</p><div><p>4:5 비율 이미지</p></div>${body}<input id="${id}" type="file" style="display:none"></div>`;
+ try{
+  await page.route('https://example.com/**',r=>r.fulfill({contentType:'text/html;charset=utf-8',body:
+   region('photo','<div><p>사진 등록</p></div>')+
+   region('cv','<span>Upload document</span>')+
+   region('hidden','<p>파일 첨부</p>','hidden')+
+   region('multi','<p>파일 첨부</p><input type="file" style="display:none">')+
+   region('unrelated','<p>파일 첨부</p><input aria-label="Name">')+
+   region('ambiguous','<p>사진 등록</p><p>서류 첨부</p>')+
+   '<label>원래 라벨<input type="file" style="display:none"></label>'}));
+  await page.goto('https://example.com/form');
+  snapshot=await captureGenericActionPage(page,{allowedOrigin:'https://example.com',ownerId:'test',jobId:'test',siteSessionId:'test',assertCurrent:async()=>{}});
+  const files=[...snapshot.targets.values()].filter(t=>t.meta.type==='file');
+  assert.deepEqual(files.map(t=>t.meta.name),['사진 등록','Upload document','원래 라벨']);
+  assert.equal(files[0].meta.required,true);assert.match(files[0].meta.description,/4:5/);
+  const target=files[0];await page.locator('#photo').evaluate(e=>e.parentElement.querySelectorAll('p')[2].textContent='다른 파일 첨부');
+  await assert.rejects(assertGenericSnapshot(page,snapshot,target),/ELEMENT_CHANGED/);
+ }finally{await snapshot?.close();await browser.close();}
+});
