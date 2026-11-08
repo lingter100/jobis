@@ -28,16 +28,16 @@
 네 번째 방식을 쓴다.
 
 1. `POST /api/v1/job-postings/recommendations/parse`가 문장을 받는다. 규칙 해석(`app/nl_query.py`)을 항상 먼저 만든다.
-2. `NL_WORKER_TOKEN`이 설정되고 작업자가 최근 30초 안에 접속했으면 메모리 대기열(`app/nl_jobs.py`)에 넣고 최대 `NL_MODEL_WAIT_SEC`(기본 8초) 기다린다. 결과가 오면 `source: "model"`, 아니면 규칙 결과와 `fallbackReason`을 돌려준다.
+2. `NL_WORKER_TOKEN_SHA256`이 설정되고 작업자가 최근 30초 안에 접속했으면 메모리 대기열(`app/nl_jobs.py`)에 넣고 최대 `NL_MODEL_WAIT_SEC`(기본 8초) 기다린다. 결과가 오면 `source: "model"`, 아니면 규칙 결과와 `fallbackReason`을 돌려준다.
 3. GPU 작업자(`scripts/nl_query_worker.py`)는 `/api/v1/nl-worker/next`를 long poll로 가져가 8B 모델로 해석하고 `/api/v1/nl-worker/results/{id}`로 보낸다. 출력은 화면 선택지 값만 허용하는 JSON 스키마(enum)로 제약하고, 서버도 다시 선택지 값·길이로 거른다.
-4. 전송 경로는 ADR-0143과 같다: 원래 HTTPS Host·SNI·인증서 검증을 유지하고, 직접 연결이 막힌 망에서는 미리 구성된 SSH local forward 포트만 쓴다. ADR-0143의 자동입력 대기열·토큰과는 분리한다(별도 토큰 `NL_WORKER_TOKEN`, 별도 경로).
+4. 전송 경로는 ADR-0143과 같다: 원래 HTTPS Host·SNI·인증서 검증을 유지하고, 직접 연결이 막힌 망에서는 미리 구성된 SSH local forward 포트만 쓴다. ADR-0143의 자동입력 대기열·토큰과는 분리한다(별도 토큰 `NL_WORKER_TOKEN_SHA256`, 별도 경로).
 5. 작업자 경로는 토큰이 틀리면 404로 응답해 존재를 알리지 않는다. 질의 문장은 저장하지 않고 작업자 로그에도 남기지 않는다(처리 시간만 기록).
 6. AI 서비스는 단일 uvicorn 프로세스라 메모리 대기열을 쓴다. 재시작 시 대기 중인 일감은 사라지고 규칙 해석으로 응답한다.
 
 ## 결과
 
 - 화면은 해석된 조건을 기존 선택지에 채워 사용자가 고칠 수 있게 하고, 해석 주체(AI 모델/규칙)를 안내한다.
-- 토큰은 개발 서버 비밀 설정(`/etc/jobis/dev-ai.env`)과 GPU 작업자 환경에만 둔다. 서버 설정은 관리 권한이 있는 사람이 넣는다. 설정 전에는 규칙 해석만 동작한다.
+- 토큰 원문은 GPU 작업자 파일(`~/.jobis-workers/nl.token`, `scripts/worker_token.py`로 생성)에만 두고, 개발 서버 비밀 설정(`/etc/jobis/dev-ai.env`)에는 SHA-256 해시(`NL_WORKER_TOKEN_SHA256`)만 둔다. 서버 설정이 유출돼도 토큰 원문은 드러나지 않는다. 서버 설정은 관리 권한이 있는 사람이 넣는다. 설정 전에는 규칙 해석만 동작한다.
 - Device0 메모리를 작업자가 상시 쓰므로(gpu-mem 0.22) 학습·일괄 분석과 겹칠 때 팀원과 조율한다. 작업자를 내려도 기능은 규칙 해석으로 유지된다.
 - 모델 해석 품질은 별도 측정 대상이다. 이 결정은 연결 방식이며 해석 정확도를 보증하지 않는다.
 - 운영 반영은 범위 밖이다(개발 사이트만).
