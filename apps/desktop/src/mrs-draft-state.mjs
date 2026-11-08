@@ -1,5 +1,5 @@
 import { draftManifestHash } from "./draft-save-runner.mjs";
-import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
+import {confirmedMrsComplex,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
 import {confirmedMrsBasic,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {
   mrsTarget,
@@ -231,6 +231,7 @@ export function buildMrsDraftPlan({
       const value = fieldValue(next, field);
       require(field.basic?
         mrsHash(t.state.value)===receipt.sha256&&value===mrsBasicProjection(t.state.value,field.basic):
+        field.complex?mrsHash(t.state.value)===receipt.sha256&&value===mrsComplexProjection(t.state.value,field.complex):
         mrsHash(value)===receipt.sha256&&value===t.state.value, "PC_DRAFT_INPUT_NOT_READY");
       const min = t.meta.platformBinding.minLength;
       require(

@@ -2,6 +2,8 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
+import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
+import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
 import {draftManifestHash} from './draft-save-runner.mjs';
@@ -30,10 +32,27 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const state=journal.protocol??={adapter:GENERIC_MRS_ADAPTER,target,before:await readMrsState(page,target),fields:{},uploads:{}};
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
- const transfers=new Map();
+ const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map();
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  async function describe(handle,raw){
+  if(complexCatalog.length){
+   const found=await handle.evaluate(describeMrsComplexElement,complexCatalog);fail(found.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
+   if(found.length){
+    const b=found[0],old=mrsComplexStored(at(before,b.name.split('.')),b.complex),recorded=state.fields[b.name];
+    const expected=recorded?mrsComplexProjection(recorded.text,b.complex):old;
+    if(expected!==''){
+     fail(b.option?b.value===(b.option.label===expected):b.value===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
+     return {preserved:true,bindingSha256:draftManifestHash(b)};
+    }
+    const {value,...binding}=b,isChoice=['school','company','major','dropdown'].includes(b.complex.mode);
+    return {binding:{...binding,...(isChoice?{search:true}:{})},meta:{...raw,
+     name:b.option?b.option.label:b.label,context:b.option?b.label:'',state:value,
+     role:b.option?'radio':isChoice?'combobox':raw.role,
+     options:isChoice?b.complex.options.map(o=>({label:o.label,disabled:false})):raw.options,
+     limits:b.complex.maxLength==null?raw.limits:[...raw.limits,{unit:'UTF16',max:b.complex.maxLength,basis:'public_schema'}]}};
+   }
+  }
   const matches=catalog.length?await handle.evaluate(describeMrsBasicElement,catalog):[];
   fail(matches.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
   if(matches.length){
@@ -65,6 +84,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   return {meta:raw};
  }
  async function read(t){
+  if(t.protocolBinding.complex)return {...t.meta,state:await readGenericMrsComplex(page,t)};
   if(t.protocolBinding.basic)return {...t.meta,state:(await readMrsBasicTarget(t)).value};
   if(t.protocolBinding.photo){const upload=state.uploads[t.protocolBinding.name];fail(upload,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
    let visible=false;const until=Date.now()+5000;
@@ -78,11 +98,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   return t.handle.evaluate(describeGenericElement);
  }
  async function canCheck(t,material){
+  if(t.protocolBinding.complex){const b=t.protocolBinding;await assertPage();
+   fail(b.option?.label===material.text&&!state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)==='');
+   return await readGenericMrsComplex(page,t)===t.meta.state;}
   await assertPage();const b=t.protocolBinding.basic;fail(b&&material.text===t.meta.name&&material.boolean===undefined);
   fail(mrsBasicStored(at(before,b.path),b)===''&&!state.fields[b.name],'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
   return (await readMrsBasicTarget(t)).value===t.meta.state;
  }
- async function selection(t,text){const d=await readMrsBasicTarget(t);return d.value===text?{labelVerified:true,serverCodeVerified:false}:null;}
+ async function selection(t,text){const value=t.protocolBinding.complex?await readGenericMrsComplex(page,t):(await readMrsBasicTarget(t)).value;
+  return value===text?{labelVerified:true,serverCodeVerified:false}:null;}
  async function prepare({target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
   if(t.protocolBinding?.basic?.options)fail(material?.text&&t.protocolBinding.basic.options.filter(o=>o.label===material.text).length===1);
@@ -118,8 +142,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   await persist('protocol_draft_validation_pending');
   const rows=Object.values(state.fields),targets=new Map(),receipts=[];
   for(const row of rows){const b=row.binding;
-   targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic.label,maxLength:null},meta:{platformBinding:{platform:'mrs2',name:b.name}},
-    ...(b.basic?{mrsBasic:b.basic}:{}),state:{value:row.text}});
+   targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic?.label??b.label,maxLength:b.complex?.maxLength??null},meta:{platformBinding:{platform:'mrs2',name:b.name}},
+    ...(b.basic?{mrsBasic:b.basic}:{}),...(b.complex?{mrsComplex:b.complex}:{}),state:{value:row.text}});
    receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.sourceSha256});
   }
   const draft=buildMrsDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,
@@ -175,10 +199,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   state.sessionRefreshRequests=(state.sessionRefreshRequests??0)+1;await route.fulfill({response});return true;
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,
-  inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):text,
-  fill:(t,text,check)=>fillMrsBasicTarget(t,text,check),select:(t,text,check)=>selectMrsBasicTarget(page,t,text,check),
+  owner:t=>t.protocolBinding?.complex?genericMrsComplexOwner(page,t):null,
+  canSelect:async t=>{const b=t.protocolBinding;if(!b.complex||b.complex.mode!=='dropdown')return false;
+   await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},
+  inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
+  reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},
+  fill:(t,text,check)=>t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):fillMrsBasicTarget(t,text,check),
+  select:(t,text,check)=>t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):selectMrsBasicTarget(page,t,text,check),
   remainingMaterials:materials=>materials,
-  expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,
+  expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.option??t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,
    upload:state.uploads[t.protocolBinding.name]??null}),
   verifyReadbackPreservation:current=>{if(state.draft)fail(same(mrsDraftManifest(current,target,state.draft.fields,state.draft.assignedRows),state.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
   preservation:()=>state.draft?{adapter:GENERIC_MRS_ADAPTER,baselineSha256:state.draft.preservedBaselineSha256,

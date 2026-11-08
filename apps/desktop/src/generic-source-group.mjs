@@ -54,7 +54,7 @@ async function captureSourceGroup(snapshot,coverage,target){
   if(!sourceScopeKey||target.meta.type==='file')return null;
   const fields=coverage.currentFields(snapshot).filter(field=>coverage.scope(snapshot,field.elementRef)===sourceScopeKey&&field.kind==='field');
   if(fields.length<2||fields.length>32)return null;
-  const owner=await target.handle.evaluateHandle(genericFieldOwner);
+  const owner=await snapshot.context.protocol?.owner?.(target)??await target.handle.evaluateHandle(genericFieldOwner);
   try{
     if(!await owner.evaluate(node=>!!node))return null;
     const description=await owner.evaluate(describeSourceOwner),addControls=[];

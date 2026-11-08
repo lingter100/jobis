@@ -161,7 +161,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         already=meta.state.index===option.index;
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }else if(operation==='select'&&meta.role==='combobox'){
-        genericRequire(meta.state===''||meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+        genericRequire(meta.state===''||meta.state===material.text||target.protocolBinding&&await context.protocol?.canSelect?.(target,material),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,material.text):await inspectGenericComboboxSelection(target,material.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
@@ -214,7 +214,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       try{
       if(operation==='click') await target.handle.click({timeout:5000});
       else if(operation==='fill') {
-        if(target.protocolBinding&&context.protocol?.fill)await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));
+        if(target.protocolBinding&&context.protocol?.fill){const selected=await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));
+          if(target.protocolBinding.search&&selected?.labelVerified)receipt.selection=selected;}
         else await target.handle.fill(material.text,{timeout:5000});
       }
       else if(operation==='select'){
@@ -241,7 +242,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         receipt.dispatchInterruptedByRender=true;
       }
     }
-    if(operation!=='click'&&!target.protocolBinding?.photo)await reconnectGenericTarget(page,snapshot,target,signal);
+    if(operation!=='click'&&!target.protocolBinding?.photo&&!(await context.protocol?.reconnect?.(target)))await reconnectGenericTarget(page,snapshot,target,signal);
     if(target.reconnectedAfterRender)receipt.reconnectedAfterRender=true;
     if(target.groupReconnectedAfterRender)receipt.groupReconnectedAfterRender=true;
     if(operation==='click') {
@@ -278,7 +279,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(finalMeta.state)===genericDigest(expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.afterStateSha256=genericDigest(finalMeta.state);
       if(operation==='fill'&&inputText!==material.text)receipt.displayProjection={kind:'date_precision',
-        sourceSha256:material.sha256,displaySha256:genericHash(inputText),precision:target.protocolBinding.basic.precision};
+        sourceSha256:material.sha256,displaySha256:genericHash(inputText),precision:target.protocolBinding.basic?.precision??target.protocolBinding.complex?.mode};
       const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
     }
     receipt.network=await lease.verify();

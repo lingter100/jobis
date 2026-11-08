@@ -1,6 +1,7 @@
 import {readMrsState,normalizeMrs} from './mrs-draft-state.mjs';
 import {mrsTarget,mrsFileBinding} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored} from './mrs-basic-fields.mjs';
+import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
 import {genericDigest,genericHash,genericRequire,genericPlanDigest} from './generic-action-policy.mjs';
 
 const fail=(ok)=>genericRequire(ok,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
@@ -44,9 +45,12 @@ export async function readGenericMrsExpectations(page,expectations,{allowFile}={
    if(!matches){files.push({...base,status:'mismatch',verificationLevel:'none'});continue;}
    files.push({...base,...(allowFile?await readFile(page,upload,allowFile):{status:'missing',verificationLevel:'none',referenceVerified:true,bytesVerified:false})});
   }else{
-   const matched=catalog.filter(s=>s.name===b.name);fail(matched.length===1&&genericPlanDigest(matched[0])===genericPlanDigest(b.basic));
-   let value=mrsBasicStored(at(data,b.basic.path),b.basic);
-   if(proof.option){fail(b.basic.options.filter(o=>genericPlanDigest(o)===genericPlanDigest(proof.option)).length===1&&genericHash(proof.option.label)===expected.sourceSha256);value=value===proof.option.label;}
+   let value,spec;
+   if(b.complex){fail(target.step==='2');spec=confirmedMrsComplex(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.complex));
+    value=mrsComplexStored(at(data,b.name.split('.')),spec);
+   }else{const matched=catalog.filter(s=>s.name===b.name);fail(matched.length===1&&genericPlanDigest(matched[0])===genericPlanDigest(b.basic));
+    spec=b.basic;value=mrsBasicStored(at(data,b.basic.path),b.basic);}
+   if(proof.option){fail(spec.options.filter(o=>genericPlanDigest(o)===genericPlanDigest(proof.option)).length===1&&genericHash(proof.option.label)===expected.sourceSha256);value=value===proof.option.label;}
    const stateSha256=genericDigest(value);fields.push({...base,stateSha256,status:stateSha256===expected.stateSha256?'exact_match':'mismatch'});
   }
  }

@@ -143,6 +143,14 @@ export function mrsCanonicalDate(value, mode, part = 0) {
   return full + 'T09:00';
 }
 
+/** 연월 칸에만 날짜 정밀도를 투영한다. 원문과 원문 해시는 별도로 보존한다. */
+export function mrsComplexProjection(text,spec){
+  if(spec.mode!=='month')return text;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(text))mrsCanonicalDate(text,'day');
+  const value=/^\d{4}-\d{2}-\d{2}$/.test(text)?text.slice(0,7):text;
+  mrsCanonicalDate(value,'month',spec.part);return value;
+}
+
 export async function readMrsComplex(target) {
   const value = await target.handle.evaluate(mrsDomValue, target.mrsComplex);
   require(value !== null, 'PC_INPUT_MRS_FIELD_CHANGED');

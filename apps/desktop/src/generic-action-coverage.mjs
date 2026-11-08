@@ -92,7 +92,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         if(!editable(target.meta))continue;
         if(!state.pages.includes(pageKey))state.pages.push(pageKey);
         // 명시 소유권 또는 독립 반복 입력 집합을 구분한다. 행 번호를 신원으로 쓰지 않는다.
-        const owner=await target.handle.evaluateHandle(genericFieldOwner);
+        const owner=await snapshot.context.protocol?.owner?.(target)??await target.handle.evaluateHandle(genericFieldOwner);
         let scopeKey=null;
         try{if(await owner.evaluate(element=>!!element)){
           scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}));
@@ -149,7 +149,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
       row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);
-      if(row.status==='confirmed'&&meta.role==='radio'&&meta.state===true&&target.protocolBinding?.basic){
+      if(row.status==='confirmed'&&meta.role==='radio'&&meta.state===true&&(target.protocolBinding?.basic||target.protocolBinding?.complex)){
         for(const [otherRef,other] of snapshot.targets){
           if(other===target||other.frame!==target.frame||other.protocolBinding?.name!==target.protocolBinding.name)continue;
           const peer=rowFor(snapshot,otherRef);if(!peer||peer.identityAmbiguous)continue;
