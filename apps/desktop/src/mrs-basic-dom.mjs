@@ -4,7 +4,12 @@ const require=(ok)=>{if(!ok)throw Error('PC_INPUT_MRS_FIELD_CHANGED');};
 
 /** 현재 공개 설정의 상위 영역과 실제 제목이 함께 맞는 제어만 연결한다. */
 export function describeMrsBasicElement(element,spec){
- if(Array.isArray(spec))return spec.map(basic=>({basic,dom:describeMrsBasicElement(element,basic)})).filter(row=>row.dom!==null);
+ if(Array.isArray(spec))return spec.map(basic=>{
+  const pair=basic.mode==='date'?spec.filter(row=>row.mode==='date'&&row.sn===basic.sn).sort((a,b)=>a.part-b.part):[];
+  // 관찰용 보조 정보만 전달한다. 기존 저장·재조회에 사용한 binding 원문과 해시는 바꾸지 않는다.
+  const observed=pair.length===2&&pair[0].part===0&&pair[1].part===1?{...basic,periodPlaceholders:pair.map(row=>row.placeholder)}:basic;
+  return {basic,dom:describeMrsBasicElement(element,observed)};
+ }).filter(row=>row.dom!==null);
  const root=element.getRootNode();
  let box=null,exactScope=false;
  for(const scope of [...spec.scopes].reverse()){
@@ -22,8 +27,16 @@ export function describeMrsBasicElement(element,spec){
  const shown=e=>e.isConnected&&e.checkVisibility({visibilityProperty:true})&&!e.disabled;
  if(!shown(element)||element.readOnly)return null;
  // 기간 단축 버튼은 입력칸이 아니다. 승인 날짜를 직접 입력하므로 계산 버튼을 필수값으로 취급하지 않는다.
- if(exactScope&&spec.mode==='date'&&element.tagName==='BUTTON'&&/^\d+\s*(?:개월|년|months?|years?)$/i.test(element.textContent.trim())&&
-   [...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder).length===1)return {auxiliary:true};
+ if(spec.mode==='date'&&element.tagName==='BUTTON'&&/^\d+\s*(?:개월|년|months?|years?)$/i.test(element.textContent.trim())){
+  if(exactScope&&[...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder).length===1)return {auxiliary:true};
+  // 실제 기간 UI는 항목 id/제목 없이 상위 병역 영역에 속할 수 있다.
+  // 공개 설정의 날짜 두 칸과 정확히 대응하는 가장 작은 컨테이너 안에서만 보조 버튼으로 분류한다.
+  if(spec.periodPlaceholders?.length===2)for(let parent=element.parentElement;parent&&box.contains(parent);parent=parent.parentElement){
+   const inputs=[...parent.querySelectorAll('input')];
+   if(inputs.length===2&&inputs.every((input,index)=>input.type==='text'&&input.placeholder===spec.periodPlaceholders[index]))return {auxiliary:true};
+   if(parent===box)break;
+  }
+ }
  let controls=[];
  if(spec.mode==='radio'){
   controls=[...box.querySelectorAll('input[type="radio"]')].filter(e=>e.name===spec.name);

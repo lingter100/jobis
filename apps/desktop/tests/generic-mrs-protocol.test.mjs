@@ -14,6 +14,20 @@ import {buildMrsPreservedInputCheckpoint,mrsDraftManifest} from '../src/mrs-draf
 import {mrsBasicCatalog} from '../src/mrs-basic-fields.mjs';
 import {describeMrsBasicElement,fillMrsBasicTarget} from '../src/mrs-basic-dom.mjs';
 
+test('항목 id가 없는 실제형 기간 영역의 보조 버튼만 제외하고 저장 binding을 보존한다',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage();await page.setContent('<div id="10"><div><input placeholder="입대일"><input placeholder="제대일"><div><button id="inside">18 개월</button></div></div><input name="role"><button id="outside">24 개월</button></div>');
+  const specs=[0,1].map(part=>({mode:'date',sn:20,part,placeholder:['입대일','제대일'][part],scopes:[{sn:10,title:'병역'},{sn:20,title:'복무기간'}]}));
+  const result=await page.locator('#inside').evaluate(describeMrsBasicElement,specs);
+  assert.equal(result.length,2);assert.ok(result.every(row=>row.dom.auxiliary));
+  assert.deepEqual(result.map(row=>row.basic),specs);
+  assert.deepEqual(await page.locator('#outside').evaluate(describeMrsBasicElement,specs),[]);
+  await page.locator('input').nth(1).evaluate(e=>e.placeholder='다른 날짜');
+  assert.deepEqual(await page.locator('#inside').evaluate(describeMrsBasicElement,specs),[]);
+ }finally{await browser.close();}
+});
+
 test('만원 숫자 입력의 화면 쉼표를 대조하고 잘못된 그룹을 같게 보지 않는다',async()=>{
  const browser=await chromium.launch({headless:true});
  try{
