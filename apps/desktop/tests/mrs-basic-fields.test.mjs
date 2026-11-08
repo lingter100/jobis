@@ -15,6 +15,12 @@ test('숫자 선택 코드는 사이트의 정수와 정수 문자열만 같은 
  assert.equal(mrsBasicStored(31,spec),'공식 홈페이지');assert.equal(mrsBasicStored('31',spec),'공식 홈페이지');
  for(const value of ['031','31.0',' 31','31e0','32',32,'9007199254740993'])assert.throws(()=>mrsBasicStored(value,spec),/INPUT_NOT_READY/);
 });
+test('참거짓 선택은 실제 불리언과 정확한 문자열만 공개 라벨로 대조한다',()=>{
+ const spec={mode:'boolean',options:[{label:'대상',value:'true'},{label:'비대상',value:'false'}]};
+ for(const value of [true,'true'])assert.equal(mrsBasicStored(value,spec),'대상');
+ for(const value of [false,'false'])assert.equal(mrsBasicStored(value,spec),'비대상');
+ for(const value of [0,1,'False','TRUE',' false','false ','0','1',{}])assert.throws(()=>mrsBasicStored(value,spec),/INPUT_NOT_READY/);
+});
 import {buildMrsDraftPlan,mrsDraftManifest} from '../src/mrs-draft-state.mjs';
 import {mrsTarget,mrsHash} from '../src/mrs-transfer.mjs';
 import {mrsReadbackFields} from '../src/mrs-readback.mjs';

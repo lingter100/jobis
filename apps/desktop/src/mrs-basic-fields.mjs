@@ -83,7 +83,7 @@ export function mrsBasicStored(value,spec){
    // 저장 뒤 사이트가 미선택 칸을 null 대신 빈 코드/이름 객체로 반환한다.
    if((value.code===null||value.code==='')&&(value.name===null||value.name===''))return '';
    code=value.code;
-  }else if(spec.mode==='boolean')require(typeof value==='boolean','PC_DRAFT_INPUT_NOT_READY');
+  }else if(spec.mode==='boolean')require(typeof value==='boolean'||value==='true'||value==='false','PC_DRAFT_INPUT_NOT_READY');
   else if(spec.mode==='number_code')require(Number.isSafeInteger(value)||typeof value==='string'&&/^(?:0|[1-9][0-9]*)$/.test(value)&&Number.isSafeInteger(Number(value)),'PC_DRAFT_INPUT_NOT_READY');
   else require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');
   const options=spec.options.filter(o=>o.value===String(code));require(options.length===1,'PC_DRAFT_INPUT_NOT_READY');
