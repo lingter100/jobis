@@ -17,6 +17,11 @@ import { formatDateTime } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 const mobileQuery = "(max-width: 767px)";
+
+const NOTIFICATION_LABELS: Record<NotificationItem["type"], string> = {
+  FAVORITE_DEADLINE: "즐겨찾기 마감 알림",
+  INQUIRY_ANSWERED: "문의 답변 알림",
+};
 const subscribeViewport = (listener: () => void) => {
   const media = window.matchMedia(mobileQuery);
   media.addEventListener("change", listener);
@@ -236,7 +241,9 @@ function MemberNotifications() {
                   )}
                 >
                   <span className="flex w-full items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-primary">즐겨찾기 마감 알림</span>
+                    <span className="text-xs font-semibold text-primary">
+                      {NOTIFICATION_LABELS[item.type]}
+                    </span>
                     <span className="text-xs text-[#777]">
                       {busy === item.id ? "처리 중…" : item.readAt ? "읽음" : "읽지 않음"}
                     </span>
@@ -252,6 +259,11 @@ function MemberNotifications() {
             {!loading && !error && !page.items.length && (
               <li className="px-4 py-16 text-center text-sm text-[#777]">
                 아직 받은 알림이 없습니다.
+                <span className="mt-2 block text-xs text-[#999]">
+                  즐겨찾기한 공고는 마감 3일 전에 알려 드려요.
+                  <br />
+                  수시·마감 미정 공고는 알림이 없어요.
+                </span>
               </li>
             )}
           </ul>

@@ -19,4 +19,15 @@ public interface MemberSessionRepository extends JpaRepository<MemberSession, Lo
       "update MemberSession session set session.revokedAt = :now, session.updatedAt = :now "
           + "where session.member.id = :memberId and session.revokedAt is null")
   int revokeAllActiveByMemberId(@Param("memberId") Long memberId, @Param("now") java.time.Instant now);
+
+  /** 지금 쓰는 세션(keepTokenHash)만 남기고 같은 회원의 활성 세션을 모두 폐기한다. */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query(
+      "update MemberSession session set session.revokedAt = :now, session.updatedAt = :now "
+          + "where session.member.id = :memberId and session.revokedAt is null "
+          + "and session.sessionTokenHash <> :keepTokenHash")
+  int revokeOtherActiveByMemberId(
+      @Param("memberId") Long memberId,
+      @Param("keepTokenHash") String keepTokenHash,
+      @Param("now") java.time.Instant now);
 }
