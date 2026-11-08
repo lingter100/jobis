@@ -10,6 +10,7 @@ import { genericReadbackExpectation,verifyGenericReadback } from './generic-acti
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from './generic-save-recovery.mjs';
+import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
@@ -303,6 +304,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       const progressVersion=genericProgressVersion(coverage);
+      const entryFeedback=program.allowedActions.includes('click')&&genericEntryReconsideration({
+        action:proposal.suggestion.action,observation,observedFields:coverage.summary().observedFields,receipts,
+        attempts:journal.entryReconsiderations?.length??0,remainingSteps:program.maxSteps-step-1});
+      if(entryFeedback){
+        journal.entryReconsiderations??=[];
+        journal.entryReconsiderations.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
+        history.push(entryFeedback);await persist('entry_reconsideration_pending');
+        await snapshot.close();snapshot=null;continue;
+      }
       const requiredAction=protocol?.requiredAction?.(snapshot.targets.get(proposal.suggestion.element_ref));
       if(proposal.suggestion.action==='click'&&requiredAction){
         const fieldKey=coverage.field(snapshot,proposal.suggestion.element_ref)?.fieldKey;
