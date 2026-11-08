@@ -1,5 +1,6 @@
 import { draftManifestHash } from "./draft-save-runner.mjs";
 import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
+import {confirmedMrsBasic,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {
   mrsTarget,
   mrsHash,
@@ -81,6 +82,7 @@ function without(data, fields) {
 function fieldValue(data, field) {
   const value = at(data, field.path);
   if (field.kind === "TEXT") {
+    if(field.basic)return mrsBasicStored(value,field.basic);
     if(field.complex){
       const text=mrsComplexStored(value,field.complex);
       if(text && field.reference) require(equal({code:value.code,name:value.name},field.reference),'PC_DRAFT_SEARCH_SELECTION_INVALID');
@@ -112,6 +114,11 @@ export function mrsDraftManifest(
 ) {
   require(String(answer.recruitNoticeSn) === target.notice);
   const data = normalizeMrsAnswer(answer.stepResumeItemAnswerDto);
+  const principalValue=structuredClone(principal.stepResumeItemAnswerDto.basicInfoGroupAnswers);
+  for(const field of fields.filter(f=>(f.photo||f.basic)&&f.path[0]==='basicInfoGroupAnswers')){
+    const parent=at(principalValue,field.path.slice(1,-1));
+    if(parent&&typeof parent==='object')delete parent[field.path.at(-1)];
+  }
   // 새 이력의 서버 발급 번호만 비교에서 제외한다. 기존 행 번호·값·순서·추가 행은 보존한다.
   for (const assigned of assignedRows) {
     const {group,index,key}=typeof assigned==='number'
@@ -127,10 +134,8 @@ export function mrsDraftManifest(
     delete row[key];
   }
   return {
-    // 사진 자체의 변경은 신원 변경이 아니다. 사진 승인에서만 그 칸을 제외하고 나머지 기본정보를 묶는다.
-    principalSha256: draftManifestHash(fields.some(f=>f.photo)?
-      Object.fromEntries(Object.entries(principal.stepResumeItemAnswerDto.basicInfoGroupAnswers).filter(([key])=>key!=='resumePictureFileUid')):
-      principal.stepResumeItemAnswerDto.basicInfoGroupAnswers),
+    // 승인한 사진·기본정보 칸만 제외한다. 이름·이메일 등 나머지 신원은 계속 대조한다.
+    principalSha256: draftManifestHash(principalValue),
     targetSha256: draftManifestHash([MRS_ADAPTER, target.notice, target.step]),
     formSha256: draftManifestHash([config, without(data, fields)]),
     state: "draft",
@@ -173,7 +178,7 @@ export function buildMrsDraftPlan({
     Buffer.isBuffer(body) &&
       body.length < 2000000 &&
       receipts.length > 0 &&
-      receipts.length <= 30,
+      receipts.length <= 180,
   );
   const payload = JSON.parse(body.toString());
   require(
@@ -198,6 +203,8 @@ export function buildMrsDraftPlan({
     if (meta.kind === "TEXT") {
       const name = t.meta.platformBinding.name;
       require(
+        (target.step==='1' && t.mrsBasic &&
+          equal(confirmedMrsBasic(before.config,name),t.mrsBasic)) ||
         (target.step==='2' && t.mrsComplex &&
           equal(confirmedMrsComplex(before.config,name),t.mrsComplex)) ||
         (target.step === "4" &&
@@ -213,6 +220,7 @@ export function buildMrsDraftPlan({
         path: name.split("."),
         kind: "TEXT",
         numeric: name.endsWith(".time"),
+        ...(t.mrsBasic?{basic:confirmedMrsBasic(before.config,name)}:{}),
         ...(t.mrsComplex?{complex:confirmedMrsComplex(before.config,name)}:{}),
       };
       if(t.mrsComplex && ['school','company','major'].includes(t.mrsComplex.mode)) {
@@ -221,8 +229,9 @@ export function buildMrsDraftPlan({
         field.reference={code:selected.code,name:selected.name};
       }
       const value = fieldValue(next, field);
-      require(mrsHash(value) === receipt.sha256 &&
-        value === t.state.value, "PC_DRAFT_INPUT_NOT_READY");
+      require(field.basic?
+        mrsHash(t.state.value)===receipt.sha256&&value===mrsBasicProjection(t.state.value,field.basic):
+        mrsHash(value)===receipt.sha256&&value===t.state.value, "PC_DRAFT_INPUT_NOT_READY");
       const min = t.meta.platformBinding.minLength;
       require(
         !value.includes("\r") &&
