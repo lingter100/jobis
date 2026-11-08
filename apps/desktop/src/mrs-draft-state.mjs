@@ -1,6 +1,7 @@
 import { draftManifestHash } from "./draft-save-runner.mjs";
 import {confirmedMrsComplex,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
 import {confirmedMrsBasic,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
+import {confirmedMrsQuestion} from './mrs-question-fields.mjs';
 import {
   mrsTarget,
   mrsHash,
@@ -223,6 +224,11 @@ export function buildMrsDraftPlan({
         ...(t.mrsBasic?{basic:confirmedMrsBasic(before.config,name)}:{}),
         ...(t.mrsComplex?{complex:confirmedMrsComplex(before.config,name)}:{}),
       };
+      if(target.step==='4'){
+        const question=confirmedMrsQuestion(before.config,name);
+        require(meta.label===question.label&&meta.maxLength===question.maxLength,'PC_DRAFT_QUESTION_CHANGED');
+        require(t.state.value.length>=question.minLength&&t.state.value.length<=question.maxLength,'PC_DRAFT_QUESTION_LENGTH_INVALID');
+      }
       if(t.mrsComplex && ['school','company','major'].includes(t.mrsComplex.mode)) {
         const selected=at(next,field.path);
         require(selected && typeof selected.code==='string' && typeof selected.name==='string','PC_DRAFT_SEARCH_SELECTION_INVALID');

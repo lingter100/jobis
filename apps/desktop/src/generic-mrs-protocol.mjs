@@ -6,6 +6,7 @@ import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-com
 import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,
  describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
+import {mrsQuestionCatalog,describeMrsQuestionElement} from './mrs-question-fields.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
 import {draftManifestHash} from './draft-save-runner.mjs';
 import {describeGenericElement} from './generic-action-observer.mjs';
@@ -34,10 +35,20 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
  const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
+ const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  const isStepSave=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
  async function describe(handle,raw){
+  if(questionCatalog.length){
+   const question=await handle.evaluate(describeMrsQuestionElement,questionCatalog);
+   if(question){const old=at(before,question.path),recorded=state.fields[question.name],expected=recorded?.text??old??'';
+    fail(typeof expected==='string');if(expected!==''){fail(raw.state===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');return{preserved:true,bindingSha256:draftManifestHash(question)};}
+    return{binding:{name:question.name,question,field:{kind:'TEXT',label:question.label,maxLength:question.maxLength}},
+     meta:{...raw,name:question.label,context:'자기소개서',required:raw.required||question.minLength>0,
+      limits:[...raw.limits,{unit:'UTF16',max:question.maxLength,basis:'public_schema'}]}};
+   }
+  }
   if(complexCatalog.length){
    const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
    if(repeat)return {binding:{repeat},meta:{...raw,name:repeat.title+' 추가',context:repeat.scope,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
@@ -148,7 +159,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   await persist('protocol_draft_validation_pending');
   const rows=Object.values(state.fields),targets=new Map(),receipts=[];
   for(const row of rows){const b=row.binding;
-   targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic?.label??b.label,maxLength:b.complex?.maxLength??null},meta:{platformBinding:{platform:'mrs2',name:b.name}},
+   targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic?.label??b.label,maxLength:b.complex?.maxLength??null},meta:{platformBinding:{platform:'mrs2',name:b.name,...(b.question?{minLength:b.question.minLength}:{})}},
     ...(b.basic?{mrsBasic:b.basic}:{}),...(b.complex?{mrsComplex:b.complex}:{}),state:{value:row.text}});
    receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.sourceSha256});
   }
@@ -230,7 +241,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
   reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},
-  fill:(t,text,check)=>t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):fillMrsBasicTarget(t,text,check),
+  fill:async(t,text,check)=>{if(t.protocolBinding.question){await check();await t.handle.fill(text,{timeout:5000});return;}
+   return t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):fillMrsBasicTarget(t,text,check);},
   select:(t,text,check)=>t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):selectMrsBasicTarget(page,t,text,check),
   remainingMaterials:materials=>materials,
   expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.option??t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,

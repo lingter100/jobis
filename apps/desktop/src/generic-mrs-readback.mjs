@@ -2,6 +2,7 @@ import {readMrsState,normalizeMrs,mrsDraftManifest} from './mrs-draft-state.mjs'
 import {mrsTarget,mrsFileBinding} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored} from './mrs-basic-fields.mjs';
 import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
+import {confirmedMrsQuestion} from './mrs-question-fields.mjs';
 import {genericDigest,genericHash,genericRequire,genericPlanDigest} from './generic-action-policy.mjs';
 
 const fail=(ok)=>genericRequire(ok,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
@@ -69,7 +70,9 @@ export async function readGenericMrsExpectations(page,expectations,{allowFile}={
    files.push({...base,...(allowFile?await readFile(page,upload,allowFile):{status:'missing',verificationLevel:'none',referenceVerified:true,bytesVerified:false})});
   }else{
    let value,spec;
-   if(b.complex){fail(target.step==='2');spec=confirmedMrsComplex(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.complex));
+   if(b.question){fail(target.step==='4');spec=confirmedMrsQuestion(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.question));
+    value=at(data,spec.path)??'';fail(typeof value==='string');
+   }else if(b.complex){fail(target.step==='2');spec=confirmedMrsComplex(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.complex));
     value=mrsComplexStored(at(data,b.name.split('.')),spec);
    }else{const matched=catalog.filter(s=>s.name===b.name);fail(matched.length===1&&genericPlanDigest(matched[0])===genericPlanDigest(b.basic));
     spec=b.basic;value=mrsBasicStored(at(data,b.basic.path),b.basic);}
