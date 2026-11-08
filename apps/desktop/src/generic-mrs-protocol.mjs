@@ -79,7 +79,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
     if(!includeRecorded||!recorded)return {preserved:true,bindingSha256:draftManifestHash(basic)};
    }
    const binding={name:basic.name,basic,...(basic.options&&!dom.option?{search:true}:{})};
-   return {binding,meta:{...raw,name:dom.option?.label??basic.label,context:dom.option?basic.label:'기본정보',state:dom.value,
+   return {binding,meta:{...raw,name:dom.option?.label??basic.label,context:basic.scopes.map(scope=>scope.title).join(' > '),state:dom.value,
     role:dom.option?'radio':basic.options?'combobox':raw.role,
     ...(basic.options&&!dom.option?{options:basic.options.map(o=>({label:o.label,disabled:false}))}:{})}};
   }
