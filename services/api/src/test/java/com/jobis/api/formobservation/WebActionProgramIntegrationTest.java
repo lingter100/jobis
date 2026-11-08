@@ -370,6 +370,28 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var request=deviceBody(prepared);request.put("sequence",proposal.get("sequence"));request.put("siteSessionId",proposal.get("siteSessionId"));
     request.put("observationHash",proposal.get("observationHash"));request.put("plan",plan);request.put("requestSha256",FormWorkspaceService.hash(plan));return request;
   }
+  @Test void entryClickAuthenticationRequiresAcknowledgementAndNoInputOrWritePermission() throws Exception {
+    var prepared=readyProgram();var proposal=controlProposal(prepared,1,"click",Map.of("ref","e0","tag","a","role","link","name","지원서 수정","valuePresent",false));
+    var authorization=authorization(prepared,proposal,Map.of());var plan=(Map<String,Object>)authorization.get("plan");
+    plan.put("operation","click");authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    String path="jobs/"+prepared.job.get("id");var lease=Map.<String,Object>of("leaseToken",prepared.job.get("leaseToken"));
+    agent(device,path+"/auth-required",lease).andExpect(status().isConflict());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("action","click");receipt.put("verified",false);
+    receipt.put("status","action_dispatched");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    var before=jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"));
+    agent(device,path+"/auth-required",lease).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("waiting_auth"));
+    agent(device,path+"/heartbeat",lease).andExpect(status().isOk()).andExpect(jsonPath("$.expiresAt").value(prepared.job.get("expiresAt")));
+    agent(device,path+"/auth-resumed",lease).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("observing"));
+    assertThat(jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"))).isEqualTo(before);
+    jobs.actionProgramStarted(1,(String)prepared.job.get("id"));
+    jdbc.update("UPDATE automation_action_lease SET request_grants_json=? WHERE program_id=?","{\"requests\":[{\"method\":\"POST\"}]}",prepared.program.get("id"));
+    agent(device,path+"/auth-required",lease).andExpect(status().isConflict());
+    jdbc.update("UPDATE automation_action_lease SET request_grants_json=?,action_name='fill' WHERE program_id=?","{\"requests\":[]}",prepared.program.get("id"));
+    agent(device,path+"/auth-required",lease).andExpect(status().isConflict());
+  }
   @Test void currentPageFragmentAllowsSameOriginButPreservesRevisionAndOriginalPlanHash() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
     var request=authorization(prepared,proposal,material);var plan=(Map<String,Object>)request.get("plan");
