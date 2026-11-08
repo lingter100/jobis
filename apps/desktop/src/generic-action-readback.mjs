@@ -158,7 +158,7 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
         const result=await readGenericMrsExpectations(page,protocolExpected,{allowFile:async value=>{
           await check();await assertPublicUrl(value);signedFiles.add(value);
         }});
-        context.protocol?.verifyReadbackPreservation(result.current);fields.push(...result.fields);files.push(...result.files);continue;
+        context.protocol?.verifyReadbackPreservation(result.current,url);fields.push(...result.fields);files.push(...result.files);continue;
       }
       if(protocolExpected.every(item=>item.protocol?.adapter==='fairy-step.v1')){
         const result=await readGenericFairyExpectations(page,protocolExpected);

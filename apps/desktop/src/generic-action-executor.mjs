@@ -247,6 +247,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(target.groupReconnectedAfterRender)receipt.groupReconnectedAfterRender=true;
     if(operation==='click') {
       receipt.verified=false;receipt.saveRequested=GENERIC_DRAFT.test(meta.name);
+      if(context.protocol?.isStepSave?.(target))receipt.stepSaveRequested=true;
       receipt.status=receipt.saveRequested?'save_requested_unverified':'action_dispatched';
       if(selectionTarget){
         await reconnectGenericTarget(page,snapshot,selectionTarget,signal);

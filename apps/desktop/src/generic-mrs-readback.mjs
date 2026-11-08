@@ -1,4 +1,4 @@
-import {readMrsState,normalizeMrs} from './mrs-draft-state.mjs';
+import {readMrsState,normalizeMrs,mrsDraftManifest} from './mrs-draft-state.mjs';
 import {mrsTarget,mrsFileBinding} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored} from './mrs-basic-fields.mjs';
 import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
@@ -6,6 +6,29 @@ import {genericDigest,genericHash,genericRequire,genericPlanDigest} from './gene
 
 const fail=(ok)=>genericRequire(ok,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
 const at=(data,path)=>path.reduce((v,k)=>v?.[k],data);
+
+/** 다음 단계 진입 전 저장 DTO 전체를 새 연결에서 대조한다. 파일 재다운로드 검증과는 별개다. */
+export async function verifyGenericMrsStepReadback({sourcePage,openReadback,state,check}){
+ fail(state?.draft&&typeof openReadback==='function');let session,blocked=0;
+ try{
+  await check();session=await openReadback({sourcePage,applicationUrl:state.target.pageUrl});
+  const audit=()=>session.audit?.();
+  fail(session.page.context()!==sourcePage.context()&&audit()?.readOnly===true&&audit().allowedWriteRequests===0);
+  fail(session.page.url()===state.target.pageUrl);
+  // 새 연결의 초기 요청도 openReadback 정책이 차단한다. 추가 조회에는 GET 계열만 허용한다.
+  await session.page.context().route('**/*',route=>{
+   if(!['GET','HEAD','OPTIONS'].includes(route.request().method())){blocked++;return route.abort();}
+   return route.fallback();
+  });
+  const current=await readMrsState(session.page,state.target);
+  const manifest=mrsDraftManifest(current,state.target,state.draft.fields,state.draft.assignedRows);
+  fail(genericPlanDigest(manifest)===genericPlanDigest(state.draft.after));
+  await check();fail(audit().allowedWriteRequests===0);
+  return {schemaVersion:'mrs-step-readback.v1',status:'verified',freshContext:true,writeRequests:0,
+   blockedWriteRequests:blocked+(audit().blockedWriteRequests??0),pageUrlSha256:genericHash(state.target.pageUrl),
+   manifestSha256:genericPlanDigest(manifest),verificationLevel:'stored_values_and_file_references',wholeFormComplete:false};
+ }finally{await session?.close();}
+}
 
 /** 파일 참조와 실제 받은 바이트를 별도 검증한다. GET 실패는 파일 저장 성공으로 바꾸지 않는다. */
 async function readFile(page,upload,allowFile){

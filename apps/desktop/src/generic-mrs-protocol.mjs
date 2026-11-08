@@ -36,6 +36,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
+ const isStepSave=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
  async function describe(handle,raw){
   if(complexCatalog.length){
    const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
@@ -120,7 +121,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    transfers.set(plan.operationId,{binding:t.protocolBinding,material,bytes:payloads[0].buffer});
    evidence.mrsPhotoOriginal=t.protocolBinding.photo===true;
   }
-  if(plan.operation==='click'&&GENERIC_DRAFT.test(t.meta.name)){
+  if(plan.operation==='click'&&(GENERIC_DRAFT.test(t.meta.name)||isStepSave(t))){
+   if(isStepSave(t))fail(await page.getByRole('button',{name:'다음',exact:true}).count()===1,'PC_GENERIC_MRS_STEP_AMBIGUOUS');
    fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_BASELINE_SERVER_CHANGED');evidence.mrsDraft=true;
   }
  }
@@ -205,7 +207,20 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   const response=await route.fetch({maxRedirects:0,timeout:15000});fail(response.ok(),'PC_LOGIN_EXPIRED');
   state.sessionRefreshRequests=(state.sessionRefreshRequests??0)+1;await route.fulfill({response});return true;
  }
- return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,
+ async function advance(readback,receipt){
+  await assertCurrent();const next=genericMrsTarget(page.url());
+  fail(receipt.stepSaveRequested===true&&state.draft&&readback?.schemaVersion==='mrs-step-readback.v1'&&readback.status==='verified'&&
+   readback.freshContext===true&&readback.writeRequests===0&&readback.pageUrlSha256===genericHash(target.pageUrl)&&
+   readback.manifestSha256===genericPlanDigest(state.draft.after)&&
+   receipt.network?.writeRequests===1&&receipt.network.requestHashes?.length===1&&
+   receipt.network.requestHashes.every(r=>r.responseReceived&&r.httpStatus>=200&&r.httpStatus<300&&r.bodySha256===state.draft.bodySha256),
+   'PC_GENERIC_MRS_STEP_SAVE_UNCONFIRMED');
+  fail(next&&next.notice===target.notice&&Number(next.step)===Number(target.step)+1,'PC_GENERIC_MRS_STEP_CHANGED');
+  state.readbackConfirmed={operationId:receipt.operationId,readbackSha256:genericPlanDigest(readback)};
+  journal.protocolSteps??={};fail(!journal.protocolSteps[target.pageUrl],'PC_GENERIC_MRS_STEP_REPEATED');
+  journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
+ }
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,
   additionalHandles:(frame,selector)=>frame===page.mainFrame()&&complexCatalog.length?genericMrsRepeatHandles(frame,complexCatalog,selector):[],
   groupLabel:t=>t.protocolBinding?.complex?t.protocolBinding.rowIdentity.title:null,
   addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
@@ -220,7 +235,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   remainingMaterials:materials=>materials,
   expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.option??t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,
    upload:state.uploads[t.protocolBinding.name]??null}),
-  verifyReadbackPreservation:current=>{if(state.draft)fail(same(mrsDraftManifest(current,target,state.draft.fields,state.draft.assignedRows),state.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
+  verifyReadbackPreservation:(current,url=target.pageUrl)=>{const saved=url===target.pageUrl?state:journal.protocolSteps?.[url];
+   fail(saved?.draft,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
+   fail(same(mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows),saved.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
   preservation:()=>state.draft?{adapter:GENERIC_MRS_ADAPTER,baselineSha256:state.draft.preservedBaselineSha256,
    principalSha256:state.draft.before.principalSha256,beforeFormSha256:state.draft.before.formSha256,afterFormSha256:state.draft.after.formSha256,
    originalPreserved:true,wholeFormComplete:false}:null};

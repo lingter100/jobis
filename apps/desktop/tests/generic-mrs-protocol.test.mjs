@@ -6,7 +6,7 @@ import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 import {executeGenericAction} from '../src/generic-action-executor.mjs';
 import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
 import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
-import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
+import {readGenericMrsExpectations,verifyGenericMrsStepReadback} from '../src/generic-mrs-readback.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 
@@ -37,7 +37,7 @@ d.militaryGroupAnswers.militaryItemAnswer.militaryTypeCode=document.querySelecto
 await fetch('${target.saveUrl}',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)})}
 </script>`;
 
-test('공통 실행기에서 MRS 날짜·선택·병역을 입력하고 원문 보존 저장 계획을 대조한다',{timeout:45000},async()=>{
+for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS 날짜·선택 저장 대조: '+boundary,{timeout:45000},async()=>{
  const browser=await chromium.launch({headless:true});let policy,snapshot;
  try{
   const page=await browser.newPage(),events=[],store={},journal={},coverage=createGenericCoverage();let saved=structuredClone(initial),writes=0,protocol,activePlan;
@@ -47,7 +47,7 @@ test('공통 실행기에서 MRS 날짜·선택·병역을 입력하고 원문 �
     const proof=await protocol.verifyRequest({request:r,plan:activePlan,evidence:{mrs:true,mrsDraft:true}});assert.equal(proof.proof.protocol.adapter,'mrs-step.v1');events.push('verified_body');
     writes++;saved=JSON.parse(r.postData());events.push('saved');return route.fulfill({json:{},headers});}
    if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:saved,headers});
-   return route.fulfill({contentType:'text/html',body:html});});
+   return route.fulfill({contentType:'text/html',body:html.replace('>임시저장</button>','>'+boundary+'</button>')});});
   await page.goto(target.pageUrl);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
   protocol=await createGenericMrsProtocol({page,journal,persist:async stage=>events.push(stage),assertCurrent:async()=>{}});
   const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
@@ -56,18 +56,20 @@ test('공통 실행기에서 MRS 날짜·선택·병역을 입력하고 원문 �
    authorize:async plan=>{activePlan=plan;return {leaseId:'lease',requestSha256:genericPlanDigest(plan),expiresAt:new Date(Date.now()+55000).toISOString(),requests:[]};},
    authorizeRequest:async ({leaseId,request,proof})=>{assert.equal(proof.protocol.adapter,'mrs-step.v1');events.push('authorized');
     return {...request,leaseId,proofSha256:proof.proofSha256,count:1,maxBytes:request.sizeBytes,expiresAt:new Date(Date.now()+10000).toISOString()};}});
-  const expect=[];
-  for(const [sequence,[name,action,text]] of [['생년월일','fill','2000-02-29'],['남','check','남'],['지원경로','select','기타경로'],['입대일','fill','2020-02-29'],['군필','check','군필'],['임시저장','click',null]].entries()){
+  const expect=[];let lastReceipt;
+  for(const [sequence,[name,action,text]] of [['생년월일','fill','2000-02-29'],['남','check','남'],['지원경로','select','기타경로'],['입대일','fill','2020-02-29'],['군필','check','군필'],[boundary,'click',null]].entries()){
    snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,sequence+1);
    const targets=[...snapshot.targets.values()].filter(t=>t.meta.name===name);assert.equal(targets.length,1,name);const t=targets[0];
    const material=text===null?null:{kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:name,revision:'1',sha256:genericHash(text),text};
    const receipt=await executeGenericAction({page,snapshot,action:{action,element_ref:t.element.ref},checkAction:policy.checkAction,
     resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async r=>store[r.operationId]=r}});
+   lastReceipt=receipt;
    if(material){expect.push(await genericReadbackExpectation(snapshot,receipt,material));await coverage.receipt(snapshot,receipt);}
    if(name==='입대일')assert.deepEqual(receipt.displayProjection,{kind:'date_precision',sourceSha256:material.sha256,displaySha256:genericHash('2020-02'),precision:'month'});
    await protocol.record(snapshot,receipt,material);await snapshot.close();snapshot=null;
   }
   assert.equal(writes,1);assert.ok(events.indexOf('verified_body')<events.indexOf('saved'));
+  assert.equal(lastReceipt.saveRequested,boundary==='임시저장');assert.equal(lastReceipt.stepSaveRequested,boundary==='다음'?true:undefined);
   assert.equal(saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.name,'preserved');assert.equal(saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday,'2000-02-29T09:00');
   assert.equal(saved.stepResumeItemAnswerDto.militaryGroupAnswers.militaryItemAnswer.militaryPeriod.startDate,'2020-02-01T09:00');
   assert.equal(journal.protocol.fields['militaryGroupAnswers.militaryItemAnswer.militaryPeriod.startDate'].text,'2020-02-29');
@@ -83,6 +85,38 @@ test('공통 실행기에서 MRS 날짜·선택·병역을 입력하고 원문 �
    const result=await readGenericMrsExpectations(rp,expect);assert.equal(result.fields.length,5);assert.ok(result.fields.every(r=>r.status==='exact_match'));
    protocol.verifyReadbackPreservation(result.current);assert.equal(readWrites,0);
   }finally{await fresh.close();}
+  if(boundary==='다음'){
+   let freshWrites=0;
+   const openReadback=async({applicationUrl})=>{
+    const context=await browser.newContext(),page=await context.newPage(),audit={readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0};
+    await context.route('**/*',route=>{const r=route.request();if(!['GET','HEAD','OPTIONS'].includes(r.method())){audit.blockedWriteRequests++;return route.abort();}
+     if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:saved,headers});
+     return route.fulfill({body:'<body>synthetic readback</body>',contentType:'text/html'});});
+    await page.goto(applicationUrl);await page.evaluate(async()=>{localStorage.setItem('nmrs-access-token','synthetic');
+     await fetch('/telemetry',{method:'POST',body:'synthetic'}).catch(()=>{});});
+    return {page,audit:()=>audit,close:async()=>{freshWrites+=audit.allowedWriteRequests;await context.close();}};
+   };
+   const args={sourcePage:page,openReadback,state:protocol.state,check:async()=>{}};
+   const readback=await verifyGenericMrsStepReadback(args);
+   assert.equal(readback.status,'verified');assert.equal(readback.blockedWriteRequests,1);assert.equal(readback.wholeFormComplete,false);
+   const birthday=saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday;
+   saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday='2001-01-01T09:00';
+   await assert.rejects(()=>verifyGenericMrsStepReadback(args),/READBACK_CHANGED/);
+   saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday=birthday;assert.equal(freshWrites,0);
+   // 전송 장부는 별도 중앙/정책 시험에서 검증한다. 여기서는 확인 결과를 받은 전환 경계만 시험한다.
+   const network={writeRequests:1,requestHashes:[{responseReceived:true,httpStatus:200,bodySha256:journal.protocol.draft.bodySha256}]};
+   const receipt={...lastReceipt,network};
+   await assert.rejects(()=>protocol.advance(readback,receipt),/STEP_CHANGED/);
+   await page.goto(target.pageUrl.replace('step=1','step=3'));await assert.rejects(()=>protocol.advance(readback,receipt),/STEP_CHANGED/);
+   await page.goto(target.pageUrl.replace('step=1','step=2'));
+   await assert.rejects(()=>protocol.advance({...readback,status:'partial'},receipt),/SAVE_UNCONFIRMED/);
+   await assert.rejects(()=>protocol.advance({...readback,freshContext:false},receipt),/SAVE_UNCONFIRMED/);
+   await assert.rejects(()=>protocol.advance({...readback,writeRequests:1},receipt),/SAVE_UNCONFIRMED/);
+   await assert.rejects(()=>protocol.advance({...readback,manifestSha256:'0'.repeat(64)},receipt),/SAVE_UNCONFIRMED/);
+   await assert.rejects(()=>protocol.advance(readback,{...receipt,network:{...network,writeRequests:2}}),/SAVE_UNCONFIRMED/);
+   await protocol.advance(readback,receipt);assert.equal(journal.protocol,undefined);assert.ok(journal.protocolSteps[target.pageUrl].readbackConfirmed);
+   await assert.rejects(()=>protocol.advance(readback,receipt),/STEP_REPEATED/);assert.equal(writes,1);
+  }
   changed.answer=structuredClone(saved);changed.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='wrong@example.invalid';assert.throws(()=>protocol.verifyReadbackPreservation(changed),/READBACK_CHANGED/);
   await coverage.close();
  }finally{await snapshot?.close();await policy?.close();await browser.close();}

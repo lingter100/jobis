@@ -15,6 +15,7 @@ import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCo
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
+import { verifyGenericMrsStepReadback } from './generic-mrs-readback.mjs';
 import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
@@ -179,6 +180,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     protocol=context.protocol;
     genericRequire(!program.protocolRecoverySourceJobId||protocol?.state.recovery?.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
     if(protocol?.state.recovery)notify('protocol_recovery_prepared','이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
+    await policy?.close();
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
       allowEntryNavigation:()=>coverage.summary().observedFields===0&&receipts.every(row=>row.action==='click'&&
         !row.materialRef&&!row.saveRequested&&row.status==='action_dispatched'&&row.network?.writeRequests===0),
@@ -264,7 +266,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
         goal:'승인한 공고에서 지원서 작성 화면으로 이동한 다음, 저장된 이력·답변·파일을 원문 그대로 입력하고 임시저장까지 진행하세요. 현재 화면에 입력칸이 없으면 관찰한 지원서 작성·지원하기·지원서 수정 링크로 양식 화면을 먼저 여세요. 작성 화면을 여는 이동과 최종 제출은 구분하세요. 로그인·인증·새 동의가 필요한 화면에서는 사용자에게 요청하세요. 최종 제출은 하지 마세요.',
         history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,
-          approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary(),receipts,
+          approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary?.(),receipts,
           expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations}),...history.slice(-3)],
         elements:genericModelElements(observation),executionState:executionState({
           saveRequested:receipts.some(row=>row.saveRequested),readback:journal.readback,
@@ -421,6 +423,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
+      if(receipt.stepSaveRequested){
+        genericRequire(protocol?.advance&&openReadback&&!journal.readbackCaptureIncomplete,'PC_GENERIC_MRS_STEP_SAVE_UNCONFIRMED');
+        await persist('step_readback_pending');
+        const readback=await verifyGenericMrsStepReadback({sourcePage:session.page,state:protocol.state,check,
+          openReadback:args=>openReadback({...args,signal:localSignal})});
+        journal.stepReadbacks??=[];journal.stepReadbacks.push({operationId:receipt.operationId,pageUrl:observation.pageUrl,readback});
+        await protocol.advance(readback,receipt);
+        // 새 단계의 기준 상태를 기존 읽기 정책 아래에서 받은 뒤 정책을 교체한다.
+        await installRuntime();
+        history.push(JSON.stringify({event:'step_draft_readback_verified',instruction:'The previous step was saved and read back. Keep its inputs and uploads. Continue only with the current step.'}));
+        await persist('observing');continue;
+      }
       if(receipt.saveRequested||['done','needs_user_input'].includes(receipt.action)) {
         const status=receipt.saveRequested?'save_requested_unverified':receipt.action==='done'?'model_stopped_unverified':'needs_user_input';
         await persist(status);
