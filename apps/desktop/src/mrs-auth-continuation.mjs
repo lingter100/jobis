@@ -4,7 +4,7 @@ import { MRS_ORIGIN, MRS_API } from './mrs-transfer.mjs';
 export function mrsAuthenticationTarget(value, allowedOrigin) {
   const url = new URL(value);
   if (allowedOrigin !== MRS_ORIGIN || url.origin !== MRS_ORIGIN || url.username || url.password || url.hash ||
-      url.pathname !== '/v1/applicant/write-resume/login' ||
+      !['/v1/applicant/write-resume/login','/v1/applicant/modify-resume/login'].includes(url.pathname) ||
       [...url.searchParams.keys()].sort().join() !== 'jobnoticeSn,systemKindCode' ||
       url.searchParams.get('systemKindCode') !== 'MRS2' ||
       !/^[1-9][0-9]{0,9}$/.test(url.searchParams.get('jobnoticeSn') ?? '')) return null;

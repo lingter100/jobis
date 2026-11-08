@@ -9,7 +9,7 @@ const form=origin+'/v1/applicant/resume-form/12345?step=1';
 let browser;
 before(async()=>{browser=await chromium.launch({headless:true});});
 after(async()=>{await browser?.close();});
-async function fixture({token=true,status=200,changed=false,empty=false}={}) {
+async function fixture({token=true,status=200,changed=false,empty=false,loginUrl=login}={}) {
   const context=await browser.newContext(),requests=[],contexts=[context];
   let reads=0;
   const handler=async route=>{
@@ -23,7 +23,7 @@ async function fixture({token=true,status=200,changed=false,empty=false}={}) {
     return route.fulfill({contentType:'text/html',body:request.url()===form?'<label>생년월일<input></label>':'<input type="password">'});
   };
   await context.route('**/*',handler);
-  const page=await context.newPage();await page.goto(login);
+  const page=await context.newPage();await page.goto(loginUrl);
   if(token)await page.evaluate(()=>localStorage.setItem('nmrs-access-token','SYNTHETIC_NOT_A_CREDENTIAL'));
   const openReadOnly=async url=>{
     const next=await browser.newContext({storageState:await context.storageState()});contexts.push(next);
@@ -34,9 +34,23 @@ async function fixture({token=true,status=200,changed=false,empty=false}={}) {
 }
 test('관찰한 회사·공고 로그인 주소만 지원서 읽기 대상으로 사용',()=>{
   assert.equal(mrsAuthenticationTarget(login,origin).pageUrl,form);
+  assert.equal(mrsAuthenticationTarget(login.replace('write-resume','modify-resume'),origin).pageUrl,form);
+  assert.equal(mrsAuthenticationTarget(login.replace('write-resume','delete-resume'),origin),null);
   for(const url of [login+'&jobnoticeSn=99',login+'&next=/submit',login.replace('12345','0'),login.replace('MRS2','MRS1'),login.replace('wins21','other'),login+'#fragment'])
     assert.equal(mrsAuthenticationTarget(url,origin),null);
   assert.equal(mrsAuthenticationTarget(login,'https://other.example.test'),null);
+});
+test('수정 화면 진입도 같은 공고의 유효한 기존 작성본만 읽기로 이어간다',async()=>{
+  const loginUrl=login.replace('write-resume','modify-resume');
+  for(const status of [200,401,404]){
+    const f=await fixture({loginUrl,status});let result;
+    try{
+      result=await continueAuthenticatedMrsEntry(f.page,origin,async()=>{},f.openReadOnly);
+      assert.equal(result?.page.url()??null,status===200?form:null);
+      assert.equal(f.page.url(),loginUrl);
+      assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
+    }finally{await result?.close();await f.close();}
+  }
 });
 test('유효한 기존 지원서만 읽어 같은 지원자로 이동하며 쓰기 요청은 없음',async()=>{
   const f=await fixture();try{
