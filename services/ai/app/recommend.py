@@ -135,17 +135,24 @@ def _central_facts(con, row_ids, batch=200):
 
 
 def load_facts(con, row_ids):
-    """{행 ID: compact}. 로컬 분석 표가 있으면 로컬, 없으면 중앙. 둘 다 못 읽으면 빈 결과(모두 확인 필요)."""
+    """{행 ID: compact}. 로컬 분석(GPU 작업자 결과, ADR-0148)을 먼저 쓰고 나머지는 중앙에서 읽는다.
+
+    예전에는 로컬 표에 한 건이라도 있으면 로컬만 읽었다. 개발 DB에 매일 분석이 조금씩 쌓이면 중앙의 기존 분석을
+    전부 잃게 되므로 공고별로 합친다. 중앙을 못 읽어도 로컬 결과와 조건·순위는 동작해야 한다.
+    """
     has_local = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_analysis'").fetchone()
-    if has_local and con.execute("SELECT 1 FROM posting_analysis LIMIT 1").fetchone():
-        return _local_facts(con, row_ids), "local"
+    local = _local_facts(con, row_ids) if has_local else {}
+    rest = [rid for rid in row_ids if rid not in local]
+    tag = "local+" if local else ""
+    if not rest:
+        return local, "local"
     try:
-        facts, failed = _central_facts(con, row_ids)
-        return facts, "central_mysql" + (f":partial({failed})" if failed else "")
+        facts, failed = _central_facts(con, rest)
+        return {**facts, **local}, tag + "central_mysql" + (f":partial({failed})" if failed else "")
     except Exception as exc:  # noqa: BLE001 -- 분석 값 없이도 조건·순위는 동작해야 한다 (접속 상세는 남기지 않는다)
         code = getattr(exc, "code", None) or type(exc).__name__
         print(f"[recommend] 분석 값 읽기 실패: {code}", flush=True)
-        return {}, f"unavailable:{code}"
+        return local, tag + f"unavailable:{code}"
 
 
 # ---------- 색인 ----------
