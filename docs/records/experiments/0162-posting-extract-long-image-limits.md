@@ -4,7 +4,7 @@
 - **날짜:** 2026-11-06 (시작) ~ 2026-11-06 (완료)
 - **영역:** ai
 - **번호:** 2026-11-06 계획 당시 번호(0160·0161)가 develop의 기록과 겹쳐 0162·0163으로 옮겼다. 스크립트·서버 로그 이름(`exp0160_*`)은 그대로 둔다.
-- **관련:** S15P31B103-225, EXP-0153(v3.7), EXP-0161, `build_serving_manifest.py`, `run_teacher.py`, `serve_batch.sh`
+- **관련:** S15P31B103-225, EXP-0153(v3.7), EXP-0164, `build_serving_manifest.py`, `run_teacher.py`, `serve_batch.sh`
 
 ## 1. 목적·질문
 
