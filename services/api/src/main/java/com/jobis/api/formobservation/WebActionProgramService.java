@@ -474,6 +474,7 @@ public class WebActionProgramService {
     var element=target(observation);var request=input.request();var proof=input.proof();
     require(observation.revision().equals(input.pageRevision()),422,"WEB_ACTION_REQUEST_SCOPE_MISMATCH");
     if(proof.protocol()==null)require(context.origin().equals(WebActionInput.origin(request.url(),false)),422,"WEB_ACTION_REQUEST_SCOPE_MISMATCH");
+    else if("mrs-step.v1".equals(proof.protocol().adapter()))WebActionMrsProtocol.scope(context.origin(),(String)context.target().get("applicationUrl"),request,proof);
     else WebActionFairyProtocol.scope(context.origin(),(String)context.target().get("applicationUrl"),request,proof);
     var uri=java.net.URI.create(request.url());
     require(!Pattern.compile("(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])",Pattern.CASE_INSENSITIVE).matcher(uri.getRawPath()).find(),422,"WEB_ACTION_SUBMISSION_FORBIDDEN");
@@ -605,9 +606,9 @@ public class WebActionProgramService {
           var hashes=network.get("requestHashes") instanceof List<?> rows?rows:List.of();
           item.put("network",Map.of("writeRequests",network.get("writeRequests"),"requestMethods",hashes.stream().map(raw->((Map<?,?>)raw).get("method")).toList()));
         }
-        for(var grant:(List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of()))if(WebActionFairyProtocol.stage(grant,"draft_save")&&"verified".equals(lease.get("state"))){
+        for(var grant:(List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of()))if((WebActionFairyProtocol.stage(grant,"draft_save")||WebActionMrsProtocol.stage(grant,"draft_save"))&&"verified".equals(lease.get("state"))){
           var protocol=(Map<?,?>)grant.get("protocol");item.put("saveRequested",Boolean.TRUE.equals(receipt.get("saveRequested")));
-          var preservation=new LinkedHashMap<String,Object>(Map.of("adapter","fairy-step.v1","beforeFormSha256",protocol.get("beforeFormSha256"),"afterFormSha256",protocol.get("afterFormSha256"),
+          var preservation=new LinkedHashMap<String,Object>(Map.of("adapter",protocol.get("adapter"),"beforeFormSha256",protocol.get("beforeFormSha256"),"afterFormSha256",protocol.get("afterFormSha256"),
               "principalSha256",protocol.get("principalSha256"),"originalPreserved",true,"wholeFormComplete",false));
           if(grant.get("recovery") instanceof Map<?,?> recovery)preservation.put("baselineSha256",recovery.get("currentBaselineSha256"));item.put("protocolPreservation",preservation);
           var recovery=WebActionFairyProtocol.recoverySummary(lease);if(recovery!=null)item.put("protocolRecovery",recovery);

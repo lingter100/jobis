@@ -105,8 +105,8 @@ public final class WebActionProgramInput {
       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
       @Valid ProtocolProof protocol) {}
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-  public record ProtocolProof(@NotBlank @Pattern(regexp="fairy-step\\.v1") String adapter,
-      @NotBlank @Pattern(regexp="upload_metadata|upload_bytes|draft_save") String stage,
+  public record ProtocolProof(@NotBlank @Pattern(regexp="(?:fairy|mrs)-step\\.v1") String adapter,
+      @NotBlank @Pattern(regexp="upload_metadata|upload_bytes|upload_file|draft_save") String stage,
       @NotBlank @Size(max=2048) String pageUrl,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
       @Pattern(regexp="[a-f0-9]{64}") String priorResponseSha256,@Pattern(regexp="[a-f0-9]{64}") String issuedUrlSha256,
       @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,@Pattern(regexp="[a-f0-9]{64}") String principalSha256,
