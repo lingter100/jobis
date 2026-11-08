@@ -88,4 +88,33 @@ class MaterialPreviewIntegrationTest {
     mvc.perform(get("/api/v1/automation-material-previews/catalog?expectedOwnerId=2").with(owner(1)))
         .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_CHANGED"));
   }
+  @Test void newPersonalFactsResolveFromStoredRevisionWithoutChangingFiles() throws Exception {
+    String row=UUID.randomUUID().toString();
+    var rows=List.of(Map.of("id",row,"kind","PERSONAL","title","합성 기본정보","values",Map.of("gender","남","expectedSalary","  3500  ")));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,7,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
+    var request=new HashMap<>(input());request.put("profile",List.of(Map.of("rowId",row,"fieldKey","gender","revision",7),Map.of("rowId",row,"fieldKey","expectedSalary","revision",7)));
+    preview(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.materials[0].text").value("남"))
+        .andExpect(jsonPath("$.materials[1].text").value("  3500  ")).andExpect(jsonPath("$.materials[1].label").value("기본정보 · 합성 기본정보 · 희망연봉 (만원)"))
+        .andExpect(jsonPath("$.materials[3].file.id").value(file)).andExpect(jsonPath("$.materials[3].file.sha256").value("a".repeat(64)));
+    assertThat(jdbc.queryForObject("SELECT revision FROM application_profile WHERE member_id=1",Long.class)).isEqualTo(7L);
+    jdbc.update("UPDATE application_profile SET revision=8 WHERE member_id=1");
+    preview(request,1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MATERIAL_REVISION_CHANGED"));
+  }
+  @Test void selectionUsesOneCombinedTextBudgetAndNeverDropsExcessReferences() throws Exception {
+    var rows=new ArrayList<Map<String,Object>>();var refs=new ArrayList<Map<String,Object>>();
+    // 최대 20개 학력 행에서 서로 다른 8개 항목씩: 160개 후보 계약의 경계.
+    var keys=List.of("school","major","degree","graduationStatus","gpa","gpaScale","advisor","laboratory");
+    for(int i=0;i<20;i++){
+      String id=UUID.randomUUID().toString();var values=new LinkedHashMap<String,String>();
+      for(String key:keys){values.put(key,"합성 "+i+" "+key);refs.add(Map.of("rowId",id,"fieldKey",key,"revision",1));}
+      rows.add(Map.of("id",id,"kind","EDUCATION","title","합성 학교 "+i,"values",values));
+    }
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
+    var request=new HashMap<>(input());request.put("answers",List.of());request.put("profile",refs);
+    preview(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.materials.length()").value(161)); // 첨부 1개는 별도 한도
+    request.put("answers",input().get("answers"));
+    preview(request,1).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MATERIAL_SELECTION_LIMIT"));
+    request.put("profile",refs.subList(0,159));
+    preview(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.materials.length()").value(161));
+  }
 }
