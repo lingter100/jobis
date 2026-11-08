@@ -441,3 +441,9 @@ MR !183은 `bd70adc4`로 병합됐다. Jenkins #147·#148은 Electron 검증 목
 
 비공개 증거: `deploy-150.json`, `deployed-150-proof.json`, `61135-profile-proof.json`, `61135-start-program.json`, `61135-check-01.json`, `61135-before-close.json`, `generic-entry-tests.log`.
 
+후보61136에서는 초기 중단 뒤 재판단1회로 모델이 실제 지원서 수정 버튼을 골랐다. 중앙 ACK를 받은 진입1건과 로그인 정보 재사용 후 병과 원문 입력1건을 확인했다. 초기 `waiting_auth`는 실제 신규 로그인 요구로 확정하지 않았으며, 별도 인증 입력 없이 같은 지원서로 복귀했다. 이1건으로 범용 진입 정확도가 입증됐다고 해석하지 않는다.
+
+다음에는 모델이 승인 자료와 반대인 장애 옵션을2번 골라 `PC_GENERIC_OPTION_REQUIRES_USER`로 중단됐다. 잘못된 선택은 승인·실행 전에 차단되어 쓰기0건이다. `7bba3ac6`으로 불일치가 확인된 미선택 옵션만 같은 상태에서 다음 모델 후보에서 제외했다. 실제 관찰·완료 검사는 유지한다. 관련14건 통과(11,289.0937ms).
+
+이미 입력된 병과는 다시 입력하지 않고 운영자 보조로1회 저장(HTTP200)했다. 새 연결에서1개 `exact_match`, 전체 manifest 일치, 허용 쓰기0건·차단4건을 확인했다. 이전17개와 합쳐 기본정보18개 보존이며, 전체 양식·파일·다단계 자동 완주는 아직 아니다. 종료 전 단계6·영수증2·ACK2·불확실 쓰기 없음의 최신 journal을 별도 확인했다. 증거: `61136-check-01.json`, `61136-check-02.json`, `61136-preserve-*.json`, `61136-before-close.json`, `rejected-options-tests.log`. 다음 후보61137은 이 저장본에서 남은 항목만 확인한다.
+
