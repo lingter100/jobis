@@ -71,6 +71,9 @@ class ApplicationProfileIntegrationTest {
     assertThat(after.path("rows").size()).isEqualTo(11);
     for(int i=1;i<11;i++)assertThat(after.path("rows").get(i)).isEqualTo(before.path("rows").get(i));
     assertThat(after.path("rows").get(0).path("id")).isEqualTo(before.path("rows").get(0).path("id"));
+    mvc.perform(get("/api/v1/application-profile/schema").with(owner(1))).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].fields[?(@.key=='militaryRole')].label").value("병과"));
+    assertThat(after.path("rows").get(0).path("values").path("militaryRole").asText()).isEqualTo("합성 militaryRole");
     request.put("revision",2);save(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
     for(var invalid:List.of(Map.of("militaryStartDate","2025-02-29"),Map.of("availableDate","내일부터"),
         Map.of("militaryStartDate","2026-01-02","militaryEndDate","2026-01-01"),Map.of("arbitraryPrivateKey","허용하지 않음"))){
