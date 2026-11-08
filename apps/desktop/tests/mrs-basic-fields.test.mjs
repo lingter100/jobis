@@ -36,6 +36,23 @@ function fixture(){
  return {target:mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=1'),before,snapshot,receipts,payload,proofFor:()=>null};
 }
 const build=f=>buildMrsDraftPlan({...f,body:Buffer.from(JSON.stringify(f.payload))});
+
+test('서버가 채운 연락처 관계 표시명만 정규화하고 다른 문구·신원은 계속 검출한다',()=>{
+ const f=fixture(),basic={mode:'code_name',options:[{label:'부모',value:'05'}]},field={key:'relationship',kind:'TEXT',basic,
+  path:['basicInfoGroupAnswers','emergencyContact','emergencyPhoneNumberRelationshipCodeName']};
+ const expected=structuredClone(f.before);
+ expected.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact={emergencyPhoneNumberRelationshipCodeName:{code:'05',name:null},resumeContactComment:null};
+ expected.principal=structuredClone(expected.answer);
+ const actual=structuredClone(expected);
+ for(const state of [actual.answer,actual.principal])state.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact.resumeContactComment='부모';
+ const manifest=x=>mrsDraftManifest(x,f.target,[field]);
+ assert.deepEqual(manifest(actual),manifest(expected));
+ actual.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact.resumeContactComment='다른 관계';
+ assert.notEqual(manifest(actual).formSha256,manifest(expected).formSha256);
+ actual.principal.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='changed@example.invalid';
+ assert.notEqual(manifest(actual).principalSha256,manifest(expected).principalSha256);
+ assert.equal(expected.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact.resumeContactComment,null);
+});
 test('기본정보 날짜·선택·숫자의 승인 원문을 실제 저장값과 대조하고 새 조회에도 기존 신원을 보존한다',()=>{
  const f=fixture(),plan=build(f);assert.equal(plan.questions.length,3);assert.equal(plan.before.formSha256,plan.after.formSha256);
  const current={...f.before,answer:structuredClone(f.payload),principal:structuredClone(f.payload)};current.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday='2000-02-29';

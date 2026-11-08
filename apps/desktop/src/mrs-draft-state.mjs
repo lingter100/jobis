@@ -80,6 +80,16 @@ function without(data, fields) {
   }
   return empty(out) ?? {};
 }
+function normalizeMrsDerivedContact(data,fields){
+  for(const field of fields){
+    if(field.basic?.mode!=='code_name'||field.path.join('.')!=='basicInfoGroupAnswers.emergencyContact.emergencyPhoneNumberRelationshipCodeName')continue;
+    const contact=data.basicInfoGroupAnswers?.emergencyContact,value=contact?.emergencyPhoneNumberRelationshipCodeName;
+    // 저장 응답이 공개 선택 코드의 표시명을 별도 comment에 채운다. 다른 문구는 보존·검출한다.
+    if(value?.code&&typeof contact.resumeContactComment==='string'&&contact.resumeContactComment!==''&&
+      contact.resumeContactComment===mrsBasicStored(value,field.basic))delete contact.resumeContactComment;
+  }
+  return data;
+}
 function fieldValue(data, field) {
   const value = at(data, field.path);
   if (field.kind === "TEXT") {
@@ -114,8 +124,8 @@ export function mrsDraftManifest(
   assignedRows = [],
 ) {
   require(String(answer.recruitNoticeSn) === target.notice);
-  const data = normalizeMrsAnswer(answer.stepResumeItemAnswerDto);
-  const principalValue=structuredClone(principal.stepResumeItemAnswerDto.basicInfoGroupAnswers);
+  const data = normalizeMrsDerivedContact(normalizeMrsAnswer(answer.stepResumeItemAnswerDto),fields);
+  const principalValue=normalizeMrsDerivedContact(structuredClone(principal.stepResumeItemAnswerDto),fields).basicInfoGroupAnswers;
   for(const field of fields.filter(f=>(f.photo||f.basic)&&f.path[0]==='basicInfoGroupAnswers')){
     const parent=at(principalValue,field.path.slice(1,-1));
     if(parent&&typeof parent==='object')delete parent[field.path.at(-1)];
