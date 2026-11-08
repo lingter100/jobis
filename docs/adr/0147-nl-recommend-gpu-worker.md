@@ -3,7 +3,7 @@
 - **상태:** 승인
 - **날짜:** 2026-11-06
 - **결정자:** 윤홍준 (2026-11-06 대화에서 "규칙 해석 먼저, 그 위에 GPU 작업자" 제안을 승인)
-- **관련:** S15P31B103-331, S15P31B103-213, ADR-0143, ADR-0091, ADR-0063, EXP-0163
+- **관련:** S15P31B103-331, S15P31B103-213, ADR-0143, ADR-0091, ADR-0063, EXP-0163, EXP-0165
 
 ## 배경
 
@@ -28,7 +28,7 @@
 네 번째 방식을 쓴다.
 
 1. `POST /api/v1/job-postings/recommendations/parse`가 문장을 받는다. 규칙 해석(`app/nl_query.py`)을 항상 먼저 만든다.
-2. `NL_WORKER_TOKEN_SHA256`이 설정되고 작업자가 최근 30초 안에 접속했으면 메모리 대기열(`app/nl_jobs.py`)에 넣고 최대 `NL_MODEL_WAIT_SEC`(기본 8초) 기다린다. 결과가 오면 `source: "model"`, 아니면 규칙 결과와 `fallbackReason`을 돌려준다.
+2. `NL_WORKER_TOKEN_SHA256`이 설정되고 작업자가 최근 30초 안에 접속했으면 메모리 대기열(`app/nl_jobs.py`)에 넣고 최대 `NL_MODEL_WAIT_SEC`(기본 8초) 기다린다. 결과가 오면 규칙이 찾은 칸은 규칙 값, 규칙이 비운 칸만 모델 값을 쓰고 `source: "model"`로 돌려준다(EXP-0165에서 두 평가 세트 모두 가장 높았다). 결과가 없으면 규칙 결과와 `fallbackReason`을 돌려준다.
 3. GPU 작업자(`scripts/nl_query_worker.py`)는 `/api/v1/nl-worker/next`를 long poll로 가져가 8B 모델로 해석하고 `/api/v1/nl-worker/results/{id}`로 보낸다. 출력은 화면 선택지 값만 허용하는 JSON 스키마(enum)로 제약하고, 서버도 다시 선택지 값·길이로 거른다.
 4. 전송 경로는 ADR-0143과 같다: 원래 HTTPS Host·SNI·인증서 검증을 유지하고, 직접 연결이 막힌 망에서는 미리 구성된 SSH local forward 포트만 쓴다. ADR-0143의 자동입력 대기열·토큰과는 분리한다(별도 토큰 `NL_WORKER_TOKEN_SHA256`, 별도 경로).
 5. 작업자 경로는 토큰이 틀리면 404로 응답해 존재를 알리지 않는다. 질의 문장은 저장하지 않고 작업자 로그에도 남기지 않는다(처리 시간만 기록).
