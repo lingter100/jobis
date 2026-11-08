@@ -1,4 +1,4 @@
-"""GPU 작업자 경로가 Spring API가 아닌 AI로 가는지 확인하는 회귀 (ADR-0147)."""
+"""GPU 작업자 경로가 Spring API가 아닌 AI로 가는지 확인하는 회귀 (ADR-0147·0148)."""
 import re
 import unittest
 from pathlib import Path
@@ -21,8 +21,16 @@ class GpuWorkerRoutes(unittest.TestCase):
         self.assertIn("proxy_pass http://$ai_upstream$request_uri;", block)
         self.assertIn("access_log off;", block)
 
+    def test_analysis_worker_reaches_ai_with_result_body_limit(self):
+        route, block = self._route("analysis-worker")
+        for path in ["/api/v1/analysis-worker/pending", "/api/v1/analysis-worker/results"]:
+            self.assertIsNotNone(route.match(path), path)
+        self.assertIn("proxy_pass http://$ai_upstream$request_uri;", block)
+        self.assertIn("client_max_body_size 5m;", block)  # AI의 4MiB 한도보다 조금 크게 둔다
+
     def test_worker_route_is_declared_before_generic_api(self):
-        self.assertLess(self.text.index("location ~ ^/api/v1/nl-worker/"), self.text.index("location /api/ {"))
+        for prefix in ("nl-worker", "analysis-worker"):
+            self.assertLess(self.text.index(f"location ~ ^/api/v1/{prefix}/"), self.text.index("location /api/ {"))
 
 
 if __name__ == "__main__":
