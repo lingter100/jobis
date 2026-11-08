@@ -38,3 +38,17 @@ test("중앙 기기 자격이 폐기되면 기기 연결과 모든 사이트 로
     assert.equal(await store.read("device"),null);assert.equal(await store.read("site-lg-careers-v1"),null);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+test("복호화할 수 없는 기록은 원본 암호문과 중단 기록을 보존하고 새 연결과 분리",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"jobis-pc-preserve-"));try{
+    const dir=join(root,"protected"),store=new ProtectedStore(dir,encryption());
+    await Promise.all([store.write("device",{id:"old"}),store.write("generic-job-test",{phase:"needs_review",receipts:["old-proof"]})]);
+    const original=await readFile(join(dir,"device.enc")),journal=await readFile(join(dir,"generic-job-test.enc"));
+    const broken=new ProtectedStore(dir,encryption());await assert.rejects(broken.read("device"));
+    const preserved=await broken.preserveUnreadable();assert.ok(preserved.startsWith(dir+".unreadable-"));
+    assert.deepEqual(await readFile(join(preserved,"device.enc")),original);
+    assert.deepEqual(await readFile(join(preserved,"generic-job-test.enc")),journal);
+    assert.equal(await broken.read("device"),null);await broken.write("device",{id:"new"});
+    assert.deepEqual(await broken.read("device"),{id:"new"});
+    assert.deepEqual(await readFile(join(preserved,"device.enc")),original);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

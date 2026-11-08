@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile, unlink, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 /** 암호화 구현은 Electron main에서 주입한다. OS 보호 실패 시 평문 대체하지 않는다. */
 export class ProtectedStore {
@@ -30,5 +31,15 @@ export class ProtectedStore {
   async clear() {
     await this.queue;const files=await readdir(this.directory).catch(e=>{if(e.code==="ENOENT")return [];throw e;});
     for(const file of files)if(/^[a-z0-9-]{1,80}\.enc(?:\.next)?$/.test(file))await unlink(join(this.directory,file));
+  }
+  /** 읽을 수 없는 기록은 재연결 때문에 삭제하지 않는다. 자동 복원하거나 평문으로 풀지 않는다. */
+  preserveUnreadable() {
+    const operation = this.queue.then(async () => {
+      const destination = this.directory + ".unreadable-" + randomUUID();
+      try { await rename(this.directory, destination); }
+      catch (error) { if (error.code === "ENOENT") return null; throw error; }
+      return destination;
+    });
+    this.queue = operation.catch(() => {});return operation;
   }
 }

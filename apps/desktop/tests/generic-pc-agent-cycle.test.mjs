@@ -10,6 +10,16 @@ import { InputJobClient } from '../src/input-job-client.mjs';
 await build({entryPoints:[resolve('src/pc-agent.ts')],outfile:resolve('.test-build/generic-cycle.cjs'),bundle:true,
   platform:'node',format:'cjs',target:'node24',external:['playwright']});
 const {PcAgent}=createRequire(import.meta.url)('../.test-build/generic-cycle.cjs');
+test('보호 오류 재연결은 기록 보존이 성공해야만 초기화하며 일반 연결 해제와 구분한다',async()=>{
+  const calls=[],store={clear:async()=>calls.push('clear'),preserveUnreadable:async()=>{calls.push('preserve');throw Error('DISK_DENIED');}};
+  const agent=new PcAgent(store,()=>{},'NO_BROWSER_ALLOWED',async()=>'100');agent.closeBrowsers=async()=>{};
+  agent.statusValue.state='storage_error';await assert.rejects(agent.forget(),/DISK_DENIED/);
+  assert.equal(agent.status().state,'storage_error');assert.deepEqual(calls,['preserve']);
+  store.preserveUnreadable=async()=>calls.push('preserved');await agent.forget();
+  assert.equal(agent.status().state,'disconnected');assert.match(agent.status().message,/보존/);
+  assert.deepEqual(calls,['preserve','preserved']);
+  await agent.forget();assert.deepEqual(calls,['preserve','preserved','clear']);
+});
 
 test('보존 화면 재개 예약 뒤에만 보호 증거를 읽고 실패하면 수동 확인을 다시 허용한다',async()=>{
   const device={ownerId:'100',deviceId:randomUUID(),expiresAt:new Date(Date.now()+60000).toISOString()};

@@ -431,8 +431,10 @@ export class PcAgent {
   }
   async forget(){
     this.controller?.abort();await this.closeBrowsers();
-    await this.store.clear();this.device=null;
-    this.statusValue={state:"disconnected",message:"이 PC의 연결 정보와 채용 사이트 로그인 정보를 지웠어요.",connectionCode:"",ownerId:"",lastJob:""};this.changed();
+    const unreadable=this.statusValue.state==="storage_error";
+    if(unreadable)await this.store.preserveUnreadable();else await this.store.clear();
+    this.device=null;
+    this.statusValue={state:"disconnected",message:unreadable?"열지 못한 기록은 암호화된 상태로 보존했어요. 이 PC를 새로 연결해 주세요. 이전 작업을 자동으로 반복하지 않아요.":"이 PC의 연결 정보와 채용 사이트 로그인 정보를 지웠어요.",connectionCode:"",ownerId:"",lastJob:""};this.changed();
   }
   async stop(){
     this.stopped=true;if(this.timer)clearTimeout(this.timer);
