@@ -491,7 +491,8 @@ public class WebActionProgramService {
       case "file_upload" -> operation.equals("upload")&&(Set.of("multipart/form-data","application/json").contains(request.contentType())||rawUpload);
       case "navigation" -> operation.equals("click")&&!proof.draftIntentVerified();
       case "draft_save" -> operation.equals("click")&&Boolean.TRUE.equals(proof.draftIntentVerified())
-          &&Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE).matcher(element.name()).find();
+          &&(Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE).matcher(element.name()).find()
+              ||WebActionMrsProtocol.nextDraftIntent(proof,element.name()));
       default -> false;
     },422,"WEB_ACTION_REQUEST_EFFECT_UNCONFIRMED");
     return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
