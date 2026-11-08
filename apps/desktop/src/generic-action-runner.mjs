@@ -9,7 +9,7 @@ import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
-import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from './generic-save-recovery.mjs';
+import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from './generic-save-recovery.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
@@ -254,6 +254,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       sequence++;
       await coverage.observe(snapshot,sequence);
       const observation=snapshot.observation;
+      const decisionObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries);
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
         genericRequire(observation.pageRevision===journal.pendingResumeRevision,'PC_GENERIC_RESUME_VALUE_CHANGED');
@@ -267,8 +268,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         goal:'승인한 공고에서 지원서 작성 화면으로 이동한 다음, 저장된 이력·답변·파일을 원문 그대로 입력하고 임시저장까지 진행하세요. 현재 화면에 입력칸이 없으면 관찰한 지원서 작성·지원하기·지원서 수정 링크로 양식 화면을 먼저 여세요. 작성 화면을 여는 이동과 최종 제출은 구분하세요. 로그인·인증·새 동의가 필요한 화면에서는 사용자에게 요청하세요. 최종 제출은 하지 마세요.',
         history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,
           approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary?.(),receipts,
-          expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations}),...history.slice(-3)],
-        elements:genericModelElements(observation),executionState:executionState({
+          expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations,actionElements:decisionObservation.elements}),...history.slice(-3)],
+        elements:genericModelElements(decisionObservation),executionState:executionState({
           saveRequested:receipts.some(row=>row.saveRequested),readback:journal.readback,
           saveAcknowledged:receipts.some(row=>row.saveRequested&&row.network?.writeRequests>0&&
             row.network.requestHashes.every(request=>request.responseReceived&&request.httpStatus>=200&&request.httpStatus<300))})};
@@ -286,7 +287,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&
         proposal.siteSessionId===journal.siteSessionId&&proposal.pageRevision===observation.pageRevision&&
         /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
-      validateGenericAction(proposal.suggestion,observation);
+      validateGenericAction(proposal.suggestion,decisionObservation);
       if(program.approvedMaterials)genericRequire(!proposal.approvedMaterials||
         genericPlanDigest(proposal.approvedMaterials)===genericPlanDigest(program.approvedMaterials),'PC_INPUT_MATERIAL_SCOPE_CHANGED');
       else approvedMaterials=proposal.approvedMaterials??approvedMaterials;

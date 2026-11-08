@@ -1,4 +1,11 @@
-import { GENERIC_RISK } from './generic-action-policy.mjs';
+import { GENERIC_RISK,GENERIC_DRAFT } from './generic-action-policy.mjs';
+
+/** 같은 화면에서 이미 거절한 저장/전진은 다음 판단의 선택지에서만 제외한다. DOM·검증기는 유지한다. */
+export function genericAvailableObservation(observation,progressVersion,recoveries=[]){
+  if(!recoveries.some(row=>row.pageRevision===observation.pageRevision&&row.progressVersion===progressVersion))return observation;
+  return {...observation,elements:observation.elements.filter(element=>!(['button','a'].includes(element.tag)||element.role==='button')||
+    !(GENERIC_DRAFT.test(element.name)||/^(?:다음|다음 단계|next|continue)$/i.test(element.name.trim())))};
+}
 
 // 요청 검증기의 명시 navigation 이름 중 전진 제어만 사용한다. 임의 링크·뒤로 이동은 추측하지 않는다.
 export function genericForwardNeedsComparison(action,element,currentFields){

@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { genericSaveRecoveryFeedback,genericForwardNeedsComparison } from '../src/generic-save-recovery.mjs';
+import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from '../src/generic-save-recovery.mjs';
+test('거절한 같은 화면의 저장만 모델 후보에서 빼고 화면/진행 변화 후 다시 관찰한다',()=>{
+ const observation={pageRevision:'page',elements:[{ref:'input',tag:'input',name:'Name'},{ref:'save',tag:'button',name:'Save draft'},
+  {ref:'next',tag:'button',name:'Next'},{ref:'search',tag:'button',name:'Search school'}]};
+ const recoveries=[{pageRevision:'page',progressVersion:'progress'}];
+ assert.deepEqual(genericAvailableObservation(observation,'progress',recoveries).elements.map(x=>x.ref),['input','search']);
+ assert.equal(observation.elements.length,4);
+ assert.equal(genericAvailableObservation(observation,'changed',recoveries),observation);
+ const changed={...observation,pageRevision:'changed'};assert.equal(genericAvailableObservation(changed,'progress',recoveries),changed);
+});
 test('보류한 빈 선택 항목은 필수 항목 재판단을 막지 않으며 저장 차단은 유지한다',()=>{
  const optional={fieldKey:'a',elementRef:'e0',status:'ambiguous',required:false},required={fieldKey:'b',elementRef:'e1',status:'unprocessed',required:true};
  const completion={blocked:true,missingRequired:[{elementRef:'e1',kind:'field'}],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],

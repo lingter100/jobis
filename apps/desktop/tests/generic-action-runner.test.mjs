@@ -246,20 +246,23 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(radioCalls,3);assert.equal(selectedRadio,'b');
     const radioJournal=entries.get('generic-job-'+radioJob.id);assert.equal(radioJournal.receipts.length,1);
     assert.equal(radioJournal.optionReconsiderations.length,1);assert.equal(radioJournal.optionReconsiderations[0].writeDispatched,false);
-    // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
-    const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
+    // 거절한 저장을 후보에서 제외하며 모델이 이전 ref를 다시 내도 실행 권한을 만들지 않는다.
+    const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0,blockedSaveRef;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,
       openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(blockedJob.applicationUrl);return{page,close:()=>context.close()};},
       transport:{program:async()=>({...program,jobId:blockedJob.id}),
-        suggest:async(_device,input,body)=>{blockedSuggestions++;return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
+        suggest:async(_device,input,body)=>{blockedSuggestions++;
+          if(blockedSuggestions===1)blockedSaveRef=body.elements.find(row=>row.name==='Save draft').ref;
+          else assert.equal(body.elements.some(row=>row.name==='Save draft'),false);
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
           siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),
-          inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'click',element_ref:body.elements.find(row=>row.name==='Save draft').ref}};},
+          inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'click',element_ref:blockedSaveRef}};},
         authorize:async()=>{throw Error('BLOCKED_SAVE_MUST_NOT_AUTHORIZE');},
         result:async()=>{blockedResults++;return{accepted:true};},
-      }}),/PC_GENERIC_INCOMPLETE_FORM/);
-    assert.equal(blockedSuggestions,3);assert.equal(blockedResults,1);assert.equal(saved,1);
+      }}),/PC_GENERIC_TARGET_UNKNOWN/);
+    assert.equal(blockedSuggestions,2);assert.equal(blockedResults,1);assert.equal(saved,1);
     const blockedJournal=entries.get('generic-job-'+blockedJob.id);
-    assert.equal(blockedJournal.saveRecoveries.length,2);assert.equal(blockedJournal.receipts.length,0);
+    assert.equal(blockedJournal.saveRecoveries.length,1);assert.equal(blockedJournal.receipts.length,0);
     for(const cause of ['uncertain_material','login_required','scope_changed']){
       const guardedJob={...job,id:randomUUID(),applicationUrl:origin+(cause==='login_required'?'/login':'/empty')};let calls=0;const failures=[];
       await assert.rejects(runGenericActionJob({...args,job:guardedJob,
