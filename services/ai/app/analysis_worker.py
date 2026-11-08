@@ -99,7 +99,7 @@ def pending(con, items, central_keys, limit, now=None):
         if (source, source_id, url) in central_keys:
             continue
         seen.add(rid)
-        out.append({"rowId": rid, "positionId": position_id, "postingId": posting_id, "url": url})
+        out.append({"rowId": rid, "positionId": position_id, "postingId": posting_id, "source": source, "url": url})
     return out[:limit], len(out)
 
 

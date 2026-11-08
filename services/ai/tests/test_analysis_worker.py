@@ -58,7 +58,8 @@ def test_pending_skips_done_and_recent_failures_newest_first(con):
     central = {("rallit", "4", "https://x/4")}                                 # 중앙에 이미 성공
     out, total = analysis_worker.pending(con, items_of([1, 2, 3, 4, 5]), central, 10, now=NOW)
     assert [it["rowId"] for it in out] == [5, 3] and total == 2
-    assert out[0] == {"rowId": 5, "positionId": "rallit-5-1", "postingId": "rallit-5", "url": "https://x/5"}
+    assert out[0] == {"rowId": 5, "positionId": "rallit-5-1", "postingId": "rallit-5", "source": "rallit",
+                      "url": "https://x/5"}
 
 
 def test_pending_requires_same_url_and_identity(con):
