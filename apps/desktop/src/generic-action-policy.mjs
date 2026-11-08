@@ -29,6 +29,20 @@ export function approvedPageAsset(request, allowedOrigin) {
   try{return new URL(request.frame().url()).origin===allowedOrigin;}catch{return false;}
 }
 
+/** 입력 전 공고 화면을 만드는 공개 조회만 허용한다. 다른 출처로 로그인 정보나 자료를 보내지 않는다. */
+async function publicEntryRead(request, allowedOrigin) {
+  if(request.method()!=='GET'||request.isNavigationRequest()||!['xhr','fetch'].includes(request.resourceType()))return false;
+  try{
+    if(new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    const headers=await request.allHeaders();
+    const publicHeaders=new Set(['accept','accept-encoding','accept-language','cache-control','connection','host',
+      'origin','pragma','referer','user-agent','priority','dnt','upgrade-insecure-requests']);
+    return Object.entries(headers).every(([name,value])=>publicHeaders.has(name.toLowerCase())||name.toLowerCase().startsWith('sec-')||
+      name.toLowerCase()==='x-requested-with'&&value==='XMLHttpRequest'||
+      name.toLowerCase()==='prefix'&&value===new URL(allowedOrigin).hostname);
+  }catch{return false;}
+}
+
 export function genericIrreversibleUrl(url){
   if(/(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])/i.test(url.pathname))return true;
   return [...url.searchParams].some(([name,value])=>{
@@ -128,6 +142,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       await allowProtocolRead?.(request))return route.continue();
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
+    if (!irreversible && allowEntryNavigation() && await publicEntryRead(request,allowedOrigin)) return route.continue();
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);
     let outboundPayload=payload;
     const current=active;
