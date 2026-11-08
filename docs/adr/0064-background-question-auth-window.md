@@ -36,6 +36,8 @@
 
 근거: [Google reCAPTCHA 공식 FAQ의 CSP 안내](https://developers.google.com/recaptcha/docs/faq#im-using-content-security-policy-csp-on-my-website-how-can-i-configure-it-to-work-with-recaptcha), 실사이트의 `www.google.com/recaptcha/api2/anchor` 프레임 관찰. 로그인 전용 요청 정책을 별도 함수로 분리하고 허용/거절 시험2건 및 기존 인증 흐름12건을 확인했다. 이는 임의 사이트 로그인이나 자동 입력 전체 성공의 증거가 아니다.
 
+인증 전에 관찰한 MRS 로그인 주소의 공고 번호와 인증 후 작성본 주소가 일치하면, 해당 작성본의 지원자를 새 읽기 연결에서 두 번 대조하고 이어간다. 공개 공고로 다시 돌아가 모델에게 같은 진입을 반복시키지 않는다. 다른 공고·다른 지원자·쓰기 연결은 거절한다. 다른 플랫폼의 복귀 경로를 이 규칙으로 추정하지 않는다.
+
 로그인이 필요한 순간에는 사용자 조작이 필요하다. headless 지원 여부는 사이트마다 실검증하며
 실패를 무단 인증 우회로 해결하지 않는다. 초기 사이트는 LG다. 입력·임시 저장의 실행 범위는174에서
 별도 검증하고 문항 수집 성공으로 자동 지원 완성을 주장하지 않는다. 검증은 EXP-0031에 기록한다.
