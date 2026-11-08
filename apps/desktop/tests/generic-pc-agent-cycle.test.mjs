@@ -11,6 +11,22 @@ await build({entryPoints:[resolve('src/pc-agent.ts')],outfile:resolve('.test-bui
   platform:'node',format:'cjs',target:'node24',external:['playwright']});
 const {PcAgent}=createRequire(import.meta.url)('../.test-build/generic-cycle.cjs');
 
+test('보존 화면 재개 예약 뒤에만 보호 증거를 읽고 실패하면 수동 확인을 다시 허용한다',async()=>{
+  const device={ownerId:'100',deviceId:randomUUID(),expiresAt:new Date(Date.now()+60000).toISOString()};
+  const store={read:async()=>null,write:async()=>{},clear:async()=>{}};
+  const agent=new PcAgent(store,()=>{},'NO_BROWSER_ALLOWED',async()=>'100');
+  agent.stopped=false;agent.device=device;agent.schedule=()=>{};
+  const calls=[];
+  agent.interaction={reserveResume:async id=>{calls.push(['reserve',id]);return{release:async()=>calls.push(['release'])};}};
+  agent.pausedGeneric={inspect:async()=>{calls.push(['inspect']);throw Error('PC_GENERIC_RESUME_VALUE_CHANGED');}};
+  const job={id:randomUUID()};
+  await assert.rejects(()=>agent.resumeGenericInput(job),/PC_GENERIC_RESUME_VALUE_CHANGED/);
+  assert.deepEqual(calls,[['reserve',job.id],['inspect'],['release']]);
+  assert.equal(agent.cycling,false);assert.equal(agent.controller,null);
+  agent.interaction.reserveResume=async()=>{throw Error('PC_INTERACTION_CHANGED');};calls.length=0;
+  await assert.rejects(()=>agent.resumeGenericInput(job),/PC_INTERACTION_CHANGED/);assert.deepEqual(calls,[]);
+});
+
 test('내장 앱과 같은 PcAgent 자동 수신에서 공통 작업을 승인 경계까지 전달한다',async()=>{
   for(const scenario of [{owner:'100'},{owner:'200'},{owner:null},{owner:'100',prior:true}]){
     const {owner,prior}=scenario;

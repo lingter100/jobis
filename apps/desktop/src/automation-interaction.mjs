@@ -27,6 +27,7 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
   };
   const state = row => ({ available: row.supported && row.state !== 'closed', jobId: row.jobId,
     controlId: row.id, revision: row.revision, kind: row.kind, state: row.state,
+    ...(row.executionPaused ? { executionPaused: true } : {}),
     ...(row.reasonCode ? { reasonCode: row.reasonCode } : {}) });
   const alive = row => {
     if (current !== row || row.state === 'closed') fail(row.reasonCode ?? 'PC_INTERACTION_CLOSED');
@@ -99,7 +100,7 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
       if (current && current.state !== 'closed') fail('PC_INTERACTION_BUSY');
       const supported = window?.supported === true && typeof window.show === 'function' && typeof window.hide === 'function';
       const row = { id: randomUUID(), ownerId: String(ownerId), jobId, kind, page, window, assertCurrent, signal,
-        supported, state: 'ai_running', revision: 0, reasonCode: supported ? undefined : 'PC_INTERACTION_UNSUPPORTED',
+        supported, state: 'ai_running', executionPaused: false, revision: 0, reasonCode: supported ? undefined : 'PC_INTERACTION_UNSUPPORTED',
         wake: deferred(), closed: deferred(), blocked: deferred(), windowWork: Promise.resolve(), checkpointBusy: false };
       row.onClose = () => { void close(row, 'PC_INTERACTION_WINDOW_CLOSED'); };
       row.onAbort = () => { void close(row); };
@@ -108,6 +109,7 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
       return {
         /** 호출자는 이미 실행한 행동의 중앙 ACK 뒤, 그리고 다음 행동 실행 직전에 이 경계를 지난다. */
         async checkpoint({ beforeYield, afterReturn, signal: cycleSignal, assertCurrent: cycleCurrent } = {}) {
+          if (row.executionPaused) fail('PC_INTERACTION_REVIEW_REQUIRED');
           if (row.checkpointBusy) fail('PC_INTERACTION_BUSY');
           row.checkpointBusy = true;
           let timer, monitoring = false;
@@ -158,6 +160,12 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
             const code = reason(error); block(row, code); fail(code);
           } finally { if (timer) clearInterval(timer); cycleSignal?.removeEventListener('abort', cycleAborted); row.checkpointBusy = false; }
         },
+        async hold() {
+          await guard(row);
+          if (row.checkpointBusy || !['ai_running', 'pause_requested'].includes(row.state)) fail('PC_INTERACTION_CHANGED');
+          // 실행 루프가 끝난 뒤의 화면 확인은 기존 실행 루프의 재개와 분리한다.
+          row.executionPaused = true; transition(row, 'paused');
+        },
         close: () => close(row),
         invalidate: () => { block(row); },
       };
@@ -177,13 +185,40 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
     },
     async takeControl(input) {
       const row = await requested(input);
-      if (row.state !== 'ai_running') fail('PC_INTERACTION_CHANGED');
-      transition(row, 'pause_requested'); return state(row);
+      if (!['ai_running', 'paused'].includes(row.state)) fail('PC_INTERACTION_CHANGED');
+      transition(row, 'pause_requested');
+      if (row.executionPaused) {
+        try { await windowOperation(row, 'show'); await guard(row); transition(row, 'user_control'); }
+        catch (error) { block(row, reason(error)); throw error; }
+      }
+      return state(row);
     },
     async returnControl(input) {
       const row = await requested(input);
       if (row.state !== 'user_control') fail('PC_INTERACTION_CHANGED');
-      transition(row, 'resuming'); return state(row);
+      transition(row, 'resuming');
+      if (row.executionPaused) {
+        try { await windowOperation(row, 'hide'); await guard(row); transition(row, 'paused'); }
+        catch (error) { block(row, reason(error)); throw error; }
+      }
+      return state(row);
+    },
+    async reserveResume(jobId) {
+      if (!UUID.test(jobId)) fail('PC_INTERACTION_INVALID');
+      const row = current;
+      // 실제 창 조작을 지원하지 않는 실행에도 기존 보호 재개 검증은 적용된다.
+      if (!row || row.state === 'closed') return null;
+      await guard(row);
+      if (row.jobId !== jobId || !row.executionPaused || row.state !== 'paused') fail('PC_INTERACTION_CHANGED');
+      transition(row, 'resuming');
+      let released = false;
+      return {
+        async close() { released = true; await close(row); },
+        async release() {
+          if (released) return; released = true;
+          if (current === row && row.state === 'resuming') transition(row, 'paused');
+        },
+      };
     },
     close() { return current ? close(current) : Promise.resolve(); },
   };

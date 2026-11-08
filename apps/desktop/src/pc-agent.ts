@@ -97,14 +97,16 @@ export class PcAgent {
   }
   async resumeGenericInput(job:any){
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
-    const device=this.device,controller=new AbortController();this.cycling=true;this.controller=controller;
+    const device=this.device,controller=new AbortController();let reservation:any;this.cycling=true;this.controller=controller;
     if(this.timer)clearTimeout(this.timer);
     try{
+      reservation=await this.interaction.reserveResume(job.id);
       const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner()});
       const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
       const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
+      await reservation?.close();
       await this.executeGenericInput(retained.job,retained);
-    }finally{this.controller=null;this.cycling=false;this.schedule(5000);}
+    }finally{await reservation?.release();this.controller=null;this.cycling=false;this.schedule(5000);}
   }
   async resumeDraftPreparation(job:any){
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
@@ -260,7 +262,13 @@ export class PcAgent {
         })),
       });
     }catch{/* 실행기가 보호 기록과 중앙 실패 상태를 보존한다. 자동 재입력하지 않는다. */}
-    finally{if(this.pausedGeneric.occupied)preview?.setPhase('waiting_user');else preview?.close();await interaction?.close();this.controller=null;}
+    finally{
+      if(this.pausedGeneric.occupied){
+        preview?.setPhase('waiting_user');
+        try{await interaction?.hold();}catch{await interaction?.close();}
+      }else{preview?.close();await interaction?.close();}
+      this.controller=null;
+    }
   }
   private async executeGenericRecheck(){
     const device=this.device!,controller=new AbortController();this.controller=controller;
