@@ -85,7 +85,7 @@ public class PcQuestionService {
     ownerLock(owner);
     if(work.jdbc.queryForList("SELECT device_id FROM pc_question_device WHERE device_id=? AND member_id=? FOR UPDATE",id,owner).isEmpty())throw fail(404,"PC_DEVICE_NOT_FOUND");
     work.jdbc.update("UPDATE pc_question_device SET state='revoked' WHERE device_id=?",id);
-    work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_DEVICE_REVOKED',updated_at=? WHERE device_id=? AND state IN ('queued','running','waiting_auth')",stamp(now()),id);
+    work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_DEVICE_REVOKED',updated_at=? WHERE device_id=? AND expires_at>? AND state IN ('queued','running','waiting_auth')",stamp(now()),id,stamp(now()));
   });}
   public void disconnect(String id,String credential){var d=device(id,credential,false,false);revoke(d.owner,id);}
   public Map<String,Object> enqueue(long owner,String app,String id,boolean authenticated){
@@ -114,7 +114,7 @@ public class PcQuestionService {
       boolean generic=!lgTarget(application.url());
       if(generic&&!webActionProgramEnabled)throw fail(503,"GENERIC_QUESTION_NOT_ENABLED");
       var request=questions.request(owner,app,generic);String job=UUID.randomUUID().toString();
-      work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_JOB_REPLACED',updated_at=? WHERE application_id=? AND state IN ('queued','running','waiting_auth')",stamp(now()),app);
+      work.jdbc.update("UPDATE pc_question_job SET state='cancelled',error_code='PC_JOB_REPLACED',updated_at=? WHERE application_id=? AND expires_at>? AND state IN ('queued','running','waiting_auth')",stamp(now()),app,stamp(now()));
       work.jdbc.update("INSERT INTO pc_question_job(job_id,device_id,application_id,request_id,application_url,adapter_id,include_authenticated,state,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'queued',?,?,?)",
         job,id,app,request.get("requestId"),request.get("applicationUrl"),generic?"generic-question.v1":"lg-careers.v1",authenticated,stamp(Instant.parse((String)request.get("expiresAt"))),stamp(now()),stamp(now()));
       return view(owner,app,job);
@@ -187,9 +187,12 @@ public class PcQuestionService {
   }
   public Map<String,Object> latest(long owner,String app){work.own(owner,app,false);var ids=work.jdbc.queryForList("SELECT job_id FROM pc_question_job WHERE application_id=? ORDER BY created_at DESC LIMIT 1",String.class,app);return ids.isEmpty()?Map.of():view(owner,app,ids.getFirst());}
   public Map<String,Object> view(long owner,String app,String job){
-    work.own(owner,app,false);var r=row(job,false);if(!app.equals(str(r,"application_id")))throw fail(404,"PC_JOB_NOT_FOUND");expire(str(r,"device_id"));r=row(job,false);
-    var out=new LinkedHashMap<String,Object>();for(String k:List.of("state","generation"))out.put(k,r.get(k));
-    out.put("jobId",job);out.put("deviceId",str(r,"device_id"));out.put("adapterId",str(r,"adapter_id"));out.put("errorCode",str(r,"error_code"));out.put("expiresAt",instant(r,"expires_at").toString());return out;
+    work.own(owner,app,false);var r=row(job,false);if(!app.equals(str(r,"application_id")))throw fail(404,"PC_JOB_NOT_FOUND");
+    // 상태 GET은 쓰기 잠금을 잡지 않는다. 만료의 DB 반영은 owner→device→job 순서의 claim에서만 한다.
+    // 완료·실패·취소 결과는 기한이 지나도 그대로 보존하고, 아직 활성인 작업만 응답에서 만료로 표시한다.
+    boolean expired=Set.of("queued","running","waiting_auth").contains(str(r,"state"))&&!now().isBefore(instant(r,"expires_at"));
+    var out=new LinkedHashMap<String,Object>();out.put("state",expired?"expired":r.get("state"));out.put("generation",r.get("generation"));
+    out.put("jobId",job);out.put("deviceId",str(r,"device_id"));out.put("adapterId",str(r,"adapter_id"));out.put("errorCode",expired?"PC_JOB_EXPIRED":str(r,"error_code"));out.put("expiresAt",instant(r,"expires_at").toString());return out;
   }
-  public void cancel(long owner,String app,String job){work.own(owner,app,false);work.tx.executeWithoutResult(tx->{ownerLock(owner);var r=row(job,true);if(!app.equals(str(r,"application_id")))throw fail(404,"PC_JOB_NOT_FOUND");if(!TERMINAL.contains(str(r,"state")))work.jdbc.update("UPDATE pc_question_job SET state='cancelled',updated_at=? WHERE job_id=?",stamp(now()),job);});}
+  public void cancel(long owner,String app,String job){work.own(owner,app,false);work.tx.executeWithoutResult(tx->{ownerLock(owner);var r=row(job,true);if(!app.equals(str(r,"application_id")))throw fail(404,"PC_JOB_NOT_FOUND");if(!TERMINAL.contains(str(r,"state")))work.jdbc.update("UPDATE pc_question_job SET state='cancelled',updated_at=? WHERE job_id=? AND expires_at>?",stamp(now()),job,stamp(now()));});}
 }

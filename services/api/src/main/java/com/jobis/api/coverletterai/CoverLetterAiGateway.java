@@ -30,6 +30,7 @@ public class CoverLetterAiGateway {
     this.mapper = mapper;
     this.client =
         HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
@@ -85,6 +86,7 @@ public class CoverLetterAiGateway {
       case "COVER_LETTER_AI_CONTENT_FILTERED" -> CoverLetterAiException.contentFiltered();
       case "COVER_LETTER_AI_PROVIDER_REJECTED" -> CoverLetterAiException.providerRejected();
       case "COVER_LETTER_AI_INVALID_REQUEST" -> CoverLetterAiException.invalidRequest();
+      case "COVER_LETTER_AI_INTERNAL_ERROR" -> CoverLetterAiException.internalError();
       case "COVER_LETTER_AI_INVALID_OUTPUT" -> CoverLetterAiException.invalidOutput();
       default ->
           status == 401

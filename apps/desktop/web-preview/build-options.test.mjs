@@ -4,7 +4,7 @@ import { buildIdentity, AUTOMATION_CAPABILITIES } from "./build-options.mjs";
 
 test("설치본 빌드 정보는 문항·화면 보기·입력 실행 계약만 명시한다", () => {
   assert.deepEqual(AUTOMATION_CAPABILITIES, [
-    "question_collection", "generic-question.v1", "local-work-preview.v1", "generic-action.v1", "generic-protocol-recovery.v1",
+    "question_collection", "generic-question.v1", "local-work-preview.v1", "local-browser-control.v1", "generic-action.v1", "generic-protocol-recovery.v1",
   ]);
   assert.equal(Object.isFrozen(AUTOMATION_CAPABILITIES), true);
 });

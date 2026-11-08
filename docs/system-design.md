@@ -41,7 +41,7 @@ PC 앱은 아직 README만 있으며 위 그림은 구현 완료 상태가 아�
 아래의 공통 데이터·검증 원칙은 유지하고, 개인 실행 관련 항목은 위 개정 경계에 맞춰 적용한다.
 
 - 버전: 0.3 · 작성일: 2026-10-22 (최초 2026-10-20)
-- 기준: [요구사항 v0.8](requirements.md) (구현 기준·결정 사항은 8장), [기술 스택](tech-stack.md)
+- 기준: [요구사항 v0.28](requirements.md) (구현 기준·결정 사항은 8장), [기술 스택](tech-stack.md)
 - 결정 기록: [ADR-0003](adr/0003-initial-implementation-baseline.md), [ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [ADR-0005](adr/0005-system-communication-boundaries.md), [ADR-0007](adr/0007-central-storage-and-pc-execution.md), [ADR-0010](adr/0010-web-first-server-auto-apply.md), [ADR-0011](adr/0011-runner-service.md), [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md)
 - 적용 상태: 개발할 시스템의 설계 기준. 서버 배정·코드 구현·설치·성능 시험 완료 상태와 구분한다.
 - 업무 선택·변경 범위·충돌 조정: [자율 업무 선택과 협업](team-work-allocation.md) · 실행 절차: [AI 작업 방식](conventions/ai-workflow.md)

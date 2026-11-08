@@ -17,11 +17,29 @@ import org.springframework.test.web.servlet.ResultActions;
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true",
     "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql"})
 class InputJobIntegrationTest extends InputApprovalIntegrationTest {
+  @org.springframework.beans.factory.annotation.Autowired InputJobService inputJobs;
+  @org.springframework.beans.factory.annotation.Autowired FormWorkspaceService formWork;
   Map<String,Object> createInput() { return new HashMap<>(Map.of("id",UUID.randomUUID().toString(),"expectedOwnerId","1","deviceId",device.get("deviceId"),"postingId","p","positionId","j")); }
   ResultActions web(String suffix,Object input) throws Exception { return mvc.perform(post("/api/v1/automation-input/jobs"+suffix).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))); }
   Map<String,Object> queued() throws Exception { return body(web("",createInput()).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("queued"))); }
   Map<String,Object> claimed() throws Exception { queued();return (Map<String,Object>)body(agent(device,"jobs/claim",Map.of()).andExpect(status().isOk())).get("job"); }
   Map<String,Object> lease(Map<String,Object> job) { return Map.of("leaseToken",job.get("leaseToken")); }
+  @Test void onlyUnexpiredQuestionJobsBlockInputCreationAndResume()throws Exception{
+    String question=UUID.randomUUID().toString(),deviceId=(String)device.get("deviceId");
+    jdbc.update("INSERT INTO pc_question_job(job_id,device_id,state,expires_at) VALUES(?,?,'running',?)",question,deviceId,Timestamp.from(Instant.now().plusSeconds(120)));
+    web("",createInput()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_DEVICE_BUSY"));
+    jdbc.update("UPDATE pc_question_job SET expires_at=? WHERE job_id=?",Timestamp.from(Instant.now().minusSeconds(30)),question);
+    var created=queued();String id=(String)created.get("id"),oldToken="a".repeat(64);
+    jdbc.update("UPDATE automation_input_job SET state='needs_review',lease_hash=? WHERE id=?",FormObservationValidator.hash(oldToken),id);
+    var target=FormObservationValidator.read(jdbc.queryForObject("SELECT target_json FROM automation_input_job WHERE id=?",String.class,id));
+    jdbc.execute("CREATE TABLE IF NOT EXISTS automation_action_recheck(id CHAR(36) PRIMARY KEY,device_id CHAR(36),state VARCHAR(24))");
+    jdbc.update("UPDATE pc_question_job SET state='waiting_auth',expires_at=? WHERE job_id=?",Timestamp.from(Instant.now().plusSeconds(120)),question);
+    assertThatThrownBy(()->formWork.tx.executeWithoutResult(tx->inputJobs.actionResumeValidate(1,deviceId,id,oldToken,target))).hasMessage("INPUT_DEVICE_BUSY");
+    jdbc.update("UPDATE pc_question_job SET expires_at=? WHERE job_id=?",Timestamp.from(Instant.now().minusSeconds(30)),question);
+    formWork.tx.executeWithoutResult(tx->inputJobs.actionResumeValidate(1,deviceId,id,oldToken,target));
+    // busy 판정만 한다. 별도 문항 결과나 저장된 상태를 쓰기 요청 없이 바꾸지 않는다.
+    assertThat(jdbc.queryForObject("SELECT state FROM pc_question_job WHERE job_id=?",String.class,question)).isEqualTo("waiting_auth");
+  }
   Map<String,Object> ready(Map<String,Object> job) throws Exception {
     var obs=observe();agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("awaiting_approval"));
     job.put("observationId",obs.get("id"));

@@ -19,5 +19,8 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     resumeGeneric:jobId=>ipcRenderer.invoke('jobis:automation:resume-generic',jobId),
     previewStatus:()=>ipcRenderer.invoke('jobis:automation:preview-status'),
     previewCapture:request=>ipcRenderer.invoke('jobis:automation:preview-capture',request),
+    interactionStatus:()=>ipcRenderer.invoke('jobis:automation:interaction-status'),
+    takeControl:request=>ipcRenderer.invoke('jobis:automation:take-control',request),
+    returnControl:request=>ipcRenderer.invoke('jobis:automation:return-control',request),
   });
 }

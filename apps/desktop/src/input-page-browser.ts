@@ -1,4 +1,4 @@
-import { chromium, type BrowserContextOptions } from "playwright";
+import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { publicUrl } from "../../../services/runner/src/security.ts";
 import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
 import {
@@ -27,6 +27,7 @@ import {inputAuthenticationRequired} from './input-authentication.mjs';
 import {refreshMrsWriteSession} from './mrs-write-session.mjs';
 import {prepareFairyDraft} from './fairy-draft-state.mjs';
 import {attachFairyTransfer,waitFairyUploadDisplay} from './fairy-upload.mjs';
+import { interactiveBrowserOptions, createInteractiveBrowserPage } from './interactive-browser-window.mjs';
 
 /** 기존 PC 문항 브라우저를 건드리지 않는, 현재 페이지 확인용 백그라운드 세션. */
 export async function openInputPage(
@@ -55,6 +56,13 @@ export async function openInputReadback(url:string, executablePath:string, signa
   return {page:session.page,close:session.close,audit:session.audit,freshContext:true};
 }
 
+/** 범용 입력의 현재 세션만 직접 수정 가능하게 연다. 별도 저장 재조회는 기존 headless 경로를 유지한다. */
+export async function openInteractiveInputReadback(url:string, executablePath:string, signal:AbortSignal,
+  storageState?:Exclude<BrowserContextOptions["storageState"],string>) {
+  const session=await openSurface(url,executablePath,signal,storageState,false,true,true);
+  return {page:session.page,close:session.close,audit:session.audit,freshContext:true,interactiveWindow:session.interactiveWindow};
+}
+
 async function openSurface(
   url: string,
   executablePath: string,
@@ -63,6 +71,7 @@ async function openSurface(
     Exclude<BrowserContextOptions["storageState"], string> | undefined,
   manualLogin: boolean,
   readOnly = false,
+  interactive = false,
 ) {
   const target = await publicUrl(url);
   signal.throwIfAborted();
@@ -76,10 +85,12 @@ async function openSurface(
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let draftGate: ReturnType<typeof createDraftWriteGate> | undefined;
   let closing: Promise<void> | undefined;
+  let interactiveWindow: NonNullable<Awaited<ReturnType<typeof createInteractiveBrowserPage>>>['interactiveWindow'] | undefined;
   const readAudit={readOnly,allowedReadRequests:0,blockedWriteRequests:0,allowedWriteRequests:0};
   const close = () => (closing ??= closeResources());
   const closeResources = async () => {
     draftGate?.close();
+    await interactiveWindow?.close();
     signal.removeEventListener("abort", abort);
     await closeInputBrowserResources(browser, proxy, tunnels);
   };
@@ -87,8 +98,9 @@ async function openSurface(
     void browser?.close().catch(() => {});
   };
   try {
+    const windowOptions=interactive?interactiveBrowserOptions():null;
     browser = await chromium.launch({
-      headless: !manualLogin,
+      headless: windowOptions?windowOptions.headless:!manualLogin,
       executablePath,
       chromiumSandbox: true,
       proxy: { server: proxy.url, bypass: "<-loopback>" },
@@ -101,6 +113,7 @@ async function openSurface(
       acceptDownloads: false,
       serviceWorkers: "block",
       locale: "ko-KR",
+      ...(windowOptions?.contextOptions??{}),
       ...(scopedState
         ? {
             storageState: {cookies:scopedState.cookies,origins:scopedState.origins},
@@ -123,7 +136,8 @@ async function openSurface(
       return allowed ? route.continue() : route.abort();
     });
     await context.routeWebSocket("**/*", (socket) => socket.close());
-    const page = await context.newPage();
+    const surface=interactive?await createInteractiveBrowserPage(browser,context):null;
+    const page:Page = surface?surface.page:await context.newPage();interactiveWindow=surface?.interactiveWindow??null;
     let autoeverProtocol:
       Awaited<ReturnType<typeof inspectAutoeverActions>> | undefined;
     let saveCandidate: Buffer | undefined;
@@ -169,6 +183,7 @@ async function openSurface(
     return {
       page,
       close,
+      interactiveWindow,
       ...authentication,
       audit:()=>({...readAudit}),
       ...(target.origin==='https://kimm.fairy.im'&&!manualLogin&&!readOnly&&/^\/application\/application-forms\/[1-9][0-9]*$/.test(target.pathname)?{

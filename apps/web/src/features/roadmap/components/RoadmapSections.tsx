@@ -29,7 +29,7 @@ export function MajorJobFinder() {
       <form
         role="search"
         onSubmit={(event) => event.preventDefault()}
-        className="mb-16 flex h-12 w-full items-center justify-between rounded border border-[#ddd] pr-2 pl-4 shadow-sm hover:shadow-md"
+        className="mb-2 flex h-12 w-full items-center justify-between rounded border border-[#ddd] pr-2 pl-4 shadow-sm hover:shadow-md"
       >
         <label htmlFor="major" className="sr-only">
           전공명
@@ -39,17 +39,23 @@ export function MajorJobFinder() {
           value={major}
           onChange={(event) => setMajor(event.target.value)}
           placeholder="전공명 입력"
-          className="min-w-0 flex-1 outline-none placeholder:text-[#999]"
+          disabled
+          aria-describedby="major-finder-status"
+          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-[#999] disabled:cursor-not-allowed"
         />
-        {/* 전공-직무 매칭은 API 연동 시 붙인다. */}
+        {/* 전공-직무 매칭은 API 연동 시 붙인다. 그전까지는 준비 중으로 비활성화한다. */}
         <button
           type="submit"
-          className="flex h-9 w-[104px] shrink-0 items-center justify-center gap-1 rounded bg-primary text-sm text-white hover:bg-primary/90"
+          disabled
+          className="flex h-9 w-[104px] shrink-0 cursor-not-allowed items-center justify-center gap-1 rounded bg-[#ccc] text-sm text-white"
         >
           <Search aria-hidden className="size-5" />
-          직무 찾기
+          준비 중
         </button>
       </form>
+      <p id="major-finder-status" className="mb-16 text-sm text-[#999]">
+        전공별 직무 찾기는 준비 중이에요
+      </p>
     </section>
   );
 }
@@ -67,9 +73,13 @@ export function ExperienceNote() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="flex items-center gap-1 text-sm font-semibold text-primary"
+            disabled
+            className="flex cursor-not-allowed items-center gap-1 text-sm font-semibold text-[#bbb]"
           >
             <CircleHelp aria-hidden className="size-4" />왜 지금 해야할까?
+            <span className="rounded border border-[#eee] px-1.5 text-xs font-normal text-[#999]">
+              준비 중
+            </span>
           </button>
           <button
             type="button"
@@ -105,13 +115,14 @@ export function ExperienceNote() {
                 </div>
               ))}
             </div>
-            {/* 경험 정리 화면이 생기기 전까지 동작 없음 */}
+            {/* 경험노트 작성 기능이 생기기 전까지 준비 중으로 비활성화한다. */}
             <button
               type="button"
-              className="absolute top-1/2 left-1/2 flex h-8 -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded border border-primary/50 bg-accent px-3 text-[13px] text-primary hover:bg-accent/70"
+              disabled
+              className="absolute top-1/2 left-1/2 flex h-8 -translate-x-1/2 -translate-y-1/2 cursor-not-allowed items-center gap-1 rounded border border-[#ddd] bg-white px-3 text-[13px] text-[#999]"
             >
               <ClipboardList aria-hidden className="size-4" />
-              경험 정리하기
+              경험 정리하기 · 준비 중
             </button>
           </div>
         </div>
