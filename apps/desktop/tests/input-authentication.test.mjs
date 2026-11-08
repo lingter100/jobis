@@ -134,7 +134,8 @@ async function fixture(options = {}) {
               options.invalidFirst ? "INVALID_SYNTHETIC" : "VALID_SYNTHETIC",
             ),
           ]);
-        await foreground.page.goto(origin + "/account");
+        if(options.stayAuth)setTimeout(()=>controller.abort(),150);
+        else await foreground.page.goto(origin + "/account");
         if(options.expiredWrite)await foreground.page.context().addCookies([{...syntheticCookie('NEW_SYNTHETIC'),name:'login-generation'}]);
         if (options.noForm) setTimeout(() => controller.abort(), 100);
       }
@@ -164,6 +165,18 @@ test('진입 도중 도달한 인증 세션을 보존하고 로그인 뒤 승인
     assert.equal(f.read().loginCount,1);assert.equal(existing.page.isClosed(),true);
     assert.equal(await inputAuthenticationRequired(result.page,origin),false);
   }finally{await result?.close();await f.close();}
+});
+
+test('공개 공고와 쿠키 변경만으로 아직 열린 로그인 화면을 완료 처리하지 않는다',async()=>{
+  const f=await fixture({stayAuth:true});let captures=0;
+  try{
+    f.args.job.applicationUrl=origin+'/public';
+    const existing=await f.args.openPage(origin+'/signin',f.args.signal,undefined);
+    await assert.rejects(openAuthenticatedInput({...f.args,existingSession:existing,
+      capture:async()=>{captures++;return{close:async()=>{}};}}),/abort/i);
+    assert.equal(captures,0);assert.deepEqual(f.events,[true]);assert.equal(f.values.size,0);
+    assert.equal(f.read().probes,1,'공개 공고 재조회로 인증 완료를 대신하지 않는다');
+  }finally{await f.close();}
 });
 
 test("로그인 경로·보이는 비밀번호·인증번호 화면의 이메일도 지원 자료로 관찰하지 않음", async () => {

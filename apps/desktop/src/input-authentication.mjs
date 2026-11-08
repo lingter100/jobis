@@ -85,6 +85,9 @@ export async function openAuthenticatedInput({
       await wait(pollMs, undefined, { signal });
       if (new URL(login.page.url()).origin !== policy.origin)
         throw new AgentError("PC_INPUT_ORIGIN_CHANGED");
+      // 공개 공고는 비로그인 상태에서도 읽힌다. 추적 쿠키가 바뀌었다는 이유만으로
+      // 원래 공개 주소를 다시 읽고 로그인 창을 닫지 않는다.
+      if (await inputAuthenticationRequired(login.page, policy.origin)) continue;
       const state = await captureInputState(login.page, policy);
       const digest = createHash("sha256")
         .update(JSON.stringify(state))
