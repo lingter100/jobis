@@ -172,3 +172,4 @@
 | [0148](0148-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
 | [0149](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
 | [0150](0150-mrs-existing-draft-auth-continuation.md) | 기존 지원서 읽기 확인 후 인증 진입 연결 | 제안 |
+| [0151](0151-personal-required-material-budget.md) | 누락된 지원 기본정보의 중앙 보관과 승인 자료 총량 | 제안 |
