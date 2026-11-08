@@ -104,12 +104,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const localSignal=controller.signal,key='generic-job-'+job.id;
   let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
     sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
+  let finishing=false;
+  const stopHeartbeat=()=>{finishing=true;if(timer)clearInterval(timer);};
   let approvedMaterials=program?.approvedMaterials??[];
   const receipts=resumeState?.receipts??[],history=resumeState?.history??[],knownMaterials=resumeState?.knownMaterials??new Map();
   const check=async()=>{localSignal.throwIfAborted();await assertOwner();
     genericRequire(Date.now()<Date.parse(job.expiresAt)&&Date.now()<Date.parse(device.expiresAt),'PC_INPUT_SESSION_EXPIRED');};
   const ping=()=>{
-    const current=heartbeat.then(async()=>{await check();const state=await jobs.event(device,job,'heartbeat');
+    const current=heartbeat.then(async()=>{if(finishing)return;await check();const state=await jobs.event(device,job,'heartbeat');
+      if(finishing)return;
       genericRequire(state.id===job.id&&state.ownerId===device.ownerId&&state.deviceId===device.deviceId&&
         ['observing','waiting_auth','awaiting_approval','input_queued','applying'].includes(state.state),'PC_INPUT_JOB_STOPPED');lastAck=Date.now();});
     heartbeat=current.catch(()=>{});return current;
@@ -154,7 +157,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     sequence=resumeState?.sequence??0;
     coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
-    timer=setInterval(()=>{if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>controller.abort());},10000);
+    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>{if(!finishing)controller.abort();});},10000);
     const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
     session=resumeState?.session??await openPage(job,localSignal,authChanged);
@@ -430,6 +433,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           if(readback)journal.readback=readback;
           await persist(status);
         }
+        stopHeartbeat();
         await transport.result(device,job,{programId:program.id,status,receipts,submissionAuthorized:false,
           ...(readback?{readback}:{}),...(journal.completion?{completion:journal.completion}:{})},localSignal);
         if(!receipt.saveRequested)await preserve(status);
@@ -441,6 +445,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     }
     throw new AgentError('PC_INPUT_ACTION_LIMIT');
   } catch(error) {
+    // 결과 보고가 작업을 needs_review로 바꾼 뒤 늦게 도착한 heartbeat 응답은
+    // 유효한 중단이다. 이를 실행 취소로 해석해 보관한 미저장 창을 닫지 않는다.
+    stopHeartbeat();
     const reason=genericActionFailureCode(error);
     if(journal&&coverage){
       if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});}catch{}
@@ -486,7 +493,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     else notify('needs_review','작업 기록을 보존했어요. 현재 브라우저 화면은 닫히며, 서버에 저장되지 않은 값은 유지되지 않을 수 있습니다. 자동으로 다시 입력하지 않습니다.');
     throw error;
   } finally {
-    if(timer)clearInterval(timer);signal?.removeEventListener('abort',abort);
+    stopHeartbeat();signal?.removeEventListener('abort',abort);
     await snapshot?.close().catch(()=>{});await policy?.close().catch(()=>{});
     if(!preserved){
       await coverage?.close();await session?.close().catch(()=>{});

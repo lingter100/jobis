@@ -8,6 +8,25 @@ import { AgentClient } from '../src/agent-client.mjs';
 import { genericActionTransport,runGenericActionJob } from '../src/generic-action-runner.mjs';
 import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
+test('결과 보고 뒤 늦은 heartbeat 거절은 보관할 브라우저의 취소 신호가 아니다',async t=>{
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={deviceId:randomUUID(),ownerId:'7',expiresAt};
+  const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',applicationUrl:'https://example.com/form',expiresAt};
+  const program={id:randomUUID(),ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin:'https://example.com',expiresAt,
+    inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'a'.repeat(64),allowedActions:['fill'],maxSteps:10,approvedMaterials:[]};
+  let tick,rejectHeartbeat,started,signal;
+  const pending=new Promise((_,reject)=>rejectHeartbeat=reject),entered=new Promise(resolve=>started=resolve);
+  t.mock.method(globalThis,'setInterval',callback=>{tick=callback;return 1;});
+  t.mock.method(globalThis,'clearInterval',()=>{});
+  await assert.rejects(runGenericActionJob({job,device,assertOwner:async()=>{},
+    store:{read:async()=>null,write:async()=>{}},transport:{program:async()=>program,result:async()=>({accepted:true})},
+    jobs:{event:async()=>{started();return pending;}},
+    openPage:async(_input,abort)=>{signal=abort;tick();await entered;throw Error('PC_INPUT_FORM_NOT_READY');}
+  }),/PC_INPUT_FORM_NOT_READY/);
+  rejectHeartbeat(Error('INPUT_JOB_STATE_CHANGED'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(signal.aborted,false);
+});
+
 test('첫 관찰 전 실패도 승인 프로그램의 첨부 분모와 오류를 보존한다',async()=>{
   const expiresAt=new Date(Date.now()+60000).toISOString(),device={deviceId:randomUUID(),ownerId:'7',expiresAt};
   const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',
