@@ -1,4 +1,4 @@
-"""자연어 추천 질의 GPU 작업자 (S15P31B103-331, ADR-0146).
+"""자연어 추천 질의 GPU 작업자 (S15P31B103-331, ADR-0147).
 
 GPU 서버는 들어오는 연결을 받지 못하므로 개발 AI 서비스의 /api/v1/nl-worker/next 를 long poll 해서
 문장을 받아 오고, 8B 모델로 추천 조건 JSON을 만들어 /results/{id} 로 돌려준다.
