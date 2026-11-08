@@ -1,6 +1,7 @@
 import { lgReadRequest } from "../../../services/runner/src/lg-policy.ts";
 import { inputSessionPolicy } from "./input-site-session.mjs";
 import { mrsReadRequest } from "./mrs-read-policy.mjs";
+import { inputCaptchaRequestAllowed } from './input-captcha-policy.mjs';
 
 /** 재조회에는 로그인 연장·사전 업로드·저장 예외가 없다. */
 export function inputReadbackRequestAllowed(request, origin) {
@@ -20,6 +21,7 @@ export function inputLoginRequestAllowed(request, origin) {
       (target.port && target.port !== "443")
     )
       return false;
+    if(inputCaptchaRequestAllowed(request,origin))return true;
     if (request.isNavigationRequest()) return target.origin === origin;
     return (
       ["GET", "HEAD", "OPTIONS"].includes(request.method()) ||
