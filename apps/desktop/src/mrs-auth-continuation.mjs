@@ -55,3 +55,22 @@ export async function continueAuthenticatedMrsEntry(page, allowedOrigin, check, 
     return candidate;
   } finally { if (!accepted) await candidate.close(); }
 }
+
+/** 인증 완료 후 현재 공고의 작성본으로 복귀한다. 공개 공고를 다시 열어 완료된 인증을 잃지 않는다. */
+export async function continueMrsLoginSuccess(page, sourceUrl, allowedOrigin, check, openReadOnly) {
+  const target=mrsAuthenticationTarget(sourceUrl,allowedOrigin);
+  if(!target||!openReadOnly||page.url()!==target.pageUrl)return null;
+  await check();
+  const expected=await existingPrincipal(page,target.readUrl);
+  if(!expected)return null;
+  const candidate=await openReadOnly(target.pageUrl);let accepted=false;
+  try{
+    await check();
+    if(page.url()!==target.pageUrl||candidate.page.url()!==target.pageUrl)throw Error('PC_MRS_AUTH_TARGET_CHANGED');
+    if(await existingPrincipal(candidate.page,target.readUrl)!==expected||
+      await existingPrincipal(candidate.page,target.readUrl)!==expected)throw Error('PC_MRS_AUTH_PRINCIPAL_CHANGED');
+    const audit=candidate.audit();
+    if(audit.readOnly!==true||audit.allowedWriteRequests!==0)throw Error('PC_MRS_AUTH_READ_ONLY_REQUIRED');
+    await check();accepted=true;return candidate;
+  }finally{if(!accepted)await candidate.close();}
+}

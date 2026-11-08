@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { inputSessionPolicy, captureInputState } from "./input-site-session.mjs";
-import { continueAuthenticatedMrsEntry } from './mrs-auth-continuation.mjs';
+import { continueAuthenticatedMrsEntry, continueMrsLoginSuccess } from './mrs-auth-continuation.mjs';
 
 /** 인증 화면에서는 이메일 등 일반 자료처럼 보이는 칸도 관찰하지 않는다. 값을 읽지 않는다. */
 export async function inputAuthenticationRequired(page, allowedOrigin) {
@@ -107,8 +107,11 @@ export async function openAuthenticatedInput({
       if (digest === lastTried) continue;
       lastTried = digest;
       await checkNow();
-      // 인증 창의 URL/화면을 이어서 입력하지 않고 중앙이 지정한 원래 지원 주소를 다시 연다.
-      session = await openPage(job.applicationUrl, signal, state);
+      // 관찰한 MRS 공고의 기존 작성본은 신원을 새 연결에서 대조한 뒤 이어간다.
+      // 다른 사이트는 인증 창을 직접 입력하지 않고 원래 승인 주소를 다시 연다.
+      session = await continueMrsLoginSuccess(login.page,loginUrl,policy.origin,checkNow,
+        openExistingReadback?url=>openExistingReadback(url,signal,state):undefined)
+        ?? await openPage(job.applicationUrl, signal, state);
       let snapshot;
       try {
         await checkNow();

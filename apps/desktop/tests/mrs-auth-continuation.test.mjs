@@ -1,7 +1,7 @@
 import test, {before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {mrsAuthenticationTarget,continueAuthenticatedMrsEntry} from '../src/mrs-auth-continuation.mjs';
+import {mrsAuthenticationTarget,continueAuthenticatedMrsEntry,continueMrsLoginSuccess} from '../src/mrs-auth-continuation.mjs';
 import {openAuthenticatedInput} from '../src/input-authentication.mjs';
 const origin='https://wins21.recruiter.co.kr';
 const login=origin+'/v1/applicant/write-resume/login?jobnoticeSn=12345&systemKindCode=MRS2';
@@ -91,4 +91,31 @@ test('종료된 행동 정책의 모든 요청 차단을 유지하고 새 읽기
     assert.equal(result.page.url(),form);assert.equal(f.page.isClosed(),true);assert.equal(saved,true);
     assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
   }finally{await result?.close();await f.close();}
+});
+
+test('로그인 성공 후 같은 지원자를 새 연결에서 대조하고 공고 화면으로 되돌리지 않는다',async()=>{
+  const f=await fixture({token:false});let result,loginClosed=false,openedPublic=0;
+  try{
+    result=await openAuthenticatedInput({job:{applicationUrl:origin+'/career/jobs/42'},device:{ownerId:'6'},
+      sessions:{load:async()=>null,save:async()=>{}},signal:new AbortController().signal,check:async()=>{},pollMs:1,
+      existingSession:{page:f.page,close:async()=>{}},
+      openPage:async()=>{openedPublic++;throw Error('UNEXPECTED_PUBLIC_REOPEN');},
+      openLogin:async()=>{await f.page.evaluate(()=>localStorage.setItem('nmrs-access-token','SYNTHETIC_NOT_A_CREDENTIAL'));
+        await f.page.goto(form);return{page:f.page,close:async()=>{loginClosed=true;}};},
+      openExistingReadback:f.openReadOnly,authChanged:async()=>{},capture:async page=>{assert.equal(page.url(),form);return{close:async()=>{}};}});
+    assert.equal(result.page.url(),form);assert.equal(openedPublic,0);assert.equal(loginClosed,true);
+    assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
+  }finally{await result?.close();await f.close();}
+});
+
+test('인증 후 다른 공고·다른 지원자·쓰기 연결은 인계하지 않는다',async()=>{
+  for(const mode of ['other_notice','changed_principal','write_session']){
+    const f=await fixture({changed:mode==='changed_principal'});let result;
+    try{
+      await f.page.goto(mode==='other_notice'?form.replace('12345','99999'):form);
+      const open=async url=>{const session=await f.openReadOnly(url);if(mode==='write_session')session.audit=()=>({readOnly:false,allowedWriteRequests:1});return session;};
+      if(mode==='other_notice'){result=await continueMrsLoginSuccess(f.page,login,origin,async()=>{},open);assert.equal(result,null);}
+      else await assert.rejects(continueMrsLoginSuccess(f.page,login,origin,async()=>{},open),/PC_MRS_AUTH_/);
+    }finally{await result?.close();await f.close();}
+  }
 });
