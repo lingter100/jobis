@@ -182,13 +182,10 @@ function OwnedFlow({
       })),
   };
   const selectionKey = JSON.stringify(input);
-  const textSelectionCount = input.profile.length + input.answers.length;
-  const selectionLimitExceeded = textSelectionCount > 160 || input.answers.length > 60;
   const currentPreview = preview?.key === selectionKey ? preview.value : null;
   async function inspectMaterials() {
     if (
       busy ||
-      selectionLimitExceeded ||
       !currentPosition ||
       (!input.answers.length && !input.files.length && !input.profile.length) ||
       !lifetimeRef.current
@@ -369,7 +366,6 @@ function OwnedFlow({
           이번 지원에 쓸 항목만 선택하세요. 같은 이름의 학교·경력 항목도 구분 이름과 원문을 확인해
           주세요.
         </p>
-        <p className="mb-2 text-sm text-[#666]">이력과 답변 {textSelectionCount}/160개 선택</p>
         {profileOptions.map((option) => (
           <label
             key={option.key}
@@ -380,7 +376,7 @@ function OwnedFlow({
               aria-label={option.label}
               disabled={
                 !currentPosition ||
-                (!profileKeys.includes(option.key) && textSelectionCount >= 160)
+                (!profileKeys.includes(option.key) && input.profile.length >= 100)
               }
               checked={profileKeys.includes(option.key)}
               onChange={(event) => {
@@ -407,17 +403,11 @@ function OwnedFlow({
       </section>
       <section aria-label="선택 자료 확인" className="rounded-lg bg-white p-5">
         <h2 className="mb-3 text-lg font-semibold">3. 선택 자료 확인</h2>
-        {selectionLimitExceeded && (
-          <p role="alert" className="mb-3 text-sm text-red-700">
-            이력과 답변은 합계 160개, 답변은 최대 60개까지 선택할 수 있습니다. 이번 지원에 필요한 자료를 골라 주세요.
-          </p>
-        )}
         <button
           type="button"
           onClick={() => void inspectMaterials()}
           disabled={
             busy ||
-            selectionLimitExceeded ||
             !currentPosition ||
             (!input.answers.length && !input.files.length && !input.profile.length)
           }
