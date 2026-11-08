@@ -140,9 +140,12 @@ def main():
     groups = {s for (s,) in con.execute("SELECT DISTINCT source FROM postings WHERE source LIKE 'group:%'")}
     shared = {(s, i): (pid, u) for pid, s, i, u in con.execute("SELECT id, source, source_id, url FROM postings")}
     analyzed = {pid for (pid,) in con.execute("SELECT posting_id FROM posting_analysis WHERE status='ok'")}
-    max_shared = con.execute("SELECT MAX(id) FROM postings").fetchone()[0] or 0
+    # 이전 실행이 이미 id_offset + 개발 행 번호로 넣은 행은 허용한다. 수집기가 만든 행만 그 아래에 있어야 한다
+    max_shared = con.execute("SELECT MAX(id) FROM postings WHERE raw IS NULL OR raw NOT LIKE '%dev-site-api%'"
+                             ).fetchone()[0] or 0
     if max_shared >= a.id_offset:
-        raise SystemExit(f"공유 DB 최대 id {max_shared}가 --id-offset 이상이다")
+        raise SystemExit(f"공유 DB 수집기 행 최대 id {max_shared}가 --id-offset 이상이다")
+    taken = {pid for (pid,) in con.execute("SELECT id FROM postings WHERE id >= ?", (a.id_offset,))}
 
     s = requests.Session()
     listing = get(s, f"{a.base}/api/v1/job-postings", timeout=300).json()["items"]
@@ -160,6 +163,10 @@ def main():
             pid, url = hit if hit else (a.id_offset + pos["rowId"], stored_url(src, sid, pos.get("applyUrl")))
             if not url:
                 skipped["no_url"] += 1
+                continue
+            if not hit and pid in taken:
+                # 개발 DB 행 번호가 재사용됐다. 다른 공고 분석이 붙지 않게 건너뛴다
+                skipped["id_conflict"] += 1
                 continue
             jobs.append({"item": item, "pos": pos, "id": pid, "source": src, "source_id": sid, "url": url,
                          "new": hit is None})
