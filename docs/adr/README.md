@@ -171,3 +171,4 @@
 | [0147](0147-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
 | [0148](0148-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
 | [0149](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
+| [0150](0150-mrs-existing-draft-auth-continuation.md) | 기존 지원서 읽기 확인 후 인증 진입 연결 | 제안 |
