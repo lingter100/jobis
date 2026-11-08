@@ -12,6 +12,22 @@ import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
 import {buildMrsPreservedInputCheckpoint,mrsDraftManifest} from '../src/mrs-draft-state.mjs';
 import {mrsBasicCatalog} from '../src/mrs-basic-fields.mjs';
+import {describeMrsBasicElement,fillMrsBasicTarget} from '../src/mrs-basic-dom.mjs';
+
+test('만원 숫자 입력의 화면 쉼표를 대조하고 잘못된 그룹을 같게 보지 않는다',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage(),name='employmentInformationGroupAnswers.hopeSalaryAnswer.hopeSalary';
+  await page.setContent(`<div id="10"><input name="${name}" oninput="this.value=Number(this.value.replaceAll(',','')).toLocaleString('en-US')"></div>`);
+  const spec={name,path:name.split('.'),mode:'number',label:'희망연봉',scopes:[{sn:10,title:'희망연봉'}]};
+  const handle=await page.locator('input').elementHandle(),target={handle,protocolBinding:{basic:spec}};
+  await fillMrsBasicTarget(target,'3500',async()=>{});
+  assert.equal(await page.locator('input').inputValue(),'3,500');
+  assert.equal((await handle.evaluate(describeMrsBasicElement,spec)).value,'3500');
+  await handle.evaluate(e=>e.value='35,00');assert.equal((await handle.evaluate(describeMrsBasicElement,spec)).value,'35,00');
+  await assert.rejects(()=>fillMrsBasicTarget(target,'3500',async()=>{}),/FIELD_CHANGED/);
+ }finally{await browser.close();}
+});
 
 test('MRS 완료 항목을 재입력 없이 중단 화면에서 대조하고 변경된 값은 거절한다',{timeout:20000},async()=>{
  const browser=await chromium.launch({headless:true});let snapshot,pauses,policy;

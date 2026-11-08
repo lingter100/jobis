@@ -45,6 +45,8 @@ export function describeMrsBasicElement(element,spec){
  if(controls.length!==1)throw Error('PC_INPUT_MRS_FIELD_CHANGED');
  let value=spec.options?element.textContent.trim()===spec.placeholder?'':element.textContent.trim():element.value;
  if(spec.mode==='date')value=value.replaceAll('.','-');
+ // 만원 단위 숫자 칸의 화면 구분자만 제거한다. 임의 기호·소수·잘못된 그룹은 인정하지 않는다.
+ if(spec.mode==='number'&&/^[1-9][0-9]{0,2}(?:,[0-9]{3})+$/.test(value))value=value.replaceAll(',','');
  return {value};
 }
 
