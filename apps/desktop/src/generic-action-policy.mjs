@@ -143,6 +143,13 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
     if (!irreversible && allowEntryNavigation() && await publicEntryRead(request,allowedOrigin)) return route.continue();
+    // 입력 전 새 창 진입 동안의 외부 부수 요청은 계속 차단한다. 검증된 문서 GET
+    // 이동이 실제로 끝났을 때만 이 차단을 지원서 진입 실패와 분리한다.
+    if(!irreversible&&active?.entryOnly&&allowEntryNavigation()&&!request.isNavigationRequest()&&url.origin!==allowedOrigin){
+      let sourceApproved=false;try{sourceApproved=request.frame().page()===page;}catch{}
+      if(sourceApproved){blocked.push('ENTRY_EXTERNAL_REQUEST_BLOCKED');active.entryExternalBlocked++;
+        return route.abort();}
+    }
     const payload = request.postDataBuffer() ?? Buffer.alloc(0);
     let outboundPayload=payload;
     const current=active;
@@ -224,13 +231,15 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       genericRequire(plan.alreadyMatched!==true||grants.length===0,'PC_GENERIC_ALREADY_MATCHED_WRITE_FORBIDDEN');
       let consumed = false, ended = false;
       const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
-        leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0};
+        leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0,
+        entryOnly:false,entryExternalBlocked:0};
       const lease = {
         requestSha256: expected,
         bindEvidence(evidence){genericRequire(!consumed&&!ended&&!state.evidence,'PC_GENERIC_EVIDENCE_ALREADY_BOUND');state.evidence=evidence;},
         async consume() {
           genericRequire(!closed && !consumed && !ended && active === null && Date.now() < expiry, 'PC_GENERIC_LEASE_ALREADY_USED');
-          await assertCurrent(); consumed = true; active = state;entry.start(plan);
+          await assertCurrent(); consumed = true; active = state;
+          state.entryOnly=plan.operation==='click'&&allowEntryNavigation();entry.start(plan);
         },
         async verify() {
           const navigation=await entry.finish();
@@ -242,9 +251,13 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
             await wait(30);browserPending=await networkProgress.pending();
           }
           await assertCurrent();
-          genericRequire(!ended && Date.now() < expiry && !browserPending && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
+          if(ended || Date.now()>=expiry || browserPending || state.pending.size || state.blocked.length ||
+            state.entryExternalBlocked&&!navigation)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
+              networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:state.pending.size,
+                blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked}});
           return {writeRequests: state.writes.length, requestHashes: state.writes,
-            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true}}:{})};
+            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true,
+              blockedExternalRequests:state.entryExternalBlocked}}:{})};
         },
         async close() { ended = true; if (active === state) active = null;await entry.cancel();state.evidence=null; },
       };
