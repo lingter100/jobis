@@ -317,10 +317,27 @@ public class InputJobService {
     long owner=deviceOwner(device,credential);
     return work.tx.execute(tx->{
       var row=leased(owner,device,credential,id,input.leaseToken());
-      require(row.observation==null && Set.of("observing","waiting_auth").contains(row.state),409,"INPUT_JOB_STATE_CHANGED");
+      require(row.observation==null && (Set.of("observing","waiting_auth").contains(row.state)
+          ||waiting&&"applying".equals(row.state)&&entryOnlyActions(row)),409,"INPUT_JOB_STATE_CHANGED");
       // 같은 이벤트의 응답 재전송만 허용하며 기존 관찰/입력 회차로 되감지 않는다.
       state(row,waiting?"waiting_auth":"observing",null);
       return view(row(owner,id));
+    });
+  }
+  /** 양식 진입 클릭의 확인만 끝난 경우에 한해 로그인 대기로 옮긴다. 입력·첨부·저장 후에는 닫고 재개하지 않는다. */
+  private boolean entryOnlyActions(Row row) {
+    if(!webActionProgramEnabled)return false;
+    var programs=work.jdbc.queryForList("SELECT id FROM automation_action_program WHERE job_id=? AND member_id=? AND device_id=? AND state='active' AND expires_at>?",
+        row.id,row.owner,row.device,Timestamp.from(now()));
+    if(programs.size()!=1)return false;
+    var actions=work.jdbc.queryForList("SELECT action_name,material_ref,state,result_hash,request_grants_json FROM automation_action_lease WHERE program_id=?",programs.getFirst().get("id"));
+    if(actions.isEmpty())return false;
+    return actions.stream().allMatch(action->{
+      if(!"click".equals(action.get("action_name"))||action.get("material_ref")!=null||!"verified".equals(action.get("state"))||action.get("result_hash")==null)return false;
+      if(!(action.get("request_grants_json") instanceof String encoded))return false;
+      var metadata=FormObservationValidator.read(encoded);
+      return Boolean.TRUE.equals(metadata.get("entryNavigationEligible"))
+          &&metadata.get("requests") instanceof List<?> requests&&requests.isEmpty();
     });
   }
   public Map<String,Object> observed(String device,String credential,String id,Observed input) {

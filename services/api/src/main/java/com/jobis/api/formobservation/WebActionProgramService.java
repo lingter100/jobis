@@ -22,6 +22,7 @@ public class WebActionProgramService {
   private final WebActionCatalogReader catalogs;
   private final WebActionSourceAllocator sourceAllocator;
   private static final List<String> ACTIONS=List.of("click","fill","select","check","upload","done","needs_user_input");
+  private static final Pattern DRAFT=Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE);
   private static final Pattern RISK=Pattern.compile("최종\\s*(?:제출|지원)|제출|지원\\s*완료|결제|삭제|동의|서약|비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:submit|purchase|checkout|delete|consent|password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   public WebActionProgramService(FormWorkspaceService work,InputJobService jobs,MaterialPreviewService previews,
       WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks,WebActionCatalogReader catalogs,WebActionSourceAllocator sourceAllocator) {
@@ -450,6 +451,9 @@ public class WebActionProgramService {
       var metadata=prior.isEmpty()?new LinkedHashMap<String,Object>():grantMetadata(prior.getFirst());
       if(sourceScope!=null){metadata.put("requests",List.of());metadata.put("sourceScopeKey",sourceScope);metadata.put("sourceRecordRef",selectedRecord);}
       metadata.putIfAbsent("requests",List.of());metadata.put("pageUrlSha256",hash((String)plan.get("pageUrl")));
+      metadata.put("entryNavigationEligible",operation.equals("click")&&!needsMaterial&&!DRAFT.matcher(element.name()).find()
+          &&observation.elements().stream().noneMatch(item->Set.of("input","textarea","select","option").contains(item.tag())
+              ||Set.of("textbox","combobox","checkbox","radio","switch","spinbutton","listbox","option").contains(item.role())));
       String sourceMetadata=FormObservationValidator.canonical(metadata);
       String leaseId=prior.isEmpty()?UUID.randomUUID().toString():(String)prior.getFirst().get("id");
       if(prior.isEmpty()) {
