@@ -392,6 +392,18 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     jdbc.update("UPDATE automation_action_lease SET request_grants_json=?,action_name='fill' WHERE program_id=?","{\"requests\":[]}",prepared.program.get("id"));
     agent(device,path+"/auth-required",lease).andExpect(status().isConflict());
   }
+  @Test void draftClickCannotBeTreatedAsPreInputNavigationEvenWithoutNetworkWrites() throws Exception {
+    var prepared=readyProgram();var proposal=controlProposal(prepared,1,"click",Map.of("ref","e0","tag","button","role","button","name","임시저장","type","button","valuePresent",false));
+    var authorization=authorization(prepared,proposal,Map.of());var plan=(Map<String,Object>)authorization.get("plan");
+    plan.put("operation","click");authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("action","click");receipt.put("verified",false);
+    receipt.put("status","save_requested_unverified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    agent(device,"jobs/"+prepared.job.get("id")+"/auth-required",Map.of("leaseToken",prepared.job.get("leaseToken")))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INPUT_JOB_STATE_CHANGED"));
+  }
   @Test void currentPageFragmentAllowsSameOriginButPreservesRevisionAndOriginalPlanHash() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
     var request=authorization(prepared,proposal,material);var plan=(Map<String,Object>)request.get("plan");

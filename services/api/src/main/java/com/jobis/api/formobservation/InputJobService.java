@@ -335,7 +335,9 @@ public class InputJobService {
     return actions.stream().allMatch(action->{
       if(!"click".equals(action.get("action_name"))||action.get("material_ref")!=null||!"verified".equals(action.get("state"))||action.get("result_hash")==null)return false;
       if(!(action.get("request_grants_json") instanceof String encoded))return false;
-      return FormObservationValidator.read(encoded).get("requests") instanceof List<?> requests&&requests.isEmpty();
+      var metadata=FormObservationValidator.read(encoded);
+      return Boolean.TRUE.equals(metadata.get("entryNavigationEligible"))
+          &&metadata.get("requests") instanceof List<?> requests&&requests.isEmpty();
     });
   }
   public Map<String,Object> observed(String device,String credential,String id,Observed input) {
