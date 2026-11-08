@@ -9,6 +9,7 @@ import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
 import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
 import {genericHash,genericPlanDigest,createGenericActionPolicy} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
+import {modelElements} from '../src/generic-action-observation.mjs';
 
 const config={item:{itemSn:4,childrenItemList:[{itemSn:176,sn:70,activeStatus:'ACTIVE',childrenItemList:[
  {itemSn:9001,sn:71,title:'합성 문항: 저장된 답변을 그대로 입력하세요.',questionType:'DESCRIPTIVE',activeStatus:'ACTIVE',
@@ -41,6 +42,8 @@ test('공통 실행기로 자소서 원문을 입력하고 저장 본문·새 �
    authorize:async plan=>({requestSha256:genericPlanDigest(plan),leaseId:'synthetic',requests:[],expiresAt:new Date(Date.now()+30000).toISOString()})});
   snapshot=await captureGenericActionPage(page,context);const t=[...snapshot.targets.values()].find(t=>t.meta.name===q.label);assert.ok(t);
   assert.equal(t.meta.required,true);assert.ok(t.meta.limits.some(l=>l.max===80));
+  const wire=modelElements(snapshot.observation).find(e=>e.ref===t.element.ref);
+  assert.equal(wire.max_length,80);assert.ok(wire.limits.every(l=>['native','displayed'].includes(l.basis)));
   const material={kind:'answer',approved:true,ownerId:'1',jobId:'job',revision:'1',materialRef:'answer:synthetic',text,sha256:genericHash(text)};
   const receipt=await executeGenericAction({page,snapshot,action:{action:'fill',element_ref:t.element.ref},resolveMaterial:async()=>material,
    checkAction:policy.checkAction,
