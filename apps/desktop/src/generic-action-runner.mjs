@@ -70,13 +70,20 @@ export function genericActionTransport(client) {
   };
 }
 
-async function readySnapshot(page,context,signal) {
-  const deadline=Date.now()+5000;let revision=null,since=0;
+export async function readySnapshot(page,context,signal,{timeoutMs=15000,stableMs=250}={}) {
+  const deadline=Date.now()+timeoutMs;let revision=null,since=0;
   while(Date.now()<deadline){
     signal.throwIfAborted();let snapshot;
     try{snapshot=await captureGenericActionPage(page,context);}catch(error){if(error.code!=='PC_GENERIC_OBSERVATION_EMPTY')throw error;}
     if(snapshot){
-      if(snapshot.observation.pageRevision===revision && Date.now()-since>=150)return snapshot;
+      const actionable=[...snapshot.targets.values()].some(({meta,frameUrl})=>{
+        if(meta.tag!=='a')return true;
+        // SPA의 본문 바로가기만 나타난 골격 화면을 완성된 양식으로 보내지 않는다.
+        if(!meta.href||meta.href.startsWith('#'))return false;
+        try{const from=new URL(frameUrl),to=new URL(meta.href,from);from.hash='';to.hash='';
+          return ['http:','https:'].includes(to.protocol)&&to.href!==from.href;}catch{return false;}
+      });
+      if(actionable&&snapshot.observation.pageRevision===revision && Date.now()-since>=stableMs)return snapshot;
       if(snapshot.observation.pageRevision!==revision){revision=snapshot.observation.pageRevision;since=Date.now();}
       await snapshot.close();
     }
