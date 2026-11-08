@@ -118,3 +118,24 @@ Windows 화면 제어 도구가 현재 브라우저 URL을 확정하지 못해 �
 입력 전 공개 조회 경계를 보완한 뒤 같은 모듈·주소·대기 시간에서 공고 내용과 지원 버튼이 나타났고 DOM 조작 요소는 1개에서 9개로 증가했다. 쿠키·인증 헤더가 있는 외부 조회, 쓰기, 제출 주소, 입력 후 같은 예외 사용은 시험에서 차단됐다. 공개 회사 호스트를 나타내는 `prefix`는 승인한 호스트와 정확히 같은 값만 허용했다. 실제 채용 계정 로그인·입력·저장 성공을 뜻하지 않는다.
 
 비공개 증거는 `candidate-job-navigation.json`, `candidate-job-after-resume.json`, `candidate-observed-request.json`, `candidate-resumed-observed-request.json`, `public-surface-probe.json`, `public-surface-probe-header-names.json`, `public-surface-probe-prefix.json`, `public-surface-probe-after.json`이다. 중간 수정안도 실패했다. 헤더 이름·공개 prefix를 확인해 범위를 좁힌 뒤 최종 읽기 진단에 성공했다. `61109`는 대기 수정만 포함한 미실행 후보이고, 공개 조회 수정을 포함한 `61110`을 별도 패키지로 준비한다.
+
+## 13. 현재 모델·후보 앱·개발 API의 진입 확인과 후속 수정
+
+### 방법
+
+이전 후보의 입력·첨부·저장 영수증이 없음을 확인한 뒤 기존 계정·앱 프로필·승인 자료 113항목을 재사용한다. 공고 조회 정책을 수정한 후보에서 실제 모델을 호출하고, 로컬 보호 기록과 중앙 작업 결과를 비교한다. 사이트 입력이 시작되기 전의 진입만 확인하며 이후 단계의 성공을 미리 세지 않는다.
+
+### 결과
+
+- 후보 61110은 실제 요소 13개를 읽었고 모델은 ‘지원하기’ 클릭을 반환했다. 문서 이동 이후 부수 요청 차단이 실행 실패로 섞였다. 실패 영수증은 PC에 보관됐으나 중앙 결과 보고는 `WEB_ACTION_RECEIPT_ACK_REQUIRED`로 거절됐다. 이 때문에 실패 기록 전달 순서를 추가 보완했다.
+- 후보 61111(소스 `863c0801`)은 같은 실제 모델·develop API에서 진입 클릭 한 번을 확인했다. 중앙도 클릭 영수증을 받았고 외부 쓰기 요청은 0건이다. 문서 GET을 통한 로그인 주소 진입이며 자료 입력·임시저장 성공은 아니다.
+- 다음 인증 전환에서 중단됐다. 당시 develop의 `InputJobService.authentication`은 `observing`·`waiting_auth`만 허용하고, 이미 확인된 클릭 뒤의 `applying`을 허용하지 않았다. PC의 원래 결과는 `PC_INPUT_ACTION_UNCONFIRMED`였으며, 보호 기록에는 클릭 ACK와 인증 진입 횟수가 남았다. 이후 중앙 상태 충돌 코드를 일반 오류로 숨기지 않도록 보완했다.
+- 실패한 동작을 다시 실행하지 않고 부정 영수증을 먼저 전달하는 경로의 관련 회귀 10개, 로그인 창 조기 종료 방지 회귀 12개 및 타입 검사를 통과했다. 최초 실패 영수증 시험은 목업 버튼에 `type=button`을 누락해 제출 차단이 먼저 작동했다. 시험 양식을 수정한 뒤 원래 시험하려던 요청 차단·부정 결과 전달을 확인했다.
+- 인증 보완 API는 입력 전 관찰이라는 근거까지 중앙이 남기도록 강화했다. 자료 없는 클릭이어도 임시저장 버튼은 인증 재연결 자격이 없다. API 관련 최종 시험은 50개+76개, 총 126개 통과다. 앞선 125개와 합쳐 별개의 251개로 세지 않는다.
+- 마지막 중앙 재조회에서도 이력 11행·첨부 13개가 유지됐다. 원본 재등록·외부 파일 업로드는 하지 않았다. 현재 모델 두 개의 GPU 작업은 기존 감독 프로세스의 자식임을 확인했고, Device0 사용량은 29,341MiB(약 28.7GiB)로 30GiB 예산 이내였다. 추가 학습은 없다.
+
+### 적용 범위
+
+사용자가 API만 먼저 develop에 반영·배포하는 예외를 승인했다. API 3파일만 분리한 MR !180을 squash 없이 병합했다(`8bfa6180`). 모델·앱·웹의 나머지 미검증 변경은 214 작업 브랜치에 남겼다. Jenkins 배포와 배포 후 실제 로그인 연결은 후속 확인 대상이다. 전체 이력 입력·파일 첨부·임시저장·새 연결 재조회 완료로 표시하지 않는다.
+
+비공개 증거: `61110-after-navigation.json`, `candidate-61110-observed-request.json`, `61111-after-entry.json`, `candidate-61111-observed-request.json`, `entry-platform-regression.log`, `failed-receipt-regression-final.log`, `auth-window-regression.log`, `api-entry-guard-final.log`, `preserved-demo-proof.json`. 후보 61112는 후속 실패 기록·인증 창 수정까지 포함해 패키징했고 아직 실행하지 않았다.
