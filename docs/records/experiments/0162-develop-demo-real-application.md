@@ -139,3 +139,13 @@ Windows 화면 제어 도구가 현재 브라우저 URL을 확정하지 못해 �
 사용자가 API만 먼저 develop에 반영·배포하는 예외를 승인했다. API 3파일만 분리한 MR !180을 squash 없이 병합했다(`8bfa6180`). 모델·앱·웹의 나머지 미검증 변경은 214 작업 브랜치에 남겼다. Jenkins 배포와 배포 후 실제 로그인 연결은 후속 확인 대상이다. 전체 이력 입력·파일 첨부·임시저장·새 연결 재조회 완료로 표시하지 않는다.
 
 비공개 증거: `61110-after-navigation.json`, `candidate-61110-observed-request.json`, `61111-after-entry.json`, `candidate-61111-observed-request.json`, `entry-platform-regression.log`, `failed-receipt-regression-final.log`, `auth-window-regression.log`, `api-entry-guard-final.log`, `preserved-demo-proof.json`. 후보 61112는 후속 실패 기록·인증 창 수정까지 포함해 패키징했고 아직 실행하지 않았다.
+
+## 14. API 배포와 후보 61112 후속 실행
+
+- Jenkins develop #144가 SUCCESS로 종료됐다. 공개 release SHA `8bfa6180d081184c18a8242da0bb1f6ba22415b4`, web/API/AI health HTTP 200, 공개 앱 manifest 270을 확인했다. API 분리 브랜치는 GitLab·로컬에서 정리했다. 나머지 214 브랜치는 병합하지 않았다.
+- 배포 교체 중 연결 오류와 직후 공고 상세 30초 제한 초과가 있었다. 계정 읽기는 200이고 동일 회원이었다. 상세 조회가 실제 200으로 돌아온 뒤 화면을 다시 읽어 기존 113항목을 선택했다. 비활성 화면의 선택·승인 시도는 시간 초과로 끝났고 새 작업을 만들지 않았다. 이후 생성한 작업은 한 개다.
+- 후보 61112는 현재 모델로 지원하기를 선택했으나 로그인 준비 요청 차단으로 중단됐다. 부정 클릭 영수증과 `needs_review`가 중앙에 정상 저장됐다. 자료 입력·첨부·임시저장은 없고 `persisted=false`다. 미입력 오류 화면과 보호 기록을 보존한 뒤 앱을 정상 종료했다.
+- 별도 공개 진단으로 원인을 확인하고 인증 준비 POST를 허용하지 않는 인계 수정 `18751c88`을 적용했다(TS-0083·ADR-0149). 회귀 28개 및 타입 검사를 통과했다. 같은 개발 계정·중앙 자료를 사용할 후보 61113을 준비하며, 앞선 이력·파일을 다시 등록하지 않는다.
+- Windows 창 제어 도구가 정확히 선택한 Chrome for Testing 창에서도 `window id ... no longer belongs to Chrome; current owner is Chrome` 오류를 반환했다. 창 목록을 갱신한 재시도도 같아 해당 도구로 입력하지 않았다. 로그인 조작 성공으로 기록하지 않는다.
+
+증거: `deploy-144.json`, `deployed-144-proof.json`, `postdeploy-member.json`, `postdeploy-posting.json`, `61112-entry-state.json`, `candidate-61112-observed-request.json`, TS-0083의 공개 진단 자료. 이번 배포 성공은 전체 지원서 기능의 완료나 후보 PC 앱의 공개 배포를 뜻하지 않는다.
