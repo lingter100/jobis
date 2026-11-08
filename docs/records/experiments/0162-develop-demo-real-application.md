@@ -106,3 +106,15 @@ Windows 화면 제어 도구가 현재 브라우저 URL을 확정하지 못해 �
 공개 앱 269와 개발 서버는 이 수정 이전 버전이다. 로컬 후보 앱 시험을 공개 설치본의 완료 증거로 세지 않는다. 전체 지원서 입력·파일 첨부·임시저장·새 연결 재조회는 여전히 남아 있다.
 
 비공개 증거: `model-service-probe.json`, `observed-request.json`, `navigation-goal-comparison.json`, `navigation-full-catalog-comparison-corrected.json`, `desktop-entry-test.log`, `api-entry-auth-test*.log`. 첫 전체 목록 진단 출력에 이전 ‘자료 목록 생략’ 표기가 남아 있어 원본을 보존하고 수정본에 원본 해시·정정 이유를 기록했다. 모델 출력과 시간은 바꾸거나 재실행하지 않았다.
+
+## 12. 후보 앱의 실제 공고 로딩 차단 확인
+
+후보 `61108`을 같은 개발 계정·기존 PC 프로필에 연결하고 같은 113항목을 선택했다. 중앙 이력·파일을 재등록하지 않았다. 새 작업의 모델 입력에는 본문 바로가기 1개만 있었다. 같은 미입력 화면을 한 번 재개했을 때도 같았고, 외부 행동 영수증은 0개였다. 보관 화면 열기·닫기는 앱에서 동작했으며 AI 실행을 재개하지 않았다. 흰 화면의 스크린샷을 지원서 확인 성공으로 세지 않는다.
+
+처음에는 비동기 화면의 로딩 대기가 짧다는 가설을 세웠다. 본문 내부 이동 링크만 있는 골격 화면은 모델에 보내지 않도록 보완했다. 그러나 공개 페이지를 실제 브라우저 모듈로 7초 기다린 진단에서도 요소가 1개였다. 단순히 더 기다리는 것만으로 해결되지 않았다.
+
+인증 세션 없이 같은 공개 주소를 읽은 요청 실패 기록에서 공고 데이터를 제공하는 별도 API의 GET이 범용 정책에 의해 차단되는 것을 확인했다. 페이지는 `complete`, 문서 visibility는 `visible`이면서 실제 Windows 창은 `background`였다. 이 관찰에서는 최소화·숨김만이 빈 화면 원인이라는 가설을 뒷받침하지 않았다. 로그인 정보·요청 헤더 원문은 결과에 남기지 않았다.
+
+입력 전 공개 조회 경계를 보완한 뒤 같은 모듈·주소·대기 시간에서 공고 내용과 지원 버튼이 나타났고 DOM 조작 요소는 1개에서 9개로 증가했다. 쿠키·인증 헤더가 있는 외부 조회, 쓰기, 제출 주소, 입력 후 같은 예외 사용은 시험에서 차단됐다. 공개 회사 호스트를 나타내는 `prefix`는 승인한 호스트와 정확히 같은 값만 허용했다. 실제 채용 계정 로그인·입력·저장 성공을 뜻하지 않는다.
+
+비공개 증거는 `candidate-job-navigation.json`, `candidate-job-after-resume.json`, `candidate-observed-request.json`, `candidate-resumed-observed-request.json`, `public-surface-probe.json`, `public-surface-probe-header-names.json`, `public-surface-probe-prefix.json`, `public-surface-probe-after.json`이다. 중간 수정안도 실패했다. 헤더 이름·공개 prefix를 확인해 범위를 좁힌 뒤 최종 읽기 진단에 성공했다. `61109`는 대기 수정만 포함한 미실행 후보이고, 공개 조회 수정을 포함한 `61110`을 별도 패키지로 준비한다.
