@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
+import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
+import {executeGenericAction} from '../src/generic-action-executor.mjs';
+import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
+import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
+import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
+import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {mrsTarget} from '../src/mrs-transfer.mjs';
+
+const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=1');
+const item=(id,title,type,extra={})=>({itemSn:id,sn:id+1000,title,questionType:type,activeStatus:'ACTIVE',...extra});
+const choice=(id,title,type,options,placeholder='')=>item(id,title,'SINGLE_SELECT',{singleSelectQuestion:{questionSelectType:type,placeholder,
+ contentList:options.map(([label,value])=>({label,value,activeStatus:'ACTIVE'}))}});
+const config={item:{itemSn:1,sn:9000,title:'기본정보',childrenItemList:[
+ item(103,'생년월일','DATE',{dateQuestion:{questionDateType:'SINGLE',questionDateFormat:'YEAR_MONTH_DAY',contentList:[{sortOrder:0,placeholder:'YYYY.MM.DD'}]}}),
+ choice(102,'성별','RADIO',[['남','M'],['여','F']]),
+ choice(114,'지원경로','DROP_DOWN',[['기타경로','31'],['채용사이트','32']],'경로 선택'),
+ item(1026,'복무기간','DATE',{dateQuestion:{questionDateType:'PERIOD',questionDateFormat:'YEAR_MONTH',contentList:[{sortOrder:0,placeholder:'입대일'},{sortOrder:1,placeholder:'제대일'}]}}),
+ choice(1025,'병역구분','TAB',[['비대상','00'],['군필','01']]),
+]}};
+const initial={recruitNoticeSn:12,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'preserved',email:'synthetic@example.invalid',birthday:null,gender:null},
+ applySectorGroupAnswers:{applyChannelCodeSn:null},militaryGroupAnswers:{militaryItemAnswer:{militaryTypeCode:null,militaryPeriod:{startDate:null,endDate:null}}}}};
+const html=`<meta charset="utf-8"><div id="9000"><input name="basicInfoGroupAnswers.name" value="preserved" readonly>
+<input id="birthday" placeholder="YYYY.MM.DD"><label>남<input type="radio" name="basicInfoGroupAnswers.gender" value="M"></label><label>여<input type="radio" name="basicInfoGroupAnswers.gender" value="F"></label>
+<button id="channel" type="button" onclick="choose()">경로 선택</button><input id="start" placeholder="입대일"><input id="end" placeholder="제대일">
+<div><li><button type="button" class="ats-b1-bold" onclick="military(this)">비대상</button></li><li><button type="button" onclick="military(this)">군필</button></li></div>
+</div><button type="button" onclick="save()">임시저장</button><script>
+function choose(){const d=document.createElement('div');d.id='dropdown-body';for(const s of ['기타경로','채용사이트']){const b=document.createElement('button');b.textContent=s;b.onclick=()=>{document.querySelector('#channel').textContent=s;d.remove()};d.append(b)}document.body.append(d)}
+function military(b){for(const e of b.parentElement.parentElement.querySelectorAll('button'))e.classList.remove('ats-b1-bold');b.classList.add('ats-b1-bold')}
+async function save(){const p=${JSON.stringify(initial)},d=p.stepResumeItemAnswerDto;d.basicInfoGroupAnswers.birthday=document.querySelector('#birthday').value.replaceAll('.','-')+'T09:00';d.basicInfoGroupAnswers.gender=document.querySelector('input[type=radio]:checked').value;
+d.applySectorGroupAnswers.applyChannelCodeSn=document.querySelector('#channel').textContent==='기타경로'?31:32;
+d.militaryGroupAnswers.militaryItemAnswer.militaryPeriod.startDate=document.querySelector('#start').value.replaceAll('.','-')+'-01T09:00';
+d.militaryGroupAnswers.militaryItemAnswer.militaryTypeCode=document.querySelector('li>button.ats-b1-bold').textContent==='군필'?'01':'00';
+await fetch('${target.saveUrl}',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)})}
+</script>`;
+
+test('공통 실행기에서 MRS 날짜·선택·병역을 입력하고 원문 보존 저장 계획을 대조한다',{timeout:45000},async()=>{
+ const browser=await chromium.launch({headless:true});let policy,snapshot;
+ try{
+  const page=await browser.newPage(),events=[],store={},journal={},coverage=createGenericCoverage();let saved=structuredClone(initial),writes=0,protocol,activePlan;
+  const headers={'Access-Control-Allow-Origin':'https://wins21.recruiter.co.kr','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,PUT,POST,OPTIONS'};
+  // 테스트의 모든 HTTP는 메모리 응답이다. 실제 MRS 서버로 합성 원문이나 인증값을 보내지 않는다.
+  await page.route('**/*',async route=>{const r=route.request();if(r.method()==='OPTIONS')return route.fulfill({status:204,headers});if(r.method()==='PUT'){
+    const proof=await protocol.verifyRequest({request:r,plan:activePlan,evidence:{mrs:true,mrsDraft:true}});assert.equal(proof.proof.protocol.adapter,'mrs-step.v1');events.push('verified_body');
+    writes++;saved=JSON.parse(r.postData());events.push('saved');return route.fulfill({json:{},headers});}
+   if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:saved,headers});
+   return route.fulfill({contentType:'text/html',body:html});});
+  await page.goto(target.pageUrl);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
+  protocol=await createGenericMrsProtocol({page,journal,persist:async stage=>events.push(stage),assertCurrent:async()=>{}});
+  const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
+  policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,
+   assertPublicUrl:async()=>{},assertCurrent:async()=>{},verifyRequest:protocol.verifyRequest,dispatchAuthorized:protocol.dispatchAuthorized,
+   authorize:async plan=>{activePlan=plan;return {leaseId:'lease',requestSha256:genericPlanDigest(plan),expiresAt:new Date(Date.now()+55000).toISOString(),requests:[]};},
+   authorizeRequest:async ({leaseId,request,proof})=>{assert.equal(proof.protocol.adapter,'mrs-step.v1');events.push('authorized');
+    return {...request,leaseId,proofSha256:proof.proofSha256,count:1,maxBytes:request.sizeBytes,expiresAt:new Date(Date.now()+10000).toISOString()};}});
+  const expect=[];
+  for(const [sequence,[name,action,text]] of [['생년월일','fill','2000-02-29'],['남','check','남'],['지원경로','select','기타경로'],['입대일','fill','2020-02-29'],['군필','check','군필'],['임시저장','click',null]].entries()){
+   snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,sequence+1);
+   const targets=[...snapshot.targets.values()].filter(t=>t.meta.name===name);assert.equal(targets.length,1,name);const t=targets[0];
+   const material=text===null?null:{kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:name,revision:'1',sha256:genericHash(text),text};
+   const receipt=await executeGenericAction({page,snapshot,action:{action,element_ref:t.element.ref},checkAction:policy.checkAction,
+    resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async r=>store[r.operationId]=r}});
+   if(material){expect.push(await genericReadbackExpectation(snapshot,receipt,material));await coverage.receipt(snapshot,receipt);}
+   if(name==='입대일')assert.deepEqual(receipt.displayProjection,{kind:'date_precision',sourceSha256:material.sha256,displaySha256:genericHash('2020-02'),precision:'month'});
+   await protocol.record(snapshot,receipt,material);await snapshot.close();snapshot=null;
+  }
+  assert.equal(writes,1);assert.ok(events.indexOf('verified_body')<events.indexOf('saved'));
+  assert.equal(saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.name,'preserved');assert.equal(saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday,'2000-02-29T09:00');
+  assert.equal(saved.stepResumeItemAnswerDto.militaryGroupAnswers.militaryItemAnswer.militaryPeriod.startDate,'2020-02-01T09:00');
+  assert.equal(journal.protocol.fields['militaryGroupAnswers.militaryItemAnswer.militaryPeriod.startDate'].text,'2020-02-29');
+  assert.equal(protocol.preservation().wholeFormComplete,false);assert.equal(coverage.summary().existingUnverifiedFields,0);
+  assert.equal(expect.length,5);assert.equal(expect[3].stateSha256,genericHash(JSON.stringify('2020-02')));
+  const changed={...structuredClone(journal.protocol.before),answer:saved,principal:saved};protocol.verifyReadbackPreservation(changed);
+  const fresh=await browser.newContext();try{
+   const rp=await fresh.newPage();let readWrites=0;
+   await rp.route('**/*',route=>{const r=route.request();if(r.method()!=='GET'){readWrites++;return route.abort();}
+    if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:saved,headers});
+    return route.fulfill({body:'<body>synthetic readback</body>',contentType:'text/html'});});
+   await rp.goto(target.pageUrl);await rp.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
+   const result=await readGenericMrsExpectations(rp,expect);assert.equal(result.fields.length,5);assert.ok(result.fields.every(r=>r.status==='exact_match'));
+   protocol.verifyReadbackPreservation(result.current);assert.equal(readWrites,0);
+  }finally{await fresh.close();}
+  changed.answer=structuredClone(saved);changed.answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='wrong@example.invalid';assert.throws(()=>protocol.verifyReadbackPreservation(changed),/READBACK_CHANGED/);
+  await coverage.close();
+ }finally{await snapshot?.close();await policy?.close();await browser.close();}
+});
+
+test('사진 제어가 사라져도 승인 PNG 원본·업로드 참조를 보존하고 재전송하지 않는다',{timeout:30000},async()=>{
+ const browser=await chromium.launch({headless:true});let policy,snapshot;
+ try{
+  const page=await browser.newPage(),events=[],journal={};let protocol,plan,transfers=0;
+  const c={item:{itemSn:11,sn:77,title:'기본정보',childrenItemList:[{itemSn:117,title:'사진',activeStatus:'ACTIVE'}]}};
+  const initial={recruitNoticeSn:12,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'preserved',resumePictureFileUid:null}}};
+  const html=`<meta charset="utf-8"><div id="77"><div id="photo" tabindex="0"><input type="file" hidden accept="image/png,image/jpeg" onchange="crop(this)"><p>사진 등록</p></div></div>
+  <script>function crop(input){const d=document.createElement('div'),file=input.files[0];d.innerHTML='<img alt="Crop me"><button>저장</button><button>취소</button>';document.body.append(d);d.querySelector('img').src=URL.createObjectURL(file);
+  d.querySelector('button').onclick=async()=>{const data=new FormData();data.append('file',new Blob(['synthetic-crop'],{type:'image/jpeg'}),file.name);
+  const r=await fetch('https://api-mrs-apl.recruiter.co.kr/applicant/v1/attach-file/upload/resume?systemResumeItemSn=117',{method:'POST',body:data});if(!r.ok)return;
+  document.querySelector('#photo').innerHTML='<img src="https://files.example.test/photo"><button id="resume-picture-unregister-button">사진 삭제</button>';d.remove();};}</script>`;
+  const headers={'Access-Control-Allow-Origin':'https://wins21.recruiter.co.kr','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+  let source;
+  await page.route('**/*',async route=>{const r=route.request();
+   if(r.method()==='POST'){
+    const proof=await protocol.verifyRequest({request:r,plan,evidence:{mrs:true,mrsPhotoOriginal:true}});
+    assert.equal(proof.proof.protocol.stage,'upload_file');assert.equal(proof.proof.sourceSha256,genericHash(source));
+    await protocol.dispatchAuthorized({request:r,plan,verified:proof,route:{fetch:async opts=>{
+      transfers++;const form=await new Response(opts.postData,{headers:{'Content-Type':opts.headers['content-type']}}).formData();
+      assert.deepEqual(Buffer.from(await form.get('file').arrayBuffer()),source);assert.equal(form.get('file').type,'image/png');events.push('original_uploaded');
+      return {ok:()=>true,body:async()=>Buffer.from(JSON.stringify({fileUid:'synthetic-uid',originalFileName:'synthetic.png'}))};
+     },fulfill:async ({body})=>route.fulfill({json:JSON.parse(body),headers})}});return;
+   }
+   if(r.method()!=='GET')return route.abort();
+   if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?c:initial,headers});
+   if(r.url()==='https://files.example.test/photo')return route.fulfill({body:source,contentType:'image/png'});
+   return route.fulfill({body:html,contentType:'text/html'});
+  });
+  await page.goto(target.pageUrl);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
+  source=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=4;c.height=5;c.getContext('2d').fillRect(0,0,4,5);return c.toDataURL('image/png').split(',')[1];}),'base64');
+  protocol=await createGenericMrsProtocol({page,journal,persist:async s=>events.push(s),assertCurrent:async()=>{}});
+  const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
+  policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,
+   assertPublicUrl:async()=>{},assertCurrent:async()=>{},authorize:async p=>{plan=p;return {leaseId:'lease',requestSha256:genericPlanDigest(p),requests:[],expiresAt:new Date(Date.now()+55000).toISOString()};}});
+  snapshot=await captureGenericActionPage(page,context);const t=[...snapshot.targets.values()].find(t=>t.meta.name==='증명사진');assert.ok(t);
+  const sha=genericHash(source),material={ownerId:'1',jobId:'job',approved:true,materialRef:'photo',revision:'1',kind:'file',purpose:'PHOTO',sha256:sha,
+   file:{name:'synthetic.png',mimeType:'image/png',sizeBytes:source.length,sha256:sha}};
+  const receipt=await executeGenericAction({page,snapshot,action:{action:'upload',element_ref:t.element.ref},checkAction:policy.checkAction,
+   resolveMaterial:async()=>material,resolveFile:async()=>Buffer.from(source),journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+  assert.equal(receipt.uploadCompleteVerified,true);assert.equal(transfers,1);assert.equal(await page.locator('input[type=file]').count(),0);
+  const expectation=await genericReadbackExpectation(snapshot,receipt,material);assert.equal(expectation.protocol.upload.sha256,sha);
+  await protocol.record(snapshot,receipt,material);assert.ok(events.indexOf('protocol_upload_verified')<events.indexOf('protocol_field_acknowledged'));
+  assert.equal(journal.protocol.uploads['basicInfoGroupAnswers.resumePictureFileUid'].uid,'synthetic-uid');
+  await assert.rejects(protocol.prepare({target:t,material,uploadMaterials:[material],payloads:[{buffer:source}],plan,evidence:{}}),/EXISTING_FILE/);
+ }finally{await snapshot?.close();await policy?.close();await browser.close();}
+});

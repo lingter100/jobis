@@ -1,5 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { captureGenericActionPage,describeGenericElement } from './generic-action-observer.mjs';
+import { captureGenericActionPage,describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { approvedPageAsset,genericDigest,genericIrreversibleUrl,genericOrigin,genericRequire } from './generic-action-policy.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericAttachmentRegion } from './generic-file-selection.mjs';
@@ -8,6 +8,8 @@ import { genericFieldOwner } from './generic-field-owner.mjs';
 import { uniqueGenericGroupMatches } from './generic-group-transition.mjs';
 import { FAIRY_API } from './fairy-form.mjs';
 import { readGenericFairyExpectations } from './generic-fairy-protocol.mjs';
+import { MRS_API } from './mrs-transfer.mjs';
+import { readGenericMrsExpectations } from './generic-mrs-readback.mjs';
 
 const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,context:meta.context});
 
@@ -15,7 +17,7 @@ const surface=meta=>({tag:meta.tag,type:meta.type,role:meta.role,name:meta.name,
 export async function genericReadbackExpectation(snapshot,receipt,material){
   if(!receipt.verified||!material)return null;
   const target=snapshot.targets.get(receipt.selection?.controlledElementRef??receipt.elementRef);if(!target)return null;
-  const meta=await target.handle.evaluate(describeGenericElement);
+  const meta=await readGenericTarget(snapshot.context,target);
   return {operationId:receipt.operationId,elementRef:receipt.elementRef,materialRef:material.materialRef,sourceSha256:material.sha256,
     pageUrl:snapshot.pageUrl,frameUrl:target.frameUrl,surface:surface(target.meta),stateSha256:genericDigest(meta.state),
     ...(target.coverageScope?{sourceScopeKey:target.coverageScope.key}:{}),
@@ -123,7 +125,7 @@ async function readbackGroups(snapshot,expectations,page,origin,signal){
 export async function verifyGenericReadback({sourcePage,expectations,openReadback,context,signal,assertPublicUrl}){
   genericRequire(typeof openReadback==='function'&&expectations.length>0,'PC_GENERIC_READBACK_UNAVAILABLE');
   genericRequire(context.allowLoopbackForTest||typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
-  const fields=[],files=[];let session,blockedWrites=0;
+  const fields=[],files=[],signedFiles=new Set();let session,blockedWrites=0;
   const check=async()=>{signal?.throwIfAborted();await context.assertCurrent(context);};
   try{
     await check();session=await openReadback({sourcePage,applicationUrl:expectations[0].pageUrl,signal});
@@ -139,7 +141,10 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
         genericOrigin(url.href,context.allowLoopbackForTest);
         if(context.allowLoopbackForTest)genericRequire(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'PC_GENERIC_TEST_LOCAL_ONLY');
         else await assertPublicUrl(url.href);
-        const protocolRead=url.origin===FAIRY_API&&expectations.every(item=>item.protocol?.adapter==='fairy-step.v1')&&!request.isNavigationRequest();
+        const protocolRead=!request.isNavigationRequest()&&
+          (url.origin===FAIRY_API&&expectations.every(item=>item.protocol?.adapter==='fairy-step.v1')||
+           url.origin===MRS_API&&expectations.every(item=>item.protocol?.adapter==='mrs-step.v1')||
+           request.method()==='GET'&&signedFiles.has(url.href));
         if(url.origin!==context.allowedOrigin&&!protocolRead&&!approvedPageAsset(request,context.allowedOrigin))return route.abort();
         await check();return route.continue();
       }catch{return route.abort();}
@@ -149,6 +154,12 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       if(page.url()!==url)await page.goto(url,{waitUntil:'domcontentloaded',timeout:15000});
       genericRequire(!await inputAuthenticationRequired(page,context.allowedOrigin),'PC_LOGIN_EXPIRED');
       const protocolExpected=expectations.filter(item=>item.pageUrl===url);
+      if(protocolExpected.every(item=>item.protocol?.adapter==='mrs-step.v1')){
+        const result=await readGenericMrsExpectations(page,protocolExpected,{allowFile:async value=>{
+          await check();await assertPublicUrl(value);signedFiles.add(value);
+        }});
+        context.protocol?.verifyReadbackPreservation(result.current);fields.push(...result.fields);files.push(...result.files);continue;
+      }
       if(protocolExpected.every(item=>item.protocol?.adapter==='fairy-step.v1')){
         const result=await readGenericFairyExpectations(page,protocolExpected);
         context.protocol?.verifyReadbackPreservation(result.current);fields.push(...result.fields);files.push(...result.files);continue;

@@ -157,6 +157,12 @@ export async function captureGenericActionPage(page, context) {
   } catch(error) { await Promise.all([...acquired].map(handle=>handle.dispose().catch(()=>{}))); throw error; }
 }
 
+/** 사이트 제어의 표시 상태도 실행 전과 같은 해석기로 읽는다. 원본 DOM 검사는 별도로 유지한다. */
+export async function readGenericTarget(context,target) {
+  if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
+  return target.handle.evaluate(describeGenericElement);
+}
+
 export async function assertGenericSnapshot(page,snapshot,target) {
   const context=snapshot.context;
   await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,

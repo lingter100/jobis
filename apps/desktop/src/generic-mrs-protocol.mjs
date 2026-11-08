@@ -1,0 +1,187 @@
+import {setTimeout as wait} from 'node:timers/promises';
+import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart} from './mrs-transfer.mjs';
+import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
+import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
+import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
+import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
+import {draftManifestHash} from './draft-save-runner.mjs';
+import {describeGenericElement} from './generic-action-observer.mjs';
+import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT} from './generic-action-policy.mjs';
+
+export const GENERIC_MRS_ADAPTER='mrs-step.v1';
+const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
+const same=(a,b)=>draftManifestHash(a)===draftManifestHash(b);
+const at=(data,path)=>path.reduce((v,k)=>v?.[k],data);
+export function genericMrsTarget(url){try{return mrsTarget(url);}catch{return null;}}
+
+export function genericMrsRequestProof(request,plan,{stage,binding,material,materials=[],extra={}}){
+ const body=request.postDataBuffer()??Buffer.alloc(0),metadata={method:request.method(),url:request.url(),bodySha256:genericHash(body),
+  sizeBytes:body.length,contentType:(request.headers()['content-type']??'').split(';')[0].trim().toLowerCase()};
+ const proof={verifier:'generic-request.v1',effect:stage==='draft_save'?'draft_save':'file_upload',elementRef:plan.action.element_ref,
+  sourceSha256:material?.sha256??null,materialHashes:[...new Set(material?[material.sha256]:materials.map(m=>m.sha256))].sort(),
+  originalPreserved:true,finalSubmission:false,draftIntentVerified:stage==='draft_save',
+  protocol:{adapter:GENERIC_MRS_ADAPTER,stage,pageUrl:plan.pageUrl,fieldBindingSha256:draftManifestHash(binding),...extra}};
+ return {request:metadata,proof:{...proof,proofSha256:genericPlanDigest({request:metadata,proof})}};
+}
+
+/** 문항/자료 선택은 공통 모델이 한다. 이 모듈은 MRS의 표시·코드·저장 통신만 검증한다. */
+export async function createGenericMrsProtocol({page,journal,persist,assertCurrent}){
+ const target=genericMrsTarget(page.url());if(!target)return null;
+ const state=journal.protocol??={adapter:GENERIC_MRS_ADAPTER,target,before:await readMrsState(page,target),fields:{},uploads:{}};
+ fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
+ const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
+ const transfers=new Map();
+ await persist('protocol_baseline_preserved');
+ const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
+ async function describe(handle,raw){
+  const matches=catalog.length?await handle.evaluate(describeMrsBasicElement,catalog):[];
+  fail(matches.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
+  if(matches.length){
+   const {basic,dom}=matches[0],old=mrsBasicStored(at(before,basic.path),basic),recorded=state.fields[basic.name];
+   const expected=recorded?mrsBasicProjection(recorded.text,basic):old;
+   if(expected!==''){
+    fail(dom.option?dom.value===(dom.option.label===expected):dom.value===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
+    return {preserved:true,bindingSha256:draftManifestHash(basic)};
+   }
+   const binding={name:basic.name,basic,...(basic.options&&!dom.option?{search:true}:{})};
+   return {binding,meta:{...raw,name:dom.option?.label??basic.label,context:dom.option?basic.label:'기본정보',state:dom.value,
+    role:dom.option?'radio':basic.options?'combobox':raw.role,
+    ...(basic.options&&!dom.option?{options:basic.options.map(o=>({label:o.label,disabled:false}))}:{})}};
+  }
+  if(raw.type==='file'){
+   let binding,field;
+   if(target.step==='1'){
+    const photo=mrsPhotoBinding(state.before.config);
+    const matched=await handle.evaluate((e,b)=>{const root=e.getRootNode(),g=[...root.querySelectorAll('[id]')].filter(x=>x.id===String(b.groupSn));
+     return g.length===1&&g[0].contains(e)&&g[0].querySelectorAll('input[type="file"]').length===1;},photo);
+    if(matched){field={kind:'FILE',label:'증명사진',filePurpose:'PHOTO'};binding={...photo,name:photo.path.join('.'),photo:true,field};}
+   }else if(target.step==='2'){
+    const purposes=[['TRANSCRIPT',/성적증명/],['GRADUATION',/졸업증명/]].filter(([,pattern])=>pattern.test(raw.name));
+    if(purposes.length===1){field={kind:'FILE',label:raw.name,filePurpose:purposes[0][0]};const b=mrsFileBinding(state.before.config,field);binding={...b,name:b.path.join('.'),field};}
+   }
+   if(binding){fail(!at(before,binding.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+    return {binding,meta:{...raw,name:field.label,...(binding.photo?{accept:['image/png','image/jpeg']}:{})}};}
+  }
+  return {meta:raw};
+ }
+ async function read(t){
+  if(t.protocolBinding.basic)return {...t.meta,state:(await readMrsBasicTarget(t)).value};
+  if(t.protocolBinding.photo){const upload=state.uploads[t.protocolBinding.name];fail(upload,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
+   let visible=false;const until=Date.now()+5000;
+   while(!visible&&Date.now()<until){const group=await page.locator(`[id="${t.protocolBinding.groupSn}"]`).elementHandle();
+    try{visible=group&&(await group.evaluate(mrsPhotoSurface))?.empty===false;}finally{await group?.dispose();}
+    if(!visible)await wait(50);
+   }
+   fail(visible,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
+   return {...t.meta,state:[{name:upload.name,sizeBytes:upload.size,mimeType:upload.mimeType}]};
+  }
+  return t.handle.evaluate(describeGenericElement);
+ }
+ async function canCheck(t,material){
+  await assertPage();const b=t.protocolBinding.basic;fail(b&&material.text===t.meta.name&&material.boolean===undefined);
+  fail(mrsBasicStored(at(before,b.path),b)===''&&!state.fields[b.name],'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+  return (await readMrsBasicTarget(t)).value===t.meta.state;
+ }
+ async function selection(t,text){const d=await readMrsBasicTarget(t);return d.value===text?{labelVerified:true,serverCodeVerified:false}:null;}
+ async function prepare({target:t,material,uploadMaterials,payloads,plan,evidence}){
+  await assertPage();evidence.mrs=true;
+  if(t.protocolBinding?.basic?.options)fail(material?.text&&t.protocolBinding.basic.options.filter(o=>o.label===material.text).length===1);
+  if(plan.operation==='upload'&&!plan.alreadyMatched){
+   fail(t.protocolBinding?.field?.kind==='FILE'&&uploadMaterials.length===1&&payloads.length===1,'PC_GENERIC_PROTOCOL_FILE_UNSUPPORTED');
+   fail(!state.uploads[t.protocolBinding.name]&&payloads[0].buffer.length<=10485760,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+   transfers.set(plan.operationId,{binding:t.protocolBinding,material,bytes:payloads[0].buffer});
+   evidence.mrsPhotoOriginal=t.protocolBinding.photo===true;
+  }
+  if(plan.operation==='click'&&GENERIC_DRAFT.test(t.meta.name)){
+   fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_BASELINE_SERVER_CHANGED');evidence.mrsDraft=true;
+  }
+ }
+ async function verifyRequest({request,plan,evidence}){
+  if(!evidence.mrs)return null;
+  const row=transfers.get(plan.operationId),endpoint=row?`${MRS_API}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=${row.binding.systemItem}`:null;
+  if(request.url()!==endpoint&&request.url()!==target.saveUrl)return null;
+  await assertPage();fail(!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame());
+  if(request.url()===endpoint){
+   fail(request.method()==='POST'&&!row.dispatched&&!row.prepared,'PC_GENERIC_PROTOCOL_REQUEST_REPEATED');
+   const original=request.postDataBuffer(),type=request.headers()['content-type'];
+   let body=original,contentType=type;
+   if(row.binding.photo)({body,contentType}=await mrsOriginalPhotoMultipart(original,type,row.material.file,row.bytes));
+   else await verifyMrsMultipart(body,type,row.material.file,row.bytes);
+   const outbound={method:()=>request.method(),url:()=>request.url(),headers:()=>({'content-type':contentType}),postDataBuffer:()=>body};
+   const proof=genericMrsRequestProof(outbound,plan,{stage:'upload_file',binding:row.binding,material:row.material});row.prepared=true;
+   if(row.binding.photo){proof.replacementBody=body;proof.replacementContentType=contentType;proof.originalBodySha256=genericHash(original);}
+   return proof;
+  }
+  fail(evidence.mrsDraft&&request.method()==='PUT'&&/^application\/json(?:;|$)/i.test(request.headers()['content-type']??''));
+  const body=request.postDataBuffer();fail(Buffer.isBuffer(body)&&body.length<2000000);
+  state.unverifiedDraft={bodyBase64:body.toString('base64'),bodySha256:genericHash(body),writeAuthorized:false};
+  await persist('protocol_draft_validation_pending');
+  const rows=Object.values(state.fields),targets=new Map(),receipts=[];
+  for(const row of rows){const b=row.binding;
+   targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic.label,maxLength:null},meta:{platformBinding:{platform:'mrs2',name:b.name}},
+    ...(b.basic?{mrsBasic:b.basic}:{}),state:{value:row.text}});
+   receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.sourceSha256});
+  }
+  const draft=buildMrsDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,
+   proofFor:hash=>Object.values(state.uploads).find(u=>u.sha256===hash)});
+  state.draft={before:draft.before,after:draft.after,fields:draft.private.fields,assignedRows:draft.private.assignedRows,
+   bodySha256:genericHash(body),preservedBaselineSha256:draftManifestHash(state.before),originalPreserved:true,submissionAuthorized:false};
+  await persist('protocol_draft_verified');
+  return genericMrsRequestProof(request,plan,{stage:'draft_save',binding:draft.private.fields,materials:rows.map(r=>({sha256:r.sourceSha256})),
+   extra:{principalSha256:draft.before.principalSha256,beforeFormSha256:draft.before.formSha256,afterFormSha256:draft.after.formSha256}});
+ }
+ async function dispatchAuthorized({route,request,plan,verified}){
+  if(verified?.proof.protocol?.adapter!==GENERIC_MRS_ADAPTER||verified.proof.protocol.stage!=='upload_file')return false;
+  const row=transfers.get(plan.operationId);fail(row&&!row.dispatched&&row.prepared);await assertPage();row.dispatched=true;
+  await persist('protocol_upload_dispatched');
+  try{
+   const options={maxRedirects:0,timeout:20000};
+   if(row.binding.photo){fail(Buffer.isBuffer(verified.replacementBody)&&verified.originalBodySha256===genericHash(request.postDataBuffer()));
+    await verifyMrsMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
+    options.postData=verified.replacementBody;options.headers={...request.headers(),'content-type':verified.replacementContentType};delete options.headers['content-length'];}
+   const response=await route.fetch(options);fail(response.ok(),'PC_GENERIC_PROTOCOL_UPLOAD_FAILED');
+   const raw=await response.body();fail(raw.length<64000);const result=JSON.parse(raw.toString());
+   fail(typeof result.fileUid==='string'&&result.fileUid.length>0&&result.fileUid.length<500&&result.originalFileName===row.material.file.name,
+    'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
+   state.uploads[row.binding.name]={uid:result.fileUid,name:result.originalFileName,size:row.bytes.length,sha256:row.material.sha256,
+    mimeType:row.material.file.mimeType,systemItem:row.binding.systemItem};row.uploaded=true;
+   await persist('protocol_upload_verified');await route.fulfill({response,body:raw});return true;
+  }finally{verified.replacementBody?.fill(0);}
+ }
+ async function upload(t,material,payloads,check){
+  fail(t.protocolBinding.photo&&payloads.length===1);
+  const handle=await page.locator(`[id="${t.protocolBinding.groupSn}"]`).elementHandle();fail(handle);
+  try{await applyMrsPhoto(page,{handle},material.file,payloads[0].buffer,check);
+   const rows=[...transfers.values()].filter(row=>row.binding.name===t.protocolBinding.name&&row.material.sha256===material.sha256);
+   fail(rows.length===1);rows[0].inputSourceSha256=material.sha256;
+  }finally{await handle.dispose();}
+ }
+ async function uploaded(plan){const row=transfers.get(plan.operationId);if(!row)return null;
+  const until=Date.now()+22000;while(!row.uploaded&&Date.now()<until)await wait(50);
+  fail(row.uploaded,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
+  return {referenceSha256:genericPlanDigest({uid:state.uploads[row.binding.name].uid}),sourceSha256:row.material.sha256,
+   ...(row.binding.photo?{inputSourceSha256:row.inputSourceSha256}: {})};
+ }
+ async function record(snapshot,receipt,material){const t=snapshot.targets.get(receipt.elementRef);
+  if(!receipt.verified||!t?.protocolBinding||!material)return;
+  const b=t.protocolBinding;state.fields[b.name]={binding:b,operationId:receipt.operationId,materialRef:material.materialRef,
+   sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file'};await persist('protocol_field_acknowledged');
+ }
+ async function dispatchSessionMaintenance({route,request}){
+  if(request.url()!==MRS_ORIGIN+'/app/applicant/v2/keepLogin')return false;
+  fail(request.method()==='POST'&&!request.postData()&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
+   request.frame()===page.mainFrame(),'PC_LOGIN_REFRESH_CHANGED');await assertPage();
+  const response=await route.fetch({maxRedirects:0,timeout:15000});fail(response.ok(),'PC_LOGIN_EXPIRED');
+  state.sessionRefreshRequests=(state.sessionRefreshRequests??0)+1;await route.fulfill({response});return true;
+ }
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,
+  inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):text,
+  fill:(t,text,check)=>fillMrsBasicTarget(t,text,check),select:(t,text,check)=>selectMrsBasicTarget(page,t,text,check),
+  remainingMaterials:materials=>materials,
+  expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,
+   upload:state.uploads[t.protocolBinding.name]??null}),
+  verifyReadbackPreservation:current=>{if(state.draft)fail(same(mrsDraftManifest(current,target,state.draft.fields,state.draft.assignedRows),state.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
+  preservation:()=>state.draft?{adapter:GENERIC_MRS_ADAPTER,baselineSha256:state.draft.preservedBaselineSha256,
+   principalSha256:state.draft.before.principalSha256,beforeFormSha256:state.draft.before.formSha256,afterFormSha256:state.draft.after.formSha256,
+   originalPreserved:true,wholeFormComplete:false}:null};
+}

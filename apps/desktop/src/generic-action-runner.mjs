@@ -14,6 +14,7 @@ import { genericProgressHistory,genericProgressVersion,genericCompletedAction,ge
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
+import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
 import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
@@ -173,7 +174,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         return transport.recoveryEvidence(device,job,{programId:program.id,siteSessionId:journal.siteSessionId,recovery},localSignal);},
       registerResponse:async({plan,...response})=>{await checkProgram();return transport.protocolResponse(device,job,
         {programId:program.id,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
-          observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}});
+          observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}})
+      ??await createGenericMrsProtocol({page:session.page,journal,persist,assertCurrent:check});
     protocol=context.protocol;
     genericRequire(!program.protocolRecoverySourceJobId||protocol?.state.recovery?.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
     if(protocol?.state.recovery)notify('protocol_recovery_prepared','이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
@@ -183,7 +185,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,
       readOrigins:[...new Set([...(allowLoopbackForTest?[]:inputReadOrigins(program.origin)),...(context.protocol?.readOrigins??[])])],
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
-      dispatchAuthorized:context.protocol?.dispatchAuthorized,allowProtocolRead:context.protocol?.allowProtocolRead,
+      dispatchAuthorized:context.protocol?.dispatchAuthorized,dispatchSessionMaintenance:context.protocol?.dispatchSessionMaintenance,allowProtocolRead:context.protocol?.allowProtocolRead,
       entryAuthenticationRequired:()=>inputAuthenticationRequired(session.page,program.origin),
       authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
         {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,

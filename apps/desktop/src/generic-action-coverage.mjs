@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { genericDigest,genericRequire } from './generic-action-policy.mjs';
-import { describeGenericElement } from './generic-action-observer.mjs';
+import { describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { genericFieldOwner } from './generic-field-owner.mjs';
 import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
 
 const excluded=new Set(['hidden','password','reset','button','submit','image']);
-const editable=meta=>!meta.disabled&&!excluded.has(meta.type)&&(
+const editable=meta=>!meta.disabled&&(!excluded.has(meta.type)||['combobox','checkbox','radio'].includes(meta.role))&&(
   meta.role==='combobox'||['checkbox','radio'].includes(meta.role)||meta.tag==='select'||meta.type==='file'||
   !meta.readonly&&(meta.editable||['input','textarea'].includes(meta.tag)||meta.role==='textbox'));
 const populated=meta=>Array.isArray(meta.state)?meta.state.length>0:meta.state&&typeof meta.state==='object'?
@@ -141,7 +141,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     async receipt(snapshot,receipt){
       const ref=receipt.selection?.controlledElementRef??receipt.elementRef,row=rowFor(snapshot,ref),target=snapshot.targets.get(ref);
       if(!row||!target||!receipt.verified||!receipt.materialRef)return;
-      const meta=await target.handle.evaluate(describeGenericElement);
+      const meta=await readGenericTarget(snapshot.context,target);
       // 재렌더 후 공통 실행기가 유일한 제어를 재확인한 경우만 같은 확인 기록에 연결한다.
       const map=frames.get(target.frame);if(map)await target.handle.evaluate((element,{map,key,signature})=>map.set(element,{key,signature}),{map,key:row.fieldKey,signature:row.signature});
       // 검색어가 원문과 같아도 연결된 선택지를 고른 증거가 없으면 선택 완료가 아니다.
@@ -149,6 +149,15 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
       row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);
+      if(row.status==='confirmed'&&meta.role==='radio'&&meta.state===true&&target.protocolBinding?.basic){
+        for(const [otherRef,other] of snapshot.targets){
+          if(other===target||other.frame!==target.frame||other.protocolBinding?.name!==target.protocolBinding.name)continue;
+          const peer=rowFor(snapshot,otherRef);if(!peer||peer.identityAmbiguous)continue;
+          const actual=await readGenericTarget(snapshot.context,other);
+          genericRequire(actual.state===false,'PC_GENERIC_PROTOCOL_RADIO_CHANGED');
+          peer.status='confirmed';peer.stateSha256=genericDigest(false);peer.operationId=receipt.operationId;peer.materialRef=receipt.materialRef;
+        }
+      }
       if(row.status==='confirmed'&&receipt.afterStateSha256)for(const effect of receipt.conditionalEffects??[]){
         const dependent=state.fields.find(item=>item.fieldKey===effect.fieldKey&&item.pageKey===row.pageKey);
         if(!dependent||dependent.identityAmbiguous||effect.relation!=='aria-controls'||effect.required||!(effect.hidden||effect.disabled)||

@@ -80,7 +80,7 @@ export function assertGenericLease(lease, plan) {
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -142,6 +142,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       await allowProtocolRead?.(request))return route.continue();
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
+    if(!irreversible&&!read&&dispatchSessionMaintenance){
+      try{if(await dispatchSessionMaintenance({route,request}))return;}
+      catch(error){const reason=/^PC_[A-Z_]+$/.test(error.message)?error.message:'PC_LOGIN_EXPIRED';blocked.push(reason);active?.blocked.push(reason);return route.abort();}
+    }
     if (!irreversible && allowEntryNavigation() && await publicEntryRead(request,allowedOrigin)) return route.continue();
     // 도착한 인증 화면의 초기화 요청은 보내지 않는다. 확인된 문서 GET 진입만
     // 영수증에 남기고, 요청 허용은 기존의 별도 로그인 창으로 넘긴다.
@@ -176,10 +180,14 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         await assertCurrent();
         const verified=await verifyRequest({request,plan:current.plan,evidence:current.evidence});
         if(verified.replacementBody!==undefined){
-          genericRequire(Buffer.isBuffer(verified.replacementBody)&&verified.replacementBody.length<2_000_000&&
-            verified.originalBodySha256===genericHash(payload)&&verified.proof?.protocol?.adapter==='fairy-step.v1'&&
+          const fairy=verified.proof?.protocol?.adapter==='fairy-step.v1'&&verified.replacementBody.length<2_000_000&&
             verified.proof.protocol.stage==='draft_save'&&verified.proof.protocol.recovery?.version==='fairy-prepared-draft-recovery.v1'&&
-            current.evidence.fairyDraft===true&&typeof dispatchAuthorized==='function','PC_GENERIC_RECOVERY_REQUEST_CHANGED');
+            current.evidence.fairyDraft===true;
+          const mrsPhoto=verified.proof?.protocol?.adapter==='mrs-step.v1'&&verified.proof.protocol.stage==='upload_file'&&
+            current.plan.operation==='upload'&&current.evidence.mrsPhotoOriginal===true&&verified.proof.sourceSha256===current.plan.sourceSha256&&
+            verified.replacementBody.length<=10487808&&/^multipart\/form-data;\s*boundary=[A-Za-z0-9-]{1,100}$/.test(verified.replacementContentType??'');
+          genericRequire(Buffer.isBuffer(verified.replacementBody)&&verified.originalBodySha256===genericHash(payload)&&
+            (fairy||mrsPhoto)&&typeof dispatchAuthorized==='function','PC_GENERIC_RECOVERY_REQUEST_CHANGED');
           outboundPayload=verified.replacementBody;
         }
         genericRequire(verified.request.method===method&&verified.request.url===url.href&&
