@@ -21,6 +21,9 @@ export function describeMrsBasicElement(element,spec){
  }
  const shown=e=>e.isConnected&&e.checkVisibility({visibilityProperty:true})&&!e.disabled;
  if(!shown(element)||element.readOnly)return null;
+ // 기간 단축 버튼은 입력칸이 아니다. 승인 날짜를 직접 입력하므로 계산 버튼을 필수값으로 취급하지 않는다.
+ if(spec.mode==='date'&&element.tagName==='BUTTON'&&/^\d+\s*(?:개월|년|months?|years?)$/i.test(element.textContent.trim())&&
+   [...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder).length===1)return {auxiliary:true};
  let controls=[];
  if(spec.mode==='radio'){
   controls=[...box.querySelectorAll('input[type="radio"]')].filter(e=>e.name===spec.name);

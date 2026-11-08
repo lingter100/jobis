@@ -70,6 +70,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    }
   }
   const matches=catalog.length?await handle.evaluate(describeMrsBasicElement,catalog):[];
+  if(matches.length&&matches.every(row=>row.dom.auxiliary))return {nonActionable:true};
   fail(matches.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
   if(matches.length){
    const {basic,dom}=matches[0],old=mrsBasicStored(at(before,basic.path),basic),recorded=state.fields[basic.name];

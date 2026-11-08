@@ -117,7 +117,7 @@ test('중단 기본정보 체크포인트는 미확인 화면 기본값을 저�
 });
 const html=`<meta charset="utf-8"><div id="9000"><input name="basicInfoGroupAnswers.name" value="preserved" readonly>
 <input id="birthday" placeholder="YYYY.MM.DD"><label>남<input type="radio" name="basicInfoGroupAnswers.gender" value="M"></label><label>여<input type="radio" name="basicInfoGroupAnswers.gender" value="F"></label>
-<button id="channel" type="button" onclick="choose()">경로 선택</button><input id="start" placeholder="입대일"><input id="end" placeholder="제대일">
+<button id="channel" type="button" onclick="choose()">경로 선택</button><input id="start" placeholder="입대일"><input id="end" placeholder="제대일"><button type="button" aria-required="true">18 개월</button><button type="button" aria-required="true">21 개월</button>
 <div><li><button type="button" class="ats-b1-bold" onclick="military(this)">비대상</button></li><li><button type="button" onclick="military(this)">군필</button></li></div>
 </div><button type="button" onclick="save()">임시저장</button><script>
 function choose(){const d=document.createElement('div');d.id='dropdown-body';for(const s of ['기타경로','채용사이트']){const b=document.createElement('button');b.textContent=s;b.onclick=()=>{document.querySelector('#channel').textContent=s;d.remove()};d.append(b)}document.body.append(d)}
@@ -151,6 +151,7 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
   const expect=[];let lastReceipt;
   for(const [sequence,[name,action,text]] of [['생년월일','fill','2000-02-29'],['남','check','남'],['지원경로','select','기타경로'],['입대일','fill','2020-02-29'],['군필','check','군필'],[boundary,'click',null]].entries()){
    snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,sequence+1);
+   assert.equal(snapshot.observation.elements.some(e=>['18 개월','21 개월'].includes(e.name)),false);
    const targets=[...snapshot.targets.values()].filter(t=>t.meta.name===name);assert.equal(targets.length,1,name);const t=targets[0];
    assert.equal(protocol.requiredAction(t),name==='지원경로'?'select':null);
    const material=text===null?null:{kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:name,revision:'1',sha256:genericHash(text),text};
