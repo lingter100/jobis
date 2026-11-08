@@ -10,6 +10,18 @@ test('거절한 같은 화면의 저장만 모델 후보에서 빼고 화면/진
  assert.equal(genericAvailableObservation(observation,'changed',recoveries),observation);
  const changed={...observation,pageRevision:'changed'};assert.equal(genericAvailableObservation(changed,'progress',recoveries),changed);
 });
+test('승인 원문과 불일치한 미선택 옵션만 후보에서 제외하고 반대값·변경된 상태는 유지한다',()=>{
+ const observation={pageRevision:'page',elements:[
+  {ref:'wrong',role:'radio',name:'대상',valuePresent:false,stateSha256:'before'},
+  {ref:'other',role:'radio',name:'비대상',valuePresent:true,stateSha256:'selected'},
+  {ref:'text',tag:'input',name:'병과',valuePresent:false,stateSha256:'before'}]};
+ const rejected=[{ref:'wrong',stateSha256:'before'},{ref:'text',stateSha256:'before'}];
+ const next=genericAvailableObservation(observation,'progress',[],[],rejected);
+ assert.deepEqual(next.elements.map(x=>x.ref),['other','text']);assert.equal(observation.elements.length,3);
+ observation.elements[0].stateSha256='changed';assert.equal(genericAvailableObservation(observation,'progress',[],[],rejected).elements.length,3);
+ observation.elements[0].stateSha256='before';observation.elements[0].valuePresent=true;
+ assert.equal(genericAvailableObservation(observation,'progress',[],[],rejected).elements.length,3);
+});
 test('보류한 빈 선택 항목은 필수 항목 재판단을 막지 않으며 저장 차단은 유지한다',()=>{
  const optional={fieldKey:'a',elementRef:'e0',status:'ambiguous',required:false},required={fieldKey:'b',elementRef:'e1',status:'unprocessed',required:true};
  const completion={blocked:true,missingRequired:[{elementRef:'e1',kind:'field'}],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],

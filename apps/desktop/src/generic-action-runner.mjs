@@ -259,7 +259,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         ['ambiguous','unavailable'].includes(field.status)&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
         (journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey&&
           ['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(row.reason))).map(field=>field.elementRef);
-      const decisionObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs);
+      const rejectedOptions=coverage.currentFields(snapshot).filter(field=>!coverage.identityAmbiguous(snapshot,field.elementRef))
+        .flatMap(field=>(journal.optionReconsiderations??[]).filter(row=>row.fieldKey===field.fieldKey&&row.stateSha256)
+          .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
+      const decisionObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
         genericRequire(observation.pageRevision===journal.pendingResumeRevision,'PC_GENERIC_RESUME_VALUE_CHANGED');
@@ -410,11 +413,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
         // 원본 값을 바꾸거나 선택지를 대신 확정하지 않는다.
         if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&
-          field&&(chosen.role==='radio'||chosen.type==='radio')){
+          field&&chosen.valuePresent===false&&(chosen.role==='radio'||chosen.type==='radio')){
           journal.optionReconsiderations??=[];
           genericRequire(!journal.optionReconsiderations.some(row=>row.fieldKey===field.fieldKey&&row.progressVersion===progressVersion),
             'PC_GENERIC_OPTION_REQUIRES_USER');
-          journal.optionReconsiderations.push({fieldKey:field.fieldKey,sequence,progressVersion,writeDispatched:false});
+          journal.optionReconsiderations.push({fieldKey:field.fieldKey,sequence,progressVersion,stateSha256:chosen.stateSha256,writeDispatched:false});
           history.push(JSON.stringify({event:'validation_feedback',result:'selected_option_does_not_match_approved_material',ref:chosen.ref,
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
