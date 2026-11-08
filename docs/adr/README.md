@@ -169,3 +169,4 @@
 | [0145](0145-generic-question-model-and-local-preview.md) | 범용 모델의 읽기 전용 문항 수집과 PC 화면 확인 | 승인 |
 | [0146](0146-live-browser-handoff.md) | 동일 작업 브라우저의 사용자 조작 전환 | 승인 |
 | [0147](0147-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
+| [0148](0148-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
