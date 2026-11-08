@@ -25,11 +25,29 @@ export function describeGenericElement(element) {
   const nested='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
   const genericContainer=genericInteraction&&!!(element.querySelector(nested)||element.shadowRoot?.querySelector(nested));
   const caption=genericInteraction&&!genericContainer?labelText(element):'';
+  // label/ARIA를 빠뜨린 양식의 폭 측정용 복제 제목은, 바로 옆의 실제 제목과
+  // 같은 경우에만 사용한다. 단일 입력의 제목과 여러 선택지의 그룹을 구분한다.
+  let mirrored=null;
+  for(let box=element.parentElement,depth=1;box&&depth<=8;box=box.parentElement,depth++){
+    if(['BODY','HTML','FORM','MAIN'].includes(box.tagName))break;
+    const mirror=box.querySelector(':scope > span[aria-hidden="true"]');
+    const titles=mirror?.nextElementSibling?.querySelectorAll(':scope > p')??[];
+    if(!mirror||titles.length!==1)continue;
+    const title=titles[0],heading=text(title),copy=(mirror.textContent??'').replace(/\s+/g,' ').trim();
+    if(!heading||heading.length>200||heading!==copy||title.closest('[hidden],[inert],[aria-hidden="true"]')||
+      !title.checkVisibility({visibilityProperty:true,opacityProperty:true}))break;
+    const controls=[...box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable="true"]')];
+    mirrored={heading,single:controls.length===1&&controls[0]===element,
+      required:[...title.parentElement.querySelectorAll('span')].some(node=>text(node)==='*')};
+    break;
+  }
   const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
+    (mirrored?.single?mirrored.heading:'') ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
   const fieldset = element.closest('fieldset');
   let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
+  if(!group&&mirrored&&!mirrored.single)group=mirrored.heading;
   if(role==='option'){
     const list=element.closest('[role="listbox"]');
     const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
@@ -51,7 +69,7 @@ export function describeGenericElement(element) {
   return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-    required:!!element.required || element.getAttribute('aria-required') === 'true',
+    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required,
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
     limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),
