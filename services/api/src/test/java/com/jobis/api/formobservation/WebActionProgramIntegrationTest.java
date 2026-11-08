@@ -1030,6 +1030,24 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.receipts[0].protocolPreservation.adapter").value("mrs-step.v1"))
       .andExpect(jsonPath("$.receipts[0].protocolPreservation.wholeFormComplete").value(false)).andExpect(jsonPath("$.persisted").value(false));
   }
+  @Test void mrsNextStepAcknowledgesOnlyItsDraftWriteAndKeepsTheProgramOpen() throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=1",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/resume/step1";
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
+    var prepared=readyProgram();when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","click","element_ref","e0"),"synthetic"));
+    var input=proposalInput(prepared,1);input.put("pageOrigin",origin);input.put("elements",List.of(Map.of("ref","e0","tag","button","type","button","role","button","name","다음")));
+    var proposal=body(pcAction(prepared,"suggest",input).andExpect(status().isOk()));
+    var authorization=authorization(prepared,proposal,Map.of());var plan=(Map<String,Object>)authorization.get("plan");plan.put("origin",origin);plan.put("pageUrl",page);plan.put("operation","click");authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    var lease=body(pcAction(prepared,"authorize",authorization).andExpect(status().isOk()));
+    var base=fileRequest(prepared,proposal,Map.of(),lease,List.of(),"1".repeat(64));var proof=(Map<String,Object>)base.get("proof");proof.put("effect","draft_save");proof.put("draftIntentVerified",true);
+    var protocol=Map.<String,Object>of("adapter","mrs-step.v1","stage","draft_save","pageUrl",page,"fieldBindingSha256","d".repeat(64),"principalSha256","6".repeat(64),"beforeFormSha256","7".repeat(64),"afterFormSha256","7".repeat(64));
+    var request=proofInput(base,"PUT",url,"application/json","1".repeat(64),800,protocol);
+    pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
+    var row=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));var grants=(List<Map<String,Object>>)FormObservationValidator.read((String)row.get("request_grants_json")).get("requests");
+    var receipt=baseReceipt(prepared,proposal,Map.of(),"click");receipt.put("verified",false);receipt.put("saveRequested",false);receipt.put("stepSaveRequested",true);receipt.put("status","action_dispatched");receipt.put("network",networkHashes(grants));
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk());
+    pcAction(prepared,"request-authorize",request).andExpect(status().isConflict());
+  }
   @Test void mrsUploadRequiresCurrentFileBindingAndRejectsRepeatTransmission() throws Exception {
     String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143";
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
