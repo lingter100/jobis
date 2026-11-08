@@ -136,7 +136,9 @@ export function mrsDraftManifest(
   }
   return {
     // 승인한 사진·기본정보 칸만 제외한다. 이름·이메일 등 나머지 신원은 계속 대조한다.
-    principalSha256: draftManifestHash(principalValue),
+    // 승인한 자식 값을 제외한 뒤 서버의 null → 빈 객체 정규화만 같게 본다.
+    // 이름·이메일·전화 등 남은 비어 있지 않은 신원 값은 계속 비교한다.
+    principalSha256: draftManifestHash(empty(principalValue) ?? {}),
     targetSha256: draftManifestHash([MRS_ADAPTER, target.notice, target.step]),
     formSha256: draftManifestHash([config, without(data, fields)]),
     state: "draft",

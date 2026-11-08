@@ -10,7 +10,7 @@ import {readGenericMrsExpectations,verifyGenericMrsStepReadback} from '../src/ge
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
-import {buildMrsPreservedInputCheckpoint} from '../src/mrs-draft-state.mjs';
+import {buildMrsPreservedInputCheckpoint,mrsDraftManifest} from '../src/mrs-draft-state.mjs';
 import {mrsBasicCatalog} from '../src/mrs-basic-fields.mjs';
 
 test('MRS 완료 항목을 재입력 없이 중단 화면에서 대조하고 변경된 값은 거절한다',{timeout:20000},async()=>{
@@ -69,6 +69,20 @@ const config={item:{itemSn:1,sn:9000,title:'기본정보',childrenItemList:[
 ]}};
 const initial={recruitNoticeSn:12,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'preserved',email:'synthetic@example.invalid',birthday:null,gender:null},
  applySectorGroupAnswers:{applyChannelCodeSn:null},militaryGroupAnswers:{militaryItemAnswer:{militaryTypeCode:null,militaryPeriod:{startDate:null,endDate:null}}}}};
+test('긴급연락처 저장 뒤 빈 부모 객체만 정규화하며 다른 신원 변경은 검출한다',()=>{
+ const answer=structuredClone(initial),principal=structuredClone(initial);
+ answer.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact={emergencyPhoneNumber:'01000000000'};
+ principal.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact=null;
+ const fields=[{key:'emergency',kind:'TEXT',basic:{mode:'text'},path:['basicInfoGroupAnswers','emergencyContact','emergencyPhoneNumber']}];
+ const before=mrsDraftManifest({answer,config,principal},target,fields);
+ const after=mrsDraftManifest({answer,config,principal:answer},target,fields);
+ assert.deepEqual(after,before);
+ const changed=structuredClone(answer);changed.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='other@example.invalid';
+ assert.notEqual(mrsDraftManifest({answer,config,principal:changed},target,fields).principalSha256,before.principalSha256);
+ changed.stepResumeItemAnswerDto.basicInfoGroupAnswers.email=principal.stepResumeItemAnswerDto.basicInfoGroupAnswers.email;
+ changed.stepResumeItemAnswerDto.basicInfoGroupAnswers.emergencyContact.relationship='other';
+ assert.notEqual(mrsDraftManifest({answer,config,principal:changed},target,fields).principalSha256,before.principalSha256);
+});
 test('중단 기본정보 체크포인트는 미확인 화면 기본값을 저장하지 않고 승인 원문만 보존한다',()=>{
  const before={answer:structuredClone(initial),principal:structuredClone(initial),config},captured=structuredClone(initial);
  captured.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday='2000-02-29T09:00';
