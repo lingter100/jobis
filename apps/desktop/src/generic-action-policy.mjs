@@ -80,7 +80,7 @@ export function assertGenericLease(lease, plan) {
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -143,6 +143,18 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
     if (!irreversible && allowEntryNavigation() && await publicEntryRead(request,allowedOrigin)) return route.continue();
+    // 도착한 인증 화면의 초기화 요청은 보내지 않는다. 확인된 문서 GET 진입만
+    // 영수증에 남기고, 요청 허용은 기존의 별도 로그인 창으로 넘긴다.
+    if (!irreversible && !read && active?.entryOnly && allowEntryNavigation() &&
+        !request.isNavigationRequest() && url.origin===allowedOrigin) {
+      const entryState=active;
+      let samePage=false;try{samePage=request.frame().page()===page;}catch{}
+      if(samePage && await entryAuthenticationRequired?.() && active===entryState &&
+          !closed && allowEntryNavigation()) {
+        blocked.push('ENTRY_AUTH_REQUEST_BLOCKED');entryState.entryAuthBlocked++;
+        return route.abort();
+      }
+    }
     // 입력 전 새 창 진입 동안의 외부 부수 요청은 계속 차단한다. 검증된 문서 GET
     // 이동이 실제로 끝났을 때만 이 차단을 지원서 진입 실패와 분리한다.
     if(!irreversible&&active?.entryOnly&&allowEntryNavigation()&&!request.isNavigationRequest()&&url.origin!==allowedOrigin){
@@ -232,7 +244,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       let consumed = false, ended = false;
       const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
         leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0,
-        entryOnly:false,entryExternalBlocked:0};
+        entryOnly:false,entryExternalBlocked:0,entryAuthBlocked:0};
       const lease = {
         requestSha256: expected,
         bindEvidence(evidence){genericRequire(!consumed&&!ended&&!state.evidence,'PC_GENERIC_EVIDENCE_ALREADY_BOUND');state.evidence=evidence;},
@@ -251,13 +263,17 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
             await wait(30);browserPending=await networkProgress.pending();
           }
           await assertCurrent();
+          const authenticationHandoff=!!navigation && state.entryOnly && allowEntryNavigation() &&
+            await entryAuthenticationRequired?.();
           if(ended || Date.now()>=expiry || browserPending || state.pending.size || state.blocked.length ||
-            state.entryExternalBlocked&&!navigation)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
+            state.entryExternalBlocked&&!navigation || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
               networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:state.pending.size,
-                blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked}});
+                blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked,
+                blockedAuthenticationRequests:state.entryAuthBlocked}});
           return {writeRequests: state.writes.length, requestHashes: state.writes,
             ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true,
-              blockedExternalRequests:state.entryExternalBlocked}}:{})};
+              blockedExternalRequests:state.entryExternalBlocked,
+              ...(state.entryAuthBlocked?{blockedAuthenticationRequests:state.entryAuthBlocked}:{})}}:{})};
         },
         async close() { ended = true; if (active === state) active = null;await entry.cancel();state.evidence=null; },
       };
