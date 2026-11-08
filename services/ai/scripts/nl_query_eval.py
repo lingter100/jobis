@@ -45,6 +45,11 @@ def hybrid(model, rule):
     return {k: model.get(k) or rule.get(k) or [] for k in FIELDS}
 
 
+def rule_first(model, rule):
+    """규칙 값을 쓰고, 규칙이 비운 칸만 모델 값으로 채운다 (EXP-0165 사후 후보)."""
+    return {k: rule.get(k) or model.get(k) or [] for k in FIELDS}
+
+
 def score_system(rows, preds):
     tp = {k: 0 for k in FIELDS}
     fp = dict(tp)
@@ -85,6 +90,7 @@ def score(a):
         secs.setdefault(p["system"], []).append(p["sec"])
     for name in [s for s in systems if s.startswith("model-")]:
         systems["hybrid-" + name[6:]] = {i: hybrid(c, systems["rule"][i]) for i, c in systems[name].items()}
+        systems["rulefirst-" + name[6:]] = {i: rule_first(c, systems["rule"][i]) for i, c in systems[name].items()}
     result = {}
     for name, preds in systems.items():
         result[name] = score_system(rows, preds)
