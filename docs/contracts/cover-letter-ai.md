@@ -88,11 +88,14 @@
 | `COVER_LETTER_AI_CONTENT_FILTERED` | 502 | 공급자 안전 필터·거부로 중단. 문항·경험 확인 |
 | `COVER_LETTER_AI_PROVIDER_REJECTED` | 502 | 공급자가 요청을 거부함. 오류 ID로 서버 기록 확인 |
 | `COVER_LETTER_AI_INVALID_REQUEST` | 502 | 중앙 API와 AI 서비스의 요청 계약 불일치. 오류 ID로 서버 기록 확인 |
+| `COVER_LETTER_AI_INTERNAL_ERROR` | 502 | 모델 호출·결과 변환 중 예상 밖 내부 오류. 오류 ID로 실패 단계·예외 유형 확인 |
 | `COVER_LETTER_AI_INVALID_OUTPUT` | 502 | 결과 미적용, 다시 생성 또는 직접 작성 |
 
 중앙 API는 AI 요청마다 임의 UUID 오류 ID를 만들고 `X-Request-ID` 헤더와 오류 응답의
 `details.requestId`로 반환한다. API·AI 로그에는 오류 ID, 실패 단계, 공급자 HTTP 상태,
-`finish_reason`, 출력·추론 토큰 수만 남기며 문항·경험·답변·공급자 오류 본문은 남기지 않는다.
+`finish_reason`, 출력·추론 토큰 수, 실패 단계·예외 클래스만 남기며 문항·경험·답변·공급자 오류
+본문은 남기지 않는다. 요청 스키마 오류는 입력값과 오류 메시지를 제외한 필드 경로·오류 유형만
+최대 20개까지 기록한다.
 웹은 실패 유형별 안내와 오류 ID를 표시해 사용자 제보와 서버 기록을 대조할 수 있게 한다.
 
 ## 환경 변수

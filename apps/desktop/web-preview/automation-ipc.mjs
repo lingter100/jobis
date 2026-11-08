@@ -75,5 +75,21 @@ export function registerAutomationIpc({ipcMain, window, origin, getAgent, getFai
       return agent[method](...args);
     });
   }
-  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic','preview-status','preview-capture'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
+  for (const [channel, method] of [['interaction-status', 'interactionStatus'], ['take-control', 'takeControl'], ['return-control', 'returnControl']]) {
+    ipcMain.handle('jobis:automation:' + channel, async (event, ...args) => {
+      assertAutomationCaller(event, window, origin, [], PREVIEW_PATHS);
+      const agent = getAgent();
+      if (!agent || getFailure() || typeof agent[method] !== 'function') throw Error('PC_INTERACTION_UNSUPPORTED');
+      if (channel === 'interaction-status' ? args.length !== 0 : args.length !== 1) throw Error('PC_IPC_REJECTED');
+      if (channel !== 'interaction-status') {
+        const request = args[0], uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+        if (!request || typeof request !== 'object' || Object.keys(request).sort().join(',') !== 'controlId,jobId,revision' ||
+            !uuid.test(request.jobId) || !uuid.test(request.controlId) || !Number.isSafeInteger(request.revision) || request.revision < 0)
+          throw Error('PC_IPC_REJECTED');
+      }
+      await requireLogin();
+      return agent[method](...args);
+    });
+  }
+  return () => [...Object.keys(handlers),'resume-draft','interruption','recover-interrupted-draft','generic-pause','resume-generic','preview-status','preview-capture','interaction-status','take-control','return-control'].forEach(name => ipcMain.removeHandler(`jobis:automation:${name}`));
 }

@@ -92,10 +92,7 @@ export function MobileRecruitCalendar({
             <strong className="text-primary">{prevCount}</strong>건
           </span>
         </button>
-        <button type="button" aria-label="연·월 선택" className="flex items-center gap-1">
-          <span className="text-xl font-bold text-[#1e1e1e]">{monthLabel}</span>
-          <ChevronDown aria-hidden className="size-4" />
-        </button>
+        <p className="text-xl font-bold text-[#1e1e1e]">{monthLabel}</p>
         <button
           type="button"
           aria-label="다음 달"

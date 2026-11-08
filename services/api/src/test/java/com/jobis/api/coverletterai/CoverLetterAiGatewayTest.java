@@ -20,6 +20,7 @@ class CoverLetterAiGatewayTest {
   private String authorization;
   private String requestId;
   private String requestBody;
+  private String upgrade;
 
   @BeforeEach
   void setup() throws Exception {
@@ -35,6 +36,7 @@ class CoverLetterAiGatewayTest {
         exchange -> {
           authorization = exchange.getRequestHeaders().getFirst("Authorization");
           requestId = exchange.getRequestHeaders().getFirst("X-Request-ID");
+          upgrade = exchange.getRequestHeaders().getFirst("Upgrade");
           requestBody =
               new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
           byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
@@ -71,6 +73,7 @@ class CoverLetterAiGatewayTest {
 
     assertThat(authorization).isEqualTo("Bearer " + token);
     assertThat(requestId).isEqualTo(REQUEST_ID);
+    assertThat(upgrade).isNull();
     assertThat(requestBody).contains("\"question\":\"지원 동기\"");
     assertThat(requestBody).doesNotContain("memberId", "email");
     assertThat(result.model()).isEqualTo("gpt-5.4-nano");
@@ -127,7 +130,8 @@ class CoverLetterAiGatewayTest {
             "COVER_LETTER_AI_SCHEMA_MISMATCH",
             "COVER_LETTER_AI_CONTENT_FILTERED",
             "COVER_LETTER_AI_PROVIDER_REJECTED",
-            "COVER_LETTER_AI_INVALID_REQUEST")) {
+            "COVER_LETTER_AI_INVALID_REQUEST",
+            "COVER_LETTER_AI_INTERNAL_ERROR")) {
       response = "{\"detail\":\"" + code + "\"}";
       assertThatThrownBy(
               () ->

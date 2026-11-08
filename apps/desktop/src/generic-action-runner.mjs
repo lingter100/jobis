@@ -13,6 +13,7 @@ import { genericProgressHistory,genericProgressVersion,genericCompletedAction,ge
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
+import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
 /** 모델에는 현재 원문 대신 존재 여부/해시를 보낸다. 후보를 임의로 잘라내지 않는다. */
@@ -86,7 +87,7 @@ async function readySnapshot(page,context,signal) {
 
 /** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
 export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPublicUrl,signal,
-  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState}) {
+  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
     job.state==='observing','PC_INPUT_JOB_INVALID');
   const controller=new AbortController(),abort=()=>controller.abort();
@@ -173,8 +174,38 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(!receipts.some(prior=>prior.operationId===receipt.operationId))receipts.push(receipt);
         await persist(receipt.status==='needs_review'?'needs_review':'action_verified');},
     };
+    const handoff=async()=>{
+      if(!interactionCheckpoint)return false;
+      let before;
+      const result=await interactionCheckpoint({
+        signal:localSignal,assertCurrent:check,
+        beforeYield:async()=>{
+          await checkProgram();
+          genericRequire(!receipts.some(row=>row.saveRequested),'PC_GENERIC_MANUAL_SAVE_REQUIRES_RECHECK');
+          genericRequire(!Object.values(journal.actions).some(row=>row.status!=='completed'||row.receipt?.status==='needs_review'),
+            'PC_GENERIC_MANUAL_ACTION_UNCONFIRMED');
+          genericRequire(receipts.every(row=>(journal.acknowledgedOperations??[]).includes(row.operationId)),
+            'PC_GENERIC_MANUAL_ACK_UNCONFIRMED');
+          await snapshot?.close();snapshot=null;
+          before=await captureManualBaseline({page:session.page,context,coverage,sequence});
+          await persist('manual_control');
+        },
+        afterReturn:async()=>{
+          await checkProgram();
+          const result=await compareManualReturn({page:session.page,context,coverage,sequence,before});
+          journal.manualReturns??=[];journal.manualReturns.push(result.evidence);
+          delete journal.pendingResumeRevision;delete journal.pendingSaveRecoveryRevision;
+          if(result.resumeAllowed)history.push(JSON.stringify({event:'manual_return',result:'reobserve_current_values',
+            instruction:'Preserve user values. Resolve against approved materials without overwriting. Previous element refs and proposals were discarded.'}));
+          await persist(result.resumeAllowed?'manual_reobserved':'manual_changes_need_review');
+          return {resumeAllowed:result.resumeAllowed};
+        },
+      });
+      return result?.yielded===true;
+    };
     for(let step=sequence;step<program.maxSteps;step++) {
       await checkProgram();
+      await handoff();
       genericRequire(!await inputAuthenticationRequired(session.page,program.origin),'PC_LOGIN_EXPIRED');
       snapshot=await readySnapshot(session.page,context,localSignal);
       sequence++;
@@ -207,6 +238,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.suggestionHttpRequests=(journal.suggestionHttpRequests??0)+1;
       await persist('model_pending');
       proposal=await transport.suggest(device,job,request,localSignal);
+      // 모델 응답을 기다리는 중 인계 요청이 왔다면 이전 ref/제안을 실행하지 않는다.
+      if(await handoff()){step--;continue;}
       genericRequire(proposal.contractVersion==='web-action-suggestion.v1'&&proposal.jobId===job.id&&proposal.sequence===sequence&&
         proposal.siteSessionId===journal.siteSessionId&&proposal.pageRevision===observation.pageRevision&&
         /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
@@ -394,6 +427,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     }
     await preserve(reason);
     notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'양식이나 자료 정보가 모델 처리 범위를 넘어 멈췄어요. 항목을 줄이거나 입력·첨부를 반복하지 않습니다.':
+      reason==='PC_INTERACTION_REVIEW_REQUIRED'?'직접 수정한 내용이 기존 승인 자료와 달라 자동 입력을 멈췄어요. 수정 내용은 보존하며 덮어쓰거나 저장을 반복하지 않습니다.':
       reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하지 못해 멈췄어요. 입력·첨부를 반복하지 않습니다.':
       reason==='PC_INPUT_MATERIAL_REQUEST_TOO_LARGE'?'비교할 자료 설명이 한 번에 보낼 수 있는 크기를 넘었어요. 자료를 잘라 진행하지 않고 멈췄습니다.':
       reason==='PC_INPUT_MATERIAL_UNCERTAIN'?'어떤 승인 자료를 이 항목에 넣을지 확정하지 못했어요. 해당 항목은 입력하지 않았으며 완료한 입력·첨부는 반복하지 않습니다.':

@@ -43,8 +43,9 @@ export class AgentClient {
   status(d){return this.call(this.devicePath(d),undefined,d.credential,{"X-Jobis-Capabilities":"generic-action.v1,generic-protocol-recovery.v1"});}
   claim(d){return this.call(this.devicePath(d,"/claim"),{},d.credential,{"X-Jobis-Capabilities":"generic-question.v1,generic-action.v1,generic-protocol-recovery.v1"});}
   async questionSuggestions(device,job,body,signal){
-    if(!/^[a-f0-9-]{36}$/.test(job.jobId)||!Number.isInteger(job.generation)||job.generation<1||
-      !/^[a-f0-9]{64}$/.test(job.leaseToken))throw new AgentError('PC_QUESTION_REQUEST_INVALID');
+    // 문항 임대는 중앙 secret()의 32-byte base64url(43자)이다. 입력 행동의 hex64와 구분한다.
+    if(!/^[a-f0-9-]{36}$/.test(job.jobId)||!Number.isInteger(job.generation)||job.generation<1||job.generation>3||
+      !/^[A-Za-z0-9_-]{43}$/.test(job.leaseToken))throw new AgentError('PC_QUESTION_REQUEST_INVALID');
     signal?.throwIfAborted();
     const response=await this.fetcher(this.origin+this.devicePath(device,`/jobs/${job.jobId}/question-suggestions`),{
       method:'POST',redirect:'error',credentials:'omit',headers:{'Content-Type':'application/json',Authorization:'Bearer '+device.credential,

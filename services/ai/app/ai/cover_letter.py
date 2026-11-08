@@ -148,17 +148,19 @@ def _log_failure(
     payload: object = None,
     provider_status: int | None = None,
     finish_reason: object = None,
+    exception_class: str | None = None,
 ):
     completion_tokens, reasoning_tokens = _usage_details(payload)
     logger.warning(
         "자소서 AI 요청 실패. request_id=%s stage=%s provider_status=%s finish_reason=%s "
-        "completion_tokens=%s reasoning_tokens=%s",
+        "completion_tokens=%s reasoning_tokens=%s exception_class=%s",
         request_id,
         stage,
         provider_status,
         finish_reason if isinstance(finish_reason, str) else None,
         completion_tokens,
         reasoning_tokens,
+        exception_class,
     )
 
 
@@ -333,6 +335,14 @@ class GmsCoverLetterClient:
         except httpx.RequestError:
             _log_failure(request_id, "provider_network")
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_UNAVAILABLE") from None
+        except Exception as error:  # noqa: BLE001
+            # 외부 제공자 경계의 예상 밖 예외도 원문 없이 단계와 유형만 진단한다.
+            _log_failure(
+                request_id,
+                "provider_request",
+                exception_class=type(error).__name__,
+            )
+            raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INTERNAL_ERROR") from None
 
         if response.status_code == 429:
             _log_failure(request_id, "provider_rate_limit", provider_status=response.status_code)
@@ -363,24 +373,37 @@ class GmsCoverLetterClient:
             )
             raise CoverLetterGenerationError(502, "COVER_LETTER_AI_SCHEMA_MISMATCH") from None
 
-        answer, trimmed = _fit_answer(raw.answer, request.max_length or 1_000)
-        experiences = {experience.id: experience for experience in request.experiences}
-        evidence = [
-            GenerationEvidence(
-                experienceId=item.experience_id,
-                title=experiences[item.experience_id].title,
-                usedFacts=item.used_facts,
+        try:
+            answer, trimmed = _fit_answer(raw.answer, request.max_length or 1_000)
+            experiences = {experience.id: experience for experience in request.experiences}
+            evidence = [
+                GenerationEvidence(
+                    experienceId=item.experience_id,
+                    title=experiences[item.experience_id].title,
+                    usedFacts=item.used_facts,
+                )
+                for item in raw.evidence
+                if item.experience_id in experiences
+            ]
+            return CoverLetterGenerationResult(
+                model=self.model,
+                answer=answer,
+                characterCount=_utf16_length(answer),
+                maxLength=request.max_length,
+                reasons=raw.reasons,
+                evidence=evidence,
+                missingInformation=raw.missing_information,
+                safetyTrimmed=trimmed,
             )
-            for item in raw.evidence
-            if item.experience_id in experiences
-        ]
-        return CoverLetterGenerationResult(
-            model=self.model,
-            answer=answer,
-            characterCount=_utf16_length(answer),
-            maxLength=request.max_length,
-            reasons=raw.reasons,
-            evidence=evidence,
-            missingInformation=raw.missing_information,
-            safetyTrimmed=trimmed,
-        )
+        except CoverLetterGenerationError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            # 모델 결과 변환 경계에서 발생한 예외를 입력 오류와 구분한다.
+            _log_failure(
+                request_id,
+                "output_transform",
+                payload=payload,
+                provider_status=response.status_code,
+                exception_class=type(error).__name__,
+            )
+            raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INTERNAL_ERROR") from None
