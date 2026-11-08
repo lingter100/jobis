@@ -154,6 +154,18 @@ async function fixture(options = {}) {
   };
 }
 
+test('진입 도중 도달한 인증 세션을 보존하고 로그인 뒤 승인한 원래 주소만 다시 연다',async()=>{
+  const f=await fixture();let result;
+  try{
+    const existing=await f.args.openPage(origin+'/signin',f.args.signal,undefined);
+    result=await openAuthenticatedInput({...f.args,existingSession:existing});
+    assert.deepEqual(f.events,[true,false]);assert.equal(result.page.url(),f.args.job.applicationUrl);
+    assert.equal(f.read().probes,2,'도달한 인증 화면을 다시 만들지 않고 로그인 완료 후 한 번 재조회한다');
+    assert.equal(f.read().loginCount,1);assert.equal(existing.page.isClosed(),true);
+    assert.equal(await inputAuthenticationRequired(result.page,origin),false);
+  }finally{await result?.close();await f.close();}
+});
+
 test("로그인 경로·보이는 비밀번호·인증번호 화면의 이메일도 지원 자료로 관찰하지 않음", async () => {
   const context = await browser.newContext();
   try {

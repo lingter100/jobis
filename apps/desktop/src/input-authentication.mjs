@@ -41,6 +41,7 @@ export async function openAuthenticatedInput({
   check,
   signal,
   authChanged,
+  existingSession = undefined,
   beforeReady = async (_session) => {},
   pollMs = 2000,
 }) {
@@ -55,7 +56,7 @@ export async function openAuthenticatedInput({
   try {
     await checkNow();
     const saved = await sessions.load(device, job.applicationUrl);
-    session = await openPage(job.applicationUrl, signal, saved);
+    session = existingSession ?? await openPage(job.applicationUrl, signal, saved);
     await checkNow();
     if (!session.authenticationRequired && !(await inputAuthenticationRequired(session.page, policy.origin))) {
       // 저장 세션 확인 중 서버가 갱신한 쿠키까지 보관한다. 이전 로그인 창의 상태로 덮지 않는다.

@@ -3,6 +3,7 @@ import { AgentError } from './agent-client.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { genericNetworkProgress } from './generic-network-progress.mjs';
 import { createGenericRedirectGuard } from './generic-redirect-guard.mjs';
+import { createGenericEntryNavigation,genericEntryNavigationPending } from './generic-entry-navigation.mjs';
 
 export const genericHash = value => createHash('sha256').update(value).digest('hex');
 export const genericDigest = value => genericHash(JSON.stringify(value));
@@ -65,7 +66,7 @@ export function assertGenericLease(lease, plan) {
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, assertCurrent, assertPublicUrl, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, allowProtocolRead, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -73,6 +74,12 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   const networkProgress=await genericNetworkProgress(context,page,allowedOrigin);
   let active = null, closed = false;
   const blocked = [];
+  const entry=createGenericEntryNavigation({context,page,canOpen:allowEntryNavigation,assertCurrent,
+    validateDestination:async value=>{
+      const url=new URL(value);genericOrigin(value,allowLoopbackForTest);
+      genericRequire(url.origin===allowedOrigin&&!genericIrreversibleUrl(url),'PC_GENERIC_ENTRY_DESTINATION_BLOCKED');
+      if(!allowLoopbackForTest)await assertPublicUrl(value);
+    }});
   const redirectGuard=await createGenericRedirectGuard({context,page,
     onBlocked:code=>{blocked.push(code);active?.blocked.push(code);},
     validateDestination:async value=>{
@@ -98,6 +105,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   context.on('request',requestStarted);context.on('requestfinished',requestFinished);context.on('requestfailed',requestFinished);
   const route = async route => {
     if(closed)return route.abort();
+    if(await entry.route(route))return;
     const request = route.request();
     let url;
     try { await redirectGuard.ensureFrame(request.frame());
@@ -176,7 +184,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   };
   await context.route('**/*', route);
   await context.routeWebSocket('**/*', socket => socket.close());
-  const popup = opened => { if (opened !== page) opened.close().catch(() => {}); };
+  const popup = opened => { if (opened !== page && !genericEntryNavigationPending(context)) opened.close().catch(() => {}); };
   context.on('page', popup);
   const download = item => item.cancel().catch(() => {});
   page.on('download', download);
@@ -207,9 +215,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         bindEvidence(evidence){genericRequire(!consumed&&!ended&&!state.evidence,'PC_GENERIC_EVIDENCE_ALREADY_BOUND');state.evidence=evidence;},
         async consume() {
           genericRequire(!closed && !consumed && !ended && active === null && Date.now() < expiry, 'PC_GENERIC_LEASE_ALREADY_USED');
-          await assertCurrent(); consumed = true; active = state;
+          await assertCurrent(); consumed = true; active = state;entry.start(plan);
         },
         async verify() {
+          const navigation=await entry.finish();
           const deadline=Math.min(expiry,Date.now()+45000);
           // 파일 bytes 대조가 오래 걸렸어도, 동작 직후 아직 도착하지 않은 요청을 기다린다.
           state.lastActivity=Date.now();
@@ -219,15 +228,17 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           }
           await assertCurrent();
           genericRequire(!ended && Date.now() < expiry && !browserPending && !state.pending.size && !state.blocked.length, 'PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED');
-          return {writeRequests: state.writes.length, requestHashes: state.writes};
+          return {writeRequests: state.writes.length, requestHashes: state.writes,
+            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true}}:{})};
         },
-        async close() { ended = true; if (active === state) active = null;state.evidence=null; },
+        async close() { ended = true; if (active === state) active = null;await entry.cancel();state.evidence=null; },
       };
       leases.add(lease);
       return lease;
     },
     async close() {
       closed = true; active = null;
+      await entry.close();
       redirectGuard.close();
       context.off('page', popup); page.off('download', download);
       context.off('request',requestStarted);context.off('requestfinished',requestFinished);context.off('requestfailed',requestFinished);

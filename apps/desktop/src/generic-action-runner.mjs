@@ -139,13 +139,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
     timer=setInterval(()=>{if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>controller.abort());},10000);
-    session=resumeState?.session??await openPage(job,localSignal,async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
-      notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');});
+    const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
+      notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
+    session=resumeState?.session??await openPage(job,localSignal,authChanged);
     const context={allowedOrigin:program.origin,ownerId:device.ownerId,jobId:job.id,siteSessionId:journal.siteSessionId,
       allowLoopbackForTest,assertCurrent:check};
     let proposal,request;
     const recoverySource=program.protocolRecoverySourceJobId?
       await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
+    const installRuntime=async()=>{
     context.protocol=await createGenericFairyProtocol({page:session.page,journal,persist,assertCurrent:check,assertPublicUrl,
       recoverySource,program,device,checkRecovery:async recovery=>{await checkProgram();
         genericRequire(typeof transport.recoveryEvidence==='function','PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
@@ -157,6 +159,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     genericRequire(!program.protocolRecoverySourceJobId||protocol?.state.recovery?.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
     if(protocol?.state.recovery)notify('protocol_recovery_prepared','이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
+      allowEntryNavigation:()=>coverage.summary().observedFields===0&&receipts.every(row=>row.action==='click'&&
+        !row.materialRef&&!row.saveRequested&&row.status==='action_dispatched'&&row.network?.writeRequests===0),
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,readOrigins:context.protocol?.readOrigins,
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
       dispatchAuthorized:context.protocol?.dispatchAuthorized,allowProtocolRead:context.protocol?.allowProtocolRead,
@@ -165,6 +169,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...verified},localSignal);},
       authorize:async plan=>{await checkProgram();return transport.authorize(device,job,{programId:program.id,
         observationHash:proposal.observationHash,sequence,siteSessionId:journal.siteSessionId,requestSha256:genericPlanDigest(plan),plan},localSignal);}});
+    };
+    await installRuntime();
     const actionJournal={
       async begin(plan){const prior=journal.actions[plan.operationId];if(prior)return prior.status==='completed'?prior:{status:'uncertain'};
         genericRequire(!Object.values(journal.actions).some(item=>item.status==='uncertain'),'PC_INPUT_RESTART_REQUIRES_REVIEW');
@@ -206,7 +212,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     for(let step=sequence;step<program.maxSteps;step++) {
       await checkProgram();
       await handoff();
-      genericRequire(!await inputAuthenticationRequired(session.page,program.origin),'PC_LOGIN_EXPIRED');
+      if(await inputAuthenticationRequired(session.page,program.origin)) {
+        genericRequire(coverage.summary().observedFields===0&&receipts.length>0&&receipts.every(row=>row.action==='click'&&
+          !row.materialRef&&!row.saveRequested&&row.status==='action_dispatched'&&row.network?.writeRequests===0&&
+          (journal.acknowledgedOperations??[]).includes(row.operationId)),'PC_LOGIN_EXPIRED');
+        genericRequire((journal.entryAuthCount??0)<2,'PC_LOGIN_EXPIRED');
+        await snapshot?.close();snapshot=null;await policy.close();policy=null;
+        journal.entryAuthCount=(journal.entryAuthCount??0)+1;await persist('waiting_auth');
+        // 도달한 로그인 창의 세션만 인증 도우미에 넘긴다. 인증 후에는 중앙이 승인한 공고 주소에서 재관찰한다.
+        session=await openPage(job,localSignal,authChanged,session);
+        await checkProgram();await installRuntime();
+        history.push(JSON.stringify({event:'entry_auth_completed',instruction:'Reobserve the approved posting. Keep confirmed actions; do not enter authentication fields as profile data.'}));
+        await persist('observing');
+      }
       snapshot=await readySnapshot(session.page,context,localSignal);
       sequence++;
       await coverage.observe(snapshot,sequence);
@@ -221,7 +239,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         delete journal.pendingSaveRecoveryRevision;
       }
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
-        goal:'승인한 공고와 자료 범위에서 현재 지원서의 항목에 원문을 입력하고 임시저장까지 진행하세요. 최종 제출은 하지 마세요.',
+        goal:'승인한 공고에서 지원서 작성 화면으로 이동한 다음, 저장된 이력·답변·파일을 원문 그대로 입력하고 임시저장까지 진행하세요. 현재 화면에 입력칸이 없으면 관찰한 지원서 작성·지원하기·지원서 수정 링크로 양식 화면을 먼저 여세요. 작성 화면을 여는 이동과 최종 제출은 구분하세요. 로그인·인증·새 동의가 필요한 화면에서는 사용자에게 요청하세요. 최종 제출은 하지 마세요.',
         history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,
           approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary(),receipts,
           expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations}),...history.slice(-3)],

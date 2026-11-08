@@ -252,8 +252,8 @@ export class PcAgent {
           // 입력 후 로컬 draft cache를 복제하지 않는다. 인증 쿠키만 갱신하고 이전 보호 세션을 사용한다.
           return openInputReadback(applicationUrl,this.executablePath,signal,{...baseline,cookies:current.cookies,origins:baseline?.origins??[]});
         },
-        openPage:async(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>observe(await openAuthenticatedInput({
-          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,
+        openPage:async(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>,existingSession?:any)=>observe(await openAuthenticatedInput({
+          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,existingSession,
           capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,
             ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
           // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
