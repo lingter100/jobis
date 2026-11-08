@@ -38,6 +38,7 @@ export async function openAuthenticatedInput({
   sessions,
   openPage,
   openLogin,
+  openExistingReadback = /** @type {any} */ (undefined),
   capture,
   check,
   signal,
@@ -61,8 +62,14 @@ export async function openAuthenticatedInput({
     await checkNow();
     // 공고의 지원하기가 등록 화면을 열어도 유효한 기존 지원서가 있으면 재등록하지 않는다.
     // 쓰기 세션 갱신 실패는 이 읽기 확인으로 무시하지 않는다.
-    if (!session.authenticationRequired)
-      await continueAuthenticatedMrsEntry(session.page, policy.origin, checkNow);
+    if (!session.authenticationRequired && openExistingReadback) {
+      const continued = await continueAuthenticatedMrsEntry(session.page, policy.origin, checkNow,
+        async url => openExistingReadback(url, signal, await captureInputState(session.page, policy)));
+      if (continued) {
+        try { await session.close(); } catch (error) { await continued.close(); throw error; }
+        session = continued;
+      }
+    }
     if (!session.authenticationRequired && !(await inputAuthenticationRequired(session.page, policy.origin))) {
       // 저장 세션 확인 중 서버가 갱신한 쿠키까지 보관한다. 이전 로그인 창의 상태로 덮지 않는다.
       await sessions.save(device, job.applicationUrl,

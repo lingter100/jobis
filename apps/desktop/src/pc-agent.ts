@@ -258,6 +258,7 @@ export class PcAgent {
             ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
           // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
           openPage:(url:string,abort:AbortSignal,state:any)=>openInteractiveInputReadback(url,this.executablePath,abort,state),
+          openExistingReadback:(url:string,abort:AbortSignal,state:any)=>openInteractiveInputReadback(url,this.executablePath,abort,state),
           openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
         })),
       });

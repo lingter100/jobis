@@ -32,18 +32,26 @@ async function existingPrincipal(page, readUrl) {
   }, readUrl);
 }
 
-export async function continueAuthenticatedMrsEntry(page, allowedOrigin, check) {
+export async function continueAuthenticatedMrsEntry(page, allowedOrigin, check, openReadOnly) {
   const target = mrsAuthenticationTarget(page.url(), allowedOrigin);
-  if (!target) return false;
+  if (!target || !openReadOnly) return null;
   await check();
-  const principal = await existingPrincipal(page, target.readUrl);
-  await check();
-  if (!principal) return false;
-  if (page.url() !== target.sourceUrl) throw Error('PC_MRS_AUTH_TARGET_CHANGED');
-  await page.goto(target.pageUrl, {waitUntil:'domcontentloaded',timeout:30000});
-  await check();
-  if (page.url() !== target.pageUrl || await existingPrincipal(page, target.readUrl) !== principal)
-    throw Error('PC_MRS_AUTH_PRINCIPAL_CHANGED');
-  await check();
-  return true;
+  // 이전 행동 정책은 close 후에도 모든 요청을 차단한다. 그 경계를 풀지 않고 새 읽기 연결을 쓴다.
+  const candidate = await openReadOnly(target.pageUrl);
+  let accepted = false;
+  try {
+    await check();
+    if (page.url() !== target.sourceUrl) throw Error('PC_MRS_AUTH_TARGET_CHANGED');
+    if (candidate.page.url() !== target.pageUrl) return null;
+    const principal = await existingPrincipal(candidate.page, target.readUrl);
+    await check();
+    if (!principal) return null;
+    if (candidate.page.url() !== target.pageUrl || await existingPrincipal(candidate.page, target.readUrl) !== principal)
+      throw Error('PC_MRS_AUTH_PRINCIPAL_CHANGED');
+    await check();
+    const audit = candidate.audit();
+    if (audit.readOnly !== true || audit.allowedWriteRequests !== 0) throw Error('PC_MRS_AUTH_READ_ONLY_REQUIRED');
+    accepted = true;
+    return candidate;
+  } finally { if (!accepted) await candidate.close(); }
 }
