@@ -28,6 +28,7 @@ export function genericActionFailureCode(error) {
   if(code==='MATERIAL_REQUEST_TOO_LARGE')return 'PC_INPUT_MATERIAL_REQUEST_TOO_LARGE';
   if(code==='WEB_ACTION_MATERIAL_UNCERTAIN')return 'PC_INPUT_MATERIAL_UNCERTAIN';
   if(code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN')return 'PC_INPUT_SOURCE_RECORD_UNCERTAIN';
+  if(code==='INPUT_JOB_STATE_CHANGED')return 'PC_INPUT_JOB_STATE_CHANGED';
   return /^PC_[A-Z_]{1,70}$/.test(code??'')?code:'PC_INPUT_ACTION_UNCONFIRMED';
 }
 
@@ -114,6 +115,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     heartbeat=current.catch(()=>{});return current;
   };
   const persist=async phase=>{journal.phase=phase;journal.sequence=sequence;journal.receipts=receipts;await store.write(key,journal);};
+  const acknowledgeReceipt=async receipt=>{
+    const acknowledgement=await transport.receipt(device,job,{programId:program.id,receipt},localSignal);
+    genericRequire(acknowledgement.accepted===true&&acknowledgement.operationId===receipt.operationId&&
+      acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
+      acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
+    journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+  };
   const preserve=async reason=>{
     if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
       reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
@@ -363,6 +371,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
+        // 실행기는 실패한 동작도 로컬 영수증에 남긴다. 이 부정 결과를 중앙에
+        // 먼저 전달해야 뒤의 중단 보고가 ACK 누락으로 거절되지 않는다. 사이트 동작은 재실행하지 않는다.
+        const failedReceipt=receipts.at(-1);
+        if(failedReceipt?.status==='needs_review'&&!(journal.acknowledgedOperations??[]).includes(failedReceipt.operationId)){
+          try{await acknowledgeReceipt(failedReceipt);await persist('failed_receipt_acknowledged');}
+          catch(reportError){const code=reportError?.code??reportError?.message;
+            journal.receiptReportFailure={errorCode:/^(?:PC|WEB|INPUT)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RECEIPT_UNCONFIRMED',
+              status:Number.isSafeInteger(reportError?.status)?reportError.status:null};}
+        }
         throw error;
       }
       if(receipt.materialRef){
@@ -375,11 +392,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       if(!['done','needs_user_input'].includes(receipt.action)) {
         await persist('receipt_pending');
-        const acknowledgement=await transport.receipt(device,job,{programId:program.id,receipt},localSignal);
-        genericRequire(acknowledgement.accepted===true&&acknowledgement.operationId===receipt.operationId&&
-          acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
-          acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
-        journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
+        await acknowledgeReceipt(receipt);
         if(clickTargetSha256&&receipt.writeAttempted&&!receipt.alreadyMatched&&!receipt.saveRequested)
           journal.clickProgress.dispatches.push({targetSha256:clickTargetSha256,operationId:receipt.operationId,sequence});
         if(receipt.saveRequested&&protocol?.state.recovery){
