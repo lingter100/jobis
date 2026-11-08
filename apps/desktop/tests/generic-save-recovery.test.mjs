@@ -23,6 +23,18 @@ test('보류한 빈 선택 항목은 필수 항목 재판단을 막지 않으며
  args.observation.elements[0].valuePresent=false;optional.required=true;assert.equal(genericSaveRecoveryFeedback(args),null);
 });
 
+test('보류 칸은 현재 빈 선택 항목만 후보에서 빼고 값·필수 상태가 바뀌면 다시 노출한다',()=>{
+ const observation={pageRevision:'page',elements:[{ref:'optional',tag:'input',name:'추천인',valuePresent:false,required:false},
+  {ref:'required',tag:'input',name:'학교',valuePresent:false,required:true},{ref:'existing',tag:'input',name:'기존',valuePresent:true,required:false},
+  {ref:'other',tag:'input',name:'국적',valuePresent:false,required:false}]};
+ const next=genericAvailableObservation(observation,'progress',[],['optional','required','existing']);
+ assert.deepEqual(next.elements.map(x=>x.ref),['required','existing','other']);assert.equal(observation.elements.length,4);
+ observation.elements[0].valuePresent=true;
+ assert.equal(genericAvailableObservation(observation,'progress',[],['optional']).elements.length,4);
+ observation.elements[0].valuePresent=false;observation.elements[0].required=true;
+ assert.equal(genericAvailableObservation(observation,'progress',[],['optional']).elements.length,4);
+});
+
 test('실제 빈칸 피드백만 허용하며 충돌·동의·업로드·불명확한 파일은 재판단하지 않는다',()=>{
   const observation={unreadReasons:[],elements:[{ref:'e0',name:'Email',context:'Profile'}]};
   const completion={blocked:true,missingRequired:[{elementRef:'e0',kind:'field'}],

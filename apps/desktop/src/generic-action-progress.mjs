@@ -40,6 +40,7 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
       element.context??'',element.type??'',element.stateSha256??null]));
   }
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef),binding=key?bindings[key]:null;
+    if(actionElements&&!actionElements.some(element=>element.ref===field.elementRef)){result.omitted_fields++;continue;}
     result.fields.push({ref:field.elementRef,status:field.status,...(key?{scope:groups.get(key)}:{}),
       ...(field.status==='existing_unverified'&&snapshot.targets.get(field.elementRef)?.meta.role==='combobox'?{selection_pending:true}:{}),
       ...(binding&&aliases.has(binding.sourceRecordRef)?{record:aliases.get(binding.sourceRecordRef)}:{})});

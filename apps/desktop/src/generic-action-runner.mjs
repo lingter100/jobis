@@ -254,7 +254,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       sequence++;
       await coverage.observe(snapshot,sequence);
       const observation=snapshot.observation;
-      const decisionObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries);
+      const deferredRefs=coverage.currentFields(snapshot).filter(field=>!field.required&&
+        ['ambiguous','unavailable'].includes(field.status)&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
+        (journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey&&
+          ['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(row.reason))).map(field=>field.elementRef);
+      const decisionObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs);
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
         genericRequire(observation.pageRevision===journal.pendingResumeRevision,'PC_GENERIC_RESUME_VALUE_CHANGED');
