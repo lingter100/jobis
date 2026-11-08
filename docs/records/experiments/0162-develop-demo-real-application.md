@@ -149,3 +149,11 @@ Windows 화면 제어 도구가 현재 브라우저 URL을 확정하지 못해 �
 - Windows 창 제어 도구가 정확히 선택한 Chrome for Testing 창에서도 `window id ... no longer belongs to Chrome; current owner is Chrome` 오류를 반환했다. 창 목록을 갱신한 재시도도 같아 해당 도구로 입력하지 않았다. 로그인 조작 성공으로 기록하지 않는다.
 
 증거: `deploy-144.json`, `deployed-144-proof.json`, `postdeploy-member.json`, `postdeploy-posting.json`, `61112-entry-state.json`, `candidate-61112-observed-request.json`, TS-0083의 공개 진단 자료. 이번 배포 성공은 전체 지원서 기능의 완료나 후보 PC 앱의 공개 배포를 뜻하지 않는다.
+
+## 15. 후보 61113의 실제 인증 인계
+
+소스 `18751c88`로 만든 후보 61113을 같은 개발 회원·PC 프로필에 연결했다. 새로 자료를 등록하지 않고 이력 값 100개·파일 13개를 재사용했다. 현재 4B 모델은 지원하기를 선택했고, 클릭 영수증 한 개가 중앙에서 ACK됐다. 문서 GET 이동, 외부 쓰기 전송 0건, 차단된 외부 요청 3건과 인증 준비 요청 1건을 보호 기록에서 확인했다. 중앙 작업과 앱 모두 `waiting_auth`이며 오류 코드는 없다. 앞선 `applying` 상태 충돌을 통과해 실제 로그인 전용 창이 열린 것이다.
+
+앱 창 제목은 해당 공고의 지원서 작성 화면으로 확인했으나 Windows 제어 도구 오류 때문에 로그인 조작은 사용자에게 요청했다. 이것은 추가 권한 승인이 아니라 실제 인증 조작 대기다. 이력 입력·첨부·임시저장·새 연결 재조회까지 완료한 것은 아니다.
+
+배포 후 중앙 재조회에서도 이력 11행의 내용·수정 버전이 그대로이고 파일 13개의 ID·SHA-256이 모두 같다. 증거는 `61113-waiting-auth.json`, `candidate-61113-observed-request.json`, `preserved-after-deploy-proof.json`, `candidate-build-61113.log`다. 전체 기능은 진행 중이며 최종 제출은 하지 않았다.
