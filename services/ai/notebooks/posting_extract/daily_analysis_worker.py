@@ -227,6 +227,8 @@ def one_round(api, a):
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     out = []
     for rid, reason in missing.items():
+        if reason == "detail_failed":
+            continue  # 일시적인 조회 실패는 기록하지 않고 다음 라운드에 다시 받는다(3일 지연 대상 아님)
         out.append({"rowId": rid, "url": url_of[rid], "status": "failed", "error": f"no_input:{reason}", "analyzedAt": stamp})
     for rec in records:
         r = best.get(rec["id"])
