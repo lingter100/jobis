@@ -368,3 +368,12 @@ MR !183은 `bd70adc4`로 병합됐다. Jenkins #147·#148은 Electron 검증 목
 미저장 창을 닫지 않기 위해 실행 중 코드의 교체 가능성을 진단했으나 런타임이 `setScriptSource functionality no longer available`로 거절했다. 실제 코드 교체는 발생하지 않았다. 후보61122의 원래 창·입력4건·영수증은 그대로 보존했고, 수정 설치본으로 전체 흐름을 검증했다는 주장은 하지 않는다. 관련 원본은 무시된 로컬 경로 `test-runs/214-generic-integration-20261104/develop-resume-20261108-v1/`의 `candidate-61122-progress-3.json`, `mrs-retained-resume-regression-v3.log`, `mrs-retained-related-regression.log`, `mrs-retained-question-regression.log`에 둔다. 비밀번호·세션 정보는 이 기록이나 Git에 넣지 않는다.
 
 남은 실제 연결 문제는 선택 항목의 자료 불확실 처리, 보관된 실행을 수정본으로 안전하게 이어가는 절차, 사진·다단계 전체 입력·서버 저장·새 연결 재조회다. 현재 공개 설치본은 여전히 preview273이며 위 수정과 미완성 PC 기능은 포함하지 않는다.
+# 2026-11-08 후속: 중단 입력 4건 보존
+
+- 목적: 이전 앱의 완료 입력을 재실행하지 않고 저장·재조회한 뒤 수정 앱으로 이어간다. 원래 작업 실패 기록과 복구 기록은 분리한다.
+- 방법: 확인된 기본정보 영수증 4개만 서버 원본에 합친다. 기존 화면의 미확인 기본 선택값은 제외한다. 저장은 1회이며 새 읽기 연결에서는 쓰기를 허용하지 않는다.
+- 결과: 저장 HTTP 200. 새 연결의 4개 값 모두 `exact_match`. 최초 manifest 비교는 실패했지만 승인한 긴급연락처를 제외한 부모가 `null`에서 빈 객체로 바뀐 차이였다. 비교 수정 후 신원·양식/기존 값·4개 입력 해시 모두 일치했다. 추가 저장/재입력은 0건이다.
+- 코드: `7d2f6185`, `4d5844f8`, `d39cb7dc`. 실행기·MRS 관련 10개 시험 통과(11,272.6589ms). 처음 단위 자료에서 날짜를 T00으로 넣은 실패는 사이트의 T09 표현으로 fixture를 바로잡았다.
+- 증거: 비공개 `develop-resume-20261108-v1/held-browser-save-once.json`, `held-browser-fresh-readback.json`, `held-browser-server-delta.json`, `held-browser-checkpoint-confirmed.json`.
+- 한계: 운영자 보조 복구이며 공개 설치본/현재 모델의 전체 자동 완주 성공이 아니다. 사진·복합 이력·첨부·다단계는 계속 검증한다. 완료한 4개 입력과 중앙 11개 이력·13개 파일은 보존한다. 제출/전체 기능 배포 없음.
+
