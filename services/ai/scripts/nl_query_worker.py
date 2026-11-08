@@ -4,12 +4,13 @@ GPU 서버는 들어오는 연결을 받지 못하므로 개발 AI 서비스의 
 문장을 받아 오고, 8B 모델로 추천 조건 JSON을 만들어 /results/{id} 로 돌려준다.
 전송 경로는 ADR-0143 작업자와 같다: HTTPS origin(기본 개발 사이트), 직접 연결이 막힌 망에서는
 미리 구성된 SSH local forward 포트(NL_WORKER_CONNECT_PORT)로 접속하되 원래 Host·SNI·인증서 검증은 유지한다.
-토큰은 NL_WORKER_TOKEN 환경 변수로만 받으며 출력·로그에 남기지 않는다.
+토큰은 NL_WORKER_TOKEN_FILE(기본 ~/.jobis-workers/nl.token, worker_token.py로 생성) 또는 NL_WORKER_TOKEN으로 받으며
+출력·로그에 남기지 않는다. 서버에는 해시(NL_WORKER_TOKEN_SHA256)만 둔다.
 
   # 서버 연결 없이 모델 해석만 확인
   python nl_query_worker.py --test "서울 신입 AI 개발" "부산 공기업 사무직"
   # 작업자 실행 (Device0만 보이게)
-  CUDA_VISIBLE_DEVICES=<Device0> NL_WORKER_TOKEN=... python nl_query_worker.py
+  CUDA_VISIBLE_DEVICES=<Device0> python nl_query_worker.py   # 토큰 파일은 worker_token.py nl 로 만든다
 """
 import argparse
 import json
@@ -142,15 +143,24 @@ def serve(model, origin, token, connect_port):
             backoff = min(backoff * 2, 60)
 
 
+def read_token():
+    token = os.environ.get("NL_WORKER_TOKEN", "")
+    path = os.path.expanduser(os.environ.get("NL_WORKER_TOKEN_FILE", "~/.jobis-workers/nl.token"))
+    if not token and os.path.exists(path):
+        with open(path) as f:
+            token = f.read().strip()
+    return token
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=os.environ.get("NL_WORKER_MODEL", "Qwen/Qwen3-VL-8B-Instruct"))
     ap.add_argument("--gpu-mem", type=float, default=float(os.environ.get("NL_WORKER_GPU_MEM", "0.22")))
     ap.add_argument("--test", nargs="*", help="서버 없이 문장 해석만 해 본다")
     a = ap.parse_args()
-    token = os.environ.get("NL_WORKER_TOKEN", "")
+    token = read_token()
     if a.test is None and not TOKEN_RE.fullmatch(token):
-        sys.exit("NL_WORKER_TOKEN(43자 이상 URL-safe 난수)이 필요하다")
+        sys.exit("작업자 토큰(43자 이상 URL-safe 난수)이 필요하다: python worker_token.py nl")
     model = Model(a.model, a.gpu_mem)
     if a.test is not None:
         for text in a.test:

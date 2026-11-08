@@ -5,7 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, nl_jobs
+from app import main, nl_jobs, worker_auth
 from app.nl_query import parse
 
 
@@ -55,14 +55,14 @@ def client(monkeypatch):
 
 
 def test_parse_falls_back_to_rule_without_token(client, monkeypatch):
-    monkeypatch.setattr(main, "NL_WORKER_TOKEN", "")
+    monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", "")
     body = client.post("/api/v1/job-postings/recommendations/parse", json={"text": "부산 인턴"}).json()
     assert body["source"] == "rule" and body["fallbackReason"] == "model_not_configured"
     assert body["conditions"]["regions"] == ["부산"]
 
 
 def test_worker_endpoints_hide_without_valid_token(client, monkeypatch):
-    monkeypatch.setattr(main, "NL_WORKER_TOKEN", "t" * 43)
+    monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", worker_auth.digest("t" * 43))
     assert client.get("/api/v1/nl-worker/next?wait=0").status_code == 404
     assert client.get("/api/v1/nl-worker/next?wait=0", headers={"x-nl-worker-token": "wrong"}).status_code == 404
     assert client.get("/api/v1/nl-worker/next?wait=0", headers={"x-nl-worker-token": "t" * 43}).status_code == 204
@@ -70,7 +70,7 @@ def test_worker_endpoints_hide_without_valid_token(client, monkeypatch):
 
 def test_parse_uses_model_when_worker_answers(client, monkeypatch):
     token = "t" * 43
-    monkeypatch.setattr(main, "NL_WORKER_TOKEN", token)
+    monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", worker_auth.digest(token))
     headers = {"x-nl-worker-token": token}
     client.get("/api/v1/nl-worker/next?wait=0", headers=headers)  # 작업자가 살아 있음을 알린다
 
@@ -93,7 +93,7 @@ def test_parse_uses_model_when_worker_answers(client, monkeypatch):
 
 def test_parse_times_out_to_rule_and_drops_job(client, monkeypatch):
     token = "t" * 43
-    monkeypatch.setattr(main, "NL_WORKER_TOKEN", token)
+    monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", worker_auth.digest(token))
     client.get("/api/v1/nl-worker/next?wait=0", headers={"x-nl-worker-token": token})
     started = time.monotonic()
     body = client.post("/api/v1/job-postings/recommendations/parse", json={"text": "대구 생산직"}).json()
@@ -106,3 +106,14 @@ def test_regular_employment_condition_is_accepted(client, monkeypatch):
     monkeypatch.setattr(main, "_connect", lambda: (_ for _ in ()).throw(RuntimeError("db")))
     with pytest.raises(RuntimeError):  # 검증(400)을 통과해 DB 연결 단계까지 간다
         client.post("/api/v1/job-postings/recommendations", json={"conditions": {"employmentTypes": ["정규직"]}})
+
+
+def test_worker_auth_uses_hash_only(monkeypatch):
+    token = "x" * 43
+    monkeypatch.setenv("SOME_WORKER_TOKEN_SHA256", worker_auth.digest(token).upper())
+    expected = worker_auth.configured("SOME_WORKER_TOKEN_SHA256")
+    assert worker_auth.check(expected, token)
+    assert not worker_auth.check(expected, token + "y")
+    assert not worker_auth.check("", token)
+    monkeypatch.setenv("SOME_WORKER_TOKEN_SHA256", token)  # 원문을 잘못 넣으면 설정되지 않은 것으로 본다
+    assert worker_auth.configured("SOME_WORKER_TOKEN_SHA256") == ""

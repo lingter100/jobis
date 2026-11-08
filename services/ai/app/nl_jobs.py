@@ -4,7 +4,6 @@ GPU 서버는 들어오는 연결을 받지 못하고 나가는 연결만 된다
 일감을 가져가고(long poll) 결과를 돌려준다. AI 서비스는 uvicorn 한 프로세스라 메모리 대기열로 충분하다.
 일감은 저장하지 않는다(질의 문장은 요청 처리에만 쓴다). 재시작하면 대기 중인 일감은 사라지고 규칙 해석으로 대체된다.
 """
-import hmac
 import itertools
 import threading
 import time
@@ -27,10 +26,6 @@ _queue: deque = deque()
 _results: dict = {}
 _ids = itertools.count(1)
 _last_poll = 0.0
-
-
-def token_ok(expected, given):
-    return bool(expected) and bool(given) and hmac.compare_digest(expected.encode(), given.encode())
 
 
 def worker_alive():
