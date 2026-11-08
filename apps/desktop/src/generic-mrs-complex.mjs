@@ -38,6 +38,43 @@ export const describeMrsComplexElement=new Function('element','catalog',`
  return matches;
 `);
 
+export const describeMrsRepeatElement=new Function('element','catalog',`
+ const mrsRowElements=${mrsRowElements.toString()};
+ for(const g of catalog){
+  const containers=[...element.ownerDocument.querySelectorAll('[id]')].filter(e=>e.id===String(g.sn)&&e.contains(element));
+  if(containers.length!==1)continue;const box=containers[0],rows=mrsRowElements(box,g.title);
+  const empty=[...box.querySelectorAll(':scope > button')].filter(b=>b.textContent.trim()===g.title);
+  const footer=[...box.children].filter(d=>d.tagName==='DIV'&&!d.querySelector('p[mandatorytype]')&&
+   d.querySelector(':scope > div > svg')&&d.querySelector(':scope > div > p')?.textContent.trim()===g.title);
+  if(empty.length+footer.length===1&&[...empty,...footer][0]===element&&rows.length<20)
+   return {sn:g.sn,title:g.title,scope:g.scope,count:rows.length};
+ }
+ return null;
+`);
+
+export async function genericMrsRepeatHandles(frame,catalog,selector){
+ const list=await frame.evaluateHandle(({groups,selector})=>groups.flatMap(g=>{
+  const roots=[...document.querySelectorAll('[id]')].filter(e=>e.id===String(g.sn));if(roots.length!==1)return [];
+  return [...roots[0].children].filter(d=>d.tagName==='DIV'&&!d.matches(selector)&&!d.querySelector('p[mandatorytype]')&&
+    d.querySelector(':scope > div > svg')&&d.querySelector(':scope > div > p')?.textContent.trim()===g.title);
+ }),{groups:catalog,selector});
+ try{const result=[];for(const h of (await list.getProperties()).values()){if(h.asElement())result.push(h.asElement());else await h.dispose();}return result;}
+ finally{await list.dispose();}
+}
+
+export async function prepareGenericMrsRepeat(page,t){
+ const b=t.protocolBinding.repeat;
+ const root=await page.locator(`[id="${b.sn}"]`).elementHandle();genericRequire(root,'PC_GENERIC_MRS_ROW_CHANGED');
+ const prior=await root.evaluateHandle(mrsRowElements,b.title);
+ try{genericRequire(await prior.evaluate(rows=>rows.length)===b.count&&await root.evaluate((e,h)=>e.contains(h),t.handle),'PC_GENERIC_MRS_ROW_CHANGED');}
+ catch(error){await prior.dispose();await root.dispose();throw error;}
+ return {async verify(){
+  const current=await root.evaluateHandle(mrsRowElements,b.title);
+  try{genericRequire(await current.evaluate((rows,prior)=>rows.length===prior.length+1&&prior.every((row,i)=>row.isConnected&&rows[i]===row),prior),'PC_GENERIC_MRS_ROW_CHANGED');}
+  finally{await current.dispose();}
+ },async close(){await prior.dispose();await root.dispose();}};
+}
+
 /** 검색으로 input이 사라져도 같은 행의 같은 논리 칸만 다시 읽는다. 입력은 재실행하지 않는다. */
 async function withTarget(page,t,fn){
  const b=t.protocolBinding,{sn,title,index}=b.rowIdentity;

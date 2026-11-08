@@ -58,9 +58,10 @@ async function captureSourceGroup(snapshot,coverage,target){
   try{
     if(!await owner.evaluate(node=>!!node))return null;
     const description=await owner.evaluate(describeSourceOwner),addControls=[];
+    description.label||=snapshot.context.protocol?.groupLabel?.(target)??'';
     for(const candidate of snapshot.targets.values()){
       if(candidate.frame!==target.frame||candidate.meta.disabled||!/(?:추가|\badd\b|\bnew\b)/i.test(candidate.meta.name))continue;
-      const related=await owner.evaluate((node,{control,label})=>{
+      const related=snapshot.context.protocol?.addBelongsTo?.(target,candidate)??await owner.evaluate((node,{control,label})=>{
         if(node.contains(control)||control.getRootNode()!==node.getRootNode()||!node.parentElement)return false;
         const controlled=(control.getAttribute('aria-controls')??'').split(/\s+/);
         if(node.parentElement.id&&controlled.includes(node.parentElement.id))return true;

@@ -3,7 +3,8 @@ import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,ve
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
 import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
-import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner} from './generic-mrs-complex.mjs';
+import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,
+ describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
 import {draftManifestHash} from './draft-save-runner.mjs';
@@ -32,11 +33,13 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const state=journal.protocol??={adapter:GENERIC_MRS_ADAPTER,target,before:await readMrsState(page,target),fields:{},uploads:{}};
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
- const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map();
+ const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  async function describe(handle,raw){
   if(complexCatalog.length){
+   const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
+   if(repeat)return {binding:{repeat},meta:{...raw,name:repeat.title+' 추가',context:repeat.scope,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
    const found=await handle.evaluate(describeMrsComplexElement,complexCatalog);fail(found.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
    if(found.length){
     const b=found[0],old=mrsComplexStored(at(before,b.name.split('.')),b.complex),recorded=state.fields[b.name];
@@ -109,6 +112,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   return value===text?{labelVerified:true,serverCodeVerified:false}:null;}
  async function prepare({target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
+  if(t.protocolBinding?.repeat){fail(plan.operation==='click');repeats.set(plan.operationId,await prepareGenericMrsRepeat(page,t));}
   if(t.protocolBinding?.basic?.options)fail(material?.text&&t.protocolBinding.basic.options.filter(o=>o.label===material.text).length===1);
   if(plan.operation==='upload'&&!plan.alreadyMatched){
    fail(t.protocolBinding?.field?.kind==='FILE'&&uploadMaterials.length===1&&payloads.length===1,'PC_GENERIC_PROTOCOL_FILE_UNSUPPORTED');
@@ -187,6 +191,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    ...(row.binding.photo?{inputSourceSha256:row.inputSourceSha256}: {})};
  }
  async function record(snapshot,receipt,material){const t=snapshot.targets.get(receipt.elementRef);
+  if(t?.protocolBinding?.repeat){const proof=repeats.get(receipt.operationId);fail(proof&&receipt.writeAttempted);
+   try{await proof.verify();state.repeatedRows??=[];state.repeatedRows.push({operationId:receipt.operationId,...t.protocolBinding.repeat});await persist('protocol_row_added');}
+   finally{await proof.close();repeats.delete(receipt.operationId);}return;}
   if(!receipt.verified||!t?.protocolBinding||!material)return;
   const b=t.protocolBinding;state.fields[b.name]={binding:b,operationId:receipt.operationId,materialRef:material.materialRef,
    sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file'};await persist('protocol_field_acknowledged');
@@ -199,6 +206,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   state.sessionRefreshRequests=(state.sessionRefreshRequests??0)+1;await route.fulfill({response});return true;
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,
+  additionalHandles:(frame,selector)=>frame===page.mainFrame()&&complexCatalog.length?genericMrsRepeatHandles(frame,complexCatalog,selector):[],
+  groupLabel:t=>t.protocolBinding?.complex?t.protocolBinding.rowIdentity.title:null,
+  addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
+    t.protocolBinding.rowIdentity.sn===add.protocolBinding.repeat.sn:null,
   owner:t=>t.protocolBinding?.complex?genericMrsComplexOwner(page,t):null,
   canSelect:async t=>{const b=t.protocolBinding;if(!b.complex||b.complex.mode!=='dropdown')return false;
    await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},

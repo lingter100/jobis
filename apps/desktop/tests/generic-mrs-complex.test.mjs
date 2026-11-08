@@ -10,6 +10,7 @@ import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {mrsComplexProjection} from '../src/mrs-complex-fields.mjs';
+import {captureGenericSourceGroup} from '../src/generic-source-group.mjs';
 
 const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=2');
 const item=(id,title,type,extra={})=>({itemSn:id,title,questionType:type,activeStatus:'ACTIVE',...extra});
@@ -96,4 +97,41 @@ test('잘못된 날짜를 자르지 않고 거절하며 월 표시만 투영한�
  assert.equal(mrsComplexProjection('2024-02-29',{mode:'month',part:1}),'2024-02');
  assert.throws(()=>mrsComplexProjection('2023-02-29',{mode:'month',part:1}));
  assert.equal(mrsComplexProjection('본문 원문',{mode:'text'}),'본문 원문');
+});
+
+test('모델이 관찰한 추가 제어로만 반복 행을 늘리고 첫 행과 원본 묶음 연결을 보존한다',{timeout:30000},async()=>{
+ const browser=await chromium.launch({headless:true});let policy,snapshot,coverage;
+ try{
+  const page=await browser.newPage(),journal={};coverage=createGenericCoverage();let writes=0;
+  await page.route('**/*',route=>{const r=route.request();if(r.method()!=='GET'){writes++;return route.abort();}
+   if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:r.url().includes('/step1?')?principal:initial,
+    headers:{'Access-Control-Allow-Origin':'https://wins21.recruiter.co.kr','Access-Control-Allow-Credentials':'true'}});
+   return route.fulfill({body:`<meta charset="utf-8"><section id="71"><button type="button">대학교</button></section>`,contentType:'text/html'});
+  });
+  await page.goto(target.pageUrl);await page.evaluate(({templates})=>{
+   localStorage.setItem('nmrs-access-token','synthetic');const root=document.getElementById('71');let count=0;
+   function add(){root.querySelector(':scope > button,:scope > .add')?.remove();const box=document.createElement('div');box.innerHTML=templates[count++];root.append(box.firstElementChild);
+    if(count===1)root.querySelector('p[mandatorytype]').textContent='- 대학교';else [...root.querySelectorAll('p[mandatorytype]')].forEach((p,i)=>p.textContent='- 대학교 '+(i+1));
+    const footer=document.createElement('div');footer.className='add';footer.innerHTML='<div><svg></svg><p>대학교</p></div>';footer.addEventListener('click',add);root.append(footer);
+   }
+   root.querySelector('button').addEventListener('click',add);
+  },{templates:[row('대학교',0),row('대학교',1)]});
+  const protocol=await createGenericMrsProtocol({page,journal,persist:async()=>{},assertCurrent:async()=>{}});
+  const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
+  policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,assertPublicUrl:async()=>{},assertCurrent:async()=>{},
+   authorize:async p=>({leaseId:'lease',requestSha256:genericPlanDigest(p),requests:[],expiresAt:new Date(Date.now()+55000).toISOString()})});
+  let original;
+  for(let i=0;i<2;i++){
+   snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,i+1);
+   const adds=[...snapshot.targets.values()].filter(t=>t.meta.name==='대학교 추가');assert.equal(adds.length,1);assert.equal(adds[0].protocolBinding.repeat.count,i);
+   if(i===1){const school=[...snapshot.targets.values()].find(t=>t.protocolBinding?.complex?.mode==='school');
+    const source=await captureGenericSourceGroup(snapshot,coverage,school);assert.equal(source.label,'대학교');assert.equal(source.repeatEvidence.kind,'explicit_add_control');}
+   const receipt=await executeGenericAction({page,snapshot,action:{action:'click',element_ref:adds[0].element.ref},checkAction:policy.checkAction,
+    journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+   await protocol.record(snapshot,receipt,null);await snapshot.close();snapshot=null;
+   if(!original)original=await page.locator('[id="71"]>.row').first().elementHandle();
+  }
+  assert.equal(await page.locator('[id="71"]>.row').count(),2);assert.equal(await original.evaluate(e=>e.isConnected&&e.parentElement.firstElementChild===e),true);
+  assert.deepEqual(journal.protocol.repeatedRows.map(r=>r.count),[0,1]);assert.equal(writes,0);await original.dispose();
+ }finally{await snapshot?.close();await policy?.close();await coverage?.close();await browser.close();}
 });
