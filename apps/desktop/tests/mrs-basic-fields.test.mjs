@@ -1,6 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from '../src/mrs-basic-fields.mjs';
+test('저장 이후 빈 코드/이름은 미선택이며 부분 코드·알 수 없는 값은 거절한다',()=>{
+ const spec={mode:'code_name',options:[{label:'부모',value:'P'}]};
+ for(const code of [null,''])for(const name of [null,''])assert.equal(mrsBasicStored({code,name},spec),'');
+ assert.equal(mrsBasicStored({code:'P',name:'부모'},spec),'부모');
+ assert.throws(()=>mrsBasicStored({code:null,name:'부모'},spec),/INPUT_NOT_READY/);
+ assert.throws(()=>mrsBasicStored({code:'other',name:''},spec),/INPUT_NOT_READY/);
+ assert.throws(()=>mrsBasicStored({code:null,name:null,extra:true},spec),/INPUT_NOT_READY/);
+});
 import {buildMrsDraftPlan,mrsDraftManifest} from '../src/mrs-draft-state.mjs';
 import {mrsTarget,mrsHash} from '../src/mrs-transfer.mjs';
 import {mrsReadbackFields} from '../src/mrs-readback.mjs';

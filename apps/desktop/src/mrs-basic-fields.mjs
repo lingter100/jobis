@@ -80,6 +80,8 @@ export function mrsBasicStored(value,spec){
   let code=value;
   if(spec.mode==='code_name'){
    require(value&&typeof value==='object'&&Object.keys(value).sort().join()==='code,name','PC_DRAFT_INPUT_NOT_READY');
+   // 저장 뒤 사이트가 미선택 칸을 null 대신 빈 코드/이름 객체로 반환한다.
+   if((value.code===null||value.code==='')&&(value.name===null||value.name===''))return '';
    code=value.code;
   }else if(spec.mode==='boolean')require(typeof value==='boolean','PC_DRAFT_INPUT_NOT_READY');
   else if(spec.mode==='number_code')require(Number.isSafeInteger(value),'PC_DRAFT_INPUT_NOT_READY');
