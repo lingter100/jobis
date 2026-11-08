@@ -1009,6 +1009,41 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
     pcAction(prepared,"request-authorize",request).andExpect(status().isConflict());
   }
+  @Test void mrsDraftBindsObservedStepAndReportsPreservationWithoutClaimingCompletion() throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=1",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/resume/step1";
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
+    var prepared=readyProgram();when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","click","element_ref","e0"),"synthetic"));
+    var input=proposalInput(prepared,1);input.put("pageOrigin",origin);input.put("elements",List.of(Map.of("ref","e0","tag","button","type","button","role","button","name","임시저장")));
+    var proposal=body(pcAction(prepared,"suggest",input).andExpect(status().isOk()));
+    var authorization=authorization(prepared,proposal,Map.of());var plan=(Map<String,Object>)authorization.get("plan");plan.put("origin",origin);plan.put("pageUrl",page);plan.put("operation","click");authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    var lease=body(pcAction(prepared,"authorize",authorization).andExpect(status().isOk()));
+    var base=fileRequest(prepared,proposal,Map.of(),lease,List.of(),"1".repeat(64));var proof=(Map<String,Object>)base.get("proof");proof.put("effect","draft_save");proof.put("draftIntentVerified",true);
+    var protocol=new HashMap<String,Object>(Map.of("adapter","mrs-step.v1","stage","draft_save","pageUrl",page,"fieldBindingSha256","d".repeat(64),"principalSha256","6".repeat(64),"beforeFormSha256","7".repeat(64),"afterFormSha256","7".repeat(64)));
+    var request=proofInput(base,"PUT",url,"application/json","1".repeat(64),800,protocol);
+    var wrong=new HashMap<>(protocol);wrong.put("pageUrl",origin+"/v1/applicant/resume-form/13?step=1");
+    pcAction(prepared,"request-authorize",proofInput(base,"PUT",url,"application/json","1".repeat(64),800,wrong)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_PROTOCOL_PAGE_CHANGED"));
+    pcAction(prepared,"request-authorize",request).andExpect(status().isOk());pcAction(prepared,"request-authorize",request).andExpect(status().isConflict());
+    var row=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));var grants=(List<Map<String,Object>>)FormObservationValidator.read((String)row.get("request_grants_json")).get("requests");
+    var receipt=baseReceipt(prepared,proposal,Map.of(),"click");receipt.put("verified",false);receipt.put("saveRequested",true);receipt.put("status","save_requested_unverified");receipt.put("network",networkHashes(grants));
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+    var result=deviceBody(prepared);result.put("status","save_requested_unverified");result.put("receipts",List.of(receipt));result.put("submissionAuthorized",false);
+    pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.receipts[0].protocolPreservation.adapter").value("mrs-step.v1"))
+      .andExpect(jsonPath("$.receipts[0].protocolPreservation.wholeFormComplete").value(false)).andExpect(jsonPath("$.persisted").value(false));
+  }
+  @Test void mrsUploadRequiresCurrentFileBindingAndRejectsRepeatTransmission() throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143";
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
+    var prepared=readyProgram();when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","upload","element_ref","e0"),"synthetic"));
+    var input=proposalInput(prepared,1);input.put("pageOrigin",origin);input.put("elements",List.of(Map.of("ref","e0","tag","input","type","file","role","","name","성적증명서","accept",List.of(".pdf"),"valuePresent",false)));
+    var proposal=body(pcAction(prepared,"suggest",input).andExpect(status().isOk()));var material=resolve(prepared,proposal);
+    var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");plan.put("origin",origin);plan.put("pageUrl",page);plan.put("operation","upload");authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    var lease=body(pcAction(prepared,"authorize",authorization).andExpect(status().isOk()));
+    var base=fileRequest(prepared,proposal,material,lease,List.of((String)material.get("sha256")),"1".repeat(64));
+    var protocol=Map.<String,Object>of("adapter","mrs-step.v1","stage","upload_file","pageUrl",page,"fieldBindingSha256","d".repeat(64));
+    pcAction(prepared,"request-authorize",proofInput(base,"POST",url.replace("143","117"),"multipart/form-data","1".repeat(64),500,protocol)).andExpect(status().isUnprocessableContent());
+    pcAction(prepared,"request-authorize",proofInput(base,"POST",url,"multipart/form-data","1".repeat(64),500,protocol)).andExpect(status().isOk());
+    pcAction(prepared,"request-authorize",proofInput(base,"POST",url,"multipart/form-data","2".repeat(64),500,protocol)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_FILE_ALREADY_SENT"));
+  }
   @Test void programNetworkLeaseBindsVerifiedRequestOnceAndStoresNoRawUrl() throws Exception {
     var prepared=readyEducationProgram("school","합성 학교");var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
     var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");plan.put("sourceScopeKey","d".repeat(64));
