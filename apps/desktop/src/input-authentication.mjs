@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { AgentError } from "./agent-client.mjs";
 import { inputSessionPolicy, captureInputState } from "./input-site-session.mjs";
+import { continueAuthenticatedMrsEntry } from './mrs-auth-continuation.mjs';
 
 /** 인증 화면에서는 이메일 등 일반 자료처럼 보이는 칸도 관찰하지 않는다. 값을 읽지 않는다. */
 export async function inputAuthenticationRequired(page, allowedOrigin) {
@@ -58,6 +59,10 @@ export async function openAuthenticatedInput({
     const saved = await sessions.load(device, job.applicationUrl);
     session = existingSession ?? await openPage(job.applicationUrl, signal, saved);
     await checkNow();
+    // 공고의 지원하기가 등록 화면을 열어도 유효한 기존 지원서가 있으면 재등록하지 않는다.
+    // 쓰기 세션 갱신 실패는 이 읽기 확인으로 무시하지 않는다.
+    if (!session.authenticationRequired)
+      await continueAuthenticatedMrsEntry(session.page, policy.origin, checkNow);
     if (!session.authenticationRequired && !(await inputAuthenticationRequired(session.page, policy.origin))) {
       // 저장 세션 확인 중 서버가 갱신한 쿠키까지 보관한다. 이전 로그인 창의 상태로 덮지 않는다.
       await sessions.save(device, job.applicationUrl,

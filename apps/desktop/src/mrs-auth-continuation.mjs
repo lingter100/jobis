@@ -1,0 +1,49 @@
+import { MRS_ORIGIN, MRS_API } from './mrs-transfer.mjs';
+
+/** 관찰한 공고별 로그인 주소와 같은 기존 지원서만 GET으로 확인한다. 생성·로그인은 하지 않는다. */
+export function mrsAuthenticationTarget(value, allowedOrigin) {
+  const url = new URL(value);
+  if (allowedOrigin !== MRS_ORIGIN || url.origin !== MRS_ORIGIN || url.username || url.password || url.hash ||
+      url.pathname !== '/v1/applicant/write-resume/login' ||
+      [...url.searchParams.keys()].sort().join() !== 'jobnoticeSn,systemKindCode' ||
+      url.searchParams.get('systemKindCode') !== 'MRS2' ||
+      !/^[1-9][0-9]{0,9}$/.test(url.searchParams.get('jobnoticeSn') ?? '')) return null;
+  const notice = url.searchParams.get('jobnoticeSn');
+  return {sourceUrl:url.href, pageUrl:`${MRS_ORIGIN}/v1/applicant/resume-form/${notice}?step=1`,
+    readUrl:`${MRS_API}/applicant/v1/resume/step1?recruitNoticeSn=${notice}`};
+}
+
+/** 인증값·지원자 값은 페이지 밖으로 반환하지 않는다. 새 연결의 같은 지원자 여부만 비교한다. */
+async function existingPrincipal(page, readUrl) {
+  return page.evaluate(async url => {
+    const token = localStorage.getItem('nmrs-access-token');
+    if (!token) return null;
+    try {
+      const response = await fetch(url, {method:'GET', credentials:'include', redirect:'error',
+        headers:{Authorization:'Bearer '+token}, signal:AbortSignal.timeout(10000)});
+      if (!response.ok) return null;
+      const text = await response.text(); if (text.length > 2_000_000) return null;
+      const principal = JSON.parse(text).stepResumeItemAnswerDto?.basicInfoGroupAnswers;
+      if (!principal || typeof principal !== 'object' || Array.isArray(principal) ||
+          !['name','mobilePhone','email'].every(key => typeof principal[key] === 'string' && principal[key].trim())) return null;
+      const bytes = new TextEncoder().encode(JSON.stringify(principal));
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), x=>x.toString(16).padStart(2,'0')).join('');
+    } catch { return null; }
+  }, readUrl);
+}
+
+export async function continueAuthenticatedMrsEntry(page, allowedOrigin, check) {
+  const target = mrsAuthenticationTarget(page.url(), allowedOrigin);
+  if (!target) return false;
+  await check();
+  const principal = await existingPrincipal(page, target.readUrl);
+  await check();
+  if (!principal) return false;
+  if (page.url() !== target.sourceUrl) throw Error('PC_MRS_AUTH_TARGET_CHANGED');
+  await page.goto(target.pageUrl, {waitUntil:'domcontentloaded',timeout:30000});
+  await check();
+  if (page.url() !== target.pageUrl || await existingPrincipal(page, target.readUrl) !== principal)
+    throw Error('PC_MRS_AUTH_PRINCIPAL_CHANGED');
+  await check();
+  return true;
+}
