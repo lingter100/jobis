@@ -104,6 +104,7 @@
 | [TS-0083](troubleshooting/0083-generic-public-entry-loading.md) | 공개 공고 API 차단으로 생긴 지원서 골격 화면 | desktop | 진행 중 |
 | [TS-0084](troubleshooting/0084-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
 | [TS-0085](troubleshooting/0085-electron-checksum-cache.md) | Electron 검증 파일 다운로드 장애 복구 | infra | 진행 중 |
+| [TS-0086](troubleshooting/0086-mrs-retained-resume.md) | 완료 입력을 숨긴 뒤 중단 재조회 실패 | desktop | 진행 중 |
 
 ## 실험
 
