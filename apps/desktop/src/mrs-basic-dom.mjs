@@ -6,23 +6,23 @@ const require=(ok)=>{if(!ok)throw Error('PC_INPUT_MRS_FIELD_CHANGED');};
 export function describeMrsBasicElement(element,spec){
  if(Array.isArray(spec))return spec.map(basic=>({basic,dom:describeMrsBasicElement(element,basic)})).filter(row=>row.dom!==null);
  const root=element.getRootNode();
- let box=null;
+ let box=null,exactScope=false;
  for(const scope of [...spec.scopes].reverse()){
   const found=[...root.querySelectorAll('[id]')].filter(e=>e.id===String(scope.sn));
   if(found.length>1)throw Error('PC_INPUT_MRS_FIELD_CHANGED');
-  if(found.length===1){if(!found[0].contains(element))return null;box=found[0];break;}
+  if(found.length===1){if(!found[0].contains(element))return null;box=found[0];exactScope=scope.sn===spec.sn;break;}
  }
  if(!box)return null;
  for(const scope of [...spec.scopes].reverse()){
   const found=[...box.querySelectorAll('span[aria-hidden="true"]')].filter(e=>e.textContent.trim()===scope.title&&
    e.nextElementSibling?.querySelector(':scope > p')?.textContent.trim()===scope.title).map(e=>e.parentElement);
   if(found.length>1)throw Error('PC_INPUT_MRS_FIELD_CHANGED');
-  if(found.length===1){if(!found[0].contains(element))return null;box=found[0];break;}
+  if(found.length===1){if(!found[0].contains(element))return null;box=found[0];exactScope=scope.sn===spec.sn;break;}
  }
  const shown=e=>e.isConnected&&e.checkVisibility({visibilityProperty:true})&&!e.disabled;
  if(!shown(element)||element.readOnly)return null;
  // 기간 단축 버튼은 입력칸이 아니다. 승인 날짜를 직접 입력하므로 계산 버튼을 필수값으로 취급하지 않는다.
- if(spec.mode==='date'&&element.tagName==='BUTTON'&&/^\d+\s*(?:개월|년|months?|years?)$/i.test(element.textContent.trim())&&
+ if(exactScope&&spec.mode==='date'&&element.tagName==='BUTTON'&&/^\d+\s*(?:개월|년|months?|years?)$/i.test(element.textContent.trim())&&
    [...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder).length===1)return {auxiliary:true};
  let controls=[];
  if(spec.mode==='radio'){
