@@ -84,7 +84,7 @@ export function mrsBasicStored(value,spec){
    if((value.code===null||value.code==='')&&(value.name===null||value.name===''))return '';
    code=value.code;
   }else if(spec.mode==='boolean')require(typeof value==='boolean','PC_DRAFT_INPUT_NOT_READY');
-  else if(spec.mode==='number_code')require(Number.isSafeInteger(value),'PC_DRAFT_INPUT_NOT_READY');
+  else if(spec.mode==='number_code')require(Number.isSafeInteger(value)||typeof value==='string'&&/^(?:0|[1-9][0-9]*)$/.test(value)&&Number.isSafeInteger(Number(value)),'PC_DRAFT_INPUT_NOT_READY');
   else require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');
   const options=spec.options.filter(o=>o.value===String(code));require(options.length===1,'PC_DRAFT_INPUT_NOT_READY');
   if(spec.mode==='code_name')require(value.name===null||value.name===''||value.name===options[0].label,'PC_DRAFT_INPUT_NOT_READY');

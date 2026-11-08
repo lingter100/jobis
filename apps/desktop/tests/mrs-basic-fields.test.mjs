@@ -9,6 +9,12 @@ test('저장 이후 빈 코드/이름은 미선택이며 부분 코드·알 수 
  assert.throws(()=>mrsBasicStored({code:'other',name:''},spec),/INPUT_NOT_READY/);
  assert.throws(()=>mrsBasicStored({code:null,name:null,extra:true},spec),/INPUT_NOT_READY/);
 });
+
+test('숫자 선택 코드는 사이트의 정수와 정수 문자열만 같은 공개 선택지로 읽는다',()=>{
+ const spec={mode:'number_code',options:[{label:'공식 홈페이지',value:'31'}]};
+ assert.equal(mrsBasicStored(31,spec),'공식 홈페이지');assert.equal(mrsBasicStored('31',spec),'공식 홈페이지');
+ for(const value of ['031','31.0',' 31','31e0','32',32,'9007199254740993'])assert.throws(()=>mrsBasicStored(value,spec),/INPUT_NOT_READY/);
+});
 import {buildMrsDraftPlan,mrsDraftManifest} from '../src/mrs-draft-state.mjs';
 import {mrsTarget,mrsHash} from '../src/mrs-transfer.mjs';
 import {mrsReadbackFields} from '../src/mrs-readback.mjs';
