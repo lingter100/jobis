@@ -62,6 +62,9 @@ public class ApplicationProfileService {
       require(startDate==null || startDate.isEmpty() || endDate==null || endDate.isEmpty() || startDate.compareTo(endDate)<=0,400,"PROFILE_PERIOD_INVALID","종료일은 시작일보다 빠를 수 없습니다.");
       require(startDate==null || startDate.isEmpty() || start==null || start.isEmpty() || startDate.startsWith(start+"-"),400,"PROFILE_PERIOD_INVALID","시작일과 시작 연월이 다릅니다.");
       require(endDate==null || endDate.isEmpty() || end==null || end.isEmpty() || endDate.startsWith(end+"-"),400,"PROFILE_PERIOD_INVALID","종료일과 종료 연월이 다릅니다.");
+      String enlistment=row.values().get("militaryStartDate"),discharge=row.values().get("militaryEndDate");
+      require(enlistment==null || enlistment.isEmpty() || discharge==null || discharge.isEmpty() || enlistment.compareTo(discharge)<=0,
+          400,"PROFILE_PERIOD_INVALID","전역일은 입대일보다 빠를 수 없습니다.");
     }
   }
   public ApplicationProfileView save(long owner,ApplicationProfileInput input) {
