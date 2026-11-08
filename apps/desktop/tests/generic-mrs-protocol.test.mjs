@@ -10,6 +10,8 @@ import {readGenericMrsExpectations,verifyGenericMrsStepReadback} from '../src/ge
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {createGenericPausedSessions} from '../src/generic-paused-session.mjs';
+import {buildMrsPreservedInputCheckpoint} from '../src/mrs-draft-state.mjs';
+import {mrsBasicCatalog} from '../src/mrs-basic-fields.mjs';
 
 test('MRS 완료 항목을 재입력 없이 중단 화면에서 대조하고 변경된 값은 거절한다',{timeout:20000},async()=>{
  const browser=await chromium.launch({headless:true});let snapshot,pauses,policy;
@@ -67,6 +69,22 @@ const config={item:{itemSn:1,sn:9000,title:'기본정보',childrenItemList:[
 ]}};
 const initial={recruitNoticeSn:12,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'preserved',email:'synthetic@example.invalid',birthday:null,gender:null},
  applySectorGroupAnswers:{applyChannelCodeSn:null},militaryGroupAnswers:{militaryItemAnswer:{militaryTypeCode:null,militaryPeriod:{startDate:null,endDate:null}}}}};
+test('중단 기본정보 체크포인트는 미확인 화면 기본값을 저장하지 않고 승인 원문만 보존한다',()=>{
+ const before={answer:structuredClone(initial),principal:structuredClone(initial),config},captured=structuredClone(initial);
+ captured.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday='2000-02-29T09:00';
+ captured.stepResumeItemAnswerDto.basicInfoGroupAnswers.gender='F';
+ captured.stepResumeItemAnswerDto.militaryGroupAnswers.militaryItemAnswer.militaryTypeCode='00';
+ const basic=mrsBasicCatalog(config).find(f=>f.label==='생년월일'),text='2000-02-29';
+ const snapshot={targets:new Map([[basic.name,{field:{kind:'TEXT',label:basic.label},meta:{platformBinding:{platform:'mrs2',name:basic.name}},mrsBasic:basic,state:{value:text}}]])};
+ const receipts=[{fieldRef:basic.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:genericHash(text)}];
+ const plan=buildMrsPreservedInputCheckpoint({target,before,body:Buffer.from(JSON.stringify(captured)),snapshot,receipts});
+ const actual=JSON.parse(plan.private.body).stepResumeItemAnswerDto;
+ assert.equal(actual.basicInfoGroupAnswers.birthday,'2000-02-29T09:00');
+ assert.equal(actual.basicInfoGroupAnswers.gender,null);assert.equal(actual.militaryGroupAnswers.militaryItemAnswer.militaryTypeCode,null);
+ assert.deepEqual(before.answer,initial);assert.equal(plan.after.fields.length,1);
+ captured.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday='2001-02-28T09:00';
+ assert.throws(()=>buildMrsPreservedInputCheckpoint({target,before,body:Buffer.from(JSON.stringify(captured)),snapshot,receipts}),/INPUT_NOT_READY/);
+});
 const html=`<meta charset="utf-8"><div id="9000"><input name="basicInfoGroupAnswers.name" value="preserved" readonly>
 <input id="birthday" placeholder="YYYY.MM.DD"><label>남<input type="radio" name="basicInfoGroupAnswers.gender" value="M"></label><label>여<input type="radio" name="basicInfoGroupAnswers.gender" value="F"></label>
 <button id="channel" type="button" onclick="choose()">경로 선택</button><input id="start" placeholder="입대일"><input id="end" placeholder="제대일">

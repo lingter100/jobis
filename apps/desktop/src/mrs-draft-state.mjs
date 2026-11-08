@@ -325,6 +325,32 @@ export function buildMrsDraftPlan({
   };
 }
 
+/** 미저장 화면 복구용: 확인한 기본정보만 현재 저장본에 합친다. 화면 기본 선택은 승인이 아니다. */
+export function buildMrsPreservedInputCheckpoint({target,before,body,snapshot,receipts}) {
+  require(target.step==='1'&&Buffer.isBuffer(body)&&body.length<2000000,'PC_DRAFT_CHECKPOINT_UNSUPPORTED');
+  const captured=JSON.parse(body.toString());
+  require(Object.keys(captured).sort().join()==='recruitNoticeSn,stepResumeItemAnswerDto'&&
+    String(captured.recruitNoticeSn)===target.notice,'PC_DRAFT_CHECKPOINT_TARGET_CHANGED');
+  const next=structuredClone(before.answer.stepResumeItemAnswerDto),paths=new Set();
+  for(const receipt of receipts){
+    const field=snapshot.targets.get(receipt.fieldRef),basic=field?.mrsBasic;
+    require(basic&&field.field.kind==='TEXT'&&equal(confirmedMrsBasic(before.config,basic.name),basic)&&
+      !paths.has(basic.name),'PC_DRAFT_CHECKPOINT_FIELD_UNCONFIRMED');paths.add(basic.name);
+    const value=at(captured.stepResumeItemAnswerDto,basic.path);
+    require(value!==undefined,'PC_DRAFT_CHECKPOINT_VALUE_MISSING');
+    let parent=next;
+    for(const key of basic.path.slice(0,-1)){
+      require(!['__proto__','constructor','prototype'].includes(key),'PC_DRAFT_CHECKPOINT_FIELD_UNCONFIRMED');
+      if(parent[key]==null)parent[key]={};
+      require(typeof parent[key]==='object'&&!Array.isArray(parent[key]),'PC_DRAFT_CHECKPOINT_STRUCTURE_CHANGED');parent=parent[key];
+    }
+    parent[basic.path.at(-1)]=structuredClone(value);
+  }
+  const checkpointBody=Buffer.from(JSON.stringify({recruitNoticeSn:captured.recruitNoticeSn,stepResumeItemAnswerDto:next}));
+  // 원문 해시·현재 공개 필드·기존 값 보존 검사는 일반 저장과 같은 경로로 수행한다.
+  return buildMrsDraftPlan({target,before,body:checkpointBody,snapshot,receipts,proofFor:()=>null});
+}
+
 export async function readMrsState(page, target) {
   return {
     answer: await readMrsStep(page, target),
