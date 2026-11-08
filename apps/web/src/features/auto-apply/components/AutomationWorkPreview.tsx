@@ -6,6 +6,7 @@ import { type AutomationInteractionState, useIsDesktop } from "@/lib/desktop";
 
 const stateText = {
   ai_running: "AI가 지원 페이지를 처리하고 있어요. 직접 수정하려면 아래 버튼을 눌러 주세요.",
+  paused: "자동 입력이 중단된 화면을 보관하고 있어요. 화면을 열어 현재 입력을 확인할 수 있어요.",
   pause_requested: "진행 중인 입력·파일 처리·저장이 끝나기를 기다리고 있어요. AI가 안전하게 멈추면 실제 작업 창이 열려요.",
   user_control: "열린 지원 페이지에서 직접 수정할 수 있어요. 지금은 AI가 조작하지 않아요.",
   resuming: "수정한 화면을 다시 확인하고 있어요. 확인이 끝나면 AI가 이어서 처리해요.",
@@ -72,7 +73,7 @@ function OwnedInteraction({ jobId }: { jobId?: string }) {
 
   async function transferControl() {
     if (!state.available || busy || !bridge?.takeControl || !bridge.returnControl) return;
-    const method = state.state === "ai_running" ? bridge.takeControl : state.state === "user_control" ? bridge.returnControl : null;
+    const method = ["ai_running", "paused"].includes(state.state) ? bridge.takeControl : state.state === "user_control" ? bridge.returnControl : null;
     if (!method) return;
     setBusy(true); setError("");
     try {
@@ -90,9 +91,9 @@ function OwnedInteraction({ jobId }: { jobId?: string }) {
     } finally { if (alive.current) setBusy(false); }
   }
 
-  const canTransfer = state.available && ["ai_running", "user_control"].includes(state.state);
+  const canTransfer = state.available && ["ai_running", "paused", "user_control"].includes(state.state);
   const statusMessage = state.reasonCode && reasonText[state.reasonCode] ? reasonText[state.reasonCode] :
-    state.available ? stateText[state.state] : "이 PC에서 조작할 작업 창이 없어요. 다른 PC에서 실행 중인 작업은 그 PC 앱에서 확인해 주세요.";
+    state.available ? state.executionPaused && state.state === "resuming" ? "작업 창 전환과 재개 가능 여부를 확인하고 있어요." : stateText[state.state] : "이 PC에서 조작할 작업 창이 없어요. 다른 PC에서 실행 중인 작업은 그 PC 앱에서 확인해 주세요.";
   return (
     <section aria-label="지원 페이지 직접 수정" className="space-y-2 rounded border p-3">
       <h3 className="font-medium">지원 페이지 직접 수정</h3>
@@ -101,9 +102,9 @@ function OwnedInteraction({ jobId }: { jobId?: string }) {
         {state.available && <p className="text-xs text-[#555]">{state.kind === "generic_question" ? "문항 확인" : "지원서 입력"} · 작업 {state.jobId.slice(0, 8)}</p>}
         <button type="button" disabled={busy || !canTransfer} onClick={() => void transferControl()}
           className="rounded border px-3 py-2 text-sm disabled:opacity-40">
-          {busy ? "요청 전달 중…" : state.available && state.state === "user_control" ? "AI 작업 이어가기" : "직접 수정하기"}
+          {busy ? "요청 전달 중…" : state.available && state.state === "user_control" ? state.executionPaused ? "작업 창 닫기" : "AI 작업 이어가기" : state.executionPaused ? "보관된 화면 열기" : "직접 수정하기"}
         </button>
-        <p className="text-xs text-[#555]">직접 수정하는 동안 AI는 기다려요. 이어가기를 누르면 바뀐 화면을 다시 확인하며, 승인한 자료와 충돌하면 덮어쓰지 않고 확인을 요청해요.</p>
+        <p className="text-xs text-[#555]">{state.executionPaused ? "작업 창을 닫아도 입력·저장·AI 실행은 재개되지 않아요. 다시 실행하려면 작업의 이어가기에서 현재 값과 승인을 확인해야 해요." : "직접 수정하는 동안 AI는 기다려요. 이어가기를 누르면 바뀐 화면을 다시 확인하며, 승인한 자료와 충돌하면 덮어쓰지 않고 확인을 요청해요."}</p>
         <p className="text-xs text-[#555]">새 동의·파일 전송·저장은 작업 범위에 따라 제한될 수 있어요. 직접 수정한 내용이 저장됐다고 자동으로 판단하지 않으며, 최종 제출은 자동으로 하지 않아요.</p>
       </>}
       {error && <p role="alert" className="text-sm">{error}</p>}
