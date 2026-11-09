@@ -67,10 +67,17 @@ public class CoverLetterAiService {
         || result.missingInformation() == null) throw CoverLetterAiException.invalidOutput();
     // HTML textarea maxlength와 JavaScript String.length가 사용하는 UTF-16 코드 단위로 검증한다.
     int characters = result.answer().length();
+    int minimumLength = minimumLength(maxLength);
+    int targetLength = targetLength(maxLength);
     if (characters != result.characterCount()
+        || result.minimumLength() != minimumLength
+        || result.targetLength() != targetLength
         || result.maxLength() != maxLength
         || maxLength > 0 && characters > maxLength
         || maxLength == 0 && characters > 1000) throw CoverLetterAiException.invalidOutput();
+    if (minimumLength > 0 && characters < minimumLength) {
+      throw CoverLetterAiException.lengthTargetNotMet();
+    }
 
     var reasons = validatedTextList(result.reasons(), 1, 8, 1000);
     var missingInformation = validatedTextList(result.missingInformation(), 0, 8, 1000);
@@ -92,11 +99,21 @@ public class CoverLetterAiService {
         result.model(),
         result.answer(),
         characters,
+        minimumLength,
+        targetLength,
         maxLength,
         reasons,
         evidence,
         missingInformation,
         result.safetyTrimmed());
+  }
+
+  private static int minimumLength(int maxLength) {
+    return maxLength > 0 ? (maxLength * 90 + 99) / 100 : 0;
+  }
+
+  private static int targetLength(int maxLength) {
+    return maxLength > 0 ? (maxLength * 97 + 99) / 100 : 0;
   }
 
   private static List<String> validatedTextList(

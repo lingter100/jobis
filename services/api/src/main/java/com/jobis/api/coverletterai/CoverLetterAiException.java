@@ -48,6 +48,13 @@ public class CoverLetterAiException extends RuntimeException {
         "AI 응답을 안전하게 적용할 수 없습니다. 다시 생성해 주세요.");
   }
 
+  static CoverLetterAiException lengthTargetNotMet() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET",
+        "AI 답변이 목표 분량에 미치지 못했습니다. 다시 생성해 주세요.");
+  }
+
   static CoverLetterAiException outputTruncated() {
     return new CoverLetterAiException(
         HttpStatus.BAD_GATEWAY,

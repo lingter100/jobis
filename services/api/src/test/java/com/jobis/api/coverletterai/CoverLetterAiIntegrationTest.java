@@ -23,17 +23,20 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest(
     properties = {
-      "spring.datasource.url=jdbc:h2:mem:coverletterai;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+      "spring.datasource.url=jdbc:h2:mem:coverletterai;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=0",
       "spring.jpa.hibernate.ddl-auto=none",
       "spring.sql.init.mode=always",
       "spring.sql.init.schema-locations=classpath:experience-test-schema.sql"
     })
 @AutoConfigureMockMvc
+// DB 초기화만으로는 회원별 사용 횟수 메모리가 초기화되지 않는다. 시험마다 실제 제한기를 새로 만든다.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class CoverLetterAiIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
@@ -62,8 +65,10 @@ class CoverLetterAiIntegrationTest {
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano",
-                "저장 경험을 근거로 문제를 개선했습니다.",
-                22,
+                "가".repeat(679),
+                679,
+                630,
+                679,
                 700,
                 List.of("경험과 질문을 연결했습니다."),
                 List.of(
@@ -86,6 +91,8 @@ class CoverLetterAiIntegrationTest {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(header().exists("X-Request-ID"))
         .andExpect(jsonPath("$.model").value("gpt-5.4-nano"))
+        .andExpect(jsonPath("$.minimumLength").value(630))
+        .andExpect(jsonPath("$.targetLength").value(679))
         .andExpect(jsonPath("$.evidence.length()").value(1))
         .andExpect(jsonPath("$.evidence[0].title").value("내 경험"));
 
@@ -131,7 +138,16 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano", "짧은 답변", 99, 700, List.of("이유"), List.of(), List.of(), false));
+                "gpt-5.4-nano",
+                "짧은 답변",
+                99,
+                630,
+                679,
+                700,
+                List.of("이유"),
+                List.of(),
+                List.of(),
+                false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
                 .with(owner(1))
@@ -141,6 +157,33 @@ class CoverLetterAiIntegrationTest {
         .andExpect(status().isBadGateway())
         .andExpect(header().exists("X-Request-ID"))
         .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_INVALID_OUTPUT"))
+        .andExpect(jsonPath("$.details.requestId").isString());
+  }
+
+  @Test
+  void rejectsAnswerBelowNinetyPercentOfDisplayedLimit() throws Exception {
+    when(gateway.generate(any(), anyString()))
+        .thenReturn(
+            new CoverLetterAiResult(
+                "gpt-5.4-nano",
+                "가".repeat(629),
+                629,
+                630,
+                679,
+                700,
+                List.of("이유"),
+                List.of(),
+                List.of(),
+                false));
+    mvc.perform(
+            post("/api/v1/cover-letter-ai/suggestions")
+                .with(owner(1))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body("draft", "", true)))
+        .andExpect(status().isBadGateway())
+        .andExpect(header().exists("X-Request-ID"))
+        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"))
         .andExpect(jsonPath("$.details.requestId").isString());
   }
 
@@ -165,7 +208,16 @@ class CoverLetterAiIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano", "😀", 2, 700, List.of("이유"), List.of(), List.of(), false));
+                "gpt-5.4-nano",
+                "가".repeat(628) + "😀",
+                630,
+                630,
+                679,
+                700,
+                List.of("이유"),
+                List.of(),
+                List.of(),
+                false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
                 .with(owner(1))
@@ -173,7 +225,7 @@ class CoverLetterAiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body("draft", "", true)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.characterCount").value(2));
+        .andExpect(jsonPath("$.characterCount").value(630));
   }
 
   @Test
@@ -182,8 +234,10 @@ class CoverLetterAiIntegrationTest {
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano",
-                "합성 답변",
-                5,
+                "가".repeat(630),
+                630,
+                630,
+                679,
                 700,
                 java.util.Collections.singletonList(null),
                 List.of(),
