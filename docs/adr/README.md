@@ -168,3 +168,4 @@
 | [0144](0144-question-cache-and-local-login.md) | 지원 문항의 DB 우선 재사용과 PC 로그인 경계 | 승인 |
 | [0145](0145-generic-question-model-and-local-preview.md) | 범용 모델의 읽기 전용 문항 수집과 PC 화면 확인 | 승인 |
 | [0146](0146-live-browser-handoff.md) | 동일 작업 브라우저의 사용자 조작 전환 | 승인 |
+| [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |

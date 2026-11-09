@@ -19,7 +19,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import images, recommend, semantic
+from app import images, nl_jobs, nl_query, recommend, semantic, worker_auth
 from app.ai import central_analysis
 from app.ai.automation_model_relay import router as automation_model_relay_router, start_model_relay_from_env
 from app.ai.cover_letter_router import router as cover_letter_router
@@ -343,7 +343,7 @@ class RecommendConditions(BaseModel):
     """필수 조건. 같은 조건 안은 OR, 조건끼리는 AND. 비우면 그 조건으로 거르지 않는다."""
     model_config = ConfigDict(extra="forbid")
     categories: list[Annotated[str, Field(max_length=30)]] = Field(default=[], max_length=12)
-    employmentTypes: list[Literal["신입", "경력", "인턴", "계약직"]] = Field(default=[], max_length=4)
+    employmentTypes: list[Literal["신입", "경력", "정규직", "인턴", "계약직"]] = Field(default=[], max_length=5)
     companyTypes: list[Literal["대기업", "공기업", "중견기업", "기타기업"]] = Field(default=[], max_length=4)
     regions: list[Literal[tuple(recommend.REGION_NAMES)]] = Field(default=[], max_length=len(recommend.REGION_NAMES))
 
@@ -376,6 +376,61 @@ def recommendations(body: RecommendRequest):
     _share_categories(engine)
     result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
     return {**result, "notice": ANALYSIS_NOTICE}
+
+
+class ParseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+
+# 작업자 토큰 원문은 서버에 두지 않는다. SHA-256 해시만 설정한다 (app/worker_auth.py)
+NL_WORKER_TOKEN_SHA256 = worker_auth.configured("NL_WORKER_TOKEN_SHA256")
+NL_MODEL_WAIT_SEC = float(os.environ.get("NL_MODEL_WAIT_SEC", "8"))
+
+
+@app.post("/api/v1/job-postings/recommendations/parse")
+def parse_recommendation_query(body: ParseRequest):
+    """자연어 질의 → 추천 조건·기술 (S15P31B103-331). 문장은 저장하지 않는다.
+    GPU 모델 작업자가 연결돼 있으면 모델 해석을 쓰고, 없거나 늦으면 규칙 해석을 쓴다(source로 구분)."""
+    rule = nl_query.parse(body.text)
+    model = nl_jobs.clean(nl_jobs.ask(body.text, NL_MODEL_WAIT_SEC)) if NL_WORKER_TOKEN_SHA256 else None
+    if model is None:
+        reason = "model_not_configured" if not NL_WORKER_TOKEN_SHA256 else (
+            "worker_offline" if not nl_jobs.worker_alive() else "model_timeout_or_invalid")
+        return {**rule, "fallbackReason": reason}
+    # 규칙이 찾은 칸은 규칙 값, 규칙이 비운 칸만 모델 값을 쓴다(EXP-0165: 두 평가 세트 모두 가장 높음).
+    # 규칙은 명시 단어에 정밀하고, 모델은 간접 표현("병원에서 환자 돌보는 일")을 보완한다. 기술은 둘을 합친다.
+    conditions = {key: rule["conditions"][key] or values for key, values in model["conditions"].items()}
+    skills = list(dict.fromkeys([*model["skills"], *rule["profile"]["skills"]]))[:20]
+    return {"conditions": conditions, "profile": {**rule["profile"], "skills": skills}, "source": "model"}
+
+
+def _nl_worker(request: Request):
+    if not worker_auth.check(NL_WORKER_TOKEN_SHA256, request.headers.get("x-nl-worker-token", "")):
+        raise HTTPException(404, detail="Not Found")  # 설정·토큰이 맞지 않으면 경로 존재도 알리지 않는다
+
+
+@app.get("/api/v1/nl-worker/next")
+def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20):
+    """GPU 작업자의 long poll. 일감이 없으면 204."""
+    _nl_worker(request)
+    job = nl_jobs.next_job(wait)
+    if job is None:
+        return Response(status_code=204)
+    return {"id": job["id"], "text": job["text"], "allowed": nl_jobs.ALLOWED}
+
+
+class WorkerResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    conditions: dict = Field(default_factory=dict)
+    profile: dict = Field(default_factory=dict)
+
+
+@app.post("/api/v1/nl-worker/results/{job_id}")
+def nl_worker_result(job_id: Annotated[str, Field(max_length=20)], body: WorkerResult, request: Request):
+    _nl_worker(request)
+    nl_jobs.submit(job_id, body.model_dump())
+    return {"ok": True}
 
 
 @app.get("/api/v1/job-postings/{posting_id}/similar")

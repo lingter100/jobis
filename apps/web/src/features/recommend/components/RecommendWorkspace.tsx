@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CircleAlert, CircleCheck, Sparkles, X } from "lucide-react";
+import { CircleAlert, CircleCheck, MessageSquareText, Sparkles, X } from "lucide-react";
 
 import { experienceApi, type Experience } from "@/features/experience/api";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
 import {
   fetchRecommendations,
+  parseRecommendQuery,
   REGIONS,
   type RecommendConditions,
   type RecommendResult,
@@ -97,6 +98,8 @@ export function RecommendWorkspace() {
   const [result, setResult] = useState<RecommendResult | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [parsedBy, setParsedBy] = useState<"model" | "rule" | null>(null);
 
   useEffect(() => {
     // 로그인한 회원이면 저장한 경험을 추천에 쓴다. 로그인하지 않았으면 조건·기술만 쓴다.
@@ -115,21 +118,43 @@ export function RecommendWorkspace() {
     setSkillInput("");
   }
 
-  async function submit() {
+  async function submit(
+    nextConditions: RecommendConditions = conditions,
+    nextSkills: string[] = skills,
+    extraExperiences: string[] = [],
+  ) {
     setState("loading");
     setError("");
-    save({ conditions, skills, useExperiences });
+    save({ conditions: nextConditions, skills: nextSkills, useExperiences });
     const chosen = useExperiences && experiences ? experiences : [];
     const profile = {
-      skills: Array.from(new Set([...skills, ...chosen.flatMap((e) => e.skills)])).slice(0, 50),
-      keywords: conditions.categories.slice(0, 20),
-      experiences: chosen.slice(0, 30).map(experienceText),
+      skills: Array.from(new Set([...nextSkills, ...chosen.flatMap((e) => e.skills)])).slice(0, 50),
+      keywords: nextConditions.categories.slice(0, 20),
+      experiences: [...extraExperiences, ...chosen.map(experienceText)].slice(0, 30),
     };
     try {
-      setResult(await fetchRecommendations(conditions, profile));
+      setResult(await fetchRecommendations(nextConditions, profile));
       setState("idle");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "추천을 불러오지 못했습니다.");
+      setState("error");
+    }
+  }
+
+  async function submitQuery() {
+    const text = query.trim();
+    if (!text) return;
+    setState("loading");
+    setError("");
+    try {
+      const parsed = await parseRecommendQuery(text);
+      const nextSkills = Array.from(new Set([...parsed.profile.skills, ...skills])).slice(0, 50);
+      setConditions(parsed.conditions);
+      setSkills(nextSkills);
+      setParsedBy(parsed.source);
+      await submit(parsed.conditions, nextSkills, parsed.profile.experiences);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "문장을 해석하지 못했습니다.");
       setState("error");
     }
   }
@@ -149,6 +174,48 @@ export function RecommendWorkspace() {
           빼지 않고 &lsquo;확인 필요&rsquo;로 알려 드립니다.
         </p>
       </header>
+
+      <section className="flex flex-col gap-3 rounded-lg border border-primary/40 bg-[#f5fafd] p-5 md:p-6">
+        <label
+          htmlFor="recommend-query"
+          className="flex items-center gap-2 text-sm font-semibold text-[#333]"
+        >
+          <MessageSquareText aria-hidden className="size-4 text-primary" />
+          문장으로 찾기
+        </label>
+        <textarea
+          id="recommend-query"
+          value={query}
+          maxLength={1000}
+          rows={2}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submitQuery();
+            }
+          }}
+          placeholder="예: 서울에서 신입으로 AI 개발 쪽, Python이랑 LLM 써 본 경험을 살릴 수 있는 곳"
+          className="resize-none rounded-md border border-[#ddd] bg-white px-3 py-2 text-sm outline-none focus:border-primary"
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void submitQuery()}
+            disabled={state === "loading" || !query.trim()}
+            className="rounded-md bg-primary px-5 py-2 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {state === "loading" ? "찾는 중…" : "문장으로 추천 받기"}
+          </button>
+          {parsedBy && (
+            <span className="text-xs text-[#666]">
+              {parsedBy === "model"
+                ? "AI 모델이 문장을 해석해 아래 조건을 골랐어요. 고쳐서 다시 추천받을 수 있어요."
+                : "문장에서 찾은 조건을 아래에 골라 두었어요. 고쳐서 다시 추천받을 수 있어요."}
+            </span>
+          )}
+        </div>
+      </section>
 
       <section className="flex flex-col gap-6 rounded-lg border border-[#ddd] bg-white p-5 md:p-6">
         <ChipGroup
@@ -226,7 +293,7 @@ export function RecommendWorkspace() {
 
         <button
           type="button"
-          onClick={submit}
+          onClick={() => void submit()}
           disabled={state === "loading"}
           className="self-start rounded-md bg-primary px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
         >
