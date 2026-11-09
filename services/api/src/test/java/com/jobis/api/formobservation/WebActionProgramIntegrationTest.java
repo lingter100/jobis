@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:web-action-program;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.jpa.hibernate.ddl-auto=none","spring.sql.init.mode=always","FORM_WORKSPACE_ENABLED=true","WEB_ACTION_PROGRAM_ENABLED=true",
-    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V41__create_generic_action_program.sql,classpath:db/migration/V42__bind_generic_action_file_set.sql,classpath:db/migration/V43__create_generic_action_recheck.sql,classpath:db/migration/V44__create_generic_action_resume.sql,classpath:db/migration/V45__bind_source_allocation_policy.sql,classpath:db/migration/V46__bind_protocol_recovery_source.sql"})
+    "spring.sql.init.schema-locations=classpath:experience-test-schema.sql,classpath:career-material-test-schema.sql,classpath:cover-letter-test-schema.sql,classpath:application-profile-test-schema.sql,classpath:input-approval-test-schema.sql,classpath:input-job-test-schema.sql,classpath:db/migration/V41__create_generic_action_program.sql,classpath:db/migration/V42__bind_generic_action_file_set.sql,classpath:db/migration/V43__create_generic_action_recheck.sql,classpath:db/migration/V44__create_generic_action_resume.sql,classpath:db/migration/V45__bind_source_allocation_policy.sql,classpath:db/migration/V46__bind_protocol_recovery_source.sql,classpath:db/migration/V49__record_action_approval_renewal.sql"})
 class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Autowired InputJobService jobs;
   @Autowired WebActionRecheckService rechecks;
@@ -252,6 +252,38 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var next=new Prepared(job,program);pcAction(next,"suggest",proposalInput(next,1)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_SEQUENCE_CHANGED"));
     proposal(next,2);
     var old=authorization(next,proposal,material);pcAction(next,"authorize",old).andExpect(status().isConflict());
+  }
+  @Test void ownerCanRenewStoppedApprovalWithoutChangingReceiptsOrStartingWrites() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);var receipt=verifiedFill(prepared,proposal,material);
+    stopProgram(prepared,List.of(receipt));var old=java.time.Instant.parse("2020-01-01T00:00:00Z");
+    jdbc.update("UPDATE automation_input_job SET expires_at=? WHERE id=?",java.sql.Timestamp.from(old),prepared.job.get("id"));
+    jdbc.update("UPDATE automation_action_program SET expires_at=? WHERE id=?",java.sql.Timestamp.from(old),prepared.program.get("id"));
+    var before=jdbc.queryForMap("SELECT state,result_json,lease_hash FROM automation_input_job WHERE id=?",prepared.job.get("id"));
+    var leaseBefore=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"));
+    var input=Map.of("id",UUID.randomUUID().toString(),"programId",prepared.program.get("id"),"expectedOwnerId","1",
+        "expectedExpiresAt",old.toString(),"materialScopeHash",prepared.program.get("materialScopeHash"));
+    String path="/api/v1/automation-input/jobs/"+prepared.job.get("id")+"/action-program/renew";
+    mvc.perform(post(path).with(owner(1)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))).andExpect(status().isForbidden());
+    var renewed=body(mvc.perform(post(path).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))).andExpect(status().isOk()));
+    assertThat(jdbc.queryForMap("SELECT state,result_json,lease_hash FROM automation_input_job WHERE id=?",prepared.job.get("id"))).isEqualTo(before);
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE program_id=?",prepared.program.get("id"))).isEqualTo(leaseBefore);
+    var retry=body(mvc.perform(post(path).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))).andExpect(status().isOk()));
+    assertThat(retry.get("expiresAt")).isEqualTo(renewed.get("expiresAt"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_approval_renewal WHERE job_id=?",Integer.class,prepared.job.get("id"))).isEqualTo(1);
+    var resumed=body(pcAction(prepared,"resume",resumeInput(prepared,1,List.of(receipt))).andExpect(status().isOk()));
+    assertThat(((Map<?,?>)resumed.get("program")).get("expiresAt")).isEqualTo(renewed.get("expiresAt"));
+  }
+  @Test void renewalRejectsChangedMaterialAndRevokedProgram() throws Exception {
+    var prepared=readyProgram();stopProgram(prepared,List.of());
+    var input=Map.of("id",UUID.randomUUID().toString(),"programId",prepared.program.get("id"),"expectedOwnerId","1",
+        "expectedExpiresAt",prepared.program.get("expiresAt"),"materialScopeHash",prepared.program.get("materialScopeHash"));
+    String path="/api/v1/automation-input/jobs/"+prepared.job.get("id")+"/action-program/renew";
+    jdbc.update("UPDATE cover_letter SET revision=revision+1 WHERE id=?",document);
+    mvc.perform(post(path).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input))).andExpect(status().isConflict());
+    jdbc.update("UPDATE automation_action_program SET state='revoked' WHERE id=?",prepared.program.get("id"));
+    mvc.perform(post(path).with(owner(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RENEW_CHANGED"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_approval_renewal WHERE job_id=?",Integer.class,prepared.job.get("id"))).isZero();
   }
   @Test void readOnlyPreparedLeaseCanResumeButOldSequenceCannotAuthorize() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);stopProgram(prepared,List.of());

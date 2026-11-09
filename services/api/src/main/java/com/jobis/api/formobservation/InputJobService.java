@@ -226,6 +226,17 @@ public class InputJobService {
   Map<String,Object> actionResumeTarget(long owner,String id) {
     var row=row(owner,id);return work.gateway.materialTarget(row.posting,row.position);
   }
+  Instant renewActionApproval(long owner,String id,String deviceId,Map<String,Object> target) {
+    work.enabled();require(webActionProgramEnabled,503,"WEB_ACTION_PROGRAM_NOT_CONFIGURED");
+    lock(owner);device(owner,deviceId);var row=row(owner,id);
+    require(row.device.equals(deviceId)&&"needs_review".equals(row.state),409,"WEB_ACTION_RENEW_UNAVAILABLE");
+    require(row.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
+    require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_input_job WHERE device_id=? AND id<>? AND state IN ('queued','observing','waiting_auth','awaiting_approval','input_queued','applying')",Integer.class,deviceId,id)==0,409,"INPUT_DEVICE_BUSY");
+    Instant expires=now().plusSeconds(1200),deviceExpires=work.jdbc.queryForObject("SELECT expires_at FROM pc_question_device WHERE device_id=?",Timestamp.class,deviceId).toInstant();
+    if(expires.isAfter(deviceExpires))expires=deviceExpires;
+    work.jdbc.update("UPDATE automation_input_job SET expires_at=?,updated_at=? WHERE id=? AND member_id=?",Timestamp.from(expires),Timestamp.from(now()),id,owner);
+    return expires;
+  }
   void actionResumeValidate(long owner,String device,String id,String oldToken,Map<String,Object> target) {
     lock(owner);device(owner,device);var row=row(owner,id);
     require(row.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
