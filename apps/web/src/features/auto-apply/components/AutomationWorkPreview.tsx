@@ -93,7 +93,7 @@ function OwnedInteraction({ jobId }: { jobId?: string }) {
 
   const canTransfer = state.available && ["ai_running", "paused", "user_control"].includes(state.state);
   const statusMessage = state.reasonCode && reasonText[state.reasonCode] ? reasonText[state.reasonCode] :
-    state.available ? state.executionPaused && state.state === "resuming" ? "작업 창 전환과 재개 가능 여부를 확인하고 있어요." : stateText[state.state] : "이 PC에서 조작할 작업 창이 없어요. 다른 PC에서 실행 중인 작업은 그 PC 앱에서 확인해 주세요.";
+    state.available ? state.executionPaused && state.state === "user_control" ? "중단된 화면의 입력 내용만 확인해 주세요. 이 창에서는 새 업로드·저장 요청이 차단돼요. 수동 임시저장을 누르지 말고 Jobis의 이어가기를 이용해 주세요." : state.executionPaused && state.state === "resuming" ? "작업 창 전환과 재개 가능 여부를 확인하고 있어요." : stateText[state.state] : "이 PC에서 조작할 작업 창이 없어요. 다른 PC에서 실행 중인 작업은 그 PC 앱에서 확인해 주세요.";
   return (
     <section aria-label="지원 페이지 직접 수정" className="space-y-2 rounded border p-3">
       <h3 className="font-medium">지원 페이지 직접 수정</h3>

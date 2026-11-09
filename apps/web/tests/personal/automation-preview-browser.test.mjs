@@ -59,7 +59,10 @@ test('실제 창은 중단 확인 뒤 조작하고 이어가기 재관찰·만�
     window.jobisAutomation.returnControl=async request=>{window.calls.push({method:'held-close',request});window.control={...window.control,state:'paused',revision:9};return{...window.control};};
   });
   const heldOpen=page.getByRole('button',{name:'보관된 화면 열기',exact:true});await heldOpen.waitFor();
-  await heldOpen.click();await page.getByRole('button',{name:'작업 창 닫기',exact:true}).click();
+  await heldOpen.click();
+  await page.getByRole('status').filter({hasText:'이 창에서는 새 업로드·저장 요청이 차단돼요.'}).waitFor();
+  assert.equal(await page.getByText('열린 지원 페이지에서 직접 수정할 수 있어요. 지금은 AI가 조작하지 않아요.',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'작업 창 닫기',exact:true}).click();
   await heldOpen.waitFor();assert.equal(await page.getByRole('button',{name:'AI 작업 이어가기',exact:true}).count(),0);
   assert.deepEqual(await page.evaluate(()=>window.calls.slice(2).map(c=>c.method)),['held-open','held-close']);
   await page.getByText('작업 창을 닫아도 입력·저장·AI 실행은 재개되지 않아요. 다시 실행하려면 작업의 이어가기에서 현재 값과 승인을 확인해야 해요.',{exact:true}).waitFor();
