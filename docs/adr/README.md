@@ -175,3 +175,4 @@
 | [0151](0151-personal-required-material-budget.md) | 누락된 지원 기본정보의 중앙 보관과 승인 자료 총량 | 승인 |
 | [0152](0152-generic-mrs-protocol.md) | 범용 입력 실행기와 MRS 저장 프로토콜 연결 | 제안 |
 | [0153](0153-optional-review-draft-preservation.md) | 빈 선택 항목 검토와 초안 보존의 분리 | 제안 |
+| [0154](0154-saved-stage-read-only-navigation.md) | 저장 완료 단계의 읽기 전용 이동 | 제안 |
