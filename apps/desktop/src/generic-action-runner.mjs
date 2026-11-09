@@ -14,7 +14,7 @@ import { genericStageReconsideration,genericStageObservation } from './generic-s
 import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
-import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
+import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
@@ -272,7 +272,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const rejectedOptions=coverage.currentFields(snapshot).filter(field=>!coverage.identityAmbiguous(snapshot,field.elementRef))
         .flatMap(field=>(journal.optionReconsiderations??[]).filter(row=>row.fieldKey===field.fieldKey&&row.stateSha256)
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
-      const availableObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
+      const exhaustedAdds=await genericExhaustedAddControls(snapshot,coverage,journal);
+      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
       const decisionObservation=genericFileFocus(genericStageObservation(availableObservation,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot));
       delete journal.pendingFileFocus;
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
@@ -423,7 +424,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(program.sourceAllocationContract==='source-record-allocation.v1'&&!sourceBinding&&materialTarget&&
         ['fill','select','check'].includes(proposal.suggestion.action)&&
         new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef).map(item=>item.sourceRecordRef)).size>1){
-        const group=await captureGenericSourceGroup(snapshot,coverage,materialTarget);
+        const group=await captureGenericSourceGroup(snapshot,coverage,materialTarget,{elements:request.elements,
+          bindings:journal.sourceBindings,acknowledged:journal.acknowledgedOperations});
         if(group){
           genericRequire(typeof transport.allocateSource==='function','PC_GENERIC_SOURCE_ALLOCATION_UNAVAILABLE');
           journal.sourceGroupAttempts??=[];journal.sourceGroupAttempts.push({sequence,sourceScopeKey,observation:group,state:'pending',writeDispatched:false});

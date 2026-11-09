@@ -97,14 +97,29 @@ async function captureSourceGroup(snapshot,coverage,target){
 }
 
 /** 같은 관찰의 다른 기존 카드도 보존한다. 값은 이미 중앙에 묶인 관찰의 해시로만 대조한다. */
-export async function captureGenericSourceGroup(snapshot,coverage,target){
-  const group=await captureSourceGroup(snapshot,coverage,target);
+function confirmedBinding(scope,bindings,acknowledged){
+  const binding=bindings?.[scope],receipt=binding?.receipt;
+  return binding?.sourceScopeKey===scope&&receipt?.sourceScopeKey===scope&&receipt.verified===true&&
+    receipt.materialRef?.startsWith(binding.sourceRecordRef+':')&&acknowledged.includes(receipt.operationId);
+}
+
+export async function captureGenericSourceGroup(snapshot,coverage,target,{elements=snapshot.observation.elements,bindings={},acknowledged=[]}={}){
+  const allowed=new Set(elements.map(e=>e.ref));
+  const project=group=>{
+    if(!group)return null;
+    group.fieldRefs=group.fieldRefs.filter(ref=>allowed.has(ref));
+    genericRequire(group.fieldRefs.length>=2,'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE');
+    if(group.repeatEvidence.kind==='explicit_add_control')genericRequire(allowed.has(group.repeatEvidence.addControlRef),
+      'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE');
+    return group;
+  };
+  const group=project(await captureSourceGroup(snapshot,coverage,target));
   if(!group)return null;
   const scopes=new Map();
   for(const field of coverage.currentFields(snapshot)){
     if(field.kind!=='field')continue;
     const scope=coverage.scope(snapshot,field.elementRef);
-    if(!scope||scope===group.sourceScopeKey)continue;
+    if(!scope||scope===group.sourceScopeKey||confirmedBinding(scope,bindings,acknowledged))continue;
     if(!scopes.has(scope))scopes.set(scope,[]);
     scopes.get(scope).push(field.elementRef);
   }
@@ -112,7 +127,7 @@ export async function captureGenericSourceGroup(snapshot,coverage,target){
   for(const refs of scopes.values()){
     const occupied=refs.map(ref=>snapshot.targets.get(ref)).find(item=>item?.element.valuePresent===true);
     if(!occupied)continue;
-    const other=await captureSourceGroup(snapshot,coverage,occupied);
+    const other=project(await captureSourceGroup(snapshot,coverage,occupied));
     // 단순 기본정보 fieldset 등 반복 구조가 아닌 영역을 원본 예약으로 해석하지 않는다.
     if(!other)continue;
     genericRequire(other.fieldRefs.every(ref=>!seen.has(ref)&&!coverage.identityAmbiguous(snapshot,ref)),
@@ -127,6 +142,23 @@ export async function captureGenericSourceGroup(snapshot,coverage,target){
   }
   group.otherOccupiedGroups=otherOccupiedGroups;
   return group;
+}
+
+/** 중앙 배정의 호환 원본이 모두 확인됐을 때만 같은 반복 영역의 불필요한 추가를 막는다. */
+export async function genericExhaustedAddControls(snapshot,coverage,journal){
+  const bindings=journal.sourceBindings??{},ack=journal.acknowledgedOperations??[],controls=new Map();
+  const confirmed=new Set(Object.keys(bindings).filter(scope=>confirmedBinding(scope,bindings,ack)).map(scope=>bindings[scope].sourceRecordRef));
+  for(const [scope,allocation] of Object.entries(journal.sourceAllocations??{})){
+    if(!confirmedBinding(scope,bindings,ack)||!Array.isArray(allocation.eligibleSourceRecordRefs)||!allocation.eligibleSourceRecordRefs.length)continue;
+    const field=coverage.currentFields(snapshot).find(field=>field.kind==='field'&&coverage.scope(snapshot,field.elementRef)===scope);
+    if(!field)continue;
+    const group=await captureSourceGroup(snapshot,coverage,snapshot.targets.get(field.elementRef));
+    const ref=group?.repeatEvidence.addControlRef;
+    if(!ref||!group.instructionCoverage.complete||!snapshot.targets.has(ref))continue;
+    if(!controls.has(ref))controls.set(ref,new Set());
+    for(const record of allocation.eligibleSourceRecordRefs)controls.get(ref).add(record);
+  }
+  return [...controls].filter(([,records])=>[...records].every(record=>confirmed.has(record))).map(([ref])=>ref);
 }
 
 /** 원문 대신 중앙 배정 영수증만 보호 기록에 남긴다. 다른 카드·관찰 응답은 재사용하지 않는다. */
