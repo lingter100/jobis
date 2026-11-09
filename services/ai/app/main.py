@@ -13,13 +13,13 @@ from contextlib import asynccontextmanager, closing
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import images, recommend, semantic
+from app import analysis_lookup, analysis_worker, images, nl_jobs, nl_query, recommend, semantic, worker_auth
 from app.ai import central_analysis
 from app.ai.automation_model_relay import router as automation_model_relay_router, start_model_relay_from_env
 from app.ai.cover_letter_router import router as cover_letter_router
@@ -343,7 +343,7 @@ class RecommendConditions(BaseModel):
     """필수 조건. 같은 조건 안은 OR, 조건끼리는 AND. 비우면 그 조건으로 거르지 않는다."""
     model_config = ConfigDict(extra="forbid")
     categories: list[Annotated[str, Field(max_length=30)]] = Field(default=[], max_length=12)
-    employmentTypes: list[Literal["신입", "경력", "인턴", "계약직"]] = Field(default=[], max_length=4)
+    employmentTypes: list[Literal["신입", "경력", "정규직", "인턴", "계약직"]] = Field(default=[], max_length=5)
     companyTypes: list[Literal["대기업", "공기업", "중견기업", "기타기업"]] = Field(default=[], max_length=4)
     regions: list[Literal[tuple(recommend.REGION_NAMES)]] = Field(default=[], max_length=len(recommend.REGION_NAMES))
 
@@ -376,6 +376,124 @@ def recommendations(body: RecommendRequest):
     _share_categories(engine)
     result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
     return {**result, "notice": ANALYSIS_NOTICE}
+
+
+class ParseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+
+# 작업자 토큰 원문은 서버에 두지 않는다. SHA-256 해시만 설정한다 (app/worker_auth.py)
+NL_WORKER_TOKEN_SHA256 = worker_auth.configured("NL_WORKER_TOKEN_SHA256")
+NL_MODEL_WAIT_SEC = float(os.environ.get("NL_MODEL_WAIT_SEC", "8"))
+
+
+@app.post("/api/v1/job-postings/recommendations/parse")
+def parse_recommendation_query(body: ParseRequest):
+    """자연어 질의 → 추천 조건·기술 (S15P31B103-331). 문장은 저장하지 않는다.
+    GPU 모델 작업자가 연결돼 있으면 모델 해석을 쓰고, 없거나 늦으면 규칙 해석을 쓴다(source로 구분)."""
+    rule = nl_query.parse(body.text)
+    model = nl_jobs.clean(nl_jobs.ask(body.text, NL_MODEL_WAIT_SEC)) if NL_WORKER_TOKEN_SHA256 else None
+    if model is None:
+        reason = "model_not_configured" if not NL_WORKER_TOKEN_SHA256 else (
+            "worker_offline" if not nl_jobs.worker_alive() else "model_timeout_or_invalid")
+        return {**rule, "fallbackReason": reason}
+    # 규칙이 찾은 칸은 규칙 값, 규칙이 비운 칸만 모델 값을 쓴다(EXP-0165: 두 평가 세트 모두 가장 높음).
+    # 규칙은 명시 단어에 정밀하고, 모델은 간접 표현("병원에서 환자 돌보는 일")을 보완한다. 기술은 둘을 합친다.
+    conditions = {key: rule["conditions"][key] or values for key, values in model["conditions"].items()}
+    skills = list(dict.fromkeys([*model["skills"], *rule["profile"]["skills"]]))[:20]
+    return {"conditions": conditions, "profile": {**rule["profile"], "skills": skills}, "source": "model"}
+
+
+def _nl_worker(request: Request):
+    if not worker_auth.check(NL_WORKER_TOKEN_SHA256, request.headers.get("x-nl-worker-token", "")):
+        raise HTTPException(404, detail="Not Found")  # 설정·토큰이 맞지 않으면 경로 존재도 알리지 않는다
+
+
+@app.get("/api/v1/nl-worker/next")
+def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20):
+    """GPU 작업자의 long poll. 일감이 없으면 204."""
+    _nl_worker(request)
+    job = nl_jobs.next_job(wait)
+    if job is None:
+        return Response(status_code=204)
+    return {"id": job["id"], "text": job["text"], "allowed": nl_jobs.ALLOWED}
+
+
+class WorkerResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    conditions: dict = Field(default_factory=dict)
+    profile: dict = Field(default_factory=dict)
+
+
+@app.post("/api/v1/nl-worker/results/{job_id}")
+def nl_worker_result(job_id: Annotated[str, Field(max_length=20)], body: WorkerResult, request: Request):
+    _nl_worker(request)
+    nl_jobs.submit(job_id, body.model_dump())
+    return {"ok": True}
+
+
+# 매일 새 공고 분석: GPU 작업자가 분석이 없는 공고를 받아 가고 결과를 돌려준다 (S15P31B103-332, ADR-0148)
+POSTING_ANALYSIS_WORKER_TOKEN_SHA256 = worker_auth.configured("POSTING_ANALYSIS_WORKER_TOKEN_SHA256")
+ANALYSIS_RESULT_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _analysis_worker(request: Request):
+    """본문 검사(422)보다 먼저 인증한다. 토큰이 틀리면 경로 존재도 알리지 않는다(404)."""
+    if not worker_auth.check(POSTING_ANALYSIS_WORKER_TOKEN_SHA256, request.headers.get("x-analysis-worker-token", "")):
+        raise HTTPException(404, detail="Not Found")
+    if int(request.headers.get("content-length") or 0) > ANALYSIS_RESULT_MAX_BYTES:
+        raise HTTPException(413, detail="결과 묶음이 너무 큽니다.")
+
+
+@app.get("/api/v1/analysis-worker/pending", dependencies=[Depends(_analysis_worker)])
+def analysis_worker_pending(limit: Annotated[int, Query(ge=1, le=500)] = 100):
+    """분석이 필요한 진행 중 직무 공고(최근 공고 먼저). 공고 원문은 주지 않는다(작업자는 공개 상세 API로 읽는다)."""
+    try:
+        central = analysis_worker.central_ok_keys()
+    except central_analysis.AnalysisUnavailable as exc:
+        raise HTTPException(503, detail={"code": exc.code}, headers={"Retry-After": "300"}) from None
+    con = _connect()
+    try:
+        items, total = analysis_worker.pending(con, _cache_entry(con, since=date.today())["items"], central, limit)
+        return {"items": items, "total": total, **analysis_worker.summary(con)}
+    finally:
+        con.close()
+
+
+class AnalysisResultItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rowId: int = Field(ge=1)
+    url: str = Field(min_length=1, max_length=2000)
+    status: Literal["ok", "failed"]
+    inputMode: Literal["text", "image"] | None = None
+    label: dict | None = None
+    error: str | None = Field(default=None, max_length=200)
+    analyzedAt: str | None = Field(default=None, max_length=40)
+
+
+class AnalysisResults(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")
+    model: str = Field(min_length=1, max_length=200)
+    promptVersion: str | None = Field(default=None, max_length=100)
+    postprocessVersion: str | None = Field(default=None, max_length=40)
+    items: list[AnalysisResultItem] = Field(min_length=1, max_length=50)
+
+
+@app.post("/api/v1/analysis-worker/results", dependencies=[Depends(_analysis_worker)])
+def analysis_worker_results(body: AnalysisResults):
+    """결과를 개발 수집 DB에 넣는다. 저장 기준은 app/analysis_worker.py의 store를 따른다."""
+    con = _connect()
+    try:
+        return analysis_worker.store(con, body.run, body.model, body.promptVersion, body.postprocessVersion,
+                                     [it.model_dump() for it in body.items])
+    except sqlite3.OperationalError as exc:
+        if "locked" in str(exc) or "busy" in str(exc):
+            raise HTTPException(503, detail={"code": "ANALYSIS_STORE_BUSY"}, headers={"Retry-After": "30"}) from None
+        raise
+    finally:
+        con.close()
 
 
 @app.get("/api/v1/job-postings/{posting_id}/similar")
@@ -420,6 +538,7 @@ def posting_analysis(posting_id: str):
         position_ids = {pos["rowId"]: pos["id"] for pos in item["positions"]}
         local_rows = [row for row in local_rows
                       if position_ids[row["id"]] == f"{row['source']}-{row['source_id']}-1"]
+        local_found = analysis_lookup.local_results(con, local_rows)  # GPU 작업자가 넣은 개발 DB 분석 (ADR-0148)
     except sqlite3.Error:
         raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
                                         "message": "공고 저장소의 조회 준비가 완료되지 않았습니다."},
@@ -427,7 +546,7 @@ def posting_analysis(posting_id: str):
     finally:
         con.close()
     try:
-        found = central_analysis.read(local_rows)
+        found = analysis_lookup.read(local_found, local_rows)
     except central_analysis.AnalysisUnavailable as exc:
         raise HTTPException(503, detail={"code": exc.code, "message": "분석 저장소를 조회할 수 없습니다. 잠시 후 다시 시도하세요."},
                             headers={"Retry-After": "5"}) from None
@@ -436,7 +555,7 @@ def posting_analysis(posting_id: str):
     return {
         "postingId": item["id"],
         "notice": ANALYSIS_NOTICE,
-        "analysisSource": "central_mysql",
+        "analysisSource": "local+central_mysql" if local_found else "central_mysql",
         "positions": [{"positionId": pos["id"], "rowId": pos["rowId"], **found.get(pos["rowId"], pending)}
                       for pos in item["positions"]],
     }

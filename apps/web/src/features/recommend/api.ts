@@ -86,3 +86,24 @@ export async function fetchRecommendations(
   }
   return response.json() as Promise<RecommendResult>;
 }
+
+export type ParsedQuery = {
+  conditions: RecommendConditions;
+  profile: RecommendProfile;
+  /** model: GPU 모델이 해석, rule: 규칙으로 해석(모델 작업자가 없거나 늦을 때) */
+  source: "model" | "rule";
+  fallbackReason?: string;
+};
+
+/** 문장을 추천 조건·기술로 바꾼다. 서버는 문장을 저장하지 않는다 (S15P31B103-331). */
+export async function parseRecommendQuery(text: string): Promise<ParsedQuery> {
+  const response = await fetch(`${AI_API_URL}/api/v1/job-postings/recommendations/parse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  if (!response.ok) {
+    throw new Error(`문장 해석 서버 응답 오류 (${response.status})`);
+  }
+  return response.json() as Promise<ParsedQuery>;
+}
