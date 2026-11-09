@@ -59,6 +59,8 @@ export type RecommendedPosting = JobPosting & {
     /** 문장 핵심어(예: 병원) 중 이 공고에 있는 것. EXP-0168 */
     matchedKeywords?: string[];
     keywordMatched?: boolean;
+    /** AI 정밀 추천 판정 (S15P31B103-348). 판단 문장·근거는 근거가 공고 요약에 그대로 있을 때만 온다 */
+    ai?: { score: number | null; baseRank: number; reason: string | null; evidence: string | null };
   };
 };
 
@@ -76,6 +78,13 @@ export type RecommendResult = {
     keywordRestricted?: boolean;
   };
   notice: string;
+  /** AI 정밀 추천 결과. model이면 GPU 모델이 순위를 다시 정했고, none이면 기존 순서 그대로다 */
+  rerank?: {
+    source: "model" | "none";
+    candidates?: number;
+    seconds?: number;
+    fallbackReason?: string;
+  };
 };
 
 /** 조건·기술·경험을 보내 추천을 받는다. 서버는 이 자료를 저장하지 않는다 (ADR-0063). */
@@ -94,6 +103,26 @@ export async function fetchRecommendations(
     throw new Error(
       typeof body?.detail === "string" ? body.detail : `추천 서버 응답 오류 (${response.status})`,
     );
+  }
+  return response.json() as Promise<RecommendResult>;
+}
+
+/**
+ * AI 정밀 추천: 같은 조건의 추천 상위 30개를 GPU 모델이 다시 판정해 순위를 바꾼다 (S15P31B103-348).
+ * 서버는 자료를 저장하지 않고, 모델을 쓸 수 없으면 기존 순서를 그대로 돌려준다(rerank.source = "none").
+ */
+export async function rerankRecommendations(
+  conditions: RecommendConditions,
+  profile: RecommendProfile,
+  limit = 20,
+): Promise<RecommendResult> {
+  const response = await fetch(`${AI_API_URL}/api/v1/job-postings/recommendations/rerank`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conditions, profile, limit }),
+  });
+  if (!response.ok) {
+    throw new Error(`AI 정밀 추천 서버 응답 오류 (${response.status})`);
   }
   return response.json() as Promise<RecommendResult>;
 }

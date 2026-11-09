@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from contextlib import asynccontextmanager, closing
 from datetime import date
 from typing import Annotated, Literal
@@ -19,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import analysis_lookup, analysis_worker, images, nl_jobs, nl_query, recommend, semantic, worker_auth
+from app import analysis_lookup, analysis_worker, images, nl_jobs, nl_query, recommend, rerank, semantic, worker_auth
 from app.ai import central_analysis
 from app.ai.automation_model_relay import router as automation_model_relay_router, start_model_relay_from_env
 from app.ai.cover_letter_router import router as cover_letter_router
@@ -370,6 +371,11 @@ class RecommendRequest(BaseModel):
 def recommendations(body: RecommendRequest):
     """맞춤 공고 추천: 필수 조건을 확인된 위반만 빼고 거른 뒤, 기술·경험과 직무 요건의 관련도로 정렬한다.
     정보가 없는 조건은 빼지 않고 recommendation.needsConfirmation에 적는다. 진행 중 공고 대상."""
+    _, result = _recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
+    return {**result, "notice": ANALYSIS_NOTICE}
+
+
+def _recommend(conditions, profile, limit):
     con = _connect()
     try:
         entry = _cache_entry(con, since=date.today())
@@ -378,8 +384,7 @@ def recommendations(body: RecommendRequest):
     finally:
         con.close()
     _share_categories(engine)
-    result = engine.recommend(body.conditions.model_dump(), body.profile.model_dump(), body.limit)
-    return {**result, "notice": ANALYSIS_NOTICE}
+    return engine, engine.recommend(conditions, profile, limit)
 
 
 class ParseRequest(BaseModel):
@@ -409,25 +414,62 @@ def parse_recommendation_query(body: ParseRequest):
     return {"conditions": conditions, "profile": {**rule["profile"], "skills": skills}, "source": "model"}
 
 
+RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
+
+
+@app.post("/api/v1/job-postings/recommendations/rerank")
+def rerank_recommendations(body: RecommendRequest):
+    """AI 정밀 추천 (S15P31B103-348, EXP-0170): 같은 조건의 추천 상위 30개를 GPU 작업자의 8B 모델이 다시 판정해
+    순위를 바꾼다. 구직자 자료는 요청 처리에만 쓰고 저장하지 않는다. 작업자가 없거나 늦으면 기존 순위를 그대로 준다."""
+    conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
+    engine, result = _recommend(conditions, profile, max(body.limit, rerank.CANDIDATES))
+    pool, rest = result["items"][:rerank.CANDIDATES], result["items"][rerank.CANDIDATES:]
+    judged, reason, started = None, None, time.monotonic()
+    if not NL_WORKER_TOKEN_SHA256:
+        reason = "model_not_configured"
+    elif len(pool) < 2:
+        reason = "too_few_candidates"
+    else:
+        texts = [rerank.posting_text(item, engine.fact_of) for item in pool]
+        got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+        judged = rerank.clean(got, len(pool))
+        if judged is None:
+            reason = "worker_offline" if got is None and not nl_jobs.worker_alive("rerank") else "model_timeout_or_invalid"
+    if judged is None:
+        info = {"source": "none", "fallbackReason": reason}
+    else:
+        pool = rerank.apply(pool, judged, texts)
+        info = {"source": "model", "candidates": len(pool), "seconds": round(time.monotonic() - started, 2)}
+    items = (pool + rest)[: body.limit]
+    return {**result, "items": items, "total": len(items), "counts": {**result["counts"], "returned": len(items)},
+            "rerank": info, "notice": ANALYSIS_NOTICE}
+
+
 def _nl_worker(request: Request):
     if not worker_auth.check(NL_WORKER_TOKEN_SHA256, request.headers.get("x-nl-worker-token", "")):
         raise HTTPException(404, detail="Not Found")  # 설정·토큰이 맞지 않으면 경로 존재도 알리지 않는다
 
 
 @app.get("/api/v1/nl-worker/next")
-def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20):
-    """GPU 작업자의 long poll. 일감이 없으면 204."""
+def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20,
+                   kinds: Annotated[str, Query(max_length=40)] = "parse"):
+    """GPU 작업자의 long poll. 일감이 없으면 204.
+    kinds: 작업자가 처리할 수 있는 일감 종류(쉼표 구분). 알리지 않는 이전 작업자는 문장 해석(parse)만 받는다."""
     _nl_worker(request)
-    job = nl_jobs.next_job(wait)
+    accepted = tuple(kind for kind in nl_jobs.KINDS if kind in kinds.split(",")) or ("parse",)
+    job = nl_jobs.next_job(wait, accepted)
     if job is None:
         return Response(status_code=204)
-    return {"id": job["id"], "text": job["text"], "allowed": nl_jobs.ALLOWED}
+    if job["kind"] == "rerank":
+        return {"id": job["id"], "kind": "rerank", "seeker": job["seeker"], "postings": job["postings"]}
+    return {"id": job["id"], "kind": "parse", "text": job["text"], "allowed": nl_jobs.ALLOWED}
 
 
 class WorkerResult(BaseModel):
     model_config = ConfigDict(extra="ignore")
     conditions: dict = Field(default_factory=dict)
     profile: dict = Field(default_factory=dict)
+    scores: list[dict] = Field(default_factory=list, max_length=60)   # rerank 결과: 후보 순서대로 {score, reason, evidence}
 
 
 @app.post("/api/v1/nl-worker/results/{job_id}")
