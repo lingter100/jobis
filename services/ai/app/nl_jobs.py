@@ -56,7 +56,12 @@ def ask(text, wait_sec):
 
 
 def next_job(wait_sec):
-    """작업자의 long poll. wait_sec 안에 일감이 없으면 None."""
+    """작업자의 long poll. wait_sec 안에 일감이 없으면 None.
+
+    작업자가 살아 있다는 기록은 요청이 들어올 때만 남긴다. 기다리다 깨어날 때마다 갱신하면,
+    작업자가 죽은 뒤에도 서버에 남은 대기 요청이 끝날 때까지(최대 wait_sec) 살아 있는 것처럼 보여
+    사용자가 모델 대기 시간(8초)을 헛되이 기다린다(EXP-0166 E4).
+    """
     global _last_poll
     with _lock:
         _last_poll = time.monotonic()
@@ -66,7 +71,6 @@ def next_job(wait_sec):
             if left <= 0:
                 return None
             _lock.wait(left)
-            _last_poll = time.monotonic()
         return _queue.popleft()
 
 
