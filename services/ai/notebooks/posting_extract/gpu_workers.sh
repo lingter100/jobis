@@ -60,7 +60,12 @@ status() {
   if alive "$name"; then echo "$name: 실행 중 (pid $(cat "$STATE/$name.pid"))"; else echo "$name: 중지됨"; fi
   [ -s "$STATE/$name.token" ] && echo "  토큰 파일 있음" || echo "  토큰 파일 없음"
   if [ -n "$port" ]; then
-    ss -ltn 2>/dev/null | grep -q "127.0.0.1:$port " && echo "  터널 127.0.0.1:$port 열림" || echo "  터널 127.0.0.1:$port 닫힘"
+    # grep -q는 먼저 끝나 pipefail에서 ss의 SIGPIPE가 실패로 잡혀 열린 터널을 닫힘으로 보일 수 있다(EXP-0166)
+    if ss -ltn 2>/dev/null | grep "127.0.0.1:$port " >/dev/null; then
+      echo "  터널 127.0.0.1:$port 열림"
+    else
+      echo "  터널 127.0.0.1:$port 닫힘"
+    fi
   fi
   [ -f "logs/worker_$name.log" ] && tail -n 3 "logs/worker_$name.log" | sed 's/^/  /'
 }
