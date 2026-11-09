@@ -19,6 +19,8 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 
 2026-10-27 즐겨찾기·알림의 실제 서비스 스키마는 Flyway V8/V9다. 위 설계 DDL의 미래 중앙 숫자 공고 ID와 달리, 현재 공개 공고 API의 문자열 ID를 `posting_id VARCHAR(191) COLLATE utf8mb4_bin`으로 연결한다. V8은 회원·공고 PK, V9는 회원·공고·마감 시각 고유 키를 사용한다. V9의 이벤트 종류는 `FAVORITE_DEADLINE`이었고, V25에서 문의 답변 알림 `INQUIRY_ANSWERED`를 추가했다(`posting_id`·`deadline_at` NULL 허용, `inquiry_id` 추가, 종류별 필수 칼럼은 CHECK로 검사). 설계 DDL의 다른 후속 알림 종류가 구현됐다는 뜻은 아니다. 설계 DDL을 이미 수동 적용한 DB에는 V8/V9를 중복 실행하지 말고 적용 이력과 기존 테이블을 먼저 대조한다. [ADR-0057](../adr/0057-favorites-notifications.md)·[실제 API 계약](../contracts/favorites-notifications.md)을 참고한다.
 
+2026-11-09 이력·관심기업 관리(S15P31B103-324)의 실제 서비스 스키마는 Flyway V48이다. 설계 DDL과 다음이 다르다. 경력 구분·총 경력은 설계의 `profile` 대신 별도 `career_interest`(회원별 1행, 화면 전체의 revision)에 둔다. `profile`의 이름·연락처 등은 지원용 이력(`application_profile`)과 겹쳐 만들지 않았다. `interest_job_category`는 아직 없는 `job_category` 대신 고정 12개 직무 이름(`job_category_name`)을 키로 쓰고, `interest_company`는 연결할 기업 테이블이 없어 `company_id` 없이 이름과 표시 순서(`sort_order`)만 둔다. 세 테이블 모두 `app_member`만 참조하며 탈퇴 시 삭제한다. 설계 DDL은 바꾸지 않았다. [API 계약](../contracts/api.md#get-accountcareer-interests)을 참고한다.
+
 - MySQL 8.0.16 이상, InnoDB, UTC. 공개 ID는 BIGINT, 개인 ID는 UUID CHAR(36) ASCII binary다. 생성/변경 시간은 API가 기록한다.
 - 모든 개인 자료는 member_id를 가진다. 서버 세션 소유권 검사와 `(member_id, id)` 복합 FK를 함께 쓴다. DB FK만으로 API 접근 통제가 완성되지 않는다.
 - 개인 본문·파일은 인증된 API로만 접근한다. 파일 바이트는 비공개 저장소, DB는 소유자·객체 키·해시를 가진다.
