@@ -6,13 +6,15 @@ import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 import {executeGenericAction} from '../src/generic-action-executor.mjs';
 import {createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
+import {handleInputDialog} from '../src/input-navigation-guard.mjs';
 
 for(const mode of ['clean','untracked','changed-config','changed-principal'])test('저장된 단계의 읽기 이동: '+mode,async()=>{
  const browser=await chromium.launch({headless:true});let snapshot,policy;let writes=0;
  const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/123?step=1');
  const original={recruitNoticeSn:123,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'synthetic'}}};
  try{
-  const context=await browser.newContext(),page=await context.newPage(),journal={};
+  const context=await browser.newContext(),page=await context.newPage(),journal={};let unloads=0;
+  page.on('dialog',d=>{if(d.type()==='beforeunload')unloads++;void handleInputDialog(page,d);});
   await page.route('**/*',route=>{
    const r=route.request(),u=new URL(r.url()),headers={'Access-Control-Allow-Origin':'https://wins21.recruiter.co.kr','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization'};
    if(r.method()==='OPTIONS')return route.fulfill({status:204,headers});
@@ -22,12 +24,13 @@ for(const mode of ['clean','untracked','changed-config','changed-principal'])tes
     const changed=mode==='changed-principal'&&page.url().endsWith('step=2');
     return route.fulfill({headers,json:changed?{...original,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'other'}}}:original});
    }
-   return route.fulfill({contentType:'text/html;charset=utf-8',body:`<script>localStorage.setItem('nmrs-access-token','synthetic')</script>
+   return route.fulfill({contentType:'text/html;charset=utf-8',body:`<script>localStorage.setItem('nmrs-access-token','synthetic');window.onbeforeunload=e=>{e.preventDefault();e.returnValue='';}</script>
     <nav><button data-testid="resume-form-stepper-item" data-step-sn="501">단계 A</button><button data-testid="resume-form-stepper-item" data-step-sn="502">단계 B</button><button data-testid="resume-form-stepper-item" data-step-sn="Infinity">최종 제출</button></nav>
     <input aria-label="보존 값" readonly value="synthetic"><input aria-label="선택 항목" value="${mode==='untracked'?'unapproved':''}">
     <button type="button" onclick="fetch('${target.saveUrl}',{method:'PUT',body:'must not run'})">다음</button>`});
   });
   await page.goto(target.pageUrl);
+  await page.locator('body').click();
   const protocol=await createGenericMrsProtocol({page,journal,persist:async()=>{},assertCurrent:async()=>{}});
   const scope={ownerId:'cpu',jobId:'cpu',siteSessionId:'cpu',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context,page,allowedOrigin:scope.allowedOrigin,readOrigins:protocol.readOrigins,
@@ -41,9 +44,12 @@ for(const mode of ['clean','untracked','changed-config','changed-principal'])tes
    const receipt=await run();assert.equal(receipt.network.writeRequests,0);assert.equal(receipt.stepSaveRequested,undefined);
    assert.equal(receipt.readOnlyStepNavigation.mode,'saved_stage_read_only');
    if(mode==='clean'){
-    await protocol.advanceReadOnly(receipt);assert.equal(journal.protocol.target.step,'2');assert.equal(journal.navigationSteps.length,1);
+    assert.equal(unloads,1);await protocol.advanceReadOnly(receipt);assert.equal(journal.protocol.target.step,'2');assert.equal(journal.navigationSteps.length,1);
     const nextProtocol=await createGenericMrsProtocol({page,journal,persist:async()=>{},assertCurrent:async()=>{}});
     assert.equal(nextProtocol.state.target.step,'2');
+    await page.locator('body').click();
+    await assert.rejects(()=>page.goto(target.pageUrl,{timeout:1500}),/ERR_ABORTED|Timeout/);
+    assert.equal(new URL(page.url()).searchParams.get('step'),'2');assert.equal(unloads,2);
    }else await assert.rejects(()=>protocol.advanceReadOnly(receipt),/STEP_CHANGED/);
   }
   assert.equal(writes,0);

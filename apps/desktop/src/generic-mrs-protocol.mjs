@@ -12,6 +12,7 @@ import {draftManifestHash} from './draft-save-runner.mjs';
 import {describeGenericElement} from './generic-action-observer.mjs';
 import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT} from './generic-action-policy.mjs';
 import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-address.mjs';
+import {navigateSavedInputStage} from './input-navigation-guard.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
 const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
@@ -166,7 +167,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   fail(isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length&&
    nav.stepsSha256===genericPlanDigest(await stageButtons())&&nav.baselineSha256===genericPlanDigest(await readMrsState(page,target)),
    'PC_GENERIC_MRS_UNSAVED_STAGE');
-  await page.goto(nav.to,{waitUntil:'domcontentloaded'});
+  await navigateSavedInputStage(page,nav,assertCurrent);
   await assertCurrent();fail(page.url()===nav.to,'PC_GENERIC_MRS_STEP_CHANGED');
   return {adapter:GENERIC_MRS_ADAPTER,mode:'saved_stage_read_only',...nav};
  }
