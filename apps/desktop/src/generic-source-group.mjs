@@ -104,13 +104,18 @@ async function captureSourceGroup(snapshot,coverage,target){
 }
 
 /** 같은 관찰의 다른 기존 카드도 보존한다. 값은 이미 중앙에 묶인 관찰의 해시로만 대조한다. */
-function confirmedBinding(scope,bindings,acknowledged){
+function confirmedBinding(scope,bindings,acknowledged,effects=[],accepted=[]){
   const binding=bindings?.[scope],receipt=binding?.receipt;
-  return binding?.sourceScopeKey===scope&&receipt?.sourceScopeKey===scope&&receipt.verified===true&&
-    receipt.materialRef?.startsWith(binding.sourceRecordRef+':')&&acknowledged.includes(receipt.operationId);
+  if(!(binding?.sourceScopeKey===scope&&receipt?.sourceScopeKey===scope&&
+    receipt.materialRef?.startsWith(binding.sourceRecordRef+':')&&acknowledged.includes(receipt.operationId)))return false;
+  if(receipt.verified===true)return true;
+  // 원래 실패 영수증을 수정하지 않는다. 중앙이 접수한 별도 선택 재확인만 같은 원본의 사용 근거다.
+  return effects.some(proof=>proof.verification==='same_live_selected_value'&&proof.writeAttempted===false&&
+    proof.sourceSha256===receipt.sourceSha256&&genericPlanDigest(proof.receipt)===genericPlanDigest(receipt)&&
+    accepted.includes(genericPlanDigest(proof)));
 }
 
-export async function captureGenericSourceGroup(snapshot,coverage,target,{elements=snapshot.observation.elements,bindings={},acknowledged=[]}={}){
+export async function captureGenericSourceGroup(snapshot,coverage,target,{elements=snapshot.observation.elements,bindings={},acknowledged=[],effects=[],accepted=[]}={}){
   const allowed=new Set(elements.map(e=>e.ref));
   const project=group=>{
     if(!group)return null;
@@ -126,7 +131,7 @@ export async function captureGenericSourceGroup(snapshot,coverage,target,{elemen
   for(const field of coverage.currentFields(snapshot)){
     if(field.kind!=='field')continue;
     const scope=coverage.scope(snapshot,field.elementRef);
-    if(!scope||scope===group.sourceScopeKey||confirmedBinding(scope,bindings,acknowledged))continue;
+    if(!scope||scope===group.sourceScopeKey||confirmedBinding(scope,bindings,acknowledged,effects,accepted))continue;
     if(!scopes.has(scope))scopes.set(scope,[]);
     scopes.get(scope).push(field.elementRef);
   }
@@ -154,9 +159,10 @@ export async function captureGenericSourceGroup(snapshot,coverage,target,{elemen
 /** 중앙 배정의 호환 원본이 모두 확인됐을 때만 같은 반복 영역의 불필요한 추가를 막는다. */
 export async function genericExhaustedAddControls(snapshot,coverage,journal){
   const bindings=journal.sourceBindings??{},ack=journal.acknowledgedOperations??[],controls=new Map();
-  const confirmed=new Set(Object.keys(bindings).filter(scope=>confirmedBinding(scope,bindings,ack)).map(scope=>bindings[scope].sourceRecordRef));
+  const isConfirmed=scope=>confirmedBinding(scope,bindings,ack,journal.effectRechecks,journal.acceptedEffectRechecks);
+  const confirmed=new Set(Object.keys(bindings).filter(isConfirmed).map(scope=>bindings[scope].sourceRecordRef));
   for(const [scope,allocation] of Object.entries(journal.sourceAllocations??{})){
-    if(!confirmedBinding(scope,bindings,ack)||!Array.isArray(allocation.eligibleSourceRecordRefs)||!allocation.eligibleSourceRecordRefs.length)continue;
+    if(!isConfirmed(scope)||!Array.isArray(allocation.eligibleSourceRecordRefs)||!allocation.eligibleSourceRecordRefs.length)continue;
     const field=coverage.currentFields(snapshot).find(field=>field.kind==='field'&&coverage.scope(snapshot,field.elementRef)===scope);
     if(!field)continue;
     const group=await captureSourceGroup(snapshot,coverage,snapshot.targets.get(field.elementRef));

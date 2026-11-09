@@ -425,7 +425,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         ['fill','select','check'].includes(proposal.suggestion.action)&&
         new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef).map(item=>item.sourceRecordRef)).size>1){
         const group=await captureGenericSourceGroup(snapshot,coverage,materialTarget,{elements:request.elements,
-          bindings:journal.sourceBindings,acknowledged:journal.acknowledgedOperations});
+          bindings:journal.sourceBindings,acknowledged:journal.acknowledgedOperations,
+          effects:journal.effectRechecks,accepted:journal.acceptedEffectRechecks});
         if(group){
           genericRequire(typeof transport.allocateSource==='function','PC_GENERIC_SOURCE_ALLOCATION_UNAVAILABLE');
           journal.sourceGroupAttempts??=[];journal.sourceGroupAttempts.push({sequence,sourceScopeKey,observation:group,state:'pending',writeDispatched:false});

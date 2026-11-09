@@ -5,6 +5,7 @@ import {chromium} from 'playwright';
 import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
 import * as source from '../src/generic-source-group.mjs';
+import {genericPlanDigest} from '../src/generic-action-policy.mjs';
 
 test('같은 관찰의 보류 항목과 이미 영수증으로 배정한 카드를 새 원본 배정에서 분리한다',{timeout:15000},async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
@@ -41,6 +42,16 @@ test('같은 관찰의 보류 항목과 이미 영수증으로 배정한 카드�
   assert.deepEqual(await source.genericExhaustedAddControls(snapshot,coverage,journal),[]);
   journal.acknowledgedOperations=[];
   allocation.eligibleSourceRecordRefs.pop();
+  assert.deepEqual(await source.genericExhaustedAddControls(snapshot,coverage,journal),[]);
+  journal.acknowledgedOperations=['first'];bindings[scope].receipt=failed;
+  const effect={receipt:failed,sourceSha256:receipt.sourceSha256,verification:'same_live_selected_value',writeAttempted:false};
+  journal.effectRechecks=[effect];journal.acceptedEffectRechecks=[];
+  assert.deepEqual(await source.genericExhaustedAddControls(snapshot,coverage,journal),[]);
+  journal.acceptedEffectRechecks=[genericPlanDigest(effect)];
+  assert.equal((await source.genericExhaustedAddControls(snapshot,coverage,journal)).length,1);
+  const recovered=await source.captureGenericSourceGroup(snapshot,coverage,schools[1],{elements,bindings,acknowledged:['first'],effects:[effect],accepted:journal.acceptedEffectRechecks});
+  assert.deepEqual(recovered.otherOccupiedGroups,[]);assert.equal(JSON.stringify(failed),raw);
+  effect.sourceSha256='b'.repeat(64);
   assert.deepEqual(await source.genericExhaustedAddControls(snapshot,coverage,journal),[]);
  }finally{await snapshot?.close();await browser.close();}
 });
