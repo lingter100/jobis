@@ -16,7 +16,7 @@ class WebActionMrsProtocolTest {
   @Test void permitsOnlyCurrentStepUploadAndDraft(){
     for(int step=1;step<=4;step++)scope(ORIGIN+"/v1/applicant/resume-form/12?step="+step,"draft_save",API+"/applicant/v1/resume/step"+step,"PUT","application/json");
     scope(ORIGIN+"/v1/applicant/resume-form/12?step=1","upload_file",API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn=117","POST","multipart/form-data");
-    for(int item:List.of(143,9001))scope(ORIGIN+"/v1/applicant/resume-form/12?step=2","upload_file",API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn="+item,"POST","multipart/form-data");
+    for(int item:List.of(143,9001,110802))scope(ORIGIN+"/v1/applicant/resume-form/12?step=2","upload_file",API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn="+item,"POST","multipart/form-data");
   }
   @Test void rejectsDifferentNoticeStepOriginAndFinalSubmission(){
     var page=ORIGIN+"/v1/applicant/resume-form/12?step=1";
@@ -26,6 +26,13 @@ class WebActionMrsProtocolTest {
     for(String bad:List.of(page+"&step=2",page+"#anchor",page.replace("step=1","step=5"),page.replace("wins21.","other.")))
       assertThrows(FormWorkspaceService.Failure.class,()->scope(bad,"draft_save",API+"/applicant/v1/resume/step1","PUT","application/json"));
     assertThrows(FormWorkspaceService.Failure.class,()->scope(page,"upload_file",API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143","POST","multipart/form-data"));
+  }
+  @Test void portfolioUploadCannotChangeTheStepItemMethodOrQuery(){
+    String endpoint=API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn=110802";
+    for(int step:List.of(1,3,4))assertThrows(FormWorkspaceService.Failure.class,()->scope(ORIGIN+"/v1/applicant/resume-form/12?step="+step,"upload_file",endpoint,"POST","multipart/form-data"));
+    String page=ORIGIN+"/v1/applicant/resume-form/12?step=2";
+    for(String url:List.of(endpoint+"&submit=true",endpoint.replace("110802","110803")))assertThrows(FormWorkspaceService.Failure.class,()->scope(page,"upload_file",url,"POST","multipart/form-data"));
+    assertThrows(FormWorkspaceService.Failure.class,()->scope(page,"upload_file",endpoint,"PUT","multipart/form-data"));
   }
   @Test void doesNotMixOtherAdapterProtocolOrMime(){
     String page=ORIGIN+"/v1/applicant/resume-form/12?step=1", url=API+"/applicant/v1/resume/step1";

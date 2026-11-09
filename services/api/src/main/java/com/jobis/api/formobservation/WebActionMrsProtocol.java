@@ -31,7 +31,7 @@ final class WebActionMrsProtocol {
       case "upload_file" -> {String prefix=API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn=";
         require("POST".equals(request.method())&&"multipart/form-data".equals(request.contentType())&&request.sizeBytes()<=10487808&&
             "file_upload".equals(proof.effect())&&Boolean.FALSE.equals(proof.draftIntentVerified())&&p.principalSha256()==null&&p.beforeFormSha256()==null&&p.afterFormSha256()==null&&
-            ("1".equals(current.step())&&request.url().equals(prefix+"117")||"2".equals(current.step())&&(request.url().equals(prefix+"143")||request.url().equals(prefix+"9001"))));}
+            ("1".equals(current.step())&&request.url().equals(prefix+"117")||"2".equals(current.step())&&(request.url().equals(prefix+"143")||request.url().equals(prefix+"9001")||request.url().equals(prefix+"110802"))));}
       case "draft_save" -> require("PUT".equals(request.method())&&"application/json".equals(request.contentType())&&request.sizeBytes()<2000000&&
           request.url().equals(API+"/applicant/v1/resume/step"+current.step())&&"draft_save".equals(proof.effect())&&Boolean.TRUE.equals(proof.draftIntentVerified())&&
           p.principalSha256()!=null&&p.beforeFormSha256()!=null&&p.beforeFormSha256().equals(p.afterFormSha256()));
