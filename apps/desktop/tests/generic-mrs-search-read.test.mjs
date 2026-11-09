@@ -7,6 +7,9 @@ import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
 import {executeGenericAction} from '../src/generic-action-executor.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 
+import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
+import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck} from '../src/generic-mrs-selection-recheck.mjs';
+
 // 정책의 continue를 다음 모의 서버 handler로 전달한다. page.route로 정책을 건너뛰지 않는다.
 function routedContext(context){
  const handlers=new Map();
@@ -55,12 +58,24 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
    authorize:async plan=>({leaseId:'lease',requestSha256:genericPlanDigest(plan),requests:[],expiresAt:new Date(Date.now()+25000).toISOString()})});
   snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'1',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol});
   const field=[...snapshot.targets.values()].find(t=>t.meta.name==='학력 1 고등학교 학교명');assert.ok(field);
-  const material={kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:'school',revision:'1',text:'합성학교',sha256:genericHash('합성학교')};
+  const coverage=createGenericCoverage();await coverage.observe(snapshot,1);
+  const sourceScopeKey=coverage.scope(snapshot,field.element.ref);
+  const material={kind:'profile',sourceRecordRef:'profile:demo',ownerId:'1',jobId:'job',approved:true,materialRef:'profile:demo:school',revision:'1',text:'합성학교',sha256:genericHash('합성학교')};
   const receipt=await executeGenericAction({page,snapshot,action:{action:'fill',element_ref:field.element.ref},checkAction:policy.checkAction,
-   resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+   sourceScopeKey,resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
   assert.equal(receipt.verified,true);assert.equal(lookups,1);assert.equal(receipt.network.writeRequests,0);
   assert.equal(await page.evaluate(()=>window.selectedCount),1);
   assert.equal(await page.locator('input').count(),0);assert.equal(await page.locator('[id="71"]').innerText().then(s=>s.includes('합성학교')),true);
+  const failed={operationId:receipt.operationId,action:'fill',status:'needs_review',sourceScopeKey,materialRef:material.materialRef,
+   sourceSha256:material.sha256,pageRevision:snapshot.observation.pageRevision,elementRef:field.element.ref,
+   writeAttempted:true,submissionAuthorized:false,errorCode:'PC_EXACT_FILL_MISMATCH'};
+  const row={session:{page},journal:{protocol:protocol.state,siteSessionId:'session'},protocol,coverage,knownMaterials:new Map([[material.materialRef,material]]),device:{ownerId:'1'},job:{id:'job'}};
+  const observation={ownerId:'1',jobId:'job',request:{siteSessionId:'session',sequence:1,pageRevision:failed.pageRevision,elements:snapshot.observation.elements}};
+  assert.ok(eligibleMrsSelection(failed));assert.ok(!eligibleMrsSelection({...failed,network:{writeRequests:1}}));
+  const proof=await recheckMrsSelectionEffect({row,receipt:failed,observation,assertOwner:async()=>{}});
+  assert.equal(proof.proof.verification,'same_live_selected_value');assert.equal(proof.proof.writeAttempted,false);
+  recordMrsSelectionRecheck(row,proof);assert.equal(row.journal.effectRechecks.length,1);assert.equal(failed.status,'needs_review');
+  assert.equal(await page.evaluate(()=>window.selectedCount),1);
   await protocol.record(snapshot,receipt,material);
   const expected=await genericReadbackExpectation(snapshot,receipt,material);
   const previous={handle:field.handle,meta:await field.handle.evaluate(describeGenericElement)};
@@ -70,6 +85,8 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
   await assert.rejects(()=>protocol.restoreRetained(previous,{...expected,sourceSha256:'0'.repeat(64)}),/RESUME_PROTOCOL_CHANGED/);
   await field.handle.evaluate(e=>[...e.querySelectorAll('p')].find(p=>p.textContent==='합성학교').textContent='다른 학교');
   await assert.rejects(()=>protocol.restoreRetained(previous,expected),/RESUME_VALUE_CHANGED/);
+  await assert.rejects(()=>recheckMrsSelectionEffect({row,receipt:failed,observation,assertOwner:async()=>{}}),/RESUME_SELECTION_UNCONFIRMED/);
+  await coverage.close();
   for(const [path,body] of [['high-school',{highschoolName:'다른 학교'}],['register',{highschoolName:'합성학교'}]])
    assert.equal(await page.evaluate(async({endpoint,body})=>{try{await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return true;}catch{return false;}},{endpoint:api+'/applicant/v1/search-filter/'+path,body}),false);
   assert.equal(lookups,1);assert.equal(unexpected,0);

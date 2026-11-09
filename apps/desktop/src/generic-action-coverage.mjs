@@ -49,6 +49,14 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     scope:(snapshot,ref)=>rowFor(snapshot,ref)?.scopeKey??null,
     identityAmbiguous:(snapshot,ref)=>rowFor(snapshot,ref)?.identityAmbiguous===true,
     currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
+    // 선택 후 input이 제거돼도 원래 행의 DOM 신원은 그대로 남아 있어야 한다.
+    async retainedScope(page,scopeKey){
+      const frame=page.mainFrame(),map=frames.get(frame);if(!map)return null;
+      const list=await frame.evaluateHandle(({map,key})=>[...document.querySelectorAll('*')].filter(e=>map.get(e)?.key===key),{map,key:scopeKey});
+      try{if(await list.evaluate(rows=>rows.length)!==1)return null;
+        return (await list.evaluateHandle(rows=>rows[0])).asElement();}
+      finally{await list.dispose();}
+    },
     // 미저장 재개 전용: 기존 DOM 신원이 남은 숨은 단계도 실제 상태를 읽는다. 새 노드는 추정 연결하지 않는다.
     async readRetainedFields(page,fieldKeys,origin){
       const keys=new Set(fieldKeys),result=new Map();

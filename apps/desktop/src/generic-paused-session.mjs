@@ -5,6 +5,7 @@ import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericDigest,genericPlanDigest,genericRequire } from './generic-action-policy.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import {eligibleMrsEffect,recheckMrsPhotoEffect,recordMrsEffectRecheck} from './generic-mrs-effect-recheck.mjs';
+import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck} from './generic-mrs-selection-recheck.mjs';
 
 const key=job=>'generic-job-'+job.id;
 const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
@@ -77,7 +78,7 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       const row=await valid(device,job,assertOwner),page=row.session.page;
       genericRequire(new URL(page.url()).origin===row.program.origin&&!await inputAuthenticationRequired(page,row.program.origin),
         'PC_GENERIC_RESUME_LOGIN_REQUIRED');
-      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'&&!eligibleMrsEffect(item.receipt)),
+      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'&&!eligibleMrsEffect(item.receipt)&&!eligibleMrsSelection(item.receipt)),
         'PC_GENERIC_RESUME_ACTION_UNCONFIRMED');
       const acknowledged=new Set(row.journal.acknowledgedOperations??[]);
       if(transport)for(const receipt of row.receipts){
@@ -89,11 +90,12 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       genericRequire(row.receipts.every(receipt=>acknowledged.has(receipt.operationId)),'PC_GENERIC_RESUME_ACK_MISSING');
       genericRequire(!row.receipts.some(receipt=>receipt.saveRequested),'PC_GENERIC_RESUME_SAVE_REQUIRES_RECHECK');
       const effects=[];
-      for(const receipt of row.receipts.filter(eligibleMrsEffect)){
+      for(const receipt of row.receipts.filter(r=>eligibleMrsEffect(r)||eligibleMrsSelection(r))){
         const previous=row.journal.effectRecheckObservations?.[receipt.operationId];
         const observation=await store.read(previous??row.journal.latestObservationKey);
-        const result=await recheckMrsPhotoEffect({row,receipt,observation,assertOwner,assertPublicUrl});
-        recordMrsEffectRecheck(row,result);effects.push(result.proof);
+        const selection=eligibleMrsSelection(receipt);
+        const result=await (selection?recheckMrsSelectionEffect:recheckMrsPhotoEffect)({row,receipt,observation,assertOwner,assertPublicUrl});
+        (selection?recordMrsSelectionRecheck:recordMrsEffectRecheck)(row,result);effects.push(result.proof);
         row.journal.effectRecheckObservations??={};row.journal.effectRecheckObservations[receipt.operationId]=previous??row.journal.latestObservationKey;
         await write(row);
       }
