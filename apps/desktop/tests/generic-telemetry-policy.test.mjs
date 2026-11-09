@@ -1,11 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blockedGenericTelemetry,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {blockedGenericTelemetry,approvedPageAsset,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {chromium} from 'playwright';
 
 const origin='https://forms.example.test';
 const request=url=>({url:()=>url,method:()=>'POST',isNavigationRequest:()=>false,redirectedFrom:()=>null,
  resourceType:()=>'fetch',frame:()=>({url:()=>origin+'/draft'})});
+test('주소 검색의 공개 로딩 화면 wasm만 읽고 외부 API·쿼리·쓰기에는 확장하지 않는다',()=>{
+ const asset='https://cdn.jsdelivr.net/npm/@lottiefiles/dotlottie-web@0.50.2/dist/dotlottie-player.wasm';
+ const get=url=>({...request(url),method:()=>'GET'});
+ assert.equal(approvedPageAsset(get(asset),origin),true);
+ for(const url of [asset+'?input=private',asset.replace('cdn.jsdelivr.net','other.test'),asset.replace('.wasm','.json'),asset.replace('0.50.2','latest')])
+  assert.equal(approvedPageAsset(get(url),origin),false);
+ for(const changed of [{method:()=>'POST'},{isNavigationRequest:()=>true},{redirectedFrom:()=>({})},{frame:()=>({url:()=>'https://other.test'})}])
+  assert.equal(approvedPageAsset({...get(asset),...changed},origin),false);
+});
 test('측정 전송 분류는 저장·제출·인증·다른 호스트 요청으로 확장되지 않는다',()=>{
  for(const url of ['https://o123.ingest.us.sentry.io/api/456/envelope/','https://www.google-analytics.com/g/collect'])
   assert.equal(blockedGenericTelemetry(request(url),origin),true);

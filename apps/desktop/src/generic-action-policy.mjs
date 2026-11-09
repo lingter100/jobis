@@ -27,8 +27,16 @@ const leases = new WeakSet();
 const publicAssetTypes = new Set(['script','stylesheet','image','font','media','manifest']);
 
 export function approvedPageAsset(request, allowedOrigin) {
-  if(request.method()!=='GET'||request.isNavigationRequest()||!publicAssetTypes.has(request.resourceType()))return false;
-  try{return new URL(request.frame().url()).origin===allowedOrigin;}catch{return false;}
+  if(request.method()!=='GET'||request.isNavigationRequest())return false;
+  try{
+    if(new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    if(publicAssetTypes.has(request.resourceType()))return true;
+    // 로딩 애니메이션의 wasm은 fetch로 받는다. 외부 조회 API 전체를 허용하지 않는다.
+    const url=new URL(request.url());
+    return request.resourceType()==='fetch'&&!request.redirectedFrom()&&url.origin==='https://cdn.jsdelivr.net'&&
+      !url.username&&!url.password&&!url.search&&!url.hash&&
+      /^\/npm\/@lottiefiles\/dotlottie-web@[0-9]+\.[0-9]+\.[0-9]+\/dist\/dotlottie-player\.wasm$/.test(url.pathname);
+  }catch{return false;}
 }
 
 /** 알려진 측정 전송은 계속 차단한다. 입력/저장 요청으로 승인하거나 그 실패로 오인하지 않는다. */
@@ -239,6 +247,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const reason = irreversible ? 'FINAL_COMMIT_BLOCKED' : 'REQUEST_NOT_GRANTED';
     blocked.push(reason);
     active?.blocked.push(reason);
+    // 인증·본문·쿼리를 남기지 않고 다음 복구에서 차단 종류를 구별한다.
+    if(active&&active.blockedResources.length<12)active.blockedResources.push({reason,method,
+      origin:url.origin,pathSha256:genericHash(url.pathname),resourceType:request.resourceType(),
+      ...(url.pathname.endsWith('.wasm')?{assetKind:'wasm'}:{})});
     return route.abort();
   };
   await context.route('**/*', route);
@@ -267,7 +279,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       });
       genericRequire(plan.alreadyMatched!==true||grants.length===0,'PC_GENERIC_ALREADY_MATCHED_WRITE_FORBIDDEN');
       let consumed = false, ended = false;
-      const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
+      const state = {expiresAt: expiry, grants, blocked: [], blockedResources:[], writes: [],pending:new Set(),lastActivity:Date.now(),
         leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0,
         entryOnly:false,entryExternalBlocked:0,entryAuthBlocked:0,telemetryBlocked:0};
       const lease = {
@@ -294,7 +306,8 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
             state.entryExternalBlocked&&!navigation || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
               networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:state.pending.size,
                 blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked,
-                blockedAuthenticationRequests:state.entryAuthBlocked}});
+                blockedAuthenticationRequests:state.entryAuthBlocked,
+                ...(state.blockedResources.length?{blockedResources:state.blockedResources}:{})}});
           return {writeRequests: state.writes.length, requestHashes: state.writes,
             ...(state.telemetryBlocked?{blockedTelemetryRequests:state.telemetryBlocked}:{}),
             ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true,
