@@ -107,9 +107,10 @@
 | [TS-0086](troubleshooting/0086-mrs-retained-resume.md) | 완료 입력을 숨긴 뒤 중단 재조회 실패 | desktop | 진행 중 |
 | [TS-0087](troubleshooting/0087-mrs-photo-choice-block.md) | 사진 복구·직무 매칭 중단의 서로 다른 원인 | desktop | 진행 중 |
 | [TS-0088](troubleshooting/0088-mrs-optional-auth-recheck.md) | 선택적 인증 실패로 중단된 사진 참조의 읽기 재개 | desktop | 진행 중 |
-| [TS-0089](troubleshooting/0089-ci-rate-limit-test-isolation.md) | 배포 시험 간 요청 횟수 누적으로 생긴 429 | api | 진행 중 |
+| [TS-0089](troubleshooting/0089-ci-rate-limit-test-isolation.md) | 배포 시험 간 요청 횟수 누적으로 생긴 429 | api | 해결 |
 | [TS-0090](troubleshooting/0090-generic-public-entry-loading.md) | 공개 공고 API 차단으로 생긴 지원서 골격 화면 | desktop | 진행 중 |
 | [TS-0091](troubleshooting/0091-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
+| [TS-0092](troubleshooting/0092-mrs-approved-search-read.md) | 학교 검색 POST가 입력 쓰기로 차단된 문제 | desktop | 진행 중 |
 
 ## 실험
 
@@ -272,4 +273,4 @@
 | [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 완료 (추천 API 최대 1.5초) |
 | [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (개발 사이트 관련 비율 1.0) |
 | [EXP-0169](experiments/0169-cover-letter-length-target.md) | 자소서 AI 목표 분량 충족률 개선 | ai | 완료 (합성 계약·웹 검증, API CI 대기) |
-| [EXP-0170](experiments/0170-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |
+| [EXP-0172](experiments/0172-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |
