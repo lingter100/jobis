@@ -6,7 +6,8 @@ GPU 서버는 들어오는 연결을 받지 못한다. 그래서 GPU 작업자�
 3) 결과(results)를 보낸다. 결과는 개발 수집 DB의 posting_analysis 표에 넣고, 상세·추천은 로컬 결과를 먼저 읽는다.
 
 - 이미 성공 분석이 있는 공고(로컬 또는 중앙 MySQL, 분석 당시 주소 = 지금 주소)는 다시 내주지 않는다.
-- 실패한 공고는 RETRY_FAILED_AFTER가 지나야 다시 내준다(같은 입력의 반복 실패로 GPU를 쓰지 않게).
+- 모델이 실패한 공고는 RETRY_FAILED_AFTER(3일)가 지나야 다시 내준다(같은 입력의 반복 실패로 GPU를 쓰지 않게).
+  원문이 아직 없어 입력을 못 만든 공고(no_input:*)는 수집기가 하루 세 번 원문을 받으므로 RETRY_NO_INPUT_AFTER(6시간) 뒤 다시 내준다.
 - 결과는 저장된 공고 주소와 작업자가 본 주소가 같고, 지원하는 스키마·크기·형식 검사를 통과한 것만 저장한다.
 - 성공 결과를 실패 결과로 덮지 않는다.
 """
@@ -21,6 +22,7 @@ from app.ai.v3_payload import SCHEMA_VERSIONS, InvalidOutput, validate_label
 from collector import analysis
 
 RETRY_FAILED_AFTER = timedelta(days=3)
+RETRY_NO_INPUT_AFTER = timedelta(hours=6)  # 개발 수집기 07:10·13:10·19:10 사이 간격보다 짧게
 MAX_LABEL_BYTES = central_analysis.MAX_LABEL_BYTES
 CENTRAL_CACHE_SEC = 600
 _central_lock = threading.Lock()
@@ -55,19 +57,20 @@ def _local_state(con, ids):
     try:
         for i in range(0, len(ids), 900):
             part = ids[i:i + 900]
-            for pid, status, input_url, analyzed_at in con.execute(
-                    "SELECT posting_id, status, input_url, analyzed_at FROM posting_analysis"
+            for pid, status, input_url, analyzed_at, error in con.execute(
+                    "SELECT posting_id, status, input_url, analyzed_at, error FROM posting_analysis"
                     f" WHERE posting_id IN ({','.join('?' * len(part))})", part):
-                out[pid] = (status, input_url, analyzed_at)
+                out[pid] = (status, input_url, analyzed_at, error)
     except sqlite3.OperationalError as exc:
         if "no such table" not in str(exc):
             raise
     return out
 
 
-def _recent(stamp, now):
+def _recent(stamp, now, error=None):
+    wait = RETRY_NO_INPUT_AFTER if str(error or "").startswith("no_input:") else RETRY_FAILED_AFTER
     try:
-        return now - datetime.fromisoformat(str(stamp).replace("T", " ")[:19]) < RETRY_FAILED_AFTER
+        return now - datetime.fromisoformat(str(stamp).replace("T", " ")[:19]) < wait
     except ValueError:
         return False
 
@@ -94,7 +97,7 @@ def pending(con, items, central_keys, limit, now=None):
         if not url or position_id != f"{source}-{source_id}-1":
             continue
         state = local.get(rid)
-        if state and state[1] == url and (state[0] == "ok" or _recent(state[2], now)):
+        if state and state[1] == url and (state[0] == "ok" or _recent(state[2], now, state[3])):
             continue
         if (source, source_id, url) in central_keys:
             continue
