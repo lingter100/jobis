@@ -34,11 +34,18 @@ function sourceInstructions(owner,values){
       !parent.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
     const text=node.textContent.replace(/\s+/g,' ').trim();if(!text)continue;
     if(values.some(value=>text===value||value.length>=3&&text.includes(value))){reasons.push('EXISTING_VALUE_IN_TEXT');continue;}
-    total+=text.length;
-    if(text.length>1000||texts.length>=64||total>8000){reasons.push('INSTRUCTION_LIMIT');continue;}
-    if(!texts.includes(text))texts.push(text);
+    if(texts.includes(text))continue;
+    total+=text.length+(texts.length?1:0);
+    if(text.length>1000||total>8000){reasons.push('INSTRUCTION_LIMIT');continue;}
+    texts.push(text);
   }
-  return {complete:reasons.length===0,reasons:[...new Set(reasons)],texts};
+  // DOM의 짧은 텍스트 노드 개수가 계약의 안내 문단 수는 아니다.
+  // 줄 경계를 보존한 채 문단으로 묶고 원문 8,000자/문단 1,000자 한도는 유지한다.
+  const paragraphs=[];
+  for(const text of texts){const last=paragraphs.length-1;
+    if(last>=0&&paragraphs[last].length+1+text.length<=1000)paragraphs[last]+='\n'+text;
+    else paragraphs.push(text);}
+  return {complete:reasons.length===0,reasons:[...new Set(reasons)],texts:paragraphs};
 }
 
 /** 명시된 순서 문구만 분류한다. 문구가 없거나 충돌하면 자유 순서로 보정하지 않는다. */
