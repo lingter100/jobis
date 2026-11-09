@@ -5,7 +5,7 @@ import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
 import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 import {executeGenericAction} from '../src/generic-action-executor.mjs';
 import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
-import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
+import {genericReadbackExpectation,verifyGenericReadback} from '../src/generic-action-readback.mjs';
 import {readGenericMrsExpectations,verifyGenericMrsStepReadback} from '../src/generic-mrs-readback.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
@@ -199,6 +199,8 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
    const openReadback=async({applicationUrl})=>{
     const context=await browser.newContext(),page=await context.newPage(),audit={readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0};
     await context.route('**/*',route=>{const r=route.request();if(!['GET','HEAD','OPTIONS'].includes(r.method())){audit.blockedWriteRequests++;return route.abort();}
+     return route.fallback();});
+    await page.route('**/*',route=>{const r=route.request();if(!['GET','HEAD','OPTIONS'].includes(r.method()))return route.fallback();
      if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:saved,headers});
      return route.fulfill({body:'<body>synthetic readback</body>',contentType:'text/html'});});
     await page.goto(applicationUrl);await page.evaluate(async()=>{localStorage.setItem('nmrs-access-token','synthetic');
@@ -208,9 +210,14 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
    const args={sourcePage:page,openReadback,state:protocol.state,check:async()=>{}};
    const readback=await verifyGenericMrsStepReadback(args);
    assert.equal(readback.status,'verified');assert.equal(readback.blockedWriteRequests,1);assert.equal(readback.wholeFormComplete,false);
+   const savedRead=()=>verifyGenericReadback({sourcePage:page,openReadback,expectations:expect,
+    context:{allowedOrigin:new URL(target.pageUrl).origin,assertCurrent:async()=>{}},assertPublicUrl:async()=>{}});
+   const persisted=await savedRead();assert.equal(persisted.status,'verified');assert.equal(persisted.writeRequests,0);
+   assert.equal(persisted.fields.length,5);assert.ok(persisted.fields.every(f=>f.status==='exact_match'));
    const birthday=saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday;
    saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday='2001-01-01T09:00';
    await assert.rejects(()=>verifyGenericMrsStepReadback(args),/READBACK_CHANGED/);
+   const changedRead=await savedRead();assert.notEqual(changedRead.status,'verified');
    saved.stepResumeItemAnswerDto.basicInfoGroupAnswers.birthday=birthday;assert.equal(freshWrites,0);
    // 전송 장부는 별도 중앙/정책 시험에서 검증한다. 여기서는 확인 결과를 받은 전환 경계만 시험한다.
    const network={writeRequests:1,requestHashes:[{responseReceived:true,httpStatus:200,bodySha256:journal.protocol.draft.bodySha256}]};

@@ -184,7 +184,11 @@ export async function verifyGenericReadback({sourcePage,expectations,openReadbac
       }finally{await snapshot?.close();}
     }
     await check();genericRequire(session.audit().allowedWriteRequests===0,'PC_GENERIC_READBACK_WRITE_DETECTED');
-    const verified=!blockedWrites&&!session.audit().blockedWriteRequests&&fields.every(item=>item.status==='exact_match')&&files.every(item=>item.status==='bytes_match');
+    // MRS는 화면 캐시 대신 새 연결의 서버 DTO/파일 바이트를 읽었다.
+    // 그동안 차단한 초기 인증·측정 POST는 저장값 불일치가 아니다. 실제 쓰기0 검사는 유지한다.
+    const serverRead=expectations.every(item=>item.protocol?.adapter==='mrs-step.v1');
+    const verified=(serverRead||!blockedWrites&&!session.audit().blockedWriteRequests)&&
+      fields.every(item=>item.status==='exact_match')&&files.every(item=>item.status==='bytes_match');
     return {schemaVersion:'generic-readback.v1',status:verified?'verified':fields.some(item=>item.status==='exact_match')||files.some(item=>['bytes_match','display_match'].includes(item.status))?'partial':'needs_review',
       freshContext:true,writeRequests:0,fields,files};
   }finally{await session?.close();}
