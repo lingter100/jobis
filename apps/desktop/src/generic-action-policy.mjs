@@ -20,6 +20,8 @@ export function genericPlanDigest(value) {
 export const genericRequire = (ok, code) => { if (!ok) throw new AgentError(code); };
 export const GENERIC_RISK = /최종\s*(?:제출|지원)|제출|지원\s*완료|결제|삭제|동의|서약|비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|\bsubmit\b|\bpurchase\b|\bcheckout\b|\bdelete\b|\bconsent\b|\bpassword\b|\bcaptcha\b|\baccept all\b/i;
 export const GENERIC_DRAFT = /임시\s*저장|\bsave\s+(?:a\s+)?draft\b/i;
+// 모달 닫기와 구분한다. 작성 종료는 입력·저장 검증 작업의 자동 행동이 아니다.
+export const GENERIC_LEAVE_FORM = /저장\s*(?:후|하고)\s*나가기|로그\s*아웃|작성\s*중단|\bsave\s*(?:and|&)\s*(?:exit|close|leave)\b|\blog\s*out\b|\bsign\s*out\b/i;
 const actions = new Set(['click','fill','select','check','upload','done','needs_user_input']);
 const leases = new WeakSet();
 const publicAssetTypes = new Set(['script','stylesheet','image','font','media','manifest']);

@@ -1,10 +1,12 @@
-import { GENERIC_RISK,GENERIC_DRAFT } from './generic-action-policy.mjs';
+import { GENERIC_RISK,GENERIC_DRAFT,GENERIC_LEAVE_FORM } from './generic-action-policy.mjs';
 
 /** 같은 화면에서 이미 거절한 저장/전진은 다음 판단의 선택지에서만 제외한다. DOM·검증기는 유지한다. */
 export function genericAvailableObservation(observation,progressVersion,recoveries=[],deferredRefs=[],rejectedOptions=[]){
   const blockedSave=recoveries.some(row=>row.pageRevision===observation.pageRevision&&row.progressVersion===progressVersion);
-  if(!blockedSave&&!deferredRefs.length&&!rejectedOptions.length)return observation;
+  const leavesForm=element=>(['button','a'].includes(element.tag)||['button','link'].includes(element.role))&&GENERIC_LEAVE_FORM.test(element.name??'');
+  if(!blockedSave&&!deferredRefs.length&&!rejectedOptions.length&&!observation.elements.some(leavesForm))return observation;
   return {...observation,elements:observation.elements.filter(element=>
+    !leavesForm(element)&&
     !(element.valuePresent===false&&(element.role==='radio'||element.type==='radio')&&
       rejectedOptions.some(row=>row.ref===element.ref&&row.stateSha256===element.stateSha256))&&
     !(deferredRefs.includes(element.ref)&&element.valuePresent===false&&!element.required&&!element.disabled)&&

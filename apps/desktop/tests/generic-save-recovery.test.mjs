@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from '../src/generic-save-recovery.mjs';
+test('작성 중 나가기만 제외하고 임시저장·다음·모달 닫기를 유지한다',()=>{
+ const names=['저장 후 나가기','저장하고 나가기','Save & exit','Save and close','로그아웃','작성 중단','Sign out',
+  '임시저장','Save draft','다음','닫기','Close'];
+ const observation={pageRevision:'page',elements:names.map((name,i)=>({ref:String(i),tag:i===6?'a':'button',name}))};
+ const available=genericAvailableObservation(observation,'progress');
+ assert.deepEqual(available.elements.map(row=>row.name),names.slice(7));
+ assert.equal(observation.elements.length,names.length);
+});
 test('거절한 같은 화면의 저장만 모델 후보에서 빼고 화면/진행 변화 후 다시 관찰한다',()=>{
  const observation={pageRevision:'page',elements:[{ref:'input',tag:'input',name:'Name'},{ref:'save',tag:'button',name:'Save draft'},
   {ref:'next',tag:'button',name:'Next'},{ref:'search',tag:'button',name:'Search school'}]};
