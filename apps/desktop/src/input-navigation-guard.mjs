@@ -17,6 +17,8 @@ export async function navigateSavedInputStage(page,{from,to},check){
   await check();genericRequire(page.url()===to,'PC_GENERIC_MRS_STEP_CHANGED');
  }catch(error){
   if(/^PC_/.test(error?.message??''))throw error;
-  throw Error('PC_GENERIC_MRS_STAGE_NAVIGATION_UNCONFIRMED');
+  const code=error?.name==='TimeoutError'?'TIMEOUT':/ERR_ABORTED/.test(error?.message??'')?'ABORTED':
+   error?.name==='AbortError'?'CANCELLED':'UNCONFIRMED';
+  throw Error('PC_GENERIC_MRS_STAGE_NAVIGATION_'+code);
  }finally{confirmed.delete(page);}
 }

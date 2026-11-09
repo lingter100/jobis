@@ -45,8 +45,16 @@ for(const mode of ['clean','untracked','changed-config','changed-principal','lat
   else{
    const receipt=await run();assert.equal(receipt.network.writeRequests,0);assert.equal(receipt.stepSaveRequested,undefined);
    assert.equal(receipt.readOnlyStepNavigation.mode,'saved_stage_read_only');
+   let refreshed=0;
+   const refresh={url:()=>new URL(target.pageUrl).origin+'/jobflex-auth/v1/applicant/token',method:()=> 'POST',postData:()=>null,
+    redirectedFrom:()=>null,isNavigationRequest:()=>false,frame:()=>page.mainFrame()};
+   const refreshRoute={fetch:async()=>({ok:()=>true,status:()=>200}),fulfill:async()=>{refreshed++;}};
+   assert.equal(await protocol.dispatchSessionMaintenance({request:refresh,route:refreshRoute}),true);
+   assert.equal(refreshed,1);
+   await assert.rejects(()=>protocol.dispatchSessionMaintenance({request:{...refresh,postData:()=> 'unexpected'},route:refreshRoute}),/LOGIN_REFRESH_CHANGED/);
    if(mode==='clean'){
     assert.equal(unloads,1);await protocol.advanceReadOnly(receipt);assert.equal(journal.protocol.target.step,'2');assert.equal(journal.navigationSteps.length,1);
+    await assert.rejects(()=>protocol.dispatchSessionMaintenance({request:refresh,route:refreshRoute}),/LOGIN_REFRESH_CHANGED/);
     const nextProtocol=await createGenericMrsProtocol({page,journal,persist:async()=>{},assertCurrent:async()=>{}});
     assert.equal(nextProtocol.state.target.step,'2');
     await page.locator('body').click();

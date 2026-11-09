@@ -39,7 +39,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  const recoveryReadUrls=new Set();
- let addressLookupSource=null;
+ let addressLookupSource=null,readOnlyNavigation=null;
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  const isForward=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
@@ -168,7 +168,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    nav.stepsSha256===genericPlanDigest(await stageButtons())&&nav.baselineSha256===genericPlanDigest(await readMrsState(page,target)),
    'PC_GENERIC_MRS_UNSAVED_STAGE');
   await beforeNavigate?.();
-  await navigateSavedInputStage(page,nav,assertCurrent);
+  readOnlyNavigation=nav;
+  try{await navigateSavedInputStage(page,nav,assertCurrent);}
+  catch(error){readOnlyNavigation=null;throw error;}
   await assertCurrent();fail(page.url()===nav.to,'PC_GENERIC_MRS_STEP_CHANGED');
   return {adapter:GENERIC_MRS_ADAPTER,mode:'saved_stage_read_only',...nav};
  }
@@ -182,6 +184,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   fail(String(fresh.config.item.sn)===nav.nextSn&&same(fresh.principal,state.before.principal),'PC_GENERIC_MRS_STEP_CHANGED');
   journal.navigationSteps??=[];journal.navigationSteps.push({operationId:receipt.operationId,...nav,writeRequests:0});
   journal.protocol={adapter:GENERIC_MRS_ADAPTER,target:next,before:fresh,fields:{},uploads:{}};
+  readOnlyNavigation=null;
   await persist('protocol_saved_stage_opened');
  }
  async function verifyRequest({request,plan,evidence}){
@@ -277,7 +280,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    [...refreshUrl.searchParams].length===1&&refreshUrl.searchParams.get('scope')==='write';
   if(!scopedToken&&![MRS_ORIGIN+'/app/applicant/v2/keepLogin',MRS_ORIGIN+'/jobflex-auth/v1/applicant/token'].includes(request.url()))return false;
   fail(request.method()==='POST'&&!request.postData()&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
-   request.frame()===page.mainFrame(),'PC_LOGIN_REFRESH_CHANGED');await assertPage();
+   request.frame()===page.mainFrame(),'PC_LOGIN_REFRESH_CHANGED');await assertCurrent();
+  // 읽기 이동 중 다음 단계의 부팅도 같은 로그인 토큰을 요청한다. 이때만 확인한 두 주소를 허용한다.
+  // 업로드·저장·다른 공고의 주소 검사에는 이 예외를 적용하지 않는다.
+  fail(page.url()===target.pageUrl||readOnlyNavigation&&page.url()===readOnlyNavigation.to,'PC_LOGIN_REFRESH_CHANGED');
   const endpoint=refreshUrl.pathname.endsWith('/keepLogin')?'keep_login':scopedToken?'write_token':'token';
   let response;
   try{response=await route.fetch({maxRedirects:0,timeout:15000});}
