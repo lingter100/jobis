@@ -5,6 +5,7 @@ const definitions=[
  [103,'생년월일','basicInfoGroupAnswers.birthday','date'],
  [102,'성별','basicInfoGroupAnswers.gender','radio'],
  [105,'영문이름','basicInfoGroupAnswers.englishName','text'],
+ [104,'지원분야','applySectorGroupAnswers.applySectorList','sector'],
  [10001,'긴급연락처','basicInfoGroupAnswers.emergencyContact.emergencyPhoneNumber','text'],
  [10009,'관계','basicInfoGroupAnswers.emergencyContact.emergencyPhoneNumberRelationshipCodeName','code_name'],
  [114,'지원경로','applySectorGroupAnswers.applyChannelCodeSn','number_code'],
@@ -37,7 +38,18 @@ export function mrsBasicCatalog(config){
   const item=found[0].item,spec={name,path:name.split('.'),itemSn,sn:item.sn,label:title,mode,
    scopes:[...found[0].parents,item].filter(p=>Number.isSafeInteger(p.sn)&&typeof p.title==='string')
     .map(p=>({sn:p.sn,title:p.title}))};
-  if(['radio','tab','dropdown','code_name','number_code','boolean'].includes(mode)){
+  if(mode==='sector'){
+   const data=config.jobisRecruitSectors;
+   require(data&&data.applyPermitNumber===1&&data.mandatoryApplyNumber===1&&data.recruitSectorHeaderList?.length===1&&
+    typeof data.recruitSectorHeaderList[0]==='string'&&data.recruitSectorHeaderList[0].length>0&&
+    Array.isArray(data.recruitSectorList)&&data.recruitSectorList.length>0,'PC_MRS_SECTOR_STRUCTURE_UNSUPPORTED');
+   require(data.recruitSectorList.every(row=>row.depth===0&&Array.isArray(row.children)&&row.children.length===0&&
+    Number.isSafeInteger(row.companyRecruitCode)&&row.companyRecruitCode>0&&typeof row.recruitCodeName==='string'&&row.recruitCodeName.length>0),
+    'PC_MRS_SECTOR_STRUCTURE_UNSUPPORTED');
+   spec.options=data.recruitSectorList.map(row=>({label:row.recruitCodeName,value:String(row.companyRecruitCode)}));
+   require(new Set(spec.options.map(o=>o.label)).size===spec.options.length&&new Set(spec.options.map(o=>o.value)).size===spec.options.length);
+   spec.placeholder=data.recruitSectorHeaderList[0];spec.label=title+' · '+spec.placeholder;
+  }else if(['radio','tab','dropdown','code_name','number_code','boolean'].includes(mode)){
    const q=item.singleSelectQuestion,kind=mode==='radio'?'RADIO':['tab','boolean'].includes(mode)?'TAB':'DROP_DOWN';
    require(item.questionType==='SINGLE_SELECT'&&q?.questionSelectType===kind);
    spec.options=q.contentList.filter(o=>o.activeStatus==='ACTIVE').map(o=>({label:o.label,value:o.value}));
@@ -78,7 +90,12 @@ export function mrsBasicStored(value,spec){
  }
  if(spec.options){
   let code=value;
-  if(spec.mode==='code_name'){
+  if(spec.mode==='sector'){
+   require(Array.isArray(value),'PC_DRAFT_INPUT_NOT_READY');if(value.length===0)return '';
+   require(value.length===1&&value[0]&&Object.keys(value[0]).join()==='companyRecruitCodeList'&&
+    Array.isArray(value[0].companyRecruitCodeList)&&value[0].companyRecruitCodeList.length===1&&
+    Number.isSafeInteger(value[0].companyRecruitCodeList[0]),'PC_DRAFT_INPUT_NOT_READY');code=value[0].companyRecruitCodeList[0];
+  }else if(spec.mode==='code_name'){
    require(value&&typeof value==='object'&&Object.keys(value).sort().join()==='code,name','PC_DRAFT_INPUT_NOT_READY');
    // 저장 뒤 사이트가 미선택 칸을 null 대신 빈 코드/이름 객체로 반환한다.
    if((value.code===null||value.code==='')&&(value.name===null||value.name===''))return '';

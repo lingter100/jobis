@@ -43,10 +43,12 @@ export async function readMrsStep(page, target, kind = "answer") {
   const url =
     kind === "config"
       ? target.configUrl
+      : kind === "sectors"
+        ? `${MRS_API}/applicant/v1/recruit-notice/recruit-sectors?recruitNoticeSn=${target.notice}`
       : kind === "principal"
         ? `${MRS_API}/applicant/v1/resume/step1?recruitNoticeSn=${target.notice}`
         : target.readUrl;
-  require(["answer", "config", "principal"].includes(kind));
+  require(["answer", "config", "principal", "sectors"].includes(kind));
   return page.evaluate(async (url) => {
     const token = localStorage.getItem("nmrs-access-token");
     if (!token) throw Error("PC_LOGIN_REQUIRED");

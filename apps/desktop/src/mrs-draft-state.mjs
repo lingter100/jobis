@@ -364,11 +364,15 @@ export function buildMrsPreservedInputCheckpoint({target,before,body,snapshot,re
 }
 
 export async function readMrsState(page, target) {
-  return {
+  const state={
     answer: await readMrsStep(page, target),
     config: await readMrsStep(page, target, "config"),
     principal: await readMrsStep(page, target, "principal"),
   };
+  const hasSector=item=>item.itemSn===104&&item.activeStatus==='ACTIVE'||(item.childrenItemList??[]).some(hasSector);
+  if(target.step==='1'&&hasSector(state.config.item))
+    state.config={...state.config,jobisRecruitSectors:await readMrsStep(page,target,'sectors')};
+  return state;
 }
 
 /** 준비 PUT은 전송하지 않고 관찰한다. 인증 연장만 허용하고 별도 승인 뒤 한 번 저장한다. */
