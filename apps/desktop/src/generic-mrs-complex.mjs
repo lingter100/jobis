@@ -25,7 +25,7 @@ export const describeMrsComplexElement=new Function('element','catalog',`
      const inputs=[...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder);
      match=inputs.length===2&&inputs[spec.part]===element;
     }
-    else if(['school','company','major'].includes(spec.mode))match=element.tagName==='INPUT'&&element.placeholder===spec.placeholder;
+    else if(['school','company','major','catalog'].includes(spec.mode))match=element.tagName==='INPUT'&&element.placeholder===spec.placeholder;
     else if(spec.mode==='tab'){
      const found=spec.options.filter(o=>o.label===element.textContent.trim());
      if(element.matches('li > button')&&found.length===1){match=true;option=found[0];}
@@ -47,6 +47,11 @@ export const describeMrsRepeatElement=new Function('element','catalog',`
  for(const g of catalog){
   const containers=[...element.ownerDocument.querySelectorAll('[id]')].filter(e=>e.id===String(g.sn)&&e.contains(element));
   if(containers.length!==1)continue;const box=containers[0],rows=mrsRowElements(box,g.title);
+  if(g.inline){
+   const adds=[...box.querySelectorAll('button')].filter(b=>b.type==='button'&&b.textContent.trim()==='추가하기');
+   if(adds.length===1&&adds[0]===element&&rows.length<20)return {sn:g.sn,title:g.title,scope:g.scope,count:rows.length};
+   continue;
+  }
   const empty=[...box.querySelectorAll(':scope > button')].filter(b=>b.textContent.trim()===g.title);
   const footer=[...box.children].filter(d=>d.tagName==='DIV'&&!d.querySelector('p[mandatorytype]')&&
    d.querySelector(':scope > div > svg')&&d.querySelector(':scope > div > p')?.textContent.trim()===g.title);
@@ -137,7 +142,7 @@ export async function reconnectGenericMrsComplex(page,t){
  return withTarget(page,t,async legacy=>{
   // 전공/학교 검색 input만 선택 칩으로 바뀌는 경우. 행 전체 교체/이동은 거절한다.
   if(await t.handle.evaluate(e=>e.isConnected))return;
-  genericRequire(['school','company','major'].includes(t.protocolBinding.complex.mode),'PC_GENERIC_MRS_FIELD_CHANGED');
+  genericRequire(['school','company','major','catalog'].includes(t.protocolBinding.complex.mode),'PC_GENERIC_MRS_FIELD_CHANGED');
   const value=(await readMrsComplex(legacy)).value;genericRequire(value!=='','PC_GENERIC_MRS_FIELD_CHANGED');
   const replacement=(await legacy.handle.evaluateHandle(e=>e)).asElement(),old=t.handle;
   t.handle=replacement;t.reconnectedAfterRender=true;await old.dispose();

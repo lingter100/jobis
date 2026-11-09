@@ -3,6 +3,10 @@ import { mrsTarget, readMrsStep, mrsHash } from './mrs-transfer.mjs';
 const require = (ok, code = 'PC_INPUT_MRS_SCHEMA_CHANGED') => { if (!ok) throw Error(code); };
 const cache = new WeakMap();
 const groups = [
+  {id:1000005,title:'자격증',scope:'자격',path:'licenseGroupAnswer.licenseAnswers',inline:true,fields:[
+    [1136,'자격증','licenseInfo','catalog'],[1137,'자격증','organization','text'],
+    [1138,'자격증','registNumber','text'],[1139,'자격증','acquireDate','single_date'],
+  ]},
   {id:140,title:'고등학교',scope:'학력',path:'highSchoolGroupAnswers',fields:[
     [1033,'졸업구분','graduationTypeCode','tab'],
     [1031,'학교정보','highSchoolAcademy.academyCodeName','school'],
@@ -102,7 +106,7 @@ export function mrsComplexCatalog(config) {
         if(singleDate)part=0;
         mode=i.dateQuestion.questionDateFormat==='YEAR_MONTH'?'month':'day';
       }
-      if (['school','company','major'].includes(mode)) require(i.questionType === 'SEARCH');
+      if (['school','company','major','catalog'].includes(mode)) require(i.questionType === 'SEARCH');
       if (mode === 'text') require(i.questionType === 'TEXT'||i.questionType==='DESCRIPTIVE'&&
         i.descriptiveQuestion?.questionDescriptiveType==='SINGLE_INPUT_MULTI_LINE'&&i.descriptiveQuestion.contentList.length===1);
       if (mode === 'number') require(i.questionType === 'NUMBER');
@@ -111,11 +115,11 @@ export function mrsComplexCatalog(config) {
         : i.searchQuestion?.placeholder ?? q?.placeholder ?? i.textQuestion?.placeholder ?? multiline?.placeholder ?? i.numberQuestion?.placeholder ?? null;
       const sameDatePlaceholder=!singleDate&&['month','day'].includes(mode)&&i.dateQuestion.contentList.length===2&&
         i.dateQuestion.contentList.every(c=>c.placeholder===placeholder);
-      return [{id, wrapper, path, mode, options, placeholder, part:part ?? null,
+      return [{id, wrapper, path, mode, options, placeholder, part:part ?? null,...(group.inline?{inline:true}:{}),
         ...(sameDatePlaceholder?{sameDatePlaceholder:true}:{}),...(singleDate?{singleDate:true}:{}),
         title: ['month','day'].includes(mode) ? placeholder+(sameDatePlaceholder?(part===0?' 시작':' 종료'):'') : i.title,
         maxLength: mode === 'text' && (multiline||i.textQuestion.maxLengthActiveStatus === 'ACTIVE') ? (multiline?.maxLength??i.textQuestion.maxLength) : null,
-        direct: mode === 'company' && i.searchQuestion.directInputStatus === 'ACTIVE'}];
+        direct: ['company','catalog'].includes(mode) && i.searchQuestion.directInputStatus === 'ACTIVE'}];
     });
     return [{...group,sn:matches[0].sn,fields:parse(group.fields),majorFields:parse(group.majorFields||[])}];
   });
@@ -123,6 +127,7 @@ export function mrsComplexCatalog(config) {
 
 /** 페이지 안에서 실행되는 작은 DOM 어댑터. CSS 해시나 화면 좌표는 사용하지 않는다. */
 export function mrsFieldBox(row, spec) {
+  if(spec.inline)return row;
   const candidates = [...row.querySelectorAll('span[aria-hidden="true"]')].filter(s => s.textContent.trim() === spec.wrapper &&
     s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim() === spec.wrapper).map(s => s.parentElement);
   if(candidates.length!==1)return null;
@@ -218,7 +223,15 @@ export function mrsRowElements(container,title) {
   const base='- '+title;
   const rows=[...container.children].filter(c=>{const t=c.querySelector(':scope > div > p[mandatorytype]')?.textContent.trim();
     return t===base || t?.startsWith(base+' ')&&/^[1-9][0-9]*$/.test(t.slice(base.length+1));});
-  return rows.every((r,i)=>{const t=r.querySelector(':scope > div > p[mandatorytype]').textContent.trim();return t===base&&rows.length===1||t===base+' '+(i+1);})?rows:[];
+  if(rows.length)return rows.every((r,i)=>{const t=r.querySelector(':scope > div > p[mandatorytype]').textContent.trim();return t===base&&rows.length===1||t===base+' '+(i+1);})?rows:[];
+  // 한 줄 반복 양식: 공개 제목 미러 안에서 삭제 버튼과 입력 묶음이 형제인 행만 사용한다.
+  const mirrors=[...container.querySelectorAll('span[aria-hidden="true"]')].filter(e=>e.textContent.trim()===title&&
+    e.nextElementSibling?.querySelector(':scope > p')?.textContent.trim()===title);
+  if(mirrors.length!==1)return [];
+  const content=mirrors[0].parentElement.children[2];if(!content)return [];
+  const inline=[...content.querySelectorAll('div')].filter(e=>e.querySelector(':scope > button > svg')&&
+    e.querySelector(':scope > button')?.textContent.trim()===''&&e.querySelector(':scope > div input'));
+  return inline.map(e=>e.querySelector(':scope > div'));
 }
 
 /** 현재 설정·이름이 있는 행·제목이 모두 일치하는 칸만 공개한다. */
@@ -370,7 +383,7 @@ export function mrsComplexStored(value,spec) {
     // 저장 요청은 T09:00, 조회 응답은 동일한 날짜만 반환한다. 다른 일자/시각은 허용하지 않는다.
     require(value===canonical || value===canonical.slice(0,10),'PC_DRAFT_INPUT_NOT_READY');return display;
   }
-  if(['school','company','major'].includes(spec.mode)) {
+  if(['school','company','major','catalog'].includes(spec.mode)) {
     if(value.code==null&&value.name==null)return '';
     require(typeof value.code==='string'&&typeof value.name==='string'&&value.name.length>0&&
       (!['school','major'].includes(spec.mode)||/^[1-9][0-9]*$/.test(value.code)), 'PC_DRAFT_SEARCH_SELECTION_INVALID');
@@ -386,7 +399,7 @@ export function mrsComplexStored(value,spec) {
 }
 
 export function confirmedMrsComplex(config,name) {
-  const match=/^(highSchoolGroupAnswers|collegeGroupAnswers|graduateSchoolGroupAnswers|careerGroupAnswers|awardAnswers|educationAnswers|activityAnswers|overseasExperienceAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
+  const match=/^(highSchoolGroupAnswers|collegeGroupAnswers|graduateSchoolGroupAnswers|careerGroupAnswers|awardAnswers|educationAnswers|activityAnswers|overseasExperienceAnswers|licenseGroupAnswer\.licenseAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
   const group=mrsComplexCatalog(config).find(g=>g.path===match[1]);
   const nested=group?.majorPath&&new RegExp('^'+group.majorPath+'\\.(0|[1-9][0-9]?)\\.').exec(match[3]);
   const spec=group&&[...group.fields,...(nested?mrsMajorFields(group,Number(nested[1])):[])].find(f=>f.path===match[3]);

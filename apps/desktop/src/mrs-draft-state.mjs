@@ -247,7 +247,7 @@ export function buildMrsDraftPlan({
         require(meta.label===question.label&&meta.maxLength===question.maxLength,'PC_DRAFT_QUESTION_CHANGED');
         require(t.state.value.length>=question.minLength&&t.state.value.length<=question.maxLength,'PC_DRAFT_QUESTION_LENGTH_INVALID');
       }
-      if(t.mrsComplex && ['school','company','major'].includes(t.mrsComplex.mode)) {
+      if(t.mrsComplex && ['school','company','major','catalog'].includes(t.mrsComplex.mode)) {
         const selected=at(next,field.path);
         require(selected && typeof selected.code==='string' && typeof selected.name==='string','PC_DRAFT_SEARCH_SELECTION_INVALID');
         field.reference={code:selected.code,name:selected.name};

@@ -64,7 +64,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
      fail(b.option?b.value===(b.option.label===expected):b.value===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
      if(!includeRecorded||!recorded)return {preserved:true,bindingSha256:draftManifestHash(b)};
     }
-    const {value,...binding}=b,isChoice=['school','company','major','dropdown'].includes(b.complex.mode);
+    const {value,...binding}=b,isChoice=['school','company','major','catalog','dropdown'].includes(b.complex.mode);
     return {binding:{...binding,...(isChoice?{search:true}:{})},meta:{...raw,
      name:b.option?b.option.label:b.label,context:b.option?b.label:'',state:value,
      role:b.option?'radio':isChoice?'combobox':raw.role,
