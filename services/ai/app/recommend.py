@@ -134,6 +134,50 @@ def _central_facts(con, row_ids, batch=200):
     return out, len(failed)
 
 
+# 중앙 분석 값은 직무별로 잠시 재사용한다(EXP-0167). 목록 캐시가 바뀔 때마다 진행 중 직무 약 1만1천 개를 중앙 MySQL에서
+# 다시 읽으면 40초 넘게 걸렸다. 키는 (행 ID, 지금 원문 주소)라 주소가 바뀐 공고는 다시 읽는다. 없음(분석 없음)도 기억한다.
+CENTRAL_FACTS_TTL = 1800
+_central_cache: dict = {}
+_central_cache_lock = threading.Lock()
+
+
+def _urls(con, row_ids):
+    out = {}
+    ids = list(row_ids)
+    for i in range(0, len(ids), 900):
+        part = ids[i:i + 900]
+        out.update(con.execute(f"SELECT id, url FROM postings WHERE id IN ({','.join('?' * len(part))})", part))
+    return out
+
+
+def _cached_central_facts(con, row_ids, now=None):
+    """(facts, 실패 묶음 수, 중앙에서 새로 읽은 직무 수). 캐시가 신선한 직무는 중앙을 다시 읽지 않는다."""
+    now = time.monotonic() if now is None else now
+    urls = _urls(con, row_ids)
+    keys = {rid: (rid, urls.get(rid)) for rid in row_ids}
+    with _central_cache_lock:
+        fresh = {rid: _central_cache[k] for rid, k in keys.items()
+                 if k in _central_cache and now - _central_cache[k][0] < CENTRAL_FACTS_TTL}
+    missing = [rid for rid in row_ids if rid not in fresh]
+    facts, failed = _central_facts(con, missing) if missing else ({}, 0)
+    with _central_cache_lock:
+        for rid in missing:
+            # 일부 묶음이 실패했으면 어느 직무가 빠졌는지 모르므로 '분석 없음'은 기억하지 않는다
+            if rid in facts or not failed:
+                _central_cache[keys[rid]] = (now, facts.get(rid))
+    out = {rid: value for rid, (_, value) in fresh.items() if value is not None}
+    out.update(facts)
+    return out, failed, len(missing)
+
+
+def reset_caches():
+    """시험·운영 점검용: 중앙 분석 값 캐시와 현재 색인을 비운다."""
+    with _central_cache_lock:
+        _central_cache.clear()
+    with _lock:
+        _state.update(engine=None, building=False)
+
+
 def load_facts(con, row_ids):
     """{행 ID: compact}. 로컬 분석(GPU 작업자 결과, ADR-0148)을 먼저 쓰고 나머지는 중앙에서 읽는다.
 
@@ -147,8 +191,9 @@ def load_facts(con, row_ids):
     if not rest:
         return local, "local"
     try:
-        facts, failed = _central_facts(con, rest)
-        return {**facts, **local}, tag + "central_mysql" + (f":partial({failed})" if failed else "")
+        facts, failed, fetched = _cached_central_facts(con, rest)
+        return {**facts, **local}, tag + "central_mysql" + (f":partial({failed})" if failed else "") + (
+            f":cached({len(rest) - fetched})" if fetched < len(rest) else "")
     except Exception as exc:  # noqa: BLE001 -- 분석 값 없이도 조건·순위는 동작해야 한다 (접속 상세는 남기지 않는다)
         code = getattr(exc, "code", None) or type(exc).__name__
         print(f"[recommend] 분석 값 읽기 실패: {code}", flush=True)
@@ -359,12 +404,59 @@ class Recommender:
                 "matchedPreferences": [labels[k] for k in top["matchedPreferences"]], "matchedSkills": skills}
 
 
-_lock = threading.Lock()
+_lock = threading.Lock()        # 색인 조회·교체
+_build_lock = threading.Lock()  # 색인 생성은 한 번에 하나
+_state = {"engine": None, "building": False}
 
 
-def get(entry, con, search_index):
-    """목록 캐시 항목에 추천 색인을 붙여 둔다 (목록이 새로 계산되면 색인도 새로)."""
+def get(entry, con, search_index, connect=None):
+    """목록 캐시 항목에 맞는 추천 색인. 목록이 새로 계산되면 색인도 새로 만든다.
+
+    목록 캐시는 수집·로고·지원 링크 갱신으로 자주 바뀐다. 그때마다 요청이 색인 생성을 기다리면 수십 초가 걸렸다(EXP-0167).
+    connect가 있으면 새 색인은 백그라운드 스레드 하나가 만들고, 그동안은 직전 색인으로 바로 답한다(몇 분 늦은 목록).
+    색인이 아직 하나도 없을 때(서버 시작 직후)만 요청이 기다린다.
+    search_index는 색인 객체 또는 연결을 받아 색인을 돌려주는 함수다. 함수면 새 색인을 만들 때만 부른다.
+    """
     with _lock:
-        if entry.get("recommend") is None:
-            entry["recommend"] = Recommender(con, entry["items"], search_index)
-        return entry["recommend"]
+        engine = entry.get("recommend")
+        if engine is not None:
+            return engine
+        previous = _state["engine"]
+        if previous is not None and connect is not None:
+            if not _state["building"]:
+                _state["building"] = True
+                threading.Thread(target=_rebuild, args=(entry, search_index, connect), daemon=True).start()
+            return previous
+    with _build_lock:
+        with _lock:
+            if entry.get("recommend") is not None:
+                return entry["recommend"]
+        engine = Recommender(con, entry["items"], _index(search_index, con))
+        with _lock:
+            entry["recommend"] = engine
+            _state["engine"] = engine
+        return engine
+
+
+def _index(search_index, con):
+    return search_index(con) if callable(search_index) else search_index
+
+
+def _rebuild(entry, search_index, connect):
+    started = time.time()
+    try:
+        with _build_lock:
+            con = connect()
+            try:
+                engine = Recommender(con, entry["items"], _index(search_index, con))
+            finally:
+                con.close()
+        with _lock:
+            entry["recommend"] = engine
+            _state["engine"] = engine
+        print(f"[recommend] 색인 교체 {time.time() - started:.1f}초 ({engine.facts_source})", flush=True)
+    except Exception as exc:  # noqa: BLE001 -- 실패해도 직전 색인으로 계속 답한다
+        print(f"[recommend] 색인 다시 만들기 실패: {type(exc).__name__}", flush=True)
+    finally:
+        with _lock:
+            _state["building"] = False

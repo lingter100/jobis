@@ -370,7 +370,8 @@ def recommendations(body: RecommendRequest):
     con = _connect()
     try:
         entry = _cache_entry(con, since=date.today())
-        engine = recommend.get(entry, con, _search_index(con, entry))
+        # 검색 색인도 새 추천 색인을 만들 때만 계산한다(목록이 바뀐 직후 요청이 기다리지 않게, EXP-0167)
+        engine = recommend.get(entry, con, lambda c: _search_index(c, entry), connect=_connect)
     finally:
         con.close()
     _share_categories(engine)
