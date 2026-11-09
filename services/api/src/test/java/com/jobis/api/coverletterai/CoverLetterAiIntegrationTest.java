@@ -23,17 +23,20 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest(
     properties = {
-      "spring.datasource.url=jdbc:h2:mem:coverletterai;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+      "spring.datasource.url=jdbc:h2:mem:coverletterai;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=0",
       "spring.jpa.hibernate.ddl-auto=none",
       "spring.sql.init.mode=always",
       "spring.sql.init.schema-locations=classpath:experience-test-schema.sql"
     })
 @AutoConfigureMockMvc
+// DB 초기화만으로는 회원별 사용 횟수 메모리가 초기화되지 않는다. 시험마다 실제 제한기를 새로 만든다.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class CoverLetterAiIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
