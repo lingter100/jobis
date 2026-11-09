@@ -51,9 +51,13 @@ public class WebActionMaterialResolver {
   }
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,java.util.function.Consumer<ModelObservation> observer) {
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
+    // 저장 문답에는 짧은 질문·지원 직무 선택도 있다. 장문 칸에만 후보를 제한하면 정답 자료가 모델에 도착하지 않는다.
+    // 반복 이력에 배정된 원본 행과 체크/라디오의 boolean 계약은 그대로 유지한다.
+    boolean savedAnswer=longText||sourceRecord==null&&("select".equals(element.tag())||"combobox".equals(element.role())||
+        "input".equals(element.tag())&&!List.of("checkbox","radio","file","password","hidden").contains(Objects.toString(element.type(),"")));
     var matchingKind=materials.stream().filter(m->file?"file".equals(m.get("kind")):
         "profile".equals(m.get("kind"))&&(sourceRecord==null||sourceRecord.equals(WebActionSourceGroups.recordRef(m)))
-        ||longText&&"answer".equals(m.get("kind"))).toList();
+        ||savedAnswer&&"answer".equals(m.get("kind"))).toList();
     require(!matchingKind.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
     var eligible=matchingKind.stream().filter(m->{
       String text=(String)m.get("text");return (text==null||element.maxLength()==null||text.length()<=element.maxLength())
