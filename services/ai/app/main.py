@@ -299,17 +299,20 @@ def _warm():
         try:
             con = _connect()
             try:
-                _cache_entry(con)
-                _cache_entry(con, since=date.min)
+                # 맞춤 추천이 가장 먼저 준비되게 진행 중 목록·추천 색인부터 만든다. 임베딩 모델 로딩은 CPU 1개에서 수 분 걸려
+                # 맨 뒤로 미루고, 그동안 추천은 모델 없이(의미 유사도 순위만 빼고) 답한다(EXP-0167).
                 open_entry = _cache_entry(con, since=date.today())
                 index = _search_index(con, open_entry)
+                _share_categories(recommend.get(open_entry, con, index))  # 분석 값(근무지·요건)을 미리 읽어 둔다
+                _cache_entry(con)
                 if index.vec_rows:
                     semantic.embed(["준비"])  # 벡터 색인이 있을 때만 모델을 미리 불러온다.
-                _share_categories(recommend.get(open_entry, con, index))  # 분석 값(근무지·요건)을 미리 읽어 둔다
+                _cache_entry(con, since=date.min)
             finally:
                 con.close()
         except Exception as e:  # 미리 계산은 실패해도 첫 요청 때 다시 계산한다
             print(f"[warm] 목록 미리 계산 실패: {e}", flush=True)
+    semantic.BACKGROUND_LOAD = True
     threading.Thread(target=work, daemon=True).start()
 
 

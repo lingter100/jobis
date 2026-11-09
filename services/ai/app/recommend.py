@@ -310,7 +310,8 @@ class Recommender:
         return sorted(scores, key=scores.get, reverse=True)
 
     def vector(self, text, allowed):
-        if not len(self.vec_rows) or not text:
+        # 서버 시작 직후 임베딩 모델을 불러오는 동안에는 기다리지 않고 의미 유사도 순위만 뺀다(키워드·기술·핵심어 순위는 그대로)
+        if not len(self.vec_rows) or not text or not semantic.available():
             return []
         sims = self.matrix @ semantic.embed([text])[0]
         order = [self.vec_rows[j] for j in np.argsort(-sims)]
