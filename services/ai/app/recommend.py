@@ -261,6 +261,7 @@ class Recommender:
         self.search = search_index                     # semantic.Index (벡터 행렬을 다시 읽지 않고 함께 쓴다)
         self.pairs = [(posting, position) for posting in items for position in posting["positions"]]
         self._keyword_text = None
+        self._fact_by_row = None
         if facts is None:
             facts, self.facts_source = load_facts(con, [pos["rowId"] for _, pos in self.pairs])
         else:
@@ -446,6 +447,12 @@ class Recommender:
                            "keywordMatched": len({self.pairs[i][0]["id"] for i in kw_hits}), "keywordRestricted": restricted,
                            "keywords": keywords},
                 "analysisSource": self.facts_source, "seconds": round(time.time() - t0, 3)}
+
+    def fact_of(self, row_id):
+        """직무 행 ID → 분석 값(없으면 None). AI 정밀 추천의 공고 요약에 쓴다 (S15P31B103-348)."""
+        if self._fact_by_row is None:
+            self._fact_by_row = {pos["rowId"]: fact for (_, pos), fact in zip(self.pairs, self.facts)}
+        return self._fact_by_row.get(row_id)
 
     def keyword_text(self, i):
         """핵심어 대조용 글: 공고명·회사명·직무명·분석 요건(공백 없이 소문자). 처음 쓸 때 만든다."""
