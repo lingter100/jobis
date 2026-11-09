@@ -176,7 +176,7 @@ export async function verifyMrsMultipart(body, contentType, file, bytes) {
 /** 승인 파일의 해당 첨부 영역에만 전송 1회를 허용한다. 저장과 제출은 계속 차단된다. */
 export async function attachMrsTransfer(
   page,
-  { file, bytes, check, systemItem, record, recoveredProof, allowRecoveryFile },
+  { file, bytes, check, systemItem, record, recoveredProof, allowRecoveryFile = undefined },
 ) {
   const target = mrsTarget(page.url());
   require(typeof check === "function" &&
