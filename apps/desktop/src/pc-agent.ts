@@ -231,9 +231,11 @@ export class PcAgent {
   private async executeGenericInput(job:any,resumeState?:any){
     if(this.stopped){await resumeState?.coverage.close();await resumeState?.session.close();throw Error('PC_INPUT_CANCELLED');}
     const device=this.device!,controller=new AbortController();this.controller=controller;
-    const check=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+    const checkPreservationOwner=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
       if(this.stopped)throw Error('PC_INPUT_CANCELLED');
-      if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
+      if(this.device?.deviceId!==device.deviceId||this.device?.ownerId!==device.ownerId)throw new Error('PC_SESSION_OWNER_CHANGED');
+      if(Date.now()>=Date.parse(device.expiresAt))throw new Error('PC_SESSION_EXPIRED');};
+    const check=async()=>{await checkPreservationOwner();
       if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
     let preview:any,interaction:any;
     const observe=(session:any)=>{try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.id,kind:'generic_input',page:session.page});}catch{/* 선택적 화면 확인 실패는 실행을 막지 않는다. */}
@@ -244,7 +246,7 @@ export class PcAgent {
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
-        signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
+        signal:controller.signal,assertOwner:check,assertPreservationOwner:checkPreservationOwner,assertPublicUrl:(url:string)=>publicUrl(url),
         notify:(state:string,message:string)=>{preview?.setPhase(state==='waiting_auth'?'authentication':state==='applying'?'applying':state.includes('review')?'waiting_user':'observing');this.statusValue.lastJob=message;this.publish(state,message);},
         openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
           await check();

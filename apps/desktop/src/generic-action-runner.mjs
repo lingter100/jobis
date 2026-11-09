@@ -101,7 +101,7 @@ export async function readySnapshot(page,context,signal,{timeoutMs=15000,stableM
 }
 
 /** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
-export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPublicUrl,signal,
+export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPreservationOwner,assertPublicUrl,signal,
   notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
     job.state==='observing','PC_INPUT_JOB_INVALID');
@@ -127,11 +127,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const acknowledgeReceipt=receipt=>deliverGenericReceipt({transport,device,job,program,receipt,journal,signal:localSignal,
     persist:()=>persist('receipt_delivery')});
   const preserve=async reason=>{
+    const approvalExpired=reason==='PC_INPUT_SESSION_EXPIRED'&&typeof assertPreservationOwner==='function';
     if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
-      reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
+      !approvalExpired&&reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
       /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
     try{
-      await assertOwner();await policy?.close();
+      if(approvalExpired){
+        await assertPreservationOwner();
+        genericRequire(Date.now()<Date.parse(device.expiresAt),'PC_SESSION_EXPIRED');
+      }else await assertOwner();
+      await policy?.close();
       await snapshot?.close();snapshot=null;
       preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,protocol,allowLoopbackForTest,networkFenced:true})===true;
       return preserved;
@@ -158,7 +163,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     sequence=resumeState?.sequence??0;
     coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
-    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>{if(!finishing)controller.abort();});},10000);
+    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(error=>{
+      if(finishing)return;
+      // 작업 승인 만료는 쓰기를 멈추지만, 로그인된 미저장 창까지 지우는 취소 신호는 보내지 않는다.
+      // 진행 중인 동작도 다음 check에서 만료를 검사하고 읽기 전용 보존 경로로 들어간다.
+      if(error?.message==='PC_INPUT_SESSION_EXPIRED')stopHeartbeat();else controller.abort();
+    });},10000);
     const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
     session=resumeState?.session??await openPage(job,localSignal,authChanged);
