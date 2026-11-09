@@ -78,6 +78,18 @@ class WebActionSourceExistingRecordTest {
     String second=row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("degree","학사"));compatibleModel();
     assertThat(choose(List.of(field("e1","학교명",null),select("e2","학위·학교 구분","학사",List.of("선택","고교","학사")))).record()).isEqualTo(second);
   }
+  @Test void choiceOnlyCardFiltersCompatibleRecordsWithoutInventingIdentity() {
+    String expected=row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","school-a","graduationStatus","졸업","dayOrNight","주간"));
+    row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","school-b","graduationStatus","재학","dayOrNight","야간"));
+    compatibleModel();
+    var choices=List.of("졸업","주간");var fields=new ArrayList<WebActionInput.Element>();fields.add(field("e0","학력 1 고등학교 학교명",null));
+    for(int i=0;i<choices.size();i++)fields.add(json.convertValue(Map.of("ref","e"+(i+1),"tag","button","type","button","role","radio",
+        "name",choices.get(i),"checked",true,"valuePresent",true,"stateSha256",FormObservationValidator.hash("true")),WebActionInput.Element.class));
+    assertThat(choose(fields).record()).isEqualTo(expected);
+    fields.set(2,json.convertValue(Map.of("ref","e2","tag","button","type","button","role","radio","name","알 수 없는 선택",
+        "checked",true,"valuePresent",true,"stateSha256",FormObservationValidator.hash("true")),WebActionInput.Element.class));
+    assertThat(choose(fields)).isNull();
+  }
   @Test void commonFieldAcrossKindsCannotEstablishRecordIdentity() {
     row(ApplicationProfileSchema.Kind.ACTIVITY,Map.of("startMonth","2025-01"));
     row(ApplicationProfileSchema.Kind.TRAINING,Map.of("startMonth","2026-01"));

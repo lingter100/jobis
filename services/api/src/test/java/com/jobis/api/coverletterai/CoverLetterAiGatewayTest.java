@@ -27,7 +27,8 @@ class CoverLetterAiGatewayTest {
     status = 200;
     response =
         """
-        {"model":"gpt-5.4-nano","answer":"합성 답변","characterCount":5,"maxLength":700,
+        {"model":"gpt-5.4-nano","answer":"합성 답변","characterCount":5,
+         "minimumLength":630,"targetLength":679,"maxLength":700,
          "reasons":["경험 연결"],"evidence":[],"missingInformation":[],"safetyTrimmed":false}
         """;
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -126,6 +127,7 @@ class CoverLetterAiGatewayTest {
     status = 502;
     for (String code :
         List.of(
+            "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET",
             "COVER_LETTER_AI_OUTPUT_TRUNCATED",
             "COVER_LETTER_AI_SCHEMA_MISMATCH",
             "COVER_LETTER_AI_CONTENT_FILTERED",

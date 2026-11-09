@@ -15,6 +15,16 @@ public class WebActionSourceAllocator {
   public WebActionSourceAllocator(ApplicationProfileService profiles,FormWorkspaceGateway gateway,ObjectMapper json){this.profiles=profiles;this.gateway=gateway;this.json=json;}
   private static void require(boolean ok,String code){if(!ok)throw new FormWorkspaceService.Failure(422,code);}
   record Choice(String record,String alias,List<String> eligible,String mode,String constraintStatus,String modelRef) {}
+  private static boolean isField(WebActionInput.Element field) {
+    String type=Objects.toString(field.type(),""),role=Objects.toString(field.role(),"");
+    if(Set.of("hidden","password","file","submit").contains(type))return false;
+    if("button".equals(type))return "button".equals(field.tag())&&Set.of("combobox","checkbox","radio").contains(role);
+    return Set.of("input","textarea","select").contains(field.tag())||Set.of("textbox","combobox","checkbox","radio").contains(role);
+  }
+  private static boolean isBooleanChoice(WebActionInput.Element field) {
+    return Set.of("checkbox","radio").contains(Objects.toString(field.type(),""))||
+        Set.of("checkbox","radio").contains(Objects.toString(field.role(),""));
+  }
   Map<String,Object> policy(long owner,WebActionSourceInput.Policy policy,List<Map<String,Object>> approved) {
     if(policy==null)return null;
     var profile=profiles.get(owner,Long.toString(owner));var selected=new HashSet<String>();
@@ -32,8 +42,7 @@ public class WebActionSourceAllocator {
         .orElseThrow(()->new FormWorkspaceService.Failure(422,"WEB_ACTION_SOURCE_GROUP_INVALID"))).toList();
     require(group.instructions().stream().mapToInt(String::length).sum()<=8000,"WEB_ACTION_SOURCE_GROUP_INVALID");
     require(fields.stream().allMatch(e->!Boolean.TRUE.equals(e.disabled())&&(!Boolean.TRUE.equals(e.readonly())||"combobox".equals(e.role()))&&
-        (Set.of("input","textarea","select").contains(e.tag())||Set.of("textbox","combobox","checkbox","radio").contains(e.role()))
-        &&!Set.of("hidden","password","file","button","submit").contains(Objects.toString(e.type(),""))),"WEB_ACTION_SOURCE_GROUP_INVALID");
+        isField(e)),"WEB_ACTION_SOURCE_GROUP_INVALID");
     var repeat=group.repeatEvidence();
     require(!repeat.kind().equals("explicit_add_control")||repeat.addControlRef()!=null&&observation.elements().stream()
         .anyMatch(e->e.ref().equals(repeat.addControlRef())&&("button".equals(e.role())||"button".equals(e.tag()))),"WEB_ACTION_SOURCE_GROUP_INVALID");
@@ -55,8 +64,7 @@ public class WebActionSourceAllocator {
         require(refs.add(ref),"WEB_ACTION_SOURCE_GROUP_INVALID");
         var field=observation.elements().stream().filter(e->e.ref().equals(ref)).findFirst()
             .orElseThrow(()->new FormWorkspaceService.Failure(422,"WEB_ACTION_SOURCE_GROUP_INVALID"));
-        require(!Set.of("hidden","password","file","button","submit").contains(Objects.toString(field.type(),""))
-            &&(Set.of("input","textarea","select").contains(field.tag())||Set.of("textbox","combobox","checkbox","radio").contains(field.role())),"WEB_ACTION_SOURCE_GROUP_INVALID");
+        require(isField(field),"WEB_ACTION_SOURCE_GROUP_INVALID");
         fields.add(field);
       }
       require(fields.size()>=2&&fields.stream().anyMatch(e->Boolean.TRUE.equals(e.valuePresent())),"WEB_ACTION_SOURCE_GROUP_INVALID");result.add(fields);
@@ -76,10 +84,16 @@ public class WebActionSourceAllocator {
     }
     var unavailable=new HashSet<>(excluded);unavailable.addAll(occupiedRecords);
     var existingRecord=existingRecord(fields,profile.rows(),approved,unavailable);
+    var occupied=fields.stream().filter(e->Boolean.TRUE.equals(e.valuePresent())).toList();
+    boolean choiceOnly=!occupied.isEmpty()&&occupied.stream().allMatch(WebActionSourceAllocator::isBooleanChoice);
     var groups=new WebActionSourceGroups(approved);var records=new ArrayList<Map<String,Object>>();var aliases=new LinkedHashMap<String,String>();
     for(var row:profile.rows()){
       String record="profile:"+row.id();if(unavailable.contains(record)||existingRecord!=null&&!existingRecord.equals(record))continue;
       var values=approved.stream().filter(m->record.equals(WebActionSourceGroups.recordRef(m))).toList();if(values.isEmpty())continue;
+      // 새 빈 카드에도 사이트가 선택값을 미리 넣는다. 선택만으로 개인 이력의 신원을 확정하지 않는다.
+      // 현재 선택 원문과 호환되지 않는 후보는 모델에 보내기 전 제외하며 실행기의 변경 충돌 검사는 유지한다.
+      if(choiceOnly&&!occupied.stream().allMatch(field->values.stream()
+          .anyMatch(value->value.get("text") instanceof String text&&existingValueMatches(field,text))))continue;
       var section=ApplicationProfileSchema.section(row.kind());if(section.maxRows()==1)continue;
       var described=new ArrayList<Map<String,Object>>();
       for(var material:values){var field=section.fields().stream().filter(f->f.key().equals(material.get("fieldKey"))).findFirst().orElseThrow();
@@ -135,6 +149,11 @@ public class WebActionSourceAllocator {
     if(occupied.isEmpty())return null;
     require(fields.stream().allMatch(e->e.valuePresent()!=null)
         &&occupied.stream().allMatch(e->e.stateSha256()!=null),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
+    if(occupied.stream().allMatch(WebActionSourceAllocator::isBooleanChoice)) {
+      require(occupied.stream().allMatch(e->Boolean.TRUE.equals(e.checked())&&FormObservationValidator.hash("true").equals(e.stateSha256())),
+          "WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
+      return null;
+    }
     var sections=ApplicationProfileSchema.SECTIONS.stream().filter(section->section.maxRows()>1).toList();
     var officialLabels=sections.stream().flatMap(section->section.fields().stream()).map(ApplicationProfileSchema.Field::label).collect(java.util.stream.Collectors.toSet());
     var knownLabels=fields.stream().map(WebActionInput.Element::name).filter(officialLabels::contains).toList();
