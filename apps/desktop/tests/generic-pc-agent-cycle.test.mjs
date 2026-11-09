@@ -6,10 +6,24 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { AgentClient } from '../src/agent-client.mjs';
 import { InputJobClient } from '../src/input-job-client.mjs';
+import {automationOwner} from '../web-preview/automation-owner.mjs';
 
 await build({entryPoints:[resolve('src/pc-agent.ts')],outfile:resolve('.test-build/generic-cycle.cjs'),bundle:true,
   platform:'node',format:'cjs',target:'node24',external:['playwright']});
 const {PcAgent}=createRequire(import.meta.url)('../.test-build/generic-cycle.cjs');
+test('개발 배포 중 503은 로그아웃으로 오인하지 않고 미저장 창을 유지한다',async()=>{
+  for(const code of [429,500,502,503,504,401,403]){
+    const agent=new PcAgent({read:async()=>null,write:async()=>{}},()=>{},'NO_BROWSER_ALLOWED',
+      ()=>automationOwner(new Response('{}',{status:code})));
+    agent.stopped=false;agent.device={ownerId:'7'};agent.schedule=()=>{};
+    let closes=0;agent.closeBrowsers=async()=>{closes++;};
+    await agent.cycle();
+    assert.equal(closes,[401,403].includes(code)?1:0);
+    assert.equal(agent.status().state,[401,403].includes(code)?'account_required':'offline');
+  }
+  assert.equal(await automationOwner(Response.json({id:7,role:'USER',passwordChangeRequired:false})),'7');
+  await assert.rejects(automationOwner(Response.json({})),/SESSION_UNAVAILABLE/);
+});
 test('보호 오류 재연결은 기록 보존이 성공해야만 초기화하며 일반 연결 해제와 구분한다',async()=>{
   const calls=[],store={clear:async()=>calls.push('clear'),preserveUnreadable:async()=>{calls.push('preserve');throw Error('DISK_DENIED');}};
   const agent=new PcAgent(store,()=>{},'NO_BROWSER_ALLOWED',async()=>'100');agent.closeBrowsers=async()=>{};

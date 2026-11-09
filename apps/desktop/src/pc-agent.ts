@@ -177,7 +177,7 @@ export class PcAgent {
       const {job}=await this.client.claim(this.device);if(job?.jobId&&!this.stopped)await this.execute(job);
     }catch(error:any){
       if(["PC_APP_SIGNIN_REQUIRED","PC_APP_ACCOUNT_CHANGED"].includes(error.message)){
-        this.controller?.abort();await this.closeBrowsers();
+        this.controller?.abort();await this.closeBrowsers(error.message==='PC_APP_SIGNIN_REQUIRED'?'app_signin_required':'app_account_changed');
         this.publish("account_required",error.message==="PC_APP_SIGNIN_REQUIRED"?"앱에서 Jobis 계정에 로그인해 주세요.":"다른 계정에 연결된 PC입니다. 연결을 해제한 뒤 현재 계정으로 다시 연결해 주세요.");
       }else if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
       else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
@@ -343,10 +343,12 @@ export class PcAgent {
       const resumed=await this.context(id,startUrl);return resumed.pages()[0];
     }};
   }
-  private async closeBrowsers(){
+  private async closeBrowsers(reason=this.stopped?'app_stopped':'connection_or_account_closed'){
+    const hadUnsaved=this.pausedGeneric.occupied;
     await this.interaction.close();
     this.preview.clear();
-    await this.pausedGeneric.close(this.stopped?'app_stopped':'connection_or_account_closed');
+    await this.pausedGeneric.close(reason);
+    if(hadUnsaved)this.statusValue.lastJob='이전 미저장 화면이 닫혔습니다. 서버 저장은 확인되지 않았으며 완료한 입력·첨부를 자동 반복하지 않습니다.';
     await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
     await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
   }
