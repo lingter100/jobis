@@ -20,7 +20,7 @@ export function describeGenericElement(element) {
   // 실제 form 연결과 제출 문구/네트워크 검사는 실행 시에도 다시 확인한다.
   const type=tag==='button'&&nativeType==='submit'&&!element.form?'button':nativeType;
   const fileLabel=tag==='label'?element:element.closest('label');
-  const filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
+  let filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
   const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
     !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
@@ -42,12 +42,21 @@ export function describeGenericElement(element) {
     const controls=[...box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable="true"]')];
     mirrored={heading,single:controls.length===1&&controls[0]===element,
       required:[...title.parentElement.querySelectorAll('span')].some(node=>text(node)==='*')};
+    // 폭 측정용 제목과 실제 제목이 같고 파일이 하나인 영역만 연결한다.
+    // 같은 파일의 선택 버튼을 click과 upload 두 후보로 중복 노출하지 않는다.
+    if(controls.length===1&&controls[0].type==='file'&&(tag==='button'||role==='button')){
+      const pickers=[...box.querySelectorAll('button,[role="button"]')].filter(node=>
+        node.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+        /^(?:첨부파일\s*추가|파일\s*(?:첨부|추가|선택)|(?:upload|attach|choose|select)\s*(?:a\s*)?file)$/i.test(text(node)));
+      if(pickers.length===1&&pickers[0]===element)filePickerAlias=true;
+    }
     break;
   }
   // 숨긴 native 파일 입력을 품은 하나의 클릭 영역이다. 다른 입력/파일과
   // 섞인 상위 영역까지 올라가거나 숨겨진 영역을 새 입력칸으로 만들지 않는다.
   let fileSurface=null;
   if(type==='file'&&!labels.length){
+    if(mirrored?.single)fileSurface={name:mirrored.heading,description:'',required:mirrored.required};
     const box=element.closest('[role="button"],[tabindex="0"]');
     if(box&&box!==element&&!box.closest('[hidden],[inert],[aria-hidden="true"]')&&
       box.checkVisibility({visibilityProperty:true,opacityProperty:true})){
