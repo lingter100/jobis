@@ -264,3 +264,4 @@
 | [EXP-0166](experiments/0166-dev-site-e2e-nl-daily-analysis.md) | 개발 사이트 자연어 추천·매일 공고 분석 E2E 검증 | ai | 완료 (전 항목 통과, 배치 활성화) |
 | [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 완료 (추천 API 최대 1.5초) |
 | [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (개발 사이트 관련 비율 1.0) |
+| [EXP-0170](experiments/0170-recommend-gpu-rerank.md) | AI 정밀 추천(GPU 8B 재순위)의 실제 사이트 질의 품질·지연 | ai | 계획 |
