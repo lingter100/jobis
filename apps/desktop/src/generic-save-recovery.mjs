@@ -42,15 +42,17 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
   if(attempts>=2||remainingSteps<1||!completion?.blocked||observation.unreadReasons.length||
     completion.mismatchedApproved.length||completion.pendingUploads.length)return null;
   const coverage=completion.coverage;
+  const current=new Map(currentFields.map(row=>[row.fieldKey,row]));
+  const reviewItems=currentFieldsOnly?coverage?.items.filter(row=>current.has(row.fieldKey)):coverage?.items;
   const ambiguous=coverage?.items.filter(row=>row.status==='ambiguous')??[];
   const safelyDeferred=row=>!row.required&&deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN')&&
     currentFields.some(item=>item.fieldKey===row.fieldKey&&item.status==='ambiguous'&&!item.required)&&
     observation.elements.some(item=>item.ref===row.elementRef&&item.valuePresent===false&&!item.required&&!item.disabled);
-  if(coverage&&(coverage.overflow||coverage.ambiguousFields!==ambiguous.length||ambiguous.some(row=>!safelyDeferred(row))||
-    coverage.items.some(row=>row.status==='unavailable'&&row.required)))return null;
-  const reasons=new Map(),current=new Map(currentFields.map(row=>[row.fieldKey,row]));let priorUnprocessed=0;
+  if(coverage&&(coverage.overflow||coverage.ambiguousFields!==ambiguous.length||
+    reviewItems.some(row=>row.status==='ambiguous'&&!safelyDeferred(row))||
+    reviewItems.some(row=>row.status==='unavailable'&&row.required)))return null;
+  const reasons=new Map();let priorUnprocessed=0;
   // 전진 경계는 같은 관찰에 남은 편집 항목만 다룬다. 과거 단계 ref를 현재 화면에 붙이지 않는다.
-  const reviewItems=currentFieldsOnly?coverage?.items.filter(row=>current.has(row.fieldKey)):coverage?.items;
   if(coverage?.existingUnverifiedFields){
     const existing=reviewItems.filter(row=>row.status==='existing_unverified');
     if(!currentFieldsOnly&&existing.length!==coverage.existingUnverifiedFields)return null;

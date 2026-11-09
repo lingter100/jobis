@@ -102,6 +102,19 @@ test('현재 화면의 기존값은 원문 대조 피드백만 허용하며 이�
   assert.equal(forward.result,'next_step_blocked');assert.equal(forward.issues[0].ref,'new-ref');
 });
 
+test('다음 단계는 이전 단계의 보류 때문에 현재 입력 재판단을 막지 않고 전체 저장 검증은 유지한다',()=>{
+ const current={fieldKey:'current',elementRef:'e0',status:'unprocessed',required:true};
+ const old={fieldKey:'old',elementRef:'e0',status:'ambiguous',required:false};
+ const args={completion:{blocked:true,missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],
+  coverage:{overflow:false,unprocessedFields:1,existingUnverifiedFields:0,ambiguousFields:1,items:[old,current]}},
+  observation:{unreadReasons:[],elements:[{ref:'e0',name:'School',required:true}]},currentFields:[current],attempts:0,remainingSteps:4};
+ assert.equal(genericSaveRecoveryFeedback(args),null);
+ const result=JSON.parse(genericSaveRecoveryFeedback({...args,currentFieldsOnly:true}));
+ assert.equal(result.result,'next_step_blocked');assert.deepEqual(result.issues,[{ref:'e0',issue:'observed_field_not_reviewed'}]);
+ assert.equal(result.write_dispatched,false);assert.equal(old.status,'ambiguous');
+ assert.equal(genericSaveRecoveryFeedback({...args,currentFieldsOnly:true,currentFields:[old,current]}),null);
+});
+
 test('다음 단계 피드백은 현재 미처리만 포함하고 이전 단계·비활성·자료 없는 선택 항목을 섞지 않는다',()=>{
   const visible={fieldKey:'current',elementRef:'e1',status:'unprocessed',required:false};
   const others=[{fieldKey:'previous',elementRef:'e1',status:'unprocessed'},
