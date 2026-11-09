@@ -4,6 +4,7 @@ import { inspectGenericSelectedFiles } from './generic-file-selection.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericDigest,genericPlanDigest,genericRequire } from './generic-action-policy.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
+import {eligibleMrsEffect,recheckMrsPhotoEffect,recordMrsEffectRecheck} from './generic-mrs-effect-recheck.mjs';
 
 const key=job=>'generic-job-'+job.id;
 const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
@@ -72,11 +73,11 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       catch(error){if(error.message?.startsWith('PC_APP_'))throw error;return {available:false,browserPreserved:false,
         persisted:false,resumeAuthorized:false,reason:'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE'};}
     },
-    async inspect({device,job,assertOwner,transport,signal}){
+    async inspect({device,job,assertOwner,transport,signal,assertPublicUrl}){
       const row=await valid(device,job,assertOwner),page=row.session.page;
       genericRequire(new URL(page.url()).origin===row.program.origin&&!await inputAuthenticationRequired(page,row.program.origin),
         'PC_GENERIC_RESUME_LOGIN_REQUIRED');
-      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'),
+      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'&&!eligibleMrsEffect(item.receipt)),
         'PC_GENERIC_RESUME_ACTION_UNCONFIRMED');
       const acknowledged=new Set(row.journal.acknowledgedOperations??[]);
       if(transport)for(const receipt of row.receipts){
@@ -87,6 +88,15 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       }
       genericRequire(row.receipts.every(receipt=>acknowledged.has(receipt.operationId)),'PC_GENERIC_RESUME_ACK_MISSING');
       genericRequire(!row.receipts.some(receipt=>receipt.saveRequested),'PC_GENERIC_RESUME_SAVE_REQUIRES_RECHECK');
+      const effects=[];
+      for(const receipt of row.receipts.filter(eligibleMrsEffect)){
+        const previous=row.journal.effectRecheckObservations?.[receipt.operationId];
+        const observation=await store.read(previous??row.journal.latestObservationKey);
+        const result=await recheckMrsPhotoEffect({row,receipt,observation,assertOwner,assertPublicUrl});
+        recordMrsEffectRecheck(row,result);effects.push(result.proof);
+        row.journal.effectRecheckObservations??={};row.journal.effectRecheckObservations[receipt.operationId]=previous??row.journal.latestObservationKey;
+        await write(row);
+      }
       const expectations=row.journal.readbackExpectations??[];
       genericRequire(expectations.length===row.receipts.reduce((sum,receipt)=>sum+(receipt.fileMaterials?.length??(receipt.materialRef?1:0)),0),
         'PC_GENERIC_RESUME_EVIDENCE_MISSING');
@@ -119,7 +129,8 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
             receiptSha256:genericPlanDigest(receipt),fieldKey:expected.fieldKey,writeDispatched:false});await write(row);
         }
         const fields=row.coverage.currentFields(snapshot),verified=[],pendingSelections=[],retainedChecks=[];
-        const absent=expectations.filter(expected=>expected.fieldKey&&!fields.some(field=>field.fieldKey===expected.fieldKey));
+        const effectIds=new Set(effects.map(p=>p.receipt.operationId));
+        const absent=expectations.filter(expected=>!effectIds.has(expected.operationId)&&expected.fieldKey&&!fields.some(field=>field.fieldKey===expected.fieldKey));
         if(absent.length&&typeof row.coverage.readRetainedFields==='function')
           retained=await row.coverage.readRetainedFields(page,absent.map(expected=>expected.fieldKey),row.program.origin);
         if(row.protocol)for(const previous of retained.values()){
@@ -130,6 +141,9 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
           previous.meta=described.meta;previous.protocolBinding=described.binding;
         }
         for(const expected of expectations){
+          if(effectIds.has(expected.operationId)){
+            verified.push({operationId:expected.operationId,materialRef:expected.materialRef,sourceSha256:expected.sourceSha256,stateSha256:expected.stateSha256});continue;
+          }
           const primary=row.receipts.find(receipt=>receipt.operationId===expected.operationId);
           // 검색어 입력 ACK는 실제 옵션 선택의 증거가 아니다. 같은 원문·항목을 보존했는지만 확인해 이어간다.
           const queryOnly=primary?.verified&&primary.action==='fill'&&expected.surface.role==='combobox'&&
@@ -160,7 +174,8 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         const proof={resumeId:row.resumeId??=randomUUID(),programId:row.program.id,siteSessionId:row.journal.siteSessionId,
           lastSequence:row.sequence,pageRevision:snapshot.observation.pageRevision,receiptsSha256:genericPlanDigest(acknowledgements(row)),
           acknowledgements:acknowledgements(row),materialScopeHash:row.program.materialScopeHash,verifiedOperations:verified,
-          liveSession:true,submissionAuthorized:false};
+          liveSession:true,submissionAuthorized:false,...(effects.some(p=>!row.journal.acceptedEffectRechecks?.includes(genericPlanDigest(p)))?
+            {effectRechecks:effects.filter(p=>!row.journal.acceptedEffectRechecks?.includes(genericPlanDigest(p)))}:{})};
         row.proof=proof;return {job:row.job,proof};
       }finally{await Promise.all([...retained.values()].map(target=>target.handle.dispose().catch(()=>{})));await snapshot.close();}
     },
@@ -181,6 +196,8 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       row.job=response.job;row.journal.pause={...row.journal.pause,state:'resuming',resumeId:proof.resumeId,resumeAuthorized:true,
         expiresAt:Math.min(Date.parse(row.program.expiresAt),Date.parse(device.expiresAt))};
       row.journal.pendingResumeRevision=proof.pageRevision;
+      if(proof.effectRechecks?.length)row.journal.acceptedEffectRechecks=[...new Set([
+        ...(row.journal.acceptedEffectRechecks??[]),...proof.effectRechecks.map(genericPlanDigest)])];
       try{await write(row);}catch(error){await close('resume_record_failed');throw error;}
       genericRequire(held===row&&!row.session.page.isClosed()&&now()<row.journal.pause.expiresAt,'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
       held=null;if(timer)clearTimeout(timer);timer=null;return row;
