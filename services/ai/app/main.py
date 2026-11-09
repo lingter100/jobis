@@ -451,7 +451,9 @@ def _analysis_worker(request: Request):
 
 
 @app.get("/api/v1/analysis-worker/pending", dependencies=[Depends(_analysis_worker)])
-def analysis_worker_pending(limit: Annotated[int, Query(ge=1, le=500)] = 100):
+def analysis_worker_pending(limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                            reanalyze: Annotated[list[Annotated[str, Field(pattern=r"^v\d+(\.\d+){0,2}$")]],
+                                                 Query(max_length=5)] = []):
     """분석이 필요한 진행 중 직무 공고(최근 공고 먼저). 공고 원문은 주지 않는다(작업자는 공개 상세 API로 읽는다)."""
     try:
         central = analysis_worker.central_ok_keys()
@@ -459,8 +461,9 @@ def analysis_worker_pending(limit: Annotated[int, Query(ge=1, le=500)] = 100):
         raise HTTPException(503, detail={"code": exc.code}, headers={"Retry-After": "300"}) from None
     con = _connect()
     try:
-        items, total = analysis_worker.pending(con, _cache_entry(con, since=date.today())["items"], central, limit)
-        return {"items": items, "total": total, **analysis_worker.summary(con)}
+        items, total, kinds = analysis_worker.pending(con, _cache_entry(con, since=date.today())["items"], central, limit,
+                                                      reanalyze=reanalyze)
+        return {"items": items, "total": total, **kinds, **analysis_worker.summary(con)}
     finally:
         con.close()
 

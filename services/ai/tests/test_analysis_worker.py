@@ -56,17 +56,17 @@ def test_pending_skips_done_and_recent_failures_newest_first(con):
     put(con, 2, "failed", "https://x/2", analyzed_at="2026-11-07 10:00:00")   # 최근 실패 → 아직 다시 주지 않음
     put(con, 3, "failed", "https://x/3", analyzed_at="2026-11-01 10:00:00")   # 오래된 실패 → 다시 분석
     central = {("rallit", "4", "https://x/4")}                                 # 중앙에 이미 성공
-    out, total = analysis_worker.pending(con, items_of([1, 2, 3, 4, 5]), central, 10, now=NOW)
+    out, total, _ = analysis_worker.pending(con, items_of([1, 2, 3, 4, 5]), central, 10, now=NOW)
     assert [it["rowId"] for it in out] == [5, 3] and total == 2
     assert out[0] == {"rowId": 5, "positionId": "rallit-5-1", "postingId": "rallit-5", "source": "rallit",
-                      "url": "https://x/5"}
+                      "url": "https://x/5", "reason": "missing"}
 
 
 def test_pending_requires_same_url_and_identity(con):
     put(con, 1, "ok", "https://old/1", lb=label())                # 주소가 바뀐 공고의 예전 분석은 인정하지 않는다
     items = items_of([1, 2])
     items[1]["positions"][0]["id"] = "rallit-999-1"               # 목록 캐시와 행이 어긋나면 내주지 않는다
-    out, _ = analysis_worker.pending(con, items, set(), 10, now=NOW)
+    out, _, _ = analysis_worker.pending(con, items, set(), 10, now=NOW)
     assert [it["rowId"] for it in out] == [1]
 
 
@@ -156,5 +156,27 @@ def test_missing_content_is_retried_sooner_than_model_failures(con):
     put(con, 1, "failed", "https://x/1", analyzed_at="2026-11-08 05:00:00", error="no_input:no_content")
     put(con, 2, "failed", "https://x/2", analyzed_at="2026-11-08 05:00:00", error="incomplete_generation:length")
     put(con, 3, "failed", "https://x/3", analyzed_at="2026-11-08 09:00:00", error="no_input:short_text_no_image")
-    out, _ = analysis_worker.pending(con, items_of([1, 2, 3]), set(), 10, now=NOW)
+    out, _, _ = analysis_worker.pending(con, items_of([1, 2, 3]), set(), 10, now=NOW)
     assert [it["rowId"] for it in out] == [1]
+
+
+def test_old_versions_are_reanalyzed_after_missing_ones(con):
+    # 1: 중앙 v3.5 → 다시 분석(stale), 2: 중앙 v3.7 → 그대로, 3: 중앙 v4.4 → 목록에 없는 버전이라 그대로,
+    # 4: 중앙 v3.5지만 로컬에 새 분석(v3.7)이 이미 있음 → 그대로, 5: 분석 없음 → 먼저(missing)
+    central = {("rallit", "1", "https://x/1"): "v3.5", ("rallit", "2", "https://x/2"): "v3.7",
+               ("rallit", "3", "https://x/3"): "v4.4", ("rallit", "4", "https://x/4"): "v3.5"}
+    put(con, 4, "ok", "https://x/4", lb=label())
+    out, total, kinds = analysis_worker.pending(con, items_of([1, 2, 3, 4, 5]), central, 10, now=NOW, reanalyze=["v3.5"])
+    assert [(it["rowId"], it["reason"]) for it in out] == [(5, "missing"), (1, "stale")]
+    assert total == 2 and kinds == {"missing": 1, "stale": 1}
+    out, _, kinds = analysis_worker.pending(con, items_of([1, 2, 3, 4, 5]), central, 10, now=NOW)
+    assert [it["rowId"] for it in out] == [5] and kinds == {"missing": 1, "stale": 0}   # 요청하지 않으면 옛 분석은 그대로
+
+
+def test_pending_endpoint_accepts_reanalyze_versions(client, monkeypatch):
+    monkeypatch.setattr(analysis_worker, "central_ok_keys", lambda: {("rallit", "2", "https://x/2"): "v3.5"})
+    headers = {"x-analysis-worker-token": TOKEN}
+    body = client.get("/api/v1/analysis-worker/pending?reanalyze=v3.5", headers=headers).json()
+    assert [(it["rowId"], it["reason"]) for it in body["items"]] == [(3, "missing"), (1, "missing"), (2, "stale")]
+    assert body["missing"] == 2 and body["stale"] == 1
+    assert client.get("/api/v1/analysis-worker/pending?reanalyze=drop", headers=headers).status_code == 422

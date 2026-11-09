@@ -30,7 +30,7 @@ _central = {"at": 0.0, "keys": None}
 
 
 def central_ok_keys():
-    """중앙 MySQL에서 성공 분석이 있는 (출처, 출처 공고 키, 분석 당시 주소) 집합. 10분 동안 재사용한다.
+    """중앙 MySQL에서 성공 분석이 있는 {(출처, 출처 공고 키, 분석 당시 주소): 후처리 버전}. 10분 동안 재사용한다.
 
     중앙 분석 저장소가 설정되지 않은 환경이면 빈 집합(전부 로컬에서 분석)이다. 일시 장애는 예외를 올려
     작업자가 나중에 다시 묻게 한다(중앙에 있는 결과를 중복 분석하지 않게).
@@ -40,14 +40,15 @@ def central_ok_keys():
             return _central["keys"]
         try:
             with central_analysis._snapshot() as cur:  # 읽기 전용 스냅샷 (ADR-0055)
-                cur.execute("SELECT /*+ MAX_EXECUTION_TIME(2500) */ p.source, p.source_id, a.input_url"
-                            " FROM collector_postings p JOIN collector_posting_analysis a ON a.posting_id = p.id"
+                cur.execute("SELECT /*+ MAX_EXECUTION_TIME(2500) */ p.source, p.source_id, a.input_url,"
+                            " a.postprocess_version FROM collector_postings p"
+                            " JOIN collector_posting_analysis a ON a.posting_id = p.id"
                             " WHERE a.status = 'ok' AND a.input_url = p.url")
-                keys = {(r["source"], r["source_id"], r["input_url"]) for r in cur.fetchall()}
+                keys = {(r["source"], r["source_id"], r["input_url"]): r["postprocess_version"] for r in cur.fetchall()}
         except central_analysis.AnalysisUnavailable as exc:
             if exc.code != "ANALYSIS_SOURCE_NOT_CONFIGURED":
                 raise
-            keys = set()
+            keys = {}
         _central.update(at=time.monotonic(), keys=keys)
         return keys
 
@@ -57,10 +58,10 @@ def _local_state(con, ids):
     try:
         for i in range(0, len(ids), 900):
             part = ids[i:i + 900]
-            for pid, status, input_url, analyzed_at, error in con.execute(
-                    "SELECT posting_id, status, input_url, analyzed_at, error FROM posting_analysis"
+            for pid, status, input_url, analyzed_at, error, version in con.execute(
+                    "SELECT posting_id, status, input_url, analyzed_at, error, postprocess_version FROM posting_analysis"
                     f" WHERE posting_id IN ({','.join('?' * len(part))})", part):
-                out[pid] = (status, input_url, analyzed_at, error)
+                out[pid] = (status, input_url, analyzed_at, error, version)
     except sqlite3.OperationalError as exc:
         if "no such table" not in str(exc):
             raise
@@ -75,8 +76,15 @@ def _recent(stamp, now, error=None):
         return False
 
 
-def pending(con, items, central_keys, limit, now=None):
-    """진행 중 공고 목록(items) 중 분석이 필요한 직무 공고. 최근에 처음 본 공고부터 돌려준다."""
+def pending(con, items, central_keys, limit, now=None, reanalyze=()):
+    """진행 중 공고 목록(items) 중 분석이 필요한 직무 공고. 최근에 처음 본 공고부터 돌려준다.
+
+    reanalyze에 후처리 버전(예: v3.5)을 주면, 분석이 없는 직무를 모두 준 뒤 남는 자리에 그 버전으로만 분석된 직무도
+    다시 분석 대상으로 준다(reason=stale). 새 모델·후처리를 채택했을 때 GPU가 비는 시간에 옛 분석을 바꾸는 용도다.
+    목록에 없는 버전(예: v4 계열)은 건드리지 않는다.
+    """
+    reanalyze = set(reanalyze or ())
+    version_of = central_keys.get if isinstance(central_keys, dict) else (lambda _key: None)
     now = now or datetime.now()
     positions = [(pos["rowId"], pos["id"], item["id"]) for item in items for pos in item["positions"] if pos.get("rowId")]
     ids = [rid for rid, _, _ in positions]
@@ -87,7 +95,7 @@ def pending(con, items, central_keys, limit, now=None):
                 f"SELECT id, source, source_id, url FROM postings WHERE id IN ({','.join('?' * len(part))})", part):
             rows[rid] = (source, source_id, url)
     local = _local_state(con, ids)
-    out, seen = [], set()
+    out, stale, seen = [], [], set()
     for rid, position_id, posting_id in sorted(positions, key=lambda p: -p[0]):
         row = rows.get(rid)
         if row is None or rid in seen:
@@ -96,14 +104,26 @@ def pending(con, items, central_keys, limit, now=None):
         # 목록 캐시와 지금 행이 다르면(행 번호 재사용) 내주지 않는다
         if not url or position_id != f"{source}-{source_id}-1":
             continue
+        item = {"rowId": rid, "positionId": position_id, "postingId": posting_id, "source": source, "url": url}
         state = local.get(rid)
-        if state and state[1] == url and (state[0] == "ok" or _recent(state[2], now, state[3])):
+        if state and state[1] == url and state[0] == "ok":
+            if state[4] in reanalyze:
+                seen.add(rid)
+                stale.append({**item, "reason": "stale"})
             continue
-        if (source, source_id, url) in central_keys:
+        if state and state[1] == url and _recent(state[2], now, state[3]):
+            continue
+        key = (source, source_id, url)
+        if key in central_keys:
+            if reanalyze and version_of(key) in reanalyze:
+                seen.add(rid)
+                stale.append({**item, "reason": "stale"})
             continue
         seen.add(rid)
-        out.append({"rowId": rid, "positionId": position_id, "postingId": posting_id, "source": source, "url": url})
-    return out[:limit], len(out)
+        out.append({**item, "reason": "missing"})
+    missing = len(out)
+    out += stale
+    return out[:limit], len(out), {"missing": missing, "stale": len(stale)}
 
 
 def _check_label(label):
