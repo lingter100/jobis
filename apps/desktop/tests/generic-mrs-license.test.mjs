@@ -49,7 +49,8 @@ test('자격증 검색 등록·발급기관·단일 연월·번호를 저장하�
    document.querySelector('#save').onclick=async()=>{
     const data=structuredClone(initial);data.stepResumeItemAnswerDto.licenseGroupAnswer.licenseAnswers=[...document.querySelectorAll('.row')].map(row=>({
      licenseInfo:{code:'0',name:row.querySelector('p').textContent},organization:row.querySelector('[placeholder="발급기관"]').value,
-     registNumber:row.querySelector('[placeholder="등록번호"]').value,acquireDate:row.querySelector('[placeholder="취득일"]').value.replaceAll('.','-')+'-01T09:00'}));
+     registNumber:row.querySelector('[placeholder="등록번호"]').value,directInputRegistNumberNoneYn:false,
+     acquireDate:row.querySelector('[placeholder="취득일"]').value.replaceAll('.','-')+'-01T09:00'}));
     await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
    };
   },{initial,url:target.saveUrl});
@@ -76,6 +77,10 @@ test('자격증 검색 등록·발급기관·단일 연월·번호를 저장하�
    const result=await readGenericMrsExpectations(p,expectations);assert.ok(result.fields.every(f=>f.status==='exact_match'));assert.equal(rejected,0);protocol.verifyReadbackPreservation(result.current);
    saved.stepResumeItemAnswerDto.licenseGroupAnswer.licenseAnswers[0].organization='다른 기관';
    const changed=await readGenericMrsExpectations(p,expectations);assert.ok(changed.fields.some(f=>f.status!=='exact_match'));
+   saved.stepResumeItemAnswerDto.licenseGroupAnswer.licenseAnswers[0].organization='시험기관';
+   saved.stepResumeItemAnswerDto.licenseGroupAnswer.licenseAnswers[0].directInputRegistNumberNoneYn=true;
+   const toggled=await readGenericMrsExpectations(p,expectations);assert.ok(toggled.fields.every(f=>f.status==='exact_match'));
+   assert.throws(()=>protocol.verifyReadbackPreservation(toggled.current));
   }finally{await fresh.close();}
   const add=await page.locator('#add').elementHandle(),repeat=await add.evaluate(describeMrsRepeatElement,mrsComplexCatalog(config));assert.equal(repeat.count,1);
   const prepared=await prepareGenericMrsRepeat(page,{handle:add,protocolBinding:{repeat}});

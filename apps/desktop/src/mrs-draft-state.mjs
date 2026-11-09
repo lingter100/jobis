@@ -64,6 +64,12 @@ function empty(value) {
 const at = (obj, path) => path.reduce((value, key) => value?.[key], obj);
 function normalizeMrsAnswer(value) {
   const data=normalizeMrs(value);
+  for(const row of data.licenseGroupAnswer?.licenseAnswers||[]){
+    // 직접 등록한 자격의 번호가 존재하면 '번호 없음=false'는 그 값의 파생 상태다.
+    // true 또는 번호가 비어 있는 경우는 제외하지 않아 승인하지 않은 변경을 검출한다.
+    if(row.directInputRegistNumberNoneYn===false&&typeof row.registNumber==='string'&&row.registNumber.trim()!==''&&
+      typeof row.licenseInfo?.name==='string'&&row.licenseInfo.name.trim()!=='')delete row.directInputRegistNumberNoneYn;
+  }
   for(const row of data.careerGroupAnswers||[]) {
     // 조회 응답의 파생 플래그만 제외한다. 빈 행/true는 완료 행으로 승격하지 않는다.
     if(row.isEmptyAnswer===false) {
