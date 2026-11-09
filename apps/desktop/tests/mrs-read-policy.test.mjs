@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mrsReadRequest } from "../src/mrs-read-policy.mjs";
+import { mrsReadRequest,matchesMrsSearchLookup } from "../src/mrs-read-policy.mjs";
 const origin="https://wins21.recruiter.co.kr";
 function request(path="college", body={collegeName:"시험 학교"}, changes={}) {
   const frame={url:()=>origin+"/v1/applicant/resume-form/12?step=2",page:()=>({mainFrame:()=>frame})};
@@ -18,4 +18,14 @@ test("저장·추가 데이터·리다이렉트·다른 출처·하위 프레임
     request("college",{}, {url:()=>"https://other.test/applicant/v1/search-filter/college"}),
     request("college",{}, {frame:()=>({page:()=>({mainFrame:()=>({})})})})]) assert.equal(mrsReadRequest(r,origin),false);
   assert.equal(mrsReadRequest(request(),"https://other.test"),false);
+});
+
+test('현재 페이지의 승인 검색어와 같은 단일 조회만 허용',()=>{
+ const source={origin,pageUrl:origin+'/v1/applicant/resume-form/12?step=2',text:'시험 학교'};
+ assert.equal(matchesMrsSearchLookup(request(),source),true);
+ assert.equal(matchesMrsSearchLookup(request(),null),false);
+ assert.equal(matchesMrsSearchLookup(request(),{...source,text:'다른 학교'}),false);
+ assert.equal(matchesMrsSearchLookup(request(),{...source,pageUrl:origin+'/v1/applicant/resume-form/13?step=2'}),false);
+ assert.equal(matchesMrsSearchLookup(request('register'),source),false);
+ assert.equal(matchesMrsSearchLookup(request('college',{collegeName:'시험 학교',save:true}),source),false);
 });

@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
+import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
+import {executeGenericAction} from '../src/generic-action-executor.mjs';
+import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
+
+// 정책의 continue를 다음 모의 서버 handler로 전달한다. page.route로 정책을 건너뛰지 않는다.
+function routedContext(context){
+ const handlers=new Map();
+ return new Proxy(context,{get(target,key){
+  if(key==='route')return async(pattern,handler)=>{const wrapped=route=>handler(new Proxy(route,{get(r,k){
+   if(k==='continue')return options=>r.fallback(options);const v=r[k];return typeof v==='function'?v.bind(r):v;
+  }}));handlers.set(handler,wrapped);await target.route(pattern,wrapped);};
+  if(key==='unroute')return(pattern,handler)=>target.unroute(pattern,handlers.get(handler)??handler);
+  const value=target[key];return typeof value==='function'?value.bind(target):value;
+ }});
+}
+
+test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·다른 검색은 통과시키지 않는다',{timeout:30000},async()=>{
+ const browser=await chromium.launch({headless:true});let policy,snapshot;
+ try{
+  const context=await browser.newContext(),page=await context.newPage(),origin='https://wins21.recruiter.co.kr';
+  const url=origin+'/v1/applicant/resume-form/12?step=2',api='https://api-mrs-apl.recruiter.co.kr';
+  const config={item:{childrenItemList:[{itemSn:140,sn:71,title:'고등학교',activeStatus:'ACTIVE',childrenItemList:[
+   {itemSn:1031,title:'학교명',questionType:'SEARCH',activeStatus:'ACTIVE',searchQuestion:{placeholder:'학교 검색'}}]}]}};
+  const answer={recruitNoticeSn:12,stepResumeItemAnswerDto:{highSchoolGroupAnswers:[]}};
+  let lookups=0,unexpected=0;
+  const html=`<meta charset="utf-8"><section id="71"><div><div><p mandatorytype="OPTION">- 고등학교</p></div>
+  <div><span aria-hidden="true">학교정보</span><div><p>학교정보</p></div><div><input placeholder="학교 검색"></div></div></div></section>
+  <script>document.querySelector('input').oninput=async function(){const input=this,name=this.value,box=input.parentElement;
+   try{const response=await fetch('${api}/applicant/v1/search-filter/high-school',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({highschoolName:name})});
+    if(!response.ok)throw Error();const result=await response.json();const list=document.createElement('div');list.id='dropdown-body';
+    const button=document.createElement('button');button.type='button';button.textContent=result.name;
+    button.onclick=()=>{const chip=document.createElement('div');chip.innerHTML='<p></p><svg></svg>';chip.querySelector('p').textContent=result.name;box.replaceChildren(chip)};
+    list.append(button);box.append(list);
+   }catch{document.body.dataset.lookupFailed='true';}}
+  </script>`;
+  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization'};
+  await context.route('**/*',async route=>{
+   const r=route.request();if(r.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(r.method()==='POST'&&r.url()===api+'/applicant/v1/search-filter/high-school'){
+    lookups++;assert.deepEqual(JSON.parse(r.postData()),{highschoolName:'합성학교'});return route.fulfill({json:{name:'합성학교'},headers});
+   }
+   if(r.method()!=='GET'){unexpected++;return route.abort();}
+   if(r.url().startsWith(api))return route.fulfill({json:r.url().includes('/resume/item?')?config:answer,headers});
+   return route.fulfill({body:html,contentType:'text/html'});
+  });
+  await page.goto(url);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
+  const protocol=await createGenericMrsProtocol({page,journal:{},persist:async()=>{},assertCurrent:async()=>{}});
+  policy=await createGenericActionPolicy({context:routedContext(context),page,allowedOrigin:origin,readOrigins:protocol.readOrigins,
+   allowProtocolRead:protocol.allowProtocolRead,assertPublicUrl:async()=>{},assertCurrent:async()=>{},
+   authorize:async plan=>({leaseId:'lease',requestSha256:genericPlanDigest(plan),requests:[],expiresAt:new Date(Date.now()+25000).toISOString()})});
+  snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'1',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol});
+  const field=[...snapshot.targets.values()].find(t=>t.meta.name==='학력 1 고등학교 학교명');assert.ok(field);
+  const material={kind:'profile',ownerId:'1',jobId:'job',approved:true,materialRef:'school',revision:'1',text:'합성학교',sha256:genericHash('합성학교')};
+  const receipt=await executeGenericAction({page,snapshot,action:{action:'fill',element_ref:field.element.ref},checkAction:policy.checkAction,
+   resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+  assert.equal(receipt.verified,true);assert.equal(lookups,1);assert.equal(receipt.network.writeRequests,0);
+  assert.equal(await page.locator('input').count(),0);assert.equal(await page.locator('[id="71"]').innerText().then(s=>s.includes('합성학교')),true);
+  for(const [path,body] of [['high-school',{highschoolName:'다른 학교'}],['register',{highschoolName:'합성학교'}]])
+   assert.equal(await page.evaluate(async({endpoint,body})=>{try{await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return true;}catch{return false;}},{endpoint:api+'/applicant/v1/search-filter/'+path,body}),false);
+  assert.equal(lookups,1);assert.equal(unexpected,0);
+ }finally{await snapshot?.close();await policy?.close();await browser.close();}
+});

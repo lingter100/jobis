@@ -13,6 +13,7 @@ import {describeGenericElement} from './generic-action-observer.mjs';
 import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT} from './generic-action-policy.mjs';
 import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-address.mjs';
 import {navigateSavedInputStage} from './input-navigation-guard.mjs';
+import {matchesMrsSearchLookup} from './mrs-read-policy.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
 const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
@@ -39,7 +40,13 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  const recoveryReadUrls=new Set();
- let addressLookupSource=null,readOnlyNavigation=null;
+ let addressLookupSource=null,searchLookupSource=null,readOnlyNavigation=null;
+ async function applyComplexWithLookup(t,text,check){
+  if(!['school','company','major'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
+  fail(searchLookupSource===null);
+  searchLookupSource={origin:MRS_ORIGIN,pageUrl:target.pageUrl,text};
+  try{return await applyGenericMrsComplex(page,t,text,check);}finally{searchLookupSource=null;}
+ }
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  const isForward=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
@@ -314,7 +321,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,
   allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url())||
-   addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource),
+   addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource)||matchesMrsSearchLookup(request,searchLookupSource),
   // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
   // 단순 click은 자료 없이 포털 옵션을 열어 원문 대조를 건너뛸 수 있다.
   requiredAction:t=>t?.meta.role==='combobox'&&(t.protocolBinding?.basic?.options?.length||t.protocolBinding?.basic?.mode==='address')?'select':null,
@@ -328,14 +335,14 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
   reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},
   fill:async(t,text,check)=>{if(t.protocolBinding.question){await check();await t.handle.fill(text,{timeout:5000});return;}
-   return t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):fillMrsBasicTarget(t,text,check);},
+   return t.protocolBinding.complex?applyComplexWithLookup(t,text,check):fillMrsBasicTarget(t,text,check);},
   select:async(t,text,check)=>{
    if(t.protocolBinding.basic?.mode==='address'){
     const proof=await selectMrsAddress(page,t,text,check,{allowLookup:source=>{fail(addressLookupSource===null);addressLookupSource=source;return()=>{addressLookupSource=null;};}});
     state.addressSelections??={};state.addressSelections[t.protocolBinding.name]=proof;await persist('protocol_address_selected');
     return{labelVerified:true,serverCodeVerified:false};
    }
-   return t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):selectMrsBasicTarget(page,t,text,check);
+   return t.protocolBinding.complex?applyComplexWithLookup(t,text,check):selectMrsBasicTarget(page,t,text,check);
   },
   remainingMaterials:materials=>materials,
   expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.option??t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,

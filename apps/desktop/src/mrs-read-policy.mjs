@@ -23,3 +23,12 @@ export function mrsReadRequest(request, origin) {
       !/[\u0000-\u001f]/.test(value[key]);
   } catch { return false; }
 }
+
+/** 현재 승인 원문을 검색하는 동안만 같은 페이지의 사전 조회를 연결한다. */
+export function matchesMrsSearchLookup(request, source) {
+  try {
+    if (!source || !mrsReadRequest(request, source.origin) || request.frame().url() !== source.pageUrl) return false;
+    const value = Object.values(JSON.parse(request.postData()));
+    return value.length === 1 && value[0] === source.text;
+  } catch { return false; }
+}

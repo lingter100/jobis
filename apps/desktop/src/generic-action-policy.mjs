@@ -165,6 +165,15 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
     if(!irreversible&&['GET','OPTIONS'].includes(method)&&!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
       await allowProtocolRead?.(request))return route.continue();
+    // 일부 검색 API는 읽기에도 POST를 쓴다. 실행 중인 승인 자료와 어댑터가 대조한 조회만 통과시킨다.
+    if(!irreversible&&method==='POST'&&active&&['fill','select'].includes(active.plan.operation)&&
+      active.plan.materialRef&&Date.now()<active.expiresAt&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
+      request.frame()===page.mainFrame()&&await allowProtocolRead?.(request)){
+      const current=active;
+      try{await assertCurrent();genericRequire(active===current&&!closed&&Date.now()<current.expiresAt,'PC_GENERIC_READ_APPROVAL_CHANGED');}
+      catch{current.blocked.push('PC_GENERIC_READ_APPROVAL_CHANGED');return route.abort();}
+      return route.continue();
+    }
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();
     if(!irreversible&&!read&&dispatchSessionMaintenance){
