@@ -70,6 +70,7 @@
 - 브라우저 `Origin` 헤더가 있으면 거부
 - 요청·응답 최대 256,000바이트, 중앙 API 전체 제한 시간 80초, 웹 제한 시간 90초
 - 회원별 동시 1건, API 프로세스 기준 1분당 5건. 다중 인스턴스 공통 한도는 후속 원장 연결 필요
+- 중앙 API의 사용자 경로는 위 제한에 더해 멤버십 등급별 하루 한도(초안·첨삭, KST 자정 초기화)를 AI 서비스 호출 전에 검사한다. 결과를 받은 요청만 센다([멤버십 계약](membership.md), ADR-0149)
 - GMS 모델 기본값: `gpt-5.4-nano`
 - GMS 요청: Chat Completions API, 구조화 출력, `store=false`, reasoning effort `low`
 - GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 HTTPS `gms.ssafy.io`만 허용
@@ -82,6 +83,7 @@
 | `COVER_LETTER_AI_NOT_CONFIGURED` | 503 | 키 또는 내부 토큰을 설정하고 재시작 |
 | `COVER_LETTER_AI_UNAVAILABLE` | 503 | 현재 답변을 유지하고 잠시 후 수동 재요청 |
 | `COVER_LETTER_AI_RATE_LIMITED` | 429 | 자동 반복 없이 대기 후 수동 재요청 |
+| `AI_DAILY_LIMIT_EXCEEDED` | 429 | 등급별 하루 한도 초과. AI 서비스를 호출하지 않음. `details`의 `resetsAt` 이후 또는 PLUS 이용권으로 재요청 |
 | `COVER_LETTER_AI_ALREADY_RUNNING` | 409 | 진행 중 요청 완료·취소 뒤 다시 요청 |
 | `COVER_LETTER_AI_OUTPUT_TRUNCATED` | 502 | 출력 한도로 중단됨. 부분 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_SCHEMA_MISMATCH` | 502 | 구조화 응답 검증 실패. 결과 미적용, 수동 재요청 |

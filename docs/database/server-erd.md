@@ -273,7 +273,7 @@ erDiagram
 | 보정 | `active = TRUE`인 보정 항목은 수집기가 덮어쓰지 않는다. 원문 값이 바뀌면 공고를 `NEEDS_REVIEW`로 둔다 |
 | 버전 추적 | 중앙 자소서는 작성에 사용한 공고 버전을 기록하고, 필요하면 `snapshot`으로 당시 문항을 다시 보여준다 |
 
-## ③ 문의·AI 이용 한도
+## ③ 문의·AI 이용 한도·멤버십
 
 ```mermaid
 erDiagram
@@ -283,6 +283,9 @@ erDiagram
     inquiry ||--o{ inquiry_attachment : "첨부"
     inquiry_message |o--o{ inquiry_attachment : "글 첨부"
     app_member ||--o{ ai_usage : "이용량"
+    app_member ||--o{ membership_order : "이용권 주문"
+    app_member ||--o{ member_membership : "PLUS 이용 기간"
+    membership_order |o--o| member_membership : "결제로 부여"
 
     inquiry {
         BIGINT id PK
@@ -324,6 +327,30 @@ erDiagram
         VARCHAR task_type
         INT request_count
     }
+    membership_order {
+        CHAR id PK "UUID, 토스 orderId"
+        BIGINT member_id FK
+        VARCHAR plan "PLUS"
+        SMALLINT period_days
+        INT amount "서버가 정한 금액"
+        BOOLEAN test_payment
+        VARCHAR status "READY | PAID | FAILED | CANCELED"
+        VARCHAR payment_key UK
+        DATETIME approved_at
+        DATETIME canceled_at
+    }
+    member_membership {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR plan "PLUS"
+        VARCHAR source "PAYMENT | ADMIN"
+        CHAR order_id FK "UK, PAYMENT만"
+        DATETIME starts_at
+        DATETIME ends_at
+        INT ai_request_count "환불 판단"
+        DATETIME revoked_at
+        VARCHAR revoke_reason "REFUND | ADMIN_REVOKE"
+    }
 ```
 
 | 규칙 | 내용 |
@@ -334,7 +361,11 @@ erDiagram
 | 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0073](../adr/0073-inquiry-conversation.md)) |
 | 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0072](../adr/0072-admin-account-and-area.md), ADR-0073) |
 | 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
-| AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
+| AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 등급(FREE·PLUS)별 서버 설정으로 둔다. AI 서비스 호출 전에 오늘 행을 원자적으로 1 올리며 비교하고, 넘으면 호출하지 않는다 ([ADR-0149](../adr/0149-membership-test-payment.md)) |
+| 등급 | 지금 시각이 `starts_at`~`ends_at` 안이고 회수되지 않은 `member_membership` 행이 있으면 PLUS, 없으면 FREE다. FREE는 행을 두지 않고, 만료 처리 작업도 없다. 이미 PLUS면 새 기간을 현재 만료 시각부터 이어 붙인다 |
+| 테스트 결제 | 토스페이먼츠 테스트 키로만 결제한다. 주문 생성 때 서버가 금액·기간을 정해 `READY`로 저장하고, 승인 요청의 금액·회원을 대조한 뒤 승인한다. `READY`인 주문만 상태 조건부 갱신으로 `PAID`가 되어 중복 승인이 막히고, 주문당 이용 기간은 하나(`order_id` 고유)다 |
+| 환불·회수 | 결제 후 7일 이내, 그 기간의 `ai_request_count` 0, 뒤에 이어 산 기간이 없을 때만 전액 취소한다. 취소하면 주문은 `CANCELED`, 기간은 `REFUND`로 회수한다. 관리자 회수(`ADMIN_REVOKE`)는 관리자 부여분만 할 수 있다 |
+| 탈퇴 | `membership_order`는 운영 기록으로 보존하고 `member_membership`·`ai_usage`는 계정과 함께 삭제한다. 운영 DB 교체(ADR-0018) 때 운영에서 만든 주문은 사라진다 |
 
 ## ④ 후속: 커뮤니티
 
