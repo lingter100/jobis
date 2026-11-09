@@ -7,6 +7,7 @@ const groups = [
     [1033,'졸업구분','graduationTypeCode','tab'],
     [1031,'학교정보','highSchoolAcademy.academyCodeName','school'],
     [1034,'학교정보','highSchoolAcademy.locationCode','dropdown'],
+    [1035,'학교정보','highSchoolAcademy.highschoolCategoryCode','dropdown'],
     [1036,'학교정보','highSchoolAcademy.dayOrNight','tab'],
     [1032,'재학기간','enrollmentPeriod.startDate','month',0],
     [1032,'재학기간','enrollmentPeriod.endDate','month',1],
@@ -37,6 +38,8 @@ const groups = [
   ],majorPath:'graduateSchoolMajorList',majorFields:[
     [1061,'전공','majorCodeName','major'],[110210,'전공','majorTypeCode','tab'],
     [110211,'전공','majorCategoryCode','dropdown'],[110212,'전공','dayOrNight','tab'],
+    [120006,'전공','majorGrade.score','number'],[120007,'전공','majorGrade.perfectScore','dropdown'],
+    [120008,'전공','rankingAndHeadCount.ranking','number'],[120009,'전공','rankingAndHeadCount.headcount','number'],
   ]},
   { id: 153, title: '직장경력', scope: '경력', path: 'careerGroupAnswers', fields: [
     [1116, '고용형태', 'careerCriteriaCodeSn', 'dropdown'],
@@ -110,6 +113,13 @@ export function mrsMajorFields(group,index){
 export function mrsMajorBox(row){
   const found=[...row.querySelectorAll('span[aria-hidden="true"]')].filter(s=>s.textContent.trim()==='전공'&&s.nextElementSibling?.querySelector(':scope > p')?.textContent.trim()==='전공');
   return found.length===1?found[0].parentElement:null;
+}
+export function mrsMajorRows(box){
+  const content=box?.children[2];
+  if(!content)return [];
+  const rows=[...content.querySelectorAll('div')].filter(c=>c.querySelector(':scope > button > svg')&&
+    c.querySelector(':scope > button')?.textContent.trim()==='').map(c=>c.querySelector(':scope > div'));
+  return rows.every(Boolean)?rows:[];
 }
 export function mrsDomValue(box, spec) {
   if (!box?.isConnected || !box.checkVisibility({visibilityProperty:true})) return null;

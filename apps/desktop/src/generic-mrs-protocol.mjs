@@ -55,7 +55,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   }
   if(complexCatalog.length){
    const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
-   if(repeat)return {binding:{repeat},meta:{...raw,name:repeat.title+' 추가',context:repeat.scope,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
+   if(repeat)return {binding:{repeat},meta:{...raw,name:(repeat.label??repeat.title)+' 추가',context:repeat.scope,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
    const found=await handle.evaluate(describeMrsComplexElement,complexCatalog);fail(found.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
    if(found.length){
     const b=found[0],old=mrsComplexStored(at(before,b.name.split('.')),b.complex),recorded=state.fields[b.name];
@@ -264,7 +264,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   additionalHandles:(frame,selector)=>frame===page.mainFrame()&&complexCatalog.length?genericMrsRepeatHandles(frame,complexCatalog,selector):[],
   groupLabel:t=>t.protocolBinding?.complex?t.protocolBinding.rowIdentity.title:null,
   addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
-    t.protocolBinding.rowIdentity.sn===add.protocolBinding.repeat.sn:null,
+    !add.protocolBinding.repeat.nested&&t.protocolBinding.rowIdentity.sn===add.protocolBinding.repeat.sn:null,
   owner:t=>t.protocolBinding?.complex?genericMrsComplexOwner(page,t):null,
   canSelect:async t=>{const b=t.protocolBinding;if(!b.complex||b.complex.mode!=='dropdown')return false;
    await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},

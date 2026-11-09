@@ -27,6 +27,20 @@ test('연월/연월일을 분리하고 날짜·정밀도·선택 코드 변경�
   assert.throws(()=>mrsComplexStored({code:'0',name:'검색어'},{mode:'school'}));
   assert.throws(()=>mrsComplexStored({code:'1',name:'A',collegeName:'B'},{mode:'school'}));
 });
+
+test('고등학교 계열과 대학원 전공 성적은 활성 공개 항목·선택 코드로만 연결한다',()=>{
+ const select=(itemSn,title)=>({itemSn,title,activeStatus:'ACTIVE',questionType:'SINGLE_SELECT',singleSelectQuestion:{questionSelectType:'DROP_DOWN',placeholder:title,
+  contentList:[{activeStatus:'ACTIVE',label:'시험 선택',value:'01'}]}});
+ const number=(itemSn,title)=>({itemSn,title,activeStatus:'ACTIVE',questionType:'NUMBER',numberQuestion:{placeholder:title}});
+ const cfg={item:{childrenItemList:[{itemSn:140,sn:80,title:'고등학교',activeStatus:'ACTIVE',childrenItemList:[select(1035,'계열')]},
+  {itemSn:142,sn:81,title:'대학원',activeStatus:'ACTIVE',childrenItemList:[number(120006,'평점'),select(120007,'만점기준'),number(120008,'석차'),number(120009,'전체인원')]}]}};
+ const [school,graduate]=mrsComplexCatalog(cfg);
+ assert.equal(school.fields[0].path,'highSchoolAcademy.highschoolCategoryCode');assert.equal(mrsComplexStored('01',school.fields[0]),'시험 선택');
+ assert.deepEqual(graduate.majorFields.map(f=>f.path),['majorGrade.score','majorGrade.perfectScore','rankingAndHeadCount.ranking','rankingAndHeadCount.headcount']);
+ assert.throws(()=>mrsComplexStored('02',graduate.majorFields[1]),/NOT_READY/);
+ cfg.item.childrenItemList[1].childrenItemList[2].activeStatus='INACTIVE';
+ assert.equal(mrsComplexCatalog(cfg)[1].majorFields.some(f=>f.path==='rankingAndHeadCount.ranking'),false);
+});
 test('반복 학력 저장은 모든 승인 날짜·학교 코드·행 순서와 비대상 첨부를 보존한다',()=>{
   const specs=mrsComplexCatalog(config)[0].fields;
   const before={config,principal:{stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'합성'}}},answer:{recruitNoticeSn:7,stepResumeItemAnswerDto:{collegeGroupAnswers:[],file:{uid:'keep'}}}};

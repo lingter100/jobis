@@ -1,4 +1,4 @@
-import {mrsFieldBox,mrsRowElements,mrsDomValue,mrsComplexProjection,
+import {mrsFieldBox,mrsRowElements,mrsMajorBox,mrsMajorRows,mrsDomValue,mrsComplexProjection,
  applyMrsComplex,readMrsComplex,verifyMrsComplex} from './mrs-complex-fields.mjs';
 import {genericRequire} from './generic-action-policy.mjs';
 
@@ -39,7 +39,7 @@ export const describeMrsComplexElement=new Function('element','catalog',`
 `);
 
 export const describeMrsRepeatElement=new Function('element','catalog',`
- const mrsRowElements=${mrsRowElements.toString()};
+ const mrsRowElements=${mrsRowElements.toString()},mrsMajorBox=${mrsMajorBox.toString()},mrsMajorRows=${mrsMajorRows.toString()};
  for(const g of catalog){
   const containers=[...element.ownerDocument.querySelectorAll('[id]')].filter(e=>e.id===String(g.sn)&&e.contains(element));
   if(containers.length!==1)continue;const box=containers[0],rows=mrsRowElements(box,g.title);
@@ -48,6 +48,13 @@ export const describeMrsRepeatElement=new Function('element','catalog',`
    d.querySelector(':scope > div > svg')&&d.querySelector(':scope > div > p')?.textContent.trim()===g.title);
   if(empty.length+footer.length===1&&[...empty,...footer][0]===element&&rows.length<20)
    return {sn:g.sn,title:g.title,scope:g.scope,count:rows.length};
+  if(g.majorFields.length)for(const [index,row] of rows.entries()){
+   const major=mrsMajorBox(row);if(!major||!major.contains(element))continue;
+   const adds=[...major.querySelectorAll('button')].filter(b=>b.type==='button'&&b.textContent.trim()==='추가하기');
+   const count=mrsMajorRows(major).length;
+   if(adds.length===1&&adds[0]===element&&count<20)
+    return {sn:g.sn,title:g.title,scope:g.scope,count,nested:true,index,label:g.title+' '+(index+1)+' 전공'};
+  }
  }
  return null;
 `);
@@ -65,14 +72,26 @@ export async function genericMrsRepeatHandles(frame,catalog,selector){
 export async function prepareGenericMrsRepeat(page,t){
  const b=t.protocolBinding.repeat;
  const root=await page.locator(`[id="${b.sn}"]`).elementHandle();genericRequire(root,'PC_GENERIC_MRS_ROW_CHANGED');
- const prior=await root.evaluateHandle(mrsRowElements,b.title);
- try{genericRequire(await prior.evaluate(rows=>rows.length)===b.count&&await root.evaluate((e,h)=>e.contains(h),t.handle),'PC_GENERIC_MRS_ROW_CHANGED');}
- catch(error){await prior.dispose();await root.dispose();throw error;}
+ const parentRows=await root.evaluateHandle(mrsRowElements,b.title);
+ let row,major,prior;
+ try{
+  if(b.nested){
+   row=(await parentRows.evaluateHandle((rows,index)=>rows[index]??null,b.index)).asElement();genericRequire(row,'PC_GENERIC_MRS_ROW_CHANGED');
+   major=(await row.evaluateHandle(mrsMajorBox)).asElement();genericRequire(major,'PC_GENERIC_MRS_ROW_CHANGED');
+   prior=await major.evaluateHandle(mrsMajorRows);
+  }else prior=await root.evaluateHandle(mrsRowElements,b.title);
+  genericRequire(await prior.evaluate(rows=>rows.length)===b.count&&await (major??root).evaluate((e,h)=>e.contains(h),t.handle),'PC_GENERIC_MRS_ROW_CHANGED');
+ }catch(error){await prior?.dispose();await major?.dispose();await row?.dispose();await parentRows.dispose();await root.dispose();throw error;}
  return {async verify(){
-  const current=await root.evaluateHandle(mrsRowElements,b.title);
+  if(b.nested){
+   const parents=await root.evaluateHandle(mrsRowElements,b.title);
+   try{genericRequire(await parents.evaluate((rows,prior)=>rows.length===prior.length&&prior.every((r,i)=>r.isConnected&&rows[i]===r),parentRows),'PC_GENERIC_MRS_ROW_CHANGED');}
+   finally{await parents.dispose();}
+  }
+  const current=b.nested?await major.evaluateHandle(mrsMajorRows):await root.evaluateHandle(mrsRowElements,b.title);
   try{genericRequire(await current.evaluate((rows,prior)=>rows.length===prior.length+1&&prior.every((row,i)=>row.isConnected&&rows[i]===row),prior),'PC_GENERIC_MRS_ROW_CHANGED');}
   finally{await current.dispose();}
- },async close(){await prior.dispose();await root.dispose();}};
+ },async close(){await prior.dispose();await major?.dispose();await row?.dispose();await parentRows.dispose();await root.dispose();}};
 }
 
 /** 검색으로 input이 사라져도 같은 행의 같은 논리 칸만 다시 읽는다. 입력은 재실행하지 않는다. */

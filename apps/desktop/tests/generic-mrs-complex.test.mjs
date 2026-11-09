@@ -11,6 +11,8 @@ import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/ge
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {mrsComplexProjection} from '../src/mrs-complex-fields.mjs';
 import {captureGenericSourceGroup} from '../src/generic-source-group.mjs';
+import {describeMrsRepeatElement,prepareGenericMrsRepeat} from '../src/generic-mrs-complex.mjs';
+import {mrsComplexCatalog} from '../src/mrs-complex-fields.mjs';
 
 const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=2');
 const item=(id,title,type,extra={})=>({itemSn:id,title,questionType:type,activeStatus:'ACTIVE',...extra});
@@ -97,6 +99,35 @@ test('잘못된 날짜를 자르지 않고 거절하며 월 표시만 투영한�
  assert.equal(mrsComplexProjection('2024-02-29',{mode:'month',part:1}),'2024-02');
  assert.throws(()=>mrsComplexProjection('2023-02-29',{mode:'month',part:1}));
  assert.equal(mrsComplexProjection('본문 원문',{mode:'text'}),'본문 원문');
+});
+
+test('전공 추가는 해당 학력의 하위 행만 늘리고 학교 행 교체·기존 전공 제거를 거절한다',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage();
+  const cfg={item:{childrenItemList:[{...item(142,'대학원'),sn:73,childrenItemList:[
+   item(120006,'평점','NUMBER',{numberQuestion:{placeholder:'평점'}}),
+   item(120008,'석차','NUMBER',{numberQuestion:{placeholder:''}}),
+   item(120009,'전체인원','NUMBER',{numberQuestion:{placeholder:'전체인원'}}),
+  ]}]}};
+  const catalog=mrsComplexCatalog(cfg);
+  assert.deepEqual(catalog[0].majorFields.map(s=>s.path),['majorGrade.score','rankingAndHeadCount.ranking','rankingAndHeadCount.headcount']);
+  await page.setContent(`<section id="73"><div class="school"><div><p mandatorytype="OPTION">- 대학원</p></div>${box('전공','<div id="majors"></div><button type="button" id="add">추가하기</button>')}</div></section>`);
+  await page.evaluate(()=>document.querySelector('#add').onclick=()=>document.querySelector('#majors').insertAdjacentHTML('beforeend','<div class="major"><div><input placeholder="전공명"></div><button type="button"><svg></svg></button></div>'));
+  const handle=await page.$('#add');
+  for(let i=0;i<2;i++){
+   const repeat=await handle.evaluate(describeMrsRepeatElement,catalog);
+   assert.equal(repeat.nested,true);assert.equal(repeat.index,0);assert.equal(repeat.count,i);assert.equal(repeat.label,'대학원 1 전공');
+   const proof=await prepareGenericMrsRepeat(page,{handle,protocolBinding:{repeat}});
+   try{await handle.click();await proof.verify();}finally{await proof.close();}
+  }
+  let repeat=await handle.evaluate(describeMrsRepeatElement,catalog);
+  let proof=await prepareGenericMrsRepeat(page,{handle,protocolBinding:{repeat}});
+  try{await handle.click();await page.locator('.major').first().evaluate(e=>e.remove());await assert.rejects(()=>proof.verify(),/ROW_CHANGED/);}finally{await proof.close();}
+  repeat=await handle.evaluate(describeMrsRepeatElement,catalog);
+  proof=await prepareGenericMrsRepeat(page,{handle,protocolBinding:{repeat}});
+  try{await handle.click();await page.locator('.school').evaluate(e=>e.replaceWith(e.cloneNode(true)));await assert.rejects(()=>proof.verify(),/ROW_CHANGED/);}finally{await proof.close();await handle.dispose();}
+ }finally{await browser.close();}
 });
 
 test('모델이 관찰한 추가 제어로만 반복 행을 늘리고 첫 행과 원본 묶음 연결을 보존한다',{timeout:30000},async()=>{
