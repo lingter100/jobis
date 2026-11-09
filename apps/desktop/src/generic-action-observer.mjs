@@ -15,7 +15,10 @@ export function describeGenericElement(element) {
   const named = attribute => (element.getAttribute(attribute) ?? '').split(/\s+/).filter(Boolean)
     .map(id => text(root.getElementById?.(id) ?? document.getElementById(id))).filter(Boolean).join(' ');
   const labels = [...(element.labels ?? [])];
-  const tag = element.tagName.toLowerCase(), type = (element.type ?? '').toLowerCase();
+  const tag = element.tagName.toLowerCase(), nativeType = (element.type ?? '').toLowerCase();
+  // form 소유자가 없는 button의 기본 submit 표기는 실제 양식 제출 기능이 아니다.
+  // 실제 form 연결과 제출 문구/네트워크 검사는 실행 시에도 다시 확인한다.
+  const type=tag==='button'&&nativeType==='submit'&&!element.form?'button':nativeType;
   const fileLabel=tag==='label'?element:element.closest('label');
   const filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
