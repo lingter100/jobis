@@ -100,7 +100,12 @@ export class PcAgent {
     const device=this.device,controller=new AbortController();let reservation:any;this.cycling=true;this.controller=controller;
     if(this.timer)clearTimeout(this.timer);
     try{
-      reservation=await this.interaction.reserveResume(job.id);
+      reservation=await this.interaction.reserveResume(job.id,{ownerId:device.ownerId,assertCurrent:async()=>{
+        await this.checkAppOwner();
+        if(this.stopped||controller.signal.aborted||this.device?.deviceId!==device.deviceId||this.device?.ownerId!==device.ownerId||
+          job.ownerId!==device.ownerId||job.deviceId!==device.deviceId||!['needs_review','observing'].includes(job.state)||
+          !(Date.now()<Date.parse(job.expiresAt))||!(Date.now()<Date.parse(device.expiresAt)))throw Error('PC_INPUT_SESSION_EXPIRED');
+      }});
       const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner(),
         transport:genericActionTransport(this.client),signal:controller.signal,assertPublicUrl:publicUrl});
       const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);

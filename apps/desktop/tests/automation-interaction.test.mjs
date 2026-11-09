@@ -53,6 +53,19 @@ test('보존 화면 재개를 예약하면 수동 인계가 경합하지 않고 
   assert.equal((await f.interaction.status()).state, 'ai_running'); await fresh.close();
 });
 
+test('같은 회원의 갱신 승인으로만 만료된 보존 창을 예약하고 실제 실행은 별도로 둔다',async()=>{
+  const f=fixture();await f.handle.hold();f.expire();
+  assert.equal((await f.interaction.status()).reasonCode,'PC_INTERACTION_EXPIRED');
+  await assert.rejects(f.interaction.reserveResume(jobId,{ownerId:'2',assertCurrent:async()=>{}}),/PC_INTERACTION_CHANGED/);
+  await assert.rejects(f.interaction.reserveResume(jobId,{ownerId:'1',assertCurrent:async()=>{throw Error('PC_INPUT_SESSION_EXPIRED');}}),/EXPIRED/);
+  assert.equal((await f.interaction.status()).reasonCode,'PC_INTERACTION_EXPIRED');
+  const reserved=await f.interaction.reserveResume(jobId,{ownerId:'1',assertCurrent:async()=>{}});
+  assert.equal((await f.interaction.status()).state,'resuming');assert.deepEqual(f.operations,[]);
+  await reserved.release();assert.equal((await f.interaction.status()).state,'paused');
+  f.handle.invalidate();await assert.rejects(f.interaction.reserveResume(jobId,{ownerId:'1',assertCurrent:async()=>{}}),/CHANGED/);
+  await f.handle.close();
+});
+
 test('수동 확인 중이거나 다른 작업인 보존 화면은 재개할 수 없다', async () => {
   const f = fixture(); await f.handle.hold();
   await assert.rejects(() => f.interaction.reserveResume('22222222-2222-4222-8222-222222222222'), /PC_INTERACTION_CHANGED/);

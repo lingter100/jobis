@@ -14,6 +14,22 @@ const reason = error => {
   return 'PC_INTERACTION_REVIEW_REQUIRED';
 };
 
+/** 같은 미저장 작업의 새 승인을 전달한다. 만료 이외의 검토/사용자 제어는 해제하지 않는다. */
+export async function renewPausedInteraction(row,{jobId,ownerId,assertCurrent,getOwner}){
+  if(!row||row.jobId!==jobId||row.ownerId!==String(ownerId)||!row.executionPaused||
+    !(row.state==='paused'||row.state==='needs_review'&&row.reasonCode==='PC_INTERACTION_EXPIRED')||
+    row.page.isClosed()||row.signal?.aborted||typeof assertCurrent!=='function'||typeof getOwner!=='function')fail('PC_INTERACTION_CHANGED');
+  if(String(await getOwner())!==row.ownerId)fail('PC_INTERACTION_ACCOUNT_CHANGED');
+  await assertCurrent();
+  if(String(await getOwner())!==row.ownerId||row.page.isClosed()||row.signal?.aborted)fail('PC_INTERACTION_ACCOUNT_CHANGED');
+  if(!row.executionPaused||!(row.state==='paused'||row.state==='needs_review'&&row.reasonCode==='PC_INTERACTION_EXPIRED'))fail('PC_INTERACTION_CHANGED');
+  row.assertCurrent=assertCurrent;
+  if(row.state==='needs_review'){
+    row.state='paused';row.reasonCode=undefined;row.blocked=deferred();row.revision++;
+    row.wake.resolve();row.wake=deferred();
+  }
+}
+
 /** 같은 작업 브라우저의 제어권만 교대한다. 페이지 원문·이미지·실행 권한을 만들거나 전송하지 않는다. */
 export function createAutomationInteraction({ getOwner, onChange = () => {}, pollMs = 250 }) {
   if (typeof getOwner !== 'function' || !Number.isSafeInteger(pollMs) || pollMs < 5 || pollMs > 10000)
@@ -203,11 +219,12 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
       }
       return state(row);
     },
-    async reserveResume(jobId) {
+    async reserveResume(jobId,renewal) {
       if (!UUID.test(jobId)) fail('PC_INTERACTION_INVALID');
       const row = current;
       // 실제 창 조작을 지원하지 않는 실행에도 기존 보호 재개 검증은 적용된다.
       if (!row || row.state === 'closed') return null;
+      if(renewal){await renewPausedInteraction(row,{...renewal,jobId,getOwner});changed();}
       await guard(row);
       if (row.jobId !== jobId || !row.executionPaused || row.state !== 'paused') fail('PC_INTERACTION_CHANGED');
       transition(row, 'resuming');
