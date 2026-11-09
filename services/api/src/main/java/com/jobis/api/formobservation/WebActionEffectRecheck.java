@@ -11,6 +11,7 @@ final class WebActionEffectRecheck {
     if(!valid)throw new FormWorkspaceService.Failure(409,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
   }
   static void validate(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
+    if("same_live_selected_value".equals(proof.verification())){validateSelection(origin,lease,proof);return;}
     require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
         &&"upload".equals(lease.get("action_name"))&&lease.get("material_set_json")==null);
     var receipt=proof.receipt();
@@ -24,7 +25,7 @@ final class WebActionEffectRecheck {
         &&Boolean.TRUE.equals(receipt.get("uploadCompleteVerified"))&&Boolean.FALSE.equals(receipt.get("submissionAuthorized"))
         &&!Boolean.TRUE.equals(receipt.get("saveRequested"))&&!Boolean.TRUE.equals(receipt.get("stepSaveRequested"))
         &&!receipt.containsKey("network")&&"PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED".equals(receipt.get("errorCode")));
-    require(receipt.get("protocolUpload") instanceof Map<?,?>&&receipt.get("networkFailure") instanceof Map<?,?>);
+    require(proof.fileReferenceSha256()!=null&&proof.fieldBindingSha256()==null&&receipt.get("protocolUpload") instanceof Map<?,?>&&receipt.get("networkFailure") instanceof Map<?,?>);
     var upload=(Map<?,?>)receipt.get("protocolUpload");var failure=(Map<?,?>)receipt.get("networkFailure");
     require(Boolean.TRUE.equals(upload.get("reusedReference"))&&zero(upload.get("externalUploadRequests"))
         &&proof.fileReferenceSha256().equals(upload.get("referenceSha256"))
@@ -37,6 +38,25 @@ final class WebActionEffectRecheck {
       var grants=FormObservationValidator.read(encoded);
       require(List.of().equals(grants.getOrDefault("requests",List.of())));
     }
+  }
+  private static void validateSelection(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
+    var receipt=proof.receipt();
+    require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
+        &&List.of("fill","select").contains(lease.get("action_name"))&&lease.get("material_set_json")==null
+        &&lease.get("plan_hash") instanceof String&&lease.get("material_ref") instanceof String ref&&ref.startsWith("profile:")
+        &&proof.fileReferenceSha256()==null&&proof.fieldBindingSha256()!=null&&Boolean.FALSE.equals(proof.writeAttempted())
+        &&FormWorkspaceService.hash(receipt).equals(lease.get("result_hash"))
+        &&Objects.equals(receipt.get("operationId"),lease.get("operation_id"))&&Objects.equals(receipt.get("action"),lease.get("action_name"))
+        &&Objects.equals(receipt.get("materialRef"),lease.get("material_ref"))&&Objects.equals(receipt.get("elementRef"),lease.get("element_ref"))
+        &&Objects.equals(proof.sourceSha256(),lease.get("material_hash"))&&Objects.equals(receipt.get("sourceSha256"),proof.sourceSha256())
+        &&"needs_review".equals(receipt.get("status"))&&"PC_EXACT_FILL_MISMATCH".equals(receipt.get("errorCode"))
+        &&Boolean.TRUE.equals(receipt.get("writeAttempted"))&&Boolean.FALSE.equals(receipt.get("submissionAuthorized"))
+        &&!Boolean.TRUE.equals(receipt.get("saveRequested"))&&!Boolean.TRUE.equals(receipt.get("stepSaveRequested"))
+        &&!receipt.containsKey("network")&&!receipt.containsKey("networkFailure")&&!receipt.containsKey("fileMaterials"));
+    require(lease.get("request_grants_json") instanceof String);
+    var grants=FormObservationValidator.read((String)lease.get("request_grants_json"));
+    require(List.of().equals(grants.getOrDefault("requests",List.of()))
+        &&receipt.get("sourceScopeKey") instanceof String&&Objects.equals(receipt.get("sourceScopeKey"),grants.get("sourceScopeKey")));
   }
   private static boolean zero(Object value){return value instanceof Number n&&n.doubleValue()==0;}
 }

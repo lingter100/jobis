@@ -22,8 +22,9 @@ public record WebActionResumeInput(
   public record EffectRecheck(@NotNull @Size(max=40) Map<String,Object> receipt,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String stateSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
-      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
-      @NotBlank @Pattern(regexp="same_live_file_bytes") String verification,
+      @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
+      @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
+      @NotBlank @Pattern(regexp="same_live_file_bytes|same_live_selected_value") String verification,
       @NotNull @AssertFalse Boolean writeAttempted) {}
   public record Acknowledgement(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String receiptSha256) {}
