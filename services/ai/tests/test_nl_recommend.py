@@ -139,3 +139,18 @@ def test_rule_values_win_and_model_fills_only_empty_fields(client, monkeypatch):
     assert body["source"] == "model"
     assert body["conditions"] == {"categories": ["전문·특수직"], "employmentTypes": ["신입"], "companyTypes": [],
                                   "regions": ["서울"]}
+
+
+def test_timed_out_poll_does_not_keep_dead_worker_alive(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(nl_jobs.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(nl_jobs, "_last_poll", 0.0)
+    nl_jobs._queue.clear()
+
+    def wait(timeout=None):  # 기다리는 동안 시간이 흐른다(실제 대기 없음)
+        clock[0] += timeout or 0
+    monkeypatch.setattr(nl_jobs._lock, "wait", wait)
+    assert nl_jobs.next_job(20) is None          # 작업자가 20초 기다렸다 빈손으로 돌아감
+    assert nl_jobs._last_poll == 1000.0           # 깨어난 시각(1020)이 아니라 요청 시각만 남긴다
+    clock[0] = 1000.0 + nl_jobs.WORKER_FRESH_SEC + 1
+    assert not nl_jobs.worker_alive()             # 작업자가 다시 오지 않으면 30초 뒤 바로 규칙 해석

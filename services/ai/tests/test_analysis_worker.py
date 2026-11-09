@@ -44,10 +44,10 @@ def items_of(ids):
     return [{"id": f"rallit-{i}", "positions": [{"rowId": i, "id": f"rallit-{i}-1"}]} for i in ids]
 
 
-def put(con, pid, status, url, analyzed_at="2026-11-08 11:00:00", lb=None):
+def put(con, pid, status, url, analyzed_at="2026-11-08 11:00:00", lb=None, error="x"):
     con.execute("INSERT INTO posting_analysis VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (pid, "r", status, "m", "p", "v3.7", url, "text", json.dumps(lb) if lb else None, None,
-                 None if status == "ok" else "x", analyzed_at, analyzed_at))
+                 None if status == "ok" else error, analyzed_at, analyzed_at))
     con.commit()
 
 
@@ -149,3 +149,12 @@ def test_central_outage_makes_worker_wait(client, monkeypatch):
     monkeypatch.setattr(analysis_worker, "central_ok_keys", down)
     r = client.get("/api/v1/analysis-worker/pending", headers={"x-analysis-worker-token": TOKEN})
     assert r.status_code == 503 and r.headers["retry-after"] == "300"
+
+
+def test_missing_content_is_retried_sooner_than_model_failures(con):
+    # 원문이 없던 공고는 수집기가 곧 원문을 받으므로 6시간 뒤 다시, 모델 실패는 3일 뒤 다시
+    put(con, 1, "failed", "https://x/1", analyzed_at="2026-11-08 05:00:00", error="no_input:no_content")
+    put(con, 2, "failed", "https://x/2", analyzed_at="2026-11-08 05:00:00", error="incomplete_generation:length")
+    put(con, 3, "failed", "https://x/3", analyzed_at="2026-11-08 09:00:00", error="no_input:short_text_no_image")
+    out, _ = analysis_worker.pending(con, items_of([1, 2, 3]), set(), 10, now=NOW)
+    assert [it["rowId"] for it in out] == [1]
