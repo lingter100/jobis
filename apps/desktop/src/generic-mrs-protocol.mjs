@@ -247,6 +247,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   const status=response.status();
   state.sessionRefreshAttempts=[...(state.sessionRefreshAttempts??[]),{endpoint,status,at:Date.now()}].slice(-20);
   await persist(response.ok()?'protocol_session_refreshed':'protocol_session_refresh_unavailable');
+  // 현재 공식 웹은 선택적인 write 토큰 조회의 401을 자체 처리하고 기존 인증 경로를 판단한다.
+  // 원래 401을 그대로 돌려준다. 성공 응답으로 바꾸거나 지원서 쓰기 권한을 추가하지 않는다.
+  // 실제 keepLogin/업로드/저장의 인증 실패는 각각의 검증에서 계속 거절한다.
+  if(scopedToken&&status===401){await route.fulfill({response});return true;}
   fail(response.ok(),status===401||status===403?'PC_LOGIN_EXPIRED':'PC_SESSION_REFRESH_UNAVAILABLE');
   state.sessionRefreshRequests=(state.sessionRefreshRequests??0)+1;await route.fulfill({response});return true;
  }

@@ -284,6 +284,12 @@ for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보
    }
    await assert.rejects(protocol.dispatchSessionMaintenance({request:refresh,route:{fetch:async()=>{throw Error('private URL');}}}),/PC_SESSION_REFRESH_UNAVAILABLE/);
    assert.equal(journal.protocol.sessionRefreshAttempts.at(-1).status,null);
+   const rejected={ok:()=>false,status:()=>401};let forwarded=null;
+   assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+'?scope=write'},
+    route:{fetch:async()=>rejected,fulfill:async value=>{forwarded=value;}}}),true);
+   assert.equal(forwarded.response,rejected);assert.equal(forwarded.response.status(),401);
+   await assert.rejects(protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>target.pageUrl.split('/v1/')[0]+'/app/applicant/v2/keepLogin'},
+    route:{fetch:async()=>rejected,fulfill:async()=>assert.fail('실제 세션 거절은 통과시키지 않는다')}}),/PC_LOGIN_EXPIRED/);
   }
   const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,
