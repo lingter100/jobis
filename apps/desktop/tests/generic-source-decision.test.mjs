@@ -19,6 +19,13 @@ test('같은 관찰의 보류 항목과 이미 영수증으로 배정한 카드�
   const elements=snapshot.observation.elements.filter(e=>e.name!=='Optional');
   const receipt={verified:true,sourceScopeKey:scope,materialRef:'profile:demo:school',sourceSha256:'a'.repeat(64),operationId:'first'};
   const bindings={[scope]:{sourceRecordRef:'profile:demo',sourceScopeKey:scope,receipt}};
+  const failed={...receipt,verified:false,status:'needs_review',errorCode:'PC_EXACT_FILL_MISMATCH'};
+  const raw=JSON.stringify(failed);bindings[scope].receipt=failed;
+  const before=await source.captureGenericSourceGroup(snapshot,coverage,schools[1],{elements,bindings,acknowledged:['first']});
+  assert.equal(before.otherOccupiedGroups.length,1);
+  source.recordGenericSourceBinding({sourceBindings:bindings},receipt,{kind:'profile',sourceRecordRef:'profile:demo'});
+  assert.equal(JSON.stringify(failed),raw);
+  assert.throws(()=>source.recordGenericSourceBinding({sourceBindings:bindings},receipt,{kind:'profile',sourceRecordRef:'profile:other'}),/SOURCE_RECORD_CHANGED/);
   const group=await source.captureGenericSourceGroup(snapshot,coverage,schools[1],{elements,bindings,acknowledged:['first']});
   assert.deepEqual(group.otherOccupiedGroups,[]);
   assert.equal(group.fieldRefs.length,2);assert.ok(group.fieldRefs.every(ref=>elements.some(e=>e.ref===ref)));

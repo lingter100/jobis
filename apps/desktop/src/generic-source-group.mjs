@@ -218,3 +218,12 @@ export function sourceGroupCompletion(completion,journal,approvedMaterials){
   }
   completion.remainingSourceRecords=[...remaining.values()];completion.blocked||=remaining.size>0;return completion;
 }
+
+/** 읽기 재확인 뒤 같은 묶음의 새 정상 입력이 생기면 후속 판단은 그 영수증을 사용한다. 원본 실패 기록은 바꾸지 않는다. */
+export function recordGenericSourceBinding(journal,receipt,material){
+ if(!receipt.verified||!receipt.sourceScopeKey||material?.kind!=='profile'||!material.sourceRecordRef)return;
+ journal.sourceBindings??={};const prior=journal.sourceBindings[receipt.sourceScopeKey];
+ genericRequire(!prior||prior.sourceRecordRef===material.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
+ if(!prior?.receipt?.verified)journal.sourceBindings[receipt.sourceScopeKey]={sourceRecordRef:material.sourceRecordRef,
+  sourceScopeKey:receipt.sourceScopeKey,receipt:structuredClone(receipt)};
+}

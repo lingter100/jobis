@@ -14,7 +14,7 @@ import { genericStageReconsideration,genericStageObservation } from './generic-s
 import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
-import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls } from './generic-source-group.mjs';
+import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
@@ -502,11 +502,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await context.protocol?.record(snapshot,receipt,knownMaterials.get(receipt.materialRef));
         await coverage.receipt(snapshot,receipt);
         const material=knownMaterials.get(receipt.materialRef);
-        if(receipt.verified&&receipt.sourceScopeKey&&material?.kind==='profile'&&material.sourceRecordRef){
-          journal.sourceBindings??={};const prior=journal.sourceBindings[receipt.sourceScopeKey];
-          genericRequire(!prior||prior.sourceRecordRef===material.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
-          journal.sourceBindings[receipt.sourceScopeKey]??={sourceRecordRef:material.sourceRecordRef,sourceScopeKey:receipt.sourceScopeKey,receipt:structuredClone(receipt)};
-        }
+        recordGenericSourceBinding(journal,receipt,material);
         // 화면 대조·출처 기록은 전송 결과와 분리한다. ACK 장애 뒤에도 같은 입력을 반복하지 않는다.
         await persist('action_verified_locally');
         await acknowledgeReceipt(receipt);
