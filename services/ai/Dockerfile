@@ -26,6 +26,8 @@ COPY modeling ./modeling
 COPY tests ./tests
 # GPU 없이 검증하는 출력 계약·후처리·묶음 실행 진입점을 시험 이미지에 포함한다.
 COPY notebooks/posting_extract/extract_v*.py notebooks/posting_extract/run_teacher.py notebooks/posting_extract/evidence_alignment.py notebooks/posting_extract/serve_batch.sh ./notebooks/posting_extract/
+# 매일 공고 분석 GPU 작업자의 입력 생성·결과 전송 시험(ADR-0148). GPU·모델 없이 실행된다.
+COPY notebooks/posting_extract/daily_analysis_worker.py notebooks/posting_extract/build_site_manifest.py notebooks/posting_extract/build_serving_manifest.py ./notebooks/posting_extract/
 # 서비스 수용 회귀가 실제 저장소 정책을 대조한다. 보고서·원문은 포함하지 않는다.
 COPY evaluation/collection/policy.json ./evaluation/collection/policy.json
 RUN pytest -q
