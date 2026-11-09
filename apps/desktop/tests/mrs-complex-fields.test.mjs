@@ -13,6 +13,7 @@ test('연월/연월일을 분리하고 날짜·정밀도·선택 코드 변경�
   const daily=structuredClone(config);daily.item.childrenItemList[0].childrenItemList[1].dateQuestion.questionDateFormat='YEAR_MONTH_DAY';
   assert.deepEqual(mrsComplexCatalog(daily)[0].fields.filter(s=>s.part!==null).map(s=>s.mode),['day','day']);
   daily.item.childrenItemList[0].childrenItemList[1].dateQuestion.questionDateFormat='YEAR';assert.throws(()=>mrsComplexCatalog(daily));
+  const duplicate=structuredClone(config);duplicate.item.childrenItemList[0].childrenItemList[1].dateQuestion.contentList[1].sortOrder=0;assert.throws(()=>mrsComplexCatalog(duplicate));
   assert.equal(mrsCanonicalDate('2024-02','month'),'2024-02-01T09:00');
   assert.equal(mrsCanonicalDate('2024-02','month',1),'2024-02-29T09:00');
   assert.equal(mrsCanonicalDate('2023-02','month',1),'2023-02-28T09:00');

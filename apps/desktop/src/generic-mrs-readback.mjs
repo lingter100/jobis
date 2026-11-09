@@ -73,7 +73,7 @@ export async function readGenericMrsExpectations(page,expectations,{allowFile}={
    let value,spec;
    if(b.question){fail(target.step==='4');spec=confirmedMrsQuestion(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.question));
     value=at(data,spec.path)??'';fail(typeof value==='string');
-   }else if(b.complex){fail(target.step==='2');spec=confirmedMrsComplex(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.complex));
+   }else if(b.complex){fail(['2','3'].includes(target.step));spec=confirmedMrsComplex(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.complex));
     value=mrsComplexStored(at(data,b.name.split('.')),spec);
    }else{const matched=catalog.filter(s=>s.name===b.name);fail(matched.length===1&&genericPlanDigest(matched[0])===genericPlanDigest(b.basic));
     spec=b.basic;value=b.basic.mode==='address'&&proof.addressSelection?

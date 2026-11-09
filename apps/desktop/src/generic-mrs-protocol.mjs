@@ -35,7 +35,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const state=journal.protocol??={adapter:GENERIC_MRS_ADAPTER,target,before:await readMrsState(page,target),fields:{},uploads:{}};
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
- const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
+ const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  const recoveryReadUrls=new Set();
  let addressLookupSource=null;

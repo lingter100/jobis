@@ -21,6 +21,10 @@ export const describeMrsComplexElement=new Function('element','catalog',`
     let option=null,match=false;
     if(['text','month','day','number'].includes(spec.mode))match=['INPUT','TEXTAREA'].includes(element.tagName)&&
      (spec.mode==='number'?element.name.endsWith('.'+spec.path):element.placeholder===spec.placeholder);
+    if(match&&spec.sameDatePlaceholder){
+     const inputs=[...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder);
+     match=inputs.length===2&&inputs[spec.part]===element;
+    }
     else if(['school','company','major'].includes(spec.mode))match=element.tagName==='INPUT'&&element.placeholder===spec.placeholder;
     else if(spec.mode==='tab'){
      const found=spec.options.filter(o=>o.label===element.textContent.trim());

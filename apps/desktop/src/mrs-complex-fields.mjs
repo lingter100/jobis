@@ -53,6 +53,25 @@ const groups = [
     [1122, '퇴직사유', 'retirementReason', 'text'],
     [1126, '업무요약 및 성과', 'comment', 'text'],
   ] },
+  {id:170,title:'수상경력',scope:'수상',path:'awardAnswers',fields:[
+    [1179,'상훈명','awardName','text'],[1180,'수여기관','organization','text'],
+    [1181,'발급일','awardDate','single_date'],[1182,'상세 내용','comment','text'],
+  ]},
+  {id:171,title:'교육이수사항',scope:'교육',path:'educationAnswers',fields:[
+    [1183,'교육명','educationName','text'],[1185,'교육기관명','organization','text'],
+    [1184,'이수기간','educationPeriod.startDate','month',0],[1184,'이수기간','educationPeriod.endDate','month',1],
+    [1186,'교육시간','time','number'],[1187,'교육과정','comment','text'],
+  ]},
+  {id:172,title:'학내외활동',scope:'활동',path:'activityAnswers',fields:[
+    [1141,'활동구분','activityCategorySn','dropdown'],[1142,'기관 및 조직명','organization','text'],
+    [1145,'활동기간','activityPeriod.startDate','month',0],[1145,'활동기간','activityPeriod.endDate','month',1],
+    [1143,'역할','role','text'],[1144,'상세 내용','contents','text'],
+  ]},
+  {id:167,title:'해외경험',scope:'해외경험',path:'overseasExperienceAnswers',fields:[
+    [1171,'해외경험 목적','overseaPurposeCodeSn','dropdown'],[1172,'국가선택','overseaCountryCode','dropdown'],
+    [1173,'해외경험 기간','period.startDate','day',0],[1173,'해외경험 기간','period.endDate','day',1],
+    [1174,'상세 내용','comment','text'],
+  ]},
 ];
 const flatten = item => [item, ...(item.childrenItemList || []).flatMap(flatten)];
 
@@ -74,9 +93,13 @@ export function mrsComplexCatalog(config) {
         q.questionSelectType === (mode === 'tab' ? 'TAB' : 'DROP_DOWN') && options.length > 0 &&
         options.every(o => typeof o.label === 'string' && o.label && typeof o.value === 'string') &&
         new Set(options.map(o => o.label)).size === options.length && new Set(options.map(o => o.value)).size === options.length);
-      if (['month','day'].includes(mode)) {
-        require(i.questionType === 'DATE' && i.dateQuestion.questionDateType === 'PERIOD' &&
+      const singleDate=mode==='single_date';
+      if (['month','day','single_date'].includes(mode)) {
+        require(i.questionType === 'DATE' && i.dateQuestion.questionDateType === (singleDate?'SINGLE':'PERIOD') &&
           ['YEAR_MONTH','YEAR_MONTH_DAY'].includes(i.dateQuestion.questionDateFormat));
+        const parts=[...i.dateQuestion.contentList].sort((a,b)=>a.sortOrder-b.sortOrder);
+        require(parts.length===(singleDate?1:2)&&parts.every((c,index)=>c.sortOrder===index&&typeof c.placeholder==='string'&&c.placeholder.length>0));
+        if(singleDate)part=0;
         mode=i.dateQuestion.questionDateFormat==='YEAR_MONTH'?'month':'day';
       }
       if (['school','company','major'].includes(mode)) require(i.questionType === 'SEARCH');
@@ -86,8 +109,11 @@ export function mrsComplexCatalog(config) {
       const multiline=i.questionType==='DESCRIPTIVE'?i.descriptiveQuestion.contentList[0]:null;
       const placeholder = ['month','day'].includes(mode) ? i.dateQuestion.contentList.find(c => c.sortOrder === part)?.placeholder
         : i.searchQuestion?.placeholder ?? q?.placeholder ?? i.textQuestion?.placeholder ?? multiline?.placeholder ?? i.numberQuestion?.placeholder ?? null;
+      const sameDatePlaceholder=!singleDate&&['month','day'].includes(mode)&&i.dateQuestion.contentList.length===2&&
+        i.dateQuestion.contentList.every(c=>c.placeholder===placeholder);
       return [{id, wrapper, path, mode, options, placeholder, part:part ?? null,
-        title: ['month','day'].includes(mode) ? placeholder : i.title,
+        ...(sameDatePlaceholder?{sameDatePlaceholder:true}:{}),...(singleDate?{singleDate:true}:{}),
+        title: ['month','day'].includes(mode) ? placeholder+(sameDatePlaceholder?(part===0?' 시작':' 종료'):'') : i.title,
         maxLength: mode === 'text' && (multiline||i.textQuestion.maxLengthActiveStatus === 'ACTIVE') ? (multiline?.maxLength??i.textQuestion.maxLength) : null,
         direct: mode === 'company' && i.searchQuestion.directInputStatus === 'ACTIVE'}];
     });
@@ -126,8 +152,9 @@ export function mrsDomValue(box, spec) {
   if (['month','day','text','number'].includes(spec.mode)) {
     const inputs = [...box.querySelectorAll('input,textarea')].filter(e => spec.mode==='number'
       ? e.name.endsWith('.'+spec.path) : e.placeholder === spec.placeholder);
-    if (inputs.length !== 1 || inputs[0].disabled || inputs[0].readOnly) return null;
-    return ['text','number'].includes(spec.mode) ? inputs[0].value : inputs[0].value.replaceAll('.', '-');
+    const index=spec.sameDatePlaceholder?spec.part:0;
+    if (inputs.length !== (spec.sameDatePlaceholder?2:1) || !inputs[index] || inputs[index].disabled || inputs[index].readOnly) return null;
+    return ['text','number'].includes(spec.mode) ? inputs[index].value : inputs[index].value.replaceAll('.', '-');
   }
   if (spec.mode === 'tab') {
     const buttons = [...box.querySelectorAll('li > button')].filter(e => spec.options.some(o => o.label === e.textContent.trim()));
@@ -198,7 +225,7 @@ export function mrsRowElements(container,title) {
 export async function captureMrsComplex(page) {
   let target;
   try { target = mrsTarget(page.url()); } catch { return null; }
-  if (target.step !== '2') return null;
+  if (!['2','3'].includes(target.step)) return null;
   let cached = cache.get(page);
   if (!cached || cached.url !== page.url()) {
     cached = {url:page.url(), config:await readMrsStep(page,target,'config'), before:await readMrsStep(page,target)};
@@ -280,9 +307,11 @@ export async function applyMrsComplex(page,target,text,check) {
   await check();
   if(['text','month','day','number'].includes(spec.mode)) {
     if(spec.mode==='number')require(/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text)&&Number.isFinite(Number(text)),'PC_INPUT_NUMBER_INVALID');
-    const input=await target.handle.$(spec.mode==='number'?`input[name$=${JSON.stringify('.'+spec.path)}]`:`input[placeholder=${JSON.stringify(spec.placeholder)}],textarea[placeholder=${JSON.stringify(spec.placeholder)}]`);
-    require(input,'PC_INPUT_MRS_FIELD_CHANGED');
-    try {await input.fill(['text','number'].includes(spec.mode)?text:text.replaceAll('-','.'),{timeout:5000});await input.press('Tab');} finally {await input.dispose();}
+    const inputs=await target.handle.$$(spec.mode==='number'?`input[name$=${JSON.stringify('.'+spec.path)}]`:`input[placeholder=${JSON.stringify(spec.placeholder)}],textarea[placeholder=${JSON.stringify(spec.placeholder)}]`);
+    try {require(inputs.length===(spec.sameDatePlaceholder?2:1),'PC_INPUT_MRS_FIELD_CHANGED');
+      const input=inputs[spec.sameDatePlaceholder?spec.part:0];require(input,'PC_INPUT_MRS_FIELD_CHANGED');
+      await input.fill(['text','number'].includes(spec.mode)?text:text.replaceAll('-','.'),{timeout:5000});await input.press('Tab');
+    } finally {await Promise.all(inputs.map(input=>input.dispose()));}
   } else if(spec.mode==='tab') {
     const handles=await target.handle.$$('li > button');
     try {const matched=[];for(const h of handles)if((await h.textContent()).trim()===text)matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
@@ -357,7 +386,7 @@ export function mrsComplexStored(value,spec) {
 }
 
 export function confirmedMrsComplex(config,name) {
-  const match=/^(highSchoolGroupAnswers|collegeGroupAnswers|graduateSchoolGroupAnswers|careerGroupAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
+  const match=/^(highSchoolGroupAnswers|collegeGroupAnswers|graduateSchoolGroupAnswers|careerGroupAnswers|awardAnswers|educationAnswers|activityAnswers|overseasExperienceAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
   const group=mrsComplexCatalog(config).find(g=>g.path===match[1]);
   const nested=group?.majorPath&&new RegExp('^'+group.majorPath+'\\.(0|[1-9][0-9]?)\\.').exec(match[3]);
   const spec=group&&[...group.fields,...(nested?mrsMajorFields(group,Number(nested[1])):[])].find(f=>f.path===match[3]);

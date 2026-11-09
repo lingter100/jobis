@@ -224,7 +224,7 @@ export function buildMrsDraftPlan({
       require(
         (target.step==='1' && t.mrsBasic &&
           equal(confirmedMrsBasic(before.config,name),t.mrsBasic)) ||
-        (target.step==='2' && t.mrsComplex &&
+        (['2','3'].includes(target.step) && t.mrsComplex &&
           equal(confirmedMrsComplex(before.config,name),t.mrsComplex)) ||
         (target.step === "4" &&
           /^selfIntroductionGroupAnswer\.additionalQuestionAnswers\.questionDescriptiveAnswerList\.questionSn-[1-9][0-9]*\.contentSn-[1-9][0-9]*$/.test(
