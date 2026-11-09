@@ -170,3 +170,4 @@
 | [0146](0146-live-browser-handoff.md) | 동일 작업 브라우저의 사용자 조작 전환 | 승인 |
 | [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |
 | [0148](0148-daily-posting-analysis-gpu-queue.md) | 개발 공고의 매일 GPU 분석 대기열과 로컬 결과 저장 | 승인 |
+| [0149](0149-membership-test-payment.md) | 멤버십 등급별 AI 한도와 토스페이먼츠 테스트 결제 | 승인 |
