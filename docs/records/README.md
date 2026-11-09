@@ -101,13 +101,15 @@
 | [TS-0080](troubleshooting/0080-cover-letter-ai-exception-misclassification.md) | 자소서 AI 내부 예외의 요청 검증 오류 오분류 | ai | 해결 |
 | [TS-0081](troubleshooting/0081-live-browser-foreground-return.md) | 실제 창 복귀와 자동 클릭의 포커스 차이 | desktop | 해결 |
 | [TS-0082](troubleshooting/0082-cover-letter-ai-h2c-body-loss.md) | 자소서 AI h2c 첫 요청 본문 손실 | api | 해결 |
-| [TS-0083](troubleshooting/0083-generic-public-entry-loading.md) | 공개 공고 API 차단으로 생긴 지원서 골격 화면 | desktop | 진행 중 |
-| [TS-0084](troubleshooting/0084-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
+| [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
+| [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
 | [TS-0085](troubleshooting/0085-electron-checksum-cache.md) | Electron 검증 파일 다운로드 장애 복구 | infra | 진행 중 |
 | [TS-0086](troubleshooting/0086-mrs-retained-resume.md) | 완료 입력을 숨긴 뒤 중단 재조회 실패 | desktop | 진행 중 |
 | [TS-0087](troubleshooting/0087-mrs-photo-choice-block.md) | 사진 복구·직무 매칭 중단의 서로 다른 원인 | desktop | 진행 중 |
 | [TS-0088](troubleshooting/0088-mrs-optional-auth-recheck.md) | 선택적 인증 실패로 중단된 사진 참조의 읽기 재개 | desktop | 진행 중 |
 | [TS-0089](troubleshooting/0089-ci-rate-limit-test-isolation.md) | 배포 시험 간 요청 횟수 누적으로 생긴 429 | api | 진행 중 |
+| [TS-0090](troubleshooting/0090-generic-public-entry-loading.md) | 공개 공고 API 차단으로 생긴 지원서 골격 화면 | desktop | 진행 중 |
+| [TS-0091](troubleshooting/0091-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
 
 ## 실험
 
@@ -262,4 +264,12 @@
 | [EXP-0159](experiments/0159-question-cache-reuse.md) | 저장 문항 재사용과 중복 PC 요청 검증 | api | 계획 |
 | [EXP-0160](experiments/0160-generic-question-model-preview.md) | 범용 문항 수집과 로컬 작업 화면 연결 검증 | desktop | 로컬·모델 검증 완료 |
 | [EXP-0161](experiments/0161-live-browser-handoff.md) | 실제 작업 브라우저 인계와 입력 보존 검증 | desktop | 진행 중 |
-| [EXP-0162](experiments/0162-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |
+| [EXP-0162](experiments/0162-posting-extract-long-image-limits.md) | 공고 분석 긴 이미지 공고의 입력 타일·출력 한도 확대 | ai | 완료 (채택) |
+| [EXP-0163](experiments/0163-dev-site-analysis-coverage.md) | 개발 사이트 공고 분석 커버리지 채우기 | ai | 완료 (개발 반영) |
+| [EXP-0164](experiments/0164-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |
+| [EXP-0165](experiments/0165-nl-query-rule-vs-model.md) | 자연어 추천 질의 해석의 규칙과 GPU 모델 프롬프트 비교 | ai | 완료 (규칙 우선 + 모델 v2 채택) |
+| [EXP-0166](experiments/0166-dev-site-e2e-nl-daily-analysis.md) | 개발 사이트 자연어 추천·매일 공고 분석 E2E 검증 | ai | 완료 (전 항목 통과, 배치 활성화) |
+| [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 완료 (추천 API 최대 1.5초) |
+| [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (개발 사이트 관련 비율 1.0) |
+| [EXP-0169](experiments/0169-cover-letter-length-target.md) | 자소서 AI 목표 분량 충족률 개선 | ai | 완료 (합성 계약·웹 검증, API CI 대기) |
+| [EXP-0170](experiments/0170-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |

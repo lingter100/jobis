@@ -1,9 +1,11 @@
-# TS-0083: 공개 공고 API 차단으로 생긴 지원서 골격 화면
+# TS-0090: 공개 공고 API 차단으로 생긴 지원서 골격 화면
+
+> 번호 정리(2026-11-09): 개발 브랜치의 TS-0083와 겹쳐 이 번호로 변경했다. 기존 결정·실험 결과는 유지한다.
 
 - **상태:** 원인 확인·수정 검증, 전체 앱 완주는 후속
 - **날짜:** 2026-11-08
 - **영역:** desktop
-- **관련:** S15P31B103-214, [EXP-0162](../experiments/0162-develop-demo-real-application.md), [ADR-0149](../../adr/0149-generic-entry-popup-navigation.md)
+- **관련:** S15P31B103-214, [EXP-0170](../experiments/0170-develop-demo-real-application.md), [ADR-0149](../../adr/0149-generic-entry-popup-navigation.md)
 
 ## 증상
 
