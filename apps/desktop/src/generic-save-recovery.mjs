@@ -1,5 +1,22 @@
 import { GENERIC_RISK,GENERIC_DRAFT,GENERIC_LEAVE_FORM } from './generic-action-policy.mjs';
 
+/** 빈 선택 항목의 매칭 보류는 초안 보존과 구분한다. 완료 판정은 바꾸지 않는다. */
+export function genericOptionalDraftReady({completion,observation,currentFields=[],deferredOptional=[]}){
+  const coverage=completion?.coverage;
+  if(!coverage||!completion.blocked||observation.unreadReasons.length||coverage.overflow||
+    coverage.unprocessedFields||coverage.existingUnverifiedFields||completion.missingRequired.length||
+    completion.mismatchedApproved.length||completion.pendingUploads.length||
+    completion.unresolvedFiles.some(item=>item.approvedCandidateCount>0)||completion.remainingSourceRecords?.length)return false;
+  const ambiguous=coverage.items.filter(row=>row.status==='ambiguous');
+  if(!ambiguous.length||ambiguous.length!==coverage.ambiguousFields||
+    coverage.items.some(row=>row.status==='unavailable'&&row.required))return false;
+  return ambiguous.every(row=>!row.required&&row.kind!=='file'&&
+    deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN'&&item.writeDispatched===false)&&
+    currentFields.some(item=>item.fieldKey===row.fieldKey&&item.status==='ambiguous'&&!item.required)&&
+    observation.elements.some(item=>item.ref===row.elementRef&&item.valuePresent===false&&!item.required&&!item.disabled&&
+      item.type!=='file'&&!GENERIC_RISK.test((item.name??'')+' '+(item.context??''))));
+}
+
 /** 같은 화면에서 이미 거절한 저장/전진은 다음 판단의 선택지에서만 제외한다. DOM·검증기는 유지한다. */
 export function genericAvailableObservation(observation,progressVersion,recoveries=[],deferredRefs=[],rejectedOptions=[]){
   const blockedSave=recoveries.some(row=>row.pageRevision===observation.pageRevision&&row.progressVersion===progressVersion);

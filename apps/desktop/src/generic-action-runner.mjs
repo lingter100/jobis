@@ -9,7 +9,7 @@ import { verifyGenericRequest } from './generic-request-validator.mjs';
 import { genericReadbackExpectation,verifyGenericReadback } from './generic-action-readback.mjs';
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
-import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from './generic-save-recovery.mjs';
+import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation,genericOptionalDraftReady } from './generic-save-recovery.mjs';
 import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
@@ -386,8 +386,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             continue;
           }
         }
-        await persist(journal.completion.blocked?'needs_review':'save_prepared');
-        genericRequire(!journal.completion.blocked,'PC_GENERIC_INCOMPLETE_FORM');
+        const optionalDraft=!beforeNext&&GENERIC_DRAFT.test(chosen.name)&&genericOptionalDraftReady({
+          completion:journal.completion,observation,currentFields:coverage.currentFields(snapshot),
+          deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
+            const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
+            return current&&!coverage.identityAmbiguous(snapshot,current.elementRef);
+          })});
+        if(optionalDraft)journal.optionalDraftReview={sequence,fieldKeys:journal.completion.coverage.items
+          .filter(row=>row.status==='ambiguous').map(row=>row.fieldKey),wholeFormComplete:false};
+        await persist(journal.completion.blocked&&!optionalDraft?'needs_review':'save_prepared');
+        genericRequire(!journal.completion.blocked||optionalDraft,'PC_GENERIC_INCOMPLETE_FORM');
       }
       const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
       if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,
