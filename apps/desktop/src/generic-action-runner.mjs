@@ -283,7 +283,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         delete journal.pendingSaveRecoveryRevision;
       }
       request={siteSessionId:journal.siteSessionId,pageOrigin:program.origin,pageRevision:observation.pageRevision,sequence,
-        goal:'승인한 공고에서 지원서 작성 화면으로 이동한 다음, 저장된 이력·답변·파일을 원문 그대로 입력하고 임시저장까지 진행하세요. 현재 화면에 입력칸이 없으면 관찰한 지원서 작성·지원하기·지원서 수정 링크로 양식 화면을 먼저 여세요. 작성 화면을 여는 이동과 최종 제출은 구분하세요. 로그인·인증·새 동의가 필요한 화면에서는 사용자에게 요청하세요. 최종 제출은 하지 마세요.',
+        goal:'승인한 공고에서 지원서 작성 화면으로 이동한 다음, 저장된 이력·답변·파일을 원문 그대로 입력하고 임시저장까지 진행하세요. 다단계 양식은 현재 항목을 처리한 뒤 관찰된 다음 단계로 이동해 학력·경력·첨부·자소서까지 확인하세요. 기본정보 화면만 저장하고 전체 작업을 끝내지 마세요. 이미 저장된 값과 첨부는 반복하지 마세요. 현재 화면에 입력칸이 없으면 관찰한 지원서 작성·지원하기·지원서 수정 링크로 양식 화면을 먼저 여세요. 작성 화면을 여는 이동과 최종 제출은 구분하세요. 로그인·인증·새 동의가 필요한 화면에서는 사용자에게 요청하세요. 최종 제출은 하지 마세요.',
         history:[genericProgressHistory({coverage,snapshot,bindings:journal.sourceBindings,
           approvedMaterials:protocol?.remainingMaterials(approvedMaterials)??approvedMaterials,protocolRecovery:protocol?.recoverySummary?.(),receipts,
           expectations:journal.readbackExpectations,knownMaterials,acknowledged:journal.acknowledgedOperations,actionElements:decisionObservation.elements}),...history.slice(-3)],
