@@ -262,4 +262,4 @@
 | [EXP-0165](experiments/0165-nl-query-rule-vs-model.md) | 자연어 추천 질의 해석의 규칙과 GPU 모델 프롬프트 비교 | ai | 완료 (규칙 우선 + 모델 v2 채택) |
 | [EXP-0166](experiments/0166-dev-site-e2e-nl-daily-analysis.md) | 개발 사이트 자연어 추천·매일 공고 분석 E2E 검증 | ai | 완료 (전 항목 통과, 배치 활성화) |
 | [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 계획 |
-| [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 계획 |
+| [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (로컬, 배포 확인 예정) |
