@@ -133,4 +133,23 @@ class WebActionMaterialResolverTest {
     });
     assertThat(resolver.select(field,List.of(profile,answer))).isEqualTo(profile);
   }
+  @Test void shortQuestionAndComboboxCanUseApprovedAnswerButBooleanCannot() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var answer=Map.<String,Object>of("kind","answer","materialRef","answer:doc:choice","question","희망 근무 부문","text","private-selected-original");
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      String canonical=FormObservationValidator.canonical(call.getArgument(0));
+      assertThat(canonical).contains("희망 근무 부문","answer").doesNotContain("private-selected-original");
+      return Map.of("contract_version","material-match.v1","suggestions",List.of(Map.of("field_ref","q0","material_ref","r0")));
+    });
+    for(var shape:List.of(Map.of("tag","input","type","text","role","textbox"),Map.of("tag","select","type","select-one","role","combobox"),Map.of("tag","button","type","button","role","combobox"))) {
+      var data=new HashMap<String,Object>(shape);data.put("ref","e0");data.put("name","희망 근무 부문");
+      var field=new JsonMapper().convertValue(data,WebActionInput.Element.class);
+      assertThat(resolver.select(field,List.of(answer))).isEqualTo(answer);
+      assertThatThrownBy(()->resolver.select(field,List.of(answer),"profile:bound",value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    }
+    for(String type:List.of("checkbox","radio","password","file")) {
+      var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","type",type,"name","희망 근무 부문"),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(field,List.of(answer))).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    }
+  }
 }
