@@ -482,7 +482,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
               {generic && job.result?.completion && <GenericCompletionSummary value={job.result.completion} />}
               </ExecutionRecord>
               {generic&&!latestRecheck&&!savedReadback&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
-                authorizationActive={programs[job.id]?.state==='needs_review'&&Date.parse(programs[job.id].expiresAt)>now}/>}
+                authorizationActive={['active','needs_review'].includes(programs[job.id]?.state??'')&&Date.parse(programs[job.id]?.expiresAt??'')>now}/>}
               {job.state === "needs_review" && !latestRecheck && (
                 <p className="mt-1">
                   {savedReadback
