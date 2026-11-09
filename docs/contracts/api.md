@@ -378,10 +378,63 @@ Google 전용 계정:
 
 - 자체 계정은 현재 비밀번호, Google 전용 계정은 현재 회원에 연결된 것과 동일한 Google `sub`를 다시 확인한다.
 - 성공은 `204 No Content`이며 모든 인증 수단·세션과 중앙 개인 자료를 삭제하고 계정을 `WITHDRAWN` tombstone으로 비식별화한다.
-- 즐겨찾기·알림·좋아요·투표·차단 관계는 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
+- 즐겨찾기·알림·좋아요·투표·차단 관계와 경력 구분·관심 직무·관심 기업(`career_interest`, `interest_job_category`, `interest_company`)은 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
 - 암호화 파일은 즉시 삭제를 시도하고 실패 항목은 `account_file_deletion` 대기열에서 재시도한다.
 - 중앙 PC 기기·작업을 삭제해 기기 자격을 즉시 무효화한다. PC 앱은 다음 polling 또는 재실행에서 `401`을 받으면 보호 저장소의 기기 자격과 모든 채용 사이트 로그인 상태를 함께 삭제한다. 오프라인 PC의 물리 파일 삭제는 다음 연결 전까지 완료되지 않는다.
 - 채용 사이트 세션은 운영 백업에 포함하지 않는다. 기존 DB·파일 백업은 탈퇴 응답에서 수정·즉시 삭제하지 않으며, 최대 보존 기간과 복원 후 탈퇴 삭제 재적용은 아직 미확정이므로 백업 삭제 완료로 표시하지 않는다.
+
+### `GET /account/career-interests`
+
+S15P31B103-324. 이력·관심기업 관리(`/account/career`)의 경력 구분·총 경력·관심 직무·관심 기업이다. 유효한 세션이 필요하고 본인 자료만 반환한다. 응답은 `Cache-Control: private, no-store`다. 학력·최근 직장·직무는 지원용 이력(`/application-profile`)에서 관리하며 이 API에 없다.
+
+```json
+{
+  "ownerId": "12",
+  "revision": 4,
+  "careerType": "EXPERIENCED",
+  "totalCareerYears": 4,
+  "jobCategories": ["IT·인터넷", "연구개발·설계"],
+  "companies": ["삼성전자", "네이버"],
+  "updatedAt": "2026-11-09T02:00:00Z"
+}
+```
+
+- 저장한 적이 없으면 `revision: 0`, `careerType`·`totalCareerYears`·`updatedAt`은 `null`, 두 목록은 빈 배열이다.
+- `careerType`은 `NEW`(신입)·`EXPERIENCED`(경력)·`BOTH`(경력이지만 신입 지원도 고려) 또는 `null`이다. `totalCareerYears`는 1~20이며 20은 '20년 이상'이다.
+- `jobCategories`는 화면의 고정 직무 12개 순서, `companies`는 저장한 순서다.
+
+### `PUT /account/career-interests`
+
+유효한 세션과 CSRF 토큰이 필요하다. 화면 전체를 한 번에 교체 저장한다. 회원 ID는 세션으로 정하고 `expectedOwnerId`는 세션 회원과 같은지만 확인한다.
+
+```json
+{
+  "expectedOwnerId": "12",
+  "revision": 3,
+  "careerType": "EXPERIENCED",
+  "totalCareerYears": 4,
+  "jobCategories": ["IT·인터넷", "연구개발·설계"],
+  "companies": ["삼성전자", "네이버"]
+}
+```
+
+- 성공: `200`과 `GET` 응답과 같은 본문. 저장할 때마다 `revision`이 1 오른다. 값이 그대로면 올리지 않는다.
+- 기업명은 앞뒤 공백을 지우고 연속 공백을 하나로 줄여 저장한다. 1~100자, 최대 20개다. 공백·대소문자만 다른 이름은 같은 기업으로 본다.
+- 총 경력은 `EXPERIENCED`·`BOTH`일 때만 저장할 수 있고 비워 둘 수 있다.
+
+| 상황 | 응답 |
+| --- | --- |
+| 비로그인 | `401 AUTHENTICATION_REQUIRED` |
+| CSRF 토큰 없음 | `403` |
+| 관리자 계정(`GET`·`PUT`) | `403 ADMIN_ACCOUNT_FEATURE_NOT_ALLOWED` ([ADR-0090](../adr/0090-admin-levels-and-revocation.md)) |
+| `expectedOwnerId`가 세션 회원과 다름(다른 탭에서 계정 전환) | `409 ACCOUNT_CHANGED` |
+| `revision`이 현재 저장본과 다름(다른 창에서 먼저 저장) | `409 CAREER_INTEREST_CONFLICT`. 저장값은 바뀌지 않는다 |
+| 목록에 없거나 중복된 직무, 알 수 없는 경력 구분, 연차 범위 밖, 신입·미선택인데 연차 있음, 빈 기업명·100자 초과 | `400 CAREER_INTEREST_INVALID` |
+| 관심 기업 중복 | `400 INTEREST_COMPANY_DUPLICATE` |
+| 관심 기업 20개 초과 | `400 INTEREST_COMPANY_LIMIT` |
+| DB 장애 | `503 CAREER_INTEREST_UNAVAILABLE` |
+
+저장한 정보는 아직 추천·알림에서 쓰지 않는다. 탈퇴하면 삭제한다.
 
 ## 관리자 API
 
