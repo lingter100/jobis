@@ -755,9 +755,13 @@ public class WebActionProgramService {
   public Map<String,Object> receipt(String device,String credential,String job,WebActionProgramInput.Receipt input) {
     long owner=jobs.actionProgramAcknowledgementOwner(device,credential,job,input.leaseToken(),input.expectedOwnerId());
     var replay=work.tx.execute(tx->{lock(owner);return acknowledgedReceipt(owner,job,input);});if(replay!=null)return replay;
-    var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
-    return work.tx.execute(tx->{lock(context.owner());var raced=acknowledgedReceipt(owner,job,input);if(raced!=null)return raced;
-      var program=program(context.owner(),job,input.programId().toString());current(program,context);
+    // 이미 발급한 행동의 결과 수신은 새 실행권 발급과 다르다. 공고 조회 장애나
+    // 중단 이후에도 같은 소유자·기기·작업 임대에 묶인 원래 결과만 보존한다.
+    // 작업/프로그램 만료와 상태는 변경하지 않으며 새 행동은 기존 current 검증을 거친다.
+    return work.tx.execute(tx->{lock(owner);var raced=acknowledgedReceipt(owner,job,input);if(raced!=null)return raced;
+      jobs.actionProgramAcknowledgementOwner(device,credential,job,input.leaseToken(),input.expectedOwnerId());
+      var program=readProgram(owner,job,input.programId().toString());
+      require(program.device.equals(device),403,"INPUT_DEVICE_MISMATCH");
       var receipt=input.receipt();require(Boolean.FALSE.equals(receipt.get("submissionAuthorized"))&&job.equals(receipt.get("jobId"))
           &&input.expectedOwnerId().equals(receipt.get("ownerId"))&&receipt.get("operationId") instanceof String op&&op.matches("[a-f0-9]{64}"),422,"WEB_ACTION_RECEIPT_INVALID");
       var matches=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND operation_id=?",program.id,receipt.get("operationId"));

@@ -713,6 +713,28 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     mvc.perform(post(path+"/input/jobs/claim").header("Authorization","Bearer "+device.get("credential")).header("X-Jobis-Capabilities","generic-action.v1"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.job.executionMode").value("generic-action.v1"));
   }
+  @Test void receiptSurvivesCatalogOutageAfterTheInputWasIssued() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    pcAction(prepared,"authorize",authorization(prepared,proposal,material)).andExpect(status().isOk());
+    var receipt=baseReceipt(prepared,proposal,material,"fill");receipt.put("network",Map.of("writeRequests",0));
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);
+    when(gateway.materialTarget("p","j")).thenThrow(new FormWorkspaceService.Failure(503,"POSTING_CATALOG_UNAVAILABLE"));
+    pcAction(prepared,"receipt",ack).andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(true));
+  }
+  @Test void lateReceiptRecordsEvidenceWithoutReopeningTheStoppedJob() throws Exception {
+    var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
+    var authorization=authorization(prepared,proposal,material);
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    jdbc.update("UPDATE automation_input_job SET state='needs_review',lease_until=? WHERE id=?",
+        java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)),prepared.job.get("id"));
+    var receipt=baseReceipt(prepared,proposal,material,"fill");receipt.put("network",Map.of("writeRequests",0));
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);
+    pcAction(prepared,"receipt",ack).andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(true))
+        .andExpect(jsonPath("$.persisted").value(false)).andExpect(jsonPath("$.submissionAuthorized").value(false));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo("needs_review");
+    pcAction(prepared,"authorize",authorization).andExpect(status().isConflict());
+    receipt.put("sourceSha256","0".repeat(64));pcAction(prepared,"receipt",ack).andExpect(status().isConflict());
+  }
   @Test void programResolvesExactOriginalAndIssuesEachActionOnlyOnceWithReceiptAck() throws Exception {
     var prepared=readyProgram();var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);
     assertThat(material.get("text")).isEqualTo("  한글\r\n원문 😀  ");assertThat(material.get("approved")).isEqualTo(true);
