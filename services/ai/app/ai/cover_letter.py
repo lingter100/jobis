@@ -77,6 +77,8 @@ class CoverLetterGenerationResult(BaseModel):
     model: str
     answer: str
     character_count: int = Field(alias="characterCount")
+    minimum_length: int = Field(alias="minimumLength")
+    target_length: int = Field(alias="targetLength")
     max_length: int = Field(alias="maxLength")
     reasons: list[str]
     evidence: list[GenerationEvidence]
@@ -120,7 +122,7 @@ question에 직접 답하고, jobContext는 지원 기업·직무를 식별하�
 experiences에 명시된 사실만 사용한다. 없는 경력, 역할, 수치, 성과, 동기, 기업 정보를 만들지 않는다.
 정보가 부족하면 missingInformation에 구체적으로 적고 답변에는 추측을 넣지 않는다. draft는 완성도
 높은 초안을, revise는 현재 답변의 의미와 사실을 보존한 교정안을 만든다.
-maxLength가 1 이상이면 공백 포함 글자 수를 넘지 말고 가능한 한 한도의 80~95%를 사용한다.
+maxLength가 1 이상이면 minimumLength 이상 maxLength 이하로 쓰고 targetLength에 최대한 가깝게 맞춘다.
 maxLength가 0이면 제한 미표기이므로 1,000자 이내로 간결하게 쓴다. reasons에는 주요 구성 또는
 교정 이유를 적는다. evidence에는 실제 사용한 경험 ID와 답변에 반영한 사실만 적는다.
 """.strip()
@@ -220,6 +222,16 @@ def _utf16_length(value: str) -> int:
     return len(value.encode("utf-16-le")) // 2
 
 
+def _minimum_length(max_length: int) -> int:
+    """표시된 최대 길이의 90%를 올림한 성공 하한."""
+    return (max_length * 90 + 99) // 100 if max_length > 0 else 0
+
+
+def _target_length(max_length: int) -> int:
+    """상한 초과 여유를 둔 97% 생성 목표."""
+    return (max_length * 97 + 99) // 100 if max_length > 0 else 0
+
+
 def _truncate_utf16(value: str, max_length: int) -> str:
     used = 0
     characters: list[str] = []
@@ -300,6 +312,10 @@ class GmsCoverLetterClient:
         request_id: str = "unavailable",
     ) -> CoverLetterGenerationResult:
         input_payload = request.model_dump(by_alias=True)
+        minimum_length = _minimum_length(request.max_length)
+        target_length = _target_length(request.max_length)
+        input_payload["minimumLength"] = minimum_length
+        input_payload["targetLength"] = target_length
         payload = {
             "model": self.model,
             "store": False,
@@ -375,6 +391,15 @@ class GmsCoverLetterClient:
 
         try:
             answer, trimmed = _fit_answer(raw.answer, request.max_length or 1_000)
+            character_count = _utf16_length(answer)
+            if minimum_length > 0 and character_count < minimum_length:
+                _log_failure(
+                    request_id,
+                    "length_target_not_met",
+                    payload=payload,
+                    provider_status=response.status_code,
+                )
+                raise CoverLetterGenerationError(502, "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET")
             experiences = {experience.id: experience for experience in request.experiences}
             evidence = [
                 GenerationEvidence(
@@ -388,7 +413,9 @@ class GmsCoverLetterClient:
             return CoverLetterGenerationResult(
                 model=self.model,
                 answer=answer,
-                characterCount=_utf16_length(answer),
+                characterCount=character_count,
+                minimumLength=minimum_length,
+                targetLength=target_length,
                 maxLength=request.max_length,
                 reasons=raw.reasons,
                 evidence=evidence,
