@@ -1,3 +1,4 @@
+import {mrsPortfolioBinding} from './mrs-portfolio-field.mjs';
 import { createHash } from "node:crypto";
 import {mrsPhotoBinding,mrsPhotoDimensions} from './mrs-photo.mjs';
 import {verifyMrsPhotoReference} from './mrs-upload-recovery.mjs';
@@ -67,6 +68,7 @@ export async function readMrsStep(page, target, kind = "answer") {
 
 /** 공개 양식 설정과 DOM 제목이 유일하게 일치해야 첨부 슬롯을 선택한다. */
 export function mrsFileBinding(config, field) {
+  if(field.filePurpose==='PORTFOLIO')return mrsPortfolioBinding(config,field);
   if(field.filePurpose==='PHOTO'&&field.label==='증명사진')return mrsPhotoBinding(config);
   const candidates = [];
   const walk = (item) => {

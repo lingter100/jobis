@@ -1,3 +1,4 @@
+import {mrsPortfolioCatalog,describeMrsPortfolioControl} from './mrs-portfolio-field.mjs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart,attachMrsTransfer} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
@@ -38,6 +39,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
  const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
+ const portfolioCatalog=target.step==='2'?mrsPortfolioCatalog(state.before.config):null;
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  const recoveryReadUrls=new Set();
  let addressLookupSource=null,searchLookupSource=null,readOnlyNavigation=null;
@@ -53,6 +55,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const isStepSave=t=>isForward(t)&&!t.readOnlyStage;
  const stageButtons=()=>page.locator('nav button[data-testid="resume-form-stepper-item"][data-step-sn]').evaluateAll(nodes=>nodes.map(e=>({sn:e.getAttribute('data-step-sn'),name:e.innerText.trim(),disabled:e.disabled||e.getAttribute('aria-disabled')==='true'})));
  async function describe(handle,raw,{includeRecorded=false}={}){
+  if(portfolioCatalog&&(raw.type==='file'||raw.tag==='button')){
+   const slot=await handle.evaluate(describeMrsPortfolioControl,portfolioCatalog);
+   if(slot){if(slot.pickerAlias)return{nonActionable:true};
+    fail(!slot.conflictingUrl,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+    const field={kind:'FILE',label:slot.label,filePurpose:'PORTFOLIO',fileIndex:slot.fileIndex},b=mrsFileBinding(state.before.config,field);
+    fail(!at(before,b.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+    return{binding:{...b,name:b.path.join('.'),field},meta:{...raw,visible:true,name:slot.label+' '+(slot.fileIndex+1)+' 파일 첨부',context:slot.label}};
+   }
+  }
   if(questionCatalog.length){
    const question=await handle.evaluate(describeMrsQuestionElement,questionCatalog);
    if(question){const old=at(before,question.path),recorded=state.fields[question.name],expected=recorded?.text??old??'';

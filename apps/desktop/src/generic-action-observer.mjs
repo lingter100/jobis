@@ -140,7 +140,7 @@ export async function captureGenericActionPage(page, context) {
           const rawMeta = await handle.evaluate(describeGenericElement);
           // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
           if(rawMeta.filePickerAlias)continue;
-          const protocol = context.protocol && rawMeta.visible ? await context.protocol.describe(handle,rawMeta) : null;
+          const protocol = context.protocol && (rawMeta.visible || rawMeta.type==='file') ? await context.protocol.describe(handle,rawMeta) : null;
           if(protocol?.nonActionable){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
           const meta = protocol?.meta??rawMeta;

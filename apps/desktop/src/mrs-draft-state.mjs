@@ -286,7 +286,7 @@ export function buildMrsDraftPlan({
     } else {
       require(
         meta.kind === "FILE" &&
-          ["PHOTO","TRANSCRIPT", "GRADUATION"].includes(meta.filePurpose),
+          ["PHOTO","TRANSCRIPT", "GRADUATION","PORTFOLIO"].includes(meta.filePurpose),
       );
       const proof = proofFor(receipt.sha256);
       require(proof && proof.sha256 === receipt.sha256);
