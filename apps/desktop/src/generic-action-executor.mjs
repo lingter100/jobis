@@ -213,7 +213,11 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(!already) {
       attempted=true;receipt.writeAttempted=true;
       try{
-      if(operation==='click') await target.handle.click({timeout:5000});
+      if(operation==='click') {
+        const navigation=await context.protocol?.dispatchClick?.(target);
+        if(navigation)receipt.readOnlyStepNavigation=navigation;
+        else await target.handle.click({timeout:5000});
+      }
       else if(operation==='fill') {
         if(target.protocolBinding&&context.protocol?.fill){const selected=await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));
           if(target.protocolBinding.search&&selected?.labelVerified)receipt.selection=selected;}

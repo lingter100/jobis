@@ -517,6 +517,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
+      if(receipt.readOnlyStepNavigation){
+        await protocol.advanceReadOnly(receipt);await installRuntime();
+        history.push(JSON.stringify({event:'saved_stage_opened_without_write',instruction:'The previous step was already saved and unchanged. Continue with the newly observed stage. Do not repeat previous inputs or uploads.'}));
+        await persist('observing');continue;
+      }
       if(receipt.stepSaveRequested){
         genericRequire(protocol?.advance&&openReadback&&!journal.readbackCaptureIncomplete,'PC_GENERIC_MRS_STEP_SAVE_UNCONFIRMED');
         await persist('step_readback_pending');

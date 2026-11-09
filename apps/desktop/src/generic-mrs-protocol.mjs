@@ -41,7 +41,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  let addressLookupSource=null;
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
- const isStepSave=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
+ const isForward=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
+ const isStepSave=t=>isForward(t)&&!t.readOnlyStage;
+ const stageButtons=()=>page.locator('nav button[data-testid="resume-form-stepper-item"][data-step-sn]').evaluateAll(nodes=>nodes.map(e=>({sn:e.getAttribute('data-step-sn'),name:e.innerText.trim(),disabled:e.disabled||e.getAttribute('aria-disabled')==='true'})));
  async function describe(handle,raw,{includeRecorded=false}={}){
   if(questionCatalog.length){
    const question=await handle.evaluate(describeMrsQuestionElement,questionCatalog);
@@ -130,8 +132,21 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  async function selection(t,text){const value=t.protocolBinding.complex?await readGenericMrsComplex(page,t):t.protocolBinding.basic.mode==='address'?
   await readMrsAddress(page,t.protocolBinding.basic,state.addressSelections?.[t.protocolBinding.name]):(await readMrsBasicTarget(t)).value;
   return value===text?{labelVerified:true,serverCodeVerified:false}:null;}
- async function prepare({target:t,material,uploadMaterials,payloads,plan,evidence}){
+ async function prepare({snapshot,target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
+  if(plan.operation==='click'&&isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length){
+   // 변경 없는 단계의 다음/탭도 사이트에서 PUT을 보내므로 저장을 반복하지 않는다.
+   // 실제 단계 목록·현재 설정 sn을 맞춘 뒤 같은 지원서의 다음 읽기 주소만 연다.
+   fail([...snapshot.targets.values()].every(row=>!['input','textarea','select'].includes(row.meta.tag)&&!row.meta.editable||row.meta.readonly||
+    row.meta.state===''||row.meta.state===false||row.meta.type==='file'&&!row.meta.state.length),'PC_GENERIC_MRS_UNSAVED_STAGE');
+   fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_BASELINE_SERVER_CHANGED');
+   const steps=await stageButtons(),index=Number(target.step)-1,next=steps[index+1];
+   fail(steps[index]?.sn===String(state.before.config.item.sn)&&next&&!next.disabled&&/^[1-9][0-9]*$/.test(next.sn)&&
+    !steps.some((row,i)=>i!==index+1&&row.sn===next.sn),'PC_GENERIC_MRS_STEP_AMBIGUOUS');
+   const url=new URL(target.pageUrl);url.searchParams.set('step',String(Number(target.step)+1));
+   t.readOnlyStage={from:target.pageUrl,to:url.href,nextSn:next.sn,stepsSha256:genericPlanDigest(steps),baselineSha256:genericPlanDigest(state.before)};
+   evidence.mrsReadOnlyStage=true;return;
+  }
   if(t.protocolBinding?.repeat){fail(plan.operation==='click');repeats.set(plan.operationId,await prepareGenericMrsRepeat(page,t));}
   if(t.protocolBinding?.basic?.options)fail(material?.text&&t.protocolBinding.basic.options.filter(o=>o.label===material.text).length===1);
   if(plan.operation==='upload'&&!plan.alreadyMatched){
@@ -144,6 +159,28 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    if(isStepSave(t))fail(await page.getByRole('button',{name:'다음',exact:true}).count()===1,'PC_GENERIC_MRS_STEP_AMBIGUOUS');
    fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_BASELINE_SERVER_CHANGED');evidence.mrsDraft=true;
   }
+ }
+ async function dispatchClick(t){
+  if(!t.readOnlyStage)return null;
+  await assertPage();const nav=t.readOnlyStage;
+  fail(isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length&&
+   nav.stepsSha256===genericPlanDigest(await stageButtons())&&nav.baselineSha256===genericPlanDigest(await readMrsState(page,target)),
+   'PC_GENERIC_MRS_UNSAVED_STAGE');
+  await page.goto(nav.to,{waitUntil:'domcontentloaded'});
+  await assertCurrent();fail(page.url()===nav.to,'PC_GENERIC_MRS_STEP_CHANGED');
+  return {adapter:GENERIC_MRS_ADAPTER,mode:'saved_stage_read_only',...nav};
+ }
+ async function advanceReadOnly(receipt){
+  const nav=receipt.readOnlyStepNavigation,next=genericMrsTarget(page.url());
+  fail(nav?.adapter===GENERIC_MRS_ADAPTER&&nav.mode==='saved_stage_read_only'&&nav.from===target.pageUrl&&nav.to===next?.pageUrl&&
+   next.notice===target.notice&&Number(next.step)===Number(target.step)+1&&receipt.network?.writeRequests===0&&
+   receipt.network.requestHashes?.length===0&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length,
+   'PC_GENERIC_MRS_STEP_CHANGED');
+  const fresh=await readMrsState(page,next);
+  fail(String(fresh.config.item.sn)===nav.nextSn&&same(fresh.principal,state.before.principal),'PC_GENERIC_MRS_STEP_CHANGED');
+  journal.navigationSteps??=[];journal.navigationSteps.push({operationId:receipt.operationId,...nav,writeRequests:0});
+  journal.protocol={adapter:GENERIC_MRS_ADAPTER,target:next,before:fresh,fields:{},uploads:{}};
+  await persist('protocol_saved_stage_opened');
  }
  async function verifyRequest({request,plan,evidence}){
   if(!evidence.mrs)return null;
@@ -267,7 +304,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps??={};fail(!journal.protocolSteps[target.pageUrl],'PC_GENERIC_MRS_STEP_REPEATED');
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
- return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,
   allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url())||
    addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource),
   // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
