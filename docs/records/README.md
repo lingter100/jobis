@@ -106,6 +106,7 @@
 | [TS-0085](troubleshooting/0085-electron-checksum-cache.md) | Electron 검증 파일 다운로드 장애 복구 | infra | 진행 중 |
 | [TS-0086](troubleshooting/0086-mrs-retained-resume.md) | 완료 입력을 숨긴 뒤 중단 재조회 실패 | desktop | 진행 중 |
 | [TS-0087](troubleshooting/0087-mrs-photo-choice-block.md) | 사진 복구·직무 매칭 중단의 서로 다른 원인 | desktop | 진행 중 |
+| [TS-0088](troubleshooting/0088-mrs-optional-auth-recheck.md) | 선택적 인증 실패로 중단된 사진 참조의 읽기 재개 | desktop | 진행 중 |
 
 ## 실험
 
