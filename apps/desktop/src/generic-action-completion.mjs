@@ -14,7 +14,10 @@ export async function inspectGenericCompletion({snapshot,expectations=[],approve
     const meta=target.meta,field={elementRef:target.element.ref,label:meta.name.slice(0,160)};
     if(meta.required&&empty(meta)){
       const selectedSibling=meta.type==='radio'&&await target.handle.evaluate(element=>
-        element.name&&[...element.getRootNode().querySelectorAll('input[type="radio"]')].some(other=>other.name===element.name&&other.form===element.form&&other.checked));
+        element.name&&[...element.getRootNode().querySelectorAll('input[type="radio"]')].some(other=>other.name===element.name&&other.form===element.form&&other.checked))||
+        meta.role==='radio'&&typeof target.protocolBinding?.name==='string'&&(target.protocolBinding.basic||target.protocolBinding.complex)&&
+        [...snapshot.targets.values()].some(other=>other.frame===target.frame&&other.protocolBinding?.name===target.protocolBinding.name&&
+          other.meta.role==='radio'&&!other.meta.disabled&&other.meta.state===true);
       if(!selectedSibling)missingRequired.push({...field,kind:meta.type==='file'?'file':'field'});
     }
     const matchesExpectation=(item,candidate)=>item.fieldKey&&coverage?
