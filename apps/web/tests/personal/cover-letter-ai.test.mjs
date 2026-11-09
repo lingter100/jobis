@@ -36,6 +36,8 @@ const suggestion = {
   model: "gpt-5.4-nano",
   answer: "저장 경험을 바탕으로 작성한 합성 답변",
   characterCount: 20,
+  minimumLength: 630,
+  targetLength: 679,
   maxLength: 700,
   reasons: ["경험 연결"],
   evidence: [],
@@ -92,6 +94,7 @@ test("AI 오류 코드는 키 미설정과 요청 한도를 구분해 안내한�
 
 test("AI 실패 유형과 오류 ID를 구분해 안내한다", async () => {
   const cases = [
+    ["COVER_LETTER_AI_LENGTH_TARGET_NOT_MET", "목표 분량"],
     ["COVER_LETTER_AI_OUTPUT_TRUNCATED", "길이 제한"],
     ["COVER_LETTER_AI_SCHEMA_MISMATCH", "응답 형식"],
     ["COVER_LETTER_AI_CONTENT_FILTERED", "안전 정책"],
@@ -246,6 +249,7 @@ test("모델 후보를 가져오면 기존 확인을 해제하고 직접 확인 
     assert.equal(aiRequests.length, 1);
     assert.equal(aiRequests[0].question, "합성 문항 후보");
     assert.equal(aiRequests[0].questionConfirmed, true);
+    await page.getByText("권장 630~700자 · 목표 679자", { exact: false }).waitFor();
     assert.equal(await answer.inputValue(), "기존 답변 원문을 유지합니다.");
     await page.getByRole("button", { name: "합성 후보 가져오기", exact: true }).click();
     assert.equal(await confirmed.isChecked(), false);
