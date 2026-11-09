@@ -10,6 +10,7 @@ import { genericReadbackExpectation,verifyGenericReadback } from './generic-acti
 import { inspectGenericCompletion } from './generic-action-completion.mjs';
 import { createGenericCoverage,genericCoverageSaveReady } from './generic-action-coverage.mjs';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation,genericOptionalDraftReady } from './generic-save-recovery.mjs';
+import { genericStageReconsideration,genericStageObservation } from './generic-stage-recovery.mjs';
 import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
@@ -271,7 +272,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const rejectedOptions=coverage.currentFields(snapshot).filter(field=>!coverage.identityAmbiguous(snapshot,field.elementRef))
         .flatMap(field=>(journal.optionReconsiderations??[]).filter(row=>row.fieldKey===field.fieldKey&&row.stateSha256)
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
-      const decisionObservation=genericFileFocus(genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions),journal.pendingFileFocus,coverage.currentFields(snapshot));
+      const availableObservation=genericAvailableObservation(observation,genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
+      const decisionObservation=genericFileFocus(genericStageObservation(availableObservation,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot));
       delete journal.pendingFileFocus;
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
@@ -317,6 +319,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
       const progressVersion=genericProgressVersion(coverage);
+      const stageFeedback=program.allowedActions.includes('click')&&genericStageReconsideration({
+        action:proposal.suggestion.action,chosen,observation:decisionObservation,
+        attempts:journal.stageReconsiderations,remainingSteps:program.maxSteps-step-1});
+      if(stageFeedback){
+        journal.stageReconsiderations??=[];
+        journal.stageReconsiderations.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
+        history.push(stageFeedback);await persist('stage_reconsideration_pending');
+        await snapshot.close();snapshot=null;continue;
+      }
       const entryFeedback=program.allowedActions.includes('click')&&genericEntryReconsideration({
         action:proposal.suggestion.action,observation,observedFields:coverage.summary().observedFields,receipts,
         attempts:journal.entryReconsiderations?.length??0,remainingSteps:program.maxSteps-step-1});
