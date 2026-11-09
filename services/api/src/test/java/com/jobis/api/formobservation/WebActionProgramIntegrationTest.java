@@ -778,6 +778,39 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(stopped.get("executionMode")).isEqualTo("generic-action.v1");
     approveProgram(UUID.randomUUID().toString(),programInput()).andExpect(status().isOk());
   }
+  @Test void savedShortAnswerCanSelectNativeOptionAndAcknowledge() throws Exception {
+    shortAnswerSelection("select",false);
+  }
+  @Test void savedShortAnswerCanSelectAriaOptionAndAcknowledge() throws Exception {
+    shortAnswerSelection("button",false);
+  }
+  @Test void savedShortAnswerCannotOverwriteAnotherSelectedOption() throws Exception {
+    shortAnswerSelection("select",true);
+  }
+  void shortAnswerSelection(String tag,boolean existingConflict) throws Exception {
+    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(
+        Map.of("id",answer,"question","지원 분야","answer","시험 직무","maxLength",100))),document);
+    var prepared=readyProgram();var element=new LinkedHashMap<String,Object>();
+    element.put("ref","e0");element.put("tag",tag);element.put("role","combobox");element.put("name","지원 분야");
+    element.put("options",List.of("시험 직무","다른 직무"));element.put("valuePresent",existingConflict);
+    if(existingConflict)element.put("selected",List.of("다른 직무"));
+    var proposal=controlProposal(prepared,1,"select",element);
+    if(existingConflict){
+      when(gateway.suggestMaterials(any())).thenReturn(Map.of("contract_version","material-match.v1","model_ref","synthetic",
+          "suggestions",List.of(Map.of("field_ref","q0","material_ref","r0"))));
+      pcAction(prepared,"resolve",bound(prepared,proposal)).andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("WEB_ACTION_EXISTING_VALUE_CONFLICT"));return;
+    }
+    var material=resolve(prepared,proposal);assertThat(material.get("kind")).isEqualTo("answer");
+    assertThat(material.get("text")).isEqualTo("시험 직무");
+    var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");
+    plan.put("operation","select");authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","select");receipt.put("verified",true);receipt.put("status","input_verified");receipt.put("network",Map.of("writeRequests",0));receipt.put("submissionAuthorized",false);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
+  }
   record ConditionalResult(Prepared prepared,Map<String,Object> result,Map<String,Object> coverage,Map<String,Object> inactive) {}
   ConditionalResult conditionalCoverage(boolean hidden) throws Exception {
     var prepared=readyEducationProgram("graduationStatus","졸업");
