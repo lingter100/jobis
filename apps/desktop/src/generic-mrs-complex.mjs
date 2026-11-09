@@ -131,6 +131,13 @@ export async function readGenericMrsComplex(page,t){
 export async function genericMrsComplexOwner(page,t){
  return withTarget(page,t,legacy=>legacy.row.evaluateHandle(e=>e));
 }
+/** 선택 칩으로 바뀐 동일 셀을 읽기만 한다. 다른 행/복제 셀은 이전 입력으로 인정하지 않는다. */
+export async function readRetainedMrsComplex(page,handle,binding){
+ return withTarget(page,{protocolBinding:binding},async legacy=>{
+  genericRequire(await legacy.handle.evaluate((box,prior)=>box===prior&&box.isConnected,handle),'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
+  return (await readMrsComplex(legacy)).value;
+ });
+}
 export async function applyGenericMrsComplex(page,t,text,check){
  return withTarget(page,t,async legacy=>{
   genericRequire(await legacy.handle.evaluate((box,input)=>input.isConnected&&box.contains(input),t.handle),'PC_GENERIC_MRS_FIELD_CHANGED');

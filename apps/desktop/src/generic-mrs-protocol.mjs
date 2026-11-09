@@ -3,7 +3,7 @@ import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,ve
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
 import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
-import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,
+import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,readRetainedMrsComplex,
  describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
 import {mrsQuestionCatalog,describeMrsQuestionElement} from './mrs-question-fields.mjs';
@@ -330,6 +330,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
     !add.protocolBinding.repeat.nested&&t.protocolBinding.rowIdentity.sn===add.protocolBinding.repeat.sn:null,
   owner:t=>t.protocolBinding?.complex?genericMrsComplexOwner(page,t):null,
+  restoreRetained:async(previous,expected)=>{
+   const b=expected?.protocol?.binding;
+   if(!b?.complex||!['school','company','major','catalog'].includes(b.complex.mode))return null;
+   const saved=state.fields[b.name];
+   fail(expected.protocol.adapter===GENERIC_MRS_ADAPTER&&saved&&same(saved.binding,b)&&saved.sourceSha256===expected.sourceSha256,
+    'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
+   await assertPage();const value=await readRetainedMrsComplex(page,previous.handle,b);
+   fail(genericDigest(value)===expected.stateSha256,'PC_GENERIC_RESUME_VALUE_CHANGED');
+   return {binding:b,meta:{...previous.meta,...expected.surface,state:value}};
+  },
   canSelect:async t=>{const b=t.protocolBinding;if(!b.complex||b.complex.mode!=='dropdown')return false;
    await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,

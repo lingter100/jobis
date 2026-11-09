@@ -136,7 +136,8 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         if(row.protocol)for(const previous of retained.values()){
           // 모델 관찰에서 제외한 완료 항목도 같은 DOM의 읽기 대조에는 필요하다.
           // 이전 영수증·원문 hash와 아래에서 다시 대조하며 입력 대상으로 되돌리지 않는다.
-          const described=await row.protocol.describe(previous.handle,previous.meta,{includeRecorded:true});
+          const expected=expectations.find(item=>item.fieldKey===previous.field.fieldKey);
+          const described=await row.protocol.restoreRetained?.(previous,expected)??await row.protocol.describe(previous.handle,previous.meta,{includeRecorded:true});
           genericRequire(!described.preserved,'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
           previous.meta=described.meta;previous.protocolBinding=described.binding;
         }

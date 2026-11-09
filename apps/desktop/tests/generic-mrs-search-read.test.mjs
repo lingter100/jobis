@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
-import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
+import {captureGenericActionPage,describeGenericElement} from '../src/generic-action-observer.mjs';
+import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
 import {executeGenericAction} from '../src/generic-action-executor.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
 
@@ -59,6 +60,15 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
    resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
   assert.equal(receipt.verified,true);assert.equal(lookups,1);assert.equal(receipt.network.writeRequests,0);
   assert.equal(await page.locator('input').count(),0);assert.equal(await page.locator('[id="71"]').innerText().then(s=>s.includes('합성학교')),true);
+  await protocol.record(snapshot,receipt,material);
+  const expected=await genericReadbackExpectation(snapshot,receipt,material);
+  const previous={handle:field.handle,meta:await field.handle.evaluate(describeGenericElement)};
+  const restored=await protocol.restoreRetained(previous,expected);
+  assert.equal(restored.meta.role,'combobox');assert.equal(restored.meta.state,'합성학교');
+  assert.equal(restored.binding.name,expected.protocol.binding.name);
+  await assert.rejects(()=>protocol.restoreRetained(previous,{...expected,sourceSha256:'0'.repeat(64)}),/RESUME_PROTOCOL_CHANGED/);
+  await field.handle.evaluate(e=>[...e.querySelectorAll('p')].find(p=>p.textContent==='합성학교').textContent='다른 학교');
+  await assert.rejects(()=>protocol.restoreRetained(previous,expected),/RESUME_VALUE_CHANGED/);
   for(const [path,body] of [['high-school',{highschoolName:'다른 학교'}],['register',{highschoolName:'합성학교'}]])
    assert.equal(await page.evaluate(async({endpoint,body})=>{try{await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return true;}catch{return false;}},{endpoint:api+'/applicant/v1/search-filter/'+path,body}),false);
   assert.equal(lookups,1);assert.equal(unexpected,0);
