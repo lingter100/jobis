@@ -239,7 +239,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   if(!scopedToken&&![MRS_ORIGIN+'/app/applicant/v2/keepLogin',MRS_ORIGIN+'/jobflex-auth/v1/applicant/token'].includes(request.url()))return false;
   fail(request.method()==='POST'&&!request.postData()&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
    request.frame()===page.mainFrame(),'PC_LOGIN_REFRESH_CHANGED');await assertPage();
-  const response=await route.fetch({maxRedirects:0,timeout:15000});fail(response.ok(),'PC_LOGIN_EXPIRED');
+  const endpoint=refreshUrl.pathname.endsWith('/keepLogin')?'keep_login':scopedToken?'write_token':'token';
+  let response;
+  try{response=await route.fetch({maxRedirects:0,timeout:15000});}
+  catch{state.sessionRefreshAttempts=[...(state.sessionRefreshAttempts??[]),{endpoint,status:null,at:Date.now()}].slice(-20);
+   await persist('protocol_session_refresh_unavailable');throw Error('PC_SESSION_REFRESH_UNAVAILABLE');}
+  const status=response.status();
+  state.sessionRefreshAttempts=[...(state.sessionRefreshAttempts??[]),{endpoint,status,at:Date.now()}].slice(-20);
+  await persist(response.ok()?'protocol_session_refreshed':'protocol_session_refresh_unavailable');
+  fail(response.ok(),status===401||status===403?'PC_LOGIN_EXPIRED':'PC_SESSION_REFRESH_UNAVAILABLE');
   state.sessionRefreshRequests=(state.sessionRefreshRequests??0)+1;await route.fulfill({response});return true;
  }
  async function advance(readback,receipt){

@@ -268,7 +268,7 @@ for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보
   if(reuse){
    const refresh={url:()=>target.pageUrl.split('/v1/')[0]+'/jobflex-auth/v1/applicant/token',method:()=>'POST',postData:()=>null,
     redirectedFrom:()=>null,isNavigationRequest:()=>false,frame:()=>page.mainFrame()};let refreshes=0;
-   const route={fetch:async options=>{assert.equal(options.maxRedirects,0);refreshes++;return{ok:()=>true};},fulfill:async()=>{}};
+   const route={fetch:async options=>{assert.equal(options.maxRedirects,0);refreshes++;return{ok:()=>true,status:()=>200};},fulfill:async()=>{}};
    assert.equal(await protocol.dispatchSessionMaintenance({request:refresh,route}),true);assert.equal(refreshes,1);
    assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+'?scope=write'},route}),true);assert.equal(refreshes,2);
    for(const change of [{postData:()=>'{"password":"synthetic"}'},{redirectedFrom:()=>({})},{frame:()=>({})}])
@@ -276,6 +276,14 @@ for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보
    for(const query of ['?other=1','?scope=admin','?scope=write&scope=write','?scope=write&other=1'])
     assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+query},route}),false);
    assert.equal(refreshes,2);
+   for(const status of [401,403,404,429,500,503]){
+    await assert.rejects(protocol.dispatchSessionMaintenance({request:refresh,route:{fetch:async()=>({ok:()=>false,status:()=>status})}}),
+     status===401||status===403?/PC_LOGIN_EXPIRED/:/PC_SESSION_REFRESH_UNAVAILABLE/);
+    assert.deepEqual(Object.keys(journal.protocol.sessionRefreshAttempts.at(-1)).sort(),['at','endpoint','status']);
+    assert.equal(journal.protocol.sessionRefreshAttempts.at(-1).status,status);
+   }
+   await assert.rejects(protocol.dispatchSessionMaintenance({request:refresh,route:{fetch:async()=>{throw Error('private URL');}}}),/PC_SESSION_REFRESH_UNAVAILABLE/);
+   assert.equal(journal.protocol.sessionRefreshAttempts.at(-1).status,null);
   }
   const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,
