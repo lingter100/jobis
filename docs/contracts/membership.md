@@ -1,6 +1,6 @@
 # 멤버십·테스트 결제
 
-- 상태: 설계 (구현 전). 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
+- 상태: 등급·하루 한도·내 멤버십 조회 구현(341). 결제·환불·관리자는 설계. 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
 - 관련: S15P31B103-340(에픽), 341(등급·한도), 342(결제), 343(관리자), 344(환불)
 - 기본 경로 `/api/v1`. 기존 로그인 세션과 쓰기 요청의 CSRF 헤더를 사용한다. 회원 ID는 요청에서 받지 않고 세션에서 얻는다.
 - 오류 본문은 공통 형식 `{ code, message, timestamp, details }`다. JSON 시각은 UTC ISO-8601이다.
@@ -139,12 +139,14 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 
 `POST /cover-letter-ai/suggestions`([자소서 AI 계약](cover-letter-ai.md))에서 중앙 API가 AI 서비스를 호출하기 전에 검사한다.
 
-1. 기존 회원별 1분 5건·동시 1건 제한을 먼저 확인한다.
-2. 오늘(KST) `ai_usage` 행을 원자적으로 1 올리며 등급 한도와 비교한다. 넘으면 올린 값을 되돌리고 AI 서비스를 호출하지 않는다.
+1. 오늘(KST) `ai_usage` 행을 `request_count < 한도`일 때만 1 올린다(UPDATE 한 문장). 0행이면 한도 초과이며 AI 서비스를 호출하지 않는다.
+2. 이어서 기존 회원별 1분 5건·동시 1건 제한을 확인한다. 여기서 거절되면 1번에서 올린 횟수를 되돌린다.
 3. AI 서비스 호출이 실패하면(오류·시간 초과·취소) 올린 횟수를 되돌린다. 결과를 받은 요청만 사용량으로 남는다.
 4. 결과를 받았고 PLUS 기간 중이면 그 기간의 `ai_request_count`도 1 올린다(환불 판단용).
 
-한도 초과는 `429 AI_DAILY_LIMIT_EXCEEDED`, `details`에 `taskType`·`limit`·`plan`·`resetsAt`.
+한도 초과는 `429 AI_DAILY_LIMIT_EXCEEDED`, `details`에 `taskType`·`limit`·`plan`·`resetsAt`. 기존 화면이 서버 문구를 그대로 보여 주므로 `message`에 한도와 초기화 안내를 담고, 실패가 아니라 오류 ID(`requestId`)는 주지 않는다.
+
+구현은 `CoverLetterAiService`를 바꾸지 않고 `membership.CoverLetterAiDailyLimit`가 빈을 감싸 `generate` 앞뒤에서 검사한다. `jobis.membership.ai-daily-limit-enabled=false`면 감싸지 않는다.
 
 ## 관리자 API
 
@@ -157,13 +159,16 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 | `POST /admin/members/{memberId}/membership/grants/{periodId}/revoke` | 요청 `{ "reason": "..." }`. 관리자 부여 기간만 `ADMIN_REVOKE`로 회수, `200 period`. 결제한 기간은 `409 MEMBERSHIP_PAYMENT_PERIOD`(환불로만 회수), 이미 회수됨은 `409 MEMBERSHIP_PERIOD_REVOKED`. 감사 로그 `MEMBERSHIP_REVOKE` |
 | `GET /admin/ai-usage?from&to&query&taskType&page&size` | 날짜(KST) 범위 최대 31일, `query`는 닉네임·이메일 부분 일치. `{ items: [{ memberId, maskedEmail, nickname, usageDate, taskType, requestCount }], page, size, hasNext }`. 이메일은 가린 값만 준다 |
 
-## 설정 (342 구현 때 `.env.example`에 추가)
+## 설정
 
-| 이름 (예정) | 위치 | 내용 |
+한도 설정은 341에서 `.env.example`·`application.yml`에 추가했다. 결제 설정은 342에서 추가한다.
+
+| 이름 | 위치 | 내용 |
 | --- | --- | --- |
-| `TOSS_PAYMENTS_SECRET_KEY` | API 서버만 | 테스트 시크릿 키(`test_`로 시작). 다른 접두어면 시작을 거부한다 |
-| `NEXT_PUBLIC_TOSS_PAYMENTS_CLIENT_KEY` | 웹 | 테스트 클라이언트 키 |
-| `MEMBERSHIP_PLUS_PRICE`, `MEMBERSHIP_PLUS_PERIOD_DAYS` | API | 4900, 30 |
+| `MEMBERSHIP_AI_DAILY_LIMIT_ENABLED` | API | 자소서 AI 하루 한도 적용 여부. 운영 기본값 true, 공용 테스트 설정은 false(멤버십 테스트에서만 켬) |
+| `TOSS_PAYMENTS_SECRET_KEY` (342) | API 서버만 | 테스트 시크릿 키(`test_`로 시작). 다른 접두어면 시작을 거부한다 |
+| `NEXT_PUBLIC_TOSS_PAYMENTS_CLIENT_KEY` (342) | 웹 | 테스트 클라이언트 키 |
+| `MEMBERSHIP_PLUS_PRICE`, `MEMBERSHIP_PLUS_PERIOD_DAYS` (342) | API | 4900, 30 |
 | `MEMBERSHIP_DAILY_LIMIT_{FREE,PLUS}_{DRAFT,REVISION}` | API | 3·5, 30·50 |
 
 ## 데이터
