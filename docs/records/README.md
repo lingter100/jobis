@@ -102,6 +102,7 @@
 | [TS-0081](troubleshooting/0081-live-browser-foreground-return.md) | 실제 창 복귀와 자동 클릭의 포커스 차이 | desktop | 해결 |
 | [TS-0082](troubleshooting/0082-cover-letter-ai-h2c-body-loss.md) | 자소서 AI h2c 첫 요청 본문 손실 | api | 해결 |
 | [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
+| [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
 
 ## 실험
 
