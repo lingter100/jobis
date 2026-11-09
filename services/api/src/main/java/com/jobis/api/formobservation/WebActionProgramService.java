@@ -375,7 +375,7 @@ public class WebActionProgramService {
     require(!kind.equals("file")&&text!=null&&!text.isBlank(),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
     require(element.maxLength()==null||text.length()<=element.maxLength(),422,"ANSWER_LENGTH_EXCEEDED");
     if(operation.equals("select")) {
-      require(kind.equals("profile"),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
+      require(Set.of("profile","answer").contains(kind),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
       // ARIA 검색 옵션은 펼친 뒤에 나타날 수 있다. PC가 연결된 popup의 원문 exact 1개만 선택한다.
       if(element.tag().equals("select"))require(element.options()!=null&&element.options().stream().filter(text::equals).count()==1,422,"INPUT_OPTION_REQUIRES_REVIEW");
     }
