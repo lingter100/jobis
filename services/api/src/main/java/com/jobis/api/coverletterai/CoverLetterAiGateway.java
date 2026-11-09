@@ -81,6 +81,8 @@ public class CoverLetterAiGateway {
       case "COVER_LETTER_AI_NOT_CONFIGURED" -> CoverLetterAiException.notConfigured();
       case "COVER_LETTER_AI_UNAVAILABLE" -> CoverLetterAiException.unavailable();
       case "COVER_LETTER_AI_RATE_LIMITED" -> CoverLetterAiException.rateLimited();
+      case "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET" ->
+          CoverLetterAiException.lengthTargetNotMet();
       case "COVER_LETTER_AI_OUTPUT_TRUNCATED" -> CoverLetterAiException.outputTruncated();
       case "COVER_LETTER_AI_SCHEMA_MISMATCH" -> CoverLetterAiException.schemaMismatch();
       case "COVER_LETTER_AI_CONTENT_FILTERED" -> CoverLetterAiException.contentFiltered();

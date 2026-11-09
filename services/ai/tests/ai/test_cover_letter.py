@@ -65,7 +65,7 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
         captured["url"] = str(request.url)
         captured["authorization"] = request.headers["authorization"]
         captured["payload"] = json.loads(request.content)
-        return httpx.Response(200, json=response_payload("배포 자동화 경험을 바탕으로 안정적인 개발에 기여하겠습니다."))
+        return httpx.Response(200, json=response_payload("가" * 78))
 
     client = GmsCoverLetterClient(
         "synthetic-gms-key",
@@ -81,10 +81,47 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
     assert captured["payload"]["response_format"]["type"] == "json_schema"
     assert captured["payload"]["response_format"]["json_schema"]["strict"] is True
     assert [message["role"] for message in captured["payload"]["messages"]] == ["developer", "user"]
-    assert json.loads(captured["payload"]["messages"][1]["content"])["question"] == request_payload()["question"]
+    user_payload = json.loads(captured["payload"]["messages"][1]["content"])
+    assert user_payload["question"] == request_payload()["question"]
+    assert user_payload["minimumLength"] == 72
+    assert user_payload["targetLength"] == 78
     assert "example.com" not in json.dumps(captured["payload"])
     assert result.character_count == len(result.answer)
+    assert result.minimum_length == 72
+    assert result.target_length == 78
     assert result.evidence[0].title == "배포 자동화"
+
+
+@pytest.mark.parametrize(
+    ("answer_length", "expected_length", "expected_error"),
+    [
+        (899, None, "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"),
+        (900, 900, None),
+        (970, 970, None),
+        (1_000, 1_000, None),
+        (1_001, 1_000, None),
+    ],
+)
+def test_displayed_limit_accepts_only_ninety_to_one_hundred_percent(
+    answer_length, expected_length, expected_error
+):
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("가" * answer_length))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+
+    if expected_error:
+        with pytest.raises(CoverLetterGenerationError) as error:
+            asyncio.run(client.generate(request))
+        assert error.value.code == expected_error
+        return
+
+    result = asyncio.run(client.generate(request))
+    assert result.character_count == expected_length
+    assert result.minimum_length == 900
+    assert result.target_length == 970
+    assert result.max_length == 1_000
 
 
 def test_output_limit_and_known_experience_ids_are_enforced_by_code():
@@ -110,6 +147,8 @@ def test_unstated_limit_still_has_a_server_side_safety_ceiling():
     result = asyncio.run(client.generate(request))
 
     assert result.max_length == 0
+    assert result.minimum_length == 0
+    assert result.target_length == 0
     assert len(result.answer) == 1_000
     assert result.safety_trimmed is True
 
