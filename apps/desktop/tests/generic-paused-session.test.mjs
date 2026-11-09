@@ -10,7 +10,7 @@ import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action
 import {inspectGenericSelectedFiles} from '../src/generic-file-selection.mjs';
 
 test('입력 뒤 ACK 전송 장애는 미저장 값을 보존하고 재개 점검에서 결과만 접수한다',async()=>{
-  let writes=0,calls=0,available=false,live;
+  let writes=0,calls=0,available=false,live,held;
   const server=createServer((req,res)=>{if(req.method!=='GET')writes++;res.setHeader('content-type','text/html;charset=utf-8');
     res.end('<label>Name<input></label><script>window.inputs=0;document.querySelector("input").oninput=()=>window.inputs++;</script>');});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -29,12 +29,24 @@ test('입력 뒤 ACK 전송 장애는 미저장 값을 보존하고 재개 점�
       return {accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},result:async()=>({accepted:true})};
   try{
     await assert.rejects(runGenericActionJob({job,device,transport,store,assertOwner:async()=>{},allowLoopbackForTest:true,
-      jobs:{event:async()=>job},preserveSession:r=>pauses.retain(r),openPage:async()=>{const ctx=await browser.newContext();live=await ctx.newPage();await live.goto(job.applicationUrl);return{page:live,close:()=>ctx.close()};}}),/RESULT_UNAVAILABLE/);
+      jobs:{event:async()=>job},preserveSession:r=>{held=r;return pauses.retain(r);},openPage:async()=>{const ctx=await browser.newContext();live=await ctx.newPage();await live.goto(job.applicationUrl);return{page:live,close:()=>ctx.close()};}}),/RESULT_UNAVAILABLE/);
     assert.equal(calls,3);assert.equal(await live.evaluate(()=>window.inputs),1);
     const original=structuredClone(entries.get('generic-job-'+job.id).receipts);available=true;
     const result=await pauses.inspect({device,job:{...job,state:'needs_review'},assertOwner:async()=>{},transport});
     assert.equal(calls,4);assert.equal(result.proof.verifiedOperations.length,1);assert.equal(writes,0);
     assert.equal(await live.evaluate(()=>window.inputs),1);assert.deepEqual(entries.get('generic-job-'+job.id).receipts,original);
+    // 구버전은 ACK 뒤 로컬 칸 연결을 기록했으므로 같은 DOM의 확인 누락을 재현한다.
+    held.coverage.state.fields[0].status='unprocessed';delete held.coverage.state.fields[0].materialRef;
+    const checked=await pauses.inspect({device,job:{...job,state:'needs_review'},assertOwner:async()=>{},transport});
+    assert.equal(held.journal.readOnlyReceiptRepairs.length,1);assert.equal(await live.evaluate(()=>window.inputs),1);
+    const renewedUntil=new Date(Date.parse(expiresAt)+60000).toISOString();device.expiresAt=renewedUntil;
+    const response={job:{...job,expiresAt:renewedUntil,leaseToken:'c'.repeat(64)},program:{...program,expiresAt:renewedUntil},
+      resume:{id:checked.proof.resumeId,receiptsSha256:checked.proof.receiptsSha256,pageRevision:checked.proof.pageRevision,
+        lastSequence:checked.proof.lastSequence,nextSequence:checked.proof.lastSequence+1}};
+    await assert.rejects(pauses.take({device,job:{...job,state:'needs_review'},assertOwner:async()=>{},
+      response:{...response,program:{...response.program,maxSteps:200}}}),/AUTHORIZATION_CHANGED/);
+    const resumed=await pauses.take({device,job:{...job,state:'needs_review',expiresAt:renewedUntil},assertOwner:async()=>{},response});
+    assert.equal(resumed.journal.approvalRenewals.length,1);assert.deepEqual(resumed.receipts,original);assert.equal(writes,0);
   }finally{await pauses.close('test_finished');await browser.close();await new Promise(r=>server.close(r));}
 });
 

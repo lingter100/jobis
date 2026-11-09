@@ -39,7 +39,10 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
     }
     if(now()>=held.journal.pause.reviewExpiresAt&&!held.journal.pause.reviewExpired)await expireReview(held);
     if(requireAuthorization){
-      genericRequire(now()<held.journal.pause.expiresAt,'PC_GENERIC_RESUME_AUTHORIZATION_EXPIRED');
+      // 웹 회원이 같은 작업을 다시 승인한 경우에도 여기서는 읽기 점검만 한다.
+      // 실제 실행권은 중앙 resume 응답과 take의 동일 프로그램 대조 뒤에 받는다.
+      const until=Math.min(Date.parse(job.expiresAt??held.program.expiresAt),Date.parse(device.expiresAt));
+      genericRequire(now()<until,'PC_GENERIC_RESUME_AUTHORIZATION_EXPIRED');
       genericRequire(['needs_review','observing'].includes(job.state),'PC_GENERIC_RESUME_JOB_CHANGED');
     }
     return held;
@@ -60,7 +63,7 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       return true;
     },
     async status({device,job,assertOwner}){
-      try{const row=await valid(device,job,assertOwner,false),expired=now()>=row.journal.pause.expiresAt;
+      try{const row=await valid(device,job,assertOwner,false),expired=now()>=Math.min(Date.parse(job.expiresAt??row.program.expiresAt),Date.parse(device.expiresAt));
         return {available:!expired&&['needs_review','observing'].includes(job.state),browserPreserved:true,persisted:false,
         resumeAuthorized:false,expiresAt:new Date(row.journal.pause.expiresAt).toISOString(),
         reviewExpired:!!row.journal.pause.reviewExpired,writeAuthorizationExpired:expired,
@@ -93,6 +96,28 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       let retained=new Map();
       try{
         await row.coverage.observe(snapshot,row.sequence);
+        // 이전 앱이 실제 입력 확인 뒤 ACK 단계에서 중단된 경우, 누락된 로컬 연결만 복구한다.
+        // 원래 영수증은 수정하지 않으며 DOM 쓰기/파일 전송/저장은 수행하지 않는다.
+        for(const receipt of row.receipts){
+          if(!receipt.verified||!receipt.materialRef||receipt.fileMaterials||receipt.saveRequested)continue;
+          const matched=expectations.filter(e=>e.operationId===receipt.operationId);
+          if(matched.length!==1||matched[0].file)continue;
+          const expected=matched[0],fields=row.coverage.currentFields(snapshot);
+          const candidates=fields.filter(f=>f.fieldKey===expected.fieldKey);
+          if(candidates.length!==1||candidates[0].status==='confirmed')continue;
+          const field=candidates[0],target=snapshot.targets.get(field.elementRef),material=row.knownMaterials?.get(receipt.materialRef);
+          genericRequire(target&&material?.sha256===expected.sourceSha256&&receipt.sourceSha256===expected.sourceSha256&&
+            genericDigest(target.meta.state)===expected.stateSha256&&
+            genericDigest({tag:target.meta.tag,type:target.meta.type,role:target.meta.role,name:target.meta.name,context:target.meta.context})===genericDigest(expected.surface),
+            'PC_GENERIC_RESUME_VALUE_CHANGED');
+          if(expected.protocol)genericRequire(row.protocol?.adapter===expected.protocol.adapter&&
+            genericPlanDigest(target.protocolBinding)===genericPlanDigest(expected.protocol.binding),'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
+          const local={...receipt,elementRef:field.elementRef,...(receipt.selection?.controlledElementRef?
+            {selection:{...receipt.selection,controlledElementRef:field.elementRef}}:{})};
+          await row.protocol?.record(snapshot,local,material);await row.coverage.receipt(snapshot,local);
+          row.journal.readOnlyReceiptRepairs??=[];row.journal.readOnlyReceiptRepairs.push({operationId:receipt.operationId,
+            receiptSha256:genericPlanDigest(receipt),fieldKey:expected.fieldKey,writeDispatched:false});await write(row);
+        }
         const fields=row.coverage.currentFields(snapshot),verified=[],pendingSelections=[],retainedChecks=[];
         const absent=expectations.filter(expected=>expected.fieldKey&&!fields.some(field=>field.fieldKey===expected.fieldKey));
         if(absent.length&&typeof row.coverage.readRetainedFields==='function')
@@ -147,8 +172,14 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         response.resume.pageRevision===proof.pageRevision&&response.resume.lastSequence===proof.lastSequence&&
         response.resume.nextSequence===proof.lastSequence+1&&
         response.program?.id===row.program.id&&response.program.materialScopeHash===row.program.materialScopeHash&&
-        genericPlanDigest(response.program)===genericPlanDigest(row.program),'PC_GENERIC_RESUME_AUTHORIZATION_CHANGED');
-      row.job=response.job;row.journal.pause={...row.journal.pause,state:'resuming',resumeId:proof.resumeId,resumeAuthorized:true};
+        genericPlanDigest({...response.program,expiresAt:row.program.expiresAt})===genericPlanDigest(row.program)&&
+        Date.parse(response.program.expiresAt)>=Date.parse(row.program.expiresAt)&&
+        Date.parse(response.program.expiresAt)<=Date.parse(response.job.expiresAt),'PC_GENERIC_RESUME_AUTHORIZATION_CHANGED');
+      if(response.program.expiresAt!==row.program.expiresAt){row.journal.approvalRenewals??=[];
+        row.journal.approvalRenewals.push({previousExpiresAt:row.program.expiresAt,expiresAt:response.program.expiresAt,resumeId:proof.resumeId});}
+      row.program=response.program;row.journal.programHash=genericDigest(row.program);
+      row.job=response.job;row.journal.pause={...row.journal.pause,state:'resuming',resumeId:proof.resumeId,resumeAuthorized:true,
+        expiresAt:Math.min(Date.parse(row.program.expiresAt),Date.parse(device.expiresAt))};
       row.journal.pendingResumeRevision=proof.pageRevision;
       try{await write(row);}catch(error){await close('resume_record_failed');throw error;}
       genericRequire(held===row&&!row.session.page.isClosed()&&now()<row.journal.pause.expiresAt,'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE');
