@@ -136,17 +136,19 @@ export function CommunityFeed() {
 
   return (
     <div className="min-w-0">
-      <h1 className="text-2xl font-bold tracking-tight text-[#243746]">커뮤니티</h1>
-      <p className="mt-2 mb-5 text-sm text-[#667085]">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold tracking-tight text-[#243746]">커뮤니티</h1>
+        <Link
+          href={isGuest ? ROUTES.auth : ROUTES.communityWrite}
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
+        >
+          <Pencil aria-hidden className="size-4" />
+          글쓰기
+        </Link>
+      </div>
+      <p className="mt-2 mb-6 text-sm leading-6 text-[#667085]">
         취업 준비 경험과 궁금한 점을 함께 나눠 보세요.
       </p>
-      <Link
-        href={isGuest ? ROUTES.auth : ROUTES.communityWrite}
-        className="mb-5 flex min-h-14 w-full items-center gap-2.5 rounded-xl border border-[#d8e2eb] bg-[#f8fafc] px-4 text-[#526273] hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        <Pencil aria-hidden className="size-5" />
-        <span className="text-sm">무슨 이야기를 나누고 싶은가요?</span>
-      </Link>
 
       <div className="mb-2 flex items-center gap-2">
         <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">

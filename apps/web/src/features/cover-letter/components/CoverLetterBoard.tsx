@@ -2,236 +2,293 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronUp, PanelLeft, Plus, Search } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  Columns3,
+  FileText,
+  List,
+  LockKeyhole,
+  Plus,
+  Search,
+} from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
-import {
-  PROGRESS_BOARD,
-  type ProgressColumn,
-} from "@/features/cover-letter/constants";
-import type { CoverLetterProgress } from "@/features/cover-letter/types";
 import type { DraftSummary } from "../api";
 import { useCoverLetters } from "../use-cover-letters";
 import { cn } from "@/lib/utils";
 
 const SORT_OPTIONS = ["최근 수정순", "제목순", "생성일순"] as const;
 type SortOption = (typeof SORT_OPTIONS)[number];
+const STAGES = ["작성 중", "서류전형", "1차 전형", "2차 전형", "최종전형"] as const;
 
-function sortCoverLetters(list: DraftSummary[], sort: SortOption) {
-  const sorted = [...list];
-  if (sort === "제목순") return sorted.sort((a, b) => a.title.localeCompare(b.title, "ko"));
-  if (sort === "생성일순") return sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return sorted.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+function draftHref(letter: DraftSummary) {
+  const query = new URLSearchParams({ letterId: letter.id });
+  if (letter.jobPostingId) query.set("jobId", letter.jobPostingId);
+  if (letter.positionId) query.set("positionId", letter.positionId);
+  return `${ROUTES.coverLetterNew}?${query}`;
 }
 
-/** 자소서 목록 (스케쥴러 보기): 검색·정렬 영역 + 지원 단계별 칸 */
 export function CoverLetterBoard() {
   const [keyword, setKeyword] = useState("");
   const [sort, setSort] = useState<SortOption>("최근 수정순");
+  const [view, setView] = useState<"board" | "list">("board");
   const saved = useCoverLetters();
-
-  const coverLetters = useMemo(() => {
-    const trimmed = keyword.trim();
-    const filtered = trimmed
-      ? saved.data.filter((letter) => letter.title.includes(trimmed))
-      : saved.data;
-    return sortCoverLetters(filtered, sort);
+  const letters = useMemo(() => {
+    const query = keyword.normalize("NFKC").trim().toLowerCase();
+    return saved.data
+      .filter((letter) => letter.title.normalize("NFKC").toLowerCase().includes(query))
+      .sort((a, b) =>
+        sort === "제목순"
+          ? a.title.localeCompare(b.title, "ko")
+          : sort === "생성일순"
+            ? b.createdAt.localeCompare(a.createdAt)
+            : b.updatedAt.localeCompare(a.updatedAt),
+      );
   }, [keyword, sort, saved.data]);
 
-  const byProgress = (progress: CoverLetterProgress) =>
-    progress === "writing" ? coverLetters : [];
-
   return (
-    <div className="flex flex-col gap-4">
-      <section
-        aria-label="자소서 검색"
-        className="overflow-hidden rounded-xl border border-[#e1e7ed] bg-white"
-      >
-        <ViewModeBar />
+    <div className="mx-auto w-full max-w-[1440px] text-[#20242c]">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-[34px]">
+            자기소개서 <span className="ml-1 text-2xl text-[#747b86]">{saved.data.length}</span>
+          </h1>
+          <p className="mt-2 text-base font-medium text-[#525b68]">
+            작성부터 전형 결과까지, 지원 현황을 한곳에서 관리하세요.
+          </p>
+          <p className="mt-1 text-sm leading-6 text-[#667085]">
+            최종 제출은 각 기업 채용 페이지에서 진행해 주세요.
+          </p>
+        </div>
+        <Link
+          href={ROUTES.coverLetterNew}
+          className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-[#194cf3] px-5 text-base font-semibold text-white hover:bg-[#123ed0]"
+        >
+          <Plus aria-hidden className="size-5" />
+          새로 작성
+        </Link>
+      </header>
 
-        <div className="px-4 pt-5 pb-4 md:px-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-[#333]">
-                자기소개서 <span className="text-primary">{saved.data.length}</span>
-              </h1>
-              <span className="text-sm text-[#777]">중앙에 저장한 문서 {saved.data.length}개</span>
-            </div>
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+        <label className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-[#d8dde5] px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10 lg:max-w-[620px]">
+          <Search aria-hidden className="size-5 shrink-0 text-[#667085]" />
+          <span className="sr-only">자기소개서 제목 검색</span>
+          <input
+            type="search"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            placeholder="자기소개서 제목 검색"
+            className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-[#667085]"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          <select
+            aria-label="자기소개서 정렬"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as SortOption)}
+            className="min-h-11 rounded-lg bg-white px-2 text-sm font-medium outline-offset-2"
+          >
+            {SORT_OPTIONS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </select>
+          <div
+            role="group"
+            aria-label="자기소개서 보기 방식"
+            className="inline-flex rounded-lg bg-[#f4f5f7] p-1"
+          >
+            {(
+              [
+                { value: "list", label: "목록 보기", icon: List },
+                { value: "board", label: "단계별 보기", icon: Columns3 },
+              ] as const
+            ).map(({ value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                onClick={() => setView(value)}
+                className={cn(
+                  "inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium",
+                  view === value
+                    ? "border-[#d8dde5] bg-white text-[#20242c]"
+                    : "border-transparent text-[#667085] hover:text-primary",
+                )}
+              >
+                <Icon aria-hidden className={cn("size-5", view === value && "text-primary")} />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {saved.loading ? (
+        <p role="status" className="mt-6 rounded-lg border p-4 text-sm text-[#667085]">
+          저장된 자기소개서를 불러오는 중입니다…
+        </p>
+      ) : (
+        !saved.authenticated && (
+          <div className="mt-6 flex flex-wrap items-center gap-3 rounded-lg border border-[#d8dde5] px-4 py-3 text-sm text-[#525b68]">
+            <LockKeyhole aria-hidden className="size-5 shrink-0" />
+            <p>로그인하면 저장한 자기소개서와 지원 현황을 확인할 수 있어요.</p>
             <Link
-              href={ROUTES.coverLetterNew}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
+              href={ROUTES.auth}
+              className="ml-auto inline-flex min-h-8 items-center gap-2 font-semibold text-[#20242c]"
             >
-              <Plus aria-hidden className="size-4" />
-              새로 작성
+              로그인 <ArrowRight aria-hidden className="size-4" />
             </Link>
           </div>
-
-          <p className="mt-3 rounded-lg bg-[#f0f5f9] px-3 py-2 text-xs leading-5 text-[#526273]">
-            내 계정으로 중앙에 저장한 문서입니다. 입력 승인과 최종 제출은 별도로 진행합니다.
-          </p>
-          <label className="mt-3 flex h-12 items-center rounded-xl border border-[#d8e2eb] bg-white px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10 md:px-6">
-            <span className="sr-only">자기소개서 검색</span>
-            <input
-              type="search"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="자기소개서 제목을 검색하세요"
-              className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[#aaa]"
-            />
-            <Search aria-hidden className="size-6 text-[#aaa]" />
-          </label>
-
-          {keyword.trim() && coverLetters.length === 0 && (
-            <p
-              role="status"
-              className="mt-3 rounded-lg bg-[#f8fafc] px-3 py-3 text-sm text-[#667085]"
-            >
-              검색 결과가 없습니다. 제목을 바꿔 보세요.
-            </p>
-          )}
-          <ul className="mt-4 flex items-center text-sm">
-            {SORT_OPTIONS.map((option, index) => (
-              <li key={option} className="flex items-center">
-                {index > 0 && <span aria-hidden className="mx-3 h-3 w-px bg-[#ddd]" />}
-                <button
-                  type="button"
-                  aria-pressed={sort === option}
-                  onClick={() => setSort(option)}
-                  className={sort === option ? "text-primary" : "text-[#777]"}
-                >
-                  {option}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      {saved.loading && <p role="status">저장된 자기소개서를 불러오는 중입니다…</p>}
-      {!saved.loading && !saved.authenticated && (
-        <p>로그인하면 저장된 자기소개서를 볼 수 있습니다.</p>
+        )
       )}
       {saved.error && (
-        <p role="alert">
+        <div
+          role="alert"
+          className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-[#667085]"
+        >
           {saved.error}{" "}
-          <button onClick={saved.refresh} className="underline">
+          <button
+            type="button"
+            onClick={saved.refresh}
+            className="ml-2 font-semibold text-primary underline"
+          >
             다시 불러오기
           </button>
-        </p>
+        </div>
       )}
-      <div className="grid items-start gap-4 lg:grid-cols-[620fr_924fr_316fr]">
-        {PROGRESS_BOARD.map((box) => (
-          <section
-            key={box.id}
-            className={cn(
-              "rounded-xl border border-[#e1e7ed] bg-white px-4",
-              box.stacked ? "flex flex-col" : "grid gap-x-4 md:auto-cols-fr md:grid-flow-col",
-            )}
-          >
-            {box.columns.map((column, index) => (
-              <BoardColumn
-                key={column.title}
-                column={column}
-                wide={box.stacked}
-                showCreate={box.id === "writing" && index === 0}
-                byProgress={byProgress}
-              />
-            ))}
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** 보기 방식 선택 띠 (스케쥴러 보기만 제공) */
-function ViewModeBar() {
-  return (
-    <div className="flex min-h-11 items-center gap-2 border-b border-[#e1e7ed] bg-[#f8fafc] px-4 text-sm font-medium text-[#526273] md:px-7">
-      <PanelLeft aria-hidden className="size-4" />
-      지원 단계별 보기
-    </div>
-  );
-}
-
-type BoardColumnProps = {
-  column: ProgressColumn;
-  /** 넓은 칸: 카드를 두 줄로 놓는다 */
-  wide?: boolean;
-  showCreate: boolean;
-  byProgress: (progress: CoverLetterProgress) => DraftSummary[];
-};
-
-function BoardColumn({ column, wide, showCreate, byProgress }: BoardColumnProps) {
-  return (
-    <div>
-      <div className="relative flex h-[62px] items-center justify-center border-b border-[#eee]">
-        <h2 className="text-lg font-semibold text-[#333]">{column.title}</h2>
-        {showCreate && (
-          <Link
-            href={ROUTES.coverLetterNew}
-            className="absolute right-0 flex h-9 items-center gap-1 rounded-sm border border-primary px-3 text-sm text-primary"
-          >
-            <Plus aria-hidden className="size-4" />
-            만들기
-          </Link>
+      {keyword.trim() &&
+        !saved.loading &&
+        !saved.error &&
+        saved.authenticated &&
+        !letters.length && (
+          <p role="status" className="mt-4 text-sm text-[#667085]">
+            검색 결과가 없습니다. 다른 제목으로 검색해 주세요.
+          </p>
         )}
-      </div>
-      {column.groups.map((group) => (
-        <ProgressGroupList
-          key={group.progress}
-          label={group.label}
-          coverLetters={byProgress(group.progress)}
-          wide={wide}
-        />
-      ))}
+
+      <section aria-label="지원 단계별 현황" className="mt-6">
+        <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h2 className="text-xl font-bold">
+            {view === "board" ? "지원 단계별 현황" : "내 자기소개서"}
+          </h2>
+          <p className="text-sm text-[#667085]">저장한 문서는 작성 중에서 확인할 수 있어요.</p>
+        </div>
+        {view === "board" ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            {STAGES.map((stage, index) => (
+              <section key={stage} aria-label={stage} className="min-w-0">
+                <h3 className="border-b border-[#d8dde5] px-3 pb-3 text-lg font-bold">
+                  {stage}{" "}
+                  <span className="ml-1 text-base text-[#747b86]">
+                    {index === 0 ? letters.length : 0}
+                  </span>
+                </h3>
+                <div className="flex min-h-12 items-center justify-center gap-4 text-sm text-[#667085]">
+                  {index === 0 ? (
+                    <>
+                      <Link
+                        href={ROUTES.coverLetterNew}
+                        className="font-medium text-[#20242c] hover:text-primary"
+                      >
+                        AI 자소서 ↗
+                      </Link>
+                      <span aria-hidden className="h-4 border-l" />
+                      <Link
+                        href={ROUTES.coverLetterNew}
+                        className="font-medium text-[#20242c] hover:text-primary"
+                      >
+                        직접 작성
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <span>합격 0</span>
+                      <span aria-hidden className="h-4 border-l" />
+                      <span>불합격 0</span>
+                    </>
+                  )}
+                </div>
+                {index === 0 && letters.length ? (
+                  <DraftList letters={letters} />
+                ) : (
+                  <div className="flex min-h-[300px] flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-4 py-8 text-center">
+                    <FileText
+                      aria-hidden
+                      strokeWidth={1.3}
+                      className={cn(
+                        "mb-5 size-12 text-[#a0a7b2]",
+                        index === 0 && "size-14 text-[#525b68]",
+                      )}
+                    />
+                    {index === 0 && (saved.loading || saved.error) ? (
+                      <p className="text-sm text-[#667085]">
+                        {saved.loading
+                          ? "문서를 불러오는 중입니다…"
+                          : "문서 목록을 확인하지 못했어요."}
+                      </p>
+                    ) : index === 0 ? (
+                      <>
+                        <p className="text-base font-bold">아직 작성한 자소서가 없어요.</p>
+                        <p className="mt-2 text-sm text-[#667085]">첫 자기소개서를 만들어보세요.</p>
+                        <Link
+                          href={ROUTES.coverLetterNew}
+                          className="mt-6 inline-flex min-h-10 items-center gap-2 text-base font-semibold text-primary"
+                        >
+                          <Plus aria-hidden className="size-5" />
+                          새로 작성
+                        </Link>
+                      </>
+                    ) : (
+                      <p className="text-sm text-[#667085]">등록된 지원이 없어요.</p>
+                    )}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        ) : letters.length ? (
+          <DraftList letters={letters} />
+        ) : (
+          <div className="rounded-lg bg-[#f5f6f8] p-10 text-center text-sm text-[#667085]">
+            표시할 자기소개서가 없습니다.
+          </div>
+        )}
+      </section>
+      <footer className="mt-7 flex flex-wrap items-center gap-3 border-t border-[#d8dde5] py-5">
+        <BookOpen aria-hidden className="size-6 text-[#525b68]" />
+        <p className="font-semibold">내 경험을 자소서로 연결해 보세요</p>
+        <p className="text-sm text-[#667085]">
+          기록해 둔 경험을 불러오면 작성을 더 쉽게 시작할 수 있어요.
+        </p>
+        <Link
+          href={ROUTES.experiences}
+          className="ml-auto inline-flex min-h-10 items-center gap-2 text-sm font-semibold"
+        >
+          내 경험 관리 <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      </footer>
     </div>
   );
 }
 
-function ProgressGroupList({
-  label,
-  coverLetters,
-  wide,
-}: {
-  label: string;
-  coverLetters: DraftSummary[];
-  wide?: boolean;
-}) {
-  const [open, setOpen] = useState(() => coverLetters.length > 0);
-  const Arrow = open ? ChevronUp : ChevronDown;
-
+function DraftList({ letters }: { letters: DraftSummary[] }) {
   return (
-    <div className="py-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between py-2 text-[15px] text-[#555]"
-      >
-        {label} ({coverLetters.length})
-        <Arrow aria-hidden className="size-4 text-[#999]" />
-      </button>
-      {open && coverLetters.length === 0 && (
-        <p className="mt-2 rounded-lg border border-dashed border-[#e1e7ed] px-3 py-4 text-xs text-[#82909f]">
-          이 단계의 문서가 없습니다.
-        </p>
-      )}
-      {open && coverLetters.length > 0 && (
-        <ul className={cn("mt-2 grid gap-2", wide && "sm:grid-cols-2")}>
-          {coverLetters.map((letter) => (
-            <li key={letter.id}>
-              <Link
-                href={`${ROUTES.coverLetterNew}?${new URLSearchParams({ letterId: letter.id, ...(letter.jobPostingId ? { jobId: letter.jobPostingId } : {}), ...(letter.positionId ? { positionId: letter.positionId } : {}) })}`}
-                className="block rounded-lg border border-[#e1e7ed] bg-[#f8fafc] px-3 py-4 text-sm leading-6 text-[#344054] hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                {letter.title}
-                <span className="mt-1 block text-xs text-[#777]">문항 {letter.itemCount}개</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <ul className="grid gap-3">
+      {letters.map((letter) => (
+        <li key={letter.id}>
+          <Link
+            href={draftHref(letter)}
+            className="block rounded-lg border border-[#d8dde5] bg-white p-4 hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <p className="font-semibold break-words">{letter.title}</p>
+            <p className="mt-2 text-xs text-[#667085]">
+              문항 {letter.itemCount}개 · {new Date(letter.updatedAt).toLocaleDateString("ko-KR")}{" "}
+              수정
+            </p>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

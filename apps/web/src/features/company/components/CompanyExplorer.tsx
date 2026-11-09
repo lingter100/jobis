@@ -65,9 +65,7 @@ export function CompanyExplorer() {
         <Container size="content" className="pt-5 pb-6 md:pt-7">
           <h1 className="text-2xl font-bold tracking-tight text-[#243746]">기업정보</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            기업별 기본정보, 주요 사업과 직무·채용 정보를 살펴보세요.
-            <br />
-            관심 있는 기업을 검색하고 취업에 필요한 정보를 확인해 보세요.
+            지원할 기업의 주요 사업과 직무·채용 정보를 확인하세요.
           </p>
           <form role="search" onSubmit={submit} className="relative mt-4">
             <Search aria-hidden className="hidden" />
@@ -82,14 +80,14 @@ export function CompanyExplorer() {
               aria-invalid={!!validation}
               aria-describedby={validation ? "company-validation" : undefined}
               placeholder="궁금한 기업의 이름을 입력해 주세요"
-              className="h-12 w-full rounded-xl border border-[#d8e2eb] bg-white pr-12 pl-4 text-base outline-none placeholder:text-[#82909f] focus:border-primary focus:ring-2 focus:ring-primary/10"
+              className="h-12 w-full rounded-lg border border-[#d8e2eb] bg-white pr-24 pl-4 text-base outline-none placeholder:text-[#82909f] focus:border-primary focus:ring-2 focus:ring-primary/10"
             />
             <button
               type="submit"
-              className="absolute top-0 right-0 flex h-12 w-12 items-center justify-center text-[#999] hover:text-primary"
+              className="absolute top-1 right-1 flex h-10 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
             >
-              <Search aria-hidden className="size-5" />
-              <span className="sr-only">검색</span>
+              <Search aria-hidden className="size-4" />
+              <span>검색</span>
             </button>
           </form>
           {validation && (
