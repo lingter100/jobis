@@ -3,6 +3,9 @@
 GPU 서버는 들어오는 연결을 받지 못하고 나가는 연결만 된다. 그래서 GPU 작업자가 이 서버에 먼저 접속해
 일감을 가져가고(long poll) 결과를 돌려준다. AI 서비스는 uvicorn 한 프로세스라 메모리 대기열로 충분하다.
 일감은 저장하지 않는다(질의 문장은 요청 처리에만 쓴다). 재시작하면 대기 중인 일감은 사라지고 규칙 해석으로 대체된다.
+
+일감 종류(S15P31B103-348): parse(문장 해석)와 rerank(AI 정밀 추천 재순위). 작업자는 가져갈 때 처리할 수 있는 종류를
+알리고(kinds), 서버는 그 종류만 준다. 종류를 알리지 않는 이전 작업자는 parse만 받는다.
 """
 import itertools
 import threading
@@ -25,20 +28,32 @@ _lock = threading.Condition()
 _queue: deque = deque()
 _results: dict = {}
 _ids = itertools.count(1)
-_last_poll = 0.0
+_last_poll = 0.0          # 문장 해석 작업자의 마지막 가져가기
+_last_rerank_poll = 0.0   # 재순위도 처리하는 작업자의 마지막 가져가기
+KINDS = ("parse", "rerank")
 
 
-def worker_alive():
-    return time.monotonic() - _last_poll < WORKER_FRESH_SEC
+def worker_alive(kind="parse"):
+    last = _last_rerank_poll if kind == "rerank" else _last_poll
+    return time.monotonic() - last < WORKER_FRESH_SEC
 
 
 def ask(text, wait_sec):
-    """작업자에게 일감을 맡기고 wait_sec 안에 온 결과를 돌려준다. 없으면 None."""
+    """작업자에게 문장 해석을 맡기고 wait_sec 안에 온 결과를 돌려준다. 없으면 None."""
+    return _ask("parse", {"text": text}, wait_sec)
+
+
+def ask_rerank(seeker, postings, wait_sec):
+    """작업자에게 후보 공고 재순위를 맡긴다. 재순위를 처리하는 작업자가 없거나 늦으면 None."""
+    return _ask("rerank", {"seeker": seeker, "postings": postings}, wait_sec)
+
+
+def _ask(kind, payload, wait_sec):
     with _lock:
-        if not worker_alive() or len(_queue) >= MAX_PENDING:
+        if not worker_alive(kind) or len(_queue) >= MAX_PENDING:
             return None
         job_id = str(next(_ids))
-        _queue.append({"id": job_id, "text": text, "at": time.monotonic()})
+        _queue.append({"id": job_id, "kind": kind, **payload, "at": time.monotonic()})
         _lock.notify_all()
         deadline = time.monotonic() + wait_sec
         while job_id not in _results:
@@ -55,23 +70,28 @@ def ask(text, wait_sec):
         return result
 
 
-def next_job(wait_sec):
-    """작업자의 long poll. wait_sec 안에 일감이 없으면 None.
+def next_job(wait_sec, kinds=("parse",)):
+    """작업자의 long poll. kinds에 있는 종류의 일감만 준다. wait_sec 안에 일감이 없으면 None.
 
     작업자가 살아 있다는 기록은 요청이 들어올 때만 남긴다. 기다리다 깨어날 때마다 갱신하면,
     작업자가 죽은 뒤에도 서버에 남은 대기 요청이 끝날 때까지(최대 wait_sec) 살아 있는 것처럼 보여
     사용자가 모델 대기 시간(8초)을 헛되이 기다린다(EXP-0166 E4).
     """
-    global _last_poll
+    global _last_poll, _last_rerank_poll
     with _lock:
         _last_poll = time.monotonic()
+        if "rerank" in kinds:
+            _last_rerank_poll = _last_poll
         deadline = _last_poll + wait_sec
-        while not _queue:
+        while True:
+            job = next((j for j in _queue if j["kind"] in kinds), None)
+            if job is not None:
+                _queue.remove(job)
+                return job
             left = deadline - time.monotonic()
             if left <= 0:
                 return None
             _lock.wait(left)
-        return _queue.popleft()
 
 
 def submit(job_id, result):

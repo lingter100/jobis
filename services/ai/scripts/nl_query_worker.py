@@ -2,6 +2,8 @@
 
 GPU 서버는 들어오는 연결을 받지 못하므로 개발 AI 서비스의 /api/v1/nl-worker/next 를 long poll 해서
 문장을 받아 오고, 8B 모델로 추천 조건 JSON을 만들어 /results/{id} 로 돌려준다.
+같은 모델로 AI 정밀 추천 재순위(rerank)도 처리한다(S15P31B103-348, EXP-0170): 서버가 만든 구직자 글과 후보 공고
+요약을 받아 공고마다 0~10점·판단·근거를 돌려준다. 가져갈 때 kinds=parse,rerank 로 처리할 수 있는 종류를 알린다.
 전송 경로는 ADR-0143 작업자와 같다: HTTPS origin(기본 개발 사이트), 직접 연결이 막힌 망에서는
 미리 구성된 SSH local forward 포트(NL_WORKER_CONNECT_PORT)로 접속하되 원래 Host·SNI·인증서 검증은 유지한다.
 토큰은 NL_WORKER_TOKEN_FILE(기본 ~/.jobis-workers/nl.token, worker_token.py로 생성) 또는 NL_WORKER_TOKEN으로 받으며
@@ -106,6 +108,39 @@ EXAMPLES_V2 = EXAMPLES + [
 ]
 PROMPTS = {"v1": (SYSTEM, EXAMPLES), "v2": (SYSTEM_V2, EXAMPLES_V2)}
 
+# AI 정밀 추천 재순위: EXP-0036 rerank_llm.py와 같은 지침(nDCG@10 0.580 → 8B 0.752). 출력 길이 상한만 줄였다.
+RERANK_PROMPT = """당신은 채용 추천의 관련도 판정자다. 구직자 정보와 공고 하나를 읽고, 이 공고를 이 구직자에게 추천할 만한지 0~10점으로 매긴다.
+
+기준
+- 구직자의 경험·기술이 공고의 직무와 자격요건·우대사항에 실제로 맞는지 내용으로 판단한다. 단어가 겹치는 것만으로 높게 주지 않는다.
+- 구직자가 정한 조건(희망 직무 분야·고용 형태·근무 지역·기업 형태)을 공고가 분명히 어기면 2점 이하로 준다. 공고에 정보가 없는 것은 위반이 아니다.
+- 신입 구직자에게 여러 해 경력을 요구하는 공고는 낮게 준다.
+- 9~10: 바로 지원할 만큼 잘 맞음, 6~8: 관련 있고 지원해 볼 만함, 3~5: 분야는 비슷하나 맞는 점이 약함, 0~2: 맞지 않음
+- reason은 한국어 한 문장(60자 이내)으로, 구직자의 어떤 경험·기술이 공고의 어떤 요건과 맞거나 안 맞는지 쓴다.
+- evidence는 공고 정보에 있는 문장 하나를 글자 그대로 옮긴다. 맞는 문장이 없으면 빈 문자열이다.
+JSON 객체 하나만 출력한다."""
+RERANK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["score", "reason", "evidence"],
+                 "properties": {"score": {"type": "integer", "minimum": 0, "maximum": 10},
+                                "reason": {"type": "string", "maxLength": 120},
+                                "evidence": {"type": "string", "maxLength": 200}}}
+
+
+def rerank_messages(seeker, posting):
+    """서버가 만든 구직자 글·공고 요약(app/rerank.py)을 EXP-0036과 같은 모양으로 붙인다."""
+    return [{"role": "system", "content": RERANK_PROMPT}, {"role": "user", "content": seeker + "\n\n" + posting}]
+
+
+def rerank_result(text):
+    """모델 출력 한 개 → {score, reason, evidence}. 깨진 출력은 점수 없음(서버가 다시 검증한다)."""
+    try:
+        got = json.loads(text)
+    except (TypeError, ValueError):
+        got = None
+    got = got if isinstance(got, dict) else {}
+    score = got.get("score")
+    return {"score": score if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 10 else None,
+            "reason": str(got.get("reason") or "")[:120], "evidence": str(got.get("evidence") or "")[:200]}
+
 
 def messages(text, prompt="v2"):
     system, examples = PROMPTS[prompt]
@@ -122,10 +157,14 @@ class Model:
         from vllm import LLM, SamplingParams
         from vllm.sampling_params import StructuredOutputsParams
 
-        self.llm = LLM(model=path, max_model_len=4096, gpu_memory_utilization=gpu_mem, limit_mm_per_prompt={"image": 0})
+        # 재순위 입력(지침 + 구직자 글 1,500자 + 공고 요약 1,800자)이 들어가게 8192로 둔다(EXP-0036과 같다)
+        self.llm = LLM(model=path, max_model_len=8192, gpu_memory_utilization=gpu_mem, limit_mm_per_prompt={"image": 0})
         self._params = lambda allowed: SamplingParams(
             temperature=0.0, max_tokens=400,
             structured_outputs=StructuredOutputsParams(json=schema(allowed), disable_any_whitespace=True))
+        self._rerank_params = SamplingParams(
+            temperature=0.0, max_tokens=250,
+            structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
 
     def parse(self, text, allowed=None, prompt=None):
         return self.parse_many([text], allowed, prompt)[0]
@@ -141,6 +180,11 @@ class Model:
             parsed["profile"]["skills"] = list(dict.fromkeys(parsed["profile"]["skills"]))
             results.append(parsed)
         return results
+
+    def rerank(self, seeker, postings):
+        """후보 공고들을 한 묶음으로 판정한다. 결과는 postings 순서대로."""
+        outs = self.llm.chat([rerank_messages(seeker, p) for p in postings], self._rerank_params, use_tqdm=False)
+        return [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
 
 
 def connection(origin, connect_port):
@@ -163,21 +207,32 @@ def serve(model, origin, token, connect_port):
     print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", flush=True)
     while True:
         try:
-            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20}, headers=headers, extensions=ext)
+            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": "parse,rerank"},
+                           headers=headers, extensions=ext)
             if r.status_code == 204:
                 backoff = 1
                 continue
             if r.status_code != 200:
                 raise RuntimeError(f"next HTTP {r.status_code}")  # 404면 토큰·설정 불일치
             job = r.json()
+            kind = job.get("kind", "parse")
             started = time.time()
             try:
-                result = model.parse(job["text"], job.get("allowed"))
-            except Exception as exc:  # noqa: BLE001 -- 한 질의 실패로 작업자를 멈추지 않는다(서버는 규칙 해석으로 응답)
-                print("[nl-worker] 해석 실패", type(exc).__name__, flush=True)
-                continue
+                if kind == "rerank":
+                    result = {"scores": model.rerank(job["seeker"], job["postings"])}
+                else:
+                    result = model.parse(job["text"], job.get("allowed"))
+            except Exception as exc:  # noqa: BLE001 -- 한 요청 실패로 작업자를 멈추지 않는다(서버는 규칙 해석·기존 순위로 응답)
+                print("[nl-worker] 처리 실패", kind, type(exc).__name__, flush=True)
+                if kind != "rerank":
+                    continue
+                result = {"scores": []}  # 재순위는 빈 결과를 바로 보내 서버가 기다리지 않고 기존 순위로 답하게 한다
             client.post(f"{base}/api/v1/nl-worker/results/{job['id']}", json=result, headers=headers, extensions=ext)
-            print(f"[nl-worker] 응답 {time.time() - started:.2f}초", flush=True)  # 질의 문장은 남기지 않는다
+            # 질의 문장·구직자 글·공고 요약은 남기지 않는다
+            if kind == "rerank":
+                print(f"[nl-worker] 재순위 응답 {time.time() - started:.2f}초 (후보 {len(job['postings'])})", flush=True)
+            else:
+                print(f"[nl-worker] 응답 {time.time() - started:.2f}초", flush=True)
             backoff = 1
         except Exception as exc:  # noqa: BLE001 -- 망·서버 재시작은 잠시 뒤 다시 붙는다
             print("[nl-worker] 연결 오류", type(exc).__name__, str(exc)[:80], flush=True)
