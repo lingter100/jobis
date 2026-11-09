@@ -100,6 +100,8 @@ export function RecommendWorkspace() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [parsedBy, setParsedBy] = useState<"model" | "rule" | null>(null);
+  // 마지막 문장의 핵심어. 조건을 고쳐 다시 추천받아도 같은 핵심어로 관련 공고를 고른다(문장을 지우면 비운다).
+  const [queryKeywords, setQueryKeywords] = useState<string[]>([]);
 
   useEffect(() => {
     // 로그인한 회원이면 저장한 경험을 추천에 쓴다. 로그인하지 않았으면 조건·기술만 쓴다.
@@ -122,6 +124,7 @@ export function RecommendWorkspace() {
     nextConditions: RecommendConditions = conditions,
     nextSkills: string[] = skills,
     extraExperiences: string[] = [],
+    keywords: string[] = queryKeywords,
   ) {
     setState("loading");
     setError("");
@@ -129,7 +132,8 @@ export function RecommendWorkspace() {
     const chosen = useExperiences && experiences ? experiences : [];
     const profile = {
       skills: Array.from(new Set([...nextSkills, ...chosen.flatMap((e) => e.skills)])).slice(0, 50),
-      keywords: nextConditions.categories.slice(0, 20),
+      // 분야 이름은 조건으로 이미 거르므로 키워드로 보내지 않는다. 문장에서 뽑은 핵심어(예: 병원)만 보낸다.
+      keywords: keywords.slice(0, 20),
       experiences: [...extraExperiences, ...chosen.map(experienceText)].slice(0, 30),
     };
     try {
@@ -152,7 +156,13 @@ export function RecommendWorkspace() {
       setConditions(parsed.conditions);
       setSkills(nextSkills);
       setParsedBy(parsed.source);
-      await submit(parsed.conditions, nextSkills, parsed.profile.experiences);
+      setQueryKeywords(parsed.profile.keywords);
+      await submit(
+        parsed.conditions,
+        nextSkills,
+        parsed.profile.experiences,
+        parsed.profile.keywords,
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "문장을 해석하지 못했습니다.");
       setState("error");
@@ -188,7 +198,10 @@ export function RecommendWorkspace() {
           value={query}
           maxLength={1000}
           rows={2}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!e.target.value.trim()) setQueryKeywords([]);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -310,17 +323,33 @@ export function RecommendWorkspace() {
             {result.personalized ? "기술·경험과 가까운 순서로" : "조건이 모두 확인된 공고부터"}{" "}
             {result.total}건을 골랐어요.
           </p>
+          {(result.counts.keywords?.length ?? 0) > 0 && (
+            <p className="text-sm text-[#555]">
+              {(result.counts.keywordMatched ?? 0) > 0
+                ? `'${result.counts.keywords?.join("', '")}'이(가) 들어간 공고 ${result.counts.keywordMatched}건을 먼저 보여 드려요.`
+                : `'${result.counts.keywords?.join("', '")}'이(가) 들어간 진행 중 공고가 없어 조건에 맞는 공고를 보여 드려요.`}
+            </p>
+          )}
           {result.items.length === 0 && (
             <p className="rounded-lg border border-dashed border-[#ddd] p-8 text-center text-sm text-[#666]">
               조건에 맞는 진행 중 공고가 없어요. 조건을 줄여 보세요.
             </p>
           )}
           <ul className="flex flex-col gap-3">
-            {result.items.map((posting) => {
+            {result.items.map((posting, index) => {
               const rec = posting.recommendation;
               const top = rec.positions[0];
+              const previous = result.items[index - 1]?.recommendation;
+              // 핵심어 공고 뒤에 이어지는, 핵심어는 없고 조건만 맞는 공고 앞에 구분선을 둔다
+              const divider = rec.keywordMatched === false && previous?.keywordMatched === true;
               return (
                 <li key={posting.id} className="flex flex-col gap-2">
+                  {divider && (
+                    <p className="mt-2 border-t border-dashed border-[#ddd] pt-3 text-xs text-[#888]">
+                      아래는 &apos;{result.counts.keywords?.join("', '")}&apos;이(가) 없는, 조건만
+                      맞는 공고예요.
+                    </p>
+                  )}
                   <JobPostingListItem posting={posting} />
                   <div className="flex flex-col gap-1.5 rounded-md bg-[#f8f9fb] px-4 py-3 text-[13px] text-[#444]">
                     <p className="font-semibold text-[#333]">
@@ -333,6 +362,12 @@ export function RecommendWorkspace() {
                       <p className="flex items-center gap-1.5">
                         <CircleCheck aria-hidden className="size-4 text-primary" />
                         맞는 조건: {rec.matchedConditions.join(", ")}
+                      </p>
+                    )}
+                    {(rec.matchedKeywords?.length ?? 0) > 0 && (
+                      <p className="flex items-center gap-1.5">
+                        <CircleCheck aria-hidden className="size-4 text-primary" />
+                        문장 핵심어: {rec.matchedKeywords?.join(", ")}
                       </p>
                     )}
                     {rec.needsConfirmation.length > 0 && (

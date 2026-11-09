@@ -56,6 +56,9 @@ export type RecommendedPosting = JobPosting & {
     matchedConditions: string[];
     needsConfirmation: string[];
     matchedSkills: string[];
+    /** 문장 핵심어(예: 병원) 중 이 공고에 있는 것. EXP-0168 */
+    matchedKeywords?: string[];
+    keywordMatched?: boolean;
   };
 };
 
@@ -63,7 +66,15 @@ export type RecommendResult = {
   items: RecommendedPosting[];
   total: number;
   personalized: boolean;
-  counts: { positions: number; passed: number; needsConfirmation: number; returned: number };
+  counts: {
+    positions: number;
+    passed: number;
+    needsConfirmation: number;
+    returned: number;
+    keywords?: string[];
+    keywordMatched?: number;
+    keywordRestricted?: boolean;
+  };
   notice: string;
 };
 
