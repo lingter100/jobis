@@ -101,3 +101,18 @@ def test_central_facts_survive_restart_through_file(tmp_path, monkeypatch):
     recommend.reset_caches()                       # 배포로 AI가 다시 시작된 상황
     facts, source = recommend.load_facts(con, [1])
     assert asked == [[1]] and list(facts) == [1] and source.endswith("cached(1)")
+
+
+def test_vector_ranking_waits_for_nothing_while_model_loads_in_background(monkeypatch):
+    from app import semantic
+
+    engine = object.__new__(recommend.Recommender)
+    engine.vec_rows = [0, 1]
+    engine.matrix = None
+    monkeypatch.setattr(semantic, "_model", None)
+    monkeypatch.setattr(semantic, "BACKGROUND_LOAD", True)        # 서버 시작 직후 모델 로딩 중
+    monkeypatch.setattr(semantic, "embed", lambda texts: (_ for _ in ()).throw(AssertionError("모델을 기다리면 안 된다")))
+    assert engine.vector("병원", {0, 1}) == []                     # 의미 유사도 순위만 빠지고 바로 돌아온다
+    assert semantic.available() is False
+    monkeypatch.setattr(semantic, "BACKGROUND_LOAD", False)
+    assert semantic.available() is True                            # 백그라운드 로딩이 없으면(시험·도구) 기존처럼 바로 부른다
