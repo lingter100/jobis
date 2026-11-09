@@ -9,6 +9,35 @@ import {runGenericActionJob} from '../src/generic-action-runner.mjs';
 import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {inspectGenericSelectedFiles} from '../src/generic-file-selection.mjs';
 
+test('입력 뒤 ACK 전송 장애는 미저장 값을 보존하고 재개 점검에서 결과만 접수한다',async()=>{
+  let writes=0,calls=0,available=false,live;
+  const server=createServer((req,res)=>{if(req.method!=='GET')writes++;res.setHeader('content-type','text/html;charset=utf-8');
+    res.end('<label>Name<input></label><script>window.inputs=0;document.querySelector("input").oninput=()=>window.inputs++;</script>');});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
+  const device={ownerId:'7',deviceId:randomUUID(),expiresAt};
+  const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,executionMode:'generic-action.v1',state:'observing',applicationUrl:origin+'/form',expiresAt,leaseToken:'a'.repeat(64)};
+  const material={materialRef:'profile:name',kind:'profile',approved:true,ownerId:'7',jobId:job.id,revision:'1',text:'Synthetic',sha256:genericHash('Synthetic')};
+  const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,materialScopeHash:'b'.repeat(64),allowedActions:['fill'],maxSteps:4,inputAuthorized:true,submissionAuthorized:false,approvedMaterials:[]};
+  const entries=new Map(),store={read:async k=>structuredClone(entries.get(k)??null),write:async(k,v)=>entries.set(k,structuredClone(v))};
+  const pauses=createGenericPausedSessions({store}),browser=await chromium.launch({headless:true});
+  const transport={program:async()=>program,
+    suggest:async(_d,_j,b)=>({contractVersion:'web-action-suggestion.v1',jobId:job.id,sequence:b.sequence,siteSessionId:b.siteSessionId,
+      pageRevision:b.pageRevision,observationHash:genericDigest(b.elements),suggestion:{action:'fill',element_ref:b.elements[0].ref},inputAuthorized:false,submissionAuthorized:false}),
+    resolve:async()=>material,authorize:async(_d,_j,b)=>({leaseId:randomUUID(),requestSha256:b.requestSha256,expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]}),
+    receipt:async(_d,_j,{receipt})=>{calls++;if(!available)throw Object.assign(Error('RESULT_UNAVAILABLE'),{status:503});
+      return {accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},result:async()=>({accepted:true})};
+  try{
+    await assert.rejects(runGenericActionJob({job,device,transport,store,assertOwner:async()=>{},allowLoopbackForTest:true,
+      jobs:{event:async()=>job},preserveSession:r=>pauses.retain(r),openPage:async()=>{const ctx=await browser.newContext();live=await ctx.newPage();await live.goto(job.applicationUrl);return{page:live,close:()=>ctx.close()};}}),/RESULT_UNAVAILABLE/);
+    assert.equal(calls,3);assert.equal(await live.evaluate(()=>window.inputs),1);
+    const original=structuredClone(entries.get('generic-job-'+job.id).receipts);available=true;
+    const result=await pauses.inspect({device,job:{...job,state:'needs_review'},assertOwner:async()=>{},transport});
+    assert.equal(calls,4);assert.equal(result.proof.verifiedOperations.length,1);assert.equal(writes,0);
+    assert.equal(await live.evaluate(()=>window.inputs),1);assert.deepEqual(entries.get('generic-job-'+job.id).receipts,original);
+  }finally{await pauses.close('test_finished');await browser.close();await new Promise(r=>server.close(r));}
+});
+
 test('늦은 heartbeat 거절에도 원문·파일 ACK와 미저장 화면을 보존하고 실제 로그인 만료만 닫는다',{timeout:20000},async t=>{
   let tick;
   t.mock.method(globalThis,'setInterval',fn=>{tick=fn;return {};});

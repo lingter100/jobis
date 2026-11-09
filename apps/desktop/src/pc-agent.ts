@@ -101,7 +101,8 @@ export class PcAgent {
     if(this.timer)clearTimeout(this.timer);
     try{
       reservation=await this.interaction.reserveResume(job.id);
-      const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner()});
+      const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner(),
+        transport:genericActionTransport(this.client),signal:controller.signal});
       const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
       const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
       await reservation?.close();

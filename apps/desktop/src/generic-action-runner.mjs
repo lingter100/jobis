@@ -18,6 +18,7 @@ import { modelElements,actionHistory,executionState } from './generic-action-obs
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
 import { recoveredGenericMrsPhoto } from './generic-mrs-upload-recovery.mjs';
+import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import { verifyGenericMrsStepReadback } from './generic-mrs-readback.mjs';
 import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
@@ -123,13 +124,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     heartbeat=current.catch(()=>{});return current;
   };
   const persist=async phase=>{journal.phase=phase;journal.sequence=sequence;journal.receipts=receipts;await store.write(key,journal);};
-  const acknowledgeReceipt=async receipt=>{
-    const acknowledgement=await transport.receipt(device,job,{programId:program.id,receipt},localSignal);
-    genericRequire(acknowledgement.accepted===true&&acknowledgement.operationId===receipt.operationId&&
-      acknowledgement.receiptSha256===genericPlanDigest(receipt)&&acknowledgement.persisted===false&&
-      acknowledgement.submissionAuthorized===false,'PC_INPUT_RECEIPT_UNCONFIRMED');
-    journal.acknowledgedOperations=[...(journal.acknowledgedOperations??[]),receipt.operationId];
-  };
+  const acknowledgeReceipt=receipt=>deliverGenericReceipt({transport,device,job,program,receipt,journal,signal:localSignal,
+    persist:()=>persist('receipt_delivery')});
   const preserve=async reason=>{
     if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
       reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
@@ -467,7 +463,6 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       if(!['done','needs_user_input'].includes(receipt.action)) {
         await persist('receipt_pending');
-        await acknowledgeReceipt(receipt);
         if(clickTargetSha256&&receipt.writeAttempted&&!receipt.alreadyMatched&&!receipt.saveRequested)
           journal.clickProgress.dispatches.push({targetSha256:clickTargetSha256,operationId:receipt.operationId,sequence});
         if(receipt.saveRequested&&protocol?.state.recovery){
@@ -481,6 +476,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           genericRequire(!prior||prior.sourceRecordRef===material.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
           journal.sourceBindings[receipt.sourceScopeKey]??={sourceRecordRef:material.sourceRecordRef,sourceScopeKey:receipt.sourceScopeKey,receipt:structuredClone(receipt)};
         }
+        // 화면 대조·출처 기록은 전송 결과와 분리한다. ACK 장애 뒤에도 같은 입력을 반복하지 않는다.
+        await persist('action_verified_locally');
+        await acknowledgeReceipt(receipt);
         await persist('action_verified');
       }
       if(['done','needs_user_input'].includes(receipt.action)){

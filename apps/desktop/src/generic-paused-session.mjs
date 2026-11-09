@@ -3,6 +3,7 @@ import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { inspectGenericSelectedFiles } from './generic-file-selection.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericDigest,genericPlanDigest,genericRequire } from './generic-action-policy.mjs';
+import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 
 const key=job=>'generic-job-'+job.id;
 const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
@@ -68,13 +69,19 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       catch(error){if(error.message?.startsWith('PC_APP_'))throw error;return {available:false,browserPreserved:false,
         persisted:false,resumeAuthorized:false,reason:'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE'};}
     },
-    async inspect({device,job,assertOwner}){
+    async inspect({device,job,assertOwner,transport,signal}){
       const row=await valid(device,job,assertOwner),page=row.session.page;
       genericRequire(new URL(page.url()).origin===row.program.origin&&!await inputAuthenticationRequired(page,row.program.origin),
         'PC_GENERIC_RESUME_LOGIN_REQUIRED');
       genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'),
         'PC_GENERIC_RESUME_ACTION_UNCONFIRMED');
       const acknowledged=new Set(row.journal.acknowledgedOperations??[]);
+      if(transport)for(const receipt of row.receipts){
+        if(acknowledged.has(receipt.operationId))continue;
+        await assertOwner();
+        await deliverGenericReceipt({transport,device,job:row.job,program:row.program,receipt,journal:row.journal,signal,persist:()=>write(row)});
+        acknowledged.add(receipt.operationId);
+      }
       genericRequire(row.receipts.every(receipt=>acknowledged.has(receipt.operationId)),'PC_GENERIC_RESUME_ACK_MISSING');
       genericRequire(!row.receipts.some(receipt=>receipt.saveRequested),'PC_GENERIC_RESUME_SAVE_REQUIRES_RECHECK');
       const expectations=row.journal.readbackExpectations??[];
