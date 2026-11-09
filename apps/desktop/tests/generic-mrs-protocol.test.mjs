@@ -265,6 +265,15 @@ for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보
   source=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=4;c.height=5;c.getContext('2d').fillRect(0,0,4,5);return c.toDataURL('image/png').split(',')[1];}),'base64');
   protocol=await createGenericMrsProtocol({page,journal,persist:async s=>events.push(s),assertCurrent:async()=>{},assertPublicUrl:async()=>{},
    recoverPhoto:reuse?async()=>({uid:'synthetic-uid',name:'synthetic.png',size:source.length,sha256:genericHash(source),mimeType:'image/png',systemItem:117}):undefined});
+  if(reuse){
+   const refresh={url:()=>target.pageUrl.split('/v1/')[0]+'/jobflex-auth/v1/applicant/token',method:()=>'POST',postData:()=>null,
+    redirectedFrom:()=>null,isNavigationRequest:()=>false,frame:()=>page.mainFrame()};let refreshes=0;
+   const route={fetch:async options=>{assert.equal(options.maxRedirects,0);refreshes++;return{ok:()=>true};},fulfill:async()=>{}};
+   assert.equal(await protocol.dispatchSessionMaintenance({request:refresh,route}),true);assert.equal(refreshes,1);
+   for(const change of [{postData:()=>'{"password":"synthetic"}'},{redirectedFrom:()=>({})},{frame:()=>({})}])
+    await assert.rejects(()=>protocol.dispatchSessionMaintenance({request:{...refresh,...change},route}),/LOGIN_REFRESH_CHANGED/);
+   assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+'?other=1'},route}),false);assert.equal(refreshes,1);
+  }
   const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,
    assertPublicUrl:async()=>{},assertCurrent:async()=>{},authorize:async p=>{plan=p;return {leaseId:'lease',requestSha256:genericPlanDigest(p),requests:[],expiresAt:new Date(Date.now()+55000).toISOString()};}});

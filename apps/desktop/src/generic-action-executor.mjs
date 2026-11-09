@@ -290,7 +290,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await journal.complete(receipt);return receipt;
   } catch(error) {
     snapshot.used=snapshot.used||attempted;
-    if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED'}).catch(()=>{});
+    if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
+      ...(error.networkFailure?{networkFailure:error.networkFailure}:{})}).catch(()=>{});
     throw error;
   } finally {
     snapshot.busy=false;for(const item of payloads)item.buffer.fill(0);await lease?.close();await requestEvidence?.nativeForm?.close();
