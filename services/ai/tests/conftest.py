@@ -5,7 +5,8 @@ from app import recommend
 
 
 @pytest.fixture(autouse=True)
-def _reset_recommend_caches():
+def _reset_recommend_caches(monkeypatch):
+    monkeypatch.setattr(recommend, "PERSIST", False)   # 시험이 실제 데이터 폴더에 캐시 파일을 쓰지 않게
     recommend.reset_caches()
     yield
     recommend.reset_caches()

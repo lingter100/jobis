@@ -12,10 +12,12 @@
 """
 import json
 import math
+import os
 import re
 import threading
 import time
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import numpy as np
 
@@ -134,11 +136,51 @@ def _central_facts(con, row_ids, batch=200):
     return out, len(failed)
 
 
-# 중앙 분석 값은 직무별로 잠시 재사용한다(EXP-0167). 목록 캐시가 바뀔 때마다 진행 중 직무 약 1만1천 개를 중앙 MySQL에서
+# 중앙 분석 값은 직무별로 재사용한다(EXP-0167). 목록 캐시가 바뀔 때마다 진행 중 직무 약 1만1천 개를 중앙 MySQL에서
 # 다시 읽으면 40초 넘게 걸렸다. 키는 (행 ID, 지금 원문 주소)라 주소가 바뀐 공고는 다시 읽는다. 없음(분석 없음)도 기억한다.
-CENTRAL_FACTS_TTL = 1800
+# 새 분석은 주로 GPU 작업자의 로컬 분석(매번 읽음)으로 들어오므로, 중앙 값은 6시간까지 늦게 반영돼도 된다.
+# 배포로 AI가 재시작돼도 다시 읽지 않도록 수집 DB 옆(같은 데이터 볼륨)에 파일로 남긴다.
+CENTRAL_FACTS_TTL = 6 * 3600
+PERSIST = True
+CACHE_FILE_NAME = "recommend_central_facts.json"
 _central_cache: dict = {}
 _central_cache_lock = threading.Lock()
+_disk = {"loaded": None}
+
+
+def _cache_file(con):
+    try:
+        path = con.execute("PRAGMA database_list").fetchone()[2]
+    except Exception:  # noqa: BLE001 -- 경로를 모르면 파일 캐시 없이 동작한다
+        return None
+    return Path(path).parent / CACHE_FILE_NAME if path else None
+
+
+def _load_disk(path):
+    """처음 한 번 파일 캐시를 메모리로 올린다(_central_cache_lock 안에서 부른다)."""
+    if not PERSIST or path is None or _disk["loaded"] == path:
+        return
+    _disk["loaded"] = path
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))["items"]
+        for rid, url, at, value in items:
+            _central_cache.setdefault((rid, url), (at, value))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def _save_disk(path, now):
+    if not PERSIST or path is None:
+        return
+    with _central_cache_lock:
+        items = [[rid, url, at, value] for (rid, url), (at, value) in _central_cache.items()
+                 if now - at < CENTRAL_FACTS_TTL]
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        print(f"[recommend] 분석 값 캐시 저장 실패: {type(exc).__name__}", flush=True)
 
 
 def _urls(con, row_ids):
@@ -152,10 +194,12 @@ def _urls(con, row_ids):
 
 def _cached_central_facts(con, row_ids, now=None):
     """(facts, 실패 묶음 수, 중앙에서 새로 읽은 직무 수). 캐시가 신선한 직무는 중앙을 다시 읽지 않는다."""
-    now = time.monotonic() if now is None else now
+    now = time.time() if now is None else now
     urls = _urls(con, row_ids)
     keys = {rid: (rid, urls.get(rid)) for rid in row_ids}
+    path = _cache_file(con)
     with _central_cache_lock:
+        _load_disk(path)
         fresh = {rid: _central_cache[k] for rid, k in keys.items()
                  if k in _central_cache and now - _central_cache[k][0] < CENTRAL_FACTS_TTL}
     missing = [rid for rid in row_ids if rid not in fresh]
@@ -165,6 +209,8 @@ def _cached_central_facts(con, row_ids, now=None):
             # 일부 묶음이 실패했으면 어느 직무가 빠졌는지 모르므로 '분석 없음'은 기억하지 않는다
             if rid in facts or not failed:
                 _central_cache[keys[rid]] = (now, facts.get(rid))
+    if missing:
+        _save_disk(path, now)
     out = {rid: value for rid, (_, value) in fresh.items() if value is not None}
     out.update(facts)
     return out, failed, len(missing)
@@ -174,6 +220,7 @@ def reset_caches():
     """시험·운영 점검용: 중앙 분석 값 캐시와 현재 색인을 비운다."""
     with _central_cache_lock:
         _central_cache.clear()
+        _disk["loaded"] = None
     with _lock:
         _state.update(engine=None, building=False)
 

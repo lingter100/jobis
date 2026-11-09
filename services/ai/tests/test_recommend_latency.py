@@ -82,3 +82,22 @@ def test_partial_failure_does_not_remember_missing_as_no_analysis(tmp_path, monk
     recommend.load_facts(con, [1])
     recommend.load_facts(con, [1])
     assert calls == [[1], [1]]                                               # 실패한 묶음은 다음에 다시 읽는다
+
+
+def test_central_facts_survive_restart_through_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    monkeypatch.setattr(recommend, "PERSIST", True)
+    con = db.connect()
+    db.upsert(con, "rallit", "1", "개발자", "가사", "https://x/1", due="2099-10-30")
+    con.commit()
+    asked = []
+
+    def central(_con, ids):
+        asked.append(list(ids))
+        return {1: recommend.compact({"jobs": []})}, 0
+    monkeypatch.setattr(recommend, "_central_facts", central)
+    recommend.load_facts(con, [1])
+    assert (tmp_path / recommend.CACHE_FILE_NAME).exists()
+    recommend.reset_caches()                       # 배포로 AI가 다시 시작된 상황
+    facts, source = recommend.load_facts(con, [1])
+    assert asked == [[1]] and list(facts) == [1] and source.endswith("cached(1)")
