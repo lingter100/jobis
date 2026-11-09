@@ -115,7 +115,9 @@ AI API와 정기 작업자의 새 naive 저장 시각은 Asia/Seoul로 맞췄다
    ```
    - 토큰 원문은 `~/.jobis-workers/analysis.token`(0600)에만 저장된다.
    - 화면에는 `POSTING_ANALYSIS_WORKER_TOKEN_SHA256=<해시>` 한 줄만 나온다. 이 해시는 비밀이 아니지만 Git에 넣지는 않는다.
-2. **개발 서버 관리자:** 그 한 줄을 `/etc/jobis/dev-ai.env`에 추가하고 AI 컨테이너를 다시 만든다.
+2. **배포 설정:** 그 한 줄을 `infra/deploy/compose.dev.yml`의 AI `environment`에 넣고 develop에 병합해 배포한다.
+   - 해시는 토큰 원문이 아니어서 배포 설정에 둘 수 있다(2026-11-09 적용).
+   - 서버 비밀 설정(`/etc/jobis/dev-ai.env`)에 넣어도 되지만, 둘 다 있으면 compose 값이 우선한다.
    - 다음 develop 배포 때 반영돼도 된다.
    - 값이 없으면 작업자 경로는 404이고, 화면은 기존 중앙 분석만 읽는다.
 3. **GPU:** ADR-0143 터널(GPU 127.0.0.1:30443 → 개발 서버 127.0.0.1:28443)을 켠다.

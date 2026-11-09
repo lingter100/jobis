@@ -17,6 +17,10 @@ services:
     environment:
       # 기존 중앙 분석을 표로 읽는 기능은 개발 환경에서만 활성화한다.
       POSTING_FORMAT_ENABLED: "1"
+      # GPU 작업자 토큰의 SHA-256 해시(ADR-0147·0148). 토큰 원문이 아니며 원문은 GPU ~/.jobis-workers에만 있다.
+      # 해시로는 토큰을 만들 수 없으므로 서버 접속 없이 배포 설정에 둔다. 교체는 GPU에서 worker_token.py로 새로 만든 뒤 이 값만 바꾼다.
+      NL_WORKER_TOKEN_SHA256: "008d9232f7c7cf0a1b14f546fad1211fa022eec3c16ca31fc17402f68b2decef"
+      POSTING_ANALYSIS_WORKER_TOKEN_SHA256: "96450a2c68099f0ca17c0085588fb5cb61aef27aa46af06a48e2a01529886ac0"
 
 networks:
   dev-database:
