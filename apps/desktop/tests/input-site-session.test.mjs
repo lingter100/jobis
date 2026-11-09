@@ -7,8 +7,20 @@ import {
   scopedInputState,
   captureInputState,
   restoreInputTabState,
+  inputReadbackState,
 } from "../src/input-site-session.mjs";
 import { inputPageRequestAllowed } from "../src/input-page-policy.mjs";
+
+test('MRS 새 연결은 최신 인증만 사용하고 입력 캐시와 다른 출처는 복제하지 않는다',()=>{
+  const url='https://wins21.recruiter.co.kr/v1/applicant/resume-form/123?step=1';
+  const baseline={cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[{name:'nmrs-access-token',value:'old-synthetic'}]}]};
+  const current={cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[
+    {name:'nmrs-access-token',value:'current-synthetic'},{name:'draft',value:'unsaved-synthetic'}]},
+    {origin:'https://other.example',localStorage:[{name:'nmrs-access-token',value:'unrelated'}]}]};
+  const original=structuredClone(current),result=inputReadbackState(baseline,current,url);
+  assert.deepEqual(result,{cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[{name:'nmrs-access-token',value:'current-synthetic'}]}]});
+  assert.deepEqual(current,original);assert.throws(()=>inputReadbackState(baseline,{cookies:[],origins:[]},url),/PC_LOGIN_REQUIRED/);
+});
 
 const now = Date.parse("2026-10-31T00:00:00Z");
 const origin = "https://careers.example.test";

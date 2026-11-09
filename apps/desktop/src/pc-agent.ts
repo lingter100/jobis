@@ -7,7 +7,7 @@ import { InputJobClient } from "./input-job-client.mjs";
 import { ApprovedInputClient } from "./approved-input-client.mjs";
 import { runInputJob } from "./input-job-runner.mjs";
 import { openInputPage, openInputLogin, openInputReadback, openInteractiveInputReadback } from "./input-page-browser.ts";
-import { InputSiteSessions,captureInputState,inputSessionPolicy } from "./input-site-session.mjs";
+import { InputSiteSessions,captureInputState,inputSessionPolicy,inputReadbackState } from "./input-site-session.mjs";
 import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
 import { DraftJobClient } from "./draft-job-client.mjs";
@@ -250,8 +250,7 @@ export class PcAgent {
           await check();
           const baseline=await new InputSiteSessions(this.store).load(device,job.applicationUrl);
           const current=await captureInputState(sourcePage,inputSessionPolicy(applicationUrl));
-          // 입력 후 로컬 draft cache를 복제하지 않는다. 인증 쿠키만 갱신하고 이전 보호 세션을 사용한다.
-          return openInputReadback(applicationUrl,this.executablePath,signal,{...baseline,cookies:current.cookies,origins:baseline?.origins??[]});
+          return openInputReadback(applicationUrl,this.executablePath,signal,inputReadbackState(baseline,current,applicationUrl));
         },
         openPage:async(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>,existingSession?:any)=>observe(await openAuthenticatedInput({
           job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,existingSession,

@@ -108,6 +108,18 @@ export async function captureInputState(page,policy){
   return scopedInputState(state,policy);
 }
 
+/** 입력 결과 캐시는 복제하지 않는다. MRS가 갱신한 인증 토큰 한 개만 새 연결에 전달한다. */
+export function inputReadbackState(baseline,current,url){
+  const policy=inputSessionPolicy(url),scoped=scopedInputState(current,policy);
+  if(policy.origin==='https://wins21.recruiter.co.kr'){
+    const tokens=scoped.origins.flatMap(row=>row.origin===policy.origin?
+      row.localStorage.filter(item=>item.name==='nmrs-access-token'):[]);
+    require(tokens.length===1&&typeof tokens[0].value==='string'&&tokens[0].value.length>0&&tokens[0].value.length<=16384,'PC_LOGIN_REQUIRED');
+    return {cookies:scoped.cookies,origins:[{origin:policy.origin,localStorage:tokens}]};
+  }
+  return {...baseline,cookies:scoped.cookies,origins:baseline?.origins??[]};
+}
+
 /** 새 탭의 같은 회사 출처에서만 복원한다. 다른 출처·하위 프레임에는 전달하지 않는다. */
 export async function restoreInputTabState(context,state,policy){
   const rows=scopedInputState(state,policy).sessionStorage;
