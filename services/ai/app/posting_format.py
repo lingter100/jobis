@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app import analysis_lookup
 from app.ai import central_analysis, posting_table
 from app.ai.posting_source import DocumentError, inspect_input, raw_object
 from app.ai.v3_payload import InvalidOutput
@@ -33,7 +34,10 @@ class FormatService:
         return {**dict(row), 'raw': row['raw'] or '{}', 'url': row['url'] or ''}
 
     def analysis(self, job):
-        return central_analysis.read([job])[job['id']]
+        # GPU 작업자가 넣은 개발 DB 분석을 먼저, 없으면 중앙 분석을 읽는다 (ADR-0148)
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + '?mode=ro', uri=True)) as con:
+            local = analysis_lookup.local_results(con, [job])
+        return analysis_lookup.read(local, [job])[job['id']]
 
     def status(self, row_id):
         try:

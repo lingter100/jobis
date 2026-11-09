@@ -13,13 +13,13 @@ from contextlib import asynccontextmanager, closing
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import images, nl_jobs, nl_query, recommend, semantic, worker_auth
+from app import analysis_lookup, analysis_worker, images, nl_jobs, nl_query, recommend, semantic, worker_auth
 from app.ai import central_analysis
 from app.ai.automation_model_relay import router as automation_model_relay_router, start_model_relay_from_env
 from app.ai.cover_letter_router import router as cover_letter_router
@@ -433,6 +433,69 @@ def nl_worker_result(job_id: Annotated[str, Field(max_length=20)], body: WorkerR
     return {"ok": True}
 
 
+# 매일 새 공고 분석: GPU 작업자가 분석이 없는 공고를 받아 가고 결과를 돌려준다 (S15P31B103-332, ADR-0148)
+POSTING_ANALYSIS_WORKER_TOKEN_SHA256 = worker_auth.configured("POSTING_ANALYSIS_WORKER_TOKEN_SHA256")
+ANALYSIS_RESULT_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _analysis_worker(request: Request):
+    """본문 검사(422)보다 먼저 인증한다. 토큰이 틀리면 경로 존재도 알리지 않는다(404)."""
+    if not worker_auth.check(POSTING_ANALYSIS_WORKER_TOKEN_SHA256, request.headers.get("x-analysis-worker-token", "")):
+        raise HTTPException(404, detail="Not Found")
+    if int(request.headers.get("content-length") or 0) > ANALYSIS_RESULT_MAX_BYTES:
+        raise HTTPException(413, detail="결과 묶음이 너무 큽니다.")
+
+
+@app.get("/api/v1/analysis-worker/pending", dependencies=[Depends(_analysis_worker)])
+def analysis_worker_pending(limit: Annotated[int, Query(ge=1, le=500)] = 100):
+    """분석이 필요한 진행 중 직무 공고(최근 공고 먼저). 공고 원문은 주지 않는다(작업자는 공개 상세 API로 읽는다)."""
+    try:
+        central = analysis_worker.central_ok_keys()
+    except central_analysis.AnalysisUnavailable as exc:
+        raise HTTPException(503, detail={"code": exc.code}, headers={"Retry-After": "300"}) from None
+    con = _connect()
+    try:
+        items, total = analysis_worker.pending(con, _cache_entry(con, since=date.today())["items"], central, limit)
+        return {"items": items, "total": total, **analysis_worker.summary(con)}
+    finally:
+        con.close()
+
+
+class AnalysisResultItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rowId: int = Field(ge=1)
+    url: str = Field(min_length=1, max_length=2000)
+    status: Literal["ok", "failed"]
+    inputMode: Literal["text", "image"] | None = None
+    label: dict | None = None
+    error: str | None = Field(default=None, max_length=200)
+    analyzedAt: str | None = Field(default=None, max_length=40)
+
+
+class AnalysisResults(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")
+    model: str = Field(min_length=1, max_length=200)
+    promptVersion: str | None = Field(default=None, max_length=100)
+    postprocessVersion: str | None = Field(default=None, max_length=40)
+    items: list[AnalysisResultItem] = Field(min_length=1, max_length=50)
+
+
+@app.post("/api/v1/analysis-worker/results", dependencies=[Depends(_analysis_worker)])
+def analysis_worker_results(body: AnalysisResults):
+    """결과를 개발 수집 DB에 넣는다. 저장 기준은 app/analysis_worker.py의 store를 따른다."""
+    con = _connect()
+    try:
+        return analysis_worker.store(con, body.run, body.model, body.promptVersion, body.postprocessVersion,
+                                     [it.model_dump() for it in body.items])
+    except sqlite3.OperationalError as exc:
+        if "locked" in str(exc) or "busy" in str(exc):
+            raise HTTPException(503, detail={"code": "ANALYSIS_STORE_BUSY"}, headers={"Retry-After": "30"}) from None
+        raise
+    finally:
+        con.close()
+
+
 @app.get("/api/v1/job-postings/{posting_id}/similar")
 def similar(posting_id: str, limit: Annotated[int, Query(ge=1, le=30)] = 10):
     """비슷한 공고 추천: 이 공고 직무들의 임베딩 평균과 가까운 다른 회사 공고."""
@@ -475,6 +538,7 @@ def posting_analysis(posting_id: str):
         position_ids = {pos["rowId"]: pos["id"] for pos in item["positions"]}
         local_rows = [row for row in local_rows
                       if position_ids[row["id"]] == f"{row['source']}-{row['source_id']}-1"]
+        local_found = analysis_lookup.local_results(con, local_rows)  # GPU 작업자가 넣은 개발 DB 분석 (ADR-0148)
     except sqlite3.Error:
         raise HTTPException(503, detail={"code": "ANALYSIS_LOCAL_SOURCE_UNAVAILABLE",
                                         "message": "공고 저장소의 조회 준비가 완료되지 않았습니다."},
@@ -482,7 +546,7 @@ def posting_analysis(posting_id: str):
     finally:
         con.close()
     try:
-        found = central_analysis.read(local_rows)
+        found = analysis_lookup.read(local_found, local_rows)
     except central_analysis.AnalysisUnavailable as exc:
         raise HTTPException(503, detail={"code": exc.code, "message": "분석 저장소를 조회할 수 없습니다. 잠시 후 다시 시도하세요."},
                             headers={"Retry-After": "5"}) from None
@@ -491,7 +555,7 @@ def posting_analysis(posting_id: str):
     return {
         "postingId": item["id"],
         "notice": ANALYSIS_NOTICE,
-        "analysisSource": "central_mysql",
+        "analysisSource": "local+central_mysql" if local_found else "central_mysql",
         "positions": [{"positionId": pos["id"], "rowId": pos["rowId"], **found.get(pos["rowId"], pending)}
                       for pos in item["positions"]],
     }
