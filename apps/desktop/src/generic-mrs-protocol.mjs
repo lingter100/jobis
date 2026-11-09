@@ -161,12 +161,13 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_BASELINE_SERVER_CHANGED');evidence.mrsDraft=true;
   }
  }
- async function dispatchClick(t){
+ async function dispatchClick(t,beforeNavigate){
   if(!t.readOnlyStage)return null;
   await assertPage();const nav=t.readOnlyStage;
   fail(isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length&&
    nav.stepsSha256===genericPlanDigest(await stageButtons())&&nav.baselineSha256===genericPlanDigest(await readMrsState(page,target)),
    'PC_GENERIC_MRS_UNSAVED_STAGE');
+  await beforeNavigate?.();
   await navigateSavedInputStage(page,nav,assertCurrent);
   await assertCurrent();fail(page.url()===nav.to,'PC_GENERIC_MRS_STEP_CHANGED');
   return {adapter:GENERIC_MRS_ADAPTER,mode:'saved_stage_read_only',...nav};

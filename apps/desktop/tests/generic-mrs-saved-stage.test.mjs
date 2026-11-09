@@ -8,7 +8,7 @@ import {createGenericActionPolicy,genericPlanDigest} from '../src/generic-action
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {handleInputDialog} from '../src/input-navigation-guard.mjs';
 
-for(const mode of ['clean','untracked','changed-config','changed-principal'])test('저장된 단계의 읽기 이동: '+mode,async()=>{
+for(const mode of ['clean','untracked','changed-config','changed-principal','late-edit'])test('저장된 단계의 읽기 이동: '+mode,async()=>{
  const browser=await chromium.launch({headless:true});let snapshot,policy;let writes=0;
  const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/123?step=1');
  const original={recruitNoticeSn:123,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'synthetic'}}};
@@ -37,9 +37,11 @@ for(const mode of ['clean','untracked','changed-config','changed-principal'])tes
    assertCurrent:async()=>{},assertPublicUrl:async()=>{},verifyRequest:protocol.verifyRequest,
    authorize:async plan=>({leaseId:'cpu',requestSha256:genericPlanDigest(plan),expiresAt:new Date(Date.now()+60000).toISOString(),requests:[]})});
   snapshot=await captureGenericActionPage(page,scope);const next=snapshot.observation.elements.find(x=>x.name==='다음');
-  const run=()=>executeGenericAction({page,snapshot,action:{action:'click',element_ref:next.ref},checkAction:policy.checkAction,
+  const checkAction=async plan=>{const lease=await policy.checkAction(plan),consume=lease.consume;
+   lease.consume=async()=>{await consume();if(mode==='late-edit')await page.getByRole('textbox',{name:'선택 항목',exact:true}).fill('late-unapproved');};return lease;};
+  const run=()=>executeGenericAction({page,snapshot,action:{action:'click',element_ref:next.ref},checkAction,
    journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
-  if(mode==='untracked'){await assert.rejects(run,/UNSAVED_STAGE/);assert.equal(page.url(),target.pageUrl);}
+  if(['untracked','late-edit'].includes(mode)){await assert.rejects(run,mode==='untracked'?/UNSAVED_STAGE/:/PAGE_CHANGED/);assert.equal(page.url(),target.pageUrl);}
   else{
    const receipt=await run();assert.equal(receipt.network.writeRequests,0);assert.equal(receipt.stepSaveRequested,undefined);
    assert.equal(receipt.readOnlyStepNavigation.mode,'saved_stage_read_only');

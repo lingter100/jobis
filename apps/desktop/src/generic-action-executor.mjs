@@ -214,7 +214,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       attempted=true;receipt.writeAttempted=true;
       try{
       if(operation==='click') {
-        const navigation=await context.protocol?.dispatchClick?.(target);
+        const navigation=await context.protocol?.dispatchClick?.(target,async()=>{
+          await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
+        });
         if(navigation)receipt.readOnlyStepNavigation=navigation;
         else await target.handle.click({timeout:5000});
       }
