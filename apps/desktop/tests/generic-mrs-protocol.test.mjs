@@ -270,9 +270,12 @@ for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보
     redirectedFrom:()=>null,isNavigationRequest:()=>false,frame:()=>page.mainFrame()};let refreshes=0;
    const route={fetch:async options=>{assert.equal(options.maxRedirects,0);refreshes++;return{ok:()=>true};},fulfill:async()=>{}};
    assert.equal(await protocol.dispatchSessionMaintenance({request:refresh,route}),true);assert.equal(refreshes,1);
+   assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+'?scope=write'},route}),true);assert.equal(refreshes,2);
    for(const change of [{postData:()=>'{"password":"synthetic"}'},{redirectedFrom:()=>({})},{frame:()=>({})}])
     await assert.rejects(()=>protocol.dispatchSessionMaintenance({request:{...refresh,...change},route}),/LOGIN_REFRESH_CHANGED/);
-   assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+'?other=1'},route}),false);assert.equal(refreshes,1);
+   for(const query of ['?other=1','?scope=admin','?scope=write&scope=write','?scope=write&other=1'])
+    assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+query},route}),false);
+   assert.equal(refreshes,2);
   }
   const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,

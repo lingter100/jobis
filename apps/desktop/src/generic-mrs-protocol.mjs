@@ -227,7 +227,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  }
  async function dispatchSessionMaintenance({route,request}){
   // 실제 양식은 쿠키만으로 토큰을 갱신한다. 로그인 본문/다른 주소/리다이렉트는 이 경로에 넣지 않는다.
-  if(![MRS_ORIGIN+'/app/applicant/v2/keepLogin',MRS_ORIGIN+'/jobflex-auth/v1/applicant/token'].includes(request.url()))return false;
+  const refreshUrl=new URL(request.url());
+  const scopedToken=refreshUrl.origin===MRS_ORIGIN&&refreshUrl.pathname==='/jobflex-auth/v1/applicant/token'&&
+   [...refreshUrl.searchParams].length===1&&refreshUrl.searchParams.get('scope')==='write';
+  if(!scopedToken&&![MRS_ORIGIN+'/app/applicant/v2/keepLogin',MRS_ORIGIN+'/jobflex-auth/v1/applicant/token'].includes(request.url()))return false;
   fail(request.method()==='POST'&&!request.postData()&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
    request.frame()===page.mainFrame(),'PC_LOGIN_REFRESH_CHANGED');await assertPage();
   const response=await route.fetch({maxRedirects:0,timeout:15000});fail(response.ok(),'PC_LOGIN_EXPIRED');

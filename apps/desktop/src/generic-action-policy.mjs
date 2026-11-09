@@ -29,6 +29,18 @@ export function approvedPageAsset(request, allowedOrigin) {
   try{return new URL(request.frame().url()).origin===allowedOrigin;}catch{return false;}
 }
 
+/** 알려진 측정 전송은 계속 차단한다. 입력/저장 요청으로 승인하거나 그 실패로 오인하지 않는다. */
+export function blockedGenericTelemetry(request,allowedOrigin){
+  if(request.method()!=='POST'||request.isNavigationRequest()||request.redirectedFrom()||!['fetch','xhr','ping'].includes(request.resourceType()))return false;
+  try{
+    const url=new URL(request.url());
+    if(url.protocol!=='https:'||url.port||url.username||url.password||url.origin===allowedOrigin||
+      new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    return /^o[0-9]+\.ingest\.(?:us\.|de\.)?sentry\.io$/.test(url.hostname)&&/^\/api\/[0-9]+\/envelope\/$/.test(url.pathname)||
+      ['www.google-analytics.com','www.google.com'].includes(url.hostname)&&url.pathname==='/g/collect';
+  }catch{return false;}
+}
+
 /** 입력 전 공고 화면을 만드는 공개 조회만 허용한다. 다른 출처로 로그인 정보나 자료를 보내지 않는다. */
 async function publicEntryRead(request, allowedOrigin) {
   if(request.method()!=='GET'||request.isNavigationRequest()||!['xhr','fetch'].includes(request.resourceType()))return false;
@@ -131,6 +143,9 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const method = request.method();
     const irreversible = genericIrreversibleUrl(url);
     const read = ['GET','HEAD','OPTIONS'].includes(method);
+    if(!irreversible&&blockedGenericTelemetry(request,allowedOrigin)){
+      blocked.push('TELEMETRY_BLOCKED');if(active)active.telemetryBlocked++;return route.abort();
+    }
     if(read&&request.isNavigationRequest()&&active?.evidence?.nativeForm){
       const prior=request.redirectedFrom();
       const savedRedirect=method==='GET'&&url.origin===allowedOrigin&&request.frame()===active.evidence.nativeForm.frame&&
@@ -252,7 +267,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       let consumed = false, ended = false;
       const state = {expiresAt: expiry, grants, blocked: [], writes: [],pending:new Set(),lastActivity:Date.now(),
         leaseId:authorization.leaseId,plan,evidence:null,authorizing:new Set(),used:new Set(),sent:new WeakMap(),requestCount:0,
-        entryOnly:false,entryExternalBlocked:0,entryAuthBlocked:0};
+        entryOnly:false,entryExternalBlocked:0,entryAuthBlocked:0,telemetryBlocked:0};
       const lease = {
         requestSha256: expected,
         bindEvidence(evidence){genericRequire(!consumed&&!ended&&!state.evidence,'PC_GENERIC_EVIDENCE_ALREADY_BOUND');state.evidence=evidence;},
@@ -279,6 +294,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
                 blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked,
                 blockedAuthenticationRequests:state.entryAuthBlocked}});
           return {writeRequests: state.writes.length, requestHashes: state.writes,
+            ...(state.telemetryBlocked?{blockedTelemetryRequests:state.telemetryBlocked}:{}),
             ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true,
               blockedExternalRequests:state.entryExternalBlocked,
               ...(state.entryAuthBlocked?{blockedAuthenticationRequests:state.entryAuthBlocked}:{})}}:{})};

@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {blockedGenericTelemetry,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {chromium} from 'playwright';
+
+const origin='https://forms.example.test';
+const request=url=>({url:()=>url,method:()=>'POST',isNavigationRequest:()=>false,redirectedFrom:()=>null,
+ resourceType:()=>'fetch',frame:()=>({url:()=>origin+'/draft'})});
+test('측정 전송 분류는 저장·제출·인증·다른 호스트 요청으로 확장되지 않는다',()=>{
+ for(const url of ['https://o123.ingest.us.sentry.io/api/456/envelope/','https://www.google-analytics.com/g/collect'])
+  assert.equal(blockedGenericTelemetry(request(url),origin),true);
+ for(const url of [origin+'/g/collect','https://sentry.io.evil.test/api/456/envelope/','https://o123.ingest.us.sentry.io/api/456/submit/',
+  'https://other.test/g/collect','https://www.google.com/login','https://www.google.com:8443/g/collect'])
+  assert.equal(blockedGenericTelemetry(request(url),origin),false);
+ const good=request('https://www.google.com/g/collect');
+ for(const changed of [{isNavigationRequest:()=>true},{redirectedFrom:()=>({})},{method:()=>'PUT'},{frame:()=>({url:()=>'https://other.test'})}])
+  assert.equal(blockedGenericTelemetry({...good,...changed},origin),false);
+});
+test('측정 요청은 외부로 보내지 않고 차단 횟수를 남기며 실제 미승인 저장은 실패한다',async()=>{
+ const browser=await chromium.launch({headless:true});let policy;
+ try{
+  const context=await browser.newContext(),page=await context.newPage();
+  await page.route(origin+'/**',r=>r.fulfill({contentType:'text/html',body:'<input aria-label="name">'}));
+  await page.goto(origin+'/draft');await page.unroute(origin+'/**');
+  policy=await createGenericActionPolicy({context,page,allowedOrigin:origin,assertCurrent:async()=>{},assertPublicUrl:async()=>{},
+   authorize:async plan=>({requestSha256:genericPlanDigest(plan),requests:[],expiresAt:new Date(Date.now()+20000).toISOString()})});
+  const fetchBlocked=url=>page.evaluate(async url=>{try{await fetch(url,{method:'POST',body:'synthetic'});return false;}catch{return true;}},url);
+  let lease=await policy.checkAction({operation:'fill'});await lease.consume();
+  assert.equal(await fetchBlocked('https://o123.ingest.us.sentry.io/api/456/envelope/'),true);
+  assert.deepEqual(await lease.verify(),{writeRequests:0,requestHashes:[],blockedTelemetryRequests:1});await lease.close();
+  lease=await policy.checkAction({operation:'fill'});await lease.consume();
+  assert.equal(await fetchBlocked(origin+'/save'),true);
+  await assert.rejects(()=>lease.verify(),/BLOCKED_OR_EXPIRED/);await lease.close();
+ }finally{await policy?.close();await browser.close();}
+});
