@@ -26,6 +26,12 @@ export function describeMrsBasicElement(element,spec){
  }
  const shown=e=>e.isConnected&&e.checkVisibility({visibilityProperty:true})&&!e.disabled;
  if(!shown(element)||element.readOnly)return null;
+ if(spec.mode==='address'){
+  if(element.tagName!=='BUTTON'||element.textContent.trim()!=='주소입력')return null;
+  const inputs=[...box.querySelectorAll('input')].filter(e=>e.name===spec.name);
+  if(inputs.length!==1)throw Error('PC_INPUT_MRS_FIELD_CHANGED');
+  return {value:inputs[0].value};
+ }
  // 기간 단축 버튼은 입력칸이 아니다. 승인 날짜를 직접 입력하므로 계산 버튼을 필수값으로 취급하지 않는다.
  if(spec.mode==='date'&&element.tagName==='BUTTON'&&/^\d+\s*(?:개월|년|months?|years?)$/i.test(element.textContent.trim())){
   if(exactScope&&[...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder).length===1)return {auxiliary:true};

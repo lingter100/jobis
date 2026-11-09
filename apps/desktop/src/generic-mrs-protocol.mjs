@@ -11,6 +11,7 @@ import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mr
 import {draftManifestHash} from './draft-save-runner.mjs';
 import {describeGenericElement} from './generic-action-observer.mjs';
 import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT} from './generic-action-policy.mjs';
+import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-address.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
 const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
@@ -37,6 +38,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  const recoveryReadUrls=new Set();
+ let addressLookupSource=null;
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  const isStepSave=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
@@ -75,14 +77,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   fail(matches.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
   if(matches.length){
    const {basic,dom}=matches[0],old=mrsBasicStored(at(before,basic.path),basic),recorded=state.fields[basic.name];
+   if(basic.mode==='address'&&state.addressSelections?.[basic.name])dom.value=await readMrsAddress(page,basic,state.addressSelections[basic.name]);
    const expected=recorded?mrsBasicProjection(recorded.text,basic):old;
    if(expected!==''){
     fail(dom.option?dom.value===(dom.option.label===expected):dom.value===expected,'PC_GENERIC_BASELINE_VALUE_CHANGED');
     if(!includeRecorded||!recorded)return {preserved:true,bindingSha256:draftManifestHash(basic)};
    }
-   const binding={name:basic.name,basic,...(basic.options&&!dom.option?{search:true}:{})};
+   const binding={name:basic.name,basic,...((basic.options&&!dom.option||basic.mode==='address')?{search:true}:{})};
    return {binding,meta:{...raw,name:dom.option?.label??basic.label,context:basic.scopes.map(scope=>scope.title).join(' > '),state:dom.value,
-    role:dom.option?'radio':basic.options?'combobox':raw.role,
+    role:dom.option?'radio':basic.options||basic.mode==='address'?'combobox':raw.role,
     ...(basic.options&&!dom.option?{options:basic.options.map(o=>({label:o.label,disabled:false}))}:{})}};
   }
   if(raw.type==='file'){
@@ -103,7 +106,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  }
  async function read(t){
   if(t.protocolBinding.complex)return {...t.meta,state:await readGenericMrsComplex(page,t)};
-  if(t.protocolBinding.basic)return {...t.meta,state:(await readMrsBasicTarget(t)).value};
+  if(t.protocolBinding.basic)return {...t.meta,state:t.protocolBinding.basic.mode==='address'?
+   await readMrsAddress(page,t.protocolBinding.basic,state.addressSelections?.[t.protocolBinding.name]):(await readMrsBasicTarget(t)).value};
   if(t.protocolBinding.photo){const upload=state.uploads[t.protocolBinding.name];fail(upload,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
    let visible=false;const until=Date.now()+5000;
    while(!visible&&Date.now()<until){const group=await page.locator(`[id="${t.protocolBinding.groupSn}"]`).elementHandle();
@@ -123,7 +127,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   fail(mrsBasicStored(at(before,b.path),b)===''&&!state.fields[b.name],'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
   return (await readMrsBasicTarget(t)).value===t.meta.state;
  }
- async function selection(t,text){const value=t.protocolBinding.complex?await readGenericMrsComplex(page,t):(await readMrsBasicTarget(t)).value;
+ async function selection(t,text){const value=t.protocolBinding.complex?await readGenericMrsComplex(page,t):t.protocolBinding.basic.mode==='address'?
+  await readMrsAddress(page,t.protocolBinding.basic,state.addressSelections?.[t.protocolBinding.name]):(await readMrsBasicTarget(t)).value;
   return value===text?{labelVerified:true,serverCodeVerified:false}:null;}
  async function prepare({target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
@@ -163,7 +168,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   const rows=Object.values(state.fields),targets=new Map(),receipts=[];
   for(const row of rows){const b=row.binding;
    targets.set(b.name,{field:b.field??{kind:'TEXT',label:b.basic?.label??b.label,maxLength:b.complex?.maxLength??null},meta:{platformBinding:{platform:'mrs2',name:b.name,...(b.question?{minLength:b.question.minLength}:{})}},
-    ...(b.basic?{mrsBasic:b.basic}:{}),...(b.complex?{mrsComplex:b.complex}:{}),state:{value:row.text}});
+    ...(b.basic?{mrsBasic:b.basic}:{}),...(state.addressSelections?.[b.name]?{mrsAddress:state.addressSelections[b.name]}:{}),
+    ...(b.complex?{mrsComplex:b.complex}:{}),state:{value:row.text}});
    receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.sourceSha256});
   }
   const draft=buildMrsDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,
@@ -250,10 +256,11 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,
-  allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url()),
+  allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url())||
+   addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource),
   // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
   // 단순 click은 자료 없이 포털 옵션을 열어 원문 대조를 건너뛸 수 있다.
-  requiredAction:t=>t?.meta.role==='combobox'&&t.protocolBinding?.basic?.options?.length?'select':null,
+  requiredAction:t=>t?.meta.role==='combobox'&&(t.protocolBinding?.basic?.options?.length||t.protocolBinding?.basic?.mode==='address')?'select':null,
   additionalHandles:(frame,selector)=>frame===page.mainFrame()&&complexCatalog.length?genericMrsRepeatHandles(frame,complexCatalog,selector):[],
   groupLabel:t=>t.protocolBinding?.complex?t.protocolBinding.rowIdentity.title:null,
   addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
@@ -265,10 +272,17 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},
   fill:async(t,text,check)=>{if(t.protocolBinding.question){await check();await t.handle.fill(text,{timeout:5000});return;}
    return t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):fillMrsBasicTarget(t,text,check);},
-  select:(t,text,check)=>t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):selectMrsBasicTarget(page,t,text,check),
+  select:async(t,text,check)=>{
+   if(t.protocolBinding.basic?.mode==='address'){
+    const proof=await selectMrsAddress(page,t,text,check,{allowLookup:source=>{fail(addressLookupSource===null);addressLookupSource=source;return()=>{addressLookupSource=null;};}});
+    state.addressSelections??={};state.addressSelections[t.protocolBinding.name]=proof;await persist('protocol_address_selected');
+    return{labelVerified:true,serverCodeVerified:false};
+   }
+   return t.protocolBinding.complex?applyGenericMrsComplex(page,t,text,check):selectMrsBasicTarget(page,t,text,check);
+  },
   remainingMaterials:materials=>materials,
   expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.option??t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,
-   upload:state.uploads[t.protocolBinding.name]??null}),
+   upload:state.uploads[t.protocolBinding.name]??null,addressSelection:state.addressSelections?.[t.protocolBinding.name]??null}),
   verifyReadbackPreservation:(current,url=target.pageUrl)=>{const saved=url===target.pageUrl?state:journal.protocolSteps?.[url];
    fail(saved?.draft,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
    fail(same(mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows),saved.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},

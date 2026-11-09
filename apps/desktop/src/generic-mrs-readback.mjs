@@ -3,6 +3,7 @@ import {mrsTarget,mrsFileBinding} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored} from './mrs-basic-fields.mjs';
 import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
 import {confirmedMrsQuestion} from './mrs-question-fields.mjs';
+import {verifyMrsAddressValue} from './mrs-address.mjs';
 import {genericDigest,genericHash,genericRequire,genericPlanDigest} from './generic-action-policy.mjs';
 
 const fail=(ok)=>genericRequire(ok,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
@@ -75,7 +76,9 @@ export async function readGenericMrsExpectations(page,expectations,{allowFile}={
    }else if(b.complex){fail(target.step==='2');spec=confirmedMrsComplex(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.complex));
     value=mrsComplexStored(at(data,b.name.split('.')),spec);
    }else{const matched=catalog.filter(s=>s.name===b.name);fail(matched.length===1&&genericPlanDigest(matched[0])===genericPlanDigest(b.basic));
-    spec=b.basic;value=mrsBasicStored(at(data,b.basic.path),b.basic);}
+    spec=b.basic;value=b.basic.mode==='address'&&proof.addressSelection?
+     verifyMrsAddressValue(at(data,b.basic.path),at(data,['addressGroupResumeItemAnswers','currentAddress','zipCode']),proof.addressSelection):
+     mrsBasicStored(at(data,b.basic.path),b.basic);}
    if(proof.option){fail(spec.options.filter(o=>genericPlanDigest(o)===genericPlanDigest(proof.option)).length===1&&genericHash(proof.option.label)===expected.sourceSha256);value=value===proof.option.label;}
    const stateSha256=genericDigest(value);fields.push({...base,stateSha256,status:stateSha256===expected.stateSha256?'exact_match':'mismatch'});
   }

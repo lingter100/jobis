@@ -2,6 +2,7 @@ import { draftManifestHash } from "./draft-save-runner.mjs";
 import {confirmedMrsComplex,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
 import {confirmedMrsBasic,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {confirmedMrsQuestion} from './mrs-question-fields.mjs';
+import {verifyMrsAddressValue} from './mrs-address.mjs';
 import {
   mrsTarget,
   mrsHash,
@@ -93,6 +94,11 @@ function normalizeMrsDerivedContact(data,fields){
 function fieldValue(data, field) {
   const value = at(data, field.path);
   if (field.kind === "TEXT") {
+    if(field.addressSelection){
+      const postal=at(data,['addressGroupResumeItemAnswers','currentAddress','zipCode']);
+      if((value==null||value==='')&&(postal==null||postal===''))return '';
+      return verifyMrsAddressValue(value,postal,field.addressSelection);
+    }
     if(field.basic)return mrsBasicStored(value,field.basic);
     if(field.complex){
       const text=mrsComplexStored(value,field.complex);
@@ -245,6 +251,13 @@ export function buildMrsDraftPlan({
         const selected=at(next,field.path);
         require(selected && typeof selected.code==='string' && typeof selected.name==='string','PC_DRAFT_SEARCH_SELECTION_INVALID');
         field.reference={code:selected.code,name:selected.name};
+      }
+      if(field.basic?.mode==='address'){
+        require(t.mrsAddress?.source===t.state.value,'PC_DRAFT_ADDRESS_UNCONFIRMED');
+        field.addressSelection=t.mrsAddress;
+        const postal=confirmedMrsBasic(before.config,'addressGroupResumeItemAnswers.currentAddress.zipCode');
+        require(mrsBasicStored(at(next,postal.path),postal)===t.mrsAddress.zipCode,'PC_DRAFT_ADDRESS_UNCONFIRMED');
+        fields.push({path:postal.path,kind:'TEXT',basic:postal,key:'mrs-'+mrsHash(postal.name).slice(0,24),derivedFrom:name});
       }
       const value = fieldValue(next, field);
       require(field.basic?

@@ -22,7 +22,7 @@ const definitions=[
  [133,'장애구분','preferentialEmploymentGroupResumeItemAnswers.handicapAnswer.handicapYn','boolean'],
  [10013,'보훈대상','preferentialEmploymentGroupResumeItemAnswers.patriotAnswer.patriotYn','boolean'],
  [10056,'우편번호','addressGroupResumeItemAnswers.currentAddress.zipCode','text'],
- [10030,'주소','addressGroupResumeItemAnswers.currentAddress.address','text'],
+ [10030,'주소','addressGroupResumeItemAnswers.currentAddress.address','address'],
  [10031,'상세주소','addressGroupResumeItemAnswers.currentAddress.detailAddress','text'],
  [118,'국적','etcGroupResumeItemAnswers.nationality','dropdown'],
 ];
