@@ -3,6 +3,7 @@ package com.jobis.api.formobservation;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** 원문 없이 이전 ACK와 같은 live DOM의 현재 상태를 재개 요청에 결합한다. */
@@ -16,7 +17,14 @@ public record WebActionResumeInput(
     @NotBlank @Pattern(regexp="[a-f0-9]{64}") String materialScopeHash,
     @NotNull @AssertTrue Boolean liveSession,@NotNull @AssertFalse Boolean submissionAuthorized,
     @NotNull @Size(max=200) List<@NotNull @Valid Acknowledgement> acknowledgements,
-    @NotNull @Size(max=1600) List<@NotNull @Valid VerifiedOperation> verifiedOperations) {
+    @NotNull @Size(max=1600) List<@NotNull @Valid VerifiedOperation> verifiedOperations,
+    @Size(max=200) List<@NotNull @Valid EffectRecheck> effectRechecks) {
+  public record EffectRecheck(@NotNull @Size(max=40) Map<String,Object> receipt,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String stateSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
+      @NotBlank @Pattern(regexp="same_live_file_bytes") String verification,
+      @NotNull @AssertFalse Boolean writeAttempted) {}
   public record Acknowledgement(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String receiptSha256) {}
   public record VerifiedOperation(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
