@@ -43,6 +43,8 @@
   "model": "gpt-5.4-nano",
   "answer": "사용자에게 미리 보여 줄 제안",
   "characterCount": 680,
+  "minimumLength": 630,
+  "targetLength": 679,
   "maxLength": 700,
   "reasons": ["문항과 경험을 연결한 이유"],
   "evidence": [
@@ -57,10 +59,14 @@
 }
 ```
 
-`maxLength=0`은 지원 페이지에 제한이 표시되지 않았다는 뜻이며, AI 서비스는 이 경우에도 1,000자를
-내부 안전 상한으로 적용한다. 글자 수는 브라우저 `textarea maxlength`와 같은 UTF-16 코드 단위다.
-지정 한도를 넘은 모델 결과는 문장 경계 우선으로 줄이고
-`safetyTrimmed=true`로 표시한다. 중앙 API는 글자 수와 회원이 실제 보유한 경험 ID를 다시 검사한다.
+`maxLength`가 1 이상이면 서버는 올림 기준 90%를 `minimumLength`, 97%를 `targetLength`로 계산한다.
+예를 들어 1,000자 문항은 900~1,000자만 성공 결과로 반환하고 생성 목표는 970자다. 글자 수는 브라우저
+`textarea maxlength`와 같은 UTF-16 코드 단위다. 지정 한도를 넘은 모델 결과는 문장 경계 우선으로 줄이고
+`safetyTrimmed=true`로 표시하며, 그 결과가 최소 길이보다 짧으면 성공으로 반환하지 않는다. 중앙 API는
+실제 글자 수와 최소·목표·최대 길이, 회원이 실제 보유한 경험 ID를 다시 검사한다.
+
+`maxLength=0`은 지원 페이지에 제한이 표시되지 않았다는 뜻이다. 이 경우 `minimumLength`와
+`targetLength`는 0이며, AI 서비스는 1,000자를 내부 안전 상한으로만 적용한다.
 
 ## 내부 API
 
@@ -83,6 +89,7 @@
 | `COVER_LETTER_AI_UNAVAILABLE` | 503 | 현재 답변을 유지하고 잠시 후 수동 재요청 |
 | `COVER_LETTER_AI_RATE_LIMITED` | 429 | 자동 반복 없이 대기 후 수동 재요청 |
 | `COVER_LETTER_AI_ALREADY_RUNNING` | 409 | 진행 중 요청 완료·취소 뒤 다시 요청 |
+| `COVER_LETTER_AI_LENGTH_TARGET_NOT_MET` | 502 | 최소 90% 분량 미달. 결과 미적용 후 다시 생성 |
 | `COVER_LETTER_AI_OUTPUT_TRUNCATED` | 502 | 출력 한도로 중단됨. 부분 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_SCHEMA_MISMATCH` | 502 | 구조화 응답 검증 실패. 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_CONTENT_FILTERED` | 502 | 공급자 안전 필터·거부로 중단. 문항·경험 확인 |
