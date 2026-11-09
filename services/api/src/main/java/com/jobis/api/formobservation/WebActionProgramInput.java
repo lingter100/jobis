@@ -8,6 +8,10 @@ import java.util.UUID;
 
 public final class WebActionProgramInput {
   private WebActionProgramInput() {}
+  public record Renew(@NotNull UUID id,@NotNull UUID programId,
+      @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,
+      @NotNull java.time.Instant expectedExpiresAt,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String materialScopeHash) {}
   static boolean supportsGeneric(String header) {
     return header!=null&&header.length()<=200&&java.util.Arrays.stream(header.split(",")).anyMatch(value->value.strip().equals("generic-action.v1"));
   }

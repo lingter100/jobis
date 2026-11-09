@@ -118,6 +118,28 @@ public class WebActionProgramService {
       result.put("state",state);result.put("inputAuthorized",state.equals("active"));result.put("persisted",false);rechecks.decorate(owner,job,result);return result;
     });
   }
+  public Map<String,Object> renew(long owner,String job,WebActionProgramInput.Renew input) {
+    require(String.valueOf(owner).equals(input.expectedOwnerId()),409,"ACCOUNT_CHANGED");
+    var target=jobs.actionResumeTarget(owner,job);String requestHash=hash(canonical(input));
+    return work.tx.execute(tx->{lock(owner);var program=readProgram(owner,job,input.programId().toString());
+      var prior=work.jdbc.queryForList("SELECT * FROM automation_action_approval_renewal WHERE id=?",input.id().toString());
+      if(!prior.isEmpty()){
+        var row=prior.getFirst();require(requestHash.equals(row.get("request_hash"))&&job.equals(row.get("job_id"))&&
+            ((Number)row.get("member_id")).longValue()==owner,409,"WEB_ACTION_RENEW_CONFLICT");
+        return webState(owner,job);
+      }
+      require(Set.of("active","needs_review").contains(program.state)&&program.expires.equals(input.expectedExpiresAt())&&
+          program.scopeHash.equals(input.materialScopeHash()),409,"WEB_ACTION_RENEW_CHANGED");
+      require(program.targetHash.equals(FormWorkspaceService.hash(target)),409,"INPUT_TARGET_CHANGED");
+      var preview=previews.resolve(owner,program.selection,target);
+      require(program.previewHash.equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
+      Instant expires=jobs.renewActionApproval(owner,job,program.device,target);
+      work.jdbc.update("INSERT INTO automation_action_approval_renewal(id,program_id,job_id,member_id,device_id,request_hash,previous_expires_at,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          input.id().toString(),program.id,job,owner,program.device,requestHash,Timestamp.from(program.expires),Timestamp.from(expires),Timestamp.from(now()));
+      work.jdbc.update("UPDATE automation_action_program SET expires_at=? WHERE id=?",Timestamp.from(expires),program.id);
+      return webState(owner,job);
+    });
+  }
   public Map<String,Object> get(String device,String credential,String job,WebActionProgramInput.Device input) {
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
     // 관찰·추론 전에 실패해도 실제 승인 파일 수를 보존한다. 원문·파일 내용은 반환하지 않는다.

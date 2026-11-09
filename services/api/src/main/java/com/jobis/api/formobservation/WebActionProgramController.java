@@ -24,6 +24,10 @@ public class WebActionProgramController {
   @DeleteMapping ResponseEntity<?> revoke(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID job,@RequestParam String expectedOwnerId) {
     service.revoke(member.id(),job.toString(),expectedOwnerId);return ResponseEntity.noContent().build();
   }
+  @PostMapping("/renew") ResponseEntity<?> renew(@AuthenticationPrincipal AuthenticatedMember member,@PathVariable UUID job,
+      @Valid @RequestBody WebActionProgramInput.Renew input) {
+    return ResponseEntity.ok().header("Cache-Control","private, no-store").body(service.renew(member.id(),job.toString(),input));
+  }
   @ExceptionHandler(FormWorkspaceService.Failure.class) ResponseEntity<?> failure(FormWorkspaceService.Failure e) {
     return ResponseEntity.status(e.status).header("Cache-Control","private, no-store").body(ApiError.of(e.code,"선택 자료와 현재 공고·PC 연결을 다시 확인해 주세요."));
   }
