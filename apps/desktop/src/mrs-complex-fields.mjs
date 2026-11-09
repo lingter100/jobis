@@ -337,7 +337,17 @@ export async function applyMrsComplex(page,target,text,check) {
     try {await input.fill(text,{timeout:5000});} finally {await input.dispose();}
     await chooseMrsOption(target.handle,text,spec.direct,check);
   }
-  require((await readMrsComplex(target)).value===text,'PC_EXACT_FILL_MISMATCH');
+  // 검색 결과 클릭 뒤 입력칸이 선택 칩으로 바뀌는 렌더는 비동기다.
+  // 같은 행/셀의 값만 잠깐 다시 읽으며 검색·클릭을 반복하지 않는다.
+  const until=Date.now()+(['school','company','major','catalog'].includes(spec.mode)?2500:0);
+  let actual;
+  do{
+    await verifyMrsComplex(target);actual=(await readMrsComplex(target)).value;
+    if(actual===text)break;
+    if(Date.now()>=until)break;
+    await check();await new Promise(r=>setTimeout(r,50));
+  }while(true);
+  require(actual===text,'PC_EXACT_FILL_MISMATCH');
 }
 async function chooseMrsOption(box,text,direct,check) {
   const until=Date.now()+15000;

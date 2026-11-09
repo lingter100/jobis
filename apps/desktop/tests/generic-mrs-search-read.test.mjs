@@ -34,7 +34,7 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
    try{const response=await fetch('${api}/applicant/v1/search-filter/high-school',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({highschoolName:name})});
     if(!response.ok)throw Error();const result=await response.json();const list=document.createElement('div');list.id='dropdown-body';
     const button=document.createElement('button');button.type='button';button.textContent=result.name;
-    button.onclick=()=>{const chip=document.createElement('div');chip.innerHTML='<p></p><svg></svg>';chip.querySelector('p').textContent=result.name;box.replaceChildren(chip)};
+    button.onclick=()=>{window.selectedCount=(window.selectedCount??0)+1;setTimeout(()=>{const chip=document.createElement('div');chip.innerHTML='<p></p><svg></svg>';chip.querySelector('p').textContent=result.name;box.replaceChildren(chip)},180)};
     list.append(button);box.append(list);
    }catch{document.body.dataset.lookupFailed='true';}}
   </script>`;
@@ -59,6 +59,7 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
   const receipt=await executeGenericAction({page,snapshot,action:{action:'fill',element_ref:field.element.ref},checkAction:policy.checkAction,
    resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
   assert.equal(receipt.verified,true);assert.equal(lookups,1);assert.equal(receipt.network.writeRequests,0);
+  assert.equal(await page.evaluate(()=>window.selectedCount),1);
   assert.equal(await page.locator('input').count(),0);assert.equal(await page.locator('[id="71"]').innerText().then(s=>s.includes('합성학교')),true);
   await protocol.record(snapshot,receipt,material);
   const expected=await genericReadbackExpectation(snapshot,receipt,material);
