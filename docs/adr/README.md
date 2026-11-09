@@ -168,8 +168,8 @@
 | [0144](0144-question-cache-and-local-login.md) | 지원 문항의 DB 우선 재사용과 PC 로그인 경계 | 승인 |
 | [0145](0145-generic-question-model-and-local-preview.md) | 범용 모델의 읽기 전용 문항 수집과 PC 화면 확인 | 승인 |
 | [0146](0146-live-browser-handoff.md) | 동일 작업 브라우저의 사용자 조작 전환 | 승인 |
-| [0147](0147-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
-| [0148](0148-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
+| [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |
+| [0148](0148-daily-posting-analysis-gpu-queue.md) | 개발 공고의 매일 GPU 분석 대기열과 로컬 결과 저장 | 승인 |
 | [0149](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
 | [0150](0150-mrs-existing-draft-auth-continuation.md) | 기존 지원서 읽기 확인 후 인증 진입 연결 | 제안 |
 | [0151](0151-personal-required-material-budget.md) | 누락된 지원 기본정보의 중앙 보관과 승인 자료 총량 | 승인 |
@@ -177,3 +177,5 @@
 | [0153](0153-optional-review-draft-preservation.md) | 빈 선택 항목 검토와 초안 보존의 분리 | 제안 |
 | [0154](0154-saved-stage-read-only-navigation.md) | 저장 완료 단계의 읽기 전용 이동 | 제안 |
 | [0155](0155-choice-only-source-allocation.md) | 선택값만 있는 카드와 원본 이력 식별의 분리 | 제안 |
+| [0157](0157-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
+| [0158](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
