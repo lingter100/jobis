@@ -517,6 +517,43 @@ def draft_save_review_messages(observation):
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
 
 
+def independent_file_review_messages(observation):
+    """중단 뒤 현재 빈 파일 칸만 검토한다. 자료 선택·업로드 권한·전체 완료는 부여하지 않는다."""
+    progress = _current_progress(observation)
+    if (progress is None or progress.get('overflow') is not False
+            or _snapshot_mask_refs(observation, progress, 'confirmed_ref_mask') is None
+            or len(observation.get('elements', [])) != 1):
+        return None
+    element = observation['elements'][0]
+    if (element.get('type') != 'file' or element.get('disabled') is not False
+            or element.get('valuePresent', element.get('value_present')) is not False
+            or progress.get('fields') != [{'ref': element['ref'], 'status': 'unprocessed'}]):
+        return None
+    try:
+        feedback = json.loads(observation['history'][-1])
+    except (ValueError, TypeError, IndexError):
+        return None
+    if (not isinstance(feedback, dict) or feedback.get('event') != 'validation_feedback'
+            or feedback.get('result') != 'independent_file_pending' or feedback.get('ref') != element['ref']
+            or feedback.get('write_dispatched') is not False):
+        return None
+    accepted = element.get('accept')
+    if not isinstance(accepted, list) or not accepted or any(not isinstance(x, str) for x in accepted):
+        return None
+    # 확장자·비어 있는 MIME을 추측하지 않는다. 정확히 선언된 형식만 후보 축소에 사용한다.
+    materials = [m for m in observation.get('materials') or [] if m.get('kind') == 'file'
+                 and m.get('media_type') in accepted and m.get('purpose') and m.get('label')]
+    if len(materials) != 1 or observation.get('execution_state', {}).get('save_status') not in {'not_requested', 'unknown'}:
+        return None
+    system = ('Choose the next action for one empty file input. The approved inventory contains one format-compatible file. '
+              'Check its purpose and label against the observed field. A separate resolver and executor obtain its unchanged bytes after permission checks. '
+              'No path or file bytes are needed in your answer. Choose upload for the observed file input only when the metadata matches, '
+              'or needs_user_input if it conflicts or is insufficient. Other fields remain unresolved; this phase cannot save, submit or complete the form. '
+              'Return only JSON with action and element_ref.')
+    payload = {'phase': 'independent_file_review', 'elements': observation['elements'], 'materials': materials}
+    return [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}]
+
+
 def action_targets(observation):
     """DOM 구조와 PC의 금지 경계에 맞는 쌍만 제안한다. 자료·실행권을 발급하지 않는다."""
     targets = {action: [] for action in ALLOWED_ACTIONS if action not in TERMINAL_ACTIONS}

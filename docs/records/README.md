@@ -99,6 +99,8 @@
 | [TS-0078](troubleshooting/0078-automation-rollout-regressions.md) | 자동입력 통합 배포 회귀 보완 | web | 진행 중 |
 | [TS-0079](troubleshooting/0079-generic-question-schema-dom.md) | 문항 모델 스키마 호환성과 일반 양식 원문 연결 보완 | ai | 해결 |
 | [TS-0080](troubleshooting/0080-cover-letter-ai-exception-misclassification.md) | 자소서 AI 내부 예외의 요청 검증 오류 오분류 | ai | 해결 |
+| [TS-0081](troubleshooting/0081-live-browser-foreground-return.md) | 실제 창 복귀와 자동 클릭의 포커스 차이 | desktop | 해결 |
+| [TS-0082](troubleshooting/0082-cover-letter-ai-h2c-body-loss.md) | 자소서 AI h2c 첫 요청 본문 손실 | api | 해결 |
 
 ## 실험
 
@@ -252,3 +254,7 @@
 | [EXP-0158](experiments/0158-cover-letter-ai-gms-migration.md) | 자소서 AI GMS 전환 계약 검증 | ai | 완료 (계약·회귀, 실모델 후속) |
 | [EXP-0159](experiments/0159-question-cache-reuse.md) | 저장 문항 재사용과 중복 PC 요청 검증 | api | 계획 |
 | [EXP-0160](experiments/0160-generic-question-model-preview.md) | 범용 문항 수집과 로컬 작업 화면 연결 검증 | desktop | 로컬·모델 검증 완료 |
+| [EXP-0161](experiments/0161-live-browser-handoff.md) | 실제 작업 브라우저 인계와 입력 보존 검증 | desktop | 진행 중 |
+| [EXP-0162](experiments/0162-posting-extract-long-image-limits.md) | 공고 분석 긴 이미지 공고의 입력 타일·출력 한도 확대 | ai | 완료 (채택) |
+| [EXP-0163](experiments/0163-dev-site-analysis-coverage.md) | 개발 사이트 공고 분석 커버리지 채우기 | ai | 완료 (개발 반영) |
+| [EXP-0164](experiments/0164-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |

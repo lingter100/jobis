@@ -187,7 +187,7 @@ function ExperienceEditor({
   }
   async function remove() {
     if (busy || loading || authStatus !== "authenticated" || !exists) return;
-    if (!window.confirm("이 경험을 삭제할까요?")) return;
+    if (!window.confirm("이 경험을 삭제할까요?\n삭제한 경험은 다시 볼 수 없어요.")) return;
     setBusy(true);
     setError("");
     try {

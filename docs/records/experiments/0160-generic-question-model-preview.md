@@ -108,3 +108,13 @@ CPU 회귀는 API 고유40건, AI 문항23건과 기존 행동54건, desktop 묶
 JDK21에서 `mvn.cmd -q -Dtest=PcQuestionIntegrationTest,GenericQuestionIntegrationTest test` 및 `mvn.cmd -q -Dtest=InputJobIntegrationTest test`를 실행했다. 클래스별24/30/50회 모두 실패·오류0이다. 상속된 공통 사례가 있어104개의 서로 다른 시험이라고 합산하지 않는다. 변경 전후 집계는 `status-regression-before.json`, `status-regression-after.json`에 있다. 이 회귀는 실제 MySQL deadlock을 로컬에서 그대로 재현한 것이 아니라, 원인이 된 조회 쓰기와 잠금 대기를 확인한 것이다. 수정판 배포 뒤 실제 서비스 요청에서401 여부를 따로 확인한다.
 
 DB 우선 조회, 일반 모델의 읽기 전용 후보 수집, PC 로컬 화면 확인을 하나의 서비스 묶음으로 제공한다. 추가 학습은 사용자 지시대로 이 연결 뒤에 수행한다. 미확인 상태를 없애거나 모든 기업 지원 가능으로 광고하지 않는다. 실제 develop 배포·게시 앱 확인 결과는 후속 배포 영수증과 작업 일지에 기록한다. Jenkins135는 이전 DB 우선 조회 기능까지이며 이번 일반 문항·화면 확인 기능을 포함하지 않는다.
+
+### 상태 조회 수정판의 실제 게시 앱 확인
+
+- MR174 → develop `50f1eecd1096929d74f05c08d321518588900a5a`, Jenkins140 성공. 공개 앱 `0.1.0-preview.266`, 310,630,737bytes, SHA256 `ac680ab43c83d879ff1b5d22ecd92c0b7d5c76a9c3bd9c04fb1bacdedd3ee7cf`를 실제 다운로드·대조했다.
+- 같은 개발 계정·기존 모델·중앙 API로 수집 작업을 만들고 앱 재시작 뒤 동일 관찰 해시를 읽었다. 두 실행 모두 상태 조회401은 없었다. 기존 마이그레이션·키·모델 역할 설정의 읽기 감사도 통과했다.
+- 최초 확인은 서비스 왕복은 통과했지만 화면 이미지 표시 기준을 충족하지 못해 전체 passed=false로 남겼다. 원인을 확인하지 않은 채 특정 UI 문제로 단정하지 않았다. 좁은 UI 재검증에서는 실제 웹 버튼을 눌러1280×720 JPEG가 디코드된 것을 확인했다. 이미지 자체는 보고서에 남기지 않았다.
+- 두 번째 실행의 `passed=true`는 `service_roundtrip_and_local_preview` 범위다. 나인하이어 결과는 여전히2화면·문항0·부분 관찰이며 `NAVIGATION_NO_PROGRESS`, `QUESTION_WRITE_BLOCKED`, `QUESTION_ORIGIN_CHANGED`가 있다. `extractionComplete=false`를 유지한다. 지원서 입력·업로드·임시저장·최종제출은 없다.
+- 원본: `published-question-report-0.1.0-preview.266.json`, `published-question-report-0.1.0-preview.266-ui2.json`, `deploy-check-50f1eecd/audit-1793946033661.json`.
+
+이후 사용자가 원한 화면 기능은 이미지가 아니라 실제 작업 브라우저 직접 수정임을 명확히 했다. 위 이미지 검증을 그 요구의 완료로 쓰지 않는다. 같은 브라우저 제어권 인계는 ADR-0146·EXP-0161에서 이어간다.

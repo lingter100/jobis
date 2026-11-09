@@ -21,6 +21,7 @@ export function WithdrawalForm() {
   const [pending, setPending] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [error, setError] = useState("");
+  const [retrying, setRetrying] = useState(false);
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -81,6 +82,38 @@ export function WithdrawalForm() {
     );
   }
 
+  if (status === "loading") {
+    return (
+      <AccountSecurityCard title="회원 탈퇴">
+        <p role="status" className="text-sm text-[#777]">
+          로그인 상태를 확인하는 중...
+        </p>
+      </AccountSecurityCard>
+    );
+  }
+
+  if (status === "unavailable") {
+    return (
+      <AccountSecurityCard title="로그인 상태를 확인하지 못했어요">
+        <p role="alert" className="text-sm leading-6 text-[#555]">
+          서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.
+        </p>
+        <Button
+          type="button"
+          disabled={retrying}
+          onClick={async () => {
+            setRetrying(true);
+            await refresh();
+            setRetrying(false);
+          }}
+          className="mt-6 h-11 w-full"
+        >
+          {retrying ? "확인 중..." : "다시 시도"}
+        </Button>
+      </AccountSecurityCard>
+    );
+  }
+
   if (status !== "authenticated") {
     return (
       <AccountSecurityCard title="로그인이 필요합니다">
@@ -96,11 +129,17 @@ export function WithdrawalForm() {
   return (
     <AccountSecurityCard title="회원 탈퇴">
       <div className="space-y-2 rounded-md bg-red-50 p-4 text-sm leading-6 text-red-900">
-        <p>경험·즐겨찾기·알림·지원 양식·첨부 원본과 로그인 연결을 삭제합니다.</p>
+        <p>
+          경험·자소서·지원용 이력·자동 입력 기록·즐겨찾기·알림·지원 양식·첨부 원본과 로그인 연결을
+          삭제합니다.
+        </p>
+        <p>문의는 바로 삭제하지 않고 ‘회원 탈퇴’로 종료한 뒤 30일 뒤 삭제합니다.</p>
         <p>
           커뮤니티 글·댓글과 신고 기록은 서비스 안전을 위해 탈퇴 회원으로 비식별화하여 보존합니다.
         </p>
         <p>암호화 파일은 즉시 접근을 차단하고 삭제 실패 시 서버가 다시 시도합니다.</p>
+        <p>이 브라우저에 저장된 맞춤 공고 추천 조건은 탈퇴해도 삭제되지 않습니다.</p>
+        <p>탈퇴 전 자료 내보내기는 제공하지 않습니다.</p>
       </div>
 
       <label className="mt-5 block text-sm font-medium text-[#333]">

@@ -81,7 +81,7 @@ async function stableSnapshot(page,context,signal) {
 
 /** 실행기/네트워크 경계는 PC가 소유하고 모델은 현재 ref의 문항 판별·읽기 탐색만 제안한다. */
 export async function runGenericQuestionTask({job,device,session,transport,assertCurrent,signal,
-  allowLoopbackForTest=false,maxSteps=16,onPhase=(_phase)=>{},capture=stableSnapshot,authenticate}) {
+  allowLoopbackForTest=false,maxSteps=16,onPhase=(_phase)=>{},capture=stableSnapshot,authenticate,interactionCheckpoint}) {
   genericRequire(job.adapterId==='generic-question.v1'&&job.ownerId===device.ownerId&&typeof assertCurrent==='function'&&
     session?.audit?.readOnly===true&&session.audit.allowedWriteRequests===0,'PC_QUESTION_CONTEXT_REQUIRED');
   genericRequire(Number.isInteger(maxSteps)&&maxSteps>=1&&maxSteps<=20,'PC_QUESTION_LIMIT_INVALID');
@@ -92,12 +92,22 @@ export async function runGenericQuestionTask({job,device,session,transport,asser
   const collectAudit=()=>{for(const reason of session.audit.unreadReasons??[])reasons.add(reason.replace(/^PC_/,''));
     genericRequire(session.audit.allowedWriteRequests===0,'PC_QUESTION_WRITE_DETECTED');};
   const phase=value=>{try{onPhase(value);}catch{/* 화면 갱신은 수집 결과에 영향을 주지 않는다. */}};
+  const handoff=async()=>{
+    if(!interactionCheckpoint)return false;
+    const result=await interactionCheckpoint({signal,assertCurrent,beforeYield:async()=>{await snapshot?.close();snapshot=null;},
+      afterReturn:async()=>{await assertCurrent();collectAudit();
+        genericRequire(new URL(session.page.url()).origin===origin,'PC_QUESTION_ORIGIN_CHANGED');
+        seen.clear();history.push('User inspected or changed the current page. Reobserve current labels; do not reuse previous refs.');
+        return {resumeAllowed:true};}});
+    return result?.yielded===true;
+  };
   try {
     for(let step=0;step<maxSteps;step++){
       let clickStarted=false,observedKey=null;
       const previousReasons=new Set(reasons);
       try{
       signal.throwIfAborted();await assertCurrent();phase('observing');
+      await handoff();
       if(await inputAuthenticationRequired(session.page,origin)){
         if(typeof authenticate!=='function'||authAttempts++>=1){reasons.add('LOGIN_REQUIRED');break;}
         phase('authentication');collectAudit();session=await authenticate({loginUrl:session.page.url(),applicationUrl:resumeTarget});
@@ -114,6 +124,7 @@ export async function runGenericQuestionTask({job,device,session,transport,asser
         if(['input','textarea','select'].includes(m.tag)||m.role==='textbox')names.set(ref,await target.handle.evaluate(exactQuestionText));}
       if(snapshot.observation.elements.some(e=>(e.tag==='textarea'||e.role==='textbox')&&!(names.get(e.ref)??e.name).trim()))reasons.add('UNLABELED_FIELDS');
       const response=await transport.suggest(device,job,{pageOrigin:origin,observation:questionModelObservation(snapshot,history,names)},signal);
+      if(await handoff()){step--;continue;}
       const suggestion=resultValid(response,snapshot);
       await assertGenericSnapshot(session.page,snapshot);await assertCurrent();
       if(modelRef&&modelRef!==response.modelRef){reasons.add('MODEL_CHANGED');break;}modelRef=response.modelRef;

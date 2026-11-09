@@ -52,6 +52,35 @@ class ApplicationProfileIntegrationTest {
     mvc.perform(get("/api/v1/application-profile/schema").with(owner(1))).andExpect(status().isOk())
         .andExpect(jsonPath("$[0].fields[?(@.key=='preferredLocation')].label").value("희망 근무지"));
   }
+  @Test void additionalPersonalFactsPreserveAllExistingRowsAndRequireExplicitValues() throws Exception {
+    var personal=new LinkedHashMap<>(row("PERSONAL",Map.of("fullName","  합성 사용자  ","address","기존 주소")));
+    var rows=new ArrayList<Map<String,Object>>();rows.add(personal);
+    for(int i=0;i<10;i++)rows.add(row("EDUCATION",Map.of("school","기존 학교 "+i)));
+    var request=input(rows);save(request,1).andExpect(status().isOk());
+    var before=json.readTree(read(1).andReturn().getResponse().getContentAsByteArray());
+    assertThat(before.path("rows").get(0).path("values").has("gender")).isFalse();
+    var values=new LinkedHashMap<String,String>();
+    values.put("fullName","  합성 사용자  ");values.put("address","기존 주소");
+    for(var field:ApplicationProfileSchema.section(ApplicationProfileSchema.Kind.PERSONAL).fields())
+      values.putIfAbsent(field.key(),field.type().equals("date")?"2026-01-01":"합성 "+field.key());
+    values.put("militaryStartDate","2020-03-02");values.put("militaryEndDate","2021-09-01");
+    values.put("expectedSalary","  3500  ");personal.put("values",values);request.put("revision",1);
+    save(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+    var after=json.readTree(read(1).andReturn().getResponse().getContentAsByteArray());
+    assertThat(after.path("rows")).isEqualTo(json.valueToTree(rows));
+    assertThat(after.path("rows").size()).isEqualTo(11);
+    for(int i=1;i<11;i++)assertThat(after.path("rows").get(i)).isEqualTo(before.path("rows").get(i));
+    assertThat(after.path("rows").get(0).path("id")).isEqualTo(before.path("rows").get(0).path("id"));
+    mvc.perform(get("/api/v1/application-profile/schema").with(owner(1))).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].fields[?(@.key=='militaryRole')].label").value("병과"));
+    assertThat(after.path("rows").get(0).path("values").path("militaryRole").asText()).isEqualTo("합성 militaryRole");
+    request.put("revision",2);save(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+    for(var invalid:List.of(Map.of("militaryStartDate","2025-02-29"),Map.of("availableDate","내일부터"),
+        Map.of("militaryStartDate","2026-01-02","militaryEndDate","2026-01-01"),Map.of("arbitraryPrivateKey","허용하지 않음"))){
+      var bad=input(List.of(row("PERSONAL",invalid)));bad.put("revision",2);save(bad,1).andExpect(status().isBadRequest());
+    }
+    assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray())).isEqualTo(after);
+  }
   @Test void preservesSchoolChoicesAndExactCareerDatesWithoutInventingDay() throws Exception {
     var rows=List.of(row("EDUCATION",Map.of("schoolLocation","대전","campusType","본교","entranceType","입학","startMonth","2020-03")),
       row("EMPLOYMENT",Map.of("workingStatus","퇴사","startDate","2024-03-15","endDate","2025-02-28","retirementReason","합성 기록")));

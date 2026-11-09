@@ -34,7 +34,7 @@ public class NotificationService {
       JdbcTemplate jdbc,
       Clock clock,
       PostingCatalog catalog,
-      @Value("${NOTIFICATION_WARNING_HOURS:24}") long warningHours) {
+      @Value("${NOTIFICATION_WARNING_HOURS:72}") long warningHours) {
     if (warningHours < 1 || warningHours > 720) {
       throw new IllegalArgumentException("NOTIFICATION_WARNING_HOURS는 1~720이어야 합니다.");
     }
