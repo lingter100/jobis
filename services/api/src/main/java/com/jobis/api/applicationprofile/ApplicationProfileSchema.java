@@ -15,7 +15,12 @@ public final class ApplicationProfileSchema {
   public static final List<Section> SECTIONS=List.of(
       new Section(Kind.PERSONAL,"기본정보",1,List.of(text("fullName","성명"),text("englishName","영문 성명"),
           date("birthDate","생년월일"),text("email","연락 이메일"),text("phone","휴대전화"),
-          text("postalCode","우편번호"),text("address","주소"),text("addressDetail","상세주소"),text("preferredLocation","희망 근무지"))),
+          text("postalCode","우편번호"),text("address","주소"),text("addressDetail","상세주소"),text("preferredLocation","희망 근무지"),
+          text("gender","성별"),text("nationality","국적"),text("emergencyPhone","긴급연락처"),text("emergencyRelationship","긴급연락처 관계"),
+          text("applicationChannel","지원경로"),text("referrer","추천인"),text("expectedSalary","희망연봉 (만원)"),text("previousSalary","직전연봉 (만원)"),
+          date("availableDate","입사가능일자"),text("militaryStatus","병역"),date("militaryStartDate","입대일"),date("militaryEndDate","전역일"),
+          text("militaryRank","계급"),text("militaryDischargeType","제대구분"),text("militaryBranch","군별"),text("militaryRole","병과"),
+          text("disabilityStatus","장애여부"),text("veteranStatus","보훈여부"))),
       new Section(Kind.EDUCATION,"학력",20,List.of(text("school","학교명"),text("major","전공"),
           text("degree","학위·학교 구분"),text("graduationStatus","졸업 상태"),month("startMonth","입학 연월"),
           month("endMonth","졸업·졸업예정 연월"),text("gpa","평점"),text("gpaScale","평점 만점"),

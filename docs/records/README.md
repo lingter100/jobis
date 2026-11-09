@@ -255,4 +255,7 @@
 | [EXP-0159](experiments/0159-question-cache-reuse.md) | 저장 문항 재사용과 중복 PC 요청 검증 | api | 계획 |
 | [EXP-0160](experiments/0160-generic-question-model-preview.md) | 범용 문항 수집과 로컬 작업 화면 연결 검증 | desktop | 로컬·모델 검증 완료 |
 | [EXP-0161](experiments/0161-live-browser-handoff.md) | 실제 작업 브라우저 인계와 입력 보존 검증 | desktop | 진행 중 |
+| [EXP-0162](experiments/0162-posting-extract-long-image-limits.md) | 공고 분석 긴 이미지 공고의 입력 타일·출력 한도 확대 | ai | 완료 (채택) |
+| [EXP-0163](experiments/0163-dev-site-analysis-coverage.md) | 개발 사이트 공고 분석 커버리지 채우기 | ai | 완료 (개발 반영) |
+| [EXP-0164](experiments/0164-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |
 | [EXP-0165](experiments/0165-nl-query-rule-vs-model.md) | 자연어 추천 질의 해석의 규칙과 GPU 모델 프롬프트 비교 | ai | 완료 (규칙 우선 + 모델 v2 채택) |

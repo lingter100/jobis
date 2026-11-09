@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 /** 중앙 원본을 다시 읽어 자료 검토용 묶음을 만든다. 입력 권한이나 모델의 정답 판정이 아니다. */
 @Service
 public class MaterialPreviewService {
+  /** 모델의 r0..r159 후보 계약과 같은 총량. 답변을 고르면 이력 여유도 함께 줄어든다. */
+  public static final int MAX_TEXT_MATERIALS=160;
   public record AnswerRef(@NotNull UUID documentId, @NotNull UUID itemId, @NotNull @PositiveOrZero Long revision) {}
   public record FileRef(@NotNull UUID materialId, @NotNull UUID fileId, @NotNull @PositiveOrZero Long revision) {}
   public record ProfileRef(@NotNull UUID rowId, @NotBlank @Size(max=40) String fieldKey, @NotNull @PositiveOrZero Long revision) {}
@@ -20,7 +22,7 @@ public class MaterialPreviewService {
       @NotBlank @Size(max=200) String postingId, @NotBlank @Size(max=200) String positionId,
       @NotNull @Size(max=60) List<@NotNull @Valid AnswerRef> answers,
       @NotNull @Size(max=20) List<@NotNull @Valid FileRef> files,
-      @Size(max=100) List<@NotNull @Valid ProfileRef> profile) {
+      @Size(max=MAX_TEXT_MATERIALS) List<@NotNull @Valid ProfileRef> profile) {
     public Input { if(profile==null)profile=List.of(); }
   }
 
@@ -43,6 +45,7 @@ public class MaterialPreviewService {
   }
   public Map<String,Object> preview(long owner,Input input) {
     require(String.valueOf(owner).equals(input.expectedOwnerId()),409,"ACCOUNT_CHANGED");
+    require(input.profile().size()+input.answers().size()<=MAX_TEXT_MATERIALS,400,"MATERIAL_SELECTION_LIMIT");
     require(!input.answers().isEmpty() || !input.files().isEmpty() || !input.profile().isEmpty(),400,"MATERIAL_SELECTION_EMPTY");
     var target=work.gateway.materialTarget(input.postingId(),input.positionId());
     return resolve(owner,input,target);
@@ -50,6 +53,7 @@ public class MaterialPreviewService {
   /** 공고 조회는 잠금 밖에서 하고, 승인/실행에서는 같은 회원 잠금 안에서 원본을 다시 읽는다. */
   Map<String,Object> resolve(long owner,Input input,Map<String,Object> target) {
     require(String.valueOf(owner).equals(input.expectedOwnerId()),409,"ACCOUNT_CHANGED");
+    require(input.profile().size()+input.answers().size()<=MAX_TEXT_MATERIALS,400,"MATERIAL_SELECTION_LIMIT");
     require(!input.answers().isEmpty() || !input.files().isEmpty() || !input.profile().isEmpty(),400,"MATERIAL_SELECTION_EMPTY");
     require(input.answers().stream().map(a->a.documentId()+":"+a.itemId()).distinct().count()==input.answers().size()
         && input.files().stream().map(FileRef::materialId).distinct().count()==input.files().size()

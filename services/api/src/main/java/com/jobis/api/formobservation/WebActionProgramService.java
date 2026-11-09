@@ -22,6 +22,7 @@ public class WebActionProgramService {
   private final WebActionCatalogReader catalogs;
   private final WebActionSourceAllocator sourceAllocator;
   private static final List<String> ACTIONS=List.of("click","fill","select","check","upload","done","needs_user_input");
+  private static final Pattern DRAFT=Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE);
   private static final Pattern RISK=Pattern.compile("최종\\s*(?:제출|지원)|제출|지원\\s*완료|결제|삭제|동의|서약|비밀번호|인증\\s*(?:번호|코드)|주민\\s*등록|\\b(?:submit|purchase|checkout|delete|consent|password|captcha)\\b",Pattern.CASE_INSENSITIVE);
   public WebActionProgramService(FormWorkspaceService work,InputJobService jobs,MaterialPreviewService previews,
       WebActionSuggestionService suggestions,WebActionMaterialResolver resolver,MaterialService files,ObjectMapper json,WebActionRecheckService rechecks,WebActionCatalogReader catalogs,WebActionSourceAllocator sourceAllocator) {
@@ -450,6 +451,9 @@ public class WebActionProgramService {
       var metadata=prior.isEmpty()?new LinkedHashMap<String,Object>():grantMetadata(prior.getFirst());
       if(sourceScope!=null){metadata.put("requests",List.of());metadata.put("sourceScopeKey",sourceScope);metadata.put("sourceRecordRef",selectedRecord);}
       metadata.putIfAbsent("requests",List.of());metadata.put("pageUrlSha256",hash((String)plan.get("pageUrl")));
+      metadata.put("entryNavigationEligible",operation.equals("click")&&!needsMaterial&&!DRAFT.matcher(element.name()).find()
+          &&observation.elements().stream().noneMatch(item->Set.of("input","textarea","select","option").contains(item.tag())
+              ||Set.of("textbox","combobox","checkbox","radio","switch","spinbutton","listbox","option").contains(item.role())));
       String sourceMetadata=FormObservationValidator.canonical(metadata);
       String leaseId=prior.isEmpty()?UUID.randomUUID().toString():(String)prior.getFirst().get("id");
       if(prior.isEmpty()) {
@@ -470,6 +474,7 @@ public class WebActionProgramService {
     var element=target(observation);var request=input.request();var proof=input.proof();
     require(observation.revision().equals(input.pageRevision()),422,"WEB_ACTION_REQUEST_SCOPE_MISMATCH");
     if(proof.protocol()==null)require(context.origin().equals(WebActionInput.origin(request.url(),false)),422,"WEB_ACTION_REQUEST_SCOPE_MISMATCH");
+    else if("mrs-step.v1".equals(proof.protocol().adapter()))WebActionMrsProtocol.scope(context.origin(),(String)context.target().get("applicationUrl"),request,proof);
     else WebActionFairyProtocol.scope(context.origin(),(String)context.target().get("applicationUrl"),request,proof);
     var uri=java.net.URI.create(request.url());
     require(!Pattern.compile("(?:^|[/_-])(?:submit|finalize|purchase|checkout|delete|consent|logout)(?:$|[/_.?-])",Pattern.CASE_INSENSITIVE).matcher(uri.getRawPath()).find(),422,"WEB_ACTION_SUBMISSION_FORBIDDEN");
@@ -486,7 +491,8 @@ public class WebActionProgramService {
       case "file_upload" -> operation.equals("upload")&&(Set.of("multipart/form-data","application/json").contains(request.contentType())||rawUpload);
       case "navigation" -> operation.equals("click")&&!proof.draftIntentVerified();
       case "draft_save" -> operation.equals("click")&&Boolean.TRUE.equals(proof.draftIntentVerified())
-          &&Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE).matcher(element.name()).find();
+          &&(Pattern.compile("임시\\s*저장|\\bsave\\s+(?:a\\s+)?draft\\b",Pattern.CASE_INSENSITIVE).matcher(element.name()).find()
+              ||WebActionMrsProtocol.nextDraftIntent(proof,element.name()));
       default -> false;
     },422,"WEB_ACTION_REQUEST_EFFECT_UNCONFIRMED");
     return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
@@ -601,9 +607,9 @@ public class WebActionProgramService {
           var hashes=network.get("requestHashes") instanceof List<?> rows?rows:List.of();
           item.put("network",Map.of("writeRequests",network.get("writeRequests"),"requestMethods",hashes.stream().map(raw->((Map<?,?>)raw).get("method")).toList()));
         }
-        for(var grant:(List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of()))if(WebActionFairyProtocol.stage(grant,"draft_save")&&"verified".equals(lease.get("state"))){
+        for(var grant:(List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of()))if((WebActionFairyProtocol.stage(grant,"draft_save")||WebActionMrsProtocol.stage(grant,"draft_save"))&&"verified".equals(lease.get("state"))){
           var protocol=(Map<?,?>)grant.get("protocol");item.put("saveRequested",Boolean.TRUE.equals(receipt.get("saveRequested")));
-          var preservation=new LinkedHashMap<String,Object>(Map.of("adapter","fairy-step.v1","beforeFormSha256",protocol.get("beforeFormSha256"),"afterFormSha256",protocol.get("afterFormSha256"),
+          var preservation=new LinkedHashMap<String,Object>(Map.of("adapter",protocol.get("adapter"),"beforeFormSha256",protocol.get("beforeFormSha256"),"afterFormSha256",protocol.get("afterFormSha256"),
               "principalSha256",protocol.get("principalSha256"),"originalPreserved",true,"wholeFormComplete",false));
           if(grant.get("recovery") instanceof Map<?,?> recovery)preservation.put("baselineSha256",recovery.get("currentBaselineSha256"));item.put("protocolPreservation",preservation);
           var recovery=WebActionFairyProtocol.recoverySummary(lease);if(recovery!=null)item.put("protocolRecovery",recovery);
