@@ -1,5 +1,5 @@
 import {setTimeout as wait} from 'node:timers/promises';
-import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart} from './mrs-transfer.mjs';
+import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart,attachMrsTransfer} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
 import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
@@ -29,13 +29,14 @@ export function genericMrsRequestProof(request,plan,{stage,binding,material,mate
 }
 
 /** 문항/자료 선택은 공통 모델이 한다. 이 모듈은 MRS의 표시·코드·저장 통신만 검증한다. */
-export async function createGenericMrsProtocol({page,journal,persist,assertCurrent}){
+export async function createGenericMrsProtocol({page,journal,persist,assertCurrent,assertPublicUrl,recoverPhoto}){
  const target=genericMrsTarget(page.url());if(!target)return null;
  const state=journal.protocol??={adapter:GENERIC_MRS_ADAPTER,target,before:await readMrsState(page,target),fields:{},uploads:{}};
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
  const complexCatalog=target.step==='2'?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
+ const recoveryReadUrls=new Set();
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
  const isStepSave=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
@@ -194,15 +195,26 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  async function upload(t,material,payloads,check){
   fail(t.protocolBinding.photo&&payloads.length===1);
   const handle=await page.locator(`[id="${t.protocolBinding.groupSn}"]`).elementHandle();fail(handle);
-  try{await applyMrsPhoto(page,{handle},material.file,payloads[0].buffer,check);
+  let recovery;
+  try{
    const rows=[...transfers.values()].filter(row=>row.binding.name===t.protocolBinding.name&&row.material.sha256===material.sha256);
-   fail(rows.length===1);rows[0].inputSourceSha256=material.sha256;
-  }finally{await handle.dispose();}
+   fail(rows.length===1);const row=rows[0];
+   const proof=await recoverPhoto?.({target,before:state.before,binding:t.protocolBinding,material});
+   if(proof){
+    fail(typeof assertPublicUrl==='function','PC_UPLOAD_RECOVERY_REQUIRES_REVIEW');
+    recovery=await attachMrsTransfer(page,{file:material.file,bytes:payloads[0].buffer,check,systemItem:117,recoveredProof:proof,
+     allowRecoveryFile:async url=>{await assertPublicUrl(url);await check();recoveryReadUrls.add(url);return()=>recoveryReadUrls.delete(url);},
+     record:async saved=>{state.uploads[row.binding.name]=saved;row.uploaded=true;row.reusedReference=true;await persist('protocol_upload_reference_reused');}});
+   }
+   await applyMrsPhoto(page,{handle},material.file,payloads[0].buffer,check);
+   if(recovery)await recovery.verify();row.inputSourceSha256=material.sha256;
+  }finally{await recovery?.close();await handle.dispose();}
  }
  async function uploaded(plan){const row=transfers.get(plan.operationId);if(!row)return null;
   const until=Date.now()+22000;while(!row.uploaded&&Date.now()<until)await wait(50);
   fail(row.uploaded,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
   return {referenceSha256:genericPlanDigest({uid:state.uploads[row.binding.name].uid}),sourceSha256:row.material.sha256,
+   ...(row.reusedReference?{reusedReference:true,externalUploadRequests:0}:{}),
    ...(row.binding.photo?{inputSourceSha256:row.inputSourceSha256}: {})};
  }
  async function record(snapshot,receipt,material){const t=snapshot.targets.get(receipt.elementRef);
@@ -234,6 +246,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,
+  allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url()),
   // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
   // 단순 click은 자료 없이 포털 옵션을 열어 원문 대조를 건너뛸 수 있다.
   requiredAction:t=>t?.meta.role==='combobox'&&t.protocolBinding?.basic?.options?.length?'select':null,

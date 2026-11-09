@@ -174,7 +174,7 @@ export async function verifyMrsMultipart(body, contentType, file, bytes) {
 /** 승인 파일의 해당 첨부 영역에만 전송 1회를 허용한다. 저장과 제출은 계속 차단된다. */
 export async function attachMrsTransfer(
   page,
-  { file, bytes, check, systemItem, record, recoveredProof },
+  { file, bytes, check, systemItem, record, recoveredProof, allowRecoveryFile },
 ) {
   const target = mrsTarget(page.url());
   require(typeof check === "function" &&
@@ -186,13 +186,13 @@ export async function attachMrsTransfer(
   require(systemItem===117?target.step==='1':target.step==='2','PC_MRS_FILE_INVALID');
   if(recoveredProof){
     require(systemItem===117&&recoveredProof.systemItem===117&&recoveredProof.name===file.name&&recoveredProof.sha256===file.sha256&&recoveredProof.size===bytes.length,'PC_UPLOAD_RECOVERY_REQUIRES_REVIEW');
-    await check();await verifyMrsPhotoReference(page,recoveredProof);
+    await check();await verifyMrsPhotoReference(page,recoveredProof,{allowFile:allowRecoveryFile});
   }
   const url = `${MRS_API}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=${systemItem}`;
   let consumed = false,
     closed = false,
     proof,
-    error;
+    error, delivered=false;
   const handler = async (route) => {
     const request = route.request();
     if (request.url() !== url) return route.fallback();
@@ -215,7 +215,7 @@ export async function attachMrsTransfer(
         photo?.body.fill(0);proof=structuredClone(recoveredProof);
         if(record)await record(structuredClone(proof));
         // UI만 이전 파일 참조에 재연결한다. 같은 파일을 외부로 다시 전송하지 않는다.
-        await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':MRS_ORIGIN,'access-control-allow-credentials':'true'},body:JSON.stringify({fileUid:proof.uid,originalFileName:proof.name})});return;
+        await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':MRS_ORIGIN,'access-control-allow-credentials':'true'},body:JSON.stringify({fileUid:proof.uid,originalFileName:proof.name})});delivered=true;return;
       }
       let response;
       try{const headers={...request.headers()};delete headers['content-length'];
@@ -241,6 +241,7 @@ export async function attachMrsTransfer(
       // UI 변경이나 앱 종료 전에 보호 원장에 전송 결과를 남겨 중복 업로드를 막는다.
       if (record) await record(structuredClone(proof));
       await route.fulfill({ response, body: raw });
+      delivered=true;
     } catch (e) {
       error = e;
       await route.abort().catch(() => {});
@@ -250,10 +251,10 @@ export async function attachMrsTransfer(
   return {
     async verify() {
       const until = Date.now() + 22000;
-      while (Date.now() < until && !proof && !error)
+      while (Date.now() < until && !delivered && !error)
         await new Promise((r) => setTimeout(r, 100));
       if (error) throw error;
-      require(proof, "PC_MRS_UPLOAD_UNCONFIRMED");
+      require(proof&&delivered, "PC_MRS_UPLOAD_UNCONFIRMED");
       return structuredClone(proof);
     },
     proof: () => proof && structuredClone(proof),

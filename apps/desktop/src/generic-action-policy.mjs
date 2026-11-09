@@ -138,7 +138,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       if(!savedRedirect){active.blocked.push('PC_GENERIC_NATIVE_FORM_REQUEST_CHANGED');return route.abort();}
     }
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
-    if(!irreversible&&method==='OPTIONS'&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
+    if(!irreversible&&['GET','OPTIONS'].includes(method)&&!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
       await allowProtocolRead?.(request))return route.continue();
     // 승인한 페이지의 공개 자산은 CDN에서도 읽는다. 외부 API·문서 이동·쓰기를 이 예외로 허용하지 않는다.
     if (!irreversible && approvedPageAsset(request,allowedOrigin)) return route.continue();

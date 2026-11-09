@@ -231,7 +231,7 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
  }finally{await snapshot?.close();await policy?.close();await browser.close();}
 });
 
-test('사진 제어가 사라져도 승인 PNG 원본·업로드 참조를 보존하고 재전송하지 않는다',{timeout:30000},async()=>{
+for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보존: ${reuse?'이전 참조 재사용·외부 전송 0':'새 전송 1'}`,{timeout:30000},async()=>{
  const browser=await chromium.launch({headless:true});let policy,snapshot;
  try{
   const page=await browser.newPage(),events=[],journal={};let protocol,plan,transfers=0;
@@ -246,6 +246,7 @@ test('사진 제어가 사라져도 승인 PNG 원본·업로드 참조를 보�
   let source;
   await page.route('**/*',async route=>{const r=route.request();
    if(r.method()==='POST'){
+    if(reuse)return route.fallback();
     const proof=await protocol.verifyRequest({request:r,plan,evidence:{mrs:true,mrsPhotoOriginal:true}});
     assert.equal(proof.proof.protocol.stage,'upload_file');assert.equal(proof.proof.sourceSha256,genericHash(source));
     await protocol.dispatchAuthorized({request:r,plan,verified:proof,route:{fetch:async opts=>{
@@ -255,13 +256,15 @@ test('사진 제어가 사라져도 승인 PNG 원본·업로드 참조를 보�
      },fulfill:async ({body})=>route.fulfill({json:JSON.parse(body),headers})}});return;
    }
    if(r.method()!=='GET')return route.abort();
+   if(r.url().includes('/attach-file/presigned-url'))return route.fulfill({json:{url:'https://files.example.test/photo'},headers});
    if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?c:initial,headers});
-   if(r.url()==='https://files.example.test/photo')return route.fulfill({body:source,contentType:'image/png'});
+   if(r.url()==='https://files.example.test/photo')return route.fulfill({body:source,contentType:'image/png',headers});
    return route.fulfill({body:html,contentType:'text/html'});
   });
   await page.goto(target.pageUrl);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
   source=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=4;c.height=5;c.getContext('2d').fillRect(0,0,4,5);return c.toDataURL('image/png').split(',')[1];}),'base64');
-  protocol=await createGenericMrsProtocol({page,journal,persist:async s=>events.push(s),assertCurrent:async()=>{}});
+  protocol=await createGenericMrsProtocol({page,journal,persist:async s=>events.push(s),assertCurrent:async()=>{},assertPublicUrl:async()=>{},
+   recoverPhoto:reuse?async()=>({uid:'synthetic-uid',name:'synthetic.png',size:source.length,sha256:genericHash(source),mimeType:'image/png',systemItem:117}):undefined});
   const context={ownerId:'1',jobId:'job',siteSessionId:'session',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,
    assertPublicUrl:async()=>{},assertCurrent:async()=>{},authorize:async p=>{plan=p;return {leaseId:'lease',requestSha256:genericPlanDigest(p),requests:[],expiresAt:new Date(Date.now()+55000).toISOString()};}});
@@ -270,9 +273,10 @@ test('사진 제어가 사라져도 승인 PNG 원본·업로드 참조를 보�
    file:{name:'synthetic.png',mimeType:'image/png',sizeBytes:source.length,sha256:sha}};
   const receipt=await executeGenericAction({page,snapshot,action:{action:'upload',element_ref:t.element.ref},checkAction:policy.checkAction,
    resolveMaterial:async()=>material,resolveFile:async()=>Buffer.from(source),journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
-  assert.equal(receipt.uploadCompleteVerified,true);assert.equal(transfers,1);assert.equal(await page.locator('input[type=file]').count(),0);
+  assert.equal(receipt.uploadCompleteVerified,true);assert.equal(transfers,reuse?0:1);assert.equal(await page.locator('input[type=file]').count(),0);
+  if(reuse){assert.equal(receipt.protocolUpload.reusedReference,true);assert.equal(receipt.protocolUpload.externalUploadRequests,0);assert.equal(receipt.network.writeRequests,0);}
   const expectation=await genericReadbackExpectation(snapshot,receipt,material);assert.equal(expectation.protocol.upload.sha256,sha);
-  await protocol.record(snapshot,receipt,material);assert.ok(events.indexOf('protocol_upload_verified')<events.indexOf('protocol_field_acknowledged'));
+  await protocol.record(snapshot,receipt,material);assert.ok(events.indexOf(reuse?'protocol_upload_reference_reused':'protocol_upload_verified')<events.indexOf('protocol_field_acknowledged'));
   assert.equal(journal.protocol.uploads['basicInfoGroupAnswers.resumePictureFileUid'].uid,'synthetic-uid');
   await assert.rejects(protocol.prepare({target:t,material,uploadMaterials:[material],payloads:[{buffer:source}],plan,evidence:{}}),/EXISTING_FILE/);
  }finally{await snapshot?.close();await policy?.close();await browser.close();}
