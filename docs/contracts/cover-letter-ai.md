@@ -13,7 +13,8 @@
    지정하지 않는다.
 4. 중앙 API는 전용 서버 토큰으로 AI 서비스의 내부 경로를 호출한다.
 5. AI 서비스만 GMS 팀 키를 읽어 Chat Completions API를 `store=false`로 호출하고, 구조화 결과의 길이와
-   경험 ID를 검사한다.
+   경험 ID를 검사한다. 최초 답변이 최소 길이에 미달하고 부족 정보가 없으면 같은 사실 입력과 기존
+   초안을 사용해 한 번만 자동 확장 보정한다.
 6. 웹은 결과·이유·근거·부족 정보를 미리 보여 준다. 사용자가 적용하기 전에는 현재 답변을 바꾸지
    않으며, 요청 이후 문항·답변·한도가 달라졌으면 늦게 도착한 결과를 적용하지 않는다.
 
@@ -65,6 +66,12 @@
 `safetyTrimmed=true`로 표시하며, 그 결과가 최소 길이보다 짧으면 성공으로 반환하지 않는다. 중앙 API는
 실제 글자 수와 최소·목표·최대 길이, 회원이 실제 보유한 경험 ID를 다시 검사한다.
 
+최초 답변이 `minimumLength`보다 짧고 `missingInformation`이 비어 있으면 AI 서비스는 작업 유형을
+`content_expand`로 바꾸고 최초 답변을 `currentAnswer`에 넣어 한 번만 다시 호출한다. 보정은 기존 답변의
+사실과 의미를 보존하고, 전달된 경험의 사실만으로 구체성을 추가하며 반복 문장이나 새 사실로 분량을
+채우지 않도록 지시한다. 보정 후에도 최소 길이에 미달하면 오류를 반환한다. 부족 정보가 있거나 최초
+답변이 이미 최소 길이를 충족하면 보정 호출을 하지 않는다.
+
 `maxLength=0`은 지원 페이지에 제한이 표시되지 않았다는 뜻이다. 이 경우 `minimumLength`와
 `targetLength`는 0이며, AI 서비스는 1,000자를 내부 안전 상한으로만 적용한다.
 
@@ -79,7 +86,8 @@
 - GMS 모델 기본값: `gpt-5.4-nano`
 - GMS 요청: Chat Completions API, 구조화 출력, `store=false`, reasoning effort `low`
 - GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 HTTPS `gms.ssafy.io`만 허용
-- 자동 재시도·다른 모델 자동 전환 없음
+- 최초 생성과 조건부 1회 확장 보정은 AI 서비스의 75초 제한 시간을 함께 사용
+- 분량 보정 외 공급자 오류 자동 재시도·다른 모델 자동 전환 없음
 
 ## 오류
 
@@ -89,7 +97,7 @@
 | `COVER_LETTER_AI_UNAVAILABLE` | 503 | 현재 답변을 유지하고 잠시 후 수동 재요청 |
 | `COVER_LETTER_AI_RATE_LIMITED` | 429 | 자동 반복 없이 대기 후 수동 재요청 |
 | `COVER_LETTER_AI_ALREADY_RUNNING` | 409 | 진행 중 요청 완료·취소 뒤 다시 요청 |
-| `COVER_LETTER_AI_LENGTH_TARGET_NOT_MET` | 502 | 최소 90% 분량 미달. 결과 미적용 후 다시 생성 |
+| `COVER_LETTER_AI_LENGTH_TARGET_NOT_MET` | 502 | 정보 부족이 있거나 1회 보정 후에도 최소 90% 분량 미달. 결과 미적용 후 입력 보완·재생성 |
 | `COVER_LETTER_AI_OUTPUT_TRUNCATED` | 502 | 출력 한도로 중단됨. 부분 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_SCHEMA_MISMATCH` | 502 | 구조화 응답 검증 실패. 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_CONTENT_FILTERED` | 502 | 공급자 안전 필터·거부로 중단. 문항·경험 확인 |
