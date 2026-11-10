@@ -6,6 +6,16 @@ const groups = [
   {id:1000005,title:'자격증',scope:'자격',path:'licenseGroupAnswer.licenseAnswers',inline:true,fields:[
     [1136,'자격증','licenseInfo','catalog'],[1137,'자격증','organization','text'],
     [1138,'자격증','registNumber','text'],[1139,'자격증','acquireDate','single_date'],
+    [1000010,'자격증','licenseScore.score','number'],[1000011,'자격증','licenseScore.perfectScore','number'],
+  ]},
+  {id:165,title:'공인외국어시험',scope:'어학',path:'languageGroupAnswer.languageExamAnswers',inline:true,fields:[
+    [1163,'공인외국어시험','languageExamInfo','catalog'],[1164,'공인외국어시험','registNumber','text'],
+    [1165,'공인외국어시험','examDate','single_date'],[1000008,'공인외국어시험','examScore.score','number'],
+    [1000009,'공인외국어시험','examScore.perfectScore','number'],
+  ]},
+  {id:169,title:'컴퓨터활용능력',scope:'역량',path:'softwareSkillGroupAnswer.softWareSkillAnswers',inline:true,fields:[
+    [1175,'컴퓨터활용능력','softwareCategoryCodeSn','dropdown'],[1176,'컴퓨터활용능력','softwareName','text'],
+    [1177,'컴퓨터활용능력','softwareLevelCodeSn','tab'],[1178,'컴퓨터활용능력','usedPeriod','dropdown'],
   ]},
   {id:140,title:'고등학교',scope:'학력',path:'highSchoolGroupAnswers',fields:[
     [1033,'졸업구분','graduationTypeCode','tab'],
@@ -418,9 +428,10 @@ export function mrsComplexStored(value,spec) {
 }
 
 export function confirmedMrsComplex(config,name) {
-  const match=/^(highSchoolGroupAnswers|collegeGroupAnswers|graduateSchoolGroupAnswers|careerGroupAnswers|awardAnswers|educationAnswers|activityAnswers|overseasExperienceAnswers|licenseGroupAnswer\.licenseAnswers)\.(0|[1-9][0-9]?)\.(.+)$/.exec(name);require(match,'PC_DRAFT_MRS_UNSUPPORTED');
-  const group=mrsComplexCatalog(config).find(g=>g.path===match[1]);
-  const nested=group?.majorPath&&new RegExp('^'+group.majorPath+'\\.(0|[1-9][0-9]?)\\.').exec(match[3]);
-  const spec=group&&[...group.fields,...(nested?mrsMajorFields(group,Number(nested[1])):[])].find(f=>f.path===match[3]);
+  const found=mrsComplexCatalog(config).filter(g=>typeof name==='string'&&name.startsWith(g.path+'.'));
+  require(found.length===1,'PC_DRAFT_MRS_UNSUPPORTED');const group=found[0];
+  const match=/^(0|[1-9][0-9]?)\.(.+)$/.exec(name.slice(group.path.length+1));require(match,'PC_DRAFT_MRS_UNSUPPORTED');
+  const nested=group.majorPath&&new RegExp('^'+group.majorPath+'\\.(0|[1-9][0-9]?)\\.').exec(match[2]);
+  const spec=[...group.fields,...(nested?mrsMajorFields(group,Number(nested[1])):[])].find(f=>f.path===match[2]);
   require(spec,'PC_DRAFT_MRS_UNSUPPORTED');return spec;
 }

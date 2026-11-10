@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {mrsCanonicalDate,mrsComplexCatalog,mrsComplexStored,mrsDomValue,applyMrsComplex,readMrsComplex,mrsRowElements} from '../src/mrs-complex-fields.mjs';
+import {mrsCanonicalDate,mrsComplexCatalog,mrsComplexStored,mrsDomValue,applyMrsComplex,readMrsComplex,mrsRowElements,confirmedMrsComplex} from '../src/mrs-complex-fields.mjs';
 import {buildMrsDraftPlan,mrsDraftManifest} from '../src/mrs-draft-state.mjs';
 import {mrsTarget,mrsHash} from '../src/mrs-transfer.mjs';
 
@@ -9,6 +9,30 @@ const config={item:{childrenItemList:[{itemSn:141,sn:99,title:'대학교',active
   {itemSn:1042,title:'학교명',questionType:'SEARCH',activeStatus:'ACTIVE',searchQuestion:{placeholder:'학교 검색'}},
   {itemSn:1039,title:'재학기간',questionType:'DATE',activeStatus:'ACTIVE',dateQuestion:{questionDateType:'PERIOD',questionDateFormat:'YEAR_MONTH',contentList:[{sortOrder:0,placeholder:'입학일'},{sortOrder:1,placeholder:'졸업일'}]}},
 ]}]}};
+
+test('컴퓨터 역량의 실제 선택 코드와 자격 점수를 연결하고 없는 항목·임의 경로를 거절한다',()=>{
+ const choice=(itemSn,title,questionSelectType,placeholder,value,label)=>({itemSn,title,activeStatus:'ACTIVE',questionType:'SINGLE_SELECT',
+  singleSelectQuestion:{questionSelectType,placeholder,contentList:[{activeStatus:'ACTIVE',value,label}]}});
+ const cfg={item:{childrenItemList:[{itemSn:169,sn:29,title:'컴퓨터활용능력',activeStatus:'ACTIVE',childrenItemList:[
+  choice(1175,'활용구분','DROP_DOWN','구분','a','언어'),
+  {itemSn:1176,title:'프로그램명',activeStatus:'ACTIVE',questionType:'TEXT',textQuestion:{placeholder:'프로그램명',maxLengthActiveStatus:'ACTIVE',maxLength:80}},
+  choice(1177,'활용수준','TAB','수준','b','중급'),choice(1178,'사용기간','DROP_DOWN','기간','c','3년'),
+ ]},{itemSn:1000005,sn:30,title:'자격증',activeStatus:'ACTIVE',childrenItemList:[
+  {itemSn:1000010,title:'취득점수',activeStatus:'ACTIVE',questionType:'NUMBER',numberQuestion:{placeholder:'점수'}},
+  {itemSn:1000011,title:'만점기준',activeStatus:'ACTIVE',questionType:'NUMBER',numberQuestion:{placeholder:'만점'}},
+ ]}]}};
+ const path='softwareSkillGroupAnswer.softWareSkillAnswers.0.';
+ assert.equal(mrsComplexStored('a',confirmedMrsComplex(cfg,path+'softwareCategoryCodeSn')),'언어');
+ assert.equal(mrsComplexStored('b',confirmedMrsComplex(cfg,path+'softwareLevelCodeSn')),'중급');
+ assert.equal(mrsComplexStored('c',confirmedMrsComplex(cfg,path+'usedPeriod')),'3년');
+ assert.equal(mrsComplexStored(80,confirmedMrsComplex(cfg,'licenseGroupAnswer.licenseAnswers.1.licenseScore.score')),'80');
+ assert.throws(()=>mrsComplexStored('other',confirmedMrsComplex(cfg,path+'usedPeriod')));
+ for(const bad of [path+'unknown',path+'__proto__','softwareSkillGroupAnswer.softWareSkillAnswers.100.softwareName',
+  'softwareSkillGroupAnswer.softWareSkillAnswers.00.softwareName','languageGroupAnswer.languageExamAnswers.0.examScore.score'])
+  assert.throws(()=>confirmedMrsComplex(cfg,bad),/UNSUPPORTED/);
+ cfg.item.childrenItemList[0].childrenItemList[0].activeStatus='INACTIVE';
+ assert.throws(()=>confirmedMrsComplex(cfg,path+'softwareCategoryCodeSn'),/UNSUPPORTED/);
+});
 test('연월/연월일을 분리하고 날짜·정밀도·선택 코드 변경을 거절한다',()=>{
   const daily=structuredClone(config);daily.item.childrenItemList[0].childrenItemList[1].dateQuestion.questionDateFormat='YEAR_MONTH_DAY';
   assert.deepEqual(mrsComplexCatalog(daily)[0].fields.filter(s=>s.part!==null).map(s=>s.mode),['day','day']);
