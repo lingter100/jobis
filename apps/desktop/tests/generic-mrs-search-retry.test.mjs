@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {genericPlanDigest} from '../src/generic-action-policy.mjs';
-import {recordMrsSelectionRecheck,resolvedMrsSelectionRecheck} from '../src/generic-mrs-selection-recheck.mjs';
+import {genericPlanDigest,genericDigest} from '../src/generic-action-policy.mjs';
+import {recordMrsSelectionRecheck,resolvedMrsSelectionRecheck,currentMrsCompletionExpectations} from '../src/generic-mrs-selection-recheck.mjs';
+import {inspectGenericCompletion} from '../src/generic-action-completion.mjs';
 
 function fixture(){
  const receipt={operationId:'failed',status:'needs_review',action:'fill',materialRef:'profile:demo:school',sourceScopeKey:'scope',sourceSha256:'source',errorCode:'PC_INPUT_SEARCH_REQUIRES_REVIEW'},
@@ -34,4 +35,24 @@ test('새 입력 ACK와 같은 자료·필드 기대값이 있을 때만 이미 
  next.sourceSha256='different';assert.equal(resolvedMrsSelectionRecheck(row,receipt),null);next.sourceSha256=receipt.sourceSha256;
  row.journal.acknowledgedOperations=[];assert.equal(resolvedMrsSelectionRecheck(row,receipt),null);
  row.journal.acknowledgedOperations=[next.operationId];next.verified=false;assert.equal(resolvedMrsSelectionRecheck(row,receipt),null);
+});
+
+test('저장 전 대조는 미적용 당시 빈칸과 새 성공 값을 혼동하지 않고 이후 값 변경은 거절한다',async()=>{
+ const {row,result,receipt,binding,proof}=fixture();
+ const surface={tag:'input',type:'text',role:'textbox',name:'학교',context:'대학원'};
+ Object.assign(result.expected,{pageUrl:'https://example.test/form',surface,stateSha256:genericDigest('')});
+ recordMrsSelectionRecheck(row,result);
+ const next={...receipt,operationId:'new',status:'input_verified',verified:true};delete next.errorCode;
+ row.receipts.push(next);row.journal.protocol.fields[binding.name]={binding,operationId:next.operationId};
+ row.journal.readbackExpectations.push({...result.expected,operationId:next.operationId,notApplied:false,stateSha256:genericDigest('승인 학교')});
+ row.journal.acceptedEffectRechecks=[genericPlanDigest(proof)];row.journal.acknowledgedOperations=[next.operationId];
+ const snapshot={pageUrl:result.expected.pageUrl,targets:new Map([['field',{element:{ref:'field'},meta:{...surface,state:'승인 학교',required:false}}]])};
+ const before=JSON.stringify(row.journal.readbackExpectations);
+ assert.equal((await inspectGenericCompletion({snapshot,expectations:row.journal.readbackExpectations})).blocked,true);
+ const current=()=>currentMrsCompletionExpectations(row.journal,row.receipts);
+ assert.equal((await inspectGenericCompletion({snapshot,expectations:current()})).blocked,false);
+ assert.equal(JSON.stringify(row.journal.readbackExpectations),before);
+ snapshot.targets.get('field').meta.state='다른 학교';
+ assert.equal((await inspectGenericCompletion({snapshot,expectations:current()})).blocked,true);
+ row.journal.acknowledgedOperations=[];assert.equal(current().length,2);
 });

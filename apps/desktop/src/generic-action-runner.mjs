@@ -21,6 +21,7 @@ import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
 import { recoveredGenericMrsPhoto } from './generic-mrs-upload-recovery.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
+import {currentMrsCompletionExpectations} from './generic-mrs-selection-recheck.mjs';
 import { verifyGenericMrsStepReadback } from './generic-mrs-readback.mjs';
 import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
@@ -342,7 +343,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await snapshot.close();snapshot=null;continue;
       }
       if(['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
-        const completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
+        const completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         const reconsider=genericFileReconsideration({action:proposal.suggestion.action,completion,observation,
           currentFields:coverage.currentFields(snapshot).filter(f=>!coverage.identityAmbiguous(snapshot,f.elementRef)),
           attempts:journal.fileReconsiderations??[],remainingSteps:program.maxSteps-step-1});
@@ -380,7 +381,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(beforeNext||proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
         journal.unreadReasons=observation.unreadReasons;
         genericRequire(!observation.unreadReasons.length,'PC_GENERIC_UNREAD_FRAME');
-        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         journal.completion.coverage=coverage.summary();
         journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
         if(journal.completion.blocked){
@@ -522,7 +523,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await persist('action_verified');
       }
       if(['done','needs_user_input'].includes(receipt.action)){
-        journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});
+        journal.completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         journal.completion.coverage=coverage.summary();
         journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
       }
@@ -576,7 +577,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     stopHeartbeat();
     const reason=genericActionFailureCode(error);
     if(journal&&coverage){
-      if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});}catch{}
+      if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});}catch{}
       journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
         missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[]};
       journal.completion.coverage=coverage.summary();

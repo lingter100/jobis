@@ -29,6 +29,16 @@ export function resolvedMrsSelectionRecheck(row,receipt){
  return proof;
 }
 
+/** 저장 전 현재 값 대조에는 새 성공 입력을 사용한다. 과거 미적용 원본은 원장에서 지우지 않는다. */
+export function currentMrsCompletionExpectations(journal,receipts){
+ const row={journal,receipts};
+ return (journal.readbackExpectations??[]).filter(expected=>{
+  if(!expected.notApplied)return true;
+  const receipt=receipts.find(item=>item.operationId===expected.operationId);
+  return !receipt||!resolvedMrsSelectionRecheck(row,receipt);
+ });
+}
+
 /** 선택 클릭은 반복하지 않는다. 당시 관찰·같은 행·현재 선택 칩·원본이 모두 같은 경우만 별도 근거를 남긴다. */
 export async function recheckMrsSelectionEffect({row,receipt,observation,assertOwner}){
  fail(eligibleMrsSelection(receipt));await assertOwner();
