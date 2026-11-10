@@ -1,10 +1,11 @@
 import {genericDigest,genericPlanDigest,genericRequire} from './generic-action-policy.mjs';
-import {mrsComplexCatalog,mrsMajorFields,mrsRowElements,mrsFieldBox,mrsDomValue} from './mrs-complex-fields.mjs';
+import {mrsComplexCatalog,mrsMajorFields,mrsRowElements,mrsFieldBox,mrsDomValue,mrsMajorBox,mrsMajorRows} from './mrs-complex-fields.mjs';
 import {mrsRejectedValueCode} from './generic-mrs-repeat-policy.mjs';
 
 const fail=ok=>genericRequire(ok,'PC_GENERIC_RESUME_SELECTION_UNCONFIRMED');
 const retainedRowIndex=new Function('root','args',`const rows=(${mrsRowElements.toString()})(root,args.title);return rows.indexOf(args.owner);`);
 const invalidValue=receipt=>receipt.action==='fill'&&['PC_INPUT_NUMBER_INVALID','PC_INPUT_DATE_INVALID','PC_INPUT_DATE_PRECISION_REQUIRED'].includes(receipt.errorCode);
+const majorCount=new Function('row',`return (${mrsMajorRows.toString()})((${mrsMajorBox.toString()})(row)).length;`);
 export const eligibleMrsSelection=receipt=>receipt?.status==='needs_review'&&['fill','select'].includes(receipt.action)&&
  (invalidValue(receipt)||receipt.errorCode==='PC_EXACT_FILL_MISMATCH'||receipt.action==='fill'&&receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW'||receipt.action==='select'&&['PC_GENERIC_ACTION_UNCONFIRMED','PC_INPUT_OPTION_REQUIRES_REVIEW'].includes(receipt.errorCode))&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
  receipt.materialRef?.startsWith('profile:')&&receipt.sourceScopeKey&&!receipt.network&&!receipt.networkFailure&&
@@ -41,8 +42,16 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
   if(binding.complex.mode==='dropdown')fail(binding.complex.options.filter(o=>o.label===material.text).length===(rejected?0:1));
   if(rejected&&!searchRejected&&!valueRejected)fail(element.options?.length>0&&!element.options.some(o=>(typeof o==='string'?o:o.label)===material.text));
   const old=binding.name.split('.').reduce((v,k)=>v?.[k],state.before.answer.stepResumeItemAnswerDto);fail(old==null||old==='');
-  cell=(await owner.evaluateHandle(mrsFieldBox,binding.complex)).asElement();fail(cell);
-  if(searchRejected){
+  const previousChildren=binding.name.split('.').slice(0,-2).reduce((v,k)=>v?.[k],state.before.answer.stepResumeItemAnswerDto);
+  cell=(await owner.evaluateHandle(mrsFieldBox,binding.complex)).asElement();
+  const removedUnappliedRow=!cell&&!field.required&&searchRejected&&binding.complex.mode==='major'&&binding.complex.majorIndex>0&&
+   (previousChildren==null||Array.isArray(previousChildren)&&previousChildren.length<=binding.complex.majorIndex)&&
+   await owner.evaluate(majorCount)===binding.complex.majorIndex&&
+   state.repeatedRows?.some(r=>r.nested&&r.sn===binding.rowIdentity.sn&&r.index===binding.rowIdentity.index&&r.count===binding.complex.majorIndex)&&
+   !Object.values(state.fields).some(f=>f.binding?.rowIdentity?.sn===binding.rowIdentity.sn&&f.binding.rowIdentity.index===binding.rowIdentity.index&&f.binding.complex?.majorIndex===binding.complex.majorIndex);
+  // 앱이 추가했던 미확인 마지막 하위 행이 제거된 경우도 '미적용'이다. 기존 행·완료 값은 제외한다.
+  fail(cell||removedUnappliedRow);
+  if(searchRejected&&!removedUnappliedRow){
    fail(['school','company','major','catalog'].includes(binding.complex.mode));
    fail(await cell.evaluate((box,{spec,text})=>{
     const inputs=[...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder&&!e.disabled&&!e.readOnly);
@@ -50,13 +59,13 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
      ![...box.querySelectorAll('[id="dropdown-body"] button')].some(e=>e.checkVisibility()&&e.textContent.trim()===text);
    },{spec:binding.complex,text:material.text}));
   }
-  fail(await cell.evaluate(mrsDomValue,binding.complex)===(rejected?'':material.text));await assertOwner();
+  if(!removedUnappliedRow)fail(await cell.evaluate(mrsDomValue,binding.complex)===(rejected?'':material.text));await assertOwner();
   const stateSha256=genericDigest(rejected?'':material.text),expected={operationId:receipt.operationId,elementRef:receipt.elementRef,
    materialRef:receipt.materialRef,sourceSha256:material.sha256,pageUrl:page.url(),frameUrl:page.url(),
    surface:Object.fromEntries(['tag','type','role','name','context'].map(k=>[k,element[k]])),stateSha256,fieldKey:field.fieldKey,sourceRevision:material.revision,
    ...(rejected?{notApplied:true}:{}),
    protocol:{adapter:state.adapter,binding,option:null,upload:null,addressSelection:null,selection:{labelVerified:!rejected,serverCodeVerified:false}}};
-  return {expected,field,binding,material,rejected,proof:{receipt:structuredClone(receipt),stateSha256,sourceSha256:material.sha256,
+  return {expected,field,binding,material,rejected,removedUnappliedRow:!!removedUnappliedRow,proof:{receipt:structuredClone(receipt),stateSha256,sourceSha256:material.sha256,
    fieldBindingSha256:genericPlanDigest(binding),verification:valueRejected?'same_live_rejected_value':rejected?'same_live_rejected_option':'same_live_selected_value',writeAttempted:false}};
  }finally{await cell?.dispose();await owner.dispose();}
 }
@@ -67,6 +76,11 @@ export function recordMrsSelectionRecheck(row,result){
  if(prior)fail(genericPlanDigest(prior)===genericPlanDigest(proof));else row.journal.effectRechecks.push(proof);
  row.journal.readbackExpectations??=[];const previous=row.journal.readbackExpectations.find(e=>e.operationId===expected.operationId);
  if(previous)fail(genericPlanDigest(previous)===genericPlanDigest(expected));else row.journal.readbackExpectations.push(expected);
+ if(result.removedUnappliedRow){
+  row.journal.removedUnappliedRows??=[];
+  if(!row.journal.removedUnappliedRows.some(r=>r.operationId===proof.receipt.operationId))row.journal.removedUnappliedRows.push({
+   operationId:proof.receipt.operationId,fieldBindingSha256:proof.fieldBindingSha256,writeAttempted:false,persisted:false,modelSuccess:false});
+ }
  if(rejected){
   // 빈칸의 보존만 확인했다. 자료 입력이나 선택 성공으로 기록하지 않는다.
   Object.assign(field,{status:'ambiguous',stateSha256:expected.stateSha256});
