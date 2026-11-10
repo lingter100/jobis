@@ -5,7 +5,7 @@ import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericDigest,genericPlanDigest,genericRequire } from './generic-action-policy.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import {eligibleMrsEffect,recheckMrsPhotoEffect,recordMrsEffectRecheck} from './generic-mrs-effect-recheck.mjs';
-import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck} from './generic-mrs-selection-recheck.mjs';
+import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck,resolvedMrsSelectionRecheck} from './generic-mrs-selection-recheck.mjs';
 
 const key=job=>'generic-job-'+job.id;
 const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
@@ -91,6 +91,8 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       genericRequire(!row.receipts.some(receipt=>receipt.saveRequested),'PC_GENERIC_RESUME_SAVE_REQUIRES_RECHECK');
       const effects=[];
       for(const receipt of row.receipts.filter(r=>eligibleMrsEffect(r)||eligibleMrsSelection(r))){
+        const resolved=eligibleMrsSelection(receipt)&&resolvedMrsSelectionRecheck(row,receipt);
+        if(resolved){effects.push(resolved);continue;}
         const previous=row.journal.effectRecheckObservations?.[receipt.operationId];
         const observation=await store.read(previous??row.journal.latestObservationKey);
         const selection=eligibleMrsSelection(receipt);

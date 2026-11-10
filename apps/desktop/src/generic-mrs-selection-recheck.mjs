@@ -11,6 +11,24 @@ export const eligibleMrsSelection=receipt=>receipt?.status==='needs_review'&&['f
  receipt.materialRef?.startsWith('profile:')&&receipt.sourceScopeKey&&!receipt.network&&!receipt.networkFailure&&
  !receipt.saveRequested&&!receipt.stepSaveRequested&&!receipt.fileMaterials;
 
+/** 미적용 실패 뒤 같은 원본의 새 입력이 확인됐다면 과거 실패는 역사로 보존한다.
+ * 새 입력의 실제 DOM 대조는 paused-session의 일반 기대값 검사가 계속 수행한다. */
+export function resolvedMrsSelectionRecheck(row,receipt){
+ const j=row.journal,proof=j.effectRechecks?.find(p=>p.receipt.operationId===receipt.operationId),
+  expected=j.readbackExpectations?.find(e=>e.operationId===receipt.operationId);
+ if(!proof||genericPlanDigest(proof.receipt)!==genericPlanDigest(receipt)||!expected?.notApplied||
+  expected.materialRef!==receipt.materialRef||expected.sourceSha256!==receipt.sourceSha256||
+  !j.acceptedEffectRechecks?.includes(genericPlanDigest(proof)))return null;
+ const field=j.protocol?.fields?.[expected.protocol?.binding?.name],next=row.receipts.find(r=>r.operationId===field?.operationId),
+  nextExpected=j.readbackExpectations?.find(e=>e.operationId===next?.operationId);
+ if(!next?.verified||!j.acknowledgedOperations?.includes(next.operationId)||row.receipts.indexOf(next)<=row.receipts.indexOf(receipt)||
+  next.materialRef!==receipt.materialRef||next.sourceSha256!==receipt.sourceSha256||nextExpected?.notApplied||
+  nextExpected?.materialRef!==next.materialRef||nextExpected.sourceSha256!==next.sourceSha256||
+  !nextExpected?.protocol||genericPlanDigest(nextExpected.protocol.binding)!==genericPlanDigest(expected.protocol.binding)||
+  genericPlanDigest(field.binding)!==genericPlanDigest(expected.protocol.binding))return null;
+ return proof;
+}
+
 /** 선택 클릭은 반복하지 않는다. 당시 관찰·같은 행·현재 선택 칩·원본이 모두 같은 경우만 별도 근거를 남긴다. */
 export async function recheckMrsSelectionEffect({row,receipt,observation,assertOwner}){
  fail(eligibleMrsSelection(receipt));await assertOwner();
@@ -82,6 +100,17 @@ export function recordMrsSelectionRecheck(row,result){
    operationId:proof.receipt.operationId,fieldBindingSha256:proof.fieldBindingSha256,writeAttempted:false,persisted:false,modelSuccess:false});
  }
  if(rejected){
+  const retry=proof.receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW'&&!result.removedUnappliedRow&&
+   row.journal.authRecoveries?.some(r=>r.samePrincipal&&r.formWrites===0&&r.failedOperationId===proof.receipt.operationId);
+  if(retry){
+   // 정상 재인증 뒤에도 선택값이 비어 있음을 읽었다. 완료 입력은 반복하지 않는다.
+   Object.assign(field,{status:'unprocessed',stateSha256:expected.stateSha256});
+   row.journal.optionalNoMaterial=(row.journal.optionalNoMaterial??[]).filter(r=>r.fieldKey!==field.fieldKey);
+   row.journal.rejectedSearchRetries??=[];
+   if(!row.journal.rejectedSearchRetries.some(r=>r.operationId===proof.receipt.operationId))row.journal.rejectedSearchRetries.push({
+    operationId:proof.receipt.operationId,fieldKey:field.fieldKey,sourceSha256:material.sha256,writeDispatched:false});
+   return;
+  }
   // 빈칸의 보존만 확인했다. 자료 입력이나 선택 성공으로 기록하지 않는다.
   Object.assign(field,{status:'ambiguous',stateSha256:expected.stateSha256});
   row.journal.optionalNoMaterial??=[];
