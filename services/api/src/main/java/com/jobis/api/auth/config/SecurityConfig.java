@@ -99,6 +99,9 @@ public class SecurityConfig {
                     .requestMatchers(
                         HttpMethod.GET, "/api/v1/notices", "/api/v1/notices/*", "/api/v1/faqs")
                     .permitAll()
+                    // 등급 비교(한도·가격·기간)는 로그인 전에도 본다. 주문·승인은 로그인 회원만 한다 (WF-MEM-02).
+                    .requestMatchers(HttpMethod.GET, "/api/v1/membership/plans")
+                    .permitAll()
                     // 관리자 계정 관리는 최고 관리자만 한다 (ADR-0090).
                     .requestMatchers("/api/v1/admin/accounts", "/api/v1/admin/accounts/**")
                     .hasRole("SUPER_ADMIN")

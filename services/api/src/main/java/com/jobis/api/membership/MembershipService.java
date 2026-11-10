@@ -1,14 +1,20 @@
 package com.jobis.api.membership;
 
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 회원의 현재 등급과 오늘 AI 사용량을 계산한다 (WF-MEM-01, ADR-0149). 지금 시각이 회수되지 않은 이용 기간 안이면 PLUS,
@@ -90,6 +96,64 @@ public class MembershipService {
                 current.id(), current.source(), current.startsAt(), current.endsAt()),
         usage,
         resetsAt(today));
+  }
+
+  /**
+   * PLUS 이용 기간을 만든다 (ADR-0149 6·8번). 이미 PLUS면 남은 기간 뒤에 이어 붙인다(시작 = 지금과 현재 만료 중 늦은 시각).
+   *
+   * <p>호출하는 트랜잭션 안에서 회원 행을 잠가 같은 회원의 결제 승인·관리자 부여가 동시에 와도 기간이 겹치지 않게 한다.
+   *
+   * @param source PAYMENT(결제) 또는 ADMIN(관리자 부여)
+   * @param orderId 결제로 만든 기간의 주문 ID. 관리자 부여는 null
+   * @return 만든 기간
+   */
+  public Period grantPlus(long memberId, String source, String orderId, int days, Instant now) {
+    // 이 서비스는 프록시 없이 쓰므로 @Transactional 대신 호출자의 트랜잭션을 확인한다.
+    if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+      throw new IllegalStateException("PLUS 기간 부여는 트랜잭션 안에서 호출해야 합니다.");
+    }
+    jdbc.queryForObject("SELECT id FROM app_member WHERE id=? FOR UPDATE", Long.class, memberId);
+    Timestamp lastEnd =
+        jdbc.queryForObject(
+            """
+            SELECT MAX(ends_at) FROM member_membership
+            WHERE member_id=? AND revoked_at IS NULL AND ends_at>?
+            """,
+            Timestamp.class,
+            memberId,
+            Timestamp.from(now));
+    Instant startsAt = lastEnd == null ? now : lastEnd.toInstant();
+    Instant endsAt = startsAt.plus(Duration.ofDays(days));
+    GeneratedKeyHolder keys = new GeneratedKeyHolder();
+    jdbc.update(
+        connection -> {
+          PreparedStatement statement =
+              connection.prepareStatement(
+                  """
+                  INSERT INTO member_membership
+                  (member_id, plan, source, order_id, starts_at, ends_at, created_at)
+                  VALUES (?, 'PLUS', ?, ?, ?, ?, ?)
+                  """,
+                  Statement.RETURN_GENERATED_KEYS);
+          statement.setLong(1, memberId);
+          statement.setString(2, source);
+          statement.setString(3, orderId);
+          statement.setTimestamp(4, Timestamp.from(startsAt));
+          statement.setTimestamp(5, Timestamp.from(endsAt));
+          statement.setTimestamp(6, Timestamp.from(now));
+          return statement;
+        },
+        keys);
+    // MySQL은 GENERATED_KEY, H2는 id 열 이름으로 돌려준다.
+    Map<String, Object> generated = keys.getKeys();
+    Object id =
+        generated == null
+            ? null
+            : generated.size() == 1 ? generated.values().iterator().next() : generated.get("id");
+    if (!(id instanceof Number number)) {
+      throw new IllegalStateException("PLUS 이용 기간 ID를 받지 못했습니다.");
+    }
+    return new Period(number.longValue(), source, startsAt, endsAt);
   }
 
   int limit(MembershipPlan plan, AiTaskType task) {
