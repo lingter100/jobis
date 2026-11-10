@@ -23,7 +23,10 @@ public class WebActionRecheckService {
   @SuppressWarnings("unchecked")
   private List<Map<String,Object>> expected(Map<String,Object> program){
     var values=new ArrayList<Map<String,Object>>();
-    for(var lease:work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND state<>'prepared' ORDER BY sequence_no",program.get("id"))){
+    var applied=WebActionReadbackScope.applied((String)program.get("origin"),
+        work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND state<>'prepared' ORDER BY sequence_no",program.get("id")),
+        work.jdbc.queryForList("SELECT proof_json FROM automation_action_resume WHERE program_id=?",program.get("id")));
+    for(var lease:applied){
       var bindings=lease.get("material_set_json")==null?(lease.get("material_ref")==null?List.<Map<String,Object>>of():List.of(Map.of("materialRef",lease.get("material_ref"),"sourceSha256",lease.get("material_hash")))):(List<Map<String,Object>>)FormObservationValidator.read((String)lease.get("material_set_json")).get("files");
       for(var binding:bindings)values.add(Map.of("operationId",lease.get("operation_id"),"elementRef",lease.get("element_ref"),"materialRef",binding.get("materialRef"),"sourceSha256",binding.get("sourceSha256"),"kind","upload".equals(lease.get("action_name"))?"file":"field"));
       for(var binding:WebActionFairyProtocol.recoveryBindings(lease))values.add(Map.of("operationId",lease.get("operation_id"),"elementRef",lease.get("element_ref"),"materialRef",binding.get("materialRef"),"sourceSha256",binding.get("sourceSha256"),"kind",binding.get("kind")));
