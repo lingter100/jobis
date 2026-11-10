@@ -79,7 +79,7 @@
 | [0062](0062-pc-question-device-execution.md) | 웹 요청 기반 PC 문항 작업과 기기 세션 보호 | 승인 |
 | [0063](0063-posting-recommendation-api.md) | 맞춤 공고 추천의 무상태 AI 추천 API와 순위 방식 | 제안 |
 | [0064](0064-background-question-auth-window.md) | PC 문항 수집의 백그라운드 실행과 인증창 분리 | 승인 |
-| [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 제안 |
+| [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 대체됨 (ADR-0156) |
 | [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
 | [0067](0067-question-navigation-evaluation.md) | 다중 사이트 문항 탐색과 근거 기반 모델 평가 | 승인 |
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
@@ -171,3 +171,4 @@
 | [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |
 | [0148](0148-daily-posting-analysis-gpu-queue.md) | 개발 공고의 매일 GPU 분석 대기열과 로컬 결과 저장 | 승인 |
 | [0149](0149-membership-test-payment.md) | 멤버십 등급별 AI 한도와 토스페이먼츠 테스트 결제 | 승인 |
+| [0156](0156-recommend-gpu-rerank-worker.md) | AI 정밀 추천 재순위의 GPU 작업자 연결 | 승인 |

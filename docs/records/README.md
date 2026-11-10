@@ -102,6 +102,7 @@
 | [TS-0081](troubleshooting/0081-live-browser-foreground-return.md) | 실제 창 복귀와 자동 클릭의 포커스 차이 | desktop | 해결 |
 | [TS-0082](troubleshooting/0082-cover-letter-ai-h2c-body-loss.md) | 자소서 AI h2c 첫 요청 본문 손실 | api | 해결 |
 | [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
+| [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
 
 ## 실험
 
@@ -261,4 +262,9 @@
 | [EXP-0164](experiments/0164-posting-extract-8b-less-training.md) | 공고 분석 8B 학습량 조절(1 epoch, lr 5e-5, lr 2e-4) | ai | 완료 (미채택) |
 | [EXP-0165](experiments/0165-nl-query-rule-vs-model.md) | 자연어 추천 질의 해석의 규칙과 GPU 모델 프롬프트 비교 | ai | 완료 (규칙 우선 + 모델 v2 채택) |
 | [EXP-0166](experiments/0166-dev-site-e2e-nl-daily-analysis.md) | 개발 사이트 자연어 추천·매일 공고 분석 E2E 검증 | ai | 완료 (전 항목 통과, 배치 활성화) |
-| [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 계획 |
+| [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 완료 (추천 API 최대 1.5초) |
+| [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (개발 사이트 관련 비율 1.0) |
+| [EXP-0169](experiments/0169-cover-letter-length-target.md) | 자소서 AI 목표 분량 충족률 개선 | ai | 완료 (합성 계약·웹 검증, API CI 대기) |
+| [EXP-0170](experiments/0170-recommend-gpu-rerank.md) | AI 정밀 추천(GPU 8B 재순위)의 실제 사이트 질의 품질·지연 | ai | 진행 (nDCG@10 0.638 → 0.774, 배포 뒤 지연 측정 남음) |
+| [EXP-0171](experiments/0171-reanalyze-v35-idle-gpu.md) | 개발 사이트 옛 후처리(v3.5) 분석의 유휴 GPU 재분석 | ai | 계획 |
+| [EXP-0172](experiments/0172-cover-letter-auto-expansion.md) | 자소서 분량 미달 자동 확장 보정 | ai | 완료 (합성 계약, 실제 GMS 후속) |

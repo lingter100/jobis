@@ -16,7 +16,7 @@ public class WebActionResumeService {
   }
   private static void require(boolean ok,String code){if(!ok)throw new FormWorkspaceService.Failure(409,code);}
   private Instant now(){return work.clock.instant();}
-  private String canonical(Object value){return FormObservationValidator.canonical(json.convertValue(value,Map.class));}
+  private String canonical(Object value){var map=json.convertValue(value,Map.class);if(map.get("effectRechecks")==null)map.remove("effectRechecks");return FormObservationValidator.canonical(map);}
   private static String token(String original,UUID id){return FormObservationValidator.hash("generic-resume.v1\n"+original+"\n"+id);}
   private void lock(long owner){require(!work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty(),"ACCOUNT_CHANGED");}
   @SuppressWarnings("unchecked")
@@ -46,6 +46,12 @@ public class WebActionResumeService {
       if(lastResume!=null)last=Math.max(last,lastResume-1);
       require(input.lastSequence()>=last,"WEB_ACTION_RESUME_SEQUENCE_CHANGED");
       var verified=new ArrayList<Map<String,Object>>();var expectedBindings=new HashMap<String,String>();
+      var rechecks=new HashMap<String,WebActionResumeInput.EffectRecheck>();
+      for(var proof:input.effectRechecks()==null?List.<WebActionResumeInput.EffectRecheck>of():input.effectRechecks()) {
+        require(proof.receipt().get("operationId") instanceof String,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
+        require(rechecks.put((String)proof.receipt().get("operationId"),proof)==null,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
+      }
+      var recheckedLeases=new ArrayList<Map<String,Object>>();
       for(var lease:leases) {
         if("prepared".equals(lease.get("state"))) {
           boolean allocationOnly=false;
@@ -54,7 +60,9 @@ public class WebActionResumeService {
                 &&List.of().equals(meta.get("requests"))&&Objects.equals(meta.get("sourceAllocationId"),lease.get("id"));}
           require(lease.get("plan_hash")==null&&(lease.get("request_grants_json")==null||allocationOnly)&&lease.get("result_hash")==null,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");continue;
         }
-        require("verified".equals(lease.get("state"))&&lease.get("result_hash") instanceof String,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
+        var recheck=rechecks.remove((String)lease.get("operation_id"));
+        if(recheck!=null){WebActionEffectRecheck.validate((String)program.get("origin"),lease,recheck);recheckedLeases.add(lease);}
+        else require("verified".equals(lease.get("state"))&&lease.get("result_hash") instanceof String,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
         if(lease.get("request_grants_json")!=null) {
           var grants=(List<Map<String,Object>>)FormObservationValidator.read((String)lease.get("request_grants_json")).get("requests");
           require(grants.stream().noneMatch(g->"draft_save".equals(g.get("effect"))),"WEB_ACTION_RESUME_USE_READBACK");
@@ -65,19 +73,26 @@ public class WebActionResumeService {
         else if(lease.get("material_ref")!=null)expectedBindings.put(lease.get("operation_id")+":"+lease.get("material_ref"),(String)lease.get("material_hash"));
       }
       verified.sort(Comparator.comparing(m->(String)m.get("operationId")));
+      require(rechecks.isEmpty(),"WEB_ACTION_EFFECT_RECHECK_CHANGED");
       var supplied=input.acknowledgements().stream().map(a->Map.<String,Object>of("operationId",a.operationId(),"receiptSha256",a.receiptSha256())).sorted(Comparator.comparing(m->(String)m.get("operationId"))).toList();
       require(verified.equals(supplied)&&FormWorkspaceService.hash(supplied).equals(input.receiptsSha256()),"WEB_ACTION_RESUME_ACK_CHANGED");
       var actual=new HashMap<String,String>();for(var item:input.verifiedOperations()) {
         require(actual.put(item.operationId()+":"+item.materialRef(),item.sourceSha256())==null,"WEB_ACTION_RESUME_PROOF_DUPLICATE");
       }
       require(expectedBindings.equals(actual),"WEB_ACTION_RESUME_CURRENT_VALUES_UNVERIFIED");
+      if(input.effectRechecks()!=null)for(var recheck:input.effectRechecks())require(input.verifiedOperations().stream().anyMatch(item->
+          item.operationId().equals(recheck.receipt().get("operationId"))&&item.sourceSha256().equals(recheck.sourceSha256())
+          &&item.stateSha256().equals(recheck.stateSha256())),"WEB_ACTION_EFFECT_RECHECK_CHANGED");
       long sequence=input.lastSequence()+1;
       Instant until=now().plusSeconds(60),programExpires=PcQuestionService.instant(program,"expires_at");if(until.isAfter(programExpires))until=programExpires;
       var oldJob=work.jdbc.queryForList("SELECT result_json,lease_hash FROM automation_input_job WHERE id=?",job).getFirst();
       var proof=new LinkedHashMap<String,Object>();proof.put("siteSessionId",input.siteSessionId().toString());proof.put("pageRevision",input.pageRevision());
       proof.put("receiptsSha256",input.receiptsSha256());proof.put("acknowledgements",supplied);proof.put("verifiedOperations",json.convertValue(input.verifiedOperations(),List.class));proof.put("materialScopeHash",input.materialScopeHash());
+      if(!recheckedLeases.isEmpty())proof.put("effectRechecks",json.convertValue(input.effectRechecks(),List.class));
       work.jdbc.update("INSERT INTO automation_action_resume(id,program_id,job_id,member_id,device_id,request_hash,previous_lease_hash,renewed_lease_hash,prior_result_json,prior_program_result_hash,proof_json,next_sequence,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           input.resumeId().toString(),input.programId().toString(),job,owner,device,requestHash,oldJob.get("lease_hash"),FormObservationValidator.hash(newToken),oldJob.get("result_json"),program.get("result_hash"),FormObservationValidator.canonical(proof),sequence,Timestamp.from(now()),Timestamp.from(until));
+      // 원래 실패 영수증/result_hash는 그대로 둔다. 같은 트랜잭션의 재개 원장에 후속 확인 근거를 보존한다.
+      for(var lease:recheckedLeases)require(work.jdbc.update("UPDATE automation_action_lease SET state='verified' WHERE id=? AND state='needs_review' AND result_hash=?",lease.get("id"),lease.get("result_hash"))==1,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
       work.jdbc.update("UPDATE automation_action_program SET state='active',result_hash=NULL WHERE id=?",input.programId().toString());
       jobs.actionResumeIssue(owner,job,newToken,until);
       return response(owner,device,credential,job,input,newToken,sequence);

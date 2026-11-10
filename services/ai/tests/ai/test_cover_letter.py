@@ -39,12 +39,18 @@ def request_payload(**overrides):
     return payload
 
 
-def response_payload(answer, *, evidence_id="experience-1", finish_reason="stop"):
+def response_payload(
+    answer,
+    *,
+    evidence_id="experience-1",
+    finish_reason="stop",
+    missing_information=None,
+):
     output = {
         "answer": answer,
         "reasons": ["문항에 맞게 경험과 목표를 연결했습니다."],
         "evidence": [{"experienceId": evidence_id, "usedFacts": ["배포 절차 자동화"]}],
-        "missingInformation": [],
+        "missingInformation": missing_information or [],
     }
     return {
         "id": "chatcmpl_synthetic",
@@ -62,10 +68,11 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
     captured = {}
 
     async def handler(request: httpx.Request):
+        captured["calls"] = captured.get("calls", 0) + 1
         captured["url"] = str(request.url)
         captured["authorization"] = request.headers["authorization"]
         captured["payload"] = json.loads(request.content)
-        return httpx.Response(200, json=response_payload("배포 자동화 경험을 바탕으로 안정적인 개발에 기여하겠습니다."))
+        return httpx.Response(200, json=response_payload("가" * 78))
 
     client = GmsCoverLetterClient(
         "synthetic-gms-key",
@@ -80,11 +87,115 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
     assert captured["payload"]["reasoning_effort"] == "low"
     assert captured["payload"]["response_format"]["type"] == "json_schema"
     assert captured["payload"]["response_format"]["json_schema"]["strict"] is True
+    assert captured["calls"] == 1
     assert [message["role"] for message in captured["payload"]["messages"]] == ["developer", "user"]
-    assert json.loads(captured["payload"]["messages"][1]["content"])["question"] == request_payload()["question"]
+    user_payload = json.loads(captured["payload"]["messages"][1]["content"])
+    assert user_payload["question"] == request_payload()["question"]
+    assert user_payload["minimumLength"] == 72
+    assert user_payload["targetLength"] == 78
     assert "example.com" not in json.dumps(captured["payload"])
     assert result.character_count == len(result.answer)
+    assert result.minimum_length == 72
+    assert result.target_length == 78
     assert result.evidence[0].title == "배포 자동화"
+
+
+def test_short_answer_is_expanded_once_with_shared_length_contract():
+    requests = []
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        answer = "가" * 600 if len(requests) == 1 else "나" * 970
+        return httpx.Response(200, json=response_payload(answer))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+    result = asyncio.run(client.generate(request))
+
+    assert len(requests) == 2
+    first_payload = json.loads(requests[0].content)
+    correction_payload = json.loads(requests[1].content)
+    first_input = json.loads(first_payload["messages"][1]["content"])
+    correction_input = json.loads(correction_payload["messages"][1]["content"])
+    assert first_input["mode"] == "draft"
+    assert correction_input["mode"] == "content_expand"
+    assert correction_input["currentAnswer"] == "가" * 600
+    assert correction_input["minimumLength"] == 900
+    assert correction_input["targetLength"] == 970
+    assert correction_input["experiences"] == first_input["experiences"]
+    assert "content_expand" in correction_payload["messages"][0]["content"]
+    assert requests[1].extensions["timeout"]["read"] <= requests[0].extensions["timeout"]["read"]
+    assert result.answer == "나" * 970
+    assert result.character_count == 970
+
+
+def test_length_correction_is_attempted_at_most_once():
+    calls = 0
+
+    async def handler(_request: httpx.Request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=response_payload("가" * 600))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+
+    with pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(request))
+    assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
+    assert calls == 2
+
+
+def test_missing_information_short_answer_is_not_expanded():
+    calls = 0
+
+    async def handler(_request: httpx.Request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            json=response_payload("가" * 600, missing_information=["구체적인 성과를 확인해 주세요."]),
+        )
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+
+    with pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(request))
+    assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
+    assert calls == 1
+
+
+@pytest.mark.parametrize(
+    ("answer_length", "expected_length", "expected_error"),
+    [
+        (899, None, "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"),
+        (900, 900, None),
+        (970, 970, None),
+        (1_000, 1_000, None),
+        (1_001, 1_000, None),
+    ],
+)
+def test_displayed_limit_accepts_only_ninety_to_one_hundred_percent(
+    answer_length, expected_length, expected_error
+):
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("가" * answer_length))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+
+    if expected_error:
+        with pytest.raises(CoverLetterGenerationError) as error:
+            asyncio.run(client.generate(request))
+        assert error.value.code == expected_error
+        return
+
+    result = asyncio.run(client.generate(request))
+    assert result.character_count == expected_length
+    assert result.minimum_length == 900
+    assert result.target_length == 970
+    assert result.max_length == 1_000
 
 
 def test_output_limit_and_known_experience_ids_are_enforced_by_code():
@@ -110,6 +221,8 @@ def test_unstated_limit_still_has_a_server_side_safety_ceiling():
     result = asyncio.run(client.generate(request))
 
     assert result.max_length == 0
+    assert result.minimum_length == 0
+    assert result.target_length == 0
     assert len(result.answer) == 1_000
     assert result.safety_trimmed is True
 

@@ -25,7 +25,10 @@ from app import semantic
 from app.job_postings import category_from_sentences
 
 RRF_K = 60
-WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0, "preferences": 0.7}
+WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0, "preferences": 0.7, "keywords": 2.0}
+# 문장 핵심어(EXP-0168)가 이 수 이상의 공고에 있으면 그 공고만 추천한다. 적으면 핵심어 공고를 맨 앞에 두고
+# 나머지(조건만 맞는 공고)는 keywordMatched=false로 표시해 화면이 구분해 보여 준다.
+KEYWORD_MIN_POSTINGS = 5
 MAX_TEXT = 4000           # 경험 글은 앞부분만 쓴다 (요청 하나의 계산 시간 상한)
 MAX_REQ_CHARS = 1500      # 직무 하나의 요건 글 상한
 REGIONS = {
@@ -257,6 +260,8 @@ class Recommender:
         self.items = items
         self.search = search_index                     # semantic.Index (벡터 행렬을 다시 읽지 않고 함께 쓴다)
         self.pairs = [(posting, position) for posting in items for position in posting["positions"]]
+        self._keyword_text = None
+        self._fact_by_row = None
         if facts is None:
             facts, self.facts_source = load_facts(con, [pos["rowId"] for _, pos in self.pairs])
         else:
@@ -306,7 +311,8 @@ class Recommender:
         return sorted(scores, key=scores.get, reverse=True)
 
     def vector(self, text, allowed):
-        if not len(self.vec_rows) or not text:
+        # 서버 시작 직후 임베딩 모델을 불러오는 동안에는 기다리지 않고 의미 유사도 순위만 뺀다(키워드·기술·핵심어 순위는 그대로)
+        if not len(self.vec_rows) or not text or not semantic.available():
             return []
         sims = self.matrix @ semantic.embed([text])[0]
         order = [self.vec_rows[j] for j in np.argsort(-sims)]
@@ -384,6 +390,15 @@ class Recommender:
         experience = " ".join(profile.get("experiences") or [])[:MAX_TEXT]
         query_tokens = semantic.tokenize(" ".join(skills * 2 + keywords * 2) + " " + experience)
         personalized = bool(query_tokens)
+        # 핵심어(예: 병원)가 공고명·회사명·직무명·분석 요건에 있는 직무. 충분하면 그 직무만 순위에 올린다
+        kw_hits = {}
+        for i in passed:
+            found = [k for k in keywords if len(k) >= 2 and k.replace(" ", "").lower() in self.keyword_text(i)]
+            if found:
+                kw_hits[i] = found
+        restricted = len({self.pairs[i][0]["id"] for i in kw_hits}) >= KEYWORD_MIN_POSTINGS
+        if restricted:
+            passed = set(kw_hits)
         hits = {}
         for i in passed:
             text = self.req_text[i]
@@ -398,12 +413,14 @@ class Recommender:
             rankings = [(self.bm25(query_tokens, allowed=passed), WEIGHTS["bm25"]),
                         (self.vector(" ".join(skills + keywords)[:500] or experience[:500], passed), WEIGHTS["vector"]),
                         (sorted(hits, key=lambda i: -len(hits[i])), WEIGHTS["skills"]),
-                        (sorted(pref_hits, key=lambda i: -len(pref_hits[i])), WEIGHTS["preferences"])]
+                        (sorted(pref_hits, key=lambda i: -len(pref_hits[i])), WEIGHTS["preferences"]),
+                        (sorted(kw_hits, key=lambda i: -len(kw_hits[i])), WEIGHTS["keywords"])]
             fused = defaultdict(float)
             for ranking, weight in rankings:
                 for rank, i in enumerate(ranking):
                     fused[i] += weight / (RRF_K + rank + 1)
-            order = sorted(fused, key=fused.get, reverse=True)
+            # 핵심어가 맞는 직무는 융합 점수와 관계없이 항상 앞에 둔다
+            order = sorted(fused, key=lambda i: (i in kw_hits, fused[i]), reverse=True)
             order += [i for i in fallback if i not in fused]
         else:
             order = fallback
@@ -418,13 +435,32 @@ class Recommender:
             entry = by_posting[posting["id"]]
             if len(entry["positions"]) < 3:
                 entry["positions"].append(self._explain(i, checks[i], hits.get(i, []), pref_hits.get(i, [])))
-        items = [{**e["posting"], "recommendation": self._summary(e["positions"])} for e in out]
+                entry.setdefault("keywords", []).extend(kw_hits.get(i, []))
+        items = [{**e["posting"], "recommendation": {**self._summary(e["positions"]),
+                                                     "matchedKeywords": list(dict.fromkeys(e.get("keywords", []))),
+                                                     "keywordMatched": bool(e.get("keywords"))}} for e in out]
         unknown = sum(1 for i in passed if "unknown" in checks[i].values())
         return {"items": items, "total": len(items), "personalized": personalized,
                 "counts": {"positions": len(self.pairs), "recategorized": self.recategorized, "passed": len(passed),
                            "needsConfirmation": unknown,
-                           "excluded": dict(excluded), "returned": len(items)},
+                           "excluded": dict(excluded), "returned": len(items),
+                           "keywordMatched": len({self.pairs[i][0]["id"] for i in kw_hits}), "keywordRestricted": restricted,
+                           "keywords": keywords},
                 "analysisSource": self.facts_source, "seconds": round(time.time() - t0, 3)}
+
+    def fact_of(self, row_id):
+        """직무 행 ID → 분석 값(없으면 None). AI 정밀 추천의 공고 요약에 쓴다 (S15P31B103-348)."""
+        if self._fact_by_row is None:
+            self._fact_by_row = {pos["rowId"]: fact for (_, pos), fact in zip(self.pairs, self.facts)}
+        return self._fact_by_row.get(row_id)
+
+    def keyword_text(self, i):
+        """핵심어 대조용 글: 공고명·회사명·직무명·분석 요건(공백 없이 소문자). 처음 쓸 때 만든다."""
+        if self._keyword_text is None:
+            self._keyword_text = [
+                "".join([posting.get("title") or "", posting.get("companyName") or "", position.get("name") or "", req]).replace(" ", "").lower()
+                for (posting, position), req in zip(self.pairs, self.req_text)]
+        return self._keyword_text[i]
 
     def _explain(self, i, checks, skills, preferences=()):
         _, position = self.pairs[i]

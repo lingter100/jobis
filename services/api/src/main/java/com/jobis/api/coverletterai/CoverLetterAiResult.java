@@ -6,6 +6,8 @@ public record CoverLetterAiResult(
     String model,
     String answer,
     int characterCount,
+    int minimumLength,
+    int targetLength,
     int maxLength,
     List<String> reasons,
     List<Evidence> evidence,

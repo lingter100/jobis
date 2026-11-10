@@ -197,12 +197,16 @@ def post(api, a, items, versions):
 
 
 def one_round(api, a):
-    r = api.worker("GET", "/api/v1/analysis-worker/pending", params={"limit": a.limit})
+    params = {"limit": a.limit}
+    if a.reanalyze:
+        params["reanalyze"] = a.reanalyze  # 분석 없는 공고를 다 한 뒤 남는 자리에 옛 후처리 버전 분석을 다시 한다
+    r = api.worker("GET", "/api/v1/analysis-worker/pending", params=params)
     if r.status_code != 200:
         raise RuntimeError(f"pending HTTP {r.status_code}")  # 404면 토큰·서버 설정 불일치
     body = r.json()
     items = body["items"]
-    log(f"대기 {body['total']}건, 이번 {len(items)}건, 로컬 분석 {body.get('local')}")
+    log(f"대기 {body['total']}건(새 {body.get('missing')}·재분석 {body.get('stale')}), 이번 {len(items)}건, "
+        f"로컬 분석 {body.get('local')}")
     if not items:
         return False
     if free_mib() < a.need_gib * 1024:
@@ -258,6 +262,8 @@ def main():
     ap.add_argument("--gpu-mem", type=float, default=0.30)  # serve_site.sh와 같다(약 43GB)
     ap.add_argument("--need-gib", type=int, default=50, help="Device0 여유 메모리가 이보다 적으면 라운드를 미룬다")
     ap.add_argument("--limit", type=int, default=200, help="한 라운드 최대 직무 수")
+    ap.add_argument("--reanalyze", nargs="*", default=[v for v in os.environ.get("ANALYSIS_WORKER_REANALYZE", "").split(",") if v],
+                    help="새 공고가 없을 때 다시 분석할 옛 후처리 버전(예: v3.5). 환경 변수 ANALYSIS_WORKER_REANALYZE=v3.5")
     ap.add_argument("--interval", type=int, default=1800, help="할 일이 없을 때 쉬는 초")
     ap.add_argument("--max-tiles", type=int, default=40)
     ap.add_argument("--model-timeout", type=int, default=3 * 3600)

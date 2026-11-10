@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CircleAlert, CircleCheck, MessageSquareText, Sparkles, X } from "lucide-react";
+import { Bot, CircleAlert, CircleCheck, MessageSquareText, Sparkles, X } from "lucide-react";
 
 import { experienceApi, type Experience } from "@/features/experience/api";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
@@ -10,7 +10,9 @@ import {
   fetchRecommendations,
   parseRecommendQuery,
   REGIONS,
+  rerankRecommendations,
   type RecommendConditions,
+  type RecommendProfile,
   type RecommendResult,
 } from "@/features/recommend/api";
 
@@ -100,6 +102,16 @@ export function RecommendWorkspace() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [parsedBy, setParsedBy] = useState<"model" | "rule" | null>(null);
+  // 마지막 문장의 핵심어. 조건을 고쳐 다시 추천받아도 같은 핵심어로 관련 공고를 고른다(문장을 지우면 비운다).
+  const [queryKeywords, setQueryKeywords] = useState<string[]>([]);
+  // 지금 보이는 결과를 만든 요청. AI 정밀 추천은 화면의 조건이 아니라 이 요청으로 다시 정렬한다.
+  const [lastRequest, setLastRequest] = useState<{
+    conditions: RecommendConditions;
+    profile: RecommendProfile;
+  } | null>(null);
+  const [rerankState, setRerankState] = useState<"idle" | "loading" | "done" | "unavailable">(
+    "idle",
+  );
 
   useEffect(() => {
     // 로그인한 회원이면 저장한 경험을 추천에 쓴다. 로그인하지 않았으면 조건·기술만 쓴다.
@@ -122,6 +134,7 @@ export function RecommendWorkspace() {
     nextConditions: RecommendConditions = conditions,
     nextSkills: string[] = skills,
     extraExperiences: string[] = [],
+    keywords: string[] = queryKeywords,
   ) {
     setState("loading");
     setError("");
@@ -129,15 +142,34 @@ export function RecommendWorkspace() {
     const chosen = useExperiences && experiences ? experiences : [];
     const profile = {
       skills: Array.from(new Set([...nextSkills, ...chosen.flatMap((e) => e.skills)])).slice(0, 50),
-      keywords: nextConditions.categories.slice(0, 20),
+      // 분야 이름은 조건으로 이미 거르므로 키워드로 보내지 않는다. 문장에서 뽑은 핵심어(예: 병원)만 보낸다.
+      keywords: keywords.slice(0, 20),
       experiences: [...extraExperiences, ...chosen.map(experienceText)].slice(0, 30),
     };
     try {
       setResult(await fetchRecommendations(nextConditions, profile));
+      setLastRequest({ conditions: nextConditions, profile });
+      setRerankState("idle");
       setState("idle");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "추천을 불러오지 못했습니다.");
       setState("error");
+    }
+  }
+
+  async function rerankNow() {
+    if (!lastRequest) return;
+    setRerankState("loading");
+    try {
+      const next = await rerankRecommendations(lastRequest.conditions, lastRequest.profile);
+      if (next.rerank?.source === "model") {
+        setResult(next);
+        setRerankState("done");
+      } else {
+        setRerankState("unavailable"); // 모델을 쓸 수 없으면 지금 결과를 그대로 둔다
+      }
+    } catch {
+      setRerankState("unavailable");
     }
   }
 
@@ -152,7 +184,13 @@ export function RecommendWorkspace() {
       setConditions(parsed.conditions);
       setSkills(nextSkills);
       setParsedBy(parsed.source);
-      await submit(parsed.conditions, nextSkills, parsed.profile.experiences);
+      setQueryKeywords(parsed.profile.keywords);
+      await submit(
+        parsed.conditions,
+        nextSkills,
+        parsed.profile.experiences,
+        parsed.profile.keywords,
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "문장을 해석하지 못했습니다.");
       setState("error");
@@ -188,7 +226,10 @@ export function RecommendWorkspace() {
           value={query}
           maxLength={1000}
           rows={2}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!e.target.value.trim()) setQueryKeywords([]);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -310,19 +351,72 @@ export function RecommendWorkspace() {
             {result.personalized ? "기술·경험과 가까운 순서로" : "조건이 모두 확인된 공고부터"}{" "}
             {result.total}건을 골랐어요.
           </p>
+          {(result.counts.keywords?.length ?? 0) > 0 && (
+            <p className="text-sm text-[#555]">
+              {(result.counts.keywordMatched ?? 0) > 0
+                ? `'${result.counts.keywords?.join("', '")}'이(가) 들어간 공고 ${result.counts.keywordMatched}건을 먼저 보여 드려요.`
+                : `'${result.counts.keywords?.join("', '")}'이(가) 들어간 진행 중 공고가 없어 조건에 맞는 공고를 보여 드려요.`}
+            </p>
+          )}
+          {result.items.length > 1 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-[#f5fafd] px-4 py-3">
+              <button
+                type="button"
+                onClick={() => void rerankNow()}
+                disabled={
+                  rerankState === "loading" || rerankState === "done" || state === "loading"
+                }
+                className="flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                <Bot aria-hidden className="size-4" />
+                {rerankState === "loading" ? "AI가 공고를 읽는 중…" : "AI 정밀 추천"}
+              </button>
+              <span className="text-xs text-[#555]">
+                {rerankState === "done"
+                  ? `AI가 공고 ${result.rerank?.candidates ?? result.total}개를 읽고 순위를 다시 정했어요 (${result.rerank?.seconds ?? "-"}초).`
+                  : rerankState === "unavailable"
+                    ? "지금은 AI 정밀 추천을 쓸 수 없어 기본 순서를 그대로 보여 드려요."
+                    : "AI가 상위 공고 30개를 하나씩 읽고 조건·기술·경험에 맞는 순서로 다시 정리해요. 몇 초 걸려요."}
+              </span>
+            </div>
+          )}
           {result.items.length === 0 && (
             <p className="rounded-lg border border-dashed border-[#ddd] p-8 text-center text-sm text-[#666]">
               조건에 맞는 진행 중 공고가 없어요. 조건을 줄여 보세요.
             </p>
           )}
           <ul className="flex flex-col gap-3">
-            {result.items.map((posting) => {
+            {result.items.map((posting, index) => {
               const rec = posting.recommendation;
               const top = rec.positions[0];
+              const previous = result.items[index - 1]?.recommendation;
+              // 핵심어 공고 뒤에 이어지는, 핵심어는 없고 조건만 맞는 공고 앞에 구분선을 둔다
+              const divider = rec.keywordMatched === false && previous?.keywordMatched === true;
               return (
                 <li key={posting.id} className="flex flex-col gap-2">
+                  {divider && (
+                    <p className="mt-2 border-t border-dashed border-[#ddd] pt-3 text-xs text-[#888]">
+                      아래는 &apos;{result.counts.keywords?.join("', '")}&apos;이(가) 없는, 조건만
+                      맞는 공고예요.
+                    </p>
+                  )}
                   <JobPostingListItem posting={posting} />
                   <div className="flex flex-col gap-1.5 rounded-md bg-[#f8f9fb] px-4 py-3 text-[13px] text-[#444]">
+                    {rec.ai && rec.ai.score !== null && (
+                      <p className="flex flex-wrap items-center gap-1.5">
+                        <Bot aria-hidden className="size-4 text-primary" />
+                        <span className="font-semibold text-primary">
+                          AI 적합도 {rec.ai.score}/10
+                        </span>
+                        <span className="text-[#888]">(기본 순서 {rec.ai.baseRank}위)</span>
+                        {rec.ai.reason && <span>· {rec.ai.reason}</span>}
+                      </p>
+                    )}
+                    {rec.ai?.evidence && (
+                      <p className="truncate text-[#777]">
+                        AI 근거: &ldquo;{rec.ai.evidence}&rdquo;
+                      </p>
+                    )}
                     <p className="font-semibold text-[#333]">
                       추천 직무: {rec.positions.map((p) => p.name).join(", ")}
                       {top.location && (
@@ -333,6 +427,12 @@ export function RecommendWorkspace() {
                       <p className="flex items-center gap-1.5">
                         <CircleCheck aria-hidden className="size-4 text-primary" />
                         맞는 조건: {rec.matchedConditions.join(", ")}
+                      </p>
+                    )}
+                    {(rec.matchedKeywords?.length ?? 0) > 0 && (
+                      <p className="flex items-center gap-1.5">
+                        <CircleCheck aria-hidden className="size-4 text-primary" />
+                        문장 핵심어: {rec.matchedKeywords?.join(", ")}
                       </p>
                     )}
                     {rec.needsConfirmation.length > 0 && (
@@ -360,6 +460,8 @@ export function RecommendWorkspace() {
           <p className="text-xs text-[#999]">
             근무지·자격요건은 AI가 공고에서 읽은 값으로, 검수 전이라 틀릴 수 있어요. 지원 전 원문을
             확인하세요.
+            {rerankState === "done" &&
+              " AI 적합도는 AI가 공고 요약만 읽고 매긴 참고 점수로, 합격 가능성이 아니에요."}
           </p>
         </section>
       )}

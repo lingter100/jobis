@@ -726,7 +726,7 @@ function AiSuggestionPanel({
             <p className="mt-2 text-xs text-[#777]">
               공백 포함 {suggestion.characterCount.toLocaleString()}자
               {suggestion.maxLength > 0
-                ? ` / ${suggestion.maxLength.toLocaleString()}자`
+                ? ` · 권장 ${suggestion.minimumLength.toLocaleString()}~${suggestion.maxLength.toLocaleString()}자 · 목표 ${suggestion.targetLength.toLocaleString()}자`
                 : " · 제한 미표기"}
               {` · ${suggestion.model}`}
             </p>
