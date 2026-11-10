@@ -1,6 +1,6 @@
 # 기술 스택
 
-- 기준일: 2026-11-05 (자소서 SSAFY GMS 연결, 자원 확인 표는 기존 확인 시점 유지)
+- 기준일: 2026-11-09 (멤버십 토스페이먼츠 테스트 결제 추가, 자원 확인 표는 기존 확인 시점 유지)
 - 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md), [계정 보안 ADR-0071](adr/0071-account-security-and-withdrawal.md), [자소서 GMS ADR-0091](adr/0091-cover-letter-ai-ssafy-gms.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
@@ -27,6 +27,7 @@ ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며
 | 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
 | 로그인·계정 보안 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC, 표준 SMTP | BCrypt(cost 12), 256비트 불투명 세션 쿠키와 CSRF, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버 검증 후 `sub`로 식별하고 이메일 자동 병합 금지. 이메일 인증·비밀번호 재설정은 DB에 SHA-256 일회 토큰만 저장하고 재설정 요청은 계정 존재 여부를 숨긴다. 비밀번호 변경·재설정은 전 세션 폐기. 탈퇴는 중앙 개인 자료 삭제·회원 비식별화와 파일 삭제 재시도 대기열 적용 |
+| 결제(멤버십) | 토스페이먼츠 결제위젯(브라우저) + 결제 승인·조회·취소 API(중앙 API), **테스트 키만** | PLUS 이용권 단건 결제·환불. 금액은 서버가 정하고 승인 전 대조. 시크릿 키는 API 서버 환경 변수에만, 웹은 클라이언트 키만. 실제 청구·운영 키·정기결제 없음([ADR-0149](adr/0149-membership-test-payment.md)) |
 | 개발·배포 | Jenkins Multibranch Pipeline + Docker Compose, GitLab 웹훅 | `develop` 개발 환경·`master` 운영 환경 자동 검사·빌드·배포. 세부 설정·실제 검증 상태는 [CI/CD 문서](cicd/README.md) |
 | CPU/GPU/DB 인프라 | 제공 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
 | 배포·업데이트 | 웹·API 서버 배포 + PC 연결 앱 설치본. 마이그레이션 전 백업 | 앱/API 호환·개발 도구 없는 PC 설치·복구 확인. 설치·서명·업데이트 도구의 정확한 버전/경로는 구현 시 검증 |
@@ -78,7 +79,7 @@ EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공
 ## 이번 구성에 넣지 않는 항목
 
 - 사용자별 ChatGPT·Claude 구독·개인 API 키 연결, 자소서 이외 OpenAI/Claude/GMS 서비스 추론, 상용 API 자동 대체.
-- 사람의 컨설팅·예약·결제와 Toss Payments.
+- 사람의 컨설팅·예약, 실제 청구가 일어나는 PG 운영 키 결제와 정기결제(빌링). 멤버십 이용권은 토스페이먼츠 테스트 결제만 제공한다(ADR-0149).
 - 추가 유료 S3/RDS 구매, PC 개인 원본 DB를 유지하는 전체 동기화·완전한 오프라인 편집.
 - RunPod Pod·Serverless, ECS/Fargate·별도 유료 RDS·추가 유료 저장소 구매. 승인·제공 자원만 사용하며 TD-02의 추가 지출 한도는 0원.
 - GitHub Actions를 현재 SSAFY GitLab 저장소의 기본 CI로 사용.

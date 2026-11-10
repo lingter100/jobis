@@ -11,6 +11,7 @@ import {
   MemberSanctionControls,
   suspensionLabel,
 } from "@/features/admin/components/MemberSanctionControls";
+import { AdminMembershipCard } from "@/features/admin/components/AdminMembershipCard";
 import { MemberStatusBadge } from "@/features/admin/components/MemberStatusControls";
 import { RevealableEmail } from "@/features/admin/components/RevealableEmail";
 import {
@@ -30,7 +31,7 @@ import {
 import { formatDateTime } from "@/lib/date";
 
 /**
- * SC-29 회원 상세 (WF-ADM-08, ADR-0087). 기본 정보·제재·제재 이력·받은 신고·문의 목록을 한 화면에 보여 준다. 이메일은 가린 값만
+ * SC-29 회원 상세 (WF-ADM-08·12, ADR-0087·0149). 기본 정보·제재·제재 이력·받은 신고·멤버십·문의 목록을 한 화면에 보여 준다. 이메일은 가린 값만
  * 보이고 '보기'를 누를 때만 전체를 불러온다. 자소서·이력·첨부·문의 본문·신고된 글 본문은 보여 주지 않는다.
  */
 export function AdminMemberDetailView() {
@@ -118,6 +119,7 @@ export function AdminMemberDetailView() {
               </ul>
             )}
           </Card>
+          {detail.member.role !== "ADMIN" && <AdminMembershipCard memberId={detail.member.id} />}
           <Card title="문의" count={detail.inquiries.length}>
             {detail.inquiries.length === 0 ? (
               <Empty>문의가 없어요.</Empty>

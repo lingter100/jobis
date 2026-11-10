@@ -6,7 +6,7 @@
 
 | 순서 | SQL / ERD | 내용 |
 | --- | --- | --- |
-| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 35개 실제 정의 테이블. 계정·자격증명·외부 인증 식별자·공고·수집·문의·자동 지원 운영(지원 사이트·runner)·관리자(감사 로그·FAQ) 및 후속 영역(커뮤니티 차단·신고 포함). 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
+| 1 | [server-schema.sql](server-schema.sql) / [공개·공통 ERD](server-erd.md) | 45개 실제 정의 테이블. 계정·자격증명·외부 인증 식별자·공고·수집·문의·멤버십(이용권 주문·이용 기간, ADR-0149)·자동 지원 운영(지원 사이트·runner)·관리자(감사 로그·FAQ) 및 후속 영역(커뮤니티 차단·신고 포함). 제외 기능 15개는 ERD Markdown의 개념 기록이며 실행 DDL에는 없음 |
 | 2 | [personal-schema.sql](personal-schema.sql) / [개인 ERD](personal-erd.md) | 26개. 이력·경험·문서·버전·첨부 메타데이터·지원·알림 |
 | 3 | [execution-schema.sql](execution-schema.sql) / [실행 ERD](execution-erd.md) | 10개. 실행(대기열·실행권)·입력 항목·전체 payload·승인·제출·파일 사본·이벤트·자동 지원 동의·사이트 세션 메타데이터·차단 기록. runner는 API를 통해서만 접근 |
 | 정책 | [자료 수명과 보안](security-and-lifecycle.md) / [실행 프로토콜](execution-protocol.md) | 소유권·파일 삭제·전체 백업·운영 복구·기기/승인/중복 처리 |
@@ -31,6 +31,8 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 ## 검증
 
 2026-10-23 당시 DDL 69개 테이블·102개 FK와 회귀 SQL을 전용 로컬 MySQL 8.0.46에서 다시 실행해 `PASS`를 확인했다. 경험 API의 V1·V2 마이그레이션과 실제 브라우저 저장도 별도 확인했다. [경험 저장 검증](../experience-storage.md), [결과·파일 해시](tests/results/20261023-mysql-8.0.46-experience.json)를 참고한다. 2026-10-26 외부 인증 식별자(`member_oauth_identity`)와 커뮤니티 차단(`community_member_block`) 테이블을 추가한 당시 DDL 71개 테이블·105개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46(Docker, 네트워크 차단·새 볼륨)에서 `scripts/validate-mysql-schema.py`로 확인했다. [결과·파일 해시](tests/results/20261026-mysql-8.0.46-community.json). 2026-10-28 이메일 인증과 탈퇴 파일 삭제 대기열을 추가한 당시 DDL은 73개 테이블·106개 FK이며, 검증기 기대값은 갱신했지만 현재 PC에 Docker 명령이 없어 실제 MySQL 재검증은 수행하지 않았다. 2026-11-03 AI 페르소나(`ai_persona`, `community_post.persona_id`)를 삭제한 당시 DDL 76개 테이블·110개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46(Docker, 네트워크 차단·새 볼륨)에서 `scripts/validate-mysql-schema.py`로 확인했다. 검증기의 기대값도 76·110으로 갱신했다. [결과·파일 해시](tests/results/20261103-mysql-8.0.46-persona.json). 같은 날 본인 글 삭제 컬럼(`community_post.author_deleted_at`)을 추가한 당시 DDL도 76개 테이블·110개 FK와 회귀 SQL `PASS`를 같은 방식으로 확인했다. [결과·파일 해시](tests/results/20261103-mysql-8.0.46-author-delete.json). 2026-11-04 develop의 회원가입 이메일 인증 테이블(`signup_email_verification`)을 병합한 당시 DDL 77개 테이블·110개 FK와 회귀 SQL `PASS`를 같은 방식으로 확인했다. 검증기의 기대값도 77·110으로 갱신했다. [결과·파일 해시](tests/results/20261104-mysql-8.0.46-develop-merge.json). 같은 날 커뮤니티 주제(`community_topic`, `community_post.topic_id`)를 추가한 현재 DDL 78개 테이블·112개 FK와 회귀 SQL `PASS`를 같은 방식으로 확인했다. 검증기의 기대값도 78·112로 갱신했다. [결과·파일 해시](tests/results/20261104-mysql-8.0.46-topic.json). 다음 문단은 이전 검증 이력이다.
+
+2026-11-09 멤버십 표(`membership_order`·`member_membership`) 추가 후 격리된 MySQL 8.0.46(STRICT, 네트워크 없음)에서 DDL 83개 테이블·120개 FK와 회귀 SQL `PASS`를 확인했다. 새 표의 CHECK·UNIQUE 제약 14건(승인 정보 없는 `PAID`, 같은 결제 키·같은 주문의 중복, 경로와 주문의 불일치, 회수 사유 누락 등)은 별도 SQL로 거부·통과를 확인했다(ADR-0149).
 
 `python scripts/check-database-design.py`는 중앙 스키마 구조 검사를 수행한다. MySQL 실행 검증을 대신하지 않는다. [MySQL 회귀 절차](tests/README.md)와 [변경·리뷰 기록](review-20261020.md)을 참고한다.
 

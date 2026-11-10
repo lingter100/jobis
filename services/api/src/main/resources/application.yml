@@ -44,6 +44,23 @@ jobis:
   privacy-access-log:
     # 개인정보 조회 기록 2년 보관 후 매일 04:10 정리 (ADR-0088)
     purge-enabled: ${PRIVACY_ACCESS_LOG_PURGE_ENABLED:true}
+  membership:
+    # 등급별 하루 AI 한도 (ADR-0149). 자소서 AI 초안·첨삭에 적용하며 한국 시간 0시에 초기화한다
+    ai-daily-limit-enabled: ${MEMBERSHIP_AI_DAILY_LIMIT_ENABLED:true}
+    free:
+      draft: ${MEMBERSHIP_DAILY_LIMIT_FREE_DRAFT:3}
+      revision: ${MEMBERSHIP_DAILY_LIMIT_FREE_REVISION:5}
+    plus:
+      draft: ${MEMBERSHIP_DAILY_LIMIT_PLUS_DRAFT:30}
+      revision: ${MEMBERSHIP_DAILY_LIMIT_PLUS_REVISION:50}
+    # PLUS 이용권 가격(원)·기간(일). 주문 생성 때 서버가 이 값으로 금액을 정한다 (S15P31B103-342)
+    plus-price: ${MEMBERSHIP_PLUS_PRICE:4900}
+    plus-period-days: ${MEMBERSHIP_PLUS_PERIOD_DAYS:30}
+  toss-payments:
+    # 토스페이먼츠 결제위젯 테스트 키만 허용한다(test_gsk_·test_gck_, ADR-0149). 비어 있으면 결제만 끈다
+    secret-key: ${TOSS_PAYMENTS_SECRET_KEY:}
+    client-key: ${TOSS_PAYMENTS_CLIENT_KEY:}
+    base-url: https://api.tosspayments.com
   member-sanction:
     # 기간 정지 자동 해제 (ADR-0087). 기본 10분마다 MEMBER_SANCTION_RELEASE_CRON으로 바꿀 수 있다
     release-enabled: ${MEMBER_SANCTION_RELEASE_ENABLED:true}

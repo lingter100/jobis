@@ -18,5 +18,9 @@ public enum AdminAuditAction {
   MEMBER_UNSUSPEND,
   REPORT_HIDE,
   REPORT_RESTORE,
-  REPORT_REJECT
+  REPORT_REJECT,
+  /** 관리자 PLUS 기간 부여 (ADR-0149 결정 8) */
+  MEMBERSHIP_GRANT,
+  /** 관리자 부여 PLUS 기간 회수 (ADR-0149 결정 8) */
+  MEMBERSHIP_REVOKE
 }
