@@ -86,7 +86,7 @@ export function CareerMaterialLibrary() {
   );
   return (
     <div className="min-w-0 flex-1 bg-[#f7f9fb]">
-      <div className="mx-auto w-full max-w-[1120px] px-4 py-8 sm:px-6 sm:py-12">
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 sm:py-8">
         {status === "authenticated" && user ? (
           <MaterialWorkspace key={user.id} title={title} onUnauthorized={refresh} />
         ) : (
@@ -263,7 +263,7 @@ function MaterialWorkspace({
           자료 추가
         </Button>
       </div>
-      <div className="mt-7 flex flex-col justify-between gap-3 rounded-xl border border-[#dce9ed] bg-[#eef6f8] px-4 py-3 sm:flex-row sm:items-center">
+      <div className="mt-4 flex flex-col justify-between gap-3 rounded-xl border border-[#dce9ed] bg-[#eef6f8] px-4 py-3 sm:flex-row sm:items-center">
         <p className="flex items-center gap-2 text-sm text-[#43697a]">
           <LockKeyhole className="size-4 shrink-0" aria-hidden />
           첨부자료는 본인만 확인할 수 있어요.
@@ -277,7 +277,7 @@ function MaterialWorkspace({
           <ExternalLink className="size-3.5" aria-hidden />
         </Link>
       </div>
-      <div className="mt-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1 rounded-lg bg-[#eaf0f4] p-1">
           <button
             type="button"
@@ -326,14 +326,14 @@ function MaterialWorkspace({
           삭제 후 7일 이내 복원할 수 있습니다. 영구 삭제한 자료는 복원할 수 없습니다.
         </p>
       )}
-      <div className="mt-5 flex flex-wrap gap-2" aria-label="자료 종류 필터">
+      <div className="mt-3 flex flex-wrap gap-2" aria-label="자료 종류 필터">
         {[{ value: "ALL", label: "전체" }, ...MATERIAL_CATEGORIES].map((category) => (
           <button
             key={category.value}
             type="button"
             aria-pressed={filter === category.value}
             onClick={() => setFilter(category.value as MaterialCategory | "ALL")}
-            className={`rounded-full border px-3.5 py-2 text-sm transition-colors ${filter === category.value ? "border-primary bg-primary text-white" : "border-[#dce3e9] bg-white text-[#657789] hover:border-primary"}`}
+            className={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${filter === category.value ? "border-primary bg-primary text-white" : "border-[#dce3e9] bg-white text-[#657789] hover:border-primary"}`}
           >
             {category.label}
             <span className="ml-1.5 text-xs opacity-80">
@@ -371,14 +371,14 @@ function MaterialWorkspace({
       )}
       {loading ? (
         <div
-          className="mt-6 rounded-2xl border border-[#e1e7ed] bg-white py-20 text-center text-sm text-[#667788]"
+          className="mt-6 rounded-2xl border border-[#e1e7ed] bg-white py-12 text-center text-sm text-[#667788]"
           role="status"
         >
           <LoaderCircle className="mx-auto mb-3 size-6 animate-spin text-primary" aria-hidden />
           자료를 불러오고 있어요.
         </div>
       ) : !error && filtered.length === 0 ? (
-        <div className="mt-6 rounded-2xl border border-[#e1e7ed] bg-white px-5 py-16 text-center">
+        <div className="mt-6 rounded-2xl border border-[#e1e7ed] bg-white px-5 py-10 text-center">
           <FolderOpen className="mx-auto mb-4 size-12 text-[#a6bdcb]" aria-hidden />
           <h2 className="text-lg font-semibold text-[#354b5a]">
             {query
@@ -404,7 +404,7 @@ function MaterialWorkspace({
           )}
         </div>
       ) : (
-        <div className="mt-6 grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((item) => (
             <MaterialCard
               key={`${item.id}:${item.revision}`}
