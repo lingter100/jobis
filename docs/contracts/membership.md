@@ -1,6 +1,6 @@
 # 멤버십·테스트 결제
 
-- 상태: 등급·하루 한도·내 멤버십 조회 구현(341), 등급 비교·이용권 테스트 결제·결제 내역 구현(342). 환불·관리자는 설계. 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
+- 상태: 등급·하루 한도·내 멤버십 조회 구현(341), 등급 비교·이용권 테스트 결제·결제 내역 구현(342), 관리자 부여·회수·AI 사용량 조회 구현(343). 환불은 설계. 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
 - 관련: S15P31B103-340(에픽), 341(등급·한도), 342(결제), 343(관리자), 344(환불)
 - 기본 경로 `/api/v1`. 기존 로그인 세션과 쓰기 요청의 CSRF 헤더를 사용한다. 회원 ID는 요청에서 받지 않고 세션에서 얻는다.
 - 오류 본문은 공통 형식 `{ code, message, timestamp, details }`다. JSON 시각은 UTC ISO-8601이다.
@@ -156,14 +156,24 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 
 ## 관리자 API
 
-관리자 세션과 CSRF를 사용한다. 개인 이력·자소서 본문과 AI 요청 본문은 주지 않는다.
+관리자 세션과 CSRF를 사용한다. 최고 관리자와 운영자가 모두 쓴다(ADR-0090, `/admin/**` 관리자 역할 검사). 개인 이력·자소서 본문과 AI 요청 본문은 주지 않는다. 없는 회원은 `404 MEMBER_NOT_FOUND`다.
 
 | 메서드·경로 | 동작 |
 | --- | --- |
-| `GET /admin/members/{memberId}/membership` | `{ plan, plusEndsAt, periods[], orders[] }`. 기간은 경로·시작·만료·AI 요청 수·회수 정보, 주문은 사용자 결제 내역과 같은 형식. 회원 상세 화면에서 함께 부르며 개인정보 조회 기록은 회원 상세 조회로 남는다 |
-| `POST /admin/members/{memberId}/membership/grants` | 요청 `{ "days": 30, "reason": "이벤트 당첨" }`, `days` 1~365, 사유 필수. `201 period`. 결제와 같이 현재 만료 뒤에 이어 붙인다. 탈퇴 회원·관리자 계정은 `400 MEMBERSHIP_GRANT_NOT_ALLOWED`. 감사 로그 `MEMBERSHIP_GRANT` |
-| `POST /admin/members/{memberId}/membership/grants/{periodId}/revoke` | 요청 `{ "reason": "..." }`. 관리자 부여 기간만 `ADMIN_REVOKE`로 회수, `200 period`. 결제한 기간은 `409 MEMBERSHIP_PAYMENT_PERIOD`(환불로만 회수), 이미 회수됨은 `409 MEMBERSHIP_PERIOD_REVOKED`. 감사 로그 `MEMBERSHIP_REVOKE` |
-| `GET /admin/ai-usage?from&to&query&taskType&page&size` | 날짜(KST) 범위 최대 31일, `query`는 닉네임·이메일 부분 일치. `{ items: [{ memberId, maskedEmail, nickname, usageDate, taskType, requestCount }], page, size, hasNext }`. 이메일은 가린 값만 준다 |
+| `GET /admin/members/{memberId}/membership` | `{ plan, plusEndsAt, periods[], orders[] }`. 기간·주문은 각 최근 50건. 기간은 아래 형식, 주문은 사용자 결제 내역과 같은 형식. 회원 상세 화면에서 함께 부르며 개인정보 조회 기록은 회원 상세 조회로 남는다 |
+| `POST /admin/members/{memberId}/membership/grants` | 요청 `{ "days": 30, "reason": "이벤트 당첨" }`, `days` 1~365, 사유 필수. `201 period`. 결제와 같이 현재 만료 뒤에 이어 붙인다. 탈퇴 회원·관리자 계정은 `400 MEMBERSHIP_GRANT_NOT_ALLOWED`(정지 회원에는 부여할 수 있다). 사유는 1~500자. 감사 로그 `MEMBERSHIP_GRANT`(사유, 변경 내용 `periodId`·`days`·`startsAt`·`endsAt`) |
+| `POST /admin/members/{memberId}/membership/grants/{periodId}/revoke` | 요청 `{ "reason": "..." }`. 관리자 부여 기간만 `ADMIN_REVOKE`로 회수, `200 period`. 결제한 기간은 `409 MEMBERSHIP_PAYMENT_PERIOD`(환불로만 회수), 이미 회수됨은 `409 MEMBERSHIP_PERIOD_REVOKED`, 이미 끝난 기간은 `409 MEMBERSHIP_PERIOD_ENDED`, 그 회원의 기간이 아니면 `404 MEMBERSHIP_PERIOD_NOT_FOUND`. 회수 뒤 아직 시작하지 않은 기간(회수한 부여분 뒤에 이어 붙은 결제분 등)은 지금 적용 중인 기간의 끝(없으면 지금)부터 공백 없이 앞으로 당긴다. 길이는 그대로이고 뒤로 미는 일은 없다. 감사 로그 `MEMBERSHIP_REVOKE`(사유, 변경 내용 `periodId`·회수 전 상태·당긴 기간 수 `pulledForward`) |
+| `GET /admin/ai-usage?from&to&query&taskType&page&size` | 날짜(KST, `YYYY-MM-DD`, 끝 날짜 포함) 범위 최대 31일이며 넘거나 거꾸로면 `400 INVALID_REQUEST`. 둘 다 생략하면 오늘까지 최근 7일. `query`는 닉네임·이메일 부분 일치(대소문자 무시), `taskType`은 `DRAFT`·`REVISION`, `size` 기본 20·최대 50. `{ items: [{ memberId, maskedEmail, nickname, usageDate, taskType, requestCount }], from, to, page, size, hasNext }`. 날짜 최신순, 같은 날은 횟수 많은 순. 0회 행은 빼고 이메일은 가린 값만 준다. 회원 목록과 같이 개인정보 조회 기록 `MEMBER_LIST`에 남고 `detail.screen`이 `AI_USAGE`다(조회 기간·조건·결과 회원 ID) |
+
+기간 형식:
+
+```json
+{ "id": 12, "source": "ADMIN", "orderId": null, "startsAt": "2026-11-10T03:00:00Z", "endsAt": "2026-12-10T03:00:00Z",
+  "aiRequestCount": 0, "revokedAt": null, "revokeReason": null, "state": "ACTIVE" }
+```
+
+- `source`는 `PAYMENT`·`ADMIN`, `revokeReason`은 `REFUND`·`ADMIN_REVOKE`다. `state`는 조회 시각 기준 `ACTIVE`(적용 중)·`SCHEDULED`(시작 전)·`ENDED`(끝남)·`REVOKED`(회수됨)다.
+- 부여 사유와 수행 관리자는 이 표에 두지 않고 감사 로그에 남는다.
 
 ## 설정
 
