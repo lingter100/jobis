@@ -40,7 +40,7 @@ export function describeGenericElement(element) {
     if(!heading||heading.length>200||heading!==copy||title.closest('[hidden],[inert],[aria-hidden="true"]')||
       !title.checkVisibility({visibilityProperty:true,opacityProperty:true}))break;
     const controls=[...box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable="true"]')];
-    mirrored={heading,single:controls.length===1&&controls[0]===element,
+    mirrored={heading,node:box,single:controls.length===1&&controls[0]===element,
       required:[...title.parentElement.querySelectorAll('span')].some(node=>text(node)==='*')};
     // 폭 측정용 제목과 실제 제목이 같고 파일이 하나인 영역만 연결한다.
     // 같은 파일의 선택 버튼을 click과 upload 두 후보로 중복 노출하지 않는다.
@@ -75,6 +75,12 @@ export function describeGenericElement(element) {
     (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
   const fieldset = element.closest('fieldset');
+  // 기간 단축 버튼은 별도 답변이 아니라 다른 날짜 값을 계산해 덮는 제어다.
+  // 승인 날짜를 그대로 입력하는 작업에서는 자료 연결 없는 계산 버튼을 누르지 않는다.
+  const dateScope=mirrored?.node??fieldset??element.closest('[role="group"]');
+  const valueShortcut=(tag==='button'||role==='button')&&/^\d+\s*(?:년|개월|달|학기|주|일|years?|months?|semesters?|weeks?|days?)$/i.test(name.trim())&&
+    !!dateScope&&[...dateScope.querySelectorAll('input')].some(e=>['date','month','datetime-local'].includes(e.type)||
+      /date|yyyy|입학일|졸업일|입사일|퇴사일|시작일|종료일/i.test([e.name,e.placeholder,e.getAttribute('aria-label')].join(' ')));
   let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
   if(!group&&mirrored&&!mirrored.single)group=mirrored.heading;
   if(role==='option'){
@@ -95,7 +101,7 @@ export function describeGenericElement(element) {
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
     element.isContentEditable ? element.innerText : element.value ?? '';
-  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,
+  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,valueShortcut,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
     required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required,
@@ -147,7 +153,7 @@ export async function captureGenericActionPage(page, context) {
           if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
           // 이름 없는 아이콘은 추가·삭제·이동 중 어느 동작인지 알 수 없다.
           // 페이지 변화에는 포함하되 모델이 추측 클릭할 후보로 제공하지 않는다.
-          if(!meta.name.trim()&&(['button','a','summary'].includes(meta.tag)||['button','link','menuitem','tab'].includes(meta.role)||meta.genericInteraction)){
+          if(meta.valueShortcut||!meta.name.trim()&&(['button','a','summary'].includes(meta.tag)||['button','link','menuitem','tab'].includes(meta.role)||meta.genericInteraction)){
             descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
           }
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
