@@ -87,8 +87,9 @@ export function AdminAiUsageViewer() {
     <section className="px-6 py-8">
       <h1 className="text-2xl font-bold text-navy">AI 이용 현황</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        회원별·날짜별 AI 초안·첨삭 사용 횟수예요(한국 시간 기준, 결과를 받은 요청만). 요청 내용은
-        저장하지 않아요. 조회 기간은 최대 31일이고, 조회는 개인정보 조회 기록에 남아요.
+        회원별·날짜별 AI 초안·첨삭 사용 횟수예요(한국 시간 기준, 결과를 받았거나 모델 응답 후 실패한
+        요청, ADR-0157). 요청 내용은 저장하지 않아요. 조회 기간은 최대 31일이고, 조회는 개인정보
+        조회 기록에 남아요.
       </p>
 
       <form

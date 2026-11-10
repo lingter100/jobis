@@ -136,7 +136,8 @@ export function MembershipCard({ memberId }: { memberId: number }) {
 
           <p className="mt-4 text-xs text-[#777]">
             오늘 사용량은 한국 시간 0시({DATE_TIME.format(new Date(membership.resetsAt))})에
-            초기화됩니다. AI 결과를 받은 요청만 횟수에 포함됩니다.
+            초기화됩니다. AI 결과를 받은 요청과, AI가 답했지만 분량·형식 조건에 맞지 않아 실패한
+            요청이 횟수에 포함됩니다. 연결 실패처럼 AI에 닿지 못한 요청은 포함되지 않습니다.
           </p>
 
           <Button asChild className="mt-5 h-11 w-full">
