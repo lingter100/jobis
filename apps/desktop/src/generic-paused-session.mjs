@@ -143,7 +143,9 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
           // 이전 영수증·원문 hash와 아래에서 다시 대조하며 입력 대상으로 되돌리지 않는다.
           const matches=currentMrsCompletionExpectations(row.journal,row.receipts)
             .filter(item=>item.fieldKey===previous.field.fieldKey&&!effectIds.has(item.operationId));
-          genericRequire(matches.length===1,'PC_GENERIC_RESUME_EVIDENCE_MISSING');
+          // 한 첨부칸의 여러 파일은 기대값도 여러 개다. 아래에서 파일마다 원본 바이트를 별도로 대조한다.
+          genericRequire(matches.length>0&&matches.every(item=>item.operationId===matches[0].operationId),
+            'PC_GENERIC_RESUME_EVIDENCE_MISSING');
           const expected=matches[0];
           const described=await row.protocol.restoreRetained?.(previous,expected)??await row.protocol.describe(previous.handle,previous.meta,{includeRecorded:true});
           genericRequire(!described.preserved,'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
