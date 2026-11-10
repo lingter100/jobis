@@ -318,15 +318,15 @@ function ExperienceEditor({
     dirty &&
     Boolean(form.title.trim() && form.content.trim());
   return (
-    <section className="flex-1 bg-[#f5f6f8] px-4 py-5 text-[#252936] md:px-8 md:py-6">
+    <section className="flex-1 bg-[#f5f6f8] px-4 py-4 text-[#252936] md:px-8">
       <div className="mx-auto max-w-[1400px]">
-        <p className="mb-4 text-xs text-[#667085]">
+        <p className="mb-2 text-xs text-[#667085]">
           <Link href={ROUTES.coverLetters} className="hover:text-primary">
             자기소개서
           </Link>
           <span className="mx-3">/</span>내 경험
         </p>
-        <div className="mb-6 flex items-center justify-between gap-3">
+        <div className="mb-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
               내 경험
@@ -342,8 +342,8 @@ function ExperienceEditor({
             자소서 작성 <ArrowRight className="size-4" />
           </Link>
         </div>
-        <div className="grid items-stretch overflow-hidden rounded-xl border border-[#d8dde5] bg-white lg:grid-cols-[23.5%_minmax(0,1fr)]">
-          <aside className="flex flex-col border-b border-[#d8dde5] bg-[#f8f9fb] px-5 py-6 lg:border-r lg:border-b-0">
+        <div className="grid items-stretch overflow-clip rounded-xl border border-[#d8dde5] bg-white lg:grid-cols-[23.5%_minmax(0,1fr)]">
+          <aside className="flex flex-col border-b border-[#d8dde5] bg-[#f8f9fb] px-5 py-4 lg:border-r lg:border-b-0">
             <div className="flex items-center gap-2 lg:mb-4">
               <h2 className="text-lg font-bold">경험 목록</h2>
               <span className="rounded-full bg-[#f0f3f6] px-2 py-0.5 text-xs text-[#667085]">
@@ -442,7 +442,7 @@ function ExperienceEditor({
                   </button>
                 ))}
                 {visibleEntries.length === 0 && (
-                  <div className="flex min-h-52 flex-col items-center justify-center px-4 py-10 text-center lg:min-h-[420px]">
+                  <div className="flex min-h-52 flex-col items-center justify-center px-4 py-10 text-center lg:min-h-64">
                     <BookOpen aria-hidden className="mx-auto mb-5 size-10 text-[#89929e]" />
                     <p className="text-lg font-bold text-[#252936]">
                       {query
@@ -626,7 +626,7 @@ function ExperienceEditor({
               disabled={locked}
               className={preview ? "hidden" : "space-y-4 disabled:opacity-60"}
             >
-              <div className="space-y-4">
+              <div className="grid items-end gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
                 <label className="block text-sm font-medium">
                   경험 제목 <span className="text-primary">*</span>
                   <input
@@ -638,11 +638,11 @@ function ExperienceEditor({
                     className="mt-2 w-full border-b border-[#bfc6cf] bg-transparent pb-3 text-xl outline-none placeholder:text-[#7c838e] focus:border-primary"
                   />
                 </label>
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 xl:block">
                   <p className="text-sm font-medium">
                     활동 기간 <span className="font-normal text-[#82909f]">(선택)</span>
                   </p>
-                  <div className="grid w-full max-w-md grid-cols-2 gap-3">
+                  <div className="grid w-full max-w-md grid-cols-2 gap-3 xl:mt-1">
                     {(["startYm", "endYm"] as const).map((field, index) => (
                       <label key={field} className="text-sm font-medium">
                         <span className="sr-only">{index === 0 ? "시작일" : "종료일"}</span>
@@ -700,7 +700,7 @@ function ExperienceEditor({
                 </p>
               </div>
               {writingStyle === "guided" ? (
-                <div className="space-y-4">
+                <div className="grid gap-3 xl:grid-cols-2">
                   {(
                     [
                       {
@@ -726,7 +726,14 @@ function ExperienceEditor({
                       },
                     ] as const
                   ).map(({ field, number, title, hint, limit }) => (
-                    <div key={field} className="group flex min-w-0 flex-col">
+                    <div
+                      key={field}
+                      className={
+                        field === "content"
+                          ? "flex min-w-0 flex-col xl:col-span-2"
+                          : "flex min-w-0 flex-col"
+                      }
+                    >
                       <label
                         htmlFor={`experience-${field}`}
                         className="flex w-fit cursor-text items-center gap-2.5"
@@ -754,7 +761,7 @@ function ExperienceEditor({
                           setForm((previous) => ({ ...previous, [field]: event.target.value }))
                         }
                         placeholder={hint}
-                        className="mt-2 min-h-[72px] w-full resize-y rounded-lg border border-[#cdd3dc] bg-white px-3 py-2 text-sm leading-6 text-[#344054] outline-none placeholder:text-[#737d8b] hover:border-[#aab4c0] focus:border-primary focus:ring-2 focus:ring-primary/10"
+                        className="mt-2 min-h-16 w-full resize-y rounded-lg border border-[#cdd3dc] bg-white px-3 py-2 text-sm leading-6 text-[#344054] outline-none placeholder:text-[#737d8b] hover:border-[#aab4c0] focus:border-primary focus:ring-2 focus:ring-primary/10"
                       />
                       {field === "action" && (
                         <details
@@ -862,7 +869,7 @@ function ExperienceEditor({
             </fieldset>
             {authStatus !== "authenticated" && (
               <div
-                className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#f0e4d2] bg-[#fff8ee] px-4 py-2.5 text-xs leading-5 text-[#6b573b] sm:text-sm"
+                className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#f0e4d2] bg-[#fff8ee] px-4 py-2.5 text-xs leading-5 text-[#6b573b] sm:text-sm"
                 role="status"
               >
                 {authStatus === "loading" ? (
@@ -896,7 +903,7 @@ function ExperienceEditor({
                 )}
               </div>
             )}
-            <div className="sticky bottom-0 z-10 -mx-5 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-white/95 px-5 py-3 backdrop-blur md:-mx-7 md:px-7">
+            <div className="sticky bottom-0 z-10 -mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-white/95 px-5 py-2 backdrop-blur md:-mx-7 md:px-7">
               <div>
                 {exists && (
                   <button
