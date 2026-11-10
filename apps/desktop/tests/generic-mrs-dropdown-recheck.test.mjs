@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
+import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
+import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
+import {genericHash} from '../src/generic-action-policy.mjs';
+import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck} from '../src/generic-mrs-selection-recheck.mjs';
+
+test('실패한 드롭다운은 같은 행의 승인 선택값을 읽어 확인하며 빈 값·다른 값·전송 실패는 거절한다',async()=>{
+  const browser=await chromium.launch({headless:true});let snapshot,coverage;
+  try{
+    const page=await browser.newPage(),origin='https://wins21.recruiter.co.kr',url=origin+'/v1/applicant/resume-form/12?step=2';let writes=0;
+    const config={item:{childrenItemList:[{itemSn:141,sn:71,title:'대학교',activeStatus:'ACTIVE',childrenItemList:[
+      {itemSn:1043,title:'소재지',questionType:'SINGLE_SELECT',activeStatus:'ACTIVE',singleSelectQuestion:{questionSelectType:'DROP_DOWN',placeholder:'소재지 선택',contentList:[{label:'서울',value:'101',activeStatus:'ACTIVE'},{label:'대전',value:'106',activeStatus:'ACTIVE'}]}}]}]}};
+    const answer={recruitNoticeSn:12,stepResumeItemAnswerDto:{collegeGroupAnswers:[]}};
+    await page.route('**/*',route=>{if(route.request().method()!=='GET'){writes++;return route.abort();}
+      return route.request().url().startsWith('https://api-mrs-apl.recruiter.co.kr')?route.fulfill({json:route.request().url().includes('/resume/item?')?config:answer,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true'}}):
+        route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><section id="71"><div><div><p mandatorytype="OPTION">- 대학교</p></div><div><span aria-hidden="true">학교정보</span><div><p>학교정보</p></div><div><button type="button" id="location">소재지 선택</button></div></div></div></section>'});});
+    await page.goto(url);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
+    const protocol=await createGenericMrsProtocol({page,journal:{},persist:async()=>{},assertCurrent:async()=>{}});
+    snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'1',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol});
+    coverage=createGenericCoverage();await coverage.observe(snapshot,1);
+    const target=[...snapshot.targets.values()].find(t=>t.meta.name==='학력 1 대학교 소재지');assert.ok(target);
+    const material={kind:'profile',sourceRecordRef:'profile:demo',ownerId:'1',jobId:'job',approved:true,materialRef:'profile:demo:location',revision:'1',text:'대전',sha256:genericHash('대전')};
+    const receipt={operationId:'a'.repeat(64),action:'select',status:'needs_review',sourceScopeKey:coverage.scope(snapshot,target.element.ref),materialRef:material.materialRef,
+      sourceSha256:material.sha256,pageRevision:snapshot.observation.pageRevision,elementRef:target.element.ref,writeAttempted:true,submissionAuthorized:false,errorCode:'PC_GENERIC_ACTION_UNCONFIRMED'};
+    const original=structuredClone(receipt),row={session:{page},journal:{protocol:protocol.state,siteSessionId:'session'},protocol,coverage,knownMaterials:new Map([[material.materialRef,material]]),device:{ownerId:'1'},job:{id:'job'}};
+    const args={row,receipt,observation:{ownerId:'1',jobId:'job',request:{siteSessionId:'session',sequence:1,pageRevision:receipt.pageRevision,elements:snapshot.observation.elements}},assertOwner:async()=>{}};
+    assert.ok(eligibleMrsSelection(receipt));assert.ok(!eligibleMrsSelection({...receipt,action:'fill'}));
+    assert.ok(!eligibleMrsSelection({...receipt,network:{writeRequests:1}}));
+    await assert.rejects(()=>recheckMrsSelectionEffect(args),/RESUME_SELECTION_UNCONFIRMED/);
+    await page.locator('#location').evaluate(e=>e.textContent='대전');
+    recordMrsSelectionRecheck(row,await recheckMrsSelectionEffect(args));
+    assert.equal(row.journal.effectRechecks.length,1);assert.deepEqual(receipt,original);assert.equal(writes,0);
+    await page.locator('#location').evaluate(e=>e.textContent='서울');
+    await assert.rejects(()=>recheckMrsSelectionEffect(args),/RESUME_SELECTION_UNCONFIRMED/);
+  }finally{await snapshot?.close();await coverage?.close();await browser.close();}
+});
+

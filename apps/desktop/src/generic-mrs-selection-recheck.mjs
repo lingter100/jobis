@@ -4,7 +4,7 @@ import {mrsComplexCatalog,mrsRowElements,mrsFieldBox,mrsDomValue} from './mrs-co
 const fail=ok=>genericRequire(ok,'PC_GENERIC_RESUME_SELECTION_UNCONFIRMED');
 const retainedRowIndex=new Function('root','args',`const rows=(${mrsRowElements.toString()})(root,args.title);return rows.indexOf(args.owner);`);
 export const eligibleMrsSelection=receipt=>receipt?.status==='needs_review'&&['fill','select'].includes(receipt.action)&&
- receipt.errorCode==='PC_EXACT_FILL_MISMATCH'&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
+ (receipt.errorCode==='PC_EXACT_FILL_MISMATCH'||receipt.action==='select'&&receipt.errorCode==='PC_GENERIC_ACTION_UNCONFIRMED')&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
  receipt.materialRef?.startsWith('profile:')&&receipt.sourceScopeKey&&!receipt.network&&!receipt.networkFailure&&
  !receipt.saveRequested&&!receipt.stepSaveRequested&&!receipt.fileMaterials;
 
@@ -25,12 +25,14 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
   for(const group of mrsComplexCatalog(state.before.config)){
    const roots=await page.locator(`[id="${group.sn}"]`).elementHandles();
    try{if(roots.length!==1)continue;const index=await roots[0].evaluate(retainedRowIndex,{owner,title:group.title});if(index<0)continue;
-   for(const spec of group.fields.filter(s=>['school','company','catalog'].includes(s.mode))){
+   for(const spec of group.fields.filter(s=>['school','company','catalog','dropdown'].includes(s.mode))){
     const label=group.scope+' '+(index+1)+' '+group.title+' '+spec.title;if(label!==element.name)continue;
     matches.push({name:group.path+'.'+index+'.'+spec.path,complex:spec,rowIdentity:{sn:group.sn,title:group.title,index},rowPath:group.path+'.'+index+'.',label,option:null,search:true});
    }}finally{await Promise.all(roots.map(h=>h.dispose()));}
   }
   fail(matches.length===1);const binding=matches[0];
+  if(receipt.errorCode==='PC_GENERIC_ACTION_UNCONFIRMED')fail(binding.complex.mode==='dropdown');
+  if(binding.complex.mode==='dropdown')fail(binding.complex.options.filter(o=>o.label===material.text).length===1);
   const old=binding.name.split('.').reduce((v,k)=>v?.[k],state.before.answer.stepResumeItemAnswerDto);fail(old==null||old==='');
   cell=(await owner.evaluateHandle(mrsFieldBox,binding.complex)).asElement();fail(cell);
   fail(await cell.evaluate(mrsDomValue,binding.complex)===material.text);await assertOwner();
