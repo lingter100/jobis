@@ -52,6 +52,8 @@ export type MembershipOrder = {
   approvedAt: string | null;
   canceledAt: string | null;
   refundable: boolean;
+  /** 환불을 요청해 이용 기간은 회수했지만 토스 취소 결과를 아직 확인하지 못함. 다시 환불을 요청하면 결과를 확인한다 */
+  refundPending: boolean;
 };
 
 export type MembershipOrderConfirmed = {
@@ -197,6 +199,33 @@ export async function failMembershipOrder(
       method: "POST",
       headers: await csrfHeaders(signal),
       body: JSON.stringify({ code, message }),
+    },
+  );
+}
+
+/** 환불 거절 사유 (docs/contracts/membership.md, details.reason) */
+export const REFUND_BLOCK_MESSAGES: Record<string, string> = {
+  NOT_PAID: "결제 완료된 이용권만 환불할 수 있어요.",
+  WINDOW_EXPIRED: "결제 후 7일이 지나 환불할 수 없어요.",
+  AI_USED: "이 이용권으로 AI 초안·첨삭을 사용해 환불할 수 없어요.",
+  LATER_PERIOD_EXISTS: "이 이용권 뒤에 이어진 이용 기간이 있어 환불할 수 없어요.",
+  PAYMENT_NOT_CANCELABLE: "결제사에서 취소를 거절해 환불하지 못했어요.",
+};
+
+/** 회원 직접 전액 환불 (WF-MEM-04). 사유는 선택이며 200자 이하다. */
+export async function cancelMembershipOrder(
+  orderId: string,
+  reason: string,
+  signal?: AbortSignal,
+): Promise<MembershipOrderConfirmed> {
+  return request(
+    `/api/v1/membership/orders/${encodeURIComponent(orderId)}/cancel`,
+    signal,
+    "환불을 처리하지 못했습니다.",
+    {
+      method: "POST",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify(reason.trim() ? { reason: reason.trim() } : {}),
     },
   );
 }

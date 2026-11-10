@@ -150,7 +150,7 @@ export function MembershipCard({ memberId }: { memberId: number }) {
         </>
       )}
 
-      <MembershipOrders memberId={memberId} />
+      <MembershipOrders memberId={memberId} onChanged={() => setReloadKey((key) => key + 1)} />
     </section>
   );
 }
