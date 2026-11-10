@@ -9,6 +9,71 @@ import {runGenericActionJob} from '../src/generic-action-runner.mjs';
 import {genericHash,genericDigest,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {inspectGenericSelectedFiles} from '../src/generic-file-selection.mjs';
 
+test('계정 조회 장애만 동일 작업·회원·기기의 미저장 DOM을 숨기고 차단해 보존한다',{timeout:45000},async t=>{
+  let tick;
+  const interval=globalThis.setInterval;
+  t.mock.method(globalThis,'setInterval',(callback,ms,...args)=>ms===10000?(tick=callback,{}):interval(callback,ms,...args));
+  let writes=0;
+  const server=createServer((req,res)=>{if(req.method!=='GET')writes++;res.setHeader('content-type','text/html;charset=utf-8');
+    res.end('<label>Name<input oninput="window.inputs=(window.inputs??0)+1"></label>');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({headless:true});
+  const retainedCases=['outage','interaction','heartbeat','network','http502','http503','http504'];
+  const heartbeatErrors={network:Error('PC_NETWORK_UNAVAILABLE'),...Object.fromEntries([200,401,403,409,502,503,504]
+    .map(status=>['http'+status,Object.assign(Error('PC_RESPONSE_INVALID'),{status})]))};
+  try{for(const scenario of ['outage','interaction','heartbeat',...Object.keys(heartbeatErrors),'logout','different-owner','local-owner-changed','missing-local-check','journal-changed','program-changed','expired','expired-during-hide','hide-failed']){
+    const expiresAt=new Date(Date.now()+60000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
+    const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,executionMode:'generic-action.v1',state:'observing',applicationUrl:origin+'/form',expiresAt};
+    const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,
+      inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'a'.repeat(64),allowedActions:['fill'],maxSteps:4,approvedMaterials:[]};
+    const material={materialRef:'profile:name',kind:'profile',approved:true,ownerId:'7',jobId:job.id,revision:'1',text:'Synthetic',sha256:genericHash('Synthetic')};
+    let failure,live,held,hideCount=0,localChecks=0,authorizations=0,original,signal;
+    const entries=new Map(),store={read:async key=>structuredClone(entries.get(key)??null),write:async(key,value)=>{
+      if(scenario==='journal-changed'&&failure)value.ownerId='8';
+      entries.set(key,structuredClone(value));}};
+    const pauses=createGenericPausedSessions({store});
+    const transport={program:async()=>program,
+      suggest:async(_device,_job,body)=>({contractVersion:'web-action-suggestion.v1',jobId:job.id,sequence:body.sequence,
+        siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,observationHash:genericDigest(body.elements),
+        suggestion:{action:'fill',element_ref:body.elements[0].ref},inputAuthorized:false,submissionAuthorized:false}),
+      resolve:async()=>material,authorize:async(_device,_job,body)=>{authorizations++;return {leaseId:randomUUID(),requestSha256:body.requestSha256,expiresAt,requests:[]};},
+      receipt:async(_device,_job,{receipt})=>{
+        original=structuredClone(receipt);
+        failure=scenario==='logout'?'PC_APP_SIGNIN_REQUIRED':scenario==='different-owner'?'PC_APP_ACCOUNT_CHANGED':
+          scenario==='interaction'?'PC_INTERACTION_OWNER_UNAVAILABLE':'PC_APP_SESSION_UNAVAILABLE';
+        if(scenario==='program-changed')program.materialScopeHash='b'.repeat(64);
+        if(scenario==='expired')device.expiresAt=new Date(Date.now()-1).toISOString();
+        if(scenario==='heartbeat'||heartbeatErrors[scenario]){
+          if(heartbeatErrors[scenario])failure=undefined;
+          tick();await new Promise(resolve=>setImmediate(resolve));failure=undefined;
+        }
+        return {accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},
+      result:async()=>{if(retainedCases.includes(scenario))assert.ok(held,'원격 실패 보고 전에 보존해야 한다');return{accepted:true};}};
+    try{
+      await assert.rejects(runGenericActionJob({job,device,transport,store,allowLoopbackForTest:true,
+        assertOwner:async()=>{if(failure)throw Error(failure);},
+        assertLocalPreservationOwner:scenario==='missing-local-check'?undefined:async()=>{localChecks++;if(scenario==='local-owner-changed')throw Error('PC_SESSION_OWNER_CHANGED');},
+        jobs:{event:async(_device,_job,event)=>{if(event==='heartbeat'&&heartbeatErrors[scenario])throw heartbeatErrors[scenario];return job;}},
+        preserveSession:row=>{held=row;return pauses.retain(row);},
+        openPage:async(_job,abort)=>{signal=abort;const context=await browser.newContext();live=await context.newPage();await live.goto(job.applicationUrl);
+          return {page:live,interactiveWindow:{supported:true,hide:async()=>{hideCount++;if(scenario==='hide-failed')throw Error('HIDE_FAILED');
+            if(scenario==='expired-during-hide')job.expiresAt=new Date(Date.now()-1).toISOString();}},close:()=>context.close()};},
+      }),/PC_(?:APP_|INTERACTION_|NETWORK_|RESPONSE_)|abort/i);
+      const retained=retainedCases.includes(scenario);
+      assert.equal(pauses.occupied,retained,scenario);assert.equal(live.isClosed(),!retained,scenario);assert.equal(authorizations,1);
+      assert.deepEqual(entries.get('generic-job-'+job.id).receipts,[original]);assert.equal(writes,0);
+      assert.equal(signal.aborted,!!heartbeatErrors[scenario]&&!retained,scenario);
+      if(retained){
+        assert.ok(hideCount>0);assert.equal(localChecks,2);assert.equal(held.networkFenced,true);
+        assert.equal(await live.inputValue('input'),material.text);assert.equal(await live.evaluate(()=>window.inputs),1);
+        assert.equal(await live.evaluate(()=>fetch('/draft',{method:'POST',body:'{}'}).then(()=>false,()=>true)),true);
+        await assert.rejects(pauses.inspect({device,job:{...job,state:'needs_review'},assertOwner:async()=>{throw Error('PC_APP_SESSION_UNAVAILABLE');}}),/SESSION_UNAVAILABLE/);
+        assert.deepEqual(entries.get('generic-job-'+job.id).receipts,[original]);assert.equal(writes,0);
+      }
+    }finally{await pauses.close('test_finished');}
+  }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
 test('입력 뒤 ACK 전송 장애는 미저장 값을 보존하고 재개 점검에서 결과만 접수한다',async()=>{
   let writes=0,calls=0,available=false,live,held;
   const server=createServer((req,res)=>{if(req.method!=='GET')writes++;res.setHeader('content-type','text/html;charset=utf-8');
@@ -28,8 +93,8 @@ test('입력 뒤 ACK 전송 장애는 미저장 값을 보존하고 재개 점�
     receipt:async(_d,_j,{receipt})=>{calls++;if(!available)throw Object.assign(Error('RESULT_UNAVAILABLE'),{status:503});
       return {accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false};},result:async()=>({accepted:true})};
   try{
-    await assert.rejects(runGenericActionJob({job,device,transport,store,assertOwner:async()=>{},allowLoopbackForTest:true,
-      jobs:{event:async()=>job},preserveSession:r=>{held=r;return pauses.retain(r);},openPage:async()=>{const ctx=await browser.newContext();live=await ctx.newPage();await live.goto(job.applicationUrl);return{page:live,close:()=>ctx.close()};}}),/RESULT_UNAVAILABLE/);
+    await assert.rejects(runGenericActionJob({job,device,transport,store,assertOwner:async()=>{},assertLocalPreservationOwner:async()=>{},allowLoopbackForTest:true,
+      jobs:{event:async()=>job},preserveSession:r=>{held=r;return pauses.retain(r);},openPage:async()=>{const ctx=await browser.newContext();live=await ctx.newPage();await live.goto(job.applicationUrl);return{page:live,interactiveWindow:{supported:true,hide:async()=>{}},close:()=>ctx.close()};}}),/RESULT_UNAVAILABLE/);
     assert.equal(calls,3);assert.equal(await live.evaluate(()=>window.inputs),1);
     const original=structuredClone(entries.get('generic-job-'+job.id).receipts);available=true;
     const result=await pauses.inspect({device,job:{...job,state:'needs_review'},assertOwner:async()=>{},transport});
@@ -135,9 +200,9 @@ test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완�
     authorizeRequest:async(_device,_job,body)=>({leaseId:body.leaseId,...body.request,maxBytes:body.request.sizeBytes,count:1,proofSha256:body.proof.proofSha256,expiresAt:new Date(Date.now()+15000).toISOString()}),
     receipt:async(_device,_job,{receipt})=>({accepted:true,operationId:receipt.operationId,receiptSha256:genericPlanDigest(receipt),persisted:false,submissionAuthorized:false}),
     result:async(_device,_job,result)=>{results.push(structuredClone(result));return{accepted:true};}};
-  const args={job,device,store,transport,allowLoopbackForTest:true,assertOwner:async()=>{},
+  const args={job,device,store,transport,allowLoopbackForTest:true,assertOwner:async()=>{},assertLocalPreservationOwner:async()=>{},
     jobs:{event:async()=>({...job,state:'observing'})},preserveSession:row=>pauses.retain(row),
-    openPage:async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);live=page;return{page,close:()=>context.close()};},
+    openPage:async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);live=page;return{page,interactiveWindow:{supported:true,hide:async()=>{}},close:()=>context.close()};},
     openReadback:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);
       return{page,audit:()=>({readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0}),close:()=>context.close()};}};
   try{

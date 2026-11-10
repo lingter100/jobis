@@ -265,10 +265,12 @@ export class PcAgent {
   private async executeGenericInput(job:any,resumeState?:any){
     if(this.stopped){await resumeState?.coverage.close();await resumeState?.session.close();throw Error('PC_INPUT_CANCELLED');}
     const device=this.device!,controller=new AbortController();this.controller=controller;
-    const checkPreservationOwner=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+    // 연결 장애 중에는 숨긴 미저장 창의 보존만 확인한다. 실행·재개 권한은 만들지 않는다.
+    const checkLocalPreservationOwner=async()=>{controller.signal.throwIfAborted();
       if(this.stopped)throw Error('PC_INPUT_CANCELLED');
       if(this.device?.deviceId!==device.deviceId||this.device?.ownerId!==device.ownerId)throw new Error('PC_SESSION_OWNER_CHANGED');
-      if(Date.now()>=Date.parse(device.expiresAt))throw new Error('PC_SESSION_EXPIRED');};
+      if(!Number.isFinite(Date.parse(device.expiresAt))||Date.now()>=Date.parse(device.expiresAt))throw new Error('PC_SESSION_EXPIRED');};
+    const checkPreservationOwner=async()=>{await this.checkAppOwner();await checkLocalPreservationOwner();};
     const check=async()=>{await checkPreservationOwner();
       if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
     let preview:any,interaction:any;
@@ -280,7 +282,8 @@ export class PcAgent {
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
-        signal:controller.signal,assertOwner:check,assertPreservationOwner:checkPreservationOwner,assertPublicUrl:(url:string)=>publicUrl(url),
+        signal:controller.signal,assertOwner:check,assertPreservationOwner:checkPreservationOwner,
+        assertLocalPreservationOwner:checkLocalPreservationOwner,assertPublicUrl:(url:string)=>publicUrl(url),
         notify:(state:string,message:string)=>{preview?.setPhase(state==='waiting_auth'?'authentication':state==='applying'?'applying':state.includes('review')?'waiting_user':'observing');this.statusValue.lastJob=message;this.publish(state,message);},
         openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
           await check();

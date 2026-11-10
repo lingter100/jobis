@@ -105,7 +105,7 @@ export async function readySnapshot(page,context,signal,{timeoutMs=15000,stableM
 }
 
 /** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
-export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPreservationOwner,assertPublicUrl,signal,
+export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPreservationOwner,assertLocalPreservationOwner,assertPublicUrl,signal,
   notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
     job.state==='observing','PC_INPUT_JOB_INVALID');
@@ -115,10 +115,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
     sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
   let finishing=false;
+  let unavailableFailure=null;
+  const unavailable=code=>['PC_APP_SESSION_UNAVAILABLE','PC_INTERACTION_OWNER_UNAVAILABLE','PC_NETWORK_UNAVAILABLE'].includes(code);
+  const transportUnavailable=error=>![401,403,409].includes(error?.status)&&
+    !/(?:ACCOUNT_CHANGED|OWNER_CHANGED|SIGNIN_REQUIRED|LOGIN_EXPIRED|SESSION_EXPIRED|JOB_STOPPED|CANCEL)/.test(error?.code??error?.message??'')&&
+    (unavailable(error?.code??error?.message)||[502,503,504].includes(error?.status));
   const stopHeartbeat=()=>{finishing=true;if(timer)clearInterval(timer);};
   let approvedMaterials=program?.approvedMaterials??[];
   const receipts=resumeState?.receipts??[],history=resumeState?.history??[],knownMaterials=resumeState?.knownMaterials??new Map();
-  const check=async()=>{localSignal.throwIfAborted();await assertOwner();
+  const check=async()=>{localSignal.throwIfAborted();
+    if(unavailableFailure)throw unavailableFailure;
+    try{await assertOwner();}catch(error){if(transportUnavailable(error))unavailableFailure=error;throw error;}
     genericRequire(Date.now()<Date.parse(job.expiresAt)&&Date.now()<Date.parse(device.expiresAt),'PC_INPUT_SESSION_EXPIRED');};
   const ping=()=>{
     const current=heartbeat.then(async()=>{if(finishing)return;await check();const state=await jobs.event(device,job,'heartbeat');
@@ -131,17 +138,35 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const acknowledgeReceipt=receipt=>deliverGenericReceipt({transport,device,job,program,receipt,journal,signal:localSignal,
     persist:()=>persist('receipt_delivery')});
   const preserve=async reason=>{
+    const outage=!!unavailableFailure&&reason===genericActionFailureCode(unavailableFailure);
     const approvalExpired=reason==='PC_INPUT_SESSION_EXPIRED'&&typeof assertPreservationOwner==='function';
     if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
-      !approvalExpired&&reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
+      !outage&&!approvalExpired&&reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
       /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
+    const bound=()=>genericRequire(typeof assertLocalPreservationOwner==='function'&&
+      job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
+      journal.ownerId===device.ownerId&&journal.deviceId===device.deviceId&&journal.jobId===job.id&&
+      program.ownerId===device.ownerId&&program.deviceId===device.deviceId&&program.jobId===job.id&&
+      journal.programId===program.id&&journal.programHash===genericDigest(program)&&
+      Date.now()<Math.min(Date.parse(job.expiresAt),Date.parse(device.expiresAt),Date.parse(program.expiresAt)),
+      'PC_GENERIC_PRESERVATION_BINDING_INVALID');
     try{
-      if(approvalExpired){
+      if(outage){
+        bound();
+        await assertLocalPreservationOwner();
+      }else if(approvalExpired){
         await assertPreservationOwner();
         genericRequire(Date.now()<Date.parse(device.expiresAt),'PC_SESSION_EXPIRED');
       }else await assertOwner();
       await policy?.close();
       await snapshot?.close();snapshot=null;
+      if(outage){
+        genericRequire(session.interactiveWindow?.supported===true&&typeof session.interactiveWindow.hide==='function',
+          'PC_INTERACTION_WINDOW_UNAVAILABLE');
+        await session.interactiveWindow.hide();
+        await assertLocalPreservationOwner();
+        bound();
+      }
       preserved=await preserveSession({job,device,program,journal,sequence,receipts,history,knownMaterials,session,coverage,protocol,allowLoopbackForTest,networkFenced:true})===true;
       return preserved;
     }catch{return false;}
@@ -167,11 +192,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     sequence=resumeState?.sequence??0;
     coverage=resumeState?.coverage??createGenericCoverage();journal.coverage=coverage.state;
     await persist('observing');
-    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(error=>{
+    timer=setInterval(()=>{if(finishing)return;if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(async error=>{
       if(finishing)return;
       // 작업 승인 만료는 쓰기를 멈추지만, 로그인된 미저장 창까지 지우는 취소 신호는 보내지 않는다.
       // 진행 중인 동작도 다음 check에서 만료를 검사하고 읽기 전용 보존 경로로 들어간다.
-      if(error?.message==='PC_INPUT_SESSION_EXPIRED')stopHeartbeat();else controller.abort();
+      if(transportUnavailable(error)){
+        unavailableFailure=error;stopHeartbeat();
+        await policy?.close().catch(()=>{});
+        await session?.interactiveWindow?.hide?.().catch(()=>{});
+      }else if(error?.message==='PC_INPUT_SESSION_EXPIRED')stopHeartbeat();else controller.abort();
     });},10000);
     const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
@@ -589,7 +618,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     // 결과 보고가 작업을 needs_review로 바꾼 뒤 늦게 도착한 heartbeat 응답은
     // 유효한 중단이다. 이를 실행 취소로 해석해 보관한 미저장 창을 닫지 않는다.
     stopHeartbeat();
+    if(transportUnavailable(error))unavailableFailure=error;
     const reason=genericActionFailureCode(error);
+    // 보고 API도 장애일 수 있으므로 원격 보고보다 먼저 쓰기 차단·숨김·로컬 보존을 끝낸다.
+    if(transportUnavailable(error))await preserve(reason);
     if(journal&&coverage){
       if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});}catch{}
       journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
@@ -617,7 +649,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         reason.startsWith('PC_GENERIC_')?'PC_INPUT_ACTION_UNCONFIRMED':reason;
       await jobs.event(device,job,'failed',{errorCode:eventCode}).catch(()=>{});
     }
-    await preserve(reason);
+    if(!preserved)await preserve(reason);
     notify('needs_review',reason==='PC_INPUT_MODEL_CONTEXT_EXCEEDED'?'양식이나 자료 정보가 모델 처리 범위를 넘어 멈췄어요. 항목을 줄이거나 입력·첨부를 반복하지 않습니다.':
       reason==='PC_INTERACTION_REVIEW_REQUIRED'?'직접 수정한 내용이 기존 승인 자료와 달라 자동 입력을 멈췄어요. 수정 내용은 보존하며 덮어쓰거나 저장을 반복하지 않습니다.':
       reason==='PC_INPUT_TOKENIZER_UNAVAILABLE'?'모델 입력 분량을 확인하지 못해 멈췄어요. 입력·첨부를 반복하지 않습니다.':

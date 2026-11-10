@@ -6,6 +6,7 @@ const fail = code => { throw new Error(code); };
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const reason = error => {
   const code = error?.message ?? '';
+  if (['PC_APP_SESSION_UNAVAILABLE', 'PC_INTERACTION_OWNER_UNAVAILABLE'].includes(code)) return 'PC_INTERACTION_OWNER_UNAVAILABLE';
   if (/OWNER|ACCOUNT|PC_APP_/.test(code)) return 'PC_INTERACTION_ACCOUNT_CHANGED';
   if (/EXPIRED|LEASE_LOST|JOB_CANCELLED|JOB_STOPPED/.test(code)) return 'PC_INTERACTION_EXPIRED';
   if (/^PC_(?:GENERIC|QUESTION)_ORIGIN_CHANGED$/.test(code)) return 'PC_INTERACTION_PAGE_CHANGED';
@@ -14,15 +15,18 @@ const reason = error => {
   return 'PC_INTERACTION_REVIEW_REQUIRED';
 };
 
-/** 같은 미저장 작업의 새 승인을 전달한다. 만료 이외의 검토/사용자 제어는 해제하지 않는다. */
+const renewable = row => row.state === 'paused' || row.state === 'needs_review' &&
+  ['PC_INTERACTION_EXPIRED', 'PC_INTERACTION_OWNER_UNAVAILABLE'].includes(row.reasonCode);
+/** 같은 미저장 작업의 새 승인을 전달한다. 계정 조회 장애도 새 계정 확인 뒤에만 해제한다. */
 export async function renewPausedInteraction(row,{jobId,ownerId,assertCurrent,getOwner}){
   if(!row||row.jobId!==jobId||row.ownerId!==String(ownerId)||!row.executionPaused||
-    !(row.state==='paused'||row.state==='needs_review'&&row.reasonCode==='PC_INTERACTION_EXPIRED')||
+    !renewable(row)||
     row.page.isClosed()||row.signal?.aborted||typeof assertCurrent!=='function'||typeof getOwner!=='function')fail('PC_INTERACTION_CHANGED');
-  if(String(await getOwner())!==row.ownerId)fail('PC_INTERACTION_ACCOUNT_CHANGED');
+  const readOwner=async()=>{try{return await getOwner();}catch{fail('PC_INTERACTION_OWNER_UNAVAILABLE');}};
+  if(String(await readOwner())!==row.ownerId)fail('PC_INTERACTION_ACCOUNT_CHANGED');
   await assertCurrent();
-  if(String(await getOwner())!==row.ownerId||row.page.isClosed()||row.signal?.aborted)fail('PC_INTERACTION_ACCOUNT_CHANGED');
-  if(!row.executionPaused||!(row.state==='paused'||row.state==='needs_review'&&row.reasonCode==='PC_INTERACTION_EXPIRED'))fail('PC_INTERACTION_CHANGED');
+  if(String(await readOwner())!==row.ownerId||row.page.isClosed()||row.signal?.aborted)fail('PC_INTERACTION_ACCOUNT_CHANGED');
+  if(!row.executionPaused||!renewable(row))fail('PC_INTERACTION_CHANGED');
   row.assertCurrent=assertCurrent;
   if(row.state==='needs_review'){
     row.state='paused';row.reasonCode=undefined;row.blocked=deferred();row.revision++;
@@ -77,6 +81,7 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
     if (current === row && row.state !== 'closed' && row.state !== 'needs_review') {
       transition(row, 'needs_review', reasonCode); row.blocked.resolve();
     }
+    if (current === row && row.state !== 'closed' && reasonCode === 'PC_INTERACTION_OWNER_UNAVAILABLE') void windowOperation(row, 'hide', true);
   };
   const guard = async row => {
     alive(row);
@@ -85,7 +90,7 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
     }
     let owner;
     try { owner = await interruptible(row, getOwner()); }
-    catch (error) { if (row.state === 'closed') throw error; void close(row, 'PC_INTERACTION_ACCOUNT_CHANGED'); fail('PC_INTERACTION_ACCOUNT_CHANGED'); }
+    catch (error) { if (row.state === 'closed') throw error; block(row, 'PC_INTERACTION_OWNER_UNAVAILABLE'); fail('PC_INTERACTION_OWNER_UNAVAILABLE'); }
     if (!owner || String(owner) !== row.ownerId) {
       void close(row, 'PC_INTERACTION_ACCOUNT_CHANGED'); fail('PC_INTERACTION_ACCOUNT_CHANGED');
     }
@@ -177,7 +182,11 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
           } finally { if (timer) clearInterval(timer); cycleSignal?.removeEventListener('abort', cycleAborted); row.checkpointBusy = false; }
         },
         async hold() {
-          await guard(row);
+          try { await guard(row); } catch (error) {
+            // 실행기가 이미 쓰기를 차단하고 보존한 창이다. 조회 장애를 해제하거나 표시하지 않는다.
+            if (row.state !== 'needs_review' || row.reasonCode !== 'PC_INTERACTION_OWNER_UNAVAILABLE' || row.checkpointBusy) throw error;
+            row.executionPaused = true; await windowOperation(row, 'hide', true); changed(); return;
+          }
           if (row.checkpointBusy || !['ai_running', 'pause_requested'].includes(row.state)) fail('PC_INTERACTION_CHANGED');
           // 실행 루프가 끝난 뒤의 화면 확인은 기존 실행 루프의 재개와 분리한다.
           row.executionPaused = true; transition(row, 'paused');
@@ -190,13 +199,13 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
       const row = current; if (!row) return { available: false };
       // 닫힌 작업도 계정이 바뀌면 식별자/오류 상태를 새 사용자에게 보여주지 않는다.
       let owner;
-      try { owner = await getOwner(); } catch { return { available: false }; }
+      try { owner = await getOwner(); } catch { block(row, 'PC_INTERACTION_OWNER_UNAVAILABLE'); await row.windowWork; return { available: false }; }
       if (current !== row || !owner || String(owner) !== row.ownerId) {
         if (current === row) void close(row, 'PC_INTERACTION_ACCOUNT_CHANGED');
         return { available: false };
       }
       try { await guard(row); } catch { /* 만료/종료 이유만 반환하고 예외 원문은 노출하지 않는다. */ }
-      if (row.reasonCode === 'PC_INTERACTION_ACCOUNT_CHANGED' || current !== row) return { available: false };
+      if (['PC_INTERACTION_ACCOUNT_CHANGED', 'PC_INTERACTION_OWNER_UNAVAILABLE'].includes(row.reasonCode) || current !== row) return { available: false };
       return state(row);
     },
     async takeControl(input) {
@@ -224,7 +233,15 @@ export function createAutomationInteraction({ getOwner, onChange = () => {}, pol
       const row = current;
       // 실제 창 조작을 지원하지 않는 실행에도 기존 보호 재개 검증은 적용된다.
       if (!row || row.state === 'closed') return null;
-      if(renewal){await renewPausedInteraction(row,{...renewal,jobId,getOwner});changed();}
+      if(renewal){
+        try { await renewPausedInteraction(row,{...renewal,jobId,getOwner}); changed(); }
+        catch (error) {
+          const code = reason(error);
+          if (code === 'PC_INTERACTION_ACCOUNT_CHANGED') await close(row, code);
+          else if (code === 'PC_INTERACTION_OWNER_UNAVAILABLE') { block(row, code); await row.windowWork; }
+          throw error;
+        }
+      }
       await guard(row);
       if (row.jobId !== jobId || !row.executionPaused || row.state !== 'paused') fail('PC_INTERACTION_CHANGED');
       transition(row, 'resuming');
