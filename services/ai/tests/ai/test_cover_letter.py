@@ -250,9 +250,9 @@ def test_length_correction_is_attempted_at_most_once():
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
 
-    with pytest.raises(CoverLetterGenerationError) as error:
-        asyncio.run(client.generate(request))
-    assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
+    result = asyncio.run(client.generate(request))
+    assert result.character_count == 600
+    assert result.corrected is True
     assert calls == 2
 
 
@@ -290,34 +290,29 @@ def test_missing_information_short_answer_is_not_expanded():
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
 
-    with pytest.raises(CoverLetterGenerationError) as error:
-        asyncio.run(client.generate(request))
-    assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
+    result = asyncio.run(client.generate(request))
+    assert result.character_count == 600
+    assert result.corrected is False
+    assert result.missing_information == ["구체적인 성과를 확인해 주세요."]
     assert calls == 1
 
 
 @pytest.mark.parametrize(
-    ("answer_length", "expected_length", "expected_error"),
+    ("answer_length", "expected_length"),
     [
-        (899, None, "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"),
-        (900, 900, None),
-        (970, 970, None),
-        (1_000, 1_000, None),
-        (1_001, 1_000, None),
+        (899, 899),
+        (900, 900),
+        (970, 970),
+        (1_000, 1_000),
+        (1_001, 1_000),
     ],
 )
-def test_displayed_limit_accepts_only_ninety_to_one_hundred_percent(answer_length, expected_length, expected_error):
+def test_displayed_limit_returns_short_answer_but_never_exceeds_maximum(answer_length, expected_length):
     async def handler(_request: httpx.Request):
         return httpx.Response(200, json=response_payload("가" * answer_length))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
-
-    if expected_error:
-        with pytest.raises(CoverLetterGenerationError) as error:
-            asyncio.run(client.generate(request))
-        assert error.value.code == expected_error
-        return
 
     result = asyncio.run(client.generate(request))
     assert result.character_count == expected_length

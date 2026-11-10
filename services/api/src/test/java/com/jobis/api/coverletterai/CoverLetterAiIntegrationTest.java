@@ -243,7 +243,7 @@ class CoverLetterAiIntegrationTest {
   }
 
   @Test
-  void rejectsAnswerBelowNinetyPercentOfDisplayedLimit() throws Exception {
+  void returnsAnswerBelowNinetyPercentWithUnmetLengthStatus() throws Exception {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
@@ -266,10 +266,11 @@ class CoverLetterAiIntegrationTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body("draft", "", true)))
-        .andExpect(status().isBadGateway())
-        .andExpect(header().exists("X-Request-ID"))
-        .andExpect(jsonPath("$.code").value("COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"))
-        .andExpect(jsonPath("$.details.requestId").isString());
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.answer").value("가".repeat(629)))
+        .andExpect(jsonPath("$.characterCount").value(629))
+        .andExpect(jsonPath("$.minimumLength").value(630))
+        .andExpect(jsonPath("$.lengthRequirementMet").value(false));
   }
 
   @Test

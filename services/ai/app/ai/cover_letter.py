@@ -602,7 +602,7 @@ class GmsCoverLetterClient:
                 if minimum_length > 0 and character_count < minimum_length:
                     _log_contract_failure(
                         request_id,
-                        "length_target_not_met",
+                        "length_target_not_met_returned",
                         provider_payload=provider_payload,
                         provider_status=provider_status,
                         attempts=attempts,
@@ -613,7 +613,6 @@ class GmsCoverLetterClient:
                         used_experiences=len(used_experience_ids),
                         missing_information=len(raw.missing_information),
                     )
-                    raise CoverLetterGenerationError(502, "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET")
                 allowed_requirement_ids = _allowed_requirement_ids(request.job_posting)
                 if allowed_requirement_ids and (
                     not matched_requirement_ids or request.experiences and not used_experience_ids

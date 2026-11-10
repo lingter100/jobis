@@ -738,6 +738,13 @@ function AiSuggestionPanel({
               모델 답변이 제한을 넘어 서버에서 안전하게 줄였습니다. 문장 연결을 확인해 주세요.
             </p>
           )}
+          {suggestion.minimumLength > 0 && suggestion.characterCount < suggestion.minimumLength && (
+            <p className="text-xs text-amber-700">
+              분량 미달: 보정 후에도 최소 권장 분량보다
+              {` ${(suggestion.minimumLength - suggestion.characterCount).toLocaleString()}자 `}
+              짧아 현재 결과를 그대로 제공합니다.
+            </p>
+          )}
           {suggestion.corrected && (
             <p className="text-xs text-[#666]">
               최초 제안의 분량 또는 공고·경험 연결을 서버가 한 번 보정했습니다.
