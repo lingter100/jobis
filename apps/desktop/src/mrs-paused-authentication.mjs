@@ -4,13 +4,22 @@ import {captureInputState,inputSessionPolicy,InputSiteSessions} from './input-si
 import {inputAuthenticationRequired} from './input-authentication.mjs';
 import {genericPlanDigest,genericRequire} from './generic-action-policy.mjs';
 
-/** 검색 인증만 만료된 살아 있는 양식은 닫지 않고 별도 로그인 창의 같은 지원자 인증만 연결한다. */
+/** 살아 있는 양식은 닫지 않고 별도 로그인 창의 같은 지원자 인증만 연결한다. */
 export async function restorePausedMrsAuthentication({row,device,store,openLogin,check,signal,notify=(_state,_message)=>{},pollMs=1000}){
  const state=row.journal.protocol;
- if(state?.adapter!=='mrs-step.v1'||state.searchAuthenticationFailure?.code!=='PC_LOGIN_EXPIRED')return false;
+ if(state?.adapter!=='mrs-step.v1')return false;
  const page=row.session.page,target=mrsTarget(page.url()),before=state.before.principal;
  genericRequire(target.pageUrl===state.target.pageUrl&&row.device.ownerId===device.ownerId&&
   row.device.deviceId===device.deviceId&&row.job.ownerId===device.ownerId,'PC_MRS_AUTH_PRINCIPAL_CHANGED');
+ await check();
+ // keepLogin 성공은 조회 JWT 갱신이 아니다. 이미 만료된 토큰으로 남은 값을 입력하지 않는다.
+ const expired=await row.session.page.evaluate(()=>{
+  try{const token=localStorage.getItem('nmrs-access-token');if(!token)return true;
+   const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+   return !Number.isFinite(payload.exp)||payload.exp*1000<=Date.now();
+  }catch{return true;}
+ });
+ if(state.searchAuthenticationFailure?.code!=='PC_LOGIN_EXPIRED'&&!expired)return false;
  const identity=value=>{
   const info=value?.stepResumeItemAnswerDto?.basicInfoGroupAnswers;
   genericRequire(value?.recruitNoticeSn===Number(target.notice)&&info&&

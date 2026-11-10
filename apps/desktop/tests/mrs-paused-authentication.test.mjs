@@ -66,3 +66,23 @@ for(const mode of ['other','cancel'])test(`검색 재인증 ${mode}: 기존 창�
   assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
  }finally{await f.close();}
 });
+
+test('검색 실패가 없어도 만료된 조회 토큰은 남은 입력 전에 같은 지원자 재인증으로 연결한다',async()=>{
+ const f=await fixture();try{
+  delete f.row.journal.protocol.searchAuthenticationFailure;
+  await f.page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic.'+btoa(JSON.stringify({exp:1}))+'.not_a_credential'));
+  assert.equal(await restorePausedMrsAuthentication(f.options),true);
+  assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');assert.equal(f.page.isClosed(),false);
+  assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
+ }finally{await f.close();}
+});
+
+test('유효한 조회 토큰과 검색 오류가 없으면 로그인과 입력을 반복하지 않는다',async()=>{
+ const f=await fixture();try{
+  delete f.row.journal.protocol.searchAuthenticationFailure;
+  await f.page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic.'+btoa(JSON.stringify({exp:Date.now()/1000+3600}))+'.not_a_credential'));
+  const count=f.requests.length;assert.equal(await restorePausedMrsAuthentication(f.options),false);
+  assert.equal(f.requests.length,count);assert.equal(f.row.journal.authRecoveries,undefined);
+  assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
+ }finally{await f.close();}
+});
