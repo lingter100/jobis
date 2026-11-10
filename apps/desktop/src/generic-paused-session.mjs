@@ -5,7 +5,7 @@ import { inputAuthenticationRequired } from './input-authentication.mjs';
 import { genericDigest,genericPlanDigest,genericRequire } from './generic-action-policy.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import {eligibleMrsEffect,recheckMrsPhotoEffect,recordMrsEffectRecheck} from './generic-mrs-effect-recheck.mjs';
-import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck,resolvedMrsSelectionRecheck} from './generic-mrs-selection-recheck.mjs';
+import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck,resolvedMrsSelectionRecheck,currentMrsCompletionExpectations} from './generic-mrs-selection-recheck.mjs';
 
 const key=job=>'generic-job-'+job.id;
 const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
@@ -141,7 +141,10 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         if(row.protocol)for(const previous of retained.values()){
           // 모델 관찰에서 제외한 완료 항목도 같은 DOM의 읽기 대조에는 필요하다.
           // 이전 영수증·원문 hash와 아래에서 다시 대조하며 입력 대상으로 되돌리지 않는다.
-          const expected=expectations.find(item=>item.fieldKey===previous.field.fieldKey);
+          const matches=currentMrsCompletionExpectations(row.journal,row.receipts)
+            .filter(item=>item.fieldKey===previous.field.fieldKey&&!effectIds.has(item.operationId));
+          genericRequire(matches.length===1,'PC_GENERIC_RESUME_EVIDENCE_MISSING');
+          const expected=matches[0];
           const described=await row.protocol.restoreRetained?.(previous,expected)??await row.protocol.describe(previous.handle,previous.meta,{includeRecorded:true});
           genericRequire(!described.preserved,'PC_GENERIC_RESUME_PROTOCOL_CHANGED');
           previous.meta=described.meta;previous.protocolBinding=described.binding;
