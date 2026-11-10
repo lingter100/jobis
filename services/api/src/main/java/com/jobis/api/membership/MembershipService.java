@@ -108,11 +108,7 @@ public class MembershipService {
    * @return 만든 기간
    */
   public Period grantPlus(long memberId, String source, String orderId, int days, Instant now) {
-    // 이 서비스는 프록시 없이 쓰므로 @Transactional 대신 호출자의 트랜잭션을 확인한다.
-    if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-      throw new IllegalStateException("PLUS 기간 부여는 트랜잭션 안에서 호출해야 합니다.");
-    }
-    jdbc.queryForObject("SELECT id FROM app_member WHERE id=? FOR UPDATE", Long.class, memberId);
+    lockMember(memberId);
     Timestamp lastEnd =
         jdbc.queryForObject(
             """
@@ -154,6 +150,18 @@ public class MembershipService {
       throw new IllegalStateException("PLUS 이용 기간 ID를 받지 못했습니다.");
     }
     return new Period(number.longValue(), source, startsAt, endsAt);
+  }
+
+  /**
+   * 회원 행을 잠근다. 같은 회원의 이용 기간을 바꾸는 작업(결제 승인·관리자 부여·회수)은 먼저 이것을 불러 차례로 처리한다. 이미 잠근
+   * 트랜잭션에서 다시 불러도 된다.
+   */
+  public void lockMember(long memberId) {
+    // 이 서비스는 프록시 없이 쓰므로 @Transactional 대신 호출자의 트랜잭션을 확인한다.
+    if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+      throw new IllegalStateException("이용 기간 변경은 트랜잭션 안에서 호출해야 합니다.");
+    }
+    jdbc.queryForObject("SELECT id FROM app_member WHERE id=? FOR UPDATE", Long.class, memberId);
   }
 
   int limit(MembershipPlan plan, AiTaskType task) {
