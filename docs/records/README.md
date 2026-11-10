@@ -275,4 +275,4 @@
 | [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 완료 (추천 API 최대 1.5초) |
 | [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (개발 사이트 관련 비율 1.0) |
 | [EXP-0169](experiments/0169-cover-letter-length-target.md) | 자소서 AI 목표 분량 충족률 개선 | ai | 완료 (합성 계약·웹 검증, API CI 대기) |
-| [EXP-0172](experiments/0172-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |
+| [EXP-0173](experiments/0173-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |

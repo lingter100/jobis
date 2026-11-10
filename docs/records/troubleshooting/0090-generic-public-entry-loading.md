@@ -5,7 +5,7 @@
 - **상태:** 원인 확인·수정 검증, 전체 앱 완주는 후속
 - **날짜:** 2026-11-08
 - **영역:** desktop
-- **관련:** S15P31B103-214, [EXP-0172](../experiments/0172-develop-demo-real-application.md), [ADR-0149](../../adr/0149-generic-entry-popup-navigation.md)
+- **관련:** S15P31B103-214, [EXP-0173](../experiments/0173-develop-demo-real-application.md), [ADR-0149](../../adr/0149-generic-entry-popup-navigation.md)
 
 ## 증상
 
