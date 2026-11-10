@@ -112,6 +112,7 @@
 | [TS-0091](troubleshooting/0091-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
 | [TS-0092](troubleshooting/0092-mrs-approved-search-read.md) | 학교 검색 POST가 입력 쓰기로 차단된 문제 | desktop | 진행 중 |
 | [TS-0093](troubleshooting/0093-paused-resume-polling-race.md) | 연결 조회 중 미저장 작업 재개 거절 | desktop | 수정·실제 재개 확인 |
+| [TS-0094](troubleshooting/0094-unnamed-native-control.md) | 이름 없는 native 버튼의 행 제거 오선택 차단 | desktop | 진행 중 |
 
 ## 실험
 
