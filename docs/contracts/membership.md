@@ -159,7 +159,7 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 
 1. 오늘(KST) `ai_usage` 행을 `request_count < 한도`일 때만 1 올린다(UPDATE 한 문장). 0행이면 한도 초과이며 AI 서비스를 호출하지 않는다. PLUS 기간 중이면 그 기간(회수되지 않은 행)의 `ai_request_count`도 **이때** 1 올린다(환불 판단용, 344). 그 사이 기간이 환불로 회수돼 올리지 못하면 오늘 횟수를 되돌리고 바뀐 등급(FREE)으로 한 번 더 검사한다.
 2. 이어서 기존 회원별 1분 5건·동시 1건 제한을 확인한다. 여기서 거절되면 1번에서 올린 횟수를 되돌린다.
-3. AI 서비스 호출이 실패하면(오류·시간 초과·취소) 오늘 횟수와 기간 `ai_request_count`를 되돌린다. 결과를 받은 요청만 사용량으로 남는다.
+3. AI 호출이 실패하면 `CoverLetterAiException.modelCalled()`로 나눈다([ADR-0157](../adr/0157-ai-usage-count-model-called-failures.md)). 모델을 호출해 응답을 받은 뒤의 실패(`INVALID_OUTPUT`·`LENGTH_TARGET_NOT_MET`·`OUTPUT_TRUNCATED`·`SCHEMA_MISMATCH`·`CONTENT_FILTERED`)는 GMS 토큰을 썼으므로 오늘 횟수와 기간 `ai_request_count`를 그대로 둔다. 모델에 닿지 못했거나 불확실한 실패(키 미설정·연결 실패·시간 초과·요청 제한·요청 거절·내부 오류, 그 밖의 예외)는 둘 다 되돌린다.
 4. 기간 수를 시작할 때 세므로 AI 요청이 진행 중인 순간의 환불은 `AI_USED`로 거절된다. 하루 한도를 끈 환경(`MEMBERSHIP_AI_DAILY_LIMIT_ENABLED=false`)에서는 기간 수도 세지 않아 `AI_USED` 조건이 적용되지 않는다(운영 기본값 true).
 
 한도 초과는 `429 AI_DAILY_LIMIT_EXCEEDED`, `details`에 `taskType`·`limit`·`plan`·`resetsAt`. 기존 화면이 서버 문구를 그대로 보여 주므로 `message`에 한도와 초기화 안내를 담고, 실패가 아니라 오류 ID(`requestId`)는 주지 않는다.
