@@ -337,7 +337,11 @@ export async function applyMrsComplex(page,target,text,check) {
     try {
       // 실패한 검색어만 남은 제어는 같은 문자열 fill로 재검색되지 않을 수 있다.
       // 선택 칩이 없는 이 경로에서만 검색어를 비운 뒤 같은 승인 원문을 다시 조회한다.
-      if(await input.inputValue()===text){await input.fill('',{timeout:5000});await check();}
+      if(await input.inputValue()===text){
+        await input.fill('',{timeout:5000});
+        // 공식 검색 UI는300ms 뒤 검색어를 반영한다. 빈 검색 상태 반영 전에 원문을 넣으면 같은 실패 캐시만 남는다.
+        await new Promise(resolve=>setTimeout(resolve,400));await check();
+      }
       await input.fill(text,{timeout:5000});
     } finally {await input.dispose();}
     await chooseMrsOption(target.handle,text,spec.direct,check);

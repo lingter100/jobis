@@ -33,14 +33,15 @@ for(const lookupStatus of [200,401])test(`학교 검색 ${lookupStatus}: 승인 
   let lookups=0,unexpected=0;
   const html=`<meta charset="utf-8"><section id="71"><div><div><p mandatorytype="OPTION">- 고등학교</p></div>
   <div><span aria-hidden="true">학교정보</span><div><p>학교정보</p></div><div><input placeholder="학교 검색"></div></div></div></section>
-  <script>document.querySelector('input').oninput=async function(){const input=this,name=this.value,box=input.parentElement;
+  <script>document.querySelector('input').oninput=function(){const input=this,name=this.value,box=input.parentElement;
+   clearTimeout(window.queryTimer);window.queryTimer=setTimeout(async()=>{
    if(window.lastQuery===name)return;window.lastQuery=name;if(!name)return;
    try{const response=await fetch('${api}/applicant/v1/search-filter/high-school',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({highschoolName:name})});
     if(!response.ok)throw Error();const result=await response.json();const list=document.createElement('div');list.id='dropdown-body';
     const button=document.createElement('button');button.type='button';button.textContent=result.name;
     button.onclick=()=>{window.selectedCount=(window.selectedCount??0)+1;setTimeout(()=>{const chip=document.createElement('div');chip.innerHTML='<p></p><svg></svg>';chip.querySelector('p').textContent=result.name;box.replaceChildren(chip)},180)};
     list.append(button);box.append(list);
-   }catch{document.body.dataset.lookupFailed='true';}}
+   }catch{document.body.dataset.lookupFailed='true';}},300);}
   </script>`;
   const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization'};
   await context.route('**/*',async route=>{
