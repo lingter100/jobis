@@ -113,6 +113,7 @@
 | [TS-0092](troubleshooting/0092-mrs-approved-search-read.md) | 학교 검색 POST가 입력 쓰기로 차단된 문제 | desktop | 진행 중 |
 | [TS-0093](troubleshooting/0093-paused-resume-polling-race.md) | 연결 조회 중 미저장 작업 재개 거절 | desktop | 수정·실제 재개 확인 |
 | [TS-0094](troubleshooting/0094-unnamed-native-control.md) | 이름 없는 native 버튼의 행 제거 오선택 차단 | desktop | 진행 중 |
+| [TS-0095](troubleshooting/0095-owner-outage-unsaved-close.md) | 통신 장애를 계정 변경으로 오인한 미저장 창 종료 | desktop | 진행 중 |
 
 ## 실험
 
