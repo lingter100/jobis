@@ -1,6 +1,6 @@
 # 멤버십·테스트 결제
 
-- 상태: 등급·하루 한도·내 멤버십 조회 구현(341), 등급 비교·이용권 테스트 결제·결제 내역 구현(342), 관리자 부여·회수·AI 사용량 조회 구현(343). 환불은 설계. 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
+- 상태: 등급·하루 한도·내 멤버십 조회 구현(341), 등급 비교·이용권 테스트 결제·결제 내역 구현(342), 관리자 부여·회수·AI 사용량 조회 구현(343), 회원 직접 환불 구현(344). 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
 - 관련: S15P31B103-340(에픽), 341(등급·한도), 342(결제), 343(관리자), 344(환불)
 - 기본 경로 `/api/v1`. 기존 로그인 세션과 쓰기 요청의 CSRF 헤더를 사용한다. 회원 ID는 요청에서 받지 않고 세션에서 얻는다.
 - 오류 본문은 공통 형식 `{ code, message, timestamp, details }`다. JSON 시각은 UTC ISO-8601이다.
@@ -139,16 +139,28 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 - 그 주문으로 만든 이용 기간이 적용된 동안 받은 AI 요청 0회
 - 그 뒤에 이어서 산 이용 기간이 없음
 
-만족하지 않으면 `409 MEMBERSHIP_REFUND_NOT_ALLOWED`, `details.reason`은 `NOT_PAID`·`WINDOW_EXPIRED`·`AI_USED`·`LATER_PERIOD_EXISTS` 중 하나다. 토스 결제 취소 API(전액)가 성공하면 주문을 `CANCELED`, 이용 기간을 `REFUND`로 회수한다. 이미 `CANCELED`면 기존 결과를 `200`으로 준다. 토스 결과가 불명이면 조회로 확인하고, 실패하면 상태를 바꾸지 않고 `503 PAYMENT_UNAVAILABLE`.
+만족하지 않으면 `409 MEMBERSHIP_REFUND_NOT_ALLOWED`, `details.reason`은 `NOT_PAID`·`WINDOW_EXPIRED`·`AI_USED`·`LATER_PERIOD_EXISTS` 중 하나다. 다른 회원의 주문·없는 주문은 `404 MEMBERSHIP_ORDER_NOT_FOUND`, 사유가 200자를 넘으면 `400 INVALID_REQUEST`.
+
+처리 순서(344):
+
+1. 이미 `CANCELED`면 토스를 부르지 않고 기존 결과를 `200`으로 준다.
+2. 한 트랜잭션에서 회원 행·주문 행·이용 기간 행을 잠그고 위 조건을 확인한다. 통과하면 이용 기간을 `REFUND`로 **먼저 회수**하고 커밋한다(“환불 처리 중”: 주문 `PAID` + 기간 `REFUND` 회수). 토스 응답을 기다리는 동안 AI를 쓰지 못하게 하려는 것이며, 토스 호출 중에는 DB 잠금을 쥐지 않는다.
+3. 토스 결제 취소(`POST /v1/payments/{paymentKey}/cancel`, 결제위젯 시크릿 키)를 부른다. `cancelAmount` 없이 전액, `cancelReason`은 요청 사유(비면 "회원 요청 환불"), `refundableAmount`는 주문 금액이다. `Idempotency-Key`는 주문 ID와 이번 회수 시각으로 만들어 같은 시도의 재확인은 같은 키, 되돌린 뒤 새 시도는 새 키를 쓴다.
+4. 응답이 `CANCELED`면 주문을 `CANCELED`(`canceled_at`은 토스 `cancels[].canceledAt`, `cancel_reason`)로 바꾸고 `200 { order, membership }`.
+5. 토스가 거절하면(4xx, 예: `NOT_CANCELABLE_PAYMENT`) 회수를 되돌리고 `409 MEMBERSHIP_REFUND_NOT_ALLOWED`, `details.reason=PAYMENT_NOT_CANCELABLE`, `details.code`·`message`에 토스 값.
+6. 결과가 불명이면(응답 없음·5xx·`ALREADY_CANCELED_PAYMENT`·`FORBIDDEN_CONSECUTIVE_REQUEST`) 조회(`GET /v1/payments/{paymentKey}`)로 확인한다. `CANCELED`면 4번, 아직 `DONE`이면 회수를 되돌리고 `503 PAYMENT_UNAVAILABLE`, 조회도 실패하면 “환불 처리 중”으로 두고 `503 PAYMENT_UNAVAILABLE`.
+7. “환불 처리 중”인 주문에 다시 요청하면 조건 검사 없이 같은 멱등 키로 3번부터 다시 확인한다. 처리 중인 주문을 자동으로 다시 확인하는 작업은 두지 않는다.
+
+결제 내역 항목의 `refundPending`은 “환불 처리 중”인지다(이때 `refundable`은 `false`이고 등급은 FREE로 계산된다).
 
 ## 자소서 AI 한도 적용
 
 `POST /cover-letter-ai/suggestions`([자소서 AI 계약](cover-letter-ai.md))에서 중앙 API가 AI 서비스를 호출하기 전에 검사한다.
 
-1. 오늘(KST) `ai_usage` 행을 `request_count < 한도`일 때만 1 올린다(UPDATE 한 문장). 0행이면 한도 초과이며 AI 서비스를 호출하지 않는다.
+1. 오늘(KST) `ai_usage` 행을 `request_count < 한도`일 때만 1 올린다(UPDATE 한 문장). 0행이면 한도 초과이며 AI 서비스를 호출하지 않는다. PLUS 기간 중이면 그 기간(회수되지 않은 행)의 `ai_request_count`도 **이때** 1 올린다(환불 판단용, 344). 그 사이 기간이 환불로 회수돼 올리지 못하면 오늘 횟수를 되돌리고 바뀐 등급(FREE)으로 한 번 더 검사한다.
 2. 이어서 기존 회원별 1분 5건·동시 1건 제한을 확인한다. 여기서 거절되면 1번에서 올린 횟수를 되돌린다.
-3. AI 서비스 호출이 실패하면(오류·시간 초과·취소) 올린 횟수를 되돌린다. 결과를 받은 요청만 사용량으로 남는다.
-4. 결과를 받았고 PLUS 기간 중이면 그 기간의 `ai_request_count`도 1 올린다(환불 판단용).
+3. AI 서비스 호출이 실패하면(오류·시간 초과·취소) 오늘 횟수와 기간 `ai_request_count`를 되돌린다. 결과를 받은 요청만 사용량으로 남는다.
+4. 기간 수를 시작할 때 세므로 AI 요청이 진행 중인 순간의 환불은 `AI_USED`로 거절된다. 하루 한도를 끈 환경(`MEMBERSHIP_AI_DAILY_LIMIT_ENABLED=false`)에서는 기간 수도 세지 않아 `AI_USED` 조건이 적용되지 않는다(운영 기본값 true).
 
 한도 초과는 `429 AI_DAILY_LIMIT_EXCEEDED`, `details`에 `taskType`·`limit`·`plan`·`resetsAt`. 기존 화면이 서버 문구를 그대로 보여 주므로 `message`에 한도와 초기화 안내를 담고, 실패가 아니라 오류 ID(`requestId`)는 주지 않는다.
 
