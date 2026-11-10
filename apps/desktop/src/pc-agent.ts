@@ -7,6 +7,7 @@ import { InputJobClient } from "./input-job-client.mjs";
 import { ApprovedInputClient } from "./approved-input-client.mjs";
 import { runInputJob } from "./input-job-runner.mjs";
 import { openInputPage, openInputLogin, openInputReadback, openInteractiveInputReadback } from "./input-page-browser.ts";
+import {restorePausedMrsAuthentication} from './mrs-paused-authentication.mjs';
 import { InputSiteSessions,captureInputState,inputSessionPolicy,inputReadbackState } from "./input-site-session.mjs";
 import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
@@ -120,7 +121,12 @@ export class PcAgent {
           !(Date.now()<Date.parse(job.expiresAt))||!(Date.now()<Date.parse(device.expiresAt)))throw Error('PC_INPUT_SESSION_EXPIRED');
       }});
       const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner(),
-        transport:genericActionTransport(this.client),signal:controller.signal,assertPublicUrl:publicUrl});
+        transport:genericActionTransport(this.client),signal:controller.signal,assertPublicUrl:publicUrl,
+        recoverAuthentication:(row:any)=>restorePausedMrsAuthentication({row,device,store:this.store,signal:controller.signal,
+          check:async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+            if(this.device?.deviceId!==device.deviceId||Date.now()>=Date.parse(job.expiresAt))throw Error('PC_INPUT_SESSION_EXPIRED');},
+          openLogin:(url:string,signal:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,signal,state),
+          notify:(state:string,message:string)=>this.publish(state,message)})});
       const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
       const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
       await reservation?.close();

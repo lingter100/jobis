@@ -1,0 +1,68 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {restorePausedMrsAuthentication} from '../src/mrs-paused-authentication.mjs';
+import {mrsTarget} from '../src/mrs-transfer.mjs';
+import {InputSiteSessions} from '../src/input-site-session.mjs';
+
+const origin='https://wins21.recruiter.co.kr',form=origin+'/v1/applicant/resume-form/12345?step=2';
+let browser;
+before(async()=>{browser=await chromium.launch({headless:true});});
+after(async()=>{await browser?.close();});
+async function fixture(mode='same'){
+ const contexts=[],requests=[],values=new Map(),abort=new AbortController();
+ const principal={recruitNoticeSn:12345,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{
+  name:'합성 시험자',email:'fixture@example.test',mobilePhone:'01000000000'}}};
+ const handler=async route=>{
+  const req=route.request();requests.push({method:req.method(),url:req.url()});
+  if(req.url().startsWith('https://api-mrs-apl.recruiter.co.kr/')){
+   const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-headers':'authorization'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   const body=structuredClone(principal);if(mode==='other')body.stepResumeItemAnswerDto.basicInfoGroupAnswers.email='other@example.test';
+   return route.fulfill({headers,json:body});
+  }
+  return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><label>미저장 학력<input value="보존할 원문"></label>'});
+ };
+ const create=async url=>{const context=await browser.newContext();contexts.push(context);await context.route('**/*',handler);
+  const page=await context.newPage();await page.goto(url);return{context,page};};
+ const {page,context}=await create(form);
+ await page.evaluate(()=>localStorage.setItem('nmrs-access-token','SYNTHETIC_OLD_NOT_A_CREDENTIAL'));
+ const device={ownerId:'6',deviceId:'test-device',expiresAt:new Date(Date.now()+60000).toISOString()};
+ const receipts=[{operationId:'failed-search',errorCode:'PC_INPUT_SEARCH_REQUIRES_REVIEW'}];
+ const row={device,job:{id:'test-job',ownerId:'6',applicationUrl:form},session:{page},receipts,
+  journal:{receipts,protocol:{adapter:'mrs-step.v1',target:mrsTarget(form),before:{principal},searchAuthenticationFailure:{code:'PC_LOGIN_EXPIRED'}}}};
+ const store={read:async key=>values.get(key),write:async(key,value)=>values.set(key,structuredClone(value))};
+ let loginClosed=false;
+ const options={row,device,store,signal:abort.signal,check:async()=>{},pollMs:1,openLogin:async()=>{
+  const login=await create(origin+'/v1/applicant/resume-form/12345?step=1');
+  await login.page.evaluate(()=>{localStorage.setItem('nmrs-access-token','SYNTHETIC_NEW_NOT_A_CREDENTIAL');localStorage.setItem('draft-cache','must-not-copy');});
+  if(mode==='cancel')abort.abort(Error('CANCELLED'));
+  return{page:login.page,close:async()=>{loginClosed=true;await login.context.close();}};
+ }};
+ return{row,page,context,requests,options,store,device,loginClosed:()=>loginClosed,close:async()=>{for(const c of contexts)await c.close();}};
+}
+
+test('검색 재인증은 같은 지원자의 인증만 전달하고 미저장 원문·영수증을 보존한다',async()=>{
+ const f=await fixture();try{
+  const before=JSON.stringify(f.row.receipts);assert.equal(await restorePausedMrsAuthentication(f.options),true);
+  assert.equal(f.page.isClosed(),false);assert.equal(f.page.url(),form);assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
+  assert.equal(JSON.stringify(f.row.receipts),before);assert.equal(f.loginClosed(),true);
+  assert.equal(await f.page.evaluate(()=>localStorage.getItem('nmrs-access-token')),'SYNTHETIC_NEW_NOT_A_CREDENTIAL');
+  assert.equal(await f.page.evaluate(()=>localStorage.getItem('draft-cache')),null);
+  const saved=await new InputSiteSessions(f.store).load(f.device,form);
+  assert.deepEqual(saved.origins[0].localStorage.map(v=>v.name),['nmrs-access-token']);
+  assert.equal(f.row.journal.authRecoveries[0].failedOperationId,'failed-search');
+  assert.equal(f.row.journal.protocol.searchAuthenticationFailure,undefined);
+  assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
+ }finally{await f.close();}
+});
+for(const mode of ['other','cancel'])test(`검색 재인증 ${mode}: 기존 창과 원문을 유지하고 인증 전송을 중단한다`,async()=>{
+ const f=await fixture(mode);try{
+  await assert.rejects(restorePausedMrsAuthentication(f.options),mode==='other'?/PC_MRS_AUTH_PRINCIPAL_CHANGED/:/CANCELLED/);
+  assert.equal(f.page.isClosed(),false);assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
+  assert.equal(await f.page.evaluate(()=>localStorage.getItem('nmrs-access-token')),'SYNTHETIC_OLD_NOT_A_CREDENTIAL');
+  assert.equal(await new InputSiteSessions(f.store).load(f.device,form),undefined);
+  assert.equal(f.row.journal.authRecoveries,undefined);assert.equal(f.loginClosed(),true);
+  assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
+ }finally{await f.close();}
+});

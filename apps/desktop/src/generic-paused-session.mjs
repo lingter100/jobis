@@ -74,8 +74,9 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       catch(error){if(error.message?.startsWith('PC_APP_'))throw error;return {available:false,browserPreserved:false,
         persisted:false,resumeAuthorized:false,reason:'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE'};}
     },
-    async inspect({device,job,assertOwner,transport,signal,assertPublicUrl}){
+    async inspect({device,job,assertOwner,transport,signal,assertPublicUrl,recoverAuthentication}){
       const row=await valid(device,job,assertOwner),page=row.session.page;
+      await recoverAuthentication?.(row);
       genericRequire(new URL(page.url()).origin===row.program.origin&&!await inputAuthenticationRequired(page,row.program.origin),
         'PC_GENERIC_RESUME_LOGIN_REQUIRED');
       genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'&&!eligibleMrsEffect(item.receipt)&&!eligibleMrsSelection(item.receipt)),
