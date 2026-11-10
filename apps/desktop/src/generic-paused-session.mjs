@@ -7,6 +7,7 @@ import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import {eligibleMrsEffect,recheckMrsPhotoEffect,recordMrsEffectRecheck} from './generic-mrs-effect-recheck.mjs';
 import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck,resolvedMrsSelectionRecheck,currentMrsCompletionExpectations} from './generic-mrs-selection-recheck.mjs';
 import {eligibleMrsUntransferred,recheckMrsUntransferred,recordMrsUntransferred} from './generic-mrs-untransferred-recheck.mjs';
+import {recheckMrsTransferred} from './generic-mrs-transferred-recheck.mjs';
 import {recheckSavedMrsSteps} from './generic-mrs-saved-resume.mjs';
 
 const key=job=>'generic-job-'+job.id;
@@ -105,8 +106,9 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         if(resolved){effects.push(resolved);continue;}
         const previous=row.journal.effectRecheckObservations?.[receipt.operationId];
         const observation=await store.read(previous??row.journal.latestObservationKey);
-        const selection=eligibleMrsSelection(receipt),untransferred=eligibleMrsUntransferred(receipt);
-        const result=await (untransferred?recheckMrsUntransferred:selection?recheckMrsSelectionEffect:recheckMrsPhotoEffect)({row,receipt,observation,assertOwner,assertPublicUrl});
+        const selection=eligibleMrsSelection(receipt),transferred=eligibleMrsUntransferred(receipt)&&!!row.journal.protocol?.completedUploadFailures?.[receipt.operationId],
+          untransferred=eligibleMrsUntransferred(receipt)&&!transferred;
+        const result=await (transferred?recheckMrsTransferred:untransferred?recheckMrsUntransferred:selection?recheckMrsSelectionEffect:recheckMrsPhotoEffect)({row,receipt,observation,assertOwner,assertPublicUrl});
         (untransferred?recordMrsUntransferred:selection?recordMrsSelectionRecheck:recordMrsEffectRecheck)(row,result);effects.push(result.proof);
         row.journal.effectRecheckObservations??={};row.journal.effectRecheckObservations[receipt.operationId]=previous??row.journal.latestObservationKey;
         await write(row);
@@ -145,6 +147,17 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         }
         const fields=row.coverage.currentFields(snapshot),verified=[],pendingSelections=[],retainedChecks=[];
         const effectIds=new Set([...saved.operations,...effects.map(p=>p.receipt.operationId)]);
+        // 업로드 뒤 선택기를 제거하는 양식은 원래 승인 칸의 표시와 실제 파일 바이트를 읽어 재개한다.
+        for(const expected of expectations.filter(e=>e.file&&!e.protocol?.binding?.photo&&!effectIds.has(e.operationId)&&!fields.some(f=>f.fieldKey===e.fieldKey))){
+          const original=row.receipts.find(r=>r.operationId===expected.operationId),material=row.knownMaterials?.get(expected.materialRef);
+          if(!original?.verified||!original.uploadCompleteVerified||!row.protocol?.verifyRetainedFile)continue;
+          genericRequire(material?.sha256===expected.sourceSha256&&original.sourceSha256===expected.sourceSha256,'PC_GENERIC_RESUME_FILE_CHANGED');
+          const files=await row.protocol.verifyRetainedFile({protocolBinding:expected.protocol.binding,meta:expected.surface},expected);
+          genericRequire(Array.isArray(files)&&files.length===1&&files[0].sha256===expected.sourceSha256&&files[0].name===expected.file.name&&
+            files[0].sizeBytes===expected.file.sizeBytes&&files[0].mimeType===expected.file.mimeType,'PC_GENERIC_RESUME_FILE_CHANGED');
+          effectIds.add(expected.operationId);retainedChecks.push({operationId:expected.operationId,fieldKey:expected.fieldKey,stateSha256:expected.stateSha256,
+            verification:'same_session_attachment_reference',fileBytesVerified:true,persisted:false});
+        }
         const absent=expectations.filter(expected=>!effectIds.has(expected.operationId)&&expected.fieldKey&&!fields.some(field=>field.fieldKey===expected.fieldKey));
         if(absent.length&&typeof row.coverage.readRetainedFields==='function')
           retained=await row.coverage.readRetainedFields(page,absent.map(expected=>expected.fieldKey),row.program.origin);

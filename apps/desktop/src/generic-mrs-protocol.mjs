@@ -16,7 +16,7 @@ import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-add
 import {navigateSavedInputStage} from './input-navigation-guard.mjs';
 import {matchesMrsSearchLookup,watchMrsSearchAuthentication} from './mrs-read-policy.mjs';
 import {verifyMrsMaterial,exhaustedMrsMajorAdds} from './generic-mrs-repeat-policy.mjs';
-import {confirmMrsSmallUpload,mrsDisplayedAttachment} from './mrs-upload-confirmation.mjs';
+import {confirmMrsSmallUpload,mrsDisplayedAttachment,mrsStoredAttachmentVisible} from './mrs-upload-confirmation.mjs';
 import {readMrsFileBytes} from './generic-mrs-readback.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
@@ -71,7 +71,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const stageButtons=()=>page.locator('nav button[data-testid="resume-form-stepper-item"][data-step-sn]').evaluateAll(nodes=>nodes.map(e=>({sn:e.getAttribute('data-step-sn'),name:e.innerText.trim(),disabled:e.disabled||e.getAttribute('aria-disabled')==='true'})));
  async function fileDescription(handle,raw,binding,includeRecorded){
   const saved=state.uploads[binding.name];if(!saved)return {binding,meta:raw};
-  fail(await mrsDisplayedAttachment(handle,saved.name),'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
+  let visible=false;const until=Date.now()+5000;
+  do{await assertPage();const stored=await mrsStoredAttachmentVisible(page,state.before.config,binding,saved);
+   visible=stored===null?await mrsDisplayedAttachment(handle,saved.name):stored;
+   if(visible)break;await wait(50);
+  }while(Date.now()<until);
+  fail(visible,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
   if(!includeRecorded&&state.fields[binding.name])return {preserved:true,bindingSha256:draftManifestHash(binding)};
   return {binding,meta:{...raw,state:[{name:saved.name,sizeBytes:saved.size,mimeType:saved.mimeType}]}};
  }
@@ -363,7 +368,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,
   failed:async(plan,error)=>{const row=transfers.get(plan.operationId);
-   if(error.message!=='PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED'||!row||row.prepared||row.dispatched||row.uploaded)return;
+   if(error.message!=='PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED'||!row)return;
+   if(row.prepared&&row.dispatched&&row.uploaded&&!row.binding.photo){
+    state.completedUploadFailures??={};state.completedUploadFailures[plan.operationId]={binding:row.binding,materialRef:row.material.materialRef,
+     sourceSha256:row.material.sha256,prepared:true,dispatched:true,uploaded:true};await persist('protocol_completed_upload_needs_display_recheck');return;
+   }
+   if(row.prepared||row.dispatched||row.uploaded)return;
    state.untransferredUploads??={};state.untransferredUploads[plan.operationId]={binding:row.binding,materialRef:row.material.materialRef,
     sourceSha256:row.material.sha256,prepared:false,dispatched:false,uploaded:false};await persist('protocol_upload_not_dispatched');},
   verifyRetainedFile:async(t,expected)=>{

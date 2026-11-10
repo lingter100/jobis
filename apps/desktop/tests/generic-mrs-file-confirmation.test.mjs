@@ -14,11 +14,11 @@ import {eligibleMrsUntransferred,recheckMrsUntransferred,recordMrsUntransferred}
 const origin='https://wins21.recruiter.co.kr',api='https://api-mrs-apl.recruiter.co.kr',url=origin+'/v1/applicant/resume-form/12?step=2';
 const config={item:{sn:2,childrenItemList:[{itemSn:143,sn:143,title:'성적증명서 첨부',questionType:'ATTACH_FILE',activeStatus:'ACTIVE'}]}};
 const initial={recruitNoticeSn:12,stepResumeItemAnswerDto:{additionalAttachFileGroupAnswer:{resumeTranscriptFile:null}}};
-const html=`<meta charset="utf-8"><fieldset><label>성적증명서 첨부<input type="file" onchange="pick(this)"></label><span id="attached"></span></fieldset><button type="button">임시저장</button>
+const html=`<meta charset="utf-8"><fieldset id="143"><label>성적증명서 첨부<input type="file" onchange="pick(this)"></label><span id="attached"></span></fieldset><button type="button">임시저장</button>
 <script>function pick(input){const file=input.files[0];input.value='';const dialog=document.createElement('div');dialog.role='alert';
 dialog.innerHTML='<p>파일이 손상되었을 수 있어요</p><p>파일 용량이 매우 작습니다. 그대로 업로드하시겠어요?</p><button>취소</button><button>업로드</button>';
 dialog.querySelector('button').onclick=()=>dialog.remove();dialog.querySelectorAll('button')[1].onclick=async()=>{const data=new FormData();data.append('file',file);
-const r=await fetch('${api}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143',{method:'POST',body:data});if(r.ok){document.querySelector('#attached').textContent=(await r.json()).originalFileName;dialog.remove()}};document.body.append(dialog)};</script>`;
+const r=await fetch('${api}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143',{method:'POST',body:data});if(r.ok){const name=(await r.json()).originalFileName;setTimeout(()=>{document.querySelector('#attached').textContent=name;input.remove();dialog.remove()},150)}};document.body.append(dialog)};</script>`;
 
 test('작은 파일 확인을 허가된 전송 안에서 처리하고 빈 FileList 대신 표시·원본 바이트를 대조한다',async()=>{
  const browser=await chromium.launch({headless:true});let snapshot,policy,pauses;
@@ -54,7 +54,7 @@ test('작은 파일 확인을 허가된 전송 안에서 처리하고 빈 FileLi
   const receipt=await executeGenericAction({page,snapshot,action:{action:'upload',element_ref:target.element.ref},checkAction:policy.checkAction,
    resolveMaterial:async()=>material,resolveFile:async()=>Buffer.from(source),journal:{begin:async()=>({fresh:true,status:'reserved'}),complete:async()=>{}}});
   assert.equal(receipt.uploadCompleteVerified,true);assert.equal(receipt.protocolUpload.multipartSourceSha256,sha);
-  assert.equal(transfers,1);assert.equal(await page.locator('input').evaluate(e=>e.files.length),0);
+  assert.equal(transfers,1);assert.equal(await page.locator('input').count(),0);
   const expected=await genericReadbackExpectation(snapshot,receipt,material);expected.fieldKey=coverage.field(snapshot,receipt.elementRef).fieldKey;
   journal.readbackExpectations.push(expected);journal.receipts.push(receipt);journal.acknowledgedOperations.push(receipt.operationId);
   journal.actions[receipt.operationId]={status:'completed',receipt};await coverage.receipt(snapshot,receipt);await protocol.record(snapshot,receipt,material);
