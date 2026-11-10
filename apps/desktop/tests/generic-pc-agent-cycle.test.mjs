@@ -51,6 +51,47 @@ test('보존 화면 재개 예약 뒤에만 보호 증거를 읽고 실패하면
   await assert.rejects(()=>agent.resumeGenericInput(job),/PC_INTERACTION_CHANGED/);assert.deepEqual(calls,[]);
 });
 
+test('보존 화면 이어가기는 연결 조회 종료를 기다리고 중복 재개와 새 작업 수신을 막는다',async()=>{
+  const device={ownerId:'100',deviceId:randomUUID(),expiresAt:new Date(Date.now()+60000).toISOString()};
+  const job={id:randomUUID(),ownerId:device.ownerId,deviceId:device.deviceId,state:'needs_review',expiresAt:device.expiresAt};
+  let release,started;const gate=new Promise(resolve=>release=resolve),entered=new Promise(resolve=>started=resolve),calls=[];
+  const agent=new PcAgent({read:async()=>null,write:async()=>{}},()=>{},'NO_BROWSER_ALLOWED',async()=>'100');
+  agent.device=device;agent.schedule=()=>{};
+  agent.client={status:async()=>{started();await gate;return{state:'active',ownerId:'100',expiresAt:device.expiresAt};}};
+  agent.pausedGeneric={occupied:true,inspect:async()=>{calls.push('inspect');throw Error('PC_GENERIC_RESUME_VALUE_CHANGED');}};
+  agent.interaction={reserveResume:async(_id,renewal)=>{await renewal.assertCurrent();calls.push('reserve');return{release:async()=>calls.push('release')};}};
+  const polling=agent.cycle();await entered;
+  let settled=false;const resumed=agent.resumeGenericInput(job).then(()=>null,error=>error).finally(()=>{settled=true;});
+  await new Promise(resolve=>setImmediate(resolve));
+  try{
+    assert.equal(settled,false,'연결 조회 중 재개를 즉시 거절하지 않는다');
+    await assert.rejects(()=>agent.resumeGenericInput(job),/PC_INPUT_SESSION_BUSY_OR_BLOCKED/);
+    assert.deepEqual(calls,[]);
+  }finally{release();await polling;}
+  assert.equal((await resumed).message,'PC_GENERIC_RESUME_VALUE_CHANGED');
+  assert.deepEqual(calls,['reserve','inspect','release']);assert.equal(agent.cycling,false);
+  assert.equal(agent.controller,null);
+});
+
+test('연결 조회 대기 뒤 종료나 계정 변경을 발견하면 입력을 재개하지 않는다',async()=>{
+  for(const scenario of ['stopped','owner_changed']){
+    const device={ownerId:'100',deviceId:randomUUID(),expiresAt:new Date(Date.now()+60000).toISOString()};
+    const job={id:randomUUID(),ownerId:'100',deviceId:device.deviceId,state:'needs_review',expiresAt:device.expiresAt};
+    let release,started,owner='100',reads=0;const gate=new Promise(resolve=>release=resolve),entered=new Promise(resolve=>started=resolve);
+    const agent=new PcAgent({read:async()=>null,write:async()=>{}},()=>{},'NO_BROWSER_ALLOWED',async()=>owner);
+    agent.device=device;agent.schedule=()=>{};agent.closeBrowsers=async()=>{};
+    agent.client={status:async()=>{started();await gate;return{state:'active',ownerId:'100',expiresAt:device.expiresAt};}};
+    agent.pausedGeneric={occupied:true,inspect:async()=>{reads++;}};
+    agent.interaction={reserveResume:async(_id,renewal)=>{await renewal.assertCurrent();}};
+    const polling=agent.cycle();await entered;
+    const resumed=agent.resumeGenericInput(job).then(()=>null,error=>error);
+    if(scenario==='stopped')agent.stopped=true;else owner='200';
+    release();await polling;
+    assert.match((await resumed).message,/PC_INPUT_SESSION_BUSY_OR_BLOCKED|PC_APP_ACCOUNT_CHANGED/);
+    assert.equal(reads,0);assert.equal(agent.cycling,false);assert.equal(agent.controller,null);
+  }
+});
+
 test('내장 앱과 같은 PcAgent 자동 수신에서 공통 작업을 승인 경계까지 전달한다',async()=>{
   for(const scenario of [{owner:'100'},{owner:'200'},{owner:null},{owner:'100',prior:true}]){
     const {owner,prior}=scenario;

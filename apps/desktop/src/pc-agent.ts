@@ -44,6 +44,8 @@ export class PcAgent {
   private contexts=new Map<string,BrowserContext>();
   private timer:ReturnType<typeof setTimeout>|null=null;
   private stopped=false;private cycling=false;private controller:AbortController|null=null;
+  private cycleIdle:Promise<void>|null=null;
+  private resumePending=false;
   private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
   private client=new AgentClient(WEB_ORIGIN);
   private inputJobs=new InputJobClient(this.client);
@@ -96,6 +98,17 @@ export class PcAgent {
     return this.pausedGeneric.status({device:this.device,job,assertOwner:()=>this.checkAppOwner()});
   }
   async resumeGenericInput(job:any){
+    if(this.stopped||!this.device||this.resumePending||
+      this.cycling&&(!this.cycleIdle||!this.pausedGeneric.occupied))throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    this.resumePending=true;
+    try{
+    // 보존된 작업의 주기적 연결 확인만 기다린다. 실행 중 입력이나 다른 재개와 합류하지 않는다.
+    if(this.cycleIdle){
+      let timeout:ReturnType<typeof setTimeout>|undefined;
+      try{await Promise.race([this.cycleIdle,new Promise<never>((_resolve,reject)=>{
+        timeout=setTimeout(()=>reject(Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED')),30000);
+      })]);}finally{if(timeout)clearTimeout(timeout);}
+    }
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
     const device=this.device,controller=new AbortController();let reservation:any;this.cycling=true;this.controller=controller;
     if(this.timer)clearTimeout(this.timer);
@@ -113,6 +126,7 @@ export class PcAgent {
       await reservation?.close();
       await this.executeGenericInput(retained.job,retained);
     }finally{await reservation?.release();this.controller=null;this.cycling=false;this.schedule(5000);}
+    }finally{this.resumePending=false;}
   }
   async resumeDraftPreparation(job:any){
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
@@ -154,7 +168,8 @@ export class PcAgent {
   }
   private schedule(ms:number){if(this.timer)clearTimeout(this.timer);if(!this.stopped)this.timer=setTimeout(()=>void this.cycle(),ms);}
   private async cycle(){
-    if(this.stopped||this.cycling)return;this.cycling=true;
+    if(this.stopped||this.cycling||this.resumePending)return;this.cycling=true;
+    let settled!:()=>void;this.cycleIdle=new Promise(resolve=>{settled=resolve;});
     try{
       await this.checkAppOwner();
       if(this.stopped)return;
@@ -186,7 +201,7 @@ export class PcAgent {
         this.publish("account_required",error.message==="PC_APP_SIGNIN_REQUIRED"?"앱에서 Jobis 계정에 로그인해 주세요.":"다른 계정에 연결된 PC입니다. 연결을 해제한 뒤 현재 계정으로 다시 연결해 주세요.");
       }else if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
       else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
-    }finally{this.cycling=false;this.schedule(5000);}
+    }finally{this.cycling=false;this.cycleIdle=null;settled();this.schedule(5000);}
   }
   private async context(adapterId:string,startUrl:string){
     const prior=this.contexts.get(adapterId);if(prior)return prior;
