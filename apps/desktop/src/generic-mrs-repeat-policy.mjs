@@ -20,8 +20,8 @@ const sameParent=(a,b)=>a?.sn===b?.sn&&a?.index===b?.index;
 
 /** 중앙 학력 카드의 단일 전공을 같은 학교의 두 전공 행에 복제하지 않는다. */
 export function verifyMrsMajorMaterial(state,target,material){
- const b=target?.protocolBinding;if(b?.complex?.mode!=='major')return;
- genericRequire(!Object.values(state.fields).some(f=>f.binding?.complex?.mode==='major'&&
+ const b=target?.protocolBinding;if(b?.complex?.mode!=='major'&&!Number.isInteger(b?.complex?.majorIndex))return;
+ genericRequire(!Object.values(state.fields).some(f=>(f.binding?.complex?.mode==='major'||Number.isInteger(f.binding?.complex?.majorIndex))&&
   f.binding.name!==b.name&&sameParent(f.binding.rowIdentity,b.rowIdentity)&&f.materialRef===material.materialRef),
  'WEB_ACTION_MATERIAL_UNCERTAIN');
 }

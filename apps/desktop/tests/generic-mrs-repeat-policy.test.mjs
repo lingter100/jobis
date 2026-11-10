@@ -18,4 +18,7 @@ test('이미 확인한 단일 전공만 중복 추가·매칭에서 제외하며
  assert.doesNotThrow(()=>verifyMrsMajorMaterial(state,{protocolBinding:field.binding},material));
  assert.doesNotThrow(()=>verifyMrsMajorMaterial(state,{protocolBinding:{...duplicate.protocolBinding,rowIdentity:{sn:71,index:1}}},material));
  assert.doesNotThrow(()=>verifyMrsMajorMaterial(state,duplicate,{...material,materialRef:'profile:b:major'}));
+ const grade={...field,materialRef:'profile:a:majorGpa',binding:{...field.binding,name:'college.0.major.0.score',complex:{mode:'number',majorIndex:0}}};
+ assert.throws(()=>verifyMrsMajorMaterial({fields:{grade}},{protocolBinding:{...grade.binding,name:'college.0.major.1.score',complex:{mode:'number',majorIndex:1}}},
+  {materialRef:grade.materialRef}),/WEB_ACTION_MATERIAL_UNCERTAIN/);
 });
