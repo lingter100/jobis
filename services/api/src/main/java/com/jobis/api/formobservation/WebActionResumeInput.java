@@ -24,7 +24,7 @@ public record WebActionResumeInput(
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
       @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
       @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
-      @NotBlank @Pattern(regexp="same_live_file_bytes|same_live_selected_value") String verification,
+      @NotBlank @Pattern(regexp="same_live_file_bytes|same_live_selected_value|same_live_rejected_option") String verification,
       @NotNull @AssertFalse Boolean writeAttempted) {}
   public record Acknowledgement(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String receiptSha256) {}
