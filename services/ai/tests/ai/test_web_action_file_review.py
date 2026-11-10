@@ -17,6 +17,19 @@ def test_current_independent_file_review_keeps_model_choice_and_original_scope(m
     assert payload['phase']=='independent_file_review' and len(payload['materials'])==1 and value==before
     for action,ref in [('upload','e11'),('needs_user_input',None)]:assert validate_action({'action':action,'element_ref':ref},value)['action']==action
 
+
+@pytest.mark.parametrize('accepted', [[], ['application/pdf']])
+def test_file_review_keeps_multiple_purposes_without_guessing_undeclared_formats(accepted):
+    value=observation()
+    value['elements'][0]['accept']=accepted
+    value['materials'].append({'material_ref':'r3','kind':'file','label':'졸업증명서','purpose':'GRADUATION','media_type':'application/pdf'})
+    before=copy.deepcopy(value)
+    payload=json.loads(independent_file_review_messages(value)[1]['content'])
+    assert payload['format_constraints']==('declared' if accepted else 'not_declared')
+    assert {m['material_ref'] for m in payload['materials']}==({'r2','r3'} if accepted else {'r1','r2','r3'})
+    assert value==before
+    assert 'A separate resolver chooses the exact approved file' in independent_file_review_messages(value)[0]['content']
+
 @pytest.mark.parametrize('change',['stale','filled','disabled','duplicate','mime','missing_feedback','claimed_write','wrong_ref','saved','multiple_fields'])
 def test_uncertain_file_scope_does_not_change_phase(change):
     value=observation()
