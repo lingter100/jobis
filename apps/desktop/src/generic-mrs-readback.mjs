@@ -28,7 +28,7 @@ export async function verifyGenericMrsStepReadback({sourcePage,openReadback,stat
   await check();fail(audit().allowedWriteRequests===0);
   return {schemaVersion:'mrs-step-readback.v1',status:'verified',freshContext:true,writeRequests:0,
    blockedWriteRequests:blocked+(audit().blockedWriteRequests??0),pageUrlSha256:genericHash(state.target.pageUrl),
-   manifestSha256:genericPlanDigest(manifest),verificationLevel:'stored_values_and_file_references',wholeFormComplete:false};
+   manifestSha256:genericPlanDigest(manifest),manifest,verificationLevel:'stored_values_and_file_references',wholeFormComplete:false};
  }finally{await session?.close();}
 }
 

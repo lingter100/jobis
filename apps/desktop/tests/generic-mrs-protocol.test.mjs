@@ -210,6 +210,9 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
    const args={sourcePage:page,openReadback,state:protocol.state,check:async()=>{}};
    const readback=await verifyGenericMrsStepReadback(args);
    assert.equal(readback.status,'verified');assert.equal(readback.blockedWriteRequests,1);assert.equal(readback.wholeFormComplete,false);
+   assert.deepEqual(readback.manifest,protocol.state.draft.after);
+   assert.equal(readback.manifestSha256,genericPlanDigest(readback.manifest));
+   assert.notEqual(readback.manifestSha256,readback.manifest.formSha256);
    const savedRead=()=>verifyGenericReadback({sourcePage:page,openReadback,expectations:expect,
     context:{allowedOrigin:new URL(target.pageUrl).origin,assertCurrent:async()=>{}},assertPublicUrl:async()=>{}});
    const persisted=await savedRead();assert.equal(persisted.status,'verified');assert.equal(persisted.writeRequests,0);
@@ -229,6 +232,7 @@ for(const boundary of ['임시저장','다음'])test('공통 실행기의 MRS �
    await assert.rejects(()=>protocol.advance({...readback,freshContext:false},receipt),/SAVE_UNCONFIRMED/);
    await assert.rejects(()=>protocol.advance({...readback,writeRequests:1},receipt),/SAVE_UNCONFIRMED/);
    await assert.rejects(()=>protocol.advance({...readback,manifestSha256:'0'.repeat(64)},receipt),/SAVE_UNCONFIRMED/);
+   await assert.rejects(()=>protocol.advance({...readback,manifest:{...readback.manifest,formSha256:'0'.repeat(64)}},receipt),/SAVE_UNCONFIRMED/);
    await assert.rejects(()=>protocol.advance(readback,{...receipt,network:{...network,writeRequests:2}}),/SAVE_UNCONFIRMED/);
    await protocol.advance(readback,receipt);assert.equal(journal.protocol,undefined);assert.ok(journal.protocolSteps[target.pageUrl].readbackConfirmed);
    await assert.rejects(()=>protocol.advance(readback,receipt),/STEP_REPEATED/);assert.equal(writes,1);

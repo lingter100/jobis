@@ -13,7 +13,8 @@ export async function recheckSavedMrsSteps(row,{openReadback,check,readback=veri
    row.journal.acknowledgedOperations?.includes(receipt.operationId)&&typeof openReadback==='function','PC_GENERIC_RESUME_SAVED_STEP_CHANGED');
   const result=await readback({sourcePage:row.session.page,openReadback,state,check});
   genericRequire(result.status==='verified'&&result.freshContext===true&&result.writeRequests===0&&
-   result.manifestSha256===genericPlanDigest(state.draft.after),'PC_GENERIC_RESUME_SAVED_STEP_CHANGED');
+   result.manifestSha256===genericPlanDigest(state.draft.after)&&genericPlanDigest(result.manifest)===result.manifestSha256,
+   'PC_GENERIC_RESUME_SAVED_STEP_CHANGED');
   for(const expected of row.journal.readbackExpectations.filter(e=>e.pageUrl===url)){
    if(expected.notApplied)continue;
    const field=state.fields[expected.protocol?.binding?.name];

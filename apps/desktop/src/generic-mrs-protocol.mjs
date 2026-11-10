@@ -357,7 +357,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   await assertCurrent();const next=genericMrsTarget(page.url());
   fail(receipt.stepSaveRequested===true&&state.draft&&readback?.schemaVersion==='mrs-step-readback.v1'&&readback.status==='verified'&&
    readback.freshContext===true&&readback.writeRequests===0&&readback.pageUrlSha256===genericHash(target.pageUrl)&&
-   readback.manifestSha256===genericPlanDigest(state.draft.after)&&
+   readback.manifestSha256===genericPlanDigest(state.draft.after)&&genericPlanDigest(readback.manifest)===readback.manifestSha256&&
    receipt.network?.writeRequests===1&&receipt.network.requestHashes?.length===1&&
    receipt.network.requestHashes.every(r=>r.responseReceived&&r.httpStatus>=200&&r.httpStatus<300&&r.bodySha256===state.draft.bodySha256),
    'PC_GENERIC_MRS_STEP_SAVE_UNCONFIRMED');
