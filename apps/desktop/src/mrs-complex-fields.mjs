@@ -334,7 +334,12 @@ export async function applyMrsComplex(page,target,text,check) {
     await chooseMrsOption(target.handle,text,false,check);
   } else {
     const input=await target.handle.$(`input[placeholder=${JSON.stringify(spec.placeholder)}]`);require(input);
-    try {await input.fill(text,{timeout:5000});} finally {await input.dispose();}
+    try {
+      // 실패한 검색어만 남은 제어는 같은 문자열 fill로 재검색되지 않을 수 있다.
+      // 선택 칩이 없는 이 경로에서만 검색어를 비운 뒤 같은 승인 원문을 다시 조회한다.
+      if(await input.inputValue()===text){await input.fill('',{timeout:5000});await check();}
+      await input.fill(text,{timeout:5000});
+    } finally {await input.dispose();}
     await chooseMrsOption(target.handle,text,spec.direct,check);
   }
   // 검색 결과 클릭 뒤 입력칸이 선택 칩으로 바뀌는 렌더는 비동기다.

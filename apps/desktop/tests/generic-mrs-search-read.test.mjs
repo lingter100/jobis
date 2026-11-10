@@ -34,6 +34,7 @@ for(const lookupStatus of [200,401])test(`학교 검색 ${lookupStatus}: 승인 
   const html=`<meta charset="utf-8"><section id="71"><div><div><p mandatorytype="OPTION">- 고등학교</p></div>
   <div><span aria-hidden="true">학교정보</span><div><p>학교정보</p></div><div><input placeholder="학교 검색"></div></div></div></section>
   <script>document.querySelector('input').oninput=async function(){const input=this,name=this.value,box=input.parentElement;
+   if(window.lastQuery===name)return;window.lastQuery=name;if(!name)return;
    try{const response=await fetch('${api}/applicant/v1/search-filter/high-school',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({highschoolName:name})});
     if(!response.ok)throw Error();const result=await response.json();const list=document.createElement('div');list.id='dropdown-body';
     const button=document.createElement('button');button.type='button';button.textContent=result.name;
@@ -52,6 +53,7 @@ for(const lookupStatus of [200,401])test(`학교 검색 ${lookupStatus}: 승인 
    return route.fulfill({body:html,contentType:'text/html'});
   });
   await page.goto(url);await page.evaluate(()=>localStorage.setItem('nmrs-access-token','synthetic'));
+  if(lookupStatus===200)await page.locator('input').evaluate(input=>{input.value='합성학교';window.lastQuery='합성학교';});
   const protocol=await createGenericMrsProtocol({page,journal:{},persist:async()=>{},assertCurrent:async()=>{}});
   policy=await createGenericActionPolicy({context:routedContext(context),page,allowedOrigin:origin,readOrigins:protocol.readOrigins,
    allowProtocolRead:protocol.allowProtocolRead,assertPublicUrl:async()=>{},assertCurrent:async()=>{},
