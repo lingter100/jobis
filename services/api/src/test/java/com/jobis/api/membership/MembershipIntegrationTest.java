@@ -219,7 +219,19 @@ class MembershipIntegrationTest {
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
-                "gpt-5.4-nano", ANSWER, ANSWER.length() + 1, 630, 679, 700, List.of("이유"), List.of(), List.of(), false));
+                "gpt-5.4-nano",
+                ANSWER,
+                ANSWER.length() + 1,
+                630,
+                679,
+                700,
+                List.of("이유"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                false));
     suggest(1, "draft").andExpect(status().isBadGateway());
     assertThat(used(1, "DRAFT")).isEqualTo(1);
 
@@ -304,7 +316,19 @@ class MembershipIntegrationTest {
 
   private static CoverLetterAiResult validResult() {
     return new CoverLetterAiResult(
-        "gpt-5.4-nano", ANSWER, ANSWER.length(), 630, 679, 700, List.of("경험과 질문을 연결했습니다."), List.of(), List.of(), false);
+        "gpt-5.4-nano",
+        ANSWER,
+        ANSWER.length(),
+        630,
+        679,
+        700,
+        List.of("경험과 질문을 연결했습니다."),
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of(),
+        false,
+        false);
   }
 
   private static RequestPostProcessor owner(long id) {

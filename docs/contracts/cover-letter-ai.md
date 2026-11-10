@@ -2,19 +2,20 @@
 
 - 상태: 구현
 - 결정: [ADR-0091](../adr/0091-cover-letter-ai-ssafy-gms.md)
-- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md)
+- 검증: [EXP-0157](../records/experiments/0157-cover-letter-ai-generation.md), [EXP-0158](../records/experiments/0158-cover-letter-ai-gms-migration.md), [EXP-0173](../records/experiments/0173-cover-letter-posting-context.md)
 - Jira: 브라우저 URL 확인 실패로 신규/기존 이슈 확인·반영 대기
 
 ## 흐름과 권한
 
 1. 사용자는 실제 지원 페이지에서 문항·글자 수를 확인하고 편집기에서 확인 완료를 선택한다.
-2. 웹은 문항, 기업·직무 제목, 현재 답변, 글자 수, `draft|revise`만 중앙 API에 보낸다.
-3. 중앙 API가 로그인 회원의 최근 저장 경험을 직접 조회한다. 브라우저가 회원 ID나 경험 목록을
-   지정하지 않는다.
+2. 공고에서 작성할 때 웹은 문항, `postingId`, `positionId`, 현재 답변, 글자 수, `draft|revise`만
+   중앙 API에 보낸다. 공고 원문은 브라우저가 보내지 않는다.
+3. 중앙 API가 공고 저장소에서 공고·직무 소속 관계와 실제 수집 원문을 확인하고, 로그인 회원의 최근 저장
+   경험을 직접 조회한다. 브라우저가 회원 ID, 경험 목록, 회사 정보나 공고 원문을 지정하지 않는다.
 4. 중앙 API는 전용 서버 토큰으로 AI 서비스의 내부 경로를 호출한다.
-5. AI 서비스만 GMS 팀 키를 읽어 Chat Completions API를 `store=false`로 호출하고, 구조화 결과의 길이와
-   경험 ID를 검사한다. 최초 답변이 최소 길이에 미달하고 부족 정보가 없으면 같은 사실 입력과 기존
-   초안을 사용해 한 번만 자동 확장 보정한다.
+5. AI 서비스만 GMS 팀 키를 읽어 Chat Completions API를 `store=false`로 호출하고, 구조화 결과의 길이,
+   경험 ID와 공고 근거 ID를 검사한다. 최초 답변의 분량 또는 공고·경험 연결이 부족하고 부족 정보가
+   없으면 같은 사실 입력과 기존 초안을 사용해 한 번만 자동 보정한다.
 6. 웹은 결과·이유·근거·부족 정보를 미리 보여 준다. 사용자가 적용하기 전에는 현재 답변을 바꾸지
    않으며, 요청 이후 문항·답변·한도가 달라졌으면 늦게 도착한 결과를 적용하지 않는다.
 
@@ -31,7 +32,8 @@
 ```json
 {
   "question": "지원 동기와 입사 후 목표를 작성해 주세요.",
-  "jobContext": "기업명 직무명",
+  "postingId": "수집 공고 ID",
+  "positionId": "공고 안의 직무 ID",
   "maxLength": 700,
   "mode": "draft",
   "currentAnswer": "",
@@ -55,22 +57,35 @@
       "usedFacts": ["답변에 사용한 사실"]
     }
   ],
+  "usedExperienceIds": ["저장 경험 ID"],
+  "matchedJobRequirementIds": ["posting-description"],
   "missingInformation": ["추가 확인이 필요한 정보"],
-  "safetyTrimmed": false
+  "safetyTrimmed": false,
+  "corrected": false
 }
 ```
+
+공고와 직무 식별자는 둘 다 있거나 둘 다 없어야 한다. 중앙 API는 서버 설정
+`POSTING_CATALOG_URL`에서 해당 공고를 다시 읽고 `positionId`가 그 공고에 속하는지 확인한다. 회사명,
+공고명, 직무명, 수집 원문, 태그와 고용 형태만 최대 크기로 제한해 내부 요청에 넣는다. 검수 전 GPU 공고
+분석 결과는 회사·직무 사실의 근거로 사용하지 않는다. 원문이 아직 준비되지 않았으면 없는 업무·자격을
+추측하지 않는다. 공고 없이 시작한 기존 작성 흐름은 `jobContext` 식별 문구를 호환 입력으로 허용하지만
+회사 사실의 근거로 사용하지 않는다.
 
 `maxLength`가 1 이상이면 서버는 올림 기준 90%를 `minimumLength`, 97%를 `targetLength`로 계산한다.
 예를 들어 1,000자 문항은 900~1,000자만 성공 결과로 반환하고 생성 목표는 970자다. 글자 수는 브라우저
 `textarea maxlength`와 같은 UTF-16 코드 단위다. 지정 한도를 넘은 모델 결과는 문장 경계 우선으로 줄이고
 `safetyTrimmed=true`로 표시하며, 그 결과가 최소 길이보다 짧으면 성공으로 반환하지 않는다. 중앙 API는
-실제 글자 수와 최소·목표·최대 길이, 회원이 실제 보유한 경험 ID를 다시 검사한다.
+실제 글자 수와 최소·목표·최대 길이, 회원이 실제 보유한 경험 ID, 서버가 제공한 공고 근거 ID를 다시
+검사한다. `usedExperienceIds`는 검증을 통과한 `evidence`에서 다시 계산한다.
 
-최초 답변이 `minimumLength`보다 짧고 `missingInformation`이 비어 있으면 AI 서비스는 작업 유형을
-`content_expand`로 바꾸고 최초 답변을 `currentAnswer`에 넣어 한 번만 다시 호출한다. 보정은 기존 답변의
-사실과 의미를 보존하고, 전달된 경험의 사실만으로 구체성을 추가하며 반복 문장이나 새 사실로 분량을
-채우지 않도록 지시한다. 보정 후에도 최소 길이에 미달하면 오류를 반환한다. 부족 정보가 있거나 최초
-답변이 이미 최소 길이를 충족하면 보정 호출을 하지 않는다.
+최초 답변이 최소 길이 미달, 최대 길이 초과, 실제 공고 근거 미반영, 저장 경험과 공고의 연결 누락 중
+하나에 해당하고 `missingInformation`이 비어 있으면 최초 답변을 `currentAnswer`에 넣어 한 번만 다시
+호출한다. 공개 작업 유형은 계속 `draft|revise`이며 내부 `correction.reasons`로 부족 조건만 전달한다.
+초안은 문항 → 공고 업무·자격 → 관련 경험 → 직무 강점 → 기여 방향 순서로 구성하고, 첨삭은 기존 사실과
+의도를 보존하면서 공고와 무관한 일반 문장을 줄인다. 보정도 반복 문장이나 새 사실로 분량을 채우지 않는다.
+보정 후에도 길이 또는 공고·경험 연결 계약을 충족하지 못하면 정상 결과로 반환하지 않는다. 부족 정보가
+있으면 자동 보정하지 않는다.
 
 `maxLength=0`은 지원 페이지에 제한이 표시되지 않았다는 뜻이다. 이 경우 `minimumLength`와
 `targetLength`는 0이며, AI 서비스는 1,000자를 내부 안전 상한으로만 적용한다.
@@ -87,8 +102,8 @@
 - GMS 모델 기본값: `gpt-5.4-nano`
 - GMS 요청: Chat Completions API, 구조화 출력, `store=false`, reasoning effort `low`
 - GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 HTTPS `gms.ssafy.io`만 허용
-- 최초 생성과 조건부 1회 확장 보정은 AI 서비스의 75초 제한 시간을 함께 사용
-- 분량 보정 외 공급자 오류 자동 재시도·다른 모델 자동 전환 없음
+- 최초 생성과 조건부 1회 보정은 AI 서비스의 75초 제한 시간을 함께 사용
+- 분량·공고·경험 연결 보정 외 공급자 오류 자동 재시도·다른 모델 자동 전환 없음
 
 ## 오류
 
@@ -100,6 +115,10 @@
 | `AI_DAILY_LIMIT_EXCEEDED` | 429 | 등급별 하루 한도 초과. AI 서비스를 호출하지 않음. `details`의 `resetsAt` 이후 또는 PLUS 이용권으로 재요청 |
 | `COVER_LETTER_AI_ALREADY_RUNNING` | 409 | 진행 중 요청 완료·취소 뒤 다시 요청 |
 | `COVER_LETTER_AI_LENGTH_TARGET_NOT_MET` | 502 | 정보 부족이 있거나 1회 보정 후에도 최소 90% 분량 미달. 결과 미적용 후 입력 보완·재생성 |
+| `COVER_LETTER_AI_JOB_CONTEXT_NOT_MET` | 502 | 1회 보정 후에도 실제 공고 근거 또는 저장 경험 연결 누락. 결과 미적용 |
+| `COVER_LETTER_AI_POSTING_NOT_FOUND` | 422 | 선택한 공고가 현재 공고 저장소에 없음. 공고 다시 선택 |
+| `COVER_LETTER_AI_POSITION_NOT_FOUND` | 422 | 직무가 선택한 공고에 속하지 않음. 공고·직무 다시 선택 |
+| `COVER_LETTER_AI_POSTING_UNAVAILABLE` | 503 | 공고 저장소 조회 실패. 현재 답변을 유지하고 잠시 후 재요청 |
 | `COVER_LETTER_AI_OUTPUT_TRUNCATED` | 502 | 출력 한도로 중단됨. 부분 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_SCHEMA_MISMATCH` | 502 | 구조화 응답 검증 실패. 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_CONTENT_FILTERED` | 502 | 공급자 안전 필터·거부로 중단. 문항·경험 확인 |
@@ -111,7 +130,8 @@
 중앙 API는 AI 요청마다 임의 UUID 오류 ID를 만들고 `X-Request-ID` 헤더와 오류 응답의
 `details.requestId`로 반환한다. API·AI 로그에는 오류 ID, 실패 단계, 공급자 HTTP 상태,
 `finish_reason`, 출력·추론 토큰 수, 실패 단계·예외 클래스만 남기며 문항·경험·답변·공급자 오류
-본문은 남기지 않는다. 요청 스키마 오류는 입력값과 오류 메시지를 제외한 필드 경로·오류 유형만
+본문은 남기지 않는다. 계약 미충족 로그에는 호출 횟수, 글자 수, 공고 근거·경험 근거·부족 정보 개수만
+추가하고 원문은 남기지 않는다. 요청 스키마 오류는 입력값과 오류 메시지를 제외한 필드 경로·오류 유형만
 최대 20개까지 기록한다.
 웹은 실패 유형별 안내와 오류 ID를 표시해 사용자 제보와 서버 기록을 대조할 수 있게 한다.
 
@@ -124,6 +144,7 @@
 | `GMS_COVER_LETTER_MODEL` | AI 전용 환경 | 기본 `gpt-5.4-nano`, 필요하면 검증한 모델 ID 지정 |
 | `COVER_LETTER_AI_INTERNAL_TOKEN` | API·AI 환경 | 두 서비스만 공유하는 환경별 32자 이상 토큰 |
 | `COVER_LETTER_AI_URL` | API 환경 | AI 내부 주소. 로컬 분리 실행은 `http://localhost:8000` |
+| `POSTING_CATALOG_URL` | API 환경 | 중앙 API가 실제 공고 상세를 조회하는 AI 공고 서비스 주소 |
 
 실제 키가 없는 테스트는 고정 합성 응답만 사용한다. 키 등록 뒤 실제 모델 품질·지연·토큰·크레딧과
 공급자 보존 조건을 후속 측정하기 전에는 운영 검증 완료로 표시하지 않는다.

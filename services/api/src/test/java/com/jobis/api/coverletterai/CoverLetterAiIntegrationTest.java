@@ -41,6 +41,7 @@ class CoverLetterAiIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
   @MockitoBean CoverLetterAiGateway gateway;
+  @MockitoBean CoverLetterPostingGateway postingGateway;
 
   @BeforeEach
   void setup() {
@@ -75,7 +76,10 @@ class CoverLetterAiIntegrationTest {
                     new CoverLetterAiResult.Evidence(
                         "00000000-0000-4000-8000-000000000001", "모델 제목", List.of("개선")),
                     new CoverLetterAiResult.Evidence("unknown", "알 수 없음", List.of("허위"))),
+                List.of("00000000-0000-4000-8000-000000000001", "unknown"),
                 List.of(),
+                List.of(),
+                false,
                 false));
   }
 
@@ -104,6 +108,81 @@ class CoverLetterAiIntegrationTest {
     assertThat(request.experiences().getFirst().content()).hasSize(4000);
     assertThat(request.experiences().getFirst().title()).isEqualTo("내 경험");
     assertThat(java.util.UUID.fromString(requestId.getValue())).isNotNull();
+  }
+
+  @Test
+  void resolvesPostingOnServerAndIgnoresBrowserJobContext() throws Exception {
+    when(postingGateway.load("posting-1", "posting-1-1"))
+        .thenReturn(
+            new CoverLetterAiGateway.JobPosting(
+                "posting-1",
+                "posting-1-1",
+                "검증기업",
+                "백엔드 채용",
+                "백엔드 개발",
+                "API를 안정적으로 개발하고 운영합니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("백엔드")));
+    when(gateway.generate(any(), anyString()))
+        .thenReturn(
+            new CoverLetterAiResult(
+                "gpt-5.4-nano",
+                "가".repeat(679),
+                679,
+                630,
+                679,
+                700,
+                List.of("공고와 경험 연결"),
+                List.of(
+                    new CoverLetterAiResult.Evidence(
+                        "00000000-0000-4000-8000-000000000001", "모델 제목", List.of("개선"))),
+                List.of("00000000-0000-4000-8000-000000000001"),
+                List.of("posting-description", "unknown"),
+                List.of(),
+                false,
+                true));
+
+    mvc.perform(
+            post("/api/v1/cover-letter-ai/suggestions")
+                .with(owner(1))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"question":"지원 동기와 입사 후 목표를 작성해 주세요.",
+                     "jobContext":"브라우저가 주입한 내용","postingId":"posting-1",
+                     "positionId":"posting-1-1","maxLength":700,"mode":"draft",
+                     "currentAnswer":"","questionConfirmed":true}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.matchedJobRequirementIds[0]").value("posting-description"))
+        .andExpect(jsonPath("$.matchedJobRequirementIds.length()").value(1))
+        .andExpect(jsonPath("$.usedExperienceIds[0]")
+            .value("00000000-0000-4000-8000-000000000001"))
+        .andExpect(jsonPath("$.corrected").value(true));
+
+    var captor = ArgumentCaptor.forClass(CoverLetterAiGateway.Request.class);
+    org.mockito.Mockito.verify(gateway).generate(captor.capture(), anyString());
+    assertThat(captor.getValue().jobContext()).isEmpty();
+    assertThat(captor.getValue().jobPosting().companyName()).isEqualTo("검증기업");
+    assertThat(captor.getValue().jobPosting().description()).contains("API를 안정적으로");
+  }
+
+  @Test
+  void requiresPostingAndPositionIdentifiersTogether() throws Exception {
+    mvc.perform(
+            post("/api/v1/cover-letter-ai/suggestions")
+                .with(owner(1))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"question":"지원 동기","postingId":"posting-1","maxLength":700,
+                     "mode":"draft","currentAnswer":"","questionConfirmed":true}
+                    """))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -147,6 +226,9 @@ class CoverLetterAiIntegrationTest {
                 List.of("이유"),
                 List.of(),
                 List.of(),
+                List.of(),
+                List.of(),
+                false,
                 false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
@@ -174,6 +256,9 @@ class CoverLetterAiIntegrationTest {
                 List.of("이유"),
                 List.of(),
                 List.of(),
+                List.of(),
+                List.of(),
+                false,
                 false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
@@ -217,6 +302,9 @@ class CoverLetterAiIntegrationTest {
                 List.of("이유"),
                 List.of(),
                 List.of(),
+                List.of(),
+                List.of(),
+                false,
                 false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")
@@ -242,6 +330,9 @@ class CoverLetterAiIntegrationTest {
                 java.util.Collections.singletonList(null),
                 List.of(),
                 List.of(),
+                List.of(),
+                List.of(),
+                false,
                 false));
     mvc.perform(
             post("/api/v1/cover-letter-ai/suggestions")

@@ -446,6 +446,9 @@ class MembershipRefundIntegrationTest {
         List.of("경험과 질문을 연결했습니다."),
         List.of(),
         List.of(),
+        List.of(),
+        List.of(),
+        false,
         false);
   }
 

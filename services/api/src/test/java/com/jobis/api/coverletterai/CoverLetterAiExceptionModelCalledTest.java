@@ -14,6 +14,7 @@ class CoverLetterAiExceptionModelCalledTest {
         List.of(
             CoverLetterAiException.invalidOutput(),
             CoverLetterAiException.lengthTargetNotMet(),
+            CoverLetterAiException.jobContextNotMet(),
             CoverLetterAiException.outputTruncated(),
             CoverLetterAiException.schemaMismatch(),
             CoverLetterAiException.contentFiltered())) {
