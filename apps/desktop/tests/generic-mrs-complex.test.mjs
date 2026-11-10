@@ -5,6 +5,7 @@ import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
 import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 import {executeGenericAction} from '../src/generic-action-executor.mjs';
 import {createGenericCoverage} from '../src/generic-action-coverage.mjs';
+import {inspectGenericCompletion} from '../src/generic-action-completion.mjs';
 import {genericReadbackExpectation} from '../src/generic-action-readback.mjs';
 import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
 import {createGenericActionPolicy,genericHash,genericPlanDigest} from '../src/generic-action-policy.mjs';
@@ -137,13 +138,13 @@ test('모델이 관찰한 추가 제어로만 반복 행을 늘리고 첫 행과
   await page.route('**/*',route=>{const r=route.request();if(r.method()!=='GET'){writes++;return route.abort();}
    if(r.url().startsWith('https://api-mrs-apl.recruiter.co.kr'))return route.fulfill({json:r.url().includes('/resume/item?')?config:r.url().includes('/step1?')?principal:initial,
     headers:{'Access-Control-Allow-Origin':'https://wins21.recruiter.co.kr','Access-Control-Allow-Credentials':'true'}});
-   return route.fulfill({body:`<meta charset="utf-8"><section id="71"><button type="button">대학교</button></section>`,contentType:'text/html'});
+   return route.fulfill({body:`<meta charset="utf-8"><section id="71"><button type="button" aria-required="true">대학교</button></section>`,contentType:'text/html'});
   });
   await page.goto(target.pageUrl);await page.evaluate(({templates})=>{
    localStorage.setItem('nmrs-access-token','synthetic');const root=document.getElementById('71');let count=0;
    function add(){root.querySelector(':scope > button,:scope > .add')?.remove();const box=document.createElement('div');box.innerHTML=templates[count++];root.append(box.firstElementChild);
     if(count===1)root.querySelector('p[mandatorytype]').textContent='- 대학교';else [...root.querySelectorAll('p[mandatorytype]')].forEach((p,i)=>p.textContent='- 대학교 '+(i+1));
-    const footer=document.createElement('div');footer.className='add';footer.innerHTML='<div><svg></svg><p>대학교</p></div>';footer.addEventListener('click',add);root.append(footer);
+    const footer=document.createElement('div');footer.className='add';footer.setAttribute('aria-required','true');footer.innerHTML='<div><svg></svg><p>대학교</p></div>';footer.addEventListener('click',add);root.append(footer);
    }
    root.querySelector('button').addEventListener('click',add);
   },{templates:[row('대학교',0),row('대학교',1)]});
@@ -155,6 +156,9 @@ test('모델이 관찰한 추가 제어로만 반복 행을 늘리고 첫 행과
   for(let i=0;i<2;i++){
    snapshot=await captureGenericActionPage(page,context);await coverage.observe(snapshot,i+1);
    const adds=[...snapshot.targets.values()].filter(t=>t.meta.name==='대학교 추가');assert.equal(adds.length,1);assert.equal(adds[0].protocolBinding.repeat.count,i);
+   assert.equal(adds[0].meta.required,i===0,'첫 필수 행과 추가 행 버튼을 구분한다');
+   const completion=await inspectGenericCompletion({snapshot});
+   assert.equal(completion.missingRequired.some(f=>f.label==='대학교 추가'),i===0);
    if(i===1){const school=[...snapshot.targets.values()].find(t=>t.protocolBinding?.complex?.mode==='school');
     const source=await captureGenericSourceGroup(snapshot,coverage,school);assert.equal(source.label,'대학교');assert.equal(source.repeatEvidence.kind,'explicit_add_control');}
    const receipt=await executeGenericAction({page,snapshot,action:{action:'click',element_ref:adds[0].element.ref},checkAction:policy.checkAction,

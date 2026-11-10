@@ -76,7 +76,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   }
   if(complexCatalog.length){
    const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
-   if(repeat)return {binding:{repeat},meta:{...raw,name:(repeat.label??repeat.title)+' 추가',context:repeat.scope,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
+   if(repeat)return {binding:{repeat},meta:{...raw,name:(repeat.label??repeat.title)+' 추가',context:repeat.scope,
+    required:raw.required&&repeat.count===0,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
    const found=await handle.evaluate(describeMrsComplexElement,complexCatalog);fail(found.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
    if(found.length){
     const b=found[0],old=mrsComplexStored(at(before,b.name.split('.')),b.complex),recorded=state.fields[b.name];
