@@ -111,6 +111,7 @@
 | [TS-0090](troubleshooting/0090-generic-public-entry-loading.md) | 공개 공고 API 차단으로 생긴 지원서 골격 화면 | desktop | 진행 중 |
 | [TS-0091](troubleshooting/0091-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
 | [TS-0092](troubleshooting/0092-mrs-approved-search-read.md) | 학교 검색 POST가 입력 쓰기로 차단된 문제 | desktop | 진행 중 |
+| [TS-0093](troubleshooting/0093-paused-resume-polling-race.md) | 연결 조회 중 미저장 작업 재개 거절 | desktop | 수정·실제 재개 확인 |
 
 ## 실험
 
