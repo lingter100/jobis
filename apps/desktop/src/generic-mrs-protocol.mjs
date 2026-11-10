@@ -328,17 +328,18 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file'};await persist('protocol_field_acknowledged');
  }
  async function dispatchSessionMaintenance({route,request}){
-  // 실제 양식은 쿠키만으로 토큰을 갱신한다. 로그인 본문/다른 주소/리다이렉트는 이 경로에 넣지 않는다.
+  // 공식 양식의 본문 없는 인증 유지 요청만 전달한다. 기존 인증 헤더·쿠키는 읽거나 바꾸지 않는다.
   const refreshUrl=new URL(request.url());
+  const jwtReissue=request.url()===MRS_API+'/applicant/auth/v1/token/re-issue';
   const scopedToken=refreshUrl.origin===MRS_ORIGIN&&refreshUrl.pathname==='/jobflex-auth/v1/applicant/token'&&
    [...refreshUrl.searchParams].length===1&&refreshUrl.searchParams.get('scope')==='write';
-  if(!scopedToken&&![MRS_ORIGIN+'/app/applicant/v2/keepLogin',MRS_ORIGIN+'/jobflex-auth/v1/applicant/token'].includes(request.url()))return false;
+  if(!jwtReissue&&!scopedToken&&![MRS_ORIGIN+'/app/applicant/v2/keepLogin',MRS_ORIGIN+'/jobflex-auth/v1/applicant/token'].includes(request.url()))return false;
   fail(request.method()==='POST'&&!request.postData()&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
-   request.frame()===page.mainFrame(),'PC_LOGIN_REFRESH_CHANGED');await assertCurrent();
-  // 읽기 이동 중 다음 단계의 부팅도 같은 로그인 토큰을 요청한다. 이때만 확인한 두 주소를 허용한다.
+   request.frame()===page.mainFrame()&&(!jwtReissue||['fetch','xhr'].includes(request.resourceType())),'PC_LOGIN_REFRESH_CHANGED');await assertCurrent();
+  // 읽기 이동 중 다음 단계의 부팅도 인증 유지를 요청한다. 확인된 주소만 같은 지원서에서 허용한다.
   // 업로드·저장·다른 공고의 주소 검사에는 이 예외를 적용하지 않는다.
   fail(page.url()===target.pageUrl||readOnlyNavigation&&page.url()===readOnlyNavigation.to,'PC_LOGIN_REFRESH_CHANGED');
-  const endpoint=refreshUrl.pathname.endsWith('/keepLogin')?'keep_login':scopedToken?'write_token':'token';
+  const endpoint=jwtReissue?'jwt_reissue':refreshUrl.pathname.endsWith('/keepLogin')?'keep_login':scopedToken?'write_token':'token';
   let response;
   try{response=await route.fetch({maxRedirects:0,timeout:15000});}
   catch{state.sessionRefreshAttempts=[...(state.sessionRefreshAttempts??[]),{endpoint,status:null,at:Date.now()}].slice(-20);

@@ -282,6 +282,29 @@ for(const reuse of [false,true])test(`사진 제어 소멸 뒤 원본 참조 보
    const route={fetch:async options=>{assert.equal(options.maxRedirects,0);refreshes++;return{ok:()=>true,status:()=>200};},fulfill:async()=>{}};
    assert.equal(await protocol.dispatchSessionMaintenance({request:refresh,route}),true);assert.equal(refreshes,1);
    assert.equal(await protocol.dispatchSessionMaintenance({request:{...refresh,url:()=>refresh.url()+'?scope=write'},route}),true);assert.equal(refreshes,2);
+   const jwtReissue={...refresh,url:()=>'https://api-mrs-apl.recruiter.co.kr/applicant/auth/v1/token/re-issue',resourceType:()=>'xhr',
+    headers:()=>assert.fail('기존 인증 헤더를 읽거나 바꾸지 않는다')};
+   const renewed={ok:()=>true,status:()=>200};let renewedResponse;
+   assert.equal(await protocol.dispatchSessionMaintenance({request:jwtReissue,route:{
+    fetch:async options=>{assert.deepEqual(options,{maxRedirects:0,timeout:15000});return renewed;},
+    fulfill:async value=>{renewedResponse=value;}}}),true);
+   assert.deepEqual(renewedResponse,{response:renewed});
+   assert.equal(journal.protocol.sessionRefreshAttempts.at(-1).endpoint,'jwt_reissue');
+   for(const change of [{method:()=>'GET'},{postData:()=>'{}'},{redirectedFrom:()=>({})},{frame:()=>({})},
+    {isNavigationRequest:()=>true},{resourceType:()=>'document'}])
+    await assert.rejects(protocol.dispatchSessionMaintenance({request:{...jwtReissue,...change},route}),/LOGIN_REFRESH_CHANGED/);
+   for(const url of [jwtReissue.url()+'?scope=write',jwtReissue.url()+'#changed',jwtReissue.url()+'/',
+    jwtReissue.url().replace('api-mrs-apl.recruiter.co.kr','wins21.recruiter.co.kr'),jwtReissue.url().replace('api-mrs-apl.recruiter.co.kr','foreign.example')])
+    assert.equal(await protocol.dispatchSessionMaintenance({request:{...jwtReissue,url:()=>url},route}),false);
+   for(const status of [401,403,302,500]){
+    await assert.rejects(protocol.dispatchSessionMaintenance({request:jwtReissue,route:{fetch:async()=>({ok:()=>false,status:()=>status}),
+     fulfill:async()=>assert.fail('JWT 인증 거절을 성공으로 바꾸지 않는다')}}),status===401||status===403?/PC_LOGIN_EXPIRED/:/PC_SESSION_REFRESH_UNAVAILABLE/);
+    assert.equal(journal.protocol.sessionRefreshAttempts.at(-1).endpoint,'jwt_reissue');
+    assert.deepEqual(Object.keys(journal.protocol.sessionRefreshAttempts.at(-1)).sort(),['at','endpoint','status']);
+   }
+   await page.evaluate(()=>history.replaceState(null,'','?step=2'));
+   await assert.rejects(protocol.dispatchSessionMaintenance({request:jwtReissue,route}),/LOGIN_REFRESH_CHANGED/);
+   await page.evaluate(()=>history.replaceState(null,'','?step=1'));
    for(const change of [{postData:()=>'{"password":"synthetic"}'},{redirectedFrom:()=>({})},{frame:()=>({})}])
     await assert.rejects(()=>protocol.dispatchSessionMaintenance({request:{...refresh,...change},route}),/LOGIN_REFRESH_CHANGED/);
    for(const query of ['?other=1','?scope=admin','?scope=write&scope=write','?scope=write&other=1'])
