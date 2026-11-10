@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Crown } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { ROUTES } from "@/constants/routes";
 import { fetchMembership, type AiTaskType, type Membership } from "@/features/membership/api";
+import { MembershipOrders } from "@/features/membership/components/MembershipOrders";
 
 const CARD =
   "w-full max-w-[600px] rounded-2xl border border-[#e1e7ed] bg-white px-5 py-6 shadow-sm md:px-8 md:py-8";
@@ -22,7 +26,9 @@ const DATE_TIME = new Intl.DateTimeFormat("ko-KR", {
   minute: "2-digit",
 });
 
-/** 내 계정의 멤버십: 등급·PLUS 만료·오늘 AI 사용량 (WF-MEM-01, ADR-0149). 결제는 S15P31B103-342에서 연결한다. */
+/**
+ * 내 계정의 멤버십: 등급·PLUS 만료·오늘 AI 사용량(WF-MEM-01)과 PLUS 이용권 구매·결제 내역(WF-MEM-02·03, ADR-0149).
+ */
 export function MembershipCard({ memberId }: { memberId: number }) {
   const [result, setResult] = useState<{
     memberId: number;
@@ -132,8 +138,19 @@ export function MembershipCard({ memberId }: { memberId: number }) {
             오늘 사용량은 한국 시간 0시({DATE_TIME.format(new Date(membership.resetsAt))})에
             초기화됩니다. AI 결과를 받은 요청만 횟수에 포함됩니다.
           </p>
+
+          <Button asChild className="mt-5 h-11 w-full">
+            <Link href={ROUTES.membership}>
+              {membership.plan === "PLUS" ? "PLUS 이용권 연장" : "PLUS 이용권 구매"}
+            </Link>
+          </Button>
+          <p className="mt-2 text-center text-xs text-[#777]">
+            테스트 결제이며 실제로 청구되지 않습니다.
+          </p>
         </>
       )}
+
+      <MembershipOrders memberId={memberId} />
     </section>
   );
 }
