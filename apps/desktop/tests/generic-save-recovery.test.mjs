@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { genericSaveRecoveryFeedback,genericForwardNeedsComparison,genericAvailableObservation } from '../src/generic-save-recovery.mjs';
+
+test('많은 누락 진단도 항목을 버리지 않고 같은 이유끼리 묶어 모델에 전달한다',()=>{
+ const fields=Array.from({length:48},(_,i)=>({fieldKey:'field'+i,elementRef:'e'+i,status:'unprocessed',required:true}));
+ const completion={blocked:true,missingRequired:[],mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[],
+  coverage:{overflow:false,unprocessedFields:48,ambiguousFields:0,existingUnverifiedFields:0,items:fields}};
+ const observation={unreadReasons:[],elements:fields.map(f=>({ref:f.elementRef,name:'Field',required:true}))};
+ const text=genericSaveRecoveryFeedback({completion,observation,currentFields:fields,currentFieldsOnly:true,attempts:0,remainingSteps:60});
+ assert.ok(text&&text.length<=2000);const feedback=JSON.parse(text);
+ assert.equal(feedback.issueCount,48);assert.deepEqual(feedback.issues.flatMap(g=>g.refs),fields.map(f=>f.elementRef));
+ assert.equal(feedback.write_dispatched,false);assert.equal(completion.blocked,true);
+});
+
+test('다음 단계 피드백은 아직 행이 없는 필수 추가 제어와 첨부 누락도 전달한다',()=>{
+ const file={fieldKey:'file',elementRef:'f',status:'unprocessed',required:true};
+ const result=JSON.parse(genericSaveRecoveryFeedback({completion:{blocked:true,missingRequired:[{elementRef:'add',kind:'field'},{elementRef:'f',kind:'file'}],
+  mismatchedApproved:[],pendingUploads:[],unresolvedFiles:[{elementRef:'f',approvedCandidateCount:1}],
+  coverage:{overflow:false,unprocessedFields:1,ambiguousFields:0,existingUnverifiedFields:0,items:[file]}},
+  observation:{unreadReasons:[],elements:[{ref:'add',name:'전공 추가',role:'button'},{ref:'f',name:'성적증명서',type:'file'}]},
+  currentFields:[file],currentFieldsOnly:true,attempts:0,remainingSteps:5}));
+ assert.ok(result.issues.some(i=>i.ref==='add'&&i.issue==='required_empty'));
+ assert.ok(result.issues.some(i=>i.ref==='f'&&i.issue==='approved_file_not_matched'));
+});
 test('작성 중 나가기만 제외하고 임시저장·다음·모달 닫기를 유지한다',()=>{
  const names=['저장 후 나가기','저장하고 나가기','Save & exit','Save and close','로그아웃','작성 중단','Sign out',
   '임시저장','Save draft','다음','닫기','Close'];

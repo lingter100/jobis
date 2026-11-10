@@ -385,9 +385,11 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal.completion.coverage=coverage.summary();
         journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
         if(journal.completion.blocked){
-          const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation,
+          // 모델 후보에서 숨긴 미선택 동료의 ref를 재판단 지시에 보내지 않는다. 전체 저장 검사는 그대로 유지한다.
+          const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation:decisionObservation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
-            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot),currentFieldsOnly:beforeNext,
+            remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot)
+              .filter(field=>decisionObservation.elements.some(element=>element.ref===field.elementRef)),currentFieldsOnly:beforeNext,
             deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
               const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
               return current&&!coverage.identityAmbiguous(snapshot,current.elementRef);

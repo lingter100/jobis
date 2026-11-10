@@ -71,13 +71,13 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
       if(!element||field.status!=='unprocessed'||element.disabled||GENERIC_RISK.test(element.name+' '+element.context))return null;
       reasons.set(element.ref,'observed_field_not_reviewed');}
   }
-  for(const field of currentFieldsOnly?[]:completion.missingRequired){
+  for(const field of completion.missingRequired){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     if(field.kind==='file'&&!completion.unresolvedFiles.some(row=>row.elementRef===field.elementRef&&row.approvedCandidateCount>0))return null;
     reasons.set(field.elementRef,'required_empty');
   }
-  for(const field of currentFieldsOnly?[]:completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)){
+  for(const field of completion.unresolvedFiles.filter(row=>row.approvedCandidateCount>0)){
     const element=observation.elements.find(row=>row.ref===field.elementRef);
     if(!element||GENERIC_RISK.test(element.name+' '+element.context))return null;
     reasons.set(field.elementRef,'approved_file_not_matched');
@@ -89,6 +89,9 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
     ...(priorUnprocessed?{prior_step_unprocessed:priorUnprocessed}:{}),
     ...(remainingRecords.length?{compatible_records_unconfirmed:remainingRecords.map(item=>({record:item.sourceGroupAlias,status:item.status}))}:{}),
     instruction:'Reconsider the next action from this unchanged observation. Compare existing values with approved originals without changing them. Preserve completed inputs. Leave deferred empty optional fields unchanged and work on the remaining issues. Do not guess missing data.'};
-  // 중앙 history 한도를 넘는 진단을 조용히 잘라 전달하지 않는다.
-  const text=JSON.stringify(feedback);return text.length<=2000?text:null;
+  // 큰 양식은 같은 이유의 ref를 묶는다. 누락 없이 압축하며 한도를 넘으면 계속 중단한다.
+  const text=JSON.stringify(feedback);if(text.length<=2000)return text;
+  const groups=new Map();for(const {ref,issue} of feedback.issues){if(!groups.has(issue))groups.set(issue,[]);groups.get(issue).push(ref);}
+  const compact=JSON.stringify({...feedback,issues:[...groups].map(([issue,refs])=>({issue,refs})),
+    issueCount:feedback.issues.length});return compact.length<=2000?compact:null;
 }
