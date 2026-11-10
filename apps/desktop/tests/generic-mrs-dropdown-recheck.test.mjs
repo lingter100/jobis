@@ -36,6 +36,8 @@ test('선택되지 않은 검색어는 입력 성공으로 바꾸지 않고 다�
   await page.locator('input').fill('다른 검색어');await assert.rejects(()=>recheckMrsSelectionEffect(args),/RESUME_SELECTION_UNCONFIRMED/);
   await page.locator('input').fill(material.text);
   await page.locator('[id="dropdown-body"]').evaluate((e,text)=>{const b=document.createElement('button');b.textContent=text;e.append(b);},material.text);
+  const options=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'1',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol});
+  try{assert.ok(options.observation.elements.some(e=>e.name==='학력 1 대학교 학교명'));assert.ok(!options.observation.elements.some(e=>e.name===material.text));}finally{await options.close();}
   await assert.rejects(()=>recheckMrsSelectionEffect(args),/RESUME_SELECTION_UNCONFIRMED/);
  }finally{await snapshot?.close();await coverage?.close();await browser.close();}
 });

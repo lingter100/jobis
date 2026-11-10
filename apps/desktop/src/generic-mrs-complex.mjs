@@ -68,7 +68,7 @@ export const describeMrsRepeatElement=new Function('element','catalog',`
  return null;
 `);
 
-/** 공개 선택 목록이 연결된 콤보박스의 내부 필터·선택 버튼은 별도 이력 입력칸이 아니다. */
+/** 계약이 확인된 선택·검색 메뉴는 승인 원본을 받는 parent 동작으로만 처리한다. */
 export const isMrsDropdownAuxiliary=new Function('element','catalog',`
  const mrsFieldBox=${mrsFieldBox.toString()},mrsRowElements=${mrsRowElements.toString()};
  const menu=element.closest('[id="dropdown-body"]');if(!menu)return false;
@@ -78,10 +78,11 @@ export const isMrsDropdownAuxiliary=new Function('element','catalog',`
   for(const row of mrsRowElements(roots[0],group.title)){
    const specs=[...group.fields];
    for(let i=0;i<20;i++)for(const s of group.majorFields)specs.push({...s,majorIndex:i,path:group.majorPath+'.'+i+'.'+s.path});
-   for(const spec of specs.filter(s=>s.mode==='dropdown')){
+   for(const spec of specs.filter(s=>['dropdown','school','company','major','catalog'].includes(s.mode))){
     const box=mrsFieldBox(row,spec);if(!box||!box.contains(menu))continue;
-    const triggers=[...box.querySelectorAll('button')].filter(b=>!b.closest('[id="dropdown-body"],li')&&
-      (b.textContent.trim()===spec.placeholder||spec.options.some(o=>o.label===b.textContent.trim())));
+    const triggers=spec.mode==='dropdown'?[...box.querySelectorAll('button')].filter(b=>!b.closest('[id="dropdown-body"],li')&&
+      (b.textContent.trim()===spec.placeholder||spec.options.some(o=>o.label===b.textContent.trim()))):
+      [...box.querySelectorAll('input')].filter(e=>!e.closest('[id="dropdown-body"]')&&e.placeholder===spec.placeholder);
     if(triggers.length===1)return true;
    }
   }
