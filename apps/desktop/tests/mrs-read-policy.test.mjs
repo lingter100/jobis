@@ -29,3 +29,15 @@ test('현재 페이지의 승인 검색어와 같은 단일 조회만 허용',()
  assert.equal(matchesMrsSearchLookup(request('register'),source),false);
  assert.equal(matchesMrsSearchLookup(request('college',{collegeName:'시험 학교',save:true}),source),false);
 });
+
+test('3단계 자격·어학 검색만 원본 검색어와 일치할 때 조회하고 다른 단계는 거절한다',()=>{
+ const frame={url:()=>origin+'/v1/applicant/resume-form/12?step=3',page:()=>({mainFrame:()=>frame})};
+ for(const [path,key] of [['license','licenseName'],['foreign-exam','foreignExamName']]){
+  const r=request(path,{[key]:'합성 시험'},{frame:()=>frame});
+  assert.equal(matchesMrsSearchLookup(r,{origin,pageUrl:frame.url(),text:'합성 시험'}),true);
+  assert.equal(matchesMrsSearchLookup(r,{origin,pageUrl:frame.url(),text:'다른 시험'}),false);
+  assert.equal(mrsReadRequest(request(path,{[key]:'합성 시험'}),origin),false);
+  assert.equal(mrsReadRequest(request(path,{[key]:'합성 시험',save:true},{frame:()=>frame}),origin),false);
+ }
+ assert.equal(mrsReadRequest(request('company',{companyName:'시험'},{frame:()=>frame}),origin),false);
+});

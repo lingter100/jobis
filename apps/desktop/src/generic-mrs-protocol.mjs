@@ -47,7 +47,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const recoveryReadUrls=new Set();
  let addressLookupSource=null,searchLookupSource=null,readOnlyNavigation=null;
  async function applyComplexWithLookup(t,text,check){
-  if(!['school','company','major'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
+  if(!['school','company','major','catalog'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
   fail(searchLookupSource===null);
   searchLookupSource={origin:MRS_ORIGIN,pageUrl:target.pageUrl,text};
   delete state.searchAuthenticationFailure;

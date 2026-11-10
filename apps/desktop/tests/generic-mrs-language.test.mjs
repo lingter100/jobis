@@ -31,11 +31,18 @@ const html=`<meta charset="utf-8"><div id="71"><div><span aria-hidden="true">공
 test('어학시험 검색·점수·응시일·번호를 저장하고 새 연결에서 원본과 미승인 등급을 검증한다',{timeout:45000},async()=>{
  const browser=await chromium.launch({headless:true});let snapshot,policy;
  try{
-  const page=await browser.newPage(),journal={};let saved=structuredClone(initial),writes=0,protocol,plan,serverError;
+  const page=await browser.newPage(),journal={};let saved=structuredClone(initial),writes=0,lookups=0,protocol,plan,serverError;
   const headers={'Access-Control-Allow-Origin':target.origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization,content-type'};
   headers['Access-Control-Allow-Origin']='https://wins21.recruiter.co.kr';
+  headers['Access-Control-Allow-Methods']='GET,POST,PUT,OPTIONS';
   await page.route('**/*',async route=>{
-   const r=route.request();if(r.method()==='PUT'){
+   const r=route.request();
+   if(r.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(r.method()==='POST'&&r.url()==='https://api-mrs-apl.recruiter.co.kr/applicant/v1/search-filter/foreign-exam'){
+    assert.deepEqual(r.postDataJSON(),{foreignExamName:'합성어학시험'});lookups++;
+    return route.fulfill({json:[{foreignExamCode:'7',foreignExamName:'합성어학시험'}],headers});
+   }
+   if(r.method()==='PUT'){
     try{await protocol.verifyRequest({request:r,plan,evidence:{mrs:true,mrsDraft:true}});saved=r.postDataJSON();writes++;return route.fulfill({json:{},headers});}
     catch(e){serverError=e;return route.fulfill({status:400,json:{},headers});}
    }
@@ -45,11 +52,13 @@ test('어학시험 검색·점수·응시일·번호를 저장하고 새 연결�
   });
   await page.goto(target.pageUrl);await page.evaluate(({initial,url})=>{
    localStorage.setItem('nmrs-access-token','synthetic');
-   window.offer=input=>{const list=input.nextElementSibling;list.replaceChildren();const button=document.createElement('button');button.type='button';
-    button.textContent="'"+input.value+"'등록하기";button.onclick=()=>{const chip=document.createElement('div'),label=document.createElement('p'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');label.textContent=input.value;chip.append(label,svg);input.parentElement.replaceChildren(chip);};list.append(button);};
+   window.offer=async input=>{const values=await fetch('https://api-mrs-apl.recruiter.co.kr/applicant/v1/search-filter/foreign-exam',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({foreignExamName:input.value})}).then(r=>r.json());
+    const list=input.nextElementSibling;list.replaceChildren();const button=document.createElement('button');button.type='button';
+    button.textContent=values[0].foreignExamName;button.onclick=()=>{const chip=document.createElement('div'),label=document.createElement('p'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');label.textContent=values[0].foreignExamName;chip.append(label,svg);input.parentElement.replaceChildren(chip);};list.append(button);};
    document.querySelector('#save').onclick=async()=>{
     const data=structuredClone(initial);data.stepResumeItemAnswerDto.languageGroupAnswer.languageExamAnswers=[...document.querySelectorAll('.row')].map(row=>({
-     languageExamInfo:{code:'0',name:row.querySelector('p').textContent},examScore:{score:Number(row.querySelector('[placeholder="취득점수"]').value),perfectScore:Number(row.querySelector('[placeholder="만점기준"]').value)},
+     languageExamInfo:{code:'7',name:row.querySelector('p').textContent},examScore:{score:Number(row.querySelector('[placeholder="취득점수"]').value),perfectScore:Number(row.querySelector('[placeholder="만점기준"]').value)},
      registNumber:row.querySelector('[placeholder="등록번호"]').value,
      examDate:row.querySelector('[placeholder="응시일"]').value.replaceAll('.','-')+'-01T09:00'}));
     await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -58,6 +67,7 @@ test('어학시험 검색·점수·응시일·번호를 저장하고 새 연결�
   protocol=await createGenericMrsProtocol({page,journal,persist:async()=>{},assertCurrent:async()=>{}});
   const context={ownerId:'1',jobId:'j',siteSessionId:'s',allowedOrigin:'https://wins21.recruiter.co.kr',assertCurrent:async()=>{},protocol};
   policy=await createGenericActionPolicy({context:page.context(),page,allowedOrigin:context.allowedOrigin,readOrigins:protocol.readOrigins,assertPublicUrl:async()=>{},assertCurrent:async()=>{},
+   allowProtocolRead:protocol.allowProtocolRead,
    authorize:async p=>{plan=p;return{leaseId:'l',requestSha256:genericPlanDigest(p),requests:[],expiresAt:new Date(Date.now()+30000).toISOString()};}});
   const steps=[['어학 1 공인외국어시험 공인외국어시험명','합성어학시험','select'],['어학 1 공인외국어시험 취득점수','825','fill'],['어학 1 공인외국어시험 만점기준','990','fill'],
    ['어학 1 공인외국어시험 등록번호','DEMO-214','fill'],['어학 1 공인외국어시험 응시일','2024-02-29','fill'],['임시저장',null,'click']],expectations=[];
@@ -69,7 +79,8 @@ test('어학시험 검색·점수·응시일·번호를 저장하고 새 연결�
    if(material)expectations.push(await genericReadbackExpectation(snapshot,receipt,material));
    await protocol.record(snapshot,receipt,material);await snapshot.close();snapshot=null;
   }
-  assert.ifError(serverError);assert.equal(writes,1);assert.equal(expectations.length,5);
+  assert.ifError(serverError);assert.equal(writes,1);assert.equal(lookups,1);assert.equal(expectations.length,5);
+  assert.equal(mrsComplexCatalog(config)[0].fields.find(f=>f.path==='languageExamInfo').direct,false);
   const fresh=await browser.newContext();try{
    const p=await fresh.newPage();let rejected=0;await p.route('**/*',r=>{
     const q=r.request();if(q.method()!=='GET'){rejected++;return r.abort();}

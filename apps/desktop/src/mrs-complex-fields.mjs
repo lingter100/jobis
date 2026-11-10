@@ -129,7 +129,8 @@ export function mrsComplexCatalog(config) {
         ...(sameDatePlaceholder?{sameDatePlaceholder:true}:{}),...(singleDate?{singleDate:true}:{}),
         title: ['month','day'].includes(mode) ? placeholder+(sameDatePlaceholder?(part===0?' 시작':' 종료'):'') : i.title,
         maxLength: mode === 'text' && (multiline||i.textQuestion.maxLengthActiveStatus === 'ACTIVE') ? (multiline?.maxLength??i.textQuestion.maxLength) : null,
-        direct: ['company','catalog'].includes(mode) && i.searchQuestion.directInputStatus === 'ACTIVE'}];
+        // 공식 어학시험 컴포넌트는 설정에 directInputStatus가 있어도 임의 시험 등록을 허용하지 않는다.
+        direct: ['company','catalog'].includes(mode) && group.id!==165 && i.searchQuestion.directInputStatus === 'ACTIVE'}];
     });
     return [{...group,sn:matches[0].sn,fields:parse(group.fields),majorFields:parse(group.majorFields||[])}];
   });
