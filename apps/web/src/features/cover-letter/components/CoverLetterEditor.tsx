@@ -352,7 +352,9 @@ function EditorBody({
       const result = await requestCoverLetterSuggestion(
         {
           question: active.question,
-          jobContext: draft.title,
+          ...(draft.jobPostingId && draft.positionId
+            ? { postingId: draft.jobPostingId, positionId: draft.positionId }
+            : { jobContext: draft.title }),
           maxLength: active.maxLength,
           mode,
           currentAnswer: mode === "revise" ? active.answer : "",
@@ -734,6 +736,17 @@ function AiSuggestionPanel({
           {suggestion.safetyTrimmed && (
             <p className="text-xs text-amber-700">
               모델 답변이 제한을 넘어 서버에서 안전하게 줄였습니다. 문장 연결을 확인해 주세요.
+            </p>
+          )}
+          {suggestion.corrected && (
+            <p className="text-xs text-[#666]">
+              최초 제안의 분량 또는 공고·경험 연결을 서버가 한 번 보정했습니다.
+            </p>
+          )}
+          {!!suggestion.matchedJobRequirementIds.length && (
+            <p className="text-xs text-[#666]">
+              실제 공고 근거 {suggestion.matchedJobRequirementIds.length.toLocaleString()}개를
+              연결했습니다.
             </p>
           )}
           <div>
