@@ -87,6 +87,10 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     await assert.rejects(act('Digits','fill',profile('ab1')),/NATIVE_CONSTRAINT/);
     assert.equal((await act('Score','fill',profile('4.5'))).verified,true);
     assert.equal((await act('Digits','fill',profile('123'))).verified,true);
+    await page.locator('input[name="choice"]').evaluateAll(nodes=>{window.testChoiceClicks=0;for(const n of nodes)n.addEventListener('click',()=>window.testChoiceClicks++);});
+    const existingChoice=await act('Choice A','check',profile('Choice A'));
+    assert.equal(existingChoice.alreadyMatched,true);assert.equal(existingChoice.writeAttempted,false);
+    assert.equal(await page.evaluate(()=>window.testChoiceClicks),0);
     await assert.rejects(act('Choice B','check',profile('Choice B')),/EXISTING_VALUE/);
     assert.equal((await act('Employment','select',profile('Full time'))).verified,true);
     assert.equal((await act('School','click')).status,'action_dispatched');
