@@ -42,7 +42,8 @@ final class WebActionEffectRecheck {
   private static void validateSelection(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
     var receipt=proof.receipt();
     boolean rejected="same_live_rejected_option".equals(proof.verification());
-    if(rejected)require("select".equals(receipt.get("action"))&&"PC_INPUT_OPTION_REQUIRES_REVIEW".equals(receipt.get("errorCode"))
+    if(rejected)require(("select".equals(receipt.get("action"))&&"PC_INPUT_OPTION_REQUIRES_REVIEW".equals(receipt.get("errorCode"))
+        ||"fill".equals(receipt.get("action"))&&"PC_INPUT_SEARCH_REQUIRES_REVIEW".equals(receipt.get("errorCode")))
         &&FormWorkspaceService.hash("").equals(proof.stateSha256())&&!Boolean.TRUE.equals(receipt.get("verified")));
     require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
         &&List.of("fill","select").contains(lease.get("action_name"))&&lease.get("material_set_json")==null
