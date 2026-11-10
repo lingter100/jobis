@@ -123,6 +123,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       material=await resolveMaterial(request,signal);
       genericRequire(material!==null,'PC_GENERIC_MATCH_REQUIRES_USER');
       checkMaterial(material,context);
+      context.protocol?.validateMaterial?.(target,material);
       if(sourceAllocation)genericRequire(material.kind==='profile'&&sourceAllocation.sourceScopeKey===sourceScopeKey&&
         material.sourceRecordRef===sourceAllocation.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
       if(material.kind==='profile'&&sourceScopeKey){

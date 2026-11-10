@@ -4,7 +4,7 @@ import {mrsComplexCatalog,mrsMajorFields,mrsRowElements,mrsFieldBox,mrsDomValue}
 const fail=ok=>genericRequire(ok,'PC_GENERIC_RESUME_SELECTION_UNCONFIRMED');
 const retainedRowIndex=new Function('root','args',`const rows=(${mrsRowElements.toString()})(root,args.title);return rows.indexOf(args.owner);`);
 export const eligibleMrsSelection=receipt=>receipt?.status==='needs_review'&&['fill','select'].includes(receipt.action)&&
- (receipt.errorCode==='PC_EXACT_FILL_MISMATCH'||receipt.action==='select'&&['PC_GENERIC_ACTION_UNCONFIRMED','PC_INPUT_OPTION_REQUIRES_REVIEW'].includes(receipt.errorCode))&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
+ (receipt.errorCode==='PC_EXACT_FILL_MISMATCH'||receipt.action==='fill'&&receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW'||receipt.action==='select'&&['PC_GENERIC_ACTION_UNCONFIRMED','PC_INPUT_OPTION_REQUIRES_REVIEW'].includes(receipt.errorCode))&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
  receipt.materialRef?.startsWith('profile:')&&receipt.sourceScopeKey&&!receipt.network&&!receipt.networkFailure&&
  !receipt.saveRequested&&!receipt.stepSaveRequested&&!receipt.fileMaterials;
 
@@ -12,7 +12,8 @@ export const eligibleMrsSelection=receipt=>receipt?.status==='needs_review'&&['f
 export async function recheckMrsSelectionEffect({row,receipt,observation,assertOwner}){
  fail(eligibleMrsSelection(receipt));await assertOwner();
  const page=row.session.page,state=row.journal.protocol,original=observation?.request,material=row.knownMaterials.get(receipt.materialRef);
- const rejected=receipt.errorCode==='PC_INPUT_OPTION_REQUIRES_REVIEW';
+ const searchRejected=receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW';
+ const rejected=searchRejected||receipt.errorCode==='PC_INPUT_OPTION_REQUIRES_REVIEW';
  fail(state?.adapter==='mrs-step.v1'&&row.protocol?.state===state&&page.url()===state.target.pageUrl&&
   new URL(page.url()).origin==='https://wins21.recruiter.co.kr'&&original?.siteSessionId===row.journal.siteSessionId&&
   original.pageRevision===receipt.pageRevision&&observation.ownerId===row.device.ownerId&&observation.jobId===row.job.id&&
@@ -27,17 +28,25 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
    const roots=await page.locator(`[id="${group.sn}"]`).elementHandles();
    try{if(roots.length!==1)continue;const index=await roots[0].evaluate(retainedRowIndex,{owner,title:group.title});if(index<0)continue;
    const specs=[...group.fields,...Array.from({length:20},(_,i)=>mrsMajorFields(group,i)).flat()];
-   for(const spec of specs.filter(s=>['school','company','catalog','dropdown'].includes(s.mode))){
+   for(const spec of specs.filter(s=>['school','company','major','catalog','dropdown'].includes(s.mode))){
     const label=group.scope+' '+(index+1)+' '+group.title+' '+(spec.majorIndex===undefined?'':'전공 '+(spec.majorIndex+1)+' ')+spec.title;if(label!==element.name)continue;
     matches.push({name:group.path+'.'+index+'.'+spec.path,complex:spec,rowIdentity:{sn:group.sn,title:group.title,index},rowPath:group.path+'.'+index+'.',label,option:null,search:true});
    }}finally{await Promise.all(roots.map(h=>h.dispose()));}
   }
   fail(matches.length===1);const binding=matches[0];
-  if(receipt.errorCode==='PC_GENERIC_ACTION_UNCONFIRMED'||rejected)fail(binding.complex.mode==='dropdown');
+  if(receipt.errorCode==='PC_GENERIC_ACTION_UNCONFIRMED'||rejected&&!searchRejected)fail(binding.complex.mode==='dropdown');
   if(binding.complex.mode==='dropdown')fail(binding.complex.options.filter(o=>o.label===material.text).length===(rejected?0:1));
-  if(rejected)fail(element.options?.length>0&&!element.options.some(o=>(typeof o==='string'?o:o.label)===material.text));
+  if(rejected&&!searchRejected)fail(element.options?.length>0&&!element.options.some(o=>(typeof o==='string'?o:o.label)===material.text));
   const old=binding.name.split('.').reduce((v,k)=>v?.[k],state.before.answer.stepResumeItemAnswerDto);fail(old==null||old==='');
   cell=(await owner.evaluateHandle(mrsFieldBox,binding.complex)).asElement();fail(cell);
+  if(searchRejected){
+   fail(['school','company','major','catalog'].includes(binding.complex.mode));
+   fail(await cell.evaluate((box,{spec,text})=>{
+    const inputs=[...box.querySelectorAll('input')].filter(e=>e.placeholder===spec.placeholder&&!e.disabled&&!e.readOnly);
+    return inputs.length===1&&inputs[0].value===text&&
+     ![...box.querySelectorAll('[id="dropdown-body"] button')].some(e=>e.checkVisibility()&&e.textContent.trim()===text);
+   },{spec:binding.complex,text:material.text}));
+  }
   fail(await cell.evaluate(mrsDomValue,binding.complex)===(rejected?'':material.text));await assertOwner();
   const stateSha256=genericDigest(rejected?'':material.text),expected={operationId:receipt.operationId,elementRef:receipt.elementRef,
    materialRef:receipt.materialRef,sourceSha256:material.sha256,pageUrl:page.url(),frameUrl:page.url(),

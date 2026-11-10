@@ -274,6 +274,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         .flatMap(field=>(journal.optionReconsiderations??[]).filter(row=>row.fieldKey===field.fieldKey&&row.stateSha256)
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
       const exhaustedAdds=await genericExhaustedAddControls(snapshot,coverage,journal);
+      exhaustedAdds.push(...(protocol?.exhaustedAddControls?.(snapshot,approvedMaterials,journal.acknowledgedOperations??[])??[]));
       const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
       const preservedChoices=await genericPreservedChoiceObservation(snapshot,availableObservation);
       const decisionObservation=genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot));
