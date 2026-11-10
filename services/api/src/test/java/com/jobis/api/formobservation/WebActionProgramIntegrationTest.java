@@ -1118,7 +1118,16 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
       .andExpect(jsonPath("$.receipts[0].protocolPreservation.wholeFormComplete").value(false)).andExpect(jsonPath("$.persisted").value(false));
   }
   @Test void mrsNextStepAcknowledgesOnlyItsDraftWriteAndKeepsTheProgramOpen() throws Exception {
-    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=1",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/resume/step1";
+    mrsSavedStepResume(1);
+  }
+  @Test void mrsSecondStepResumeBindsWholeManifestToOriginalFormAndPrincipal() throws Exception {
+    mrsSavedStepResume(2);
+  }
+  @Test void mrsThirdStepResumeBindsWholeManifestToOriginalFormAndPrincipal() throws Exception {
+    mrsSavedStepResume(3);
+  }
+  private void mrsSavedStepResume(int step) throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step="+step,url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/resume/step"+step;
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
     var prepared=readyProgram();when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","click","element_ref","e0"),"synthetic"));
     var input=proposalInput(prepared,1);input.put("pageOrigin",origin);input.put("elements",List.of(Map.of("ref","e0","tag","button","type","button","role","button","name","다음")));
@@ -1141,8 +1150,22 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
         "verificationLevel","stored_values_and_file_references","wholeFormComplete",false,"pageUrlSha256",FormObservationValidator.hash(page),"manifestSha256","0".repeat(64)));
     resume.put("savedSteps",List.of(Map.of("receipt",receipt,"readback",stored)));
     pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SAVED_STEP_CHANGED"));
-    stored.put("manifestSha256","7".repeat(64));pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    var manifest=new LinkedHashMap<String,Object>(Map.of("principalSha256","6".repeat(64),"formSha256","7".repeat(64),"targetSha256","8".repeat(64),"state","draft",
+        "fields",List.of(Map.of("key","mrs-"+"9".repeat(24),"kind","TEXT","sha256","a".repeat(64)))));
+    stored.put("manifest",manifest);stored.put("manifestSha256","7".repeat(64));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SAVED_STEP_CHANGED"));
+    for(String key:List.of("formSha256","principalSha256")){
+      var original=manifest.get(key);manifest.put(key,"0".repeat(64));stored.put("manifestSha256",FormWorkspaceService.hash(manifest));
+      pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SAVED_STEP_CHANGED"));manifest.put(key,original);
+    }
+    stored.put("manifestSha256",FormWorkspaceService.hash(manifest));
+    var originalLease=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));
+    var originalResult=jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"));
+    pcAction(prepared,"resume",resume).andExpect(status().isOk());pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"))).isEqualTo(originalLease);
+    assertThat(jdbc.queryForObject("SELECT prior_result_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(originalResult);
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_resume WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
     assertThat(jdbc.queryForObject("SELECT proof_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).contains("savedSteps");
   }
   @Test void mrsUploadRequiresCurrentFileBindingAndRejectsRepeatTransmission() throws Exception {
