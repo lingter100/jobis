@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bot, CircleAlert, CircleCheck, MessageSquareText, Sparkles, X } from "lucide-react";
+import { ArrowRight, Bot, Check, CircleAlert, CircleCheck, Info, X } from "lucide-react";
 
 import { experienceApi, type Experience } from "@/features/experience/api";
 import { JobPostingListItem } from "@/features/job-posting/components/JobPostingListItem";
@@ -61,8 +61,12 @@ type ChipGroupProps = {
 
 function ChipGroup({ label, options, value, onChange }: ChipGroupProps) {
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-sm font-semibold text-[#333]">{label}</legend>
+    <div
+      role="group"
+      aria-label={label}
+      className="grid gap-2 border-t border-[#e1e6eb] py-2.5 sm:grid-cols-[135px_minmax(0,1fr)] sm:items-start"
+    >
+      <p className="pt-1 text-sm font-semibold text-[#202831]">{label}</p>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => {
           const on = value.includes(option);
@@ -72,18 +76,19 @@ function ChipGroup({ label, options, value, onChange }: ChipGroupProps) {
               type="button"
               aria-pressed={on}
               onClick={() => onChange(toggle(value, option))}
-              className={`rounded-full border px-3 py-1.5 text-[13px] ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium ${
                 on
                   ? "border-primary bg-primary text-white"
                   : "border-[#ddd] bg-white text-[#555] hover:border-primary"
               }`}
             >
+              {on && <Check aria-hidden className="size-4" />}
               {option}
             </button>
           );
         })}
       </div>
-    </fieldset>
+    </div>
   );
 }
 
@@ -201,147 +206,220 @@ export function RecommendWorkspace() {
     setConditions((c) => ({ ...c, [key]: value }));
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-8 px-4 py-8 md:py-12">
-      <header className="flex flex-col gap-2">
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-[#222]">
-          <Sparkles aria-hidden className="size-6 text-primary" />
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-7 px-4 py-7 sm:px-8 md:py-9">
+      <header className="text-center">
+        <h1 className="text-3xl font-bold tracking-tight text-[#17202a] md:text-4xl">
           맞춤 공고 추천
         </h1>
-        <p className="text-sm text-[#666]">
-          꼭 지킬 조건과 내 기술·경험으로 진행 중인 공고를 골라 드려요. 공고에 정보가 없는 조건은
-          빼지 않고 &lsquo;확인 필요&rsquo;로 알려 드립니다.
+        <p className="mt-3 text-sm leading-6 text-[#475467] md:text-base">
+          원하는 조건과 경험을 바탕으로 진행 중인 공고를 찾아드려요.
         </p>
       </header>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2.4fr)_minmax(280px,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className="flex flex-col gap-4 rounded-xl border border-[#d4dce4] bg-white p-5 md:p-6">
+            <div>
+              <label
+                htmlFor="recommend-query"
+                className="inline-flex items-center gap-2 text-lg font-semibold text-[#17202a]"
+              >
+                문장으로 조건 채우기{" "}
+                <span className="text-xs font-normal text-[#667085]">선택</span>
+              </label>
+              <p className="mt-1 text-sm text-[#475467]">
+                원하는 일자리를 적으면 아래 조건에 반영돼요.
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#d4dce4] bg-[#f8fafb] focus-within:border-primary">
+              <textarea
+                id="recommend-query"
+                value={query}
+                maxLength={1000}
+                rows={2}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (!e.target.value.trim()) setQueryKeywords([]);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submitQuery();
+                  }
+                }}
+                placeholder="예: 서울에서 Python 경험을 살릴 수 있는 신입 개발 공고를 찾고 있어요."
+                className="block min-h-20 w-full resize-y rounded-lg bg-transparent px-4 py-3 text-sm leading-6 outline-none placeholder:text-[#667085]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void submitQuery()}
+                disabled={state === "loading" || !query.trim()}
+                className="order-last ml-auto min-h-9 rounded-md bg-primary px-3 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+              >
+                {state === "loading" ? "찾는 중…" : "조건 반영 및 추천"}
+              </button>
+              {parsedBy && (
+                <span className="text-xs text-[#666]">
+                  {parsedBy === "model"
+                    ? "AI 모델이 문장을 해석해 아래 조건을 골랐어요. 고쳐서 다시 추천받을 수 있어요."
+                    : "문장에서 찾은 조건을 아래에 골라 두었어요. 고쳐서 다시 추천받을 수 있어요."}
+                </span>
+              )}
+            </div>
+          </section>
 
-      <section className="flex flex-col gap-3 rounded-lg border border-primary/40 bg-[#f5fafd] p-5 md:p-6">
-        <label
-          htmlFor="recommend-query"
-          className="flex items-center gap-2 text-sm font-semibold text-[#333]"
+          <section className="rounded-xl border border-[#d4dce4] bg-white p-5 md:p-6">
+            <h2 className="text-xl font-bold text-[#17202a]">희망 조건</h2>
+            <p className="mt-1 mb-3 text-sm text-[#475467]">
+              조건을 직접 선택하거나 수정할 수 있어요.
+            </p>
+            <ChipGroup
+              label="희망 직무"
+              options={JOB_CATEGORIES}
+              value={conditions.categories}
+              onChange={set("categories")}
+            />
+            <ChipGroup
+              label="고용 형태"
+              options={EMPLOYMENT_TYPES}
+              value={conditions.employmentTypes}
+              onChange={set("employmentTypes")}
+            />
+            <ChipGroup
+              label="근무 지역"
+              options={REGIONS}
+              value={conditions.regions}
+              onChange={set("regions")}
+            />
+            <ChipGroup
+              label="기업 형태"
+              options={COMPANY_TYPES}
+              value={conditions.companyTypes}
+              onChange={set("companyTypes")}
+            />
+
+            <div className="grid gap-2 border-t border-[#e1e6eb] pt-4 sm:grid-cols-[135px_minmax(0,1fr)]">
+              <label htmlFor="recommend-skill" className="text-sm font-semibold text-[#333]">
+                보유 기술·키워드
+              </label>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#c6ced8] px-3 py-2 focus-within:border-primary">
+                  {skills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="flex items-center gap-1 rounded-md bg-[#e1edf3] px-3 py-1 text-[13px] text-[#333]"
+                    >
+                      {skill}
+                      <button
+                        type="button"
+                        aria-label={`${skill} 빼기`}
+                        onClick={() => setSkills(skills.filter((s) => s !== skill))}
+                      >
+                        <X aria-hidden className="size-3.5 text-[#888]" />
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    id="recommend-skill"
+                    value={skillInput}
+                    onChange={(e) => setSkillInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === ",") && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        addSkills(skillInput);
+                      }
+                    }}
+                    onBlur={() => skillInput && addSkills(skillInput)}
+                    placeholder="기술 또는 경험 키워드 입력"
+                    className="min-w-[130px] flex-1 text-sm outline-none"
+                  />
+                </div>
+                <p className="mt-2 text-xs text-[#667085]">Enter 또는 쉼표로 추가할 수 있어요.</p>
+              </div>
+            </div>
+
+            {experiences && experiences.length > 0 && (
+              <label className="flex items-center gap-2 text-sm text-[#333]">
+                <input
+                  type="checkbox"
+                  checked={useExperiences}
+                  onChange={(e) => setUseExperiences(e.target.checked)}
+                />
+                저장한 경험 {experiences.length}개의 내용과 기술을 추천에 사용
+              </label>
+            )}
+          </section>
+        </div>
+        <aside
+          aria-labelledby="recommend-selection"
+          className="min-w-0 rounded-xl border border-[#d4dce4] bg-white p-5 lg:sticky lg:top-24"
         >
-          <MessageSquareText aria-hidden className="size-4 text-primary" />
-          문장으로 찾기
-        </label>
-        <textarea
-          id="recommend-query"
-          value={query}
-          maxLength={1000}
-          rows={2}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (!e.target.value.trim()) setQueryKeywords([]);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void submitQuery();
-            }
-          }}
-          placeholder="예: 서울에서 신입으로 AI 개발 쪽, Python이랑 LLM 써 본 경험을 살릴 수 있는 곳"
-          className="resize-none rounded-md border border-[#ddd] bg-white px-3 py-2 text-sm outline-none focus:border-primary"
-        />
-        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="recommend-selection" className="text-xl font-bold text-[#17202a]">
+              선택한 조건
+            </h2>
+            <button
+              type="button"
+              disabled={state === "loading" || rerankState === "loading"}
+              onClick={() => {
+                setConditions(EMPTY);
+                setSkills([]);
+                setSkillInput("");
+                setQuery("");
+                setQueryKeywords([]);
+                setParsedBy(null);
+                setResult(null);
+                setLastRequest(null);
+                setRerankState("idle");
+                setState("idle");
+                setError("");
+                save({ conditions: EMPTY, skills: [], useExperiences });
+              }}
+              className="text-sm font-medium text-primary underline underline-offset-4 disabled:opacity-50"
+            >
+              초기화
+            </button>
+          </div>
+          <dl className="my-4 border-y border-[#e1e6eb]">
+            {(
+              [
+                ["직무", conditions.categories],
+                ["고용 형태", conditions.employmentTypes],
+                ["지역", conditions.regions],
+                ["기업 형태", conditions.companyTypes],
+                ["기술·키워드", skills],
+              ] as const
+            ).map(([label, values]) => (
+              <div
+                key={label}
+                className="grid grid-cols-[95px_minmax(0,1fr)] gap-2 border-b border-[#e1e6eb] px-1 py-3 text-sm last:border-0"
+              >
+                <dt className="font-semibold text-[#202831]">{label}</dt>
+                <dd className="break-words text-[#475467]">{values.join(" · ") || "미선택"}</dd>
+              </div>
+            ))}
+          </dl>
           <button
             type="button"
-            onClick={() => void submitQuery()}
-            disabled={state === "loading" || !query.trim()}
-            className="rounded-md bg-primary px-5 py-2 text-sm font-semibold text-white disabled:opacity-60"
+            onClick={() => void submit()}
+            disabled={state === "loading"}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
           >
-            {state === "loading" ? "찾는 중…" : "문장으로 추천 받기"}
+            {state === "loading" ? "찾는 중…" : "추천 공고 보기"}{" "}
+            <ArrowRight aria-hidden className="size-5" />
           </button>
-          {parsedBy && (
-            <span className="text-xs text-[#666]">
-              {parsedBy === "model"
-                ? "AI 모델이 문장을 해석해 아래 조건을 골랐어요. 고쳐서 다시 추천받을 수 있어요."
-                : "문장에서 찾은 조건을 아래에 골라 두었어요. 고쳐서 다시 추천받을 수 있어요."}
-            </span>
+          <p className="mt-4 flex gap-2 text-xs leading-5 text-[#667085]">
+            <Info aria-hidden className="mt-0.5 size-4 shrink-0" /> 공고에 없는 정보는 ‘확인 필요’로
+            표시해요.
+          </p>
+          {state === "error" && (
+            <p role="alert" className="mt-3 text-sm text-red-700">
+              {error}
+            </p>
           )}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-6 rounded-lg border border-[#ddd] bg-white p-5 md:p-6">
-        <ChipGroup
-          label="희망 직무"
-          options={JOB_CATEGORIES}
-          value={conditions.categories}
-          onChange={set("categories")}
-        />
-        <ChipGroup
-          label="고용 형태"
-          options={EMPLOYMENT_TYPES}
-          value={conditions.employmentTypes}
-          onChange={set("employmentTypes")}
-        />
-        <ChipGroup
-          label="근무 지역"
-          options={REGIONS}
-          value={conditions.regions}
-          onChange={set("regions")}
-        />
-        <ChipGroup
-          label="기업 형태"
-          options={COMPANY_TYPES}
-          value={conditions.companyTypes}
-          onChange={set("companyTypes")}
-        />
-
-        <div className="flex flex-col gap-2">
-          <label htmlFor="recommend-skill" className="text-sm font-semibold text-[#333]">
-            보유 기술·키워드
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {skills.map((skill) => (
-              <span
-                key={skill}
-                className="flex items-center gap-1 rounded-full bg-[#f2f4f7] px-3 py-1 text-[13px] text-[#333]"
-              >
-                {skill}
-                <button
-                  type="button"
-                  aria-label={`${skill} 빼기`}
-                  onClick={() => setSkills(skills.filter((s) => s !== skill))}
-                >
-                  <X aria-hidden className="size-3.5 text-[#888]" />
-                </button>
-              </span>
-            ))}
-          </div>
-          <input
-            id="recommend-skill"
-            value={skillInput}
-            onChange={(e) => setSkillInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                addSkills(skillInput);
-              }
-            }}
-            onBlur={() => skillInput && addSkills(skillInput)}
-            placeholder="예: Python, React, 재무회계 (Enter 또는 쉼표로 추가)"
-            className="rounded-md border border-[#ddd] px-3 py-2 text-sm outline-none focus:border-primary"
-          />
-        </div>
-
-        {experiences && experiences.length > 0 && (
-          <label className="flex items-center gap-2 text-sm text-[#333]">
-            <input
-              type="checkbox"
-              checked={useExperiences}
-              onChange={(e) => setUseExperiences(e.target.checked)}
-            />
-            저장한 경험 {experiences.length}개의 내용과 기술을 추천에 사용
-          </label>
-        )}
-
-        <button
-          type="button"
-          onClick={() => void submit()}
-          disabled={state === "loading"}
-          className="self-start rounded-md bg-primary px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-        >
-          {state === "loading" ? "찾는 중…" : "추천 받기"}
-        </button>
-        {state === "error" && <p className="text-sm text-[#d33]">{error}</p>}
-      </section>
+        </aside>
+      </div>
 
       {result && (
         <section className="flex flex-col gap-4">

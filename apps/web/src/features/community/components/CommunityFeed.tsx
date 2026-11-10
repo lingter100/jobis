@@ -137,7 +137,7 @@ export function CommunityFeed() {
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight text-[#243746]">커뮤니티</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-[#17202a]">커뮤니티</h1>
         <Link
           href={isGuest ? ROUTES.auth : ROUTES.communityWrite}
           className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
@@ -150,7 +150,7 @@ export function CommunityFeed() {
         취업 준비 경험과 궁금한 점을 함께 나눠 보세요.
       </p>
 
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex items-center gap-2 border-b border-[#dce2e8]">
         <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">
           {COMMUNITY_SORT_OPTIONS.map((option) => {
             const selected = option.value === sort;
@@ -161,10 +161,10 @@ export function CommunityFeed() {
                 aria-pressed={selected}
                 onClick={() => changeSort(option.value)}
                 className={cn(
-                  "inline-flex h-9 items-center rounded-full border px-3.5 text-sm",
+                  "inline-flex min-h-11 items-center border-b-2 px-3.5 text-sm",
                   selected
-                    ? "border-primary/40 bg-accent font-semibold text-primary"
-                    : "border-[#e5e5e5] bg-white text-[#555] hover:text-[#222]",
+                    ? "border-primary font-semibold text-primary"
+                    : "border-transparent text-[#555] hover:text-primary",
                 )}
               >
                 {option.label}
