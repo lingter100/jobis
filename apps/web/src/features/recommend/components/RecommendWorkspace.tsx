@@ -247,25 +247,25 @@ export function RecommendWorkspace() {
                   }
                 }}
                 placeholder="예: 서울에서 Python 경험을 살릴 수 있는 신입 개발 공고를 찾고 있어요."
-                className="block min-h-20 w-full resize-y rounded-t-lg bg-transparent px-4 py-3 text-sm leading-6 outline-none placeholder:text-[#667085]"
+                className="block min-h-20 w-full resize-y rounded-lg bg-transparent px-4 py-3 text-sm leading-6 outline-none placeholder:text-[#667085]"
               />
-              <div className="flex flex-wrap items-center gap-3 border-t border-[#e5e9ed] px-3 py-2">
-                <button
-                  type="button"
-                  onClick={() => void submitQuery()}
-                  disabled={state === "loading" || !query.trim()}
-                  className="order-last ml-auto min-h-9 rounded-md bg-primary px-3 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {state === "loading" ? "찾는 중…" : "조건 반영 및 추천"}
-                </button>
-                {parsedBy && (
-                  <span className="text-xs text-[#666]">
-                    {parsedBy === "model"
-                      ? "AI 모델이 문장을 해석해 아래 조건을 골랐어요. 고쳐서 다시 추천받을 수 있어요."
-                      : "문장에서 찾은 조건을 아래에 골라 두었어요. 고쳐서 다시 추천받을 수 있어요."}
-                  </span>
-                )}
-              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void submitQuery()}
+                disabled={state === "loading" || !query.trim()}
+                className="order-last ml-auto min-h-9 rounded-md bg-primary px-3 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+              >
+                {state === "loading" ? "찾는 중…" : "조건 반영 및 추천"}
+              </button>
+              {parsedBy && (
+                <span className="text-xs text-[#666]">
+                  {parsedBy === "model"
+                    ? "AI 모델이 문장을 해석해 아래 조건을 골랐어요. 고쳐서 다시 추천받을 수 있어요."
+                    : "문장에서 찾은 조건을 아래에 골라 두었어요. 고쳐서 다시 추천받을 수 있어요."}
+                </span>
+              )}
             </div>
           </section>
 
