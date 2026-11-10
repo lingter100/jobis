@@ -89,10 +89,6 @@ public class CoverLetterAiService {
         || result.maxLength() != maxLength
         || maxLength > 0 && characters > maxLength
         || maxLength == 0 && characters > 1000) throw CoverLetterAiException.invalidOutput();
-    if (minimumLength > 0 && characters < minimumLength) {
-      throw CoverLetterAiException.lengthTargetNotMet();
-    }
-
     var reasons = validatedTextList(result.reasons(), 1, 8, 1000);
     var missingInformation = validatedTextList(result.missingInformation(), 0, 8, 1000);
     if (result.evidence().size() > 20) throw CoverLetterAiException.invalidOutput();
