@@ -21,8 +21,9 @@ test('복수 파일·불확실 상태·이전 입력 충돌·진행 중 업로�
 test('파일 판단 계약 갱신은 이전 판단을 보존하고 같은 빈칸에 한 번만 재판단한다',()=>{
  const a=args(),old={fieldKey:'stable',stateSha256:'empty',ref:'f'},attempts=[old],before=structuredClone(attempts);
  const next=genericFileReconsideration({...a,attempts});
- assert.equal(next.reviewVersion,'approved-metadata-v2');assert.deepEqual(attempts,before);
+ assert.equal(next.reviewVersion,'caption-shortlist-v3');assert.deepEqual(attempts,before);
  assert.equal(genericFileReconsideration({...a,attempts:[...attempts,next]}),null);
- assert.equal(genericFileReconsideration({...a,attempts:[old,old,old,old]}),null);
+ assert.equal(genericFileReconsideration({...a,attempts:Array(8).fill(old)}),null);
+ assert.equal(genericFileReconsideration({...a,attempts:Array(4).fill(next)}),null);
  a.observation.elements[0].valuePresent=true;assert.equal(genericFileReconsideration({...a,attempts}),null);
 });

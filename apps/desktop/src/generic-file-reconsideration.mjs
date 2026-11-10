@@ -1,7 +1,8 @@
 /** 자료가 있는 독립 첨부 칸만 다시 판단한다. 파일 선택·업로드 승인은 기존 경로가 수행한다. */
-const FILE_REVIEW_VERSION='approved-metadata-v2';
+const FILE_REVIEW_VERSION='caption-shortlist-v3';
 export function genericFileReconsideration({action,completion,observation,currentFields=[],attempts=[],remainingSteps}){
-  if(!['needs_user_input','done'].includes(action)||remainingSteps<1||attempts.length>=4||
+  if(!['needs_user_input','done'].includes(action)||remainingSteps<1||attempts.length>=8||
+    attempts.filter(a=>a.reviewVersion===FILE_REVIEW_VERSION).length>=4||
     observation.unreadReasons?.length||completion.mismatchedApproved.length||completion.pendingUploads.length)return null;
   for(const file of completion.unresolvedFiles){
     if(file.approvedCandidateCount!==1)continue;
