@@ -22,7 +22,7 @@ function routedContext(context){
  }});
 }
 
-test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·다른 검색은 통과시키지 않는다',{timeout:30000},async()=>{
+for(const lookupStatus of [200,401])test(`학교 검색 ${lookupStatus}: 승인 조회와 인증 만료를 구분하고 저장·다른 검색은 차단한다`,{timeout:30000},async()=>{
  const browser=await chromium.launch({headless:true});let policy,snapshot;
  try{
   const context=await browser.newContext(),page=await context.newPage(),origin='https://wins21.recruiter.co.kr';
@@ -45,7 +45,7 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
   await context.route('**/*',async route=>{
    const r=route.request();if(r.method()==='OPTIONS')return route.fulfill({status:204,headers});
    if(r.method()==='POST'&&r.url()===api+'/applicant/v1/search-filter/high-school'){
-    lookups++;assert.deepEqual(JSON.parse(r.postData()),{highschoolName:'합성학교'});return route.fulfill({json:{name:'합성학교'},headers});
+    lookups++;assert.deepEqual(JSON.parse(r.postData()),{highschoolName:'합성학교'});return route.fulfill({status:lookupStatus,json:{name:'합성학교'},headers});
    }
    if(r.method()!=='GET'){unexpected++;return route.abort();}
    if(r.url().startsWith(api))return route.fulfill({json:r.url().includes('/resume/item?')?config:answer,headers});
@@ -61,8 +61,15 @@ test('학교 선택은 승인 원문 사전 조회 POST를 통과하고 저장·
   const coverage=createGenericCoverage();await coverage.observe(snapshot,1);
   const sourceScopeKey=coverage.scope(snapshot,field.element.ref);
   const material={kind:'profile',sourceRecordRef:'profile:demo',ownerId:'1',jobId:'job',approved:true,materialRef:'profile:demo:school',revision:'1',text:'합성학교',sha256:genericHash('합성학교')};
-  const receipt=await executeGenericAction({page,snapshot,action:{action:'fill',element_ref:field.element.ref},checkAction:policy.checkAction,
+  const execution=executeGenericAction({page,snapshot,action:{action:'fill',element_ref:field.element.ref},checkAction:policy.checkAction,
    sourceScopeKey,resolveMaterial:async()=>material,journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
+  if(lookupStatus===401){
+   await assert.rejects(execution,e=>e.message==='PC_INPUT_SEARCH_REQUIRES_REVIEW'&&e.cause?.message==='PC_LOGIN_EXPIRED');
+   assert.equal(protocol.state.searchAuthenticationFailure.code,'PC_LOGIN_EXPIRED');
+   assert.equal(lookups,1);assert.equal(unexpected,0);assert.equal(await page.evaluate(()=>window.selectedCount??0),0);
+   assert.equal(await page.locator('input').inputValue(),material.text);await coverage.close();return;
+  }
+  const receipt=await execution;
   assert.equal(receipt.verified,true);assert.equal(lookups,1);assert.equal(receipt.network.writeRequests,0);
   assert.equal(await page.evaluate(()=>window.selectedCount),1);
   assert.equal(await page.locator('input').count(),0);assert.equal(await page.locator('[id="71"]').innerText().then(s=>s.includes('합성학교')),true);

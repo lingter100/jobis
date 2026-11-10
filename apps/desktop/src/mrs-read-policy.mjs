@@ -32,3 +32,13 @@ export function matchesMrsSearchLookup(request, source) {
     return value.length === 1 && value[0] === source.text;
   } catch { return false; }
 }
+
+/** 검색 인증 거절을 '검색 결과 없음'으로 해석하지 않는다. 로그인 값이나 응답 본문은 보관하지 않는다. */
+export function watchMrsSearchAuthentication(page,source){
+  let rejected=false;
+  const response=r=>{
+    if([401,403].includes(r.status())&&matchesMrsSearchLookup(r.request(),source))rejected=true;
+  };
+  page.on('response',response);
+  return {check(){if(rejected)throw Error('PC_LOGIN_EXPIRED');},close(){page.off('response',response);}};
+}

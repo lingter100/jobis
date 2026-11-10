@@ -14,7 +14,7 @@ import {describeGenericElement} from './generic-action-observer.mjs';
 import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT} from './generic-action-policy.mjs';
 import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-address.mjs';
 import {navigateSavedInputStage} from './input-navigation-guard.mjs';
-import {matchesMrsSearchLookup} from './mrs-read-policy.mjs';
+import {matchesMrsSearchLookup,watchMrsSearchAuthentication} from './mrs-read-policy.mjs';
 import {verifyMrsMaterial,exhaustedMrsMajorAdds} from './generic-mrs-repeat-policy.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
@@ -48,7 +48,19 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   if(!['school','company','major'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
   fail(searchLookupSource===null);
   searchLookupSource={origin:MRS_ORIGIN,pageUrl:target.pageUrl,text};
-  try{return await applyGenericMrsComplex(page,t,text,check);}finally{searchLookupSource=null;}
+  delete state.searchAuthenticationFailure;
+  const authentication=watchMrsSearchAuthentication(page,searchLookupSource);
+  try{return await applyGenericMrsComplex(page,t,text,async()=>{await check();authentication.check();});}
+  catch(error){
+   try{authentication.check();}catch(authError){
+    state.searchAuthenticationFailure={code:'PC_LOGIN_EXPIRED',sourceSha256:genericHash(text),at:Date.now()};
+    await persist('protocol_search_authentication_required');
+    // 실패 영수증은 기존 미선택 검색 계약으로 보존하고 실제 원인은 따로 남긴다.
+    throw new Error('PC_INPUT_SEARCH_REQUIRES_REVIEW',{cause:authError});
+   }
+   throw error;
+  }
+  finally{authentication.close();searchLookupSource=null;}
  }
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};

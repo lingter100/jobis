@@ -583,7 +583,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
     }
     if(journal){journal.errorCode=reason;
-      const cause=error?.code??error?.message;
+      const cause=error?.cause?.message??error?.code??error?.message;
       if(/^(?:PC|WEB|INPUT|MATERIAL)_[A-Z_]{1,100}$/.test(cause??''))journal.failureCauseCode=cause;
       await persist('needs_review').catch(()=>{});}
     let reported=false;
@@ -618,7 +618,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         ...journal.completion.coverage.items.filter(row=>['unprocessed','ambiguous','existing_unverified'].includes(row.status)||row.status==='unavailable'&&row.required),
         ...(journal.completion.remainingSourceRecords?.length?[{label:`반복 입력할 승인 이력 ${journal.completion.remainingSourceRecords.length}개`}]:[])].slice(0,4).map(row=>row.label||'이름 없는 항목').join(', ')}.`:
       '작업을 멈추고 현재 결과를 보존했어요. 완료한 입력·첨부를 반복하지 않습니다.');
-    if(preserved)notify('paused_unsaved','입력을 반복하지 않고 현재 지원서 화면을 잠시 보관했어요. 앱을 종료하기 전에 이어가기에서 기존 값을 확인해 주세요. 서버 저장은 아직 확인되지 않았습니다.');
+    if(preserved)notify('paused_unsaved',journal?.failureCauseCode==='PC_LOGIN_EXPIRED'
+      ?'채용 사이트 로그인이 만료됐어요. 현재 입력은 보관 중이며 서버 저장은 아직 확인되지 않았습니다. 로그인 연결 후 남은 입력을 이어가 주세요.'
+      :'입력을 반복하지 않고 현재 지원서 화면을 잠시 보관했어요. 앱을 종료하기 전에 이어가기에서 기존 값을 확인해 주세요. 서버 저장은 아직 확인되지 않았습니다.');
     else notify('needs_review','작업 기록을 보존했어요. 현재 브라우저 화면은 닫히며, 서버에 저장되지 않은 값은 유지되지 않을 수 있습니다. 자동으로 다시 입력하지 않습니다.');
     throw error;
   } finally {
