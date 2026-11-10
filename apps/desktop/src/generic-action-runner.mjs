@@ -475,7 +475,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
         }
-        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!materialResolved&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false){
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&chosen.valuePresent===false){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
           const uncertain=error.code==='WEB_ACTION_MATERIAL_UNCERTAIN';

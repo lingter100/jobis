@@ -173,6 +173,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         already=meta.state.index===option.index;
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }else if(operation==='select'&&meta.role==='combobox'){
+        // 공개 옵션의 불일치는 실행권과 실패 영수증을 만들기 전에 판정한다.
+        if(meta.options.length)genericRequire(meta.options.filter(o=>!o.disabled&&o.label===material.text).length===1,'WEB_ACTION_MATERIAL_UNCERTAIN');
         genericRequire(meta.state===''||meta.state===material.text||target.protocolBinding&&await context.protocol?.canSelect?.(target,material),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,material.text):await inspectGenericComboboxSelection(target,material.text);
         if(selected){already=true;receipt.selection=selected;}
