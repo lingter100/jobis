@@ -16,7 +16,7 @@ public class WebActionResumeService {
   }
   private static void require(boolean ok,String code){if(!ok)throw new FormWorkspaceService.Failure(409,code);}
   private Instant now(){return work.clock.instant();}
-  private String canonical(Object value){var map=json.convertValue(value,Map.class);if(map.get("effectRechecks")==null)map.remove("effectRechecks");return FormObservationValidator.canonical(map);}
+  private String canonical(Object value){var map=json.convertValue(value,Map.class);if(map.get("effectRechecks")==null)map.remove("effectRechecks");if(map.get("savedSteps")==null)map.remove("savedSteps");return FormObservationValidator.canonical(map);}
   private static String token(String original,UUID id){return FormObservationValidator.hash("generic-resume.v1\n"+original+"\n"+id);}
   private void lock(long owner){require(!work.jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE' FOR UPDATE",owner).isEmpty(),"ACCOUNT_CHANGED");}
   @SuppressWarnings("unchecked")
@@ -52,6 +52,11 @@ public class WebActionResumeService {
         require(rechecks.put((String)proof.receipt().get("operationId"),proof)==null,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
       }
       var recheckedLeases=new ArrayList<Map<String,Object>>();
+      var savedSteps=new HashMap<String,WebActionResumeInput.SavedStep>();
+      for(var step:input.savedSteps()==null?List.<WebActionResumeInput.SavedStep>of():input.savedSteps()) {
+        require(step.receipt().get("operationId") instanceof String,"WEB_ACTION_SAVED_STEP_CHANGED");
+        require(savedSteps.put((String)step.receipt().get("operationId"),step)==null,"WEB_ACTION_SAVED_STEP_CHANGED");
+      }
       for(var lease:leases) {
         if("prepared".equals(lease.get("state"))) {
           boolean allocationOnly=false;
@@ -65,7 +70,10 @@ public class WebActionResumeService {
         else require("verified".equals(lease.get("state"))&&lease.get("result_hash") instanceof String,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
         if(lease.get("request_grants_json")!=null) {
           var grants=(List<Map<String,Object>>)FormObservationValidator.read((String)lease.get("request_grants_json")).get("requests");
-          require(grants.stream().noneMatch(g->"draft_save".equals(g.get("effect"))),"WEB_ACTION_RESUME_USE_READBACK");
+          if(grants.stream().anyMatch(g->"draft_save".equals(g.get("effect")))) {
+            var savedStep=savedSteps.remove((String)lease.get("operation_id"));require(savedStep!=null,"WEB_ACTION_RESUME_USE_READBACK");
+            WebActionSavedStep.validate((String)program.get("origin"),lease,savedStep);
+          }
         }
         verified.add(Map.of("operationId",lease.get("operation_id"),"receiptSha256",lease.get("result_hash")));
         var files=lease.get("material_set_json")==null?List.<Map<String,Object>>of():(List<Map<String,Object>>)FormObservationValidator.read((String)lease.get("material_set_json")).get("files");
@@ -74,6 +82,7 @@ public class WebActionResumeService {
       }
       verified.sort(Comparator.comparing(m->(String)m.get("operationId")));
       require(rechecks.isEmpty(),"WEB_ACTION_EFFECT_RECHECK_CHANGED");
+      require(savedSteps.isEmpty(),"WEB_ACTION_SAVED_STEP_CHANGED");
       var supplied=input.acknowledgements().stream().map(a->Map.<String,Object>of("operationId",a.operationId(),"receiptSha256",a.receiptSha256())).sorted(Comparator.comparing(m->(String)m.get("operationId"))).toList();
       require(verified.equals(supplied)&&FormWorkspaceService.hash(supplied).equals(input.receiptsSha256()),"WEB_ACTION_RESUME_ACK_CHANGED");
       var actual=new HashMap<String,String>();for(var item:input.verifiedOperations()) {
@@ -89,6 +98,7 @@ public class WebActionResumeService {
       var proof=new LinkedHashMap<String,Object>();proof.put("siteSessionId",input.siteSessionId().toString());proof.put("pageRevision",input.pageRevision());
       proof.put("receiptsSha256",input.receiptsSha256());proof.put("acknowledgements",supplied);proof.put("verifiedOperations",json.convertValue(input.verifiedOperations(),List.class));proof.put("materialScopeHash",input.materialScopeHash());
       if(!recheckedLeases.isEmpty())proof.put("effectRechecks",json.convertValue(input.effectRechecks(),List.class));
+      if(input.savedSteps()!=null&&!input.savedSteps().isEmpty())proof.put("savedSteps",json.convertValue(input.savedSteps(),List.class));
       work.jdbc.update("INSERT INTO automation_action_resume(id,program_id,job_id,member_id,device_id,request_hash,previous_lease_hash,renewed_lease_hash,prior_result_json,prior_program_result_hash,proof_json,next_sequence,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           input.resumeId().toString(),input.programId().toString(),job,owner,device,requestHash,oldJob.get("lease_hash"),FormObservationValidator.hash(newToken),oldJob.get("result_json"),program.get("result_hash"),FormObservationValidator.canonical(proof),sequence,Timestamp.from(now()),Timestamp.from(until));
       // 원래 실패 영수증/result_hash는 그대로 둔다. 같은 트랜잭션의 재개 원장에 후속 확인 근거를 보존한다.
