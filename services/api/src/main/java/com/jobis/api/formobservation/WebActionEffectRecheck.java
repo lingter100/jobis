@@ -11,7 +11,7 @@ final class WebActionEffectRecheck {
     if(!valid)throw new FormWorkspaceService.Failure(409,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
   }
   static void validate(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
-    if("same_live_selected_value".equals(proof.verification())){validateSelection(origin,lease,proof);return;}
+    if(List.of("same_live_selected_value","same_live_rejected_option").contains(proof.verification())){validateSelection(origin,lease,proof);return;}
     require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
         &&"upload".equals(lease.get("action_name"))&&lease.get("material_set_json")==null);
     var receipt=proof.receipt();
@@ -41,6 +41,9 @@ final class WebActionEffectRecheck {
   }
   private static void validateSelection(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
     var receipt=proof.receipt();
+    boolean rejected="same_live_rejected_option".equals(proof.verification());
+    if(rejected)require("select".equals(receipt.get("action"))&&"PC_INPUT_OPTION_REQUIRES_REVIEW".equals(receipt.get("errorCode"))
+        &&FormWorkspaceService.hash("").equals(proof.stateSha256())&&!Boolean.TRUE.equals(receipt.get("verified")));
     require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
         &&List.of("fill","select").contains(lease.get("action_name"))&&lease.get("material_set_json")==null
         &&lease.get("plan_hash") instanceof String&&lease.get("material_ref") instanceof String ref&&ref.startsWith("profile:")
@@ -49,7 +52,7 @@ final class WebActionEffectRecheck {
         &&Objects.equals(receipt.get("operationId"),lease.get("operation_id"))&&Objects.equals(receipt.get("action"),lease.get("action_name"))
         &&Objects.equals(receipt.get("materialRef"),lease.get("material_ref"))&&Objects.equals(receipt.get("elementRef"),lease.get("element_ref"))
         &&Objects.equals(proof.sourceSha256(),lease.get("material_hash"))&&Objects.equals(receipt.get("sourceSha256"),proof.sourceSha256())
-        &&"needs_review".equals(receipt.get("status"))&&("PC_EXACT_FILL_MISMATCH".equals(receipt.get("errorCode"))
+        &&"needs_review".equals(receipt.get("status"))&&(rejected||"PC_EXACT_FILL_MISMATCH".equals(receipt.get("errorCode"))
           ||"select".equals(receipt.get("action"))&&"PC_GENERIC_ACTION_UNCONFIRMED".equals(receipt.get("errorCode")))
         &&Boolean.TRUE.equals(receipt.get("writeAttempted"))&&Boolean.FALSE.equals(receipt.get("submissionAuthorized"))
         &&!Boolean.TRUE.equals(receipt.get("saveRequested"))&&!Boolean.TRUE.equals(receipt.get("stepSaveRequested"))
