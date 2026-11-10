@@ -181,10 +181,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
           (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
-        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,text)=>{
+        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
           const probe=element.cloneNode(false);probe.removeAttribute('id');probe.removeAttribute('name');probe.value=text;
+          // 사이트의 공개 숫자 계약과 decimal 표시가 함께 확인된 경우만 기본 step=1을 보정한다.
+          // 실제 입력칸은 바꾸지 않으며 명시 step·범위·기타 validity는 그대로 검사한다.
+          if(allowImplicitDecimalStep&&element.type==='number'&&element.inputMode==='decimal'&&
+            !element.hasAttribute('step')&&probe.validity.stepMismatch)probe.step='any';
           return probe.value===text&&probe.validity.valid;
-        },inputText),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
+        },{text:inputText,allowImplicitDecimalStep:context.protocol?.allowImplicitDecimalStep?.(target)===true}),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
         if(['date','month'].includes(meta.type)) genericRequire((meta.type==='date'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/).test(material.text) &&
           !Number.isNaN(Date.parse(material.text)) && (!meta.min||material.text>=meta.min)&&(!meta.max||material.text<=meta.max),'PC_GENERIC_DATE_REQUIRES_REVIEW');
       }

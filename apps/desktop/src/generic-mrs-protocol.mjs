@@ -353,6 +353,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   },
   canSelect:async t=>{const b=t.protocolBinding;if(!b.complex||b.complex.mode!=='dropdown')return false;
    await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},
+  allowImplicitDecimalStep:t=>t.protocolBinding?.complex?.mode==='number',
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
   reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},
   fill:async(t,text,check)=>{if(t.protocolBinding.question){await check();await t.handle.fill(text,{timeout:5000});return;}
