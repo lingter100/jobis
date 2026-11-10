@@ -124,6 +124,8 @@ export class PcAgent {
       const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
       const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
       await reservation?.close();
+      this.statusValue.lastJob='기존 입력을 확인했어요. 같은 지원서에서 남은 항목을 이어서 처리합니다.';
+      this.publish('observing',this.statusValue.lastJob);
       await this.executeGenericInput(retained.job,retained);
     }finally{await reservation?.release();this.controller=null;this.cycling=false;this.schedule(5000);}
     }finally{this.resumePending=false;}

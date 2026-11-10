@@ -121,3 +121,15 @@ test('내장 앱과 같은 PcAgent 자동 수신에서 공통 작업을 승인 �
     }finally{clearTimeout(timeout);await agent.stop();}
   }
 });
+
+
+test('읽기 대조와 중앙 재개가 끝난 뒤에만 화면을 실행 중으로 정정한다',async()=>{
+  const agent=new PcAgent({read:async()=>null,write:async()=>{}},()=>{},'NO_BROWSER_ALLOWED',async()=>'100');
+  agent.stopped=false;agent.device={ownerId:'100',deviceId:randomUUID()};agent.schedule=()=>{};
+  agent.statusValue.state='paused_unsaved';const calls=[],job={id:randomUUID()};
+  agent.interaction={reserveResume:async()=>({close:async()=>calls.push('close'),release:async()=>{}})};
+  agent.client={actionCall:async()=>{assert.equal(agent.status().state,'paused_unsaved');calls.push('central');return{};}};
+  agent.pausedGeneric={inspect:async()=>({job,proof:{}}),take:async()=>{calls.push('readback');return{job};}};
+  agent.executeGenericInput=async()=>{assert.equal(agent.status().state,'observing');assert.match(agent.status().lastJob,/남은 항목/);calls.push('execute');};
+  await agent.resumeGenericInput(job);assert.deepEqual(calls,['central','readback','close','execute']);
+});
