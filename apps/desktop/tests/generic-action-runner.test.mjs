@@ -70,7 +70,7 @@ test('결과 보고 거절은 원래 실행 오류와 분리하고 failed 계약
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
-  const html=(value=storedName,optional=false)=>`<label>Name<input ${optional?'':'required'} name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label>${optional?'<label hidden>Hidden<input></label><label>Disabled<input disabled></label>':''}<button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
+  const html=(value=storedName,optional=false)=>`<label>Name<input ${optional?'':'required'} name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label>${optional?'<label hidden>Hidden<input></label><label>Disabled<input disabled></label>':''}<button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1;this.remove()">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
   const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
     request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
     else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/radio'?'<label>A<input type="radio" name="choice" value="a"></label><label>B<input type="radio" name="choice" value="b"></label>':request.url==='/optional'?html('',true):request.url==='/empty'?html(''):html());}});
@@ -122,7 +122,9 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
   const jobs={async event(){return {id:job.id,ownerId:'7',deviceId:device.deviceId,state:'observing'};}};
   const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
   let opens=0,readbacks=0;
-  const openPage=async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);return {page,close:()=>context.close()};};
+  // 첫 시나리오는 단일 단계 저장이다. 아래 다단계 시나리오에서는 Next를 그대로 검증한다.
+  const openPage=async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);
+    await page.getByRole('button',{name:'Next',exact:true}).evaluate(e=>e.remove());return {page,close:()=>context.close()};};
   const openReadback=async()=>{readbacks++;const context=await browser.newContext(),page=await context.newPage();
     await context.route('**/*',route=>route.request().method()==='GET'?route.continue():route.abort());await page.goto(job.applicationUrl);
     return {page,audit:()=>({readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0}),close:()=>context.close()};};
@@ -249,7 +251,8 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     // 거절한 저장을 후보에서 제외하며 모델이 이전 ref를 다시 내도 실행 권한을 만들지 않는다.
     const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0,blockedSaveRef;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,
-      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(blockedJob.applicationUrl);return{page,close:()=>context.close()};},
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(blockedJob.applicationUrl);
+        await page.getByRole('button',{name:'Next',exact:true}).evaluate(e=>e.remove());return{page,close:()=>context.close()};},
       transport:{program:async()=>({...program,jobId:blockedJob.id}),
         suggest:async(_device,input,body)=>{blockedSuggestions++;
           if(blockedSuggestions===1)blockedSaveRef=body.elements.find(row=>row.name==='Save draft').ref;
