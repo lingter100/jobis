@@ -41,3 +41,27 @@ def test_uncertain_or_unapproved_choice_never_enters_review(change):
         p = json.loads(value['history'][0]); p['fields'][0]['status'] = 'confirmed'; value['history'][0] = json.dumps(p)
     else: value['execution_state']['save_status'] = 'acknowledged'
     assert existing_choice_review_messages(value) is None
+
+
+def test_same_verified_record_limits_comparison_metadata_without_marking_ambiguous_as_confirmed():
+    value=observation();p=json.loads(value['history'][0]);p['fields'][0]['status']='ambiguous';value['history'][0]=json.dumps(p)
+    value['materials']=[{'material_ref':'r1','kind':'profile','label':'학력 · 주간·야간 [승인 이력 묶음 g1]'},
+                        {'material_ref':'r2','kind':'profile','label':'학력 · 전공 구분 [승인 이력 묶음 g1]'},
+                        {'material_ref':'r3','kind':'profile','label':'학력 · 주간·야간 [승인 이력 묶음 g2]'}]
+    before=copy.deepcopy(value);result=existing_choice_review_messages(value)
+    assert json.loads(result[1]['content'])['materials']==value['materials'][:2]
+    assert value==before
+    p['fields'][0]['record']='g4';value['history'][0]=json.dumps(p)
+    assert json.loads(existing_choice_review_messages(value)[1]['content'])['materials']==value['materials']
+
+
+def test_bound_caption_match_keeps_duplicates_and_never_uses_another_record():
+    value=observation();value['elements'][0]['context']='학력 1 전공 1 주간야간'
+    e=value['elements'][0];p=json.loads(value['history'][0]);p['snapshot_sha256']=hashlib.sha256(json.dumps(
+        [[*(e.get(k) or '' for k in ('ref','tag','role','name','context','type')),e['stateSha256']]],ensure_ascii=False,separators=(',',':')).encode()).hexdigest();value['history'][0]=json.dumps(p)
+    value['materials']=[{'material_ref':'r1','kind':'profile','label':'학력 · 원본 · 주간·야간 [승인 이력 묶음 g1]'},
+                        {'material_ref':'r2','kind':'profile','label':'학력 · 원본 · 전공 구분 [승인 이력 묶음 g1]'},
+                        {'material_ref':'r3','kind':'profile','label':'학력 · 원본 · 주간·야간 [승인 이력 묶음 g2]'}]
+    assert json.loads(existing_choice_review_messages(value)[1]['content'])['materials']==value['materials'][:1]
+    value['materials'].append({**value['materials'][0],'material_ref':'r4'})
+    assert len(json.loads(existing_choice_review_messages(value)[1]['content'])['materials'])==3
