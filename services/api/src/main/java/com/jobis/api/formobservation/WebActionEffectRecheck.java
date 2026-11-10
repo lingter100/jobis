@@ -49,7 +49,8 @@ final class WebActionEffectRecheck {
         &&Objects.equals(receipt.get("operationId"),lease.get("operation_id"))&&Objects.equals(receipt.get("action"),lease.get("action_name"))
         &&Objects.equals(receipt.get("materialRef"),lease.get("material_ref"))&&Objects.equals(receipt.get("elementRef"),lease.get("element_ref"))
         &&Objects.equals(proof.sourceSha256(),lease.get("material_hash"))&&Objects.equals(receipt.get("sourceSha256"),proof.sourceSha256())
-        &&"needs_review".equals(receipt.get("status"))&&"PC_EXACT_FILL_MISMATCH".equals(receipt.get("errorCode"))
+        &&"needs_review".equals(receipt.get("status"))&&("PC_EXACT_FILL_MISMATCH".equals(receipt.get("errorCode"))
+          ||"select".equals(receipt.get("action"))&&"PC_GENERIC_ACTION_UNCONFIRMED".equals(receipt.get("errorCode")))
         &&Boolean.TRUE.equals(receipt.get("writeAttempted"))&&Boolean.FALSE.equals(receipt.get("submissionAuthorized"))
         &&!Boolean.TRUE.equals(receipt.get("saveRequested"))&&!Boolean.TRUE.equals(receipt.get("stepSaveRequested"))
         &&!receipt.containsKey("network")&&!receipt.containsKey("networkFailure")&&!receipt.containsKey("fileMaterials"));
