@@ -32,7 +32,7 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
    const specs=[...group.fields,...Array.from({length:20},(_,i)=>mrsMajorFields(group,i)).flat()];
    for(const spec of specs.filter(s=>(valueRejected?['number','month','day']:['school','company','major','catalog','dropdown']).includes(s.mode))){
     const label=group.scope+' '+(index+1)+' '+group.title+' '+(spec.majorIndex===undefined?'':'전공 '+(spec.majorIndex+1)+' ')+spec.title;if(label!==element.name)continue;
-    matches.push({name:group.path+'.'+index+'.'+spec.path,complex:spec,rowIdentity:{sn:group.sn,title:group.title,index},rowPath:group.path+'.'+index+'.',label,option:null,search:true});
+    matches.push({name:group.path+'.'+index+'.'+spec.path,complex:spec,rowIdentity:{sn:group.sn,title:group.title,index},rowPath:group.path+'.'+index+'.',label,option:null,...(valueRejected?{}:{search:true})});
    }}finally{await Promise.all(roots.map(h=>h.dispose()));}
   }
   fail(matches.length===1);const binding=matches[0];

@@ -43,6 +43,7 @@ test('숫자칸 오매칭은 실행권 없이 거절하고 과거 실패는 빈 
   const args={row,receipt,observation:{ownerId:'1',jobId:'job',request:{siteSessionId:'session',sequence:1,pageRevision:receipt.pageRevision,elements:snapshot.observation.elements}},assertOwner:async()=>{}};
   assert.ok(eligibleMrsSelection(receipt));assert.ok(!eligibleMrsSelection({...receipt,network:{writeRequests:1}}));
   const result=await recheckMrsSelectionEffect(args);recordMrsSelectionRecheck(row,result);
+  assert.deepEqual(result.expected.protocol.binding,target.protocolBinding);
   assert.equal(result.proof.verification,'same_live_rejected_value');assert.equal(result.expected.notApplied,true);
   assert.equal(Object.keys(protocol.state.fields).length,0);assert.equal(result.field.status,'ambiguous');assert.deepEqual(receipt,original);assert.equal(writes,0);
   await page.locator('input').fill('20');await assert.rejects(()=>recheckMrsSelectionEffect(args),/RESUME_SELECTION_UNCONFIRMED/);
