@@ -69,6 +69,28 @@ class WebActionMaterialResolverTest {
   private static WebActionInput.Element field() {
     return new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","반복 이력 담당 업무"),WebActionInput.Element.class);
   }
+  @Test void boundRadioCaptionUsesCanonicalFieldWithoutInferringItsSelectedValue() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","야간");
+    var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button",
+        "name","주간","context","학력 1 대학교 전공 1 주간야간","checked",true),WebActionInput.Element.class);
+    // 원본은 야간이다. 현재 주간과 같다고 바꾸지 않고 이후 값 검사에 원본 그대로 넘긴다.
+    assertThat(resolver.select(radio,List.of(original),"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(original);
+    assertThat(original.get("text")).isEqualTo("야간");verifyNoInteractions(gateway);
+  }
+  @Test void radioCaptionRequiresBoundUniqueWholeFieldAndDoesNotUseSubstringOrUnknownAlias() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    for(String context:List.of("학력 1 대학교 전공 1 비주간야간","학력 1 대학교 주야 구분","학력 1 대학교 주간야간 추가질문")) {
+      var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context",context),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(radio,List.of(original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    }
+    var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context","학력 1 주간야간"),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(radio,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(radio,List.of(original,original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(5)).suggestMaterials(any());
+  }
   private static List<Map<String,Object>> materials(int size) {
     var values=new ArrayList<Map<String,Object>>();
     for(int i=0;i<size;i++)values.add(Map.of("kind",i<100?"profile":"answer","materialRef","source:"+i,"label","자료 "+i,"question","질문 "+i,"text","private-original-"+i));

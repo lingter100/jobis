@@ -99,9 +99,26 @@ public class WebActionMaterialResolver {
       // section 접두와 마지막 필드명은 MaterialPreviewService가 저장 schema로 만든 메타데이터다.
       return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
           .flatMap(section->section.fields().stream()).anyMatch(field->field.key().equals(key)
-              &&field.label().equals(element.name())&&label.endsWith(" · "+field.label()));
+              &&canonicalFieldCaption(element,field.label())&&label.endsWith(" · "+field.label()));
     }).toList();
     return matched.size()==1?matched.getFirst():null;
+  }
+  private static boolean canonicalFieldCaption(WebActionInput.Element element,String label) {
+    if(label.equals(element.name()))return true;
+    if(!"radio".equals(element.role())&&!"radio".equals(element.type()))return false;
+    String context=Objects.toString(element.context(),"").strip();
+    if(context.isEmpty())return false;
+    // 라디오 이름은 선택값이고 마지막 문맥은 필드 제목이다. 공백·구두점만 정규화하며 별칭은 추측하지 않는다.
+    String wanted=caption(label);if(wanted.isEmpty())return false;
+    var words=context.split("\\s+");
+    for(int start=0;start<words.length;start++) {
+      String tail=String.join(" ",Arrays.copyOfRange(words,start,words.length));
+      if(caption(tail).equals(wanted))return true;
+    }
+    return false;
+  }
+  private static String caption(String value) {
+    return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC).replaceAll("[\\p{P}\\p{Z}\\s]","");
   }
   @SuppressWarnings("unchecked")
   private Map<String,Object> choose(WebActionInput.Element element,List<Map<String,Object>> materials,WebActionSourceGroups groups,java.util.function.Consumer<ModelObservation> observer) {
