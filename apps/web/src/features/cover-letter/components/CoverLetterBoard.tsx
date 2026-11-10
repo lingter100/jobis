@@ -175,16 +175,16 @@ export function CoverLetterBoard() {
           <p className="text-sm text-[#667085]">저장한 문서는 작성 중에서 확인할 수 있어요.</p>
         </div>
         {view === "board" ? (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {STAGES.map((stage, index) => (
               <section key={stage} aria-label={stage} className="min-w-0">
-                <h3 className="border-b border-[#d8dde5] px-3 pb-3 text-lg font-bold">
+                <h3 className="flex items-center justify-between gap-2 border-b border-[#d8dde5] px-2 pb-2 text-base font-bold">
                   {stage}{" "}
-                  <span className="ml-1 text-base text-[#747b86]">
+                  <span className="rounded-full bg-[#eef2f5] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#475467]">
                     {index === 0 ? letters.length : 0}
                   </span>
                 </h3>
-                <div className="flex min-h-12 items-center justify-center gap-4 text-sm text-[#667085]">
+                <div className="flex min-h-12 items-center justify-center gap-2 text-xs text-[#667085] sm:gap-3">
                   {index === 0 ? (
                     <>
                       <Link
@@ -212,7 +212,7 @@ export function CoverLetterBoard() {
                 {index === 0 && letters.length ? (
                   <DraftList letters={letters} />
                 ) : (
-                  <div className="flex min-h-44 lg:min-h-52 flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-3 py-5 text-center">
+                  <div className="flex min-h-40 lg:min-h-44 flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-3 py-5 text-center">
                     <FileText
                       aria-hidden
                       strokeWidth={1.3}

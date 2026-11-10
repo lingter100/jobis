@@ -300,7 +300,7 @@ function MaterialWorkspace({
           </button>
         </div>
         <div className="flex min-w-0 items-center gap-2">
-          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#dbe3e9] bg-white px-3 py-2">
+          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#dbe3e9] bg-white px-3 py-2 focus-within:border-primary">
             <Search className="size-4 shrink-0 text-[#93a1ad]" aria-hidden />
             <span className="sr-only">자료 검색</span>
             <input
@@ -326,7 +326,7 @@ function MaterialWorkspace({
           삭제 후 7일 이내 복원할 수 있습니다. 영구 삭제한 자료는 복원할 수 없습니다.
         </p>
       )}
-      <div className="mt-3 flex flex-wrap gap-2" aria-label="자료 종류 필터">
+      <div className="mt-3 flex flex-wrap gap-2 border-b border-[#e1e7ed] pb-4" aria-label="자료 종류 필터">
         {[{ value: "ALL", label: "전체" }, ...MATERIAL_CATEGORIES].map((category) => (
           <button
             key={category.value}
@@ -336,7 +336,7 @@ function MaterialWorkspace({
             className={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${filter === category.value ? "border-primary bg-primary text-white" : "border-[#dce3e9] bg-white text-[#657789] hover:border-primary"}`}
           >
             {category.label}
-            <span className="ml-1.5 text-xs opacity-80">
+            <span className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-current/10 px-1 text-xs tabular-nums">
               {category.value === "ALL"
                 ? items.length
                 : items.filter((item) => item.category === category.value).length}
