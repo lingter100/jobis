@@ -1244,7 +1244,13 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
   @Test void uncommittedSearchRecheckKeepsEmptyStateAndOriginalFailure() throws Exception {
     rejectedSelectionRecheck("fill","PC_INPUT_SEARCH_REQUIRES_REVIEW");
   }
+  @Test void invalidNumericValueRecheckKeepsEmptyStateAndOriginalFailure() throws Exception {
+    rejectedSelectionRecheck("fill","PC_INPUT_NUMBER_INVALID","same_live_rejected_value");
+  }
   private void rejectedSelectionRecheck(String action,String error) throws Exception {
+    rejectedSelectionRecheck(action,error,"same_live_rejected_option");
+  }
+  private void rejectedSelectionRecheck(String action,String error,String verification) throws Exception {
     String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",scope="a".repeat(64);
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
     var prepared=readyEducationProgram("school","합성 학교");
@@ -1262,7 +1268,7 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     String original=jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"));
     var resume=resumeInput(prepared,1,List.of(receipt));
     pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PRIOR_ACTION_UNCONFIRMED"));
-    var proof=new LinkedHashMap<String,Object>(Map.of("receipt",receipt,"stateSha256","d".repeat(64),"sourceSha256",material.get("sha256"),"fieldBindingSha256","a".repeat(64),"verification","same_live_rejected_option","writeAttempted",true));
+    var proof=new LinkedHashMap<String,Object>(Map.of("receipt",receipt,"stateSha256","d".repeat(64),"sourceSha256",material.get("sha256"),"fieldBindingSha256","a".repeat(64),"verification",verification,"writeAttempted",true));
     resume.put("effectRechecks",List.of(proof));
     pcAction(prepared,"resume",resume).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_INVALID"));
     proof.put("writeAttempted",false);proof.put("sourceSha256","b".repeat(64));
@@ -1270,6 +1276,9 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     proof.put("sourceSha256",material.get("sha256"));
     pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
     String empty=FormWorkspaceService.hash("");proof.put("stateSha256",empty);
+    proof.put("verification",verification.equals("same_live_rejected_value")?"same_live_rejected_option":"same_live_rejected_value");
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
+    proof.put("verification",verification);
     var values=(List<Map<String,Object>>)resume.get("verifiedOperations");var value=new LinkedHashMap<String,Object>(values.getFirst());value.put("stateSha256",empty);resume.put("verifiedOperations",List.of(value));
     pcAction(prepared,"resume",resume).andExpect(status().isOk());pcAction(prepared,"resume",resume).andExpect(status().isOk());
     assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(FormWorkspaceService.hash(receipt));
