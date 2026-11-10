@@ -168,7 +168,7 @@ export function mrsDomValue(box, spec) {
     return chosen.length === 1 ? chosen[0].textContent.trim() : null;
   }
   if (spec.mode === 'dropdown') {
-    const buttons = [...box.querySelectorAll('button')].filter(e => !e.closest('li') &&
+    const buttons = [...box.querySelectorAll('button')].filter(e => !e.closest('li,[id="dropdown-body"]') &&
       (e.textContent.trim() === spec.placeholder || spec.options.some(o => o.label === e.textContent.trim())));
     if (buttons.length !== 1 || buttons[0].disabled) return null;
     const label = buttons[0].textContent.trim();
@@ -330,7 +330,7 @@ export async function applyMrsComplex(page,target,text,check) {
     try {const matched=[];for(const h of handles)if((await h.textContent()).trim()===text)matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
   } else if(spec.mode==='dropdown') {
     const handles=await target.handle.$$('button');
-    try {const matched=[];for(const h of handles)if(await h.evaluate((e,s)=>!e.closest('li')&&(e.textContent.trim()===s.placeholder||s.options.some(o=>o.label===e.textContent.trim())),spec))matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
+    try {const matched=[];for(const h of handles)if(await h.evaluate((e,s)=>!e.closest('li,[id="dropdown-body"]')&&(e.textContent.trim()===s.placeholder||s.options.some(o=>o.label===e.textContent.trim())),spec))matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
     await chooseMrsOption(target.handle,text,false,check);
   } else {
     const input=await target.handle.$(`input[placeholder=${JSON.stringify(spec.placeholder)}]`);require(input);

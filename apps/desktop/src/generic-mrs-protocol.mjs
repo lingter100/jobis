@@ -5,7 +5,7 @@ import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fie
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
 import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
 import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,readRetainedMrsComplex,
- describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat} from './generic-mrs-complex.mjs';
+ describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat,isMrsDropdownAuxiliary} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
 import {mrsQuestionCatalog,describeMrsQuestionElement} from './mrs-question-fields.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
@@ -76,6 +76,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    }
   }
   if(complexCatalog.length){
+   if(await handle.evaluate(isMrsDropdownAuxiliary,complexCatalog))return {nonActionable:true};
    const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
    if(repeat)return {binding:{repeat},meta:{...raw,name:(repeat.label??repeat.title)+' 추가',context:repeat.scope,
     required:raw.required&&repeat.count===0,role:'button',type:'button',genericContainer:false,genericInteraction:true}};

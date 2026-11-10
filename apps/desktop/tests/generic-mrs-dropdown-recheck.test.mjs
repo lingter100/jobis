@@ -55,6 +55,14 @@ test('실패한 드롭다운은 같은 행의 승인 선택값을 읽어 확인�
     snapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'1',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol});
     coverage=createGenericCoverage();await coverage.observe(snapshot,1);
     const target=[...snapshot.targets.values()].find(t=>t.meta.name==='학력 1 대학교 소재지');assert.ok(target);
+    // 열린 메뉴의 필터·선택 항목은 parent combobox의 공개 옵션으로 처리한다.
+    await page.locator('#location').evaluate(e=>{const menu=document.createElement('div');menu.id='dropdown-body';menu.innerHTML='<input><button type="button">서울</button><button type="button">대전</button>';e.after(menu);});
+    const menuSnapshot=await captureGenericActionPage(page,{allowedOrigin:origin,ownerId:'1',jobId:'job',siteSessionId:'session',assertCurrent:async()=>{},protocol});
+    try{
+      assert.equal(menuSnapshot.observation.elements.filter(e=>e.name==='학력 1 대학교 소재지').length,1);
+      assert.ok(!menuSnapshot.observation.elements.some(e=>e.tag==='input'&&e.name===''));
+      assert.ok(!menuSnapshot.observation.elements.some(e=>e.name==='서울'||e.name==='대전'));
+    }finally{await menuSnapshot.close();}
     const material={kind:'profile',sourceRecordRef:'profile:demo',ownerId:'1',jobId:'job',approved:true,materialRef:'profile:demo:location',revision:'1',text:'대전',sha256:genericHash('대전')};
     const receipt={operationId:'a'.repeat(64),action:'select',status:'needs_review',sourceScopeKey:coverage.scope(snapshot,target.element.ref),materialRef:material.materialRef,
       sourceSha256:material.sha256,pageRevision:snapshot.observation.pageRevision,elementRef:target.element.ref,writeAttempted:true,submissionAuthorized:false,errorCode:'PC_GENERIC_ACTION_UNCONFIRMED'};

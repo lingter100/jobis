@@ -68,6 +68,27 @@ export const describeMrsRepeatElement=new Function('element','catalog',`
  return null;
 `);
 
+/** 공개 선택 목록이 연결된 콤보박스의 내부 필터·선택 버튼은 별도 이력 입력칸이 아니다. */
+export const isMrsDropdownAuxiliary=new Function('element','catalog',`
+ const mrsFieldBox=${mrsFieldBox.toString()},mrsRowElements=${mrsRowElements.toString()};
+ const menu=element.closest('[id="dropdown-body"]');if(!menu)return false;
+ for(const group of catalog){
+  const roots=[...element.ownerDocument.querySelectorAll('[id]')].filter(e=>e.id===String(group.sn)&&e.contains(menu));
+  if(roots.length!==1)continue;
+  for(const row of mrsRowElements(roots[0],group.title)){
+   const specs=[...group.fields];
+   for(let i=0;i<20;i++)for(const s of group.majorFields)specs.push({...s,majorIndex:i,path:group.majorPath+'.'+i+'.'+s.path});
+   for(const spec of specs.filter(s=>s.mode==='dropdown')){
+    const box=mrsFieldBox(row,spec);if(!box||!box.contains(menu))continue;
+    const triggers=[...box.querySelectorAll('button')].filter(b=>!b.closest('[id="dropdown-body"],li')&&
+      (b.textContent.trim()===spec.placeholder||spec.options.some(o=>o.label===b.textContent.trim())));
+    if(triggers.length===1)return true;
+   }
+  }
+ }
+ return false;
+`);
+
 export async function genericMrsRepeatHandles(frame,catalog,selector){
  const list=await frame.evaluateHandle(({groups,selector})=>groups.flatMap(g=>{
   const roots=[...document.querySelectorAll('[id]')].filter(e=>e.id===String(g.sn));if(roots.length!==1)return [];
