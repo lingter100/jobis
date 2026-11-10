@@ -31,6 +31,7 @@ public class CoverLetterAiException extends RuntimeException {
     return switch (code) {
       case "COVER_LETTER_AI_INVALID_OUTPUT",
           "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET",
+          "COVER_LETTER_AI_JOB_CONTEXT_NOT_MET",
           "COVER_LETTER_AI_OUTPUT_TRUNCATED",
           "COVER_LETTER_AI_SCHEMA_MISMATCH",
           "COVER_LETTER_AI_CONTENT_FILTERED" ->
