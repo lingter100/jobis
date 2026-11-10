@@ -21,6 +21,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.coverletterai.CoverLetterAiGateway;
 import com.jobis.api.coverletterai.CoverLetterAiResult;
+import com.jobis.api.coverletterai.CoverLetterAiTestErrors;
 import com.jobis.api.membership.toss.TossPayment;
 import com.jobis.api.membership.toss.TossPaymentsClient;
 import com.jobis.api.membership.toss.TossPaymentsException;
@@ -303,26 +304,29 @@ class MembershipRefundIntegrationTest {
   }
 
   @Test
-  void failedAiRequestDoesNotBlockRefund() throws Exception {
+  void failureBeforeReachingModelDoesNotBlockRefund() throws Exception {
     String orderId = paidOrder(1);
-    // 길이가 맞지 않는 결과는 기존 검증에서 502로 막혀 회원에게 전달되지 않는다(341 테스트와 같은 실패 방식).
-    when(gateway.generate(any(), anyString()))
-        .thenReturn(
-            new CoverLetterAiResult(
-                "gpt-5.4-nano",
-                ANSWER,
-                ANSWER.length() + 1, 630, 679,
-                700,
-                List.of("이유"),
-                List.of(),
-                List.of(),
-                false));
+    // AI 서비스 연결 실패는 모델을 부르지 않았으므로 이용권 AI 요청 수를 되돌린다.
+    when(gateway.generate(any(), anyString())).thenThrow(CoverLetterAiTestErrors.unavailable());
     when(toss.cancel(anyString(), anyString(), anyLong(), anyString())).thenReturn(canceled(orderId));
 
-    suggest(1, "draft").andExpect(status().isBadGateway());
+    suggest(1, "draft").andExpect(status().isServiceUnavailable());
 
     assertThat(periodAiCount(orderId)).isZero();
     cancel(1, orderId, null).andExpect(status().isOk());
+  }
+
+  @Test
+  void failureAfterModelCallCountsAsAiUseForRefund() throws Exception {
+    String orderId = paidOrder(1);
+    // 분량 미달은 모델을 호출한 뒤의 실패라 토큰을 썼으므로 "AI 사용"으로 본다.
+    when(gateway.generate(any(), anyString())).thenThrow(CoverLetterAiTestErrors.lengthTargetNotMet());
+
+    suggest(1, "draft");
+
+    assertThat(periodAiCount(orderId)).isEqualTo(1);
+    cancel(1, orderId, null).andExpect(refused("AI_USED"));
+    verify(toss, never()).cancel(anyString(), anyString(), anyLong(), anyString());
   }
 
   @Test

@@ -1,5 +1,6 @@
 package com.jobis.api.membership;
 
+import com.jobis.api.coverletterai.CoverLetterAiException;
 import com.jobis.api.coverletterai.CoverLetterAiInput;
 import com.jobis.api.coverletterai.CoverLetterAiService;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -15,6 +16,8 @@ import org.springframework.stereotype.Component;
  * <p>{@link CoverLetterAiService}의 코드를 바꾸지 않고, 빈을 감싸 {@code generate(memberId, input, requestId)}
  * 호출 앞뒤에서 {@link AiUsageService}를 부른다. 순서는 하루 한도 검사 → 기존 1분 5건·동시 1건 제한과 AI 호출(원래
  * 메서드) → 결과를 받으면 complete, 예외면 cancel이다. 한도를 넘으면 원래 메서드를 부르지 않아 AI 서비스도 호출하지 않는다.
+ * 단, 모델을 이미 호출한 뒤의 실패({@link CoverLetterAiException#modelCalled()}, 예: 분량 미달·출력 형식 오류)는 GMS 토큰을
+ * 썼으므로 사용량으로 남긴다(S15P31B103-344).
  * {@code jobis.membership.ai-daily-limit-enabled=false}이면 등록하지 않는다(공용 테스트 설정).
  */
 @Component
@@ -51,7 +54,11 @@ public class CoverLetterAiDailyLimit implements BeanPostProcessor {
       try {
         result = invocation.proceed();
       } catch (Throwable failure) {
-        usage.cancel(ticket);
+        if (failure instanceof CoverLetterAiException error && error.modelCalled()) {
+          usage.complete(ticket);
+        } else {
+          usage.cancel(ticket);
+        }
         throw failure;
       }
       usage.complete(ticket);

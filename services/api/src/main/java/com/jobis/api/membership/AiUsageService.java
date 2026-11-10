@@ -12,8 +12,8 @@ import org.springframework.stereotype.Service;
  * 등급별 하루 AI 한도를 검사하고 사용량을 센다 (WF-MEM-01, ADR-0149).
  *
  * <p>AI 서비스를 부르기 전에 {@link #acquire}로 오늘 횟수를 1 올린다. 올리는 UPDATE가 {@code request_count < 한도}일
- * 때만 성공하므로 동시에 요청이 몰려도 한도를 넘지 않는다. 결과를 받으면 {@link #complete}, 실패하면 {@link #cancel}로
- * 되돌려 결과를 받은 요청만 사용량으로 남긴다.
+ * 때만 성공하므로 동시에 요청이 몰려도 한도를 넘지 않는다. 결과를 받았거나 모델을 이미 호출한 뒤 실패하면 {@link #complete},
+ * 모델에 닿지 못한 실패면 {@link #cancel}로 되돌린다(S15P31B103-344).
  *
  * <p>PLUS 기간 중이면 그 기간의 AI 요청 수(환불 판단용)도 요청을 <b>시작할 때</b> 올리고 실패하면 되돌린다(S15P31B103-344).
  * 결과를 받은 뒤에 올리면 AI 요청이 진행 중인 순간의 환불이 "AI 0회"로 통과할 수 있기 때문이다. 환불은 기간 행을 잠근 채 이 수를
@@ -82,12 +82,12 @@ public class AiUsageService {
     return ticket;
   }
 
-  /** 결과를 받은 요청. 오늘 횟수와 기간 AI 요청 수는 acquire에서 이미 올렸으므로 그대로 둔다. */
+  /** 결과를 받았거나 모델을 호출한 뒤 실패한 요청. 오늘 횟수와 기간 AI 요청 수는 acquire에서 이미 올렸으므로 그대로 둔다. */
   public void complete(Ticket ticket) {
     // 시작할 때 센 값을 확정한다. 따로 바꿀 것이 없다.
   }
 
-  /** 결과를 받지 못한 요청. acquire에서 올린 오늘 횟수와 기간 AI 요청 수를 되돌린다. */
+  /** 모델에 닿지 못한 요청. acquire에서 올린 오늘 횟수와 기간 AI 요청 수를 되돌린다. */
   public void cancel(Ticket ticket) {
     if (ticket.periodId() != null) {
       jdbc.update(

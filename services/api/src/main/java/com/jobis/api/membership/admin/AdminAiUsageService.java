@@ -17,8 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * 회원별·날짜별·작업별 AI 사용량 조회 (WF-ADM-12, SC-33). 날짜는 한국 시간 기준이고 범위는 최대 31일이다. 결과를 받은 요청만 센
- * {@code ai_usage}를 읽으며 요청 본문은 저장하지도 보여 주지도 않는다. 이메일은 가린 값만 준다.
+ * 회원별·날짜별·작업별 AI 사용량 조회 (WF-ADM-12, SC-33). 날짜는 한국 시간 기준이고 범위는 최대 31일이다. 결과를 받았거나 모델을
+ * 호출한 뒤 실패한 요청을 센 {@code ai_usage}(ADR-0157)를 읽으며 요청 본문은 저장하지도 보여 주지도 않는다. 이메일은 가린 값만 준다.
  */
 @Service
 public class AdminAiUsageService {

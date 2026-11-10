@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.coverletterai.CoverLetterAiGateway;
 import com.jobis.api.coverletterai.CoverLetterAiResult;
+import com.jobis.api.coverletterai.CoverLetterAiTestErrors;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -213,13 +214,24 @@ class MembershipIntegrationTest {
   }
 
   @Test
-  void failedAiResultDoesNotCountUsage() throws Exception {
-    // 길이가 맞지 않는 결과는 기존 검증에서 502로 막히고 화면에 전달되지 않는다.
+  void failureAfterModelCallCountsUsage() throws Exception {
+    // 글자 수가 맞지 않는 결과는 기존 검증에서 502로 막히지만 모델은 이미 호출해 토큰을 썼다(S15P31B103-344).
     when(gateway.generate(any(), anyString()))
         .thenReturn(
             new CoverLetterAiResult(
                 "gpt-5.4-nano", ANSWER, ANSWER.length() + 1, 630, 679, 700, List.of("이유"), List.of(), List.of(), false));
     suggest(1, "draft").andExpect(status().isBadGateway());
+    assertThat(used(1, "DRAFT")).isEqualTo(1);
+
+    when(gateway.generate(any(), anyString())).thenThrow(CoverLetterAiTestErrors.lengthTargetNotMet());
+    suggest(1, "draft");
+    assertThat(used(1, "DRAFT")).isEqualTo(2);
+  }
+
+  @Test
+  void failureBeforeReachingModelDoesNotCountUsage() throws Exception {
+    when(gateway.generate(any(), anyString())).thenThrow(CoverLetterAiTestErrors.unavailable());
+    suggest(1, "draft").andExpect(status().isServiceUnavailable());
     assertThat(used(1, "DRAFT")).isZero();
   }
 
