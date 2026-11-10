@@ -55,6 +55,34 @@ public class CoverLetterAiException extends RuntimeException {
         "AI 답변이 목표 분량에 미치지 못했습니다. 다시 생성해 주세요.");
   }
 
+  static CoverLetterAiException jobContextNotMet() {
+    return new CoverLetterAiException(
+        HttpStatus.BAD_GATEWAY,
+        "COVER_LETTER_AI_JOB_CONTEXT_NOT_MET",
+        "AI 답변이 실제 공고와 저장 경험을 충분히 연결하지 못했습니다. 다시 생성해 주세요.");
+  }
+
+  static CoverLetterAiException postingNotFound() {
+    return new CoverLetterAiException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        "COVER_LETTER_AI_POSTING_NOT_FOUND",
+        "선택한 채용 공고를 확인할 수 없습니다.");
+  }
+
+  static CoverLetterAiException positionNotFound() {
+    return new CoverLetterAiException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        "COVER_LETTER_AI_POSITION_NOT_FOUND",
+        "선택한 공고에서 해당 직무를 확인할 수 없습니다.");
+  }
+
+  static CoverLetterAiException postingUnavailable() {
+    return new CoverLetterAiException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "COVER_LETTER_AI_POSTING_UNAVAILABLE",
+        "채용 공고 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  }
+
   static CoverLetterAiException outputTruncated() {
     return new CoverLetterAiException(
         HttpStatus.BAD_GATEWAY,

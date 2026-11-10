@@ -2,28 +2,37 @@ package com.jobis.api.coverletterai;
 
 import com.jobis.api.experience.ExperienceService;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 @Service
 public class CoverLetterAiService {
   private final ExperienceService experiences;
   private final CoverLetterAiGateway gateway;
+  private final CoverLetterPostingGateway postings;
   private final CoverLetterAiUsageGuard usageGuard;
 
   public CoverLetterAiService(
       ExperienceService experiences,
       CoverLetterAiGateway gateway,
+      CoverLetterPostingGateway postings,
       CoverLetterAiUsageGuard usageGuard) {
     this.experiences = experiences;
     this.gateway = gateway;
+    this.postings = postings;
     this.usageGuard = usageGuard;
   }
 
   public CoverLetterAiResult generate(long memberId, CoverLetterAiInput input, String requestId) {
     usageGuard.acquire(memberId);
     try {
+      var jobPosting =
+          hasText(input.postingId())
+              ? postings.load(input.postingId().strip(), input.positionId().strip())
+              : null;
       var selected =
           experiences.list(memberId).stream()
               .limit(20)
@@ -41,12 +50,14 @@ public class CoverLetterAiService {
       var request =
           new CoverLetterAiGateway.Request(
               input.question().strip(),
-              clip(input.jobContext(), 500),
+              jobPosting == null ? clip(input.jobContext(), 500) : "",
+              jobPosting,
               input.maxLength(),
               input.mode(),
               input.currentAnswer() == null ? "" : input.currentAnswer(),
               selected);
-      return validate(gateway.generate(request, requestId), selected, input.maxLength());
+      return validate(
+          gateway.generate(request, requestId), selected, jobPosting, input.maxLength());
     } finally {
       usageGuard.release(memberId);
     }
@@ -55,6 +66,7 @@ public class CoverLetterAiService {
   private CoverLetterAiResult validate(
       CoverLetterAiResult result,
       List<CoverLetterAiGateway.Experience> selected,
+      CoverLetterAiGateway.JobPosting jobPosting,
       int maxLength) {
     if (result == null
         || result.model() == null
@@ -64,6 +76,8 @@ public class CoverLetterAiService {
         || result.answer().isBlank()
         || result.reasons() == null
         || result.evidence() == null
+        || result.usedExperienceIds() == null
+        || result.matchedJobRequirementIds() == null
         || result.missingInformation() == null) throw CoverLetterAiException.invalidOutput();
     // HTML textarea maxlength와 JavaScript String.length가 사용하는 UTF-16 코드 단위로 검증한다.
     int characters = result.answer().length();
@@ -95,6 +109,23 @@ public class CoverLetterAiService {
                         titles.get(item.experienceId()),
                         validatedTextList(item.usedFacts(), 0, 8, 500)))
             .toList();
+    var usedExperienceIds =
+        evidence.stream()
+            .map(CoverLetterAiResult.Evidence::experienceId)
+            .distinct()
+            .toList();
+    validatedIdList(result.usedExperienceIds(), 20);
+    validatedIdList(result.matchedJobRequirementIds(), 64);
+    Set<String> allowedRequirementIds = requirementIds(jobPosting);
+    var matchedJobRequirementIds =
+        result.matchedJobRequirementIds().stream()
+            .filter(allowedRequirementIds::contains)
+            .distinct()
+            .toList();
+    if (!allowedRequirementIds.isEmpty()
+        && (matchedJobRequirementIds.isEmpty() || !selected.isEmpty() && evidence.isEmpty())) {
+      throw CoverLetterAiException.jobContextNotMet();
+    }
     return new CoverLetterAiResult(
         result.model(),
         result.answer(),
@@ -104,8 +135,11 @@ public class CoverLetterAiService {
         maxLength,
         reasons,
         evidence,
+        usedExperienceIds,
+        matchedJobRequirementIds,
         missingInformation,
-        result.safetyTrimmed());
+        result.safetyTrimmed(),
+        result.corrected());
   }
 
   private static int minimumLength(int maxLength) {
@@ -127,6 +161,33 @@ public class CoverLetterAiService {
       }
     }
     return List.copyOf(values);
+  }
+
+  private static void validatedIdList(List<String> values, int maxItems) {
+    if (values == null || values.size() > maxItems) throw CoverLetterAiException.invalidOutput();
+    for (String value : values) {
+      if (value == null || value.isBlank() || value.length() > 100) {
+        throw CoverLetterAiException.invalidOutput();
+      }
+    }
+  }
+
+  private static Set<String> requirementIds(CoverLetterAiGateway.JobPosting posting) {
+    if (posting == null) return Set.of();
+    var ids = new LinkedHashSet<String>();
+    if (hasText(posting.description())) ids.add("posting-description");
+    addIndexedIds(ids, "responsibility-", posting.responsibilities());
+    addIndexedIds(ids, "qualification-", posting.qualifications());
+    addIndexedIds(ids, "preferred-qualification-", posting.preferredQualifications());
+    return Set.copyOf(ids);
+  }
+
+  private static void addIndexedIds(Set<String> ids, String prefix, List<String> values) {
+    for (int index = 0; index < values.size(); index++) ids.add(prefix + (index + 1));
+  }
+
+  private static boolean hasText(String value) {
+    return value != null && !value.isBlank();
   }
 
   private static String clip(String value, int maxCodePoints) {
