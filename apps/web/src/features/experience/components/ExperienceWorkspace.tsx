@@ -442,7 +442,7 @@ function ExperienceEditor({
                   </button>
                 ))}
                 {visibleEntries.length === 0 && (
-                  <div className="flex min-h-52 flex-col items-center justify-center px-4 py-10 text-center lg:min-h-64">
+                  <div className="flex min-h-44 flex-col items-center justify-center px-4 py-6 text-center lg:min-h-52">
                     <BookOpen aria-hidden className="mx-auto mb-5 size-10 text-[#89929e]" />
                     <p className="text-lg font-bold text-[#252936]">
                       {query
@@ -477,7 +477,7 @@ function ExperienceEditor({
             className="flex min-w-0 flex-col bg-white p-5 md:px-7 md:py-5"
             aria-busy={locked}
           >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#edf0f3] pb-3">
               <h2 className="flex items-center gap-2 text-lg font-bold">
                 <FileText className="size-5 text-primary" />
                 {exists ? "경험 수정" : "새 경험"}
@@ -624,7 +624,7 @@ function ExperienceEditor({
             )}
             <fieldset
               disabled={locked}
-              className={preview ? "hidden" : "space-y-4 disabled:opacity-60"}
+              className={preview ? "hidden" : "space-y-3 disabled:opacity-60"}
             >
               <div className="grid items-end gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
                 <label className="block text-sm font-medium">
@@ -680,7 +680,7 @@ function ExperienceEditor({
                     type="button"
                     aria-pressed={writingStyle === "guided"}
                     onClick={() => setWritingStyle("guided")}
-                    className={`border-b-2 px-5 py-3 text-sm font-semibold transition ${writingStyle === "guided" ? "border-primary text-primary" : "border-transparent text-[#728093] hover:text-[#344054]"}`}
+                    className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${writingStyle === "guided" ? "border-primary text-primary" : "border-transparent text-[#728093] hover:text-[#344054]"}`}
                   >
                     항목별로 정리
                   </button>
@@ -688,7 +688,7 @@ function ExperienceEditor({
                     type="button"
                     aria-pressed={writingStyle === "free"}
                     onClick={() => setWritingStyle("free")}
-                    className={`border-b-2 px-5 py-3 text-sm font-semibold transition ${writingStyle === "free" ? "border-primary text-primary" : "border-transparent text-[#728093] hover:text-[#344054]"}`}
+                    className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${writingStyle === "free" ? "border-primary text-primary" : "border-transparent text-[#728093] hover:text-[#344054]"}`}
                   >
                     자유롭게 기록
                   </button>
@@ -903,7 +903,7 @@ function ExperienceEditor({
                 )}
               </div>
             )}
-            <div className="sticky bottom-0 z-10 -mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-white/95 px-5 py-2 backdrop-blur md:-mx-7 md:px-7">
+            <div className="-mx-5 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e7eb] bg-white px-5 py-2 md:-mx-7 md:px-7">
               <div>
                 {exists && (
                   <button
