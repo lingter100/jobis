@@ -32,6 +32,8 @@ public class HttpTossPaymentsClient implements TossPaymentsClient {
   private static final Set<String> UNKNOWN_CODES =
       Set.of(
           "ALREADY_PROCESSED_PAYMENT",
+          "ALREADY_CANCELED_PAYMENT",
+          "FORBIDDEN_CONSECUTIVE_REQUEST",
           "IDEMPOTENT_REQUEST_PROCESSING",
           "INVALID_API_KEY",
           "UNAUTHORIZED_KEY",
@@ -61,6 +63,25 @@ public class HttpTossPaymentsClient implements TossPaymentsClient {
     body.put("amount", amount);
     HttpRequest request =
         authorized(uri("/v1/payments/confirm"), properties.confirmTimeout())
+            .header("Content-Type", "application/json")
+            .header("Idempotency-Key", idempotencyKey)
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    mapper.writeValueAsString(body), StandardCharsets.UTF_8))
+            .build();
+    return send(request);
+  }
+
+  @Override
+  public TossPayment cancel(
+      String paymentKey, String cancelReason, long refundableAmount, String idempotencyKey) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("cancelReason", cancelReason);
+    body.put("refundableAmount", refundableAmount);
+    HttpRequest request =
+        authorized(
+                uri("/v1/payments/" + URLEncoder.encode(paymentKey, StandardCharsets.UTF_8) + "/cancel"),
+                properties.confirmTimeout())
             .header("Content-Type", "application/json")
             .header("Idempotency-Key", idempotencyKey)
             .POST(
@@ -157,6 +178,20 @@ public class HttpTossPaymentsClient implements TossPaymentsClient {
       }
     }
     JsonNode failure = node.get("failure");
+    Instant canceledAt = null;
+    JsonNode cancels = node.get("cancels");
+    if (cancels != null && cancels.isArray()) {
+      for (JsonNode cancel : cancels) {
+        String value = text(cancel, "canceledAt");
+        if (value == null) continue;
+        try {
+          Instant at = OffsetDateTime.parse(value).toInstant();
+          if (canceledAt == null || at.isAfter(canceledAt)) canceledAt = at;
+        } catch (Exception error) {
+          throw new TossPaymentsException.Unknown("INVALID_RESPONSE", "토스페이먼츠 취소 시각을 해석하지 못했습니다.");
+        }
+      }
+    }
     return new TossPayment(
         paymentKey,
         orderId,
@@ -165,7 +200,8 @@ public class HttpTossPaymentsClient implements TossPaymentsClient {
         text(node, "method"),
         approvedAt,
         failure == null ? null : text(failure, "code"),
-        failure == null ? null : text(failure, "message"));
+        failure == null ? null : text(failure, "message"),
+        canceledAt);
   }
 
   private static String text(JsonNode node, String field) {

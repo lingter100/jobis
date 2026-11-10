@@ -11,6 +11,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -36,12 +37,15 @@ public class MembershipOrderService {
   static final Duration REFUND_WINDOW = Duration.ofDays(7);
   /** 결제위젯 customerKey. 회원을 알아볼 수 있는 값을 토스에 보내지 않는다(비회원 결제). */
   static final String CUSTOMER_KEY = "ANONYMOUS";
+  /** 환불 사유를 비워 두면 토스 필수 값 cancelReason에 쓰는 문구. */
+  static final String DEFAULT_CANCEL_REASON = "회원 요청 환불";
 
   private static final String SELECT_ORDER =
       """
       SELECT o.id, o.member_id, o.order_name, o.amount, o.period_days, o.test_payment, o.status,
              o.payment_key, o.method, o.approved_at, o.canceled_at, o.created_at,
              p.id AS period_id, p.ai_request_count, p.revoked_at AS period_revoked_at,
+             p.revoke_reason AS period_revoke_reason,
              EXISTS (
                SELECT 1 FROM member_membership l
                WHERE p.id IS NOT NULL AND l.member_id=o.member_id AND l.revoked_at IS NULL
@@ -158,6 +162,147 @@ public class MembershipOrderService {
     return new OrderPage(items, page, size, hasNext);
   }
 
+  /**
+   * 회원 직접 전액 환불 (WF-MEM-04, ADR-0149 결정 7, S15P31B103-344). 조건: 결제 완료, 승인 후 7일 이내, 그 이용 기간의 AI
+   * 요청 0회, 그 뒤에 이어진 기간 없음.
+   *
+   * <p>회원 행·주문 행·기간 행을 잠근 트랜잭션에서 조건을 확인하고 기간을 REFUND로 먼저 회수한다. 토스 응답을 기다리는 동안 AI를
+   * 쓰지 못하게 하려는 것이며, 토스 호출 중에는 DB 잠금을 쥐지 않는다. 토스가 취소하면 주문을 CANCELED로 바꾸고, 거절하면 회수를
+   * 되돌린다. 결과를 알 수 없으면 조회로 확인하고, 그래도 모르면 "환불 처리 중"(주문 PAID + 기간 REFUND 회수)으로 두고 503을
+   * 준다. 같은 요청을 다시 보내면 조건 검사 없이 같은 멱등 키로 결과를 다시 확인한다.
+   */
+  public Confirmed cancel(long memberId, String orderId, String reason) {
+    OrderRow order = find(memberId, orderId);
+    if ("CANCELED".equals(order.status())) return confirmed(memberId, order);
+    String cancelReason =
+        reason == null || reason.isBlank() ? DEFAULT_CANCEL_REASON : truncate(reason.strip(), 200);
+    if (!toss.configured()) throw MembershipOrderException.notConfigured();
+
+    RefundAttempt attempt = transaction.execute(status -> beginRefund(memberId, orderId));
+    if (attempt == null) return confirmed(memberId, find(memberId, orderId));
+    String key = cancelIdempotencyKey(orderId, attempt.revokedAt());
+
+    TossPayment payment;
+    try {
+      payment = tossClient.cancel(attempt.paymentKey(), cancelReason, attempt.amount(), key);
+    } catch (TossPaymentsException.Rejected rejected) {
+      log.info("멤버십 환불 거절 orderId={} code={}", orderId, rejected.code());
+      restoreRefundedPeriod(memberId, attempt);
+      throw MembershipOrderException.refundNotAllowed(
+          "PAYMENT_NOT_CANCELABLE", rejected.code(), rejected.getMessage());
+    } catch (TossPaymentsException.Unknown unknown) {
+      log.warn("멤버십 환불 결과 불명, 조회로 확인 orderId={} code={}", orderId, unknown.code());
+      payment = lookup(orderId, attempt.paymentKey());
+    }
+
+    if (!orderId.equals(payment.orderId()) || !attempt.paymentKey().equals(payment.paymentKey())) {
+      log.error("멤버십 환불 결제 정보가 주문과 다름 orderId={}", orderId);
+      throw MembershipOrderException.unavailable();
+    }
+    if (payment.canceled()) return finishRefund(memberId, orderId, cancelReason, payment);
+    if (payment.done()) {
+      // 취소되지 않은 것이 확인됐다. 회수를 되돌리고 다시 시도하게 한다.
+      log.warn("멤버십 환불이 적용되지 않음 orderId={}", orderId);
+      restoreRefundedPeriod(memberId, attempt);
+      throw MembershipOrderException.unavailable();
+    }
+    log.error("멤버십 환불 중 예상하지 못한 결제 상태 orderId={} status={}", orderId, payment.status());
+    throw MembershipOrderException.unavailable();
+  }
+
+  /**
+   * 잠근 상태에서 환불 조건을 확인하고 기간을 먼저 회수한다. 이미 환불 처리 중이면 그 시도를 이어서 쓴다. 이미 취소됐으면 null.
+   */
+  private RefundAttempt beginRefund(long memberId, String orderId) {
+    memberships.lockMember(memberId);
+    jdbc.query(
+        "SELECT id FROM membership_order WHERE id=? AND member_id=? FOR UPDATE",
+        rs -> null,
+        orderId,
+        memberId);
+    List<PeriodLock> periods =
+        jdbc.query(
+            """
+            SELECT id, revoked_at, revoke_reason FROM member_membership
+            WHERE order_id=? AND member_id=? FOR UPDATE
+            """,
+            (rs, row) -> {
+              Timestamp revoked = rs.getTimestamp("revoked_at");
+              return new PeriodLock(
+                  rs.getLong("id"),
+                  revoked == null ? null : revoked.toInstant(),
+                  rs.getString("revoke_reason"));
+            },
+            orderId,
+            memberId);
+    // 잠근 뒤에 읽어 진행 중인 AI 요청 수와 이어진 기간을 최신 값으로 본다.
+    OrderRow order = find(memberId, orderId);
+    if ("CANCELED".equals(order.status())) return null;
+    if (refundPending(order) && periods.size() == 1) {
+      return new RefundAttempt(
+          periods.getFirst().id(), periods.getFirst().revokedAt(), order.paymentKey(), order.amount());
+    }
+    // DB(DATETIME(6))에 저장되는 정밀도로 맞춰 되돌릴 때 같은 시각으로 찾는다.
+    Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    String blocked = refundBlockReason(order, now);
+    if (blocked != null) throw MembershipOrderException.refundNotAllowed(blocked, null, null);
+    long periodId = order.periodId();
+    jdbc.update(
+        """
+        UPDATE member_membership SET revoked_at=?, revoke_reason='REFUND'
+        WHERE id=? AND member_id=? AND revoked_at IS NULL
+        """,
+        Timestamp.from(now),
+        periodId,
+        memberId);
+    return new RefundAttempt(periodId, now, order.paymentKey(), order.amount());
+  }
+
+  private Confirmed finishRefund(
+      long memberId, String orderId, String cancelReason, TossPayment payment) {
+    Instant canceledAt = payment.canceledAt() == null ? clock.instant() : payment.canceledAt();
+    jdbc.update(
+        """
+        UPDATE membership_order
+        SET status='CANCELED', canceled_at=?, cancel_reason=?, updated_at=?
+        WHERE id=? AND member_id=? AND status='PAID'
+        """,
+        Timestamp.from(canceledAt),
+        cancelReason,
+        Timestamp.from(clock.instant()),
+        orderId,
+        memberId);
+    log.info("멤버십 환불 완료 orderId={}", orderId);
+    return confirmed(memberId, find(memberId, orderId));
+  }
+
+  /** 토스가 취소하지 않았으면 이번 시도로 회수한 기간을 되돌린다. */
+  private void restoreRefundedPeriod(long memberId, RefundAttempt attempt) {
+    jdbc.update(
+        """
+        UPDATE member_membership SET revoked_at=NULL, revoke_reason=NULL
+        WHERE id=? AND member_id=? AND revoke_reason='REFUND' AND revoked_at=?
+        """,
+        attempt.periodId(),
+        memberId,
+        Timestamp.from(attempt.revokedAt()));
+  }
+
+  /**
+   * 환불 시도마다(기간을 회수한 시각마다) 다른 멱등 키를 쓴다. 같은 시도를 다시 확인할 때는 같은 키라 중복 취소되지 않고, 거절·미적용으로
+   * 되돌린 뒤 새로 시도하면 새 키라 토스가 이전 오류 응답을 재사용하지 않는다.
+   */
+  static String cancelIdempotencyKey(String orderId, Instant revokedAt) {
+    return UUID.nameUUIDFromBytes(
+            ("membership-cancel:" + orderId + ":" + revokedAt.toEpochMilli())
+                .getBytes(StandardCharsets.UTF_8))
+        .toString();
+  }
+
+  private record RefundAttempt(long periodId, Instant revokedAt, String paymentKey, int amount) {}
+
+  private record PeriodLock(long id, Instant revokedAt, String revokeReason) {}
+
   private Confirmed settle(long memberId, OrderRow order, String paymentKey, TossPayment payment) {
     String orderId = order.id();
     if (!orderId.equals(payment.orderId())
@@ -268,7 +413,8 @@ public class MembershipOrderService {
         row.createdAt(),
         row.approvedAt(),
         row.canceledAt(),
-        refundBlockReason(row, now) == null);
+        refundBlockReason(row, now) == null,
+        refundPending(row));
   }
 
   /**
@@ -285,6 +431,11 @@ public class MembershipOrderService {
     if (row.aiRequestCount() > 0) return "AI_USED";
     if (row.laterPeriod()) return "LATER_PERIOD_EXISTS";
     return null;
+  }
+
+  /** 환불을 요청해 기간을 회수했지만 주문은 아직 결제 완료인 상태(토스 취소 결과 확인 전). */
+  static boolean refundPending(OrderRow row) {
+    return "PAID".equals(row.status()) && row.periodRevoked() && "REFUND".equals(row.periodRevokeReason());
   }
 
   /** 같은 주문·paymentKey의 승인 요청은 같은 멱등 키를 쓴다(UUID 형식, 300자 이하). */
@@ -317,7 +468,8 @@ public class MembershipOrderService {
         period,
         rs.getInt("ai_request_count"),
         rs.getTimestamp("period_revoked_at") != null,
-        rs.getBoolean("later_period"));
+        rs.getBoolean("later_period"),
+        rs.getString("period_revoke_reason"));
   }
 
   private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -340,7 +492,8 @@ public class MembershipOrderService {
       Long periodId,
       int aiRequestCount,
       boolean periodRevoked,
-      boolean laterPeriod) {}
+      boolean laterPeriod,
+      String periodRevokeReason) {}
 
   /** POST /membership/orders 응답. clientKey는 결제위젯 테스트 클라이언트 키(공개 값)다. */
   public record Created(

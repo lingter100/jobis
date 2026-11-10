@@ -59,6 +59,17 @@ public class MembershipOrderController {
         .body(new FailResponse(service.fail(member.id(), orderId, body.code(), body.message())));
   }
 
+  /** 회원 직접 전액 환불 (WF-MEM-04). 본문은 선택이다. */
+  @PostMapping("/{orderId}/cancel")
+  ResponseEntity<MembershipOrderService.Confirmed> cancel(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @PathVariable String orderId,
+      @Valid @RequestBody(required = false) CancelRequest body) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(service.cancel(member.id(), orderId, body == null ? null : body.reason()));
+  }
+
   @GetMapping
   ResponseEntity<MembershipOrderService.OrderPage> list(
       @AuthenticationPrincipal AuthenticatedMember member,
@@ -75,6 +86,8 @@ public class MembershipOrderController {
       @NotBlank @Size(max = 200) String paymentKey, @NotNull @Positive Long amount) {}
 
   record FailRequest(String code, String message) {}
+
+  record CancelRequest(@Size(max = 200, message = "환불 사유는 200자 이하여야 합니다.") String reason) {}
 
   record FailResponse(MembershipOrderView order) {}
 }

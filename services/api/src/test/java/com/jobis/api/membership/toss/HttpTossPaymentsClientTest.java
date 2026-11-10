@@ -92,6 +92,49 @@ class HttpTossPaymentsClientTest {
   }
 
   @Test
+  void cancelSendsFullCancelWithRefundableAmountAndReadsCanceledAt() {
+    response =
+        """
+        {"paymentKey":"tgen_synthetic","orderId":"%s","status":"CANCELED","totalAmount":4900,
+         "method":"간편결제","approvedAt":"2026-11-10T12:00:01+09:00",
+         "cancels":[{"cancelAmount":4900,"cancelReason":"회원 요청 환불",
+                     "canceledAt":"2026-11-11T09:30:00+09:00","cancelStatus":"DONE"}]}
+        """
+            .formatted(ORDER_ID);
+
+    TossPayment payment = client().cancel("tgen_synthetic", "회원 요청 환불", 4900, "idem-cancel");
+
+    assertThat(method).isEqualTo("POST");
+    assertThat(path).isEqualTo("/v1/payments/tgen_synthetic/cancel");
+    assertThat(idempotencyKey).isEqualTo("idem-cancel");
+    assertThat(requestBody)
+        .contains("\"cancelReason\":\"회원 요청 환불\"", "\"refundableAmount\":4900")
+        .doesNotContain("cancelAmount");
+    assertThat(payment.canceled()).isTrue();
+    assertThat(payment.canceledAt()).isEqualTo(Instant.parse("2026-11-11T00:30:00Z"));
+  }
+
+  @Test
+  void cancelRejectionAndAlreadyCanceledAreClassified() {
+    status = 403;
+    response = "{\"code\":\"NOT_CANCELABLE_PAYMENT\",\"message\":\"취소 할 수 없는 결제 입니다.\"}";
+    assertThatThrownBy(() -> client().cancel("tgen_synthetic", "사유", 4900, "idem"))
+        .isInstanceOf(TossPaymentsException.Rejected.class);
+
+    for (String[] item :
+        new String[][] {
+          {"400", "ALREADY_CANCELED_PAYMENT"},
+          {"403", "FORBIDDEN_CONSECUTIVE_REQUEST"},
+          {"500", "FAILED_REFUND_PROCESS"}
+        }) {
+      status = Integer.parseInt(item[0]);
+      response = "{\"code\":\"" + item[1] + "\",\"message\":\"합성 오류\"}";
+      assertThatThrownBy(() -> client().cancel("tgen_synthetic", "사유", 4900, "idem"))
+          .isInstanceOf(TossPaymentsException.Unknown.class);
+    }
+  }
+
+  @Test
   void cardRejectionIsRejected() {
     status = 403;
     response = "{\"code\":\"REJECT_CARD_COMPANY\",\"message\":\"결제 승인이 거절되었습니다.\"}";

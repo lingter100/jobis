@@ -83,6 +83,28 @@ public class MembershipOrderException extends RuntimeException {
         Map.of());
   }
 
+  /**
+   * 환불 조건을 만족하지 않음 (ADR-0149 결정 7).
+   *
+   * @param reason NOT_PAID, WINDOW_EXPIRED, AI_USED, LATER_PERIOD_EXISTS, PAYMENT_NOT_CANCELABLE
+   */
+  static MembershipOrderException refundNotAllowed(String reason, String tossCode, String tossMessage) {
+    Map<String, String> details = new LinkedHashMap<>();
+    details.put("reason", reason);
+    if (tossCode != null) details.put("code", tossCode);
+    if (tossMessage != null) details.put("message", tossMessage);
+    String message =
+        switch (reason) {
+          case "NOT_PAID" -> "결제 완료된 이용권만 환불할 수 있습니다.";
+          case "WINDOW_EXPIRED" -> "결제 후 7일이 지나 환불할 수 없습니다.";
+          case "AI_USED" -> "이 이용권으로 AI 초안·첨삭을 사용해 환불할 수 없습니다.";
+          case "LATER_PERIOD_EXISTS" -> "이 이용권 뒤에 이어진 이용 기간이 있어 환불할 수 없습니다.";
+          default -> "결제사에서 취소를 거절해 환불하지 못했습니다.";
+        };
+    return new MembershipOrderException(
+        HttpStatus.CONFLICT, "MEMBERSHIP_REFUND_NOT_ALLOWED", message, details);
+  }
+
   static MembershipOrderException invalidPage() {
     return new MembershipOrderException(
         HttpStatus.BAD_REQUEST,

@@ -14,6 +14,10 @@ import org.springframework.stereotype.Service;
  * <p>AI 서비스를 부르기 전에 {@link #acquire}로 오늘 횟수를 1 올린다. 올리는 UPDATE가 {@code request_count < 한도}일
  * 때만 성공하므로 동시에 요청이 몰려도 한도를 넘지 않는다. 결과를 받으면 {@link #complete}, 실패하면 {@link #cancel}로
  * 되돌려 결과를 받은 요청만 사용량으로 남긴다.
+ *
+ * <p>PLUS 기간 중이면 그 기간의 AI 요청 수(환불 판단용)도 요청을 <b>시작할 때</b> 올리고 실패하면 되돌린다(S15P31B103-344).
+ * 결과를 받은 뒤에 올리면 AI 요청이 진행 중인 순간의 환불이 "AI 0회"로 통과할 수 있기 때문이다. 환불은 기간 행을 잠근 채 이 수를
+ * 확인하고 기간을 먼저 회수하므로, 회수된 기간에는 더 이상 올리지 않는다. 그 사이 회수됐으면 FREE 한도로 다시 검사한다.
  */
 @Service
 public class AiUsageService {
@@ -29,6 +33,16 @@ public class AiUsageService {
 
   /** 오늘 횟수를 1 올린다. 한도를 넘으면 올리지 않고 {@link AiDailyLimitExceededException}을 던진다. */
   public Ticket acquire(long memberId, AiTaskType task) {
+    Ticket ticket = acquireOnce(memberId, task);
+    if (ticket != null) return ticket;
+    // 등급을 계산한 뒤 PLUS 기간이 환불로 회수됐다. 바뀐 등급(FREE)으로 한 번 더 검사한다.
+    ticket = acquireOnce(memberId, task);
+    if (ticket != null) return ticket;
+    throw new IllegalStateException("AI 사용량을 기록하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  }
+
+  /** 기간 AI 요청 수를 올리지 못했으면(그 사이 회수) 오늘 횟수를 되돌리고 null을 준다. */
+  private Ticket acquireOnce(long memberId, AiTaskType task) {
     Instant now = clock.instant();
     MembershipService.Status status = memberships.status(memberId, now);
     LocalDate today = MembershipService.today(now);
@@ -50,20 +64,44 @@ public class AiUsageService {
           task, limit, status.plan(), MembershipService.resetsAt(today));
     }
     Long periodId = status.currentPeriod() == null ? null : status.currentPeriod().id();
-    return new Ticket(memberId, today, task, periodId);
+    Ticket ticket = new Ticket(memberId, today, task, periodId);
+    if (periodId != null) {
+      int counted =
+          jdbc.update(
+              """
+              UPDATE member_membership SET ai_request_count=ai_request_count+1
+              WHERE id=? AND member_id=? AND revoked_at IS NULL
+              """,
+              periodId,
+              memberId);
+      if (counted == 0) {
+        releaseDaily(ticket);
+        return null;
+      }
+    }
+    return ticket;
   }
 
-  /** 결과를 받은 요청. PLUS 기간 중이었으면 그 기간의 AI 요청 수를 올린다(환불 판단용). */
+  /** 결과를 받은 요청. 오늘 횟수와 기간 AI 요청 수는 acquire에서 이미 올렸으므로 그대로 둔다. */
   public void complete(Ticket ticket) {
-    if (ticket.periodId() == null) return;
-    jdbc.update(
-        "UPDATE member_membership SET ai_request_count=ai_request_count+1 WHERE id=? AND member_id=?",
-        ticket.periodId(),
-        ticket.memberId());
+    // 시작할 때 센 값을 확정한다. 따로 바꿀 것이 없다.
   }
 
-  /** 결과를 받지 못한 요청. acquire에서 올린 횟수를 되돌린다. */
+  /** 결과를 받지 못한 요청. acquire에서 올린 오늘 횟수와 기간 AI 요청 수를 되돌린다. */
   public void cancel(Ticket ticket) {
+    if (ticket.periodId() != null) {
+      jdbc.update(
+          """
+          UPDATE member_membership SET ai_request_count=ai_request_count-1
+          WHERE id=? AND member_id=? AND ai_request_count>0
+          """,
+          ticket.periodId(),
+          ticket.memberId());
+    }
+    releaseDaily(ticket);
+  }
+
+  private void releaseDaily(Ticket ticket) {
     jdbc.update(
         """
         UPDATE ai_usage SET request_count=request_count-1, updated_at=?
