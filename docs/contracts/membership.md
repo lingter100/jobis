@@ -1,6 +1,6 @@
 # 멤버십·테스트 결제
 
-- 상태: 등급·하루 한도·내 멤버십 조회 구현(341). 결제·환불·관리자는 설계. 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
+- 상태: 등급·하루 한도·내 멤버십 조회 구현(341), 등급 비교·이용권 테스트 결제·결제 내역 구현(342). 환불·관리자는 설계. 결정은 [ADR-0149](../adr/0149-membership-test-payment.md), 요구사항은 WF-MEM-01~04·WF-ADM-12·SC-17·SC-29·SC-33·SC-41
 - 관련: S15P31B103-340(에픽), 341(등급·한도), 342(결제), 343(관리자), 344(환불)
 - 기본 경로 `/api/v1`. 기존 로그인 세션과 쓰기 요청의 CSRF 헤더를 사용한다. 회원 ID는 요청에서 받지 않고 세션에서 얻는다.
 - 오류 본문은 공통 형식 `{ code, message, timestamp, details }`다. JSON 시각은 UTC ISO-8601이다.
@@ -34,12 +34,15 @@
 ```json
 {
   "testPayment": true,
+  "paymentAvailable": true,
   "plans": [
     { "plan": "FREE", "price": 0, "periodDays": null, "dailyLimits": { "DRAFT": 3, "REVISION": 5 } },
     { "plan": "PLUS", "price": 4900, "periodDays": 30, "dailyLimits": { "DRAFT": 30, "REVISION": 50 } }
   ]
 }
 ```
+
+`paymentAvailable`은 서버에 토스 테스트 키가 설정되어 지금 결제할 수 있는지다. `false`면 화면은 등급 비교만 보여 주고 구매 버튼을 숨긴다.
 
 ### `GET /membership`
 
@@ -68,13 +71,15 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
   "orderName": "Jobis PLUS 30일 이용권",
   "amount": 4900,
   "testPayment": true,
-  "customerKey": "ANONYMOUS"
+  "customerKey": "ANONYMOUS",
+  "clientKey": "test_gck_..."
 }
 ```
 
 - 서버가 설정의 가격·기간으로 `READY` 주문을 만든다. 웹은 이 값으로 결제위젯을 띄우며 금액을 바꿀 수 없다.
 - 결제위젯의 `customerKey`는 회원을 알아볼 수 있는 값을 쓰지 않는다(비회원 결제 `ANONYMOUS`).
-- 성공 주소는 `/membership/success`, 실패 주소는 `/membership/fail`이다(웹 정적 페이지).
+- `clientKey`는 결제위젯 테스트 클라이언트 키다. 브라우저에 공개되는 값이라 API가 시크릿 키와 한 세트인지 검사한 뒤 응답으로 준다. 웹 빌드에 키를 넣지 않는다.
+- 성공 주소는 `/membership/success/`, 실패 주소는 `/membership/fail/`이다(웹 정적 페이지, `trailingSlash` 때문에 끝에 `/`를 붙인 절대 주소).
 - 오류: 지원하지 않는 등급 `400 MEMBERSHIP_PLAN_INVALID`, 토스 키 미설정 `503 PAYMENT_NOT_CONFIGURED`.
 
 ### `POST /membership/orders/{orderId}/confirm`
@@ -93,9 +98,10 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 1. 주문이 없거나 세션 회원의 주문이 아니면 `404 MEMBERSHIP_ORDER_NOT_FOUND`.
 2. 저장 금액과 요청 `amount`가 다르면 토스를 호출하지 않고 `400 PAYMENT_AMOUNT_MISMATCH`. 주문은 `READY`로 둔다.
 3. 이미 `PAID`이고 같은 `paymentKey`면 기간을 늘리지 않고 기존 결과를 `200`으로 준다. 다른 `paymentKey`거나 `FAILED`·`CANCELED`면 `409 MEMBERSHIP_ORDER_NOT_READY`.
-4. 토스 승인 API를 호출한다. 성공하면 한 트랜잭션에서 `READY`인 주문만 `PAID`로 바꾸고(상태 조건부 갱신) 이용 기간을 만든다. 이미 PLUS면 현재 만료 시각부터 이어 붙인다.
+4. 토스 승인 API(`POST /v1/payments/confirm`)를 호출한다. 같은 주문·`paymentKey`는 같은 `Idempotency-Key`(주문 ID와 paymentKey로 만든 UUID)로 보내 중복 승인을 막는다. 응답의 `orderId`·`paymentKey`·`totalAmount`가 주문과 같고 `status`가 `DONE`일 때만 성공으로 본다. 성공하면 한 트랜잭션에서 `READY`인 주문만 `PAID`로 바꾸고(상태 조건부 갱신) 이용 기간을 만든다. 이미 PLUS면 현재 만료 시각부터 이어 붙인다.
 5. 토스가 거절하면 주문을 `FAILED`로 바꾸고 `402 PAYMENT_REJECTED`, `details`에 토스 `code`·`message`.
-6. 응답을 받지 못하는 등 결과가 불명이면 토스 결제 조회로 상태를 확인해 4·5번으로 처리한다. 조회도 실패하면 주문을 `READY`로 두고 `503 PAYMENT_UNAVAILABLE`. 같은 요청을 다시 보내면 조회부터 다시 확인한다. 자동 재결제는 하지 않는다.
+6. 응답을 받지 못함·5xx·`ALREADY_PROCESSED_PAYMENT`·`IDEMPOTENT_REQUEST_PROCESSING`·키 오류처럼 결과가 불명이면 토스 결제 조회(`GET /v1/payments/{paymentKey}`)로 상태를 확인한다. 결제위젯 시크릿 키로는 orderId 조회를 쓸 수 없다. `DONE`이면 4번, `ABORTED`·`EXPIRED`면 5번으로 처리한다. 조회도 실패하거나 아직 승인 전 상태이거나 조회 결과가 주문과 다르면 주문을 `READY`로 두고 `503 PAYMENT_UNAVAILABLE`. 같은 요청을 다시 보내면 같은 멱등 키로 승인을 다시 요청하고 결과가 불명이면 다시 조회한다. 자동 재결제는 하지 않는다.
+7. 승인 확인 중에 실패 주소가 먼저 주문을 `FAILED`로 바꿨더라도 토스가 승인한 결제(`DONE`)는 `PAID`로 고쳐 기간을 준다. 토스에 승인된 결제를 잃지 않기 위해서다.
 
 ### `POST /membership/orders/{orderId}/fail`
 
@@ -103,7 +109,7 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 
 ### `GET /membership/orders?page&size`
 
-`200 { items: Order[], page, size, hasNext }`. 본인 주문만 최신순이다. `size` 최대 50. `READY`로 남은 주문은 "결제 대기"로 표시한다.
+`200 { items: Order[], page, size, hasNext }`. 본인 주문만 최신순이다. `page` 기본 0, `size` 기본 20·최대 50(넘으면 `400 INVALID_REQUEST`). `READY`로 남은 주문은 "결제 대기"로 표시한다.
 
 ```json
 {
@@ -120,7 +126,7 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 }
 ```
 
-`refundable`은 아래 환불 조건을 지금 만족하는지다.
+`refundable`은 아래 환불 조건을 지금 만족하는지다. 342에서 판단만 구현했고 환불 요청 API·버튼은 344에서 연결한다.
 
 ### `POST /membership/orders/{orderId}/cancel`
 
@@ -161,14 +167,16 @@ FREE면 `plusEndsAt`·`currentPeriod`는 `null`이다. 이어 산 기간이 있�
 
 ## 설정
 
-한도 설정은 341에서 `.env.example`·`application.yml`에 추가했다. 결제 설정은 342에서 추가한다.
+한도 설정은 341, 결제 설정은 342에서 `.env.example`·`application.yml`에 추가했다.
 
 | 이름 | 위치 | 내용 |
 | --- | --- | --- |
 | `MEMBERSHIP_AI_DAILY_LIMIT_ENABLED` | API | 자소서 AI 하루 한도 적용 여부. 운영 기본값 true, 공용 테스트 설정은 false(멤버십 테스트에서만 켬) |
-| `TOSS_PAYMENTS_SECRET_KEY` (342) | API 서버만 | 테스트 시크릿 키(`test_`로 시작). 다른 접두어면 시작을 거부한다 |
-| `NEXT_PUBLIC_TOSS_PAYMENTS_CLIENT_KEY` (342) | 웹 | 테스트 클라이언트 키 |
+| `TOSS_PAYMENTS_SECRET_KEY` (342) | API 서버만 | 결제위젯 테스트 시크릿 키(`test_gsk_`로 시작). 응답·로그에 남기지 않는다 |
+| `TOSS_PAYMENTS_CLIENT_KEY` (342) | API 서버 | 결제위젯 테스트 클라이언트 키(`test_gck_`로 시작). 주문 생성 응답으로 웹에 준다 |
 | `MEMBERSHIP_PLUS_PRICE`, `MEMBERSHIP_PLUS_PERIOD_DAYS` (342) | API | 4900, 30 |
+
+두 토스 키는 한 세트로 함께 설정한다. 하나만 있거나 운영 키(`live_`)·API 개별 연동 키(`test_ck_`·`test_sk_`)면 API 서버가 시작하지 않는다. 둘 다 비우면 결제만 꺼지고(`paymentAvailable=false`, 주문 생성 `503 PAYMENT_NOT_CONFIGURED`) 나머지 기능은 동작한다.
 | `MEMBERSHIP_DAILY_LIMIT_{FREE,PLUS}_{DRAFT,REVISION}` | API | 3·5, 30·50 |
 
 ## 데이터
