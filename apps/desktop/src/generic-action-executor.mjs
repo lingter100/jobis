@@ -101,7 +101,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     genericRequire(!(meta.type==='submit' && !GENERIC_DRAFT.test(meta.name)),'PC_GENERIC_FINAL_SUBMIT_BLOCKED');
     if(operation==='click') {
       genericRequire(!GENERIC_LEAVE_FORM.test(meta.name),'PC_GENERIC_EXIT_REQUIRES_USER');
-      genericRequire(!meta.genericInteraction||!!meta.name.trim(),'PC_GENERIC_CONTROL_INTENT_UNKNOWN');
+      genericRequire(!!meta.name.trim(),'PC_GENERIC_CONTROL_INTENT_UNKNOWN');
       genericRequire(meta.type!=='file','PC_GENERIC_TYPED_UPLOAD_REQUIRED');
       if(meta.href) genericRequire(genericOrigin(new URL(meta.href,snapshot.pageUrl).href,context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_LINK_ORIGIN_CHANGED');
       if(meta.role==='option'){

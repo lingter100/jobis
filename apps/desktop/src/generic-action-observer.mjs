@@ -145,6 +145,11 @@ export async function captureGenericActionPage(page, context) {
           if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
           const meta = protocol?.meta??rawMeta;
           if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
+          // 이름 없는 아이콘은 추가·삭제·이동 중 어느 동작인지 알 수 없다.
+          // 페이지 변화에는 포함하되 모델이 추측 클릭할 후보로 제공하지 않는다.
+          if(!meta.name.trim()&&(['button','a','summary'].includes(meta.tag)||['button','link','menuitem','tab'].includes(meta.role)||meta.genericInteraction)){
+            descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
+          }
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),
