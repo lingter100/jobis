@@ -103,6 +103,11 @@ export function recordMrsSelectionRecheck(row,result){
   const retry=proof.receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW'&&!result.removedUnappliedRow&&
    row.journal.authRecoveries?.some(r=>r.samePrincipal&&r.formWrites===0&&r.failedOperationId===proof.receipt.operationId);
   if(retry){
+   fail(typeof material.sourceRecordRef==='string'&&typeof proof.receipt.sourceScopeKey==='string');
+   row.journal.sourceBindings??={};const priorSource=row.journal.sourceBindings[proof.receipt.sourceScopeKey];
+   fail(!priorSource||priorSource.sourceRecordRef===material.sourceRecordRef);
+   row.journal.sourceBindings[proof.receipt.sourceScopeKey]??={sourceRecordRef:material.sourceRecordRef,
+    sourceScopeKey:proof.receipt.sourceScopeKey,receipt:structuredClone(proof.receipt)};
    // 정상 재인증 뒤에도 선택값이 비어 있음을 읽었다. 완료 입력은 반복하지 않는다.
    Object.assign(field,{status:'unprocessed',stateSha256:expected.stateSha256});
    row.journal.optionalNoMaterial=(row.journal.optionalNoMaterial??[]).filter(r=>r.fieldKey!==field.fieldKey);
