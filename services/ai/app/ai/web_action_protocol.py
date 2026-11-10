@@ -517,6 +517,42 @@ def draft_save_review_messages(observation):
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
 
 
+def existing_choice_review_messages(observation):
+    """이미 선택됐지만 승인 원문 대조가 안 된 단일 라디오만 검토한다."""
+    progress = _current_progress(observation)
+    if (progress is None or progress.get('overflow') is not False
+            or _snapshot_mask_refs(observation, progress, 'confirmed_ref_mask') is None
+            or len(observation.get('elements', [])) != 1):
+        return None
+    element = observation['elements'][0]
+    fields = progress.get('fields')
+    if (not (element.get('type') == 'radio' or element.get('role') == 'radio')
+            or element.get('checked') is not True or element.get('disabled') is not False
+            or element.get('valuePresent', element.get('value_present')) is not True
+            or not isinstance(fields, list) or len(fields) != 1
+            or fields[0].get('ref') != element['ref'] or fields[0].get('status') != 'existing_unverified'
+            or _ACTIVATION_RISK.search(element.get('name', '') + ' ' + element.get('context', ''))
+            or _SENSITIVE_FIELD.search(element.get('name', '') + ' ' + element.get('context', ''))):
+        return None
+    try:
+        feedback = json.loads(observation['history'][-1])
+    except (ValueError, TypeError, IndexError):
+        return None
+    materials = [m for m in observation.get('materials') or [] if m.get('kind') == 'profile' and m.get('label')]
+    if (not isinstance(feedback, dict) or feedback.get('event') != 'validation_feedback'
+            or feedback.get('result') != 'existing_choice_requires_comparison'
+            or feedback.get('ref') != element['ref'] or feedback.get('write_dispatched') is not False
+            or not materials or observation.get('execution_state', {}).get('save_status') not in {'not_requested', 'unknown'}):
+        return None
+    system = ('Review one selected option whose source comparison is unfinished. A site default is not evidence of the user profile. '
+              'Choose check for this field if the approved profile metadata contains the corresponding original, otherwise needs_user_input. '
+              'The separate resolver must compare the exact original and the executor reads an identical choice without clicking or changing it. '
+              'A mismatch is blocked. Do not choose another option, generate a value, save or claim completion. '
+              'Return only JSON with action and element_ref.')
+    payload = {'phase': 'existing_choice_source_review', 'elements': observation['elements'], 'materials': materials}
+    return [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}]
+
+
 def independent_file_review_messages(observation):
     """중단 뒤 현재 빈 파일 칸만 검토한다. 자료 선택·업로드 권한·전체 완료는 부여하지 않는다."""
     progress = _current_progress(observation)
@@ -538,19 +574,24 @@ def independent_file_review_messages(observation):
             or feedback.get('write_dispatched') is not False):
         return None
     accepted = element.get('accept')
-    if not isinstance(accepted, list) or not accepted or any(not isinstance(x, str) for x in accepted):
+    if not isinstance(accepted, list) or any(not isinstance(x, str) for x in accepted):
         return None
-    # 확장자·비어 있는 MIME을 추측하지 않는다. 정확히 선언된 형식만 후보 축소에 사용한다.
+    # accept 부재는 형식이 확인됐다는 뜻이 아니다. 원본 메타데이터로 용도를 판단하고 실행기가 형식을 검사한다.
+    # 명시 MIME이 있는 경우에만 후보를 줄이며 확장자나 파일 내용을 추측하지 않는다.
     materials = [m for m in observation.get('materials') or [] if m.get('kind') == 'file'
-                 and m.get('media_type') in accepted and m.get('purpose') and m.get('label')]
-    if len(materials) != 1 or observation.get('execution_state', {}).get('save_status') not in {'not_requested', 'unknown'}:
+                 and m.get('media_type') and (not accepted or m['media_type'] in accepted) and m.get('purpose') and m.get('label')]
+    if (not materials or len({m.get('material_ref') for m in materials}) != len(materials)
+            or any(not m.get('material_ref') for m in materials)
+            or observation.get('execution_state', {}).get('save_status') not in {'not_requested', 'unknown'}):
         return None
-    system = ('Choose the next action for one empty file input. The approved inventory contains one format-compatible file. '
-              'Check its purpose and label against the observed field. A separate resolver and executor obtain its unchanged bytes after permission checks. '
+    system = ('Choose the next action for one empty file input. Compare the approved file inventory by purpose and label against the observed field. '
+              'An empty accept list means the site did not declare formats here, not that files are unavailable or that every format is supported. '
+              'A separate resolver chooses the exact approved file, verifies format and permission constraints, and obtains unchanged bytes. '
               'No path or file bytes are needed in your answer. Choose upload for the observed file input only when the metadata matches, '
               'or needs_user_input if it conflicts or is insufficient. Other fields remain unresolved; this phase cannot save, submit or complete the form. '
               'Return only JSON with action and element_ref.')
-    payload = {'phase': 'independent_file_review', 'elements': observation['elements'], 'materials': materials}
+    payload = {'phase': 'independent_file_review', 'format_constraints': 'declared' if accepted else 'not_declared',
+               'elements': observation['elements'], 'materials': materials}
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}]
 
 

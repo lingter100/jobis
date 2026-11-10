@@ -20,6 +20,25 @@ public class CoverLetterAiException extends RuntimeException {
     return code;
   }
 
+  /**
+   * 이 실패가 모델(GMS)을 실제로 호출해 응답을 받은 뒤에 난 것인지 (S15P31B103-344, ADR-0149 일부 대체 ADR). 멤버십 하루 한도는
+   * 모델을 부른 실패를 사용량으로 센다. 토큰을 썼는데 횟수를 되돌리면 실패를 반복해 한도 없이 팀 크레딧을 쓸 수 있기 때문이다.
+   * 모델에 닿지 못했거나 결과가 불확실한 실패(설정 없음·연결 실패·시간 초과·요청 제한·요청 오류·내부 오류)는 세지 않는다.
+   *
+   * <p>새 오류 코드를 추가하면 여기에서도 분류를 정한다.
+   */
+  public boolean modelCalled() {
+    return switch (code) {
+      case "COVER_LETTER_AI_INVALID_OUTPUT",
+          "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET",
+          "COVER_LETTER_AI_OUTPUT_TRUNCATED",
+          "COVER_LETTER_AI_SCHEMA_MISMATCH",
+          "COVER_LETTER_AI_CONTENT_FILTERED" ->
+          true;
+      default -> false;
+    };
+  }
+
   static CoverLetterAiException notConfigured() {
     return new CoverLetterAiException(
         HttpStatus.SERVICE_UNAVAILABLE,
