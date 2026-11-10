@@ -452,6 +452,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         resolveFile:(material)=>transport.file(device,job,{...bound(),materialRef:material.materialRef},material.file,localSignal),
         journal:actionJournal,signal:localSignal});}
       catch(error){
+        // 스크롤/동적 로딩으로 오래된 관찰이 된 경우 새 판단을 받는다. 실행권 발급 뒤에는 재시도하지 않는다.
+        if(['PC_GENERIC_PAGE_CHANGED','PC_GENERIC_ELEMENT_CHANGED'].includes(error.code??error.message)&&!authorizationAttempted&&!snapshot.used){
+          journal.staleObservationRetries??=[];
+          genericRequire(journal.staleObservationRetries.length<3,'PC_GENERIC_PAGE_UNSTABLE');
+          journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
+          history.push(JSON.stringify({event:'page_changed_before_authorization',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
+          await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
+        }
         const field=coverage.field(snapshot,proposal.suggestion.element_ref);
         // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
         // 원본 값을 바꾸거나 선택지를 대신 확정하지 않는다.

@@ -190,6 +190,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     }
     // 실행권 발급·시작 기록 전에 검사한다. 가려진 제어를 클릭한 것으로 기록하거나 강제 클릭하지 않는다.
     if(!already&&['click','check'].includes(operation))await prepareGenericPointerTarget(target);
+    await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
     const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
       materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
