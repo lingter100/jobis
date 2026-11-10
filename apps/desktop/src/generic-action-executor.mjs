@@ -60,6 +60,16 @@ function checkLength(meta, text) {
   }
 }
 
+/** 고정 머리/하단 바에 가린 제어를 중앙에 놓고, 클릭 없이 실제 접근 가능성을 먼저 확인한다. */
+export async function prepareGenericPointerTarget(target) {
+  await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+  try { await target.handle.click({trial:true,timeout:5000}); }
+  catch(error) {
+    if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
+    throw Error('PC_GENERIC_TARGET_OCCLUDED');
+  }
+}
+
 /**
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
@@ -178,6 +188,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           !Number.isNaN(Date.parse(material.text)) && (!meta.min||material.text>=meta.min)&&(!meta.max||material.text<=meta.max),'PC_GENERIC_DATE_REQUIRES_REVIEW');
       }
     }
+    // 실행권 발급·시작 기록 전에 검사한다. 가려진 제어를 클릭한 것으로 기록하거나 강제 클릭하지 않는다.
+    if(!already&&['click','check'].includes(operation))await prepareGenericPointerTarget(target);
     const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
       materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
