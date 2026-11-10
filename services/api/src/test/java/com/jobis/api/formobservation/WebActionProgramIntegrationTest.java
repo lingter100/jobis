@@ -33,7 +33,7 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
         .sorted(Comparator.comparing(a->(String)a.get("operationId"))).toList();
     input.put("acknowledgements",acks);input.put("receiptsSha256",FormWorkspaceService.hash(acks));
     input.put("verifiedOperations",receipts.stream().flatMap(r->{
-      var bindings=r.containsKey("fileMaterials")?(List<Map<String,Object>>)r.get("fileMaterials"):List.of(Map.of("materialRef",r.get("materialRef"),"sourceSha256",r.get("sourceSha256")));
+      var bindings=r.containsKey("fileMaterials")?(List<Map<String,Object>>)r.get("fileMaterials"):r.get("materialRef")==null?List.<Map<String,Object>>of():List.of(Map.of("materialRef",r.get("materialRef"),"sourceSha256",r.get("sourceSha256")));
       return bindings.stream().map(b->Map.of("operationId",r.get("operationId"),"materialRef",b.get("materialRef"),"sourceSha256",b.get("sourceSha256"),"stateSha256","d".repeat(64)));
     }).toList());return input;
   }
@@ -1131,9 +1131,19 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
     var row=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));var grants=(List<Map<String,Object>>)FormObservationValidator.read((String)row.get("request_grants_json")).get("requests");
     var receipt=baseReceipt(prepared,proposal,Map.of(),"click");receipt.put("verified",false);receipt.put("saveRequested",false);receipt.put("stepSaveRequested",true);receipt.put("status","action_dispatched");receipt.put("network",networkHashes(grants));
+    receipt.put("network",Map.of("writeRequests",1,"requestHashes",grants.stream().map(g->Map.of("method",g.get("method"),"urlSha256",g.get("urlSha256"),"bodySha256",g.get("bodySha256"),"responseReceived",true,"httpStatus",200)).toList()));
     var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
     pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk());
     pcAction(prepared,"request-authorize",request).andExpect(status().isConflict());
+    stopProgram(prepared,List.of(receipt));var resume=resumeInput(prepared,1,List.of(receipt));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_USE_READBACK"));
+    var stored=new LinkedHashMap<String,Object>(Map.of("schemaVersion","mrs-step-readback.v1","status","verified","freshContext",true,"writeRequests",0,
+        "verificationLevel","stored_values_and_file_references","wholeFormComplete",false,"pageUrlSha256",FormObservationValidator.hash(page),"manifestSha256","0".repeat(64)));
+    resume.put("savedSteps",List.of(Map.of("receipt",receipt,"readback",stored)));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SAVED_STEP_CHANGED"));
+    stored.put("manifestSha256","7".repeat(64));pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT proof_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).contains("savedSteps");
   }
   @Test void mrsUploadRequiresCurrentFileBindingAndRejectsRepeatTransmission() throws Exception {
     String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143";

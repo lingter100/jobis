@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import unicodedata
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -530,7 +531,7 @@ def existing_choice_review_messages(observation):
             or element.get('checked') is not True or element.get('disabled') is not False
             or element.get('valuePresent', element.get('value_present')) is not True
             or not isinstance(fields, list) or len(fields) != 1
-            or fields[0].get('ref') != element['ref'] or fields[0].get('status') != 'existing_unverified'
+            or fields[0].get('ref') != element['ref'] or fields[0].get('status') not in {'existing_unverified', 'ambiguous'}
             or _ACTIVATION_RISK.search(element.get('name', '') + ' ' + element.get('context', ''))
             or _SENSITIVE_FIELD.search(element.get('name', '') + ' ' + element.get('context', ''))):
         return None
@@ -544,6 +545,17 @@ def existing_choice_review_messages(observation):
             or feedback.get('ref') != element['ref'] or feedback.get('write_dispatched') is not False
             or not materials or observation.get('execution_state', {}).get('save_status') not in {'not_requested', 'unknown'}):
         return None
+    record = fields[0].get('record')
+    if isinstance(record, str) and re.fullmatch(r'g[0-9]{1,3}', record):
+        scoped = [m for m in materials if m['label'].endswith(' [승인 이력 묶음 ' + record + ']')]
+        if scoped:
+            materials = scoped
+            canonical = lambda value: ''.join(c.casefold() for c in unicodedata.normalize('NFKC', value) if c.isalnum())
+            words = element.get('context', '').split()
+            captions = {canonical(' '.join(words[i:])) for i in range(len(words))}
+            exact = [m for m in materials if canonical(m['label'].removesuffix(' [승인 이력 묶음 ' + record + ']').split(' · ')[-1]) in captions]
+            if len(exact) == 1:
+                materials = exact
     system = ('Review one selected option whose source comparison is unfinished. A site default is not evidence of the user profile. '
               'Choose check for this field if the approved profile metadata contains the corresponding original, otherwise needs_user_input. '
               'The separate resolver must compare the exact original and the executor reads an identical choice without clicking or changing it. '
@@ -551,6 +563,25 @@ def existing_choice_review_messages(observation):
               'Return only JSON with action and element_ref.')
     payload = {'phase': 'existing_choice_source_review', 'elements': observation['elements'], 'materials': materials}
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}]
+
+
+def file_review_candidates(element, materials):
+    """문서명 전체가 제목에 있는 용도만 좁힌다. 같은 용도의 다른 원본은 모두 유지한다."""
+    label = unicodedata.normalize('NFKC', element.get('name', '')).strip()
+    label = re.sub(r'^(?:upload|attach)\s+', '', label, flags=re.IGNORECASE)
+    previous = None
+    while previous != label:
+        previous = label
+        label = re.sub(r'\s*(?:첨부|업로드|등록|파일|사본)(?:하기)?\s*$', '', label).strip()
+    canonical = lambda value: ''.join(c.casefold() for c in unicodedata.normalize('NFKC', value) if c.isalnum())
+    caption = canonical(label)
+    if len(caption) < 3:
+        return materials
+    purposes = {m['purpose'] for m in materials if caption in canonical(m['label'])}
+    if len(purposes) != 1:
+        return materials
+    # 하나의 파일을 정답으로 확정하지 않는다. 동일 용도 경쟁 후보는 원본 해결기에 남긴다.
+    return [m for m in materials if m['purpose'] in purposes]
 
 
 def independent_file_review_messages(observation):
@@ -584,6 +615,7 @@ def independent_file_review_messages(observation):
             or any(not m.get('material_ref') for m in materials)
             or observation.get('execution_state', {}).get('save_status') not in {'not_requested', 'unknown'}):
         return None
+    materials = file_review_candidates(element, materials)
     system = ('Choose the next action for one empty file input. Compare the approved file inventory by purpose and label against the observed field. '
               'An empty accept list means the site did not declare formats here, not that files are unavailable or that every format is supported. '
               'A separate resolver chooses the exact approved file, verifies format and permission constraints, and obtains unchanged bytes. '
