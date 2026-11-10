@@ -169,3 +169,69 @@ def test_rerank_invalid_answer_falls_back_without_waiting(client):
     t.join()
     assert body["rerank"] == {"source": "none", "fallbackReason": "model_timeout_or_invalid"}
     assert time.monotonic() - started < 2
+
+
+def test_worker_takes_queued_jobs_together(queue):
+    """작업자가 묶음 크기를 알리면 쌓인 일감을 한 번에 받는다(EXP-0173). 알리지 않으면 이전처럼 하나만 받는다."""
+    with nl_jobs._lock:
+        for n in range(5):
+            nl_jobs._queue.append({"id": str(n), "kind": "rerank", "seeker": "s", "postings": ["p"], "at": 0})
+        nl_jobs._queue.append({"id": "p1", "kind": "parse", "text": "부산", "at": 0})
+    assert [j["id"] for j in nl_jobs.next_jobs(0, ("parse", "rerank"), 4)] == ["0", "1", "2", "3"]
+    assert nl_jobs.next_job(0, ("parse", "rerank"))["id"] == "4"
+    assert [j["id"] for j in nl_jobs.next_jobs(0, ("parse", "rerank"), 4)] == ["p1"]
+    assert nl_jobs.next_jobs(0, ("parse", "rerank"), 4) == []
+
+
+def test_worker_next_returns_batch_only_when_asked(queue, monkeypatch):
+    monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", worker_auth.digest(TOKEN))
+    client = TestClient(main.app)
+    with nl_jobs._lock:
+        for n in range(3):
+            nl_jobs._queue.append({"id": str(n), "kind": "rerank", "seeker": "s", "postings": ["p"], "at": 0})
+    one = client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,rerank", headers=HEADERS).json()
+    assert one["id"] == "0" and "jobs" not in one                       # 이전 작업자와 같은 응답
+    many = client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,rerank&batch=8", headers=HEADERS).json()
+    assert [j["id"] for j in many["jobs"]] == ["1", "2"]
+    assert client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,rerank&batch=8", headers=HEADERS).status_code == 204
+    assert client.get("/api/v1/nl-worker/next?wait=0&batch=17", headers=HEADERS).status_code == 422
+
+
+class _FakeModel:
+    def __init__(self, fail_batch=False):
+        self.calls, self.fail_batch = [], fail_batch
+
+    def rerank_many(self, requests):
+        self.calls.append(("rerank_many", len(requests)))
+        if self.fail_batch:
+            raise RuntimeError("batch")
+        return [[{"score": len(seeker), "reason": "", "evidence": ""} for _ in postings] for seeker, postings in requests]
+
+    def rerank(self, seeker, postings):
+        self.calls.append(("rerank", 1))
+        if seeker == "bad":
+            raise RuntimeError("one")
+        return [{"score": len(seeker), "reason": "", "evidence": ""} for _ in postings]
+
+    def parse_many(self, texts, allowed=None):
+        self.calls.append(("parse_many", len(texts)))
+        return [{"conditions": {}, "profile": {"skills": [t]}} for t in texts]
+
+
+def test_worker_handles_batch_in_one_model_call_and_falls_back_per_job():
+    from scripts import nl_query_worker as worker
+
+    jobs = [{"id": "1", "kind": "rerank", "seeker": "a", "postings": ["p", "q"]},
+            {"id": "2", "kind": "parse", "text": "부산", "allowed": {}},
+            {"id": "3", "kind": "rerank", "seeker": "bad", "postings": ["p"]},
+            {"id": "4", "text": "서울"}]                                   # kind 없는 이전 서버 일감은 문장 해석
+    model = _FakeModel()
+    out = worker.handle(model, jobs)
+    assert model.calls == [("rerank_many", 2), ("parse_many", 2)]          # 종류별로 모델을 한 번씩만 부른다
+    assert [len(out[k]["scores"]) for k in ("1", "3")] == [2, 1]
+    assert out["2"]["profile"]["skills"] == ["부산"] and out["4"]["profile"]["skills"] == ["서울"]
+
+    model = _FakeModel(fail_batch=True)
+    out = worker.handle(model, jobs[:1] + jobs[2:3])
+    assert model.calls == [("rerank_many", 2), ("rerank", 1), ("rerank", 1)]
+    assert len(out["1"]["scores"]) == 2 and out["3"] == {"scores": []}     # 실패한 요청만 빈 결과(서버가 기존 순위로 답한다)

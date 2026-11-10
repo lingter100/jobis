@@ -450,19 +450,27 @@ def _nl_worker(request: Request):
         raise HTTPException(404, detail="Not Found")  # 설정·토큰이 맞지 않으면 경로 존재도 알리지 않는다
 
 
-@app.get("/api/v1/nl-worker/next")
-def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20,
-                   kinds: Annotated[str, Query(max_length=40)] = "parse"):
-    """GPU 작업자의 long poll. 일감이 없으면 204.
-    kinds: 작업자가 처리할 수 있는 일감 종류(쉼표 구분). 알리지 않는 이전 작업자는 문장 해석(parse)만 받는다."""
-    _nl_worker(request)
-    accepted = tuple(kind for kind in nl_jobs.KINDS if kind in kinds.split(",")) or ("parse",)
-    job = nl_jobs.next_job(wait, accepted)
-    if job is None:
-        return Response(status_code=204)
+def _worker_job(job):
     if job["kind"] == "rerank":
         return {"id": job["id"], "kind": "rerank", "seeker": job["seeker"], "postings": job["postings"]}
     return {"id": job["id"], "kind": "parse", "text": job["text"], "allowed": nl_jobs.ALLOWED}
+
+
+@app.get("/api/v1/nl-worker/next")
+def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20,
+                   kinds: Annotated[str, Query(max_length=40)] = "parse",
+                   batch: Annotated[int, Query(ge=1, le=16)] = 1):
+    """GPU 작업자의 long poll. 일감이 없으면 204.
+    kinds: 작업자가 처리할 수 있는 일감 종류(쉼표 구분). 알리지 않는 이전 작업자는 문장 해석(parse)만 받는다.
+    batch: 2 이상이면 쌓여 있는 일감을 그 수까지 `{"jobs": [...]}`로 함께 준다. 알리지 않으면 이전처럼 일감 하나를 준다."""
+    _nl_worker(request)
+    accepted = tuple(kind for kind in nl_jobs.KINDS if kind in kinds.split(",")) or ("parse",)
+    jobs = nl_jobs.next_jobs(wait, accepted, batch)
+    if not jobs:
+        return Response(status_code=204)
+    if batch > 1:
+        return {"jobs": [_worker_job(job) for job in jobs]}
+    return _worker_job(jobs[0])
 
 
 class WorkerResult(BaseModel):

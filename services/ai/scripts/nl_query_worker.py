@@ -183,8 +183,18 @@ class Model:
 
     def rerank(self, seeker, postings):
         """후보 공고들을 한 묶음으로 판정한다. 결과는 postings 순서대로."""
-        outs = self.llm.chat([rerank_messages(seeker, p) for p in postings], self._rerank_params, use_tqdm=False)
-        return [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
+        return self.rerank_many([(seeker, postings)])[0]
+
+    def rerank_many(self, requests):
+        """여러 요청 [(seeker, postings), ...]의 후보를 모델에 한 묶음으로 넣는다. 결과는 요청·후보 순서대로."""
+        prompts = [rerank_messages(seeker, p) for seeker, postings in requests for p in postings]
+        outs = self.llm.chat(prompts, self._rerank_params, use_tqdm=False) if prompts else []
+        scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
+        results, at = [], 0
+        for _, postings in requests:
+            results.append(scored[at:at + len(postings)])
+            at += len(postings)
+        return results
 
 
 def connection(origin, connect_port):
@@ -197,42 +207,84 @@ def connection(origin, connect_port):
             {"sni_hostname": configured.raw_host.decode("ascii")})
 
 
+def handle(model, jobs):
+    """가져온 일감 묶음을 처리해 {일감 id: 결과}를 돌려준다. 같은 종류는 모델에 한 번에 넣는다.
+
+    묶음 처리가 실패하면 하나씩 다시 해 본다. 그래도 실패한 재순위는 빈 결과를 보내 서버가 기다리지 않고
+    기존 순위로 답하게 하고, 문장 해석은 결과를 보내지 않는다(서버가 규칙 해석으로 답한다).
+    """
+    results = {}
+    rerank = [j for j in jobs if j.get("kind", "parse") == "rerank"]
+    parse = [j for j in jobs if j.get("kind", "parse") != "rerank"]
+    if rerank:
+        try:
+            scored = model.rerank_many([(j["seeker"], j["postings"]) for j in rerank])
+        except Exception as exc:  # noqa: BLE001 -- 한 묶음 실패로 작업자를 멈추지 않는다
+            print("[nl-worker] 재순위 묶음 실패", type(exc).__name__, flush=True)
+            scored = []
+            for j in rerank:
+                try:
+                    scored.append(model.rerank(j["seeker"], j["postings"]))
+                except Exception as one:  # noqa: BLE001
+                    print("[nl-worker] 처리 실패 rerank", type(one).__name__, flush=True)
+                    scored.append([])
+        for j, scores in zip(rerank, scored):
+            results[j["id"]] = {"scores": scores}
+    if parse:
+        try:
+            parsed = model.parse_many([j["text"] for j in parse], parse[0].get("allowed"))
+        except Exception as exc:  # noqa: BLE001
+            print("[nl-worker] 해석 묶음 실패", type(exc).__name__, flush=True)
+            parsed = []
+            for j in parse:
+                try:
+                    parsed.append(model.parse(j["text"], j.get("allowed")))
+                except Exception as one:  # noqa: BLE001
+                    print("[nl-worker] 처리 실패 parse", type(one).__name__, flush=True)
+                    parsed.append(None)
+        for j, result in zip(parse, parsed):
+            if result is not None:
+                results[j["id"]] = result
+    return results
+
+
 def serve(model, origin, token, connect_port):
     import httpx
 
     base, host, ext = connection(origin, connect_port)
     headers = {"x-nl-worker-token": token, **host}
     client = httpx.Client(verify=True, trust_env=False, follow_redirects=False, timeout=40)
+    batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "8"))))
     backoff = 1
-    print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", flush=True)
+    print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", f"묶음 {batch}", flush=True)
     while True:
         try:
-            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": "parse,rerank"},
+            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": "parse,rerank", "batch": batch},
                            headers=headers, extensions=ext)
             if r.status_code == 204:
                 backoff = 1
                 continue
             if r.status_code != 200:
                 raise RuntimeError(f"next HTTP {r.status_code}")  # 404면 토큰·설정 불일치
-            job = r.json()
-            kind = job.get("kind", "parse")
+            body = r.json()
+            jobs = body.get("jobs")
+            if jobs is None:
+                # 묶음을 모르는 서버는 일감 하나를 준다. 기다리지 않는 요청으로 쌓인 일감을 마저 가져온다.
+                jobs = [body]
+                while len(jobs) < batch:
+                    more = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 0, "kinds": "parse,rerank"},
+                                      headers=headers, extensions=ext)
+                    if more.status_code != 200:
+                        break
+                    jobs.append(more.json())
             started = time.time()
-            try:
-                if kind == "rerank":
-                    result = {"scores": model.rerank(job["seeker"], job["postings"])}
-                else:
-                    result = model.parse(job["text"], job.get("allowed"))
-            except Exception as exc:  # noqa: BLE001 -- 한 요청 실패로 작업자를 멈추지 않는다(서버는 규칙 해석·기존 순위로 응답)
-                print("[nl-worker] 처리 실패", kind, type(exc).__name__, flush=True)
-                if kind != "rerank":
-                    continue
-                result = {"scores": []}  # 재순위는 빈 결과를 바로 보내 서버가 기다리지 않고 기존 순위로 답하게 한다
-            client.post(f"{base}/api/v1/nl-worker/results/{job['id']}", json=result, headers=headers, extensions=ext)
+            for job_id, result in handle(model, jobs).items():
+                client.post(f"{base}/api/v1/nl-worker/results/{job_id}", json=result, headers=headers, extensions=ext)
             # 질의 문장·구직자 글·공고 요약은 남기지 않는다
-            if kind == "rerank":
-                print(f"[nl-worker] 재순위 응답 {time.time() - started:.2f}초 (후보 {len(job['postings'])})", flush=True)
-            else:
-                print(f"[nl-worker] 응답 {time.time() - started:.2f}초", flush=True)
+            kinds = [j.get("kind", "parse") for j in jobs]
+            candidates = sum(len(j.get("postings") or []) for j in jobs)
+            print(f"[nl-worker] 응답 {time.time() - started:.2f}초 (재순위 {kinds.count('rerank')}건·후보 {candidates}, "
+                  f"해석 {kinds.count('parse')}건)", flush=True)
             backoff = 1
         except Exception as exc:  # noqa: BLE001 -- 망·서버 재시작은 잠시 뒤 다시 붙는다
             print("[nl-worker] 연결 오류", type(exc).__name__, str(exc)[:80], flush=True)
