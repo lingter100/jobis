@@ -1,7 +1,7 @@
 # EXP-0173: 자소서 실제 공고 문맥 연결
 
-- **상태:** 진행 (합성 계약 통과, API CI 대기)
-- **날짜:** 2026-11-10 (시작) ~ 2026-11-10 (합성 검증)
+- **상태:** 완료 (합성 계약·병합 후 API 회귀 통과)
+- **날짜:** 2026-11-10 (시작) ~ 2026-11-10 (로컬 회귀 완료)
 - **영역:** ai
 - **관련:** 커밋·MR·TS·ADR 링크
 
@@ -34,9 +34,9 @@
 | 항목 | 값 |
 | --- | --- |
 | 하드웨어 | Windows 개발 PC, 실제 GMS 호출 없음 |
-| 소프트웨어 | Python/pytest, Java/Spring Boot, Node/Vitest |
+| 소프트웨어 | Python/pytest, Temurin 21.0.13+9, Maven 3.9.9, Java/Spring Boot, Node/Vitest |
 | 모델·체크포인트 | `gpt-5.4-nano` 계약을 MockTransport로 검증 |
-| 데이터 버전·해시 | 기준선 `a2335f0c` (`origin/develop`) |
+| 데이터 버전·해시 | 기준선 `a2335f0c`, 통합 검증 기준 `2c88fdb8` (`origin/develop`) |
 | 시드 | 결정적 mock 응답, 별도 난수 없음 |
 
 ## 5. 실행 절차
@@ -46,7 +46,8 @@
 ```bash
 cd services/ai && uv run pytest tests/ai/test_cover_letter.py -q
 cd services/ai && uv run ruff check app/ai/cover_letter.py tests/ai/test_cover_letter.py
-cd services/api && mvn test -Dtest='CoverLetterAi*Test'
+cd services/api && mvn test -Dtest='CoverLetterAi*Test,CoverLetterPostingGatewayTest'
+cd services/api && mvn test
 cd apps/web && node --test tests/personal/cover-letter-ai.test.mjs
 cd apps/web && npm.cmd run lint -- src/features/cover-letter/ai-api.ts src/features/cover-letter/components/CoverLetterEditor.tsx
 cd apps/web && npm.cmd run build
@@ -57,7 +58,7 @@ cd apps/web && npm.cmd run build
 | 조건 | 공고·경험·보정 계약 | 회귀 검증 |
 | --- | --- | --- |
 | 기준선 `a2335f0c` | 브라우저가 `jobContext` 제목 문자열만 전송, 공고 근거 ID 없음, 분량 미달만 1회 확장 | AI 대상 24건 통과, 0.31초 |
-| 변경 | 서버가 `postingId`·`positionId`로 실제 공고 상세 조회, 알 수 없는 공고·직무·공고 근거 ID 거부, 정상 결과 1회 호출·부족 결과 최대 2회 | AI 대상 29건 통과, 0.33초; Ruff 통과; 웹 비브라우저 6건·ESLint·Next 정적 빌드 통과 |
+| 변경 | 서버가 `postingId`·`positionId`로 실제 공고 상세 조회, 알 수 없는 공고·직무·공고 근거 ID 거부, 정상 결과 1회 호출·부족 결과 최대 2회 | AI 대상 29건 통과, 0.33초; API 자소서 대상 18건 및 병합 후 전체 807건 통과; Ruff·ESLint·Prettier 통과; 웹 비브라우저 6건 및 Next 정적 56페이지 빌드 통과 |
 
 원본 결과 위치: 이 문서의 실행 명령 출력과 `services/ai/tests/ai/test_cover_letter.py`,
 `services/api/src/test/java/com/jobis/api/coverletterai/`,
@@ -74,11 +75,11 @@ cd apps/web && npm.cmd run build
 ## 8. 한계·위협 요인
 
 - 실제 GMS 호출은 수행하지 않아 공고 반영 품질, 글자 수 1차 성공률, 지연과 토큰 증가는 아직 실측하지 않았다.
-- 로컬 환경에 Maven과 Java 21이 없어 API 테스트는 원격 CI에서 확인해야 한다.
+- API 검증에는 시스템 설치 대신 공식 배포본 Temurin 21.0.13+9와 Maven 3.9.9를 임시 경로에 풀어 사용했다. JDK SHA-256과 Maven SHA-512는 배포처 제공값과 일치했으며 검증 후 임시 파일은 제거한다.
 - 웹 브라우저 테스트 1건은 저장소가 지정한 Chromium 실행 파일이 없어 실행되지 않았다. 같은 파일의 비브라우저 계약 6건, ESLint와 정적 빌드는 통과했다.
 - AI 전체 회귀는 기존 Windows 실행 환경의 Playwright 미설치, 기본 CP949 읽기, Python 3.14 이벤트 루프 충돌 때문에 2,337건 통과 뒤 실패했다. 변경 대상 집중 테스트 29건은 통과했다.
 - `matchedJobRequirementIds`는 모델의 구조화 근거 선언을 서버가 허용 ID로 제한하는 계약이다. 독립 사람 평가 없이 실제 문장의 의미적 공고 반영 품질을 증명하지 않는다.
 
 ## 9. 결론과 다음 행동
 
-서버 조회 공고 문맥, draft/revise 분리 지시, 분량·공고·경험 연결 조건부 1회 보정은 합성 계약에서 의도대로 동작했다. 원격 API CI를 통과한 뒤 기록 상태를 완료로 바꾸고, 개발 배포 후 실제 GMS 표본에서 1차 성공률·보정률·지연·토큰을 별도로 측정한다.
+서버 조회 공고 문맥, draft/revise 분리 지시, 분량·공고·경험 연결 조건부 1회 보정은 합성 계약에서 의도대로 동작했고 최신 `origin/develop` 병합 후 API 전체 회귀도 통과했다. 개발 병합·배포 후 실제 GMS 표본에서 1차 성공률·보정률·지연·토큰을 별도로 측정한다.
