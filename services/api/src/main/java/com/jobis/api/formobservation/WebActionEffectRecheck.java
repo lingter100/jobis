@@ -11,7 +11,7 @@ final class WebActionEffectRecheck {
     if(!valid)throw new FormWorkspaceService.Failure(409,"WEB_ACTION_EFFECT_RECHECK_CHANGED");
   }
   static void validate(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
-    if(List.of("same_live_selected_value","same_live_rejected_option").contains(proof.verification())){validateSelection(origin,lease,proof);return;}
+    if(List.of("same_live_selected_value","same_live_rejected_option","same_live_rejected_value").contains(proof.verification())){validateSelection(origin,lease,proof);return;}
     require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
         &&"upload".equals(lease.get("action_name"))&&lease.get("material_set_json")==null);
     var receipt=proof.receipt();
@@ -41,8 +41,10 @@ final class WebActionEffectRecheck {
   }
   private static void validateSelection(String origin,Map<String,Object> lease,WebActionResumeInput.EffectRecheck proof) {
     var receipt=proof.receipt();
-    boolean rejected="same_live_rejected_option".equals(proof.verification());
-    if(rejected)require(("select".equals(receipt.get("action"))&&"PC_INPUT_OPTION_REQUIRES_REVIEW".equals(receipt.get("errorCode"))
+    boolean invalidValue="same_live_rejected_value".equals(proof.verification());
+    boolean rejected=invalidValue||"same_live_rejected_option".equals(proof.verification());
+    if(invalidValue)require("fill".equals(receipt.get("action"))&&List.of("PC_INPUT_NUMBER_INVALID","PC_INPUT_DATE_INVALID","PC_INPUT_DATE_PRECISION_REQUIRED").contains(receipt.get("errorCode")));
+    if(rejected)require((invalidValue||"select".equals(receipt.get("action"))&&"PC_INPUT_OPTION_REQUIRES_REVIEW".equals(receipt.get("errorCode"))
         ||"fill".equals(receipt.get("action"))&&"PC_INPUT_SEARCH_REQUIRES_REVIEW".equals(receipt.get("errorCode")))
         &&FormWorkspaceService.hash("").equals(proof.stateSha256())&&!Boolean.TRUE.equals(receipt.get("verified")));
     require("https://wins21.recruiter.co.kr".equals(origin)&&"needs_review".equals(lease.get("state"))
