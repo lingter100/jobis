@@ -108,14 +108,26 @@ export async function captureInputState(page,policy){
   return scopedInputState(state,policy);
 }
 
-/** 입력 결과 캐시는 복제하지 않는다. MRS가 갱신한 인증 토큰 한 개만 새 연결에 전달한다. */
+/** 공식 클라이언트가 함께 발급한 인증과 만료 시각만 원본 그대로 전달한다. 시각을 생성·연장하지 않는다. */
+export function mrsAuthenticationEntries(state,origin,now=Date.now()){
+  require(origin==='https://wins21.recruiter.co.kr','PC_INPUT_ORIGIN_CHANGED');
+  const entries=state.origins.flatMap(row=>row.origin===origin?row.localStorage:[]);
+  const tokens=entries.filter(item=>item.name==='nmrs-access-token'),expires=entries.filter(item=>item.name==='session-expires');
+  require(tokens.length===1&&typeof tokens[0].value==='string'&&tokens[0].value.length>0&&tokens[0].value.length<=16384,'PC_LOGIN_REQUIRED');
+  // 예전 앱의 토큰 전용 보관본은 유지한다. 없는 시각을 새로 만들거나 인증 성공으로 추정하지 않는다.
+  if(expires.length===0)return tokens.map(item=>({name:item.name,value:item.value}));
+  require(expires.length===1&&typeof expires[0].value==='string'&&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(expires[0].value),'PC_LOGIN_REQUIRED');
+  const until=Date.parse(expires[0].value);
+  require(Number.isFinite(until)&&new Date(until).toISOString()===expires[0].value&&until>now&&until<=now+2*3600_000+60000,'PC_LOGIN_REQUIRED');
+  return [tokens[0],expires[0]].map(item=>({name:item.name,value:item.value}));
+}
+
+/** 입력 결과 캐시는 복제하지 않는다. MRS 인증과 존재하는 만료 시각만 새 연결에 전달한다. */
 export function inputReadbackState(baseline,current,url){
   const policy=inputSessionPolicy(url),scoped=scopedInputState(current,policy);
   if(policy.origin==='https://wins21.recruiter.co.kr'){
-    const tokens=scoped.origins.flatMap(row=>row.origin===policy.origin?
-      row.localStorage.filter(item=>item.name==='nmrs-access-token'):[]);
-    require(tokens.length===1&&typeof tokens[0].value==='string'&&tokens[0].value.length>0&&tokens[0].value.length<=16384,'PC_LOGIN_REQUIRED');
-    return {cookies:scoped.cookies,origins:[{origin:policy.origin,localStorage:tokens}]};
+    return {cookies:scoped.cookies,origins:[{origin:policy.origin,localStorage:mrsAuthenticationEntries(scoped,policy.origin)}]};
   }
   return {...baseline,cookies:scoped.cookies,origins:baseline?.origins??[]};
 }

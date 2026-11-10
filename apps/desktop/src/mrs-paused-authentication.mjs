@@ -1,6 +1,6 @@
 import {setTimeout as wait} from 'node:timers/promises';
 import {mrsTarget,readMrsStep} from './mrs-transfer.mjs';
-import {captureInputState,inputSessionPolicy,InputSiteSessions} from './input-site-session.mjs';
+import {captureInputState,inputSessionPolicy,InputSiteSessions,mrsAuthenticationEntries} from './input-site-session.mjs';
 import {inputAuthenticationRequired} from './input-authentication.mjs';
 import {genericPlanDigest,genericRequire} from './generic-action-policy.mjs';
 
@@ -42,13 +42,12 @@ export async function restorePausedMrsAuthentication({row,device,store,openLogin
    }
    const principal=await readMrsStep(login.page,mrsTarget(login.page.url()),'principal');
    genericRequire(identity(principal)===expected,'PC_MRS_AUTH_PRINCIPAL_CHANGED');
-   const authenticated=await captureInputState(login.page,policy),tokens=authenticated.origins
-    .filter(o=>o.origin===policy.origin).flatMap(o=>o.localStorage.filter(v=>v.name==='nmrs-access-token'));
-   genericRequire(tokens.length===1&&tokens[0].value,'PC_LOGIN_REQUIRED');await current();
-   // 지원서 값·파일 상태는 복사하지 않는다. 사이트 인증 한 개와 제한된 쿠키만 같은 PC에 보관한다.
-   const auth={cookies:authenticated.cookies,origins:[{origin:policy.origin,localStorage:tokens}]};
+   const authenticated=await captureInputState(login.page,policy),authentication=mrsAuthenticationEntries(authenticated,policy.origin);
+   await current();
+   // 지원서 값·파일 상태는 복사하지 않는다. 같은 지원자가 로그인하며 발급받은 인증과 만료 시각만 연결한다.
+   const auth={cookies:authenticated.cookies,origins:[{origin:policy.origin,localStorage:authentication}]};
    await page.context().addCookies(auth.cookies);
-   await page.evaluate(values=>{for(const v of values)localStorage.setItem(v.name,v.value);},tokens);
+   await page.evaluate(values=>{for(const v of values)localStorage.setItem(v.name,v.value);},authentication);
    await new InputSiteSessions(store).save(device,row.job.applicationUrl,auth);await current();
    genericRequire(genericPlanDigest(row.receipts)===originalReceipts,'PC_GENERIC_RESUME_EVIDENCE_CHANGED');
    const failed=row.receipts.at(-1);

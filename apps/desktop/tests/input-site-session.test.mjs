@@ -8,18 +8,41 @@ import {
   captureInputState,
   restoreInputTabState,
   inputReadbackState,
+  mrsAuthenticationEntries,
 } from "../src/input-site-session.mjs";
 import { inputPageRequestAllowed } from "../src/input-page-policy.mjs";
 
 test('MRS 새 연결은 최신 인증만 사용하고 입력 캐시와 다른 출처는 복제하지 않는다',()=>{
   const url='https://wins21.recruiter.co.kr/v1/applicant/resume-form/123?step=1';
+  const expiry={name:'session-expires',value:new Date(Date.now()+3600_000).toISOString()};
   const baseline={cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[{name:'nmrs-access-token',value:'old-synthetic'}]}]};
   const current={cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[
-    {name:'nmrs-access-token',value:'current-synthetic'},{name:'draft',value:'unsaved-synthetic'}]},
+    {name:'nmrs-access-token',value:'current-synthetic'},expiry,{name:'draft',value:'unsaved-synthetic'}]},
     {origin:'https://other.example',localStorage:[{name:'nmrs-access-token',value:'unrelated'}]}]};
   const original=structuredClone(current),result=inputReadbackState(baseline,current,url);
-  assert.deepEqual(result,{cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[{name:'nmrs-access-token',value:'current-synthetic'}]}]});
+  assert.deepEqual(result,{cookies:[],origins:[{origin:'https://wins21.recruiter.co.kr',localStorage:[{name:'nmrs-access-token',value:'current-synthetic'},expiry]}]});
   assert.deepEqual(current,original);assert.throws(()=>inputReadbackState(baseline,{cookies:[],origins:[]},url),/PC_LOGIN_REQUIRED/);
+});
+
+test('MRS 인증 시각은 공식 ISO 원본만 전달하고 예전 토큰 전용 보관본에는 시각을 만들지 않는다',()=>{
+  const origin='https://wins21.recruiter.co.kr',clock=Date.parse('2026-11-10T00:00:00.000Z');
+  const token={name:'nmrs-access-token',value:'SYNTHETIC_NOT_A_CREDENTIAL'};
+  const expiry={name:'session-expires',value:'2026-11-10T02:00:00.000Z'};
+  const fixture=()=>({cookies:[],origins:[{origin,localStorage:[token,expiry,{name:'draft-cache',value:'not-authentication'}]}]});
+  const source=fixture(),before=structuredClone(source);
+  assert.deepEqual(mrsAuthenticationEntries(source,origin,clock),[token,expiry]);assert.deepEqual(source,before);
+  const legacy=fixture();legacy.origins[0].localStorage.splice(1,1);
+  assert.deepEqual(mrsAuthenticationEntries(legacy,origin,clock),[token]);
+  for(const change of ['expired','invalid','notCanonical','future','duplicate','foreign']){
+    const state=structuredClone(source),entries=state.origins[0].localStorage;
+    if(change==='expired')entries[1].value='2026-11-09T23:59:59.999Z';
+    if(change==='invalid')entries[1].value='2026-02-30T02:00:00.000Z';
+    if(change==='notCanonical')entries[1].value='2026-11-10T02:00:00Z';
+    if(change==='future')entries[1].value='2026-11-10T03:00:00.000Z';
+    if(change==='duplicate')entries.push(expiry);
+    if(change==='foreign')state.origins[0].origin='https://other.recruiter.co.kr';
+    assert.throws(()=>mrsAuthenticationEntries(state,origin,clock),/PC_LOGIN_REQUIRED/,change);
+  }
 });
 
 const now = Date.parse("2026-10-31T00:00:00Z");

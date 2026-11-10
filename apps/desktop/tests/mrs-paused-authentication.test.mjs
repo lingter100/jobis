@@ -11,6 +11,7 @@ before(async()=>{browser=await chromium.launch({headless:true});});
 after(async()=>{await browser?.close();});
 async function fixture(mode='same'){
  const contexts=[],requests=[],values=new Map(),abort=new AbortController();
+ const expiry=new Date(Date.now()+3600_000).toISOString();
  const principal={recruitNoticeSn:12345,stepResumeItemAnswerDto:{basicInfoGroupAnswers:{
   name:'합성 시험자',email:'fixture@example.test',mobilePhone:'01000000000'}}};
  const handler=async route=>{
@@ -35,11 +36,12 @@ async function fixture(mode='same'){
  let loginClosed=false;
  const options={row,device,store,signal:abort.signal,check:async()=>{},pollMs:1,openLogin:async()=>{
   const login=await create(origin+'/v1/applicant/resume-form/12345?step=1');
-  await login.page.evaluate(()=>{localStorage.setItem('nmrs-access-token','SYNTHETIC_NEW_NOT_A_CREDENTIAL');localStorage.setItem('draft-cache','must-not-copy');});
+  await login.page.evaluate(({mode,expiry})=>{localStorage.setItem('nmrs-access-token','SYNTHETIC_NEW_NOT_A_CREDENTIAL');localStorage.setItem('draft-cache','must-not-copy');
+   if(mode!=='missingExpiry')localStorage.setItem('session-expires',mode==='expiredMetadata'?'2020-01-01T00:00:00.000Z':expiry);},{mode,expiry});
   if(mode==='cancel')abort.abort(Error('CANCELLED'));
   return{page:login.page,close:async()=>{loginClosed=true;await login.context.close();}};
  }};
- return{row,page,context,requests,options,store,device,loginClosed:()=>loginClosed,close:async()=>{for(const c of contexts)await c.close();}};
+ return{row,page,context,requests,options,store,device,expiry,loginClosed:()=>loginClosed,close:async()=>{for(const c of contexts)await c.close();}};
 }
 
 test('검색 재인증은 같은 지원자의 인증만 전달하고 미저장 원문·영수증을 보존한다',async()=>{
@@ -48,19 +50,22 @@ test('검색 재인증은 같은 지원자의 인증만 전달하고 미저장 �
   assert.equal(f.page.isClosed(),false);assert.equal(f.page.url(),form);assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
   assert.equal(JSON.stringify(f.row.receipts),before);assert.equal(f.loginClosed(),true);
   assert.equal(await f.page.evaluate(()=>localStorage.getItem('nmrs-access-token')),'SYNTHETIC_NEW_NOT_A_CREDENTIAL');
+  assert.equal(await f.page.evaluate(()=>localStorage.getItem('session-expires')),f.expiry);
   assert.equal(await f.page.evaluate(()=>localStorage.getItem('draft-cache')),null);
   const saved=await new InputSiteSessions(f.store).load(f.device,form);
-  assert.deepEqual(saved.origins[0].localStorage.map(v=>v.name),['nmrs-access-token']);
+  assert.deepEqual(saved.origins[0].localStorage.map(v=>v.name),['nmrs-access-token','session-expires']);
+  assert.equal(saved.origins[0].localStorage[1].value,f.expiry);
   assert.equal(f.row.journal.authRecoveries[0].failedOperationId,'failed-search');
   assert.equal(f.row.journal.protocol.searchAuthenticationFailure,undefined);
   assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
  }finally{await f.close();}
 });
-for(const mode of ['other','cancel'])test(`검색 재인증 ${mode}: 기존 창과 원문을 유지하고 인증 전송을 중단한다`,async()=>{
+for(const mode of ['other','cancel','expiredMetadata'])test(`검색 재인증 ${mode}: 기존 창과 원문을 유지하고 인증 전송을 중단한다`,async()=>{
  const f=await fixture(mode);try{
-  await assert.rejects(restorePausedMrsAuthentication(f.options),mode==='other'?/PC_MRS_AUTH_PRINCIPAL_CHANGED/:/CANCELLED/);
+  await assert.rejects(restorePausedMrsAuthentication(f.options),mode==='other'?/PC_MRS_AUTH_PRINCIPAL_CHANGED/:mode==='cancel'?/CANCELLED/:/PC_LOGIN_REQUIRED/);
   assert.equal(f.page.isClosed(),false);assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
   assert.equal(await f.page.evaluate(()=>localStorage.getItem('nmrs-access-token')),'SYNTHETIC_OLD_NOT_A_CREDENTIAL');
+  assert.equal(await f.page.evaluate(()=>localStorage.getItem('session-expires')),null);
   assert.equal(await new InputSiteSessions(f.store).load(f.device,form),undefined);
   assert.equal(f.row.journal.authRecoveries,undefined);assert.equal(f.loginClosed(),true);
   assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
@@ -74,6 +79,16 @@ test('검색 실패가 없어도 만료된 조회 토큰은 남은 입력 전에
   assert.equal(await restorePausedMrsAuthentication(f.options),true);
   assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');assert.equal(f.page.isClosed(),false);
   assert.equal(f.requests.some(r=>!['GET','OPTIONS'].includes(r.method)),false);
+ }finally{await f.close();}
+});
+
+test('예전 토큰 전용 보관본을 연결할 때 없는 사이트 시각을 생성하지 않는다',async()=>{
+ const f=await fixture('missingExpiry');try{
+  assert.equal(await restorePausedMrsAuthentication(f.options),true);
+  assert.equal(await f.page.evaluate(()=>localStorage.getItem('session-expires')),null);
+  assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
+  const saved=await new InputSiteSessions(f.store).load(f.device,form);
+  assert.deepEqual(saved.origins[0].localStorage.map(v=>v.name),['nmrs-access-token']);
  }finally{await f.close();}
 });
 
