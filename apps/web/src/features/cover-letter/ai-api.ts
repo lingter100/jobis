@@ -5,6 +5,7 @@ export type CoverLetterAiSuggestion = {
   answer: string;
   characterCount: number;
   minimumLength: number;
+  lengthRequirementMet: boolean;
   targetLength: number;
   maxLength: number;
   reasons: string[];

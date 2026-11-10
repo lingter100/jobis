@@ -38,6 +38,7 @@ const suggestion = {
   answer: "저장 경험을 바탕으로 작성한 합성 답변",
   characterCount: 20,
   minimumLength: 630,
+  lengthRequirementMet: false,
   targetLength: 679,
   maxLength: 700,
   reasons: ["경험 연결"],
@@ -66,6 +67,7 @@ test("AI 요청은 CSRF와 세션을 사용하고 확인한 문항만 중앙 API
   const result = await requestCoverLetterSuggestion(input, new AbortController().signal);
 
   assert.equal(result.model, "gpt-5.4-nano");
+  assert.equal(result.lengthRequirementMet, false);
   assert.ok(calls[0].url.endsWith("/auth/csrf"));
   assert.ok(calls[1].url.endsWith("/cover-letter-ai/suggestions"));
   assert.equal(calls[1].options.credentials, "include");
@@ -186,7 +188,13 @@ test("편집기는 문항 선택, 초안, 첨삭, 명시 적용 UI를 모두 제
     new URL("../../src/features/application-form/FormCheckPanel.tsx", import.meta.url),
     "utf8",
   );
-  for (const text of ["AI 초안 생성", "AI 첨삭", "현재 답변에 적용", "questionConfirmed: true"]) {
+  for (const text of [
+    "AI 초안 생성",
+    "AI 첨삭",
+    "현재 답변에 적용",
+    "questionConfirmed: true",
+    "분량 미달:",
+  ]) {
     assert.ok(editor.includes(text));
   }
   assert.ok(formCheck.includes("이 문항을 편집기에 사용"));
