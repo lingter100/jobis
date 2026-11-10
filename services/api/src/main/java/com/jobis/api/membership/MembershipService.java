@@ -153,6 +153,52 @@ public class MembershipService {
   }
 
   /**
+   * 아직 시작하지 않은 PLUS 기간을 앞으로 당겨 공백을 없앤다 (S15P31B103-343). 관리자 부여 기간을 회수하면 그 뒤에 이어 붙어 있던
+   * 기간(예: 회수한 부여분 뒤의 결제 기간)이 미래에 남아 그 사이 FREE가 되므로, 지금 적용 중인 기간의 끝(없으면 지금)부터 차례로 다시
+   * 잇는다. 각 기간의 길이는 그대로이고 뒤로 미는 일은 없다. 이어 붙이기({@link #grantPlus})가 미래 기간을 항상 앞 기간 끝에 붙이므로
+   * 공백은 회수로만 생긴다.
+   *
+   * @return 옮긴 기간 수
+   */
+  public int pullForwardScheduledPeriods(long memberId, Instant now) {
+    lockMember(memberId);
+    List<Period> periods =
+        jdbc.query(
+            """
+            SELECT id, source, starts_at, ends_at FROM member_membership
+            WHERE member_id=? AND revoked_at IS NULL AND ends_at>?
+            ORDER BY starts_at, id
+            """,
+            (rs, row) ->
+                new Period(
+                    rs.getLong("id"),
+                    rs.getString("source"),
+                    rs.getTimestamp("starts_at").toInstant(),
+                    rs.getTimestamp("ends_at").toInstant()),
+            memberId,
+            Timestamp.from(now));
+    Instant cursor = now;
+    int moved = 0;
+    for (Period period : periods) {
+      if (period.startsAt().isAfter(cursor)) {
+        Duration length = Duration.between(period.startsAt(), period.endsAt());
+        Instant endsAt = cursor.plus(length);
+        jdbc.update(
+            "UPDATE member_membership SET starts_at=?, ends_at=? WHERE id=? AND member_id=?",
+            Timestamp.from(cursor),
+            Timestamp.from(endsAt),
+            period.id(),
+            memberId);
+        cursor = endsAt;
+        moved++;
+      } else if (period.endsAt().isAfter(cursor)) {
+        cursor = period.endsAt();
+      }
+    }
+    return moved;
+  }
+
+  /**
    * 회원 행을 잠근다. 같은 회원의 이용 기간을 바꾸는 작업(결제 승인·관리자 부여·회수)은 먼저 이것을 불러 차례로 처리한다. 이미 잠근
    * 트랜잭션에서 다시 불러도 된다.
    */

@@ -193,6 +193,60 @@ class AdminMembershipIntegrationTest {
   }
 
   @Test
+  void revokingGrantPullsLaterPaidPeriodForwardWithoutGap() throws Exception {
+    // 관리자 30일 부여 뒤에 결제 30일이 이어 붙은 상태에서 부여분을 회수한다.
+    long granted = grantedId(grant(OPERATOR, MEMBER, 30, "이벤트 당첨"));
+    String orderId = "3f0c2a8e-6b5d-4c1e-9a7f-1d2e3b4c5a6f";
+    insertPaidOrder(MEMBER, orderId);
+    long paid =
+        insertPeriod(
+            MEMBER,
+            "PAYMENT",
+            orderId,
+            BASE.plus(Duration.ofDays(30)),
+            BASE.plus(Duration.ofDays(60)));
+    clock.now = BASE.plus(Duration.ofDays(10));
+
+    revoke(OPERATOR, MEMBER, granted, "잘못 부여").andExpect(status().isOk());
+
+    Map<String, Object> moved =
+        jdbc.queryForMap("SELECT starts_at, ends_at FROM member_membership WHERE id=?", paid);
+    assertThat(((Timestamp) moved.get("starts_at")).toInstant()).isEqualTo(clock.now);
+    assertThat(((Timestamp) moved.get("ends_at")).toInstant())
+        .isEqualTo(clock.now.plus(Duration.ofDays(30)));
+    mvc.perform(get("/api/v1/membership").with(user(MEMBER)))
+        .andExpect(jsonPath("$.plan").value("PLUS"))
+        .andExpect(jsonPath("$.currentPeriod.source").value("PAYMENT"))
+        .andExpect(jsonPath("$.plusEndsAt").value(clock.now.plus(Duration.ofDays(30)).toString()));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT detail_json FROM admin_audit_log WHERE action='MEMBERSHIP_REVOKE'",
+                String.class))
+        .contains("\"pulledForward\":1");
+  }
+
+  @Test
+  void revokingScheduledGrantKeepsCurrentAndPullsNextOnes() throws Exception {
+    // 지금 적용 중인 A 뒤에 B(시작 전)·C(시작 전)가 이어져 있을 때 B를 회수하면 C가 A 끝으로 당겨진다.
+    long first = grantedId(grant(OPERATOR, MEMBER, 10, "첫 부여"));
+    long second = grantedId(grant(OPERATOR, MEMBER, 20, "둘째 부여"));
+    long third = grantedId(grant(OPERATOR, MEMBER, 5, "셋째 부여"));
+    clock.now = BASE.plus(Duration.ofDays(1));
+
+    revoke(SUPER, MEMBER, second, "중복 지급").andExpect(status().isOk());
+
+    Map<String, Object> a =
+        jdbc.queryForMap("SELECT starts_at, ends_at FROM member_membership WHERE id=?", first);
+    Map<String, Object> c =
+        jdbc.queryForMap("SELECT starts_at, ends_at FROM member_membership WHERE id=?", third);
+    assertThat(((Timestamp) a.get("starts_at")).toInstant()).isEqualTo(BASE);
+    assertThat(((Timestamp) c.get("starts_at")).toInstant()).isEqualTo(BASE.plus(Duration.ofDays(10)));
+    assertThat(((Timestamp) c.get("ends_at")).toInstant()).isEqualTo(BASE.plus(Duration.ofDays(15)));
+    mvc.perform(get("/api/v1/membership").with(user(MEMBER)))
+        .andExpect(jsonPath("$.plusEndsAt").value(BASE.plus(Duration.ofDays(15)).toString()));
+  }
+
+  @Test
   void paidAndEndedPeriodsCannotBeRevoked() throws Exception {
     String orderId = "3f0c2a8e-6b5d-4c1e-9a7f-1d2e3b4c5a6f";
     insertPaidOrder(MEMBER, orderId);

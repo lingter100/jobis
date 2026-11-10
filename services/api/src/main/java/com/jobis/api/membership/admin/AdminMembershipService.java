@@ -96,7 +96,9 @@ public class AdminMembershipService {
     return findPeriod(memberId, granted.id(), now);
   }
 
-  /** 관리자 부여 기간을 회수한다. 결제한 기간·이미 회수한 기간·이미 끝난 기간은 거부한다. */
+  /**
+   * 관리자 부여 기간을 회수한다. 결제한 기간·이미 회수한 기간·이미 끝난 기간은 거부한다. 회수 뒤에 남은 시작 전 기간은 앞으로 당긴다.
+   */
   @Transactional
   public PeriodView revoke(long adminId, long memberId, long periodId, String reason) {
     member(memberId, true);
@@ -124,11 +126,14 @@ public class AdminMembershipService {
         Timestamp.from(now),
         periodId,
         memberId);
+    // 회수한 기간 뒤에 이어 붙어 있던 기간(결제분 포함)을 앞으로 당겨 공백 동안 FREE가 되지 않게 한다.
+    int pulledForward = memberships.pullForwardScheduledPeriods(memberId, now);
     Map<String, Object> detail = new LinkedHashMap<>();
     detail.put("periodId", periodId);
     detail.put("startsAt", period.startsAt().toString());
     detail.put("endsAt", period.endsAt().toString());
     detail.put("stateBefore", period.state());
+    detail.put("pulledForward", pulledForward);
     audit.record(
         adminId,
         AdminAuditAction.MEMBERSHIP_REVOKE,
