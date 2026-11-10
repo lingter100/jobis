@@ -39,6 +39,10 @@ function describeDetail(log: PrivacyAccessLog): string | null {
   if (!log.detail) return null;
   try {
     const detail = JSON.parse(log.detail) as {
+      screen?: string;
+      from?: string;
+      to?: string;
+      taskType?: string;
       query?: string;
       status?: string;
       page?: number;
@@ -46,6 +50,10 @@ function describeDetail(log: PrivacyAccessLog): string | null {
       memberId?: number;
     };
     const parts: string[] = [];
+    // AI 이용 현황(SC-33)도 회원 목록 조회로 남기고 screen으로 구분한다.
+    if (detail.screen === "AI_USAGE") parts.push("AI 이용 현황");
+    if (detail.from && detail.to) parts.push(`${detail.from}~${detail.to}`);
+    if (detail.taskType) parts.push(`작업 ${detail.taskType}`);
     if (detail.query) parts.push(`검색어 "${detail.query}"`);
     if (detail.status) parts.push(`상태 ${detail.status}`);
     if (detail.page !== undefined) parts.push(`${detail.page + 1}쪽`);

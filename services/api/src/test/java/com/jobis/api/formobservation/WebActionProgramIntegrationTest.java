@@ -33,7 +33,7 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
         .sorted(Comparator.comparing(a->(String)a.get("operationId"))).toList();
     input.put("acknowledgements",acks);input.put("receiptsSha256",FormWorkspaceService.hash(acks));
     input.put("verifiedOperations",receipts.stream().flatMap(r->{
-      var bindings=r.containsKey("fileMaterials")?(List<Map<String,Object>>)r.get("fileMaterials"):List.of(Map.of("materialRef",r.get("materialRef"),"sourceSha256",r.get("sourceSha256")));
+      var bindings=r.containsKey("fileMaterials")?(List<Map<String,Object>>)r.get("fileMaterials"):r.get("materialRef")==null?List.<Map<String,Object>>of():List.of(Map.of("materialRef",r.get("materialRef"),"sourceSha256",r.get("sourceSha256")));
       return bindings.stream().map(b->Map.of("operationId",r.get("operationId"),"materialRef",b.get("materialRef"),"sourceSha256",b.get("sourceSha256"),"stateSha256","d".repeat(64)));
     }).toList());return input;
   }
@@ -1131,9 +1131,19 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"request-authorize",request).andExpect(status().isOk());
     var row=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));var grants=(List<Map<String,Object>>)FormObservationValidator.read((String)row.get("request_grants_json")).get("requests");
     var receipt=baseReceipt(prepared,proposal,Map.of(),"click");receipt.put("verified",false);receipt.put("saveRequested",false);receipt.put("stepSaveRequested",true);receipt.put("status","action_dispatched");receipt.put("network",networkHashes(grants));
+    receipt.put("network",Map.of("writeRequests",1,"requestHashes",grants.stream().map(g->Map.of("method",g.get("method"),"urlSha256",g.get("urlSha256"),"bodySha256",g.get("bodySha256"),"responseReceived",true,"httpStatus",200)).toList()));
     var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());
     pcAction(prepared,"program",deviceBody(prepared)).andExpect(status().isOk());
     pcAction(prepared,"request-authorize",request).andExpect(status().isConflict());
+    stopProgram(prepared,List.of(receipt));var resume=resumeInput(prepared,1,List.of(receipt));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RESUME_USE_READBACK"));
+    var stored=new LinkedHashMap<String,Object>(Map.of("schemaVersion","mrs-step-readback.v1","status","verified","freshContext",true,"writeRequests",0,
+        "verificationLevel","stored_values_and_file_references","wholeFormComplete",false,"pageUrlSha256",FormObservationValidator.hash(page),"manifestSha256","0".repeat(64)));
+    resume.put("savedSteps",List.of(Map.of("receipt",receipt,"readback",stored)));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_SAVED_STEP_CHANGED"));
+    stored.put("manifestSha256","7".repeat(64));pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT proof_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).contains("savedSteps");
   }
   @Test void mrsUploadRequiresCurrentFileBindingAndRejectsRepeatTransmission() throws Exception {
     String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143";
@@ -1179,6 +1189,112 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_resume WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
     assertThat(jdbc.queryForObject("SELECT prior_result_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(original);
     assertThat(jdbc.queryForObject("SELECT proof_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).contains("effectRechecks","needs_review","same_live_file_bytes");
+  }
+  @Test void selectedValueReadOnlyRecheckPreservesOriginalFailureAndDoesNotRepeatInput() throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",scope="a".repeat(64);
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
+    var prepared=readyEducationProgram("school","합성 학교");
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","fill","element_ref","e0"),"synthetic"));
+    var input=proposalInput(prepared,1);input.put("pageOrigin",origin);
+    var proposal=body(pcAction(prepared,"suggest",input).andExpect(status().isOk()));var material=resolve(prepared,proposal);
+    var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");
+    plan.put("origin",origin);plan.put("pageUrl",page);plan.put("sourceScopeKey",scope);authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","fill");receipt.put("status","needs_review");receipt.put("submissionAuthorized",false);receipt.put("writeAttempted",true);
+    receipt.put("errorCode","PC_EXACT_FILL_MISMATCH");receipt.put("sourceScopeKey",scope);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());stopProgram(prepared,List.of(receipt));
+    String original=jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"));
+    var resume=resumeInput(prepared,1,List.of(receipt));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PRIOR_ACTION_UNCONFIRMED"));
+    var proof=new LinkedHashMap<String,Object>(Map.of("receipt",receipt,"stateSha256","d".repeat(64),"sourceSha256",material.get("sha256"),"fieldBindingSha256","a".repeat(64),"verification","same_live_selected_value","writeAttempted",true));
+    resume.put("effectRechecks",List.of(proof));
+    pcAction(prepared,"resume",resume).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_INVALID"));
+    proof.put("writeAttempted",false);proof.put("sourceSha256","b".repeat(64));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
+    proof.put("sourceSha256",material.get("sha256"));pcAction(prepared,"resume",resume).andExpect(status().isOk());pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(FormWorkspaceService.hash(receipt));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("verified");
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT prior_result_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(original);
+  }
+  @Test void dropdownReadOnlyRecheckPreservesUnconfirmedSelection() throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",scope="a".repeat(64);
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
+    var prepared=readyEducationProgram("school","합성 학교");
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action","select","element_ref","e0"),"synthetic"));
+    var input=proposalInput(prepared,1);input.put("pageOrigin",origin);input.put("elements",List.of(Map.of("ref","e0","tag","button","role","combobox","name","학교 소재지","valuePresent",false)));
+    var proposal=body(pcAction(prepared,"suggest",input).andExpect(status().isOk()));var material=resolve(prepared,proposal);
+    var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");
+    plan.put("operation","select");plan.put("origin",origin);plan.put("pageUrl",page);plan.put("sourceScopeKey",scope);authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action","select");receipt.put("status","needs_review");receipt.put("submissionAuthorized",false);receipt.put("writeAttempted",true);
+    receipt.put("errorCode","PC_GENERIC_ACTION_UNCONFIRMED");receipt.put("sourceScopeKey",scope);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());stopProgram(prepared,List.of(receipt));
+    String original=jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"));
+    var resume=resumeInput(prepared,1,List.of(receipt));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PRIOR_ACTION_UNCONFIRMED"));
+    var proof=new LinkedHashMap<String,Object>(Map.of("receipt",receipt,"stateSha256","d".repeat(64),"sourceSha256",material.get("sha256"),"fieldBindingSha256","a".repeat(64),"verification","same_live_selected_value","writeAttempted",true));
+    resume.put("effectRechecks",List.of(proof));
+    pcAction(prepared,"resume",resume).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_INVALID"));
+    proof.put("writeAttempted",false);proof.put("sourceSha256","b".repeat(64));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
+    proof.put("sourceSha256",material.get("sha256"));pcAction(prepared,"resume",resume).andExpect(status().isOk());pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(FormWorkspaceService.hash(receipt));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("verified");
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT prior_result_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(original);
+  }
+  @Test void rejectedDropdownRecheckKeepsEmptyStateAndOriginalFailure() throws Exception {
+    rejectedSelectionRecheck("select","PC_INPUT_OPTION_REQUIRES_REVIEW");
+  }
+  @Test void uncommittedSearchRecheckKeepsEmptyStateAndOriginalFailure() throws Exception {
+    rejectedSelectionRecheck("fill","PC_INPUT_SEARCH_REQUIRES_REVIEW");
+  }
+  @Test void invalidNumericValueRecheckKeepsEmptyStateAndOriginalFailure() throws Exception {
+    rejectedSelectionRecheck("fill","PC_INPUT_NUMBER_INVALID","same_live_rejected_value");
+  }
+  private void rejectedSelectionRecheck(String action,String error) throws Exception {
+    rejectedSelectionRecheck(action,error,"same_live_rejected_option");
+  }
+  private void rejectedSelectionRecheck(String action,String error,String verification) throws Exception {
+    String origin="https://wins21.recruiter.co.kr",page=origin+"/v1/applicant/resume-form/12?step=2",scope="a".repeat(64);
+    when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",origin+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));
+    var prepared=readyEducationProgram("school","합성 학교");
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action",action,"element_ref","e0"),"synthetic"));
+    var input=proposalInput(prepared,1);input.put("pageOrigin",origin);input.put("elements",List.of(Map.of("ref","e0","tag",action.equals("fill")?"input":"button","role","combobox","name","학교 소재지","valuePresent",false)));
+    var proposal=body(pcAction(prepared,"suggest",input).andExpect(status().isOk()));var material=resolve(prepared,proposal);
+    var authorization=authorization(prepared,proposal,material);var plan=(Map<String,Object>)authorization.get("plan");
+    plan.put("operation",action);plan.put("origin",origin);plan.put("pageUrl",page);plan.put("sourceScopeKey",scope);authorization.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prepared,"authorize",authorization).andExpect(status().isOk());
+    var receipt=new LinkedHashMap<String,Object>();receipt.put("operationId","f".repeat(64));receipt.put("ownerId","1");receipt.put("jobId",prepared.job.get("id"));
+    receipt.put("pageRevision",proposal.get("pageRevision"));receipt.put("elementRef","e0");receipt.put("materialRef",material.get("materialRef"));receipt.put("sourceSha256",material.get("sha256"));
+    receipt.put("action",action);receipt.put("status","needs_review");receipt.put("submissionAuthorized",false);receipt.put("writeAttempted",true);
+    receipt.put("errorCode",error);receipt.put("sourceScopeKey",scope);
+    var ack=deviceBody(prepared);ack.put("receipt",receipt);pcAction(prepared,"receipt",ack).andExpect(status().isOk());stopProgram(prepared,List.of(receipt));
+    String original=jdbc.queryForObject("SELECT result_json FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"));
+    var resume=resumeInput(prepared,1,List.of(receipt));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_PRIOR_ACTION_UNCONFIRMED"));
+    var proof=new LinkedHashMap<String,Object>(Map.of("receipt",receipt,"stateSha256","d".repeat(64),"sourceSha256",material.get("sha256"),"fieldBindingSha256","a".repeat(64),"verification",verification,"writeAttempted",true));
+    resume.put("effectRechecks",List.of(proof));
+    pcAction(prepared,"resume",resume).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_INVALID"));
+    proof.put("writeAttempted",false);proof.put("sourceSha256","b".repeat(64));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
+    proof.put("sourceSha256",material.get("sha256"));
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
+    String empty=FormWorkspaceService.hash("");proof.put("stateSha256",empty);
+    proof.put("verification",verification.equals("same_live_rejected_value")?"same_live_rejected_option":"same_live_rejected_value");
+    pcAction(prepared,"resume",resume).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_EFFECT_RECHECK_CHANGED"));
+    proof.put("verification",verification);
+    var values=(List<Map<String,Object>>)resume.get("verifiedOperations");var value=new LinkedHashMap<String,Object>(values.getFirst());value.put("stateSha256",empty);resume.put("verifiedOperations",List.of(value));
+    pcAction(prepared,"resume",resume).andExpect(status().isOk());pcAction(prepared,"resume",resume).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("SELECT result_hash FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(FormWorkspaceService.hash(receipt));
+    assertThat(jdbc.queryForObject("SELECT state FROM automation_action_lease WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo("verified");
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,prepared.program.get("id"))).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT prior_result_json FROM automation_action_resume WHERE program_id=?",String.class,prepared.program.get("id"))).isEqualTo(original);
   }
   @Test void programNetworkLeaseBindsVerifiedRequestOnceAndStoresNoRawUrl() throws Exception {
     var prepared=readyEducationProgram("school","합성 학교");var proposal=proposal(prepared,1);var material=resolve(prepared,proposal);

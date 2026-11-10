@@ -42,6 +42,8 @@ export const ROUTES = {
   accountCareer: "/account/career",
   /** 내 문의 내역 */
   myInquiries: "/account/inquiries",
+  /** 등급 비교·PLUS 이용권 테스트 결제. 결제 결과는 /membership/success/, /membership/fail/ (SC-41) */
+  membership: "/membership",
   faq: "/faq",
   notices: "/notices",
   /** 고객센터. 공지사항·FAQ·1:1 문의 탭을 쿼리로 고른다. */
@@ -65,6 +67,8 @@ export const ROUTES = {
   adminAccounts: "/admin/admins",
   /** 개인정보 조회 기록 점검 (최고 관리자) */
   adminPrivacyLogs: "/admin/privacy-logs",
+  /** AI 이용 현황 (SC-33) */
+  adminAiUsage: "/admin/ai-usage",
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",

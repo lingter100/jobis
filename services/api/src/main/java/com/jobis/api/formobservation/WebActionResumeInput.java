@@ -18,12 +18,16 @@ public record WebActionResumeInput(
     @NotNull @AssertTrue Boolean liveSession,@NotNull @AssertFalse Boolean submissionAuthorized,
     @NotNull @Size(max=200) List<@NotNull @Valid Acknowledgement> acknowledgements,
     @NotNull @Size(max=1600) List<@NotNull @Valid VerifiedOperation> verifiedOperations,
-    @Size(max=200) List<@NotNull @Valid EffectRecheck> effectRechecks) {
+    @Size(max=200) List<@NotNull @Valid EffectRecheck> effectRechecks,
+    @Size(max=4) List<@NotNull @Valid SavedStep> savedSteps) {
+  public record SavedStep(@NotNull @Size(max=40) Map<String,Object> receipt,
+      @NotNull @Size(max=16) Map<String,Object> readback) {}
   public record EffectRecheck(@NotNull @Size(max=40) Map<String,Object> receipt,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String stateSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
-      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
-      @NotBlank @Pattern(regexp="same_live_file_bytes") String verification,
+      @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
+      @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
+      @NotBlank @Pattern(regexp="same_live_file_bytes|same_live_selected_value|same_live_rejected_option|same_live_rejected_value|same_live_untransferred_file") String verification,
       @NotNull @AssertFalse Boolean writeAttempted) {}
   public record Acknowledgement(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String receiptSha256) {}

@@ -11,8 +11,11 @@ public record CoverLetterAiResult(
     int maxLength,
     List<String> reasons,
     List<Evidence> evidence,
+    List<String> usedExperienceIds,
+    List<String> matchedJobRequirementIds,
     List<String> missingInformation,
-    boolean safetyTrimmed) {
+    boolean safetyTrimmed,
+    boolean corrected) {
 
   public record Evidence(String experienceId, String title, List<String> usedFacts) {}
 }

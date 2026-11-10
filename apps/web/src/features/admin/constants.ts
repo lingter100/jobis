@@ -52,6 +52,12 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     superOnly: true,
   },
   {
+    screenId: "SC-33",
+    label: "AI 이용 현황",
+    href: ROUTES.adminAiUsage,
+    description: "회원·날짜별 AI 초안·첨삭 사용량",
+  },
+  {
     screenId: "SC-34",
     label: "신고",
     href: ROUTES.adminReports,

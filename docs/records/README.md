@@ -267,3 +267,5 @@
 | [EXP-0169](experiments/0169-cover-letter-length-target.md) | 자소서 AI 목표 분량 충족률 개선 | ai | 완료 (합성 계약·웹 검증, API CI 대기) |
 | [EXP-0170](experiments/0170-recommend-gpu-rerank.md) | AI 정밀 추천(GPU 8B 재순위)의 실제 사이트 질의 품질·지연 | ai | 진행 (nDCG@10 0.638 → 0.774, 배포 뒤 지연 측정 남음) |
 | [EXP-0171](experiments/0171-reanalyze-v35-idle-gpu.md) | 개발 사이트 옛 후처리(v3.5) 분석의 유휴 GPU 재분석 | ai | 계획 |
+| [EXP-0172](experiments/0172-cover-letter-auto-expansion.md) | 자소서 분량 미달 자동 확장 보정 | ai | 완료 (합성 계약, 실제 GMS 후속) |
+| [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
