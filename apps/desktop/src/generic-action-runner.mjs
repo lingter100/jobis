@@ -16,6 +16,7 @@ import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
+import {genericPreservedChoiceObservation} from './generic-preserved-choice.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
 import { recoveredGenericMrsPhoto } from './generic-mrs-upload-recovery.mjs';
@@ -274,7 +275,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
       const exhaustedAdds=await genericExhaustedAddControls(snapshot,coverage,journal);
       const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
-      const decisionObservation=genericFileFocus(genericStageObservation(availableObservation,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot));
+      const preservedChoices=await genericPreservedChoiceObservation(snapshot,availableObservation);
+      const decisionObservation=genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot));
       delete journal.pendingFileFocus;
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
       if(journal.pendingResumeRevision){
