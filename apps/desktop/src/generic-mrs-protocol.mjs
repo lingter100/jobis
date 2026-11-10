@@ -15,7 +15,7 @@ import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT
 import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-address.mjs';
 import {navigateSavedInputStage} from './input-navigation-guard.mjs';
 import {matchesMrsSearchLookup} from './mrs-read-policy.mjs';
-import {verifyMrsMajorMaterial,exhaustedMrsMajorAdds} from './generic-mrs-repeat-policy.mjs';
+import {verifyMrsMaterial,exhaustedMrsMajorAdds} from './generic-mrs-repeat-policy.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
 const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
@@ -356,7 +356,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   canSelect:async t=>{const b=t.protocolBinding;if(!b.complex||b.complex.mode!=='dropdown')return false;
    await assertPage();return !state.fields[b.name]&&mrsComplexStored(at(before,b.name.split('.')),b.complex)===''&&await readGenericMrsComplex(page,t)===t.meta.state;},
   allowImplicitDecimalStep:t=>t.protocolBinding?.complex?.mode==='number',
-  validateMaterial:(t,material)=>verifyMrsMajorMaterial(state,t,material),
+  validateMaterial:(t,material)=>verifyMrsMaterial(state,t,material),
   exhaustedAddControls:(snapshot,materials,acknowledged)=>exhaustedMrsMajorAdds(state,snapshot,materials,acknowledged),
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
   reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},

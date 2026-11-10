@@ -1,4 +1,20 @@
 import {genericRequire} from './generic-action-policy.mjs';
+import {mrsCanonicalDate,mrsComplexProjection} from './mrs-complex-fields.mjs';
+
+/** 화면이 text input이어도 공개 양식 계약이 숫자·날짜면 실행권 전에 검증한다. */
+export function mrsRejectedValueCode(spec,text){
+ if(spec?.mode==='number')return typeof text==='string'&&/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text)&&Number.isFinite(Number(text))?null:'PC_INPUT_NUMBER_INVALID';
+ if(['month','day'].includes(spec?.mode)){
+  try{mrsCanonicalDate(mrsComplexProjection(text,spec),spec.mode,spec.part);}
+  catch(error){return error.code??error.message;}
+ }
+ return null;
+}
+
+export function verifyMrsMaterial(state,target,material){
+ genericRequire(!mrsRejectedValueCode(target?.protocolBinding?.complex,material.text),'WEB_ACTION_MATERIAL_UNCERTAIN');
+ verifyMrsMajorMaterial(state,target,material);
+}
 
 const sameParent=(a,b)=>a?.sn===b?.sn&&a?.index===b?.index;
 

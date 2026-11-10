@@ -1,10 +1,12 @@
 import {genericDigest,genericPlanDigest,genericRequire} from './generic-action-policy.mjs';
 import {mrsComplexCatalog,mrsMajorFields,mrsRowElements,mrsFieldBox,mrsDomValue} from './mrs-complex-fields.mjs';
+import {mrsRejectedValueCode} from './generic-mrs-repeat-policy.mjs';
 
 const fail=ok=>genericRequire(ok,'PC_GENERIC_RESUME_SELECTION_UNCONFIRMED');
 const retainedRowIndex=new Function('root','args',`const rows=(${mrsRowElements.toString()})(root,args.title);return rows.indexOf(args.owner);`);
+const invalidValue=receipt=>receipt.action==='fill'&&['PC_INPUT_NUMBER_INVALID','PC_INPUT_DATE_INVALID','PC_INPUT_DATE_PRECISION_REQUIRED'].includes(receipt.errorCode);
 export const eligibleMrsSelection=receipt=>receipt?.status==='needs_review'&&['fill','select'].includes(receipt.action)&&
- (receipt.errorCode==='PC_EXACT_FILL_MISMATCH'||receipt.action==='fill'&&receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW'||receipt.action==='select'&&['PC_GENERIC_ACTION_UNCONFIRMED','PC_INPUT_OPTION_REQUIRES_REVIEW'].includes(receipt.errorCode))&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
+ (invalidValue(receipt)||receipt.errorCode==='PC_EXACT_FILL_MISMATCH'||receipt.action==='fill'&&receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW'||receipt.action==='select'&&['PC_GENERIC_ACTION_UNCONFIRMED','PC_INPUT_OPTION_REQUIRES_REVIEW'].includes(receipt.errorCode))&&receipt.writeAttempted===true&&receipt.submissionAuthorized===false&&
  receipt.materialRef?.startsWith('profile:')&&receipt.sourceScopeKey&&!receipt.network&&!receipt.networkFailure&&
  !receipt.saveRequested&&!receipt.stepSaveRequested&&!receipt.fileMaterials;
 
@@ -13,12 +15,12 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
  fail(eligibleMrsSelection(receipt));await assertOwner();
  const page=row.session.page,state=row.journal.protocol,original=observation?.request,material=row.knownMaterials.get(receipt.materialRef);
  const searchRejected=receipt.errorCode==='PC_INPUT_SEARCH_REQUIRES_REVIEW';
- const rejected=searchRejected||receipt.errorCode==='PC_INPUT_OPTION_REQUIRES_REVIEW';
+ const valueRejected=invalidValue(receipt),rejected=valueRejected||searchRejected||receipt.errorCode==='PC_INPUT_OPTION_REQUIRES_REVIEW';
  fail(state?.adapter==='mrs-step.v1'&&row.protocol?.state===state&&page.url()===state.target.pageUrl&&
   new URL(page.url()).origin==='https://wins21.recruiter.co.kr'&&original?.siteSessionId===row.journal.siteSessionId&&
   original.pageRevision===receipt.pageRevision&&observation.ownerId===row.device.ownerId&&observation.jobId===row.job.id&&
   material?.approved&&material.kind==='profile'&&material.sha256===receipt.sourceSha256&&typeof material.text==='string');
- const elements=original.elements.filter(e=>e.ref===receipt.elementRef&&e.role==='combobox'&&e.valuePresent===false);fail(elements.length===1);
+ const elements=original.elements.filter(e=>e.ref===receipt.elementRef&&(valueRejected?e.tag==='input':e.role==='combobox')&&e.valuePresent===false);fail(elements.length===1);
  const element=elements[0],fields=row.coverage.state.fields.filter(f=>f.scopeKey===receipt.sourceScopeKey&&f.label===element.name&&
   !f.identityAmbiguous&&f.firstSeen<=original.sequence);fail(fields.length===1);const field=fields[0];
  const owner=await row.coverage.retainedScope(page,receipt.sourceScopeKey);fail(owner);let cell;
@@ -28,15 +30,16 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
    const roots=await page.locator(`[id="${group.sn}"]`).elementHandles();
    try{if(roots.length!==1)continue;const index=await roots[0].evaluate(retainedRowIndex,{owner,title:group.title});if(index<0)continue;
    const specs=[...group.fields,...Array.from({length:20},(_,i)=>mrsMajorFields(group,i)).flat()];
-   for(const spec of specs.filter(s=>['school','company','major','catalog','dropdown'].includes(s.mode))){
+   for(const spec of specs.filter(s=>(valueRejected?['number','month','day']:['school','company','major','catalog','dropdown']).includes(s.mode))){
     const label=group.scope+' '+(index+1)+' '+group.title+' '+(spec.majorIndex===undefined?'':'전공 '+(spec.majorIndex+1)+' ')+spec.title;if(label!==element.name)continue;
     matches.push({name:group.path+'.'+index+'.'+spec.path,complex:spec,rowIdentity:{sn:group.sn,title:group.title,index},rowPath:group.path+'.'+index+'.',label,option:null,search:true});
    }}finally{await Promise.all(roots.map(h=>h.dispose()));}
   }
   fail(matches.length===1);const binding=matches[0];
-  if(receipt.errorCode==='PC_GENERIC_ACTION_UNCONFIRMED'||rejected&&!searchRejected)fail(binding.complex.mode==='dropdown');
+  if(valueRejected)fail(mrsRejectedValueCode(binding.complex,material.text)===receipt.errorCode);
+  if(receipt.errorCode==='PC_GENERIC_ACTION_UNCONFIRMED'||rejected&&!searchRejected&&!valueRejected)fail(binding.complex.mode==='dropdown');
   if(binding.complex.mode==='dropdown')fail(binding.complex.options.filter(o=>o.label===material.text).length===(rejected?0:1));
-  if(rejected&&!searchRejected)fail(element.options?.length>0&&!element.options.some(o=>(typeof o==='string'?o:o.label)===material.text));
+  if(rejected&&!searchRejected&&!valueRejected)fail(element.options?.length>0&&!element.options.some(o=>(typeof o==='string'?o:o.label)===material.text));
   const old=binding.name.split('.').reduce((v,k)=>v?.[k],state.before.answer.stepResumeItemAnswerDto);fail(old==null||old==='');
   cell=(await owner.evaluateHandle(mrsFieldBox,binding.complex)).asElement();fail(cell);
   if(searchRejected){
@@ -54,7 +57,7 @@ export async function recheckMrsSelectionEffect({row,receipt,observation,assertO
    ...(rejected?{notApplied:true}:{}),
    protocol:{adapter:state.adapter,binding,option:null,upload:null,addressSelection:null,selection:{labelVerified:!rejected,serverCodeVerified:false}}};
   return {expected,field,binding,material,rejected,proof:{receipt:structuredClone(receipt),stateSha256,sourceSha256:material.sha256,
-   fieldBindingSha256:genericPlanDigest(binding),verification:rejected?'same_live_rejected_option':'same_live_selected_value',writeAttempted:false}};
+   fieldBindingSha256:genericPlanDigest(binding),verification:valueRejected?'same_live_rejected_value':rejected?'same_live_rejected_option':'same_live_selected_value',writeAttempted:false}};
  }finally{await cell?.dispose();await owner.dispose();}
 }
 
