@@ -19,7 +19,8 @@ export function resolvedMrsSelectionRecheck(row,receipt){
  if(!proof||genericPlanDigest(proof.receipt)!==genericPlanDigest(receipt)||!expected?.notApplied||
   expected.materialRef!==receipt.materialRef||expected.sourceSha256!==receipt.sourceSha256||
   !j.acceptedEffectRechecks?.includes(genericPlanDigest(proof)))return null;
- const field=j.protocol?.fields?.[expected.protocol?.binding?.name],next=row.receipts.find(r=>r.operationId===field?.operationId),
+ const state=j.protocol?.target?.pageUrl===expected.pageUrl?j.protocol:j.protocolSteps?.[expected.pageUrl]??j.protocol;
+ const field=state?.fields?.[expected.protocol?.binding?.name],next=row.receipts.find(r=>r.operationId===field?.operationId),
   nextExpected=j.readbackExpectations?.find(e=>e.operationId===next?.operationId);
  if(!next?.verified||!j.acknowledgedOperations?.includes(next.operationId)||row.receipts.indexOf(next)<=row.receipts.indexOf(receipt)||
   next.materialRef!==receipt.materialRef||next.sourceSha256!==receipt.sourceSha256||nextExpected?.notApplied||
@@ -36,6 +37,19 @@ export function currentMrsCompletionExpectations(journal,receipts){
   if(!expected.notApplied)return true;
   const receipt=receipts.find(item=>item.operationId===expected.operationId);
   return !receipt||!resolvedMrsSelectionRecheck(row,receipt);
+ });
+}
+
+/** 새 연결에서는 실제 적용한 값만 조회한다. 미적용 실패는 별도 재개 근거와 원본 영수증으로 남는다. */
+export function appliedMrsReadbackExpectations(journal,receipts){
+ return (journal.readbackExpectations??[]).filter(expected=>{
+  if(!expected.notApplied)return true;
+  const receipt=receipts.find(r=>r.operationId===expected.operationId),proof=journal.effectRechecks?.find(p=>p.receipt.operationId===expected.operationId);
+  return !receipt||!proof||!journal.acceptedEffectRechecks?.includes(genericPlanDigest(proof))||
+   !['same_live_rejected_option','same_live_rejected_value','same_live_untransferred_file'].includes(proof.verification)||
+   genericPlanDigest(proof.receipt)!==genericPlanDigest(receipt)||proof.stateSha256!==expected.stateSha256||
+   proof.sourceSha256!==expected.sourceSha256||receipt.materialRef!==expected.materialRef||
+   proof.fieldBindingSha256!==genericPlanDigest(expected.protocol?.binding);
  });
 }
 

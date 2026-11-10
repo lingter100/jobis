@@ -122,6 +122,12 @@ export class PcAgent {
       }});
       const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner(),
         transport:genericActionTransport(this.client),signal:controller.signal,assertPublicUrl:publicUrl,
+        openReadback:async({sourcePage,applicationUrl}:any)=>{
+          await this.checkAppOwner();controller.signal.throwIfAborted();
+          const baseline=await new InputSiteSessions(this.store).load(device,job.applicationUrl);
+          const current=await captureInputState(sourcePage,inputSessionPolicy(applicationUrl));
+          return openInputReadback(applicationUrl,this.executablePath,controller.signal,inputReadbackState(baseline,current,applicationUrl));
+        },
         recoverAuthentication:(row:any)=>restorePausedMrsAuthentication({row,device,store:this.store,signal:controller.signal,
           check:async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
             if(this.device?.deviceId!==device.deviceId||Date.now()>=Date.parse(job.expiresAt))throw Error('PC_INPUT_SESSION_EXPIRED');},

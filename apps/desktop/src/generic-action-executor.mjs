@@ -83,7 +83,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
   const checkType=['checkbox','radio'].includes(target?.meta.type)?target.meta.type:target?.meta.role;
   const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':action.action;
   const operationId=genericDigest([context.jobId,snapshot.observation.id,action]);
-  let material,uploadMaterials,payloads=[],lease,requestEvidence,selectionTarget,reserved=false,attempted=false;
+  let material,uploadMaterials,payloads=[],lease,requestEvidence,selectionTarget,plan,reserved=false,attempted=false;
   const receipt={schema_version:'web-action.receipt.v1',operationId,ownerId:context.ownerId,jobId:context.jobId,
     observationId:snapshot.observation.id,pageRevision:snapshot.observation.pageRevision,action:action.action,
     elementRef:action.element_ref,status:'needs_review',writeAttempted:false,submissionAuthorized:false};
@@ -200,7 +200,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(!already&&(['click','check'].includes(operation)||operation==='select'&&meta.role==='combobox'&&
       !meta.editable&&!['input','textarea'].includes(meta.tag)))await prepareGenericPointerTarget(target);
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
-    const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
+    plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
       materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
       ...(material?.kind==='profile'&&sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{}),
@@ -287,8 +287,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       }
     } else if(operation==='upload') {
       const protocolUpload=await context.protocol?.uploaded(plan);
-      const actual=target.protocolBinding?.photo&&protocolUpload?.sourceSha256===material.sha256&&protocolUpload?.inputSourceSha256===material.sha256?
-        (await readGenericTarget(context,target)).state.map(file=>({...file,sha256:protocolUpload.inputSourceSha256})):await inspectGenericSelectedFiles(target.handle);
+      const protocolBytes=protocolUpload?.inputSourceSha256??protocolUpload?.multipartSourceSha256;
+      const actual=target.protocolBinding&&protocolUpload?.sourceSha256===material.sha256&&protocolBytes===material.sha256?
+        (await readGenericTarget(context,target)).state.map(file=>({...file,sha256:protocolBytes})):await inspectGenericSelectedFiles(target.handle);
       genericRequire(genericFilesMatch(actual,uploadMaterials),'PC_GENERIC_FILE_INPUT_MISMATCH');
       receipt.status='file_input_verified';receipt.verified=true;receipt.uploadCompleteVerified=false;
       if(protocolUpload){receipt.uploadCompleteVerified=true;receipt.protocolUpload=protocolUpload;}
@@ -319,6 +320,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await journal.complete(receipt);return receipt;
   } catch(error) {
     snapshot.used=snapshot.used||attempted;
+    if(reserved&&plan)await context.protocol?.failed?.(plan,error).catch(()=>{});
     if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
       ...(error.networkFailure?{networkFailure:error.networkFailure}:{})}).catch(()=>{});
     throw error;

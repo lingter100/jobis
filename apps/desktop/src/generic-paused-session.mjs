@@ -6,6 +6,8 @@ import { genericDigest,genericPlanDigest,genericRequire } from './generic-action
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import {eligibleMrsEffect,recheckMrsPhotoEffect,recordMrsEffectRecheck} from './generic-mrs-effect-recheck.mjs';
 import {eligibleMrsSelection,recheckMrsSelectionEffect,recordMrsSelectionRecheck,resolvedMrsSelectionRecheck,currentMrsCompletionExpectations} from './generic-mrs-selection-recheck.mjs';
+import {eligibleMrsUntransferred,recheckMrsUntransferred,recordMrsUntransferred} from './generic-mrs-untransferred-recheck.mjs';
+import {recheckSavedMrsSteps} from './generic-mrs-saved-resume.mjs';
 
 const key=job=>'generic-job-'+job.id;
 const verifiedKey=row=>[row.operationId,row.materialRef,row.sourceSha256].join(':');
@@ -74,12 +76,12 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       catch(error){if(error.message?.startsWith('PC_APP_'))throw error;return {available:false,browserPreserved:false,
         persisted:false,resumeAuthorized:false,reason:'PC_GENERIC_PAUSED_SESSION_UNAVAILABLE'};}
     },
-    async inspect({device,job,assertOwner,transport,signal,assertPublicUrl,recoverAuthentication}){
+    async inspect({device,job,assertOwner,transport,signal,assertPublicUrl,recoverAuthentication,openReadback}){
       const row=await valid(device,job,assertOwner),page=row.session.page;
       await recoverAuthentication?.(row);
       genericRequire(new URL(page.url()).origin===row.program.origin&&!await inputAuthenticationRequired(page,row.program.origin),
         'PC_GENERIC_RESUME_LOGIN_REQUIRED');
-      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'&&!eligibleMrsEffect(item.receipt)&&!eligibleMrsSelection(item.receipt)),
+      genericRequire(!Object.values(row.journal.actions).some(item=>item.status!=='completed'||item.receipt?.status==='needs_review'&&!eligibleMrsEffect(item.receipt)&&!eligibleMrsSelection(item.receipt)&&!eligibleMrsUntransferred(item.receipt)),
         'PC_GENERIC_RESUME_ACTION_UNCONFIRMED');
       const acknowledged=new Set(row.journal.acknowledgedOperations??[]);
       if(transport)for(const receipt of row.receipts){
@@ -90,15 +92,22 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
       }
       genericRequire(row.receipts.every(receipt=>acknowledged.has(receipt.operationId)),'PC_GENERIC_RESUME_ACK_MISSING');
       genericRequire(!row.receipts.some(receipt=>receipt.saveRequested),'PC_GENERIC_RESUME_SAVE_REQUIRES_RECHECK');
+      const saved=await recheckSavedMrsSteps(row,{openReadback,check:assertOwner});
       const effects=[];
-      for(const receipt of row.receipts.filter(r=>eligibleMrsEffect(r)||eligibleMrsSelection(r))){
-        const resolved=eligibleMrsSelection(receipt)&&resolvedMrsSelectionRecheck(row,receipt);
+      for(const receipt of row.receipts.filter(r=>eligibleMrsEffect(r)||eligibleMrsSelection(r)||eligibleMrsUntransferred(r))){
+        const historical=row.journal.readbackExpectations?.find(e=>e.operationId===receipt.operationId);
+        const accepted=row.journal.effectRechecks?.find(p=>p.receipt.operationId===receipt.operationId);
+        if(historical&&saved.pages.has(historical.pageUrl)&&accepted&&
+          row.journal.acceptedEffectRechecks?.includes(genericPlanDigest(accepted))&&genericPlanDigest(accepted.receipt)===genericPlanDigest(receipt)){
+          effects.push(accepted);continue;
+        }
+        const resolved=(eligibleMrsSelection(receipt)||eligibleMrsUntransferred(receipt))&&resolvedMrsSelectionRecheck(row,receipt);
         if(resolved){effects.push(resolved);continue;}
         const previous=row.journal.effectRecheckObservations?.[receipt.operationId];
         const observation=await store.read(previous??row.journal.latestObservationKey);
-        const selection=eligibleMrsSelection(receipt);
-        const result=await (selection?recheckMrsSelectionEffect:recheckMrsPhotoEffect)({row,receipt,observation,assertOwner,assertPublicUrl});
-        (selection?recordMrsSelectionRecheck:recordMrsEffectRecheck)(row,result);effects.push(result.proof);
+        const selection=eligibleMrsSelection(receipt),untransferred=eligibleMrsUntransferred(receipt);
+        const result=await (untransferred?recheckMrsUntransferred:selection?recheckMrsSelectionEffect:recheckMrsPhotoEffect)({row,receipt,observation,assertOwner,assertPublicUrl});
+        (untransferred?recordMrsUntransferred:selection?recordMrsSelectionRecheck:recordMrsEffectRecheck)(row,result);effects.push(result.proof);
         row.journal.effectRecheckObservations??={};row.journal.effectRecheckObservations[receipt.operationId]=previous??row.journal.latestObservationKey;
         await write(row);
       }
@@ -114,6 +123,7 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         // 이전 앱이 실제 입력 확인 뒤 ACK 단계에서 중단된 경우, 누락된 로컬 연결만 복구한다.
         // 원래 영수증은 수정하지 않으며 DOM 쓰기/파일 전송/저장은 수행하지 않는다.
         for(const receipt of row.receipts){
+          if(saved.operations.has(receipt.operationId))continue;
           if(!receipt.verified||!receipt.materialRef||receipt.fileMaterials||receipt.saveRequested)continue;
           const matched=expectations.filter(e=>e.operationId===receipt.operationId);
           if(matched.length!==1||matched[0].file)continue;
@@ -134,7 +144,7 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
             receiptSha256:genericPlanDigest(receipt),fieldKey:expected.fieldKey,writeDispatched:false});await write(row);
         }
         const fields=row.coverage.currentFields(snapshot),verified=[],pendingSelections=[],retainedChecks=[];
-        const effectIds=new Set(effects.map(p=>p.receipt.operationId));
+        const effectIds=new Set([...saved.operations,...effects.map(p=>p.receipt.operationId)]);
         const absent=expectations.filter(expected=>!effectIds.has(expected.operationId)&&expected.fieldKey&&!fields.some(field=>field.fieldKey===expected.fieldKey));
         if(absent.length&&typeof row.coverage.readRetainedFields==='function')
           retained=await row.coverage.readRetainedFields(page,absent.map(expected=>expected.fieldKey),row.program.origin);
@@ -173,7 +183,7 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
           const {field,target}=matches[0];
           genericRequire(target&&genericDigest(target.meta.state)===expected.stateSha256,'PC_GENERIC_RESUME_VALUE_CHANGED');
           if(queryOnly&&field.status==='existing_unverified')pendingSelections.push({operationId:expected.operationId,fieldKey:field.fieldKey});
-          if(expected.file){const files=await inspectGenericSelectedFiles(target.handle);
+          if(expected.file){const files=await row.protocol?.verifyRetainedFile?.(target,expected)??await inspectGenericSelectedFiles(target.handle);
             genericRequire(Array.isArray(files)&&files.filter(file=>file.sha256===expected.sourceSha256&&file.name===expected.file.name&&
               file.sizeBytes===expected.file.sizeBytes&&file.mimeType===expected.file.mimeType).length===1,'PC_GENERIC_RESUME_FILE_CHANGED');}
           if(prior)retainedChecks.push({operationId:expected.operationId,fieldKey:field.fieldKey,stateSha256:expected.stateSha256,
@@ -185,6 +195,7 @@ export function createGenericPausedSessions({store,now=Date.now,ttlMs=10*60*1000
         const proof={resumeId:row.resumeId??=randomUUID(),programId:row.program.id,siteSessionId:row.journal.siteSessionId,
           lastSequence:row.sequence,pageRevision:snapshot.observation.pageRevision,receiptsSha256:genericPlanDigest(acknowledgements(row)),
           acknowledgements:acknowledgements(row),materialScopeHash:row.program.materialScopeHash,verifiedOperations:verified,
+          ...(saved.steps.length?{savedSteps:saved.steps}:{}),
           liveSession:true,submissionAuthorized:false,...(effects.some(p=>!row.journal.acceptedEffectRechecks?.includes(genericPlanDigest(p)))?
             {effectRechecks:effects.filter(p=>!row.journal.acceptedEffectRechecks?.includes(genericPlanDigest(p)))}:{})};
         row.proof=proof;return {job:row.job,proof};

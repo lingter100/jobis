@@ -33,7 +33,7 @@ export async function verifyGenericMrsStepReadback({sourcePage,openReadback,stat
 }
 
 /** 파일 참조와 실제 받은 바이트를 별도 검증한다. GET 실패는 파일 저장 성공으로 바꾸지 않는다. */
-async function readFile(page,upload,allowFile){
+export async function readMrsFileBytes(page,upload,allowFile){
  let url;
  try{
   url=await page.evaluate(async uid=>{const token=localStorage.getItem('nmrs-access-token');if(!token)throw Error('PC_LOGIN_REQUIRED');
@@ -68,7 +68,7 @@ export async function readGenericMrsExpectations(page,expectations,{allowFile}={
    const matches=upload?.sha256===expected.sourceSha256&&upload.size===expected.file.sizeBytes&&upload.name===expected.file.name&&
     (b.photo?saved===upload.uid:saved?.attachFileUid===upload.uid&&saved?.attachFileName===upload.name);
    if(!matches){files.push({...base,status:'mismatch',verificationLevel:'none'});continue;}
-   files.push({...base,...(allowFile?await readFile(page,upload,allowFile):{status:'missing',verificationLevel:'none',referenceVerified:true,bytesVerified:false})});
+   files.push({...base,...(allowFile?await readMrsFileBytes(page,upload,allowFile):{status:'missing',verificationLevel:'none',referenceVerified:true,bytesVerified:false})});
   }else{
    let value,spec;
    if(b.question){fail(target.step==='4');spec=confirmedMrsQuestion(current.config,b.name);fail(genericPlanDigest(spec)===genericPlanDigest(b.question));

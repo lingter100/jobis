@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {genericPlanDigest,genericDigest} from '../src/generic-action-policy.mjs';
-import {recordMrsSelectionRecheck,resolvedMrsSelectionRecheck,currentMrsCompletionExpectations} from '../src/generic-mrs-selection-recheck.mjs';
+import {recordMrsSelectionRecheck,resolvedMrsSelectionRecheck,currentMrsCompletionExpectations,appliedMrsReadbackExpectations} from '../src/generic-mrs-selection-recheck.mjs';
 import {inspectGenericCompletion} from '../src/generic-action-completion.mjs';
 
 function fixture(){
@@ -13,6 +13,18 @@ function fixture(){
   row={receipts:[receipt],journal:{protocol:{fields:{}},optionalNoMaterial:[{fieldKey:'school'}]}};
  return {row,result,receipt,binding,field,expected,proof};
 }
+
+test('저장 재조회는 승인된 미적용 실패만 제외하고 성공 사진과 미확인 실패는 남긴다',()=>{
+ const {row,result,receipt,proof,binding}=fixture();
+ proof.fieldBindingSha256=genericPlanDigest(binding);proof.sourceSha256=receipt.sourceSha256;
+ recordMrsSelectionRecheck(row,result);const before=JSON.stringify(row.journal);
+ assert.equal(appliedMrsReadbackExpectations(row.journal,row.receipts).length,1);
+ row.journal.acceptedEffectRechecks=[genericPlanDigest(proof)];
+ assert.equal(appliedMrsReadbackExpectations(row.journal,row.receipts).length,0);
+ assert.equal(row.journal.readbackExpectations.length,1);assert.equal(receipt.status,'needs_review');
+ proof.verification='same_live_file_bytes';row.journal.acceptedEffectRechecks=[genericPlanDigest(proof)];
+ assert.equal(appliedMrsReadbackExpectations(row.journal,row.receipts).length,1);
+});
 
 test('같은 실패 후 재인증한 미선택 검색만 재개 대상이며 원래 실패는 보존한다',()=>{
  const {row,result,receipt,field}=fixture(),original=structuredClone(receipt);

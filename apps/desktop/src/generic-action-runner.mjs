@@ -22,7 +22,7 @@ import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
 import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
 import { recoveredGenericMrsPhoto } from './generic-mrs-upload-recovery.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
-import {currentMrsCompletionExpectations} from './generic-mrs-selection-recheck.mjs';
+import {currentMrsCompletionExpectations,appliedMrsReadbackExpectations} from './generic-mrs-selection-recheck.mjs';
 import { verifyGenericMrsStepReadback } from './generic-mrs-readback.mjs';
 import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
@@ -566,7 +566,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         let readback;
         if(receipt.saveRequested&&openReadback&&journal.readbackExpectations?.length){
           await policy.close();await persist('readback_pending');
-          try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:journal.readbackExpectations,
+          try{readback=await verifyGenericReadback({sourcePage:session.page,expectations:appliedMrsReadbackExpectations(journal,receipts),
             openReadback,context,signal:localSignal,assertPublicUrl});
             if(journal.readbackCaptureIncomplete||journal.readbackExpectations.length!==receipts.reduce((sum,row)=>sum+(row.fileMaterials?.length??(row.materialRef?1:0)),0)+(protocol?.state.recovery?.entries.length??0))
               readback.status='partial';

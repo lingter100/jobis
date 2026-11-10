@@ -16,6 +16,8 @@ import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-add
 import {navigateSavedInputStage} from './input-navigation-guard.mjs';
 import {matchesMrsSearchLookup,watchMrsSearchAuthentication} from './mrs-read-policy.mjs';
 import {verifyMrsMaterial,exhaustedMrsMajorAdds} from './generic-mrs-repeat-policy.mjs';
+import {confirmMrsSmallUpload,mrsDisplayedAttachment} from './mrs-upload-confirmation.mjs';
+import {readMrsFileBytes} from './generic-mrs-readback.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
 const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
@@ -67,6 +69,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const isForward=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
  const isStepSave=t=>isForward(t)&&!t.readOnlyStage;
  const stageButtons=()=>page.locator('nav button[data-testid="resume-form-stepper-item"][data-step-sn]').evaluateAll(nodes=>nodes.map(e=>({sn:e.getAttribute('data-step-sn'),name:e.innerText.trim(),disabled:e.disabled||e.getAttribute('aria-disabled')==='true'})));
+ async function fileDescription(handle,raw,binding,includeRecorded){
+  const saved=state.uploads[binding.name];if(!saved)return {binding,meta:raw};
+  fail(await mrsDisplayedAttachment(handle,saved.name),'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
+  if(!includeRecorded&&state.fields[binding.name])return {preserved:true,bindingSha256:draftManifestHash(binding)};
+  return {binding,meta:{...raw,state:[{name:saved.name,sizeBytes:saved.size,mimeType:saved.mimeType}]}};
+ }
  async function describe(handle,raw,{includeRecorded=false}={}){
   if(portfolioCatalog&&(raw.type==='file'||raw.tag==='button')){
    const slot=await handle.evaluate(describeMrsPortfolioControl,portfolioCatalog);
@@ -74,7 +82,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
     fail(!slot.conflictingUrl,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
     const field={kind:'FILE',label:slot.label,filePurpose:'PORTFOLIO',fileIndex:slot.fileIndex},b=mrsFileBinding(state.before.config,field);
     fail(!at(before,b.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
-    return{binding:{...b,name:b.path.join('.'),field},meta:{...raw,visible:true,name:slot.label+' '+(slot.fileIndex+1)+' 파일 첨부',context:slot.label}};
+    return fileDescription(handle,{...raw,visible:true,name:slot.label+' '+(slot.fileIndex+1)+' 파일 첨부',context:slot.label},{...b,name:b.path.join('.'),field},includeRecorded);
    }
   }
   if(questionCatalog.length){
@@ -136,11 +144,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
     if(purposes.length===1){field={kind:'FILE',label:raw.name,filePurpose:purposes[0][0]};const b=mrsFileBinding(state.before.config,field);binding={...b,name:b.path.join('.'),field};}
    }
    if(binding){fail(!at(before,binding.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
+    if(!binding.photo)return fileDescription(handle,{...raw,name:field.label},binding,includeRecorded);
     return {binding,meta:{...raw,name:field.label,...(binding.photo?{accept:['image/png','image/jpeg']}:{})}};}
   }
   return {meta:raw};
  }
  async function read(t){
+  if(t.protocolBinding.field?.kind==='FILE'&&!t.protocolBinding.photo){
+   return (await fileDescription(t.handle,t.meta,t.protocolBinding,true)).meta;
+  }
   if(t.protocolBinding.complex)return {...t.meta,state:await readGenericMrsComplex(page,t)};
   if(t.protocolBinding.basic)return {...t.meta,state:t.protocolBinding.basic.mode==='address'?
    await readMrsAddress(page,t.protocolBinding.basic,state.addressSelections?.[t.protocolBinding.name]):(await readMrsBasicTarget(t)).value};
@@ -292,9 +304,13 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   }finally{await recovery?.close();await handle.dispose();}
  }
  async function uploaded(plan){const row=transfers.get(plan.operationId);if(!row)return null;
-  const until=Date.now()+22000;while(!row.uploaded&&Date.now()<until)await wait(50);
+  const until=Date.now()+22000;while(!row.uploaded&&Date.now()<until){
+   if(!row.binding.photo)await confirmMrsSmallUpload(page,row,assertPage);
+   await wait(50);
+  }
   fail(row.uploaded,'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
   return {referenceSha256:genericPlanDigest({uid:state.uploads[row.binding.name].uid}),sourceSha256:row.material.sha256,
+   ...(!row.binding.photo?{multipartSourceSha256:row.material.sha256}:{}),
    ...(row.reusedReference?{reusedReference:true,externalUploadRequests:0}:{}),
    ...(row.binding.photo?{inputSourceSha256:row.inputSourceSha256}: {})};
  }
@@ -346,6 +362,17 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
  return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,
+  failed:async(plan,error)=>{const row=transfers.get(plan.operationId);
+   if(error.message!=='PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED'||!row||row.prepared||row.dispatched||row.uploaded)return;
+   state.untransferredUploads??={};state.untransferredUploads[plan.operationId]={binding:row.binding,materialRef:row.material.materialRef,
+    sourceSha256:row.material.sha256,prepared:false,dispatched:false,uploaded:false};await persist('protocol_upload_not_dispatched');},
+  verifyRetainedFile:async(t,expected)=>{
+   const upload=state.uploads[t.protocolBinding?.name];if(!upload||upload.sha256!==expected.sourceSha256)return null;
+   await assertPage();const shown=await read(t);fail(genericDigest(shown.state)===expected.stateSha256,'PC_GENERIC_RESUME_FILE_CHANGED');
+   const urls=[];try{const result=await readMrsFileBytes(page,upload,async url=>{await assertPublicUrl(url);await assertPage();recoveryReadUrls.add(url);urls.push(url);});
+    fail(result.status==='bytes_match','PC_GENERIC_RESUME_FILE_CHANGED');return shown.state.map(f=>({...f,sha256:upload.sha256}));
+   }finally{for(const url of urls)recoveryReadUrls.delete(url);}
+  },
   allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url())||
    addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource)||matchesMrsSearchLookup(request,searchLookupSource),
   // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
