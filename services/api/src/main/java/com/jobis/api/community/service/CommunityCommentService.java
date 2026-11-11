@@ -27,6 +27,7 @@ public class CommunityCommentService {
   private final CommunityCommentRepository commentRepository;
   private final MemberRepository memberRepository;
   private final CommunityRateLimiter rateLimiter;
+  private final CommunityCommentNotifier notifier;
   private final Clock clock;
 
   public CommunityCommentService(
@@ -34,11 +35,13 @@ public class CommunityCommentService {
       CommunityCommentRepository commentRepository,
       MemberRepository memberRepository,
       CommunityRateLimiter rateLimiter,
+      CommunityCommentNotifier notifier,
       Clock clock) {
     this.postRepository = postRepository;
     this.commentRepository = commentRepository;
     this.memberRepository = memberRepository;
     this.rateLimiter = rateLimiter;
+    this.notifier = notifier;
     this.clock = clock;
   }
 
@@ -79,6 +82,8 @@ public class CommunityCommentService {
         commentRepository.save(new CommunityComment(post, author, body, now));
     // 응답을 먼저 만든다. 집계 갱신 쿼리가 영속성 컨텍스트를 비우기 때문이다.
     CommentView view = CommentView.of(comment);
+    // 집계 갱신이 영속성 컨텍스트를 비우기 전에 글쓴이 정보를 쓰는 알림을 먼저 남긴다 (S15P31B103-291).
+    notifier.commented(post, authorId, now);
     postRepository.incrementCommentCount(postId);
     return view;
   }

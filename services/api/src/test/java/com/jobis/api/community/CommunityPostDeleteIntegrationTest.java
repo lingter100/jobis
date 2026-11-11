@@ -15,8 +15,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -46,8 +48,12 @@ class CommunityPostDeleteIntegrationTest {
 
   @AfterEach
   void cleanDatabase() {
+    // 댓글을 쓰면 글쓴이 알림을 남기므로 알림 표가 있어야 한다 (S15P31B103-291).
+    new ResourceDatabasePopulator(new ClassPathResource("inquiry-notification-test-schema.sql"))
+        .execute(jdbcTemplate.getDataSource());
     for (String table :
         new String[] {
+          "notification",
           "content_report",
           "community_post_view",
           "community_poll_vote",

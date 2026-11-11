@@ -41,6 +41,20 @@ public interface CommunityCommentRepository extends JpaRepository<CommunityComme
       @Param("since") Instant since);
 
   /**
+   * 댓글 알림의 새 댓글 수 (S15P31B103-291): 기준 시각 뒤에 글쓴이가 아닌 회원이 단 댓글. 관리자가 숨긴 댓글과 글쓴이가 차단한 회원의 댓글은
+   * 세지 않는다.
+   */
+  @Query(
+      "select count(c) from CommunityComment c"
+          + " where c.post.id = :postId and c.author.id <> :ownerId and c.hiddenAt is null"
+          + " and c.createdAt > :since"
+          + " and not exists ("
+          + "   select 1 from CommunityMemberBlock b"
+          + "   where b.id.blockerId = :ownerId and b.id.blockedId = c.author.id)")
+  long countNewForOwner(
+      @Param("postId") Long postId, @Param("ownerId") Long ownerId, @Param("since") Instant since);
+
+  /**
    * 내 댓글, 최신순 (S15P31B103-288). 관리자가 숨긴 댓글과, 원글이 관리자 숨김·작성자 삭제이거나 내가 차단한 회원의 글이면 뺀다. 원글 제목을
    * 함께 보여 주려고 글을 같이 읽는다.
    */
