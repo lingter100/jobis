@@ -3,7 +3,7 @@
 - **상태:** 해결
 - **날짜:** 2026-11-11
 - **영역:** ai
-- **관련:** EXP-0176, `bugfix/cover-letter-coherent-length-rewrite`
+- **관련:** EXP-0177, `bugfix/cover-letter-coherent-length-rewrite`
 
 ## 증상
 
@@ -55,7 +55,7 @@
 - `draft|revise` 양쪽의 전체 축약, 부족 정보 동시 초과, 과도한 축약 뒤 보강, 보강 악화 시 후보 보존,
   재축약 뒤에도 초과한 오류, 제한 미표기 1,000자 상한과 UTF-16 경계를 합성 회귀로 고정했다.
 - 자소서 AI 집중 테스트 36건과 Ruff·Ruff format·`git diff --check`를 통과했다.
-- EXP-0176에서 동일 실제 GMS 입력의 변경 전후 호출 수·길이·토큰·지연을 기록했다.
+- EXP-0177에서 동일 실제 GMS 입력의 변경 전후 호출 수·길이·토큰·지연을 기록했다.
 
 ## 배운 점
 

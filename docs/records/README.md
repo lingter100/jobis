@@ -273,4 +273,4 @@
 | [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
 | [EXP-0174](experiments/0174-rerank-worker-batching.md) | AI 정밀 추천 동시 요청의 묶음 처리 | ai | 진행 (동시 8건 13.6 → 8.2초, 상한·후보 축소는 배포 뒤 측정) |
 | [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
-| [EXP-0176](experiments/0176-cover-letter-coherent-length-rewrite.md) | 자소서 강제 절단 제거와 전체 축약 재작성 | ai | 완료 |
+| [EXP-0177](experiments/0177-cover-letter-coherent-length-rewrite.md) | 자소서 강제 절단 제거와 전체 축약 재작성 | ai | 완료 |
