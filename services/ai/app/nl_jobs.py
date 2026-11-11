@@ -71,7 +71,16 @@ def _ask(kind, payload, wait_sec):
 
 
 def next_job(wait_sec, kinds=("parse",)):
-    """작업자의 long poll. kinds에 있는 종류의 일감만 준다. wait_sec 안에 일감이 없으면 None.
+    """작업자의 long poll. kinds에 있는 종류의 일감 하나를 준다. wait_sec 안에 일감이 없으면 None."""
+    jobs = next_jobs(wait_sec, kinds, 1)
+    return jobs[0] if jobs else None
+
+
+def next_jobs(wait_sec, kinds=("parse",), limit=1):
+    """작업자의 long poll. 첫 일감이 올 때까지 기다리고, 그때 쌓여 있는 일감을 limit개까지 함께 준다.
+
+    작업자가 일감을 차례로 처리하면 동시 요청 수만큼 대기가 늘어난다(EXP-0170 6.6: 동시 8건 최대 13.6초).
+    처리 중 쌓인 일감을 한 번에 가져가 모델에 한 묶음으로 넣게 한다(EXP-0174).
 
     작업자가 살아 있다는 기록은 요청이 들어올 때만 남긴다. 기다리다 깨어날 때마다 갱신하면,
     작업자가 죽은 뒤에도 서버에 남은 대기 요청이 끝날 때까지(최대 wait_sec) 살아 있는 것처럼 보여
@@ -84,13 +93,14 @@ def next_job(wait_sec, kinds=("parse",)):
             _last_rerank_poll = _last_poll
         deadline = _last_poll + wait_sec
         while True:
-            job = next((j for j in _queue if j["kind"] in kinds), None)
-            if job is not None:
-                _queue.remove(job)
-                return job
+            jobs = [j for j in _queue if j["kind"] in kinds][:max(1, limit)]
+            if jobs:
+                for job in jobs:
+                    _queue.remove(job)
+                return jobs
             left = deadline - time.monotonic()
             if left <= 0:
-                return None
+                return []
             _lock.wait(left)
 
 

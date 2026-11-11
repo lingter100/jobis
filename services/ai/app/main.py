@@ -415,6 +415,31 @@ def parse_recommendation_query(body: ParseRequest):
 
 
 RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
+# 재순위를 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서로 답한다(EXP-0174).
+# 작업자 하나가 한 묶음(8건)에 6~8초를 쓰므로, 그보다 많이 쌓이면 대기 한도 안에 끝나지 않고 서버 자원만 붙잡는다.
+RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "8"))
+# 동시에 맡긴 요청이 이 수를 넘으면 그 요청은 후보를 줄여 맡긴다. 모델 처리 시간이 후보 수에 거의 비례하기 때문이다
+# (EXP-0174: 후보 240개 묶음 5초). 후보 20개의 nDCG@10은 0.756, 30개는 0.774였다(같은 실험 6.5).
+RERANK_BUSY_INFLIGHT = int(os.environ.get("RERANK_BUSY_INFLIGHT", "3"))
+RERANK_BUSY_CANDIDATES = 20
+_rerank_lock = threading.Lock()
+_rerank_inflight = 0
+
+
+def _rerank_enter():
+    """자리가 있으면 이 요청까지 포함한 동시 요청 수를, 없으면 0을 돌려준다."""
+    global _rerank_inflight
+    with _rerank_lock:
+        if _rerank_inflight >= RERANK_MAX_INFLIGHT:
+            return 0
+        _rerank_inflight += 1
+        return _rerank_inflight
+
+
+def _rerank_leave():
+    global _rerank_inflight
+    with _rerank_lock:
+        _rerank_inflight -= 1
 
 
 @app.post("/api/v1/job-postings/recommendations/rerank")
@@ -423,15 +448,24 @@ def rerank_recommendations(body: RecommendRequest):
     순위를 바꾼다. 구직자 자료는 요청 처리에만 쓰고 저장하지 않는다. 작업자가 없거나 늦으면 기존 순위를 그대로 준다."""
     conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
     engine, result = _recommend(conditions, profile, max(body.limit, rerank.CANDIDATES))
-    pool, rest = result["items"][:rerank.CANDIDATES], result["items"][rerank.CANDIDATES:]
     judged, reason, started = None, None, time.monotonic()
+    slot = 0
+    if NL_WORKER_TOKEN_SHA256 and len(result["items"]) >= 2:
+        slot = _rerank_enter()
+    size = RERANK_BUSY_CANDIDATES if slot > RERANK_BUSY_INFLIGHT else rerank.CANDIDATES
+    pool, rest = result["items"][:size], result["items"][size:]
     if not NL_WORKER_TOKEN_SHA256:
         reason = "model_not_configured"
-    elif len(pool) < 2:
+    elif len(result["items"]) < 2:
         reason = "too_few_candidates"
+    elif not slot:
+        reason = "busy"
     else:
-        texts = [rerank.posting_text(item, engine.fact_of) for item in pool]
-        got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+        try:
+            texts = [rerank.posting_text(item, engine.fact_of) for item in pool]
+            got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+        finally:
+            _rerank_leave()
         judged = rerank.clean(got, len(pool))
         if judged is None:
             reason = "worker_offline" if got is None and not nl_jobs.worker_alive("rerank") else "model_timeout_or_invalid"
@@ -450,19 +484,27 @@ def _nl_worker(request: Request):
         raise HTTPException(404, detail="Not Found")  # 설정·토큰이 맞지 않으면 경로 존재도 알리지 않는다
 
 
-@app.get("/api/v1/nl-worker/next")
-def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20,
-                   kinds: Annotated[str, Query(max_length=40)] = "parse"):
-    """GPU 작업자의 long poll. 일감이 없으면 204.
-    kinds: 작업자가 처리할 수 있는 일감 종류(쉼표 구분). 알리지 않는 이전 작업자는 문장 해석(parse)만 받는다."""
-    _nl_worker(request)
-    accepted = tuple(kind for kind in nl_jobs.KINDS if kind in kinds.split(",")) or ("parse",)
-    job = nl_jobs.next_job(wait, accepted)
-    if job is None:
-        return Response(status_code=204)
+def _worker_job(job):
     if job["kind"] == "rerank":
         return {"id": job["id"], "kind": "rerank", "seeker": job["seeker"], "postings": job["postings"]}
     return {"id": job["id"], "kind": "parse", "text": job["text"], "allowed": nl_jobs.ALLOWED}
+
+
+@app.get("/api/v1/nl-worker/next")
+def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20,
+                   kinds: Annotated[str, Query(max_length=40)] = "parse",
+                   batch: Annotated[int, Query(ge=1, le=16)] = 1):
+    """GPU 작업자의 long poll. 일감이 없으면 204.
+    kinds: 작업자가 처리할 수 있는 일감 종류(쉼표 구분). 알리지 않는 이전 작업자는 문장 해석(parse)만 받는다.
+    batch: 2 이상이면 쌓여 있는 일감을 그 수까지 `{"jobs": [...]}`로 함께 준다. 알리지 않으면 이전처럼 일감 하나를 준다."""
+    _nl_worker(request)
+    accepted = tuple(kind for kind in nl_jobs.KINDS if kind in kinds.split(",")) or ("parse",)
+    jobs = nl_jobs.next_jobs(wait, accepted, batch)
+    if not jobs:
+        return Response(status_code=204)
+    if batch > 1:
+        return {"jobs": [_worker_job(job) for job in jobs]}
+    return _worker_job(jobs[0])
 
 
 class WorkerResult(BaseModel):

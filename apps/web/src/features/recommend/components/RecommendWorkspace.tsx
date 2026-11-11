@@ -114,9 +114,9 @@ export function RecommendWorkspace() {
     conditions: RecommendConditions;
     profile: RecommendProfile;
   } | null>(null);
-  const [rerankState, setRerankState] = useState<"idle" | "loading" | "done" | "unavailable">(
-    "idle",
-  );
+  const [rerankState, setRerankState] = useState<
+    "idle" | "loading" | "done" | "unavailable" | "busy"
+  >("idle");
 
   useEffect(() => {
     // 로그인한 회원이면 저장한 경험을 추천에 쓴다. 로그인하지 않았으면 조건·기술만 쓴다.
@@ -171,7 +171,8 @@ export function RecommendWorkspace() {
         setResult(next);
         setRerankState("done");
       } else {
-        setRerankState("unavailable"); // 모델을 쓸 수 없으면 지금 결과를 그대로 둔다
+        // 모델을 쓸 수 없으면 지금 결과를 그대로 둔다. 요청이 몰린 경우는 다시 눌러 볼 수 있게 따로 알린다.
+        setRerankState(next.rerank?.fallbackReason === "busy" ? "busy" : "unavailable");
       }
     } catch {
       setRerankState("unavailable");
@@ -452,9 +453,11 @@ export function RecommendWorkspace() {
               <span className="text-xs text-[#555]">
                 {rerankState === "done"
                   ? `AI가 공고 ${result.rerank?.candidates ?? result.total}개를 읽고 순위를 다시 정했어요 (${result.rerank?.seconds ?? "-"}초).`
-                  : rerankState === "unavailable"
-                    ? "지금은 AI 정밀 추천을 쓸 수 없어 기본 순서를 그대로 보여 드려요."
-                    : "AI가 상위 공고 30개를 하나씩 읽고 조건·기술·경험에 맞는 순서로 다시 정리해요. 몇 초 걸려요."}
+                  : rerankState === "busy"
+                    ? "지금 AI 정밀 추천 요청이 많아 기본 순서를 그대로 보여 드려요. 잠시 뒤 다시 눌러 주세요."
+                    : rerankState === "unavailable"
+                      ? "지금은 AI 정밀 추천을 쓸 수 없어 기본 순서를 그대로 보여 드려요."
+                      : "AI가 상위 공고 30개를 하나씩 읽고 조건·기술·경험에 맞는 순서로 다시 정리해요. 몇 초 걸려요."}
               </span>
             </div>
           )}
