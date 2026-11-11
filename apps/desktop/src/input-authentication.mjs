@@ -17,6 +17,15 @@ export async function inputAuthenticationRequired(page, allowedOrigin) {
       /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(url.pathname) &&
       await page.getByText('세션이 만료되었어요.', {exact:true}).isVisible() &&
       await page.getByRole('button', {name:'다시 로그인',exact:true}).isVisible()) return true;
+  // 만료 화면은 사이트의 조회 실패 뒤에 늦게 뜬다. 공식 클라이언트가 남긴 만료 시각이 지났으면
+  // 화면을 기다리지 않고 로그인 필요로 본다. 시각이 없거나 형식이 다르면 추정하지 않는다.
+  if (url.origin === 'https://wins21.recruiter.co.kr' &&
+      /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(url.pathname) &&
+      await page.evaluate(() => {
+        const value = localStorage.getItem('session-expires');
+        if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
+        return Date.parse(value) <= Date.now();
+      })) return true;
   for (const frame of page.frames()) {
     if (new URL(frame.url()).origin !== allowedOrigin) continue;
     if (
@@ -80,7 +89,13 @@ export async function openAuthenticatedInput({
       transferred = true;
       return session;
     }
-    const loginUrl = session.loginUrl ?? session.page.url();
+    // 만료된 MRS 지원서 주소를 로그인 창에 그대로 열면 사이트가 다른 곳으로 보낸다.
+    // 같은 공고의 공식 수정 로그인 주소를 연다.
+    const mrsForm = policy.origin === 'https://wins21.recruiter.co.kr'
+      ? /^\/v1\/applicant\/resume-form\/([1-9][0-9]{0,9})$/.exec(new URL(session.page.url()).pathname) : null;
+    const loginUrl = session.loginUrl ?? (mrsForm
+      ? policy.origin + '/v1/applicant/modify-resume/login?jobnoticeSn=' + mrsForm[1] + '&systemKindCode=MRS2'
+      : session.page.url());
     if(new URL(loginUrl).origin!==policy.origin)throw new AgentError('PC_INPUT_ORIGIN_CHANGED');
     const initialState = await captureInputState(session.page, policy);
     await session.close();
@@ -118,13 +133,24 @@ export async function openAuthenticatedInput({
         if (session.authenticationRequired || await inputAuthenticationRequired(session.page, policy.origin))
           continue;
         try {
-          snapshot = await capture(session.page, {
-            allowedOrigin: policy.origin,
-            expectedOwnerId: device.ownerId,
-            postingId: job.postingId,
-            positionId: job.positionId,
-            siteSessionId: randomUUID(),
-          });
+          // 로그인 직후의 읽기 전용 연결은 양식이 그려지기 전에 넘어올 수 있다.
+          // 빈 관찰은 짧게 다시 확인하고, 끝까지 비어 있으면 원래 오류를 그대로 낸다.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              snapshot = await capture(session.page, {
+                allowedOrigin: policy.origin,
+                expectedOwnerId: device.ownerId,
+                postingId: job.postingId,
+                positionId: job.positionId,
+                siteSessionId: randomUUID(),
+              });
+              break;
+            } catch (error) {
+              if ((error.code ?? error.message) !== "PC_GENERIC_OBSERVATION_EMPTY" || attempt >= 14) throw error;
+              await wait(1000, undefined, { signal });
+              await checkNow();
+            }
+          }
         } catch (error) {
           if (error.message === "PC_NO_SUPPORTED_FIELDS") continue;
           throw error;
