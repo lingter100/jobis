@@ -29,6 +29,7 @@ final class WebActionFairyProtocol {
   }
   static void scope(String origin,String initialUrl,WebActionProgramInput.NetworkRequest request,WebActionProgramInput.RequestProof proof) {
     var p=proof.protocol();require("https://kimm.fairy.im".equals(origin)&&"fairy-step.v1".equals(p.adapter()));
+    require(p.currentDomVerified()==null&&(p.recovery()==null||"fairy-prepared-draft-recovery.v1".equals(p.recovery().version())));
     var current=target(p.pageUrl());require(target(initialUrl).project().equals(current.project()));
     switch(p.stage()) {
       case "upload_metadata" -> require("POST".equals(request.method())&&"multipart/form-data".equals(request.contentType())&&request.sizeBytes()<8192
@@ -51,13 +52,14 @@ final class WebActionFairyProtocol {
     var value=new LinkedHashMap<String,Object>();value.put("adapter",p.adapter());value.put("stage",p.stage());value.put("pageUrlSha256",FormObservationValidator.hash(p.pageUrl()));value.put("fieldBindingSha256",p.fieldBindingSha256());
     for(var pair:List.of(new String[]{"principalSha256",p.principalSha256()},new String[]{"beforeFormSha256",p.beforeFormSha256()},new String[]{"afterFormSha256",p.afterFormSha256()},
         new String[]{"priorResponseSha256",p.priorResponseSha256()},new String[]{"issuedUrlSha256",p.issuedUrlSha256()},new String[]{"fileReferenceSha256",p.fileReferenceSha256()}))if(pair[1]!=null)value.put(pair[0],pair[1]);
+    if(p.currentDomVerified()!=null)value.put("currentDomVerified",p.currentDomVerified());
     return value;
   }
   @SuppressWarnings("unchecked")
   static Map<String,Object> recovery(Map<String,Object> lease){
     if(!(lease.get("request_grants_json") instanceof String encoded))return null;
     for(var grant:(List<Map<String,Object>>)FormObservationValidator.read(encoded).getOrDefault("requests",List.of()))
-      if(stage(grant,"draft_save")&&grant.get("recovery") instanceof Map<?,?> value)return (Map<String,Object>)value;
+      if((stage(grant,"draft_save")||WebActionMrsProtocol.stage(grant,"draft_save"))&&grant.get("recovery") instanceof Map<?,?> value)return (Map<String,Object>)value;
     return null;
   }
   @SuppressWarnings("unchecked")
@@ -66,8 +68,9 @@ final class WebActionFairyProtocol {
   }
   static Map<String,Object> recoverySummary(Map<String,Object> lease){
     var value=recovery(lease);if(value==null)return null;var entries=recoveryBindings(lease);
-    return Map.of("version","fairy-prepared-draft-recovery.v1","priorJobId",value.get("priorJobId"),"recoverySha256",value.get("recoverySha256"),
+    boolean mrs="mrs-prepared-draft-recovery.v1".equals(value.get("version"));
+    return Map.of("version",value.get("version"),"priorJobId",value.get("priorJobId"),"recoverySha256",value.get("recoverySha256"),
         "restoredFields",entries.stream().filter(e->"field".equals(e.get("kind"))).count(),"restoredFiles",entries.stream().filter(e->"file".equals(e.get("kind"))).count(),
-        "domInputs",0,"fileTransfers",0,"currentDomVerified",false);
+        "domInputs",mrs?entries.stream().filter(e->"field".equals(e.get("kind"))).count():0,"fileTransfers",0,"currentDomVerified",mrs&&Boolean.TRUE.equals(value.get("currentDomVerified")));
   }
 }

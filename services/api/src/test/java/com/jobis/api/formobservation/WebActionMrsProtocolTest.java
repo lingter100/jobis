@@ -9,7 +9,7 @@ class WebActionMrsProtocolTest {
   private WebActionProgramInput.RequestProof proof(String page,String stage,String adapter){
     boolean draft=stage.equals("draft_save");
     return new WebActionProgramInput.RequestProof("generic-request.v1",draft?"draft_save":"file_upload","e1",draft?null:H,List.of(H),true,false,draft,H,
-        new WebActionProgramInput.ProtocolProof(adapter,stage,page,H,null,null,null,draft?H:null,draft?H:null,draft?H:null,null));
+        new WebActionProgramInput.ProtocolProof(adapter,stage,page,H,null,null,null,draft?H:null,draft?H:null,draft?H:null,null,null));
   }
   private WebActionProgramInput.NetworkRequest request(String url,String method,String mime){return new WebActionProgramInput.NetworkRequest(method,url,H,123,mime);}
   private void scope(String page,String stage,String url,String method,String mime){WebActionMrsProtocol.scope(ORIGIN,ORIGIN+"/career/jobs/9",request(url,method,mime),proof(page,stage,"mrs-step.v1"));}

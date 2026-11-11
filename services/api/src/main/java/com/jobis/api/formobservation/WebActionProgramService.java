@@ -86,7 +86,9 @@ public class WebActionProgramService {
       require("ready_for_field_review".equals(preview.get("status"))&&input.previewHash().equals(preview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
       String recoverySource=input.protocolRecoverySourceJobId()==null?null:input.protocolRecoverySourceJobId().toString();
       if(recoverySource!=null){var previous=readProgram(owner,recoverySource,null);
-        require(!job.equals(recoverySource)&&previous.device.equals(context.device())&&previous.targetHash.equals(context.targetHash())&&"https://kimm.fairy.im".equals(context.origin()),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");}
+        require(!job.equals(recoverySource)&&previous.device.equals(context.device())&&previous.targetHash.equals(context.targetHash())&&previous.origin.equals(context.origin())
+            &&previous.selection.postingId().equals(context.posting())&&previous.selection.positionId().equals(context.position())
+            &&("https://kimm.fairy.im".equals(context.origin())||WebActionMrsProtocol.recoveryOrigin(context.origin(),(String)context.target().get("applicationUrl"))),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");}
       Instant expires=now().plusSeconds(1800);if(expires.isAfter(context.expires()))expires=context.expires();
       var policy=sourceAllocator.policy(owner,input.sourceAllocationPolicy(),(List<Map<String,Object>>)preview.get("materials"));
       var scopeValue=new LinkedHashMap<String,Object>(Map.of("selection",json.convertValue(input.selection(),Map.class),"previewHash",input.previewHash(),"targetHash",context.targetHash()));
@@ -152,26 +154,37 @@ public class WebActionProgramService {
   public Map<String,Object> recoveryEvidence(String device,String credential,String job,WebActionProgramInput.RecoveryEvidence input) {
     var context=jobs.actionProgramContext(device,credential,job,input.leaseToken(),input.expectedOwnerId());
     return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());
-      var checked=validateRecovery(program,context,current(program,context),input.recovery());
-      return Map.of("accepted",true,"recoverySha256",hash(canonical(input.recovery())),"entries",checked.get("entries"),"inputAuthorized",false,"submissionAuthorized",false);});
+      var checked=validateRecovery(program,context,current(program,context),input.recovery(),input.siteSessionId());
+      return Map.of("accepted",true,"recoverySha256",hash(canonical(input.recovery())),"entries",checked.get("entries"),"inputAuthorized","mrs-prepared-draft-recovery.v1".equals(input.recovery().version()),"submissionAuthorized",false);});
   }
   @SuppressWarnings("unchecked")
-  private Map<String,Object> validateRecovery(Program program,InputJobService.ActionProgramContext context,Map<String,Object> preview,WebActionProgramInput.Recovery input) {
+  private Map<String,Object> validateRecovery(Program program,InputJobService.ActionProgramContext context,Map<String,Object> preview,WebActionProgramInput.Recovery input,UUID session) {
     require(program.recoverySourceJob!=null&&program.recoverySourceJob.equals(input.priorJobId().toString())&&input.previousBaselineSha256().equals(input.currentBaselineSha256()),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");
     var prior=readProgram(context.owner(),input.priorJobId().toString(),input.priorProgramId().toString());
-    require(!prior.job.equals(program.job)&&prior.device.equals(program.device)&&prior.targetHash.equals(program.targetHash)&&"https://kimm.fairy.im".equals(program.origin),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");
+    boolean mrs="mrs-prepared-draft-recovery.v1".equals(input.version());
+    require(input.fields().size()<=(mrs?120:30),422,"WEB_ACTION_REQUEST_INVALID");
+    require(!prior.job.equals(program.job)&&prior.device.equals(program.device)&&prior.targetHash.equals(program.targetHash)&&prior.origin.equals(program.origin)
+        &&prior.selection.postingId().equals(program.selection.postingId())&&prior.selection.positionId().equals(program.selection.positionId())
+        &&(mrs?"2".equals(WebActionMrsProtocol.pageScope(program.origin,(String)context.target().get("applicationUrl"),input.pageUrl()).step()):
+            "fairy-prepared-draft-recovery.v1".equals(input.version())&&"https://kimm.fairy.im".equals(program.origin)&&input.pageUrl()==null),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");
     var oldState=work.jdbc.queryForObject("SELECT state FROM automation_input_job WHERE id=?",String.class,prior.job);
     require(Set.of("needs_review","expired","cancelled","input_verified").contains(oldState),409,"WEB_ACTION_RECOVERY_PRIOR_BUSY");
     // 원본 revision이 바뀌면 값이 우연히 같더라도 이전 ACK로 대체하지 않는다.
     var oldPreview=previews.resolve(prior.owner,prior.selection,context.target());
     require(prior.previewHash.equals(oldPreview.get("previewHash")),409,"MATERIAL_PREVIEW_CHANGED");
     var leases=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? ORDER BY sequence_no",prior.id);
+    if(mrs){
+      require(leases.stream().noneMatch(lease->session.toString().equals(lease.get("site_session_id"))),422,"WEB_ACTION_RECOVERY_SESSION_CHANGED");
+      var earlierRecoveries=work.jdbc.queryForList("SELECT l.request_grants_json FROM automation_action_lease l JOIN automation_action_program p ON p.id=l.program_id WHERE p.recovery_source_job_id=? AND p.member_id=?",prior.job,program.owner);
+      require(earlierRecoveries.stream().noneMatch(lease->((List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of())).stream().anyMatch(grant->"draft_save".equals(grant.get("effect")))),409,"WEB_ACTION_RECOVERY_ALREADY_SAVED");
+      leases=WebActionProgramRecovery.mrsLeases(program.origin,leases,work.jdbc.queryForList("SELECT proof_json FROM automation_action_resume WHERE program_id=?",prior.id),input);
+    }
     var materialLeases=new HashMap<String,Map<String,Object>>();
     for(var lease:leases){
       var grants=(List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of());
       require(grants.stream().noneMatch(g->"draft_save".equals(g.get("effect"))),409,"WEB_ACTION_RECOVERY_ALREADY_SAVED");
       if("prepared".equals(lease.get("state"))&&lease.get("plan_hash")==null&&lease.get("result_hash")==null&&grants.isEmpty())continue;
-      require("verified".equals(lease.get("state"))&&lease.get("result_hash") instanceof String,409,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
+      require(("verified".equals(lease.get("state"))||mrs&&"needs_review".equals(lease.get("state"))&&"upload".equals(lease.get("action_name")))&&lease.get("result_hash") instanceof String,409,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
       if(lease.get("material_ref")!=null)require(materialLeases.put((String)lease.get("operation_id"),lease)==null,422,"WEB_ACTION_RECOVERY_ACK_CHANGED");
     }
     require(materialLeases.size()==input.fields().size(),422,"WEB_ACTION_RECOVERY_INCOMPLETE");
@@ -183,7 +196,9 @@ public class WebActionProgramService {
       var material=chosen(preview,field.materialRef());require(sourceHash(material).equals(field.sourceSha256()),422,"WEB_ACTION_RECOVERY_MATERIAL_CHANGED");
       boolean file="upload".equals(lease.get("action_name"));
       require(file?"file".equals(material.get("kind")):"profile".equals(material.get("kind"))&&Set.of("fill","select","check").contains(lease.get("action_name")),422,"WEB_ACTION_RECOVERY_KIND_CHANGED");
-      if(file){
+      if(mrs)WebActionProgramRecovery.mrsField(program.owner,prior.job,lease,field,file);
+      else require(field.receipt()==null&&field.uploadEvidence()==null,422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");
+      if(file&&!mrs){
         var grants=(List<Map<String,Object>>)grantMetadata(lease).getOrDefault("requests",List.of());
         var metadata=grants.stream().filter(g->WebActionFairyProtocol.stage(g,"upload_metadata")&&g.get("protocolResponse") instanceof Map<?,?>).toList();
         var bytes=grants.stream().filter(g->WebActionFairyProtocol.stage(g,"upload_bytes")).toList();
@@ -197,7 +212,7 @@ public class WebActionProgramService {
             &&Objects.equals(response.get("issuedUrlSha256"),transfer.get("urlSha256"))
             &&Objects.equals(response.get("responseSha256"),transferProof.get("priorResponseSha256"))
             &&Objects.equals(response.get("fileReferenceSha256"),transferProof.get("fileReferenceSha256")),422,"WEB_ACTION_RECOVERY_UPLOAD_CHANGED");
-      }else require(field.fileReferenceSha256()==null,422,"WEB_ACTION_RECOVERY_KIND_CHANGED");
+      }else if(!file)require(field.fileReferenceSha256()==null,422,"WEB_ACTION_RECOVERY_KIND_CHANGED");
       entries.add(Map.of("operationId",field.operationId(),"materialRef",field.materialRef(),"sourceSha256",field.sourceSha256(),"kind",file?"file":"field"));
     }
     var result=new LinkedHashMap<String,Object>(json.convertValue(input,Map.class));result.put("recoverySha256",hash(canonical(input)));result.put("entries",entries);return result;
@@ -440,6 +455,8 @@ public class WebActionProgramService {
         &&operation.equals(plan.get("operation"))&&json.convertValue(observation.suggestion(),Map.class).equals(plan.get("action")),422,"WEB_ACTION_PLAN_INVALID");
     String planHash=hash(FormObservationValidator.canonical(plan));require(planHash.equals(input.requestSha256()),422,"WEB_ACTION_PLAN_HASH_MISMATCH");
     return work.tx.execute(tx->{lock(context.owner());var program=program(context.owner(),job,input.programId().toString());var preview=current(program,context);
+      require(program.recoverySourceJob==null||!WebActionMrsProtocol.recoveryOrigin(program.origin,(String)context.target().get("applicationUrl"))
+          ||!operation.equals("click")||!"다음".equals(element.name().trim()),409,"WEB_ACTION_RECOVERY_USE_DRAFT_SAVE");
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=? AND state IN ('issued','needs_review')",Integer.class,program.id)==0,409,"WEB_ACTION_PRIOR_ACTION_UNCONFIRMED");
       var prior=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND sequence_no=?",program.id,input.sequence());
       require(work.jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=? AND operation_id=? AND sequence_no<>?",Integer.class,program.id,plan.get("operationId"),input.sequence())==0,409,"WEB_ACTION_OPERATION_REPLAY");
@@ -521,6 +538,8 @@ public class WebActionProgramService {
       if(program.recoverySourceJob!=null){
         require(!"file_upload".equals(proof.effect()),409,"WEB_ACTION_RECOVERY_REUPLOAD_FORBIDDEN");
         if("draft_save".equals(proof.effect()))require(proof.protocol()!=null&&proof.protocol().recovery()!=null,422,"WEB_ACTION_RECOVERY_PROOF_REQUIRED");
+        require(!"draft_save".equals(proof.effect())||!WebActionMrsProtocol.recoveryOrigin(program.origin,(String)context.target().get("applicationUrl"))
+            ||DRAFT.matcher(element.name()).find(),409,"WEB_ACTION_RECOVERY_USE_DRAFT_SAVE");
       }
       var found=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE id=? AND program_id=? AND sequence_no=?",input.leaseId().toString(),program.id,input.sequence());
       require(found.size()==1,409,"WEB_ACTION_LEASE_CHANGED");var lease=found.getFirst();
@@ -563,7 +582,11 @@ public class WebActionProgramService {
       if(proof.protocol()!=null&&proof.protocol().recovery()!=null){
         require("draft_save".equals(proof.protocol().stage())&&"draft_save".equals(proof.effect())
             &&Objects.equals(proof.protocol().principalSha256(),proof.protocol().recovery().principalSha256()),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");
-        recovery=validateRecovery(program,context,preview,proof.protocol().recovery());
+        recovery=validateRecovery(program,context,preview,proof.protocol().recovery(),input.siteSessionId());
+        if("mrs-prepared-draft-recovery.v1".equals(proof.protocol().recovery().version())){
+          require(Boolean.TRUE.equals(proof.protocol().currentDomVerified())&&proof.protocol().pageUrl().equals(proof.protocol().recovery().pageUrl()),422,"WEB_ACTION_RECOVERY_SCOPE_CHANGED");
+          recovery.put("currentDomVerified",true);
+        }
         require(proof.protocol().recovery().fields().stream().allMatch(f->proof.materialHashes().contains(f.sourceSha256())),422,"WEB_ACTION_RECOVERY_MATERIAL_CHANGED");
       }
       require(grants.size()<8,429,"WEB_ACTION_REQUEST_LIMIT");

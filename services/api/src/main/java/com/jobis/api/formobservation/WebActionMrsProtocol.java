@@ -19,13 +19,11 @@ final class WebActionMrsProtocol {
     }catch(FormWorkspaceService.Failure e){throw e;}catch(RuntimeException e){throw new FormWorkspaceService.Failure(422,"WEB_ACTION_PROTOCOL_SCOPE_INVALID");}
   }
   static void scope(String origin,String initialUrl,WebActionProgramInput.NetworkRequest request,WebActionProgramInput.RequestProof proof){
-    var p=proof.protocol();require(ORIGIN.equals(origin)&&"mrs-step.v1".equals(p.adapter())&&p.recovery()==null);
-    var current=target(p.pageUrl());
-    // 공개 공고 번호와 등록된 지원서 번호는 다르다. 현재 pageUrl은 기존 관찰 lease의 해시와 별도로 대조한다.
-    try{var start=URI.create(initialUrl);require(ORIGIN.equals(start.getScheme()+"://"+start.getRawAuthority())&&start.getFragment()==null);
-      if(start.getRawPath().startsWith("/v1/applicant/resume-form/"))require(target(initialUrl).notice().equals(current.notice()));
-      else require(start.getRawPath().matches("/career/jobs/[1-9][0-9]{0,9}")&&start.getRawQuery()==null);
-    }catch(FormWorkspaceService.Failure e){throw e;}catch(RuntimeException e){require(false);}
+    var p=proof.protocol();require("mrs-step.v1".equals(p.adapter()));
+    var current=pageScope(origin,initialUrl,p.pageUrl());
+    require(p.recovery()==null||"draft_save".equals(p.stage())&&"mrs-prepared-draft-recovery.v1".equals(p.recovery().version())
+        &&p.pageUrl().equals(p.recovery().pageUrl())&&"2".equals(current.step())&&Boolean.TRUE.equals(p.currentDomVerified()));
+    require(p.recovery()!=null||p.currentDomVerified()==null);
     require(p.priorResponseSha256()==null&&p.issuedUrlSha256()==null&&p.fileReferenceSha256()==null);
     switch(p.stage()){
       case "upload_file" -> {String prefix=API+"/applicant/v1/attach-file/upload/resume?systemResumeItemSn=";
@@ -37,6 +35,22 @@ final class WebActionMrsProtocol {
           p.principalSha256()!=null&&p.beforeFormSha256()!=null&&p.beforeFormSha256().equals(p.afterFormSha256()));
       default -> require(false);
     }
+  }
+  static boolean recoveryOrigin(String origin,String initialUrl){
+    if(!ORIGIN.equals(origin))return false;
+    try{var start=URI.create(initialUrl);require(ORIGIN.equals(start.getScheme()+"://"+start.getRawAuthority())&&start.getFragment()==null);
+      if(start.getRawPath().startsWith("/v1/applicant/resume-form/"))target(initialUrl);
+      else require(start.getRawPath().matches("/career/jobs/[1-9][0-9]{0,9}")&&start.getRawQuery()==null);return true;
+    }catch(RuntimeException e){return false;}
+  }
+  static Target pageScope(String origin,String initialUrl,String pageUrl){
+    require(recoveryOrigin(origin,initialUrl));var current=target(pageUrl);
+    // 공개 공고 번호와 등록된 지원서 번호는 다르다. 현재 pageUrl은 기존 관찰 lease의 해시와 별도로 대조한다.
+    try{var start=URI.create(initialUrl);require(ORIGIN.equals(start.getScheme()+"://"+start.getRawAuthority())&&start.getFragment()==null);
+      if(start.getRawPath().startsWith("/v1/applicant/resume-form/"))require(target(initialUrl).notice().equals(current.notice()));
+      else require(start.getRawPath().matches("/career/jobs/[1-9][0-9]{0,9}")&&start.getRawQuery()==null);
+    }catch(FormWorkspaceService.Failure e){throw e;}catch(RuntimeException e){require(false);}
+    return current;
   }
   static boolean stage(Map<String,Object> grant,String stage){
     return grant.get("protocol") instanceof Map<?,?> p&&"mrs-step.v1".equals(p.get("adapter"))&&stage.equals(p.get("stage"));
