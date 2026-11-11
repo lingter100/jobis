@@ -246,6 +246,13 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   if(complexCatalog.length){
    if(await handle.evaluate(isMrsDropdownAuxiliary,complexCatalog))return {nonActionable:true};
    const repeat=await handle.evaluate(describeMrsRepeatElement,complexCatalog);
+   if(repeat){
+    // 저장된 행의 칸은 보존 대상으로 관찰에서 빠진다. 모델이 이를 미입력으로 보고 같은 종류의 행을
+    // 다시 추가하지 않도록, 서버에 저장된 행이 있고 화면 행 수가 그 이하면 추가 제어를 제외한다.
+    const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn)),savedRows=group?at(before,group.path.split('.')):null;
+    const saved=repeat.nested?savedRows?.[repeat.index]?.[group.majorPath]:savedRows;
+    if(Array.isArray(saved)&&saved.length>0&&repeat.count<=saved.length)return {nonActionable:true};
+   }
    if(repeat)return {binding:{repeat},meta:{...raw,name:(repeat.label??repeat.title)+' 추가',context:repeat.scope,
     required:raw.required&&repeat.count===0,role:'button',type:'button',genericContainer:false,genericInteraction:true}};
    const found=await handle.evaluate(describeMrsComplexElement,complexCatalog);fail(found.length<=1,'PC_GENERIC_MRS_FIELD_AMBIGUOUS');
