@@ -235,3 +235,22 @@ def test_worker_handles_batch_in_one_model_call_and_falls_back_per_job():
     out = worker.handle(model, jobs[:1] + jobs[2:3])
     assert model.calls == [("rerank_many", 2), ("rerank", 1), ("rerank", 1)]
     assert len(out["1"]["scores"]) == 2 and out["3"] == {"scores": []}     # 실패한 요청만 빈 결과(서버가 기존 순위로 답한다)
+
+
+def test_rerank_over_limit_answers_base_order_without_waiting(client, monkeypatch):
+    """동시에 맡긴 요청이 상한을 넘으면 모델을 기다리지 않고 기존 순서로 답한다(EXP-0173 과부하 보호)."""
+    monkeypatch.setattr(main, "RERANK_MAX_INFLIGHT", 1)
+    assert main._rerank_enter()                                        # 다른 요청 하나가 이미 모델을 기다리는 중
+    try:
+        started = time.monotonic()
+        body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
+        assert body["rerank"] == {"source": "none", "fallbackReason": "busy"}
+        assert time.monotonic() - started < 2 and not nl_jobs._queue  # 대기열에 넣지도 않는다
+        assert body["items"] and "ai" not in body["items"][0]["recommendation"]
+    finally:
+        main._rerank_leave()
+    assert main._rerank_inflight == 0
+    t = _serve_once(client, lambda job: {"scores": [{"score": 5, "reason": "", "evidence": ""} for _ in job["postings"]]})
+    body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
+    t.join()
+    assert body["rerank"]["source"] == "model" and main._rerank_inflight == 0   # 자리가 나면 다시 모델을 쓴다

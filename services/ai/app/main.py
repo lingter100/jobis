@@ -415,6 +415,26 @@ def parse_recommendation_query(body: ParseRequest):
 
 
 RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
+# 재순위를 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서로 답한다(EXP-0173).
+# 작업자 하나가 한 묶음(8건)에 6~8초를 쓰므로, 그보다 많이 쌓이면 대기 한도 안에 끝나지 않고 서버 자원만 붙잡는다.
+RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "8"))
+_rerank_lock = threading.Lock()
+_rerank_inflight = 0
+
+
+def _rerank_enter():
+    global _rerank_inflight
+    with _rerank_lock:
+        if _rerank_inflight >= RERANK_MAX_INFLIGHT:
+            return False
+        _rerank_inflight += 1
+        return True
+
+
+def _rerank_leave():
+    global _rerank_inflight
+    with _rerank_lock:
+        _rerank_inflight -= 1
 
 
 @app.post("/api/v1/job-postings/recommendations/rerank")
@@ -429,9 +449,14 @@ def rerank_recommendations(body: RecommendRequest):
         reason = "model_not_configured"
     elif len(pool) < 2:
         reason = "too_few_candidates"
+    elif not _rerank_enter():
+        reason = "busy"
     else:
-        texts = [rerank.posting_text(item, engine.fact_of) for item in pool]
-        got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+        try:
+            texts = [rerank.posting_text(item, engine.fact_of) for item in pool]
+            got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+        finally:
+            _rerank_leave()
         judged = rerank.clean(got, len(pool))
         if judged is None:
             reason = "worker_offline" if got is None and not nl_jobs.worker_alive("rerank") else "model_timeout_or_invalid"
