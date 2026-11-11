@@ -24,10 +24,16 @@ public final class WebActionSourceInput {
       @NotNull @Size(max=1000) String label,@NotNull @Size(max=20) List<@NotNull @Size(max=1000) String> descriptions,
       @NotNull @Valid Repeat repeatEvidence,@NotNull @Valid Order orderConstraint,
       @NotNull @Size(max=64) List<@NotNull @Size(max=1000) String> instructions,@NotNull @Valid Coverage instructionCoverage,
-      @Size(max=64) List<@NotNull @Valid OccupiedGroup> otherOccupiedGroups) {
+      @Size(max=64) List<@NotNull @Valid OccupiedGroup> otherOccupiedGroups,
+      // PC가 이번 작업에서 새로 만든 행의 사이트 기본 선택. 이력의 근거에서만 제외한다.
+      @Size(max=64) List<@NotBlank @Pattern(regexp="e[0-9]{1,4}") String> siteDefaultRefs) {
     public Group(String schemaVersion,String sourceScopeKey,List<String> fieldRefs,String label,List<String> descriptions,
         Repeat repeatEvidence,Order orderConstraint,List<String> instructions,Coverage instructionCoverage) {
-      this(schemaVersion,sourceScopeKey,fieldRefs,label,descriptions,repeatEvidence,orderConstraint,instructions,instructionCoverage,null);
+      this(schemaVersion,sourceScopeKey,fieldRefs,label,descriptions,repeatEvidence,orderConstraint,instructions,instructionCoverage,null,null);
+    }
+    public Group(String schemaVersion,String sourceScopeKey,List<String> fieldRefs,String label,List<String> descriptions,
+        Repeat repeatEvidence,Order orderConstraint,List<String> instructions,Coverage instructionCoverage,List<OccupiedGroup> otherOccupiedGroups) {
+      this(schemaVersion,sourceScopeKey,fieldRefs,label,descriptions,repeatEvidence,orderConstraint,instructions,instructionCoverage,otherOccupiedGroups,null);
     }
   }
   public record Allocate(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
