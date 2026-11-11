@@ -254,3 +254,35 @@ def test_rerank_over_limit_answers_base_order_without_waiting(client, monkeypatc
     body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
     t.join()
     assert body["rerank"]["source"] == "model" and main._rerank_inflight == 0   # 자리가 나면 다시 모델을 쓴다
+
+
+def test_rerank_sends_fewer_candidates_when_several_requests_wait(client, monkeypatch):
+    """동시 요청이 많으면 후보를 줄여 맡긴다(EXP-0173). 한 명이 쓸 때는 그대로다."""
+    seen = []
+
+    def serve():
+        def worker():
+            job = client.get("/api/v1/nl-worker/next?wait=5&kinds=parse,rerank", headers=HEADERS).json()
+            seen.append(len(job["postings"]))
+            scores = [{"score": 5, "reason": "", "evidence": ""} for _ in job["postings"]]
+            client.post(f"/api/v1/nl-worker/results/{job['id']}", headers=HEADERS, json={"scores": scores})
+        client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,rerank", headers=HEADERS)
+        t = threading.Thread(target=worker)
+        t.start()
+        return t
+
+    monkeypatch.setattr(main, "RERANK_BUSY_CANDIDATES", 2)
+    monkeypatch.setattr(main, "RERANK_BUSY_INFLIGHT", 1)
+    t = serve()
+    body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
+    t.join()
+    assert seen == [4] and body["rerank"] == {**body["rerank"], "source": "model", "candidates": 4}
+    assert main._rerank_enter() == 1                                   # 다른 요청 하나가 기다리는 중
+    try:
+        t = serve()
+        body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
+        t.join()
+    finally:
+        main._rerank_leave()
+    assert seen == [4, 2] and body["rerank"]["candidates"] == 2
+    assert len(body["items"]) == 3 and main._rerank_inflight == 0       # 돌려주는 공고 수는 그대로다

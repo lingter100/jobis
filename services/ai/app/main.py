@@ -418,17 +418,22 @@ RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
 # 재순위를 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서로 답한다(EXP-0173).
 # 작업자 하나가 한 묶음(8건)에 6~8초를 쓰므로, 그보다 많이 쌓이면 대기 한도 안에 끝나지 않고 서버 자원만 붙잡는다.
 RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "8"))
+# 동시에 맡긴 요청이 이 수를 넘으면 그 요청은 후보를 줄여 맡긴다. 모델 처리 시간이 후보 수에 거의 비례하기 때문이다
+# (EXP-0173: 후보 240개 묶음 5초). 후보 20개의 nDCG@10은 0.756, 30개는 0.774였다(같은 실험 6.5).
+RERANK_BUSY_INFLIGHT = int(os.environ.get("RERANK_BUSY_INFLIGHT", "3"))
+RERANK_BUSY_CANDIDATES = 20
 _rerank_lock = threading.Lock()
 _rerank_inflight = 0
 
 
 def _rerank_enter():
+    """자리가 있으면 이 요청까지 포함한 동시 요청 수를, 없으면 0을 돌려준다."""
     global _rerank_inflight
     with _rerank_lock:
         if _rerank_inflight >= RERANK_MAX_INFLIGHT:
-            return False
+            return 0
         _rerank_inflight += 1
-        return True
+        return _rerank_inflight
 
 
 def _rerank_leave():
@@ -443,13 +448,17 @@ def rerank_recommendations(body: RecommendRequest):
     순위를 바꾼다. 구직자 자료는 요청 처리에만 쓰고 저장하지 않는다. 작업자가 없거나 늦으면 기존 순위를 그대로 준다."""
     conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
     engine, result = _recommend(conditions, profile, max(body.limit, rerank.CANDIDATES))
-    pool, rest = result["items"][:rerank.CANDIDATES], result["items"][rerank.CANDIDATES:]
     judged, reason, started = None, None, time.monotonic()
+    slot = 0
+    if NL_WORKER_TOKEN_SHA256 and len(result["items"]) >= 2:
+        slot = _rerank_enter()
+    size = RERANK_BUSY_CANDIDATES if slot > RERANK_BUSY_INFLIGHT else rerank.CANDIDATES
+    pool, rest = result["items"][:size], result["items"][size:]
     if not NL_WORKER_TOKEN_SHA256:
         reason = "model_not_configured"
-    elif len(pool) < 2:
+    elif len(result["items"]) < 2:
         reason = "too_few_candidates"
-    elif not _rerank_enter():
+    elif not slot:
         reason = "busy"
     else:
         try:
