@@ -77,8 +77,8 @@ function PostingResults({
   return (
     <div className="py-6 md:py-8">
       <FavoritesNotice />
-      <div className="rounded-2xl border border-[#dce7ef] bg-[var(--posting-tint)] p-4 sm:p-6 lg:p-7">
-        <div className="grid items-center gap-4 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)_auto]">
+      <header className="pt-1 sm:pt-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-4 sm:gap-x-6 sm:gap-y-5">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
               채용공고
@@ -87,10 +87,17 @@ function PostingResults({
               관심 있는 기업과 직무의 공고를 찾아보세요.
             </p>
           </div>
+          <Link
+            href={ROUTES.recommend}
+            className="inline-flex min-h-10 w-fit items-center gap-2 rounded-lg px-2 text-xs font-semibold whitespace-nowrap text-[var(--posting-ink)] hover:bg-[var(--posting-tint)] sm:px-3 sm:text-sm"
+          >
+            <Sparkles aria-hidden className="size-4" />
+            AI 맞춤 추천
+          </Link>
           <form
             role="search"
             aria-label="채용공고 검색"
-            className="flex h-12 min-w-0 items-center gap-2 rounded-full border border-[#cedde8] bg-white p-1 shadow-xs focus-within:ring-2 focus-within:ring-[var(--posting-brand)]/40 sm:h-13"
+            className="col-span-2 flex h-12 min-w-0 items-center gap-2 rounded-xl border border-[#cedde8] bg-white p-1 focus-within:ring-2 focus-within:ring-[var(--posting-brand)]/40 sm:h-13"
             onSubmit={(event) => {
               event.preventDefault();
               navigate({ keyword: query.trim(), page: 1 }, false);
@@ -109,22 +116,15 @@ function PostingResults({
               />
             </div>
             <button
-              className="h-full shrink-0 rounded-full bg-[var(--posting-ink)] px-4 text-sm font-semibold text-white hover:brightness-95 sm:px-6"
+              className="h-full shrink-0 rounded-lg bg-[var(--posting-ink)] px-4 text-sm font-semibold text-white hover:brightness-95 sm:px-6"
               type="submit"
             >
               검색
             </button>
           </form>
-          <Link
-            href={ROUTES.recommend}
-            className="inline-flex min-h-11 w-fit items-center gap-2 rounded-full border border-[#cedde8] bg-white px-4 text-sm font-semibold whitespace-nowrap text-[var(--posting-ink)] hover:border-[var(--posting-brand)]"
-          >
-            <Sparkles aria-hidden className="size-4" />
-            AI 맞춤 추천
-          </Link>
         </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 py-4">
+      </header>
+      <div className="flex flex-wrap items-center gap-2 pt-3 pb-5">
         <FilterSelect
           icon={BriefcaseBusiness}
           label="직무"
@@ -199,7 +199,7 @@ function PostingResults({
       )}
       <div
         id="posting-results"
-        className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] pt-3 pb-3 text-sm"
+        className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 border-t border-[#e5e9ef] py-3 text-sm"
       >
         <h2
           aria-live="polite"
