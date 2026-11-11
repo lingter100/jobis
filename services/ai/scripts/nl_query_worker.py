@@ -236,7 +236,7 @@ class Model:
             temperature=0.0, max_tokens=SCORE_TOKENS,
             structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
         self.explain_top = max(0, int(os.environ.get("NL_WORKER_EXPLAIN_TOP", "10")))
-        self.reranker = Reranker(reranker) if reranker else None
+        self.reranker = Reranker(os.path.expanduser(reranker)) if reranker else None
 
     def _chat(self, prompts, params):
         with self._llm_lock:
