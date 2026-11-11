@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {prepareGenericMrsRecovery,restoreGenericMrsComplex,completeGenericMrsRecoveryEvidence} from '../src/generic-mrs-recovery.mjs';
 import {confirmedMrsComplex} from '../src/mrs-complex-fields.mjs';
-import {genericHash,genericPlanDigest,genericDigest} from '../src/generic-action-policy.mjs';
+import {createGenericActionPolicy,genericHash,genericPlanDigest,genericDigest} from '../src/generic-action-policy.mjs';
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
 import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
@@ -29,6 +29,90 @@ function fixture(){
   approvedMaterials:[{kind:'profile',materialRef:receipt.materialRef,sha256:sourceSha256}]};
  return {prior,program,target,current,device};
 }
+
+// 일반 정책의 continue도 모의 서버를 통과하게 하며 실제 외부 요청은 만들지 않는다.
+function routedContext(context){
+ const handlers=new Map();
+ return new Proxy(context,{get(target,key){
+  if(key==='route')return async(pattern,handler)=>{const wrapped=route=>handler(new Proxy(route,{get(r,k){
+   if(k==='continue')return options=>r.fallback(options);const value=r[k];return typeof value==='function'?value.bind(r):value;
+  }}));handlers.set(handler,wrapped);await target.route(pattern,wrapped);};
+  if(key==='unroute')return(pattern,handler)=>target.unroute(pattern,handlers.get(handler)??handler);
+  const value=target[key];return typeof value==='function'?value.bind(target):value;
+ }});
+}
+
+for(const lookupStatus of [200,401])test(`복구 학교 검색 ${lookupStatus}: 수락 항목의 조회 POST만 lease 없이 허용하고 권한·완료·인증 경계를 지킨다`,{timeout:30000},async()=>{
+ const f=fixture(),text='합성학교',name='highSchoolGroupAnswers.0.highSchoolAcademy.academyCodeName';
+ f.current.config={item:{childrenItemList:[{itemSn:140,sn:71,title:'고등학교',activeStatus:'ACTIVE',childrenItemList:[
+  {itemSn:1031,title:'학교명',questionType:'SEARCH',activeStatus:'ACTIVE',searchQuestion:{placeholder:'학교 검색'}}]}]}};
+ f.current.answer.stepResumeItemAnswerDto={highSchoolGroupAnswers:[]};f.prior.protocol.before=structuredClone(f.current);
+ const binding={name,complex:confirmedMrsComplex(f.current.config,name),rowIdentity:{sn:71,title:'고등학교',index:0}},receipt=f.prior.receipts[0];
+ receipt.sourceSha256=genericHash(text);
+ f.prior.protocol.fields={[name]:{binding,operationId:receipt.operationId,materialRef:receipt.materialRef,sourceSha256:receipt.sourceSha256,text,file:false}};
+ Object.assign(f.prior.readbackExpectations[0],{sourceSha256:receipt.sourceSha256,stateSha256:genericDigest(text),protocol:{adapter:'mrs-step.v1',binding}});
+ f.program.approvedMaterials[0].sha256=receipt.sourceSha256;
+ const browser=await chromium.launch({headless:true}),origin=new URL(target.pageUrl).origin,api='https://api-mrs-apl.recruiter.co.kr',
+  endpoint=api+'/applicant/v1/search-filter/high-school';let policy,lookups=0,unexpected=0,ownerValid=true,releaseLookup,seenLookup;
+ const lookupSeen=new Promise(resolve=>seenLookup=resolve),lookupRelease=new Promise(resolve=>releaseLookup=resolve);
+ try{
+  const context=await browser.newContext(),page=await context.newPage(),headers={'Access-Control-Allow-Origin':origin,
+   'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'authorization,content-type'};
+  const html=`<meta charset="utf-8"><section id="71"><button type="button" onclick="add()">고등학교</button></section><script>
+   localStorage.setItem('nmrs-access-token','synthetic');
+   function add(){document.querySelector('section').innerHTML='<div><div><p mandatorytype="OPTION">- 고등학교</p></div><div><span aria-hidden="true">학교정보</span><div><p>학교정보</p></div><div><input placeholder="학교 검색"></div></div></div>';
+    document.querySelector('input').oninput=async function(){const box=this.parentElement;try{const response=await fetch('${endpoint}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({highschoolName:this.value})});
+     if(!response.ok)throw Error();const result=await response.json(),list=document.createElement('div'),button=document.createElement('button');list.id='dropdown-body';button.type='button';button.textContent=result.name;
+     button.onclick=()=>{const chip=document.createElement('div');chip.innerHTML='<p></p><svg></svg>';chip.querySelector('p').textContent=result.name;box.replaceChildren(chip)};list.append(button);box.append(list);
+    }catch{document.body.dataset.lookupFailed='true';}};}
+   </script>`;
+  await context.route('**/*',async route=>{const r=route.request();
+   if(r.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(r.method()==='POST'&&r.url()===endpoint){lookups++;assert.deepEqual(r.postDataJSON(),{highschoolName:text});seenLookup();await lookupRelease;return route.fulfill({status:lookupStatus,json:{name:text},headers});}
+   if(r.method()!=='GET'){unexpected++;return route.abort();}
+   if(r.url()===target.configUrl)return route.fulfill({json:f.current.config,headers});
+   if(r.url()===target.readUrl)return route.fulfill({json:f.current.answer,headers});
+   if(r.url().includes('/resume/step1?'))return route.fulfill({json:f.current.principal,headers});
+   return route.fulfill({contentType:'text/html',body:html});
+  });
+  await page.goto(target.pageUrl);
+  const check=async()=>{assert.ok(ownerValid,'owner changed');};
+  const protocol=await createGenericMrsProtocol({page,journal:{},persist:async()=>{},assertCurrent:check,assertPublicUrl:async()=>{},
+   recoverySource:f.prior,program:f.program,device:f.device,checkRecovery:async evidence=>({accepted:true,inputAuthorized:true,
+    recoverySha256:genericPlanDigest(evidence),entries:evidence.fields.map(e=>({operationId:e.operationId,materialRef:e.materialRef,sourceSha256:e.sourceSha256,kind:'field'}))})});
+  policy=await createGenericActionPolicy({context:routedContext(context),page,allowedOrigin:origin,readOrigins:protocol.readOrigins,
+   allowProtocolRead:protocol.allowProtocolRead,allowRecoveryRead:protocol.allowRecoveryRead,assertPublicUrl:async()=>{},assertCurrent:check,
+   authorize:async()=>{throw Error('recovery must not issue an action lease');}});
+  const post=(url,body,frame=false)=>page.evaluate(async({url,body,frame})=>{
+   const run=async()=>{try{await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return true;}catch{return false;}};
+   if(!frame)return run();const iframe=document.createElement('iframe');document.body.append(iframe);
+   try{return await iframe.contentWindow.fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(()=>true,()=>false);}
+   finally{iframe.remove();}
+  },{url,body,frame});
+  assert.equal(await post(endpoint,{highschoolName:text}),false);
+  const restored=protocol.restoreRecovery();await lookupSeen;
+  if(lookupStatus===401){
+   releaseLookup();await assert.rejects(restored,error=>error.message==='PC_INPUT_SEARCH_REQUIRES_REVIEW'&&error.cause?.message==='PC_LOGIN_EXPIRED');
+   assert.equal(protocol.state.searchAuthenticationFailure.code,'PC_LOGIN_EXPIRED');
+   assert.equal(protocol.recoverySummary().currentDomVerified,false);assert.equal(lookups,1);assert.equal(unexpected,0);
+   assert.equal(await post(endpoint,{highschoolName:text}),false);return;
+  }
+  for(const [url,body] of [[endpoint,{highschoolName:'다른학교'}],[endpoint,{highschoolName:text,extra:true}],
+   [api+'/applicant/v1/search-filter/college',{collegeName:text}],[target.saveUrl,{highschoolName:text}]])assert.equal(await post(url,body),false);
+  assert.equal(await post(endpoint,{highschoolName:text},true),false);
+  const request={method:()=> 'POST',url:()=>endpoint,postData:()=>JSON.stringify({highschoolName:text}),
+   isNavigationRequest:()=>false,redirectedFrom:()=>({}),frame:()=>page.mainFrame()};
+  assert.equal(protocol.allowRecoveryRead(request),false);
+  ownerValid=false;assert.equal(await post(endpoint,{highschoolName:text}),false);ownerValid=true;
+  const accepted=protocol.state.recovery.accepted;protocol.state.recovery.accepted=false;
+  assert.equal(await post(endpoint,{highschoolName:text}),false);protocol.state.recovery.accepted=accepted;
+  const expiry=f.program.expiresAt;f.program.expiresAt='2000-01-01T00:00:00Z';
+  assert.equal(await post(endpoint,{highschoolName:text}),false);f.program.expiresAt=expiry;
+  releaseLookup();await restored;
+  assert.equal(protocol.recoverySummary().currentDomVerified,true);assert.equal(lookups,1);assert.equal(unexpected,0);
+  assert.equal(await post(endpoint,{highschoolName:text}),false);assert.equal(lookups,1);
+ }finally{releaseLookup();await policy?.close();await browser.close();}
+});
 
 test('MRS 복구는 같은 원장·승인·빈 서버 기준만 허용하고 원래 영수증은 변경하지 않는다',()=>{
  const f=fixture(),before=structuredClone(f.prior),result=prepareGenericMrsRecovery(f);

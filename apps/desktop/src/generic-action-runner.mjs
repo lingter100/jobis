@@ -277,6 +277,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       readOrigins:[...new Set([...(allowLoopbackForTest?[]:inputReadOrigins(program.origin)),...(context.protocol?.readOrigins??[])])],
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
       dispatchAuthorized:context.protocol?.dispatchAuthorized,dispatchSessionMaintenance:context.protocol?.dispatchSessionMaintenance,allowProtocolRead:context.protocol?.allowProtocolRead,
+      allowRecoveryRead:context.protocol?.allowRecoveryRead,
       entryAuthenticationRequired:()=>inputAuthenticationRequired(session.page,program.origin),
       authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
         {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,

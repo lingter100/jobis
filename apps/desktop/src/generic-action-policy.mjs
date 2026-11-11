@@ -102,7 +102,7 @@ export function assertGenericLease(lease, plan) {
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, allowRecoveryRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -165,6 +165,13 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     if (!irreversible && read && readable.has(url.origin) && (!request.isNavigationRequest() || url.origin === allowedOrigin)) return route.continue();
     if(!irreversible&&['GET','OPTIONS'].includes(method)&&!request.redirectedFrom()&&!request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
       await allowProtocolRead?.(request))return route.continue();
+    // 중앙이 수락한 복구 항목의 사전 조회만 별도 허용한다. 복구는 일반 입력 lease를 발급하지 않는다.
+    if(!irreversible&&method==='POST'&&!active&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
+      request.frame()===page.mainFrame()&&await allowRecoveryRead?.(request)){
+      try{await assertCurrent();genericRequire(!active&&!closed&&await allowRecoveryRead(request),'PC_GENERIC_READ_APPROVAL_CHANGED');}
+      catch{blocked.push('PC_GENERIC_READ_APPROVAL_CHANGED');return route.abort();}
+      return route.continue();
+    }
     // 일부 검색 API는 읽기에도 POST를 쓴다. 실행 중인 승인 자료와 어댑터가 대조한 조회만 통과시킨다.
     if(!irreversible&&method==='POST'&&active&&['fill','select'].includes(active.plan.operation)&&
       active.plan.materialRef&&Date.now()<active.expiresAt&&!request.redirectedFrom()&&!request.isNavigationRequest()&&
