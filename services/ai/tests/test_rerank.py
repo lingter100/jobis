@@ -172,7 +172,7 @@ def test_rerank_invalid_answer_falls_back_without_waiting(client):
 
 
 def test_worker_takes_queued_jobs_together(queue):
-    """작업자가 묶음 크기를 알리면 쌓인 일감을 한 번에 받는다(EXP-0173). 알리지 않으면 이전처럼 하나만 받는다."""
+    """작업자가 묶음 크기를 알리면 쌓인 일감을 한 번에 받는다(EXP-0174). 알리지 않으면 이전처럼 하나만 받는다."""
     with nl_jobs._lock:
         for n in range(5):
             nl_jobs._queue.append({"id": str(n), "kind": "rerank", "seeker": "s", "postings": ["p"], "at": 0})
@@ -238,7 +238,7 @@ def test_worker_handles_batch_in_one_model_call_and_falls_back_per_job():
 
 
 def test_rerank_over_limit_answers_base_order_without_waiting(client, monkeypatch):
-    """동시에 맡긴 요청이 상한을 넘으면 모델을 기다리지 않고 기존 순서로 답한다(EXP-0173 과부하 보호)."""
+    """동시에 맡긴 요청이 상한을 넘으면 모델을 기다리지 않고 기존 순서로 답한다(EXP-0174 과부하 보호)."""
     monkeypatch.setattr(main, "RERANK_MAX_INFLIGHT", 1)
     assert main._rerank_enter()                                        # 다른 요청 하나가 이미 모델을 기다리는 중
     try:
@@ -257,7 +257,7 @@ def test_rerank_over_limit_answers_base_order_without_waiting(client, monkeypatc
 
 
 def test_rerank_sends_fewer_candidates_when_several_requests_wait(client, monkeypatch):
-    """동시 요청이 많으면 후보를 줄여 맡긴다(EXP-0173). 한 명이 쓸 때는 그대로다."""
+    """동시 요청이 많으면 후보를 줄여 맡긴다(EXP-0174). 한 명이 쓸 때는 그대로다."""
     seen = []
 
     def serve():

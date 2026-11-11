@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function JobsPage() {
   return (
-    <div className="flex-1 bg-gradient-to-b from-accent/70 to-white to-[320px]">
+    <div className="flex-1 bg-white">
       <Container size="content" className="pb-20">
         <h1 className="sr-only">채용공고 검색</h1>
         {/* 검색어(?q=)는 브라우저에서 읽으므로 정적 빌드 시 Suspense로 감싼다. */}

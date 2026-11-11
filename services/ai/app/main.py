@@ -415,11 +415,11 @@ def parse_recommendation_query(body: ParseRequest):
 
 
 RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
-# 재순위를 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서로 답한다(EXP-0173).
+# 재순위를 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서로 답한다(EXP-0174).
 # 작업자 하나가 한 묶음(8건)에 6~8초를 쓰므로, 그보다 많이 쌓이면 대기 한도 안에 끝나지 않고 서버 자원만 붙잡는다.
 RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "8"))
 # 동시에 맡긴 요청이 이 수를 넘으면 그 요청은 후보를 줄여 맡긴다. 모델 처리 시간이 후보 수에 거의 비례하기 때문이다
-# (EXP-0173: 후보 240개 묶음 5초). 후보 20개의 nDCG@10은 0.756, 30개는 0.774였다(같은 실험 6.5).
+# (EXP-0174: 후보 240개 묶음 5초). 후보 20개의 nDCG@10은 0.756, 30개는 0.774였다(같은 실험 6.5).
 RERANK_BUSY_INFLIGHT = int(os.environ.get("RERANK_BUSY_INFLIGHT", "3"))
 RERANK_BUSY_CANDIDATES = 20
 _rerank_lock = threading.Lock()

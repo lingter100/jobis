@@ -744,6 +744,9 @@ public class WebActionProgramService {
         &&item.conditionTargetStateSha256().equals(effect.get("stateSha256")),422,"WEB_ACTION_CONDITION_EFFECT_CHANGED");
   }
   private Map<String,Object> validateReadback(Program program,WebActionProgramInput.Readback readback) {
+    var allLeases=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND state<>'prepared'",program.id);
+    var appliedLeases=WebActionReadbackScope.applied(program.origin,allLeases,
+        work.jdbc.queryForList("SELECT proof_json FROM automation_action_resume WHERE program_id=?",program.id));
     var entries=new ArrayList<Map<String,Object>>();
     for(var field:readback.fields())entries.add(json.convertValue(field,Map.class));
     for(var file:readback.files()) {
@@ -764,10 +767,14 @@ public class WebActionProgramService {
       boolean file=entry.containsKey("verificationLevel");require(expected.stream().anyMatch(binding->Objects.equals(entry.get("materialRef"),binding.get("materialRef"))&&file=="file".equals(binding.get("kind"))),422,"WEB_ACTION_READBACK_KIND_MISMATCH");
     }
     if(readback.status().equals("verified")) {
-      int expected=work.jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=? AND state<>'prepared'",program.id).stream().mapToInt(lease->readbackBindings(lease).size()).sum();
+      int expected=appliedLeases.stream().mapToInt(lease->readbackBindings(lease).size()).sum();
+      var appliedIds=appliedLeases.stream().map(lease->lease.get("operation_id")).collect(java.util.stream.Collectors.toSet());
+      require(entries.stream().allMatch(entry->appliedIds.contains(entry.get("operationId"))),422,"WEB_ACTION_READBACK_UNAPPLIED");
       require(!entries.isEmpty()&&entries.size()==expected&&entries.stream().allMatch(e->Set.of("exact_match","bytes_match").contains(e.get("status"))),422,"WEB_ACTION_READBACK_INCOMPLETE");
     }
-    return json.convertValue(readback,Map.class);
+    Map<String,Object> result=json.convertValue(readback,Map.class);
+    if(allLeases.size()!=appliedLeases.size())result.put("unappliedOperations",allLeases.size()-appliedLeases.size());
+    return result;
   }
   private List<Map<String,Object>> readbackBindings(Map<String,Object> lease){
     var result=new ArrayList<Map<String,Object>>();

@@ -63,7 +63,7 @@ export function CoverLetterBoard() {
         </div>
         <Link
           href={ROUTES.coverLetterNew}
-          className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-[#194cf3] px-5 text-base font-semibold text-white hover:bg-[#123ed0]"
+          className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary px-5 text-base font-semibold text-primary-foreground hover:bg-primary/90"
         >
           <Plus aria-hidden className="size-5" />
           새로 작성

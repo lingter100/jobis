@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Heart } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import type { CommunityPopularPost } from "@/features/community/types";
 
-/** PC 오른쪽: 내 닉네임 + 글쓰기(비로그인은 로그인 안내), 지금 인기 있는 글 */
+/** PC 오른쪽: 내 프로필과 차단 관리(비로그인은 로그인 안내), 지금 인기 있는 글 */
 export function CommunitySidebar() {
   const { status, user } = useAuth();
   const [popular, setPopular] = useState<CommunityPopularPost[] | null>(null);
@@ -37,7 +37,7 @@ export function CommunitySidebar() {
 
   return (
     <aside className="hidden lg:sticky lg:top-[60px] lg:flex lg:flex-col lg:gap-4 lg:self-start">
-      <section className="flex flex-col gap-2.5 rounded-xl border border-[#e1e7ed] bg-white p-4">
+      <section className="flex flex-col gap-2.5 rounded-xl border border-[#e1e7ed] bg-[#f7f9fa] p-5">
         {status === "loading" ? (
           <div
             aria-label="로그인 상태 확인 중"
@@ -45,26 +45,26 @@ export function CommunitySidebar() {
           />
         ) : signedIn ? (
           <>
-            <div className="flex items-center gap-2">
+            <Link
+              href={ROUTES.account}
+              className="flex items-center gap-3 rounded-lg hover:text-primary"
+            >
               <span
                 aria-hidden
-                className="size-9 shrink-0 rounded-full border border-[#e5e5e5] bg-gradient-to-br from-[#fde7ea] to-[#fff4f4]"
-              />
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#222]">
-                {user.nickname}
+                className="grid size-12 shrink-0 place-items-center rounded-full bg-[#e3ecef] font-semibold text-primary"
+              >
+                {Array.from(user.nickname)[0]}
               </span>
-            </div>
-            <Link
-              href={ROUTES.communityWrite}
-              className="flex min-h-11 w-full items-center justify-center rounded-lg border border-primary/40 bg-accent text-[13px] text-primary hover:bg-primary/10"
-            >
-              글쓰기
+              <span className="min-w-0">
+                <span className="block truncate text-base font-bold">{user.nickname}</span>
+                <span className="block text-sm text-[#667085]">내 프로필</span>
+              </span>
             </Link>
             <Link
               href={ROUTES.communityBlocks}
-              className="self-center text-[13px] text-[#777] hover:text-[#333]"
+              className="mt-2 flex min-h-11 items-center justify-between gap-2 border-t border-[#dce2e8] pt-2 text-sm hover:text-primary"
             >
-              차단한 사용자 관리
+              차단한 사용자 관리 <ChevronRight aria-hidden className="size-4" />
             </Link>
           </>
         ) : (
@@ -81,7 +81,10 @@ export function CommunitySidebar() {
       </section>
 
       <section className="rounded-xl border border-[#e1e7ed] bg-white px-4 pt-4 pb-5">
-        <h2 className="text-base font-semibold text-[#344054]">지금 인기 있는 글</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#e1e7ed] pb-3">
+          <h2 className="text-lg font-bold text-[#17202a]">지금 인기 있는 글</h2>
+          <span className="text-xs text-[#667085]">최근 48시간</span>
+        </div>
         {failed ? (
           <p className="mt-3 text-sm text-[#999]">인기 글을 불러오지 못했어요.</p>
         ) : popular === null ? (
@@ -93,14 +96,17 @@ export function CommunitySidebar() {
         ) : popular.length === 0 ? (
           <p className="mt-3 text-sm text-[#999]">최근 48시간 동안 올라온 글이 없어요.</p>
         ) : (
-          <ul className="mt-1 [&>li+li]:border-t [&>li+li]:border-[#eee]">
-            {popular.map((post) => (
+          <ol className="divide-y divide-[#e1e7ed]">
+            {popular.map((post, index) => (
               <li key={post.id}>
                 {/* 비로그인은 제목·가명만 보고, 선택하면 로그인 화면으로 이동한다. */}
                 <Link
                   href={signedIn ? ROUTES.communityView(post.id) : ROUTES.auth}
-                  className="-mx-4 block px-4 pt-3.5 pb-3 hover:bg-[#fafafa]"
+                  className="flex items-start gap-3 py-3 hover:text-primary"
                 >
+                  <span aria-hidden className="shrink-0 font-semibold text-primary tabular-nums">
+                    {index + 1}
+                  </span>
                   <h3 className="line-clamp-2 text-sm break-keep text-[#222]">
                     {post.type === "POLL" && (
                       <>
@@ -109,18 +115,10 @@ export function CommunitySidebar() {
                     )}
                     {post.title}
                   </h3>
-                  <span className="mt-1.5 flex items-center gap-1.5 text-sm text-[#777]">
-                    <span className="min-w-0 truncate">{post.author.nickname}</span>
-                    <span aria-hidden className="size-0.5 shrink-0 rounded-full bg-[#ccc]" />
-                    <span className="flex shrink-0 items-center gap-1">
-                      <Heart aria-label="좋아요" className="size-3.5 fill-[#ccc] text-[#ccc]" />
-                      {post.likeCount.toLocaleString("ko-KR")}
-                    </span>
-                  </span>
                 </Link>
               </li>
             ))}
-          </ul>
+          </ol>
         )}
       </section>
     </aside>
