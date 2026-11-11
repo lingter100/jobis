@@ -54,12 +54,12 @@ export function CalendarFilterBar({
         }
         onChange={onScheduleChange}
       />
-      <label className="flex min-h-10 cursor-pointer items-center gap-2 pl-1 text-sm whitespace-nowrap text-[var(--calendar-teal)]">
+      <label className="flex min-h-10 cursor-pointer items-center gap-2 pl-1 text-sm whitespace-nowrap text-[var(--calendar-blue)]">
         <input
           type="checkbox"
           checked={filters.excludeClosed}
           onChange={(event) => onChange({ excludeClosed: event.target.checked })}
-          className="size-4 accent-[var(--calendar-teal)]"
+          className="size-4 accent-[var(--calendar-blue)]"
         />
         마감 공고 제외
       </label>
@@ -70,7 +70,7 @@ export function CalendarFilterBar({
             onChange(INITIAL_CALENDAR_FILTERS);
             onScheduleChange("");
           }}
-          className="inline-flex min-h-10 items-center gap-1 rounded-full px-2 text-xs text-[var(--calendar-teal)] hover:bg-[var(--calendar-wash)]"
+          className="inline-flex min-h-10 items-center gap-1 rounded-full px-2 text-xs text-[var(--calendar-blue)] hover:bg-[var(--calendar-wash)]"
         >
           <RotateCcw aria-hidden className="size-3.5" />
           초기화
@@ -92,7 +92,7 @@ function FilterSelect<Value extends string>({
   onChange: (value: Value) => void;
 }) {
   return (
-    <label className="relative flex min-w-32 flex-1 items-center gap-2 rounded-full border border-input bg-white/65 pl-3 text-sm text-foreground focus-within:ring-2 focus-within:ring-ring lg:pl-4">
+    <label className="relative flex min-w-32 flex-1 items-center gap-2 rounded-full border border-input bg-white/65 pl-3 text-sm text-foreground focus-within:ring-2 focus-within:ring-[var(--calendar-brand)] lg:pl-4">
       <span className="shrink-0 font-medium">{label}</span>
       <select
         value={value}
