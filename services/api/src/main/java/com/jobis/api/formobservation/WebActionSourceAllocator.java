@@ -77,9 +77,13 @@ public class WebActionSourceAllocator {
       List<List<WebActionInput.Element>> otherOccupiedFields) {
     var profile=profiles.get(owner,Long.toString(owner));
     require(((Number)policy.get("profileRevision")).longValue()==profile.revision(),"MATERIAL_REVISION_CHANGED");
+    var hints=new java.util.HashMap<String,WebActionSourceInput.FieldHint>();
+    if(group.fieldHints()!=null)for(var hint:group.fieldHints())
+      require(hint.ref()!=null&&hints.put(hint.ref(),hint)==null&&ApplicationProfileSchema.SECTIONS.stream().anyMatch(section->section.maxRows()>1
+          &&section.label().equals(hint.section())&&section.fields().stream().anyMatch(field->field.key().equals(hint.fieldKey()))),"WEB_ACTION_SOURCE_GROUP_INVALID");
     var occupiedRecords=new HashSet<String>();
     for(var other:otherOccupiedFields) {
-      String record=existingRecord(other,profile.rows(),approved,Set.of());
+      String record=existingRecord(other,profile.rows(),approved,Set.of(),hints);
       // 사이트가 미리 고른 선택값만 보이는 카드는 이력의 신원을 주지 않는다(저장된 칸은 PC가 보존 대상으로 제외한다).
       // 이런 카드는 어떤 이력도 차지한 것으로 세지 않고, 값이 있는데도 이력을 정하지 못한 카드만 막는다.
       if(record==null)continue;
@@ -92,7 +96,7 @@ public class WebActionSourceAllocator {
     require(defaults.size()==(group.siteDefaultRefs()==null?0:group.siteDefaultRefs().size())&&defaults.stream().allMatch(ref->fields.stream()
         .anyMatch(e->e.ref().equals(ref)&&isBooleanChoice(e)&&Boolean.TRUE.equals(e.checked()))),"WEB_ACTION_SOURCE_GROUP_INVALID");
     var identity=fields.stream().filter(e->!defaults.contains(e.ref())).toList();
-    var existingRecord=existingRecord(identity,profile.rows(),approved,unavailable);
+    var existingRecord=existingRecord(identity,profile.rows(),approved,unavailable,hints);
     var occupied=identity.stream().filter(e->Boolean.TRUE.equals(e.valuePresent())).toList();
     boolean choiceOnly=!occupied.isEmpty()&&occupied.stream().allMatch(WebActionSourceAllocator::isBooleanChoice);
     var groups=new WebActionSourceGroups(approved);var records=new ArrayList<Map<String,Object>>();var aliases=new LinkedHashMap<String,String>();
@@ -153,7 +157,8 @@ public class WebActionSourceAllocator {
 
   /** 새 작업의 카드에 이미 있는 값은 표시순서보다 먼저 대조한다. 원문·해시는 모델로 보내지 않는다. */
   private String existingRecord(List<WebActionInput.Element> fields,
-      List<com.jobis.api.applicationprofile.ApplicationProfileInput.Row> rows,List<Map<String,Object>> approved,Set<String> excluded) {
+      List<com.jobis.api.applicationprofile.ApplicationProfileInput.Row> rows,List<Map<String,Object>> approved,Set<String> excluded,
+      Map<String,WebActionSourceInput.FieldHint> hints) {
     var occupied=fields.stream().filter(e->Boolean.TRUE.equals(e.valuePresent())).toList();
     if(occupied.isEmpty())return null;
     require(fields.stream().allMatch(e->e.valuePresent()!=null)
@@ -164,23 +169,30 @@ public class WebActionSourceAllocator {
       return null;
     }
     var sections=ApplicationProfileSchema.SECTIONS.stream().filter(section->section.maxRows()>1).toList();
-    var officialLabels=sections.stream().flatMap(section->section.fields().stream()).map(ApplicationProfileSchema.Field::label).collect(java.util.stream.Collectors.toSet());
-    var knownLabels=fields.stream().map(WebActionInput.Element::name).filter(officialLabels::contains).toList();
+    // 칸의 공식 필드는 사이트 규약이 알려 준 구분·필드가 있으면 그것으로, 없으면 칸 이름과 같은 공식 필드명으로 정한다.
+    java.util.function.BiFunction<ApplicationProfileSchema.Section,WebActionInput.Element,ApplicationProfileSchema.Field> officialField=(section,element)->{
+      var hint=hints.get(element.ref());
+      var found=section.fields().stream().filter(field->hint!=null?section.label().equals(hint.section())&&field.key().equals(hint.fieldKey())
+          :field.label().equals(element.name())).toList();
+      return found.size()==1?found.getFirst():null;};
+    var known=fields.stream().filter(element->sections.stream().anyMatch(section->officialField.apply(section,element)!=null)).toList();
     // 서로 다른 종류에 공통인 날짜/선택값 하나만으로 종류를 추측하지 않는다.
-    var possible=sections.stream().filter(section->!knownLabels.isEmpty()&&knownLabels.stream()
-        .allMatch(label->section.fields().stream().anyMatch(field->field.label().equals(label)))).toList();
+    var possible=sections.stream().filter(section->!known.isEmpty()&&known.stream()
+        .allMatch(element->officialField.apply(section,element)!=null)).toList();
     require(possible.size()==1,"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");var section=possible.getFirst();
     var candidates=new ArrayList<String>();
     for(var row:rows){String record="profile:"+row.id();if(row.kind()!=section.kind()||excluded.contains(record))continue;
-      boolean matches=true;
+      boolean matches=true;int compared=0;
       for(var current:occupied){
-        var official=section.fields().stream().filter(field->field.label().equals(current.name())).toList();
-        if(official.size()!=1){matches=false;break;}
+        var official=officialField.apply(section,current);
+        // 규약이 연결을 알려 준 묶음에서는 공식 필드가 없는 사이트 전용 칸을 이력 대조에서 뺀다. 연결이 없으면 기존처럼 확정하지 않는다.
+        if(official==null){if(hints.isEmpty()){matches=false;break;}continue;}
         var originals=approved.stream().filter(material->"profile".equals(material.get("kind"))
-            &&record.equals(WebActionSourceGroups.recordRef(material))&&official.getFirst().key().equals(material.get("fieldKey"))).toList();
+            &&record.equals(WebActionSourceGroups.recordRef(material))&&official.key().equals(material.get("fieldKey"))).toList();
         if(originals.size()!=1||!(originals.getFirst().get("text") instanceof String text)||!existingValueMatches(current,text)){matches=false;break;}
+        compared++;
       }
-      if(matches)candidates.add(record);
+      if(matches&&compared>0)candidates.add(record);
     }
     require(candidates.size()==1,"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");return candidates.getFirst();
   }

@@ -63,6 +63,23 @@ class WebActionSourceExistingRecordTest {
     assertThatThrownBy(()->choose(List.of(field("e1","학교명","private-school-b"),field("e2","전공","private-major-a"))))
         .isInstanceOf(FormWorkspaceService.Failure.class);verifyNoInteractions(gateway);
   }
+  @Test void siteProtocolFieldHintsIdentifyOccupiedCardWithUnofficialNames() {
+    row(ApplicationProfileSchema.Kind.CERTIFICATION,Map.of("name","private-license-a","issuer","private-issuer-a"));
+    String second=row(ApplicationProfileSchema.Kind.CERTIFICATION,Map.of("name","private-license-b","issuer","private-issuer-b"));
+    compatibleModel();when(profiles.get(1,"1")).thenReturn(new ApplicationProfileView("1",7,rows,null));
+    var fields=List.of(field("e1","자격증명","private-license-b"),field("e2","발급기관명",null),field("e3","사이트 전용 메모","site-only"));
+    java.util.function.Function<List<WebActionSourceInput.FieldHint>,WebActionSourceAllocator.Choice> run=hints->allocator.choose(1,
+        new WebActionSourceInput.Group("source-group-observation.v1","a".repeat(64),List.of("e1","e2","e3"),"자격증",List.of(),
+            new WebActionSourceInput.Repeat("sibling_structure",null),new WebActionSourceInput.Order("confirmed_unspecified",List.of()),List.of(),
+            new WebActionSourceInput.Coverage(true,List.of()),null,null,hints),fields,approved,Set.of(),
+        Map.of("profileRevision",7,"defaultOrder","approved_display_order","sourceRecordOrder",rows.stream().map(row->"profile:"+row.id()).toList()),value->{},List.of());
+    var result=run.apply(List.of(new WebActionSourceInput.FieldHint("e1","자격","name"),new WebActionSourceInput.FieldHint("e2","자격","issuer")));
+    assertThat(result.record()).isEqualTo(second);assertThat(result.eligible()).containsExactly(second);
+    // 연결 정보가 없으면 기존처럼 이름이 다른 칸으로 이력을 확정하지 않고, 등록되지 않은 구분·필드는 거부한다.
+    assertThatThrownBy(()->run.apply(null)).satisfies(error->assertThat(((FormWorkspaceService.Failure)error).code).isEqualTo("WEB_ACTION_SOURCE_RECORD_UNCERTAIN"));
+    assertThatThrownBy(()->run.apply(List.of(new WebActionSourceInput.FieldHint("e1","자격","unknownKey"))))
+        .satisfies(error->assertThat(((FormWorkspaceService.Failure)error).code).isEqualTo("WEB_ACTION_SOURCE_GROUP_INVALID"));
+  }
   @Test void conflictingOrDuplicateOrUnknownExistingValuesStopBeforeModel() {
     row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","same","major","same-major"));
     row(ApplicationProfileSchema.Kind.EDUCATION,Map.of("school","same","major","same-major"));
