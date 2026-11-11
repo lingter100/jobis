@@ -940,7 +940,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `GET /community/posts/search`
 
-로그인 필요. 제목·본문·주제 이름에서 검색어를 찾아 최신순(`createdAt` 내림차순, 같으면 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288, WF-CMT-01). 띄어쓰기는 무시하고, 자판을 잘못 두고 친 검색어도 함께 찾으며, 결과가 없으면 이름이 비슷한 주제를 제안한다([EXP-0175](../records/experiments/0175-community-search-typing-tolerance.md)). 웹은 피드 목록 자리에서 결과를 보여 주고 검색어를 주소 `/community?q=`에 둔다.
+로그인 필요. 제목·본문·주제 이름에서 검색어를 찾아 최신순(`createdAt` 내림차순, 같으면 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288, WF-CMT-01). 띄어쓰기는 무시하고, 자판을 잘못 두고 친 검색어도 함께 찾으며, 결과가 없으면 이름이 비슷한 주제를 제안한다([EXP-0178](../records/experiments/0178-community-search-typing-tolerance.md)). 웹은 피드 목록 자리에서 결과를 보여 주고 검색어를 주소 `/community?q=`에 둔다.
 
 | 파라미터 | 기본값 | 내용 |
 | --- | --- | --- |

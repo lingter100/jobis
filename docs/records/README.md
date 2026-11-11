@@ -269,4 +269,4 @@
 | [EXP-0171](experiments/0171-reanalyze-v35-idle-gpu.md) | 개발 사이트 옛 후처리(v3.5) 분석의 유휴 GPU 재분석 | ai | 계획 |
 | [EXP-0172](experiments/0172-cover-letter-auto-expansion.md) | 자소서 분량 미달 자동 확장 보정 | ai | 완료 (합성 계약, 실제 GMS 후속) |
 | [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
-| [EXP-0175](experiments/0175-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
+| [EXP-0178](experiments/0178-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
