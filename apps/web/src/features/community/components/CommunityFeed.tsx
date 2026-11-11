@@ -17,13 +17,13 @@ import { MobilePopularPosts } from "@/features/community/components/PopularPosts
 import { PostListItem } from "@/features/community/components/PostListItem";
 import { PostSearchBox } from "@/features/community/components/PostSearchBox";
 import type {
-  CommunityFeedPage,
   CommunityLikeState,
   CommunityPostSort,
+  CommunitySearchPage,
 } from "@/features/community/types";
 import { cn } from "@/lib/utils";
 
-type FeedState = CommunityFeedPage & {
+type FeedState = CommunitySearchPage & {
   /** 응답이 어떤 목록(정렬 또는 검색어)의 결과인지. 목록을 바꾼 뒤 늦게 온 응답을 버리는 데 쓴다. */
   key: string;
   sort: CommunityPostSort;
@@ -45,8 +45,15 @@ function listKeyOf(query: string, sort: CommunityPostSort) {
   return query ? `q:${query}` : `sort:${sort}`;
 }
 
-function fetchPage(query: string, sort: CommunityPostSort, page: number) {
-  return query ? communityApi.searchPosts(query, { page }) : communityApi.getFeed({ sort, page });
+/** 피드도 검색 결과와 같은 모양으로 맞춘다(바꾼 검색어 없음, 제안 없음). */
+async function fetchPage(
+  query: string,
+  sort: CommunityPostSort,
+  page: number,
+): Promise<CommunitySearchPage> {
+  if (query) return communityApi.searchPosts(query, { page });
+  const feed = await communityApi.getFeed({ sort, page });
+  return { ...feed, alternateQuery: null, suggestions: [] };
 }
 
 /**
@@ -216,6 +223,9 @@ export function CommunityFeed() {
         {query ? (
           <p className="min-w-0 truncate text-sm text-[#555]">
             <span className="font-semibold text-[#17202a]">‘{query}’</span> 검색 결과 · 최신순
+            {current?.alternateQuery && (
+              <span className="text-[#667085]"> · 함께 찾은 검색어 ‘{current.alternateQuery}’</span>
+            )}
           </p>
         ) : (
           <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">
@@ -267,11 +277,29 @@ export function CommunityFeed() {
       )}
 
       {ready && current.items.length === 0 && (
-        <p className="py-16 text-center text-sm text-[#777]">
-          {current.query
-            ? `‘${current.query}’에 맞는 글이 없어요.`
-            : "아직 글이 없어요. 첫 이야기를 남겨 보세요."}
-        </p>
+        <div className="py-16 text-center text-sm text-[#777]">
+          <p>
+            {current.query
+              ? `‘${current.query}’에 맞는 글이 없어요.`
+              : "아직 글이 없어요. 첫 이야기를 남겨 보세요."}
+          </p>
+          {/* 이름이 비슷한 주제 제안 (EXP-0175). 누르면 그 이름으로 다시 검색한다. */}
+          {current.suggestions.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <span>혹시 이 주제를 찾으셨나요?</span>
+              {current.suggestions.map((topic) => (
+                <button
+                  key={topic.id}
+                  type="button"
+                  onClick={() => search(topic.name)}
+                  className="inline-flex h-9 items-center rounded-full border border-primary/40 bg-accent px-3.5 text-sm font-semibold text-primary hover:bg-primary/10"
+                >
+                  {topic.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {ready && current.items.length > 0 && (

@@ -51,6 +51,14 @@ export type CommunityFeedPage = {
   limited: boolean;
 };
 
+/** 글 검색 결과 (S15P31B103-288). 피드 형식에 자판을 바꿔 함께 찾은 검색어와 결과가 없을 때의 주제 제안이 붙는다. */
+export type CommunitySearchPage = CommunityFeedPage & {
+  /** 예: tkrhk → "사과", ㅓㅁㅍㅁ → "java". 바꾸지 않았으면 null */
+  alternateQuery: string | null;
+  /** 결과가 없을 때 이름이 비슷한 주제(최대 3개) */
+  suggestions: CommunityTopicRef[];
+};
+
 export type CommunityPollOption = {
   id: number;
   label: string;

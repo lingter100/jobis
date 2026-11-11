@@ -14,6 +14,7 @@ import type {
   CommunityPopularPost,
   CommunityPostSort,
   CommunityReportPayload,
+  CommunitySearchPage,
   CommunityTopicSummary,
   CreateCommunityPostPayload,
 } from "@/features/community/types";
@@ -92,7 +93,7 @@ export const communityApi = {
     { page, size = COMMUNITY_FEED_PAGE_SIZE }: { page: number; size?: number },
   ) {
     const query = new URLSearchParams({ q, page: String(page), size: String(size) });
-    return request<CommunityFeedPage>(`/api/v1/community/posts/search?${query}`);
+    return request<CommunitySearchPage>(`/api/v1/community/posts/search?${query}`);
   },
 
   /** 로그인 필요. 주제 자동완성: 검색어를 포함하는 주제를 보이는 글이 많은 순으로 최대 10개 */
