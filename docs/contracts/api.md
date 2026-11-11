@@ -1104,6 +1104,40 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
 
+### `GET /community/me/comments`
+
+로그인 필요. 내 댓글을 최신순(`createdAt` 내림차순, 같으면 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288). 웹의 내 활동(`/community/activity/?tab=comments`)에서 쓴다.
+
+| 파라미터 | 기본값 | 내용 |
+| --- | --- | --- |
+| `page` | `0` | 0부터 시작. 음수는 0으로 본다 |
+| `size` | `20` | 1~50으로 보정한다 |
+
+```json
+{
+  "items": [
+    {
+      "id": 31,
+      "body": "저도 같은 질문 받았어요",
+      "createdAt": "2026-11-11T05:00:00Z",
+      "post": { "id": 12, "type": "NORMAL", "title": "증권사 면접" }
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+- 관리자가 숨긴 댓글은 뺀다. 원글이 관리자 숨김·작성자 삭제이거나 조회자가 차단한 회원의 글이면 그 댓글도 뺀다(눌러도 없는 글이 나오지 않게 한다).
+- `body`는 앞 300자다. 비로그인은 `401 AUTHENTICATION_REQUIRED`.
+
+### `GET /community/me/likes`
+
+로그인 필요. 내가 좋아요한 글을 좋아요를 누른 순(최신 먼저, 같으면 글 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288). 파라미터와 응답은 `GET /community/posts`와 같고 `likedByMe`는 항상 `true`, `limited`는 항상 `false`다. 피드와 같이 관리자가 숨긴 글, 작성자가 삭제한 글, 조회자가 차단한 회원의 글은 뺀다. 좋아요를 취소한 글은 나오지 않는다.
+
+내 글은 별도 API 없이 `GET /community/members/{내 회원 ID}/posts`를 쓴다.
+
 ### `GET /community/members/{memberId}/posts`
 
 로그인 필요. 한 사용자가 쓴 글을 최신순으로 `page`(기본 0)·`size`(기본 20, 1~50) 단위로 조회한다. 숨긴 글과 작성자가 삭제한 글은 빠진다. 글 항목 형식은 피드 목록과 같다.
