@@ -87,7 +87,7 @@ export function CalendarMonthView({
             >
               <ChevronLeft aria-hidden className="size-5" />
             </button>
-            <strong className="text-[30px] leading-none font-bold tracking-tight text-navy lg:text-[34px]">
+            <strong className="text-[30px] leading-none font-bold tracking-tight text-[var(--calendar-teal)] lg:text-[34px]">
               {monthLabel}
             </strong>
             <button
@@ -132,7 +132,7 @@ export function CalendarMonthView({
                   setView(value);
                   setListLimit(30);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium hover:bg-white aria-pressed:bg-navy aria-pressed:text-primary-foreground lg:px-4"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium hover:bg-white aria-pressed:bg-[var(--calendar-teal)] aria-pressed:text-primary-foreground lg:px-4"
               >
                 <Icon aria-hidden className="size-4" /> {label}
               </button>
@@ -170,8 +170,8 @@ export function CalendarMonthView({
                       key={key}
                       className={cn(
                         "flex min-w-0 flex-col border-r border-border px-1.5 py-2 last:border-r-0 lg:px-3",
-                        !inMonth && "bg-muted/75",
-                        isToday && "rounded-xl bg-navy text-primary-foreground",
+                        !inMonth && "bg-[var(--calendar-wash)]/40",
+                        isToday && "rounded-xl bg-[var(--calendar-teal)] text-primary-foreground",
                       )}
                     >
                       <time
@@ -235,7 +235,7 @@ export function CalendarMonthView({
                               }}
                               className={cn(
                                 "flex items-center rounded px-1 py-1 text-left text-xs font-semibold hover:underline",
-                                !isToday && "text-navy",
+                                !isToday && "text-[var(--calendar-teal)]",
                               )}
                             >
                               {`+${hiddenCount}개 더보기`}{" "}
@@ -266,7 +266,7 @@ export function CalendarMonthView({
                 return (
                   <li key={`${date}-${type}-${posting.id}`}>
                     {companyHeading && (
-                      <p className="bg-accent px-4 py-2 text-sm font-semibold text-navy">
+                      <p className="bg-[var(--calendar-wash)] px-4 py-2 text-sm font-semibold text-[var(--calendar-teal)]">
                         {posting.companyName}
                       </p>
                     )}
@@ -307,7 +307,7 @@ export function CalendarMonthView({
               <button
                 type="button"
                 onClick={() => setListLimit((limit) => limit + 30)}
-                className="w-full border-t border-border px-4 py-3 text-sm font-semibold text-navy hover:bg-accent"
+                className="w-full border-t border-border px-4 py-3 text-sm font-semibold text-[var(--calendar-teal)] hover:bg-accent"
               >
                 일정 더보기
               </button>
