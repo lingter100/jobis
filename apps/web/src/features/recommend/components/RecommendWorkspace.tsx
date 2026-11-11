@@ -127,6 +127,8 @@ export function RecommendWorkspace() {
   // 순위를 먼저 보여 주고 판단·근거는 뒤에 채운다. 그 사이 다른 결과로 바뀌면 늦게 온 설명은 버린다.
   const [explaining, setExplaining] = useState(false);
   const resultVersion = useRef(0);
+  // 직전 문장에서 읽어 낸 기술. 새 문장을 넣으면 이 기술만 바꾸고, 직접 고른 기술은 남긴다.
+  const sentenceSkills = useRef<string[]>([]);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -243,7 +245,10 @@ export function RecommendWorkspace() {
     setError("");
     try {
       const parsed = await parseRecommendQuery(text);
-      const nextSkills = Array.from(new Set([...parsed.profile.skills, ...skills])).slice(0, 50);
+      // 이전 문장의 기술이 다음 문장에 섞이지 않게 한다("Java 개발" 다음 "병원에서 일하고 싶어요"에 Java가 남던 문제)
+      const kept = skills.filter((skill) => !sentenceSkills.current.includes(skill));
+      const nextSkills = Array.from(new Set([...parsed.profile.skills, ...kept])).slice(0, 50);
+      sentenceSkills.current = parsed.profile.skills;
       setConditions(parsed.conditions);
       setSkills(nextSkills);
       setParsedBy(parsed.source);
