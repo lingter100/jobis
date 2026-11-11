@@ -370,6 +370,9 @@ def handle(model, jobs):
         scored = _each(rerank, lambda js: model.rerank_many([(j["seeker"], j["postings"], j.get("explain")) for j in js]),
                        lambda j: model.rerank(j["seeker"], j["postings"], j.get("explain")), [])
         for job, scores in zip(rerank, scored):
+            if not job.get("float"):
+                # 실수 점수를 받는다고 알리지 않은 이전 서버는 0~10 정수만 받는다. 작은 리랭커 점수는 반올림해 보낸다.
+                scores = [{**s, "score": round(s["score"])} if isinstance(s.get("score"), float) else s for s in scores]
             yield job["id"], {"scores": scores}
     if explain:
         written = _each(explain, lambda js: model.explain_many([(j["seeker"], j["postings"], j.get("scores")) for j in js]),

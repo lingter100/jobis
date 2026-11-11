@@ -617,6 +617,8 @@ def _nl_worker(request: Request):
 def _worker_job(job):
     if job["kind"] in ("rerank", "explain"):
         out = {"id": job["id"], "kind": job["kind"], "seeker": job["seeker"], "postings": job["postings"]}
+        if job["kind"] == "rerank":
+            out["float"] = True               # 이 서버는 0~10 실수 점수도 받는다(작은 리랭커, EXP-0177)
         if "explain" in job:
             out["explain"] = job["explain"]   # 0이면 점수만 만든다
         if "scores" in job:

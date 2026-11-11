@@ -453,3 +453,16 @@ def test_worker_ranks_with_small_reranker_and_explains_with_given_score():
     assert asked[1][0].endswith("score에는 8을 적고, 이 점수에 맞는 reason과 evidence를 쓴다.") and asked[1][1] == "구직자\n\nb"
     assert [w["reason"] for w in written[0]] == ["이유", "이유"]
     assert worker.explain_messages("s", "p")[1]["content"] == "s\n\np"
+
+
+def test_worker_rounds_float_scores_for_server_that_did_not_ask_for_them():
+    """실수 점수를 모르는 이전 서버의 일감에는 반올림한 정수를 보낸다(작업자를 서버보다 먼저 바꿔도 되게, EXP-0177)."""
+    from scripts import nl_query_worker as worker
+
+    class Small:
+        def rerank_many(self, requests):
+            return [[{"score": 7.6, "reason": "", "evidence": ""}, {"score": None, "reason": "", "evidence": ""}] for _ in requests]
+
+    old = {"id": "1", "kind": "rerank", "seeker": "s", "postings": ["p", "q"], "explain": 0}
+    out = dict(worker.handle(Small(), [old, {**old, "id": "2", "float": True}]))
+    assert [s["score"] for s in out["1"]["scores"]] == [8, None] and [s["score"] for s in out["2"]["scores"]] == [7.6, None]
