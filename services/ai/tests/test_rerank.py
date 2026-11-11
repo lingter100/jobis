@@ -286,3 +286,19 @@ def test_rerank_sends_fewer_candidates_when_several_requests_wait(client, monkey
         main._rerank_leave()
     assert seen == [4, 2] and body["rerank"]["candidates"] == 2
     assert len(body["items"]) == 3 and main._rerank_inflight == 0       # 돌려주는 공고 수는 그대로다
+
+
+def test_worker_reads_score_from_truncated_output_and_picks_top_candidates():
+    from scripts import nl_query_worker as worker
+
+    assert worker.score_only('{"score":7,"reason":"') == 7
+    assert worker.score_only('{"score":10,"rea') == 10
+    assert worker.score_only('{"score":1') is None            # 10이 될 수 있는 잘린 출력은 점수로 읽지 않는다
+    assert worker.score_only('{"score":0}') == 0
+    assert worker.score_only('{"score":11,"reason":"') is None
+    assert worker.score_only("") is None
+    # 요청 둘(후보 4개, 3개). 요청마다 상위 2개만, 동점은 앞 순서, 점수 없는 후보는 뺀다
+    scores = [5, 9, 9, None, 3, None, 8]
+    assert worker.explain_targets(scores, [4, 3], 2) == [1, 2, 4, 6]
+    assert worker.explain_targets(scores, [4, 3], 0) == []
+    assert worker.explain_targets(scores, [4, 3], 10) == [0, 1, 2, 4, 6]
