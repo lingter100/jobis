@@ -114,6 +114,7 @@ mvn -Dtest=CommunitySearchEvaluationTest test
 | T | `카카우` | - | 카카오 | 성공 | - | - |
 
 결과 파일 작성 시각은 2026-11-11 13:29(KST)이고, 이 변경은 13:42에 f061bac5로 커밋됐다.
+같은 변경에서 services/api 전체 테스트 859건이 모두 통과했다(사용자 VS Code 실행, 사용자 보고).
 
 ## 7. 해석
 
