@@ -534,9 +534,26 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(program.sourceAllocationContract==='source-record-allocation.v1'&&!sourceBinding&&materialTarget&&
         ['fill','select','check'].includes(proposal.suggestion.action)&&
         new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef).map(item=>item.sourceRecordRef)).size>1){
-        const group=await captureGenericSourceGroup(snapshot,coverage,materialTarget,{elements:request.elements,
+        let group;
+        try{group=await captureGenericSourceGroup(snapshot,coverage,materialTarget,{elements:request.elements,
           bindings:journal.sourceBindings,acknowledged:journal.acknowledgedOperations,
           effects:journal.effectRechecks,accepted:journal.acceptedEffectRechecks});
+        }catch(error){
+          // 같은 묶음의 다른 선택 항목을 이력 미확정으로 보류하면 남은 칸만으로는 묶음을 관찰할 수 없다.
+          // 그 묶음의 비어 있는 선택 항목도 같은 이유로 보류하고, 그 밖의 불완전 관찰은 그대로 멈춘다.
+          const optional=coverage.field(snapshot,materialTarget.element.ref);
+          const deferredSameScope=(journal.optionalNoMaterial??[]).some(row=>row.cause==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&row.sourceScopeKey===sourceScopeKey);
+          if((error?.code??error?.message)==='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'&&deferredSameScope&&!snapshot.used&&optional&&!optional.required&&
+            materialTarget.element.valuePresent===false&&!journal.optionalNoMaterial.some(row=>row.fieldKey===optional.fieldKey)){
+            coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_SOURCE_RECORD_UNCERTAIN'),{code:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN'}));
+            journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
+              reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
+            history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:optional.elementRef,write_dispatched:false,
+              instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
+            await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
+          }
+          throw error;
+        }
         if(group){
           genericRequire(typeof transport.allocateSource==='function','PC_GENERIC_SOURCE_ALLOCATION_UNAVAILABLE');
           journal.sourceGroupAttempts??=[];journal.sourceGroupAttempts.push({sequence,sourceScopeKey,observation:group,state:'pending',writeDispatched:false});
@@ -550,7 +567,20 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             if(sourceAllocation){journal.sourceAllocations??={};journal.sourceAllocations[sourceScopeKey]=sourceAllocation;}
             await persist('source_group_checked');
           }catch(error){attempt.state='needs_review';attempt.errorCode=genericActionFailureCode(error);
-            coverage.resolution(snapshot,materialTarget.element.ref,error);await persist('source_group_needs_review');throw error;}
+            coverage.resolution(snapshot,materialTarget.element.ref,error);await persist('source_group_needs_review');
+            // 저장된 칸은 보존 대상으로 관찰에서 빠져 중앙이 카드의 이력을 확정하지 못할 수 있다.
+            // 비어 있는 선택 항목이면 입력하지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
+            const optional=coverage.field(snapshot,materialTarget.element.ref);
+            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&!snapshot.used&&optional&&!optional.required&&
+              materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
+              journal.optionalNoMaterial??=[];
+              journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
+                reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
+              history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:optional.elementRef,write_dispatched:false,
+                instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
+              await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
+            }
+            throw error;}
         }
       }
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
