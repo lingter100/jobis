@@ -103,6 +103,7 @@
 | [TS-0082](troubleshooting/0082-cover-letter-ai-h2c-body-loss.md) | 자소서 AI h2c 첫 요청 본문 손실 | api | 해결 |
 | [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
 | [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
+| [TS-0085](troubleshooting/0085-cover-letter-reasoning-token-exhaustion.md) | 자소서 첨삭 추론 토큰 소진 오류 | ai | 해결 |
 
 ## 실험
 
@@ -270,3 +271,4 @@
 | [EXP-0172](experiments/0172-cover-letter-auto-expansion.md) | 자소서 분량 미달 자동 확장 보정 | ai | 완료 (합성 계약, 실제 GMS 후속) |
 | [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
 | [EXP-0174](experiments/0174-rerank-worker-batching.md) | AI 정밀 추천 동시 요청의 묶음 처리 | ai | 진행 (동시 8건 13.6 → 8.2초, 상한·후보 축소는 배포 뒤 측정) |
+| [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
