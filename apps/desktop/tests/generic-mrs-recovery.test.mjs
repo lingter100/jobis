@@ -7,6 +7,7 @@ import {createGenericActionPolicy,genericHash,genericPlanDigest,genericDigest} f
 import {mrsTarget} from '../src/mrs-transfer.mjs';
 import {createGenericMrsProtocol} from '../src/generic-mrs-protocol.mjs';
 import {readGenericMrsExpectations} from '../src/generic-mrs-readback.mjs';
+import {captureGenericActionPage} from '../src/generic-action-observer.mjs';
 
 const target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step=2');
 const config={item:{childrenItemList:[{itemSn:141,sn:71,title:'대학교',activeStatus:'ACTIVE',childrenItemList:[
@@ -24,7 +25,7 @@ function fixture(){
   actions:{[receipt.operationId]:{status:'completed',receipt}},acknowledgedOperations:[receipt.operationId],
   readbackExpectations:[{operationId:receipt.operationId,pageUrl:target.pageUrl,materialRef:receipt.materialRef,sourceSha256,stateSha256:genericDigest(text),
    protocol:{adapter:'mrs-step.v1',binding}}]};
- const device={ownerId:'6',deviceId:'same-device'},program={jobId:'new-job',ownerId:'6',deviceId:'same-device',
+ const device={ownerId:'6',deviceId:'same-device'},program={id:'new-program',jobId:'new-job',ownerId:'6',deviceId:'same-device',
   expiresAt:new Date(Date.now()+3600000).toISOString(),protocolRecoverySourceJobId:prior.jobId,
   approvedMaterials:[{kind:'profile',materialRef:receipt.materialRef,sha256:sourceSha256}]};
  return {prior,program,target,current,device};
@@ -212,7 +213,7 @@ test('복구 승인 후 기존 첨부 참조만 연결하고 정상 저장 한 �
  };
  try{
   const context=await browser.newContext();await context.route('**/*',routeHandler);const page=await context.newPage();await page.goto(target.pageUrl);
-  protocol=await createGenericMrsProtocol({page,journal:{},persist:async()=>{},assertCurrent:async()=>{},assertPublicUrl:async()=>{},
+  protocol=await createGenericMrsProtocol({page,journal:{jobId:f.program.jobId,programId:f.program.id},persist:async()=>{},assertCurrent:async()=>{},assertPublicUrl:async()=>{},
    recoverySource:f.prior,program:f.program,device:f.device,checkRecovery:async evidence=>({accepted:true,inputAuthorized:true,
     recoverySha256:genericPlanDigest(evidence),entries:evidence.fields.map(e=>({operationId:e.operationId,materialRef:e.materialRef,sourceSha256:e.sourceSha256,kind:e.fileReferenceSha256?'file':'field'}))})});
   assert.equal(await page.locator('[placeholder="입학일"]').count(),0);
@@ -221,6 +222,16 @@ test('복구 승인 후 기존 첨부 참조만 연결하고 정상 저장 한 �
   await assert.rejects(protocol.prepare({target:{meta:nextMeta},plan:{operation:'click'},evidence:{}}),/PC_GENERIC_RECOVERY_USE_DRAFT_SAVE/);
   await protocol.restoreRecovery();assert.equal(uploads,0);assert.equal(saves,0);assert.equal(protocol.recoverySummary().currentDomVerified,true);
   assert.deepEqual(f.prior,original);assert.equal(protocol.remainingMaterials(f.program.approvedMaterials).length,0);
+  const snapshot=await captureGenericActionPage(page,{allowedOrigin:new URL(target.pageUrl).origin,ownerId:f.device.ownerId,jobId:f.program.jobId,
+   siteSessionId:'synthetic-session',assertCurrent:async()=>{},protocol});
+  try{const save=snapshot.observation.elements.find(element=>element.name==='임시저장'),action={action:'click',element_ref:save.ref};
+   assert.equal((await protocol.verifyRecoveryDraft(snapshot,action)).restoredFiles,1);
+   const uid=protocol.state.uploads[binding.name].uid;protocol.state.uploads[binding.name].uid='changed-reference';
+   await assert.rejects(protocol.verifyRecoveryDraft(snapshot,action),/PC_GENERIC_RECOVERY_SCOPE_CHANGED/);protocol.state.uploads[binding.name].uid=uid;
+   await page.locator('[id="72"] span').evaluate(element=>element.textContent='changed-file.pdf');
+   await assert.rejects(protocol.verifyRecoveryDraft(snapshot,action),/PC_GENERIC_RECOVERY_VALUE_CONFLICT/);
+   await page.locator('[id="72"] span').evaluate((element,name)=>element.textContent=name,fileName);
+  }finally{await snapshot.close();}
   await page.getByRole('button',{name:'임시저장',exact:true}).click();await page.waitForFunction(()=>window.saveStatus!==undefined);
   assert.ifError(saveError);assert.equal(saves,1);assert.equal(uploads,0);assert.equal(savedProof.proof.protocol.currentDomVerified,true);
   assert.equal(saved.stepResumeItemAnswerDto.untouched,'keep');

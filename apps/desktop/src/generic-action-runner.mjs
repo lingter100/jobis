@@ -405,8 +405,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         response:{observationHash:proposal.observationHash,modelRef:proposal.modelRef,
           suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
+      const recoveryOnly=protocol?.adapter==='mrs-step.v1'&&!!protocol.state.recovery;
+      genericRequire(!recoveryOnly||protocol.recoveryActionAllowed(proposal.suggestion,chosen),'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
       const progressVersion=genericProgressVersion(coverage);
-      const stageFeedback=program.allowedActions.includes('click')&&genericStageReconsideration({
+      const stageFeedback=!recoveryOnly&&program.allowedActions.includes('click')&&genericStageReconsideration({
         action:proposal.suggestion.action,chosen,observation:decisionObservation,
         attempts:journal.stageReconsiderations,remainingSteps:program.maxSteps-step-1});
       if(stageFeedback){
@@ -415,7 +417,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(stageFeedback);await persist('stage_reconsideration_pending');
         await snapshot.close();snapshot=null;continue;
       }
-      const entryFeedback=program.allowedActions.includes('click')&&genericEntryReconsideration({
+      const entryFeedback=!recoveryOnly&&program.allowedActions.includes('click')&&genericEntryReconsideration({
         action:proposal.suggestion.action,observation,observedFields:coverage.summary().observedFields,receipts,
         attempts:journal.entryReconsiderations?.length??0,remainingSteps:program.maxSteps-step-1});
       if(entryFeedback){
@@ -424,7 +426,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(entryFeedback);await persist('entry_reconsideration_pending');
         await snapshot.close();snapshot=null;continue;
       }
-      if(['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
+      if(!recoveryOnly&&['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
         const completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         const reconsider=genericFileReconsideration({action:proposal.suggestion.action,completion,observation,
           currentFields:coverage.currentFields(snapshot).filter(f=>!coverage.identityAmbiguous(snapshot,f.elementRef)),
@@ -435,7 +437,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           await snapshot.close();snapshot=null;continue;
         }
       }
-      if(program.allowedActions.includes('check')){
+      if(!recoveryOnly&&program.allowedActions.includes('check')){
         const choiceReview=genericExistingChoiceReview({action:proposal.suggestion.action,observation,
           currentFields:coverage.currentFields(snapshot).filter(f=>!coverage.identityAmbiguous(snapshot,f.elementRef)),
           attempts:journal.existingChoiceReviews??[],remainingSteps:program.maxSteps-step-1});
@@ -476,7 +478,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         journal.completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         journal.completion.coverage=coverage.summary();
         journal.completion.blocked||=!genericCoverageSaveReady(journal.completion.coverage);sourceGroupCompletion(journal.completion,journal,approvedMaterials);
-        if(journal.completion.blocked){
+        let recoveryDraft=false;
+        if(recoveryOnly){
+          genericRequire(!beforeNext&&!journal.completion.coverage.overflow&&!journal.completion.coverage.ambiguousFields&&
+            !journal.completion.mismatchedApproved.length&&!journal.completion.pendingUploads.length&&
+            coverage.currentFields(snapshot).every(field=>!coverage.identityAmbiguous(snapshot,field.elementRef)),
+            'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+          await checkProgram();
+          journal.recoveryDraftReview={sequence,...await protocol.verifyRecoveryDraft(snapshot,proposal.suggestion)};
+          recoveryDraft=true;
+        }
+        if(journal.completion.blocked&&!recoveryDraft){
           // 모델 후보에서 숨긴 미선택 동료의 ref를 재판단 지시에 보내지 않는다. 전체 저장 검사는 그대로 유지한다.
           const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation:decisionObservation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
@@ -496,7 +508,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             continue;
           }
         }
-        const optionalDraft=!beforeNext&&GENERIC_DRAFT.test(chosen.name)&&genericOptionalDraftReady({
+        const optionalDraft=!recoveryDraft&&!beforeNext&&GENERIC_DRAFT.test(chosen.name)&&genericOptionalDraftReady({
           completion:journal.completion,observation,currentFields:coverage.currentFields(snapshot),
           deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
             const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
@@ -504,8 +516,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           })});
         if(optionalDraft)journal.optionalDraftReview={sequence,fieldKeys:journal.completion.coverage.items
           .filter(row=>row.status==='ambiguous').map(row=>row.fieldKey),wholeFormComplete:false};
-        await persist(journal.completion.blocked&&!optionalDraft?'needs_review':'save_prepared');
-        genericRequire(!journal.completion.blocked||optionalDraft,'PC_GENERIC_INCOMPLETE_FORM');
+        await persist(journal.completion.blocked&&!optionalDraft&&!recoveryDraft?'needs_review':'save_prepared');
+        genericRequire(!journal.completion.blocked||optionalDraft||recoveryDraft,'PC_GENERIC_INCOMPLETE_FORM');
       }
       const clickTargetSha256=proposal.suggestion.action==='click'?genericDigest(chosen):null;
       if(clickTargetSha256)genericRequire(journal.clickProgress.dispatches.filter(row=>row.targetSha256===clickTargetSha256).length<2,

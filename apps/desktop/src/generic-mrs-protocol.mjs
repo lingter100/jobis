@@ -10,8 +10,8 @@ import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
 import {mrsQuestionCatalog,describeMrsQuestionElement} from './mrs-question-fields.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
 import {draftManifestHash} from './draft-save-runner.mjs';
-import {describeGenericElement} from './generic-action-observer.mjs';
-import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT} from './generic-action-policy.mjs';
+import {describeGenericElement,assertGenericSnapshot} from './generic-action-observer.mjs';
+import {genericDigest,genericHash,genericPlanDigest,genericRequire,GENERIC_DRAFT,GENERIC_RISK} from './generic-action-policy.mjs';
 import {matchesMrsAddressLookup,readMrsAddress,selectMrsAddress} from './mrs-address.mjs';
 import {navigateSavedInputStage} from './input-navigation-guard.mjs';
 import {matchesMrsSearchLookup,watchMrsSearchAuthentication} from './mrs-read-policy.mjs';
@@ -46,7 +46,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const portfolioCatalog=target.step==='2'?mrsPortfolioCatalog(state.before.config):null;
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
- const recoveryReadUrls=new Set(),recoveryFiles=new Map();let acceptedRecoverySha256=null,recoverySearchSource=null;
+ const recoveryReadUrls=new Set(),recoveryFiles=new Map();let acceptedRecoverySha256=null,acceptedProgramSha256=null,acceptedEntriesSha256=null,recoverySearchSource=null;
  const allowRecoveryFile=async url=>{await assertPublicUrl(url);await assertCurrent();recoveryReadUrls.add(url);};
  if(program?.protocolRecoverySourceJobId&&!journal.protocolSteps?.[recoverySource?.protocol?.target?.pageUrl]?.readbackConfirmed){
   const recovery=state.recovery??prepareGenericMrsRecovery({prior:recoverySource,program,target,current:state.before,device});
@@ -63,7 +63,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    fail(accepted?.accepted===true&&accepted.inputAuthorized===true&&accepted.recoverySha256===genericPlanDigest(evidence)&&
     accepted.entries?.length===entries.length&&entries.every(e=>accepted.entries.some(a=>same(a,e))),
     'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
-   acceptedRecoverySha256=accepted.recoverySha256;recovery.accepted=true;state.recovery=recovery;
+   acceptedRecoverySha256=accepted.recoverySha256;acceptedProgramSha256=genericPlanDigest(program);
+   acceptedEntriesSha256=genericPlanDigest(recovery.entries);recovery.accepted=true;state.recovery=recovery;
   }catch(error){for(const bytes of recoveryFiles.values())bytes.fill(0);throw error;}
  }
  let addressLookupSource=null,searchLookupSource=null,readOnlyNavigation=null;
@@ -167,6 +168,47 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  }
  const isForward=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
  const isStepSave=t=>isForward(t)&&!t.readOnlyStage;
+ function recoveryActionAllowed(action,element){
+  return action?.action==='needs_user_input'||action?.action==='click'&&element?.tag==='button'&&!element.disabled&&
+   GENERIC_DRAFT.test(element.name)&&!GENERIC_RISK.test(element.name)&&element.name.trim()!=='다음';
+ }
+ /** 전체 완성 여부는 바꾸지 않는다. 복구 원장 범위만 새 입력 없이 임시저장할 수 있는지 현재 화면에서 읽는다. */
+ async function verifyRecoveryDraft(snapshot,action){
+  const recovery=state.recovery,t=snapshot?.targets.get(action?.element_ref);
+  fail(target.step==='2'&&recovery?.evidence.version==='mrs-prepared-draft-recovery.v1'&&recovery.accepted&&recovery.currentDomVerified&&
+   acceptedRecoverySha256===genericPlanDigest(recovery.evidence)&&acceptedProgramSha256===genericPlanDigest(program)&&
+   acceptedEntriesSha256===genericPlanDigest(recovery.entries)&&
+   program.id&&journal.programId===program.id&&journal.jobId===program.jobId&&
+   program.ownerId===device.ownerId&&program.deviceId===device.deviceId&&Date.now()<Date.parse(program.expiresAt)&&
+   program.protocolRecoverySourceJobId===recovery.evidence.priorJobId&&recoverySource?.jobId===recovery.evidence.priorJobId&&
+   recoverySource.ownerId===device.ownerId&&recoverySource.deviceId===device.deviceId&&
+   recoverySource.programId===recovery.evidence.priorProgramId&&same(recoverySource.protocol.target,target)&&same(state.target,target),
+   'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+  fail(action?.action==='click'&&recoveryActionAllowed(action,t?.meta)&&!snapshot.used&&snapshot.pageUrl===target.pageUrl&&
+   snapshot.observation.unreadReasons.length===0,'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
+  fail(!state.draft&&!state.unverifiedDraft&&!state.repeatedRows?.length&&!transfers.size&&!repeats.size&&
+   !journal.receipts?.length&&!journal.readbackExpectations?.length&&!Object.keys(journal.actions??{}).length,
+   'PC_GENERIC_RECOVERY_SAVE_UNCERTAIN');
+  const fields=Object.fromEntries(recovery.entries.map(entry=>[entry.binding.name,{binding:entry.binding,operationId:entry.operationId,
+   materialRef:entry.materialRef,sourceSha256:entry.sourceSha256,text:entry.text??null,file:!!entry.file}])),
+   uploads=Object.fromEntries(recovery.entries.filter(entry=>entry.file).map(entry=>[entry.binding.name,entry.upload]));
+  fail(same(state.fields,fields)&&same(state.uploads,uploads)&&recovery.entries.every(entry=>
+   recovery.progress[entry.binding.name]?.status==='dom_verified'&&recovery.progress[entry.binding.name].sourceSha256===entry.sourceSha256),
+   'PC_GENERIC_RECOVERY_SCOPE_CHANGED');
+  await assertGenericSnapshot(page,snapshot,t);await assertPage();
+  fail(await page.getByRole('button',{name:t.meta.name,exact:true}).count()===1,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+  fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_RECOVERY_BASELINE_CHANGED');
+  for(const entry of recovery.entries){
+   await assertPage();
+   if(entry.file)fail(await mrsStoredAttachmentVisible(page,state.before.config,entry.binding,entry.upload)===true,
+    'PC_GENERIC_RECOVERY_VALUE_CONFLICT');
+   else {const expected=mrsComplexProjection(entry.text,entry.binding.complex),value=await readGenericMrsComplex(page,{protocolBinding:entry.binding});
+    fail(entry.binding.option?entry.binding.option.label===expected&&value===true:value===expected,'PC_GENERIC_RECOVERY_VALUE_CONFLICT');}
+  }
+  await assertGenericSnapshot(page,snapshot,t);
+  return {recoverySha256:acceptedRecoverySha256,restoredFields:recovery.entries.filter(entry=>!entry.file).length,
+   restoredFiles:recovery.entries.filter(entry=>entry.file).length,currentDomVerified:true,wholeFormComplete:false};
+ }
  const stageButtons=()=>page.locator('nav button[data-testid="resume-form-stepper-item"][data-step-sn]').evaluateAll(nodes=>nodes.map(e=>({sn:e.getAttribute('data-step-sn'),name:e.innerText.trim(),disabled:e.disabled||e.getAttribute('aria-disabled')==='true'})));
  async function fileDescription(handle,raw,binding,includeRecorded){
   const saved=state.uploads[binding.name];if(!saved)return {binding,meta:raw};
@@ -287,6 +329,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  async function prepare({snapshot,target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
   fail(!state.recovery||!isForward(t),'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
+  if(state.recovery)await verifyRecoveryDraft(snapshot,plan.action);
   if(plan.operation==='click'&&isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length){
    // 변경 없는 단계의 다음/탭도 사이트에서 PUT을 보내므로 저장을 반복하지 않는다.
    // 실제 단계 목록·현재 설정 sn을 맞춘 뒤 같은 지원서의 다음 읽기 주소만 연다.
@@ -470,7 +513,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps??={};fail(!journal.protocolSteps[target.pageUrl],'PC_GENERIC_MRS_STEP_REPEATED');
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
- return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,allowRecoveryRead,
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,allowRecoveryRead,recoveryActionAllowed,verifyRecoveryDraft,
   recoverySummary:()=>state.recovery?{version:state.recovery.evidence.version,priorJobId:state.recovery.evidence.priorJobId,
    recoverySha256:genericPlanDigest(state.recovery.evidence),restoredFields:state.recovery.entries.filter(e=>!e.file).length,
    restoredFiles:state.recovery.entries.filter(e=>e.file).length,domInputs:state.recovery.entries.filter(e=>!e.file).length,
