@@ -103,13 +103,13 @@ export function RecruitCalendar() {
       {fetched.status !== "ready" && <FetchNotice state={fetched} />}
       <FavoritesNotice />
 
-      <div className="relative isolate hidden flex-1 overflow-hidden bg-[#edf4f4] text-[#16262e] md:block">
+      <div className="relative isolate hidden flex-1 overflow-hidden bg-ivory/65 text-foreground md:block">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 overflow-hidden bg-[radial-gradient(ellipse_at_top_right,#c6e1e0,transparent_72%)]"
+          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 overflow-hidden bg-[radial-gradient(ellipse_at_top_right,var(--accent),transparent_72%)]"
         >
           <div className="absolute -top-44 -right-28 h-[31rem] w-[57rem] -rotate-[24deg] rounded-[48%] border-[4.5rem] border-white/45" />
-          <div className="absolute -top-28 -right-72 h-[27rem] w-[55rem] -rotate-[30deg] rounded-[46%] border-[3rem] border-[#97c4c1]/30" />
+          <div className="absolute -top-28 -right-72 h-[27rem] w-[55rem] -rotate-[30deg] rounded-[46%] border-[3rem] border-primary/15" />
         </div>
         <div className="mx-auto max-w-[1800px] px-5 pb-10 lg:px-8">
           <header className="flex flex-wrap items-center gap-x-8 gap-y-5 px-2 py-8 xl:flex-nowrap xl:px-5">
@@ -117,17 +117,17 @@ export function RecruitCalendar() {
               <h1 className="text-[30px] leading-[1.23] tracking-tight lg:text-[34px]">
                 내게 맞는
                 <br />
-                <strong className="font-bold text-[#154b47]">채용공고</strong>
+                <strong className="font-bold text-navy">채용공고</strong>
                 <strong className="font-bold">를 더 빠르게</strong>
               </h1>
-              <p className="mt-3 text-sm leading-6 text-[#506065]">
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">
                 관심 분야와 경험을 바탕으로
                 <br />
                 AI가 적합한 공고를 추천해드려요.
               </p>
             </div>
-            <label className="flex h-14 min-w-64 flex-1 items-center gap-3 rounded-full border border-[#d2dfe1] bg-white/80 px-5 shadow-sm focus-within:ring-2 focus-within:ring-[#51807c]">
-              <Search aria-hidden className="size-5 shrink-0 text-[#476065]" />
+            <label className="flex h-14 min-w-64 flex-1 items-center gap-3 rounded-full border border-input bg-white/80 px-5 shadow-sm focus-within:ring-2 focus-within:ring-ring">
+              <Search aria-hidden className="size-5 shrink-0 text-navy" />
               <input
                 aria-label="기업명·직무·공고 검색"
                 type="search"
@@ -140,7 +140,7 @@ export function RecruitCalendar() {
             <div className="flex flex-wrap items-center gap-2.5">
               <Link
                 href={ROUTES.recommend}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-[#174a47] shadow-sm hover:bg-white"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-navy shadow-sm hover:bg-white"
               >
                 <Sparkles aria-hidden className="size-4" />
                 AI 맞춤 추천
@@ -149,7 +149,7 @@ export function RecruitCalendar() {
                 type="button"
                 aria-pressed={filters.starredOnly}
                 onClick={() => updateFilters({ starredOnly: !filters.starredOnly })}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-[#174a47] shadow-sm hover:bg-white aria-pressed:border-[#245956] aria-pressed:bg-[#245956] aria-pressed:text-white"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-navy shadow-sm hover:bg-white aria-pressed:border-navy aria-pressed:bg-navy aria-pressed:text-primary-foreground"
               >
                 <Bookmark aria-hidden className="size-4" />
                 관심 공고
@@ -181,7 +181,7 @@ export function RecruitCalendar() {
               />
               <Link
                 href={ROUTES.jobs}
-                className="inline-flex items-center gap-2 text-sm font-semibold text-[#245956] hover:underline"
+                className="inline-flex items-center gap-2 text-sm font-semibold text-navy hover:underline"
               >
                 전체 공고 보기 <ArrowRight aria-hidden className="size-4" />
               </Link>

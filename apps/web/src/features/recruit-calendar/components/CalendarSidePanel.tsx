@@ -19,17 +19,17 @@ export function CalendarSidePanel() {
             key={href}
             href={href}
             aria-current={href === ROUTES.calendar ? "page" : undefined}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-4 text-sm text-[#263b41] transition-colors hover:bg-[#e4efee] aria-[current=page]:bg-[#dbeceb] aria-[current=page]:font-semibold aria-[current=page]:text-[#174a47]"
+            className="flex min-h-11 items-center gap-3 rounded-xl px-4 text-sm text-navy transition-colors hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-navy"
           >
             <Icon aria-hidden className="size-5 shrink-0" />
             {label}
           </Link>
         ))}
       </nav>
-      <div className="mx-2 my-4 border-t border-[#dce7e7]" />
+      <div className="mx-2 my-4 border-t border-border" />
       <Link
         href={ROUTES.recommend}
-        className="relative isolate flex min-h-28 flex-col justify-between overflow-hidden rounded-2xl bg-[#194d49] p-4 text-sm leading-5 font-semibold text-white transition-colors before:pointer-events-none before:absolute before:-right-12 before:-bottom-16 before:-z-10 before:size-44 before:rounded-full before:border-[22px] before:border-white/10 hover:bg-[#123d3a]"
+        className="relative isolate flex min-h-28 flex-col justify-between overflow-hidden rounded-2xl bg-navy p-4 text-sm leading-5 font-semibold text-white transition-colors before:pointer-events-none before:absolute before:-right-12 before:-bottom-16 before:-z-10 before:size-44 before:rounded-full before:border-[22px] before:border-white/10 hover:bg-navy/90"
       >
         <span>
           내 경험에 맞는
@@ -38,7 +38,7 @@ export function CalendarSidePanel() {
         </span>
         <ArrowUpRight
           aria-hidden
-          className="size-6 self-end rounded-full bg-white/90 p-1 text-[#194d49]"
+          className="size-6 self-end rounded-full bg-white/90 p-1 text-navy"
         />
       </Link>
     </aside>
