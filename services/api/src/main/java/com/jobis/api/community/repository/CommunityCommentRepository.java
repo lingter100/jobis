@@ -20,6 +20,17 @@ public interface CommunityCommentRepository extends JpaRepository<CommunityComme
           + " order by c.id")
   List<CommunityComment> findWithReceivedReportsByAuthor(@Param("memberId") Long memberId);
 
+  /**
+   * 내 댓글, 최신순 (S15P31B103-288). 관리자가 숨긴 댓글과, 원글이 관리자 숨김·작성자 삭제이거나 내가 차단한 회원의 글이면 뺀다. 원글 제목을
+   * 함께 보여 주려고 글을 같이 읽는다.
+   */
+  @Query(
+      "select c from CommunityComment c join fetch c.post p"
+          + " where c.author.id = :viewerId and c.hiddenAt is null and "
+          + CommunityPostRepository.VISIBLE_TO_VIEWER
+          + " order by c.createdAt desc, c.id desc")
+  Slice<CommunityComment> findMine(@Param("viewerId") Long viewerId, Pageable pageable);
+
   /** 오래된 댓글부터. 숨긴 댓글과 조회자가 차단한 회원의 댓글은 뺀다. */
   @Query(
       "select c from CommunityComment c join fetch c.author"

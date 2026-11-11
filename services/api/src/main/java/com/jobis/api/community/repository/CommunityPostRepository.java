@@ -73,6 +73,15 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
       @Param("viewerId") Long viewerId,
       Pageable pageable);
 
+  /** 내가 좋아요한 글, 좋아요를 누른 순(최신 먼저). 피드와 같은 차단·관리자 숨김·작성자 삭제 조건을 쓴다 (S15P31B103-288). */
+  @Query(
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic"
+          + " join CommunityPostLike l on l.id.postId = p.id and l.id.memberId = :viewerId"
+          + " where "
+          + VISIBLE_TO_VIEWER
+          + " order by l.createdAt desc, p.id desc")
+  Slice<CommunityPost> findLikedBy(@Param("viewerId") Long viewerId, Pageable pageable);
+
   /** 주제의 보이는 글 수. 관리자가 숨긴 글과 작성자가 삭제한 글은 세지 않는다. */
   @Query("select count(p) from CommunityPost p where p.topic.id = :topicId and " + VISIBLE)
   long countVisibleByTopic(@Param("topicId") Long topicId);

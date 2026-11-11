@@ -182,6 +182,24 @@ public final class CommunityViews {
 
   public record CommentPage(List<CommentView> items, int page, int size, boolean hasNext) {}
 
+  /** 원글 요약: 내 댓글 목록에서 어느 글의 댓글인지 보여 준다. */
+  public record PostRef(Long id, PostType type, String title) {}
+
+  /** 내 댓글 항목. 본문은 앞 300자다. */
+  public record MyComment(Long id, String body, Instant createdAt, PostRef post) {
+
+    static MyComment of(CommunityComment comment) {
+      CommunityPost post = comment.getPost();
+      return new MyComment(
+          comment.getId(),
+          preview(comment.getBody()),
+          comment.getCreatedAt(),
+          new PostRef(post.getId(), post.getType(), post.getTitle()));
+    }
+  }
+
+  public record MyCommentPage(List<MyComment> items, int page, int size, boolean hasNext) {}
+
   public record LikeState(boolean liked, int likeCount) {}
 
   public record BlockedMember(Long memberId, String nickname, Instant blockedAt) {}
