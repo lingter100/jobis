@@ -447,6 +447,9 @@ def parse_recommendation_query(body: ParseRequest):
 
 
 RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
+# 판단·근거 문장을 기다리는 최대 초. 순위는 이미 화면에 있고 설명은 뒤에서 채우므로 순위보다 오래 기다려도 된다.
+# 여러 명이 한꺼번에 누르면 8B가 설명을 차례로 쓰는 데 수십 초가 걸린다(100명·상위 10개에 약 20초, EXP-0177).
+EXPLAIN_WAIT_SEC = float(os.environ.get("EXPLAIN_WAIT_SEC", "45"))
 # 모델에 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서(또는 설명 없음)로 답한다(EXP-0174).
 # 순위 요청은 점수만 받아 가볍다(EXP-0176). 판단·근거는 순위가 나온 뒤 따로 받는다.
 # 상한은 "대기 시간 안에 GPU가 끝낼 수 있는 수"로 둔다. 그보다 많이 받으면 늦게 온 사람은 기다리기만 하고 결과를 못 받는다(EXP-0177).
@@ -546,8 +549,11 @@ def _candidate_item(candidate):
                 "name": _text(p.get("name"), 300), "category": _text(p.get("category"), 30),
                 "location": _text(p.get("location"), 300)}
                for p in (rec.get("positions") if isinstance(rec.get("positions"), list) else [])[:5] if isinstance(p, dict)]
+    ai = rec.get("ai") if isinstance(rec.get("ai"), dict) else {}
+    score = ai.get("score")
+    score = score if isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 10 else None
     return {"id": candidate.id, "companyName": candidate.companyName, "companyType": candidate.companyType,
-            "title": candidate.title, "positions": positions,
+            "title": candidate.title, "positions": positions, "aiScore": score,
             "recommendation": {"positions": matched, "keywordMatched": rec.get("keywordMatched") is True}}
 
 
@@ -579,6 +585,7 @@ def _unique_items(candidates):
 def rerank_explain(body: RerankScoresRequest):
     """AI 정밀 추천의 판단·근거 (EXP-0176): 순위가 나온 뒤 화면에 보이는 공고를 보내면 공고별 판단 문장과 근거를 돌려준다.
     순위 요청보다 뒤에 처리되므로 사람이 많으면 조금 늦게 오지만, 순위는 늦어지지 않는다.
+    화면에 보이는 점수(recommendation.ai.score)를 함께 보내면 문장이 그 점수와 어긋나지 않게 쓴다(EXP-0177).
     근거가 공고 요약에 글자 그대로 있는 공고만 items에 들어간다. 모델을 쓸 수 없으면 items가 비어 있다."""
     conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
     items, reason, judged = _unique_items(body.candidates), None, None
@@ -590,7 +597,8 @@ def rerank_explain(body: RerankScoresRequest):
         try:
             engine = _engine()
             texts = [rerank.posting_text(item, engine.fact_of) for item in items]
-            got = nl_jobs.ask_explain(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+            got = nl_jobs.ask_explain(rerank.seeker_text(conditions, profile), texts, EXPLAIN_WAIT_SEC,
+                                      [item["aiScore"] for item in items])
         finally:
             _explain_gate.leave()
         judged = rerank.clean(got, len(items))
@@ -611,6 +619,8 @@ def _worker_job(job):
         out = {"id": job["id"], "kind": job["kind"], "seeker": job["seeker"], "postings": job["postings"]}
         if "explain" in job:
             out["explain"] = job["explain"]   # 0이면 점수만 만든다
+        if "scores" in job:
+            out["scores"] = job["scores"]     # 설명 일감: 화면에 이미 보이는 점수
         return out
     return {"id": job["id"], "kind": "parse", "text": job["text"], "allowed": nl_jobs.ALLOWED}
 

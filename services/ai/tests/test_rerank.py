@@ -218,7 +218,7 @@ class _FakeModel:
 
     def explain_many(self, requests):
         self.calls.append(("explain_many", len(requests)))
-        return [[{"score": 7, "reason": "이유", "evidence": p} for p in postings] for _, postings in requests]
+        return [[{"score": 7, "reason": "이유", "evidence": p} for p in postings] for _, postings, _ in requests]
 
 
 def test_worker_handles_batch_in_one_model_call_and_falls_back_per_job():
@@ -387,3 +387,69 @@ def test_recommend_reuses_checked_index_and_spaces_list_rebuilds(client, monkeyp
     assert len(started) == 2
     main._refreshing.clear()
     main._refreshed_at.clear()
+
+
+def test_float_scores_from_small_reranker_order_candidates():
+    """증류한 작은 리랭커는 0~10 실수 점수를 준다. 범위 안의 수만 받고 그 값으로 정렬한다(EXP-0177)."""
+    judged = rerank.clean({"scores": [{"score": 7.314}, {"score": 7.9}, {"score": 7}, {"score": 10.5}, {"score": True}]}, 5)
+    assert judged is None                                                  # 점수 있는 후보가 80% 미만
+    judged = rerank.clean({"scores": [{"score": 7.314}, {"score": 7.9}, {"score": 7}, {"score": 0.0}, {"score": 10}]}, 5)
+    assert [o["score"] for o in judged] == [7.31, 7.9, 7, 0.0, 10]
+    items = [_item(f"p{n}", f"제목{n}") for n in range(5)]
+    ranked = rerank.apply(items, judged, ["요약"] * 5)
+    assert [it["id"] for it in ranked] == ["p4", "p1", "p0", "p2", "p3"]
+    assert ranked[1]["recommendation"]["ai"]["score"] == 7.9
+
+
+def test_rerank_explain_sends_scores_shown_on_screen(client):
+    """화면에 보이는 점수를 설명 일감에 함께 보내 문장이 점수와 어긋나지 않게 한다(EXP-0177)."""
+    base = client.post("/api/v1/job-postings/recommendations", json={**BODY, "limit": 30}).json()["items"]
+    shown = [{**item, "recommendation": {**item["recommendation"], "ai": {"score": score}}}
+             for item, score in zip(base, [8.42, 3, "9", 11])]
+    got = []
+
+    def worker():
+        job = client.get("/api/v1/nl-worker/next?wait=5&kinds=parse,explain", headers=HEADERS).json()
+        got.append(job.get("scores"))
+        client.post(f"/api/v1/nl-worker/results/{job['id']}", headers=HEADERS,
+                    json={"scores": [{"score": 1, "reason": "", "evidence": ""} for _ in job["postings"]]})
+
+    client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,explain", headers=HEADERS)
+    t = threading.Thread(target=worker)
+    t.start()
+    client.post("/api/v1/job-postings/recommendations/rerank-explain", json={"profile": BODY["profile"], "candidates": shown})
+    t.join()
+    assert got == [[8.42, 3, None, None]]                                  # 수가 아니거나 범위를 벗어난 점수는 보내지 않는다
+
+
+def test_worker_ranks_with_small_reranker_and_explains_with_given_score():
+    """작은 리랭커가 있으면 점수는 그 모델이 매기고, 8B는 그 점수를 받아 판단·근거만 쓴다(EXP-0177)."""
+    from scripts import nl_query_worker as worker
+
+    class Out:
+        def __init__(self, text):
+            self.outputs = [type("O", (), {"text": text})()]
+
+    asked = []
+
+    class Llm:
+        def chat(self, prompts, params, use_tqdm=False):
+            asked.append([p[1]["content"] for p in prompts])
+            return [Out('{"score":5,"reason":"이유","evidence":"근거"}') for _ in prompts]
+
+    class Small:
+        def score(self, pairs):
+            return [float(len(posting)) for _, posting in pairs]
+
+    model = worker.Model.__new__(worker.Model)
+    model.llm, model.reranker, model.explain_top = Llm(), Small(), 10
+    model._llm_lock, model._score_params, model._rerank_params = threading.Lock(), None, None
+    scored = model.rerank_many([("구직자", ["a", "bbb", "cc"], 0)])
+    assert [s["score"] for s in scored[0]] == [1.0, 3.0, 2.0] and asked == []      # 점수만: 8B를 부르지 않는다
+    scored = model.rerank_many([("구직자", ["a", "bbb", "cc"], 1)])
+    assert scored[0][1] == {"score": 3.0, "reason": "이유", "evidence": "근거"}     # 순위는 리랭커 점수 그대로
+    assert len(asked) == 1 and asked[0][0].endswith("[판정 점수] 3점. score에는 3을 적고, 이 점수에 맞는 reason과 evidence를 쓴다.")
+    written = model.explain_many([("구직자", ["a", "b"], [7.6, None])])
+    assert asked[1][0].endswith("score에는 8을 적고, 이 점수에 맞는 reason과 evidence를 쓴다.") and asked[1][1] == "구직자\n\nb"
+    assert [w["reason"] for w in written[0]] == ["이유", "이유"]
+    assert worker.explain_messages("s", "p")[1]["content"] == "s\n\np"

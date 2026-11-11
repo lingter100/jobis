@@ -4,7 +4,7 @@ EXP-0036에서 LLM 재순위가 상위 10개 관련도를 크게 올렸다(nDCG@
 넘지 못했다(EXP-0037~0039). 그래서 문장 해석 작업자(ADR-0147)가 Device0에 상주시킨 8B 모델을 함께 쓴다.
 
 - 작업자에게는 서버가 만든 글만 보낸다: 구직자 글(조건·기술·핵심어·경험 앞부분)과 후보 공고 요약. 사용자 ID는 넣지 않는다.
-- 모델 출력은 믿지 않는다. 점수는 0~10 정수만 쓰고, 근거 문장은 보낸 공고 요약에 글자 그대로 있을 때만 보여 준다
+- 모델 출력은 믿지 않는다. 점수는 0~10 범위의 수만 쓰고, 근거 문장은 보낸 공고 요약에 글자 그대로 있을 때만 보여 준다
   (EXP-0036: 8B 근거의 39%가 원문과 달랐다). 판단 문장도 근거가 확인된 것만 보여 준다.
 - 정렬: 문장 핵심어 묶음(EXP-0168)을 먼저 두고, 묶음 안에서 점수 높은 순, 같은 점수는 기존 순위.
 """
@@ -88,8 +88,9 @@ def clean(result, count):
     for raw in scores:
         raw = raw if isinstance(raw, dict) else {}
         score = raw.get("score")
-        valid = isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 10
-        out.append({"score": score if valid else None,
+        # 8B는 0~10 정수, 증류한 작은 리랭커는 0~10 실수를 준다(EXP-0177)
+        valid = isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 10
+        out.append({"score": (score if isinstance(score, int) else round(score, 2)) if valid else None,
                     "reason": _cut(raw.get("reason"), 120) if isinstance(raw.get("reason"), str) else "",
                     "evidence": _cut(raw.get("evidence"), 300) if isinstance(raw.get("evidence"), str) else ""})
     if sum(o["score"] is not None for o in out) < count * MIN_SCORED:
