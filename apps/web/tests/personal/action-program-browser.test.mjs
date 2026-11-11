@@ -373,10 +373,14 @@ test('복구 후보는 확인한 입력과 전송 확인 실패 흔적을 포함
     const failedUpload={fieldRef:'e2',action:'upload',materialRef:'file:1',writeAttempted:true,errorCode:'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED'};
     state.jobs=[source,{...source,id:'expired-input',state:'expired'},
       {...source,id:'upload-review',result:{receipts:[failedUpload]}},
+      {...source,id:'ledger-projection',result:{...source.result,latestResultAccepted:false,evidenceSource:'action_ledger'}},
+      {...source,id:'other-owner-ledger',ownerId:'2',result:{...source.result,latestResultAccepted:false,evidenceSource:'action_ledger'}},
       {...source,id:'other-owner',ownerId:'2'}, {...source,id:'other-device',deviceId:'pc-2'},
       {...source,id:'other-posting',postingId:'posting-2'}, {...source,id:'other-position',positionId:'position-2'},
       {...source,id:'other-mode',executionMode:'legacy'}, {...source,id:'running',state:'applying'},
       {...source,id:'unaccepted',result:{...source.result,latestResultAccepted:false}},
+      {...source,id:'unaccepted-other-evidence',result:{...source.result,latestResultAccepted:false,evidenceSource:'previous_result'}},
+      {...source,id:'ledger-no-receipt',result:{receipts:[],latestResultAccepted:false,evidenceSource:'action_ledger'}},
       {...source,id:'no-receipt',result:{receipts:[]}},
       {...source,id:'unconfirmed-input',result:{receipts:[{...source.result.receipts[0],verified:false}]}},
       {...source,id:'no-material',result:{receipts:[{...source.result.receipts[0],materialRef:null}]}},
@@ -387,7 +391,7 @@ test('복구 후보는 확인한 입력과 전송 확인 실패 흔적을 포함
       submissionAuthorized:false,state:'expired'};
     const reuse=page.getByRole('combobox',{name:'이전 전송 기록 재사용'});await reuse.waitFor();
     assert.deepEqual(await reuse.locator('option').evaluateAll(options=>options.map(option=>option.value)),
-      ['', 'confirmed-input', 'expired-input', 'upload-review']);
+      ['', 'confirmed-input', 'expired-input', 'upload-review', 'ledger-projection']);
     await page.getByText(/표시된 기록은 복구 후보입니다/).waitFor();
     await reuse.selectOption('upload-review');
     assert.equal(await page.getByRole('checkbox').isChecked(),false);

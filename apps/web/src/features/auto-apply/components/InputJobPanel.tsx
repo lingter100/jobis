@@ -40,7 +40,7 @@ type Job = {
   expiresAt: string;
   errorCode: string | null;
   result: { receipts?: RecoveryCandidateReceipt[]; readback?: ActionReadback | null; completion?: GenericCompletion | null;
-    latestResultAccepted?: boolean; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
+    latestResultAccepted?: boolean; evidenceSource?: string; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
   rounds?: {
     sequence: number;
     state: string;
@@ -126,7 +126,8 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
   // 화면의 후보 표시는 복구 가능 판정이 아니다. 중앙과 PC가 원 ACK·현재 원본을 다시 대조한다.
   const recoveryCandidates = jobs.filter((job) => job.ownerId === selection.expectedOwnerId && job.deviceId === deviceId &&
     job.postingId === selection.postingId && job.positionId === selection.positionId && job.executionMode === "generic-action.v1" &&
-    ["needs_review", "expired"].includes(job.state) && job.result?.latestResultAccepted !== false &&
+    ["needs_review", "expired"].includes(job.state) &&
+    (job.result?.latestResultAccepted !== false || job.result?.evidenceSource === "action_ledger") &&
     job.result?.receipts?.some((receipt) => !!receipt.materialRef &&
       (["fill", "select", "check", "upload"].includes(receipt.action ?? "") && receipt.verified === true ||
        receipt.action === "upload" && receipt.writeAttempted === true && receipt.errorCode === "PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED")));
