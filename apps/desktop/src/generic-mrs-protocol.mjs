@@ -67,7 +67,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    acceptedEntriesSha256=genericPlanDigest(recovery.entries);recovery.accepted=true;state.recovery=recovery;
   }catch(error){for(const bytes of recoveryFiles.values())bytes.fill(0);throw error;}
  }
- let addressLookupSource=null,searchLookupSource=null,readOnlyNavigation=null;
+ let addressLookupSource=null,searchLookupSource=null,recentSearchLookup=null,readOnlyNavigation=null;
  async function applyComplexWithLookup(t,text,check){
   if(!['school','company','major','catalog'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
   fail(searchLookupSource===null);
@@ -84,7 +84,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    }
    throw error;
   }
-  finally{authentication.close();searchLookupSource=null;}
+  // 공식 화면은 선택 직후 같은 검색어를 한 번 더 조회한다. 같은 원문·같은 페이지의 조회만 잠시 더 읽기로 본다.
+  finally{authentication.close();recentSearchLookup={...searchLookupSource,until:Date.now()+5000};searchLookupSource=null;}
  }
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
@@ -549,7 +550,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    }finally{for(const url of urls)recoveryReadUrls.delete(url);}
   },
   allowProtocolRead:request=>['GET','OPTIONS'].includes(request.method())&&recoveryReadUrls.has(request.url())||
-   addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource)||matchesMrsSearchLookup(request,searchLookupSource),
+   addressLookupSource!==null&&matchesMrsAddressLookup(request,addressLookupSource)||matchesMrsSearchLookup(request,searchLookupSource)||
+   recentSearchLookup!==null&&Date.now()<recentSearchLookup.until&&matchesMrsSearchLookup(request,recentSearchLookup),
   // 공개 선택지가 연결된 제어는 승인 자료를 조회하는 select로 실행한다.
   // 단순 click은 자료 없이 포털 옵션을 열어 원문 대조를 건너뛸 수 있다.
   requiredAction:t=>t?.meta.role==='combobox'&&(t.protocolBinding?.basic?.options?.length||t.protocolBinding?.basic?.mode==='address')?'select':null,
