@@ -19,7 +19,7 @@ import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCo
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import {genericPreservedChoiceObservation} from './generic-preserved-choice.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
-import { createGenericMrsProtocol } from './generic-mrs-protocol.mjs';
+import { createGenericMrsProtocol,genericMrsTarget } from './generic-mrs-protocol.mjs';
 import { recoveredGenericMrsPhoto } from './generic-mrs-upload-recovery.mjs';
 import {deliverGenericReceipt} from './generic-receipt-delivery.mjs';
 import {currentMrsCompletionExpectations,appliedMrsReadbackExpectations} from './generic-mrs-selection-recheck.mjs';
@@ -48,6 +48,45 @@ function programValid(program,job,device) {
     program.inputAuthorized===true && program.submissionAuthorized===false && /^[a-f0-9]{64}$/.test(program.materialScopeHash) &&
     Array.isArray(program.allowedActions) && program.allowedActions.every(action=>['click','fill','select','check','upload','done','needs_user_input'].includes(action)) &&
     Number.isInteger(program.maxSteps)&&program.maxSteps>0&&program.maxSteps<=200,'PC_INPUT_PROGRAM_NOT_AUTHORIZED');
+}
+
+/** API 작업 주소는 유지하고, 같은 보호 원장의 미저장 MRS2 화면만 읽기 진입 주소로 사용한다. */
+export function genericRecoveryEntryJob(job,program,source,device){
+  if(!program.protocolRecoverySourceJobId)return job;
+  genericRequire(source?.schema==='generic-action-job.v1'&&source.jobId===program.protocolRecoverySourceJobId&&source.jobId!==job.id&&
+    source.ownerId===device.ownerId&&source.deviceId===device.deviceId&&program.ownerId===device.ownerId&&
+    program.deviceId===device.deviceId&&program.jobId===job.id,'PC_GENERIC_RECOVERY_EVIDENCE_INVALID');
+  if(program.origin!=='https://wins21.recruiter.co.kr'){
+    genericRequire(source.protocol?.adapter==='fairy-step.v1'&&program.origin==='https://kimm.fairy.im','PC_GENERIC_RECOVERY_EVIDENCE_INVALID');
+    return job;
+  }
+  const target=genericMrsTarget(source.protocol?.target?.pageUrl);
+  genericRequire(source.protocol?.adapter==='mrs-step.v1'&&target?.step==='2'&&
+    genericPlanDigest(target)===genericPlanDigest(source.protocol.target)&&new URL(job.applicationUrl).origin===program.origin&&
+    new URL(target.pageUrl).origin===program.origin,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+  return {...job,applicationUrl:target.pageUrl};
+}
+
+/** 로그인 도우미가 같은 지원서 첫 화면을 반환한 경우에만 쓰기 없는 현재 단계 복귀를 허용한다. */
+export async function confirmGenericRecoveryEntry(session,job,entryJob,check){
+  if(entryJob===job)return;
+  await check();const page=session.page,expected=genericMrsTarget(entryJob.applicationUrl);
+  if(page.url()===entryJob.applicationUrl)return;
+  const current=genericMrsTarget(page.url()),audit=()=>session.audit?.();
+  genericRequire(expected?.step==='2'&&current?.step==='1'&&current.notice===expected.notice&&
+    audit()?.readOnly===true&&audit()?.allowedWriteRequests===0,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+  const context=page.context(),guard=async route=>{
+    const request=route.request();
+    if(!['GET','HEAD','OPTIONS'].includes(request.method())||request.isNavigationRequest()&&request.frame()===page.mainFrame()&&
+      (request.method()!=='GET'||request.url()!==entryJob.applicationUrl))return route.abort();
+    return route.fallback();
+  };
+  await context.route('**/*',guard);
+  try{
+    await check();await page.goto(entryJob.applicationUrl,{waitUntil:'domcontentloaded',timeout:30000});await check();
+    genericRequire(page.url()===entryJob.applicationUrl&&audit()?.readOnly===true&&audit()?.allowedWriteRequests===0,
+      'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+  }finally{await context.unroute('**/*',guard);}
 }
 
 /** 기존 기기 인증을 사용하는 중앙 연결. 응답 속 inputAuthorized는 서버 조회 후에만 검사한다. */
@@ -204,12 +243,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     });},10000);
     const authChanged=async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');};
-    session=resumeState?.session??await openPage(job,localSignal,authChanged);
+    const recoverySource=program.protocolRecoverySourceJobId?
+      await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
+    const entryJob=genericRecoveryEntryJob(job,program,recoverySource,device);
+    session=resumeState?.session??await openPage(entryJob,localSignal,authChanged);
+    await confirmGenericRecoveryEntry(session,job,entryJob,checkProgram);
     const context={allowedOrigin:program.origin,ownerId:device.ownerId,jobId:job.id,siteSessionId:journal.siteSessionId,
       allowLoopbackForTest,assertCurrent:check};
     let proposal,request;
-    const recoverySource=program.protocolRecoverySourceJobId?
-      await store.read('generic-job-'+program.protocolRecoverySourceJobId):undefined;
     const installRuntime=async()=>{
     context.protocol=await createGenericFairyProtocol({page:session.page,journal,persist,assertCurrent:check,assertPublicUrl,
       recoverySource,program,device,checkRecovery:async recovery=>{await checkProgram();
@@ -219,10 +260,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         {programId:program.id,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...response},localSignal);}})
       ??await createGenericMrsProtocol({page:session.page,journal,persist,assertCurrent:check,assertPublicUrl,
+        recoverySource,program,device,checkRecovery:async recovery=>{await checkProgram();
+          genericRequire(typeof transport.recoveryEvidence==='function','PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+          return transport.recoveryEvidence(device,job,{programId:program.id,siteSessionId:journal.siteSessionId,recovery},localSignal);},
         recoverPhoto:args=>recoveredGenericMrsPhoto({store,device,job,...args})});
     protocol=context.protocol;
     genericRequire(!program.protocolRecoverySourceJobId||protocol?.state.recovery?.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
-    if(protocol?.state.recovery)notify('protocol_recovery_prepared','이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
+    if(protocol?.state.recovery)notify('protocol_recovery_prepared',protocol.adapter==='mrs-step.v1'?
+      '이전 승인 기록과 서버 값을 대조했어요. 저장되지 않은 칸만 복구하고 이미 전송한 파일은 기존 참조를 연결합니다.':
+      '이전 승인으로 확인한 값과 업로드 참조를 임시저장 본문에 복구할 준비가 됐어요. 화면 재입력·파일 재전송 없이 남은 항목만 진행합니다.');
     await policy?.close();
     policy=await createGenericActionPolicy({context:session.page.context(),page:session.page,allowedOrigin:program.origin,
       allowEntryNavigation:()=>coverage.summary().observedFields===0&&receipts.every(row=>row.action==='click'&&
@@ -239,6 +285,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         observationHash:proposal.observationHash,sequence,siteSessionId:journal.siteSessionId,requestSha256:genericPlanDigest(plan),plan},localSignal);}});
     };
     await installRuntime();
+    await protocol?.restoreRecovery?.();
     const actionJournal={
       async begin(plan){const prior=journal.actions[plan.operationId];if(prior)return prior.status==='completed'?prior:{status:'uncertain'};
         genericRequire(!Object.values(journal.actions).some(item=>item.status==='uncertain'),'PC_INPUT_RESTART_REQUIRES_REVIEW');
@@ -288,7 +335,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await snapshot?.close();snapshot=null;await policy.close();policy=null;
         journal.entryAuthCount=(journal.entryAuthCount??0)+1;await persist('waiting_auth');
         // 도달한 로그인 창의 세션만 인증 도우미에 넘긴다. 인증 후에는 중앙이 승인한 공고 주소에서 재관찰한다.
-        session=await openPage(job,localSignal,authChanged,session);
+        session=await openPage(entryJob,localSignal,authChanged,session);
+        await confirmGenericRecoveryEntry(session,job,entryJob,checkProgram);
         await checkProgram();await installRuntime();
         history.push(JSON.stringify({event:'entry_auth_completed',instruction:'Reobserve the approved posting. Keep confirmed actions; do not enter authentication fields as profile data.'}));
         await persist('observing');

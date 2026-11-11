@@ -18,6 +18,7 @@ import {matchesMrsSearchLookup,watchMrsSearchAuthentication} from './mrs-read-po
 import {verifyMrsMaterial,exhaustedMrsMajorAdds} from './generic-mrs-repeat-policy.mjs';
 import {confirmMrsSmallUpload,mrsDisplayedAttachment,mrsStoredAttachmentVisible} from './mrs-upload-confirmation.mjs';
 import {readMrsFileBytes} from './generic-mrs-readback.mjs';
+import {prepareGenericMrsRecovery,completeGenericMrsRecoveryEvidence,restoreGenericMrsComplex,genericMrsRecoveryExpectations} from './generic-mrs-recovery.mjs';
 
 export const GENERIC_MRS_ADAPTER='mrs-step.v1';
 const fail=(ok,code='PC_GENERIC_MRS_PROTOCOL_CHANGED')=>genericRequire(ok,code);
@@ -36,7 +37,8 @@ export function genericMrsRequestProof(request,plan,{stage,binding,material,mate
 }
 
 /** 문항/자료 선택은 공통 모델이 한다. 이 모듈은 MRS의 표시·코드·저장 통신만 검증한다. */
-export async function createGenericMrsProtocol({page,journal,persist,assertCurrent,assertPublicUrl,recoverPhoto}){
+export async function createGenericMrsProtocol({page,journal,persist,assertCurrent,assertPublicUrl,recoverPhoto,
+ recoverySource,program,device,checkRecovery}){
  const target=genericMrsTarget(page.url());if(!target)return null;
  const state=journal.protocol??={adapter:GENERIC_MRS_ADAPTER,target,before:await readMrsState(page,target),fields:{},uploads:{}};
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
@@ -44,7 +46,26 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
  const portfolioCatalog=target.step==='2'?mrsPortfolioCatalog(state.before.config):null;
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
- const recoveryReadUrls=new Set();
+ const recoveryReadUrls=new Set(),recoveryFiles=new Map();
+ const allowRecoveryFile=async url=>{await assertPublicUrl(url);await assertCurrent();recoveryReadUrls.add(url);};
+ if(program?.protocolRecoverySourceJobId&&!journal.protocolSteps?.[recoverySource?.protocol?.target?.pageUrl]?.readbackConfirmed){
+  const recovery=state.recovery??prepareGenericMrsRecovery({prior:recoverySource,program,target,current:state.before,device});
+  const results=new Map();
+  try{
+   for(const entry of recovery.entries.filter(e=>e.file)){
+    const result=await readMrsFileBytes(page,entry.upload,allowRecoveryFile,{includeBytes:true});
+    fail(result.status==='bytes_match'&&Buffer.isBuffer(result.bytes),'PC_GENERIC_RECOVERY_UPLOAD_UNCONFIRMED');
+    results.set(entry.operationId,result);recoveryFiles.set(entry.operationId,result.bytes);
+   }
+   const evidence=completeGenericMrsRecoveryEvidence(recovery,results);
+   fail(typeof checkRecovery==='function','PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+   const accepted=await checkRecovery(evidence),entries=recovery.entries.map(e=>({operationId:e.operationId,materialRef:e.materialRef,sourceSha256:e.sourceSha256,kind:e.file?'file':'field'}));
+   fail(accepted?.accepted===true&&accepted.inputAuthorized===true&&accepted.recoverySha256===genericPlanDigest(evidence)&&
+    accepted.entries?.length===entries.length&&entries.every(e=>accepted.entries.some(a=>same(a,e))),
+    'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+   recovery.accepted=true;state.recovery=recovery;
+  }catch(error){for(const bytes of recoveryFiles.values())bytes.fill(0);throw error;}
+ }
  let addressLookupSource=null,searchLookupSource=null,readOnlyNavigation=null;
  async function applyComplexWithLookup(t,text,check){
   if(!['school','company','major','catalog'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
@@ -66,6 +87,59 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  }
  await persist('protocol_baseline_preserved');
  const assertPage=async()=>{await assertCurrent();fail(page.url()===target.pageUrl);};
+ async function restoreRecovery(){
+  const recovery=state.recovery;if(!recovery)return;
+  fail(recovery.accepted,'PC_GENERIC_RECOVERY_NOT_AUTHORIZED');
+  try{
+   fail(same(await readMrsState(page,target),state.before),'PC_GENERIC_RECOVERY_BASELINE_CHANGED');
+   for(const entry of recovery.entries){
+    await assertPage();
+    if(entry.file){
+     const visible=await mrsStoredAttachmentVisible(page,state.before.config,entry.binding,entry.upload);
+     fail(!visible||recovery.progress[entry.binding.name]?.status==='dom_verified'&&
+      same(state.uploads[entry.binding.name],entry.upload),'PC_GENERIC_RECOVERY_VALUE_CONFLICT');
+     if(!visible){
+      const bytes=recoveryFiles.get(entry.operationId);fail(bytes&&genericHash(bytes)===entry.sourceSha256,'PC_GENERIC_RECOVERY_UPLOAD_UNCONFIRMED');
+      const handles=await page.locator('input[type="file"]').elementHandles();let input;
+      try{for(const h of handles){const d=await describe(h,await h.evaluate(describeGenericElement),{includeRecorded:true});
+        if(d.binding?.name===entry.binding.name){fail(!input,'PC_GENERIC_RECOVERY_TARGET_CHANGED');input=h;}}
+       fail(input,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
+       const url=`${MRS_API}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=${entry.binding.systemItem}`;
+       const status={prepared:false,dispatched:false,uploaded:false};let routeError;
+       const reuse=async route=>{try{const r=route.request();await assertPage();
+         fail(!status.dispatched&&r.method()==='POST'&&!r.redirectedFrom()&&!r.isNavigationRequest()&&r.frame()===page.mainFrame(),
+          'PC_GENERIC_RECOVERY_UPLOAD_UNCONFIRMED');
+         await verifyMrsMultipart(r.postDataBuffer(),r.headers()['content-type'],entry.material.file,bytes);
+         status.dispatched=true;
+         await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':MRS_ORIGIN,
+          'access-control-allow-credentials':'true'},body:JSON.stringify({fileUid:entry.upload.uid,originalFileName:entry.upload.name})});
+         status.uploaded=true;
+        }catch(e){routeError=e;await route.abort().catch(()=>{});}};
+       await page.context().route(url,reuse);
+       try{await input.setInputFiles({name:entry.upload.name,mimeType:entry.upload.mimeType,buffer:bytes},{timeout:5000});
+        const until=Date.now()+10000;
+        while(Date.now()<until){await assertPage();if(routeError)throw routeError;
+         if(status.uploaded&&await mrsStoredAttachmentVisible(page,state.before.config,entry.binding,entry.upload))break;
+         await confirmMrsSmallUpload(page,status,assertPage);await wait(50);
+        }
+        fail(status.uploaded&&await mrsStoredAttachmentVisible(page,state.before.config,entry.binding,entry.upload),'PC_GENERIC_RECOVERY_UPLOAD_UNCONFIRMED');
+       }finally{await page.context().unroute(url,reuse);}
+      }finally{for(const h of handles)await h.dispose();}
+     }
+     state.uploads[entry.binding.name]=structuredClone(entry.upload);
+    }else{
+     const spec=entry.binding.complex,search=['school','company','major','catalog'].includes(spec.mode);
+     if(search)searchLookupSource={origin:MRS_ORIGIN,pageUrl:target.pageUrl,text:entry.text};
+     try{await restoreGenericMrsComplex(page,entry,assertPage,{initialDefaults:recovery.initialDefaults??={}});}finally{searchLookupSource=null;}
+    }
+    state.fields[entry.binding.name]={binding:entry.binding,operationId:entry.operationId,materialRef:entry.materialRef,
+     sourceSha256:entry.sourceSha256,text:entry.text??null,file:!!entry.file};
+    recovery.progress[entry.binding.name]={status:'dom_verified',sourceSha256:entry.sourceSha256};
+    await persist('protocol_recovery_field_restored');
+   }
+   recovery.currentDomVerified=true;await persist('protocol_recovery_dom_verified');
+  }finally{for(const bytes of recoveryFiles.values())bytes.fill(0);recoveryFiles.clear();}
+ }
  const isForward=t=>target.step!=='4'&&t?.meta.tag==='button'&&t.meta.type==='button'&&t.meta.name.trim()==='다음';
  const isStepSave=t=>isForward(t)&&!t.readOnlyStage;
  const stageButtons=()=>page.locator('nav button[data-testid="resume-form-stepper-item"][data-step-sn]').evaluateAll(nodes=>nodes.map(e=>({sn:e.getAttribute('data-step-sn'),name:e.innerText.trim(),disabled:e.disabled||e.getAttribute('aria-disabled')==='true'})));
@@ -81,6 +155,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   return {binding,meta:{...raw,state:[{name:saved.name,sizeBytes:saved.size,mimeType:saved.mimeType}]}};
  }
  async function describe(handle,raw,{includeRecorded=false}={}){
+  // 복구 승인은 잃어버린 현재 단계의 임시저장까지다. 다음 단계는 새 정상 작업으로 이어간다.
+  if(state.recovery&&raw.tag==='button'&&raw.type==='button'&&raw.name.trim()==='다음')return {nonActionable:true};
   if(portfolioCatalog&&(raw.type==='file'||raw.tag==='button')){
    const slot=await handle.evaluate(describeMrsPortfolioControl,portfolioCatalog);
    if(slot){if(slot.pickerAlias)return{nonActionable:true};
@@ -185,6 +261,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   return value===text?{labelVerified:true,serverCodeVerified:false}:null;}
  async function prepare({snapshot,target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
+  fail(!state.recovery||!isForward(t),'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
   if(plan.operation==='click'&&isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length){
    // 변경 없는 단계의 다음/탭도 사이트에서 PUT을 보내므로 저장을 반복하지 않는다.
    // 실제 단계 목록·현재 설정 sn을 맞춘 뒤 같은 지원서의 다음 읽기 주소만 연다.
@@ -270,7 +347,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    bodySha256:genericHash(body),preservedBaselineSha256:draftManifestHash(state.before),originalPreserved:true,submissionAuthorized:false};
   await persist('protocol_draft_verified');
   return genericMrsRequestProof(request,plan,{stage:'draft_save',binding:draft.private.fields,materials:rows.map(r=>({sha256:r.sourceSha256})),
-   extra:{principalSha256:draft.before.principalSha256,beforeFormSha256:draft.before.formSha256,afterFormSha256:draft.after.formSha256}});
+   extra:{principalSha256:draft.before.principalSha256,beforeFormSha256:draft.before.formSha256,afterFormSha256:draft.after.formSha256,
+    ...(state.recovery?{recovery:state.recovery.evidence,currentDomVerified:state.recovery.currentDomVerified===true}:{})}});
  }
  async function dispatchAuthorized({route,request,plan,verified}){
   if(verified?.proof.protocol?.adapter!==GENERIC_MRS_ADAPTER||verified.proof.protocol.stage!=='upload_file')return false;
@@ -367,7 +445,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps??={};fail(!journal.protocolSteps[target.pageUrl],'PC_GENERIC_MRS_STEP_REPEATED');
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
- return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,
+  recoverySummary:()=>state.recovery?{version:state.recovery.evidence.version,priorJobId:state.recovery.evidence.priorJobId,
+   recoverySha256:genericPlanDigest(state.recovery.evidence),restoredFields:state.recovery.entries.filter(e=>!e.file).length,
+   restoredFiles:state.recovery.entries.filter(e=>e.file).length,domInputs:state.recovery.entries.filter(e=>!e.file).length,
+   fileTransfers:0,currentDomVerified:state.recovery.currentDomVerified}:null,
+  recoveryExpectations:operationId=>genericMrsRecoveryExpectations(state.recovery,target,operationId),
   failed:async(plan,error)=>{const row=transfers.get(plan.operationId);
    if(error.message!=='PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED'||!row)return;
    if(row.prepared&&row.dispatched&&row.uploaded&&!row.binding.photo){
@@ -421,7 +504,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    }
    return t.protocolBinding.complex?applyComplexWithLookup(t,text,check):selectMrsBasicTarget(page,t,text,check);
   },
-  remainingMaterials:materials=>materials,
+  remainingMaterials:materials=>state.recovery?materials.filter(m=>!state.recovery.entries.some(e=>e.materialRef===m.materialRef)):materials,
   expectation:t=>({adapter:GENERIC_MRS_ADAPTER,binding:t.protocolBinding,option:t.protocolBinding.option??t.protocolBinding.basic?.options?.find(o=>o.label===t.meta.name)??null,
    upload:state.uploads[t.protocolBinding.name]??null,addressSelection:state.addressSelections?.[t.protocolBinding.name]??null}),
   verifyReadbackPreservation:(current,url=target.pageUrl)=>{const saved=url===target.pageUrl?state:journal.protocolSteps?.[url];

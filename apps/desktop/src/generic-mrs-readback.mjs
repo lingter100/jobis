@@ -33,7 +33,7 @@ export async function verifyGenericMrsStepReadback({sourcePage,openReadback,stat
 }
 
 /** 파일 참조와 실제 받은 바이트를 별도 검증한다. GET 실패는 파일 저장 성공으로 바꾸지 않는다. */
-export async function readMrsFileBytes(page,upload,allowFile){
+export async function readMrsFileBytes(page,upload,allowFile,{includeBytes=false}={}){
  let url;
  try{
   url=await page.evaluate(async uid=>{const token=localStorage.getItem('nmrs-access-token');if(!token)throw Error('PC_LOGIN_REQUIRED');
@@ -42,16 +42,19 @@ export async function readMrsFileBytes(page,upload,allowFile){
    if(!r.ok)throw Error('unavailable');const d=await r.json();return d.url;},upload.uid);
   const parsed=new URL(url);fail(parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&!parsed.hash);
   await allowFile(url);
-  const result=await page.evaluate(async({url,size})=>{
+  const result=await page.evaluate(async({url,size,includeBytes})=>{
    const r=await fetch(url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok||!r.body)return null;
    const reader=r.body.getReader(),parts=[];let length=0;
    try{for(;;){const item=await reader.read();if(item.done)break;length+=item.value.length;if(length>size)return {length,sha256:null};parts.push(item.value);}}
    finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
    const bytes=new Uint8Array(length);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}
-   const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');bytes.fill(0);parts.forEach(p=>p.fill(0));
-   return {length,sha256};
-  },{url,size:upload.size});
-  if(result)return {status:result.length===upload.size&&result.sha256===upload.sha256?'bytes_match':'mismatch',verificationLevel:'bytes'};
+   const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+   const retained=includeBytes?Array.from(bytes):undefined;bytes.fill(0);parts.forEach(p=>p.fill(0));
+   return {length,sha256,...(retained?{bytes:retained}:{})};
+  },{url,size:upload.size,includeBytes});
+  if(result){const matches=result.length===upload.size&&result.sha256===upload.sha256;
+   const bytes=matches&&includeBytes?Buffer.from(result.bytes):undefined;result.bytes?.fill(0);
+   return {status:matches?'bytes_match':'mismatch',verificationLevel:'bytes',...(bytes?{bytes}:{})};}
  }catch{/* 참조 조회만 확인됐으며 원본 바이트 일치를 주장하지 않는다. */}
  return {status:'missing',verificationLevel:'none',referenceVerified:true,bytesVerified:false};
 }
