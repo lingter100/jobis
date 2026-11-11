@@ -174,6 +174,15 @@ export function mrsDraftManifest(
     require(id == null ||
       (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
     delete row[key];
+    // 새로 발급된 학력 행의 전공 행도 새 행이다. 승인 칸이 있는 전공 행의 발급 번호만 함께 제외한다.
+    const majorPath = group === "collegeGroupAnswers" ? "collegeMajorList" : group === "graduateSchoolGroupAnswers" ? "graduateSchoolMajorList" : null;
+    if (key === "academyActivitySn" && majorPath) for (const f of fields) {
+      if (f.path[0] !== group || Number(f.path[1]) !== index || f.path[2] !== majorPath) continue;
+      const major = row[majorPath]?.[Number(f.path[3])];
+      if (!major) continue;
+      require(major.collegeMajorSn == null || (Number.isSafeInteger(major.collegeMajorSn) && major.collegeMajorSn > 0), "PC_DRAFT_SERVER_ID_INVALID");
+      delete major.collegeMajorSn;
+    }
   }
   return {
     // 승인한 사진·기본정보 칸만 제외한다. 이름·이메일 등 나머지 신원은 계속 대조한다.
