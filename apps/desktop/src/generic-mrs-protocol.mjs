@@ -266,7 +266,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
      if(!includeRecorded||!recorded)return {preserved:true,bindingSha256:draftManifestHash(b)};
     }
     const {value,...binding}=b,isChoice=['school','company','major','catalog','dropdown'].includes(b.complex.mode);
-    return {binding:{...binding,...(isChoice?{search:true}:{})},meta:{...raw,
+    // 서버에 저장된 적 없는 새 행에서 사이트가 미리 고른 선택은 이력의 근거가 아니다. 중앙 이력 배정에 그렇게 알린다.
+    const siteDefault=!!b.option&&value===true&&!recorded&&at(before,b.name.split('.').slice(0,2))==null;
+    return {binding:{...binding,...(isChoice?{search:true}:{}),...(siteDefault?{siteDefault:true}:{})},meta:{...raw,
      name:b.option?b.option.label:b.label,context:b.option?b.label:'',state:value,
      role:b.option?'radio':isChoice?'combobox':raw.role,
      options:isChoice?b.complex.options.map(o=>({label:o.label,disabled:false})):raw.options,

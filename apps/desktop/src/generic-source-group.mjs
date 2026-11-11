@@ -153,6 +153,9 @@ export async function captureGenericSourceGroup(snapshot,coverage,target,{elemen
     }
   }
   group.otherOccupiedGroups=otherOccupiedGroups;
+  // 이번 작업이 만든 새 행의 사이트 기본 선택은 이력 근거에서 제외하도록 표시한다(선택된 칸만).
+  const siteDefaultRefs=group.fieldRefs.filter(ref=>snapshot.targets.get(ref)?.protocolBinding?.siteDefault===true);
+  if(siteDefaultRefs.length)group.siteDefaultRefs=siteDefaultRefs;
   return group;
 }
 
