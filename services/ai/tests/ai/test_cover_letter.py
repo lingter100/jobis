@@ -139,10 +139,13 @@ def test_short_answer_is_expanded_once_with_shared_length_contract():
     assert correction_input["mode"] == "draft"
     assert correction_input["currentAnswer"] == "가" * 600
     assert correction_input["correction"]["reasons"] == ["length_below"]
+    assert correction_input["correction"]["requiredMinimumLength"] == 900
+    assert correction_input["correction"]["desiredTargetLength"] == 970
+    assert correction_input["correction"]["maximumLength"] == 1_000
     assert correction_input["minimumLength"] == 900
     assert correction_input["targetLength"] == 970
     assert correction_input["experiences"] == first_input["experiences"]
-    assert "한 번만 다시 쓰는 단계" in correction_payload["messages"][0]["content"]
+    assert "전체 답변을 처음부터" in correction_payload["messages"][0]["content"]
     assert requests[1].extensions["timeout"]["read"] <= requests[0].extensions["timeout"]["read"]
     assert result.answer == "나" * 970
     assert result.character_count == 970
@@ -257,7 +260,8 @@ def test_length_correction_is_attempted_at_most_once():
     assert calls == 2
 
 
-def test_over_limit_answer_is_rewritten_once_before_safety_trim():
+@pytest.mark.parametrize("mode", ["draft", "revise"])
+def test_over_limit_answer_is_rewritten_as_a_complete_answer_for_both_modes(mode):
     requests = []
 
     async def handler(request: httpx.Request):
@@ -266,15 +270,117 @@ def test_over_limit_answer_is_rewritten_once_before_safety_trim():
         return httpx.Response(200, json=response_payload(answer))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(
+        request_payload(maxLength=1_000, mode=mode, currentAnswer="기존 답변" if mode == "revise" else "")
+    )
+    result = asyncio.run(client.generate(request))
+
+    provider_payload = json.loads(requests[1].content)
+    correction = json.loads(provider_payload["messages"][1]["content"])
+    assert correction["correction"]["reasons"] == ["length_above"]
+    assert correction["correction"]["currentCharacterCount"] == 1_034
+    assert correction["mode"] == mode
+    assert "뒤 문단을 버리지 말고" in provider_payload["messages"][0]["content"]
+    assert "모든 문장과 구성 항목을 완결" in provider_payload["messages"][0]["content"]
+    assert result.answer == "나" * 980
+    assert result.safety_trimmed is False
+    assert result.corrected is True
+
+
+def test_over_limit_answer_is_rewritten_even_when_information_is_missing():
+    requests = []
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                200,
+                json=response_payload(
+                    "가" * 1_034,
+                    missing_information=["구체적인 성과를 확인해 주세요."],
+                ),
+            )
+        return httpx.Response(
+            200,
+            json=response_payload(
+                "나" * 980,
+                missing_information=["구체적인 성과를 확인해 주세요."],
+            ),
+        )
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
     result = asyncio.run(client.generate(request))
 
     correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
     assert correction["correction"]["reasons"] == ["length_above"]
-    assert correction["correction"]["currentCharacterCount"] == 1_034
     assert result.answer == "나" * 980
-    assert result.safety_trimmed is False
+    assert result.missing_information == ["구체적인 성과를 확인해 주세요."]
+    assert len(requests) == 2
+
+
+def test_overcompressed_answer_is_balanced_with_retained_core_once():
+    requests = []
+    answers = ["가" * 1_034, "나" * 600, "다" * 970]
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(200, json=response_payload(answers[len(requests) - 1]))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+    result = asyncio.run(client.generate(request))
+
+    balance_payload = json.loads(requests[2].content)
+    balance = json.loads(balance_payload["messages"][1]["content"])
+    assert balance["currentAnswer"] == "나" * 600
+    assert balance["correction"]["reasons"] == ["length_below_after_compression"]
+    assert "삭제한 비핵심 내용이나 일반론은 되살리지 않는다" in balance_payload["messages"][0]["content"]
+    assert result.answer == "다" * 970
+    assert result.character_count == 970
     assert result.corrected is True
+    assert len(requests) == 3
+
+
+def test_balance_that_shortens_answer_keeps_the_closer_complete_compression():
+    requests = []
+    answers = ["가" * 1_034, "나" * 800, "다" * 700]
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(200, json=response_payload(answers[len(requests) - 1]))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+    result = asyncio.run(client.generate(request))
+
+    assert result.answer == "나" * 800
+    assert result.character_count == 800
+    assert result.minimum_length == 900
+    assert result.corrected is True
+    assert result.safety_trimmed is False
+    assert len(requests) == 3
+
+
+def test_answer_still_over_limit_after_rewrite_is_rejected_instead_of_trimmed(caplog):
+    requests = []
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(200, json=response_payload("가" * 1_034))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000))
+
+    with caplog.at_level(logging.WARNING), pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(request, request_id="synthetic-request"))
+
+    balance = json.loads(json.loads(requests[2].content)["messages"][1]["content"])
+    assert balance["correction"]["reasons"] == ["length_above_after_compression"]
+    assert error.value.code == "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET"
+    assert len(requests) == 3
+    assert "stage=length_target_not_met" in caplog.text
+    assert "character_count=1034" in caplog.text
 
 
 def test_missing_information_short_answer_is_not_expanded():
@@ -305,7 +411,6 @@ def test_missing_information_short_answer_is_not_expanded():
         (900, 900),
         (970, 970),
         (1_000, 1_000),
-        (1_001, 1_000),
     ],
 )
 def test_displayed_limit_returns_short_answer_but_never_exceeds_maximum(answer_length, expected_length):
@@ -322,23 +427,28 @@ def test_displayed_limit_returns_short_answer_but_never_exceeds_maximum(answer_l
     assert result.max_length == 1_000
 
 
-def test_output_limit_and_known_experience_ids_are_enforced_by_code():
+def test_known_experience_ids_are_enforced_without_mutating_answer():
     async def handler(_request: httpx.Request):
-        answer = "첫 문장입니다. " + "가" * 100
+        answer = "첫 문장입니다. " + "가" * 60
         return httpx.Response(200, json=response_payload(answer, evidence_id="unknown-experience"))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
-    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=20))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=80))
     result = asyncio.run(client.generate(request))
 
-    assert len(result.answer) <= 20
-    assert result.safety_trimmed is True
+    assert result.answer == "첫 문장입니다. " + "가" * 60
+    assert result.safety_trimmed is False
     assert result.evidence == []
 
 
 def test_unstated_limit_still_has_a_server_side_safety_ceiling():
+    calls = 0
+
     async def handler(_request: httpx.Request):
-        return httpx.Response(200, json=response_payload("가" * 1_200))
+        nonlocal calls
+        calls += 1
+        answer = "가" * 1_200 if calls == 1 else "나" * 980
+        return httpx.Response(200, json=response_payload(answer))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=0))
@@ -347,13 +457,19 @@ def test_unstated_limit_still_has_a_server_side_safety_ceiling():
     assert result.max_length == 0
     assert result.minimum_length == 0
     assert result.target_length == 0
-    assert len(result.answer) == 1_000
-    assert result.safety_trimmed is True
+    assert len(result.answer) == 980
+    assert result.safety_trimmed is False
+    assert result.corrected is True
+    assert calls == 2
 
 
 def test_output_limit_uses_the_same_utf16_units_as_browser_maxlength():
+    calls = 0
+
     async def handler(_request: httpx.Request):
-        return httpx.Response(200, json=response_payload("😀가"))
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=response_payload("😀가" if calls == 1 else "😀"))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
     request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=2))
@@ -361,7 +477,8 @@ def test_output_limit_uses_the_same_utf16_units_as_browser_maxlength():
 
     assert result.answer == "😀"
     assert result.character_count == 2
-    assert result.safety_trimmed is True
+    assert result.safety_trimmed is False
+    assert calls == 2
 
 
 def test_provider_rate_limit_is_not_retried_or_hidden():

@@ -80,11 +80,20 @@ public class WebActionSourceAllocator {
     var occupiedRecords=new HashSet<String>();
     for(var other:otherOccupiedFields) {
       String record=existingRecord(other,profile.rows(),approved,Set.of());
-      require(record!=null&&occupiedRecords.add(record),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
+      // 사이트가 미리 고른 선택값만 보이는 카드는 이력의 신원을 주지 않는다(저장된 칸은 PC가 보존 대상으로 제외한다).
+      // 이런 카드는 어떤 이력도 차지한 것으로 세지 않고, 값이 있는데도 이력을 정하지 못한 카드만 막는다.
+      if(record==null)continue;
+      require(occupiedRecords.add(record),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
     }
     var unavailable=new HashSet<>(excluded);unavailable.addAll(occupiedRecords);
-    var existingRecord=existingRecord(fields,profile.rows(),approved,unavailable);
-    var occupied=fields.stream().filter(e->Boolean.TRUE.equals(e.valuePresent())).toList();
+    // PC가 이번 작업에서 새로 만든 행의 사이트 기본 선택이라고 표시한 선택값은 이력의 근거로 쓰지 않는다.
+    // 표시는 같은 묶음의 선택된 라디오·체크에만 허용하고, 그 밖의 값은 기존처럼 대조한다.
+    var defaults=group.siteDefaultRefs()==null?Set.<String>of():new HashSet<>(group.siteDefaultRefs());
+    require(defaults.size()==(group.siteDefaultRefs()==null?0:group.siteDefaultRefs().size())&&defaults.stream().allMatch(ref->fields.stream()
+        .anyMatch(e->e.ref().equals(ref)&&isBooleanChoice(e)&&Boolean.TRUE.equals(e.checked()))),"WEB_ACTION_SOURCE_GROUP_INVALID");
+    var identity=fields.stream().filter(e->!defaults.contains(e.ref())).toList();
+    var existingRecord=existingRecord(identity,profile.rows(),approved,unavailable);
+    var occupied=identity.stream().filter(e->Boolean.TRUE.equals(e.valuePresent())).toList();
     boolean choiceOnly=!occupied.isEmpty()&&occupied.stream().allMatch(WebActionSourceAllocator::isBooleanChoice);
     var groups=new WebActionSourceGroups(approved);var records=new ArrayList<Map<String,Object>>();var aliases=new LinkedHashMap<String,String>();
     for(var row:profile.rows()){
