@@ -379,6 +379,8 @@ erDiagram
     community_post ||--o{ community_comment : "댓글"
     app_member ||--o{ community_comment : "작성"
     community_post ||--o{ community_post_like : "좋아요"
+    community_post ||--o{ community_post_view : "조회 기록"
+    app_member ||--o{ community_post_view : "조회"
     community_post ||--o{ community_poll_option : "선택지"
     community_post ||--o{ community_poll_vote : "투표"
     community_poll_option ||--o{ community_poll_vote : "선택"
@@ -414,6 +416,11 @@ erDiagram
         BIGINT post_id PK, FK
         BIGINT member_id PK, FK
     }
+    community_post_view {
+        BIGINT post_id PK, FK
+        BIGINT member_id PK, FK
+        DATE view_date PK "KST 날짜"
+    }
     community_poll_option {
         BIGINT id PK
         BIGINT post_id FK
@@ -443,9 +450,10 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 작성자 | 게시글 작성자는 회원이다. 작성자는 닉네임(가명)만 응답에 포함하고 이메일 등 개인 정보는 내보내지 않는다 |
-| 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 같은 트랜잭션에서 원자적으로(`x = x + 1`) 갱신한다. 조회 수는 상세 조회마다 1 증가한다 |
+| 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 같은 트랜잭션에서 원자적으로(`x = x + 1`) 갱신한다. 조회 수는 회원이 같은 글을 KST 날짜당 한 번만 올린다. 그날 첫 조회인지는 `community_post_view`의 `(post_id, member_id, view_date)` PK로 판단하고, 작성자 본인의 조회는 기록·증가하지 않는다 |
 | 정렬 | 인기순 `like_count`, 조회순 `view_count`, 댓글순 `comment_count`, 최신순 `created_at`. 모두 내림차순이고 같으면 `id` 내림차순 |
-| 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다 |
+| 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 48시간은 작성 시각 기준이다 |
+| 조회 기록 | `community_post_view`는 그날 첫 조회만 한 행으로 남긴다(`INSERT IGNORE`, 동시 요청도 PK로 한 번만 센다). 보관 기간(기본 7일, `COMMUNITY_VIEW_RETENTION`)이 지난 날짜는 매일 03:50(KST) 정리 작업이 지우고, 글의 `view_count`는 그대로 둔다. 탈퇴하면 회원의 조회 기록을 함께 지운다 |
 | 좋아요 | 1인 1회. `(post_id, member_id)` PK로 중복을 막고 취소하면 행을 삭제한다 |
 | 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
 | 수정·삭제 | 글 수정은 없고, 작성자는 본인 글을 삭제(숨김)할 수 있다. 행은 지우지 않고 `author_deleted_at`에 기록하며 되돌리지 않는다. 댓글은 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)·이용 정지로 숨길 때만 쓰고, 관리자가 복구해도 `author_deleted_at`은 그대로라 작성자가 삭제한 글은 다시 보이지 않는다. 보이는 글은 두 컬럼이 모두 NULL인 글이다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |
