@@ -932,3 +932,17 @@ Jenkins186은1258초 뒤SUCCESS로 끝났다. 후보61174(ad1d2872)는59244ms에
 17:34 실제 개발release100122de, 웹/API/AI 건강 확인과 공개preview305 조회가 모두200이었다. 공개preview305는 이 브랜치의 전체 앱 기능을 포함하지 않는다. 중앙의 기존 입력 작업은17:37 `needs_review/PC_INPUT_INTERRUPTED`로 확인돼 성공 표시가 남아 있지 않았다. 비공개 `61166-post-outage-checkpoint.json`에48원본/48ACK, 기본정보 저장 불변, 학력27값·졸업 참조1개 미저장과 중복 업로드 금지를 정리했다.
 
 설치 후보61175(28d19756)는58010ms 빌드 후 기존 시험userData로 실행했다. 실제develop회원6·중앙needs_review/PC_INPUT_INTERRUPTED 조회는 성공했지만 PC 보호 기기 기록 복호화는실패했다(storage_error, PC_DEVICE_INVALID). 후보61166은 보존 창이 이미 없고48영수증 원본이 남은 것을 확인한 뒤 정상 종료했다. 신규 후보에 코드 런타임을 주입하지 않았다. `61175-installed-service-read.json`, `61175-protected-read-diagnostic.json`에 실패를 남기고TS-0065를 갱신했다. 공개설치본 전체 연결·양식 완주 성공이 아니다.
+
+### 11월11일 미저장 학력 복구 경로
+
+목적·기준: 전날 창을 잃어 서버에 남지 않은27값과 이미 전송된 졸업 첨부 참조1개만 복구한다. 기본정보 저장본,48원래 영수증, 중앙11행/13파일은 보존한다. 복구 전 기준은 새 연결 읽기의27값/1참조 불일치이며 사진·졸업 파일의 재업로드는 금지다.
+
+가설·방법: 원래 입력 ACK·원문 해시와 새 승인·현재 서버 기준이 모두 같으면 복합 입력 실행기로 미저장 화면을 재구성할 수 있다. 파일은 GET으로 원본 바이트를 확인한 후 브라우저 안에서 기존 참조만 연결한다. 다른 값·다른 회원·기기·공고·저장 불확실 상태는 차단한다. 단계2 임시저장 후 새 연결로 읽고, 다음 단계는 별도 정상 작업으로 진행한다. 실제 실행 전 합성 Chromium과 중앙 계약 회귀부터 검증한다.
+
+환경·절차: 기존 Windows/Node/Playwright 환경,214브랜치와 최신develop100122de의 API 분리 작업트리. `node --test tests/generic-mrs-recovery.test.mjs tests/generic-mrs-complex.test.mjs tests/generic-mrs-protocol.test.mjs tests/generic-mrs-saved-stage.test.mjs tests/generic-mrs-transferred-recheck.test.mjs` 및 Maven의 `WebActionProgramIntegrationTest,WebActionMrsProtocolTest,WebActionProgramRecoveryTest`를 실행했다. 원문·자료는 합성 fixture다. 기존 실제 원장 형태의 로컬 사전 대조는28항목/파일1을 확인했지만 새 중앙 승인·실사이트 쓰기는0이다.
+
+결과: PC 관련24시험20599.3467ms 통과. 초기 새 전체 흐름 시험 실패는fixture의stateSha256 누락이었고, 수정 뒤 동작했다. 파일 catalog에 본문/파일객체가 없는 실제 계약을 반영한 뒤 MRS/Fairy/진행안내8시험4066.5306ms와 타입 검사 통과. 복구 주소·재인증·runner11시험도 통과했다. 합성 실행에서 행 추가 중복0, 외부 파일 업로드0, 현재 단계 저장1회 및 새 연결의 원문·파일 바이트 일치를 확인했다. 다음 단계는 입력 전에 차단했다.
+
+중앙은 최신develop 분리 작업트리에서 통합101/프로토콜5/복구3=109시험, 실패·오류0. API만 MR!223으로 병합했다. 앱15b61c43과c3165848은 별도 작업 브랜치에 두었다. 후보61176은c3165848에서74391ms에 패키징했다. 보호 저장소의 실제 기존106암호문 복구와 회원/기기 연결은TS-0065에 별도로 기록했다.
+
+한계·다음 확인: 이 결과는 합성 양식·API 및 유지보수 연결 증거다. 실제 윈스 지원서의 임시저장·새 연결 재조회와 공개 배포 앱 전체 완주는 아직 확인하지 않았다. 복구 후보 선택 UI의 실제 실패 영수증 형식도 설치본에서 점검한다. 배포가 진행 중일 때 실제 지원서 쓰기를 시작하지 않는다.

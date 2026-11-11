@@ -66,3 +66,15 @@ Windows, Electron 45, Playwright 1.64.1, 기존 로컬 Jobis 시험 패키지·�
 후보61166의 실제 미저장 창은 중앙 연결 장애 처리로 이미 닫혔고,48영수증/48ACK와 원본·읽기 대조 자료를 별도로 보존한 뒤 정상 앱 종료로 후보61175(28d19756)를 실행했다. 동일 시험 userData를 사용했으며 기존 파일 초기화·새 기기 등록은 하지 않았다. develop 웹 회원과 중앙의 needs_review 작업은 정상 조회되지만 PC 상태는storage_error, 기기 정보 읽기는 `Error while decrypting the ciphertext provided to safeStorage.decryptStringAsync.`다. 공개IPC의 genericPause는PC_DEVICE_INVALID로 거절했다.
 
 이전 runtime의 성공을 신규 설치본 연결 성공으로 옮기지 않는다. 새 설치 후보는58010ms 빌드됐지만 PC 보호 기록 연결은 막혔다. Local State의 생성/수정 시각이 새 실행 시점이고 os_crypt 키 항목이 있음을 확인했으나, 과거 키가 왜 보존되지 않았는지는 미확정이다. 암호문·원본48영수증·중앙11행/13파일을 삭제하거나 자동으로 입력 재실행하지 않았다. 다음 작업은 보호 저장소의 재시작 수명 문제와 기존 기록 복구이며 최종 제출은 없다.
+
+## 2026-11-11 기존 암호화 키 백업으로 복구
+
+목적은 새 기기를 만드는 것이 아니라 기존 기기와48영수증을 그대로 여는 것이다. Electron45 공식 소스에서 Local State는 sessionData에서 초기화됨을 확인했다. 그러나 현재 설치 후보의 userData와sessionData가 같고, 독립 합성 프로필의 정상 종료·재실행에서도 암호화 값이 정상 조회됐다. 따라서 경로 차이를 이번 키 교체의 원인으로 확정하지 않았다.
+
+11월8일 작업 중 보관한 암호화 Local State 백업을 격리 시험 프로필에서 사용해, 기존106개 암호화 기록 모두를 읽었다(성공106/실패0). 회원·기기·48영수증도 원래 기록과 일치했다. 이 결과를 확인한 뒤 실행 중 작업이 없는 시험 앱을 정상 종료하고 현재 Local State를 별도 보존했다. 같은 시험 프로필의 os_crypt 항목만 확인된 기존 백업으로 복구했다.106개 암호문 파일의 해시는 전후 모두 같고 새 기기 등록은 하지 않았다. 키 원문·로그인 상태는 출력하거나 Git에 넣지 않았다.
+
+후보61175를 정상 재시작한 뒤 공개PC상태ready와 기존 회원·기기 연결, 중앙 회원 조회200을 확인했다. 이것은 기존 기록과 앱 연결의 유지보수 복구 성공이며 실제 지원서 복구·임시저장 성공은 아니다. 최초 키 교체의 원인은 여전히 미확정이고 앱의 일반 사용자 복구 기능을 완성했다고도 판단하지 않는다.
+
+비공개 근거: `develop-resume-20261111-v1/protected-state-restoration.json`, `protected-runtime-restored-read.json` 및 격리 합성 재시작 결과. 복구 스크립트는 이미 실행했으며 무조건 반복하지 않는다.
+
+출처: [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage), [Electron45 BrowserProcessImpl](https://github.com/electron/electron/blob/v45.0.0/shell/browser/browser_process_impl.cc), [safeStorage 구현](https://github.com/electron/electron/blob/v45.0.0/shell/browser/api/electron_api_safe_storage.cc). 세션 경로에 관한 코드 사실과 이번 실제 원인 추정은 구분한다.
