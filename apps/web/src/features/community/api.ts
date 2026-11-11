@@ -9,6 +9,7 @@ import type {
   CommunityFeedPage,
   CommunityLikeState,
   CommunityMemberPosts,
+  CommunityMyCommentPage,
   CommunityPoll,
   CommunityPostDetail,
   CommunityPopularPost,
@@ -172,6 +173,18 @@ export const communityApi = {
   getMemberPosts(memberId: number, page: number, size = COMMUNITY_FEED_PAGE_SIZE) {
     const query = new URLSearchParams({ page: String(page), size: String(size) });
     return request<CommunityMemberPosts>(`/api/v1/community/members/${memberId}/posts?${query}`);
+  },
+
+  /** 로그인 필요. 내 댓글, 최신순. 원글이 보이지 않는 댓글은 빠진다 (S15P31B103-288) */
+  getMyComments(page: number, size = COMMUNITY_FEED_PAGE_SIZE) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request<CommunityMyCommentPage>(`/api/v1/community/me/comments?${query}`);
+  },
+
+  /** 로그인 필요. 좋아요한 글, 좋아요를 누른 순 (S15P31B103-288) */
+  getMyLikes(page: number, size = COMMUNITY_FEED_PAGE_SIZE) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request<CommunityFeedPage>(`/api/v1/community/me/likes?${query}`);
   },
 
   /** 본인 글 삭제(숨김). 남의 글이면 403 NOT_POST_AUTHOR, 이미 삭제한 글은 오류 없이 끝난다. */

@@ -51,6 +51,21 @@ export type CommunityFeedPage = {
   limited: boolean;
 };
 
+/** 내 댓글 항목 (S15P31B103-288). 본문은 앞 300자, post는 원글 요약이다. */
+export type CommunityMyComment = {
+  id: number;
+  body: string;
+  createdAt: string;
+  post: { id: number; type: CommunityPostType; title: string };
+};
+
+export type CommunityMyCommentPage = {
+  items: CommunityMyComment[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+};
+
 /** 글 검색 결과 (S15P31B103-288). 피드 형식에 자판을 바꿔 함께 찾은 검색어와 결과가 없을 때의 주제 제안이 붙는다. */
 export type CommunitySearchPage = CommunityFeedPage & {
   /** 예: tkrhk → "사과", ㅓㅁㅍㅁ → "java". 바꾸지 않았으면 null */

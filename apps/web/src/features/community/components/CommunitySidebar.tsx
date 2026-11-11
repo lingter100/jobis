@@ -43,8 +43,14 @@ export function CommunitySidebar() {
               </span>
             </Link>
             <Link
-              href={ROUTES.communityBlocks}
+              href={ROUTES.communityActivity}
               className="mt-2 flex min-h-11 items-center justify-between gap-2 border-t border-[#dce2e8] pt-2 text-sm hover:text-primary"
+            >
+              내 활동 <ChevronRight aria-hidden className="size-4" />
+            </Link>
+            <Link
+              href={ROUTES.communityBlocks}
+              className="flex min-h-11 items-center justify-between gap-2 border-t border-[#dce2e8] pt-2 text-sm hover:text-primary"
             >
               차단한 사용자 관리 <ChevronRight aria-hidden className="size-4" />
             </Link>

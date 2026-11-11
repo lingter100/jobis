@@ -250,14 +250,22 @@ export function CommunityFeed() {
             })}
           </div>
         )}
-        {/* PC는 사이드바에서, 모바일은 여기서 차단 목록으로 간다. */}
+        {/* PC는 사이드바에서, 모바일은 여기서 내 활동·차단 목록으로 간다. */}
         {!isGuest && (
-          <Link
-            href={ROUTES.communityBlocks}
-            className="ml-auto shrink-0 text-[13px] text-[#777] hover:text-[#333] lg:hidden"
-          >
-            차단 관리
-          </Link>
+          <div className="ml-auto flex shrink-0 items-center gap-3 lg:hidden">
+            <Link
+              href={ROUTES.communityActivity}
+              className="text-[13px] text-[#777] hover:text-[#333]"
+            >
+              내 활동
+            </Link>
+            <Link
+              href={ROUTES.communityBlocks}
+              className="text-[13px] text-[#777] hover:text-[#333]"
+            >
+              차단 관리
+            </Link>
+          </div>
         )}
       </div>
 
