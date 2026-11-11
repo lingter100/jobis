@@ -224,6 +224,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  async function describe(handle,raw,{includeRecorded=false}={}){
   // 복구 승인은 잃어버린 현재 단계의 임시저장까지다. 다음 단계는 새 정상 작업으로 이어간다.
   if(state.recovery&&raw.tag==='button'&&raw.type==='button'&&raw.name.trim()==='다음')return {nonActionable:true};
+  // 상단 단계 탭도 사이트가 현재 단계 저장 요청을 보낸다. 대조 경로가 있는 '다음'으로만 단계를 옮긴다.
+  if(raw.tag==='button'&&await handle.evaluate(e=>e.matches('nav button[data-testid="resume-form-stepper-item"][data-step-sn]')))return {nonActionable:true};
   if(portfolioCatalog&&(raw.type==='file'||raw.tag==='button')){
    const slot=await handle.evaluate(describeMrsPortfolioControl,portfolioCatalog);
    if(slot){if(slot.pickerAlias)return{nonActionable:true};
