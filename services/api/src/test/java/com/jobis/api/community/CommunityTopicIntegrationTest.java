@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,6 +107,73 @@ class CommunityTopicIntegrationTest {
     mockMvc
         .perform(get("/api/v1/community/members/{id}/posts", writerId).cookie(reader))
         .andExpect(jsonPath("$.items[?(@.id == %d)].topic.name".formatted(first)).value("삼성 전자"));
+  }
+
+  /** 주제별 인기글: 피드 인기글과 같은 48시간·감쇠·차단·숨김·작성자 삭제 조건에 주제만 더한다 (S15P31B103-288). */
+  @Test
+  void popularPostsCanBeNarrowedToOneTopic() throws Exception {
+    long liked = createPost(writer, "많이 좋아한 면접 글", "면접");
+    long plain = createPost(writer, "보통 면접 글", "면접");
+    long hidden = createPost(writer, "숨긴 면접 글", "면접");
+    long removed = createPost(writer, "지운 면접 글", "면접");
+    long old = createPost(writer, "오래된 면접 글", "면접");
+    long blocked = createPost(reader, "차단될 면접 글", "면접");
+    long otherTopic = createPost(writer, "다른 주제 글", "자소서");
+    long noTopic = createPost(writer, "주제 없는 글", null);
+    long topicId = topicIdOf(liked);
+    jdbcTemplate.update(
+        "UPDATE community_post SET like_count = 5 WHERE id IN (?, ?, ?)",
+        liked,
+        otherTopic,
+        noTopic);
+    Instant now = Instant.now();
+    jdbcTemplate.update(
+        "UPDATE community_post SET deleted_at = ? WHERE id = ?", Timestamp.from(now), hidden);
+    jdbcTemplate.update(
+        "UPDATE community_post SET author_deleted_at = ? WHERE id = ?",
+        Timestamp.from(now),
+        removed);
+    jdbcTemplate.update(
+        "UPDATE community_post SET created_at = ? WHERE id = ?",
+        Timestamp.from(now.minus(Duration.ofHours(49))),
+        old);
+    Cookie viewer = signup("viewer@example.com", "보는 수달");
+    long viewerId =
+        jdbcTemplate.queryForObject(
+            "SELECT id FROM app_member WHERE email = ?", Long.class, "viewer@example.com");
+    long readerId =
+        jdbcTemplate.queryForObject(
+            "SELECT id FROM app_member WHERE email = ?", Long.class, "reader@example.com");
+    jdbcTemplate.update(
+        "INSERT INTO community_member_block (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)",
+        viewerId,
+        readerId,
+        Timestamp.from(now));
+
+    mockMvc
+        .perform(
+            get("/api/v1/community/posts/popular")
+                .param("topicId", String.valueOf(topicId))
+                .cookie(viewer))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[0].id").value(liked))
+        .andExpect(jsonPath("$.items[1].id").value(plain))
+        .andExpect(jsonPath("$.items[0].topic.name").value("면접"));
+    // 비로그인도 볼 수 있고 차단 조건만 빠진다.
+    mockMvc
+        .perform(get("/api/v1/community/posts/popular").param("topicId", String.valueOf(topicId)))
+        .andExpect(jsonPath("$.items.length()").value(3))
+        .andExpect(jsonPath("$.items[?(@.id == %d)]".formatted(blocked)).exists());
+    // 주제를 주지 않으면 지금처럼 모든 주제의 인기글이다.
+    mockMvc
+        .perform(get("/api/v1/community/posts/popular").cookie(viewer))
+        .andExpect(jsonPath("$.items[?(@.id == %d)]".formatted(otherTopic)).exists())
+        .andExpect(jsonPath("$.items[?(@.id == %d)]".formatted(noTopic)).exists());
+    mockMvc
+        .perform(get("/api/v1/community/posts/popular").param("topicId", "987654"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("TOPIC_NOT_FOUND"));
   }
 
   @Test

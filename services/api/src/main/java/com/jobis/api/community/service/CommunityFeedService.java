@@ -140,13 +140,23 @@ public class CommunityFeedService {
 
   /**
    * 작성 48시간 안의 글을 감쇠 점수 순으로 10개 보여 준다. 감쇠 점수 = (좋아요×3 + 댓글×2 + 조회) × 0.5^(경과 시간 / 24시간)이고
-   * 같으면 최신 글이 앞선다 (요구사항 5.14.1절). 지수 계산은 DB마다 다를 수 있어 서버에서 한다.
+   * 같으면 최신 글이 앞선다 (요구사항 5.14.1절). 지수 계산은 DB마다 다를 수 있어 서버에서 한다. 주제(topicId)를 주면 그 주제의 글만 같은
+   * 기준으로 고르고, 없는 주제는 404다 (WF-CMT-07).
    */
-  public PopularPosts getPopular(Long viewerId) {
+  public PopularPosts getPopular(Long viewerId, Long topicId) {
     Instant now = clock.instant();
-    List<CommunityPost> candidates =
-        postRepository.findPopularCandidates(
-            viewerId, now.minus(POPULAR_WINDOW), Limit.of(POPULAR_CANDIDATES));
+    Instant since = now.minus(POPULAR_WINDOW);
+    Limit candidateLimit = Limit.of(POPULAR_CANDIDATES);
+    List<CommunityPost> candidates;
+    if (topicId == null) {
+      candidates = postRepository.findPopularCandidates(viewerId, since, candidateLimit);
+    } else {
+      if (!topicRepository.existsById(topicId)) {
+        throw CommunityException.topicNotFound();
+      }
+      candidates =
+          postRepository.findPopularCandidatesByTopic(topicId, viewerId, since, candidateLimit);
+    }
     return new PopularPosts(
         candidates.stream()
             .sorted(

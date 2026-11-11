@@ -68,6 +68,18 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
   List<CommunityPost> findPopularCandidates(
       @Param("viewerId") Long viewerId, @Param("since") Instant since, Limit limit);
 
+  /** 한 주제의 인기글 후보. 조건·정렬은 {@link #findPopularCandidates}와 같다 (WF-CMT-07). */
+  @Query(
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic"
+          + " where p.topic.id = :topicId and p.createdAt >= :since and "
+          + VISIBLE_TO_VIEWER
+          + " order by (p.likeCount * 3 + p.commentCount * 2 + p.viewCount) desc, p.id desc")
+  List<CommunityPost> findPopularCandidatesByTopic(
+      @Param("topicId") Long topicId,
+      @Param("viewerId") Long viewerId,
+      @Param("since") Instant since,
+      Limit limit);
+
   @Query(
       "select p from CommunityPost p join fetch p.author left join fetch p.topic"
           + " where p.id = :id and "

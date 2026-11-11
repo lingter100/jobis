@@ -44,9 +44,12 @@ public class CommunityPostController {
     return feedService.getFeed(viewerId(member), sort, page, size);
   }
 
+  /** 인증 선택. topicId를 주면 그 주제의 인기글이다. */
   @GetMapping("/popular")
-  PopularPosts popular(@AuthenticationPrincipal AuthenticatedMember member) {
-    return feedService.getPopular(viewerId(member));
+  PopularPosts popular(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @RequestParam(required = false) Long topicId) {
+    return feedService.getPopular(viewerId(member), topicId);
   }
 
   /** 로그인 필요. 작성자가 아닌 회원이 그날(한국 날짜) 처음 열 때만 조회 수가 1 오른다. */
