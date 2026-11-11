@@ -108,6 +108,8 @@ def client(queue, tmp_path, monkeypatch):
     con.commit()
     engine = recommend.Recommender(con, list_job_postings(con, since=date.today()), None, facts={})
     monkeypatch.setattr(main, "_recommend", lambda c, p, limit: (engine, engine.recommend(c, p, limit)))
+    # 화면 후보를 받는 순위·설명 경로도 수집 DB 대신 같은 시험용 색인을 쓴다(수집 DB가 없는 CI에서 503이 되지 않게)
+    monkeypatch.setattr(main, "_engine", lambda: engine)
     monkeypatch.setattr(main, "RERANK_WAIT_SEC", 3.0)
     monkeypatch.setattr(main, "NL_WORKER_TOKEN_SHA256", worker_auth.digest(TOKEN))
     return TestClient(main.app)
