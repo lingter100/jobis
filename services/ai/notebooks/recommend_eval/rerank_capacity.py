@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "scripts")]  # GPU 서버에서는 같은 폴더, 저장소에서는 scripts/
-from nl_query_worker import Model, explain_targets, rerank_messages  # noqa: E402
+from nl_query_worker import Model, explain_targets, rerank_messages
 
 
 def waits(model, requests, chunk):

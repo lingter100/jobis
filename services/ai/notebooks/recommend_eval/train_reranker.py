@@ -6,6 +6,8 @@
 - 손실: 교사 점수/10에 대한 MSE + 같은 구직자 안 모든 쌍의 점수 차이를 맞추는 MarginMSE(Hofstätter et al., 2020).
 - 구직자 단위 90/10으로 나눠 검증 nDCG@10(교사 점수를 등급으로)이 가장 높은 epoch를 저장한다.
 - 점수 출력은 rerank_llm.py와 같은 형식({"key", "score"} 0~10)이라 run_eval.py --rerank로 그대로 평가한다.
+- --site-format (EXP-0177): 쌍의 글을 서버가 작업자에게 보내는 형식(app/rerank.py의 seeker_text·posting_text)으로 만든다.
+  서비스에서 순위를 매길 때 받는 글과 학습한 글의 형식을 맞추기 위한 것이다. 같은 폴더나 app/에 rerank.py가 있어야 한다.
 """
 import argparse
 import json
@@ -35,6 +37,23 @@ def doc_text(posting):
     return "\n".join(parts)
 
 
+def site_pair(row):
+    """학습 후보 한 쌍을 서버 형식의 (구직자 글, 공고 요약)으로 바꾼다. 학습 자료에 없는 경력 수준은 '정보 없음'으로 나온다."""
+    try:
+        from rerank import posting_text, seeker_text  # GPU 서버: 같은 폴더
+    except ImportError:
+        from app.rerank import posting_text, seeker_text  # 저장소
+    persona, posting = row["persona"], row["posting"]
+    positions = posting["positions"]
+    item = {"companyName": posting["company"], "companyType": posting.get("companyType"), "title": posting["title"],
+            "positions": [{"id": i, "employmentTypes": p.get("employmentTypes") or []} for i, p in enumerate(positions)],
+            "recommendation": {"positions": [{"id": i, "rowId": i, "name": p["name"], "category": p["category"],
+                                              "location": p.get("location")} for i, p in enumerate(positions)]}}
+    facts = {i: {"requirements": p.get("requirements") or [], "preferred": p.get("preferred") or [],
+                 "location": p.get("location")} for i, p in enumerate(positions)}
+    return seeker_text(persona["conditions"], persona["profile"]), posting_text(item, facts.get)
+
+
 def load(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").split("\n") if line.strip()]
 
@@ -59,6 +78,7 @@ def main():
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--seed", type=int, default=20261027)
     ap.add_argument("--keep-layers", type=int, help="EXP-0038: 인코더 앞 N층만 남기고 학습 (층 줄이기)")
+    ap.add_argument("--site-format", action="store_true", help="EXP-0177: 서버가 보내는 글 형식으로 학습·점수")
     a = ap.parse_args()
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -74,8 +94,14 @@ def main():
     rows = load(a.candidates)
 
     def logits(batch, train=False):
-        enc = tok([query_text(r["persona"]) for r in batch], [doc_text(r["posting"]) for r in batch], truncation="only_second",
-                  max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
+        if a.site_format:
+            pairs = [site_pair(r) for r in batch]
+            # 구직자 글이 길 수 있어 긴 쪽부터 자른다(서비스의 점수 계산과 같다)
+            enc = tok([q for q, _ in pairs], [d for _, d in pairs], truncation="longest_first",
+                      max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
+        else:
+            enc = tok([query_text(r["persona"]) for r in batch], [doc_text(r["posting"]) for r in batch], truncation="only_second",
+                      max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
         with torch.autocast(dev, dtype=torch.bfloat16, enabled=dev == "cuda"):
             out = model(**enc).logits.squeeze(-1).float()
         return out
