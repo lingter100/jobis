@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 커뮤니티 글 검색 (S15P31B103-288, EXP-0175). 제목·본문·주제 이름을 띄어쓰기와 대소문자 없이 찾고, 자판을 잘못 두고 친 검색어(tkrhk →
+ * 커뮤니티 글 검색 (S15P31B103-288, EXP-0178). 제목·본문·주제 이름을 띄어쓰기와 대소문자 없이 찾고, 자판을 잘못 두고 친 검색어(tkrhk →
  * 사과, ㅓㅁㅍㅁ → java)도 함께 찾는다. 결과가 없으면 이름이 비슷한 주제를 제안한다. 노출 조건은 피드와 같다. 로그인 필요.
  */
 @Service

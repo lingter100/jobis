@@ -161,7 +161,7 @@ class CommunityPostSearchIntegrationTest {
         .andExpect(status().isUnauthorized());
   }
 
-  /** 띄어쓰기 무시 (EXP-0175): 공백을 지우고 비교한다. */
+  /** 띄어쓰기 무시 (EXP-0178): 공백을 지우고 비교한다. */
   @Test
   void spacingIsIgnoredOnBothSides() throws Exception {
     long spaced = createPost(writer, "면접 후기 모음", "본문", null);
@@ -179,7 +179,7 @@ class CommunityPostSearchIntegrationTest {
         .andExpect(jsonPath("$.items[0].id").value(topic));
   }
 
-  /** 자판 변환 (EXP-0175): 영문 자판으로 친 한글과 한글 자판으로 친 영문도 찾고, 바꾼 검색어를 알려 준다. */
+  /** 자판 변환 (EXP-0178): 영문 자판으로 친 한글과 한글 자판으로 친 영문도 찾고, 바꾼 검색어를 알려 준다. */
   @Test
   void keyboardLayoutMistakesAreAlsoSearched() throws Exception {
     long apple = createPost(writer, "사과 농장 면접", "본문", null);
@@ -204,7 +204,7 @@ class CommunityPostSearchIntegrationTest {
         .andExpect(jsonPath("$.items.length()").value(1));
   }
 
-  /** 주제 제안 (EXP-0175): 결과가 없을 때만 자모 편집 거리가 가까운 주제를 준다. */
+  /** 주제 제안 (EXP-0178): 결과가 없을 때만 자모 편집 거리가 가까운 주제를 준다. */
   @Test
   void similarTopicsAreSuggestedOnlyWhenNothingIsFound() throws Exception {
     createPost(writer, "최종 합격", "본문", "삼성전자");

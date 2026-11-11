@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * EXP-0175 검색 품질 측정 (S15P31B103-288). 합성 글 12개와 고정 검색어 20개로 범주별 성공률·재현율·정밀도와 주제 제안 적중률을 잰다. 판정을
+ * EXP-0178 검색 품질 측정 (S15P31B103-288). 합성 글 12개와 고정 검색어 20개로 범주별 성공률·재현율·정밀도와 주제 제안 적중률을 잰다. 판정을
  * 하지 않는 측정용이며 결과는 target/search-eval/result.json과 표준 출력(SEARCH_EVAL)에 남긴다. 기준선과 변경 후를 같은 코드로 잰다.
  */
 @SpringBootTest
@@ -170,7 +170,7 @@ class CommunitySearchEvaluationTest {
     summary.put("meanRecall", mean(rows, "recall"));
     summary.put("meanPrecision", mean(rows, "precision"));
     Map<String, Object> report = new LinkedHashMap<>();
-    report.put("experiment", "EXP-0175");
+    report.put("experiment", "EXP-0178");
     report.put("summary", summary);
     report.put("cases", rows);
 

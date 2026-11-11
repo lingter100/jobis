@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-/** 두벌식 자판 변환과 자모 편집 거리 (S15P31B103-288, EXP-0175) */
+/** 두벌식 자판 변환과 자모 편집 거리 (S15P31B103-288, EXP-0178) */
 class HangulTextTest {
 
   @Test
