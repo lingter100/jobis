@@ -9,6 +9,7 @@ import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
 import { COMMUNITY_DEFAULT_SORT, COMMUNITY_SORT_OPTIONS } from "@/features/community/constants";
+import { MobilePopularPosts } from "@/features/community/components/PopularPosts";
 import { PostListItem } from "@/features/community/components/PostListItem";
 import type {
   CommunityFeedPage,
@@ -149,6 +150,8 @@ export function CommunityFeed() {
       <p className="mt-2 mb-6 text-sm leading-6 text-[#667085]">
         취업 준비 경험과 궁금한 점을 함께 나눠 보세요.
       </p>
+
+      <MobilePopularPosts />
 
       <div className="mb-2 flex items-center gap-2 border-b border-[#dce2e8]">
         <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">

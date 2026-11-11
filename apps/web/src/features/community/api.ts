@@ -203,7 +203,9 @@ export const communityApi = {
   },
 
   /** 사이드바 "지금 인기 있는 글": 최근 48시간 작성 글 중 상위 10개 */
-  getPopular() {
-    return request<{ items: CommunityPopularPost[] }>("/api/v1/community/posts/popular");
+  /** topicId를 주면 그 주제의 인기글이다. */
+  getPopular(topicId?: number) {
+    const query = topicId === undefined ? "" : `?topicId=${topicId}`;
+    return request<{ items: CommunityPopularPost[] }>(`/api/v1/community/posts/popular${query}`);
   },
 };
