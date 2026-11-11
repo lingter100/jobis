@@ -16,6 +16,7 @@ import {
   applyRerankExplanations,
   applyRerankScores,
   RERANK_POOL_COUNT,
+  EXPLAIN_FIRST_COUNT,
   SHOWN_COUNT,
   type RecommendConditions,
   type RecommendedPosting,
@@ -206,16 +207,21 @@ export function RecommendWorkspace() {
         if (scores) {
           // 순위는 바로 보여 주고, 판단·근거는 준비되는 대로 같은 공고에 채운다
           const version = (resultVersion.current += 1);
+          const { conditions: asked, profile } = lastRequest;
           setExplaining(true);
-          rerankExplanations(lastRequest.conditions, lastRequest.profile, next.items)
-            .then((explanations) => {
-              if (resultVersion.current !== version) return;
-              setResult((current) =>
-                current
-                  ? { ...current, items: applyRerankExplanations(current.items, explanations) }
-                  : current,
-              );
-            })
+          // 위쪽 공고부터 받는다. 사람이 많을 때 모두의 위쪽 설명이 먼저 채워지고, 아래쪽은 그 뒤에 온다.
+          const fill = async (part: RecommendedPosting[]) => {
+            if (!part.length || resultVersion.current !== version) return;
+            const explanations = await rerankExplanations(asked, profile, part);
+            if (resultVersion.current !== version) return;
+            setResult((current) =>
+              current
+                ? { ...current, items: applyRerankExplanations(current.items, explanations) }
+                : current,
+            );
+          };
+          fill(next.items.slice(0, EXPLAIN_FIRST_COUNT))
+            .then(() => fill(next.items.slice(EXPLAIN_FIRST_COUNT)))
             .catch(() => undefined)
             .finally(() => {
               if (resultVersion.current === version) setExplaining(false);
@@ -541,7 +547,7 @@ export function RecommendWorkspace() {
                       <p className="flex flex-wrap items-center gap-1.5">
                         <Bot aria-hidden className="size-4 text-primary" />
                         <span className="font-semibold text-primary">
-                          AI 적합도 {rec.ai.score}/10
+                          AI 적합도 {Math.round(rec.ai.score * 10) / 10}/10
                         </span>
                         <span className="text-[#888]">(기본 순서 {rec.ai.baseRank}위)</span>
                         {rec.ai.reason && <span>· {rec.ai.reason}</span>}

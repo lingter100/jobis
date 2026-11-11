@@ -162,9 +162,14 @@ function rerankCandidates(pool: RecommendedPosting[]) {
         location: position.location,
       })),
       keywordMatched: item.recommendation.keywordMatched === true,
+      // 설명을 받을 때 화면에 보이는 점수를 알려 주어 문장이 점수와 어긋나지 않게 한다 (EXP-0177)
+      ...(item.recommendation.ai ? { ai: { score: item.recommendation.ai.score } } : {}),
     },
   }));
 }
+
+/** 순위가 나온 뒤 먼저 설명을 받는 공고 수. 나머지는 그 뒤에 받아, 사람이 많아도 위쪽 공고의 설명이 먼저 온다 */
+export const EXPLAIN_FIRST_COUNT = 10;
 
 /**
  * AI 정밀 추천의 순위 (EXP-0176): 화면이 이미 받은 후보를 보내 다시 정한 순서와 점수만 받는다.
