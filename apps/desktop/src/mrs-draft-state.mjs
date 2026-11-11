@@ -359,6 +359,23 @@ export function buildMrsDraftPlan({
       "PC_DRAFT_UNAPPROVED_CHANGE");
     defaults.push({ path, kind: "SITE_DEFAULT" });
   }
+  // 저장본에 비어 있던 탭 선택 칸에 화면이 기본 선택지를 넣는 경우가 있다(예: 본교/분교).
+  // 앱은 승인 칸만 쓰므로, 빈 값에서 공개 설정의 탭 선택지로 바뀐 것만 같은 미확인 기본값으로 다룬다.
+  if (target.step === "2") {
+    const leaves = (value, path, out) => {
+      if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) leaves(item, [...path, key], out);
+      else if (typeof value === "string" && value !== "") out.push(path);
+      return out;
+    };
+    for (const path of leaves(without(next, [...fields, ...defaults]), [], [])) {
+      const old = at(previous, path);
+      if (old !== undefined && old !== null && old !== "") continue;
+      let spec;
+      try { spec = confirmedMrsComplex(before.config, path.join(".")); } catch { continue; }
+      if (spec.mode === "tab" && spec.options.filter((o) => String(o.value) === at(next, path)).length === 1)
+        defaults.push({ path, kind: "SITE_DEFAULT" });
+    }
+  }
   require(equal(
     without(previous, [...fields, ...defaults]),
     without(next, [...fields, ...defaults]),
