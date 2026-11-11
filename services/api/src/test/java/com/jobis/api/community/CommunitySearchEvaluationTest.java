@@ -70,7 +70,7 @@ class CommunitySearchEvaluationTest {
           new Case("S", "자기 소개서", Set.of("P4", "P12"), null),
           new Case("S", "springboot", Set.of("P11"), null),
           new Case("K", "tkrhk", Set.of("P1"), null),
-          new Case("K", "austjq", Set.of("P1", "P2", "P3"), null),
+          new Case("K", "auswjq", Set.of("P1", "P2", "P3"), null),
           new Case("K", "zkzkdh", Set.of("P9"), null),
           new Case("K", "vhxmvhffldh", Set.of("P10"), null),
           new Case("E", "ㅓㅁㅍㅁ", Set.of("P6"), null),
