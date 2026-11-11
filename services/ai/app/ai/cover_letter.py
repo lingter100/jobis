@@ -14,6 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 logger = logging.getLogger(__name__)
 
+_MIN_COMPLETION_TOKENS = 2_000
+_MAX_COMPLETION_TOKENS = 12_000
+_MIN_TRUNCATION_RECOVERY_TOKENS = 4_000
+
 ShortText = Annotated[str, Field(min_length=1, max_length=1_000)]
 FactText = Annotated[str, Field(min_length=1, max_length=500)]
 SkillText = Annotated[str, Field(min_length=1, max_length=100)]
@@ -205,6 +209,17 @@ def _usage_details(payload: object) -> tuple[int | None, int | None]:
     return (
         completion_tokens if isinstance(completion_tokens, int) else None,
         reasoning_tokens if isinstance(reasoning_tokens, int) else None,
+    )
+
+
+def _completion_token_budget(max_length: int) -> int:
+    return min(_MAX_COMPLETION_TOKENS, max(_MIN_COMPLETION_TOKENS, (max_length or 1_000) * 2))
+
+
+def _truncation_recovery_budget(primary_budget: int) -> int:
+    return min(
+        _MAX_COMPLETION_TOKENS,
+        max(_MIN_TRUNCATION_RECOVERY_TOKENS, primary_budget * 2),
     )
 
 
@@ -447,7 +462,12 @@ class GmsCoverLetterClient:
             base_url=os.environ.get("GMS_BASE_URL", cls.DEFAULT_BASE_URL),
         )
 
-    def _request_payload(self, input_payload: dict, max_length: int) -> dict:
+    def _request_payload(
+        self,
+        input_payload: dict,
+        max_length: int,
+        completion_token_budget: int | None = None,
+    ) -> dict:
         mode_instructions = _REVISE_INSTRUCTIONS if input_payload.get("mode") == "revise" else _DRAFT_INSTRUCTIONS
         instructions = _BASE_INSTRUCTIONS + "\n\n" + mode_instructions
         if input_payload.get("correction"):
@@ -462,7 +482,7 @@ class GmsCoverLetterClient:
                     "content": json.dumps(input_payload, ensure_ascii=False, separators=(",", ":")),
                 },
             ],
-            "max_completion_tokens": min(12_000, max(2_000, (max_length or 1_000) * 2)),
+            "max_completion_tokens": completion_token_budget or _completion_token_budget(max_length),
             "reasoning_effort": "low",
             "response_format": {
                 "type": "json_schema",
@@ -483,13 +503,15 @@ class GmsCoverLetterClient:
         request_id: str,
         deadline: float,
         stage: str,
+        *,
+        completion_token_budget: int | None = None,
     ) -> tuple[RawGenerationResult, dict, int]:
         remaining_seconds = deadline - time.monotonic()
         if remaining_seconds <= 0:
             _log_failure(request_id, f"{stage}_timeout")
             raise CoverLetterGenerationError(503, "COVER_LETTER_AI_UNAVAILABLE")
 
-        request_payload = self._request_payload(input_payload, max_length)
+        request_payload = self._request_payload(input_payload, max_length, completion_token_budget)
         try:
             response = await client.post(
                 self.base_url + "/chat/completions",
@@ -539,6 +561,65 @@ class GmsCoverLetterClient:
             raise CoverLetterGenerationError(502, "COVER_LETTER_AI_SCHEMA_MISMATCH") from None
         return raw, provider_payload, response.status_code
 
+    async def _generate_with_truncation_recovery(
+        self,
+        client: httpx.AsyncClient,
+        headers: dict[str, str],
+        input_payload: dict,
+        max_length: int,
+        request_id: str,
+        deadline: float,
+        stage: str,
+        *,
+        allow_recovery: bool,
+        primary_completion_token_budget: int | None = None,
+    ) -> tuple[RawGenerationResult, dict, int, bool]:
+        default_budget = _completion_token_budget(max_length)
+        primary_budget = min(
+            _MAX_COMPLETION_TOKENS,
+            max(default_budget, primary_completion_token_budget or default_budget),
+        )
+        try:
+            result = await self._generate_once(
+                client,
+                headers,
+                input_payload,
+                max_length,
+                request_id,
+                deadline,
+                stage,
+                completion_token_budget=primary_budget,
+            )
+            return (*result, False)
+        except CoverLetterGenerationError as error:
+            recovery_budget = _truncation_recovery_budget(primary_budget)
+            if (
+                not allow_recovery
+                or error.code != "COVER_LETTER_AI_OUTPUT_TRUNCATED"
+                or recovery_budget <= primary_budget
+            ):
+                raise
+
+        logger.warning(
+            "자소서 AI 출력 한도 복구 재시도. request_id=%s stage=%s "
+            "primary_completion_tokens=%s recovery_completion_tokens=%s",
+            request_id,
+            stage,
+            primary_budget,
+            recovery_budget,
+        )
+        result = await self._generate_once(
+            client,
+            headers,
+            input_payload,
+            max_length,
+            request_id,
+            deadline,
+            f"{stage}_truncation_recovery",
+            completion_token_budget=recovery_budget,
+        )
+        return (*result, True)
+
     async def generate(
         self,
         request: CoverLetterGenerationRequest,
@@ -556,7 +637,12 @@ class GmsCoverLetterClient:
             timeout=self.timeout_seconds,
             transport=self.transport,
         ) as client:
-            raw, provider_payload, provider_status = await self._generate_once(
+            (
+                raw,
+                provider_payload,
+                provider_status,
+                truncation_recovery_used,
+            ) = await self._generate_with_truncation_recovery(
                 client,
                 headers,
                 input_payload,
@@ -564,6 +650,7 @@ class GmsCoverLetterClient:
                 request_id,
                 deadline,
                 "generation",
+                allow_recovery=True,
             )
             try:
                 answer = raw.answer.strip()
@@ -572,7 +659,7 @@ class GmsCoverLetterClient:
                 character_count = _utf16_length(answer)
                 correction_reasons = _correction_reasons(raw, request, character_count, minimum_length)
                 corrected = False
-                attempts = 1
+                attempts = 1 + int(truncation_recovery_used)
                 if correction_reasons and not raw.missing_information:
                     correction_payload = dict(input_payload)
                     correction_payload["currentAnswer"] = answer
@@ -580,7 +667,12 @@ class GmsCoverLetterClient:
                         "reasons": correction_reasons,
                         "currentCharacterCount": character_count,
                     }
-                    raw, provider_payload, provider_status = await self._generate_once(
+                    (
+                        raw,
+                        provider_payload,
+                        provider_status,
+                        correction_recovery_used,
+                    ) = await self._generate_with_truncation_recovery(
                         client,
                         headers,
                         correction_payload,
@@ -588,12 +680,18 @@ class GmsCoverLetterClient:
                         request_id,
                         deadline,
                         "content_correction",
+                        allow_recovery=not truncation_recovery_used,
+                        primary_completion_token_budget=(
+                            _truncation_recovery_budget(_completion_token_budget(request.max_length))
+                            if truncation_recovery_used
+                            else None
+                        ),
                     )
                     answer = raw.answer.strip()
                     if not answer:
                         raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
                     corrected = True
-                    attempts = 2
+                    attempts += 1 + int(correction_recovery_used)
 
                 answer, trimmed = _fit_answer(answer, request.max_length or 1_000)
                 character_count = _utf16_length(answer)
