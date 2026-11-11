@@ -17,7 +17,15 @@ export class ProtectedStore {
       if (!(encrypted instanceof Uint8Array)) throw new Error("PC_STORAGE_ENCRYPTION_FAILED");
       await mkdir(this.directory, { recursive: true });
       const path = this.path(key), temporary = path + ".next";
-      await writeFile(temporary, encrypted, { mode: 0o600 });await rename(temporary, path);
+      await writeFile(temporary, encrypted, { mode: 0o600 });
+      // Windows는 백신·색인 검사가 방금 쓴 파일을 잠깐 잡으면 rename이 EPERM/EBUSY로 실패한다. 같은 임시 파일로 짧게 다시 시도한다.
+      for (let attempt = 0; ; attempt++) {
+        try { await rename(temporary, path); break; }
+        catch (e) {
+          if (!["EPERM", "EBUSY", "EACCES"].includes(e.code) || attempt >= 6) throw e;
+          await new Promise(resolve => setTimeout(resolve, 40 * (attempt + 1)));
+        }
+      }
     });this.queue = operation.catch(() => {});return operation;
   }
   async remove(key) { await this.queue;await unlink(this.path(key)).catch(e => { if (e.code !== "ENOENT") throw e; }); }
