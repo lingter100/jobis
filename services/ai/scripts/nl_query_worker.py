@@ -153,6 +153,17 @@ def score_only(text):
     return score if score is not None and 0 <= score <= 10 else None
 
 
+def explain_count(requests, top):
+    """한 묶음에 든 요청 수에 따라 요청마다 설명할 후보 수를 정한다.
+
+    생성 시간은 후보 수보다 설명 문장의 길이에 묶인다(EXP-0176: 8건 묶음 4초대의 대부분이 설명 생성).
+    혼자면 top개, 2~3건이면 절반, 4건 이상이면 3개만 설명해 여럿이 함께 쓸 때의 대기를 줄인다.
+    """
+    if requests <= 1:
+        return top
+    return min(top, max(3, top // 2)) if requests <= 3 else min(top, 3)
+
+
 def explain_targets(scores, sizes, top):
     """요청별로 점수 상위 top개(동점은 기본 순서) 후보의 전체 위치를 돌려준다. 점수 없는 후보는 뺀다."""
     targets, at = [], 0
@@ -230,7 +241,8 @@ class Model:
             scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in full]
             scores, targets = [x["score"] for x in scored], []
         else:
-            targets = explain_targets(scores, [len(postings) for _, postings in requests], self.explain_top)
+            targets = explain_targets(scores, [len(postings) for _, postings in requests],
+                                      explain_count(len(requests), self.explain_top))
         if targets:
             full = self.llm.chat([prompts[i] for i in targets], self._rerank_params, use_tqdm=False)
             for i, out in zip(targets, full):

@@ -302,3 +302,6 @@ def test_worker_reads_score_from_truncated_output_and_picks_top_candidates():
     assert worker.explain_targets(scores, [4, 3], 2) == [1, 2, 4, 6]
     assert worker.explain_targets(scores, [4, 3], 0) == []
     assert worker.explain_targets(scores, [4, 3], 10) == [0, 1, 2, 4, 6]
+    # 한 묶음의 요청이 많을수록 설명하는 후보를 줄인다
+    assert [worker.explain_count(n, 10) for n in (1, 2, 3, 4, 8)] == [10, 5, 5, 3, 3]
+    assert [worker.explain_count(n, 2) for n in (1, 2, 8)] == [2, 2, 2] and worker.explain_count(5, 0) == 0
