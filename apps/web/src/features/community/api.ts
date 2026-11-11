@@ -86,6 +86,15 @@ export const communityApi = {
     return request<CommunityFeedPage>(`/api/v1/community/posts?${query}`);
   },
 
+  /** 로그인 필요. 제목·본문·주제 이름 검색, 최신순 (S15P31B103-288) */
+  searchPosts(
+    q: string,
+    { page, size = COMMUNITY_FEED_PAGE_SIZE }: { page: number; size?: number },
+  ) {
+    const query = new URLSearchParams({ q, page: String(page), size: String(size) });
+    return request<CommunityFeedPage>(`/api/v1/community/posts/search?${query}`);
+  },
+
   /** 로그인 필요. 주제 자동완성: 검색어를 포함하는 주제를 보이는 글이 많은 순으로 최대 10개 */
   searchTopics(query: string, limit = 10) {
     const params = new URLSearchParams({ q: query, limit: String(limit) });
