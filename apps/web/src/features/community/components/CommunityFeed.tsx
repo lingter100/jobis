@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Pencil } from "lucide-react";
 
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { communityApi } from "@/features/community/api";
@@ -228,27 +229,49 @@ export function CommunityFeed() {
             )}
           </p>
         ) : (
-          <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">
-            {COMMUNITY_SORT_OPTIONS.map((option) => {
-              const selected = option.value === sort;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => changeSort(option.value)}
-                  className={cn(
-                    "inline-flex min-h-11 items-center border-b-2 px-3.5 text-sm",
-                    selected
-                      ? "border-primary font-semibold text-primary"
-                      : "border-transparent text-[#555] hover:text-primary",
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
+          <>
+            {/* 모바일은 내 활동·차단 관리 링크와 한 줄에 두려고 정렬을 선택 목록으로 고른다. */}
+            <div className="lg:hidden">
+              <NativeSelect
+                aria-label="글 정렬"
+                size="sm"
+                value={sort}
+                onChange={(event) => changeSort(event.target.value as CommunityPostSort)}
+                className="font-semibold text-[#17202a]"
+              >
+                {COMMUNITY_SORT_OPTIONS.map((option) => (
+                  <NativeSelectOption key={option.value} value={option.value}>
+                    {option.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+            <div
+              role="group"
+              aria-label="글 정렬"
+              className="hidden flex-wrap items-center gap-1.5 lg:flex"
+            >
+              {COMMUNITY_SORT_OPTIONS.map((option) => {
+                const selected = option.value === sort;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => changeSort(option.value)}
+                    className={cn(
+                      "inline-flex min-h-11 items-center border-b-2 px-3.5 text-sm",
+                      selected
+                        ? "border-primary font-semibold text-primary"
+                        : "border-transparent text-[#555] hover:text-primary",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
         {/* PC는 사이드바에서, 모바일은 여기서 내 활동·차단 목록으로 간다. */}
         {!isGuest && (
