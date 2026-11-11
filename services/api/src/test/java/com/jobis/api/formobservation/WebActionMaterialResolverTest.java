@@ -51,6 +51,20 @@ class WebActionMaterialResolverTest {
   private static Map<String,Object> boundProfile(String row,String key,String label,String text) {
     return Map.of("kind","profile","materialRef","profile:"+row+":"+key,"rowId",row,"fieldKey",key,"label",label,"text",text);
   }
+  @Test void siteProtocolFieldHintSelectsOfficialFieldInsideAllocatedRecordOnly() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급"),WebActionInput.Element.class);
+    var title=boundProfile(row,"jobTitle","경력 · 승인 회사 · 직위·직무","private-title");
+    var materials=List.of(boundProfile(row,"company","경력 · 승인 회사 · 회사명","private-company"),title);
+    var hint=new WebActionSourceInput.FieldHint(null,"경력","jobTitle");
+    assertThat(resolver.select(field,materials,"profile:"+row,hint,value->{throw new AssertionError("No model request expected");})).isSameAs(title);
+    verifyNoInteractions(gateway);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    // 다른 구분의 같은 이름 필드나 배정되지 않은 이력은 연결 정보만으로 고르지 않는다.
+    assertThatThrownBy(()->resolver.select(field,materials,"profile:"+row,new WebActionSourceInput.FieldHint(null,"활동","jobTitle"),value->{}))
+        .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(field,materials,null,hint,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+  }
   @Test void approvedRecordExactCanonicalFieldIsSelectedBeforeModelWithoutChangingOriginal() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name","학위·학교 구분","options",List.of("고등학교","학사")),WebActionInput.Element.class);
