@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { AgentError } from './agent-client.mjs';
 import { inputAuthenticationRequired } from './input-authentication.mjs';
-import { inputReadOrigins } from './input-site-session.mjs';
+import { inputReadOrigins,inputSessionPolicy,captureInputState,InputSiteSessions } from './input-site-session.mjs';
 import { captureGenericActionPage } from './generic-action-observer.mjs';
 import { executeGenericAction,genericActionMaterialTarget } from './generic-action-executor.mjs';
 import { verifyGenericRequest } from './generic-request-validator.mjs';
@@ -346,6 +346,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       sequence++;
       await coverage.observe(snapshot,sequence);
       const observation=snapshot.observation;
+      // 연장 제어를 누른 다음 관찰에서, 사이트가 새로 발급한 인증·만료 시각을 그대로 보호 저장소에 반영한다. 시각을 만들거나 늘리지 않는다.
+      if(journal.sessionExtensionClicked){
+        delete journal.sessionExtensionClicked;
+        try{await new InputSiteSessions(store).save(device,job.applicationUrl,await captureInputState(session.page,inputSessionPolicy(job.applicationUrl)));
+          journal.sessionExtensionsSaved=(journal.sessionExtensionsSaved??0)+1;}catch{}
+      }
       const deferredRefs=coverage.currentFields(snapshot).filter(field=>!field.required&&
         ['ambiguous','unavailable'].includes(field.status)&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
         (journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey&&
@@ -357,7 +363,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       exhaustedAdds.push(...(protocol?.exhaustedAddControls?.(snapshot,approvedMaterials,journal.acknowledgedOperations??[])??[]));
       const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
       const preservedChoices=await genericPreservedChoiceObservation(snapshot,availableObservation);
-      const decisionObservation=genericExistingChoiceFocus(genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot)),journal.pendingChoiceFocus,coverage.currentFields(snapshot));
+      const baseDecisionObservation=genericExistingChoiceFocus(genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot)),journal.pendingChoiceFocus,coverage.currentFields(snapshot));
+      // 사이트 기본 선택이 승인 원본과 다르다고 확인된 직후 한 번은 같은 선택 묶음의 다른 옵션만 보여 준다(기존 선택 보존 때문에 평소에는 숨겨진다). 어느 옵션이 맞는지는 정하지 않는다.
+      const optionFocus=journal.pendingOptionFocus?observation.elements.filter(e=>{const b=snapshot.targets.get(e.ref)?.protocolBinding;
+        return b?.name===journal.pendingOptionFocus.bindingName&&!!b.option&&e.checked!==true&&!e.disabled;}):[];
+      // 사이트 로그인 만료가 가까우면 한 번은 연장 제어만 보여 준다. 누르는 동작은 일반 행동과 같은 허가·검사를 거친다.
+      const extensionRef=optionFocus.length?null:await protocol?.sessionExtensionRef?.(snapshot)??null;
+      const extensionFocus=extensionRef?baseDecisionObservation.elements.filter(e=>e.ref===extensionRef&&!e.disabled):[];
+      if(extensionFocus.length)history.push(JSON.stringify({event:'session_maintenance',ref:extensionRef,write_dispatched:false,
+        instruction:'The site login session is about to expire. Click this observed session extension control once, then continue the form.'}));
+      const decisionObservation=optionFocus.length?{...baseDecisionObservation,elements:optionFocus}:
+        extensionFocus.length?{...baseDecisionObservation,elements:extensionFocus}:baseDecisionObservation;
+      delete journal.pendingOptionFocus;
       delete journal.pendingFileFocus;
       delete journal.pendingChoiceFocus;
       journal.clickProgress=genericClickProgress(snapshot,journal.clickProgress);
@@ -395,6 +412,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         proposal.siteSessionId===journal.siteSessionId&&proposal.pageRevision===observation.pageRevision&&
         /^[a-f0-9]{64}$/.test(proposal.observationHash)&&proposal.inputAuthorized===false&&proposal.submissionAuthorized===false,'PC_INPUT_ACTION_PROPOSAL_CHANGED');
       validateGenericAction(proposal.suggestion,decisionObservation);
+      if(extensionFocus.length&&proposal.suggestion.action==='click'&&proposal.suggestion.element_ref===extensionRef)journal.sessionExtensionClicked=true;
       if(program.approvedMaterials)genericRequire(!proposal.approvedMaterials||
         genericPlanDigest(proposal.approvedMaterials)===genericPlanDigest(program.approvedMaterials),'PC_INPUT_MATERIAL_SCOPE_CHANGED');
       else approvedMaterials=proposal.approvedMaterials??approvedMaterials;
@@ -438,8 +456,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         }
       }
       if(!recoveryOnly&&program.allowedActions.includes('check')){
-        const choiceReview=genericExistingChoiceReview({action:proposal.suggestion.action,observation,
-          currentFields:coverage.currentFields(snapshot).filter(f=>!coverage.identityAmbiguous(snapshot,f.elementRef)),
+        // 사이트 규약이 '새 행의 사이트 기본 선택'이라고 표시한 선택은 저장·다음으로 넘어가기 전에도 승인 원본과 대조하게 한다.
+        const savingClick=!!protocol&&proposal.suggestion.action==='click'&&!!chosen&&
+          (GENERIC_DRAFT.test(chosen.name)||/^(?:다음|다음 단계|next|continue)$/i.test(chosen.name?.trim()??''));
+        const choiceReview=genericExistingChoiceReview({action:savingClick?'done':proposal.suggestion.action,observation,
+          currentFields:coverage.currentFields(snapshot).filter(f=>!coverage.identityAmbiguous(snapshot,f.elementRef)&&
+            (!savingClick||snapshot.targets.get(f.elementRef)?.protocolBinding?.siteDefault===true)),
           attempts:journal.existingChoiceReviews??[],remainingSteps:program.maxSteps-step-1});
         if(choiceReview){
           journal.existingChoiceReviews??=[];journal.existingChoiceReviews.push({...choiceReview,sequence,writeDispatched:false});
@@ -470,6 +492,28 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:queryPending?'verified_query_selection_pending':'verified_action_already_complete',
           ref:proposal.suggestion.element_ref,result:queryPending?'select_required':'already_verified',write_dispatched:false}));
         await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
+      }
+      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알리며, 반복되면 멈춘다.
+      if(proposal.suggestion.action==='click'&&protocol?.cappedRecordAdds?.(snapshot,approvedMaterials).includes(proposal.suggestion.element_ref)){
+        const pageUrl=session.page.url();journal.recordAddRejections??=[];
+        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<3,'PC_GENERIC_ADD_CONTROL_REPEATED');
+        journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
+          issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
+          instruction:'Every approved record of this section already has a row. Do not add another row. Fill the existing rows or continue with other sections.'}));
+        await persist('record_add_rejected');await snapshot.close();snapshot=null;continue;
+      }
+      // 승인 이력을 넣을 행을 추가하지 않고 저장·다음으로 넘어가려 하면 페이지마다 여덟 번까지 추가 제어를 알려 준다. 값이나 다음 행동을 대신 정하지 않는다.
+      if(proposal.suggestion.action==='click'&&protocol?.pendingRecordAdds&&(GENERIC_DRAFT.test(chosen.name)||/^(?:다음|다음 단계|next|continue)$/i.test(chosen.name?.trim()??''))){
+        const pendingAdds=protocol.pendingRecordAdds(snapshot,approvedMaterials,decisionObservation.elements),pageUrl=session.page.url();
+        journal.recordAddNudges??=[];
+        if(pendingAdds.length&&journal.recordAddNudges.filter(row=>row.pageUrl===pageUrl).length<8){
+          journal.recordAddNudges.push({sequence,pageUrl,refs:pendingAdds,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_not_entered',write_dispatched:false,
+            issues:pendingAdds.map(ref=>({ref,issue:'approved_record_rows_not_added'})),
+            instruction:'Approved history records for these sections are not entered yet. Use a listed add control to add a row and enter the approved record before saving or moving to the next step.'}));
+          await persist('record_add_reconsideration_pending');await snapshot.close();snapshot=null;continue;
+        }
       }
       const beforeNext=genericForwardNeedsComparison(proposal.suggestion,chosen,coverage.currentFields(snapshot));
       if(beforeNext||proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)){
@@ -528,6 +572,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const sourceScopeKey=materialTarget?coverage.scope(snapshot,materialTarget.element.ref):null;
       const sourceBinding=sourceScopeKey?journal.sourceBindings?.[sourceScopeKey]:undefined;
       let sourceAllocation;
+      // 사이트 규약이 아는 칸·공식 필드 연결만 알려 준다. 자료 선택과 이력 배정은 중앙이 한다.
+      const sourceFieldHint=materialTarget?protocol?.fieldHint?.(snapshot.targets.get(materialTarget.element.ref))??null:null;
       const bound=()=>({programId:program.id,sequence,siteSessionId:journal.siteSessionId,observationHash:proposal.observationHash,
         pageRevision:observation.pageRevision,action:proposal.suggestion,...(sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{})}:{}),
         ...(sourceAllocation?{sourceAllocationId:sourceAllocation.allocationId}:{})});
@@ -557,6 +603,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           throw error;
         }
         if(group){
+          const fieldHints=[...group.fieldRefs,...(group.otherOccupiedGroups??[]).flatMap(other=>other.fieldRefs)].flatMap(ref=>{
+            const hint=protocol?.fieldHint?.(snapshot.targets.get(ref));return hint?[{ref,...hint}]:[];});
+          if(fieldHints.length)group.fieldHints=fieldHints;
           genericRequire(typeof transport.allocateSource==='function','PC_GENERIC_SOURCE_ALLOCATION_UNAVAILABLE');
           journal.sourceGroupAttempts??=[];journal.sourceGroupAttempts.push({sequence,sourceScopeKey,observation:group,state:'pending',writeDispatched:false});
           const attempt=journal.sourceGroupAttempts.at(-1);await persist('source_group_pending');
@@ -587,7 +636,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
         checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,sourceAllocation,
-        resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,bound(),localSignal);
+        resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,{...bound(),...(sourceFieldHint?{sourceFieldHint}:{})},localSignal);
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
           return material;}catch(error){coverage.resolution(snapshot,proposal.suggestion.element_ref,error);throw error;}},
@@ -606,14 +655,30 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
         // 원본 값을 바꾸거나 선택지를 대신 확정하지 않는다.
         if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&
-          field&&chosen.valuePresent===false&&(chosen.role==='radio'||chosen.type==='radio')){
+          field&&(chosen.valuePresent===false||snapshot.targets.get(chosen.ref)?.protocolBinding?.siteDefault===true)&&
+          (chosen.role==='radio'||chosen.type==='radio')){
+          // 사이트가 미리 고른 기본 선택이 승인 원본과 다르면 같은 묶음의 다른 옵션을 재판단한다.
           journal.optionReconsiderations??=[];
           genericRequire(!journal.optionReconsiderations.some(row=>row.fieldKey===field.fieldKey&&row.progressVersion===progressVersion),
             'PC_GENERIC_OPTION_REQUIRES_USER');
           journal.optionReconsiderations.push({fieldKey:field.fieldKey,sequence,progressVersion,stateSha256:chosen.stateSha256,writeDispatched:false});
+          const rejectedBinding=snapshot.targets.get(chosen.ref)?.protocolBinding;
+          if(rejectedBinding?.siteDefault===true&&rejectedBinding.name)journal.pendingOptionFocus={bindingName:rejectedBinding.name};
           history.push(JSON.stringify({event:'validation_feedback',result:'selected_option_does_not_match_approved_material',ref:chosen.ref,
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
+        }
+        // 승인 자료로 확인되지 않은 선택 체크박스는 누르지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
+        if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&
+          chosen.valuePresent===false&&(chosen.role==='checkbox'||chosen.type==='checkbox')){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+          journal.optionalNoMaterial??=[];
+          genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
+          history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
+            instruction:'Leave this optional checkbox unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
+          await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
         if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&chosen.valuePresent===false){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,error);

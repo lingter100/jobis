@@ -440,3 +440,28 @@ export function confirmedMrsComplex(config,name) {
   const spec=[...group.fields,...(nested?mrsMajorFields(group,Number(nested[1])):[])].find(f=>f.path===match[2]);
   require(spec,'PC_DRAFT_MRS_UNSUPPORTED');return spec;
 }
+
+/** MRS 반복 항목의 칸이 중앙 승인 이력의 어느 공식 구분·필드인지 알려 준다. 값이나 이력은 정하지 않는다. */
+const profileFields={
+  careerGroupAnswers:['경력',{careerCriteriaCodeSn:'employmentType','workingPeriodAnswer.workingStatusCode':'workingStatus',
+    'workingPeriodAnswer.workingPeriod.startDate':'startDate','workingPeriodAnswer.workingPeriod.endDate':'endDate',
+    company:'company',department:'department',position:'jobTitle',assignedTask:'duties',retirementReason:'retirementReason'}],
+  'licenseGroupAnswer.licenseAnswers':['자격',{licenseInfo:'name',organization:'issuer',registNumber:'certificateNumber',acquireDate:'acquiredDate'}],
+  'languageGroupAnswer.languageExamAnswers':['어학',{languageExamInfo:'testName',registNumber:'registrationNumber',examDate:'testDate','examScore.score':'score'}],
+  awardAnswers:['수상',{awardName:'name',organization:'issuer',awardDate:'awardedDate',comment:'description'}],
+  educationAnswers:['교육',{educationName:'name',organization:'organization','educationPeriod.startDate':'startMonth',
+    'educationPeriod.endDate':'endMonth',time:'hours',comment:'description'}],
+  activityAnswers:['활동',{organization:'organization','activityPeriod.startDate':'startMonth','activityPeriod.endDate':'endMonth',
+    role:'role',contents:'description'}],
+};
+export const MRS_PROFILE_SECTIONS=Object.values(profileFields).map(([section])=>section);
+export function mrsProfileFieldHint(name){
+  if(typeof name!=='string')return null;
+  for(const [path,[section,fields]] of Object.entries(profileFields)){
+    if(!name.startsWith(path+'.'))continue;
+    const [row,...rest]=name.slice(path.length+1).split('.');
+    const fieldKey=/^\d+$/.test(row)&&Object.hasOwn(fields,rest.join('.'))?fields[rest.join('.')]:null;
+    return fieldKey?{section,fieldKey}:null;
+  }
+  return null;
+}

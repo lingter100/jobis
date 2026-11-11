@@ -27,12 +27,13 @@ export function genericCoverageSaveReady(coverage){
 /** 보호 journal만 갱신한다. DOM 원문이나 모델 입력은 바꾸지 않는다. */
 export function createGenericCoverage(state={schemaVersion:'generic-coverage-journal.v1',pages:[],fields:[]}){
   const frames=new Map(),current=new WeakMap(),omitted=new Set();
-  async function identity(target,signature){
+  async function identity(target,signature,fixedKey=null){
     let map=frames.get(target.frame);
     if(!map){map=await target.frame.evaluateHandle(()=>new WeakMap());frames.set(target.frame,map);}
-    const candidate=genericDigest(randomUUID());
-    const read=()=>target.handle.evaluate((element,{map,candidate,signature})=>{let value=map.get(element);
-      if(!value||value.signature!==signature){value={key:candidate,signature};map.set(element,value);}return value.key;},{map,candidate,signature});
+    // 사이트 규약이 준 고정 신원이 있으면 요소가 다시 그려져도 같은 묶음으로 이어 본다. 없으면 요소별 임의 신원을 쓴다.
+    const candidate=fixedKey??genericDigest(randomUUID());
+    const read=()=>target.handle.evaluate((element,{map,candidate,signature,fixed})=>{let value=map.get(element);
+      if(!value||value.signature!==signature||fixed&&value.key!==candidate){value={key:candidate,signature};map.set(element,value);}return value.key;},{map,candidate,signature,fixed:!!fixedKey});
     try{return await read();}catch(error){
       if(!/context|different|disposed/i.test(error.message))throw error;
       await map.dispose().catch(()=>{});map=await target.frame.evaluateHandle(()=>new WeakMap());frames.set(target.frame,map);return read();
@@ -103,7 +104,9 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         const owner=await snapshot.context.protocol?.owner?.(target)??await target.handle.evaluateHandle(genericFieldOwner);
         let scopeKey=null;
         try{if(await owner.evaluate(element=>!!element)){
-          scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}));
+          const fixedScope=snapshot.context.protocol?.scopeIdentity?.(target)??null;
+          scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}),
+            fixedScope?genericDigest({pageKey,frame:target.frameUrl,kind:'protocol_field_group',fixedScope}):null);
           target.coverageScope={map:frames.get(target.frame),key:scopeKey};
         }}finally{await owner.dispose();}
         const signature=genericDigest({pageKey,frame:target.frameUrl,tag:target.meta.tag,type:target.meta.type,

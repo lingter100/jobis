@@ -3,7 +3,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart,attachMrsTransfer} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
-import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
+import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection,mrsProfileFieldHint,MRS_PROFILE_SECTIONS} from './mrs-complex-fields.mjs';
 import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,readRetainedMrsComplex,
  describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat,isMrsDropdownAuxiliary} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
@@ -564,6 +564,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   addBelongsTo:(t,add)=>t.protocolBinding?.complex&&add.protocolBinding?.repeat?
     !add.protocolBinding.repeat.nested&&t.protocolBinding.rowIdentity.sn===add.protocolBinding.repeat.sn:null,
   owner:t=>t.protocolBinding?.complex?genericMrsComplexOwner(page,t):null,
+  // 검색 선택 뒤 행이 다시 그려져도 같은 행의 칸을 같은 이력 묶음으로 본다. 공개 양식의 묶음 번호와 저장 순서만 쓴다(전공 하위 행 제외).
+  scopeIdentity:t=>{const b=t?.protocolBinding;
+   return b?.complex&&b.rowIdentity&&b.complex.mode!=='major'&&!Number.isInteger(b.complex.majorIndex)&&Number.isInteger(b.rowIdentity.index)?
+    'mrs-row:'+b.rowIdentity.sn+':'+b.rowIdentity.index:null;},
   restoreRetained:async(previous,expected)=>{
    const b=expected?.protocol?.binding;
    if(!b?.complex||!['school','company','major','catalog'].includes(b.complex.mode))return null;
@@ -579,6 +583,28 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   allowImplicitDecimalStep:t=>t.protocolBinding?.complex?.mode==='number',
   validateMaterial:(t,material)=>verifyMrsMaterial(state,t,material),
   exhaustedAddControls:(snapshot,materials,acknowledged)=>exhaustedMrsMajorAdds(state,snapshot,materials,acknowledged),
+  // 승인 이력 수만큼 행이 이미 있는 묶음의 추가 제어(구분에 묶음이 하나뿐일 때만). 묶음 관찰의 근거라 화면 관찰에서는 빼지 않고 누르는 것만 막는다.
+  cappedRecordAdds:(snapshot,materials)=>[...snapshot.targets].filter(([,t])=>{const repeat=t.protocolBinding?.repeat;
+    if(!repeat||repeat.nested||!MRS_PROFILE_SECTIONS.includes(repeat.scope)||complexCatalog.filter(g=>g.scope===repeat.scope).length!==1)return false;
+    return new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&
+     m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size<=repeat.count;}).map(([ref])=>ref),
+  fieldHint:t=>t?.protocolBinding?.complex?mrsProfileFieldHint(t.protocolBinding.name):null,
+  // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.
+  sessionExtensionRef:async snapshot=>{
+   if(Date.now()-(state.sessionExtensionAt??0)<600000)return null;
+   const expires=Date.parse(await page.evaluate(()=>localStorage.getItem('session-expires')).catch(()=>null)??'');
+   if(!Number.isFinite(expires)||expires<=Date.now()||expires-Date.now()>90*60000)return null;
+   const hit=[...snapshot.targets].filter(([,t])=>t.meta?.tag==='button'&&t.meta.name?.trim()==='연장');
+   if(hit.length!==1)return null;
+   state.sessionExtensionAt=Date.now();return hit[0][0];},
+  // 승인 이력이 남았는데 그 종류의 행이 화면에 없으면 추가 제어를 알려 준다. 공개 양식의 묶음 범위와 승인 자료의 구분명이 같을 때만 센다.
+  pendingRecordAdds:(snapshot,materials,elements)=>{
+   const visible=new Set(elements.map(e=>e.ref)),out=[];
+   for(const [ref,t] of snapshot.targets){const repeat=t.protocolBinding?.repeat;if(!repeat||repeat.nested||!visible.has(ref))continue;
+    const records=new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size;
+    const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn)),saved=group?at(before,group.path.split('.')):null;
+    if(records>Math.max(repeat.count,Array.isArray(saved)?saved.length:0))out.push(ref);}
+   return out;},
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
   reconnect:async t=>{if(!t.protocolBinding?.complex)return false;await reconnectGenericMrsComplex(page,t);return true;},
   fill:async(t,text,check)=>{if(t.protocolBinding.question){await check();await t.handle.fill(text,{timeout:5000});return;}
