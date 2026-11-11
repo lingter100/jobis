@@ -142,6 +142,27 @@ def rerank_result(text):
             "reason": str(got.get("reason") or "")[:120], "evidence": str(got.get("evidence") or "")[:200]}
 
 
+SCORE_RE = re.compile(r'"score"\s*:\s*(\d{1,2})\s*[,}]')
+SCORE_TOKENS = 10   # {"score":10,"reason":" 까지 들어가는 길이. 점수 뒤 구분 문자까지 나와야 점수로 읽는다
+
+
+def score_only(text):
+    """점수까지만 생성한 출력에서 0~10 점수를 읽는다. 점수 뒤 구분 문자가 없으면(잘림) 점수 없음."""
+    found = SCORE_RE.search(text or "")
+    score = int(found.group(1)) if found else None
+    return score if score is not None and 0 <= score <= 10 else None
+
+
+def explain_targets(scores, sizes, top):
+    """요청별로 점수 상위 top개(동점은 기본 순서) 후보의 전체 위치를 돌려준다. 점수 없는 후보는 뺀다."""
+    targets, at = [], 0
+    for size in sizes:
+        ranked = sorted((i for i in range(at, at + size) if scores[i] is not None), key=lambda i: (-scores[i], i))
+        targets += sorted(ranked[:max(0, top)])
+        at += size
+    return targets
+
+
 def messages(text, prompt="v2"):
     system, examples = PROMPTS[prompt]
     out = [{"role": "system", "content": system}]
@@ -165,6 +186,10 @@ class Model:
         self._rerank_params = SamplingParams(
             temperature=0.0, max_tokens=250,
             structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
+        self._score_params = SamplingParams(
+            temperature=0.0, max_tokens=SCORE_TOKENS,
+            structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
+        self.explain_top = max(0, int(os.environ.get("NL_WORKER_EXPLAIN_TOP", "10")))
 
     def parse(self, text, allowed=None, prompt=None):
         return self.parse_many([text], allowed, prompt)[0]
@@ -181,18 +206,55 @@ class Model:
             results.append(parsed)
         return results
 
-    def rerank(self, seeker, postings):
+    def rerank(self, seeker, postings, explain=None):
         """후보 공고들을 한 묶음으로 판정한다. 결과는 postings 순서대로."""
-        return self.rerank_many([(seeker, postings)])[0]
+        return self.rerank_many([(seeker, postings, explain)])[0]
 
     def rerank_many(self, requests):
-        """여러 요청 [(seeker, postings), ...]의 후보를 모델에 한 묶음으로 넣는다. 결과는 요청·후보 순서대로."""
+        """여러 요청 [(seeker, postings, explain), ...]의 후보를 모델에 한 묶음으로 넣는다. 결과는 요청·후보 순서대로.
+
+        순위에는 점수만 필요하다. 출력 형식에서 점수가 가장 먼저 나오므로 모든 후보를 점수까지만 생성한다
+        (같은 입력·같은 형식이라 점수는 끝까지 생성할 때와 같다, EXP-0176).
+        explain은 요청마다 판단·근거까지 쓸 점수 상위 후보 수다. 0이면 점수만 돌려준다(화면이 순위를 먼저 보여 주고
+        판단·근거는 explain 일감으로 따로 받는다). 알리지 않는 이전 서버 요청은 상위 explain_top개를 쓴다.
+        """
+        prompts = [rerank_messages(seeker, p) for seeker, postings, _ in requests for p in postings]
+        if not prompts:
+            return [[] for _ in requests]
+        outs = self.llm.chat(prompts, self._score_params, use_tqdm=False)
+        scores = [score_only(out.outputs[0].text if out.outputs else "") for out in outs]
+        scored = [{"score": s, "reason": "", "evidence": ""} for s in scores]
+        targets = []
+        if sum(s is None for s in scores) > len(scores) * 0.1:
+            # 점수가 잘려 읽히지 않는 출력이 많으면(토큰 나눔이 예상과 다름) 이전처럼 끝까지 생성한다
+            print("[nl-worker] 점수 읽기 실패가 많아 전체 생성으로 처리", flush=True)
+            full = self.llm.chat(prompts, self._rerank_params, use_tqdm=False)
+            scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in full]
+        else:
+            at = 0
+            for _, postings, explain in requests:
+                top = self.explain_top if explain is None else max(0, int(explain))
+                targets += [at + i for i in explain_targets(scores[at:at + len(postings)], [len(postings)], top)]
+                at += len(postings)
+        if targets:
+            full = self.llm.chat([prompts[i] for i in targets], self._rerank_params, use_tqdm=False)
+            for i, out in zip(targets, full):
+                got = rerank_result(out.outputs[0].text if out.outputs else "")
+                scored[i] = {**got, "score": scores[i]}   # 순위는 1단계 점수로 정한다
+        results, at = [], 0
+        for _, postings, _ in requests:
+            results.append(scored[at:at + len(postings)])
+            at += len(postings)
+        return results
+
+    def explain_many(self, requests):
+        """여러 요청 [(seeker, postings), ...]의 공고마다 점수·판단·근거를 끝까지 생성한다. 결과는 요청·공고 순서대로."""
         prompts = [rerank_messages(seeker, p) for seeker, postings in requests for p in postings]
         outs = self.llm.chat(prompts, self._rerank_params, use_tqdm=False) if prompts else []
-        scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
+        full = [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
         results, at = [], 0
         for _, postings in requests:
-            results.append(scored[at:at + len(postings)])
+            results.append(full[at:at + len(postings)])
             at += len(postings)
         return results
 
@@ -207,45 +269,50 @@ def connection(origin, connect_port):
             {"sni_hostname": configured.raw_host.decode("ascii")})
 
 
-def handle(model, jobs):
-    """가져온 일감 묶음을 처리해 {일감 id: 결과}를 돌려준다. 같은 종류는 모델에 한 번에 넣는다.
+KINDS = "parse,rerank,explain"
 
-    묶음 처리가 실패하면 하나씩 다시 해 본다. 그래도 실패한 재순위는 빈 결과를 보내 서버가 기다리지 않고
-    기존 순위로 답하게 하고, 문장 해석은 결과를 보내지 않는다(서버가 규칙 해석으로 답한다).
+
+def _each(jobs, batch, single, empty):
+    """묶음으로 처리하고, 실패하면 하나씩 다시 해 본다. 그래도 실패한 일감은 empty 값으로 둔다."""
+    try:
+        return batch(jobs)
+    except Exception as exc:  # noqa: BLE001 -- 한 묶음 실패로 작업자를 멈추지 않는다
+        print("[nl-worker] 묶음 실패", jobs[0].get("kind", "parse"), type(exc).__name__, flush=True)
+    out = []
+    for job in jobs:
+        try:
+            out.append(single(job))
+        except Exception as one:  # noqa: BLE001
+            print("[nl-worker] 처리 실패", job.get("kind", "parse"), type(one).__name__, flush=True)
+            out.append(empty)
+    return out
+
+
+def handle(model, jobs):
+    """가져온 일감 묶음을 처리해 (일감 id, 결과)를 준비되는 대로 내놓는다. 같은 종류는 모델에 한 번에 넣는다.
+
+    사용자가 기다리는 문장 해석·순위를 먼저 처리해 내놓고, 판단·근거(explain)는 그 뒤에 처리한다(EXP-0176).
+    실패한 순위·설명은 빈 결과를 보내 서버가 기다리지 않게 하고, 문장 해석은 결과를 보내지 않는다(서버가 규칙으로 답한다).
     """
-    results = {}
-    rerank = [j for j in jobs if j.get("kind", "parse") == "rerank"]
-    parse = [j for j in jobs if j.get("kind", "parse") != "rerank"]
-    if rerank:
-        try:
-            scored = model.rerank_many([(j["seeker"], j["postings"]) for j in rerank])
-        except Exception as exc:  # noqa: BLE001 -- 한 묶음 실패로 작업자를 멈추지 않는다
-            print("[nl-worker] 재순위 묶음 실패", type(exc).__name__, flush=True)
-            scored = []
-            for j in rerank:
-                try:
-                    scored.append(model.rerank(j["seeker"], j["postings"]))
-                except Exception as one:  # noqa: BLE001
-                    print("[nl-worker] 처리 실패 rerank", type(one).__name__, flush=True)
-                    scored.append([])
-        for j, scores in zip(rerank, scored):
-            results[j["id"]] = {"scores": scores}
+    parse = [j for j in jobs if j.get("kind", "parse") == "parse"]
+    rerank = [j for j in jobs if j.get("kind") == "rerank"]
+    explain = [j for j in jobs if j.get("kind") == "explain"]
     if parse:
-        try:
-            parsed = model.parse_many([j["text"] for j in parse], parse[0].get("allowed"))
-        except Exception as exc:  # noqa: BLE001
-            print("[nl-worker] 해석 묶음 실패", type(exc).__name__, flush=True)
-            parsed = []
-            for j in parse:
-                try:
-                    parsed.append(model.parse(j["text"], j.get("allowed")))
-                except Exception as one:  # noqa: BLE001
-                    print("[nl-worker] 처리 실패 parse", type(one).__name__, flush=True)
-                    parsed.append(None)
-        for j, result in zip(parse, parsed):
+        parsed = _each(parse, lambda js: model.parse_many([j["text"] for j in js], js[0].get("allowed")),
+                       lambda j: model.parse(j["text"], j.get("allowed")), None)
+        for job, result in zip(parse, parsed):
             if result is not None:
-                results[j["id"]] = result
-    return results
+                yield job["id"], result
+    if rerank:
+        scored = _each(rerank, lambda js: model.rerank_many([(j["seeker"], j["postings"], j.get("explain")) for j in js]),
+                       lambda j: model.rerank(j["seeker"], j["postings"], j.get("explain")), [])
+        for job, scores in zip(rerank, scored):
+            yield job["id"], {"scores": scores}
+    if explain:
+        written = _each(explain, lambda js: model.explain_many([(j["seeker"], j["postings"]) for j in js]),
+                        lambda j: model.explain_many([(j["seeker"], j["postings"])])[0], [])
+        for job, scores in zip(explain, written):
+            yield job["id"], {"scores": scores}
 
 
 def serve(model, origin, token, connect_port):
@@ -254,12 +321,12 @@ def serve(model, origin, token, connect_port):
     base, host, ext = connection(origin, connect_port)
     headers = {"x-nl-worker-token": token, **host}
     client = httpx.Client(verify=True, trust_env=False, follow_redirects=False, timeout=40)
-    batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "8"))))
+    batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "16"))))
     backoff = 1
     print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", f"묶음 {batch}", flush=True)
     while True:
         try:
-            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": "parse,rerank", "batch": batch},
+            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": KINDS, "batch": batch},
                            headers=headers, extensions=ext)
             if r.status_code == 204:
                 backoff = 1
@@ -272,19 +339,22 @@ def serve(model, origin, token, connect_port):
                 # 묶음을 모르는 서버는 일감 하나를 준다. 기다리지 않는 요청으로 쌓인 일감을 마저 가져온다.
                 jobs = [body]
                 while len(jobs) < batch:
-                    more = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 0, "kinds": "parse,rerank"},
+                    more = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 0, "kinds": KINDS},
                                       headers=headers, extensions=ext)
                     if more.status_code != 200:
                         break
                     jobs.append(more.json())
-            started = time.time()
-            for job_id, result in handle(model, jobs).items():
+            started, marks = time.time(), {}
+            kind_of = {j["id"]: j.get("kind", "parse") for j in jobs}
+            for job_id, result in handle(model, jobs):   # 순위를 먼저 보내고 설명은 뒤에 보낸다
                 client.post(f"{base}/api/v1/nl-worker/results/{job_id}", json=result, headers=headers, extensions=ext)
+                marks[kind_of[job_id]] = time.time() - started
             # 질의 문장·구직자 글·공고 요약은 남기지 않는다
-            kinds = [j.get("kind", "parse") for j in jobs]
-            candidates = sum(len(j.get("postings") or []) for j in jobs)
-            print(f"[nl-worker] 응답 {time.time() - started:.2f}초 (재순위 {kinds.count('rerank')}건·후보 {candidates}, "
-                  f"해석 {kinds.count('parse')}건)", flush=True)
+            count = {k: sum(v == k for v in kind_of.values()) for k in ("parse", "rerank", "explain")}
+            size = {k: sum(len(j.get("postings") or []) for j in jobs if j.get("kind") == k) for k in ("rerank", "explain")}
+            print(f"[nl-worker] 응답 {time.time() - started:.2f}초 (해석 {count['parse']}건, "
+                  f"순위 {count['rerank']}건·후보 {size['rerank']}·{marks.get('rerank', 0):.2f}초까지, "
+                  f"설명 {count['explain']}건·공고 {size['explain']})", flush=True)
             backoff = 1
         except Exception as exc:  # noqa: BLE001 -- 망·서버 재시작은 잠시 뒤 다시 붙는다
             print("[nl-worker] 연결 오류", type(exc).__name__, str(exc)[:80], flush=True)

@@ -97,14 +97,20 @@ def clean(result, count):
     return out
 
 
+def _verified(got, text):
+    """근거가 보낸 요약에 글자 그대로 있을 때만 (판단, 근거)를 돌려준다. 아니면 (None, None)."""
+    evidence = _norm(got["evidence"])
+    if len(evidence) >= MIN_EVIDENCE_CHARS and evidence in _norm(text):
+        return (got["reason"] or None), evidence
+    return None, None
+
+
 def apply(items, judged, texts):
     """점수로 다시 정렬하고 recommendation.ai를 붙인다. 근거가 요약에 없으면 판단 문장·근거를 보여 주지 않는다."""
     ranked = []
     for base, (item, got, text) in enumerate(zip(items, judged, texts)):
-        evidence = _norm(got["evidence"])
-        verified = len(evidence) >= MIN_EVIDENCE_CHARS and evidence in _norm(text)
-        ai = {"score": got["score"], "baseRank": base + 1,
-              "reason": (got["reason"] or None) if verified else None, "evidence": evidence if verified else None}
+        reason, evidence = _verified(got, text)
+        ai = {"score": got["score"], "baseRank": base + 1, "reason": reason, "evidence": evidence}
         ranked.append({**item, "recommendation": {**item["recommendation"], "ai": ai}})
 
     def order(pair):
@@ -114,3 +120,13 @@ def apply(items, judged, texts):
         return (not rec.get("keywordMatched", False), -(score if score is not None else -1), base)
 
     return [item for _, item in sorted(enumerate(ranked), key=order)]
+
+
+def explanations(items, judged, texts):
+    """공고별 판단·근거. 근거가 요약에 글자 그대로 있는 공고만 돌려준다."""
+    out = []
+    for item, got, text in zip(items, judged, texts):
+        reason, evidence = _verified(got, text)
+        if evidence:
+            out.append({"id": item["id"], "reason": reason, "evidence": evidence})
+    return out
