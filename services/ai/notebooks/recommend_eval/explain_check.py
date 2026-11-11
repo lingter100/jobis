@@ -16,8 +16,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "scripts"), str(HERE.parents[1] / "app")]
-from nl_query_worker import Model, explain_targets  # noqa: E402
-from rerank import _verified  # noqa: E402  (GPU 서버: 같은 폴더의 rerank.py, 저장소: app/rerank.py)
+from nl_query_worker import Model, explain_targets
+from rerank import _verified
 
 
 def main():
