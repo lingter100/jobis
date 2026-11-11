@@ -387,8 +387,10 @@ def serve(model, origin, token, connect_port):
     batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "16"))))
     if model.reranker is None:
         return _loop(model, origin, token, connect_port, KINDS, batch)
-    # 설명 묶음이 크면 그동안 문장 해석이 기다린다(해석 대기 한도 8초). 한 번에 가져가는 설명 요청을 줄인다.
-    slow = max(1, min(16, int(os.environ.get("NL_WORKER_EXPLAIN_BATCH", "8"))))
+    # 설명 한 묶음의 시간은 가장 긴 문장 길이에 묶여 있어 묶음을 키워도 거의 늘지 않는다(8건 3.1초, 16건 약 4초).
+    # 100명 동시에서 위쪽 설명이 끝나는 시간은 8건 묶음 44초, 16건 묶음 31초였다(EXP-0177).
+    # 그동안 문장 해석은 한 묶음이 끝날 때까지 기다리지만 해석 대기 한도(8초)보다 짧다.
+    slow = max(1, min(16, int(os.environ.get("NL_WORKER_EXPLAIN_BATCH", "16"))))
     threading.Thread(target=_loop, args=(model, origin, token, connect_port, "rerank", batch), daemon=True).start()
     return _loop(model, origin, token, connect_port, "parse,explain", slow)
 
