@@ -339,7 +339,7 @@ test('이전 전송은 같은 PC·공고 기록을 명시 선택하고 새 승�
     const prior='21111111-1111-4111-8111-111111111111';
     const source={id:prior,ownerId:'1',deviceId:'pc-1',postingId:'posting-1',positionId:'position-1',state:'needs_review',
       executionMode:'generic-action.v1',observationId:null,approvalId:null,expiresAt:'2000-01-01T00:00:00Z',errorCode:'PC_GENERIC_COMMIT_OR_AUTH_BLOCKED',
-      result:{receipts:[{fieldRef:'e1',action:'upload',verified:true}]}};
+      result:{receipts:[{fieldRef:'e1',action:'upload',materialRef:'file:1',verified:true}]}};
     state.programs[prior]={id:'old-program',jobId:prior,ownerId:'1',deviceId:'pc-1',submissionAuthorized:false,state:'expired'};
     state.jobs=[source,{...source,id:'other-owner',ownerId:'2'}, {...source,id:'other-posting',postingId:'posting-2'}];
     const reuse=page.getByRole('combobox',{name:'이전 전송 기록 재사용'});await reuse.waitFor();
@@ -361,5 +361,36 @@ test('이전 전송은 같은 PC·공고 기록을 명시 선택하고 새 승�
     const writes=requests.filter(r=>r.method==='POST');assert.equal(writes.length,1);
     assert.equal(writes[0].body.protocolRecoverySourceJobId,prior);
     assert.ok(!writes[0].path.includes(prior));assert.deepEqual(writes[0].body.selection,selection);
+  } finally {await browser.close();}
+});
+
+test('복구 후보는 확인한 입력과 전송 확인 실패 흔적을 포함하되 다른 범위와 근거 없는 기록을 제외한다', async () => {
+  const {browser,page,state,requests}=await setup();
+  try {
+    const source={id:'confirmed-input',ownerId:'1',deviceId:'pc-1',postingId:'posting-1',positionId:'position-1',state:'needs_review',
+      executionMode:'generic-action.v1',observationId:null,approvalId:null,expiresAt:'2000-01-01T00:00:00Z',errorCode:'PC_INPUT_INTERRUPTED',
+      result:{receipts:[{fieldRef:'e1',action:'fill',materialRef:'profile:1',verified:true}]}};
+    const failedUpload={fieldRef:'e2',action:'upload',materialRef:'file:1',writeAttempted:true,errorCode:'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED'};
+    state.jobs=[source,{...source,id:'expired-input',state:'expired'},
+      {...source,id:'upload-review',result:{receipts:[failedUpload]}},
+      {...source,id:'other-owner',ownerId:'2'}, {...source,id:'other-device',deviceId:'pc-2'},
+      {...source,id:'other-posting',postingId:'posting-2'}, {...source,id:'other-position',positionId:'position-2'},
+      {...source,id:'other-mode',executionMode:'legacy'}, {...source,id:'running',state:'applying'},
+      {...source,id:'unaccepted',result:{...source.result,latestResultAccepted:false}},
+      {...source,id:'no-receipt',result:{receipts:[]}},
+      {...source,id:'unconfirmed-input',result:{receipts:[{...source.result.receipts[0],verified:false}]}},
+      {...source,id:'no-material',result:{receipts:[{...source.result.receipts[0],materialRef:null}]}},
+      {...source,id:'navigation-only',result:{receipts:[{fieldRef:'e3',action:'click',verified:true}]}},
+      {...source,id:'upload-not-attempted',result:{receipts:[{...failedUpload,writeAttempted:false}]}},
+      {...source,id:'upload-other-error',result:{receipts:[{...failedUpload,errorCode:'PC_INPUT_BLOCKED'}]}}];
+    for(const job of state.jobs)state.programs[job.id]={id:`program-${job.id}`,jobId:job.id,ownerId:job.ownerId,deviceId:job.deviceId,
+      submissionAuthorized:false,state:'expired'};
+    const reuse=page.getByRole('combobox',{name:'이전 전송 기록 재사용'});await reuse.waitFor();
+    assert.deepEqual(await reuse.locator('option').evaluateAll(options=>options.map(option=>option.value)),
+      ['', 'confirmed-input', 'expired-input', 'upload-review']);
+    await page.getByText(/표시된 기록은 복구 후보입니다/).waitFor();
+    await reuse.selectOption('upload-review');
+    assert.equal(await page.getByRole('checkbox').isChecked(),false);
+    assert.equal(requests.filter(request=>request.method!=='GET').length,0);
   } finally {await browser.close();}
 });
