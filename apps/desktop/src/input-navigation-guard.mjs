@@ -13,7 +13,8 @@ export async function navigateSavedInputStage(page,{from,to},check){
  genericRequire(!confirmed.has(page)&&page.url()===from&&new URL(from).origin===new URL(to).origin,'PC_GENERIC_MRS_STEP_CHANGED');
  await check();const permit={from,to,used:false};confirmed.set(page,permit);
  try{
-  await page.goto(to,{waitUntil:'domcontentloaded',timeout:20000});
+  // 실제 MRS 단계 문서는 응답과 첫 스크립트 묶음에 각각 약10초가 걸려 20초를 넘긴 적이 있다(EXP-0173).
+  await page.goto(to,{waitUntil:'domcontentloaded',timeout:60000});
   await check();genericRequire(page.url()===to,'PC_GENERIC_MRS_STEP_CHANGED');
  }catch(error){
   if(/^PC_/.test(error?.message??''))throw error;
