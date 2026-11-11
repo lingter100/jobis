@@ -189,11 +189,18 @@ revise에서는 currentAnswer의 사실과 의도를 유지한다. 공고와 무
 """.strip()
 
 _CORRECTION_INSTRUCTIONS = """
-입력에 correction이 있으면 최초 답변을 심사한 뒤 한 번만 다시 쓰는 단계다. currentAnswer의 사실과 핵심
-의도를 유지하면서 correction.reasons를 모두 해결한다. length_below이면 targetLength까지 구체성을
-보강하고, length_above이면 핵심 경험·직무 연결을 유지한 채 중복을 줄인다. job_requirement_missing이면
-실제 공고의 업무나 자격을 구체적으로 반영하고, experience_connection_missing이면 저장 경험이 그 업무에
-어떻게 연결되는지 명시한다. 새로운 사실을 추가하지 않는다.
+입력에 correction이 있으면 currentAnswer 일부를 자르거나 뒤 문단을 버리지 말고 전체 답변을 처음부터
+다시 써서 correction.reasons를 모두 해결한다. 문항에 대한 직접 답변, 사용한 경험의 역할·행동·결과,
+나열한 각 항목, 직무 연결, 결론을 끝까지 유지한다. length_above이면 중복, 근거 없는 일반론, 불필요한
+수식어·전환 문구, 문항과 먼 배경, 우선순위가 낮은 예시 순서로 덜어내되 minimumLength보다 짧아지기
+전에 멈추고 targetLength에 가깝게 맞춘다. length_below이면 제공된 사실 안에서 행동·판단·결과와 직무
+연결을 구체화한다. length_below_after_compression이면 currentAnswer의 문장과 핵심 주장을 삭제하거나
+더 줄이지 말고, 줄인 답변에 남아 있는 사실의 행동·판단·결과와 직무 연결을 requiredMinimumLength 이상
+desiredTargetLength까지 구체화한다. 삭제한 비핵심 내용이나 일반론은 되살리지 않는다.
+length_above_after_compression이면 첫 축약에서 보존한 핵심과 전체 구조를 유지하면서 삭제 우선순위를 다시
+적용해 허용 범위까지 더 간결하게 쓴다. job_requirement_missing이면 실제 공고의 업무나 자격을 구체적으로
+반영하고, experience_connection_missing이면 저장 경험이 그 업무에 어떻게 연결되는지 명시한다. 새로운
+사실을 추가하지 않고 모든 문장과 구성 항목을 완결한다.
 """.strip()
 
 
@@ -312,35 +319,6 @@ def _target_length(max_length: int) -> int:
     return (max_length * 97 + 99) // 100 if max_length > 0 else 0
 
 
-def _truncate_utf16(value: str, max_length: int) -> str:
-    used = 0
-    characters: list[str] = []
-    for character in value:
-        units = 2 if ord(character) > 0xFFFF else 1
-        if used + units > max_length:
-            break
-        characters.append(character)
-        used += units
-    return "".join(characters)
-
-
-def _fit_answer(answer: str, max_length: int) -> tuple[str, bool]:
-    answer = answer.strip()
-    if not answer:
-        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
-    if max_length <= 0 or _utf16_length(answer) <= max_length:
-        return answer, False
-
-    candidate = _truncate_utf16(answer, max_length).rstrip()
-    floor = max(1, int(max_length * 0.65))
-    boundary = max(candidate.rfind(mark) for mark in (".", "!", "?", "\n"))
-    if boundary >= 0 and _utf16_length(candidate[: boundary + 1]) >= floor:
-        candidate = candidate[: boundary + 1].rstrip()
-    if not candidate:
-        candidate = _truncate_utf16(answer, max_length)
-    return candidate, True
-
-
 def _allowed_requirement_ids(job_posting: CoverLetterJobPosting | None) -> set[str]:
     if job_posting is None:
         return set()
@@ -374,7 +352,7 @@ def _correction_reasons(
     reasons: list[str] = []
     if minimum_length > 0 and character_count < minimum_length:
         reasons.append("length_below")
-    if request.max_length > 0 and character_count > request.max_length:
+    if character_count > (request.max_length or 1_000):
         reasons.append("length_above")
     requirement_ids = _allowed_requirement_ids(request.job_posting)
     if requirement_ids and not _known_requirement_ids(raw, request.job_posting):
@@ -382,6 +360,12 @@ def _correction_reasons(
     if requirement_ids and request.experiences and not _known_evidence_ids(raw, request.experiences):
         reasons.append("experience_connection_missing")
     return reasons
+
+
+def _correctable_reasons(reasons: list[str], missing_information: list[str]) -> list[str]:
+    if not missing_information:
+        return reasons
+    return [reason for reason in reasons if reason == "length_above"]
 
 
 def _log_contract_failure(
@@ -657,15 +641,22 @@ class GmsCoverLetterClient:
                 if not answer:
                     raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
                 character_count = _utf16_length(answer)
-                correction_reasons = _correction_reasons(raw, request, character_count, minimum_length)
+                correction_reasons = _correctable_reasons(
+                    _correction_reasons(raw, request, character_count, minimum_length),
+                    raw.missing_information,
+                )
+                compressed = "length_above" in correction_reasons
                 corrected = False
                 attempts = 1 + int(truncation_recovery_used)
-                if correction_reasons and not raw.missing_information:
+                if correction_reasons:
                     correction_payload = dict(input_payload)
                     correction_payload["currentAnswer"] = answer
                     correction_payload["correction"] = {
                         "reasons": correction_reasons,
                         "currentCharacterCount": character_count,
+                        "requiredMinimumLength": minimum_length,
+                        "desiredTargetLength": target_length,
+                        "maximumLength": request.max_length or 1_000,
                     }
                     (
                         raw,
@@ -693,10 +684,76 @@ class GmsCoverLetterClient:
                     corrected = True
                     attempts += 1 + int(correction_recovery_used)
 
-                answer, trimmed = _fit_answer(answer, request.max_length or 1_000)
                 character_count = _utf16_length(answer)
+                effective_max_length = request.max_length or 1_000
+                balance_reason = None
+                if compressed and character_count > effective_max_length:
+                    balance_reason = "length_above_after_compression"
+                elif compressed and minimum_length > 0 and character_count < minimum_length:
+                    balance_reason = "length_below_after_compression"
+                if balance_reason:
+                    pre_balance_answer = answer
+                    pre_balance_character_count = character_count
+                    pre_balance_raw = raw
+                    balance_payload = dict(input_payload)
+                    balance_payload["currentAnswer"] = answer
+                    balance_payload["correction"] = {
+                        "reasons": [balance_reason],
+                        "currentCharacterCount": character_count,
+                        "requiredMinimumLength": minimum_length,
+                        "desiredTargetLength": target_length,
+                        "maximumLength": effective_max_length,
+                    }
+                    (
+                        raw,
+                        provider_payload,
+                        provider_status,
+                        balance_recovery_used,
+                    ) = await self._generate_with_truncation_recovery(
+                        client,
+                        headers,
+                        balance_payload,
+                        request.max_length,
+                        request_id,
+                        deadline,
+                        "compression_balance",
+                        allow_recovery=not (truncation_recovery_used or correction_recovery_used),
+                        primary_completion_token_budget=(
+                            _truncation_recovery_budget(_completion_token_budget(request.max_length))
+                            if truncation_recovery_used or correction_recovery_used
+                            else None
+                        ),
+                    )
+                    answer = raw.answer.strip()
+                    if not answer:
+                        raise CoverLetterGenerationError(502, "COVER_LETTER_AI_INVALID_OUTPUT")
+                    character_count = _utf16_length(answer)
+                    attempts += 1 + int(balance_recovery_used)
+                    if balance_reason == "length_below_after_compression" and (
+                        character_count > effective_max_length
+                        or abs(target_length - character_count) >= abs(target_length - pre_balance_character_count)
+                    ):
+                        answer = pre_balance_answer
+                        character_count = pre_balance_character_count
+                        raw = pre_balance_raw
+
                 matched_requirement_ids = _known_requirement_ids(raw, request.job_posting)
                 used_experience_ids = _known_evidence_ids(raw, request.experiences)
+                if character_count > effective_max_length:
+                    _log_contract_failure(
+                        request_id,
+                        "length_target_not_met",
+                        provider_payload=provider_payload,
+                        provider_status=provider_status,
+                        attempts=attempts,
+                        character_count=character_count,
+                        minimum_length=minimum_length,
+                        max_length=request.max_length,
+                        matched_requirements=len(matched_requirement_ids),
+                        used_experiences=len(used_experience_ids),
+                        missing_information=len(raw.missing_information),
+                    )
+                    raise CoverLetterGenerationError(502, "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET")
                 if minimum_length > 0 and character_count < minimum_length:
                     _log_contract_failure(
                         request_id,
@@ -751,7 +808,7 @@ class GmsCoverLetterClient:
                     usedExperienceIds=used_experience_ids,
                     matchedJobRequirementIds=matched_requirement_ids,
                     missingInformation=raw.missing_information,
-                    safetyTrimmed=trimmed,
+                    safetyTrimmed=False,
                     corrected=corrected,
                 )
             except CoverLetterGenerationError:
