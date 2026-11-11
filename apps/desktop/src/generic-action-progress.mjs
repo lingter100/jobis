@@ -23,8 +23,10 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
   if(protocolRecovery){
     result.input_scope='remaining_after_protocol_recovery';
     result.protocol_recovery={staged_fields:protocolRecovery.restoredFields,staged_files:protocolRecovery.restoredFiles,
-      current_dom_verified:false,file_transfers:0};
-    result.instruction='Counts cover only remaining DOM inputs. Prior ACK values/references are staged for the checked draft body, not current DOM or new uploads. Do not repeat them. Select unresolved combobox options; queries are not completed selections. Act only on observed controls, preserve verified values, and review draft save after remaining fields are checked.';
+      current_dom_verified:protocolRecovery.currentDomVerified===true,file_transfers:0};
+    result.instruction=protocolRecovery.currentDomVerified===true
+      ?'Counts cover only remaining DOM inputs. Prior ACK values and retained file references were restored and verified in this DOM without uploading files again. Preserve them and use the current step draft-save control; recovery does not authorize next-step saving. Unresolved combobox queries are not completed selections.'
+      :'Counts cover only remaining DOM inputs. Prior ACK values/references are staged for the checked draft body, not current DOM or new uploads. Do not repeat them. Select unresolved combobox options; queries are not completed selections. Act only on observed controls, preserve verified values, and review draft save after remaining fields are checked.';
   }
   const elements=actionElements??snapshot.observation?.elements??[];
   if(elements.length){
