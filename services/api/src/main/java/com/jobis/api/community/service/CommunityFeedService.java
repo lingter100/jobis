@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
@@ -48,6 +49,9 @@ public class CommunityFeedService {
    * 새 글이 빠질 수 있다.
    */
   static final int POPULAR_CANDIDATES = 200;
+
+  static final int MIN_SEARCH_LENGTH = 2;
+  static final int MAX_SEARCH_LENGTH = 50;
 
   private final CommunityPostRepository postRepository;
   private final CommunityPostLikeRepository likeRepository;
@@ -136,6 +140,40 @@ public class CommunityFeedService {
         slice.getSize(),
         slice.hasNext(),
         false);
+  }
+
+  /**
+   * 글 검색 (S15P31B103-288). 앞뒤 공백을 지우고 연속 공백을 한 칸으로 정리한 검색어(2~50자)를 제목·본문·주제 이름에서 대소문자 없이 찾는다.
+   * 최신순 고정이고 피드와 같은 차단·관리자 숨김·작성자 삭제 조건을 쓴다. 로그인 필요.
+   */
+  public FeedPage search(Long viewerId, String rawQuery, int page, int size) {
+    String query = CommunityTopicService.clean(rawQuery);
+    int length = query.codePointCount(0, query.length());
+    if (length < MIN_SEARCH_LENGTH || length > MAX_SEARCH_LENGTH) {
+      throw CommunityException.invalidField("q", "검색어는 2자 이상 50자 이하로 입력해 주세요.");
+    }
+    Pageable pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE));
+    Slice<CommunityPost> slice = postRepository.search(likePattern(query), viewerId, pageable);
+    Set<Long> liked = likedPostIds(viewerId, slice.getContent());
+    return new FeedPage(
+        slice.getContent().stream()
+            .map(post -> PostSummary.of(post, liked.contains(post.getId())))
+            .toList(),
+        slice.getNumber(),
+        slice.getSize(),
+        slice.hasNext(),
+        false);
+  }
+
+  /** 검색어를 문자 그대로 찾도록 LIKE 특수 문자를 이스케이프한다. 이스케이프 문자는 {@code !}다. */
+  static String likePattern(String query) {
+    String escaped =
+        query
+            .toLowerCase(Locale.ROOT)
+            .replace("!", "!!")
+            .replace("%", "!%")
+            .replace("_", "!_");
+    return "%" + escaped + "%";
   }
 
   /**

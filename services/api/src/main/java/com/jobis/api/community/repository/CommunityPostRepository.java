@@ -52,6 +52,20 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
   Slice<CommunityPost> findByTopic(
       @Param("topicId") Long topicId, @Param("viewerId") Long viewerId, Pageable pageable);
 
+  /**
+   * 글 검색 (S15P31B103-288). 제목·본문·주제 이름에 패턴이 들어 있는 보이는 글을 최신순으로 준다. 패턴은 소문자이고 {@code !}로
+   * {@code % _ !}를 이스케이프한다. 역슬래시는 MySQL 문자열 이스케이프와 겹쳐 이스케이프 문자로 쓰지 않는다.
+   */
+  @Query(
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic t"
+          + " where (lower(p.title) like :pattern escape '!'"
+          + " or lower(p.body) like :pattern escape '!'"
+          + " or lower(t.name) like :pattern escape '!') and "
+          + VISIBLE_TO_VIEWER
+          + " order by p.createdAt desc, p.id desc")
+  Slice<CommunityPost> search(
+      @Param("pattern") String pattern, @Param("viewerId") Long viewerId, Pageable pageable);
+
   /** 주제의 보이는 글 수. 관리자가 숨긴 글과 작성자가 삭제한 글은 세지 않는다. */
   @Query("select count(p) from CommunityPost p where p.topic.id = :topicId and " + VISIBLE)
   long countVisibleByTopic(@Param("topicId") Long topicId);

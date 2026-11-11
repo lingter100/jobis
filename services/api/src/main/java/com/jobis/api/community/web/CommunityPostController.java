@@ -44,6 +44,16 @@ public class CommunityPostController {
     return feedService.getFeed(viewerId(member), sort, page, size);
   }
 
+  /** 로그인 필요. 제목·본문·주제 이름 검색, 최신순 (S15P31B103-288). */
+  @GetMapping("/search")
+  FeedPage search(
+      @AuthenticationPrincipal AuthenticatedMember member,
+      @RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return feedService.search(member.id(), q, page, size);
+  }
+
   /** 인증 선택. topicId를 주면 그 주제의 인기글이다. */
   @GetMapping("/popular")
   PopularPosts popular(
