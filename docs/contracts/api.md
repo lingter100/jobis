@@ -1017,6 +1017,7 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 - 성공: `201 Created`, `{ "id": 13 }`.
 - 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`, `topicName`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
+- 도배 방지: `429 COMMUNITY_RATE_LIMITED`. 입력값이 올바를 때만 검사한다. [도배 방지](#커뮤니티-도배-방지)를 따른다.
 - 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
 
 ### `GET /community/posts/{postId}`
@@ -1087,7 +1088,34 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `POST /community/posts/{postId}/comments`
 
-로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`다.
+로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`, 도배 방지에 걸리면 `429 COMMUNITY_RATE_LIMITED`다([도배 방지](#커뮤니티-도배-방지)).
+
+### 커뮤니티 도배 방지
+
+S15P31B103-288. 글 작성(`POST /community/posts`)과 댓글 작성(`POST /community/posts/{postId}/comments`)에 적용한다. 한국 날짜(KST 자정 기준)로 하루를 센다. 이미 저장된 글·댓글·주제를 세며, 숨김·작성자 삭제한 글과 숨긴 댓글도 센다(삭제로 한도가 돌아오지 않는다).
+
+| 사유(`details.reason`) | 기본 기준 | 설정 |
+| --- | --- | --- |
+| `POST_INTERVAL` | 같은 회원의 글은 30초에 1개 | `COMMUNITY_POST_INTERVAL` |
+| `POST_DAILY_LIMIT` | 글 하루 20개 | `COMMUNITY_POST_DAILY_LIMIT` |
+| `DUPLICATE_POST` | 24시간 안에 같은 제목·본문(앞뒤 공백 제거·연속 공백과 줄바꿈을 한 칸으로 본 값)의 글 금지 | `COMMUNITY_DUPLICATE_POST_WINDOW` |
+| `TOPIC_DAILY_LIMIT` | 새 주제 하루 5개. 있는 주제를 고르는 것은 제한하지 않는다. `details.topicName`에도 같은 문구를 넣는다 | `COMMUNITY_TOPIC_DAILY_LIMIT` |
+| `COMMENT_INTERVAL` | 같은 회원의 댓글은 10초에 1개 | `COMMUNITY_COMMENT_INTERVAL` |
+| `COMMENT_DAILY_LIMIT` | 댓글 하루 100개 | `COMMUNITY_COMMENT_DAILY_LIMIT` |
+| `DUPLICATE_COMMENT` | 같은 글에 10분 안에 같은 내용의 댓글 금지 | `COMMUNITY_DUPLICATE_COMMENT_WINDOW` |
+
+```json
+{
+  "code": "COMMUNITY_RATE_LIMITED",
+  "message": "글은 30초에 한 번 쓸 수 있어요. 잠시 후 다시 등록해 주세요.",
+  "timestamp": "2026-11-11T05:00:10Z",
+  "details": { "reason": "POST_INTERVAL", "retryAfterSeconds": "20" }
+}
+```
+
+- `retryAfterSeconds`는 다시 쓸 수 있을 때까지 남은 초(문자열, 1 이상)다. 하루 한도는 다음 KST 자정까지다. `Retry-After` 헤더는 보내지 않는다.
+- 웹은 `message`를 글쓰기·댓글 입력란 아래에 그대로 보여 준다.
+- `COMMUNITY_RATE_LIMIT_ENABLED=false`면 검사하지 않는다. 동시에 들어온 두 요청이 함께 통과할 수는 있다(저장된 행을 세는 방식).
 
 ### `GET /community/posts/{postId}/poll`
 
