@@ -358,3 +358,32 @@ def test_rerank_scores_falls_back_and_rejects_bad_candidates(client, monkeypatch
     assert client.post("/api/v1/job-postings/recommendations/rerank-scores", json=bad).status_code == 422
     many = [{"id": str(n)} for n in range(rerank.CANDIDATES + 1)]
     assert client.post("/api/v1/job-postings/recommendations/rerank-scores", json={"candidates": many}).status_code == 422
+
+
+def test_recommend_reuses_checked_index_and_spaces_list_rebuilds(client, monkeypatch):
+    """요청마다 DB 상태를 다시 세지 않고, 목록 재계산은 간격을 둔다(EXP-0177)."""
+    first = client.post("/api/v1/job-postings/recommendations", json=BODY)
+    assert first.status_code == 200 and first.headers["content-type"].startswith("application/json")
+    monkeypatch.setattr(main, "_signature", lambda con: pytest.fail("확인 간격 안에는 DB 상태를 다시 세지 않는다"))
+    assert client.post("/api/v1/job-postings/recommendations", json=BODY).json()["items"] == first.json()["items"]
+
+    started = []
+
+    class Thread:
+        def __init__(self, target, daemon):
+            started.append(target)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(main.threading, "Thread", Thread)
+    main._refreshed_at.clear()
+    main._refresh_later(None, None)
+    main._refreshing.clear()                 # 첫 재계산이 끝난 상황
+    main._refresh_later(None, None)          # 바로 또 바뀌어도 간격 안에는 다시 계산하지 않는다
+    assert len(started) == 1
+    monkeypatch.setattr(main, "REFRESH_MIN_GAP_SEC", 0.0)
+    main._refresh_later(None, None)
+    assert len(started) == 2
+    main._refreshing.clear()
+    main._refreshed_at.clear()
