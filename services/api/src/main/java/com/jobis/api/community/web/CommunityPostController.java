@@ -4,9 +4,11 @@ import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.community.service.CommunityFeedService;
 import com.jobis.api.community.service.CommunityPostService;
 import com.jobis.api.community.service.CommunityPostSort;
+import com.jobis.api.community.service.CommunitySearchService;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
 import com.jobis.api.community.service.CommunityViews.PopularPosts;
 import com.jobis.api.community.service.CommunityViews.PostDetail;
+import com.jobis.api.community.service.CommunityViews.SearchPage;
 import jakarta.validation.Valid;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -27,11 +29,15 @@ public class CommunityPostController {
 
   private final CommunityFeedService feedService;
   private final CommunityPostService postService;
+  private final CommunitySearchService searchService;
 
   public CommunityPostController(
-      CommunityFeedService feedService, CommunityPostService postService) {
+      CommunityFeedService feedService,
+      CommunityPostService postService,
+      CommunitySearchService searchService) {
     this.feedService = feedService;
     this.postService = postService;
+    this.searchService = searchService;
   }
 
   /** 비로그인도 호출할 수 있다. 이때 member는 null이고 상위 4개만 응답한다. */
@@ -44,14 +50,14 @@ public class CommunityPostController {
     return feedService.getFeed(viewerId(member), sort, page, size);
   }
 
-  /** 로그인 필요. 제목·본문·주제 이름 검색, 최신순 (S15P31B103-288). */
+  /** 로그인 필요. 제목·본문·주제 이름 검색(띄어쓰기 무시·자판 변환), 최신순 (S15P31B103-288). */
   @GetMapping("/search")
-  FeedPage search(
+  SearchPage search(
       @AuthenticationPrincipal AuthenticatedMember member,
       @RequestParam(defaultValue = "") String q,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return feedService.search(member.id(), q, page, size);
+    return searchService.search(member.id(), q, page, size);
   }
 
   /** 인증 선택. topicId를 주면 그 주제의 인기글이다. */

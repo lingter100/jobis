@@ -53,18 +53,25 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
       @Param("topicId") Long topicId, @Param("viewerId") Long viewerId, Pageable pageable);
 
   /**
-   * 글 검색 (S15P31B103-288). 제목·본문·주제 이름에 패턴이 들어 있는 보이는 글을 최신순으로 준다. 패턴은 소문자이고 {@code !}로
-   * {@code % _ !}를 이스케이프한다. 역슬래시는 MySQL 문자열 이스케이프와 겹쳐 이스케이프 문자로 쓰지 않는다.
+   * 글 검색 (S15P31B103-288). 제목·본문·주제 이름에서 공백을 지운 소문자 문자열에 두 패턴 중 하나가 들어 있는 보이는 글을 최신순으로 준다.
+   * 패턴은 공백 없는 소문자이고 {@code !}로 {@code % _ !}를 이스케이프한다(역슬래시는 MySQL 문자열 이스케이프와 겹쳐 쓰지 않는다). 자판
+   * 변환이 없으면 두 패턴은 같다.
    */
   @Query(
-      "select p from CommunityPost p join fetch p.author left join fetch p.topic t"
-          + " where (lower(p.title) like :pattern escape '!'"
-          + " or lower(p.body) like :pattern escape '!'"
-          + " or lower(t.name) like :pattern escape '!') and "
+      "select p from CommunityPost p join fetch p.author left join fetch p.topic t where ("
+          + " replace(lower(p.title), ' ', '') like :pattern escape '!'"
+          + " or replace(lower(p.title), ' ', '') like :alternate escape '!'"
+          + " or replace(lower(p.body), ' ', '') like :pattern escape '!'"
+          + " or replace(lower(p.body), ' ', '') like :alternate escape '!'"
+          + " or replace(lower(t.name), ' ', '') like :pattern escape '!'"
+          + " or replace(lower(t.name), ' ', '') like :alternate escape '!') and "
           + VISIBLE_TO_VIEWER
           + " order by p.createdAt desc, p.id desc")
   Slice<CommunityPost> search(
-      @Param("pattern") String pattern, @Param("viewerId") Long viewerId, Pageable pageable);
+      @Param("pattern") String pattern,
+      @Param("alternate") String alternate,
+      @Param("viewerId") Long viewerId,
+      Pageable pageable);
 
   /** 주제의 보이는 글 수. 관리자가 숨긴 글과 작성자가 삭제한 글은 세지 않는다. */
   @Query("select count(p) from CommunityPost p where p.topic.id = :topicId and " + VISIBLE)

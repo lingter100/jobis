@@ -161,6 +161,69 @@ class CommunityPostSearchIntegrationTest {
         .andExpect(status().isUnauthorized());
   }
 
+  /** 띄어쓰기 무시 (EXP-0175): 공백을 지우고 비교한다. */
+  @Test
+  void spacingIsIgnoredOnBothSides() throws Exception {
+    long spaced = createPost(writer, "면접 후기 모음", "본문", null);
+    long joined = createPost(writer, "면접후기 공유", "본문", null);
+    long topic = createPost(writer, "첫 문장 고민", "본문", "자기 소개서");
+
+    search(reader, "면접후기")
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[0].id").value(joined))
+        .andExpect(jsonPath("$.items[1].id").value(spaced))
+        .andExpect(jsonPath("$.alternateQuery").doesNotExist());
+    search(reader, "면접 후기").andExpect(jsonPath("$.items.length()").value(2));
+    search(reader, "자기소개서")
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].id").value(topic));
+  }
+
+  /** 자판 변환 (EXP-0175): 영문 자판으로 친 한글과 한글 자판으로 친 영문도 찾고, 바꾼 검색어를 알려 준다. */
+  @Test
+  void keyboardLayoutMistakesAreAlsoSearched() throws Exception {
+    long apple = createPost(writer, "사과 농장 면접", "본문", null);
+    long java = createPost(writer, "Java 스터디 모집", "본문", null);
+    long hiddenApple = createPost(writer, "사과 숨긴 글", "본문", null);
+    jdbcTemplate.update(
+        "UPDATE community_post SET deleted_at = ? WHERE id = ?",
+        Timestamp.from(Instant.now()),
+        hiddenApple);
+
+    search(reader, "tkrhk")
+        .andExpect(jsonPath("$.alternateQuery").value("사과"))
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].id").value(apple));
+    search(reader, "ㅓㅁㅍㅁ")
+        .andExpect(jsonPath("$.alternateQuery").value("java"))
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].id").value(java));
+    // 완성된 한글 단어는 바꾸지 않는다.
+    search(reader, "사과")
+        .andExpect(jsonPath("$.alternateQuery").doesNotExist())
+        .andExpect(jsonPath("$.items.length()").value(1));
+  }
+
+  /** 주제 제안 (EXP-0175): 결과가 없을 때만 자모 편집 거리가 가까운 주제를 준다. */
+  @Test
+  void similarTopicsAreSuggestedOnlyWhenNothingIsFound() throws Exception {
+    createPost(writer, "최종 합격", "본문", "삼성전자");
+    long hidden = createPost(writer, "숨긴 글", "본문", "삼성증권");
+    jdbcTemplate.update(
+        "UPDATE community_post SET deleted_at = ? WHERE id = ?",
+        Timestamp.from(Instant.now()),
+        hidden);
+
+    search(reader, "삼성잔자")
+        .andExpect(jsonPath("$.items.length()").value(0))
+        .andExpect(jsonPath("$.suggestions.length()").value(1))
+        .andExpect(jsonPath("$.suggestions[0].name").value("삼성전자"))
+        .andExpect(jsonPath("$.suggestions[0].id").isNumber());
+    search(reader, "삼성전자").andExpect(jsonPath("$.suggestions.length()").value(0));
+    // 보이는 글이 없는 주제(삼성증권)는 제안하지 않는다.
+    search(reader, "삼성증건").andExpect(jsonPath("$.suggestions.length()").value(0));
+  }
+
   @Test
   void resultsArePaged() throws Exception {
     long first = createPost(writer, "스터디 모집 1", "본문", null);
