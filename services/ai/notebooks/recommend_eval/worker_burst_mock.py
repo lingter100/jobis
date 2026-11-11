@@ -111,6 +111,7 @@ def main():
     ap.add_argument("--port", type=int, default=18080)
     ap.add_argument("--first", type=int, default=10)
     ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument("--connect-timeout", type=int, default=300, help="작업자가 이 시간 안에 접속하지 않으면 끝낸다")
     a = ap.parse_args()
     rows = [json.loads(line) for line in a.candidates.read_text(encoding="utf-8").splitlines() if line.strip()]
     rows = [r for r in rows if len(r["items"]) >= 2]
@@ -119,11 +120,14 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print("[burst] 작업자 접속 대기", flush=True)
-    deadline = None
+    deadline, opened = None, time.time()
     while True:
         time.sleep(0.5)
         with LOCK:
             if STATE["started"] is None:
+                if time.time() - opened > a.connect_timeout:
+                    print("[burst] 작업자가 접속하지 않아 끝낸다", flush=True)
+                    return
                 continue
             deadline = deadline or time.time() + a.timeout
             need = {f"r{n}" for n in range(a.users)} | {f"e{n}-a" for n in range(a.users)} | {f"e{n}-b" for n in range(a.users)}
