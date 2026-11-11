@@ -80,7 +80,10 @@ public class WebActionSourceAllocator {
     var occupiedRecords=new HashSet<String>();
     for(var other:otherOccupiedFields) {
       String record=existingRecord(other,profile.rows(),approved,Set.of());
-      require(record!=null&&occupiedRecords.add(record),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
+      // 사이트가 미리 고른 선택값만 보이는 카드는 이력의 신원을 주지 않는다(저장된 칸은 PC가 보존 대상으로 제외한다).
+      // 이런 카드는 어떤 이력도 차지한 것으로 세지 않고, 값이 있는데도 이력을 정하지 못한 카드만 막는다.
+      if(record==null)continue;
+      require(occupiedRecords.add(record),"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
     }
     var unavailable=new HashSet<>(excluded);unavailable.addAll(occupiedRecords);
     var existingRecord=existingRecord(fields,profile.rows(),approved,unavailable);
