@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Bot, Check, CircleAlert, CircleCheck, Info, X } from "lucide-react";
 
 import { experienceApi, type Experience } from "@/features/experience/api";
@@ -11,7 +11,14 @@ import {
   parseRecommendQuery,
   REGIONS,
   rerankRecommendations,
+  rerankScores,
+  rerankExplanations,
+  applyRerankExplanations,
+  applyRerankScores,
+  RERANK_POOL_COUNT,
+  SHOWN_COUNT,
   type RecommendConditions,
+  type RecommendedPosting,
   type RecommendProfile,
   type RecommendResult,
 } from "@/features/recommend/api";
@@ -92,6 +99,17 @@ function ChipGroup({ label, options, value, onChange }: ChipGroupProps) {
   );
 }
 
+/** 후보 중 화면에 보여 줄 만큼만 남긴 결과 */
+function shown(result: RecommendResult, items: RecommendedPosting[]): RecommendResult {
+  const visible = items.slice(0, SHOWN_COUNT);
+  return {
+    ...result,
+    items: visible,
+    total: visible.length,
+    counts: { ...result.counts, returned: visible.length },
+  };
+}
+
 export function RecommendWorkspace() {
   const [saved] = useState(loadSaved);
   const [conditions, setConditions] = useState<RecommendConditions>({
@@ -103,6 +121,11 @@ export function RecommendWorkspace() {
   const [experiences, setExperiences] = useState<Experience[] | null>(null);
   const [useExperiences, setUseExperiences] = useState(saved?.useExperiences ?? true);
   const [result, setResult] = useState<RecommendResult | null>(null);
+  // AI 정밀 추천이 다시 읽을 후보(화면에 보이는 것보다 많다). 화면이 가진 후보를 그대로 보내 서버가 다시 계산하지 않게 한다.
+  const [pool, setPool] = useState<RecommendedPosting[]>([]);
+  // 순위를 먼저 보여 주고 판단·근거는 뒤에 채운다. 그 사이 다른 결과로 바뀌면 늦게 온 설명은 버린다.
+  const [explaining, setExplaining] = useState(false);
+  const resultVersion = useRef(0);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -114,9 +137,9 @@ export function RecommendWorkspace() {
     conditions: RecommendConditions;
     profile: RecommendProfile;
   } | null>(null);
-  const [rerankState, setRerankState] = useState<"idle" | "loading" | "done" | "unavailable">(
-    "idle",
-  );
+  const [rerankState, setRerankState] = useState<
+    "idle" | "loading" | "done" | "unavailable" | "busy"
+  >("idle");
 
   useEffect(() => {
     // 로그인한 회원이면 저장한 경험을 추천에 쓴다. 로그인하지 않았으면 조건·기술만 쓴다.
@@ -152,7 +175,11 @@ export function RecommendWorkspace() {
       experiences: [...extraExperiences, ...chosen.map(experienceText)].slice(0, 30),
     };
     try {
-      setResult(await fetchRecommendations(nextConditions, profile));
+      const full = await fetchRecommendations(nextConditions, profile, RERANK_POOL_COUNT);
+      resultVersion.current += 1;
+      setExplaining(false);
+      setPool(full.items);
+      setResult(shown(full, full.items));
       setLastRequest({ conditions: nextConditions, profile });
       setRerankState("idle");
       setState("idle");
@@ -166,12 +193,37 @@ export function RecommendWorkspace() {
     if (!lastRequest) return;
     setRerankState("loading");
     try {
-      const next = await rerankRecommendations(lastRequest.conditions, lastRequest.profile);
-      if (next.rerank?.source === "model") {
+      const scores = await rerankScores(lastRequest.conditions, lastRequest.profile, pool);
+      // 가벼운 경로가 없는 서버에는 이전처럼 추천 전체를 다시 받는다
+      const next = scores
+        ? result && scores.rerank.source === "model"
+          ? { ...shown(result, applyRerankScores(pool, scores.items)), rerank: scores.rerank }
+          : { rerank: scores.rerank }
+        : await rerankRecommendations(lastRequest.conditions, lastRequest.profile);
+      if (next.rerank?.source === "model" && "items" in next) {
         setResult(next);
         setRerankState("done");
+        if (scores) {
+          // 순위는 바로 보여 주고, 판단·근거는 준비되는 대로 같은 공고에 채운다
+          const version = (resultVersion.current += 1);
+          setExplaining(true);
+          rerankExplanations(lastRequest.conditions, lastRequest.profile, next.items)
+            .then((explanations) => {
+              if (resultVersion.current !== version) return;
+              setResult((current) =>
+                current
+                  ? { ...current, items: applyRerankExplanations(current.items, explanations) }
+                  : current,
+              );
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              if (resultVersion.current === version) setExplaining(false);
+            });
+        }
       } else {
-        setRerankState("unavailable"); // 모델을 쓸 수 없으면 지금 결과를 그대로 둔다
+        // 모델을 쓸 수 없으면 지금 결과를 그대로 둔다. 요청이 몰린 경우는 다시 눌러 볼 수 있게 따로 알린다.
+        setRerankState(next.rerank?.fallbackReason === "busy" ? "busy" : "unavailable");
       }
     } catch {
       setRerankState("unavailable");
@@ -370,6 +422,9 @@ export function RecommendWorkspace() {
                 setQueryKeywords([]);
                 setParsedBy(null);
                 setResult(null);
+                setPool([]);
+                resultVersion.current += 1;
+                setExplaining(false);
                 setLastRequest(null);
                 setRerankState("idle");
                 setState("idle");
@@ -451,10 +506,12 @@ export function RecommendWorkspace() {
               </button>
               <span className="text-xs text-[#555]">
                 {rerankState === "done"
-                  ? `AI가 공고 ${result.rerank?.candidates ?? result.total}개를 읽고 순위를 다시 정했어요 (${result.rerank?.seconds ?? "-"}초).`
-                  : rerankState === "unavailable"
-                    ? "지금은 AI 정밀 추천을 쓸 수 없어 기본 순서를 그대로 보여 드려요."
-                    : "AI가 상위 공고 30개를 하나씩 읽고 조건·기술·경험에 맞는 순서로 다시 정리해요. 몇 초 걸려요."}
+                  ? `AI가 공고 ${result.rerank?.candidates ?? result.total}개를 읽고 순위를 다시 정했어요 (${result.rerank?.seconds ?? "-"}초).${explaining ? " 추천 이유를 쓰는 중이에요…" : ""}`
+                  : rerankState === "busy"
+                    ? "지금 AI 정밀 추천 요청이 많아 기본 순서를 그대로 보여 드려요. 잠시 뒤 다시 눌러 주세요."
+                    : rerankState === "unavailable"
+                      ? "지금은 AI 정밀 추천을 쓸 수 없어 기본 순서를 그대로 보여 드려요."
+                      : "AI가 상위 공고 30개를 하나씩 읽고 조건·기술·경험에 맞는 순서로 다시 정리해요. 몇 초 걸려요."}
               </span>
             </div>
           )}

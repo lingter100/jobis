@@ -4,8 +4,9 @@ GPU 서버는 들어오는 연결을 받지 못하고 나가는 연결만 된다
 일감을 가져가고(long poll) 결과를 돌려준다. AI 서비스는 uvicorn 한 프로세스라 메모리 대기열로 충분하다.
 일감은 저장하지 않는다(질의 문장은 요청 처리에만 쓴다). 재시작하면 대기 중인 일감은 사라지고 규칙 해석으로 대체된다.
 
-일감 종류(S15P31B103-348): parse(문장 해석)와 rerank(AI 정밀 추천 재순위). 작업자는 가져갈 때 처리할 수 있는 종류를
-알리고(kinds), 서버는 그 종류만 준다. 종류를 알리지 않는 이전 작업자는 parse만 받는다.
+일감 종류(S15P31B103-348): parse(문장 해석), rerank(AI 정밀 추천의 순위), explain(순위가 나온 뒤 채우는 판단·근거).
+작업자는 가져갈 때 처리할 수 있는 종류를 알리고(kinds), 서버는 그 종류만 준다. 종류를 알리지 않는 이전 작업자는 parse만 받는다.
+사용자가 기다리는 parse·rerank를 먼저 주고, 기다리지 않아도 되는 explain은 그 뒤에 준다(EXP-0176).
 """
 import itertools
 import threading
@@ -22,20 +23,19 @@ ALLOWED = {
     "regions": list(REGION_NAMES),
 }
 WORKER_FRESH_SEC = 30  # 마지막 가져가기 이후 이 시간 안이면 작업자가 살아 있다고 본다
-MAX_PENDING = 20
+MAX_PENDING = 64
 
 _lock = threading.Condition()
 _queue: deque = deque()
 _results: dict = {}
 _ids = itertools.count(1)
-_last_poll = 0.0          # 문장 해석 작업자의 마지막 가져가기
-_last_rerank_poll = 0.0   # 재순위도 처리하는 작업자의 마지막 가져가기
-KINDS = ("parse", "rerank")
+_last_poll = {}           # 일감 종류별로, 그 종류를 처리하는 작업자의 마지막 가져가기
+KINDS = ("parse", "rerank", "explain")
+PRIORITY = {"parse": 0, "rerank": 0, "explain": 1}   # 작은 값이 먼저. 같은 값은 들어온 순서
 
 
 def worker_alive(kind="parse"):
-    last = _last_rerank_poll if kind == "rerank" else _last_poll
-    return time.monotonic() - last < WORKER_FRESH_SEC
+    return time.monotonic() - _last_poll.get(kind, 0.0) < WORKER_FRESH_SEC
 
 
 def ask(text, wait_sec):
@@ -43,9 +43,18 @@ def ask(text, wait_sec):
     return _ask("parse", {"text": text}, wait_sec)
 
 
-def ask_rerank(seeker, postings, wait_sec):
-    """작업자에게 후보 공고 재순위를 맡긴다. 재순위를 처리하는 작업자가 없거나 늦으면 None."""
-    return _ask("rerank", {"seeker": seeker, "postings": postings}, wait_sec)
+def ask_rerank(seeker, postings, wait_sec, explain=None):
+    """작업자에게 후보 공고 재순위를 맡긴다. 재순위를 처리하는 작업자가 없거나 늦으면 None.
+    explain=0이면 점수만 받는다(판단·근거는 ask_explain으로 따로 받는다)."""
+    payload = {"seeker": seeker, "postings": postings}
+    if explain is not None:
+        payload["explain"] = explain
+    return _ask("rerank", payload, wait_sec)
+
+
+def ask_explain(seeker, postings, wait_sec):
+    """작업자에게 공고들의 판단·근거 문장을 맡긴다. 처리하는 작업자가 없거나 늦으면 None."""
+    return _ask("explain", {"seeker": seeker, "postings": postings}, wait_sec)
 
 
 def _ask(kind, payload, wait_sec):
@@ -71,26 +80,37 @@ def _ask(kind, payload, wait_sec):
 
 
 def next_job(wait_sec, kinds=("parse",)):
-    """작업자의 long poll. kinds에 있는 종류의 일감만 준다. wait_sec 안에 일감이 없으면 None.
+    """작업자의 long poll. kinds에 있는 종류의 일감 하나를 준다. wait_sec 안에 일감이 없으면 None."""
+    jobs = next_jobs(wait_sec, kinds, 1)
+    return jobs[0] if jobs else None
+
+
+def next_jobs(wait_sec, kinds=("parse",), limit=1):
+    """작업자의 long poll. 첫 일감이 올 때까지 기다리고, 그때 쌓여 있는 일감을 limit개까지 함께 준다.
+
+    작업자가 일감을 차례로 처리하면 동시 요청 수만큼 대기가 늘어난다(EXP-0170 6.6: 동시 8건 최대 13.6초).
+    처리 중 쌓인 일감을 한 번에 가져가 모델에 한 묶음으로 넣게 한다(EXP-0174).
+    사용자가 기다리는 종류(PRIORITY 0)를 먼저 고르고, 남는 자리에 explain을 넣는다(EXP-0176).
 
     작업자가 살아 있다는 기록은 요청이 들어올 때만 남긴다. 기다리다 깨어날 때마다 갱신하면,
     작업자가 죽은 뒤에도 서버에 남은 대기 요청이 끝날 때까지(최대 wait_sec) 살아 있는 것처럼 보여
     사용자가 모델 대기 시간(8초)을 헛되이 기다린다(EXP-0166 E4).
     """
-    global _last_poll, _last_rerank_poll
     with _lock:
-        _last_poll = time.monotonic()
-        if "rerank" in kinds:
-            _last_rerank_poll = _last_poll
-        deadline = _last_poll + wait_sec
+        now = time.monotonic()
+        for kind in kinds:
+            _last_poll[kind] = now
+        deadline = now + wait_sec
         while True:
-            job = next((j for j in _queue if j["kind"] in kinds), None)
-            if job is not None:
-                _queue.remove(job)
-                return job
+            waiting = sorted((j for j in _queue if j["kind"] in kinds), key=lambda j: PRIORITY[j["kind"]])
+            jobs = waiting[:max(1, limit)]
+            if jobs:
+                for job in jobs:
+                    _queue.remove(job)
+                return jobs
             left = deadline - time.monotonic()
             if left <= 0:
-                return None
+                return []
             _lock.wait(left)
 
 

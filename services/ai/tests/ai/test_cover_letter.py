@@ -101,6 +101,7 @@ def test_gms_chat_completions_uses_server_config_structured_output_and_no_store(
     assert captured["authorization"] == "Bearer synthetic-gms-key"
     assert captured["payload"]["model"] == "gpt-5.4-nano"
     assert captured["payload"]["store"] is False
+    assert captured["payload"]["max_completion_tokens"] == 2_000
     assert captured["payload"]["reasoning_effort"] == "low"
     assert captured["payload"]["response_format"]["type"] == "json_schema"
     assert captured["payload"]["response_format"]["json_schema"]["strict"] is True
@@ -379,8 +380,42 @@ def test_provider_rate_limit_is_not_retried_or_hidden():
     assert calls == 1
 
 
-def test_incomplete_chat_completion_reports_truncation_without_logging_content(caplog):
-    async def handler(_request: httpx.Request):
+def test_truncated_chat_completion_retries_once_with_larger_budget(caplog):
+    requests = []
+    truncated = response_payload("미완성", finish_reason="length")
+    truncated["usage"] = {
+        "completion_tokens": 2_000,
+        "completion_tokens_details": {"reasoning_tokens": 2_000},
+    }
+    responses = [truncated, response_payload("가" * 78)]
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(200, json=responses.pop(0))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    with caplog.at_level(logging.WARNING):
+        result = asyncio.run(
+            client.generate(
+                CoverLetterGenerationRequest.model_validate(request_payload()),
+                request_id="00000000-0000-4000-8000-000000000001",
+            )
+        )
+
+    budgets = [json.loads(request.content)["max_completion_tokens"] for request in requests]
+    assert budgets == [2_000, 4_000]
+    assert result.answer == "가" * 78
+    assert "primary_completion_tokens=2000" in caplog.text
+    assert "recovery_completion_tokens=4000" in caplog.text
+    assert "reasoning_tokens=2000" in caplog.text
+    assert "미완성" not in caplog.text
+
+
+def test_incomplete_chat_completion_reports_truncation_after_one_recovery_without_logging_content(caplog):
+    requests = []
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
         return httpx.Response(200, json=response_payload("미완성", finish_reason="length"))
 
     client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
@@ -393,9 +428,51 @@ def test_incomplete_chat_completion_reports_truncation_without_logging_content(c
         )
     assert error.value.status == 502
     assert error.value.code == "COVER_LETTER_AI_OUTPUT_TRUNCATED"
+    assert [json.loads(request.content)["max_completion_tokens"] for request in requests] == [2_000, 4_000]
     assert "request_id=00000000-0000-4000-8000-000000000001" in caplog.text
     assert "finish_reason=length" in caplog.text
     assert "미완성" not in caplog.text
+
+
+def test_recovery_budget_is_reused_by_followup_content_correction():
+    requests = []
+    responses = [
+        response_payload("미완성", finish_reason="length"),
+        response_payload("가" * 60),
+        response_payload("나" * 78),
+    ]
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(200, json=responses.pop(0))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    result = asyncio.run(client.generate(CoverLetterGenerationRequest.model_validate(request_payload())))
+
+    assert [json.loads(request.content)["max_completion_tokens"] for request in requests] == [
+        2_000,
+        4_000,
+        4_000,
+    ]
+    assert result.answer == "나" * 78
+    assert result.corrected is True
+
+
+def test_truncation_at_maximum_budget_is_not_retried():
+    calls = 0
+
+    async def handler(_request: httpx.Request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=response_payload("미완성", finish_reason="length"))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=10_000))
+    with pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(request))
+
+    assert error.value.code == "COVER_LETTER_AI_OUTPUT_TRUNCATED"
+    assert calls == 1
 
 
 def test_content_filter_and_refusal_are_reported_separately():

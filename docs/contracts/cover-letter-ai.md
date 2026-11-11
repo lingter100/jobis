@@ -105,8 +105,11 @@
 - GMS 모델 기본값: `gpt-5.4-nano`
 - GMS 요청: Chat Completions API, 구조화 출력, `store=false`, reasoning effort `low`
 - GMS 기본 주소는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1`이며 HTTPS `gms.ssafy.io`만 허용
-- 최초 생성과 조건부 1회 보정은 AI 서비스의 75초 제한 시간을 함께 사용
-- 분량·공고·경험 연결 보정 외 공급자 오류 자동 재시도·다른 모델 자동 전환 없음
+- 최초 생성, 조건부 1회 보정과 출력 한도 복구는 AI 서비스의 75초 제한 시간을 함께 사용
+- `finish_reason=length`이고 기본값보다 큰 예산을 줄 수 있으면 같은 입력을 전체 요청에서 한 번만
+  4,000토큰 이상으로 복구 호출한다. 복구 뒤 내용 보정이 필요하면 늘린 예산을 유지하되 추가 복구 호출은
+  하지 않는다. 정상 호출의 기본 예산은 유지하며 최대 예산은 12,000토큰이다.
+- 출력 한도 복구 외 공급자 오류 자동 재시도·다른 모델 자동 전환 없음
 
 ## 오류
 
@@ -122,7 +125,7 @@
 | `COVER_LETTER_AI_POSTING_NOT_FOUND` | 422 | 선택한 공고가 현재 공고 저장소에 없음. 공고 다시 선택 |
 | `COVER_LETTER_AI_POSITION_NOT_FOUND` | 422 | 직무가 선택한 공고에 속하지 않음. 공고·직무 다시 선택 |
 | `COVER_LETTER_AI_POSTING_UNAVAILABLE` | 503 | 공고 저장소 조회 실패. 현재 답변을 유지하고 잠시 후 재요청 |
-| `COVER_LETTER_AI_OUTPUT_TRUNCATED` | 502 | 출력 한도로 중단됨. 부분 결과 미적용, 수동 재요청 |
+| `COVER_LETTER_AI_OUTPUT_TRUNCATED` | 502 | 1회 복구 후에도 출력 한도로 중단됐거나 이미 최대 예산임. 부분 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_SCHEMA_MISMATCH` | 502 | 구조화 응답 검증 실패. 결과 미적용, 수동 재요청 |
 | `COVER_LETTER_AI_CONTENT_FILTERED` | 502 | 공급자 안전 필터·거부로 중단. 문항·경험 확인 |
 | `COVER_LETTER_AI_PROVIDER_REJECTED` | 502 | 공급자가 요청을 거부함. 오류 ID로 서버 기록 확인 |

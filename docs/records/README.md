@@ -103,6 +103,7 @@
 | [TS-0082](troubleshooting/0082-cover-letter-ai-h2c-body-loss.md) | 자소서 AI h2c 첫 요청 본문 손실 | api | 해결 |
 | [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
 | [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
+| [TS-0085](troubleshooting/0085-cover-letter-reasoning-token-exhaustion.md) | 자소서 첨삭 추론 토큰 소진 오류 | ai | 해결 |
 
 ## 실험
 
@@ -265,8 +266,11 @@
 | [EXP-0167](experiments/0167-recommend-index-latency.md) | 맞춤 추천 색인 재생성 지연 제거 | ai | 완료 (추천 API 최대 1.5초) |
 | [EXP-0168](experiments/0168-nl-recommend-keyword-relevance.md) | 문장으로 찾기 추천의 핵심어 기반 관련성 개선 | ai | 완료 (개발 사이트 관련 비율 1.0) |
 | [EXP-0169](experiments/0169-cover-letter-length-target.md) | 자소서 AI 목표 분량 충족률 개선 | ai | 완료 (합성 계약·웹 검증, API CI 대기) |
-| [EXP-0170](experiments/0170-recommend-gpu-rerank.md) | AI 정밀 추천(GPU 8B 재순위)의 실제 사이트 질의 품질·지연 | ai | 진행 (nDCG@10 0.638 → 0.774, 배포 뒤 지연 측정 남음) |
+| [EXP-0170](experiments/0170-recommend-gpu-rerank.md) | AI 정밀 추천(GPU 8B 재순위)의 실제 사이트 질의 품질·지연 | ai | 완료 (nDCG@10 0.638 → 0.774, 사이트 p95 2.82초) |
 | [EXP-0171](experiments/0171-reanalyze-v35-idle-gpu.md) | 개발 사이트 옛 후처리(v3.5) 분석의 유휴 GPU 재분석 | ai | 계획 |
 | [EXP-0172](experiments/0172-cover-letter-auto-expansion.md) | 자소서 분량 미달 자동 확장 보정 | ai | 완료 (합성 계약, 실제 GMS 후속) |
 | [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
+| [EXP-0174](experiments/0174-rerank-worker-batching.md) | AI 정밀 추천 동시 요청의 묶음 처리 | ai | 완료 (동시 8건 13.6 → 7.7초, 12건 8.6초 이내) |
+| [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
+| [EXP-0176](experiments/0176-rerank-score-first.md) | AI 정밀 추천의 점수 우선 2단계 판정 | ai | 진행 (순위·설명 분리 설계, 배포 뒤 측정) |
 | [EXP-0178](experiments/0178-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
