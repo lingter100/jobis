@@ -1063,6 +1063,100 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     String job=UUID.randomUUID().toString();var approved=body(approveProgram(job,request).andExpect(status().isOk()));return new Prepared((Map<String,Object>)jobs.claim((String)device.get("deviceId"),(String)device.get("credential"),true).get("job"),approved);
   }
   Map<String,Object> recoveryProof(Prepared previous,List<?> fields){return new LinkedHashMap<>(Map.of("version","fairy-prepared-draft-recovery.v1","priorJobId",previous.job.get("id"),"priorProgramId",previous.program.get("id"),"previousBaselineSha256","5".repeat(64),"currentBaselineSha256","5".repeat(64),"principalSha256","6".repeat(64),"fields",fields));}
+  private static final String MRS_ORIGIN="https://wins21.recruiter.co.kr",MRS_RECOVERY_PAGE=MRS_ORIGIN+"/v1/applicant/resume-form/12?step=2";
+  void mrsRecoveryTarget(){when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",MRS_ORIGIN+"/career/jobs/9","title","합성 프로토콜","positionName","시험"));}
+  Map<String,Object> mrsRecoveryProposal(Prepared prepared,String action,Map<String,Object> element,String session)throws Exception{
+    when(gateway.suggestAction(any(),anyString())).thenReturn(new FormWorkspaceGateway.ActionSuggestion(Map.of("action",action,"element_ref","e0"),"synthetic"));
+    var surface=new LinkedHashMap<>(element);surface.putIfAbsent("role","");
+    var request=proposalInput(prepared,1);request.put("pageOrigin",MRS_ORIGIN);request.put("siteSessionId",session);request.put("elements",List.of(surface));
+    return body(pcAction(prepared,"suggest",request).andExpect(status().isOk()));
+  }
+  Map<String,Object> mrsRecoveryLease(Prepared prepared,Map<String,Object> proposal,Map<String,Object> material,String action)throws Exception{
+    var request=authorization(prepared,proposal,material);var plan=(Map<String,Object>)request.get("plan");plan.put("origin",MRS_ORIGIN);plan.put("pageUrl",MRS_RECOVERY_PAGE);plan.put("operation",action);
+    request.put("requestSha256",FormWorkspaceService.hash(plan));return body(pcAction(prepared,"authorize",request).andExpect(status().isOk()));
+  }
+  Map<String,Object> mrsRecoveryField(Map<String,Object> receipt){
+    return new LinkedHashMap<>(Map.of("operationId",receipt.get("operationId"),"receiptSha256",FormWorkspaceService.hash(receipt),"materialRef",receipt.get("materialRef"),
+        "sourceSha256",receipt.get("sourceSha256"),"fieldBindingSha256","d".repeat(64),"receipt",receipt));
+  }
+  Map<String,Object> mrsRecoveryProof(Prepared prior,List<?> fields){var proof=recoveryProof(prior,fields);proof.put("version","mrs-prepared-draft-recovery.v1");proof.put("pageUrl",MRS_RECOVERY_PAGE);return proof;}
+  @Test void mrsRecoveryRevalidatesNewSessionPageBaselineAndOriginalAcknowledgement()throws Exception{
+    mrsRecoveryTarget();var prior=readyEducationProgram("school","합성 학교");String oldSession="00000000-0000-4000-8000-000000000214",newSession=UUID.randomUUID().toString();
+    var proposal=mrsRecoveryProposal(prior,"fill",Map.of("ref","e0","tag","input","role","textbox","name","학교명","valuePresent",false),oldSession);
+    var material=resolve(prior,proposal);mrsRecoveryLease(prior,proposal,material,"fill");var receipt=baseReceipt(prior,proposal,material,"fill");receipt.put("network",Map.of("writeRequests",0));
+    var ack=deviceBody(prior);ack.put("receipt",receipt);pcAction(prior,"receipt",ack).andExpect(status().isOk());stopProgram(prior,List.of(receipt));
+    var originalRows=jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prior.program.get("id"));
+    var fresh=recoveryProgram(prior);var field=mrsRecoveryField(receipt);var recovery=mrsRecoveryProof(prior,List.of(field));var evidence=deviceBody(fresh);evidence.put("siteSessionId",newSession);evidence.put("recovery",recovery);
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isOk()).andExpect(jsonPath("$.inputAuthorized").value(true));
+    for(int count:List.of(31,120)){recovery.put("fields",Collections.nCopies(count,field));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_INCOMPLETE"));}
+    recovery.put("fields",Collections.nCopies(121,field));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_INVALID"));recovery.put("fields",List.of(field));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,fresh.program.get("id"))).isZero();
+    evidence.put("siteSessionId",oldSession);pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_SESSION_CHANGED"));evidence.put("siteSessionId",newSession);
+    recovery.put("currentBaselineSha256","8".repeat(64));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent());recovery.put("currentBaselineSha256","5".repeat(64));
+    for(String page:List.of(MRS_RECOVERY_PAGE.replace("/12?","/13?"),MRS_RECOVERY_PAGE.replace("step=2","step=3"))){recovery.put("pageUrl",page);pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent());}recovery.put("pageUrl",MRS_RECOVERY_PAGE);
+    var changedReceipt=new HashMap<>(receipt);changedReceipt.put("verified",false);field.put("receipt",changedReceipt);pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_ACK_CHANGED"));field.put("receipt",receipt);
+    var save=mrsRecoveryProposal(fresh,"click",Map.of("ref","e0","tag","button","type","button","name","임시저장"),newSession);var lease=mrsRecoveryLease(fresh,save,Map.of(),"click");
+    var base=fileRequest(fresh,save,Map.of(),lease,List.of((String)material.get("sha256")),"a".repeat(64));var proof=(Map<String,Object>)base.get("proof");proof.put("effect","draft_save");proof.put("draftIntentVerified",true);
+    String url="https://api-mrs-apl.recruiter.co.kr/applicant/v1/resume/step2";var protocol=new LinkedHashMap<String,Object>(Map.of("adapter","mrs-step.v1","stage","draft_save","pageUrl",MRS_RECOVERY_PAGE,"fieldBindingSha256","d".repeat(64),"principalSha256","6".repeat(64),"beforeFormSha256","7".repeat(64),"afterFormSha256","7".repeat(64),"recovery",recovery));
+    pcAction(fresh,"request-authorize",proofInput(base,"PUT",url,"application/json","a".repeat(64),800,protocol)).andExpect(status().isUnprocessableContent());
+    protocol.put("currentDomVerified",true);protocol.put("principalSha256","8".repeat(64));pcAction(fresh,"request-authorize",proofInput(base,"PUT",url,"application/json","a".repeat(64),800,protocol)).andExpect(status().isUnprocessableContent());protocol.put("principalSha256","6".repeat(64));
+    var saveRequest=proofInput(base,"PUT",url,"application/json","a".repeat(64),800,protocol);pcAction(fresh,"request-authorize",saveRequest).andExpect(status().isOk());
+    pcAction(fresh,"request-authorize",saveRequest).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_ALREADY_SAVED"));
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_ALREADY_SAVED"));
+    var saved=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));var summary=WebActionFairyProtocol.recoverySummary(saved);
+    assertThat(summary).containsEntry("version","mrs-prepared-draft-recovery.v1").containsEntry("domInputs",1L).containsEntry("fileTransfers",0).containsEntry("currentDomVerified",true);
+    var saveReceipt=baseReceipt(fresh,save,Map.of(),"click");saveReceipt.put("verified",false);saveReceipt.put("status","save_requested_unverified");saveReceipt.put("saveRequested",true);saveReceipt.put("protocolRecovery",summary);
+    saveReceipt.put("network",networkHashes((List<Map<String,Object>>)FormObservationValidator.read((String)saved.get("request_grants_json")).get("requests")));ack=deviceBody(fresh);ack.put("receipt",saveReceipt);pcAction(fresh,"receipt",ack).andExpect(status().isOk());
+    var readback=Map.of("schemaVersion","generic-readback.v1","status","verified","freshContext",true,"writeRequests",0,"fields",List.of(Map.of("operationId","f".repeat(64),"materialRef",material.get("materialRef"),"sourceSha256",material.get("sha256"),"status","exact_match","stateSha256","d".repeat(64))),"files",List.of());
+    var result=deviceBody(fresh);result.put("receipts",List.of(saveReceipt));result.put("status","save_requested_unverified");result.put("submissionAuthorized",false);result.put("readback",readback);
+    pcAction(fresh,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.readback.status").value("verified")).andExpect(jsonPath("$.persisted").value(false));
+    assertThat(jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prior.program.get("id"))).isEqualTo(originalRows);
+  }
+  @Test void mrsRecoveryRetainsFailedUploadReceiptAndRequiresMatchingDownloadedBytes()throws Exception{
+    mrsRecoveryTarget();var prior=readyProgram();var proposal=mrsRecoveryProposal(prior,"upload",Map.of("ref","e0","tag","input","type","file","name","성적증명서","accept",List.of(".pdf"),"valuePresent",false),"00000000-0000-4000-8000-000000000214");
+    var material=resolve(prior,proposal);var lease=mrsRecoveryLease(prior,proposal,material,"upload");
+    var base=fileRequest(prior,proposal,material,lease,List.of((String)material.get("sha256")),"1".repeat(64));
+    var protocol=Map.<String,Object>of("adapter","mrs-step.v1","stage","upload_file","pageUrl",MRS_RECOVERY_PAGE,"fieldBindingSha256","d".repeat(64));
+    pcAction(prior,"request-authorize",proofInput(base,"POST","https://api-mrs-apl.recruiter.co.kr/applicant/v1/attach-file/upload/resume?systemResumeItemSn=143","multipart/form-data","1".repeat(64),500,protocol)).andExpect(status().isOk());
+    var receipt=baseReceipt(prior,proposal,material,"upload");receipt.put("status","needs_review");receipt.put("verified",false);receipt.put("uploadCompleteVerified",false);receipt.put("writeAttempted",true);receipt.put("errorCode","PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED");
+    var ack=deviceBody(prior);ack.put("receipt",receipt);pcAction(prior,"receipt",ack).andExpect(status().isOk());stopProgram(prior,List.of(receipt));
+    var original=jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"));assertThat(original.get("state")).isEqualTo("needs_review");
+    var fresh=recoveryProgram(prior);var field=mrsRecoveryField(receipt);field.put("fileReferenceSha256","3".repeat(64));var recovery=mrsRecoveryProof(prior,List.of(field));var evidence=deviceBody(fresh);evidence.put("siteSessionId",UUID.randomUUID().toString());evidence.put("recovery",recovery);
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_UPLOAD_UNCONFIRMED"));
+    var transfer=new LinkedHashMap<String,Object>(Map.of("version","mrs-retained-upload.v1","verification","retained_reference_bytes","prepared",true,"dispatched",true,"uploaded",true,"currentBytesSha256","0".repeat(64)));field.put("uploadEvidence",transfer);
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent());transfer.put("currentBytesSha256",material.get("sha256"));
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isOk()).andExpect(jsonPath("$.entries[0].kind").value("file"));
+    field.put("fieldBindingSha256","0".repeat(64));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_UPLOAD_CHANGED"));
+    assertThat(jdbc.queryForMap("SELECT * FROM automation_action_lease WHERE id=?",lease.get("leaseId"))).isEqualTo(original);
+  }
+  @Test void mrsRecoveryAcceptsTheRecordedReadOnlyRecheckWithoutRewritingItsFailedReceipt()throws Exception{
+    mrsRecoveryTarget();var prior=readyEducationProgram("school","합성 학교");
+    var proposal=mrsRecoveryProposal(prior,"fill",Map.of("ref","e0","tag","input","role","textbox","name","학교명","valuePresent",false),"00000000-0000-4000-8000-000000000214");var material=resolve(prior,proposal);
+    var request=authorization(prior,proposal,material);var plan=(Map<String,Object>)request.get("plan");plan.put("origin",MRS_ORIGIN);plan.put("pageUrl",MRS_RECOVERY_PAGE);plan.put("sourceScopeKey","c".repeat(64));request.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(prior,"authorize",request).andExpect(status().isOk());
+    var receipt=baseReceipt(prior,proposal,material,"fill");receipt.put("status","needs_review");receipt.put("verified",false);receipt.put("writeAttempted",true);receipt.put("errorCode","PC_EXACT_FILL_MISMATCH");receipt.put("sourceScopeKey","c".repeat(64));
+    var ack=deviceBody(prior);ack.put("receipt",receipt);pcAction(prior,"receipt",ack).andExpect(status().isOk());stopProgram(prior,List.of(receipt));
+    var resume=resumeInput(prior,1,List.of(receipt));resume.put("effectRechecks",List.of(Map.of("receipt",receipt,"stateSha256","d".repeat(64),"sourceSha256",material.get("sha256"),"fieldBindingSha256","d".repeat(64),"verification","same_live_selected_value","writeAttempted",false)));
+    var resumed=body(pcAction(prior,"resume",resume).andExpect(status().isOk()));stopProgram(new Prepared((Map<String,Object>)resumed.get("job"),prior.program),List.of(receipt));
+    var original=jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prior.program.get("id"));var originalRecheck=jdbc.queryForList("SELECT * FROM automation_action_resume WHERE program_id=?",prior.program.get("id"));
+    var fresh=recoveryProgram(prior);var field=mrsRecoveryField(receipt);var recovery=mrsRecoveryProof(prior,List.of(field));var evidence=deviceBody(fresh);evidence.put("siteSessionId",UUID.randomUUID().toString());evidence.put("recovery",recovery);
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isOk());field.put("fieldBindingSha256","b".repeat(64));
+    pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_ACK_CHANGED"));
+    assertThat(jdbc.queryForList("SELECT * FROM automation_action_lease WHERE program_id=?",prior.program.get("id"))).isEqualTo(original);
+    assertThat(jdbc.queryForList("SELECT * FROM automation_action_resume WHERE program_id=?",prior.program.get("id"))).isEqualTo(originalRecheck);
+  }
+  @Test void mrsRecoveryRejectsNextBeforeIssuingEitherActionOrNetworkPermission()throws Exception{
+    mrsRecoveryTarget();var prior=readyProgram();stopProgram(prior,List.of());var fresh=recoveryProgram(prior);
+    var next=mrsRecoveryProposal(fresh,"click",Map.of("ref","e0","tag","button","type","button","name","다음"),UUID.randomUUID().toString());
+    var action=authorization(fresh,next,Map.of());var plan=(Map<String,Object>)action.get("plan");plan.put("origin",MRS_ORIGIN);plan.put("pageUrl",MRS_RECOVERY_PAGE);plan.put("operation","click");action.put("requestSha256",FormWorkspaceService.hash(plan));
+    pcAction(fresh,"authorize",action).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_USE_DRAFT_SAVE"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,fresh.program.get("id"))).isZero();
+    var base=fileRequest(fresh,next,Map.of(),Map.of("leaseId",UUID.randomUUID().toString()),List.of(),"a".repeat(64));var proof=(Map<String,Object>)base.get("proof");proof.put("effect","draft_save");proof.put("draftIntentVerified",true);
+    var recovery=mrsRecoveryProof(prior,List.of(Map.of("operationId","f".repeat(64),"receiptSha256","a".repeat(64),"materialRef","profile:synthetic","sourceSha256","a".repeat(64),"fieldBindingSha256","d".repeat(64))));
+    var protocol=Map.<String,Object>of("adapter","mrs-step.v1","stage","draft_save","pageUrl",MRS_RECOVERY_PAGE,"fieldBindingSha256","d".repeat(64),"principalSha256","6".repeat(64),"beforeFormSha256","7".repeat(64),"afterFormSha256","7".repeat(64),"recovery",recovery,"currentDomVerified",true);
+    pcAction(fresh,"request-authorize",proofInput(base,"PUT","https://api-mrs-apl.recruiter.co.kr/applicant/v1/resume/step2","application/json","a".repeat(64),800,protocol)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WEB_ACTION_RECOVERY_USE_DRAFT_SAVE"));
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM automation_action_lease WHERE program_id=?",Integer.class,fresh.program.get("id"))).isZero();
+  }
   @Test void fairyRecoveryUsesFreshScopeAndExactPriorProfileAcknowledgementWithoutReinput()throws Exception{
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl","https://kimm.fairy.im/application/application-forms/42?page=3","title","합성 프로토콜","positionName","시험"));
     var prior=readyEducationProgram("school","합성 학교");
@@ -1075,6 +1169,7 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     var fresh=recoveryProgram(prior);var field=new LinkedHashMap<String,Object>(Map.of("operationId","f".repeat(64),"receiptSha256",FormWorkspaceService.hash(receipt),"materialRef",material.get("materialRef"),"sourceSha256",material.get("sha256"),"fieldBindingSha256","d".repeat(64)));
     var recovery=recoveryProof(prior,List.of(field));var evidence=deviceBody(fresh);evidence.put("siteSessionId",UUID.randomUUID().toString());evidence.put("recovery",recovery);
     pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isOk()).andExpect(jsonPath("$.entries[0].kind").value("field"));
+    recovery.put("fields",Collections.nCopies(31,field));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_REQUEST_INVALID"));recovery.put("fields",List.of(field));
     var changed=new HashMap<>(field);changed.put("receiptSha256","0".repeat(64));recovery.put("fields",List.of(changed));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent());
     changed=new HashMap<>(field);changed.put("sourceSha256","0".repeat(64));recovery.put("fields",List.of(changed));pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent());
     recovery.put("fields",List.of(field));recovery.put("priorJobId",UUID.randomUUID().toString());pcAction(fresh,"recovery-evidence",evidence).andExpect(status().isUnprocessableContent());recovery.put("priorJobId",prior.job.get("id"));

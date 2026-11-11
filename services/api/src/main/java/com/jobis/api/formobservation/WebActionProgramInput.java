@@ -115,19 +115,26 @@ public final class WebActionProgramInput {
       @Pattern(regexp="[a-f0-9]{64}") String priorResponseSha256,@Pattern(regexp="[a-f0-9]{64}") String issuedUrlSha256,
       @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,@Pattern(regexp="[a-f0-9]{64}") String principalSha256,
       @Pattern(regexp="[a-f0-9]{64}") String beforeFormSha256,@Pattern(regexp="[a-f0-9]{64}") String afterFormSha256,
-      @Valid Recovery recovery) {}
-  public record Recovery(@NotBlank @Pattern(regexp="fairy-prepared-draft-recovery\\.v1") String version,
+      @Valid Recovery recovery,Boolean currentDomVerified) {}
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  public record Recovery(@NotBlank @Pattern(regexp="(?:fairy|mrs)-prepared-draft-recovery\\.v1") String version,
       @NotNull UUID priorJobId,@NotNull UUID priorProgramId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String previousBaselineSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String currentBaselineSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String principalSha256,
-      @NotNull @Size(min=1,max=30) List<@NotNull @Valid RecoveryField> fields) {}
+      @NotNull @Size(min=1,max=120) List<@NotNull @Valid RecoveryField> fields,
+      @Size(max=2048) String pageUrl) {}
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   public record RecoveryField(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String operationId,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String receiptSha256,
       @NotBlank @Size(max=160) String materialRef,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceSha256,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String fieldBindingSha256,
-      @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256) {}
+      @Pattern(regexp="[a-f0-9]{64}") String fileReferenceSha256,
+      @Size(max=40) Map<String,Object> receipt,@Valid RecoveryUploadEvidence uploadEvidence) {}
+  public record RecoveryUploadEvidence(@NotBlank @Pattern(regexp="mrs-retained-upload\\.v1") String version,
+      @NotBlank @Pattern(regexp="retained_reference_bytes") String verification,
+      @NotNull @AssertTrue Boolean prepared,@NotNull @AssertTrue Boolean dispatched,@NotNull @AssertTrue Boolean uploaded,
+      @NotBlank @Pattern(regexp="[a-f0-9]{64}") String currentBytesSha256) {}
   public record RecoveryEvidence(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,
       @NotBlank @Pattern(regexp="[0-9]{1,19}") String expectedOwnerId,@NotNull UUID programId,@NotNull UUID siteSessionId,
       @NotNull @Valid Recovery recovery) {}
