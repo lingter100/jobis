@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
+import Link from "next/link";
+import { ArrowRight, Bookmark, Search, Sparkles } from "lucide-react";
+import { ROUTES } from "@/constants/routes";
 import { useJobPostings } from "@/features/job-posting/api";
 import {
   INITIAL_CALENDAR_FILTERS,
@@ -12,7 +15,10 @@ import {
   toDateKey,
   type CalendarFilters,
 } from "@/features/recruit-calendar/calendar";
-import { CalendarFilterBar } from "@/features/recruit-calendar/components/CalendarFilterBar";
+import {
+  CalendarFilterBar,
+  type ScheduleFilter,
+} from "@/features/recruit-calendar/components/CalendarFilterBar";
 import { CalendarMonthView } from "@/features/recruit-calendar/components/CalendarMonthView";
 import { CalendarSidePanel } from "@/features/recruit-calendar/components/CalendarSidePanel";
 import { JobPostingDialog } from "@/features/recruit-calendar/components/JobPostingDialog";
@@ -45,8 +51,7 @@ export function RecruitCalendar() {
   const starred = favorites.ids;
   const [openPostingId, setOpenPostingId] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [visibleWeeks, setVisibleWeeks] = useState<Set<number>>(() => new Set());
+  const [schedule, setSchedule] = useState<ScheduleFilter>("");
 
   const fetched = useJobPostings();
   const allPostings = useMemo(
@@ -59,7 +64,15 @@ export function RecruitCalendar() {
   );
   const eventsByDate = useMemo(() => groupEventsByDate(postings), [postings]);
 
-  const handleVisibleWeeksChange = useCallback((weeks: Set<number>) => setVisibleWeeks(weeks), []);
+  const desktopEvents = useMemo(() => {
+    if (!schedule) return eventsByDate;
+    return new Map(
+      Array.from(eventsByDate, ([date, events]) => [
+        date,
+        events.filter((event) => event.type === schedule),
+      ]),
+    );
+  }, [eventsByDate, schedule]);
 
   if (!today) return <div className="flex-1" />;
 
@@ -90,42 +103,90 @@ export function RecruitCalendar() {
       {fetched.status !== "ready" && <FetchNotice state={fetched} />}
       <FavoritesNotice />
 
-      {/* PC */}
-      <div className="hidden h-[calc(100dvh-52px)] flex-col md:flex">
-        <CalendarFilterBar
-          filters={filters}
-          onChange={updateFilters}
-          resultCount={fetched.status === "ready" ? postings.length : undefined}
-        />
-        <div className="flex min-h-0 flex-1">
-          {panelOpen && (
-            <CalendarSidePanel
-              monthLabel={monthLabel}
-              month={month}
-              weeks={weeks}
-              visibleWeeks={visibleWeeks}
-              todayKey={todayKey}
-              onPrev={() => moveMonth(-1)}
-              onNext={() => moveMonth(1)}
-            />
-          )}
-          <CalendarMonthView
-            monthLabel={monthLabel}
-            month={month}
-            weeks={weeks}
-            eventsByDate={eventsByDate}
-            todayKey={todayKey}
-            panelOpen={panelOpen}
-            onTogglePanel={() => setPanelOpen(!panelOpen)}
-            onToday={() => {
-              setViewMonth(null);
-              setSelectedDayKey(null);
-            }}
-            onPrev={() => moveMonth(-1)}
-            onNext={() => moveMonth(1)}
-            onOpenPosting={setOpenPostingId}
-            onVisibleWeeksChange={handleVisibleWeeksChange}
-          />
+      <div className="relative isolate hidden flex-1 overflow-hidden bg-[#edf4f4] text-[#16262e] md:block">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 overflow-hidden bg-[radial-gradient(ellipse_at_top_right,#c6e1e0,transparent_72%)]"
+        >
+          <div className="absolute -top-44 -right-28 h-[31rem] w-[57rem] -rotate-[24deg] rounded-[48%] border-[4.5rem] border-white/45" />
+          <div className="absolute -top-28 -right-72 h-[27rem] w-[55rem] -rotate-[30deg] rounded-[46%] border-[3rem] border-[#97c4c1]/30" />
+        </div>
+        <div className="mx-auto max-w-[1800px] px-5 pb-10 lg:px-8">
+          <header className="flex flex-wrap items-center gap-x-8 gap-y-5 px-2 py-8 xl:flex-nowrap xl:px-5">
+            <div className="shrink-0">
+              <h1 className="text-[30px] leading-[1.23] tracking-tight lg:text-[34px]">
+                내게 맞는
+                <br />
+                <strong className="font-bold text-[#154b47]">채용공고</strong>
+                <strong className="font-bold">를 더 빠르게</strong>
+              </h1>
+              <p className="mt-3 text-sm leading-6 text-[#506065]">
+                관심 분야와 경험을 바탕으로
+                <br />
+                AI가 적합한 공고를 추천해드려요.
+              </p>
+            </div>
+            <label className="flex h-14 min-w-64 flex-1 items-center gap-3 rounded-full border border-[#d2dfe1] bg-white/80 px-5 shadow-sm focus-within:ring-2 focus-within:ring-[#51807c]">
+              <Search aria-hidden className="size-5 shrink-0 text-[#476065]" />
+              <input
+                aria-label="기업명·직무·공고 검색"
+                type="search"
+                value={filters.keyword}
+                onChange={(event) => updateFilters({ keyword: event.target.value })}
+                placeholder="기업명, 직무명, 공고명을 검색해보세요."
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none lg:text-base"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href={ROUTES.recommend}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-[#174a47] shadow-sm hover:bg-white"
+              >
+                <Sparkles aria-hidden className="size-4" />
+                AI 맞춤 추천
+              </Link>
+              <button
+                type="button"
+                aria-pressed={filters.starredOnly}
+                onClick={() => updateFilters({ starredOnly: !filters.starredOnly })}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-[#174a47] shadow-sm hover:bg-white aria-pressed:border-[#245956] aria-pressed:bg-[#245956] aria-pressed:text-white"
+              >
+                <Bookmark aria-hidden className="size-4" />
+                관심 공고
+              </button>
+            </div>
+          </header>
+          <div className="grid gap-4 xl:grid-cols-[208px_minmax(0,1fr)]">
+            <CalendarSidePanel />
+            <section aria-label="채용 일정" className="min-w-0 space-y-4">
+              <CalendarFilterBar
+                filters={filters}
+                schedule={schedule}
+                onScheduleChange={setSchedule}
+                onChange={updateFilters}
+              />
+              <CalendarMonthView
+                monthLabel={monthLabel}
+                month={month}
+                weeks={weeks}
+                eventsByDate={desktopEvents}
+                todayKey={todayKey}
+                onToday={() => {
+                  setViewMonth(null);
+                  setSelectedDayKey(null);
+                }}
+                onPrev={() => moveMonth(-1)}
+                onNext={() => moveMonth(1)}
+                onOpenPosting={setOpenPostingId}
+              />
+              <Link
+                href={ROUTES.jobs}
+                className="inline-flex items-center gap-2 text-sm font-semibold text-[#245956] hover:underline"
+              >
+                전체 공고 보기 <ArrowRight aria-hidden className="size-4" />
+              </Link>
+            </section>
+          </div>
         </div>
         <JobPostingDialog
           posting={postings[openIndex]}

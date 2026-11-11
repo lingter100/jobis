@@ -1,16 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Building2, CalendarDays, ChevronLeft, ChevronRight, List, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 
-import { WEEKDAY_NAMES_KO, dayKey, type CalendarEvent } from "@/features/recruit-calendar/calendar";
+import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
+import {
+  WEEKDAY_NAMES,
+  WEEKDAY_NAMES_KO,
+  dayKey,
+  type CalendarEvent,
+} from "@/features/recruit-calendar/calendar";
 import { EventBadge } from "@/features/recruit-calendar/components/EventBadge";
 import { cn } from "@/lib/utils";
 
 /** 칸마다 처음에 보여 줄 일정 수. 수집 첫날처럼 하루에 수백 건이 몰려도 달력이 늘어지지 않게 한다. */
-const MAX_VISIBLE_EVENTS = 5;
+const MAX_VISIBLE_EVENTS = 3;
 
 type CalendarMonthViewProps = {
   monthLabel: string;
@@ -18,13 +24,10 @@ type CalendarMonthViewProps = {
   weeks: Date[][];
   eventsByDate: Map<string, CalendarEvent[]>;
   todayKey: string;
-  panelOpen: boolean;
-  onTogglePanel: () => void;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
   onOpenPosting: (postingId: string) => void;
-  onVisibleWeeksChange: (weeks: Set<number>) => void;
 };
 
 /** PC 월 달력: 월 이동 + 요일(고정) + 주 단위 행. 칸마다 시작·마감·수시 공고를 보여준다. */
@@ -34,16 +37,26 @@ export function CalendarMonthView({
   weeks,
   eventsByDate,
   todayKey,
-  panelOpen,
-  onTogglePanel,
   onPrev,
   onNext,
   onToday,
   onOpenPosting,
-  onVisibleWeeksChange,
 }: CalendarMonthViewProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [view, setView] = useState<"calendar" | "list" | "company">("calendar");
+  const [listLimit, setListLimit] = useState(30);
+  const monthEvents = useMemo(() => {
+    if (view === "calendar") return [];
+    const rows = [...eventsByDate.entries()]
+      .filter(([date]) => date.startsWith(monthLabel.replace(".", "-")))
+      .sort(([left], [right]) => left.localeCompare(right))
+      .flatMap(([date, events]) => events.map((event) => ({ date, event })));
+    if (view === "company") {
+      rows.sort((left, right) =>
+        left.event.posting.companyName.localeCompare(right.event.posting.companyName, "ko"),
+      );
+    }
+    return rows;
+  }, [eventsByDate, monthLabel, view]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [dayQuery, setDayQuery] = useState("");
   const [dayType, setDayType] = useState<CalendarEvent["type"] | "all">("all");
@@ -58,173 +71,249 @@ export function CalendarMonthView({
         .includes(dayQuery.trim().toLocaleLowerCase("ko-KR")),
   );
 
-  // 본문에 보이는 주를 왼쪽 미니 달력에 표시하기 위해 주 행의 노출 여부를 추적한다.
-  useEffect(() => {
-    const visible = new Set<number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const index = Number((entry.target as HTMLElement).dataset.week);
-          if (entry.isIntersecting) visible.add(index);
-          else visible.delete(index);
-        }
-        onVisibleWeeksChange(new Set(visible));
-      },
-      { root: scrollRef.current, threshold: 0.3 },
-    );
-    rowRefs.current.forEach((row) => row && observer.observe(row));
-    return () => observer.disconnect();
-  }, [weeks, onVisibleWeeksChange]);
-
   return (
     <>
-      <div ref={scrollRef} className="min-w-0 flex-1 overflow-y-auto">
-        <div className="sticky top-0 z-10 border-b border-[#ddd] bg-[#f8fafc]">
-          <div className="relative flex h-14 items-center justify-center gap-6">
-            <button
-              type="button"
-              aria-label={panelOpen ? "미니 캘린더 닫기" : "미니 캘린더 열기"}
-              onClick={onTogglePanel}
-              className="absolute left-2 hidden size-8 items-center justify-center text-[#999] xl:flex"
-            >
-              {panelOpen ? (
-                <PanelLeftClose aria-hidden className="size-5" />
-              ) : (
-                <PanelLeftOpen aria-hidden className="size-5" />
-              )}
-            </button>
+      <div className="min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
+          <div className="flex items-center gap-2 sm:gap-3">
             <button
               type="button"
               aria-label="이전 달"
-              onClick={onPrev}
-              className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => {
+                setListLimit(30);
+                onPrev();
+              }}
+              className="grid size-9 place-items-center rounded-full hover:bg-white/80"
             >
-              <ChevronLeft aria-hidden className="size-6 text-[#555]" />
+              <ChevronLeft aria-hidden className="size-5" />
             </button>
-            <strong className="text-[28px] leading-none font-bold text-primary">
+            <strong className="text-[30px] leading-none font-bold tracking-tight text-[#164b48] lg:text-[34px]">
               {monthLabel}
             </strong>
             <button
               type="button"
               aria-label="다음 달"
-              onClick={onNext}
-              className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => {
+                setListLimit(30);
+                onNext();
+              }}
+              className="grid size-9 place-items-center rounded-full hover:bg-white/80"
             >
-              <ChevronRight aria-hidden className="size-6 text-[#555]" />
+              <ChevronRight aria-hidden className="size-5" />
             </button>
             <button
               type="button"
               onClick={() => {
+                setListLimit(30);
                 onToday();
-                scrollRef.current?.scrollTo({ top: 0 });
               }}
-              className="absolute right-3 rounded-lg border border-[#d8e2eb] bg-white px-3 py-2 text-sm font-medium text-[#475467] hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-[#ccdadd] bg-white/50 px-3 text-sm font-medium hover:bg-white"
             >
-              오늘
+              <CalendarDays aria-hidden className="size-4" /> 오늘
             </button>
           </div>
-          <div className="grid grid-cols-7 bg-white text-center text-[15px] text-[#555]">
-            {WEEKDAY_NAMES_KO.map((name) => (
-              <abbr key={name} title={name} className="py-1 no-underline">
-                {name}
-              </abbr>
+          <div
+            role="group"
+            aria-label="일정 보기 방식"
+            className="flex rounded-full border border-[#d1dfdf] bg-white/60 p-0.5"
+          >
+            {(
+              [
+                ["calendar", "캘린더", CalendarDays],
+                ["list", "리스트", List],
+                ["company", "기업별", Building2],
+              ] as const
+            ).map(([value, label, Icon]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                onClick={() => {
+                  setView(value);
+                  setListLimit(30);
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium hover:bg-white aria-pressed:bg-[#285e5a] aria-pressed:text-white lg:px-4"
+              >
+                <Icon aria-hidden className="size-4" /> {label}
+              </button>
             ))}
           </div>
         </div>
+        {view === "calendar" ? (
+          <div className="overflow-hidden rounded-2xl border border-[#dbe6e7] bg-white/60">
+            <div className="grid grid-cols-7 border-b border-[#dbe6e7] text-center text-xs font-semibold">
+              {WEEKDAY_NAMES.map((name, index) => (
+                <abbr
+                  key={name}
+                  title={WEEKDAY_NAMES_KO[index]}
+                  className="border-r border-[#dbe6e7] py-3 no-underline last:border-r-0"
+                >
+                  {name === "THR" ? "THU" : name}
+                </abbr>
+              ))}
+            </div>
+            {weeks.map((week) => (
+              <div
+                key={dayKey(week[0])}
+                className="grid min-h-[142px] grid-cols-7 border-b border-[#dbe6e7] last:border-b-0 lg:min-h-[150px]"
+              >
+                {week.map((date) => {
+                  const key = dayKey(date);
+                  const events = eventsByDate.get(key) ?? [];
+                  const inMonth = date.getUTCMonth() === month;
+                  const isToday = key === todayKey;
+                  const visibleEvents = events.slice(0, MAX_VISIBLE_EVENTS);
+                  const hiddenCount = events.length - visibleEvents.length;
 
-        <div>
-          {weeks.map((week, weekIndex) => (
-            <div
-              key={dayKey(week[0])}
-              ref={(element) => {
-                rowRefs.current[weekIndex] = element;
-              }}
-              data-week={weekIndex}
-              className="grid min-h-[160px] grid-cols-7 border-b border-[#eee]"
-            >
-              {week.map((date) => {
-                const key = dayKey(date);
-                const events = eventsByDate.get(key) ?? [];
-                const inMonth = date.getUTCMonth() === month;
-                const isToday = key === todayKey;
-                const visibleEvents = events.slice(0, MAX_VISIBLE_EVENTS);
-                const hiddenCount = events.length - visibleEvents.length;
-
-                return (
-                  <div
-                    key={key}
-                    className={cn(
-                      "flex min-w-0 flex-col border-r border-[#e9eef3] last:border-r-0",
-                      !inMonth && "bg-[#fafbfd]",
-                      isToday && "bg-[#f1f7fb]",
-                    )}
-                  >
-                    <time
-                      dateTime={key}
-                      aria-current={isToday ? "date" : undefined}
+                  return (
+                    <div
+                      key={key}
                       className={cn(
-                        "border-b border-[#f2f2f2] py-1 text-center text-[15px]",
-                        inMonth ? "text-[#555]" : "text-[#bbb]",
-                        isToday && "bg-primary font-bold text-white",
+                        "flex min-w-0 flex-col border-r border-[#dbe6e7] px-1.5 py-2 last:border-r-0 lg:px-3",
+                        !inMonth && "bg-[#edf3f3]/75",
+                        isToday && "rounded-xl bg-[#20534f] text-white",
                       )}
                     >
-                      {date.getUTCDate()}
-                    </time>
-                    <ul className={cn("flex flex-col py-1", !inMonth && "opacity-50")}>
-                      {visibleEvents.map((event) => {
-                        return (
-                          <li
-                            key={`${event.type}-${event.posting.id}`}
-                            className="group relative flex h-8 items-center"
-                          >
+                      <time
+                        dateTime={key}
+                        aria-current={isToday ? "date" : undefined}
+                        className={cn(
+                          "px-1 pb-1 text-sm font-semibold",
+                          !inMonth && !isToday && "text-[#687b80]",
+                        )}
+                      >
+                        {date.getUTCDate()}
+                      </time>
+                      <ul className={cn("flex flex-col py-1", !inMonth && "opacity-50")}>
+                        {visibleEvents.map((event) => {
+                          return (
+                            <li
+                              key={`${event.type}-${event.posting.id}`}
+                              className="relative flex h-7 items-center"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onOpenPosting(event.posting.id)}
+                                title={`${event.posting.companyName} · ${event.posting.title}`}
+                                aria-label={`${event.type === "start" ? "접수 시작" : event.type === "end" ? "접수 마감" : "수시 채용"}: ${event.posting.companyName}, ${event.posting.title}`}
+                                className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-6 text-left hover:bg-[#759e9a]/20 focus-visible:outline-2 focus-visible:outline-current"
+                              >
+                                <CompanyLogo
+                                  companyName={event.posting.companyName}
+                                  logoUrl={event.posting.logoUrl}
+                                  className="size-6 rounded-md border border-[#dbe6e7] bg-white p-0.5 text-[10px]"
+                                />
+                                <span className="truncate text-xs font-medium xl:text-[13px]">
+                                  {event.posting.companyName}
+                                </span>
+                              </button>
+                              <div className="absolute right-1">
+                                <FavoriteButton
+                                  postingId={event.posting.id}
+                                  compact
+                                  className={cn(
+                                    "size-5 min-h-5 border-0 bg-transparent p-0 [&_svg]:size-3.5",
+                                    isToday ? "text-white" : "text-[#62777c]",
+                                  )}
+                                />
+                              </div>
+                            </li>
+                          );
+                        })}
+                        {hiddenCount > 0 && (
+                          <li>
                             <button
                               type="button"
-                              onClick={() => onOpenPosting(event.posting.id)}
-                              title={`${event.posting.companyName} · ${event.posting.title}`}
-                              aria-label={`${event.type === "start" ? "접수 시작" : event.type === "end" ? "접수 마감" : "수시 채용"}: ${event.posting.companyName}, ${event.posting.title}`}
-                              className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-7 pl-2 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+                              aria-haspopup="dialog"
+                              aria-label={`${key} 일정 ${events.length}개 전체 보기`}
+                              onClick={(event) => {
+                                returnFocus.current = event.currentTarget;
+                                openingPosting.current = false;
+                                setDayQuery("");
+                                setDayType("all");
+                                setSelectedDate(key);
+                              }}
+                              className={cn(
+                                "flex items-center rounded px-1 py-1 text-left text-xs font-semibold hover:underline",
+                                !isToday && "text-[#245956]",
+                              )}
                             >
-                              <EventBadge type={event.type} />
-                              <span className="truncate text-sm text-[#333]">
-                                {event.posting.companyName}
-                              </span>
+                              {`+${hiddenCount}개 더보기`}{" "}
+                              <ChevronRight aria-hidden className="size-3 shrink-0" />
                             </button>
-                            <div className="absolute right-1">
-                              <FavoriteButton
-                                postingId={event.posting.id}
-                                compact
-                                className="size-5 min-h-5 border-0 p-0"
-                              />
-                            </div>
                           </li>
-                        );
-                      })}
-                      {hiddenCount > 0 && (
-                        <li>
-                          <button
-                            type="button"
-                            aria-haspopup="dialog"
-                            aria-label={`${key} 일정 ${events.length}개 전체 보기`}
-                            onClick={(event) => {
-                              returnFocus.current = event.currentTarget;
-                              openingPosting.current = false;
-                              setDayQuery("");
-                              setDayType("all");
-                              setSelectedDate(key);
-                            }}
-                            className="w-full px-1.5 py-1 text-left text-[13px] text-primary hover:bg-accent"
-                          >
-                            {`+${hiddenCount}개 더보기`}
-                          </button>
-                        </li>
-                      )}
-                    </ul>
-                  </div>
+                        )}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-2xl border border-[#dbe6e7] bg-white/70">
+            {monthEvents.length === 0 && (
+              <p className="px-5 py-16 text-center text-sm text-[#506065]">
+                이 달에 표시할 일정이 없습니다.
+              </p>
+            )}
+            <ul className="divide-y divide-[#dbe6e7]">
+              {monthEvents.slice(0, listLimit).map(({ date, event }, index) => {
+                const { posting, type } = event;
+                const companyHeading =
+                  view === "company" &&
+                  monthEvents[index - 1]?.event.posting.companyName !== posting.companyName;
+                return (
+                  <li key={`${date}-${type}-${posting.id}`}>
+                    {companyHeading && (
+                      <p className="bg-[#e7f0ef] px-4 py-2 text-sm font-semibold text-[#194d49]">
+                        {posting.companyName}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-3 px-4">
+                      <button
+                        type="button"
+                        onClick={() => onOpenPosting(posting.id)}
+                        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-3 text-left hover:bg-[#e7f0ef]"
+                      >
+                        <time
+                          dateTime={date}
+                          className="shrink-0 text-xs text-[#506065] tabular-nums"
+                        >
+                          {date.slice(5).replace("-", ".")}
+                        </time>
+                        <EventBadge type={type} />
+                        <CompanyLogo
+                          companyName={posting.companyName}
+                          logoUrl={posting.logoUrl}
+                          className="size-7 text-xs"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs text-[#506065]">
+                            {posting.companyName}
+                          </span>
+                          <span className="block truncate text-sm font-semibold">
+                            {posting.title}
+                          </span>
+                        </span>
+                      </button>
+                      <FavoriteButton postingId={posting.id} compact />
+                    </div>
+                  </li>
                 );
               })}
-            </div>
-          ))}
-        </div>
+            </ul>
+            {monthEvents.length > listLimit && (
+              <button
+                type="button"
+                onClick={() => setListLimit((limit) => limit + 30)}
+                className="w-full border-t border-[#dbe6e7] px-4 py-3 text-sm font-semibold text-[#245956] hover:bg-[#e7f0ef]"
+              >
+                일정 더보기
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <Sheet
         open={selectedDate !== null}
