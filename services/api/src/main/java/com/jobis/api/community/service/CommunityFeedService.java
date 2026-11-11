@@ -18,6 +18,7 @@ import com.jobis.api.community.service.CommunityViews.PostSummary;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +39,15 @@ public class CommunityFeedService {
   static final int MAX_PAGE_SIZE = 50;
   static final int POPULAR_SIZE = 10;
   static final Duration POPULAR_WINDOW = Duration.ofHours(48);
+
+  /** 인기글 점수는 작성 후 24시간마다 절반이 된다 (S15P31B103-288). */
+  static final Duration POPULAR_HALF_LIFE = Duration.ofHours(24);
+
+  /**
+   * 감쇠를 계산할 후보 수. 기본 점수 상위만 가져와 응답 시간을 일정하게 둔다. 기간 안 최대 감쇠가 1/4이라 기간 안 글이 이보다 훨씬 많을 때만 후보 밖의
+   * 새 글이 빠질 수 있다.
+   */
+  static final int POPULAR_CANDIDATES = 200;
 
   private final CommunityPostRepository postRepository;
   private final CommunityPostLikeRepository likeRepository;
@@ -128,13 +138,31 @@ public class CommunityFeedService {
         false);
   }
 
-  /** 48시간은 작성 시각 기준이다. */
+  /**
+   * 작성 48시간 안의 글을 감쇠 점수 순으로 10개 보여 준다. 감쇠 점수 = (좋아요×3 + 댓글×2 + 조회) × 0.5^(경과 시간 / 24시간)이고
+   * 같으면 최신 글이 앞선다 (요구사항 5.14.1절). 지수 계산은 DB마다 다를 수 있어 서버에서 한다.
+   */
   public PopularPosts getPopular(Long viewerId) {
-    Instant since = clock.instant().minus(POPULAR_WINDOW);
+    Instant now = clock.instant();
+    List<CommunityPost> candidates =
+        postRepository.findPopularCandidates(
+            viewerId, now.minus(POPULAR_WINDOW), Limit.of(POPULAR_CANDIDATES));
     return new PopularPosts(
-        postRepository.findPopular(viewerId, since, Limit.of(POPULAR_SIZE)).stream()
+        candidates.stream()
+            .sorted(
+                Comparator.comparingDouble((CommunityPost post) -> decayedScore(post, now))
+                    .reversed()
+                    .thenComparing(CommunityPost::getId, Comparator.reverseOrder()))
+            .limit(POPULAR_SIZE)
             .map(PopularPost::of)
             .toList());
+  }
+
+  /** 기본 점수에 작성 후 경과 시간만큼 감쇠를 곱한다. 작성 시각이 기준 시각보다 늦으면(시계 차이) 감쇠하지 않는다. */
+  static double decayedScore(CommunityPost post, Instant now) {
+    long base = post.getLikeCount() * 3L + post.getCommentCount() * 2L + post.getViewCount();
+    long ageMillis = Math.max(0, Duration.between(post.getCreatedAt(), now).toMillis());
+    return base * Math.pow(0.5, (double) ageMillis / POPULAR_HALF_LIFE.toMillis());
   }
 
   private Set<Long> likedPostIds(Long viewerId, List<CommunityPost> posts) {

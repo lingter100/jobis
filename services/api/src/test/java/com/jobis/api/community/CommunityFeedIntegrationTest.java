@@ -203,6 +203,40 @@ class CommunityFeedIntegrationTest {
         .andExpect(jsonPath("$.items[0].author.nickname").value("무서운 모기"));
   }
 
+  /** 기본 점수가 낮아도 최근 글이 앞설 수 있다: 감쇠 점수 = 기본 점수 × 0.5^(경과 시간 / 24시간) (S15P31B103-288). */
+  @Test
+  void popularPostsDecayWithAgeSoRecentPostsComeFirst() throws Exception {
+    Instant now = Instant.now();
+    CommunityPost older = savePost(writer, "어제 많이 본 글", now.minus(Duration.ofHours(30)));
+    CommunityPost recent = savePost(writer, "방금 뜨는 글", now.minus(Duration.ofHours(1)));
+    setCounts(older, 4, 2, 4); // 20점 × 0.5^(30/24) ≈ 8.4
+    setCounts(recent, 2, 2, 0); // 10점 × 0.5^(1/24) ≈ 9.7
+
+    mockMvc
+        .perform(get("/api/v1/community/posts/popular"))
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[0].title").value("방금 뜨는 글"))
+        .andExpect(jsonPath("$.items[1].title").value("어제 많이 본 글"));
+  }
+
+  @Test
+  void popularPostsWithSameScorePreferNewerPost() throws Exception {
+    Instant now = Instant.now();
+    CommunityPost oldest = savePost(writer, "먼저 쓴 글", now.minus(Duration.ofHours(10)));
+    CommunityPost newer = savePost(writer, "나중에 쓴 글", now.minus(Duration.ofHours(5)));
+    CommunityPost sameTime = savePost(writer, "같은 시각 나중 글", now.minus(Duration.ofHours(5)));
+    setCounts(oldest, 3, 0, 0);
+    setCounts(newer, 3, 0, 0);
+    setCounts(sameTime, 3, 0, 0);
+
+    // 작성 시각이 최근일수록 앞서고, 작성 시각까지 같으면 id가 큰 글이 앞선다.
+    mockMvc
+        .perform(get("/api/v1/community/posts/popular"))
+        .andExpect(jsonPath("$.items[0].title").value("같은 시각 나중 글"))
+        .andExpect(jsonPath("$.items[1].title").value("나중에 쓴 글"))
+        .andExpect(jsonPath("$.items[2].title").value("먼저 쓴 글"));
+  }
+
   @Test
   void popularPostsAreLimitedToTen() throws Exception {
     for (int i = 0; i < 12; i++) {

@@ -56,13 +56,16 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
   @Query("select count(p) from CommunityPost p where p.topic.id = :topicId and " + VISIBLE)
   long countVisibleByTopic(@Param("topicId") Long topicId);
 
-  /** 지금 인기 있는 글: 좋아요×3 + 댓글×2 + 조회×1 (요구사항 5.14.1절). */
+  /**
+   * 지금 인기 있는 글의 후보: 기간 안의 보이는 글을 기본 점수(좋아요×3 + 댓글×2 + 조회×1) 순으로 가져온다. 시간 감쇠와 최종 순서는
+   * CommunityFeedService가 정한다 (요구사항 5.14.1절).
+   */
   @Query(
       "select p from CommunityPost p join fetch p.author left join fetch p.topic"
           + " where p.createdAt >= :since and "
           + VISIBLE_TO_VIEWER
           + " order by (p.likeCount * 3 + p.commentCount * 2 + p.viewCount) desc, p.id desc")
-  List<CommunityPost> findPopular(
+  List<CommunityPost> findPopularCandidates(
       @Param("viewerId") Long viewerId, @Param("since") Instant since, Limit limit);
 
   @Query(
