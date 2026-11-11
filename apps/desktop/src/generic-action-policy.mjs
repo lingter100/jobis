@@ -128,10 +128,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
       await assertCurrent();
       genericRequire(!closed,'PC_GENERIC_REDIRECT_GUARD_CLOSED');
     }});
-  const owners = new WeakMap();
+  const owners = new WeakMap(), startedAt = new WeakMap();
   const requestStarted = request => {
     if(active && ['document','xhr','fetch'].includes(request.resourceType())) {
-      owners.set(request,active);active.pending.add(request);active.lastActivity=Date.now();
+      owners.set(request,active);startedAt.set(request,Date.now());active.pending.add(request);active.lastActivity=Date.now();
     }
   };
   const requestFinished = async request => { const state=owners.get(request);if(state){
@@ -312,15 +312,20 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           // 파일 bytes 대조가 오래 걸렸어도, 동작 직후 아직 도착하지 않은 요청을 기다린다.
           state.lastActivity=Date.now();
           let browserPending=await networkProgress.pending();
-          while(Date.now()<deadline && (browserPending||state.pending.size||Date.now()-state.lastActivity<120)){
+          // 정책이 읽기·조회로 통과시킨 요청(전송 기록 없음)은 페이지가 응답을 받거나 버린 뒤에도 완료 신호가 오지 않을 때가 있다.
+          // 페이지 쪽 진행 중 요청이 0이고 8초 넘게 남아 있는 조회는 쓰기 확인을 막지 않는다. 쓰기·이동 요청은 끝까지 기다리고 그대로 막는다.
+          const staleReads=()=>browserPending?0:[...state.pending].filter(request=>!state.sent.has(request)&&!request.isNavigationRequest()&&
+            ['xhr','fetch'].includes(request.resourceType())&&Date.now()-(startedAt.get(request)??Date.now())>8000).length;
+          while(Date.now()<deadline && (browserPending||state.pending.size-staleReads()||Date.now()-state.lastActivity<120)){
             await wait(30);browserPending=await networkProgress.pending();
           }
           await assertCurrent();
           const authenticationHandoff=!!navigation && state.entryOnly && allowEntryNavigation() &&
             await entryAuthenticationRequired?.();
-          if(ended || Date.now()>=expiry || browserPending || state.pending.size || state.blocked.length ||
+          const unfinishedRequests=state.pending.size-staleReads();
+          if(ended || Date.now()>=expiry || browserPending || unfinishedRequests || state.blocked.length ||
             state.entryExternalBlocked&&!navigation || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
-              networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:state.pending.size,
+              networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:unfinishedRequests,
                 blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked,
                 blockedAuthenticationRequests:state.entryAuthBlocked,
                 ...(state.blockedResources.length?{blockedResources:state.blockedResources}:{})}});

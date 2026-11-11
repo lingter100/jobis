@@ -62,11 +62,15 @@ function checkLength(meta, text) {
 
 /** 고정 머리/하단 바에 가린 제어를 중앙에 놓고, 클릭 없이 실제 접근 가능성을 먼저 확인한다. */
 export async function prepareGenericPointerTarget(target) {
-  await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
-  try { await target.handle.click({trial:true,timeout:5000}); }
-  catch(error) {
-    if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
-    throw Error('PC_GENERIC_TARGET_OCCLUDED');
+  // 직전 선택으로 칸이 새로 나타나며 배치가 움직이는 동안에는 한 번 실패할 수 있다. 다시 중앙에 놓고 한 번만 더 확인한다.
+  for(let attempt=0;;attempt++){
+    await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+    try { await target.handle.click({trial:true,timeout:5000}); return; }
+    catch(error) {
+      if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
+      if(attempt>=1)throw Error('PC_GENERIC_TARGET_OCCLUDED');
+      await new Promise(resolve=>setTimeout(resolve,700));
+    }
   }
 }
 
