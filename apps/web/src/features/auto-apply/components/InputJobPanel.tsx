@@ -262,7 +262,8 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
     try {
       const result = checkedActionProgram(
         await personalRequest<ActionProgram>(
-          `/automation-input/jobs/${input.jobId}/action-program`, signal, "POST", input.body,
+          // 중앙의 공고 원본 확인은 최대40초다. CSRF 조회까지 기다리되 같은 요청 ID를 유지한다.
+          `/automation-input/jobs/${input.jobId}/action-program`, signal, "POST", input.body, 60000,
         ), input,
       );
       if (signal.aborted) return;
