@@ -76,8 +76,7 @@ def test_apply_orders_by_keyword_group_then_score_and_hides_unverified_reason():
 
 @pytest.fixture
 def queue(monkeypatch):
-    monkeypatch.setattr(nl_jobs, "_last_poll", 0.0)
-    monkeypatch.setattr(nl_jobs, "_last_rerank_poll", 0.0)
+    monkeypatch.setattr(nl_jobs, "_last_poll", {})
     nl_jobs._queue.clear()
     nl_jobs._results.clear()
     yield
@@ -202,12 +201,12 @@ class _FakeModel:
         self.calls, self.fail_batch = [], fail_batch
 
     def rerank_many(self, requests):
-        self.calls.append(("rerank_many", len(requests)))
+        self.calls.append(("rerank_many", len(requests), [explain for _, _, explain in requests]))
         if self.fail_batch:
             raise RuntimeError("batch")
-        return [[{"score": len(seeker), "reason": "", "evidence": ""} for _ in postings] for seeker, postings in requests]
+        return [[{"score": len(seeker), "reason": "", "evidence": ""} for _ in postings] for seeker, postings, _ in requests]
 
-    def rerank(self, seeker, postings):
+    def rerank(self, seeker, postings, explain=None):
         self.calls.append(("rerank", 1))
         if seeker == "bad":
             raise RuntimeError("one")
@@ -217,30 +216,39 @@ class _FakeModel:
         self.calls.append(("parse_many", len(texts)))
         return [{"conditions": {}, "profile": {"skills": [t]}} for t in texts]
 
+    def explain_many(self, requests):
+        self.calls.append(("explain_many", len(requests)))
+        return [[{"score": 7, "reason": "이유", "evidence": p} for p in postings] for _, postings in requests]
+
 
 def test_worker_handles_batch_in_one_model_call_and_falls_back_per_job():
     from scripts import nl_query_worker as worker
 
-    jobs = [{"id": "1", "kind": "rerank", "seeker": "a", "postings": ["p", "q"]},
+    jobs = [{"id": "5", "kind": "explain", "seeker": "a", "postings": ["p"]},
+            {"id": "1", "kind": "rerank", "seeker": "a", "postings": ["p", "q"], "explain": 0},
             {"id": "2", "kind": "parse", "text": "부산", "allowed": {}},
             {"id": "3", "kind": "rerank", "seeker": "bad", "postings": ["p"]},
             {"id": "4", "text": "서울"}]                                   # kind 없는 이전 서버 일감은 문장 해석
     model = _FakeModel()
-    out = worker.handle(model, jobs)
-    assert model.calls == [("rerank_many", 2), ("parse_many", 2)]          # 종류별로 모델을 한 번씩만 부른다
+    done = list(worker.handle(model, jobs))
+    out = dict(done)
+    # 종류별로 모델을 한 번씩만 부르고, 사용자가 기다리는 해석·순위를 설명보다 먼저 내놓는다
+    assert model.calls == [("parse_many", 2), ("rerank_many", 2, [0, None]), ("explain_many", 1)]
+    assert [job_id for job_id, _ in done] == ["2", "4", "1", "3", "5"]
     assert [len(out[k]["scores"]) for k in ("1", "3")] == [2, 1]
     assert out["2"]["profile"]["skills"] == ["부산"] and out["4"]["profile"]["skills"] == ["서울"]
+    assert out["5"] == {"scores": [{"score": 7, "reason": "이유", "evidence": "p"}]}
 
     model = _FakeModel(fail_batch=True)
-    out = worker.handle(model, jobs[:1] + jobs[2:3])
-    assert model.calls == [("rerank_many", 2), ("rerank", 1), ("rerank", 1)]
+    out = dict(worker.handle(model, [jobs[1], jobs[3]]))
+    assert model.calls == [("rerank_many", 2, [0, None]), ("rerank", 1), ("rerank", 1)]
     assert len(out["1"]["scores"]) == 2 and out["3"] == {"scores": []}     # 실패한 요청만 빈 결과(서버가 기존 순위로 답한다)
 
 
 def test_rerank_over_limit_answers_base_order_without_waiting(client, monkeypatch):
     """동시에 맡긴 요청이 상한을 넘으면 모델을 기다리지 않고 기존 순서로 답한다(EXP-0174 과부하 보호)."""
     monkeypatch.setattr(main, "RERANK_MAX_INFLIGHT", 1)
-    assert main._rerank_enter()                                        # 다른 요청 하나가 이미 모델을 기다리는 중
+    assert main._rerank_gate.enter(1)                                  # 다른 요청 하나가 이미 모델을 기다리는 중
     try:
         started = time.monotonic()
         body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
@@ -248,44 +256,50 @@ def test_rerank_over_limit_answers_base_order_without_waiting(client, monkeypatc
         assert time.monotonic() - started < 2 and not nl_jobs._queue  # 대기열에 넣지도 않는다
         assert body["items"] and "ai" not in body["items"][0]["recommendation"]
     finally:
-        main._rerank_leave()
-    assert main._rerank_inflight == 0
+        main._rerank_gate.leave()
+    assert main._rerank_gate.count == 0
     t = _serve_once(client, lambda job: {"scores": [{"score": 5, "reason": "", "evidence": ""} for _ in job["postings"]]})
     body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
     t.join()
-    assert body["rerank"]["source"] == "model" and main._rerank_inflight == 0   # 자리가 나면 다시 모델을 쓴다
+    assert body["rerank"]["source"] == "model" and main._rerank_gate.count == 0   # 자리가 나면 다시 모델을 쓴다
 
 
-def test_rerank_sends_fewer_candidates_when_several_requests_wait(client, monkeypatch):
-    """동시 요청이 많으면 후보를 줄여 맡긴다(EXP-0174). 한 명이 쓸 때는 그대로다."""
-    seen = []
+def test_queue_gives_ranking_jobs_before_explanations(queue):
+    """순위는 사용자가 기다리고 설명은 뒤에 채워도 된다. 늦게 들어온 순위 일감을 먼저 준다(EXP-0176)."""
+    with nl_jobs._lock:
+        nl_jobs._queue.append({"id": "e1", "kind": "explain", "seeker": "s", "postings": ["p"], "at": 0})
+        nl_jobs._queue.append({"id": "e2", "kind": "explain", "seeker": "s", "postings": ["p"], "at": 0})
+        nl_jobs._queue.append({"id": "r1", "kind": "rerank", "seeker": "s", "postings": ["p"], "explain": 0, "at": 0})
+        nl_jobs._queue.append({"id": "p1", "kind": "parse", "text": "부산", "at": 0})
+    kinds = ("parse", "rerank", "explain")
+    assert [j["id"] for j in nl_jobs.next_jobs(0, kinds, 3)] == ["r1", "p1", "e1"]
+    assert [j["id"] for j in nl_jobs.next_jobs(0, ("parse", "rerank"), 3)] == []      # 설명을 모르는 작업자에게는 주지 않는다
+    assert nl_jobs.worker_alive("explain") and nl_jobs.ask_explain("s", ["p"], 0.05) is None   # 늦으면 포기하고 지운다
+    assert [j["id"] for j in nl_jobs.next_jobs(0, kinds, 3)] == ["e2"]
 
-    def serve():
-        def worker():
-            job = client.get("/api/v1/nl-worker/next?wait=5&kinds=parse,rerank", headers=HEADERS).json()
-            seen.append(len(job["postings"]))
-            scores = [{"score": 5, "reason": "", "evidence": ""} for _ in job["postings"]]
-            client.post(f"/api/v1/nl-worker/results/{job['id']}", headers=HEADERS, json={"scores": scores})
-        client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,rerank", headers=HEADERS)
-        t = threading.Thread(target=worker)
-        t.start()
-        return t
 
-    monkeypatch.setattr(main, "RERANK_BUSY_CANDIDATES", 2)
-    monkeypatch.setattr(main, "RERANK_BUSY_INFLIGHT", 1)
-    t = serve()
-    body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
+def test_rerank_explain_returns_verified_reasons_only(client, monkeypatch):
+    """순위가 나온 뒤 화면의 공고를 보내면 근거가 요약에 그대로 있는 공고의 판단·근거만 돌려준다."""
+    base = client.post("/api/v1/job-postings/recommendations", json={**BODY, "limit": 30}).json()["items"]
+    request = {"profile": BODY["profile"], "candidates": base}
+    body = client.post("/api/v1/job-postings/recommendations/rerank-explain", json=request).json()
+    assert body == {"items": [], "explain": {"source": "none", "fallbackReason": "worker_offline"}}
+
+    def worker():
+        job = client.get("/api/v1/nl-worker/next?wait=5&kinds=parse,rerank,explain", headers=HEADERS).json()
+        assert job["kind"] == "explain" and "explain" not in job and len(job["postings"]) == len(base)
+        scores = [{"score": 8, "reason": "맞는 이유", "evidence": job["postings"][0].split("\n")[2]}]
+        scores += [{"score": 3, "reason": "지어낸 이유", "evidence": "요약에 없는 문장입니다"} for _ in job["postings"][1:]]
+        client.post(f"/api/v1/nl-worker/results/{job['id']}", headers=HEADERS, json={"scores": scores})
+
+    client.get("/api/v1/nl-worker/next?wait=0&kinds=parse,rerank,explain", headers=HEADERS)
+    t = threading.Thread(target=worker)
+    t.start()
+    body = client.post("/api/v1/job-postings/recommendations/rerank-explain", json=request).json()
     t.join()
-    assert seen == [4] and body["rerank"] == {**body["rerank"], "source": "model", "candidates": 4}
-    assert main._rerank_enter() == 1                                   # 다른 요청 하나가 기다리는 중
-    try:
-        t = serve()
-        body = client.post("/api/v1/job-postings/recommendations/rerank", json=BODY).json()
-        t.join()
-    finally:
-        main._rerank_leave()
-    assert seen == [4, 2] and body["rerank"]["candidates"] == 2
-    assert len(body["items"]) == 3 and main._rerank_inflight == 0       # 돌려주는 공고 수는 그대로다
+    assert body["explain"] == {"source": "model", "candidates": len(base)}
+    assert [it["id"] for it in body["items"]] == [base[0]["id"]] and body["items"][0]["reason"] == "맞는 이유"
+    assert main._explain_gate.count == 0
 
 
 def test_worker_reads_score_from_truncated_output_and_picks_top_candidates():
@@ -302,9 +316,6 @@ def test_worker_reads_score_from_truncated_output_and_picks_top_candidates():
     assert worker.explain_targets(scores, [4, 3], 2) == [1, 2, 4, 6]
     assert worker.explain_targets(scores, [4, 3], 0) == []
     assert worker.explain_targets(scores, [4, 3], 10) == [0, 1, 2, 4, 6]
-    # 한 묶음의 요청이 많을수록 설명하는 후보를 줄인다
-    assert [worker.explain_count(n, 10) for n in (1, 2, 3, 4, 8)] == [10, 5, 5, 3, 3]
-    assert [worker.explain_count(n, 2) for n in (1, 2, 8)] == [2, 2, 2] and worker.explain_count(5, 0) == 0
 
 
 def test_rerank_scores_uses_candidates_from_the_screen_without_recomputing(client, monkeypatch):
@@ -317,7 +328,8 @@ def test_rerank_scores_uses_candidates_from_the_screen_without_recomputing(clien
         return {"scores": [{"score": 10 if favorite and i == len(job["postings"]) - 1 else 1, "reason": "", "evidence": ""}
                            for i in range(len(job["postings"]))]}
 
-    t = _serve_once(client, answer)
+    asked = []
+    t = _serve_once(client, lambda job: (asked.append(job.get("explain")), answer(job))[1])
     body = client.post("/api/v1/job-postings/recommendations/rerank-scores",
                        json={"conditions": BODY["conditions"], "profile": BODY["profile"],
                              "candidates": base + [base[0]]}).json()        # 같은 공고를 두 번 보내도 한 번만 센다
@@ -326,6 +338,7 @@ def test_rerank_scores_uses_candidates_from_the_screen_without_recomputing(clien
     assert body["items"][0]["id"] == favorite and len(body["items"]) == len(base)
     assert body["items"][0]["ai"]["score"] == 10 and body["items"][0]["ai"]["baseRank"] == len(base)
     assert set(body["items"][0]) == {"id", "ai"}                           # 공고 내용은 다시 보내지 않는다
+    assert asked == [0]                                                    # 작업자에게 점수만 요청한다
 
 
 def test_rerank_scores_falls_back_and_rejects_bad_candidates(client, monkeypatch):

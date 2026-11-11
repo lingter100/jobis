@@ -420,31 +420,31 @@ def parse_recommendation_query(body: ParseRequest):
 
 
 RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
-# 재순위를 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서로 답한다(EXP-0174).
-# 작업자 하나가 한 묶음(8건)에 6~8초를 쓰므로, 그보다 많이 쌓이면 대기 한도 안에 끝나지 않고 서버 자원만 붙잡는다.
-RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "8"))
-# 동시에 맡긴 요청이 이 수를 넘으면 그 요청은 후보를 줄여 맡긴다. 모델 처리 시간이 후보 수에 거의 비례하기 때문이다
-# (EXP-0174: 후보 240개 묶음 5초). 후보 20개의 nDCG@10은 0.756, 30개는 0.774였다(같은 실험 6.5).
-RERANK_BUSY_INFLIGHT = int(os.environ.get("RERANK_BUSY_INFLIGHT", "3"))
-RERANK_BUSY_CANDIDATES = 20
-_rerank_lock = threading.Lock()
-_rerank_inflight = 0
+# 모델에 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서(또는 설명 없음)로 답한다(EXP-0174).
+# 순위 요청은 점수만 받아 가볍다(EXP-0176). 판단·근거는 순위가 나온 뒤 따로 받는다.
+RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "24"))
+EXPLAIN_MAX_INFLIGHT = int(os.environ.get("EXPLAIN_MAX_INFLIGHT", "24"))
 
 
-def _rerank_enter():
-    """자리가 있으면 이 요청까지 포함한 동시 요청 수를, 없으면 0을 돌려준다."""
-    global _rerank_inflight
-    with _rerank_lock:
-        if _rerank_inflight >= RERANK_MAX_INFLIGHT:
-            return 0
-        _rerank_inflight += 1
-        return _rerank_inflight
+class _Gate:
+    """동시에 모델을 기다리는 요청 수의 상한."""
+
+    def __init__(self):
+        self.lock, self.count = threading.Lock(), 0
+
+    def enter(self, limit):
+        with self.lock:
+            if self.count >= limit:
+                return False
+            self.count += 1
+            return True
+
+    def leave(self):
+        with self.lock:
+            self.count -= 1
 
 
-def _rerank_leave():
-    global _rerank_inflight
-    with _rerank_lock:
-        _rerank_inflight -= 1
+_rerank_gate, _explain_gate = _Gate(), _Gate()
 
 
 @app.post("/api/v1/job-postings/recommendations/rerank")
@@ -459,27 +459,23 @@ def rerank_recommendations(body: RecommendRequest):
             "rerank": info, "notice": ANALYSIS_NOTICE}
 
 
-def _rerank_judge(conditions, profile, items, engine):
+def _rerank_judge(conditions, profile, items, engine, explain=None):
     """추천 결과 items의 앞쪽 후보를 GPU 작업자에게 맡겨 (다시 정렬한 후보, 나머지, 판정 정보)를 돌려준다.
-    모델을 쓸 수 없으면 후보를 기존 순서 그대로 돌려준다."""
+    모델을 쓸 수 없으면 후보를 기존 순서 그대로 돌려준다. explain=0이면 점수만 받는다."""
     judged, reason, started = None, None, time.monotonic()
-    slot = 0
-    if NL_WORKER_TOKEN_SHA256 and len(items) >= 2:
-        slot = _rerank_enter()
-    size = RERANK_BUSY_CANDIDATES if slot > RERANK_BUSY_INFLIGHT else rerank.CANDIDATES
-    pool, rest = items[:size], items[size:]
+    pool, rest = items[:rerank.CANDIDATES], items[rerank.CANDIDATES:]
     if not NL_WORKER_TOKEN_SHA256:
         reason = "model_not_configured"
-    elif len(items) < 2:
+    elif len(pool) < 2:
         reason = "too_few_candidates"
-    elif not slot:
+    elif not _rerank_gate.enter(RERANK_MAX_INFLIGHT):
         reason = "busy"
     else:
         try:
             texts = [rerank.posting_text(item, engine.fact_of) for item in pool]
-            got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+            got = nl_jobs.ask_rerank(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC, explain)
         finally:
-            _rerank_leave()
+            _rerank_gate.leave()
         judged = rerank.clean(got, len(pool))
         if judged is None:
             reason = "worker_offline" if got is None and not nl_jobs.worker_alive("rerank") else "model_timeout_or_invalid"
@@ -529,20 +525,52 @@ def _candidate_item(candidate):
 
 @app.post("/api/v1/job-postings/recommendations/rerank-scores")
 def rerank_scores(body: RerankScoresRequest):
-    """AI 정밀 추천의 가벼운 경로 (EXP-0176): 화면이 이미 받은 추천 후보를 그대로 보내면 순서와 판정만 돌려준다.
-    추천을 다시 계산하지 않아 여러 명이 함께 쓸 때 서버 계산이 겹치지 않는다. 구직자 자료와 후보는 요청 처리에만 쓴다.
+    """AI 정밀 추천의 순위 (EXP-0176): 화면이 이미 받은 추천 후보를 그대로 보내면 다시 정한 순서와 점수만 돌려준다.
+    추천을 다시 계산하지 않고 모델도 점수만 만들어, 여러 명이 함께 눌러도 순위가 늦어지지 않는다.
+    판단·근거 문장은 순위가 나온 뒤 rerank-explain으로 따로 받는다. 구직자 자료와 후보는 요청 처리에만 쓴다.
     응답 items는 다시 정한 순서의 {id, ai}이고, 모델을 쓸 수 없으면 비어 있다(화면은 지금 순서를 유지한다)."""
     conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
-    seen, items = set(), []
-    for candidate in body.candidates:
-        if candidate.id not in seen:
-            seen.add(candidate.id)
-            items.append(_candidate_item(candidate))
-    ranked, rest, info = _rerank_judge(conditions, profile, items, _engine())
+    items = _unique_items(body.candidates)
+    ranked, rest, info = _rerank_judge(conditions, profile, items, _engine(), explain=0)
     if info["source"] != "model":
         return {"items": [], "rerank": info, "notice": ANALYSIS_NOTICE}
     return {"items": [{"id": item["id"], "ai": item["recommendation"].get("ai")} for item in ranked + rest],
             "rerank": info, "notice": ANALYSIS_NOTICE}
+
+
+def _unique_items(candidates):
+    seen, items = set(), []
+    for candidate in candidates:
+        if candidate.id not in seen:
+            seen.add(candidate.id)
+            items.append(_candidate_item(candidate))
+    return items
+
+
+@app.post("/api/v1/job-postings/recommendations/rerank-explain")
+def rerank_explain(body: RerankScoresRequest):
+    """AI 정밀 추천의 판단·근거 (EXP-0176): 순위가 나온 뒤 화면에 보이는 공고를 보내면 공고별 판단 문장과 근거를 돌려준다.
+    순위 요청보다 뒤에 처리되므로 사람이 많으면 조금 늦게 오지만, 순위는 늦어지지 않는다.
+    근거가 공고 요약에 글자 그대로 있는 공고만 items에 들어간다. 모델을 쓸 수 없으면 items가 비어 있다."""
+    conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
+    items, reason, judged = _unique_items(body.candidates), None, None
+    if not NL_WORKER_TOKEN_SHA256:
+        reason = "model_not_configured"
+    elif not _explain_gate.enter(EXPLAIN_MAX_INFLIGHT):
+        reason = "busy"
+    else:
+        try:
+            engine = _engine()
+            texts = [rerank.posting_text(item, engine.fact_of) for item in items]
+            got = nl_jobs.ask_explain(rerank.seeker_text(conditions, profile), texts, RERANK_WAIT_SEC)
+        finally:
+            _explain_gate.leave()
+        judged = rerank.clean(got, len(items))
+        if judged is None:
+            reason = "worker_offline" if got is None and not nl_jobs.worker_alive("explain") else "model_timeout_or_invalid"
+    if judged is None:
+        return {"items": [], "explain": {"source": "none", "fallbackReason": reason}}
+    return {"items": rerank.explanations(items, judged, texts), "explain": {"source": "model", "candidates": len(items)}}
 
 
 def _nl_worker(request: Request):
@@ -551,14 +579,17 @@ def _nl_worker(request: Request):
 
 
 def _worker_job(job):
-    if job["kind"] == "rerank":
-        return {"id": job["id"], "kind": "rerank", "seeker": job["seeker"], "postings": job["postings"]}
+    if job["kind"] in ("rerank", "explain"):
+        out = {"id": job["id"], "kind": job["kind"], "seeker": job["seeker"], "postings": job["postings"]}
+        if "explain" in job:
+            out["explain"] = job["explain"]   # 0이면 점수만 만든다
+        return out
     return {"id": job["id"], "kind": "parse", "text": job["text"], "allowed": nl_jobs.ALLOWED}
 
 
 @app.get("/api/v1/nl-worker/next")
 def nl_worker_next(request: Request, wait: Annotated[int, Query(ge=0, le=25)] = 20,
-                   kinds: Annotated[str, Query(max_length=40)] = "parse",
+                   kinds: Annotated[str, Query(max_length=60)] = "parse",
                    batch: Annotated[int, Query(ge=1, le=16)] = 1):
     """GPU 작업자의 long poll. 일감이 없으면 204.
     kinds: 작업자가 처리할 수 있는 일감 종류(쉼표 구분). 알리지 않는 이전 작업자는 문장 해석(parse)만 받는다.
