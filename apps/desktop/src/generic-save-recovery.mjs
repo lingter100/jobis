@@ -1,14 +1,17 @@
 import { GENERIC_RISK,GENERIC_DRAFT,GENERIC_LEAVE_FORM } from './generic-action-policy.mjs';
 
 /** 빈 선택 항목의 매칭 보류는 초안 보존과 구분한다. 완료 판정은 바꾸지 않는다. */
-export function genericOptionalDraftReady({completion,observation,currentFields=[],deferredOptional=[]}){
+export function genericOptionalDraftReady({completion,observation,currentFields=[],deferredOptional=[],stepScoped=false}){
   const coverage=completion?.coverage;
   if(!coverage||!completion.blocked||observation.unreadReasons.length||coverage.overflow||
     coverage.unprocessedFields||coverage.existingUnverifiedFields||completion.missingRequired.length||
     completion.mismatchedApproved.length||completion.pendingUploads.length||
     completion.unresolvedFiles.some(item=>item.approvedCandidateCount>0)||completion.remainingSourceRecords?.length)return false;
-  const ambiguous=coverage.items.filter(row=>row.status==='ambiguous');
-  if(!ambiguous.length||ambiguous.length!==coverage.ambiguousFields||
+  // 단계별 양식의 임시저장은 현재 단계만 저장한다. 그때는 이전 단계에서 보류한 선택 항목을 이 단계의 저장 조건에 넣지 않는다.
+  const here=new Set(currentFields.map(item=>item.fieldKey)),all=coverage.items.filter(row=>row.status==='ambiguous');
+  if(stepScoped&&all.some(row=>!here.has(row.fieldKey)&&(row.required||row.kind==='file')))return false;
+  const ambiguous=stepScoped?all.filter(row=>here.has(row.fieldKey)):all;
+  if(!ambiguous.length||all.length!==coverage.ambiguousFields||
     coverage.items.some(row=>row.status==='unavailable'&&row.required))return false;
   return ambiguous.every(row=>!row.required&&row.kind!=='file'&&
     deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN'&&item.writeDispatched===false)&&

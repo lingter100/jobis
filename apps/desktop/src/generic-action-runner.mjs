@@ -488,12 +488,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.recoveryDraftReview={sequence,...await protocol.verifyRecoveryDraft(snapshot,proposal.suggestion)};
           recoveryDraft=true;
         }
+        // MRS 단계 양식의 임시저장·다음은 현재 단계만 저장한다. 이전 단계의 보류 선택 항목으로 이 단계의 재판단·저장을 막지 않는다.
+        const stepScopedSave=protocol?.adapter==='mrs-step.v1';
         if(journal.completion.blocked&&!recoveryDraft){
           // 모델 후보에서 숨긴 미선택 동료의 ref를 재판단 지시에 보내지 않는다. 전체 저장 검사는 그대로 유지한다.
           const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation:decisionObservation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
             remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot)
-              .filter(field=>decisionObservation.elements.some(element=>element.ref===field.elementRef)),currentFieldsOnly:beforeNext,
+              .filter(field=>decisionObservation.elements.some(element=>element.ref===field.elementRef)),currentFieldsOnly:beforeNext||stepScopedSave,
             deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
               const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
               return current&&!coverage.identityAmbiguous(snapshot,current.elementRef);
@@ -509,7 +511,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           }
         }
         const optionalDraft=!recoveryDraft&&!beforeNext&&GENERIC_DRAFT.test(chosen.name)&&genericOptionalDraftReady({
-          completion:journal.completion,observation,currentFields:coverage.currentFields(snapshot),
+          completion:journal.completion,observation,currentFields:coverage.currentFields(snapshot),stepScoped:stepScopedSave,
           deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
             const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
             return current&&!coverage.identityAmbiguous(snapshot,current.elementRef);
