@@ -291,7 +291,7 @@ export function CommunityFeed() {
               ? `‘${current.query}’에 맞는 글이 없어요.`
               : "아직 글이 없어요. 첫 이야기를 남겨 보세요."}
           </p>
-          {/* 이름이 비슷한 주제 제안 (EXP-0175). 누르면 그 이름으로 다시 검색한다. */}
+          {/* 이름이 비슷한 주제 제안 (EXP-0178). 누르면 그 이름으로 다시 검색한다. */}
           {current.suggestions.length > 0 && (
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <span>혹시 이 주제를 찾으셨나요?</span>
