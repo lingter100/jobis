@@ -105,7 +105,15 @@ public class WebActionMaterialResolver {
   }
   private static boolean canonicalFieldCaption(WebActionInput.Element element,String label) {
     if(label.equals(element.name()))return true;
-    if(!"radio".equals(element.role())&&!"radio".equals(element.type()))return false;
+    if(!"radio".equals(element.role())&&!"radio".equals(element.type())) {
+      // 반복 양식의 칸 이름은 '경력 1 직장경력 고용형태'처럼 행 정보가 앞에 붙는다. 단어 경계에서 시작하는
+      // 끝부분이 공식 필드명과 같을 때만(공백·구두점 정규화) 같은 필드로 본다. 별칭이나 부분 단어는 추측하지 않는다.
+      String wantedName=caption(label);if(wantedName.isEmpty())return false;
+      var parts=Objects.toString(element.name(),"").strip().split("\\s+");
+      for(int start=1;start<parts.length;start++)
+        if(caption(String.join(" ",Arrays.copyOfRange(parts,start,parts.length))).equals(wantedName))return true;
+      return false;
+    }
     String context=Objects.toString(element.context(),"").strip();
     if(context.isEmpty())return false;
     // 라디오 이름은 선택값이고 마지막 문맥은 필드 제목이다. 공백·구두점만 정규화하며 별칭은 추측하지 않는다.
