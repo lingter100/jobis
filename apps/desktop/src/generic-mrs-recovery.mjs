@@ -87,6 +87,9 @@ export async function restoreGenericMrsComplex(page,entry,check,{initialDefaults
  for(let attempt=0;attempt<24;attempt++){
   await check();const snapshot=await captureMrsComplex(page);fail(snapshot,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
   try{
+   // 새 행의 전공 칸은 행 추가 직후보다 늦게 그려진다. 볼 때마다 아직 기록하지 않은 기본 선택값을 남긴다.
+   for(const candidate of snapshot.targets.values())if(candidate.defaultChoice)
+    initialDefaults[candidate.meta.platformBinding.name]??={value:candidate.state.value,specSha256:genericPlanDigest(candidate.mrsComplex)};
    const matches=[...snapshot.targets.values()].filter(t=>t.meta.platformBinding.name===name);
    fail(matches.length<=1,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
    if(matches.length){const t=matches[0];fail(same(t.mrsComplex,spec),'PC_GENERIC_RECOVERY_TARGET_CHANGED');
@@ -104,7 +107,10 @@ export async function restoreGenericMrsComplex(page,entry,check,{initialDefaults
    });
    fail(controls.length===1,'PC_GENERIC_RECOVERY_TARGET_CHANGED');
    const t=controls[0],previous=t.mrsRepeat.count;
-   await check();await verifyMrsRepeat(t);await t.handle.click({timeout:5000});
+   await check();await verifyMrsRepeat(t);
+   // 하단 고정 저장 막대가 추가 버튼을 가리지 않도록 화면 가운데로 옮긴 뒤 누른다.
+   await t.handle.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+   await t.handle.click({timeout:5000});
    const until=Date.now()+3000;let count;
    do{await check();count=await t.mrsRepeat.container.evaluate(countRows,{nested:!!t.mrsRepeat.nested,title:t.mrsRepeat.group.title});
     fail(count<=previous+1,'PC_GENERIC_RECOVERY_TARGET_CHANGED');if(count===previous+1)break;await wait(50);

@@ -338,10 +338,10 @@ export async function applyMrsComplex(page,target,text,check) {
     } finally {await Promise.all(inputs.map(input=>input.dispose()));}
   } else if(spec.mode==='tab') {
     const handles=await target.handle.$$('li > button');
-    try {const matched=[];for(const h of handles)if((await h.textContent()).trim()===text)matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
+    try {const matched=[];for(const h of handles)if((await h.textContent()).trim()===text)matched.push(h);require(matched.length===1);await centerMrsControl(matched[0]);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
   } else if(spec.mode==='dropdown') {
     const handles=await target.handle.$$('button');
-    try {const matched=[];for(const h of handles)if(await h.evaluate((e,s)=>!e.closest('li,[id="dropdown-body"]')&&(e.textContent.trim()===s.placeholder||s.options.some(o=>o.label===e.textContent.trim())),spec))matched.push(h);require(matched.length===1);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
+    try {const matched=[];for(const h of handles)if(await h.evaluate((e,s)=>!e.closest('li,[id="dropdown-body"]')&&(e.textContent.trim()===s.placeholder||s.options.some(o=>o.label===e.textContent.trim())),spec))matched.push(h);require(matched.length===1);await centerMrsControl(matched[0]);await matched[0].click({timeout:5000});} finally {await Promise.all(handles.map(h=>h.dispose()));}
     await chooseMrsOption(target.handle,text,false,check);
   } else {
     const input=await target.handle.$(`input[placeholder=${JSON.stringify(spec.placeholder)}]`);require(input);
@@ -368,6 +368,10 @@ export async function applyMrsComplex(page,target,text,check) {
     await check();await new Promise(r=>setTimeout(r,50));
   }while(true);
   require(actual===text,'PC_EXACT_FILL_MISMATCH');
+}
+/** 하단 고정 저장 막대가 제어를 가리면 클릭이 막힌다. 누를 제어만 화면 가운데로 즉시 옮긴다. */
+async function centerMrsControl(handle){
+  await handle.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
 }
 async function chooseMrsOption(box,text,direct,check) {
   const until=Date.now()+15000;
