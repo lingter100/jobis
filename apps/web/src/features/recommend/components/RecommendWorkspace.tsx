@@ -11,7 +11,12 @@ import {
   parseRecommendQuery,
   REGIONS,
   rerankRecommendations,
+  rerankScores,
+  applyRerankScores,
+  RERANK_POOL_COUNT,
+  SHOWN_COUNT,
   type RecommendConditions,
+  type RecommendedPosting,
   type RecommendProfile,
   type RecommendResult,
 } from "@/features/recommend/api";
@@ -92,6 +97,17 @@ function ChipGroup({ label, options, value, onChange }: ChipGroupProps) {
   );
 }
 
+/** 후보 중 화면에 보여 줄 만큼만 남긴 결과 */
+function shown(result: RecommendResult, items: RecommendedPosting[]): RecommendResult {
+  const visible = items.slice(0, SHOWN_COUNT);
+  return {
+    ...result,
+    items: visible,
+    total: visible.length,
+    counts: { ...result.counts, returned: visible.length },
+  };
+}
+
 export function RecommendWorkspace() {
   const [saved] = useState(loadSaved);
   const [conditions, setConditions] = useState<RecommendConditions>({
@@ -103,6 +119,8 @@ export function RecommendWorkspace() {
   const [experiences, setExperiences] = useState<Experience[] | null>(null);
   const [useExperiences, setUseExperiences] = useState(saved?.useExperiences ?? true);
   const [result, setResult] = useState<RecommendResult | null>(null);
+  // AI 정밀 추천이 다시 읽을 후보(화면에 보이는 것보다 많다). 화면이 가진 후보를 그대로 보내 서버가 다시 계산하지 않게 한다.
+  const [pool, setPool] = useState<RecommendedPosting[]>([]);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -152,7 +170,9 @@ export function RecommendWorkspace() {
       experiences: [...extraExperiences, ...chosen.map(experienceText)].slice(0, 30),
     };
     try {
-      setResult(await fetchRecommendations(nextConditions, profile));
+      const full = await fetchRecommendations(nextConditions, profile, RERANK_POOL_COUNT);
+      setPool(full.items);
+      setResult(shown(full, full.items));
       setLastRequest({ conditions: nextConditions, profile });
       setRerankState("idle");
       setState("idle");
@@ -166,8 +186,14 @@ export function RecommendWorkspace() {
     if (!lastRequest) return;
     setRerankState("loading");
     try {
-      const next = await rerankRecommendations(lastRequest.conditions, lastRequest.profile);
-      if (next.rerank?.source === "model") {
+      const scores = await rerankScores(lastRequest.conditions, lastRequest.profile, pool);
+      // 가벼운 경로가 없는 서버에는 이전처럼 추천 전체를 다시 받는다
+      const next = scores
+        ? result && scores.rerank.source === "model"
+          ? { ...shown(result, applyRerankScores(pool, scores.items)), rerank: scores.rerank }
+          : { rerank: scores.rerank }
+        : await rerankRecommendations(lastRequest.conditions, lastRequest.profile);
+      if (next.rerank?.source === "model" && "items" in next) {
         setResult(next);
         setRerankState("done");
       } else {
@@ -371,6 +397,7 @@ export function RecommendWorkspace() {
                 setQueryKeywords([]);
                 setParsedBy(null);
                 setResult(null);
+                setPool([]);
                 setLastRequest(null);
                 setRerankState("idle");
                 setState("idle");

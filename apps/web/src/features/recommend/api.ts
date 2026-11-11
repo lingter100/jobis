@@ -39,6 +39,8 @@ export type CheckState = "matched" | "unknown";
 
 export type RecommendedPosition = {
   id: string;
+  /** 수집기 직무 행 번호. AI 정밀 추천이 서버의 분석 값을 찾는 데 쓴다 */
+  rowId?: number;
   name: string;
   category: string;
   location: string | null;
@@ -125,6 +127,77 @@ export async function rerankRecommendations(
     throw new Error(`AI 정밀 추천 서버 응답 오류 (${response.status})`);
   }
   return response.json() as Promise<RecommendResult>;
+}
+
+/** 화면에 보여 주는 공고 수와, AI 정밀 추천이 다시 읽는 후보 수(서버 rerank.CANDIDATES와 같다) */
+export const SHOWN_COUNT = 20;
+export const RERANK_POOL_COUNT = 30;
+
+type RerankInfo = NonNullable<RecommendResult["rerank"]>;
+type AiJudgement = NonNullable<RecommendedPosting["recommendation"]["ai"]>;
+
+export type RerankScores = {
+  /** 다시 정한 순서의 공고 ID와 판정. 모델을 쓸 수 없으면 비어 있다 */
+  items: { id: string; ai: AiJudgement | null }[];
+  rerank: RerankInfo;
+};
+
+/**
+ * AI 정밀 추천의 가벼운 경로 (EXP-0176): 화면이 이미 받은 후보를 보내 순서와 판정만 받는다.
+ * 서버가 추천을 다시 계산하지 않아 여러 명이 함께 눌러도 빨리 끝난다. 서버는 자료를 저장하지 않는다.
+ * 요약을 만드는 데 필요한 칸만 보낸다. 이 경로가 없는 서버(404)에는 이전 경로로 다시 요청한다.
+ */
+export async function rerankScores(
+  conditions: RecommendConditions,
+  profile: RecommendProfile,
+  pool: RecommendedPosting[],
+): Promise<RerankScores | null> {
+  const candidates = pool.slice(0, RERANK_POOL_COUNT).map((item) => ({
+    id: item.id,
+    companyName: item.companyName,
+    companyType: item.companyType,
+    title: item.title,
+    positions: item.positions.map((position) => ({
+      id: position.id,
+      employmentTypes: position.employmentTypes,
+    })),
+    recommendation: {
+      positions: item.recommendation.positions.map((position) => ({
+        id: position.id,
+        rowId: position.rowId,
+        name: position.name,
+        category: position.category,
+        location: position.location,
+      })),
+      keywordMatched: item.recommendation.keywordMatched === true,
+    },
+  }));
+  const response = await fetch(`${AI_API_URL}/api/v1/job-postings/recommendations/rerank-scores`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conditions, profile, candidates }),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`AI 정밀 추천 서버 응답 오류 (${response.status})`);
+  }
+  return response.json() as Promise<RerankScores>;
+}
+
+/** 받은 순서대로 후보를 다시 늘어놓고 판정을 붙인다. 응답에 없는 후보는 뒤에 그대로 둔다. */
+export function applyRerankScores(
+  pool: RecommendedPosting[],
+  scores: RerankScores["items"],
+): RecommendedPosting[] {
+  const byId = new Map(pool.map((item) => [item.id, item]));
+  const ordered: RecommendedPosting[] = [];
+  for (const { id, ai } of scores) {
+    const item = byId.get(id);
+    if (!item) continue;
+    byId.delete(id);
+    ordered.push(ai ? { ...item, recommendation: { ...item.recommendation, ai } } : item);
+  }
+  return [...ordered, ...byId.values()];
 }
 
 export type ParsedQuery = {
