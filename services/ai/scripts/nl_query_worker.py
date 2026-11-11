@@ -142,6 +142,38 @@ def rerank_result(text):
             "reason": str(got.get("reason") or "")[:120], "evidence": str(got.get("evidence") or "")[:200]}
 
 
+SCORE_RE = re.compile(r'"score"\s*:\s*(\d{1,2})\s*[,}]')
+SCORE_TOKENS = 10   # {"score":10,"reason":" 까지 들어가는 길이. 점수 뒤 구분 문자까지 나와야 점수로 읽는다
+
+
+def score_only(text):
+    """점수까지만 생성한 출력에서 0~10 점수를 읽는다. 점수 뒤 구분 문자가 없으면(잘림) 점수 없음."""
+    found = SCORE_RE.search(text or "")
+    score = int(found.group(1)) if found else None
+    return score if score is not None and 0 <= score <= 10 else None
+
+
+def explain_count(requests, top):
+    """한 묶음에 든 요청 수에 따라 요청마다 설명할 후보 수를 정한다.
+
+    생성 시간은 후보 수보다 설명 문장의 길이에 묶인다(EXP-0176: 8건 묶음 4초대의 대부분이 설명 생성).
+    혼자면 top개, 2~3건이면 절반, 4건 이상이면 3개만 설명해 여럿이 함께 쓸 때의 대기를 줄인다.
+    """
+    if requests <= 1:
+        return top
+    return min(top, max(3, top // 2)) if requests <= 3 else min(top, 3)
+
+
+def explain_targets(scores, sizes, top):
+    """요청별로 점수 상위 top개(동점은 기본 순서) 후보의 전체 위치를 돌려준다. 점수 없는 후보는 뺀다."""
+    targets, at = [], 0
+    for size in sizes:
+        ranked = sorted((i for i in range(at, at + size) if scores[i] is not None), key=lambda i: (-scores[i], i))
+        targets += sorted(ranked[:max(0, top)])
+        at += size
+    return targets
+
+
 def messages(text, prompt="v2"):
     system, examples = PROMPTS[prompt]
     out = [{"role": "system", "content": system}]
@@ -165,6 +197,10 @@ class Model:
         self._rerank_params = SamplingParams(
             temperature=0.0, max_tokens=250,
             structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
+        self._score_params = SamplingParams(
+            temperature=0.0, max_tokens=SCORE_TOKENS,
+            structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
+        self.explain_top = max(0, int(os.environ.get("NL_WORKER_EXPLAIN_TOP", "10")))
 
     def parse(self, text, allowed=None, prompt=None):
         return self.parse_many([text], allowed, prompt)[0]
@@ -186,10 +222,32 @@ class Model:
         return self.rerank_many([(seeker, postings)])[0]
 
     def rerank_many(self, requests):
-        """여러 요청 [(seeker, postings), ...]의 후보를 모델에 한 묶음으로 넣는다. 결과는 요청·후보 순서대로."""
+        """여러 요청 [(seeker, postings), ...]의 후보를 모델에 한 묶음으로 넣는다. 결과는 요청·후보 순서대로.
+
+        순위에는 점수만 필요하다. 출력 형식에서 점수가 가장 먼저 나오므로, 먼저 모든 후보를 점수까지만 생성하고
+        (같은 입력·같은 형식이라 점수는 끝까지 생성할 때와 같다), 요청마다 점수 상위 후보만 판단·근거까지 다시 생성한다
+        (EXP-0176). 나머지 후보의 판단·근거는 비운다.
+        """
         prompts = [rerank_messages(seeker, p) for seeker, postings in requests for p in postings]
-        outs = self.llm.chat(prompts, self._rerank_params, use_tqdm=False) if prompts else []
-        scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
+        if not prompts:
+            return [[] for _ in requests]
+        outs = self.llm.chat(prompts, self._score_params, use_tqdm=False)
+        scores = [score_only(out.outputs[0].text if out.outputs else "") for out in outs]
+        scored = [{"score": s, "reason": "", "evidence": ""} for s in scores]
+        if sum(s is None for s in scores) > len(scores) * 0.1:
+            # 점수가 잘려 읽히지 않는 출력이 많으면(토큰 나눔이 예상과 다름) 이전처럼 끝까지 생성한다
+            print("[nl-worker] 점수 읽기 실패가 많아 전체 생성으로 처리", flush=True)
+            full = self.llm.chat(prompts, self._rerank_params, use_tqdm=False)
+            scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in full]
+            scores, targets = [x["score"] for x in scored], []
+        else:
+            targets = explain_targets(scores, [len(postings) for _, postings in requests],
+                                      explain_count(len(requests), self.explain_top))
+        if targets:
+            full = self.llm.chat([prompts[i] for i in targets], self._rerank_params, use_tqdm=False)
+            for i, out in zip(targets, full):
+                got = rerank_result(out.outputs[0].text if out.outputs else "")
+                scored[i] = {**got, "score": scores[i]}   # 순위는 1단계 점수로 정한다
         results, at = [], 0
         for _, postings in requests:
             results.append(scored[at:at + len(postings)])

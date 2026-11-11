@@ -272,3 +272,4 @@
 | [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
 | [EXP-0174](experiments/0174-rerank-worker-batching.md) | AI 정밀 추천 동시 요청의 묶음 처리 | ai | 완료 (동시 8건 13.6 → 7.7초, 12건 8.6초 이내) |
 | [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
+| [EXP-0176](experiments/0176-rerank-score-first.md) | AI 정밀 추천의 점수 우선 2단계 판정 | ai | 진행 (동시 8건 7.6 → 5~6초, 가벼운 경로는 배포 뒤 측정) |

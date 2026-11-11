@@ -286,3 +286,62 @@ def test_rerank_sends_fewer_candidates_when_several_requests_wait(client, monkey
         main._rerank_leave()
     assert seen == [4, 2] and body["rerank"]["candidates"] == 2
     assert len(body["items"]) == 3 and main._rerank_inflight == 0       # 돌려주는 공고 수는 그대로다
+
+
+def test_worker_reads_score_from_truncated_output_and_picks_top_candidates():
+    from scripts import nl_query_worker as worker
+
+    assert worker.score_only('{"score":7,"reason":"') == 7
+    assert worker.score_only('{"score":10,"rea') == 10
+    assert worker.score_only('{"score":1') is None            # 10이 될 수 있는 잘린 출력은 점수로 읽지 않는다
+    assert worker.score_only('{"score":0}') == 0
+    assert worker.score_only('{"score":11,"reason":"') is None
+    assert worker.score_only("") is None
+    # 요청 둘(후보 4개, 3개). 요청마다 상위 2개만, 동점은 앞 순서, 점수 없는 후보는 뺀다
+    scores = [5, 9, 9, None, 3, None, 8]
+    assert worker.explain_targets(scores, [4, 3], 2) == [1, 2, 4, 6]
+    assert worker.explain_targets(scores, [4, 3], 0) == []
+    assert worker.explain_targets(scores, [4, 3], 10) == [0, 1, 2, 4, 6]
+    # 한 묶음의 요청이 많을수록 설명하는 후보를 줄인다
+    assert [worker.explain_count(n, 10) for n in (1, 2, 3, 4, 8)] == [10, 5, 5, 3, 3]
+    assert [worker.explain_count(n, 2) for n in (1, 2, 8)] == [2, 2, 2] and worker.explain_count(5, 0) == 0
+
+
+def test_rerank_scores_uses_candidates_from_the_screen_without_recomputing(client, monkeypatch):
+    """화면이 받은 후보를 보내면 추천을 다시 계산하지 않고 순서와 판정만 돌려준다(EXP-0176)."""
+    base = client.post("/api/v1/job-postings/recommendations", json={**BODY, "limit": 30}).json()["items"]
+    favorite = base[-1]["id"]
+    monkeypatch.setattr(main, "_recommend", lambda *a, **k: pytest.fail("추천을 다시 계산하면 안 된다"))
+
+    def answer(job):
+        return {"scores": [{"score": 10 if favorite and i == len(job["postings"]) - 1 else 1, "reason": "", "evidence": ""}
+                           for i in range(len(job["postings"]))]}
+
+    t = _serve_once(client, answer)
+    body = client.post("/api/v1/job-postings/recommendations/rerank-scores",
+                       json={"conditions": BODY["conditions"], "profile": BODY["profile"],
+                             "candidates": base + [base[0]]}).json()        # 같은 공고를 두 번 보내도 한 번만 센다
+    t.join()
+    assert body["rerank"]["source"] == "model" and body["rerank"]["candidates"] == len(base)
+    assert body["items"][0]["id"] == favorite and len(body["items"]) == len(base)
+    assert body["items"][0]["ai"]["score"] == 10 and body["items"][0]["ai"]["baseRank"] == len(base)
+    assert set(body["items"][0]) == {"id", "ai"}                           # 공고 내용은 다시 보내지 않는다
+
+
+def test_rerank_scores_falls_back_and_rejects_bad_candidates(client, monkeypatch):
+    base = client.post("/api/v1/job-postings/recommendations", json={**BODY, "limit": 30}).json()["items"]
+    body = client.post("/api/v1/job-postings/recommendations/rerank-scores",
+                       json={"profile": BODY["profile"], "candidates": base}).json()
+    assert body == {"items": [], "rerank": {"source": "none", "fallbackReason": "worker_offline"}, "notice": body["notice"]}
+    # 화면 값은 믿지 않는다: 모양이 틀린 직무·행 번호는 버리고, 너무 많은 후보는 거절한다
+    odd = {"id": "x", "title": "제목", "positions": [{"id": 3, "employmentTypes": ["신입", 7]}],
+           "recommendation": {"positions": [{"rowId": "1", "name": 5}, "글자"], "keywordMatched": "yes"}}
+    item = main._candidate_item(main.RerankCandidate(**odd))
+    assert item["positions"] == [{"id": None, "employmentTypes": ["신입"]}]
+    assert item["recommendation"] == {"positions": [{"id": None, "rowId": None, "name": None, "category": None,
+                                                     "location": None}], "keywordMatched": False}
+    assert rerank.posting_text(item, lambda row: None).startswith("[공고]")
+    bad = {"candidates": [{"id": "x", "positions": ["글자"]}]}
+    assert client.post("/api/v1/job-postings/recommendations/rerank-scores", json=bad).status_code == 422
+    many = [{"id": str(n)} for n in range(rerank.CANDIDATES + 1)]
+    assert client.post("/api/v1/job-postings/recommendations/rerank-scores", json={"candidates": many}).status_code == 422

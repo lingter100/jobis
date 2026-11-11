@@ -375,7 +375,7 @@ def recommendations(body: RecommendRequest):
     return {**result, "notice": ANALYSIS_NOTICE}
 
 
-def _recommend(conditions, profile, limit):
+def _engine():
     con = _connect()
     try:
         entry = _cache_entry(con, since=date.today())
@@ -384,6 +384,11 @@ def _recommend(conditions, profile, limit):
     finally:
         con.close()
     _share_categories(engine)
+    return engine
+
+
+def _recommend(conditions, profile, limit):
+    engine = _engine()
     return engine, engine.recommend(conditions, profile, limit)
 
 
@@ -448,15 +453,24 @@ def rerank_recommendations(body: RecommendRequest):
     순위를 바꾼다. 구직자 자료는 요청 처리에만 쓰고 저장하지 않는다. 작업자가 없거나 늦으면 기존 순위를 그대로 준다."""
     conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
     engine, result = _recommend(conditions, profile, max(body.limit, rerank.CANDIDATES))
+    ranked, rest, info = _rerank_judge(conditions, profile, result["items"], engine)
+    items = (ranked + rest)[: body.limit]
+    return {**result, "items": items, "total": len(items), "counts": {**result["counts"], "returned": len(items)},
+            "rerank": info, "notice": ANALYSIS_NOTICE}
+
+
+def _rerank_judge(conditions, profile, items, engine):
+    """추천 결과 items의 앞쪽 후보를 GPU 작업자에게 맡겨 (다시 정렬한 후보, 나머지, 판정 정보)를 돌려준다.
+    모델을 쓸 수 없으면 후보를 기존 순서 그대로 돌려준다."""
     judged, reason, started = None, None, time.monotonic()
     slot = 0
-    if NL_WORKER_TOKEN_SHA256 and len(result["items"]) >= 2:
+    if NL_WORKER_TOKEN_SHA256 and len(items) >= 2:
         slot = _rerank_enter()
     size = RERANK_BUSY_CANDIDATES if slot > RERANK_BUSY_INFLIGHT else rerank.CANDIDATES
-    pool, rest = result["items"][:size], result["items"][size:]
+    pool, rest = items[:size], items[size:]
     if not NL_WORKER_TOKEN_SHA256:
         reason = "model_not_configured"
-    elif len(result["items"]) < 2:
+    elif len(items) < 2:
         reason = "too_few_candidates"
     elif not slot:
         reason = "busy"
@@ -470,12 +484,64 @@ def rerank_recommendations(body: RecommendRequest):
         if judged is None:
             reason = "worker_offline" if got is None and not nl_jobs.worker_alive("rerank") else "model_timeout_or_invalid"
     if judged is None:
-        info = {"source": "none", "fallbackReason": reason}
-    else:
-        pool = rerank.apply(pool, judged, texts)
-        info = {"source": "model", "candidates": len(pool), "seconds": round(time.monotonic() - started, 2)}
-    items = (pool + rest)[: body.limit]
-    return {**result, "items": items, "total": len(items), "counts": {**result["counts"], "returned": len(items)},
+        return pool, rest, {"source": "none", "fallbackReason": reason}
+    pool = rerank.apply(pool, judged, texts)
+    return pool, rest, {"source": "model", "candidates": len(pool), "seconds": round(time.monotonic() - started, 2)}
+
+
+class RerankCandidate(BaseModel):
+    """화면이 이미 받은 추천 공고 하나. 요약을 만드는 데 필요한 칸만 읽고 나머지는 버린다."""
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(min_length=1, max_length=200)
+    companyName: str | None = Field(default=None, max_length=300)
+    companyType: str | None = Field(default=None, max_length=40)
+    title: str | None = Field(default=None, max_length=500)
+    positions: list[dict] = Field(default=[], max_length=200)
+    recommendation: dict = Field(default={})
+
+
+class RerankScoresRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conditions: RecommendConditions = RecommendConditions()
+    profile: RecommendProfile = RecommendProfile()
+    candidates: list[RerankCandidate] = Field(min_length=1, max_length=rerank.CANDIDATES)
+
+
+def _text(value, limit):
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _candidate_item(candidate):
+    """화면이 보낸 값은 신뢰하지 않는다. 글자 수·개수를 자르고 정해진 모양으로만 남긴다.
+    분석 값(자격요건 등)은 화면 값이 아니라 서버의 행 번호(rowId) 조회로 채운다."""
+    rec = candidate.recommendation
+    positions = [{"id": _text(p.get("id"), 200), "employmentTypes": [x for x in (p.get("employmentTypes") or [])[:8]
+                                                                     if isinstance(x, str) and len(x) <= 20]}
+                 for p in candidate.positions if isinstance(p, dict)]
+    matched = [{"id": _text(p.get("id"), 200), "rowId": p.get("rowId") if type(p.get("rowId")) is int else None,
+                "name": _text(p.get("name"), 300), "category": _text(p.get("category"), 30),
+                "location": _text(p.get("location"), 300)}
+               for p in (rec.get("positions") if isinstance(rec.get("positions"), list) else [])[:5] if isinstance(p, dict)]
+    return {"id": candidate.id, "companyName": candidate.companyName, "companyType": candidate.companyType,
+            "title": candidate.title, "positions": positions,
+            "recommendation": {"positions": matched, "keywordMatched": rec.get("keywordMatched") is True}}
+
+
+@app.post("/api/v1/job-postings/recommendations/rerank-scores")
+def rerank_scores(body: RerankScoresRequest):
+    """AI 정밀 추천의 가벼운 경로 (EXP-0176): 화면이 이미 받은 추천 후보를 그대로 보내면 순서와 판정만 돌려준다.
+    추천을 다시 계산하지 않아 여러 명이 함께 쓸 때 서버 계산이 겹치지 않는다. 구직자 자료와 후보는 요청 처리에만 쓴다.
+    응답 items는 다시 정한 순서의 {id, ai}이고, 모델을 쓸 수 없으면 비어 있다(화면은 지금 순서를 유지한다)."""
+    conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
+    seen, items = set(), []
+    for candidate in body.candidates:
+        if candidate.id not in seen:
+            seen.add(candidate.id)
+            items.append(_candidate_item(candidate))
+    ranked, rest, info = _rerank_judge(conditions, profile, items, _engine())
+    if info["source"] != "model":
+        return {"items": [], "rerank": info, "notice": ANALYSIS_NOTICE}
+    return {"items": [{"id": item["id"], "ai": item["recommendation"].get("ai")} for item in ranked + rest],
             "rerank": info, "notice": ANALYSIS_NOTICE}
 
 
