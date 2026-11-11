@@ -47,15 +47,14 @@ def serve(a):
     uvicorn.run(main.app, host="127.0.0.1", port=a.port, log_level="warning")
 
 
-def worker(origin, stop, a):
+def worker(origin, stop, a, kinds, batch):
     """GPU 작업자 흉내: 일감 묶음을 가져가 잰 속도만큼 기다린 뒤 결과를 돌려준다(순위 먼저, 설명은 뒤)."""
     import httpx
 
     headers = {"x-nl-worker-token": TOKEN}
     with httpx.Client(base_url=origin, timeout=40) as client:
         while not stop.is_set():
-            r = client.get("/api/v1/nl-worker/next", headers=headers,
-                           params={"wait": 2, "kinds": "parse,rerank,explain", "batch": a.batch})
+            r = client.get("/api/v1/nl-worker/next", headers=headers, params={"wait": 2, "kinds": kinds, "batch": batch})
             if r.status_code != 200:
                 continue
             body = r.json()
@@ -66,8 +65,16 @@ def worker(origin, stop, a):
                     continue
                 time.sleep(sum(len(j["postings"]) for j in part) / speed)
                 for j in part:
-                    scores = [{"score": (i * 7) % 11, "reason": "", "evidence": ""} for i in range(len(j["postings"]))]
+                    scores = [{"score": round(((i * 7) % 101) / 10, 2), "reason": "이유", "evidence": text[5:25]}
+                              for i, text in enumerate(j["postings"])]
                     client.post(f"/api/v1/nl-worker/results/{j['id']}", json={"scores": scores}, headers=headers)
+
+
+def start_workers(origin, stop, a):
+    """--split이면 실제 작업자처럼 순위와 설명을 서로 다른 스레드가 가져간다(작은 리랭커를 쓸 때)."""
+    plans = [("rerank", a.batch), ("parse,explain", a.explain_batch)] if a.split else [("parse,rerank,explain", a.batch)]
+    for kinds, batch in plans:
+        threading.Thread(target=worker, args=(origin, stop, a, kinds, batch), daemon=True).start()
 
 
 def fire(origin, path, bodies):
@@ -103,7 +110,7 @@ def run(a):
     rows = [json.loads(line) for line in Path(a.requests).read_text(encoding="utf-8").splitlines() if line.strip()]
     requests = [{**rows[i % len(rows)]["request"], "limit": 30} for i in range(a.users)]
     origin, stop = f"http://127.0.0.1:{a.port}", threading.Event()
-    threading.Thread(target=worker, args=(origin, stop, a), daemon=True).start()
+    start_workers(origin, stop, a)
     fire(origin, BASE, requests[:2])   # 색인·임베딩 모델 준비
     time.sleep(1)
     for round_no in range(a.rounds):
@@ -121,10 +128,24 @@ def run(a):
             key = info.get("source") if info.get("source") == "model" else info.get("fallbackReason") or "error"
             reasons[key] = reasons.get(key, 0) + 1
         stats(f"정밀 추천 순위 {len(bodies)}명 #{round_no + 1}", scores, {"result": reasons})
-        shown = [{**body, "candidates": body["candidates"][:a.explain]} for body in bodies]
-        explained = fire(origin, BASE + "/rerank-explain", shown)
-        got = sum((body.get("explain") or {}).get("source") == "model" for _, _, body in explained)
-        stats(f"정밀 추천 설명 {len(shown)}명 #{round_no + 1}", explained, {"model": got})
+        # 화면처럼: 다시 정한 순서의 위쪽 공고부터 점수와 함께 보내 설명을 받는다(먼저 first개, 그다음 나머지)
+        shown = []
+        for body, (_, _, got) in zip(bodies, scores):
+            by_id = {c["id"]: c for c in body["candidates"]}
+            ordered = [{**by_id[x["id"]], "recommendation": {**by_id[x["id"]]["recommendation"], "ai": x["ai"]}}
+                       for x in got.get("items") or [] if x["id"] in by_id][:a.explain]
+            if ordered:
+                shown.append({**body, "candidates": ordered})
+        started = time.perf_counter()
+        for label, part in (("위쪽", slice(0, a.first)), ("나머지", slice(a.first, None))):
+            asked = [{**body, "candidates": body["candidates"][part]} for body in shown if body["candidates"][part]]
+            if not asked:
+                continue
+            explained = fire(origin, BASE + "/rerank-explain", asked)
+            got = sum((body.get("explain") or {}).get("source") == "model" for _, _, body in explained)
+            filled = sum(len(body.get("items") or []) for _, _, body in explained)
+            stats(f"정밀 추천 설명({label}) {len(asked)}명 #{round_no + 1}", explained,
+                  {"model": got, "filled": filled, "sinceRank": round(time.perf_counter() - started, 2)})
         time.sleep(2)
     stop.set()
 
@@ -142,9 +163,12 @@ def main():
     r.add_argument("--rounds", type=int, default=3)
     r.add_argument("--port", type=int, default=8011)
     r.add_argument("--batch", type=int, default=16, help="흉내 작업자가 한 번에 가져가는 일감 수")
-    r.add_argument("--score-per-sec", type=float, default=300, help="GPU가 초당 점수를 매기는 후보 수")
-    r.add_argument("--explain-per-sec", type=float, default=30, help="GPU가 초당 쓰는 설명 수")
+    r.add_argument("--score-per-sec", type=float, default=80, help="GPU가 초당 점수를 매기는 후보 수(8B 80, 증류 리랭커 850)")
+    r.add_argument("--explain-per-sec", type=float, default=39, help="GPU가 초당 쓰는 설명 수(8B, 16건 묶음 39)")
     r.add_argument("--explain", type=int, default=20, help="설명을 요청하는 공고 수(화면에 보이는 수)")
+    r.add_argument("--first", type=int, default=10, help="먼저 설명을 받는 위쪽 공고 수")
+    r.add_argument("--split", action="store_true", help="순위와 설명을 서로 다른 작업자 스레드가 가져간다")
+    r.add_argument("--explain-batch", type=int, default=8, help="--split일 때 한 번에 가져가는 설명 요청 수")
     a = ap.parse_args()
     serve(a) if a.cmd == "serve" else run(a)
 

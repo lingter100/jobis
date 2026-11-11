@@ -8,6 +8,8 @@
 - 점수 출력은 rerank_llm.py와 같은 형식({"key", "score"} 0~10)이라 run_eval.py --rerank로 그대로 평가한다.
 - --site-format (EXP-0177): 쌍의 글을 서버가 작업자에게 보내는 형식(app/rerank.py의 seeker_text·posting_text)으로 만든다.
   서비스에서 순위를 매길 때 받는 글과 학습한 글의 형식을 맞추기 위한 것이다. 같은 폴더나 app/에 rerank.py가 있어야 한다.
+- --site-candidates (EXP-0177): rerank_site_collect.py 출력(질의별 seeker·items[].posting)을 그대로 학습 쌍으로 쓴다.
+  이때 --scores는 rerank_offline.py 출력({"qid", "scores": [{score}, ...]})이다. 후보가 5개 미만인 질의는 뺀다.
 """
 import argparse
 import json
@@ -68,7 +70,8 @@ def ndcg(pred, gold, k=10):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--candidates", type=Path, required=True)
+    ap.add_argument("--candidates", type=Path)
+    ap.add_argument("--site-candidates", type=Path, help="EXP-0177: 사이트 수집 후보(글이 이미 서버 형식)")
     ap.add_argument("--scores", type=Path, help="교사 점수 (학습 때)")
     ap.add_argument("--model", required=True)
     ap.add_argument("--out", type=Path, required=True)
@@ -91,11 +94,24 @@ def main():
         encoder.layer = torch.nn.ModuleList(list(encoder.layer)[:a.keep_layers])
         model.config.num_hidden_layers = a.keep_layers
     model = model.to(dev)
-    rows = load(a.candidates)
+    teacher = None
+    if a.site_candidates:
+        scored = {r["qid"]: r["scores"] for r in load(a.scores)}
+        rows, teacher = [], {}
+        for q in load(a.site_candidates):
+            got = scored.get(q["qid"]) or []
+            if len(q["items"]) < 5 or len(got) != len(q["items"]):
+                continue
+            for i, (item, score) in enumerate(zip(q["items"], got)):
+                key = f"{q['qid']}#{i}"
+                rows.append({"key": key, "persona": {"id": q["qid"]}, "pair": (q["seeker"], item["posting"])})
+                teacher[key] = score.get("score")
+    else:
+        rows = load(a.candidates)
 
     def logits(batch, train=False):
-        if a.site_format:
-            pairs = [site_pair(r) for r in batch]
+        if a.site_format or a.site_candidates:
+            pairs = [r["pair"] if "pair" in r else site_pair(r) for r in batch]
             # 구직자 글이 길 수 있어 긴 쪽부터 자른다(서비스의 점수 계산과 같다)
             enc = tok([q for q, _ in pairs], [d for _, d in pairs], truncation="longest_first",
                       max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
@@ -122,7 +138,8 @@ def main():
         print(f"[score] {len(rows)}개 {time.time() - t0:.1f}초 ({dev})", flush=True)
         return
 
-    teacher = {r["key"]: r.get("score") for r in load(a.scores)}
+    if teacher is None:
+        teacher = {r["key"]: r.get("score") for r in load(a.scores)}
     rows = [r for r in rows if teacher.get(r["key"]) is not None]
     groups = {}
     for r in rows:
