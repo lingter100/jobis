@@ -70,7 +70,7 @@ export function CoverLetterBoard() {
         </Link>
       </header>
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <label className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-[#d8dde5] px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10 lg:max-w-[620px]">
           <Search aria-hidden className="size-5 shrink-0 text-[#667085]" />
           <span className="sr-only">자기소개서 제목 검색</span>
@@ -130,7 +130,7 @@ export function CoverLetterBoard() {
         </p>
       ) : (
         !saved.authenticated && (
-          <div className="mt-6 flex flex-wrap items-center gap-3 rounded-lg border border-[#d8dde5] px-4 py-3 text-sm text-[#525b68]">
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-[#d8dde5] px-4 py-3 text-sm text-[#525b68]">
             <LockKeyhole aria-hidden className="size-5 shrink-0" />
             <p>로그인하면 저장한 자기소개서와 지원 현황을 확인할 수 있어요.</p>
             <Link
@@ -167,24 +167,24 @@ export function CoverLetterBoard() {
           </p>
         )}
 
-      <section aria-label="지원 단계별 현황" className="mt-6">
-        <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <section aria-label="지원 단계별 현황" className="mt-5">
+        <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 className="text-xl font-bold">
             {view === "board" ? "지원 단계별 현황" : "내 자기소개서"}
           </h2>
           <p className="text-sm text-[#667085]">저장한 문서는 작성 중에서 확인할 수 있어요.</p>
         </div>
         {view === "board" ? (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {STAGES.map((stage, index) => (
               <section key={stage} aria-label={stage} className="min-w-0">
-                <h3 className="border-b border-[#d8dde5] px-3 pb-3 text-lg font-bold">
+                <h3 className="flex items-center justify-between gap-2 border-b border-[#d8dde5] px-2 pb-2 text-base font-bold">
                   {stage}{" "}
-                  <span className="ml-1 text-base text-[#747b86]">
+                  <span className="rounded-full bg-[#eef2f5] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#475467]">
                     {index === 0 ? letters.length : 0}
                   </span>
                 </h3>
-                <div className="flex min-h-12 items-center justify-center gap-4 text-sm text-[#667085]">
+                <div className="flex min-h-12 items-center justify-center gap-2 text-xs text-[#667085] sm:gap-3">
                   {index === 0 ? (
                     <>
                       <Link
@@ -212,13 +212,13 @@ export function CoverLetterBoard() {
                 {index === 0 && letters.length ? (
                   <DraftList letters={letters} />
                 ) : (
-                  <div className="flex min-h-[300px] flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-4 py-8 text-center">
+                  <div className="flex min-h-40 lg:min-h-44 flex-col items-center justify-center rounded-lg bg-[#f5f6f8] px-3 py-5 text-center">
                     <FileText
                       aria-hidden
                       strokeWidth={1.3}
                       className={cn(
-                        "mb-5 size-12 text-[#a0a7b2]",
-                        index === 0 && "size-14 text-[#525b68]",
+                        "mb-3 size-9 text-[#a0a7b2]",
+                        index === 0 && "size-10 text-[#525b68]",
                       )}
                     />
                     {index === 0 && (saved.loading || saved.error) ? (
@@ -233,7 +233,7 @@ export function CoverLetterBoard() {
                         <p className="mt-2 text-sm text-[#667085]">첫 자기소개서를 만들어보세요.</p>
                         <Link
                           href={ROUTES.coverLetterNew}
-                          className="mt-6 inline-flex min-h-10 items-center gap-2 text-base font-semibold text-primary"
+                          className="mt-3 inline-flex min-h-10 items-center gap-2 text-base font-semibold text-primary"
                         >
                           <Plus aria-hidden className="size-5" />
                           새로 작성
@@ -255,7 +255,7 @@ export function CoverLetterBoard() {
           </div>
         )}
       </section>
-      <footer className="mt-7 flex flex-wrap items-center gap-3 border-t border-[#d8dde5] py-5">
+      <footer className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#d8dde5] py-5">
         <BookOpen aria-hidden className="size-6 text-[#525b68]" />
         <p className="font-semibold">내 경험을 자소서로 연결해 보세요</p>
         <p className="text-sm text-[#667085]">

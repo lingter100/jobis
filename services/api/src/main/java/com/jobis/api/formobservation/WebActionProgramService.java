@@ -188,9 +188,10 @@ public class WebActionProgramService {
       if(lease.get("material_ref")!=null)require(materialLeases.put((String)lease.get("operation_id"),lease)==null,422,"WEB_ACTION_RECOVERY_ACK_CHANGED");
     }
     require(materialLeases.size()==input.fields().size(),422,"WEB_ACTION_RECOVERY_INCOMPLETE");
-    var seen=new HashSet<String>();var materialsSeen=new HashSet<String>();var entries=new ArrayList<Map<String,Object>>();
+    // 같은 승인 자료가 여러 칸에 쓰일 수 있다. 중복은 칸별 작업 번호로만 막고 자료 일치는 아래 영수증 대조가 확인한다.
+    var seen=new HashSet<String>();var entries=new ArrayList<Map<String,Object>>();
     for(var field:input.fields()){
-      require(seen.add(field.operationId())&&materialsSeen.add(field.materialRef()),422,"WEB_ACTION_RECOVERY_DUPLICATE");var lease=materialLeases.get(field.operationId());
+      require(seen.add(field.operationId()),422,"WEB_ACTION_RECOVERY_DUPLICATE");var lease=materialLeases.get(field.operationId());
       require(lease!=null&&field.receiptSha256().equals(lease.get("result_hash"))&&field.materialRef().equals(lease.get("material_ref"))
           &&field.sourceSha256().equals(lease.get("material_hash"))&&bindings(lease).size()==1,422,"WEB_ACTION_RECOVERY_ACK_CHANGED");
       var material=chosen(preview,field.materialRef());require(sourceHash(material).equals(field.sourceSha256()),422,"WEB_ACTION_RECOVERY_MATERIAL_CHANGED");
