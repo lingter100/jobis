@@ -410,8 +410,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    receipts.push({fieldRef:b.name,inputVerified:true,persisted:false,submissionAuthorized:false,sha256:row.sourceSha256});
   }
   const draft=buildMrsDraftPlan({target,before:state.before,body,snapshot:{targets},receipts,
-   proofFor:hash=>Object.values(state.uploads).find(u=>u.sha256===hash)});
+   proofFor:hash=>Object.values(state.uploads).find(u=>u.sha256===hash),
+   siteDefaults:state.recovery?.accepted?state.recovery.initialDefaults:{}});
   state.draft={before:draft.before,after:draft.after,fields:draft.private.fields,assignedRows:draft.private.assignedRows,
+   unverifiedSiteDefaults:draft.private.siteDefaults,
    bodySha256:genericHash(body),preservedBaselineSha256:draftManifestHash(state.before),originalPreserved:true,submissionAuthorized:false};
   await persist('protocol_draft_verified');
   return genericMrsRequestProof(request,plan,{stage:'draft_save',binding:draft.private.fields,materials:rows.map(r=>({sha256:r.sourceSha256})),

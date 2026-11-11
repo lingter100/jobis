@@ -144,6 +144,25 @@ export function mrsDraftManifest(
   }
   // 새 이력의 서버 발급 번호만 비교에서 제외한다. 기존 행 번호·값·순서·추가 행은 보존한다.
   for (const assigned of assignedRows) {
+    // 복구가 만든 행의 미확인 사이트 기본값은 승인 칸처럼 양식 비교에서만 제외한다.
+    // 새 전공 행에도 서버가 일련번호를 발급한다. 학력 행 번호와 같은 기준으로만 제외한다.
+    if (assigned?.key === "collegeMajorSn") {
+      require(["collegeGroupAnswers","graduateSchoolGroupAnswers"].includes(assigned.group) &&
+        assigned.majorPath === (assigned.group === "collegeGroupAnswers" ? "collegeMajorList" : "graduateSchoolMajorList") &&
+        [assigned.index, assigned.majorIndex].every((n) => Number.isSafeInteger(n) && n >= 0 && n < 100), "PC_DRAFT_SERVER_ID_INVALID");
+      const major = data[assigned.group]?.[assigned.index]?.[assigned.majorPath]?.[assigned.majorIndex];
+      if (major) {
+        require(major.collegeMajorSn == null || (Number.isSafeInteger(major.collegeMajorSn) && major.collegeMajorSn > 0), "PC_DRAFT_SERVER_ID_INVALID");
+        delete major.collegeMajorSn;
+      }
+      continue;
+    }
+    if (assigned?.siteDefault === true) {
+      require(target.step === "2" && Array.isArray(assigned.path) && assigned.path.length > 1, "PC_DRAFT_SERVER_ID_INVALID");
+      const parent = at(data, assigned.path.slice(0, -1));
+      if (parent && typeof parent === "object") delete parent[assigned.path.at(-1)];
+      continue;
+    }
     const {group,index,key}=typeof assigned==='number'
       ? {group:'educationAnswers',index:assigned,key:'educationActivitySn'} : assigned;
     require((group==='educationAnswers'&&key==='educationActivitySn'||['collegeGroupAnswers','highSchoolGroupAnswers','graduateSchoolGroupAnswers'].includes(group)&&key==='academyActivitySn'||
@@ -194,6 +213,7 @@ export function buildMrsDraftPlan({
   snapshot,
   receipts,
   proofFor,
+  siteDefaults = {},
 }) {
   require(
     equal(target, mrsTarget(target.pageUrl)) &&
@@ -316,9 +336,23 @@ export function buildMrsDraftPlan({
     fields.push(field);
   }
   require(new Set(fields.map((f) => f.key)).size === fields.length);
+  // 복구가 새로 만든 행에는 사이트가 기본 선택값을 함께 넣는다. 행 추가 직후 기록한 기본값과
+  // 공개 설정의 같은 선택지일 때만 저장 본문에 허용하고, 승인 자료가 아닌 미확인 값으로 따로 남긴다.
+  const defaults = [];
+  for (const [name, initial] of Object.entries(siteDefaults ?? {})) {
+    if (fields.some((f) => f.path.join(".") === name)) continue;
+    const path = name.split("."), value = at(next, path);
+    if (value === undefined || value === null || value === "" || at(previous, path) !== undefined) continue;
+    require(target.step === "2" && typeof initial?.value === "string", "PC_DRAFT_UNAPPROVED_CHANGE");
+    const spec = confirmedMrsComplex(before.config, name);
+    require(["tab", "dropdown"].includes(spec.mode) &&
+      spec.options.filter((o) => String(o.value) === String(value) && o.label === initial.value).length === 1,
+      "PC_DRAFT_UNAPPROVED_CHANGE");
+    defaults.push({ path, kind: "SITE_DEFAULT" });
+  }
   require(equal(
-    without(previous, fields),
-    without(next, fields),
+    without(previous, [...fields, ...defaults]),
+    without(next, [...fields, ...defaults]),
   ), "PC_DRAFT_UNAPPROVED_CHANGE");
   const assignedRows = [
     ...new Set(
@@ -341,6 +375,17 @@ export function buildMrsDraftPlan({
   for(const index of new Set(fields.filter(f=>f.path[0]==='careerGroupAnswers'&&
     previous.careerGroupAnswers?.[Number(f.path[1])]?.careerActivitySn==null).map(f=>Number(f.path[1]))))
     assignedRows.push({group:'careerGroupAnswers',index,key:'careerActivitySn'});
+  const majors = new Set();
+  for (const f of fields) {
+    const [group, row, majorPath, majorRow] = f.path;
+    if (!["collegeMajorList", "graduateSchoolMajorList"].includes(majorPath) || !/^(0|[1-9][0-9]?)$/.test(majorRow ?? "")) continue;
+    if (previous[group]?.[Number(row)]?.[majorPath]?.[Number(majorRow)]?.collegeMajorSn != null) continue;
+    const id = [group, row, majorPath, majorRow].join(".");
+    if (majors.has(id)) continue;
+    majors.add(id);
+    assignedRows.push({ group, index: Number(row), key: "collegeMajorSn", majorPath, majorIndex: Number(majorRow) });
+  }
+  for (const field of defaults) assignedRows.push({ path: field.path, siteDefault: true });
   return {
     adapterId: MRS_ADAPTER,
     sectorId: target.step,
@@ -352,7 +397,7 @@ export function buildMrsDraftPlan({
       assignedRows,
     ),
     questions,
-    private: { target, fields, assignedRows, body: Buffer.from(body) },
+    private: { target, fields, assignedRows, body: Buffer.from(body), siteDefaults: defaults.map((f) => f.path.join(".")) },
   };
 }
 
