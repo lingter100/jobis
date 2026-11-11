@@ -1077,5 +1077,5 @@ Jenkins189 성공·개발 버전d3c58881 확인 후 설치 후보61179의 복구
 **시험(11-12 새벽)**
 
 - 중앙: `mvn -o test -Dtest='WebAction*Test'` 197건 통과(신규 2건 포함).
-- PC: `apps/desktop/tests` 154개 파일을 파일별로 실행해 147개 통과, 7개 실패. 실패 7개 중 6개(automation-preview-browser, draft-recheck, generic-affordance, generic-multistep-resume, generic-question-pc-auth, generic-repeat-progress)는 이번 변경 전 커밋(70824461)의 사본에서도 같은 결과로 실패했다. mrs-paused-authentication은 한 시험이 418초 뒤 실패했으며 변경 전 사본과의 비교는 진행 중이다. 한 번에 전체를 돌리는 `npm test`는 끝나지 않아 파일별 실행으로 대체했다.
+- PC: `apps/desktop/tests` 154개 파일을 파일별로 실행해 147개 통과, 7개 실패. 실패 7개 중 6개(automation-preview-browser, draft-recheck, generic-affordance, generic-multistep-resume, generic-question-pc-auth, generic-repeat-progress)는 이번 변경 전 커밋(70824461)의 사본에서도 같은 결과로 실패했다. mrs-paused-authentication도 같은 시험 하나가 변경 전 사본에서 동일하게 실패했다(이번 변경으로 새로 실패한 시험 없음). 기존 실패 7개 파일의 원인은 확인하지 않았다. 한 번에 전체를 돌리는 `npm test`는 끝나지 않아 파일별 실행으로 대체했다.
 - 독립 리뷰는 받지 않았다(AI 자체 검토만).
