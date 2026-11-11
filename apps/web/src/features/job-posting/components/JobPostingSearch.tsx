@@ -1,8 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, RotateCw, Search, X } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  Building2,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  RotateCw,
+  Search,
+  Sparkles,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { ROUTES } from "@/constants/routes";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useJobPostings, usePostingMetadata, type FetchState } from "@/features/job-posting/api";
@@ -62,55 +75,72 @@ function PostingResults({
   };
   const firstPage = Math.max(1, Math.min(currentPage - 2, pages - 4));
   return (
-    <div className="py-4 md:py-5">
+    <div className="py-6 md:py-8">
       <FavoritesNotice />
-      <div className="mb-3">
-        <h2 className="text-2xl font-bold tracking-tight text-[#283746]">채용공고</h2>
-        <p className="mt-1 text-xs text-[#728093] sm:text-sm">
-          관심 있는 기업과 직무를 찾아, 지원할 공고를 살펴보세요.
-        </p>
-      </div>
-      <form
-        role="search"
-        aria-label="채용공고 검색"
-        className="flex max-w-2xl gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          navigate({ keyword: query.trim(), page: 1 }, false);
-        }}
-      >
-        <div className="relative min-w-0 flex-1">
-          <Search aria-hidden className="absolute top-3 left-3.5 size-5 text-[#8a98a7]" />
-          <input
-            aria-label="기업명·공고명·직무 검색"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            maxLength={100}
-            placeholder="기업명, 공고명, 직무로 검색"
-            className="h-11 w-full rounded-lg border border-[#d8e0e8] bg-white pr-3 pl-11 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
-          />
+      <div className="rounded-2xl border border-[#dce7ef] bg-[var(--posting-tint)] p-4 sm:p-6 lg:p-7">
+        <div className="grid items-center gap-4 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)_auto]">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+              채용공고
+            </h1>
+            <p className="mt-2 text-sm leading-5 text-[#4e6273]">
+              관심 있는 기업과 직무의 공고를 찾아보세요.
+            </p>
+          </div>
+          <form
+            role="search"
+            aria-label="채용공고 검색"
+            className="flex h-12 min-w-0 items-center gap-2 rounded-full border border-[#cedde8] bg-white p-1 shadow-xs focus-within:ring-2 focus-within:ring-[var(--posting-brand)]/40 sm:h-13"
+            onSubmit={(event) => {
+              event.preventDefault();
+              navigate({ keyword: query.trim(), page: 1 }, false);
+            }}
+          >
+            <div className="relative flex min-w-0 flex-1 items-center">
+              <Search aria-hidden className="ml-3 size-5 shrink-0 text-[var(--posting-ink)]" />
+              <input
+                aria-label="기업명·공고명·직무 검색"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                maxLength={100}
+                placeholder="기업명, 공고명, 직무로 검색"
+                type="search"
+                className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none"
+              />
+            </div>
+            <button
+              className="h-full shrink-0 rounded-full bg-[var(--posting-ink)] px-4 text-sm font-semibold text-white hover:brightness-95 sm:px-6"
+              type="submit"
+            >
+              검색
+            </button>
+          </form>
+          <Link
+            href={ROUTES.recommend}
+            className="inline-flex min-h-11 w-fit items-center gap-2 rounded-full border border-[#cedde8] bg-white px-4 text-sm font-semibold whitespace-nowrap text-[var(--posting-ink)] hover:border-[var(--posting-brand)]"
+          >
+            <Sparkles aria-hidden className="size-4" />
+            AI 맞춤 추천
+          </Link>
         </div>
-        <button
-          className="rounded-lg bg-primary px-5 text-sm font-semibold text-white"
-          type="submit"
-        >
-          검색
-        </button>
-      </form>
-      <div className="flex flex-wrap items-center gap-2 py-3">
+      </div>
+      <div className="flex flex-wrap items-center gap-2 py-4">
         <FilterSelect
+          icon={BriefcaseBusiness}
           label="직무"
           value={filters.category}
           options={JOB_CATEGORIES}
           onChange={(category) => update({ category })}
         />
         <FilterSelect
+          icon={Building2}
           label="기업형태"
           value={filters.companyType}
           options={COMPANY_TYPES}
           onChange={(companyType) => update({ companyType })}
         />
         <FilterSelect
+          icon={CalendarDays}
           label="채용형태"
           value={filters.employmentType}
           options={EMPLOYMENT_TYPES}
@@ -122,7 +152,7 @@ function PostingResults({
             setQuery("");
             router.replace("/jobs/", { scroll: false });
           }}
-          className="ml-1 flex items-center gap-1 py-2 text-xs text-[#667085] hover:text-primary"
+          className="ml-1 flex min-h-10 items-center gap-1.5 px-2 text-sm text-[#526477] hover:text-[var(--posting-ink)]"
         >
           <RotateCw aria-hidden className="size-3.5" />
           초기화
@@ -138,7 +168,7 @@ function PostingResults({
                 setQuery("");
                 navigate({ keyword: "", page: 1 });
               }}
-              className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-primary/20 bg-accent px-3 text-sm text-primary"
+              className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-[#d4e2ed] bg-[var(--posting-tint)] px-3 text-sm text-[var(--posting-ink)]"
             >
               <span className="truncate">검색어: {keyword}</span>
               <X aria-hidden className="size-3.5 shrink-0" />
@@ -158,7 +188,7 @@ function PostingResults({
                   type="button"
                   aria-label={`${label} ${filters[key]} 해제`}
                   onClick={() => update({ [key]: "" })}
-                  className="inline-flex min-h-9 items-center gap-2 rounded-full border border-primary/20 bg-accent px-3 text-sm text-primary"
+                  className="inline-flex min-h-9 items-center gap-2 rounded-full border border-[#d4e2ed] bg-[var(--posting-tint)] px-3 text-sm text-[var(--posting-ink)]"
                 >
                   {filters[key]}
                   <X aria-hidden className="size-3.5" />
@@ -178,7 +208,11 @@ function PostingResults({
           {keyword && <span className="font-semibold">‘{keyword}’ </span>}
           {state.status === "ready" ? (
             <>
-              공고 <strong className="text-primary">{postings.length.toLocaleString()}</strong>건
+              공고{" "}
+              <strong className="text-[var(--posting-ink)]">
+                {postings.length.toLocaleString()}
+              </strong>
+              건
             </>
           ) : (
             "채용공고"
@@ -188,6 +222,7 @@ function PostingResults({
           <label className="flex items-center gap-2 text-xs text-[#667085]">
             마감 공고 제외
             <Switch
+              className="data-[state=checked]:bg-[var(--posting-ink)]"
               checked={filters.excludeClosed}
               onCheckedChange={(excludeClosed) => update({ excludeClosed })}
             />
@@ -198,7 +233,7 @@ function PostingResults({
             onChange={(event) => {
               navigate({ sort: event.target.value as PostingSort, page: 1 });
             }}
-            className="min-h-10 rounded-lg border border-[#d8e0e8] bg-white px-3 text-sm text-[#344054]"
+            className="min-h-10 rounded-full border border-[#d8e0e8] bg-white px-3 text-sm text-[#344054]"
           >
             <option value="latest">접수 시작일순</option>
             <option value="deadline">마감 임박순</option>
@@ -225,7 +260,7 @@ function PostingResults({
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="mt-5 min-h-11 rounded-lg bg-[var(--posting-ink)] px-5 text-sm font-semibold text-primary-foreground hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             다시 불러오기
           </button>
@@ -236,6 +271,7 @@ function PostingResults({
             {enriched.map((posting) => (
               <li key={posting.id}>
                 <JobPostingListItem
+                  variant="search"
                   posting={posting}
                   returnHref={postingSearchHref({ ...search, page: currentPage })}
                   matchedPositions={
@@ -273,7 +309,7 @@ function PostingResults({
                     type="button"
                     aria-current={number === currentPage ? "page" : undefined}
                     onClick={() => goToPage(number)}
-                    className={`size-9 rounded-lg text-sm ${number === currentPage ? "bg-primary font-bold text-white" : "border bg-white text-[#667085]"}`}
+                    className={`size-9 rounded-lg text-sm ${number === currentPage ? "bg-[var(--posting-ink)] font-bold text-white" : "border bg-white text-[#667085]"}`}
                   >
                     {number}
                   </button>
@@ -306,29 +342,37 @@ function PostingResults({
   );
 }
 function FilterSelect({
+  icon: Icon,
   label,
   value,
   options,
   onChange,
 }: {
+  icon: LucideIcon;
   label: string;
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
 }) {
   return (
-    <NativeSelect
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="h-9 rounded-full border-[#ddd] bg-white pl-4 text-[13px]"
-    >
-      <NativeSelectOption value="">{label}</NativeSelectOption>
-      {options.map((option) => (
-        <NativeSelectOption key={option} value={option}>
-          {option}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
+    <div className="relative">
+      <Icon
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-[var(--posting-ink)]"
+      />
+      <NativeSelect
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-10 min-w-28 rounded-full border-[#d8e0e8] bg-white pl-9 text-sm"
+      >
+        <NativeSelectOption value="">{label}</NativeSelectOption>
+        {options.map((option) => (
+          <NativeSelectOption key={option} value={option}>
+            {option}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
   );
 }
