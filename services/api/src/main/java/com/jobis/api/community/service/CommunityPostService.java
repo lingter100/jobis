@@ -40,6 +40,7 @@ public class CommunityPostService {
   private final CommunityPollService pollService;
   private final MemberRepository memberRepository;
   private final CommunityTopicService topicService;
+  private final CommunityRateLimiter rateLimiter;
   private final Clock clock;
 
   public CommunityPostService(
@@ -50,6 +51,7 @@ public class CommunityPostService {
       CommunityPollService pollService,
       MemberRepository memberRepository,
       CommunityTopicService topicService,
+      CommunityRateLimiter rateLimiter,
       Clock clock) {
     this.postRepository = postRepository;
     this.pollOptionRepository = pollOptionRepository;
@@ -58,6 +60,7 @@ public class CommunityPostService {
     this.pollService = pollService;
     this.memberRepository = memberRepository;
     this.topicService = topicService;
+    this.rateLimiter = rateLimiter;
     this.clock = clock;
   }
 
@@ -139,6 +142,8 @@ public class CommunityPostService {
 
     Member author = memberRepository.getReferenceById(authorId);
     Instant now = clock.instant();
+    // 입력값 오류(400)를 먼저 알려 주고, 올바른 글만 도배 여부를 본다.
+    rateLimiter.checkPost(authorId, title, body, now);
     CommunityTopic topic = topicService.resolve(topicName, authorId, now);
     CommunityPost post =
         postRepository.save(new CommunityPost(author, topic, type, title, body, now));

@@ -31,6 +31,8 @@ jobis:
     cleanup-enabled: false
   community:
     view-cleanup-enabled: false
+    # 도배 방지는 CommunityRateLimitIntegrationTest에서만 켠다. 다른 테스트가 글·댓글을 연달아 쓰기 때문이다
+    rate-limit-enabled: false
   auth:
     session-cookie-name: JOBIS_SESSION
     session-duration: P7D

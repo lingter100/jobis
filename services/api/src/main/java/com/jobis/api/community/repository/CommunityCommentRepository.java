@@ -1,6 +1,7 @@
 package com.jobis.api.community.repository;
 
 import com.jobis.api.community.domain.CommunityComment;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -19,6 +20,25 @@ public interface CommunityCommentRepository extends JpaRepository<CommunityComme
           + " and r.status = com.jobis.api.community.domain.ReportStatus.RECEIVED)"
           + " order by c.id")
   List<CommunityComment> findWithReceivedReportsByAuthor(@Param("memberId") Long memberId);
+
+  /** 도배 방지: 회원이 마지막으로 쓴 댓글의 시각. 숨긴 댓글도 센다. 없으면 null이다. */
+  @Query("select max(c.createdAt) from CommunityComment c where c.author.id = :memberId")
+  Instant findLastCreatedAt(@Param("memberId") Long memberId);
+
+  /** 도배 방지: 기준 시각 이후 회원이 쓴 댓글 수. 숨긴 댓글도 센다. */
+  @Query(
+      "select count(c) from CommunityComment c"
+          + " where c.author.id = :memberId and c.createdAt >= :since")
+  long countByAuthorSince(@Param("memberId") Long memberId, @Param("since") Instant since);
+
+  /** 도배 방지: 기준 시각 이후 회원이 한 글에 쓴 댓글 본문. 같은 내용 판단에 쓴다. */
+  @Query(
+      "select c.body from CommunityComment c where c.author.id = :memberId"
+          + " and c.post.id = :postId and c.createdAt >= :since")
+  List<String> findBodiesOnPostSince(
+      @Param("memberId") Long memberId,
+      @Param("postId") Long postId,
+      @Param("since") Instant since);
 
   /**
    * 내 댓글, 최신순 (S15P31B103-288). 관리자가 숨긴 댓글과, 원글이 관리자 숨김·작성자 삭제이거나 내가 차단한 회원의 글이면 뺀다. 원글 제목을

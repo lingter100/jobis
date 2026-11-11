@@ -82,6 +82,23 @@ public interface CommunityPostRepository extends JpaRepository<CommunityPost, Lo
           + " order by l.createdAt desc, p.id desc")
   Slice<CommunityPost> findLikedBy(@Param("viewerId") Long viewerId, Pageable pageable);
 
+  /** 도배 방지: 회원이 마지막으로 쓴 글의 시각. 숨김·삭제한 글도 센다. 쓴 글이 없으면 null이다. */
+  @Query("select max(p.createdAt) from CommunityPost p where p.author.id = :memberId")
+  Instant findLastCreatedAt(@Param("memberId") Long memberId);
+
+  /** 도배 방지: 기준 시각 이후 회원이 쓴 글 수. 숨김·삭제한 글도 센다. */
+  @Query(
+      "select count(p) from CommunityPost p"
+          + " where p.author.id = :memberId and p.createdAt >= :since")
+  long countByAuthorSince(@Param("memberId") Long memberId, @Param("since") Instant since);
+
+  /** 도배 방지: 기준 시각 이후 회원이 쓴 글, 최신순. 같은 내용 판단에 쓴다. */
+  @Query(
+      "select p from CommunityPost p where p.author.id = :memberId and p.createdAt >= :since"
+          + " order by p.createdAt desc, p.id desc")
+  List<CommunityPost> findByAuthorSince(
+      @Param("memberId") Long memberId, @Param("since") Instant since);
+
   /** 주제의 보이는 글 수. 관리자가 숨긴 글과 작성자가 삭제한 글은 세지 않는다. */
   @Query("select count(p) from CommunityPost p where p.topic.id = :topicId and " + VISIBLE)
   long countVisibleByTopic(@Param("topicId") Long topicId);
