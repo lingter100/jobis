@@ -49,7 +49,7 @@ public class CommunityPostController {
     return feedService.getPopular(viewerId(member));
   }
 
-  /** 로그인 필요. 조회 수가 1 오른다. */
+  /** 로그인 필요. 작성자가 아닌 회원이 그날(한국 날짜) 처음 열 때만 조회 수가 1 오른다. */
   @GetMapping("/{postId}")
   PostDetail detail(
       @AuthenticationPrincipal AuthenticatedMember member, @PathVariable Long postId) {

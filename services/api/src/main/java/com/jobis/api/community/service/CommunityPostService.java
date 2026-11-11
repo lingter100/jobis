@@ -11,10 +11,13 @@ import com.jobis.api.community.exception.CommunityException;
 import com.jobis.api.community.repository.CommunityPollOptionRepository;
 import com.jobis.api.community.repository.CommunityPostLikeRepository;
 import com.jobis.api.community.repository.CommunityPostRepository;
+import com.jobis.api.community.repository.CommunityPostViewRepository;
 import com.jobis.api.community.service.CommunityViews.PollView;
 import com.jobis.api.community.service.CommunityViews.PostDetail;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -27,9 +30,13 @@ public class CommunityPostService {
   static final int MIN_POLL_OPTIONS = 2;
   static final int MAX_POLL_OPTIONS = 5;
 
+  /** 조회 수의 "하루"는 한국 시간 자정 기준이다(요구사항 5.14.1절). */
+  static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+
   private final CommunityPostRepository postRepository;
   private final CommunityPollOptionRepository pollOptionRepository;
   private final CommunityPostLikeRepository likeRepository;
+  private final CommunityPostViewRepository viewRepository;
   private final CommunityPollService pollService;
   private final MemberRepository memberRepository;
   private final CommunityTopicService topicService;
@@ -39,6 +46,7 @@ public class CommunityPostService {
       CommunityPostRepository postRepository,
       CommunityPollOptionRepository pollOptionRepository,
       CommunityPostLikeRepository likeRepository,
+      CommunityPostViewRepository viewRepository,
       CommunityPollService pollService,
       MemberRepository memberRepository,
       CommunityTopicService topicService,
@@ -46,6 +54,7 @@ public class CommunityPostService {
     this.postRepository = postRepository;
     this.pollOptionRepository = pollOptionRepository;
     this.likeRepository = likeRepository;
+    this.viewRepository = viewRepository;
     this.pollService = pollService;
     this.memberRepository = memberRepository;
     this.topicService = topicService;
@@ -53,21 +62,37 @@ public class CommunityPostService {
   }
 
   /**
-   * 상세 조회마다 조회 수를 1 올린다(요구사항 5.14.1절). 없는 글·숨긴 글·조회자가 차단한 회원의 글은 404이며 조회 수도 오르지 않는다.
+   * 조회 수는 회원이 같은 글을 한국 날짜 하루에 한 번만 올리고, 작성자 본인의 조회는 세지 않는다(요구사항 5.14.1절). 없는 글·숨긴 글·조회자가
+   * 차단한 회원의 글은 404이며 조회 기록도 남기지 않는다.
    */
   @Transactional
   public PostDetail getDetail(Long postId, Long viewerId) {
-    postRepository
-        .findVisibleToViewer(postId, viewerId)
-        .orElseThrow(CommunityException::postNotFound);
-    if (postRepository.incrementViewCount(postId) == 0) {
-      throw CommunityException.postNotFound();
+    CommunityPost visible =
+        postRepository
+            .findVisibleToViewer(postId, viewerId)
+            .orElseThrow(CommunityException::postNotFound);
+    if (!visible.getAuthor().getId().equals(viewerId)) {
+      countView(postId, viewerId);
     }
     CommunityPost post =
         postRepository.findVisibleById(postId).orElseThrow(CommunityException::postNotFound);
     boolean likedByMe = likeRepository.existsById(new PostMemberId(postId, viewerId));
     PollView poll = post.getType() == PostType.POLL ? pollService.view(postId, viewerId) : null;
     return PostDetail.of(post, likedByMe, poll);
+  }
+
+  private void countView(Long postId, Long viewerId) {
+    Instant now = clock.instant();
+    if (viewRepository.insertIfAbsent(postId, viewerId, viewDate(now), now) == 1
+        && postRepository.incrementViewCount(postId) == 0) {
+      // 확인과 증가 사이에 숨겨지거나 삭제된 글이다. 조회 기록도 함께 되돌린다.
+      throw CommunityException.postNotFound();
+    }
+  }
+
+  /** 조회 기록의 날짜(한국 날짜) */
+  static LocalDate viewDate(Instant instant) {
+    return LocalDate.ofInstant(instant, KOREA);
   }
 
   /**

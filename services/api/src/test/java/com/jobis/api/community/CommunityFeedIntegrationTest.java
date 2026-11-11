@@ -52,6 +52,7 @@ class CommunityFeedIntegrationTest {
   /** 다른 테스트의 회원 삭제가 커뮤니티 FK에 막히지 않도록 끝난 뒤에도 정리한다. */
   @AfterEach
   void cleanDatabase() {
+    jdbcTemplate.update("DELETE FROM community_post_view");
     jdbcTemplate.update("DELETE FROM community_member_block");
     jdbcTemplate.update("DELETE FROM community_poll_option");
     postRepository.deleteAll();

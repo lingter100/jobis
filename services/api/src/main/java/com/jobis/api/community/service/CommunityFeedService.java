@@ -128,7 +128,7 @@ public class CommunityFeedService {
         false);
   }
 
-  /** 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다. */
+  /** 48시간은 작성 시각 기준이다. */
   public PopularPosts getPopular(Long viewerId) {
     Instant since = clock.instant().minus(POPULAR_WINDOW);
     return new PopularPosts(

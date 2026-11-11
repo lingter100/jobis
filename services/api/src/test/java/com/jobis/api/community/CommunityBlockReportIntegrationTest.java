@@ -51,6 +51,7 @@ class CommunityBlockReportIntegrationTest {
     for (String table :
         new String[] {
           "content_report",
+          "community_post_view",
           "community_poll_vote",
           "community_post_like",
           "community_comment",

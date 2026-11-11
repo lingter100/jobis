@@ -68,6 +68,7 @@ class AdminReportIntegrationTest {
             "member_sanction",
             "admin_audit_log",
             "content_report",
+            "community_post_view",
             "community_poll_vote",
             "community_post_like",
             "community_comment",

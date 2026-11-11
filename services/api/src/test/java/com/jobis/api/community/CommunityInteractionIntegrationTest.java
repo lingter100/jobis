@@ -46,6 +46,7 @@ class CommunityInteractionIntegrationTest {
   void cleanDatabase() {
     for (String table :
         new String[] {
+          "community_post_view",
           "community_poll_vote",
           "community_post_like",
           "community_comment",
@@ -63,7 +64,7 @@ class CommunityInteractionIntegrationTest {
   }
 
   @Test
-  void detailIncreasesViewCountEveryTime() throws Exception {
+  void detailCountsViewOncePerDay() throws Exception {
     long postId = createNormalPost("합격 메일 회신 기한을 놓쳤어요", "줄바꿈\n있는 본문");
 
     mockMvc
@@ -77,13 +78,14 @@ class CommunityInteractionIntegrationTest {
         .andExpect(jsonPath("$.likedByMe").value(false))
         .andExpect(jsonPath("$.poll").doesNotExist());
 
+    // 같은 회원이 같은 날 다시 열어도 조회 수는 그대로다 (S15P31B103-288). 날짜 경계는 CommunityPostViewIntegrationTest에서 본다.
     mockMvc
         .perform(get("/api/v1/community/posts/{id}", postId).cookie(reader))
-        .andExpect(jsonPath("$.viewCount").value(2));
+        .andExpect(jsonPath("$.viewCount").value(1));
 
     mockMvc
         .perform(get("/api/v1/community/posts").cookie(reader).param("sort", "VIEWS"))
-        .andExpect(jsonPath("$.items[0].viewCount").value(2));
+        .andExpect(jsonPath("$.items[0].viewCount").value(1));
   }
 
   @Test

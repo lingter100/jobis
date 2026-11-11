@@ -29,6 +29,8 @@ jobis:
     cleanup-enabled: false
   inquiry:
     cleanup-enabled: false
+  community:
+    view-cleanup-enabled: false
   auth:
     session-cookie-name: JOBIS_SESSION
     session-duration: P7D

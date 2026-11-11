@@ -50,6 +50,7 @@ final class AccountWithdrawalDataPolicy {
           deleted("notification", "member_id"),
           deleted("community_post_like", "member_id"),
           deleted("community_poll_vote", "member_id"),
+          deleted("community_post_view", "member_id"),
           deleted("community_member_block", "blocker_id"),
           deleted("community_member_block", "blocked_id"),
           // 멤버십 이용 기간과 AI 사용량은 계정과 함께 지운다 (ADR-0149).
