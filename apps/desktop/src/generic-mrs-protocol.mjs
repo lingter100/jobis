@@ -225,6 +225,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  async function describe(handle,raw,{includeRecorded=false}={}){
   // 복구 승인은 잃어버린 현재 단계의 임시저장까지다. 다음 단계는 새 정상 작업으로 이어간다.
   if(state.recovery&&raw.tag==='button'&&raw.type==='button'&&raw.name.trim()==='다음')return {nonActionable:true};
+  // 마지막 입력 단계의 '다음'은 최종 점검으로 넘어가며 저장 요청을 보낸다. 자동 입력은 임시저장까지만 한다.
+  if(target.step==='4'&&raw.tag==='button'&&raw.type==='button'&&raw.name.trim()==='다음')return {nonActionable:true};
+  // 사이트 자체의 'AI로 지원서 채우기'는 승인 자료와 무관하게 양식을 바꾸는 기능이다. 행동 후보에 넣지 않는다.
+  if(raw.tag==='button'&&raw.name.trim()==='AI로 지원서 채우기')return {nonActionable:true};
   // 상단 단계 탭도 사이트가 현재 단계 저장 요청을 보낸다. 대조 경로가 있는 '다음'으로만 단계를 옮긴다.
   if(raw.tag==='button'&&await handle.evaluate(e=>e.matches('nav button[data-testid="resume-form-stepper-item"][data-step-sn]')))return {nonActionable:true};
   if(portfolioCatalog&&(raw.type==='file'||raw.tag==='button')){

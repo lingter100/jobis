@@ -11,7 +11,8 @@ export function genericOptionalDraftReady({completion,observation,currentFields=
   const here=new Set(currentFields.map(item=>item.fieldKey)),all=coverage.items.filter(row=>row.status==='ambiguous');
   if(stepScoped&&all.some(row=>!here.has(row.fieldKey)&&(row.required||row.kind==='file')))return false;
   const ambiguous=stepScoped?all.filter(row=>here.has(row.fieldKey)):all;
-  if(!ambiguous.length||all.length!==coverage.ambiguousFields||
+  // 단계 저장에서는 현재 화면에 보류 항목이 없어도, 남은 보류가 모두 이전 단계의 선택 항목이면 저장할 수 있다.
+  if(!all.length||!ambiguous.length&&!stepScoped||all.length!==coverage.ambiguousFields||
     coverage.items.some(row=>row.status==='unavailable'&&row.required))return false;
   return ambiguous.every(row=>!row.required&&row.kind!=='file'&&
     deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN'&&item.writeDispatched===false)&&
