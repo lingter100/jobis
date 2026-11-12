@@ -13,6 +13,7 @@ import { genericProgressHistory,genericProgressVersion,genericCompletedAction,ge
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
 import { createGenericFairyProtocol } from './generic-fairy-protocol.mjs';
+import { enterApplicationForm } from './generic-entry-navigation.mjs';
 import { captureManualBaseline,compareManualReturn } from './generic-manual-recheck.mjs';
 import { createGenericActionPolicy,GENERIC_DRAFT,genericDigest,genericIrreversibleUrl,genericPlanDigest,genericRequire,validateGenericAction } from './generic-action-policy.mjs';
 
@@ -141,6 +142,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     timer=setInterval(()=>{if(Date.now()-lastAck>50000){controller.abort();return;}void ping().catch(()=>controller.abort());},10000);
     session=resumeState?.session??await openPage(job,localSignal,async required=>{await check();await jobs.event(device,job,required?'auth-required':'auth-resumed');
       notify(required?'waiting_auth':'observing',required?'열린 채용 사이트 로그인 창에서 로그인해 주세요.':'로그인을 확인했어요. 자동 입력을 이어갑니다.');});
+    // 처음 시작할 때만: 지원 주소가 공고 소개 화면이면 같은 사이트의 지원서 화면으로 먼저 들어간다(값을 쓰지 않는다).
+    if(!resumeState&&sequence===0){await check();if(await enterApplicationForm(session.page,program.origin,{assertPublicUrl})){journal.entryNavigation={at:Date.now()};await persist('observing');}}
     const context={allowedOrigin:program.origin,ownerId:device.ownerId,jobId:job.id,siteSessionId:journal.siteSessionId,
       allowLoopbackForTest,assertCurrent:check};
     let proposal,request;
@@ -401,6 +404,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     throw new AgentError('PC_INPUT_ACTION_LIMIT');
   } catch(error) {
     const reason=genericActionFailureCode(error);
+    // 복구 판단용: 뭉개지기 전의 실패 종류만 남긴다(원문·경로·토큰이 섞일 수 있는 메시지는 코드 모양일 때만).
+    if(journal)journal.failureDetail={code:String(error?.code??"").slice(0,80),name:String(error?.name??"").slice(0,40),status:Number.isInteger(error?.status)?error.status:null,
+      message:/^[A-Z][A-Z0-9_]{2,79}$/.test(error?.message??"")?error.message:null,stage:String(error?.inputStage??"").slice(0,40)};
     if(journal&&coverage){
       if(snapshot)try{journal.completion=await inspectGenericCompletion({snapshot,expectations:journal.readbackExpectations??[],approvedMaterials,coverage});}catch{}
       journal.completion??={schemaVersion:'generic-completion.v1',blocked:false,approvedFileCount:approvedMaterials.filter(item=>item.kind==='file').length,
