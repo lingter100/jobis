@@ -328,8 +328,9 @@ export function AuthForm() {
     setSignupVerificationPending(true);
     try {
       await authApi.requestSignupEmailVerification(email);
+      // 가입 여부는 화면에 알리지 않는다. 이미 가입된 이메일에는 로그인 안내 메일이 간다 (ADR-0160)
       setSignupVerificationMessage(
-        "인증 메일을 보냈습니다. 메일의 링크를 열어 인증을 완료해 주세요.",
+        "메일을 보냈습니다. 메일함을 확인해 주세요. 이미 가입된 이메일이면 인증 링크 대신 로그인 안내가 도착합니다.",
       );
     } catch (error) {
       setErrorMessage(
