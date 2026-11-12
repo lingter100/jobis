@@ -12,9 +12,18 @@ import { materialApi } from "@/features/career-profile/api";
 import { categoryLabel } from "@/features/career-profile/types";
 import { coverLetterApi } from "@/features/cover-letter/api";
 import { experienceApi } from "@/features/experience/api";
+import { personalErrorMessage } from "@/features/personal-api";
 import { cn } from "@/lib/utils";
 
-type Entry = { key: string; cells: string[]; sub: string; preview: string; edit: string };
+type Entry = {
+  key: string;
+  cells: string[];
+  sub: string;
+  preview: string;
+  edit: string;
+  /** 지울 수 있는 자료의 저장 버전. 지금은 자기소개서만 지원한다. */
+  revision?: number;
+};
 type TabKey = "letters" | "experiences" | "profile" | "files";
 type Tab = {
   key: TabKey;
@@ -48,7 +57,7 @@ const TABS: Tab[] = [
     columns: "grid-cols-[150px_minmax(0,1fr)]",
     head: ["항목", "내용"],
     empty: "아직 입력한 이력이 없습니다.",
-    add: ["이력 입력", ROUTES.autoApply],
+    add: ["이력 입력", ROUTES.careerProfile],
   },
   {
     key: "files",
@@ -88,7 +97,7 @@ const demoEntries: Record<TabKey, Entry[]> = {
     cells: row,
     sub: "지원서의 해당 칸에 넣습니다",
     preview: row[1],
-    edit: ROUTES.autoApply,
+    edit: ROUTES.careerProfile,
   })),
   files: DEMO_MATERIALS.files.map((row) => ({
     key: row[0],
@@ -106,7 +115,7 @@ type Loaded =
   | { status: "ready"; data: Record<TabKey, Entry[]> };
 
 /** 자기소개서, 경험, 이력, 첨부를 한꺼번에 읽는다. 하나가 실패해도 나머지는 보여 준다. */
-function useMaterials(): Loaded {
+function useMaterials(version: number): Loaded {
   const auth = useAuth();
   const [state, setState] = useState<Loaded>({ status: "loading" });
   const ownerId = auth.user ? String(auth.user.id) : "";
@@ -137,6 +146,7 @@ function useMaterials(): Loaded {
               sub: `${item.itemCount}개 문항, ${day(item.updatedAt)} 수정`,
               preview: "편집을 누르면 문항과 답변을 볼 수 있습니다.",
               edit: `${ROUTES.coverLetterNew}/?letterId=${encodeURIComponent(item.id)}`,
+              revision: item.revision,
             })),
             experiences: experiences.map((item) => ({
               key: item.id,
@@ -158,7 +168,7 @@ function useMaterials(): Loaded {
               sub: "지원서의 해당 칸에 넣습니다",
               preview:
                 Object.values(item.values).filter(Boolean).join(" · ") || "값이 비어 있습니다.",
-              edit: ROUTES.autoApply,
+              edit: ROUTES.careerProfile,
             })),
             files: files.map((item) => ({
               key: item.id,
@@ -179,7 +189,7 @@ function useMaterials(): Loaded {
           }),
       );
     return () => controller.abort();
-  }, [auth.status, ownerId]);
+  }, [auth.status, ownerId, version]);
   if (auth.status === "loading") return { status: "loading" };
   if (auth.status !== "authenticated")
     return DEMO ? { status: "ready", data: demoEntries } : { status: "guest" };
@@ -188,8 +198,14 @@ function useMaterials(): Loaded {
 
 /** 내 자료 (시안 12번): 자기소개서·경험·이력·첨부를 한 곳에 모은다. */
 export function MaterialsBoard() {
-  const state = useMaterials();
+  const auth = useAuth();
+  const [version, setVersion] = useState(0);
+  const state = useMaterials(version);
   const [tabKey, setTabKey] = useState<TabKey>("letters");
+  // 삭제는 한 번 더 확인한 뒤에만 보낸다. 다른 자료를 고르면 확인 상태를 버린다.
+  const [removing, setRemoving] = useState<{ key: string; busy: boolean; error: string } | null>(
+    null,
+  );
   const [picked, setPicked] = useState("");
   const [query, setQuery] = useState("");
   const tab = TABS.find((item) => item.key === tabKey)!;
@@ -198,6 +214,25 @@ export function MaterialsBoard() {
   const entries = q ? all.filter((entry) => entry.cells.join(" ").toLowerCase().includes(q)) : all;
   const selected = entries.find((entry) => entry.key === picked) ?? entries[0];
   const button = "inline-flex h-9 w-full items-center justify-center rounded-md font-semibold";
+  const confirming = !!selected && removing?.key === selected.key;
+
+  async function remove(entry: Entry) {
+    if (entry.revision === undefined || !auth.user) return;
+    setRemoving({ key: entry.key, busy: true, error: "" });
+    try {
+      await coverLetterApi.remove(
+        entry.key,
+        entry.revision,
+        String(auth.user.id),
+        new AbortController().signal,
+      );
+      setRemoving(null);
+      setPicked("");
+      setVersion((value) => value + 1);
+    } catch (error) {
+      setRemoving({ key: entry.key, busy: false, error: personalErrorMessage(error) });
+    }
+  }
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -318,6 +353,45 @@ export function MaterialsBoard() {
               >
                 첨삭 받기
               </Link>
+            )}
+            {tabKey === "letters" && selected.revision !== undefined && !confirming && (
+              <button
+                type="button"
+                onClick={() => setRemoving({ key: selected.key, busy: false, error: "" })}
+                className={cn(button, "mt-2 font-medium text-[#b0452f] hover:bg-[#fbeeea]")}
+              >
+                삭제
+              </button>
+            )}
+            {confirming && (
+              <div className="mt-3 rounded-[7px] border border-[#ecd2c9] bg-[#fbeeea] p-3 text-[13px]">
+                <p className="text-[#7a2f1f]">
+                  이 자기소개서를 지웁니다. 문항과 답변을 되돌릴 수 없습니다.
+                </p>
+                {removing?.error && (
+                  <p role="alert" className="mt-1.5 text-[#b0452f]">
+                    {removing.error}
+                  </p>
+                )}
+                <div className="mt-2.5 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={removing?.busy}
+                    onClick={() => void remove(selected)}
+                    className="inline-flex h-8 flex-1 items-center justify-center rounded-md bg-[#b0452f] font-semibold text-white hover:bg-[#963a27] disabled:opacity-50"
+                  >
+                    {removing?.busy ? "지우는 중" : "지우기"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={removing?.busy}
+                    onClick={() => setRemoving(null)}
+                    className="inline-flex h-8 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] bg-white font-semibold hover:bg-[#f6f6f4] disabled:opacity-50"
+                  >
+                    취소
+                  </button>
+                </div>
+              </div>
             )}
           </>
         ) : (
