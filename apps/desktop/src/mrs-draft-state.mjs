@@ -62,6 +62,8 @@ function empty(value) {
   return value;
 }
 const at = (obj, path) => path.reduce((value, key) => value?.[key], obj);
+// 새 행에 사이트가 발급하는 행 번호 키. 어학 등 실제 저장 상태에서 확인하지 않은 묶음은 넣지 않는다.
+const MRS_STEP3_ROW_IDS = {'licenseGroupAnswer.licenseAnswers':'licenseActivitySn',awardAnswers:'awardSn',activityAnswers:'activitySn'};
 function normalizeMrsAnswer(value) {
   const data=normalizeMrs(value);
   for(const row of data.licenseGroupAnswer?.licenseAnswers||[]){
@@ -166,9 +168,9 @@ export function mrsDraftManifest(
     const {group,index,key}=typeof assigned==='number'
       ? {group:'educationAnswers',index:assigned,key:'educationActivitySn'} : assigned;
     require((group==='educationAnswers'&&key==='educationActivitySn'||['collegeGroupAnswers','highSchoolGroupAnswers','graduateSchoolGroupAnswers'].includes(group)&&key==='academyActivitySn'||
-      group==='careerGroupAnswers'&&key==='careerActivitySn')&&
+      group==='careerGroupAnswers'&&key==='careerActivitySn'||MRS_STEP3_ROW_IDS[group]===key)&&
       Number.isSafeInteger(index)&&index>=0&&index<100,'PC_DRAFT_SERVER_ID_INVALID');
-    const row = data[group]?.[index];
+    const row = at(data, group.split('.'))?.[index];
     if (!row) continue;
     const id = row[key];
     require(id == null ||
@@ -401,6 +403,11 @@ export function buildMrsDraftPlan({
   for(const index of new Set(fields.filter(f=>f.path[0]==='careerGroupAnswers'&&
     previous.careerGroupAnswers?.[Number(f.path[1])]?.careerActivitySn==null).map(f=>Number(f.path[1]))))
     assignedRows.push({group:'careerGroupAnswers',index,key:'careerActivitySn'});
+  // 3단계의 자격·수상·활동 새 행에도 사이트가 행 번호를 발급한다(2026-11-12 실제 저장 상태에서 확인한 키만).
+  for(const [group,key] of Object.entries(MRS_STEP3_ROW_IDS)){const path=group.split('.');
+    for(const index of new Set(fields.filter(f=>path.every((part,i)=>f.path[i]===part)&&
+      at(previous,path)?.[Number(f.path[path.length])]?.[key]==null).map(f=>Number(f.path[path.length]))))
+      assignedRows.push({group,index,key});}
   const majors = new Set();
   for (const f of fields) {
     const [group, row, majorPath, majorRow] = f.path;

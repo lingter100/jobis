@@ -372,8 +372,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const extensionFocus=extensionRef?baseDecisionObservation.elements.filter(e=>e.ref===extensionRef&&!e.disabled):[];
       if(extensionFocus.length)history.push(JSON.stringify({event:'session_maintenance',ref:extensionRef,write_dispatched:false,
         instruction:'The site login session is about to expire. Click this observed session extension control once, then continue the form.'}));
+      // 같은 추가 제어를 연달아 알렸는데도 누르지 않았으면 한 번은 그 추가 제어만 보여 준다. 누르는 동작은 일반 행동과 같은 허가·검사를 거친다.
+      const addRefs=journal.pendingAddFocus&&!optionFocus.length&&!extensionFocus.length?
+        protocol?.pendingRecordAdds?.(snapshot,approvedMaterials,baseDecisionObservation.elements)??[]:[];
+      const addFocus=baseDecisionObservation.elements.filter(e=>addRefs.includes(e.ref)&&!e.disabled);
       const decisionObservation=optionFocus.length?{...baseDecisionObservation,elements:optionFocus}:
-        extensionFocus.length?{...baseDecisionObservation,elements:extensionFocus}:baseDecisionObservation;
+        extensionFocus.length?{...baseDecisionObservation,elements:extensionFocus}:
+        addFocus.length?{...baseDecisionObservation,elements:addFocus}:baseDecisionObservation;
+      delete journal.pendingAddFocus;
       delete journal.pendingOptionFocus;
       delete journal.pendingFileFocus;
       delete journal.pendingChoiceFocus;
@@ -493,10 +499,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           ref:proposal.suggestion.element_ref,result:queryPending?'select_required':'already_verified',write_dispatched:false}));
         await persist('completed_action_rechecked');await snapshot.close();snapshot=null;continue;
       }
-      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알리며, 반복되면 멈춘다.
+      // 승인 이력 수만큼 행이 이미 있는 묶음에는 행을 더 만들지 않는다. 누르지 않고 기존 행을 채우도록 알리며, 페이지마다 여덟 번을 넘으면 멈춘다.
       if(proposal.suggestion.action==='click'&&protocol?.cappedRecordAdds?.(snapshot,approvedMaterials).includes(proposal.suggestion.element_ref)){
         const pageUrl=session.page.url();journal.recordAddRejections??=[];
-        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<3,'PC_GENERIC_ADD_CONTROL_REPEATED');
+        genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
         journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false});
         history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
           issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
@@ -508,6 +514,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         const pendingAdds=protocol.pendingRecordAdds(snapshot,approvedMaterials,decisionObservation.elements),pageUrl=session.page.url();
         journal.recordAddNudges??=[];
         if(pendingAdds.length&&journal.recordAddNudges.filter(row=>row.pageUrl===pageUrl).length<8){
+          const previous=journal.recordAddNudges.at(-1);
+          if(previous?.pageUrl===pageUrl&&previous.sequence===sequence-1&&previous.refs.join()===pendingAdds.join())journal.pendingAddFocus=true;
           journal.recordAddNudges.push({sequence,pageUrl,refs:pendingAdds,writeDispatched:false});
           history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_not_entered',write_dispatched:false,
             issues:pendingAdds.map(ref=>({ref,issue:'approved_record_rows_not_added'})),
