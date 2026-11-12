@@ -121,6 +121,7 @@
 | [TS-0096](troubleshooting/0096-cover-letter-ai-context-guard.md) | 자소서 AI 초안이 본문만 있는 공고에서 계속 거절되는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
 | [TS-0097](troubleshooting/0097-companies-missing-provider-key.md) | 기업정보 화면이 개발 서버에서 503으로 비는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
 | [TS-0098](troubleshooting/0098-desktop-stale-test-failures.md) | 규칙 변경 뒤 남아 있던 데스크톱 시험 실패 7건 | desktop | 해결 |
+| [TS-0099](troubleshooting/0099-notice-test-shared-db-drop.md) | 전체 실행에서만 실패하던 공지 통합 시험 | api | 해결 |
 
 ## 실험
 
