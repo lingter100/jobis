@@ -143,6 +143,23 @@ class WebActionMaterialResolverTest {
       assertThat(FormObservationValidator.canonical(original)).isEqualTo(before);
     }
   }
+  @Test void unnamedFieldIsUncertainWithoutCallingModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var unnamed=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name",""),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(unnamed,materials(2))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+  }
+  @Test void surnameOnlyFieldNeverReceivesWholeFullName() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    List<Map<String,Object>> values=List.of(Map.of("kind","profile","materialRef","source:0","label","기본정보 · 기본정보 1 · 성명","fieldKey","fullName","text","private-original"));
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    for(String name:List.of("성","Last name")) {
+      var surname=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(surname,values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    }
+    var given=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name","이름"),WebActionInput.Element.class);
+    assertThat(resolver.select(given,values)).isSameAs(values.getFirst());
+  }
   @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));

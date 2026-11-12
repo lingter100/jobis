@@ -34,6 +34,7 @@ public class WebActionMaterialResolver {
     var field=new LinkedHashMap<String,Object>();field.put("kind","file");field.put("multiple",true);
     field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));field.put("max_length",null);
     field.put("accept",element.accept()==null?"":String.join(",",element.accept()));
+    require(!((String)field.get("label")).isEmpty(),"WEB_ACTION_MATERIAL_UNCERTAIN");
     var response=observe(()->gateway.suggestMaterialSet(Map.of("contract_version","material-set-match.v1","field",field,"candidates",candidates)),observer);
     require(response!=null&&"material-set-match.v1".equals(response.get("contract_version")),"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     require(response.get("material_refs") instanceof List<?> values&&!values.isEmpty()&&values.size()<=8,"WEB_ACTION_MATERIAL_UNCERTAIN");
@@ -80,7 +81,10 @@ public class WebActionMaterialResolver {
     var exact=exactBoundProfile(element,eligible,sourceRecord,hint);
     if(exact!=null)return exact;
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
-    require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
+    require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");
+    // 성만 받는 칸에 성명 전체를 넣지 않는다. 저장 자료에는 성과 이름을 나눈 값이 없고, 원문을 잘라 만들지 않는다.
+    require(!("fullName".equals(chosen.get("fieldKey"))&&SURNAME_ONLY.contains(caption(element.name()).toLowerCase(Locale.ROOT))),"WEB_ACTION_MATERIAL_UNCERTAIN");
+    return chosen;
   }
   /** accept와 등록 메타데이터로 명확히 불가능한 파일만 제외한다. 정보 부족은 선택·허가가 아니다. */
   private boolean fileTypeMayMatch(WebActionInput.Element element,Map<String,Object> material) {
@@ -137,6 +141,7 @@ public class WebActionMaterialResolver {
     }
     return false;
   }
+  private static final Set<String> SURNAME_ONLY=Set.of("성","lastname","familyname","surname");
   private static String caption(String value) {
     return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC).replaceAll("[\\p{P}\\p{Z}\\s]","");
   }
@@ -156,6 +161,8 @@ public class WebActionMaterialResolver {
     field.put("kind","file".equals(element.type())?"file":"select".equals(element.tag())||"combobox".equals(element.role())?"select":"textarea".equals(element.tag())?"textarea":"input");
     field.put("label",(Objects.toString(element.context(),"")+"\n"+element.name()).strip());field.put("required",Boolean.TRUE.equals(element.required()));
     field.put("max_length",element.maxLength());field.put("accept","file".equals(element.type())&&element.accept()!=null?String.join(",",element.accept()):"");
+    // 이름이 없는 항목은 어떤 자료와도 맞출 수 없다. 모델에 보내면 요청 오류가 제공자 장애처럼 보인다.
+    require(!((String)field.get("label")).isEmpty(),"WEB_ACTION_MATERIAL_UNCERTAIN");
     var response=observe(()->gateway.suggestMaterials(Map.of("contract_version","material-match.v1","items",List.of(Map.of("field_ref","q0","field",field,"candidates",candidates)))),observer);
     require(response!=null&&"material-match.v1".equals(response.get("contract_version"))&&response.get("suggestions") instanceof List<?> list&&list.size()==1,"WEB_ACTION_MATERIAL_RESPONSE_INVALID");
     Object raw=((List<?>)response.get("suggestions")).getFirst();
