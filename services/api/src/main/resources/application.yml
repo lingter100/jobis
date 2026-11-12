@@ -33,6 +33,14 @@ management:
         include: health,info
 
 jobis:
+  personal-data:
+    # 개인정보 컬럼 암호화 키 (ADR-0159). 32바이트 난수의 Base64이며 서버 비밀 파일에만 둔다
+    # 둘 중 하나라도 없거나 형식이 틀리면 API가 시작하지 않는다. 개발·운영은 같은 값을 쓴다 (ADR-0018의 DB 복사)
+    encryption-key: ${PII_ENCRYPTION_KEY:}
+    hash-key: ${PII_HASH_KEY:}
+    # 키 교체 중에만 이전 키를 넣는다. 재암호화가 끝나면 다음 배포에서 뺀다
+    previous-encryption-key: ${PII_ENCRYPTION_KEY_PREVIOUS:}
+    previous-hash-key: ${PII_HASH_KEY_PREVIOUS:}
   admin:
     # 첫 관리자. 관리자가 한 명도 없을 때만 API 시작 시 생성한다 (ADR-0072)
     bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
