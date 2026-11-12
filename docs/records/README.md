@@ -104,6 +104,7 @@
 | [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
 | [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
 | [TS-0085](troubleshooting/0085-cover-letter-reasoning-token-exhaustion.md) | 자소서 첨삭 추론 토큰 소진 오류 | ai | 해결 |
+| [TS-0086](troubleshooting/0086-cover-letter-hard-trim-content-loss.md) | 자소서 글자 수 강제 절단으로 인한 내용 누락 | ai | 해결 |
 
 ## 실험
 
@@ -273,4 +274,5 @@
 | [EXP-0174](experiments/0174-rerank-worker-batching.md) | AI 정밀 추천 동시 요청의 묶음 처리 | ai | 완료 (동시 8건 13.6 → 7.7초, 12건 8.6초 이내) |
 | [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
 | [EXP-0176](experiments/0176-rerank-score-first.md) | AI 정밀 추천의 점수 우선 2단계 판정 | ai | 진행 (순위·설명 분리 설계, 배포 뒤 측정) |
+| [EXP-0177](experiments/0177-cover-letter-coherent-length-rewrite.md) | 자소서 강제 절단 제거와 전체 축약 재작성 | ai | 완료 |
 | [EXP-0178](experiments/0178-concurrent-100-users.md) | 동시 사용자 100명 수용 설계 | ai | 완료 (순위를 증류 리랭커로: 100명분 29 → 2.8초, nDCG@10 0.774 → 0.775. 개발 서버 측정은 후속) |

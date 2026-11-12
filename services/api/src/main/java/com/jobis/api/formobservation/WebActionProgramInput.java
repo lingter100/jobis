@@ -29,7 +29,8 @@ public final class WebActionProgramInput {
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String observationHash,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageRevision,@NotNull WebActionInput.Proposal action,
       @Size(max=160) String materialRef,@Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,
-      @Valid SourceBinding sourceBinding,UUID sourceAllocationId) {}
+      @Valid SourceBinding sourceBinding,UUID sourceAllocationId,
+      @Valid WebActionSourceInput.FieldHint sourceFieldHint) {}
   public record SourceBinding(@NotBlank @Pattern(regexp="profile:[a-f0-9-]{36}") String sourceRecordRef,
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceScopeKey,@NotNull Map<String,Object> receipt) {}
   public record Authorize(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String leaseToken,

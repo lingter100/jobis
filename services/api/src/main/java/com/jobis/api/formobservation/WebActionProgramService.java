@@ -249,7 +249,17 @@ public class WebActionProgramService {
     require(same.size()<=1,409,"WEB_ACTION_SOURCE_ALLOCATION_CHANGED");
     var approved=(List<Map<String,Object>>)preview.get("materials");
     if(!same.isEmpty())for(var material:approved){String ref=WebActionSourceGroups.recordRef(material);if(ref!=null&&!same.contains(ref))excluded.add(ref);}
-    var choice=sourceAllocator.choose(context.owner(),input.sourceGroupObservation(),fields,approved,excluded,program.sourcePolicy,
+    // 같은 승인에서 이 묶음에 이미 배정한 이력은 다음 칸에서도 그대로 쓴다. 칸마다 모델에 다시 물으면
+    // 같은 카드의 판정이 흔들려 일부 칸만 채운 채 멈춘다. 승인 자료에 그 이력이 남아 있을 때만 재사용한다.
+    WebActionSourceAllocator.Choice reused=null;
+    if(same.size()==1){String record=same.iterator().next();
+      for(var row:rows){var metadata=grantMetadata(row);
+        if(input.sourceScopeKey().equals(metadata.get("sourceScopeKey"))&&record.equals(metadata.get("sourceRecordRef"))&&metadata.get("sourceAllocation") instanceof Map<?,?> earlier
+            &&earlier.get("sourceGroupAlias") instanceof String alias&&earlier.get("eligibleSourceRecordRefs") instanceof List<?> eligible
+            &&earlier.get("selectionMode") instanceof String mode&&earlier.get("constraintStatus") instanceof String constraint
+            &&approved.stream().anyMatch(m->record.equals(WebActionSourceGroups.recordRef(m)))){
+          reused=new WebActionSourceAllocator.Choice(record,alias,eligible.stream().map(String::valueOf).toList(),mode,constraint,null);break;}}}
+    var choice=reused!=null?reused:sourceAllocator.choose(context.owner(),input.sourceGroupObservation(),fields,approved,excluded,program.sourcePolicy,
         value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),"source_record",value.modelRef(),value.errorCode()),otherOccupiedFields);
     if(choice==null){require(approved.stream().noneMatch(m->"profile".equals(m.get("kind"))),422,"WEB_ACTION_SOURCE_RECORD_UNCERTAIN");
       var notApplicable=allocationContext(program,input,groupHash);notApplicable.put("status","not_applicable");notApplicable.put("reason","no_profile_candidates");return notApplicable;}
@@ -343,7 +353,7 @@ public class WebActionProgramService {
     List<Map<String,Object>> selected;
     java.util.function.Consumer<WebActionMaterialResolver.ModelObservation> modelTrace=value->jobs.actionModelTrace(context.owner(),device,job,input.sequence(),
         operation.equals("upload")?"file_material":"text_material",value.modelRef(),value.errorCode());
-    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),sourceRecord,modelTrace));
+    if(prior.isEmpty()||prior.getFirst().get("material_ref")==null&&input.sourceAllocationId()!=null)selected=multiple?resolver.selectFiles(element,(List<Map<String,Object>>)preview.get("materials"),modelTrace):List.of(resolver.select(element,(List<Map<String,Object>>)preview.get("materials"),sourceRecord,input.sourceFieldHint(),modelTrace));
     else {var lease=prior.getFirst();validateLease(lease,input.siteSessionId(),input.observationHash(),input.pageRevision(),input.action().element_ref());
       require(lease.get("material_ref") instanceof String,409,"WEB_ACTION_MATERIAL_CHANGED");
       selected=bindings(lease).stream().map(ref->{var material=chosen(preview,(String)ref.get("materialRef"));require(sourceHash(material).equals(ref.get("sourceSha256")),409,"MATERIAL_PREVIEW_CHANGED");return material;}).toList();}
