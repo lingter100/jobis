@@ -187,3 +187,4 @@
 | [0158 · paused-form-manual-handoff](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
 | [0159](0159-desktop-app-frame-and-companion.md) | 데스크톱 앱 화면 구조와 진행 알림 상주 방식 | 승인 |
 | [0160](0160-gpu-model-keepalive.md) | GPU 모델 감독기·작업자의 자동 재시작 | 승인 |
+| [0161](0161-app-google-login-system-browser.md) | PC 앱의 구글 로그인을 시스템 브라우저와 일회용 코드로 연결 | 제안 |
