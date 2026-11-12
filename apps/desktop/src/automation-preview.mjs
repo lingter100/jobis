@@ -10,7 +10,8 @@ const AUTH_CONTROLS = 'input[type="password"],[autocomplete="current-password"],
 const AUTH_HEADING = /^(?:로그인|본인 인증|본인인증|인증번호 확인|sign in|log in|verify your identity)$/i;
 function frameOrigin(frame) {
   while (['about:blank', 'about:srcdoc'].includes(frame.url()) && frame.parentFrame()) frame = frame.parentFrame();
-  return new URL(frame.url()).origin;
+  // 주소가 아직 정해지지 않은 프레임은 출처를 확인하지 못한 것으로 보고 화면을 차단한다.
+  return URL.canParse(frame.url()) ? new URL(frame.url()).origin : null;
 }
 
 /** 로그인·인증 및 확인하지 못한 외부 프레임은 화면 전체를 차단한다. 값을 읽지 않는다. */
