@@ -162,7 +162,7 @@ function rerankCandidates(pool: RecommendedPosting[]) {
         location: position.location,
       })),
       keywordMatched: item.recommendation.keywordMatched === true,
-      // 설명을 받을 때 화면에 보이는 점수를 알려 주어 문장이 점수와 어긋나지 않게 한다 (EXP-0177)
+      // 설명을 받을 때 화면에 보이는 점수를 알려 주어 문장이 점수와 어긋나지 않게 한다 (EXP-0178)
       ...(item.recommendation.ai ? { ai: { score: item.recommendation.ai.score } } : {}),
     },
   }));
