@@ -81,6 +81,10 @@ public class CoverLetterAiGateway {
       case "COVER_LETTER_AI_NOT_CONFIGURED" -> CoverLetterAiException.notConfigured();
       case "COVER_LETTER_AI_UNAVAILABLE" -> CoverLetterAiException.unavailable();
       case "COVER_LETTER_AI_RATE_LIMITED" -> CoverLetterAiException.rateLimited();
+      case "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET" ->
+          CoverLetterAiException.lengthTargetNotMet();
+      case "COVER_LETTER_AI_JOB_CONTEXT_NOT_MET" ->
+          CoverLetterAiException.jobContextNotMet();
       case "COVER_LETTER_AI_OUTPUT_TRUNCATED" -> CoverLetterAiException.outputTruncated();
       case "COVER_LETTER_AI_SCHEMA_MISMATCH" -> CoverLetterAiException.schemaMismatch();
       case "COVER_LETTER_AI_CONTENT_FILTERED" -> CoverLetterAiException.contentFiltered();
@@ -102,10 +106,23 @@ public class CoverLetterAiGateway {
   public record Request(
       String question,
       String jobContext,
+      JobPosting jobPosting,
       int maxLength,
       String mode,
       String currentAnswer,
       List<Experience> experiences) {}
+
+  public record JobPosting(
+      String postingId,
+      String positionId,
+      String companyName,
+      String postingTitle,
+      String positionTitle,
+      String description,
+      List<String> responsibilities,
+      List<String> qualifications,
+      List<String> preferredQualifications,
+      List<String> keywords) {}
 
   public record Experience(
       String id,

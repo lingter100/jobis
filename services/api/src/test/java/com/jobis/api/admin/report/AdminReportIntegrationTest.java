@@ -63,11 +63,16 @@ class AdminReportIntegrationTest {
 
   @AfterEach
   void cleanDatabase() {
+    // 댓글을 쓰면 글쓴이 알림을 남기므로 알림 표가 있어야 한다 (S15P31B103-291).
+    new ResourceDatabasePopulator(new ClassPathResource("inquiry-notification-test-schema.sql"))
+        .execute(dataSource);
     for (String table :
         List.of(
+            "notification",
             "member_sanction",
             "admin_audit_log",
             "content_report",
+            "community_post_view",
             "community_poll_vote",
             "community_post_like",
             "community_comment",

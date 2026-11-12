@@ -121,6 +121,8 @@ uv run python -m collector.shared_db status    # 공유 DB와 로컬 행 수, �
 
 ## 매일 운영
 
+2026-11-12 저장소 기준의 실행 위치·모델·저장 흐름은 [공고 수집·분석 운영 안내](../../docs/collection/operations.md)를 따른다. 개발 수집기는 EC2 스케줄러에서 실행하고, GPU 일일 분석 작업자는 별도 반복 프로세스다. 아래 수집 명령과 PC 등록 예시는 운영 위치를 선택할 때의 도구이며 PC와 EC2에 중복 등록하지 않는다.
+
 스케줄러가 **하루 한 번 이상 `collector.daily`**, **매시간 `collector.health`**만 부르면 됩니다.
 
 | 단계 | 하는 일 |
@@ -140,12 +142,12 @@ uv run python -m collector.shared_db status    # 공유 DB와 로컬 행 수, �
 **자동 실행 등록** (수집을 돌리는 한 곳에서만. 기본 하루 3번 07:10·13:10·19:10 + 매시간 멈춤 감시)
 
 ```bash
-# Windows 작업 스케줄러 (지금은 수집 담당 PC). 로그: data/logs/daily.log, health.log
+# Windows에서 별도 로컬 수집을 시험할 때만 사용. 개발 서버의 정기 실행 위치는 EC2다.
 powershell -ExecutionPolicy Bypass -File infra/scheduler/register-windows.ps1 -DryRun   # 등록할 내용 보기
 powershell -ExecutionPolicy Bypass -File infra/scheduler/register-windows.ps1           # 등록
 powershell -ExecutionPolicy Bypass -File infra/scheduler/register-windows.ps1 -Remove   # 해제
 
-# Linux(EC2 배정 후): infra/scheduler/crontab.example 을 crontab -e 에 붙여 넣고 경로를 맞춘다
+# Linux 스케줄 예시: infra/scheduler/crontab.example. 기존 EC2 등록 상태를 먼저 확인한다.
 ```
 
 - 꺼져 있던 PC를 켜면 놓친 실행을 한 번 돌리고, 앞 실행이 아직 돌면 새 실행은 건너뛴다(`data/daily.lock`).
@@ -228,7 +230,7 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 | GET | `/api/v1/job-postings/{id}` | 공고 한 건 (웹 상세 화면용, 지난 공고 포함) |
 | GET | `/api/v1/job-postings/search?q=&limit=` | 하이브리드 시맨틱 검색 (진행 중 공고) |
 | GET | `/api/v1/job-postings/{id}/similar` | 비슷한 공고 추천 |
-| GET | `/api/v1/job-postings/{id}/analysis` | 공고 분석 모델 결과(posting-extract.v3, 직무 공고별). **개발용 미리보기, 검수 전** (아래 "공고 분석 결과") |
+| GET | `/api/v1/job-postings/{id}/analysis` | 저장된 v3/v4 분석을 직무별로 조회. 로컬 성공 결과 우선, 나머지는 중앙 MySQL. **검수 전 결과** (아래 "공고 분석 결과") |
 | GET | `/api/v1/images/{hash}.jpg` | 원문의 큰 이미지 축소본 (폭 1080px JPEG) |
 
 `JobPosting` 형식은 `apps/web/src/features/job-posting/types.ts`와 같습니다.
@@ -252,15 +254,15 @@ collector.run ──▶ 출처별 목록 ──▶ 중복 묶기 ──▶ detai
 
 ## 공고 분석 결과 (개발용 미리보기)
 
-다른 기능(자소서 문항·요건, 경험 매칭, 자동 지원 매핑, 공고 화면)이 공고 분석 결과를 입력으로 개발할 수 있게, GPU 서버에서 진행 중 공고를 묶음으로 분석한 결과를 수집 DB의 `posting_analysis` 표로 제공한다.
+저장 분석의 현재 조회·표 변환 기준은 [분석 조회 계약](../../docs/contracts/posting-analysis-read.md), 실행·저장 기준은 [운영 안내](../../docs/collection/operations.md)를 따른다. GPU 일일 작업자의 결과는 개발 수집 DB(SQLite)의 `posting_analysis`에 저장한다. 같은 공고 주소의 로컬 성공 결과를 먼저 읽고, 나머지 직무는 공유 MySQL에서 읽는다. 이 SQLite는 사용자 PC의 임시 DB가 아니라 개발 수집 서버의 저장소다.
 
-- 모델: Qwen3-VL-4B 증류 모델 + v3.5 후처리(ADR-0049 제안, EXP-0020·0021). 검수 정답 120건 엄격 정확도 85.3%(v3.3 83.0%). 자격요건·우대사항·문항은 아직 채점 전이다.
-- 넣기(수집 담당): `uv run python -m collector.analysis import labels_serving.jsonl --manifest manifest_serving.jsonl --run 20261026` → `collector.shared_db publish`가 다른 표와 함께 올린다. **올리기는 실제 수집을 돌리는 한 곳의 DB에서만 한다.** 오래된 로컬 DB에서 올리면 그 DB에 없는 최신 공고가 공유 DB에서 지워진다(ADR-0009).
-- 받기(팀원): 평소처럼 `uv run python -m collector.shared_db pull` 후 `GET /api/v1/job-postings/{id}/analysis`. 공유 DB에 아직 없으면 받은 결과 파일을 자기 로컬 DB에 바로 `import`해도 된다(올리지 않는다).
+- 일일 분석 기본값: 기존 팀 `8b-g1-500`과 `extract_v37`(v3.7). 별도 `serve_batch.sh` 기본값은 `extract_v4`다. 일일 경로가 v4의 추가 6항목을 생성한다고 간주하지 않는다. 이전 4B/v3.5의 평가 수치는 [당시 실험](../../docs/records/experiments/0021-posting-extract-v35-quote-matching.md)으로 보존하며 현재 8B 정확도로 인용하지 않는다.
+- 별도 파일 수입(일일 작업자와 구분): `uv run python -m collector.analysis import labels_serving.jsonl --manifest manifest_serving.jsonl --run 20261026` → `collector.shared_db publish`가 다른 표와 함께 올린다. **올리기는 실제 수집을 돌리는 한 곳의 DB에서만 한다.** 오래된 로컬 DB에서 올리면 그 DB에 없는 최신 공고가 공유 DB에서 지워진다(ADR-0009).
+- 조회: 서비스의 `GET /api/v1/job-postings/{id}/analysis`는 저장 결과만 읽는다. 조회 전에 `collector.shared_db pull`을 실행할 필요가 없다. 별도 로컬 시험에 파일을 `import`하는 것과 서비스 DB에 반영하는 것은 구분한다.
 - 분석한 DB와 행 번호가 다르면 `import`가 출처+공고 주소로 다시 맞추고, 못 맞춘 공고는 넣지 않는다.
-- 응답: `positions[]`마다 `status`(ok / failed / pending), `label`(posting-extract.v3), `model`·`promptVersion`·`postprocessVersion`·`run`, `inputMatchesPosting`(분석할 때 본 공고 주소가 지금과 같은지). 분석 전 공고는 `pending`이다.
+- 응답: `positions[]`마다 `status`(ok / failed / pending), `label`(posting-extract.v3/v4), `model`·`promptVersion`·`postprocessVersion`·`run`, `inputMatchesPosting`(분석할 때 본 공고 주소가 지금과 같은지). 분석 전 공고는 `pending`이다.
 - **검수 전 결과다.** `known`은 모델이 "공고에 있다"고 한 값이지 검증 완료가 아니다. 이미지 근거(`verified=false`)는 확인 필요로 표시한다. 서비스 게시는 어댑터 검증(`app.ai.posting_intake`)과 게시 판정(ADR-0037·0045)을 거쳐야 하며, 이 API는 그 경로를 대신하지 않는다.
-- 분석 결과는 실행 시점의 수집 DB 행 번호 기준이다. 새 공고는 다음 묶음 분석에서 채운다.
+- 원본 결과 파일의 행 번호만으로 다른 DB에 붙이지 않는다. 작업자 저장과 조회에서 현재 공고 식별·주소를 대조한다. 새 공고는 일일 작업자의 다음 대기 목록에서 선택되며 실패·입력 없음 재시도 간격은 [ADR-0148](../../docs/adr/0148-daily-posting-analysis-gpu-queue.md)을 따른다.
 
 ## 공고 추출 오프라인 준비
 

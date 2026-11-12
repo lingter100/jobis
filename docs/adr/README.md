@@ -2,6 +2,8 @@
 
 되돌리기 어려운 기술 결정을 **왜** 그렇게 했는지 기록합니다. 나중에 합류한 사람(그리고 AI 도구)이 맥락을 잃지 않게 하는 것이 목적입니다.
 
+이미 병합된 중복 번호는 [중복 기록 번호 참조표](../reference-identifiers.md)에 정리했다. 해당 항목은 번호만 인용하지 않고 제목과 전체 파일명을 함께 확인한다.
+
 ## 작성 기준
 
 - 프레임워크·DB·인프라 선택, 모듈 경계, API 공통 규칙처럼 바꾸는 비용이 큰 결정
@@ -79,21 +81,21 @@
 | [0062](0062-pc-question-device-execution.md) | 웹 요청 기반 PC 문항 작업과 기기 세션 보호 | 승인 |
 | [0063](0063-posting-recommendation-api.md) | 맞춤 공고 추천의 무상태 AI 추천 API와 순위 방식 | 제안 |
 | [0064](0064-background-question-auth-window.md) | PC 문항 수집의 백그라운드 실행과 인증창 분리 | 승인 |
-| [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 제안 |
+| [0065](0065-recommendation-llm-rerank-gpu.md) | 맞춤 추천 AI 재순위의 GPU 연결 방식 | 대체됨 (ADR-0156) |
 | [0066](0066-self-selected-work.md) | 고정 담당 폐지와 Jira 기반 자율 업무 선택 | 승인 |
 | [0067](0067-question-navigation-evaluation.md) | 다중 사이트 문항 탐색과 근거 기반 모델 평가 | 승인 |
 | [0068](0068-verified-browser-demonstrations.md) | 검증된 브라우저 시연의 학습 자료 구성 | 승인 |
 | [0075](0075-workflow-data-sufficiency.md) | 다중 기업 수집 자료의 충분성 판정과 분할 기준 | 제안 |
 | [0076](0076-outcome-pilot-model-selection.md) | 과제별 다중 모델 비교와 LoRA 파일럿 | 승인 (4B/8B 비교, 최종 모델 미정) |
-| [0086](0086-autonomous-browser-data.md) | 자율 수집용 공개 조작 자료와 로컬 폼 선택 | 승인 (GPU 조건 ADR-0079·주 경로 ADR-0080 부분 대체) |
+| [ADR-0086 · autonomous-browser-data](0086-autonomous-browser-data.md) | 자율 수집용 공개 조작 자료와 로컬 폼 선택 | 승인 (GPU 조건 ADR-0079·주 경로 ADR-0080 부분 대체) |
 | [0078](0078-outcome-verified-application-dataset.md) | 결과 검증 중심 지원 업무 학습 자료 구성 | 승인 |
 | [0079](0079-shared-gpu-training-budget.md) | 명시적 메모리 예산의 GPU 공유 학습 | 승인 |
 | [0080](0080-dom-first-form-agent-review.md) | 범용 폼 에이전트의 DOM 우선 결합 | 승인 (기준선 구현, 제품 완료 아님) |
 | [0081](0081-semantic-selection-boundary.md) | DOM 의미 선택과 실행 권한의 분리 | 승인 |
 | [0082](0082-scoped-form-flow.md) | 지원 대상과 반복 행에 묶인 자료 실행 | 승인 |
 | [0083](0083-heldout-form-model-evaluation.md) | 미학습 양식의 고정 모델 완주 평가 | 승인 |
-| [0087](0087-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
-| [0085](0085-prospective-lora-comparison.md) | 선고정 평가와 동일 예산 LoRA 비교 | 제안 |
+| [ADR-0087 · short-material-references](0087-short-material-references.md) | 자료 선택의 짧은 참조와 회귀 기준 | 제안 |
+| [ADR-0085 · prospective-lora-comparison](0085-prospective-lora-comparison.md) | 선고정 평가와 동일 예산 LoRA 비교 | 제안 |
 | [0069](0069-work-log-records.md) | 작업 일지와 실행 로그의 저장소 기록 | 승인 |
 | [0070](0070-desktop-preview-ci.md) | Jenkins의 데스크톱 시험 앱 자동 버전과 게시 | 제안 |
 | [0071](0071-account-security-and-withdrawal.md) | 계정 보안 후속 처리와 탈퇴 삭제 경계 | 제안 |
@@ -102,10 +104,10 @@
 | [0074](0074-posting-extract-serve-8b.md) | 공고 분석 서비스 모델을 8B 정답 500건 학습 모델로 교체 | 승인 |
 | [0077](0077-posting-tables-development.md) | 중앙 팀 분석 결과의 공고 표 개발 배포 | 승인 |
 | [0084](0084-posting-work-conditions.md) | 팀 공고 모델 근무조건 출력 계약 확장 | 승인 |
-| [0088](0088-integrated-desktop-automation.md) | 웹 포함 앱의 자동지원 연결과 출시 검증 기준 | 승인 (출시 미완료) |
-| [0089](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
-| [0090](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 부분 대체 제안 (0094) |
-| [0091](0091-application-profile-references.md) | 지원 이력의 버전과 항목별 원문 참조 | 제안 |
+| [ADR-0088 · integrated-desktop-automation](0088-integrated-desktop-automation.md) | 웹 포함 앱의 자동지원 연결과 출시 검증 기준 | 승인 (출시 미완료) |
+| [ADR-0089 · central-approved-materials](0089-central-approved-materials.md) | 중앙 답변 원본과 자동입력 승인 버전 연결 | 제안 |
+| [ADR-0090 · pc-input-job-lifecycle](0090-pc-input-job-lifecycle.md) | PC 입력 작업의 단일 실행과 중단 상태 관리 | 부분 대체 제안 (0094) |
+| [ADR-0091 · application-profile-references](0091-application-profile-references.md) | 지원 이력의 버전과 항목별 원문 참조 | 제안 |
 | [0092](0092-approved-select-options.md) | 지원 선택지는 표시 원문으로 일치 확인 | 제안 |
 | [0093](0093-approved-radio-group.md) | 라디오 항목을 실제 HTML 그룹 단위로 승인 | 제안 |
 | [0094](0094-conditional-input-rounds.md) | 조건부 문항은 같은 PC 세션에서 새 승인으로 연결 | 제안 |
@@ -156,13 +158,13 @@
 | [0139](0139-verified-pending-selection.md) | 확인된 진행 상태에 따른 남은 선택 단계 분리 | 제안 |
 | [0140](0140-prior-transfer-draft-recovery.md) | 중단된 전송 증거의 새 승인과 임시저장 복구 | 제안 |
 | [0141](0141-language-proof-purpose.md) | 어학 성적표의 명시적 파일 목적 분리 | 제안 |
-| [0085](0085-signup-email-verification.md) | 회원가입 전 이메일 소유 확인 | 승인 |
-| [0086](0086-cover-letter-openai-gpt-5-4-mini.md) | 자소서 생성에 OpenAI GPT-5.4 mini 사용 | 대체됨 (ADR-0091) |
-| [0087](0087-member-sanctions.md) | 회원 제재 종류·이력과 기간 정지 자동 해제 | 승인 |
-| [0088](0088-privacy-access-log.md) | 관리자 개인정보 조회 기록 분리·보관·점검 | 승인 |
-| [0089](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |
-| [0090](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
-| [0091](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |
+| [ADR-0085 · signup-email-verification](0085-signup-email-verification.md) | 회원가입 전 이메일 소유 확인 | 승인 |
+| [ADR-0086 · cover-letter-openai-gpt-5-4-mini](0086-cover-letter-openai-gpt-5-4-mini.md) | 자소서 생성에 OpenAI GPT-5.4 mini 사용 | 대체됨 (ADR-0091) |
+| [ADR-0087 · member-sanctions](0087-member-sanctions.md) | 회원 제재 종류·이력과 기간 정지 자동 해제 | 승인 |
+| [ADR-0088 · privacy-access-log](0088-privacy-access-log.md) | 관리자 개인정보 조회 기록 분리·보관·점검 | 승인 |
+| [ADR-0089 · member-identity-and-find-email](0089-member-identity-and-find-email.md) | 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 | 승인 |
+| [ADR-0090 · admin-levels-and-revocation](0090-admin-levels-and-revocation.md) | 관리자 권한 단계와 관리자 계정 해지 | 승인 |
+| [ADR-0091 · cover-letter-ai-ssafy-gms](0091-cover-letter-ai-ssafy-gms.md) | 자소서 AI 호출을 SSAFY GMS로 전환 | 승인 |
 | [0142](0142-service-integration-migration-history.md) | 서비스 통합에서 기존 마이그레이션 이력 보존 | 제안 |
 | [0143](0143-authenticated-gpu-outbound-relay.md) | 개발 서비스와 GPU의 외향 인증 추론 연결 | 제안 |
 | [0144](0144-question-cache-and-local-login.md) | 지원 문항의 DB 우선 재사용과 PC 로그인 경계 | 승인 |
@@ -170,12 +172,16 @@
 | [0146](0146-live-browser-handoff.md) | 동일 작업 브라우저의 사용자 조작 전환 | 승인 |
 | [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |
 | [0148](0148-daily-posting-analysis-gpu-queue.md) | 개발 공고의 매일 GPU 분석 대기열과 로컬 결과 저장 | 승인 |
-| [0149](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
+| [0149](0149-membership-test-payment.md) | 멤버십 등급별 AI 한도와 토스페이먼츠 테스트 결제 | 부분 대체 (ADR-0157) |
+| [0149 · generic-entry-popup-navigation](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
 | [0150](0150-mrs-existing-draft-auth-continuation.md) | 기존 지원서 읽기 확인 후 인증 진입 연결 | 제안 |
 | [0151](0151-personal-required-material-budget.md) | 누락된 지원 기본정보의 중앙 보관과 승인 자료 총량 | 승인 |
 | [0152](0152-generic-mrs-protocol.md) | 범용 입력 실행기와 MRS 저장 프로토콜 연결 | 제안 |
 | [0153](0153-optional-review-draft-preservation.md) | 빈 선택 항목 검토와 초안 보존의 분리 | 제안 |
 | [0154](0154-saved-stage-read-only-navigation.md) | 저장 완료 단계의 읽기 전용 이동 | 제안 |
 | [0155](0155-choice-only-source-allocation.md) | 선택값만 있는 카드와 원본 이력 식별의 분리 | 제안 |
-| [0157](0157-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
-| [0158](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
+| [0156](0156-recommend-gpu-rerank-worker.md) | AI 정밀 추천 재순위의 GPU 작업자 연결 | 승인 (순위 모델은 ADR-0158) |
+| [0157](0157-ai-usage-count-model-called-failures.md) | 자소서 AI 하루 사용량에 모델 호출 후 실패 포함 | 승인 |
+| [0157 · develop-demo-material-boundary](0157-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
+| [0158](0158-rerank-distilled-ranker-split.md) | AI 정밀 추천의 순위는 증류 리랭커, 설명은 8B로 분리 | 승인 |
+| [0158 · paused-form-manual-handoff](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |

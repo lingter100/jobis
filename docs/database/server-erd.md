@@ -273,7 +273,7 @@ erDiagram
 | 보정 | `active = TRUE`인 보정 항목은 수집기가 덮어쓰지 않는다. 원문 값이 바뀌면 공고를 `NEEDS_REVIEW`로 둔다 |
 | 버전 추적 | 중앙 자소서는 작성에 사용한 공고 버전을 기록하고, 필요하면 `snapshot`으로 당시 문항을 다시 보여준다 |
 
-## ③ 문의·AI 이용 한도
+## ③ 문의·AI 이용 한도·멤버십
 
 ```mermaid
 erDiagram
@@ -283,6 +283,9 @@ erDiagram
     inquiry ||--o{ inquiry_attachment : "첨부"
     inquiry_message |o--o{ inquiry_attachment : "글 첨부"
     app_member ||--o{ ai_usage : "이용량"
+    app_member ||--o{ membership_order : "이용권 주문"
+    app_member ||--o{ member_membership : "PLUS 이용 기간"
+    membership_order |o--o| member_membership : "결제로 부여"
 
     inquiry {
         BIGINT id PK
@@ -324,6 +327,30 @@ erDiagram
         VARCHAR task_type
         INT request_count
     }
+    membership_order {
+        CHAR id PK "UUID, 토스 orderId"
+        BIGINT member_id FK
+        VARCHAR plan "PLUS"
+        SMALLINT period_days
+        INT amount "서버가 정한 금액"
+        BOOLEAN test_payment
+        VARCHAR status "READY | PAID | FAILED | CANCELED"
+        VARCHAR payment_key UK
+        DATETIME approved_at
+        DATETIME canceled_at
+    }
+    member_membership {
+        BIGINT id PK
+        BIGINT member_id FK
+        VARCHAR plan "PLUS"
+        VARCHAR source "PAYMENT | ADMIN"
+        CHAR order_id FK "UK, PAYMENT만"
+        DATETIME starts_at
+        DATETIME ends_at
+        INT ai_request_count "환불 판단"
+        DATETIME revoked_at
+        VARCHAR revoke_reason "REFUND | ADMIN_REVOKE"
+    }
 ```
 
 | 규칙 | 내용 |
@@ -334,7 +361,11 @@ erDiagram
 | 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0073](../adr/0073-inquiry-conversation.md)) |
 | 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0072](../adr/0072-admin-account-and-area.md), ADR-0073) |
 | 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
-| AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 서버 설정으로 둔다 |
+| AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 등급(FREE·PLUS)별 서버 설정으로 둔다. AI 서비스 호출 전에 오늘 행을 원자적으로 1 올리며 비교하고, 넘으면 호출하지 않는다 ([ADR-0149](../adr/0149-membership-test-payment.md)) |
+| 등급 | 지금 시각이 `starts_at`~`ends_at` 안이고 회수되지 않은 `member_membership` 행이 있으면 PLUS, 없으면 FREE다. FREE는 행을 두지 않고, 만료 처리 작업도 없다. 이미 PLUS면 새 기간을 현재 만료 시각부터 이어 붙인다 |
+| 테스트 결제 | 토스페이먼츠 테스트 키로만 결제한다. 주문 생성 때 서버가 금액·기간을 정해 `READY`로 저장하고, 승인 요청의 금액·회원을 대조한 뒤 승인한다. `READY`인 주문만 상태 조건부 갱신으로 `PAID`가 되어 중복 승인이 막히고, 주문당 이용 기간은 하나(`order_id` 고유)다 |
+| 환불·회수 | 결제 후 7일 이내, 그 기간의 `ai_request_count` 0, 뒤에 이어 산 기간이 없을 때만 전액 취소한다. 취소하면 주문은 `CANCELED`, 기간은 `REFUND`로 회수한다. 관리자 회수(`ADMIN_REVOKE`)는 관리자 부여분만 할 수 있다 |
+| 탈퇴 | `membership_order`는 운영 기록으로 보존하고 `member_membership`·`ai_usage`는 계정과 함께 삭제한다. 운영 DB 교체(ADR-0018) 때 운영에서 만든 주문은 사라진다 |
 
 ## ④ 후속: 커뮤니티
 
@@ -348,6 +379,8 @@ erDiagram
     community_post ||--o{ community_comment : "댓글"
     app_member ||--o{ community_comment : "작성"
     community_post ||--o{ community_post_like : "좋아요"
+    community_post ||--o{ community_post_view : "조회 기록"
+    app_member ||--o{ community_post_view : "조회"
     community_post ||--o{ community_poll_option : "선택지"
     community_post ||--o{ community_poll_vote : "투표"
     community_poll_option ||--o{ community_poll_vote : "선택"
@@ -383,6 +416,11 @@ erDiagram
         BIGINT post_id PK, FK
         BIGINT member_id PK, FK
     }
+    community_post_view {
+        BIGINT post_id PK, FK
+        BIGINT member_id PK, FK
+        DATE view_date PK "KST 날짜"
+    }
     community_poll_option {
         BIGINT id PK
         BIGINT post_id FK
@@ -412,9 +450,10 @@ erDiagram
 | 규칙 | 내용 |
 | --- | --- |
 | 작성자 | 게시글 작성자는 회원이다. 작성자는 닉네임(가명)만 응답에 포함하고 이메일 등 개인 정보는 내보내지 않는다 |
-| 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 같은 트랜잭션에서 원자적으로(`x = x + 1`) 갱신한다. 조회 수는 상세 조회마다 1 증가한다 |
+| 집계 수 | 좋아요·댓글·조회 수는 글 테이블에 두고 애플리케이션이 같은 트랜잭션에서 원자적으로(`x = x + 1`) 갱신한다. 조회 수는 회원이 같은 글을 KST 날짜당 한 번만 올린다. 그날 첫 조회인지는 `community_post_view`의 `(post_id, member_id, view_date)` PK로 판단하고, 작성자 본인의 조회는 기록·증가하지 않는다 |
 | 정렬 | 인기순 `like_count`, 조회순 `view_count`, 댓글순 `comment_count`, 최신순 `created_at`. 모두 내림차순이고 같으면 `id` 내림차순 |
-| 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순으로 10개 보여준다. 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다 |
+| 인기글 | 사이드바 "지금 인기 있는 글"은 최근 48시간 안에 작성된 글을 감쇠 점수 `(좋아요×3 + 댓글×2 + 조회×1) × 0.5^(경과 시간 / 24시간)` 내림차순(같으면 `id` 내림차순)으로 10개 보여준다. 48시간은 작성 시각 기준이다. DB는 기본 점수 상위 200개 후보만 고르고 감쇠는 애플리케이션이 계산한다. 주제 화면의 주제별 인기 글은 같은 기준에 `topic_id` 조건만 더하며 `(topic_id, created_at)` 인덱스를 쓴다 |
+| 조회 기록 | `community_post_view`는 그날 첫 조회만 한 행으로 남긴다(`INSERT IGNORE`, 동시 요청도 PK로 한 번만 센다). 보관 기간(기본 7일, `COMMUNITY_VIEW_RETENTION`)이 지난 날짜는 매일 03:50(KST) 정리 작업이 지우고, 글의 `view_count`는 그대로 둔다. 탈퇴하면 회원의 조회 기록을 함께 지운다 |
 | 좋아요 | 1인 1회. `(post_id, member_id)` PK로 중복을 막고 취소하면 행을 삭제한다 |
 | 투표 | 투표 글은 제목이 질문이고 선택지는 2~5개다. 1인 1표이며 `(post_id, member_id)` PK로 중복 투표를 막는다. 투표 후 변경·취소는 없다 |
 | 수정·삭제 | 글 수정은 없고, 작성자는 본인 글을 삭제(숨김)할 수 있다. 행은 지우지 않고 `author_deleted_at`에 기록하며 되돌리지 않는다. 댓글은 수정·삭제할 수 없다. `deleted_at`은 관리자 신고 처리(WF-ADM-13)·이용 정지로 숨길 때만 쓰고, 관리자가 복구해도 `author_deleted_at`은 그대로라 작성자가 삭제한 글은 다시 보이지 않는다. 보이는 글은 두 컬럼이 모두 NULL인 글이다. 댓글을 숨기면 글의 `comment_count`를 1 줄이고 복구하면 1 늘린다 |

@@ -25,6 +25,8 @@ export const ROUTES = {
   /** 글 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
   communityView: (postId: number) => `/community/view/?id=${postId}`,
   communityBlocks: "/community/blocks",
+  /** 내 활동: 내 글·내 댓글·좋아요한 글 (S15P31B103-288) */
+  communityActivity: "/community/activity",
   /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   /** 주제별 글. 정적 export라 id를 쿼리로 넘긴다. */
@@ -42,6 +44,8 @@ export const ROUTES = {
   accountCareer: "/account/career",
   /** 내 문의 내역 */
   myInquiries: "/account/inquiries",
+  /** 등급 비교·PLUS 이용권 테스트 결제. 결제 결과는 /membership/success/, /membership/fail/ (SC-41) */
+  membership: "/membership",
   faq: "/faq",
   notices: "/notices",
   /** 고객센터. 공지사항·FAQ·1:1 문의 탭을 쿼리로 고른다. */
@@ -65,6 +69,8 @@ export const ROUTES = {
   adminAccounts: "/admin/admins",
   /** 개인정보 조회 기록 점검 (최고 관리자) */
   adminPrivacyLogs: "/admin/privacy-logs",
+  /** AI 이용 현황 (SC-33) */
+  adminAiUsage: "/admin/ai-usage",
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
   comingSoon: "/coming-soon",

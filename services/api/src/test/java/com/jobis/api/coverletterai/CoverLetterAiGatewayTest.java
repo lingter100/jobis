@@ -27,8 +27,11 @@ class CoverLetterAiGatewayTest {
     status = 200;
     response =
         """
-        {"model":"gpt-5.4-nano","answer":"합성 답변","characterCount":5,"maxLength":700,
-         "reasons":["경험 연결"],"evidence":[],"missingInformation":[],"safetyTrimmed":false}
+        {"model":"gpt-5.4-nano","answer":"합성 답변","characterCount":5,
+         "minimumLength":630,"targetLength":679,"maxLength":700,
+         "reasons":["경험 연결"],"evidence":[],"usedExperienceIds":[],
+         "matchedJobRequirementIds":[],"missingInformation":[],"safetyTrimmed":false,
+         "corrected":false}
         """;
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
@@ -63,6 +66,7 @@ class CoverLetterAiGatewayTest {
             new CoverLetterAiGateway.Request(
                 "지원 동기",
                 "합성기업 백엔드 개발",
+                null,
                 700,
                 "draft",
                 "",
@@ -94,7 +98,7 @@ class CoverLetterAiGatewayTest {
             () ->
                 gateway.generate(
                     new CoverLetterAiGateway.Request(
-                        "문항", "합성기업", 0, "draft", "", List.of()),
+                        "문항", "합성기업", null, 0, "draft", "", List.of()),
                     REQUEST_ID))
         .isInstanceOf(CoverLetterAiException.class)
         .hasMessageContaining("서버 키");
@@ -109,7 +113,7 @@ class CoverLetterAiGatewayTest {
             () ->
                 gateway.generate(
                     new CoverLetterAiGateway.Request(
-                        "문항", "합성기업", 0, "draft", "", List.of()),
+                        "문항", "합성기업", null, 0, "draft", "", List.of()),
                     REQUEST_ID))
         .isInstanceOf(CoverLetterAiException.class)
         .hasMessageContaining("서버 키");
@@ -126,6 +130,8 @@ class CoverLetterAiGatewayTest {
     status = 502;
     for (String code :
         List.of(
+            "COVER_LETTER_AI_LENGTH_TARGET_NOT_MET",
+            "COVER_LETTER_AI_JOB_CONTEXT_NOT_MET",
             "COVER_LETTER_AI_OUTPUT_TRUNCATED",
             "COVER_LETTER_AI_SCHEMA_MISMATCH",
             "COVER_LETTER_AI_CONTENT_FILTERED",
@@ -137,7 +143,7 @@ class CoverLetterAiGatewayTest {
               () ->
                   gateway.generate(
                       new CoverLetterAiGateway.Request(
-                          "문항", "합성기업", 0, "draft", "", List.of()),
+                          "문항", "합성기업", null, 0, "draft", "", List.of()),
                       REQUEST_ID))
           .isInstanceOf(CoverLetterAiException.class)
           .satisfies(error -> assertThat(((CoverLetterAiException) error).code()).isEqualTo(code));

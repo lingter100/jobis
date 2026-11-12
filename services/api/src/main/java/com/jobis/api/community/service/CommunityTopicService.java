@@ -33,14 +33,17 @@ public class CommunityTopicService {
   private final CommunityTopicRepository topicRepository;
   private final CommunityPostRepository postRepository;
   private final JdbcTemplate jdbc;
+  private final CommunityRateLimiter rateLimiter;
 
   public CommunityTopicService(
       CommunityTopicRepository topicRepository,
       CommunityPostRepository postRepository,
-      JdbcTemplate jdbc) {
+      JdbcTemplate jdbc,
+      CommunityRateLimiter rateLimiter) {
     this.topicRepository = topicRepository;
     this.postRepository = postRepository;
     this.jdbc = jdbc;
+    this.rateLimiter = rateLimiter;
   }
 
   /** 자동완성. 검색어가 비었거나 주제에 쓸 수 없는 문자가 있으면 빈 목록이다. */
@@ -91,6 +94,8 @@ public class CommunityTopicService {
   }
 
   private CommunityTopic create(String name, String key, Long creatorId, Instant now) {
+    // 새 주제를 만들 때만 하루 생성 한도를 본다. 있는 주제를 고르는 것은 제한하지 않는다.
+    rateLimiter.checkTopicCreation(creatorId, now);
     jdbc.update(
         "INSERT INTO community_topic (name, normalized_name, created_by, created_at)"
             + " VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE normalized_name = normalized_name",

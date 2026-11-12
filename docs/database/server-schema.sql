@@ -495,14 +495,14 @@ CREATE TABLE inquiry_attachment (
 
 
 -- =====================================================================
--- ③ AI 이용 한도
+-- ③ AI 이용 한도·멤버십 (ADR-0149)
 -- =====================================================================
 
 CREATE TABLE ai_usage (
   id             BIGINT      NOT NULL AUTO_INCREMENT COMMENT 'AI 이용량 ID',
   member_id      BIGINT      NOT NULL COMMENT '회원 ID',
   usage_date     DATE        NOT NULL COMMENT '집계 날짜. 한국 시간(KST) 자정 기준으로 나눈다. 시각은 UTC로 저장하지만 한도는 KST 날짜로 초기화된다',
-  task_type      VARCHAR(30) NOT NULL COMMENT 'AI 작업 종류. JOB_ANALYSIS(공고 분석) | DRAFT(초안 생성) | REVISION(첨삭) | EXPERIENCE_MATCH(경험 매칭) | FORM_MAPPING(양식 매핑)',
+  task_type      VARCHAR(30) NOT NULL COMMENT 'AI 작업 종류. JOB_ANALYSIS(공고 분석) | DRAFT(초안 생성) | REVISION(첨삭) | EXPERIENCE_MATCH(경험 매칭) | FORM_MAPPING(양식 매핑). 등급별 하루 한도는 현재 DRAFT·REVISION에만 적용한다 (ADR-0149)',
   request_count  INT         NOT NULL DEFAULT 0 COMMENT '해당 날짜·작업의 요청 수. 요청을 받을 때 1 증가시키고 한도와 비교한다',
   created_at     DATETIME    NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at     DATETIME    NOT NULL COMMENT '수정 시각 (UTC)',
@@ -510,9 +510,69 @@ CREATE TABLE ai_usage (
   UNIQUE KEY uk_ai_usage (member_id, usage_date, task_type),
   CONSTRAINT fk_ai_usage_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='회원별 AI 요청 한도 확인용 일별 집계 (WF-APP-03, WF-AI-09).
+  COMMENT='회원별 AI 요청 한도 확인용 일별 집계 (WF-APP-03, WF-AI-09, WF-MEM-01).
 요청 본문·결과는 저장하지 않는다 (WF-NFR-02). 요청별 기록은 운영 로그(본문 제외)로 남긴다.
-한도 값은 테이블이 아닌 서버 설정으로 관리하며, 실제 값은 V-02 측정 후 정한다.';
+한도 값은 테이블이 아닌 서버 설정으로 등급(FREE·PLUS)별로 관리한다. 초기값은 ADR-0149를 따른다.
+API는 AI 서비스 호출 전에 오늘 행의 request_count를 원자적으로 1 올리며 한도와 비교하고, 넘으면 AI 서비스를 호출하지 않는다.
+탈퇴 시 계정과 함께 삭제한다.';
+
+CREATE TABLE membership_order (
+  id               CHAR(36)     CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '주문 ID (UUID). 토스페이먼츠 orderId로 그대로 보낸다',
+  member_id        BIGINT       NOT NULL COMMENT '주문한 회원 ID. 승인·환불 때 세션 회원과 대조한다',
+  plan             VARCHAR(20)  NOT NULL COMMENT '상품 등급. PLUS',
+  period_days      SMALLINT     NOT NULL COMMENT '이용 기간(일). 주문 생성 시 서버 설정 값으로 고정한다',
+  order_name       VARCHAR(100) NOT NULL COMMENT '결제창에 보이는 상품명. 예: Jobis PLUS 30일 이용권',
+  amount           INT          NOT NULL COMMENT '결제 금액(원). 주문 생성 시 서버가 정하며 승인 요청 금액과 대조한다',
+  test_payment     BOOLEAN      NOT NULL COMMENT '테스트 키로 만든 주문인지. 결제 내역에 테스트 결제 표시를 위해 남긴다. 현재는 항상 TRUE',
+  status           VARCHAR(20)  NOT NULL COMMENT 'READY(결제 대기) | PAID(승인 완료) | FAILED(결제 실패·취소) | CANCELED(환불). READY에서만 PAID·FAILED로, PAID에서만 CANCELED로 바꾼다',
+  payment_key      VARCHAR(200) NULL     COMMENT '토스페이먼츠 결제 키. 승인 요청 때 받는다',
+  method           VARCHAR(30)  NULL     COMMENT '결제 수단(토스 응답의 method). 예: 카드, 간편결제',
+  failure_code     VARCHAR(100) NULL     COMMENT '실패 코드 (토스 실패 이동 주소 또는 승인 오류)',
+  failure_message  VARCHAR(500) NULL     COMMENT '실패 사유',
+  approved_at      DATETIME(6)  NULL     COMMENT '승인 시각 (UTC)',
+  canceled_at      DATETIME(6)  NULL     COMMENT '환불(결제 취소) 시각 (UTC)',
+  cancel_reason    VARCHAR(200) NULL     COMMENT '환불 사유. 토스 취소 API에 보낸 값',
+  created_at       DATETIME(6)  NOT NULL COMMENT '주문 생성 시각 (UTC)',
+  updated_at       DATETIME(6)  NOT NULL COMMENT '수정 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_membership_order_payment_key (payment_key),
+  KEY idx_membership_order_member (member_id, created_at),
+  CONSTRAINT ck_membership_order_plan CHECK (plan IN ('PLUS')),
+  CONSTRAINT ck_membership_order_amount CHECK (amount > 0 AND period_days > 0),
+  CONSTRAINT ck_membership_order_status CHECK (status IN ('READY', 'PAID', 'FAILED', 'CANCELED')),
+  CONSTRAINT ck_membership_order_paid CHECK (status NOT IN ('PAID', 'CANCELED') OR (payment_key IS NOT NULL AND approved_at IS NOT NULL)),
+  CONSTRAINT ck_membership_order_canceled CHECK ((status = 'CANCELED') = (canceled_at IS NOT NULL)),
+  CONSTRAINT fk_membership_order_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='멤버십 이용권 주문·결제 원장 (WF-MEM-02~04, ADR-0149). 토스페이먼츠 테스트 키로만 결제하며 실제 청구는 없다.
+상태 조건부 갱신(WHERE status = READY)으로 같은 주문의 중복 승인을 막는다. 카드 번호 등 결제 수단 상세는 저장하지 않는다.
+탈퇴해도 운영 기록으로 보존한다(문의·제재 이력과 같음). 운영 DB는 master 배포마다 개발 스냅샷으로 교체되어 운영에서 만든 주문은 사라진다(ADR-0018).';
+
+CREATE TABLE member_membership (
+  id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이용 기간 ID',
+  member_id         BIGINT       NOT NULL COMMENT '회원 ID',
+  plan              VARCHAR(20)  NOT NULL COMMENT '등급. PLUS. FREE는 행을 두지 않는다',
+  source            VARCHAR(20)  NOT NULL COMMENT '부여 경로. PAYMENT(이용권 결제) | ADMIN(관리자 부여). 부여·회수한 관리자는 admin_audit_log에 남긴다',
+  order_id          CHAR(36)     CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT 'PAYMENT일 때 결제 주문 ID',
+  starts_at         DATETIME(6)  NOT NULL COMMENT '시작 시각 (UTC). 이미 PLUS면 현재 만료 시각부터 이어 붙인다',
+  ends_at           DATETIME(6)  NOT NULL COMMENT '만료 시각 (UTC). 지나면 별도 작업 없이 FREE로 계산한다',
+  ai_request_count  INT          NOT NULL DEFAULT 0 COMMENT '이 기간이 적용된 동안 받은 AI 요청 수. 환불 가능 여부(0회) 판단에 쓴다',
+  revoked_at        DATETIME(6)  NULL     COMMENT '회수 시각 (UTC). 환불 또는 관리자 회수',
+  revoke_reason     VARCHAR(30)  NULL     COMMENT '회수 사유. REFUND | ADMIN_REVOKE',
+  created_at        DATETIME(6)  NOT NULL COMMENT '생성 시각 (UTC)',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_member_membership_order (order_id),
+  KEY idx_member_membership_period (member_id, ends_at),
+  CONSTRAINT ck_member_membership_plan CHECK (plan IN ('PLUS')),
+  CONSTRAINT ck_member_membership_source CHECK (source IN ('PAYMENT', 'ADMIN')),
+  CONSTRAINT ck_member_membership_order CHECK ((source = 'PAYMENT') = (order_id IS NOT NULL)),
+  CONSTRAINT ck_member_membership_period CHECK (ends_at > starts_at),
+  CONSTRAINT ck_member_membership_revoke CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL) AND (revoke_reason IS NULL OR revoke_reason IN ('REFUND', 'ADMIN_REVOKE'))),
+  CONSTRAINT fk_member_membership_member FOREIGN KEY (member_id) REFERENCES app_member (id),
+  CONSTRAINT fk_member_membership_order FOREIGN KEY (order_id) REFERENCES membership_order (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='멤버십 이용 기간 (WF-MEM-01·04, WF-ADM-12, ADR-0149). 지금 시각이 starts_at~ends_at 안이고 회수되지 않은 행이 있으면 PLUS다.
+결제한 기간은 환불로만, 관리자 부여 기간은 관리자 회수로만 회수한다. 탈퇴 시 계정과 함께 삭제한다.';
 
 
 -- =====================================================================
@@ -540,7 +600,7 @@ CREATE TABLE community_post (
   post_type      VARCHAR(20)  NOT NULL COMMENT '글 종류. NORMAL(일반) | POLL(투표)',
   title          VARCHAR(100) NOT NULL COMMENT '제목',
   body           TEXT         NOT NULL COMMENT '본문',
-  view_count     INT          NOT NULL DEFAULT 0 COMMENT '조회 수',
+  view_count     INT          NOT NULL DEFAULT 0 COMMENT '조회 수. 작성자가 아닌 회원의 KST 날짜별 첫 조회(community_post_view 등록)에만 +1',
   like_count     INT          NOT NULL DEFAULT 0 COMMENT '좋아요 수. community_post_like 등록·취소 시 애플리케이션이 같은 트랜잭션에서 원자적으로 갱신한다. 인기순 정렬 기준',
   comment_count  INT          NOT NULL DEFAULT 0 COMMENT '보이는 댓글 수. 댓글 등록 시 +1, 관리자가 댓글을 숨기면 -1, 복구하면 +1을 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬·인기글 점수 기준',
   created_at     DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
@@ -586,6 +646,20 @@ CREATE TABLE community_post_like (
   CONSTRAINT fk_like_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='게시글 좋아요. 한 회원은 한 글에 한 번만 누를 수 있다. 취소하면 행을 삭제한다';
+
+CREATE TABLE community_post_view (
+  post_id     BIGINT      NOT NULL COMMENT '게시글 ID',
+  member_id   BIGINT      NOT NULL COMMENT '조회한 회원 ID',
+  view_date   DATE        NOT NULL COMMENT '조회한 날짜 (KST)',
+  created_at  DATETIME    NOT NULL COMMENT '그날 첫 조회 시각 (UTC)',
+  PRIMARY KEY (post_id, member_id, view_date),
+  KEY idx_post_view_date (view_date),
+  KEY idx_post_view_member (member_id),
+  CONSTRAINT fk_post_view_post FOREIGN KEY (post_id) REFERENCES community_post (id),
+  CONSTRAINT fk_post_view_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='글 조회 기록. 회원·글·KST 날짜당 1행이며 그날 첫 조회에만 조회 수를 올린다. 작성자 본인 조회는 기록하지 않는다.
+보관 기간(기본 7일)이 지나면 정리 작업이 지우고, 탈퇴하면 회원의 기록을 삭제한다';
 
 CREATE TABLE community_poll_option (
   id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '투표 선택지 ID',
@@ -751,7 +825,7 @@ CREATE TABLE runner_instance (
 CREATE TABLE admin_audit_log (
   id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '감사 로그 ID',
   actor_member_id  BIGINT       NOT NULL COMMENT '행위를 한 관리자 회원 ID',
-  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, ADMIN_LEVEL_CHANGE, ADMIN_ACCOUNT_REVOKE, ADMIN_PROFILE_UPDATE, MEMBER_WARN, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT',
+  action           VARCHAR(40)  NOT NULL COMMENT '행위. 예: ROLE_REVOKE, MEMBER_SUSPEND, MEMBER_UNSUSPEND, POSTING_CORRECT, POSTING_MANUAL_CREATE, POSTING_HIDE, POSTING_UNPUBLISH, POSTING_DELETE, COMPANY_MERGE, COMPANY_CORRECT, CRAWL_SOURCE_UPDATE, CRAWL_RERUN, INQUIRY_ANSWER, INQUIRY_STATUS, NOTICE_PUBLISH, NOTICE_UNPUBLISH, FAQ_EDIT, RUN_FORCE_STOP, ADMIN_BOOTSTRAP, ADMIN_ACCOUNT_CREATE, ADMIN_LEVEL_CHANGE, ADMIN_ACCOUNT_REVOKE, ADMIN_PROFILE_UPDATE, MEMBER_WARN, REPORT_HIDE, REPORT_RESTORE, REPORT_REJECT, MEMBERSHIP_GRANT, MEMBERSHIP_REVOKE',
   target_type      VARCHAR(30)  NOT NULL COMMENT '대상 종류. 예: MEMBER, JOB_POSTING, COMPANY, CRAWL_SOURCE, INQUIRY, NOTICE, FAQ, APPLICATION_RUN, COMMUNITY_POST, COMMUNITY_COMMENT',
   target_id        VARCHAR(64)  NOT NULL COMMENT '대상 ID. 공개 ID(BIGINT)와 개인 실행 ID(UUID)를 모두 담기 위해 문자열로 저장하고 FK를 두지 않는다',
   reason           VARCHAR(500) NULL     COMMENT '사유. 정지·강제 중단·공고 삭제·병합은 API가 필수로 검사한다',

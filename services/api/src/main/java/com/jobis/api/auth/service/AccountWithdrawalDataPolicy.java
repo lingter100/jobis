@@ -34,6 +34,9 @@ final class AccountWithdrawalDataPolicy {
           deleted("experience_skill", "member_id"),
           deleted("cover_letter", "member_id"),
           deleted("application_profile", "member_id"),
+          deleted("career_interest", "member_id"),
+          deleted("interest_job_category", "member_id"),
+          deleted("interest_company", "member_id"),
           deleted("automation_action_program", "member_id"),
           deleted("automation_input_job", "member_id"),
           deleted("automation_draft_preparation", "member_id"),
@@ -47,8 +50,12 @@ final class AccountWithdrawalDataPolicy {
           deleted("notification", "member_id"),
           deleted("community_post_like", "member_id"),
           deleted("community_poll_vote", "member_id"),
+          deleted("community_post_view", "member_id"),
           deleted("community_member_block", "blocker_id"),
           deleted("community_member_block", "blocked_id"),
+          // 멤버십 이용 기간과 AI 사용량은 계정과 함께 지운다 (ADR-0149).
+          deleted("member_membership", "member_id"),
+          deleted("ai_usage", "member_id"),
           preserved("community_post", "member_id"),
           preserved("community_comment", "member_id"),
           preserved("community_topic", "created_by"),
@@ -66,7 +73,9 @@ final class AccountWithdrawalDataPolicy {
           // 개인정보 조회 기록은 법정 보관 기간(2년) 동안 남긴다 (ADR-0088).
           preserved("admin_privacy_access_log", "admin_member_id"),
           preserved("notice", "created_by"),
-          preserved("faq", "created_by"));
+          preserved("faq", "created_by"),
+          // 이용권 주문(결제 기록)은 운영 기록으로 남긴다 (ADR-0149).
+          preserved("membership_order", "member_id"));
   private static final Map<MemberReference, Handling> REFERENCES = referencesByKey();
 
   private AccountWithdrawalDataPolicy() {}

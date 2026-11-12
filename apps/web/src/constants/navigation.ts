@@ -50,7 +50,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       },
       {
         label: "맞춤 공고 추천",
-        description: "내 조건·기술·경험에 맞는 진행 중 공고",
+        description: "내 조건·경험에 맞는 공고 찾기",
         href: ROUTES.recommend,
         icon: Sparkles,
       },
@@ -62,7 +62,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
     items: [
       {
         label: "내 경험",
-        description: "프로젝트·활동·업무 경험 등록과 관리",
+        description: "프로젝트·활동·업무 경험 관리",
         href: ROUTES.experiences,
         icon: BookOpen,
       },
@@ -80,7 +80,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       },
       {
         label: "내 이력·첨부자료",
-        description: "자격증·증명사진·상장·포트폴리오 보관",
+        description: "자격증·증명사진 등 첨부자료 보관",
         href: ROUTES.careerProfile,
         icon: UserRound,
       },

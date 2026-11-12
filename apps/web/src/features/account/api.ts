@@ -23,6 +23,23 @@ export type EmailVerificationRequestResult = {
   resendAvailableAt: string;
 };
 
+export type CareerType = "NEW" | "EXPERIENCED" | "BOTH";
+
+/** 이력·관심기업 관리(/account/career)의 저장값. 저장한 적이 없으면 revision 0이다. */
+export type CareerInterest = {
+  ownerId: string;
+  revision: number;
+  careerType: CareerType | null;
+  totalCareerYears: number | null;
+  jobCategories: string[];
+  companies: string[];
+  updatedAt: string | null;
+};
+
+export type CareerInterestPayload = Omit<CareerInterest, "ownerId" | "updatedAt"> & {
+  expectedOwnerId: string;
+};
+
 type ApiErrorBody = {
   code?: string;
   message?: string;
@@ -128,6 +145,18 @@ export const accountApi = {
   async withdraw(payload: AccountWithdrawalPayload, signal: AbortSignal) {
     return request<void>("/api/v1/account/withdrawal", signal, {
       method: "POST",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const careerInterestApi = {
+  get: (signal: AbortSignal) => request<CareerInterest>("/api/v1/account/career-interests", signal),
+
+  async save(payload: CareerInterestPayload, signal: AbortSignal) {
+    return request<CareerInterest>("/api/v1/account/career-interests", signal, {
+      method: "PUT",
       headers: await csrfHeaders(signal),
       body: JSON.stringify(payload),
     });

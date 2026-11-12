@@ -20,12 +20,19 @@ jobis:
     enabled: false
   member-sanction:
     release-enabled: false
+  membership:
+    # 하루 AI 한도는 멤버십 테스트에서만 켠다. 다른 자소서 AI 테스트가 한도에 걸리지 않게 한다
+    ai-daily-limit-enabled: false
   privacy-access-log:
     purge-enabled: false
   notice:
     cleanup-enabled: false
   inquiry:
     cleanup-enabled: false
+  community:
+    view-cleanup-enabled: false
+    # 도배 방지는 CommunityRateLimitIntegrationTest에서만 켠다. 다른 테스트가 글·댓글을 연달아 쓰기 때문이다
+    rate-limit-enabled: false
   auth:
     session-cookie-name: JOBIS_SESSION
     session-duration: P7D

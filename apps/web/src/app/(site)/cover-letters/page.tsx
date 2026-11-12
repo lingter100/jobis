@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function CoverLettersPage() {
   return (
-    <div className="flex-1 bg-[#f5f5f5] px-4 py-6 md:px-6 lg:px-[45px]">
+    <div className="flex-1 bg-white px-4 py-7 md:px-8 lg:px-[4%] lg:pt-9">
       <CoverLetterBoard />
     </div>
   );

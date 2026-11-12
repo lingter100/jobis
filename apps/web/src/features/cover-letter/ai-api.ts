@@ -4,16 +4,24 @@ export type CoverLetterAiSuggestion = {
   model: string;
   answer: string;
   characterCount: number;
+  minimumLength: number;
+  lengthRequirementMet: boolean;
+  targetLength: number;
   maxLength: number;
   reasons: string[];
   evidence: { experienceId: string; title: string; usedFacts: string[] }[];
+  usedExperienceIds: string[];
+  matchedJobRequirementIds: string[];
   missingInformation: string[];
   safetyTrimmed: boolean;
+  corrected: boolean;
 };
 
 export type CoverLetterAiInput = {
   question: string;
-  jobContext: string;
+  jobContext?: string;
+  postingId?: string;
+  positionId?: string;
   maxLength: number;
   mode: CoverLetterAiMode;
   currentAnswer: string;
@@ -28,6 +36,14 @@ const messages: Record<string, string> = {
   COVER_LETTER_AI_UNAVAILABLE: "AI 초안 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
   COVER_LETTER_AI_RATE_LIMITED: "AI 요청이 많습니다. 잠시 후 다시 시도해 주세요.",
   COVER_LETTER_AI_ALREADY_RUNNING: "이미 AI 자소서 요청을 처리하고 있습니다.",
+  COVER_LETTER_AI_LENGTH_TARGET_NOT_MET:
+    "AI 답변이 목표 분량에 미치지 못했습니다. 다시 생성해 주세요.",
+  COVER_LETTER_AI_JOB_CONTEXT_NOT_MET:
+    "AI 답변이 실제 공고와 저장 경험을 충분히 연결하지 못했습니다. 다시 생성해 주세요.",
+  COVER_LETTER_AI_POSTING_NOT_FOUND: "선택한 채용 공고를 확인할 수 없습니다.",
+  COVER_LETTER_AI_POSITION_NOT_FOUND: "선택한 공고에서 해당 직무를 확인할 수 없습니다.",
+  COVER_LETTER_AI_POSTING_UNAVAILABLE:
+    "채용 공고 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
   COVER_LETTER_AI_OUTPUT_TRUNCATED: "AI 응답이 길이 제한으로 중단되었습니다. 다시 생성해 주세요.",
   COVER_LETTER_AI_SCHEMA_MISMATCH: "AI 응답 형식이 올바르지 않습니다. 다시 생성해 주세요.",
   COVER_LETTER_AI_CONTENT_FILTERED:

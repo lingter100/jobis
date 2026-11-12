@@ -81,7 +81,9 @@ def test_success_uses_explicit_model_context_and_preserves_manifest(runner):
     result, calls = run()
     assert result.returncode == 0, result.stderr
     assert len(calls) == 1
-    assert calls[0][calls[0].index("--max-model-len") + 1] == "49152"
+    assert calls[0][calls[0].index("--max-model-len") + 1] == "98304"  # EXP-0162
+    assert calls[0][calls[0].index("--max-images") + 1] == "40"
+    assert calls[0][calls[0].index("--max-tokens") + 1] == "24576"
     assert calls[0][calls[0].index("--retry-batch-size") + 1] == "64"
     assert calls[0][calls[0].index("--gpu-mem") + 1] == "0.25"
     assert manifest.read_bytes() == before

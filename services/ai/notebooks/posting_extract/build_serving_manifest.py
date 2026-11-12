@@ -28,18 +28,18 @@ def html_to_text(h):
     return re.sub(r"\s*\n\s*", "\n", t).strip()
 
 
-def make_tiles(image_path, tile_dir, out_dir, pid):
+def make_tiles(image_path, tile_dir, out_dir, pid, max_tiles=MAX_TILES):
     paths = []
     with Image.open(image_path) as im:
         im = im.convert("RGB")
         w, h = im.size
         tops = list(range(0, max(h - TILE_OVERLAP, 1), TILE_H - TILE_OVERLAP))
-        for i, top in enumerate(tops[:MAX_TILES]):
+        for i, top in enumerate(tops[:max_tiles]):
             path = tile_dir / f"{pid}_{i:02d}.jpg"
             if not path.exists():
                 im.crop((0, top, w, min(top + TILE_H, h))).save(path, quality=90)
             paths.append(path.relative_to(out_dir).as_posix())
-    return paths, len(tops) > MAX_TILES
+    return paths, len(tops) > max_tiles
 
 
 def main():
@@ -47,6 +47,7 @@ def main():
     ap.add_argument("--data", type=Path, required=True, help="jobs.db와 posting_images/가 있는 폴더")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--today", required=True, help="YYYYMMDD. 이 날짜 이후 마감 공고만")
+    ap.add_argument("--max-tiles", type=int, default=MAX_TILES, help="공고 이미지 하나의 타일 최대 수 (EXP-0162)")
     a = ap.parse_args()
     out = a.out.expanduser()
     if (out / "manifest_serving.jsonl").exists():
@@ -70,7 +71,7 @@ def main():
                 "meta": {"title": title, "org": org, "url": url, "posted": posted, "due": due}, "split": "serving"}
         if (image_dir / f"{pid}.jpg").exists():
             item.update(mode="image", text=text[:IMAGE_TEXT])
-            item["tiles"], item["too_long"] = make_tiles(image_dir / f"{pid}.jpg", tile_dir, out, pid)
+            item["tiles"], item["too_long"] = make_tiles(image_dir / f"{pid}.jpg", tile_dir, out, pid, a.max_tiles)
         elif len(text) >= MIN_TEXT:
             item.update(mode="text", text=text[:MAX_TEXT])
         else:
