@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blockedGenericTelemetry,blockedGenericPrefetch,approvedPageAsset,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {genericWithin,blockedGenericTelemetry,blockedGenericPrefetch,approvedPageAsset,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {chromium} from 'playwright';
 
 const origin='https://forms.example.test';
@@ -54,4 +54,11 @@ test('측정 요청은 외부로 보내지 않고 차단 횟수를 남기며 실
   assert.equal(await fetchBlocked(origin+'/save'),true);
   await assert.rejects(()=>lease.verify(),/BLOCKED_OR_EXPIRED/);await lease.close();
  }finally{await policy?.close();await browser.close();}
+});
+
+test('끝나지 않는 확인은 정한 시간 뒤 대체값으로 넘어가고 빠른 결과는 그대로 쓴다',async()=>{
+ assert.equal(await genericWithin(new Promise(()=>{}),50,false),false);
+ assert.equal(await genericWithin(Promise.resolve(true),1000,false),true);
+ assert.equal(await genericWithin(undefined,1000,false),undefined);
+ await assert.rejects(genericWithin(Promise.reject(Error('X')),1000,false),/X/);
 });
