@@ -378,7 +378,7 @@ Google 전용 계정:
 
 - 자체 계정은 현재 비밀번호, Google 전용 계정은 현재 회원에 연결된 것과 동일한 Google `sub`를 다시 확인한다.
 - 성공은 `204 No Content`이며 모든 인증 수단·세션과 중앙 개인 자료를 삭제하고 계정을 `WITHDRAWN` tombstone으로 비식별화한다.
-- 즐겨찾기·알림·좋아요·투표·차단 관계와 경력 구분·관심 직무·관심 기업(`career_interest`, `interest_job_category`, `interest_company`)은 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
+- 즐겨찾기·알림·좋아요·투표·차단 관계·커뮤니티 글 조회 기록(`community_post_view`)과 경력 구분·관심 직무·관심 기업(`career_interest`, `interest_job_category`, `interest_company`)은 삭제한다. 커뮤니티 글·댓글과 신고 기록은 서비스 안전과 다른 회원의 문맥을 위해 비식별 작성자로 보존한다.
 - 암호화 파일은 즉시 삭제를 시도하고 실패 항목은 `account_file_deletion` 대기열에서 재시도한다.
 - 중앙 PC 기기·작업을 삭제해 기기 자격을 즉시 무효화한다. PC 앱은 다음 polling 또는 재실행에서 `401`을 받으면 보호 저장소의 기기 자격과 모든 채용 사이트 로그인 상태를 함께 삭제한다. 오프라인 PC의 물리 파일 삭제는 다음 연결 전까지 완료되지 않는다.
 - 채용 사이트 세션은 운영 백업에 포함하지 않는다. 기존 DB·파일 백업은 탈퇴 응답에서 수정·즉시 삭제하지 않으며, 최대 보존 기간과 복원 후 탈퇴 삭제 재적용은 아직 미확정이므로 백업 삭제 완료로 표시하지 않는다.
@@ -938,9 +938,43 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 - 비로그인이면 `page`·`size`를 무시하고 선택한 정렬의 상위 4개만 응답하며 `limited: true`, `hasNext: false`다.
 - 알 수 없는 `sort`는 `400 INVALID_REQUEST`이고 `details.sort`에 사유를 담는다.
 
+### `GET /community/posts/search`
+
+로그인 필요. 제목·본문·주제 이름에서 검색어를 찾아 최신순(`createdAt` 내림차순, 같으면 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288, WF-CMT-01). 띄어쓰기는 무시하고, 자판을 잘못 두고 친 검색어도 함께 찾으며, 결과가 없으면 이름이 비슷한 주제를 제안한다([EXP-0178](../records/experiments/0178-community-search-typing-tolerance.md)). 웹은 피드 목록 자리에서 결과를 보여 주고 검색어를 주소 `/community?q=`에 둔다.
+
+| 파라미터 | 기본값 | 내용 |
+| --- | --- | --- |
+| `q` | 없음 | 앞뒤 공백을 지우고 연속 공백을 한 칸으로 정리한 뒤 2~50자. 대소문자와 띄어쓰기를 구분하지 않고(양쪽 공백을 지우고 비교), `%`·`_`도 문자 그대로 찾는다 |
+| `page` | `0` | 0부터 시작. 음수는 0으로 본다 |
+| `size` | `20` | 1~50으로 보정한다 |
+
+- 응답은 `GET /community/posts`와 같은 항목에 두 필드가 더해진다. `limited`는 항상 `false`다.
+
+```json
+{
+  "items": [],
+  "page": 0,
+  "size": 20,
+  "hasNext": false,
+  "limited": false,
+  "alternateQuery": null,
+  "suggestions": [{ "id": 4, "name": "삼성전자" }]
+}
+```
+
+- `alternateQuery`: 자판을 바꿔 함께 찾은 검색어다. 영문 자판 글자만 있고 두벌식으로 바꾸면 완성 음절만 나오면 한글(`tkrhk` → `사과`), 한글 낱자(ㄱ~ㅣ)가 섞여 있으면 자판 글자(`ㅓㅁㅍㅁ` → `java`)로 바꾼다. 완성된 한글 단어는 바꾸지 않고, 바꾼 결과가 공백을 빼고 2자 미만이면 쓰지 않는다. 없으면 `null`이다.
+- `suggestions`: 첫 페이지 결과가 없을 때만, 보이는 글이 있는 주제 중 공백을 빼고 소문자로 맞춘 이름과 검색어의 자모 편집 거리가 `max(1, 짧은 쪽 자모 수 / 5)` 이하인 주제를 가까운 순·글이 많은 순으로 최대 3개 준다. 같은 이름은 제안하지 않는다. 결과가 있으면 빈 배열이다.
+- 피드와 같이 관리자가 숨긴 글, 작성자가 삭제한 글, 조회자가 차단한 회원의 글을 뺀다. 탈퇴한 회원의 글은 남고 작성자는 "탈퇴한 사용자"다.
+- 검색어 길이가 맞지 않으면 `400 INVALID_REQUEST`, `details.q`. 비로그인은 `401 AUTHENTICATION_REQUIRED`.
+- 본문 부분 일치(`LIKE %q%`)라 글이 아주 많아지면 느려질 수 있다. 전문 검색 인덱스는 두지 않는다.
+
 ### `GET /community/posts/popular`
 
-인증 선택. 사이드바의 "지금 인기 있는 글"이다. 최근 48시간 안에 작성된 글을 `좋아요×3 + 댓글×2 + 조회×1` 점수 내림차순(같으면 최신 글 우선)으로 최대 10개 응답한다.
+인증 선택. 사이드바의 "지금 인기 있는 글"이다. 최근 48시간 안에 작성된 글을 감쇠 점수 내림차순(같으면 최신 글 우선)으로 최대 10개 응답한다. 감쇠 점수는 `(좋아요×3 + 댓글×2 + 조회×1) × 0.5^(작성 후 경과 시간 / 24시간)`이라 점수가 같으면 최근 글이 앞서고, 점수가 조금 낮은 최근 글이 오래된 글보다 앞설 수 있다(S15P31B103-288). 서버는 기본 점수 상위 200개 후보에서 감쇠 점수를 계산한다. 응답 형식은 바뀌지 않는다.
+
+| 쿼리 | 기본값 | 설명 |
+| --- | --- | --- |
+| `topicId` | 없음 | 주면 그 주제의 글만 같은 기준(48시간·감쇠·차단·관리자 숨김·작성자 삭제)으로 고른다(WF-CMT-07, S15P31B103-288). 없는 주제는 `404 TOPIC_NOT_FOUND`, 숫자가 아니면 `400 INVALID_REQUEST`다 |
 
 ```json
 {
@@ -983,11 +1017,17 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 - 성공: `201 Created`, `{ "id": 13 }`.
 - 입력값 오류: `400 INVALID_REQUEST`, `details`에 필드별 사유(`title`, `body`, `options`, `topicName`). JSON 형식 오류·알 수 없는 `type`도 `400 INVALID_REQUEST`다.
+- 도배 방지: `429 COMMUNITY_RATE_LIMITED`. 입력값이 올바를 때만 검사한다. [도배 방지](#커뮤니티-도배-방지)를 따른다.
 - 비로그인: `401 AUTHENTICATION_REQUIRED`. CSRF 헤더 누락: `403`.
 
 ### `GET /community/posts/{postId}`
 
-로그인 필요. 글 상세를 조회하며 호출할 때마다 조회 수가 1 오른다. 응답의 `viewCount`는 오른 뒤의 값이다.
+로그인 필요. 글 상세를 조회한다. 조회 수는 같은 회원이 같은 글을 한국 날짜(KST 자정 기준) 하루에 한 번만 1 오르고, 작성자 본인의 조회는 세지 않는다(S15P31B103-288). 응답의 `viewCount`는 반영한 뒤의 값이다.
+
+- 그날 첫 조회인지는 조회 기록(`community_post_view`)으로 판단한다. 같은 회원이 동시에 여러 번 열어도 한 번만 센다.
+- 보이지 않는 글(`404 POST_NOT_FOUND`)은 조회 기록을 남기지 않는다.
+- 조회 기록은 7일(`COMMUNITY_VIEW_RETENTION`, 기본 `P7D`) 보관한다. 매일 03:50(한국 시간, `COMMUNITY_VIEW_CLEANUP_CRON`) 정리 작업이 오늘과 이전 7일보다 오래된 날짜의 기록을 지우며, 이미 반영된 조회 수는 그대로 둔다. `COMMUNITY_VIEW_CLEANUP_ENABLED=false`면 실행하지 않는다.
+- 회원이 탈퇴하면 그 회원의 조회 기록을 함께 지운다. 조회 수는 그대로 남는다.
 
 ```json
 {
@@ -1048,7 +1088,44 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 
 ### `POST /community/posts/{postId}/comments`
 
-로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`다.
+로그인·CSRF 필요. `{ "body": "댓글" }`. 앞뒤 공백 제거 후 1~1,000자. 성공하면 `201 Created`와 작성한 댓글(목록 항목과 같은 형식)을 응답하고 글의 `commentCount`가 1 오른다. 댓글 수정·삭제는 없다. 입력값 오류는 `400 INVALID_REQUEST`(`details.body`), 없는 글은 `404 POST_NOT_FOUND`, 도배 방지에 걸리면 `429 COMMUNITY_RATE_LIMITED`다([도배 방지](#커뮤니티-도배-방지)). 저장한 댓글은 글쓴이에게 [댓글 알림](#커뮤니티-댓글-알림)을 남긴다.
+
+### 커뮤니티 댓글 알림
+
+S15P31B103-291. 댓글을 저장한 같은 트랜잭션에서 글쓴이에게 공용 알림(`notification`, 종류 `COMMUNITY_COMMENT`)을 남긴다. 실시간 푸시는 없고 [알림 API](favorites-notifications.md)로 본다.
+
+- 만들지 않는 경우: 글쓴이 본인의 댓글, 글쓴이가 댓글 쓴 회원을 차단한 경우, 탈퇴한 글쓴이. 정지된 글쓴이에게는 만든다.
+- 안 읽은 동안 같은 글의 댓글은 한 건으로 묶는다. 새 댓글이 오면 개수를 다시 세고 알림 시각을 갱신해 목록 맨 위로 올린다. 그 글의 댓글 알림을 읽은 뒤 달린 댓글은 새 알림 한 건이 된다. 개수는 마지막으로 읽은 뒤 달린 남의 댓글 수이며 관리자가 숨긴 댓글과 글쓴이가 차단한 회원의 댓글은 세지 않는다.
+- 문구: 제목 "내 글에 새 댓글이 달렸어요", 메시지 "‘{글 제목 앞 30자}’에 새 댓글 {N}개". 알림 문구는 저장 시점에 고정되므로 댓글 본문과 작성자 가명은 넣지 않는다.
+- 회원·글·마지막으로 읽은 시각으로 알림 ID를 정해 동시에 댓글이 달려도 한 건만 남는다. 이때 개수가 한 박자 늦게 보일 수 있다.
+- 탈퇴하면 그 회원의 알림을 지운다(기존 정책). `post_id`에는 외래 키를 두지 않는다(글은 숨김·작성자 삭제로만 처리한다).
+
+### 커뮤니티 도배 방지
+
+S15P31B103-288. 글 작성(`POST /community/posts`)과 댓글 작성(`POST /community/posts/{postId}/comments`)에 적용한다. 한국 날짜(KST 자정 기준)로 하루를 센다. 이미 저장된 글·댓글·주제를 세며, 숨김·작성자 삭제한 글과 숨긴 댓글도 센다(삭제로 한도가 돌아오지 않는다).
+
+| 사유(`details.reason`) | 기본 기준 | 설정 |
+| --- | --- | --- |
+| `POST_INTERVAL` | 같은 회원의 글은 30초에 1개 | `COMMUNITY_POST_INTERVAL` |
+| `POST_DAILY_LIMIT` | 글 하루 20개 | `COMMUNITY_POST_DAILY_LIMIT` |
+| `DUPLICATE_POST` | 24시간 안에 같은 제목·본문(앞뒤 공백 제거·연속 공백과 줄바꿈을 한 칸으로 본 값)의 글 금지 | `COMMUNITY_DUPLICATE_POST_WINDOW` |
+| `TOPIC_DAILY_LIMIT` | 새 주제 하루 5개. 있는 주제를 고르는 것은 제한하지 않는다. `details.topicName`에도 같은 문구를 넣는다 | `COMMUNITY_TOPIC_DAILY_LIMIT` |
+| `COMMENT_INTERVAL` | 같은 회원의 댓글은 10초에 1개 | `COMMUNITY_COMMENT_INTERVAL` |
+| `COMMENT_DAILY_LIMIT` | 댓글 하루 100개 | `COMMUNITY_COMMENT_DAILY_LIMIT` |
+| `DUPLICATE_COMMENT` | 같은 글에 10분 안에 같은 내용의 댓글 금지 | `COMMUNITY_DUPLICATE_COMMENT_WINDOW` |
+
+```json
+{
+  "code": "COMMUNITY_RATE_LIMITED",
+  "message": "글은 30초에 한 번 쓸 수 있어요. 잠시 후 다시 등록해 주세요.",
+  "timestamp": "2026-11-11T05:00:10Z",
+  "details": { "reason": "POST_INTERVAL", "retryAfterSeconds": "20" }
+}
+```
+
+- `retryAfterSeconds`는 다시 쓸 수 있을 때까지 남은 초(문자열, 1 이상)다. 하루 한도는 다음 KST 자정까지다. `Retry-After` 헤더는 보내지 않는다.
+- 웹은 `message`를 글쓰기·댓글 입력란 아래에 그대로 보여 준다.
+- `COMMUNITY_RATE_LIMIT_ENABLED=false`면 검사하지 않는다. 동시에 들어온 두 요청이 함께 통과할 수는 있다(저장된 행을 세는 방식).
 
 ### `GET /community/posts/{postId}/poll`
 
@@ -1064,6 +1141,40 @@ WF-ADM-13·SC-34. 관리자 세션이 필요하다([관리자 API](#관리자-ap
 ### `POST /community/posts/{postId}/likes` · `DELETE /community/posts/{postId}/likes`
 
 로그인·CSRF 필요. 좋아요·취소. 같은 요청을 반복해도 결과가 같다. 응답은 `{ "liked": true, "likeCount": 5 }`이다. `likeCount`는 인기순 정렬 기준이다.
+
+### `GET /community/me/comments`
+
+로그인 필요. 내 댓글을 최신순(`createdAt` 내림차순, 같으면 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288). 웹의 내 활동(`/community/activity/?tab=comments`)에서 쓴다.
+
+| 파라미터 | 기본값 | 내용 |
+| --- | --- | --- |
+| `page` | `0` | 0부터 시작. 음수는 0으로 본다 |
+| `size` | `20` | 1~50으로 보정한다 |
+
+```json
+{
+  "items": [
+    {
+      "id": 31,
+      "body": "저도 같은 질문 받았어요",
+      "createdAt": "2026-11-11T05:00:00Z",
+      "post": { "id": 12, "type": "NORMAL", "title": "증권사 면접" }
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "hasNext": false
+}
+```
+
+- 관리자가 숨긴 댓글은 뺀다. 원글이 관리자 숨김·작성자 삭제이거나 조회자가 차단한 회원의 글이면 그 댓글도 뺀다(눌러도 없는 글이 나오지 않게 한다).
+- `body`는 앞 300자다. 비로그인은 `401 AUTHENTICATION_REQUIRED`.
+
+### `GET /community/me/likes`
+
+로그인 필요. 내가 좋아요한 글을 좋아요를 누른 순(최신 먼저, 같으면 글 `id` 내림차순)으로 페이지 단위 조회한다(S15P31B103-288). 파라미터와 응답은 `GET /community/posts`와 같고 `likedByMe`는 항상 `true`, `limited`는 항상 `false`다. 피드와 같이 관리자가 숨긴 글, 작성자가 삭제한 글, 조회자가 차단한 회원의 글은 뺀다. 좋아요를 취소한 글은 나오지 않는다.
+
+내 글은 별도 API 없이 `GET /community/members/{내 회원 ID}/posts`를 쓴다.
 
 ### `GET /community/members/{memberId}/posts`
 
