@@ -39,6 +39,8 @@ async function fixture(mode='same'){
   await login.page.evaluate(({mode,expiry})=>{localStorage.setItem('nmrs-access-token','SYNTHETIC_NEW_NOT_A_CREDENTIAL');localStorage.setItem('draft-cache','must-not-copy');
    if(mode!=='missingExpiry')localStorage.setItem('session-expires',mode==='expiredMetadata'?'2020-01-01T00:00:00.000Z':expiry);},{mode,expiry});
   if(mode==='cancel')abort.abort(Error('CANCELLED'));
+  // 만료 시각이 지난 로그인 창은 아직 로그인 전으로 보고 계속 기다린다. 기다리는 동안 취소한다.
+  if(mode==='expiredMetadata')setTimeout(()=>abort.abort(Error('CANCELLED')),400);
   return{page:login.page,close:async()=>{loginClosed=true;await login.context.close();}};
  }};
  return{row,page,context,requests,options,store,device,expiry,loginClosed:()=>loginClosed,close:async()=>{for(const c of contexts)await c.close();}};
@@ -62,7 +64,7 @@ test('검색 재인증은 같은 지원자의 인증만 전달하고 미저장 �
 });
 for(const mode of ['other','cancel','expiredMetadata'])test(`검색 재인증 ${mode}: 기존 창과 원문을 유지하고 인증 전송을 중단한다`,async()=>{
  const f=await fixture(mode);try{
-  await assert.rejects(restorePausedMrsAuthentication(f.options),mode==='other'?/PC_MRS_AUTH_PRINCIPAL_CHANGED/:mode==='cancel'?/CANCELLED/:/PC_LOGIN_REQUIRED/);
+  await assert.rejects(restorePausedMrsAuthentication(f.options),mode==='other'?/PC_MRS_AUTH_PRINCIPAL_CHANGED/:mode==='cancel'?/CANCELLED/:/CANCELLED|aborted/);
   assert.equal(f.page.isClosed(),false);assert.equal(await f.page.locator('input').inputValue(),'보존할 원문');
   assert.equal(await f.page.evaluate(()=>localStorage.getItem('nmrs-access-token')),'SYNTHETIC_OLD_NOT_A_CREDENTIAL');
   assert.equal(await f.page.evaluate(()=>localStorage.getItem('session-expires')),null);

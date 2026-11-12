@@ -12,7 +12,7 @@ import {normalizeModelObservation} from '../src/generic-action-observation.mjs';
 // 행동·매칭 응답은 계약 시험용이다. 실제 모델 정확도나 채용 사이트 성공으로 세지 않는다.
 test('독립 반복행 자료를 묶고 남은 필드·첨부를 처리하며 완료 행동은 재전송하지 않는다',{timeout:40000},async()=>{
  const html='<script>window.changes={};document.addEventListener("input",e=>{window.changes[e.target.name]=(window.changes[e.target.name]??0)+1})</script>'+
-  [0,1].map(i=>`<fieldset><legend>Education</legend><label>School<input name="school${i}"></label><label>Start<input name="start${i}"></label></fieldset>`).join('')+
+  [0,1].map(i=>`<fieldset><legend>Education</legend><label>School<input name="school${i}" required></label><label>Start<input name="start${i}"></label></fieldset>`).join('')+
   '<fieldset><legend>Document</legend><label>자격증 증빙<input name="file" type="file" accept="application/pdf"></label></fieldset><button type="button">Save draft</button>';
  let siteWrites=0;const server=createServer((request,response)=>{if(request.method!=='GET')siteWrites++;response.setHeader('content-type','text/html;charset=utf-8');response.end(html);});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
