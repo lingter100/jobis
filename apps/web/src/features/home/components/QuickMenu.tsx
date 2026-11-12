@@ -40,15 +40,15 @@ export function QuickMenu() {
           return (
             <li key={item.label} className={cn("md:w-[128px]", !item.mobile && "hidden md:block")}>
               <Link href={item.href} className="flex flex-col items-center gap-2">
-                <span className="relative flex size-[60px] items-center justify-center rounded-2xl bg-ivory md:size-12 md:rounded-xl">
-                  <Icon aria-hidden className="size-7 text-primary md:size-6" />
+                <span className="relative flex size-12 items-center justify-center rounded-md bg-[#f6f6f4] md:size-10">
+                  <Icon aria-hidden className="size-5 text-[#5c5e68]" />
                   {item.badge && (
-                    <span className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white">
+                    <span className="absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-white">
                       {item.badge}
                     </span>
                   )}
                 </span>
-                <span className="text-sm text-[#333] md:text-[13px]">{item.label}</span>
+                <span className="text-[13px] text-[#1c1d22]">{item.label}</span>
               </Link>
             </li>
           );

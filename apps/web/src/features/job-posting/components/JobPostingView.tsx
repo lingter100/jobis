@@ -27,7 +27,7 @@ export function JobPostingView() {
   }
   if (state.status === "loading") {
     return (
-      <p role="status" className="py-24 text-center text-sm text-[#777]">
+      <p role="status" className="py-24 text-center text-[13px] text-[#8a8c95]">
         공고를 불러오는 중입니다…
       </p>
     );
@@ -43,7 +43,7 @@ export function JobPostingView() {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="rounded-lg border border-primary/30 px-4 py-2 text-sm text-primary"
+          className="inline-flex h-9 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           다시 불러오기
         </button>
@@ -53,7 +53,7 @@ export function JobPostingView() {
   return (
     <>
       <div className="mx-auto w-full max-w-[1130px] px-4 pt-5">
-        <Link href={returnHref} className="text-sm text-[#728093] hover:text-primary">
+        <Link href={returnHref} className="text-[13px] text-[#5c5e68] hover:text-[#1c1d22]">
           ← 채용공고 목록
         </Link>
       </div>

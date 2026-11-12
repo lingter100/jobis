@@ -9,29 +9,29 @@
  */
 :root {
   /* 팔레트 원색 */
-  --navy: #464b71;
-  --blue: #118ab2;
-  --mint: #7cd5c7;
-  --ivory: #f2f2ed;
+  --navy: #1c1d22;
+  --blue: #0e7596;
+  --mint: #2c9d82;
+  --ivory: #f6f6f4;
 
-  --radius: 0.5rem;
+  --radius: 0.375rem;
   --background: #ffffff;
-  --foreground: #1a1d24;
+  --foreground: #1c1d22;
   --card: #ffffff;
-  --card-foreground: #1a1d24;
+  --card-foreground: #1c1d22;
   --popover: #ffffff;
-  --popover-foreground: #1a1d24;
-  --primary: var(--blue);
+  --popover-foreground: #1c1d22;
+  --primary: var(--navy);
   --primary-foreground: #ffffff;
   --secondary: var(--ivory);
   --secondary-foreground: var(--navy);
   --muted: var(--ivory);
-  --muted-foreground: #74778a;
-  --accent: #e7f4f8;
+  --muted-foreground: #5c5e68;
+  --accent: #f1f1ee;
   --accent-foreground: var(--navy);
   --destructive: #e5484d;
-  --border: #e4e4df;
-  --input: #dcdcd6;
+  --border: #ececea;
+  --input: #d8d8d4;
   --ring: var(--blue);
 }
 

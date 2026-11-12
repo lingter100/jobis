@@ -30,9 +30,9 @@ const STATUS_TABS: ReportStatus[] = ["RECEIVED", "RESOLVED", "REJECTED"];
 const TARGET_TYPES: ReportTargetType[] = ["POST", "COMMENT", "MEMBER"];
 
 const STATUS_STYLE: Record<ReportStatus, string> = {
-  RECEIVED: "bg-red-50 text-red-700",
-  RESOLVED: "bg-primary/10 text-primary",
-  REJECTED: "bg-[#eee] text-[#777]",
+  RECEIVED: "bg-[#fbeeea] text-[#b0452f]",
+  RESOLVED: "bg-[#f1f1ee] text-primary",
+  REJECTED: "bg-[#f1f1ee] text-[#5c5e68]",
 };
 
 const ACTION_LABEL: Record<ReportAction, string> = {
@@ -101,7 +101,7 @@ export function AdminReportManager() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">신고 관리</h1>
+      <h1 className="text-[15px] font-semibold text-navy">신고 관리</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         같은 대상에 들어온 신고를 묶어 한 번에 처리해요. 숨긴 글·댓글은 커뮤니티에서 바로 빠지고,
         숨긴 댓글은 글의 댓글 수에서도 빠져요.
@@ -123,7 +123,7 @@ export function AdminReportManager() {
                 "rounded-full border px-3 py-1.5 text-sm",
                 status === value
                   ? "border-navy bg-navy text-white"
-                  : "border-[#ddd] bg-white text-[#555] hover:bg-ivory",
+                  : "border-[#e2e2de] bg-white text-[#5c5e68] hover:bg-[#f6f6f4]",
               )}
             >
               {REPORT_STATUS_LABEL[value]}
@@ -148,39 +148,39 @@ export function AdminReportManager() {
       </div>
 
       <div className="mt-4 grid gap-6 lg:grid-cols-[360px_1fr]">
-        <div className="rounded border border-[#e5e5e5] bg-white">
+        <div className="rounded border border-[#ececea] bg-white">
           {listError && (
-            <p role="alert" className="px-4 py-3 text-sm text-red-700">
+            <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
               {listError}
             </p>
           )}
           {!listError && items.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm text-[#777]">해당하는 신고가 없어요.</p>
+            <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">해당하는 신고가 없어요.</p>
           )}
           <ul>
             {items.map((item) => (
-              <li key={bundleKey(item)} className="border-b border-[#f0f0f0] last:border-b-0">
+              <li key={bundleKey(item)} className="border-b border-[#f0f0ee] last:border-b-0">
                 <button
                   type="button"
                   onClick={() => setSelected(item)}
                   className={cn(
-                    "block w-full px-4 py-3 text-left hover:bg-ivory",
-                    selected && bundleKey(selected) === bundleKey(item) && "bg-ivory",
+                    "block w-full px-4 py-3 text-left hover:bg-[#f6f6f4]",
+                    selected && bundleKey(selected) === bundleKey(item) && "bg-[#f6f6f4]",
                   )}
                 >
                   <span className="flex items-center gap-2">
-                    <span className="rounded bg-navy/10 px-2 py-0.5 text-xs font-semibold text-navy">
+                    <span className="rounded bg-[#f1f1ee] px-2 py-0.5 text-xs font-semibold text-navy">
                       {REPORT_TARGET_LABEL[item.targetType]}
                     </span>
                     <TargetState bundle={item} />
-                    <span className="ml-auto text-xs font-semibold text-red-700">
+                    <span className="ml-auto text-xs font-semibold text-[#b0452f]">
                       신고 {item.reportCount}건
                     </span>
                   </span>
-                  <span className="mt-1 block truncate text-sm text-[#333]">
+                  <span className="mt-1 block truncate text-sm text-[#1c1d22]">
                     {item.target.exists ? item.target.summary : "삭제된 대상"}
                   </span>
-                  <span className="mt-0.5 block text-xs text-[#888]">
+                  <span className="mt-0.5 block text-xs text-[#8a8c95]">
                     마지막 신고 {formatDateTime(item.lastReportedAt)}
                   </span>
                 </button>
@@ -188,7 +188,7 @@ export function AdminReportManager() {
             ))}
           </ul>
           {hasNext && (
-            <div className="border-t border-[#e5e5e5] p-3 text-center">
+            <div className="border-t border-[#ececea] p-3 text-center">
               <Button variant="outline" size="sm" onClick={() => void loadPage(page + 1)}>
                 더 보기
               </Button>
@@ -196,9 +196,9 @@ export function AdminReportManager() {
           )}
         </div>
 
-        <div className="rounded border border-[#e5e5e5] bg-white p-5">
+        <div className="rounded border border-[#ececea] bg-white p-5">
           {selected === null ? (
-            <p className="py-16 text-center text-sm text-[#777]">왼쪽에서 신고를 골라 주세요.</p>
+            <p className="py-16 text-center text-sm text-[#5c5e68]">왼쪽에서 신고를 골라 주세요.</p>
           ) : (
             <BundleDetail
               key={bundleKey(selected)}
@@ -220,7 +220,7 @@ function TargetState({ bundle }: { bundle: Pick<ReportBundle, "targetType" | "ta
   if (bundle.targetType === "MEMBER") {
     return target.memberStatus ? <MemberStatusBadge status={target.memberStatus} /> : null;
   }
-  const badgeClass = "rounded bg-[#eee] px-2 py-0.5 text-xs font-semibold text-[#777]";
+  const badgeClass = "rounded bg-[#f1f1ee] px-2 py-0.5 text-xs font-semibold text-[#5c5e68]";
   if (!target.hidden && !target.authorDeleted) return null;
   return (
     <>
@@ -259,12 +259,12 @@ function BundleDetail({
 
   if (error && !detail) {
     return (
-      <p role="alert" className="text-sm text-red-700">
+      <p role="alert" className="text-sm text-[#b0452f]">
         {error}
       </p>
     );
   }
-  if (!detail) return <p className="text-sm text-[#777]">불러오는 중...</p>;
+  if (!detail) return <p className="text-sm text-[#5c5e68]">불러오는 중...</p>;
 
   const { target } = detail;
   const actions: ReportAction[] = [];
@@ -287,18 +287,18 @@ function BundleDetail({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="flex items-center gap-2">
-            <span className="rounded bg-navy/10 px-2 py-0.5 text-xs font-semibold text-navy">
+            <span className="rounded bg-[#f1f1ee] px-2 py-0.5 text-xs font-semibold text-navy">
               {REPORT_TARGET_LABEL[targetType]} #{targetId}
             </span>
             <TargetState bundle={detail} />
             {detail.pendingCount > 0 && (
-              <span className="text-xs font-semibold text-red-700">
+              <span className="text-xs font-semibold text-[#b0452f]">
                 접수 {detail.pendingCount}건
               </span>
             )}
           </p>
           {target.memberId !== null && (
-            <p className="mt-1 text-xs text-[#888]">
+            <p className="mt-1 text-xs text-[#8a8c95]">
               {targetType === "MEMBER" ? "신고된 회원" : "작성자"} {target.memberNickname} ·{" "}
               {target.memberEmail && (
                 <RevealableEmail
@@ -330,18 +330,18 @@ function BundleDetail({
       </div>
 
       {targetType !== "MEMBER" && (
-        <div className="rounded bg-[#fafafa] px-4 py-3">
+        <div className="rounded bg-[#f6f6f4] px-4 py-3">
           {!target.exists ? (
-            <p className="text-sm text-[#777]">대상이 남아 있지 않아요.</p>
+            <p className="text-sm text-[#5c5e68]">대상이 남아 있지 않아요.</p>
           ) : (
             <>
-              <p className="text-xs text-[#888]">
+              <p className="text-xs text-[#8a8c95]">
                 {targetType === "POST" ? "글" : `댓글 · 글 "${detail.postTitle ?? ""}"`}
               </p>
               {targetType === "POST" && (
-                <p className="mt-1 font-semibold text-[#222]">{target.summary}</p>
+                <p className="mt-1 font-semibold text-[#1c1d22]">{target.summary}</p>
               )}
-              <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#333]">
+              <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#1c1d22]">
                 {detail.body}
               </p>
             </>
@@ -349,12 +349,12 @@ function BundleDetail({
         </div>
       )}
 
-      <div className="border-t border-[#f0f0f0] pt-4">
-        <p className="text-sm font-medium text-[#333]">신고 {detail.reports.length}건</p>
+      <div className="border-t border-[#f0f0ee] pt-4">
+        <p className="text-sm font-medium text-[#1c1d22]">신고 {detail.reports.length}건</p>
         <ul className="mt-2 space-y-2">
           {detail.reports.map((report) => (
-            <li key={report.id} className="rounded border border-[#f0f0f0] px-3 py-2">
-              <p className="flex flex-wrap items-center gap-2 text-xs text-[#888]">
+            <li key={report.id} className="rounded border border-[#f0f0ee] px-3 py-2">
+              <p className="flex flex-wrap items-center gap-2 text-xs text-[#8a8c95]">
                 <span
                   className={cn("rounded px-2 py-0.5 font-semibold", STATUS_STYLE[report.status])}
                 >
@@ -365,7 +365,7 @@ function BundleDetail({
                 {report.handledAt &&
                   ` · 처리 ${report.handledByNickname ?? ""} ${formatDateTime(report.handledAt)}`}
               </p>
-              <p className="mt-1 text-sm whitespace-pre-wrap text-[#333]">{report.reason}</p>
+              <p className="mt-1 text-sm whitespace-pre-wrap text-[#1c1d22]">{report.reason}</p>
             </li>
           ))}
         </ul>
@@ -387,7 +387,7 @@ function BundleDetail({
           }}
         />
       ) : (
-        <p className="rounded bg-[#f5f5f5] px-4 py-3 text-sm text-[#555]">
+        <p className="rounded bg-[#f6f6f4] px-4 py-3 text-sm text-[#5c5e68]">
           처리할 접수 신고가 없어요.
           {targetType === "MEMBER" &&
             target.memberStatus === "SUSPENDED" &&
@@ -428,7 +428,7 @@ function ActionBar({
   };
 
   return (
-    <div className="space-y-2 border-t border-[#f0f0f0] pt-4">
+    <div className="space-y-2 border-t border-[#f0f0ee] pt-4">
       {active === null ? (
         <div className="flex flex-wrap gap-2">
           {actions.map((action) => (
@@ -485,7 +485,7 @@ function ActionBar({
           <Button variant="ghost" size="sm" disabled={pending} onClick={() => setActive(null)}>
             취소
           </Button>
-          <p className="w-full text-xs text-[#888]">
+          <p className="w-full text-xs text-[#8a8c95]">
             {active === "suspend-member"
               ? sanctionType === "WARNING"
                 ? "경고는 기록만 남기고 글·댓글은 숨기지 않아요. 접수 신고는 조치 완료로 닫혀요."
@@ -499,7 +499,7 @@ function ActionBar({
         </div>
       )}
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}

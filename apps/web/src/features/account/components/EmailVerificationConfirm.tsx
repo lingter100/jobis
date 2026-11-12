@@ -60,15 +60,18 @@ export function EmailVerificationConfirm() {
 
   return (
     <AccountSecurityCard title="이메일 인증">
-      <p className="text-sm leading-6 text-[#555]">
+      <p className="text-[13px] leading-6 text-[#5c5e68]">
         이메일 인증은 아래 버튼을 누를 때 완료됩니다. 링크는 한 번만 사용할 수 있습니다.
       </p>
       {error && (
-        <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p
+          role="alert"
+          className="mt-4 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {error}
         </p>
       )}
-      <Button disabled={pending} onClick={confirm} className="mt-6 h-11 w-full">
+      <Button disabled={pending} onClick={confirm} className="mt-5 h-9">
         {pending ? "인증 중..." : "이메일 인증 완료"}
       </Button>
     </AccountSecurityCard>
@@ -106,8 +109,8 @@ function VerificationResult({ outcome }: { outcome: VerificationOutcome }) {
   const result = VERIFICATION_RESULTS[outcome];
   return (
     <AccountSecurityCard title={result.title}>
-      <p className="text-sm leading-6 text-[#555]">{result.message}</p>
-      <Button asChild className="mt-6 h-11 w-full">
+      <p className="text-[13px] leading-6 text-[#5c5e68]">{result.message}</p>
+      <Button asChild className="mt-5 h-9">
         <Link href={ROUTES.account}>{result.action}</Link>
       </Button>
     </AccountSecurityCard>

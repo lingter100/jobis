@@ -185,3 +185,4 @@
 | [0157 · develop-demo-material-boundary](0157-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
 | [0158](0158-rerank-distilled-ranker-split.md) | AI 정밀 추천의 순위는 증류 리랭커, 설명은 8B로 분리 | 승인 |
 | [0158 · paused-form-manual-handoff](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
+| [0159](0159-desktop-app-frame-and-companion.md) | 데스크톱 앱 화면 구조와 진행 알림 상주 방식 | 승인 |

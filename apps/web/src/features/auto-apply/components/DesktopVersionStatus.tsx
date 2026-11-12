@@ -73,20 +73,20 @@ function VersionCheck({ version, onRetry }: { version: string | null; onRetry: (
     error: "버전을 확인할 수 없습니다",
   };
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-sm">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-[13px]">
       <div className="min-w-0 flex-1 basis-60">
-        <p role="status" className="font-semibold text-[#333]">
+        <p role="status" className="font-semibold text-[#1c1d22]">
           {messages[state.status]}
         </p>
-        <p className="mt-0.5 text-xs break-words text-[#555]">
+        <p className="mt-0.5 text-xs break-words text-[#8a8c95]">
           현재 버전: {version || "확인 불가"}
           {"release" in state && ` · 최신 버전: ${state.release.version}`}
         </p>
         {state.status === "error" && (
-          <p className="mt-1 text-xs text-[#555]">인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>
+          <p className="mt-1 text-xs text-[#5c5e68]">인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>
         )}
         {state.status === "outdated" && (
-          <p className="mt-1 text-xs text-[#555]">
+          <p className="mt-1 text-xs text-[#5c5e68]">
             다운로드 후 현재 앱을 종료하고 새 파일을 실행해 주세요.
           </p>
         )}
@@ -96,7 +96,7 @@ function VersionCheck({ version, onRetry }: { version: string | null; onRetry: (
           href={state.release.downloadUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 font-semibold text-white sm:w-auto"
+          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] sm:w-auto"
         >
           <Download aria-hidden className="size-4" />
           최신 버전 다운로드
@@ -106,7 +106,7 @@ function VersionCheck({ version, onRetry }: { version: string | null; onRetry: (
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 px-3 py-2 text-primary"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-medium text-[#3c3e47] hover:bg-[#f6f6f4]"
         >
           <RefreshCw aria-hidden className="size-3.5" />
           다시 확인

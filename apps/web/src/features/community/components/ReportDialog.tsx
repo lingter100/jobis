@@ -116,7 +116,7 @@ export function ReportDialog({
                   reset();
                   onOpenChange(false);
                 }}
-                className="h-10 rounded bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90"
+                className="h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
               >
                 확인
               </button>
@@ -141,8 +141,8 @@ export function ReportDialog({
                   className={cn(
                     "flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2.5 text-sm",
                     category === reason
-                      ? "border-primary/50 bg-accent"
-                      : "border-[#eee] hover:bg-[#fafafa]",
+                      ? "border-[#1c1d22] bg-[#f6f6f4]"
+                      : "border-[#ececea] hover:bg-[#f6f6f4]",
                   )}
                 >
                   <input
@@ -162,7 +162,7 @@ export function ReportDialog({
             </fieldset>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="community-report-detail" className="text-sm text-[#555]">
+              <label htmlFor="community-report-detail" className="text-sm text-[#5c5e68]">
                 상세 내용 {category === "기타" ? "(필수)" : "(선택)"}
               </label>
               <Textarea
@@ -173,13 +173,13 @@ export function ReportDialog({
                 placeholder="어떤 점이 문제인지 적어 주세요."
                 className="[field-sizing:fixed] min-h-20 resize-y"
               />
-              <span className="self-end text-xs text-[#999]">
+              <span className="self-end text-xs text-[#8a8c95]">
                 {detail.length}/{detailMax}
               </span>
             </div>
 
             {error && (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="text-sm text-[#b0452f]">
                 {error}
               </p>
             )}
@@ -191,14 +191,14 @@ export function ReportDialog({
                   reset();
                   onOpenChange(false);
                 }}
-                className="h-10 rounded border border-[#e5e5e5] px-5 text-sm text-[#333] hover:bg-[#f5f5f5]"
+                className="h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
               >
                 취소
               </button>
               <button
                 type="submit"
                 disabled={pending}
-                className="h-10 rounded bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+                className="h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
               >
                 {pending ? "신고 중…" : "신고"}
               </button>

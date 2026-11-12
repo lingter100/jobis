@@ -120,19 +120,19 @@ export function TopicInput({
 
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-sm font-medium text-[#333]">
-        주제 <span className="font-normal text-[#999]">(선택)</span>
+      <label htmlFor={id} className="text-[13px] font-medium text-[#5c5e68]">
+        주제 <span className="font-normal text-[#8a8c95]">(선택)</span>
       </label>
 
       {value ? (
         <div className="flex">
-          <span className="inline-flex h-9 items-center gap-1 rounded-full border border-primary/40 bg-accent pr-1 pl-3.5 text-sm font-semibold text-primary">
+          <span className="inline-flex h-9 items-center gap-1 rounded-full bg-[#f1f1ee] pr-1 pl-3.5 text-[13px] font-semibold text-[#1c1d22]">
             {value}
             <button
               type="button"
               aria-label={`주제 ${value} 해제`}
               onClick={() => onChange(null)}
-              className="grid size-7 place-items-center rounded-full hover:bg-primary/10"
+              className="grid size-7 place-items-center rounded-full hover:bg-[#f1f1ee]"
             >
               <X aria-hidden className="size-3.5" />
             </button>
@@ -162,14 +162,14 @@ export function TopicInput({
             maxLength={COMMUNITY_LIMITS.topicNameMax}
             placeholder="기업·직무·면접 등 (예: 삼성전자)"
             autoComplete="off"
-            className="h-11"
+            className="h-9"
           />
           {showList && (
             <ul
               id={listId}
               role="listbox"
               aria-label="주제 추천"
-              className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-[#e5e5e5] bg-white p-1 shadow-md"
+              className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-[#ececea] bg-white p-1"
             >
               {options.map((option, index) => (
                 <li
@@ -185,13 +185,13 @@ export function TopicInput({
                   onMouseEnter={() => setActive(index)}
                   className={cn(
                     "flex h-9 cursor-pointer items-center justify-between gap-3 rounded px-3 text-sm",
-                    index === active ? "bg-[#f5f5f5]" : "",
+                    index === active ? "bg-[#f6f6f4]" : "",
                   )}
                 >
                   {option.kind === "existing" ? (
                     <>
-                      <span className="truncate text-[#333]">{option.topic.name}</span>
-                      <span className="shrink-0 text-xs text-[#999]">
+                      <span className="truncate text-[#1c1d22]">{option.topic.name}</span>
+                      <span className="shrink-0 text-xs text-[#8a8c95]">
                         글 {option.topic.postCount.toLocaleString("ko-KR")}
                       </span>
                     </>
@@ -208,7 +208,7 @@ export function TopicInput({
       )}
 
       {message && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-red-600">
+        <p id={`${id}-error`} role="alert" className="text-sm text-[#b0452f]">
           {message}
         </p>
       )}

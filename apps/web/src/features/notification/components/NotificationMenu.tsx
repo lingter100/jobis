@@ -188,7 +188,7 @@ function MemberNotifications() {
         }}
         className="relative flex size-8 items-center justify-center"
       >
-        <Bell aria-hidden className="size-6 text-[#777]" strokeWidth={1.75} />
+        <Bell aria-hidden className="size-5 text-[#5c5e68]" strokeWidth={1.75} />
         {page.unreadCount > 0 && (
           <span aria-hidden className="absolute top-0.5 right-1 size-2 rounded-full bg-primary" />
         )}
@@ -197,18 +197,18 @@ function MemberNotifications() {
         <div
           role="dialog"
           aria-label="알림 목록"
-          className="fixed top-[60px] right-2 z-50 flex max-h-[min(560px,80dvh)] w-[min(360px,calc(100vw-16px))] flex-col overflow-hidden rounded-lg border border-[#ddd] bg-white shadow-lg md:absolute md:top-full md:right-0 md:mt-3"
+          className="fixed top-[60px] right-2 z-50 flex max-h-[min(560px,80dvh)] w-[min(360px,calc(100vw-16px))] flex-col overflow-hidden rounded-md border border-[#ececea] bg-white md:absolute md:top-full md:right-0 md:mt-3"
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-[#ddd] px-4 py-3">
-            <h2 className="font-semibold text-[#222]">
+          <div className="flex shrink-0 items-center justify-between border-b border-[#ececea] px-4 py-2.5">
+            <h2 className="text-[13px] font-semibold text-[#5c5e68]">
               알림{" "}
-              {page.unreadCount > 0 && <span className="text-primary">{page.unreadCount}</span>}
+              {page.unreadCount > 0 && <span className="text-[#0e7596]">{page.unreadCount}</span>}
             </h2>
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 disabled={loading || Boolean(busy)}
-                className="text-xs text-primary underline disabled:opacity-50"
+                className="text-xs text-[#5c5e68] underline underline-offset-2 hover:text-[#1c1d22] disabled:opacity-50"
                 onClick={() => void load()}
               >
                 새로고침
@@ -219,25 +219,31 @@ function MemberNotifications() {
             </div>
           </div>
           {error && (
-            <p role="alert" className="border-b bg-red-50 px-4 py-3 text-sm text-red-800">
+            <p
+              role="alert"
+              className="border-b border-[#ececea] bg-[#fbeeea] px-4 py-2 text-[13px] text-[#b0452f]"
+            >
               {error}
             </p>
           )}
           {notice && (
-            <div role="status" className="border-b bg-accent px-4 py-3 text-sm text-navy">
+            <div
+              role="status"
+              className="border-b border-[#ececea] bg-[#f6f6f4] px-4 py-2 text-[13px] text-[#5c5e68]"
+            >
               <p>{notice.message}</p>
               {notice.postingId && (
                 <Link
                   href={ROUTES.jobView(notice.postingId)}
                   onClick={() => setOpen(false)}
-                  className="mt-2 inline-block text-primary underline"
+                  className="mt-1 inline-block font-semibold text-[#1c1d22] underline"
                 >
                   공고 상세 확인
                 </Link>
               )}
             </div>
           )}
-          <ul className="min-h-0 flex-1 overflow-y-auto bg-[#fafafa]">
+          <ul className="min-h-0 flex-1 overflow-y-auto bg-white">
             {page.items.map((item) => (
               <li key={item.id}>
                 <button
@@ -245,30 +251,32 @@ function MemberNotifications() {
                   disabled={Boolean(busy)}
                   onClick={() => void select(item)}
                   className={cn(
-                    "flex w-full flex-col border-b border-[#eee] px-4 py-3 text-left hover:bg-accent disabled:opacity-60",
-                    item.readAt ? "bg-white" : "bg-accent/40",
+                    "flex w-full flex-col border-b border-[#f0f0ee] px-4 py-3 text-left hover:bg-[#f1f1ee] disabled:opacity-60",
+                    item.readAt ? "bg-white" : "bg-[#f6f6f4]",
                   )}
                 >
                   <span className="flex w-full items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-primary">
+                    <span className="text-xs font-semibold text-[#5c5e68]">
                       {NOTIFICATION_LABELS[item.type]}
                     </span>
-                    <span className="text-xs text-[#777]">
+                    <span className="text-xs text-[#8a8c95]">
                       {busy === item.id ? "처리 중…" : item.readAt ? "읽음" : "읽지 않음"}
                     </span>
                   </span>
-                  <span className="mt-1 text-sm font-semibold text-[#333]">{item.title}</span>
-                  <span className="mt-1 text-sm text-[#555]">{item.message}</span>
-                  <time dateTime={item.createdAt} className="mt-2 text-xs text-[#777]">
+                  <span className="mt-1 text-sm font-semibold text-[#1c1d22]">{item.title}</span>
+                  <span className="mt-0.5 text-[13px] leading-5 text-[#5c5e68]">
+                    {item.message}
+                  </span>
+                  <time dateTime={item.createdAt} className="mt-1.5 text-xs text-[#8a8c95]">
                     {formatDateTime(item.createdAt)}
                   </time>
                 </button>
               </li>
             ))}
             {!loading && !error && !page.items.length && (
-              <li className="px-4 py-16 text-center text-sm text-[#777]">
+              <li className="px-4 py-16 text-center text-[13px] text-[#5c5e68]">
                 아직 받은 알림이 없습니다.
-                <span className="mt-2 block text-xs text-[#999]">
+                <span className="mt-2 block text-xs text-[#8a8c95]">
                   즐겨찾기한 공고는 마감 3일 전에 알려 드려요.
                   <br />
                   수시·마감 미정 공고는 알림이 없어요.
@@ -277,7 +285,7 @@ function MemberNotifications() {
             )}
           </ul>
           {loading && (
-            <p role="status" className="px-4 py-3 text-center text-sm text-[#777]">
+            <p role="status" className="px-4 py-3 text-center text-[13px] text-[#8a8c95]">
               알림을 불러오는 중입니다…
             </p>
           )}
@@ -286,7 +294,7 @@ function MemberNotifications() {
               type="button"
               disabled={Boolean(busy)}
               onClick={() => void load(page.items.length)}
-              className="border-t px-4 py-3 text-sm text-primary"
+              className="border-t border-[#ececea] px-4 py-2.5 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
             >
               이전 알림 더 보기
             </button>

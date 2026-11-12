@@ -7,6 +7,7 @@ import { Check, Crown } from "lucide-react";
 import { Container } from "@/components/common/Container";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
+import { PageHead } from "@/components/layout/PageHead";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import {
   createMembershipOrder,
@@ -20,7 +21,7 @@ import { TestPaymentNotice } from "@/features/membership/components/TestPaymentN
 import { TossCheckout } from "@/features/membership/components/TossCheckout";
 import { KST_DATE_TIME, WON } from "@/features/membership/format";
 
-const CARD = "rounded-2xl border border-[#e1e7ed] bg-white px-5 py-6 shadow-sm md:px-8 md:py-8";
+const CARD = "rounded-md border border-[#ececea] bg-white px-5 py-5";
 
 /** 등급 비교와 PLUS 이용권 테스트 결제 (SC-41, WF-MEM-02). 등급 비교는 로그인 없이 본다. */
 export function MembershipPage() {
@@ -77,18 +78,18 @@ export function MembershipPage() {
   }
 
   return (
-    <div className="flex flex-1 bg-[#fafafa] py-10 md:py-14">
-      <Container size="content" className="max-w-[760px]">
-        <h1 className="text-2xl font-bold text-[#222] md:text-3xl">멤버십</h1>
-        <p className="mt-2 text-sm text-[#555]">
+    <div className="flex flex-1 flex-col bg-white pb-14 text-[#1c1d22]">
+      <PageHead title="멤버십" />
+      <Container size="content" className="mx-0 max-w-[760px] px-5 md:px-5">
+        <p className="mt-5 text-[13px] leading-[1.6] text-[#5c5e68]">
           등급에 따라 하루에 쓸 수 있는 AI 초안·첨삭 횟수가 달라집니다. 사용량은 한국 시간 0시에
           초기화됩니다.
         </p>
         <TestPaymentNotice className="mt-5" />
 
         {plansError && (
-          <div className="mt-6 flex items-center justify-between gap-3 rounded-lg bg-red-50 px-4 py-3">
-            <p className="text-sm text-red-700" role="alert">
+          <div className="mt-5 flex items-center justify-between gap-3 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2">
+            <p className="text-[13px] text-[#b0452f]" role="alert">
               {plansError}
             </p>
             <Button variant="outline" size="sm" onClick={() => setReloadKey((key) => key + 1)}>
@@ -97,37 +98,42 @@ export function MembershipPage() {
           </div>
         )}
         {!plans && !plansError && (
-          <p role="status" className="mt-6 text-sm text-[#777]">
+          <p role="status" className="mt-5 text-[13px] text-[#8a8c95]">
             등급 정보를 불러오는 중입니다.
           </p>
         )}
 
         {free && plus && (
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <div className="mt-5 grid gap-3 md:grid-cols-2">
             <section aria-labelledby="plan-free" className={CARD}>
-              <h2 id="plan-free" className="text-lg font-bold text-[#222]">
+              <h2 id="plan-free" className="text-[13px] font-semibold text-[#5c5e68]">
                 FREE
               </h2>
-              <p className="mt-1 text-2xl font-bold text-[#222]">무료</p>
-              <ul className="mt-4 space-y-2 text-sm text-[#444]">
+              <p className="mt-1 text-[19px] font-[650] tracking-[-0.01em]">무료</p>
+              <ul className="mt-3 space-y-1.5 text-[13px] text-[#1c1d22]">
                 <LimitItem label="AI 초안" value={free.dailyLimits.DRAFT} />
                 <LimitItem label="AI 첨삭" value={free.dailyLimits.REVISION} />
               </ul>
             </section>
-            <section aria-labelledby="plan-plus" className={`${CARD} border-primary/40`}>
-              <h2 id="plan-plus" className="flex items-center gap-1 text-lg font-bold text-primary">
-                <Crown aria-hidden className="size-5" />
+            <section aria-labelledby="plan-plus" className={`${CARD} border-[#1c1d22]`}>
+              <h2
+                id="plan-plus"
+                className="flex items-center gap-1 text-[13px] font-semibold text-[#1c1d22]"
+              >
+                <Crown aria-hidden className="size-4" />
                 PLUS
               </h2>
-              <p className="mt-1 text-2xl font-bold text-[#222]">
+              <p className="mt-1 text-[19px] font-[650] tracking-[-0.01em] tabular-nums">
                 {WON.format(plus.price)}원
-                <span className="ml-1 text-sm font-medium text-[#777]">/ {plus.periodDays}일</span>
+                <span className="ml-1 text-[13px] font-normal text-[#8a8c95]">
+                  / {plus.periodDays}일
+                </span>
               </p>
-              <ul className="mt-4 space-y-2 text-sm text-[#444]">
+              <ul className="mt-3 space-y-1.5 text-[13px] text-[#1c1d22]">
                 <LimitItem label="AI 초안" value={plus.dailyLimits.DRAFT} />
                 <LimitItem label="AI 첨삭" value={plus.dailyLimits.REVISION} />
               </ul>
-              <p className="mt-4 text-xs leading-5 text-[#777]">
+              <p className="mt-3 text-xs leading-5 text-[#8a8c95]">
                 자동으로 다시 결제되지 않는 {plus.periodDays}일 이용권입니다. 이미 PLUS면 남은 기간
                 뒤에 이어 붙습니다.
               </p>
@@ -136,21 +142,21 @@ export function MembershipPage() {
         )}
 
         {plans && plus && (
-          <section aria-label="PLUS 이용권 구매" className={`${CARD} mt-6`}>
+          <section aria-label="PLUS 이용권 구매" className={`${CARD} mt-3`}>
             {current?.plan === "PLUS" && current.plusEndsAt && (
-              <p className="mb-4 text-sm text-[#555]">
+              <p className="mb-4 text-[13px] text-[#5c5e68]">
                 지금 PLUS를 이용 중입니다. {KST_DATE_TIME.format(new Date(current.plusEndsAt))}까지
                 이용할 수 있습니다.
               </p>
             )}
             {status === "loading" && (
-              <p role="status" className="text-sm text-[#777]">
+              <p role="status" className="text-[13px] text-[#8a8c95]">
                 로그인 상태를 확인하는 중입니다.
               </p>
             )}
             {(status === "guest" || status === "unavailable") && (
               <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm text-[#555]">
+                <p className="text-[13px] text-[#5c5e68]">
                   로그인하면 PLUS 이용권을 테스트 결제할 수 있습니다.
                 </p>
                 <Button asChild>
@@ -159,19 +165,23 @@ export function MembershipPage() {
               </div>
             )}
             {status === "authenticated" && !plans.paymentAvailable && (
-              <p className="text-sm text-[#555]">지금은 테스트 결제를 사용할 수 없습니다.</p>
+              <p className="text-[13px] text-[#5c5e68]">지금은 테스트 결제를 사용할 수 없습니다.</p>
             )}
             {status === "authenticated" && plans.paymentAvailable && !order && (
               <>
                 {orderError && (
                   <p
                     role="alert"
-                    className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"
+                    className="mb-4 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
                   >
                     {orderError}
                   </p>
                 )}
-                <Button onClick={startOrder} disabled={ordering} className="h-12 w-full text-base">
+                <Button
+                  onClick={startOrder}
+                  disabled={ordering}
+                  className="h-9 w-full text-[13px] font-semibold"
+                >
                   {ordering
                     ? "주문을 만드는 중..."
                     : current?.plan === "PLUS"
@@ -184,11 +194,11 @@ export function MembershipPage() {
           </section>
         )}
 
-        <p className="mt-6 text-sm text-[#777]">
+        <p className="mt-5 text-[13px] text-[#5c5e68]">
           결제 내역은{" "}
           <Link
             href={ROUTES.account}
-            className="font-semibold text-primary underline-offset-4 hover:underline"
+            className="font-semibold text-[#1c1d22] underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
           >
             내 계정
           </Link>
@@ -202,7 +212,7 @@ export function MembershipPage() {
 function LimitItem({ label, value }: { label: string; value: number }) {
   return (
     <li className="flex items-center gap-2">
-      <Check aria-hidden className="size-4 text-primary" />
+      <Check aria-hidden className="size-3.5 text-[#2c9d82]" />
       {label} 하루 {value}회
     </li>
   );

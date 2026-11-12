@@ -1,8 +1,8 @@
 .posting {
   min-width: 0;
-  color: #333;
-  font-size: 15px;
-  line-height: 1.85;
+  color: #1c1d22;
+  font-size: 14px;
+  line-height: 1.75;
 }
 .toolbar {
   display: flex;
@@ -13,14 +13,13 @@
   font-size: 12px;
 }
 .toolbar > span {
-  border: 1px solid #d8e6e1;
-  background: #f0f7f4;
-  color: #33594b;
-  border-radius: 4px;
-  padding: 3px 10px;
+  background: #f1f1ee;
+  color: #5c5e68;
+  border-radius: 999px;
+  padding: 2px 10px;
 }
 .toolbar a {
-  color: #666;
+  color: #5c5e68;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -29,27 +28,29 @@
   scroll-margin-top: 120px;
 }
 .section h3 {
-  font-size: 19px;
+  font-size: 15px;
   line-height: 1.4;
-  font-weight: 700;
-  margin-bottom: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
 }
 .table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  border-top: 2px solid #333;
+  border-top: 1px solid #ececea;
 }
 .table th,
 .table td {
-  border: 1px solid #ddd;
-  padding: 12px 20px;
+  border: 1px solid #ececea;
+  padding: 10px 14px;
   vertical-align: middle;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .table th {
-  background: #f5f6f8;
+  background: #f6f6f4;
+  color: #5c5e68;
+  font-size: 13px;
   text-align: left;
   font-weight: 600;
 }
@@ -63,14 +64,14 @@
   display: block;
   width: fit-content;
   max-width: 100%;
-  color: #536a61;
-  background: #f0f5f2;
+  color: #5c5e68;
+  background: #f1f1ee;
   padding: 1px 5px;
   margin-bottom: 3px;
   font-size: 11px;
 }
 .unknown {
-  color: #929292;
+  color: #8a8c95;
   font-size: 13px;
 }
 .roles {
@@ -82,23 +83,26 @@
 .roles select {
   min-width: 0;
   flex: 1;
-  border: 1px solid #ddd;
+  border: 1px solid #e2e2de;
   padding: 6px 10px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 .notice {
-  padding: 24px 16px;
-  background: #f7f7f4;
-  color: #666;
-  font-size: 14px;
+  padding: 8px 14px;
+  border: 1px solid #ececea;
+  border-radius: 6px;
+  background: #f6f6f4;
+  color: #5c5e68;
+  font-size: 13px;
 }
 .notice button {
   display: block;
-  margin-top: 12px;
-  border: 1px solid #ccc;
+  margin-top: 8px;
+  border: 1px solid #d8d8d4;
   padding: 5px 12px;
   background: #fff;
-  border-radius: 4px;
+  border-radius: 6px;
+  font-weight: 600;
   cursor: pointer;
 }
 .image {
@@ -126,6 +130,6 @@
     font-size: 11px;
   }
   .section h3 {
-    font-size: 17px;
+    font-size: 15px;
   }
 }

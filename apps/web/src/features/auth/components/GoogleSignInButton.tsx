@@ -103,7 +103,10 @@ export function GoogleSignInButton({
 
   if (!GOOGLE_CLIENT_ID) {
     return (
-      <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <p
+        role="status"
+        className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]"
+      >
         {action === "link"
           ? "Google 계정 연결이 아직 설정되지 않았습니다."
           : "Google 로그인이 아직 설정되지 않았습니다. 현재는 이메일 로그인을 이용해 주세요."}
@@ -124,7 +127,7 @@ export function GoogleSignInButton({
         }}
       />
       {!scriptReady && !scriptFailed && (
-        <p role="status" className="text-center text-sm text-[#777]">
+        <p role="status" className="text-center text-[13px] text-[#5c5e68]">
           Google 로그인 버튼을 불러오는 중입니다.
         </p>
       )}

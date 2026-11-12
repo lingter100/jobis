@@ -88,7 +88,7 @@ export function AdminMemberManager() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">회원 관리</h1>
+      <h1 className="text-[15px] font-semibold text-navy">회원 관리</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         정지된 회원은 바로 로그아웃되고 기간 정지는 끝나면 자동으로 해제돼요. 경고는 기록만 남아요.
         이메일은 회원 상세에서만 전체를 볼 수 있고, 이력·자소서 같은 개인 자료는 볼 수 없어요.
@@ -107,7 +107,7 @@ export function AdminMemberManager() {
                 "rounded-full border px-3 py-1.5 text-sm",
                 status === tab.value
                   ? "border-navy bg-navy text-white"
-                  : "border-[#ddd] bg-white text-[#555] hover:bg-ivory",
+                  : "border-[#e2e2de] bg-white text-[#5c5e68] hover:bg-[#f6f6f4]",
               )}
             >
               {tab.label}
@@ -130,24 +130,24 @@ export function AdminMemberManager() {
         </form>
       </div>
 
-      <div className="mt-4 rounded border border-[#e5e5e5] bg-white">
+      <div className="mt-4 rounded border border-[#ececea] bg-white">
         {listError && (
-          <p role="alert" className="px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
             {listError}
           </p>
         )}
         {!listError && items.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-[#777]">해당하는 회원이 없어요.</p>
+          <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">해당하는 회원이 없어요.</p>
         )}
         <ul>
           {items.map((member) => (
-            <li key={member.id} className="border-b border-[#f0f0f0] last:border-b-0">
+            <li key={member.id} className="border-b border-[#f0f0ee] last:border-b-0">
               <MemberRow member={member} onChange={updateRow} />
             </li>
           ))}
         </ul>
         {hasNext && (
-          <div className="border-t border-[#e5e5e5] p-3 text-center">
+          <div className="border-t border-[#ececea] p-3 text-center">
             <Button variant="outline" size="sm" onClick={() => void loadPage(page + 1)}>
               더 보기
             </Button>
@@ -171,8 +171,8 @@ function MemberRow({
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2">
           <MemberStatusBadge status={member.status} />
-          <span className="font-medium text-[#222]">{member.nickname}</span>
-          <span className="text-sm break-all text-[#555]">{member.email}</span>
+          <span className="font-medium text-[#1c1d22]">{member.nickname}</span>
+          <span className="text-sm break-all text-[#5c5e68]">{member.email}</span>
           {member.role === "ADMIN" && (
             <span className="rounded bg-navy px-2 py-0.5 text-xs text-white">관리자</span>
           )}
@@ -183,12 +183,12 @@ function MemberRow({
             상세
           </Link>
         </p>
-        <p className="mt-1 text-xs text-[#888]">
+        <p className="mt-1 text-xs text-[#8a8c95]">
           회원 #{member.id} · 가입 {formatDateTime(member.createdAt)}
           {suspension && ` · ${suspension}`}
         </p>
         {member.suspendReason && (
-          <p className="mt-1 text-xs text-red-700">정지 사유: {member.suspendReason}</p>
+          <p className="mt-1 text-xs text-[#b0452f]">정지 사유: {member.suspendReason}</p>
         )}
       </div>
       {member.role === "ADMIN" ? (

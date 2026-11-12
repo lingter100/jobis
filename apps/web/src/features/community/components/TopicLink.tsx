@@ -8,10 +8,10 @@ import type { CommunityTopicRef } from "@/features/community/types";
 export function TopicLink({ topic, signedIn }: { topic: CommunityTopicRef; signedIn: boolean }) {
   return (
     <>
-      <ChevronRight aria-hidden className="size-3.5 shrink-0 text-[#bbb]" />
+      <ChevronRight aria-hidden className="size-3.5 shrink-0 text-[#b5b6bb]" />
       <Link
         href={signedIn ? ROUTES.communityTopic(topic.id) : ROUTES.auth}
-        className="truncate text-[#555] hover:underline"
+        className="truncate text-[#5c5e68] hover:underline"
       >
         <span className="sr-only">주제 </span>
         {topic.name}

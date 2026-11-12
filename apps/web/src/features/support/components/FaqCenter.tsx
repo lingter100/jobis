@@ -61,15 +61,17 @@ export function FaqCenter() {
 
   return (
     <div className="flex-1 bg-white">
-      <section className="mx-auto max-w-[1040px] border-b border-[#e1e7ed] px-4 pt-6 pb-5 text-[#243746] md:pt-8">
-        <p className="mb-2 text-sm font-medium text-primary">잡이스 고객센터</p>
-        <h1 className="text-2xl font-bold tracking-tight">자주 묻는 질문</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">이용 중 궁금한 내용을 검색하거나 문의를 남겨 주세요.</p>
+      <section className="w-full max-w-[768px] border-b border-[#ececea] px-5 pt-5 pb-5 text-[#1c1d22]">
+        <p className="mb-1 text-xs font-medium text-[#8a8c95]">잡이스 고객센터</p>
+        <h2 className="text-[15px] font-semibold">자주 묻는 질문</h2>
+        <p className="mt-1 text-[13px] leading-6 text-[#5c5e68]">
+          이용 중 궁금한 내용을 검색하거나 문의를 남겨 주세요.
+        </p>
         <InquiryDialog
           trigger={
             <button
               type="button"
-              className="mt-4 min-h-11 rounded-lg border border-[#d8e2eb] bg-white px-4 text-sm font-semibold text-[#344054] hover:bg-accent"
+              className="mt-3 h-9 rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
             >
               문의 등록
             </button>
@@ -77,20 +79,20 @@ export function FaqCenter() {
         />
       </section>
 
-      <div className="mx-auto max-w-[1040px] px-4 py-6 md:py-8">
-        <label className="mb-6 flex min-h-12 items-center gap-3 rounded-xl border border-[#d8e2eb] px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
-          <Search aria-hidden className="size-5 text-[#82909f]" />
+      <div className="w-full max-w-[768px] px-5 pt-5 pb-20">
+        <label className="mb-5 flex h-9 items-center gap-2 rounded-md border border-[#e2e2de] px-3 focus-within:border-[#1c1d22] hover:border-[#c9c9c4]">
+          <Search aria-hidden className="size-4 text-[#8a8c95]" />
           <input
             type="search"
             aria-label="자주 묻는 질문 검색"
             placeholder="궁금한 내용을 검색하세요"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="min-w-0 flex-1 text-base outline-none"
+            className="min-w-0 flex-1 text-[13px] text-[#1c1d22] outline-none placeholder:text-[#8a8c95]"
           />
         </label>
-        <h2 className="mb-3 text-sm font-semibold text-[#475467]">주제별로 찾기</h2>
-        <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <h3 className="mb-2 text-[13px] font-semibold text-[#5c5e68]">주제별로 찾기</h3>
+        <ul className="flex flex-wrap gap-1.5">
           {FAQ_CATEGORIES.map((name) => {
             const Icon = CATEGORY_ICON[name];
             return (
@@ -100,13 +102,13 @@ export function FaqCenter() {
                   aria-pressed={category === name}
                   onClick={() => setCategory(category === name ? null : name)}
                   className={cn(
-                    "flex h-20 w-full flex-col items-center justify-center gap-2 rounded-xl border text-sm text-[#344054] focus-visible:outline-2 focus-visible:outline-primary md:h-24",
+                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] focus-visible:outline-2 focus-visible:outline-primary",
                     category === name
-                      ? "border-primary bg-accent font-semibold"
-                      : "border-[#e5e5e5] hover:bg-[#fafafa]",
+                      ? "border-[#1c1d22] bg-[#1c1d22] font-semibold text-white"
+                      : "border-[#e2e2de] text-[#5c5e68] hover:border-[#c9c9c4] hover:bg-[#f6f6f4]",
                   )}
                 >
-                  <Icon aria-hidden className="size-6 text-primary" />
+                  <Icon aria-hidden className="size-3.5" />
                   {FAQ_CATEGORY_LABEL[name]}
                 </button>
               </li>
@@ -114,23 +116,21 @@ export function FaqCenter() {
           })}
         </ul>
 
-        <h2 className="mt-8 mb-5 text-xl font-bold text-[#222]">
+        <h3 className="mt-7 mb-2 text-[13px] font-semibold text-[#5c5e68]">
           자주 묻는 질문
           {category && (
-            <span className="ml-2 text-base font-normal text-[#777]">
-              {FAQ_CATEGORY_LABEL[category]}
-            </span>
+            <span className="ml-2 font-normal text-[#8a8c95]">{FAQ_CATEGORY_LABEL[category]}</span>
           )}
-        </h2>
+        </h3>
         {state === "loading" && (
-          <p className="border-t border-[#e5e5e5] py-10 text-center text-sm text-[#777]">
+          <p className="border-t border-[#ececea] py-10 text-center text-sm text-[#5c5e68]">
             불러오는 중...
           </p>
         )}
         {state === "error" && (
           <div
             role="alert"
-            className="rounded-xl border border-[#e1e7ed] bg-[#f8fafc] px-4 py-8 text-center text-sm text-[#667085]"
+            className="border-t border-[#ececea] py-10 text-center text-[13px] text-[#5c5e68]"
           >
             <p>FAQ를 불러오지 못했어요.</p>
             <button
@@ -139,36 +139,38 @@ export function FaqCenter() {
                 setState("loading");
                 setRevision((value) => value + 1);
               }}
-              className="mt-3 min-h-11 rounded-lg border border-primary/30 bg-white px-4 font-semibold text-primary"
+              className="mt-3 h-9 rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
             >
               다시 불러오기
             </button>
           </div>
         )}
         {state === "ready" && visible.length === 0 && (
-          <p className="border-t border-[#e5e5e5] py-10 text-center text-sm text-[#777]">
+          <p className="border-t border-[#ececea] py-10 text-center text-sm text-[#5c5e68]">
             {keyword || category
               ? "조건에 맞는 질문이 없습니다. 검색어나 카테고리를 바꿔 보세요."
               : "등록된 FAQ가 없습니다. 궁금한 점은 문의 등록으로 보내 주세요."}
           </p>
         )}
-        <ul className={cn(visible.length > 0 && "border-t border-[#e5e5e5]")}>
+        <ul className={cn(visible.length > 0 && "border-t border-[#ececea]")}>
           {visible.map((faq) => (
-            <li key={faq.id} className="border-b border-[#e5e5e5]">
+            <li key={faq.id} className="border-b border-[#f0f0ee]">
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-3.5">
                   <span>
-                    <span className="block text-xs text-[#667085]">
+                    <span className="block text-xs text-[#8a8c95]">
                       {FAQ_CATEGORY_LABEL[faq.category]}
                     </span>
-                    <span className="mt-1 block font-semibold text-[#222]">{faq.question}</span>
+                    <span className="mt-0.5 block text-sm font-semibold text-[#1c1d22]">
+                      {faq.question}
+                    </span>
                   </span>
                   <ChevronDown
                     aria-hidden
-                    className="size-5 shrink-0 text-[#999] transition-transform group-open:rotate-180"
+                    className="size-4 shrink-0 text-[#8a8c95] transition-transform group-open:rotate-180"
                   />
                 </summary>
-                <p className="mb-5 rounded-lg bg-[#fafafa] px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap text-[#555]">
+                <p className="mb-4 border-l-2 border-[#ececea] pl-3.5 text-[13px] leading-6 whitespace-pre-wrap text-[#5c5e68]">
                   {faq.answer}
                 </p>
               </details>

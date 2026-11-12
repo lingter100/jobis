@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { accountApi, accountErrorMessage, type AccountProfile } from "@/features/account/api";
 
 const INPUT =
-  "h-11 w-full rounded-lg border border-[#d8e2eb] px-3 text-base text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/10";
+  "h-9 w-full rounded-md border border-[#e2e2de] px-3 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]";
 
 /** 01012345678 → 010-1234-5678. 형식이 다르면 그대로 둔다. */
 function formatPhone(phone: string | null) {
@@ -56,15 +56,15 @@ export function AccountIdentityForm({
   }
 
   return (
-    <form className="mt-7" onSubmit={submit}>
-      <h2 className="font-semibold text-[#333]">이름·휴대폰 번호</h2>
-      <p className="mt-1 text-xs text-[#777]">
+    <form className="mt-6" onSubmit={submit}>
+      <h3 className="text-[13px] font-semibold text-[#5c5e68]">이름·휴대폰 번호</h3>
+      <p className="mt-1 text-xs text-[#5c5e68]">
         {registered
           ? "아이디(이메일)를 잊었을 때 찾는 데 사용합니다."
           : "아직 등록하지 않았습니다. 등록해 두면 아이디(이메일)를 잊었을 때 찾을 수 있습니다."}
       </p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <label className="text-sm text-[#555]">
+        <label className="text-xs text-[#5c5e68]">
           이름
           <input
             name="realName"
@@ -79,7 +79,7 @@ export function AccountIdentityForm({
             className={`mt-1 ${INPUT}`}
           />
         </label>
-        <label className="text-sm text-[#555]">
+        <label className="text-xs text-[#5c5e68]">
           휴대폰 번호
           <input
             name="phoneNumber"
@@ -103,14 +103,14 @@ export function AccountIdentityForm({
       <button
         type="submit"
         disabled={!changed || saving}
-        className="mt-3 h-11 rounded-md bg-primary px-5 font-semibold text-white disabled:cursor-not-allowed disabled:bg-[#bbb]"
+        className="mt-3 h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:cursor-not-allowed disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
       >
         {saving ? "저장 중..." : registered ? "변경 저장" : "등록"}
       </button>
       {feedback && (
         <p
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`mt-2 text-sm ${feedback.type === "error" ? "text-red-700" : "text-primary"}`}
+          className={`mt-2 text-[13px] ${feedback.type === "error" ? "text-[#b0452f]" : "text-[#1f7a63]"}`}
         >
           {feedback.message}
         </p>

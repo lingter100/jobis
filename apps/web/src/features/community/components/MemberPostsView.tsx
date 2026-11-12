@@ -59,11 +59,13 @@ export function MemberPostsView() {
     return (
       <div>
         <BackLink />
-        <div className="mt-6 rounded-lg border border-[#e5e5e5] px-6 py-16 text-center">
-          <p className="font-semibold text-[#333]">로그인 후 모든 게시글을 읽을 수 있어요!</p>
+        <div className="py-16 text-center">
+          <p className="text-[15px] font-semibold text-[#1c1d22]">
+            로그인 후 모든 게시글을 읽을 수 있어요!
+          </p>
           <Link
             href={ROUTES.auth}
-            className="mt-4 inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90"
+            className="mt-4 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             로그인
           </Link>
@@ -79,7 +81,7 @@ export function MemberPostsView() {
     return (
       <div>
         <BackLink />
-        <div className="py-16 text-center text-sm text-[#777]">
+        <div className="py-16 text-center text-sm text-[#5c5e68]">
           <p>글 목록을 불러오지 못했어요.</p>
           <button
             type="button"
@@ -87,7 +89,7 @@ export function MemberPostsView() {
               setView(null);
               setReloadKey((key) => key + 1);
             }}
-            className="mt-3 h-9 rounded border border-[#e5e5e5] px-4 text-[#333] hover:bg-[#f5f5f5]"
+            className="mt-3 h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             다시 시도
           </button>
@@ -151,27 +153,29 @@ export function MemberPostsView() {
   return (
     <div>
       <BackLink />
-      <h1 className="mt-4 mb-6 text-xl font-bold break-keep text-[#222]">
+      <h2 className="mt-4 mb-6 text-[15px] font-semibold break-keep text-[#1c1d22]">
         {data.member.nickname}님의 글
-      </h1>
+      </h2>
 
       {data.blocked ? (
-        <div className="rounded-lg border border-[#e5e5e5] px-6 py-14 text-center">
-          <p className="font-semibold text-[#333]">차단한 사용자예요.</p>
-          <p className="mt-1 text-sm text-[#777]">차단을 해제하면 이 사용자의 글을 볼 수 있어요.</p>
+        <div className="py-16 text-center">
+          <p className="text-[15px] font-semibold text-[#1c1d22]">차단한 사용자예요.</p>
+          <p className="mt-1 text-sm text-[#5c5e68]">
+            차단을 해제하면 이 사용자의 글을 볼 수 있어요.
+          </p>
           <button
             type="button"
             onClick={unblock}
             disabled={unblocking}
-            className="mt-4 h-10 rounded border border-[#e5e5e5] px-5 text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+            className="mt-4 h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95]"
           >
             {unblocking ? "해제 중…" : "차단 해제"}
           </button>
         </div>
       ) : data.items.length === 0 ? (
-        <p className="py-16 text-center text-sm text-[#777]">아직 쓴 글이 없어요.</p>
+        <p className="py-16 text-center text-sm text-[#5c5e68]">아직 쓴 글이 없어요.</p>
       ) : (
-        <ul className="divide-y divide-[#e5e5e5]">
+        <ul className="divide-y divide-[#ececea]">
           {data.items.map((post, index) => (
             <li key={post.id}>
               <PostListItem
@@ -202,12 +206,12 @@ export function MemberPostsView() {
             type="button"
             onClick={loadMore}
             disabled={loadingMore}
-            className="h-10 w-full max-w-[320px] rounded border border-[#e5e5e5] text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+            className="h-9 w-full max-w-[320px] rounded-md border border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95]"
           >
             {loadingMore ? "불러오는 중…" : "더 보기"}
           </button>
           {moreFailed && (
-            <p role="alert" className="mt-2 text-sm text-red-600">
+            <p role="alert" className="mt-2 text-sm text-[#b0452f]">
               글을 더 불러오지 못했어요. 다시 눌러 주세요.
             </p>
           )}
@@ -221,7 +225,7 @@ function BackLink() {
   return (
     <Link
       href={ROUTES.community}
-      className="inline-flex items-center gap-0.5 text-sm text-[#777] hover:text-[#333]"
+      className="inline-flex items-center gap-0.5 text-sm text-[#5c5e68] hover:text-[#1c1d22]"
     >
       <ChevronLeft aria-hidden className="size-4" />
       커뮤니티
@@ -233,7 +237,7 @@ function Message({ text }: { text: string }) {
   return (
     <div>
       <BackLink />
-      <p className="py-16 text-center text-sm text-[#777]">{text}</p>
+      <p className="py-16 text-center text-sm text-[#5c5e68]">{text}</p>
     </div>
   );
 }
@@ -241,9 +245,9 @@ function Message({ text }: { text: string }) {
 function ListSkeleton() {
   return (
     <div aria-label="글 목록 불러오는 중" className="animate-pulse">
-      <div className="mb-4 h-4 w-20 rounded bg-[#f1f1f1]" />
-      <div className="mb-6 h-7 w-48 rounded bg-[#f1f1f1]" />
-      <div className="h-24 rounded bg-[#f5f5f5]" />
+      <div className="mb-4 h-4 w-20 rounded bg-[#f1f1ee]" />
+      <div className="mb-6 h-7 w-48 rounded bg-[#f1f1ee]" />
+      <div className="h-24 rounded bg-[#f6f6f4]" />
     </div>
   );
 }
