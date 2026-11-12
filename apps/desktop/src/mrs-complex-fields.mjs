@@ -431,7 +431,8 @@ export function mrsComplexStored(value,spec) {
   }
   if(spec.mode==='number'){
     require((typeof value==='number'||typeof value==='string')&&/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(String(value))&&Number.isFinite(Number(value)),'PC_DRAFT_INPUT_NOT_READY');
-    return String(value);
+    // 사이트는 저장한 정수 점수를 '450.0'처럼 소수 0을 붙여 돌려준다(2026-11-12 실제 저장 상태). 값이 같은 표기만 정수로 본다.
+    return String(value).replace(/^((?:0|[1-9][0-9]*))\.0+$/,'$1');
   }
   require(typeof value==='string','PC_DRAFT_INPUT_NOT_READY');return value;
 }

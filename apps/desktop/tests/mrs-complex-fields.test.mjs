@@ -150,3 +150,9 @@ test('반복 추가로 기존 제목에도 번호가 생기는 양식을 인식�
     list=await box.evaluateHandle(mrsRowElements,'대학교');assert.equal(await list.evaluate(r=>r.length),0);await list.dispose();
   }finally{await browser.close();}
 });
+test('사이트가 소수 0을 붙여 돌려준 정수 점수는 같은 값으로 읽고 다른 소수는 바꾸지 않는다',()=>{
+  const spec={mode:'number'};
+  assert.equal(mrsComplexStored('450.0',spec),'450');assert.equal(mrsComplexStored('600.00',spec),'600');
+  assert.equal(mrsComplexStored(450,spec),'450');assert.equal(mrsComplexStored('3.5',spec),'3.5');assert.equal(mrsComplexStored('3.05',spec),'3.05');
+  assert.equal(mrsComplexStored('0.0',spec),'0');assert.throws(()=>mrsComplexStored('450.',spec),/PC_DRAFT_INPUT_NOT_READY/);
+});

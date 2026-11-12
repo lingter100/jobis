@@ -361,7 +361,22 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
       const exhaustedAdds=await genericExhaustedAddControls(snapshot,coverage,journal);
       exhaustedAdds.push(...(protocol?.exhaustedAddControls?.(snapshot,approvedMaterials,journal.acknowledgedOperations??[])??[]));
-      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),
+      // 사이트가 파생해 채운 칸은 미확정 선택 항목으로 남기고 판단 후보에서 뺀다. 값은 저장 본문 검사에서 목록 값과 대조한다.
+      const derivedRefs=[];
+      for(const [ref,target] of snapshot.targets){
+        if(!protocol?.siteDerivedField?.(target))continue;
+        const derived=coverage.field(snapshot,ref);if(!derived||derived.required)continue;
+        derivedRefs.push(ref);
+        coverage.resolution(snapshot,ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+        journal.optionalNoMaterial??=[];
+        if(!journal.optionalNoMaterial.some(row=>row.fieldKey===derived.fieldKey))journal.optionalNoMaterial.push({fieldKey:derived.fieldKey,
+          elementRef:derived.elementRef,sequence,writeDispatched:false,reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'SITE_DERIVED_VALUE'});
+      }
+      // 저장할 승인 입력이 없다고 알린 뒤에는 임시저장 제어를 판단 후보에서 뺀다. 입력이 생기면 다시 보인다.
+      const emptySaveUrl=session.page.url();
+      const hideEmptySave=!!protocol?.nothingToSave?.()&&(journal.emptySaveNotices??[]).some(row=>row.pageUrl===emptySaveUrl);
+      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref)&&!derivedRefs.includes(e.ref)&&
+        !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
           (journal.saveRecoveries??[]).filter(row=>row.boundary!=='before_next_step'),deferredRefs,rejectedOptions);
@@ -542,7 +557,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.emptySaveNotices.push({sequence,pageUrl,writeDispatched:false});
           history.push(JSON.stringify({event:'validation_feedback',result:'nothing_to_save',write_dispatched:false,
             issues:[{ref:proposal.suggestion.element_ref,issue:'no_approved_input_on_this_step'}],
-            instruction:'No approved value was entered on this step, so there is nothing to save. Do not click save. Continue with remaining fields or the next step, or finish if everything is already stored.'}));
+            instruction:'No approved value was entered on this step, so there is nothing to save. Do not click save. Continue with remaining fields or the next step. If every observed value is already stored, respond with the done action.'}));
           await persist('empty_save_reconsideration_pending');await snapshot.close();snapshot=null;continue;
         }
       }

@@ -267,3 +267,21 @@ test("3단계 자격·수상·활동 새 행의 서버 발급 번호만 대조�
   // 확인하지 않은 묶음·키 조합은 제외 대상으로 받지 않는다.
   assert.throws(() => get([{ group: "awardAnswers", index: 0, key: "activitySn" }]), /PC_DRAFT_SERVER_ID_INVALID/);
 });
+test("새 어학시험 행의 발급 번호와 미인증 표시·빈 등급만 대조에서 제외한다", () => {
+  const f = fixture(), p = build(f);
+  const rows = [...p.private.assignedRows, { group: "languageGroupAnswer.languageExamAnswers", index: 0, key: "languageExamSn" }];
+  const sent = structuredClone(f.payload);
+  sent.stepResumeItemAnswerDto.languageGroupAnswer = { languageExamAnswers: [{ registNumber: "mock-number" }] };
+  const expected = mrsDraftManifest({ ...f.before, answer: sent }, f.target, p.private.fields, rows);
+  const read = { ...f.before, answer: structuredClone(sent) }, row = read.answer.stepResumeItemAnswerDto.languageGroupAnswer.languageExamAnswers[0];
+  read.answer.stepResumeItemAnswerDto.educationAnswers[0].educationActivitySn = 31;
+  Object.assign(row, { languageExamSn: 51, certificationYn: false, examGradeCodeName: { code: null, name: null } });
+  const get = () => mrsDraftManifest(read, f.target, p.private.fields, rows);
+  assert.deepEqual(get(), expected);
+  // 인증됨 표시나 등급 값은 승인하지 않은 차이로 남긴다.
+  row.certificationYn = true;
+  assert.notEqual(get().formSha256, expected.formSha256);
+  row.certificationYn = false;
+  row.examGradeCodeName = { code: "A", name: "mock grade" };
+  assert.notEqual(get().formSha256, expected.formSha256);
+});

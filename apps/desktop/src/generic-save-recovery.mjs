@@ -49,7 +49,8 @@ export function genericSaveRecoveryFeedback({completion,observation,attempts,rem
   const current=new Map(currentFields.map(row=>[row.fieldKey,row]));
   const reviewItems=currentFieldsOnly?coverage?.items.filter(row=>current.has(row.fieldKey)):coverage?.items;
   const ambiguous=coverage?.items.filter(row=>row.status==='ambiguous')??[];
-  const safelyDeferred=row=>!row.required&&deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN')&&
+  const safelyDeferred=row=>!row.required&&deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.cause==='SITE_DERIVED_VALUE')||
+    !row.required&&deferredOptional.some(item=>item.fieldKey===row.fieldKey&&item.reason==='WEB_ACTION_MATERIAL_UNCERTAIN')&&
     currentFields.some(item=>item.fieldKey===row.fieldKey&&item.status==='ambiguous'&&!item.required)&&
     observation.elements.some(item=>item.ref===row.elementRef&&item.valuePresent===false&&!item.required&&!item.disabled);
   if(coverage&&(coverage.overflow||coverage.ambiguousFields!==ambiguous.length||

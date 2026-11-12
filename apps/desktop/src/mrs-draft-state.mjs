@@ -63,7 +63,8 @@ function empty(value) {
 }
 const at = (obj, path) => path.reduce((value, key) => value?.[key], obj);
 // 새 행에 사이트가 발급하는 행 번호 키. 어학 등 실제 저장 상태에서 확인하지 않은 묶음은 넣지 않는다.
-const MRS_STEP3_ROW_IDS = {'licenseGroupAnswer.licenseAnswers':'licenseActivitySn',awardAnswers:'awardSn',activityAnswers:'activitySn'};
+const MRS_STEP3_ROW_IDS = {'licenseGroupAnswer.licenseAnswers':'licenseActivitySn',awardAnswers:'awardSn',activityAnswers:'activitySn',
+  'languageGroupAnswer.languageExamAnswers':'languageExamSn'};
 function normalizeMrsAnswer(value) {
   const data=normalizeMrs(value);
   for(const row of data.licenseGroupAnswer?.licenseAnswers||[]){
@@ -176,6 +177,11 @@ export function mrsDraftManifest(
     require(id == null ||
       (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
     delete row[key];
+    // 새 어학시험 행에 사이트가 붙이는 미인증 표시(false)와 빈 등급 칸은 승인 값이 아니므로 번호와 함께 제외한다. 인증됨(true)·등급 값은 그대로 대조한다.
+    if(key==='languageExamSn'){
+      if(row.certificationYn===false)delete row.certificationYn;
+      if(row.examGradeCodeName&&row.examGradeCodeName.code==null&&row.examGradeCodeName.name==null)delete row.examGradeCodeName;
+    }
     // 새로 발급된 학력 행의 전공 행도 새 행이다. 승인 칸이 있는 전공 행의 발급 번호만 함께 제외한다.
     const majorPath = group === "collegeGroupAnswers" ? "collegeMajorList" : group === "graduateSchoolGroupAnswers" ? "graduateSchoolMajorList" : null;
     if (key === "academyActivitySn" && majorPath) for (const f of fields) {
