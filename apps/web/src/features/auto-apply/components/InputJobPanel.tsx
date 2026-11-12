@@ -158,6 +158,9 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
         );
         setJobs(current);
         setDevices(pc);
+        // 켜져 있는 PC가 하나뿐이면 그 PC를 기본으로 고른다. 이름이 같은 꺼진 기기가 남아 있어도 잘못 고르지 않게 한다.
+        const online = pc.filter((device) => device.online);
+        if (online.length === 1) setDeviceId((value) => value || online[0].deviceId);
         setPreparedJobs(drafts.map(d=>d.preparation.inputJobId));
         const programStates = await Promise.all(
           current.filter((row) => row.executionMode === "generic-action.v1").map(async (row) => {
@@ -361,7 +364,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
           <option value="">연결한 PC를 선택하세요</option>
           {devices.map((pc) => (
             <option key={pc.deviceId} value={pc.deviceId}>
-              {pc.label} · {pc.online ? "연결됨" : "앱 실행 대기"}
+              {pc.label} · {pc.deviceId.slice(0, 8)} · {pc.online ? "연결됨" : "앱 실행 대기"}
             </option>
           ))}
         </select>
