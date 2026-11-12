@@ -86,6 +86,15 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
         >
           모집 직무·문항 보기
         </a>
+        {/* 공고를 읽다가 바로 자동 지원으로 넘어간다. 직무는 그 화면에서 고른다. */}
+        {!closed && (
+          <Link
+            href={`${ROUTES.applyRun}/?jobId=${encodeURIComponent(posting.id)}`}
+            className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:flex-none"
+          >
+            자동 지원 시작
+          </Link>
+        )}
         <button
           type="button"
           onClick={async () => {
