@@ -108,6 +108,7 @@
 | [TS-0085](troubleshooting/0085-cover-letter-reasoning-token-exhaustion.md) | 자소서 첨삭 추론 토큰 소진 오류 | ai | 해결 |
 | [TS-0086](troubleshooting/0086-cover-letter-hard-trim-content-loss.md) | 자소서 글자 수 강제 절단으로 인한 내용 누락 | ai | 해결 |
 | [TS-0087](troubleshooting/0087-cover-letter-ai-context-guard.md) | 자소서 AI 초안이 본문만 있는 공고에서 계속 거절되는 문제 | ai | 진행 중 |
+| [TS-0088](troubleshooting/0088-companies-missing-provider-key.md) | 기업정보 화면이 개발 서버에서 503으로 비는 문제 | ai | 진행 중 |
 
 ## 실험
 
