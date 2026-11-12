@@ -24,6 +24,8 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class ApplicationProfileIntegrationTest {
   @Autowired MockMvc mvc;@Autowired JdbcTemplate jdbc;@Autowired ObjectMapper json;
+  // 이력은 DB에 암호문으로 저장한다 (ADR-0159).
+  @Autowired com.jobis.api.common.privacy.PersonalDataCipher cipher;
   @BeforeEach void setup() {
     jdbc.update("DELETE FROM application_profile");jdbc.update("DELETE FROM app_member");
     for(long id:new long[]{1,2})jdbc.update("INSERT INTO app_member(id,email,nickname,role,status,terms_agreed_at,privacy_agreed_at,created_at,updated_at) VALUES(?,?,?,'USER','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,id+"@example.test","합성"+id);
@@ -44,6 +46,19 @@ class ApplicationProfileIntegrationTest {
     assertThat(fetched.get("rows")).isEqualTo(json.valueToTree(rows));
     m.put("revision",1);m.put("rows",List.of(second,first,work));
     save(m,1).andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].id").value(second.get("id"))).andExpect(jsonPath("$.revision").value(2));
+  }
+  @Test void storedProfileIsEncryptedAndReencryptedOnEveryChange() throws Exception {
+    var rows=List.of(row("PERSONAL",Map.of("fullName","합성비밀이름","birthDate","1999-01-02","address","합성비밀주소")));
+    var m=input(rows);save(m,1).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+    String first=jdbc.queryForObject("SELECT rows_enc FROM application_profile WHERE member_id=1",String.class);
+    assertThat(first).startsWith("v1:").doesNotContain("합성비밀이름").doesNotContain("1999-01-02").doesNotContain("합성비밀주소").doesNotContain("PERSONAL");
+    assertThat(json.readTree(cipher.decrypt(first))).isEqualTo(json.valueToTree(rows));
+    assertThat(json.readTree(read(1).andReturn().getResponse().getContentAsByteArray()).get("rows")).isEqualTo(json.valueToTree(rows));
+    var changed=List.of(row("PERSONAL",Map.of("fullName","합성비밀이름","address","바뀐주소")));
+    m.put("revision",1);m.put("rows",changed);save(m,1).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+    String second=jdbc.queryForObject("SELECT rows_enc FROM application_profile WHERE member_id=1",String.class);
+    assertThat(second).startsWith("v1:").isNotEqualTo(first).doesNotContain("바뀐주소");
+    assertThat(json.readTree(cipher.decrypt(second))).isEqualTo(json.valueToTree(changed));
   }
   @Test void preferredLocationIsDistinctFromHomeAddressAndKeepsOriginalText() throws Exception {
     var rows=List.of(row("PERSONAL",Map.of("address","합성 거주지","preferredLocation","  대전 또는 부산  ")));
@@ -126,7 +141,7 @@ class ApplicationProfileIntegrationTest {
     save(m,1).andExpect(jsonPath("$.revision").value(1));
     var empty=input(List.of());empty.put("revision",1);save(empty,1).andExpect(jsonPath("$.revision").value(2));
     save(m,1).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_REVISION_CONFLICT"));
-    assertThat(jdbc.queryForObject("SELECT rows_json FROM application_profile WHERE member_id=1",String.class)).isEqualTo("[]");
+    assertThat(cipher.decrypt(jdbc.queryForObject("SELECT rows_enc FROM application_profile WHERE member_id=1",String.class))).isEqualTo("[]");
   }
   @Test void concurrentFirstWritesHaveOneWinner() throws Exception {
     var a=input(List.of(row("PERSONAL",Map.of("fullName","창1"))));

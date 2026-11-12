@@ -160,7 +160,7 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   Map<String,Object> fairyInput(boolean interrupted,boolean pendingFile) throws Exception {
     String url="https://kimm.fairy.im/application/application-forms/12?page=3",row=UUID.randomUUID().toString();
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
-    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","합성 교육","values",Map.of("name","고정 원문")))));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_enc,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",cipher.encrypt(json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","합성 교육","values",Map.of("name","고정 원문"))))));
     mrsSelection=new HashMap<>(input());if(!pendingFile)mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
     var job=claimed();var oi=observationInput();oi.put("pageUrl",url);var field=new HashMap<>(textField());field.put("ref",fairyKey.replace("fairy-","fairy"));oi.put("fields",List.of(field));
     var obs=body(agent(device,"observations",oi).andExpect(status().isOk()));
@@ -309,7 +309,7 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     }
     else if(!step.equals("4")){
       String row=UUID.randomUUID().toString();
-      jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","교육 1","values",Map.of("name","고정 원문")))));
+      jdbc.update("INSERT INTO application_profile(member_id,revision,rows_enc,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",cipher.encrypt(json.writeValueAsString(List.of(Map.of("id",row,"kind","TRAINING","title","교육 1","values",Map.of("name","고정 원문"))))));
       mrsSelection.put("profile",List.of(Map.of("rowId",row,"fieldKey","name","revision",1)));mrsMaterial="profile:"+row+":name";
     }else{mrsSelection.put("answers",input().get("answers"));mrsMaterial="answer:"+document+":"+answer;}
     var job=claimed();var oi=observationInput();oi.put("pageUrl",url);oi.put("fields",List.of(field));

@@ -1,7 +1,9 @@
 package com.jobis.api.admin.account;
 
 import com.jobis.api.auth.domain.Member;
+import com.jobis.api.common.privacy.EncryptedStringConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -32,13 +34,17 @@ public class AdminProfile {
   @Column(name = "admin_level", nullable = false, length = 20)
   private AdminLevel level;
 
-  @Column(name = "real_name", length = 50)
+  /** 실명. DB에는 암호문으로 저장한다 (ADR-0159). */
+  @Convert(converter = EncryptedStringConverter.class)
+  @Column(name = "real_name_enc", length = 400)
   private String realName;
 
   @Column(length = 100)
   private String department;
 
-  @Column(name = "work_phone", length = 30)
+  /** 업무 연락처. DB에는 암호문으로 저장한다 (ADR-0159). */
+  @Convert(converter = EncryptedStringConverter.class)
+  @Column(name = "work_phone_enc", length = 160)
   private String workPhone;
 
   @Column(name = "revoked_at")

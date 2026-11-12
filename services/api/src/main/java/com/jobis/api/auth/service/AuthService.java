@@ -22,6 +22,7 @@ import com.jobis.api.auth.web.AuthenticatedMember;
 import com.jobis.api.auth.web.GoogleAuthRequest;
 import com.jobis.api.auth.web.LoginRequest;
 import com.jobis.api.auth.web.SignupRequest;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,6 +52,7 @@ public class AuthService {
   private final SignupEmailVerificationService signupEmailVerificationService;
   private final AdminProfileRepository adminProfileRepository;
   private final MemberSanctionService sanctionService;
+  private final PersonalDataCipher personalDataCipher;
   private final String dummyPasswordHash;
 
   public AuthService(
@@ -65,7 +67,8 @@ public class AuthService {
       GoogleIdTokenVerifier googleIdTokenVerifier,
       SignupEmailVerificationService signupEmailVerificationService,
       AdminProfileRepository adminProfileRepository,
-      MemberSanctionService sanctionService) {
+      MemberSanctionService sanctionService,
+      PersonalDataCipher personalDataCipher) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
@@ -78,6 +81,7 @@ public class AuthService {
     this.signupEmailVerificationService = signupEmailVerificationService;
     this.adminProfileRepository = adminProfileRepository;
     this.sanctionService = sanctionService;
+    this.personalDataCipher = personalDataCipher;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -105,7 +109,10 @@ public class AuthService {
         signupEmailVerificationService.verifyForSignup(
             email, request.emailVerificationToken(), now);
     Member member = new Member(email, nickname, now);
-    if (memberIdentity != null) member.updateIdentity(memberIdentity, now);
+    if (memberIdentity != null) {
+      member.updateIdentity(
+          memberIdentity, personalDataCipher.phoneHash(memberIdentity.phoneNumber()), now);
+    }
     member = memberRepository.save(member);
     if (emailVerified) member.markEmailVerified(now);
     credentialRepository.save(
@@ -258,7 +265,10 @@ public class AuthService {
     }
 
     Member member = new Member(googleEmail, nickname, now);
-    if (memberIdentity != null) member.updateIdentity(memberIdentity, now);
+    if (memberIdentity != null) {
+      member.updateIdentity(
+          memberIdentity, personalDataCipher.phoneHash(memberIdentity.phoneNumber()), now);
+    }
     member.markEmailVerified(now);
     member = memberRepository.save(member);
     oauthIdentityRepository.save(

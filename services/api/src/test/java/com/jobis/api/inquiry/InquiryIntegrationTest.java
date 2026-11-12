@@ -80,6 +80,10 @@ class InquiryIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.inquiryNo").value(inquiryNo));
     assertThat(count("inquiry")).isEqualTo(1);
+    // 답변 이메일은 DB에 암호문으로 저장한다 (ADR-0159). 관리자 화면 조회는 AdminInquiryIntegrationTest가 확인한다.
+    assertThat(jdbc.queryForObject("SELECT reply_email_enc FROM inquiry", String.class))
+        .startsWith("v1:")
+        .doesNotContain("owner@example.com");
 
     mockMvc
         .perform(submit(owner, inquiryJson(UUID.randomUUID().toString(), "OTHER", null, null)))

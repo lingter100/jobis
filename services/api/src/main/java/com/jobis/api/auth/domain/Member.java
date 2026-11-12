@@ -1,6 +1,8 @@
 package com.jobis.api.auth.domain;
 
+import com.jobis.api.common.privacy.EncryptedStringConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -24,13 +26,22 @@ public class Member {
   @Column(nullable = false, unique = true, length = 30)
   private String nickname;
 
-  /** 실명. 아이디 찾기 본인 확인용이며 기존·Google 회원은 비어 있을 수 있다 (ADR-0089). */
-  @Column(name = "real_name", length = 50)
+  /**
+   * 실명. 아이디 찾기 본인 확인용이며 기존·Google 회원은 비어 있을 수 있다 (ADR-0089). DB에는 암호문으로 저장한다
+   * (ADR-0159).
+   */
+  @Convert(converter = EncryptedStringConverter.class)
+  @Column(name = "real_name_enc", length = 400)
   private String realName;
 
-  /** 휴대폰 번호. 숫자만 저장하며 인증하지 않은 값이다 (ADR-0089). */
-  @Column(name = "phone_number", length = 20)
+  /** 휴대폰 번호. 숫자만 남긴 인증하지 않은 값이다 (ADR-0089). DB에는 암호문으로 저장한다 (ADR-0159). */
+  @Convert(converter = EncryptedStringConverter.class)
+  @Column(name = "phone_number_enc", length = 160)
   private String phoneNumber;
+
+  /** 휴대폰 번호의 검색용 해시. 암호문으로는 검색할 수 없어 아이디 찾기가 이 값으로 찾는다 (ADR-0159). */
+  @Column(name = "phone_number_hash", length = 73)
+  private String phoneNumberHash;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 20)
@@ -133,10 +144,16 @@ public class Member {
     return phoneNumber;
   }
 
-  /** 이름·휴대폰 번호는 함께 저장하거나 함께 비운다. 값 검증은 {@link MemberIdentity}가 한다. */
-  public void updateIdentity(MemberIdentity identity, Instant now) {
+  /**
+   * 이름·휴대폰 번호는 함께 저장하거나 함께 비운다. 값 검증은 {@link MemberIdentity}가 한다.
+   *
+   * @param phoneNumberHash 휴대폰 번호의 검색용 해시 ({@code PersonalDataCipher.phoneHash}). 번호를 비우면 함께
+   *     비운다
+   */
+  public void updateIdentity(MemberIdentity identity, String phoneNumberHash, Instant now) {
     this.realName = identity == null ? null : identity.realName();
     this.phoneNumber = identity == null ? null : identity.phoneNumber();
+    this.phoneNumberHash = identity == null ? null : phoneNumberHash;
     this.updatedAt = now;
   }
 
@@ -159,6 +176,7 @@ public class Member {
     nickname = "탈퇴회원" + id;
     realName = null;
     phoneNumber = null;
+    phoneNumberHash = null;
     status = MemberStatus.WITHDRAWN;
     deletedAt = now;
     updatedAt = now;
