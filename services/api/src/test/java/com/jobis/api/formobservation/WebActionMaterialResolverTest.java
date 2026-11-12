@@ -65,6 +65,20 @@ class WebActionMaterialResolverTest {
         .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     assertThatThrownBy(()->resolver.select(field,materials,null,hint,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
   }
+  @Test void siteProtocolFieldHintNeverFallsBackToModelForLongTextOrMissingField() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var area=new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","교육 1 교육이수사항 교육과정"),WebActionInput.Element.class);
+    var name=boundProfile(row,"name","교육 · 승인 교육 · 교육명","private-name");
+    var answer=Map.<String,Object>of("kind","answer","materialRef","answer:1","label","저장 문답","text","private-answer");
+    var hint=new WebActionSourceInput.FieldHint(null,"교육","description");
+    // 배정 이력에 설명 필드가 없으면 교육명이나 저장 문답으로 대신 채우지 않는다.
+    assertThatThrownBy(()->resolver.select(area,List.of(name,answer),"profile:"+row,hint,value->{throw new AssertionError("No model request expected");}))
+        .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var description=boundProfile(row,"description","교육 · 승인 교육 · 교육 내용","private-description");
+    assertThat(resolver.select(area,List.of(name,description,answer),"profile:"+row,hint,value->{throw new AssertionError("No model request expected");}))
+        .isSameAs(description);
+    verifyNoInteractions(gateway);
+  }
   @Test void approvedRecordExactCanonicalFieldIsSelectedBeforeModelWithoutChangingOriginal() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name","학위·학교 구분","options",List.of("고등학교","학사")),WebActionInput.Element.class);

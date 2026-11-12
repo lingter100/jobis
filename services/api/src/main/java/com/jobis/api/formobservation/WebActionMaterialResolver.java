@@ -71,6 +71,12 @@ public class WebActionMaterialResolver {
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
     require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
+    // 사이트 규약이 공식 필드를 알려 준 배정 이력의 칸은 그 필드의 승인 값만 쓴다. 그 이력에 해당 필드가 없으면
+    // 저장 문답이나 같은 이력의 다른 필드를 모델이 대신 고르지 않게 불확실로 끝낸다(선택 칸은 PC가 보류한다).
+    if(hint!=null&&sourceRecord!=null&&!file) {
+      var hinted=exactBoundProfile(element,eligible.stream().filter(m->"profile".equals(m.get("kind"))).toList(),sourceRecord,hint);
+      require(hinted!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return hinted;
+    }
     var exact=exactBoundProfile(element,eligible,sourceRecord,hint);
     if(exact!=null)return exact;
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
