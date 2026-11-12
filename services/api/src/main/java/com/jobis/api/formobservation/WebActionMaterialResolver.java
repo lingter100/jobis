@@ -55,6 +55,13 @@ public class WebActionMaterialResolver {
   }
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
       WebActionSourceInput.FieldHint hint,java.util.function.Consumer<ModelObservation> observer) {
+    return select(element,materials,sourceRecord,hint,false,observer);
+  }
+  /** pageHasSurname: 같은 화면에 성만 받는 칸이 따로 있다. 그때의 '이름' 칸은 성을 뺀 이름이다. */
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
+      WebActionSourceInput.FieldHint hint,boolean pageHasSurname,java.util.function.Consumer<ModelObservation> observer) {
+    var personalName=personalNamePart(element,materials,sourceRecord,pageHasSurname);
+    if(personalName!=null)return personalName.orElseThrow(()->new FormWorkspaceService.Failure(422,"WEB_ACTION_MATERIAL_UNCERTAIN"));
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
     // 저장 문답에는 짧은 질문·지원 직무 선택도 있다. 장문 칸에만 후보를 제한하면 정답 자료가 모델에 도착하지 않는다.
     // 반복 이력에 배정된 원본 행과 체크/라디오의 boolean 계약은 그대로 유지한다.
@@ -142,6 +149,24 @@ public class WebActionMaterialResolver {
     return false;
   }
   private static final Set<String> SURNAME_ONLY=Set.of("성","lastname","familyname","surname");
+  private static final Set<String> GIVEN_NAME_ONLY=Set.of("firstname","givenname");
+  static boolean surnameOnly(WebActionInput.Element element) {
+    return SURNAME_ONLY.contains(caption(Objects.toString(element.name(),"")).toLowerCase(Locale.ROOT));
+  }
+  /**
+   * 성·이름을 나눠 받는 칸은 사용자가 나눠 저장한 기본정보 값만 쓴다. 성명을 잘라 만들거나 모델에게 고르게 하지 않는다.
+   * null: 이 규칙의 대상이 아님. 빈 Optional: 대상이지만 나눠 저장한 값이 없어 불확실.
+   */
+  private static Optional<Map<String,Object>> personalNamePart(WebActionInput.Element element,List<Map<String,Object>> materials,
+      String sourceRecord,boolean pageHasSurname) {
+    if(sourceRecord!=null||"file".equals(element.type())||"textarea".equals(element.tag()))return null;
+    String name=caption(Objects.toString(element.name(),"")).toLowerCase(Locale.ROOT);
+    String key=SURNAME_ONLY.contains(name)?"lastName":GIVEN_NAME_ONLY.contains(name)||pageHasSurname&&name.equals("이름")?"firstName":null;
+    if(key==null)return null;
+    var matched=materials.stream().filter(m->"profile".equals(m.get("kind"))&&key.equals(m.get("fieldKey"))
+        &&Objects.toString(m.get("label"),"").startsWith("기본정보 · ")).toList();
+    return matched.size()==1?Optional.of(matched.getFirst()):Optional.empty();
+  }
   private static String caption(String value) {
     return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC).replaceAll("[\\p{P}\\p{Z}\\s]","");
   }

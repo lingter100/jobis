@@ -160,6 +160,22 @@ class WebActionMaterialResolverTest {
     var given=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name","이름"),WebActionInput.Element.class);
     assertThat(resolver.select(given,values)).isSameAs(values.getFirst());
   }
+  @Test void splitNameFieldsUseSavedPartsWithoutModelAndNeverCutFullName() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var full=Map.<String,Object>of("kind","profile","materialRef","p:full","label","기본정보 · 기본정보 1 · 성명","fieldKey","fullName","text","김시연");
+    var last=Map.<String,Object>of("kind","profile","materialRef","p:last","label","기본정보 · 기본정보 1 · 성","fieldKey","lastName","text","김");
+    var first=Map.<String,Object>of("kind","profile","materialRef","p:first","label","기본정보 · 기본정보 1 · 이름 (성 제외)","fieldKey","firstName","text","시연");
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    assertThat(resolver.select(input.apply("성"),List.of(full,last,first),null,null,true,value->{})).isSameAs(last);
+    assertThat(resolver.select(input.apply("First name"),List.of(full,last,first),null,null,false,value->{})).isSameAs(first);
+    assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,true,value->{})).isSameAs(first);
+    // 나눠 저장한 값이 없으면 성명을 자르지 않고 불확실로 멈춘다.
+    assertThatThrownBy(()->resolver.select(input.apply("성"),List.of(full),null,null,true,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+    // 성 칸이 따로 없는 화면의 '이름'은 이 규칙을 쓰지 않고 기존처럼 모델이 고른다.
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,false,value->{})).isSameAs(full);
+  }
   @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
