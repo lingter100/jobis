@@ -509,6 +509,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           instruction:'Every approved record of this section already has a row. Do not add another row. Fill the existing rows or continue with other sections.'}));
         await persist('record_add_rejected');await snapshot.close();snapshot=null;continue;
       }
+      // 이 단계에 저장할 승인 입력이 없으면 임시저장을 보내지 않고 두 번까지 알려 준다. 다음 행동은 대신 정하지 않는다.
+      if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)&&protocol?.nothingToSave?.()){
+        const pageUrl=session.page.url();journal.emptySaveNotices??=[];
+        if(journal.emptySaveNotices.filter(row=>row.pageUrl===pageUrl).length<2){
+          journal.emptySaveNotices.push({sequence,pageUrl,writeDispatched:false});
+          history.push(JSON.stringify({event:'validation_feedback',result:'nothing_to_save',write_dispatched:false,
+            issues:[{ref:proposal.suggestion.element_ref,issue:'no_approved_input_on_this_step'}],
+            instruction:'No approved value was entered on this step, so there is nothing to save. Do not click save. Continue with remaining fields or the next step, or finish if everything is already stored.'}));
+          await persist('empty_save_reconsideration_pending');await snapshot.close();snapshot=null;continue;
+        }
+      }
       // 승인 이력을 넣을 행을 추가하지 않고 저장·다음으로 넘어가려 하면 페이지마다 여덟 번까지 추가 제어를 알려 준다. 값이나 다음 행동을 대신 정하지 않는다.
       if(proposal.suggestion.action==='click'&&protocol?.pendingRecordAdds&&(GENERIC_DRAFT.test(chosen.name)||/^(?:다음|다음 단계|next|continue)$/i.test(chosen.name?.trim()??''))){
         const pendingAdds=protocol.pendingRecordAdds(snapshot,approvedMaterials,decisionObservation.elements),pageUrl=session.page.url();

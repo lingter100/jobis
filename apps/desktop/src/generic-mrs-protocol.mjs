@@ -585,10 +585,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   exhaustedAddControls:(snapshot,materials,acknowledged)=>exhaustedMrsMajorAdds(state,snapshot,materials,acknowledged),
   // 승인 이력 수만큼 행이 이미 있는 묶음의 추가 제어(구분에 묶음이 하나뿐일 때만). 묶음 관찰의 근거라 화면 관찰에서는 빼지 않고 누르는 것만 막는다.
   cappedRecordAdds:(snapshot,materials)=>[...snapshot.targets].filter(([,t])=>{const repeat=t.protocolBinding?.repeat;
-    if(!repeat||repeat.nested||!MRS_PROFILE_SECTIONS.includes(repeat.scope)||complexCatalog.filter(g=>g.scope===repeat.scope).length!==1)return false;
+    if(!repeat||repeat.nested)return false;
+    // 승인 이력이 하나도 없는 구분(해외경험 등)에는 넣을 값이 없으므로 빈 행을 만들지 않는다. 빈 행은 저장된 단계의 읽기 전용 이동도 막는다.
+    if(!MRS_PROFILE_SECTIONS.includes(repeat.scope))return !materials.some(m=>m.kind==='profile'&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · '));
+    if(complexCatalog.filter(g=>g.scope===repeat.scope).length!==1)return false;
     return new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&
      m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size<=repeat.count;}).map(([ref])=>ref),
   fieldHint:t=>t?.protocolBinding?.complex?mrsProfileFieldHint(t.protocolBinding.name):null,
+  // 이 단계에서 확인한 입력·첨부·새 행이 없으면 임시저장으로 보낼 승인 내용이 없다.
+  nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length,
   // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.
   sessionExtensionRef:async snapshot=>{
    if(Date.now()-(state.sessionExtensionAt??0)<600000)return null;
