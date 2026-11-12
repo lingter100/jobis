@@ -8,7 +8,8 @@ spring:
     enabled: false
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      # create-drop은 컨텍스트 하나가 닫힐 때 공유 메모리 DB의 테이블을 지워, 캐시된 다른 컨텍스트의 시험이 깨진다.
+      ddl-auto: create
     open-in-view: false
     properties:
       hibernate.jdbc.time_zone: UTC
