@@ -60,7 +60,12 @@ public class WebActionMaterialResolver {
   /** pageHasSurname: 같은 화면에 성만 받는 칸이 따로 있다. 그때의 '이름' 칸은 성을 뺀 이름이다. */
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
       WebActionSourceInput.FieldHint hint,boolean pageHasSurname,java.util.function.Consumer<ModelObservation> observer) {
-    var personalName=personalNamePart(element,materials,sourceRecord,pageHasSurname);
+    return select(element,materials,sourceRecord,hint,pageHasSurname?Set.of(SURNAME):Set.of(),observer);
+  }
+  /** pageNameParts: 같은 화면에 따로 있는 성 칸의 종류(pageNamePart 값). 그때의 이름 칸은 성을 뺀 이름이다. */
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
+      WebActionSourceInput.FieldHint hint,Set<String> pageNameParts,java.util.function.Consumer<ModelObservation> observer) {
+    var personalName=personalNamePart(element,materials,sourceRecord,pageNameParts);
     if(personalName!=null)return personalName.orElseThrow(()->new FormWorkspaceService.Failure(422,"WEB_ACTION_MATERIAL_UNCERTAIN"));
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
     // 저장 문답에는 짧은 질문·지원 직무 선택도 있다. 장문 칸에만 후보를 제한하면 정답 자료가 모델에 도착하지 않는다.
@@ -150,18 +155,27 @@ public class WebActionMaterialResolver {
   }
   private static final Set<String> SURNAME_ONLY=Set.of("성","lastname","familyname","surname");
   private static final Set<String> GIVEN_NAME_ONLY=Set.of("firstname","givenname");
-  static boolean surnameOnly(WebActionInput.Element element) {
-    return SURNAME_ONLY.contains(caption(Objects.toString(element.name(),"")).toLowerCase(Locale.ROOT));
+  private static final Set<String> ENGLISH_SURNAME_ONLY=Set.of("영문성","영문성씨","성영문");
+  private static final Set<String> CHINESE_NAME=Set.of("한자","한자성명","한자이름","성명한자","이름한자","한문성명","한문이름");
+  static final String SURNAME="surname",ENGLISH_SURNAME="englishSurname";
+  /** 화면에 성만 받는 칸이 있으면 그 종류를 돌려준다. 같은 화면의 이름 칸 해석에 쓴다. */
+  static String pageNamePart(WebActionInput.Element element) {
+    String name=caption(Objects.toString(element.name(),"")).toLowerCase(Locale.ROOT);
+    return SURNAME_ONLY.contains(name)?SURNAME:ENGLISH_SURNAME_ONLY.contains(name)?ENGLISH_SURNAME:null;
   }
   /**
    * 성·이름을 나눠 받는 칸은 사용자가 나눠 저장한 기본정보 값만 쓴다. 성명을 잘라 만들거나 모델에게 고르게 하지 않는다.
    * null: 이 규칙의 대상이 아님. 빈 Optional: 대상이지만 나눠 저장한 값이 없어 불확실.
    */
   private static Optional<Map<String,Object>> personalNamePart(WebActionInput.Element element,List<Map<String,Object>> materials,
-      String sourceRecord,boolean pageHasSurname) {
+      String sourceRecord,Set<String> pageNameParts) {
     if(sourceRecord!=null||"file".equals(element.type())||"textarea".equals(element.tag()))return null;
     String name=caption(Objects.toString(element.name(),"")).toLowerCase(Locale.ROOT);
-    String key=SURNAME_ONLY.contains(name)?"lastName":GIVEN_NAME_ONLY.contains(name)||pageHasSurname&&name.equals("이름")?"firstName":null;
+    String key=SURNAME_ONLY.contains(name)?"lastName"
+        :GIVEN_NAME_ONLY.contains(name)||pageNameParts.contains(SURNAME)&&name.equals("이름")?"firstName"
+        :ENGLISH_SURNAME_ONLY.contains(name)?"englishLastName"
+        :pageNameParts.contains(ENGLISH_SURNAME)&&name.equals("영문이름")?"englishFirstName"
+        :CHINESE_NAME.contains(name)?"chineseName":null;
     if(key==null)return null;
     var matched=materials.stream().filter(m->"profile".equals(m.get("kind"))&&key.equals(m.get("fieldKey"))
         &&Objects.toString(m.get("label"),"").startsWith("기본정보 · ")).toList();
