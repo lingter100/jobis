@@ -45,6 +45,11 @@ test('원본 묶음은 현재 카드 구조와 명시 안내만 읽고 기존 �
   assert.equal(sourceGroupOrder(['Any order is allowed']).mode,'explicit_equivalent');
   assert.equal(sourceGroupOrder(['입력하세요']).mode,'unknown');
   assert.equal(sourceGroupOrder(['순서 무관. 최신순으로 작성']).mode,'unknown');
+  // 많은 짧은 라벨 때문에 뒤쪽의 실제 순서 안내를 잘라서는 안 된다.
+  await page.locator('#rules').evaluate(node=>{node.innerHTML=Array.from({length:80},(_,i)=>'<span>label '+i+'</span>').join('')+'<p>가장 최근 순으로 작성하세요.</p>';});
+  const many=await captureGenericSourceGroup(snapshot,coverage,schools[2]);
+  assert.equal(many.instructionCoverage.complete,true);assert.equal(many.orderConstraint.mode,'explicit_ordered');
+  assert.ok(many.instructions.join('\n').includes('label 79'));assert.ok(many.instructions.length<=64);
   await page.locator('#rules').evaluate(node=>node.textContent='지침 '.repeat(3000));await snapshot.close();
   snapshot=await captureGenericActionPage(page,scope);await coverage.observe(snapshot,3);
   const tooLong=await captureGenericSourceGroup(snapshot,coverage,[...snapshot.targets.values()].find(row=>row.meta.name==='School'));

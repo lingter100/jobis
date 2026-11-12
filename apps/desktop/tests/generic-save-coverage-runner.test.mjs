@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { runGenericActionJob } from '../src/generic-action-runner.mjs';
 import { genericDigest,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
-test('모델이 기존값·앞 단계 항목을 건너뛰면 최종 저장하지 않고 선택 자료없음만 계속한다',async()=>{
+test('기존값·현재 단계 항목 검증 전 저장과 전진을 거절하고 선택 자료없음만 계속한다',async()=>{
   let writes=0;
   const server=createServer((request,response)=>{
     if(request.method!=='GET'){writes++;response.end('{}');return;}
@@ -24,14 +24,15 @@ test('모델이 기존값·앞 단계 항목을 건너뛰면 최종 저장하지
     const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,state:'observing',executionMode:'generic-action.v1',applicationUrl:origin+'/'+mode,expiresAt};
     const program={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,jobId:job.id,origin,expiresAt,
       inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'a'.repeat(64),allowedActions:['click','fill','done'],maxSteps:5};
-    const entries=new Map(),results=[];let calls=0,authorizes=0,resolves=0;
+    const entries=new Map(),results=[];let calls=0,authorizes=0,resolves=0,saveRef;
     const transport={program:async()=>program,
       suggest:async(_device,_job,body)=>{calls++;
+        saveRef??=body.elements.find(row=>row.name==='Save draft')?.ref;
         const name=mode==='prior'&&calls===1?'Next':mode==='optional'&&calls===1?'Optional career':'Save draft';
         return {contractVersion:'web-action-suggestion.v1',jobId:job.id,siteSessionId:body.siteSessionId,
           pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
           suggestion:mode==='optional'&&calls>1?{action:'done',element_ref:null}:
-            {action:mode==='optional'?'fill':'click',element_ref:body.elements.find(row=>row.name===name).ref}};},
+            {action:mode==='optional'?'fill':'click',element_ref:body.elements.find(row=>row.name===name)?.ref??saveRef}};},
       resolve:async()=>{resolves++;throw Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'});},
       authorize:async(_device,_job,body)=>{authorizes++;assert.equal(mode,'prior');assert.equal(calls,1);
         return{leaseId:'read-navigation',requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+15000).toISOString(),requests:[]};},
@@ -47,11 +48,10 @@ test('모델이 기존값·앞 단계 항목을 건너뛰면 최종 저장하지
       assert.equal(results[0].completion.blocked,false);assert.equal(results[0].completion.coverage.unavailableFields,1);
       assert.equal(entries.get('generic-job-'+job.id).optionalNoMaterial[0].writeDispatched,false);
     }else{
-      await assert.rejects(runGenericActionJob(args),/PC_GENERIC_INCOMPLETE_FORM/);
-      assert.equal(calls,mode==='prior'?4:1);assert.equal(authorizes,mode==='prior'?1:0);assert.equal(resolves,0);
+      await assert.rejects(runGenericActionJob(args),/PC_GENERIC_TARGET_UNKNOWN/);
+      assert.equal(calls,2);assert.equal(authorizes,0);assert.equal(resolves,0);
       assert.equal(results[0].completion.blocked,true);assert.equal(results[0].completion.coverage.wholeFormComplete,false);
-      if(mode==='prior')assert.equal(entries.get('generic-job-'+job.id).saveRecoveries.length,2);
-      else assert.equal(entries.get('generic-job-'+job.id).saveRecoveries,undefined);
+      assert.equal(entries.get('generic-job-'+job.id).saveRecoveries.length,1);
       if(mode==='existing')assert.equal(results[0].completion.coverage.existingUnverifiedFields,1);
       else assert.equal(results[0].completion.coverage.unprocessedFields,1);
     }

@@ -24,7 +24,7 @@ export async function captureGenericGroupTransition({snapshot,target,material,ex
   const groups=new Map();
   for(const candidate of snapshot.targets.values())if(candidate.frame===target.frame&&candidate.coverageScope){
     const scope=candidate.coverageScope;
-    if(!groups.has(scope.key)){const owner=await candidate.handle.evaluateHandle(genericFieldOwner);
+    if(!groups.has(scope.key)){const owner=await snapshot.context.protocol?.owner?.(candidate)??await candidate.handle.evaluateHandle(genericFieldOwner);
       const ownerRecord=await owner.evaluate((element,map)=>element?map.get(element):null,scope.map);
       groups.set(scope.key,{owner,ownerRecord,scope,fields:[]});}
     const group=groups.get(scope.key),record=await candidate.handle.evaluate((element,map)=>map.get(element),scope.map);
@@ -46,7 +46,7 @@ export async function restoreGenericGroup(current,proof){
   const grouping=await proof.frame.evaluateHandle(()=>({nodes:new WeakMap(),next:0})),groups=new Map();
   try{
     for(const target of current.targets.values())if(target.frame===proof.frame&&control(target.meta)){
-      const owner=await target.handle.evaluateHandle(genericFieldOwner);
+      const owner=await current.context.protocol?.owner?.(target)??await target.handle.evaluateHandle(genericFieldOwner);
       if(!await owner.evaluate(element=>!!element)){await owner.dispose();continue;}
       const id=await owner.evaluate((element,group)=>{if(!group.nodes.has(element))group.nodes.set(element,++group.next);return group.nodes.get(element);},grouping);
       if(!groups.has(id))groups.set(id,{owner,targets:[]});else await owner.dispose();groups.get(id).targets.push(target);

@@ -15,9 +15,12 @@ export function describeGenericElement(element) {
   const named = attribute => (element.getAttribute(attribute) ?? '').split(/\s+/).filter(Boolean)
     .map(id => text(root.getElementById?.(id) ?? document.getElementById(id))).filter(Boolean).join(' ');
   const labels = [...(element.labels ?? [])];
-  const tag = element.tagName.toLowerCase(), type = (element.type ?? '').toLowerCase();
+  const tag = element.tagName.toLowerCase(), nativeType = (element.type ?? '').toLowerCase();
+  // form 소유자가 없는 button의 기본 submit 표기는 실제 양식 제출 기능이 아니다.
+  // 실제 form 연결과 제출 문구/네트워크 검사는 실행 시에도 다시 확인한다.
+  const type=tag==='button'&&nativeType==='submit'&&!element.form?'button':nativeType;
   const fileLabel=tag==='label'?element:element.closest('label');
-  const filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
+  let filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
   const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
     !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
@@ -25,11 +28,61 @@ export function describeGenericElement(element) {
   const nested='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
   const genericContainer=genericInteraction&&!!(element.querySelector(nested)||element.shadowRoot?.querySelector(nested));
   const caption=genericInteraction&&!genericContainer?labelText(element):'';
+  // label/ARIA를 빠뜨린 양식의 폭 측정용 복제 제목은, 바로 옆의 실제 제목과
+  // 같은 경우에만 사용한다. 단일 입력의 제목과 여러 선택지의 그룹을 구분한다.
+  let mirrored=null;
+  for(let box=element.parentElement,depth=1;box&&depth<=8;box=box.parentElement,depth++){
+    if(['BODY','HTML','FORM','MAIN'].includes(box.tagName))break;
+    const mirror=box.querySelector(':scope > span[aria-hidden="true"]');
+    const titles=mirror?.nextElementSibling?.querySelectorAll(':scope > p')??[];
+    if(!mirror||titles.length!==1)continue;
+    const title=titles[0],heading=text(title),copy=(mirror.textContent??'').replace(/\s+/g,' ').trim();
+    if(!heading||heading.length>200||heading!==copy||title.closest('[hidden],[inert],[aria-hidden="true"]')||
+      !title.checkVisibility({visibilityProperty:true,opacityProperty:true}))break;
+    const controls=[...box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable="true"]')];
+    mirrored={heading,node:box,single:controls.length===1&&controls[0]===element,
+      required:[...title.parentElement.querySelectorAll('span')].some(node=>text(node)==='*')};
+    // 폭 측정용 제목과 실제 제목이 같고 파일이 하나인 영역만 연결한다.
+    // 같은 파일의 선택 버튼을 click과 upload 두 후보로 중복 노출하지 않는다.
+    if(controls.length===1&&controls[0].type==='file'&&(tag==='button'||role==='button')){
+      const pickers=[...box.querySelectorAll('button,[role="button"]')].filter(node=>
+        node.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+        /^(?:첨부파일\s*추가|파일\s*(?:첨부|추가|선택)|(?:upload|attach|choose|select)\s*(?:a\s*)?file)$/i.test(text(node)));
+      if(pickers.length===1&&pickers[0]===element)filePickerAlias=true;
+    }
+    break;
+  }
+  // 숨긴 native 파일 입력을 품은 하나의 클릭 영역이다. 다른 입력/파일과
+  // 섞인 상위 영역까지 올라가거나 숨겨진 영역을 새 입력칸으로 만들지 않는다.
+  let fileSurface=null;
+  if(type==='file'&&!labels.length){
+    if(mirrored?.single)fileSurface={name:mirrored.heading,description:'',required:mirrored.required};
+    const box=element.closest('[role="button"],[tabindex="0"]');
+    if(box&&box!==element&&!box.closest('[hidden],[inert],[aria-hidden="true"]')&&
+      box.checkVisibility({visibilityProperty:true,opacityProperty:true})){
+      const inputs=[...box.querySelectorAll('input,select,textarea,[contenteditable="true"]')];
+      const captions=[...box.querySelectorAll('p,span')].filter(node=>!node.children.length&&
+        node.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+        !node.closest('[hidden],[inert],[aria-hidden="true"]')).map(text);
+      const names=[...new Set(captions.filter(value=>value.length<=100&&
+        /(?:사진|파일|문서|서류|첨부|photo|file|document).*(?:등록|첨부|추가|선택|업로드|upload|attach|choose)|(?:upload|attach|choose).*(?:photo|file|document)/i.test(value)))];
+      if(inputs.length===1&&inputs[0]===element&&names.length===1)
+        fileSurface={name:names[0],description:captions.filter(value=>value!==names[0]).join(' '),required:captions.some(value=>/^(?:필수|\*|required)$/i.test(value))};
+    }
+  }
   const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
+    (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
   const fieldset = element.closest('fieldset');
+  // 기간 단축 버튼은 별도 답변이 아니라 다른 날짜 값을 계산해 덮는 제어다.
+  // 승인 날짜를 그대로 입력하는 작업에서는 자료 연결 없는 계산 버튼을 누르지 않는다.
+  const dateScope=mirrored?.node??fieldset??element.closest('[role="group"]');
+  const valueShortcut=(tag==='button'||role==='button')&&/^\d+\s*(?:년|개월|달|학기|주|일|years?|months?|semesters?|weeks?|days?)$/i.test(name.trim())&&
+    !!dateScope&&[...dateScope.querySelectorAll('input')].some(e=>['date','month','datetime-local'].includes(e.type)||
+      /date|yyyy|입학일|졸업일|입사일|퇴사일|시작일|종료일/i.test([e.name,e.placeholder,e.getAttribute('aria-label')].join(' ')));
   let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
+  if(!group&&mirrored&&!mirrored.single)group=mirrored.heading;
   if(role==='option'){
     const list=element.closest('[role="listbox"]');
     const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
@@ -37,7 +90,7 @@ export function describeGenericElement(element) {
     if(controls.length===1){const control=controls[0],controlName=control.getAttribute('aria-label')||[...(control.labels??[])].map(labelText).join(' ');
       group=[group,controlName].filter(Boolean).join(' / ');}
   }
-  const descriptions = named('aria-describedby');
+  const descriptions = named('aria-describedby') || fileSurface?.description || '';
   const limits = [];
   if (element.hasAttribute('maxlength')) limits.push({unit:'UTF16',max:Number(element.getAttribute('maxlength')),basis:'native'});
   const displayed = [...(name+' '+descriptions).matchAll(/(?:최대|maximum|max)\s*[:：]?\s*([\d,]+)\s*(bytes?|바이트|characters?|자|words?|단어)/gi)];
@@ -48,16 +101,16 @@ export function describeGenericElement(element) {
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
     element.isContentEditable ? element.innerText : element.value ?? '';
-  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,
+  return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,valueShortcut,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
-    required:!!element.required || element.getAttribute('aria-required') === 'true',
+    required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required,
     expanded:element.getAttribute('aria-expanded'),multiple:!!element.multiple,
     accept:(element.getAttribute('accept') ?? '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean),
     limits,min:element.getAttribute('min'),max:element.getAttribute('max'),step:element.getAttribute('step'),
     pattern:element.getAttribute('pattern'),minLength:element.hasAttribute('minlength')?Number(element.getAttribute('minlength')):null,
     visible:element.checkVisibility({visibilityProperty:true,opacityProperty:true}) ||
-      type === 'file' && labels.some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true})),
+      type === 'file' && (labels.some(label=>label.checkVisibility({visibilityProperty:true,opacityProperty:true})) || !!fileSurface),
     options:tag === 'select' ? [...element.options].map((option,index)=>({index,label:option.label,value:option.value,
       disabled:option.disabled || !!option.closest('optgroup')?.disabled})) : []};
 }
@@ -84,6 +137,7 @@ export async function captureGenericActionPage(page, context) {
       if (frameOrigin(frame) !== allowedOrigin) { unread.push('CROSS_ORIGIN_FRAME'); continue; }
       // 숨겨진 다른 단계는 현재 관찰 예산을 쓰지 않는다. label로 노출된 파일 입력은 따로 확인한다.
       const handles = await frame.locator(`:is(${SELECTOR}):visible,input[type="file"]`).elementHandles();
+      if(context.protocol?.additionalHandles)handles.push(...await context.protocol.additionalHandles(frame,SELECTOR));
       for(const handle of handles)acquired.add(handle);
       genericRequire(handles.length <= 512, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
       for (const handle of handles) {
@@ -92,11 +146,16 @@ export async function captureGenericActionPage(page, context) {
           const rawMeta = await handle.evaluate(describeGenericElement);
           // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
           if(rawMeta.filePickerAlias)continue;
-          const protocol = context.protocol && rawMeta.visible ? await context.protocol.describe(handle,rawMeta) : null;
+          const protocol = context.protocol && (rawMeta.visible || rawMeta.type==='file') ? await context.protocol.describe(handle,rawMeta) : null;
           if(protocol?.nonActionable){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
           const meta = protocol?.meta??rawMeta;
           if (!meta.visible || meta.genericContainer || meta.disabled&&!context.includeDisabled || ['hidden','password','reset'].includes(meta.type)) continue;
+          // 이름 없는 아이콘은 추가·삭제·이동 중 어느 동작인지 알 수 없다.
+          // 페이지 변화에는 포함하되 모델이 추측 클릭할 후보로 제공하지 않는다.
+          if(meta.valueShortcut||!meta.name.trim()&&(['button','a','summary'].includes(meta.tag)||['button','link','menuitem','tab'].includes(meta.role)||meta.genericInteraction)){
+            descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
+          }
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),
@@ -120,6 +179,12 @@ export async function captureGenericActionPage(page, context) {
     return {observation,targets,context,pageUrl:page.url(),used:false,busy:false,
       async close(){this.used=true;await Promise.all([...targets.values()].map(target=>target.handle.dispose().catch(()=>{})));targets.clear();}};
   } catch(error) { await Promise.all([...acquired].map(handle=>handle.dispose().catch(()=>{}))); throw error; }
+}
+
+/** 사이트 제어의 표시 상태도 실행 전과 같은 해석기로 읽는다. 원본 DOM 검사는 별도로 유지한다. */
+export async function readGenericTarget(context,target) {
+  if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
+  return target.handle.evaluate(describeGenericElement);
 }
 
 export async function assertGenericSnapshot(page,snapshot,target) {

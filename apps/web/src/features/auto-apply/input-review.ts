@@ -59,6 +59,8 @@ export type ActionExecutionReceipt = {
   verified?: boolean;
   saveRequested?: boolean;
   network?: { writeRequests: number; requestMethods: string[] };
+  protocolPreservation?: { adapter: string; originalPreserved: boolean; wholeFormComplete: false;
+    principalSha256: string; beforeFormSha256: string; afterFormSha256: string } | null;
 };
 
 /** 저장 요청 증거와 새 연결 대조를 함께 읽는다. 첨부 표시는 바이트 검증으로 승격하지 않는다. */
@@ -79,7 +81,13 @@ export function savedActionReadback(result?: {
   const saves = result.receipts?.filter((receipt) => receipt.saveRequested === true) ?? [];
   if (saves.length !== 1 || saves[0].verified !== true || saves[0].network?.writeRequests !== 1 ||
     !Array.isArray(saves[0].network.requestMethods) ||
-    saves[0].network.requestMethods.length !== 1 || saves[0].network.requestMethods[0] !== "POST") return null;
+    saves[0].network.requestMethods.length !== 1) return null;
+  const method = saves[0].network.requestMethods[0], preservation = saves[0].protocolPreservation;
+  const checkedMrsPut = method === "PUT" && preservation?.adapter === "mrs-step.v1" &&
+    preservation.originalPreserved === true && preservation.wholeFormComplete === false &&
+    /^[a-f0-9]{64}$/.test(preservation.principalSha256) && /^[a-f0-9]{64}$/.test(preservation.beforeFormSha256) &&
+    preservation.beforeFormSha256 === preservation.afterFormSha256;
+  if (method !== "POST" && !checkedMrsPut) return null;
   return {
     fields: readback.fields.length,
     files: readback.files.length,

@@ -36,6 +36,24 @@ test("저장 후 값 일치와 첨부 표시를 구분하고 누락·불일치·
   assert.equal(JSON.stringify(result),original);
 });
 
+test("중앙이 원문 보존을 확인한 MRS PUT 저장도 새 연결 재조회와 함께 표시한다", () => {
+  const result={completion:{blocked:true,missingRequired:[{label:'남은 항목'}]},
+    receipts:[{fieldRef:'save',verified:true,saveRequested:true,network:{writeRequests:1,requestMethods:['PUT']},
+      protocolPreservation:{adapter:'mrs-step.v1',originalPreserved:true,wholeFormComplete:false,
+        principalSha256:'a'.repeat(64),beforeFormSha256:'b'.repeat(64),afterFormSha256:'b'.repeat(64)}}],
+    readback:{schemaVersion:'generic-readback.v1',status:'verified',freshContext:true,writeRequests:0,
+      fields:[{status:'exact_match'}],files:[{status:'bytes_match',verificationLevel:'bytes'}]}};
+  const original=JSON.stringify(result),summary=exports.savedActionReadback(result);
+  assert.equal(summary.fields,1);assert.equal(summary.byteVerifiedFiles,1);assert.equal(JSON.stringify(result),original);
+  for(const alter of [r=>delete r.receipts[0].protocolPreservation,
+    r=>r.receipts[0].protocolPreservation.adapter='fairy-step.v1',r=>r.receipts[0].protocolPreservation.originalPreserved=false,
+    r=>r.receipts[0].protocolPreservation.wholeFormComplete=true,r=>r.receipts[0].protocolPreservation.principalSha256='invalid',
+    r=>r.receipts[0].protocolPreservation.afterFormSha256='c'.repeat(64),r=>r.receipts[0].network.requestMethods=['PATCH'],
+    r=>r.readback.fields[0].status='mismatch',r=>r.latestResultAccepted=false]){
+    const changed=structuredClone(result);alter(changed);assert.equal(exports.savedActionReadback(changed),null);
+  }
+});
+
 test("자동입력 승인 응답은 계정·PC·작업·최종제출 범위를 검사하고 종료를 저장 성공으로 바꾸지 않는다", () => {
   const request = { jobId: "job", body: { id: "program", deviceId: "pc", expectedOwnerId: "1", maxSteps: 100 } };
   const program = { id: "program", jobId: "job", ownerId: "1", deviceId: "pc", maxSteps: 100, submissionAuthorized: false, allowedActions: ["fill", "upload", "done"] };
