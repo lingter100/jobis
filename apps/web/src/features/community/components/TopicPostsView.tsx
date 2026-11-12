@@ -8,6 +8,7 @@ import { ChevronLeft, Pencil } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { CommunityApiError, communityApi } from "@/features/community/api";
+import { TopicPopularPosts } from "@/features/community/components/PopularPosts";
 import { PostListItem } from "@/features/community/components/PostListItem";
 import { COMMUNITY_DEFAULT_SORT, COMMUNITY_SORT_OPTIONS } from "@/features/community/constants";
 import type {
@@ -206,6 +207,8 @@ export function TopicPostsView() {
           <Pencil aria-hidden className="size-4" />이 주제로 글쓰기
         </Link>
       </div>
+
+      <TopicPopularPosts topicId={topic.id} />
 
       <div
         role="group"

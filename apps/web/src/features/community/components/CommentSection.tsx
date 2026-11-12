@@ -112,11 +112,14 @@ export function CommentSection({
       setBody("");
       onCreated();
     } catch (caught) {
-      setError(
-        caught instanceof CommunityApiError && caught.details.body
-          ? caught.details.body
-          : "댓글을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.",
-      );
+      if (caught instanceof CommunityApiError && caught.details.body) {
+        setError(caught.details.body);
+      } else if (caught instanceof CommunityApiError && caught.status === 429) {
+        // 도배 방지(작성 간격·하루 한도·같은 댓글 반복). 서버 안내 문구를 그대로 보여 준다.
+        setError(caught.message);
+      } else {
+        setError("댓글을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      }
     } finally {
       setSubmitting(false);
     }

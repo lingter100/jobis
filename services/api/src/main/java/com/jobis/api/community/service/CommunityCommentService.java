@@ -10,6 +10,7 @@ import com.jobis.api.community.repository.CommunityPostRepository;
 import com.jobis.api.community.service.CommunityViews.CommentPage;
 import com.jobis.api.community.service.CommunityViews.CommentView;
 import java.time.Clock;
+import java.time.Instant;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
@@ -25,16 +26,22 @@ public class CommunityCommentService {
   private final CommunityPostRepository postRepository;
   private final CommunityCommentRepository commentRepository;
   private final MemberRepository memberRepository;
+  private final CommunityRateLimiter rateLimiter;
+  private final CommunityCommentNotifier notifier;
   private final Clock clock;
 
   public CommunityCommentService(
       CommunityPostRepository postRepository,
       CommunityCommentRepository commentRepository,
       MemberRepository memberRepository,
+      CommunityRateLimiter rateLimiter,
+      CommunityCommentNotifier notifier,
       Clock clock) {
     this.postRepository = postRepository;
     this.commentRepository = commentRepository;
     this.memberRepository = memberRepository;
+    this.rateLimiter = rateLimiter;
+    this.notifier = notifier;
     this.clock = clock;
   }
 
@@ -68,11 +75,15 @@ public class CommunityCommentService {
       throw CommunityException.invalidField("body", "댓글은 1,000자 이하여야 합니다.");
     }
 
+    Instant now = clock.instant();
+    rateLimiter.checkComment(authorId, postId, body, now);
     Member author = memberRepository.findById(authorId).orElseThrow();
     CommunityComment comment =
-        commentRepository.save(new CommunityComment(post, author, body, clock.instant()));
+        commentRepository.save(new CommunityComment(post, author, body, now));
     // 응답을 먼저 만든다. 집계 갱신 쿼리가 영속성 컨텍스트를 비우기 때문이다.
     CommentView view = CommentView.of(comment);
+    // 집계 갱신이 영속성 컨텍스트를 비우기 전에 글쓴이 정보를 쓰는 알림을 먼저 남긴다 (S15P31B103-291).
+    notifier.commented(post, authorId, now);
     postRepository.incrementCommentCount(postId);
     return view;
   }

@@ -600,7 +600,7 @@ CREATE TABLE community_post (
   post_type      VARCHAR(20)  NOT NULL COMMENT '글 종류. NORMAL(일반) | POLL(투표)',
   title          VARCHAR(100) NOT NULL COMMENT '제목',
   body           TEXT         NOT NULL COMMENT '본문',
-  view_count     INT          NOT NULL DEFAULT 0 COMMENT '조회 수',
+  view_count     INT          NOT NULL DEFAULT 0 COMMENT '조회 수. 작성자가 아닌 회원의 KST 날짜별 첫 조회(community_post_view 등록)에만 +1',
   like_count     INT          NOT NULL DEFAULT 0 COMMENT '좋아요 수. community_post_like 등록·취소 시 애플리케이션이 같은 트랜잭션에서 원자적으로 갱신한다. 인기순 정렬 기준',
   comment_count  INT          NOT NULL DEFAULT 0 COMMENT '보이는 댓글 수. 댓글 등록 시 +1, 관리자가 댓글을 숨기면 -1, 복구하면 +1을 같은 트랜잭션에서 원자적으로 갱신한다. 댓글순 정렬·인기글 점수 기준',
   created_at     DATETIME     NOT NULL COMMENT '작성 시각 (UTC)',
@@ -646,6 +646,20 @@ CREATE TABLE community_post_like (
   CONSTRAINT fk_like_member FOREIGN KEY (member_id) REFERENCES app_member (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='게시글 좋아요. 한 회원은 한 글에 한 번만 누를 수 있다. 취소하면 행을 삭제한다';
+
+CREATE TABLE community_post_view (
+  post_id     BIGINT      NOT NULL COMMENT '게시글 ID',
+  member_id   BIGINT      NOT NULL COMMENT '조회한 회원 ID',
+  view_date   DATE        NOT NULL COMMENT '조회한 날짜 (KST)',
+  created_at  DATETIME    NOT NULL COMMENT '그날 첫 조회 시각 (UTC)',
+  PRIMARY KEY (post_id, member_id, view_date),
+  KEY idx_post_view_date (view_date),
+  KEY idx_post_view_member (member_id),
+  CONSTRAINT fk_post_view_post FOREIGN KEY (post_id) REFERENCES community_post (id),
+  CONSTRAINT fk_post_view_member FOREIGN KEY (member_id) REFERENCES app_member (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='글 조회 기록. 회원·글·KST 날짜당 1행이며 그날 첫 조회에만 조회 수를 올린다. 작성자 본인 조회는 기록하지 않는다.
+보관 기간(기본 7일)이 지나면 정리 작업이 지우고, 탈퇴하면 회원의 기록을 삭제한다';
 
 CREATE TABLE community_poll_option (
   id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '투표 선택지 ID',

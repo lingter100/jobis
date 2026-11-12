@@ -31,6 +31,8 @@ export const ROUTES = {
   /** 글 상세. 정적 export라 id를 경로 대신 쿼리로 넘긴다. */
   communityView: (postId: number) => `/community/view/?id=${postId}`,
   communityBlocks: "/community/blocks",
+  /** 내 활동: 내 글·내 댓글·좋아요한 글 (S15P31B103-288) */
+  communityActivity: "/community/activity",
   /** 사용자별 작성 글. 정적 export라 id를 쿼리로 넘긴다. */
   communityMember: (memberId: number) => `/community/member/?id=${memberId}`,
   /** 주제별 글. 정적 export라 id를 쿼리로 넘긴다. */

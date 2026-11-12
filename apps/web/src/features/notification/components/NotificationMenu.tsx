@@ -21,6 +21,7 @@ const mobileQuery = "(max-width: 767px)";
 const NOTIFICATION_LABELS: Record<NotificationItem["type"], string> = {
   FAVORITE_DEADLINE: "즐겨찾기 마감 알림",
   INQUIRY_ANSWERED: "문의 답변 알림",
+  COMMUNITY_COMMENT: "커뮤니티 댓글 알림",
 };
 const subscribeViewport = (listener: () => void) => {
   const media = window.matchMedia(mobileQuery);
@@ -137,6 +138,14 @@ function MemberNotifications() {
       if (updated.type === "INQUIRY_ANSWERED" && updated.inquiryId !== null) {
         setOpen(false);
         router.push(ROUTES.supportInquiry(updated.inquiryId));
+      } else if (updated.type === "COMMUNITY_COMMENT" && updated.postId !== null) {
+        // 내 글의 댓글 알림은 그 글로 간다. 숨김·삭제된 글은 이동하지 않고 안내만 한다 (S15P31B103-291).
+        if (updated.targetStatus === "DELETED") {
+          setNotice({ message: "삭제되었거나 숨겨진 글이에요." });
+        } else {
+          setOpen(false);
+          router.push(ROUTES.communityView(updated.postId));
+        }
       } else if (!updated.postingId) {
         setNotice({ message: "알림 대상을 확인할 수 없습니다." });
       } else if (updated.targetStatus === "DELETED")

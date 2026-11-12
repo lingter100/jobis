@@ -85,6 +85,19 @@ public final class CommunityViews {
       List<PostSummary> items, int page, int size, boolean hasNext, boolean limited) {}
 
   /**
+   * 글 검색 결과. 피드와 같은 항목에 더해, 자판을 바꿔 함께 찾은 검색어(없으면 null)와 결과가 없을 때 이름이 비슷한 주제 제안(최대 3개)을 담는다.
+   * limited는 피드와 형식을 맞추려고 두며 항상 false다.
+   */
+  public record SearchPage(
+      List<PostSummary> items,
+      int page,
+      int size,
+      boolean hasNext,
+      boolean limited,
+      String alternateQuery,
+      List<TopicRef> suggestions) {}
+
+  /**
    * 사용자별 작성 글. 회원 정보는 ID와 가명만 담는다. 조회자가 차단한 회원이면 blocked = true이고 글 목록은 비운다.
    */
   public record MemberPosts(
@@ -168,6 +181,24 @@ public final class CommunityViews {
   }
 
   public record CommentPage(List<CommentView> items, int page, int size, boolean hasNext) {}
+
+  /** 원글 요약: 내 댓글 목록에서 어느 글의 댓글인지 보여 준다. */
+  public record PostRef(Long id, PostType type, String title) {}
+
+  /** 내 댓글 항목. 본문은 앞 300자다. */
+  public record MyComment(Long id, String body, Instant createdAt, PostRef post) {
+
+    static MyComment of(CommunityComment comment) {
+      CommunityPost post = comment.getPost();
+      return new MyComment(
+          comment.getId(),
+          preview(comment.getBody()),
+          comment.getCreatedAt(),
+          new PostRef(post.getId(), post.getType(), post.getTitle()));
+    }
+  }
+
+  public record MyCommentPage(List<MyComment> items, int page, int size, boolean hasNext) {}
 
   public record LikeState(boolean liked, int likeCount) {}
 

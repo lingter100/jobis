@@ -6,6 +6,8 @@
 
 작업 일지: [`worklog/`](worklog/README.md)에 날짜별로 남긴다. `sh scripts/worklog.sh <작성자> "<내용>"`
 
+이미 병합된 동일 EXP·TS 번호는 [중복 기록 번호 참조표](../reference-identifiers.md)로 구분한다. 과거 결과·문서 경로는 보존하며, 목록의 파일명과 제목을 함께 인용한다.
+
 ## 트러블슈팅
 
 | 번호 | 제목 | 영역 | 상태 |
@@ -24,10 +26,10 @@
 | [TS-0012](troubleshooting/0012-electron-async-decryption-result.md) | Electron 비동기 복호화 반환형과 세션 재시작 실패 | desktop | 해결 |
 | [TS-0013](troubleshooting/0013-pc-mysql-datetime.md) | MySQL DATETIME 형식 차이로 PC 요청 실패 | api | 해결 |
 | [TS-0014](troubleshooting/0014-self-selected-work-merge-conflict.md) | 병렬 문서 작업의 병합 충돌과 ADR 번호 중복 | repo | 완료 |
-| [TS-0047](troubleshooting/0047-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
-| [TS-0048](troubleshooting/0048-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
-| [TS-0049](troubleshooting/0049-dom-action-contract.md) | DOM 행동 계약과 편집기 재조회 보완 | ai | 완료 (실행 계약) |
-| [TS-0050](troubleshooting/0050-semantic-selection-failure.md) | 구조화 출력과 의미 대응 오답 분리 | ai | 완료 (원인 범위·계약 보완) |
+| [TS-0047 · attachment-save-readback](troubleshooting/0047-attachment-save-readback.md) | 업로드 성공 응답과 실제 저장 첨부 불일치 | ai | 해결 |
+| [TS-0048 · miniwob-calendar-observation](troubleshooting/0048-miniwob-calendar-observation.md) | 달력 애니메이션으로 인한 행동 재실행 오판 | ai | 해결 |
+| [TS-0049 · dom-action-contract](troubleshooting/0049-dom-action-contract.md) | DOM 행동 계약과 편집기 재조회 보완 | ai | 완료 (실행 계약) |
+| [TS-0050 · semantic-selection-failure](troubleshooting/0050-semantic-selection-failure.md) | 구조화 출력과 의미 대응 오답 분리 | ai | 완료 (원인 범위·계약 보완) |
 | [TS-0015](troubleshooting/0015-windows-static-rsc.md) | Windows 정적 웹의 RSC 경로와 앱 패키지 검증 | desktop | 해결 |
 | [TS-0016](troubleshooting/0016-nginx-test-temp-owner.md) | Nginx 별도 설정 검사 후 프록시 권한 복구 | infra | 해결 |
 | [TS-0017](troubleshooting/0017-electron-release-fixture.md) | Electron 버전 조회 모의 응답 검증 실패 | desktop | 해결 |
@@ -59,11 +61,11 @@
 | [TS-0043](troubleshooting/0043-posting-list-identity-transfer.md) | 매번 무압축으로 받는 대용량 공고 목록 지연 | ai | 진행 중 |
 | [TS-0044](troubleshooting/0044-posting-list-reconnect.md) | 목록 갱신의 공고별 DB 재연결 지연 | ai | 해결 (로컬) |
 | [TS-0045](troubleshooting/0045-posting-format-proxy-fallback.md) | 표 조회 경로 누락으로 저장 원문 미표시 | web | 해결 (로컬) |
-| [TS-0051](troubleshooting/0051-integrated-app-auth-smoke.md) | 웹 포함 앱의 실제 인증 검증 안정화 | desktop | 해결 (패키지 검증) |
-| [TS-0052](troubleshooting/0052-csrf-read-rotation.md) | 로그인 상태 조회 중 CSRF 토큰 변경으로 승인 요청 실패 | api | 해결 확인 (배포 전) |
-| [TS-0053](troubleshooting/0053-draft-write-redirect.md) | 저장 요청 리다이렉트와 라우팅 검증 범위 | desktop | 해결 |
-| [TS-0054](troubleshooting/0054-draft-mysql-datetime.md) | MySQL 날짜 반환형 차이로 저장 준비 목록 실패 | api | 해결 |
-| [TS-0055](troubleshooting/0055-custom-input-surface-role.md) | 커스텀 입력칸의 표시와 역할 오인 | desktop | 해결 (날짜·명시적 파일 라벨 범위) |
+| [TS-0051 · integrated-app-auth-smoke](troubleshooting/0051-integrated-app-auth-smoke.md) | 웹 포함 앱의 실제 인증 검증 안정화 | desktop | 해결 (패키지 검증) |
+| [TS-0052 · csrf-read-rotation](troubleshooting/0052-csrf-read-rotation.md) | 로그인 상태 조회 중 CSRF 토큰 변경으로 승인 요청 실패 | api | 해결 확인 (배포 전) |
+| [TS-0053 · draft-write-redirect](troubleshooting/0053-draft-write-redirect.md) | 저장 요청 리다이렉트와 라우팅 검증 범위 | desktop | 해결 |
+| [TS-0054 · draft-mysql-datetime](troubleshooting/0054-draft-mysql-datetime.md) | MySQL 날짜 반환형 차이로 저장 준비 목록 실패 | api | 해결 |
+| [TS-0055 · custom-input-surface-role](troubleshooting/0055-custom-input-surface-role.md) | 커스텀 입력칸의 표시와 역할 오인 | desktop | 해결 (날짜·명시적 파일 라벨 범위) |
 | [TS-0056](troubleshooting/0056-broken-group-label.md) | 로그인 양식의 끊긴 라벨 연결로 인한 문항 누락 | desktop | 해결 (단일 textarea 그룹) |
 | [TS-0057](troubleshooting/0057-autoever-transfer.md) | 서버 액션 응답과 첨부 저장 검증 | desktop | 해결 (단일 양식) |
 | [TS-0058](troubleshooting/0058-mrs-state-transition-verification.md) | MRS 저장 식별자와 업로드 요소 제거에 따른 확인 실패 | desktop | 진행 중 |
@@ -87,15 +89,15 @@
 | [TS-0076](troubleshooting/0076-combobox-query-resume-state.md) | 학교 검색어 ACK를 선택 완료로 오해한 재개 거절 | desktop | 해결 (재개 경계) |
 | [TS-0077](troubleshooting/0077-real-form-matching-paused-session.md) | 실제 양식 자료 선택 중단과 미저장 세션 종료 | desktop | 소스 보완 확인 · 실제 후속 대기 |
 | [TS-0046](troubleshooting/0046-desktop-preview-7zip-memory.md) | 정적 이미지 증가 후 데스크톱 프리뷰 7za 강제 종료 | infra | 해결 |
-| [TS-0047](troubleshooting/0047-local-qwen-json-evidence.md) | 로컬 JSON 제약과 공고 근거 계약 실패 구분 | ai | 원인 확인 |
-| [TS-0048](troubleshooting/0048-posting-semantic-validation.md) | 공고 근거 검사에서 분류 오류·누락 통과 수정 | ai | 검증 로직 수정 완료 |
-| [TS-0049](troubleshooting/0049-posting-batch-publication.md) | 공고 묶음 실행의 허위 완료와 재분석 게시 경합 수정 | ai | 해결 |
-| [TS-0050](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
-| [TS-0051](troubleshooting/0051-company-api-proxy-routing.md) | 기업정보 API 프록시 누락으로 인한 인증 오류 | infra | 배포 확인 대기 |
-| [TS-0052](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
-| [TS-0053](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
-| [TS-0054](troubleshooting/0054-withdrawal-policy-member-fk.md) | 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패 | api | 해결 |
-| [TS-0055](troubleshooting/0055-cover-letter-ai-error-feedback.md) | 자소서 AI 실패 원인 피드백 누락 | api | 해결 |
+| [TS-0047 · local-qwen-json-evidence](troubleshooting/0047-local-qwen-json-evidence.md) | 로컬 JSON 제약과 공고 근거 계약 실패 구분 | ai | 원인 확인 |
+| [TS-0048 · posting-semantic-validation](troubleshooting/0048-posting-semantic-validation.md) | 공고 근거 검사에서 분류 오류·누락 통과 수정 | ai | 검증 로직 수정 완료 |
+| [TS-0049 · posting-batch-publication](troubleshooting/0049-posting-batch-publication.md) | 공고 묶음 실행의 허위 완료와 재분석 게시 경합 수정 | ai | 해결 |
+| [TS-0050 · ai-test-image-serving-runner](troubleshooting/0050-ai-test-image-serving-runner.md) | AI 시험 이미지의 공용 실행기 누락 | ai | 완료 |
+| [TS-0051 · company-api-proxy-routing](troubleshooting/0051-company-api-proxy-routing.md) | 기업정보 API 프록시 누락으로 인한 인증 오류 | infra | 배포 확인 대기 |
+| [TS-0052 · notice-retry-page](troubleshooting/0052-notice-retry-page.md) | 공지 더 보기 실패 재시도의 페이지 중복 | web | 진행 중 |
+| [TS-0053 · flyway-migration-renumber-checksum](troubleshooting/0053-flyway-migration-renumber-checksum.md) | Flyway 마이그레이션 번호 변경·충돌로 인한 로컬 체크섬 불일치 | api | 해결 |
+| [TS-0054 · withdrawal-policy-member-fk](troubleshooting/0054-withdrawal-policy-member-fk.md) | 회원 FK 추가 시 탈퇴 정책 누락으로 CI 테스트 실패 | api | 해결 |
+| [TS-0055 · cover-letter-ai-error-feedback](troubleshooting/0055-cover-letter-ai-error-feedback.md) | 자소서 AI 실패 원인 피드백 누락 | api | 해결 |
 | [TS-0078](troubleshooting/0078-automation-rollout-regressions.md) | 자동입력 통합 배포 회귀 보완 | web | 진행 중 |
 | [TS-0079](troubleshooting/0079-generic-question-schema-dom.md) | 문항 모델 스키마 호환성과 일반 양식 원문 연결 보완 | ai | 해결 |
 | [TS-0080](troubleshooting/0080-cover-letter-ai-exception-misclassification.md) | 자소서 AI 내부 예외의 요청 검증 오류 오분류 | ai | 해결 |
@@ -156,15 +158,15 @@
 | [EXP-0044](experiments/0044-question-navigation-baseline.md) | 다중 채용 사이트 문항 수집 기준선 비교 | ai | 완료 (기준선 실험) |
 | [EXP-0045](experiments/0045-trace-demonstration-export.md) | Trace 시연 자료의 검증과 실제 임시저장 | ai | 계획 |
 | [EXP-0046](experiments/0046-recommendation-preferences.md) | 맞춤 추천 선호 조건 가산 | ai | 완료 |
-| [EXP-0079](experiments/0079-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
+| [EXP-0079 · outcome-application-dataset](experiments/0079-outcome-application-dataset.md) | 원본 재사용과 전체 지원 양식 결과 검증 | ai | 진행 중 |
 | [EXP-0080](experiments/0080-attachment-action-review.md) | 사진·증빙 재조회와 행동 정답 검수 | ai | 완료 |
 | [EXP-0055](experiments/0055-outcome-pilot-preparation.md) | GPU 대기 중 자료 확대와 고정 분할 평가 준비 | ai | 완료 (수집 배치·4B/8B 부분 과제 파일럿) |
 | [EXP-0056](experiments/0056-public-browser-data.md) | 공개 조작 자료와 로컬 폼 수집 검증 | ai | 완료 |
-| [EXP-0081](experiments/0081-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
-| [EXP-0082](experiments/0082-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
-| [EXP-0083](experiments/0083-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
-| [EXP-0084](experiments/0084-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
-| [EXP-0085](experiments/0085-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
+| [EXP-0081 · multi-company-workflow-collection](experiments/0081-multi-company-workflow-collection.md) | 다중 기업 지원 흐름 수집 확대 | ai | 진행 중 |
+| [EXP-0082 · workflow-trace-alignment](experiments/0082-workflow-trace-alignment.md) | 지원 단계와 실제 Trace 호출 연결 | ai | 완료 (호출 연결 인덱스) |
+| [EXP-0083 · visual-action-model-pilot](experiments/0083-visual-action-model-pilot.md) | 화면 행동 모델의 기본 성능과 학습 비교 | ai | 완료(파일럿·CPU 보충, 추가 학습 중단) |
+| [EXP-0084 · balanced-visual-action-resume](experiments/0084-balanced-visual-action-resume.md) | 균형 배치 자료의 추가 학습과 견고성 평가 | ai | 기준선 완료·추가 학습 대기 |
+| [EXP-0085 · miniwob-material-replay](experiments/0085-miniwob-material-replay.md) | 공개 브라우저 행동의 모델 계약 재실행 검증 | ai | 완료 (CPU 변환·재실행) |
 | [EXP-0086](experiments/0086-train-only-data-expansion.md) | GPU 대기 중 학습 분할과 첨부 흐름 확대 | ai | 완료 (CPU 수집·검수·포장) |
 | [EXP-0087](experiments/0087-attachment-layout-expansion.md) | 입력과 첨부 배치 변화 학습 자료 보충 | ai | 완료 (CPU 수집·재실행·포장) |
 | [EXP-0088](experiments/0088-expanded-lora-comparison.md) | 확대 자료의 제한 메모리 LoRA 전후 비교 | ai | 진행 중 (메모리 시험 통과·본 학습) |
@@ -242,12 +244,12 @@
 | [EXP-0130](experiments/0130-complex-material-refinement-4b.md) | 복합 자료 감독과 행동 개발셋 선택을 포함한 4B 보충 학습 | ai | 계획 |
 | [EXP-0131](experiments/0131-balanced-dev-model-selection.md) | 탐색·양식·자료를 분리한 개발 후보 선정 기준 | ai | 가중치 비교 완료 · 앱 후보 검증 대기 |
 | [EXP-0132](experiments/0132-packaged-repeat-material-flow.md) | 웹 포함 PC 앱의 복합 자료 연결과 새 연결 재조회 | ai | 실험 중 |
-| [EXP-0079](experiments/0079-posting-qwen-v4-validation.md) | 기본 Qwen3 VL 8B의 개발 공고 전체 항목 검증 | ai | 완료 (대체 실패) |
-| [EXP-0081](experiments/0081-posting-h200-v4-validation.md) | H200 팀 8B 모델의 공고 전체 항목 검증 | ai | 완료 (의미 정확도 미충족) |
-| [EXP-0082](experiments/0082-posting-v41-semantic-validation.md) | 팀 8B 공고 항목 분류·누락 검증 개선 | ai | 검증 완료 (품질 미충족) |
-| [EXP-0083](experiments/0083-posting-field-repair.md) | 팀 8B 근거 연결과 중복 분류 보정 검증 | ai | 표본 검증 완료 (잔여 품질 문제) |
-| [EXP-0084](experiments/0084-posting-completeness.md) | 팀 8B 나머지 항목 분류와 누락 보정 검증 | ai | 회귀 표본 검증 완료 |
-| [EXP-0085](experiments/0085-posting-gpu-rollout.md) | 공용 GPU 실행기 갱신과 기존 공고 재분석 | ai | 진행 중 |
+| [EXP-0079 · posting-qwen-v4-validation](experiments/0079-posting-qwen-v4-validation.md) | 기본 Qwen3 VL 8B의 개발 공고 전체 항목 검증 | ai | 완료 (대체 실패) |
+| [EXP-0081 · posting-h200-v4-validation](experiments/0081-posting-h200-v4-validation.md) | H200 팀 8B 모델의 공고 전체 항목 검증 | ai | 완료 (의미 정확도 미충족) |
+| [EXP-0082 · posting-v41-semantic-validation](experiments/0082-posting-v41-semantic-validation.md) | 팀 8B 공고 항목 분류·누락 검증 개선 | ai | 검증 완료 (품질 미충족) |
+| [EXP-0083 · posting-field-repair](experiments/0083-posting-field-repair.md) | 팀 8B 근거 연결과 중복 분류 보정 검증 | ai | 표본 검증 완료 (잔여 품질 문제) |
+| [EXP-0084 · posting-completeness](experiments/0084-posting-completeness.md) | 팀 8B 나머지 항목 분류와 누락 보정 검증 | ai | 회귀 표본 검증 완료 |
+| [EXP-0085 · posting-gpu-rollout](experiments/0085-posting-gpu-rollout.md) | 공용 GPU 실행기 갱신과 기존 공고 재분석 | ai | 진행 중 |
 | [EXP-0150](experiments/0150-posting-extract-8b-soup-gold-weight.md) | 공고 분석 8B 가중치 평균과 정답 가중 학습 | ai | 완료 |
 | [EXP-0151](experiments/0151-posting-extract-8b-soup-mix.md) | 공고 분석 8B 정답 가중 모델의 가중치 평균 | ai | 완료 |
 | [EXP-0152](experiments/0152-posting-extract-soup5-serve-speed.md) | 공고 분석 후보 soup5의 서비스 처리 속도와 실패 | ai | 완료 |
@@ -275,4 +277,5 @@
 | [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
 | [EXP-0176](experiments/0176-rerank-score-first.md) | AI 정밀 추천의 점수 우선 2단계 판정 | ai | 진행 (순위·설명 분리 설계, 배포 뒤 측정) |
 | [EXP-0177](experiments/0177-cover-letter-coherent-length-rewrite.md) | 자소서 강제 절단 제거와 전체 축약 재작성 | ai | 완료 |
-| [EXP-0178](experiments/0178-concurrent-100-users.md) | 동시 사용자 100명 수용 설계 | ai | 완료 (순위를 증류 리랭커로: 100명분 29 → 2.8초, nDCG@10 0.774 → 0.775. 개발 서버 측정은 후속) |
+| [EXP-0178 · concurrent-100-users](experiments/0178-concurrent-100-users.md) | 동시 사용자 100명 수용 설계 | ai | 완료 (순위를 증류 리랭커로: 100명분 29 → 2.8초, nDCG@10 0.774 → 0.775. 개발 서버 측정은 후속) |
+| [EXP-0178 · community-search-typing-tolerance](experiments/0178-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
