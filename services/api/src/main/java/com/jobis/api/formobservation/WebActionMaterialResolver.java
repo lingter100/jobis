@@ -50,6 +50,10 @@ public class WebActionMaterialResolver {
     return select(element,materials,null,observer);
   }
   Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,java.util.function.Consumer<ModelObservation> observer) {
+    return select(element,materials,sourceRecord,null,observer);
+  }
+  Map<String,Object> select(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
+      WebActionSourceInput.FieldHint hint,java.util.function.Consumer<ModelObservation> observer) {
     boolean file="file".equals(element.type()),longText="textarea".equals(element.tag())||"textbox".equals(element.role())&&"div".equals(element.tag());
     // 저장 문답에는 짧은 질문·지원 직무 선택도 있다. 장문 칸에만 후보를 제한하면 정답 자료가 모델에 도착하지 않는다.
     // 반복 이력에 배정된 원본 행과 체크/라디오의 boolean 계약은 그대로 유지한다.
@@ -67,7 +71,13 @@ public class WebActionMaterialResolver {
     // null은 '없음'과 '모호함'을 합친 값이다. 묶음별 null을 버리지 않고 승인 후보 전체를 비교한다.
     // 현재 승인 상한(프로필 100 + 답변 60)을 보존하며 실제 토큰 예산은 AI에서 검사한다.
     require(eligible.size()<=160,"WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");
-    var exact=exactBoundProfile(element,eligible,sourceRecord);
+    // 사이트 규약이 공식 필드를 알려 준 배정 이력의 칸은 그 필드의 승인 값만 쓴다. 그 이력에 해당 필드가 없으면
+    // 저장 문답이나 같은 이력의 다른 필드를 모델이 대신 고르지 않게 불확실로 끝낸다(선택 칸은 PC가 보류한다).
+    if(hint!=null&&sourceRecord!=null&&!file) {
+      var hinted=exactBoundProfile(element,eligible.stream().filter(m->"profile".equals(m.get("kind"))).toList(),sourceRecord,hint);
+      require(hinted!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return hinted;
+    }
+    var exact=exactBoundProfile(element,eligible,sourceRecord,hint);
     if(exact!=null)return exact;
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
     require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return chosen;
@@ -91,21 +101,31 @@ public class WebActionMaterialResolver {
     return unknown;
   }
   /** 배정·ACK가 확인한 한 원본 행 안의 공식 필드명만 비교한다. 모델 null의 대체 경로가 아니다. */
-  private Map<String,Object> exactBoundProfile(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord) {
+  private Map<String,Object> exactBoundProfile(WebActionInput.Element element,List<Map<String,Object>> materials,String sourceRecord,
+      WebActionSourceInput.FieldHint hint) {
     if(sourceRecord==null||"file".equals(element.type())||materials.stream().anyMatch(m->!"profile".equals(m.get("kind"))))return null;
     var matched=materials.stream().filter(material->{
       if(!sourceRecord.equals(WebActionSourceGroups.recordRef(material)))return false;
       String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
       // section 접두와 마지막 필드명은 MaterialPreviewService가 저장 schema로 만든 메타데이터다.
+      // 사이트 규약이 공식 구분·필드를 알려 주면 칸 이름 대신 그 필드를 쓴다. 배정된 이력 밖의 값은 고르지 않는다.
       return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
-          .flatMap(section->section.fields().stream()).anyMatch(field->field.key().equals(key)
-              &&canonicalFieldCaption(element,field.label())&&label.endsWith(" · "+field.label()));
+          .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
+              &&(hint!=null?section.label().equals(hint.section())&&field.key().equals(hint.fieldKey()):canonicalFieldCaption(element,field.label()))));
     }).toList();
     return matched.size()==1?matched.getFirst():null;
   }
   private static boolean canonicalFieldCaption(WebActionInput.Element element,String label) {
     if(label.equals(element.name()))return true;
-    if(!"radio".equals(element.role())&&!"radio".equals(element.type()))return false;
+    if(!"radio".equals(element.role())&&!"radio".equals(element.type())) {
+      // 반복 양식의 칸 이름은 '경력 1 직장경력 고용형태'처럼 행 정보가 앞에 붙는다. 단어 경계에서 시작하는
+      // 끝부분이 공식 필드명과 같을 때만(공백·구두점 정규화) 같은 필드로 본다. 별칭이나 부분 단어는 추측하지 않는다.
+      String wantedName=caption(label);if(wantedName.isEmpty())return false;
+      var parts=Objects.toString(element.name(),"").strip().split("\\s+");
+      for(int start=1;start<parts.length;start++)
+        if(caption(String.join(" ",Arrays.copyOfRange(parts,start,parts.length))).equals(wantedName))return true;
+      return false;
+    }
     String context=Objects.toString(element.context(),"").strip();
     if(context.isEmpty())return false;
     // 라디오 이름은 선택값이고 마지막 문맥은 필드 제목이다. 공백·구두점만 정규화하며 별칭은 추측하지 않는다.
