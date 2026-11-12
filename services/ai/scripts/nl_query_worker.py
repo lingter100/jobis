@@ -4,6 +4,8 @@ GPU 서버는 들어오는 연결을 받지 못하므로 개발 AI 서비스의 
 문장을 받아 오고, 8B 모델로 추천 조건 JSON을 만들어 /results/{id} 로 돌려준다.
 같은 모델로 AI 정밀 추천 재순위(rerank)도 처리한다(S15P31B103-348, EXP-0170): 서버가 만든 구직자 글과 후보 공고
 요약을 받아 공고마다 0~10점·판단·근거를 돌려준다. 가져갈 때 kinds=parse,rerank 로 처리할 수 있는 종류를 알린다.
+NL_WORKER_RERANKER에 증류한 작은 리랭커(EXP-0178) 경로를 주면 순위 점수는 그 모델이 매기고, 8B는 문장 해석과
+판단·근거 문장만 쓴다. 순위와 설명을 서로 다른 스레드가 가져가므로 설명을 쓰는 동안에도 순위는 밀리지 않는다.
 전송 경로는 ADR-0143 작업자와 같다: HTTPS origin(기본 개발 사이트), 직접 연결이 막힌 망에서는
 미리 구성된 SSH local forward 포트(NL_WORKER_CONNECT_PORT)로 접속하되 원래 Host·SNI·인증서 검증은 유지한다.
 토큰은 NL_WORKER_TOKEN_FILE(기본 ~/.jobis-workers/nl.token, worker_token.py로 생성) 또는 NL_WORKER_TOKEN으로 받으며
@@ -19,6 +21,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 CATEGORIES = ["경영·사무", "마케팅·광고·홍보", "무역·유통", "IT·인터넷", "생산·제조", "영업·고객상담", "건설", "금융",
@@ -130,6 +133,15 @@ def rerank_messages(seeker, posting):
     return [{"role": "system", "content": RERANK_PROMPT}, {"role": "user", "content": seeker + "\n\n" + posting}]
 
 
+def explain_messages(seeker, posting, score=None):
+    """판단·근거를 쓸 때의 입력. 이미 정해진 점수가 있으면 알려 주어 문장이 그 점수와 어긋나지 않게 한다(EXP-0178)."""
+    out = rerank_messages(seeker, posting)
+    if score is not None:
+        given = round(score)
+        out[1]["content"] += f"\n\n[판정 점수] {given}점. score에는 {given}을 적고, 이 점수에 맞는 reason과 evidence를 쓴다."
+    return out
+
+
 def rerank_result(text):
     """모델 출력 한 개 → {score, reason, evidence}. 깨진 출력은 점수 없음(서버가 다시 검증한다)."""
     try:
@@ -171,9 +183,43 @@ def messages(text, prompt="v2"):
     return out + [{"role": "user", "content": text[:1000]}]
 
 
+class Reranker:
+    """증류한 작은 리랭커(크로스 인코더, EXP-0037·0177). (구직자 글, 공고 요약) 쌍 → 0~10 점수.
+
+    8B가 공고 요약을 읽는 데 드는 연산이 순위의 병목이었다(100명분 2,360쌍 29초). 같은 판정을 증류한 작은 모델은
+    같은 양을 2~3초에 끝낸다. 길이 한도를 넘는 쌍은 긴 쪽부터 자른다(학습 때와 같다).
+    """
+
+    def __init__(self, path, max_length=512, batch=128):
+        import torch
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+        self.torch, self.max_length, self.batch = torch, max_length, batch
+        self.tok = AutoTokenizer.from_pretrained(path)
+        self.model = AutoModelForSequenceClassification.from_pretrained(path, num_labels=1, torch_dtype=torch.bfloat16)
+        self.model = self.model.to("cuda").eval()
+
+    def score(self, pairs):
+        torch = self.torch
+        enc = self.tok([q for q, _ in pairs], [d for _, d in pairs], truncation="longest_first", max_length=self.max_length)
+        order = sorted(range(len(pairs)), key=lambda i: len(enc["input_ids"][i]))   # 길이가 비슷한 쌍끼리 묶어 채움 낭비를 줄인다
+        out = [0.0] * len(pairs)
+        with torch.inference_mode():
+            for at in range(0, len(order), self.batch):
+                part = order[at:at + self.batch]
+                batch = self.tok.pad({"input_ids": [enc["input_ids"][i] for i in part],
+                                      "attention_mask": [enc["attention_mask"][i] for i in part]}, return_tensors="pt").to("cuda")
+                logits = self.model(**batch).logits.squeeze(-1).float()
+                for i, value in zip(part, torch.sigmoid(logits).tolist()):
+                    out[i] = round(value * 10, 2)
+        return out
+
+
 class Model:
-    def __init__(self, path, gpu_mem, prompt="v2"):
+    def __init__(self, path, gpu_mem, prompt="v2", reranker=None):
         self.prompt = prompt
+        # 순위 스레드와 해석·설명 스레드가 LLM을 동시에 부르지 않게 한다
+        self._llm_lock = threading.Lock()
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from vllm import LLM, SamplingParams
         from vllm.sampling_params import StructuredOutputsParams
@@ -190,12 +236,17 @@ class Model:
             temperature=0.0, max_tokens=SCORE_TOKENS,
             structured_outputs=StructuredOutputsParams(json=RERANK_SCHEMA, disable_any_whitespace=True))
         self.explain_top = max(0, int(os.environ.get("NL_WORKER_EXPLAIN_TOP", "10")))
+        self.reranker = Reranker(os.path.expanduser(reranker)) if reranker else None
+
+    def _chat(self, prompts, params):
+        with self._llm_lock:
+            return self.llm.chat(prompts, params, use_tqdm=False)
 
     def parse(self, text, allowed=None, prompt=None):
         return self.parse_many([text], allowed, prompt)[0]
 
     def parse_many(self, texts, allowed=None, prompt=None):
-        outs = self.llm.chat([messages(t, prompt or self.prompt) for t in texts], self._params(allowed), use_tqdm=False)
+        outs = self._chat([messages(t, prompt or self.prompt) for t in texts], self._params(allowed))
         results = []
         for out in outs:
             parsed = json.loads(out.outputs[0].text)
@@ -217,18 +268,24 @@ class Model:
         (같은 입력·같은 형식이라 점수는 끝까지 생성할 때와 같다, EXP-0176).
         explain은 요청마다 판단·근거까지 쓸 점수 상위 후보 수다. 0이면 점수만 돌려준다(화면이 순위를 먼저 보여 주고
         판단·근거는 explain 일감으로 따로 받는다). 알리지 않는 이전 서버 요청은 상위 explain_top개를 쓴다.
+        작은 리랭커가 있으면 점수는 그 모델이 매긴다(0~10 실수, EXP-0178).
         """
-        prompts = [rerank_messages(seeker, p) for seeker, postings, _ in requests for p in postings]
-        if not prompts:
+        pairs = [(seeker, p) for seeker, postings, _ in requests for p in postings]
+        if not pairs:
             return [[] for _ in requests]
-        outs = self.llm.chat(prompts, self._score_params, use_tqdm=False)
-        scores = [score_only(out.outputs[0].text if out.outputs else "") for out in outs]
+        prompts = [rerank_messages(seeker, p) for seeker, p in pairs]
+        small = self.reranker is not None
+        if small:
+            scores = self.reranker.score(pairs)
+        else:
+            outs = self._chat(prompts, self._score_params)
+            scores = [score_only(out.outputs[0].text if out.outputs else "") for out in outs]
         scored = [{"score": s, "reason": "", "evidence": ""} for s in scores]
         targets = []
         if sum(s is None for s in scores) > len(scores) * 0.1:
             # 점수가 잘려 읽히지 않는 출력이 많으면(토큰 나눔이 예상과 다름) 이전처럼 끝까지 생성한다
             print("[nl-worker] 점수 읽기 실패가 많아 전체 생성으로 처리", flush=True)
-            full = self.llm.chat(prompts, self._rerank_params, use_tqdm=False)
+            full = self._chat(prompts, self._rerank_params)
             scored = [rerank_result(out.outputs[0].text if out.outputs else "") for out in full]
         else:
             at = 0
@@ -237,7 +294,8 @@ class Model:
                 targets += [at + i for i in explain_targets(scores[at:at + len(postings)], [len(postings)], top)]
                 at += len(postings)
         if targets:
-            full = self.llm.chat([prompts[i] for i in targets], self._rerank_params, use_tqdm=False)
+            asked = [explain_messages(*pairs[i], scores[i]) for i in targets] if small else [prompts[i] for i in targets]
+            full = self._chat(asked, self._rerank_params)
             for i, out in zip(targets, full):
                 got = rerank_result(out.outputs[0].text if out.outputs else "")
                 scored[i] = {**got, "score": scores[i]}   # 순위는 1단계 점수로 정한다
@@ -248,12 +306,17 @@ class Model:
         return results
 
     def explain_many(self, requests):
-        """여러 요청 [(seeker, postings), ...]의 공고마다 점수·판단·근거를 끝까지 생성한다. 결과는 요청·공고 순서대로."""
-        prompts = [rerank_messages(seeker, p) for seeker, postings in requests for p in postings]
-        outs = self.llm.chat(prompts, self._rerank_params, use_tqdm=False) if prompts else []
+        """여러 요청 [(seeker, postings, scores), ...]의 공고마다 판단·근거를 끝까지 생성한다. 결과는 요청·공고 순서대로.
+        scores는 화면에 이미 보이는 점수다(없으면 None). 있으면 그 점수에 맞는 문장을 쓰게 한다."""
+        prompts = []
+        for seeker, postings, given in requests:
+            given = given if isinstance(given, list) and len(given) == len(postings) else [None] * len(postings)
+            prompts += [explain_messages(seeker, p, s if isinstance(s, (int, float)) and not isinstance(s, bool) else None)
+                        for p, s in zip(postings, given)]
+        outs = self._chat(prompts, self._rerank_params) if prompts else []
         full = [rerank_result(out.outputs[0].text if out.outputs else "") for out in outs]
         results, at = [], 0
-        for _, postings in requests:
+        for _, postings, _ in requests:
             results.append(full[at:at + len(postings)])
             at += len(postings)
         return results
@@ -307,26 +370,42 @@ def handle(model, jobs):
         scored = _each(rerank, lambda js: model.rerank_many([(j["seeker"], j["postings"], j.get("explain")) for j in js]),
                        lambda j: model.rerank(j["seeker"], j["postings"], j.get("explain")), [])
         for job, scores in zip(rerank, scored):
+            if not job.get("float"):
+                # 실수 점수를 받는다고 알리지 않은 이전 서버는 0~10 정수만 받는다. 작은 리랭커 점수는 반올림해 보낸다.
+                scores = [{**s, "score": round(s["score"])} if isinstance(s.get("score"), float) else s for s in scores]
             yield job["id"], {"scores": scores}
     if explain:
-        written = _each(explain, lambda js: model.explain_many([(j["seeker"], j["postings"]) for j in js]),
-                        lambda j: model.explain_many([(j["seeker"], j["postings"])])[0], [])
+        written = _each(explain, lambda js: model.explain_many([(j["seeker"], j["postings"], j.get("scores")) for j in js]),
+                        lambda j: model.explain_many([(j["seeker"], j["postings"], j.get("scores"))])[0], [])
         for job, scores in zip(explain, written):
             yield job["id"], {"scores": scores}
 
 
 def serve(model, origin, token, connect_port):
+    """일감을 가져와 처리한다. 작은 리랭커가 있으면 순위와 해석·설명을 서로 다른 스레드가 가져간다:
+    8B가 설명을 쓰는 몇 초 동안 순위 요청이 대기열에서 기다리지 않게 하기 위해서다(EXP-0178)."""
+    batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "16"))))
+    if model.reranker is None:
+        return _loop(model, origin, token, connect_port, KINDS, batch)
+    # 설명 한 묶음의 시간은 가장 긴 문장 길이에 묶여 있어 묶음을 키워도 거의 늘지 않는다(8건 3.1초, 16건 약 4초).
+    # 100명 동시에서 위쪽 설명이 끝나는 시간은 8건 묶음 44초, 16건 묶음 31초였다(EXP-0178).
+    # 그동안 문장 해석은 한 묶음이 끝날 때까지 기다리지만 해석 대기 한도(8초)보다 짧다.
+    slow = max(1, min(16, int(os.environ.get("NL_WORKER_EXPLAIN_BATCH", "16"))))
+    threading.Thread(target=_loop, args=(model, origin, token, connect_port, "rerank", batch), daemon=True).start()
+    return _loop(model, origin, token, connect_port, "parse,explain", slow)
+
+
+def _loop(model, origin, token, connect_port, kinds, batch):
     import httpx
 
     base, host, ext = connection(origin, connect_port)
     headers = {"x-nl-worker-token": token, **host}
     client = httpx.Client(verify=True, trust_env=False, follow_redirects=False, timeout=40)
-    batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "16"))))
     backoff = 1
-    print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", f"묶음 {batch}", flush=True)
+    print("[nl-worker] 시작", origin, "(터널)" if connect_port else "", f"{kinds} 묶음 {batch}", flush=True)
     while True:
         try:
-            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": KINDS, "batch": batch},
+            r = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 20, "kinds": kinds, "batch": batch},
                            headers=headers, extensions=ext)
             if r.status_code == 204:
                 backoff = 1
@@ -339,7 +418,7 @@ def serve(model, origin, token, connect_port):
                 # 묶음을 모르는 서버는 일감 하나를 준다. 기다리지 않는 요청으로 쌓인 일감을 마저 가져온다.
                 jobs = [body]
                 while len(jobs) < batch:
-                    more = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 0, "kinds": KINDS},
+                    more = client.get(f"{base}/api/v1/nl-worker/next", params={"wait": 0, "kinds": kinds},
                                       headers=headers, extensions=ext)
                     if more.status_code != 200:
                         break
@@ -377,12 +456,14 @@ def main():
     ap.add_argument("--gpu-mem", type=float, default=float(os.environ.get("NL_WORKER_GPU_MEM", "0.22")))
     # v2가 기본(EXP-0165: v1은 IT·인터넷 쏠림 18문장, v2는 0문장)
     ap.add_argument("--prompt", choices=sorted(PROMPTS), default=os.environ.get("NL_WORKER_PROMPT", "v2"))
+    ap.add_argument("--reranker", default=os.environ.get("NL_WORKER_RERANKER", ""),
+                    help="증류한 작은 리랭커 경로(EXP-0178). 비우면 8B가 순위 점수도 매긴다")
     ap.add_argument("--test", nargs="*", help="서버 없이 문장 해석만 해 본다")
     a = ap.parse_args()
     token = read_token()
     if a.test is None and not TOKEN_RE.fullmatch(token):
         sys.exit("작업자 토큰(43자 이상 URL-safe 난수)이 필요하다: python worker_token.py nl")
-    model = Model(a.model, a.gpu_mem, a.prompt)
+    model = Model(a.model, a.gpu_mem, a.prompt, a.reranker)
     if a.test is not None:
         for text in a.test:
             t = time.time()

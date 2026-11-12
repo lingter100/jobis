@@ -171,5 +171,6 @@
 | [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |
 | [0148](0148-daily-posting-analysis-gpu-queue.md) | 개발 공고의 매일 GPU 분석 대기열과 로컬 결과 저장 | 승인 |
 | [0149](0149-membership-test-payment.md) | 멤버십 등급별 AI 한도와 토스페이먼츠 테스트 결제 | 부분 대체 (ADR-0157) |
-| [0156](0156-recommend-gpu-rerank-worker.md) | AI 정밀 추천 재순위의 GPU 작업자 연결 | 승인 |
+| [0156](0156-recommend-gpu-rerank-worker.md) | AI 정밀 추천 재순위의 GPU 작업자 연결 | 승인 (순위 모델은 ADR-0158) |
 | [0157](0157-ai-usage-count-model-called-failures.md) | 자소서 AI 하루 사용량에 모델 호출 후 실패 포함 | 승인 |
+| [0158](0158-rerank-distilled-ranker-split.md) | AI 정밀 추천의 순위는 증류 리랭커, 설명은 8B로 분리 | 승인 |

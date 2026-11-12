@@ -45,7 +45,18 @@ STOP_WORDS = {
     "개발", "개발자", "엔지니어", "디자이너", "디자인", "마케터", "마케팅", "기획", "기획자", "사무", "사무직", "행정", "행정직",
     "생산", "생산직", "영업", "영업직", "상담", "상담원", "연구", "연구원", "연구직", "관리", "관리자", "담당", "담당자", "직원",
     "매니저", "전문가", "보조", "기술직", "기능직", "현장직", "서비스직",
+    # 꾸밈말·이음말: 공고 글에도 흔해서 핵심어로 두면 엉뚱한 공고만 남는다
+    "어떤", "어느", "무슨", "이런", "그런", "저런", "같은", "다른", "다시", "예전", "요즘", "최근", "지금", "이번", "다음", "나중", "먼저",
+    "그래서", "그리고", "하지만", "혹시", "어떻게", "조금", "약간", "많이", "정말", "진짜", "너무", "매우", "아주", "제일", "가장",
+    "어디든", "뭐든", "여기", "거기", "우리", "저희", "본인", "자신", "때문", "위해", "대해", "통해", "관해", "따라",
+    "추천", "추천해", "운영해", "관련해", "다뤄", "다룰", "살려", "맞는",
 }
+# 서술어·연결 어미로 끝나는 말은 명사가 아니다("봤어요", "사는데", "맞을까요", "전공이고")
+ENDING = re.compile(r"(어요|아요|해요|세요|에요|예요|네요|군요|까요|나요|고요|워요|뤄요|줘요|봐요|돼요|죠|습니다|입니다|합니다|니다|"
+                    r"었어|았어|했어|봤어|됐어|였어|겠어|는데|은데|인데|한데|던데|른데|어서|아서|해서|려서|워서|려고|으면|하면|이면|"
+                    r"니까|지만|거든|잖아|더라|이고|다)$")
+# "운영해", "대응해"처럼 '~해'로 끝나는 서술어. '~해'로 끝나는 명사는 남긴다
+HAE_NOUNS = ("재해", "손해", "피해", "상해", "공해", "방해", "이해", "오해", "항해", "침해", "저해", "유해", "무해")
 STOP_PREFIX = ("일하", "일할", "하고", "하는", "할래", "싶", "원하", "원해", "구하", "구해", "찾", "있", "없", "되", "될", "가능",
                "괜찮", "좋", "잘하", "했", "해봤", "해본", "써", "본", "살릴", "다니", "들어가", "일했", "만들", "다루")
 
@@ -57,12 +68,13 @@ def keywords_of(text, skills=()):
     out = []
     for word in re.findall(r"[가-힣]+", text or ""):
         # 영문 뒤에 붙은 조사("Python이랑"의 "이랑")와 두 글자 꾸밈말("쓰는", "있는")은 명사가 아니다
-        if JOSA.fullmatch(word) or (len(word) == 2 and word[-1] in "는은을를이가에로도만의나고서"):
+        if JOSA.fullmatch(word) or (len(word) == 2 and word[-1] in "는은을를이가에로도만의나고서") or ENDING.search(word):
             continue
         base = word
         for _ in range(2):
             base = JOSA.sub("", base) if len(base) > 2 else base
-        if (len(base) < 2 or base in STOP_WORDS or base.startswith(STOP_PREFIX) or base in region_words
+        if (len(base) < 2 or base in STOP_WORDS or base.startswith(STOP_PREFIX) or ENDING.search(base) or base in region_words
+                or len(base) >= 3 and base.endswith("해") and not base.endswith(HAE_NOUNS)
                 or base.lower() in taken or base.endswith(("시", "구", "군")) and base[:-1] in region_words):
             continue
         out.append(base)

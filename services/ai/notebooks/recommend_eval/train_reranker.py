@@ -6,6 +6,10 @@
 - 손실: 교사 점수/10에 대한 MSE + 같은 구직자 안 모든 쌍의 점수 차이를 맞추는 MarginMSE(Hofstätter et al., 2020).
 - 구직자 단위 90/10으로 나눠 검증 nDCG@10(교사 점수를 등급으로)이 가장 높은 epoch를 저장한다.
 - 점수 출력은 rerank_llm.py와 같은 형식({"key", "score"} 0~10)이라 run_eval.py --rerank로 그대로 평가한다.
+- --site-format (EXP-0178): 쌍의 글을 서버가 작업자에게 보내는 형식(app/rerank.py의 seeker_text·posting_text)으로 만든다.
+  서비스에서 순위를 매길 때 받는 글과 학습한 글의 형식을 맞추기 위한 것이다. 같은 폴더나 app/에 rerank.py가 있어야 한다.
+- --site-candidates (EXP-0178): rerank_site_collect.py 출력(질의별 seeker·items[].posting)을 그대로 학습 쌍으로 쓴다.
+  이때 --scores는 rerank_offline.py 출력({"qid", "scores": [{score}, ...]})이다. 후보가 5개 미만인 질의는 뺀다.
 """
 import argparse
 import json
@@ -35,6 +39,23 @@ def doc_text(posting):
     return "\n".join(parts)
 
 
+def site_pair(row):
+    """학습 후보 한 쌍을 서버 형식의 (구직자 글, 공고 요약)으로 바꾼다. 학습 자료에 없는 경력 수준은 '정보 없음'으로 나온다."""
+    try:
+        from rerank import posting_text, seeker_text  # GPU 서버: 같은 폴더
+    except ImportError:
+        from app.rerank import posting_text, seeker_text  # 저장소
+    persona, posting = row["persona"], row["posting"]
+    positions = posting["positions"]
+    item = {"companyName": posting["company"], "companyType": posting.get("companyType"), "title": posting["title"],
+            "positions": [{"id": i, "employmentTypes": p.get("employmentTypes") or []} for i, p in enumerate(positions)],
+            "recommendation": {"positions": [{"id": i, "rowId": i, "name": p["name"], "category": p["category"],
+                                              "location": p.get("location")} for i, p in enumerate(positions)]}}
+    facts = {i: {"requirements": p.get("requirements") or [], "preferred": p.get("preferred") or [],
+                 "location": p.get("location")} for i, p in enumerate(positions)}
+    return seeker_text(persona["conditions"], persona["profile"]), posting_text(item, facts.get)
+
+
 def load(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").split("\n") if line.strip()]
 
@@ -49,7 +70,8 @@ def ndcg(pred, gold, k=10):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--candidates", type=Path, required=True)
+    ap.add_argument("--candidates", type=Path)
+    ap.add_argument("--site-candidates", type=Path, help="EXP-0178: 사이트 수집 후보(글이 이미 서버 형식)")
     ap.add_argument("--scores", type=Path, help="교사 점수 (학습 때)")
     ap.add_argument("--model", required=True)
     ap.add_argument("--out", type=Path, required=True)
@@ -59,6 +81,7 @@ def main():
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--seed", type=int, default=20261027)
     ap.add_argument("--keep-layers", type=int, help="EXP-0038: 인코더 앞 N층만 남기고 학습 (층 줄이기)")
+    ap.add_argument("--site-format", action="store_true", help="EXP-0178: 서버가 보내는 글 형식으로 학습·점수")
     a = ap.parse_args()
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -71,11 +94,30 @@ def main():
         encoder.layer = torch.nn.ModuleList(list(encoder.layer)[:a.keep_layers])
         model.config.num_hidden_layers = a.keep_layers
     model = model.to(dev)
-    rows = load(a.candidates)
+    teacher = None
+    if a.site_candidates:
+        scored = {r["qid"]: r["scores"] for r in load(a.scores)}
+        rows, teacher = [], {}
+        for q in load(a.site_candidates):
+            got = scored.get(q["qid"]) or []
+            if len(q["items"]) < 5 or len(got) != len(q["items"]):
+                continue
+            for i, (item, score) in enumerate(zip(q["items"], got)):
+                key = f"{q['qid']}#{i}"
+                rows.append({"key": key, "persona": {"id": q["qid"]}, "pair": (q["seeker"], item["posting"])})
+                teacher[key] = score.get("score")
+    else:
+        rows = load(a.candidates)
 
     def logits(batch, train=False):
-        enc = tok([query_text(r["persona"]) for r in batch], [doc_text(r["posting"]) for r in batch], truncation="only_second",
-                  max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
+        if a.site_format or a.site_candidates:
+            pairs = [r["pair"] if "pair" in r else site_pair(r) for r in batch]
+            # 구직자 글이 길 수 있어 긴 쪽부터 자른다(서비스의 점수 계산과 같다)
+            enc = tok([q for q, _ in pairs], [d for _, d in pairs], truncation="longest_first",
+                      max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
+        else:
+            enc = tok([query_text(r["persona"]) for r in batch], [doc_text(r["posting"]) for r in batch], truncation="only_second",
+                      max_length=a.max_length, padding=True, return_tensors="pt").to(dev)
         with torch.autocast(dev, dtype=torch.bfloat16, enabled=dev == "cuda"):
             out = model(**enc).logits.squeeze(-1).float()
         return out
@@ -96,7 +138,8 @@ def main():
         print(f"[score] {len(rows)}개 {time.time() - t0:.1f}초 ({dev})", flush=True)
         return
 
-    teacher = {r["key"]: r.get("score") for r in load(a.scores)}
+    if teacher is None:
+        teacher = {r["key"]: r.get("score") for r in load(a.scores)}
     rows = [r for r in rows if teacher.get(r["key"]) is not None]
     groups = {}
     for r in rows:

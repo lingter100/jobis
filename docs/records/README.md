@@ -275,4 +275,5 @@
 | [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
 | [EXP-0176](experiments/0176-rerank-score-first.md) | AI 정밀 추천의 점수 우선 2단계 판정 | ai | 진행 (순위·설명 분리 설계, 배포 뒤 측정) |
 | [EXP-0177](experiments/0177-cover-letter-coherent-length-rewrite.md) | 자소서 강제 절단 제거와 전체 축약 재작성 | ai | 완료 |
+| [EXP-0178](experiments/0178-concurrent-100-users.md) | 동시 사용자 100명 수용 설계 | ai | 완료 (순위를 증류 리랭커로: 100명분 29 → 2.8초, nDCG@10 0.774 → 0.775. 개발 서버 측정은 후속) |
 | [EXP-0178](experiments/0178-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
