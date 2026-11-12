@@ -99,16 +99,6 @@ export function LocalAutomationPanel() {
             이 앱을 내 계정에 연결
           </button>
         )}
-        {/* 보호된 연결 정보를 열지 못한 앱은 계정·연결 코드가 비어 있다. 앱이 안내하는 초기화를 여기서 할 수 있게 한다. */}
-        {available && state?.state === "storage_error" && (
-          <button
-            disabled={busy}
-            onClick={() => void disconnect()}
-            className="inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
-          >
-            이 PC의 연결 초기화
-          </button>
-        )}
         {available && (state?.ownerId || state?.connectionCode) && (
           <button
             disabled={busy}
