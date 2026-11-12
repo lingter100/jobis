@@ -46,11 +46,16 @@ class World:
         self.base, self.plan, self.now, self.children, self.sleeps = base, plan, 0.0, [], []
         self.stop_after = None
         self.app = None
+        self.envs, self.cwds = [], []
 
     def popen(self, argv, **kwargs):
         assert kwargs["start_new_session"] is True and kwargs["stdin"] == subprocess.DEVNULL
-        name = "supervisor" if "automation_model_supervisor.py" in " ".join(argv) else (
-            "worker" if "automation_model_relay_worker.py" in " ".join(argv) else "tunnel")
+        joined = " ".join(argv)
+        name = "supervisor" if "automation_model_supervisor.py" in joined else (
+            "worker" if "automation_model_relay_worker.py" in joined else (
+                "nl" if "nl_query_worker.py" in joined else "tunnel"))
+        self.envs.append(kwargs["env"])
+        self.cwds.append(str(kwargs["cwd"]))
         life, code, extra = self.plan[name].pop(0) if self.plan.get(name) else (None, 0, {})
         if name == "supervisor":
             state = Path(argv[argv.index("--state-dir") + 1])
@@ -74,10 +79,15 @@ class World:
         return [child for child in self.children if child.name == name]
 
 
-def make(tmp_path, plan, tunnel=None, stop_after=None):
+NL = {"name": "nl-worker", "cmd": ["/usr/bin/python3", "nl_query_worker.py"], "cwd": "/srv/jobis-gpu",
+      "env": {"CUDA_VISIBLE_DEVICES": "0"}}
+
+
+def make(tmp_path, plan, tunnel=None, stop_after=None, services=None, model=True):
     base = tmp_path / "state"
-    config = {"version": keepalive.VERSION, "python": "/usr/bin/python3", "modelConfig": "/etc/models.json",
-              "baseDir": str(base), **({"tunnel": tunnel} if tunnel else {})}
+    config = {"version": keepalive.VERSION, "python": "/usr/bin/python3", "baseDir": str(base),
+              **({"modelConfig": "/etc/models.json"} if model else {}),
+              **({"tunnel": tunnel} if tunnel else {}), **({"services": services} if services else {})}
     world = World(base, plan)
     world.stop_after = stop_after
     app = keepalive.Keepalive(config, popen=world.popen, sleep=world.sleep, monotonic=lambda: world.now,
@@ -160,5 +170,52 @@ def test_config_rejects_shell_tunnels_and_relative_paths(tmp_path):
                          ({"python": "python"}, "CONFIG_PATH_INVALID"),
                          ({"extra": 1}, "CONFIG_INVALID")):
         path.write_text(json.dumps({**good, **change}))
+        with pytest.raises(keepalive.KeepaliveError, match=code):
+            keepalive.load_config(path)
+
+
+def test_service_is_restarted_alone_with_backoff_while_models_keep_running(tmp_path):
+    app, world, base = make(tmp_path, {"nl": [(2, 1, {}), (None, 0, {})]}, services=[NL], stop_after=40)
+    assert app.run() == 0
+    workers = world.named("nl")
+    assert len(workers) == 2 and len(world.named("supervisor")) == 1 and len(world.named("worker")) == 1
+    assert world.envs[world.children.index(workers[0])]["CUDA_VISIBLE_DEVICES"] == "0"
+    assert world.cwds[world.children.index(workers[0])] == "/srv/jobis-gpu"
+    log = events(base)
+    exited = next(row for row in log if row["event"] == "service_exited")
+    assert exited["service"] == "nl-worker" and exited["waitSeconds"] == keepalive.FIRST_WAIT
+    started = [row for row in log if row["event"] == "service_started"]
+    assert len(started) == 2 and workers[1].terminated
+    assert (base / "nl-worker.log").exists()
+
+
+def test_services_run_without_model_and_while_gpu_is_busy(tmp_path):
+    app, world, _base = make(tmp_path, {}, services=[NL], model=False, stop_after=3)
+    assert app.run() == 0
+    assert [child.name for child in world.children] == ["nl"] and world.children[0].terminated
+    app, world, _base = make(tmp_path / "busy", {"supervisor": [(0, 1, {"ready": False,
+                                                                       "reason": "NOT_ENOUGH_FREE_MEMORY"})]},
+                             services=[NL], stop_after=5)
+    assert app.run() == 0
+    assert len(world.named("nl")) == 1 and world.named("worker") == []
+
+
+def test_config_rejects_bad_services(tmp_path):
+    path = tmp_path / "keepalive.json"
+    good = {"version": keepalive.VERSION, "python": str(tmp_path / "python"), "baseDir": str(tmp_path / "state"),
+            "services": [{"name": "nl-worker", "cmd": [str(tmp_path / "python"), "nl_query_worker.py"]}]}
+    path.write_text(json.dumps(good))
+    assert keepalive.load_config(path)["services"][0]["name"] == "nl-worker"
+    cmd = good["services"][0]["cmd"]
+    for services, code in (([{"name": "worker", "cmd": cmd}], "SERVICE_NAME_INVALID"),
+                           ([{"name": "a", "cmd": cmd}, {"name": "a", "cmd": cmd}], "SERVICE_NAME_INVALID"),
+                           ([{"name": "../x", "cmd": cmd}], "SERVICE_NAME_INVALID"),
+                           ([{"name": "a", "cmd": "python nl_query_worker.py"}], "SERVICE_CMD_INVALID"),
+                           ([{"name": "a", "cmd": ["python", "x.py"]}], "SERVICE_CMD_INVALID"),
+                           ([{"name": "a", "cmd": cmd, "env": {"bad name": "1"}}], "SERVICE_ENV_INVALID"),
+                           ([{"name": "a", "cmd": cmd, "cwd": "jobis-gpu"}], "SERVICE_CWD_INVALID"),
+                           ([{"name": "a", "cmd": cmd, "shell": True}], "SERVICES_INVALID"),
+                           ([], "NOTHING_TO_KEEP")):
+        path.write_text(json.dumps({**good, "services": services}))
         with pytest.raises(keepalive.KeepaliveError, match=code):
             keepalive.load_config(path)
