@@ -40,6 +40,36 @@ def _employer_result(result):
     return {**result, "items": items, "total": len(items)}
 
 
+def _directory_company(company_id, display_name):
+    """제공기관 인증키가 없을 때 쓰는 이름만 있는 항목. 기업 기본정보는 비워 둔다(추측해 채우지 않는다)."""
+    return {
+        "id": company_id,
+        "displayName": display_name,
+        "name": display_name,
+        "englishName": None,
+        "ceo": None,
+        "industry": None,
+        "establishedAt": None,
+        "address": None,
+        "website": None,
+        "employees": None,
+        "tenure": None,
+        "phone": None,
+        "dartCode": None,
+        "business": None,
+        "market": None,
+        "updatedAt": None,
+        "source": "Jobis 탐색 목록 (기업 기본정보 연결 전)",
+    }
+
+
+def _directory_search(keyword):
+    """인증키 없이도 탐색 목록 안에서는 이름으로 찾을 수 있게 한다."""
+    wanted = _name_key(keyword)
+    items = [_directory_company(company_id, name) for company_id, name in DIRECTORY if wanted in _name_key(name)]
+    return {"items": items, "total": len(items), "truncated": False, "detailsUnavailable": True}
+
+
 def _text(row, key):
     return str(row.get(key) or "").strip() or None
 
@@ -80,7 +110,8 @@ async def companies(keyword: str = Query(min_length=2, max_length=60), page: int
         raise HTTPException(422, "기업명을 두 글자 이상 입력해 주세요.")
     key = load_env().get("FSC_API_KEY", "").strip().strip("\"'")
     if not key:
-        raise HTTPException(503, "기업정보 서비스가 아직 준비되지 않았습니다.")
+        # 인증키가 없는 환경에서도 화면이 오류로 막히지 않게, 탐색 목록의 이름 검색만 제공한다.
+        return _page(_directory_search(keyword), page)
     cache_key = keyword
     async with _lock:
         cached = _cache.get(cache_key)
@@ -144,7 +175,18 @@ def _page(result, page):
 async def discover_companies(page: int = Query(default=1, ge=1, le=1)):
     key = load_env().get("FSC_API_KEY", "").strip().strip("\"'")
     if not key:
-        raise HTTPException(503, "기업정보 서비스가 아직 준비되지 않았습니다.")
+        # 인증키가 없으면 이름만 있는 탐색 목록을 돌려준다. 기본정보·상세는 인증키가 있어야 한다.
+        items = [_directory_company(company_id, name) for company_id, name in DIRECTORY]
+        return {
+            "items": items,
+            "quickItems": items[:8],
+            "total": len(items),
+            "page": page,
+            "pageSize": len(DIRECTORY),
+            "truncated": False,
+            "unavailableCount": 0,
+            "detailsUnavailable": True,
+        }
     selected = DIRECTORY
     requested = dict(selected)
     semaphore = asyncio.Semaphore(4)

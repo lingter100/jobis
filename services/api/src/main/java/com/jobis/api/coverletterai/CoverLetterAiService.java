@@ -119,7 +119,9 @@ public class CoverLetterAiService {
             .distinct()
             .toList();
     if (!allowedRequirementIds.isEmpty()
-        && (matchedJobRequirementIds.isEmpty() || !selected.isEmpty() && evidence.isEmpty())) {
+        // 모델이 부족한 정보를 밝힌 초안은 경험 근거가 없어도 돌려준다. 사용자가 무엇을 채울지 알 수 있다.
+        && (matchedJobRequirementIds.isEmpty()
+            || !selected.isEmpty() && evidence.isEmpty() && missingInformation.isEmpty())) {
       throw CoverLetterAiException.jobContextNotMet();
     }
     return new CoverLetterAiResult(
