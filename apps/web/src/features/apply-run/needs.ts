@@ -60,6 +60,17 @@ const RULES: Rule[] = [
     have: (rows) => filled(rows, "PERSONAL", "phone"),
   },
   {
+    // 성과 이름을 따로 받는 칸은 성명 하나로 채우지 않는다.
+    test: /^\s*(?:성|last\s*name|family\s*name|surname)\s*\*?\s*$/i,
+    source: "이력의 기본정보 (성)",
+    have: (rows) => filled(rows, "PERSONAL", "lastName"),
+  },
+  {
+    test: /^\s*(?:first\s*name|given\s*name)\s*\*?\s*$/i,
+    source: "이력의 기본정보 (이름 (성 제외))",
+    have: (rows) => filled(rows, "PERSONAL", "firstName"),
+  },
+  {
     test: /성명|이름|\bname\b/i,
     source: "이력의 기본정보 (성명)",
     have: (rows) => filled(rows, "PERSONAL", "fullName"),
