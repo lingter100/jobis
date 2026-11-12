@@ -496,7 +496,22 @@ function Run({ ownerId }: { ownerId: string }) {
           </Link>
         </PageHead>
         <div className="mx-auto w-full max-w-[720px] px-6 py-6">
-          <p className="text-xs text-[#8a8c95]">{posting?.companyName ?? "공고를 불러오는 중"}</p>
+          <p className="text-xs text-[#8a8c95]">
+            {posting?.companyName ??
+              (!postingId
+                ? "선택한 공고가 없어요"
+                : postings.status === "loading"
+                  ? "공고를 불러오는 중"
+                  : "공고를 찾지 못했어요")}
+          </p>
+          {(!postingId || (postings.status !== "loading" && !posting)) && (
+            <p className="mt-2 text-[13px] text-[#5c5e68]">
+              공고 담기에서 지원할 공고를 고른 뒤 자동 지원을 시작해 주세요.{" "}
+              <Link href={ROUTES.jobs} className="underline underline-offset-2">
+                공고 담기로 이동
+              </Link>
+            </p>
+          )}
           <h2 className="mt-1 text-[22px] leading-[1.3] font-bold tracking-[-0.02em]">
             {position?.name ?? posting?.title ?? "지원할 직무를 골라 주세요"}
           </h2>
