@@ -28,8 +28,12 @@ test('같은 학력 안의 전공별 학점은 다른 행을 건드리지 않고
  const browser=await chromium.launch({headless:true});
  try{const page=await browser.newPage();await page.setContent(`<section id="row"><div><span aria-hidden="true">전공</span><div><p>전공</p></div><div>${[0,1].map(i=>`<div><div id="major${i}"><input name="collegeGroupAnswers.0.collegeMajorList.${i}.majorGrade.score" value="${i?'3.4':''}"></div><button type="button"><svg></svg></button></div>`).join('')}<button type="button">추가하기</button></div></div></section>`);
  const spec=mrsMajorFields(mrsComplexCatalog(config)[0],0).find(f=>f.mode==='number'),target={row:await page.$('#row'),handle:await page.$('#major0'),mrsComplex:spec};
- await applyMrsComplex(page,target,'3.8',async()=>{});assert.equal((await readMrsComplex(target)).value,'3.8');assert.equal(await page.locator('#major1 input').inputValue(),'3.4');
- await page.locator('#major0').evaluate(e=>e.id='moved');await page.locator('#moved').evaluate(e=>{const outer=e.parentElement;outer.parentElement.appendChild(outer);});
+    await applyMrsComplex(page,target,'3.8',async()=>{});assert.equal((await readMrsComplex(target)).value,'3.8');assert.equal(await page.locator('#major1 input').inputValue(),'3.4');
+    // 현재 MRS는 전공 목록 바깥에 표시용 div 두 겹을 더 둔다. 칸/행은 그대로 유지된다.
+    await page.locator('#major0').evaluate(e=>{const content=e.parentElement.parentElement,outer=document.createElement('div'),inner=document.createElement('div');
+      inner.append(...content.childNodes);outer.append(inner);content.append(outer);});
+    await verifyMrsComplex(target);assert.equal((await readMrsComplex(target)).value,'3.8');
+    await page.locator('#major0').evaluate(e=>e.id='moved');await page.locator('#moved').evaluate(e=>{const outer=e.parentElement;outer.parentElement.appendChild(outer);});
  await assert.rejects(()=>verifyMrsComplex(target),/FIELD_CHANGED/);
  }finally{await browser.close();}
 });

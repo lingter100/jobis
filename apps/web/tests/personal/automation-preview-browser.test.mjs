@@ -52,6 +52,20 @@ test('실제 창은 중단 확인 뒤 조작하고 이어가기 재관찰·만�
   await page.evaluate(()=>window.renderControl('33333333-3333-4333-8333-333333333333'));
   await page.getByText('이 PC에서 조작할 작업 창이 없어요. 다른 PC에서 실행 중인 작업은 그 PC 앱에서 확인해 주세요.',{exact:true}).waitFor();
   assert.equal(await take.isDisabled(),true);assert.equal(await page.evaluate(()=>window.calls.length),2);
+  await page.evaluate(()=>{
+    window.renderControl();
+    window.control={...window.control,available:true,state:'paused',executionPaused:true,revision:7,reasonCode:undefined};
+    window.jobisAutomation.takeControl=async request=>{window.calls.push({method:'held-open',request});window.control={...window.control,state:'user_control',revision:8};return{...window.control};};
+    window.jobisAutomation.returnControl=async request=>{window.calls.push({method:'held-close',request});window.control={...window.control,state:'paused',revision:9};return{...window.control};};
+  });
+  const heldOpen=page.getByRole('button',{name:'보관된 화면 열기',exact:true});await heldOpen.waitFor();
+  await heldOpen.click();
+  await page.getByRole('status').filter({hasText:'이 창에서는 새 업로드·저장 요청이 차단돼요.'}).waitFor();
+  assert.equal(await page.getByText('열린 지원 페이지에서 직접 수정할 수 있어요. 지금은 AI가 조작하지 않아요.',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'작업 창 닫기',exact:true}).click();
+  await heldOpen.waitFor();assert.equal(await page.getByRole('button',{name:'AI 작업 이어가기',exact:true}).count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.calls.slice(2).map(c=>c.method)),['held-open','held-close']);
+  await page.getByText('작업 창을 닫아도 입력·저장·AI 실행은 재개되지 않아요. 다시 실행하려면 작업의 이어가기에서 현재 값과 승인을 확인해야 해요.',{exact:true}).waitFor();
   await page.evaluate(()=>{window.testLoggedIn=false;window.dispatchEvent(new Event('test-auth'));});
   await page.getByRole('region',{name:'지원 페이지 직접 수정'}).waitFor({state:'detached'});
   await page.evaluate(()=>{window.jobisAutomation={previewStatus:async()=>({available:false})};window.testLoggedIn=true;window.dispatchEvent(new Event('test-auth'));});

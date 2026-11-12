@@ -14,7 +14,7 @@ The private, deployment-local JSON has exactly version and models:
 Use the already validated argv, not a shell command. Each model's files must cover
 every regular file under its local directory. No symlinks or downloaded models.
 Required argv: --model matching model_path, --host 127.0.0.1, --port 8894 (old)
-or 8893 (new), --served-model-name jobis-dom4b, --max-model-len 8192,
+ or 8893 (new), --served-model-name jobis-dom4b, --max-model-len 8192 (new: 16384 also allowed),
 --gpu-memory-utilization 0.10. Additional vLLM flags remain operator-controlled.
 
 --verify-only checks configuration/file identity and writes identity-proof.json;
@@ -101,9 +101,12 @@ def validate_config(config):
                 value = cmd[i + 1] if i + 1 < len(cmd) and not cmd[i + 1].startswith("--") else None
             options[key] = value
         fixed = {"--model": model, "--host": "127.0.0.1", "--port": str(PORTS[role]),
-                 "--served-model-name": "jobis-dom4b", "--max-model-len": "8192",
+                 "--served-model-name": "jobis-dom4b",
                  "--gpu-memory-utilization": "0.10"}
         require(all(options.get(k) == v for k, v in fixed.items()), "COMMAND_BOUNDARY_INVALID")
+        # 실제 승인 자료 100항목의 입력 8,895토큰을 자르지 않는다. 메모리·프로세스 경계는 유지한다.
+        require(options.get("--max-model-len") in ({"8192", "16384"} if role == "new" else {"8192"}),
+                "COMMAND_BOUNDARY_INVALID")
         require(not any(k in options for k in ("--config", "--api-key", "--enable-lora")), "COMMAND_OVERRIDE_INVALID")
         for key in ("--tensor-parallel-size", "--pipeline-parallel-size", "--data-parallel-size"):
             require(key not in options or options[key] == "1", "COMMAND_DEVICE_INVALID")
@@ -205,9 +208,13 @@ def model_ready(entry, port):
         models = json.loads(data)["data"]
     except (urllib.error.URLError, TimeoutError, ConnectionError):
         return False
+    # 설정 검사와 같은 표기 규칙으로 승인한 실행 인자를 비교한다.
+    context = next((token.split("=", 1)[1] if "=" in token else entry["cmd"][i + 1]
+                    for i, token in enumerate(entry["cmd"])
+                    if token.split("=", 1)[0].replace("_", "-") == "--max-model-len"), None)
     require(isinstance(models, list) and len(models) == 1
             and models[0].get("root") == entry["identity"]["model_path"]
-            and models[0].get("id") == "jobis-dom4b" and models[0].get("max_model_len") == 8192,
+            and models[0].get("id") == "jobis-dom4b" and models[0].get("max_model_len") == int(context),
             "MODEL_SERVED_IDENTITY_CHANGED")
     return True
 
