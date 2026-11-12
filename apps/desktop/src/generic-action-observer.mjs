@@ -156,6 +156,11 @@ export async function captureGenericActionPage(page, context) {
           if(meta.valueShortcut||!meta.name.trim()&&(['button','a','summary'].includes(meta.tag)||['button','link','menuitem','tab'].includes(meta.role)||meta.genericInteraction)){
             descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
           }
+          // 이름도 묶음 제목도 없는 선택 목록(예: 화면 아래의 언어 선택)은 어떤 승인 자료와도 맞출 수 없다.
+          // 모델의 입력 후보로 내놓지 않는다. 이름 없는 글 입력칸은 문항 확인에서 쓰므로 그대로 둔다.
+          if(!meta.name.trim()&&!meta.context.trim()&&!meta.required&&meta.tag==='select'){
+            descriptors.push({frame:frame.url(),meta,nonActionable:true});continue;
+          }
           genericRequire(elements.length < 256 && meta.options.length <= 256, 'PC_GENERIC_OBSERVATION_TOO_LARGE');
           const ref='e'+elements.length, stateSha256=genericDigest(meta.state);
           const row={ref,tag:meta.tag,role:meta.role,name:meta.name.slice(0,1000),context:meta.context.slice(0,500),

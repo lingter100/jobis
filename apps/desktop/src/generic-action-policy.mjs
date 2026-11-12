@@ -47,7 +47,22 @@ export function blockedGenericTelemetry(request,allowedOrigin){
     if(url.protocol!=='https:'||url.port||url.username||url.password||url.origin===allowedOrigin||
       new URL(request.frame().url()).origin!==allowedOrigin)return false;
     return /^o[0-9]+\.ingest\.(?:us\.|de\.)?sentry\.io$/.test(url.hostname)&&/^\/api\/[0-9]+\/envelope\/$/.test(url.pathname)||
-      ['www.google-analytics.com','www.google.com'].includes(url.hostname)&&url.pathname==='/g/collect';
+      ['www.google-analytics.com','www.google.com'].includes(url.hostname)&&url.pathname==='/g/collect'||
+      // 채용 사이트가 화면 이동 때 보내는 광고·사용 측정(2026-11-12 토스 공고 화면에서 확인).
+      ['api.amplitude.com','api2.amplitude.com'].includes(url.hostname)&&['/2/httpapi','/batch'].includes(url.pathname)||
+      url.hostname==='px.ads.linkedin.com'||
+      // 구글 광고 측정. 입력칸을 옮길 때마다 본문 없이 나간다.
+      url.hostname==='www.google.com'&&/^\/(?:rmkt|ccm)\/collect(?:\/|$)/.test(url.pathname)||
+      /^(?:[a-z0-9-]+\.)*doubleclick\.net$/.test(url.hostname);
+  }catch{return false;}
+}
+
+/** 다른 출처의 미리 받기(preload·prefetch)는 보내지 않되, 입력·저장 요청의 실패로 세지 않는다. 실제 스크립트·이미지 요청은 따로 판단한다. */
+export function blockedGenericPrefetch(request,allowedOrigin){
+  if(request.method()!=='GET'||request.isNavigationRequest()||request.redirectedFrom()||request.resourceType()!=='other')return false;
+  try{
+    const url=new URL(request.url());
+    return url.protocol==='https:'&&url.origin!==allowedOrigin&&new URL(request.frame().url()).origin===allowedOrigin;
   }catch{return false;}
 }
 
@@ -155,6 +170,9 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const read = ['GET','HEAD','OPTIONS'].includes(method);
     if(!irreversible&&blockedGenericTelemetry(request,allowedOrigin)){
       blocked.push('TELEMETRY_BLOCKED');if(active)active.telemetryBlocked++;return route.abort();
+    }
+    if(!irreversible&&blockedGenericPrefetch(request,allowedOrigin)){
+      blocked.push('PREFETCH_BLOCKED');return route.abort();
     }
     if(read&&request.isNavigationRequest()&&active?.evidence?.nativeForm){
       const prior=request.redirectedFrom();

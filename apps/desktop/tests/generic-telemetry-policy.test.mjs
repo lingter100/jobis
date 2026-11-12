@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blockedGenericTelemetry,approvedPageAsset,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
+import {blockedGenericTelemetry,blockedGenericPrefetch,approvedPageAsset,createGenericActionPolicy,genericPlanDigest} from '../src/generic-action-policy.mjs';
 import {chromium} from 'playwright';
 
 const origin='https://forms.example.test';
@@ -24,6 +24,19 @@ test('측정 전송 분류는 저장·제출·인증·다른 호스트 요청으
  const good=request('https://www.google.com/g/collect');
  for(const changed of [{isNavigationRequest:()=>true},{redirectedFrom:()=>({})},{method:()=>'PUT'},{frame:()=>({url:()=>'https://other.test'})}])
   assert.equal(blockedGenericTelemetry({...good,...changed},origin),false);
+});
+test('광고·사용 측정과 다른 출처의 미리 받기는 보내지 않되 입력 실패로 세지 않는다',()=>{
+ for(const url of ['https://api2.amplitude.com/2/httpapi','https://api.amplitude.com/batch','https://px.ads.linkedin.com/wa/',
+  'https://www.google.com/rmkt/collect/123/','https://www.google.com/ccm/collect','https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/'])
+  assert.equal(blockedGenericTelemetry(request(url),origin),true);
+ for(const url of ['https://api2.amplitude.com/upload','https://amplitude.com.evil.test/2/httpapi','https://ads.linkedin.com/wa/',
+  'https://www.google.com/rmkt/submit','https://doubleclick.net.evil.test/pagead/'])
+  assert.equal(blockedGenericTelemetry(request(url),origin),false);
+ const prefetch={...request('https://polyfill.example.test/v3/polyfill.min.js'),method:()=>'GET',resourceType:()=>'other'};
+ assert.equal(blockedGenericPrefetch(prefetch,origin),true);
+ for(const changed of [{method:()=>'POST'},{resourceType:()=>'fetch'},{isNavigationRequest:()=>true},{redirectedFrom:()=>({})},
+  {url:()=>origin+'/draft.js'},{url:()=>'http://polyfill.example.test/a.js'},{frame:()=>({url:()=>'https://other.test'})}])
+  assert.equal(blockedGenericPrefetch({...prefetch,...changed},origin),false);
 });
 test('측정 요청은 외부로 보내지 않고 차단 횟수를 남기며 실제 미승인 저장은 실패한다',async()=>{
  const browser=await chromium.launch({headless:true});let policy;
