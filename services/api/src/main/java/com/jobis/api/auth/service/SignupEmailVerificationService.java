@@ -51,18 +51,25 @@ public class SignupEmailVerificationService {
     if (!properties.enabled()) throw unavailable();
     String email = normalizeEmail(requestedEmail);
     rateLimiter.check(email, remoteAddress);
-    if (memberRepository.existsByEmailIgnoreCase(email)) {
-      throw new AuthException(
-          HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입된 이메일입니다.");
-    }
+    // 가입된 이메일도 같은 기록·같은 요청 제한·같은 응답을 거친다. 누구나 부를 수 있는 요청이라 응답이 다르면
+    // 가입 여부를 알려 주게 된다 (ADR-0160).
+    boolean registered = memberRepository.existsByEmailIgnoreCase(email);
 
     PendingVerification pending = transaction.execute(status -> create(email));
     if (pending == null) throw unavailable();
     try {
-      sender.sendSignup(pending.email(), pending.rawToken());
+      if (registered) {
+        sender.sendAlreadyRegistered(pending.email());
+      } else {
+        sender.sendSignup(pending.email(), pending.rawToken());
+      }
     } catch (RuntimeException exception) {
       transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
       throw exception instanceof AuthException ? exception : unavailable();
+    }
+    if (registered) {
+      // 보내지 않은 인증 토큰은 쓸 일이 없으므로 바로 무효화한다.
+      transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
     }
     return new RequestResult(pending.expiresAt(), pending.resendAvailableAt());
   }
