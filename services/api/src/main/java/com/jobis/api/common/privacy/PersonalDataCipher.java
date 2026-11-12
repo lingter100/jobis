@@ -155,6 +155,11 @@ public final class PersonalDataCipher {
     return VERSION_PREFIX + encryptionKeyId + ":";
   }
 
+  /** 풀 수 있는 암호문의 앞부분들. 현재 키가 먼저다. 저장된 값이 이 중 하나로 시작하지 않으면 설정에 없는 키로 잠근 값이다. */
+  public List<String> cipherPrefixes() {
+    return encryptionKeys.keySet().stream().map(keyId -> VERSION_PREFIX + keyId + ":").toList();
+  }
+
   /**
    * 휴대폰 번호의 검색용 해시를 현재 키로 만든다. null은 null로 둔다.
    *
@@ -186,6 +191,11 @@ public final class PersonalDataCipher {
   /** 현재 키로 만든 해시의 앞부분. 예: {@code 9f8e7d6c:} */
   public String currentHashPrefix() {
     return hashKeyId + ":";
+  }
+
+  /** 알고 있는 키로 만든 해시의 앞부분들. 현재 키가 먼저다. */
+  public List<String> hashPrefixes() {
+    return hashKeys.keySet().stream().map(keyId -> keyId + ":").toList();
   }
 
   /** 이전 키가 하나라도 설정됐는지. 설정됐으면 키 교체 작업을 실행한다. */
