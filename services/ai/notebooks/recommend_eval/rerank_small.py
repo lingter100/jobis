@@ -1,4 +1,4 @@
-"""EXP-0177: 증류한 작은 리랭커(EXP-0037, 크로스 인코더)로 사이트 후보의 순위 점수를 매긴다 (GPU 서버, Device0).
+"""EXP-0178: 증류한 작은 리랭커(EXP-0037, 크로스 인코더)로 사이트 후보의 순위 점수를 매긴다 (GPU 서버, Device0).
 
   CUDA_VISIBLE_DEVICES=<Device0> python rerank_small.py --candidates candidates.jsonl --model ckpt/rerank-bge --out rerank_bge.jsonl
 - 입력: rerank_site_collect.py 출력(질의별 seeker·items[].posting). 서버가 8B에 주는 것과 같은 글이다.

@@ -1,4 +1,4 @@
-"""EXP-0177: GPU가 여러 명의 AI 정밀 추천을 한꺼번에 받으면 몇 초에 끝내는지 잰다 (GPU 서버, Device0).
+"""EXP-0178: GPU가 여러 명의 AI 정밀 추천을 한꺼번에 받으면 몇 초에 끝내는지 잰다 (GPU 서버, Device0).
 
   CUDA_VISIBLE_DEVICES=<Device0> python rerank_capacity.py --candidates candidates.jsonl --gpu-mem 0.25
 - 개발 서버를 거치지 않고 상주 작업자와 같은 함수(nl_query_worker.Model)로 직접 잰다.

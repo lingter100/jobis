@@ -88,7 +88,7 @@ def clean(result, count):
     for raw in scores:
         raw = raw if isinstance(raw, dict) else {}
         score = raw.get("score")
-        # 8B는 0~10 정수, 증류한 작은 리랭커는 0~10 실수를 준다(EXP-0177)
+        # 8B는 0~10 정수, 증류한 작은 리랭커는 0~10 실수를 준다(EXP-0178)
         valid = isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 10
         out.append({"score": (score if isinstance(score, int) else round(score, 2)) if valid else None,
                     "reason": _cut(raw.get("reason"), 120) if isinstance(raw.get("reason"), str) else "",

@@ -57,7 +57,7 @@ def test_rare_keyword_puts_matches_first_without_dropping_others(con):
 
 
 def test_keywords_skip_predicates_and_filler_words():
-    """서술어·꾸밈말은 핵심어가 아니다. 공고 글에 흔한 말이 핵심어가 되면 엉뚱한 공고만 남는다(EXP-0177에서 발견)."""
+    """서술어·꾸밈말은 핵심어가 아니다. 공고 글에 흔한 말이 핵심어가 되면 엉뚱한 공고만 남는다(EXP-0178에서 발견)."""
     from app import nl_query
 
     assert nl_query.keywords_of("Java랑 Spring으로 프로젝트 해 봤어요") == ["프로젝트"]

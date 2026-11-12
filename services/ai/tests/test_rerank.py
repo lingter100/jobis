@@ -363,7 +363,7 @@ def test_rerank_scores_falls_back_and_rejects_bad_candidates(client, monkeypatch
 
 
 def test_recommend_reuses_checked_index_and_spaces_list_rebuilds(client, monkeypatch):
-    """요청마다 DB 상태를 다시 세지 않고, 목록 재계산은 간격을 둔다(EXP-0177)."""
+    """요청마다 DB 상태를 다시 세지 않고, 목록 재계산은 간격을 둔다(EXP-0178)."""
     first = client.post("/api/v1/job-postings/recommendations", json=BODY)
     assert first.status_code == 200 and first.headers["content-type"].startswith("application/json")
     monkeypatch.setattr(main, "_signature", lambda con: pytest.fail("확인 간격 안에는 DB 상태를 다시 세지 않는다"))
@@ -392,7 +392,7 @@ def test_recommend_reuses_checked_index_and_spaces_list_rebuilds(client, monkeyp
 
 
 def test_float_scores_from_small_reranker_order_candidates():
-    """증류한 작은 리랭커는 0~10 실수 점수를 준다. 범위 안의 수만 받고 그 값으로 정렬한다(EXP-0177)."""
+    """증류한 작은 리랭커는 0~10 실수 점수를 준다. 범위 안의 수만 받고 그 값으로 정렬한다(EXP-0178)."""
     judged = rerank.clean({"scores": [{"score": 7.314}, {"score": 7.9}, {"score": 7}, {"score": 10.5}, {"score": True}]}, 5)
     assert judged is None                                                  # 점수 있는 후보가 80% 미만
     judged = rerank.clean({"scores": [{"score": 7.314}, {"score": 7.9}, {"score": 7}, {"score": 0.0}, {"score": 10}]}, 5)
@@ -404,7 +404,7 @@ def test_float_scores_from_small_reranker_order_candidates():
 
 
 def test_rerank_explain_sends_scores_shown_on_screen(client):
-    """화면에 보이는 점수를 설명 일감에 함께 보내 문장이 점수와 어긋나지 않게 한다(EXP-0177)."""
+    """화면에 보이는 점수를 설명 일감에 함께 보내 문장이 점수와 어긋나지 않게 한다(EXP-0178)."""
     base = client.post("/api/v1/job-postings/recommendations", json={**BODY, "limit": 30}).json()["items"]
     shown = [{**item, "recommendation": {**item["recommendation"], "ai": {"score": score}}}
              for item, score in zip(base, [8.42, 3, "9", 11])]
@@ -425,7 +425,7 @@ def test_rerank_explain_sends_scores_shown_on_screen(client):
 
 
 def test_worker_ranks_with_small_reranker_and_explains_with_given_score():
-    """작은 리랭커가 있으면 점수는 그 모델이 매기고, 8B는 그 점수를 받아 판단·근거만 쓴다(EXP-0177)."""
+    """작은 리랭커가 있으면 점수는 그 모델이 매기고, 8B는 그 점수를 받아 판단·근거만 쓴다(EXP-0178)."""
     from scripts import nl_query_worker as worker
 
     class Out:
@@ -458,7 +458,7 @@ def test_worker_ranks_with_small_reranker_and_explains_with_given_score():
 
 
 def test_worker_rounds_float_scores_for_server_that_did_not_ask_for_them():
-    """실수 점수를 모르는 이전 서버의 일감에는 반올림한 정수를 보낸다(작업자를 서버보다 먼저 바꿔도 되게, EXP-0177)."""
+    """실수 점수를 모르는 이전 서버의 일감에는 반올림한 정수를 보낸다(작업자를 서버보다 먼저 바꿔도 되게, EXP-0178)."""
     from scripts import nl_query_worker as worker
 
     class Small:

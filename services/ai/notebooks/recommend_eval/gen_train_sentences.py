@@ -1,4 +1,4 @@
-"""EXP-0177: 리랭커 증류용 학습 문장을 만든다(평가 문장 세트와 겹치지 않는 합성 문장).
+"""EXP-0178: 리랭커 증류용 학습 문장을 만든다(평가 문장 세트와 겹치지 않는 합성 문장).
 
   uv run python notebooks/recommend_eval/gen_train_sentences.py --out train_sentences.jsonl --count 360
 - 직무·기술·지역·경력·말투를 섞어 구직자가 검색창에 쓸 법한 문장을 만든다. 시드가 같으면 같은 문장이 나온다.

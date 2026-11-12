@@ -1,4 +1,4 @@
-"""EXP-0177: 순위는 작은 리랭커, 판단·근거는 8B가 쓸 때 문장이 점수와 어긋나지 않는지 본다 (GPU 서버, Device0).
+"""EXP-0178: 순위는 작은 리랭커, 판단·근거는 8B가 쓸 때 문장이 점수와 어긋나지 않는지 본다 (GPU 서버, Device0).
 
   CUDA_VISIBLE_DEVICES=<Device0> python explain_check.py --candidates candidates.jsonl --scores rerank_bge.jsonl
 - 질의마다 리랭커 점수 상위 top개 공고의 판단·근거를 8B로 쓴다. 두 방식을 비교한다.

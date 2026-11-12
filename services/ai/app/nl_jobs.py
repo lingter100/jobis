@@ -23,7 +23,7 @@ ALLOWED = {
     "regions": list(REGION_NAMES),
 }
 WORKER_FRESH_SEC = 30  # 마지막 가져가기 이후 이 시간 안이면 작업자가 살아 있다고 본다
-MAX_PENDING = 256        # 가져가기를 기다리는 일감 수의 상한(순위·설명 각 128건, EXP-0177)
+MAX_PENDING = 256        # 가져가기를 기다리는 일감 수의 상한(순위·설명 각 128건, EXP-0178)
 
 _lock = threading.Condition()
 _queue: deque = deque()

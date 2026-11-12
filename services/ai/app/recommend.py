@@ -491,7 +491,7 @@ class Recommender:
 _lock = threading.Lock()        # 색인 조회·교체
 _build_lock = threading.Lock()  # 색인 생성은 한 번에 하나
 _state = {"engine": None, "building": False}
-recent = {}                     # 방금 확인한 색인 {engine, day, until}. 요청마다 DB 상태를 다시 세지 않게 한다(EXP-0177)
+recent = {}                     # 방금 확인한 색인 {engine, day, until}. 요청마다 DB 상태를 다시 세지 않게 한다(EXP-0178)
 
 
 def get(entry, con, search_index, connect=None):

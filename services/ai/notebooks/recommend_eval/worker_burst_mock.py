@@ -1,4 +1,4 @@
-"""EXP-0177: 실제 GPU 작업자(nl_query_worker.py)에 여러 명이 한꺼번에 누른 상황을 주고 시간을 잰다 (GPU 서버).
+"""EXP-0178: 실제 GPU 작업자(nl_query_worker.py)에 여러 명이 한꺼번에 누른 상황을 주고 시간을 잰다 (GPU 서버).
 
 개발 서버를 쓰지 않으려고, 작업자가 접속하는 두 경로(/nl-worker/next, /nl-worker/results)만 흉내 내는 작은 서버를
 GPU 서버 안에서 띄운다. 일감의 흐름은 화면과 같다: 순위 요청 → (결과가 오면) 위쪽 first개 설명 → 나머지 설명.

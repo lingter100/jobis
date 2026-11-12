@@ -4,7 +4,7 @@ GPU 서버는 들어오는 연결을 받지 못하므로 개발 AI 서비스의 
 문장을 받아 오고, 8B 모델로 추천 조건 JSON을 만들어 /results/{id} 로 돌려준다.
 같은 모델로 AI 정밀 추천 재순위(rerank)도 처리한다(S15P31B103-348, EXP-0170): 서버가 만든 구직자 글과 후보 공고
 요약을 받아 공고마다 0~10점·판단·근거를 돌려준다. 가져갈 때 kinds=parse,rerank 로 처리할 수 있는 종류를 알린다.
-NL_WORKER_RERANKER에 증류한 작은 리랭커(EXP-0177) 경로를 주면 순위 점수는 그 모델이 매기고, 8B는 문장 해석과
+NL_WORKER_RERANKER에 증류한 작은 리랭커(EXP-0178) 경로를 주면 순위 점수는 그 모델이 매기고, 8B는 문장 해석과
 판단·근거 문장만 쓴다. 순위와 설명을 서로 다른 스레드가 가져가므로 설명을 쓰는 동안에도 순위는 밀리지 않는다.
 전송 경로는 ADR-0143 작업자와 같다: HTTPS origin(기본 개발 사이트), 직접 연결이 막힌 망에서는
 미리 구성된 SSH local forward 포트(NL_WORKER_CONNECT_PORT)로 접속하되 원래 Host·SNI·인증서 검증은 유지한다.
@@ -134,7 +134,7 @@ def rerank_messages(seeker, posting):
 
 
 def explain_messages(seeker, posting, score=None):
-    """판단·근거를 쓸 때의 입력. 이미 정해진 점수가 있으면 알려 주어 문장이 그 점수와 어긋나지 않게 한다(EXP-0177)."""
+    """판단·근거를 쓸 때의 입력. 이미 정해진 점수가 있으면 알려 주어 문장이 그 점수와 어긋나지 않게 한다(EXP-0178)."""
     out = rerank_messages(seeker, posting)
     if score is not None:
         given = round(score)
@@ -268,7 +268,7 @@ class Model:
         (같은 입력·같은 형식이라 점수는 끝까지 생성할 때와 같다, EXP-0176).
         explain은 요청마다 판단·근거까지 쓸 점수 상위 후보 수다. 0이면 점수만 돌려준다(화면이 순위를 먼저 보여 주고
         판단·근거는 explain 일감으로 따로 받는다). 알리지 않는 이전 서버 요청은 상위 explain_top개를 쓴다.
-        작은 리랭커가 있으면 점수는 그 모델이 매긴다(0~10 실수, EXP-0177).
+        작은 리랭커가 있으면 점수는 그 모델이 매긴다(0~10 실수, EXP-0178).
         """
         pairs = [(seeker, p) for seeker, postings, _ in requests for p in postings]
         if not pairs:
@@ -383,12 +383,12 @@ def handle(model, jobs):
 
 def serve(model, origin, token, connect_port):
     """일감을 가져와 처리한다. 작은 리랭커가 있으면 순위와 해석·설명을 서로 다른 스레드가 가져간다:
-    8B가 설명을 쓰는 몇 초 동안 순위 요청이 대기열에서 기다리지 않게 하기 위해서다(EXP-0177)."""
+    8B가 설명을 쓰는 몇 초 동안 순위 요청이 대기열에서 기다리지 않게 하기 위해서다(EXP-0178)."""
     batch = max(1, min(16, int(os.environ.get("NL_WORKER_BATCH", "16"))))
     if model.reranker is None:
         return _loop(model, origin, token, connect_port, KINDS, batch)
     # 설명 한 묶음의 시간은 가장 긴 문장 길이에 묶여 있어 묶음을 키워도 거의 늘지 않는다(8건 3.1초, 16건 약 4초).
-    # 100명 동시에서 위쪽 설명이 끝나는 시간은 8건 묶음 44초, 16건 묶음 31초였다(EXP-0177).
+    # 100명 동시에서 위쪽 설명이 끝나는 시간은 8건 묶음 44초, 16건 묶음 31초였다(EXP-0178).
     # 그동안 문장 해석은 한 묶음이 끝날 때까지 기다리지만 해석 대기 한도(8초)보다 짧다.
     slow = max(1, min(16, int(os.environ.get("NL_WORKER_EXPLAIN_BATCH", "16"))))
     threading.Thread(target=_loop, args=(model, origin, token, connect_port, "rerank", batch), daemon=True).start()
@@ -457,7 +457,7 @@ def main():
     # v2가 기본(EXP-0165: v1은 IT·인터넷 쏠림 18문장, v2는 0문장)
     ap.add_argument("--prompt", choices=sorted(PROMPTS), default=os.environ.get("NL_WORKER_PROMPT", "v2"))
     ap.add_argument("--reranker", default=os.environ.get("NL_WORKER_RERANKER", ""),
-                    help="증류한 작은 리랭커 경로(EXP-0177). 비우면 8B가 순위 점수도 매긴다")
+                    help="증류한 작은 리랭커 경로(EXP-0178). 비우면 8B가 순위 점수도 매긴다")
     ap.add_argument("--test", nargs="*", help="서버 없이 문장 해석만 해 본다")
     a = ap.parse_args()
     token = read_token()

@@ -1,4 +1,4 @@
-"""EXP-0177: 로컬 AI 서비스에 여러 명이 동시에 요청할 때의 응답 시간을 잰다. 개발 서버에는 부하를 걸지 않는다.
+"""EXP-0178: 로컬 AI 서비스에 여러 명이 동시에 요청할 때의 응답 시간을 잰다. 개발 서버에는 부하를 걸지 않는다.
 
   # 1) 서버 (다른 터미널). 로컬 수집 DB가 오래돼 마감이 지났으면 --today로 기준 날짜를 맞춘다.
   uv run python notebooks/recommend_eval/load_local.py serve --db data/rec_jobs.db --today 2026-10-27

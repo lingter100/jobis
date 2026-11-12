@@ -42,7 +42,7 @@ from collector.config import DB_PATH
 
 FORMAT_ENABLED = os.environ.get("POSTING_FORMAT_ENABLED") == "1"
 # 요청을 처리하는 스레드 수. AI 정밀 추천은 GPU 결과를 기다리는 동안 스레드 하나를 잡고 있어,
-# 기본값(40)이면 40명이 기다리는 사이 다른 요청까지 줄을 선다(EXP-0177).
+# 기본값(40)이면 40명이 기다리는 사이 다른 요청까지 줄을 선다(EXP-0178).
 REQUEST_THREADS = int(os.environ.get("AI_REQUEST_THREADS", "256"))
 
 
@@ -130,7 +130,7 @@ _list_cache: dict = {}
 _refreshing: set = set()
 _cache_lock = threading.Lock()
 # 목록을 다시 계산하는 최소 간격. 로고·지원 링크 갱신으로 DB가 잇달아 바뀌면 목록과 추천 색인을 계속 다시 만들어
-# (서버에서 한 번에 수 초, 그동안 다른 요청이 느려진다) 동시 요청이 밀린다(EXP-0177). 그 사이에는 직전 목록으로 답한다.
+# (서버에서 한 번에 수 초, 그동안 다른 요청이 느려진다) 동시 요청이 밀린다(EXP-0178). 그 사이에는 직전 목록으로 답한다.
 REFRESH_MIN_GAP_SEC = 30.0
 _refreshed_at: dict = {}
 # 시험에서는 바뀐 DB를 바로 반영해야 결과를 확인할 수 있다
@@ -389,11 +389,11 @@ def recommendations(body: RecommendRequest):
 
 def _json(body):
     """이미 JSON으로 바꿀 수 있는 값만 든 큰 응답을 바로 내보낸다.
-    dict를 그대로 돌려주면 FastAPI가 값을 하나씩 다시 훑어(로컬 46KB에 3.9ms) 동시 요청이 서로를 기다리게 한다(EXP-0177)."""
+    dict를 그대로 돌려주면 FastAPI가 값을 하나씩 다시 훑어(로컬 46KB에 3.9ms) 동시 요청이 서로를 기다리게 한다(EXP-0178)."""
     return Response(json.dumps(body, ensure_ascii=False, separators=(",", ":")), media_type="application/json")
 
 
-# 추천 색인을 다시 확인하는 간격. 요청마다 DB 상태를 세면(표 전체 COUNT·SUM, 로컬 14ms) 추천 계산보다 오래 걸린다(EXP-0177).
+# 추천 색인을 다시 확인하는 간격. 요청마다 DB 상태를 세면(표 전체 COUNT·SUM, 로컬 14ms) 추천 계산보다 오래 걸린다(EXP-0178).
 # 이 시간 안의 요청은 직전에 확인한 색인을 쓴다. 목록이 바뀐 것은 이 시간만큼 늦게 반영된다.
 ENGINE_CHECK_SEC = 5.0
 
@@ -448,11 +448,11 @@ def parse_recommendation_query(body: ParseRequest):
 
 RERANK_WAIT_SEC = float(os.environ.get("RERANK_WAIT_SEC", "15"))
 # 판단·근거 문장을 기다리는 최대 초. 순위는 이미 화면에 있고 설명은 뒤에서 채우므로 순위보다 오래 기다려도 된다.
-# 여러 명이 한꺼번에 누르면 8B가 설명을 차례로 쓰는 데 수십 초가 걸린다(100명·상위 10개에 약 20초, EXP-0177).
+# 여러 명이 한꺼번에 누르면 8B가 설명을 차례로 쓰는 데 수십 초가 걸린다(100명·상위 10개에 약 20초, EXP-0178).
 EXPLAIN_WAIT_SEC = float(os.environ.get("EXPLAIN_WAIT_SEC", "45"))
 # 모델에 동시에 맡길 수 있는 요청 수. 넘으면 기다리지 않고 기존 순서(또는 설명 없음)로 답한다(EXP-0174).
 # 순위 요청은 점수만 받아 가볍다(EXP-0176). 판단·근거는 순위가 나온 뒤 따로 받는다.
-# 상한은 "대기 시간 안에 GPU가 끝낼 수 있는 수"로 둔다. 그보다 많이 받으면 늦게 온 사람은 기다리기만 하고 결과를 못 받는다(EXP-0177).
+# 상한은 "대기 시간 안에 GPU가 끝낼 수 있는 수"로 둔다. 그보다 많이 받으면 늦게 온 사람은 기다리기만 하고 결과를 못 받는다(EXP-0178).
 RERANK_MAX_INFLIGHT = int(os.environ.get("RERANK_MAX_INFLIGHT", "128"))
 EXPLAIN_MAX_INFLIGHT = int(os.environ.get("EXPLAIN_MAX_INFLIGHT", "128"))
 
@@ -585,7 +585,7 @@ def _unique_items(candidates):
 def rerank_explain(body: RerankScoresRequest):
     """AI 정밀 추천의 판단·근거 (EXP-0176): 순위가 나온 뒤 화면에 보이는 공고를 보내면 공고별 판단 문장과 근거를 돌려준다.
     순위 요청보다 뒤에 처리되므로 사람이 많으면 조금 늦게 오지만, 순위는 늦어지지 않는다.
-    화면에 보이는 점수(recommendation.ai.score)를 함께 보내면 문장이 그 점수와 어긋나지 않게 쓴다(EXP-0177).
+    화면에 보이는 점수(recommendation.ai.score)를 함께 보내면 문장이 그 점수와 어긋나지 않게 쓴다(EXP-0178).
     근거가 공고 요약에 글자 그대로 있는 공고만 items에 들어간다. 모델을 쓸 수 없으면 items가 비어 있다."""
     conditions, profile = body.conditions.model_dump(), body.profile.model_dump()
     items, reason, judged = _unique_items(body.candidates), None, None
@@ -618,7 +618,7 @@ def _worker_job(job):
     if job["kind"] in ("rerank", "explain"):
         out = {"id": job["id"], "kind": job["kind"], "seeker": job["seeker"], "postings": job["postings"]}
         if job["kind"] == "rerank":
-            out["float"] = True               # 이 서버는 0~10 실수 점수도 받는다(작은 리랭커, EXP-0177)
+            out["float"] = True               # 이 서버는 0~10 실수 점수도 받는다(작은 리랭커, EXP-0178)
         if "explain" in job:
             out["explain"] = job["explain"]   # 0이면 점수만 만든다
         if "scores" in job:
