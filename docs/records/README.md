@@ -122,6 +122,7 @@
 | [TS-0097](troubleshooting/0097-companies-missing-provider-key.md) | 기업정보 화면이 개발 서버에서 503으로 비는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
 | [TS-0098](troubleshooting/0098-desktop-stale-test-failures.md) | 규칙 변경 뒤 남아 있던 데스크톱 시험 실패 7건 | desktop | 해결 |
 | [TS-0099](troubleshooting/0099-notice-test-shared-db-drop.md) | 전체 실행에서만 실패하던 공지 통합 시험 | api | 해결 |
+| [TS-0100](troubleshooting/0100-toss-entry-generic-input-stops.md) | 토스 공고에서 자동 입력이 첫 화면을 넘지 못하던 문제 | desktop | 진행 중 |
 
 ## 실험
 
