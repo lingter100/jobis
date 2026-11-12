@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { PageHead } from "@/components/layout/PageHead";
 import { NoticeList } from "@/features/notice/components/NoticeList";
 
 export const metadata: Metadata = {
@@ -8,9 +9,12 @@ export const metadata: Metadata = {
 
 export default function NoticesPage() {
   return (
-    <div className="mx-auto w-full max-w-[768px] flex-1 px-4 pt-10 pb-20 lg:px-0">
-      <h1 className="mb-6 text-2xl font-bold text-navy">공지사항</h1>
-      <NoticeList />
+    <div className="flex w-full flex-1 flex-col bg-white">
+      <PageHead title="고객센터" />
+      <div className="w-full max-w-[768px] flex-1 px-5 pt-5 pb-20">
+        <h2 className="mb-3 text-[15px] font-semibold text-[#1c1d22]">공지사항</h2>
+        <NoticeList />
+      </div>
     </div>
   );
 }

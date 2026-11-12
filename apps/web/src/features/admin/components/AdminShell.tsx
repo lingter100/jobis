@@ -62,7 +62,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   if (isPasswordPage) return <AdminCentered>{children}</AdminCentered>;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f7f7f8] md:flex-row">
+    <div className="flex min-h-dvh flex-col bg-[#f6f6f4] md:flex-row">
       <AdminSidebar pathname={pathname} level={user.adminLevel} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AdminTopBar nickname={user.nickname} />
@@ -74,7 +74,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
 function AdminCentered({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#f7f7f8] px-4 py-12 text-sm text-muted-foreground">
+    <main className="flex min-h-dvh items-center justify-center bg-[#f6f6f4] px-4 py-12 text-sm text-muted-foreground">
       {children}
     </main>
   );
@@ -86,7 +86,7 @@ function AdminDenied() {
     <AdminCentered>
       <div className="flex max-w-sm flex-col items-center text-center">
         <ShieldAlert aria-hidden className="size-12 text-mint" />
-        <h1 className="mt-5 text-xl font-bold text-navy">관리자만 이용할 수 있어요</h1>
+        <h1 className="mt-5 text-[15px] font-semibold text-navy">관리자만 이용할 수 있어요</h1>
         <p className="mt-2">
           지금 로그인한 계정은 관리자 계정이 아니에요. 관리자 계정으로 다시 로그인해 주세요.
         </p>
@@ -111,8 +111,8 @@ function AdminSidebar({
   level: AdminLevel | null | undefined;
 }) {
   return (
-    <aside className="border-b border-[#e5e5e5] bg-navy text-white md:min-h-dvh md:w-56 md:shrink-0 md:border-b-0">
-      <Link href={ROUTES.admin} className="block px-5 py-5 text-lg font-bold">
+    <aside className="border-b border-[#ececea] bg-navy text-white md:min-h-dvh md:w-56 md:shrink-0 md:border-b-0">
+      <Link href={ROUTES.admin} className="block px-5 py-5 text-[15px] font-semibold">
         잡이스 관리자
       </Link>
       <nav aria-label="관리자 메뉴">
@@ -147,20 +147,20 @@ function AdminTopBar({ nickname }: { nickname: string }) {
   const [error, setError] = useState("");
 
   return (
-    <header className="flex items-center justify-end gap-4 border-b border-[#e5e5e5] bg-white px-6 py-3 text-sm">
+    <header className="flex items-center justify-end gap-4 border-b border-[#ececea] bg-white px-6 py-3 text-sm">
       {error && (
-        <p role="alert" className="text-red-700">
+        <p role="alert" className="text-[#b0452f]">
           {error}
         </p>
       )}
       <Link
         href={ROUTES.adminMe}
-        className="text-[#555] underline-offset-4 hover:underline"
+        className="text-[#5c5e68] underline-offset-4 hover:underline"
         title="내 계정"
       >
         {nickname}
       </Link>
-      <Link href={ROUTES.home} className="text-[#555] underline-offset-4 hover:underline">
+      <Link href={ROUTES.home} className="text-[#5c5e68] underline-offset-4 hover:underline">
         사용자 화면
       </Link>
       <button
@@ -178,7 +178,7 @@ function AdminTopBar({ nickname }: { nickname: string }) {
             setPending(false);
           }
         }}
-        className="font-medium text-[#333] disabled:opacity-50"
+        className="font-medium text-[#1c1d22] disabled:opacity-50"
       >
         {pending ? "로그아웃 중..." : "로그아웃"}
       </button>

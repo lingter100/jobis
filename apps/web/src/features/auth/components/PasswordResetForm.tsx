@@ -61,11 +61,11 @@ export function PasswordResetForm() {
 
   return (
     <PasswordResetCard title="새 비밀번호 설정">
-      <p className="mt-3 text-sm leading-6 text-[#666]">
+      <p className="mt-3 text-[13px] leading-6 text-[#5c5e68]">
         새 비밀번호는 공백 없이 8~64자이며 영문·숫자·특수문자를 모두 포함해야 합니다.
       </p>
-      <form className="mt-6 space-y-5" onSubmit={submit}>
-        <label className="block text-sm font-medium text-[#333]">
+      <form className="mt-5 space-y-4" onSubmit={submit}>
+        <label className="block text-[13px] font-medium text-[#5c5e68]">
           새 비밀번호
           <Input
             name="newPassword"
@@ -75,10 +75,10 @@ export function PasswordResetForm() {
             maxLength={64}
             required
             autoFocus
-            className="mt-2 h-12"
+            className="mt-1.5 h-9"
           />
         </label>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-[13px] font-medium text-[#5c5e68]">
           새 비밀번호 확인
           <Input
             name="passwordConfirmation"
@@ -87,15 +87,18 @@ export function PasswordResetForm() {
             minLength={8}
             maxLength={64}
             required
-            className="mt-2 h-12"
+            className="mt-1.5 h-9"
           />
         </label>
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+          >
             {error}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="h-12 w-full text-base">
+        <Button type="submit" disabled={pending} className="h-9 w-full">
           {pending ? "변경 중..." : "비밀번호 재설정"}
         </Button>
       </form>
@@ -131,8 +134,8 @@ function PasswordResetResult({ outcome }: { outcome: ResetOutcome }) {
   const result = RESULTS[outcome];
   return (
     <PasswordResetCard title={result.title}>
-      <p className="mt-4 text-sm leading-6 text-[#555]">{result.message}</p>
-      <Button asChild className="mt-6 h-11 w-full">
+      <p className="mt-4 text-[13px] leading-6 text-[#5c5e68]">{result.message}</p>
+      <Button asChild className="mt-5 h-9 w-full">
         <Link href={result.href}>{result.action}</Link>
       </Button>
     </PasswordResetCard>

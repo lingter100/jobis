@@ -29,9 +29,9 @@ import { cn } from "@/lib/utils";
 const EMPTY_FORM = { title: "", body: "", pinned: false };
 
 const STATUS_STYLE: Record<AdminNoticeStatus, string> = {
-  DRAFT: "bg-[#eee] text-[#555]",
-  SCHEDULED: "bg-amber-100 text-amber-800",
-  PUBLISHED: "bg-primary/10 text-primary",
+  DRAFT: "bg-[#f1f1ee] text-[#5c5e68]",
+  SCHEDULED: "bg-[#f6f6f4] text-[#5c5e68]",
+  PUBLISHED: "bg-[#f1f1ee] text-primary",
 };
 
 function StatusBadge({ status }: { status: AdminNoticeStatus }) {
@@ -167,36 +167,36 @@ export function AdminNoticeManager() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">공지사항 관리</h1>
+      <h1 className="text-[15px] font-semibold text-navy">공지사항 관리</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         새 공지는 작성 중으로 저장돼요. 게시하거나 예약해야 사용자에게 보여요.
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[340px_1fr]">
-        <div className="rounded border border-[#e5e5e5] bg-white">
-          <div className="flex items-center justify-between border-b border-[#e5e5e5] px-4 py-3">
-            <span className="text-sm font-semibold text-[#333]">전체 공지</span>
+        <div className="rounded border border-[#ececea] bg-white">
+          <div className="flex items-center justify-between border-b border-[#ececea] px-4 py-3">
+            <span className="text-sm font-semibold text-[#1c1d22]">전체 공지</span>
             <Button size="sm" onClick={startNew}>
               <Plus aria-hidden />새 공지
             </Button>
           </div>
           {listError && (
-            <p role="alert" className="px-4 py-3 text-sm text-red-700">
+            <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
               {listError}
             </p>
           )}
           {!listError && items.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm text-[#777]">아직 공지가 없어요.</p>
+            <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">아직 공지가 없어요.</p>
           )}
           <ul>
             {items.map((item) => (
-              <li key={item.id} className="border-b border-[#f0f0f0] last:border-b-0">
+              <li key={item.id} className="border-b border-[#f0f0ee] last:border-b-0">
                 <button
                   type="button"
                   onClick={() => void open(item.id)}
                   className={cn(
-                    "block w-full px-4 py-3 text-left hover:bg-ivory",
-                    saved?.id === item.id && "bg-ivory",
+                    "block w-full px-4 py-3 text-left hover:bg-[#f6f6f4]",
+                    saved?.id === item.id && "bg-[#f6f6f4]",
                   )}
                 >
                   <span className="flex items-center gap-2">
@@ -205,8 +205,8 @@ export function AdminNoticeManager() {
                       <Pin aria-label="상단 고정" className="size-3.5 text-primary" />
                     )}
                   </span>
-                  <span className="mt-1 block truncate text-sm text-[#333]">{item.title}</span>
-                  <span className="mt-0.5 block text-xs text-[#888]">
+                  <span className="mt-1 block truncate text-sm text-[#1c1d22]">{item.title}</span>
+                  <span className="mt-0.5 block text-xs text-[#8a8c95]">
                     {item.publishedAt
                       ? `게시 ${formatDateTime(item.publishedAt)}`
                       : `수정 ${formatDateTime(item.updatedAt)}`}
@@ -216,7 +216,7 @@ export function AdminNoticeManager() {
             ))}
           </ul>
           {hasNext && (
-            <div className="border-t border-[#e5e5e5] p-3 text-center">
+            <div className="border-t border-[#ececea] p-3 text-center">
               <Button variant="outline" size="sm" onClick={() => void loadPage(page + 1)}>
                 더 보기
               </Button>
@@ -224,7 +224,7 @@ export function AdminNoticeManager() {
           )}
         </div>
 
-        <div className="rounded border border-[#e5e5e5] bg-white p-5">
+        <div className="rounded border border-[#ececea] bg-white p-5">
           {selected === null ? (
             <div className="py-16 text-center">
               {message && (
@@ -232,7 +232,7 @@ export function AdminNoticeManager() {
                   {message}
                 </p>
               )}
-              <p className="text-sm text-[#777]">
+              <p className="text-sm text-[#5c5e68]">
                 왼쪽에서 공지를 고르거나 새 공지를 작성해 주세요.
               </p>
             </div>
@@ -255,12 +255,12 @@ export function AdminNoticeManager() {
               <div className="flex items-center gap-2">
                 {saved ? <StatusBadge status={saved.status} /> : <StatusBadge status="DRAFT" />}
                 {saved?.publishedAt && (
-                  <span className="text-xs text-[#777]">
+                  <span className="text-xs text-[#5c5e68]">
                     게시 시각 {formatDateTime(saved.publishedAt)}
                   </span>
                 )}
               </div>
-              <label className="block text-sm font-medium text-[#333]">
+              <label className="block text-sm font-medium text-[#1c1d22]">
                 제목
                 <Input
                   value={form.title}
@@ -270,8 +270,8 @@ export function AdminNoticeManager() {
                   className="mt-2"
                 />
               </label>
-              <label className="block text-sm font-medium text-[#333]">
-                본문 <span className="font-normal text-[#888]">(일반 텍스트, 줄바꿈 유지)</span>
+              <label className="block text-sm font-medium text-[#1c1d22]">
+                본문 <span className="font-normal text-[#8a8c95]">(일반 텍스트, 줄바꿈 유지)</span>
                 <Textarea
                   value={form.body}
                   onChange={(event) => setForm({ ...form, body: event.target.value })}
@@ -281,7 +281,7 @@ export function AdminNoticeManager() {
                   className="mt-2 min-h-60"
                 />
               </label>
-              <label className="flex items-center gap-2 text-sm text-[#333]">
+              <label className="flex items-center gap-2 text-sm text-[#1c1d22]">
                 <input
                   type="checkbox"
                   checked={form.pinned}
@@ -291,17 +291,17 @@ export function AdminNoticeManager() {
               </label>
 
               {error && (
-                <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+                <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
                   {error}
                 </p>
               )}
               {message && (
-                <p role="status" className="rounded bg-mint/20 px-3 py-2 text-sm text-navy">
+                <p role="status" className="rounded bg-[#eaf5f1] px-3 py-2 text-sm text-navy">
                   {message}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-[#f0f0f0] pt-4">
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#f0f0ee] pt-4">
                 <Button
                   type="submit"
                   disabled={pending || (saved !== null && !published && !dirty)}
@@ -359,19 +359,19 @@ export function AdminNoticeManager() {
                     variant="outline"
                     disabled={pending}
                     onClick={requestDelete}
-                    className="ml-auto text-red-700"
+                    className="ml-auto text-[#b0452f]"
                   >
                     삭제
                   </Button>
                 )}
               </div>
               {published ? (
-                <p className="text-xs text-[#888]">
+                <p className="text-xs text-[#8a8c95]">
                   게시 중인 공지는 내린 뒤 수정·삭제할 수 있어요.
                 </p>
               ) : (
                 dirty && (
-                  <p className="text-xs text-[#888]">바꾼 내용을 저장해야 게시할 수 있어요.</p>
+                  <p className="text-xs text-[#8a8c95]">바꾼 내용을 저장해야 게시할 수 있어요.</p>
                 )
               )}
             </form>
@@ -396,7 +396,7 @@ export function AdminNoticeManager() {
             </DialogDescription>
           </DialogHeader>
           {deleteError && (
-            <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
               {deleteError}
             </p>
           )}

@@ -14,7 +14,7 @@ export function AdminHomeMenu() {
         <li key={item.href}>
           <Link
             href={item.href}
-            className="block rounded border border-[#e5e5e5] bg-white px-5 py-4 hover:border-primary"
+            className="block rounded border border-[#ececea] bg-white px-5 py-4 hover:border-primary"
           >
             <span className="font-semibold text-navy">{item.label}</span>
             <span className="mt-1 block text-sm text-muted-foreground">{item.description}</span>

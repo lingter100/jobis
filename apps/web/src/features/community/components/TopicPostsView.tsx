@@ -93,11 +93,13 @@ export function TopicPostsView() {
     return (
       <div>
         <BackLink />
-        <div className="mt-6 rounded-lg border border-[#e5e5e5] px-6 py-16 text-center">
-          <p className="font-semibold text-[#333]">로그인 후 모든 게시글을 읽을 수 있어요!</p>
+        <div className="py-16 text-center">
+          <p className="text-[15px] font-semibold text-[#1c1d22]">
+            로그인 후 모든 게시글을 읽을 수 있어요!
+          </p>
           <Link
             href={ROUTES.auth}
-            className="mt-4 inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90"
+            className="mt-4 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             로그인
           </Link>
@@ -113,7 +115,7 @@ export function TopicPostsView() {
     return (
       <div>
         <BackLink />
-        <div className="py-16 text-center text-sm text-[#777]">
+        <div className="py-16 text-center text-sm text-[#5c5e68]">
           <p>글 목록을 불러오지 못했어요.</p>
           <button
             type="button"
@@ -123,7 +125,7 @@ export function TopicPostsView() {
               setListFailed(false);
               setReloadKey((key) => key + 1);
             }}
-            className="mt-3 h-9 rounded border border-[#e5e5e5] px-4 text-[#333] hover:bg-[#f5f5f5]"
+            className="mt-3 h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             다시 시도
           </button>
@@ -190,22 +192,26 @@ export function TopicPostsView() {
     <div>
       <BackLink />
       <div className="mt-4 mb-5 flex flex-wrap items-center gap-3">
-        <h1 className="min-w-0 text-xl font-bold break-keep text-[#222]">
-          <span className="text-[#999]"># </span>
+        <h2 className="min-w-0 text-[15px] font-semibold break-keep text-[#1c1d22]">
+          <span className="text-[#8a8c95]"># </span>
           {topic.name}
-          <span className="ml-2 text-base font-normal text-[#777]">
+          <span className="ml-2 text-sm font-normal text-[#5c5e68]">
             · 글 {topic.postCount.toLocaleString("ko-KR")}
           </span>
-        </h1>
+        </h2>
         <Link
           href={ROUTES.communityWriteWithTopic(topic.id)}
-          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
+          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           <Pencil aria-hidden className="size-4" />이 주제로 글쓰기
         </Link>
       </div>
 
-      <div role="group" aria-label="글 정렬" className="mb-2 flex flex-wrap items-center gap-1.5">
+      <div
+        role="group"
+        aria-label="글 정렬"
+        className="mb-2 flex flex-wrap items-center gap-1.5 border-b border-[#ececea]"
+      >
         {COMMUNITY_SORT_OPTIONS.map((option) => {
           const selected = option.value === sort;
           return (
@@ -215,10 +221,10 @@ export function TopicPostsView() {
               aria-pressed={selected}
               onClick={() => changeSort(option.value)}
               className={cn(
-                "inline-flex h-9 items-center rounded-full border px-3.5 text-sm",
+                "inline-flex min-h-11 items-center border-b-2 px-3.5 text-sm",
                 selected
-                  ? "border-primary/40 bg-accent font-semibold text-primary"
-                  : "border-[#e5e5e5] bg-white text-[#555] hover:text-[#222]",
+                  ? "border-primary font-semibold text-primary"
+                  : "border-transparent text-[#5c5e68] hover:text-primary",
               )}
             >
               {option.label}
@@ -230,11 +236,11 @@ export function TopicPostsView() {
       {current === null ? (
         <ListSkeleton />
       ) : current.items.length === 0 ? (
-        <p className="py-16 text-center text-sm text-[#777]">
+        <p className="py-16 text-center text-sm text-[#5c5e68]">
           아직 이 주제의 글이 없어요. 첫 이야기를 남겨 보세요.
         </p>
       ) : (
-        <ul className="divide-y divide-[#e5e5e5]">
+        <ul className="divide-y divide-[#ececea]">
           {current.items.map((post, index) => (
             <li key={post.id}>
               <PostListItem
@@ -259,12 +265,12 @@ export function TopicPostsView() {
             type="button"
             onClick={loadMore}
             disabled={loadingMore}
-            className="h-10 w-full max-w-[320px] rounded border border-[#e5e5e5] text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+            className="h-9 w-full max-w-[320px] rounded-md border border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95]"
           >
             {loadingMore ? "불러오는 중…" : "더 보기"}
           </button>
           {moreFailed && (
-            <p role="alert" className="mt-2 text-sm text-red-600">
+            <p role="alert" className="mt-2 text-sm text-[#b0452f]">
               글을 더 불러오지 못했어요. 다시 눌러 주세요.
             </p>
           )}
@@ -278,7 +284,7 @@ function BackLink() {
   return (
     <Link
       href={ROUTES.community}
-      className="inline-flex items-center gap-0.5 text-sm text-[#777] hover:text-[#333]"
+      className="inline-flex items-center gap-0.5 text-sm text-[#5c5e68] hover:text-[#1c1d22]"
     >
       <ChevronLeft aria-hidden className="size-4" />
       커뮤니티
@@ -290,7 +296,7 @@ function Message({ text }: { text: string }) {
   return (
     <div>
       <BackLink />
-      <p className="py-16 text-center text-sm text-[#777]">{text}</p>
+      <p className="py-16 text-center text-sm text-[#5c5e68]">{text}</p>
     </div>
   );
 }
@@ -298,9 +304,9 @@ function Message({ text }: { text: string }) {
 function ListSkeleton() {
   return (
     <div aria-label="글 목록 불러오는 중" className="animate-pulse">
-      <div className="mb-4 h-4 w-20 rounded bg-[#f1f1f1]" />
-      <div className="mb-6 h-7 w-48 rounded bg-[#f1f1f1]" />
-      <div className="h-24 rounded bg-[#f5f5f5]" />
+      <div className="mb-4 h-4 w-20 rounded bg-[#f1f1ee]" />
+      <div className="mb-6 h-7 w-48 rounded bg-[#f1f1ee]" />
+      <div className="h-24 rounded bg-[#f6f6f4]" />
     </div>
   );
 }

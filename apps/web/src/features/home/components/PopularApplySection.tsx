@@ -14,7 +14,7 @@ export function PopularApplySection() {
         aside={
           <Link
             href={ROUTES.comingSoon}
-            className="flex items-center gap-1 text-[15px] text-[#333]"
+            className="flex items-center gap-1 text-[15px] text-[#1c1d22]"
           >
             <ExternalLink aria-hidden className="size-4" />
             기업정보 더 보기
@@ -27,12 +27,12 @@ export function PopularApplySection() {
           {MOCK_POPULAR_APPLIES.map((apply) => (
             <li
               key={apply.id}
-              className="flex h-[175px] items-center gap-6 rounded-lg border border-[#ddd] px-6"
+              className="flex h-[175px] items-center gap-6 rounded-md border border-[#e2e2de] px-6"
             >
               <div className="flex w-[120px] flex-col items-center text-center">
-                <CompanyLogo companyName={apply.companyName} className="size-12 text-xl" />
-                <p className="mt-3 text-[15px] font-semibold text-[#333]">{apply.companyName}</p>
-                <p className="text-xs text-[#999]">{apply.positionName}</p>
+                <CompanyLogo companyName={apply.companyName} className="size-12 text-[15px]" />
+                <p className="mt-3 text-[15px] font-semibold text-[#1c1d22]">{apply.companyName}</p>
+                <p className="text-xs text-[#8a8c95]">{apply.positionName}</p>
               </div>
               <div className="flex flex-1 flex-col gap-1">
                 <dl className="flex flex-col gap-1 text-sm">
@@ -42,7 +42,7 @@ export function PopularApplySection() {
                 </dl>
                 <Link
                   href={ROUTES.comingSoon}
-                  className="mt-2 flex h-9 items-center justify-center rounded-md border border-[#ddd] text-sm text-[#333]"
+                  className="mt-2 flex h-9 items-center justify-center rounded-md border border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
                 >
                   자세히 보기
                 </Link>
@@ -60,22 +60,22 @@ export function PopularApplySection() {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between">
-      <dt className="text-[#999]">{label}</dt>
-      <dd className="text-[#333]">{value}</dd>
+      <dt className="text-[#8a8c95]">{label}</dt>
+      <dd className="text-[#1c1d22]">{value}</dd>
     </div>
   );
 }
 
 function SuggestionPanel({ title, items }: { title: string; items: string[] }) {
   return (
-    <div className="hidden w-[280px] shrink-0 rounded-lg bg-ivory p-5 lg:block">
-      <p className="font-semibold text-[#333]">{title}</p>
+    <div className="hidden w-[280px] shrink-0 rounded-md bg-[#f6f6f4] p-5 lg:block">
+      <p className="font-semibold text-[#1c1d22]">{title}</p>
       <ul className="mt-6 flex flex-wrap gap-2">
         {items.map((item) => (
           <li key={item}>
             <Link
               href={ROUTES.comingSoon}
-              className="block rounded-full border border-[#ddd] bg-white px-3 py-1.5 text-[13px] text-[#333]"
+              className="block rounded-full border border-[#e2e2de] bg-white px-3 py-1.5 text-[13px] text-[#1c1d22]"
             >
               {item}
             </Link>

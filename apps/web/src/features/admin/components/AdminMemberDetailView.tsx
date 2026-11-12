@@ -64,20 +64,22 @@ export function AdminMemberDetailView() {
     <section className="px-6 py-8">
       <Link
         href={ROUTES.adminUsers}
-        className="inline-flex items-center gap-1 text-sm text-[#555] hover:underline"
+        className="inline-flex items-center gap-1 text-sm text-[#5c5e68] hover:underline"
       >
         <ChevronLeft aria-hidden className="size-4" />
         회원 목록
       </Link>
-      <h1 className="mt-3 text-2xl font-bold text-navy">회원 상세</h1>
+      <h1 className="mt-3 text-[15px] font-semibold text-navy">회원 상세</h1>
 
-      {id === null && <p className="mt-6 text-sm text-red-700">회원을 지정해 주세요.</p>}
+      {id === null && <p className="mt-6 text-sm text-[#b0452f]">회원을 지정해 주세요.</p>}
       {error && (
-        <p role="alert" className="mt-6 rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="mt-6 rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
-      {id !== null && !detail && !error && <p className="mt-6 text-sm text-[#777]">불러오는 중…</p>}
+      {id !== null && !detail && !error && (
+        <p className="mt-6 text-sm text-[#5c5e68]">불러오는 중…</p>
+      )}
 
       {detail && (
         <div className="mt-6 space-y-6">
@@ -105,13 +107,13 @@ export function AdminMemberDetailView() {
                 {detail.receivedReports.map((report) => (
                   <li
                     key={report.id}
-                    className="flex flex-wrap items-center gap-2 border-b border-[#f0f0f0] py-2 text-sm last:border-b-0"
+                    className="flex flex-wrap items-center gap-2 border-b border-[#f0f0ee] py-2 text-sm last:border-b-0"
                   >
-                    <span className="rounded bg-navy/10 px-2 py-0.5 text-xs font-semibold text-navy">
+                    <span className="rounded bg-[#f1f1ee] px-2 py-0.5 text-xs font-semibold text-navy">
                       {REPORT_TARGET_LABEL[report.targetType]} #{report.targetId}
                     </span>
-                    <span className="min-w-0 flex-1 text-[#333]">{report.reason}</span>
-                    <span className="text-xs text-[#777]">
+                    <span className="min-w-0 flex-1 text-[#1c1d22]">{report.reason}</span>
+                    <span className="text-xs text-[#5c5e68]">
                       {REPORT_STATUS_LABEL[report.status]} · {formatDateTime(report.createdAt)}
                     </span>
                   </li>
@@ -128,13 +130,13 @@ export function AdminMemberDetailView() {
                 {detail.inquiries.map((inquiry) => (
                   <li
                     key={inquiry.id}
-                    className="flex flex-wrap items-center gap-2 border-b border-[#f0f0f0] py-2 text-sm last:border-b-0"
+                    className="flex flex-wrap items-center gap-2 border-b border-[#f0f0ee] py-2 text-sm last:border-b-0"
                   >
-                    <span className="font-medium text-[#333]">{inquiry.inquiryNo}</span>
-                    <span className="text-[#555]">
+                    <span className="font-medium text-[#1c1d22]">{inquiry.inquiryNo}</span>
+                    <span className="text-[#5c5e68]">
                       {INQUIRY_TYPE_LABEL[inquiry.type as InquiryType] ?? inquiry.type}
                     </span>
-                    <span className="ml-auto text-xs text-[#777]">
+                    <span className="ml-auto text-xs text-[#5c5e68]">
                       {INQUIRY_STATUS_LABEL[inquiry.status as InquiryStatus] ?? inquiry.status} ·{" "}
                       {formatDateTime(inquiry.createdAt)}
                     </span>
@@ -143,7 +145,7 @@ export function AdminMemberDetailView() {
               </ul>
             )}
           </Card>
-          <p className="text-xs text-[#888]">각 목록은 최근 50건까지 보여 줘요.</p>
+          <p className="text-xs text-[#8a8c95]">각 목록은 최근 50건까지 보여 줘요.</p>
         </div>
       )}
     </section>
@@ -154,25 +156,25 @@ function BasicInfo({ member, onChange }: { member: AdminMember; onChange: () => 
   const suspension = suspensionLabel(member);
 
   return (
-    <div className="rounded border border-[#e5e5e5] bg-white p-5">
+    <div className="rounded border border-[#ececea] bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="flex flex-wrap items-center gap-2">
             <MemberStatusBadge status={member.status} />
-            <span className="text-lg font-semibold text-[#222]">{member.nickname}</span>
-            <span className="text-xs text-[#888]">회원 #{member.id}</span>
+            <span className="text-[15px] font-semibold text-[#1c1d22]">{member.nickname}</span>
+            <span className="text-xs text-[#8a8c95]">회원 #{member.id}</span>
           </p>
           <dl className="mt-3 grid grid-cols-[72px_1fr] gap-y-2 text-sm">
-            <dt className="text-[#888]">이메일</dt>
-            <dd className="text-[#333]">
+            <dt className="text-[#8a8c95]">이메일</dt>
+            <dd className="text-[#1c1d22]">
               <RevealableEmail memberId={member.id} maskedEmail={member.email} />
             </dd>
-            <dt className="text-[#888]">가입</dt>
-            <dd className="text-[#333]">{formatDateTime(member.createdAt)}</dd>
+            <dt className="text-[#8a8c95]">가입</dt>
+            <dd className="text-[#1c1d22]">{formatDateTime(member.createdAt)}</dd>
             {suspension && (
               <>
-                <dt className="text-[#888]">정지</dt>
-                <dd className="text-red-700">
+                <dt className="text-[#8a8c95]">정지</dt>
+                <dd className="text-[#b0452f]">
                   {suspension}
                   {member.suspendReason && ` · ${member.suspendReason}`}
                 </dd>
@@ -195,19 +197,19 @@ function BasicInfo({ member, onChange }: { member: AdminMember; onChange: () => 
 function SanctionRow({ sanction }: { sanction: MemberSanction }) {
   const releasedBy = sanction.releasedByNickname ?? "시스템";
   return (
-    <li className="border-b border-[#f0f0f0] py-3 text-sm last:border-b-0">
+    <li className="border-b border-[#f0f0ee] py-3 text-sm last:border-b-0">
       <p className="flex flex-wrap items-center gap-2">
-        <span className="rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
+        <span className="rounded bg-[#fbeeea] px-2 py-0.5 text-xs font-semibold text-[#b0452f]">
           {SANCTION_LABEL[sanction.type]}
         </span>
-        <span className="text-[#333]">{sanction.reason}</span>
+        <span className="text-[#1c1d22]">{sanction.reason}</span>
       </p>
-      <p className="mt-1 text-xs text-[#777]">
+      <p className="mt-1 text-xs text-[#5c5e68]">
         {formatDateTime(sanction.startedAt)} · {sanction.createdByNickname ?? "기존 정지 이전"}
         {sanction.endsAt && ` · ${formatDateTime(sanction.endsAt)}까지`}
       </p>
       {sanction.releasedAt && (
-        <p className="mt-0.5 text-xs text-[#777]">
+        <p className="mt-0.5 text-xs text-[#5c5e68]">
           해제 {formatDateTime(sanction.releasedAt)} · {releasedBy}
           {sanction.releaseReason && ` · ${sanction.releaseReason}`}
         </p>
@@ -218,9 +220,9 @@ function SanctionRow({ sanction }: { sanction: MemberSanction }) {
 
 function Card({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   return (
-    <div className="rounded border border-[#e5e5e5] bg-white p-5">
-      <h2 className="text-lg font-bold text-navy">
-        {title} <span className="text-sm font-normal text-[#888]">{count}건</span>
+    <div className="rounded border border-[#ececea] bg-white p-5">
+      <h2 className="text-[15px] font-semibold text-navy">
+        {title} <span className="text-sm font-normal text-[#8a8c95]">{count}건</span>
       </h2>
       <div className="mt-2">{children}</div>
     </div>
@@ -228,5 +230,5 @@ function Card({ title, count, children }: { title: string; count: number; childr
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-4 text-sm text-[#777]">{children}</p>;
+  return <p className="py-4 text-sm text-[#5c5e68]">{children}</p>;
 }

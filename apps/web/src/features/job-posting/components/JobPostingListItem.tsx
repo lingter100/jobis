@@ -44,9 +44,8 @@ export function JobPostingListItem({
       <Link
         href={`${ROUTES.jobView(posting.id)}${returnHref ? `&returnTo=${encodeURIComponent(returnHref)}` : ""}`}
         className={cn(
-          "flex items-center gap-3 border-b border-[#eee] py-3 pr-11 md:min-h-[112px] md:gap-0 md:rounded-lg md:border md:border-[#ddd] md:bg-white md:py-3.5 md:pr-11 md:hover:border-primary",
-          isSearch &&
-            "rounded-xl border border-[#dce4eb] bg-white pl-3 shadow-xs transition-colors hover:border-[var(--posting-brand)] md:gap-4 md:rounded-2xl md:border-[#dce4eb] md:pr-14 md:pl-4 md:hover:border-[var(--posting-brand)]",
+          "flex items-center gap-3 border-b border-[#f0f0ee] py-3 pr-11 hover:bg-[#f6f6f4] md:gap-0 md:py-3.5",
+          isSearch && "pl-2 md:gap-4 md:pr-14",
         )}
       >
         <div className="flex shrink-0 justify-center md:w-[84px]">
@@ -54,30 +53,27 @@ export function JobPostingListItem({
             companyName={posting.companyName}
             logoUrl={posting.logoUrl}
             className={cn(
-              "h-11 w-14 text-base md:h-12 md:w-[68px]",
-              isSearch &&
-                "rounded-xl border border-[#e0e9f0] bg-[#f6f9fc] text-[var(--posting-ink)] md:h-14 md:w-[72px]",
+              "h-11 w-14 text-sm md:h-12 md:w-[68px]",
+              isSearch && "md:h-12 md:w-[68px]",
             )}
           />
         </div>
 
         <div className="min-w-0 flex-1 md:pr-4">
-          <p className="text-base font-semibold text-[#333] md:text-sm md:font-medium md:text-[#475467]">
-            {posting.companyName}
-          </p>
-          <p className="mt-0.5 line-clamp-2 text-sm font-bold text-[#333] md:text-base">
+          <p className="text-[13px] font-medium text-[#5c5e68]">{posting.companyName}</p>
+          <p className="mt-0.5 line-clamp-2 text-sm font-semibold text-[#1c1d22]">
             {posting.title}
           </p>
-          <p className="truncate text-sm text-[#667085] md:mt-0.5">
+          <p className="truncate text-[13px] text-[#5c5e68] md:mt-0.5">
             {matchedPositions && (
-              <span className="font-medium text-primary">
+              <span className="font-medium text-[#1c1d22]">
                 조건 일치 {matchedPositions.length}개 직무 ·{" "}
               </span>
             )}
             {positionNames}
           </p>
-          <p className="flex items-center gap-1.5 text-sm text-[#667085] md:mt-1">
-            <CalendarDays aria-hidden className="hidden size-4 text-[#999] md:block" />
+          <p className="flex items-center gap-1.5 text-[13px] text-[#8a8c95] md:mt-1">
+            <CalendarDays aria-hidden className="hidden size-3.5 text-[#b5b6bb] md:block" />
             <span className="md:hidden">
               {posting.isRolling ? "채용 시 마감" : `~ ${formatDateTime(posting.endAt)}`}
             </span>
@@ -92,31 +88,31 @@ export function JobPostingListItem({
 
         <div
           className={cn(
-            "hidden w-[128px] shrink-0 flex-col gap-1 text-sm break-keep text-[#333] md:flex",
-            isSearch && "border-l border-[#e4ebf0] pl-4 lg:w-40",
+            "hidden w-[128px] shrink-0 flex-col gap-1 text-[13px] break-keep text-[#5c5e68] md:flex",
+            isSearch && "border-l border-[#f0f0ee] pl-4 lg:w-40",
           )}
         >
           <span className="flex items-center gap-1.5">
-            <Building2 aria-hidden className="size-4 text-[#bbb]" />
+            <Building2 aria-hidden className="size-3.5 text-[#b5b6bb]" />
             {posting.companyType}
           </span>
           {employmentTypes.some(Boolean) && (
             <span className="flex items-center gap-1.5">
-              <UserRound aria-hidden className="size-4 text-[#bbb]" />
+              <UserRound aria-hidden className="size-3.5 text-[#b5b6bb]" />
               {employmentTypes.filter(Boolean).join(", ")}
             </span>
           )}
         </div>
         <p
           className={cn(
-            "hidden w-[105px] shrink-0 pr-4 text-right text-sm text-[#555] md:block",
+            "hidden w-[105px] shrink-0 pr-4 text-right text-[13px] text-[#5c5e68] tabular-nums md:block",
             isSearch && "pr-0",
           )}
         >
           <span
             className={cn(
               isSearch &&
-                "inline-flex rounded-full bg-[var(--posting-tint)] px-2.5 py-1 text-xs font-semibold text-[var(--posting-ink)]",
+                "inline-flex rounded-full bg-[#f1f1ee] px-2.5 py-1 text-xs font-semibold text-[#1c1d22]",
             )}
           >
             {posting.isRolling ? "상시채용" : formatDeadline(posting.endAt)}
@@ -132,11 +128,7 @@ export function JobPostingListItem({
         <FavoriteButton
           postingId={posting.id}
           compact
-          className={
-            isSearch
-              ? "border-[#e2ebf2] text-[var(--posting-ink)] hover:bg-[var(--posting-tint)]"
-              : undefined
-          }
+          className={isSearch ? "border-[#e2e2de] text-[#1c1d22] hover:bg-[#f6f6f4]" : undefined}
         />
       </div>
     </div>

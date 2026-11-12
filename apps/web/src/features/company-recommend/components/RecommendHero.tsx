@@ -20,19 +20,14 @@ export function RecommendHero() {
   }, []);
 
   return (
-    <section className="flex min-h-[400px] flex-col items-center justify-center bg-[#303263] px-4 py-12 text-center text-white md:h-[50vh]">
-      <p className="mb-5 text-lg text-[#999] md:text-[30px]">
-        [선배들이 많이 지원한 100개 기업 분석]
-      </p>
-      <h1 className="flex flex-col items-center text-[32px] font-bold md:flex-row md:items-baseline md:text-[60px]">
-        <span aria-live="polite" className="relative h-[48px] overflow-hidden md:mr-5 md:h-[72px]">
+    <section className="border-b border-[#ececea] px-5 py-6 text-[#1c1d22]">
+      <p className="mb-1 text-xs text-[#8a8c95]">[선배들이 많이 지원한 100개 기업 분석]</p>
+      <h2 className="flex flex-wrap items-baseline text-[20px] leading-[30px] font-[650] tracking-[-0.01em]">
+        <span aria-live="polite" className="relative h-[30px] overflow-hidden">
           {HERO_MAJORS.map((major, majorIndex) => (
             <span
               key={major.name}
-              className={cn(
-                "block text-[30px] leading-[48px] transition-transform duration-500 md:text-[56px] md:leading-[72px]",
-                major.color,
-              )}
+              className={cn("block leading-[30px] transition-transform duration-500", major.color)}
               style={{ transform: `translateY(-${index * 100}%)` }}
               aria-hidden={majorIndex !== index}
             >
@@ -40,9 +35,9 @@ export function RecommendHero() {
             </span>
           ))}
         </span>
-        <span>, 어디 취직해?🤔</span>
-      </h1>
-      <p className="mt-5 text-sm leading-normal md:text-base">
+        <span>, 어디 취직해?</span>
+      </h2>
+      <p className="mt-2 text-[13px] leading-[1.6] text-[#5c5e68]">
         막 취업 준비를 시작하셨나요?
         <br />
         앞으로 지원할 기업들과 직무를 미리 파악한다면 취업까지의 시간을 줄일 수 있답니다.

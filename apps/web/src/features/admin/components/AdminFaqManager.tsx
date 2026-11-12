@@ -107,29 +107,29 @@ export function AdminFaqManager() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">FAQ 관리</h1>
+      <h1 className="text-[15px] font-semibold text-navy">FAQ 관리</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         게시한 FAQ만 사용자 화면에 보여요. 필요 없는 FAQ는 게시를 끄면 사용자 화면에서 사라져요.
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[380px_1fr]">
-        <div className="rounded border border-[#e5e5e5] bg-white">
-          <div className="flex items-center justify-between border-b border-[#e5e5e5] px-4 py-3">
-            <span className="text-sm font-semibold text-[#333]">전체 FAQ</span>
+        <div className="rounded border border-[#ececea] bg-white">
+          <div className="flex items-center justify-between border-b border-[#ececea] px-4 py-3">
+            <span className="text-sm font-semibold text-[#1c1d22]">전체 FAQ</span>
             <Button size="sm" onClick={() => select("new")}>
               <Plus aria-hidden />새 FAQ
             </Button>
           </div>
           {listError && (
-            <p role="alert" className="px-4 py-3 text-sm text-red-700">
+            <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
               {listError}
             </p>
           )}
           {FAQ_CATEGORIES.map((category) => {
             const group = items.filter((faq) => faq.category === category);
             return (
-              <div key={category} className="border-b border-[#f0f0f0] last:border-b-0">
-                <p className="bg-[#fafafa] px-4 py-2 text-xs font-semibold text-[#666]">
+              <div key={category} className="border-b border-[#f0f0ee] last:border-b-0">
+                <p className="bg-[#f6f6f4] px-4 py-2 text-xs font-semibold text-[#5c5e68]">
                   {FAQ_CATEGORY_LABEL[category]} ({group.length})
                 </p>
                 <ul>
@@ -137,8 +137,8 @@ export function AdminFaqManager() {
                     <li
                       key={item.id}
                       className={cn(
-                        "flex items-center gap-1 px-2 hover:bg-ivory",
-                        saved?.id === item.id && "bg-ivory",
+                        "flex items-center gap-1 px-2 hover:bg-[#f6f6f4]",
+                        saved?.id === item.id && "bg-[#f6f6f4]",
                       )}
                     >
                       <button
@@ -146,9 +146,11 @@ export function AdminFaqManager() {
                         onClick={() => select(item)}
                         className="min-w-0 flex-1 px-2 py-2.5 text-left"
                       >
-                        <span className="block truncate text-sm text-[#333]">{item.question}</span>
+                        <span className="block truncate text-sm text-[#1c1d22]">
+                          {item.question}
+                        </span>
                         {!item.published && (
-                          <span className="mt-0.5 inline-block rounded bg-[#eee] px-1.5 text-xs text-[#666]">
+                          <span className="mt-0.5 inline-block rounded bg-[#f1f1ee] px-1.5 text-xs text-[#5c5e68]">
                             숨김
                           </span>
                         )}
@@ -179,9 +181,9 @@ export function AdminFaqManager() {
           })}
         </div>
 
-        <div className="rounded border border-[#e5e5e5] bg-white p-5">
+        <div className="rounded border border-[#ececea] bg-white p-5">
           {selected === null ? (
-            <p className="py-16 text-center text-sm text-[#777]">
+            <p className="py-16 text-center text-sm text-[#5c5e68]">
               왼쪽에서 FAQ를 고르거나 새 FAQ를 작성해 주세요.
             </p>
           ) : (
@@ -192,7 +194,7 @@ export function AdminFaqManager() {
                 void save();
               }}
             >
-              <label className="block text-sm font-medium text-[#333]">
+              <label className="block text-sm font-medium text-[#1c1d22]">
                 분류
                 <NativeSelect
                   value={form.category}
@@ -208,7 +210,7 @@ export function AdminFaqManager() {
                   ))}
                 </NativeSelect>
               </label>
-              <label className="block text-sm font-medium text-[#333]">
+              <label className="block text-sm font-medium text-[#1c1d22]">
                 질문
                 <Input
                   value={form.question}
@@ -218,8 +220,8 @@ export function AdminFaqManager() {
                   className="mt-2"
                 />
               </label>
-              <label className="block text-sm font-medium text-[#333]">
-                답변 <span className="font-normal text-[#888]">(일반 텍스트, 줄바꿈 유지)</span>
+              <label className="block text-sm font-medium text-[#1c1d22]">
+                답변 <span className="font-normal text-[#8a8c95]">(일반 텍스트, 줄바꿈 유지)</span>
                 <Textarea
                   value={form.answer}
                   onChange={(event) => setForm({ ...form, answer: event.target.value })}
@@ -229,7 +231,7 @@ export function AdminFaqManager() {
                   className="mt-2 min-h-48"
                 />
               </label>
-              <label className="flex items-center gap-2 text-sm text-[#333]">
+              <label className="flex items-center gap-2 text-sm text-[#1c1d22]">
                 <input
                   type="checkbox"
                   checked={form.published}
@@ -238,20 +240,20 @@ export function AdminFaqManager() {
                 사용자 화면에 게시
               </label>
               {saved && form.category !== saved.category && (
-                <p className="text-xs text-[#888]">분류를 바꾸면 새 분류의 맨 뒤로 옮겨져요.</p>
+                <p className="text-xs text-[#8a8c95]">분류를 바꾸면 새 분류의 맨 뒤로 옮겨져요.</p>
               )}
 
               {error && (
-                <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+                <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
                   {error}
                 </p>
               )}
               {message && (
-                <p role="status" className="rounded bg-mint/20 px-3 py-2 text-sm text-navy">
+                <p role="status" className="rounded bg-[#eaf5f1] px-3 py-2 text-sm text-navy">
                   {message}
                 </p>
               )}
-              <div className="border-t border-[#f0f0f0] pt-4">
+              <div className="border-t border-[#f0f0ee] pt-4">
                 <Button type="submit" disabled={pending}>
                   저장
                 </Button>

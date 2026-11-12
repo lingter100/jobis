@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CircleAlert, CircleCheck } from "lucide-react";
 
-import { Container } from "@/components/common/Container";
+import { PageHead } from "@/components/layout/PageHead";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import {
@@ -17,7 +17,7 @@ import {
 import { TestPaymentNotice } from "@/features/membership/components/TestPaymentNotice";
 import { KST_DATE_TIME, WON } from "@/features/membership/format";
 
-const CARD = "w-full rounded-2xl border border-[#e1e7ed] bg-white px-5 py-8 shadow-sm md:px-8";
+const CARD = "w-full max-w-[480px] px-5 pt-6 pb-20";
 
 /**
  * 같은 결제의 승인 요청은 한 번만 보낸다. 화면이 두 번 그려지거나(개발 모드) 다시 확인을 눌러도 진행 중인 요청을 함께 기다린다.
@@ -80,7 +80,7 @@ export function PaymentSuccess() {
   if (!valid) {
     return (
       <ResultLayout tone="error" title="결제 정보를 확인할 수 없습니다">
-        <p className="text-sm text-[#555]">
+        <p className="text-[13px] leading-6 text-[#5c5e68]">
           결제 결과 주소가 올바르지 않습니다. 결제 내역을 확인해 주세요.
         </p>
         <ResultActions />
@@ -91,7 +91,7 @@ export function PaymentSuccess() {
   if (state.kind === "confirming") {
     return (
       <ResultLayout tone="pending" title="결제를 확인하고 있습니다">
-        <p role="status" className="text-sm text-[#555]">
+        <p role="status" className="text-[13px] leading-6 text-[#5c5e68]">
           창을 닫지 말고 잠시 기다려 주세요.
         </p>
       </ResultLayout>
@@ -101,11 +101,11 @@ export function PaymentSuccess() {
   if (state.kind === "error") {
     return (
       <ResultLayout tone="error" title="결제가 완료되지 않았습니다">
-        <p role="alert" className="text-sm text-[#555]">
+        <p role="alert" className="text-[13px] leading-6 text-[#5c5e68]">
           {state.message}
         </p>
         {state.retryable && (
-          <Button onClick={retry} className="mt-5 h-11 w-full">
+          <Button onClick={retry} className="mt-4 h-9">
             결과 다시 확인
           </Button>
         )}
@@ -117,17 +117,17 @@ export function PaymentSuccess() {
   const { order, membership } = state.result;
   return (
     <ResultLayout tone="success" title="PLUS 이용권 결제가 완료되었습니다">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        <dt className="text-[#777]">상품</dt>
-        <dd className="text-[#222]">{order.orderName}</dd>
-        <dt className="text-[#777]">금액</dt>
-        <dd className="text-[#222]">{WON.format(order.amount)}원 (테스트 결제)</dd>
-        <dt className="text-[#777]">등급</dt>
-        <dd className="font-semibold text-primary">{membership.plan}</dd>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-y border-[#f0f0ee] py-3 text-[13px]">
+        <dt className="text-[#5c5e68]">상품</dt>
+        <dd className="text-[#1c1d22]">{order.orderName}</dd>
+        <dt className="text-[#5c5e68]">금액</dt>
+        <dd className="text-[#1c1d22]">{WON.format(order.amount)}원 (테스트 결제)</dd>
+        <dt className="text-[#5c5e68]">등급</dt>
+        <dd className="font-semibold text-[#1c1d22]">{membership.plan}</dd>
         {membership.plusEndsAt && (
           <>
-            <dt className="text-[#777]">이용 기간</dt>
-            <dd className="text-[#222]">
+            <dt className="text-[#5c5e68]">이용 기간</dt>
+            <dd className="text-[#1c1d22]">
               {KST_DATE_TIME.format(new Date(membership.plusEndsAt))}까지
             </dd>
           </>
@@ -160,11 +160,11 @@ export function PaymentFail() {
 
   return (
     <ResultLayout tone="error" title="결제가 완료되지 않았습니다">
-      <p role="alert" className="text-sm text-[#555]">
+      <p role="alert" className="text-[13px] leading-6 text-[#5c5e68]">
         {FAIL_MESSAGES[code] ?? (message || "결제를 완료하지 못했습니다.")}
       </p>
-      {message && FAIL_MESSAGES[code] && <p className="mt-2 text-xs text-[#777]">{message}</p>}
-      <p className="mt-2 text-xs text-[#999]">오류 코드: {code}</p>
+      {message && FAIL_MESSAGES[code] && <p className="mt-2 text-xs text-[#5c5e68]">{message}</p>}
+      <p className="mt-2 text-xs text-[#8a8c95]">오류 코드: {code}</p>
       <ResultActions retry />
     </ResultLayout>
   );
@@ -180,31 +180,30 @@ function ResultLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-1 bg-[#fafafa] py-10 md:py-14">
-      <Container size="content" className="flex max-w-[560px] flex-col items-center">
-        <section aria-labelledby="payment-result-heading" className={CARD}>
-          <div className="flex items-center gap-2">
-            {tone === "success" && <CircleCheck aria-hidden className="size-6 text-primary" />}
-            {tone === "error" && <CircleAlert aria-hidden className="size-6 text-red-500" />}
-            <h1 id="payment-result-heading" className="text-xl font-bold text-[#222]">
-              {title}
-            </h1>
-          </div>
-          <TestPaymentNotice className="mt-4" />
-          <div className="mt-5">{children}</div>
-        </section>
-      </Container>
+    <div className="flex flex-1 flex-col bg-white">
+      <PageHead title="멤버십" />
+      <section aria-labelledby="payment-result-heading" className={CARD}>
+        <div className="flex items-center gap-2">
+          {tone === "success" && <CircleCheck aria-hidden className="size-5 text-[#2c9d82]" />}
+          {tone === "error" && <CircleAlert aria-hidden className="size-5 text-[#b0452f]" />}
+          <h2 id="payment-result-heading" className="text-[15px] font-semibold text-[#1c1d22]">
+            {title}
+          </h2>
+        </div>
+        <TestPaymentNotice className="mt-4" />
+        <div className="mt-5">{children}</div>
+      </section>
     </div>
   );
 }
 
 function ResultActions({ retry = false }: { retry?: boolean }) {
   return (
-    <div className="mt-6 flex gap-3">
-      <Button asChild variant="outline" className="h-11 flex-1">
+    <div className="mt-5 flex gap-2">
+      <Button asChild variant="outline" className="h-9">
         <Link href={ROUTES.account}>결제 내역 보기</Link>
       </Button>
-      <Button asChild className="h-11 flex-1">
+      <Button asChild className="h-9">
         <Link href={ROUTES.membership}>{retry ? "다시 결제하기" : "멤버십 보기"}</Link>
       </Button>
     </div>

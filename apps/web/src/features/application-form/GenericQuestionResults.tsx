@@ -33,29 +33,39 @@ export function GenericQuestionResults({
 }) {
   const count = collection.pages.reduce((sum, page) => sum + page.questions.length, 0);
   return (
-    <section className="space-y-4 rounded border p-4" aria-label="저장된 지원 페이지 문항">
-      <h3 className="font-semibold">지원 페이지에서 찾은 문항 후보 · 확인 필요</h3>
-      <p className="text-sm text-[#666]">
+    <section
+      className="space-y-3 border-t border-[#f0f0ee] pt-5 text-[13px]"
+      aria-label="저장된 지원 페이지 문항"
+    >
+      <h3 className="text-[15px] font-semibold">지원 페이지에서 찾은 문항 후보 · 확인 필요</h3>
+      <p className="leading-[1.6] text-[#5c5e68]">
         모델이 고른 입력칸의 원문으로, 학력·어학 같은 일반 질문이 섞일 수 있습니다. 사용할 문항을
         확인해 주세요. 이 계정의 공고·직무에 저장되어 다시 볼 수 있습니다. 아직 열지 않은 단계나
         선택 조건의 문항까지 모두 확인했다는 뜻은 아닙니다.
       </p>
-      <p className="text-xs text-[#777]">
+      <p className="text-xs text-[#8a8c95]">
         확인 시각: {new Date(collection.observedAt).toLocaleString("ko-KR")} · 확인한 화면{" "}
         {collection.pages.length}개 · 문항 {count}개
       </p>
       {count === 0 && (
-        <p>이번 조회에서는 문항을 찾지 못했습니다. 지원서에 문항이 없다고 확정할 수는 없습니다.</p>
+        <p className="text-[#5c5e68]">
+          이번 조회에서는 문항을 찾지 못했습니다. 지원서에 문항이 없다고 확정할 수는 없습니다.
+        </p>
       )}
       {collection.pages.map((page, pageIndex) => (
         <article key={`${page.pageHash}:${pageIndex}`} className="space-y-3">
-          <a className="text-sm underline" href={page.pageUrl} target="_blank" rel="noreferrer">
+          <a
+            className="font-semibold underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
+            href={page.pageUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
             확인한 지원 화면 {pageIndex + 1}
           </a>
           {page.questions.map((q) => (
-            <div key={q.fieldRef} className="space-y-2 rounded border p-3">
-              <p className="whitespace-pre-wrap">{q.text}</p>
-              <p className="text-sm text-[#666]">
+            <div key={q.fieldRef} className="space-y-1.5 border-t border-[#f0f0ee] pt-3">
+              <p className="text-sm leading-[1.6] whitespace-pre-wrap">{q.text}</p>
+              <p className="text-xs text-[#8a8c95]">
                 {q.required === true ? "필수" : q.required === false ? "선택" : "필수 여부 미확인"}
                 {" · "}
                 {q.maxLength !== null && q.lengthUnit
@@ -64,7 +74,7 @@ export function GenericQuestionResults({
               </p>
               {onUseQuestion && (
                 <button
-                  className="rounded border border-primary/30 px-3 py-2 text-sm"
+                  className="inline-flex h-8 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold hover:bg-[#f6f6f4]"
                   type="button"
                   onClick={() =>
                     onUseQuestion({
@@ -82,9 +92,9 @@ export function GenericQuestionResults({
         </article>
       ))}
       {collection.unreadReasons.length > 0 && (
-        <div className="rounded bg-accent p-3 text-sm">
-          <p className="font-medium">추가 확인이 필요한 부분</p>
-          <ul className="mt-2 list-disc pl-5">
+        <div className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2.5 text-[13px] text-[#5c5e68]">
+          <p className="font-semibold text-[#1c1d22]">추가 확인이 필요한 부분</p>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
             {collection.unreadReasons.map((reason) => (
               <li key={reason}>
                 {reasons[reason] || "일부 단계·조건을 끝까지 확인하지 못했습니다."}

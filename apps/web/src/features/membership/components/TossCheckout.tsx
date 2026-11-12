@@ -87,20 +87,26 @@ export function TossCheckout({ order }: { order: MembershipOrderCreated }) {
   }
 
   return (
-    <section aria-labelledby="membership-checkout-heading" className="mt-8">
-      <h2 id="membership-checkout-heading" className="text-lg font-bold text-[#222]">
+    <section
+      aria-labelledby="membership-checkout-heading"
+      className="mt-6 border-t border-[#ececea] pt-5"
+    >
+      <h2 id="membership-checkout-heading" className="text-[15px] font-semibold text-[#1c1d22]">
         {order.orderName} · {WON.format(order.amount)}원
       </h2>
       <TestPaymentNotice className="mt-3" />
       <div id={METHODS_ID} className="mt-4" />
       <div id={AGREEMENT_ID} />
       {!ready && !error && (
-        <p role="status" className="mt-4 text-sm text-[#777]">
+        <p role="status" className="mt-4 text-[13px] text-[#8a8c95]">
           결제 화면을 불러오는 중입니다.
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p
+          role="alert"
+          className="mt-4 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {error}
         </p>
       )}
@@ -108,7 +114,7 @@ export function TossCheckout({ order }: { order: MembershipOrderCreated }) {
         type="button"
         onClick={pay}
         disabled={!ready || requesting}
-        className="mt-4 h-12 w-full text-base"
+        className="mt-4 h-9 w-full"
       >
         {requesting ? "결제창을 여는 중..." : `${WON.format(order.amount)}원 테스트 결제하기`}
       </Button>

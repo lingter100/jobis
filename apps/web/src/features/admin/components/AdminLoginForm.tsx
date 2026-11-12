@@ -39,13 +39,13 @@ export function AdminLoginForm() {
   };
 
   return (
-    <section className="w-full max-w-[400px] rounded-2xl border border-[#e5e5e5] bg-white p-8 text-left shadow-sm">
-      <h1 className="text-2xl font-bold text-navy">잡이스 관리자</h1>
+    <section className="w-full max-w-[400px] rounded-md border border-[#ececea] bg-white p-8 text-left">
+      <h1 className="text-[15px] font-semibold text-navy">잡이스 관리자</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         발급받은 관리자 계정으로 로그인해 주세요.
       </p>
       <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-sm font-medium text-[#1c1d22]">
           이메일
           <Input
             name="email"
@@ -56,7 +56,7 @@ export function AdminLoginForm() {
             className="mt-2 h-12"
           />
         </label>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-sm font-medium text-[#1c1d22]">
           비밀번호
           <Input
             name="password"
@@ -68,11 +68,11 @@ export function AdminLoginForm() {
           />
         </label>
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="rounded-md bg-[#fbeeea] px-4 py-3 text-sm text-[#b0452f]">
             {error}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="h-12 w-full text-base">
+        <Button type="submit" disabled={pending} className="h-12 w-full text-sm">
           {pending ? "확인 중..." : "로그인"}
         </Button>
       </form>

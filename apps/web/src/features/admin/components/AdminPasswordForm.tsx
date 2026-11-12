@@ -61,22 +61,22 @@ export function AdminPasswordForm({ mode = "initial" }: { mode?: "initial" | "ch
     <section
       className={
         initial
-          ? "w-full max-w-[400px] rounded-2xl border border-[#e5e5e5] bg-white p-8 text-left shadow-sm"
+          ? "w-full max-w-[400px] rounded-md border border-[#ececea] bg-white p-8 text-left"
           : "w-full"
       }
     >
       {initial ? (
         <>
-          <h1 className="text-2xl font-bold text-navy">비밀번호 변경</h1>
+          <h1 className="text-[15px] font-semibold text-navy">비밀번호 변경</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             발급받은 초기 비밀번호를 바꿔야 관리자 기능을 쓸 수 있어요.
           </p>
         </>
       ) : (
-        <h2 className="text-lg font-bold text-navy">비밀번호 변경</h2>
+        <h2 className="text-[15px] font-semibold text-navy">비밀번호 변경</h2>
       )}
       <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-sm font-medium text-[#1c1d22]">
           {initial ? "현재(초기) 비밀번호" : "현재 비밀번호"}
           <Input
             name="currentPassword"
@@ -87,7 +87,7 @@ export function AdminPasswordForm({ mode = "initial" }: { mode?: "initial" | "ch
             className="mt-2 h-12"
           />
         </label>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-sm font-medium text-[#1c1d22]">
           새 비밀번호
           <Input
             name="newPassword"
@@ -100,7 +100,7 @@ export function AdminPasswordForm({ mode = "initial" }: { mode?: "initial" | "ch
             placeholder="영문·숫자·특수문자 포함 8~64자"
           />
         </label>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-sm font-medium text-[#1c1d22]">
           새 비밀번호 확인
           <Input
             name="confirmPassword"
@@ -113,16 +113,16 @@ export function AdminPasswordForm({ mode = "initial" }: { mode?: "initial" | "ch
           />
         </label>
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="rounded-md bg-[#fbeeea] px-4 py-3 text-sm text-[#b0452f]">
             {error}
           </p>
         )}
         {done && (
-          <p role="status" className="rounded-lg bg-mint/20 px-4 py-3 text-sm text-navy">
+          <p role="status" className="rounded-md bg-[#eaf5f1] px-4 py-3 text-sm text-navy">
             비밀번호를 바꿨어요. 다른 기기의 로그인을 종료했어요.
           </p>
         )}
-        <Button type="submit" disabled={pending} className="h-12 w-full text-base">
+        <Button type="submit" disabled={pending} className="h-12 w-full text-sm">
           {pending ? "변경 중..." : "비밀번호 변경"}
         </Button>
       </form>

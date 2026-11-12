@@ -17,14 +17,14 @@ export const ROADMAP_STEPS: RoadmapStep[] = [
     title: "직무 찾기",
     description: "전략적인 취업준비를 위해\n직무 결정이 필요해요 🔍",
     icon: Network,
-    tone: "border-[#d9d2f2] text-[#8a74d6]",
+    tone: "border-[#ececea] text-[#0e7596]",
   },
   {
     step: 2,
     title: "경험노트",
     description: "평범한 경험을 면접관이\n주목하는 강점으로 💪",
     icon: ClipboardList,
-    tone: "border-[#bfe0ec] text-primary",
+    tone: "border-[#ececea] text-[#2c9d82]",
   },
   {
     step: 3,
@@ -32,7 +32,7 @@ export const ROADMAP_STEPS: RoadmapStep[] = [
     description: "기업 분석으로 합격률 상승\n지원 전략 세우기",
     icon: Building2,
     comingSoon: true,
-    tone: "border-[#eee] text-[#bbb]",
+    tone: "border-[#ececea] text-[#b5b6bb]",
   },
   {
     step: 4,
@@ -40,6 +40,6 @@ export const ROADMAP_STEPS: RoadmapStep[] = [
     description: "내 경험과 역량으로\n지원할 수 있는 기업 준비",
     icon: SquarePen,
     comingSoon: true,
-    tone: "border-[#eee] text-[#bbb]",
+    tone: "border-[#ececea] text-[#b5b6bb]",
   },
 ];

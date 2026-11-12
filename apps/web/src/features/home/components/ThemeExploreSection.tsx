@@ -8,10 +8,10 @@ export function ThemeExploreSection() {
   return (
     <section aria-labelledby="theme-heading">
       <Link href={ROUTES.comingSoon} className="inline-flex items-center gap-1">
-        <h2 id="theme-heading" className="text-2xl font-bold text-[#333]">
+        <h2 id="theme-heading" className="text-[15px] font-semibold text-[#1c1d22]">
           테마별 기업 탐색
         </h2>
-        <ChevronRight aria-hidden className="size-6 text-[#999]" />
+        <ChevronRight aria-hidden className="size-6 text-[#8a8c95]" />
       </Link>
 
       <ul className="mt-6 grid grid-cols-2 gap-6">
@@ -19,17 +19,17 @@ export function ThemeExploreSection() {
           <li key={theme.id}>
             <Link
               href={ROUTES.comingSoon}
-              className="block overflow-hidden rounded-lg border border-[#ddd]"
+              className="block overflow-hidden rounded-md border border-[#e2e2de]"
             >
-              <p className="px-6 py-3 text-[15px] font-semibold text-[#333]">{theme.heading}</p>
-              <div className="flex items-center gap-4 bg-ivory/60 px-6 py-6">
+              <p className="px-6 py-3 text-[15px] font-semibold text-[#1c1d22]">{theme.heading}</p>
+              <div className="flex items-center gap-4 bg-[#f6f6f4] px-6 py-6">
                 <span aria-hidden className="size-14 shrink-0 rounded-full border bg-white" />
                 <div className="flex-1">
-                  <p className="text-sm text-[#333]">{theme.title}</p>
-                  <p className="text-sm text-[#999]">{theme.description}</p>
+                  <p className="text-sm text-[#1c1d22]">{theme.title}</p>
+                  <p className="text-sm text-[#8a8c95]">{theme.description}</p>
                 </div>
                 <span className="flex size-8 items-center justify-center rounded-full border bg-white">
-                  <ArrowRight aria-hidden className="size-4 text-[#999]" />
+                  <ArrowRight aria-hidden className="size-4 text-[#8a8c95]" />
                 </span>
               </div>
             </Link>

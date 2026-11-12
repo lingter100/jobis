@@ -5,8 +5,10 @@ import { useAuth } from "@/features/auth/components/AuthProvider";
 import { applicationProfileApi, type ProfileSection } from "./api";
 import { ProfileSession } from "./profile-session";
 
-const control = "w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm";
-const button = "rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-40";
+const control =
+  "w-full rounded-md border border-[#e2e2de] bg-white px-3 py-2 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]";
+const button =
+  "inline-flex h-8 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:opacity-40";
 
 export function ApplicationProfileEditor() {
   const auth = useAuth();
@@ -57,10 +59,10 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
   return (
     <section
       aria-label="지원용 이력"
-      className="mx-auto my-8 w-full max-w-[1072px] rounded-2xl border border-slate-200 bg-white p-5 sm:p-7"
+      className="mt-5 w-full border-t border-[#f0f0ee] pt-5 text-[#1c1d22]"
     >
-      <h2 className="text-xl font-bold">지원용 이력</h2>
-      <p className="mt-2 text-sm text-slate-600">
+      <h2 className="text-[15px] font-semibold">지원용 이력</h2>
+      <p className="mt-1 text-[13px] leading-[1.6] text-[#5c5e68]">
         학력·경력과 연락처를 저장해 지원서에 사용할 수 있어요. 모르는 항목은 비워 두세요. 저장만으로
         외부 사이트에 전달되지는 않습니다.
       </p>
@@ -75,13 +77,13 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
         </button>
         <button
           type="button"
-          className="rounded bg-primary px-4 py-2 text-sm text-white disabled:opacity-40"
+          className="inline-flex h-8 items-center rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
           disabled={!state.loaded || state.busy || !state.dirty || !!state.latest}
           onClick={() => void session.save()}
         >
           지원 이력 저장
         </button>
-        <span role="status" className="text-sm text-slate-600">
+        <span role="status" className="text-xs text-[#8a8c95]">
           {state.busy
             ? "확인 중…"
             : state.dirty
@@ -92,12 +94,15 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
         </span>
       </div>
       {(state.error || schemaError) && (
-        <p role="alert" className="mb-4 rounded bg-red-50 p-3 text-sm">
+        <p
+          role="alert"
+          className="mb-4 rounded-md bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {state.error || schemaError}
           {schemaError && (
             <button
               type="button"
-              className="ml-2 underline"
+              className="ml-2 font-semibold underline underline-offset-[3px]"
               onClick={() => setSchemaAttempt((v) => v + 1)}
             >
               항목 다시 불러오기
@@ -106,15 +111,17 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
         </p>
       )}
       {state.latest && (
-        <div className="mb-4 rounded border border-amber-300 bg-amber-50 p-4 text-sm">
+        <div className="mb-4 rounded-md border border-[#ececea] bg-[#f6f6f4] p-3.5 text-[13px] leading-[1.6] text-[#5c5e68]">
           <p>
             작성 중인 이력은 그대로 두었습니다. 중앙 저장본과 비교한 뒤 사용할 내용을 선택하세요.
           </p>
           <details className="my-3">
-            <summary>중앙 저장본 보기</summary>
+            <summary className="w-fit cursor-pointer hover:text-[#1c1d22]">
+              중앙 저장본 보기
+            </summary>
             {state.latest.rows.map((row) => (
-              <div key={row.id} className="mt-2 border-t p-2">
-                <b>{row.title}</b>
+              <div key={row.id} className="mt-2 border-t border-[#e2e2de] py-2">
+                <b className="font-semibold text-[#1c1d22]">{row.title}</b>
                 {Object.entries(row.values).map(([key, value]) => (
                   <p key={key} className="whitespace-pre-wrap">
                     {schema.find((s) => s.kind === row.kind)?.fields.find((f) => f.key === key)
@@ -167,12 +174,12 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
           {state.rows.map((row, index) => {
             const section = schema.find((s) => s.kind === row.kind);
             return (
-              <fieldset key={row.id} className="rounded border border-slate-200 p-4">
-                <legend className="px-2 font-semibold">
+              <fieldset key={row.id} className="rounded-md border border-[#ececea] px-4 pt-2 pb-4">
+                <legend className="px-1.5 text-[13px] font-semibold text-[#5c5e68]">
                   {section?.label} · {index + 1}
                 </legend>
                 <div className="mb-3 flex flex-wrap items-end gap-2">
-                  <label className="min-w-52 flex-1 text-sm">
+                  <label className="min-w-52 flex-1 text-xs text-[#5c5e68]">
                     구분 이름
                     <input
                       aria-label={`이력 ${index + 1} 구분 이름`}
@@ -236,7 +243,7 @@ function OwnedEditor({ ownerId }: { ownerId: string }) {
                     return (
                       <label
                         key={field.key}
-                        className={`text-sm ${field.type === "textarea" ? "sm:col-span-2" : ""}`}
+                        className={`text-xs text-[#5c5e68] ${field.type === "textarea" ? "sm:col-span-2" : ""}`}
                       >
                         {field.label}
                         {field.type === "textarea" ? (

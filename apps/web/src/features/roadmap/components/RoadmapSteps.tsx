@@ -9,27 +9,27 @@ export function RoadmapSteps() {
         <li
           key={step}
           className={cn(
-            "rounded-2xl border-2 bg-white/80 px-4 py-4 md:px-6",
+            "rounded-md border bg-white px-4 py-3.5",
             tone,
-            comingSoon && "bg-white/50",
+            comingSoon && "bg-[#f6f6f4]",
           )}
         >
-          <p className="flex flex-wrap items-center gap-1.5 text-sm md:text-base">
-            <Icon aria-hidden className="size-5" />
+          <p className="flex flex-wrap items-center gap-1.5 text-[13px]">
+            <Icon aria-hidden className="size-4" />
             <span>Step {step}</span>
-            <span className={cn("font-bold", comingSoon ? "text-[#bbb]" : "text-[#333]")}>
+            <span className={cn("font-semibold", comingSoon ? "text-[#b5b6bb]" : "text-[#1c1d22]")}>
               {title}
             </span>
             {comingSoon && (
-              <span className="rounded border border-[#eee] px-1.5 text-xs text-[#999]">
+              <span className="rounded-full border border-[#ececea] px-1.5 text-xs text-[#8a8c95]">
                 준비 중
               </span>
             )}
           </p>
           <p
             className={cn(
-              "mt-3 text-[13px] whitespace-pre-line md:text-[15px]",
-              comingSoon ? "text-[#bbb]" : "text-[#777]",
+              "mt-2 text-[13px] leading-6 whitespace-pre-line",
+              comingSoon ? "text-[#b5b6bb]" : "text-[#5c5e68]",
             )}
           >
             {description}

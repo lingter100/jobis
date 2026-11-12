@@ -52,8 +52,8 @@ export function AttachmentPicker({
     <div>
       <label
         className={cn(
-          "flex cursor-pointer items-center justify-center rounded border border-primary/40 bg-accent text-sm font-medium text-primary hover:bg-primary/10",
-          compact ? "h-9 w-fit px-3" : "h-10 w-full",
+          "flex cursor-pointer items-center justify-center rounded-md border border-dashed border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]",
+          compact ? "h-9 w-fit px-3" : "h-9 w-full",
           (full || disabled) && "pointer-events-none opacity-50",
         )}
       >
@@ -77,7 +77,7 @@ export function AttachmentPicker({
           {files.map((file, index) => (
             <li
               key={`${file.name}-${index}`}
-              className="flex items-center justify-between rounded bg-[#fafafa] px-3 py-2 text-sm text-[#333]"
+              className="flex items-center justify-between rounded-md bg-[#f6f6f4] px-3 py-1.5 text-[13px] text-[#1c1d22]"
             >
               <span className="truncate">{file.name}</span>
               <button
@@ -86,7 +86,7 @@ export function AttachmentPicker({
                 disabled={disabled}
                 onClick={() => onChange(files.filter((_, current) => current !== index))}
               >
-                <X aria-hidden className="size-4 text-[#999]" />
+                <X aria-hidden className="size-4 text-[#8a8c95]" />
               </button>
             </li>
           ))}

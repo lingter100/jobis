@@ -19,7 +19,7 @@ export function HotApplyCompanies() {
 
   return (
     <section aria-labelledby="hot-apply-heading" className="relative mb-10">
-      <h2 id="hot-apply-heading" className="mb-3 text-base font-semibold text-[#333]">
+      <h2 id="hot-apply-heading" className="mb-3 text-[13px] font-semibold text-[#5c5e68]">
         실시간 많이 지원하는 🏃
       </h2>
       <div className="absolute top-0 right-0 flex items-center gap-0.5 text-[13px]">
@@ -27,21 +27,21 @@ export function HotApplyCompanies() {
           type="button"
           aria-label="이전"
           onClick={() => move(-1)}
-          className="flex size-6 items-center justify-center rounded hover:bg-[#f8f8f8]"
+          className="flex size-6 items-center justify-center rounded hover:bg-[#f6f6f4]"
         >
-          <ChevronLeft aria-hidden className="size-4 text-[#999]" />
+          <ChevronLeft aria-hidden className="size-4 text-[#8a8c95]" />
         </button>
         <span>
           {page + 1}
-          <span className="text-[#555]">/{totalPages}</span>
+          <span className="text-[#5c5e68]">/{totalPages}</span>
         </span>
         <button
           type="button"
           aria-label="다음"
           onClick={() => move(1)}
-          className="flex size-6 items-center justify-center rounded hover:bg-[#f8f8f8]"
+          className="flex size-6 items-center justify-center rounded hover:bg-[#f6f6f4]"
         >
-          <ChevronRight aria-hidden className="size-4 text-[#999]" />
+          <ChevronRight aria-hidden className="size-4 text-[#8a8c95]" />
         </button>
       </div>
       <ul className="grid gap-2 md:grid-cols-2">
@@ -49,12 +49,12 @@ export function HotApplyCompanies() {
           <li key={stat.companyId}>
             <Link
               href={ROUTES.comingSoon}
-              className="flex gap-3 rounded-lg border border-[#eee] bg-white p-4 shadow-sm hover:shadow-md"
+              className="flex gap-3 rounded-md border border-[#ececea] bg-white p-3.5 hover:bg-[#f6f6f4]"
             >
-              <CompanyLogo companyName={stat.companyName} className="size-24 text-2xl" />
+              <CompanyLogo companyName={stat.companyName} className="size-16 text-[15px]" />
               <div className="min-w-0 text-[13px]">
-                <p className="text-sm text-[#333]">{stat.companyName}</p>
-                <p className="mb-1 truncate text-[#777]">{stat.positionName}</p>
+                <p className="text-sm font-semibold text-[#1c1d22]">{stat.companyName}</p>
+                <p className="mb-1 truncate text-[#5c5e68]">{stat.positionName}</p>
                 <StatRow label="지원자수" value={`${stat.applicantCount}명`} />
                 <StatRow label="가장 많이 지원한" value={stat.topSchoolMajor} />
                 <StatRow
@@ -73,8 +73,8 @@ export function HotApplyCompanies() {
 function StatRow({ label, value }: { label: string; value: string }) {
   return (
     <p className="flex gap-1">
-      <span className="shrink-0 text-[#333]">{label}</span>
-      <span className="truncate text-[#777]">{value}</span>
+      <span className="shrink-0 text-[#1c1d22]">{label}</span>
+      <span className="truncate text-[#5c5e68]">{value}</span>
     </p>
   );
 }

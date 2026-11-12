@@ -46,27 +46,27 @@ export function FindEmailForm() {
     return (
       <PasswordResetCard title="아이디 찾기 결과">
         {accounts.length === 0 ? (
-          <div role="status" className="mt-4 space-y-3 text-sm leading-6 text-[#555]">
+          <div role="status" className="mt-4 space-y-3 text-[13px] leading-6 text-[#5c5e68]">
             <p>입력한 이름과 휴대폰 번호로 가입한 계정을 찾지 못했습니다.</p>
-            <p className="rounded-lg bg-[#f7f8fa] px-4 py-3 text-[#666]">
+            <p className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
               가입할 때 이름·휴대폰 번호를 입력하지 않았다면 찾을 수 없습니다. 가입 이메일이
               떠오르면 비밀번호 찾기로 다시 로그인할 수 있어요.
             </p>
           </div>
         ) : (
           <>
-            <p role="status" className="mt-4 text-sm leading-6 text-[#555]">
+            <p role="status" className="mt-4 text-[13px] leading-6 text-[#5c5e68]">
               일치하는 계정 {accounts.length}개를 찾았습니다. 개인정보 보호를 위해 이메일 일부를
               가렸습니다.
             </p>
-            <ul className="mt-4 space-y-2">
+            <ul className="mt-4 border-t border-[#f0f0ee]">
               {accounts.map((account) => (
                 <li
                   key={account.maskedEmail + account.loginMethods.join()}
-                  className="rounded-lg border border-[#e5e5e5] px-4 py-3"
+                  className="border-b border-[#f0f0ee] py-3"
                 >
-                  <p className="font-semibold text-navy">{account.maskedEmail}</p>
-                  <p className="mt-1 text-xs text-[#777]">
+                  <p className="text-sm font-semibold text-[#1c1d22]">{account.maskedEmail}</p>
+                  <p className="mt-0.5 text-xs text-[#8a8c95]">
                     로그인 방법:{" "}
                     {account.loginMethods.map((method) => LOGIN_METHOD_LABELS[method]).join(", ") ||
                       "-"}
@@ -74,19 +74,19 @@ export function FindEmailForm() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs leading-5 text-[#777]">
+            <p className="mt-3 text-xs leading-5 text-[#8a8c95]">
               Google로만 가입한 계정은 비밀번호가 없으니 Google로 로그인해 주세요.
             </p>
           </>
         )}
-        <div className="mt-6 space-y-3">
-          <Button asChild className="h-11 w-full">
+        <div className="mt-5 space-y-2">
+          <Button asChild className="h-9 w-full">
             <Link href={ROUTES.auth}>로그인 화면으로 이동</Link>
           </Button>
-          <Button asChild variant="outline" className="h-11 w-full">
+          <Button asChild variant="outline" className="h-9 w-full">
             <Link href={ROUTES.forgotPassword}>비밀번호 찾기</Link>
           </Button>
-          <Button asChild variant="outline" className="h-11 w-full">
+          <Button asChild variant="outline" className="h-9 w-full">
             <Link href={ROUTES.support("faq")}>고객센터 FAQ</Link>
           </Button>
         </div>
@@ -96,12 +96,12 @@ export function FindEmailForm() {
 
   return (
     <PasswordResetCard title="아이디 찾기">
-      <p className="mt-3 text-sm leading-6 text-[#666]">
+      <p className="mt-3 text-[13px] leading-6 text-[#5c5e68]">
         가입할 때 입력한 이름과 휴대폰 번호를 입력해 주세요. 일치하는 계정의 이메일을 일부 가려서
         알려 드립니다.
       </p>
-      <form className="mt-6 space-y-5" onSubmit={submit}>
-        <label className="block text-sm font-medium text-[#333]">
+      <form className="mt-5 space-y-4" onSubmit={submit}>
+        <label className="block text-[13px] font-medium text-[#5c5e68]">
           이름
           <Input
             name="realName"
@@ -109,11 +109,11 @@ export function FindEmailForm() {
             maxLength={50}
             required
             autoFocus
-            className="mt-2 h-12"
+            className="mt-1.5 h-9"
             placeholder="홍길동"
           />
         </label>
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-[13px] font-medium text-[#5c5e68]">
           휴대폰 번호
           <Input
             name="phoneNumber"
@@ -122,19 +122,22 @@ export function FindEmailForm() {
             autoComplete="tel"
             maxLength={20}
             required
-            className="mt-2 h-12"
+            className="mt-1.5 h-9"
             placeholder="010-1234-5678"
           />
         </label>
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+          >
             {error}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="h-12 w-full text-base">
+        <Button type="submit" disabled={pending} className="h-9 w-full">
           {pending ? "찾는 중..." : "아이디 찾기"}
         </Button>
-        <Button asChild variant="outline" className="h-12 w-full text-base">
+        <Button asChild variant="outline" className="h-9 w-full">
           <Link href={ROUTES.auth}>로그인으로 돌아가기</Link>
         </Button>
       </form>

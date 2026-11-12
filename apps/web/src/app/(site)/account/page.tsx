@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { PageHead } from "@/components/layout/PageHead";
 import { AccountSettings } from "@/features/account/components/AccountSettings";
 
 export const metadata: Metadata = {
@@ -7,5 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default function AccountPage() {
-  return <AccountSettings />;
+  return (
+    <>
+      <PageHead title="내 계정" />
+      <AccountSettings />
+    </>
+  );
 }

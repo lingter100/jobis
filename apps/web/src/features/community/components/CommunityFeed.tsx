@@ -137,20 +137,20 @@ export function CommunityFeed() {
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold tracking-tight text-[#17202a]">커뮤니티</h1>
+        <h2 className="text-[15px] font-semibold text-[#1c1d22]">커뮤니티</h2>
         <Link
           href={isGuest ? ROUTES.auth : ROUTES.communityWrite}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           <Pencil aria-hidden className="size-4" />
           글쓰기
         </Link>
       </div>
-      <p className="mt-2 mb-6 text-sm leading-6 text-[#667085]">
+      <p className="mt-1 mb-5 text-[13px] leading-6 text-[#5c5e68]">
         취업 준비 경험과 궁금한 점을 함께 나눠 보세요.
       </p>
 
-      <div className="mb-2 flex items-center gap-2 border-b border-[#dce2e8]">
+      <div className="mb-2 flex items-center gap-2 border-b border-[#ececea]">
         <div role="group" aria-label="글 정렬" className="flex flex-wrap items-center gap-1.5">
           {COMMUNITY_SORT_OPTIONS.map((option) => {
             const selected = option.value === sort;
@@ -164,7 +164,7 @@ export function CommunityFeed() {
                   "inline-flex min-h-11 items-center border-b-2 px-3.5 text-sm",
                   selected
                     ? "border-primary font-semibold text-primary"
-                    : "border-transparent text-[#555] hover:text-primary",
+                    : "border-transparent text-[#5c5e68] hover:text-primary",
                 )}
               >
                 {option.label}
@@ -176,7 +176,7 @@ export function CommunityFeed() {
         {!isGuest && (
           <Link
             href={ROUTES.communityBlocks}
-            className="ml-auto shrink-0 text-[13px] text-[#777] hover:text-[#333] lg:hidden"
+            className="ml-auto shrink-0 text-[13px] text-[#5c5e68] hover:text-[#1c1d22] lg:hidden"
           >
             차단 관리
           </Link>
@@ -186,12 +186,12 @@ export function CommunityFeed() {
       {loadState === "loading" && <FeedSkeleton />}
 
       {loadState === "error" && (
-        <div className="py-16 text-center text-sm text-[#777]">
+        <div className="py-16 text-center text-sm text-[#5c5e68]">
           <p>글 목록을 불러오지 못했어요.</p>
           <button
             type="button"
             onClick={retry}
-            className="mt-3 h-9 rounded border border-[#e5e5e5] px-4 text-[#333] hover:bg-[#f5f5f5]"
+            className="mt-3 h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             다시 시도
           </button>
@@ -199,14 +199,14 @@ export function CommunityFeed() {
       )}
 
       {loadState === "ready" && feed && feed.items.length === 0 && (
-        <p className="py-16 text-center text-sm text-[#777]">
+        <p className="py-16 text-center text-sm text-[#5c5e68]">
           아직 글이 없어요. 첫 이야기를 남겨 보세요.
         </p>
       )}
 
       {loadState === "ready" && feed && feed.items.length > 0 && (
         <div className={cn("relative", feed.limited && "pb-28")}>
-          <ul className="divide-y divide-[#e5e5e5]">
+          <ul className="divide-y divide-[#ececea]">
             {feed.items.map((post, index) => (
               <li key={post.id}>
                 <PostListItem
@@ -232,12 +232,12 @@ export function CommunityFeed() {
             type="button"
             onClick={loadMore}
             disabled={loadingMore}
-            className="h-10 w-full max-w-[320px] rounded border border-[#e5e5e5] text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+            className="h-9 w-full max-w-[320px] rounded-md border border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95]"
           >
             {loadingMore ? "불러오는 중…" : "더 보기"}
           </button>
           {moreFailed && (
-            <p role="alert" className="mt-2 text-sm text-[#d33]">
+            <p role="alert" className="mt-2 text-sm text-[#b0452f]">
               글을 더 불러오지 못했어요. 다시 눌러 주세요.
             </p>
           )}
@@ -251,12 +251,12 @@ export function CommunityFeed() {
 function GuestOverlay() {
   return (
     <div className="absolute inset-x-0 bottom-0 flex h-80 flex-col items-center justify-end bg-gradient-to-b from-white/0 via-white/90 to-white pb-4 text-center">
-      <p className="mb-3 text-[15px] font-semibold text-[#333]">
+      <p className="mb-3 text-[15px] font-semibold text-[#1c1d22]">
         로그인 후 모든 게시글을 읽을 수 있어요!
       </p>
       <Link
         href={ROUTES.auth}
-        className="inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90"
+        className="inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
       >
         로그인
       </Link>
@@ -266,12 +266,12 @@ function GuestOverlay() {
 
 function FeedSkeleton() {
   return (
-    <ul aria-label="글 목록 불러오는 중" className="divide-y divide-[#e5e5e5]">
+    <ul aria-label="글 목록 불러오는 중" className="divide-y divide-[#ececea]">
       {[0, 1, 2].map((key) => (
         <li key={key} className="animate-pulse py-6">
-          <div className="mb-3 h-4 w-32 rounded bg-[#f1f1f1]" />
-          <div className="mb-2 h-5 w-3/4 rounded bg-[#f1f1f1]" />
-          <div className="h-4 w-full rounded bg-[#f5f5f5]" />
+          <div className="mb-3 h-4 w-32 rounded bg-[#f1f1ee]" />
+          <div className="mb-2 h-5 w-3/4 rounded bg-[#f1f1ee]" />
+          <div className="h-4 w-full rounded bg-[#f6f6f4]" />
         </li>
       ))}
     </ul>

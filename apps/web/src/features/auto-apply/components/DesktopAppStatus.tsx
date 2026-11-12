@@ -6,18 +6,20 @@ export function DesktopAppStatus({ isDesktop }: { isDesktop: boolean | null }) {
   return (
     <div
       aria-label="실행 환경"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-accent px-4 py-3"
+      className="flex flex-wrap items-center gap-3 border-t border-[#f0f0ee] py-3"
     >
-      <Monitor aria-hidden className="size-5 shrink-0 text-primary" />
+      <Monitor aria-hidden className="size-4 shrink-0 text-[#5c5e68]" />
       {isDesktop === true ? (
         <DesktopVersionStatus />
       ) : (
-        <div className="min-w-0 flex-1 text-sm">
-          <p role="status" className="font-semibold text-[#333]">
+        <div className="min-w-0 flex-1 text-[13px]">
+          <p role="status" className="font-semibold text-[#1c1d22]">
             {isDesktop === null ? "실행 환경 확인 중…" : "데스크톱 앱으로도 이용할 수 있어요"}
           </p>
           {isDesktop === false && (
-            <p className="mt-0.5 text-[#555]">Windows 64비트 · 시험 버전 · 다운로드 후 실행</p>
+            <p className="mt-0.5 text-xs text-[#8a8c95]">
+              Windows 64비트 · 시험 버전 · 다운로드 후 실행
+            </p>
           )}
         </div>
       )}
@@ -25,7 +27,7 @@ export function DesktopAppStatus({ isDesktop }: { isDesktop: boolean | null }) {
         <a
           href={DESKTOP_DOWNLOAD_URL}
           download
-          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-white sm:w-auto"
+          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:w-auto"
         >
           <MonitorDown aria-hidden className="size-4" />
           데스크톱 앱 다운로드
