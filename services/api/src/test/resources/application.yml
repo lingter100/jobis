@@ -47,5 +47,9 @@ jobis:
     allowed-origins: http://localhost:3000
     login-max-failures: 5
     login-lock-duration: PT15M
+    # 모든 테스트가 같은 접속 주소(127.0.0.1)로 로그인하므로 실패가 쌓여도 걸리지 않게 크게 둔다.
+    # 주소 기준 제한 자체는 LoginRateLimiterTest와 AuthIntegrationTest가 별도 주소로 확인한다 (ADR-0160)
+    login-ip-max-failures: 1000
+    login-ip-failure-window: PT15M
     email-verification:
       signup-required: false

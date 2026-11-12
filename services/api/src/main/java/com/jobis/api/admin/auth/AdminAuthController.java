@@ -38,7 +38,9 @@ public class AdminAuthController {
   @PostMapping("/login")
   ResponseEntity<MemberResponse> login(
       @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
-    AuthResult result = authService.adminLogin(request, servletRequest.getHeader("User-Agent"));
+    AuthResult result =
+        authService.adminLogin(
+            request, servletRequest.getHeader("User-Agent"), servletRequest.getRemoteAddr());
     return ResponseEntity.ok()
         .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString(), sessionCookies.clearCsrf().toString())
         .body(

@@ -81,7 +81,9 @@ public class AuthController {
   @PostMapping("/login")
   ResponseEntity<MemberResponse> login(
       @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
-    AuthResult result = authService.login(request, servletRequest.getHeader("User-Agent"));
+    AuthResult result =
+        authService.login(
+            request, servletRequest.getHeader("User-Agent"), servletRequest.getRemoteAddr());
     return authenticatedResponse(result);
   }
 

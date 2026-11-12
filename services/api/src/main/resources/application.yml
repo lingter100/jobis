@@ -114,6 +114,9 @@ jobis:
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:3000}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock-duration: ${AUTH_LOGIN_LOCK_DURATION:PT15M}
+    # 한 접속 주소에서 이 시간 동안 로그인 실패가 이만큼 쌓이면 그 주소의 로그인을 거절한다 (ADR-0160)
+    login-ip-max-failures: ${AUTH_LOGIN_IP_MAX_FAILURES:20}
+    login-ip-failure-window: ${AUTH_LOGIN_IP_FAILURE_WINDOW:PT15M}
     email-verification:
       enabled: ${EMAIL_VERIFICATION_ENABLED:false}
       signup-required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}

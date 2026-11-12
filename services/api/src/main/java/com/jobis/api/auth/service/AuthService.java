@@ -53,6 +53,7 @@ public class AuthService {
   private final AdminProfileRepository adminProfileRepository;
   private final MemberSanctionService sanctionService;
   private final PersonalDataCipher personalDataCipher;
+  private final LoginRateLimiter loginRateLimiter;
   private final String dummyPasswordHash;
 
   public AuthService(
@@ -68,7 +69,8 @@ public class AuthService {
       SignupEmailVerificationService signupEmailVerificationService,
       AdminProfileRepository adminProfileRepository,
       MemberSanctionService sanctionService,
-      PersonalDataCipher personalDataCipher) {
+      PersonalDataCipher personalDataCipher,
+      LoginRateLimiter loginRateLimiter) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
@@ -82,6 +84,7 @@ public class AuthService {
     this.adminProfileRepository = adminProfileRepository;
     this.sanctionService = sanctionService;
     this.personalDataCipher = personalDataCipher;
+    this.loginRateLimiter = loginRateLimiter;
     this.dummyPasswordHash = passwordEncoder.encode("not-a-real-jobis-password");
   }
 
@@ -125,8 +128,8 @@ public class AuthService {
       noRollbackFor = {
         AuthException.class
       })
-  public AuthResult login(LoginRequest request, String browserLabel) {
-    return passwordLogin(request, browserLabel, MemberRole.USER);
+  public AuthResult login(LoginRequest request, String browserLabel, String remoteAddress) {
+    return passwordLogin(request, browserLabel, remoteAddress, MemberRole.USER);
   }
 
   /** 관리자 로그인. 관리자 계정만 세션을 받는다. */
@@ -134,39 +137,50 @@ public class AuthService {
       noRollbackFor = {
         AuthException.class
       })
-  public AuthResult adminLogin(LoginRequest request, String browserLabel) {
-    return passwordLogin(request, browserLabel, MemberRole.ADMIN);
+  public AuthResult adminLogin(LoginRequest request, String browserLabel, String remoteAddress) {
+    return passwordLogin(request, browserLabel, remoteAddress, MemberRole.ADMIN);
   }
 
-  private AuthResult passwordLogin(LoginRequest request, String browserLabel, MemberRole role) {
+  /**
+   * 없는 이메일·틀린 비밀번호·잠긴 계정·비밀번호가 없는 계정을 모두 같은 응답과 비슷한 처리 시간으로 거절해 가입 여부가
+   * 드러나지 않게 한다 (ADR-0160). 실패는 접속 주소에도 기록한다.
+   */
+  private AuthResult passwordLogin(
+      LoginRequest request, String browserLabel, String remoteAddress, MemberRole role) {
+    loginRateLimiter.ensureAllowed(remoteAddress);
     String email = normalizeEmail(request.email());
     if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
       passwordEncoder.matches("not-a-real-jobis-password", dummyPasswordHash);
-      throw invalidCredentials();
+      throw loginFailed(remoteAddress);
     }
     Optional<Member> foundMember = memberRepository.findByEmailIgnoreCase(email);
     if (foundMember.isEmpty()) {
       passwordEncoder.matches(request.password(), dummyPasswordHash);
-      throw invalidCredentials();
+      throw loginFailed(remoteAddress);
     }
 
     Member member = foundMember.get();
-    MemberCredential credential =
-        credentialRepository
-            .findByMemberIdForUpdate(member.getId())
-            .orElseThrow(this::invalidCredentials);
+    Optional<MemberCredential> foundCredential =
+        credentialRepository.findByMemberIdForUpdate(member.getId());
+    if (foundCredential.isEmpty()) {
+      // Google로만 가입해 비밀번호가 없는 계정
+      passwordEncoder.matches(request.password(), dummyPasswordHash);
+      throw loginFailed(remoteAddress);
+    }
+    MemberCredential credential = foundCredential.get();
     Instant now = clock.instant();
 
     if (credential.getLockedUntil() != null && credential.getLockedUntil().isAfter(now)) {
-      throw new AuthException(
-          HttpStatus.LOCKED, "ACCOUNT_TEMPORARILY_LOCKED", "로그인 실패가 반복되어 잠시 잠겼습니다.");
+      // 잠긴 동안에는 맞는 비밀번호도 거절한다. 실패 횟수와 잠금 시각은 늘리지 않는다.
+      passwordEncoder.matches(request.password(), dummyPasswordHash);
+      throw loginFailed(remoteAddress);
     }
 
     if (!passwordEncoder.matches(request.password(), credential.getPasswordHash())) {
       credential.recordFailure(
           properties.loginMaxFailures(), now, now.plus(properties.loginLockDuration()));
       credentialRepository.save(credential);
-      throw invalidCredentials();
+      throw loginFailed(remoteAddress);
     }
 
     ensureAvailable(member);
@@ -610,6 +624,18 @@ public class AuthService {
   private AuthException adminAccountRequired() {
     return new AuthException(
         HttpStatus.FORBIDDEN, "ADMIN_ACCOUNT_REQUIRED", "관리자 계정이 아닙니다.");
+  }
+
+  /** 로그인 실패를 접속 주소에 기록하고, 원인과 관계없이 같은 응답을 만든다 (ADR-0160). */
+  private AuthException loginFailed(String remoteAddress) {
+    loginRateLimiter.recordFailure(remoteAddress);
+    long lockMinutes = Math.max(1, properties.loginLockDuration().toMinutes());
+    return new AuthException(
+        HttpStatus.UNAUTHORIZED,
+        "INVALID_CREDENTIALS",
+        "이메일 또는 비밀번호가 올바르지 않습니다. 여러 번 틀리면 "
+            + lockMinutes
+            + "분 동안 로그인이 제한됩니다.");
   }
 
   private AuthException invalidCredentials() {

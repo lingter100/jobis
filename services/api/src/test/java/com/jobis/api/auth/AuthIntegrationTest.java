@@ -10,10 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
 import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
+import com.jobis.api.auth.service.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest
@@ -35,6 +38,8 @@ class AuthIntegrationTest {
   @Autowired MemberCredentialRepository credentialRepository;
   @Autowired MemberOAuthIdentityRepository oauthIdentityRepository;
   @Autowired MemberSessionRepository sessionRepository;
+  @Autowired LoginRateLimiter loginRateLimiter;
+  @Autowired AuthProperties authProperties;
 
   @BeforeEach
   void cleanDatabase() {
@@ -157,8 +162,83 @@ class AuthIntegrationTest {
                     """
                     {"email":"locked@example.com","password":"safe-password1!"}
                     """))
-        .andExpect(status().isLocked())
-        .andExpect(jsonPath("$.code").value("ACCOUNT_TEMPORARILY_LOCKED"));
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    assertThat(credentialRepository.findAll().getFirst().getLockedUntil()).isNotNull();
+  }
+
+  /** 잠긴 계정과 없는 이메일의 응답이 같아야 가입 여부가 드러나지 않는다 (ADR-0160). */
+  @Test
+  void lockedAccountAndUnknownEmailGetTheSameResponse() throws Exception {
+    signup("same-response@example.com", "같은응답");
+    for (int attempt = 0; attempt < 5; attempt += 1) {
+      login("same-response@example.com", "wrong-password1!", "203.0.113.21")
+          .andExpect(status().isUnauthorized());
+    }
+
+    MvcResult locked =
+        login("same-response@example.com", "safe-password1!", "203.0.113.21").andReturn();
+    MvcResult unknown =
+        login("nobody@example.com", "safe-password1!", "203.0.113.21").andReturn();
+
+    assertThat(locked.getResponse().getStatus()).isEqualTo(401);
+    assertThat(locked.getResponse().getStatus()).isEqualTo(unknown.getResponse().getStatus());
+    String lockedBody = locked.getResponse().getContentAsString();
+    String unknownBody = unknown.getResponse().getContentAsString();
+    String lockedCode = JsonPath.read(lockedBody, "$.code");
+    String unknownCode = JsonPath.read(unknownBody, "$.code");
+    String lockedMessage = JsonPath.read(lockedBody, "$.message");
+    String unknownMessage = JsonPath.read(unknownBody, "$.message");
+    assertThat(lockedCode).isEqualTo("INVALID_CREDENTIALS").isEqualTo(unknownCode);
+    assertThat(lockedMessage).contains("15분").isEqualTo(unknownMessage);
+  }
+
+  /** 한 접속 주소의 실패가 한도에 닿으면 그 주소만 막고, 맞는 비밀번호도 받지 않는다 (ADR-0160). */
+  @Test
+  void repeatedFailuresFromOneAddressBlockLoginFromThatAddress() throws Exception {
+    signup("ip-limit@example.com", "주소제한");
+    String blocked = "203.0.113.22";
+    // 한도 직전까지는 비밀번호 검사 없이 실패만 채운다. 마지막 한 번은 실제 로그인 실패로 채운다.
+    for (int index = 0; index < authProperties.loginIpMaxFailures() - 1; index += 1) {
+      loginRateLimiter.recordFailure(blocked);
+    }
+    login("nobody@example.com", "wrong-password1!", blocked).andExpect(status().isUnauthorized());
+
+    login("ip-limit@example.com", "safe-password1!", blocked)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("LOGIN_RATE_LIMITED"));
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/admin/auth/login")
+                .with(
+                    request -> {
+                      request.setRemoteAddr(blocked);
+                      return request;
+                    })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"email":"ip-limit@example.com","password":"safe-password1!"}
+                    """))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("LOGIN_RATE_LIMITED"));
+
+    login("ip-limit@example.com", "safe-password1!", "203.0.113.23")
+        .andExpect(status().isOk())
+        .andExpect(cookie().exists("JOBIS_SESSION"));
+  }
+
+  /** 성공한 로그인은 접속 주소의 실패로 세지 않는다. */
+  @Test
+  void successfulLoginsDoNotCountTowardTheAddressLimit() throws Exception {
+    signup("ip-success@example.com", "주소성공");
+    String address = "203.0.113.24";
+    for (int index = 0; index < authProperties.loginIpMaxFailures() - 1; index += 1) {
+      loginRateLimiter.recordFailure(address);
+    }
+
+    login("ip-success@example.com", "safe-password1!", address).andExpect(status().isOk());
+    login("ip-success@example.com", "safe-password1!", address).andExpect(status().isOk());
   }
 
   @Test
@@ -205,6 +285,23 @@ class AuthIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
         .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+  }
+
+  private ResultActions login(String email, String password, String remoteAddress)
+      throws Exception {
+    return mockMvc.perform(
+        postWithCsrf("/api/v1/auth/login")
+            .with(
+                request -> {
+                  request.setRemoteAddr(remoteAddress);
+                  return request;
+                })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"email":"%s","password":"%s"}
+                """
+                    .formatted(email, password)));
   }
 
   private Cookie signup(String email, String nickname) throws Exception {
