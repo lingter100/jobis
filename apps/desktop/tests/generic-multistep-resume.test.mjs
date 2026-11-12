@@ -13,8 +13,8 @@ test('숨은 이전 단계의 원 DOM·선택값·파일 bytes를 다시 읽고 
     response.setHeader('content-type','text/html;charset=utf-8');response.end(`<script>window.changes={};document.addEventListener('input',event=>window.changes[event.target.name]=(window.changes[event.target.name]??0)+1)</script>
       <fieldset id="first"><legend>Step one</legend><label>Name<input name="name"></label><label>Degree<select name="degree"><option value=""></option><option value="b">Bachelor</option></select></label>
       <label>자격증 증빙<input type="file" name="file" accept="application/pdf"></label></fieldset>
-      <fieldset id="second" hidden><legend>Step two</legend><label>Email<input name="email"></label></fieldset>
-      <button type="button" onclick="window.nextClicks=(window.nextClicks??0)+1;first.hidden=true;second.hidden=false;location.hash='step=2'">Next</button>`);});
+      <fieldset id="second" hidden><legend>Step two</legend><label>Email<input name="email" required></label></fieldset>
+      <button type="button" onclick="window.nextClicks=(window.nextClicks??0)+1;first.hidden=true;second.hidden=false;this.hidden=true;location.hash='step=2'">Next</button>`);});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
   const expiresAt=new Date(Date.now()+120000).toISOString(),device={ownerId:'7',deviceId:randomUUID(),expiresAt};
   const job={id:randomUUID(),ownerId:'7',deviceId:device.deviceId,executionMode:'generic-action.v1',state:'observing',applicationUrl:origin+'/form',expiresAt};

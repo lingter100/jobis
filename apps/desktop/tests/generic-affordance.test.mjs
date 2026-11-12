@@ -32,7 +32,8 @@ test('역할 없는 클릭·키보드 제어를 관찰하되 편집 원문·컨�
    journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
   for(const name of ['세부 항목 열기','연락처 단계']){await read();const result=await click([...snapshot.targets.values()].find(target=>target.meta.name===name));
    assert.equal(result.status,'action_dispatched');assert.equal(result.network.writeRequests,0);}
-  await read();await assert.rejects(click([...snapshot.targets.values()].find(target=>target.meta.genericInteraction&&!target.meta.name)),/CONTROL_INTENT_UNKNOWN/);
+  // 이름 없는 제어는 어떤 동작인지 알 수 없어 클릭 후보로 내놓지 않는다.
+  await read();assert.equal([...snapshot.targets.values()].some(target=>target.meta.genericInteraction&&!target.meta.name),false);
   await read();await assert.rejects(click([...snapshot.targets.values()].find(target=>target.meta.name==='최종 제출')),/COMMIT_OR_AUTH_BLOCKED/);
   assert.equal(authorizes,2);assert.equal(await page.evaluate(()=>window.clicked),2);
  }finally{await snapshot?.close();await policy?.close();await browser.close();}

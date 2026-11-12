@@ -27,7 +27,8 @@ export async function inputAuthenticationRequired(page, allowedOrigin) {
         return Date.parse(value) <= Date.now();
       })) return true;
   for (const frame of page.frames()) {
-    if (new URL(frame.url()).origin !== allowedOrigin) continue;
+    // 아직 주소가 정해지지 않은 프레임(빈 주소)은 출처를 알 수 없으므로 건너뛴다.
+    if (!URL.canParse(frame.url()) || new URL(frame.url()).origin !== allowedOrigin) continue;
     if (
       await frame
         .locator(

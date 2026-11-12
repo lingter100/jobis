@@ -120,6 +120,7 @@
 | [TS-0095](troubleshooting/0095-owner-outage-unsaved-close.md) | 통신 장애를 계정 변경으로 오인한 미저장 창 종료 | desktop | 진행 중 |
 | [TS-0096](troubleshooting/0096-cover-letter-ai-context-guard.md) | 자소서 AI 초안이 본문만 있는 공고에서 계속 거절되는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
 | [TS-0097](troubleshooting/0097-companies-missing-provider-key.md) | 기업정보 화면이 개발 서버에서 503으로 비는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
+| [TS-0098](troubleshooting/0098-desktop-stale-test-failures.md) | 규칙 변경 뒤 남아 있던 데스크톱 시험 실패 7건 | desktop | 해결 |
 
 ## 실험
 
