@@ -28,7 +28,39 @@ function listSnapshotFor<T>(path: string | null): T | undefined {
     : undefined;
 }
 
+// 공고 전체 목록(수십 MB)을 같은 화면의 여러 부분이 동시에 요청해도 한 번만 받는다.
+// 한 화면 요소가 사라져도 다른 요소가 기다리는 요청은 취소하지 않는다.
+let listInFlight: Promise<unknown> | undefined;
+
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function getJson<T>(path: string, signal: AbortSignal): Promise<T> {
+  if (path === LIST_PATH) {
+    listInFlight ??= fetchJson(path).finally(() => {
+      listInFlight = undefined;
+    });
+    return abortable(listInFlight as Promise<T>, signal);
+  }
+  return fetchJson<T>(path, signal);
+}
+
+async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${AI_API_URL}${path}`, { signal });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -59,9 +91,10 @@ function useFetch<T>(
 ): FetchState<T> {
   const [state, setState] = useState<{ path: string | null; value: FetchState<T> }>({
     path,
-    value: listSnapshotFor<T>(path) !== undefined
-      ? { status: "ready", data: listSnapshotFor<T>(path) as T }
-      : { status: "loading" },
+    value:
+      listSnapshotFor<T>(path) !== undefined
+        ? { status: "ready", data: listSnapshotFor<T>(path) as T }
+        : { status: "loading" },
   });
 
   useEffect(() => {
@@ -86,7 +119,8 @@ function useFetch<T>(
         })
         .catch((error: unknown) => {
           if (!active) return;
-          if (requestController.signal.aborted && requestController.signal.reason !== "timeout") return;
+          if (requestController.signal.aborted && requestController.signal.reason !== "timeout")
+            return;
           // 백그라운드 재조회 실패로 이미 읽은 공고 전체를 오류 화면으로 바꾸지 않는다.
           if (attempt > 0) {
             // 준비 중인 원문은 일시 장애·타임아웃 이후에도 새 요청으로 확인한다.
