@@ -364,7 +364,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
           <option value="">연결한 PC를 선택하세요</option>
           {devices.map((pc) => (
             <option key={pc.deviceId} value={pc.deviceId}>
-              {pc.label} · {pc.deviceId.slice(0, 8)} · {pc.online ? "연결됨" : "앱 실행 대기"}
+              {pc.label} · {pc.online ? "연결됨" : "앱 실행 대기"}
             </option>
           ))}
         </select>
