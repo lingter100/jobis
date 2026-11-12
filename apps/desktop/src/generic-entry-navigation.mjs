@@ -43,6 +43,8 @@ export function createGenericEntryNavigation({context,page,canOpen,assertCurrent
       const row=active;if(!row)return null;
       // 입력 전 진입에서 즉시 발생한 window.open만 수집한다.
       await wait(150);await Promise.all(row.work);
+      // 문서 요청은 왔는데 새 창 알림이 아직 안 왔으면 조금 더 기다린다. 부하가 큰 PC에서 창 알림이 150ms보다 늦게 온 적이 있다.
+      for(let i=0;i<20&&row.requests===1&&!row.windows.length;i++)await wait(100);
       disarm(row);
       if(!row.requests&&!row.windows.length)return null;
       if(row.error)fail(row.error);

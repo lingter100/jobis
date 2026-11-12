@@ -244,7 +244,11 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
           await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
         });
         if(navigation)receipt.readOnlyStepNavigation=navigation;
-        else await target.handle.click({timeout:5000});
+        // 클릭은 끝났는데 그 클릭이 시작한 화면 이동이 5초 안에 끝나지 않은 경우는 실패가 아니다.
+        // 이동과 요청의 완료·차단 여부는 아래 lease.verify()가 따로 기다려 판정한다(2026-11-12 토스 지원하기).
+        else await target.handle.click({timeout:5000}).catch(error=>{
+          if(!/click action done[\s\S]*waiting for scheduled navigations to finish/.test(error?.message??''))throw error;
+        });
       }
       else if(operation==='fill') {
         if(target.protocolBinding&&context.protocol?.fill){const selected=await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));

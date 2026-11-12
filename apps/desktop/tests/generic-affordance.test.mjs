@@ -17,6 +17,7 @@ test('역할 없는 클릭·키보드 제어를 관찰하되 편집 원문·컨�
    <div contenteditable="true" tabindex="0" aria-label="경력 설명">private rich original</div>
    <div tabindex="-1">프로그램 초점</div><div hidden onclick="window.clicked++">숨긴 제어</div>
    <div aria-disabled="true" onclick="window.clicked++">꺼진 제어</div>
+   <select><option value="ko" selected>한국어</option><option value="en">English</option></select>
    <div onclick="window.clicked++" style="width:20px;height:20px"></div><div onclick="window.clicked++">최종 제출</div>
    <script>keyboard.addEventListener('click',()=>window.clicked++);</script>`}));
   await page.goto('https://example.com/form');
@@ -27,6 +28,8 @@ test('역할 없는 클릭·키보드 제어를 관찰하되 편집 원문·컨�
   assert.ok(names.includes('세부 항목 열기'),JSON.stringify(names));assert.ok(names.includes('연락처 단계'));
   assert.ok(!names.includes('원문 컨테이너')&&!names.includes('프로그램 초점')&&!names.includes('숨긴 제어')&&!names.includes('꺼진 제어'));
   assert.ok(names.includes('경력 설명')&&names.includes('기존 답변'));
+  // 이름·묶음 제목이 없는 선택 입력칸(언어 선택 등)은 입력 후보로 내놓지 않는다.
+  assert.equal(snapshot.observation.elements.some(item=>item.tag==='select'),false);
   assert.equal(JSON.stringify(snapshot.observation).includes('private'),false);
   const click=target=>executeGenericAction({page,snapshot,action:{action:'click',element_ref:target.element.ref},checkAction:plan=>policy.checkAction(plan),
    journal:{begin:async()=>({status:'reserved',fresh:true}),complete:async()=>{}}});
