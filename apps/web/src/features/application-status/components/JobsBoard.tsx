@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { ROUTES } from "@/constants/routes";
 import { PageHead, Ring } from "@/features/application-status/components/ApplicationBoard";
@@ -139,20 +139,31 @@ export function JobsBoard() {
   const open = (id: string) => !jobs.sample && router.push(ROUTES.jobView(id));
   const auth = useAuth();
   const [picked, setPicked] = useState("");
-  const [category, setCategory] = useState("");
+  // 홈 검색창(?q=)과 홈의 분야·마감 링크(?category=, ?sort=)로 들어온 조건을 처음 값으로 쓴다.
+  const params = useSearchParams();
+  const [category, setCategory] = useState(() => {
+    const wanted = params.get("category") ?? "";
+    return (JOB_CATEGORIES as readonly string[]).includes(wanted) ? wanted : "";
+  });
   const [kind, setKind] = useState("");
   const [type, setType] = useState("");
-  const [sort, setSort] = useState<"deadline" | "latest">("deadline");
+  const [sort, setSort] = useState<"deadline" | "latest">(() =>
+    params.get("sort") === "latest" ? "latest" : "deadline",
+  );
+  const [keyword, setKeyword] = useState(() => params.get("q")?.trim() ?? "");
   const matched = useMemo(() => {
+    const words = keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const rows = jobs.rows.filter(
       (row) =>
+        // 띄어 쓴 낱말이 공고 제목이나 회사 이름에 모두 들어 있는 공고만 남긴다.
+        words.every((word) => `${row.title} ${row.company}`.toLowerCase().includes(word)) &&
         (!category || row.categories?.includes(category)) &&
         (!kind || row.kind === kind) &&
         (!type || row.types?.includes(type)),
     );
     // 목록은 마감 가까운 순으로 온다. 최신 순은 접수 시작이 늦은 공고부터 보여 준다.
     return sort === "latest" ? [...rows].sort((a, b) => (b.startAt ?? 0) - (a.startAt ?? 0)) : rows;
-  }, [jobs.rows, category, kind, type, sort]);
+  }, [jobs.rows, keyword, category, kind, type, sort]);
   const filtered = matched.slice(0, 120);
   const selected = filtered.find((row) => row.id === picked) ?? filtered[0];
   const savedRows = jobs.rows.filter((row) => jobs.saved(row.id));
@@ -169,6 +180,14 @@ export function JobsBoard() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-3.5 pb-1 text-[13px] text-[#5c5e68]">
           {!jobs.sample && (
             <>
+              <input
+                type="search"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                aria-label="공고 제목이나 회사 검색"
+                placeholder="공고 제목이나 회사 검색"
+                className="h-[30px] w-[200px] rounded-md border border-[#d8d8d4] px-2.5 text-[13px] text-[#1c1d22] outline-none focus:border-[#1c1d22]"
+              />
               <select
                 aria-label="직무"
                 value={category}

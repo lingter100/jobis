@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
 import { useApplicationStatus } from "@/features/application-status/status";
 import { useAuth } from "@/features/auth/components/AuthProvider";
+import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { useIsDesktop } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,7 @@ const MENU: Item[] = [
       { label: "자기소개서", href: ROUTES.coverLetters, path: "/cover-letters" },
       { label: "내 경험", href: ROUTES.experiences, path: "/cover-letters/new" },
       { label: "이력 · 첨부", href: ROUTES.careerProfile, path: "/career-profile" },
+      { label: "관심 직무 · 기업", href: ROUTES.accountCareer, path: "/account/career" },
     ],
   },
   { label: "지원 현황", href: ROUTES.status, paths: ["/status"] },
@@ -72,6 +74,7 @@ const MENU: Item[] = [
     sub: [
       { label: "기업정보", href: ROUTES.companies, path: "/companies" },
       { label: "기업 추천", href: ROUTES.recommendCompany, path: "/recommend-company" },
+      { label: "로드맵", href: ROUTES.roadmap, path: "/roadmap" },
       { label: "커뮤니티", href: ROUTES.community, path: "/community" },
       { label: "고객센터", href: ROUTES.support(), path: "/support" },
       { label: "멤버십", href: ROUTES.membership, path: "/membership" },
@@ -108,7 +111,11 @@ function Sidebar() {
             className="h-5 w-auto"
           />
         </Link>
-        <HistoryButtons />
+        <div className="flex items-center gap-0.5">
+          {/* 담은 공고 마감·문의 답변·댓글 알림. 옛 상단 머리글에 있던 것을 새 틀로 옮겼다. */}
+          <NotificationMenu sidebar />
+          <HistoryButtons />
+        </div>
       </div>
       <nav aria-label="주 메뉴" className="flex flex-col gap-0.5">
         {MENU.map((item) => {
@@ -165,6 +172,11 @@ function Sidebar() {
             <Link href={ROUTES.account} className="truncate hover:text-[#1c1d22]">
               {auth.user.nickname}
             </Link>
+            {auth.user.role === "ADMIN" && (
+              <Link href={ROUTES.admin} className="shrink-0 px-1.5 hover:text-[#1c1d22]">
+                관리자
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => void auth.logout()}

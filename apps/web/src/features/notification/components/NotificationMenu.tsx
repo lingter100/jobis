@@ -29,7 +29,14 @@ const subscribeViewport = (listener: () => void) => {
   return () => media.removeEventListener("change", listener);
 };
 
-export function NotificationMenu({ mobile = false }: { mobile?: boolean }) {
+/** `sidebar`는 왼쪽 메뉴 틀(AppFrame)에 하나만 두는 경우다. 화면 폭과 무관하게 그리고 목록을 오른쪽으로 편다. */
+export function NotificationMenu({
+  mobile = false,
+  sidebar = false,
+}: {
+  mobile?: boolean;
+  sidebar?: boolean;
+}) {
   const auth = useAuth();
   const isMobile = useSyncExternalStore(
     subscribeViewport,
@@ -37,12 +44,12 @@ export function NotificationMenu({ mobile = false }: { mobile?: boolean }) {
     () => false,
   );
   // 두 헤더가 CSS로 숨겨져 함께 존재해도 알림 요청과 읽음 상태는 보이는 메뉴 한 곳에서 관리한다.
-  return mobile === isMobile && auth.status === "authenticated" && auth.user ? (
-    <MemberNotifications key={auth.user.id} />
+  return (sidebar || mobile === isMobile) && auth.status === "authenticated" && auth.user ? (
+    <MemberNotifications key={auth.user.id} sidebar={sidebar} />
   ) : null;
 }
 
-function MemberNotifications() {
+function MemberNotifications({ sidebar = false }: { sidebar?: boolean }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<NotificationPage>({ items: [], total: 0, unreadCount: 0 });
   const [loading, setLoading] = useState(true);
@@ -197,7 +204,10 @@ function MemberNotifications() {
         <div
           role="dialog"
           aria-label="알림 목록"
-          className="fixed top-[60px] right-2 z-50 flex max-h-[min(560px,80dvh)] w-[min(360px,calc(100vw-16px))] flex-col overflow-hidden rounded-md border border-[#ececea] bg-white md:absolute md:top-full md:right-0 md:mt-3"
+          className={cn(
+            "fixed top-[60px] right-2 z-50 flex max-h-[min(560px,80dvh)] w-[min(360px,calc(100vw-16px))] flex-col overflow-hidden rounded-md border border-[#ececea] bg-white md:absolute md:top-full",
+            sidebar ? "md:right-auto md:left-0 md:mt-2" : "md:right-0 md:mt-3",
+          )}
         >
           <div className="flex shrink-0 items-center justify-between border-b border-[#ececea] px-4 py-2.5">
             <h2 className="text-[13px] font-semibold text-[#5c5e68]">

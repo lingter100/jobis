@@ -29,4 +29,11 @@ export const coverLetterApi = {
       exists ? "PATCH" : "POST",
       data,
     ),
+  /** 목록에서 본 저장 버전과 소유자가 그대로일 때만 지운다. 그사이 고쳤으면 서버가 거절한다. */
+  remove: (id: string, revision: number, ownerId: string, signal: AbortSignal) =>
+    personalRequest<void>(
+      `/cover-letters/${encodeURIComponent(id)}?revision=${revision}&expectedOwnerId=${encodeURIComponent(ownerId)}`,
+      signal,
+      "DELETE",
+    ),
 };
