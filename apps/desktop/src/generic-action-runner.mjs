@@ -361,7 +361,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           .map(row=>({ref:field.elementRef,stateSha256:row.stateSha256})));
       const exhaustedAdds=await genericExhaustedAddControls(snapshot,coverage,journal);
       exhaustedAdds.push(...(protocol?.exhaustedAddControls?.(snapshot,approvedMaterials,journal.acknowledgedOperations??[])??[]));
-      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),journal.saveRecoveries,deferredRefs,rejectedOptions);
+      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref))},genericProgressVersion(coverage),
+        // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
+        coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
+          (journal.saveRecoveries??[]).filter(row=>row.boundary!=='before_next_step'),deferredRefs,rejectedOptions);
       const preservedChoices=await genericPreservedChoiceObservation(snapshot,availableObservation);
       const baseDecisionObservation=genericExistingChoiceFocus(genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot)),journal.pendingChoiceFocus,coverage.currentFields(snapshot));
       // 사이트 기본 선택이 승인 원본과 다르다고 확인된 직후 한 번은 같은 선택 묶음의 다른 옵션만 보여 준다(기존 선택 보존 때문에 평소에는 숨겨진다). 어느 옵션이 맞는지는 정하지 않는다.
@@ -376,9 +379,21 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const addRefs=journal.pendingAddFocus&&!optionFocus.length&&!extensionFocus.length?
         protocol?.pendingRecordAdds?.(snapshot,approvedMaterials,baseDecisionObservation.elements)??[]:[];
       const addFocus=baseDecisionObservation.elements.filter(e=>addRefs.includes(e.ref)&&!e.disabled);
+      // 이전·단계 탭을 거절한 직후 한 번은 다음 버튼만 보여 준다. 누르는 동작은 일반 행동과 같은 검사(미검토 칸·저장 대조)를 거친다.
+      const nextFocus=journal.pendingNextFocus&&!optionFocus.length&&!extensionFocus.length&&!addFocus.length?
+        baseDecisionObservation.elements.filter(e=>e.tag==='button'&&!e.disabled&&/^(?:다음|다음 단계)$/.test(String(e.name??'').trim())):[];
+      delete journal.pendingNextFocus;
+      // 다음 단계가 미검토 칸 때문에 되돌려졌으면, 그 칸들이 처리될 때까지 그 칸만 보여 준다. 값 선택과 보류 판단은 기존 경로가 한다.
+      const reviewRefs=(journal.pendingReviewFocus?.pageUrl===session.page.url()?journal.pendingReviewFocus.refs:[])
+        .filter(ref=>coverage.field(snapshot,ref)?.status==='unprocessed');
+      const reviewFocus=optionFocus.length||extensionFocus.length||addFocus.length?[]:
+        baseDecisionObservation.elements.filter(e=>reviewRefs.includes(e.ref)&&!e.disabled);
+      if(!reviewFocus.length)delete journal.pendingReviewFocus;
       const decisionObservation=optionFocus.length?{...baseDecisionObservation,elements:optionFocus}:
         extensionFocus.length?{...baseDecisionObservation,elements:extensionFocus}:
-        addFocus.length?{...baseDecisionObservation,elements:addFocus}:baseDecisionObservation;
+        addFocus.length?{...baseDecisionObservation,elements:addFocus}:
+        reviewFocus.length?{...baseDecisionObservation,elements:reviewFocus}:
+        nextFocus.length===1?{...baseDecisionObservation,elements:nextFocus}:baseDecisionObservation;
       delete journal.pendingAddFocus;
       delete journal.pendingOptionFocus;
       delete journal.pendingFileFocus;
@@ -517,6 +532,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:'validation_feedback',result:'step_tab_not_supported',write_dispatched:false,
           issues:[{ref:proposal.suggestion.element_ref,issue:'step_tab_click_not_supported'}],
           instruction:'Do not go back or use the step tabs. Stored steps need no revisit. Use the observed next button to move to the next step, or finish if everything is already stored.'}));
+        journal.pendingNextFocus=true;
         await persist('step_tab_rejected');await snapshot.close();snapshot=null;continue;
       }
       // 이 단계에 저장할 승인 입력이 없으면 임시저장을 보내지 않고 두 번까지 알려 준다. 다음 행동은 대신 정하지 않는다.
@@ -565,10 +581,12 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         const stepScopedSave=protocol?.adapter==='mrs-step.v1';
         if(journal.completion.blocked&&!recoveryDraft){
           // 모델 후보에서 숨긴 미선택 동료의 ref를 재판단 지시에 보내지 않는다. 전체 저장 검사는 그대로 유지한다.
-          const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation:decisionObservation,
+          // 다음 버튼만 보여 준 판단에서도 미검토 칸 안내는 전체 관찰 기준으로 만든다.
+          const feedbackObservation=nextFocus.length===1?baseDecisionObservation:decisionObservation;
+          const feedback=genericSaveRecoveryFeedback({completion:journal.completion,observation:feedbackObservation,
             attempts:journal.saveRecoveries?.filter(row=>row.progressVersion===progressVersion).length??0,
             remainingSteps:program.maxSteps-step-1,currentFields:coverage.currentFields(snapshot)
-              .filter(field=>decisionObservation.elements.some(element=>element.ref===field.elementRef)),currentFieldsOnly:beforeNext||stepScopedSave,
+              .filter(field=>feedbackObservation.elements.some(element=>element.ref===field.elementRef)),currentFieldsOnly:beforeNext||stepScopedSave,
             deferredOptional:(journal.optionalNoMaterial??[]).filter(row=>{
               const current=coverage.currentFields(snapshot).find(field=>field.fieldKey===row.fieldKey);
               return current&&!coverage.identityAmbiguous(snapshot,current.elementRef);
@@ -578,6 +596,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             journal.saveRecoveries.push({sequence,pageRevision:observation.pageRevision,progressVersion,feedback,writeDispatched:false,
               ...(beforeNext?{boundary:'before_next_step'}:{})});
             journal.pendingSaveRecoveryRevision=observation.pageRevision;history.push(feedback);
+            try{const refs=JSON.parse(feedback).issues.filter(row=>row.issue==='observed_field_not_reviewed').map(row=>row.ref);
+              if(beforeNext&&refs.length)journal.pendingReviewFocus={pageUrl:session.page.url(),refs};}catch{}
             await persist(beforeNext?'navigation_reconsideration_pending':'save_reconsideration_pending');
             await snapshot.close();snapshot=null;
             continue;
@@ -718,6 +738,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           history.push(JSON.stringify({event:'material_resolution',result:uncertain?'optional_field_matching_deferred':'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false,
             ...(uncertain?{instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}:{})}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        // 비어 있는 선택 칸이 다른 요소에 가려져 누를 수 없으면(허가 전) 건드리지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
+        if((error?.code??error?.message)==='PC_GENERIC_TARGET_OCCLUDED'&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false&&
+          !(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'PC_GENERIC_TARGET_OCCLUDED'});
+          history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:field.elementRef,write_dispatched:false,
+            instruction:'This optional control could not be reached. Leave it unchanged and continue with other fields. It still requires review; it is not confirmed or absent.'}));
+          await persist('optional_target_unreachable');await snapshot.close();snapshot=null;continue;
         }
         // 실행기는 실패한 동작도 로컬 영수증에 남긴다. 이 부정 결과를 중앙에
         // 먼저 전달해야 뒤의 중단 보고가 ACK 누락으로 거절되지 않는다. 사이트 동작은 재실행하지 않는다.

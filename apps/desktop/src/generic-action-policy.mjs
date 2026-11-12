@@ -311,7 +311,8 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           // 쓰기 허가를 하나도 받지 않은 동작(저장된 단계의 읽기 이동 등)은 허가 시간이 지나도 화면이 안정될 때까지 기다린다.
           // 실제 단계 문서가 20초 넘게 걸려 60초 허가를 0.4초 남기거나 넘긴 적이 있다(EXP-0173). 만료 뒤의 쓰기 요청은 계속 차단·기록된다.
           const withoutWrite=()=>state.grants.length===0&&state.writes.length===0;
-          const deadline=withoutWrite()?Date.now()+45000:Math.min(expiry,Date.now()+45000);
+          // 실제 단계 문서는 45초 뒤에도 늦은 인증 조회가 진행 중인 적이 있어(2026-11-12 n70) 쓰기 없는 동작은 75초까지 기다린다.
+          const deadline=withoutWrite()?Date.now()+75000:Math.min(expiry,Date.now()+45000);
           // 파일 bytes 대조가 오래 걸렸어도, 동작 직후 아직 도착하지 않은 요청을 기다린다.
           state.lastActivity=Date.now();
           let browserPending=await networkProgress.pending();

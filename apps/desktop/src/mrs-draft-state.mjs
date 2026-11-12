@@ -160,7 +160,7 @@ export function mrsDraftManifest(
       continue;
     }
     if (assigned?.siteDefault === true) {
-      require(target.step === "2" && Array.isArray(assigned.path) && assigned.path.length > 1, "PC_DRAFT_SERVER_ID_INVALID");
+      require(["2", "3"].includes(target.step) && Array.isArray(assigned.path) && assigned.path.length > 1, "PC_DRAFT_SERVER_ID_INVALID");
       const parent = at(data, assigned.path.slice(0, -1));
       if (parent && typeof parent === "object") delete parent[assigned.path.at(-1)];
       continue;
@@ -359,6 +359,17 @@ export function buildMrsDraftPlan({
     require(["tab", "dropdown"].includes(spec.mode) &&
       spec.options.filter((o) => String(o.value) === String(value) && o.label === initial.value).length === 1,
       "PC_DRAFT_UNAPPROVED_CHANGE");
+    defaults.push({ path, kind: "SITE_DEFAULT" });
+  }
+  // 공인외국어시험을 목록에서 고르면 화면이 그 시험의 만점기준을 함께 넣는다(2026-11-12 실제 저장 본문에서 확인).
+  // 승인한 시험 선택의 목록 값과 같을 때만 같은 미확인 기본값으로 다루고, 다른 값이면 승인하지 않은 변경으로 막는다.
+  if (target.step === "3") for (const f of fields) {
+    if (f.complex?.mode !== "catalog" || f.path[0] !== "languageGroupAnswer" || f.path.at(-1) !== "languageExamInfo") continue;
+    const selected = at(next, f.path), path = [...f.path.slice(0, -1), "examScore", "perfectScore"], value = at(next, path);
+    if (value === undefined || value === null || value === "" || fields.some((x) => x.path.join(".") === path.join("."))) continue;
+    const old = at(previous, path);
+    require((old === undefined || old === null || old === "") && typeof selected?.perfactGrade === "string" && selected.perfactGrade !== "" &&
+      String(value) === selected.perfactGrade, "PC_DRAFT_UNAPPROVED_CHANGE");
     defaults.push({ path, kind: "SITE_DEFAULT" });
   }
   // 저장본에 비어 있던 탭 선택 칸에 화면이 기본 선택지를 넣는 경우가 있다(예: 본교/분교).

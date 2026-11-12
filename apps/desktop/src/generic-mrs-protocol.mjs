@@ -85,6 +85,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   const authentication=watchMrsSearchAuthentication(page,searchLookupSource);
   try{return await applyGenericMrsComplex(page,t,text,async()=>{await check();authentication.check();});}
   catch(error){
+   if(Array.isArray(error?.searchOptions)){state.unmatchedSearch={name:t.protocolBinding.name,options:error.searchOptions,at:Date.now()};await persist('protocol_search_unmatched');}
    try{authentication.check();}catch(authError){
     state.searchAuthenticationFailure={code:'PC_LOGIN_EXPIRED',sourceSha256:genericHash(text),at:Date.now()};
     await persist('protocol_search_authentication_required');
@@ -501,7 +502,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    finally{await proof.close();repeats.delete(receipt.operationId);}return;}
   if(!receipt.verified||!t?.protocolBinding||!material)return;
   const b=t.protocolBinding;state.fields[b.name]={binding:b,operationId:receipt.operationId,materialRef:material.materialRef,
-   sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file'};await persist('protocol_field_acknowledged');
+   sourceSha256:material.sha256,text:material.text??null,file:material.kind==='file'};
+  await persist('protocol_field_acknowledged');
  }
  async function dispatchSessionMaintenance({route,request}){
   // 공식 양식의 본문 없는 인증 유지 요청만 전달한다. 기존 인증 헤더·쿠키는 읽거나 바꾸지 않는다.
@@ -608,8 +610,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   fieldHint:t=>t?.protocolBinding?.complex?mrsProfileFieldHint(t.protocolBinding.name):null,
   // '이전' 버튼과 상단 단계 탭도 사이트에서 단계 저장 요청을 보내지만 임시저장·다음처럼 검증하지 않는다(이전은 2026-11-12 실제 차단에서 확인).
   // 누르기 전에 그런 이동 제어인지 알려 준다.
-  stepTab:async t=>t?.meta?.tag!=='button'?false:t.meta.type==='button'&&String(t.meta.name??'').trim()==='이전'||
-   await t.handle.evaluate(e=>e.matches('nav button[data-testid="resume-form-stepper-item"][data-step-sn]')).catch(()=>false),
+  stepTab:async t=>{
+   return t?.meta?.tag!=='button'?false:t.meta.type==='button'&&String(t.meta.name??'').trim()==='이전'||
+   await t.handle.evaluate(e=>e.matches('nav button[data-testid="resume-form-stepper-item"][data-step-sn]')).catch(()=>false);},
   // 이 단계에서 확인한 입력·첨부·새 행이 없으면 임시저장으로 보낼 승인 내용이 없다.
   nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length,
   // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.

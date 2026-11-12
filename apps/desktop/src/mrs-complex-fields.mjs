@@ -377,13 +377,13 @@ async function centerMrsControl(handle){
   await handle.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
 }
 async function chooseMrsOption(box,text,direct,check) {
-  const until=Date.now()+15000;
+  const until=Date.now()+15000;let seen=[];
   do {
     const options=await box.$$('[id="dropdown-body"] button');
     try {
-      const matches=[],create=[];
+      const matches=[],create=[];seen=[];
       for(const o of options) if(await o.isVisible()) {
-        const value=(await o.textContent()).trim();
+        const value=(await o.textContent()).trim();seen.push(value);
         if(value===text)matches.push(o);
         if(value===`'${text}'등록하기`)create.push(o);
       }
@@ -393,7 +393,8 @@ async function chooseMrsOption(box,text,direct,check) {
     } finally {await Promise.all(options.map(o=>o.dispose()));}
     await new Promise(r=>setTimeout(r,100));
   }while(Date.now()<until);
-  throw Error('PC_INPUT_SEARCH_REQUIRES_REVIEW');
+  // 일치하는 항목이 없을 때 사이트가 보여 준 공개 목록 이름만 남겨, 승인 자료의 이름을 맞출 수 있게 한다.
+  throw Object.assign(Error('PC_INPUT_SEARCH_REQUIRES_REVIEW'),{searchOptions:seen.slice(0,12).map(v=>v.slice(0,60))});
 }
 
 export async function verifyMrsRepeat(target) {
