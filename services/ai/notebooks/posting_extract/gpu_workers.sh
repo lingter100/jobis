@@ -7,6 +7,9 @@
 #   출력된 해시 한 줄을 서버 관리자가 개발 AI 비밀 설정에 넣는다. 터널 포트 등 비밀이 아닌 값은 ~/.jobis-workers/env 에 둔다:
 #     ANALYSIS_WORKER_CONNECT_PORT=30443
 #     NL_WORKER_CONNECT_PORT=30443
+#     NL_WORKER_GPU_MEM=0.35                               # 8B가 쓰는 GPU 메모리 비율(EXP-0174)
+#     NL_WORKER_RERANKER=~/jobis-gpu/ckpt/rerank-bge-f     # AI 정밀 추천의 순위를 증류 리랭커가 매긴다(ADR-0158). 비우면 8B가 매긴다
+#   NL_WORKER_RERANKER는 실수 점수를 받는 서버(EXP-0178 이후)를 먼저 배포한 뒤에 넣는다.
 # JupyterHub 서버가 내려가면 작업자도 함께 끝난다. 서버를 다시 켠 뒤 start 를 다시 실행한다(실행 중이면 건너뛴다).
 set -uo pipefail
 cd ~/jobis-gpu

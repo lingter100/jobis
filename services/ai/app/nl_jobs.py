@@ -23,7 +23,7 @@ ALLOWED = {
     "regions": list(REGION_NAMES),
 }
 WORKER_FRESH_SEC = 30  # 마지막 가져가기 이후 이 시간 안이면 작업자가 살아 있다고 본다
-MAX_PENDING = 64
+MAX_PENDING = 256        # 가져가기를 기다리는 일감 수의 상한(순위·설명 각 128건, EXP-0178)
 
 _lock = threading.Condition()
 _queue: deque = deque()
@@ -52,9 +52,13 @@ def ask_rerank(seeker, postings, wait_sec, explain=None):
     return _ask("rerank", payload, wait_sec)
 
 
-def ask_explain(seeker, postings, wait_sec):
-    """작업자에게 공고들의 판단·근거 문장을 맡긴다. 처리하는 작업자가 없거나 늦으면 None."""
-    return _ask("explain", {"seeker": seeker, "postings": postings}, wait_sec)
+def ask_explain(seeker, postings, wait_sec, scores=None):
+    """작업자에게 공고들의 판단·근거 문장을 맡긴다. 처리하는 작업자가 없거나 늦으면 None.
+    scores는 공고마다 화면에 이미 보이는 점수다(없으면 None). 있으면 그 점수에 맞는 문장을 쓴다."""
+    payload = {"seeker": seeker, "postings": postings}
+    if scores and any(score is not None for score in scores):
+        payload["scores"] = scores
+    return _ask("explain", payload, wait_sec)
 
 
 def _ask(kind, payload, wait_sec):

@@ -54,3 +54,13 @@ def test_rare_keyword_puts_matches_first_without_dropping_others(con):
     assert result["counts"]["keywordRestricted"] is False and len(result["items"]) == 9
     flags = [it["recommendation"]["keywordMatched"] for it in result["items"]]
     assert flags == [True] + [False] * 8                                           # 나머지는 조건만 맞는 공고로 표시
+
+
+def test_keywords_skip_predicates_and_filler_words():
+    """서술어·꾸밈말은 핵심어가 아니다. 공고 글에 흔한 말이 핵심어가 되면 엉뚱한 공고만 남는다(EXP-0178에서 발견)."""
+    from app import nl_query
+
+    assert nl_query.keywords_of("Java랑 Spring으로 프로젝트 해 봤어요") == ["프로젝트"]
+    assert nl_query.keywords_of("병원 원무과에서 접수 해 봤습니다 어떤 회사가 맞을까요") == ["병원", "원무", "접수"]
+    assert nl_query.keywords_of("쉬다가 다시 일하려고요 예전에 호텔 프런트 운영해 봤어요 그래서 관련해서 추천해 주세요") == ["호텔", "프런트"]
+    assert nl_query.keywords_of("전공은 다른데 조금 다뤄요 산업재해 대응해 본 경험") == ["산업재해"]
