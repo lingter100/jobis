@@ -49,6 +49,13 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 
 상세 계약은 [인증 API 계약](../../docs/contracts/api.md), 설계와 보완 항목은 [인증 구현 문서](../../docs/authentication.md)를 따른다.
 
+### 개인정보 컬럼 암호화 (S15P31B103-319)
+
+- 회원 이름·휴대폰 번호, 관리자 실명·업무 연락처, 문의 답변 이메일, 지원용 이력은 DB에 AES-256-GCM 암호문으로 저장한다. 아이디 찾기는 휴대폰 번호의 HMAC-SHA256 검색용 해시로 조회한다([ADR-0159](../../docs/adr/0159-pii-column-encryption.md)).
+- `PII_ENCRYPTION_KEY`·`PII_HASH_KEY`는 서로 다른 32바이트 난수의 Base64 서버 비밀이다. 없거나 형식이 틀리면 API가 시작하지 않는다. 로컬 실행도 `.env`에 두 값을 넣어야 한다(만드는 명령은 `.env.example`). 개발·운영 서버는 같은 값을 쓰고, 잃으면 복구할 수 없다.
+- 키 교체는 새 키를 위 두 변수에, 옛 키를 `PII_ENCRYPTION_KEY_PREVIOUS`·`PII_HASH_KEY_PREVIOUS`에 넣고 재배포한다. API가 시작하며 다시 암호화하고, 다음 배포에서 이전 키를 뺀다. 절차와 되돌리기 어려운 점은 [인증 구현 문서](../../docs/authentication.md)의 "개인정보 컬럼 암호화"를 따른다.
+- 기존 평문은 V53(SQL)·V54(Java 마이그레이션)·V55(SQL)가 한 번의 배포에서 변환하고 평문 컬럼을 지운다. V55 적용 뒤에는 이전 이미지로 되돌릴 수 없다.
+
 ## 로컬 실행
 
 요구 환경은 Java 21, Maven 3.9+, MySQL 8.0.16+다. 저장소 루트의 `.env.example`을 `.env`로 복사한 뒤 MySQL을 시작하고 환경 변수를 적용한다.
