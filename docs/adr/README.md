@@ -177,3 +177,4 @@
 | [0157](0157-ai-usage-count-model-called-failures.md) | 자소서 AI 하루 사용량에 모델 호출 후 실패 포함 | 승인 |
 | [0158](0158-rerank-distilled-ranker-split.md) | AI 정밀 추천의 순위는 증류 리랭커, 설명은 8B로 분리 | 승인 |
 | [0159](0159-pii-column-encryption.md) | 개인정보 컬럼 암호화와 키 관리 | 승인 |
+| [0160](0160-login-failure-response-and-ip-limit.md) | 가입 여부를 드러내지 않는 로그인·가입 응답과 접속 주소 기준 로그인 제한 | 승인 |
