@@ -13,7 +13,9 @@ public final class ApplicationProfileSchema {
   private static Field month(String key,String label) { return new Field(key,label,"month",7); }
   private static Field longText(String key,String label) { return new Field(key,label,"textarea",5000); }
   public static final List<Section> SECTIONS=List.of(
-      new Section(Kind.PERSONAL,"기본정보",1,List.of(text("fullName","성명"),text("englishName","영문 성명"),
+      new Section(Kind.PERSONAL,"기본정보",1,List.of(text("fullName","성명"),
+          // 성과 이름을 따로 받는 지원서가 있다. 성명을 잘라 만들지 않도록 사용자가 직접 나눠 저장한다.
+          text("lastName","성"),text("firstName","이름 (성 제외)"),text("englishName","영문 성명"),
           date("birthDate","생년월일"),text("email","연락 이메일"),text("phone","휴대전화"),
           text("postalCode","우편번호"),text("address","주소"),text("addressDetail","상세주소"),text("preferredLocation","희망 근무지"),
           text("gender","성별"),text("nationality","국적"),text("emergencyPhone","긴급연락처"),text("emergencyRelationship","긴급연락처 관계"),
