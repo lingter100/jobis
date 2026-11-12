@@ -176,6 +176,19 @@ class WebActionMaterialResolverTest {
     when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
     assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,false,value->{})).isSameAs(full);
   }
+  @Test void chineseAndEnglishNamePartsUseSavedValuesOnly() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    java.util.function.BiFunction<String,String,Map<String,Object>> m=(key,label)->Map.of("kind","profile","materialRef","p:"+key,"label","기본정보 · 기본정보 1 · "+label,"fieldKey",key,"text","v-"+key);
+    var english=m.apply("englishName","영문 성명");var engLast=m.apply("englishLastName","영문 성");var engFirst=m.apply("englishFirstName","영문 이름 (성 제외)");
+    var chinese=m.apply("chineseName","한자 성명");var all=List.of(english,engLast,engFirst,chinese);
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    assertThat(resolver.select(input.apply("영문 성"),all,null,null,Set.of(),value->{})).isSameAs(engLast);
+    assertThat(resolver.select(input.apply("영문 이름"),all,null,null,Set.of(WebActionMaterialResolver.ENGLISH_SURNAME),value->{})).isSameAs(engFirst);
+    assertThat(resolver.select(input.apply("한자 성명"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
+    assertThat(resolver.select(input.apply("성명(한자)"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
+    assertThatThrownBy(()->resolver.select(input.apply("한자"),List.of(english),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+  }
   @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
