@@ -21,6 +21,8 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 
 2026-11-09 이력·관심기업 관리(S15P31B103-324)의 실제 서비스 스키마는 Flyway V48이다. 설계 DDL과 다음이 다르다. 경력 구분·총 경력은 설계의 `profile` 대신 별도 `career_interest`(회원별 1행, 화면 전체의 revision)에 둔다. `profile`의 이름·연락처 등은 지원용 이력(`application_profile`)과 겹쳐 만들지 않았다. `interest_job_category`는 아직 없는 `job_category` 대신 고정 12개 직무 이름(`job_category_name`)을 키로 쓰고, `interest_company`는 연결할 기업 테이블이 없어 `company_id` 없이 이름과 표시 순서(`sort_order`)만 둔다. 세 테이블 모두 `app_member`만 참조하며 탈퇴 시 삭제한다. 설계 DDL은 바꾸지 않았다. [API 계약](../contracts/api.md#get-accountcareer-interests)을 참고한다.
 
+2026-11-12 개인정보 컬럼 암호화(S15P31B103-319, [ADR-0159](../adr/0159-pii-column-encryption.md))의 실제 서비스 스키마는 Flyway V53~V55다. V53이 암호문·검색용 해시 컬럼을 만들고, V54(Java 마이그레이션)가 기존 평문을 옮기고, V55가 평문 컬럼(`app_member.real_name`·`phone_number`, `admin_profile.real_name`·`work_phone`, `inquiry.reply_email`, `application_profile.rows_json`)과 `idx_member_phone`을 지운다. 설계 DDL에는 변환 뒤의 최종 모양만 반영했다. `application_profile`(V33)은 설계 DDL에 없는 표이며 `rows_enc MEDIUMTEXT NOT NULL`과 `ck_application_profile_encrypted`를 가진다. 표·FK 수는 바뀌지 않는다.
+
 - MySQL 8.0.16 이상, InnoDB, UTC. 공개 ID는 BIGINT, 개인 ID는 UUID CHAR(36) ASCII binary다. 생성/변경 시간은 API가 기록한다.
 - 모든 개인 자료는 member_id를 가진다. 서버 세션 소유권 검사와 `(member_id, id)` 복합 FK를 함께 쓴다. DB FK만으로 API 접근 통제가 완성되지 않는다.
 - 개인 본문·파일은 인증된 API로만 접근한다. 파일 바이트는 비공개 저장소, DB는 소유자·객체 키·해시를 가진다.
@@ -31,6 +33,8 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 ## 검증
 
 2026-10-23 당시 DDL 69개 테이블·102개 FK와 회귀 SQL을 전용 로컬 MySQL 8.0.46에서 다시 실행해 `PASS`를 확인했다. 경험 API의 V1·V2 마이그레이션과 실제 브라우저 저장도 별도 확인했다. [경험 저장 검증](../experience-storage.md), [결과·파일 해시](tests/results/20261023-mysql-8.0.46-experience.json)를 참고한다. 2026-10-26 외부 인증 식별자(`member_oauth_identity`)와 커뮤니티 차단(`community_member_block`) 테이블을 추가한 당시 DDL 71개 테이블·105개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46(Docker, 네트워크 차단·새 볼륨)에서 `scripts/validate-mysql-schema.py`로 확인했다. [결과·파일 해시](tests/results/20261026-mysql-8.0.46-community.json). 2026-10-28 이메일 인증과 탈퇴 파일 삭제 대기열을 추가한 당시 DDL은 73개 테이블·106개 FK이며, 검증기 기대값은 갱신했지만 현재 PC에 Docker 명령이 없어 실제 MySQL 재검증은 수행하지 않았다. 2026-11-03 AI 페르소나(`ai_persona`, `community_post.persona_id`)를 삭제한 당시 DDL 76개 테이블·110개 FK와 회귀 SQL `PASS`를 MySQL 8.0.46(Docker, 네트워크 차단·새 볼륨)에서 `scripts/validate-mysql-schema.py`로 확인했다. 검증기의 기대값도 76·110으로 갱신했다. [결과·파일 해시](tests/results/20261103-mysql-8.0.46-persona.json). 같은 날 본인 글 삭제 컬럼(`community_post.author_deleted_at`)을 추가한 당시 DDL도 76개 테이블·110개 FK와 회귀 SQL `PASS`를 같은 방식으로 확인했다. [결과·파일 해시](tests/results/20261103-mysql-8.0.46-author-delete.json). 2026-11-04 develop의 회원가입 이메일 인증 테이블(`signup_email_verification`)을 병합한 당시 DDL 77개 테이블·110개 FK와 회귀 SQL `PASS`를 같은 방식으로 확인했다. 검증기의 기대값도 77·110으로 갱신했다. [결과·파일 해시](tests/results/20261104-mysql-8.0.46-develop-merge.json). 같은 날 커뮤니티 주제(`community_topic`, `community_post.topic_id`)를 추가한 현재 DDL 78개 테이블·112개 FK와 회귀 SQL `PASS`를 같은 방식으로 확인했다. 검증기의 기대값도 78·112로 갱신했다. [결과·파일 해시](tests/results/20261104-mysql-8.0.46-topic.json). 다음 문단은 이전 검증 이력이다.
+
+2026-11-12 개인정보 컬럼 암호화(S15P31B103-319) 반영 뒤 격리된 MySQL 8.0.46(STRICT, 네트워크 없음)에서 DDL 84개 테이블·122개 FK와 회귀 SQL `PASS`를 확인했다. 암호문 컬럼의 `v1:` 형식 CHECK와 휴대폰 번호 암호문·검색용 해시 짝 CHECK 7건이 `ER_CHECK_CONSTRAINT_VIOLATED(3819)`로 거부되는 것을 회귀 SQL에 추가했다. [결과·파일 해시](tests/results/20261112-mysql-8.0.46-pii-encryption.json)
 
 2026-11-09 멤버십 표(`membership_order`·`member_membership`) 추가 후 격리된 MySQL 8.0.46(STRICT, 네트워크 없음)에서 DDL 83개 테이블·120개 FK와 회귀 SQL `PASS`를 확인했다. 새 표의 CHECK·UNIQUE 제약 14건(승인 정보 없는 `PAID`, 같은 결제 키·같은 주문의 중복, 경로와 주문의 불일치, 회수 사유 누락 등)은 별도 SQL로 거부·통과를 확인했다(ADR-0149).
 

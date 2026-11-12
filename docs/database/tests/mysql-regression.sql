@@ -119,6 +119,22 @@ CALL jobis_test_reject(
    VALUES (94101,''MANUAL'',94101,''synthetic'',''m2'',''m'',''m'',''synthetic'',''PUBLISHED'',NOW(),NOW(),NOW(),NOW())',1062);
 CALL jobis_test_reject('UPDATE job_posting SET visibility=''DELETED'' WHERE company_id=94101',3819);
 
+-- 개인정보 컬럼 암호화 (ADR-0159): 암호문 컬럼은 'v1:' 형식만 받고, 휴대폰 번호 암호문과 검색용 해시는 함께 있거나 함께 없다.
+CALL jobis_test_reject('UPDATE app_member SET real_name_enc=''plain name'' WHERE id=94101',3819);
+CALL jobis_test_reject('UPDATE app_member SET phone_number_enc=''01012345678'',phone_number_hash=''k:h'' WHERE id=94101',3819);
+CALL jobis_test_reject('UPDATE app_member SET phone_number_enc=''v1:k:c'' WHERE id=94101',3819);
+CALL jobis_test_reject('UPDATE app_member SET phone_number_hash=''k:h'' WHERE id=94101',3819);
+UPDATE app_member SET real_name_enc='v1:k:c',phone_number_enc='v1:k:c',phone_number_hash='k:h' WHERE id=94101;
+CALL jobis_test_assert((SELECT COUNT(*)=1 FROM app_member WHERE phone_number_hash='k:h'),'Encrypted identity must be stored');
+UPDATE app_member SET real_name_enc=NULL,phone_number_enc=NULL,phone_number_hash=NULL WHERE id=94101;
+CALL jobis_test_reject(
+  'INSERT INTO admin_profile (member_id,admin_level,real_name_enc,created_at,updated_at) VALUES (94101,''OPERATOR'',''plain name'',NOW(),NOW())',3819);
+CALL jobis_test_reject(
+  'INSERT INTO admin_profile (member_id,admin_level,work_phone_enc,created_at,updated_at) VALUES (94101,''OPERATOR'',''02-123-4567'',NOW(),NOW())',3819);
+CALL jobis_test_reject(
+  'INSERT INTO inquiry (inquiry_no,member_id,client_request_id,inquiry_type,content,reply_email_enc,status,privacy_agreed_at,created_at,updated_at)
+   VALUES (''INQ-T-0001'',94101,''00000000-0000-0000-0000-000000000001'',''SERVICE'',''synthetic'',''owner@example.com'',''RECEIVED'',NOW(),NOW(),NOW())',3819);
+
 -- 실제 컬럼 타입을 복사해 대소문자와 동일 값 중복 거부를 시험한다.
 INSERT INTO jobis_test_source VALUES ('CaseSensitive'),('casesensitive');
 CALL jobis_test_reject('INSERT INTO jobis_test_source VALUES (''CaseSensitive'')',1062);

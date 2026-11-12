@@ -21,8 +21,9 @@ CREATE TABLE app_member (
   id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '회원 ID',
   email             VARCHAR(255) NOT NULL COMMENT '로그인 이메일. 소문자로 정규화하며 중복 불가',
   nickname          VARCHAR(30)  NOT NULL COMMENT '서비스 표시 이름. 중복 불가',
-  real_name         VARCHAR(50)  NULL     COMMENT '실명. 아이디 찾기 본인 확인용. 탈퇴 시 비운다 (ADR-0089)',
-  phone_number      VARCHAR(20)  NULL     COMMENT '휴대폰 번호. 숫자만 저장한다 (예: 01012345678). 인증하지 않은 값이며 아이디 찾기 본인 확인용. 탈퇴 시 비운다 (ADR-0089)',
+  real_name_enc     VARCHAR(400) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '실명 암호문. 아이디 찾기 본인 확인용. 탈퇴 시 비운다 (ADR-0089, ADR-0159)',
+  phone_number_enc  VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '휴대폰 번호 암호문. 숫자만 남긴 값을 잠근다. 인증하지 않은 값이며 탈퇴 시 비운다 (ADR-0089, ADR-0159)',
+  phone_number_hash VARCHAR(73)  CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '휴대폰 번호 검색용 해시. <키 ID>:<HMAC-SHA256 64자>. 아이디 찾기 조회에만 쓰고 탈퇴 시 비운다 (ADR-0159)',
   role              VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT '권한. USER | ADMIN. ADMIN 계정은 관리자가 발급하며 일반 회원을 승격하지 않는다. 발급·이용 중지는 admin_audit_log(ADMIN_ACCOUNT_CREATE·ROLE_REVOKE), 첫 관리자 생성은 ADMIN_BOOTSTRAP에 남긴다 (WF-ADM-01, ADR-0072)',
   status            VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' COMMENT '상태. ACTIVE | SUSPENDED | WITHDRAWN. 정지 시 로그인·자동 지원 실행을 차단하고 진행 중 실행은 SYSTEM 중단한다 (WF-ADM-08)',
   suspended_at      DATETIME     NULL     COMMENT '정지 시각 (UTC)',
@@ -37,13 +38,15 @@ CREATE TABLE app_member (
   PRIMARY KEY (id),
   UNIQUE KEY uk_member_email (email),
   UNIQUE KEY uk_member_nickname (nickname),
-  KEY idx_member_phone (phone_number),
+  KEY idx_member_phone_hash (phone_number_hash),
   CONSTRAINT ck_member_status CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
   CONSTRAINT ck_member_suspension CHECK ((status = 'SUSPENDED') = (suspended_at IS NOT NULL AND suspend_reason IS NOT NULL)),
   CONSTRAINT ck_member_suspended_until CHECK (suspended_until IS NULL OR status = 'SUSPENDED'),
-  CONSTRAINT ck_member_agreement CHECK (role = 'ADMIN' OR (terms_agreed_at IS NOT NULL AND privacy_agreed_at IS NOT NULL))
+  CONSTRAINT ck_member_agreement CHECK (role = 'ADMIN' OR (terms_agreed_at IS NOT NULL AND privacy_agreed_at IS NOT NULL)),
+  CONSTRAINT ck_member_identity_encrypted CHECK ((real_name_enc IS NULL OR real_name_enc LIKE 'v1:%') AND (phone_number_enc IS NULL OR phone_number_enc LIKE 'v1:%')),
+  CONSTRAINT ck_member_phone_hash CHECK ((phone_number_enc IS NULL) = (phone_number_hash IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 이름·휴대폰 번호는 아이디 찾기용으로만 받고 광고 수신 동의는 받지 않는다 (WF-ACC-02, ADR-0089)';
+  COMMENT='Jobis 회원. 자체 비밀번호 또는 연결된 외부 식별자로 인증한다. 이름·휴대폰 번호는 아이디 찾기용으로만 받아 암호문으로 저장하고(ADR-0159) 광고 수신 동의는 받지 않는다 (WF-ACC-02, ADR-0089)';
 
 CREATE TABLE member_credential (
   member_id             BIGINT       NOT NULL COMMENT '회원 ID',
@@ -437,7 +440,7 @@ CREATE TABLE inquiry (
   client_request_id  CHAR(36)     NOT NULL COMMENT '웹이 문의 창을 열 때 만든 요청 ID(UUID). 같은 요청을 다시 보내면 새로 접수하지 않고 처음 접수번호를 돌려준다 (WF-SUP-03)',
   inquiry_type       VARCHAR(30)  NOT NULL COMMENT '문의 유형. SERVICE(서비스 이용) | COVER_LETTER(자기소개서 작성·관리) | AUTO_APPLY(지원서 자동 입력) | JOB_POSTING(채용공고) | ACCOUNT(계정·로그인) | BUG_REPORT(오류 신고) | OTHER(기타)',
   content            TEXT         NOT NULL COMMENT '문의 내용. 중앙 개인 자료가 자동으로 첨부되지 않는다',
-  reply_email        VARCHAR(255) NULL     COMMENT '답변 등록 안내를 받을 이메일 (선택). 안내 메일에는 답변 본문을 넣지 않는다',
+  reply_email_enc    VARCHAR(1500) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '답변 등록 안내를 받을 이메일 암호문 (선택). 안내 메일에는 답변 본문을 넣지 않는다 (ADR-0159)',
   posting_id         VARCHAR(191) COLLATE utf8mb4_bin NULL COMMENT '공고 오류 신고일 때 공개 공고 API의 문자열 ID (WF-JOB-09). 중앙 공고 표가 없어 FK를 두지 않는다 (ADR-0072). 그 외에는 NULL',
   posting_url        VARCHAR(2048) NULL    COMMENT '공고 오류 신고일 때 신고한 공고 상세 주소. 그 외에는 NULL',
   status             VARCHAR(20)  NOT NULL COMMENT '처리 상태. RECEIVED(접수) | IN_PROGRESS(처리 중) | ANSWERED(답변 완료) | CLOSED(종료). 관리자 답변 → ANSWERED, 사용자 추가 질문 → RECEIVED, 관리자 사유 종료 또는 답변 후 7일 무응답 자동 종료 → CLOSED. CLOSED에는 더 쓸 수 없다 (WF-ADM-09, ADR-0073)',
@@ -454,7 +457,8 @@ CREATE TABLE inquiry (
   KEY idx_inquiry_closed (closed_at),
   KEY idx_inquiry_status (status, last_answered_at),
   CONSTRAINT fk_inquiry_member FOREIGN KEY (member_id) REFERENCES app_member (id),
-  CONSTRAINT ck_inquiry_closed CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL))
+  CONSTRAINT ck_inquiry_closed CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL)),
+  CONSTRAINT ck_inquiry_reply_email_encrypted CHECK (reply_email_enc IS NULL OR reply_email_enc LIKE 'v1:%')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='서비스 문의 (WF-SUP-02~04). 첫 질문은 content, 이후 대화는 inquiry_message에 둔다 (ADR-0073).
 보관: 종료(closed_at) 후 30일이 지나면 배치로 대화·첨부와 행을 실제 삭제한다. deleted_at은 두지 않는다.
@@ -843,15 +847,16 @@ DB 제약으로는 수정을 막을 수 없으므로 API용 DB 계정에는 이 
 CREATE TABLE admin_profile (
   member_id    BIGINT       NOT NULL COMMENT '관리자 회원 ID (app_member.role = ADMIN)',
   admin_level  VARCHAR(20)  NOT NULL COMMENT '권한 단계. SUPER(최고 관리자: 관리자 계정 관리 포함) | OPERATOR(운영자: 공지·FAQ·문의·회원·신고)',
-  real_name    VARCHAR(50)  NULL     COMMENT '실명. 새로 발급할 때는 필수이며, 이 표 도입 전 관리자만 NULL일 수 있다',
+  real_name_enc  VARCHAR(400) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '실명 암호문. 새로 발급할 때는 필수이며, 이 표 도입 전 관리자만 NULL일 수 있다 (ADR-0159)',
   department   VARCHAR(100) NULL     COMMENT '소속·직무. 새로 발급할 때는 필수',
-  work_phone   VARCHAR(30)  NULL     COMMENT '업무 연락처 (선택). 해지하면 지운다',
+  work_phone_enc VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '업무 연락처 암호문 (선택). 해지하면 지운다 (ADR-0159)',
   revoked_at   DATETIME     NULL     COMMENT '해지 시각 (UTC). NULL이 아니면 해지된 계정으로 되돌릴 수 없다. 해지 사유·처리자는 감사 로그에 남긴다',
   created_at   DATETIME     NOT NULL COMMENT '생성 시각 (UTC)',
   updated_at   DATETIME     NOT NULL COMMENT '수정 시각 (UTC)',
   PRIMARY KEY (member_id),
   KEY idx_admin_profile_level (admin_level, revoked_at),
   CONSTRAINT ck_admin_profile_level CHECK (admin_level IN ('SUPER', 'OPERATOR')),
+  CONSTRAINT ck_admin_profile_encrypted CHECK ((real_name_enc IS NULL OR real_name_enc LIKE 'v1:%') AND (work_phone_enc IS NULL OR work_phone_enc LIKE 'v1:%')),
   CONSTRAINT fk_admin_profile_member FOREIGN KEY (member_id) REFERENCES app_member (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='관리자 권한 단계와 프로필 (WF-ADM-01, ADR-0090). 최고 관리자는 이용 중인 계정 기준 최소 1명을 유지한다';

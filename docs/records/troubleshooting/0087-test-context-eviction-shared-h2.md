@@ -3,7 +3,7 @@
 - **상태:** 해결 (VS Code 전체 테스트 통과 확인. 설정 변경 뒤 `mvn clean verify` 재실행은 MR 전 마무리 검증에서 확인)
 - **날짜:** 2026-11-12
 - **영역:** api
-- **관련:** S15P31B103-319, 작업 브랜치 `feature/S15P31B103-346-pii-encryption`의 `test(api)` 커밋, 이전 기록 [TS-0030](0030-password-reset-test-token-isolation.md)
+- **관련:** S15P31B103-319, 해결 커밋 `8e86a5c0`(작업 브랜치 `feature/S15P31B103-346-pii-encryption`), 이전 기록 [TS-0030](0030-password-reset-test-token-isolation.md)
 
 ## 증상
 

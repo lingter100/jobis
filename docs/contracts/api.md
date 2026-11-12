@@ -4,6 +4,7 @@
 
 ## 공통 인증
 
+- 개인정보 컬럼 암호화([ADR-0159](../adr/0159-pii-column-encryption.md), 2026-11-12): 회원 이름·휴대폰 번호(`realName`·`phoneNumber`), 관리자 실명·업무 연락처(`realName`·`workPhone`), 문의 답변 이메일(`replyEmail`), 지원용 이력(`/application-profile`의 `rows`)은 DB에 암호문으로 저장한다. API는 지금처럼 원래 값을 주고받으며 요청·응답 형식은 바뀌지 않는다.
 - 브라우저는 모든 요청에 `credentials: include`를 사용한다.
 - API는 로그인 성공 시 `JOBIS_SESSION` HttpOnly 쿠키를 발급한다. 쿠키 이름은 환경 변수로 바꿀 수 있다.
 - `POST`, `PUT`, `PATCH`, `DELETE` 요청 전에 `GET /auth/csrf`를 호출하고 응답의 `headerName`에 `token` 값을 넣는다.
@@ -250,6 +251,7 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
 - 휴대폰 번호를 인증하지 않으므로 이메일은 가린 값만 준다. 아이디 부분 앞 2글자(2글자 이하면 첫 글자) 뒤를 `**`로 바꾸고 도메인은 그대로 둔다.
 - 일치하는 계정이 없어도 `200`과 빈 `accounts`다. 이름·번호를 넣지 않고 가입한 회원도 찾을 수 없다.
 - 형식 오류는 `400 INVALID_MEMBER_IDENTITY`. IP당 1시간 10회, 같은 이름·번호 조합 1시간 5회를 넘으면 `429 FIND_EMAIL_RATE_LIMITED`다. 단일 API 인스턴스의 메모리 제한이다.
+- 이름·휴대폰 번호는 DB에 암호문으로 저장하고 조회는 휴대폰 번호의 검색용 해시로 한다([ADR-0159](../adr/0159-pii-column-encryption.md)). 요청·응답 형식과 요청 제한은 그대로다.
 
 ## 내 계정 API
 
