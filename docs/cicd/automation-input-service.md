@@ -143,6 +143,8 @@ touch "$KEEPALIVE_BASE/stop.request"
 - GPU 여유가 31GiB 미만이면 5분 간격으로 다시 확인한다. 다른 사용자의 프로세스를 밀어내지 않는다.
 - 진행 기록은 기준 디렉터리의 `keepalive.jsonl`(시각·사건·사유 코드), 각 실행의 증거는 `run-<시각>-<번호>/` 아래에 남는다. 실행 디렉터리는 자동으로 지우지 않으므로 운영자가 오래된 것을 정리한다.
 - 실행기 자체가 죽거나 서버가 재부팅되면 다시 띄워야 한다. 상시 실행 등록(cron `@reboot` 등) 가능 여부는 GPU 환경에서 확인한 뒤 정한다.
+- 추천(`nl_query_worker.py`)·공고 분석(`daily_analysis_worker.py`) 작업자도 설정의 `services`에 넣으면 함께 지킨다. 각 항목은 이름, 절대 경로로 시작하는 argv, 작업 디렉터리, 비밀이 아닌 환경 변수다. `gpu_workers.sh`가 주던 값(`CUDA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER`, `HF_HUB_OFFLINE`, `HF_HOME`, `~/.jobis-workers/env`의 포트 등)을 같은 값으로 적고, 파이썬은 `envs/vllm`의 것을 쓴다. 옮기기 전에 `bash gpu_workers.sh stop`으로 기존 작업자를 내린다. 둘을 함께 쓰면 작업자가 두 벌 돈다.
+- 자동 입력 모델 없이 작업자만 지키려면 `modelConfig`를 뺀다.
 - 2026-11-12 기준 GPU 서버 적용 전이다. 적용한 뒤 `keepalive.jsonl`의 `worker_started`와 아래 3번의 왕복 확인으로 동작을 확인한다.
 
 ## 배포 후 정상 여부 확인
