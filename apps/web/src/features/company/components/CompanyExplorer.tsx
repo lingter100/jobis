@@ -22,7 +22,7 @@ import { useCompanies, type Company } from "@/features/company/api";
 import { useJobPostings } from "@/features/job-posting/api";
 
 const suggestions = ["삼성전자", "현대자동차", "네이버", "카카오", "엘지전자"];
-const tones = ["bg-accent text-primary", "bg-secondary text-navy"];
+const tones = ["bg-[#f1f1ee] text-[#1c1d22]", "bg-[#f6f6f4] text-[#5c5e68]"];
 
 function dateLabel(value: string | null) {
   return value && /^\d{8}$/.test(value)
@@ -63,8 +63,8 @@ export function CompanyExplorer() {
     <div className="flex-1 bg-background pb-20 text-foreground">
       <section className="bg-white">
         <Container size="content" className="pt-5 pb-6 md:pt-7">
-          <h1 className="text-2xl font-bold tracking-tight text-[#243746]">기업정보</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          <h2 className="sr-only">기업정보</h2>
+          <p className="text-[13px] leading-6 text-[#5c5e68]">
             지원할 기업의 주요 사업과 직무·채용 정보를 확인하세요.
           </p>
           <form role="search" onSubmit={submit} className="relative mt-4">
@@ -80,28 +80,28 @@ export function CompanyExplorer() {
               aria-invalid={!!validation}
               aria-describedby={validation ? "company-validation" : undefined}
               placeholder="궁금한 기업의 이름을 입력해 주세요"
-              className="h-12 w-full rounded-lg border border-[#d8e2eb] bg-white pr-24 pl-4 text-base outline-none placeholder:text-[#82909f] focus:border-primary focus:ring-2 focus:ring-primary/10"
+              className="h-9 w-full rounded-md border border-[#e2e2de] bg-white pr-24 pl-4 text-[13px] text-[#1c1d22] outline-none placeholder:text-[#8a8c95] hover:border-[#c9c9c4] focus:border-[#1c1d22]"
             />
             <button
               type="submit"
-              className="absolute top-1 right-1 flex h-10 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90"
+              className="absolute top-0 right-0 flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
             >
               <Search aria-hidden className="size-4" />
               <span>검색</span>
             </button>
           </form>
           {validation && (
-            <p id="company-validation" role="alert" className="mt-2 text-sm text-red-600">
+            <p id="company-validation" role="alert" className="mt-2 text-[13px] text-[#b0452f]">
               {validation}
             </p>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="mr-1 text-muted-foreground">바로 검색</span>
+            <span className="mr-1 text-[#8a8c95]">바로 검색</span>
             {suggestions.map((name) => (
               <button
                 key={name}
                 onClick={() => search(name)}
-                className="rounded-full border border-border/60 bg-muted/50 px-3 py-1.5 text-muted-foreground transition hover:border-primary/30 hover:bg-accent hover:text-primary"
+                className="rounded-full border border-[#e2e2de] px-3 py-1 text-[#5c5e68] hover:border-[#c9c9c4] hover:bg-[#f6f6f4] hover:text-[#1c1d22]"
               >
                 {name}
               </button>
@@ -116,7 +116,7 @@ export function CompanyExplorer() {
                 setSearchPage(1);
                 setValidation("");
               }}
-              className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-primary hover:bg-accent"
+              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[5px] px-2 text-[13px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
             >
               <X aria-hidden className="size-4" />
               검색 초기화
@@ -125,7 +125,7 @@ export function CompanyExplorer() {
           {previewState.status === "ready" && previewState.data.items.length > 0 && (
             <section className="mt-8" aria-label="검색 기업 미리보기">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-base font-semibold text-[#333]">
+                <h2 className="text-[13px] font-semibold text-[#5c5e68]">
                   {keyword
                     ? `‘${keyword}’ 검색 결과 ${previewState.data.total}건`
                     : "주요 기업 살펴보기"}
@@ -157,7 +157,7 @@ export function CompanyExplorer() {
                   <button
                     disabled={searchPage === 1}
                     onClick={() => setSearchPage((value) => value - 1)}
-                    className="rounded border border-border px-3 py-1 disabled:opacity-30"
+                    className="rounded-md border border-[#d8d8d4] px-3 py-1 hover:bg-[#f6f6f4] disabled:opacity-30"
                   >
                     이전
                   </button>
@@ -167,7 +167,7 @@ export function CompanyExplorer() {
                   <button
                     disabled={searchPage * previewState.data.pageSize >= previewState.data.total}
                     onClick={() => setSearchPage((value) => value + 1)}
-                    className="rounded border border-border px-3 py-1 disabled:opacity-30"
+                    className="rounded-md border border-[#d8d8d4] px-3 py-1 hover:bg-[#f6f6f4] disabled:opacity-30"
                   >
                     다음
                   </button>
@@ -176,12 +176,12 @@ export function CompanyExplorer() {
             </section>
           )}
           {keyword && searchState.status === "loading" && (
-            <p role="status" className="mt-5 text-sm text-muted-foreground">
+            <p role="status" className="mt-5 text-[13px] text-[#8a8c95]">
               기업 검색 중…
             </p>
           )}
           {keyword && searchState.status === "error" && (
-            <p role="alert" className="mt-5 text-sm text-destructive">
+            <p role="alert" className="mt-5 text-[13px] text-[#b0452f]">
               {searchState.message}{" "}
               <button
                 type="button"
@@ -193,22 +193,25 @@ export function CompanyExplorer() {
             </p>
           )}
           {keyword && searchState.status === "ready" && !searchState.data.items.length && (
-            <p role="status" className="mt-5 text-sm text-muted-foreground">
+            <p role="status" className="mt-5 text-[13px] text-[#8a8c95]">
               확인된 기업 목록에 검색 결과가 없습니다. 다른 기업명으로 검색해 주세요.
             </p>
           )}
         </Container>
       </section>
 
-      <div className="bg-[#f8f8f8] pt-10 pb-12">
+      <div className="border-t border-[#ececea] bg-white pt-6 pb-12">
         <Container size="content">
           {state.status !== "error" &&
             (state.status === "loading" || !!state.data.quickItems?.length) && (
               <section className="mb-8" aria-labelledby="quick-company-heading">
-                <h2 id="quick-company-heading" className="mb-3 text-base font-semibold text-[#333]">
+                <h2
+                  id="quick-company-heading"
+                  className="mb-3 text-[13px] font-semibold text-[#5c5e68]"
+                >
                   기업 바로 찾아보기
                 </h2>
-                <div className="grid grid-cols-4 overflow-hidden rounded border border-[#eee] bg-white md:grid-cols-8">
+                <div className="grid grid-cols-4 overflow-hidden rounded border border-[#ececea] bg-white md:grid-cols-8">
                   {state.status === "ready"
                     ? state.data.quickItems?.map((company, index) => (
                         <CompanyCard
@@ -221,7 +224,7 @@ export function CompanyExplorer() {
                         <div
                           key={index}
                           aria-hidden
-                          className="h-[100px] animate-pulse border-r border-[#eee] bg-muted/30"
+                          className="h-[100px] animate-pulse border-r border-[#ececea] bg-[#f6f6f4]"
                         />
                       ))}
                 </div>
@@ -230,18 +233,18 @@ export function CompanyExplorer() {
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="sr-only">기업 탐색</p>
-              <h2 className="text-base font-semibold">더 많은 기업 살펴보기 🔎</h2>
+              <h2 className="text-[13px] font-semibold text-[#5c5e68]">더 많은 기업 살펴보기</h2>
             </div>
           </div>
           <div aria-live="polite" aria-busy={state.status === "loading"}>
             {state.status === "loading" && (
               <div role="status">
                 <span className="sr-only">기업정보를 불러오는 중입니다.</span>
-                <div className="grid grid-cols-3 gap-0 overflow-hidden rounded border border-[#eee] bg-white sm:grid-cols-4 md:grid-cols-8">
+                <div className="grid grid-cols-3 gap-0 overflow-hidden rounded border border-[#ececea] bg-white sm:grid-cols-4 md:grid-cols-8">
                   {Array.from({ length: 6 }, (_, index) => (
                     <div
                       key={index}
-                      className="h-28 animate-pulse border border-[#eee] bg-white p-3"
+                      className="h-28 animate-pulse border border-[#ececea] bg-white p-3"
                     >
                       <div className="size-12 rounded-md bg-muted" />
                       <div className="mt-5 h-5 w-32 rounded bg-muted" />
@@ -253,16 +256,13 @@ export function CompanyExplorer() {
               </div>
             )}
             {state.status === "error" && (
-              <div
-                role="alert"
-                className="rounded-lg border border-border bg-white p-12 text-center"
-              >
-                <CircleAlert className="mx-auto size-9 text-muted-foreground" />
-                <h3 className="mt-4 font-bold">기업정보를 불러오지 못했어요</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{state.message}</p>
+              <div role="alert" className="py-16 text-center">
+                <CircleAlert className="mx-auto size-6 text-[#b0452f]" />
+                <h3 className="mt-3 text-[15px] font-semibold">기업정보를 불러오지 못했어요</h3>
+                <p className="mt-2 text-[13px] text-[#5c5e68]">{state.message}</p>
                 <button
                   onClick={() => setRevision((value) => value + 1)}
-                  className="mt-6 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white"
+                  className="mt-4 h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
                 >
                   다시 불러오기
                 </button>
@@ -271,7 +271,7 @@ export function CompanyExplorer() {
             {state.status === "ready" && (
               <>
                 {!!state.data.unavailableCount && (
-                  <p role="status" className="mb-3 text-xs text-amber-700">
+                  <p role="status" className="mb-3 text-xs text-[#5c5e68]">
                     일부 기업 정보를 불러오지 못했습니다.{" "}
                     <button className="underline" onClick={() => setRevision((value) => value + 1)}>
                       다시 불러오기
@@ -279,21 +279,19 @@ export function CompanyExplorer() {
                   </p>
                 )}
                 {state.data.truncated && (
-                  <p role="status" className="mb-4 text-sm text-amber-700">
+                  <p role="status" className="mb-4 text-[13px] text-[#5c5e68]">
                     검색 범위가 넓어 원본 1,000행 안에서 확인한 기업만 표시합니다. 더 정확한
                     기업명을 입력해 주세요.
                   </p>
                 )}
                 {state.data.items.length === 0 ? (
-                  <div className="rounded-lg border border-border bg-white py-16 text-center">
-                    <Search className="mx-auto size-9 text-muted-foreground/50" />
-                    <h3 className="mt-4 font-bold">기업 목록을 찾지 못했어요</h3>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      잠시 후 다시 불러와 주세요.
-                    </p>
+                  <div className="py-16 text-center">
+                    <Search className="mx-auto size-6 text-[#b5b6bb]" />
+                    <h3 className="mt-3 text-[15px] font-semibold">기업 목록을 찾지 못했어요</h3>
+                    <p className="mt-2 text-[13px] text-[#5c5e68]">잠시 후 다시 불러와 주세요.</p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-0 overflow-hidden rounded border border-[#eee] bg-white sm:grid-cols-4 md:grid-cols-8">
+                  <div className="grid grid-cols-3 gap-0 overflow-hidden rounded border border-[#ececea] bg-white sm:grid-cols-4 md:grid-cols-8">
                     {state.data.items.map((company, index) => (
                       <CompanyCard
                         key={`${company.id}:${company.updatedAt}`}
@@ -306,7 +304,7 @@ export function CompanyExplorer() {
               </>
             )}
           </div>
-          <p className="mt-8 text-xs leading-5 text-muted-foreground">
+          <p className="mt-8 text-xs leading-5 text-[#8a8c95]">
             공식 기업 자료로 법인을 확인한 기업을 표시하며, 개별 매장·대리점과 과거 동명 법인은
             제외합니다. 현재 공고 접수 여부와 관계없이 기업정보를 볼 수 있습니다.
             <br />
@@ -342,8 +340,8 @@ function CompanyCard({
           aria-label={`${company.name} 기업정보 보기`}
           className={
             featured
-              ? "group flex min-h-36 w-full items-center gap-5 rounded-lg border border-[#eee] bg-white px-5 py-4 text-left transition hover:border-primary/30 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-primary"
-              : "group flex h-[100px] w-full min-w-0 flex-col items-center justify-center border-r border-b border-[#eee] bg-white px-2 text-center transition hover:bg-[#fafafa] focus-visible:outline-2 focus-visible:outline-primary"
+              ? "group flex min-h-36 w-full items-center gap-5 rounded-md border border-[#ececea] bg-white px-5 py-4 text-left transition hover:border-[#c9c9c4] focus-visible:outline-2 focus-visible:outline-primary"
+              : "group flex h-[100px] w-full min-w-0 flex-col items-center justify-center border-r border-b border-[#ececea] bg-white px-2 text-center transition hover:bg-[#f6f6f4] focus-visible:outline-2 focus-visible:outline-primary"
           }
         >
           <CompanyBrand
@@ -355,8 +353,8 @@ function CompanyCard({
           />
           {featured ? (
             <>
-              <div className="min-w-0 text-xs leading-6 text-[#777]">
-                <h3 className="truncate text-sm font-semibold text-[#333]">{company.name}</h3>
+              <div className="min-w-0 text-xs leading-6 text-[#5c5e68]">
+                <h3 className="truncate text-sm font-semibold text-[#1c1d22]">{company.name}</h3>
                 <p className="truncate">
                   {profile?.sector || company.industry || "기업 정보 살펴보기"}
                 </p>
@@ -367,10 +365,10 @@ function CompanyCard({
                   직원 수 {company.employees ? `${company.employees.toLocaleString()}명` : "미제공"}
                 </p>
               </div>
-              <ChevronRight className="ml-auto hidden size-4 shrink-0 text-[#bbb] sm:block" />
+              <ChevronRight className="ml-auto hidden size-4 shrink-0 text-[#b5b6bb] sm:block" />
             </>
           ) : (
-            <h3 className="mt-1 line-clamp-2 min-h-10 w-full text-xs leading-5 font-medium text-[#344054] sm:text-sm">
+            <h3 className="mt-1 line-clamp-2 min-h-10 w-full text-xs leading-5 font-medium text-[#1c1d22] sm:text-sm">
               {company.name}
             </h3>
           )}
@@ -378,7 +376,7 @@ function CompanyCard({
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-2xl"
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden rounded-md p-0 sm:max-w-2xl"
       >
         <button
           onClick={() => setOpen(false)}
@@ -395,7 +393,7 @@ function CompanyCard({
               website={company.website}
               featured
             />
-            <DialogTitle className="pr-5 text-2xl leading-tight">{company.name}</DialogTitle>
+            <DialogTitle className="pr-5 text-[15px] leading-tight">{company.name}</DialogTitle>
             <DialogDescription>
               {company.englishName || company.industry || "금융위원회 공개 기업정보"}
             </DialogDescription>
@@ -403,9 +401,11 @@ function CompanyCard({
           <CompanyProfile companyId={company.id} />
           {open && <CompanyJobs company={company} />}
           {open && <CompanyInsights companyId={company.id} />}
-          <details className="rounded-lg border border-border p-4">
-            <summary className="cursor-pointer text-sm font-medium">법인 기본정보</summary>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 rounded-md bg-muted/50 p-5 text-sm">
+          <details className="border-t border-[#ececea] pt-4">
+            <summary className="cursor-pointer text-[13px] font-semibold text-[#5c5e68]">
+              법인 기본정보
+            </summary>
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
               {[
                 ["대표자", company.ceo],
                 ["설립일", dateLabel(company.establishedAt)],
@@ -415,13 +415,13 @@ function CompanyCard({
                 .filter(([, value]) => value && value !== "미제공")
                 .map(([label, value]) => (
                   <div key={label}>
-                    <dt className="mb-1 text-xs text-muted-foreground">{label}</dt>
+                    <dt className="mb-0.5 text-xs text-[#8a8c95]">{label}</dt>
                     <dd className="font-medium break-words">{value || "미제공"}</dd>
                   </div>
                 ))}
             </dl>
           </details>
-          <p className="border-t border-border/60 pt-4 text-[11px] leading-5 text-muted-foreground">
+          <p className="border-t border-[#ececea] pt-4 text-[11px] leading-5 text-[#8a8c95]">
             출처: {company.source} · 법인등록번호 {company.id}
             <br />
             직원 수 등은 제공 자료 기준이며 현재 값과 다를 수 있습니다.
@@ -440,19 +440,19 @@ function CompanyJobs({ company }: { company: Company }) {
       ? state.data.items.filter((posting) => nameKey(posting.companyName) === nameKey(company.name))
       : [];
   return (
-    <section className="border-t border-border/60 pt-5">
-      <h3 className="mb-3 font-bold">
+    <section className="border-t border-[#ececea] pt-5">
+      <h3 className="mb-2 text-[13px] font-semibold text-[#5c5e68]">
         연결된 채용공고{" "}
-        <span className="text-primary">{state.status === "ready" ? jobs.length : ""}</span>
+        <span className="text-[#0e7596]">{state.status === "ready" ? jobs.length : ""}</span>
       </h3>
       {state.status === "loading" ? (
-        <p className="text-sm text-muted-foreground">채용공고 확인 중...</p>
+        <p className="text-[13px] text-[#8a8c95]">채용공고 확인 중...</p>
       ) : state.status === "error" ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-[13px] text-[#8a8c95]">
           채용공고에 연결하지 못했습니다. 기업 기본정보는 정상 조회되었습니다.
         </p>
       ) : jobs.length ? (
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-[#f0f0ee]">
           {jobs.map((posting) => {
             const starts = Date.parse(posting.startAt);
             const ends = Date.parse(posting.endAt);
@@ -464,10 +464,10 @@ function CompanyJobs({ company }: { company: Company }) {
                 ? new Date(ends).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) + " 마감"
                 : "마감일 확인 필요";
             return (
-              <li key={posting.id} className="py-4">
+              <li key={posting.id} className="py-3">
                 <div className="mb-2 flex flex-wrap gap-2 text-xs">
                   <span
-                    className={`rounded px-2 py-0.5 ${closed ? "bg-muted text-muted-foreground" : "bg-accent text-primary"}`}
+                    className={`rounded-full px-2 py-0.5 ${closed ? "bg-[#f1f1ee] text-[#8a8c95]" : "bg-[#eaf5f1] text-[#1f7a63]"}`}
                   >
                     {closed
                       ? "마감"
@@ -482,7 +482,7 @@ function CompanyJobs({ company }: { company: Company }) {
                   </span>
                 </div>
                 <Link
-                  className="text-sm font-semibold hover:text-primary"
+                  className="text-sm font-semibold hover:text-[#0e7596]"
                   href={`/jobs/view/?id=${encodeURIComponent(posting.id)}`}
                 >
                   {posting.title}
@@ -497,14 +497,14 @@ function CompanyJobs({ company }: { company: Company }) {
                 <p className="mt-1 text-xs text-muted-foreground">{schedule}</p>
                 <div className="mt-3 flex flex-wrap gap-3 text-xs">
                   <Link
-                    className="inline-flex items-center gap-1 text-primary"
+                    className="inline-flex items-center gap-1 text-[#0e7596] hover:underline"
                     href={`/jobs/view/?id=${encodeURIComponent(posting.id)}`}
                   >
                     요건·문항 확인 <ArrowRight className="size-3" />
                   </Link>
                   {!closed && posting.positions.length > 0 && (
                     <Link
-                      className="text-primary underline underline-offset-2"
+                      className="text-[#0e7596] underline underline-offset-2"
                       href={`${ROUTES.coverLetterNew}?jobId=${encodeURIComponent(posting.id)}&positionId=${encodeURIComponent(posting.positions[0].id)}`}
                     >
                       이 공고로 자소서 작성
@@ -516,7 +516,7 @@ function CompanyJobs({ company }: { company: Company }) {
           })}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">이 기업명과 일치하는 수집 공고가 없습니다.</p>
+        <p className="text-[13px] text-[#8a8c95]">이 기업명과 일치하는 수집 공고가 없습니다.</p>
       )}
     </section>
   );

@@ -18,7 +18,7 @@ type ContentMenuProps = {
 };
 
 const itemClass =
-  "flex h-9 cursor-pointer items-center rounded px-3 text-sm text-[#333] outline-none select-none data-[highlighted]:bg-[#f5f5f5]";
+  "flex h-9 cursor-pointer items-center rounded px-3 text-sm text-[#1c1d22] outline-none select-none data-[highlighted]:bg-[#f6f6f4]";
 
 /**
  * 글·댓글의 ··· 메뉴. 남의 글·댓글은 신고, 내 글은 삭제만 있다. 내 댓글과 비로그인에는 보이지 않는다.
@@ -42,7 +42,7 @@ export function ContentMenu({ target, author, onDeleted }: ContentMenuProps) {
           <button
             type="button"
             aria-label={`${targetLabel} 메뉴`}
-            className="grid size-8 shrink-0 place-items-center rounded text-[#999] hover:bg-[#f5f5f5] data-[state=open]:bg-[#f5f5f5]"
+            className="grid size-8 shrink-0 place-items-center rounded text-[#8a8c95] hover:bg-[#f6f6f4] data-[state=open]:bg-[#f6f6f4]"
           >
             <MoreHorizontal aria-hidden className="size-5" />
           </button>
@@ -51,7 +51,7 @@ export function ContentMenu({ target, author, onDeleted }: ContentMenuProps) {
           <DropdownMenu.Content
             align="end"
             sideOffset={4}
-            className="z-50 min-w-40 rounded-md border border-[#e5e5e5] bg-white p-1 shadow-md"
+            className="z-50 min-w-40 rounded-md border border-[#ececea] bg-white p-1"
           >
             <DropdownMenu.Item className={itemClass} onSelect={() => setDialogOpen(true)}>
               {mine ? "삭제" : `${targetLabel} 신고하기`}

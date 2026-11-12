@@ -25,10 +25,10 @@ import { formatDateTime } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 const STATUS_STYLE: Record<InquiryStatus, string> = {
-  RECEIVED: "bg-[#eee] text-[#555]",
-  IN_PROGRESS: "bg-amber-100 text-amber-800",
-  ANSWERED: "bg-primary/10 text-primary",
-  CLOSED: "bg-[#eee] text-[#888]",
+  RECEIVED: "bg-[#f1f1ee] text-[#5c5e68]",
+  IN_PROGRESS: "bg-[#f6f6f4] text-[#5c5e68]",
+  ANSWERED: "bg-[#eaf5f1] text-[#1f7a63]",
+  CLOSED: "bg-[#f1f1ee] text-[#8a8c95]",
 };
 
 /**
@@ -38,13 +38,16 @@ const STATUS_STYLE: Record<InquiryStatus, string> = {
 export function MyInquiries({ openInquiryId = null }: { openInquiryId?: number | null }) {
   const { status } = useAuth();
   if (status === "loading") {
-    return <p className="py-16 text-center text-sm text-[#777]">불러오는 중...</p>;
+    return <p className="py-16 text-center text-sm text-[#5c5e68]">불러오는 중...</p>;
   }
   if (status !== "authenticated") {
     return (
-      <div className="py-16 text-center text-sm text-[#555]">
+      <div className="py-16 text-center text-sm text-[#5c5e68]">
         로그인하면 내 문의 내역을 볼 수 있어요.
-        <Link href={ROUTES.auth} className="mt-4 block font-semibold text-primary underline">
+        <Link
+          href={ROUTES.auth}
+          className="mt-4 block text-[13px] font-semibold text-[#0e7596] underline"
+        >
           로그인하러 가기
         </Link>
       </div>
@@ -93,38 +96,40 @@ function InquiryList({ initialOpenId }: { initialOpenId: number | null }) {
         <InquiryDialog trigger={<Button>새 문의</Button>} />
       </div>
       {state === "ready" && items.length === 0 && (
-        <p className="border-t border-[#333] py-16 text-center text-sm text-[#777]">
+        <p className="border-t border-[#ececea] py-16 text-center text-sm text-[#5c5e68]">
           보낸 문의가 없어요.
         </p>
       )}
       {items.length > 0 && (
-        <ul className="border-t border-[#333]">
+        <ul className="border-t border-[#ececea]">
           {items.map((item) => (
-            <li key={item.id} className="border-b border-[#e5e5e5]">
+            <li key={item.id} className="border-b border-[#f0f0ee]">
               <button
                 type="button"
                 aria-expanded={openId === item.id}
                 onClick={() => setOpenId(openId === item.id ? null : item.id)}
-                className="flex w-full items-center gap-3 px-2 py-4 text-left hover:bg-ivory"
+                className="flex w-full items-center gap-3 px-2 py-3 text-left hover:bg-[#f6f6f4]"
               >
                 <span
                   className={cn(
-                    "shrink-0 rounded px-2 py-0.5 text-xs font-semibold",
+                    "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
                     STATUS_STYLE[item.status],
                   )}
                 >
                   {INQUIRY_STATUS_LABEL[item.status]}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-[#333]">{INQUIRY_TYPE_LABEL[item.type]}</span>
-                  <span className="mt-0.5 block text-xs text-[#888]">
+                  <span className="block text-sm text-[#1c1d22]">
+                    {INQUIRY_TYPE_LABEL[item.type]}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-[#8a8c95]">
                     {item.inquiryNo} · {formatDateTime(item.createdAt)}
                   </span>
                 </span>
                 <ChevronDown
                   aria-hidden
                   className={cn(
-                    "size-5 shrink-0 text-[#999] transition-transform",
+                    "size-4 shrink-0 text-[#8a8c95] transition-transform",
                     openId === item.id && "rotate-180",
                   )}
                 />
@@ -144,10 +149,10 @@ function InquiryList({ initialOpenId }: { initialOpenId: number | null }) {
         </ul>
       )}
       {state === "loading" && (
-        <p className="py-10 text-center text-sm text-[#777]">불러오는 중...</p>
+        <p className="py-10 text-center text-sm text-[#5c5e68]">불러오는 중...</p>
       )}
       {state === "error" && (
-        <p role="alert" className="py-10 text-center text-sm text-red-700">
+        <p role="alert" className="py-10 text-center text-sm text-[#b0452f]">
           문의 내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
         </p>
       )}
@@ -192,12 +197,12 @@ function InquiryDetail({
 
   if (error) {
     return (
-      <p role="alert" className="px-2 pb-5 text-sm text-red-700">
+      <p role="alert" className="px-2 pb-5 text-sm text-[#b0452f]">
         {error}
       </p>
     );
   }
-  if (!detail) return <p className="px-2 pb-5 text-sm text-[#777]">불러오는 중...</p>;
+  if (!detail) return <p className="px-2 pb-5 text-sm text-[#5c5e68]">불러오는 중...</p>;
 
   return (
     <div className="space-y-3 px-2 pb-6">
@@ -211,7 +216,7 @@ function InquiryDetail({
         {detail.postingUrl && (
           <a
             href={detail.postingUrl}
-            className="mt-2 block text-xs text-primary underline"
+            className="mt-2 block text-xs text-[#0e7596] underline"
             target="_blank"
             rel="noreferrer"
           >
@@ -230,11 +235,11 @@ function InquiryDetail({
         />
       ))}
       {detail.messages.length === 0 && (
-        <p className="text-sm text-[#777]">아직 답변이 없어요. 확인하는 대로 답변을 남길게요.</p>
+        <p className="text-sm text-[#5c5e68]">아직 답변이 없어요. 확인하는 대로 답변을 남길게요.</p>
       )}
 
       {detail.status === "CLOSED" ? (
-        <p className="rounded-lg bg-[#f5f5f5] px-4 py-3 text-sm text-[#555]">
+        <p className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
           종료된 문의예요{detail.closedAt && ` (${formatDateTime(detail.closedAt)})`}. 더 궁금한
           점은 새 문의로 보내 주세요. 종료 30일 뒤 문의 내용이 삭제돼요.
         </p>
@@ -265,14 +270,14 @@ function Bubble({
     <div className={cn("flex", admin && "justify-end")}>
       <div
         className={cn(
-          "max-w-[85%] rounded-lg px-4 py-3",
-          admin ? "border border-primary/30 bg-primary/5" : "bg-[#fafafa]",
+          "max-w-[85%] rounded-md border border-[#ececea] px-3.5 py-2.5",
+          admin ? "bg-white" : "bg-[#f6f6f4]",
         )}
       >
-        <p className="text-xs text-[#888]">
+        <p className="text-xs text-[#8a8c95]">
           {admin ? "잡이스 답변" : "내 질문"} · {formatDateTime(createdAt)}
         </p>
-        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#333]">{body}</p>
+        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#1c1d22]">{body}</p>
         {children}
         {attachments.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2">
@@ -315,8 +320,8 @@ function FollowUpForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => 
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-2 border-t border-[#eee] pt-4">
-      <label htmlFor={`follow-up-${inquiryId}`} className="text-sm font-medium text-[#333]">
+    <form onSubmit={handleSubmit} className="space-y-2 border-t border-[#ececea] pt-4">
+      <label htmlFor={`follow-up-${inquiryId}`} className="text-[13px] font-medium text-[#5c5e68]">
         추가 질문
       </label>
       <textarea
@@ -325,7 +330,7 @@ function FollowUpForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => 
         maxLength={5000}
         onChange={(event) => setBody(event.target.value)}
         placeholder="답변을 보고 더 궁금한 점을 적어 주세요."
-        className="h-24 w-full resize-none rounded border border-[#ddd] px-3 py-2 text-sm text-[#222] focus:border-navy focus:outline-none"
+        className="h-24 w-full resize-none rounded-md border border-[#e2e2de] px-3 py-2 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
       />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <AttachmentPicker
@@ -342,11 +347,14 @@ function FollowUpForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => 
           {pending ? "보내는 중..." : "보내기"}
         </Button>
       </div>
-      <p className="text-xs text-[#888]">
+      <p className="text-xs text-[#8a8c95]">
         이미지는 글마다 3개, 각 2MB까지, 문의 하나에 모두 10개까지 올릴 수 있어요.
       </p>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p
+          role="alert"
+          className="rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {error}
         </p>
       )}
@@ -383,16 +391,16 @@ function AttachmentImage({
   }, [inquiryId, attachment.id]);
 
   if (failed) {
-    return <span className="text-xs text-red-700">{attachment.originalName} 불러오기 실패</span>;
+    return <span className="text-xs text-[#b0452f]">{attachment.originalName} 불러오기 실패</span>;
   }
-  if (!src) return <span className="block size-24 animate-pulse rounded bg-[#eee]" />;
+  if (!src) return <span className="block size-24 animate-pulse rounded bg-[#f1f1ee]" />;
   return (
     <a href={src} target="_blank" rel="noreferrer" title={attachment.originalName}>
       {/* eslint-disable-next-line @next/next/no-img-element -- 인증이 필요한 임시 주소라 이미지 최적화를 쓸 수 없다 */}
       <img
         src={src}
         alt={attachment.originalName}
-        className="size-24 rounded border border-[#e5e5e5] object-cover"
+        className="size-24 rounded border border-[#ececea] object-cover"
       />
     </a>
   );

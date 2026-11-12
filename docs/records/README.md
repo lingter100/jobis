@@ -106,9 +106,20 @@
 | [TS-0083](troubleshooting/0083-ai-test-image-allowlist.md) | AI 시험 이미지 허용 목록 누락으로 develop 배포 중단 | ai | 해결 |
 | [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
 | [TS-0085](troubleshooting/0085-cover-letter-reasoning-token-exhaustion.md) | 자소서 첨삭 추론 토큰 소진 오류 | ai | 해결 |
+| [TS-0085 · electron-checksum-cache](troubleshooting/0085-electron-checksum-cache.md) | Electron 검증 파일 다운로드 장애 복구 | infra | 진행 중 |
 | [TS-0086](troubleshooting/0086-cover-letter-hard-trim-content-loss.md) | 자소서 글자 수 강제 절단으로 인한 내용 누락 | ai | 해결 |
-| [TS-0087](troubleshooting/0087-cover-letter-ai-context-guard.md) | 자소서 AI 초안이 본문만 있는 공고에서 계속 거절되는 문제 | ai | 진행 중 |
-| [TS-0088](troubleshooting/0088-companies-missing-provider-key.md) | 기업정보 화면이 개발 서버에서 503으로 비는 문제 | ai | 진행 중 |
+| [TS-0086 · mrs-retained-resume](troubleshooting/0086-mrs-retained-resume.md) | 완료 입력을 숨긴 뒤 중단 재조회 실패 | desktop | 진행 중 |
+| [TS-0087](troubleshooting/0087-mrs-photo-choice-block.md) | 사진 복구·직무 매칭 중단의 서로 다른 원인 | desktop | 진행 중 |
+| [TS-0088](troubleshooting/0088-mrs-optional-auth-recheck.md) | 선택적 인증 실패로 중단된 사진 참조의 읽기 재개 | desktop | 진행 중 |
+| [TS-0089](troubleshooting/0089-ci-rate-limit-test-isolation.md) | 배포 시험 간 요청 횟수 누적으로 생긴 429 | api | 해결 |
+| [TS-0090](troubleshooting/0090-generic-public-entry-loading.md) | 공개 공고 API 차단으로 생긴 지원서 골격 화면 | desktop | 진행 중 |
+| [TS-0091](troubleshooting/0091-generic-pause-heartbeat-race.md) | 미저장 화면의 늦은 상태 응답 종료 경합 | desktop | 진행 중 |
+| [TS-0092](troubleshooting/0092-mrs-approved-search-read.md) | 학교 검색 POST가 입력 쓰기로 차단된 문제 | desktop | 진행 중 |
+| [TS-0093](troubleshooting/0093-paused-resume-polling-race.md) | 연결 조회 중 미저장 작업 재개 거절 | desktop | 수정·실제 재개 확인 |
+| [TS-0094](troubleshooting/0094-unnamed-native-control.md) | 이름 없는 native 버튼의 행 제거 오선택 차단 | desktop | 진행 중 |
+| [TS-0095](troubleshooting/0095-owner-outage-unsaved-close.md) | 통신 장애를 계정 변경으로 오인한 미저장 창 종료 | desktop | 진행 중 |
+| [TS-0096](troubleshooting/0096-cover-letter-ai-context-guard.md) | 자소서 AI 초안이 본문만 있는 공고에서 계속 거절되는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
+| [TS-0097](troubleshooting/0097-companies-missing-provider-key.md) | 기업정보 화면이 개발 서버에서 503으로 비는 문제 | ai | 수정 반영, 개발 서버 확인 전 |
 
 ## 실험
 
@@ -275,6 +286,7 @@
 | [EXP-0171](experiments/0171-reanalyze-v35-idle-gpu.md) | 개발 사이트 옛 후처리(v3.5) 분석의 유휴 GPU 재분석 | ai | 계획 |
 | [EXP-0172](experiments/0172-cover-letter-auto-expansion.md) | 자소서 분량 미달 자동 확장 보정 | ai | 완료 (합성 계약, 실제 GMS 후속) |
 | [EXP-0173](experiments/0173-cover-letter-posting-context.md) | 자소서 실제 공고 문맥 연결 | ai | 계획 |
+| [EXP-0173 · develop-demo-real-application](experiments/0173-develop-demo-real-application.md) | 개발 계정 데모 이력과 공개 앱의 실지원서 완주 | desktop | 자료 등록 완료·실지원서 미완료 |
 | [EXP-0174](experiments/0174-rerank-worker-batching.md) | AI 정밀 추천 동시 요청의 묶음 처리 | ai | 완료 (동시 8건 13.6 → 7.7초, 12건 8.6초 이내) |
 | [EXP-0175](experiments/0175-cover-letter-reasoning-budget-recovery.md) | 자소서 추론 토큰 소진 복구 예산 비교 | ai | 완료 |
 | [EXP-0176](experiments/0176-rerank-score-first.md) | AI 정밀 추천의 점수 우선 2단계 판정 | ai | 진행 (순위·설명 분리 설계, 배포 뒤 측정) |

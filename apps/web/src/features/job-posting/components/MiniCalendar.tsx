@@ -30,11 +30,11 @@ export function MiniCalendar({ date, highlight = [] }: MiniCalendarProps) {
   ];
 
   return (
-    <div className="rounded-md border border-[#ddd] bg-white p-2 text-center">
-      <p className="text-xs font-semibold text-[#333]">
+    <div className="rounded-md border border-[#ececea] bg-white p-2 text-center">
+      <p className="text-xs font-semibold text-[#1c1d22]">
         {year}.{String(month + 1).padStart(2, "0")}
       </p>
-      <div className="mt-2 grid grid-cols-7 gap-y-1 text-[9px] text-[#999]">
+      <div className="mt-2 grid grid-cols-7 gap-y-1 text-[9px] text-[#8a8c95]">
         {WEEKDAYS.map((day) => (
           <span key={day}>{day}</span>
         ))}
@@ -42,8 +42,10 @@ export function MiniCalendar({ date, highlight = [] }: MiniCalendarProps) {
           <span
             key={index}
             className={cn(
-              "text-[#555]",
-              day !== null && highlighted.has(day) && "rounded-sm bg-primary font-bold text-white",
+              "text-[#5c5e68]",
+              day !== null &&
+                highlighted.has(day) &&
+                "rounded-sm bg-primary font-semibold text-white",
             )}
           >
             {day ?? ""}

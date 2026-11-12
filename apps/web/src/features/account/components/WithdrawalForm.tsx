@@ -72,10 +72,10 @@ export function WithdrawalForm() {
   if (completed) {
     return (
       <AccountSecurityCard title="회원 탈퇴 완료">
-        <p className="text-sm leading-6 text-[#555]">
+        <p className="text-[13px] leading-6 text-[#5c5e68]">
           인증 정보와 개인 자료 접근을 제거하고 모든 세션을 종료했습니다.
         </p>
-        <Button asChild className="mt-6 h-11 w-full">
+        <Button asChild className="mt-5 h-9">
           <Link href={ROUTES.home}>홈으로 이동</Link>
         </Button>
       </AccountSecurityCard>
@@ -85,7 +85,7 @@ export function WithdrawalForm() {
   if (status === "loading") {
     return (
       <AccountSecurityCard title="회원 탈퇴">
-        <p role="status" className="text-sm text-[#777]">
+        <p role="status" className="text-[13px] text-[#5c5e68]">
           로그인 상태를 확인하는 중...
         </p>
       </AccountSecurityCard>
@@ -95,7 +95,7 @@ export function WithdrawalForm() {
   if (status === "unavailable") {
     return (
       <AccountSecurityCard title="로그인 상태를 확인하지 못했어요">
-        <p role="alert" className="text-sm leading-6 text-[#555]">
+        <p role="alert" className="text-[13px] leading-6 text-[#5c5e68]">
           서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.
         </p>
         <Button
@@ -106,7 +106,7 @@ export function WithdrawalForm() {
             await refresh();
             setRetrying(false);
           }}
-          className="mt-6 h-11 w-full"
+          className="mt-5 h-9"
         >
           {retrying ? "확인 중..." : "다시 시도"}
         </Button>
@@ -117,7 +117,7 @@ export function WithdrawalForm() {
   if (status !== "authenticated") {
     return (
       <AccountSecurityCard title="로그인이 필요합니다">
-        <Button asChild className="h-11 w-full">
+        <Button asChild className="h-9">
           <Link href={ROUTES.auth}>로그인으로 이동</Link>
         </Button>
       </AccountSecurityCard>
@@ -128,7 +128,7 @@ export function WithdrawalForm() {
 
   return (
     <AccountSecurityCard title="회원 탈퇴">
-      <div className="space-y-2 rounded-md bg-red-50 p-4 text-sm leading-6 text-red-900">
+      <div className="space-y-1.5 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-3 text-[13px] leading-6 text-[#b0452f]">
         <p>
           경험·자소서·지원용 이력·자동 입력 기록·즐겨찾기·알림·지원 양식·첨부 원본과 로그인 연결을
           삭제합니다.
@@ -146,7 +146,7 @@ export function WithdrawalForm() {
         <p>탈퇴 전 자료 내보내기는 제공하지 않습니다.</p>
       </div>
 
-      <label className="mt-5 block text-sm font-medium text-[#333]">
+      <label className="mt-5 block text-[13px] font-medium text-[#5c5e68]">
         확인을 위해 ‘{CONFIRMATION}’ 입력
         <Input
           value={confirmation}
@@ -155,15 +155,17 @@ export function WithdrawalForm() {
             setError("");
           }}
           autoComplete="off"
-          className="mt-2 h-11"
+          className="mt-1.5 h-9"
         />
       </label>
 
-      {profile === null && !error && <p className="mt-4 text-sm text-[#777]">계정 확인 중...</p>}
+      {profile === null && !error && (
+        <p className="mt-4 text-[13px] text-[#5c5e68]">계정 확인 중...</p>
+      )}
 
       {profile && hasLocalPassword && (
         <form className="mt-5 space-y-4" onSubmit={submit}>
-          <label className="block text-sm font-medium text-[#333]">
+          <label className="block text-[13px] font-medium text-[#5c5e68]">
             현재 비밀번호 재확인
             <Input
               type="password"
@@ -173,14 +175,14 @@ export function WithdrawalForm() {
               minLength={8}
               maxLength={64}
               required
-              className="mt-2 h-11"
+              className="mt-1.5 h-9"
             />
           </label>
           <Button
             type="submit"
             variant="destructive"
             disabled={pending || confirmation !== CONFIRMATION}
-            className="h-11 w-full"
+            className="h-9"
           >
             {pending ? "탈퇴 처리 중..." : "계정과 개인 자료 삭제"}
           </Button>
@@ -189,7 +191,9 @@ export function WithdrawalForm() {
 
       {profile && !hasLocalPassword && (
         <div className="mt-5">
-          <p className="mb-3 text-sm text-[#555]">연결된 Google 계정을 다시 확인해 주세요.</p>
+          <p className="mb-3 text-[13px] text-[#5c5e68]">
+            연결된 Google 계정을 다시 확인해 주세요.
+          </p>
           <GoogleSignInButton
             action="link"
             disabled={pending || confirmation !== CONFIRMATION}
@@ -200,7 +204,10 @@ export function WithdrawalForm() {
       )}
 
       {error && (
-        <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p
+          role="alert"
+          className="mt-4 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {error}
         </p>
       )}

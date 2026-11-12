@@ -9,9 +9,9 @@ import { MEMBER_STATUS_LABEL, type MemberStatus } from "@/features/admin/member-
 import { cn } from "@/lib/utils";
 
 const STATUS_STYLE: Record<MemberStatus, string> = {
-  ACTIVE: "bg-primary/10 text-primary",
-  SUSPENDED: "bg-red-50 text-red-700",
-  WITHDRAWN: "bg-[#eee] text-[#777]",
+  ACTIVE: "bg-[#f1f1ee] text-primary",
+  SUSPENDED: "bg-[#fbeeea] text-[#b0452f]",
+  WITHDRAWN: "bg-[#f1f1ee] text-[#5c5e68]",
 };
 
 export function MemberStatusBadge({ status, label }: { status: MemberStatus; label?: string }) {
@@ -106,7 +106,7 @@ export function MemberStatusControls({
         취소
       </Button>
       {error && (
-        <p role="alert" className="w-full text-right text-xs text-red-700">
+        <p role="alert" className="w-full text-right text-xs text-[#b0452f]">
           {error}
         </p>
       )}

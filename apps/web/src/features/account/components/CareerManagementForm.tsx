@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Check, RotateCcw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { PageHead } from "@/components/layout/PageHead";
 import { ROUTES } from "@/constants/routes";
 import {
   AccountApiError,
@@ -39,7 +40,7 @@ const SECTIONS = [
 ];
 
 const FIELD =
-  "h-12 w-full rounded border border-[#ddd] bg-white px-4 text-[#222] placeholder:text-[#999] focus:border-navy focus:outline-none";
+  "h-9 w-full rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] text-[#1c1d22] placeholder:text-[#8a8c95] hover:border-[#c9c9c4] focus:border-[#1c1d22] focus:outline-none";
 
 type FormValues = {
   careerType: CareerType | null;
@@ -85,7 +86,7 @@ export function CareerManagementForm() {
       <Shell>
         <div
           aria-label="로그인 상태 확인 중"
-          className="h-80 w-full max-w-[600px] animate-pulse rounded-lg bg-[#eee]"
+          className="h-80 w-full max-w-[600px] animate-pulse rounded-md bg-[#f6f6f4]"
         />
       </Shell>
     );
@@ -103,7 +104,7 @@ export function CareerManagementForm() {
             await refresh();
             setRetrying(false);
           }}
-          className="mt-6 h-11 w-full"
+          className="mt-4 h-9"
         >
           {retrying ? "확인 중..." : "다시 시도"}
         </Button>
@@ -115,7 +116,7 @@ export function CareerManagementForm() {
     return (
       <Notice title="로그인이 필요합니다">
         <p>경력 구분과 관심 직무·기업은 로그인 후 저장할 수 있어요.</p>
-        <Button asChild className="mt-6 h-11 w-full">
+        <Button asChild className="mt-4 h-9">
           <Link href={ROUTES.auth}>회원가입/로그인</Link>
         </Button>
       </Notice>
@@ -192,7 +193,7 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
         <Shell>
           <div
             aria-label="저장한 정보 불러오는 중"
-            className="h-80 w-full max-w-[600px] animate-pulse rounded-lg bg-[#eee]"
+            className="h-80 w-full max-w-[600px] animate-pulse rounded-md bg-[#f6f6f4]"
           />
         </Shell>
       );
@@ -206,7 +207,7 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
             setLoadError("");
             setReloadKey((key) => key + 1);
           }}
-          className="mt-6 h-11 w-full"
+          className="mt-4 h-9"
         >
           다시 시도
         </Button>
@@ -297,20 +298,20 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
 
   return (
     <Shell>
-      <h1 className="sr-only">이력 · 관심기업 관리</h1>
-      <div className="flex w-full max-w-[600px] flex-col gap-6">
+      <h2 className="sr-only">이력 · 관심기업 관리</h2>
+      <div className="flex w-full max-w-[600px] flex-col">
         <section
           aria-label="학력·경력 관리 안내"
-          className="rounded-lg border border-[#ddd] bg-white px-5 py-6 shadow-sm md:px-8"
+          className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2.5"
         >
-          <p className="text-sm text-[#555]">
+          <p className="text-[13px] text-[#5c5e68]">
             학력·경력은 내 이력·첨부자료의 지원용 이력에서 관리해요.
           </p>
           <Link
             href={ROUTES.careerProfile}
-            className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary"
+            className="mt-1 inline-flex items-center gap-1 text-[13px] font-semibold text-[#0e7596] hover:underline"
           >
-            지원용 이력으로 이동 <ArrowRight aria-hidden className="size-4" />
+            지원용 이력으로 이동 <ArrowRight aria-hidden className="size-3.5" />
           </Link>
         </section>
 
@@ -318,8 +319,10 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
           <div
             role={feedback.type === "saved" ? "status" : "alert"}
             className={cn(
-              "rounded-lg px-4 py-3 text-sm",
-              feedback.type === "saved" ? "bg-accent text-navy" : "bg-red-50 text-red-800",
+              "mt-3 rounded-md border border-[#ececea] px-3.5 py-2 text-[13px]",
+              feedback.type === "saved"
+                ? "bg-[#eaf5f1] text-[#1f7a63]"
+                : "bg-[#fbeeea] text-[#b0452f]",
             )}
           >
             <p>{feedback.message}</p>
@@ -327,7 +330,7 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
               <button
                 type="button"
                 onClick={() => void loadLatest()}
-                className="mt-2 font-semibold underline"
+                className="mt-1 font-semibold underline"
               >
                 최신 내용 불러오기 (입력한 내용은 사라져요)
               </button>
@@ -354,22 +357,22 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
                   })
                 }
                 className={cn(
-                  "flex h-12 items-center justify-between rounded border px-4 text-left text-[#333]",
+                  "flex h-9 items-center justify-between rounded-md border px-3 text-left text-[13px] text-[#1c1d22]",
                   values.careerType === type.value
-                    ? "border-primary bg-accent font-semibold"
-                    : "border-[#ddd] bg-white hover:bg-[#fafafa]",
+                    ? "border-[#1c1d22] bg-[#f6f6f4] font-semibold"
+                    : "border-[#e2e2de] bg-white hover:border-[#c9c9c4] hover:bg-[#f6f6f4]",
                 )}
               >
                 {type.label}
                 {values.careerType === type.value && (
-                  <Check aria-hidden className="size-5 text-primary" />
+                  <Check aria-hidden className="size-4 text-[#1c1d22]" />
                 )}
               </button>
             ))}
           </div>
 
           {values.careerType && values.careerType !== "NEW" && (
-            <div className="mt-6">
+            <div className="mt-5">
               <Label htmlFor="career-years">총 경력</Label>
               <select
                 id="career-years"
@@ -428,23 +431,23 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
             className={FIELD}
           />
           {companyError && (
-            <p id="career-company-error" role="alert" className="mt-2 text-sm text-red-700">
+            <p id="career-company-error" role="alert" className="mt-2 text-[13px] text-[#b0452f]">
               {companyError}
             </p>
           )}
-          <p className="mt-6 mb-3 font-semibold text-[#333]">
-            관심 기업 <span className="text-primary">{values.companies.length}</span>
+          <p className="mt-5 mb-2 text-[13px] font-semibold text-[#5c5e68]">
+            관심 기업 <span className="text-[#0e7596]">{values.companies.length}</span>
           </p>
           {values.companies.length === 0 ? (
-            <p className="rounded border border-dashed border-[#ddd] py-6 text-center text-sm text-[#999]">
+            <p className="rounded-md border border-dashed border-[#e2e2de] py-5 text-center text-[13px] text-[#8a8c95]">
               관심 기업을 추가해 주세요.
             </p>
           ) : (
-            <ul className="flex flex-wrap gap-2">
+            <ul className="flex flex-wrap gap-1.5">
               {values.companies.map((company) => (
                 <li
                   key={company}
-                  className="flex items-center gap-1 rounded-full border border-[#ddd] bg-white py-1.5 pr-2 pl-3 text-sm text-[#333]"
+                  className="flex items-center gap-1 rounded-full border border-[#e2e2de] bg-white py-1 pr-1.5 pl-3 text-[13px] text-[#1c1d22]"
                 >
                   {company}
                   <button
@@ -453,9 +456,9 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
                     onClick={() =>
                       update({ companies: values.companies.filter((item) => item !== company) })
                     }
-                    className="rounded-full p-0.5 hover:bg-[#f5f5f5]"
+                    className="rounded-full p-0.5 hover:bg-[#f6f6f4]"
                   >
-                    <X aria-hidden className="size-4 text-[#999]" />
+                    <X aria-hidden className="size-3.5 text-[#8a8c95]" />
                   </button>
                 </li>
               ))}
@@ -467,13 +470,13 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
       {/* PC: 오른쪽 고정 메뉴, 모바일: 하단 저장 버튼 */}
       <nav
         aria-label="이력 항목 바로가기"
-        className="sticky top-[76px] ml-6 hidden h-fit w-[160px] flex-col gap-1 rounded-lg border border-[#ddd] bg-white p-3 lg:flex"
+        className="sticky top-[68px] ml-8 hidden h-fit w-[160px] flex-col gap-0.5 border-l border-[#ececea] pl-4 lg:flex"
       >
         {SECTIONS.map((section) => (
           <a
             key={section.id}
             href={`#${section.id}`}
-            className="rounded px-3 py-2 text-sm text-[#555] hover:bg-[#fafafa] hover:text-[#222]"
+            className="rounded-[5px] px-2.5 py-1.5 text-[13px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
           >
             {section.label}
           </a>
@@ -482,19 +485,19 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
           type="button"
           disabled={!dirty || saving}
           onClick={() => void save()}
-          className="mt-2 h-10 font-bold"
+          className="mt-3 h-9"
         >
           {saveLabel}
         </Button>
-        {saveHint && <p className="px-1 text-center text-xs text-[#777]">{saveHint}</p>}
+        {saveHint && <p className="mt-1 text-xs text-[#8a8c95]">{saveHint}</p>}
       </nav>
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ddd] bg-white p-3 lg:hidden">
-        {saveHint && <p className="mb-2 text-center text-xs text-[#777]">{saveHint}</p>}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ececea] bg-white px-5 py-3 lg:hidden">
+        {saveHint && <p className="mb-2 text-center text-xs text-[#8a8c95]">{saveHint}</p>}
         <Button
           type="button"
           disabled={!dirty || saving}
           onClick={() => void save()}
-          className="h-12 w-full text-base font-bold"
+          className="h-9 w-full"
         >
           {saveLabel}
         </Button>
@@ -505,19 +508,23 @@ function CareerInterestEditor({ ownerId }: { ownerId: string }) {
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-1 justify-center bg-[#fafafa] px-4 pt-6 pb-28 md:pb-20">
-      {children}
+    <div className="flex flex-1 flex-col bg-white">
+      <PageHead title="이력 · 첨부" />
+      <div className="flex flex-1 px-5 pt-5 pb-28 md:pb-20">{children}</div>
     </div>
   );
 }
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-1 items-center justify-center bg-[#fafafa] px-4 py-16">
-      <section className="w-full max-w-[520px] rounded-lg border border-[#ddd] bg-white p-6 text-center text-sm text-[#555] shadow-sm sm:p-8">
-        <h1 className="mb-4 text-xl font-bold text-[#222]">{title}</h1>
-        {children}
-      </section>
+    <div className="flex flex-1 flex-col bg-white">
+      <PageHead title="이력 · 첨부" />
+      <div className="flex flex-1 items-center justify-center px-5 pb-24">
+        <section className="w-full max-w-[420px] text-center text-[13px] leading-6 text-[#5c5e68]">
+          <h2 className="mb-2 text-[15px] font-semibold text-[#1c1d22]">{title}</h2>
+          {children}
+        </section>
+      </div>
     </div>
   );
 }
@@ -537,12 +544,12 @@ function Section({
     <section
       id={id}
       aria-labelledby={`${id}-heading`}
-      className="scroll-mt-[76px] rounded-lg border border-[#ddd] bg-white px-5 py-8 shadow-sm md:px-8 md:py-10"
+      className="scroll-mt-[60px] border-b border-[#ececea] py-6"
     >
-      <h2 id={`${id}-heading`} className="text-xl font-bold text-[#222]">
+      <h2 id={`${id}-heading`} className="text-[15px] font-semibold text-[#1c1d22]">
         {title}
       </h2>
-      <p className="mt-2 mb-8 text-sm whitespace-pre-line text-[#777]">{subtitle}</p>
+      <p className="mt-1 mb-4 text-[13px] whitespace-pre-line text-[#5c5e68]">{subtitle}</p>
       {children}
     </section>
   );
@@ -550,7 +557,7 @@ function Section({
 
 function Label({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
   return (
-    <label htmlFor={htmlFor} className="mb-2 block font-semibold text-[#333]">
+    <label htmlFor={htmlFor} className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]">
       {children}
     </label>
   );
@@ -572,35 +579,37 @@ function DutyPicker({
 
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between">
-        <p className="font-semibold text-[#333]">
-          {label} <span className="text-primary">{selected.length}</span>
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-[13px] font-semibold text-[#5c5e68]">
+          {label} <span className="text-[#0e7596]">{selected.length}</span>
         </p>
         <button
           type="button"
           onClick={() => onChange([])}
-          className="flex items-center gap-1 text-sm text-[#777] hover:text-[#333]"
+          className="flex items-center gap-1 text-xs text-[#8a8c95] hover:text-[#1c1d22]"
         >
           <RotateCcw aria-hidden className="size-3.5" />
           선택 재설정
         </button>
       </div>
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
         {JOB_CATEGORIES.map((duty) => {
           const checked = selected.includes(duty);
           return (
             <li key={duty}>
               <label
                 className={cn(
-                  "flex h-11 cursor-pointer items-center gap-2 rounded border px-3 text-sm",
-                  checked ? "border-primary bg-accent text-[#222]" : "border-[#eee] text-[#555]",
+                  "flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-[13px]",
+                  checked
+                    ? "border-[#1c1d22] bg-[#f6f6f4] text-[#1c1d22]"
+                    : "border-[#e2e2de] text-[#5c5e68] hover:border-[#c9c9c4]",
                 )}
               >
                 <input
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggle(duty)}
-                  className="size-4 accent-primary"
+                  className="size-3.5 accent-[#1c1d22]"
                 />
                 {duty}
               </label>

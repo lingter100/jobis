@@ -85,7 +85,7 @@ export function AdminAiUsageViewer() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">AI 이용 현황</h1>
+      <h1 className="text-[15px] font-semibold text-navy">AI 이용 현황</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         회원별·날짜별 AI 초안·첨삭 사용 횟수예요(한국 시간 기준, 결과를 받았거나 모델 응답 후 실패한
         요청, ADR-0157). 요청 내용은 저장하지 않아요. 조회 기간은 최대 31일이고, 조회는 개인정보
@@ -94,9 +94,9 @@ export function AdminAiUsageViewer() {
 
       <form
         onSubmit={submit}
-        className="mt-6 flex flex-wrap items-end gap-3 rounded border border-[#e5e5e5] bg-white p-4"
+        className="mt-6 flex flex-wrap items-end gap-3 rounded border border-[#ececea] bg-white p-4"
       >
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">시작일</span>
           <Input
             type="date"
@@ -105,7 +105,7 @@ export function AdminAiUsageViewer() {
             className="h-9 w-40"
           />
         </label>
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">종료일</span>
           <Input
             type="date"
@@ -114,7 +114,7 @@ export function AdminAiUsageViewer() {
             className="h-9 w-40"
           />
         </label>
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">회원</span>
           <Input
             value={draft.query}
@@ -123,7 +123,7 @@ export function AdminAiUsageViewer() {
             className="h-9 w-48"
           />
         </label>
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">작업</span>
           <NativeSelect
             value={draft.taskType ?? ""}
@@ -142,23 +142,23 @@ export function AdminAiUsageViewer() {
         <Button type="submit">조회</Button>
       </form>
 
-      <div className="mt-4 overflow-x-auto rounded border border-[#e5e5e5] bg-white">
+      <div className="mt-4 overflow-x-auto rounded border border-[#ececea] bg-white">
         {error && (
-          <p role="alert" className="px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
             {error}
           </p>
         )}
         {!error && !loaded && (
-          <p className="px-4 py-10 text-center text-sm text-[#777]">불러오는 중…</p>
+          <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">불러오는 중…</p>
         )}
         {!error && loaded && items.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-[#777]">
+          <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">
             해당 기간의 사용 기록이 없어요.
           </p>
         )}
         {items.length > 0 && (
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="border-b border-[#e5e5e5] bg-[#fafafa] text-xs text-[#666]">
+            <thead className="border-b border-[#ececea] bg-[#f6f6f4] text-xs text-[#5c5e68]">
               <tr>
                 <th className="px-4 py-2 font-medium">날짜</th>
                 <th className="px-4 py-2 font-medium">회원</th>
@@ -170,20 +170,20 @@ export function AdminAiUsageViewer() {
               {items.map((item) => (
                 <tr
                   key={`${item.usageDate}-${item.memberId}-${item.taskType}`}
-                  className="border-b border-[#f0f0f0] last:border-b-0"
+                  className="border-b border-[#f0f0ee] last:border-b-0"
                 >
-                  <td className="px-4 py-2 whitespace-nowrap text-[#333]">{item.usageDate}</td>
-                  <td className="px-4 py-2 text-[#333]">
+                  <td className="px-4 py-2 whitespace-nowrap text-[#1c1d22]">{item.usageDate}</td>
+                  <td className="px-4 py-2 text-[#1c1d22]">
                     <Link
                       href={ROUTES.adminUserView(item.memberId)}
                       className="text-primary underline underline-offset-2"
                     >
                       {item.nickname}
                     </Link>
-                    <span className="ml-2 text-xs text-[#888]">{item.maskedEmail}</span>
+                    <span className="ml-2 text-xs text-[#8a8c95]">{item.maskedEmail}</span>
                   </td>
-                  <td className="px-4 py-2 text-[#333]">{AI_TASK_LABEL[item.taskType]}</td>
-                  <td className="px-4 py-2 text-right font-semibold text-[#222]">
+                  <td className="px-4 py-2 text-[#1c1d22]">{AI_TASK_LABEL[item.taskType]}</td>
+                  <td className="px-4 py-2 text-right font-semibold text-[#1c1d22]">
                     {item.requestCount}회
                   </td>
                 </tr>
@@ -192,12 +192,12 @@ export function AdminAiUsageViewer() {
           </table>
         )}
         {items.length > 0 && (
-          <p className="border-t border-[#e5e5e5] px-4 py-2 text-right text-xs text-[#666]">
+          <p className="border-t border-[#ececea] px-4 py-2 text-right text-xs text-[#5c5e68]">
             보이는 {items.length}행 합계 {total}회
           </p>
         )}
         {hasNext && (
-          <div className="border-t border-[#e5e5e5] p-3 text-center">
+          <div className="border-t border-[#ececea] p-3 text-center">
             <Button variant="outline" size="sm" onClick={() => void loadMore()}>
               더 보기
             </Button>

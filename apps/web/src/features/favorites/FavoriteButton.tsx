@@ -19,7 +19,7 @@ export function FavoriteButton({
   const selected = favorites.ids.has(postingId);
   const pending = favorites.pending.has(postingId);
   const classes = cn(
-    "inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-[#ddd] bg-white p-2 text-sm text-[#555] disabled:opacity-50",
+    "inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-[#d8d8d4] bg-white p-2 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4] disabled:opacity-50",
     className,
   );
   if (favorites.authStatus === "guest") {

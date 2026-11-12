@@ -2,15 +2,15 @@ import { EVENT_LABEL, type CalendarEventType } from "@/features/recruit-calendar
 import { cn } from "@/lib/utils";
 
 const BADGE_STYLE: Record<CalendarEventType, string> = {
-  start: "bg-primary text-white",
-  end: "bg-navy text-white",
-  rolling: "bg-mint text-navy",
+  start: "bg-[#e6f1f5] text-[#0e7596]",
+  end: "bg-[#fbeeea] text-[#b0452f]",
+  rolling: "bg-[#e4f3ee] text-[#1c7a6a]",
 };
 
 const DOT_STYLE: Record<CalendarEventType, string> = {
-  start: "bg-primary",
-  end: "bg-navy",
-  rolling: "bg-mint",
+  start: "bg-[#0e7596]",
+  end: "bg-[#b0452f]",
+  rolling: "bg-[#2c9d82]",
 };
 
 const LABEL_NAME: Record<CalendarEventType, string> = {
@@ -25,7 +25,7 @@ export function EventBadge({ type, className }: { type: CalendarEventType; class
     <span
       aria-label={LABEL_NAME[type]}
       className={cn(
-        "flex size-[18px] shrink-0 items-center justify-center rounded-[4px] text-[11px] leading-none font-bold",
+        "flex size-[18px] shrink-0 items-center justify-center rounded-[4px] text-[11px] leading-none font-semibold",
         BADGE_STYLE[type],
         className,
       )}

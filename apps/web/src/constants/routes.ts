@@ -4,6 +4,12 @@ export type SupportTab = "notice" | "faq" | "inquiry";
 /** 화면 경로. 링크·메뉴는 문자열 대신 이 상수를 사용한다. */
 export const ROUTES = {
   home: "/",
+  /** 로그인 후 첫 화면. 지원을 상태별로 묶어 보여 준다. */
+  today: "/today",
+  /** 단추 한 번으로 문항 확인부터 입력까지 잇는 화면 */
+  applyRun: "/apply-run",
+  /** 담은 공고부터 입력 확인까지 모든 지원의 표 */
+  status: "/status",
   calendar: "/calendar",
   jobs: "/jobs",
   favorites: "/favorites",

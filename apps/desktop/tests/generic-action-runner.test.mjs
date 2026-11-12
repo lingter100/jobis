@@ -8,6 +8,25 @@ import { AgentClient } from '../src/agent-client.mjs';
 import { genericActionTransport,runGenericActionJob } from '../src/generic-action-runner.mjs';
 import { genericHash,genericDigest,genericPlanDigest } from '../src/generic-action-policy.mjs';
 
+test('결과 보고 뒤 늦은 heartbeat 거절은 보관할 브라우저의 취소 신호가 아니다',async t=>{
+  const expiresAt=new Date(Date.now()+60000).toISOString(),device={deviceId:randomUUID(),ownerId:'7',expiresAt};
+  const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',applicationUrl:'https://example.com/form',expiresAt};
+  const program={id:randomUUID(),ownerId:'7',jobId:job.id,deviceId:device.deviceId,origin:'https://example.com',expiresAt,
+    inputAuthorized:true,submissionAuthorized:false,materialScopeHash:'a'.repeat(64),allowedActions:['fill'],maxSteps:10,approvedMaterials:[]};
+  let tick,rejectHeartbeat,started,signal;
+  const pending=new Promise((_,reject)=>rejectHeartbeat=reject),entered=new Promise(resolve=>started=resolve);
+  t.mock.method(globalThis,'setInterval',callback=>{tick=callback;return 1;});
+  t.mock.method(globalThis,'clearInterval',()=>{});
+  await assert.rejects(runGenericActionJob({job,device,assertOwner:async()=>{},
+    store:{read:async()=>null,write:async()=>{}},transport:{program:async()=>program,result:async()=>({accepted:true})},
+    jobs:{event:async()=>{started();return pending;}},
+    openPage:async(_input,abort)=>{signal=abort;tick();await entered;throw Error('PC_INPUT_FORM_NOT_READY');}
+  }),/PC_INPUT_FORM_NOT_READY/);
+  rejectHeartbeat(Error('INPUT_JOB_STATE_CHANGED'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(signal.aborted,false);
+});
+
 test('첫 관찰 전 실패도 승인 프로그램의 첨부 분모와 오류를 보존한다',async()=>{
   const expiresAt=new Date(Date.now()+60000).toISOString(),device={deviceId:randomUUID(),ownerId:'7',expiresAt};
   const job={id:randomUUID(),deviceId:device.deviceId,ownerId:'7',state:'observing',executionMode:'generic-action.v1',
@@ -51,10 +70,10 @@ test('결과 보고 거절은 원래 실행 오류와 분리하고 failed 계약
 
 test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 완료 입력 재실행을 막는다',async()=>{
   let saved=0,storedName='';
-  const html=(value=storedName,optional=false)=>`<label>Name<input ${optional?'':'required'} name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label>${optional?'<label hidden>Hidden<input></label><label>Disabled<input disabled></label>':''}<button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
+  const html=(value=storedName,optional=false)=>`<label>Name<input ${optional?'':'required'} name="name" value="${value}" oninput="window.testInputWrites=(window.testInputWrites??0)+1"></label>${optional?'<label hidden>Hidden<input></label><label>Disabled<input disabled></label>':''}<button type="button" onclick="window.testNextClicks=(window.testNextClicks??0)+1;this.remove()">Next</button><button type="button" onclick="fetch('/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:document.querySelector('input').value})})">Save draft</button>`;
   const server=createServer((request,response)=>{if(request.method==='POST'){const chunks=[];request.on('data',chunk=>chunks.push(chunk));
     request.on('end',()=>{storedName=JSON.parse(Buffer.concat(chunks)).name;saved++;response.end('{}');});}
-    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/optional'?html('',true):request.url==='/empty'?html(''):html());}});
+    else{response.setHeader('content-type','text/html;charset=utf-8');response.end(request.url==='/radio'?'<label>A<input type="radio" name="choice" value="a"></label><label>B<input type="radio" name="choice" value="b"></label>':request.url==='/optional'?html('',true):request.url==='/empty'?html(''):html());}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port,expiresAt=new Date(Date.now()+120000).toISOString();
   const device={deviceId:'11111111-1111-4111-8111-111111111111',ownerId:'7',credential:'mock-device-credential',expiresAt};
@@ -103,7 +122,9 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
   const jobs={async event(){return {id:job.id,ownerId:'7',deviceId:device.deviceId,state:'observing'};}};
   const browser=await chromium.launch({headless:true,executablePath:process.env.JOBIS_TEST_BROWSER??fileURLToPath(new URL('../browser/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});
   let opens=0,readbacks=0;
-  const openPage=async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);return {page,close:()=>context.close()};};
+  // 첫 시나리오는 단일 단계 저장이다. 아래 다단계 시나리오에서는 Next를 그대로 검증한다.
+  const openPage=async()=>{opens++;const context=await browser.newContext(),page=await context.newPage();await page.goto(job.applicationUrl);
+    await page.getByRole('button',{name:'Next',exact:true}).evaluate(e=>e.remove());return {page,close:()=>context.close()};};
   const openReadback=async()=>{readbacks++;const context=await browser.newContext(),page=await context.newPage();
     await context.route('**/*',route=>route.request().method()==='GET'?route.continue():route.abort());await page.goto(job.applicationUrl);
     return {page,audit:()=>({readOnly:true,allowedWriteRequests:0,blockedWriteRequests:0}),close:()=>context.close()};};
@@ -120,6 +141,8 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(observationRecord.request.elements.some(row=>Object.hasOwn(row,'value')),false);
     assert.equal(JSON.stringify(observationRecord).includes(job.leaseToken),false);
     assert.equal(JSON.stringify(observationRecord).includes(device.credential),false);
+    assert.deepEqual(observationRecord.response,{observationHash:genericDigest(currentObservation.elements),
+      modelRef:'mock-policy-not-trained-model',suggestion:{action:'click',element_ref:currentObservation.elements.find(item=>item.name==='Save draft').ref},approvedMaterialOrder:[]});
     assert.equal(journal.suggestionHttpRequests,3);
     assert.equal(journal.saveRecoveries.length,1);assert.equal(journal.saveRecoveries[0].writeDispatched,false);
     const before=structuredClone(journal),requestCount=requests.length;
@@ -142,6 +165,9 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     assert.equal(stoppedResults[0].completion.coverage.existingUnverifiedFields,1);
     assert.equal(stoppedResults[0].completion.coverage.confirmedFields,0);
     assert.equal(stoppedResults[0].completion.coverage.wholeFormComplete,false);
+    const stoppedJournal=entries.get('generic-job-'+stoppedJob.id);
+    assert.equal(stoppedJournal.receipts.length,0);
+    assert.deepEqual(entries.get(stoppedJournal.latestObservationKey).response.suggestion,{action:'done',element_ref:null});
     // 다음 화면으로 떠나기 전에 기존 원문 대조를 요청하고, 일치 확인은 재입력 없이 ACK한다.
     const comparisonJob={...job,id:randomUUID()};let comparisonCalls=0,comparisonWrites,comparisonClicks;
     const compared=await runGenericActionJob({...args,job:comparisonJob,
@@ -187,20 +213,59 @@ test('앱 클라이언트·중앙 계약 목업·보호 기록을 연결하고 �
     const optionalJournal=entries.get('generic-job-'+optionalJob.id);
     assert.equal(optionalJournal.completion.coverage.observedFields,1);assert.equal(optionalJournal.completion.coverage.unavailableFields,1);
     assert.equal(optionalJournal.receipts.length,1);assert.equal(optionalJournal.optionalNoMaterial.length,1);
-    // 계속 저장만 고르는 모델은 두 번까지만 재판단하며 실행 권한·쓰기·완료 입력을 만들지 않는다.
-    const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0;
+    // 빈 선택 칸의 불확실성은 다른 항목 관찰을 막지 않지만 저장/완료 승격도 하지 않는다.
+    const uncertainJob={...job,id:randomUUID(),applicationUrl:origin+'/optional'};let uncertainCalls=0,uncertainWrites;
+    await runGenericActionJob({...args,job:uncertainJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(uncertainJob.applicationUrl);
+        return{page,close:async()=>{uncertainWrites=await page.evaluate(()=>window.testInputWrites??0);await context.close();}};},
+      transport:{program:async()=>({...program,jobId:uncertainJob.id}),
+        suggest:async(_device,input,body)=>{uncertainCalls++;
+          if(uncertainCalls===2)assert.equal(JSON.parse(body.history.at(-1)).result,'optional_field_matching_deferred');
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+            sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+            suggestion:uncertainCalls===1?{action:'fill',element_ref:body.elements.find(row=>row.name==='Name').ref}:{action:'needs_user_input',element_ref:null}};},
+        resolve:async()=>{throw Object.assign(Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});},
+        authorize:async()=>{throw Error('UNCERTAIN_MUST_NOT_WRITE');},
+        result:async()=>({accepted:true})}});
+    const uncertainJournal=entries.get('generic-job-'+uncertainJob.id);
+    assert.equal(uncertainCalls,2);assert.equal(uncertainWrites,0);
+    assert.equal(uncertainJournal.completion.coverage.ambiguousFields,1);assert.equal(uncertainJournal.completion.blocked,true);
+    assert.equal(uncertainJournal.optionalNoMaterial[0].reason,'WEB_ACTION_MATERIAL_UNCERTAIN');
+    const radioJob={...job,id:randomUUID(),applicationUrl:origin+'/radio'};let radioCalls=0,selectedRadio;
+    await runGenericActionJob({...args,job:radioJob,
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(radioJob.applicationUrl);
+        return{page,close:async()=>{selectedRadio=await page.locator('input:checked').getAttribute('value');await context.close();}};},
+      transport:{program:async()=>({...program,jobId:radioJob.id,allowedActions:['click','check','done']}),
+        suggest:async(_device,input,body)=>{radioCalls++;
+          if(radioCalls===2)assert.equal(JSON.parse(body.history.at(-1)).result,'selected_option_does_not_match_approved_material');
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,
+            sequence:body.sequence,observationHash:genericDigest(body.elements),inputAuthorized:false,submissionAuthorized:false,
+            suggestion:radioCalls===3?{action:'done',element_ref:null}:{action:'check',element_ref:body.elements.find(row=>row.name===(radioCalls===1?'A':'B')).ref}};},
+        resolve:async()=>{if(radioCalls===1)throw Object.assign(Error('WEB_ACTION_BOOLEAN_UNCONFIRMED'),{code:'WEB_ACTION_BOOLEAN_UNCONFIRMED'});
+          return{...material,jobId:radioJob.id,kind:'profile',text:'B',sha256:genericHash('B')};},
+        authorize:async(_device,_job,body)=>({leaseId:'radio',requestSha256:genericPlanDigest(body.plan),expiresAt:new Date(Date.now()+30000).toISOString(),requests:[]}),
+        receipt:async(_device,_job,body)=>({accepted:true,operationId:body.receipt.operationId,receiptSha256:genericPlanDigest(body.receipt),persisted:false,submissionAuthorized:false}),result:async()=>({accepted:true})}});
+    assert.equal(radioCalls,3);assert.equal(selectedRadio,'b');
+    const radioJournal=entries.get('generic-job-'+radioJob.id);assert.equal(radioJournal.receipts.length,1);
+    assert.equal(radioJournal.optionReconsiderations.length,1);assert.equal(radioJournal.optionReconsiderations[0].writeDispatched,false);
+    // 거절한 저장을 후보에서 제외하며 모델이 이전 ref를 다시 내도 실행 권한을 만들지 않는다.
+    const blockedJob={...job,id:randomUUID(),applicationUrl:origin+'/empty'};let blockedSuggestions=0,blockedResults=0,blockedSaveRef;
     await assert.rejects(runGenericActionJob({...args,job:blockedJob,
-      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(blockedJob.applicationUrl);return{page,close:()=>context.close()};},
+      openPage:async()=>{const context=await browser.newContext(),page=await context.newPage();await page.goto(blockedJob.applicationUrl);
+        await page.getByRole('button',{name:'Next',exact:true}).evaluate(e=>e.remove());return{page,close:()=>context.close()};},
       transport:{program:async()=>({...program,jobId:blockedJob.id}),
-        suggest:async(_device,input,body)=>{blockedSuggestions++;return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
+        suggest:async(_device,input,body)=>{blockedSuggestions++;
+          if(blockedSuggestions===1)blockedSaveRef=body.elements.find(row=>row.name==='Save draft').ref;
+          else assert.equal(body.elements.some(row=>row.name==='Save draft'),false);
+          return{contractVersion:'web-action-suggestion.v1',jobId:input.id,
           siteSessionId:body.siteSessionId,pageRevision:body.pageRevision,sequence:body.sequence,observationHash:genericDigest(body.elements),
-          inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'click',element_ref:body.elements.find(row=>row.name==='Save draft').ref}};},
+          inputAuthorized:false,submissionAuthorized:false,suggestion:{action:'click',element_ref:blockedSaveRef}};},
         authorize:async()=>{throw Error('BLOCKED_SAVE_MUST_NOT_AUTHORIZE');},
         result:async()=>{blockedResults++;return{accepted:true};},
-      }}),/PC_GENERIC_INCOMPLETE_FORM/);
-    assert.equal(blockedSuggestions,3);assert.equal(blockedResults,1);assert.equal(saved,1);
+      }}),/PC_GENERIC_TARGET_UNKNOWN/);
+    assert.equal(blockedSuggestions,2);assert.equal(blockedResults,1);assert.equal(saved,1);
     const blockedJournal=entries.get('generic-job-'+blockedJob.id);
-    assert.equal(blockedJournal.saveRecoveries.length,2);assert.equal(blockedJournal.receipts.length,0);
+    assert.equal(blockedJournal.saveRecoveries.length,1);assert.equal(blockedJournal.receipts.length,0);
     for(const cause of ['uncertain_material','login_required','scope_changed']){
       const guardedJob={...job,id:randomUUID(),applicationUrl:origin+(cause==='login_required'?'/login':'/empty')};let calls=0;const failures=[];
       await assert.rejects(runGenericActionJob({...args,job:guardedJob,

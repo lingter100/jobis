@@ -9,10 +9,10 @@ export function CompanyLogoTile({ company }: { company: CompanySummary }) {
   return (
     <Link
       href={ROUTES.comingSoon}
-      className="flex h-[100px] flex-col items-center justify-center border border-[#eee] bg-white px-2 hover:bg-[#fafafa]"
+      className="flex h-[100px] flex-col items-center justify-center border border-[#ececea] bg-white px-2 hover:bg-[#f6f6f4]"
     >
-      <CompanyLogo companyName={company.name} className="mb-2 h-12 w-16 text-lg" />
-      <span className="max-w-full truncate text-sm text-[#333]">{company.name}</span>
+      <CompanyLogo companyName={company.name} className="mb-2 h-12 w-16 text-[15px]" />
+      <span className="max-w-full truncate text-sm text-[#1c1d22]">{company.name}</span>
     </Link>
   );
 }

@@ -23,7 +23,7 @@ import {
 import { materialFileError, materialInputError, normalizeMaterialInput } from "../validation";
 
 const field =
-  "w-full min-w-0 rounded-lg border border-[#dbe2e8] bg-white px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:bg-[#f5f7f9]";
+  "w-full min-w-0 rounded-md border border-[#e2e2de] bg-white px-3 py-2 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22] disabled:bg-[#f6f6f4]";
 
 function initialInput(
   item?: CareerMaterial,
@@ -226,7 +226,10 @@ export function MaterialFormDialog({
           <fieldset disabled={busy} className="min-w-0 space-y-5">
             {mode !== "replace" && (
               <div>
-                <label htmlFor="material-category" className="mb-1.5 block text-sm font-semibold">
+                <label
+                  htmlFor="material-category"
+                  className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
+                >
                   자료 종류
                 </label>
                 <select
@@ -236,9 +239,12 @@ export function MaterialFormDialog({
                   disabled={mode === "edit" && item?.category !== "OTHER"}
                   onChange={(event) => changeCategory(event.target.value as MaterialCategory)}
                 >
-                  {MATERIAL_CATEGORIES.filter((category) =>
-                    mode !== "edit" || item?.category !== "OTHER" ||
-                    category.value === "OTHER" || category.value === "LANGUAGE_TEST",
+                  {MATERIAL_CATEGORIES.filter(
+                    (category) =>
+                      mode !== "edit" ||
+                      item?.category !== "OTHER" ||
+                      category.value === "OTHER" ||
+                      category.value === "LANGUAGE_TEST",
                   ).map((category) => (
                     <option key={category.value} value={category.value}>
                       {category.label}
@@ -246,35 +252,35 @@ export function MaterialFormDialog({
                   ))}
                 </select>
                 {mode === "edit" && item?.category === "OTHER" && (
-                  <p className="mt-1 text-xs text-[#666]">
+                  <p className="mt-1 text-xs text-[#8a8c95]">
                     어학 성적표라면 종류를 바로잡을 수 있어요. 첨부파일은 그대로 유지돼요.
                   </p>
                 )}
               </div>
             )}
             {mode !== "edit" && (
-              <div className="rounded-xl border border-dashed border-[#b8cdd9] bg-[#f7fafc] p-4">
+              <div className="rounded-md border border-dashed border-[#d8d8d4] bg-[#f6f6f4] p-4">
                 <label
                   htmlFor="material-file"
-                  className="mb-2 flex items-center gap-2 text-sm font-semibold"
+                  className="mb-2 flex items-center gap-2 text-[13px] font-semibold"
                 >
-                  <FileUp className="size-5 text-primary" aria-hidden />
+                  <FileUp className="size-4 text-[#5c5e68]" aria-hidden />
                   {mode === "replace" ? "새 첨부파일" : "첨부파일"}{" "}
-                  <span className="text-xs font-normal text-[#666]">필수</span>
+                  <span className="text-xs font-normal text-[#b0452f]">필수</span>
                 </label>
                 <input
                   key={fileInputKey}
                   id="material-file"
                   type="file"
                   accept={input.category === "PHOTO" ? ".jpg,.jpeg,.png" : ".pdf,.jpg,.jpeg,.png"}
-                  className="block w-full min-w-0 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-white file:px-3 file:py-2 file:text-sm file:font-semibold file:text-primary"
+                  className="block w-full min-w-0 text-[13px] text-[#5c5e68] file:mr-3 file:h-8 file:rounded-md file:border file:border-solid file:border-[#d8d8d4] file:bg-white file:px-3 file:text-[13px] file:font-semibold file:text-[#1c1d22]"
                   onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
                 />
-                <p className="mt-2 text-xs text-[#6b7785]">
+                <p className="mt-2 text-xs text-[#8a8c95]">
                   {input.category === "PHOTO" ? "JPG, PNG" : "PDF, JPG, PNG"} · 파일당 최대 10 MB
                 </p>
                 {file && (
-                  <p className="mt-2 text-sm break-all text-primary">
+                  <p className="mt-2 text-[13px] break-all text-[#1c1d22]">
                     {file.name} · {fileSize(file.size)}
                   </p>
                 )}
@@ -283,8 +289,11 @@ export function MaterialFormDialog({
             {mode !== "replace" && (
               <>
                 <div>
-                  <label htmlFor="material-title" className="mb-1.5 block text-sm font-semibold">
-                    자료 제목 <span className="text-xs font-normal text-[#666]">필수</span>
+                  <label
+                    htmlFor="material-title"
+                    className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
+                  >
+                    자료 제목 <span className="text-xs font-normal text-[#b0452f]">필수</span>
                   </label>
                   <input
                     id="material-title"
@@ -301,7 +310,7 @@ export function MaterialFormDialog({
                     <div>
                       <label
                         htmlFor="material-issuer"
-                        className="mb-1.5 block text-sm font-semibold"
+                        className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
                       >
                         {input.category === "AWARD" ? "주최·수여기관" : "발급기관"}
                       </label>
@@ -318,7 +327,7 @@ export function MaterialFormDialog({
                       <div>
                         <label
                           htmlFor="material-occurred"
-                          className="mb-1.5 block text-sm font-semibold"
+                          className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
                         >
                           {materialDateLabel(input.category)}
                         </label>
@@ -334,7 +343,7 @@ export function MaterialFormDialog({
                         <div>
                           <label
                             htmlFor="material-expires"
-                            className="mb-1.5 block text-sm font-semibold"
+                            className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
                           >
                             만료일
                           </label>
@@ -353,7 +362,7 @@ export function MaterialFormDialog({
                       <div>
                         <label
                           htmlFor="material-number"
-                          className="mb-1.5 block text-sm font-semibold"
+                          className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
                         >
                           자격번호
                         </label>
@@ -371,7 +380,10 @@ export function MaterialFormDialog({
                 )}
                 {input.category === "PORTFOLIO" && (
                   <div>
-                    <label htmlFor="material-link" className="mb-1.5 block text-sm font-semibold">
+                    <label
+                      htmlFor="material-link"
+                      className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
+                    >
                       관련 링크
                     </label>
                     <input
@@ -388,7 +400,7 @@ export function MaterialFormDialog({
                 <div>
                   <label
                     htmlFor="material-description"
-                    className="mb-1.5 block text-sm font-semibold"
+                    className="mb-1.5 block text-[13px] font-medium text-[#5c5e68]"
                   >
                     설명·메모
                   </label>
@@ -403,7 +415,7 @@ export function MaterialFormDialog({
                   />
                 </div>
                 {input.category === "PHOTO" && (
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2 text-[13px]">
                     <input
                       type="checkbox"
                       checked={input.isPrimary}
@@ -419,7 +431,10 @@ export function MaterialFormDialog({
             )}
           </fieldset>
           {error && (
-            <div role="alert" className="rounded-lg bg-[#fff4f0] p-3 text-sm text-[#9b3c26]">
+            <div
+              role="alert"
+              className="rounded-md bg-[#fbeeea] px-3.5 py-2.5 text-[13px] text-[#b0452f]"
+            >
               {error}
               {conflict && (
                 <Button
@@ -434,9 +449,9 @@ export function MaterialFormDialog({
                 </Button>
               )}
               {latest && (
-                <div className="space-y-3 rounded-lg border border-[#d5e5ed] bg-[#f3f8fb] p-4 text-sm">
+                <div className="mt-2 space-y-3 rounded-md border border-[#ececea] bg-white p-3.5 text-[13px] text-[#1c1d22]">
                   <p className="font-semibold">서버에 저장된 최신 내용</p>
-                  <dl className="space-y-1 break-words text-[#5e7484]">
+                  <dl className="space-y-1 break-words text-[#5c5e68]">
                     <div>
                       <dt className="inline font-medium">제목: </dt>
                       <dd className="inline">{latest.title}</dd>
@@ -510,7 +525,7 @@ export function MaterialFormDialog({
                       </Button>
                     </div>
                   ) : latest.deletedAt ? (
-                    <p className="text-[#9b3c26]">
+                    <p className="text-[#b0452f]">
                       다른 창에서 삭제한 자료입니다. 목록의 휴지통에서 확인해 주세요.
                     </p>
                   ) : (
@@ -549,7 +564,7 @@ export function MaterialFormDialog({
               )}
             </div>
           )}
-          <div className="flex justify-end gap-2 border-t border-[#eef0f2] pt-4">
+          <div className="flex justify-end gap-2 border-t border-[#f0f0ee] pt-4">
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
               취소
             </Button>

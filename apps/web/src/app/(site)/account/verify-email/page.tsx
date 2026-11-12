@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function EmailVerificationPage() {
   return (
-    <Suspense fallback={<div className="flex flex-1 bg-[#fafafa]" />}>
+    <Suspense fallback={<div className="flex flex-1 bg-white" />}>
       <EmailVerificationConfirm />
     </Suspense>
   );

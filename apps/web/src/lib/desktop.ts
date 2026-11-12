@@ -48,7 +48,8 @@ export type AutomationInteractionRequest = { jobId: string; controlId: string; r
 export type AutomationInteractionAvailable = AutomationInteractionRequest & {
   available: true;
   kind: "generic_input" | "generic_question";
-  state: "ai_running" | "pause_requested" | "user_control" | "resuming" | "needs_review" | "closed";
+  state: "ai_running" | "paused" | "pause_requested" | "user_control" | "resuming" | "needs_review" | "closed";
+  executionPaused?: boolean;
   reasonCode?: string;
 };
 export type AutomationInteractionState = {
@@ -59,6 +60,7 @@ export type AutomationInteractionState = {
   revision?: number;
   kind?: AutomationInteractionAvailable["kind"];
   state?: AutomationInteractionAvailable["state"];
+  executionPaused?: boolean;
 } | AutomationInteractionAvailable;
 
 export type InputInterruption = {

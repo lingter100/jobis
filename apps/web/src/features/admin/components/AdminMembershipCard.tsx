@@ -19,10 +19,10 @@ import { WON } from "@/features/membership/format";
 import { formatDateTime } from "@/lib/date";
 
 const STATE_STYLE: Record<MembershipPeriod["state"], string> = {
-  ACTIVE: "bg-primary/10 text-primary",
-  SCHEDULED: "bg-navy/10 text-navy",
-  ENDED: "bg-[#f2f4f7] text-[#666]",
-  REVOKED: "bg-red-50 text-red-700",
+  ACTIVE: "bg-[#f1f1ee] text-primary",
+  SCHEDULED: "bg-[#f1f1ee] text-navy",
+  ENDED: "bg-[#f1f1ee] text-[#5c5e68]",
+  REVOKED: "bg-[#fbeeea] text-[#b0452f]",
 };
 
 /**
@@ -56,15 +56,15 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
   const membership = data?.memberId === memberId ? data.value : null;
 
   return (
-    <div className="rounded border border-[#e5e5e5] bg-white p-5">
+    <div className="rounded border border-[#ececea] bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold text-navy">멤버십</h2>
+        <h2 className="text-[15px] font-semibold text-navy">멤버십</h2>
         {membership && (
           <span
             className={
               membership.plan === "PLUS"
-                ? "inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-sm font-semibold text-primary"
-                : "rounded bg-[#f2f4f7] px-2 py-0.5 text-sm font-semibold text-[#555]"
+                ? "inline-flex items-center gap-1 rounded bg-[#f1f1ee] px-2 py-0.5 text-sm font-semibold text-primary"
+                : "rounded bg-[#f1f1ee] px-2 py-0.5 text-sm font-semibold text-[#5c5e68]"
             }
           >
             {membership.plan === "PLUS" && <Crown aria-hidden className="size-4" />}
@@ -74,15 +74,15 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="mt-3 rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
-      {!membership && !error && <p className="mt-3 text-sm text-[#777]">불러오는 중…</p>}
+      {!membership && !error && <p className="mt-3 text-sm text-[#5c5e68]">불러오는 중…</p>}
 
       {membership && (
         <>
-          <p className="mt-2 text-sm text-[#555]">
+          <p className="mt-2 text-sm text-[#5c5e68]">
             {membership.plan === "PLUS" && membership.plusEndsAt
               ? `${formatDateTime(membership.plusEndsAt)}까지 PLUS`
               : "FREE 등급이에요."}
@@ -90,11 +90,12 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
 
           <GrantForm memberId={memberId} onDone={reload} />
 
-          <h3 className="mt-6 text-sm font-bold text-[#333]">
-            이용 기간 <span className="font-normal text-[#888]">{membership.periods.length}건</span>
+          <h3 className="mt-6 text-sm font-semibold text-[#1c1d22]">
+            이용 기간{" "}
+            <span className="font-normal text-[#8a8c95]">{membership.periods.length}건</span>
           </h3>
           {membership.periods.length === 0 ? (
-            <p className="py-3 text-sm text-[#777]">이용 기간이 없어요.</p>
+            <p className="py-3 text-sm text-[#5c5e68]">이용 기간이 없어요.</p>
           ) : (
             <ul className="mt-1">
               {membership.periods.map((period) => (
@@ -103,27 +104,30 @@ export function AdminMembershipCard({ memberId }: { memberId: number }) {
             </ul>
           )}
 
-          <h3 className="mt-6 text-sm font-bold text-[#333]">
-            결제 내역 <span className="font-normal text-[#888]">{membership.orders.length}건</span>
+          <h3 className="mt-6 text-sm font-semibold text-[#1c1d22]">
+            결제 내역{" "}
+            <span className="font-normal text-[#8a8c95]">{membership.orders.length}건</span>
           </h3>
-          <p className="text-xs text-[#888]">모든 결제는 테스트 결제이며 실제로 청구되지 않아요.</p>
+          <p className="text-xs text-[#8a8c95]">
+            모든 결제는 테스트 결제이며 실제로 청구되지 않아요.
+          </p>
           {membership.orders.length === 0 ? (
-            <p className="py-3 text-sm text-[#777]">결제 내역이 없어요.</p>
+            <p className="py-3 text-sm text-[#5c5e68]">결제 내역이 없어요.</p>
           ) : (
             <ul className="mt-1">
               {membership.orders.map((order) => (
                 <li
                   key={order.orderId}
-                  className="flex flex-wrap items-center gap-2 border-b border-[#f0f0f0] py-2 text-sm last:border-b-0"
+                  className="flex flex-wrap items-center gap-2 border-b border-[#f0f0ee] py-2 text-sm last:border-b-0"
                 >
-                  <span className="text-[#333]">{order.orderName}</span>
+                  <span className="text-[#1c1d22]">{order.orderName}</span>
                   {order.testPayment && (
-                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
+                    <span className="rounded bg-[#f6f6f4] px-1.5 py-0.5 text-xs text-[#5c5e68]">
                       테스트 결제
                     </span>
                   )}
-                  <span className="text-[#555]">{WON.format(order.amount)}원</span>
-                  <span className="ml-auto text-xs text-[#777]">
+                  <span className="text-[#5c5e68]">{WON.format(order.amount)}원</span>
+                  <span className="ml-auto text-xs text-[#5c5e68]">
                     {ORDER_STATUS_LABELS[order.status]} ·{" "}
                     {formatDateTime(order.approvedAt ?? order.createdAt)}
                     {order.method && ` · ${order.method}`}
@@ -165,14 +169,14 @@ function GrantForm({ memberId, onDone }: { memberId: number; onDone: () => Promi
   };
 
   return (
-    <form onSubmit={submit} className="mt-4 rounded bg-[#fafafa] p-3">
-      <p className="text-sm font-semibold text-[#333]">PLUS 기간 부여</p>
-      <p className="text-xs text-[#888]">
+    <form onSubmit={submit} className="mt-4 rounded bg-[#f6f6f4] p-3">
+      <p className="text-sm font-semibold text-[#1c1d22]">PLUS 기간 부여</p>
+      <p className="text-xs text-[#8a8c95]">
         결제 없이 부여하며, 이미 PLUS면 남은 기간 뒤에 이어 붙어요.
       </p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
-        <label className="text-sm text-[#333]">
-          <span className="block text-xs text-[#666]">일수 (1~365)</span>
+        <label className="text-sm text-[#1c1d22]">
+          <span className="block text-xs text-[#5c5e68]">일수 (1~365)</span>
           <Input
             type="number"
             min={1}
@@ -183,8 +187,8 @@ function GrantForm({ memberId, onDone }: { memberId: number; onDone: () => Promi
             className="h-9 w-24"
           />
         </label>
-        <label className="min-w-[200px] flex-1 text-sm text-[#333]">
-          <span className="block text-xs text-[#666]">사유 (감사 로그에 남아요)</span>
+        <label className="min-w-[200px] flex-1 text-sm text-[#1c1d22]">
+          <span className="block text-xs text-[#5c5e68]">사유 (감사 로그에 남아요)</span>
           <Input
             required
             maxLength={500}
@@ -201,7 +205,7 @@ function GrantForm({ memberId, onDone }: { memberId: number; onDone: () => Promi
       {message && (
         <p
           role={message.error ? "alert" : "status"}
-          className={`mt-2 text-sm ${message.error ? "text-red-700" : "text-primary"}`}
+          className={`mt-2 text-sm ${message.error ? "text-[#b0452f]" : "text-primary"}`}
         >
           {message.text}
         </p>
@@ -244,16 +248,16 @@ function PeriodRow({
   };
 
   return (
-    <li className="border-b border-[#f0f0f0] py-2 text-sm last:border-b-0">
+    <li className="border-b border-[#f0f0ee] py-2 text-sm last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATE_STYLE[period.state]}`}>
           {PERIOD_STATE_LABEL[period.state]}
         </span>
-        <span className="text-[#333]">{PERIOD_SOURCE_LABEL[period.source]}</span>
-        <span className="text-[#555]">
+        <span className="text-[#1c1d22]">{PERIOD_SOURCE_LABEL[period.source]}</span>
+        <span className="text-[#5c5e68]">
           {formatDateTime(period.startsAt)} ~ {formatDateTime(period.endsAt)}
         </span>
-        <span className="text-xs text-[#888]">AI 요청 {period.aiRequestCount}회</span>
+        <span className="text-xs text-[#8a8c95]">AI 요청 {period.aiRequestCount}회</span>
         {revocable && !open && (
           <Button
             type="button"
@@ -267,7 +271,7 @@ function PeriodRow({
         )}
       </div>
       {period.revokedAt && (
-        <p className="mt-0.5 text-xs text-red-700">
+        <p className="mt-0.5 text-xs text-[#b0452f]">
           {period.revokeReason ? REVOKE_REASON_LABEL[period.revokeReason] : "회수"}{" "}
           {formatDateTime(period.revokedAt)}
         </p>
@@ -294,7 +298,7 @@ function PeriodRow({
             취소
           </Button>
           {error && (
-            <p role="alert" className="w-full text-xs text-red-700">
+            <p role="alert" className="w-full text-xs text-[#b0452f]">
               {error}
             </p>
           )}

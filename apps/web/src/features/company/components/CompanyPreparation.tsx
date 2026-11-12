@@ -109,17 +109,17 @@ export function CompanyPreparation({
     setStatus("메모 파일 내려받기를 시작했습니다.");
   }
   return (
-    <section className="rounded-lg border border-primary/20 bg-accent/20 p-4 sm:p-5">
+    <section className="border-t border-[#ececea] pt-5">
       <div className="mb-4 flex items-start gap-2">
-        <FilePenLine className="mt-0.5 size-5 shrink-0 text-primary" />
+        <FilePenLine className="mt-0.5 size-4 shrink-0 text-[#8a8c95]" />
         <div>
-          <h3 className="font-semibold">이 기업에 지원하기 전에</h3>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          <h3 className="text-[13px] font-semibold text-[#5c5e68]">이 기업에 지원하기 전에</h3>
+          <p className="mt-1 text-xs leading-5 text-[#8a8c95]">
             기업 사실을 나의 경험과 연결해 지원동기를 준비하세요.
           </p>
         </div>
       </div>
-      <div className="space-y-3 text-sm">
+      <div className="space-y-3 text-[13px] text-[#5c5e68]">
         <label className="block font-medium" htmlFor={`company-reason-${company.id}`}>
           1. 관심 있는 사업과 지원 이유
           <textarea
@@ -132,7 +132,7 @@ export function CompanyPreparation({
             maxLength={2000}
             rows={2}
             placeholder="어떤 제품·사업에 관심이 있으며, 왜 이 기업인가요?"
-            className="mt-1.5 block w-full resize-y rounded border border-input bg-white p-3 text-sm font-normal focus:outline-primary"
+            className="mt-1.5 block w-full resize-y rounded-md border border-[#e2e2de] bg-white px-3 py-2 text-[13px] leading-6 font-normal text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
           />
         </label>
         <label className="block font-medium" htmlFor={`company-experience-${company.id}`}>
@@ -147,7 +147,7 @@ export function CompanyPreparation({
             maxLength={3000}
             rows={2}
             placeholder="관련 프로젝트에서 맡은 역할·행동·성과를 적어보세요."
-            className="mt-1.5 block w-full resize-y rounded border border-input bg-white p-3 text-sm font-normal focus:outline-primary"
+            className="mt-1.5 block w-full resize-y rounded-md border border-[#e2e2de] bg-white px-3 py-2 text-[13px] leading-6 font-normal text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
           />
         </label>
         <label className="block font-medium" htmlFor={`company-evidence-${company.id}`}>
@@ -162,39 +162,39 @@ export function CompanyPreparation({
             maxLength={2000}
             rows={2}
             placeholder="공고의 필수 역량, 직무 소개·채용 페이지의 주소와 확인 날짜"
-            className="mt-1.5 block w-full resize-y rounded border border-input bg-white p-3 text-sm font-normal focus:outline-primary"
+            className="mt-1.5 block w-full resize-y rounded-md border border-[#e2e2de] bg-white px-3 py-2 text-[13px] leading-6 font-normal text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
           />
         </label>
       </div>
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">
+      <p className="mt-3 text-xs leading-5 text-[#8a8c95]">
         이 메모는 서버에 저장되지 않습니다. 창을 닫기 전에 복사하거나 내려받으세요.
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           onClick={copyMemo}
-          className="inline-flex items-center gap-1.5 rounded bg-primary px-3 py-2 text-xs font-medium text-white"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#1c1d22] px-3 text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           <Copy className="size-3.5" />
           기업 자료와 메모 복사
         </button>
         <button
           onClick={downloadMemo}
-          className="inline-flex items-center gap-1.5 rounded border border-border bg-white px-3 py-2 text-xs"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           <Download className="size-3.5" />
           메모 내려받기
         </button>
         <Link
           href={ROUTES.coverLetterNew}
-          className="inline-flex items-center gap-1.5 rounded border border-border bg-white px-3 py-2 text-xs"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           자소서 직접 작성 <ExternalLink className="size-3.5" />
         </Link>
       </div>
-      <p role="status" className="mt-2 text-xs text-primary">
+      <p role="status" className="mt-2 text-xs text-[#1f7a63]">
         {status}
       </p>
-      <p className="text-[11px] leading-5 text-muted-foreground">
+      <p className="text-[11px] leading-5 text-[#8a8c95]">
         자소서 편집기에는 자동 입력되지 않습니다. 복사한 메모를 참고해 직접 작성하세요.
       </p>
     </section>
@@ -204,26 +204,28 @@ export function CompanyPreparation({
 export function CompanySources({ company }: { company: Company }) {
   return (
     <section>
-      <h3 className="mb-3 font-semibold">직무·인재상·복지를 알아볼 공식 채널</h3>
+      <h3 className="mb-3 text-[13px] font-semibold text-[#5c5e68]">
+        직무·인재상·복지를 알아볼 공식 채널
+      </h3>
       <div className="grid gap-2 sm:grid-cols-2">
         {company.website && (
           <a
             href={company.website}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded border border-border p-4 hover:bg-muted/30"
+            className="rounded-md border border-[#ececea] px-3.5 py-3 hover:bg-[#f6f6f4]"
           >
-            <span className="flex items-center justify-between text-sm font-medium">
+            <span className="flex items-center justify-between text-[13px] font-semibold text-[#1c1d22]">
               기업 공식 홈페이지
               <ExternalLink className="size-3.5" />
             </span>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            <p className="mt-1 text-xs leading-5 text-[#8a8c95]">
               대표 제품·서비스, 사업 방향, 인재상과 채용 메뉴를 확인하세요.
             </p>
           </a>
         )}
       </div>
-      <p className="mt-2 text-xs leading-5 text-muted-foreground">
+      <p className="mt-1 text-xs leading-5 text-[#8a8c95]">
         공식 홈페이지의 채용·인재 메뉴에서 직무 소개, 인재상, 채용 절차와 복리후생을 확인하세요.
       </p>
     </section>
@@ -252,7 +254,7 @@ export function CompanyBusinessAreas({ subsidiaries }: { subsidiaries: Subsidiar
             setArea("");
             setCount(6);
           }}
-          className={`rounded-full border px-3 py-1 text-xs ${!area ? "border-primary bg-accent text-primary" : "border-border"}`}
+          className={`rounded-full border px-3 py-1 text-xs ${!area ? "border-[#1c1d22] bg-[#1c1d22] font-semibold text-white" : "border-[#e2e2de] text-[#5c5e68] hover:bg-[#f6f6f4]"}`}
         >
           전체 {subsidiaries.length}
         </button>
@@ -264,7 +266,7 @@ export function CompanyBusinessAreas({ subsidiaries }: { subsidiaries: Subsidiar
               setArea(label);
               setCount(6);
             }}
-            className={`rounded-full border px-3 py-1 text-xs ${area === label ? "border-primary bg-accent text-primary" : "border-border"}`}
+            className={`rounded-full border px-3 py-1 text-xs ${area === label ? "border-[#1c1d22] bg-[#1c1d22] font-semibold text-white" : "border-[#e2e2de] text-[#5c5e68] hover:bg-[#f6f6f4]"}`}
           >
             {label} {total}
           </button>
@@ -281,29 +283,29 @@ export function CompanyBusinessAreas({ subsidiaries }: { subsidiaries: Subsidiar
           setCount(6);
         }}
         placeholder="기업명 또는 사업내용으로 좁혀보기"
-        className="mb-3 h-9 w-full rounded border border-input px-3 text-sm outline-primary"
+        className="mb-3 h-9 w-full rounded-md border border-[#e2e2de] px-3 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
       />
-      <p className="mb-2 text-xs text-muted-foreground">
+      <p className="mb-2 text-xs text-[#8a8c95]">
         검색 결과 {filtered.length}곳 · 건수는 조회된 종속기업 수이며 사업 비중을 뜻하지 않습니다.
       </p>
-      <ul className="divide-y divide-border rounded border border-border px-4">
+      <ul className="divide-y divide-[#f0f0ee] border-y border-[#f0f0ee]">
         {filtered.slice(0, count).map((sub) => (
           <li key={sub.name} className="py-3">
             <h4 className="text-sm font-semibold">{sub.name}</h4>
-            {sub.business && <p className="mt-1 text-sm">{sub.business}</p>}
-            {sub.address && <p className="mt-1 text-xs text-muted-foreground">{sub.address}</p>}
+            {sub.business && <p className="mt-1 text-[13px] text-[#5c5e68]">{sub.business}</p>}
+            {sub.address && <p className="mt-1 text-xs text-[#8a8c95]">{sub.address}</p>}
           </li>
         ))}
       </ul>
       {!filtered.length && (
-        <p className="py-4 text-center text-sm text-muted-foreground">
+        <p className="py-4 text-center text-[13px] text-[#8a8c95]">
           조건에 맞는 종속기업이 없습니다.
         </p>
       )}
       {count < filtered.length && (
         <button
           onClick={() => setCount((value) => value + 6)}
-          className="mt-3 rounded border border-border px-4 py-2 text-xs"
+          className="mt-3 h-9 rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           사업 관련 기업 더 보기
         </button>

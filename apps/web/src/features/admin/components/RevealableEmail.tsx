@@ -47,7 +47,7 @@ export function RevealableEmail({
           가리기
         </Button>
       )}
-      {error && <span className="text-xs text-red-700">{error}</span>}
+      {error && <span className="text-xs text-[#b0452f]">{error}</span>}
     </span>
   );
 }

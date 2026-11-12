@@ -128,9 +128,9 @@ export function CommentSection({
   return (
     <section
       aria-labelledby="community-comments-title"
-      className="mt-8 border-t border-[#e5e5e5] pt-6"
+      className="mt-8 border-t border-[#ececea] pt-6"
     >
-      <h2 id="community-comments-title" className="mb-4 font-semibold text-[#222]">
+      <h2 id="community-comments-title" className="mb-4 text-[13px] font-semibold text-[#5c5e68]">
         댓글 {commentCount.toLocaleString("ko-KR")}
       </h2>
 
@@ -148,34 +148,34 @@ export function CommentSection({
           className="[field-sizing:fixed] min-h-20 resize-y"
         />
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-[#999]">
+          <span className="text-xs text-[#8a8c95]">
             {body.length.toLocaleString("ko-KR")}/
             {COMMUNITY_LIMITS.commentMax.toLocaleString("ko-KR")}
           </span>
           <button
             type="submit"
             disabled={submitting}
-            className="h-9 rounded bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+            className="h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
           >
             {submitting ? "등록 중…" : "등록"}
           </button>
         </div>
         {error && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-[#b0452f]">
             {error}
           </p>
         )}
       </form>
 
       {current === null && !loadFailed && (
-        <div aria-label="댓글 불러오는 중" className="h-16 animate-pulse rounded bg-[#f5f5f5]" />
+        <div aria-label="댓글 불러오는 중" className="h-16 animate-pulse rounded bg-[#f6f6f4]" />
       )}
-      {loadFailed && <p className="text-sm text-[#999]">댓글을 불러오지 못했어요.</p>}
+      {loadFailed && <p className="text-sm text-[#8a8c95]">댓글을 불러오지 못했어요.</p>}
       {current && current.items.length === 0 && (
-        <p className="py-6 text-center text-sm text-[#999]">첫 댓글을 남겨 보세요.</p>
+        <p className="py-6 text-center text-sm text-[#8a8c95]">첫 댓글을 남겨 보세요.</p>
       )}
       {current && current.items.length > 0 && (
-        <ul className="divide-y divide-[#f0f0f0]">
+        <ul className="divide-y divide-[#f0f0ee]">
           {current.items.map((comment) => (
             <li key={comment.id} className="py-4">
               <div className="mb-1.5 flex items-center gap-3">
@@ -186,7 +186,7 @@ export function CommentSection({
                     signedIn
                     onBlocked={() => router.replace(ROUTES.community)}
                   />
-                  <span className="shrink-0 text-[13px] text-[#999]">
+                  <span className="shrink-0 text-[13px] text-[#8a8c95]">
                     ·{" "}
                     <time dateTime={comment.createdAt}>
                       {formatRelativeTime(comment.createdAt, current.fetchedAt)}
@@ -195,7 +195,7 @@ export function CommentSection({
                 </div>
                 <ContentMenu target={{ type: "COMMENT", id: comment.id }} author={comment.author} />
               </div>
-              <p className="leading-relaxed break-words whitespace-pre-line text-[#333]">
+              <p className="text-sm leading-6 break-words whitespace-pre-line text-[#1c1d22]">
                 {comment.body}
               </p>
             </li>
@@ -207,7 +207,7 @@ export function CommentSection({
           type="button"
           onClick={loadMore}
           disabled={loadingMore}
-          className="mt-2 h-10 w-full rounded border border-[#e5e5e5] text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+          className="mt-2 h-9 w-full rounded-md border border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95]"
         >
           {loadingMore ? "불러오는 중…" : "댓글 더 보기"}
         </button>

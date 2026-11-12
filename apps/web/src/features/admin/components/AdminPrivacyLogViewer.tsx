@@ -75,7 +75,7 @@ export function AdminPrivacyLogViewer() {
     return (
       <section className="flex flex-col items-center px-6 py-20 text-center">
         <ShieldAlert aria-hidden className="size-10 text-mint" />
-        <h1 className="mt-4 text-xl font-bold text-navy">최고 관리자만 쓸 수 있어요</h1>
+        <h1 className="mt-4 text-[15px] font-semibold text-navy">최고 관리자만 쓸 수 있어요</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           개인정보 조회 기록 점검은 최고 관리자에게 요청해 주세요.
         </p>
@@ -133,7 +133,7 @@ function LogList() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">개인정보 조회 기록</h1>
+      <h1 className="text-[15px] font-semibold text-navy">개인정보 조회 기록</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         회원 목록·상세 조회, 전체 이메일 보기, 문의 상세 열람이 기록돼요. 월 1회 이상 점검하세요.
         기록은 2년 보관 후 삭제되고, 고치거나 지울 수 없어요.
@@ -141,9 +141,9 @@ function LogList() {
 
       <form
         onSubmit={submit}
-        className="mt-6 flex flex-wrap items-end gap-3 rounded border border-[#e5e5e5] bg-white p-4"
+        className="mt-6 flex flex-wrap items-end gap-3 rounded border border-[#ececea] bg-white p-4"
       >
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">시작일</span>
           <Input
             type="date"
@@ -152,7 +152,7 @@ function LogList() {
             className="h-9 w-40"
           />
         </label>
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">종료일</span>
           <Input
             type="date"
@@ -161,7 +161,7 @@ function LogList() {
             className="h-9 w-40"
           />
         </label>
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">관리자</span>
           <NativeSelect
             value={draft.adminId === null ? "" : String(draft.adminId)}
@@ -180,7 +180,7 @@ function LogList() {
             ))}
           </NativeSelect>
         </label>
-        <label className="space-y-1 text-sm text-[#333]">
+        <label className="space-y-1 text-sm text-[#1c1d22]">
           <span className="block">업무</span>
           <NativeSelect
             value={draft.action ?? ""}
@@ -202,18 +202,20 @@ function LogList() {
         <Button type="submit">조회</Button>
       </form>
 
-      <div className="mt-4 overflow-x-auto rounded border border-[#e5e5e5] bg-white">
+      <div className="mt-4 overflow-x-auto rounded border border-[#ececea] bg-white">
         {error && (
-          <p role="alert" className="px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
             {error}
           </p>
         )}
         {!error && items.length === 0 && (
-          <p className="px-4 py-10 text-center text-sm text-[#777]">해당 기간의 기록이 없어요.</p>
+          <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">
+            해당 기간의 기록이 없어요.
+          </p>
         )}
         {items.length > 0 && (
           <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-[#e5e5e5] bg-[#fafafa] text-xs text-[#666]">
+            <thead className="border-b border-[#ececea] bg-[#f6f6f4] text-xs text-[#5c5e68]">
               <tr>
                 <th className="px-4 py-2 font-medium">일시</th>
                 <th className="px-4 py-2 font-medium">관리자</th>
@@ -224,17 +226,17 @@ function LogList() {
             </thead>
             <tbody>
               {items.map((log) => (
-                <tr key={log.id} className="border-b border-[#f0f0f0] last:border-b-0">
-                  <td className="px-4 py-2 whitespace-nowrap text-[#333]">
+                <tr key={log.id} className="border-b border-[#f0f0ee] last:border-b-0">
+                  <td className="px-4 py-2 whitespace-nowrap text-[#1c1d22]">
                     {formatDateTime(log.createdAt)}
                   </td>
-                  <td className="px-4 py-2 text-[#333]">
+                  <td className="px-4 py-2 text-[#1c1d22]">
                     {log.adminNickname ?? `관리자 #${log.adminId}`}
                   </td>
-                  <td className="px-4 py-2 text-[#333]">
+                  <td className="px-4 py-2 text-[#1c1d22]">
                     {PRIVACY_ACCESS_ACTION_LABEL[log.action]}
                   </td>
-                  <td className="px-4 py-2 text-[#555]">
+                  <td className="px-4 py-2 text-[#5c5e68]">
                     {log.targetType === "MEMBER" && log.targetId !== null && (
                       <Link
                         href={ROUTES.adminUserView(log.targetId)}
@@ -245,17 +247,19 @@ function LogList() {
                     )}
                     {log.targetType === "INQUIRY" && <span>문의 #{log.targetId}</span>}
                     {describeDetail(log) && (
-                      <span className="ml-2 text-xs text-[#888]">{describeDetail(log)}</span>
+                      <span className="ml-2 text-xs text-[#8a8c95]">{describeDetail(log)}</span>
                     )}
                   </td>
-                  <td className="px-4 py-2 font-mono text-xs text-[#555]">{log.clientIp ?? "-"}</td>
+                  <td className="px-4 py-2 font-mono text-xs text-[#5c5e68]">
+                    {log.clientIp ?? "-"}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
         {hasNext && (
-          <div className="border-t border-[#e5e5e5] p-3 text-center">
+          <div className="border-t border-[#ececea] p-3 text-center">
             <Button variant="outline" size="sm" onClick={() => void loadMore()}>
               더 보기
             </Button>

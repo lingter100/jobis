@@ -7,7 +7,8 @@ import { InputJobClient } from "./input-job-client.mjs";
 import { ApprovedInputClient } from "./approved-input-client.mjs";
 import { runInputJob } from "./input-job-runner.mjs";
 import { openInputPage, openInputLogin, openInputReadback, openInteractiveInputReadback } from "./input-page-browser.ts";
-import { InputSiteSessions,captureInputState,inputSessionPolicy } from "./input-site-session.mjs";
+import {restorePausedMrsAuthentication} from './mrs-paused-authentication.mjs';
+import { InputSiteSessions,captureInputState,inputSessionPolicy,inputReadbackState } from "./input-site-session.mjs";
 import { openAuthenticatedInput } from "./input-authentication.mjs";
 import { captureInputPage } from "./approved-input-page.mjs";
 import { DraftJobClient } from "./draft-job-client.mjs";
@@ -44,6 +45,8 @@ export class PcAgent {
   private contexts=new Map<string,BrowserContext>();
   private timer:ReturnType<typeof setTimeout>|null=null;
   private stopped=false;private cycling=false;private controller:AbortController|null=null;
+  private cycleIdle:Promise<void>|null=null;
+  private resumePending=false;
   private statusValue={state:"starting",message:"PC 연결을 준비하고 있어요.",connectionCode:"",ownerId:"",lastJob:""};
   private client=new AgentClient(WEB_ORIGIN);
   private inputJobs=new InputJobClient(this.client);
@@ -96,15 +99,48 @@ export class PcAgent {
     return this.pausedGeneric.status({device:this.device,job,assertOwner:()=>this.checkAppOwner()});
   }
   async resumeGenericInput(job:any){
+    if(this.stopped||!this.device||this.resumePending||
+      this.cycling&&(!this.cycleIdle||!this.pausedGeneric.occupied))throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
+    this.resumePending=true;
+    try{
+    // 보존된 작업의 주기적 연결 확인만 기다린다. 실행 중 입력이나 다른 재개와 합류하지 않는다.
+    if(this.cycleIdle){
+      let timeout:ReturnType<typeof setTimeout>|undefined;
+      try{await Promise.race([this.cycleIdle,new Promise<never>((_resolve,reject)=>{
+        timeout=setTimeout(()=>reject(Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED')),30000);
+      })]);}finally{if(timeout)clearTimeout(timeout);}
+    }
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
-    const device=this.device,controller=new AbortController();this.cycling=true;this.controller=controller;
+    const device=this.device,controller=new AbortController();let reservation:any;this.cycling=true;this.controller=controller;
     if(this.timer)clearTimeout(this.timer);
     try{
-      const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner()});
+      reservation=await this.interaction.reserveResume(job.id,{ownerId:device.ownerId,assertCurrent:async()=>{
+        await this.checkAppOwner();
+        if(this.stopped||controller.signal.aborted||this.device?.deviceId!==device.deviceId||this.device?.ownerId!==device.ownerId||
+          job.ownerId!==device.ownerId||job.deviceId!==device.deviceId||!['needs_review','observing'].includes(job.state)||
+          !(Date.now()<Date.parse(job.expiresAt))||!(Date.now()<Date.parse(device.expiresAt)))throw Error('PC_INPUT_SESSION_EXPIRED');
+      }});
+      const prepared=await this.pausedGeneric.inspect({device,job,assertOwner:()=>this.checkAppOwner(),
+        transport:genericActionTransport(this.client),signal:controller.signal,assertPublicUrl:publicUrl,
+        openReadback:async({sourcePage,applicationUrl}:any)=>{
+          await this.checkAppOwner();controller.signal.throwIfAborted();
+          const baseline=await new InputSiteSessions(this.store).load(device,job.applicationUrl);
+          const current=await captureInputState(sourcePage,inputSessionPolicy(applicationUrl));
+          return openInputReadback(applicationUrl,this.executablePath,controller.signal,inputReadbackState(baseline,current,applicationUrl));
+        },
+        recoverAuthentication:(row:any)=>restorePausedMrsAuthentication({row,device,store:this.store,signal:controller.signal,
+          check:async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+            if(this.device?.deviceId!==device.deviceId||Date.now()>=Date.parse(job.expiresAt))throw Error('PC_INPUT_SESSION_EXPIRED');},
+          openLogin:(url:string,signal:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,signal,state),
+          notify:(state:string,message:string)=>this.publish(state,message)})});
       const response=await genericActionTransport(this.client).resume(device,prepared.job,prepared.proof,controller.signal);
       const retained=await this.pausedGeneric.take({device,job,assertOwner:()=>this.checkAppOwner(),response});
+      await reservation?.close();
+      this.statusValue.lastJob='기존 입력을 확인했어요. 같은 지원서에서 남은 항목을 이어서 처리합니다.';
+      this.publish('observing',this.statusValue.lastJob);
       await this.executeGenericInput(retained.job,retained);
-    }finally{this.controller=null;this.cycling=false;this.schedule(5000);}
+    }finally{await reservation?.release();this.controller=null;this.cycling=false;this.schedule(5000);}
+    }finally{this.resumePending=false;}
   }
   async resumeDraftPreparation(job:any){
     if(this.stopped||this.cycling||!this.device)throw Error('PC_INPUT_SESSION_BUSY_OR_BLOCKED');
@@ -146,7 +182,8 @@ export class PcAgent {
   }
   private schedule(ms:number){if(this.timer)clearTimeout(this.timer);if(!this.stopped)this.timer=setTimeout(()=>void this.cycle(),ms);}
   private async cycle(){
-    if(this.stopped||this.cycling)return;this.cycling=true;
+    if(this.stopped||this.cycling||this.resumePending)return;this.cycling=true;
+    let settled!:()=>void;this.cycleIdle=new Promise(resolve=>{settled=resolve;});
     try{
       await this.checkAppOwner();
       if(this.stopped)return;
@@ -174,11 +211,11 @@ export class PcAgent {
       const {job}=await this.client.claim(this.device);if(job?.jobId&&!this.stopped)await this.execute(job);
     }catch(error:any){
       if(["PC_APP_SIGNIN_REQUIRED","PC_APP_ACCOUNT_CHANGED"].includes(error.message)){
-        this.controller?.abort();await this.closeBrowsers();
+        this.controller?.abort();await this.closeBrowsers(error.message==='PC_APP_SIGNIN_REQUIRED'?'app_signin_required':'app_account_changed');
         this.publish("account_required",error.message==="PC_APP_SIGNIN_REQUIRED"?"앱에서 Jobis 계정에 로그인해 주세요.":"다른 계정에 연결된 PC입니다. 연결을 해제한 뒤 현재 계정으로 다시 연결해 주세요.");
       }else if(await clearRevokedConnection(error,()=>this.forget()))this.publish("disconnected","연결이 만료되거나 해제됐습니다. 이 PC의 채용 사이트 로그인 정보도 삭제했습니다.");
       else this.publish("offline","서버에 연결하지 못했습니다. 연결이 돌아오면 자동으로 다시 확인합니다.");
-    }finally{this.cycling=false;this.schedule(5000);}
+    }finally{this.cycling=false;this.cycleIdle=null;settled();this.schedule(5000);}
   }
   private async context(adapterId:string,startUrl:string){
     const prior=this.contexts.get(adapterId);if(prior)return prior;
@@ -228,9 +265,13 @@ export class PcAgent {
   private async executeGenericInput(job:any,resumeState?:any){
     if(this.stopped){await resumeState?.coverage.close();await resumeState?.session.close();throw Error('PC_INPUT_CANCELLED');}
     const device=this.device!,controller=new AbortController();this.controller=controller;
-    const check=async()=>{await this.checkAppOwner();controller.signal.throwIfAborted();
+    // 연결 장애 중에는 숨긴 미저장 창의 보존만 확인한다. 실행·재개 권한은 만들지 않는다.
+    const checkLocalPreservationOwner=async()=>{controller.signal.throwIfAborted();
       if(this.stopped)throw Error('PC_INPUT_CANCELLED');
-      if(this.device?.deviceId!==device.deviceId)throw new Error('PC_SESSION_OWNER_CHANGED');
+      if(this.device?.deviceId!==device.deviceId||this.device?.ownerId!==device.ownerId)throw new Error('PC_SESSION_OWNER_CHANGED');
+      if(!Number.isFinite(Date.parse(device.expiresAt))||Date.now()>=Date.parse(device.expiresAt))throw new Error('PC_SESSION_EXPIRED');};
+    const checkPreservationOwner=async()=>{await this.checkAppOwner();await checkLocalPreservationOwner();};
+    const check=async()=>{await checkPreservationOwner();
       if(Date.now()>=Date.parse(job.expiresAt))throw new Error('PC_INPUT_SESSION_EXPIRED');};
     let preview:any,interaction:any;
     const observe=(session:any)=>{try{preview=this.preview.register({ownerId:device.ownerId,jobId:job.id,kind:'generic_input',page:session.page});}catch{/* 선택적 화면 확인 실패는 실행을 막지 않는다. */}
@@ -241,26 +282,33 @@ export class PcAgent {
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
-        signal:controller.signal,assertOwner:check,assertPublicUrl:(url:string)=>publicUrl(url),
+        signal:controller.signal,assertOwner:check,assertPreservationOwner:checkPreservationOwner,
+        assertLocalPreservationOwner:checkLocalPreservationOwner,assertPublicUrl:(url:string)=>publicUrl(url),
         notify:(state:string,message:string)=>{preview?.setPhase(state==='waiting_auth'?'authentication':state==='applying'?'applying':state.includes('review')?'waiting_user':'observing');this.statusValue.lastJob=message;this.publish(state,message);},
         openReadback:async({sourcePage,applicationUrl,signal}:any)=>{
           await check();
           const baseline=await new InputSiteSessions(this.store).load(device,job.applicationUrl);
           const current=await captureInputState(sourcePage,inputSessionPolicy(applicationUrl));
-          // 입력 후 로컬 draft cache를 복제하지 않는다. 인증 쿠키만 갱신하고 이전 보호 세션을 사용한다.
-          return openInputReadback(applicationUrl,this.executablePath,signal,{...baseline,cookies:current.cookies,origins:baseline?.origins??[]});
+          return openInputReadback(applicationUrl,this.executablePath,signal,inputReadbackState(baseline,current,applicationUrl));
         },
-        openPage:async(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>)=>observe(await openAuthenticatedInput({
-          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,
+        openPage:async(input:any,signal:AbortSignal,authChanged:(waiting:boolean)=>Promise<void>,existingSession?:any)=>observe(await openAuthenticatedInput({
+          job:input,device,sessions:new InputSiteSessions(this.store),signal,authChanged,check,existingSession,
           capture:(page:Page,context:any)=>captureGenericActionPage(page,{allowedOrigin:context.allowedOrigin,
             ownerId:device.ownerId,jobId:job.id,siteSessionId:context.siteSessionId,assertCurrent:check}),
           // 보호된 읽기 컨텍스트로 시작하고 범용 실행기가 단발 요청 권한을 설치한다.
           openPage:(url:string,abort:AbortSignal,state:any)=>openInteractiveInputReadback(url,this.executablePath,abort,state),
+          openExistingReadback:(url:string,abort:AbortSignal,state:any)=>openInteractiveInputReadback(url,this.executablePath,abort,state),
           openLogin:(url:string,abort:AbortSignal,state:any)=>openInputLogin(url,this.executablePath,abort,state),
         })),
       });
     }catch{/* 실행기가 보호 기록과 중앙 실패 상태를 보존한다. 자동 재입력하지 않는다. */}
-    finally{if(this.pausedGeneric.occupied)preview?.setPhase('waiting_user');else preview?.close();await interaction?.close();this.controller=null;}
+    finally{
+      if(this.pausedGeneric.occupied){
+        preview?.setPhase('waiting_user');
+        try{await interaction?.hold();}catch{await interaction?.close();}
+      }else{preview?.close();await interaction?.close();}
+      this.controller=null;
+    }
   }
   private async executeGenericRecheck(){
     const device=this.device!,controller=new AbortController();this.controller=controller;
@@ -333,10 +381,12 @@ export class PcAgent {
       const resumed=await this.context(id,startUrl);return resumed.pages()[0];
     }};
   }
-  private async closeBrowsers(){
+  private async closeBrowsers(reason=this.stopped?'app_stopped':'connection_or_account_closed'){
+    const hadUnsaved=this.pausedGeneric.occupied;
     await this.interaction.close();
     this.preview.clear();
-    await this.pausedGeneric.close(this.stopped?'app_stopped':'connection_or_account_closed');
+    await this.pausedGeneric.close(reason);
+    if(hadUnsaved)this.statusValue.lastJob='이전 미저장 화면이 닫혔습니다. 서버 저장은 확인되지 않았으며 완료한 입력·첨부를 자동 반복하지 않습니다.';
     await this.loginBrowser?.close().catch(()=>{});this.loginBrowser=null;this.loginContext=null;
     await this.browser?.close().catch(()=>{});this.browser=null;this.contexts.clear();
   }
@@ -422,8 +472,10 @@ export class PcAgent {
   }
   async forget(){
     this.controller?.abort();await this.closeBrowsers();
-    await this.store.clear();this.device=null;
-    this.statusValue={state:"disconnected",message:"이 PC의 연결 정보와 채용 사이트 로그인 정보를 지웠어요.",connectionCode:"",ownerId:"",lastJob:""};this.changed();
+    const unreadable=this.statusValue.state==="storage_error";
+    if(unreadable)await this.store.preserveUnreadable();else await this.store.clear();
+    this.device=null;
+    this.statusValue={state:"disconnected",message:unreadable?"열지 못한 기록은 암호화된 상태로 보존했어요. 이 PC를 새로 연결해 주세요. 이전 작업을 자동으로 반복하지 않아요.":"이 PC의 연결 정보와 채용 사이트 로그인 정보를 지웠어요.",connectionCode:"",ownerId:"",lastJob:""};this.changed();
   }
   async stop(){
     this.stopped=true;if(this.timer)clearTimeout(this.timer);

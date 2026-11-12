@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { PageHead } from "@/components/layout/PageHead";
 import {
   CompanyNote,
   ExperienceNote,
@@ -13,15 +14,14 @@ export const metadata: Metadata = {
 
 export default function RoadmapPage() {
   return (
-    <div className="relative isolate flex-1 overflow-hidden">
-      <div
-        aria-hidden
-        className="absolute inset-x-0 top-0 -z-10 h-[470px] rounded-b-2xl bg-gradient-to-r from-[#fbf3e3] to-[#eef6e6] md:h-[285px]"
-      />
-      <div className="mx-auto max-w-[912px] px-4 pt-10">
-        <section className="mb-6">
-          <p className="text-[#555] md:text-lg">취업 준비 시작이 막막하다면? 🤔</p>
-          <h1 className="text-2xl font-bold text-[#333] md:text-[32px]">단계별 취준 성장 로드맵</h1>
+    <div className="flex flex-1 flex-col bg-white">
+      <PageHead title="로드맵" />
+      <div className="w-full max-w-[912px] px-5 pt-5 pb-20">
+        <section className="mb-5">
+          <p className="text-[13px] text-[#5c5e68]">취업 준비 시작이 막막하다면? 🤔</p>
+          <h2 className="mt-0.5 text-[15px] font-semibold text-[#1c1d22]">
+            단계별 취준 성장 로드맵
+          </h2>
         </section>
         <RoadmapSteps />
         <MajorJobFinder />

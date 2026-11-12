@@ -40,48 +40,48 @@ export function AdminMyAccount() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">내 계정</h1>
+      <h1 className="text-[15px] font-semibold text-navy">내 계정</h1>
       {error && (
-        <p role="alert" className="mt-4 rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="mt-4 rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded border border-[#e5e5e5] bg-white p-5">
+        <div className="rounded border border-[#ececea] bg-white p-5">
           {me ? (
             <ProfileForm me={me} onSaved={setMe} />
           ) : (
-            <p className="text-sm text-[#777]">불러오는 중…</p>
+            <p className="text-sm text-[#5c5e68]">불러오는 중…</p>
           )}
         </div>
-        <div className="rounded border border-[#e5e5e5] bg-white p-5">
+        <div className="rounded border border-[#ececea] bg-white p-5">
           <AdminPasswordForm mode="change" />
         </div>
       </div>
-      <div className="mt-6 rounded border border-[#e5e5e5] bg-white p-5">
-        <h2 className="text-lg font-bold text-navy">최근 로그인 기록</h2>
-        <p className="mt-1 text-xs text-[#888]">
+      <div className="mt-6 rounded border border-[#ececea] bg-white p-5">
+        <h2 className="text-[15px] font-semibold text-navy">최근 로그인 기록</h2>
+        <p className="mt-1 text-xs text-[#8a8c95]">
           최근 10건이에요. 모르는 로그인이 있으면 비밀번호를 바꿔 주세요.
         </p>
         {logins.length === 0 ? (
-          <p className="mt-4 text-sm text-[#777]">기록이 없어요.</p>
+          <p className="mt-4 text-sm text-[#5c5e68]">기록이 없어요.</p>
         ) : (
           <ul className="mt-3">
             {logins.map((login, index) => (
               <li
                 key={`${login.loggedInAt}-${index}`}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f0f0] py-2 text-sm last:border-b-0"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0f0ee] py-2 text-sm last:border-b-0"
               >
-                <span className="text-[#333]">{formatDateTime(login.loggedInAt)}</span>
-                <span className="text-[#555]" title={login.browser ?? undefined}>
+                <span className="text-[#1c1d22]">{formatDateTime(login.loggedInAt)}</span>
+                <span className="text-[#5c5e68]" title={login.browser ?? undefined}>
                   {describeBrowser(login.browser)}
                 </span>
                 <span
                   className={cn(
                     "rounded px-2 py-0.5 text-xs font-semibold",
                     login.status === "ACTIVE"
-                      ? "bg-primary/10 text-primary"
-                      : "bg-[#eee] text-[#666]",
+                      ? "bg-[#f1f1ee] text-primary"
+                      : "bg-[#f1f1ee] text-[#5c5e68]",
                   )}
                 >
                   {ADMIN_LOGIN_STATUS_LABEL[login.status]}
@@ -129,30 +129,30 @@ function ProfileForm({ me, onSaved }: { me: AdminMe; onSaved: (me: AdminMe) => v
   return (
     <form className="space-y-4" onSubmit={handleSubmit}>
       <div className="flex items-center gap-2">
-        <h2 className="text-lg font-bold text-navy">내 정보</h2>
-        <span className="rounded border border-navy/20 px-2 py-0.5 text-xs font-semibold text-navy">
+        <h2 className="text-[15px] font-semibold text-navy">내 정보</h2>
+        <span className="rounded border border-[#ececea] px-2 py-0.5 text-xs font-semibold text-navy">
           {ADMIN_LEVEL_LABEL[me.level]}
         </span>
       </div>
       <dl className="grid grid-cols-[88px_1fr] gap-y-2 text-sm">
-        <dt className="text-[#888]">이메일</dt>
-        <dd className="break-all text-[#333]">{me.email}</dd>
-        <dt className="text-[#888]">표시 이름</dt>
-        <dd className="text-[#333]">{me.nickname}</dd>
+        <dt className="text-[#8a8c95]">이메일</dt>
+        <dd className="break-all text-[#1c1d22]">{me.email}</dd>
+        <dt className="text-[#8a8c95]">표시 이름</dt>
+        <dd className="text-[#1c1d22]">{me.nickname}</dd>
         {!needsRealName && (
           <>
-            <dt className="text-[#888]">실명</dt>
-            <dd className="text-[#333]">
+            <dt className="text-[#8a8c95]">실명</dt>
+            <dd className="text-[#1c1d22]">
               {me.realName}
-              <span className="ml-2 text-xs text-[#888]">(수정은 최고 관리자에게 요청)</span>
+              <span className="ml-2 text-xs text-[#8a8c95]">(수정은 최고 관리자에게 요청)</span>
             </dd>
           </>
         )}
-        <dt className="text-[#888]">발급</dt>
-        <dd className="text-[#333]">{formatDateTime(me.createdAt)}</dd>
+        <dt className="text-[#8a8c95]">발급</dt>
+        <dd className="text-[#1c1d22]">{formatDateTime(me.createdAt)}</dd>
       </dl>
       {needsRealName && (
-        <label className="block space-y-1 text-sm font-medium text-[#333]">
+        <label className="block space-y-1 text-sm font-medium text-[#1c1d22]">
           <span>실명 (한 번만 입력할 수 있어요)</span>
           <Input
             value={realName}
@@ -162,7 +162,7 @@ function ProfileForm({ me, onSaved }: { me: AdminMe; onSaved: (me: AdminMe) => v
           />
         </label>
       )}
-      <label className="block space-y-1 text-sm font-medium text-[#333]">
+      <label className="block space-y-1 text-sm font-medium text-[#1c1d22]">
         <span>소속·직무</span>
         <Input
           value={department}
@@ -172,9 +172,9 @@ function ProfileForm({ me, onSaved }: { me: AdminMe; onSaved: (me: AdminMe) => v
           placeholder="운영팀 매니저"
         />
       </label>
-      <label className="block space-y-1 text-sm font-medium text-[#333]">
+      <label className="block space-y-1 text-sm font-medium text-[#1c1d22]">
         <span>
-          업무 연락처 <span className="font-normal text-[#888]">(선택)</span>
+          업무 연락처 <span className="font-normal text-[#8a8c95]">(선택)</span>
         </span>
         <Input
           type="tel"
@@ -185,12 +185,12 @@ function ProfileForm({ me, onSaved }: { me: AdminMe; onSaved: (me: AdminMe) => v
         />
       </label>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
       {message && (
-        <p role="status" className="rounded bg-mint/20 px-3 py-2 text-sm text-navy">
+        <p role="status" className="rounded bg-[#eaf5f1] px-3 py-2 text-sm text-navy">
           {message}
         </p>
       )}

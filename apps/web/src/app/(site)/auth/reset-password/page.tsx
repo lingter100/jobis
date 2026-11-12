@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="flex flex-1 bg-ivory" />}>
+    <Suspense fallback={<div className="flex flex-1 bg-white" />}>
       <PasswordResetForm />
     </Suspense>
   );

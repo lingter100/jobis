@@ -12,34 +12,31 @@ const links = [
 
 export function CalendarSidePanel() {
   return (
-    <aside className="hidden self-start rounded-3xl border border-white/80 bg-white/55 p-3 xl:block">
-      <nav aria-label="채용 메뉴" className="space-y-1">
+    <aside className="hidden border-r border-[#ececea] p-3 xl:block">
+      <nav aria-label="채용 메뉴" className="space-y-0.5">
         {links.map(({ label, href, Icon }) => (
           <Link
             key={href}
             href={href}
             aria-current={href === ROUTES.calendar ? "page" : undefined}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-4 text-sm text-[var(--calendar-blue)] transition-colors hover:bg-[var(--calendar-wash)] aria-[current=page]:bg-[var(--calendar-wash)] aria-[current=page]:font-semibold aria-[current=page]:text-[var(--calendar-blue)]"
+            className="flex h-8 items-center gap-2 rounded-[5px] px-2.5 text-[13px] text-[#5c5e68] hover:bg-[#f4f4f2] aria-[current=page]:bg-[#f1f1ee] aria-[current=page]:font-semibold aria-[current=page]:text-[#1c1d22]"
           >
-            <Icon aria-hidden className="size-5 shrink-0" />
+            <Icon aria-hidden className="size-4 shrink-0" />
             {label}
           </Link>
         ))}
       </nav>
-      <div className="mx-2 my-4 border-t border-border" />
+      <div className="my-3 border-t border-[#f0f0ee]" />
       <Link
         href={ROUTES.recommend}
-        className="relative isolate flex min-h-28 flex-col justify-between overflow-hidden rounded-2xl bg-[var(--calendar-blue)] p-4 text-sm leading-5 font-semibold text-white transition-colors before:pointer-events-none before:absolute before:-right-12 before:-bottom-16 before:-z-10 before:size-44 before:rounded-full before:border-[22px] before:border-white/10 hover:bg-[var(--calendar-blue-hover)]"
+        className="flex items-end justify-between gap-2 rounded-md border border-[#d8d8d4] px-3 py-2.5 text-[13px] leading-5 font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
       >
         <span>
           내 경험에 맞는
           <br />
           채용공고 추천
         </span>
-        <ArrowUpRight
-          aria-hidden
-          className="size-6 self-end rounded-full bg-white/90 p-1 text-[var(--calendar-blue)]"
-        />
+        <ArrowUpRight aria-hidden className="size-4 shrink-0 text-[#8a8c95]" />
       </Link>
     </aside>
   );

@@ -55,7 +55,7 @@ export function DeleteDialog({
           <DialogDescription>삭제한 글은 되돌릴 수 없어요.</DialogDescription>
         </DialogHeader>
         {error && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-[#b0452f]">
             {error}
           </p>
         )}
@@ -63,7 +63,7 @@ export function DeleteDialog({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="h-10 rounded border border-[#e5e5e5] px-5 text-sm text-[#333] hover:bg-[#f5f5f5]"
+            className="h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             취소
           </button>
@@ -71,7 +71,7 @@ export function DeleteDialog({
             type="button"
             onClick={confirm}
             disabled={pending}
-            className="h-10 rounded bg-[#333] px-5 text-sm font-semibold text-white hover:bg-[#222] disabled:opacity-60"
+            className="h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
           >
             {pending ? "삭제 중…" : "삭제"}
           </button>

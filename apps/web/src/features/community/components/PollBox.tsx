@@ -44,7 +44,7 @@ export function PollBox({
   if (voted) {
     const total = poll.totalVotes ?? 0;
     return (
-      <section aria-label="투표 결과" className="rounded-lg border border-[#e5e5e5] p-4">
+      <section aria-label="투표 결과" className="rounded-md border border-[#ececea] p-4">
         <ul className="flex flex-col gap-2">
           {poll.options.map((option) => {
             const count = option.voteCount ?? 0;
@@ -55,12 +55,15 @@ export function PollBox({
                 key={option.id}
                 className={cn(
                   "relative overflow-hidden rounded-md border px-3 py-2.5",
-                  mine ? "border-primary/50" : "border-[#eee]",
+                  mine ? "border-[#c9c9c4]" : "border-[#ececea]",
                 )}
               >
                 <span
                   aria-hidden
-                  className={cn("absolute inset-y-0 left-0", mine ? "bg-accent" : "bg-[#f5f5f5]")}
+                  className={cn(
+                    "absolute inset-y-0 left-0",
+                    mine ? "bg-[#ececea]" : "bg-[#f6f6f4]",
+                  )}
                   style={{ width: `${percent}%` }}
                 />
                 <span className="relative flex items-center justify-between gap-3 text-sm">
@@ -74,7 +77,7 @@ export function PollBox({
                     {option.label}
                     {mine && <span className="sr-only">(내 선택)</span>}
                   </span>
-                  <span className="shrink-0 text-[#555]">
+                  <span className="shrink-0 text-[#5c5e68]">
                     {percent}% · {count.toLocaleString("ko-KR")}표
                   </span>
                 </span>
@@ -82,13 +85,13 @@ export function PollBox({
             );
           })}
         </ul>
-        <p className="mt-3 text-[13px] text-[#777]">{total.toLocaleString("ko-KR")}명 참여</p>
+        <p className="mt-3 text-[13px] text-[#5c5e68]">{total.toLocaleString("ko-KR")}명 참여</p>
       </section>
     );
   }
 
   return (
-    <form onSubmit={submit} className="rounded-lg border border-[#e5e5e5] p-4">
+    <form onSubmit={submit} className="rounded-md border border-[#ececea] p-4">
       <fieldset className="flex flex-col gap-2">
         <legend className="sr-only">선택지</legend>
         {poll.options.map((option) => (
@@ -97,8 +100,8 @@ export function PollBox({
             className={cn(
               "flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2.5 text-sm",
               selected === option.id
-                ? "border-primary/50 bg-accent"
-                : "border-[#eee] hover:bg-[#fafafa]",
+                ? "border-[#1c1d22] bg-[#f6f6f4]"
+                : "border-[#ececea] hover:bg-[#f6f6f4]",
             )}
           >
             <input
@@ -114,19 +117,19 @@ export function PollBox({
         ))}
       </fieldset>
       <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-[13px] text-[#777]">
+        <p className="text-[13px] text-[#5c5e68]">
           투표하면 결과를 볼 수 있어요. 투표는 바꿀 수 없어요.
         </p>
         <button
           type="submit"
           disabled={selected === null || submitting}
-          className="h-9 shrink-0 rounded bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+          className="h-9 shrink-0 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
         >
           {submitting ? "투표 중…" : "투표하기"}
         </button>
       </div>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className="mt-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}

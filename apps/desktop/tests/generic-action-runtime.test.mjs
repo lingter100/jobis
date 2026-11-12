@@ -32,6 +32,7 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     <button type="button" onclick="fetch('/draft',{method:'POST',body:JSON.stringify({name:document.getElementById('name').value})})">Save draft</button>
     <button type="button" onclick="fetch('/submit',{method:'POST'})">Submit application</button>
     <button type="button" onclick="fetch('/unexpected',{method:'POST'})">Unknown write</button>
+    <button type="button" onclick="window.exitClicks=(window.exitClicks??0)+1">저장 후 나가기</button>
     <a href="/form?action=submit">Finish later</a>
     <div id="shadow"></div><script>document.getElementById('shadow').attachShadow({mode:'open'}).innerHTML='<label>Shadow note<input></label>'</script>
     <iframe srcdoc="&lt;label&gt;Frame note&lt;input&gt;&lt;/label&gt;"></iframe>`;
@@ -86,6 +87,10 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     await assert.rejects(act('Digits','fill',profile('ab1')),/NATIVE_CONSTRAINT/);
     assert.equal((await act('Score','fill',profile('4.5'))).verified,true);
     assert.equal((await act('Digits','fill',profile('123'))).verified,true);
+    await page.locator('input[name="choice"]').evaluateAll(nodes=>{window.testChoiceClicks=0;for(const n of nodes)n.addEventListener('click',()=>window.testChoiceClicks++);});
+    const existingChoice=await act('Choice A','check',profile('Choice A'));
+    assert.equal(existingChoice.alreadyMatched,true);assert.equal(existingChoice.writeAttempted,false);
+    assert.equal(await page.evaluate(()=>window.testChoiceClicks),0);
     await assert.rejects(act('Choice B','check',profile('Choice B')),/EXISTING_VALUE/);
     assert.equal((await act('Employment','select',profile('Full time'))).verified,true);
     assert.equal((await act('School','click')).status,'action_dispatched');
@@ -118,6 +123,10 @@ test('공통 DOM 동작·원본 첨부·단발 요청 권한을 실제 Chromium�
     assert.equal((await act('증명사진','upload',file)).alreadyMatched,true);
     const saved=await act('Save draft','click');assert.equal(saved.status,'save_requested_unverified');assert.equal(saves,1);
     await assert.rejects(act('Submit application','click'),/COMMIT_OR_AUTH/);assert.equal(finals,0);
+    const beforeExitJournal=journalRows.size;
+    await assert.rejects(act('저장 후 나가기','click'),/PC_GENERIC_EXIT_REQUIRES_USER/);
+    assert.equal(await page.evaluate(()=>window.exitClicks??0),0);
+    assert.equal(journalRows.size,beforeExitJournal);
     await assert.rejects(act('Unknown write','click'),/REQUEST_BLOCKED/);assert.ok(policy.blocked.includes('REQUEST_NOT_GRANTED'));
     await assert.rejects(act('Finish later','click'),/REQUEST_BLOCKED/);assert.equal(finals,0);
   } finally {await policy.close();await context.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
