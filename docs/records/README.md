@@ -107,6 +107,7 @@
 | [TS-0084](troubleshooting/0084-recommend-index-rebuild-latency.md) | 문장으로 찾기 추천 40초 지연과 추천 색인 재생성 | ai | 해결 |
 | [TS-0085](troubleshooting/0085-cover-letter-reasoning-token-exhaustion.md) | 자소서 첨삭 추론 토큰 소진 오류 | ai | 해결 |
 | [TS-0086](troubleshooting/0086-cover-letter-hard-trim-content-loss.md) | 자소서 글자 수 강제 절단으로 인한 내용 누락 | ai | 해결 |
+| [TS-0087](troubleshooting/0087-test-context-eviction-shared-h2.md) | 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패 | api | 해결 |
 
 ## 실험
 
