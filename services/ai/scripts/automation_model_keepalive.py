@@ -1,5 +1,6 @@
 """GPU 모델 감독기·중계 작업자·SSH 터널이 내려가면 다시 올리는 상주 실행기.
 
+추천·공고 분석 등 다른 GPU 작업자도 함께 지킬 수 있다(services).
 감독기(automation_model_supervisor.py)와 작업자(automation_model_relay_worker.py)는 스스로
 재시작하지 않는다. 이 실행기는 그 둘을 자식으로 띄우고, 어느 하나가 끝나면 정리한 뒤 새 실행
 디렉터리로 다시 시작한다. 두 스크립트의 검사(여유 메모리 31GiB, 합계 30GiB, 파일 해시, 프로세스
@@ -16,7 +17,15 @@
    "python": "/absolute/python",
    "modelConfig": "/absolute/supervisor-config.json",
    "baseDir": "/absolute/keepalive-state",
-   "tunnel": ["/usr/bin/ssh", "-N", ...]}        # 선택. 셸 문자열이 아니라 argv 목록
+   "tunnel": ["/usr/bin/ssh", "-N", ...],        # 선택. 셸 문자열이 아니라 argv 목록
+   "services": [{"name": "nl-worker", "cmd": ["/absolute/python", "nl_query_worker.py"],
+                 "cwd": "/absolute/jobis-gpu", "env": {"CUDA_VISIBLE_DEVICES": "..."}}]}   # 선택. 다른 GPU 작업자
+
+modelConfig를 빼면 자동 입력 모델 없이 tunnel과 services만 지킨다. services는 추천·공고 분석처럼
+스스로 모델을 싣는 작업자를 위한 것으로, 끝나면 그 작업자만 다시 올린다. 그 작업자의 메모리 사용과
+모델 검사는 작업자 자신의 책임이며 이 실행기는 살피지 않는다. 비밀 값은 env에 적지 말고 실행기의
+환경 변수나 작업자의 토큰 파일로 준다. 같은 작업자를 gpu_workers.sh 등 다른 방법으로 이미 띄웠다면
+여기에 넣지 않는다. 이 실행기는 직접 띄우지 않은 프로세스를 알지 못해 둘이 함께 돌게 된다.
 
 baseDir/keepalive.jsonl 에는 시각·사건·사유 코드만 남긴다. 토큰·주소·모델 입출력은 적지 않는다.
 """
@@ -26,6 +35,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -42,6 +52,9 @@ FIRST_WAIT, MAX_WAIT = 30, 600
 # 다른 사람이 GPU를 쓰는 중이면 자주 두드리지 않는다.
 BUSY_WAIT = 300
 WORKER_RETRIES = 3
+SERVICE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
+RESERVED = {"supervisor", "worker", "tunnel", "keepalive"}
 
 
 class KeepaliveError(ValueError):
@@ -56,10 +69,29 @@ def require(condition, code):
 def load_config(path):
     require(path.is_file() and path.stat().st_size <= 64 * 1024, "CONFIG_INVALID")
     config = json.loads(path.read_text(encoding="utf-8"))
-    require(isinstance(config, dict) and set(config) <= {"version", "python", "modelConfig", "baseDir", "tunnel"}
+    require(isinstance(config, dict)
+            and set(config) <= {"version", "python", "modelConfig", "baseDir", "tunnel", "services"}
             and config.get("version") == VERSION, "CONFIG_INVALID")
-    for key in ("python", "modelConfig", "baseDir"):
+    for key in ("python", "baseDir") + (("modelConfig",) if config.get("modelConfig") is not None else ()):
         require(isinstance(config.get(key), str) and Path(config[key]).is_absolute(), "CONFIG_PATH_INVALID")
+    services = config.get("services", [])
+    require(isinstance(services, list) and len(services) <= 8, "SERVICES_INVALID")
+    names = set()
+    for service in services:
+        require(isinstance(service, dict) and set(service) <= {"name", "cmd", "cwd", "env"}, "SERVICES_INVALID")
+        name, cmd, env = service.get("name"), service.get("cmd"), service.get("env", {})
+        require(isinstance(name, str) and SERVICE_NAME.fullmatch(name) and name not in RESERVED
+                and name not in names, "SERVICE_NAME_INVALID")
+        names.add(name)
+        # 셸을 거치지 않는 argv만 받는다. 실행 파일은 절대 경로여야 한다.
+        require(isinstance(cmd, list) and 1 <= len(cmd) <= 60 and all(isinstance(v, str) and v for v in cmd)
+                and Path(cmd[0]).is_absolute(), "SERVICE_CMD_INVALID")
+        require(service.get("cwd") is None or (isinstance(service["cwd"], str) and Path(service["cwd"]).is_absolute()),
+                "SERVICE_CWD_INVALID")
+        require(isinstance(env, dict) and len(env) <= 20
+                and all(isinstance(k, str) and ENV_NAME.fullmatch(k) and isinstance(v, str) for k, v in env.items()),
+                "SERVICE_ENV_INVALID")
+    require(config.get("modelConfig") is not None or services or config.get("tunnel"), "NOTHING_TO_KEEP")
     tunnel = config.get("tunnel")
     if tunnel is not None:
         # 승인된 SSH 전달만 유지한다. 셸을 거치지 않고, 원격 명령 없이(-N) 연결만 한다.
@@ -86,6 +118,8 @@ class Keepalive:
         self.sleep = sleep or self.stop.wait
         self.tunnel = None
         self.runs = 0
+        self.services = {service["name"]: {"spec": service, "child": None, "wait": FIRST_WAIT, "next": 0.0,
+                                           "since": 0.0} for service in config.get("services", [])}
 
     # ---- 기록과 잠금 ----
     def log(self, event, **fields):
@@ -107,10 +141,10 @@ class Keepalive:
         path.write_text(str(os.getpid()))
 
     # ---- 자식 프로세스 ----
-    def start(self, name, argv, directory):
+    def start(self, name, argv, directory, env=None, cwd=None):
         log = (directory / f"{name}.log").open("ab")
         try:
-            return self.popen(argv, cwd=directory, env=dict(os.environ), stdin=subprocess.DEVNULL,
+            return self.popen(argv, cwd=cwd or directory, env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL,
                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         finally:
             log.close()
@@ -136,6 +170,40 @@ class Keepalive:
         self.tunnel = self.start("tunnel", argv, self.base)
         self.log("tunnel_started")
 
+    def ensure_services(self):
+        """함께 지키는 작업자를 각각 살핀다. 끝난 작업자만 대기 뒤에 다시 올리고 다른 것은 건드리지 않는다."""
+        now = self.monotonic()
+        for name, slot in self.services.items():
+            child = slot["child"]
+            if child is not None and child.poll() is None:
+                continue
+            if child is not None:
+                self.log("service_exited", service=name, code=child.returncode, waitSeconds=slot["wait"])
+                slot["child"] = None
+                if now - slot["since"] >= STABLE_SECONDS:
+                    slot["wait"] = FIRST_WAIT
+                slot["next"] = now + slot["wait"]
+                slot["wait"] = min(slot["wait"] * 2, MAX_WAIT)
+            if now >= slot["next"]:
+                spec = slot["spec"]
+                slot["child"] = self.start(name, spec["cmd"], self.base, spec.get("env"), spec.get("cwd"))
+                slot["since"] = now
+                self.log("service_started", service=name)
+
+    def tend(self):
+        self.ensure_tunnel()
+        self.ensure_services()
+
+    def pause(self, seconds):
+        """다시 시작을 기다리는 동안에도 SSH 전달과 다른 작업자는 계속 살핀다."""
+        if not self.services and not self.config.get("tunnel"):
+            self.sleep(seconds)
+            return
+        until = self.monotonic() + seconds
+        while not self.stopping() and self.monotonic() < until:
+            self.tend()
+            self.sleep(min(2, max(0.1, until - self.monotonic())))
+
     # ---- 한 번의 실행 ----
     def cycle(self):
         """감독기와 작업자를 한 번 띄워 끝날 때까지 지킨다. 끝난 사유 코드를 돌려준다."""
@@ -153,7 +221,7 @@ class Keepalive:
                 if self.stopping():
                     reason = "STOP_REQUESTED"
                     break
-                self.ensure_tunnel()
+                self.tend()
                 if supervisor.poll() is not None:
                     reason = self.stopped_reason(state) or "SUPERVISOR_EXITED"
                     break
@@ -216,6 +284,10 @@ class Keepalive:
         wait = FIRST_WAIT
         try:
             while not self.stopping():
+                if self.config.get("modelConfig") is None:
+                    # 자동 입력 모델 없이 SSH 전달과 다른 작업자만 지킨다.
+                    self.pause(60)
+                    continue
                 started = self.monotonic()
                 reason = self.cycle()
                 if reason == "STOP_REQUESTED" or self.stopping():
@@ -224,10 +296,12 @@ class Keepalive:
                     wait = FIRST_WAIT
                 pause = BUSY_WAIT if reason == "NOT_ENOUGH_FREE_MEMORY" else wait
                 self.log("restart_scheduled", reason=reason, waitSeconds=pause)
-                self.sleep(pause)
+                self.pause(pause)
                 if reason != "NOT_ENOUGH_FREE_MEMORY":
                     wait = min(wait * 2, MAX_WAIT)
         finally:
+            for slot in self.services.values():
+                self.end(slot["child"])
             self.end(self.tunnel)
             self.log("keepalive_stopped")
             try:
