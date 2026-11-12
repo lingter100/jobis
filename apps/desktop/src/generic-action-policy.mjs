@@ -40,6 +40,13 @@ export function approvedPageAsset(request, allowedOrigin) {
 }
 
 /** 알려진 측정 전송은 계속 차단한다. 입력/저장 요청으로 승인하거나 그 실패로 오인하지 않는다. */
+/** 약속이 정한 시간 안에 끝나지 않으면 대체값을 쓴다. 원래 작업은 취소하지 않는다. */
+export async function genericWithin(promise,ms,fallback){
+  let timer;
+  try{return await Promise.race([Promise.resolve(promise),new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]);}
+  finally{clearTimeout(timer);}
+}
+
 export function blockedGenericTelemetry(request,allowedOrigin){
   if(request.method()!=='POST'||request.isNavigationRequest()||request.redirectedFrom()||!['fetch','xhr','ping'].includes(request.resourceType()))return false;
   try{
@@ -118,6 +125,9 @@ export function assertGenericLease(lease, plan) {
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
   authorize, authorizeRequest, verifyRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, allowRecoveryRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
+  // 이동 중인 화면의 인증 확인이 끝나지 않으면 작업 전체가 멈춘다(2026-11-13 토스 지원하기, 10분 넘게 멈춤).
+  // 10초 안에 확인하지 못하면 인증 화면이 아닌 것으로 보고, 이후의 요청 차단·검증은 그대로 판정한다.
+  const entryAuthenticationCheck=()=>genericWithin(entryAuthenticationRequired?.(),10000,false);
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -212,7 +222,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         !request.isNavigationRequest() && url.origin===allowedOrigin) {
       const entryState=active;
       let samePage=false;try{samePage=request.frame().page()===page;}catch{}
-      if(samePage && await entryAuthenticationRequired?.() && active===entryState &&
+      if(samePage && await entryAuthenticationCheck() && active===entryState &&
           !closed && allowEntryNavigation()) {
         blocked.push('ENTRY_AUTH_REQUEST_BLOCKED');entryState.entryAuthBlocked++;
         return route.abort();
@@ -343,7 +353,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
           }
           await assertCurrent();
           const authenticationHandoff=!!navigation && state.entryOnly && allowEntryNavigation() &&
-            await entryAuthenticationRequired?.();
+            await entryAuthenticationCheck();
           const unfinishedRequests=state.pending.size-staleReads();
           if(ended || Date.now()>=expiry&&!withoutWrite() || browserPending || unfinishedRequests || state.blocked.length ||
             state.entryExternalBlocked&&!navigation || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
