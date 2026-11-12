@@ -132,7 +132,10 @@ export function mrsComplexCatalog(config) {
         // 공식 어학시험 컴포넌트는 설정에 directInputStatus가 있어도 임의 시험 등록을 허용하지 않는다.
         direct: ['company','catalog'].includes(mode) && group.id!==165 && i.searchQuestion.directInputStatus === 'ACTIVE'}];
     });
-    return [{...group,sn:matches[0].sn,fields:parse(group.fields),majorFields:parse(group.majorFields||[])}];
+    // 화면이 묶음을 상위 항목 번호의 영역에 그리는 경우(공인외국어시험)를 위해 상위 번호도 알려 준다. 화면 대조는 규약이 한다.
+    const parents=all.filter(i=>(i.childrenItemList||[]).includes(matches[0]));
+    return [{...group,sn:matches[0].sn,...(parents.length===1&&Number.isSafeInteger(parents[0].sn)?{parentSn:parents[0].sn}:{}),
+      fields:parse(group.fields),majorFields:parse(group.majorFields||[])}];
   });
 }
 
@@ -455,6 +458,8 @@ const profileFields={
     role:'role',contents:'description'}],
 };
 export const MRS_PROFILE_SECTIONS=Object.values(profileFields).map(([section])=>section);
+/** 승인 이력의 공식 필드와 연결된 반복 묶음인지. 같은 구분의 다른 묶음(어학능력 등)에는 넣을 승인 값이 없다. */
+export const mrsProfileGroupMapped=path=>Object.hasOwn(profileFields,path);
 export function mrsProfileFieldHint(name){
   if(typeof name!=='string')return null;
   for(const [path,[section,fields]] of Object.entries(profileFields)){

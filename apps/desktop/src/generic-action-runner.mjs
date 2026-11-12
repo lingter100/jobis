@@ -509,6 +509,16 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           instruction:'Every approved record of this section already has a row. Do not add another row. Fill the existing rows or continue with other sections.'}));
         await persist('record_add_rejected');await snapshot.close();snapshot=null;continue;
       }
+      // 이전 버튼·단계 탭은 누르지 않고 관찰된 다음 버튼을 쓰도록 알린다. 페이지마다 세 번을 넘으면 멈춘다.
+      if(proposal.suggestion.action==='click'&&await protocol?.stepTab?.(snapshot.targets.get(proposal.suggestion.element_ref))){
+        const pageUrl=session.page.url();journal.stepTabRejections??=[];
+        genericRequire(journal.stepTabRejections.filter(row=>row.pageUrl===pageUrl).length<3,'PC_GENERIC_STEP_TAB_REPEATED');
+        journal.stepTabRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false});
+        history.push(JSON.stringify({event:'validation_feedback',result:'step_tab_not_supported',write_dispatched:false,
+          issues:[{ref:proposal.suggestion.element_ref,issue:'step_tab_click_not_supported'}],
+          instruction:'Do not go back or use the step tabs. Stored steps need no revisit. Use the observed next button to move to the next step, or finish if everything is already stored.'}));
+        await persist('step_tab_rejected');await snapshot.close();snapshot=null;continue;
+      }
       // 이 단계에 저장할 승인 입력이 없으면 임시저장을 보내지 않고 두 번까지 알려 준다. 다음 행동은 대신 정하지 않는다.
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)&&protocol?.nothingToSave?.()){
         const pageUrl=session.page.url();journal.emptySaveNotices??=[];

@@ -3,7 +3,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {MRS_API,MRS_ORIGIN,mrsTarget,mrsFileBinding,mrsOriginalPhotoMultipart,verifyMrsMultipart,attachMrsTransfer} from './mrs-transfer.mjs';
 import {mrsBasicCatalog,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
 import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsBasicTarget} from './mrs-basic-dom.mjs';
-import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection,mrsProfileFieldHint,MRS_PROFILE_SECTIONS} from './mrs-complex-fields.mjs';
+import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection,mrsProfileFieldHint,mrsProfileGroupMapped,MRS_PROFILE_SECTIONS} from './mrs-complex-fields.mjs';
 import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,readRetainedMrsComplex,
  describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat,isMrsDropdownAuxiliary} from './generic-mrs-complex.mjs';
 import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
@@ -44,6 +44,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
  fail(state.adapter===GENERIC_MRS_ADAPTER&&same(state.target,target));
  const before=normalizeMrs(state.before.answer.stepResumeItemAnswerDto),catalog=target.step==='1'?mrsBasicCatalog(state.before.config):[];
  const complexCatalog=['2','3'].includes(target.step)?mrsComplexCatalog(state.before.config):[],transfers=new Map(),repeats=new Map();
+ // 인라인 묶음의 영역이 자기 번호로는 없고, 상위 번호의 영역 하나가 같은 제목과 추가 제어 하나를 가질 때만 그 영역으로 본다(2026-11-12 실제 화면에서 확인).
+ for(const g of complexCatalog){
+  if(!g.inline||!g.parentSn||complexCatalog.some(o=>o!==g&&(o.sn===g.parentSn||o.parentSn===g.parentSn)))continue;
+  if(await page.locator(`[id="${g.sn}"]`).count().catch(()=>1))continue;
+  const ok=await page.locator(`[id="${g.parentSn}"]`).evaluateAll((nodes,title)=>nodes.length===1&&
+   nodes[0].querySelector('p')?.textContent.trim()===title&&
+   [...nodes[0].querySelectorAll('button')].filter(b=>b.type==='button'&&b.textContent.trim()==='추가하기').length===1,g.title).catch(()=>false);
+  if(ok){g.configSn=g.sn;g.sn=g.parentSn;}
+ }
  const portfolioCatalog=target.step==='2'?mrsPortfolioCatalog(state.before.config):null;
  const questionCatalog=target.step==='4'?mrsQuestionCatalog(state.before.config):[];
  const recoveryReadUrls=new Set(),recoveryFiles=new Map();let acceptedRecoverySha256=null,acceptedProgramSha256=null,acceptedEntriesSha256=null,recoverySearchSource=null;
@@ -344,6 +353,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   return value===text?{labelVerified:true,serverCodeVerified:false}:null;}
  async function prepare({snapshot,target:t,material,uploadMaterials,payloads,plan,evidence}){
   await assertPage();evidence.mrs=true;
+  // 임시저장·다음으로 분류되지 않은 클릭이 단계 저장 요청을 보내면 어떤 제어였는지(공개 화면의 종류·이름만) 남긴다.
+  if(plan.operation==='click')evidence.mrsClick={tag:t?.meta?.tag??null,type:t?.meta?.type??null,role:t?.meta?.role??null,name:String(t?.meta?.name??'').slice(0,40),repeat:!!t?.protocolBinding?.repeat};
   fail(!state.recovery||!isForward(t),'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
   if(state.recovery)await verifyRecoveryDraft(snapshot,plan.action);
   if(plan.operation==='click'&&isForward(t)&&!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length){
@@ -414,6 +425,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    if(row.binding.photo){proof.replacementBody=body;proof.replacementContentType=contentType;proof.originalBodySha256=genericHash(original);}
    return proof;
   }
+  if(!evidence.mrsDraft){state.unclassifiedSaveClick={...(evidence.mrsClick??{}),method:request.method(),at:Date.now()};await persist('protocol_unclassified_save_blocked');}
   fail(evidence.mrsDraft&&request.method()==='PUT'&&/^application\/json(?:;|$)/i.test(request.headers()['content-type']??''));
   const body=request.postDataBuffer();fail(Buffer.isBuffer(body)&&body.length<2000000);
   state.unverifiedDraft={bodyBase64:body.toString('base64'),bodySha256:genericHash(body),writeAuthorized:false};
@@ -588,10 +600,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
     if(!repeat||repeat.nested)return false;
     // 승인 이력이 하나도 없는 구분(해외경험 등)에는 넣을 값이 없으므로 빈 행을 만들지 않는다. 빈 행은 저장된 단계의 읽기 전용 이동도 막는다.
     if(!MRS_PROFILE_SECTIONS.includes(repeat.scope))return !materials.some(m=>m.kind==='profile'&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · '));
-    if(complexCatalog.filter(g=>g.scope===repeat.scope).length!==1)return false;
+    // 한 구분에 묶음이 여럿이면(어학: 공인시험·어학능력) 승인 이력과 연결된 묶음만 이력 수까지 허용하고, 나머지 묶음에는 행을 만들지 않는다.
+    const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn));
+    if(complexCatalog.filter(g=>g.scope===repeat.scope).length!==1){if(!group)return false;if(!mrsProfileGroupMapped(group.path))return true;}
     return new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&
      m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size<=repeat.count;}).map(([ref])=>ref),
   fieldHint:t=>t?.protocolBinding?.complex?mrsProfileFieldHint(t.protocolBinding.name):null,
+  // '이전' 버튼과 상단 단계 탭도 사이트에서 단계 저장 요청을 보내지만 임시저장·다음처럼 검증하지 않는다(이전은 2026-11-12 실제 차단에서 확인).
+  // 누르기 전에 그런 이동 제어인지 알려 준다.
+  stepTab:async t=>t?.meta?.tag!=='button'?false:t.meta.type==='button'&&String(t.meta.name??'').trim()==='이전'||
+   await t.handle.evaluate(e=>e.matches('nav button[data-testid="resume-form-stepper-item"][data-step-sn]')).catch(()=>false),
   // 이 단계에서 확인한 입력·첨부·새 행이 없으면 임시저장으로 보낼 승인 내용이 없다.
   nothingToSave:()=>!Object.keys(state.fields).length&&!Object.keys(state.uploads).length&&!state.repeatedRows?.length,
   // 사이트 로그인이 90분 안에 끝나면 화면의 '연장' 제어를 알려 준다(10분에 한 번). 비밀번호·보안문자 로그인은 대신하지 않는다.
