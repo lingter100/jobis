@@ -23,6 +23,17 @@ export function describeGenericElement(element) {
   const fileLabel=tag==='label'?element:element.closest('label');
   let filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
+  // 파일 입력 하나만 품은 작은 영역의 '파일 첨부' 단추·끌어다 놓기 영역은 그 파일 입력의 대체 표시다. 누르면 파일 선택 창만 뜨고
+  // 진행이 없어 모델이 같은 누르기를 되풀이한다(2026-11-14 토스 '파일 첨부 (최대 50MB)': PC_GENERIC_CLICK_NO_PROGRESS).
+  if(!filePickerAlias&&type!=='file'&&(tag==='button'||role==='button')&&
+      /파일|첨부|upload|attach|browse/i.test((element.getAttribute('aria-label')||'')+' '+(element.innerText||''))){
+    for(let box=element.parentElement,depth=0;box&&depth<2;box=box.parentElement,depth++){
+      const files=box.querySelectorAll('input[type="file"]').length;
+      if(files>1)break;
+      if(files===1&&box.querySelectorAll('button,[role="button"]').length===1&&
+        box.querySelectorAll('input:not([type="hidden"]):not([type="file"]),textarea,select').length===0){filePickerAlias=true;break;}
+    }
+  }
   const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
     !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
     (element.hasAttribute('onclick')||element.getAttribute('tabindex')==='0');

@@ -625,7 +625,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(proposal.suggestion.action==='needs_user_input'&&reviewFocus.length&&!(journal.reviewFocusSkips??[]).includes(session.page.url())){
         const skippedRefs=[];
         for(const element of reviewFocus){const field=coverage.field(snapshot,element.ref);
-          if(!field||field.required||field.status!=='unprocessed'||element.valuePresent!==false)continue;
+          // 파일 칸은 넘기지 않는다. 승인 파일이 있는데 고르지 못한 경우가 있어 아래의 파일 재검토가 맡는다.
+          if(!field||field.required||field.status!=='unprocessed'||element.valuePresent!==false||element.type==='file')continue;
           coverage.resolution(snapshot,element.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
           journal.optionalNoMaterial??=[];
           if(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey))journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,
