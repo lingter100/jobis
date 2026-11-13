@@ -51,6 +51,20 @@ class WebActionMaterialResolverTest {
   private static Map<String,Object> boundProfile(String row,String key,String label,String text) {
     return Map.of("kind","profile","materialRef","profile:"+row+":"+key,"rowId",row,"fieldKey",key,"label",label,"text",text);
   }
+  @Test void dateFieldCaptionSelectsTheOnlyOfficialFieldWithoutModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    String row=UUID.randomUUID().toString(),other=UUID.randomUUID().toString();
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","div","role","textbox","type","date","name","재직 기간 종료일 (퇴사일)"),WebActionInput.Element.class);
+    var end=boundProfile(row,"endDate","경력 · 승인 회사 · 퇴사일","2025-12-31");
+    var materials=List.of(boundProfile(row,"startDate","경력 · 승인 회사 · 입사일","2023-03-02"),end);
+    // 칸 이름의 끝이 공식 필드명과 같고 그런 승인 값이 하나뿐이면 모델에 묻지 않고 그 값을 쓴다.
+    assertThat(resolver.select(field,materials,null,null,value->{throw new AssertionError("No model request expected");})).isSameAs(end);
+    verifyNoInteractions(gateway);
+    // 같은 필드의 승인 값이 둘이면(경력 두 건) 정하지 않고 모델 판단으로 넘긴다.
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    var two=List.of(end,boundProfile(other,"endDate","경력 · 다른 회사 · 퇴사일","2022-01-31"));
+    assertThatThrownBy(()->resolver.select(field,two,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
+  }
   @Test void siteProtocolFieldHintSelectsOfficialFieldInsideAllocatedRecordOnly() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급"),WebActionInput.Element.class);
