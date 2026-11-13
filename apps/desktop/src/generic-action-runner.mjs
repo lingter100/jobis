@@ -404,13 +404,6 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 재개 준비(지원서 단계 조회 등)가 막히지 않는다(2026-11-13 윈스: resume/step1 조회 차단으로 중단).
         try{await authChanged(false);await checkProgram();
           if(!session.page.isClosed())await installRuntime();
-          // 새 창에서 끝낸 로그인도 보호 저장소에 보관한다. 보관하지 않으면 다음 작업마다 다시 로그인해야 한다
-          // (2026-11-14 윈스: 작업 시작 때 로그인 전 공고 화면의 빈 상태만 저장되고 있었다). 같은 사이트 출처일 때만 저장한다.
-          if(!session.page.isClosed()){
-            const sitePolicy=inputSessionPolicy(job.applicationUrl);
-            if(new URL(session.page.url()).origin===sitePolicy.origin)
-              await new InputSiteSessions(store).save(device,job.applicationUrl,await captureInputState(session.page,sitePolicy)).catch(()=>{});
-          }
         }finally{await authContext.unroute('**/*',humanAuth).catch(()=>{});}
         history.push(JSON.stringify({event:'popup_auth_completed',instruction:'The person finished login in the new window. Reobserve before acting.'}));
         continue;
