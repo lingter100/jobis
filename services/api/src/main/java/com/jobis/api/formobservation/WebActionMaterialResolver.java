@@ -88,7 +88,9 @@ public class WebActionMaterialResolver {
     // 저장 문답이나 같은 이력의 다른 필드를 모델이 대신 고르지 않게 불확실로 끝낸다(선택 칸은 PC가 보류한다).
     if(hint!=null&&sourceRecord!=null&&!file) {
       var hinted=exactBoundProfile(element,eligible.stream().filter(m->"profile".equals(m.get("kind"))).toList(),sourceRecord,hint);
-      require(hinted!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return hinted;
+      // 배정된 이력에 그 필드 값이 없으면: 필수 칸은 사용자에게 확인하고, 선택 칸은 묻지 않고 자료 없음으로 넘긴다
+      // (2026-11-14 윈스 전공 석차·전체인원: 이력에 없는 선택 칸을 물었다. 2026-11-13 사용자 결정과 같은 기준).
+      require(hinted!=null,Boolean.TRUE.equals(element.required())?"WEB_ACTION_MATERIAL_UNCERTAIN":"WEB_ACTION_MATERIAL_MISSING");return hinted;
     }
     // 추천인 칸(이름·연락처·소속·관계 등)은 저장한 추천인 자료만 쓴다. 본인 연락처·이름을 대신 넣지 않는다
     // (2026-11-13 윈스 '추천인 연락처'에 본인 휴대폰 번호가 들어감). 추천인 자료가 없으면 자료 없음으로 넘긴다.
