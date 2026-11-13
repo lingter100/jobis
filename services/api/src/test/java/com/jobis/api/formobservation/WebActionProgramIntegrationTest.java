@@ -924,6 +924,20 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     pcAction(prepared,"result",result).andExpect(status().isOk()).andExpect(jsonPath("$.completion.coverage.unprocessedFields").value(1)).andExpect(jsonPath("$.completion.coverage.wholeFormComplete").value(false));
     assertThat(jdbc.queryForObject("SELECT error_code FROM automation_input_job WHERE id=?",String.class,prepared.job.get("id"))).isEqualTo("PC_GENERIC_UNPROCESSED_FIELDS");
   }
+  @Test void userFilledFieldsAreCountedInCoverage() throws Exception {
+    // 다람쥐 말풍선으로 사용자가 직접 채운 칸(user_filled)도 칸 상태 합계에 들어가야 결과 보고가 거절되지 않는다(2026-11-13 윈스).
+    var prepared=readyProgram();var item=new LinkedHashMap<String,Object>();item.put("fieldKey","3".repeat(64));item.put("pageKey","4".repeat(64));
+    item.put("elementRef","e9");item.put("label","지원분야");item.put("kind","field");item.put("required",true);item.put("status","user_filled");
+    var coverage=new LinkedHashMap<String,Object>();coverage.put("schemaVersion","generic-coverage.v1");coverage.put("pagesObserved",1);coverage.put("observedFields",1);
+    for(String key:List.of("confirmedFields","unprocessedFields","ambiguousFields","unavailableFields","existingUnverifiedFields"))coverage.put(key,0);
+    coverage.put("overflow",false);coverage.put("wholeFormComplete",false);coverage.put("items",List.of(item));
+    var completion=new LinkedHashMap<String,Object>();completion.put("schemaVersion","generic-completion.v1");completion.put("blocked",true);completion.put("approvedFileCount",1);
+    for(String key:List.of("missingRequired","mismatchedApproved","pendingUploads","unresolvedFiles"))completion.put(key,List.of());completion.put("coverage",coverage);
+    var result=deviceBody(prepared);result.put("status","model_stopped_unverified");result.put("receipts",List.of());result.put("submissionAuthorized",false);result.put("completion",completion);result.put("errorCode","PC_GENERIC_UNPROCESSED_FIELDS");
+    pcAction(prepared,"result",result).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WEB_ACTION_COVERAGE_INVALID"));
+    coverage.put("userFilledFields",1);
+    pcAction(prepared,"result",result).andExpect(status().isOk());
+  }
   @Test void resultKeepsAllBoundedKoreanFieldDetailsWithoutRelaxingOtherActionBodies() throws Exception {
     var prepared=readyProgram();var items=new ArrayList<Map<String,Object>>();var missing=new ArrayList<Map<String,Object>>();
     for(int i=0;i<256;i++) {
