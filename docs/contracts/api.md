@@ -39,10 +39,15 @@
 
 ```json
 {
+  "verificationRequired": true,
   "expiresAt": "2026-11-02T01:30:00Z",
   "resendAvailableAt": "2026-11-02T01:01:00Z"
 }
 ```
+
+가입 전 이메일 인증이 필수가 아닌 설정(`SIGNUP_EMAIL_VERIFICATION_REQUIRED=false`)이면 메일을 보내지 않고
+`200 OK`와 `"verificationRequired": false`를 반환한다. 두 시각은 `null`이다. 이메일을 조회하지 않으며
+요청 제한에도 넣지 않는다. 화면은 이 응답을 받으면 메일을 기다리지 않고 바로 가입 정보를 받는다.
 
 기본 제한은 같은 이메일 재요청 간격 1분, 이메일당 시간당 5회, IP당 시간당 20회이며 이미 가입한
 이메일에도 똑같이 적용한다. 재요청 대기는 `429 SIGNUP_EMAIL_VERIFICATION_COOLDOWN`,
