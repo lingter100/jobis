@@ -193,4 +193,5 @@
 | [0164](0164-login-failure-response-and-ip-limit.md) | 가입 여부를 드러내지 않는 로그인·가입 응답과 접속 주소 기준 로그인 제한 | 승인 |
 | [0165](0165-pii-encryption-content-scope.md) | 개인정보 암호화 대상을 문의·자소서·경험 본문과 문의 첨부로 확대 | 승인 |
 | [0166](0166-dev-deploy-before-verify.md) | 개발 배포의 선배포·후검사 전환 | 승인 |
+| [0167](0167-pc-request-guard-submit-only.md) | PC 자동 입력 요청 검사를 제출만 막기로 전환 | 승인 (ADR-0054·0080의 요청 본문 건별 대조 범위를 좁힘) |
 | [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 승인 |
