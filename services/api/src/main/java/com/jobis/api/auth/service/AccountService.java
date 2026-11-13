@@ -10,6 +10,7 @@ import com.jobis.api.auth.repository.MemberCredentialRepository;
 import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.web.AccountProfileResponse;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,16 +27,19 @@ public class AccountService {
   private final MemberCredentialRepository credentialRepository;
   private final MemberOAuthIdentityRepository oauthIdentityRepository;
   private final Clock clock;
+  private final PersonalDataCipher personalDataCipher;
 
   public AccountService(
       MemberRepository memberRepository,
       MemberCredentialRepository credentialRepository,
       MemberOAuthIdentityRepository oauthIdentityRepository,
-      Clock clock) {
+      Clock clock,
+      PersonalDataCipher personalDataCipher) {
     this.memberRepository = memberRepository;
     this.credentialRepository = credentialRepository;
     this.oauthIdentityRepository = oauthIdentityRepository;
     this.clock = clock;
+    this.personalDataCipher = personalDataCipher;
   }
 
   @Transactional(readOnly = true)
@@ -74,7 +78,8 @@ public class AccountService {
   public AccountProfileResponse updateIdentity(Long memberId, String realName, String phoneNumber) {
     MemberIdentity identity = MemberIdentity.of(realName, phoneNumber);
     Member member = availableMember(memberId, true);
-    member.updateIdentity(identity, clock.instant());
+    member.updateIdentity(
+        identity, personalDataCipher.phoneHash(identity.phoneNumber()), clock.instant());
     memberRepository.save(member);
     return profile(member);
   }

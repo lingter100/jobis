@@ -109,11 +109,9 @@ async def suggest(request: Request, response: Response):
         batch = FileSet.model_validate_json(raw)
     except ValueError:
         raise HTTPException(422, "MATERIAL_REQUEST_INVALID") from None
-    if _slot.locked():
-        raise HTTPException(429, "MATERIAL_MODEL_BUSY")
     attempted = 0
     try:
-        async with _slot, asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+        async with _slot.use("MATERIAL_MODEL_BUSY"), asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             attempted = 1
             refs = await propose(client, backend, batch)
     except (ValueError, TypeError, KeyError, IndexError, httpx.HTTPError, TimeoutError):

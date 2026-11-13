@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.*;
@@ -61,6 +62,7 @@ class MaterialIntegrationTest {
 
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
   @Autowired ObjectMapper mapper;
   @Autowired MaterialPurgeService purge;
   @Autowired PlatformTransactionManager transactionManager;
@@ -550,9 +552,10 @@ class MaterialIntegrationTest {
     String keptFile = kept.get("currentFile").get("id").asText();
     jdbc.update(
         "INSERT INTO"
-            + " experience(id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
-            + " VALUES(?,1,'출처','원문','EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
+            + " experience(id,member_id,title,content_enc,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
+            + " VALUES(?,1,'출처',?,'EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
         UUID.randomUUID().toString(),
+        cipher.encrypt("원문"),
         keptFile,
         kept.get("currentFile").get("sha256").asText());
     jdbc.update(
@@ -571,7 +574,8 @@ class MaterialIntegrationTest {
                 String.class,
                 removed.get("currentFile").get("id").asText()))
         .isEqualTo("PURGED");
-    assertThat(jdbc.queryForObject("SELECT content FROM experience", String.class)).isEqualTo("원문");
+    assertThat(cipher.decrypt(jdbc.queryForObject("SELECT content_enc FROM experience", String.class)))
+        .isEqualTo("원문");
     mvc.perform(get("/api/v1/career-materials?deleted=true").with(owner(1)))
         .andExpect(jsonPath("$.length()").value(0));
   }
@@ -714,9 +718,10 @@ class MaterialIntegrationTest {
                 .andReturn());
     jdbc.update(
         "INSERT INTO"
-            + " experience(id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
-            + " VALUES(?,1,'출처','원문','EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
+            + " experience(id,member_id,title,content_enc,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
+            + " VALUES(?,1,'출처',?,'EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
         UUID.randomUUID().toString(),
+        cipher.encrypt("원문"),
         next.get("currentFile").get("id").asText(),
         next.get("currentFile").get("sha256").asText());
     mvc.perform(
