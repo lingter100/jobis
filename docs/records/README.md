@@ -131,6 +131,7 @@
 | [TS-0106](troubleshooting/0106-wins-entry-popup-login-chain.md) | 윈스 지원하기 새 창부터 로그인 재개까지 연쇄 중단 | desktop | 해결 |
 | [TS-0107](troubleshooting/0107-toss-auto-input-stalls.md) | 토스 지원서 자동 입력의 세 가지 멈춤 | desktop | 일부 해결 |
 | [TS-0108](troubleshooting/0108-submit-only-photo-upload-unconfirmed.md) | 제출만 막기 모드에서 윈스 사진 업로드 확인 실패 | desktop | 해결 |
+| [TS-0109](troubleshooting/0109-wins-step1-next-and-step2-entry.md) | 윈스 1단계 다음 승인 거절과 2단계 진입 중단 | desktop | 진행 중 |
 
 ## 실험
 
