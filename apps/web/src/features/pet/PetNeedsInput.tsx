@@ -1,26 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { NeedsInputSummary } from "@/lib/desktop";
+
+/** 넣기를 누른 뒤 PC 앱이 칸을 채우기를 기다리는 시간. 지나도 칸이 남아 있으면 넣지 못한 것으로 보고 다시 묻는다. */
+const RETRY_AFTER_MS = 30000;
 
 /**
  * 다람쥐 말풍선 안에서 확인이 필요한 칸을 바로 채운다(2026-11-13 사용자 결정).
  * 한 번에 한 칸씩 보여 주고, 입력한 값은 PC 앱이 지원서 칸에 넣은 뒤 '사용자 입력'으로 표시하고 이어간다.
  * 선택 칸은 사이트 선택지 목록에서만 고른다.
+ * 넣기를 누른 칸은 바로 숨겨 같은 칸을 거듭 넣지 않게 하고, 필수가 아닌 칸은 비워 둘 수 있다.
  */
 export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
   const [index, setIndex] = useState(0);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const items = needs.items;
-  const item = items[Math.min(index, items.length - 1)];
-  if (!item) return null;
+  // 넣기를 누른 시각(칸 키별)과 비워 두기로 한 칸.
+  const [submitted, setSubmitted] = useState<Record<string, number>>({});
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+
+  // 넣은 칸이 기다리는 시간을 넘겼는지 보려고 몇 초마다 다시 그린다.
+  useEffect(() => {
+    if (!Object.keys(submitted).length) return;
+    const timer = setInterval(() => setNow(Date.now()), 3000);
+    return () => clearInterval(timer);
+  }, [submitted]);
+
+  const retried = needs.items.filter(
+    (item) => submitted[item.fieldKey] && now - submitted[item.fieldKey] >= RETRY_AFTER_MS,
+  );
+  const items = needs.items.filter(
+    (item) =>
+      !skipped.includes(item.fieldKey) &&
+      (!submitted[item.fieldKey] || now - submitted[item.fieldKey] >= RETRY_AFTER_MS),
+  );
+  const waiting = needs.items.some(
+    (item) => submitted[item.fieldKey] && now - submitted[item.fieldKey] < RETRY_AFTER_MS,
+  );
+
+  if (!items.length) {
+    if (!waiting) return null;
+    return (
+      <div className="pet-bubble pet-ask" role="status">
+        <b>
+          <i className="pet-dot" data-s="filling" />
+          넣는 중이에요
+        </b>
+        <span>입력해 주신 값을 지원서 칸에 넣고 있어요</span>
+      </div>
+    );
+  }
+  const item = items[index % items.length];
+  const again = retried.some((row) => row.fieldKey === item.fieldKey);
 
   const next = () => {
     setValue("");
-    setIndex((current) => (current + 1) % items.length);
+    setIndex((current) => current + 1);
   };
   const submit = async () => {
     const text = value.trim();
@@ -32,8 +71,9 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
         jobId: needs.jobId,
         values: [{ fieldKey: item.fieldKey, text }],
       });
-      setNote("넣었어요. 이어서 진행할게요");
-      next();
+      setSubmitted((current) => ({ ...current, [item.fieldKey]: Date.now() }));
+      setValue("");
+      setIndex(0);
     } catch {
       setNote("넣지 못했어요. 항목이 바뀌었을 수 있어요");
     } finally {
@@ -51,12 +91,12 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
     >
       <b>
         <i className="pet-dot" data-s="check" />
-        확인이 필요해요{" "}
-        {items.length > 1 ? `(${Math.min(index, items.length - 1) + 1}/${items.length})` : ""}
+        확인이 필요해요 {items.length > 1 ? `(${(index % items.length) + 1}/${items.length})` : ""}
       </b>
       <span>
-        {item.label} 정보가 정확하지 않아요.{item.required ? " 필수 항목이에요." : ""} 넣을 값을
-        알려 주세요
+        {again
+          ? `${item.label} 칸에 넣지 못했어요. 다시 골라 주세요`
+          : `${item.label} 정보가 정확하지 않아요.${item.required ? " 필수 항목이에요." : ""} 넣을 값을 알려 주세요`}
       </span>
       {item.kind === "select" && item.options.length ? (
         <select
@@ -79,6 +119,19 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
         />
       )}
       <div className="pet-ask-actions">
+        {!item.required && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setSkipped((current) => [...current, item.fieldKey]);
+              setValue("");
+              setIndex(0);
+            }}
+          >
+            비워 두기
+          </button>
+        )}
         {items.length > 1 && (
           <button type="button" onClick={next} disabled={busy}>
             다음 항목

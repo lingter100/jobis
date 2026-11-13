@@ -2,8 +2,14 @@ import {mrsTarget,mrsHash,readMrsStep} from './mrs-transfer.mjs';
 const require=(ok,code='PC_MRS_PHOTO_UNCONFIRMED')=>{if(!ok)throw Error(code);};
 const cache=new WeakMap();
 
-/** 승인 원본을 잘라내지 않는다. 비율이 다른 사진은 사용자가 별도 원본을 준비해야 한다. */
-export function mrsPhotoDimensions(bytes,mime){
+/** 4:5 비율인가. 사이트가 잘라 만든 사진의 반올림 오차(가로·세로 2픽셀)는 같은 비율로 본다. */
+export const mrsPhotoRatioOk=({width,height},tolerance=0)=>Math.abs(width*5-height*4)<=tolerance*5;
+
+/**
+ * 사진 크기를 읽는다. ratio=true면 4:5가 아닐 때 멈춘다.
+ * 4:5가 아닌 원본은 사이트의 자르기 창이 4:5로 잘라 올리게 둔다(2026-11-13 사용자 결정: 자동 자르기).
+ */
+export function mrsPhotoDimensions(bytes,mime,{ratio=true}={}){
  let width,height;
  if(mime==='image/png'){
   require(bytes.length>=33&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&bytes.toString('ascii',12,16)==='IHDR');
@@ -20,7 +26,7 @@ export function mrsPhotoDimensions(bytes,mime){
   }
  }else require(false,'PC_MRS_PHOTO_TYPE_UNSUPPORTED');
  require(Number.isSafeInteger(width)&&width>0&&width<=10000&&Number.isSafeInteger(height)&&height>0&&height<=10000&&width*height<=25000000);
- require(width*5===height*4,'PC_MRS_PHOTO_RATIO_REQUIRES_REVIEW');
+ if(ratio)require(mrsPhotoRatioOk({width,height}),'PC_MRS_PHOTO_RATIO_REQUIRES_REVIEW');
  return {width,height};
 }
 
@@ -63,7 +69,8 @@ export async function captureMrsPhoto(page){
 
 /** 사진 창의 전송 파일은 사이트가 변형하지만 전송 게이트는 승인한 원본으로 고정한다. */
 export async function applyMrsPhoto(page,target,file,bytes,check){
- mrsPhotoDimensions(bytes,file.mimeType);
+ // 비율이 달라도 넣는다. 사이트 자르기 창이 4:5로 자르고, 업로드 요청은 mrsOriginalPhotoMultipart가 확인한다.
+ mrsPhotoDimensions(bytes,file.mimeType,{ratio:false});
  require(mrsHash(bytes)===file.sha256&&(await readMrsPhoto(target)).empty,'PC_EXISTING_FILE_REQUIRES_REVIEW');
  const inputs=await target.handle.$$('input[type="file"]');require(inputs.length===1);
  try{

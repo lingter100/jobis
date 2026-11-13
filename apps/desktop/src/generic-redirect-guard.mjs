@@ -3,6 +3,8 @@ import { AgentError } from './agent-client.mjs';
 const redirects = new Set([301,302,303,307,308]);
 const reads = new Set(['GET','HEAD']);
 const installed=new WeakMap();
+// 멈춰 둔 요청이 그사이 사라졌을 때 Chromium이 돌려주는 오류. 화면 이동으로 이전 문서의 요청이 취소되면 생긴다(2026-11-13 토스 지원하기).
+const requestGone=error=>/Invalid InterceptionId|Invalid state for continueInterceptedRequest|Target closed|Session closed|has been closed/i.test(String(error?.message??''));
 // 다른 창의 guard가 새 창에 붙인 세션. 그 새 창이 작업 창이 되어 자기 guard를 만들면 해제한다.
 // 닫힌 guard의 세션이 남으면 새 창의 모든 요청을 PC_GENERIC_REDIRECT_GUARD_CLOSED로 막는다(윈스 지원서 작성 창 500).
 const adopted=new WeakMap();
@@ -40,8 +42,11 @@ export async function createGenericRedirectGuard({context,page,validateDestinati
         if(closed||failed)throw new AgentError('PC_GENERIC_REDIRECT_GUARD_CLOSED');
         await session.send(response?'Fetch.continueResponse':'Fetch.continueRequest',{requestId:event.requestId});
       }catch(error){
+        // 이어 보내려는 순간 요청이 이미 사라졌다면 막은 것이 아니다. 보낸 것도 없으므로 창을 닫지 않고 그대로 둔다.
+        if(requestGone(error))return;
         blocked(/^PC_[A-Z_]+$/.test(error?.code??error?.message)?(error.code??error.message):'PC_GENERIC_REDIRECT_BLOCKED');
-        try{await session.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'});}catch{if(!retired&&!page.isClosed())fatal();}
+        try{await session.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'});}
+        catch(failure){if(!requestGone(failure)&&!retired&&!page.isClosed())fatal();} // 이미 사라진 요청은 실패시킬 대상이 없다
       }
     })();});
     await session.send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'},{urlPattern:'*',requestStage:'Response'}]});

@@ -267,9 +267,24 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         if(navigation)receipt.readOnlyStepNavigation=navigation;
         // 클릭은 끝났는데 그 클릭이 시작한 화면 이동이 5초 안에 끝나지 않은 경우는 실패가 아니다.
         // 이동과 요청의 완료·차단 여부는 아래 lease.verify()가 따로 기다려 판정한다(2026-11-12 토스 지원하기).
-        else await target.handle.click({timeout:5000}).catch(error=>{
-          if(!/click action done[\s\S]*waiting for scheduled navigations to finish/.test(error?.message??''))throw error;
-        });
+        else{
+          // 누르기가 시작한 화면 이동이 사이트로 전송된 뒤 응답 없이 멈추는 일이 있다(2026-11-13 토스 지원하기: 전송 확인, 응답 없음).
+          // 5초 안에 응답이 없으면 같은 주소를 새 연결로 한 번 다시 연다. 주소는 이미 요청 검사를 통과한 그 이동의 주소다.
+          let pendingNavigation=null;const main=page.mainFrame();
+          const started=request=>{if(request.isNavigationRequest()&&request.frame()===main&&request.method()==='GET')pendingNavigation=request;};
+          const answered=response=>{if(response.request()===pendingNavigation)pendingNavigation=null;};
+          const ended=request=>{if(request===pendingNavigation)pendingNavigation=null;};
+          page.on('request',started);page.on('response',answered);page.on('requestfailed',ended);page.on('requestfinished',ended);
+          try{
+            await target.handle.click({timeout:5000}).catch(error=>{
+              if(!/click action done[\s\S]*waiting for scheduled navigations to finish/.test(error?.message??''))throw error;
+            });
+            if(pendingNavigation){
+              const url=pendingNavigation.url();pendingNavigation=null;
+              await page.goto(url,{waitUntil:'domcontentloaded',timeout:20000});
+            }
+          }finally{page.off('request',started);page.off('response',answered);page.off('requestfailed',ended);page.off('requestfinished',ended);}
+        }
       }
       else if(operation==='fill') {
         if(target.protocolBinding&&context.protocol?.fill){const selected=await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));
