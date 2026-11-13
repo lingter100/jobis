@@ -196,3 +196,4 @@
 | [0167](0167-pc-request-guard-submit-only.md) | PC 자동 입력 요청 검사를 제출만 막기로 전환 | 승인 (ADR-0054·0080의 요청 본문 건별 대조 범위를 좁힘) |
 | [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 대체됨 (ADR-0169의 client secret 패키징 결정) |
 | [0169](0169-desktop-oauth-code-exchange-credential.md) | 데스크톱 OAuth 코드 교환 값 패키징 | 승인 |
+| [0170](0170-visible-work-window-and-pet-input.md) | 자동 입력 작업 창 상시 표시와 확인 필요 항목의 말풍선 입력 | 승인 |

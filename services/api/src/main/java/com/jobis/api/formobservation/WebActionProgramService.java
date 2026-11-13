@@ -427,12 +427,14 @@ public class WebActionProgramService {
     if(operation.equals("select")) {
       require(Set.of("profile","answer").contains(kind),422,"WEB_ACTION_MATERIAL_KIND_MISMATCH");
       // ARIA 검색 옵션은 펼친 뒤에 나타날 수 있다. PC가 연결된 popup의 원문 exact 1개만 선택한다.
-      if(element.tag().equals("select"))require(element.options()!=null&&element.options().stream().filter(text::equals).count()==1,422,"INPUT_OPTION_REQUIRES_REVIEW");
+      // 정확히 같은 선택지가 없으면 대응표로 선택지 하나가 정해질 때만 허용한다(WebActionOptionAlias).
+      if(element.tag().equals("select"))require(element.options()!=null&&(element.options().stream().filter(text::equals).count()==1||
+          element.options().stream().noneMatch(text::equals)&&element.options().stream().filter(option->WebActionOptionAlias.equivalent(text,option)).count()==1),422,"INPUT_OPTION_REQUIRES_REVIEW");
     }
-    if(operation.equals("check"))require(kind.equals("profile")&&(Set.of("true","false").contains(text)||("radio".equals(element.type())||"radio".equals(element.role()))&&text.equals(element.name())),422,"WEB_ACTION_BOOLEAN_UNCONFIRMED");
+    if(operation.equals("check"))require(kind.equals("profile")&&(Set.of("true","false").contains(text)||("radio".equals(element.type())||"radio".equals(element.role()))&&WebActionOptionAlias.equivalent(text,element.name())),422,"WEB_ACTION_BOOLEAN_UNCONFIRMED");
     if(Boolean.TRUE.equals(element.valuePresent())) {
       boolean identical=operation.equals("select")?(element.selected()!=null&&element.selected().equals(List.of(text))||"combobox".equals(element.role())&&hash(json.writeValueAsString(text)).equals(element.stateSha256())):
-          operation.equals("check")?Boolean.TRUE.equals(element.checked())&&(text.equals("true")||text.equals(element.name())):
+          operation.equals("check")?Boolean.TRUE.equals(element.checked())&&(text.equals("true")||WebActionOptionAlias.equivalent(text,element.name())):
           hash(json.writeValueAsString(text)).equals(element.stateSha256());
       require(identical,409,"WEB_ACTION_EXISTING_VALUE_CONFLICT");
     }

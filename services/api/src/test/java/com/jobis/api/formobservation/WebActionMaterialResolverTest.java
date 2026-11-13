@@ -184,6 +184,10 @@ class WebActionMaterialResolverTest {
     java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
     assertThat(resolver.select(input.apply("영문 성"),all,null,null,Set.of(),value->{})).isSameAs(engLast);
     assertThat(resolver.select(input.apply("영문 이름"),all,null,null,Set.of(WebActionMaterialResolver.ENGLISH_SURNAME),value->{})).isSameAs(engFirst);
+    // 영문 성 칸이 따로 없는 화면의 영문 이름 칸은 영문 전체 이름이다(윈스 "영문이름").
+    assertThat(resolver.select(input.apply("영문이름"),all,null,null,Set.of(),value->{})).isSameAs(english);
+    assertThat(resolver.select(input.apply("영문 성명"),all,null,null,Set.of(),value->{})).isSameAs(english);
+    assertThatThrownBy(()->resolver.select(input.apply("영문이름"),List.of(engLast,engFirst),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     assertThat(resolver.select(input.apply("한자 성명"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
     assertThat(resolver.select(input.apply("성명(한자)"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
     assertThatThrownBy(()->resolver.select(input.apply("한자"),List.of(english),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");

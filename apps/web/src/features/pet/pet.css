@@ -282,3 +282,49 @@ body:has(.pet-root) {
     animation: none !important;
   }
 }
+
+/* 말풍선 안 입력(확인이 필요한 칸). 다람쥐 창이 작아 한 칸씩 보여 준다. */
+.pet-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  user-select: text;
+}
+.pet-ask:hover {
+  border-color: #e2e2de;
+}
+.pet-ask input,
+.pet-ask select {
+  width: 100%;
+  padding: 5px 7px;
+  font: inherit;
+  border: 1px solid #d6d6d1;
+  border-radius: 7px;
+  background: #fff;
+}
+.pet-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.pet-ask-actions button {
+  padding: 4px 9px;
+  font: inherit;
+  border: 1px solid #d6d6d1;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+.pet-ask-actions button[type="submit"] {
+  color: #fff;
+  background: #1c1d22;
+  border-color: #1c1d22;
+}
+.pet-ask-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pet-ask small {
+  color: #5c5e68;
+}

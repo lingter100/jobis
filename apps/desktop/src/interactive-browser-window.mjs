@@ -61,14 +61,18 @@ export async function createInteractiveBrowserPage(browser, context, { platform 
         await page.bringToFront();
         if (await state() !== 'visible') failure('PC_INTERACTION_WINDOW_UNAVAILABLE');
       },
+      /**
+       * 작업 창을 숨기지 않는다(2026-11-13 사용자 결정). AI가 작업하는 동안에도, 멈추거나 보관할 때도
+       * 사용자가 화면을 보고 판단·이어가기할 수 있어야 한다. 호출 지점은 그대로 두고 창 상태만 확인한다.
+       */
       async hide() {
         live();
-        await native.command('hide');
-        if (await state() !== 'background') failure('PC_INTERACTION_WINDOW_UNAVAILABLE');
       },
       close,
     };
     windows.set(page, interactiveWindow);page.on('close', onClosed);
+    // 사용자가 진행 화면을 함께 보며 판단할 수 있게 작업 창을 처음부터 보여 준다(2026-11-13 사용자 결정).
+    await interactiveWindow.show();
     return { page, interactiveWindow };
   } catch (error) {
     native?.close();await page?.close().catch(() => {});await control.detach().catch(() => {});
