@@ -22,6 +22,8 @@ declare global {
     readonly jobisDesktop?: {
       readonly isDesktop: true;
       readonly version: string;
+      startGoogleSignIn?(): Promise<DesktopGoogleSignInResult>;
+      cancelGoogleSignIn?(): Promise<{ cancelled: boolean }>;
     };
   }
 }
@@ -71,6 +73,10 @@ export type InputInterruption = {
   automaticReplayAllowed: false;
   persistence: 'unverified';
 };
+
+export type DesktopGoogleSignInResult =
+  | { ok: true; credential: string }
+  | { ok: false; code: string };
 
 // preload가 화면 실행 전에 고정하는 값이다. 인증·자동화 권한 판단에는 사용하지 않는다.
 const subscribe = () => () => {};
