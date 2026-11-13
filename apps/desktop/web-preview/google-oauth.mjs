@@ -12,6 +12,28 @@ const TOKEN_FAILURE_CODES = new Map([
   ["redirect_uri_mismatch", "DESKTOP_GOOGLE_OAUTH_TOKEN_REDIRECT_URI_MISMATCH"],
 ]);
 
+function tokenFailureFromPayload(payload) {
+  const providerCode = typeof payload?.error === "string" ? payload.error : "";
+  if (providerCode !== "invalid_request") {
+    return TOKEN_FAILURE_CODES.get(providerCode) || "DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED";
+  }
+  const description =
+    typeof payload?.error_description === "string" ? payload.error_description.toLowerCase() : "";
+  if (description.includes("client_secret")) {
+    return "DESKTOP_GOOGLE_OAUTH_TOKEN_CLIENT_SECRET_REQUIRED";
+  }
+  if (description.includes("code_verifier") || description.includes("code challenge")) {
+    return "DESKTOP_GOOGLE_OAUTH_TOKEN_PKCE_INVALID";
+  }
+  if (description.includes("redirect_uri")) {
+    return "DESKTOP_GOOGLE_OAUTH_TOKEN_REDIRECT_URI_INVALID";
+  }
+  if (description.includes("authorization code")) {
+    return "DESKTOP_GOOGLE_OAUTH_TOKEN_AUTHORIZATION_CODE_INVALID";
+  }
+  return "DESKTOP_GOOGLE_OAUTH_TOKEN_REQUEST_INVALID";
+}
+
 export class GoogleOAuthFailure extends Error {
   constructor(code) {
     super(code);
@@ -107,19 +129,17 @@ async function exchangeCode(fetchImpl, { clientId, code, codeVerifier, redirectU
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
-    throw new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED");
+    throw new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_TOKEN_NETWORK_FAILED");
   }
   if (!response.ok) {
-    let providerCode = "";
+    let failureCode = "DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED";
     try {
       const errorPayload = await response.json();
-      providerCode = typeof errorPayload?.error === "string" ? errorPayload.error : "";
+      failureCode = tokenFailureFromPayload(errorPayload);
     } catch {
       // 공급자 응답 원문은 로그나 화면에 남기지 않고 안정된 내부 코드만 사용한다.
     }
-    throw new GoogleOAuthFailure(
-      TOKEN_FAILURE_CODES.get(providerCode) || "DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED",
-    );
+    throw new GoogleOAuthFailure(failureCode);
   }
   let payload;
   try {

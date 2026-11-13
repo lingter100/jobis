@@ -189,3 +189,35 @@ test("token exchange exposes only a stable provider failure code", async () => {
   assert.match(await browserResponse.text(), /DESKTOP_GOOGLE_OAUTH_TOKEN_INVALID_CLIENT/);
   await result;
 });
+
+test("token exchange classifies invalid requests without exposing provider details", async () => {
+  let authorizationUrl;
+  const controller = createGoogleOAuthController({
+    clientId: CLIENT_ID,
+    openExternal: async (url) => {
+      authorizationUrl = url;
+    },
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          error: "invalid_request",
+          error_description: "The client_secret parameter is required",
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+  });
+
+  const result = assert.rejects(controller.start(), {
+    code: "DESKTOP_GOOGLE_OAUTH_TOKEN_CLIENT_SECRET_REQUIRED",
+  });
+  const opened = new URL(await until(() => authorizationUrl));
+  const callback = new URL(opened.searchParams.get("redirect_uri"));
+  callback.searchParams.set("code", "authorization-code");
+  callback.searchParams.set("state", opened.searchParams.get("state"));
+  const browserResponse = await fetch(callback);
+
+  const browserPage = await browserResponse.text();
+  assert.match(browserPage, /DESKTOP_GOOGLE_OAUTH_TOKEN_CLIENT_SECRET_REQUIRED/);
+  assert.doesNotMatch(browserPage, /parameter is required/);
+  await result;
+});
