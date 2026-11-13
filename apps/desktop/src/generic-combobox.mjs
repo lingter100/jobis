@@ -57,6 +57,53 @@ async function openLinkedPopup(target,check,signal){
   }finally{await Promise.all(handles.map(handle=>handle.dispose().catch(()=>{})));}
 }
 
+/** 브라우저 안에서 실행: 이 선택지가 입력 칸이 가리키는 목록(표준 listbox, 또는 가리키는 요소 안의 menu)에 속하는가. */
+const linkedOption=(option,control)=>{
+  const list=option.closest('[role="listbox"],[role="menu"]');
+  if(option.getRootNode()!==control.getRootNode()||!list||list.getAttribute('aria-multiselectable')==='true')return false;
+  const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean));
+  if(list.matches('[role="listbox"]'))return !!list.id&&ids.includes(list.id);
+  for(let node=list;node&&node!==option.ownerDocument.body;node=node.parentElement)if(node.id&&ids.includes(node.id))return true;
+  return false;
+};
+/** 브라우저 안에서 실행: 선택지의 첫 글자 덩어리(부가 설명이 붙은 선택지의 대표 이름). */
+const optionPrimary=option=>{const walker=option.ownerDocument.createTreeWalker(option,NodeFilter.SHOW_TEXT);let node;
+  while((node=walker.nextNode())){const value=node.textContent.replace(/\s+/g,' ').trim();if(value)return value;}return '';};
+
+/**
+ * 선택지가 관찰에 없는 단추형 선택 칸의 목록을 실행 허가 전에 한 번 열어 읽고 닫는다(값은 바꾸지 않는다).
+ * 승인 값과 같은 선택지가 없는데 고르기를 실행하면 실패한 동작이 중앙에 남아 이후 입력이 모두 막힌다(2026-11-14 토스 '채용 공고를 접한 경로').
+ * 돌려주는 값: [{name,primary,disabled}], 목록을 읽지 못하면 null.
+ */
+export async function probeGenericComboboxOptions(target,signal){
+  if(target.meta.role!=='combobox'||target.meta.tag!=='button'||target.meta.disabled)return null;
+  let found=null;
+  try{
+    await target.handle.click({timeout:5000});
+    let prior=null,since=0;
+    for(const deadline=Date.now()+2500;Date.now()<deadline;){
+      signal?.throwIfAborted();
+      const handles=await target.frame.locator('[role="option"]').elementHandles(),rows=[];
+      try{
+        if(handles.length>512)break;
+        for(const handle of handles){
+          if(!await handle.evaluate(linkedOption,target.handle))continue;
+          const meta=await handle.evaluate(describeGenericElement);
+          if(meta.visible)rows.push({name:meta.name,primary:await handle.evaluate(optionPrimary),disabled:!!meta.disabled});
+        }
+      }finally{await Promise.all(handles.map(handle=>handle.dispose().catch(()=>{})));}
+      const fingerprint=genericDigest(rows);
+      if(rows.length&&fingerprint===prior&&Date.now()-since>=150){found=rows;break;}
+      if(fingerprint!==prior){prior=fingerprint;since=Date.now();}
+      await wait(60,undefined,{signal});
+    }
+  }catch{found=null;}
+  // 연 목록은 반드시 닫는다. 닫히지 않으면 다음 관찰에 선택지가 섞인다.
+  for(let count=0;count<2&&await target.handle.evaluate(control=>control.getAttribute('aria-expanded')==='true').catch(()=>false);count++){
+    await target.handle.press('Escape',{timeout:3000}).catch(()=>{});await wait(150);}
+  return found;
+}
+
 /** 입력칸은 모델이 고르고, 값은 중앙 승인 자료에서 받는다. 옵션 순서나 회사명을 알지 않는다. */
 export async function selectGenericCombobox({target,text,signal,check,reconnect=async()=>target}){
   genericRequire(target.meta.role==='combobox'&&!target.meta.multiple&&typeof text==='string','PC_GENERIC_NOT_SELECTABLE');
@@ -96,20 +143,12 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
     try{
       genericRequire(handles.length<=512,'PC_GENERIC_OPTION_SET_TOO_LARGE');
       for(const handle of handles){
-        const linked=await handle.evaluate((option,control)=>{
-          // 표준 목록(listbox)뿐 아니라, 입력 칸이 가리키는 대화상자 안의 메뉴에 선택지를 두는 화면도 같은 목록으로 본다
-          // (2026-11-14 토스 회사명: input[aria-owns] → div[role=dialog] > ul[role=menu] > li[role=option]).
-          const list=option.closest('[role="listbox"],[role="menu"]');
-          if(option.getRootNode()!==control.getRootNode()||!list||list.getAttribute('aria-multiselectable')==='true')return false;
-          const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean));
-          if(list.matches('[role="listbox"]'))return !!list.id&&ids.includes(list.id);
-          for(let node=list;node&&node!==option.ownerDocument.body;node=node.parentElement)if(node.id&&ids.includes(node.id))return true;
-          return false;
-        },target.handle);
+        // 표준 목록(listbox)뿐 아니라, 입력 칸이 가리키는 대화상자 안의 메뉴에 선택지를 두는 화면도 같은 목록으로 본다
+        // (2026-11-14 토스 회사명: input[aria-owns] → div[role=dialog] > ul[role=menu] > li[role=option]).
+        const linked=await handle.evaluate(linkedOption,target.handle);
         if(!linked)continue;const meta=await handle.evaluate(describeGenericElement);
         // 선택지에 부가 설명(사업자번호·주소 등)이 붙으면 전체 글자가 승인 값과 다르다. 첫 글자 덩어리를 대표 이름으로 함께 본다.
-        const primary=await handle.evaluate(option=>{const walker=option.ownerDocument.createTreeWalker(option,NodeFilter.SHOW_TEXT);let node;
-          while((node=walker.nextNode())){const value=node.textContent.replace(/\s+/g,' ').trim();if(value)return value;}return '';});
+        const primary=await handle.evaluate(optionPrimary);
         if(meta.visible)related.push({handle,meta,primary});
       }
       const exactMatches=related.filter(item=>!item.meta.disabled&&item.meta.name===text);

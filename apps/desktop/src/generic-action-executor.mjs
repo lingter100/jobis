@@ -1,7 +1,7 @@
 import { assertGenericSnapshot, describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { fillDateSegments } from './generic-date-segments.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
-import { selectGenericCombobox,inspectGenericComboboxSelection } from './generic-combobox.mjs';
+import { selectGenericCombobox,inspectGenericComboboxSelection,probeGenericComboboxOptions } from './generic-combobox.mjs';
 import { genericOptionAlias } from './generic-option-alias.mjs';
 
 /** 선택지 대응표로 고른 사이트 선택지 글자. 승인 원문(material.text·해시)은 바꾸지 않고 실행기 안에서만 쓴다. */
@@ -204,6 +204,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       }else if(operation==='select'&&meta.role==='combobox'){
         // 공개 옵션의 불일치는 실행권과 실패 영수증을 만들기 전에 판정한다.
         if(meta.options.length)genericRequire(meta.options.filter(o=>!o.disabled&&o.label===optionMaterial.text).length===1,'WEB_ACTION_MATERIAL_UNCERTAIN');
+        // 선택지가 관찰에 없는 단추형 선택 칸은 허가 전에 목록을 한 번 열어 읽는다. 승인 값과 같은 선택지가 하나가 아니면 실행하지 않는다.
+        else if(meta.tag==='button'&&meta.state===''&&!target.protocolBinding){
+          const probed=await probeGenericComboboxOptions(target,signal);
+          if(probed){const usable=probed.filter(option=>!option.disabled);
+            genericRequire(usable.filter(option=>option.name===optionMaterial.text).length===1||
+              usable.filter(option=>option.name===optionMaterial.text).length===0&&usable.filter(option=>option.primary===optionMaterial.text).length===1,
+              'WEB_ACTION_MATERIAL_UNCERTAIN');}
+        }
         genericRequire(meta.state===''||meta.state===optionMaterial.text||target.protocolBinding&&await context.protocol?.canSelect?.(target,optionMaterial),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,optionMaterial.text):await inspectGenericComboboxSelection(target,optionMaterial.text);
         if(selected){already=true;receipt.selection=selected;}
