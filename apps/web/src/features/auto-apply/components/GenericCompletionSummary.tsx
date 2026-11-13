@@ -48,7 +48,8 @@ export type GenericCompletion = {
         | "ambiguous"
         | "unavailable"
         | "existing_unverified"
-        | "inactive";
+        | "inactive"
+        | "user_filled";
       operationId?: string;
       materialRef?: string;
       triggerOperationId?: string;
@@ -73,6 +74,7 @@ export function GenericCompletionSummary({ value }: { value: GenericCompletion }
     ambiguous: "항목 구분 또는 자료 연결이 불명확함",
     unavailable: "연결 가능한 승인 자료가 없음",
     existing_unverified: "기존 값의 원문 일치 미확인",
+    user_filled: "사용자가 직접 입력함",
   };
   return (
     <section
