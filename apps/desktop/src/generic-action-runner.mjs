@@ -619,6 +619,25 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(entryFeedback);await persist('entry_reconsideration_pending');
         await snapshot.close();snapshot=null;continue;
       }
+      // 미처리 칸만 보여 줬는데도 모델이 판단하지 못하고 사용자 확인으로 끝내려 하면, 그 가운데 비어 있는 선택 칸은 채우지 않고
+      // '자료 없음'으로 넘긴다(다람쥐가 비워 둔 칸으로 알린다). 필수 칸은 그대로 두어 사용자에게 묻는다. 화면마다 한 번만 한다
+      // (2026-11-14 토스: 포트폴리오·지원 경로·증빙 서류 같은 선택 칸 때문에 나머지 진행 없이 끝남).
+      if(proposal.suggestion.action==='needs_user_input'&&reviewFocus.length&&!(journal.reviewFocusSkips??[]).includes(session.page.url())){
+        const skippedRefs=[];
+        for(const element of reviewFocus){const field=coverage.field(snapshot,element.ref);
+          if(!field||field.required||field.status!=='unprocessed'||element.valuePresent!==false)continue;
+          coverage.resolution(snapshot,element.ref,Object.assign(new Error('WEB_ACTION_MATERIAL_MISSING'),{code:'WEB_ACTION_MATERIAL_MISSING'}));
+          journal.optionalNoMaterial??=[];
+          if(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey))journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,
+            writeDispatched:false,reason:'WEB_ACTION_MATERIAL_MISSING',cause:'MODEL_NO_DECISION'});
+          skippedRefs.push(element.ref);}
+        if(skippedRefs.length){
+          journal.reviewFocusSkips??=[];journal.reviewFocusSkips.push(session.page.url());delete journal.pendingReviewFocus;
+          history.push(JSON.stringify({event:'material_resolution',result:'no_approved_material_for_optional_field',refs:skippedRefs,write_dispatched:false,
+            instruction:'These empty optional fields were left unchanged because no approved material was chosen for them. Do not review them again. Continue with any other remaining field; if a draft-save control exists use it, otherwise finish.'}));
+          await persist('optional_fields_left_empty');await snapshot.close();snapshot=null;continue;
+        }
+      }
       if(!recoveryOnly&&['done','needs_user_input'].includes(proposal.suggestion.action)&&program.allowedActions.includes('upload')){
         const completion=await inspectGenericCompletion({snapshot,expectations:currentMrsCompletionExpectations(journal,receipts),approvedMaterials,coverage});
         const reconsider=genericFileReconsideration({action:proposal.suggestion.action,completion,observation,
@@ -688,6 +707,32 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           instruction:'Do not go back or use the step tabs. Stored steps need no revisit. Use the observed next button to move to the next step, or finish if everything is already stored.'}));
         journal.pendingNextFocus=true;
         await persist('step_tab_rejected');await snapshot.close();snapshot=null;continue;
+      }
+      // 사이트 규약이 없는 일반 양식: 방금 채운 이력 구분(경력 등)의 승인 이력을 이미 모두 쓴 뒤에는 '추가'를 누르지 않는다.
+      // 누르면 넣을 이력이 없는 빈 행이 생기고, 행이 둘이 되면서 먼저 채운 행의 칸 식별까지 바뀐다(2026-11-14 토스: 경력 한 건을 채운 직후 '추가').
+      if(proposal.suggestion.action==='click'&&!protocol?.cappedRecordAdds&&/추가|^\+$|\badd\b/i.test(chosen?.name??'')&&!/파일|첨부|file|attach/i.test(chosen?.name??'')){
+        const usedRefs=receipts.filter(row=>typeof row.materialRef==='string'&&row.materialRef.startsWith('profile:')&&row.status!=='needs_review')
+          .map(row=>row.materialRef.split(':').slice(0,2).join(':'));
+        const sectionOf=record=>approvedMaterials.find(item=>item.kind==='profile'&&item.sourceRecordRef===record&&typeof item.label==='string')?.label.split(' · ')[0]??null;
+        const lastSection=usedRefs.length?sectionOf(usedRefs.at(-1)):null;
+        const sectionRecords=lastSection?new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&
+          typeof item.label==='string'&&item.label.startsWith(lastSection+' · ')).map(item=>item.sourceRecordRef)):new Set();
+        const usedInSection=new Set(usedRefs.filter(record=>sectionRecords.has(record)));
+        // 단추 이름이나 문맥이 다른 구분을 가리키면(예: '학력 추가') 막지 않는다.
+        const namesOther=lastSection&&[...new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string')
+          .map(item=>item.label.split(' · ')[0]))].some(section=>section!==lastSection&&((chosen.name??'')+' '+(chosen.context??'')).includes(section));
+        if(sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
+          const pageUrl=session.page.url();journal.recordAddRejections??=[];
+          genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
+          journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false,generic:true});
+          // 같은 '추가'를 되풀이하지 않도록, 다음 한 번은 아직 처리하지 않은 칸만 보여 준다(어느 칸에 무엇을 넣을지는 정하지 않는다).
+          {const refs=coverage.currentFields(snapshot).filter(field=>field.status==='unprocessed').map(field=>field.elementRef);
+            if(refs.length&&journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl&&row.generic).length>1)journal.pendingReviewFocus={pageUrl,refs};}
+          history.push(JSON.stringify({event:'validation_feedback',result:'approved_records_already_have_rows',write_dispatched:false,
+            issues:[{ref:proposal.suggestion.element_ref,issue:'no_remaining_approved_record'}],
+            instruction:'Every approved record of this section already has a row. Do not add another row. Fill the remaining fields of the existing rows or continue with other sections.'}));
+          await persist('record_add_rejected');await snapshot.close();snapshot=null;continue;
+        }
       }
       // 이 단계에 저장할 승인 입력이 없으면 임시저장을 보내지 않고 두 번까지 알려 준다. 다음 행동은 대신 정하지 않는다.
       if(proposal.suggestion.action==='click'&&GENERIC_DRAFT.test(chosen.name)&&protocol?.nothingToSave?.()){
@@ -825,13 +870,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             // 저장된 칸은 보존 대상으로 관찰에서 빠져 중앙이 카드의 이력을 확정하지 못할 수 있다.
             // 비어 있는 선택 항목이면 입력하지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
             const optional=coverage.field(snapshot,materialTarget.element.ref);
-            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&!snapshot.used&&optional&&!optional.required&&
+            // 값이 하나도 없는 새 행(모델이 '추가'로 만든 빈 행)에 넣을 승인 이력을 정하지 못하면, 필수 칸이어도 작업을 끝내지 않는다.
+            // 그 행은 채우지 않고 확인 필요로 남긴 채 다른 항목을 이어간다(2026-11-14 토스: 경력 한 건을 채운 뒤 빈 경력 행에서 중단).
+            const emptyRow=group.fieldRefs.every(ref=>request.elements.find(element=>element.ref===ref)?.valuePresent!==true);
+            if(error?.code==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&!snapshot.used&&optional&&(!optional.required||emptyRow)&&
               materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
               journal.optionalNoMaterial??=[];
               journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
                 reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
               history.push(JSON.stringify({event:'material_resolution',result:'optional_field_matching_deferred',ref:optional.elementRef,write_dispatched:false,
-                instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
+                instruction:optional.required?'No approved record could be assigned to this new empty row. Do not fill any field of this row and do not add more rows. Continue with fields of other rows and sections.'
+                  :'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
               await persist('optional_source_record_unavailable');await snapshot.close();snapshot=null;continue;
             }
             throw error;}
@@ -914,6 +963,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           history.push(JSON.stringify({event:'material_resolution',result:uncertain?'optional_field_matching_deferred':'no_approved_material_for_optional_field',ref:field.elementRef,write_dispatched:false,
             ...(uncertain?{instruction:'Leave this empty optional field unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}:{})}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
+        }
+        // 사이트가 미리 골라 둔 선택(라디오·체크)을 승인 원본과 비교하려 했는데 비교할 자료가 없으면, 선택을 바꾸지 않고
+        // 확인 필요로 남긴 채 다른 항목을 이어간다. 작업 전체를 끝내지 않는다(2026-11-14 토스 '경력/신입': 대응하는 이력 칸이 없음).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
+          chosen.valuePresent===true&&!field.operationId&&
+          ['radio','checkbox'].some(kind=>chosen.role===kind||chosen.type===kind)&&
+          !(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,reason:error.code,cause:'PRESELECTED_CHOICE'});
+          history.push(JSON.stringify({event:'material_resolution',result:'preselected_choice_left_unchanged',ref:field.elementRef,write_dispatched:false,
+            instruction:'No approved material matches this preselected option. Leave it unchanged and do not review it again. Continue with the other fields.'}));
+          await persist('preselected_choice_unavailable');await snapshot.close();snapshot=null;continue;
         }
         // 비어 있는 선택 칸이 다른 요소에 가려져 누를 수 없으면(허가 전) 건드리지 않고 미확정으로 남긴 채 다른 항목을 이어간다. 필수 항목은 계속 멈춘다.
         if((error?.code??error?.message)==='PC_GENERIC_TARGET_OCCLUDED'&&!authorizationAttempted&&field&&!field.required&&chosen.valuePresent===false&&
