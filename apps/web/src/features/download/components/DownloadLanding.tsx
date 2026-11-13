@@ -105,9 +105,7 @@ export function DownloadLanding() {
               <h2 id="band-heading" className={styles.bandTitle}>
                 지원 준비, 이제 PC 앱에서.
               </h2>
-              <p className={styles.bandLead}>
-                지금은 시험 버전이에요. 새 버전이 나오면 이 페이지에서 바로 받을 수 있어요.
-              </p>
+              <p className={styles.bandLead}>새 버전이 나오면 이 페이지에서 바로 받을 수 있어요.</p>
               <DownloadButton tone="dark" className={styles.bandCta} />
             </Reveal>
           </div>

@@ -237,6 +237,7 @@ function Field({
   duration = 0.7,
   status,
   wide,
+  revealByPhrase,
 }: {
   label: string;
   value: string;
@@ -245,7 +246,9 @@ function Field({
   duration?: number;
   status?: React.ReactNode;
   wide?: boolean;
+  revealByPhrase?: boolean;
 }) {
+  const phrases = revealByPhrase ? value.split(" · ") : null;
   return (
     <li className={cn(styles.field, wide && styles.fieldWide)}>
       <b>{label}</b>
@@ -254,9 +257,24 @@ function Field({
           className={cn(styles.focus, styles.swap)}
           style={span(start - 0.1, start + duration + 0.1)}
         />
-        <span className={styles.type} style={typed(start, duration)}>
-          {value}
-        </span>
+        {phrases ? (
+          <span className={styles.skillPhrases}>
+            {phrases.map((phrase, index) => (
+              <span
+                key={phrase}
+                className={styles.in}
+                style={at(start + (duration * index) / phrases.length)}
+              >
+                {index > 0 && "· "}
+                {phrase}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className={styles.type} style={typed(start, duration)}>
+            {value}
+          </span>
+        )}
       </span>
       {status}
     </li>
@@ -275,7 +293,7 @@ const Ok = ({ start }: { start: number }) => (
 
 const CARDS = [
   {
-    name: "한빛전자",
+    name: "한별전자",
     sub: "SW개발 신입 지원서",
     q: "지원 동기",
     limit: "1,000자 이내",
@@ -286,7 +304,7 @@ const CARDS = [
     at: 0.2,
   },
   {
-    name: "누리소프트",
+    name: "누봄소프트",
     sub: "백엔드 개발 지원서",
     q: "협업 경험",
     limit: "700자 이내",
@@ -297,7 +315,7 @@ const CARDS = [
     at: 0.8,
   },
   {
-    name: "새벽은행",
+    name: "새온금융",
     sub: "디지털 직무 지원서",
     q: "입사 후 포부",
     limit: "800자 이내",
@@ -308,7 +326,7 @@ const CARDS = [
     at: 1,
   },
   {
-    name: "바다물산",
+    name: "바람물산",
     sub: "IT기획 지원서",
     q: "성장 과정",
     limit: "1,200자 이내",
@@ -319,7 +337,7 @@ const CARDS = [
     at: 1.1,
   },
   {
-    name: "초록바이오",
+    name: "초담바이오",
     sub: "데이터 분석 지원서",
     q: "직무 역량",
     limit: "900자 이내",
@@ -330,7 +348,7 @@ const CARDS = [
     at: 1.5,
   },
   {
-    name: "하늘항공",
+    name: "하온항공",
     sub: "정보보안 지원서",
     q: "지원 동기",
     limit: "600자 이내",
@@ -348,10 +366,10 @@ function Intro() {
       <div className={styles.exitFade} style={{ "--o": "6.7s" } as Vars}>
         <p className={styles.introTitle}>
           <span className={styles.in} style={at(0.7)}>
-            지원서는 달라도,
+            공고 찾기부터
           </span>
           <span className={styles.in} style={at(1)}>
-            준비는 한 번,
+            지원서 작성까지,
           </span>
           <span className={styles.in} style={at(1.4)}>
             Jobis에서.
@@ -415,9 +433,8 @@ function Intro() {
           D-9
         </span>
         <p className={cn(styles.sticky, styles.pop)} style={at(4.6)}>
-          자소서_최종_
-          <br />
-          진짜최종.hwp
+          <span>자소서_최종_</span>
+          <strong>진짜최종.hwp</strong>
         </p>
         <span className={cn(styles.stamp, styles.stampIn)} style={at(5.2)}>
           마감
@@ -460,9 +477,9 @@ function LogoScene() {
 
 function JobsScene() {
   const rows = [
-    ["한", "한빛전자", "SW개발 신입", "대기업 · 신입 · 서울", "D-8"],
-    ["누", "누리소프트", "백엔드 개발", "중견 · 신입 · 판교", "D-5"],
-    ["새", "새벽은행", "디지털 직무", "금융 · 신입 · 서울", "D-11"],
+    ["한", "한별전자", "SW개발 신입", "대기업 · 신입 · 가람시", "D-8"],
+    ["누", "누봄소프트", "백엔드 개발", "중견 · 신입 · 새봄구", "D-5"],
+    ["새", "새온금융", "디지털 직무", "금융 · 신입 · 가람시", "D-11"],
   ];
   const questions = [
     ["지원 동기", "1,000자"],
@@ -512,7 +529,7 @@ function JobsScene() {
           </ul>
         </div>
         <div className={cn(styles.view, styles.swapIn)} style={at(3.9)}>
-          <Head title="한빛전자 · SW개발 신입" sub="마감 11월 20일 · 서울 · 신입" />
+          <Head title="한별전자 · SW개발 신입" sub="마감 11월 20일 · 가람시 · 신입" />
           <p className={styles.label}>자소서 문항</p>
           <ol className={styles.questions}>
             {questions.map(([label, limit], i) => (
@@ -544,9 +561,9 @@ function JobsScene() {
 
 function RecommendScene() {
   const rows = [
-    ["한빛전자", "SW개발 신입", "Java · SQL 일치", "조건 4개 일치", "91점"],
-    ["누리소프트", "백엔드 개발", "Spring 일치", "조건 3개 일치", "84점"],
-    ["새벽은행", "디지털 직무", "SQL 일치", "조건 3개 일치", "72점"],
+    ["한별전자", "SW개발 신입", "서버 개발 · 데이터 조회 일치", "조건 4개 일치", "91점"],
+    ["누봄소프트", "백엔드 개발", "웹 개발 일치", "조건 3개 일치", "84점"],
+    ["새온금융", "디지털 직무", "데이터 조회 일치", "조건 3개 일치", "72점"],
   ];
   return (
     <>
@@ -561,11 +578,11 @@ function RecommendScene() {
         <span className={cn(styles.btn, styles.topRight)}>AI 정밀 추천</span>
         <div className={styles.search}>
           <span className={styles.type} style={typed(0.5, 2.2)}>
-            서울에서 백엔드 신입, 데이터 다루는 일
+            가람시에서 백엔드 신입, 데이터 다루는 일
           </span>
         </div>
         <div className={styles.chips}>
-          {["직무 백엔드", "신입", "지역 서울", "키워드 데이터"].map((chip, i) => (
+          {["직무 백엔드", "신입", "지역 가람시", "키워드 데이터"].map((chip, i) => (
             <span
               key={chip}
               className={cn(i === 3 ? styles.amber : styles.teal, styles.in)}
@@ -588,7 +605,7 @@ function RecommendScene() {
               </em>
               {i === 0 && (
                 <small className={cn(styles.reason, styles.in)} style={at(6.1)}>
-                  추천 이유: 데이터 처리 경험과 Java가 우대 조건과 맞아요 ·{" "}
+                  추천 이유: 데이터 처리와 서버 개발 경험이 우대 조건과 맞아요 ·{" "}
                   <span className={styles.tealText}>“대용량 데이터 처리 경험 우대”</span>
                 </small>
               )}
@@ -614,7 +631,7 @@ function DraftScene() {
     "대학 시절 동아리 서버가 시험 기간마다 멈추는 문제를 맡아, 접속 기록을",
     "직접 분석해 원인을 찾았습니다. 캐시를 도입하고 배포 과정을 자동화해",
     null,
-    "책임지는 개발자가 되고 싶다는 목표가 생겼습니다. 한빛전자에서 이",
+    "책임지는 개발자가 되고 싶다는 목표가 생겼습니다. 한별전자에서 이",
     "태도로 서비스의 안정성을 높이겠습니다.",
   ];
   const counts: [string, number][] = [
@@ -636,7 +653,7 @@ function DraftScene() {
       <Win menu="자소서">
         <p className={styles.pTitle}>자소서 · 지원 동기</p>
         <p className={styles.pSub}>
-          한빛전자 · SW개발 신입
+          한별전자 · SW개발 신입
           <span className={styles.count}>
             {counts.map(([count, from], i) => {
               const until = counts[i + 1]?.[1];
@@ -727,20 +744,20 @@ function ApplyScene() {
         step={4}
       />
       <Win menu="지원서 입력">
-        <Head title="한빛전자 지원서 입력" sub="승인한 자료를 PC 앱이 회사 지원서에 채우는 중">
+        <Head title="한별전자 지원서 입력" sub="승인한 자료를 PC 앱이 회사 지원서에 채우는 중">
           <span className={styles.beta}>베타</span>
         </Head>
         <ul className={styles.fields}>
           <Field
             label="이름"
-            value="김주니"
+            value="예시 지원자"
             start={0.9}
             duration={0.4}
             status={<Ok start={1.4} />}
           />
           <Field
             label="학력"
-            value="한빛대학교 컴퓨터공학과"
+            value="가람대학교 컴퓨터공학과"
             start={1.6}
             duration={0.7}
             status={<Ok start={2.4} />}
@@ -764,7 +781,7 @@ function ApplyScene() {
             <span className={styles.input}>
               <i className={cn(styles.needRing, styles.inout)} style={span(4.7, 7)} />
               <span className={styles.swapIn} style={at(7)}>
-                서울
+                가람시
               </span>
             </span>
             <em className={cn(styles.need, styles.inout)} style={span(4.7, 7)}>
@@ -798,16 +815,16 @@ function ApplyScene() {
 }
 
 const EVENTS: Record<number, [string, string, boolean?]> = {
-  3: ["start", "시작 누리소프트"],
-  5: ["end", "마감 바다물산"],
-  8: ["start", "시작 한빛전자", true],
-  12: ["end", "마감 초록바이오"],
-  14: ["start", "시작 새벽은행"],
-  18: ["end", "마감 누리소프트"],
-  20: ["end", "마감 한빛전자", true],
-  21: ["start", "시작 하늘항공"],
-  25: ["end", "마감 새벽은행"],
-  27: ["start", "시작 바다물산"],
+  3: ["start", "시작 누봄소프트"],
+  5: ["end", "마감 바람물산"],
+  8: ["start", "시작 한별전자", true],
+  12: ["end", "마감 초담바이오"],
+  14: ["start", "시작 새온금융"],
+  18: ["end", "마감 누봄소프트"],
+  20: ["end", "마감 한별전자", true],
+  21: ["start", "시작 하온항공"],
+  25: ["end", "마감 새온금융"],
+  27: ["start", "시작 바람물산"],
 };
 
 function CalendarScene() {
@@ -858,7 +875,7 @@ function CalendarScene() {
           })}
         </ul>
         <div className={cn(styles.popover, styles.in)} style={at(4)}>
-          <b>한빛전자 · SW개발 신입</b>
+          <b>한별전자 · SW개발 신입</b>
           <p>마감 11월 20일 · 자소서 문항 4개</p>
           <span>문항·요강·기업 정보 보기</span>
         </div>
@@ -897,7 +914,14 @@ function ExperienceScene() {
             duration={0.8}
           />
           <Field wide label="결과" value="응답 시간 3초 → 0.4초" start={3.3} duration={0.6} />
-          <Field wide label="기술" value="Java · Redis · Nginx" start={3.8} duration={0.6} />
+          <Field
+            wide
+            revealByPhrase
+            label="기술"
+            value="서버 개발 · 캐시 · 웹 서버"
+            start={3.8}
+            duration={0.6}
+          />
         </ul>
         <div className={styles.buttons}>
           <span className={styles.btn}>저장</span>
@@ -994,7 +1018,7 @@ function QuestionScene() {
         <div className={styles.device}>
           <p>
             <i />
-            <b>내 노트북</b> 연결됨 · LG Careers 로그인 보관
+            <b>내 노트북</b> 연결됨 · 한별 채용 포털 로그인 보관
           </p>
           <span className={styles.btn}>문항 확인</span>
         </div>
@@ -1011,7 +1035,7 @@ function QuestionScene() {
         </p>
         <i className={styles.progress} />
         <p className={cn(styles.label, styles.in)} style={at(3.5)}>
-          LG Careers · SW개발 직군 문항
+          한별 채용 포털 · SW개발 직군 문항
         </p>
         <ol className={styles.questions}>
           {questions.map(([label, limit], i) => (
@@ -1052,20 +1076,20 @@ function CompanyScene() {
         <div className={styles.search}>
           <Search aria-hidden />
           <span className={styles.typeW} style={{ ...typed(0.6, 0.8), "--w": "36px" } as Vars}>
-            한빛전자
+            한별전자
           </span>
         </div>
         <div className={cn(styles.company, styles.in)} style={at(1.9)}>
           <div>
-            <b>한빛전자</b>
+            <b>한별전자</b>
             <p>
               <small>업종</small> 전자부품 제조
             </p>
             <p>
-              <small>대표</small> 이한빛
+              <small>대표</small> 예시 대표
             </p>
             <p>
-              <small>주소</small> 서울 강남구
+              <small>주소</small> 가람시 새봄구
             </p>
             <p>
               <small>직원 수</small> 4,200명
@@ -1210,7 +1234,10 @@ export function PromoFilm({ freeze }: PromoFilmProps) {
         className={styles.stage}
         style={freeze ? ({ "--seek": `${freeze.at}s`, "--play": "paused" } as Vars) : undefined}
       >
-        <div key={still ? "still" : `${shown}-${run}`} className={styles.scene}>
+        <div
+          key={still ? "still" : `${shown}-${run}`}
+          className={cn(styles.scene, shown > 0 && styles.sceneRaised)}
+        >
           <JumpContext.Provider value={jump}>
             <Scene />
           </JumpContext.Provider>
