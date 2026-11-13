@@ -4,7 +4,12 @@
 
 ## 정상 배포
 
-`Jenkinsfile`은 checkout한 브랜치가 `develop` 또는 `master`인지 검사하고, `develop`은 `dev`, `master`는 `prod`로 연결한다. checkout → Verify and build → Backup and deploy 순서이며 중간 실패는 후속 단계를 막는다.
+`Jenkinsfile`은 checkout한 브랜치가 `develop` 또는 `master`인지 검사하고, `develop`은 `dev`, `master`는 `prod`로 연결한다. 순서는 브랜치별로 다르다([ADR-0166](../adr/0166-dev-deploy-before-verify.md)).
+
+- **master:** checkout → Verify and build → Backup and deploy. 서비스 시험을 통과해야 배포하며 중간 실패는 후속 단계를 막는다.
+- **develop:** checkout → Build images → Backup and deploy → Verify after deploy. 배포 스크립트 검사와 런타임 이미지 빌드 뒤 바로 배포하고, 서비스 시험과 데스크톱 EXE 생성·게시는 배포 뒤에 함께 실행한다. 배포 뒤 시험이 실패하면 빌드가 실패로 끝나고 Mattermost로 다시 알린다. 개발 서버는 자동으로 되돌리지 않는다. 그 사이 develop에 더 새 커밋이 올라오면 남은 작업을 멈추고 다음 빌드가 이어서 검사한다.
+
+`ci.sh <dev|prod> [all|build|verify]`의 `build`는 배포 스크립트 검사와 런타임 이미지 생성, `verify`는 서비스 시험, 기본값 `all`은 둘 다 실행한다.
 
 2026-10-22 추가 승인으로 **운영 배포에는 개발 DB 전체 스냅샷의 복원이 포함된다.** 아래 이미지·기본 백업 절차에 더해 [DB 전체 반영](database-promotion.md)의 사전 복원 시험·데이터 검증·실패 시 DB 복구를 수행한다. 운영 전용 데이터가 다음 배포에 삭제되는 정책이므로 개발을 데이터 기준으로 관리한다. 기존 `rollback.sh` 수동 이미지 복원과 구분한다.
 
