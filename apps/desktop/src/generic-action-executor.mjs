@@ -1,4 +1,5 @@
 import { assertGenericSnapshot, describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
+import { fillDateSegments } from './generic-date-segments.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox,inspectGenericComboboxSelection } from './generic-combobox.mjs';
 import { genericOptionAlias } from './generic-option-alias.mjs';
@@ -295,6 +296,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       else if(operation==='fill') {
         if(target.protocolBinding&&context.protocol?.fill){const selected=await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));
           if(target.protocolBinding.search&&selected?.labelVerified)receipt.selection=selected;}
+        // 년·월·일 조각 칸은 한 칸에 날짜 전체를 넣을 수 없어 조각별로 넣는다.
+        else if(target.meta.dateSegments)await fillDateSegments(page,target.handle,material.text);
         else await target.handle.fill(material.text,{timeout:5000});
       }
       else if(operation==='select'){
@@ -360,7 +363,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       genericRequire(genericDigest(finalMeta.state)===genericDigest(expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.afterStateSha256=genericDigest(finalMeta.state);
       if(operation==='fill'&&inputText!==material.text)receipt.displayProjection={kind:'date_precision',
-        sourceSha256:material.sha256,displaySha256:genericHash(inputText),precision:target.protocolBinding.basic?.precision??target.protocolBinding.complex?.mode};
+        sourceSha256:material.sha256,displaySha256:genericHash(inputText),precision:target.protocolBinding?.basic?.precision??target.protocolBinding?.complex?.mode};
       const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
     }
     receipt.network=await lease.verify();

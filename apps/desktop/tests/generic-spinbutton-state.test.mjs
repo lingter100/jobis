@@ -26,7 +26,10 @@ test('빈 날짜 조각 칸의 자리 표시 글자를 입력된 값으로 읽�
    return undefined;
   };
   assert.equal(await stateOf('emptyYear'),'');
-  assert.equal(await stateOf('emptyMonth'),'');
+  // 년·월 조각은 하나의 날짜 칸으로 묶인다. 첫 조각이 대표이고 나머지 조각은 따로 행동 후보가 되지 않는다(2026-11-14).
+  assert.equal(await stateOf('emptyMonth'),undefined);
+  const named=[...snapshot.targets.values()].map(target=>target.meta).find(meta=>meta.dateSegments);
+  assert.equal(named.name,'입사일');assert.equal(named.type,'month');
   // 값이 들어간 조각과 일반 편집 영역은 그대로 읽는다.
   assert.equal(await stateOf('filledYear'),'2023');
   assert.equal(await stateOf('note'),'적어 둔 글');

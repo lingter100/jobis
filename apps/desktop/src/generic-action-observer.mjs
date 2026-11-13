@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { describeDateSegments,dateSegmentsMeta } from './generic-date-segments.mjs';
 import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
 
 const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
@@ -169,9 +170,16 @@ export async function captureGenericActionPage(page, context) {
       for (const handle of handles) {
         let retained = false;
         try {
-          const rawMeta = await handle.evaluate(describeGenericElement);
+          let rawMeta = await handle.evaluate(describeGenericElement);
           // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
           if(rawMeta.filePickerAlias)continue;
+          // 년·월·일 조각 칸은 묶음의 첫 조각만 하나의 날짜 칸으로 보여 주고, 나머지 조각은 행동 후보에서 뺀다.
+          let segmentRaw=null;
+          if(rawMeta.role==='spinbutton'&&rawMeta.visible){
+            const segments=await handle.evaluate(describeDateSegments).catch(()=>null);
+            if(segments&&!segments.first){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
+            if(segments){segmentRaw=rawMeta;rawMeta={...dateSegmentsMeta(rawMeta,segments),type:segments.parts.includes('day')?'date':'month'};}
+          }
           const protocol = context.protocol && (rawMeta.visible || rawMeta.type==='file') ? await context.protocol.describe(handle,rawMeta) : null;
           if(protocol?.nonActionable){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
@@ -199,7 +207,7 @@ export async function captureGenericActionPage(page, context) {
             selected:meta.tag==='select'?meta.state.labels:[],
             checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
-          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta,element:row,
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:segmentRaw??rawMeta,element:row,
             ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
       }
@@ -215,7 +223,14 @@ export async function captureGenericActionPage(page, context) {
 /** 사이트 제어의 표시 상태도 실행 전과 같은 해석기로 읽는다. 원본 DOM 검사는 별도로 유지한다. */
 export async function readGenericTarget(context,target) {
   if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
-  return target.handle.evaluate(describeGenericElement);
+  const raw=await target.handle.evaluate(describeGenericElement);
+  // 날짜 조각 묶음은 관찰 때와 같은 형태(하나의 날짜 칸)로 읽는다.
+  if(target.meta?.dateSegments){
+    const segments=await target.handle.evaluate(describeDateSegments);
+    genericRequire(segments?.first,'PC_GENERIC_ELEMENT_CHANGED');
+    return {...dateSegmentsMeta(raw,segments),type:target.meta.type};
+  }
+  return raw;
 }
 
 export async function assertGenericSnapshot(page,snapshot,target) {
