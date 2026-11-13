@@ -306,6 +306,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       allowLoopbackForTest,assertPublicUrl,assertCurrent:check,
       readOrigins:[...new Set([...(allowLoopbackForTest?[]:inputReadOrigins(program.origin)),...(context.protocol?.readOrigins??[])])],
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
+      protocolOwnsRequest:request=>context.protocol?.ownsRequest?.(request)===true,
       dispatchAuthorized:context.protocol?.dispatchAuthorized,dispatchSessionMaintenance:context.protocol?.dispatchSessionMaintenance,allowProtocolRead:context.protocol?.allowProtocolRead,
       allowRecoveryRead:context.protocol?.allowRecoveryRead,
       entryAuthenticationRequired:(target)=>inputAuthenticationRequired(target??session.page,program.origin),
@@ -438,12 +439,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.recalledInputs.push(...recalled.map(row=>row.fieldKey));
           const applied=await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:recalled,signal:localSignal});
           if(applied){
+            // 기억한 값으로 조용히 채우지 않는다. 다람쥐 말풍선으로 어떤 칸을 넣었는지 알린다(칸 이름만, 값은 보내지 않음).
+            const filledNow=new Set(coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.fieldKey));
+            userInput?.notice?.(needsInput.filter(item=>filledNow.has(item.fieldKey)&&recalled.some(row=>row.fieldKey===item.fieldKey)).map(item=>item.label));
             history.push(JSON.stringify({event:'user_input_applied',count:applied,instruction:'Values the person gave earlier for the same fields were entered. Do not change those fields. Reobserve and continue with other fields.'}));
             await persist('user_input_recalled');await snapshot.close();snapshot=null;continue;
           }
         }
       }
       userInput?.report?.(needsInput);
+      // 자료가 없어 비워 둔 선택 칸은 묻지 않지만, 새로 생기면 칸 이름을 다람쥐로 알린다(값 없음). 놓친 자료가 있으면 사람이 볼 수 있다.
+      {const skipped=coverage.currentFields(snapshot).filter(field=>field.status==='unavailable'&&!field.required).map(field=>field.label);
+        journal.skippedNotified??=[];const fresh=skipped.filter(label=>!journal.skippedNotified.includes(label));
+        if(fresh.length){journal.skippedNotified.push(...fresh);userInput?.skipped?.(fresh);}}
       const observation=snapshot.observation;
       // 연장 제어를 누른 다음 관찰에서, 사이트가 새로 발급한 인증·만료 시각을 그대로 보호 저장소에 반영한다. 시각을 만들거나 늘리지 않는다.
       if(journal.sessionExtensionClicked){
@@ -560,6 +568,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         response:{observationHash:proposal.observationHash,modelRef:proposal.modelRef,
           suggestion:proposal.suggestion,approvedMaterialOrder:(proposal.approvedMaterials??approvedMaterials??[]).map(item=>item.materialRef)}});
       const chosen=observation.elements.find(element=>element.ref===proposal.suggestion.element_ref);
+      // 필수 확인 항목이 남은 채 다음 단계·저장·완료로 가지 않는다. 사용자가 입력할 때까지 창을 그대로 두고 기다린다.
+      // 저장 전 미완료 검사(PC_GENERIC_INCOMPLETE_FORM)보다 먼저 판단해야 기다릴 수 있다(2026-11-13 윈스 지원분야).
+      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required):[];
+        const proposedTarget=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
+        const leaving=['done','needs_user_input'].includes(proposal.suggestion.action)||proposal.suggestion.action==='click'&&
+          (GENERIC_DRAFT.test(proposedTarget?.meta?.name??'')||/다음|next/i.test(proposedTarget?.meta?.name??''));
+        if(pending.length&&leaving){
+          notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
+          await snapshot.close();snapshot=null;
+          while(!userInput.hasPending()){await check();await new Promise(resolve=>setTimeout(resolve,2000));}
+          notify('applying','입력해 주신 값을 넣고 이어갑니다.');continue;
+        }}
       const recoveryOnly=protocol?.adapter==='mrs-step.v1'&&!!protocol.state.recovery;
       genericRequire(!recoveryOnly||protocol.recoveryActionAllowed(proposal.suggestion,chosen),'PC_GENERIC_RECOVERY_USE_DRAFT_SAVE');
       const progressVersion=genericProgressVersion(coverage);
@@ -799,17 +819,6 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             throw error;}
         }
       }
-      // 필수 확인 항목이 남은 채 다음 단계·저장·완료로 가지 않는다. 사용자가 입력할 때까지 창을 그대로 두고 기다린다.
-      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required):[];
-        const proposedTarget=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
-        const leaving=['done','needs_user_input'].includes(proposal.suggestion.action)||proposal.suggestion.action==='click'&&
-          (GENERIC_DRAFT.test(proposedTarget?.meta?.name??'')||/다음|next/i.test(proposedTarget?.meta?.name??''));
-        if(pending.length&&leaving){
-          notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
-          await snapshot.close();snapshot=null;
-          while(!userInput.hasPending()){await check();await new Promise(resolve=>setTimeout(resolve,2000));}
-          notify('applying','입력해 주신 값을 넣고 이어갑니다.');continue;
-        }}
       if(process.env.JOBIS_STEP_AUTOMATION==='1'&&await genericStepGate({snapshot,proposal,sequence,signal:localSignal,page:session.page})==='reobserve'){
         await snapshot.close();snapshot=null;continue;}
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,

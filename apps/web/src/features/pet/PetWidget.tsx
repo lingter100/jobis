@@ -120,6 +120,22 @@ function useScene(): Scene {
   // PC 앱이 알려 주는 확인 필요 칸(자료가 불확실해 건너뛴 칸). 있으면 가장 먼저 말한다.
   const [needs, setNeeds] = useState<NeedsInputSummary | null>(null);
   useEffect(() => window.jobisPet?.onNeedsInput((value) => setNeeds(value)), []);
+  // 지난번 입력값으로 먼저 넣은 칸은 잠깐(15초) 알린다. 조용히 채우지 않는다.
+  const recalledAt = needs?.recalled?.at ?? 0;
+  const [recallSeen, setRecallSeen] = useState(0);
+  useEffect(() => {
+    if (!recalledAt) return;
+    const timer = setTimeout(() => setRecallSeen(recalledAt), 15000);
+    return () => clearTimeout(timer);
+  }, [recalledAt]);
+  // 자료가 없어 비워 둔 선택 칸도 잠깐(15초) 알린다. 모델이 자료를 놓쳤으면 사람이 볼 수 있게 한다.
+  const skippedAt = needs?.skipped?.at ?? 0;
+  const [skipSeen, setSkipSeen] = useState(0);
+  useEffect(() => {
+    if (!skippedAt) return;
+    const timer = setTimeout(() => setSkipSeen(skippedAt), 15000);
+    return () => clearTimeout(timer);
+  }, [skippedAt]);
   const demo = DEMO && auth.status !== "authenticated" && auth.status !== "loading";
 
   useEffect(() => {
@@ -161,6 +177,32 @@ function useScene(): Scene {
 
   // 확인이 필요한 칸이 있으면 말풍선 안에서 바로 입력받는다.
   if (needs?.items.length && signedIn) return { motion: "check", say: null, needs };
+  if (needs?.recalled?.labels.length && recallSeen !== recalledAt && signedIn) {
+    const labels = needs.recalled.labels;
+    const named =
+      labels.slice(0, 3).join("·") + (labels.length > 3 ? ` 외 ${labels.length - 3}개` : "");
+    return {
+      motion: "filling",
+      say: {
+        title: "지난번 입력으로 넣었어요",
+        text: `${named} 칸을 지난번에 입력하신 값으로 넣었어요. 다르면 지원서 창에서 고쳐 주세요`,
+        href: `${ROUTES.autoApply}/`,
+      },
+    };
+  }
+  if (needs?.skipped?.labels.length && skipSeen !== skippedAt && signedIn) {
+    const labels = needs.skipped.labels;
+    const named =
+      labels.slice(0, 3).join("·") + (labels.length > 3 ? ` 외 ${labels.length - 3}개` : "");
+    return {
+      motion: "filling",
+      say: {
+        title: "비워 둔 선택 칸이 있어요",
+        text: `${named} 칸은 이력에 맞는 자료가 없어 비워 뒀어요. 필요하면 지원서 창에서 채워 주세요`,
+        href: `${ROUTES.autoApply}/`,
+      },
+    };
+  }
   if (run && signedIn)
     return { motion: run.motion, say: { title: run.title, text: run.text, href: run.href } };
   if (demo) return DEMO_SCENES[step % DEMO_SCENES.length][0];

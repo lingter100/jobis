@@ -130,6 +130,7 @@
 | [TS-0105](troubleshooting/0105-desktop-google-oauth-callback.md) | PC 앱 Google OAuth 콜백 단절 | desktop | 해결 |
 | [TS-0106](troubleshooting/0106-wins-entry-popup-login-chain.md) | 윈스 지원하기 새 창부터 로그인 재개까지 연쇄 중단 | desktop | 해결 |
 | [TS-0107](troubleshooting/0107-toss-auto-input-stalls.md) | 토스 지원서 자동 입력의 세 가지 멈춤 | desktop | 일부 해결 |
+| [TS-0108](troubleshooting/0108-submit-only-photo-upload-unconfirmed.md) | 제출만 막기 모드에서 윈스 사진 업로드 확인 실패 | desktop | 해결 |
 
 ## 실험
 

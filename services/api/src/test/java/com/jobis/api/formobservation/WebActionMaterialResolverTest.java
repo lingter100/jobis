@@ -63,7 +63,7 @@ class WebActionMaterialResolverTest {
     // 다른 구분의 같은 이름 필드나 배정되지 않은 이력은 연결 정보만으로 고르지 않는다.
     assertThatThrownBy(()->resolver.select(field,materials,"profile:"+row,new WebActionSourceInput.FieldHint(null,"활동","jobTitle"),value->{}))
         .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
-    assertThatThrownBy(()->resolver.select(field,materials,null,hint,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(field,materials,null,hint,value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
   }
   @Test void siteProtocolFieldHintNeverFallsBackToModelForLongTextOrMissingField() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
@@ -88,6 +88,7 @@ class WebActionMaterialResolverTest {
     assertThat(resolver.select(field,materials,"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(degree);
     assertThat(FormObservationValidator.canonical(materials)).isEqualTo(original);verifyNoInteractions(gateway);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    // 같은 이름의 승인 자료가 있는데 모델이 자료 없음으로 답하면 놓쳤을 수 있어 선택 칸이어도 묻는다.
     assertThatThrownBy(()->resolver.select(field,materials)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     assertThatThrownBy(()->resolver.select(field,List.of(degree,degree),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     var unknown=boundProfile(row,"unregistered","학력 · 승인 학교 · 학위·학교 구분","고등학교");
@@ -115,7 +116,7 @@ class WebActionMaterialResolverTest {
       assertThatThrownBy(()->resolver.select(radio,List.of(original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     }
     var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context","학력 1 주간야간"),WebActionInput.Element.class);
-    assertThatThrownBy(()->resolver.select(radio,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(radio,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_MISSING");
     assertThatThrownBy(()->resolver.select(radio,List.of(original,original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     verify(gateway,times(5)).suggestMaterials(any());
   }
@@ -193,12 +194,34 @@ class WebActionMaterialResolverTest {
     assertThatThrownBy(()->resolver.select(input.apply("한자"),List.of(english),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     verify(gateway,never()).suggestMaterials(any());
   }
+  @Test void referrerFieldsUseOnlySavedReferrer() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    java.util.function.BiFunction<String,String,Map<String,Object>> m=(key,label)->Map.of("kind","profile","materialRef","p:"+key,"label","기본정보 · 기본정보 1 · "+label,"fieldKey",key,"text","v-"+key);
+    var phone=m.apply("phone","휴대폰");var referrer=m.apply("referrer","추천인");
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    // 추천인 연락처 칸에 본인 휴대폰 번호를 넣지 않는다(윈스). 추천인 자료가 없으면 자료 없음으로 넘긴다.
+    assertThatThrownBy(()->resolver.select(input.apply("추천인 연락처를 입력해주세요."),List.of(phone),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    assertThat(resolver.select(input.apply("추천인 이름을 입력해주세요."),List.of(phone,referrer),null,null,Set.of(),value->{})).isSameAs(referrer);
+  }
+  @Test void optionalModelNullAsksOnlyWhenSavedMaterialNameOverlaps() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    java.util.function.BiFunction<String,String,Map<String,Object>> m=(key,label)->Map.of("kind","profile","materialRef","p:"+key,"label",label,"fieldKey",key,"text","v-"+key);
+    var phone=m.apply("phone","기본정보 · 기본정보 1 · 휴대폰");var cert=m.apply("name","자격 · 자격 1 · 자격명");
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    // 겹치는 자료가 없으면 묻지 않고 비운다.
+    assertThatThrownBy(()->resolver.select(input.apply("비고를 입력해주세요."),List.of(phone,cert),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    // 모델이 놓쳤을 수 있는 칸(이름이 겹치는 자료가 있음)은 묻는다.
+    assertThatThrownBy(()->resolver.select(input.apply("자격증명"),List.of(phone,cert),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+  }
   @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
-    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    // 2026-11-13 사용자 결정: 반복 이력에 배정되지 않은 선택 칸에서 모델이 자료 없음으로 답하면 묻지 않고 자료 없음으로 넘긴다.
+    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
     values.set(40,values.getFirst());
-    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
     verify(gateway,times(2)).suggestMaterials(any());
   }
   @Test void tooManyCandidatesAndUnlistedModelReferencesAreRejected() {

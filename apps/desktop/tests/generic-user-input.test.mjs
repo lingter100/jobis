@@ -13,7 +13,7 @@ test('말풍선 입력값을 선택 목록·글자 칸·버튼형 목록에 넣�
       <select id="native"><option value="">선택</option><option value="a">클라우드 보안관제</option><option value="b">보안 분석</option></select>
       <input id="text">
       <button id="custom" role="combobox" aria-expanded="false" onclick="document.getElementById('list').hidden=false">선택안함</button>
-      <ul id="list" hidden><li onclick="document.getElementById('custom').textContent='모';this.parentNode.hidden=true">모</li>
+      <ul id="list" hidden><li onclick="document.getElementById('custom').textContent='모';this.parentNode.hidden=true"><span>모</span></li>
         <li onclick="document.getElementById('custom').textContent='부';this.parentNode.hidden=true">부</li></ul>`);
     const fields=[
       {fieldKey:'k1',elementRef:'e1',label:'지원분야',required:true,kind:'field',status:'ambiguous'},

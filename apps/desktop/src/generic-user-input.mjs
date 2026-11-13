@@ -19,17 +19,37 @@ export function genericNeedsInputItems(snapshot,coverage){
 /** 칸에 보이는 글자. 버튼형 선택 칸은 표시 글자, 입력 칸은 값을 읽는다. */
 const shownText=target=>target.handle.evaluate(element=>('value' in element&&element.tagName!=='BUTTON'?element.value:element.innerText||element.textContent||'').trim()).catch(()=>'');
 
-/** 버튼형 맞춤 목록(윈스 '관계'·'지원분야' 등): 열고 같은 글자의 보이는 선택지 하나를 누른다. 하나로 정해지지 않으면 넣지 않는다. */
+/**
+ * 보이는 선택지 중 글자가 text와 같은 것 하나에 표식을 단다. 칸 자신·칸 안의 글자는 제외하고,
+ * 같은 글자를 감싼 부모·자식이 함께 잡히면 가장 안쪽만 남긴다. 목록 항목(role=option·li)을 우선한다.
+ * 돌려주는 값: 표식을 단 개수(1이어야 누른다).
+ */
+const markChoice=(target,text)=>target.handle.evaluate((control,wanted)=>{
+  for(const old of document.querySelectorAll('[data-jobis-pick]'))old.removeAttribute('data-jobis-pick');
+  const norm=value=>String(value??'').replace(/\s+/g,' ').trim();
+  let found=[...document.querySelectorAll('body *')].filter(element=>element!==control&&!control.contains(element)&&
+    norm(element.innerText)===wanted&&element.checkVisibility?.({visibilityProperty:true,opacityProperty:true}));
+  found=found.filter(element=>!found.some(other=>other!==element&&element.contains(other)));
+  const listed=found.filter(element=>element.closest('[role="option"],[role="listbox"],li,[role="menuitem"]'));
+  const pick=listed.length?listed:found;
+  if(pick.length===1)pick[0].setAttribute('data-jobis-pick','1');
+  return pick.length;
+},text).catch(()=>0);
+
+/**
+ * 버튼형 맞춤 목록(윈스 '관계'·'지원분야' 등): 같은 글자의 보이는 선택지 하나를 누른다. 하나로 정해지지 않으면 넣지 않는다.
+ * 목록이 이미 열려 있으면 칸을 다시 누르지 않는다(다시 누르면 열린 목록이 닫힌다, 2026-11-13 윈스 지원분야).
+ */
 async function pickByText(page,target,text){
-  await target.handle.click({timeout:5000});await page.waitForTimeout(400);
-  const choices=page.getByText(text,{exact:true});let picked=null;
-  for(let i=0;i<await choices.count();i++){
-    const choice=choices.nth(i);if(!await choice.isVisible())continue;
-    if(await choice.evaluate((element,control)=>element===control||control.contains(element),await target.handle.asElement()).catch(()=>false))continue;
-    if(picked){picked=null;break;}picked=choice;
+  let count=await markChoice(target,text);
+  if(count!==1){
+    await target.handle.click({timeout:5000});
+    for(const until=Date.now()+2500;(count=await markChoice(target,text))!==1&&Date.now()<until;)await page.waitForTimeout(150);
   }
-  if(!picked){await page.keyboard.press('Escape').catch(()=>{});return false;}
-  await picked.click({timeout:5000});await page.waitForTimeout(200);return true;
+  if(count!==1){await page.keyboard.press('Escape').catch(()=>{});return false;}
+  const picked=page.locator('[data-jobis-pick]').first();
+  try{await picked.click({timeout:5000});}finally{await picked.evaluate(element=>element.removeAttribute('data-jobis-pick')).catch(()=>{});}
+  await page.waitForTimeout(250);return true;
 }
 
 /**

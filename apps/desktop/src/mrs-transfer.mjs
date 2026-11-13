@@ -1,6 +1,6 @@
 import {mrsPortfolioBinding} from './mrs-portfolio-field.mjs';
 import { createHash } from "node:crypto";
-import {mrsPhotoBinding,mrsPhotoDimensions} from './mrs-photo.mjs';
+import {mrsPhotoBinding,mrsPhotoDimensions,mrsPhotoRatioOk} from './mrs-photo.mjs';
 import {verifyMrsPhotoReference} from './mrs-upload-recovery.mjs';
 
 export const MRS_ORIGIN = "https://wins21.recruiter.co.kr";
@@ -103,14 +103,23 @@ export function mrsFileBinding(config, field) {
   };
 }
 
-/** 사이트의 강제 크롭 결과를 보내지 않고, 별도 승인한 동일 비율 원본 한 개로 고정한다. */
+/**
+ * 승인 원본이 4:5면 사이트의 강제 크롭 결과를 보내지 않고 승인 원본 한 개로 고정한다.
+ * 4:5가 아니면 사이트 자르기 창이 4:5로 자른 결과를 그대로 보낸다(2026-11-13 사용자 결정: 자동 자르기).
+ * 이때도 같은 파일 이름의 JPEG 한 개이고 4:5 비율(반올림 오차 허용)인지 확인한다.
+ */
 export async function mrsOriginalPhotoMultipart(body,contentType,file,bytes){
-  mrsPhotoDimensions(bytes,file.mimeType);
+  const dimensions=mrsPhotoDimensions(bytes,file.mimeType,{ratio:false});
   require(mrsHash(bytes)===file.sha256&&body?.length>0&&body.length<52*1024*1024);
   const original=await new Response(body,{headers:{'Content-Type':contentType}}).formData();
   require([...original.keys()].join()==='file');
   const candidate=original.get('file');
   require(candidate&&candidate.name===file.name&&candidate.type==='image/jpeg'&&candidate.size>0);
+  if(!mrsPhotoRatioOk(dimensions)){
+    const cropped=Buffer.from(await candidate.arrayBuffer());
+    require(mrsPhotoRatioOk(mrsPhotoDimensions(cropped,'image/jpeg',{ratio:false}),2),'PC_MRS_PHOTO_RATIO_REQUIRES_REVIEW');
+    return {body,contentType,cropped:true};
+  }
   const data=new FormData();data.append('file',new Blob([bytes],{type:file.mimeType}),file.name);
   const response=new Response(data),encoded=Buffer.from(await response.arrayBuffer()),type=response.headers.get('content-type');
   await verifyMrsMultipart(encoded,type,file,bytes);
