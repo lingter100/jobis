@@ -18,6 +18,17 @@ oauth_env_file="${JOBIS_ENV_ROOT:-/etc/jobis}/$target.env"
 google_client_id=$(google_oauth_client_id "$oauth_env_file")
 export DOCKER_BUILDKIT=1
 
+# 빌드마다 이미지·캐시가 쌓여 2026-11-13 빌드 서버 디스크가 가득 찼다(ENOSPC, TS-0102).
+# 시험용 이미지는 배포·되돌리기에 쓰지 않으므로 이번 빌드 것을 포함해 끝날 때 지운다.
+# 빌드 캐시는 시작 전에 20GB만 남기고 오래된 것부터 지운다. 정리 실패로 빌드를 멈추지 않는다.
+remove_test_images() {
+  docker images --format '{{.Repository}}:{{.Tag}}' |
+    grep -E '^jobis/(web|api|ai)-test:' |
+    xargs -r docker rmi >/dev/null 2>&1 || true
+}
+trap remove_test_images EXIT
+docker builder prune -f --max-used-space 20gb >/dev/null 2>&1 || true
+
 # 검사 단계가 실패하면 런타임 이미지 생성과 배포를 진행하지 않는다.
 bash infra/deploy/test-google-oauth-config.sh
 bash infra/deploy/test-deploy.sh
