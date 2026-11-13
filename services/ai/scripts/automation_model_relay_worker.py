@@ -303,35 +303,60 @@ def main():
     parser = argparse.ArgumentParser(description="기존 GPU 모델 외향 HTTPS 중계")
     parser.add_argument("--check-config", action="store_true", help="설정만 검사하며 네트워크를 호출하지 않음")
     parser.add_argument("--model-state-dir", type=Path, help="운영 감독기 실행 디렉터리; 매 요청 전 신원 검사")
+    # 여러 사람이 동시에 자동 입력을 쓰면 요청이 함께 들어온다. 각 처리기는 따로 작업을 받아 모델을 부른다.
+    # 중계 서버는 작업마다 처리기 ID로 lease를 주므로 같은 작업이 두 번 실행되지 않는다(서버 대기 상한 4).
+    parser.add_argument("--concurrency", type=int, default=int(os.environ.get("AUTOMATION_MODEL_RELAY_CONCURRENCY", "1")),
+                        help="동시에 처리할 작업 수(1~4)")
     args = parser.parse_args()
-    worker = RelayWorker(os.environ.get("AUTOMATION_MODEL_RELAY_ORIGIN", DEFAULT_ORIGIN),
-                         os.environ.get("AUTOMATION_MODEL_RELAY_TOKEN", ""),
-                         connect_port=os.environ.get("AUTOMATION_MODEL_RELAY_CONNECT_PORT"),
-                         model_state_dir=args.model_state_dir)
+    if not 1 <= args.concurrency <= 4:
+        parser.error("--concurrency는 1~4")
+    workers = [RelayWorker(os.environ.get("AUTOMATION_MODEL_RELAY_ORIGIN", DEFAULT_ORIGIN),
+                           os.environ.get("AUTOMATION_MODEL_RELAY_TOKEN", ""),
+                           connect_port=os.environ.get("AUTOMATION_MODEL_RELAY_CONNECT_PORT"),
+                           model_state_dir=args.model_state_dir) for _ in range(args.concurrency)]
     if args.check_config:
-        worker.close()
-        print(json.dumps({"configured": True, "network_requests": 0, "models_started": 0}))
+        for worker in workers:
+            worker.close()
+        print(json.dumps({"configured": True, "network_requests": 0, "models_started": 0, "concurrency": args.concurrency}))
         return
     stop = threading.Event()
+    failure_box = []
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_args: stop.set())
-    print(json.dumps({"event": "worker_started", "models_started": 0}), flush=True)
-    try:
+    print(json.dumps({"event": "worker_started", "models_started": 0, "concurrency": args.concurrency}), flush=True)
+
+    def serve(worker):
         while not stop.is_set():
             try:
                 if not worker.once():
                     stop.wait(.2)
-            except ModelStateError:
+            except ModelStateError as error:
                 # Do not keep polling, adopt replacement models, or retry inference after this boundary fails.
-                raise
+                failure_box.append(error)
+                stop.set()
+                return
             except (httpx.HTTPError, WorkerError):
                 # 응답/URL/키/입력 원문을 로그에 기록하지 않는다.
                 print(json.dumps({"event": "relay_wait", "code": "CONNECTION_OR_TASK_UNAVAILABLE"}), flush=True)
                 stop.wait(2)
+
+    threads = [threading.Thread(target=serve, args=(worker,), daemon=True) for worker in workers]
+    try:
+        for thread in threads:
+            thread.start()
+        while any(thread.is_alive() for thread in threads):
+            for thread in threads:
+                thread.join(.5)
     finally:
-        worker.close()
-        print(json.dumps({"event": "worker_stopped", "model_requests": worker.model_requests,
-                          "result_retries": worker.result_retries}), flush=True)
+        stop.set()
+        for thread in threads:
+            thread.join(5)
+        for worker in workers:
+            worker.close()
+        print(json.dumps({"event": "worker_stopped", "model_requests": sum(w.model_requests for w in workers),
+                          "result_retries": sum(w.result_retries for w in workers)}), flush=True)
+    if failure_box:
+        raise failure_box[0]
 
 
 if __name__ == "__main__":
