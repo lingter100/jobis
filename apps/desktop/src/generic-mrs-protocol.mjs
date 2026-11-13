@@ -709,8 +709,12 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   pendingRecordAdds:(snapshot,materials,elements)=>{
    const visible=new Set(elements.map(e=>e.ref)),out=[];
    for(const [ref,t] of snapshot.targets){const repeat=t.protocolBinding?.repeat;if(!repeat||repeat.nested||!visible.has(ref))continue;
-    const records=new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size;
     const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn)),saved=group?at(before,group.path.split('.')):null;
+    // 학력은 묶음(고등학교·대학교·대학원)마다 그 구분의 승인 이력 수만 센다. 구분 없이 세면 이미 채운 묶음의 추가 단추까지
+    // '남은 이력'으로 안내해 모델이 같은 단추만 반복해 누른다(2026-11-14 윈스: 고등학교 추가 8회 반복).
+    const level=MRS_EDUCATION_GROUPS[group?.path],levels=level?[...mrsEducationLevels(materials).values()]:[];
+    const records=level&&levels.length&&levels.every(Boolean)?levels.filter(value=>value===level).length:
+     new Set(materials.filter(m=>m.kind==='profile'&&m.sourceRecordRef&&typeof m.label==='string'&&m.label.startsWith(repeat.scope+' · ')).map(m=>m.sourceRecordRef)).size;
     if(records>Math.max(repeat.count,Array.isArray(saved)?saved.length:0))out.push(ref);}
    return out;},
   inputText:(t,text)=>t.protocolBinding.basic?mrsBasicProjection(text,t.protocolBinding.basic):t.protocolBinding.complex?mrsComplexProjection(text,t.protocolBinding.complex):text,
