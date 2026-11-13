@@ -46,6 +46,8 @@ export type NeedsInputSummary = {
   items: (Omit<NeedsInputItem, "kind"> & { kind: "text" | "select" })[];
   /** 지난번에 입력한 값으로 PC 앱이 먼저 넣은 칸 이름(값 없음). */
   recalled?: { labels: string[]; at: number };
+  /** 자료가 없어 비워 둔 선택 칸 이름(값 없음). */
+  skipped?: { labels: string[]; at: number };
 };
 
 export type AutomationState = {
