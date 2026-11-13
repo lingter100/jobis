@@ -49,6 +49,7 @@
 요청 한도 초과는 `429 SIGNUP_EMAIL_VERIFICATION_RATE_LIMITED`, 발송 불가는
 `503 EMAIL_DELIVERY_UNAVAILABLE`이다. 이메일 발급 이력은 DB에서 제한하고 IP 제한은 현재 단일 API
 프로세스 메모리를 사용하므로 다중 인스턴스 전환 시 공유 제한 저장소로 교체해야 한다.
+발송 불가(`503`)로 끝난 요청은 이메일 기준 재요청 간격·시간당 횟수에 넣지 않고 IP 기준 횟수에만 넣는다.
 
 ### `POST /auth/signup/email-verification/confirm`
 
