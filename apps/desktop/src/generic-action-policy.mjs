@@ -119,6 +119,14 @@ export function assertGenericLease(lease, plan) {
 }
 
 /**
+ * 요청 검사 범위(ADR-0166). 기본은 "제출만 막기"다: 값을 넣거나 고르는 동안, 또는 동작 사이에 페이지가 스스로 보내는 요청
+ * (자동 저장·검증·통계)은 일반 브라우저처럼 내보내고, 되돌릴 수 없는 주소와 "누르기" 동작이 일으킨 쓰기만 검사한다.
+ * JOBIS_REQUEST_GUARD=strict로 실행하면 모든 쓰기를 건별 허가로 검사하던 이전 동작으로 돌아간다.
+ * 호출 시점에 읽으므로 같은 프로세스의 시험에서 두 동작을 모두 확인할 수 있다.
+ */
+export const genericSubmitOnlyGuard=()=>process.env.JOBIS_REQUEST_GUARD!=='strict';
+
+/**
  * 기존 로그인 컨텍스트의 실행 구간에 설치할 네트워크 경계.
  * authorize는 중앙 승인과 자료 해시를 확인하는 신뢰된 호출자이며 모델 응답이 아니다.
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
@@ -128,6 +136,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   // 이동 중인 화면의 인증 확인이 끝나지 않으면 작업 전체가 멈춘다(2026-11-13 토스 지원하기, 10분 넘게 멈춤).
   // 10초 안에 확인하지 못하면 인증 화면이 아닌 것으로 보고, 이후의 요청 차단·검증은 그대로 판정한다.
   const entryAuthenticationCheck=()=>genericWithin(entryAuthenticationRequired?.(),10000,false);
+  const submitOnly=genericSubmitOnlyGuard();
   genericRequire(typeof authorize === 'function' && typeof assertCurrent === 'function', 'PC_GENERIC_AUTHORIZATION_REQUIRED');
   genericRequire(allowLoopbackForTest || typeof assertPublicUrl==='function','PC_GENERIC_EGRESS_GUARD_REQUIRED');
   genericRequire(genericOrigin(allowedOrigin, allowLoopbackForTest) === allowedOrigin, 'PC_GENERIC_ORIGIN_INVALID');
@@ -178,6 +187,12 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const method = request.method();
     const irreversible = genericIrreversibleUrl(url);
     const read = ['GET','HEAD','OPTIONS'].includes(method);
+    // 제출만 막기(기본): 화면 이동 요청은 이 예외에 넣지 않는다(출처·제출 주소 검사를 그대로 거친다).
+    // "누르기"가 일으킨 쓰기는 저장·제출일 수 있으므로 아래의 건별 허가를 그대로 거친다.
+    if(submitOnly&&!irreversible&&!request.isNavigationRequest()&&(read||!active||active.plan?.operation!=='click')){
+      if(!read&&active)active.relaxedWrites=(active.relaxedWrites??0)+1;
+      return route.continue();
+    }
     if(!irreversible&&blockedGenericTelemetry(request,allowedOrigin)){
       blocked.push('TELEMETRY_BLOCKED');if(active)active.telemetryBlocked++;return route.abort();
     }
