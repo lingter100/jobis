@@ -9,7 +9,9 @@ import { useFavorites } from "@/features/favorites/FavoritesProvider";
 import { useJobPosting } from "@/features/job-posting/api";
 import { personalRequest } from "@/features/personal-api";
 import { readRun, subscribeRun, type RunSignal } from "@/features/apply-run/run-store";
-import { SQUIRREL_SVG } from "@/features/pet/squirrel";
+import { usePetPrefs } from "@/features/pet/pet-prefs";
+import { usePetWindow } from "@/features/pet/pet-window";
+import { ACORN_SVG, SQUIRREL_SVG } from "@/features/pet/squirrel";
 import "@/features/pet/pet.css";
 import type { NeedsInputSummary } from "@/lib/desktop";
 import { PetNeedsInput } from "@/features/pet/PetNeedsInput";
@@ -225,9 +227,12 @@ function useScene(): Scene {
 
 export function PetWidget() {
   const scene = useScene();
+  const pet = usePetWindow();
+  const prefs = usePetPrefs();
   const host = useRef<HTMLDivElement>(null);
   const [motion, setMotion] = useState<Motion>(scene.motion);
   const [blink, setBlink] = useState(false);
+  const mini = pet.state?.mode === "mini";
 
   // 상태가 바뀌면 한 번 튀어 오른 뒤 새 움직임으로 넘어간다.
   const previous = useRef(scene.motion);
@@ -238,6 +243,17 @@ export function PetWidget() {
     const timer = setTimeout(() => setMotion(scene.motion), 600);
     return () => clearTimeout(timer);
   }, [scene.motion]);
+
+  // 작게 접어 둔 동안 사람이 봐야 할 일이 생기면 스스로 편다.
+  // 상태가 바뀌는 순간에만 편다. 사용자가 다시 접으면 같은 상태에서는 그대로 둔다.
+  const { setMode } = pet;
+  const noticed = useRef(scene.motion);
+  useEffect(() => {
+    if (noticed.current === scene.motion) return;
+    noticed.current = scene.motion;
+    if (mini && prefs.autoExpand && (scene.motion === "check" || scene.motion === "done"))
+      setMode("full");
+  }, [scene.motion, mini, prefs.autoExpand, setMode]);
 
   // 2~5초마다 깜빡인다 (웃는 눈일 때는 깜빡이지 않는다).
   useEffect(() => {
@@ -261,6 +277,7 @@ export function PetWidget() {
     };
   }, []);
 
+  // 접었다 펴면 다람쥐가 새로 그려지므로 표정도 다시 맞춘다.
   useEffect(() => {
     const svg = host.current;
     if (!svg) return;
@@ -274,17 +291,47 @@ export function PetWidget() {
       svg
         .querySelector<SVGElement>(`#${id}`)
         ?.style.setProperty("display", id === mouth ? "" : "none");
-  }, [motion, blink]);
+  }, [motion, blink, mini, pet.ready]);
 
   // 본 창에서 연다 (PC 앱이 새 창 요청을 받아 본 창을 앞으로 가져온다). /pet/?hide=1은 다람쥐를 숨기라는 뜻이다.
   const open = (href: string) => window.open(new URL(href, window.location.origin).href);
+
+  // PC 앱이 창 크기를 알려 주기 전에는 그리지 않는다. 작은 창에 큰 그림이 잠깐 비치는 것을 막는다.
+  if (!pet.ready) return <div className="pet-root" />;
+
+  // 접은 채로는 말풍선이 없으므로, 지금 하는 일은 도토리의 도움말로 알린다.
+  const miniNote = scene.needs
+    ? "확인이 필요한 항목이 있어요"
+    : scene.say && `${scene.say.title} · ${scene.say.text}`;
+  if (mini)
+    return (
+      <div className="pet-root pet-root-mini">
+        <div className="pet-grip" title="끌어서 옮기기" aria-hidden />
+        <button
+          type="button"
+          className="pet-mini"
+          onClick={() => setMode("full")}
+          title={miniNote ? `${miniNote} · 눌러서 펴기` : "비스람쥐 펴기"}
+          aria-label={miniNote ? `${miniNote}. 비스람쥐 펴기` : "비스람쥐 펴기"}
+        >
+          <span
+            className="pet-mini-acorn"
+            data-s={scene.motion}
+            aria-hidden
+            dangerouslySetInnerHTML={{ __html: ACORN_SVG }}
+          />
+          {scene.motion !== "idle" && <i className="pet-dot" data-s={scene.motion} />}
+        </button>
+      </div>
+    );
 
   return (
     <div className="pet-root">
       {scene.needs ? (
         <PetNeedsInput key={scene.needs.jobId} needs={scene.needs} />
       ) : (
-        scene.say && (
+        scene.say &&
+        prefs.bubble && (
           <button
             type="button"
             className="pet-bubble"
@@ -304,16 +351,22 @@ export function PetWidget() {
           <button type="button" onClick={() => open(`${ROUTES.today}/`)}>
             열기
           </button>
-          <button type="button" onClick={() => open("/pet/?hide=1")}>
-            숨기기
-          </button>
+          {pet.state ? (
+            <button type="button" onClick={() => setMode("mini")}>
+              접기
+            </button>
+          ) : (
+            <button type="button" onClick={() => open("/pet/?hide=1")}>
+              숨기기
+            </button>
+          )}
         </div>
         <div className="pet-stage" title="끌어서 옮기기">
           <div
             ref={host}
             className={`st-${motion}`}
             role="img"
-            aria-label="Jobis 다람쥐"
+            aria-label="Jobis 비스람쥐"
             dangerouslySetInnerHTML={{ __html: SQUIRREL_SVG }}
           />
           {(motion === "check" || motion === "done") && (
