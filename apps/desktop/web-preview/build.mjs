@@ -169,7 +169,7 @@ await packageApp({
     extraResources: [{from: automation.browser, to: "automation-browser/" + automation.folder}],
     npmRebuild: false,
     // 실행 파일 아이콘은 웹과 같은 로고를 쓴다. 정적 웹 복사본에 포함된 파일이라 CI 빌드에도 있다.
-    win: { target: "portable", signExecutable: false, icon: join(stage, "web", "brand", "jobis-icon.png") },
+    win: { target: "portable", signExecutable: false, icon: join(stage, "web", "brand", "jobis-app-icon.png") },
     portable: { artifactName },
   },
 });

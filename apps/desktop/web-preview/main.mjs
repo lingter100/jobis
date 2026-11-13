@@ -100,7 +100,7 @@ if (!app.requestSingleInstanceLock()) {
         minHeight: 680,
         title: PRODUCT_NAME,
         // 창 제목 표시줄·작업 표시줄 아이콘. 지정하지 않으면 Electron 기본 아이콘이 나온다.
-        icon: join(webRoot, "brand", "jobis-icon.png"),
+        icon: join(webRoot, "brand", "jobis-app-icon.png"),
         show: !smoke && !testPath && !googleOAuthCheck,
         backgroundColor: "#fbfaf7",
         autoHideMenuBar: true,
