@@ -70,7 +70,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         if(!page.frames().includes(frame))continue;
         let originFrame=frame;
         while(['about:blank','about:srcdoc'].includes(originFrame.url())&&originFrame.parentFrame())originFrame=originFrame.parentFrame();
-        if(new URL(originFrame.url()).origin!==origin)continue;
+        if(!URL.canParse(originFrame.url())||new URL(originFrame.url()).origin!==origin)continue;
         const matches=await frame.evaluateHandle(({map,keys})=>{
           const wanted=new Set(keys),found=[];
           const visit=root=>{for(const element of root.querySelectorAll('*')){
@@ -163,8 +163,14 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       const meta=await readGenericTarget(snapshot.context,target);
       // 재렌더 후 공통 실행기가 유일한 제어를 재확인한 경우만 같은 확인 기록에 연결한다.
       const map=frames.get(target.frame);if(map)await target.handle.evaluate((element,{map,key,signature})=>map.set(element,{key,signature}),{map,key:row.fieldKey,signature:row.signature});
+      // 이메일 칸은 자동완성 목록이 달려 있어도 직접 입력한 주소가 곧 값이다. 목록에서 고른 증거를 요구하지 않는다
+      // (2026-11-14 그리팅 '이메일주소': 고를 선택지가 없는데 고르기를 시도하다 중단).
+      const freeText=target.meta.role==='combobox'&&receipt.action==='fill'&&await target.handle.evaluate(element=>element.tagName==='INPUT'&&
+        (element.type==='email'||element.inputMode==='email'||/email/i.test(element.autocomplete||'')||/e-?mail|이메일/i.test(
+          (element.getAttribute('aria-label')||'')+' '+(element.name||'')+' '+(element.placeholder||'')))).catch(()=>false)||
+        target.meta.role==='combobox'&&receipt.action==='fill'&&target.meta.tag==='input'&&/e-?mail|이메일/i.test(row.label??'');
       // 검색어가 원문과 같아도 연결된 선택지를 고른 증거가 없으면 선택 완료가 아니다.
-      row.status=row.identityAmbiguous?'ambiguous':receipt.afterStateSha256&&receipt.afterStateSha256!==genericDigest(meta.state)?'existing_unverified':target.meta.role==='combobox'&&!receipt.selection?.labelVerified?
+      row.status=row.identityAmbiguous?'ambiguous':receipt.afterStateSha256&&receipt.afterStateSha256!==genericDigest(meta.state)?'existing_unverified':target.meta.role==='combobox'&&!receipt.selection?.labelVerified&&!freeText?
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
       row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);

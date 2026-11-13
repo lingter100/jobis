@@ -857,8 +857,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           // 그 묶음의 비어 있는 선택 항목도 같은 이유로 보류하고, 그 밖의 불완전 관찰은 그대로 멈춘다.
           const optional=coverage.field(snapshot,materialTarget.element.ref);
           const deferredSameScope=(journal.optionalNoMaterial??[]).some(row=>row.cause==='WEB_ACTION_SOURCE_RECORD_UNCERTAIN'&&row.sourceScopeKey===sourceScopeKey);
-          if((error?.code??error?.message)==='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'&&deferredSameScope&&!snapshot.used&&optional&&!optional.required&&
-            materialTarget.element.valuePresent===false&&!journal.optionalNoMaterial.some(row=>row.fieldKey===optional.fieldKey)){
+          // 같은 묶음의 다른 칸이 이미 보류돼 관찰에서 빠지면 남은 칸만으로는 묶음을 관찰할 수 없다. 이력 미확정으로 보류한 경우뿐 아니라
+          // 자료 불확실로 보류한 경우에도 같다(2026-11-14 그리팅 학력: 학교명·졸업구분을 보류한 뒤 같은 묶음의 선택에서 중단).
+          // 비어 있는 칸이면 필수여도 작업을 끝내지 않고 확인 필요로 남겨 사용자에게 묻는다.
+          if((error?.code??error?.message)==='PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE'&&!snapshot.used&&optional&&
+            (deferredSameScope||(journal.optionalNoMaterial??[]).length>0)&&
+            materialTarget.element.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===optional.fieldKey)){
+            journal.optionalNoMaterial??=[];
             coverage.resolution(snapshot,materialTarget.element.ref,Object.assign(new Error('WEB_ACTION_SOURCE_RECORD_UNCERTAIN'),{code:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN'}));
             journal.optionalNoMaterial.push({fieldKey:optional.fieldKey,elementRef:optional.elementRef,sequence,writeDispatched:false,
               reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:'WEB_ACTION_SOURCE_RECORD_UNCERTAIN',sourceScopeKey});
@@ -1018,10 +1023,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 단추형 선택 칸에서 승인 값과 같은 선택지를 찾지 못했으면(아무것도 고르지 않았다) 작업을 끝내지 않는다. 열린 목록을 닫고
         // 그 칸은 확인 필요로 남겨 다람쥐가 묻게 한 뒤 다른 칸을 이어간다(2026-11-14 토스 '채용 공고를 접한 경로').
         if((error?.code??error?.message)==='PC_GENERIC_OPTION_REQUIRES_USER'&&proposal.suggestion.action==='select'&&failedReceipt?.status==='needs_review'&&
-          !journal.receiptReportFailure&&!['input','textarea'].includes(chosen?.tag)&&(journal.optionMismatchSkips??[]).length<6){
+          !journal.receiptReportFailure&&(journal.optionMismatchSkips??[]).length<12){
           const field=coverage.field(snapshot,proposal.suggestion.element_ref);
           if(field){
             await session.page.keyboard.press('Escape').catch(()=>{});
+            // 검색형 입력 칸에는 넣었던 검색어가 남는다. 고른 것이 없으므로 검색어를 지워 빈 칸으로 되돌린다.
+            if(['input','textarea'].includes(chosen?.tag)){
+              const handle=snapshot.targets.get(proposal.suggestion.element_ref)?.handle;
+              await handle?.fill('',{timeout:5000}).catch(()=>{});await session.page.keyboard.press('Escape').catch(()=>{});
+            }
             coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
             journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
             history.push(JSON.stringify({event:'validation_feedback',result:'option_not_found_for_approved_value',ref:proposal.suggestion.element_ref,write_dispatched:false,
@@ -1136,6 +1146,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       if(/^(?:PC|WEB|INPUT|MATERIAL)_[A-Z_]{1,100}$/.test(cause??''))journal.failureCauseCode=cause;
       // 코드가 없는 일반 오류는 원인을 알 수 없어 문구 첫 줄만 남긴다. 주소는 지우고 160자로 자른다(입력값·개인정보 없음).
       else if(cause)journal.failureDetail=String(cause).split('\n')[0].replace(/https?:\/\/\S+/g,'<url>').replace(/[A-Za-z]:\\\S+/g,'<path>').slice(0,160);
+      // 코드 없는 오류는 어디서 났는지(파일 이름과 줄 번호만)도 남긴다. 경로·값은 남기지 않는다.
+      if(journal.failureDetail&&typeof error?.stack==='string')journal.failureWhere=error.stack.split('\n').slice(1,7)
+        .map(line=>line.trim().replace(/\(?(?:file:\/\/\/|[A-Za-z]:[\\/])[^)\s]*[\\/]/g,'').replace(/[()]/g,'').slice(0,70)).slice(0,6).join(' < ');
       await persist('needs_review').catch(()=>{});}
     let reported=false;
     if(journal?.completion&&!localSignal.aborted){

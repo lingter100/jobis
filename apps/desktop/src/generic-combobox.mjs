@@ -60,10 +60,12 @@ async function openLinkedPopup(target,check,signal){
 /** 브라우저 안에서 실행: 이 선택지가 입력 칸이 가리키는 목록(표준 listbox, 또는 가리키는 요소 안의 menu)에 속하는가. */
 const linkedOption=(option,control)=>{
   const list=option.closest('[role="listbox"],[role="menu"]');
-  if(option.getRootNode()!==control.getRootNode()||!list||list.getAttribute('aria-multiselectable')==='true')return false;
+  if(option.getRootNode()!==control.getRootNode()||list?.getAttribute('aria-multiselectable')==='true')return false;
   const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean));
-  if(list.matches('[role="listbox"]'))return !!list.id&&ids.includes(list.id);
-  for(let node=list;node&&node!==option.ownerDocument.body;node=node.parentElement)if(node.id&&ids.includes(node.id))return true;
+  if(list?.matches('[role="listbox"]'))return !!list.id&&ids.includes(list.id);
+  // 목록 역할이 없어도 입력 칸이 가리키는 요소 안에 든 선택지는 그 칸의 선택지다
+  // (2026-11-14 그리팅: button[aria-controls] → div[role=presentation] > div[role=option]).
+  for(let node=option.parentElement;node&&node!==option.ownerDocument.body;node=node.parentElement)if(node.id&&ids.includes(node.id))return true;
   return false;
 };
 /** 브라우저 안에서 실행: 선택지의 첫 글자 덩어리(부가 설명이 붙은 선택지의 대표 이름). */

@@ -94,6 +94,17 @@ export async function prepareGenericPointerTarget(target) {
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
  */
+/**
+ * 전화번호처럼 숫자와 구분 기호로만 된 값은, 사이트가 하이픈·공백·괄호를 지우거나 넣어도 숫자가 같으면 같은 값으로 본다
+ * (2026-11-14 그리팅 '연락처': 010-0000-0000을 넣자 01000000000으로 바뀌어 PC_GENERIC_EXACT_INPUT_MISMATCH).
+ * 숫자가 7자리 미만이거나 다른 글자가 섞이면 적용하지 않는다.
+ */
+export function genericSameDigits(left,right){
+  if(typeof left!=='string'||typeof right!=='string'||left===right)return left===right;
+  const shape=/^[0-9\s()+.\-]+$/,digits=value=>value.replace(/[^0-9]/g,'');
+  return shape.test(left)&&shape.test(right)&&digits(left).length>=7&&digits(left)===digits(right);
+}
+
 export async function executeGenericAction({page,snapshot,action,checkAction,resolveMaterial,resolveFile,journal,signal,knownMaterials=[],sourceScopeKey,sourceBinding,sourceAllocation}) {
   validateGenericAction(action,snapshot.observation);
   genericRequire(typeof checkAction==='function' && typeof journal?.begin==='function' && typeof journal?.complete==='function','PC_GENERIC_EXECUTION_BOUNDARY_REQUIRED');
@@ -216,7 +227,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,optionMaterial.text):await inspectGenericComboboxSelection(target,optionMaterial.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
-        already=meta.state===inputText;
+        already=meta.state===inputText||genericSameDigits(meta.state,inputText);
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
           (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
@@ -260,6 +271,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,optionText:optionMaterial!==material?optionMaterial.text:undefined,knownMaterials,uploadMaterials});
     await context.protocol?.prepare({snapshot,target,material:optionMaterial,uploadMaterials,payloads,plan,evidence:requestEvidence});
     lease.bindEvidence(requestEvidence);
+    let shownText;
     const expectedState=operation==='fill'?inputText:operation==='check'?desired:
       operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:optionMaterial.text):
       operation==='upload'?uploadMaterials.map(item=>({name:item.file.name,sizeBytes:item.file.sizeBytes,mimeType:item.file.mimeType})):undefined;
@@ -360,7 +372,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         genericDigest(await inspectGenericComboboxSelection(target,optionMaterial.text))===genericDigest(receipt.selection),
         'PC_GENERIC_OPTION_SELECTION_CHANGED');
       genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===optionMaterial.text:
-        operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:optionMaterial.text),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+        operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:optionMaterial.text)||
+          operation==='fill'&&genericSameDigits(actual.state,inputText),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+      // 구분 기호만 달라진 값은 화면에 보이는 형태를 최종 상태로 삼는다.
+      if(operation==='fill'&&actual.state!==inputText)shownText=actual.state;
       receipt.status='input_verified';receipt.verified=true;
       if(operation==='select'&&meta.tag==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
       else if(operation==='select'&&meta.role==='combobox'&&!receipt.selection)receipt.selection={labelVerified:true,stateSha256:genericDigest(actual.state),serverCodeVerified:false};
@@ -368,8 +383,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     receipt.alreadyMatched=already;
     if(receipt.verified&&expectedState!==undefined){
       const finalMeta=await readGenericTarget(context,target);
-      genericRequire(genericDigest(finalMeta.state)===genericDigest(expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+      genericRequire(genericDigest(finalMeta.state)===genericDigest(shownText??expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.afterStateSha256=genericDigest(finalMeta.state);
+      if(shownText!==undefined)receipt.displayProjection={kind:'separator_format',sourceSha256:material.sha256,displaySha256:genericHash(shownText)};
       if(operation==='fill'&&inputText!==material.text)receipt.displayProjection={kind:'date_precision',
         sourceSha256:material.sha256,displaySha256:genericHash(inputText),precision:target.protocolBinding?.basic?.precision??target.protocolBinding?.complex?.mode};
       const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
