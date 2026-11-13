@@ -1,9 +1,9 @@
-# TS-0087: 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패
+# TS-0101: 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패
 
-- **상태:** 해결 (VS Code 전체 테스트 통과 확인. 설정 변경 뒤 `mvn clean verify` 재실행은 MR 전 마무리 검증에서 확인)
+- **상태:** 해결 (VS Code 전체 테스트와 `mvn clean verify` 917건 통과 확인)
 - **날짜:** 2026-11-12
 - **영역:** api
-- **관련:** S15P31B103-319, 해결 커밋 `8e86a5c0`(작업 브랜치 `feature/S15P31B103-346-pii-encryption`), 이전 기록 [TS-0030](0030-password-reset-test-token-isolation.md)
+- **관련:** S15P31B103-319, 해결 커밋 `8e86a5c0`(작업 브랜치 `feature/S15P31B103-346-pii-encryption`), 이전 기록 [TS-0030](0030-password-reset-test-token-isolation.md). 같은 원인을 [TS-0099](0099-notice-test-shared-db-drop.md)가 같은 날 공지 통합 시험에서 따로 찾아 develop에 먼저 반영했다. 고친 설정(`ddl-auto: create`)은 같고, 병합할 때 설정 파일의 주석은 develop 것을 썼다. 이 기록의 번호는 develop의 TS-0087과 겹쳐 병합 때 0101로 바꿨다
 
 ## 증상
 

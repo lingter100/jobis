@@ -119,7 +119,7 @@ CALL jobis_test_reject(
    VALUES (94101,''MANUAL'',94101,''synthetic'',''m2'',''m'',''m'',''synthetic'',''PUBLISHED'',NOW(),NOW(),NOW(),NOW())',1062);
 CALL jobis_test_reject('UPDATE job_posting SET visibility=''DELETED'' WHERE company_id=94101',3819);
 
--- 개인정보 컬럼 암호화 (ADR-0159): 암호문 컬럼은 'v1:' 형식만 받고, 휴대폰 번호 암호문과 검색용 해시는 함께 있거나 함께 없다.
+-- 개인정보 컬럼 암호화 (ADR-0163): 암호문 컬럼은 'v1:' 형식만 받고, 휴대폰 번호 암호문과 검색용 해시는 함께 있거나 함께 없다.
 CALL jobis_test_reject('UPDATE app_member SET real_name_enc=''plain name'' WHERE id=94101',3819);
 CALL jobis_test_reject('UPDATE app_member SET phone_number_enc=''01012345678'',phone_number_hash=''k:h'' WHERE id=94101',3819);
 CALL jobis_test_reject('UPDATE app_member SET phone_number_enc=''v1:k:c'' WHERE id=94101',3819);
@@ -135,7 +135,7 @@ CALL jobis_test_reject(
   'INSERT INTO inquiry (inquiry_no,member_id,client_request_id,inquiry_type,content_enc,reply_email_enc,status,privacy_agreed_at,created_at,updated_at)
    VALUES (''INQ-T-0001'',94101,''00000000-0000-0000-0000-000000000001'',''SERVICE'',''v1:k:c'',''owner@example.com'',''RECEIVED'',NOW(),NOW(),NOW())',3819);
 
--- 본문·첨부 암호화 (ADR-0161): 문의·대화·첨부·경험의 암호문 컬럼도 'v1:' 형식만 받는다. 평문은 CHECK가 거절한다.
+-- 본문·첨부 암호화 (ADR-0165): 문의·대화·첨부·경험의 암호문 컬럼도 'v1:' 형식만 받는다. 평문은 CHECK가 거절한다.
 CALL jobis_test_reject(
   'INSERT INTO inquiry (inquiry_no,member_id,client_request_id,inquiry_type,content_enc,status,privacy_agreed_at,created_at,updated_at)
    VALUES (''INQ-T-0002'',94101,''00000000-0000-0000-0000-000000000002'',''SERVICE'',''plain inquiry content'',''RECEIVED'',NOW(),NOW(),NOW())',3819);

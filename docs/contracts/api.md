@@ -4,7 +4,7 @@
 
 ## 공통 인증
 
-- 개인정보 컬럼 암호화([ADR-0159](../adr/0159-pii-column-encryption.md), 2026-11-12): 회원 이름·휴대폰 번호(`realName`·`phoneNumber`), 관리자 실명·업무 연락처(`realName`·`workPhone`), 문의 답변 이메일(`replyEmail`), 지원용 이력(`/application-profile`의 `rows`)은 DB에 암호문으로 저장한다. API는 지금처럼 원래 값을 주고받으며 요청·응답 형식은 바뀌지 않는다.
+- 개인정보 컬럼 암호화([ADR-0163](../adr/0163-pii-column-encryption.md), 2026-11-12): 회원 이름·휴대폰 번호(`realName`·`phoneNumber`), 관리자 실명·업무 연락처(`realName`·`workPhone`), 문의 답변 이메일(`replyEmail`), 지원용 이력(`/application-profile`의 `rows`)은 DB에 암호문으로 저장한다. API는 지금처럼 원래 값을 주고받으며 요청·응답 형식은 바뀌지 않는다.
 - 브라우저는 모든 요청에 `credentials: include`를 사용한다.
 - API는 로그인 성공 시 `JOBIS_SESSION` HttpOnly 쿠키를 발급한다. 쿠키 이름은 환경 변수로 바꿀 수 있다.
 - `POST`, `PUT`, `PATCH`, `DELETE` 요청 전에 `GET /auth/csrf`를 호출하고 응답의 `headerName`에 `token` 값을 넣는다.
@@ -27,7 +27,7 @@
 
 세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 가입할 이메일로 일회 인증 링크를 보낸다.
 이미 가입한 이메일이어도 응답은 같고, 그 주소에는 인증 링크 대신 "이미 가입된 계정이 있다"는 안내 메일을
-보낸다. 누구나 부를 수 있는 요청이라 응답으로 가입 여부를 알려 주지 않는다([ADR-0160](../adr/0160-login-failure-response-and-ip-limit.md)).
+보낸다. 누구나 부를 수 있는 요청이라 응답으로 가입 여부를 알려 주지 않는다([ADR-0164](../adr/0164-login-failure-response-and-ip-limit.md)).
 
 ```json
 {
@@ -109,7 +109,7 @@
 ```
 
 - 성공: `200 OK`, 기존 세션과 별개인 새 세션 쿠키와 회원 응답.
-- 없는 이메일, 틀린 비밀번호, 잠긴 계정, 비밀번호가 없는 Google 전용 계정은 모두 같은 `401 INVALID_CREDENTIALS`와 같은 문구("이메일 또는 비밀번호가 올바르지 않습니다. 여러 번 틀리면 15분 동안 로그인이 제한됩니다.")를 반환한다. 가입 여부가 응답으로 드러나지 않게 하기 위해서다([ADR-0160](../adr/0160-login-failure-response-and-ip-limit.md)).
+- 없는 이메일, 틀린 비밀번호, 잠긴 계정, 비밀번호가 없는 Google 전용 계정은 모두 같은 `401 INVALID_CREDENTIALS`와 같은 문구("이메일 또는 비밀번호가 올바르지 않습니다. 여러 번 틀리면 15분 동안 로그인이 제한됩니다.")를 반환한다. 가입 여부가 응답으로 드러나지 않게 하기 위해서다([ADR-0164](../adr/0164-login-failure-response-and-ip-limit.md)).
 - 연속 실패 5회 이후 15분 동안은 맞는 비밀번호도 같은 `401`로 거절한다. 로그인 응답에서 `423 ACCOUNT_TEMPORARILY_LOCKED`는 쓰지 않는다. 잠긴 사람은 비밀번호 재설정으로 바로 풀 수 있다.
 - 한 접속 주소(IP)에서 15분 동안 로그인 실패가 20회 쌓이면 그 주소의 로그인 요청을 `429 LOGIN_RATE_LIMITED`로 거절한다. 성공한 로그인은 세지 않는다. 관리자 로그인과 횟수를 함께 센다. 단일 API 인스턴스의 메모리 제한이다.
 - 정지된 일반 회원은 `403 ACCOUNT_SUSPENDED`다. 메시지에 사유·기간·이의 안내가 들어 있어 화면은 메시지를 그대로 보여 주면 된다. `details`에 `reason`과 `suspendedUntil`(영구 정지면 없음)을 준다. 정지 기간이 이미 지났으면 바로 해제하고 로그인시킨다([ADR-0087](../adr/0087-member-sanctions.md)). Google 로그인도 같다.
@@ -254,7 +254,7 @@ Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`
 - 휴대폰 번호를 인증하지 않으므로 이메일은 가린 값만 준다. 아이디 부분 앞 2글자(2글자 이하면 첫 글자) 뒤를 `**`로 바꾸고 도메인은 그대로 둔다.
 - 일치하는 계정이 없어도 `200`과 빈 `accounts`다. 이름·번호를 넣지 않고 가입한 회원도 찾을 수 없다.
 - 형식 오류는 `400 INVALID_MEMBER_IDENTITY`. IP당 1시간 10회, 같은 이름·번호 조합 1시간 5회를 넘으면 `429 FIND_EMAIL_RATE_LIMITED`다. 단일 API 인스턴스의 메모리 제한이다.
-- 이름·휴대폰 번호는 DB에 암호문으로 저장하고 조회는 휴대폰 번호의 검색용 해시로 한다([ADR-0159](../adr/0159-pii-column-encryption.md)). 요청·응답 형식과 요청 제한은 그대로다.
+- 이름·휴대폰 번호는 DB에 암호문으로 저장하고 조회는 휴대폰 번호의 검색용 해시로 한다([ADR-0163](../adr/0163-pii-column-encryption.md)). 요청·응답 형식과 요청 제한은 그대로다.
 
 ## 내 계정 API
 

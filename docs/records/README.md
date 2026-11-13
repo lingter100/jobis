@@ -123,7 +123,7 @@
 | [TS-0098](troubleshooting/0098-desktop-stale-test-failures.md) | 규칙 변경 뒤 남아 있던 데스크톱 시험 실패 7건 | desktop | 해결 |
 | [TS-0099](troubleshooting/0099-notice-test-shared-db-drop.md) | 전체 실행에서만 실패하던 공지 통합 시험 | api | 해결 |
 | [TS-0100](troubleshooting/0100-toss-entry-generic-input-stops.md) | 토스 공고에서 자동 입력이 첫 화면을 넘지 못하던 문제 | desktop | 진행 중 |
-| [TS-0087](troubleshooting/0087-test-context-eviction-shared-h2.md) | 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패 | api | 해결 |
+| [TS-0101](troubleshooting/0101-test-context-eviction-shared-h2.md) | 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패 | api | 해결 |
 
 ## 실험
 

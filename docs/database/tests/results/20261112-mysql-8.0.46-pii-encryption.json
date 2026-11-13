@@ -2,7 +2,7 @@
   "date": "2026-11-12",
   "passed": true,
   "mode": "Docker mysql:8.0 (desktop-linux, 네트워크 차단·새 볼륨), scripts/validate-mysql-schema.py",
-  "branch": "feature/S15P31B103-346-pii-encryption (f60ac4a3 이후, 개인정보 컬럼 암호화: app_member·admin_profile·inquiry의 암호문 컬럼과 검색용 해시, S15P31B103-319, ADR-0159)",
+  "branch": "feature/S15P31B103-346-pii-encryption (f60ac4a3 이후, 개인정보 컬럼 암호화: app_member·admin_profile·inquiry의 암호문 컬럼과 검색용 해시, S15P31B103-319, ADR-0163)",
   "database": "jobis_erd_test",
   "container_id": "d74c4899daafa32ca1863428d3d965dd9012cc12dee8f48060b7cb4af2a754aa",
   "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
