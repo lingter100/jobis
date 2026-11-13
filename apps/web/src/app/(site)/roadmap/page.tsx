@@ -1,11 +1,6 @@
 import type { Metadata } from "next";
 
 import { PageHead } from "@/components/layout/PageHead";
-import {
-  CompanyNote,
-  ExperienceNote,
-  MajorJobFinder,
-} from "@/features/roadmap/components/RoadmapSections";
 import { RoadmapSteps } from "@/features/roadmap/components/RoadmapSteps";
 
 export const metadata: Metadata = {
@@ -24,9 +19,6 @@ export default function RoadmapPage() {
           </h2>
         </section>
         <RoadmapSteps />
-        <MajorJobFinder />
-        <ExperienceNote />
-        <CompanyNote />
       </div>
     </div>
   );
