@@ -38,7 +38,7 @@ export function CompanyBrand({
   name,
   website,
   featured = false,
-  tone = "bg-accent text-primary",
+  tone = "bg-[#f1f1ee] text-[#1c1d22]",
 }: {
   companyId: string;
   name: string;
@@ -54,7 +54,7 @@ export function CompanyBrand({
   return (
     <span
       aria-hidden
-      className={`${featured ? "size-20 shrink-0" : "mb-2 h-10 w-20 max-w-full"} flex items-center justify-center rounded ${showImage ? "bg-white" : `font-bold ${tone}`} ${featured ? "text-3xl" : "text-lg"}`}
+      className={`${featured ? "size-20 shrink-0" : "mb-2 h-10 w-20 max-w-full"} flex items-center justify-center rounded ${showImage ? "bg-white" : `font-semibold ${tone}`} text-[15px]`}
     >
       {showImage ? (
         // 공식 원본 로고와 홈페이지 아이콘을 정적 export에서 표시한다.

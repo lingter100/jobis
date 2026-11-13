@@ -60,11 +60,13 @@ export function PostDetailView() {
 
   if (authStatus !== "authenticated") {
     return (
-      <div className="rounded-lg border border-[#e5e5e5] px-6 py-16 text-center">
-        <p className="font-semibold text-[#333]">로그인 후 모든 게시글을 읽을 수 있어요!</p>
+      <div className="py-16 text-center">
+        <p className="text-[15px] font-semibold text-[#1c1d22]">
+          로그인 후 모든 게시글을 읽을 수 있어요!
+        </p>
         <Link
           href={ROUTES.auth}
-          className="mt-4 inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90"
+          className="mt-4 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           로그인
         </Link>
@@ -81,7 +83,7 @@ export function PostDetailView() {
   if (current.status === "notFound") return <NotFound />;
   if (current.status === "error") {
     return (
-      <div className="py-16 text-center text-sm text-[#777]">
+      <div className="py-16 text-center text-sm text-[#5c5e68]">
         <p>글을 불러오지 못했어요.</p>
         <button
           type="button"
@@ -89,7 +91,7 @@ export function PostDetailView() {
             setDetail(null);
             setReloadKey((key) => key + 1);
           }}
-          className="mt-3 h-9 rounded border border-[#e5e5e5] px-4 text-[#333] hover:bg-[#f5f5f5]"
+          className="mt-3 h-9 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           다시 시도
         </button>
@@ -106,7 +108,7 @@ export function PostDetailView() {
   return (
     <article>
       <BackLink />
-      <header className="mt-4 mb-4">
+      <header className="mt-4 mb-4 border-b border-[#f0f0ee] pb-4">
         <div className="mb-2 flex items-center gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
             {/* 작성자를 차단하면 이 글은 더 볼 수 없으므로 목록으로 돌아간다. */}
@@ -116,7 +118,7 @@ export function PostDetailView() {
               onBlocked={() => router.replace(ROUTES.community)}
             />
             {post.topic && <TopicLink topic={post.topic} signedIn />}
-            <span className="shrink-0 text-[13px] text-[#777]">
+            <span className="shrink-0 text-[13px] text-[#5c5e68]">
               ·{" "}
               <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, fetchedAt)}</time>
             </span>
@@ -128,18 +130,18 @@ export function PostDetailView() {
             onDeleted={() => router.replace(ROUTES.community)}
           />
         </div>
-        <h1 className="text-xl font-bold break-keep text-[#222] md:text-2xl">
+        <h2 className="text-[17px] font-semibold tracking-[-0.01em] break-keep text-[#1c1d22]">
           {post.type === "POLL" && (
             <>
               <span className="text-primary">투표</span> ·{" "}
             </>
           )}
           {post.title}
-        </h1>
+        </h2>
       </header>
 
       {post.body && (
-        <p className="mb-5 leading-relaxed break-words whitespace-pre-line text-[#333]">
+        <p className="mb-5 text-sm leading-7 break-words whitespace-pre-line text-[#1c1d22]">
           {post.body}
         </p>
       )}
@@ -150,7 +152,7 @@ export function PostDetailView() {
         </div>
       )}
 
-      <div className="flex items-center gap-1 text-sm text-[#777]">
+      <div className="flex items-center gap-1 text-sm text-[#5c5e68]">
         <LikeButton
           postId={post.id}
           liked={post.likedByMe}
@@ -160,12 +162,12 @@ export function PostDetailView() {
           className="-ml-2"
         />
         <span className="flex h-9 items-center gap-1.5 px-2">
-          <MessageSquareMore aria-hidden className="size-5 text-[#999]" />
+          <MessageSquareMore aria-hidden className="size-5 text-[#8a8c95]" />
           <span className="sr-only">댓글</span>
           {post.commentCount.toLocaleString("ko-KR")}
         </span>
         <span className="flex h-9 items-center gap-1.5 px-2">
-          <Eye aria-hidden className="size-5 text-[#999]" />
+          <Eye aria-hidden className="size-5 text-[#8a8c95]" />
           <span className="sr-only">조회수</span>
           {post.viewCount.toLocaleString("ko-KR")}
         </span>
@@ -184,7 +186,7 @@ function BackLink() {
   return (
     <Link
       href={ROUTES.community}
-      className="inline-flex items-center gap-0.5 text-sm text-[#777] hover:text-[#333]"
+      className="inline-flex items-center gap-0.5 text-sm text-[#5c5e68] hover:text-[#1c1d22]"
     >
       <ChevronLeft aria-hidden className="size-4" />
       커뮤니티
@@ -196,7 +198,7 @@ function NotFound() {
   return (
     <div>
       <BackLink />
-      <p className="py-16 text-center text-sm text-[#777]">글을 찾을 수 없어요.</p>
+      <p className="py-16 text-center text-sm text-[#5c5e68]">글을 찾을 수 없어요.</p>
     </div>
   );
 }
@@ -204,10 +206,10 @@ function NotFound() {
 function DetailSkeleton() {
   return (
     <div aria-label="글 불러오는 중" className="animate-pulse">
-      <div className="mb-4 h-4 w-20 rounded bg-[#f1f1f1]" />
-      <div className="mb-3 h-4 w-32 rounded bg-[#f1f1f1]" />
-      <div className="mb-5 h-7 w-3/4 rounded bg-[#f1f1f1]" />
-      <div className="h-32 rounded bg-[#f5f5f5]" />
+      <div className="mb-4 h-4 w-20 rounded bg-[#f1f1ee]" />
+      <div className="mb-3 h-4 w-32 rounded bg-[#f1f1ee]" />
+      <div className="mb-5 h-7 w-3/4 rounded bg-[#f1f1ee]" />
+      <div className="h-32 rounded bg-[#f6f6f4]" />
     </div>
   );
 }

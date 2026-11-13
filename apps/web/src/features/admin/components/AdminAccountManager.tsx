@@ -43,7 +43,7 @@ function SuperOnlyNotice() {
   return (
     <section className="flex flex-col items-center px-6 py-20 text-center">
       <ShieldAlert aria-hidden className="size-10 text-mint" />
-      <h1 className="mt-4 text-xl font-bold text-navy">최고 관리자만 쓸 수 있어요</h1>
+      <h1 className="mt-4 text-[15px] font-semibold text-navy">최고 관리자만 쓸 수 있어요</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         관리자 계정 발급·권한 변경·해지는 최고 관리자에게 요청해 주세요.
       </p>
@@ -96,7 +96,7 @@ function AdminAccountList({ myId }: { myId: number }) {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">관리자 계정 관리</h1>
+      <h1 className="text-[15px] font-semibold text-navy">관리자 계정 관리</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         발급한 계정은 운영자로 시작하고 첫 로그인 때 비밀번호를 바꿔야 해요. 이용 중지는 다시 사용할
         수 있고, 해지는 되돌릴 수 없어요. 이용 중지·해지한 계정은 바로 로그아웃돼요.
@@ -110,9 +110,9 @@ function AdminAccountList({ myId }: { myId: number }) {
       />
       {issued && <IssuedNotice issued={issued} onClose={() => setIssued(null)} />}
 
-      <div className="mt-6 rounded border border-[#e5e5e5] bg-white">
+      <div className="mt-6 rounded border border-[#ececea] bg-white">
         {listError && (
-          <p role="alert" className="px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
             {listError}
           </p>
         )}
@@ -125,12 +125,12 @@ function AdminAccountList({ myId }: { myId: number }) {
             return (
               <li
                 key={account.id}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f0f0] px-4 py-3 last:border-b-0"
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0f0ee] px-4 py-3 last:border-b-0"
               >
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2">
                     {account.status === "REVOKED" ? (
-                      <span className="rounded bg-[#eee] px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-[#777]">
+                      <span className="rounded bg-[#f1f1ee] px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-[#5c5e68]">
                         해지됨
                       </span>
                     ) : (
@@ -139,24 +139,24 @@ function AdminAccountList({ myId }: { myId: number }) {
                         label={account.status === "SUSPENDED" ? "이용 중지" : undefined}
                       />
                     )}
-                    <span className="rounded border border-navy/20 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-navy">
+                    <span className="rounded border border-[#ececea] px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-navy">
                       {ADMIN_LEVEL_LABEL[account.level]}
                     </span>
-                    <span className="font-medium text-[#222]">{account.nickname}</span>
-                    <span className="text-sm break-all text-[#555]">{account.email}</span>
+                    <span className="font-medium text-[#1c1d22]">{account.nickname}</span>
+                    <span className="text-sm break-all text-[#5c5e68]">{account.email}</span>
                     {self && <span className="text-xs text-primary">내 계정</span>}
                   </p>
-                  <p className="mt-1 text-sm text-[#555]">
+                  <p className="mt-1 text-sm text-[#5c5e68]">
                     {[account.realName ?? "실명 미입력", account.department, account.workPhone]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
-                  <p className="mt-1 text-xs text-[#888]">
+                  <p className="mt-1 text-xs text-[#8a8c95]">
                     발급 {formatDateTime(account.createdAt)}
                     {account.revokedAt && ` · 해지 ${formatDateTime(account.revokedAt)}`}
                   </p>
                   {rowError?.id === account.id && (
-                    <p role="alert" className="mt-1 text-xs text-red-700">
+                    <p role="alert" className="mt-1 text-xs text-[#b0452f]">
                       {rowError.message}
                     </p>
                   )}
@@ -210,7 +210,7 @@ function AdminAccountList({ myId }: { myId: number }) {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="text-red-700"
+                          className="text-[#b0452f]"
                           onClick={() => setRevoking(account)}
                         >
                           해지…
@@ -292,7 +292,7 @@ function ProfileDialog({
           <DialogDescription>{`${account.nickname}(${account.email})`}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={submit}>
-          <label className="block space-y-1 text-sm font-medium text-[#333]">
+          <label className="block space-y-1 text-sm font-medium text-[#1c1d22]">
             <span>실명</span>
             <Input
               value={realName}
@@ -301,7 +301,7 @@ function ProfileDialog({
               onChange={(event) => setRealName(event.target.value)}
             />
           </label>
-          <label className="block space-y-1 text-sm font-medium text-[#333]">
+          <label className="block space-y-1 text-sm font-medium text-[#1c1d22]">
             <span>소속·직무</span>
             <Input
               value={department}
@@ -310,9 +310,9 @@ function ProfileDialog({
               onChange={(event) => setDepartment(event.target.value)}
             />
           </label>
-          <label className="block space-y-1 text-sm font-medium text-[#333]">
+          <label className="block space-y-1 text-sm font-medium text-[#1c1d22]">
             <span>
-              업무 연락처 <span className="font-normal text-[#888]">(선택)</span>
+              업무 연락처 <span className="font-normal text-[#8a8c95]">(선택)</span>
             </span>
             <Input
               type="tel"
@@ -322,7 +322,7 @@ function ProfileDialog({
             />
           </label>
           {error && (
-            <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
               {error}
             </p>
           )}
@@ -397,7 +397,7 @@ function RevokeDialog({
           placeholder="해지 사유 (예: 퇴사)"
         />
         {error && (
-          <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
             {error}
           </p>
         )}
@@ -472,10 +472,10 @@ function IssueForm({ onIssued }: { onIssued: (issued: IssuedAdminAccount) => Pro
   return (
     <form
       onSubmit={handleSubmit}
-      className="mt-6 space-y-3 rounded border border-[#e5e5e5] bg-white p-4"
+      className="mt-6 space-y-3 rounded border border-[#ececea] bg-white p-4"
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-sm font-medium text-[#333]">
+        <label className="space-y-1 text-sm font-medium text-[#1c1d22]">
           <span>이메일 (로그인 아이디)</span>
           <Input
             type="email"
@@ -486,7 +486,7 @@ function IssueForm({ onIssued }: { onIssued: (issued: IssuedAdminAccount) => Pro
             placeholder="staff@example.com"
           />
         </label>
-        <label className="space-y-1 text-sm font-medium text-[#333]">
+        <label className="space-y-1 text-sm font-medium text-[#1c1d22]">
           <span>표시 이름 (화면에 보이는 이름)</span>
           <Input
             value={name}
@@ -497,7 +497,7 @@ function IssueForm({ onIssued }: { onIssued: (issued: IssuedAdminAccount) => Pro
             placeholder="운영 담당"
           />
         </label>
-        <label className="space-y-1 text-sm font-medium text-[#333]">
+        <label className="space-y-1 text-sm font-medium text-[#1c1d22]">
           <span>실명</span>
           <Input
             value={realName}
@@ -507,7 +507,7 @@ function IssueForm({ onIssued }: { onIssued: (issued: IssuedAdminAccount) => Pro
             placeholder="홍길동"
           />
         </label>
-        <label className="space-y-1 text-sm font-medium text-[#333]">
+        <label className="space-y-1 text-sm font-medium text-[#1c1d22]">
           <span>소속·직무</span>
           <Input
             value={department}
@@ -517,9 +517,9 @@ function IssueForm({ onIssued }: { onIssued: (issued: IssuedAdminAccount) => Pro
             placeholder="운영팀 매니저"
           />
         </label>
-        <label className="space-y-1 text-sm font-medium text-[#333]">
+        <label className="space-y-1 text-sm font-medium text-[#1c1d22]">
           <span>
-            업무 연락처 <span className="font-normal text-[#888]">(선택)</span>
+            업무 연락처 <span className="font-normal text-[#8a8c95]">(선택)</span>
           </span>
           <Input
             type="tel"
@@ -530,9 +530,9 @@ function IssueForm({ onIssued }: { onIssued: (issued: IssuedAdminAccount) => Pro
           />
         </label>
       </div>
-      <p className="text-xs text-[#888]">새 계정은 운영자 권한으로 발급돼요.</p>
+      <p className="text-xs text-[#8a8c95]">새 계정은 운영자 권한으로 발급돼요.</p>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
@@ -562,12 +562,12 @@ function IssuedNotice({ issued, onClose }: { issued: IssuedAdminAccount; onClose
   };
 
   return (
-    <div role="status" className="mt-4 rounded border border-amber-300 bg-amber-50 p-4">
-      <p className="text-sm font-semibold text-amber-900">
+    <div role="status" className="mt-4 rounded border border-[#ececea] bg-[#f6f6f4] p-4">
+      <p className="text-sm font-semibold text-[#5c5e68]">
         {issued.email} 계정을 발급했어요. 초기 비밀번호는 지금만 볼 수 있어요.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <code className="rounded border border-amber-200 bg-white px-3 py-1.5 font-mono text-base text-[#222]">
+        <code className="rounded border border-[#ececea] bg-white px-3 py-1.5 font-mono text-sm text-[#1c1d22]">
           {issued.initialPassword}
         </code>
         <Button variant="outline" size="sm" onClick={() => void copy()}>
@@ -575,7 +575,7 @@ function IssuedNotice({ issued, onClose }: { issued: IssuedAdminAccount; onClose
           {copied ? "복사했어요" : "복사"}
         </Button>
       </div>
-      <p className="mt-2 text-xs text-amber-900">
+      <p className="mt-2 text-xs text-[#5c5e68]">
         안전한 경로로 본인에게만 전달해 주세요. 첫 로그인 때 새 비밀번호로 바꿔야 해요.
       </p>
       <Button variant="ghost" size="sm" className="mt-2" onClick={onClose}>

@@ -17,10 +17,10 @@ import { KST_DATE_TIME, WON } from "@/features/membership/format";
 const PAGE_SIZE = 5;
 
 const STATUS_STYLES: Record<MembershipOrderStatus, string> = {
-  READY: "bg-[#f2f4f7] text-[#555]",
-  PAID: "bg-primary/10 text-primary",
-  FAILED: "bg-red-50 text-red-700",
-  CANCELED: "bg-amber-50 text-amber-800",
+  READY: "bg-[#f1f1ee] text-[#5c5e68]",
+  PAID: "bg-[#eaf5f1] text-[#1f7a63]",
+  FAILED: "bg-[#fbeeea] text-[#b0452f]",
+  CANCELED: "bg-[#f6f6f4] text-[#5c5e68]",
 };
 
 /**
@@ -63,20 +63,20 @@ export function MembershipOrders({
   const items = current?.items;
 
   return (
-    <div className="mt-6 border-t border-[#eef2f6] pt-5">
-      <h3 className="text-base font-bold text-[#222]">결제 내역</h3>
-      <p className="mt-1 text-xs text-[#777]">
+    <div className="mt-6 border-t border-[#ececea] pt-5">
+      <h3 className="text-[13px] font-semibold text-[#5c5e68]">결제 내역</h3>
+      <p className="mt-1 text-xs text-[#8a8c95]">
         모든 결제는 테스트 결제이며 실제로 청구되지 않습니다.
       </p>
 
       {!current && (
-        <p role="status" className="mt-4 text-sm text-[#777]">
+        <p role="status" className="mt-4 text-[13px] text-[#8a8c95]">
           결제 내역을 불러오는 중입니다.
         </p>
       )}
       {current?.error && (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-red-50 px-4 py-3">
-          <p role="alert" className="text-sm text-red-700">
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2">
+          <p role="alert" className="text-[13px] text-[#b0452f]">
             {current.error}
           </p>
           <Button variant="outline" size="sm" onClick={() => setReloadKey((key) => key + 1)}>
@@ -85,29 +85,31 @@ export function MembershipOrders({
         </div>
       )}
       {items && items.length === 0 && (
-        <p className="mt-4 text-sm text-[#777]">결제 내역이 없습니다.</p>
+        <p className="mt-4 text-[13px] text-[#8a8c95]">결제 내역이 없습니다.</p>
       )}
       {items && items.length > 0 && (
-        <ul className="mt-4 divide-y divide-[#eef2f6]">
+        <ul className="mt-3 divide-y divide-[#f0f0ee] border-t border-[#f0f0ee]">
           {items.map((order) => (
             <li key={order.orderId} className="py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#222]">
+                  <p className="text-[13px] font-semibold text-[#1c1d22]">
                     {order.orderName}
                     {order.testPayment && (
-                      <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+                      <span className="ml-2 rounded bg-[#f6f6f4] px-1.5 py-0.5 text-xs font-medium text-[#5c5e68]">
                         테스트 결제
                       </span>
                     )}
                   </p>
-                  <p className="mt-1 text-xs text-[#777]">
+                  <p className="mt-1 text-xs text-[#8a8c95]">
                     {orderTimeLabel(order)}
                     {order.method ? ` · ${order.method}` : ""}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-sm font-semibold text-[#222]">{WON.format(order.amount)}원</p>
+                  <p className="text-[13px] font-semibold text-[#1c1d22]">
+                    {WON.format(order.amount)}원
+                  </p>
                   <span
                     className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLES[order.status]}`}
                   >
@@ -188,7 +190,7 @@ function RefundControl({ order, onDone }: { order: MembershipOrder; onDone: () =
 
   if (order.refundPending) {
     return (
-      <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      <div className="mt-2 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3 py-2 text-xs text-[#5c5e68]">
         <p>
           환불 요청을 접수했지만 결제사 결과를 아직 확인하지 못했어요. 그동안 PLUS가 적용되지
           않아요.
@@ -219,8 +221,8 @@ function RefundControl({ order, onDone }: { order: MembershipOrder; onDone: () =
           환불
         </Button>
       ) : (
-        <form onSubmit={submit} className="rounded-md bg-[#f7f9fb] p-3">
-          <p className="text-xs leading-5 text-[#555]">
+        <form onSubmit={submit} className="rounded-md border border-[#ececea] bg-[#f6f6f4] p-3">
+          <p className="text-xs leading-5 text-[#5c5e68]">
             결제 후 7일 이내이고 이 이용권으로 AI를 쓰지 않았으면 전액 환불돼요. 환불하면 이
             이용권의 PLUS 기간이 바로 끝나요.
           </p>
@@ -229,7 +231,7 @@ function RefundControl({ order, onDone }: { order: MembershipOrder; onDone: () =
             maxLength={200}
             placeholder="환불 사유 (선택, 200자 이하)"
             onChange={(event) => setReason(event.target.value)}
-            className="mt-2 h-9 w-full rounded-md border border-[#dfe5eb] bg-white px-3 text-sm"
+            className="mt-2 h-9 w-full rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
           />
           <div className="mt-2 flex gap-2">
             <Button type="submit" size="sm" variant="destructive" disabled={pending}>
@@ -244,7 +246,7 @@ function RefundControl({ order, onDone }: { order: MembershipOrder; onDone: () =
       {message && (
         <p
           role={message.error ? "alert" : "status"}
-          className={`mt-1 text-xs ${message.error ? "text-red-700" : "text-primary"}`}
+          className={`mt-1 text-xs ${message.error ? "text-[#b0452f]" : "text-[#1f7a63]"}`}
         >
           {message.text}
         </p>

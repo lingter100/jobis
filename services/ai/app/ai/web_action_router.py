@@ -44,12 +44,10 @@ async def suggest(request: Request, response: Response):
     except ValueError:
         # Pydantic 상세 오류에 들어갈 수 있는 DOM·자료 원문을 반환하지 않는다.
         raise HTTPException(422, "WEB_ACTION_REQUEST_INVALID") from None
-    if _slot.locked():
-        raise HTTPException(429, "WEB_ACTION_MODEL_BUSY")
     attempted = 0
     try:
-        # 자료 매칭과 동일 슬롯을 사용하므로 GPU 호출을 겹쳐 시작하지 않는다.
-        async with _slot, asyncio.timeout(25), httpx.AsyncClient(
+        # 자료 매칭과 같은 문을 쓴다. 정해진 수까지 함께 실행하고 넘치면 잠깐 기다린다.
+        async with _slot.use("WEB_ACTION_MODEL_BUSY"), asyncio.timeout(25), httpx.AsyncClient(
                 timeout=10, follow_redirects=False, trust_env=False) as client:
             attempted = 1
             value = await propose(client, backend, observation)

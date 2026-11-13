@@ -16,10 +16,11 @@ export async function personalRequest<T>(
   signal: AbortSignal,
   method = "GET",
   body?: unknown,
+  requestTimeoutMs = 15000,
 ): Promise<T> {
   signal.throwIfAborted();
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), 15000);
+  const timer = setTimeout(() => timeout.abort(), requestTimeoutMs);
   const combined = AbortSignal.any([signal, timeout.signal]);
   try {
     let headers: Record<string, string> = {};

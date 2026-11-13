@@ -11,6 +11,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.admin.account.AdminAccountService;
 import com.jobis.api.admin.account.IssueAdminAccountRequest;
 import com.jobis.api.admin.account.IssuedAdminAccount;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import jakarta.servlet.http.Cookie;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -47,6 +48,7 @@ class PrivacyAccessLogIntegrationTest {
 
   @Autowired MockMvc mockMvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
   @Autowired DataSource dataSource;
   @Autowired AdminAccountService accountService;
   @Autowired PrivacyAccessLogService logService;
@@ -85,10 +87,10 @@ class PrivacyAccessLogIntegrationTest {
     long userId = memberId("user1@example.com");
     Timestamp now = Timestamp.from(Instant.now());
     jdbc.update(
-        "INSERT INTO inquiry (inquiry_no, member_id, client_request_id, inquiry_type, content, "
+        "INSERT INTO inquiry (inquiry_no, member_id, client_request_id, inquiry_type, content_enc, "
             + "status, privacy_agreed_at, created_at, updated_at) VALUES "
-            + "('INQ-20261105-0001', ?, ?, 'SERVICE', '문의 본문', 'RECEIVED', ?, ?, ?)",
-        userId, UUID.randomUUID().toString(), now, now, now);
+            + "('INQ-20261105-0001', ?, ?, 'SERVICE', ?, 'RECEIVED', ?, ?, ?)",
+        userId, UUID.randomUUID().toString(), cipher.encrypt("문의 본문"), now, now, now);
     long inquiryId = jdbc.queryForObject("SELECT id FROM inquiry", Long.class);
 
     mockMvc

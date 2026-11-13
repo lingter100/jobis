@@ -1,5 +1,8 @@
 import { draftManifestHash } from "./draft-save-runner.mjs";
-import {confirmedMrsComplex,mrsComplexStored} from './mrs-complex-fields.mjs';
+import {confirmedMrsComplex,mrsComplexStored,mrsComplexProjection} from './mrs-complex-fields.mjs';
+import {confirmedMrsBasic,mrsBasicStored,mrsBasicProjection} from './mrs-basic-fields.mjs';
+import {confirmedMrsQuestion} from './mrs-question-fields.mjs';
+import {verifyMrsAddressValue} from './mrs-address.mjs';
 import {
   mrsTarget,
   mrsHash,
@@ -59,8 +62,17 @@ function empty(value) {
   return value;
 }
 const at = (obj, path) => path.reduce((value, key) => value?.[key], obj);
+// 새 행에 사이트가 발급하는 행 번호 키. 어학 등 실제 저장 상태에서 확인하지 않은 묶음은 넣지 않는다.
+const MRS_STEP3_ROW_IDS = {'licenseGroupAnswer.licenseAnswers':'licenseActivitySn',awardAnswers:'awardSn',activityAnswers:'activitySn',
+  'languageGroupAnswer.languageExamAnswers':'languageExamSn'};
 function normalizeMrsAnswer(value) {
   const data=normalizeMrs(value);
+  for(const row of data.licenseGroupAnswer?.licenseAnswers||[]){
+    // 직접 등록한 자격의 번호가 존재하면 '번호 없음=false'는 그 값의 파생 상태다.
+    // true 또는 번호가 비어 있는 경우는 제외하지 않아 승인하지 않은 변경을 검출한다.
+    if(row.directInputRegistNumberNoneYn===false&&typeof row.registNumber==='string'&&row.registNumber.trim()!==''&&
+      typeof row.licenseInfo?.name==='string'&&row.licenseInfo.name.trim()!=='')delete row.directInputRegistNumberNoneYn;
+  }
   for(const row of data.careerGroupAnswers||[]) {
     // 조회 응답의 파생 플래그만 제외한다. 빈 행/true는 완료 행으로 승격하지 않는다.
     if(row.isEmptyAnswer===false) {
@@ -78,9 +90,25 @@ function without(data, fields) {
   }
   return empty(out) ?? {};
 }
+function normalizeMrsDerivedContact(data,fields){
+  for(const field of fields){
+    if(field.basic?.mode!=='code_name'||field.path.join('.')!=='basicInfoGroupAnswers.emergencyContact.emergencyPhoneNumberRelationshipCodeName')continue;
+    const contact=data.basicInfoGroupAnswers?.emergencyContact,value=contact?.emergencyPhoneNumberRelationshipCodeName;
+    // 저장 응답이 공개 선택 코드의 표시명을 별도 comment에 채운다. 다른 문구는 보존·검출한다.
+    if(value?.code&&typeof contact.resumeContactComment==='string'&&contact.resumeContactComment!==''&&
+      contact.resumeContactComment===mrsBasicStored(value,field.basic))delete contact.resumeContactComment;
+  }
+  return data;
+}
 function fieldValue(data, field) {
   const value = at(data, field.path);
   if (field.kind === "TEXT") {
+    if(field.addressSelection){
+      const postal=at(data,['addressGroupResumeItemAnswers','currentAddress','zipCode']);
+      if((value==null||value==='')&&(postal==null||postal===''))return '';
+      return verifyMrsAddressValue(value,postal,field.addressSelection);
+    }
+    if(field.basic)return mrsBasicStored(value,field.basic);
     if(field.complex){
       const text=mrsComplexStored(value,field.complex);
       if(text && field.reference) require(equal({code:value.code,name:value.name},field.reference),'PC_DRAFT_SEARCH_SELECTION_INVALID');
@@ -111,26 +139,64 @@ export function mrsDraftManifest(
   assignedRows = [],
 ) {
   require(String(answer.recruitNoticeSn) === target.notice);
-  const data = normalizeMrsAnswer(answer.stepResumeItemAnswerDto);
+  const data = normalizeMrsDerivedContact(normalizeMrsAnswer(answer.stepResumeItemAnswerDto),fields);
+  const principalValue=normalizeMrsDerivedContact(structuredClone(principal.stepResumeItemAnswerDto),fields).basicInfoGroupAnswers;
+  for(const field of fields.filter(f=>(f.photo||f.basic)&&f.path[0]==='basicInfoGroupAnswers')){
+    const parent=at(principalValue,field.path.slice(1,-1));
+    if(parent&&typeof parent==='object')delete parent[field.path.at(-1)];
+  }
   // 새 이력의 서버 발급 번호만 비교에서 제외한다. 기존 행 번호·값·순서·추가 행은 보존한다.
   for (const assigned of assignedRows) {
+    // 복구가 만든 행의 미확인 사이트 기본값은 승인 칸처럼 양식 비교에서만 제외한다.
+    // 새 전공 행에도 서버가 일련번호를 발급한다. 학력 행 번호와 같은 기준으로만 제외한다.
+    if (assigned?.key === "collegeMajorSn") {
+      require(["collegeGroupAnswers","graduateSchoolGroupAnswers"].includes(assigned.group) &&
+        assigned.majorPath === (assigned.group === "collegeGroupAnswers" ? "collegeMajorList" : "graduateSchoolMajorList") &&
+        [assigned.index, assigned.majorIndex].every((n) => Number.isSafeInteger(n) && n >= 0 && n < 100), "PC_DRAFT_SERVER_ID_INVALID");
+      const major = data[assigned.group]?.[assigned.index]?.[assigned.majorPath]?.[assigned.majorIndex];
+      if (major) {
+        require(major.collegeMajorSn == null || (Number.isSafeInteger(major.collegeMajorSn) && major.collegeMajorSn > 0), "PC_DRAFT_SERVER_ID_INVALID");
+        delete major.collegeMajorSn;
+      }
+      continue;
+    }
+    if (assigned?.siteDefault === true) {
+      require(["2", "3"].includes(target.step) && Array.isArray(assigned.path) && assigned.path.length > 1, "PC_DRAFT_SERVER_ID_INVALID");
+      const parent = at(data, assigned.path.slice(0, -1));
+      if (parent && typeof parent === "object") delete parent[assigned.path.at(-1)];
+      continue;
+    }
     const {group,index,key}=typeof assigned==='number'
       ? {group:'educationAnswers',index:assigned,key:'educationActivitySn'} : assigned;
     require((group==='educationAnswers'&&key==='educationActivitySn'||['collegeGroupAnswers','highSchoolGroupAnswers','graduateSchoolGroupAnswers'].includes(group)&&key==='academyActivitySn'||
-      group==='careerGroupAnswers'&&key==='careerActivitySn')&&
+      group==='careerGroupAnswers'&&key==='careerActivitySn'||MRS_STEP3_ROW_IDS[group]===key)&&
       Number.isSafeInteger(index)&&index>=0&&index<100,'PC_DRAFT_SERVER_ID_INVALID');
-    const row = data[group]?.[index];
+    const row = at(data, group.split('.'))?.[index];
     if (!row) continue;
     const id = row[key];
     require(id == null ||
       (Number.isSafeInteger(id) && id > 0), "PC_DRAFT_SERVER_ID_INVALID");
     delete row[key];
+    // 새 어학시험 행에 사이트가 붙이는 미인증 표시(false)와 빈 등급 칸은 승인 값이 아니므로 번호와 함께 제외한다. 인증됨(true)·등급 값은 그대로 대조한다.
+    if(key==='languageExamSn'){
+      if(row.certificationYn===false)delete row.certificationYn;
+      if(row.examGradeCodeName&&row.examGradeCodeName.code==null&&row.examGradeCodeName.name==null)delete row.examGradeCodeName;
+    }
+    // 새로 발급된 학력 행의 전공 행도 새 행이다. 승인 칸이 있는 전공 행의 발급 번호만 함께 제외한다.
+    const majorPath = group === "collegeGroupAnswers" ? "collegeMajorList" : group === "graduateSchoolGroupAnswers" ? "graduateSchoolMajorList" : null;
+    if (key === "academyActivitySn" && majorPath) for (const f of fields) {
+      if (f.path[0] !== group || Number(f.path[1]) !== index || f.path[2] !== majorPath) continue;
+      const major = row[majorPath]?.[Number(f.path[3])];
+      if (!major) continue;
+      require(major.collegeMajorSn == null || (Number.isSafeInteger(major.collegeMajorSn) && major.collegeMajorSn > 0), "PC_DRAFT_SERVER_ID_INVALID");
+      delete major.collegeMajorSn;
+    }
   }
   return {
-    // 사진 자체의 변경은 신원 변경이 아니다. 사진 승인에서만 그 칸을 제외하고 나머지 기본정보를 묶는다.
-    principalSha256: draftManifestHash(fields.some(f=>f.photo)?
-      Object.fromEntries(Object.entries(principal.stepResumeItemAnswerDto.basicInfoGroupAnswers).filter(([key])=>key!=='resumePictureFileUid')):
-      principal.stepResumeItemAnswerDto.basicInfoGroupAnswers),
+    // 승인한 사진·기본정보 칸만 제외한다. 이름·이메일 등 나머지 신원은 계속 대조한다.
+    // 승인한 자식 값을 제외한 뒤 서버의 null → 빈 객체 정규화만 같게 본다.
+    // 이름·이메일·전화 등 남은 비어 있지 않은 신원 값은 계속 비교한다.
+    principalSha256: draftManifestHash(empty(principalValue) ?? {}),
     targetSha256: draftManifestHash([MRS_ADAPTER, target.notice, target.step]),
     formSha256: draftManifestHash([config, without(data, fields)]),
     state: "draft",
@@ -164,6 +230,7 @@ export function buildMrsDraftPlan({
   snapshot,
   receipts,
   proofFor,
+  siteDefaults = {},
 }) {
   require(
     equal(target, mrsTarget(target.pageUrl)) &&
@@ -173,7 +240,7 @@ export function buildMrsDraftPlan({
     Buffer.isBuffer(body) &&
       body.length < 2000000 &&
       receipts.length > 0 &&
-      receipts.length <= 30,
+      receipts.length <= 180,
   );
   const payload = JSON.parse(body.toString());
   require(
@@ -198,7 +265,9 @@ export function buildMrsDraftPlan({
     if (meta.kind === "TEXT") {
       const name = t.meta.platformBinding.name;
       require(
-        (target.step==='2' && t.mrsComplex &&
+        (target.step==='1' && t.mrsBasic &&
+          equal(confirmedMrsBasic(before.config,name),t.mrsBasic)) ||
+        (['2','3'].includes(target.step) && t.mrsComplex &&
           equal(confirmedMrsComplex(before.config,name),t.mrsComplex)) ||
         (target.step === "4" &&
           /^selfIntroductionGroupAnswer\.additionalQuestionAnswers\.questionDescriptiveAnswerList\.questionSn-[1-9][0-9]*\.contentSn-[1-9][0-9]*$/.test(
@@ -213,16 +282,31 @@ export function buildMrsDraftPlan({
         path: name.split("."),
         kind: "TEXT",
         numeric: name.endsWith(".time"),
+        ...(t.mrsBasic?{basic:confirmedMrsBasic(before.config,name)}:{}),
         ...(t.mrsComplex?{complex:confirmedMrsComplex(before.config,name)}:{}),
       };
-      if(t.mrsComplex && ['school','company','major'].includes(t.mrsComplex.mode)) {
+      if(target.step==='4'){
+        const question=confirmedMrsQuestion(before.config,name);
+        require(meta.label===question.label&&meta.maxLength===question.maxLength,'PC_DRAFT_QUESTION_CHANGED');
+        require(t.state.value.length>=question.minLength&&t.state.value.length<=question.maxLength,'PC_DRAFT_QUESTION_LENGTH_INVALID');
+      }
+      if(t.mrsComplex && ['school','company','major','catalog'].includes(t.mrsComplex.mode)) {
         const selected=at(next,field.path);
         require(selected && typeof selected.code==='string' && typeof selected.name==='string','PC_DRAFT_SEARCH_SELECTION_INVALID');
         field.reference={code:selected.code,name:selected.name};
       }
+      if(field.basic?.mode==='address'){
+        require(t.mrsAddress?.source===t.state.value,'PC_DRAFT_ADDRESS_UNCONFIRMED');
+        field.addressSelection=t.mrsAddress;
+        const postal=confirmedMrsBasic(before.config,'addressGroupResumeItemAnswers.currentAddress.zipCode');
+        require(mrsBasicStored(at(next,postal.path),postal)===t.mrsAddress.zipCode,'PC_DRAFT_ADDRESS_UNCONFIRMED');
+        fields.push({path:postal.path,kind:'TEXT',basic:postal,key:'mrs-'+mrsHash(postal.name).slice(0,24),derivedFrom:name});
+      }
       const value = fieldValue(next, field);
-      require(mrsHash(value) === receipt.sha256 &&
-        value === t.state.value, "PC_DRAFT_INPUT_NOT_READY");
+      require(field.basic?
+        mrsHash(t.state.value)===receipt.sha256&&value===mrsBasicProjection(t.state.value,field.basic):
+        field.complex?mrsHash(t.state.value)===receipt.sha256&&value===mrsComplexProjection(t.state.value,field.complex):
+        mrsHash(value)===receipt.sha256&&value===t.state.value, "PC_DRAFT_INPUT_NOT_READY");
       const min = t.meta.platformBinding.minLength;
       require(
         !value.includes("\r") &&
@@ -239,7 +323,7 @@ export function buildMrsDraftPlan({
     } else {
       require(
         meta.kind === "FILE" &&
-          ["PHOTO","TRANSCRIPT", "GRADUATION"].includes(meta.filePurpose),
+          ["PHOTO","TRANSCRIPT", "GRADUATION","PORTFOLIO"].includes(meta.filePurpose),
       );
       const proof = proofFor(receipt.sha256);
       require(proof && proof.sha256 === receipt.sha256);
@@ -269,9 +353,51 @@ export function buildMrsDraftPlan({
     fields.push(field);
   }
   require(new Set(fields.map((f) => f.key)).size === fields.length);
+  // 복구가 새로 만든 행에는 사이트가 기본 선택값을 함께 넣는다. 행 추가 직후 기록한 기본값과
+  // 공개 설정의 같은 선택지일 때만 저장 본문에 허용하고, 승인 자료가 아닌 미확인 값으로 따로 남긴다.
+  const defaults = [];
+  for (const [name, initial] of Object.entries(siteDefaults ?? {})) {
+    if (fields.some((f) => f.path.join(".") === name)) continue;
+    const path = name.split("."), value = at(next, path);
+    if (value === undefined || value === null || value === "" || at(previous, path) !== undefined) continue;
+    require(target.step === "2" && typeof initial?.value === "string", "PC_DRAFT_UNAPPROVED_CHANGE");
+    const spec = confirmedMrsComplex(before.config, name);
+    require(["tab", "dropdown"].includes(spec.mode) &&
+      spec.options.filter((o) => String(o.value) === String(value) && o.label === initial.value).length === 1,
+      "PC_DRAFT_UNAPPROVED_CHANGE");
+    defaults.push({ path, kind: "SITE_DEFAULT" });
+  }
+  // 공인외국어시험을 목록에서 고르면 화면이 그 시험의 만점기준을 함께 넣는다(2026-11-12 실제 저장 본문에서 확인).
+  // 승인한 시험 선택의 목록 값과 같을 때만 같은 미확인 기본값으로 다루고, 다른 값이면 승인하지 않은 변경으로 막는다.
+  if (target.step === "3") for (const f of fields) {
+    if (f.complex?.mode !== "catalog" || f.path[0] !== "languageGroupAnswer" || f.path.at(-1) !== "languageExamInfo") continue;
+    const selected = at(next, f.path), path = [...f.path.slice(0, -1), "examScore", "perfectScore"], value = at(next, path);
+    if (value === undefined || value === null || value === "" || fields.some((x) => x.path.join(".") === path.join("."))) continue;
+    const old = at(previous, path);
+    require((old === undefined || old === null || old === "") && typeof selected?.perfactGrade === "string" && selected.perfactGrade !== "" &&
+      String(value) === selected.perfactGrade, "PC_DRAFT_UNAPPROVED_CHANGE");
+    defaults.push({ path, kind: "SITE_DEFAULT" });
+  }
+  // 저장본에 비어 있던 탭 선택 칸에 화면이 기본 선택지를 넣는 경우가 있다(예: 본교/분교).
+  // 앱은 승인 칸만 쓰므로, 빈 값에서 공개 설정의 탭 선택지로 바뀐 것만 같은 미확인 기본값으로 다룬다.
+  if (target.step === "2") {
+    const leaves = (value, path, out) => {
+      if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) leaves(item, [...path, key], out);
+      else if (typeof value === "string" && value !== "") out.push(path);
+      return out;
+    };
+    for (const path of leaves(without(next, [...fields, ...defaults]), [], [])) {
+      const old = at(previous, path);
+      if (old !== undefined && old !== null && old !== "") continue;
+      let spec;
+      try { spec = confirmedMrsComplex(before.config, path.join(".")); } catch { continue; }
+      if (spec.mode === "tab" && spec.options.filter((o) => String(o.value) === at(next, path)).length === 1)
+        defaults.push({ path, kind: "SITE_DEFAULT" });
+    }
+  }
   require(equal(
-    without(previous, fields),
-    without(next, fields),
+    without(previous, [...fields, ...defaults]),
+    without(next, [...fields, ...defaults]),
   ), "PC_DRAFT_UNAPPROVED_CHANGE");
   const assignedRows = [
     ...new Set(
@@ -294,6 +420,22 @@ export function buildMrsDraftPlan({
   for(const index of new Set(fields.filter(f=>f.path[0]==='careerGroupAnswers'&&
     previous.careerGroupAnswers?.[Number(f.path[1])]?.careerActivitySn==null).map(f=>Number(f.path[1]))))
     assignedRows.push({group:'careerGroupAnswers',index,key:'careerActivitySn'});
+  // 3단계의 자격·수상·활동 새 행에도 사이트가 행 번호를 발급한다(2026-11-12 실제 저장 상태에서 확인한 키만).
+  for(const [group,key] of Object.entries(MRS_STEP3_ROW_IDS)){const path=group.split('.');
+    for(const index of new Set(fields.filter(f=>path.every((part,i)=>f.path[i]===part)&&
+      at(previous,path)?.[Number(f.path[path.length])]?.[key]==null).map(f=>Number(f.path[path.length]))))
+      assignedRows.push({group,index,key});}
+  const majors = new Set();
+  for (const f of fields) {
+    const [group, row, majorPath, majorRow] = f.path;
+    if (!["collegeMajorList", "graduateSchoolMajorList"].includes(majorPath) || !/^(0|[1-9][0-9]?)$/.test(majorRow ?? "")) continue;
+    if (previous[group]?.[Number(row)]?.[majorPath]?.[Number(majorRow)]?.collegeMajorSn != null) continue;
+    const id = [group, row, majorPath, majorRow].join(".");
+    if (majors.has(id)) continue;
+    majors.add(id);
+    assignedRows.push({ group, index: Number(row), key: "collegeMajorSn", majorPath, majorIndex: Number(majorRow) });
+  }
+  for (const field of defaults) assignedRows.push({ path: field.path, siteDefault: true });
   return {
     adapterId: MRS_ADAPTER,
     sectorId: target.step,
@@ -305,16 +447,46 @@ export function buildMrsDraftPlan({
       assignedRows,
     ),
     questions,
-    private: { target, fields, assignedRows, body: Buffer.from(body) },
+    private: { target, fields, assignedRows, body: Buffer.from(body), siteDefaults: defaults.map((f) => f.path.join(".")) },
   };
 }
 
+/** 미저장 화면 복구용: 확인한 기본정보만 현재 저장본에 합친다. 화면 기본 선택은 승인이 아니다. */
+export function buildMrsPreservedInputCheckpoint({target,before,body,snapshot,receipts}) {
+  require(target.step==='1'&&Buffer.isBuffer(body)&&body.length<2000000,'PC_DRAFT_CHECKPOINT_UNSUPPORTED');
+  const captured=JSON.parse(body.toString());
+  require(Object.keys(captured).sort().join()==='recruitNoticeSn,stepResumeItemAnswerDto'&&
+    String(captured.recruitNoticeSn)===target.notice,'PC_DRAFT_CHECKPOINT_TARGET_CHANGED');
+  const next=structuredClone(before.answer.stepResumeItemAnswerDto),paths=new Set();
+  for(const receipt of receipts){
+    const field=snapshot.targets.get(receipt.fieldRef),basic=field?.mrsBasic;
+    require(basic&&field.field.kind==='TEXT'&&equal(confirmedMrsBasic(before.config,basic.name),basic)&&
+      !paths.has(basic.name),'PC_DRAFT_CHECKPOINT_FIELD_UNCONFIRMED');paths.add(basic.name);
+    const value=at(captured.stepResumeItemAnswerDto,basic.path);
+    require(value!==undefined,'PC_DRAFT_CHECKPOINT_VALUE_MISSING');
+    let parent=next;
+    for(const key of basic.path.slice(0,-1)){
+      require(!['__proto__','constructor','prototype'].includes(key),'PC_DRAFT_CHECKPOINT_FIELD_UNCONFIRMED');
+      if(parent[key]==null)parent[key]={};
+      require(typeof parent[key]==='object'&&!Array.isArray(parent[key]),'PC_DRAFT_CHECKPOINT_STRUCTURE_CHANGED');parent=parent[key];
+    }
+    parent[basic.path.at(-1)]=structuredClone(value);
+  }
+  const checkpointBody=Buffer.from(JSON.stringify({recruitNoticeSn:captured.recruitNoticeSn,stepResumeItemAnswerDto:next}));
+  // 원문 해시·현재 공개 필드·기존 값 보존 검사는 일반 저장과 같은 경로로 수행한다.
+  return buildMrsDraftPlan({target,before,body:checkpointBody,snapshot,receipts,proofFor:()=>null});
+}
+
 export async function readMrsState(page, target) {
-  return {
+  const state={
     answer: await readMrsStep(page, target),
     config: await readMrsStep(page, target, "config"),
     principal: await readMrsStep(page, target, "principal"),
   };
+  const hasSector=item=>item.itemSn===104&&item.activeStatus==='ACTIVE'||(item.childrenItemList??[]).some(hasSector);
+  if(target.step==='1'&&hasSector(state.config.item))
+    state.config={...state.config,jobisRecruitSectors:await readMrsStep(page,target,'sectors')};
+  return state;
 }
 
 /** 준비 PUT은 전송하지 않고 관찰한다. 인증 연장만 허용하고 별도 승인 뒤 한 번 저장한다. */

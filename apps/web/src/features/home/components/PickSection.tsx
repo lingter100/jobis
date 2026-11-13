@@ -15,13 +15,13 @@ export function PickSection() {
       className="bg-gradient-to-b from-white via-accent/60 to-white py-20"
     >
       <Container className="flex flex-col items-center text-center">
-        <span className="rounded-full border border-primary/30 bg-white px-3 py-0.5 text-xs font-semibold text-primary">
+        <span className="rounded-full border border-[#ececea] bg-white px-3 py-0.5 text-xs font-semibold text-primary">
           Jobis Pick
         </span>
-        <h2 id="pick-heading" className="mt-3 text-2xl font-bold text-[#333]">
+        <h2 id="pick-heading" className="mt-3 text-[15px] font-semibold text-[#1c1d22]">
           2026 인재채용에 <span className="text-primary">진심</span>인 기업
         </h2>
-        <p className="mt-2 text-base text-[#555]">
+        <p className="mt-2 text-sm text-[#5c5e68]">
           다년간의 데이터와 소통을 바탕으로, 잡이스가 추천하는 우수 채용 기업입니다.
         </p>
 
@@ -31,26 +31,26 @@ export function PickSection() {
               <li
                 key={company.id}
                 className={cn(
-                  "rounded-xl border border-[#eee] bg-white p-5 text-left shadow-sm",
+                  "rounded-md border border-[#ececea] bg-white p-5 text-left",
                   index === 1 && "py-8",
                 )}
               >
                 <div className="flex items-center gap-3">
-                  <CompanyLogo companyName={company.companyName} className="size-12 text-xl" />
+                  <CompanyLogo companyName={company.companyName} className="size-12 text-[15px]" />
                   <div>
-                    <p className="flex items-center text-[15px] font-bold text-[#333]">
+                    <p className="flex items-center text-[15px] font-semibold text-[#1c1d22]">
                       {company.companyName}
                       <ChevronRight aria-hidden className="size-4" />
                     </p>
-                    <p className="text-xs text-[#999]">
+                    <p className="text-xs text-[#8a8c95]">
                       {company.companyType} | {company.industry}
                     </p>
                   </div>
                 </div>
-                <p className="mt-4 text-sm text-[#555]">우리와 함께 일해요!</p>
-                <div className="mt-2 rounded-lg bg-accent p-4">
+                <p className="mt-4 text-sm text-[#5c5e68]">우리와 함께 일해요!</p>
+                <div className="mt-2 rounded-md bg-accent p-4">
                   <Quote aria-hidden className="size-5 text-mint" />
-                  <p className="mt-2 text-center text-sm leading-6 text-[#555]">
+                  <p className="mt-2 text-center text-sm leading-6 text-[#5c5e68]">
                     {company.message}
                   </p>
                 </div>
@@ -63,7 +63,7 @@ export function PickSection() {
 
         <Link
           href={ROUTES.jobs}
-          className="mt-10 flex h-12 w-full max-w-[400px] items-center justify-center rounded-md bg-primary text-[15px] font-semibold text-white"
+          className="mt-10 flex h-9 w-full max-w-[400px] items-center justify-center rounded-md bg-[#1c1d22] text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           우수 기업 채용 보러가기 →
         </Link>
@@ -71,7 +71,7 @@ export function PickSection() {
         {/* 참여 기업 로고 띠 */}
         <ul className="mt-10 flex w-full justify-between">
           {MOCK_PICK_COMPANIES.map((company) => (
-            <li key={company.id} className="text-sm font-bold text-[#999]">
+            <li key={company.id} className="text-sm font-semibold text-[#8a8c95]">
               {company.companyName}
             </li>
           ))}
@@ -92,7 +92,7 @@ function CarouselArrow({ side }: { side: "left" | "right" }) {
         side === "left" ? "left-0" : "right-0",
       )}
     >
-      <Icon aria-hidden className="size-5 text-[#555]" />
+      <Icon aria-hidden className="size-5 text-[#5c5e68]" />
     </button>
   );
 }

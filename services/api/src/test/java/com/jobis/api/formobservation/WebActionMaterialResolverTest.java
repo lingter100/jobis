@@ -143,6 +143,52 @@ class WebActionMaterialResolverTest {
       assertThat(FormObservationValidator.canonical(original)).isEqualTo(before);
     }
   }
+  @Test void unnamedFieldIsUncertainWithoutCallingModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var unnamed=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name",""),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(unnamed,materials(2))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+  }
+  @Test void surnameOnlyFieldNeverReceivesWholeFullName() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    List<Map<String,Object>> values=List.of(Map.of("kind","profile","materialRef","source:0","label","기본정보 · 기본정보 1 · 성명","fieldKey","fullName","text","private-original"));
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    for(String name:List.of("성","Last name")) {
+      var surname=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(surname,values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    }
+    var given=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name","이름"),WebActionInput.Element.class);
+    assertThat(resolver.select(given,values)).isSameAs(values.getFirst());
+  }
+  @Test void splitNameFieldsUseSavedPartsWithoutModelAndNeverCutFullName() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var full=Map.<String,Object>of("kind","profile","materialRef","p:full","label","기본정보 · 기본정보 1 · 성명","fieldKey","fullName","text","김시연");
+    var last=Map.<String,Object>of("kind","profile","materialRef","p:last","label","기본정보 · 기본정보 1 · 성","fieldKey","lastName","text","김");
+    var first=Map.<String,Object>of("kind","profile","materialRef","p:first","label","기본정보 · 기본정보 1 · 이름 (성 제외)","fieldKey","firstName","text","시연");
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    assertThat(resolver.select(input.apply("성"),List.of(full,last,first),null,null,true,value->{})).isSameAs(last);
+    assertThat(resolver.select(input.apply("First name"),List.of(full,last,first),null,null,false,value->{})).isSameAs(first);
+    assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,true,value->{})).isSameAs(first);
+    // 나눠 저장한 값이 없으면 성명을 자르지 않고 불확실로 멈춘다.
+    assertThatThrownBy(()->resolver.select(input.apply("성"),List.of(full),null,null,true,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+    // 성 칸이 따로 없는 화면의 '이름'은 이 규칙을 쓰지 않고 기존처럼 모델이 고른다.
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,false,value->{})).isSameAs(full);
+  }
+  @Test void chineseAndEnglishNamePartsUseSavedValuesOnly() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    java.util.function.BiFunction<String,String,Map<String,Object>> m=(key,label)->Map.of("kind","profile","materialRef","p:"+key,"label","기본정보 · 기본정보 1 · "+label,"fieldKey",key,"text","v-"+key);
+    var english=m.apply("englishName","영문 성명");var engLast=m.apply("englishLastName","영문 성");var engFirst=m.apply("englishFirstName","영문 이름 (성 제외)");
+    var chinese=m.apply("chineseName","한자 성명");var all=List.of(english,engLast,engFirst,chinese);
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    assertThat(resolver.select(input.apply("영문 성"),all,null,null,Set.of(),value->{})).isSameAs(engLast);
+    assertThat(resolver.select(input.apply("영문 이름"),all,null,null,Set.of(WebActionMaterialResolver.ENGLISH_SURNAME),value->{})).isSameAs(engFirst);
+    assertThat(resolver.select(input.apply("한자 성명"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
+    assertThat(resolver.select(input.apply("성명(한자)"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
+    assertThatThrownBy(()->resolver.select(input.apply("한자"),List.of(english),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+  }
   @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));

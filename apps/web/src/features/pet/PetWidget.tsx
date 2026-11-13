@@ -1,0 +1,275 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { ROUTES } from "@/constants/routes";
+import { DEMO, demoHref } from "@/features/application-status/demo";
+import { useAuth } from "@/features/auth/components/AuthProvider";
+import { useFavorites } from "@/features/favorites/FavoritesProvider";
+import { useJobPosting } from "@/features/job-posting/api";
+import { personalRequest } from "@/features/personal-api";
+import { readRun, subscribeRun, type RunSignal } from "@/features/apply-run/run-store";
+import { SQUIRREL_SVG } from "@/features/pet/squirrel";
+import "@/features/pet/pet.css";
+
+/** 다람쥐의 움직임. 시안의 다섯 가지와 같다. */
+type Motion = "idle" | "filling" | "check" | "notice" | "done";
+type Say = { title: string; text: string; href: string } | null;
+type Scene = { motion: Exclude<Motion, "notice">; say: Say };
+
+const FACE: Record<Motion, [eyes: string, mouth: string]> = {
+  idle: ["eyesOpen", "mouthDash"],
+  filling: ["eyesOpen", "mouthDash"],
+  check: ["eyesOpen", "mouthO"],
+  notice: ["eyesOpen", "mouthO"],
+  done: ["eyesHappy", "mouthSmile"],
+};
+
+/** 자동 입력 작업 상태(중앙 API) → 다람쥐 움직임과 말풍선. 앞에 있을수록 먼저 알린다. */
+const JOB: Record<string, { motion: Scene["motion"]; rank: number; text: string }> = {
+  needs_review: { motion: "check", rank: 0, text: "입력 내용을 확인해 주세요" },
+  waiting_auth: { motion: "check", rank: 0, text: "채용 사이트 로그인이 필요해요" },
+  awaiting_approval: { motion: "check", rank: 0, text: "문항과 자료 연결을 승인해 주세요" },
+  expired: { motion: "check", rank: 0, text: "기한이 끝났어요. 다시 확인해 주세요" },
+  applying: { motion: "filling", rank: 1, text: "지원서를 채우는 중" },
+  input_queued: { motion: "filling", rank: 1, text: "입력을 시작해요" },
+  observing: { motion: "filling", rank: 1, text: "지원서 문항을 찾는 중" },
+  queued: { motion: "filling", rank: 1, text: "PC가 작업을 받는 중" },
+  input_verified: { motion: "done", rank: 2, text: "다 채웠어요. 확인하고 제출해 주세요" },
+};
+type InputJob = {
+  id: string;
+  postingId: string;
+  positionId: string;
+  state: string;
+  expiresAt: string;
+};
+
+const IDLE: Scene = { motion: "idle", say: null };
+
+/** 로그인 없이 볼 때의 예시 흐름 (시안의 예시 지원과 같다). [장면, 머무는 시간] */
+const DEMO_SCENES: [Scene, number][] = [
+  [IDLE, 3500],
+  ...[3, 4, 5].map((n): [Scene, number] => [
+    {
+      motion: "filling",
+      say: {
+        title: "네이버 백엔드",
+        text: `${n} / 6 문항 채우는 중`,
+        href: demoHref("apply-running"),
+      },
+    },
+    1800,
+  ]),
+  [
+    {
+      motion: "check",
+      say: {
+        title: "LG전자 SW개발",
+        text: "3번 문항이 20자 넘었어요",
+        href: demoHref("apply-check"),
+      },
+    },
+    6000,
+  ],
+  [
+    {
+      motion: "filling",
+      say: {
+        title: "네이버 백엔드",
+        text: "6 / 6 문항 채우는 중",
+        href: demoHref("apply-running"),
+      },
+    },
+    2400,
+  ],
+  [
+    {
+      motion: "done",
+      say: {
+        title: "카카오 서버 개발 인턴",
+        text: "다 채웠어요. 확인하고 제출해 주세요",
+        href: demoHref("approve"),
+      },
+    },
+    5000,
+  ],
+];
+
+/** 지금 보여 줄 장면. 로그인했으면 실제 작업 상태를 20초마다 읽고, 아니면(예시 빌드) 예시 흐름을 돈다. */
+function useScene(): Scene {
+  const auth = useAuth();
+  const favorites = useFavorites();
+  const [jobs, setJobs] = useState<InputJob[]>([]);
+  const [step, setStep] = useState(0);
+  const signedIn = auth.status === "authenticated";
+  // 본 창의 자동 지원이 쓰는 진행 신호. 있으면 무엇보다 먼저 보여 준다 (지금 사용자가 지켜보는 일이므로).
+  const [run, setRun] = useState<RunSignal | null>(null);
+  useEffect(() => {
+    const sync = () => setRun(readRun());
+    sync();
+    const stop = subscribeRun(sync);
+    const timer = setInterval(sync, 3000); // 오래된 신호를 치운다
+    return () => {
+      stop();
+      clearInterval(timer);
+    };
+  }, []);
+  const demo = DEMO && auth.status !== "authenticated" && auth.status !== "loading";
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const controller = new AbortController();
+    const read = () =>
+      personalRequest<InputJob[]>("/automation-input/jobs", controller.signal)
+        .then((items) => !controller.signal.aborted && setJobs(items))
+        .catch(() => undefined);
+    void read();
+    const timer = setInterval(read, 20000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [signedIn, auth.user?.id]);
+
+  useEffect(() => {
+    if (!demo) return;
+    const timer = setTimeout(
+      () => setStep((value) => value + 1),
+      DEMO_SCENES[step % DEMO_SCENES.length][1],
+    );
+    return () => clearTimeout(timer);
+  }, [demo, step]);
+
+  // 같은 공고에 작업이 여러 번 있으면 가장 최근 것만 본다. 그중 가장 먼저 알릴 것 하나를 고른다.
+  const latest = new Map<string, InputJob>();
+  [...jobs]
+    .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))
+    .forEach((job) => !latest.has(job.postingId) && latest.set(job.postingId, job));
+  const top = signedIn
+    ? [...latest.values()]
+        .filter((job) => JOB[job.state])
+        .sort((a, b) => JOB[a.state].rank - JOB[b.state].rank)[0]
+    : undefined;
+  // 말풍선에 회사 이름을 쓰려고 그 공고 하나만 읽는다 (전체 공고 목록은 이 작은 창에서 받지 않는다).
+  const posting = useJobPosting(top?.postingId ?? null);
+
+  if (run && signedIn)
+    return { motion: run.motion, say: { title: run.title, text: run.text, href: run.href } };
+  if (demo) return DEMO_SCENES[step % DEMO_SCENES.length][0];
+  if (!top) return IDLE;
+  const saved = favorites.items.find((item) => item.postingId === top.postingId);
+  const company = posting.status === "ready" ? posting.data.companyName : saved?.companyName;
+  const position =
+    posting.status === "ready"
+      ? posting.data.positions.find((item) => item.id === top.positionId)?.name
+      : undefined;
+  return {
+    motion: JOB[top.state].motion,
+    say: {
+      title: [company, position].filter(Boolean).join(" ") || "지원서",
+      text: JOB[top.state].text,
+      href: `${ROUTES.autoApply}/?jobId=${encodeURIComponent(top.postingId)}&positionId=${encodeURIComponent(top.positionId)}`,
+    },
+  };
+}
+
+export function PetWidget() {
+  const scene = useScene();
+  const host = useRef<HTMLDivElement>(null);
+  const [motion, setMotion] = useState<Motion>(scene.motion);
+  const [blink, setBlink] = useState(false);
+
+  // 상태가 바뀌면 한 번 튀어 오른 뒤 새 움직임으로 넘어간다.
+  const previous = useRef(scene.motion);
+  useEffect(() => {
+    if (previous.current === scene.motion) return;
+    previous.current = scene.motion;
+    setMotion("notice");
+    const timer = setTimeout(() => setMotion(scene.motion), 600);
+    return () => clearTimeout(timer);
+  }, [scene.motion]);
+
+  // 2~5초마다 깜빡인다 (웃는 눈일 때는 깜빡이지 않는다).
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let off: ReturnType<typeof setTimeout>;
+    let next: ReturnType<typeof setTimeout>;
+    const plan = () => {
+      next = setTimeout(
+        () => {
+          setBlink(true);
+          off = setTimeout(() => setBlink(false), 120);
+          plan();
+        },
+        2000 + Math.random() * 3000,
+      );
+    };
+    plan();
+    return () => {
+      clearTimeout(next);
+      clearTimeout(off);
+    };
+  }, []);
+
+  useEffect(() => {
+    const svg = host.current;
+    if (!svg) return;
+    const [eyes, mouth] = FACE[motion];
+    const shownEyes = blink && eyes === "eyesOpen" ? "eyesBlink" : eyes;
+    for (const id of ["eyesOpen", "eyesBlink", "eyesHappy"])
+      svg
+        .querySelector<SVGElement>(`#${id}`)
+        ?.style.setProperty("display", id === shownEyes ? "" : "none");
+    for (const id of ["mouthDash", "mouthSmile", "mouthO"])
+      svg
+        .querySelector<SVGElement>(`#${id}`)
+        ?.style.setProperty("display", id === mouth ? "" : "none");
+  }, [motion, blink]);
+
+  // 본 창에서 연다 (PC 앱이 새 창 요청을 받아 본 창을 앞으로 가져온다). /pet/?hide=1은 다람쥐를 숨기라는 뜻이다.
+  const open = (href: string) => window.open(new URL(href, window.location.origin).href);
+
+  return (
+    <div className="pet-root">
+      {scene.say && (
+        <button
+          type="button"
+          className="pet-bubble"
+          key={scene.say.title + scene.motion}
+          onClick={() => open(scene.say!.href)}
+        >
+          <b>
+            <i className="pet-dot" data-s={scene.motion} />
+            {scene.say.title}
+          </b>
+          <span aria-live="polite">{scene.say.text}</span>
+        </button>
+      )}
+      <div className="pet-row">
+        <div className="pet-tools">
+          <button type="button" onClick={() => open(`${ROUTES.today}/`)}>
+            열기
+          </button>
+          <button type="button" onClick={() => open("/pet/?hide=1")}>
+            숨기기
+          </button>
+        </div>
+        <div className="pet-stage" title="끌어서 옮기기">
+          <div
+            ref={host}
+            className={`st-${motion}`}
+            role="img"
+            aria-label="Jobis 다람쥐"
+            dangerouslySetInnerHTML={{ __html: SQUIRREL_SVG }}
+          />
+          {(motion === "check" || motion === "done") && (
+            <span className="pet-mark" data-s={motion} aria-hidden>
+              {motion === "check" ? "?" : "✓"}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

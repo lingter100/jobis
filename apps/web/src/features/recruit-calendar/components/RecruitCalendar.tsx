@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import Link from "next/link";
@@ -41,7 +42,8 @@ function useIsClient() {
 }
 
 /** 채용달력. PC(768px 이상)와 모바일의 화면 구성이 다르며 필터·월·일정 데이터는 공유한다. */
-export function RecruitCalendar() {
+/** bare: 다른 화면 안에 넣을 때 큰 제목과 옆 메뉴를 빼고 검색·필터·달력만 보인다. */
+export function RecruitCalendar({ bare = false }: { bare?: boolean }) {
   const isClient = useIsClient();
   const today = useMemo(() => (isClient ? new Date() : null), [isClient]);
 
@@ -103,90 +105,82 @@ export function RecruitCalendar() {
       {fetched.status !== "ready" && <FetchNotice state={fetched} />}
       <FavoritesNotice />
 
-      <div className="relative isolate hidden flex-1 overflow-hidden bg-[#f1f5f8] text-foreground [--calendar-blue-hover:#365e7d] [--calendar-blue:#426f91] [--calendar-brand:#5187ad] [--calendar-wash:#e1ebf3] md:block">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 overflow-hidden bg-[radial-gradient(ellipse_at_top_right,var(--calendar-wash),transparent_72%)]"
-        >
-          <div className="absolute -top-44 -right-28 h-[31rem] w-[57rem] -rotate-[24deg] rounded-[48%] border-[4.5rem] border-white/45" />
-          <div className="absolute -top-28 -right-72 h-[27rem] w-[55rem] -rotate-[30deg] rounded-[46%] border-[3rem] border-[var(--calendar-brand)]/20" />
+      <div className="hidden min-w-0 flex-1 bg-white text-[14px] text-[#1c1d22] md:block">
+        <div className={cn("px-5 pt-4", bare && "hidden")}>
+          <h1 className="text-[15px] leading-[1.4] font-[650]">
+            내게 맞는
+            <br />
+            <strong className="font-[650]">채용공고</strong>
+            <strong className="font-[650]">를 더 빠르게</strong>
+          </h1>
+          <p className="mt-1 text-[13px] leading-5 text-[#8a8c95]">
+            관심 분야와 경험을 바탕으로
+            <br />
+            AI가 적합한 공고를 추천해드려요.
+          </p>
         </div>
-        <div className="mx-auto max-w-[1800px] px-5 pb-10 lg:px-8">
-          <header className="flex flex-wrap items-center gap-x-8 gap-y-5 px-2 py-8 xl:flex-nowrap xl:px-5">
-            <div className="shrink-0">
-              <h1 className="text-[30px] leading-[1.23] tracking-tight lg:text-[34px]">
-                내게 맞는
-                <br />
-                <strong className="font-bold text-[var(--calendar-blue)]">채용공고</strong>
-                <strong className="font-bold">를 더 빠르게</strong>
-              </h1>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                관심 분야와 경험을 바탕으로
-                <br />
-                AI가 적합한 공고를 추천해드려요.
-              </p>
-            </div>
-            <label className="flex h-14 min-w-64 flex-1 items-center gap-3 rounded-full border border-input bg-white/80 px-5 shadow-sm focus-within:ring-2 focus-within:ring-[var(--calendar-brand)]">
-              <Search aria-hidden className="size-5 shrink-0 text-[var(--calendar-blue)]" />
-              <input
-                aria-label="기업명·직무·공고 검색"
-                type="search"
-                value={filters.keyword}
-                onChange={(event) => updateFilters({ keyword: event.target.value })}
-                placeholder="기업명, 직무명, 공고명을 검색해보세요."
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none lg:text-base"
-              />
-            </label>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href={ROUTES.recommend}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-[var(--calendar-blue)] shadow-sm hover:bg-white"
-              >
-                <Sparkles aria-hidden className="size-4" />
-                AI 맞춤 추천
-              </Link>
-              <button
-                type="button"
-                aria-pressed={filters.starredOnly}
-                onClick={() => updateFilters({ starredOnly: !filters.starredOnly })}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white bg-white/75 px-4 text-sm font-semibold text-[var(--calendar-blue)] shadow-sm hover:bg-white aria-pressed:border-[var(--calendar-blue)] aria-pressed:bg-[var(--calendar-blue)] aria-pressed:text-primary-foreground"
-              >
-                <Bookmark aria-hidden className="size-4" />
-                관심 공고
-              </button>
-            </div>
-          </header>
-          <div className="grid gap-4 xl:grid-cols-[208px_minmax(0,1fr)]">
-            <CalendarSidePanel />
-            <section aria-label="채용 일정" className="min-w-0 space-y-4">
-              <CalendarFilterBar
-                filters={filters}
-                schedule={schedule}
-                onScheduleChange={setSchedule}
-                onChange={updateFilters}
-              />
-              <CalendarMonthView
-                monthLabel={monthLabel}
-                month={month}
-                weeks={weeks}
-                eventsByDate={desktopEvents}
-                todayKey={todayKey}
-                onToday={() => {
-                  setViewMonth(null);
-                  setSelectedDayKey(null);
-                }}
-                onPrev={() => moveMonth(-1)}
-                onNext={() => moveMonth(1)}
-                onOpenPosting={setOpenPostingId}
-              />
-              <Link
-                href={ROUTES.jobs}
-                className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--calendar-blue)] hover:underline"
-              >
-                전체 공고 보기 <ArrowRight aria-hidden className="size-4" />
-              </Link>
-            </section>
+        {/* 검색·필터·단추를 한 줄에 둔다. 좁으면 아래로 넘긴다. */}
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#ececea] px-5 py-2.5">
+          <label className="flex h-9 w-64 min-w-48 items-center gap-2 rounded-md border border-[#e2e2de] px-3 text-[#8a8c95] focus-within:border-[#1c1d22] hover:border-[#c9c9c4] focus-within:hover:border-[#1c1d22]">
+            <Search aria-hidden className="size-4 shrink-0" />
+            <input
+              aria-label="기업명·직무·공고 검색"
+              type="search"
+              value={filters.keyword}
+              onChange={(event) => updateFilters({ keyword: event.target.value })}
+              placeholder="기업명, 직무명, 공고명을 검색해보세요."
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-[#1c1d22] outline-none placeholder:text-[#8a8c95]"
+            />
+          </label>
+          <CalendarFilterBar
+            filters={filters}
+            schedule={schedule}
+            onScheduleChange={setSchedule}
+            onChange={updateFilters}
+          />
+          <div className="ml-auto flex items-center gap-2">
+            <Link
+              href={ROUTES.recommend}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold whitespace-nowrap hover:bg-[#f6f6f4]"
+            >
+              <Sparkles aria-hidden className="size-3.5 text-[#5c5e68]" />
+              AI 맞춤 추천
+            </Link>
+            <button
+              type="button"
+              aria-pressed={filters.starredOnly}
+              onClick={() => updateFilters({ starredOnly: !filters.starredOnly })}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold whitespace-nowrap hover:bg-[#f6f6f4] aria-pressed:bg-[#f1f1ee]"
+            >
+              <Bookmark aria-hidden className="size-3.5 text-[#5c5e68]" />
+              관심 공고
+            </button>
           </div>
+        </header>
+        <div className={cn("grid", !bare && "xl:grid-cols-[208px_minmax(0,1fr)]")}>
+          {!bare && <CalendarSidePanel />}
+          <section aria-label="채용 일정" className="min-w-0">
+            <CalendarMonthView
+              monthLabel={monthLabel}
+              month={month}
+              weeks={weeks}
+              eventsByDate={desktopEvents}
+              todayKey={todayKey}
+              onToday={() => {
+                setViewMonth(null);
+                setSelectedDayKey(null);
+              }}
+              onPrev={() => moveMonth(-1)}
+              onNext={() => moveMonth(1)}
+              onOpenPosting={setOpenPostingId}
+            />
+            <Link
+              href={ROUTES.jobs}
+              className="mx-5 my-3 inline-flex items-center gap-1 text-[13px] font-semibold text-[#5c5e68] underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
+            >
+              전체 공고 보기 <ArrowRight aria-hidden className="size-3.5" />
+            </Link>
+          </section>
         </div>
         <JobPostingDialog
           posting={postings[openIndex]}
@@ -231,8 +225,8 @@ function FetchNotice({
       role={state.status === "error" ? "alert" : "status"}
       className={
         state.status === "error"
-          ? "bg-destructive/10 px-4 py-2 text-center text-sm text-destructive"
-          : "bg-accent px-4 py-2 text-center text-sm text-primary"
+          ? "bg-[#fbeeea] px-5 py-2 text-[13px] text-[#b0452f]"
+          : "px-5 py-2 text-[13px] text-[#8a8c95]"
       }
     >
       {state.status === "error" ? state.message : "채용공고를 불러오는 중입니다…"}

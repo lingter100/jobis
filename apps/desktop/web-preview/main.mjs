@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, net, session, shell } from "electron";
+import { app, BrowserWindow, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
@@ -26,6 +26,11 @@ if (testPath) {
   app.setPath("userData", path);
 }
 let window;
+// 바탕화면 구석에 떠서 자동 입력 진행 상황을 움직임으로 알리는 작은 창 (다람쥐).
+let pet, tray, leaving = false;
+// 작업 표시줄 알림 영역 아이콘 (apps/web/src/app/icon.png을 32px로 줄인 것)
+const TRAY_ICON = "data:image/png;base64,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";
+const petWanted = !testPath && (!smoke || process.argv.includes("--jobis-pet"));
 let automation, quitting = false;
 
 if (!app.requestSingleInstanceLock()) {
@@ -34,6 +39,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", () => {
     window?.show();
     window?.focus();
+    // 앱을 다시 실행하면 숨겨 둔 다람쥐도 다시 나온다.
+    if (pet && !pet.isDestroyed()) pet.showInactive();
   });
   app
     .whenReady()
@@ -119,6 +126,14 @@ if (!app.requestSingleInstanceLock()) {
                     window.webContents.navigationHistory.goBack();
                 },
               },
+              {
+                label: "앞으로",
+                accelerator: "Alt+Right",
+                click: () => {
+                  if (window.webContents.navigationHistory.canGoForward())
+                    window.webContents.navigationHistory.goForward();
+                },
+              },
               { role: "reload", label: "새로고침" },
               { role: "quit", label: "종료" },
             ],
@@ -148,12 +163,83 @@ if (!app.requestSingleInstanceLock()) {
       );
       if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession);
       await window.loadURL(WEB_ORIGIN + "/");
+      if (petWanted) {
+        const area = screen.getPrimaryDisplay().workArea;
+        const width = 280, height = 270;
+        pet = new BrowserWindow({
+          width, height,
+          x: area.x + area.width - width - 16,
+          y: area.y + area.height - height - 12,
+          frame: false, transparent: true, hasShadow: false,
+          resizable: false, maximizable: false, minimizable: false,
+          fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
+          show: false, title: "Jobis 다람쥐",
+          webPreferences: {
+            preload: join(app.getAppPath(), "preload.cjs"),
+            session: webSession,
+            nodeIntegration: false, contextIsolation: true,
+            sandbox: true, webSecurity: true,
+          },
+        });
+        pet.setAlwaysOnTop(true, "floating");
+        // 말풍선·열기 단추는 새 창 대신 본 창을 앞으로 가져와 그 화면으로 보낸다.
+        pet.webContents.setWindowOpenHandler(({ url }) => {
+          const target = new URL(url);
+          // 숨기기 단추. 창은 살려 두고 알림 영역 아이콘으로 다시 꺼낸다.
+          if (target.origin === WEB_ORIGIN && target.pathname.startsWith("/pet")) pet.hide();
+          else if (target.origin === WEB_ORIGIN && window && !window.isDestroyed()) {
+            window.show();
+            if (window.isMinimized()) window.restore();
+            window.focus();
+            void window.loadURL(url);
+          }
+          return { action: "deny" };
+        });
+        pet.webContents.on("will-navigate", (event) => event.preventDefault());
+        pet.once("ready-to-show", () => pet.showInactive());
+        // 본 창을 닫아도 다람쥐가 떠 있는 동안은 숨기기만 한다. 다람쥐까지 닫으면 끝낸다.
+        // 창을 닫아도 앱은 알림 영역에 남는다. 본 창과 다람쥐 모두 숨기기만 하고, 끝내기는 알림 영역 메뉴에서 한다.
+        const showMain = () => {
+          window.show();
+          if (window.isMinimized()) window.restore();
+          window.focus();
+        };
+        const trayMenu = () =>
+          tray.setContextMenu(
+            Menu.buildFromTemplate([
+              { label: "Jobis 열기", click: showMain },
+              {
+                label: "다람쥐 보이기",
+                type: "checkbox",
+                checked: pet.isVisible(),
+                click: (item) => (item.checked ? pet.showInactive() : pet.hide()),
+              },
+              { type: "separator" },
+              { label: "종료", click: () => app.quit() },
+            ]),
+          );
+        tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON));
+        tray.setToolTip("Jobis");
+        tray.on("click", () => (pet.isVisible() ? showMain() : pet.showInactive()));
+        tray.on("double-click", showMain);
+        pet.on("show", trayMenu);
+        pet.on("hide", trayMenu);
+        for (const target of [window, pet])
+          target.on("close", (event) => {
+            if (leaving) return;
+            event.preventDefault();
+            target.hide();
+          });
+        trayMenu();
+        void pet.loadURL(WEB_ORIGIN + "/pet/");
+      }
     })
     .catch((error) => {
       console.error("WEB_PREVIEW_START_FAILED", error.message);
       app.exit(1);
     });
   app.on("window-all-closed", () => app.quit());
+  app.on("before-quit", () => { leaving = true; });
   app.on("before-quit", event => {
     if (quitting || !automation) return;
     event.preventDefault(); quitting = true;

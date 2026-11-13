@@ -44,7 +44,12 @@ const RECRUITMENT = [
   ["preferred"],
   ["duties"],
 ];
-const WORKING = [["workSchedule", "workHours"], ["insurance", "severance"], ["benefits"], ["subway"]];
+const WORKING = [
+  ["workSchedule", "workHours"],
+  ["insurance", "severance"],
+  ["benefits"],
+  ["subway"],
+];
 
 export function FormattedPosting({
   path,

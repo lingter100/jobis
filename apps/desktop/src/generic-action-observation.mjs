@@ -56,7 +56,8 @@ export function modelElements(observation) {
       stateSha256:element.stateSha256,options:element.options.map(option=>option.label),selected:element.selected,
       accept:element.accept,multiple:element.multiple,disabled:element.disabled,min:element.min,max:element.max,step:element.step,
       pattern:element.pattern,minLength:element.minLength,
-      limits:element.limits,disabledOptions:element.options.flatMap((option,index)=>option.disabled?[index]:[])};
+      // 공개 양식 설정은 내부 검증에 유지한다. 기존 wire 계약에는 길이 상한으로 전달한다.
+      limits:element.limits.filter(limit=>limit.basis!=='public_schema'),disabledOptions:element.options.flatMap((option,index)=>option.disabled?[index]:[])};
     if(element.expanded!==null)result.expanded=element.expanded;
     if(element.checked!==null)result.checked=element.checked;
     const lengths=element.limits.filter(limit=>limit.unit==='UTF16').map(limit=>limit.max);

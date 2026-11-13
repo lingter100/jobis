@@ -108,37 +108,37 @@ function PublicFormCheckPanel({
   return (
     <section
       aria-label="실제 지원 문항 확인"
-      className="my-3 rounded-md border border-primary/20 bg-white p-4 text-sm"
+      className="my-3 rounded-md border border-[#ececea] bg-white p-4 text-[13px] text-[#1c1d22]"
     >
-      <h3 className="font-semibold">실제 지원 문항 확인</h3>
+      <h3 className="text-[13px] font-semibold text-[#5c5e68]">실제 지원 문항 확인</h3>
       {!applicationUrl && (
-        <label className="mt-2 block">
+        <label className="mt-2 block text-[#5c5e68]">
           지원 페이지 주소
           <input
             type="url"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             placeholder="토스 채용 공고 또는 Greenhouse 지원 페이지 주소"
-            className="mt-1 w-full rounded border border-[#ddd] px-3 py-2"
+            className="mt-1 h-9 w-full rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] text-[#1c1d22] outline-none placeholder:text-[#8a8c95] hover:border-[#c9c9c4] focus:border-[#1c1d22]"
           />
         </label>
       )}
-      <p className="mt-1 text-xs text-[#777]">
+      <p className="mt-1.5 text-xs leading-5 text-[#8a8c95]">
         토스 기본 지원서와 Greenhouse 공개 양식을 자동 확인합니다. 로그인·직무 선택·답변에 따라
         추가되는 문항은 별도 확인이 필요합니다.
       </p>
       {auth.status !== "authenticated" && (
-        <p className="mt-2">로그인 후 문항을 자동으로 확인할 수 있습니다.</p>
+        <p className="mt-2 text-[#5c5e68]">로그인 후 문항을 자동으로 확인할 수 있습니다.</p>
       )}
       <button
         type="button"
         disabled={busy || auth.status !== "authenticated" || !(applicationUrl || input.trim())}
         onClick={start}
-        className="mt-2 rounded border border-primary/30 px-3 py-2 text-primary disabled:opacity-50"
+        className="mt-2 inline-flex h-9 items-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold hover:bg-[#f6f6f4] disabled:opacity-50"
       >
         {busy ? "문항 확인 중…" : "문항 확인"}
       </button>
-      <div role="status" aria-live="polite" className="mt-2">
+      <div role="status" aria-live="polite" className="mt-2 leading-[1.6] text-[#5c5e68]">
         {message}
         {visible?.status === "queued" && <p>문항 확인을 기다리고 있습니다.</p>}
         {visible?.status === "running" && <p>지원 페이지에서 문항을 확인하고 있습니다.</p>}
@@ -149,21 +149,21 @@ function PublicFormCheckPanel({
               공개 지원 양식을 확인해 저장했습니다. 서술형 입력 {questions.length}개 · 확인한 항목{" "}
               {visible.observation.questions.length}개
             </p>
-            <p className="text-xs text-[#777]">
+            <p className="text-xs text-[#8a8c95]">
               확인 시각: {new Date(visible.observation.observed_at).toLocaleString("ko-KR")}
             </p>
-            <p className="mt-1 text-xs text-[#777]">
+            <p className="mt-1 text-xs leading-5 text-[#8a8c95]">
               처음 열린 공개 화면 기준입니다. 서술형 입력에는 링크·추가 안내용 입력란도 포함될 수
               있으며, 지원서 전체 문항 확인이나 초안 작성 준비 완료를 뜻하지 않습니다.
             </p>
             {!visible.fresh && <p>확인한 지 시간이 지났습니다. 문항 확인을 다시 요청해 주세요.</p>}
-            <ol className="mt-3 list-inside list-decimal space-y-3">
+            <ol className="mt-3 list-inside list-decimal">
               {questions.map((q) => (
-                <li key={q.question_ref}>
+                <li key={q.question_ref} className="border-t border-[#f0f0ee] py-3 text-[#1c1d22]">
                   <span>{q.label}</span>
                   {q.required && <span className="ml-1 text-xs">(필수)</span>}
-                  {q.description && <p className="mt-1 text-xs text-[#777]">{q.description}</p>}
-                  <p className="text-xs text-[#777]">
+                  {q.description && <p className="mt-1 text-xs text-[#8a8c95]">{q.description}</p>}
+                  <p className="mt-0.5 text-xs text-[#8a8c95]">
                     {q.controls.every((c) => c.page_match === "matched")
                       ? "공개 양식에서 대조함"
                       : "지원 페이지에서 추가 확인 필요"}
@@ -181,7 +181,7 @@ function PublicFormCheckPanel({
                             q.controls.length === 1 ? (q.controls[0].html_maxlength ?? 0) : 0,
                         })
                       }
-                      className="mt-1 rounded border border-primary/30 px-2 py-1 text-xs text-primary"
+                      className="mt-1.5 inline-flex h-7 items-center rounded-md border border-[#d8d8d4] px-2.5 text-xs font-semibold hover:bg-[#f6f6f4]"
                     >
                       이 문항을 편집기에 사용
                     </button>
@@ -197,7 +197,7 @@ function PublicFormCheckPanel({
             )}
             {!!otherFields.length && (
               <details className="mt-3">
-                <summary className="cursor-pointer">
+                <summary className="w-fit cursor-pointer hover:text-[#1c1d22]">
                   첨부·선택·기본 입력 항목 {otherFields.length}개
                 </summary>
                 <ul className="mt-2 list-inside list-disc space-y-2">
@@ -205,7 +205,7 @@ function PublicFormCheckPanel({
                     <li key={q.question_ref}>
                       {q.label}
                       {q.required ? " (필수)" : ""}
-                      {q.description && <p className="text-xs text-[#777]">{q.description}</p>}
+                      {q.description && <p className="text-xs text-[#8a8c95]">{q.description}</p>}
                     </li>
                   ))}
                 </ul>
@@ -225,7 +225,7 @@ function PublicFormCheckPanel({
           href={sourceUrl}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 inline-block text-primary underline"
+          className="mt-2 inline-block font-semibold underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
         >
           실제 지원 페이지 열기
         </a>

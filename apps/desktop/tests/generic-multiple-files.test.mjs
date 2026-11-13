@@ -65,6 +65,9 @@ test('복수 첨부 원본·임시저장·새 연결 다운로드를 확인하�
     assert.throws(()=>genericFileSelection({...materials[0],files:[materials[0],{...materials[1],jobId:'other-job'}]},meta,scope,['CERTIFICATE']),/NOT_AUTHORIZED/);
     assert.throws(()=>genericFileSelection(selected,{...meta,multiple:false},scope,['CERTIFICATE']),/GROUP_NOT_ALLOWED/);
     assert.throws(()=>genericFileSelection(selected,meta,scope,['RESUME']),/PURPOSE_UNCONFIRMED/);
+    // 한 파일만 받는 칸의 이름이 용도를 둘 적어도("자격증 및 수상") 승인 파일의 용도가 그중 하나면 받고, 아니면 거절한다.
+    assert.equal(genericFileSelection(materials[0],{...meta,multiple:false},scope,genericFilePurposes({name:'자격증 및 수상 내역'})).length,1);
+    assert.throws(()=>genericFileSelection(materials[0],{...meta,multiple:false},scope,genericFilePurposes({name:'이력서 및 경력기술서'})),/PURPOSE_UNCONFIRMED/);
     const language={...materials[0],purpose:'OTHER',title:'TOEIC 성적표'};
     assert.equal(genericFileSelection(language,meta,scope,genericFilePurposes({name:'어학 시험 성적표'})).length,1);
     assert.throws(()=>genericFileSelection(language,meta,scope,genericFilePurposes({name:'대학교 성적 증명서'})),/PURPOSE_UNCONFIRMED/);

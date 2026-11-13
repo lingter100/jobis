@@ -173,15 +173,17 @@ export function AuthForm() {
 
   if (status === "authenticated" && user) {
     return (
-      <section className="mx-auto w-full max-w-[460px] rounded-2xl border border-[#e5e5e5] bg-white p-8 text-center shadow-sm">
-        <h1 className="text-2xl font-semibold text-navy">이미 로그인되어 있습니다</h1>
-        <p className="mt-3 text-sm text-[#666]">
+      <section className="mx-auto w-full max-w-[380px] text-center">
+        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-[#1c1d22]">
+          이미 로그인되어 있습니다
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-6 text-[#5c5e68]">
           {user.nickname}님 · {user.email}
         </p>
 
-        <div className="mt-6 rounded-xl border border-[#eee] bg-[#fafafa] p-4 text-left">
-          <p className="text-sm font-semibold text-[#333]">Google 계정 연결</p>
-          <p className="mt-1 text-xs leading-5 text-[#777]">
+        <div className="mt-6 border-t border-[#ececea] pt-5 text-left">
+          <p className="text-[13px] font-semibold text-[#5c5e68]">Google 계정 연결</p>
+          <p className="mt-1 text-xs leading-5 text-[#5c5e68]">
             {googleConnected === null
               ? "연결 상태를 확인하고 있습니다."
               : googleConnected
@@ -190,14 +192,14 @@ export function AuthForm() {
           </p>
           {googleConnected === false && (
             <div className="mt-4">
-              <label className="mb-3 block text-xs font-medium text-[#555]">
+              <label className="mb-3 block text-[13px] font-medium text-[#5c5e68]">
                 현재 비밀번호 재확인
                 <Input
                   type="password"
                   autoComplete="current-password"
                   value={linkPassword}
                   onChange={(event) => setLinkPassword(event.target.value)}
-                  className="mt-2 h-11 bg-white"
+                  className="mt-1.5 h-9 bg-white"
                   placeholder="현재 비밀번호"
                 />
               </label>
@@ -210,18 +212,18 @@ export function AuthForm() {
             </div>
           )}
           {successMessage && (
-            <p role="status" className="mt-3 text-sm text-emerald-700">
+            <p role="status" className="mt-3 text-[13px] text-[#1f7a63]">
               {successMessage}
             </p>
           )}
           {errorMessage && (
-            <p role="alert" className="mt-3 text-sm text-red-700">
+            <p role="alert" className="mt-3 text-[13px] text-[#b0452f]">
               {errorMessage}
             </p>
           )}
         </div>
 
-        <Button asChild className="mt-7 h-12 w-full text-base">
+        <Button asChild className="mt-6 h-9 w-full">
           <Link href={ROUTES.home}>홈으로 이동</Link>
         </Button>
       </section>
@@ -230,15 +232,17 @@ export function AuthForm() {
 
   if (googleSignupCredential) {
     return (
-      <section className="mx-auto w-full max-w-[460px] rounded-2xl border border-[#e5e5e5] bg-white p-6 shadow-sm sm:p-8">
-        <h1 className="text-2xl font-semibold text-navy">Google 계정으로 회원가입</h1>
-        <p className="mt-2 text-sm leading-6 text-[#777]">
+      <section className="mx-auto w-full max-w-[380px]">
+        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-[#1c1d22]">
+          Google 계정으로 회원가입
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-6 text-[#5c5e68]">
           처음 로그인한 Google 계정입니다. 잡이스에서 사용할 닉네임을 정하고 필수 약관에 동의해
           주세요.
         </p>
 
-        <form className="mt-6 space-y-5" onSubmit={handleGoogleSignupSubmit}>
-          <label className="block text-sm font-medium text-[#333]">
+        <form className="mt-5 space-y-4" onSubmit={handleGoogleSignupSubmit}>
+          <label className="block text-[13px] font-medium text-[#5c5e68]">
             닉네임
             <Input
               name="nickname"
@@ -247,20 +251,20 @@ export function AuthForm() {
               maxLength={30}
               required
               autoFocus
-              className="mt-2 h-12"
+              className="mt-1.5 h-9"
               placeholder="2~30자"
             />
           </label>
 
           <IdentityFields />
 
-          <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
+          <div className="space-y-2.5 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] text-[#5c5e68]">
             <label className="flex items-start gap-2">
               <input
                 name="termsAgreed"
                 type="checkbox"
                 required
-                className="mt-1 size-4 accent-primary"
+                className="mt-1 size-3.5 accent-[#1c1d22]"
               />
               <span>이용약관에 동의합니다. (필수)</span>
             </label>
@@ -269,11 +273,11 @@ export function AuthForm() {
                 name="privacyAgreed"
                 type="checkbox"
                 required
-                className="mt-1 size-4 accent-primary"
+                className="mt-1 size-3.5 accent-[#1c1d22]"
               />
               <span>
                 개인정보 수집·이용에 동의합니다. (필수)
-                <span className="mt-1 block text-xs leading-5 text-[#888]">
+                <span className="mt-1 block text-xs leading-5 text-[#8a8c95]">
                   수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
                   보유 기간: 탈퇴 시까지
                 </span>
@@ -282,19 +286,22 @@ export function AuthForm() {
           </div>
 
           {errorMessage && (
-            <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p
+              role="alert"
+              className="rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+            >
               {errorMessage}
             </p>
           )}
 
-          <Button type="submit" disabled={pending} className="h-12 w-full text-base">
+          <Button type="submit" disabled={pending} className="h-9 w-full">
             {pending ? "처리 중..." : "회원가입하고 로그인"}
           </Button>
           <Button
             type="button"
             variant="outline"
             disabled={pending}
-            className="h-12 w-full text-base"
+            className="h-9 w-full"
             onClick={() => {
               setGoogleSignupCredential(null);
               setErrorMessage("");
@@ -328,8 +335,9 @@ export function AuthForm() {
     setSignupVerificationPending(true);
     try {
       await authApi.requestSignupEmailVerification(email);
+      // 가입 여부는 화면에 알리지 않는다. 이미 가입된 이메일에는 로그인 안내 메일이 간다 (ADR-0164)
       setSignupVerificationMessage(
-        "인증 메일을 보냈습니다. 메일의 링크를 열어 인증을 완료해 주세요.",
+        "메일을 보냈습니다. 메일함을 확인해 주세요. 이미 가입된 이메일이면 인증 링크 대신 로그인 안내가 도착합니다.",
       );
     } catch (error) {
       setErrorMessage(
@@ -385,9 +393,9 @@ export function AuthForm() {
   };
 
   return (
-    <section className="mx-auto w-full max-w-[460px] rounded-2xl border border-[#e5e5e5] bg-white p-6 shadow-sm sm:p-8">
+    <section className="mx-auto w-full max-w-[380px]">
       <div
-        className="grid grid-cols-2 rounded-lg bg-[#f5f5f5] p-1"
+        className="grid grid-cols-2 gap-0.5 rounded-md bg-[#f1f1ee] p-0.5"
         role="tablist"
         aria-label="인증 방식"
       >
@@ -396,7 +404,7 @@ export function AuthForm() {
           role="tab"
           aria-selected={mode === "login"}
           onClick={() => switchMode("login")}
-          className={`rounded-md py-2.5 text-sm font-semibold ${mode === "login" ? "bg-white text-primary shadow-sm" : "text-[#777]"}`}
+          className={`rounded-[5px] py-1.5 text-[13px] font-semibold ${mode === "login" ? "bg-white text-[#1c1d22]" : "text-[#5c5e68] hover:text-[#1c1d22]"}`}
         >
           로그인
         </button>
@@ -405,17 +413,17 @@ export function AuthForm() {
           role="tab"
           aria-selected={mode === "signup"}
           onClick={() => switchMode("signup")}
-          className={`rounded-md py-2.5 text-sm font-semibold ${mode === "signup" ? "bg-white text-primary shadow-sm" : "text-[#777]"}`}
+          className={`rounded-[5px] py-1.5 text-[13px] font-semibold ${mode === "signup" ? "bg-white text-[#1c1d22]" : "text-[#5c5e68] hover:text-[#1c1d22]"}`}
         >
           회원가입
         </button>
       </div>
 
-      <div className="mt-7">
-        <h1 className="text-2xl font-semibold text-navy">
+      <div className="mt-6">
+        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-[#1c1d22]">
           {mode === "login" ? "잡이스 로그인" : "잡이스 회원가입"}
         </h1>
-        <p className="mt-2 text-sm leading-6 text-[#777]">
+        <p className="mt-1.5 text-[13px] leading-6 text-[#5c5e68]">
           {mode === "login"
             ? "이메일·비밀번호 또는 연결한 Google 계정으로 로그인하세요."
             : "이메일 인증을 완료한 뒤 회원가입하세요."}
@@ -424,7 +432,7 @@ export function AuthForm() {
 
       <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
         {mode === "signup" && (
-          <label className="block text-sm font-medium text-[#333]">
+          <label className="block text-[13px] font-medium text-[#5c5e68]">
             닉네임
             <Input
               name="nickname"
@@ -432,7 +440,7 @@ export function AuthForm() {
               minLength={2}
               maxLength={30}
               required
-              className="mt-2 h-12"
+              className="mt-1.5 h-9"
               placeholder="2~30자"
             />
           </label>
@@ -441,13 +449,13 @@ export function AuthForm() {
         {mode === "signup" && <IdentityFields />}
 
         {mode === "signup" && (
-          <div className="space-y-3 rounded-lg border border-[#eee] bg-[#fafafa] p-4 text-sm text-[#555]">
+          <div className="space-y-2.5 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] text-[#5c5e68]">
             <label className="flex items-start gap-2">
               <input
                 name="termsAgreed"
                 type="checkbox"
                 required
-                className="mt-1 size-4 accent-primary"
+                className="mt-1 size-3.5 accent-[#1c1d22]"
               />
               <span>이용약관에 동의합니다. (필수)</span>
             </label>
@@ -456,11 +464,11 @@ export function AuthForm() {
                 name="privacyAgreed"
                 type="checkbox"
                 required
-                className="mt-1 size-4 accent-primary"
+                className="mt-1 size-3.5 accent-[#1c1d22]"
               />
               <span>
                 개인정보 수집·이용에 동의합니다. (필수)
-                <span className="mt-1 block text-xs leading-5 text-[#888]">
+                <span className="mt-1 block text-xs leading-5 text-[#8a8c95]">
                   수집 항목: 이메일, 닉네임, 이름, 휴대폰 번호 · 목적: 회원 식별과 아이디 찾기 ·
                   보유 기간: 탈퇴 시까지
                 </span>
@@ -478,17 +486,17 @@ export function AuthForm() {
               onUnavailable={setErrorMessage}
             />
 
-            <div className="flex items-center gap-3 text-xs text-[#999]" aria-hidden="true">
-              <span className="h-px flex-1 bg-[#e5e5e5]" />
+            <div className="flex items-center gap-3 text-xs text-[#8a8c95]" aria-hidden="true">
+              <span className="h-px flex-1 bg-[#ececea]" />
               <span>또는 이메일로 계속</span>
-              <span className="h-px flex-1 bg-[#e5e5e5]" />
+              <span className="h-px flex-1 bg-[#ececea]" />
             </div>
           </>
         )}
 
         {mode === "signup" ? (
-          <div className="rounded-lg border border-[#e5e5e5] p-4">
-            <label className="block text-sm font-medium text-[#333]">
+          <div className="border-y border-[#f0f0ee] py-4">
+            <label className="block text-[13px] font-medium text-[#5c5e68]">
               이메일
               <Input
                 name="email"
@@ -499,18 +507,18 @@ export function AuthForm() {
                 readOnly={Boolean(signupVerificationToken)}
                 value={signupEmail}
                 onChange={(event) => setSignupEmail(event.target.value)}
-                className="mt-2 h-12 bg-white"
+                className="mt-1.5 h-9 bg-white"
                 placeholder="name@example.com"
               />
             </label>
             {signupVerificationToken ? (
               <div className="mt-3 flex items-center justify-between gap-3">
-                <p role="status" className="text-sm font-medium text-emerald-700">
+                <p role="status" className="text-[13px] font-medium text-[#1f7a63]">
                   이메일 인증 완료
                 </p>
                 <button
                   type="button"
-                  className="text-xs font-medium text-primary hover:underline"
+                  className="text-xs font-medium text-[#0e7596] hover:underline"
                   onClick={() => {
                     setSignupEmail("");
                     setSignupVerificationToken("");
@@ -526,20 +534,20 @@ export function AuthForm() {
                 type="button"
                 variant="outline"
                 disabled={signupVerificationPending || !signupEmail.trim()}
-                className="mt-3 h-11 w-full"
+                className="mt-3 h-9 w-full"
                 onClick={requestSignupEmailVerification}
               >
                 {signupVerificationPending ? "인증 메일 전송 중..." : "인증 메일 보내기"}
               </Button>
             )}
             {signupVerificationMessage && (
-              <p role="status" className="mt-3 text-sm leading-5 text-emerald-700">
+              <p role="status" className="mt-3 text-[13px] leading-5 text-[#1f7a63]">
                 {signupVerificationMessage}
               </p>
             )}
           </div>
         ) : (
-          <label className="block text-sm font-medium text-[#333]">
+          <label className="block text-[13px] font-medium text-[#5c5e68]">
             이메일
             <Input
               name="email"
@@ -547,27 +555,27 @@ export function AuthForm() {
               autoComplete="email"
               maxLength={255}
               required
-              className="mt-2 h-12"
+              className="mt-1.5 h-9"
               placeholder="name@example.com"
             />
           </label>
         )}
 
-        <label className="block text-sm font-medium text-[#333]">
+        <label className="block text-[13px] font-medium text-[#5c5e68]">
           <span className="flex items-center justify-between gap-3">
             <span>비밀번호</span>
             {mode === "login" && (
               <span className="flex gap-3 font-normal">
-                <Link href={ROUTES.findEmail} className="text-primary hover:underline">
+                <Link href={ROUTES.findEmail} className="text-[#0e7596] hover:underline">
                   아이디 찾기
                 </Link>
-                <Link href={ROUTES.forgotPassword} className="text-primary hover:underline">
+                <Link href={ROUTES.forgotPassword} className="text-[#0e7596] hover:underline">
                   비밀번호 찾기
                 </Link>
               </span>
             )}
           </span>
-          <div className="relative mt-2">
+          <div className="relative mt-1.5">
             <Input
               name="password"
               aria-label="비밀번호"
@@ -576,7 +584,7 @@ export function AuthForm() {
               minLength={8}
               maxLength={64}
               required
-              className="h-12 pr-12 text-base"
+              className="h-9 pr-10"
               placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
             />
             <button
@@ -584,19 +592,22 @@ export function AuthForm() {
               aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 보기"}
               aria-pressed={passwordVisible}
               onClick={() => setPasswordVisible((value) => !value)}
-              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-[#667085] hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-[#8a8c95] hover:text-[#1c1d22] focus-visible:outline-2 focus-visible:outline-primary"
             >
               {passwordVisible ? (
-                <EyeOff aria-hidden className="size-5" />
+                <EyeOff aria-hidden className="size-4" />
               ) : (
-                <Eye aria-hidden className="size-5" />
+                <Eye aria-hidden className="size-4" />
               )}
             </button>
           </div>
         </label>
 
         {errorMessage && (
-          <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+          >
             {errorMessage}
             {adminLoginRequired && (
               <Link
@@ -610,7 +621,10 @@ export function AuthForm() {
         )}
 
         {status === "unavailable" && !errorMessage && (
-          <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <p
+            role="status"
+            className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]"
+          >
             로그인 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.
           </p>
         )}
@@ -623,7 +637,7 @@ export function AuthForm() {
             status === "loading" ||
             (mode === "signup" && !signupVerificationToken)
           }
-          className="h-12 w-full text-base"
+          className="h-9 w-full"
         >
           {pending
             ? "처리 중..."
@@ -642,18 +656,18 @@ export function AuthForm() {
 function IdentityFields() {
   return (
     <>
-      <label className="block text-sm font-medium text-[#333]">
+      <label className="block text-[13px] font-medium text-[#5c5e68]">
         이름
         <Input
           name="realName"
           autoComplete="name"
           maxLength={50}
           required
-          className="mt-2 h-12"
+          className="mt-1.5 h-9"
           placeholder="홍길동"
         />
       </label>
-      <label className="block text-sm font-medium text-[#333]">
+      <label className="block text-[13px] font-medium text-[#5c5e68]">
         휴대폰 번호
         <Input
           name="phoneNumber"
@@ -664,10 +678,10 @@ function IdentityFields() {
           title="010-1234-5678 형식으로 입력해 주세요."
           maxLength={20}
           required
-          className="mt-2 h-12"
+          className="mt-1.5 h-9"
           placeholder="010-1234-5678"
         />
-        <span className="mt-1 block text-xs font-normal text-[#888]">
+        <span className="mt-1 block text-xs font-normal text-[#8a8c95]">
           아이디(이메일)를 잊었을 때 찾는 데 사용합니다.
         </span>
       </label>

@@ -25,7 +25,7 @@ export function CompanyLogo({ companyName, logoUrl, className }: CompanyLogoProp
     <span
       aria-hidden
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-md bg-ivory font-bold text-navy",
+        "flex shrink-0 items-center justify-center rounded-md bg-[#f1f1ee] font-semibold text-[#1c1d22]",
         showImage && "bg-white p-1",
         className,
       )}

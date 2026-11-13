@@ -33,7 +33,10 @@ export function LikeButton({
     <>
       <Heart
         aria-hidden
-        className={cn("size-5", liked ? "fill-rose-500 text-rose-500" : "fill-[#ccc] text-[#ccc]")}
+        className={cn(
+          "size-5",
+          liked ? "fill-[#b0452f] text-[#b0452f]" : "fill-[#ccc] text-[#c4c5c9]",
+        )}
       />
       <span className="sr-only">좋아요</span>
       {likeCount.toLocaleString("ko-KR")}

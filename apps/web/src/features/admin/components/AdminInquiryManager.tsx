@@ -36,10 +36,10 @@ const STATUS_TABS: { label: string; value: InquiryStatus | null }[] = [
 ];
 
 const STATUS_STYLE: Record<InquiryStatus, string> = {
-  RECEIVED: "bg-red-50 text-red-700",
-  IN_PROGRESS: "bg-amber-100 text-amber-800",
-  ANSWERED: "bg-primary/10 text-primary",
-  CLOSED: "bg-[#eee] text-[#777]",
+  RECEIVED: "bg-[#fbeeea] text-[#b0452f]",
+  IN_PROGRESS: "bg-[#f6f6f4] text-[#5c5e68]",
+  ANSWERED: "bg-[#f1f1ee] text-primary",
+  CLOSED: "bg-[#f1f1ee] text-[#5c5e68]",
 };
 
 function StatusBadge({ status }: { status: InquiryStatus }) {
@@ -92,7 +92,7 @@ export function AdminInquiryManager() {
 
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">문의 관리</h1>
+      <h1 className="text-[15px] font-semibold text-navy">문의 관리</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         답변하면 답변 완료로 바뀌고, 사용자가 추가로 물으면 접수로 돌아와요. 답변 후 7일 동안 응답이
         없으면 자동으로 종료돼요.
@@ -114,7 +114,7 @@ export function AdminInquiryManager() {
                 "rounded-full border px-3 py-1.5 text-sm",
                 status === tab.value
                   ? "border-navy bg-navy text-white"
-                  : "border-[#ddd] bg-white text-[#555] hover:bg-ivory",
+                  : "border-[#e2e2de] bg-white text-[#5c5e68] hover:bg-[#f6f6f4]",
               )}
             >
               {tab.label}
@@ -139,31 +139,31 @@ export function AdminInquiryManager() {
       </div>
 
       <div className="mt-4 grid gap-6 lg:grid-cols-[360px_1fr]">
-        <div className="rounded border border-[#e5e5e5] bg-white">
+        <div className="rounded border border-[#ececea] bg-white">
           {listError && (
-            <p role="alert" className="px-4 py-3 text-sm text-red-700">
+            <p role="alert" className="px-4 py-3 text-sm text-[#b0452f]">
               {listError}
             </p>
           )}
           {!listError && items.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm text-[#777]">해당하는 문의가 없어요.</p>
+            <p className="px-4 py-10 text-center text-sm text-[#5c5e68]">해당하는 문의가 없어요.</p>
           )}
           <ul>
             {items.map((item) => (
-              <li key={item.id} className="border-b border-[#f0f0f0] last:border-b-0">
+              <li key={item.id} className="border-b border-[#f0f0ee] last:border-b-0">
                 <button
                   type="button"
                   onClick={() => setSelectedId(item.id)}
                   className={cn(
-                    "block w-full px-4 py-3 text-left hover:bg-ivory",
-                    selectedId === item.id && "bg-ivory",
+                    "block w-full px-4 py-3 text-left hover:bg-[#f6f6f4]",
+                    selectedId === item.id && "bg-[#f6f6f4]",
                   )}
                 >
                   <span className="flex items-center gap-2">
                     <StatusBadge status={item.status} />
-                    <span className="text-sm text-[#333]">{INQUIRY_TYPE_LABEL[item.type]}</span>
+                    <span className="text-sm text-[#1c1d22]">{INQUIRY_TYPE_LABEL[item.type]}</span>
                   </span>
-                  <span className="mt-1 block text-xs text-[#888]">
+                  <span className="mt-1 block text-xs text-[#8a8c95]">
                     {item.inquiryNo} · 회원 #{item.memberId} · {formatDateTime(item.createdAt)}
                   </span>
                 </button>
@@ -171,7 +171,7 @@ export function AdminInquiryManager() {
             ))}
           </ul>
           {hasNext && (
-            <div className="border-t border-[#e5e5e5] p-3 text-center">
+            <div className="border-t border-[#ececea] p-3 text-center">
               <Button variant="outline" size="sm" onClick={() => void loadPage(page + 1)}>
                 더 보기
               </Button>
@@ -179,9 +179,9 @@ export function AdminInquiryManager() {
           )}
         </div>
 
-        <div className="rounded border border-[#e5e5e5] bg-white p-5">
+        <div className="rounded border border-[#ececea] bg-white p-5">
           {selectedId === null ? (
-            <p className="py-16 text-center text-sm text-[#777]">왼쪽에서 문의를 골라 주세요.</p>
+            <p className="py-16 text-center text-sm text-[#5c5e68]">왼쪽에서 문의를 골라 주세요.</p>
           ) : (
             <InquiryDetail key={selectedId} id={selectedId} onChange={updateRow} />
           )}
@@ -220,12 +220,12 @@ function InquiryDetail({
 
   if (error && !detail) {
     return (
-      <p role="alert" className="text-sm text-red-700">
+      <p role="alert" className="text-sm text-[#b0452f]">
         {error}
       </p>
     );
   }
-  if (!detail) return <p className="text-sm text-[#777]">불러오는 중...</p>;
+  if (!detail) return <p className="text-sm text-[#5c5e68]">불러오는 중...</p>;
 
   return (
     <div className="space-y-4">
@@ -234,9 +234,9 @@ function InquiryDetail({
           <p className="flex items-center gap-2">
             <StatusBadge status={detail.status} />
             <span className="font-semibold text-navy">{detail.inquiryNo}</span>
-            <span className="text-sm text-[#555]">{INQUIRY_TYPE_LABEL[detail.type]}</span>
+            <span className="text-sm text-[#5c5e68]">{INQUIRY_TYPE_LABEL[detail.type]}</span>
           </p>
-          <p className="mt-1 text-xs text-[#888]">
+          <p className="mt-1 text-xs text-[#8a8c95]">
             회원 #{detail.memberId} · {detail.replyEmail ?? "안내 메일 없음"} · 접수{" "}
             {formatDateTime(detail.createdAt)}
           </p>
@@ -251,7 +251,7 @@ function InquiryDetail({
         )}
       </div>
 
-      <div className="space-y-3 border-t border-[#f0f0f0] pt-4">
+      <div className="space-y-3 border-t border-[#f0f0ee] pt-4">
         <Bubble
           authorType="USER"
           label="사용자"
@@ -278,7 +278,7 @@ function InquiryDetail({
       </div>
 
       {detail.status === "CLOSED" ? (
-        <p className="rounded bg-[#f5f5f5] px-4 py-3 text-sm text-[#555]">
+        <p className="rounded bg-[#f6f6f4] px-4 py-3 text-sm text-[#5c5e68]">
           종료된 문의예요
           {detail.closedAt && ` (${formatDateTime(detail.closedAt)})`}. 사유: {detail.closedReason}.
           종료 30일 뒤 문의·대화·첨부가 삭제돼요.
@@ -318,14 +318,14 @@ function Bubble({
     <div className={cn("flex", admin && "justify-end")}>
       <div
         className={cn(
-          "max-w-[85%] rounded-lg px-4 py-3",
-          admin ? "border border-primary/30 bg-primary/5" : "bg-[#fafafa]",
+          "max-w-[85%] rounded-md px-4 py-3",
+          admin ? "border border-[#ececea] bg-[#f1f1ee]" : "bg-[#f6f6f4]",
         )}
       >
-        <p className="text-xs text-[#888]">
+        <p className="text-xs text-[#8a8c95]">
           {label} · {formatDateTime(createdAt)}
         </p>
-        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#333]">{body}</p>
+        <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-[#1c1d22]">{body}</p>
         {attachments.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2">
             {attachments.map((attachment) => (
@@ -367,8 +367,8 @@ function AnswerForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => Pr
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-2 border-t border-[#f0f0f0] pt-4">
-      <label htmlFor={`answer-${inquiryId}`} className="text-sm font-medium text-[#333]">
+    <form onSubmit={handleSubmit} className="space-y-2 border-t border-[#f0f0ee] pt-4">
+      <label htmlFor={`answer-${inquiryId}`} className="text-sm font-medium text-[#1c1d22]">
         답변
       </label>
       <textarea
@@ -377,7 +377,7 @@ function AnswerForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => Pr
         maxLength={5000}
         onChange={(event) => setBody(event.target.value)}
         placeholder="사용자에게 보낼 답변을 적어 주세요. 보낸 답변은 고칠 수 없어요."
-        className="h-28 w-full resize-none rounded border border-[#ddd] px-3 py-2 text-sm text-[#222] focus:border-navy focus:outline-none"
+        className="h-28 w-full resize-none rounded-md border border-[#e2e2de] px-3 py-2 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
       />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <AttachmentPicker
@@ -395,7 +395,7 @@ function AnswerForm({ inquiryId, onSent }: { inquiryId: number; onSent: () => Pr
         </Button>
       </div>
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
@@ -432,7 +432,7 @@ function StatusActions({
   };
 
   return (
-    <div className="space-y-2 border-t border-[#f0f0f0] pt-4">
+    <div className="space-y-2 border-t border-[#f0f0ee] pt-4">
       <div className="flex flex-wrap gap-2">
         {detail.status === "RECEIVED" && (
           <Button
@@ -481,13 +481,13 @@ function StatusActions({
           <Button variant="ghost" size="sm" disabled={pending} onClick={() => setClosing(false)}>
             취소
           </Button>
-          <p className="w-full text-xs text-[#888]">
+          <p className="w-full text-xs text-[#8a8c95]">
             종료하면 사용자와 관리자 모두 더 쓸 수 없고, 30일 뒤 삭제돼요.
           </p>
         </div>
       )}
       {error && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded bg-[#fbeeea] px-3 py-2 text-sm text-[#b0452f]">
           {error}
         </p>
       )}
@@ -523,16 +523,16 @@ function AdminAttachmentImage({
   }, [inquiryId, attachment.id]);
 
   if (failed) {
-    return <span className="text-xs text-red-700">{attachment.originalName} 불러오기 실패</span>;
+    return <span className="text-xs text-[#b0452f]">{attachment.originalName} 불러오기 실패</span>;
   }
-  if (!src) return <span className="block size-24 animate-pulse rounded bg-[#eee]" />;
+  if (!src) return <span className="block size-24 animate-pulse rounded bg-[#f1f1ee]" />;
   return (
     <a href={src} target="_blank" rel="noreferrer" title={attachment.originalName}>
       {/* eslint-disable-next-line @next/next/no-img-element -- 인증이 필요한 임시 주소라 이미지 최적화를 쓸 수 없다 */}
       <img
         src={src}
         alt={attachment.originalName}
-        className="size-24 rounded border border-[#e5e5e5] object-cover"
+        className="size-24 rounded border border-[#ececea] object-cover"
       />
     </a>
   );

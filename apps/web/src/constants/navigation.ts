@@ -129,7 +129,7 @@ export const MOBILE_MENU_LINKS: NavLink[] = [
 export const FOOTER_LINKS: NavLink[] = [
   { label: "공지사항", href: ROUTES.notices },
   { label: "FAQ", href: ROUTES.faq },
-  { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
+  { label: "문의", href: ROUTES.support(), action: "inquiry" },
 ];
 
 /**
@@ -143,6 +143,6 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
   ],
   [
     { label: "고객센터", href: ROUTES.support() },
-    { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
+    { label: "문의", href: ROUTES.support(), action: "inquiry" },
   ],
 ];

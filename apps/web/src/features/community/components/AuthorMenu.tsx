@@ -13,10 +13,10 @@ import { cn } from "@/lib/utils";
 
 type OpenDialog = "block" | "report" | null;
 
-const nameClass = "truncate font-semibold text-[#333] hover:underline";
+const nameClass = "truncate font-semibold text-[#1c1d22] hover:underline";
 
 const itemClass =
-  "flex h-9 cursor-pointer items-center rounded px-3 text-sm text-[#333] outline-none select-none data-[highlighted]:bg-[#f5f5f5]";
+  "flex h-9 cursor-pointer items-center rounded px-3 text-sm text-[#1c1d22] outline-none select-none data-[highlighted]:bg-[#f6f6f4]";
 
 /**
  * 작성자 가명 메뉴: 작성한 글 보기, 차단하기, 신고하기.
@@ -40,7 +40,9 @@ export function AuthorMenu({
 
   if (author.withdrawn) {
     return (
-      <span className={cn("truncate font-semibold text-[#999]", className)}>{author.nickname}</span>
+      <span className={cn("truncate font-semibold text-[#8a8c95]", className)}>
+        {author.nickname}
+      </span>
     );
   }
 
@@ -71,7 +73,7 @@ export function AuthorMenu({
           <DropdownMenu.Content
             align="start"
             sideOffset={4}
-            className="z-50 min-w-40 rounded-md border border-[#e5e5e5] bg-white p-1 shadow-md"
+            className="z-50 min-w-40 rounded-md border border-[#ececea] bg-white p-1"
           >
             <DropdownMenu.Item className={itemClass} asChild>
               <Link href={ROUTES.communityMember(author.memberId)}>작성한 글 보기</Link>

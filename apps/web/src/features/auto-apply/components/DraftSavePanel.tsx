@@ -29,7 +29,12 @@ type Draft = {
   recheckHistory: Recheck[];
   expiresAt: string;
   applicationUrl: string;
-  preparation: { adapterId: string; sectorId: string; questions: Question[];recovery?:{fields:{key:string}[]} };
+  preparation: {
+    adapterId: string;
+    sectorId: string;
+    questions: Question[];
+    recovery?: { fields: { key: string }[] };
+  };
   savedInSite: boolean;
   result: { fieldsVerified: number; writeAttempted: boolean } | null;
 };
@@ -73,7 +78,12 @@ function subscribeDrafts(ownerId: string, consumerId: string, listener: DraftLis
       if (channel.controller.signal.aborted || activePolling !== channel) return;
       channel.latest = rows;
     } catch (error) {
-      if (error && typeof error === "object" && "status" in error && [401, 403].includes(Number(error.status))) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "status" in error &&
+        [401, 403].includes(Number(error.status))
+      ) {
         channel.controller.abort();
         channel.latest = null;
       }
@@ -140,8 +150,10 @@ export function DraftSavePanel({
   const candidates = (row: Draft, question: Question) =>
     question.kind === "FILE_REFERENCE"
       ? materials.filter((m) => m.kind === "file" && m.purpose === question.purpose)
-      : (row.preparation.adapterId === "mrs-step.v1" && ["2", "3"].includes(row.preparation.sectorId)) ||
-          (row.preparation.adapterId === "fairy-step.v1" && ["1", "2", "3", "4"].includes(row.preparation.sectorId))
+      : (row.preparation.adapterId === "mrs-step.v1" &&
+            ["2", "3"].includes(row.preparation.sectorId)) ||
+          (row.preparation.adapterId === "fairy-step.v1" &&
+            ["1", "2", "3", "4"].includes(row.preparation.sectorId))
         ? materials.filter((m) => m.kind === "profile")
         : answers;
   const digest = (material: SelectedMaterial | undefined) =>
@@ -149,35 +161,39 @@ export function DraftSavePanel({
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    const unsubscribe = subscribeDrafts(selection.expectedOwnerId, pollingKey, (list, checkedAt) => {
-      if (!controller.signal.aborted) {
-        setNow(checkedAt);
-        if (list) {
-          setRows(
-            list.filter(
-              (row) =>
-                row.ownerId === selection.expectedOwnerId &&
-                row.postingId === selection.postingId &&
-                row.positionId === selection.positionId,
-            ),
-          );
-          // 승인 응답을 잃어도 서버에 반영된 상태가 확인되면 다른 승인을 막지 않는다.
-          setPending((old) =>
-            old && list.some((row) => row.id === old.id && row.state !== "awaiting_approval")
-              ? null
-              : old,
-          );
-          setRecheckPending((old) =>
-            old &&
-            list.some(
-              (row) => row.id === old.draftId && row.recheckHistory?.some((r) => r.id === old.id),
-            )
-              ? null
-              : old,
-          );
+    const unsubscribe = subscribeDrafts(
+      selection.expectedOwnerId,
+      pollingKey,
+      (list, checkedAt) => {
+        if (!controller.signal.aborted) {
+          setNow(checkedAt);
+          if (list) {
+            setRows(
+              list.filter(
+                (row) =>
+                  row.ownerId === selection.expectedOwnerId &&
+                  row.postingId === selection.postingId &&
+                  row.positionId === selection.positionId,
+              ),
+            );
+            // 승인 응답을 잃어도 서버에 반영된 상태가 확인되면 다른 승인을 막지 않는다.
+            setPending((old) =>
+              old && list.some((row) => row.id === old.id && row.state !== "awaiting_approval")
+                ? null
+                : old,
+            );
+            setRecheckPending((old) =>
+              old &&
+              list.some(
+                (row) => row.id === old.draftId && row.recheckHistory?.some((r) => r.id === old.id),
+              )
+                ? null
+                : old,
+            );
+          }
         }
-      }
-    });
+      },
+    );
     return () => {
       controller.abort();
       unsubscribe();
@@ -347,14 +363,17 @@ export function DraftSavePanel({
   }
   if (!rows.length) return null;
   return (
-    <section aria-label="지원서 임시저장 승인" className="my-4 rounded border border-[#ddd] p-4">
-      <h3 className="font-semibold">지원서 임시저장</h3>
-      <p className="mt-1 text-sm text-[#666]">
+    <section aria-label="지원서 임시저장 승인" className="border-t border-[#f0f0ee] py-5">
+      <h3 className="text-[15px] font-semibold">지원서 임시저장</h3>
+      <p className="mt-1 text-[13px] leading-[1.6] text-[#5c5e68]">
         아래에 표시한 답변과 첨부만 저장합니다. 다른 항목의 완료를 뜻하지 않으며 최종 제출은 하지
         않습니다.
       </p>
       {error && (
-        <p role="alert" className="mt-2 text-red-700">
+        <p
+          role="alert"
+          className="mt-3 rounded-md bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {error}
         </p>
       )}
@@ -365,14 +384,16 @@ export function DraftSavePanel({
           <article
             key={row.id}
             data-draft-id={row.id}
-            className="mt-3 rounded bg-ivory p-3 text-sm"
+            className="mt-4 border-t border-[#f0f0ee] pt-3.5 text-[13px] leading-[1.6] text-[#5c5e68]"
           >
-            <p role="status">{states[row.state] || "상태를 다시 확인해 주세요."}</p>
+            <p role="status" className="font-semibold text-[#1c1d22]">
+              {states[row.state] || "상태를 다시 확인해 주세요."}
+            </p>
             <a
               href={row.applicationUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 inline-block underline"
+              className="mt-1 inline-block font-semibold text-[#1c1d22] underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
             >
               저장 대상 지원 페이지
             </a>
@@ -386,14 +407,14 @@ export function DraftSavePanel({
               </p>
             )}
             {row.nextStep?.available && (
-              <div className="mt-2 rounded border p-2">
+              <div className="mt-2 rounded-md border border-[#ececea] px-3 py-2.5">
                 <p>
                   확인한 저장 내용을 다시 읽고 {row.nextStep.step}단계의 입력칸을 확인합니다. 다음
                   단계 자료는 별도로 확인하며 이전 입력·첨부·저장은 반복하지 않습니다.
                 </p>
                 <button
                   type="button"
-                  className="mt-2 underline"
+                  className="mt-2 font-semibold text-[#1c1d22] underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596] disabled:opacity-40"
                   disabled={busy || !!pending || !!recheckPending}
                   onClick={() => void nextStep(row)}
                 >
@@ -407,7 +428,7 @@ export function DraftSavePanel({
               </p>
             )}
             {row.canRecheck && (
-              <div className="mt-2 rounded border p-2">
+              <div className="mt-2 rounded-md border border-[#ececea] px-3 py-2.5">
                 <p>
                   처음 승인한 {row.preparation.questions.length}개 항목의 현재 저장 상태만
                   대조합니다. 다른 항목의 완료를 뜻하지 않습니다.
@@ -431,7 +452,7 @@ export function DraftSavePanel({
                 )}
                 <button
                   type="button"
-                  className="mt-2 underline"
+                  className="mt-2 font-semibold text-[#1c1d22] underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596] disabled:opacity-40"
                   disabled={busy || (!!recheckPending && recheckPending.draftId !== row.id)}
                   onClick={() =>
                     void recheck(row, ["queued", "running"].includes(row.recheck?.state || ""))
@@ -471,11 +492,14 @@ export function DraftSavePanel({
             )}
             {available && (
               <>
-                {row.preparation.recovery&&<p className="mt-2">
-                  중단 전 확인한 {row.preparation.recovery.fields.length}개 값은 중앙 원본과 대조하여 저장 본문에 복원합니다.
-                  해당 칸의 화면 입력을 반복하지 않고, 남은 {row.preparation.questions.length-row.preparation.recovery.fields.length}개만 처리한 뒤 임시저장합니다.
-                  이전 중단 기록은 보존하며 최종 제출은 하지 않습니다.
-                </p>}
+                {row.preparation.recovery && (
+                  <p className="mt-2">
+                    중단 전 확인한 {row.preparation.recovery.fields.length}개 값은 중앙 원본과
+                    대조하여 저장 본문에 복원합니다. 해당 칸의 화면 입력을 반복하지 않고, 남은{" "}
+                    {row.preparation.questions.length - row.preparation.recovery.fields.length}개만
+                    처리한 뒤 임시저장합니다. 이전 중단 기록은 보존하며 최종 제출은 하지 않습니다.
+                  </p>
+                )}
                 <p className="mt-2">
                   선택된 지원서의 항목 {row.preparation.questions.length}개입니다. 아래 원문과
                   파일을 그대로 저장합니다.
@@ -486,8 +510,13 @@ export function DraftSavePanel({
                     ),
                     issue = problem(row, question, refs[question.key]);
                   return (
-                    <div key={question.key} className="mt-3 rounded border bg-white p-3">
-                      <p className="font-medium whitespace-pre-wrap">{question.label}</p>
+                    <div
+                      key={question.key}
+                      className="mt-3 rounded-md border border-[#ececea] p-3.5"
+                    >
+                      <p className="font-semibold whitespace-pre-wrap text-[#1c1d22]">
+                        {question.label}
+                      </p>
                       {question.kind !== "FILE_REFERENCE" && (
                         <p>
                           최소 {question.minLength ?? "미지정"} · 최대{" "}
@@ -500,7 +529,7 @@ export function DraftSavePanel({
                           : "저장할 기존 자료"}
                         <select
                           aria-label={`임시저장 ${question.kind === "FILE_REFERENCE" ? "파일" : "답변"} ${question.key}`}
-                          className="mt-1 w-full rounded border p-2"
+                          className="mt-1 block h-9 w-full rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22] disabled:bg-[#f6f6f4] disabled:text-[#8a8c95]"
                           value={refs[question.key] || ""}
                           disabled={busy || !!pending}
                           onChange={(e) => {
@@ -524,19 +553,20 @@ export function DraftSavePanel({
                         </select>
                       </label>
                       {selected && (
-                        <p className="mt-2 border-l-2 pl-3 whitespace-pre-wrap">
+                        <p className="mt-2 border-l-2 border-[#e2e2de] pl-3 leading-[1.7] whitespace-pre-wrap text-[#1c1d22]">
                           {selected.kind === "file"
                             ? `${selected.file.name} (${selected.file.sizeBytes}바이트)`
                             : selected.text}
                         </p>
                       )}
-                      {issue && <p className="mt-1 text-red-700">{issue}</p>}
+                      {issue && <p className="mt-1 text-[#b0452f]">{issue}</p>}
                     </div>
                   );
                 })}
-                <label className="mt-3 flex items-start gap-2">
+                <label className="mt-3 flex items-start gap-2.5 text-[#1c1d22]">
                   <input
                     type="checkbox"
+                    className="mt-0.5 shrink-0 accent-[#1c1d22]"
                     checked={!!confirmed[row.id]}
                     disabled={busy || !!pending}
                     onChange={(e) =>
@@ -547,7 +577,7 @@ export function DraftSavePanel({
                 </label>
                 <button
                   type="button"
-                  className="mt-2 rounded bg-primary px-3 py-2 text-white disabled:opacity-40"
+                  className="mt-3 inline-flex min-h-9 items-center rounded-md bg-[#1c1d22] px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
                   disabled={
                     busy ||
                     (!!pending && pending.id !== row.id) ||
@@ -567,7 +597,7 @@ export function DraftSavePanel({
               <button
                 type="button"
                 disabled={busy}
-                className="mt-2 ml-3 underline"
+                className="mt-2 ml-3 font-semibold text-[#1c1d22] underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596] disabled:opacity-40"
                 onClick={() => void revoke(row)}
               >
                 이 저장 승인 철회

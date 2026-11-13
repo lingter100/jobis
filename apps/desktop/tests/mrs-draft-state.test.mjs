@@ -237,3 +237,51 @@ test("신규 교육 행의 서버 발급 번호만 허용하고 값·중복·기
     ep.after.formSha256,
   );
 });
+test("3단계 자격·수상·활동 새 행의 서버 발급 번호만 대조에서 제외한다", () => {
+  const f = fixture(), p = build(f);
+  const rows = [
+    ...p.private.assignedRows,
+    { group: "licenseGroupAnswer.licenseAnswers", index: 0, key: "licenseActivitySn" },
+    { group: "awardAnswers", index: 0, key: "awardSn" },
+    { group: "activityAnswers", index: 0, key: "activitySn" },
+  ];
+  const sent = structuredClone(f.payload);
+  sent.stepResumeItemAnswerDto.licenseGroupAnswer = { licenseAnswers: [{ organization: "mock issuer" }] };
+  sent.stepResumeItemAnswerDto.awardAnswers = [{ awardName: "mock award" }];
+  sent.stepResumeItemAnswerDto.activityAnswers = [{ organization: "mock club" }];
+  const expected = mrsDraftManifest({ ...f.before, answer: sent }, f.target, p.private.fields, rows);
+  const read = { ...f.before, answer: structuredClone(sent) }, dto = read.answer.stepResumeItemAnswerDto;
+  dto.educationAnswers[0].educationActivitySn = 31;
+  dto.licenseGroupAnswer.licenseAnswers[0].licenseActivitySn = 41;
+  dto.awardAnswers[0].awardSn = 42;
+  dto.activityAnswers[0].activitySn = 43;
+  const get = (assigned = rows) => mrsDraftManifest(read, f.target, p.private.fields, assigned);
+  assert.deepEqual(get(), expected);
+  // 번호 제외가 빠지면 같은 저장 상태도 불일치로 본다(2026-11-12 실제 저장에서 확인한 원인).
+  assert.notEqual(get(rows.filter((r) => r?.key !== "awardSn")).formSha256, expected.formSha256);
+  dto.awardAnswers[0].other = "unapproved";
+  assert.notEqual(get().formSha256, expected.formSha256);
+  delete dto.awardAnswers[0].other;
+  dto.activityAnswers[0].activitySn = "invalid";
+  assert.throws(() => get(), /PC_DRAFT_SERVER_ID_INVALID/);
+  // 확인하지 않은 묶음·키 조합은 제외 대상으로 받지 않는다.
+  assert.throws(() => get([{ group: "awardAnswers", index: 0, key: "activitySn" }]), /PC_DRAFT_SERVER_ID_INVALID/);
+});
+test("새 어학시험 행의 발급 번호와 미인증 표시·빈 등급만 대조에서 제외한다", () => {
+  const f = fixture(), p = build(f);
+  const rows = [...p.private.assignedRows, { group: "languageGroupAnswer.languageExamAnswers", index: 0, key: "languageExamSn" }];
+  const sent = structuredClone(f.payload);
+  sent.stepResumeItemAnswerDto.languageGroupAnswer = { languageExamAnswers: [{ registNumber: "mock-number" }] };
+  const expected = mrsDraftManifest({ ...f.before, answer: sent }, f.target, p.private.fields, rows);
+  const read = { ...f.before, answer: structuredClone(sent) }, row = read.answer.stepResumeItemAnswerDto.languageGroupAnswer.languageExamAnswers[0];
+  read.answer.stepResumeItemAnswerDto.educationAnswers[0].educationActivitySn = 31;
+  Object.assign(row, { languageExamSn: 51, certificationYn: false, examGradeCodeName: { code: null, name: null } });
+  const get = () => mrsDraftManifest(read, f.target, p.private.fields, rows);
+  assert.deepEqual(get(), expected);
+  // 인증됨 표시나 등급 값은 승인하지 않은 차이로 남긴다.
+  row.certificationYn = true;
+  assert.notEqual(get().formSha256, expected.formSha256);
+  row.certificationYn = false;
+  row.examGradeCodeName = { code: "A", name: "mock grade" };
+  assert.notEqual(get().formSha256, expected.formSha256);
+});

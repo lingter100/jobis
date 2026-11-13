@@ -17,22 +17,22 @@ export function JobDescriptionContent({
 
   return (
     <>
-      <h2 className="text-lg font-bold text-[#333]">상세 요강</h2>
-      <dl className="mt-4 grid grid-cols-[80px_1fr] gap-y-2 text-sm">
-        <dt className="text-[#999]">접수기간</dt>
-        <dd className="text-[#333]">
+      <h2 className="text-[15px] font-semibold text-[#1c1d22]">상세 요강</h2>
+      <dl className="mt-3 grid grid-cols-[96px_1fr] gap-y-1.5 text-[13px]">
+        <dt className="text-[#5c5e68]">접수기간</dt>
+        <dd className="text-[#1c1d22]">
           {posting.isRolling
             ? `${start} ~ 채용 시 마감 (수시)`
             : `${start} ~ ${formatDateTime(posting.endAt)}`}
         </dd>
-        <dt className="text-[#999]">모집직무</dt>
-        <dd className="text-[#333]">
+        <dt className="text-[#5c5e68]">모집직무</dt>
+        <dd className="text-[#1c1d22]">
           {posting.positions.length > 3
             ? `${posting.positions[0].name} 외 ${posting.positions.length - 1}개 직무`
             : posting.positions.map((position) => position.name).join(", ")}
         </dd>
-        <dt className="text-[#999]">채용형태</dt>
-        <dd className="text-[#333]">
+        <dt className="text-[#5c5e68]">채용형태</dt>
+        <dd className="text-[#1c1d22]">
           {posting.employmentTypes.join(", ") || "채용 원문에서 확인"}
         </dd>
       </dl>
@@ -45,16 +45,16 @@ export function JobDescriptionContent({
 export function CompanyInfoContent({ posting }: { posting: JobPosting }) {
   return (
     <>
-      <h2 className="text-lg font-bold text-[#333]">기업 정보</h2>
-      <div className="mt-4 flex items-center gap-3 rounded-md border border-[#eee] p-4">
+      <h2 className="text-[15px] font-semibold text-[#1c1d22]">기업 정보</h2>
+      <div className="mt-3 flex items-center gap-3 border-y border-[#f0f0ee] py-3">
         <CompanyLogo
           companyName={posting.companyName}
           logoUrl={posting.logoUrl}
-          className="size-12 text-xl"
+          className="size-10 text-sm"
         />
         <div>
-          <p className="font-semibold text-[#333]">{posting.companyName}</p>
-          <p className="text-sm text-[#999]">{posting.companyType}</p>
+          <p className="text-sm font-semibold text-[#1c1d22]">{posting.companyName}</p>
+          <p className="text-xs text-[#8a8c95]">{posting.companyType}</p>
         </div>
       </div>
     </>

@@ -31,12 +31,12 @@ export function PostingContent({ posting, loading }: { posting: JobPosting; load
   return (
     <div className="mt-6">
       {withContent.length > 1 && (
-        <label className="mb-3 flex items-center gap-2 text-sm text-[#555]">
+        <label className="mb-3 flex items-center gap-2 text-[13px] text-[#5c5e68]">
           <span className="shrink-0">모집 직무</span>
           <select
             value={selected?.id ?? ""}
             onChange={(event) => setSelectedId(event.target.value)}
-            className="h-9 min-w-0 flex-1 rounded-md border border-[#ddd] bg-white px-2 text-[#333]"
+            className="h-9 min-w-0 flex-1 rounded-md border border-[#e2e2de] bg-white px-2 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
           >
             {withContent.map((position) => (
               <option key={position.id} value={position.id}>
@@ -50,7 +50,7 @@ export function PostingContent({ posting, loading }: { posting: JobPosting; load
         position={selected}
         applyUrl={posting.applyUrl}
         loading={loading}
-        className="rounded-md border border-[#eee] bg-white p-5"
+        className="border-t border-[#f0f0ee] pt-4"
       />
     </div>
   );
@@ -84,14 +84,14 @@ export function PositionContent(props: {
     );
   }
   const source = (
-    <p className="mt-2 flex items-center justify-end gap-1 text-xs text-[#999]">
+    <p className="mt-2 flex items-center justify-end gap-1 text-xs text-[#8a8c95]">
       채용 사이트의 공고 원문을 그대로 가져왔습니다.
       {link && (
         <a
           href={link}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2"
+          className="inline-flex items-center gap-0.5 text-[#5c5e68] underline underline-offset-2 hover:text-[#0e7596]"
         >
           원문 사이트
           <ExternalLink aria-hidden className="size-3" />
@@ -103,7 +103,7 @@ export function PositionContent(props: {
     return (
       <div>
         {position.contentDelivery?.state === "stale" && (
-          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+          <p className="mb-3 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-xs leading-5 text-[#5c5e68]">
             이전에 수집한 원문입니다. 변경된 내용은 원문 사이트에서 확인해 주세요.
           </p>
         )}
@@ -123,16 +123,16 @@ export function PositionContent(props: {
           alt={`${position?.name ?? "공고"} 원문`}
           loading="lazy"
           onError={() => setFailedImage(imageUrl)}
-          className="mx-auto block h-auto max-w-full rounded-md border border-[#eee]"
+          className="mx-auto block h-auto max-w-full rounded-md border border-[#ececea]"
         />
-        <figcaption className="mt-2 flex items-center justify-end gap-1 text-xs text-[#999]">
+        <figcaption className="mt-2 flex items-center justify-end gap-1 text-xs text-[#8a8c95]">
           채용 사이트의 공고 원문 화면입니다.
           {link && (
             <a
               href={link}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2"
+              className="inline-flex items-center gap-0.5 text-[#5c5e68] underline underline-offset-2 hover:text-[#0e7596]"
             >
               원문 사이트
               <ExternalLink aria-hidden className="size-3" />
@@ -163,7 +163,7 @@ function PositionText({
   const preparing = ["queued", "running", "deferred"].includes(refreshState ?? "");
   const link = position?.applyUrl || applyUrl;
   return (
-    <div className="flex flex-col items-start gap-2 rounded-lg border border-[#e1e7ed] bg-[#f8fafc] px-4 py-4 text-sm text-[#475467]">
+    <div className="flex flex-col items-start gap-2 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] text-[#5c5e68]">
       <p role="status" aria-live="polite">
         {loading
           ? "공고 원문을 불러오는 중입니다…"
@@ -180,7 +180,7 @@ function PositionText({
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="text-xs font-medium text-primary underline underline-offset-4"
+          className="text-xs font-medium text-[#1c1d22] underline underline-offset-4"
         >
           원문 다시 확인
         </button>
@@ -190,7 +190,7 @@ function PositionText({
           href={link}
           target="_blank"
           rel="noreferrer"
-          className="rounded-md border border-primary/30 bg-white px-4 py-2 text-primary"
+          className="inline-flex h-9 items-center rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           채용 사이트에서 보기
         </a>

@@ -47,7 +47,7 @@ export function JobPostingDialog({
   return (
     <DialogPrimitive.Root open={Boolean(posting)} onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#1c1d22]/40" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className="fixed inset-0 z-50 overflow-y-auto outline-none"
@@ -96,57 +96,63 @@ function PostingCard({ posting, loading }: { posting: JobPosting; loading: boole
   const dday = posting.isRolling ? "수시" : formatDday(posting.endAt);
 
   return (
-    <article className="relative rounded-xl bg-white">
-      <header className="border-b border-[#eee] px-8 pt-8 pb-6">
+    <article className="relative rounded-md border border-[#ececea] bg-white text-[14px] text-[#1c1d22]">
+      <header className="border-b border-[#ececea] px-7 pt-6 pb-5">
         <DialogPrimitive.Close
           aria-label="닫기"
-          className="absolute top-6 right-6 text-[#999] hover:text-[#333]"
+          className="absolute top-4 right-4 grid size-8 place-items-center rounded-[5px] text-[#8a8c95] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
         >
-          <X aria-hidden className="size-6" />
+          <X aria-hidden className="size-4" />
         </DialogPrimitive.Close>
         <div className="flex items-center gap-2.5">
-          <CompanyLogo companyName={posting.companyName} className="size-9 text-base" />
-          <span className="text-[15px] font-semibold text-[#333]">{posting.companyName}</span>
-          <span className="rounded bg-ivory px-1.5 py-0.5 text-xs text-[#777]">
+          <CompanyLogo
+            companyName={posting.companyName}
+            className="size-6 rounded-[4px] border border-[#ececea] bg-white text-[11px]"
+          />
+          <span className="text-[14px] font-semibold text-[#1c1d22]">{posting.companyName}</span>
+          <span className="rounded-[4px] bg-[#f6f6f4] px-1.5 py-0.5 text-[12px] text-[#5c5e68]">
             {posting.companyType}
           </span>
         </div>
-        <DialogPrimitive.Title className="mt-3 pr-10 text-[22px] leading-8 font-bold text-[#222]">
+        <DialogPrimitive.Title className="mt-2.5 pr-10 text-[19px] leading-[1.3] font-[650] tracking-[-0.01em] text-[#1c1d22]">
           {posting.title}
         </DialogPrimitive.Title>
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[#555]">
+        <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-[#5c5e68] tabular-nums">
           <span
             className={cn(
-              "rounded px-1.5 py-0.5 text-xs font-bold",
-              dday === "마감" ? "bg-[#eee] text-[#999]" : "bg-primary text-white",
+              "rounded-[4px] px-1.5 py-0.5 text-[12px] font-semibold",
+              dday === "마감" ? "bg-[#f6f6f4] text-[#8a8c95]" : "bg-[#e6f1f5] text-[#0e7596]",
             )}
           >
             {dday}
           </span>
           <span>{formatPeriod(posting)}</span>
         </p>
-        <div className="mt-5 flex gap-2">
+        <div className="mt-4 flex gap-2">
           {posting.applyUrl && (
             <a
               href={posting.applyUrl}
               target="_blank"
               rel="noreferrer"
-              className="flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-white"
+              className="flex h-9 items-center gap-1.5 rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d]"
             >
               채용 홈페이지
-              <ExternalLink aria-hidden className="size-4" />
+              <ExternalLink aria-hidden className="size-3.5" />
             </a>
           )}
-          <FavoriteButton postingId={posting.id} className="h-10 px-4" />
+          <FavoriteButton
+            postingId={posting.id}
+            className="h-9 px-3.5 font-semibold text-[#1c1d22]"
+          />
         </div>
         <FavoritesNotice />
       </header>
 
-      <section aria-labelledby="dialog-positions" className="px-8 pt-6">
-        <h3 id="dialog-positions" className="text-base font-bold text-[#222]">
-          모집 직무 <span className="text-primary">{positions.length}</span>
+      <section aria-labelledby="dialog-positions" className="px-7 pt-5">
+        <h3 id="dialog-positions" className="text-[13px] font-semibold text-[#5c5e68]">
+          모집 직무 <span className="text-[#1c1d22] tabular-nums">{positions.length}</span>
         </h3>
-        <ul className="mt-3 divide-y divide-[#eee] border-y border-[#eee]">
+        <ul className="mt-2 divide-y divide-[#f3f3f1] border-y border-[#ececea]">
           {visible.map((position) => (
             <PositionRow
               key={position.id}
@@ -161,18 +167,18 @@ function PostingCard({ posting, loading }: { posting: JobPosting; loading: boole
           <button
             type="button"
             onClick={() => setShowAll(!showAll)}
-            className="mt-2 w-full py-2 text-sm text-[#777] hover:text-[#333]"
+            className="mt-1 h-8 w-full rounded-[5px] text-[13px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
           >
             {showAll ? "접기" : `직무 ${positions.length - VISIBLE_POSITIONS}개 더보기`}
           </button>
         )}
       </section>
 
-      <section aria-labelledby="dialog-content" className="px-8 pt-8 pb-10">
-        <h3 id="dialog-content" className="text-base font-bold text-[#222]">
+      <section aria-labelledby="dialog-content" className="px-7 pt-6 pb-8">
+        <h3 id="dialog-content" className="text-[13px] font-semibold text-[#5c5e68]">
           공고 원문
           {positions.length > 1 && selected && (
-            <span className="ml-2 text-sm font-normal text-[#777]">{selected.name}</span>
+            <span className="ml-2 text-[13px] font-normal text-[#8a8c95]">{selected.name}</span>
           )}
         </h3>
         <div className="mt-3">
@@ -202,25 +208,34 @@ function PositionRow({
       : "";
 
   return (
-    <li className={cn("flex items-center gap-3 py-3 pl-2", selected && "bg-accent/60")}>
+    <li
+      className={cn(
+        "flex min-h-[42px] items-center gap-3 px-2 hover:bg-[#f8f8f6]",
+        selected && "bg-[#f1f1ee] hover:bg-[#f1f1ee]",
+      )}
+    >
       <button
         type="button"
         onClick={onSelect}
         aria-current={selected}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
       >
-        <span className="w-12 shrink-0 text-xs text-[#999]">{position.employmentType}</span>
-        <span className="min-w-0 flex-1 truncate text-[15px] text-[#333]">{position.name}</span>
+        <span className="w-12 shrink-0 text-[12px] text-[#8a8c95]">{position.employmentType}</span>
+        <span className="min-w-0 flex-1 truncate text-[14px] text-[#1c1d22]">{position.name}</span>
         {position.questions.length > 0 && (
-          <span className="shrink-0 text-xs text-primary">문항 {position.questions.length}</span>
+          <span className="shrink-0 text-[12px] text-[#0e7596] tabular-nums">
+            문항 {position.questions.length}
+          </span>
         )}
-        <span className="w-12 shrink-0 text-right text-xs text-[#999]">{deadline}</span>
+        <span className="w-12 shrink-0 text-right text-[12px] text-[#8a8c95] tabular-nums">
+          {deadline}
+        </span>
       </button>
       <Link
         href={writeHref}
-        className="flex h-8 shrink-0 items-center gap-1 rounded-md border border-primary/40 px-3 text-sm text-primary hover:bg-accent"
+        className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#d8d8d4] bg-white px-2.5 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
       >
-        <PenLine aria-hidden className="size-3.5" />
+        <PenLine aria-hidden className="size-3.5 text-[#5c5e68]" />
         자소서 쓰기
       </Link>
     </li>
@@ -264,12 +279,12 @@ function NavArrow({
       onClick={() => onNavigate(posting.id)}
       aria-label={`${side === "left" ? "이전" : "다음"} 공고: ${posting.companyName}`}
       className={cn(
-        "fixed top-1/2 flex w-[110px] -translate-y-1/2 flex-col items-center gap-2 text-white",
+        "fixed top-1/2 flex w-[110px] -translate-y-1/2 flex-col items-center gap-1.5 rounded-md py-2 text-white/85 hover:text-white",
         side === "left" ? "left-2" : "right-2",
       )}
     >
-      <Icon aria-hidden className="size-14" strokeWidth={1.5} />
-      <span className="truncate text-sm">{posting.companyName}</span>
+      <Icon aria-hidden className="size-9" strokeWidth={1.5} />
+      <span className="max-w-full truncate text-[13px]">{posting.companyName}</span>
     </button>
   );
 }

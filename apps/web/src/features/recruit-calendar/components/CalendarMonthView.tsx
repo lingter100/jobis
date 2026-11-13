@@ -18,6 +18,10 @@ import { cn } from "@/lib/utils";
 /** 칸마다 처음에 보여 줄 일정 수. 수집 첫날처럼 하루에 수백 건이 몰려도 달력이 늘어지지 않게 한다. */
 const MAX_VISIBLE_EVENTS = 3;
 
+/** 즐겨찾기한 별은 민트색으로 채운다 (단추 기본 노란색을 이 화면에서만 바꾼다) */
+const STAR_ON =
+  "[&[aria-pressed=true]_svg]:fill-[#2c9d82] [&[aria-pressed=true]_svg]:text-[#2c9d82]";
+
 type CalendarMonthViewProps = {
   monthLabel: string;
   month: number;
@@ -74,8 +78,8 @@ export function CalendarMonthView({
   return (
     <>
       <div className="min-w-0">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
-          <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#ececea] px-5 py-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               aria-label="이전 달"
@@ -83,11 +87,11 @@ export function CalendarMonthView({
                 setListLimit(30);
                 onPrev();
               }}
-              className="grid size-9 place-items-center rounded-full hover:bg-white/80"
+              className="grid size-7 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
             >
-              <ChevronLeft aria-hidden className="size-5" />
+              <ChevronLeft aria-hidden className="size-4" />
             </button>
-            <strong className="text-[30px] leading-none font-bold tracking-tight text-[var(--calendar-blue)] lg:text-[34px]">
+            <strong className="min-w-[4.5rem] text-center text-[16px] leading-none font-[650] text-[#1c1d22] tabular-nums">
               {monthLabel}
             </strong>
             <button
@@ -97,9 +101,9 @@ export function CalendarMonthView({
                 setListLimit(30);
                 onNext();
               }}
-              className="grid size-9 place-items-center rounded-full hover:bg-white/80"
+              className="grid size-7 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
             >
-              <ChevronRight aria-hidden className="size-5" />
+              <ChevronRight aria-hidden className="size-4" />
             </button>
             <button
               type="button"
@@ -107,16 +111,12 @@ export function CalendarMonthView({
                 setListLimit(30);
                 onToday();
               }}
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-input bg-white/50 px-3 text-sm font-medium hover:bg-white"
+              className="ml-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-[#d8d8d4] px-2.5 text-[13px] font-semibold hover:bg-[#f6f6f4]"
             >
-              <CalendarDays aria-hidden className="size-4" /> 오늘
+              <CalendarDays aria-hidden className="size-3.5 text-[#5c5e68]" /> 오늘
             </button>
           </div>
-          <div
-            role="group"
-            aria-label="일정 보기 방식"
-            className="flex rounded-full border border-border bg-white/60 p-0.5"
-          >
+          <div role="group" aria-label="일정 보기 방식" className="inline-flex gap-0.5">
             {(
               [
                 ["calendar", "캘린더", CalendarDays],
@@ -132,21 +132,21 @@ export function CalendarMonthView({
                   setView(value);
                   setListLimit(30);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium hover:bg-white aria-pressed:bg-[var(--calendar-blue)] aria-pressed:text-primary-foreground lg:px-4"
+                className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f4f4f2] aria-pressed:bg-[#f1f1ee] aria-pressed:font-semibold aria-pressed:text-[#1c1d22]"
               >
-                <Icon aria-hidden className="size-4" /> {label}
+                <Icon aria-hidden className="size-3.5" /> {label}
               </button>
             ))}
           </div>
         </div>
         {view === "calendar" ? (
-          <div className="overflow-hidden rounded-2xl border border-border bg-white/60">
-            <div className="grid grid-cols-7 border-b border-border text-center text-xs font-semibold">
+          <div>
+            <div className="grid grid-cols-7 border-b border-[#ececea] text-[12px] text-[#8a8c95]">
               {WEEKDAY_NAMES.map((name, index) => (
                 <abbr
                   key={name}
                   title={WEEKDAY_NAMES_KO[index]}
-                  className="border-r border-border py-3 no-underline last:border-r-0"
+                  className="px-2.5 py-[7px] no-underline"
                 >
                   {name === "THR" ? "THU" : name}
                 </abbr>
@@ -155,7 +155,7 @@ export function CalendarMonthView({
             {weeks.map((week) => (
               <div
                 key={dayKey(week[0])}
-                className="grid min-h-[142px] grid-cols-7 border-b border-border last:border-b-0 lg:min-h-[150px]"
+                className="grid min-h-[124px] grid-cols-7 border-b border-[#f0f0ee]"
               >
                 {week.map((date) => {
                   const key = dayKey(date);
@@ -169,41 +169,42 @@ export function CalendarMonthView({
                     <div
                       key={key}
                       className={cn(
-                        "flex min-w-0 flex-col border-r border-border px-1.5 py-2 last:border-r-0 lg:px-3",
-                        !inMonth && "bg-[var(--calendar-wash)]/40",
-                        isToday && "rounded-xl bg-[var(--calendar-blue)] text-primary-foreground",
+                        "flex min-w-0 flex-col border-r border-[#f0f0ee] px-1.5 py-1.5 last:border-r-0",
+                        !inMonth && "bg-[#fafaf9]",
                       )}
                     >
                       <time
                         dateTime={key}
                         aria-current={isToday ? "date" : undefined}
                         className={cn(
-                          "px-1 pb-1 text-sm font-semibold",
-                          !inMonth && !isToday && "text-muted-foreground",
+                          "self-start px-1 text-[12px] leading-5 text-[#8a8c95] tabular-nums",
+                          !inMonth && !isToday && "text-[#c4c5ca]",
+                          isToday &&
+                            "font-bold text-[#1c1d22] underline decoration-2 underline-offset-[3px]",
                         )}
                       >
                         {date.getUTCDate()}
                       </time>
-                      <ul className={cn("flex flex-col py-1", !inMonth && "opacity-50")}>
+                      <ul className={cn("flex flex-col pt-0.5", !inMonth && "opacity-50")}>
                         {visibleEvents.map((event) => {
                           return (
                             <li
                               key={`${event.type}-${event.posting.id}`}
-                              className="relative flex h-7 items-center"
+                              className="relative flex h-6 items-center"
                             >
                               <button
                                 type="button"
                                 onClick={() => onOpenPosting(event.posting.id)}
                                 title={`${event.posting.companyName} · ${event.posting.title}`}
                                 aria-label={`${event.type === "start" ? "접수 시작" : event.type === "end" ? "접수 마감" : "수시 채용"}: ${event.posting.companyName}, ${event.posting.title}`}
-                                className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-6 text-left hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-current"
+                                className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-[5px] pr-6 pl-1 text-left hover:bg-[#f6f6f4] focus-visible:outline-2 focus-visible:outline-[#1c1d22]"
                               >
                                 <CompanyLogo
                                   companyName={event.posting.companyName}
                                   logoUrl={event.posting.logoUrl}
-                                  className="size-6 rounded-md border border-border bg-white p-0.5 text-[10px]"
+                                  className="size-4 rounded-[3px] border border-[#ececea] bg-white text-[9px]"
                                 />
-                                <span className="truncate text-xs font-medium xl:text-[13px]">
+                                <span className="truncate text-[13px] text-[#1c1d22]">
                                   {event.posting.companyName}
                                 </span>
                               </button>
@@ -212,8 +213,8 @@ export function CalendarMonthView({
                                   postingId={event.posting.id}
                                   compact
                                   className={cn(
-                                    "size-5 min-h-5 border-0 bg-transparent p-0 [&_svg]:size-3.5",
-                                    isToday ? "text-white" : "text-muted-foreground",
+                                    "size-5 min-h-5 border-0 bg-transparent p-0 text-[#b5b6bb] hover:bg-transparent hover:text-[#1c1d22] [&_svg]:size-3.5",
+                                    STAR_ON,
                                   )}
                                 />
                               </div>
@@ -233,10 +234,7 @@ export function CalendarMonthView({
                                 setDayType("all");
                                 setSelectedDate(key);
                               }}
-                              className={cn(
-                                "flex items-center rounded px-1 py-1 text-left text-xs font-semibold hover:underline",
-                                !isToday && "text-[var(--calendar-blue)]",
-                              )}
+                              className="flex h-5 items-center rounded px-1 text-left text-[12px] text-[#8a8c95] hover:text-[#1c1d22] hover:underline"
                             >
                               {`+${hiddenCount}개 더보기`}{" "}
                               <ChevronRight aria-hidden className="size-3 shrink-0" />
@@ -251,13 +249,13 @@ export function CalendarMonthView({
             ))}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-border bg-white/70">
+          <div>
             {monthEvents.length === 0 && (
-              <p className="px-5 py-16 text-center text-sm text-muted-foreground">
+              <p className="px-5 py-10 text-center text-[13px] text-[#8a8c95]">
                 이 달에 표시할 일정이 없습니다.
               </p>
             )}
-            <ul className="divide-y divide-border">
+            <ul>
               {monthEvents.slice(0, listLimit).map(({ date, event }, index) => {
                 const { posting, type } = event;
                 const companyHeading =
@@ -266,19 +264,19 @@ export function CalendarMonthView({
                 return (
                   <li key={`${date}-${type}-${posting.id}`}>
                     {companyHeading && (
-                      <p className="bg-[var(--calendar-wash)] px-4 py-2 text-sm font-semibold text-[var(--calendar-blue)]">
+                      <p className="border-b border-[#ececea] bg-[#f6f6f4] px-5 py-1.5 text-[12.5px] font-semibold text-[#5c5e68]">
                         {posting.companyName}
                       </p>
                     )}
-                    <div className="flex items-center gap-3 px-4">
+                    <div className="flex min-h-[42px] items-center gap-2 border-b border-[#f3f3f1] px-5 hover:bg-[#f8f8f6]">
                       <button
                         type="button"
                         onClick={() => onOpenPosting(posting.id)}
-                        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-3 text-left hover:bg-accent"
+                        className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch text-left focus-visible:outline-2 focus-visible:outline-[#1c1d22]"
                       >
                         <time
                           dateTime={date}
-                          className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                          className="w-10 shrink-0 text-[12.5px] text-[#8a8c95] tabular-nums"
                         >
                           {date.slice(5).replace("-", ".")}
                         </time>
@@ -286,18 +284,25 @@ export function CalendarMonthView({
                         <CompanyLogo
                           companyName={posting.companyName}
                           logoUrl={posting.logoUrl}
-                          className="size-7 text-xs"
+                          className="size-5 rounded-[4px] border border-[#ececea] bg-white text-[10px]"
                         />
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs text-muted-foreground">
+                        <span className="flex min-w-0 items-baseline gap-2.5">
+                          <span className="block max-w-[40%] shrink-0 truncate text-[13px] text-[#5c5e68]">
                             {posting.companyName}
                           </span>
-                          <span className="block truncate text-sm font-semibold">
+                          <span className="block truncate text-[14px] font-semibold text-[#1c1d22]">
                             {posting.title}
                           </span>
                         </span>
                       </button>
-                      <FavoriteButton postingId={posting.id} compact />
+                      <FavoriteButton
+                        postingId={posting.id}
+                        compact
+                        className={cn(
+                          "size-7 min-h-7 border-0 bg-transparent p-0 text-[#b5b6bb] hover:bg-transparent hover:text-[#1c1d22]",
+                          STAR_ON,
+                        )}
+                      />
                     </div>
                   </li>
                 );
@@ -307,7 +312,7 @@ export function CalendarMonthView({
               <button
                 type="button"
                 onClick={() => setListLimit((limit) => limit + 30)}
-                className="w-full border-t border-border px-4 py-3 text-sm font-semibold text-[var(--calendar-blue)] hover:bg-accent"
+                className="h-10 w-full border-b border-[#f0f0ee] px-5 text-[13px] font-semibold text-[#5c5e68] hover:bg-[#f8f8f6] hover:text-[#1c1d22]"
               >
                 일정 더보기
               </button>
@@ -322,32 +327,34 @@ export function CalendarMonthView({
         }}
       >
         <SheetContent
-          className="w-full gap-0 sm:max-w-lg"
+          className="w-full gap-0 border-[#ececea] bg-white text-[#1c1d22] shadow-none sm:max-w-md"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!openingPosting.current) returnFocus.current?.focus();
             openingPosting.current = false;
           }}
         >
-          <div className="border-b border-[#e1e7ed] px-6 py-5 pr-12">
-            <SheetTitle>{selectedDate?.replaceAll("-", ".")} 채용 일정</SheetTitle>
-            <SheetDescription className="mt-1">
+          <div className="border-b border-[#ececea] px-5 py-3.5 pr-12">
+            <SheetTitle className="text-[15px] font-[650] text-[#1c1d22]">
+              {selectedDate?.replaceAll("-", ".")} 채용 일정
+            </SheetTitle>
+            <SheetDescription className="mt-0.5 text-[13px] text-[#8a8c95]">
               총 {selectedEvents.length}개 일정 · 공고를 선택하면 상세 내용을 볼 수 있어요.
             </SheetDescription>
           </div>
-          <div className="space-y-3 border-b border-[#e1e7ed] bg-[#f8fafc] px-5 py-4">
-            <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#d8e2eb] bg-white px-3 focus-within:border-primary">
-              <Search aria-hidden className="size-4 text-[#82909f]" />
+          <div className="space-y-2.5 border-b border-[#ececea] px-5 py-3">
+            <label className="flex h-9 items-center gap-2 rounded-md border border-[#e2e2de] px-3 focus-within:border-[#1c1d22] hover:border-[#c9c9c4] focus-within:hover:border-[#1c1d22]">
+              <Search aria-hidden className="size-4 text-[#8a8c95]" />
               <input
                 type="search"
                 aria-label="선택한 날짜의 공고 검색"
                 placeholder="기업명이나 공고 제목 검색"
                 value={dayQuery}
                 onChange={(event) => setDayQuery(event.target.value)}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#8a8c95]"
               />
             </label>
-            <div role="group" aria-label="날짜별 일정 종류" className="flex flex-wrap gap-2">
+            <div role="group" aria-label="날짜별 일정 종류" className="flex flex-wrap gap-0.5">
               {(
                 [
                   ["all", "전체"],
@@ -362,10 +369,10 @@ export function CalendarMonthView({
                   aria-pressed={dayType === value}
                   onClick={() => setDayType(value)}
                   className={cn(
-                    "min-h-9 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary",
+                    "h-7 rounded-[5px] px-2.5 text-[13px] tabular-nums focus-visible:outline-2 focus-visible:outline-[#1c1d22]",
                     dayType === value
-                      ? "border-primary bg-primary text-white"
-                      : "border-[#d8e2eb] bg-white text-[#526273] hover:bg-accent",
+                      ? "bg-[#f1f1ee] font-semibold text-[#1c1d22]"
+                      : "font-medium text-[#5c5e68] hover:bg-[#f4f4f2]",
                   )}
                 >
                   {label}{" "}
@@ -375,13 +382,13 @@ export function CalendarMonthView({
                 </button>
               ))}
             </div>
-            <p role="status" className="text-xs text-[#667085]">
+            <p role="status" className="text-[12px] text-[#8a8c95] tabular-nums">
               {visibleDayEvents.length}개 일정 표시
             </p>
           </div>
-          <ul className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
+          <ul className="min-h-0 flex-1 overflow-y-auto">
             {visibleDayEvents.length === 0 && (
-              <li className="px-4 py-12 text-center text-sm leading-6 text-[#667085]">
+              <li className="px-5 py-10 text-center text-[13px] leading-6 text-[#8a8c95]">
                 조건에 맞는 일정이 없습니다.
                 <br />
                 검색어나 일정 종류를 바꿔 주세요.
@@ -390,7 +397,7 @@ export function CalendarMonthView({
             {visibleDayEvents.map((event) => (
               <li
                 key={`${event.type}-${event.posting.id}`}
-                className="flex items-center gap-2 border-b border-[#edf1f5] last:border-0"
+                className="flex items-center gap-2 border-b border-[#f3f3f1] px-5 hover:bg-[#f8f8f6]"
               >
                 <button
                   type="button"
@@ -399,19 +406,26 @@ export function CalendarMonthView({
                     setSelectedDate(null);
                     onOpenPosting(event.posting.id);
                   }}
-                  className="flex min-w-0 flex-1 items-start gap-3 rounded-lg py-4 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+                  className="flex min-w-0 flex-1 items-start gap-2.5 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#1c1d22]"
                 >
-                  <EventBadge type={event.type} className="mt-1" />
+                  <EventBadge type={event.type} className="mt-px" />
                   <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-[#243746]">
+                    <span className="block text-[14px] leading-5 font-semibold text-[#1c1d22]">
                       {event.posting.companyName}
                     </span>
-                    <span className="mt-1 block text-sm leading-5 text-[#667085]">
+                    <span className="block text-[13px] leading-5 text-[#5c5e68]">
                       {event.posting.title}
                     </span>
                   </span>
                 </button>
-                <FavoriteButton postingId={event.posting.id} compact />
+                <FavoriteButton
+                  postingId={event.posting.id}
+                  compact
+                  className={cn(
+                    "size-7 min-h-7 border-0 bg-transparent p-0 text-[#b5b6bb] hover:bg-transparent hover:text-[#1c1d22]",
+                    STAR_ON,
+                  )}
+                />
               </li>
             ))}
           </ul>

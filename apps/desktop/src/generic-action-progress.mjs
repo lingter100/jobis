@@ -2,7 +2,7 @@ import {genericDigest,genericRequire} from './generic-action-policy.mjs';
 import {inspectGenericSelectedFiles,genericFilesMatch} from './generic-file-selection.mjs';
 
 /** 원문·자료 UUID 없는 전체 진행 요약. 상세를 줄였으면 그 개수를 명시한다. */
-export function genericProgressHistory({coverage,snapshot,bindings={},approvedMaterials=[],receipts=[],expectations=[],knownMaterials,acknowledged=[],protocolRecovery}){
+export function genericProgressHistory({coverage,snapshot,bindings={},approvedMaterials=[],receipts=[],expectations=[],knownMaterials,acknowledged=[],protocolRecovery,actionElements}){
   const summary=coverage.summary(),current=coverage.currentFields(snapshot),groups=new Map();
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef);if(key&&!groups.has(key))groups.set(key,'s'+groups.size);}
   const aliases=new Map(approvedMaterials.filter(item=>item.sourceRecordRef&&item.sourceGroupAlias)
@@ -23,10 +23,12 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
   if(protocolRecovery){
     result.input_scope='remaining_after_protocol_recovery';
     result.protocol_recovery={staged_fields:protocolRecovery.restoredFields,staged_files:protocolRecovery.restoredFiles,
-      current_dom_verified:false,file_transfers:0};
-    result.instruction='Counts cover only remaining DOM inputs. Prior ACK values/references are staged for the checked draft body, not current DOM or new uploads. Do not repeat them. Select unresolved combobox options; queries are not completed selections. Act only on observed controls, preserve verified values, and review draft save after remaining fields are checked.';
+      current_dom_verified:protocolRecovery.currentDomVerified===true,file_transfers:0};
+    result.instruction=protocolRecovery.currentDomVerified===true
+      ?'Counts cover only remaining DOM inputs. Prior ACK values and retained file references were restored and verified in this DOM without uploading files again. Preserve them and use the current step draft-save control; recovery does not authorize next-step saving. Unresolved combobox queries are not completed selections.'
+      :'Counts cover only remaining DOM inputs. Prior ACK values/references are staged for the checked draft body, not current DOM or new uploads. Do not repeat them. Select unresolved combobox options; queries are not completed selections. Act only on observed controls, preserve verified values, and review draft save after remaining fields are checked.';
   }
-  const elements=snapshot.observation?.elements??[];
+  const elements=actionElements??snapshot.observation?.elements??[];
   if(elements.length){
     genericRequire(elements.length<=256&&new Set(elements.map(row=>row.ref)).size===elements.length,'PC_GENERIC_PROGRESS_SNAPSHOT_INVALID');
     const currentByRef=new Map(current.map(field=>[field.elementRef,field]));
@@ -40,6 +42,7 @@ export function genericProgressHistory({coverage,snapshot,bindings={},approvedMa
       element.context??'',element.type??'',element.stateSha256??null]));
   }
   for(const field of current){const key=coverage.scope(snapshot,field.elementRef),binding=key?bindings[key]:null;
+    if(actionElements&&!actionElements.some(element=>element.ref===field.elementRef)){result.omitted_fields++;continue;}
     result.fields.push({ref:field.elementRef,status:field.status,...(key?{scope:groups.get(key)}:{}),
       ...(field.status==='existing_unverified'&&snapshot.targets.get(field.elementRef)?.meta.role==='combobox'?{selection_pending:true}:{}),
       ...(binding&&aliases.has(binding.sourceRecordRef)?{record:aliases.get(binding.sourceRecordRef)}:{})});

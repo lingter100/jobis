@@ -42,7 +42,7 @@ export function PostingSectionNav() {
   return (
     <nav
       aria-label="공고 상세 메뉴"
-      className="sticky top-[52px] z-30 border-b border-[#e1e7ed] bg-white"
+      className="sticky top-0 z-30 border-b border-[#ececea] bg-white"
     >
       <Container size="content">
         <ul className="grid grid-cols-3">
@@ -53,10 +53,10 @@ export function PostingSectionNav() {
                 aria-current={active === id ? "location" : undefined}
                 onClick={() => setActive(id)}
                 className={cn(
-                  "block border-b-2 px-1 py-3 text-center text-sm focus-visible:outline-2 focus-visible:outline-primary md:text-[15px]",
+                  "-mb-px block border-b-2 px-1 py-3 text-center text-[13px] focus-visible:outline-2 focus-visible:outline-[#1c1d22]",
                   active === id
-                    ? "border-primary bg-accent/40 font-semibold text-primary"
-                    : "border-transparent text-[#667085] hover:bg-[#f8fafc] hover:text-primary",
+                    ? "border-[#1c1d22] font-semibold text-[#1c1d22]"
+                    : "border-transparent text-[#5c5e68] hover:text-[#1c1d22]",
                 )}
               >
                 {label}

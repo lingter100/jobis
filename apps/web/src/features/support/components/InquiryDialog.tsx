@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { CircleCheck, CircleX, Info } from "lucide-react";
+import { CircleCheck, CircleX } from "lucide-react";
 
 import {
   Dialog,
@@ -46,7 +46,7 @@ export function InquiryDialog({ trigger, open, onOpenChange, posting }: InquiryD
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="max-h-[90vh] overflow-y-auto px-5 pt-10 pb-6 sm:max-w-[600px] md:px-8">
+      <DialogContent className="max-h-[90vh] overflow-y-auto px-5 pt-6 pb-5 sm:max-w-[560px] md:px-6">
         <InquiryBody posting={posting} />
       </DialogContent>
     </Dialog>
@@ -58,8 +58,8 @@ function InquiryBody({ posting }: { posting?: InquiryPosting }) {
   if (status === "authenticated") return <InquiryForm posting={posting} />;
   return (
     <div>
-      <DialogTitle className="text-2xl font-bold text-[#222]">문의</DialogTitle>
-      <DialogDescription className="mt-4 text-[#555]">
+      <DialogTitle className="text-[15px] font-semibold text-[#1c1d22]">문의</DialogTitle>
+      <DialogDescription className="mt-2 text-[13px] text-[#5c5e68]">
         {status === "loading"
           ? "로그인 상태를 확인하고 있어요."
           : "문의는 로그인한 회원만 보낼 수 있어요. 답변도 로그인 후 내 문의 내역에서 확인해요."}
@@ -67,7 +67,7 @@ function InquiryBody({ posting }: { posting?: InquiryPosting }) {
       {status !== "loading" && (
         <Link
           href={ROUTES.auth}
-          className="mt-8 flex h-12 w-full items-center justify-center rounded bg-primary font-medium text-white"
+          className="mt-5 flex h-9 w-full items-center justify-center rounded-md bg-[#1c1d22] text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           로그인하러 가기
         </Link>
@@ -128,17 +128,19 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
   if (receipt) {
     return (
       <div className="text-center">
-        <DialogTitle className="text-2xl font-bold text-[#222]">문의가 접수됐어요</DialogTitle>
-        <DialogDescription className="mt-3 text-[#555]">
+        <DialogTitle className="text-[15px] font-semibold text-[#1c1d22]">
+          문의가 접수됐어요
+        </DialogTitle>
+        <DialogDescription className="mt-2 text-[13px] text-[#5c5e68]">
           답변은 내 문의 내역에서 확인할 수 있어요.
         </DialogDescription>
-        <p className="mt-6 rounded bg-accent px-4 py-4">
-          <span className="block text-sm text-[#777]">접수번호</span>
-          <span className="mt-1 block text-xl font-bold tracking-wide text-navy">
+        <p className="mt-5 rounded-md border border-[#ececea] bg-[#f6f6f4] px-4 py-3">
+          <span className="block text-xs text-[#5c5e68]">접수번호</span>
+          <span className="mt-1 block text-[15px] font-semibold tracking-wide text-navy">
             {receipt.inquiryNo}
           </span>
         </p>
-        <div className="mt-8 flex gap-3">
+        <div className="mt-5 flex gap-2">
           <button
             type="button"
             onClick={() => {
@@ -149,13 +151,13 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
               setAgreed(false);
               setType(posting ? "JOB_POSTING" : "");
             }}
-            className="h-12 flex-1 rounded border border-[#ddd] font-medium text-[#333]"
+            className="h-9 flex-1 rounded-md border border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             새 문의 작성
           </button>
           <Link
             href={ROUTES.support("inquiry")}
-            className="flex h-12 flex-1 items-center justify-center rounded bg-primary font-medium text-white"
+            className="flex h-9 flex-1 items-center justify-center rounded-md bg-[#1c1d22] text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             내 문의 내역
           </Link>
@@ -166,26 +168,15 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
 
   return (
     <form onSubmit={handleSubmit}>
-      <DialogTitle className="text-2xl font-bold text-[#222]">문의</DialogTitle>
+      <DialogTitle className="text-[15px] font-semibold text-[#1c1d22]">문의</DialogTitle>
       <DialogDescription className="sr-only">
         문의 유형과 내용을 입력하면 답변을 내 문의 내역에서 확인할 수 있어요.
       </DialogDescription>
 
-      <Link
-        href={ROUTES.comingSoon}
-        className="my-6 flex items-center justify-between rounded bg-accent px-3 py-2 text-xs text-[#555]"
-      >
-        <span className="flex items-center gap-1">
-          <Info aria-hidden className="size-4 text-primary" />
-          <span className="text-[#222]">기업회원</span>이신가요?
-        </span>
-        <span className="mr-3 underline">비즈니스 문의하기</span>
-      </Link>
-
       {posting && type === "JOB_POSTING" && (
-        <p className="mb-6 rounded border border-[#eee] bg-[#fafafa] px-4 py-3 text-sm text-[#555]">
-          <span className="block text-xs text-[#888]">신고할 공고</span>
-          <span className="mt-0.5 block font-medium text-[#222]">{posting.title}</span>
+        <p className="mb-4 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
+          <span className="block text-xs text-[#8a8c95]">신고할 공고</span>
+          <span className="mt-0.5 block font-medium text-[#1c1d22]">{posting.title}</span>
         </p>
       )}
 
@@ -195,15 +186,15 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
           value={type}
           onChange={(event) => setType(event.target.value as InquiryType)}
           className={cn(
-            "h-12 w-full rounded border border-[#ddd] bg-white px-4",
-            type ? "text-[#222]" : "text-[#999]",
+            "h-9 w-full rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]",
+            type ? "text-[#1c1d22]" : "text-[#8a8c95]",
           )}
         >
           <option value="" disabled>
             문의 유형을 선택하세요
           </option>
           {INQUIRY_TYPES.map((item) => (
-            <option key={item} value={item} className="text-[#222]">
+            <option key={item} value={item} className="text-[#1c1d22]">
               {INQUIRY_TYPE_LABEL[item]}
             </option>
           ))}
@@ -216,12 +207,12 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
           value={content}
           maxLength={5000}
           onChange={(event) => setContent(event.target.value)}
-          className="h-40 w-full resize-none rounded border border-[#ddd] px-4 py-3 text-[#222] focus:border-navy focus:outline-none"
+          className="h-36 w-full resize-none rounded-md border border-[#e2e2de] px-3 py-2 text-[13px] leading-6 text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
         />
       </Field>
 
       <Field label="이메일 (선택)" htmlFor="inquiry-email">
-        <div className="flex h-12 items-center rounded border border-[#ddd] px-4 focus-within:border-navy">
+        <div className="flex h-9 items-center rounded-md border border-[#e2e2de] px-3 focus-within:border-[#1c1d22] hover:border-[#c9c9c4]">
           <input
             id="inquiry-email"
             type="email"
@@ -229,7 +220,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             maxLength={255}
             onChange={(event) => setEmailOverride(event.target.value)}
             placeholder="답변 등록 안내를 받을 이메일을 입력하세요."
-            className="w-full text-[#222] placeholder:text-[#999] focus:outline-none"
+            className="w-full text-[13px] text-[#1c1d22] placeholder:text-[#8a8c95] focus:outline-none"
           />
           {email && (
             <button type="button" aria-label="이메일 지우기" onClick={() => setEmailOverride("")}>
@@ -237,14 +228,14 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             </button>
           )}
         </div>
-        <p className="mt-2 text-sm text-[#777]">
+        <p className="mt-1.5 text-xs text-[#8a8c95]">
           가입한 이메일을 미리 채워 두었어요. 답변이 등록되면 서비스 알림과 함께 이 이메일로 안내
           메일(답변 내용 제외)을 보내 드려요. 이메일을 지우면 안내 메일은 받지 않아요.
         </p>
       </Field>
 
-      <div className="mb-6">
-        <p className="mb-2.5 font-medium text-[#333]">파일첨부</p>
+      <div className="mb-4">
+        <p className="mb-1.5 text-[13px] font-medium text-[#5c5e68]">파일첨부</p>
         <AttachmentPicker
           files={files}
           onChange={(next) => {
@@ -254,7 +245,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
           onError={setError}
           disabled={pending}
         />
-        <p className="mt-3 text-sm text-[#777]">
+        <p className="mt-1.5 text-xs text-[#8a8c95]">
           · PNG·JPEG·GIF·WebP 이미지만 {INQUIRY_ATTACHMENT.maxCount}개까지, 각 2MB 이하로 첨부할 수
           있어요.
         </p>
@@ -262,7 +253,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
 
       <div>
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-medium text-[#333] after:text-[#e5484d] after:content-['_*']">
+          <span className="text-[13px] font-medium text-[#5c5e68] after:text-[#b0452f] after:content-['_*']">
             개인정보 수집 동의 및 이용안내
           </span>
           <button
@@ -270,17 +261,17 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
             role="checkbox"
             aria-checked={agreed}
             onClick={() => setAgreed(!agreed)}
-            className="flex items-center gap-2 text-sm text-[#333]"
+            className="flex items-center gap-2 text-[13px] text-[#1c1d22]"
           >
             <CircleCheck
               aria-hidden
-              className={cn("size-5", agreed ? "fill-primary text-white" : "text-[#bbb]")}
+              className={cn("size-5", agreed ? "fill-primary text-white" : "text-[#b5b6bb]")}
             />
             동의합니다
           </button>
         </div>
-        <div className="h-[120px] overflow-y-auto rounded border border-[#ddd] px-4 py-3 text-sm leading-relaxed text-[#555]">
-          <p className="mb-3 text-base font-bold text-[#222]">
+        <div className="h-[120px] overflow-y-auto rounded-md border border-[#ececea] px-3.5 py-2.5 text-xs leading-relaxed text-[#5c5e68]">
+          <p className="mb-2 text-xs font-semibold text-[#1c1d22]">
             [필수] 개인정보 수집 및 이용에 관한 안내
           </p>
           <p>
@@ -300,7 +291,10 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
       </div>
 
       {error && (
-        <p role="alert" className="mt-6 rounded bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p
+          role="alert"
+          className="mt-4 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {error}
         </p>
       )}
@@ -308,7 +302,7 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
       <button
         type="submit"
         disabled={!canSubmit}
-        className="mt-8 h-12 w-full rounded bg-primary font-medium text-white disabled:bg-[#bbb]"
+        className="mt-5 h-9 w-full rounded-md bg-[#1c1d22] text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
       >
         {pending ? "보내는 중..." : "보내기"}
       </button>
@@ -328,12 +322,12 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="mb-6">
+    <div className="mb-4">
       <label
         htmlFor={htmlFor}
         className={cn(
-          "mb-2 block font-medium text-[#333]",
-          required && "after:text-[#e5484d] after:content-['_*']",
+          "mb-1.5 block text-[13px] font-medium text-[#5c5e68]",
+          required && "after:text-[#b0452f] after:content-['_*']",
         )}
       >
         {label}

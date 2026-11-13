@@ -7,6 +7,12 @@ export const ROUTES = {
   download: "/",
   /** 앱 홈(공고 검색·바로가기). 데스크톱 앱은 첫 화면에서 이곳으로 이동한다. */
   home: "/home",
+  /** 로그인 후 첫 화면. 지원을 상태별로 묶어 보여 준다. */
+  today: "/today",
+  /** 단추 한 번으로 문항 확인부터 입력까지 잇는 화면 */
+  applyRun: "/apply-run",
+  /** 담은 공고부터 입력 확인까지 모든 지원의 표 */
+  status: "/status",
   calendar: "/calendar",
   jobs: "/jobs",
   favorites: "/favorites",
@@ -17,10 +23,8 @@ export const ROUTES = {
   experiences: "/cover-letters/new",
   autoApply: "/auto-apply",
   careerProfile: "/career-profile",
-  roadmap: "/roadmap",
   companies: "/companies",
   recommend: "/recommend",
-  recommendCompany: "/recommend-company",
   community: "/community",
   /** 글을 쓴 뒤에는 새 글이 맨 위에 보이도록 최신순으로 연다. */
   communityLatest: "/community?sort=LATEST",
@@ -76,5 +80,4 @@ export const ROUTES = {
   adminAiUsage: "/admin/ai-usage",
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
-  comingSoon: "/coming-soon",
 } as const;

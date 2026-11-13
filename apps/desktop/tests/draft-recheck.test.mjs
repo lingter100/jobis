@@ -60,7 +60,7 @@ test('read-only network policy excludes keepLogin, upload, dictionary and save P
 test('old approval keys map to current repeated schools and canonical dates, never to answers by position',()=>{
   const state={config:{item:{childrenItemList:[{itemSn:141,sn:99,title:'대학교',activeStatus:'ACTIVE',childrenItemList:[
     {itemSn:1042,title:'학교명',questionType:'SEARCH',activeStatus:'ACTIVE',searchQuestion:{placeholder:'학교 검색'}},
-    {itemSn:1039,title:'재학기간',questionType:'DATE',activeStatus:'ACTIVE',dateQuestion:{questionDateType:'PERIOD',questionDateFormat:'YEAR_MONTH',contentList:[]}},
+    {itemSn:1039,title:'재학기간',questionType:'DATE',activeStatus:'ACTIVE',dateQuestion:{questionDateType:'PERIOD',questionDateFormat:'YEAR_MONTH',contentList:[{sortOrder:0,placeholder:'시작'},{sortOrder:1,placeholder:'종료'}]}},
   ]}]}},principal:{stepResumeItemAnswerDto:{basicInfoGroupAnswers:{name:'합성'}}},answer:{recruitNoticeSn:1,stepResumeItemAnswerDto:{collegeGroupAnswers:[0,1].map(i=>({academy:{academyCodeName:{code:String(i+1),name:'합성학교 '+i}},enrollmentPeriod:{startDate:'2020-03-01',endDate:'2024-02-29'}}))}}};
   const paths=[0,1].flatMap(i=>[`collegeGroupAnswers.${i}.academy.academyCodeName`,`collegeGroupAnswers.${i}.enrollmentPeriod.startDate`,`collegeGroupAnswers.${i}.enrollmentPeriod.endDate`]);
   const approval={after:{fields:paths.map(p=>({key:'mrs-'+mrsHash(p).slice(0,24),kind:'TEXT'}))}},preparation={adapterId:'mrs-step.v1',sectorId:'2',questions:[]},target=mrsTarget('https://wins21.recruiter.co.kr/v1/applicant/resume-form/1?step=2');

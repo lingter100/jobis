@@ -9,8 +9,7 @@ import { ROUTES } from "@/constants/routes";
 import { fetchMembership, type AiTaskType, type Membership } from "@/features/membership/api";
 import { MembershipOrders } from "@/features/membership/components/MembershipOrders";
 
-const CARD =
-  "w-full max-w-[600px] rounded-2xl border border-[#e1e7ed] bg-white px-5 py-6 shadow-sm md:px-8 md:py-8";
+const CARD = "w-full max-w-[640px] border-b border-[#ececea] px-5 py-6";
 
 const TASK_LABELS: Record<AiTaskType, string> = {
   DRAFT: "AI 초안",
@@ -58,38 +57,38 @@ export function MembershipCard({ memberId }: { memberId: number }) {
   return (
     <section aria-labelledby="account-membership-heading" className={CARD}>
       <div className="flex items-center justify-between gap-3">
-        <h2 id="account-membership-heading" className="text-xl font-bold text-[#222]">
+        <h2 id="account-membership-heading" className="text-[15px] font-semibold text-[#1c1d22]">
           멤버십
         </h2>
         {membership && (
           <span
             className={
               membership.plan === "PLUS"
-                ? "inline-flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary"
-                : "inline-flex items-center rounded-full bg-[#f2f4f7] px-3 py-1 text-sm font-semibold text-[#555]"
+                ? "inline-flex items-center gap-1 rounded-full bg-[#1c1d22] px-2.5 py-0.5 text-xs font-semibold text-white"
+                : "inline-flex items-center rounded-full bg-[#f1f1ee] px-2.5 py-0.5 text-xs font-semibold text-[#5c5e68]"
             }
           >
-            {membership.plan === "PLUS" && <Crown aria-hidden className="size-4" />}
+            {membership.plan === "PLUS" && <Crown aria-hidden className="size-3.5" />}
             {membership.plan}
           </span>
         )}
       </div>
 
       {!current && (
-        <p className="mt-6 text-sm text-[#777]" role="status">
+        <p className="mt-4 text-[13px] text-[#8a8c95]" role="status">
           멤버십 정보를 불러오는 중입니다.
         </p>
       )}
 
       {current?.error && (
-        <div className="mt-6 flex items-center justify-between gap-3 rounded-lg bg-red-50 px-4 py-3">
-          <p className="text-sm text-red-700" role="alert">
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2">
+          <p className="text-[13px] text-[#b0452f]" role="alert">
             {current.error}
           </p>
           <button
             type="button"
             onClick={() => setReloadKey((key) => key + 1)}
-            className="shrink-0 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50"
+            className="h-8 shrink-0 rounded-md border border-[#d8d8d4] bg-white px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             다시 시도
           </button>
@@ -98,26 +97,28 @@ export function MembershipCard({ memberId }: { memberId: number }) {
 
       {membership && (
         <>
-          <p className="mt-4 text-sm text-[#555]">
+          <p className="mt-3 text-[13px] text-[#5c5e68]">
             {membership.plan === "PLUS" && membership.plusEndsAt
               ? `PLUS 이용 중입니다. ${DATE_TIME.format(new Date(membership.plusEndsAt))}까지 이용할 수 있습니다.`
               : "FREE 등급입니다. 아래 횟수만큼 매일 AI 초안·첨삭을 사용할 수 있습니다."}
           </p>
 
-          <ul className="mt-5 space-y-4">
+          <ul className="mt-4 space-y-3.5">
             {membership.usage.map((item) => {
               const remaining = Math.max(item.limit - item.used, 0);
               const percent = item.limit > 0 ? Math.min((item.used / item.limit) * 100, 100) : 100;
               return (
                 <li key={item.taskType}>
-                  <div className="flex items-baseline justify-between text-sm">
-                    <span className="font-semibold text-[#333]">{TASK_LABELS[item.taskType]}</span>
-                    <span className="text-[#555]">
+                  <div className="flex items-baseline justify-between text-[13px]">
+                    <span className="font-semibold text-[#1c1d22]">
+                      {TASK_LABELS[item.taskType]}
+                    </span>
+                    <span className="text-[#5c5e68]">
                       오늘 {item.used} / {item.limit}회 · 남은 {remaining}회
                     </span>
                   </div>
                   <div
-                    className="mt-2 h-2 overflow-hidden rounded-full bg-[#eef2f6]"
+                    className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#f1f1ee]"
                     role="progressbar"
                     aria-label={`${TASK_LABELS[item.taskType]} 오늘 사용량`}
                     aria-valuemin={0}
@@ -125,7 +126,7 @@ export function MembershipCard({ memberId }: { memberId: number }) {
                     aria-valuenow={Math.min(item.used, item.limit)}
                   >
                     <div
-                      className={remaining === 0 ? "h-full bg-red-400" : "h-full bg-primary"}
+                      className={remaining === 0 ? "h-full bg-[#b0452f]" : "h-full bg-[#1c1d22]"}
                       style={{ width: `${percent}%` }}
                     />
                   </div>
@@ -134,20 +135,18 @@ export function MembershipCard({ memberId }: { memberId: number }) {
             })}
           </ul>
 
-          <p className="mt-4 text-xs text-[#777]">
+          <p className="mt-4 text-xs leading-5 text-[#8a8c95]">
             오늘 사용량은 한국 시간 0시({DATE_TIME.format(new Date(membership.resetsAt))})에
             초기화됩니다. AI 결과를 받은 요청과, AI가 답했지만 분량·형식 조건에 맞지 않아 실패한
             요청이 횟수에 포함됩니다. 연결 실패처럼 AI에 닿지 못한 요청은 포함되지 않습니다.
           </p>
 
-          <Button asChild className="mt-5 h-11 w-full">
+          <Button asChild className="mt-4 h-9">
             <Link href={ROUTES.membership}>
               {membership.plan === "PLUS" ? "PLUS 이용권 연장" : "PLUS 이용권 구매"}
             </Link>
           </Button>
-          <p className="mt-2 text-center text-xs text-[#777]">
-            테스트 결제이며 실제로 청구되지 않습니다.
-          </p>
+          <p className="mt-2 text-xs text-[#8a8c95]">테스트 결제이며 실제로 청구되지 않습니다.</p>
         </>
       )}
 
