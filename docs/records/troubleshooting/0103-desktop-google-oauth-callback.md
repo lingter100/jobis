@@ -43,8 +43,9 @@ Windows PC 앱의 로그인 화면에서 Google 로그인을 누르면 다음 �
 - Google access token·refresh token은 저장하거나 렌더러에 전달하지 않고, Jobis main frame·origin을 확인한 IPC로 ID 토큰만 기존 인증 처리에 전달했다.
 - API는 웹과 데스크톱 client ID 두 audience를 허용했다.
 - 배포 검사는 두 client ID가 없거나 형식이 잘못되면 실패하도록 변경했다.
+- 2026-11-13 SSH로 `/etc/jobis/dev.env`와 `/etc/jobis/prod.env`를 실제 확인했다. 두 데스크톱 client ID는 형식이 유효하고 서로 같았으며, 파일 권한은 기존 `640 root:jobis-builder`를 유지했다. 값 자체는 출력하거나 기록하지 않았다.
 
-관련 구현 커밋은 desktop `47f616d0`, web `0800c4f3`, API `6ef3c7b8`, infra `c8b396b1`이다. [Draft MR !278](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/278)은 이 기록을 포함하며 Google Cloud 설정과 실제 로그인 확인 전까지 병합하지 않는다.
+관련 구현 커밋은 desktop `47f616d0`, web `0800c4f3`, API `6ef3c7b8`, infra `c8b396b1`이다. [MR !278](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/278)은 이 기록을 포함한다. 서버 설정은 확인했으며 실제 Google 계정 로그인은 develop 배포와 새 PC 앱 게시 뒤 검증한다.
 
 ## 재발 방지
 
