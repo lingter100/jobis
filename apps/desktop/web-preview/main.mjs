@@ -218,7 +218,7 @@ if (!app.requestSingleInstanceLock()) {
           frame: false, transparent: true, hasShadow: false,
           resizable: false, maximizable: false, minimizable: false,
           fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
-          show: false, title: "Jobis 다람쥐",
+          show: false, title: "Jobis 비스람쥐",
           webPreferences: {
             preload: join(app.getAppPath(), "preload.cjs"),
             session: webSession,
@@ -278,19 +278,19 @@ if (!app.requestSingleInstanceLock()) {
             Menu.buildFromTemplate([
               { label: "Jobis 열기", click: showMain },
               {
-                label: "다람쥐 보이기",
+                label: "비스람쥐 보이기",
                 type: "checkbox",
                 checked: mode !== "hidden",
                 click: (item) => petControl.setMode(item.checked ? shown : "hidden"),
               },
               {
-                label: "다람쥐 작게 보기",
+                label: "비스람쥐 작게 보기",
                 type: "checkbox",
                 checked: shown === "mini",
                 enabled: mode !== "hidden",
                 click: (item) => petControl.setMode(item.checked ? "mini" : "full"),
               },
-              { label: "다람쥐 자리 되돌리기", click: () => petControl.resetPosition() },
+              { label: "비스람쥐 자리 되돌리기", click: () => petControl.resetPosition() },
               { type: "separator" },
               { label: "종료", click: () => app.quit() },
             ]),
