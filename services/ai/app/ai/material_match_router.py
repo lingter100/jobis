@@ -15,9 +15,11 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .material_selection_protocol import messages, selection_schema, validate_selection
+from .model_gate import ModelGate
 
 router = APIRouter()
-_slot = asyncio.Semaphore(1)
+# 자동 입력의 모델 호출 전체가 함께 쓰는 문. 동시 실행 수와 대기는 model_gate에서 정한다.
+_slot = ModelGate()
 
 
 def local_endpoint(value):
@@ -212,11 +214,9 @@ async def suggest(request: Request, response: Response):
     if any(value != backend for value in backends[1:]):
         raise HTTPException(422, "MATERIAL_MIXED_BACKENDS_UNSUPPORTED",
                             headers={"X-Material-Model-Requests": "0"})
-    if _slot.locked():
-        raise HTTPException(429, "MATERIAL_MODEL_BUSY")
     requests = ModelRequests()
     try:
-        async with _slot, asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+        async with _slot.use("MATERIAL_MODEL_BUSY"), asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             values = [{"field_ref": item.field_ref,
                        "material_ref": await select_with_policy(client, backend.endpoint, backend.model, item, policy, requests)} for item in batch.items]
     except MaterialContextExceeded as error:

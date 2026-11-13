@@ -303,13 +303,15 @@ def test_preflight_errors_report_zero_generation_calls(setup, monkeypatch, error
         assert response.headers['x-web-action-max-tokens'] == '8192'
 
 
-def test_material_backend_slot_busy_never_starts_second_inference(setup, monkeypatch):
-    class Busy:
-        def locked(self):
-            return True
-    monkeypatch.setattr(module, "_slot", Busy())
+def test_model_gate_full_rejects_without_starting_inference(setup, monkeypatch):
+    # 실행 자리도 대기 자리도 없으면 모델을 부르지 않고 429로 끝낸다.
+    from app.ai.model_gate import ModelGate
+    gate = ModelGate(limit=1, wait=0, queue=0)
+    gate.running = 1
+    monkeypatch.setattr(module, "_slot", gate)
     response = setup[0].post(PATH, headers=setup[1], json=setup[2])
-    assert response.status_code == 429
+    assert response.status_code == 429 and response.json()["detail"] == "WEB_ACTION_MODEL_BUSY"
+    assert gate.running == 1 and gate.waiting == 0
 
 
 def test_main_app_registers_action_route_without_enabling_it(setup, monkeypatch):
