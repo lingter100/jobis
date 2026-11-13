@@ -4,12 +4,79 @@ import { useSyncExternalStore } from "react";
 
 declare global {
   interface Window {
+    readonly jobisAutomation?: {
+      status(): Promise<AutomationState>;
+      connect(): Promise<AutomationState>;
+      disconnect(): Promise<AutomationState>;
+      resumeDraft?(jobId:string): Promise<AutomationState>;
+      recoverInterruptedDraft?(jobId:string): Promise<AutomationState>;
+      interruption?(jobId:string): Promise<InputInterruption>;
+      genericPause?(jobId:string):Promise<{available:boolean;browserPreserved:boolean;persisted:false;expiresAt?:string;confirmedOperations?:number}>;
+      resumeGeneric?(jobId:string):Promise<AutomationState>;
+      previewStatus?(): Promise<AutomationPreviewState>;
+      previewCapture?(request: AutomationPreviewRequest): Promise<AutomationPreviewCapture>;
+      interactionStatus?(): Promise<AutomationInteractionState>;
+      takeControl?(request: AutomationInteractionRequest): Promise<AutomationInteractionState>;
+      returnControl?(request: AutomationInteractionRequest): Promise<AutomationInteractionState>;
+    };
     readonly jobisDesktop?: {
       readonly isDesktop: true;
       readonly version: string;
+      startGoogleSignIn?(): Promise<DesktopGoogleSignInResult>;
+      cancelGoogleSignIn?(): Promise<{ cancelled: boolean }>;
     };
   }
 }
+
+export type AutomationState = {
+  state: string;
+  message: string;
+  connectionCode: string;
+  ownerId: string;
+  lastJob: string;
+};
+
+export type AutomationPreviewRequest = { previewId: string; jobId: string; revision: number };
+export type AutomationPreviewAvailable = AutomationPreviewRequest & {
+  available: true;
+  kind: "generic_input" | "generic_question";
+  phase: "observing" | "thinking" | "applying" | "reading_back" | "waiting_user" | "authentication";
+  captureAllowed: boolean;
+};
+export type AutomationPreviewState = { available: false } | AutomationPreviewAvailable;
+export type AutomationPreviewCapture = AutomationPreviewAvailable & { capturedAt: string; imageDataUrl: string };
+
+export type AutomationInteractionRequest = { jobId: string; controlId: string; revision: number };
+export type AutomationInteractionAvailable = AutomationInteractionRequest & {
+  available: true;
+  kind: "generic_input" | "generic_question";
+  state: "ai_running" | "paused" | "pause_requested" | "user_control" | "resuming" | "needs_review" | "closed";
+  executionPaused?: boolean;
+  reasonCode?: string;
+};
+export type AutomationInteractionState = {
+  available: false;
+  reasonCode?: string;
+  jobId?: string;
+  controlId?: string;
+  revision?: number;
+  kind?: AutomationInteractionAvailable["kind"];
+  state?: AutomationInteractionAvailable["state"];
+  executionPaused?: boolean;
+} | AutomationInteractionAvailable;
+
+export type InputInterruption = {
+  source: 'protected_values'|'receipts_only'|'none';
+  confirmedFieldCount: number;
+  transferredFileCount: number;
+  valuesPreserved: boolean;
+  automaticReplayAllowed: false;
+  persistence: 'unverified';
+};
+
+export type DesktopGoogleSignInResult =
+  | { ok: true; credential: string }
+  | { ok: false; code: string };
 
 // preload가 화면 실행 전에 고정하는 값이다. 인증·자동화 권한 판단에는 사용하지 않는다.
 const subscribe = () => () => {};

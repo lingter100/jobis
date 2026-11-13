@@ -1,97 +1,43 @@
+import { ArrowUpRight, BriefcaseBusiness, Building2, FileText, Sparkles, Star } from "lucide-react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Info } from "lucide-react";
-
 import { ROUTES } from "@/constants/routes";
-import { WEEKDAY_NAMES_KO, dayKey } from "@/features/recruit-calendar/calendar";
-import { cn } from "@/lib/utils";
 
-type CalendarSidePanelProps = {
-  monthLabel: string;
-  month: number;
-  weeks: Date[][];
-  /** 본문에 보이는 주 (미니 달력에 테두리로 표시) */
-  visibleWeeks: Set<number>;
-  todayKey: string;
-  onPrev: () => void;
-  onNext: () => void;
-};
+const links = [
+  { label: "채용공고", href: ROUTES.calendar, Icon: BriefcaseBusiness },
+  { label: "AI 맞춤공고", href: ROUTES.recommend, Icon: Sparkles },
+  { label: "기업정보", href: ROUTES.companies, Icon: Building2 },
+  { label: "스크랩", href: ROUTES.favorites, Icon: Star },
+  { label: "지원관리", href: ROUTES.coverLetters, Icon: FileText },
+];
 
-/** PC 왼쪽 패널: 미니 달력 → TIP → 광고 자리 */
-export function CalendarSidePanel({
-  monthLabel,
-  month,
-  weeks,
-  visibleWeeks,
-  todayKey,
-  onPrev,
-  onNext,
-}: CalendarSidePanelProps) {
+export function CalendarSidePanel() {
   return (
-    <div className="flex w-[250px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-[#ddd] px-3 py-5">
-      <div>
-        <div className="flex items-center justify-between px-3">
-          <button type="button" aria-label="이전 달" onClick={onPrev}>
-            <ChevronLeft aria-hidden className="size-5 text-[#555]" />
-          </button>
-          <span className="text-lg text-[#333]">{monthLabel}</span>
-          <button type="button" aria-label="다음 달" onClick={onNext}>
-            <ChevronRight aria-hidden className="size-5 text-[#555]" />
-          </button>
-        </div>
-        <div className="mt-4 grid grid-cols-7 bg-ivory py-1 text-center text-sm text-[#555]">
-          {WEEKDAY_NAMES_KO.map((name) => (
-            <span key={name}>{name}</span>
-          ))}
-        </div>
-        <div className="mt-1 flex flex-col">
-          {weeks.map((week, index) => (
-            <div
-              key={dayKey(week[0])}
-              className={cn(
-                "grid grid-cols-7 rounded-full border border-transparent py-0.5 text-center text-sm",
-                visibleWeeks.has(index) && "border-primary",
-              )}
-            >
-              {week.map((date) => (
-                <span
-                  key={dayKey(date)}
-                  className={cn(
-                    "mx-auto flex size-7 items-center justify-center rounded-full",
-                    date.getUTCMonth() === month ? "text-[#555]" : "text-[#bbb]",
-                    dayKey(date) === todayKey && "border border-primary text-primary",
-                  )}
-                >
-                  {date.getUTCDate()}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-lg border border-mint bg-mint/15 px-4 py-3">
-        <p className="flex items-center gap-1 text-sm text-[#333]">
-          <Info aria-hidden className="size-4 text-mint" />
-          TIP - 관심 기업
-        </p>
-        <p className="mt-1 text-[13px] leading-[18px] text-[#555]">
-          관심 있는 기업의 공고를 놓치지 않게 알림을 설정하세요 💡
-        </p>
-        <Link
-          href={ROUTES.comingSoon}
-          className="mt-1 block text-right text-[13px] text-[#555] underline underline-offset-2"
-        >
-          바로가기
-        </Link>
-      </div>
-
-      {/* 광고 자리 */}
-      <div
-        aria-hidden
-        className="flex h-[320px] items-center justify-center rounded-lg border border-[#eee] bg-white text-sm text-[#bbb]"
+    <aside className="hidden border-r border-[#ececea] p-3 xl:block">
+      <nav aria-label="채용 메뉴" className="space-y-0.5">
+        {links.map(({ label, href, Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={href === ROUTES.calendar ? "page" : undefined}
+            className="flex h-8 items-center gap-2 rounded-[5px] px-2.5 text-[13px] text-[#5c5e68] hover:bg-[#f4f4f2] aria-[current=page]:bg-[#f1f1ee] aria-[current=page]:font-semibold aria-[current=page]:text-[#1c1d22]"
+          >
+            <Icon aria-hidden className="size-4 shrink-0" />
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <div className="my-3 border-t border-[#f0f0ee]" />
+      <Link
+        href={ROUTES.recommend}
+        className="flex items-end justify-between gap-2 rounded-md border border-[#d8d8d4] px-3 py-2.5 text-[13px] leading-5 font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
       >
-        광고
-      </div>
-    </div>
+        <span>
+          내 경험에 맞는
+          <br />
+          채용공고 추천
+        </span>
+        <ArrowUpRight aria-hidden className="size-4 shrink-0 text-[#8a8c95]" />
+      </Link>
+    </aside>
   );
 }

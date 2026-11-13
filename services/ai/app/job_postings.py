@@ -83,6 +83,7 @@ PLACEHOLDER_YEAR = 1990
 
 INTERN = re.compile(r"인턴|Intern", re.IGNORECASE)
 CONTRACT = re.compile(r"계약직|기간제|비정규|촉탁|파견|대체\s*인력|육아\s*휴직\s*대체")
+REGULAR = re.compile(r"(?<!비)정규직|무기\s*계약직|공무직")
 
 
 def _raw(text):
@@ -170,10 +171,14 @@ def employment_types(source, raw_text, title, raw):
         out.append("신입")
     if career.C in sets:
         out.append("경력")
-    text = " ".join([title or "", str(raw.get("recrutSeNm") or ""), str(raw.get("hireTypeNmLst") or "")])
-    if INTERN.search(text):
+    fields = [raw.get(key) for key in ("recrutSeNm", "hireTypeNmLst", "employmentType", "employmentTypeName", "hireType", "empTpNm")]
+    text = " ".join([title or "", *[str(value) for value in fields if value]])
+    codes = set(re.findall(r"[A-Z_]+", text))
+    if REGULAR.search(re.sub(r"정규직\s*전환(?:형|가능|기회|검토)?", "", text)) or "FULL_TIME" in codes:
+        out.append("정규직")
+    if INTERN.search(text) or codes & {"INTERN", "INTERN_SHIP", "INTERNSHIP"}:
         out.append("인턴")
-    if CONTRACT.search(text):
+    if CONTRACT.search(re.sub(r"무기\s*계약직", "", text)) or codes & {"CONTRACTOR", "TEMPORARY", "CONTRACT"}:
         out.append("계약직")
     return out
 
@@ -226,6 +231,12 @@ def to_job_posting(row):
     """postings 표 한 줄 → JobPosting(dict). 날짜가 전혀 없으면 None."""
     row_id, source, source_id, title, org, url, provider, posted, due, raw_text, first_seen, _ = row
     raw = _raw(raw_text)
+    from collector.posting_metadata import original_apply_url
+    from collector.application_resolver import destination, stored
+    resolution = stored(raw)
+    url = destination(raw,original_apply_url(source,raw) or url)
+    from collector.application_links import reviewed_closed, reviewed_url
+    url = reviewed_url(f"{source}-{source_id}-1",clean_company(org or provider),url)
     start = _date(posted)
     if start and start.year < PLACEHOLDER_YEAR:
         start = None
@@ -274,6 +285,8 @@ def to_job_posting(row):
             # 묶인 공고에서 필터가 직무 단위로 거를 수 있게 신입·경력처럼 여럿이면 모두 남긴다
             "employmentTypes": types,
             "applyUrl": url or "",
+            "applicationClosed": bool(resolution and resolution.get("status")=="closed") or reviewed_closed(f"{source}-{source_id}-1",clean_company(org or provider)),
+            "applicationLinkStatus": resolution.get("status") if resolution else "pending",
             "startAt": _iso(start),
             "endAt": _iso(end, end=True, time=end_time) if end else _iso(start, end=True),
             "isRolling": rolling,
@@ -320,14 +333,14 @@ def _priority(source):
     return SOURCE_PRIORITY.index(s) if s in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
 
 
-EMPLOYMENT_ORDER = ["신입", "경력", "인턴", "계약직"]
+EMPLOYMENT_ORDER = ["신입", "경력", "정규직", "인턴", "계약직"]
 
 
 def _position_type(types):
     """직무 하나의 고용 형태. "체험형 청년인턴"처럼 신입 대상 인턴은 인턴으로 보인다."""
     if "인턴" in types:
         return "인턴"
-    return next((t for t in EMPLOYMENT_ORDER if t in types), "신입")
+    return next((t for t in EMPLOYMENT_ORDER if t in types), "")
 
 
 def merge_group(rows):
@@ -342,6 +355,12 @@ def merge_group(rows):
         specific = next((p["applyUrl"] for r, p in converted[1:] if r[1] not in GENERIC_URL_SOURCES and p["applyUrl"]), None)
         if specific:
             rep["applyUrl"] = rep["positions"][0]["applyUrl"] = specific
+    # 같은 공고의 출처 중 실제 확인한 접수처가 있으면 대표 출처와 별개로 우선한다.
+    direct = next((p for _,p in converted if p['positions'][0].get('applicationLinkStatus') in {'resolved','platform','located','closed'}),None)
+    if direct:
+        for field in ('applyUrl','applicationLinkStatus','applicationClosed'):
+            if field in direct['positions'][0]:rep['positions'][0][field]=direct['positions'][0][field]
+        rep['applyUrl']=direct['applyUrl']
     types = {t for _, p in converted for t in p["employmentTypes"]}
     rep["employmentTypes"] = [t for t in EMPLOYMENT_ORDER if t in types]
     rep["positions"][0].update(employmentType=_position_type(rep["employmentTypes"]),
@@ -574,9 +593,16 @@ def list_job_postings(con: sqlite3.Connection, since: date | None = None, until:
     _fill_company_types(items, rows)
     _count_questions(con, items)
     items = bundle(items)
+    from collector import employer_homepages
+    search_labels = employer_homepages.posting_search_labels(con)
     for p in items:
         p["questionCount"] = sum(pos["questionCount"] for pos in p["positions"])
+        aliases = search_labels.get(employer_homepages.key(p["companyName"]))
+        if aliases:
+            p["companySearchNames"] = aliases
     items.sort(key=lambda p: (p["startAt"], p["companyName"]))
+    from collector import company_logos
+    company_logos.attach(con, items)
     return items
 
 

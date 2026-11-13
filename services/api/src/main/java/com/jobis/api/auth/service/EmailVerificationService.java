@@ -45,7 +45,7 @@ public class EmailVerificationService {
     this.transaction = new TransactionTemplate(transactionManager);
   }
 
-  public void request(Long memberId) {
+  public RequestResult request(Long memberId) {
     if (!properties.enabled()) {
       throw new AuthException(
           HttpStatus.SERVICE_UNAVAILABLE,
@@ -60,6 +60,7 @@ public class EmailVerificationService {
       transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
       throw exception instanceof AuthException ? exception : unavailable();
     }
+    return new RequestResult(pending.expiresAt(), pending.resendAvailableAt());
   }
 
   @Transactional
@@ -70,9 +71,13 @@ public class EmailVerificationService {
             .findByTokenHashForUpdate(tokenService.hash(rawToken))
             .orElseThrow(this::invalidToken);
     Member member = verification.getMember();
-    if (verification.getConsumedAt() != null
-        || !verification.getExpiresAt().isAfter(now)
-        || member.getStatus() != MemberStatus.ACTIVE
+    if (verification.getConsumedAt() != null) {
+      throw alreadyUsedToken();
+    }
+    if (!verification.getExpiresAt().isAfter(now)) {
+      throw expiredToken();
+    }
+    if (member.getStatus() != MemberStatus.ACTIVE
         || member.getDeletedAt() != null
         || !verification.getEmailSnapshot().equalsIgnoreCase(member.getEmail())) {
       throw invalidToken();
@@ -124,14 +129,16 @@ public class EmailVerificationService {
 
     String rawToken = tokenService.createToken();
     String tokenHash = tokenService.hash(rawToken);
+    Instant expiresAt = now.plus(properties.tokenDuration());
     verificationRepository.saveAndFlush(
         new MemberEmailVerification(
-            member,
-            member.getEmail(),
-            tokenHash,
-            now,
-            now.plus(properties.tokenDuration())));
-    return new PendingVerification(member.getEmail(), rawToken, tokenHash);
+            member, member.getEmail(), tokenHash, now, expiresAt));
+    return new PendingVerification(
+        member.getEmail(),
+        rawToken,
+        tokenHash,
+        expiresAt,
+        now.plus(properties.resendCooldown()));
   }
 
   private void consume(String tokenHash) {
@@ -148,8 +155,22 @@ public class EmailVerificationService {
   private AuthException invalidToken() {
     return new AuthException(
         HttpStatus.BAD_REQUEST,
-        "INVALID_OR_EXPIRED_VERIFICATION_TOKEN",
-        "이메일 인증 링크가 올바르지 않거나 만료되었습니다.");
+        "INVALID_EMAIL_VERIFICATION_TOKEN",
+        "이메일 인증 링크가 올바르지 않습니다.");
+  }
+
+  private AuthException expiredToken() {
+    return new AuthException(
+        HttpStatus.GONE,
+        "EMAIL_VERIFICATION_TOKEN_EXPIRED",
+        "이메일 인증 링크가 만료되었습니다.");
+  }
+
+  private AuthException alreadyUsedToken() {
+    return new AuthException(
+        HttpStatus.CONFLICT,
+        "EMAIL_VERIFICATION_TOKEN_ALREADY_USED",
+        "이미 사용한 이메일 인증 링크입니다.");
   }
 
   private static AuthException unavailable() {
@@ -159,5 +180,12 @@ public class EmailVerificationService {
         "인증 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요.");
   }
 
-  private record PendingVerification(String email, String rawToken, String tokenHash) {}
+  public record RequestResult(Instant expiresAt, Instant resendAvailableAt) {}
+
+  private record PendingVerification(
+      String email,
+      String rawToken,
+      String tokenHash,
+      Instant expiresAt,
+      Instant resendAvailableAt) {}
 }

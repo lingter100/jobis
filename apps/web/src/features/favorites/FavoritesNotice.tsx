@@ -11,20 +11,23 @@ export function FavoritesNotice() {
     return (
       <div
         role="alert"
-        className="flex flex-wrap items-center gap-3 bg-red-50 px-4 py-2 text-sm text-red-800"
+        className="flex flex-wrap items-center gap-3 bg-[#fbeeea] px-5 py-2 text-[13px] text-[#b0452f]"
       >
         <span>{state.error || "로그인 상태를 확인하지 못했습니다."}</span>
-        <button className="underline" onClick={() => void state.refresh()}>
+        <button
+          className="font-semibold underline underline-offset-[3px]"
+          onClick={() => void state.refresh()}
+        >
           즐겨찾기 새로고침
         </button>
-        <Link href={ROUTES.auth} className="underline">
+        <Link href={ROUTES.auth} className="font-semibold underline underline-offset-[3px]">
           로그인 확인
         </Link>
       </div>
     );
   if (state.authStatus === "loading" || state.status === "loading")
     return (
-      <p role="status" className="px-4 py-2 text-sm text-[#777]">
+      <p role="status" className="px-5 py-2 text-[13px] text-[#8a8c95]">
         즐겨찾기 상태를 확인하는 중입니다…
       </p>
     );

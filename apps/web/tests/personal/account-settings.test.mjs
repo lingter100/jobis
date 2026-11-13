@@ -21,6 +21,7 @@ function load(source, additions = {}) {
 }
 
 const apiSource = "../../src/features/account/api.ts";
+const passwordAccessSource = "../../src/features/account/password-access.ts";
 
 test("계정 조회는 세션과 캐시 방지를 사용한다", async () => {
   const calls = [];
@@ -139,6 +140,33 @@ test("이메일 인증·비밀번호 변경·탈퇴는 CSRF 보호된 실제 API
   for (const write of writes) assert.equal(write.options.headers["X-XSRF-TOKEN"], "csrf-token");
 });
 
+test("이메일 인증 발송은 서버의 만료·재발송 가능 시각을 반환한다", async () => {
+  const calls = [];
+  const responseBody = {
+    expiresAt: "2026-10-29T10:30:00Z",
+    resendAvailableAt: "2026-10-29T10:01:00Z",
+  };
+  const { accountApi } = load(apiSource, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/csrf")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token: "csrf-token", headerName: "X-XSRF-TOKEN" }),
+        };
+      }
+      return { ok: true, status: 202, json: async () => responseBody };
+    },
+  });
+
+  const result = await accountApi.requestEmailVerification(new AbortController().signal);
+
+  assert.deepEqual(result, responseBody);
+  assert.match(calls[1].url, /account\/email-verification$/);
+  assert.equal(calls[1].options.headers["X-XSRF-TOKEN"], "csrf-token");
+});
+
 test("내 계정 화면은 실제 계정 상태와 후속 보안 경로를 사용한다", () => {
   const source = readFileSync(
     new URL("../../src/features/account/components/AccountSettings.tsx", import.meta.url),
@@ -146,16 +174,36 @@ test("내 계정 화면은 실제 계정 상태와 후속 보안 경로를 사�
   );
   assert.match(source, /profile\.emailVerified/);
   assert.match(source, /profile\.loginMethods/);
+  assert.match(source, /hasGoogleLogin/);
+  assert.match(source, /Jobis 로컬 비밀번호는 별도로 변경할 수 있습니다/);
   assert.match(source, /accountApi\.updateNickname/);
   assert.match(source, /loadFailure\?\.memberId === user\.id/);
   assert.match(source, /saveFeedback\?\.memberId === profile\.id/);
   assert.match(source, /profile\.id !== user\.id/);
   assert.match(source, /saveRequest\.current\.controller\.abort\(\)/);
   assert.match(source, /accountApi\.requestEmailVerification/);
+  assert.match(source, /resendRemainingSeconds/);
+  assert.match(source, /인증 메일 재발송/);
+  assert.match(source, /재발송까지/);
   assert.match(source, /ROUTES\.accountPassword/);
   assert.match(source, /ROUTES\.accountWithdrawal/);
   assert.doesNotMatch(source, /탈퇴 기능 준비 중/);
   assert.doesNotMatch(source, /이메일 가입/);
+});
+
+test("이메일 인증 화면은 완료·만료·잘못됨·사용 완료 상태를 구분한다", () => {
+  const source = readFileSync(
+    new URL("../../src/features/account/components/EmailVerificationConfirm.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /EMAIL_VERIFICATION_TOKEN_EXPIRED/);
+  assert.match(source, /INVALID_EMAIL_VERIFICATION_TOKEN/);
+  assert.match(source, /EMAIL_VERIFICATION_TOKEN_ALREADY_USED/);
+  assert.match(source, /인증 링크 만료/);
+  assert.match(source, /잘못된 인증 링크/);
+  assert.match(source, /이미 사용한 인증 링크/);
+  assert.match(source, /await refresh\(\)/);
+  assert.match(source, /내 계정에서 재발송/);
 });
 
 test("비밀번호와 탈퇴 화면은 실제 처리와 재인증 경계를 연결한다", () => {
@@ -168,10 +216,24 @@ test("비밀번호와 탈퇴 화면은 실제 처리와 재인증 경계를 연�
     "utf8",
   );
   assert.match(password, /accountApi\.changePassword/);
+  assert.match(password, /accountApi\.profile/);
+  assert.match(password, /resolvePasswordChangeAccess/);
+  assert.match(password, /if \(access === "google-only"\)/);
+  assert.match(password, /Google 로그인만 사용하므로 변경할 Jobis 비밀번호가 없습니다/);
+  assert.match(password, /Jobis 로컬 비밀번호만 변경하며 Google 계정/);
   assert.match(password, /모든 로그인 세션/);
   assert.match(withdrawal, /accountApi\.withdraw/);
   assert.match(withdrawal, /GoogleSignInButton/);
   assert.match(withdrawal, /커뮤니티 글·댓글과 신고 기록/);
   assert.doesNotMatch(password, /다음 구현 단계/);
   assert.doesNotMatch(withdrawal, /다음 구현 단계/);
+});
+
+test("비밀번호 변경 접근 정책은 로컬·Google 연결 방식을 구분한다", () => {
+  const { resolvePasswordChangeAccess } = load(passwordAccessSource);
+
+  assert.equal(resolvePasswordChangeAccess(["LOCAL"]), "local-only");
+  assert.equal(resolvePasswordChangeAccess(["GOOGLE"]), "google-only");
+  assert.equal(resolvePasswordChangeAccess(["LOCAL", "GOOGLE"]), "linked");
+  assert.equal(resolvePasswordChangeAccess([]), "unavailable");
 });

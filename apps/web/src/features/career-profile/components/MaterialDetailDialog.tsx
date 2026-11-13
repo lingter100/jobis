@@ -131,13 +131,13 @@ export function MaterialDetailDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <label className="flex min-w-0 items-center gap-2 text-sm">
-            <History className="size-4 shrink-0 text-[#7791a2]" aria-hidden />
+          <label className="flex min-w-0 items-center gap-2 text-[13px] text-[#5c5e68]">
+            <History className="size-4 shrink-0 text-[#8a8c95]" aria-hidden />
             <span className="shrink-0">파일 버전</span>
             <select
               aria-label="파일 버전"
               value={selected.id}
-              className="min-w-0 rounded-md border px-2 py-2"
+              className="h-9 min-w-0 rounded-md border border-[#e2e2de] bg-white px-2 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
               onChange={(event) => {
                 const version = versions.find((file) => file.id === event.target.value);
                 if (version) {
@@ -161,12 +161,15 @@ export function MaterialDetailDialog({
             {downloading ? "다운로드 중…" : "파일 다운로드"}
           </Button>
         </div>
-        <p className="text-xs break-all text-[#7e8e9a]">{selected.name}</p>
+        <p className="text-xs break-all text-[#8a8c95]">{selected.name}</p>
         {error && (
-          <div role="alert" className="rounded-lg bg-[#fff5f2] p-3 text-sm text-[#9b3c26]">
+          <div
+            role="alert"
+            className="rounded-md bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+          >
             {error}
             <button
-              className="ml-2 underline"
+              className="ml-2 font-semibold underline underline-offset-[3px]"
               disabled={downloading}
               onClick={() => {
                 setError("");
@@ -178,10 +181,10 @@ export function MaterialDetailDialog({
             </button>
           </div>
         )}
-        <div className="flex min-h-64 items-center justify-center overflow-hidden rounded-xl border border-[#e2e8ee] bg-[#f2f5f8]">
+        <div className="flex min-h-64 items-center justify-center overflow-hidden rounded-md border border-[#ececea] bg-[#f6f6f4]">
           {loading ? (
-            <div className="py-12 text-center text-sm text-[#7a8b98]" role="status">
-              <LoaderCircle className="mx-auto mb-3 size-6 animate-spin" aria-hidden />
+            <div className="py-12 text-center text-[13px] text-[#8a8c95]" role="status">
+              <LoaderCircle className="mx-auto mb-3 size-5 animate-spin" aria-hidden />
               미리보기를 불러오고 있어요.
             </div>
           ) : preview?.mime.startsWith("image/") ? (
@@ -200,48 +203,48 @@ export function MaterialDetailDialog({
               className="h-[48dvh] w-full bg-white"
             />
           ) : (
-            <p className="p-6 text-sm text-[#7a8b98]">파일 미리보기를 표시할 수 없습니다.</p>
+            <p className="p-6 text-[13px] text-[#8a8c95]">파일 미리보기를 표시할 수 없습니다.</p>
           )}
         </div>
         {selected.mimeType === "application/pdf" && (
-          <p className="text-xs text-[#7e8e9a]">
+          <p className="text-xs text-[#8a8c95]">
             브라우저에서 PDF 미리보기가 지원되지 않으면 파일 다운로드를 이용해 주세요.
           </p>
         )}
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <dl className="grid gap-3 border-t border-[#f0f0ee] pt-4 text-[13px] sm:grid-cols-2">
           {item.occurredOn && (
             <div>
-              <dt className="text-[#82929e]">{materialDateLabel(item.category)}</dt>
-              <dd className="mt-1">{item.occurredOn}</dd>
+              <dt className="text-xs text-[#8a8c95]">{materialDateLabel(item.category)}</dt>
+              <dd className="mt-0.5">{item.occurredOn}</dd>
             </div>
           )}
           {item.expiresOn && (
             <div>
-              <dt className="text-[#82929e]">만료일</dt>
-              <dd className="mt-1">{item.expiresOn}</dd>
+              <dt className="text-xs text-[#8a8c95]">만료일</dt>
+              <dd className="mt-0.5">{item.expiresOn}</dd>
             </div>
           )}
           {item.credentialNumber && (
             <div>
-              <dt className="text-[#82929e]">자격번호</dt>
-              <dd className="mt-1 break-all">{item.credentialNumber}</dd>
+              <dt className="text-xs text-[#8a8c95]">자격번호</dt>
+              <dd className="mt-0.5 break-all">{item.credentialNumber}</dd>
             </div>
           )}
           {item.description && (
             <div className="sm:col-span-2">
-              <dt className="text-[#82929e]">설명·메모</dt>
-              <dd className="mt-1 break-words whitespace-pre-wrap">{item.description}</dd>
+              <dt className="text-xs text-[#8a8c95]">설명·메모</dt>
+              <dd className="mt-0.5 break-words whitespace-pre-wrap">{item.description}</dd>
             </div>
           )}
           {link && (
             <div className="min-w-0 sm:col-span-2">
-              <dt className="text-[#82929e]">관련 링크</dt>
-              <dd className="mt-1">
+              <dt className="text-xs text-[#8a8c95]">관련 링크</dt>
+              <dd className="mt-0.5">
                 <a
                   href={link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="break-all text-primary underline"
+                  className="break-all underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
                 >
                   {link}
                 </a>

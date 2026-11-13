@@ -3,14 +3,15 @@ package com.jobis.api.auth.web;
 import com.jobis.api.auth.config.AuthProperties;
 import com.jobis.api.auth.service.AuthResult;
 import com.jobis.api.auth.service.AuthService;
+import com.jobis.api.auth.service.FindEmailService;
+import com.jobis.api.auth.service.PasswordResetService;
+import com.jobis.api.auth.service.SignupEmailVerificationService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -25,11 +26,25 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
   private final AuthService authService;
+  private final PasswordResetService passwordResetService;
+  private final SignupEmailVerificationService signupEmailVerificationService;
   private final AuthProperties properties;
+  private final SessionCookies sessionCookies;
+  private final FindEmailService findEmailService;
 
-  public AuthController(AuthService authService, AuthProperties properties) {
+  public AuthController(
+      AuthService authService,
+      PasswordResetService passwordResetService,
+      SignupEmailVerificationService signupEmailVerificationService,
+      AuthProperties properties,
+      SessionCookies sessionCookies,
+      FindEmailService findEmailService) {
     this.authService = authService;
+    this.passwordResetService = passwordResetService;
+    this.signupEmailVerificationService = signupEmailVerificationService;
     this.properties = properties;
+    this.sessionCookies = sessionCookies;
+    this.findEmailService = findEmailService;
   }
 
   @GetMapping("/csrf")
@@ -44,11 +59,56 @@ public class AuthController {
     return authenticatedResponse(result);
   }
 
+  @PostMapping("/signup/email-verification/request")
+  ResponseEntity<SignupEmailVerificationRequestResponse> requestSignupEmailVerification(
+      @Valid @RequestBody SignupEmailVerificationRequest request,
+      HttpServletRequest servletRequest) {
+    SignupEmailVerificationService.RequestResult result =
+        signupEmailVerificationService.request(request.email(), servletRequest.getRemoteAddr());
+    // 메일을 보냈으면 202, 인증이 필수가 아니라 보내지 않았으면 200이다.
+    return (result.verificationRequired() ? ResponseEntity.accepted() : ResponseEntity.ok())
+        .body(
+            new SignupEmailVerificationRequestResponse(
+                result.verificationRequired(), result.expiresAt(), result.resendAvailableAt()));
+  }
+
+  @PostMapping("/signup/email-verification/confirm")
+  SignupEmailVerificationConfirmResponse confirmSignupEmailVerification(
+      @Valid @RequestBody SignupEmailVerificationConfirmRequest request) {
+    return new SignupEmailVerificationConfirmResponse(
+        signupEmailVerificationService.confirm(request.token()));
+  }
+
   @PostMapping("/login")
   ResponseEntity<MemberResponse> login(
       @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
-    AuthResult result = authService.login(request, servletRequest.getHeader("User-Agent"));
+    AuthResult result =
+        authService.login(
+            request, servletRequest.getHeader("User-Agent"), servletRequest.getRemoteAddr());
     return authenticatedResponse(result);
+  }
+
+  @PostMapping("/password-reset/request")
+  ResponseEntity<PasswordResetRequestResponse> requestPasswordReset(
+      @Valid @RequestBody PasswordResetEmailRequest request,
+      HttpServletRequest servletRequest) {
+    passwordResetService.request(request.email(), servletRequest.getRemoteAddr());
+    return ResponseEntity.accepted().body(PasswordResetRequestResponse.accepted());
+  }
+
+  /** 아이디(이메일) 찾기. 일치하는 계정이 없어도 200과 빈 목록을 준다 (ADR-0089). */
+  @PostMapping("/find-email")
+  FindEmailResponse findEmail(
+      @Valid @RequestBody FindEmailRequest request, HttpServletRequest servletRequest) {
+    return findEmailService.find(
+        request.realName(), request.phoneNumber(), servletRequest.getRemoteAddr());
+  }
+
+  @PostMapping("/password-reset/confirm")
+  ResponseEntity<Void> completePasswordReset(
+      @Valid @RequestBody PasswordResetCompleteRequest request) {
+    passwordResetService.complete(request.token(), request.newPassword());
+    return ResponseEntity.noContent().build();
   }
 
   @PostMapping("/google")
@@ -81,26 +141,14 @@ public class AuthController {
   ResponseEntity<Void> logout(HttpServletRequest request) {
     authService.logout(findSessionToken(request));
     return ResponseEntity.noContent()
-        .header(HttpHeaders.SET_COOKIE, sessionCookie("", Duration.ZERO).toString())
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.clear().toString(), sessionCookies.clearCsrf().toString())
         .build();
   }
 
   private ResponseEntity<MemberResponse> authenticatedResponse(AuthResult result) {
     return ResponseEntity.ok()
-        .header(
-            HttpHeaders.SET_COOKIE,
-            sessionCookie(result.sessionToken(), properties.sessionDuration()).toString())
-        .body(MemberResponse.from(result.member()));
-  }
-
-  private ResponseCookie sessionCookie(String token, Duration maxAge) {
-    return ResponseCookie.from(properties.sessionCookieName(), token)
-        .httpOnly(true)
-        .secure(properties.cookieSecure())
-        .sameSite(properties.cookieSameSite())
-        .path("/")
-        .maxAge(maxAge)
-        .build();
+        .header(HttpHeaders.SET_COOKIE, sessionCookies.issue(result.sessionToken()).toString(), sessionCookies.clearCsrf().toString())
+        .body(MemberResponse.from(result.member(), result.passwordChangeRequired()));
   }
 
   private String findSessionToken(HttpServletRequest request) {

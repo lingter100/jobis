@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class ExperienceIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
 
   @BeforeEach
   void setup() {
@@ -87,6 +89,43 @@ class ExperienceIntegrationTest {
     mvc.perform(get("/api/v1/experiences/" + id).with(owner(1)))
         .andExpect(jsonPath("$.content").value("원본 경험"))
         .andExpect(jsonPath("$.skills.length()").value(2));
+  }
+
+  /** 내용·역할·행동·결과는 DB에 암호문으로만 남고, 수정하면 다시 잠근다. 제목은 평문이다 (ADR-0165). */
+  @Test
+  void storedContentIsEncryptedAndReencryptedOnUpdate() throws Exception {
+    UUID id = UUID.randomUUID();
+    create(id);
+
+    var first = jdbc.queryForMap("SELECT * FROM experience WHERE id = ?", id.toString());
+    for (String column : List.of("content_enc", "role_enc", "action_enc", "result_enc")) {
+      assertThat((String) first.get(column)).as(column).startsWith(cipher.currentCipherPrefix());
+    }
+    assertThat(first.get("title")).isEqualTo("배포 개선 경험");
+    assertThat(first.toString())
+        .doesNotContain("원본 경험")
+        .doesNotContain("백엔드")
+        .doesNotContain("자동화")
+        .doesNotContain("배포 절차 단축");
+    assertThat(cipher.decrypt((String) first.get("content_enc"))).isEqualTo("원본 경험");
+    assertThat(cipher.decrypt((String) first.get("result_enc"))).isEqualTo("배포 절차 단축");
+
+    mvc.perform(
+            patch("/api/v1/experiences/" + id)
+                .with(owner(1))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(id, 0, "고친 경험")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content").value("고친 경험"));
+    String second =
+        jdbc.queryForObject(
+            "SELECT content_enc FROM experience WHERE id = ?", String.class, id.toString());
+    assertThat(second)
+        .startsWith(cipher.currentCipherPrefix())
+        .isNotEqualTo(first.get("content_enc"))
+        .doesNotContain("고친 경험");
+    assertThat(cipher.decrypt(second)).isEqualTo("고친 경험");
   }
 
   @Test

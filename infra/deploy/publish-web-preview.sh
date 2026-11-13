@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Windows에서 검증한 시험 앱만 게시한다. 웹/API/DB 배포는 실행하지 않는다.
+# 검증한 시험 앱만 게시한다. 웹/API/DB 배포는 실행하지 않는다.
 set -euo pipefail
 artifact=${1:?사용법: publish-web-preview.sh 실행파일 SHA256 latest.json}
 expected=${2:?SHA256이 필요합니다}
 manifest=${3:?latest.json이 필요합니다}
-[[ $EUID == 0 ]] || { printf 'root 권한이 필요합니다.\n' >&2; exit 2; }
 [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { printf '잘못된 SHA256\n' >&2; exit 2; }
 name=$(basename "$artifact")
 [[ "$name" =~ ^Jobis-Web-Preview-[0-9A-Za-z.+-]+-[0-9a-f]{8}-x64\.exe$ ]] \

@@ -93,3 +93,40 @@ sudo -u jobis-builder bash /var/lib/jobis/dev/current/collector/run-collector.sh
 AI API와 정기 작업자의 새 naive 저장 시각은 Asia/Seoul로 맞췄다. 기존 UTC/KST 혼재 값은 자동 변환하지 않는다.
 정기 원문 작업자도 1개로 낮추고 15분 처리 예산/600건 한도는 유지한다. 전체 배치 처리량은 다음 예약 실행에서 확인한다.
 상세 결정·잔여 인계는 [ADR-0050](../../docs/adr/0050-collector-error-recovery.md), [TS-0007](../../docs/records/troubleshooting/0007-collector-runtime-errors.md)에 있다.
+
+## 수집 후 공고 분석 (GPU 작업자, 332번)
+
+관련: S15P31B103-332, [ADR-0148](../../docs/adr/0148-daily-posting-analysis-gpu-queue.md).
+
+위 수집이 넣은 새 공고는 GPU 작업자가 개발 AI의 분석 대기열에서 가져가 분석한다. 결과는 같은 개발 수집 DB의 `posting_analysis`에 들어가고, 공고 상세·표 보기·맞춤 추천이 중앙 분석보다 먼저 읽는다. 공유 MySQL·운영에는 올리지 않는다.
+
+- **주기:** 작업자가 30분마다 대기 수를 확인한다. 대기 공고가 있을 때만 Device0에 모델을 띄우고, 분석이 끝나면 내린다.
+- **대상:** 진행 중 공고 중 같은 주소의 성공 분석이 로컬·중앙 어디에도 없는 직무다. 최근 공고부터 처리한다.
+  - 모델이 실패한 직무는 3일 뒤, 원문이 없어 입력을 못 만든 직무는 6시간 뒤에 다시 받는다.
+- **확인:**
+  - GPU: `bash gpu_workers.sh status`
+  - 서버: 작업자 토큰으로 `GET /api/v1/analysis-worker/pending?limit=1`을 호출하면 대기 수와 로컬 성공·실패 수를 볼 수 있다.
+
+### 처음 켜기 (운영자, 한 번)
+
+1. **GPU (`~/jobis-gpu`):** 토큰을 만든다.
+   ```bash
+   python worker_token.py analysis
+   ```
+   - 토큰 원문은 `~/.jobis-workers/analysis.token`(0600)에만 저장된다.
+   - 화면에는 `POSTING_ANALYSIS_WORKER_TOKEN_SHA256=<해시>` 한 줄만 나온다. 이 해시는 비밀이 아니지만 Git에 넣지는 않는다.
+2. **배포 설정:** 그 한 줄을 `infra/deploy/compose.dev.yml`의 AI `environment`에 넣고 develop에 병합해 배포한다.
+   - 해시는 토큰 원문이 아니어서 배포 설정에 둘 수 있다(2026-11-09 적용).
+   - 서버 비밀 설정(`/etc/jobis/dev-ai.env`)에 넣어도 되지만, 둘 다 있으면 compose 값이 우선한다.
+   - 다음 develop 배포 때 반영돼도 된다.
+   - 값이 없으면 작업자 경로는 404이고, 화면은 기존 중앙 분석만 읽는다.
+3. **GPU:** ADR-0143 터널(GPU 127.0.0.1:30443 → 개발 서버 127.0.0.1:28443)을 켠다.
+   - 터널 키와 계정은 ADR-0143 운영 범위이고, 이 작업에서 새로 만들거나 바꾸지 않는다.
+   - `~/.jobis-workers/env`에 `ANALYSIS_WORKER_CONNECT_PORT=30443`을 적는다.
+4. **GPU:** 연결을 확인한 뒤 작업자를 시작한다.
+   ```bash
+   python daily_analysis_worker.py --check
+   bash gpu_workers.sh start analysis
+   ```
+
+JupyterHub 서버가 내려가면 작업자도 함께 끝난다(우리 계정은 crontab 권한이 없다). 서버를 다시 켠 뒤 4번의 `start`만 다시 실행한다. 이미 실행 중이면 건너뛴다. 중지는 `bash gpu_workers.sh stop analysis`로 하며, 지금 분석 중인 모델 프로세스까지 함께 끝낸다.

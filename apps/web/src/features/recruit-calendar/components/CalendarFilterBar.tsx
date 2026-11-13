@@ -1,132 +1,119 @@
-import { ChevronDown, Search, Sparkles, Star } from "lucide-react";
-
+import { ChevronDown, RotateCcw } from "lucide-react";
 import { COMPANY_TYPES, EMPLOYMENT_TYPES, JOB_CATEGORIES } from "@/features/job-posting/constants";
-import type { CalendarFilters } from "@/features/recruit-calendar/calendar";
-import { cn } from "@/lib/utils";
+import {
+  INITIAL_CALENDAR_FILTERS,
+  type CalendarEventType,
+  type CalendarFilters,
+} from "@/features/recruit-calendar/calendar";
+
+export type ScheduleFilter = CalendarEventType | "";
 
 type CalendarFilterBarProps = {
   filters: CalendarFilters;
+  schedule: ScheduleFilter;
+  onScheduleChange: (schedule: ScheduleFilter) => void;
   onChange: (patch: Partial<CalendarFilters>) => void;
 };
 
-/** PC 채용달력 위쪽 필터: 검색 | 채용형태 · 기업분류 · 직무 · 채용일정 | Pick · 즐겨찾기 */
-export function CalendarFilterBar({ filters, onChange }: CalendarFilterBarProps) {
+export function CalendarFilterBar({
+  filters,
+  schedule,
+  onScheduleChange,
+  onChange,
+}: CalendarFilterBarProps) {
+  const active = Object.values(filters).some(Boolean) || Boolean(schedule);
   return (
-    <div className="flex shrink-0 items-center gap-4 border-b border-[#ddd] px-4 py-2.5 lg:px-8">
-      <label className="flex h-[60px] min-w-0 flex-1 items-center gap-3 rounded-lg border border-[#ddd] bg-white px-4 shadow-sm">
-        <Search aria-hidden className="size-5 shrink-0 text-[#777]" />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-xs text-[#555]">기업명</span>
-          <input
-            type="search"
-            value={filters.keyword}
-            onChange={(event) => onChange({ keyword: event.target.value })}
-            placeholder="기업명, 직무명, 공고명을 검색하세요."
-            className="min-w-0 bg-transparent text-sm outline-none placeholder:text-[#999]"
-          />
-        </span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#5c5e68]">
+      <FilterSelect
+        label="채용형태"
+        value={filters.employmentType}
+        options={EMPLOYMENT_TYPES}
+        onChange={(employmentType) => onChange({ employmentType })}
+      />
+      <FilterSelect
+        label="기업분류"
+        value={filters.companyType}
+        options={COMPANY_TYPES}
+        onChange={(companyType) => onChange({ companyType })}
+      />
+      <FilterSelect
+        label="직무"
+        value={filters.category}
+        options={JOB_CATEGORIES}
+        onChange={(category) => onChange({ category })}
+      />
+      <FilterSelect
+        label="채용일정"
+        value={schedule}
+        options={
+          [
+            ["start", "접수 시작"],
+            ["end", "접수 마감"],
+            ["rolling", "수시"],
+          ] as const
+        }
+        onChange={onScheduleChange}
+      />
+      <label className="flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap">
+        <input
+          type="checkbox"
+          checked={filters.excludeClosed}
+          onChange={(event) => onChange({ excludeClosed: event.target.checked })}
+          className="size-3.5 accent-[#1c1d22]"
+        />
+        마감 공고 제외
       </label>
-
-      <div className="flex h-[60px] shrink-0 items-center rounded-lg border border-[#ddd] bg-white px-4 shadow-sm">
-        <FilterSelect
-          label="채용형태"
-          value={filters.employmentType}
-          options={EMPLOYMENT_TYPES}
-          onChange={(employmentType) => onChange({ employmentType })}
-          className="w-[110px]"
-        />
-        <Divider />
-        <FilterSelect
-          label="기업분류"
-          value={filters.companyType}
-          options={COMPANY_TYPES}
-          onChange={(companyType) => onChange({ companyType })}
-          className="w-[110px] xl:w-[180px]"
-        />
-        <Divider />
-        <FilterSelect
-          label="직무"
-          value={filters.category}
-          options={JOB_CATEGORIES}
-          onChange={(category) => onChange({ category })}
-          className="w-[110px]"
-        />
-        <Divider />
-        <div className="hidden w-[190px] flex-col xl:flex">
-          <span className="text-xs text-[#555]">채용일정</span>
-          <span className="flex items-center gap-2 text-sm">
-            <span className="text-[#999]">채용일정 선택</span>
-            <span aria-hidden className="h-3 w-px bg-[#ccc]" />
-            <label className="flex cursor-pointer items-center gap-1 text-navy">
-              <input
-                type="checkbox"
-                checked={filters.excludeClosed}
-                onChange={(event) => onChange({ excludeClosed: event.target.checked })}
-                className="accent-primary"
-              />
-              마감 공고 제외
-            </label>
-          </span>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        className="hidden h-10 shrink-0 items-center gap-1 rounded-full border border-primary/40 px-4 text-sm text-primary lg:flex"
-      >
-        <Sparkles aria-hidden className="size-4" />
-        Jobis Pick
-      </button>
-      <button
-        type="button"
-        aria-pressed={filters.starredOnly}
-        onClick={() => onChange({ starredOnly: !filters.starredOnly })}
-        className={cn(
-          "hidden h-10 shrink-0 items-center gap-1 rounded-full border px-4 text-sm lg:flex",
-          filters.starredOnly
-            ? "border-[#f5c242] bg-[#fff8e1] font-semibold text-[#333]"
-            : "border-[#eee] text-[#555]",
-        )}
-      >
-        <Star aria-hidden className="size-4 fill-[#f5c242] text-[#f5c242]" />
-        즐겨찾기
-      </button>
+      {active && (
+        <button
+          type="button"
+          onClick={() => {
+            onChange(INITIAL_CALENDAR_FILTERS);
+            onScheduleChange("");
+          }}
+          className="inline-flex h-7 items-center gap-1 rounded-[5px] px-1.5 text-[13px] text-[#8a8c95] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
+        >
+          <RotateCcw aria-hidden className="size-3" />
+          초기화
+        </button>
+      )}
     </div>
   );
 }
 
-function Divider() {
-  return <span aria-hidden className="mx-4 h-8 w-px bg-[#ddd]" />;
-}
-
-type FilterSelectProps = {
+function FilterSelect<Value extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
   label: string;
-  value: string;
-  options: readonly string[];
-  onChange: (value: string) => void;
-  className?: string;
-};
-
-function FilterSelect({ label, value, options, onChange, className }: FilterSelectProps) {
+  value: Value;
+  options: readonly (Value | readonly [Value, string])[];
+  onChange: (value: Value) => void;
+}) {
   return (
-    <label className={`relative flex flex-col ${className ?? ""}`}>
-      <span className="text-xs text-[#555]">{label}</span>
+    <label className="relative flex h-7 cursor-pointer items-center gap-1 rounded-[5px] pl-1.5 text-[13px] text-[#5c5e68] focus-within:outline-2 hover:bg-[#f4f4f2]">
+      <span className="shrink-0">{label}</span>
       <select
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="appearance-none bg-transparent pr-6 text-sm text-navy outline-none"
+        onChange={(event) => onChange(event.target.value as Value)}
+        className={
+          value
+            ? "h-7 max-w-36 cursor-pointer appearance-none truncate bg-transparent pr-5 font-semibold text-[#1c1d22] outline-none"
+            : "h-7 max-w-36 cursor-pointer appearance-none truncate bg-transparent pr-5 outline-none"
+        }
       >
         <option value="">전체</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
+        {options.map((option) => {
+          const [key, name] = typeof option === "string" ? [option, option] : option;
+          return (
+            <option key={key} value={key}>
+              {name}
+            </option>
+          );
+        })}
       </select>
-      <ChevronDown
-        aria-hidden
-        className="pointer-events-none absolute right-0 bottom-0.5 size-4 text-[#777]"
-      />
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-1 size-3.5" />
     </label>
   );
 }

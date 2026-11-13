@@ -1,0 +1,74 @@
+import { AgentError } from './agent-client.mjs';
+
+const redirects = new Set([301,302,303,307,308]);
+const reads = new Set(['GET','HEAD']);
+const installed=new WeakMap();
+
+/**
+ * Playwright route는 redirect의 첫 요청만 처리한다. Chromium의 별도 Fetch 세션은
+ * 각 응답과 후속 요청을 전송 전에 멈추며, 원래 요청의 쓰기 승인을 대신하지 않는다.
+ * URL/본문/인증 헤더를 보관하거나 다시 전송하지 않는다.
+ */
+export async function createGenericRedirectGuard({context,page,validateDestination,onBlocked}) {
+  const previous=installed.get(page);
+  if(previous&&!previous.isClosed())throw new AgentError('PC_GENERIC_REDIRECT_GUARD_BUSY');
+  const frames=new WeakMap(),sessions=new Set();let closed=false,failed=false,retired=false;
+  const blocked=code=>onBlocked(code);
+  const fatal=()=>{failed=true;blocked('PC_GENERIC_REDIRECT_GUARD_FAILED');void page.close().catch(()=>{});};
+  const attach=async target=>{
+    const session=await context.newCDPSession(target);sessions.add(session);
+    session.on('Fetch.requestPaused',event=>{void (async()=>{
+      if(retired)return;
+      const response=event.responseStatusCode!==undefined||event.responseErrorReason!==undefined;
+      try{
+        if(closed||failed)throw new AgentError('PC_GENERIC_REDIRECT_GUARD_CLOSED');
+        if(response&&redirects.has(event.responseStatusCode)){
+          const locations=(event.responseHeaders??[]).filter(header=>header.name.toLowerCase()==='location');
+          if(locations.length!==1||!locations[0].value)throw new AgentError('PC_GENERIC_REDIRECT_LOCATION_INVALID');
+          const method=event.request.method;
+          // 307/308은 본문을 그대로 재전송한다. 301/302도 POST 외 쓰기는 GET으로 바꾸지 않는다.
+          if(!reads.has(method)&&!(method==='POST'&&[301,302,303].includes(event.responseStatusCode)))
+            throw new AgentError('PC_GENERIC_REDIRECT_WRITE_BLOCKED');
+          await validateDestination(new URL(locations[0].value,event.request.url).href);
+        }else if(!response&&event.redirectedRequestId){
+          if(!reads.has(event.request.method))throw new AgentError('PC_GENERIC_REDIRECT_WRITE_BLOCKED');
+          await validateDestination(event.request.url);
+        }
+        if(closed||failed)throw new AgentError('PC_GENERIC_REDIRECT_GUARD_CLOSED');
+        await session.send(response?'Fetch.continueResponse':'Fetch.continueRequest',{requestId:event.requestId});
+      }catch(error){
+        blocked(/^PC_[A-Z_]+$/.test(error?.code??error?.message)?(error.code??error.message):'PC_GENERIC_REDIRECT_BLOCKED');
+        try{await session.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'});}catch{if(!retired&&!page.isClosed())fatal();}
+      }
+    })();});
+    await session.send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'},{urlPattern:'*',requestStage:'Response'}]});
+    return session;
+  };
+  const main=page.mainFrame();
+  frames.set(main,attach(page));
+  try{await frames.get(main);}catch{fatal();throw new AgentError('PC_GENERIC_REDIRECT_GUARD_REQUIRED');}
+  async function ensureFrame(frame){
+    if(closed||failed)throw new AgentError('PC_GENERIC_REDIRECT_GUARD_CLOSED');
+    if(!frames.has(frame))frames.set(frame,(async()=>{
+      const parent=frame.parentFrame();if(!parent)throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+      await ensureFrame(parent);
+      try{return await attach(frame);}catch(error){
+        // 같은 프로세스의 iframe은 이미 부모 CDP 세션에 포함된다. 다른 오류는 무시하지 않는다.
+        if(!frame.isDetached()&&/does not have a separate CDP session.*part of the parent frame's session/.test(error.message))return null;
+        throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+      }
+    })());
+    return frames.get(frame);
+  }
+  try{for(const frame of page.frames())await ensureFrame(frame);}catch{closed=true;throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');}
+  const lifecycle={isClosed:()=>closed,async retire(){
+    // 새 guard가 먼저 설치된 뒤에만 이전 세션을 해제한다. 보류 중의 무방비 구간은 만들지 않는다.
+    retired=true;
+    for(const session of sessions){await session.send('Fetch.disable').catch(()=>{});await session.detach().catch(()=>{});}
+  }};
+  installed.set(page,lifecycle);await previous?.retire();
+  return {
+    ensureFrame,
+    close(){closed=true;},
+  };
+}

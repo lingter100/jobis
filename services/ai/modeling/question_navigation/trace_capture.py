@@ -72,13 +72,16 @@ async def record_trace(context, output_root):
             write_json(folder / "manifest.json", metadata)
 
 
-def unpack_trace(archive_path, output):
+def unpack_trace(archive_path, output, *, trace_members_only=False):
     """ZIP 경로·용량을 검사하고 그대로 풀며, 내용 없는 진단 집계만 반환한다."""
     output = private_destination(output)
     with zipfile.ZipFile(archive_path) as archive:
         entries = archive.infolist()
-        if len(entries) > MAX_FILES or sum(entry.file_size for entry in entries) > MAX_BYTES:
+        selected = [entry for entry in entries if entry.filename.endswith(".trace")] if trace_members_only else entries
+        if len(entries) > MAX_FILES or sum(entry.file_size for entry in selected) > MAX_BYTES:
             raise ValueError("TRACE_TOO_LARGE")
+        if trace_members_only and not selected:
+            raise ValueError("TRACE_EVENTS_MISSING")
         names = set()
         for entry in entries:
             name = entry.filename
@@ -99,7 +102,7 @@ def unpack_trace(archive_path, output):
             names.add(name.casefold())
         output.mkdir(parents=True, mode=0o700)
         files, events, methods = [], Counter(), Counter()
-        for entry in entries:
+        for entry in selected:
             target = output.joinpath(*PurePosixPath(entry.filename).parts)
             if entry.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -130,6 +133,8 @@ def unpack_trace(archive_path, output):
                             else "other"
                         ] += 1
         return {
+            "scope": "trace_members_only" if trace_members_only else "full_archive",
+            "ignored_members": len(entries) - len(selected),
             "files": files,
             "event_counts": dict(events),
             "action_counts": dict(methods),

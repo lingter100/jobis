@@ -12,10 +12,12 @@
 """
 import json
 import math
+import os
 import re
 import threading
 import time
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import numpy as np
 
@@ -23,7 +25,10 @@ from app import semantic
 from app.job_postings import category_from_sentences
 
 RRF_K = 60
-WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0, "preferences": 0.7}
+WEIGHTS = {"bm25": 1.0, "vector": 0.5, "skills": 1.0, "preferences": 0.7, "keywords": 2.0}
+# 문장 핵심어(EXP-0168)가 이 수 이상의 공고에 있으면 그 공고만 추천한다. 적으면 핵심어 공고를 맨 앞에 두고
+# 나머지(조건만 맞는 공고)는 keywordMatched=false로 표시해 화면이 구분해 보여 준다.
+KEYWORD_MIN_POSTINGS = 5
 MAX_TEXT = 4000           # 경험 글은 앞부분만 쓴다 (요청 하나의 계산 시간 상한)
 MAX_REQ_CHARS = 1500      # 직무 하나의 요건 글 상한
 REGIONS = {
@@ -134,18 +139,116 @@ def _central_facts(con, row_ids, batch=200):
     return out, len(failed)
 
 
-def load_facts(con, row_ids):
-    """{행 ID: compact}. 로컬 분석 표가 있으면 로컬, 없으면 중앙. 둘 다 못 읽으면 빈 결과(모두 확인 필요)."""
-    has_local = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_analysis'").fetchone()
-    if has_local and con.execute("SELECT 1 FROM posting_analysis LIMIT 1").fetchone():
-        return _local_facts(con, row_ids), "local"
+# 중앙 분석 값은 직무별로 재사용한다(EXP-0167). 목록 캐시가 바뀔 때마다 진행 중 직무 약 1만1천 개를 중앙 MySQL에서
+# 다시 읽으면 40초 넘게 걸렸다. 키는 (행 ID, 지금 원문 주소)라 주소가 바뀐 공고는 다시 읽는다. 없음(분석 없음)도 기억한다.
+# 새 분석은 주로 GPU 작업자의 로컬 분석(매번 읽음)으로 들어오므로, 중앙 값은 6시간까지 늦게 반영돼도 된다.
+# 배포로 AI가 재시작돼도 다시 읽지 않도록 수집 DB 옆(같은 데이터 볼륨)에 파일로 남긴다.
+CENTRAL_FACTS_TTL = 6 * 3600
+PERSIST = True
+CACHE_FILE_NAME = "recommend_central_facts.json"
+_central_cache: dict = {}
+_central_cache_lock = threading.Lock()
+_disk = {"loaded": None}
+
+
+def _cache_file(con):
     try:
-        facts, failed = _central_facts(con, row_ids)
-        return facts, "central_mysql" + (f":partial({failed})" if failed else "")
+        path = con.execute("PRAGMA database_list").fetchone()[2]
+    except Exception:  # noqa: BLE001 -- 경로를 모르면 파일 캐시 없이 동작한다
+        return None
+    return Path(path).parent / CACHE_FILE_NAME if path else None
+
+
+def _load_disk(path):
+    """처음 한 번 파일 캐시를 메모리로 올린다(_central_cache_lock 안에서 부른다)."""
+    if not PERSIST or path is None or _disk["loaded"] == path:
+        return
+    _disk["loaded"] = path
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))["items"]
+        for rid, url, at, value in items:
+            _central_cache.setdefault((rid, url), (at, value))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def _save_disk(path, now):
+    if not PERSIST or path is None:
+        return
+    with _central_cache_lock:
+        items = [[rid, url, at, value] for (rid, url), (at, value) in _central_cache.items()
+                 if now - at < CENTRAL_FACTS_TTL]
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        print(f"[recommend] 분석 값 캐시 저장 실패: {type(exc).__name__}", flush=True)
+
+
+def _urls(con, row_ids):
+    out = {}
+    ids = list(row_ids)
+    for i in range(0, len(ids), 900):
+        part = ids[i:i + 900]
+        out.update(con.execute(f"SELECT id, url FROM postings WHERE id IN ({','.join('?' * len(part))})", part))
+    return out
+
+
+def _cached_central_facts(con, row_ids, now=None):
+    """(facts, 실패 묶음 수, 중앙에서 새로 읽은 직무 수). 캐시가 신선한 직무는 중앙을 다시 읽지 않는다."""
+    now = time.time() if now is None else now
+    urls = _urls(con, row_ids)
+    keys = {rid: (rid, urls.get(rid)) for rid in row_ids}
+    path = _cache_file(con)
+    with _central_cache_lock:
+        _load_disk(path)
+        fresh = {rid: _central_cache[k] for rid, k in keys.items()
+                 if k in _central_cache and now - _central_cache[k][0] < CENTRAL_FACTS_TTL}
+    missing = [rid for rid in row_ids if rid not in fresh]
+    facts, failed = _central_facts(con, missing) if missing else ({}, 0)
+    with _central_cache_lock:
+        for rid in missing:
+            # 일부 묶음이 실패했으면 어느 직무가 빠졌는지 모르므로 '분석 없음'은 기억하지 않는다
+            if rid in facts or not failed:
+                _central_cache[keys[rid]] = (now, facts.get(rid))
+    if missing:
+        _save_disk(path, now)
+    out = {rid: value for rid, (_, value) in fresh.items() if value is not None}
+    out.update(facts)
+    return out, failed, len(missing)
+
+
+def reset_caches():
+    """시험·운영 점검용: 중앙 분석 값 캐시와 현재 색인을 비운다."""
+    with _central_cache_lock:
+        _central_cache.clear()
+        _disk["loaded"] = None
+    with _lock:
+        _state.update(engine=None, building=False)
+        recent.clear()
+
+
+def load_facts(con, row_ids):
+    """{행 ID: compact}. 로컬 분석(GPU 작업자 결과, ADR-0148)을 먼저 쓰고 나머지는 중앙에서 읽는다.
+
+    예전에는 로컬 표에 한 건이라도 있으면 로컬만 읽었다. 개발 DB에 매일 분석이 조금씩 쌓이면 중앙의 기존 분석을
+    전부 잃게 되므로 공고별로 합친다. 중앙을 못 읽어도 로컬 결과와 조건·순위는 동작해야 한다.
+    """
+    has_local = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='posting_analysis'").fetchone()
+    local = _local_facts(con, row_ids) if has_local else {}
+    rest = [rid for rid in row_ids if rid not in local]
+    tag = "local+" if local else ""
+    if not rest:
+        return local, "local"
+    try:
+        facts, failed, fetched = _cached_central_facts(con, rest)
+        return {**facts, **local}, tag + "central_mysql" + (f":partial({failed})" if failed else "") + (
+            f":cached({len(rest) - fetched})" if fetched < len(rest) else "")
     except Exception as exc:  # noqa: BLE001 -- 분석 값 없이도 조건·순위는 동작해야 한다 (접속 상세는 남기지 않는다)
         code = getattr(exc, "code", None) or type(exc).__name__
         print(f"[recommend] 분석 값 읽기 실패: {code}", flush=True)
-        return {}, f"unavailable:{code}"
+        return local, tag + f"unavailable:{code}"
 
 
 # ---------- 색인 ----------
@@ -158,6 +261,8 @@ class Recommender:
         self.items = items
         self.search = search_index                     # semantic.Index (벡터 행렬을 다시 읽지 않고 함께 쓴다)
         self.pairs = [(posting, position) for posting in items for position in posting["positions"]]
+        self._keyword_text = None
+        self._fact_by_row = None
         if facts is None:
             facts, self.facts_source = load_facts(con, [pos["rowId"] for _, pos in self.pairs])
         else:
@@ -207,7 +312,8 @@ class Recommender:
         return sorted(scores, key=scores.get, reverse=True)
 
     def vector(self, text, allowed):
-        if not len(self.vec_rows) or not text:
+        # 서버 시작 직후 임베딩 모델을 불러오는 동안에는 기다리지 않고 의미 유사도 순위만 뺀다(키워드·기술·핵심어 순위는 그대로)
+        if not len(self.vec_rows) or not text or not semantic.available():
             return []
         sims = self.matrix @ semantic.embed([text])[0]
         order = [self.vec_rows[j] for j in np.argsort(-sims)]
@@ -285,6 +391,15 @@ class Recommender:
         experience = " ".join(profile.get("experiences") or [])[:MAX_TEXT]
         query_tokens = semantic.tokenize(" ".join(skills * 2 + keywords * 2) + " " + experience)
         personalized = bool(query_tokens)
+        # 핵심어(예: 병원)가 공고명·회사명·직무명·분석 요건에 있는 직무. 충분하면 그 직무만 순위에 올린다
+        kw_hits = {}
+        for i in passed:
+            found = [k for k in keywords if len(k) >= 2 and k.replace(" ", "").lower() in self.keyword_text(i)]
+            if found:
+                kw_hits[i] = found
+        restricted = len({self.pairs[i][0]["id"] for i in kw_hits}) >= KEYWORD_MIN_POSTINGS
+        if restricted:
+            passed = set(kw_hits)
         hits = {}
         for i in passed:
             text = self.req_text[i]
@@ -299,12 +414,14 @@ class Recommender:
             rankings = [(self.bm25(query_tokens, allowed=passed), WEIGHTS["bm25"]),
                         (self.vector(" ".join(skills + keywords)[:500] or experience[:500], passed), WEIGHTS["vector"]),
                         (sorted(hits, key=lambda i: -len(hits[i])), WEIGHTS["skills"]),
-                        (sorted(pref_hits, key=lambda i: -len(pref_hits[i])), WEIGHTS["preferences"])]
+                        (sorted(pref_hits, key=lambda i: -len(pref_hits[i])), WEIGHTS["preferences"]),
+                        (sorted(kw_hits, key=lambda i: -len(kw_hits[i])), WEIGHTS["keywords"])]
             fused = defaultdict(float)
             for ranking, weight in rankings:
                 for rank, i in enumerate(ranking):
                     fused[i] += weight / (RRF_K + rank + 1)
-            order = sorted(fused, key=fused.get, reverse=True)
+            # 핵심어가 맞는 직무는 융합 점수와 관계없이 항상 앞에 둔다
+            order = sorted(fused, key=lambda i: (i in kw_hits, fused[i]), reverse=True)
             order += [i for i in fallback if i not in fused]
         else:
             order = fallback
@@ -319,13 +436,32 @@ class Recommender:
             entry = by_posting[posting["id"]]
             if len(entry["positions"]) < 3:
                 entry["positions"].append(self._explain(i, checks[i], hits.get(i, []), pref_hits.get(i, [])))
-        items = [{**e["posting"], "recommendation": self._summary(e["positions"])} for e in out]
+                entry.setdefault("keywords", []).extend(kw_hits.get(i, []))
+        items = [{**e["posting"], "recommendation": {**self._summary(e["positions"]),
+                                                     "matchedKeywords": list(dict.fromkeys(e.get("keywords", []))),
+                                                     "keywordMatched": bool(e.get("keywords"))}} for e in out]
         unknown = sum(1 for i in passed if "unknown" in checks[i].values())
         return {"items": items, "total": len(items), "personalized": personalized,
                 "counts": {"positions": len(self.pairs), "recategorized": self.recategorized, "passed": len(passed),
                            "needsConfirmation": unknown,
-                           "excluded": dict(excluded), "returned": len(items)},
+                           "excluded": dict(excluded), "returned": len(items),
+                           "keywordMatched": len({self.pairs[i][0]["id"] for i in kw_hits}), "keywordRestricted": restricted,
+                           "keywords": keywords},
                 "analysisSource": self.facts_source, "seconds": round(time.time() - t0, 3)}
+
+    def fact_of(self, row_id):
+        """직무 행 ID → 분석 값(없으면 None). AI 정밀 추천의 공고 요약에 쓴다 (S15P31B103-348)."""
+        if self._fact_by_row is None:
+            self._fact_by_row = {pos["rowId"]: fact for (_, pos), fact in zip(self.pairs, self.facts)}
+        return self._fact_by_row.get(row_id)
+
+    def keyword_text(self, i):
+        """핵심어 대조용 글: 공고명·회사명·직무명·분석 요건(공백 없이 소문자). 처음 쓸 때 만든다."""
+        if self._keyword_text is None:
+            self._keyword_text = [
+                "".join([posting.get("title") or "", posting.get("companyName") or "", position.get("name") or "", req]).replace(" ", "").lower()
+                for (posting, position), req in zip(self.pairs, self.req_text)]
+        return self._keyword_text[i]
 
     def _explain(self, i, checks, skills, preferences=()):
         _, position = self.pairs[i]
@@ -352,12 +488,60 @@ class Recommender:
                 "matchedPreferences": [labels[k] for k in top["matchedPreferences"]], "matchedSkills": skills}
 
 
-_lock = threading.Lock()
+_lock = threading.Lock()        # 색인 조회·교체
+_build_lock = threading.Lock()  # 색인 생성은 한 번에 하나
+_state = {"engine": None, "building": False}
+recent = {}                     # 방금 확인한 색인 {engine, day, until}. 요청마다 DB 상태를 다시 세지 않게 한다(EXP-0178)
 
 
-def get(entry, con, search_index):
-    """목록 캐시 항목에 추천 색인을 붙여 둔다 (목록이 새로 계산되면 색인도 새로)."""
+def get(entry, con, search_index, connect=None):
+    """목록 캐시 항목에 맞는 추천 색인. 목록이 새로 계산되면 색인도 새로 만든다.
+
+    목록 캐시는 수집·로고·지원 링크 갱신으로 자주 바뀐다. 그때마다 요청이 색인 생성을 기다리면 수십 초가 걸렸다(EXP-0167).
+    connect가 있으면 새 색인은 백그라운드 스레드 하나가 만들고, 그동안은 직전 색인으로 바로 답한다(몇 분 늦은 목록).
+    색인이 아직 하나도 없을 때(서버 시작 직후)만 요청이 기다린다.
+    search_index는 색인 객체 또는 연결을 받아 색인을 돌려주는 함수다. 함수면 새 색인을 만들 때만 부른다.
+    """
     with _lock:
-        if entry.get("recommend") is None:
-            entry["recommend"] = Recommender(con, entry["items"], search_index)
-        return entry["recommend"]
+        engine = entry.get("recommend")
+        if engine is not None:
+            return engine
+        previous = _state["engine"]
+        if previous is not None and connect is not None:
+            if not _state["building"]:
+                _state["building"] = True
+                threading.Thread(target=_rebuild, args=(entry, search_index, connect), daemon=True).start()
+            return previous
+    with _build_lock:
+        with _lock:
+            if entry.get("recommend") is not None:
+                return entry["recommend"]
+        engine = Recommender(con, entry["items"], _index(search_index, con))
+        with _lock:
+            entry["recommend"] = engine
+            _state["engine"] = engine
+        return engine
+
+
+def _index(search_index, con):
+    return search_index(con) if callable(search_index) else search_index
+
+
+def _rebuild(entry, search_index, connect):
+    started = time.time()
+    try:
+        with _build_lock:
+            con = connect()
+            try:
+                engine = Recommender(con, entry["items"], _index(search_index, con))
+            finally:
+                con.close()
+        with _lock:
+            entry["recommend"] = engine
+            _state["engine"] = engine
+        print(f"[recommend] 색인 교체 {time.time() - started:.1f}초 ({engine.facts_source})", flush=True)
+    except Exception as exc:  # noqa: BLE001 -- 실패해도 직전 색인으로 계속 답한다
+        print(f"[recommend] 색인 다시 만들기 실패: {type(exc).__name__}", flush=True)
+    finally:
+        with _lock:
+            _state["building"] = False

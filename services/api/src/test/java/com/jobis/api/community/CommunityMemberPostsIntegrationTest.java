@@ -50,12 +50,14 @@ class CommunityMemberPostsIntegrationTest {
     for (String table :
         new String[] {
           "content_report",
+          "community_post_view",
           "community_poll_vote",
           "community_post_like",
           "community_comment",
           "community_poll_option",
           "community_member_block",
           "community_post",
+          "community_topic",
           "member_session",
           "member_oauth_identity",
           "member_credential",

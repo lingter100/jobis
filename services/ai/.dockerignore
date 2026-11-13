@@ -5,10 +5,23 @@
 !app/**
 !collector/
 !collector/**
+!scripts/
+!scripts/automation_model_relay_worker.py
+!scripts/automation_model_supervisor.py
 !modeling/
 !modeling/**
 !tests/
 !tests/**
+!notebooks/
+!notebooks/posting_extract/
+!notebooks/posting_extract/extract_v*.py
+!notebooks/posting_extract/run_teacher.py
+!notebooks/posting_extract/evidence_alignment.py
+!notebooks/posting_extract/serve_batch.sh
+# 매일 공고 분석 GPU 작업자(ADR-0148)의 입력 생성·전송 시험에 필요한 진입점
+!notebooks/posting_extract/daily_analysis_worker.py
+!notebooks/posting_extract/build_site_manifest.py
+!notebooks/posting_extract/build_serving_manifest.py
 !evaluation/
 evaluation/*
 !evaluation/collection/

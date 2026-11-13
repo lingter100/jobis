@@ -1,86 +1,133 @@
-import Link from "next/link";
-import { ChevronRight, Send, Share2 } from "lucide-react";
+"use client";
 
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowUpRight, CalendarDays, Share2 } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
-import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
-import type { JobPosting } from "@/features/job-posting/types";
 import { FavoriteButton } from "@/features/favorites/FavoriteButton";
 import { FavoritesNotice } from "@/features/favorites/FavoritesNotice";
+import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
+import type { JobPosting } from "@/features/job-posting/types";
+import { formatDateTime, formatDeadline } from "@/lib/date";
 
-/** 공고 상세 상단: 기업명 → 공고명 → 조회 지표 → 채용 사이트·공유·즐겨찾기·자동 지원 */
+/** 실제 공고 정보와 원문 이동을 먼저 제공한다. 미연결 지표는 표시하지 않는다. */
 export function JobPostingSummary({ posting }: { posting: JobPosting }) {
+  const [notice, setNotice] = useState("");
+  const deadline = posting.isRolling ? "채용 시 마감" : formatDeadline(posting.endAt);
+  const closed = deadline === "마감";
   return (
-    <section aria-label="공고 요약" className="pt-6 pb-8">
-      <Link href={ROUTES.comingSoon} className="inline-flex items-center gap-2">
-        <CompanyLogo companyName={posting.companyName} className="size-8 text-sm" />
-        <span className="text-base font-semibold text-[#333]">{posting.companyName}</span>
-        <ChevronRight aria-hidden className="size-4 text-[#999]" />
-      </Link>
-
-      <h1 className="mt-3 text-2xl leading-[34px] font-bold text-[#333]">{posting.title}</h1>
-      <p className="mt-1 text-sm text-[#555]">
-        {posting.isRolling ? (
-          <>
-            이 공고는 <span className="text-primary">수시채용</span> 공고입니다. 채용이 끝나면 예고
-            없이 마감될 수 있습니다.
-          </>
-        ) : (
-          <>
-            모집 직무별 <span className="text-primary">접수기간과 마감 시각</span>을 확인해 주세요.
-          </>
-        )}
-      </p>
-      {posting.tags && posting.tags.length > 0 && (
-        <ul aria-label="공고 특징" className="mt-3 flex flex-wrap gap-1.5">
-          {posting.tags.map((tag) => (
-            <li key={tag} className="rounded-full bg-accent px-2.5 py-0.5 text-xs text-primary">
-              {tag}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <dl className="mt-6 grid grid-cols-3 divide-x divide-[#ddd] text-center text-xs text-[#555] md:text-sm">
-        <div className="flex flex-col items-center md:flex-row md:justify-center md:gap-1">
-          <dt>공고 조회</dt>
-          <dd>{posting.viewCount.toLocaleString()}회</dd>
+    <section aria-label="공고 요약" className="pt-3 pb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <CompanyLogo
+            companyName={posting.companyName}
+            logoUrl={posting.logoUrl}
+            className="size-12 text-sm"
+          />
+          <div>
+            <p className="text-sm font-semibold text-[#1c1d22]">{posting.companyName}</p>
+            <p className="mt-0.5 text-xs text-[#8a8c95]">{posting.companyType}</p>
+          </div>
         </div>
-        <div className="flex flex-col items-center md:flex-row md:justify-center md:gap-1">
-          <dt>즐겨찾기</dt>
-          <dd>{posting.bookmarkCount.toLocaleString()}회</dd>
-        </div>
-        <div className="flex flex-col items-center md:flex-row md:justify-center md:gap-1">
-          <dt>홈페이지 방문</dt>
-          <dd>{posting.homepageVisitCount.toLocaleString()}회</dd>
-        </div>
-      </dl>
-
-      <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-4">
-        <a
-          href={posting.applyUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="flex h-10 items-center justify-center rounded-md border border-[#ddd] text-sm text-[#333]"
+        <span
+          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${closed ? "bg-[#f1f1ee] text-[#8a8c95]" : "bg-[#eaf5f1] text-[#1f7a63]"}`}
         >
-          채용 사이트
+          {deadline}
+        </span>
+      </div>
+      <h1 className="mt-4 text-[20px] leading-snug font-[650] tracking-[-0.01em] break-keep text-[#1c1d22]">
+        {posting.title}
+      </h1>
+      <div className="mt-3 flex flex-wrap gap-1.5 text-xs text-[#5c5e68]">
+        {posting.employmentTypes.map((type) => (
+          <span key={type} className="rounded-full bg-[#f1f1ee] px-2.5 py-1">
+            {type}
+          </span>
+        ))}
+        <span className="rounded-full bg-[#f1f1ee] px-2.5 py-1">
+          모집 직무 {posting.positions.length}개
+        </span>
+        {posting.tags?.map((tag) => (
+          <span
+            key={tag}
+            className="rounded-full border border-[#e2e2de] px-2.5 py-1 text-[#1c1d22]"
+          >
+            {tag}
+          </span>
+        ))}
+      </div>
+      <div className="mt-4 flex items-start gap-2 border-y border-[#f0f0ee] py-3 text-[13px] text-[#1c1d22]">
+        <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-[#8a8c95]" />
+        <div>
+          <p className="text-xs font-medium text-[#8a8c95]">접수기간</p>
+          <p className="mt-1 leading-6">
+            {posting.tags?.includes("시작일 미표기")
+              ? "시작일 미표기"
+              : formatDateTime(posting.startAt)}{" "}
+            ~ {posting.isRolling ? "채용 시 마감" : formatDateTime(posting.endAt)}
+          </p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {posting.applyUrl && (
+          <a
+            href={posting.applyUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] sm:flex-none"
+          >
+            {closed ? "원문 공고 보기" : "채용 사이트에서 지원 확인"}
+            <ArrowUpRight aria-hidden className="size-4" />
+          </a>
+        )}
+        <a
+          href="#cover-letter"
+          className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:flex-none"
+        >
+          모집 직무·문항 보기
         </a>
+        {/* 공고를 읽다가 바로 자동 지원으로 넘어간다. 직무는 그 화면에서 고른다. */}
+        {!closed && (
+          <Link
+            href={`${ROUTES.applyRun}/?jobId=${encodeURIComponent(posting.id)}`}
+            className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:flex-none"
+          >
+            자동 지원 시작
+          </Link>
+        )}
         <button
           type="button"
-          className="flex h-10 items-center justify-center gap-1 rounded-md border border-[#ddd] text-sm text-[#333]"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(window.location.href);
+              setNotice("공고 링크를 복사했어요.");
+            } catch {
+              setNotice("주소창의 링크를 복사해 공유해 주세요.");
+            }
+          }}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           <Share2 aria-hidden className="size-4" />
-          <span className="hidden md:inline">채용 공고</span> 공유
+          공유
         </button>
-        <FavoriteButton postingId={posting.id} className="h-10 w-full" />
-        <Link
-          href={`${ROUTES.autoApply}?jobId=${posting.id}`}
-          className="flex h-10 items-center justify-center gap-1 rounded-md bg-primary text-sm font-semibold text-white"
-        >
-          <Send aria-hidden className="size-4" />
-          자동 지원
-        </Link>
+        <FavoriteButton postingId={posting.id} className="h-9 px-3" />
       </div>
       <FavoritesNotice />
+      {notice && (
+        <p role="status" className="mt-3 text-xs text-[#1f7a63]">
+          {notice}
+        </p>
+      )}
+      <p className="mt-4 text-xs leading-5 text-[#8a8c95]">
+        {closed ? "접수기간이 지난 공고입니다. " : ""}직무별 일정과 실제 지원 가능 여부는 채용
+        사이트에서 확인해 주세요.
+      </p>
+      <Link
+        href={ROUTES.calendar}
+        className="mt-2 inline-block text-xs text-[#5c5e68] underline underline-offset-2 hover:text-[#1c1d22]"
+      >
+        채용달력에서 다른 일정 살펴보기
+      </Link>
     </section>
   );
 }

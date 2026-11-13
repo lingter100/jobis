@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.*;
@@ -61,6 +62,7 @@ class MaterialIntegrationTest {
 
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
   @Autowired ObjectMapper mapper;
   @Autowired MaterialPurgeService purge;
   @Autowired PlatformTransactionManager transactionManager;
@@ -183,6 +185,12 @@ class MaterialIntegrationTest {
       var uploaded = category.equals("PHOTO") ? image("사진.jpg") : pdf(false);
       var row = create(UUID.randomUUID().toString(), category, uploaded);
       assertThat(row.get("category").asText()).isEqualTo(category);
+      if (value == MaterialInput.Category.RESUME || value == MaterialInput.Category.CAREER_STATEMENT
+          || value == MaterialInput.Category.COVER_LETTER) {
+        assertThat(jdbc.queryForObject("SELECT file_type FROM attachment_file WHERE id=?",
+            String.class, row.get("currentFile").get("id").asText()))
+            .isEqualTo(value == MaterialInput.Category.RESUME ? "RESUME" : "OTHER");
+      }
       assertThat(row.get("description").asText()).contains("\n");
       String key =
           jdbc.queryForObject(
@@ -316,6 +324,34 @@ class MaterialIntegrationTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsBytes(wrongCategory)))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void confirmsLanguagePurposeWithoutReplacingFileAndKeepsOwnerRevisionGuards() throws Exception {
+    var upload = pdf(false);
+    var row = create(UUID.randomUUID().toString(), "OTHER", upload);
+    String id = row.get("id").asText();
+    var change = metadata(id, "LANGUAGE_TEST", 0);
+    var fileBefore = jdbc.queryForMap("SELECT * FROM attachment_file WHERE id=?", row.path("currentFile").path("id").asText());
+    mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(2)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(change)))
+        .andExpect(status().isNotFound());
+    mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(metadata(id, "CERTIFICATE", 0))))
+        .andExpect(status().isConflict());
+    var updated = json(mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(change)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.category").value("LANGUAGE_TEST"))
+        .andExpect(jsonPath("$.revision").value(1)).andExpect(jsonPath("$.versionCount").value(1)).andReturn());
+    assertThat(updated.get("currentFile")).isEqualTo(row.get("currentFile"));
+    assertThat(jdbc.queryForMap("SELECT * FROM attachment_file WHERE id=?", row.path("currentFile").path("id").asText()))
+        .isEqualTo(fileBefore);
+    assertThat(diskFiles()).isEqualTo(1);
+    mvc.perform(get(fileUrl(updated)).with(owner(1))).andExpect(status().isOk())
+        .andExpect(content().bytes(upload.getBytes()));
+    mvc.perform(patch("/api/v1/career-materials/" + id).with(owner(1)).with(csrf())
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(change)))
         .andExpect(status().isConflict());
   }
 
@@ -516,9 +552,10 @@ class MaterialIntegrationTest {
     String keptFile = kept.get("currentFile").get("id").asText();
     jdbc.update(
         "INSERT INTO"
-            + " experience(id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
-            + " VALUES(?,1,'출처','원문','EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
+            + " experience(id,member_id,title,content_enc,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
+            + " VALUES(?,1,'출처',?,'EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
         UUID.randomUUID().toString(),
+        cipher.encrypt("원문"),
         keptFile,
         kept.get("currentFile").get("sha256").asText());
     jdbc.update(
@@ -537,7 +574,8 @@ class MaterialIntegrationTest {
                 String.class,
                 removed.get("currentFile").get("id").asText()))
         .isEqualTo("PURGED");
-    assertThat(jdbc.queryForObject("SELECT content FROM experience", String.class)).isEqualTo("원문");
+    assertThat(cipher.decrypt(jdbc.queryForObject("SELECT content_enc FROM experience", String.class)))
+        .isEqualTo("원문");
     mvc.perform(get("/api/v1/career-materials?deleted=true").with(owner(1)))
         .andExpect(jsonPath("$.length()").value(0));
   }
@@ -680,9 +718,10 @@ class MaterialIntegrationTest {
                 .andReturn());
     jdbc.update(
         "INSERT INTO"
-            + " experience(id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
-            + " VALUES(?,1,'출처','원문','EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
+            + " experience(id,member_id,title,content_enc,source,source_file_id,source_file_hash,created_at,updated_at,revision)"
+            + " VALUES(?,1,'출처',?,'EXTRACTED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0)",
         UUID.randomUUID().toString(),
+        cipher.encrypt("원문"),
         next.get("currentFile").get("id").asText(),
         next.get("currentFile").get("sha256").asText());
     mvc.perform(

@@ -1,0 +1,262 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+
+import { ROUTES } from "@/constants/routes";
+import { useApplicationStatus } from "@/features/application-status/status";
+import { useAuth } from "@/features/auth/components/AuthProvider";
+import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
+import { useIsDesktop } from "@/lib/desktop";
+import { cn } from "@/lib/utils";
+
+type Item = {
+  label: string;
+  href: string;
+  paths: string[];
+  sub?: { label: string; href: string; path: string }[];
+};
+
+/** 시안 1번(조용한 업무 도구)의 왼쪽 메뉴. 기존 화면 경로를 다섯 묶음으로 나눈다. */
+const MENU: Item[] = [
+  {
+    label: "오늘 할 일",
+    href: ROUTES.today,
+    paths: ["/today", "/auto-apply", "/application-forms", "/pc-connect", "/demo", "/apply-run"],
+    sub: [
+      { label: "할 일", href: ROUTES.today, path: "/today" },
+      { label: "자동 입력", href: ROUTES.autoApply, path: "/auto-apply" },
+      { label: "문항 확인", href: "/application-forms", path: "/application-forms" },
+      { label: "PC 연결", href: "/pc-connect", path: "/pc-connect" },
+    ],
+  },
+  {
+    label: "공고 담기",
+    href: ROUTES.jobs,
+    paths: ["/jobs", "/calendar", "/recommend", "/favorites"],
+    sub: [
+      { label: "목록", href: ROUTES.jobs, path: "/jobs" },
+      { label: "추천", href: ROUTES.recommend, path: "/recommend" },
+      { label: "달력", href: ROUTES.calendar, path: "/calendar" },
+      { label: "담은 공고", href: ROUTES.favorites, path: "/favorites" },
+    ],
+  },
+  {
+    label: "내 자료",
+    href: ROUTES.coverLetters,
+    paths: ["/cover-letters", "/career-profile", "/account/career"],
+    sub: [
+      { label: "자기소개서", href: ROUTES.coverLetters, path: "/cover-letters" },
+      { label: "내 경험", href: ROUTES.experiences, path: "/cover-letters/new" },
+      { label: "이력 · 첨부", href: ROUTES.careerProfile, path: "/career-profile" },
+      { label: "관심 직무 · 기업", href: ROUTES.accountCareer, path: "/account/career" },
+    ],
+  },
+  { label: "지원 현황", href: ROUTES.status, paths: ["/status"] },
+  {
+    label: "더보기",
+    href: ROUTES.companies,
+    paths: [
+      "/companies",
+      "/community",
+      "/support",
+      "/notices",
+      "/faq",
+      "/membership",
+      "/account",
+      "/pc-connect",
+    ],
+    sub: [
+      { label: "기업정보", href: ROUTES.companies, path: "/companies" },
+      { label: "커뮤니티", href: ROUTES.community, path: "/community" },
+      { label: "고객센터", href: ROUTES.support(), path: "/support" },
+      { label: "멤버십", href: ROUTES.membership, path: "/membership" },
+      { label: "내 계정", href: ROUTES.account, path: "/account" },
+    ],
+  },
+];
+
+const under = (pathname: string, path: string) =>
+  pathname === path || pathname.startsWith(`${path}/`);
+
+function Sidebar() {
+  const pathname = usePathname();
+  const auth = useAuth();
+  const desktop = useIsDesktop();
+  const status = useApplicationStatus();
+  const need =
+    status.status === "ready" ? status.rows.filter((row) => row.ring === "warn").length : 0;
+  // "내 계정"의 이력 화면은 내 자료에 속한다. 더 구체적인 묶음을 먼저 찾는다.
+  const active =
+    MENU.find((item) => item.paths.some((path) => path !== "/account" && under(pathname, path))) ??
+    MENU.find((item) => item.paths.some((path) => under(pathname, path)));
+
+  return (
+    <aside className="flex w-full shrink-0 flex-col border-b border-[#ececea] bg-[#f6f6f4] px-3 py-[18px] md:sticky md:top-0 md:h-dvh md:w-[200px] md:border-r md:border-b-0">
+      <div className="mx-2 mb-[22px] flex items-center justify-between">
+        <Link href={ROUTES.home} aria-label="잡이스 홈">
+          <Image
+            src="/brand/jobis-logo.png"
+            alt="Jobis"
+            width={66}
+            height={20}
+            priority
+            className="h-5 w-auto"
+          />
+        </Link>
+        <div className="flex items-center gap-0.5">
+          {/* 담은 공고 마감·문의 답변·댓글 알림. 옛 상단 머리글에 있던 것을 새 틀로 옮겼다. */}
+          <NotificationMenu sidebar />
+          <HistoryButtons />
+        </div>
+      </div>
+      <nav aria-label="주 메뉴" className="flex flex-col gap-0.5">
+        {MENU.map((item) => {
+          const on = item === active;
+          return (
+            <div key={item.label}>
+              <Link
+                href={item.href}
+                aria-current={on ? "page" : undefined}
+                className={cn(
+                  "flex justify-between rounded-[5px] px-2 py-1.5 text-[#5c5e68] hover:bg-[#eeeeeb]",
+                  on && "bg-[#e9e9e6] font-semibold text-[#1c1d22] hover:bg-[#e9e9e6]",
+                )}
+              >
+                {item.label}
+                {item.label === "오늘 할 일" && need > 0 && <span>{need}</span>}
+              </Link>
+              {on && item.sub && (
+                <div className="mt-0.5 grid gap-px pl-3">
+                  {item.sub.map((sub) => {
+                    // 가장 길게 맞는 하위 경로 하나만 켠다 (/cover-letters와 /cover-letters/new 구분).
+                    const best = item
+                      .sub!.filter((s) => under(pathname, s.path))
+                      .sort((a, b) => b.path.length - a.path.length)[0];
+                    return (
+                      <Link
+                        key={sub.label}
+                        href={sub.href}
+                        className={cn(
+                          "rounded-[5px] px-2 py-1 text-[#5c5e68] hover:bg-[#eeeeeb]",
+                          sub === best && "font-semibold text-[#1c1d22]",
+                        )}
+                      >
+                        {sub.label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="mt-4 flex items-center gap-[7px] px-2 text-[13px] text-[#5c5e68] md:mt-auto">
+        <i
+          aria-hidden
+          className={cn("size-[7px] rounded-full", desktop ? "bg-[#2c9d82]" : "bg-[#b5b6bb]")}
+        />
+        {desktop ? "PC 앱에서 실행 중" : "웹 브라우저"}
+      </div>
+      <div className="mx-2 mt-2.5 flex justify-between border-t border-[#e4e4e0] pt-2.5 text-[13px] text-[#5c5e68]">
+        {auth.status === "authenticated" && auth.user ? (
+          <>
+            <Link href={ROUTES.account} className="truncate hover:text-[#1c1d22]">
+              {auth.user.nickname}
+            </Link>
+            {auth.user.role === "ADMIN" && (
+              <Link href={ROUTES.admin} className="shrink-0 px-1.5 hover:text-[#1c1d22]">
+                관리자
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => void auth.logout()}
+              className="shrink-0 hover:text-[#1c1d22]"
+            >
+              로그아웃
+            </button>
+          </>
+        ) : auth.status === "loading" ? (
+          <span>확인 중</span>
+        ) : (
+          <Link href={ROUTES.auth} className="font-semibold text-[#1c1d22]">
+            로그인
+          </Link>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+/** 왼쪽 메뉴 + 본문. 기존 상단 헤더·푸터를 대신한다. */
+export function AppFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-dvh flex-1 flex-col bg-white text-[14px] leading-[1.55] text-[#1c1d22] md:flex-row">
+      <Sidebar />
+      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+    </div>
+  );
+}
+
+/** 브라우저의 이동 기록(Navigation API). 없는 환경에서는 단추를 늘 켜 둔다. */
+type NavigationLike = {
+  canGoBack: boolean;
+  canGoForward: boolean;
+  addEventListener: (type: "currententrychange", listener: () => void) => void;
+  removeEventListener: (type: "currententrychange", listener: () => void) => void;
+};
+
+/** 어느 화면에서나 쓰는 뒤로·앞으로. PC 앱에는 주소 표시줄이 없어 틀에 둔다. */
+function HistoryButtons() {
+  const pathname = usePathname();
+  const [can, setCan] = useState({ back: true, forward: true });
+  useEffect(() => {
+    const navigation = (window as unknown as { navigation?: NavigationLike }).navigation;
+    if (!navigation) return;
+    let active = true;
+    const sync = () => setCan({ back: navigation.canGoBack, forward: navigation.canGoForward });
+    // Next.js는 주소를 바꾸는 history 호출을 React의 useInsertionEffect 안에서 하고, 이 이벤트는 그 호출 도중에
+    // 바로 온다. 그 자리에서 상태를 바꾸면 React가 오류로 알리므로 호출이 끝난 뒤에 반영한다.
+    const syncLater = () =>
+      queueMicrotask(() => {
+        if (active) sync();
+      });
+    sync();
+    navigation.addEventListener("currententrychange", syncLater);
+    return () => {
+      active = false;
+      navigation.removeEventListener("currententrychange", syncLater);
+    };
+  }, [pathname]);
+  const button =
+    "grid size-7 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#ebebe8] hover:text-[#1c1d22] disabled:text-[#c4c5cb] disabled:hover:bg-transparent";
+  return (
+    <div className="flex items-center gap-0.5">
+      <button
+        type="button"
+        aria-label="뒤로"
+        title="뒤로 (Alt+←)"
+        disabled={!can.back}
+        onClick={() => window.history.back()}
+        className={button}
+      >
+        <ArrowLeft aria-hidden className="size-4" />
+      </button>
+      <button
+        type="button"
+        aria-label="앞으로"
+        title="앞으로 (Alt+→)"
+        disabled={!can.forward}
+        onClick={() => window.history.forward()}
+        className={button}
+      >
+        <ArrowRight aria-hidden className="size-4" />
+      </button>
+    </div>
+  );
+}

@@ -18,6 +18,7 @@ spring:
     time-zone: UTC
   servlet:
     multipart:
+      # 서버 전체 한도. 이력 첨부(10MiB)에 맞춘다. 문의 첨부의 각 2MiB·글당 3개는 문의 서비스가 따로 검사한다 (ADR-0073)
       max-file-size: 10MB
       max-request-size: 11MB
       file-size-threshold: 11MB
@@ -32,10 +33,78 @@ management:
         include: health,info
 
 jobis:
+  personal-data:
+    # 개인정보 컬럼 암호화 키 (ADR-0163). 32바이트 난수의 Base64이며 서버 비밀 파일에만 둔다
+    # 둘 중 하나라도 없거나 형식이 틀리면 API가 시작하지 않는다. 개발·운영은 같은 값을 쓴다 (ADR-0018의 DB 복사)
+    encryption-key: ${PII_ENCRYPTION_KEY:}
+    hash-key: ${PII_HASH_KEY:}
+    # 키 교체 중에만 이전 키를 넣는다. 재암호화가 끝나면 다음 배포에서 뺀다
+    previous-encryption-key: ${PII_ENCRYPTION_KEY_PREVIOUS:}
+    previous-hash-key: ${PII_HASH_KEY_PREVIOUS:}
+  admin:
+    # 첫 관리자. 관리자가 한 명도 없을 때만 API 시작 시 생성한다 (ADR-0072)
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+    bootstrap-initial-password: ${ADMIN_BOOTSTRAP_INITIAL_PASSWORD:}
   career-materials:
     purge-enabled: ${CAREER_PURGE_ENABLED:true}
   notifications:
     enabled: ${NOTIFICATION_ENABLED:true}
+  privacy-access-log:
+    # 개인정보 조회 기록 2년 보관 후 매일 04:10 정리 (ADR-0088)
+    purge-enabled: ${PRIVACY_ACCESS_LOG_PURGE_ENABLED:true}
+  membership:
+    # 등급별 하루 AI 한도 (ADR-0149). 자소서 AI 초안·첨삭에 적용하며 한국 시간 0시에 초기화한다
+    ai-daily-limit-enabled: ${MEMBERSHIP_AI_DAILY_LIMIT_ENABLED:true}
+    free:
+      draft: ${MEMBERSHIP_DAILY_LIMIT_FREE_DRAFT:3}
+      revision: ${MEMBERSHIP_DAILY_LIMIT_FREE_REVISION:5}
+    plus:
+      draft: ${MEMBERSHIP_DAILY_LIMIT_PLUS_DRAFT:30}
+      revision: ${MEMBERSHIP_DAILY_LIMIT_PLUS_REVISION:50}
+    # PLUS 이용권 가격(원)·기간(일). 주문 생성 때 서버가 이 값으로 금액을 정한다 (S15P31B103-342)
+    plus-price: ${MEMBERSHIP_PLUS_PRICE:4900}
+    plus-period-days: ${MEMBERSHIP_PLUS_PERIOD_DAYS:30}
+  toss-payments:
+    # 토스페이먼츠 결제위젯 테스트 키만 허용한다(test_gsk_·test_gck_, ADR-0149). 비어 있으면 결제만 끈다
+    secret-key: ${TOSS_PAYMENTS_SECRET_KEY:}
+    client-key: ${TOSS_PAYMENTS_CLIENT_KEY:}
+    base-url: https://api.tosspayments.com
+  member-sanction:
+    # 기간 정지 자동 해제 (ADR-0087). 기본 10분마다 MEMBER_SANCTION_RELEASE_CRON으로 바꿀 수 있다
+    release-enabled: ${MEMBER_SANCTION_RELEASE_ENABLED:true}
+  notice:
+    # 삭제한 공지는 보관 기간(기본 10일) 뒤 매일 03:40 정리 작업이 실제로 지운다
+    cleanup-enabled: ${NOTICE_CLEANUP_ENABLED:true}
+    deleted-retention: ${NOTICE_DELETED_RETENTION:P10D}
+  community:
+    # 글 조회 기록 (요구사항 5.14.1절). 조회 수는 회원·글·한국 날짜당 1회이며, 기록은 7일 보관 후 매일 03:50 정리한다
+    view-cleanup-enabled: ${COMMUNITY_VIEW_CLEANUP_ENABLED:true}
+    view-retention: ${COMMUNITY_VIEW_RETENTION:P7D}
+    # 도배 방지 (S15P31B103-288). 작성 간격·한국 날짜 하루 한도·같은 내용 반복·새 주제 생성 한도. 넘으면 429
+    rate-limit-enabled: ${COMMUNITY_RATE_LIMIT_ENABLED:true}
+    post-interval: ${COMMUNITY_POST_INTERVAL:PT30S}
+    post-daily-limit: ${COMMUNITY_POST_DAILY_LIMIT:20}
+    duplicate-post-window: ${COMMUNITY_DUPLICATE_POST_WINDOW:PT24H}
+    comment-interval: ${COMMUNITY_COMMENT_INTERVAL:PT10S}
+    comment-daily-limit: ${COMMUNITY_COMMENT_DAILY_LIMIT:100}
+    duplicate-comment-window: ${COMMUNITY_DUPLICATE_COMMENT_WINDOW:PT10M}
+    topic-daily-limit: ${COMMUNITY_TOPIC_DAILY_LIMIT:5}
+  inquiry:
+    # 문의 자동 종료·보관 (ADR-0073). 종료 후 30일 보관 (2026-11-04 확정)
+    cleanup-enabled: ${INQUIRY_CLEANUP_ENABLED:true}
+    auto-close-after: ${INQUIRY_AUTO_CLOSE_AFTER:P7D}
+    retention: ${INQUIRY_RETENTION:P30D}
+    # 답변 등록 안내 메일 (본문 미포함). 문의할 때 이메일을 적은 경우에만 보낸다. SMTP 서버는 공통 SMTP_* 값을 쓴다
+    answer-mail:
+      enabled: ${INQUIRY_ANSWER_MAIL_ENABLED:false}
+      web-base-url: ${INQUIRY_ANSWER_MAIL_WEB_BASE_URL:http://localhost:3000}
+      from: ${INQUIRY_ANSWER_MAIL_FROM:}
+      smtp-host: ${SMTP_HOST:}
+      smtp-port: ${SMTP_PORT:587}
+      smtp-username: ${SMTP_USERNAME:}
+      smtp-password: ${SMTP_PASSWORD:}
+      smtp-auth: ${SMTP_AUTH:true}
+      smtp-start-tls: ${SMTP_STARTTLS:true}
   auth:
     session-cookie-name: ${AUTH_SESSION_COOKIE_NAME:JOBIS_SESSION}
     csrf-cookie-name: ${AUTH_CSRF_COOKIE_NAME:XSRF-TOKEN}
@@ -45,8 +114,12 @@ jobis:
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:3000}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock-duration: ${AUTH_LOGIN_LOCK_DURATION:PT15M}
+    # 한 접속 주소에서 이 시간 동안 로그인 실패가 이만큼 쌓이면 그 주소의 로그인을 거절한다 (ADR-0164)
+    login-ip-max-failures: ${AUTH_LOGIN_IP_MAX_FAILURES:20}
+    login-ip-failure-window: ${AUTH_LOGIN_IP_FAILURE_WINDOW:PT15M}
     email-verification:
       enabled: ${EMAIL_VERIFICATION_ENABLED:false}
+      signup-required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}
       web-base-url: ${EMAIL_VERIFICATION_WEB_BASE_URL:http://localhost:3000}
       from: ${EMAIL_VERIFICATION_FROM:}
       smtp-host: ${SMTP_HOST:}
@@ -58,6 +131,22 @@ jobis:
       token-duration: ${EMAIL_VERIFICATION_TOKEN_DURATION:PT30M}
       resend-cooldown: ${EMAIL_VERIFICATION_RESEND_COOLDOWN:PT1M}
       hourly-limit: ${EMAIL_VERIFICATION_HOURLY_LIMIT:5}
+      signup-ip-hourly-limit: ${SIGNUP_EMAIL_VERIFICATION_IP_HOURLY_LIMIT:20}
+    password-reset:
+      enabled: ${PASSWORD_RESET_ENABLED:false}
+      web-base-url: ${PASSWORD_RESET_WEB_BASE_URL:http://localhost:3000}
+      from: ${PASSWORD_RESET_FROM:}
+      smtp-host: ${SMTP_HOST:}
+      smtp-port: ${SMTP_PORT:587}
+      smtp-username: ${SMTP_USERNAME:}
+      smtp-password: ${SMTP_PASSWORD:}
+      smtp-auth: ${SMTP_AUTH:true}
+      smtp-start-tls: ${SMTP_STARTTLS:true}
+      token-duration: ${PASSWORD_RESET_TOKEN_DURATION:PT30M}
+      rate-limit-window: ${PASSWORD_RESET_RATE_LIMIT_WINDOW:PT1H}
+      email-limit: ${PASSWORD_RESET_EMAIL_LIMIT:5}
+      ip-limit: ${PASSWORD_RESET_IP_LIMIT:20}
     google:
       client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+      desktop-client-id: ${GOOGLE_OAUTH_DESKTOP_CLIENT_ID:}
       jwk-set-uri: ${GOOGLE_OAUTH_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}

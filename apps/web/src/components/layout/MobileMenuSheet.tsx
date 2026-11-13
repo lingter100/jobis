@@ -32,6 +32,27 @@ export function MobileMenuSheet() {
           {status === "authenticated" && user ? (
             <>
               <AccountSummary member={user} onNavigate={() => setOpen(false)} />
+              {/* 관리자 계정은 사용자 계정 기능을 쓰지 않으므로 내 계정 링크를 숨긴다 (ADR-0090). */}
+              {user.role !== "ADMIN" && (
+                <SheetClose asChild>
+                  <Link
+                    href={ROUTES.account}
+                    className="mt-4 block text-sm font-semibold text-primary underline underline-offset-4"
+                  >
+                    내 계정
+                  </Link>
+                </SheetClose>
+              )}
+              {user.role === "ADMIN" && (
+                <SheetClose asChild>
+                  <Link
+                    href={ROUTES.admin}
+                    className="mt-4 block text-sm font-semibold text-primary underline underline-offset-4"
+                  >
+                    관리자 화면
+                  </Link>
+                </SheetClose>
+              )}
               <button
                 type="button"
                 disabled={loggingOut}

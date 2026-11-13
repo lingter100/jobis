@@ -11,8 +11,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -34,7 +36,7 @@ public class NotificationService {
       JdbcTemplate jdbc,
       Clock clock,
       PostingCatalog catalog,
-      @Value("${NOTIFICATION_WARNING_HOURS:24}") long warningHours) {
+      @Value("${NOTIFICATION_WARNING_HOURS:72}") long warningHours) {
     if (warningHours < 1 || warningHours > 720) {
       throw new IllegalArgumentException("NOTIFICATION_WARNING_HOURS는 1~720이어야 합니다.");
     }
@@ -54,7 +56,7 @@ public class NotificationService {
     var items =
         jdbc.query(
             """
-            SELECT id, notification_type, title, message, created_at, read_at, posting_id
+            SELECT id, notification_type, title, message, created_at, read_at, posting_id, inquiry_id, post_id
             FROM notification WHERE member_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
             """,
             (rs, row) ->
@@ -68,10 +70,13 @@ public class NotificationService {
                         ? null
                         : rs.getTimestamp("read_at").toInstant(),
                     rs.getString("posting_id"),
-                    targetStatus(rs.getString("posting_id"), current)),
+                    targetStatus(rs.getString("posting_id"), current),
+                    inquiryId(rs.getObject("inquiry_id")),
+                    inquiryId(rs.getObject("post_id"))),
             memberId,
             limit,
             offset);
+    items = withPostStatus(items);
     long total =
         jdbc.queryForObject(
             "SELECT COUNT(*) FROM notification WHERE member_id = ?", Long.class, memberId);
@@ -93,7 +98,7 @@ public class NotificationService {
     var rows =
         jdbc.query(
             """
-            SELECT id, notification_type, title, message, created_at, read_at, posting_id
+            SELECT id, notification_type, title, message, created_at, read_at, posting_id, inquiry_id, post_id
             FROM notification WHERE member_id = ? AND id = ?
             """,
             (rs, row) ->
@@ -105,11 +110,13 @@ public class NotificationService {
                     rs.getTimestamp("created_at").toInstant(),
                     rs.getTimestamp("read_at").toInstant(),
                     rs.getString("posting_id"),
-                    targetStatus(rs.getString("posting_id"), current)),
+                    targetStatus(rs.getString("posting_id"), current),
+                    inquiryId(rs.getObject("inquiry_id")),
+                    inquiryId(rs.getObject("post_id"))),
             memberId,
             id);
     if (rows.isEmpty()) throw notFound();
-    return rows.getFirst();
+    return withPostStatus(rows).getFirst();
   }
 
   public void generatePending() {
@@ -186,7 +193,9 @@ public class NotificationService {
     }
   }
 
+  /** 공고가 없는 알림(문의 답변 알림)은 공고 상태를 계산하지 않는다. */
   private String targetStatus(String postingId, CatalogState current) {
+    if (postingId == null) return null;
     if (!current.available()) return "UNAVAILABLE";
     PostingSummary posting = current.postings().get(postingId);
     if (posting == null) return "DELETED";
@@ -194,6 +203,46 @@ public class NotificationService {
         && posting.deadlineAt() != null
         && !posting.deadlineAt().isAfter(clock.instant())) return "CLOSED";
     return "AVAILABLE";
+  }
+
+  /**
+   * 커뮤니티 댓글 알림의 대상 글 상태 (S15P31B103-291). 공용 알림이 커뮤니티 코드에 기대지 않도록 글 표를 직접 한 번에 읽는다. 글 알림이 없으면 글
+   * 표를 읽지 않는다.
+   */
+  private List<NotificationView> withPostStatus(List<NotificationView> items) {
+    List<Long> postIds =
+        items.stream().map(NotificationView::postId).filter(id -> id != null).distinct().toList();
+    if (postIds.isEmpty()) return items;
+    String placeholders = String.join(",", postIds.stream().map(id -> "?").toList());
+    Set<Long> visible =
+        new HashSet<>(
+            jdbc.queryForList(
+                "SELECT id FROM community_post WHERE id IN ("
+                    + placeholders
+                    + ") AND deleted_at IS NULL AND author_deleted_at IS NULL",
+                Long.class,
+                postIds.toArray()));
+    return items.stream()
+        .map(
+            item ->
+                item.postId() == null
+                    ? item
+                    : new NotificationView(
+                        item.id(),
+                        item.type(),
+                        item.title(),
+                        item.message(),
+                        item.createdAt(),
+                        item.readAt(),
+                        item.postingId(),
+                        visible.contains(item.postId()) ? "AVAILABLE" : "DELETED",
+                        item.inquiryId(),
+                        item.postId()))
+        .toList();
+  }
+
+  private static Long inquiryId(Object value) {
+    return value == null ? null : ((Number) value).longValue();
   }
 
   private NotificationException notFound() {

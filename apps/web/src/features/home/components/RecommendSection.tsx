@@ -15,7 +15,10 @@ export function RecommendSection() {
   return (
     <section aria-labelledby="recommend-heading">
       <div className="flex items-end justify-between">
-        <h2 id="recommend-heading" className="text-2xl leading-[34px] font-bold text-[#333]">
+        <h2
+          id="recommend-heading"
+          className="text-[15px] leading-[34px] font-semibold text-[#1c1d22]"
+        >
           채용공고 둘러보기
         </h2>
         <Link href={ROUTES.jobs} className="text-sm text-primary underline">
@@ -27,13 +30,13 @@ export function RecommendSection() {
       {fetched.status !== "ready" && (
         <p
           role={fetched.status === "error" ? "alert" : "status"}
-          className="py-6 text-sm text-[#777]"
+          className="py-6 text-sm text-[#5c5e68]"
         >
           {fetched.status === "error" ? fetched.message : "채용공고를 불러오는 중입니다…"}
         </p>
       )}
       {fetched.status === "ready" && fetched.data.items.length === 0 && (
-        <p className="py-6 text-sm text-[#777]">현재 표시할 채용공고가 없습니다.</p>
+        <p className="py-6 text-sm text-[#5c5e68]">현재 표시할 채용공고가 없습니다.</p>
       )}
       <div className="mt-6 flex gap-6">
         <ul className="grid flex-1 grid-cols-2 gap-6 lg:grid-cols-3">
@@ -41,9 +44,9 @@ export function RecommendSection() {
             <li key={posting.id} className="relative">
               <Link
                 href={ROUTES.jobView(posting.id)}
-                className="relative flex h-[200px] flex-col rounded-lg border border-[#ddd] p-5 hover:border-primary"
+                className="relative flex h-[200px] flex-col rounded-md border border-[#e2e2de] p-5 hover:border-primary"
               >
-                <CompanyLogo companyName={posting.companyName} className="size-10 text-lg" />
+                <CompanyLogo companyName={posting.companyName} className="size-10 text-[15px]" />
                 <div className="mt-3 flex gap-1">
                   {[posting.companyType, ...posting.employmentTypes].map((tag) => (
                     <span key={tag} className="rounded bg-accent px-2 py-0.5 text-xs text-primary">
@@ -51,9 +54,11 @@ export function RecommendSection() {
                     </span>
                   ))}
                 </div>
-                <p className="mt-2 text-[15px] font-bold text-[#333]">{posting.companyName}</p>
-                <p className="truncate text-sm text-[#555]">{posting.title}</p>
-                <p className="text-sm text-[#555]">
+                <p className="mt-2 text-[15px] font-semibold text-[#1c1d22]">
+                  {posting.companyName}
+                </p>
+                <p className="truncate text-sm text-[#5c5e68]">{posting.title}</p>
+                <p className="text-sm text-[#5c5e68]">
                   {posting.isRolling ? "상시채용" : formatShortDeadline(posting.endAt)}
                 </p>
               </Link>

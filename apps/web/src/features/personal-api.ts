@@ -15,10 +15,12 @@ export async function personalRequest<T>(
   path: string,
   signal: AbortSignal,
   method = "GET",
+  body?: unknown,
+  requestTimeoutMs = 15000,
 ): Promise<T> {
   signal.throwIfAborted();
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), 15000);
+  const timer = setTimeout(() => timeout.abort(), requestTimeoutMs);
   const combined = AbortSignal.any([signal, timeout.signal]);
   try {
     let headers: Record<string, string> = {};
@@ -30,12 +32,14 @@ export async function personalRequest<T>(
       combined.throwIfAborted();
       headers = { [csrf.headerName]: csrf.token };
     }
+    if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(`${base}/api/v1${path}`, {
       method,
       signal: combined,
       credentials: "include",
       cache: "no-store",
       headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));

@@ -13,6 +13,8 @@ import pymysql
 
 from collector.config import load_env
 
+from .v3_payload import SCHEMA_VERSIONS
+
 MAX_POSITIONS = 128
 MAX_LABEL_BYTES = 524288
 _slots = threading.BoundedSemaphore(4)
@@ -122,7 +124,7 @@ def _result(row, current_url, watermark):
     except (ValueError, TypeError, RecursionError):
         label = None
     if row["status"] != "ok" or row["label_too_large"] or not isinstance(label, dict) or (
-        label.get("schema_version") != "posting-extract.v3"
+        label.get("schema_version") not in SCHEMA_VERSIONS
     ):
         return {**meta, **_failed("ANALYSIS_INVALID_RESULT", True)}
     return {**meta, "status": "ok", "label": label, "error": None, "lookupState": "stored"}

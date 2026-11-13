@@ -3,11 +3,9 @@ import {
   Building2,
   CalendarCheck,
   FileText,
-  Map as MapIcon,
   Search,
   Send,
   Sparkles,
-  ThumbsUp,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -36,7 +34,7 @@ export type NavMenu = NavLink & {
 export const PC_NAV_MENUS: NavMenu[] = [
   {
     label: "채용공고",
-    href: ROUTES.jobs,
+    href: ROUTES.calendar,
     items: [
       {
         label: "채용달력",
@@ -52,7 +50,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
       },
       {
         label: "맞춤 공고 추천",
-        description: "내 조건·기술·경험에 맞는 진행 중 공고",
+        description: "내 조건·경험에 맞는 공고 찾기",
         href: ROUTES.recommend,
         icon: Sparkles,
       },
@@ -64,7 +62,7 @@ export const PC_NAV_MENUS: NavMenu[] = [
     items: [
       {
         label: "내 경험",
-        description: "프로젝트·활동·업무 경험 등록과 관리",
+        description: "프로젝트·활동·업무 경험 관리",
         href: ROUTES.experiences,
         icon: BookOpen,
       },
@@ -82,15 +80,9 @@ export const PC_NAV_MENUS: NavMenu[] = [
       },
       {
         label: "내 이력·첨부자료",
-        description: "자격증·증명사진·상장·포트폴리오 보관",
+        description: "자격증·증명사진 등 첨부자료 보관",
         href: ROUTES.careerProfile,
         icon: UserRound,
-      },
-      {
-        label: "취준 성장 로드맵",
-        description: "체계적인 단계별 취준 가이드",
-        href: ROUTES.roadmap,
-        icon: MapIcon,
       },
     ],
   },
@@ -100,15 +92,9 @@ export const PC_NAV_MENUS: NavMenu[] = [
     items: [
       {
         label: "기업정보",
-        description: "기업별 공고·연봉·스펙·합격후기",
+        description: "기업 소개·사업 정보와 채용공고",
         href: ROUTES.companies,
         icon: Building2,
-      },
-      {
-        label: "기업추천",
-        description: "학교·전공별 추천 기업",
-        href: ROUTES.recommendCompany,
-        icon: ThumbsUp,
       },
     ],
   },
@@ -120,68 +106,30 @@ export const PC_NAV_MENUS: NavMenu[] = [
 
 /** 모바일 헤더에 바로 보이는 링크 */
 export const MOBILE_HEADER_LINKS: NavLink[] = [
-  { label: "채용달력", href: ROUTES.calendar },
-  { label: "채용공고", href: ROUTES.jobs },
+  { label: "채용공고", href: ROUTES.calendar },
+  { label: "채용공고 목록", href: ROUTES.jobs },
   { label: "커뮤니티", href: ROUTES.community },
 ];
 
 /** 모바일 전체 메뉴(☰) 목록 */
 export const MOBILE_MENU_LINKS: NavLink[] = [
   { label: "홈", href: ROUTES.home },
-  { label: "채용달력", href: ROUTES.calendar },
-  { label: "채용공고", href: ROUTES.jobs },
+  { label: "채용공고", href: ROUTES.calendar },
+  { label: "채용공고 목록", href: ROUTES.jobs },
   { label: "내 경험", href: ROUTES.experiences },
+  { label: "자기소개서", href: ROUTES.coverLetters },
   { label: "지원서 자동 입력", href: ROUTES.autoApply },
+  { label: "내 이력·첨부자료", href: ROUTES.careerProfile },
   { label: "기업정보", href: ROUTES.companies },
-  { label: "잡이스 블로그", href: ROUTES.comingSoon },
   { label: "커뮤니티", href: ROUTES.community },
+  { label: "고객센터", href: ROUTES.support() },
 ];
 
-export type FooterLinkGroup = {
-  title: string;
-  links: NavLink[];
-};
-
-export const FOOTER_LINK_GROUPS: FooterLinkGroup[] = [
-  {
-    title: "잡이스",
-    links: [
-      { label: "공지사항", href: ROUTES.comingSoon },
-      { label: "잡이스 블로그", href: ROUTES.comingSoon },
-      { label: "인스타그램", href: ROUTES.comingSoon },
-      { label: "유튜브", href: ROUTES.comingSoon },
-    ],
-  },
-  {
-    title: "기업서비스",
-    links: [
-      { label: "채용공고등록", href: ROUTES.comingSoon },
-      { label: "광고예약", href: ROUTES.comingSoon },
-      { label: "광고/제휴", href: ROUTES.comingSoon },
-    ],
-  },
-];
-
-export const FOOTER_POLICY_LINKS: NavLink[] = [
-  { label: "인재채용", href: ROUTES.comingSoon },
-  { label: "이용약관", href: ROUTES.comingSoon },
-  { label: "개인정보처리방침", href: ROUTES.comingSoon },
-  { label: "커뮤니티운영정책", href: ROUTES.comingSoon },
+/** PC·모바일 공통 푸터 링크 */
+export const FOOTER_LINKS: NavLink[] = [
+  { label: "공지사항", href: ROUTES.notices },
   { label: "FAQ", href: ROUTES.faq },
-  { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
-];
-
-/** 모바일 푸터 링크 (참고 사이트 모바일 구성) */
-export const MOBILE_FOOTER_LINKS: NavLink[] = [
-  { label: "잡이스 블로그", href: ROUTES.comingSoon },
-  { label: "인스타그램", href: ROUTES.comingSoon },
-  { label: "링크드인", href: ROUTES.comingSoon },
-  { label: "기업고객 뉴스레터", href: ROUTES.comingSoon },
-];
-
-export const MOBILE_FOOTER_ACTIONS: NavLink[] = [
-  { label: "문의하기", href: ROUTES.comingSoon, action: "inquiry" },
-  { label: "제휴·광고", href: ROUTES.comingSoon },
+  { label: "문의", href: ROUTES.support(), action: "inquiry" },
 ];
 
 /**
@@ -194,12 +142,7 @@ export const PROFILE_MENU_GROUPS: NavLink[][] = [
     { label: "이력 · 관심기업 관리", href: ROUTES.accountCareer },
   ],
   [
-    { label: "이용약관", href: ROUTES.comingSoon },
-    { label: "개인정보처리방침", href: ROUTES.comingSoon },
-  ],
-  [
-    { label: "FAQ", href: ROUTES.faq },
-    { label: "문의", href: ROUTES.comingSoon, action: "inquiry" },
-    { label: "제휴 제안", href: ROUTES.comingSoon },
+    { label: "고객센터", href: ROUTES.support() },
+    { label: "문의", href: ROUTES.support(), action: "inquiry" },
   ],
 ];

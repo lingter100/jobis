@@ -6,12 +6,38 @@ export type AccountProfile = {
   nickname: string;
   emailVerified: boolean;
   loginMethods: AccountLoginMethod[];
+  /** 아이디 찾기 본인 확인용. 기존·Google 회원은 비어 있을 수 있다 (ADR-0089) */
+  realName: string | null;
+  /** 숫자만 저장된 휴대폰 번호 */
+  phoneNumber: string | null;
 };
 
 export type AccountWithdrawalPayload = {
   password?: string;
   googleCredential?: string;
   confirmation: string;
+};
+
+export type EmailVerificationRequestResult = {
+  expiresAt: string;
+  resendAvailableAt: string;
+};
+
+export type CareerType = "NEW" | "EXPERIENCED" | "BOTH";
+
+/** 이력·관심기업 관리(/account/career)의 저장값. 저장한 적이 없으면 revision 0이다. */
+export type CareerInterest = {
+  ownerId: string;
+  revision: number;
+  careerType: CareerType | null;
+  totalCareerYears: number | null;
+  jobCategories: string[];
+  companies: string[];
+  updatedAt: string | null;
+};
+
+export type CareerInterestPayload = Omit<CareerInterest, "ownerId" | "updatedAt"> & {
+  expectedOwnerId: string;
 };
 
 type ApiErrorBody = {
@@ -55,7 +81,7 @@ async function request<T>(path: string, signal: AbortSignal, init?: RequestInit)
         body.code || "ACCOUNT_REQUEST_FAILED",
       );
     }
-    if (response.status === 202 || response.status === 204) return undefined as T;
+    if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   } catch (error) {
     if (error instanceof TypeError) {
@@ -85,8 +111,16 @@ export const accountApi = {
     });
   },
 
+  async updateIdentity(realName: string, phoneNumber: string, signal: AbortSignal) {
+    return request<AccountProfile>("/api/v1/account/identity", signal, {
+      method: "PUT",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify({ realName, phoneNumber }),
+    });
+  },
+
   async requestEmailVerification(signal: AbortSignal) {
-    return request<void>("/api/v1/account/email-verification", signal, {
+    return request<EmailVerificationRequestResult>("/api/v1/account/email-verification", signal, {
       method: "POST",
       headers: await csrfHeaders(signal),
     });
@@ -111,6 +145,18 @@ export const accountApi = {
   async withdraw(payload: AccountWithdrawalPayload, signal: AbortSignal) {
     return request<void>("/api/v1/account/withdrawal", signal, {
       method: "POST",
+      headers: await csrfHeaders(signal),
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const careerInterestApi = {
+  get: (signal: AbortSignal) => request<CareerInterest>("/api/v1/account/career-interests", signal),
+
+  async save(payload: CareerInterestPayload, signal: AbortSignal) {
+    return request<CareerInterest>("/api/v1/account/career-interests", signal, {
+      method: "PUT",
       headers: await csrfHeaders(signal),
       body: JSON.stringify(payload),
     });

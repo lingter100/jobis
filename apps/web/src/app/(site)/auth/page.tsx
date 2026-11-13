@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function AuthPage() {
   return (
-    <div className="flex flex-1 items-center bg-ivory px-4 py-12 sm:py-20">
+    <div className="flex flex-1 items-start bg-white px-5 py-12 sm:py-16">
       <AuthForm />
     </div>
   );

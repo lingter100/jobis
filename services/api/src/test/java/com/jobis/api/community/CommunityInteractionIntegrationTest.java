@@ -16,8 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -44,14 +46,20 @@ class CommunityInteractionIntegrationTest {
   /** 다른 테스트의 회원 삭제가 FK에 막히지 않도록 커뮤니티 테이블부터 비운다. */
   @AfterEach
   void cleanDatabase() {
+    // 댓글을 쓰면 글쓴이 알림을 남기므로 알림 표가 있어야 한다 (S15P31B103-291).
+    new ResourceDatabasePopulator(new ClassPathResource("inquiry-notification-test-schema.sql"))
+        .execute(jdbcTemplate.getDataSource());
     for (String table :
         new String[] {
+          "notification",
+          "community_post_view",
           "community_poll_vote",
           "community_post_like",
           "community_comment",
           "community_poll_option",
           "community_member_block",
           "community_post",
+          "community_topic",
           "member_session",
           "member_oauth_identity",
           "member_credential",
@@ -62,7 +70,7 @@ class CommunityInteractionIntegrationTest {
   }
 
   @Test
-  void detailIncreasesViewCountEveryTime() throws Exception {
+  void detailCountsViewOncePerDay() throws Exception {
     long postId = createNormalPost("합격 메일 회신 기한을 놓쳤어요", "줄바꿈\n있는 본문");
 
     mockMvc
@@ -76,13 +84,14 @@ class CommunityInteractionIntegrationTest {
         .andExpect(jsonPath("$.likedByMe").value(false))
         .andExpect(jsonPath("$.poll").doesNotExist());
 
+    // 같은 회원이 같은 날 다시 열어도 조회 수는 그대로다 (S15P31B103-288). 날짜 경계는 CommunityPostViewIntegrationTest에서 본다.
     mockMvc
         .perform(get("/api/v1/community/posts/{id}", postId).cookie(reader))
-        .andExpect(jsonPath("$.viewCount").value(2));
+        .andExpect(jsonPath("$.viewCount").value(1));
 
     mockMvc
         .perform(get("/api/v1/community/posts").cookie(reader).param("sort", "VIEWS"))
-        .andExpect(jsonPath("$.items[0].viewCount").value(2));
+        .andExpect(jsonPath("$.items[0].viewCount").value(1));
   }
 
   @Test

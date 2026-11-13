@@ -1,0 +1,251 @@
+package com.jobis.api.formobservation;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+class WebActionMaterialResolverTest {
+  private static Map<String,Object> file(String title,String mime,String name) {
+    var file=new LinkedHashMap<String,Object>();if(mime!=null)file.put("mimeType",mime);if(name!=null)file.put("name",name);
+    return Map.of("kind","file","materialRef","file:"+title,"title",title,"purpose","OTHER","file",file);
+  }
+  private static WebActionInput.Element fileField(List<String> accept) {
+    return new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","","type","file","name","증빙 파일","accept",accept),WebActionInput.Element.class);
+  }
+  @Test void singleFilePassesActualAcceptAndRemovesOnlyDefiniteMimeMismatchBeforeModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var pdf=file("PDF","application/pdf","private.pdf");var image=file("PNG","image/png","private.png");var unknown=file("Unknown",null,"private.bin");
+    var materials=List.of(pdf,image,unknown);String before=FormObservationValidator.canonical(materials);
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      var item=(Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst();
+      assertThat(((Map<?,?>)item.get("field")).get("accept")).isEqualTo("application/pdf");
+      var candidates=(List<Map<String,Object>>)item.get("candidates");
+      assertThat(candidates.stream().map(c->c.get("label"))).containsExactly("PDF","Unknown");
+      assertThat(candidates.stream().map(c->c.get("material_ref"))).containsExactly("r0","r1");
+      assertThat(FormObservationValidator.canonical(item)).doesNotContain("private.pdf","private.png","private.bin");
+      return response("r0");
+    });
+    assertThat(resolver.select(fileField(List.of("application/pdf")),materials)).isSameAs(pdf);
+    assertThat(FormObservationValidator.canonical(materials)).isEqualTo(before);
+    verify(gateway,times(1)).suggestMaterials(any());
+  }
+  @Test void extensionWildcardAndUnknownMetadataRemainConservativeWithoutAutomaticSelection() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var pdf=file("PDF","application/pdf","private.PDF");var image=file("PNG","image/png","private.PNG");
+    var unknownName=file("Unknown name","image/png",null);var genericMime=file("Generic MIME","application/octet-stream","private.bin");
+    var captured=new ArrayList<Map<?,?>>();
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{captured.add((Map<?,?>)((List<?>)((Map<?,?>)call.getArgument(0)).get("items")).getFirst());return response(null);});
+    for(var accept:List.of(List.of(".pdf"),List.of("image/*"),List.of("application/pdf",".unknown"),List.of("invalid accept")))
+      assertThatThrownBy(()->resolver.select(fileField(accept),List.of(pdf,image,unknownName,genericMime))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var labels=captured.stream().map(item->((List<Map<String,Object>>)item.get("candidates")).stream().map(c->c.get("label")).toList()).toList();
+    assertThat(labels.get(0)).containsExactly("PDF","Unknown name");
+    assertThat(labels.get(1)).containsExactly("PNG","Unknown name","Generic MIME");
+    assertThat(labels.get(2)).containsExactly("PDF","Unknown name","Generic MIME");
+    assertThat(labels.get(3)).containsExactly("PDF","PNG","Unknown name","Generic MIME");
+    verify(gateway,times(4)).suggestMaterials(any());
+    assertThatThrownBy(()->resolver.select(fileField(List.of("application/pdf")),List.of(image))).hasMessage("WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    verifyNoMoreInteractions(gateway);
+  }
+  private static Map<String,Object> boundProfile(String row,String key,String label,String text) {
+    return Map.of("kind","profile","materialRef","profile:"+row+":"+key,"rowId",row,"fieldKey",key,"label",label,"text",text);
+  }
+  @Test void siteProtocolFieldHintSelectsOfficialFieldInsideAllocatedRecordOnly() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급"),WebActionInput.Element.class);
+    var title=boundProfile(row,"jobTitle","경력 · 승인 회사 · 직위·직무","private-title");
+    var materials=List.of(boundProfile(row,"company","경력 · 승인 회사 · 회사명","private-company"),title);
+    var hint=new WebActionSourceInput.FieldHint(null,"경력","jobTitle");
+    assertThat(resolver.select(field,materials,"profile:"+row,hint,value->{throw new AssertionError("No model request expected");})).isSameAs(title);
+    verifyNoInteractions(gateway);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    // 다른 구분의 같은 이름 필드나 배정되지 않은 이력은 연결 정보만으로 고르지 않는다.
+    assertThatThrownBy(()->resolver.select(field,materials,"profile:"+row,new WebActionSourceInput.FieldHint(null,"활동","jobTitle"),value->{}))
+        .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(field,materials,null,hint,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+  }
+  @Test void siteProtocolFieldHintNeverFallsBackToModelForLongTextOrMissingField() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var area=new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","교육 1 교육이수사항 교육과정"),WebActionInput.Element.class);
+    var name=boundProfile(row,"name","교육 · 승인 교육 · 교육명","private-name");
+    var answer=Map.<String,Object>of("kind","answer","materialRef","answer:1","label","저장 문답","text","private-answer");
+    var hint=new WebActionSourceInput.FieldHint(null,"교육","description");
+    // 배정 이력에 설명 필드가 없으면 교육명이나 저장 문답으로 대신 채우지 않는다.
+    assertThatThrownBy(()->resolver.select(area,List.of(name,answer),"profile:"+row,hint,value->{throw new AssertionError("No model request expected");}))
+        .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var description=boundProfile(row,"description","교육 · 승인 교육 · 교육 내용","private-description");
+    assertThat(resolver.select(area,List.of(name,description,answer),"profile:"+row,hint,value->{throw new AssertionError("No model request expected");}))
+        .isSameAs(description);
+    verifyNoInteractions(gateway);
+  }
+  @Test void approvedRecordExactCanonicalFieldIsSelectedBeforeModelWithoutChangingOriginal() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name","학위·학교 구분","options",List.of("고등학교","학사")),WebActionInput.Element.class);
+    var degree=boundProfile(row,"degree","학력 · 승인 학교 · 학위·학교 구분","고등학교");
+    var materials=List.of(boundProfile(row,"school","학력 · 승인 학교 · 학교명","승인 학교"),degree);
+    String original=FormObservationValidator.canonical(materials);
+    assertThat(resolver.select(field,materials,"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(degree);
+    assertThat(FormObservationValidator.canonical(materials)).isEqualTo(original);verifyNoInteractions(gateway);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    assertThatThrownBy(()->resolver.select(field,materials)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(field,List.of(degree,degree),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    var unknown=boundProfile(row,"unregistered","학력 · 승인 학교 · 학위·학교 구분","고등학교");
+    assertThatThrownBy(()->resolver.select(field,List.of(unknown),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(3)).suggestMaterials(any());
+  }
+  private static WebActionInput.Element field() {
+    return new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","반복 이력 담당 업무"),WebActionInput.Element.class);
+  }
+  @Test void boundRadioCaptionUsesCanonicalFieldWithoutInferringItsSelectedValue() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","야간");
+    var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button",
+        "name","주간","context","학력 1 대학교 전공 1 주간야간","checked",true),WebActionInput.Element.class);
+    // 원본은 야간이다. 현재 주간과 같다고 바꾸지 않고 이후 값 검사에 원본 그대로 넘긴다.
+    assertThat(resolver.select(radio,List.of(original),"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(original);
+    assertThat(original.get("text")).isEqualTo("야간");verifyNoInteractions(gateway);
+  }
+  @Test void radioCaptionRequiresBoundUniqueWholeFieldAndDoesNotUseSubstringOrUnknownAlias() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var original=boundProfile(row,"dayOrNight","학력 · 승인 학교 · 주간·야간","주간");
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    for(String context:List.of("학력 1 대학교 전공 1 비주간야간","학력 1 대학교 주야 구분","학력 1 대학교 주간야간 추가질문")) {
+      var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context",context),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(radio,List.of(original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    }
+    var radio=new JsonMapper().convertValue(Map.of("ref","e0","tag","button","role","radio","type","button","name","주간","context","학력 1 주간야간"),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(radio,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    assertThatThrownBy(()->resolver.select(radio,List.of(original,original),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(5)).suggestMaterials(any());
+  }
+  private static List<Map<String,Object>> materials(int size) {
+    var values=new ArrayList<Map<String,Object>>();
+    for(int i=0;i<size;i++)values.add(Map.of("kind",i<100?"profile":"answer","materialRef","source:"+i,"label","자료 "+i,"question","질문 "+i,"text","private-original-"+i));
+    return values;
+  }
+  private static Map<String,Object> response(String selected) {
+    var suggestion=new HashMap<String,Object>();suggestion.put("field_ref","q0");suggestion.put("material_ref",selected);
+    return Map.of("contract_version","material-match.v1","suggestions",List.of(suggestion));
+  }
+  @Test void fortyFirstAndLastCandidatesAreComparedTogetherWithoutSourceOrChunkLoss() {
+    for(int size:List.of(41,160)) {
+      var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var original=materials(size);
+      String before=FormObservationValidator.canonical(original);
+      when(gateway.suggestMaterials(any())).thenAnswer(call->{
+        var request=(Map<?,?>)call.getArgument(0);var item=(Map<?,?>)((List<?>)request.get("items")).getFirst();
+        var candidates=(List<?>)item.get("candidates");assertThat(candidates).hasSize(size);
+        for(int i=0;i<size;i++)assertThat(((Map<?,?>)candidates.get(i)).get("material_ref")).isEqualTo("r"+i);
+        assertThat(FormObservationValidator.canonical(request)).doesNotContain("private-original","source:");
+        return response("r"+(size-1));
+      });
+      assertThat(resolver.select(field(),original)).isEqualTo(original.getLast());verify(gateway,times(1)).suggestMaterials(any());
+      assertThat(FormObservationValidator.canonical(original)).isEqualTo(before);
+    }
+  }
+  @Test void unnamedFieldIsUncertainWithoutCallingModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var unnamed=new JsonMapper().convertValue(Map.of("ref","e0","tag","select","role","combobox","name",""),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(unnamed,materials(2))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+  }
+  @Test void surnameOnlyFieldNeverReceivesWholeFullName() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    List<Map<String,Object>> values=List.of(Map.of("kind","profile","materialRef","source:0","label","기본정보 · 기본정보 1 · 성명","fieldKey","fullName","text","private-original"));
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    for(String name:List.of("성","Last name")) {
+      var surname=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(surname,values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    }
+    var given=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name","이름"),WebActionInput.Element.class);
+    assertThat(resolver.select(given,values)).isSameAs(values.getFirst());
+  }
+  @Test void splitNameFieldsUseSavedPartsWithoutModelAndNeverCutFullName() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var full=Map.<String,Object>of("kind","profile","materialRef","p:full","label","기본정보 · 기본정보 1 · 성명","fieldKey","fullName","text","김시연");
+    var last=Map.<String,Object>of("kind","profile","materialRef","p:last","label","기본정보 · 기본정보 1 · 성","fieldKey","lastName","text","김");
+    var first=Map.<String,Object>of("kind","profile","materialRef","p:first","label","기본정보 · 기본정보 1 · 이름 (성 제외)","fieldKey","firstName","text","시연");
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    assertThat(resolver.select(input.apply("성"),List.of(full,last,first),null,null,true,value->{})).isSameAs(last);
+    assertThat(resolver.select(input.apply("First name"),List.of(full,last,first),null,null,false,value->{})).isSameAs(first);
+    assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,true,value->{})).isSameAs(first);
+    // 나눠 저장한 값이 없으면 성명을 자르지 않고 불확실로 멈춘다.
+    assertThatThrownBy(()->resolver.select(input.apply("성"),List.of(full),null,null,true,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+    // 성 칸이 따로 없는 화면의 '이름'은 이 규칙을 쓰지 않고 기존처럼 모델이 고른다.
+    when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
+    assertThat(resolver.select(input.apply("이름"),List.of(full,last,first),null,null,false,value->{})).isSameAs(full);
+  }
+  @Test void chineseAndEnglishNamePartsUseSavedValuesOnly() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    java.util.function.BiFunction<String,String,Map<String,Object>> m=(key,label)->Map.of("kind","profile","materialRef","p:"+key,"label","기본정보 · 기본정보 1 · "+label,"fieldKey",key,"text","v-"+key);
+    var english=m.apply("englishName","영문 성명");var engLast=m.apply("englishLastName","영문 성");var engFirst=m.apply("englishFirstName","영문 이름 (성 제외)");
+    var chinese=m.apply("chineseName","한자 성명");var all=List.of(english,engLast,engFirst,chinese);
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    assertThat(resolver.select(input.apply("영문 성"),all,null,null,Set.of(),value->{})).isSameAs(engLast);
+    assertThat(resolver.select(input.apply("영문 이름"),all,null,null,Set.of(WebActionMaterialResolver.ENGLISH_SURNAME),value->{})).isSameAs(engFirst);
+    assertThat(resolver.select(input.apply("한자 성명"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
+    assertThat(resolver.select(input.apply("성명(한자)"),all,null,null,Set.of(),value->{})).isSameAs(chinese);
+    assertThatThrownBy(()->resolver.select(input.apply("한자"),List.of(english),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,never()).suggestMaterials(any());
+  }
+  @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    values.set(40,values.getFirst());
+    assertThatThrownBy(()->resolver.select(field(),values)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+    verify(gateway,times(2)).suggestMaterials(any());
+  }
+  @Test void tooManyCandidatesAndUnlistedModelReferencesAreRejected() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    assertThatThrownBy(()->resolver.select(field(),materials(161))).hasMessage("WEB_ACTION_MATERIAL_CANDIDATE_BUDGET");verifyNoInteractions(gateway);
+    for(String invalid:List.of("r159","r160","r999","answer:unapproved")) {
+      when(gateway.suggestMaterials(any())).thenReturn(response(invalid));
+      assertThatThrownBy(()->resolver.select(field(),materials(41))).hasMessage("WEB_ACTION_MATERIAL_RESPONSE_INVALID");
+    }
+  }
+  @Test void missingSourceIsDifferentFromLengthConflictOrUncertainModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name","성명","max_length",2),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(field,List.of())).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    var original=Map.<String,Object>of("kind","profile","materialRef","profile:row:name","label","성명","text","합성원문");
+    assertThatThrownBy(()->resolver.select(field,List.of(original))).hasMessage("WEB_ACTION_MATERIAL_CONSTRAINT_MISMATCH");
+    verifyNoInteractions(gateway);
+    var shorter=new HashMap<>(original);shorter.put("text","합성");
+    var unknown=new HashMap<String,Object>();unknown.put("field_ref","q0");unknown.put("material_ref",null);
+    when(gateway.suggestMaterials(any())).thenReturn(Map.of("contract_version","material-match.v1","suggestions",List.of(unknown)));
+    assertThatThrownBy(()->resolver.select(field,List.of(shorter))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+  }
+  @Test void textareaIncludesProfileAndAnswerWithoutSendingTheirText() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","textarea","role","textbox","name","담당 업무"),WebActionInput.Element.class);
+    var profile=Map.<String,Object>of("kind","profile","materialRef","profile:row:work","label","담당 업무","text","private-profile");
+    var answer=Map.<String,Object>of("kind","answer","materialRef","answer:doc:item","question","질문","text","private-answer");
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      var request=(Map<?,?>)call.getArgument(0);String canonical=FormObservationValidator.canonical(request);
+      assertThat(canonical).contains("profile","answer").doesNotContain("private-profile","private-answer");
+      return Map.of("contract_version","material-match.v1","suggestions",List.of(Map.of("field_ref","q0","material_ref","r0")));
+    });
+    assertThat(resolver.select(field,List.of(profile,answer))).isEqualTo(profile);
+  }
+  @Test void shortQuestionAndComboboxCanUseApprovedAnswerButBooleanCannot() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    var answer=Map.<String,Object>of("kind","answer","materialRef","answer:doc:choice","question","희망 근무 부문","text","private-selected-original");
+    when(gateway.suggestMaterials(any())).thenAnswer(call->{
+      String canonical=FormObservationValidator.canonical(call.getArgument(0));
+      assertThat(canonical).contains("희망 근무 부문","answer").doesNotContain("private-selected-original");
+      return Map.of("contract_version","material-match.v1","suggestions",List.of(Map.of("field_ref","q0","material_ref","r0")));
+    });
+    for(var shape:List.of(Map.of("tag","input","type","text","role","textbox"),Map.of("tag","select","type","select-one","role","combobox"),Map.of("tag","button","type","button","role","combobox"))) {
+      var data=new HashMap<String,Object>(shape);data.put("ref","e0");data.put("name","희망 근무 부문");
+      var field=new JsonMapper().convertValue(data,WebActionInput.Element.class);
+      assertThat(resolver.select(field,List.of(answer))).isEqualTo(answer);
+      assertThatThrownBy(()->resolver.select(field,List.of(answer),"profile:bound",value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    }
+    for(String type:List.of("checkbox","radio","password","file")) {
+      var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","type",type,"name","희망 근무 부문"),WebActionInput.Element.class);
+      assertThatThrownBy(()->resolver.select(field,List.of(answer))).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    }
+  }
+}

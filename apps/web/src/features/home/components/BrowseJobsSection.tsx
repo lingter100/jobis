@@ -29,29 +29,32 @@ export function BrowseJobsSection() {
   const [expanded, setExpanded] = useState(true);
 
   return (
-    <section aria-labelledby="browse-heading" className="bg-ivory/60 pt-[72px] pb-12">
+    <section aria-labelledby="browse-heading" className="bg-[#f6f6f4] pt-[72px] pb-12">
       <Container className="flex flex-col items-center">
-        <h2 id="browse-heading" className="text-[32px] leading-[44px] font-bold text-[#333]">
+        <h2 id="browse-heading" className="text-[32px] leading-[44px] font-semibold text-[#1c1d22]">
           어떤 공고를 찾고 있나요? 👀
         </h2>
-        <p className="mt-2 text-lg text-[#555]">
+        <p className="mt-2 text-[15px] text-[#5c5e68]">
           나에게 맞는 공고를 못찾겠다면? 인기 있는 테마 공고부터 탐색해 보세요
         </p>
 
         <div
           className={cn(
-            "relative mt-12 w-full overflow-hidden rounded-xl bg-white px-6 py-10 lg:px-[120px]",
+            "relative mt-12 w-full overflow-hidden rounded-md bg-white px-6 py-10 lg:px-[120px]",
             !expanded && "max-h-[220px]",
           )}
         >
           <div className="grid grid-cols-2 gap-10 lg:grid-cols-3">
             {BROWSE_GROUPS.map((group) => (
               <div key={group.title}>
-                <h3 className="text-lg font-semibold text-[#333]">{group.title}</h3>
+                <h3 className="text-[15px] font-semibold text-[#1c1d22]">{group.title}</h3>
                 <ul className="mt-4 flex flex-col gap-2">
                   {group.links.map((label) => (
                     <li key={label}>
-                      <Link href={ROUTES.jobs} className="text-sm text-[#555] hover:text-primary">
+                      <Link
+                        href={ROUTES.jobs}
+                        className="text-sm text-[#5c5e68] hover:text-primary"
+                      >
                         {label}
                       </Link>
                     </li>
@@ -71,7 +74,7 @@ export function BrowseJobsSection() {
         <button
           type="button"
           onClick={() => setExpanded(!expanded)}
-          className="mt-6 flex items-center gap-1 text-[15px] text-[#555]"
+          className="mt-6 flex items-center gap-1 text-[15px] text-[#5c5e68]"
         >
           {expanded ? "접어두기" : "펼쳐보기"}
           <ChevronDown aria-hidden className={cn("size-4", expanded && "rotate-180")} />

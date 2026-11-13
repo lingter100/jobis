@@ -185,12 +185,12 @@ CREATE TABLE experience (
   id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
   member_id BIGINT NOT NULL,
   title VARCHAR(300) NOT NULL,
-  content MEDIUMTEXT NOT NULL,
+  content_enc MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   start_ym DATE,
   end_ym DATE,
-  role TEXT,
-  action TEXT,
-  result TEXT,
+  role_enc MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin,
+  action_enc MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin,
+  result_enc MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin,
   source VARCHAR(40) NOT NULL CHECK (source IN ('MANUAL', 'EXTRACTED')),
   source_file_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin,
   created_at DATETIME(6) NOT NULL,
@@ -201,6 +201,11 @@ CREATE TABLE experience (
   source_file_name VARCHAR(255),
   CHECK (source <> 'EXTRACTED' OR source_file_hash IS NOT NULL),
   CHECK (end_ym IS NULL OR start_ym IS NULL OR end_ym >= start_ym),
+  CONSTRAINT ck_experience_content_encrypted CHECK (
+    content_enc LIKE 'v1:%'
+    AND (role_enc IS NULL OR role_enc LIKE 'v1:%')
+    AND (action_enc IS NULL OR action_enc LIKE 'v1:%')
+    AND (result_enc IS NULL OR result_enc LIKE 'v1:%')),
   FOREIGN KEY (member_id) REFERENCES app_member (id),
   INDEX idx_experience_owner_list (member_id, deleted_at, updated_at),
   UNIQUE (member_id, id),

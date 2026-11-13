@@ -4,17 +4,17 @@
 
 팀원들이 실제로 사용할 수 있을 정도의 완성도를 갖추고, 일반 사용자도 이용할 수 있는 서비스를 목표로 합니다.
 
-현재는 클론 와이어프레임을 바탕으로 일반 기능을 연결하는 단계입니다. 자체 이메일·비밀번호와 Google OIDC 회원가입·로그인은 웹·API까지 구현했으며, 다른 화면의 실제 API 연결은 진행 중입니다. 최신 범위는 [요구사항 v0.8](docs/requirements.md), 구조는 [시스템 설계서](docs/system-design.md)를 따릅니다.
+웹을 주 화면으로 사용하며 공고 수집·조회, 회원 자료, 자소서 작성과 PC 연결 기능을 개발합니다. 현재 범위와 완료 조건은 [요구사항](docs/requirements.md), 구조는 [시스템 설계서](docs/system-design.md), 기능별 검증 이력은 [작업 기록](docs/records/README.md)을 따릅니다. 이 소개는 2026-11-12 저장소 기준이며, 배포 상태나 모든 사이트의 지원 성공을 보증하지 않습니다.
 
 ## 프로젝트 방향
 
 - **공고 수집:** 공개 출처에서 자동 발견·수집·정규화·게시·갱신합니다. 정상 공고를 건별로 수작업 등록하지 않습니다.
 - **자소서 작성·관리:** 공고 분석과 AI 작성 기능을 제공하고, 자소서를 쉽고 편하게 저장·수정할 수 있도록 합니다.
-- **지원 자동화:** 서버의 자동 지원 실행기에서 입력·첨부·임시 저장을 수행하고, 최종 확인·승인 후 제출과 접수 근거를 확인합니다. 로그인·본인인증은 원격 화면에서 사용자가 처리합니다.
-- **자료·AI:** 개인 자료와 지원 상태 원본은 중앙 MySQL·비공개 파일 저장소에서 관리합니다. 채용 사이트 세션은 실행기에 암호화 보관합니다(비밀번호 미저장). 제공받는 SSAFY 공용 GPU의 오픈소스 모델을 사용하며 사람 상담·결제·모바일은 초기 범위에서 제외합니다.
+- **지원 자동화:** 웹에서 작업과 승인 자료를 관리하고, 연결된 사용자 PC 앱에서 채용 사이트의 문항 조회·입력·첨부·임시 저장을 실행합니다. 로그인·본인인증은 사용자 PC에서 처리합니다. 지원 사이트별 검증과 최종 제출은 별도 완료 조건입니다([PC 실행 계약](docs/contracts/pc-input-jobs.md)).
+- **자료·AI:** 개인 자료와 지원 상태 원본은 중앙 MySQL·비공개 파일 저장소에서 관리하고, 채용 사이트 세션은 PC에 보호 보관합니다. 공고 분석·추천은 공용 GPU 모델을 사용하며, 자소서 초안·첨삭은 [SSAFY GMS의 gpt-5.4-nano](docs/contracts/cover-letter-ai.md)를 사용합니다. 멤버십 결제는 [테스트 결제](docs/contracts/membership.md)이며 실제 대금 결제·사람 상담은 제공 범위에 포함하지 않습니다.
 
 ```text
-채용공고 수집·분석 → 자소서 작성·저장·수정 → 지원서 자동 입력·제출
+채용공고 수집·분석 → 공고 추천 → 실제 문항 확인·자소서 작성 → PC 입력·임시 저장
 ```
 
 ## 개발 형태
@@ -22,33 +22,33 @@
 | 항목 | 방향 |
 | --- | --- |
 | 우선 개발 플랫폼 | 웹사이트 먼저 개발 |
-| 자동 지원 실행 | EC2의 실행기(Playwright)에서 채용 사이트 조작, 사용자는 웹의 원격 화면으로 개입 ([ADR-0010](docs/adr/0010-web-first-server-auto-apply.md)) |
+| 자동 지원 실행 | 연결된 사용자 PC에서 브라우저 조작·세션 보관. 중앙 API가 작업·자료·승인 상태 관리 ([PC 전환 계획](docs/local-app-transition.md)) |
 | 공통 구조 | 웹·앱의 화면 코드 공유, 별도 서버의 공통 API 사용 |
-| 데스크톱 프레임워크 | Electron + TypeScript, Windows 11 x64 (웹 완성 후 전환 단계) |
+| 데스크톱 프레임워크 | Electron + TypeScript, Windows 연결 앱. 웹과 공통 화면을 사용하며 설치·연결·사이트별 실행을 따로 검증 |
 | 서버·지출 | 제공 EC2·별도 제공 DB·SSAFY 공용 GPU. 추가 지출 0원 |
-| GPU 배정 전 | 일반 기능·계약·시험 AI 응답·고정 양식 자동화·평가 데이터 준비 |
-| GPU 배정 후 | 실제 추론·기준 모델 평가·학습 비교·실제 지원 흐름 통합 |
+| 공고 분석 | EC2 수집 → GPU 일일 분석 작업자 → 저장 결과 조회. v3 일일 경로와 v4 별도 배치 구분 ([운영 안내](docs/collection/operations.md)) |
+| 검증 기준 | 모델 실행·구조 검증·의미 정확도·게시 가능·실제 지원 성공을 각각 구분 |
 | 서비스명 | Jobis |
 
-기본 기능과 자동 지원을 웹으로 완성한 뒤 같은 화면으로 데스크톱에 전환합니다. 웹 미리보기의 가상 자료와 실제 중앙 자료 저장을 구분합니다. 공개 공고와 개인 자료는 중앙 API에서 권한을 나눠 관리합니다. EC2와 제공 Azure MySQL 8.0.46의 TLS 접속·팀 스키마 권한을 확인했습니다. 사용자 승인에 따라 개발 DB는 제공 EC2 내부 MySQL, 운영 DB는 기존 Azure MySQL로 분리합니다([ADR-0016](docs/adr/0016-ec2-development-mysql.md)). 실제 DB 초기화·Jenkins·배포 상태는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다. DB 백업·마이그레이션·복구는 해당 검증 기록을 따릅니다. GPU는 2026-10-22 Device0 H200 NVL 배정·기본 환경을 확인했으며, 공유 한도·서비스 호출 경로·모델 실행은 미확인입니다. [GPU 배정 후 AI 개발 계획](docs/ai-gpu-development-plan.md)에 모델 후보와 학습·평가 순서를 정리했습니다.
+웹을 주 화면으로 유지하고 사용자 PC 연결 앱을 함께 제공합니다. 기존 서버 실행기는 전환 검증 전까지 보존합니다. 웹 미리보기의 가상 자료와 실제 중앙 자료 저장을 구분합니다. 공개 공고와 개인 자료는 중앙 API에서 권한을 나눠 관리합니다. EC2와 제공 Azure MySQL 8.0.46의 TLS 접속·팀 스키마 권한을 확인했습니다. 사용자 승인에 따라 개발 DB는 제공 EC2 내부 MySQL, 운영 DB는 기존 Azure MySQL로 분리합니다([ADR-0016](docs/adr/0016-ec2-development-mysql.md)). 실제 DB 초기화·Jenkins·배포 상태는 [CI/CD 검증 기록](docs/cicd/verification.md)에서 확인합니다. DB 백업·마이그레이션·복구는 해당 검증 기록을 따릅니다. GPU 배정 이후의 모델 실측은 [실험 기록](docs/records/README.md), 현재 저장소의 수집·추론·저장 경로는 [운영 안내](docs/collection/operations.md)에서 확인합니다. [초기 GPU 개발 계획](docs/ai-gpu-development-plan.md)의 후보·가설과 현재 서비스 설정을 구분합니다.
 
 ## 저장소 구조
 
 ```text
 apps/
   web/          웹·데스크톱 공통 화면 (Next.js 정적 빌드)
-  desktop/      Electron 셸 (웹 완성 후 전환 단계)
+  desktop/      Windows PC 연결 앱 (Electron)
 services/
   api/          비즈니스 API (Spring Boot)
   ai/           AI 워크플로·모델·공고 수집 (Python/FastAPI)
-  runner/       자동 지원 실행기 (예정, ADR-0011)
+  runner/       기존 서버 실행기·사이트 자동화 코드 (PC 전환 중 보존)
 infra/          로컬 개발 환경, 배포 설정
 docs/           기획 · conventions/ 컨벤션 · adr/ 결정 기록
 .githooks/      커밋·브랜치 규칙 검사 hook
 AGENTS.md       AI 도구 공통 작업 지침 (CLAUDE.md가 불러옴)
 ```
 
-기존 모노레포의 모듈·통신 경계는 [ADR-0007](docs/adr/0007-central-storage-and-pc-execution.md)에 있습니다. 서비스 README의 초기 추천보다 최신 명세·설계서를 우선합니다.
+중앙 저장 경계는 [ADR-0007](docs/adr/0007-central-storage-and-pc-execution.md), 현재 웹·PC 실행 경계는 [PC 전환 계획](docs/local-app-transition.md)에 있습니다. 서비스 README의 초기 추천보다 최신 명세·설계서를 우선합니다.
 
 ## 개발 환경 준비
 
@@ -83,6 +83,7 @@ docker compose --env-file .env -f infra/local/docker-compose.yml up -d   # MySQL
 | [시스템 설계서](docs/system-design.md) | 데이터·통신·작업 상태·복구·요구사항 연결 |
 | [공고 수집부터 제출까지의 재설계](docs/jobis-workflow-redesign.md) | AI 공고 수집 → 공고 추천 → 자소서 초안 작성·첨삭 → 제출자동화의 연결 구조와 구현 순서 |
 | [기술 스택](docs/tech-stack.md) | 선택 기술과 실제 자원 확인 상태 |
+| [공고 수집·분석 운영 안내](docs/collection/operations.md) | 수집 위치, 일일 8B 분석, v4 별도 배치, 저장·조회·장애 확인 |
 | [CI/CD 운영 문서](docs/cicd/README.md) | Jenkins·GitLab·서버 구성, 배포·복구·변경·검증 기록 |
 
 ## 서비스 접속 주소

@@ -6,6 +6,7 @@ import { CircleUserRound } from "lucide-react";
 
 import { AccountSummary } from "@/components/layout/AccountSummary";
 import { PROFILE_MENU_GROUPS } from "@/constants/navigation";
+import { ROUTES } from "@/constants/routes";
 import { NotificationMenu } from "@/features/notification/components/NotificationMenu";
 import { InquiryDialog } from "@/features/support/components/InquiryDialog";
 import type { AuthUser } from "@/features/auth/api";
@@ -58,57 +59,75 @@ export function PcAccountActions({ member }: { member: AuthUser }) {
             <div className="px-4 pb-5">
               <AccountSummary member={member} onNavigate={close} />
             </div>
-            {PROFILE_MENU_GROUPS.map((group, index) => (
-              <ul key={index} className="border-t border-[#ddd] py-2">
-                {group.map((link) => (
-                  <li key={link.label}>
-                    {link.action === "inquiry" ? (
+            {/* 관리자 진입 링크는 관리자 계정에만 보인다. 권한 검사는 API가 한다. */}
+            {member.role === "ADMIN" && (
+              <ul className="border-t border-[#ddd] py-2">
+                <li>
+                  <Link
+                    href={ROUTES.admin}
+                    onClick={close}
+                    className="block px-4 py-2.5 text-base font-semibold text-primary hover:bg-ivory"
+                  >
+                    관리자 화면
+                  </Link>
+                </li>
+              </ul>
+            )}
+            {/* 관리자 계정은 사용자 계정 기능을 쓰지 않으므로 첫 묶음(내 계정·이력)을 비우고 로그아웃만 남긴다 (ADR-0090). */}
+            {PROFILE_MENU_GROUPS.map((links, index) => {
+              const group = member.role === "ADMIN" && index === 0 ? [] : links;
+              return (
+                <ul key={index} className="border-t border-[#ddd] py-2">
+                  {group.map((link) => (
+                    <li key={link.label}>
+                      {link.action === "inquiry" ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            close();
+                            setInquiryOpen(true);
+                          }}
+                          className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory"
+                        >
+                          {link.label}
+                        </button>
+                      ) : (
+                        <Link
+                          href={link.href}
+                          onClick={close}
+                          className="block px-4 py-2.5 text-base text-[#333] hover:bg-ivory"
+                        >
+                          {link.label}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                  {index === 0 && (
+                    <li>
                       <button
                         type="button"
-                        onClick={() => {
-                          close();
-                          setInquiryOpen(true);
+                        disabled={loggingOut}
+                        onClick={async () => {
+                          setLogoutError("");
+                          setLoggingOut(true);
+                          try {
+                            await logout();
+                            close();
+                          } catch {
+                            setLogoutError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+                          } finally {
+                            setLoggingOut(false);
+                          }
                         }}
-                        className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory"
+                        className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory disabled:opacity-50"
                       >
-                        {link.label}
+                        {loggingOut ? "로그아웃 중..." : "로그아웃"}
                       </button>
-                    ) : (
-                      <Link
-                        href={link.href}
-                        onClick={close}
-                        className="block px-4 py-2.5 text-base text-[#333] hover:bg-ivory"
-                      >
-                        {link.label}
-                      </Link>
-                    )}
-                  </li>
-                ))}
-                {index === 0 && (
-                  <li>
-                    <button
-                      type="button"
-                      disabled={loggingOut}
-                      onClick={async () => {
-                        setLogoutError("");
-                        setLoggingOut(true);
-                        try {
-                          await logout();
-                          close();
-                        } catch {
-                          setLogoutError("로그아웃하지 못했습니다. 다시 시도해 주세요.");
-                        } finally {
-                          setLoggingOut(false);
-                        }
-                      }}
-                      className="block w-full px-4 py-2.5 text-left text-base text-[#333] hover:bg-ivory disabled:opacity-50"
-                    >
-                      {loggingOut ? "로그아웃 중..." : "로그아웃"}
-                    </button>
-                  </li>
-                )}
-              </ul>
-            ))}
+                    </li>
+                  )}
+                </ul>
+              );
+            })}
             {logoutError && (
               <p className="px-4 pt-2 text-sm text-red-700" role="alert">
                 {logoutError}

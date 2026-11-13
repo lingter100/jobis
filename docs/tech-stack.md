@@ -1,7 +1,7 @@
 # 기술 스택
 
-- 기준일: 2026-10-28 (계정 보안 후속 구현, 자원 확인 표는 기존 확인 시점 유지)
-- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md), [계정 보안 ADR-0069](adr/0069-account-security-and-withdrawal.md)
+- 기준일: 2026-11-09 (멤버십 토스페이먼츠 테스트 결제 추가, 자원 확인 표는 기존 확인 시점 유지)
+- 결정 근거: [ADR-0002](adr/0002-web-frontend-stack.md), [ADR-0003](adr/0003-initial-implementation-baseline.md), [서버 변경 ADR-0004](adr/0004-ssafy-provided-infrastructure.md), [웹 우선·서버 실행 ADR-0010](adr/0010-web-first-server-auto-apply.md), [실행기 분리 ADR-0011](adr/0011-runner-service.md), [자체 인증 ADR-0014](adr/0014-local-email-password-authentication.md), [Google OIDC ADR-0047](adr/0047-google-oidc-login.md), [계정 보안 ADR-0071](adr/0071-account-security-and-withdrawal.md), [자소서 GMS ADR-0091](adr/0091-cover-letter-ai-ssafy-gms.md)
 - 상태: 사용자가 위임한 구현 선택을 반영한 개발 기준. CI/CD 선택은 [ADR-0015](adr/0015-jenkins-dev-prod-cicd.md), 실제 설치·배포 검증은 [검증 기록](cicd/verification.md)을 따름
 
 ## 확정한 구현 기준
@@ -20,12 +20,14 @@ ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며
 | 비즈니스 API | Java 21 + Spring Boot 4.1.1 | 공개·개인 자료·파일·revision·실행 lease·승인 원장·문의·접근 권한 |
 | AI·수집 서비스 | Python + FastAPI | 수집·정규화·AI 입출력 검증·공용 GPU 서버 연결. 원격 개인 본문은 실행 중 최소 처리 |
 | 서비스 모델 | SSAFY 공용 GPU 서버의 오픈소스 모델 | Device0 H200 NVL 배정 확인. 첫 한국 공고 수집은 준비된 Qwen3-VL-8B/32B 무학습 비교·조건부 BF16 LoRA(ADR-0031). 외부 교사는 조건부 검토만(ADR-0032). 실제 평가 후 고정 |
+| 자소서 생성·첨삭 | SSAFY GMS Chat Completions API `gpt-5.4-nano` | AI 서비스의 팀 키만 사용, `store=false`, 구조화 출력과 코드 길이·근거 검증. 사용자별 키·구독 연결과 자동 대체 없음(ADR-0091) |
 | 수집 | Python Playwright + BeautifulSoup + AI 탐색·구조화 | 관찰 링크/영역 선택·공고 요건/문항 추출은 AI, 공개 읽기 실행·검증·중복·게시는 수집기. ADR-0028의 연결 제안이며 실제 AI 수집 검증 전. 개인 인증 양식은 runner 책임 |
 | 텍스트 PDF | pypdf | 텍스트 추출·오류 분리. 이미지·스캔 PDF는 별도 Vision/OCR 연결 |
 | 이력 첨부 검증·보관 | Apache PDFBox 3.0.8, JDK ImageIO·AES-256-GCM | PDF/JPEG/PNG 검증, 비공개 영속 파일 암호화, MySQL 경로·관리 정보·불변 버전. [ADR-0060](adr/0060-career-materials-private-storage.md), [계약](contracts/career-materials.md) |
 | 공통 DB | 운영: 제공 Azure MySQL 8.0.46, 개발: EC2 내부 MySQL 8.4 ([ADR-0006](adr/0006-mysql-database.md), [ADR-0016](adr/0016-ec2-development-mysql.md)) | Azure TLS 연결·팀 스키마 권한 확인. 개발 DB는 별도 Compose·네트워크·계정·자체 CA, 외부 포트 없음. 실제 초기화·백업·마이그레이션·복구는 검증 기록 참조 |
 | 공고 검색 | MySQL 검색어 조건·필터·인덱스 | 초기 한국어 검색·필터 시험 후 인덱스와 조회를 개선. 별도 검색엔진 선도입 없음 |
-| 로그인·계정 보안 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC, 표준 SMTP | BCrypt(cost 12), 256비트 불투명 세션 쿠키와 CSRF, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버 검증 후 `sub`로 식별하고 이메일 자동 병합 금지. 이메일 인증은 DB에 SHA-256 일회 토큰만 저장하며 비밀번호 변경은 전 세션 폐기. 탈퇴는 중앙 개인 자료 삭제·회원 비식별화와 파일 삭제 재시도 대기열 적용 |
+| 로그인·계정 보안 | 자체 이메일·비밀번호 + Spring Security, Google Identity Services OIDC, 표준 SMTP | BCrypt(cost 12), 256비트 불투명 세션 쿠키와 CSRF, 7일 만료, 5회 실패 시 15분 잠금. Google ID 토큰은 서버 검증 후 `sub`로 식별하고 이메일 자동 병합 금지. 이메일 인증·비밀번호 재설정은 DB에 SHA-256 일회 토큰만 저장하고 재설정 요청은 계정 존재 여부를 숨긴다. 비밀번호 변경·재설정은 전 세션 폐기. 탈퇴는 중앙 개인 자료 삭제·회원 비식별화와 파일 삭제 재시도 대기열 적용 |
+| 결제(멤버십) | 토스페이먼츠 결제위젯(브라우저) + 결제 승인·조회·취소 API(중앙 API), **테스트 키만** | PLUS 이용권 단건 결제·환불. 금액은 서버가 정하고 승인 전 대조. 시크릿 키는 API 서버 환경 변수에만, 웹은 클라이언트 키만. 실제 청구·운영 키·정기결제 없음([ADR-0149](adr/0149-membership-test-payment.md)) |
 | 개발·배포 | Jenkins Multibranch Pipeline + Docker Compose, GitLab 웹훅 | `develop` 개발 환경·`master` 운영 환경 자동 검사·빌드·배포. 세부 설정·실제 검증 상태는 [CI/CD 문서](cicd/README.md) |
 | CPU/GPU/DB 인프라 | 제공 EC2 / SSAFY 공용 GPU / 별도 제공 DB 서버 | API·수집·비공개 파일 / 모델 추론·학습 / 공개·개인 데이터로 역할 분리. 승인·제공 자원만 사용하고 추가 지출 0원 |
 | 배포·업데이트 | 웹·API 서버 배포 + PC 연결 앱 설치본. 마이그레이션 전 백업 | 앱/API 호환·개발 도구 없는 PC 설치·복구 확인. 설치·서명·업데이트 도구의 정확한 버전/경로는 구현 시 검증 |
@@ -48,13 +50,13 @@ ADR-0010~0012의 해당 범위를 대체한다. 아래 PC 구성은 목표이며
 
 EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공개/개인 원본·지원 원장, GPU는 모델 실행을 맡는다. 제공 MySQL의 버전·TLS·현재 권한은 확인했으며 제약·마이그레이션·백업 복구와 파일 저장소는 계속 검증한다. 현재 계정으로 추가 스키마·계정을 만들 수 없어 사용자가 EC2 내부 개발 전용 MySQL 배치를 승인했다(ADR-0016). 개발 MySQL 8.4와 운영 Azure MySQL 8.0.46은 버전이 달라 운영 호환성을 별도로 검증한다. 별도 유료 DB를 구매하거나 EC2에 운영 DB를 중복 배치하지 않는다. PC 로컬 개발용 DB는 유지한다.
 
-제공 자원의 외부 서비스 허용 범위와 이용 종료일을 확인한 뒤 단계적으로 공개한다. 추가 지출 0원 범위에서 운영하며 RunPod·유료 API·추가 저장소를 대체 자원으로 자동 사용하지 않는다.
+제공 자원의 외부 서비스 허용 범위와 이용 종료일을 확인한 뒤 단계적으로 공개한다. 인프라는 추가 지출 0원 범위로 운영하고, 자소서 AI는 ADR-0091의 SSAFY GMS 팀 크레딧을 사용한다. RunPod·다른 유료 API·추가 저장소를 대체 자원으로 자동 사용하지 않는다.
 
 ## 추가 측정이 필요한 도구
 
 | 항목 | 현재 처리 | 채택 근거 |
 | --- | --- | --- |
-| 정확한 모델·추론 엔진·양자화·임베딩 | 개발자 검증 V-02, ADR-0036·0020~0022 제안. 공고 추출은 ADR-0049 제안(Qwen3-VL-4B 증류·v3.2 입력·v3.3 후처리·bf16·vLLM) | [GPU 배정 후 AI 계획](ai-gpu-development-plan.md)의 후보를 실제 한국어 품질·지연·메모리로 비교. 공고 추출 외 기능은 다운로드·추론·학습 미실행. 공고 추출은 사람 검수 교차 확인 전 후보 |
+| 정확한 모델·추론 엔진·양자화·임베딩 | 개발자 검증 V-02, ADR-0036·0020~0022 제안. 공고 추출은 ADR-0074 승인(Qwen3-VL-8B, 검수 정답 500건 섞어 학습·v3.2 입력·v3.5 후처리·bf16·vLLM 묶음 분석, ADR-0049 대체) | [GPU 배정 후 AI 계획](ai-gpu-development-plan.md)의 후보를 실제 한국어 품질·지연·메모리로 비교. 공고 추출 외 기능은 다운로드·추론·학습 미실행. 공고 추출은 사람 검수 교차 확인 전 후보 |
 | Redis·Celery | 초기 필수 도입 안 함 | 공개 작업의 실행량·재시도·장애 복구를 측정해 별도 큐 필요 시 ADR |
 | pgvector | 초기 필수 도입 안 함 | 소유자별 후보 검색 품질·지연을 측정. 추가 PostgreSQL 도입은 별도 ADR 필요 |
 | LangGraph | 초기 필수 도입 안 함 | 명시적인 작업 상태·검증·사용자 개입 흐름부터 구현. 복잡도가 증가하면 도입 판단 |
@@ -76,8 +78,8 @@ EC2는 API·수집·인증·비공개 파일·모델 요청 제어, MySQL은 공
 
 ## 이번 구성에 넣지 않는 항목
 
-- 사용자 ChatGPT·Claude 구독·개인 API 키 연결, OpenAI/Claude/GMS 서비스 추론 또는 상용 API 자동 대체.
-- 사람의 컨설팅·예약·결제와 Toss Payments.
+- 사용자별 ChatGPT·Claude 구독·개인 API 키 연결, 자소서 이외 OpenAI/Claude/GMS 서비스 추론, 상용 API 자동 대체.
+- 사람의 컨설팅·예약, 실제 청구가 일어나는 PG 운영 키 결제와 정기결제(빌링). 멤버십 이용권은 토스페이먼츠 테스트 결제만 제공한다(ADR-0149).
 - 추가 유료 S3/RDS 구매, PC 개인 원본 DB를 유지하는 전체 동기화·완전한 오프라인 편집.
 - RunPod Pod·Serverless, ECS/Fargate·별도 유료 RDS·추가 유료 저장소 구매. 승인·제공 자원만 사용하며 TD-02의 추가 지출 한도는 0원.
 - GitHub Actions를 현재 SSAFY GitLab 저장소의 기본 CI로 사용.

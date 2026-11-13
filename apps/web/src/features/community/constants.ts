@@ -19,9 +19,28 @@ export const COMMUNITY_LIMITS = {
   pollOptionMax: 5,
   pollOptionLabelMax: 100,
   commentMax: 1000,
+  topicNameMax: 30,
 } as const;
 
 export const COMMUNITY_COMMENT_PAGE_SIZE = 20;
+
+/** 글 검색어 길이 (S15P31B103-288). 서버도 같은 기준으로 다시 검사한다. */
+export const COMMUNITY_SEARCH_MIN_LENGTH = 2;
+export const COMMUNITY_SEARCH_MAX_LENGTH = 50;
+
+/** 서버와 같게 앞뒤 공백을 지우고 연속 공백을 한 칸으로 정리한다. */
+export function cleanSearchQuery(value: string) {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+/** 주소의 검색어(?q=)가 검색 가능한 길이일 때만 정리한 값을, 아니면 빈 문자열을 준다. */
+export function parseSearchQuery(value: string | null) {
+  const cleaned = cleanSearchQuery(value ?? "");
+  const length = Array.from(cleaned).length;
+  return length >= COMMUNITY_SEARCH_MIN_LENGTH && length <= COMMUNITY_SEARCH_MAX_LENGTH
+    ? cleaned
+    : "";
+}
 
 /** 신고 사유 분류. 서버에는 "[분류] 상세 내용" 한 줄로 보낸다. "기타"는 상세 내용이 필수다. */
 export const COMMUNITY_REPORT_REASONS = [

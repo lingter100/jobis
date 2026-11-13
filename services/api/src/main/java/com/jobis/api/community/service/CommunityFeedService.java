@@ -8,6 +8,7 @@ import com.jobis.api.community.exception.CommunityException;
 import com.jobis.api.community.repository.CommunityMemberBlockRepository;
 import com.jobis.api.community.repository.CommunityPostLikeRepository;
 import com.jobis.api.community.repository.CommunityPostRepository;
+import com.jobis.api.community.repository.CommunityTopicRepository;
 import com.jobis.api.community.service.CommunityViews.Author;
 import com.jobis.api.community.service.CommunityViews.FeedPage;
 import com.jobis.api.community.service.CommunityViews.MemberPosts;
@@ -17,6 +18,7 @@ import com.jobis.api.community.service.CommunityViews.PostSummary;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -38,10 +40,20 @@ public class CommunityFeedService {
   static final int POPULAR_SIZE = 10;
   static final Duration POPULAR_WINDOW = Duration.ofHours(48);
 
+  /** 인기글 점수는 작성 후 24시간마다 절반이 된다 (S15P31B103-288). */
+  static final Duration POPULAR_HALF_LIFE = Duration.ofHours(24);
+
+  /**
+   * 감쇠를 계산할 후보 수. 기본 점수 상위만 가져와 응답 시간을 일정하게 둔다. 기간 안 최대 감쇠가 1/4이라 기간 안 글이 이보다 훨씬 많을 때만 후보 밖의
+   * 새 글이 빠질 수 있다.
+   */
+  static final int POPULAR_CANDIDATES = 200;
+
   private final CommunityPostRepository postRepository;
   private final CommunityPostLikeRepository likeRepository;
   private final CommunityMemberBlockRepository blockRepository;
   private final MemberRepository memberRepository;
+  private final CommunityTopicRepository topicRepository;
   private final Clock clock;
 
   public CommunityFeedService(
@@ -49,11 +61,13 @@ public class CommunityFeedService {
       CommunityPostLikeRepository likeRepository,
       CommunityMemberBlockRepository blockRepository,
       MemberRepository memberRepository,
+      CommunityTopicRepository topicRepository,
       Clock clock) {
     this.postRepository = postRepository;
     this.likeRepository = likeRepository;
     this.blockRepository = blockRepository;
     this.memberRepository = memberRepository;
+    this.topicRepository = topicRepository;
     this.clock = clock;
   }
 
@@ -82,7 +96,7 @@ public class CommunityFeedService {
             .findById(memberId)
             .filter(found -> found.getDeletedAt() == null)
             .orElseThrow(CommunityException::memberNotFound);
-    Author author = new Author(member.getId(), member.getNickname());
+    Author author = Author.of(member);
     int pageSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
     if (blockRepository.existsById(new CommunityMemberBlockId(viewerId, memberId))) {
       return new MemberPosts(author, List.of(), 0, pageSize, false, true);
@@ -102,13 +116,63 @@ public class CommunityFeedService {
         false);
   }
 
-  /** 조회 기록 시각을 저장하지 않으므로 48시간은 작성 시각 기준이다. */
-  public PopularPosts getPopular(Long viewerId) {
-    Instant since = clock.instant().minus(POPULAR_WINDOW);
+  /**
+   * 주제별 글 (WF-CMT-07). 피드와 같은 형식·정렬이고 차단한 회원의 글·숨긴 글·작성자가 삭제한 글은 뺀다. 로그인 필요. 없는 주제는 404다.
+   */
+  public FeedPage getTopicPosts(
+      Long viewerId, Long topicId, CommunityPostSort sort, int page, int size) {
+    if (!topicRepository.existsById(topicId)) {
+      throw CommunityException.topicNotFound();
+    }
+    Pageable pageable =
+        PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sort.toSort());
+    Slice<CommunityPost> slice = postRepository.findByTopic(topicId, viewerId, pageable);
+    Set<Long> liked = likedPostIds(viewerId, slice.getContent());
+    return new FeedPage(
+        slice.getContent().stream()
+            .map(post -> PostSummary.of(post, liked.contains(post.getId())))
+            .toList(),
+        slice.getNumber(),
+        slice.getSize(),
+        slice.hasNext(),
+        false);
+  }
+
+  /**
+   * 작성 48시간 안의 글을 감쇠 점수 순으로 10개 보여 준다. 감쇠 점수 = (좋아요×3 + 댓글×2 + 조회) × 0.5^(경과 시간 / 24시간)이고
+   * 같으면 최신 글이 앞선다 (요구사항 5.14.1절). 지수 계산은 DB마다 다를 수 있어 서버에서 한다. 주제(topicId)를 주면 그 주제의 글만 같은
+   * 기준으로 고르고, 없는 주제는 404다 (WF-CMT-07).
+   */
+  public PopularPosts getPopular(Long viewerId, Long topicId) {
+    Instant now = clock.instant();
+    Instant since = now.minus(POPULAR_WINDOW);
+    Limit candidateLimit = Limit.of(POPULAR_CANDIDATES);
+    List<CommunityPost> candidates;
+    if (topicId == null) {
+      candidates = postRepository.findPopularCandidates(viewerId, since, candidateLimit);
+    } else {
+      if (!topicRepository.existsById(topicId)) {
+        throw CommunityException.topicNotFound();
+      }
+      candidates =
+          postRepository.findPopularCandidatesByTopic(topicId, viewerId, since, candidateLimit);
+    }
     return new PopularPosts(
-        postRepository.findPopular(viewerId, since, Limit.of(POPULAR_SIZE)).stream()
+        candidates.stream()
+            .sorted(
+                Comparator.comparingDouble((CommunityPost post) -> decayedScore(post, now))
+                    .reversed()
+                    .thenComparing(CommunityPost::getId, Comparator.reverseOrder()))
+            .limit(POPULAR_SIZE)
             .map(PopularPost::of)
             .toList());
+  }
+
+  /** 기본 점수에 작성 후 경과 시간만큼 감쇠를 곱한다. 작성 시각이 기준 시각보다 늦으면(시계 차이) 감쇠하지 않는다. */
+  static double decayedScore(CommunityPost post, Instant now) {
+    long base = post.getLikeCount() * 3L + post.getCommentCount() * 2L + post.getViewCount();
+    long ageMillis = Math.max(0, Duration.between(post.getCreatedAt(), now).toMillis());
+    return base * Math.pow(0.5, (double) ageMillis / POPULAR_HALF_LIFE.toMillis());
   }
 
   private Set<Long> likedPostIds(Long viewerId, List<CommunityPost> posts) {

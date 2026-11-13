@@ -17,9 +17,19 @@ def buildMattermostPayload(Map context) {
         status = phase == 'deploy' ? '백업·배포 중단 · 서버 상태 확인 필요' : '파이프라인 중단 · 배포 미실행'
     } else if (result == 'FAILURE') {
         status = phase == 'deploy' ? '백업·배포 실패 · 복원 결과는 로그 확인' :
-            (phase == 'verify' ? '검사·빌드 실패 · 배포 미실행' : '소스 준비 실패 · 배포 미실행')
+            (phase in ['verify', 'desktop-build'] ? '검사·빌드 실패 · 배포 미실행' : '소스 준비 실패 · 배포 미실행')
     } else {
         status = "배포 완료 미확인 · 파이프라인 ${result}"
+    }
+    // develop은 배포를 먼저 알리고, 배포 뒤 검사·앱 게시는 문제가 있을 때만 다시 알린다(ADR-0166).
+    if (context.verified && context.postDeploy == 'pending') {
+        status = '배포 성공 · 상태 확인 통과 (검사·앱 게시는 진행 중)'
+        color = 'good'
+    } else if (context.verified && context.postDeploy == 'verify-failed') {
+        status = '배포는 완료 · 배포 뒤 검사 실패 (수정 필요)'
+        color = 'danger'
+    } else if (context.verified && context.desktopRequired && !context.desktopPublished) {
+        status = '웹 배포 확인 · 데스크톱 앱 게시 미완료'
     }
 
     def revision = context.revision ? context.revision.take(12) : '확인 전'
@@ -62,12 +72,15 @@ def readDeploymentAttribution() {
     }
 }
 
-def notifyDeploymentResult(String commitMessage = '', String attribution = '') {
+def notifyDeploymentResult(String commitMessage = '', String attribution = '', String postDeploy = '') {
     def payload = buildMattermostPayload([
         branch: env.BRANCH_NAME,
         result: currentBuild.currentResult,
         phase: env.PIPELINE_PHASE,
         verified: env.DEPLOY_VERIFIED == 'true',
+        desktopRequired: env.DESKTOP_REQUIRED == 'true',
+        desktopPublished: env.DESKTOP_PUBLISHED == 'true',
+        postDeploy: postDeploy ?: env.POST_DEPLOY,
         revision: env.REVISION ?: env.GIT_COMMIT,
         commitMessage: commitMessage,
         attribution: attribution,
@@ -85,6 +98,92 @@ def notifyDeploymentResult(String commitMessage = '', String attribution = '') {
     } catch (Exception ignored) {
         echo 'Mattermost 알림 전송 실패. 원래 CI/CD 결과는 유지하며 Jenkins 시스템 로그를 확인하세요.'
     }
+}
+
+// 배포 뒤 검사 중 같은 브랜치에 더 새 커밋이 올라왔는지 확인한다. 조회 실패는 검사를 계속한다.
+def newerCommitWaiting() {
+    try {
+        withCredentials([string(credentialsId: 'gitlab-api', variable: 'GITLAB_API_TOKEN')]) {
+            def head = sh(script: 'python3 infra/jenkins/branch_head.py "$BRANCH_NAME"',
+                returnStdout: true, encoding: 'UTF-8').trim()
+            return head.matches('[0-9a-f]{40}') && head != env.REVISION
+        }
+    } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException interrupted) {
+        throw interrupted
+    } catch (Exception ignored) {
+        return false
+    }
+}
+
+// 개발 배포가 끝난 뒤 서비스 시험과 데스크톱 앱 생성·게시를 함께 실행한다.
+// 빌드는 한 번에 하나만 실행되므로, 더 새 커밋이 기다리면 남은 작업을 멈추고 자리를 넘긴다.
+// 새 커밋의 빌드가 누적된 변경을 다시 검사한다. 앱 게시 중에는 멈추지 않는다.
+def runPostDeployWork() {
+    def state = [verifyDone: false, desktopDone: false, verifyFailed: false, desktopFailed: false,
+        publishing: false, superseded: false]
+    try {
+        parallel(
+            failFast: true,
+            'service-tests': {
+                try {
+                    sh 'bash infra/deploy/ci.sh "$DEPLOY_ENV" verify'
+                } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException interrupted) {
+                    throw interrupted
+                } catch (Exception failure) {
+                    state.verifyFailed = true
+                    echo "배포 뒤 서비스 시험 실패: ${failure.message}"
+                } finally {
+                    state.verifyDone = true
+                }
+            },
+            'desktop-preview': {
+                try {
+                    sh 'bash infra/desktop/prepare.sh "$REVISION"'
+                    archiveArtifacts artifacts: 'apps/desktop/release/web-preview/*.exe,apps/desktop/release/web-preview/*.json,apps/desktop/release/web-preview/version.txt', fingerprint: true
+                    state.publishing = true
+                    sh 'bash infra/desktop/publish.sh "$REVISION"'
+                    env.DESKTOP_PUBLISHED = 'true'
+                } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException interrupted) {
+                    throw interrupted
+                } catch (Exception failure) {
+                    state.desktopFailed = true
+                    echo "데스크톱 앱 생성·게시 실패: ${failure.message}"
+                } finally {
+                    state.publishing = false
+                    state.desktopDone = true
+                }
+            },
+            'newer-commit-watch': {
+                def waited = 0
+                while (!(state.verifyDone && state.desktopDone)) {
+                    sleep time: 10, unit: 'SECONDS'
+                    waited += 10
+                    if (waited % 30 == 0 && !state.publishing && !(state.verifyDone && state.desktopDone)
+                        && newerCommitWaiting()) {
+                        state.superseded = true
+                        error('더 새 커밋이 대기 중이라 배포 뒤 작업을 멈춥니다.')
+                    }
+                }
+            }
+        )
+    } catch (Exception stopped) {
+        // 사용자가 직접 중단한 경우와 예상하지 못한 오류는 그대로 전달한다.
+        if (!state.superseded) throw stopped
+    }
+    if (state.superseded) {
+        env.POST_DEPLOY = 'superseded'
+        echo '더 새 커밋의 빌드가 대기 중입니다. 이 커밋의 배포 뒤 검사·앱 게시는 새 빌드가 이어서 수행합니다.'
+        return
+    }
+    if (state.verifyFailed) {
+        env.POST_DEPLOY = 'verify-failed'
+        error('배포 뒤 서비스 시험 실패. 개발 서버에는 이미 반영됐으므로 수정 커밋이 필요합니다.')
+    }
+    if (state.desktopFailed) {
+        env.POST_DEPLOY = 'desktop-failed'
+        error('데스크톱 앱 생성·게시 실패. 웹 배포는 완료됐습니다.')
+    }
+    env.POST_DEPLOY = 'passed'
 }
 
 // checkout 직후 읽어 두어 빌드 실패나 이후 작업 디렉터리 변경에도 같은 커밋을 알린다.
@@ -111,16 +210,27 @@ pipeline {
                         error('master와 develop만 배포할 수 있습니다.')
                     }
                     env.DEPLOY_ENV = env.BRANCH_NAME == 'master' ? 'prod' : 'dev'
+                    env.DESKTOP_REQUIRED = env.BRANCH_NAME == 'develop' ? 'true' : 'false'
                     env.REVISION = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                     deploymentCommitMessage = readDeploymentCommitMessage()
                     deploymentAttribution = readDeploymentAttribution()
                 }
             }
         }
-        stage('Verify and build') {
+        // develop은 이미지를 만들어 먼저 배포하고 서비스 시험·데스크톱 앱은 배포 뒤에 실행한다.
+        // master는 서비스 시험을 통과해야 배포한다(ADR-0166).
+        stage('Build images') {
+            when { branch 'develop' }
             steps {
                 script { env.PIPELINE_PHASE = 'verify' }
-                sh 'bash infra/deploy/ci.sh "$DEPLOY_ENV"'
+                sh 'bash infra/deploy/ci.sh "$DEPLOY_ENV" build'
+            }
+        }
+        stage('Verify and build') {
+            when { branch 'master' }
+            steps {
+                script { env.PIPELINE_PHASE = 'verify' }
+                sh 'bash infra/deploy/ci.sh "$DEPLOY_ENV" all'
             }
         }
         stage('Backup and deploy') {
@@ -130,10 +240,26 @@ pipeline {
                 script { env.DEPLOY_VERIFIED = 'true' }
             }
         }
+        stage('Verify after deploy') {
+            when { branch 'develop' }
+            steps {
+                script {
+                    env.PIPELINE_PHASE = 'post-deploy'
+                    notifyDeploymentResult(deploymentCommitMessage, deploymentAttribution, 'pending')
+                    env.DEPLOY_NOTIFIED = 'true'
+                    runPostDeployWork()
+                }
+            }
+        }
     }
     post {
         always {
-            script { notifyDeploymentResult(deploymentCommitMessage, deploymentAttribution) }
+            script {
+                // develop은 배포 직후 이미 알렸다. 배포 뒤 작업까지 문제없이 끝났으면 다시 알리지 않는다.
+                if (!(env.DEPLOY_NOTIFIED == 'true' && currentBuild.currentResult == 'SUCCESS')) {
+                    notifyDeploymentResult(deploymentCommitMessage, deploymentAttribution)
+                }
+            }
         }
         success {
             echo "배포 검증 통과: ${env.DEPLOY_ENV} ${env.REVISION}"

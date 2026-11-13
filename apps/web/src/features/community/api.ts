@@ -9,11 +9,14 @@ import type {
   CommunityFeedPage,
   CommunityLikeState,
   CommunityMemberPosts,
+  CommunityMyCommentPage,
   CommunityPoll,
   CommunityPostDetail,
   CommunityPopularPost,
   CommunityPostSort,
   CommunityReportPayload,
+  CommunitySearchPage,
+  CommunityTopicSummary,
   CreateCommunityPostPayload,
 } from "@/features/community/types";
 
@@ -85,7 +88,40 @@ export const communityApi = {
     return request<CommunityFeedPage>(`/api/v1/community/posts?${query}`);
   },
 
-  /** 로그인 필요. 작성 후 수정·삭제는 없다. */
+  /** 로그인 필요. 제목·본문·주제 이름 검색, 최신순 (S15P31B103-288) */
+  searchPosts(
+    q: string,
+    { page, size = COMMUNITY_FEED_PAGE_SIZE }: { page: number; size?: number },
+  ) {
+    const query = new URLSearchParams({ q, page: String(page), size: String(size) });
+    return request<CommunitySearchPage>(`/api/v1/community/posts/search?${query}`);
+  },
+
+  /** 로그인 필요. 주제 자동완성: 검색어를 포함하는 주제를 보이는 글이 많은 순으로 최대 10개 */
+  searchTopics(query: string, limit = 10) {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    return request<CommunityTopicSummary[]>(`/api/v1/community/topics?${params}`);
+  },
+
+  /** 로그인 필요. 없는 주제는 404 TOPIC_NOT_FOUND */
+  getTopic(topicId: number) {
+    return request<CommunityTopicSummary>(`/api/v1/community/topics/${topicId}`);
+  },
+
+  /** 로그인 필요. 주제별 글. 피드와 같은 형식·정렬 */
+  getTopicPosts(
+    topicId: number,
+    {
+      sort,
+      page,
+      size = COMMUNITY_FEED_PAGE_SIZE,
+    }: { sort: CommunityPostSort; page: number; size?: number },
+  ) {
+    const query = new URLSearchParams({ sort, page: String(page), size: String(size) });
+    return request<CommunityFeedPage>(`/api/v1/community/topics/${topicId}/posts?${query}`);
+  },
+
+  /** 로그인 필요. 글 수정은 없고 본인 글은 삭제(숨김)할 수 있다. */
   async createPost(payload: CreateCommunityPostPayload) {
     return request<{ id: number }>("/api/v1/community/posts", {
       method: "POST",
@@ -139,6 +175,26 @@ export const communityApi = {
     return request<CommunityMemberPosts>(`/api/v1/community/members/${memberId}/posts?${query}`);
   },
 
+  /** 로그인 필요. 내 댓글, 최신순. 원글이 보이지 않는 댓글은 빠진다 (S15P31B103-288) */
+  getMyComments(page: number, size = COMMUNITY_FEED_PAGE_SIZE) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request<CommunityMyCommentPage>(`/api/v1/community/me/comments?${query}`);
+  },
+
+  /** 로그인 필요. 좋아요한 글, 좋아요를 누른 순 (S15P31B103-288) */
+  getMyLikes(page: number, size = COMMUNITY_FEED_PAGE_SIZE) {
+    const query = new URLSearchParams({ page: String(page), size: String(size) });
+    return request<CommunityFeedPage>(`/api/v1/community/me/likes?${query}`);
+  },
+
+  /** 본인 글 삭제(숨김). 남의 글이면 403 NOT_POST_AUTHOR, 이미 삭제한 글은 오류 없이 끝난다. */
+  async deletePost(postId: number) {
+    return request<void>(`/api/v1/community/posts/${postId}`, {
+      method: "DELETE",
+      headers: await csrfHeaders(),
+    });
+  },
+
   /** 내가 차단한 사용자 목록 (최근 차단순) */
   getBlocks() {
     return request<{ items: CommunityBlockedMember[] }>("/api/v1/community/blocks");
@@ -170,7 +226,9 @@ export const communityApi = {
   },
 
   /** 사이드바 "지금 인기 있는 글": 최근 48시간 작성 글 중 상위 10개 */
-  getPopular() {
-    return request<{ items: CommunityPopularPost[] }>("/api/v1/community/posts/popular");
+  /** topicId를 주면 그 주제의 인기글이다. */
+  getPopular(topicId?: number) {
+    const query = topicId === undefined ? "" : `?topicId=${topicId}`;
+    return request<{ items: CommunityPopularPost[] }>(`/api/v1/community/posts/popular${query}`);
   },
 };

@@ -16,6 +16,7 @@ import hashlib
 import json
 import math
 import re
+import threading
 import time
 from collections import Counter, defaultdict
 
@@ -37,15 +38,25 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS posting_embeddings (
 )"""
 
 _model = None
+_model_lock = threading.Lock()
+# 서버 시작 때 백그라운드가 모델을 불러오는 중이면 True (main._warm). 그동안 추천은 모델을 기다리지 않는다(EXP-0167).
+BACKGROUND_LOAD = False
 
 
 def model():
-    """임베딩 모델 (처음 부를 때 한 번 불러온다)."""
+    """임베딩 모델 (처음 부를 때 한 번 불러온다). CPU 1개 개발 서버에서 수 분 걸릴 수 있다."""
     global _model
     if _model is None:
-        from fastembed import TextEmbedding
-        _model = TextEmbedding(MODEL_NAME, cache_dir=str(db.DB_PATH.parent / "models"))
+        with _model_lock:
+            if _model is None:
+                from fastembed import TextEmbedding
+                _model = TextEmbedding(MODEL_NAME, cache_dir=str(db.DB_PATH.parent / "models"))
     return _model
+
+
+def available():
+    """지금 바로 문장 임베딩을 쓸 수 있는가. 백그라운드 로딩 중이면 False (요청은 기다리지 않고 다른 순위를 쓴다)."""
+    return _model is not None or not BACKGROUND_LOAD
 
 
 def embed(texts):

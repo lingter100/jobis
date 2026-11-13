@@ -102,6 +102,8 @@ def upsert(con, source, source_id, title, org, url, posted=None, due=None, provi
         " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         (source, str(source_id), title, org, url, provider, posted, due,
          json.dumps(raw, ensure_ascii=False) if raw is not None else None, t, t))
+    from .logo_queue import enqueue
+    enqueue(con, org)
     return True
 
 
