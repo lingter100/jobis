@@ -90,10 +90,19 @@ public class WebActionMaterialResolver {
       var hinted=exactBoundProfile(element,eligible.stream().filter(m->"profile".equals(m.get("kind"))).toList(),sourceRecord,hint);
       require(hinted!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");return hinted;
     }
+    // 추천인 칸(이름·연락처·소속·관계 등)은 저장한 추천인 자료만 쓴다. 본인 연락처·이름을 대신 넣지 않는다
+    // (2026-11-13 윈스 '추천인 연락처'에 본인 휴대폰 번호가 들어감). 추천인 자료가 없으면 자료 없음으로 넘긴다.
+    if(!file&&referrerField(element)){
+      eligible=eligible.stream().filter(m->"profile".equals(m.get("kind"))&&"referrer".equals(m.get("fieldKey"))).toList();
+      require(!eligible.isEmpty(),"WEB_ACTION_MATERIAL_MISSING");
+    }
     var exact=exactBoundProfile(element,eligible,sourceRecord,hint);
     if(exact!=null)return exact;
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
-    require(chosen!=null,"WEB_ACTION_MATERIAL_UNCERTAIN");
+    // 모델이 맞는 자료가 없다고 답한 선택 칸은 묻지 않고 자료 없음으로 넘긴다. 필수 칸은 사용자에게 확인한다
+    // (2026-11-13 사용자 결정: 이력에 없는 선택 항목까지 묻지 않는다).
+    // 파일 칸과 반복 이력(배정된 원본 행)의 칸은 자료가 있는데 어느 것인지 애매한 경우가 많아 그대로 확인 필요로 둔다.
+    require(chosen!=null,file||sourceRecord!=null||Boolean.TRUE.equals(element.required())?"WEB_ACTION_MATERIAL_UNCERTAIN":"WEB_ACTION_MATERIAL_MISSING");
     // 성만 받는 칸에 성명 전체를 넣지 않는다. 저장 자료에는 성과 이름을 나눈 값이 없고, 원문을 잘라 만들지 않는다.
     require(!("fullName".equals(chosen.get("fieldKey"))&&SURNAME_ONLY.contains(caption(element.name()).toLowerCase(Locale.ROOT))),"WEB_ACTION_MATERIAL_UNCERTAIN");
     return chosen;
@@ -152,6 +161,11 @@ public class WebActionMaterialResolver {
       if(caption(tail).equals(wanted))return true;
     }
     return false;
+  }
+  private static final java.util.regex.Pattern REFERRER=java.util.regex.Pattern.compile("추천인|추천자|referr|recommend",java.util.regex.Pattern.CASE_INSENSITIVE);
+  /** 칸 이름이나 문맥에 추천인이 붙은 칸. */
+  static boolean referrerField(WebActionInput.Element element) {
+    return REFERRER.matcher(Objects.toString(element.name(),"")).find()||REFERRER.matcher(Objects.toString(element.context(),"")).find();
   }
   private static final Set<String> SURNAME_ONLY=Set.of("성","lastname","familyname","surname");
   private static final Set<String> GIVEN_NAME_ONLY=Set.of("firstname","givenname");
