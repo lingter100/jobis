@@ -23,6 +23,8 @@ SQL은 **빈 시험 DB에 적용할 설계 DDL**이다. 기존 서비스에 적�
 
 2026-11-12 개인정보 컬럼 암호화(S15P31B103-319, [ADR-0159](../adr/0159-pii-column-encryption.md))의 실제 서비스 스키마는 Flyway V53~V55다. V53이 암호문·검색용 해시 컬럼을 만들고, V54(Java 마이그레이션)가 기존 평문을 옮기고, V55가 평문 컬럼(`app_member.real_name`·`phone_number`, `admin_profile.real_name`·`work_phone`, `inquiry.reply_email`, `application_profile.rows_json`)과 `idx_member_phone`을 지운다. 설계 DDL에는 변환 뒤의 최종 모양만 반영했다. `application_profile`(V33)은 설계 DDL에 없는 표이며 `rows_enc MEDIUMTEXT NOT NULL`과 `ck_application_profile_encrypted`를 가진다. 표·FK 수는 바뀌지 않는다.
 
+2026-11-13 암호화 대상 확대(S15P31B103-362, [ADR-0161](../adr/0161-pii-encryption-content-scope.md))의 실제 서비스 스키마는 Flyway V56~V58이다. V56이 암호문 컬럼을 만들고, V57(Java 마이그레이션)이 기존 본문과 첨부를 옮기고, V58이 평문 컬럼(`inquiry.content`, `inquiry_message.body`, `inquiry_attachment.content`, `cover_letter.items_json`, `experience.content`·`role`·`action`·`result`)을 지운다. 새 컬럼은 모두 `MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin`이고 `v1:` 형식만 받는 CHECK를 가진다. 첨부 이미지도 `MEDIUMBLOB`이 아니라 같은 글자 형식으로 둔다. 설계 DDL에는 변환 뒤의 최종 모양만 반영했다(`server-schema.sql`의 문의 3개 표, `personal-schema.sql`의 `experience`). 실제 서비스의 `cover_letter`(V29, 문항·답변을 한 컬럼의 JSON으로 저장)는 설계 DDL의 `cover_letter`·`cover_letter_item` 구조와 다른 표이며 `items_enc MEDIUMTEXT NOT NULL`과 `ck_cover_letter_items_encrypted`를 가진다. 설계 DDL의 자소서 표는 바꾸지 않았다. 표·FK 수는 바뀌지 않는다.
+
 - MySQL 8.0.16 이상, InnoDB, UTC. 공개 ID는 BIGINT, 개인 ID는 UUID CHAR(36) ASCII binary다. 생성/변경 시간은 API가 기록한다.
 - 모든 개인 자료는 member_id를 가진다. 서버 세션 소유권 검사와 `(member_id, id)` 복합 FK를 함께 쓴다. DB FK만으로 API 접근 통제가 완성되지 않는다.
 - 개인 본문·파일은 인증된 API로만 접근한다. 파일 바이트는 비공개 저장소, DB는 소유자·객체 키·해시를 가진다.

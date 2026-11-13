@@ -1,0 +1,29 @@
+{
+  "date": "2026-11-13",
+  "passed": true,
+  "mode": "Docker mysql:8.0 (desktop-linux, 네트워크 차단·새 볼륨), scripts/validate-mysql-schema.py",
+  "branch": "feature/S15P31B103-346-pii-encryption (8317d357 이후, 암호화 대상 확대: 문의 내용·대화 글·첨부 이미지와 경험 본문의 암호문 컬럼, S15P31B103-362, ADR-0161)",
+  "database": "jobis_erd_test",
+  "container_id": "89fa2fe94e8634559306ca769af251898fc0ff4b38d7af5498abf2d62565e04b",
+  "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "files": [
+    {
+      "path": "docs/database/server-schema.sql",
+      "sha256": "09a77e4bda64e0b39f2fc663a5092086ff8db50c3ff8405291c5524a2f9e695e"
+    },
+    {
+      "path": "docs/database/personal-schema.sql",
+      "sha256": "237b580e23aa009113e9b6ab46fcc8a1b79dffeb22998742c955d03a29bfbf21"
+    },
+    {
+      "path": "docs/database/execution-schema.sql",
+      "sha256": "eb50d6b997e251625a244af7fe58cba307a43542e8d508aa07a762c72ab04f0f"
+    },
+    {
+      "path": "docs/database/tests/mysql-regression.sql",
+      "sha256": "3924ef826bf89bb1fd3541851273b5aee9a55e3d97b538ba6ea0af547d05dc66"
+    }
+  ],
+  "preflight": "mysql_version\tsql_mode\n8.0.46\tONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION\nexisting_tables\n0\n",
+  "verification": "table_count\n84\nforeign_key_count\n122\nremaining_member_fixtures\n0\nremaining_test_procedures\n0\n"
+}

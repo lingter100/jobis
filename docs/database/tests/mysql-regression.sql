@@ -33,8 +33,8 @@ VALUES (94101,'test-a@example.com','test-A','USER','ACTIVE',NOW(),NOW(),NOW(),NO
 
 INSERT INTO attachment_file (id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,upload_status,created_at,updated_at)
 VALUES ('file-a',94101,'RESUME','synthetic.pdf','synthetic/a','application/pdf',1,REPEAT('a',64),'READY',NOW(),NOW());
-INSERT INTO experience (id,member_id,title,content,source,source_file_id,source_file_hash,created_at,updated_at)
-VALUES ('experience-a',94101,'synthetic','synthetic experience content','EXTRACTED','file-a',REPEAT('a',64),NOW(),NOW());
+INSERT INTO experience (id,member_id,title,content_enc,source,source_file_id,source_file_hash,created_at,updated_at)
+VALUES ('experience-a',94101,'synthetic','v1:k:c','EXTRACTED','file-a',REPEAT('a',64),NOW(),NOW());
 CALL jobis_test_reject(
   'UPDATE experience SET member_id=94102 WHERE id=''experience-a''',1452);
 UPDATE experience SET source_file_id=NULL WHERE id='experience-a';
@@ -132,8 +132,35 @@ CALL jobis_test_reject(
 CALL jobis_test_reject(
   'INSERT INTO admin_profile (member_id,admin_level,work_phone_enc,created_at,updated_at) VALUES (94101,''OPERATOR'',''02-123-4567'',NOW(),NOW())',3819);
 CALL jobis_test_reject(
-  'INSERT INTO inquiry (inquiry_no,member_id,client_request_id,inquiry_type,content,reply_email_enc,status,privacy_agreed_at,created_at,updated_at)
-   VALUES (''INQ-T-0001'',94101,''00000000-0000-0000-0000-000000000001'',''SERVICE'',''synthetic'',''owner@example.com'',''RECEIVED'',NOW(),NOW(),NOW())',3819);
+  'INSERT INTO inquiry (inquiry_no,member_id,client_request_id,inquiry_type,content_enc,reply_email_enc,status,privacy_agreed_at,created_at,updated_at)
+   VALUES (''INQ-T-0001'',94101,''00000000-0000-0000-0000-000000000001'',''SERVICE'',''v1:k:c'',''owner@example.com'',''RECEIVED'',NOW(),NOW(),NOW())',3819);
+
+-- 본문·첨부 암호화 (ADR-0161): 문의·대화·첨부·경험의 암호문 컬럼도 'v1:' 형식만 받는다. 평문은 CHECK가 거절한다.
+CALL jobis_test_reject(
+  'INSERT INTO inquiry (inquiry_no,member_id,client_request_id,inquiry_type,content_enc,status,privacy_agreed_at,created_at,updated_at)
+   VALUES (''INQ-T-0002'',94101,''00000000-0000-0000-0000-000000000002'',''SERVICE'',''plain inquiry content'',''RECEIVED'',NOW(),NOW(),NOW())',3819);
+INSERT INTO inquiry (id,inquiry_no,member_id,client_request_id,inquiry_type,content_enc,reply_email_enc,status,privacy_agreed_at,created_at,updated_at)
+VALUES (94101,'INQ-T-0003',94101,'00000000-0000-0000-0000-000000000003','SERVICE','v1:k:c','v1:k:c','RECEIVED',NOW(),NOW(),NOW());
+CALL jobis_test_reject(
+  'INSERT INTO inquiry_message (inquiry_id,author_type,author_member_id,body_enc,client_request_id,created_at)
+   VALUES (94101,''USER'',94101,''plain message body'',''00000000-0000-0000-0000-000000000004'',NOW())',3819);
+INSERT INTO inquiry_message (id,inquiry_id,author_type,author_member_id,body_enc,client_request_id,created_at)
+VALUES (94101,94101,'USER',94101,'v1:k:c','00000000-0000-0000-0000-000000000005',NOW());
+CALL jobis_test_reject(
+  'INSERT INTO inquiry_attachment (inquiry_id,message_id,content_enc,original_name,content_type,size_bytes,created_at)
+   VALUES (94101,94101,''PNG plain bytes'',''a.png'',''image/png'',1,NOW())',3819);
+INSERT INTO inquiry_attachment (inquiry_id,message_id,content_enc,original_name,content_type,size_bytes,created_at)
+VALUES (94101,94101,'v1:k:c','a.png','image/png',1,NOW());
+CALL jobis_test_assert(
+  (SELECT COUNT(*)=1 FROM inquiry_attachment a JOIN inquiry_message m ON m.id=a.message_id JOIN inquiry i ON i.id=m.inquiry_id
+   WHERE i.content_enc LIKE 'v1:%' AND m.body_enc LIKE 'v1:%' AND a.content_enc LIKE 'v1:%'),'Encrypted inquiry conversation must be stored');
+CALL jobis_test_reject('UPDATE experience SET content_enc=''plain experience'' WHERE id=''experience-a''',3819);
+CALL jobis_test_reject('UPDATE experience SET role_enc=''backend'' WHERE id=''experience-a''',3819);
+CALL jobis_test_reject('UPDATE experience SET action_enc=''built pipeline'' WHERE id=''experience-a''',3819);
+CALL jobis_test_reject('UPDATE experience SET result_enc=''faster deploy'' WHERE id=''experience-a''',3819);
+UPDATE experience SET role_enc='v1:k:c',action_enc='v1:k:c',result_enc='v1:k:c' WHERE id='experience-a';
+CALL jobis_test_assert(
+  (SELECT COUNT(*)=1 FROM experience WHERE id='experience-a' AND role_enc='v1:k:c' AND result_enc='v1:k:c'),'Encrypted experience must be stored');
 
 -- 실제 컬럼 타입을 복사해 대소문자와 동일 값 중복 거부를 시험한다.
 INSERT INTO jobis_test_source VALUES ('CaseSensitive'),('casesensitive');

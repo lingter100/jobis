@@ -95,7 +95,7 @@ erDiagram
 - 비밀번호는 `member_credential.password_hash`에 BCrypt 해시만 저장하고 원문은 저장하지 않는다. 연속 실패 5회 시 15분 잠근다.
 - Google 로그인은 검증한 ID 토큰의 `sub`를 `member_oauth_identity`에 저장한다. 이메일만 같은 자체 계정과 자동 병합하지 않고 로그인한 회원이 명시적으로 연결한다.
 - 이름·휴대폰 번호는 아이디 찾기용으로만 받는다. 번호는 인증하지 않고 숫자만 남기며, 탈퇴 시 비운다([ADR-0089](../adr/0089-member-identity-and-find-email.md)). 광고 수신 동의는 받지 않는다.
-- 이름·휴대폰 번호(`real_name_enc`·`phone_number_enc`), 관리자 실명·업무 연락처(`admin_profile.real_name_enc`·`work_phone_enc`), 문의 답변 이메일(`inquiry.reply_email_enc`)은 AES-256-GCM 암호문(`v1:<키 ID>:<Base64URL>`)으로 저장하고 CHECK 제약으로 그 형식만 받는다. 암호문으로는 검색할 수 없어 아이디 찾기는 휴대폰 번호의 HMAC-SHA256 해시(`phone_number_hash`, `idx_member_phone_hash`)로 조회한다. 키는 DB 밖(API 환경 변수)에 둔다([ADR-0159](../adr/0159-pii-column-encryption.md)). 지원용 이력(`application_profile.rows_enc`)도 같은 방식으로 저장하며 이 표는 설계 DDL에 없고 Flyway에만 있다([README](README.md)).
+- 이름·휴대폰 번호(`real_name_enc`·`phone_number_enc`), 관리자 실명·업무 연락처(`admin_profile.real_name_enc`·`work_phone_enc`), 문의 답변 이메일(`inquiry.reply_email_enc`)은 AES-256-GCM 암호문(`v1:<키 ID>:<Base64URL>`)으로 저장하고 CHECK 제약으로 그 형식만 받는다. 암호문으로는 검색할 수 없어 아이디 찾기는 휴대폰 번호의 HMAC-SHA256 해시(`phone_number_hash`, `idx_member_phone_hash`)로 조회한다. 키는 DB 밖(API 환경 변수)에 둔다([ADR-0159](../adr/0159-pii-column-encryption.md)). 지원용 이력(`application_profile.rows_enc`)도 같은 방식으로 저장하며 이 표는 설계 DDL에 없고 Flyway에만 있다([README](README.md)). 문의 본문·대화 글·첨부 이미지도 같은 방식으로 저장한다([ADR-0161](../adr/0161-pii-encryption-content-scope.md)).
 - 이용 정지(`SUSPENDED`)는 사유를 필수로 기록하고 로그인·자동 지원 실행을 막는다. 정지·해제의 수행자는 관리자 감사 로그에 남긴다 (WF-ADM-08).
 - 관리자(`ADMIN`) 계정은 관리자가 발급하고 일반 회원을 승격하지 않는다. 초기 비밀번호면 `password_change_required = TRUE`이고 첫 로그인 때 바꾸기 전에는 다른 API를 쓸 수 없다. 관리자 계정은 서비스 이용자가 아니므로 약관·개인정보 동의 시각이 NULL이며, `USER`는 CHECK 제약으로 두 값을 필수로 둔다. 첫 관리자는 관리자가 없을 때만 환경변수로 만든다. 발급·이용 중지·첫 관리자 생성은 감사 로그에 남긴다 (WF-ADM-01, [ADR-0072](../adr/0072-admin-account-and-area.md)). 권한 단계·프로필·해지는 `admin_profile`에 둔다 ([ADR-0090](../adr/0090-admin-levels-and-revocation.md)).
 - 로그인 세션은 256비트 불투명 토큰의 SHA-256 해시만 저장한다. Jobis 인증 세션과 runner가 암호화 보관하는 자동 지원용 채용 사이트 세션은 서로 분리한다.
@@ -295,7 +295,7 @@ erDiagram
         BIGINT member_id FK
         CHAR client_request_id "회원별 UK, 재전송 방지"
         VARCHAR inquiry_type
-        TEXT content
+        MEDIUMTEXT content_enc "암호문, 문의 내용"
         VARCHAR reply_email_enc "암호문, 선택, 답변 등록 안내 메일"
         VARCHAR posting_id "오류 신고, FK 없음"
         VARCHAR posting_url "오류 신고"
@@ -311,14 +311,14 @@ erDiagram
         BIGINT inquiry_id FK
         VARCHAR author_type "USER | ADMIN"
         BIGINT author_member_id FK
-        TEXT body
+        MEDIUMTEXT body_enc "암호문, 글 내용"
         CHAR client_request_id "문의별 UK"
     }
     inquiry_attachment {
         BIGINT id PK
         BIGINT inquiry_id FK
         BIGINT message_id FK "NULL=첫 문의"
-        MEDIUMBLOB content "중앙 DB 저장"
+        MEDIUMTEXT content_enc "암호문, 중앙 DB 저장"
         VARCHAR content_type "이미지만"
         INT size_bytes "2MiB 이하"
     }
@@ -360,8 +360,9 @@ erDiagram
 | 문의 대상 | 회원만 문의한다. 답변은 앱 안에서 조회한다 |
 | 중복 접수 | 웹이 문의 창을 열 때 만든 요청 ID를 `(member_id, client_request_id)` 고유 제약으로 검사한다. 같은 요청을 다시 보내면 처음 접수번호를 돌려준다 |
 | 공고 오류 신고 | 중앙 공고 표가 없어 공개 공고 API의 문자열 ID와 상세 주소를 FK 없이 저장한다 ([ADR-0072](../adr/0072-admin-account-and-area.md)) |
-| 대화 | 첫 질문은 `inquiry.content`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0073](../adr/0073-inquiry-conversation.md)) |
-| 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB(`MEDIUMBLOB`)에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0072](../adr/0072-admin-account-and-area.md), ADR-0073) |
+| 대화 | 첫 질문은 `inquiry.content_enc`, 이후 사용자 추가 질문·관리자 답변은 `inquiry_message`에 시간순으로 쌓는다. 관리자 답변 → `ANSWERED`, 사용자 추가 질문 → `RECEIVED`. 글도 (문의, 요청 ID) 고유 제약으로 두 번 저장되지 않는다. 수정·삭제는 없다 ([ADR-0073](../adr/0073-inquiry-conversation.md)) |
+| 첨부 | 이미지만, 글당 최대 3개, 각 2MiB 이하, 문의당 10개. `message_id`가 NULL이면 첫 문의의 첨부. 파일 내용은 중앙 DB에 저장해 DB 교체(ADR-0018)·백업과 함께 움직인다 ([ADR-0072](../adr/0072-admin-account-and-area.md), ADR-0073) |
+| 본문 암호화 | 문의 내용(`inquiry.content_enc`), 대화 글(`inquiry_message.body_enc`), 첨부 이미지(`inquiry_attachment.content_enc`)는 회원 이름·휴대폰 번호와 같은 AES-256-GCM 암호문(`v1:<키 ID>:<Base64URL>`)으로 저장하고 CHECK로 그 형식만 받는다. 이미지도 같은 글자 형식이라 저장 크기가 원본의 약 1.33배다. 본문은 SQL로 검색할 수 없고, 관리자 목록은 번호·상태·종류로 찾는다 ([ADR-0161](../adr/0161-pii-encryption-content-scope.md)) |
 | 종료·보관 | 관리자가 사유를 적어 종료하거나, `ANSWERED` 상태로 마지막 답변(`last_answered_at`) 뒤 7일이 지나면 자동 종료(`closed_reason` = 자동 종료)한다. `CLOSED`에는 더 쓸 수 없다. `closed_at`부터 30일이 지나면 대화·첨부와 행을 실제 삭제한다. 기간은 TD-03에서 확정 (확인 필요) |
 | AI 한도 | 회원·날짜·작업별 요청 수를 집계해 한도와 비교한다. 날짜는 KST 자정 기준이다. 본문은 저장하지 않고, 한도 값은 등급(FREE·PLUS)별 서버 설정으로 둔다. AI 서비스 호출 전에 오늘 행을 원자적으로 1 올리며 비교하고, 넘으면 호출하지 않는다 ([ADR-0149](../adr/0149-membership-test-payment.md)) |
 | 등급 | 지금 시각이 `starts_at`~`ends_at` 안이고 회수되지 않은 `member_membership` 행이 있으면 PLUS, 없으면 FREE다. FREE는 행을 두지 않고, 만료 처리 작업도 없다. 이미 PLUS면 새 기간을 현재 만료 시각부터 이어 붙인다 |

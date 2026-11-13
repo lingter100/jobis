@@ -26,6 +26,8 @@
 ### `POST /auth/signup/email-verification/request`
 
 세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 가입할 이메일로 일회 인증 링크를 보낸다.
+이미 가입한 이메일이어도 응답은 같고, 그 주소에는 인증 링크 대신 "이미 가입된 계정이 있다"는 안내 메일을
+보낸다. 누구나 부를 수 있는 요청이라 응답으로 가입 여부를 알려 주지 않는다([ADR-0160](../adr/0160-login-failure-response-and-ip-limit.md)).
 
 ```json
 {
@@ -42,8 +44,8 @@
 }
 ```
 
-기본 제한은 같은 이메일 재요청 간격 1분, 이메일당 시간당 5회, IP당 시간당 20회다. 이미 가입한
-이메일은 `409 EMAIL_ALREADY_EXISTS`, 재요청 대기는 `429 SIGNUP_EMAIL_VERIFICATION_COOLDOWN`,
+기본 제한은 같은 이메일 재요청 간격 1분, 이메일당 시간당 5회, IP당 시간당 20회이며 이미 가입한
+이메일에도 똑같이 적용한다. 재요청 대기는 `429 SIGNUP_EMAIL_VERIFICATION_COOLDOWN`,
 요청 한도 초과는 `429 SIGNUP_EMAIL_VERIFICATION_RATE_LIMITED`, 발송 불가는
 `503 EMAIL_DELIVERY_UNAVAILABLE`이다. 이메일 발급 이력은 DB에서 제한하고 IP 제한은 현재 단일 API
 프로세스 메모리를 사용하므로 다중 인스턴스 전환 시 공유 제한 저장소로 교체해야 한다.
@@ -107,8 +109,9 @@
 ```
 
 - 성공: `200 OK`, 기존 세션과 별개인 새 세션 쿠키와 회원 응답.
-- 이메일 또는 비밀번호 오류는 모두 `401 INVALID_CREDENTIALS`로 통일한다.
-- 연속 실패 5회 이후 잠금 기간에는 `423 ACCOUNT_TEMPORARILY_LOCKED`를 반환한다.
+- 없는 이메일, 틀린 비밀번호, 잠긴 계정, 비밀번호가 없는 Google 전용 계정은 모두 같은 `401 INVALID_CREDENTIALS`와 같은 문구("이메일 또는 비밀번호가 올바르지 않습니다. 여러 번 틀리면 15분 동안 로그인이 제한됩니다.")를 반환한다. 가입 여부가 응답으로 드러나지 않게 하기 위해서다([ADR-0160](../adr/0160-login-failure-response-and-ip-limit.md)).
+- 연속 실패 5회 이후 15분 동안은 맞는 비밀번호도 같은 `401`로 거절한다. 로그인 응답에서 `423 ACCOUNT_TEMPORARILY_LOCKED`는 쓰지 않는다. 잠긴 사람은 비밀번호 재설정으로 바로 풀 수 있다.
+- 한 접속 주소(IP)에서 15분 동안 로그인 실패가 20회 쌓이면 그 주소의 로그인 요청을 `429 LOGIN_RATE_LIMITED`로 거절한다. 성공한 로그인은 세지 않는다. 관리자 로그인과 횟수를 함께 센다. 단일 API 인스턴스의 메모리 제한이다.
 - 정지된 일반 회원은 `403 ACCOUNT_SUSPENDED`다. 메시지에 사유·기간·이의 안내가 들어 있어 화면은 메시지를 그대로 보여 주면 된다. `details`에 `reason`과 `suspendedUntil`(영구 정지면 없음)을 준다. 정지 기간이 이미 지났으면 바로 해제하고 로그인시킨다([ADR-0087](../adr/0087-member-sanctions.md)). Google 로그인도 같다.
 - 탈퇴 계정과 이용 중지된 관리자 계정은 `403 ACCOUNT_UNAVAILABLE`을 반환한다.
 - 관리자 계정은 비밀번호가 맞아도 `403 ADMIN_LOGIN_REQUIRED`다. 관리자는 `POST /admin/auth/login`을 쓴다.
@@ -446,7 +449,7 @@ S15P31B103-324. 이력·관심기업 관리(`/account/career`)의 경력 구분�
 
 ### `POST /admin/auth/login`
 
-요청·잠금·실패 응답은 `POST /auth/login`과 같고 관리자 계정만 세션을 받는다. 일반 회원 계정은 비밀번호가 맞아도 `403 ADMIN_ACCOUNT_REQUIRED`다. 응답은 회원 응답이며 `passwordChangeRequired`로 비밀번호 변경 화면 이동 여부를 판단한다.
+요청·잠금·실패 응답(`401 INVALID_CREDENTIALS`, `429 LOGIN_RATE_LIMITED`)은 `POST /auth/login`과 같고 관리자 계정만 세션을 받는다. 일반 회원 계정은 비밀번호가 맞아도 `403 ADMIN_ACCOUNT_REQUIRED`다. 응답은 회원 응답이며 `passwordChangeRequired`로 비밀번호 변경 화면 이동 여부를 판단한다.
 
 ### `POST /admin/auth/password`
 
@@ -458,7 +461,7 @@ S15P31B103-324. 이력·관심기업 관리(`/account/career`)의 경력 구분�
 ```
 
 - 성공: 본문 없는 `204 No Content`. 변경 필요 표시가 풀리고 현재 세션을 그대로 쓴다. 같은 계정의 다른 활성 세션은 모두 폐기하며 다음 요청부터 `401`이다. 첫 로그인 강제 변경에도 같다(2026-11-06 S15P31B103-323).
-- 현재 비밀번호 오류는 `401 INVALID_CREDENTIALS`이며 로그인과 같은 실패 횟수·잠금을 적용한다.
+- 현재 비밀번호 오류는 `401 INVALID_CREDENTIALS`이며 로그인과 같은 실패 횟수·잠금을 적용한다. 잠긴 동안에는 `423 ACCOUNT_TEMPORARILY_LOCKED`다. 이미 로그인한 본인의 요청이라 로그인과 달리 잠금 사실을 알려 준다(Google 연결·탈퇴의 비밀번호 재확인도 같다).
 - 새 비밀번호가 규칙에 맞지 않으면 `400 WEAK_PASSWORD`, 현재와 같으면 `400 PASSWORD_REUSED`다.
 - 첫 로그인 강제 변경과 관리자 내 계정의 평소 변경이 같은 API를 쓴다.
 
@@ -1261,7 +1264,7 @@ S15P31B103-288. 글 작성(`POST /community/posts`)과 댓글 작성(`POST /comm
 ```json
 {
   "code": "INVALID_CREDENTIALS",
-  "message": "이메일 또는 비밀번호가 올바르지 않습니다."
+  "message": "이메일 또는 비밀번호가 올바르지 않습니다. 여러 번 틀리면 15분 동안 로그인이 제한됩니다."
 }
 ```
 
