@@ -189,3 +189,6 @@
 | [0160](0160-gpu-model-keepalive.md) | GPU 모델 감독기·작업자의 자동 재시작 | 승인 |
 | [0161](0161-app-google-login-system-browser.md) | PC 앱의 구글 로그인을 시스템 브라우저와 일회용 코드로 연결 | 제안 |
 | [0162](0162-app-only-work-web-download.md) | 작업은 PC 앱에서만 하고 웹은 앱 다운로드를 안내 | 승인 |
+| [0163](0163-pii-column-encryption.md) | 개인정보 컬럼 암호화와 키 관리 | 승인 |
+| [0164](0164-login-failure-response-and-ip-limit.md) | 가입 여부를 드러내지 않는 로그인·가입 응답과 접속 주소 기준 로그인 제한 | 승인 |
+| [0165](0165-pii-encryption-content-scope.md) | 개인정보 암호화 대상을 문의·자소서·경험 본문과 문의 첨부로 확대 | 승인 |

@@ -842,8 +842,8 @@ class WebActionProgramIntegrationTest extends InputApprovalIntegrationTest {
     shortAnswerSelection("select",true);
   }
   void shortAnswerSelection(String tag,boolean existingConflict) throws Exception {
-    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(
-        Map.of("id",answer,"question","지원 분야","answer","시험 직무","maxLength",100))),document);
+    jdbc.update("UPDATE cover_letter SET items_enc=? WHERE id=?",cipher.encrypt(json.writeValueAsString(List.of(
+        Map.of("id",answer,"question","지원 분야","answer","시험 직무","maxLength",100)))),document);
     var prepared=readyProgram();var element=new LinkedHashMap<String,Object>();
     element.put("ref","e0");element.put("tag",tag);element.put("role","combobox");element.put("name","지원 분야");
     element.put("options",List.of("시험 직무","다른 직무"));element.put("valuePresent",existingConflict);

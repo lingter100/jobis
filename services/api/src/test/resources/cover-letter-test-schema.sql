@@ -5,7 +5,7 @@ CREATE TABLE cover_letter (
   title VARCHAR(300) NOT NULL,
   posting_ref VARCHAR(500),
   position_ref VARCHAR(500),
-  items_json MEDIUMTEXT NOT NULL,
+  items_enc MEDIUMTEXT NOT NULL,
   item_count INT NOT NULL CHECK (item_count BETWEEN 0 AND 60),
   revision BIGINT NOT NULL DEFAULT 0 CHECK (revision >= 0),
   created_at DATETIME(6) NOT NULL,

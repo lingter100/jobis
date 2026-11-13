@@ -151,12 +151,12 @@ erDiagram
         CHAR id PK
         BIGINT member_id
         VARCHAR title
-        MEDIUMTEXT content
+        MEDIUMTEXT content_enc
         DATE start_ym
         DATE end_ym
-        TEXT role
-        TEXT action
-        TEXT result
+        MEDIUMTEXT role_enc
+        MEDIUMTEXT action_enc
+        MEDIUMTEXT result_enc
         VARCHAR source
         CHAR source_file_id
         DATETIME created_at

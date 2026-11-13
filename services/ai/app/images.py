@@ -5,15 +5,21 @@
 폭 MAX_WIDTH의 JPEG로 줄여 data/image_cache/에 둔다. 이후로는 그 파일을 바로 보낸다. 이미지를 누르면 원본이 열린다.
 
 - 중계는 우리가 저장한 공고 원문에 들어 있던 주소만 한다(등록한 해시). 아무 주소나 대신 받아 주지 않는다.
+- 그 주소도 공개 HTTPS 주소일 때만 받는다. 공고 원문은 외부에서 온 글이라, 내부 주소(127.0.0.1·사설망·클라우드 내부
+  주소)를 이미지인 척 넣어 서버가 내부를 대신 조회하게 만들 수 있기 때문이다 (require_public).
 - 매일 실행(warm)이 진행 중 공고 이미지 크기를 미리 보고, 큰 것(MIN_BYTES 이상)만 줄여 둔다.
   작은 이미지·실패한 이미지·GIF(움직이는 이미지)·SVG는 원래 주소를 그대로 쓴다 (중계를 거치면 오히려 한 번 더 기다린다).
 """
 import hashlib
 import io
+import ipaddress
 import queue
 import re
+import socket
 import sqlite3
 import threading
+from contextlib import contextmanager
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -25,6 +31,8 @@ MAX_SOURCE_BYTES = 40 * 1024 * 1024
 QUALITY = 80
 IMG_SRC = re.compile(r'<img([^>]*?)\ssrc="(https://[^"]+)"([^>]*)>', re.IGNORECASE)
 SKIP = re.compile(r"\.(gif|svg)(\?|$)", re.IGNORECASE)
+
+MAX_REDIRECTS = 3
 
 MIN_BYTES = 300 * 1024
 SCHEMA = """CREATE TABLE IF NOT EXISTS image_proxy (
@@ -142,6 +150,54 @@ def shrink(content):
     return out.getvalue()
 
 
+def _addresses(host):
+    """호스트 이름이 가리키는 IP 목록 (시험에서 바꿔 끼운다)."""
+    return {item[4][0] for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+
+
+def _is_public(address):
+    ip = ipaddress.ip_address(address.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip  # ::ffff:127.0.0.1 처럼 IPv6로 감싼 IPv4
+    return ip.is_global
+
+
+def require_public(url):
+    """서버가 대신 받아도 되는 주소인지 확인한다: HTTPS·기본 포트·계정 정보 없음·공인 IP로만 풀리는 호스트.
+    아니면 ValueError. 호출한 쪽은 실패로 처리해 원래 주소를 그대로 쓴다 (사용자 브라우저가 직접 받는다)."""
+    u = urlsplit(url)
+    host = (u.hostname or "").rstrip(".").lower()
+    if u.scheme != "https" or not host or u.username or u.password or u.port not in (None, 443):
+        raise ValueError("공개 HTTPS 주소만 허용")
+    try:
+        addresses = {str(ipaddress.ip_address(host))}
+    except ValueError:
+        try:
+            addresses = _addresses(host)
+        except OSError as e:  # 없는 이름
+            raise ValueError("주소를 찾을 수 없음") from e
+    if not addresses or not all(_is_public(address) for address in addresses):
+        raise ValueError("비공개 주소 차단")
+
+
+@contextmanager
+def _open(url):
+    """공개 주소의 응답만 연다. 리다이렉트는 자동으로 따라가지 않고, 옮겨 간 주소도 매번 다시 확인한다
+    (공개 주소가 내부 주소로 넘겨 보내는 것을 막는다).
+    남는 위험: 주소 확인과 실제 연결 사이에 DNS 응답이 바뀌는 경우는 막지 못한다. 막으려면 확인한 IP로 고정해 연결해야 한다
+    (collector.company_logos.PinnedHTTPS 방식)."""
+    for _ in range(MAX_REDIRECTS + 1):
+        require_public(url)
+        with httpx.stream("GET", url, timeout=30, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as r:
+            location = r.headers.get("location") if 300 <= r.status_code < 400 else None
+            if location:
+                url = urljoin(url, location)
+                continue
+            r.raise_for_status()
+            yield r
+            return
+    raise ValueError("리다이렉트가 너무 많음")
+
+
 def cached_file(con: sqlite3.Connection, key):
     """축소본 파일 경로. 없으면 원본을 받아 만든다. 중계 대상이 아니면 None, 만들지 못하면 예외."""
     if not re.fullmatch(r"[0-9a-f]{24}", key):
@@ -153,8 +209,7 @@ def cached_file(con: sqlite3.Connection, key):
     url = original_url(con, key)
     if not url:
         return None
-    with httpx.stream("GET", url, timeout=30, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as r:
-        r.raise_for_status()
+    with _open(url) as r:
         chunks, size = [], 0
         for chunk in r.iter_bytes():
             size += len(chunk)
@@ -174,8 +229,7 @@ def _save(path, content):
 
 def _check(url, path):
     """원본을 받아 크기를 보고, 크면 축소본을 만든다. (상태, 바이트 수)"""
-    with httpx.stream("GET", url, timeout=30, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as r:
-        r.raise_for_status()
+    with _open(url) as r:
         declared = int(r.headers.get("content-length") or 0)
         if declared and declared < MIN_BYTES:
             return "small", declared

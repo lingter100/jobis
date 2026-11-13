@@ -1,5 +1,6 @@
 package com.jobis.api.applicationprofile;
 
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.net.URI;
 import java.sql.Timestamp;
 import java.time.*;
@@ -16,8 +17,10 @@ public class ApplicationProfileService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final Clock clock;
-  public ApplicationProfileService(JdbcTemplate jdbc,ObjectMapper json,Clock clock) {
-    this.jdbc=jdbc;this.json=json;this.clock=clock;
+  // 이력 전체(JSON)는 DB에 암호문으로 저장한다. 저장 직전에 잠그고 읽은 직후에 푼다 (ADR-0163).
+  private final PersonalDataCipher cipher;
+  public ApplicationProfileService(JdbcTemplate jdbc,ObjectMapper json,Clock clock,PersonalDataCipher cipher) {
+    this.jdbc=jdbc;this.json=json;this.clock=clock;this.cipher=cipher;
   }
   public static final class Failure extends RuntimeException {
     public final int status;public final String code;
@@ -29,9 +32,9 @@ public class ApplicationProfileService {
     require(!jdbc.queryForList("SELECT id FROM app_member WHERE id=? AND status='ACTIVE'"+(lock?" FOR UPDATE":""),owner).isEmpty(),401,"AUTHENTICATION_REQUIRED","다시 로그인해 주세요.");
   }
   private ApplicationProfileView read(long owner) {
-    var rows=jdbc.query("SELECT revision,rows_json,updated_at FROM application_profile WHERE member_id=?",
+    var rows=jdbc.query("SELECT revision,rows_enc,updated_at FROM application_profile WHERE member_id=?",
         (r,n)->new ApplicationProfileView(String.valueOf(owner),r.getLong("revision"),
-            json.readValue(r.getString("rows_json"),new TypeReference<List<ApplicationProfileInput.Row>>(){}),r.getTimestamp("updated_at").toInstant()),owner);
+            json.readValue(cipher.decrypt(r.getString("rows_enc")),new TypeReference<List<ApplicationProfileInput.Row>>(){}),r.getTimestamp("updated_at").toInstant()),owner);
     return rows.isEmpty()?new ApplicationProfileView(String.valueOf(owner),0,List.of(),null):rows.getFirst();
   }
   @Transactional(readOnly=true)
@@ -72,9 +75,9 @@ public class ApplicationProfileService {
     var before=read(owner);
     require(before.revision()==input.revision(),409,"PROFILE_REVISION_CONFLICT","다른 창에서 변경됐습니다. 작성 내용을 보관하고 최신 저장본을 확인해 주세요.");
     if(before.rows().equals(input.rows()))return before;
-    var now=Timestamp.from(clock.instant());String payload=json.writeValueAsString(input.rows());
-    if(before.revision()==0) jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(?,1,?,?)",owner,payload,now);
-    else jdbc.update("UPDATE application_profile SET rows_json=?,revision=revision+1,updated_at=? WHERE member_id=?",payload,now,owner);
+    var now=Timestamp.from(clock.instant());String payload=cipher.encrypt(json.writeValueAsString(input.rows()));
+    if(before.revision()==0) jdbc.update("INSERT INTO application_profile(member_id,revision,rows_enc,updated_at) VALUES(?,1,?,?)",owner,payload,now);
+    else jdbc.update("UPDATE application_profile SET rows_enc=?,revision=revision+1,updated_at=? WHERE member_id=?",payload,now,owner);
     return read(owner);
   }
 }

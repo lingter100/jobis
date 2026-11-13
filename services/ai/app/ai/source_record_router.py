@@ -145,11 +145,9 @@ async def suggest(request: Request, response: Response):
         backend = configured_selection_backend("input")
     except ValueError:
         raise HTTPException(503, "MATERIAL_MODEL_NOT_CONFIGURED") from None
-    if _slot.locked():
-        raise HTTPException(429, "MATERIAL_MODEL_BUSY")
     count = 0
     try:
-        async with _slot, asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+        async with _slot.use("MATERIAL_MODEL_BUSY"), asyncio.timeout(25), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             body = {"model": backend.model, "temperature": 0, "seed": 214, "max_tokens": 512,
                     "add_generation_prompt": True, "add_special_tokens": False,
                     "chat_template_kwargs": {"enable_thinking": False},
