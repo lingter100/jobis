@@ -11,6 +11,7 @@ revision=${1:?소스 SHA가 필요합니다}
 state=${JOBIS_DESKTOP_STATE_DIR:-/var/lib/jobis-desktop-preview}
 oauth_env_file="${JOBIS_ENV_ROOT:-/etc/jobis}/dev.env"
 google_desktop_client_id=$(google_oauth_desktop_client_id "$oauth_env_file")
+google_desktop_client_secret=$(google_oauth_desktop_client_secret "$oauth_env_file")
 release_root=/var/www/jobis-downloads/web-preview
 [[ -d "$state" && -w "$state" ]] || { echo '먼저 infra/desktop/setup-host.sh를 실행하세요.' >&2; exit 2; }
 exec 8>"$state/.build.lock"
@@ -48,13 +49,17 @@ if [[ ! -d "$result" ]]; then
   container=
   ln -s /opt/jobis-package/node_modules "$stage/apps/desktop/node_modules"
   builder_container="jobis-desktop-${revision:0:12}-$$"
+  oauth_build_env="$stage/desktop-oauth.env"
+  printf 'GOOGLE_OAUTH_DESKTOP_CLIENT_ID=%s\nGOOGLE_OAUTH_DESKTOP_CLIENT_SECRET=%s\n' \
+    "$google_desktop_client_id" "$google_desktop_client_secret" > "$oauth_build_env"
+  chmod 600 "$oauth_build_env"
   docker run --rm --name "$builder_container" --cpus=2 --memory=4g --pids-limit=512 \
     --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt no-new-privileges:true \
     --mount "type=bind,src=$stage,dst=/work" --mount "type=bind,src=$state/cache,dst=/cache" \
     --env XDG_CACHE_HOME=/cache --env ELECTRON_BUILDER_CACHE=/cache/builder \
     --env ELECTRON_BUILDER_COMPRESSION_LEVEL=5 \
     --env WINEPREFIX=/cache/wine --env "JOBIS_DESKTOP_VERSION=$version" \
-    --env "GOOGLE_OAUTH_DESKTOP_CLIENT_ID=$google_desktop_client_id" \
+    --env-file "$oauth_build_env" \
     --env "JOBIS_DESKTOP_SOURCE_REVISION=$revision" --env JOBIS_DESKTOP_STATIC_DIR=/work/web \
     jobis/desktop-builder:preview bash -c \
       'node --test apps/desktop/web-preview/*.test.mjs && node apps/desktop/web-preview/build.mjs'

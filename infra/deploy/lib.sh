@@ -67,6 +67,20 @@ google_oauth_desktop_client_id() {
   google_oauth_client_id_for_key GOOGLE_OAUTH_DESKTOP_CLIENT_ID "$1"
 }
 
+google_oauth_desktop_client_secret() {
+  local source_file=$1 client_secret
+  [[ -r "$source_file" ]] || {
+    printf 'Google OAuth 환경 파일을 읽을 수 없습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  client_secret=$(env_value GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET "$source_file")
+  [[ "$client_secret" =~ ^[A-Za-z0-9_-]+$ && ${#client_secret} -ge 10 && ${#client_secret} -le 256 ]] || {
+    printf 'GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET가 없거나 형식이 올바르지 않습니다: %s\n' "$source_file" >&2
+    return 1
+  }
+  printf '%s\n' "$client_secret"
+}
+
 verify_image_reference() {
   local image_id=$1 anchor=$2 actual_id
   [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
