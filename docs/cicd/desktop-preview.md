@@ -4,7 +4,7 @@
 
 ## 실행 흐름
 
-develop에 MR이 병합되면 기존 Jenkins가 해당 소스를 검사하고 웹 이미지를 만든다. 이어서 `Build desktop preview`가 새 Windows x64 exe를 준비한다. 기존 백업·개발 배포가 성공하면 `Publish desktop preview`가 같은 SHA의 웹 배포를 확인하고 최신 다운로드를 바꾼다. master에서는 두 데스크톱 단계를 실행하지 않는다.
+develop에 MR이 병합되면 기존 Jenkins가 웹 이미지를 만들고 백업·개발 배포를 먼저 끝낸다. 이어서 `Verify after deploy` 단계가 서비스 시험과 함께 새 Windows x64 exe를 준비하고(`prepare.sh`), 같은 SHA의 웹 배포를 확인한 뒤 최신 다운로드를 바꾼다(`publish.sh`). exe는 웹 배포보다 몇 분 늦게 게시된다. 그 사이 develop에 더 새 커밋이 올라오면 준비 중인 exe는 멈추고 새 커밋의 빌드가 다시 만든다. master에서는 데스크톱 작업을 실행하지 않는다([ADR-0166](../adr/0166-dev-deploy-before-verify.md)).
 
 프리뷰 builder는 CPU 2·메모리 4GiB 제한을 유지하고 NSIS 7-Zip 압축 수준을 5로 고정한다. 회사 이미지처럼 이미 압축된 정적 파일이 늘어도 최고 압축의 메모리 급증이 개발 배포를 막지 않게 하며, 공용 캐시 삭제나 다른 서비스의 빌드 설정 변경으로 우회하지 않는다. 실제 전후 결과는 [EXP-0075](../records/experiments/0075-desktop-preview-compression-memory.md)를 따른다.
 
