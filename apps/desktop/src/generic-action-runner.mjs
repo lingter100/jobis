@@ -17,6 +17,7 @@ import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
 import {allowGenericHumanWindows} from './generic-entry-navigation.mjs';
 import {genericOptionProjections} from './generic-action-executor.mjs';
 import {applyGenericUserInputs,genericNeedsInputItems} from './generic-user-input.mjs';
+import { recallGenericUserInputs,rememberGenericUserInputs } from './generic-user-input-memory.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
@@ -421,11 +422,28 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 사용자가 앱 입력창에서 준 값을 해당 칸에 넣고 '사용자 입력'으로 표시한다. 승인 원문이 아니므로 영수증을 만들지 않는다.
       const provided=userInput?.take?.()??[];
       if(provided.length){
+        const askedItems=genericNeedsInputItems(snapshot,coverage);
         await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:provided,signal:localSignal});
+        // 실제로 칸에 들어간 답만 이 PC에 기억한다. 다음에 같은 이름의 칸이 나오면 묻기 전에 먼저 넣는다.
+        await rememberGenericUserInputs({store,ownerId:device.ownerId,items:askedItems,inputs:provided,
+          filledKeys:coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.fieldKey)}).catch(()=>{});
         history.push(JSON.stringify({event:'user_input_applied',count:provided.length,instruction:'The person entered values for fields that needed confirmation. Do not change those fields. Reobserve and continue with other fields.'}));
         await persist('user_input_applied');await snapshot.close();snapshot=null;continue;
       }
-      userInput?.report?.(genericNeedsInputItems(snapshot,coverage));
+      const needsInput=genericNeedsInputItems(snapshot,coverage);
+      if(userInput?.take&&needsInput.length){
+        journal.recalledInputs??=[];
+        const recalled=await recallGenericUserInputs({store,ownerId:device.ownerId,items:needsInput,tried:journal.recalledInputs}).catch(()=>[]);
+        if(recalled.length){
+          journal.recalledInputs.push(...recalled.map(row=>row.fieldKey));
+          const applied=await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:recalled,signal:localSignal});
+          if(applied){
+            history.push(JSON.stringify({event:'user_input_applied',count:applied,instruction:'Values the person gave earlier for the same fields were entered. Do not change those fields. Reobserve and continue with other fields.'}));
+            await persist('user_input_recalled');await snapshot.close();snapshot=null;continue;
+          }
+        }
+      }
+      userInput?.report?.(needsInput);
       const observation=snapshot.observation;
       // 연장 제어를 누른 다음 관찰에서, 사이트가 새로 발급한 인증·만료 시각을 그대로 보호 저장소에 반영한다. 시각을 만들거나 늘리지 않는다.
       if(journal.sessionExtensionClicked){
@@ -810,6 +828,19 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           journal.staleObservationRetries.push({sequence,pageRevision:observation.pageRevision,writeDispatched:false});
           history.push(JSON.stringify({event:'page_changed_before_authorization',write_dispatched:false,instruction:'Use the newly observed controls; the previous action was not dispatched.'}));
           await persist('stale_observation_recheck');await snapshot.close();snapshot=null;continue;
+        }
+        // 모델이 지원서 밖으로 나가는 링크처럼 누르면 안 되는 것을 골랐다고 작업 전체를 멈추지 않는다(2026-11-13 토스 '보기' 링크).
+        // 누르지 않은 채 "그건 쓰지 말고 남은 칸을 이어가라"고 알려 주고 계속한다. 같은 것을 되풀이해 고르면 그때 멈춘다.
+        if(['PC_GENERIC_LINK_ORIGIN_CHANGED','PC_GENERIC_EXIT_REQUIRES_USER','PC_GENERIC_CONTROL_INTENT_UNKNOWN','PC_GENERIC_TYPED_VALUE_REQUIRED','PC_GENERIC_TYPED_UPLOAD_REQUIRED']
+          .includes(error?.code??error?.message)&&!authorizationAttempted&&proposal.suggestion.action==='click'){
+          const skipName=String(chosen?.name??'').slice(0,60);
+          journal.skippedControls??=[];
+          if(journal.skippedControls.filter(row=>row.name===skipName).length<2&&journal.skippedControls.length<8){
+            journal.skippedControls.push({name:skipName,sequence,reason:error.code??error.message,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'control_not_usable',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'Do not use this control: it leaves the application form or is not a form field. It was not clicked. Continue with the remaining form fields.'}));
+            await persist('control_skipped');await snapshot.close();snapshot=null;continue;
+          }
         }
         const field=coverage.field(snapshot,proposal.suggestion.element_ref);
         // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
