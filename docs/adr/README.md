@@ -194,4 +194,5 @@
 | [0165](0165-pii-encryption-content-scope.md) | 개인정보 암호화 대상을 문의·자소서·경험 본문과 문의 첨부로 확대 | 승인 |
 | [0166](0166-dev-deploy-before-verify.md) | 개발 배포의 선배포·후검사 전환 | 승인 |
 | [0167](0167-pc-request-guard-submit-only.md) | PC 자동 입력 요청 검사를 제출만 막기로 전환 | 승인 (ADR-0054·0080의 요청 본문 건별 대조 범위를 좁힘) |
-| [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 승인 |
+| [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 대체됨 (ADR-0169의 client secret 패키징 결정) |
+| [0169](0169-desktop-oauth-code-exchange-credential.md) | 데스크톱 OAuth 코드 교환 값 패키징 | 승인 |

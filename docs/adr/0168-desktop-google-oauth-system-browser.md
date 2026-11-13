@@ -1,6 +1,6 @@
 # ADR-0168: PC 앱 Google OAuth 시스템 브라우저 전환
 
-- **상태:** 승인
+- **상태:** 대체됨 (ADR-0169의 client secret 패키징 결정)
 - **날짜:** 2026-11-13
 - **결정자:** 사용자
 - **대체:** [ADR-0161](0161-app-google-login-system-browser.md)
@@ -32,7 +32,7 @@ ADR-0161은 시스템 브라우저에서 웹 로그인을 마친 뒤 Jobis 서�
 5. main frame과 Jobis origin이 일치하는 좁은 preload IPC에 ID 토큰만 한 번 반환한다. 렌더러는 기존 `/api/v1/auth/google` 경로를 사용해 Jobis HttpOnly 세션을 발급받는다.
 6. API는 `GOOGLE_OAUTH_CLIENT_ID`와 `GOOGLE_OAUTH_DESKTOP_CLIENT_ID` 중 하나를 audience로 가진 ID 토큰만 허용한다.
 
-Google access token·refresh token·인가 코드는 저장하거나 렌더러에 전달하지 않는다. OAuth client ID는 공개 식별자이므로 PC 패키지에 빌드 시 고정하지만 client secret은 PC 앱이나 저장소에 두지 않는다. 동시에 하나의 로그인만 진행하며 취소·시간 초과 시 loopback 서버와 메모리 상태를 닫는다. 임의 외부 링크를 Electron 내부에서 열지 않는 기존 정책은 유지한다.
+Google access token·refresh token·인가 코드는 저장하거나 렌더러에 전달하지 않는다. OAuth client ID는 공개 식별자이므로 PC 패키지에 빌드 시 고정한다. client secret을 PC 앱에 두지 않는 초기 결정은 실제 Google 코드 교환이 값을 요구함을 확인한 뒤 [ADR-0169](0169-desktop-oauth-code-exchange-credential.md)로 대체했다. 동시에 하나의 로그인만 진행하며 취소·시간 초과 시 loopback 서버와 메모리 상태를 닫는다. 임의 외부 링크를 Electron 내부에서 열지 않는 기존 정책은 유지한다.
 
 ## 결과
 
