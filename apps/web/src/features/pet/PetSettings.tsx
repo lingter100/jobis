@@ -67,7 +67,7 @@ export function PetSettings({ className }: { className?: string }) {
             onCheckedChange={(checked) => pet.setMode(checked ? shown : "hidden")}
           />
         </Row>
-        <Row title="보기 방식" note="작게 두면 얼굴과 상태 점만 보이고, 누르면 펴집니다.">
+        <Row title="보기 방식" note="작게 두면 도토리와 상태 점만 보이고, 누르면 펴집니다.">
           <div
             role="group"
             aria-label="보기 방식"
