@@ -65,10 +65,11 @@ export const SQUIRREL_SVG = `
 /**
  * 작게 접었을 때 다람쥐 대신 보이는 도토리.
  * 다람쥐가 연필에 달고 있는 도토리 키링(#acorn)을 같은 색과 선으로 크게 그린 것이다.
+ * 똑바로 세우면 딱딱해 보여 오른쪽으로 45도 눕혔다.
  */
 export const ACORN_SVG = `
 <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" class="acorn">
-  <g fill="none" stroke="#3b4268" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#3b4268" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" transform="rotate(45 50 52)">
     <circle cx="50" cy="9" r="6" fill="#f6f4ee" stroke-width="4"/>
     <path d="M50,15 L50,22" stroke-width="4"/>
     <path d="M25,48 C23,70 32,86 46,92 C48.5,93.2 51.5,93.2 54,92 C68,86 77,70 75,48 Z" fill="#c8874f"/>
