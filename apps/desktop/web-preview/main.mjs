@@ -181,7 +181,7 @@ if (!app.requestSingleInstanceLock()) {
       if (googleOAuthCheck) {
         try {
           await googleOAuth.start();
-          await dialog.showMessageBox(window, {
+          await dialog.showMessageBox({
             type: "info",
             title: "Jobis Google OAuth 점검",
             message: "Google OAuth가 PC 앱으로 정상 복귀했습니다.",
@@ -190,7 +190,7 @@ if (!app.requestSingleInstanceLock()) {
           });
           app.quit();
         } catch (error) {
-          await dialog.showMessageBox(window, {
+          await dialog.showMessageBox({
             type: "error",
             title: "Jobis Google OAuth 점검",
             message: "Google OAuth 점검을 완료하지 못했습니다.",

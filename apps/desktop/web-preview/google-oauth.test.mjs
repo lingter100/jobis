@@ -161,3 +161,31 @@ test("ID token binding rejects a mismatched nonce, audience, issuer or expiratio
     );
   }
 });
+
+test("token exchange exposes only a stable provider failure code", async () => {
+  let authorizationUrl;
+  const controller = createGoogleOAuthController({
+    clientId: CLIENT_ID,
+    openExternal: async (url) => {
+      authorizationUrl = url;
+    },
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ error: "invalid_client", error_description: "sensitive" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+  });
+
+  const result = assert.rejects(controller.start(), {
+    code: "DESKTOP_GOOGLE_OAUTH_TOKEN_INVALID_CLIENT",
+  });
+  const opened = new URL(await until(() => authorizationUrl));
+  const callback = new URL(opened.searchParams.get("redirect_uri"));
+  callback.searchParams.set("code", "authorization-code");
+  callback.searchParams.set("state", opened.searchParams.get("state"));
+  const browserResponse = await fetch(callback);
+
+  assert.equal(browserResponse.status, 502);
+  assert.match(await browserResponse.text(), /DESKTOP_GOOGLE_OAUTH_TOKEN_INVALID_CLIENT/);
+  await result;
+});

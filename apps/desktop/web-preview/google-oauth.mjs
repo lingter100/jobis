@@ -6,6 +6,11 @@ const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const CALLBACK_PATH = "/oauth2/callback";
 const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
 const DEFAULT_TIMEOUT_MS = 180_000;
+const TOKEN_FAILURE_CODES = new Map([
+  ["invalid_client", "DESKTOP_GOOGLE_OAUTH_TOKEN_INVALID_CLIENT"],
+  ["invalid_grant", "DESKTOP_GOOGLE_OAUTH_TOKEN_INVALID_GRANT"],
+  ["redirect_uri_mismatch", "DESKTOP_GOOGLE_OAUTH_TOKEN_REDIRECT_URI_MISMATCH"],
+]);
 
 export class GoogleOAuthFailure extends Error {
   constructor(code) {
@@ -105,7 +110,16 @@ async function exchangeCode(fetchImpl, { clientId, code, codeVerifier, redirectU
     throw new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED");
   }
   if (!response.ok) {
-    throw new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED");
+    let providerCode = "";
+    try {
+      const errorPayload = await response.json();
+      providerCode = typeof errorPayload?.error === "string" ? errorPayload.error : "";
+    } catch {
+      // 공급자 응답 원문은 로그나 화면에 남기지 않고 안정된 내부 코드만 사용한다.
+    }
+    throw new GoogleOAuthFailure(
+      TOKEN_FAILURE_CODES.get(providerCode) || "DESKTOP_GOOGLE_OAUTH_TOKEN_EXCHANGE_FAILED",
+    );
   }
   let payload;
   try {
@@ -183,13 +197,17 @@ export function createGoogleOAuthController({
       sendBrowserPage(response, 200, "Google 로그인이 완료되었습니다", "이 창을 닫고 Jobis 앱으로 돌아가 주세요.");
       finish(operation, null, credential);
     } catch (error) {
-      sendBrowserPage(response, 502, "Google 로그인을 완료하지 못했습니다", "이 창을 닫고 Jobis 앱에서 다시 시도해 주세요.");
-      finish(
-        operation,
+      const failure =
         error instanceof GoogleOAuthFailure
           ? error
-          : new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_FAILED"),
+          : new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_FAILED");
+      sendBrowserPage(
+        response,
+        502,
+        "Google 로그인을 완료하지 못했습니다",
+        `오류 코드: ${failure.code}. 이 창을 닫고 Jobis 앱에서 다시 시도해 주세요.`,
       );
+      finish(operation, failure);
     }
   }
 
