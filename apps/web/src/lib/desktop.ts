@@ -29,6 +29,13 @@ declare global {
       readonly version: string;
       startGoogleSignIn?(): Promise<DesktopGoogleSignInResult>;
       cancelGoogleSignIn?(): Promise<{ cancelled: boolean }>;
+      // 다람쥐 창이 있는 앱에서만 제공한다. 권한이 없는 호출에는 null을 돌려준다.
+      readonly pet?: {
+        get(): Promise<PetWindowState | null>;
+        setMode(mode: PetWindowMode): Promise<PetWindowState | null>;
+        resetPosition(): Promise<PetWindowState | null>;
+        onChange(listener: (state: PetWindowState) => void): () => void;
+      };
     };
   }
 }
@@ -95,6 +102,10 @@ export type InputInterruption = {
   automaticReplayAllowed: false;
   persistence: 'unverified';
 };
+
+export type PetWindowMode = "full" | "mini" | "hidden";
+/** shown은 숨기기 전의 보기 방식이다. 다시 보일 때 그 방식으로 돌아간다. */
+export type PetWindowState = { mode: PetWindowMode; shown: "full" | "mini" };
 
 export type DesktopGoogleSignInResult =
   | { ok: true; credential: string }

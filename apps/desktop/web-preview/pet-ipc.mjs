@@ -1,0 +1,35 @@
+// 다람쥐 창 설정 IPC. preload도 이 파일의 채널 이름을 쓰므로 Node 전용 모듈을 불러오지 않는다.
+export const PET_GET_CHANNEL = "jobis:pet:get";
+export const PET_SET_MODE_CHANNEL = "jobis:pet:set-mode";
+export const PET_RESET_POSITION_CHANNEL = "jobis:pet:reset-position";
+export const PET_STATE_CHANNEL = "jobis:pet:state";
+
+// 본 창(설정 화면)과 다람쥐 창(접기 단추)만 부를 수 있다.
+function authorized(event, windows, origin) {
+  if (!windows.some((window) => window && !window.isDestroyed() && event.sender === window.webContents))
+    return false;
+  try {
+    return new URL(event.senderFrame.url).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+export function registerPetIpc({ ipcMain, getWindows, controller, origin }) {
+  const guarded = (run) => (event, ...args) =>
+    authorized(event, getWindows(), origin) ? run(...args) : null;
+  ipcMain.handle(PET_GET_CHANNEL, guarded(() => controller.state()));
+  ipcMain.handle(PET_SET_MODE_CHANNEL, guarded((mode) => controller.setMode(mode)));
+  ipcMain.handle(PET_RESET_POSITION_CHANNEL, guarded(() => controller.resetPosition()));
+  return () => {
+    ipcMain.removeHandler(PET_GET_CHANNEL);
+    ipcMain.removeHandler(PET_SET_MODE_CHANNEL);
+    ipcMain.removeHandler(PET_RESET_POSITION_CHANNEL);
+  };
+}
+
+/** 알림 영역 메뉴처럼 화면 밖에서 바꾼 것도 두 창이 바로 따라가게 알린다. */
+export function broadcastPetState(windows, state) {
+  for (const window of windows)
+    if (window && !window.isDestroyed()) window.webContents.send(PET_STATE_CHANNEL, state);
+}
