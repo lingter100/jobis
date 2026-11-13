@@ -28,7 +28,7 @@ public class InquiryAttachment {
   @Column(name = "message_id")
   private Long messageId;
 
-  /** 이미지 파일 내용. DB에는 다른 암호문과 같은 글자 형식으로 저장한다 (ADR-0161). */
+  /** 이미지 파일 내용. DB에는 다른 암호문과 같은 글자 형식으로 저장한다 (ADR-0165). */
   @Convert(converter = EncryptedBytesConverter.class)
   @Column(name = "content_enc", nullable = false, columnDefinition = "MEDIUMTEXT")
   private byte[] content;

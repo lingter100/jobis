@@ -34,7 +34,7 @@ public class AdminProfile {
   @Column(name = "admin_level", nullable = false, length = 20)
   private AdminLevel level;
 
-  /** 실명. DB에는 암호문으로 저장한다 (ADR-0159). */
+  /** 실명. DB에는 암호문으로 저장한다 (ADR-0163). */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "real_name_enc", length = 400)
   private String realName;
@@ -42,7 +42,7 @@ public class AdminProfile {
   @Column(length = 100)
   private String department;
 
-  /** 업무 연락처. DB에는 암호문으로 저장한다 (ADR-0159). */
+  /** 업무 연락처. DB에는 암호문으로 저장한다 (ADR-0163). */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "work_phone_enc", length = 160)
   private String workPhone;

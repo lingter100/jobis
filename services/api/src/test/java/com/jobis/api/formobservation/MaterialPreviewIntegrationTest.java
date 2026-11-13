@@ -25,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class MaterialPreviewIntegrationTest {
   @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired ObjectMapper json;
-  // 이력은 DB에 암호문으로 저장한다 (ADR-0159). 테스트가 직접 넣을 때도 같은 방식으로 잠근다.
+  // 이력은 DB에 암호문으로 저장한다 (ADR-0163). 테스트가 직접 넣을 때도 같은 방식으로 잠근다.
   @Autowired com.jobis.api.common.privacy.PersonalDataCipher cipher;
   @MockitoBean FormWorkspaceGateway gateway;
   String document,answer,material,file;

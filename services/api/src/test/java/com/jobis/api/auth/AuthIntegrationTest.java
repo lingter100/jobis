@@ -167,7 +167,7 @@ class AuthIntegrationTest {
     assertThat(credentialRepository.findAll().getFirst().getLockedUntil()).isNotNull();
   }
 
-  /** 잠긴 계정과 없는 이메일의 응답이 같아야 가입 여부가 드러나지 않는다 (ADR-0160). */
+  /** 잠긴 계정과 없는 이메일의 응답이 같아야 가입 여부가 드러나지 않는다 (ADR-0164). */
   @Test
   void lockedAccountAndUnknownEmailGetTheSameResponse() throws Exception {
     signup("same-response@example.com", "같은응답");
@@ -193,7 +193,7 @@ class AuthIntegrationTest {
     assertThat(lockedMessage).contains("15분").isEqualTo(unknownMessage);
   }
 
-  /** 한 접속 주소의 실패가 한도에 닿으면 그 주소만 막고, 맞는 비밀번호도 받지 않는다 (ADR-0160). */
+  /** 한 접속 주소의 실패가 한도에 닿으면 그 주소만 막고, 맞는 비밀번호도 받지 않는다 (ADR-0164). */
   @Test
   void repeatedFailuresFromOneAddressBlockLoginFromThatAddress() throws Exception {
     signup("ip-limit@example.com", "주소제한");

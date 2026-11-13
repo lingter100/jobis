@@ -18,7 +18,7 @@ public class CoverLetterService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final Clock clock;
-  // 문항·답변(items)은 DB에 암호문으로만 둔다. 쓸 때 잠그고 읽을 때 푼다 (ADR-0161)
+  // 문항·답변(items)은 DB에 암호문으로만 둔다. 쓸 때 잠그고 읽을 때 푼다 (ADR-0165)
   private final PersonalDataCipher cipher;
 
   public CoverLetterService(JdbcTemplate jdbc, ObjectMapper json, Clock clock, PersonalDataCipher cipher) {

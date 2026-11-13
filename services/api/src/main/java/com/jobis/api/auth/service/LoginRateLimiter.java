@@ -13,7 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 /**
- * 접속 주소 기준 로그인 실패 제한 (ADR-0160). 한 주소에서 이메일을 바꿔 가며 비밀번호를 넣어 보는 것을 막는다.
+ * 접속 주소 기준 로그인 실패 제한 (ADR-0164). 한 주소에서 이메일을 바꿔 가며 비밀번호를 넣어 보는 것을 막는다.
  *
  * <p>여러 사람이 한 주소를 함께 쓰는 곳을 고려해 성공한 로그인은 세지 않고 실패만 센다. 주소는 해시한 값만 서버 메모리에 두며
  * 재시작하면 초기화된다.

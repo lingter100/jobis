@@ -51,17 +51,17 @@ Java 21 + Spring Boot 4.1.1을 사용한다. 자체 이메일·비밀번호와 G
 
 ### 개인정보 컬럼 암호화 (S15P31B103-319)
 
-- 회원 이름·휴대폰 번호, 관리자 실명·업무 연락처, 문의 답변 이메일, 지원용 이력은 DB에 AES-256-GCM 암호문으로 저장한다. 아이디 찾기는 휴대폰 번호의 HMAC-SHA256 검색용 해시로 조회한다([ADR-0159](../../docs/adr/0159-pii-column-encryption.md)).
+- 회원 이름·휴대폰 번호, 관리자 실명·업무 연락처, 문의 답변 이메일, 지원용 이력은 DB에 AES-256-GCM 암호문으로 저장한다. 아이디 찾기는 휴대폰 번호의 HMAC-SHA256 검색용 해시로 조회한다([ADR-0163](../../docs/adr/0163-pii-column-encryption.md)).
 - `PII_ENCRYPTION_KEY`·`PII_HASH_KEY`는 서로 다른 32바이트 난수의 Base64 서버 비밀이다. 없거나 형식이 틀리면 API가 시작하지 않는다. 로컬 실행도 `.env`에 두 값을 넣어야 한다(만드는 명령은 `.env.example`). 개발·운영 서버는 같은 값을 쓰고, 잃으면 복구할 수 없다.
 - 키 교체는 새 키를 위 두 변수에, 옛 키를 `PII_ENCRYPTION_KEY_PREVIOUS`·`PII_HASH_KEY_PREVIOUS`에 넣고 재배포한다. API가 시작하며 다시 암호화하고, 다음 배포에서 이전 키를 뺀다. 절차와 되돌리기 어려운 점은 [인증 구현 문서](../../docs/authentication.md)의 "개인정보 컬럼 암호화"를 따른다.
 - 기존 평문은 V53(SQL)·V54(Java 마이그레이션)·V55(SQL)가 한 번의 배포에서 변환하고 평문 컬럼을 지운다. V55 적용 뒤에는 이전 이미지로 되돌릴 수 없다.
 
 ### 본문·첨부 암호화와 로그인 보호 (S15P31B103-362)
 
-- 문의 내용·대화 글·첨부 이미지, 자소서 문항·답변, 경험의 내용·역할·행동·결과도 같은 키와 형식으로 암호화한다([ADR-0161](../../docs/adr/0161-pii-encryption-content-scope.md)). 새 환경 변수는 없다. 제목·기간·파일 이름은 평문이다.
+- 문의 내용·대화 글·첨부 이미지, 자소서 문항·답변, 경험의 내용·역할·행동·결과도 같은 키와 형식으로 암호화한다([ADR-0165](../../docs/adr/0165-pii-encryption-content-scope.md)). 새 환경 변수는 없다. 제목·기간·파일 이름은 평문이다.
 - 이 표를 SQL로 직접 읽고 쓰는 코드는 `PersonalDataCipher`(글자는 `encrypt`/`decrypt`, 파일은 `encryptBytes`/`decryptBytes`)를 거친다. 평문을 넣으면 DB의 CHECK가 거절한다. 테스트에서 표에 직접 넣을 때도 `cipher.encrypt(...)`한 값을 넣는다.
 - 기존 글은 V56(SQL)·V57(Java 마이그레이션)·V58(SQL)이 한 번의 배포에서 변환하고 평문 컬럼을 지운다. 되돌리려면 반대 방향 마이그레이션을 새로 만들어야 하고 키가 있어야 한다.
-- 로그인 실패는 원인과 관계없이 같은 `401 INVALID_CREDENTIALS`를 주고, 한 접속 주소에서 15분 동안 실패 20회면 `429 LOGIN_RATE_LIMITED`다(`AUTH_LOGIN_IP_MAX_FAILURES`, `AUTH_LOGIN_IP_FAILURE_WINDOW`, 기본값이 있어 설정하지 않아도 된다). 회원가입 인증 메일 요청은 가입된 이메일에도 같은 응답을 준다([ADR-0160](../../docs/adr/0160-login-failure-response-and-ip-limit.md)).
+- 로그인 실패는 원인과 관계없이 같은 `401 INVALID_CREDENTIALS`를 주고, 한 접속 주소에서 15분 동안 실패 20회면 `429 LOGIN_RATE_LIMITED`다(`AUTH_LOGIN_IP_MAX_FAILURES`, `AUTH_LOGIN_IP_FAILURE_WINDOW`, 기본값이 있어 설정하지 않아도 된다). 회원가입 인증 메일 요청은 가입된 이메일에도 같은 응답을 준다([ADR-0164](../../docs/adr/0164-login-failure-response-and-ip-limit.md)).
 - 테스트 설정은 접속 주소 한도를 1000으로 둔다. 모든 테스트가 같은 주소로 로그인하기 때문이다.
 
 ## 로컬 실행

@@ -91,7 +91,7 @@ class ExperienceIntegrationTest {
         .andExpect(jsonPath("$.skills.length()").value(2));
   }
 
-  /** 내용·역할·행동·결과는 DB에 암호문으로만 남고, 수정하면 다시 잠근다. 제목은 평문이다 (ADR-0161). */
+  /** 내용·역할·행동·결과는 DB에 암호문으로만 남고, 수정하면 다시 잠근다. 제목은 평문이다 (ADR-0165). */
   @Test
   void storedContentIsEncryptedAndReencryptedOnUpdate() throws Exception {
     UUID id = UUID.randomUUID();

@@ -41,7 +41,7 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
   /**
    * 아이디 찾기 후보. 일반 회원 중 탈퇴하지 않은 계정만 본다. 이름 비교는 서비스에서 한다 (ADR-0089).
    *
-   * @param phoneNumberHashes 휴대폰 번호의 검색용 해시. 번호는 암호문이라 해시로 찾는다. 키 교체 중에는 두 개다 (ADR-0159)
+   * @param phoneNumberHashes 휴대폰 번호의 검색용 해시. 번호는 암호문이라 해시로 찾는다. 키 교체 중에는 두 개다 (ADR-0163)
    */
   @Query(
       "select m from Member m where m.phoneNumberHash in :phoneNumberHashes and m.role = :role "

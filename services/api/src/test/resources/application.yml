@@ -16,7 +16,7 @@ spring:
 
 jobis:
   personal-data:
-    # 테스트 전용 고정 키. 실제 환경에서 쓰지 않는다 (ADR-0159)
+    # 테스트 전용 고정 키. 실제 환경에서 쓰지 않는다 (ADR-0163)
     encryption-key: am9iaXMtdGVzdC1vbmx5LWVuY3J5cHRpb24ta2V5LTE=
     hash-key: am9iaXMtdGVzdC1vbmx5LWhhc2gta2V5LTAwMDAwMDE=
   career-materials:
@@ -47,7 +47,7 @@ jobis:
     login-max-failures: 5
     login-lock-duration: PT15M
     # 모든 테스트가 같은 접속 주소(127.0.0.1)로 로그인하므로 실패가 쌓여도 걸리지 않게 크게 둔다.
-    # 주소 기준 제한 자체는 LoginRateLimiterTest와 AuthIntegrationTest가 별도 주소로 확인한다 (ADR-0160)
+    # 주소 기준 제한 자체는 LoginRateLimiterTest와 AuthIntegrationTest가 별도 주소로 확인한다 (ADR-0164)
     login-ip-max-failures: 1000
     login-ip-failure-window: PT15M
     email-verification:

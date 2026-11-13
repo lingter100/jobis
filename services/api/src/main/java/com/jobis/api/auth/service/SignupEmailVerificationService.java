@@ -52,7 +52,7 @@ public class SignupEmailVerificationService {
     String email = normalizeEmail(requestedEmail);
     rateLimiter.check(email, remoteAddress);
     // 가입된 이메일도 같은 기록·같은 요청 제한·같은 응답을 거친다. 누구나 부를 수 있는 요청이라 응답이 다르면
-    // 가입 여부를 알려 주게 된다 (ADR-0160).
+    // 가입 여부를 알려 주게 된다 (ADR-0164).
     boolean registered = memberRepository.existsByEmailIgnoreCase(email);
 
     PendingVerification pending = transaction.execute(status -> create(email));

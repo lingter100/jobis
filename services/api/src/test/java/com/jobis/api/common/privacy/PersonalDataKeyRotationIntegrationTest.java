@@ -19,7 +19,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 해시 키를 교체하는 동안의 아이디 찾기 (ADR-0089, ADR-0159). 옛 해시 키로 저장된 회원도 찾을 수 있고, 해시를 다시 만든 뒤에도 그대로
+ * 해시 키를 교체하는 동안의 아이디 찾기 (ADR-0089, ADR-0163). 옛 해시 키로 저장된 회원도 찾을 수 있고, 해시를 다시 만든 뒤에도 그대로
  * 찾아야 한다.
  *
  * <p>설정을 바꾼 전용 Spring 컨텍스트를 만들지 않고 다른 통합 테스트와 같은 기본 컨텍스트를 쓴다. 통합 테스트는 같은 H2 DB({@code

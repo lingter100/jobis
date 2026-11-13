@@ -7,7 +7,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 /**
- * API가 시작할 때 개인정보 키 상태를 확인하고, 이전 키가 설정돼 있으면 키 교체를 마무리한다 (ADR-0159).
+ * API가 시작할 때 개인정보 키 상태를 확인하고, 이전 키가 설정돼 있으면 키 교체를 마무리한다 (ADR-0163).
  *
  * <p>설정한 키로 읽을 수 없는 값이 남아 있으면 예외를 던져 시작을 멈춘다. 운영 DB를 개발 DB로 덮어쓴 뒤 키가 서로 다르거나, 재암호화가 끝나기
  * 전에 이전 키를 뺀 경우가 여기서 걸린다.

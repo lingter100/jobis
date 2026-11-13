@@ -251,7 +251,7 @@ class AdminAccessIntegrationTest {
         .andExpect(jsonPath("$[1].realName").value("김운영"))
         .andExpect(jsonPath("$[1].department").value("운영팀 매니저"))
         .andExpect(jsonPath("$[1].status").value("ACTIVE"));
-    // 실명은 DB에 암호문으로 저장한다 (ADR-0159).
+    // 실명은 DB에 암호문으로 저장한다 (ADR-0163).
     assertThat(
             jdbc.queryForList(
                 "SELECT real_name_enc FROM admin_profile WHERE real_name_enc IS NOT NULL",
@@ -439,7 +439,7 @@ class AdminAccessIntegrationTest {
         .andExpect(jsonPath("$.revokedAt").exists())
         .andExpect(jsonPath("$.realName").value("실명운영 담당"))
         .andExpect(jsonPath("$.workPhone").doesNotExist());
-    // 해지하면 업무 연락처 암호문도 지운다 (ADR-0090, ADR-0159).
+    // 해지하면 업무 연락처 암호문도 지운다 (ADR-0090, ADR-0163).
     assertThat(
             jdbc.queryForObject(
                 "SELECT work_phone_enc FROM admin_profile WHERE member_id = ?",
@@ -559,7 +559,7 @@ class AdminAccessIntegrationTest {
         .andExpect(jsonPath("$.realName").value("김관리"))
         .andExpect(jsonPath("$.department").value("운영팀장"))
         .andExpect(jsonPath("$.workPhone").value("010-0000-0000"));
-    // 업무 연락처는 DB에 암호문으로 저장한다 (ADR-0159).
+    // 업무 연락처는 DB에 암호문으로 저장한다 (ADR-0163).
     assertThat(
             jdbc.queryForList(
                 "SELECT work_phone_enc FROM admin_profile WHERE work_phone_enc IS NOT NULL",

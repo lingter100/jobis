@@ -1,4 +1,4 @@
--- 개인정보 컬럼 암호화 3/3: 변환 확인 뒤 평문 컬럼 삭제 (S15P31B103-319, ADR-0159)
+-- 개인정보 컬럼 암호화 3/3: 변환 확인 뒤 평문 컬럼 삭제 (S15P31B103-319, ADR-0163)
 -- 이 마이그레이션을 적용하면 이전 API 이미지는 시작하지 못한다. 되돌리려면 적용 전 DB 백업을 복원해야 한다.
 
 -- 1) 변환 확인. V54가 옮기지 않은 행이 하나라도 있으면 CHECK 추가가 실패해 아래 삭제까지 가지 않는다.
@@ -37,7 +37,7 @@ ALTER TABLE inquiry
 ALTER TABLE application_profile DROP CHECK ck_application_profile_converted;
 ALTER TABLE application_profile
   DROP COLUMN rows_json,
-  MODIFY rows_enc MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '지원용 이력 전체(JSON) 암호문. 수정할 때마다 전체를 다시 잠가 덮어쓴다 (ADR-0159)';
+  MODIFY rows_enc MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '지원용 이력 전체(JSON) 암호문. 수정할 때마다 전체를 다시 잠가 덮어쓴다 (ADR-0163)';
 
 -- 3) 암호문 컬럼에는 'v1:' 형식만 들어가게 한다. 평문이 잘못 저장되는 것을 DB에서도 막는다.
 ALTER TABLE app_member

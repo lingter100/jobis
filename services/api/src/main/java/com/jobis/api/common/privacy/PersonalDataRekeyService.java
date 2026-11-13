@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * 저장된 개인정보 암호문과 검색용 해시를 현재 키에 맞춘다 (ADR-0159, 대상 확대 ADR-0161).
+ * 저장된 개인정보 암호문과 검색용 해시를 현재 키에 맞춘다 (ADR-0163, 대상 확대 ADR-0165).
  *
  * <p>키를 바꿀 때는 새 키를 현재 키로, 옛 키를 이전 키로 설정하고 API를 다시 시작한다. 시작할 때 {@link #rekey()}가 옛 키로 잠근 값을
  * 새 키로 다시 잠그고 해시를 다시 만든다. 교체하는 동안에도 옛 값은 이전 키로 읽을 수 있다. 끝나면 다음 배포에서 이전 키를 뺀다.
@@ -62,7 +62,7 @@ public class PersonalDataRekeyService {
           new Target("admin_profile", "member_id", "work_phone_enc"),
           new Target("inquiry", "id", "reply_email_enc"),
           new Target("application_profile", "member_id", "rows_enc"),
-          // 본문과 첨부 (ADR-0161). 값이 큰 컬럼은 한 번에 읽는 행 수를 줄인다.
+          // 본문과 첨부 (ADR-0165). 값이 큰 컬럼은 한 번에 읽는 행 수를 줄인다.
           new Target("inquiry", "id", "content_enc"),
           new Target("inquiry_message", "id", "body_enc"),
           new Target("inquiry_attachment", "id", "content_enc", FILE_BATCH_SIZE),
@@ -105,7 +105,7 @@ public class PersonalDataRekeyService {
               + PersonalDataCipher.PREVIOUS_ENCRYPTION_KEY_ENV
               + "·"
               + PersonalDataCipher.PREVIOUS_HASH_KEY_ENV
-              + "에 넣어 주세요 (ADR-0159).");
+              + "에 넣어 주세요 (ADR-0163).");
     }
   }
 

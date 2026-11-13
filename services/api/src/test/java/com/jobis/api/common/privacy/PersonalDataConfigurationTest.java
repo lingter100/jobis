@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.MapPropertySource;
 
-/** 키 설정에 따른 시작 동작 (ADR-0159). 키가 없으면 평문 저장으로 넘어가지 않고 시작에 실패해야 한다. */
+/** 키 설정에 따른 시작 동작 (ADR-0163). 키가 없으면 평문 저장으로 넘어가지 않고 시작에 실패해야 한다. */
 class PersonalDataConfigurationTest {
 
   private static final String ENCRYPTION_KEY = "am9iaXMtdGVzdC1vbmx5LWVuY3J5cHRpb24ta2V5LTE=";

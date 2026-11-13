@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** 키 교체: 옛 키로 잠근 값을 새 키로 다시 잠그고 검색용 해시를 다시 만든다 (ADR-0159). */
+/** 키 교체: 옛 키로 잠근 값을 새 키로 다시 잠그고 검색용 해시를 다시 만든다 (ADR-0163). */
 class PersonalDataRekeyServiceTest {
 
   private static final String OLD_KEY = key("jobis-test-only-encryption-key-1");
@@ -117,7 +117,7 @@ class PersonalDataRekeyServiceTest {
         .isEqualTo("user450@example.com");
   }
 
-  /** 본문·첨부 (ADR-0161): 글자 ID(UUID)를 쓰는 표와 파일 내용도 묶음 크기를 넘겨 가며 모두 옮긴다. */
+  /** 본문·첨부 (ADR-0165): 글자 ID(UUID)를 쓰는 표와 파일 내용도 묶음 크기를 넘겨 가며 모두 옮긴다. */
   @Test
   void rekeyHandlesTextKeysAndFileContent() {
     jdbc.execute("ALTER TABLE inquiry ADD COLUMN content_enc MEDIUMTEXT");

@@ -143,7 +143,7 @@ public class AuthService {
 
   /**
    * 없는 이메일·틀린 비밀번호·잠긴 계정·비밀번호가 없는 계정을 모두 같은 응답과 비슷한 처리 시간으로 거절해 가입 여부가
-   * 드러나지 않게 한다 (ADR-0160). 실패는 접속 주소에도 기록한다.
+   * 드러나지 않게 한다 (ADR-0164). 실패는 접속 주소에도 기록한다.
    */
   private AuthResult passwordLogin(
       LoginRequest request, String browserLabel, String remoteAddress, MemberRole role) {
@@ -626,7 +626,7 @@ public class AuthService {
         HttpStatus.FORBIDDEN, "ADMIN_ACCOUNT_REQUIRED", "관리자 계정이 아닙니다.");
   }
 
-  /** 로그인 실패를 접속 주소에 기록하고, 원인과 관계없이 같은 응답을 만든다 (ADR-0160). */
+  /** 로그인 실패를 접속 주소에 기록하고, 원인과 관계없이 같은 응답을 만든다 (ADR-0164). */
   private AuthException loginFailed(String remoteAddress) {
     loginRateLimiter.recordFailure(remoteAddress);
     long lockMinutes = Math.max(1, properties.loginLockDuration().toMinutes());

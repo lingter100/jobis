@@ -34,7 +34,7 @@ management:
 
 jobis:
   personal-data:
-    # 개인정보 컬럼 암호화 키 (ADR-0159). 32바이트 난수의 Base64이며 서버 비밀 파일에만 둔다
+    # 개인정보 컬럼 암호화 키 (ADR-0163). 32바이트 난수의 Base64이며 서버 비밀 파일에만 둔다
     # 둘 중 하나라도 없거나 형식이 틀리면 API가 시작하지 않는다. 개발·운영은 같은 값을 쓴다 (ADR-0018의 DB 복사)
     encryption-key: ${PII_ENCRYPTION_KEY:}
     hash-key: ${PII_HASH_KEY:}
@@ -114,7 +114,7 @@ jobis:
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:3000}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock-duration: ${AUTH_LOGIN_LOCK_DURATION:PT15M}
-    # 한 접속 주소에서 이 시간 동안 로그인 실패가 이만큼 쌓이면 그 주소의 로그인을 거절한다 (ADR-0160)
+    # 한 접속 주소에서 이 시간 동안 로그인 실패가 이만큼 쌓이면 그 주소의 로그인을 거절한다 (ADR-0164)
     login-ip-max-failures: ${AUTH_LOGIN_IP_MAX_FAILURES:20}
     login-ip-failure-window: ${AUTH_LOGIN_IP_FAILURE_WINDOW:PT15M}
     email-verification:

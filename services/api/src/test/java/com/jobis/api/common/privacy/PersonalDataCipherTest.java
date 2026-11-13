@@ -8,7 +8,7 @@ import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 개인정보 컬럼 암호화와 검색용 해시 (ADR-0159). */
+/** 개인정보 컬럼 암호화와 검색용 해시 (ADR-0163). */
 class PersonalDataCipherTest {
 
   private static final String KEY_A = key("jobis-test-only-encryption-key-1");
@@ -52,7 +52,7 @@ class PersonalDataCipherTest {
     assertThat(cipher.phoneHash("01012345678")).hasSize(73);
   }
 
-  /** 파일 내용처럼 글자가 아닌 바이트도 한 바이트도 바뀌지 않고 돌아온다 (ADR-0161). */
+  /** 파일 내용처럼 글자가 아닌 바이트도 한 바이트도 바뀌지 않고 돌아온다 (ADR-0165). */
   @Test
   void bytesRoundTripWithoutChangingAnyByte() {
     byte[] everyByte = new byte[256 * 4];

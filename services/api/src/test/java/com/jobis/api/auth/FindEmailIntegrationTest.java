@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 (ADR-0089). 이름·번호는 DB에 암호문으로 저장한다 (ADR-0159). */
+/** 가입 이름·휴대폰 번호 수집과 아이디(이메일) 찾기 (ADR-0089). 이름·번호는 DB에 암호문으로 저장한다 (ADR-0163). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class FindEmailIntegrationTest {

@@ -15,7 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
-/** 접속 주소 기준 로그인 실패 제한 (ADR-0160). */
+/** 접속 주소 기준 로그인 실패 제한 (ADR-0164). */
 class LoginRateLimiterTest {
 
   private static final String ADDRESS = "203.0.113.10";

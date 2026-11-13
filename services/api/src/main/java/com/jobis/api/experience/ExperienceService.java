@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExperienceService {
   private final JdbcTemplate jdbc;
   private final Clock clock;
-  // 내용·역할·행동·결과는 DB에 암호문으로만 둔다. 쓸 때 잠그고 읽을 때 푼다 (ADR-0161)
+  // 내용·역할·행동·결과는 DB에 암호문으로만 둔다. 쓸 때 잠그고 읽을 때 푼다 (ADR-0165)
   private final PersonalDataCipher cipher;
 
   public ExperienceService(JdbcTemplate jdbc, Clock clock, PersonalDataCipher cipher) {

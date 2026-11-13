@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * 개인정보 컬럼 암호화 2/3: 기존 평문을 암호문 컬럼으로 옮긴다 (S15P31B103-319, ADR-0159).
+ * 개인정보 컬럼 암호화 2/3: 기존 평문을 암호문 컬럼으로 옮긴다 (S15P31B103-319, ADR-0163).
  *
  * <p>MySQL 함수로는 AES-GCM·HMAC을 만들 수 없어 SQL이 아닌 Java 마이그레이션으로 둔다. V53이 만든 컬럼에 값을 채우고, V55가
  * 변환을 확인한 뒤 평문 컬럼을 지운다. Flyway가 클래스 이름에서 버전(54)과 설명을 읽으므로 이름을 바꾸지 않는다. Spring이 이 빈을

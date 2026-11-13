@@ -82,7 +82,7 @@ class InquiryIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.inquiryNo").value(inquiryNo));
     assertThat(count("inquiry")).isEqualTo(1);
-    // 답변 이메일은 DB에 암호문으로 저장한다 (ADR-0159). 관리자 화면 조회는 AdminInquiryIntegrationTest가 확인한다.
+    // 답변 이메일은 DB에 암호문으로 저장한다 (ADR-0163). 관리자 화면 조회는 AdminInquiryIntegrationTest가 확인한다.
     assertThat(jdbc.queryForObject("SELECT reply_email_enc FROM inquiry", String.class))
         .startsWith("v1:")
         .doesNotContain("owner@example.com");
@@ -221,7 +221,7 @@ class InquiryIntegrationTest {
         .andExpect(header().string("X-Content-Type-Options", "nosniff"))
         .andExpect(header().string("Cache-Control", "private, no-store"));
 
-    // 문의 내용과 첨부 이미지는 DB에 암호문으로만 남는다 (ADR-0161).
+    // 문의 내용과 첨부 이미지는 DB에 암호문으로만 남는다 (ADR-0165).
     String storedContent =
         jdbc.queryForObject("SELECT content_enc FROM inquiry WHERE id = ?", String.class, id);
     assertThat(storedContent).startsWith(cipher.currentCipherPrefix()).doesNotContain("문의 내용");
@@ -313,7 +313,7 @@ class InquiryIntegrationTest {
         .andExpect(jsonPath("$.messages[1].attachments[0].originalName").value("more.jpg"))
         .andExpect(jsonPath("$.messages[1].authorMemberId").doesNotExist());
 
-    // 대화 글도 DB에 암호문으로만 남는다 (ADR-0161).
+    // 대화 글도 DB에 암호문으로만 남는다 (ADR-0165).
     String storedBody =
         jdbc.queryForObject(
             "SELECT body_enc FROM inquiry_message WHERE id = ?", String.class, messageId);

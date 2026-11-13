@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 개인정보 컬럼 암호화와 검색용 해시 (ADR-0159).
+ * 개인정보 컬럼 암호화와 검색용 해시 (ADR-0163).
  *
  * <p>값은 AES-256-GCM으로 잠가 {@code v1:<키 ID>:<Base64URL(nonce + 암호문 + 태그)>} 형식으로 저장한다. nonce를 값마다
  * 새로 만들어 같은 값도 암호문이 매번 다르다. 그래서 암호문으로는 검색할 수 없고, 아이디 찾기는 휴대폰 번호의 HMAC-SHA256 해시({@code <키
@@ -85,7 +85,7 @@ public final class PersonalDataCipher {
     return plaintext == null ? null : encryptBytes(plaintext.getBytes(StandardCharsets.UTF_8));
   }
 
-  /** 파일 내용 같은 바이트를 현재 키로 잠근다. 결과는 글자 값과 같은 형식이다 (ADR-0161). null은 null로 둔다. */
+  /** 파일 내용 같은 바이트를 현재 키로 잠근다. 결과는 글자 값과 같은 형식이다 (ADR-0165). null은 null로 둔다. */
   public String encryptBytes(byte[] plaintext) {
     if (plaintext == null) {
       return null;
@@ -250,7 +250,7 @@ public final class PersonalDataCipher {
   private static byte[] requiredKey(String encoded, String name) {
     if (encoded == null || encoded.isBlank()) {
       throw new PersonalDataKeyException(
-          name + "가 비어 있습니다. 32바이트 난수의 Base64 값을 서버 환경 변수로 설정해 주세요 (ADR-0159).");
+          name + "가 비어 있습니다. 32바이트 난수의 Base64 값을 서버 환경 변수로 설정해 주세요 (ADR-0163).");
     }
     return decodeKey(encoded, name);
   }

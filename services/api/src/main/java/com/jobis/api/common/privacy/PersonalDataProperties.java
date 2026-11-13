@@ -3,7 +3,7 @@ package com.jobis.api.common.privacy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * 개인정보 컬럼 암호화 키 (ADR-0159). 비밀 값이라 서버 환경 변수로만 받고 저장소에 커밋하지 않는다.
+ * 개인정보 컬럼 암호화 키 (ADR-0163). 비밀 값이라 서버 환경 변수로만 받고 저장소에 커밋하지 않는다.
  *
  * @param encryptionKey 현재 암호화 키 (PII_ENCRYPTION_KEY). 32바이트 난수의 Base64
  * @param hashKey 현재 검색용 해시 키 (PII_HASH_KEY). 32바이트 난수의 Base64

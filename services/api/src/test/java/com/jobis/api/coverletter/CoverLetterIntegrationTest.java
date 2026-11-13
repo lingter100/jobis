@@ -93,7 +93,7 @@ class CoverLetterIntegrationTest {
     create(m,1).andExpect(status().isNotFound()); update(m,1).andExpect(status().isNotFound());
     assertThat(cipher.decrypt(jdbc.queryForObject("SELECT items_enc FROM cover_letter WHERE id=?",String.class,m.get("id")))).isEqualTo("[]");
   }
-  /** 문항·답변은 DB에 암호문으로만 남고, 수정하면 다시 잠근다 (ADR-0161). */
+  /** 문항·답변은 DB에 암호문으로만 남고, 수정하면 다시 잠근다 (ADR-0165). */
   @Test void storedItemsAreEncryptedAndReencryptedOnUpdate() throws Exception {
     var m=input(); create(m,1).andExpect(status().isCreated());
     String first=jdbc.queryForObject("SELECT items_enc FROM cover_letter WHERE id=?",String.class,m.get("id"));

@@ -24,7 +24,7 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class ApplicationProfileIntegrationTest {
   @Autowired MockMvc mvc;@Autowired JdbcTemplate jdbc;@Autowired ObjectMapper json;
-  // 이력은 DB에 암호문으로 저장한다 (ADR-0159).
+  // 이력은 DB에 암호문으로 저장한다 (ADR-0163).
   @Autowired com.jobis.api.common.privacy.PersonalDataCipher cipher;
   @BeforeEach void setup() {
     jdbc.update("DELETE FROM application_profile");jdbc.update("DELETE FROM app_member");

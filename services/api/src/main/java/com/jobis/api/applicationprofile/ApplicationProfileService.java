@@ -17,7 +17,7 @@ public class ApplicationProfileService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final Clock clock;
-  // 이력 전체(JSON)는 DB에 암호문으로 저장한다. 저장 직전에 잠그고 읽은 직후에 푼다 (ADR-0159).
+  // 이력 전체(JSON)는 DB에 암호문으로 저장한다. 저장 직전에 잠그고 읽은 직후에 푼다 (ADR-0163).
   private final PersonalDataCipher cipher;
   public ApplicationProfileService(JdbcTemplate jdbc,ObjectMapper json,Clock clock,PersonalDataCipher cipher) {
     this.jdbc=jdbc;this.json=json;this.clock=clock;this.cipher=cipher;

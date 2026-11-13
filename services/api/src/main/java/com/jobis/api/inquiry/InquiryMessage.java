@@ -37,7 +37,7 @@ public class InquiryMessage {
   @Column(name = "author_member_id", nullable = false)
   private Long authorMemberId;
 
-  /** 글 내용. DB에는 암호문으로 저장한다 (ADR-0161). */
+  /** 글 내용. DB에는 암호문으로 저장한다 (ADR-0165). */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "body_enc", nullable = false, columnDefinition = "MEDIUMTEXT")
   private String body;

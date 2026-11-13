@@ -14,7 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * 기존 평문을 암호문 컬럼으로 옮기는 V54 변환 (ADR-0159). 통합 테스트는 Flyway를 끄고 엔티티로 스키마를 만들기 때문에, V53을 적용한 직후와
+ * 기존 평문을 암호문 컬럼으로 옮기는 V54 변환 (ADR-0163). 통합 테스트는 Flyway를 끄고 엔티티로 스키마를 만들기 때문에, V53을 적용한 직후와
  * 같은 모양(평문 컬럼과 암호문 컬럼이 함께 있는 표)을 직접 만들어 확인한다.
  */
 class PersonalDataBackfillTest {

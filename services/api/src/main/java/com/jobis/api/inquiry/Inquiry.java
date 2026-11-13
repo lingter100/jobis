@@ -40,12 +40,12 @@ public class Inquiry {
   @Column(name = "inquiry_type", nullable = false, length = 30)
   private InquiryType type;
 
-  /** 문의 내용. DB에는 암호문으로 저장한다 (ADR-0161). */
+  /** 문의 내용. DB에는 암호문으로 저장한다 (ADR-0165). */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "content_enc", nullable = false, columnDefinition = "MEDIUMTEXT")
   private String content;
 
-  /** 답변 등록 안내를 받을 이메일. DB에는 암호문으로 저장한다 (ADR-0159). */
+  /** 답변 등록 안내를 받을 이메일. DB에는 암호문으로 저장한다 (ADR-0163). */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "reply_email_enc", length = 1500)
   private String replyEmail;

@@ -28,18 +28,18 @@ public class Member {
 
   /**
    * 실명. 아이디 찾기 본인 확인용이며 기존·Google 회원은 비어 있을 수 있다 (ADR-0089). DB에는 암호문으로 저장한다
-   * (ADR-0159).
+   * (ADR-0163).
    */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "real_name_enc", length = 400)
   private String realName;
 
-  /** 휴대폰 번호. 숫자만 남긴 인증하지 않은 값이다 (ADR-0089). DB에는 암호문으로 저장한다 (ADR-0159). */
+  /** 휴대폰 번호. 숫자만 남긴 인증하지 않은 값이다 (ADR-0089). DB에는 암호문으로 저장한다 (ADR-0163). */
   @Convert(converter = EncryptedStringConverter.class)
   @Column(name = "phone_number_enc", length = 160)
   private String phoneNumber;
 
-  /** 휴대폰 번호의 검색용 해시. 암호문으로는 검색할 수 없어 아이디 찾기가 이 값으로 찾는다 (ADR-0159). */
+  /** 휴대폰 번호의 검색용 해시. 암호문으로는 검색할 수 없어 아이디 찾기가 이 값으로 찾는다 (ADR-0163). */
   @Column(name = "phone_number_hash", length = 73)
   private String phoneNumberHash;
 

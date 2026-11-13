@@ -15,7 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * 문의·자소서·경험 본문과 문의 첨부를 암호문 컬럼으로 옮기는 V57 변환 (ADR-0161). 통합 테스트는 Flyway를 끄고 스키마를 따로 만들기
+ * 문의·자소서·경험 본문과 문의 첨부를 암호문 컬럼으로 옮기는 V57 변환 (ADR-0165). 통합 테스트는 Flyway를 끄고 스키마를 따로 만들기
  * 때문에, V56을 적용한 직후와 같은 모양(평문 컬럼과 암호문 컬럼이 함께 있는 표)을 직접 만들어 확인한다.
  */
 class PersonalContentBackfillTest {

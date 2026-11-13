@@ -175,7 +175,7 @@ class SignupEmailVerificationIntegrationTest {
     requestVerification("ip-four@example.com", "192.0.2.40", 429);
   }
 
-  /** 가입된 이메일도 새 이메일과 같은 응답을 받고, 사정은 메일로만 알린다 (ADR-0160). */
+  /** 가입된 이메일도 새 이메일과 같은 응답을 받고, 사정은 메일로만 알린다 (ADR-0164). */
   @Test
   void registeredEmailGetsTheSameResponseAndOnlyANoticeMail() throws Exception {
     // 인증 요청 API를 거치면 재요청 대기 시간이 아래 요청에 걸리므로, 가입에 쓸 인증 기록을 직접 넣는다.

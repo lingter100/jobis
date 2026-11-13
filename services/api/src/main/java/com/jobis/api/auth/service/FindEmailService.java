@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>휴대폰 번호를 인증하지 않으므로 계정에 들어갈 수 있는 정보는 주지 않고, 가린 이메일과 로그인 방법만 안내한다. 비밀번호를 잊었다면 이메일
  * 링크로 재설정한다. 관리자 계정과 탈퇴 계정은 찾지 않는다.
  *
- * <p>이름·휴대폰 번호는 DB에 암호문으로 저장한다 (ADR-0159). 번호는 검색용 해시로 후보를 찾고, 이름은 복호화한 값을 비교한다.
+ * <p>이름·휴대폰 번호는 DB에 암호문으로 저장한다 (ADR-0163). 번호는 검색용 해시로 후보를 찾고, 이름은 복호화한 값을 비교한다.
  */
 @Service
 public class FindEmailService {
