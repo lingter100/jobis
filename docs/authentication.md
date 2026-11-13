@@ -1,13 +1,15 @@
 # 회원가입·로그인·계정 보안 구현
 
 - 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28, 비밀번호 재설정 2026-10-30, 가입 전 이메일 인증 2026-11-02, 아이디 찾기 2026-11-05, 개인정보 컬럼 암호화 2026-11-12
-- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md), [ADR-0085](adr/0085-signup-email-verification.md), [ADR-0089](adr/0089-member-identity-and-find-email.md)
+- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md), [ADR-0085](adr/0085-signup-email-verification.md), [ADR-0089](adr/0089-member-identity-and-find-email.md), [ADR-0166](adr/0166-desktop-google-oauth-system-browser.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
 
 ## 구현 범위
 
 웹의 `/auth`는 자체 이메일·비밀번호와 Google OIDC 가입·로그인을 제공한다. 자체 가입은 SMTP 일회 링크로 이메일 소유를 확인한 뒤 같은 이메일과 인증 토큰을 제출해야 회원·자격증명·세션을 만든다. 두 방식은 동일한 Jobis 세션을 발급하며, 로그아웃은 현재 세션을 DB에서 폐기하고 쿠키를 만료시킨다. Google 계정은 검증된 `sub`로 식별하고 같은 이메일만으로 자체 계정과 자동 병합하지 않는다.
+
+웹은 Google Identity Services 팝업과 웹 OAuth client를 사용한다. PC 앱은 별도 데스크톱 OAuth client로 시스템 브라우저·loopback·인가 코드·PKCE를 사용하며, ID 토큰만 앱 메모리의 제한된 IPC로 받아 같은 Google 인증 API에 전달한다. 설정과 실제 확인 절차는 [PC 앱 Google 로그인 설정](cicd/desktop-google-oauth.md)을 따른다.
 
 `/account`는 인증된 세션의 회원 ID로 이메일·닉네임·이메일 인증 상태·로그인 방식을 조회하고 닉네임을 변경한다. 자체 가입 회원은 인증 메일 요청과 일회 링크 확인으로 현재 이메일을 인증한다. Google 로그인·연결 때 검증 이메일이 Jobis 이메일과 같으면 인증 상태도 기록한다.
 
