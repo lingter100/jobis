@@ -41,22 +41,30 @@ env_value() {
   awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); sub(/\r$/, ""); value=$0} END {print value}' "$2"
 }
 
-google_oauth_client_id() {
-  local source_file=$1 client_id
+google_oauth_client_id_for_key() {
+  local key=$1 source_file=$2 client_id
   [[ -r "$source_file" ]] || {
     printf 'Google OAuth 환경 파일을 읽을 수 없습니다: %s\n' "$source_file" >&2
     return 1
   }
-  client_id=$(env_value GOOGLE_OAUTH_CLIENT_ID "$source_file")
+  client_id=$(env_value "$key" "$source_file")
   [[ -n "$client_id" ]] || {
-    printf 'GOOGLE_OAUTH_CLIENT_ID가 설정되지 않았습니다: %s\n' "$source_file" >&2
+    printf '%s가 설정되지 않았습니다: %s\n' "$key" "$source_file" >&2
     return 1
   }
   [[ "$client_id" =~ ^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]] || {
-    printf 'GOOGLE_OAUTH_CLIENT_ID 형식이 올바르지 않습니다: %s\n' "$source_file" >&2
+    printf '%s 형식이 올바르지 않습니다: %s\n' "$key" "$source_file" >&2
     return 1
   }
   printf '%s\n' "$client_id"
+}
+
+google_oauth_client_id() {
+  google_oauth_client_id_for_key GOOGLE_OAUTH_CLIENT_ID "$1"
+}
+
+google_oauth_desktop_client_id() {
+  google_oauth_client_id_for_key GOOGLE_OAUTH_DESKTOP_CLIENT_ID "$1"
 }
 
 verify_image_reference() {

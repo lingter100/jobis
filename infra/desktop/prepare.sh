@@ -2,10 +2,15 @@
 # 웹 배포 전에 exe를 준비한다. 이 단계에서는 공개 latest를 바꾸지 않는다.
 set -euo pipefail
 umask 0027
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../deploy/lib.sh
+source "$script_dir/../deploy/lib.sh"
 revision=${1:?소스 SHA가 필요합니다}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || exit 2
 [[ "$(git rev-parse HEAD)" == "$revision" ]] || exit 2
 state=${JOBIS_DESKTOP_STATE_DIR:-/var/lib/jobis-desktop-preview}
+oauth_env_file="${JOBIS_ENV_ROOT:-/etc/jobis}/dev.env"
+google_desktop_client_id=$(google_oauth_desktop_client_id "$oauth_env_file")
 release_root=/var/www/jobis-downloads/web-preview
 [[ -d "$state" && -w "$state" ]] || { echo '먼저 infra/desktop/setup-host.sh를 실행하세요.' >&2; exit 2; }
 exec 8>"$state/.build.lock"
@@ -49,6 +54,7 @@ if [[ ! -d "$result" ]]; then
     --env XDG_CACHE_HOME=/cache --env ELECTRON_BUILDER_CACHE=/cache/builder \
     --env ELECTRON_BUILDER_COMPRESSION_LEVEL=5 \
     --env WINEPREFIX=/cache/wine --env "JOBIS_DESKTOP_VERSION=$version" \
+    --env "GOOGLE_OAUTH_DESKTOP_CLIENT_ID=$google_desktop_client_id" \
     --env "JOBIS_DESKTOP_SOURCE_REVISION=$revision" --env JOBIS_DESKTOP_STATIC_DIR=/work/web \
     jobis/desktop-builder:preview bash -c \
       'node --test apps/desktop/web-preview/*.test.mjs && node apps/desktop/web-preview/build.mjs'

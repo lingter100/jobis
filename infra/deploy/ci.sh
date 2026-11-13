@@ -16,6 +16,7 @@ revision=$(git rev-parse HEAD)
 origin="https://${DEPLOY_HOST:-k15b103.p.ssafy.io}:$public_port"
 oauth_env_file="${JOBIS_ENV_ROOT:-/etc/jobis}/$target.env"
 google_client_id=$(google_oauth_client_id "$oauth_env_file")
+google_oauth_desktop_client_id "$oauth_env_file" >/dev/null
 export DOCKER_BUILDKIT=1
 
 # 빌드마다 이미지·캐시가 쌓여 2026-11-13 빌드 서버 디스크가 가득 찼다(ENOSPC, TS-0102).
