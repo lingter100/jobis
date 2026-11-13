@@ -44,7 +44,7 @@ Windows PC 앱의 로그인 화면에서 Google 로그인을 누르면 다음 �
 - API는 웹과 데스크톱 client ID 두 audience를 허용했다.
 - 배포 검사는 두 client ID가 없거나 형식이 잘못되면 실패하도록 변경했다.
 
-관련 구현 커밋은 desktop `47f616d0`, web `0800c4f3`, API `6ef3c7b8`, infra `c8b396b1`이다. MR은 이 기록을 포함해 생성하고 MR 본문에서 TS-0103을 연결한다.
+관련 구현 커밋은 desktop `47f616d0`, web `0800c4f3`, API `6ef3c7b8`, infra `c8b396b1`이다. [Draft MR !278](https://lab.ssafy.com/s15-final/S15P31B103/-/merge_requests/278)은 이 기록을 포함하며 Google Cloud 설정과 실제 로그인 확인 전까지 병합하지 않는다.
 
 ## 재발 방지
 
