@@ -58,7 +58,7 @@ export class PcAgent {
   private interaction:ReturnType<typeof createAutomationInteraction>;
   private legacyInteraction=false;
   // 자료가 불확실해 건너뛴 칸(사이트 칸 이름·선택지만)과 사용자가 앱 입력창에서 준 값. 원문 자료는 담지 않는다(2026-11-13 사용자 결정).
-  private needsInputValue:{jobId:string;items:any[]}|null=null;
+  private needsInputValue:{jobId:string;items:any[];recalled?:{labels:string[];at:number}}|null=null;
   private userInputs=new Map<string,{fieldKey:string;text:string}[]>();
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});
@@ -72,7 +72,8 @@ export class PcAgent {
     if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
   }
   status(){return {...this.statusValue};}
-  needsInput(){return this.needsInputValue?{jobId:this.needsInputValue.jobId,items:this.needsInputValue.items.map((item:any)=>({...item}))}:null;}
+  needsInput(){const value=this.needsInputValue;return value?{jobId:value.jobId,items:value.items.map((item:any)=>({...item})),
+    ...(value.recalled?{recalled:{labels:[...value.recalled.labels],at:value.recalled.at}}:{})}:null;}
   async provideInput(request:any){
     await this.checkAppOwner();
     const current=this.needsInputValue;
@@ -303,8 +304,13 @@ export class PcAgent {
         userInput:{
           take:()=>{const values=this.userInputs.get(job.id)??[];this.userInputs.delete(job.id);return values;},
           hasPending:()=>!!this.userInputs.get(job.id)?.length,
-          report:(items:any[])=>{const next=items.length?{jobId:job.id,items}:null;
+          report:(items:any[])=>{const current=this.needsInputValue,recalled=current&&current.jobId===job.id?current.recalled:undefined;
+            const next=items.length||recalled?{jobId:job.id,items,...(recalled?{recalled}:{})}:null;
             if(JSON.stringify(next)!==JSON.stringify(this.needsInputValue)){this.needsInputValue=next;this.changed();}},
+          // 기억한 값으로 넣은 칸 이름(값 없음). 다람쥐가 잠깐 알린다.
+          notice:(labels:string[])=>{if(!labels.length)return;
+            const current=this.needsInputValue,items=current&&current.jobId===job.id?current.items:[];
+            this.needsInputValue={jobId:job.id,items,recalled:{labels:labels.map(label=>String(label).slice(0,60)).slice(0,10),at:Date.now()}};this.changed();},
         },
         signal:controller.signal,assertOwner:check,assertPreservationOwner:checkPreservationOwner,
         assertLocalPreservationOwner:checkLocalPreservationOwner,assertPublicUrl:(url:string)=>publicUrl(url),

@@ -47,9 +47,10 @@ const petWanted = process.argv.includes("--jobis-pet") || (!testPath && !smoke);
 let automation, googleOAuth, unregisterGoogleOAuthIpc, quitting = false;
 // 다람쥐 말풍선용 확인 필요 목록(작업 번호, 사이트 칸 이름·종류·선택지, 필수 여부). 입력값·원문 자료는 담지 않는다.
 let needsInputSummary = null;
-const summarizeNeedsInput = value => value && Array.isArray(value.items) && value.items.length ?
+const summarizeNeedsInput = value => value && Array.isArray(value.items) && (value.items.length || value.recalled) ?
   {jobId: value.jobId, items: value.items.filter(item => item.kind !== "file").map(item => ({fieldKey: String(item.fieldKey), label: String(item.label ?? "").slice(0, 60),
-    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80))}))} : null;
+    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80))})),
+    ...(value.recalled ? {recalled: {labels: value.recalled.labels.map(label => String(label).slice(0, 60)).slice(0, 10), at: Number(value.recalled.at) || 0}} : {})} : null;
 const sendNeedsInput = () => { if (pet && !pet.isDestroyed()) pet.webContents.send("jobis:pet:needs-input", needsInputSummary); };
 ipcMain.on("jobis:pet:needs-input-ready", event => { if (pet && !pet.isDestroyed() && event.sender === pet.webContents) sendNeedsInput(); });
 // 다람쥐 말풍선에서 입력한 값. 다람쥐 창에서 온 요청만 받고, 현재 확인 필요 목록의 칸만 실행기에 넘긴다.
