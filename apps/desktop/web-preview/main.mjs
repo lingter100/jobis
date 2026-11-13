@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
@@ -30,8 +30,24 @@ let window;
 let pet, tray, leaving = false;
 // 작업 표시줄 알림 영역 아이콘 (apps/web/src/app/icon.png을 32px로 줄인 것)
 const TRAY_ICON = "data:image/png;base64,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";
-const petWanted = !testPath && (!smoke || process.argv.includes("--jobis-pet"));
+// 시험 실행(테스트 사용자 데이터)에서도 --jobis-pet을 주면 다람쥐를 띄운다. 말풍선·입력 흐름 시험에 쓴다.
+const petWanted = process.argv.includes("--jobis-pet") || (!testPath && !smoke);
 let automation, quitting = false;
+// 다람쥐 말풍선용 확인 필요 목록(작업 번호, 사이트 칸 이름·종류·선택지, 필수 여부). 입력값·원문 자료는 담지 않는다.
+let needsInputSummary = null;
+const summarizeNeedsInput = value => value && Array.isArray(value.items) && value.items.length ?
+  {jobId: value.jobId, items: value.items.filter(item => item.kind !== "file").map(item => ({fieldKey: String(item.fieldKey), label: String(item.label ?? "").slice(0, 60),
+    required: !!item.required, kind: item.kind === "select" ? "select" : "text", options: (item.options ?? []).slice(0, 60).map(option => String(option).slice(0, 80))}))} : null;
+const sendNeedsInput = () => { if (pet && !pet.isDestroyed()) pet.webContents.send("jobis:pet:needs-input", needsInputSummary); };
+ipcMain.on("jobis:pet:needs-input-ready", event => { if (pet && !pet.isDestroyed() && event.sender === pet.webContents) sendNeedsInput(); });
+// 다람쥐 말풍선에서 입력한 값. 다람쥐 창에서 온 요청만 받고, 현재 확인 필요 목록의 칸만 실행기에 넘긴다.
+ipcMain.handle("jobis:pet:provide-input", async (event, request) => {
+  if (!pet || pet.isDestroyed() || event.sender !== pet.webContents || event.senderFrame !== pet.webContents.mainFrame || !automation?.provideInput)
+    throw new Error("PC_IPC_REJECTED");
+  if (!request || typeof request !== "object" || Object.keys(request).sort().join(",") !== "jobId,values" || !Array.isArray(request.values))
+    throw new Error("PC_IPC_REJECTED");
+  return automation.provideInput({jobId: String(request.jobId), values: request.values.map(row => ({fieldKey: String(row?.fieldKey ?? ""), text: String(row?.text ?? "")}))});
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -161,7 +177,14 @@ if (!app.requestSingleInstanceLock()) {
           },
         ]),
       );
-      if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession);
+      if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession, {
+        onNeedsInput: value => {
+          const next = summarizeNeedsInput(value);
+          if (JSON.stringify(next) === JSON.stringify(needsInputSummary)) return;
+          needsInputSummary = next;sendNeedsInput();
+          if (next && pet && !pet.isDestroyed() && !pet.isVisible()) pet.showInactive();
+        },
+      });
       await window.loadURL(WEB_ORIGIN + "/");
       if (petWanted) {
         const area = screen.getPrimaryDisplay().workArea;

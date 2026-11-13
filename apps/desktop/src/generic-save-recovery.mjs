@@ -22,7 +22,7 @@ export function genericOptionalDraftReady({completion,observation,currentFields=
 }
 
 /** 같은 화면에서 이미 거절한 저장/전진은 다음 판단의 선택지에서만 제외한다. DOM·검증기는 유지한다. */
-export function genericAvailableObservation(observation,progressVersion,recoveries=[],deferredRefs=[],rejectedOptions=[]){
+export function genericAvailableObservation(observation,progressVersion,recoveries=[],deferredRefs=[],rejectedOptions=[],deferRequired=false){
   const blockedSave=recoveries.some(row=>row.pageRevision===observation.pageRevision&&row.progressVersion===progressVersion);
   const leavesForm=element=>(['button','a'].includes(element.tag)||['button','link'].includes(element.role))&&GENERIC_LEAVE_FORM.test(element.name??'');
   if(!blockedSave&&!deferredRefs.length&&!rejectedOptions.length&&!observation.elements.some(leavesForm))return observation;
@@ -30,7 +30,8 @@ export function genericAvailableObservation(observation,progressVersion,recoveri
     !leavesForm(element)&&
     !(element.valuePresent===false&&(element.role==='radio'||element.type==='radio')&&
       rejectedOptions.some(row=>row.ref===element.ref&&row.stateSha256===element.stateSha256))&&
-    !(deferredRefs.includes(element.ref)&&element.valuePresent===false&&!element.required&&!element.disabled)&&
+    // deferRequired: 사용자 입력 흐름이 있으면 확인 필요로 넘긴 필수 칸도 모델 후보에서 뺀다(사용자가 앱 입력창에서 채운다).
+    !(deferredRefs.includes(element.ref)&&element.valuePresent===false&&(deferRequired||!element.required)&&!element.disabled)&&
     (!blockedSave||!(['button','a'].includes(element.tag)||element.role==='button')||
     !(GENERIC_DRAFT.test(element.name)||/^(?:다음|다음 단계|next|continue)$/i.test(element.name.trim()))))};
 }

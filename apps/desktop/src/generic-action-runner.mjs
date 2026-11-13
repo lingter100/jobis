@@ -14,6 +14,9 @@ import { genericStageReconsideration,genericStageObservation } from './generic-s
 import { genericFileReconsideration,genericFileFocus } from './generic-file-reconsideration.mjs';
 import {genericExistingChoiceReview,genericExistingChoiceFocus} from './generic-existing-choice-review.mjs';
 import {genericEntryReconsideration} from './generic-entry-reconsideration.mjs';
+import {allowGenericHumanWindows} from './generic-entry-navigation.mjs';
+import {genericOptionProjections} from './generic-action-executor.mjs';
+import {applyGenericUserInputs,genericNeedsInputItems} from './generic-user-input.mjs';
 import { genericProgressHistory,genericProgressVersion,genericCompletedAction,genericClickProgress } from './generic-action-progress.mjs';
 import { captureGenericSourceGroup,validateGenericSourceAllocation,sourceGroupCompletion,genericExhaustedAddControls,recordGenericSourceBinding } from './generic-source-group.mjs';
 import { modelElements,actionHistory,executionState } from './generic-action-observation.mjs';
@@ -163,7 +166,7 @@ async function genericStepGate({snapshot,proposal,sequence,signal,page}){
 }
 
 export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPreservationOwner,assertLocalPreservationOwner,assertPublicUrl,signal,
-  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint}) {
+  notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint,userInput}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
     job.state==='observing','PC_INPUT_JOB_INVALID');
   const controller=new AbortController(),abort=()=>controller.abort();
@@ -198,7 +201,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const preserve=async reason=>{
     const outage=!!unavailableFailure&&reason===genericActionFailureCode(unavailableFailure);
     const approvalExpired=reason==='PC_INPUT_SESSION_EXPIRED'&&typeof assertPreservationOwner==='function';
-    if(typeof preserveSession!=='function'||!session||(!policy&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
+    // 정책을 바꾸는 사이(로그인 직후 재개 준비 등)에 멈춰도 창을 닫지 않고 보관한다. 이 구간에는 차단을 걸지 않는다.
+    // 닫힌 이전 정책의 route가 모든 요청을 막지 않도록 그대로 통과시키는 route를 위에 둔다
+    // (2026-11-13 사용자 지시: 예상치 못한 화면에서 창을 내리지 말고, 차단 없이 분석·이어가기가 가능해야 한다).
+    let fenced=false;
+    if(!policy&&resumeState?.networkFenced!==true&&session&&!session.page?.isClosed?.()&&typeof preserveSession==='function'){
+      try{await session.page.context().route('**/*',route=>route.continue());fenced=true;}catch{}
+    }
+    if(typeof preserveSession!=='function'||!session||(!policy&&!fenced&&resumeState?.networkFenced!==true)||!coverage||!journal||localSignal.aborted||
       !outage&&!approvalExpired&&reason!=='PC_GENERIC_COMMIT_OR_AUTH_BLOCKED'&&
       /PC_APP_|OWNER|ACCOUNT|SESSION_EXPIRED|JOB_STOPPED|AUTH|LOGIN|PROGRAM_CHANGED|SCOPE_CHANGED|CANCEL/.test(reason))return false;
     const bound=()=>genericRequire(typeof assertLocalPreservationOwner==='function'&&
@@ -297,7 +307,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       verifyRequest:async args=>await context.protocol?.verifyRequest(args)??verifyGenericRequest(args),
       dispatchAuthorized:context.protocol?.dispatchAuthorized,dispatchSessionMaintenance:context.protocol?.dispatchSessionMaintenance,allowProtocolRead:context.protocol?.allowProtocolRead,
       allowRecoveryRead:context.protocol?.allowRecoveryRead,
-      entryAuthenticationRequired:()=>inputAuthenticationRequired(session.page,program.origin),
+      entryAuthenticationRequired:(target)=>inputAuthenticationRequired(target??session.page,program.origin),
       authorizeRequest:async({leaseId,plan,...verified})=>{await checkProgram();return transport.authorizeRequest(device,job,
         {programId:program.id,leaseId,operationId:plan.operationId,sequence,siteSessionId:journal.siteSessionId,
           observationHash:proposal.observationHash,pageRevision:plan.pageRevision,...verified},localSignal);},
@@ -356,10 +366,37 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 새 창에서 로그인·본인 확인·약관 동의가 필요하면 그 창에서 사람이 직접 마칠 때까지 기다린다. 대신 입력하거나 동의하지 않는다.
       if(pageStack.length&&!session.page.isClosed()&&await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
         await snapshot?.close();snapshot=null;await authChanged(true);
-        while(!session.page.isClosed()&&await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
-          await checkProgram();await new Promise(resolve=>setTimeout(resolve,2000));}
-        await authChanged(false);await checkProgram();
-        if(!session.page.isClosed())await installRuntime();
+        // 사람이 로그인하는 동안 모델은 아무 동작도 하지 않는다. 이 구간에는 최종 제출 주소만 막고
+        // 사람의 로그인 요청은 보낸다(2026-11-13 사용자 결정). 동작 중 막혔던 로그인 화면 준비 요청을 위해 한 번 새로 고친다.
+        await policy?.release();policy=null;
+        const humanAuth=async route=>{let url=null;try{url=new URL(route.request().url());}catch{}
+          if(!url||genericIrreversibleUrl(url))return route.abort();return route.continue();};
+        const authContext=session.page.context();
+        // 사람이 이 창에서 직접 연 새 탭은 닫지 않고, 대기가 끝나면 그 탭에서 이어간다.
+        const authPage=session.page,humanOpened=[];const onHumanPage=opened=>{if(opened!==authPage)humanOpened.push(opened);};
+        authContext.on('page',onHumanPage);allowGenericHumanWindows(authContext,true);
+        await authContext.route('**/*',humanAuth);
+        try{
+          await session.page.reload({waitUntil:'domcontentloaded',timeout:30000}).catch(()=>{});
+          // 로그인한 창이 아니라 사람이 연 새 탭에서 이어갈 수도 있다. 그 탭이 열리면 원래 창의 로그인 확인은 멈춘다.
+          while(!session.page.isClosed()&&!humanOpened.some(opened=>!opened.isClosed())&&
+              await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
+            // 서버는 로그인 대기(waiting_auth) 중의 실행 프로그램 조회를 INPUT_JOB_STATE_CHANGED로 거절한다.
+            // 대기 중에는 회원·만료만 확인하고(작업 상태는 heartbeat가 확인), 프로그램은 재개 뒤에 확인한다(2026-11-13 윈스 단계 시험).
+            await check();await new Promise(resolve=>setTimeout(resolve,2000));}
+        }finally{authContext.off('page',onHumanPage);allowGenericHumanWindows(authContext,false);}
+        // 사람이 연 탭은 닫지 않는다. 가장 나중에 연, 아직 열린 탭을 작업 창으로 이어받는다(2026-11-13 사용자 결정: 탭 수·여는 창·출처 제한 없음).
+        const humanTab=humanOpened.filter(opened=>!opened.isClosed()).at(-1);
+        if(humanTab){
+          await humanTab.waitForLoadState('domcontentloaded',{timeout:30000}).catch(()=>{});
+          if(!humanTab.isClosed()){pageStack.push(session.page);session.page=humanTab;await session.page.bringToFront().catch(()=>{});}
+        }
+        // 닫힌 이전 정책의 route는 모든 요청을 막는다. 새 정책이 설치될 때까지 로그인 route를 유지해야
+        // 재개 준비(지원서 단계 조회 등)가 막히지 않는다(2026-11-13 윈스: resume/step1 조회 차단으로 중단).
+        try{await authChanged(false);await checkProgram();
+          if(!session.page.isClosed())await installRuntime();
+        }finally{await authContext.unroute('**/*',humanAuth).catch(()=>{});}
+        history.push(JSON.stringify({event:'popup_auth_completed',instruction:'The person finished login in the new window. Reobserve before acting.'}));
         continue;
       }
       await checkProgram();
@@ -381,6 +418,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       snapshot=await readySnapshot(session.page,context,localSignal);
       sequence++;
       await coverage.observe(snapshot,sequence);
+      // 사용자가 앱 입력창에서 준 값을 해당 칸에 넣고 '사용자 입력'으로 표시한다. 승인 원문이 아니므로 영수증을 만들지 않는다.
+      const provided=userInput?.take?.()??[];
+      if(provided.length){
+        await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:provided,signal:localSignal});
+        history.push(JSON.stringify({event:'user_input_applied',count:provided.length,instruction:'The person entered values for fields that needed confirmation. Do not change those fields. Reobserve and continue with other fields.'}));
+        await persist('user_input_applied');await snapshot.close();snapshot=null;continue;
+      }
+      userInput?.report?.(genericNeedsInputItems(snapshot,coverage));
       const observation=snapshot.observation;
       // 연장 제어를 누른 다음 관찰에서, 사이트가 새로 발급한 인증·만료 시각을 그대로 보호 저장소에 반영한다. 시각을 만들거나 늘리지 않는다.
       if(journal.sessionExtensionClicked){
@@ -388,7 +433,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         try{await new InputSiteSessions(store).save(device,job.applicationUrl,await captureInputState(session.page,inputSessionPolicy(job.applicationUrl)));
           journal.sessionExtensionsSaved=(journal.sessionExtensionsSaved??0)+1;}catch{}
       }
-      const deferredRefs=coverage.currentFields(snapshot).filter(field=>!field.required&&
+      const deferredRefs=coverage.currentFields(snapshot).filter(field=>(!field.required||!!userInput?.take)&&
         ['ambiguous','unavailable'].includes(field.status)&&!coverage.identityAmbiguous(snapshot,field.elementRef)&&
         (journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey&&
           ['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(row.reason))).map(field=>field.elementRef);
@@ -411,11 +456,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 저장할 승인 입력이 없다고 알린 뒤에는 임시저장 제어를 판단 후보에서 뺀다. 입력이 생기면 다시 보인다.
       const emptySaveUrl=session.page.url();
       const hideEmptySave=!!protocol?.nothingToSave?.()&&(journal.emptySaveNotices??[]).some(row=>row.pageUrl===emptySaveUrl);
-      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref)&&!derivedRefs.includes(e.ref)&&
+      // 사람이 직접 채운 칸은 다시 고르지 않는다.
+      const userFilledRefs=coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.elementRef);
+      const availableObservation=genericAvailableObservation({...observation,elements:observation.elements.filter(e=>!exhaustedAdds.includes(e.ref)&&!derivedRefs.includes(e.ref)&&!userFilledRefs.includes(e.ref)&&
         !(hideEmptySave&&(['button','a'].includes(e.tag)||e.role==='button')&&GENERIC_DRAFT.test(e.name??'')))},genericProgressVersion(coverage),
         // 다음 단계를 되돌린 이유(미검토·기존값 대조)가 모두 처리됐으면 다음 버튼을 다시 보여 준다. 보류 처리는 진행 판으로 세지 않기 때문이다.
         coverage.currentFields(snapshot).some(row=>['existing_unverified','unprocessed'].includes(row.status))?journal.saveRecoveries:
-          (journal.saveRecoveries??[]).filter(row=>row.boundary!=='before_next_step'),deferredRefs,rejectedOptions);
+          (journal.saveRecoveries??[]).filter(row=>row.boundary!=='before_next_step'),deferredRefs,rejectedOptions,!!userInput?.take);
       const preservedChoices=await genericPreservedChoiceObservation(snapshot,availableObservation);
       const baseDecisionObservation=genericExistingChoiceFocus(genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot)),journal.pendingChoiceFocus,coverage.currentFields(snapshot));
       // 사이트 기본 선택이 승인 원본과 다르다고 확인된 직후 한 번은 같은 선택 묶음의 다른 옵션만 보여 준다(기존 선택 보존 때문에 평소에는 숨겨진다). 어느 옵션이 맞는지는 정하지 않는다.
@@ -734,6 +781,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             throw error;}
         }
       }
+      // 필수 확인 항목이 남은 채 다음 단계·저장·완료로 가지 않는다. 사용자가 입력할 때까지 창을 그대로 두고 기다린다.
+      {const pending=userInput?.take?genericNeedsInputItems(snapshot,coverage).filter(item=>item.required):[];
+        const proposedTarget=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
+        const leaving=['done','needs_user_input'].includes(proposal.suggestion.action)||proposal.suggestion.action==='click'&&
+          (GENERIC_DRAFT.test(proposedTarget?.meta?.name??'')||/다음|next/i.test(proposedTarget?.meta?.name??''));
+        if(pending.length&&leaving){
+          notify('waiting_user_input','확인이 필요한 항목 '+pending.length+'개를 입력해 주세요: '+pending.map(item=>item.label).join(', '));
+          await snapshot.close();snapshot=null;
+          while(!userInput.hasPending()){await check();await new Promise(resolve=>setTimeout(resolve,2000));}
+          notify('applying','입력해 주신 값을 넣고 이어갑니다.');continue;
+        }}
       if(process.env.JOBIS_STEP_AUTOMATION==='1'&&await genericStepGate({snapshot,proposal,sequence,signal:localSignal,page:session.page})==='reobserve'){
         await snapshot.close();snapshot=null;continue;}
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
@@ -782,7 +840,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             instruction:'Leave this optional checkbox unchanged. Continue with other fields. This field still requires review; it is not confirmed or absent.'}));
           await persist('optional_material_unavailable');await snapshot.close();snapshot=null;continue;
         }
-        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&!field.required&&chosen.valuePresent===false){
+        // 필수 칸도 자료가 불확실하면 멈추지 않고 확인 필요로 표시한 뒤 다른 칸을 이어간다. 사용자가 앱 입력창에서 값을 준다(2026-11-13 사용자 결정).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&field&&
+          (!field.required||error.code==='WEB_ACTION_MATERIAL_UNCERTAIN'&&!!userInput?.take)&&chosen.valuePresent===false){
           coverage.resolution(snapshot,proposal.suggestion.element_ref,error);
           journal.optionalNoMaterial??=[];
           genericRequire(!journal.optionalNoMaterial.some(row=>row.fieldKey===field.fieldKey),'PC_GENERIC_OPTIONAL_REVIEW_REPEATED');
@@ -829,7 +889,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         if(receipt.saveRequested&&protocol?.state.recovery){
           journal.readbackExpectations??=[];journal.readbackExpectations.push(...protocol.recoveryExpectations(receipt.operationId));
         }
-        await context.protocol?.record(snapshot,receipt,knownMaterials.get(receipt.materialRef));
+        // 선택지 대응표로 고른 칸은 사이트에 저장될 선택지 글자로 기록한다(원문 해시는 그대로).
+        {const known=knownMaterials.get(receipt.materialRef),projected=genericOptionProjections.get(receipt);
+          await context.protocol?.record(snapshot,receipt,known&&projected?{...known,text:projected}:known);}
         await coverage.receipt(snapshot,receipt);
         const material=knownMaterials.get(receipt.materialRef);
         recordGenericSourceBinding(journal,receipt,material);
@@ -899,6 +961,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     // 결과 보고가 작업을 needs_review로 바꾼 뒤 늦게 도착한 heartbeat 응답은
     // 유효한 중단이다. 이를 실행 취소로 해석해 보관한 미저장 창을 닫지 않는다.
     stopHeartbeat();
+    // 시험 전용 진단: 단계 모드에서만 PC_ 코드가 아닌 실행기 오류의 앞부분을 남긴다.
+    if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisRunnerError=String(error?.stack??error).slice(0,1500);
     if(transportUnavailable(error))unavailableFailure=error;
     const reason=genericActionFailureCode(error);
     // 보고 API도 장애일 수 있으므로 원격 보고보다 먼저 쓰기 차단·숨김·로컬 보존을 끝낸다.

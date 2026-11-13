@@ -9,7 +9,7 @@ import { registerAutomationIpc } from "./automation-ipc.mjs";
 import { WEB_ORIGIN } from "./settings.mjs";
 import {automationOwner} from './automation-owner.mjs';
 
-export async function startAutomationHost(window, webSession, ensureSession) {
+export async function startAutomationHost(window, webSession, ensureSession, {onNeedsInput} = {}) {
   let agent = null, failure = null;
   const activeOwner = async () => {
     await ensureSession();
@@ -38,10 +38,13 @@ export async function startAutomationHost(window, webSession, ensureSession) {
     const executable = join(root, "chromium-" + revision, "chrome-win64", "chrome.exe");
     await access(executable);
     const store = new ProtectedStore(join(app.getPath("userData"), "automation-protected"), osCrypto(safeStorage));
-    agent = new PcAgent(store, () => {}, executable, activeOwner);
+    // 확인 필요 목록이 바뀌면 다람쥐 창에 알린다(사이트 칸 이름·선택지만, 원문 자료 없음).
+    agent = new PcAgent(store, () => { try { onNeedsInput?.(agent?.needsInput?.() ?? null); } catch { /* 알림 실패는 실행을 막지 않는다. */ } }, executable, activeOwner);
     await agent.start();
   } catch {
     failure = "자동화 실행 준비를 마치지 못했어요. 최신 앱을 다시 내려받아 주세요.";
   }
-  return {stop: async () => {unregister(); await agent?.stop();}};
+  return {stop: async () => {unregister(); await agent?.stop();},
+    // 다람쥐 말풍선 입력. 로그인 회원 확인과 칸·선택지 검사는 실행기(provideInput)가 한다.
+    provideInput: async request => {if (!agent || failure) throw new Error("PC_AUTOMATION_UNAVAILABLE"); return agent.provideInput(request);}};
 }

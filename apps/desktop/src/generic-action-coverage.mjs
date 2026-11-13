@@ -8,6 +8,9 @@ const excluded=new Set(['hidden','password','reset','button','submit','image']);
 const editable=meta=>!meta.disabled&&(!excluded.has(meta.type)||['combobox','checkbox','radio'].includes(meta.role))&&(
   meta.role==='combobox'||['checkbox','radio'].includes(meta.role)||meta.tag==='select'||meta.type==='file'||
   !meta.readonly&&(meta.editable||['input','textarea'].includes(meta.tag)||meta.role==='textbox'));
+// 사람이 채운 값이 실제로 보이는가. 칸 상태를 읽지 못한 경우(undefined)는 값이 있는 것으로 보지 않는다.
+const humanValue=target=>target.element?.valuePresent===true||typeof target.meta.state==='string'&&target.meta.state.trim()!==''||
+  Array.isArray(target.meta.state)&&target.meta.state.length>0||target.meta.state===true;
 const populated=meta=>Array.isArray(meta.state)?meta.state.length>0:meta.state&&typeof meta.state==='object'?
   meta.state.value!=='':meta.state!==''&&meta.state!==false&&meta.state!==null;
 
@@ -49,6 +52,8 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     field:(snapshot,ref)=>{const row=rowFor(snapshot,ref);return row?publicItem(row):null;},
     scope:(snapshot,ref)=>rowFor(snapshot,ref)?.scopeKey??null,
     identityAmbiguous:(snapshot,ref)=>rowFor(snapshot,ref)?.identityAmbiguous===true,
+    /** 사용자가 앱 입력창에서 준 값을 넣은 칸. 승인 원문 확인이 아니며 모델 후보에서 뺀다. */
+    markUserFilled(snapshot,ref){const row=rowFor(snapshot,ref);if(row&&!row.identityAmbiguous)row.status='user_filled';},
     currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
     // 선택 후 input이 제거돼도 원래 행의 DOM 신원은 그대로 남아 있어야 한다.
     async retainedScope(page,scopeKey){
@@ -120,6 +125,9 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
           firstSeen:sequence,lastSeen:sequence};state.fields.push(row);}
         row.lastSeen=sequence;row.elementRef=ref;row.required=target.meta.required;
         if(row.status==='confirmed'&&row.stateSha256!==genericDigest(target.meta.state))row.status='existing_unverified';
+        // 실행기가 '확인 필요'로 남긴 칸에 값이 생겼다면 사람이 직접 채운 것이다(이어가기 전 직접 수정 등). 처리 전 칸은 기존처럼 재확인한다.
+        // 모델 후보에서 빼고 저장 전 검사를 막지 않는다. 승인 원문과 같다는 확인은 아니다(2026-11-13 윈스 '지원분야' 재선택).
+        else if(row.status==='ambiguous'&&!row.operationId&&!row.identityAmbiguous&&humanValue(target))row.status='user_filled';
         batch.push(row);
       }
       // 같은 이름이라도 동일 DOM node를 증명하지 못하면 합치지 않는다.
