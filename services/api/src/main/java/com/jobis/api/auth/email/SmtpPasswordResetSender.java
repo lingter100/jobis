@@ -34,21 +34,26 @@ public class SmtpPasswordResetSender implements PasswordResetSender {
     javaMail.put("mail.smtp.timeout", "5000");
     javaMail.put("mail.smtp.writetimeout", "5000");
 
-    // 요청 API는 계정 보호를 위해 늘 같은 202를 주므로, 메일이 나가지 않는 설정은 시작할 때 로그로만 알 수 있다.
+    // 보낼 수 없는 설정이면 재설정 요청을 503으로 거절한다. 화면에는 이유를 알리지 않으므로 시작할 때 남긴다.
     if (!properties.enabled()) {
-      log.info("비밀번호 재설정 메일 발송이 꺼져 있습니다(PASSWORD_RESET_ENABLED). 요청을 받아도 메일을 보내지 않습니다.");
-    } else if (blank(properties.smtpHost()) || blank(properties.from())) {
+      log.info("비밀번호 재설정 메일 발송이 꺼져 있습니다(PASSWORD_RESET_ENABLED). 재설정 요청을 거절합니다.");
+    } else if (!available()) {
       log.warn(
           "비밀번호 재설정 메일을 보낼 수 없는 설정입니다. SMTP_HOST와 PASSWORD_RESET_FROM을 확인해 주세요.");
     }
   }
 
   @Override
+  public boolean available() {
+    return properties.enabled()
+        && !blank(properties.smtpHost())
+        && !blank(properties.from())
+        && !blank(properties.webBaseUrl());
+  }
+
+  @Override
   public void send(String email, String rawToken) {
-    if (!properties.enabled()
-        || blank(properties.smtpHost())
-        || blank(properties.from())
-        || blank(properties.webBaseUrl())) {
+    if (!available()) {
       throw new IllegalStateException("비밀번호 재설정 메일 설정이 완료되지 않았습니다.");
     }
     String link =
