@@ -55,17 +55,17 @@ public class GoogleJwtIdTokenVerifier implements GoogleIdTokenVerifier {
   }
 
   private OAuth2TokenValidatorResult validateGoogleClaims(Jwt jwt) {
-    if (hasValidGoogleClaims(jwt, properties.clientId())) {
+    if (hasValidGoogleClaims(jwt, properties.allowedClientIds())) {
       return OAuth2TokenValidatorResult.success();
     }
     return OAuth2TokenValidatorResult.failure(
         new OAuth2Error("invalid_google_id_token", "Google ID token claims are invalid", null));
   }
 
-  static boolean hasValidGoogleClaims(Jwt jwt, String clientId) {
+  static boolean hasValidGoogleClaims(Jwt jwt, Set<String> clientIds) {
     boolean validIssuer =
         jwt.getIssuer() != null && ALLOWED_ISSUERS.contains(jwt.getIssuer().toString());
-    boolean validAudience = jwt.getAudience().contains(clientId);
+    boolean validAudience = jwt.getAudience().stream().anyMatch(clientIds::contains);
     boolean validSubject = jwt.getSubject() != null && !jwt.getSubject().isBlank();
     boolean validEmail =
         jwt.getClaimAsString("email") != null && !jwt.getClaimAsString("email").isBlank();
