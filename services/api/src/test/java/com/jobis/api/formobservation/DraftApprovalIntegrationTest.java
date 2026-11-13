@@ -297,7 +297,7 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   Map<String,Object> mrsInput(String step,boolean withFile) throws Exception {
     String url="https://wins21.recruiter.co.kr/v1/applicant/resume-form/12?step="+step;
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","합성 공고","positionName","시험"));
-    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0))),document);
+    jdbc.update("UPDATE cover_letter SET items_enc=? WHERE id=?",cipher.encrypt(json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0)))),document);
     mrsSelection=new HashMap<>(input());mrsSelection.put("files",List.of());mrsSelection.put("answers",List.of());mrsSelection.put("profile",List.of());
     Map<String,Object> field=textField();String observed="question_1";
     if(withFile){mrsSelection.put("files",input().get("files"));mrsMaterial="file:"+material;field=fileField();observed="proof_1";
@@ -372,7 +372,7 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
     String url="https://career.hyundai-autoever.com/ko/o/123/apply";
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl",url,"title","공고","positionName","직무"));
     jdbc.update("UPDATE career_material SET category='RESUME' WHERE id=?",material);
-    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0))),document);
+    jdbc.update("UPDATE cover_letter SET items_enc=? WHERE id=?",cipher.encrypt(json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","고정 원문","maxLength",0)))),document);
     var job=claimed();var observedInput=observationInput();observedInput.put("pageUrl",url);
     var resume=new HashMap<>(fileField());resume.put("filePurpose","RESUME");resume.put("label","이력서");observedInput.put("fields",List.of(textField(),resume));
     var obs=body(agent(device,"observations",observedInput).andExpect(status().isOk()));
@@ -435,7 +435,7 @@ class DraftApprovalIntegrationTest extends InputJobIntegrationTest {
   }
   Map<String,Object> preparationInput() throws Exception {
     when(gateway.materialTarget("p","j")).thenReturn(Map.of("sourcePosting","p","sourcePosition","j","applicationUrl","https://careers.lg.com/apply/detail?id=123","title","공고","positionName","직무"));
-    jdbc.update("UPDATE cover_letter SET items_json=? WHERE id=?",json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","  한글\n원문 😀  ","maxLength",0))),document);
+    jdbc.update("UPDATE cover_letter SET items_enc=? WHERE id=?",cipher.encrypt(json.writeValueAsString(List.of(Map.of("id",answer,"question","질문","answer","  한글\n원문 😀  ","maxLength",0)))),document);
     var job=claimed();var observedInput=observationInput();observedInput.put("pageUrl","https://careers.lg.com/apply/detail?id=123");
     var obs=body(agent(device,"observations",observedInput).andExpect(status().isOk()));
     agent(device,"jobs/"+job.get("id")+"/observed",Map.of("leaseToken",job.get("leaseToken"),"observationId",obs.get("id"))).andExpect(status().isOk());job.put("observationId",obs.get("id"));

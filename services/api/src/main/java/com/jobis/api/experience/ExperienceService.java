@@ -1,5 +1,6 @@
 package com.jobis.api.experience;
 
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
@@ -14,10 +15,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExperienceService {
   private final JdbcTemplate jdbc;
   private final Clock clock;
+  // 내용·역할·행동·결과는 DB에 암호문으로만 둔다. 쓸 때 잠그고 읽을 때 푼다 (ADR-0161)
+  private final PersonalDataCipher cipher;
 
-  public ExperienceService(JdbcTemplate jdbc, Clock clock) {
+  public ExperienceService(JdbcTemplate jdbc, Clock clock, PersonalDataCipher cipher) {
     this.jdbc = jdbc;
     this.clock = clock;
+    this.cipher = cipher;
   }
 
   @Transactional(readOnly = true)
@@ -42,12 +46,12 @@ public class ExperienceService {
                 new ExperienceView(
                     rs.getString("id"),
                     rs.getString("title"),
-                    rs.getString("content"),
+                    cipher.decrypt(rs.getString("content_enc")),
                     rs.getObject("start_ym", java.time.LocalDate.class),
                     rs.getObject("end_ym", java.time.LocalDate.class),
-                    rs.getString("role"),
-                    rs.getString("action"),
-                    rs.getString("result"),
+                    cipher.decrypt(rs.getString("role_enc")),
+                    cipher.decrypt(rs.getString("action_enc")),
+                    cipher.decrypt(rs.getString("result_enc")),
                     List.of(),
                     rs.getLong("revision"),
                     rs.getTimestamp("created_at").toInstant(),
@@ -103,18 +107,18 @@ public class ExperienceService {
     jdbc.update(
         """
         INSERT INTO experience
-        (id, member_id, title, content, start_ym, end_ym, role, action, result, source, created_at, updated_at, revision)
+        (id, member_id, title, content_enc, start_ym, end_ym, role_enc, action_enc, result_enc, source, created_at, updated_at, revision)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, 0)
         """,
         input.id().toString(),
         memberId,
         input.title(),
-        input.content(),
+        cipher.encrypt(input.content()),
         input.startYm(),
         input.endYm(),
-        input.role(),
-        input.action(),
-        input.result(),
+        cipher.encrypt(input.role()),
+        cipher.encrypt(input.action()),
+        cipher.encrypt(input.result()),
         now,
         now);
     replaceSkills(memberId, input.id().toString(), input.skills());
@@ -127,17 +131,17 @@ public class ExperienceService {
     int changed =
         jdbc.update(
             """
-            UPDATE experience SET title = ?, content = ?, start_ym = ?, end_ym = ?, role = ?,
-              action = ?, result = ?, updated_at = ?, revision = revision + 1
+            UPDATE experience SET title = ?, content_enc = ?, start_ym = ?, end_ym = ?, role_enc = ?,
+              action_enc = ?, result_enc = ?, updated_at = ?, revision = revision + 1
             WHERE member_id = ? AND id = ? AND revision = ? AND deleted_at IS NULL
             """,
             input.title(),
-            input.content(),
+            cipher.encrypt(input.content()),
             input.startYm(),
             input.endYm(),
-            input.role(),
-            input.action(),
-            input.result(),
+            cipher.encrypt(input.role()),
+            cipher.encrypt(input.action()),
+            cipher.encrypt(input.result()),
             Timestamp.from(clock.instant()),
             memberId,
             id.toString(),

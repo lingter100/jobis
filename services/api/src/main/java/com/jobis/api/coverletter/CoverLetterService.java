@@ -1,5 +1,6 @@
 package com.jobis.api.coverletter;
 
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -17,11 +18,14 @@ public class CoverLetterService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
   private final Clock clock;
+  // 문항·답변(items)은 DB에 암호문으로만 둔다. 쓸 때 잠그고 읽을 때 푼다 (ADR-0161)
+  private final PersonalDataCipher cipher;
 
-  public CoverLetterService(JdbcTemplate jdbc, ObjectMapper json, Clock clock) {
+  public CoverLetterService(JdbcTemplate jdbc, ObjectMapper json, Clock clock, PersonalDataCipher cipher) {
     this.jdbc = jdbc;
     this.json = json;
     this.clock = clock;
+    this.cipher = cipher;
   }
 
   public static final class Failure extends RuntimeException {
@@ -57,7 +61,7 @@ public class CoverLetterService {
   private CoverLetterView map(ResultSet r, int index) throws SQLException {
     return new CoverLetterView(r.getString("id"), String.valueOf(r.getLong("member_id")), r.getLong("revision"),
         r.getString("title"), r.getString("posting_ref"), r.getString("position_ref"),
-        json.readValue(r.getString("items_json"), new TypeReference<List<CoverLetterInput.Item>>() {}),
+        json.readValue(cipher.decrypt(r.getString("items_enc")), new TypeReference<List<CoverLetterInput.Item>>() {}),
         r.getTimestamp("created_at").toInstant(), r.getTimestamp("updated_at").toInstant());
   }
 
@@ -107,8 +111,8 @@ public class CoverLetterService {
     if (jdbc.queryForObject("SELECT COUNT(*) FROM cover_letter WHERE member_id=? AND deleted_at IS NULL", Integer.class, owner) >= 200)
       throw new Failure(409, "COVER_LETTER_LIMIT", "자기소개서는 200개까지 보관할 수 있습니다.");
     var now = Timestamp.from(clock.instant());
-    jdbc.update("INSERT INTO cover_letter(id,member_id,title,posting_ref,position_ref,items_json,item_count,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)",
-        input.id().toString(), owner, input.title(), input.jobPostingId(), input.positionId(), json.writeValueAsString(input.items()), input.items().size(), now, now);
+    jdbc.update("INSERT INTO cover_letter(id,member_id,title,posting_ref,position_ref,items_enc,item_count,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)",
+        input.id().toString(), owner, input.title(), input.jobPostingId(), input.positionId(), cipher.encrypt(json.writeValueAsString(input.items())), input.items().size(), now, now);
     return own(owner, input.id());
   }
 
@@ -119,8 +123,8 @@ public class CoverLetterService {
     var before = own(owner, id);
     if (before.revision() != input.revision()) throw conflict();
     if (same(before, input)) return before;
-    jdbc.update("UPDATE cover_letter SET title=?,posting_ref=?,position_ref=?,items_json=?,item_count=?,revision=revision+1,updated_at=? WHERE id=? AND member_id=?",
-        input.title(), input.jobPostingId(), input.positionId(), json.writeValueAsString(input.items()), input.items().size(), Timestamp.from(clock.instant()), id.toString(), owner);
+    jdbc.update("UPDATE cover_letter SET title=?,posting_ref=?,position_ref=?,items_enc=?,item_count=?,revision=revision+1,updated_at=? WHERE id=? AND member_id=?",
+        input.title(), input.jobPostingId(), input.positionId(), cipher.encrypt(json.writeValueAsString(input.items())), input.items().size(), Timestamp.from(clock.instant()), id.toString(), owner);
     return own(owner, id);
   }
 
@@ -130,6 +134,6 @@ public class CoverLetterService {
     if (own(owner, id).revision() != revision) throw conflict();
     var now = Timestamp.from(clock.instant());
     // 삭제된 ID를 재사용하지 못하도록 표지만 남기고 자소서 원문은 즉시 지운다.
-    jdbc.update("UPDATE cover_letter SET title='',posting_ref=NULL,position_ref=NULL,items_json='[]',item_count=0,deleted_at=?,updated_at=?,revision=revision+1 WHERE id=? AND member_id=?", now, now, id.toString(), owner);
+    jdbc.update("UPDATE cover_letter SET title='',posting_ref=NULL,position_ref=NULL,items_enc=?,item_count=0,deleted_at=?,updated_at=?,revision=revision+1 WHERE id=? AND member_id=?", cipher.encrypt("[]"), now, now, id.toString(), owner);
   }
 }

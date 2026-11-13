@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -39,6 +40,7 @@ class InquiryIntegrationTest {
 
   @Autowired MockMvc mockMvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
 
   private Cookie owner;
 
@@ -218,6 +220,17 @@ class InquiryIntegrationTest {
         .andExpect(content().bytes(PNG))
         .andExpect(header().string("X-Content-Type-Options", "nosniff"))
         .andExpect(header().string("Cache-Control", "private, no-store"));
+
+    // 문의 내용과 첨부 이미지는 DB에 암호문으로만 남는다 (ADR-0161).
+    String storedContent =
+        jdbc.queryForObject("SELECT content_enc FROM inquiry WHERE id = ?", String.class, id);
+    assertThat(storedContent).startsWith(cipher.currentCipherPrefix()).doesNotContain("문의 내용");
+    assertThat(cipher.decrypt(storedContent)).isEqualTo("문의 내용");
+    String storedImage =
+        jdbc.queryForObject(
+            "SELECT content_enc FROM inquiry_attachment WHERE id = ?", String.class, attachmentId);
+    assertThat(storedImage).startsWith(cipher.currentCipherPrefix());
+    assertThat(cipher.decryptBytes(storedImage)).isEqualTo(PNG);
   }
 
   @Test
@@ -260,10 +273,11 @@ class InquiryIntegrationTest {
             + "last_answered_at = CURRENT_TIMESTAMP WHERE id = ?",
         id);
     jdbc.update(
-        "INSERT INTO inquiry_message (inquiry_id, author_type, author_member_id, body, "
-            + "client_request_id, created_at) VALUES (?, 'ADMIN', ?, '확인해 볼게요.', ?, CURRENT_TIMESTAMP)",
+        "INSERT INTO inquiry_message (inquiry_id, author_type, author_member_id, body_enc, "
+            + "client_request_id, created_at) VALUES (?, 'ADMIN', ?, ?, ?, CURRENT_TIMESTAMP)",
         id,
         ownerId,
+        cipher.encrypt("확인해 볼게요."),
         UUID.randomUUID().toString());
 
     String requestId = UUID.randomUUID().toString();
@@ -298,6 +312,13 @@ class InquiryIntegrationTest {
         .andExpect(jsonPath("$.messages[1].id").value(messageId))
         .andExpect(jsonPath("$.messages[1].attachments[0].originalName").value("more.jpg"))
         .andExpect(jsonPath("$.messages[1].authorMemberId").doesNotExist());
+
+    // 대화 글도 DB에 암호문으로만 남는다 (ADR-0161).
+    String storedBody =
+        jdbc.queryForObject(
+            "SELECT body_enc FROM inquiry_message WHERE id = ?", String.class, messageId);
+    assertThat(storedBody).startsWith(cipher.currentCipherPrefix()).doesNotContain("궁금해요");
+    assertThat(cipher.decrypt(storedBody)).isEqualTo("추가로 궁금해요.");
   }
 
   @Test

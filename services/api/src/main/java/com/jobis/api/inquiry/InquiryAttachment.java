@@ -1,6 +1,8 @@
 package com.jobis.api.inquiry;
 
+import com.jobis.api.common.privacy.EncryptedBytesConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -26,7 +28,9 @@ public class InquiryAttachment {
   @Column(name = "message_id")
   private Long messageId;
 
-  @Column(nullable = false, columnDefinition = "MEDIUMBLOB")
+  /** 이미지 파일 내용. DB에는 다른 암호문과 같은 글자 형식으로 저장한다 (ADR-0161). */
+  @Convert(converter = EncryptedBytesConverter.class)
+  @Column(name = "content_enc", nullable = false, columnDefinition = "MEDIUMTEXT")
   private byte[] content;
 
   @Column(name = "original_name", nullable = false, length = 255)

@@ -34,7 +34,7 @@ class MaterialPreviewIntegrationTest {
     for(long id:new long[]{1,2}) jdbc.update("INSERT INTO app_member(id,email,nickname,role,status,terms_agreed_at,privacy_agreed_at,created_at,updated_at) VALUES(?,?,?,'USER','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,id+"@example.test","검증"+id);
     document=UUID.randomUUID().toString();answer=UUID.randomUUID().toString();material=UUID.randomUUID().toString();file=UUID.randomUUID().toString();
     var items=List.of(Map.of("id",answer,"question","질문","answer","  한글\r\n원문 😀  ","maxLength",0));
-    jdbc.update("INSERT INTO cover_letter(id,member_id,title,posting_ref,position_ref,items_json,item_count,revision,created_at,updated_at) VALUES(?,1,'초안','p','j',?,1,2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",document,json.writeValueAsString(items));
+    jdbc.update("INSERT INTO cover_letter(id,member_id,title,posting_ref,position_ref,items_enc,item_count,revision,created_at,updated_at) VALUES(?,1,'초안','p','j',?,1,2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",document,cipher.encrypt(json.writeValueAsString(items)));
     jdbc.update("INSERT INTO attachment_file(id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,created_at,updated_at,revision,upload_status) VALUES(?,1,'PROOF','proof.pdf','not-returned','application/pdf',3,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0,'READY')",file,"a".repeat(64));
     jdbc.update("INSERT INTO career_material(id,member_id,category,title,is_primary,current_file_id,revision,created_at,updated_at) VALUES(?,1,'TRANSCRIPT','성적증명서',false,?,3,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",material,file);
     jdbc.update("INSERT INTO career_material_file(member_id,material_id,file_id,version_number) VALUES(1,?,?,1)",material,file);

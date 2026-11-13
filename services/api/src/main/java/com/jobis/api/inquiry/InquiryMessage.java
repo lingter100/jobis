@@ -1,6 +1,8 @@
 package com.jobis.api.inquiry;
 
+import com.jobis.api.common.privacy.EncryptedStringConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -35,7 +37,9 @@ public class InquiryMessage {
   @Column(name = "author_member_id", nullable = false)
   private Long authorMemberId;
 
-  @Column(nullable = false, columnDefinition = "TEXT")
+  /** 글 내용. DB에는 암호문으로 저장한다 (ADR-0161). */
+  @Convert(converter = EncryptedStringConverter.class)
+  @Column(name = "body_enc", nullable = false, columnDefinition = "MEDIUMTEXT")
   private String body;
 
   @Column(name = "client_request_id", nullable = false, columnDefinition = "CHAR(36)")
