@@ -38,7 +38,7 @@ export function DownloadButton({
       </a>
       {showMeta && (
         <p className={cn(styles.downloadMeta, tone === "dark" && styles.metaDark)}>
-          Windows 64비트 · 시험 버전
+          Windows 64비트
         </p>
       )}
     </div>
