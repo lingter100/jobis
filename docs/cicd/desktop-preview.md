@@ -16,7 +16,7 @@ develop에 MR이 병합되면 기존 Jenkins가 웹 이미지를 만들고 백�
 - 앱 표식·package.json·파일명·latest JSON에 같은 버전을 넣고 Windows 파일 속성에는 `0.1.0.222`처럼 연결한다. Git의 버전 파일은 자동 커밋하지 않는다.
 - 같은 SHA의 Jenkins 재실행은 예약 번호와 검증된 exe를 재사용한다. `builtAt`과 파일 SHA256도 유지한다. 실패한 예약 번호는 다른 SHA에 돌려주지 않으므로 번호가 건너뛸 수 있다.
 - 문서 MR도 새 develop SHA이면 새 버전이 생긴다. 여러 MR을 Jenkins가 한 checkout으로 묶으면 실제로 빌드한 SHA에 한 버전을 배정한다.
-- `settings.mjs`의 기본값은 로컬 시험용이다. CI는 `JOBIS_DESKTOP_VERSION`으로 예약 값, 개발 환경 파일의 `GOOGLE_OAUTH_DESKTOP_CLIENT_ID`로 PC 로그인 client ID를 받아 컴파일 시 문자열로 고정하며 실행 PC 환경 변수로 바뀌지 않는다.
+- `settings.mjs`의 기본값은 로컬 시험용이다. CI는 `JOBIS_DESKTOP_VERSION`으로 예약 값, 개발 환경 파일의 `GOOGLE_OAUTH_DESKTOP_CLIENT_ID`와 `GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET`으로 PC 로그인 코드 교환 값을 받아 컴파일 시 문자열로 고정하며 실행 PC 환경 변수로 바뀌지 않는다. 후자는 공개 클라이언트 패키지에서 추출 가능하므로 서버 인증 비밀로 사용하지 않는다.
 
 ## 최초 서버 준비
 
