@@ -49,7 +49,7 @@ def central_structure():
     assert "FOREIGN KEY (member_id, application_id, run_id, payload_id, approval_id)" in tables["submission_record"][0]
     assert "execution_device" not in tables
     assert "device_id" not in tables["submission_approval"][1] and "device_id" not in tables["application_run"][1]
-    # 경험 본문은 암호문 컬럼으로만 둔다 (ADR-0161)
+    # 경험 본문은 암호문 컬럼으로만 둔다 (ADR-0165)
     assert tables["experience"][1]["result_enc"] == "MEDIUMTEXT"
     assert "content" not in tables["experience"][1] and "result" not in tables["experience"][1]
     assert "source_file_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin," in tables["experience"][0]
