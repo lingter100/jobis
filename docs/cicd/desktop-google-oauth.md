@@ -1,6 +1,6 @@
 # PC 앱 Google 로그인 설정
 
-관련 결정: [ADR-0167](../adr/0167-desktop-google-oauth-system-browser.md)
+관련 결정: [ADR-0168](../adr/0168-desktop-google-oauth-system-browser.md)
 
 PC 앱은 Google 로그인 화면을 Electron 안에 띄우지 않는다. 기본 시스템 브라우저에서 로그인하고 `127.0.0.1`의 임의 포트로 인가 코드를 받은 뒤 PKCE로 교환한다. 웹의 기존 OAuth client와 별도로 **데스크톱 앱** OAuth client가 필요하다.
 

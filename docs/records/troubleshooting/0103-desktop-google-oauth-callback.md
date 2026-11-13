@@ -3,7 +3,7 @@
 - **상태:** 해결
 - **날짜:** 2026-11-13
 - **영역:** desktop
-- **관련:** [ADR-0167](../../adr/0167-desktop-google-oauth-system-browser.md)
+- **관련:** [ADR-0168](../../adr/0168-desktop-google-oauth-system-browser.md)
 
 ## 증상
 
