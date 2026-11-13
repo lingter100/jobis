@@ -258,9 +258,9 @@ export function PetWidget() {
           type="button"
           className="pet-mini"
           onClick={() => setMode("full")}
-          title={scene.say ? `${scene.say.title} · ${scene.say.text}` : "다람쥐 펴기"}
+          title={scene.say ? `${scene.say.title} · ${scene.say.text}` : "비스람쥐 펴기"}
           aria-label={
-            scene.say ? `${scene.say.title}, ${scene.say.text}. 다람쥐 펴기` : "다람쥐 펴기"
+            scene.say ? `${scene.say.title}, ${scene.say.text}. 비스람쥐 펴기` : "비스람쥐 펴기"
           }
         >
           <span
@@ -310,7 +310,7 @@ export function PetWidget() {
             ref={host}
             className={`st-${motion}`}
             role="img"
-            aria-label="Jobis 다람쥐"
+            aria-label="Jobis 비스람쥐"
             dangerouslySetInnerHTML={{ __html: SQUIRREL_SVG }}
           />
           {(motion === "check" || motion === "done") && (
