@@ -415,9 +415,8 @@ function Intro() {
           D-9
         </span>
         <p className={cn(styles.sticky, styles.pop)} style={at(4.6)}>
-          자소서_최종_
-          <br />
-          진짜최종.hwp
+          <span>자소서_최종_</span>
+          <strong>진짜최종.hwp</strong>
         </p>
         <span className={cn(styles.stamp, styles.stampIn)} style={at(5.2)}>
           마감
