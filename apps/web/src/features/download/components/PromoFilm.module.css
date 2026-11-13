@@ -189,14 +189,14 @@
 /* 서류 더미에 테이프로 붙인 메모지 */
 .sticky {
   position: absolute;
-  top: 352px;
-  left: 352px;
+  top: 330px;
+  left: 389px;
   display: grid;
   align-content: center;
   gap: 5px;
-  width: 128px;
-  height: 92px;
-  padding: 12px 15px;
+  width: 108px;
+  aspect-ratio: 1;
+  padding: 12px 9px;
   border: 1px solid #ebdfb7;
   border-radius: 3px;
   background: #fff7dc;
@@ -204,8 +204,9 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
+  text-align: center;
   box-shadow: 1px 6px 10px -5px rgb(56 46 24 / 27%);
-  transform: rotate(-4deg);
+  transform: rotate(-6deg);
 }
 
 .sticky strong {
