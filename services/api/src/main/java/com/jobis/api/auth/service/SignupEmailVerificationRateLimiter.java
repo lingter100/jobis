@@ -59,6 +59,18 @@ public class SignupEmailVerificationRateLimiter {
     trimOldestKeys();
   }
 
+  /**
+   * 메일을 보내지 못한 요청을 이메일 기준 기록에서 뺀다. 같은 이메일은 재요청 대기 중에 다시 통과하지 못하므로 마지막
+   * 기록이 곧 방금 실패한 요청이다. 접속 주소 기준 기록은 남긴다.
+   */
+  public synchronized void releaseEmailAttempt(String normalizedEmail) {
+    String emailKey = "email:" + tokenService.hash(normalizedEmail);
+    Deque<Instant> emailAttempts = attempts.get(emailKey);
+    if (emailAttempts == null) return;
+    emailAttempts.pollLast();
+    if (emailAttempts.isEmpty()) attempts.remove(emailKey);
+  }
+
   private Deque<Instant> activeAttempts(String key, Instant cutoff) {
     Deque<Instant> values = attempts.computeIfAbsent(key, ignored -> new ArrayDeque<>());
     while (!values.isEmpty() && !values.peekFirst().isAfter(cutoff)) {

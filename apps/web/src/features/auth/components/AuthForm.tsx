@@ -14,6 +14,42 @@ import { GoogleSignInButton } from "@/features/auth/components/GoogleSignInButto
 
 type AuthMode = "login" | "signup";
 
+/** 가입은 이메일 확인과 약관 동의를 먼저 하고, 인증 링크를 연 뒤 나머지 정보를 입력한다. */
+type SignupStep = "email" | "details";
+
+const SIGNUP_CONSENT_KEY = "jobis:signup-consent-at";
+const SIGNUP_CONSENT_LIFETIME_MS = 60 * 60 * 1000;
+
+/**
+ * 첫 단계에서 약관에 동의한 시각을 이 브라우저에 잠시 남긴다. 메일의 인증 링크는 새 창에서 열리므로, 같은 브라우저에서
+ * 열면 약관을 다시 묻지 않기 위해서다. 다른 기기에서 열면 기록이 없어 둘째 단계에서 다시 동의를 받는다. 이메일은 남기지
+ * 않는다.
+ */
+function rememberSignupConsent() {
+  try {
+    window.localStorage.setItem(SIGNUP_CONSENT_KEY, String(Date.now()));
+  } catch {
+    // 저장소를 쓸 수 없으면 둘째 단계에서 다시 동의를 받는다.
+  }
+}
+
+function hasRecentSignupConsent() {
+  try {
+    const agreedAt = Number(window.localStorage.getItem(SIGNUP_CONSENT_KEY));
+    return agreedAt > 0 && Date.now() - agreedAt < SIGNUP_CONSENT_LIFETIME_MS;
+  } catch {
+    return false;
+  }
+}
+
+function forgetSignupConsent() {
+  try {
+    window.localStorage.removeItem(SIGNUP_CONSENT_KEY);
+  } catch {
+    // 지우지 못해도 한 시간 뒤에는 쓰이지 않는다.
+  }
+}
+
 export function AuthForm() {
   const router = useRouter();
   const { googleAuthenticate, login, signup, status, user } = useAuth();
@@ -26,6 +62,8 @@ export function AuthForm() {
   const [linkPassword, setLinkPassword] = useState("");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleSignupCredential, setGoogleSignupCredential] = useState<string | null>(null);
+  const [signupStep, setSignupStep] = useState<SignupStep>("email");
+  const [signupConsentGiven, setSignupConsentGiven] = useState(false);
   const [signupEmail, setSignupEmail] = useState("");
   const [signupVerificationToken, setSignupVerificationToken] = useState("");
   const [signupVerificationPending, setSignupVerificationPending] = useState(false);
@@ -57,9 +95,11 @@ export function AuthForm() {
       (result) => {
         if (!active) return;
         setMode("signup");
+        setSignupStep("details");
         setErrorMessage("");
         setSignupEmail(result.email);
         setSignupVerificationToken(token);
+        setSignupConsentGiven(hasRecentSignupConsent());
         setSignupVerificationMessage("이메일 인증이 확인되었습니다. 나머지 정보를 입력해 주세요.");
         setSignupVerificationPending(false);
       },
@@ -334,10 +374,19 @@ export function AuthForm() {
     setSignupVerificationMessage("");
     setSignupVerificationPending(true);
     try {
-      await authApi.requestSignupEmailVerification(email);
+      const result = await authApi.requestSignupEmailVerification(email);
+      rememberSignupConsent();
+      if (result.verificationRequired === false) {
+        // 서버가 가입 전 이메일 인증을 요구하지 않으면 메일 없이 바로 나머지 정보를 받는다.
+        setSignupEmail(email);
+        setSignupVerificationToken("");
+        setSignupConsentGiven(true);
+        setSignupStep("details");
+        return;
+      }
       // 가입 여부는 화면에 알리지 않는다. 이미 가입된 이메일에는 로그인 안내 메일이 간다 (ADR-0164)
       setSignupVerificationMessage(
-        "메일을 보냈습니다. 메일함을 확인해 주세요. 이미 가입된 이메일이면 인증 링크 대신 로그인 안내가 도착합니다.",
+        "메일을 보냈습니다. 메일의 링크를 열어 나머지 정보를 입력해 주세요. 이미 가입된 이메일이면 인증 링크 대신 로그인 안내가 도착합니다.",
       );
     } catch (error) {
       setErrorMessage(
@@ -354,8 +403,9 @@ export function AuthForm() {
     event.preventDefault();
     setErrorMessage("");
     setAdminLoginRequired(false);
-    if (mode === "signup" && !signupVerificationToken) {
-      setErrorMessage("이메일 인증을 완료한 뒤 회원가입해 주세요.");
+    if (mode === "signup" && signupStep === "email") {
+      // 첫 단계의 제출은 가입이 아니라 인증 메일 요청이다. 약관 동의는 체크 상자의 필수 검사가 먼저 막는다.
+      await requestSignupEmailVerification();
       return;
     }
     setPending(true);
@@ -367,12 +417,13 @@ export function AuthForm() {
           email: signupEmail,
           password: String(form.get("password") || ""),
           nickname: String(form.get("nickname") || ""),
-          termsAgreed: form.get("termsAgreed") === "on",
-          privacyAgreed: form.get("privacyAgreed") === "on",
+          termsAgreed: signupConsentGiven || form.get("termsAgreed") === "on",
+          privacyAgreed: signupConsentGiven || form.get("privacyAgreed") === "on",
           emailVerificationToken: signupVerificationToken,
           realName: String(form.get("realName") || "").trim(),
           phoneNumber: String(form.get("phoneNumber") || "").trim(),
         });
+        forgetSignupConsent();
       } else {
         await login({
           email: String(form.get("email") || ""),
@@ -391,6 +442,24 @@ export function AuthForm() {
       setPending(false);
     }
   };
+
+  const signupEmailStep = mode === "signup" && signupStep === "email";
+  const signupDetailsStep = mode === "signup" && signupStep === "details";
+
+  const restartSignup = () => {
+    setSignupStep("email");
+    setSignupEmail("");
+    setSignupVerificationToken("");
+    setSignupVerificationMessage("");
+    setSignupConsentGiven(false);
+    setErrorMessage("");
+    forgetSignupConsent();
+    window.history.replaceState({}, "", ROUTES.auth);
+  };
+
+  const submitLabel =
+    mode === "login" ? "로그인" : signupEmailStep ? "인증 메일 보내기" : "가입하고 로그인";
+  const busy = pending || signupVerificationPending;
 
   return (
     <section className="mx-auto w-full max-w-[380px]">
@@ -426,12 +495,92 @@ export function AuthForm() {
         <p className="mt-1.5 text-[13px] leading-6 text-[#5c5e68]">
           {mode === "login"
             ? "이메일·비밀번호 또는 연결한 Google 계정으로 로그인하세요."
-            : "이메일 인증을 완료한 뒤 회원가입하세요."}
+            : signupStep === "email"
+              ? "이메일을 먼저 확인한 뒤 나머지 정보를 입력합니다."
+              : "나머지 정보를 입력하면 가입이 끝납니다."}
         </p>
       </div>
 
       <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
-        {mode === "signup" && (
+        {mode === "login" && (
+          <>
+            <GoogleSignInButton
+              action="login"
+              disabled={pending || status === "loading"}
+              onCredential={handleGoogleCredential}
+              onUnavailable={setErrorMessage}
+            />
+
+            <div className="flex items-center gap-3 text-xs text-[#8a8c95]" aria-hidden="true">
+              <span className="h-px flex-1 bg-[#ececea]" />
+              <span>또는 이메일로 계속</span>
+              <span className="h-px flex-1 bg-[#ececea]" />
+            </div>
+          </>
+        )}
+
+        {signupDetailsStep ? (
+          <div className="border-b border-[#f0f0ee] pb-4">
+            <label className="block text-[13px] font-medium text-[#5c5e68]">
+              이메일
+              <Input
+                name="email"
+                type="email"
+                autoComplete="email"
+                readOnly
+                value={signupEmail}
+                className="mt-1.5 h-9 bg-white"
+              />
+            </label>
+            <div className="mt-3 flex items-center justify-between gap-3">
+              {signupVerificationToken ? (
+                <p role="status" className="text-[13px] font-medium text-[#1f7a63]">
+                  이메일 인증 완료
+                </p>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                className="text-xs font-medium text-[#0e7596] hover:underline"
+                onClick={restartSignup}
+              >
+                다른 이메일 사용
+              </button>
+            </div>
+          </div>
+        ) : (
+          <label className="block text-[13px] font-medium text-[#5c5e68]">
+            이메일
+            {mode === "signup" ? (
+              <Input
+                key="signup-email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={255}
+                required
+                value={signupEmail}
+                onChange={(event) => setSignupEmail(event.target.value)}
+                className="mt-1.5 h-9"
+                placeholder="name@example.com"
+              />
+            ) : (
+              <Input
+                key="login-email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={255}
+                required
+                className="mt-1.5 h-9"
+                placeholder="name@example.com"
+              />
+            )}
+          </label>
+        )}
+
+        {signupDetailsStep && (
           <label className="block text-[13px] font-medium text-[#5c5e68]">
             닉네임
             <Input
@@ -446,9 +595,54 @@ export function AuthForm() {
           </label>
         )}
 
-        {mode === "signup" && <IdentityFields />}
+        {signupDetailsStep && <IdentityFields />}
 
-        {mode === "signup" && (
+        {!signupEmailStep && (
+          <label className="block text-[13px] font-medium text-[#5c5e68]">
+            <span className="flex items-center justify-between gap-3">
+              <span>비밀번호</span>
+              {mode === "login" && (
+                <span className="flex gap-3 font-normal">
+                  <Link href={ROUTES.findEmail} className="text-[#0e7596] hover:underline">
+                    아이디 찾기
+                  </Link>
+                  <Link href={ROUTES.forgotPassword} className="text-[#0e7596] hover:underline">
+                    비밀번호 찾기
+                  </Link>
+                </span>
+              )}
+            </span>
+            <div className="relative mt-1.5">
+              <Input
+                name="password"
+                aria-label="비밀번호"
+                type={passwordVisible ? "text" : "password"}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                minLength={8}
+                maxLength={64}
+                required
+                className="h-9 pr-10"
+                placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
+              />
+              <button
+                type="button"
+                aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 보기"}
+                aria-pressed={passwordVisible}
+                onClick={() => setPasswordVisible((value) => !value)}
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-[#8a8c95] hover:text-[#1c1d22] focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                {passwordVisible ? (
+                  <EyeOff aria-hidden className="size-4" />
+                ) : (
+                  <Eye aria-hidden className="size-4" />
+                )}
+              </button>
+            </div>
+          </label>
+        )}
+
+        {/* 첫 단계에서 동의한 브라우저에서는 다시 묻지 않는다. 인증 링크를 다른 기기에서 열었으면 여기서 받는다. */}
+        {(signupEmailStep || (signupDetailsStep && !signupConsentGiven)) && (
           <div className="space-y-2.5 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-3 text-[13px] text-[#5c5e68]">
             <label className="flex items-start gap-2">
               <input
@@ -477,131 +671,11 @@ export function AuthForm() {
           </div>
         )}
 
-        {mode === "login" && (
-          <>
-            <GoogleSignInButton
-              action="login"
-              disabled={pending || status === "loading"}
-              onCredential={handleGoogleCredential}
-              onUnavailable={setErrorMessage}
-            />
-
-            <div className="flex items-center gap-3 text-xs text-[#8a8c95]" aria-hidden="true">
-              <span className="h-px flex-1 bg-[#ececea]" />
-              <span>또는 이메일로 계속</span>
-              <span className="h-px flex-1 bg-[#ececea]" />
-            </div>
-          </>
+        {mode === "signup" && signupVerificationMessage && (
+          <p role="status" className="text-[13px] leading-5 text-[#1f7a63]">
+            {signupVerificationMessage}
+          </p>
         )}
-
-        {mode === "signup" ? (
-          <div className="border-y border-[#f0f0ee] py-4">
-            <label className="block text-[13px] font-medium text-[#5c5e68]">
-              이메일
-              <Input
-                name="email"
-                type="email"
-                autoComplete="email"
-                maxLength={255}
-                required
-                readOnly={Boolean(signupVerificationToken)}
-                value={signupEmail}
-                onChange={(event) => setSignupEmail(event.target.value)}
-                className="mt-1.5 h-9 bg-white"
-                placeholder="name@example.com"
-              />
-            </label>
-            {signupVerificationToken ? (
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <p role="status" className="text-[13px] font-medium text-[#1f7a63]">
-                  이메일 인증 완료
-                </p>
-                <button
-                  type="button"
-                  className="text-xs font-medium text-[#0e7596] hover:underline"
-                  onClick={() => {
-                    setSignupEmail("");
-                    setSignupVerificationToken("");
-                    setSignupVerificationMessage("");
-                    window.history.replaceState({}, "", ROUTES.auth);
-                  }}
-                >
-                  다른 이메일 사용
-                </button>
-              </div>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={signupVerificationPending || !signupEmail.trim()}
-                className="mt-3 h-9 w-full"
-                onClick={requestSignupEmailVerification}
-              >
-                {signupVerificationPending ? "인증 메일 전송 중..." : "인증 메일 보내기"}
-              </Button>
-            )}
-            {signupVerificationMessage && (
-              <p role="status" className="mt-3 text-[13px] leading-5 text-[#1f7a63]">
-                {signupVerificationMessage}
-              </p>
-            )}
-          </div>
-        ) : (
-          <label className="block text-[13px] font-medium text-[#5c5e68]">
-            이메일
-            <Input
-              name="email"
-              type="email"
-              autoComplete="email"
-              maxLength={255}
-              required
-              className="mt-1.5 h-9"
-              placeholder="name@example.com"
-            />
-          </label>
-        )}
-
-        <label className="block text-[13px] font-medium text-[#5c5e68]">
-          <span className="flex items-center justify-between gap-3">
-            <span>비밀번호</span>
-            {mode === "login" && (
-              <span className="flex gap-3 font-normal">
-                <Link href={ROUTES.findEmail} className="text-[#0e7596] hover:underline">
-                  아이디 찾기
-                </Link>
-                <Link href={ROUTES.forgotPassword} className="text-[#0e7596] hover:underline">
-                  비밀번호 찾기
-                </Link>
-              </span>
-            )}
-          </span>
-          <div className="relative mt-1.5">
-            <Input
-              name="password"
-              aria-label="비밀번호"
-              type={passwordVisible ? "text" : "password"}
-              autoComplete={mode === "signup" ? "new-password" : "current-password"}
-              minLength={8}
-              maxLength={64}
-              required
-              className="h-9 pr-10"
-              placeholder={mode === "signup" ? "영문·숫자·특수문자 포함 8~64자" : "비밀번호"}
-            />
-            <button
-              type="button"
-              aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 보기"}
-              aria-pressed={passwordVisible}
-              onClick={() => setPasswordVisible((value) => !value)}
-              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-[#8a8c95] hover:text-[#1c1d22] focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              {passwordVisible ? (
-                <EyeOff aria-hidden className="size-4" />
-              ) : (
-                <Eye aria-hidden className="size-4" />
-              )}
-            </button>
-          </div>
-        </label>
 
         {errorMessage && (
           <p
@@ -629,23 +703,8 @@ export function AuthForm() {
           </p>
         )}
 
-        <Button
-          type="submit"
-          disabled={
-            pending ||
-            signupVerificationPending ||
-            status === "loading" ||
-            (mode === "signup" && !signupVerificationToken)
-          }
-          className="h-9 w-full"
-        >
-          {pending
-            ? "처리 중..."
-            : mode === "login"
-              ? "로그인"
-              : signupVerificationToken
-                ? "가입하고 로그인"
-                : "이메일 인증 후 가입"}
+        <Button type="submit" disabled={busy || status === "loading"} className="h-9 w-full">
+          {busy ? (signupEmailStep ? "인증 메일 전송 중..." : "처리 중...") : submitLabel}
         </Button>
       </form>
     </section>

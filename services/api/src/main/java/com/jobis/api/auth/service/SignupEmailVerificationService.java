@@ -48,6 +48,9 @@ public class SignupEmailVerificationService {
   }
 
   public RequestResult request(String requestedEmail, String remoteAddress) {
+    // 가입 전 인증이 필수가 아니면 메일을 보내지 않는다. 가입 API도 이때는 인증 토큰을 보지 않으므로, 화면이 메일을
+    // 기다리지 않고 바로 가입 정보를 받게 알려 준다. 이메일을 조회하지 않아 가입 여부는 드러나지 않는다.
+    if (!properties.signupRequired()) return RequestResult.notRequired();
     if (!properties.enabled()) throw unavailable();
     String email = normalizeEmail(requestedEmail);
     rateLimiter.check(email, remoteAddress);
@@ -64,14 +67,18 @@ public class SignupEmailVerificationService {
         sender.sendSignup(pending.email(), pending.rawToken());
       }
     } catch (RuntimeException exception) {
-      transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
+      // 보내지 못한 요청은 이메일 기준 재요청 대기·시간당 횟수에서 뺀다. 서버의 발송 장애로 사용자가 막히지 않고,
+      // 오류가 요청 제한(429)으로 바뀌어 원인이 가려지지 않게 한다. 접속 주소 기준 횟수는 그대로 두어, 장애 중
+      // 반복 요청이 메일 서버 연결을 계속 만들지 못하게 한다. 가입된 이메일도 같은 경로라 응답은 여전히 같다.
+      transaction.executeWithoutResult(status -> discard(pending.tokenHash()));
+      rateLimiter.releaseEmailAttempt(email);
       throw exception instanceof AuthException ? exception : unavailable();
     }
     if (registered) {
       // 보내지 않은 인증 토큰은 쓸 일이 없으므로 바로 무효화한다.
       transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
     }
-    return new RequestResult(pending.expiresAt(), pending.resendAvailableAt());
+    return new RequestResult(true, pending.expiresAt(), pending.resendAvailableAt());
   }
 
   @Transactional(readOnly = true)
@@ -162,6 +169,11 @@ public class SignupEmailVerificationService {
             });
   }
 
+  /** 메일로 나가지 않은 토큰은 쓸 수 없으므로 기록째 지운다. 남겨 두면 재요청 대기와 시간당 횟수에 잡힌다. */
+  private void discard(String tokenHash) {
+    verificationRepository.findByTokenHash(tokenHash).ifPresent(verificationRepository::delete);
+  }
+
   private static String normalizeEmail(String email) {
     return email.trim().toLowerCase(Locale.ROOT);
   }
@@ -194,7 +206,13 @@ public class SignupEmailVerificationService {
         "인증 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요.");
   }
 
-  public record RequestResult(Instant expiresAt, Instant resendAvailableAt) {}
+  public record RequestResult(
+      boolean verificationRequired, Instant expiresAt, Instant resendAvailableAt) {
+
+    static RequestResult notRequired() {
+      return new RequestResult(false, null, null);
+    }
+  }
 
   private record PendingVerification(
       String email,

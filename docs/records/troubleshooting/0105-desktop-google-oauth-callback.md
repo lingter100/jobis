@@ -1,4 +1,4 @@
-# TS-0103: PC 앱 Google OAuth 콜백 단절
+# TS-0105: PC 앱 Google OAuth 콜백 단절
 
 - **상태:** 해결
 - **날짜:** 2026-11-13

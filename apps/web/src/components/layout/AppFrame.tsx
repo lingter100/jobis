@@ -218,10 +218,20 @@ function HistoryButtons() {
   useEffect(() => {
     const navigation = (window as unknown as { navigation?: NavigationLike }).navigation;
     if (!navigation) return;
+    let active = true;
     const sync = () => setCan({ back: navigation.canGoBack, forward: navigation.canGoForward });
+    // Next.js는 주소를 바꾸는 history 호출을 React의 useInsertionEffect 안에서 하고, 이 이벤트는 그 호출 도중에
+    // 바로 온다. 그 자리에서 상태를 바꾸면 React가 오류로 알리므로 호출이 끝난 뒤에 반영한다.
+    const syncLater = () =>
+      queueMicrotask(() => {
+        if (active) sync();
+      });
     sync();
-    navigation.addEventListener("currententrychange", sync);
-    return () => navigation.removeEventListener("currententrychange", sync);
+    navigation.addEventListener("currententrychange", syncLater);
+    return () => {
+      active = false;
+      navigation.removeEventListener("currententrychange", syncLater);
+    };
   }, [pathname]);
   const button =
     "grid size-7 place-items-center rounded-[5px] text-[#5c5e68] hover:bg-[#ebebe8] hover:text-[#1c1d22] disabled:text-[#c4c5cb] disabled:hover:bg-transparent";
