@@ -5,4 +5,9 @@ export const VERSION =
   typeof __JOBIS_DESKTOP_VERSION__ === "string"
     ? __JOBIS_DESKTOP_VERSION__
     : "0.1.0-preview.221";
+// OAuth client ID는 공개 식별자지만 실행 PC 환경에서 바뀌지 않도록 패키징 시 고정한다.
+export const GOOGLE_DESKTOP_CLIENT_ID =
+  typeof __JOBIS_GOOGLE_DESKTOP_CLIENT_ID__ === "string"
+    ? __JOBIS_GOOGLE_DESKTOP_CLIENT_ID__
+    : "";
 export const PRODUCT_NAME = "Jobis Web Preview";

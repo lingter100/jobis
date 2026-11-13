@@ -1,11 +1,13 @@
-import { app, BrowserWindow, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
-import { PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
+import { GOOGLE_DESKTOP_CLIENT_ID, PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
 import { isReleasePath } from "./release-path.mjs";
 import { startAutomationHost } from "./automation-host.mjs";
 import { createSessionBootstrap } from "./session-bootstrap.mjs";
+import { createGoogleOAuthController } from "./google-oauth.mjs";
+import { registerGoogleOAuthIpc } from "./google-oauth-ipc.mjs";
 
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
@@ -31,7 +33,7 @@ let pet, tray, leaving = false;
 // 작업 표시줄 알림 영역 아이콘 (apps/web/src/app/icon.png을 32px로 줄인 것)
 const TRAY_ICON = "data:image/png;base64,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";
 const petWanted = !testPath && (!smoke || process.argv.includes("--jobis-pet"));
-let automation, quitting = false;
+let automation, googleOAuth, unregisterGoogleOAuthIpc, quitting = false;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -98,6 +100,16 @@ if (!app.requestSingleInstanceLock()) {
           sandbox: true,
           webSecurity: true,
         },
+      });
+      googleOAuth = createGoogleOAuthController({
+        clientId: GOOGLE_DESKTOP_CLIENT_ID,
+        openExternal: (url) => shell.openExternal(url),
+      });
+      unregisterGoogleOAuthIpc = registerGoogleOAuthIpc({
+        ipcMain,
+        getWindow: () => window,
+        controller: googleOAuth,
+        origin: WEB_ORIGIN,
       });
       window.webContents.setWindowOpenHandler(({ url }) => {
         if (!smoke && isExternalWebUrl(url)) void shell.openExternal(url);
@@ -239,7 +251,12 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1);
     });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => { leaving = true; });
+  app.on("before-quit", () => {
+    leaving = true;
+    googleOAuth?.cancel();
+    unregisterGoogleOAuthIpc?.();
+    unregisterGoogleOAuthIpc = undefined;
+  });
   app.on("before-quit", event => {
     if (quitting || !automation) return;
     event.preventDefault(); quitting = true;
