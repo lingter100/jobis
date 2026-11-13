@@ -61,7 +61,11 @@ class WebActionMaterialResolverTest {
     verifyNoInteractions(gateway);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
     // 다른 구분의 같은 이름 필드나 배정되지 않은 이력은 연결 정보만으로 고르지 않는다.
+    // 선택 칸은 묻지 않고 자료 없음으로, 필수 칸은 확인 필요로 끝낸다.
     assertThatThrownBy(()->resolver.select(field,materials,"profile:"+row,new WebActionSourceInput.FieldHint(null,"활동","jobTitle"),value->{}))
+        .hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    var requiredField=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급","required",true),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(requiredField,materials,"profile:"+row,new WebActionSourceInput.FieldHint(null,"활동","jobTitle"),value->{}))
         .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     assertThatThrownBy(()->resolver.select(field,materials,null,hint,value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
   }
@@ -73,7 +77,7 @@ class WebActionMaterialResolverTest {
     var hint=new WebActionSourceInput.FieldHint(null,"교육","description");
     // 배정 이력에 설명 필드가 없으면 교육명이나 저장 문답으로 대신 채우지 않는다.
     assertThatThrownBy(()->resolver.select(area,List.of(name,answer),"profile:"+row,hint,value->{throw new AssertionError("No model request expected");}))
-        .hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+        .hasMessage("WEB_ACTION_MATERIAL_MISSING");
     var description=boundProfile(row,"description","교육 · 승인 교육 · 교육 내용","private-description");
     assertThat(resolver.select(area,List.of(name,description,answer),"profile:"+row,hint,value->{throw new AssertionError("No model request expected");}))
         .isSameAs(description);

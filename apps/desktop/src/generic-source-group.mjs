@@ -33,7 +33,13 @@ function sourceInstructions(owner,values){
     const parent=node.parentElement;if(!parent||parent.closest('input,textarea,select,option,[contenteditable],script,style,noscript,[role="listbox"],[role="option"],datalist,output,[role="status"]')||
       !parent.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
     const text=node.textContent.replace(/\s+/g,' ').trim();if(!text)continue;
-    if(values.some(value=>text===value||value.length>=3&&text.includes(value))){reasons.push('EXISTING_VALUE_IN_TEXT');continue;}
+    const existing=values.find(value=>text===value||value.length>=3&&text.includes(value));
+    if(existing){
+      // 입력값과 겹치는 글자는 내보내지 않는다. 다만 단추·선택지의 글자나 한두 글자짜리 우연한 일치(석차 '3'과 단추 '3')는
+      // 안내문이 아니므로 '안내를 다 읽지 못함'으로 보지 않는다(2026-11-14 윈스 2단계 경력 배정 중단).
+      if(existing.length>=3&&!parent.closest('button,a,[role="button"],[role="radio"],[role="tab"],[role="combobox"],[role="checkbox"]'))reasons.push('EXISTING_VALUE_IN_TEXT');
+      continue;
+    }
     if(texts.includes(text))continue;
     total+=text.length+(texts.length?1:0);
     if(text.length>1000||total>8000){reasons.push('INSTRUCTION_LIMIT');continue;}
