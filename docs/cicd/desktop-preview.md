@@ -16,7 +16,7 @@ develop에 MR이 병합되면 기존 Jenkins가 웹 이미지를 만들고 백�
 - 앱 표식·package.json·파일명·latest JSON에 같은 버전을 넣고 Windows 파일 속성에는 `0.1.0.222`처럼 연결한다. Git의 버전 파일은 자동 커밋하지 않는다.
 - 같은 SHA의 Jenkins 재실행은 예약 번호와 검증된 exe를 재사용한다. `builtAt`과 파일 SHA256도 유지한다. 실패한 예약 번호는 다른 SHA에 돌려주지 않으므로 번호가 건너뛸 수 있다.
 - 문서 MR도 새 develop SHA이면 새 버전이 생긴다. 여러 MR을 Jenkins가 한 checkout으로 묶으면 실제로 빌드한 SHA에 한 버전을 배정한다.
-- `settings.mjs`의 기본값은 로컬 시험용이다. CI는 `JOBIS_DESKTOP_VERSION`으로 예약 값을 받아 컴파일 시 문자열로 고정하며 실행 PC 환경 변수로 바뀌지 않는다.
+- `settings.mjs`의 기본값은 로컬 시험용이다. CI는 `JOBIS_DESKTOP_VERSION`으로 예약 값, 개발 환경 파일의 `GOOGLE_OAUTH_DESKTOP_CLIENT_ID`와 `GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET`으로 PC 로그인 코드 교환 값을 받아 컴파일 시 문자열로 고정하며 실행 PC 환경 변수로 바뀌지 않는다. 후자는 공개 클라이언트 패키지에서 추출 가능하므로 서버 인증 비밀로 사용하지 않는다.
 
 ## 최초 서버 준비
 
@@ -37,7 +37,7 @@ bash infra/desktop/prepare.sh "$REVISION"
 bash infra/desktop/publish.sh "$REVISION"
 ```
 
-준비 결과는 `apps/desktop/release/web-preview/`에 복사되어 Jenkins artifact로 보관한다. 별도 검증 환경은 `JOBIS_DESKTOP_STATE_DIR`로 예약 상태를 분리한다. 이 변수와 빌드 전용 입력은 루트 `.env.example`에 설명하며 런타임 dev/prod 환경 파일에 넣지 않는다.
+준비 결과는 `apps/desktop/release/web-preview/`에 복사되어 Jenkins artifact로 보관한다. 별도 검증 환경은 `JOBIS_DESKTOP_STATE_DIR`로 예약 상태를 분리한다. 이 변수와 빌드 전용 입력은 루트 `.env.example`에 설명한다. 데스크톱 OAuth client ID는 API audience 검증에도 필요하므로 `/etc/jobis/dev.env`와 `/etc/jobis/prod.env`에 두며, [PC 앱 Google 로그인 설정](desktop-google-oauth.md)을 따른다.
 
 ## 실패와 복구
 
@@ -49,6 +49,6 @@ bash infra/desktop/publish.sh "$REVISION"
 
 ## 검증과 한계
 
-`python3 -m unittest discover -s infra/desktop -p 'test_*.py'`는 버전 재사용·동시 예약·상태 손상·파일 변조·배포 SHA·역전 게시·HTTP 실패 후 복구를 검사한다. Node 버전 주입/정적 경로 검사는 빌드 컨테이너에서도 실행한다. Windows에서는 `version-smoke.mjs`, `smoke.mjs` 및 실제 portable 실행을 별도로 확인한다.
+`python3 -m unittest discover -s infra/desktop -p 'test_*.py'`는 버전 재사용·동시 예약·상태 손상·파일 변조·배포 SHA·역전 게시·HTTP 실패 후 복구를 검사한다. Node 버전 주입/정적 경로와 Google OAuth PKCE·loopback·IPC 검사는 빌드 컨테이너에서도 실행한다. Windows에서는 `version-smoke.mjs`, `smoke.mjs` 및 실제 portable 실행을 별도로 확인한다.
 
 이 자동화는 새 파일 생성·게시까지다. 사용자 PC에서 설치나 실행 중인 파일 교체를 자동으로 하지 않는다. 기존 앱은 `/auto-apply/`에서 최신 정보를 읽어 다운로드 버튼을 표시한다. 코드 서명과 실제 지원서 입력/제출 성공은 포함하지 않는다.

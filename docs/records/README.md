@@ -127,6 +127,7 @@
 | [TS-0102](troubleshooting/0102-ci-disk-full.md) | 빌드 서버 디스크 가득 참으로 develop 빌드 실패 | infra | 해결 |
 | [TS-0103](troubleshooting/0103-signup-mail-not-sent-no-log.md) | 가입 인증 메일이 발송되지 않고 원인이 로그에 남지 않던 문제 | api | 진행 중 |
 | [TS-0104](troubleshooting/0104-signup-link-csrf-token-mismatch.md) | 다른 기기에서 연 가입 인증 링크가 접근 권한 없음으로 실패 | web | 진행 중 |
+| [TS-0105](troubleshooting/0105-desktop-google-oauth-callback.md) | PC 앱 Google OAuth 콜백 단절 | desktop | 해결 |
 
 ## 실험
 

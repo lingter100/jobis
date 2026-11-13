@@ -187,10 +187,12 @@
 | [0158 · paused-form-manual-handoff](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
 | [0159](0159-desktop-app-frame-and-companion.md) | 데스크톱 앱 화면 구조와 진행 알림 상주 방식 | 승인 |
 | [0160](0160-gpu-model-keepalive.md) | GPU 모델 감독기·작업자의 자동 재시작 | 승인 |
-| [0161](0161-app-google-login-system-browser.md) | PC 앱의 구글 로그인을 시스템 브라우저와 일회용 코드로 연결 | 제안 |
+| [0161](0161-app-google-login-system-browser.md) | PC 앱의 구글 로그인을 시스템 브라우저와 일회용 코드로 연결 | 대체됨 (ADR-0168) |
 | [0162](0162-app-only-work-web-download.md) | 작업은 PC 앱에서만 하고 웹은 앱 다운로드를 안내 | 승인 |
 | [0163](0163-pii-column-encryption.md) | 개인정보 컬럼 암호화와 키 관리 | 승인 |
 | [0164](0164-login-failure-response-and-ip-limit.md) | 가입 여부를 드러내지 않는 로그인·가입 응답과 접속 주소 기준 로그인 제한 | 승인 |
 | [0165](0165-pii-encryption-content-scope.md) | 개인정보 암호화 대상을 문의·자소서·경험 본문과 문의 첨부로 확대 | 승인 |
 | [0166](0166-dev-deploy-before-verify.md) | 개발 배포의 선배포·후검사 전환 | 승인 |
 | [0167](0167-pc-request-guard-submit-only.md) | PC 자동 입력 요청 검사를 제출만 막기로 전환 | 승인 (ADR-0054·0080의 요청 본문 건별 대조 범위를 좁힘) |
+| [0168](0168-desktop-google-oauth-system-browser.md) | PC 앱 Google OAuth 시스템 브라우저 전환 | 대체됨 (ADR-0169의 client secret 패키징 결정) |
+| [0169](0169-desktop-oauth-code-exchange-credential.md) | 데스크톱 OAuth 코드 교환 값 패키징 | 승인 |
