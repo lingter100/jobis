@@ -2,7 +2,11 @@ package com.jobis.api.auth.email;
 
 import com.jobis.api.auth.config.EmailVerificationProperties;
 import com.jobis.api.auth.exception.AuthException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
@@ -11,6 +15,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class SmtpEmailVerificationSender implements EmailVerificationSender {
+
+  private static final Logger log = LoggerFactory.getLogger(SmtpEmailVerificationSender.class);
 
   private final EmailVerificationProperties properties;
   private final JavaMailSenderImpl mailSender;
@@ -29,6 +35,15 @@ public class SmtpEmailVerificationSender implements EmailVerificationSender {
     javaMail.put("mail.smtp.connectiontimeout", "5000");
     javaMail.put("mail.smtp.timeout", "5000");
     javaMail.put("mail.smtp.writetimeout", "5000");
+
+    // 발송을 켜지 않은 채 배포해도 요청은 503으로만 끝나므로, 시작할 때 무엇이 빠졌는지 알린다.
+    List<String> missing = missingSettings();
+    if (!missing.isEmpty() && (properties.enabled() || properties.signupRequired())) {
+      log.warn(
+          "인증 메일을 보낼 수 없는 설정입니다. 확인할 환경 변수: {}. 가입 전 이메일 인증이 필수이면"
+              + " 새 이메일 회원가입을 완료할 수 없습니다.",
+          String.join(", ", missing));
+    }
   }
 
   @Override
@@ -76,12 +91,21 @@ public class SmtpEmailVerificationSender implements EmailVerificationSender {
   }
 
   private void ensureConfigured() {
-    if (!properties.enabled()
-        || blank(properties.smtpHost())
-        || blank(properties.from())
-        || blank(properties.webBaseUrl())) {
+    List<String> missing = missingSettings();
+    if (!missing.isEmpty()) {
+      log.warn("인증 메일 설정이 완료되지 않아 보내지 못했습니다. 확인할 환경 변수: {}", String.join(", ", missing));
       throw unavailable();
     }
+  }
+
+  /** 발송에 꼭 필요한데 비어 있는 설정의 환경 변수 이름. 값은 담지 않는다. */
+  private List<String> missingSettings() {
+    List<String> missing = new ArrayList<>();
+    if (!properties.enabled()) missing.add("EMAIL_VERIFICATION_ENABLED");
+    if (blank(properties.smtpHost())) missing.add("SMTP_HOST");
+    if (blank(properties.from())) missing.add("EMAIL_VERIFICATION_FROM");
+    if (blank(properties.webBaseUrl())) missing.add("EMAIL_VERIFICATION_WEB_BASE_URL");
+    return missing;
   }
 
   private String webUrl(String path) {
@@ -97,6 +121,7 @@ public class SmtpEmailVerificationSender implements EmailVerificationSender {
     try {
       mailSender.send(message);
     } catch (MailException exception) {
+      log.warn("인증 메일 발송에 실패했습니다. 원인: {}", MailFailures.describe(exception));
       throw unavailable();
     }
   }

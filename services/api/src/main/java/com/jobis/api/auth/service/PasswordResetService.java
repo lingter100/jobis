@@ -67,9 +67,11 @@ public class PasswordResetService {
   }
 
   public void request(String requestedEmail, String remoteAddress) {
+    // 메일을 보낼 수 없는 설정이면 계정을 찾기 전에 모든 요청을 같은 503으로 거절한다. 누구에게나 같은 응답이라 계정
+    // 존재가 드러나지 않고, 오지 않을 메일을 기다리게 하지 않는다. 발송 중 실패는 아래에서 계속 202로 응답한다.
+    if (!properties.enabled() || !sender.available()) throw unavailable();
     String email = normalizeEmail(requestedEmail);
     rateLimiter.check(email, remoteAddress);
-    if (!properties.enabled()) return;
 
     PendingReset pending = transaction.execute(status -> create(email));
     if (pending == null) return;
@@ -137,6 +139,13 @@ public class PasswordResetService {
 
   private static String normalizeEmail(String email) {
     return email.trim().toLowerCase(Locale.ROOT);
+  }
+
+  private static AuthException unavailable() {
+    return new AuthException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "EMAIL_DELIVERY_UNAVAILABLE",
+        "비밀번호 재설정 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요.");
   }
 
   private AuthException invalidToken() {

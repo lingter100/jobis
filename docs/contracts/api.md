@@ -39,16 +39,22 @@
 
 ```json
 {
+  "verificationRequired": true,
   "expiresAt": "2026-11-02T01:30:00Z",
   "resendAvailableAt": "2026-11-02T01:01:00Z"
 }
 ```
+
+가입 전 이메일 인증이 필수가 아닌 설정(`SIGNUP_EMAIL_VERIFICATION_REQUIRED=false`)이면 메일을 보내지 않고
+`200 OK`와 `"verificationRequired": false`를 반환한다. 두 시각은 `null`이다. 이메일을 조회하지 않으며
+요청 제한에도 넣지 않는다. 화면은 이 응답을 받으면 메일을 기다리지 않고 바로 가입 정보를 받는다.
 
 기본 제한은 같은 이메일 재요청 간격 1분, 이메일당 시간당 5회, IP당 시간당 20회이며 이미 가입한
 이메일에도 똑같이 적용한다. 재요청 대기는 `429 SIGNUP_EMAIL_VERIFICATION_COOLDOWN`,
 요청 한도 초과는 `429 SIGNUP_EMAIL_VERIFICATION_RATE_LIMITED`, 발송 불가는
 `503 EMAIL_DELIVERY_UNAVAILABLE`이다. 이메일 발급 이력은 DB에서 제한하고 IP 제한은 현재 단일 API
 프로세스 메모리를 사용하므로 다중 인스턴스 전환 시 공유 제한 저장소로 교체해야 한다.
+발송 불가(`503`)로 끝난 요청은 이메일 기준 재요청 간격·시간당 횟수에 넣지 않고 IP 기준 횟수에만 넣는다.
 
 ### `POST /auth/signup/email-verification/confirm`
 
@@ -191,8 +197,11 @@ Google Identity Services가 브라우저에 전달한 ID 토큰을 API가 검증
 
 세션 없이 호출할 수 있지만 CSRF 토큰은 필요하다. 이메일 형식이 유효하면 존재하지 않는 이메일,
 Google 전용 계정, 로컬 비밀번호 계정 모두 동일한 `202 Accepted`와 아래 응답을 반환한다. 로컬
-자격증명이 있는 활성 계정에만 내부적으로 메일을 발송한다. SMTP 비활성화·발송 실패도 계정 존재를
-노출하지 않도록 응답을 바꾸지 않는다.
+자격증명이 있는 활성 계정에만 내부적으로 메일을 발송한다. 발송 중 실패도 계정 존재를 노출하지 않도록
+응답을 바꾸지 않는다.
+
+메일을 보낼 수 없는 설정(발송 꺼짐, SMTP 서버·발신 주소 없음)이면 계정을 조회하기 전에 모든 요청을
+`503 EMAIL_DELIVERY_UNAVAILABLE`로 거절한다. 계정과 무관하게 같은 응답이며 요청 제한에 넣지 않는다.
 
 ```json
 {
