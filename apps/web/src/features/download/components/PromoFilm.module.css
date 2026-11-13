@@ -193,34 +193,34 @@
   left: 352px;
   display: grid;
   align-content: center;
-  gap: 3px;
+  gap: 5px;
   width: 128px;
-  height: 100px;
-  padding: 14px;
-  border: 1px solid #ead99e;
-  border-radius: 4px;
-  background: #fff5ce;
+  height: 92px;
+  padding: 12px 15px;
+  border: 1px solid #ebdfb7;
+  border-radius: 3px;
+  background: #fff7dc;
   color: #36475a;
   font-size: 12px;
   font-weight: 500;
-  line-height: 1.35;
-  box-shadow: 2px 7px 12px -6px rgb(56 46 24 / 35%);
-  transform: rotate(-5deg);
+  line-height: 1.4;
+  box-shadow: 1px 6px 10px -5px rgb(56 46 24 / 27%);
+  transform: rotate(-4deg);
 }
 
 .sticky strong {
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .sticky::before {
   position: absolute;
-  top: -7px;
+  top: -6px;
   left: 50%;
-  width: 46px;
-  height: 14px;
+  width: 42px;
+  height: 12px;
   border-radius: 2px;
-  background: rgb(81 135 173 / 28%);
+  background: rgb(81 135 173 / 23%);
   content: "";
   transform: translateX(-50%) rotate(4deg);
 }

@@ -366,10 +366,10 @@ function Intro() {
       <div className={styles.exitFade} style={{ "--o": "6.7s" } as Vars}>
         <p className={styles.introTitle}>
           <span className={styles.in} style={at(0.7)}>
-            지원서는 달라도,
+            공고 찾기부터
           </span>
           <span className={styles.in} style={at(1)}>
-            준비는 한 번,
+            지원서 작성까지,
           </span>
           <span className={styles.in} style={at(1.4)}>
             Jobis에서.
