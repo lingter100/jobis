@@ -257,6 +257,10 @@ export function PetWidget() {
   // PC 앱이 창 크기를 알려 주기 전에는 그리지 않는다. 작은 창에 큰 그림이 잠깐 비치는 것을 막는다.
   if (!pet.ready) return <div className="pet-root" />;
 
+  // 접은 채로는 말풍선이 없으므로, 지금 하는 일은 도토리의 도움말로 알린다.
+  const miniNote = scene.needs
+    ? "확인이 필요한 항목이 있어요"
+    : scene.say && `${scene.say.title} · ${scene.say.text}`;
   if (mini)
     return (
       <div className="pet-root pet-root-mini">
@@ -265,10 +269,8 @@ export function PetWidget() {
           type="button"
           className="pet-mini"
           onClick={() => setMode("full")}
-          title={scene.say ? `${scene.say.title} · ${scene.say.text}` : "비스람쥐 펴기"}
-          aria-label={
-            scene.say ? `${scene.say.title}, ${scene.say.text}. 비스람쥐 펴기` : "비스람쥐 펴기"
-          }
+          title={miniNote ? `${miniNote} · 눌러서 펴기` : "비스람쥐 펴기"}
+          aria-label={miniNote ? `${miniNote}. 비스람쥐 펴기` : "비스람쥐 펴기"}
         >
           <span
             className="pet-mini-acorn"
