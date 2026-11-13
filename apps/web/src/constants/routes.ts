@@ -78,5 +78,4 @@ export const ROUTES = {
   adminAiUsage: "/admin/ai-usage",
   adminReports: "/admin/reports",
   /** 아직 화면이 없는 메뉴의 공통 연결 대상 */
-  comingSoon: "/coming-soon",
 } as const;

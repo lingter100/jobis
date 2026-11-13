@@ -28,7 +28,7 @@ export function PcNavList() {
 function isMenuActive(menu: NavMenu, pathname: string) {
   const current = pathname.split("/")[1];
   return [menu.href, ...(menu.items ?? []).map((item) => item.href)]
-    .filter((href) => href !== ROUTES.comingSoon && href !== ROUTES.home)
+    .filter((href) => href !== ROUTES.home)
     .some((href) => href.split("/")[1] === current);
 }
 
