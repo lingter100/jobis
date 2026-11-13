@@ -4,6 +4,8 @@ import com.jobis.api.auth.config.PasswordResetProperties;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -11,6 +13,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class SmtpPasswordResetSender implements PasswordResetSender {
+
+  private static final Logger log = LoggerFactory.getLogger(SmtpPasswordResetSender.class);
 
   private final PasswordResetProperties properties;
   private final JavaMailSenderImpl mailSender;
@@ -29,6 +33,14 @@ public class SmtpPasswordResetSender implements PasswordResetSender {
     javaMail.put("mail.smtp.connectiontimeout", "5000");
     javaMail.put("mail.smtp.timeout", "5000");
     javaMail.put("mail.smtp.writetimeout", "5000");
+
+    // 요청 API는 계정 보호를 위해 늘 같은 202를 주므로, 메일이 나가지 않는 설정은 시작할 때 로그로만 알 수 있다.
+    if (!properties.enabled()) {
+      log.info("비밀번호 재설정 메일 발송이 꺼져 있습니다(PASSWORD_RESET_ENABLED). 요청을 받아도 메일을 보내지 않습니다.");
+    } else if (blank(properties.smtpHost()) || blank(properties.from())) {
+      log.warn(
+          "비밀번호 재설정 메일을 보낼 수 없는 설정입니다. SMTP_HOST와 PASSWORD_RESET_FROM을 확인해 주세요.");
+    }
   }
 
   @Override
@@ -56,6 +68,7 @@ public class SmtpPasswordResetSender implements PasswordResetSender {
     try {
       mailSender.send(message);
     } catch (MailException exception) {
+      log.warn("비밀번호 재설정 메일 발송에 실패했습니다. 원인: {}", MailFailures.describe(exception));
       throw new IllegalStateException("비밀번호 재설정 메일을 보낼 수 없습니다.", exception);
     }
   }
