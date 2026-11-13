@@ -177,6 +177,18 @@ class SignupEmailVerificationIntegrationTest {
     requestVerification("ip-four@example.com", "192.0.2.40", 429);
   }
 
+  /** 인증이 필수인 설정에서는 메일을 보내고, 화면이 링크를 기다리도록 필수임을 알린다. */
+  @Test
+  void requestTellsTheScreenThatVerificationIsRequired() throws Exception {
+    MvcResult result = requestVerificationResult("required-flag@example.com", "192.0.2.80");
+
+    assertThat(result.getResponse().getStatus()).isEqualTo(202);
+    Boolean required =
+        JsonPath.read(result.getResponse().getContentAsString(), "$.verificationRequired");
+    assertThat(required).isTrue();
+    assertThat(emailSender.email).isEqualTo("required-flag@example.com");
+  }
+
   /** 메일을 보내지 못한 요청은 이메일 기준 대기·횟수에 넣지 않는다. 발송 장애로 사용자가 막히지 않게 한다. */
   @Test
   void failedDeliveryDoesNotCountAgainstTheEmail() throws Exception {

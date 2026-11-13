@@ -288,6 +288,23 @@ class AuthIntegrationTest {
         .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
   }
 
+  /** 가입 전 이메일 인증이 필수가 아니면(테스트 기본값) 메일을 보내지 않고 바로 가입 정보를 받게 알린다. */
+  @Test
+  void signupEmailVerificationRequestSkipsMailWhenVerificationIsNotRequired() throws Exception {
+    signup("skip-member@example.com", "인증생략회원");
+
+    for (String email : List.of("skip-member@example.com", "skip-new@example.com")) {
+      mockMvc
+          .perform(
+              postWithCsrf("/api/v1/auth/signup/email-verification/request")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"%s\"}".formatted(email)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.verificationRequired").value(false))
+          .andExpect(jsonPath("$.expiresAt").doesNotExist());
+    }
+  }
+
   /** 재설정 메일을 보낼 수 없는 설정(테스트 기본값)이면 계정이 있든 없든 같은 503으로 거절한다. */
   @Test
   void passwordResetRequestIsRejectedTheSameWayWhenMailIsNotConfigured() throws Exception {

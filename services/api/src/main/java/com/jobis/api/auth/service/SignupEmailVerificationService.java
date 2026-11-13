@@ -48,6 +48,9 @@ public class SignupEmailVerificationService {
   }
 
   public RequestResult request(String requestedEmail, String remoteAddress) {
+    // 가입 전 인증이 필수가 아니면 메일을 보내지 않는다. 가입 API도 이때는 인증 토큰을 보지 않으므로, 화면이 메일을
+    // 기다리지 않고 바로 가입 정보를 받게 알려 준다. 이메일을 조회하지 않아 가입 여부는 드러나지 않는다.
+    if (!properties.signupRequired()) return RequestResult.notRequired();
     if (!properties.enabled()) throw unavailable();
     String email = normalizeEmail(requestedEmail);
     rateLimiter.check(email, remoteAddress);
@@ -75,7 +78,7 @@ public class SignupEmailVerificationService {
       // 보내지 않은 인증 토큰은 쓸 일이 없으므로 바로 무효화한다.
       transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
     }
-    return new RequestResult(pending.expiresAt(), pending.resendAvailableAt());
+    return new RequestResult(true, pending.expiresAt(), pending.resendAvailableAt());
   }
 
   @Transactional(readOnly = true)
@@ -203,7 +206,13 @@ public class SignupEmailVerificationService {
         "인증 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요.");
   }
 
-  public record RequestResult(Instant expiresAt, Instant resendAvailableAt) {}
+  public record RequestResult(
+      boolean verificationRequired, Instant expiresAt, Instant resendAvailableAt) {
+
+    static RequestResult notRequired() {
+      return new RequestResult(false, null, null);
+    }
+  }
 
   private record PendingVerification(
       String email,
