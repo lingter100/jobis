@@ -300,3 +300,4 @@
 | [EXP-0178 · community-search-typing-tolerance](experiments/0178-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
 | [EXP-0179](experiments/0179-posting-list-dedupe.md) | 공고 전체 목록 동시 요청 합치기 | web | 완료 |
 | [EXP-0180](experiments/0180-local-model-concurrency.md) | 자동 입력 모델 호출 동시 실행 전환 | ai | 진행 중 |
+| [EXP-0181](experiments/0181-vllm-max-num-seqs.md) | 자동 입력 모델 서버 동시 처리 수 1→8 전환 | ai | 완료 |
