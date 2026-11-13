@@ -156,6 +156,7 @@ public class WebActionMaterialResolver {
   private static final Set<String> SURNAME_ONLY=Set.of("성","lastname","familyname","surname");
   private static final Set<String> GIVEN_NAME_ONLY=Set.of("firstname","givenname");
   private static final Set<String> ENGLISH_SURNAME_ONLY=Set.of("영문성","영문성씨","성영문");
+  private static final Set<String> ENGLISH_FULL_NAME=Set.of("영문이름","영문성명","영문명","영문이름성명","englishname","nameinenglish");
   private static final Set<String> CHINESE_NAME=Set.of("한자","한자성명","한자이름","성명한자","이름한자","한문성명","한문이름");
   static final String SURNAME="surname",ENGLISH_SURNAME="englishSurname";
   /** 화면에 성만 받는 칸이 있으면 그 종류를 돌려준다. 같은 화면의 이름 칸 해석에 쓴다. */
@@ -175,6 +176,8 @@ public class WebActionMaterialResolver {
         :GIVEN_NAME_ONLY.contains(name)||pageNameParts.contains(SURNAME)&&name.equals("이름")?"firstName"
         :ENGLISH_SURNAME_ONLY.contains(name)?"englishLastName"
         :pageNameParts.contains(ENGLISH_SURNAME)&&name.equals("영문이름")?"englishFirstName"
+        // 영문 성 칸이 따로 없는 화면의 영문 이름 칸은 성과 이름을 합친 영문 이름이다(2026-11-13 윈스 "영문이름" 불확실 건너뜀).
+        :ENGLISH_FULL_NAME.contains(name)?"englishName"
         :CHINESE_NAME.contains(name)?"chineseName":null;
     if(key==null)return null;
     var matched=materials.stream().filter(m->"profile".equals(m.get("kind"))&&key.equals(m.get("fieldKey"))
