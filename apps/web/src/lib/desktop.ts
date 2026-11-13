@@ -41,7 +41,12 @@ export type NeedsInputItem = {
   kind: "text" | "select" | "file";
   options: string[];
 };
-export type NeedsInputSummary = { jobId: string; items: (Omit<NeedsInputItem, "kind"> & { kind: "text" | "select" })[] };
+export type NeedsInputSummary = {
+  jobId: string;
+  items: (Omit<NeedsInputItem, "kind"> & { kind: "text" | "select" })[];
+  /** 지난번에 입력한 값으로 PC 앱이 먼저 넣은 칸 이름(값 없음). */
+  recalled?: { labels: string[]; at: number };
+};
 
 export type AutomationState = {
   state: string;
