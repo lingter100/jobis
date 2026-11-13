@@ -132,7 +132,7 @@ export const genericSubmitOnlyGuard=()=>process.env.JOBIS_REQUEST_GUARD!=='stric
  * 쓰기는 준비된 해시 또는 PC가 실제 본문을 검증한 뒤 중앙에서 받은 단발 허가만 통과한다.
  */
 export async function createGenericActionPolicy({ context, page, allowedOrigin, readOrigins = [],
-  authorize, authorizeRequest, verifyRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, allowRecoveryRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
+  authorize, authorizeRequest, verifyRequest, protocolOwnsRequest, dispatchAuthorized, dispatchSessionMaintenance, allowProtocolRead, allowRecoveryRead, entryAuthenticationRequired, assertCurrent, assertPublicUrl, allowEntryNavigation=()=>false, allowLoopbackForTest = false }) {
   // 이동 중인 화면의 인증 확인이 끝나지 않으면 작업 전체가 멈춘다(2026-11-13 토스 지원하기, 10분 넘게 멈춤).
   // 10초 안에 확인하지 못하면 인증 화면이 아닌 것으로 보고, 이후의 요청 차단·검증은 그대로 판정한다.
   // target: 확인할 창. 기본은 작업 창이고, 입력 전 진입으로 연 새 창이면 그 창을 본다.
@@ -197,7 +197,10 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
     const read = ['GET','HEAD','OPTIONS'].includes(method);
     // 제출만 막기(기본): 화면 이동 요청은 이 예외에 넣지 않는다(출처·제출 주소 검사를 그대로 거친다).
     // "누르기"가 일으킨 쓰기는 저장·제출일 수 있으므로 아래의 건별 허가를 그대로 거친다.
-    if(submitOnly&&!irreversible&&!request.isNavigationRequest()&&(read||!active||active.plan?.operation!=='click')){
+    // 사이트 규약이 직접 확인·기록하는 쓰기(윈스 첨부 업로드·임시저장)는 예외로 통과시키지 않는다. 통과시키면 업로드가 기록되지 않아
+    // PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED로 멈춘다(2026-11-13 윈스 증명사진).
+    if(submitOnly&&!irreversible&&!request.isNavigationRequest()&&(read||!active||active.plan?.operation!=='click')&&
+        (read||!protocolOwnsRequest?.(request))){
       if(!read&&active)active.relaxedWrites=(active.relaxedWrites??0)+1;
       return route.continue();
     }

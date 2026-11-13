@@ -6,7 +6,16 @@ import {describeMrsBasicElement,readMrsBasicTarget,fillMrsBasicTarget,selectMrsB
 import {mrsComplexCatalog,mrsComplexStored,mrsComplexProjection,mrsProfileFieldHint,mrsProfileGroupMapped,MRS_PROFILE_SECTIONS} from './mrs-complex-fields.mjs';
 import {describeMrsComplexElement,readGenericMrsComplex,applyGenericMrsComplex,reconnectGenericMrsComplex,genericMrsComplexOwner,readRetainedMrsComplex,
  describeMrsRepeatElement,genericMrsRepeatHandles,prepareGenericMrsRepeat,isMrsDropdownAuxiliary} from './generic-mrs-complex.mjs';
-import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto} from './mrs-photo.mjs';
+import {mrsPhotoBinding,mrsPhotoSurface,applyMrsPhoto,mrsPhotoDimensions} from './mrs-photo.mjs';
+
+/** 진단용: 사이트가 보낸 사진 multipart의 형식·크기·이름 일치 여부(사진 내용 없음). */
+async function describeMrsPhotoMultipart(body,contentType,file){
+ try{const form=await new Response(body,{headers:{'Content-Type':contentType}}).formData(),candidate=form.get('file');
+  if(!candidate||typeof candidate==='string')return {keys:[...form.keys()].slice(0,5)};
+  const bytes=Buffer.from(await candidate.arrayBuffer());let size=null;try{size=mrsPhotoDimensions(bytes,candidate.type,{ratio:false});}catch{}
+  return {keys:[...form.keys()].slice(0,5),type:candidate.type,nameMatches:candidate.name===file.name,bytes:bytes.length,...(size?{width:size.width,height:size.height}:{})};
+ }catch{return {unreadable:true};}
+}
 import {mrsQuestionCatalog,describeMrsQuestionElement} from './mrs-question-fields.mjs';
 import {buildMrsDraftPlan,readMrsState,mrsDraftManifest,normalizeMrs} from './mrs-draft-state.mjs';
 import {draftManifestHash} from './draft-save-runner.mjs';
@@ -410,6 +419,10 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   readOnlyNavigation=null;
   await persist('protocol_saved_stage_opened');
  }
+ /** 이 규약이 직접 확인·기록하는 요청(첨부 업로드·임시저장). '제출만 막기'에서도 규약 확인을 거쳐야 업로드를 기록한다. */
+ function ownsRequest(request){
+  try{const url=request.url();return url.startsWith(`${MRS_API}/applicant/v1/attach-file/upload/`)||!!target.saveUrl&&url===target.saveUrl;}catch{return false;}
+ }
  async function verifyRequest({request,plan,evidence}){
   if(!evidence.mrs)return null;
   const row=transfers.get(plan.operationId),endpoint=row?`${MRS_API}/applicant/v1/attach-file/upload/resume?systemResumeItemSn=${row.binding.systemItem}`:null;
@@ -419,7 +432,15 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    fail(request.method()==='POST'&&!row.dispatched&&!row.prepared,'PC_GENERIC_PROTOCOL_REQUEST_REPEATED');
    const original=request.postDataBuffer(),type=request.headers()['content-type'];
    let body=original,contentType=type;
-   if(row.binding.photo)({body,contentType}=await mrsOriginalPhotoMultipart(original,type,row.material.file,row.bytes));
+   // 4:5가 아닌 원본이면 사이트가 4:5로 자른 사진을 그대로 보낸다(cropped). 보내기 직전 검사도 그에 맞춘다.
+   if(row.binding.photo){let cropped;
+    try{({body,contentType,cropped}=await mrsOriginalPhotoMultipart(original,type,row.material.file,row.bytes));}
+    catch(error){
+     // 사진 업로드를 거절한 이유를 남긴다. 사진 내용은 남기지 않고 형식·크기·이름 일치 여부만 기록한다.
+     state.photoUploadRejection={code:/^PC_[A-Z_]+$/.test(error?.message??'')?error.message:'PC_MRS_PHOTO_UNCONFIRMED',...await describeMrsPhotoMultipart(original,type,row.material.file),at:Date.now()};
+     await persist('protocol_photo_upload_rejected').catch(()=>{});throw error;
+    }
+    row.cropped=cropped===true;}
    else await verifyMrsMultipart(body,type,row.material.file,row.bytes);
    const outbound={method:()=>request.method(),url:()=>request.url(),headers:()=>({'content-type':contentType}),postDataBuffer:()=>body};
    const proof=genericMrsRequestProof(outbound,plan,{stage:'upload_file',binding:row.binding,material:row.material});row.prepared=true;
@@ -456,14 +477,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   try{
    const options={maxRedirects:0,timeout:20000};
    if(row.binding.photo){fail(Buffer.isBuffer(verified.replacementBody)&&verified.originalBodySha256===genericHash(request.postDataBuffer()));
-    await verifyMrsMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
+    // 사이트가 자른 사진은 승인 원본과 바이트가 다르다. 같은 이름의 4:5 JPEG 한 개인지 다시 확인한다(2026-11-13 자동 자르기).
+    if(row.cropped)await mrsOriginalPhotoMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
+    else await verifyMrsMultipart(verified.replacementBody,verified.replacementContentType,row.material.file,row.bytes);
     options.postData=verified.replacementBody;options.headers={...request.headers(),'content-type':verified.replacementContentType};delete options.headers['content-length'];}
    const response=await route.fetch(options);fail(response.ok(),'PC_GENERIC_PROTOCOL_UPLOAD_FAILED');
    const raw=await response.body();fail(raw.length<64000);const result=JSON.parse(raw.toString());
    fail(typeof result.fileUid==='string'&&result.fileUid.length>0&&result.fileUid.length<500&&result.originalFileName===row.material.file.name,
     'PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED');
    state.uploads[row.binding.name]={uid:result.fileUid,name:result.originalFileName,size:row.bytes.length,sha256:row.material.sha256,
-    mimeType:row.material.file.mimeType,systemItem:row.binding.systemItem};row.uploaded=true;
+    mimeType:row.material.file.mimeType,systemItem:row.binding.systemItem,...(row.cropped?{siteCropped:true}:{})};row.uploaded=true;
    await persist('protocol_upload_verified');await route.fulfill({response,body:raw});return true;
   }finally{verified.replacementBody?.fill(0);}
  }
@@ -545,7 +568,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   journal.protocolSteps??={};fail(!journal.protocolSteps[target.pageUrl],'PC_GENERIC_MRS_STEP_REPEATED');
   journal.protocolSteps[target.pageUrl]=state;delete journal.protocol;await persist('protocol_step_saved');
  }
- return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,allowRecoveryRead,recoveryActionAllowed,verifyRecoveryDraft,
+ return {adapter:GENERIC_MRS_ADAPTER,readOrigins:[MRS_API],state,describe,read,canCheck,selection,prepare,verifyRequest,ownsRequest,dispatchAuthorized,dispatchSessionMaintenance,upload,uploaded,record,isStepSave,advance,dispatchClick,advanceReadOnly,restoreRecovery,allowRecoveryRead,recoveryActionAllowed,verifyRecoveryDraft,
   recoverySummary:()=>state.recovery?{version:state.recovery.evidence.version,priorJobId:state.recovery.evidence.priorJobId,
    recoverySha256:genericPlanDigest(state.recovery.evidence),restoredFields:state.recovery.entries.filter(e=>!e.file).length,
    restoredFiles:state.recovery.entries.filter(e=>e.file).length,domInputs:state.recovery.entries.filter(e=>!e.file).length,
