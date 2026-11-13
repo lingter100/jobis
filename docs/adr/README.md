@@ -188,3 +188,4 @@
 | [0159](0159-desktop-app-frame-and-companion.md) | 데스크톱 앱 화면 구조와 진행 알림 상주 방식 | 승인 |
 | [0160](0160-gpu-model-keepalive.md) | GPU 모델 감독기·작업자의 자동 재시작 | 승인 |
 | [0161](0161-app-google-login-system-browser.md) | PC 앱의 구글 로그인을 시스템 브라우저와 일회용 코드로 연결 | 제안 |
+| [0162](0162-app-only-work-web-download.md) | 작업은 PC 앱에서만 하고 웹은 앱 다운로드를 안내 | 승인 |

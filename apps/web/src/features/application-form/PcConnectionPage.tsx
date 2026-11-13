@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { PageHead } from "@/components/layout/PageHead";
 import { LoginGate } from "@/features/application-status/components/LoginGate";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { pcCall, pcDevices, type PcDevice } from "./pc-api";
 import { LocalAutomationPanel } from "@/features/auto-apply/components/LocalAutomationPanel";
+import { DesktopAppStatus } from "@/features/auto-apply/components/DesktopAppStatus";
+import { useIsDesktop } from "@/lib/desktop";
 export function PcConnectionPage() {
   const auth = useAuth();
   if (auth.status !== "authenticated" || !auth.user)
@@ -18,8 +19,7 @@ export function PcConnectionPage() {
   return <Connection key={auth.user.id} />;
 }
 function Connection() {
-  const params = useSearchParams();
-  const [code, setCode] = useState((params.get("code") || "").toUpperCase());
+  const desktop = useIsDesktop();
   const [devices, setDevices] = useState<PcDevice[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,33 +57,9 @@ function Connection() {
       <PageHead title="PC 연결" />
       <div className="w-full max-w-[760px] space-y-4 px-5 pb-12 text-[13px]">
         <h2 className="pt-5 text-[15px] font-semibold">문항 확인용 PC 연결</h2>
-        <LocalAutomationPanel />
-        <p className="leading-[1.6] text-[#5c5e68]">
-          Jobis PC 앱에 표시된 연결 코드를 확인해 주세요. 연결하면 웹의 문항 확인 요청을 이 PC가
-          처리합니다.
-        </p>
-        <label className="block text-[#5c5e68]">
-          PC 연결 코드{" "}
-          <input
-            className="ml-3 h-9 w-44 rounded-md border border-[#e2e2de] bg-white px-3 font-mono text-[13px] tracking-[0.08em] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
-            maxLength={10}
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-            autoComplete="off"
-          />
-        </label>
-        <button
-          className="inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
-          disabled={busy || !/^[A-Z0-9]{10}$/.test(code)}
-          onClick={() =>
-            void action(
-              () => pcCall("pc-question-devices/approve", { connectionCode: code }),
-              "PC를 연결했습니다. 공고의 문항 확인 화면에서 요청할 수 있어요.",
-            )
-          }
-        >
-          내 계정에 이 PC 연결
-        </button>
+        {/* 작업은 모두 PC 앱에서 한다(ADR-0162). 브라우저에서는 앱 다운로드만 안내하고, 연결 코드로 짝짓는 흐름은 두지 않는다. */}
+        <DesktopAppStatus isDesktop={desktop} />
+        {desktop && <LocalAutomationPanel />}
         {message && (
           <p
             role="status"
