@@ -85,6 +85,55 @@ test("회원가입 이메일 인증 요청·확인·가입은 CSRF 보호된 공
   for (const write of writes) assert.equal(write.options.headers["X-XSRF-TOKEN"], "csrf-token");
 });
 
+test("CSRF 토큰이 거부되면 토큰을 새로 받아 한 번만 다시 보낸다", async () => {
+  const calls = [];
+  let confirmAttempts = 0;
+  const { authApi } = load(apiSource, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/auth/csrf")) {
+        const issued = calls.filter((call) => call.url.endsWith("/auth/csrf")).length;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token: `csrf-${issued}`, headerName: "X-XSRF-TOKEN" }),
+        };
+      }
+      confirmAttempts += 1;
+      if (url.endsWith("/email-verification/confirm") && confirmAttempts === 1) {
+        return {
+          ok: false,
+          status: 403,
+          json: async () => ({ code: "ACCESS_DENIED", message: "접근 권한이 없습니다." }),
+        };
+      }
+      if (url.endsWith("/auth/login")) {
+        return {
+          ok: false,
+          status: 403,
+          json: async () => ({ code: "ACCESS_DENIED", message: "접근 권한이 없습니다." }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ email: "member@example.com" }) };
+    },
+  });
+
+  const confirmed = await authApi.confirmSignupEmailVerification("signup-token");
+  assert.equal(confirmed.email, "member@example.com");
+  const confirms = calls.filter((call) => call.url.endsWith("/email-verification/confirm"));
+  assert.deepEqual(
+    confirms.map((call) => call.options.headers["X-XSRF-TOKEN"]),
+    ["csrf-1", "csrf-2"],
+  );
+
+  // 계속 거부되면 두 번째 응답을 그대로 알린다. 끝없이 다시 보내지 않는다.
+  await assert.rejects(
+    authApi.login({ email: "member@example.com", password: "safe-password1!" }),
+    (error) => error.code === "ACCESS_DENIED" && error.status === 403,
+  );
+  assert.equal(calls.filter((call) => call.url.endsWith("/auth/login")).length, 2);
+});
+
 test("회원가입 화면은 인증 링크 확인 전 가입 제출을 막는다", () => {
   const source = readFileSync(
     new URL("../../src/features/auth/components/AuthForm.tsx", import.meta.url),

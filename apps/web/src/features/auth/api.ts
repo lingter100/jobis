@@ -117,93 +117,103 @@ async function csrfHeaders(): Promise<Record<string, string>> {
   return { [csrf.headerName]: csrf.token };
 }
 
+/**
+ * CSRF 토큰을 받아 함께 보내는 요청. 토큰 거부(403 ACCESS_DENIED)는 한 번만 토큰을 새로 받아 다시 보낸다.
+ *
+ * CSRF 쿠키가 아직 없는 브라우저(메일의 인증 링크를 다른 기기에서 연 경우 등)에서는 동시에 나간 요청마다 서버가 서로
+ * 다른 토큰을 쿠키로 내려, 방금 받은 토큰과 마지막에 남은 쿠키가 어긋날 수 있다. 거부된 요청은 처리되지 않았으므로
+ * 다시 보내도 안전하다.
+ */
+async function requestWithCsrf<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const send = async () =>
+    request<T>(path, { ...init, headers: { ...(await csrfHeaders()), ...init.headers } });
+  try {
+    return await send();
+  } catch (error) {
+    if (error instanceof AuthApiError && error.status === 403 && error.code === "ACCESS_DENIED") {
+      return send();
+    }
+    throw error;
+  }
+}
+
 export const authApi = {
   me: () => request<AuthUser>("/api/v1/auth/me"),
 
   async signup(payload: SignupPayload) {
-    return request<AuthUser>("/api/v1/auth/signup", {
+    return requestWithCsrf<AuthUser>("/api/v1/auth/signup", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
   async requestSignupEmailVerification(email: string) {
-    return request<SignupEmailVerificationRequestResult>(
+    return requestWithCsrf<SignupEmailVerificationRequestResult>(
       "/api/v1/auth/signup/email-verification/request",
       {
         method: "POST",
-        headers: await csrfHeaders(),
         body: JSON.stringify({ email }),
       },
     );
   },
 
   async confirmSignupEmailVerification(token: string) {
-    return request<SignupEmailVerificationConfirmResult>(
+    return requestWithCsrf<SignupEmailVerificationConfirmResult>(
       "/api/v1/auth/signup/email-verification/confirm",
       {
         method: "POST",
-        headers: await csrfHeaders(),
         body: JSON.stringify({ token }),
       },
     );
   },
 
   async login(payload: LoginPayload) {
-    return request<AuthUser>("/api/v1/auth/login", {
+    return requestWithCsrf<AuthUser>("/api/v1/auth/login", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
   async requestPasswordReset(email: string) {
-    return request<PasswordResetRequestResult>("/api/v1/auth/password-reset/request", {
+    return requestWithCsrf<PasswordResetRequestResult>("/api/v1/auth/password-reset/request", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify({ email }),
     });
   },
 
   /** 일치하는 계정이 없으면 빈 목록. 요청이 많으면 429 FIND_EMAIL_RATE_LIMITED */
   async findEmail(realName: string, phoneNumber: string) {
-    return request<{ accounts: FoundAccount[] }>("/api/v1/auth/find-email", {
+    return requestWithCsrf<{ accounts: FoundAccount[] }>("/api/v1/auth/find-email", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify({ realName, phoneNumber }),
     });
   },
 
   async completePasswordReset(token: string, newPassword: string) {
-    await request<void>("/api/v1/auth/password-reset/confirm", {
+    await requestWithCsrf<void>("/api/v1/auth/password-reset/confirm", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify({ token, newPassword }),
     });
   },
 
   async googleAuthenticate(payload: GoogleAuthPayload) {
-    return request<AuthUser>("/api/v1/auth/google", {
+    return requestWithCsrf<AuthUser>("/api/v1/auth/google", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
   /** 관리자 전용 로그인. 일반 회원 계정은 403 ADMIN_ACCOUNT_REQUIRED */
   async adminLogin(payload: LoginPayload) {
-    return request<AuthUser>("/api/v1/admin/auth/login", {
+    return requestWithCsrf<AuthUser>("/api/v1/admin/auth/login", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
   async changeAdminPassword(payload: PasswordChangePayload) {
-    await request<void>("/api/v1/admin/auth/password", {
+    await requestWithCsrf<void>("/api/v1/admin/auth/password", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify(payload),
     });
   },
@@ -211,17 +221,15 @@ export const authApi = {
   connections: () => request<AuthConnections>("/api/v1/auth/connections"),
 
   async linkGoogle(credential: string, password: string) {
-    return request<AuthConnections>("/api/v1/auth/google/link", {
+    return requestWithCsrf<AuthConnections>("/api/v1/auth/google/link", {
       method: "POST",
-      headers: await csrfHeaders(),
       body: JSON.stringify({ credential, password }),
     });
   },
 
   async logout() {
-    await request<void>("/api/v1/auth/logout", {
+    await requestWithCsrf<void>("/api/v1/auth/logout", {
       method: "POST",
-      headers: await csrfHeaders(),
     });
   },
 };
