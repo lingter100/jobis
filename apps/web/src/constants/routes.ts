@@ -20,7 +20,6 @@ export const ROUTES = {
   experiences: "/cover-letters/new",
   autoApply: "/auto-apply",
   careerProfile: "/career-profile",
-  roadmap: "/roadmap",
   companies: "/companies",
   recommend: "/recommend",
   recommendCompany: "/recommend-company",

@@ -68,13 +68,11 @@ const MENU: Item[] = [
       "/membership",
       "/account",
       "/pc-connect",
-      "/roadmap",
       "/recommend-company",
     ],
     sub: [
       { label: "기업정보", href: ROUTES.companies, path: "/companies" },
       { label: "기업 추천", href: ROUTES.recommendCompany, path: "/recommend-company" },
-      { label: "로드맵", href: ROUTES.roadmap, path: "/roadmap" },
       { label: "커뮤니티", href: ROUTES.community, path: "/community" },
       { label: "고객센터", href: ROUTES.support(), path: "/support" },
       { label: "멤버십", href: ROUTES.membership, path: "/membership" },
