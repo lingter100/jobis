@@ -448,6 +448,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         }
       }
       userInput?.report?.(needsInput);
+      // 자료가 없어 비워 둔 선택 칸은 묻지 않지만, 새로 생기면 칸 이름을 다람쥐로 알린다(값 없음). 놓친 자료가 있으면 사람이 볼 수 있다.
+      {const skipped=coverage.currentFields(snapshot).filter(field=>field.status==='unavailable'&&!field.required).map(field=>field.label);
+        journal.skippedNotified??=[];const fresh=skipped.filter(label=>!journal.skippedNotified.includes(label));
+        if(fresh.length){journal.skippedNotified.push(...fresh);userInput?.skipped?.(fresh);}}
       const observation=snapshot.observation;
       // 연장 제어를 누른 다음 관찰에서, 사이트가 새로 발급한 인증·만료 시각을 그대로 보호 저장소에 반영한다. 시각을 만들거나 늘리지 않는다.
       if(journal.sessionExtensionClicked){
