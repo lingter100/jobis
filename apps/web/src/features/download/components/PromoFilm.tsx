@@ -1210,7 +1210,10 @@ export function PromoFilm({ freeze }: PromoFilmProps) {
         className={styles.stage}
         style={freeze ? ({ "--seek": `${freeze.at}s`, "--play": "paused" } as Vars) : undefined}
       >
-        <div key={still ? "still" : `${shown}-${run}`} className={styles.scene}>
+        <div
+          key={still ? "still" : `${shown}-${run}`}
+          className={cn(styles.scene, shown > 0 && styles.sceneRaised)}
+        >
           <JumpContext.Provider value={jump}>
             <Scene />
           </JumpContext.Provider>

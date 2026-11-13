@@ -23,6 +23,10 @@
   inset: 0;
 }
 
+.sceneRaised {
+  translate: 0 -2%;
+}
+
 .stage ul,
 .stage ol {
   margin: 0;
