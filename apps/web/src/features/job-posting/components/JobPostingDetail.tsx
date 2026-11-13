@@ -24,40 +24,33 @@ export function JobPostingDetail({ posting }: { posting: JobPosting }) {
 
       <PostingSectionNav />
 
-      <div className="bg-ivory/60 py-4 md:py-6">
+      <div className="bg-white pt-2 pb-10">
         <Container size="content" className="flex items-start gap-3">
-          <aside className="sticky top-[110px] hidden w-[110px] shrink-0 flex-col gap-2 lg:flex">
+          <aside className="sticky top-[58px] hidden w-[110px] shrink-0 flex-col gap-2 lg:flex">
             {!posting.isRolling && (
               <MiniCalendar date={posting.endAt} highlight={[posting.startAt, posting.endAt]} />
             )}
             <Link
               href={ROUTES.calendar}
-              className="flex h-9 items-center justify-center rounded-md bg-primary text-xs font-semibold text-white"
+              className="flex h-8 items-center justify-center rounded-md border border-[#d8d8d4] text-xs font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
             >
               채용달력에서 보기
             </Link>
           </aside>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <section
-              id="description"
-              className="scroll-mt-[110px] rounded-lg bg-white p-4 md:px-8 md:py-6"
-            >
+          <div className="flex min-w-0 flex-1 flex-col">
+            <section id="description" className="scroll-mt-[58px] py-6">
               <JobDescriptionContent posting={posting} />
             </section>
 
-            <section
-              id="cover-letter"
-              className="scroll-mt-[110px] rounded-lg bg-white p-4 md:px-8 md:py-6"
-            >
-              <h2 className="mb-4 text-lg font-bold text-[#333]">모집 직무·자기소개서 문항</h2>
+            <section id="cover-letter" className="scroll-mt-[58px] border-t border-[#ececea] py-6">
+              <h2 className="mb-3 text-[15px] font-semibold text-[#1c1d22]">
+                모집 직무·자기소개서 문항
+              </h2>
               <JobPositionList posting={posting} />
             </section>
 
-            <section
-              id="company"
-              className="scroll-mt-[110px] rounded-lg bg-white p-4 md:px-8 md:py-6"
-            >
+            <section id="company" className="scroll-mt-[58px] border-t border-[#ececea] py-6">
               <CompanyInfoContent posting={posting} />
             </section>
           </div>

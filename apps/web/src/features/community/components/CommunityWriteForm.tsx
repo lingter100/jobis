@@ -87,18 +87,18 @@ export function CommunityWriteForm() {
     return (
       <div
         aria-label="로그인 상태 확인 중"
-        className="h-96 animate-pulse rounded-lg bg-[#f5f5f5]"
+        className="h-96 animate-pulse rounded-md bg-[#f6f6f4]"
       />
     );
   }
 
   if (status !== "authenticated") {
     return (
-      <div className="rounded-lg border border-[#e5e5e5] px-6 py-16 text-center">
-        <p className="font-semibold text-[#333]">로그인 후 글을 쓸 수 있어요.</p>
+      <div className="py-16 text-center">
+        <p className="text-[15px] font-semibold text-[#1c1d22]">로그인 후 글을 쓸 수 있어요.</p>
         <Link
           href={ROUTES.auth}
-          className="mt-4 inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90"
+          className="mt-4 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
         >
           로그인
         </Link>
@@ -177,10 +177,10 @@ export function CommunityWriteForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
-      <h1 className="text-xl font-bold text-[#222]">글쓰기</h1>
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+      <h2 className="text-[15px] font-semibold text-[#1c1d22]">글쓰기</h2>
 
-      <div role="group" aria-label="글 종류" className="flex gap-1.5">
+      <div role="group" aria-label="글 종류" className="flex gap-0.5">
         {TYPE_OPTIONS.map((option) => {
           const selected = option.value === type;
           return (
@@ -193,10 +193,10 @@ export function CommunityWriteForm() {
                 setErrors({});
               }}
               className={cn(
-                "inline-flex h-9 items-center rounded-full border px-4 text-sm",
+                "inline-flex h-8 items-center rounded-[5px] px-2.5 text-[13px] font-medium",
                 selected
-                  ? "border-primary/40 bg-accent font-semibold text-primary"
-                  : "border-[#e5e5e5] bg-white text-[#555] hover:text-[#222]",
+                  ? "bg-[#ececea] font-semibold text-[#1c1d22]"
+                  : "text-[#5c5e68] hover:bg-[#f4f4f2]",
               )}
             >
               {option.label}
@@ -228,15 +228,15 @@ export function CommunityWriteForm() {
           placeholder={isPoll ? "무엇을 물어볼까요?" : "제목을 입력해 주세요."}
           aria-invalid={Boolean(errors.title)}
           aria-describedby={errors.title ? "community-title-error" : undefined}
-          className="h-11"
+          className="h-9"
         />
       </Field>
 
       {isPoll && (
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-sm font-medium text-[#333]">
+          <legend className="mb-2 text-[13px] font-medium text-[#5c5e68]">
             선택지{" "}
-            <span className="font-normal text-[#999]">
+            <span className="font-normal text-[#8a8c95]">
               ({COMMUNITY_LIMITS.pollOptionMin}~{COMMUNITY_LIMITS.pollOptionMax}개)
             </span>
           </legend>
@@ -249,14 +249,14 @@ export function CommunityWriteForm() {
                 maxLength={COMMUNITY_LIMITS.pollOptionLabelMax}
                 placeholder={`선택지 ${index + 1}`}
                 aria-invalid={Boolean(errors.options) && !option.value.trim()}
-                className="h-11"
+                className="h-9"
               />
               <button
                 type="button"
                 aria-label={`선택지 ${index + 1} 삭제`}
                 onClick={() => removeOption(option.key)}
                 disabled={!canRemoveOption}
-                className="grid size-10 shrink-0 place-items-center rounded text-[#999] hover:bg-[#f5f5f5] disabled:invisible"
+                className="grid size-10 shrink-0 place-items-center rounded text-[#8a8c95] hover:bg-[#f6f6f4] disabled:invisible"
               >
                 <X aria-hidden className="size-4" />
               </button>
@@ -266,7 +266,7 @@ export function CommunityWriteForm() {
             type="button"
             onClick={addOption}
             disabled={!canAddOption}
-            className="mr-12 inline-flex h-11 items-center justify-center gap-1.5 rounded-md border border-dashed border-[#ccc] text-sm text-[#555] hover:bg-[#fafafa] disabled:text-[#bbb] disabled:hover:bg-transparent"
+            className="mr-12 inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-dashed border-[#d8d8d4] text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95] disabled:hover:bg-transparent"
           >
             <Plus aria-hidden className="size-4" />
             {canAddOption
@@ -274,7 +274,7 @@ export function CommunityWriteForm() {
               : `선택지는 ${COMMUNITY_LIMITS.pollOptionMax}개까지 넣을 수 있어요`}
           </button>
           {errors.options && (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className="text-sm text-[#b0452f]">
               {errors.options}
             </p>
           )}
@@ -301,28 +301,31 @@ export function CommunityWriteForm() {
         />
       </Field>
 
-      <p className="rounded-lg bg-[#f7f7f7] px-4 py-3 text-sm text-[#555]">
+      <p className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
         등록한 글은 수정할 수 없어요. 삭제하면 다른 사람에게 보이지 않고 되돌릴 수 없어요. 작성자는
         닉네임으로 표시돼요.
       </p>
 
       {formError && (
-        <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p
+          role="alert"
+          className="rounded-md border border-[#ececea] bg-[#fbeeea] px-3.5 py-2 text-[13px] text-[#b0452f]"
+        >
           {formError}
         </p>
       )}
 
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2 border-t border-[#ececea] pt-4">
         <Link
           href={ROUTES.community}
-          className="inline-flex h-10 items-center rounded border border-[#e5e5e5] px-5 text-sm text-[#333] hover:bg-[#f5f5f5]"
+          className="inline-flex h-9 items-center rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           취소
         </Link>
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+          className="inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
         >
           {submitting ? "등록 중…" : "등록"}
         </button>
@@ -347,14 +350,14 @@ function Field({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-[#333]">
+        <label htmlFor={id} className="text-[13px] font-medium text-[#5c5e68]">
           {label}
         </label>
-        <span className="text-xs text-[#999]">{count}</span>
+        <span className="text-xs text-[#8a8c95]">{count}</span>
       </div>
       {children}
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-red-600">
+        <p id={`${id}-error`} role="alert" className="text-sm text-[#b0452f]">
           {error}
         </p>
       )}

@@ -23,7 +23,7 @@ export function CalendarFilterBar({
 }: CalendarFilterBarProps) {
   const active = Object.values(filters).some(Boolean) || Boolean(schedule);
   return (
-    <div className="flex flex-wrap items-center gap-2.5 rounded-3xl border border-white bg-white/70 px-4 py-3 lg:gap-3 lg:px-5">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#5c5e68]">
       <FilterSelect
         label="채용형태"
         value={filters.employmentType}
@@ -54,12 +54,12 @@ export function CalendarFilterBar({
         }
         onChange={onScheduleChange}
       />
-      <label className="flex min-h-10 cursor-pointer items-center gap-2 pl-1 text-sm whitespace-nowrap text-[var(--calendar-blue)]">
+      <label className="flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap">
         <input
           type="checkbox"
           checked={filters.excludeClosed}
           onChange={(event) => onChange({ excludeClosed: event.target.checked })}
-          className="size-4 accent-[var(--calendar-blue)]"
+          className="size-3.5 accent-[#1c1d22]"
         />
         마감 공고 제외
       </label>
@@ -70,9 +70,9 @@ export function CalendarFilterBar({
             onChange(INITIAL_CALENDAR_FILTERS);
             onScheduleChange("");
           }}
-          className="inline-flex min-h-10 items-center gap-1 rounded-full px-2 text-xs text-[var(--calendar-blue)] hover:bg-[var(--calendar-wash)]"
+          className="inline-flex h-7 items-center gap-1 rounded-[5px] px-1.5 text-[13px] text-[#8a8c95] hover:bg-[#f4f4f2] hover:text-[#1c1d22]"
         >
-          <RotateCcw aria-hidden className="size-3.5" />
+          <RotateCcw aria-hidden className="size-3" />
           초기화
         </button>
       )}
@@ -92,12 +92,16 @@ function FilterSelect<Value extends string>({
   onChange: (value: Value) => void;
 }) {
   return (
-    <label className="relative flex min-w-32 flex-1 items-center gap-2 rounded-full border border-input bg-white/65 pl-3 text-sm text-foreground focus-within:ring-2 focus-within:ring-[var(--calendar-brand)] lg:pl-4">
-      <span className="shrink-0 font-medium">{label}</span>
+    <label className="relative flex h-7 cursor-pointer items-center gap-1 rounded-[5px] pl-1.5 text-[13px] text-[#5c5e68] focus-within:outline-2 hover:bg-[#f4f4f2]">
+      <span className="shrink-0">{label}</span>
       <select
         value={value}
         onChange={(event) => onChange(event.target.value as Value)}
-        className="h-9 min-w-0 flex-1 cursor-pointer appearance-none truncate rounded-r-full bg-transparent pr-7 outline-none"
+        className={
+          value
+            ? "h-7 max-w-36 cursor-pointer appearance-none truncate bg-transparent pr-5 font-semibold text-[#1c1d22] outline-none"
+            : "h-7 max-w-36 cursor-pointer appearance-none truncate bg-transparent pr-5 outline-none"
+        }
       >
         <option value="">전체</option>
         {options.map((option) => {
@@ -109,7 +113,7 @@ function FilterSelect<Value extends string>({
           );
         })}
       </select>
-      <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 size-4" />
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-1 size-3.5" />
     </label>
   );
 }

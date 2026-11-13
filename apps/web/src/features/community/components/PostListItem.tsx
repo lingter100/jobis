@@ -36,7 +36,7 @@ export function PostListItem({
     <article className={isFirst ? "py-4" : "py-5"}>
       <div className="flex items-start gap-3">
         <Link href={href} className="block min-w-0 flex-1">
-          <h3 className="mb-1.5 line-clamp-2 text-[17px] font-bold break-keep text-[#222] md:text-xl">
+          <h3 className="mb-1.5 line-clamp-2 text-[15px] font-semibold break-keep text-[#1c1d22]">
             {post.type === "POLL" && (
               <>
                 <span className="text-primary">투표</span> ·{" "}
@@ -44,7 +44,7 @@ export function PostListItem({
             )}
             {post.title}
           </h3>
-          <p className="line-clamp-2 leading-relaxed whitespace-pre-line text-[#475467]">
+          <p className="line-clamp-2 text-[13px] leading-6 whitespace-pre-line text-[#5c5e68]">
             {post.bodyPreview}
           </p>
         </Link>
@@ -59,11 +59,11 @@ export function PostListItem({
         <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
           <AuthorMenu author={post.author} signedIn={signedIn} onBlocked={onBlocked} />
           {post.topic && <TopicLink topic={post.topic} signedIn={signedIn} />}
-          <span className="shrink-0 text-[13px] text-[#777]">
+          <span className="shrink-0 text-[13px] text-[#5c5e68]">
             · <time dateTime={post.createdAt}>{formatRelativeTime(post.createdAt, now)}</time>
           </span>
         </div>
-        <div className="ml-auto flex items-center gap-1 text-sm text-[#667085]">
+        <div className="ml-auto flex items-center gap-1 text-sm text-[#5c5e68]">
           <LikeButton
             postId={post.id}
             liked={post.likedByMe}
@@ -72,12 +72,12 @@ export function PostListItem({
             onChange={onLikeChange}
             className="-ml-2"
           />
-          <Link href={href} className="flex h-9 items-center gap-1.5 px-2 hover:text-[#555]">
-            <MessageSquareMore aria-hidden className="size-5 text-[#999]" />
+          <Link href={href} className="flex h-9 items-center gap-1.5 px-2 hover:text-[#5c5e68]">
+            <MessageSquareMore aria-hidden className="size-5 text-[#8a8c95]" />
             {post.commentCount > 0 ? post.commentCount.toLocaleString("ko-KR") : "댓글"}
           </Link>
           <span className="flex h-9 items-center gap-1.5 px-2">
-            <Eye aria-hidden className="size-5 text-[#999]" />
+            <Eye aria-hidden className="size-5 text-[#8a8c95]" />
             <span className="sr-only">조회수</span>
             {post.viewCount.toLocaleString("ko-KR")}
           </span>

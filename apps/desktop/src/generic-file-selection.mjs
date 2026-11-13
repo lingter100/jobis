@@ -25,7 +25,8 @@ export function genericFileSelection(material,meta,context,purposes){
     refs.add(item.materialRef);hashes.add(item.sha256);names.add(file.name.toLowerCase());total+=file.sizeBytes;
     genericRequire(total<=MAX_TOTAL_BYTES,'PC_GENERIC_FILE_GROUP_TOO_LARGE');
     const purpose=genericFilePurposeEvidence(item).derivedPurpose;
-    genericRequire(purposes.length>0&&(meta.multiple||purposes.length===1)&&purposes.includes(purpose),'PC_GENERIC_FILE_PURPOSE_UNCONFIRMED');
+    // 첨부칸 이름이 용도를 둘 이상 적은 경우(예: "이력서 및 경력기술서")에도, 승인 파일의 용도가 그중 하나면 그 칸에 넣는다.
+    genericRequire(purposes.length>0&&purposes.includes(purpose),'PC_GENERIC_FILE_PURPOSE_UNCONFIRMED');
     genericRequire(!meta.accept.length||meta.accept.some(accept=>accept.startsWith('.')?file.name.toLowerCase().endsWith(accept):
       accept.endsWith('/*')?file.mimeType.startsWith(accept.slice(0,-1)):accept===file.mimeType),'PC_GENERIC_FILE_TYPE_MISMATCH');
   }

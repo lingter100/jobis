@@ -1,5 +1,8 @@
 "use client";
 
+import { PageHead } from "@/components/layout/PageHead";
+import { LoginGate } from "@/features/application-status/components/LoginGate";
+
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -38,6 +41,10 @@ import {
 } from "@/features/application-form/FormCheckPanel";
 
 const DEFAULT_MAX_LENGTH = 1000;
+const headButton =
+  "inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-[#d8d8d4] px-2.5 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:opacity-50";
+const sideButton =
+  "flex size-8 items-center justify-center rounded-md text-[#8a8c95] hover:bg-[#f6f6f4] hover:text-[#1c1d22] disabled:opacity-40";
 
 function createEmptyItem(): CoverLetterItem {
   return { id: crypto.randomUUID(), question: "", answer: "", maxLength: DEFAULT_MAX_LENGTH };
@@ -73,34 +80,61 @@ export function CoverLetterEditor() {
   const letterId = searchParams.get("letterId");
   const { user, status } = useAuth();
   const fetched = useJobPosting(jobId);
+  // 새로 쓰는 글의 문서 ID. 첫 저장 뒤 주소에 이 ID가 붙어도 같은 편집 화면을 유지한다
+  // (ID가 주소에 생겼다고 화면을 다시 만들면 안내·문항 확인 표시·AI 제안이 사라진다).
+  const [fresh, setFresh] = useState(() => ({ id: crypto.randomUUID(), seen: letterId }));
+  if (fresh.seen !== letterId)
+    setFresh({ id: letterId === null ? crypto.randomUUID() : fresh.id, seen: letterId });
+  // 공고에서 넘어왔고 그 공고·직무로 쓰던 글이 있으면 새로 만들지 않고 이어서 쓴다.
+  const lookup = !letterId && jobId && positionId ? `${user?.id ?? ""}:${jobId}:${positionId}` : "";
+  const [found, setFound] = useState<{ key: string; id: string | null } | null>(null);
+  useEffect(() => {
+    if (!lookup || status !== "authenticated") return;
+    const controller = new AbortController();
+    coverLetterApi
+      .list(controller.signal)
+      .then((rows) => {
+        const latest = rows
+          .filter((row) => row.jobPostingId === jobId && row.positionId === positionId)
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+        if (!controller.signal.aborted) setFound({ key: lookup, id: latest?.id ?? null });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFound({ key: lookup, id: null });
+      });
+    return () => controller.abort();
+  }, [lookup, status, jobId, positionId]);
+  const searching = !!lookup && status === "authenticated" && found?.key !== lookup;
 
-  if (status === "loading" || (jobId && fetched.status === "loading")) {
+  if (status === "loading" || (jobId && fetched.status === "loading") || searching) {
     return (
-      <p className="flex-1 py-24 text-center text-sm text-[#777]">공고 문항을 불러오는 중입니다…</p>
+      <p className="flex-1 py-24 text-center text-[13px] text-[#8a8c95]">
+        공고 문항을 불러오는 중입니다…
+      </p>
     );
   }
   if (!user || status !== "authenticated")
     return (
-      <p className="p-8">
-        로그인 후 자기소개서를 저장할 수 있습니다.{" "}
-        <Link href={ROUTES.auth} className="underline">
-          로그인
-        </Link>
-      </p>
+      <LoginGate title="자기소개서 쓰기" demo="apply-check">
+        지원 문항에 맞춰 초안을 쓰고 첨삭받을 수 있습니다. 로그인하면 쓴 글이 내 자료에 저장돼요.
+      </LoginGate>
     );
   if (letterId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(letterId))
-    return <p className="p-8">올바른 자기소개서 주소가 아닙니다.</p>;
+    return <p className="p-8 text-[13px] text-[#5c5e68]">올바른 자기소개서 주소가 아닙니다.</p>;
   const posting = fetched.status === "ready" ? fetched.data : undefined;
-  const draftKey = `${user.id}:${letterId ?? "new"}:${jobId ?? ""}:${positionId ?? ""}`;
+  // 이 화면에서 처음 저장한 글(fresh.id)은 주소에 ID가 붙은 뒤에도 같은 글로 본다.
+  const savedId =
+    letterId && letterId !== fresh.id ? letterId : (found?.key === lookup && found.id) || null;
+  const draftKey = `${user.id}:${savedId ?? fresh.id}:${jobId ?? ""}:${positionId ?? ""}`;
   const position = posting?.positions.find((p) => p.id === positionId) ?? posting?.positions[0];
   return (
     <EditorBody
       key={draftKey}
       ownerId={String(user.id)}
-      exists={!!letterId}
+      exists={!!savedId}
       initial={{
         ...draftFor(posting, positionId),
-        id: letterId ?? crypto.randomUUID(),
+        id: savedId ?? fresh.id,
         jobPostingId: jobId,
         positionId: position?.id ?? positionId,
       }}
@@ -241,12 +275,18 @@ function EditorBody({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  if (state.loading) return <p className="p-8">저장된 자기소개서를 불러오는 중입니다…</p>;
+  if (state.loading)
+    return <p className="p-8 text-[13px] text-[#8a8c95]">저장된 자기소개서를 불러오는 중입니다…</p>;
   if (state.exists && !state.savedAt)
     return (
-      <div className="p-8">
-        <p role="alert">{state.error}</p>
-        <button onClick={() => void session.load()} className="mt-3 underline">
+      <div className="p-8 text-[13px]">
+        <p role="alert" className="text-[#b0452f]">
+          {state.error}
+        </p>
+        <button
+          onClick={() => void session.load()}
+          className="mt-3 font-semibold underline decoration-[#b5b6bb] underline-offset-[3px] hover:text-[#0e7596]"
+        >
           다시 불러오기
         </button>
       </div>
@@ -395,17 +435,17 @@ function EditorBody({
   };
 
   return (
-    <div className="flex flex-1 flex-col bg-[#f6f8fb]">
+    <div className="flex min-h-dvh flex-1 flex-col bg-white text-[#1c1d22]">
       {/* 도구 모음 */}
-      <div className="flex min-h-[60px] items-center gap-2 border-b border-[#e1e7ed] bg-white px-4 md:px-6">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <PageHead title="자기소개서 쓰기">
+        <div className="flex min-w-0 items-center gap-1.5">
           <div className="flex shrink-0">
             <ToolButton icon={List} label="자소서목록" href={ROUTES.coverLetters} />
             <ToolButton icon={FolderOpen} label="불러오기" href={ROUTES.coverLetters} />
             <ToolButton icon={FilePlus2} label="새자소서" href={ROUTES.coverLetterNew} />
             <ToolButton icon={Download} label="내보내기" onClick={exportDraft} />
           </div>
-          <span aria-hidden className="h-8 w-px shrink-0 bg-[#ddd]" />
+          <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-[#e2e2de]" />
           <button
             type="button"
             aria-expanded={showFormCheck}
@@ -414,16 +454,16 @@ function EditorBody({
               setFormCheckOpened(true);
               setShowFormCheck((visible) => !visible);
             }}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary"
+            className={cn(headButton, showFormCheck && "bg-[#f1f1ee]")}
           >
-            <ChevronDown aria-hidden className={cn("size-4", showFormCheck && "rotate-180")} />
+            <ChevronDown aria-hidden className={cn("size-3.5", showFormCheck && "rotate-180")} />
             지원 문항 확인
           </button>
           <button
             type="button"
             onClick={() => void runAi("draft")}
             disabled={aiBusy}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-accent px-3 text-xs text-primary disabled:opacity-50"
+            className={headButton}
           >
             <Sparkles aria-hidden className="size-3.5" />
             {aiBusy ? "AI 작성 중…" : "AI 초안 생성"}
@@ -432,26 +472,26 @@ function EditorBody({
             type="button"
             onClick={() => void runAi("revise")}
             disabled={aiBusy || !active.answer.trim()}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-primary/30 px-3 text-xs text-primary disabled:opacity-50"
+            className={headButton}
           >
             <Sparkles aria-hidden className="size-3.5" />
             AI 첨삭
           </button>
+          <button
+            type="button"
+            onClick={() => void session.save()}
+            disabled={state.busy || !state.dirty}
+            className="ml-1 h-8 shrink-0 rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
+          >
+            {state.busy ? "저장 중…" : "저장하기"}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void session.save()}
-          disabled={state.busy || !state.dirty}
-          className="h-10 shrink-0 rounded-md bg-primary px-5 text-sm font-semibold text-white md:w-[120px]"
-        >
-          {state.busy ? "저장 중…" : "저장하기"}
-        </button>
-      </div>
+      </PageHead>
 
       <div
         id="cover-letter-form-check"
         hidden={!showFormCheck}
-        className="mx-auto w-full max-w-[820px] px-4"
+        className="mx-auto w-full max-w-[760px] px-5 md:px-8"
       >
         {showFormCheck || formCheckOpened ? (
           <FormCheckPanel
@@ -463,11 +503,17 @@ function EditorBody({
           />
         ) : null}
       </div>
-      <div className="mx-auto w-full max-w-[820px] px-4">
+      <div className="mx-auto w-full max-w-[760px] px-5 md:px-8">
         {state.error && (
-          <div role="alert" className="my-3 rounded border border-red-300 bg-red-50 p-3 text-sm">
+          <div
+            role="alert"
+            className="my-3 rounded-md bg-[#fbeeea] px-3.5 py-2.5 text-[13px] text-[#b0452f]"
+          >
             <p>{state.error} 입력 내용은 화면에 유지됩니다.</p>
-            <button onClick={exportDraft} className="mt-2 mr-4 underline">
+            <button
+              onClick={exportDraft}
+              className="mt-1.5 mr-4 font-semibold underline underline-offset-[3px]"
+            >
               작성 내용 내보내기
             </button>
             {state.exists && (
@@ -484,7 +530,7 @@ function EditorBody({
                     void session.load();
                   }
                 }}
-                className="underline"
+                className="mt-1.5 font-semibold underline underline-offset-[3px]"
               >
                 중앙 저장본 다시 불러오기
               </button>
@@ -500,34 +546,34 @@ function EditorBody({
         />
       </div>
       {/* 편집 영역 */}
-      <div className="flex flex-1 justify-center px-2 py-4 md:px-4 md:py-8">
-        <div className="flex w-full max-w-[820px] flex-col gap-4 md:flex-row md:items-start">
+      <div className="flex flex-1 justify-center px-5 pt-6 pb-10 md:px-8">
+        <div className="flex w-full max-w-[760px] flex-col gap-4 md:flex-row md:items-start md:gap-5">
           <div
-            className="flex items-center justify-between gap-2 rounded-lg border bg-white p-2 md:hidden"
+            className="flex items-center justify-between gap-2 border-b border-[#f0f0ee] pb-2 md:hidden"
             aria-label="문항 이동"
           >
             <button
               type="button"
               disabled={activeIndex === 0}
               onClick={() => setActiveIndex(activeIndex - 1)}
-              className="min-h-11 rounded-lg px-3 text-sm text-primary disabled:opacity-40"
+              className="min-h-9 rounded-md px-3 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4] disabled:opacity-40"
             >
               이전
             </button>
-            <span role="status" className="text-sm font-semibold">
+            <span role="status" className="text-[13px] font-semibold tabular-nums">
               {items.length ? activeIndex + 1 : 0} / {items.length}번 문항
             </span>
             <button
               type="button"
               disabled={activeIndex >= items.length - 1}
               onClick={() => setActiveIndex(activeIndex + 1)}
-              className="min-h-11 rounded-lg px-3 text-sm text-primary disabled:opacity-40"
+              className="min-h-9 rounded-md px-3 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4] disabled:opacity-40"
             >
               다음
             </button>
           </div>
           {/* 문항 번호 탭: PC는 세로, 모바일은 가로 */}
-          <div className="flex shrink-0 flex-wrap gap-1 md:mt-[34px] md:flex-col">
+          <div className="flex shrink-0 flex-wrap gap-0.5 md:mt-0.5 md:flex-col">
             {items.map((item, index) => (
               <button
                 key={item.id}
@@ -541,25 +587,21 @@ function EditorBody({
                   setAiMessage("");
                 }}
                 className={cn(
-                  "relative size-10 rounded-lg border border-[#d8e2eb] bg-white text-sm font-semibold text-[#475467] hover:border-primary",
-                  index === activeIndex && "border-primary bg-primary text-white",
+                  "relative size-8 rounded-md text-[13px] font-medium text-[#8a8c95] tabular-nums hover:bg-[#f6f6f4]",
+                  index === activeIndex &&
+                    "bg-[#f1f1ee] font-semibold text-[#1c1d22] hover:bg-[#f1f1ee]",
                 )}
               >
                 {index + 1}
                 {!!item.answer.trim() && (
                   <span
                     aria-hidden
-                    className="absolute top-1 right-1 size-1.5 rounded-full bg-emerald-500 ring-1 ring-white"
+                    className="absolute top-1 right-1 size-1 rounded-full bg-[#2c9d82]"
                   />
                 )}
               </button>
             ))}
-            <button
-              type="button"
-              aria-label="문항 추가"
-              onClick={addItem}
-              className="flex size-10 items-center justify-center rounded-lg border border-[#d8e2eb] bg-white text-[#526273] hover:border-primary"
-            >
+            <button type="button" aria-label="문항 추가" onClick={addItem} className={sideButton}>
               <Plus aria-hidden className="size-4" />
             </button>
             <button
@@ -567,25 +609,25 @@ function EditorBody({
               aria-label="현재 문항 삭제"
               onClick={removeActive}
               disabled={items.length === 1}
-              className="flex size-10 items-center justify-center rounded-lg border border-[#d8e2eb] bg-white text-[#526273] hover:border-primary disabled:opacity-40"
+              className={sideButton}
             >
               <Minus aria-hidden className="size-4" />
             </button>
           </div>
 
-          <div className="flex min-h-[480px] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e1e7ed] bg-white shadow-sm">
-            <div className="flex flex-wrap items-center gap-2 border-b border-[#e1e7ed] bg-[#f8fafc] px-4 py-4 md:px-6">
+          <div className="flex min-h-[480px] min-w-0 flex-1 flex-col">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-[#f0f0ee] pb-3">
               <input
                 aria-label="자기소개서 제목"
                 value={draft.title}
                 maxLength={300}
                 onChange={(event) => session.change({ ...draft, title: event.target.value })}
-                className="min-w-0 text-sm font-semibold text-primary"
+                className="min-w-0 basis-full bg-transparent pb-1 text-[24px] leading-[1.3] font-bold tracking-[-0.02em] text-[#1c1d22] outline-none placeholder:text-[#c4c5cb]"
               />
-              <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-primary">
+              <span className="rounded-full bg-[#f1f1ee] px-2.5 py-0.5 text-xs font-medium text-[#1c1d22] tabular-nums">
                 답변 작성 {answeredCount}/{items.length}
               </span>
-              <span role="status" className="text-xs text-[#667085]">
+              <span role="status" className="text-xs text-[#8a8c95]">
                 {state.error
                   ? "중앙 저장 미확인"
                   : state.busy
@@ -598,50 +640,52 @@ function EditorBody({
               </span>
               <Link
                 href={ROUTES.jobs}
-                className="ml-auto rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-accent"
+                className="ml-auto text-[13px] font-medium text-[#5c5e68] hover:text-[#1c1d22]"
               >
                 공고 목록
               </Link>
             </div>
 
-            <div className="flex flex-1 flex-col gap-3 px-4 py-5 md:px-6">
-              <span className="text-sm font-semibold text-[#344054]">지원 문항</span>
+            <div className="flex flex-1 flex-col pt-4">
+              <span className="text-xs font-medium text-[#8a8c95]">지원 문항</span>
               <textarea
                 aria-label="질문"
                 value={active.question}
                 onChange={(event) => changeQuestion(event.target.value)}
                 placeholder="질문을 입력하세요."
                 rows={3}
-                className="resize-y rounded-xl border border-[#d8e2eb] bg-[#f8fafc] p-3 text-base leading-6 font-medium text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                className="mt-1 field-sizing-content min-h-[56px] w-full resize-none bg-transparent text-[16px] leading-7 font-semibold text-[#1c1d22] outline-none placeholder:font-medium placeholder:text-[#b4b6bd]"
               />
-              <label className="mt-3 flex items-start gap-2 text-xs text-[#666]">
-                <input
-                  type="checkbox"
-                  checked={confirmedItems.has(active.id)}
-                  onChange={(event) => confirmQuestion(event.target.checked)}
-                  className="mt-0.5"
-                />
-                실제 지원 페이지에서 이 문항과 글자 수를 확인했습니다.
-              </label>
-              <label className="mt-2 flex items-center gap-2 text-xs text-[#666]">
-                글자 수 제한
-                <input
-                  type="number"
-                  min={0}
-                  max={10_000}
-                  value={active.maxLength}
-                  onChange={(event) => changeMaxLength(Number(event.target.value) || 0)}
-                  className="w-24 rounded border border-[#ddd] px-2 py-1"
-                />
-                <span>0은 제한 미표기</span>
-              </label>
-              <span className="mt-2 text-sm font-semibold text-[#344054]">내 답변</span>
+              <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 border-y border-[#f0f0ee] py-2.5">
+                <label className="flex items-start gap-2 text-xs text-[#5c5e68]">
+                  <input
+                    type="checkbox"
+                    checked={confirmedItems.has(active.id)}
+                    onChange={(event) => confirmQuestion(event.target.checked)}
+                    className="mt-0.5 accent-[#1c1d22]"
+                  />
+                  실제 지원 페이지에서 이 문항과 글자 수를 확인했습니다.
+                </label>
+                <label className="flex items-center gap-2 text-xs text-[#5c5e68]">
+                  글자 수 제한
+                  <input
+                    type="number"
+                    min={0}
+                    max={10_000}
+                    value={active.maxLength}
+                    onChange={(event) => changeMaxLength(Number(event.target.value) || 0)}
+                    className="h-7 w-20 rounded-[5px] border border-[#e2e2de] bg-white px-2 text-[13px] text-[#1c1d22] tabular-nums outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
+                  />
+                  <span className="text-[#8a8c95]">0은 제한 미표기</span>
+                </label>
+              </div>
+              <span className="mt-4 text-xs font-medium text-[#8a8c95]">내 답변</span>
               <textarea
                 aria-label="답변"
                 value={active.answer}
                 onChange={(event) => updateActive({ answer: event.target.value })}
                 placeholder="답변을 입력하세요"
-                className="min-h-64 flex-1 resize-y rounded-xl border border-[#d8e2eb] px-4 py-3 text-base leading-7 text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                className="mt-1 field-sizing-content min-h-64 w-full flex-1 resize-none bg-transparent text-[15px] leading-7 text-[#1c1d22] outline-none placeholder:text-[#b4b6bd]"
               />
               <CharacterCount text={active.answer} maxLength={active.maxLength} />
             </div>
@@ -665,11 +709,12 @@ function ToolButton({
 }) {
   const content = (
     <>
-      <Icon aria-hidden className="size-5 text-[#777]" />
-      <span className="text-[11px] text-[#777]">{label}</span>
+      <Icon aria-hidden className="size-4" />
+      <span className="sr-only xl:not-sr-only">{label}</span>
     </>
   );
-  const className = "flex w-16 flex-col items-center gap-0.5 py-1";
+  const className =
+    "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f6f6f4] hover:text-[#1c1d22]";
 
   return href ? (
     <Link href={href} className={className}>
@@ -708,24 +753,30 @@ function AiSuggestionPanel({
   return (
     <section
       aria-label="AI 자소서 제안"
-      className="my-3 rounded-md border border-primary/20 bg-white p-4 text-sm"
+      className="my-3 rounded-md border border-[#ececea] bg-white p-4 text-[13px]"
     >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-semibold">AI 자소서 제안</h3>
+        <h3 className="text-[13px] font-semibold text-[#5c5e68]">AI 자소서 제안</h3>
         {suggestion && (
-          <button type="button" onClick={onClose} className="text-xs text-[#777] underline">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs text-[#8a8c95] hover:text-[#1c1d22]"
+          >
             닫기
           </button>
         )}
       </div>
-      <p role="status" aria-live="polite" className="mt-1 text-xs text-[#666]">
+      <p role="status" aria-live="polite" className="mt-1 text-xs leading-5 text-[#5c5e68]">
         {busy ? "저장된 경험을 확인해 제안을 작성하고 있습니다…" : message}
       </p>
       {suggestion && (
         <div className="mt-3 space-y-3">
-          <div className="rounded border border-[#e4e4e4] bg-[#fafafa] p-3">
-            <p className="leading-6 whitespace-pre-wrap text-[#333]">{suggestion.answer}</p>
-            <p className="mt-2 text-xs text-[#777]">
+          <div className="rounded-md bg-[#f6f6f4] px-3.5 py-3">
+            <p className="text-sm leading-7 whitespace-pre-wrap text-[#1c1d22]">
+              {suggestion.answer}
+            </p>
+            <p className="mt-2 text-xs text-[#8a8c95]">
               공백 포함 {suggestion.characterCount.toLocaleString()}자
               {suggestion.maxLength > 0
                 ? ` · 권장 ${suggestion.minimumLength.toLocaleString()}~${suggestion.maxLength.toLocaleString()}자 · 목표 ${suggestion.targetLength.toLocaleString()}자`
@@ -734,40 +785,40 @@ function AiSuggestionPanel({
             </p>
           </div>
           {suggestion.safetyTrimmed && (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-[#b0452f]">
               모델 답변이 제한을 넘어 서버에서 안전하게 줄였습니다. 문장 연결을 확인해 주세요.
             </p>
           )}
           {suggestion.minimumLength > 0 && suggestion.characterCount < suggestion.minimumLength && (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-[#b0452f]">
               분량 미달: 보정 후에도 최소 권장 분량보다
               {` ${(suggestion.minimumLength - suggestion.characterCount).toLocaleString()}자 `}
               짧아 현재 결과를 그대로 제공합니다.
             </p>
           )}
           {suggestion.corrected && (
-            <p className="text-xs text-[#666]">
+            <p className="text-xs text-[#5c5e68]">
               최초 제안의 분량 또는 공고·경험 연결을 서버가 한 번 보정했습니다.
             </p>
           )}
           {!!suggestion.matchedJobRequirementIds.length && (
-            <p className="text-xs text-[#666]">
+            <p className="text-xs text-[#5c5e68]">
               실제 공고 근거 {suggestion.matchedJobRequirementIds.length.toLocaleString()}개를
               연결했습니다.
             </p>
           )}
           <div>
-            <h4 className="text-xs font-semibold text-[#555]">작성·교정 이유</h4>
-            <ul className="mt-1 list-inside list-disc text-xs text-[#666]">
+            <h4 className="text-xs font-semibold text-[#1c1d22]">작성·교정 이유</h4>
+            <ul className="mt-1 list-inside list-disc text-xs leading-5 text-[#5c5e68]">
               {suggestion.reasons.map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
           </div>
           <div>
-            <h4 className="text-xs font-semibold text-[#555]">사용한 경험 근거</h4>
+            <h4 className="text-xs font-semibold text-[#1c1d22]">사용한 경험 근거</h4>
             {suggestion.evidence.length ? (
-              <ul className="mt-1 space-y-1 text-xs text-[#666]">
+              <ul className="mt-1 space-y-1 text-xs leading-5 text-[#5c5e68]">
                 {suggestion.evidence.map((evidence) => (
                   <li key={evidence.experienceId}>
                     <strong>{evidence.title}</strong>
@@ -776,26 +827,26 @@ function AiSuggestionPanel({
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-xs text-[#777]">답변에 연결한 저장 경험이 없습니다.</p>
+              <p className="mt-1 text-xs text-[#8a8c95]">답변에 연결한 저장 경험이 없습니다.</p>
             )}
           </div>
           {!!suggestion.missingInformation.length && (
             <div>
-              <h4 className="text-xs font-semibold text-amber-700">추가 확인이 필요한 정보</h4>
-              <ul className="mt-1 list-inside list-disc text-xs text-amber-700">
+              <h4 className="text-xs font-semibold text-[#b0452f]">추가 확인이 필요한 정보</h4>
+              <ul className="mt-1 list-inside list-disc text-xs leading-5 text-[#b0452f]">
                 {suggestion.missingInformation.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             </div>
           )}
-          <p className="text-xs text-[#777]">
+          <p className="text-xs text-[#8a8c95]">
             AI 제안은 자동 저장·제출되지 않습니다. 경험 사실과 기업 표현을 확인한 뒤 적용하세요.
           </p>
           <button
             type="button"
             onClick={onApply}
-            className="rounded bg-primary px-4 py-2 text-xs font-semibold text-white"
+            className="inline-flex h-8 items-center rounded-md bg-[#1c1d22] px-3.5 text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             현재 답변에 적용
           </button>
@@ -811,20 +862,20 @@ function CharacterCount({ text, maxLength }: { text: string; maxLength: number }
   const withoutSpaces = [...text.replace(/\s/gu, "")].length;
   const ratio = maxLength > 0 ? Math.min(1, length / maxLength) : 0;
   return (
-    <div className="mt-3 flex items-center gap-4 border-t border-[#eee] pt-3">
-      <p className="shrink-0 text-sm text-[#555]">
+    <div className="mt-3 flex items-center gap-4 border-t border-[#f0f0ee] pt-3">
+      <p className="shrink-0 text-[13px] text-[#5c5e68] tabular-nums">
         <strong
-          className={cn("text-[#333]", maxLength > 0 && length > maxLength && "text-destructive")}
+          className={cn("text-[#1c1d22]", maxLength > 0 && length > maxLength && "text-[#b0452f]")}
         >
           {length.toLocaleString()}
         </strong>
         {maxLength > 0 ? ` / ${maxLength.toLocaleString()}` : " (제한 미표기)"}{" "}
-        <span className="text-xs text-[#999]">
+        <span className="text-xs text-[#8a8c95]">
           ( 공백 포함 · 공백 제외 {withoutSpaces.toLocaleString()} )
         </span>
       </p>
-      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#eee]">
-        <span className="block h-full bg-primary" style={{ width: `${ratio * 100}%` }} />
+      <span className="h-1 flex-1 overflow-hidden rounded-full bg-[#ececea]">
+        <span className="block h-full bg-[#1c1d22]" style={{ width: `${ratio * 100}%` }} />
       </span>
     </div>
   );

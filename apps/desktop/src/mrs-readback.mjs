@@ -1,4 +1,5 @@
 import {mrsComplexCatalog,mrsMajorFields} from './mrs-complex-fields.mjs';
+import {mrsBasicCatalog} from './mrs-basic-fields.mjs';
 import {mrsHash,mrsTarget,mrsFileBinding} from './mrs-transfer.mjs';
 import {normalizeMrs,mrsDraftManifest,readMrsState} from './mrs-draft-state.mjs';
 
@@ -13,7 +14,8 @@ export function mrsReadbackFields(state,target,preparation,approval){
     const key=keyFor(field.path);require(!possible.has(key));possible.set(key,{...field,key});
   };
   if(target.step==='1'){
-    for(const q of preparation.questions){
+    for(const basic of mrsBasicCatalog(state.config))add({path:basic.path,kind:'TEXT',basic});
+    for(const q of preparation.questions.filter(q=>q.kind==='FILE_REFERENCE')){
       require(q.kind==='FILE_REFERENCE'&&q.purpose==='PHOTO');
       const binding=mrsFileBinding(state.config,{label:q.label,filePurpose:q.purpose});
       add({path:binding.path,kind:'FILE_REFERENCE',size:q.size,photo:true});

@@ -7,6 +7,7 @@ import { ProtectedStore } from "../src/protected-store.mjs";
 import { osCrypto } from "../src/os-crypto.ts";
 import { registerAutomationIpc } from "./automation-ipc.mjs";
 import { WEB_ORIGIN } from "./settings.mjs";
+import {automationOwner} from './automation-owner.mjs';
 
 export async function startAutomationHost(window, webSession, ensureSession) {
   let agent = null, failure = null;
@@ -16,10 +17,7 @@ export async function startAutomationHost(window, webSession, ensureSession) {
       bypassCustomProtocolHandlers: true, redirect: "error", credentials: "include",
       signal: AbortSignal.timeout(8000), cache: "no-store",
     });
-    if (!response.ok) return null;
-    const member = await response.json();
-    return Number.isSafeInteger(member.id) && member.id > 0 && member.role === "USER" &&
-      !member.passwordChangeRequired ? String(member.id) : null;
+    return automationOwner(response);
   };
   const unregister = registerAutomationIpc({ipcMain, window, origin: WEB_ORIGIN,
     getAgent: () => agent, getFailure: () => failure,

@@ -19,7 +19,7 @@ export function JobCategorySection() {
     <section aria-label="직무별 인기 공고">
       <SectionHeader title="직무별 인기 공고" />
 
-      <ul role="tablist" className="mt-6 flex overflow-x-auto border-b border-[#ddd]">
+      <ul role="tablist" className="mt-6 flex overflow-x-auto border-b border-[#e2e2de]">
         {JOB_CATEGORIES.map((category) => (
           <li key={category} className="shrink-0">
             <button
@@ -28,8 +28,8 @@ export function JobCategorySection() {
               aria-selected={category === selected}
               onClick={() => setSelected(category)}
               className={cn(
-                "-mb-px border-b-2 border-transparent px-[17px] py-[13px] text-[15px] text-[#555]",
-                category === selected && "border-primary font-semibold text-[#333]",
+                "-mb-px border-b-2 border-transparent px-[17px] py-[13px] text-[15px] text-[#5c5e68]",
+                category === selected && "border-primary font-semibold text-[#1c1d22]",
               )}
             >
               {category}
@@ -43,11 +43,11 @@ export function JobCategorySection() {
           <li key={posting.id}>
             <Link
               href={ROUTES.jobView(posting.id)}
-              className="relative flex h-[115px] flex-col justify-center rounded-lg border border-[#eee] bg-white px-5"
+              className="relative flex h-[115px] flex-col justify-center rounded-md border border-[#ececea] bg-white px-5"
             >
-              <p className="text-[15px] font-semibold text-[#333]">{posting.companyName}</p>
-              <p className="text-sm text-[#555]">{posting.positions[0]?.name}</p>
-              <p className="mt-1 text-xs text-[#999]">
+              <p className="text-[15px] font-semibold text-[#1c1d22]">{posting.companyName}</p>
+              <p className="text-sm text-[#5c5e68]">{posting.positions[0]?.name}</p>
+              <p className="mt-1 text-xs text-[#8a8c95]">
                 {formatDeadline(posting.endAt)} · {posting.writerCount.toLocaleString()}명 작성
               </p>
               <CompanyLogo

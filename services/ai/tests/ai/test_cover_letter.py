@@ -787,3 +787,63 @@ def test_missing_gms_key_is_reported_without_accepting_openai_key(monkeypatch):
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "COVER_LETTER_AI_NOT_CONFIGURED"
+
+
+def test_description_only_posting_does_not_fail_on_missing_requirement_marker():
+    """요건 목록 없이 본문만 있는 공고에서 모델이 요건 표식을 끝내 빠뜨려도, 경험을 이은 답변은 돌려준다."""
+    calls = 0
+
+    async def handler(_request: httpx.Request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=response_payload("가" * 970))
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=job_posting()))
+
+    result = asyncio.run(client.generate(request))
+    assert calls == 2  # 요건 연결을 한 번 보정해 본 뒤에도 표식이 없으면 본문 하나를 근거로 본다
+    assert result.matched_job_requirement_ids == ["posting-description"]
+    assert result.used_experience_ids == ["experience-1"]
+
+
+def test_reported_missing_information_returns_draft_instead_of_context_failure():
+    """모델이 저장 경험에 필요한 정보가 없다고 밝히면 실패로 버리지 않고, 초안과 부족한 정보를 함께 돌려준다."""
+    requests = []
+
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json=response_payload(
+                "가" * 600,
+                evidence_id="unknown",
+                missing_information=["지원 직무와 이어지는 경험이 저장돼 있지 않습니다."],
+            ),
+        )
+
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=job_posting()))
+
+    result = asyncio.run(client.generate(request))
+    # 공고 요건 연결만 한 번 보정한다. 경험 연결·분량은 지어낼 위험이 있어 보정하지 않는다.
+    assert len(requests) == 2
+    correction = json.loads(json.loads(requests[1].content)["messages"][1]["content"])
+    assert correction["correction"]["reasons"] == ["job_requirement_missing"]
+    assert result.used_experience_ids == []
+    assert result.missing_information == ["지원 직무와 이어지는 경험이 저장돼 있지 않습니다."]
+
+
+def test_listed_requirements_still_fail_when_none_is_matched():
+    """요건 목록이 있는 공고에서는 어떤 요건과도 잇지 못한 답변을 계속 실패로 둔다."""
+
+    async def handler(_request: httpx.Request):
+        return httpx.Response(200, json=response_payload("가" * 970))
+
+    posting = job_posting() | {"qualifications": ["Python 개발 경험"]}
+    client = GmsCoverLetterClient("synthetic", transport=httpx.MockTransport(handler))
+    request = CoverLetterGenerationRequest.model_validate(request_payload(maxLength=1_000, jobPosting=posting))
+
+    with pytest.raises(CoverLetterGenerationError) as error:
+        asyncio.run(client.generate(request))
+    assert error.value.code == "COVER_LETTER_AI_JOB_CONTEXT_NOT_MET"

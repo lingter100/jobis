@@ -8,8 +8,7 @@ spring:
     enabled: false
   jpa:
     hibernate:
-      # create-drop이 아니라 create를 쓴다. 통합 테스트 여러 개가 같은 메모리 DB(jdbc:h2:mem:jobis)를 나눠 쓰는데,
-      # 테스트 컨텍스트가 32개를 넘어 캐시에서 밀려난 컨텍스트가 닫히면서 표를 지우면 다른 테스트가 "Table not found"로 실패한다
+      # create-drop은 컨텍스트 하나가 닫힐 때 공유 메모리 DB의 테이블을 지워, 캐시된 다른 컨텍스트의 시험이 깨진다.
       ddl-auto: create
     open-in-view: false
     properties:

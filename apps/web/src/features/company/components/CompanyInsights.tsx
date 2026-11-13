@@ -58,10 +58,10 @@ export function CompanyInsights({ companyId }: { companyId: string }) {
   }, [companyId, request]);
   if (failed === request)
     return (
-      <section className="rounded border border-border p-4 text-sm">
+      <section className="rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
         <p>입사 전 기업 자료를 불러오지 못했습니다.</p>
         <button
-          className="mt-2 text-primary underline"
+          className="mt-1 font-semibold text-[#1c1d22] underline"
           onClick={() => setRevision((value) => value + 1)}
         >
           다시 조회
@@ -70,7 +70,7 @@ export function CompanyInsights({ companyId }: { companyId: string }) {
     );
   if (result?.id !== request)
     return (
-      <p role="status" className="animate-pulse py-5 text-sm text-muted-foreground">
+      <p role="status" className="animate-pulse py-5 text-[13px] text-[#8a8c95]">
         입사 전 알아볼 사업·근무 정보를 확인하고 있습니다…
       </p>
     );
@@ -95,38 +95,40 @@ export function CompanyInsights({ companyId }: { companyId: string }) {
   return (
     <div className="space-y-6">
       {!profile && (company.business || business || company.industry || industry) && (
-        <section className="rounded-lg border border-primary/15 bg-accent/30 p-5">
-          <h3 className="font-semibold">{company.name} 기업 소개</h3>
+        <section>
+          <h3 className="text-[15px] font-semibold">{company.name} 기업 소개</h3>
           {(company.business || business) && (
-            <p className="mt-3 text-sm leading-7">{company.business || business?.business}</p>
+            <p className="mt-2 text-sm leading-7">{company.business || business?.business}</p>
           )}
           {(company.industry || industry) && (
             <p className="mt-2 text-sm leading-6">업종: {company.industry || industry?.industry}</p>
           )}
-          <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+          <p className="mt-2 text-[11px] leading-5 text-[#8a8c95]">
             {company.source} · 사업 자료일{" "}
             {date(company.business ? company.updatedAt : (business?.date ?? null))} · 업종 자료일{" "}
             {date(company.industry ? company.updatedAt : (industry?.date ?? null))}
           </p>
         </section>
       )}
-      <section className="border-t border-border pt-5">
-        <h3 className="mb-3 font-semibold">직원 규모·근속기간·본사 위치</h3>
-        <dl className="grid gap-4 rounded bg-accent/40 p-4 text-sm sm:grid-cols-2">
+      <section className="border-t border-[#ececea] pt-5">
+        <h3 className="mb-3 text-[13px] font-semibold text-[#5c5e68]">
+          직원 규모·근속기간·본사 위치
+        </h3>
+        <dl className="grid gap-4 text-[13px] sm:grid-cols-2">
           {facts.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="mt-1 leading-6 font-medium break-words">{value}</dd>
+              <dt className="text-xs text-[#8a8c95]">{label}</dt>
+              <dd className="mt-0.5 leading-6 font-medium break-words">{value}</dd>
             </div>
           ))}
         </dl>
-        <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+        <p className="mt-2 text-[11px] leading-5 text-[#8a8c95]">
           자료 갱신일 {date(company.updatedAt)} · 본사 위치는 실제 배치 근무지와 다를 수 있습니다.
         </p>
       </section>
       {!profile && <CompanySources company={company} />}
-      <details className="rounded-lg border border-border p-4">
-        <summary className="cursor-pointer text-sm font-semibold">
+      <details className="border-t border-[#ececea] pt-4">
+        <summary className="cursor-pointer text-[13px] font-semibold text-[#5c5e68]">
           이 기업으로 자소서 준비 메모 작성하기
         </summary>
         <div className="mt-4">

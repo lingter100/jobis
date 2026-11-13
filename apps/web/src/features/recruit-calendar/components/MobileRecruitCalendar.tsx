@@ -58,8 +58,8 @@ export function MobileRecruitCalendar({
   const selectedEvents = selectedKey ? (eventsByDate.get(selectedKey) ?? []) : [];
 
   return (
-    <div className="flex h-[calc(100dvh-52px)] flex-col overflow-hidden">
-      <div className="flex shrink-0 gap-2 overflow-x-auto px-4 py-5">
+    <div className="flex h-[calc(100dvh-52px)] flex-col overflow-hidden bg-white text-[#1c1d22]">
+      <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-[#ececea] px-3 py-2">
         <FilterChip
           label="직무"
           value={filters.category}
@@ -80,35 +80,35 @@ export function MobileRecruitCalendar({
         />
       </div>
 
-      <div className="flex shrink-0 items-center pr-4 pb-5 pl-4">
+      <div className="flex h-11 shrink-0 items-center px-3">
         <button
           type="button"
           aria-label="이전 달"
           onClick={onPrev}
-          className="flex flex-1 items-center gap-0.5"
+          className="flex h-9 flex-1 items-center gap-0.5"
         >
-          <ChevronLeft aria-hidden className="size-5 text-[#555]" />
-          <span className="text-sm text-[#777]">
-            <strong className="text-primary">{prevCount}</strong>건
+          <ChevronLeft aria-hidden className="size-4 text-[#5c5e68]" />
+          <span className="text-[12px] text-[#8a8c95] tabular-nums">
+            <strong className="font-semibold text-[#5c5e68]">{prevCount}</strong>건
           </span>
         </button>
-        <p className="text-xl font-bold text-[#1e1e1e]">{monthLabel}</p>
+        <p className="text-[16px] font-[650] text-[#1c1d22] tabular-nums">{monthLabel}</p>
         <button
           type="button"
           aria-label="다음 달"
           onClick={onNext}
-          className="flex flex-1 items-center justify-end gap-0.5"
+          className="flex h-9 flex-1 items-center justify-end gap-0.5"
         >
-          <span className="text-sm text-[#777]">
-            <strong className="text-primary">{nextCount}</strong>건
+          <span className="text-[12px] text-[#8a8c95] tabular-nums">
+            <strong className="font-semibold text-[#5c5e68]">{nextCount}</strong>건
           </span>
-          <ChevronRight aria-hidden className="size-5 text-[#555]" />
+          <ChevronRight aria-hidden className="size-4 text-[#5c5e68]" />
         </button>
       </div>
 
-      <div className="grid shrink-0 grid-cols-7 border-b border-[#eee]">
+      <div className="grid shrink-0 grid-cols-7 border-y border-[#ececea]">
         {WEEKDAY_NAMES_KO.map((name) => (
-          <span key={name} className="py-1.5 text-center text-xs text-[#999]">
+          <span key={name} className="py-1.5 text-center text-[12px] text-[#8a8c95]">
             {name}
           </span>
         ))}
@@ -118,7 +118,7 @@ export function MobileRecruitCalendar({
         {weeks.map((week) => (
           <div
             key={dayKey(week[0])}
-            className="grid min-h-0 flex-1 grid-cols-7 border-b border-[#eee]"
+            className="grid min-h-0 flex-1 grid-cols-7 border-b border-[#f0f0ee]"
           >
             {week.map((date) => {
               const key = dayKey(date);
@@ -134,15 +134,21 @@ export function MobileRecruitCalendar({
                   aria-label={`${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일 공고 ${events.length}건`}
                   className={cn(
                     "flex min-w-0 flex-col overflow-hidden border border-transparent px-1 pt-1 text-left",
-                    key === (selectedKey ?? todayKey) && "border-[#333]",
+                    key === (selectedKey ?? todayKey) && "rounded-[5px] border-[#1c1d22]",
                   )}
                 >
                   <span className="flex items-start justify-between px-0.5">
-                    <span className={cn("text-xs", inMonth ? "text-[#333]" : "text-[#bbb]")}>
+                    <span
+                      className={cn(
+                        "text-[12px] tabular-nums",
+                        inMonth ? "text-[#8a8c95]" : "text-[#c4c5ca]",
+                        key === todayKey && "font-bold text-[#1c1d22]",
+                      )}
+                    >
                       {date.getUTCDate()}
                     </span>
                     {hidden > 0 && (
-                      <span className="text-[10px] font-bold text-primary">+{hidden}</span>
+                      <span className="text-[10px] text-[#8a8c95] tabular-nums">+{hidden}</span>
                     )}
                   </span>
                   <span className={cn("mt-0.5 flex flex-col gap-px", !inMonth && "opacity-50")}>
@@ -152,7 +158,7 @@ export function MobileRecruitCalendar({
                         className="flex h-3 items-center"
                       >
                         <EventDot type={event.type} />
-                        <span className="truncate text-[10px] leading-3 text-[#333]">
+                        <span className="truncate text-[10px] leading-3 text-[#1c1d22]">
                           {event.posting.companyName}
                         </span>
                       </span>
@@ -170,35 +176,40 @@ export function MobileRecruitCalendar({
           side="bottom"
           showCloseButton={false}
           aria-describedby={undefined}
-          className="max-h-[80dvh] gap-0 rounded-t-2xl"
+          className="max-h-[80dvh] gap-0 rounded-t-md border-[#ececea] bg-white text-[#1c1d22] shadow-none"
         >
-          <span aria-hidden className="mx-auto mt-2 h-1 w-10 rounded-full bg-[#ddd]" />
-          <SheetTitle className="px-4 pt-5 text-lg font-bold text-[#333]">
+          <span aria-hidden className="mx-auto mt-2 h-1 w-9 rounded-full bg-[#e2e2de]" />
+          <SheetTitle className="px-4 pt-3 text-[15px] font-[650] text-[#1c1d22]">
             {selectedKey && formatDayTitle(selectedKey)}
           </SheetTitle>
-          <p className="border-b px-4 pt-1 pb-3 text-sm text-muted-foreground">
+          <p className="border-b border-[#ececea] px-4 pt-0.5 pb-3 text-[13px] text-[#8a8c95]">
             {selectedEvents.length
               ? `채용 일정 ${selectedEvents.length}건`
               : "이 날짜에 표시할 채용 일정이 없어요."}
           </p>
           <ul className="overflow-y-auto">
             {selectedEvents.map((event) => (
-              <li key={`${event.type}-${event.posting.id}`} className="border-b border-[#eee]">
-                <Link href={ROUTES.jobView(event.posting.id)} className="block px-4 py-4">
+              <li key={`${event.type}-${event.posting.id}`} className="border-b border-[#f3f3f1]">
+                <Link
+                  href={ROUTES.jobView(event.posting.id)}
+                  className="block px-4 py-3 active:bg-[#f8f8f6]"
+                >
                   <span className="flex items-center gap-1.5">
                     <EventBadge type={event.type} />
-                    <span className="text-lg font-bold text-[#1e1e1e]">
+                    <span className="text-[14px] font-semibold text-[#1c1d22]">
                       {event.posting.companyName}
                     </span>
                   </span>
-                  <span className="mt-1 block text-sm text-[#555]">{event.posting.title}</span>
-                  <span className="block text-sm text-[#555]">
+                  <span className="mt-1 block text-[13px] leading-5 text-[#5c5e68]">
+                    {event.posting.title}
+                  </span>
+                  <span className="block text-[13px] leading-5 text-[#8a8c95]">
                     {event.posting.isRolling ? (
                       "수시채용"
                     ) : (
                       <>
                         ~ {formatDateTime(event.posting.endAt)}{" "}
-                        <span className="text-destructive">
+                        <span className="text-[#b0452f]">
                           ({formatRemaining(event.posting.endAt, today)})
                         </span>
                       </>
@@ -228,12 +239,15 @@ type FilterChipProps = {
 
 function FilterChip({ label, value, options, onChange }: FilterChipProps) {
   return (
-    <label className="relative flex h-8 shrink-0 items-center rounded-full border border-primary/30 bg-white pr-7 pl-3">
+    <label className="relative flex h-8 shrink-0 items-center rounded-[5px] pr-6 pl-2 active:bg-[#f4f4f2]">
       <span className="sr-only">{label}</span>
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="appearance-none bg-transparent text-sm text-[#333] outline-none"
+        className={cn(
+          "h-8 appearance-none bg-transparent text-[13px] text-[#5c5e68] outline-none",
+          value && "font-semibold text-[#1c1d22]",
+        )}
       >
         <option value="">{label} 전체</option>
         {options.map((option) => (
@@ -244,7 +258,7 @@ function FilterChip({ label, value, options, onChange }: FilterChipProps) {
       </select>
       <ChevronDown
         aria-hidden
-        className="pointer-events-none absolute right-2.5 size-4 text-[#777]"
+        className="pointer-events-none absolute right-1.5 size-3.5 text-[#8a8c95]"
       />
     </label>
   );

@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { genericDigest,genericRequire } from './generic-action-policy.mjs';
-import { describeGenericElement } from './generic-action-observer.mjs';
+import { describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { genericFieldOwner } from './generic-field-owner.mjs';
 import { verifyGenericConditionalEffect } from './generic-conditional-transition.mjs';
 
 const excluded=new Set(['hidden','password','reset','button','submit','image']);
-const editable=meta=>!meta.disabled&&!excluded.has(meta.type)&&(
+const editable=meta=>!meta.disabled&&(!excluded.has(meta.type)||['combobox','checkbox','radio'].includes(meta.role))&&(
   meta.role==='combobox'||['checkbox','radio'].includes(meta.role)||meta.tag==='select'||meta.type==='file'||
   !meta.readonly&&(meta.editable||['input','textarea'].includes(meta.tag)||meta.role==='textbox'));
 const populated=meta=>Array.isArray(meta.state)?meta.state.length>0:meta.state&&typeof meta.state==='object'?
@@ -27,12 +27,13 @@ export function genericCoverageSaveReady(coverage){
 /** 보호 journal만 갱신한다. DOM 원문이나 모델 입력은 바꾸지 않는다. */
 export function createGenericCoverage(state={schemaVersion:'generic-coverage-journal.v1',pages:[],fields:[]}){
   const frames=new Map(),current=new WeakMap(),omitted=new Set();
-  async function identity(target,signature){
+  async function identity(target,signature,fixedKey=null){
     let map=frames.get(target.frame);
     if(!map){map=await target.frame.evaluateHandle(()=>new WeakMap());frames.set(target.frame,map);}
-    const candidate=genericDigest(randomUUID());
-    const read=()=>target.handle.evaluate((element,{map,candidate,signature})=>{let value=map.get(element);
-      if(!value||value.signature!==signature){value={key:candidate,signature};map.set(element,value);}return value.key;},{map,candidate,signature});
+    // 사이트 규약이 준 고정 신원이 있으면 요소가 다시 그려져도 같은 묶음으로 이어 본다. 없으면 요소별 임의 신원을 쓴다.
+    const candidate=fixedKey??genericDigest(randomUUID());
+    const read=()=>target.handle.evaluate((element,{map,candidate,signature,fixed})=>{let value=map.get(element);
+      if(!value||value.signature!==signature||fixed&&value.key!==candidate){value={key:candidate,signature};map.set(element,value);}return value.key;},{map,candidate,signature,fixed:!!fixedKey});
     try{return await read();}catch(error){
       if(!/context|different|disposed/i.test(error.message))throw error;
       await map.dispose().catch(()=>{});map=await target.frame.evaluateHandle(()=>new WeakMap());frames.set(target.frame,map);return read();
@@ -49,6 +50,14 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     scope:(snapshot,ref)=>rowFor(snapshot,ref)?.scopeKey??null,
     identityAmbiguous:(snapshot,ref)=>rowFor(snapshot,ref)?.identityAmbiguous===true,
     currentFields:snapshot=>[...(current.get(snapshot)?.keys()??[])].map(ref=>rowFor(snapshot,ref)).filter(Boolean).map(publicItem),
+    // 선택 후 input이 제거돼도 원래 행의 DOM 신원은 그대로 남아 있어야 한다.
+    async retainedScope(page,scopeKey){
+      const frame=page.mainFrame(),map=frames.get(frame);if(!map)return null;
+      const list=await frame.evaluateHandle(({map,key})=>[...document.querySelectorAll('*')].filter(e=>map.get(e)?.key===key),{map,key:scopeKey});
+      try{if(await list.evaluate(rows=>rows.length)!==1)return null;
+        return (await list.evaluateHandle(rows=>rows[0])).asElement();}
+      finally{await list.dispose();}
+    },
     // 미저장 재개 전용: 기존 DOM 신원이 남은 숨은 단계도 실제 상태를 읽는다. 새 노드는 추정 연결하지 않는다.
     async readRetainedFields(page,fieldKeys,origin){
       const keys=new Set(fieldKeys),result=new Map();
@@ -92,10 +101,12 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         if(!editable(target.meta))continue;
         if(!state.pages.includes(pageKey))state.pages.push(pageKey);
         // 명시 소유권 또는 독립 반복 입력 집합을 구분한다. 행 번호를 신원으로 쓰지 않는다.
-        const owner=await target.handle.evaluateHandle(genericFieldOwner);
+        const owner=await snapshot.context.protocol?.owner?.(target)??await target.handle.evaluateHandle(genericFieldOwner);
         let scopeKey=null;
         try{if(await owner.evaluate(element=>!!element)){
-          scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}));
+          const fixedScope=snapshot.context.protocol?.scopeIdentity?.(target)??null;
+          scopeKey=await identity({...target,handle:owner},genericDigest({pageKey,frame:target.frameUrl,kind:'explicit_field_group'}),
+            fixedScope?genericDigest({pageKey,frame:target.frameUrl,kind:'protocol_field_group',fixedScope}):null);
           target.coverageScope={map:frames.get(target.frame),key:scopeKey};
         }}finally{await owner.dispose();}
         const signature=genericDigest({pageKey,frame:target.frameUrl,tag:target.meta.tag,type:target.meta.type,
@@ -141,7 +152,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
     async receipt(snapshot,receipt){
       const ref=receipt.selection?.controlledElementRef??receipt.elementRef,row=rowFor(snapshot,ref),target=snapshot.targets.get(ref);
       if(!row||!target||!receipt.verified||!receipt.materialRef)return;
-      const meta=await target.handle.evaluate(describeGenericElement);
+      const meta=await readGenericTarget(snapshot.context,target);
       // 재렌더 후 공통 실행기가 유일한 제어를 재확인한 경우만 같은 확인 기록에 연결한다.
       const map=frames.get(target.frame);if(map)await target.handle.evaluate((element,{map,key,signature})=>map.set(element,{key,signature}),{map,key:row.fieldKey,signature:row.signature});
       // 검색어가 원문과 같아도 연결된 선택지를 고른 증거가 없으면 선택 완료가 아니다.
@@ -149,6 +160,15 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
         'existing_unverified':'confirmed';row.stateSha256=genericDigest(meta.state);
       row.operationId=receipt.operationId;row.materialRef=receipt.materialRef;
       row.materialRefs=(receipt.fileMaterials??[{materialRef:receipt.materialRef}]).map(item=>item.materialRef);
+      if(row.status==='confirmed'&&meta.role==='radio'&&meta.state===true&&(target.protocolBinding?.basic||target.protocolBinding?.complex)){
+        for(const [otherRef,other] of snapshot.targets){
+          if(other===target||other.frame!==target.frame||other.protocolBinding?.name!==target.protocolBinding.name)continue;
+          const peer=rowFor(snapshot,otherRef);if(!peer||peer.identityAmbiguous)continue;
+          const actual=await readGenericTarget(snapshot.context,other);
+          genericRequire(actual.state===false,'PC_GENERIC_PROTOCOL_RADIO_CHANGED');
+          peer.status='confirmed';peer.stateSha256=genericDigest(false);peer.operationId=receipt.operationId;peer.materialRef=receipt.materialRef;
+        }
+      }
       if(row.status==='confirmed'&&receipt.afterStateSha256)for(const effect of receipt.conditionalEffects??[]){
         const dependent=state.fields.find(item=>item.fieldKey===effect.fieldKey&&item.pageKey===row.pageKey);
         if(!dependent||dependent.identityAmbiguous||effect.relation!=='aria-controls'||effect.required||!(effect.hidden||effect.disabled)||

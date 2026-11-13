@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { ROUTES, type SupportTab } from "@/constants/routes";
+import { PageHead } from "@/components/layout/PageHead";
 import { NoticeList } from "@/features/notice/components/NoticeList";
 import { FaqCenter } from "@/features/support/components/FaqCenter";
 import { MyInquiries } from "@/features/support/components/MyInquiries";
@@ -28,39 +29,34 @@ export function SupportCenter() {
   const openInquiryId = Number.isInteger(inquiryParam) && inquiryParam > 0 ? inquiryParam : null;
 
   return (
-    <div className="flex w-full flex-1 flex-col">
-      <div className="border-b border-[#e5e5e5] bg-white">
-        <div className="mx-auto w-full max-w-[1040px] px-4 pt-10">
-          <h1 className="text-2xl font-bold text-navy">고객센터</h1>
-          <nav aria-label="고객센터 메뉴" className="mt-5 flex gap-6">
-            {TABS.map((item) => (
-              <Link
-                key={item.id}
-                href={ROUTES.support(item.id)}
-                aria-current={item.id === tab ? "page" : undefined}
-                className={cn(
-                  "border-b-2 pb-3 text-base font-semibold",
-                  item.id === tab
-                    ? "border-primary text-primary"
-                    : "border-transparent text-[#777] hover:text-[#333]",
-                )}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        </div>
-      </div>
+    <div className="flex w-full flex-1 flex-col bg-white">
+      <PageHead title="고객센터">
+        <nav aria-label="고객센터 메뉴" className="inline-flex gap-0.5">
+          {TABS.map((item) => (
+            <Link
+              key={item.id}
+              href={ROUTES.support(item.id)}
+              aria-current={item.id === tab ? "page" : undefined}
+              className={cn(
+                "rounded-[5px] px-2.5 py-1 text-[13px] font-medium text-[#5c5e68] hover:bg-[#f4f4f2]",
+                item.id === tab && "bg-[#ececea] font-semibold text-[#1c1d22] hover:bg-[#ececea]",
+              )}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      </PageHead>
 
       {tab === "faq" ? (
         <FaqCenter />
       ) : (
-        <div className="mx-auto w-full max-w-[768px] flex-1 px-4 pt-8 pb-20 lg:px-0">
+        <div className="w-full max-w-[768px] flex-1 px-5 pt-5 pb-20">
           {tab === "notice" ? (
             <NoticeList />
           ) : (
             <>
-              <p className="mb-6 text-sm text-[#777]">
+              <p className="mb-5 text-[13px] text-[#5c5e68]">
                 답변을 확인하고 이어서 물어볼 수 있어요. 답변 후 7일 동안 추가 질문이 없으면
                 자동으로 종료되고, 종료 30일 뒤 삭제돼요.
               </p>

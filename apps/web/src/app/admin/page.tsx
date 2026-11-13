@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 export default function AdminHomePage() {
   return (
     <section className="px-6 py-8">
-      <h1 className="text-2xl font-bold text-navy">관리자 홈</h1>
+      <h1 className="text-[15px] font-semibold text-navy">관리자 홈</h1>
       <AdminHomeMenu />
     </section>
   );

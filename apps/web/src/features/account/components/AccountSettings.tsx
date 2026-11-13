@@ -16,8 +16,8 @@ import { AccountIdentityForm } from "@/features/account/components/AccountIdenti
 import { MembershipCard } from "@/features/membership/components/MembershipCard";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 
-const CARD =
-  "w-full max-w-[600px] rounded-2xl border border-[#e1e7ed] bg-white px-5 py-6 shadow-sm md:px-8 md:py-8";
+const CARD = "w-full max-w-[640px] border-b border-[#ececea] px-5 py-6";
+const STATE = "w-full max-w-[420px] text-center";
 
 const LOGIN_METHOD_LABELS: Record<AccountLoginMethod, string> = {
   LOCAL: "이메일·비밀번호",
@@ -242,11 +242,13 @@ export function AccountSettings() {
 
   if (status === "unavailable") {
     return (
-      <div className="flex flex-1 items-center justify-center bg-[#fafafa] px-4 py-20">
-        <section className={`${CARD} text-center`}>
-          <CircleAlert aria-hidden className="mx-auto size-8 text-[#e5484d]" />
-          <h1 className="mt-4 text-xl font-bold text-[#222]">로그인 상태를 확인하지 못했어요</h1>
-          <p className="mt-3 text-sm text-[#777]" role="alert">
+      <div className="flex flex-1 items-center justify-center bg-white px-5 py-20">
+        <section className={STATE}>
+          <CircleAlert aria-hidden className="mx-auto size-6 text-[#b0452f]" />
+          <h2 className="mt-4 text-[15px] font-semibold text-[#1c1d22]">
+            로그인 상태를 확인하지 못했어요
+          </h2>
+          <p className="mt-2 text-[13px] text-[#5c5e68]" role="alert">
             서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.
           </p>
           <button
@@ -257,7 +259,7 @@ export function AccountSettings() {
               await refresh();
               setAuthRetrying(false);
             }}
-            className="mt-6 h-11 rounded-md bg-primary px-6 font-semibold text-white disabled:bg-[#bbb]"
+            className="mt-4 h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
           >
             {authRetrying ? "확인 중..." : "다시 시도"}
           </button>
@@ -268,13 +270,15 @@ export function AccountSettings() {
 
   if (status !== "authenticated" || !user) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-[#fafafa] px-4 py-20">
-        <section className={`${CARD} text-center`}>
-          <h1 className="text-xl font-bold text-[#222]">로그인이 필요합니다</h1>
-          <p className="mt-3 text-sm text-[#777]">내 계정 정보는 로그인 후 확인할 수 있습니다.</p>
+      <div className="flex flex-1 items-center justify-center bg-white px-5 py-20">
+        <section className={STATE}>
+          <h2 className="text-[15px] font-semibold text-[#1c1d22]">로그인이 필요합니다</h2>
+          <p className="mt-2 text-[13px] text-[#5c5e68]">
+            내 계정 정보는 로그인 후 확인할 수 있습니다.
+          </p>
           <Link
             href={ROUTES.auth}
-            className="mt-6 inline-flex h-11 items-center justify-center rounded-md bg-primary px-6 font-semibold text-white"
+            className="mt-4 inline-flex h-9 items-center justify-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             회원가입/로그인
           </Link>
@@ -287,11 +291,13 @@ export function AccountSettings() {
     const loadingError = loadFailure?.memberId === user.id ? loadFailure.message : "";
     if (!loadingError) return <AccountLoading />;
     return (
-      <div className="flex flex-1 items-center justify-center bg-[#fafafa] px-4 py-20">
-        <section className={`${CARD} text-center`}>
-          <CircleAlert aria-hidden className="mx-auto size-8 text-[#e5484d]" />
-          <h1 className="mt-4 text-xl font-bold text-[#222]">계정 정보를 불러오지 못했습니다</h1>
-          <p className="mt-3 text-sm text-[#777]" role="alert">
+      <div className="flex flex-1 items-center justify-center bg-white px-5 py-20">
+        <section className={STATE}>
+          <CircleAlert aria-hidden className="mx-auto size-6 text-[#b0452f]" />
+          <h2 className="mt-4 text-[15px] font-semibold text-[#1c1d22]">
+            계정 정보를 불러오지 못했습니다
+          </h2>
+          <p className="mt-2 text-[13px] text-[#5c5e68]" role="alert">
             {loadingError}
           </p>
           <button
@@ -300,7 +306,7 @@ export function AccountSettings() {
               setLoadFailure(null);
               setReloadKey((value) => value + 1);
             }}
-            className="mt-6 h-11 rounded-md bg-primary px-6 font-semibold text-white"
+            className="mt-4 h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             다시 시도
           </button>
@@ -336,22 +342,21 @@ export function AccountSettings() {
       : "";
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-6 bg-[#fafafa] px-4 pt-6 pb-20">
+    <div className="flex flex-1 flex-col items-start bg-white pb-20">
       <section aria-labelledby="account-info-heading" className={CARD}>
-        <h1
-          id="account-info-heading"
-          className="mb-6 text-2xl font-bold tracking-tight text-[#243746]"
-        >
+        <h2 id="account-info-heading" className="mb-4 text-[15px] font-semibold text-[#1c1d22]">
           내 계정
-        </h1>
+        </h2>
 
         <div>
-          <h2 className="font-semibold text-[#333]">이메일</h2>
+          <h3 className="text-[13px] font-semibold text-[#5c5e68]">이메일</h3>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-[#222]">{profile.email}</span>
+            <span className="text-sm text-[#1c1d22]">{profile.email}</span>
             <span
-              className={`rounded-full px-2 py-1 text-xs font-semibold ${
-                profile.emailVerified ? "bg-primary/10 text-primary" : "bg-[#f2f2f2] text-[#777]"
+              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                profile.emailVerified
+                  ? "bg-[#eaf5f1] text-[#1f7a63]"
+                  : "bg-[#f1f1ee] text-[#8a8c95]"
               }`}
             >
               {profile.emailVerified ? "인증됨" : "미인증"}
@@ -359,14 +364,14 @@ export function AccountSettings() {
           </div>
           {!profile.emailVerified && (
             <div className="mt-3">
-              <p className="text-sm text-[#777]">
+              <p className="text-[13px] text-[#5c5e68]">
                 현재 이메일로 일회용 인증 링크를 보내 소유 여부를 확인합니다.
               </p>
               <button
                 type="button"
                 disabled={verificationPending || resendRemainingSeconds > 0}
                 onClick={requestEmailVerification}
-                className="mt-3 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:cursor-not-allowed disabled:text-[#8a8c95]"
               >
                 {verificationPending
                   ? "발송 중..."
@@ -379,8 +384,10 @@ export function AccountSettings() {
               {currentVerificationFeedback && (
                 <p
                   role={currentVerificationFeedback.type === "error" ? "alert" : "status"}
-                  className={`mt-2 text-sm ${
-                    currentVerificationFeedback.type === "error" ? "text-red-700" : "text-primary"
+                  className={`mt-2 text-[13px] ${
+                    currentVerificationFeedback.type === "error"
+                      ? "text-[#b0452f]"
+                      : "text-[#1f7a63]"
                   }`}
                 >
                   {currentVerificationFeedback.message}
@@ -390,13 +397,13 @@ export function AccountSettings() {
           )}
         </div>
 
-        <div className="mt-7">
-          <h2 className="font-semibold text-[#333]">로그인 방식</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-6">
+          <h3 className="text-[13px] font-semibold text-[#5c5e68]">로그인 방식</h3>
+          <div className="mt-2 flex flex-wrap gap-1.5">
             {profile.loginMethods.map((method) => (
               <span
                 key={method}
-                className="rounded-full border border-[#ddd] bg-[#fafafa] px-3 py-1.5 text-sm text-[#333]"
+                className="rounded-full border border-[#e2e2de] bg-white px-3 py-1 text-[13px] text-[#1c1d22]"
               >
                 {LOGIN_METHOD_LABELS[method]}
               </span>
@@ -406,19 +413,19 @@ export function AccountSettings() {
             <>
               <Link
                 href={ROUTES.auth}
-                className="mt-3 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary"
+                className="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
               >
                 Google 계정 연결
               </Link>
-              <p className="mt-2 text-xs text-[#777]">
+              <p className="mt-2 text-xs text-[#5c5e68]">
                 로그인 화면에서 현재 비밀번호를 확인한 뒤 연결해요.
               </p>
             </>
           )}
         </div>
 
-        <form className="mt-7" onSubmit={handleSubmit}>
-          <label htmlFor="account-nickname" className="font-semibold text-[#333]">
+        <form className="mt-6" onSubmit={handleSubmit}>
+          <label htmlFor="account-nickname" className="text-[13px] font-semibold text-[#5c5e68]">
             닉네임
           </label>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -432,24 +439,24 @@ export function AccountSettings() {
               minLength={2}
               maxLength={30}
               autoComplete="nickname"
-              className="h-11 min-w-0 flex-1 rounded-lg border border-[#d8e2eb] px-3 text-base text-[#344054] outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
+              className="h-9 min-w-0 flex-1 rounded-md border border-[#e2e2de] px-3 text-[13px] text-[#1c1d22] outline-none hover:border-[#c9c9c4] focus:border-[#1c1d22]"
             />
             <button
               type="submit"
               disabled={!nicknameChanged || saving}
-              className="h-11 rounded-md bg-primary px-5 font-semibold text-white disabled:cursor-not-allowed disabled:bg-[#bbb]"
+              className="h-9 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] disabled:cursor-not-allowed disabled:bg-[#e4e4e0] disabled:text-[#8a8c95]"
             >
               {saving ? "저장 중..." : "변경 저장"}
             </button>
           </div>
-          <p className="mt-2 text-xs text-[#777]">공백을 제외하고 2~30자로 입력해 주세요.</p>
+          <p className="mt-2 text-xs text-[#5c5e68]">공백을 제외하고 2~30자로 입력해 주세요.</p>
           {saveError && (
-            <p className="mt-2 text-sm text-red-700" role="alert">
+            <p className="mt-2 text-[13px] text-[#b0452f]" role="alert">
               {saveError}
             </p>
           )}
           {saveMessage && (
-            <p className="mt-2 text-sm text-primary" role="status">
+            <p className="mt-2 text-[13px] text-[#1f7a63]" role="status">
               {saveMessage}
             </p>
           )}
@@ -461,15 +468,15 @@ export function AccountSettings() {
       <MembershipCard memberId={profile.id} />
 
       <section aria-labelledby="account-security-heading" className={CARD}>
-        <h2 id="account-security-heading" className="text-xl font-bold text-[#222]">
+        <h2 id="account-security-heading" className="text-[15px] font-semibold text-[#1c1d22]">
           보안 설정
         </h2>
-        <div className="mt-6 rounded-lg border border-[#eee] px-4 py-4">
+        <div className="mt-4">
           <div className="flex items-start gap-3">
-            <KeyRound aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+            <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-[#8a8c95]" />
             <div className="min-w-0 flex-1">
-              <h3 className="font-semibold text-[#333]">비밀번호</h3>
-              <p className="mt-1 text-sm text-[#777]">
+              <h3 className="text-sm font-semibold text-[#1c1d22]">비밀번호</h3>
+              <p className="mt-1 text-[13px] leading-6 text-[#5c5e68]">
                 {hasLocalPassword
                   ? hasGoogleLogin
                     ? "이메일·비밀번호와 Google 로그인이 연결된 계정입니다. Jobis 로컬 비밀번호는 별도로 변경할 수 있습니다."
@@ -481,35 +488,35 @@ export function AccountSettings() {
           {hasLocalPassword ? (
             <Link
               href={ROUTES.accountPassword}
-              className="mt-4 inline-flex h-10 items-center justify-center rounded-md border border-primary px-4 text-sm font-semibold text-primary"
+              className="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
             >
               비밀번호 변경
             </Link>
           ) : (
-            <span className="mt-4 inline-flex h-10 items-center text-sm text-[#999]">
+            <span className="mt-3 inline-flex h-9 items-center text-[13px] text-[#8a8c95]">
               비밀번호 변경 대상 아님
             </span>
           )}
         </div>
-        <p className="mt-4 flex items-start gap-2 rounded-md bg-[#f5f8ff] px-3 py-3 text-sm text-[#555]">
-          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+        <p className="mt-4 flex items-start gap-2 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
+          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[#8a8c95]" />
           Google 연결은 이메일이 아니라 검증된 Google 계정 식별자로 관리합니다.
         </p>
       </section>
 
       <section aria-labelledby="account-delete-heading" className={CARD}>
-        <h2 id="account-delete-heading" className="text-xl font-bold text-[#222]">
+        <h2 id="account-delete-heading" className="text-[15px] font-semibold text-[#1c1d22]">
           회원 탈퇴
         </h2>
-        <div className="mt-5 flex items-start gap-3">
-          <UserRoundX aria-hidden className="mt-0.5 size-5 shrink-0 text-[#e5484d]" />
-          <p className="text-sm leading-relaxed text-[#555]">
+        <div className="mt-4 flex items-start gap-3">
+          <UserRoundX aria-hidden className="mt-0.5 size-4 shrink-0 text-[#b0452f]" />
+          <p className="text-[13px] leading-6 text-[#5c5e68]">
             탈퇴 전에 계정과 중앙 개인 자료·파일·사이트 세션에 미치는 영향을 확인해야 합니다.
           </p>
         </div>
         <Link
           href={ROUTES.accountWithdrawal}
-          className="mt-5 inline-flex h-10 items-center justify-center rounded-md border border-[#e5484d] px-4 text-sm font-semibold text-[#c4373b]"
+          className="mt-3 inline-flex h-9 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#b0452f] hover:bg-[#f6f6f4]"
         >
           회원 탈퇴
         </Link>
@@ -520,10 +527,10 @@ export function AccountSettings() {
 
 function AccountLoading() {
   return (
-    <div className="flex flex-1 justify-center bg-[#fafafa] px-4 pt-6 pb-20">
+    <div className="flex flex-1 bg-white px-5 pt-6 pb-20">
       <div
         aria-label="계정 정보 불러오는 중"
-        className="h-80 w-full max-w-[600px] animate-pulse rounded-lg bg-[#eee]"
+        className="h-80 w-full max-w-[600px] animate-pulse rounded-md bg-[#f6f6f4]"
       />
     </div>
   );

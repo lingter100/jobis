@@ -48,26 +48,26 @@ export function NoticeDetailView() {
 
   return (
     <div>
-      <Link href={ROUTES.notices} className="inline-flex items-center gap-1 text-sm text-[#666]">
+      <Link
+        href={ROUTES.notices}
+        className="inline-flex items-center gap-0.5 text-sm text-[#5c5e68] hover:text-[#1c1d22]"
+      >
         <ChevronLeft aria-hidden className="size-4" />
         공지사항 목록
       </Link>
 
       {state === null && (
-        <p role="status" className="py-16 text-center text-sm text-[#667085]">
+        <p role="status" className="py-16 text-center text-sm text-[#5c5e68]">
           공지를 불러오는 중입니다…
         </p>
       )}
       {state?.status === "notFound" && (
-        <p className="py-16 text-center text-sm text-[#777]">
+        <p className="py-16 text-center text-sm text-[#5c5e68]">
           찾을 수 없는 공지예요. 내려갔거나 주소가 잘못되었을 수 있어요.
         </p>
       )}
       {state?.status === "error" && (
-        <div
-          className="rounded-xl border border-[#e1e7ed] bg-[#f8fafc] px-4 py-8 text-center text-sm text-[#526273]"
-          role="alert"
-        >
+        <div className="py-16 text-center text-[13px] text-[#5c5e68]" role="alert">
           <p>공지를 불러오지 못했어요.</p>
           <button
             type="button"
@@ -75,23 +75,26 @@ export function NoticeDetailView() {
               setDetail(null);
               setRetry((value) => value + 1);
             }}
-            className="mt-3 min-h-11 rounded-lg border border-primary/30 bg-white px-4 font-semibold text-primary"
+            className="mt-3 h-9 rounded-md border border-[#d8d8d4] bg-white px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
           >
             다시 불러오기
           </button>
         </div>
       )}
       {state?.status === "ready" && (
-        <article className="mt-6">
-          <header className="border-b border-[#e1e7ed] pb-5">
-            <h1 className="text-2xl leading-snug font-bold break-keep text-navy">
+        <article className="mt-4">
+          <header className="border-b border-[#ececea] pb-4">
+            <h2 className="text-[17px] leading-snug font-semibold tracking-[-0.01em] break-keep text-[#1c1d22]">
               {state.notice.title}
-            </h1>
-            <time dateTime={state.notice.publishedAt} className="mt-2 block text-sm text-[#888]">
+            </h2>
+            <time
+              dateTime={state.notice.publishedAt}
+              className="mt-1.5 block text-xs text-[#8a8c95]"
+            >
               {formatDateTime(state.notice.publishedAt)}
             </time>
           </header>
-          <div className="py-6 text-base leading-8 break-words whitespace-pre-wrap text-[#333]">
+          <div className="py-5 text-sm leading-7 break-words whitespace-pre-wrap text-[#1c1d22]">
             {state.notice.body}
           </div>
         </article>

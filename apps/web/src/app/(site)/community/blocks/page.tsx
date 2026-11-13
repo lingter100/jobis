@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { PageHead } from "@/components/layout/PageHead";
 import { BlockListView } from "@/features/community/components/BlockListView";
 
 export const metadata: Metadata = {
@@ -9,7 +10,8 @@ export const metadata: Metadata = {
 export default function CommunityBlocksPage() {
   return (
     <div className="flex-1 bg-white">
-      <div className="mx-auto w-full max-w-[768px] px-4 pt-8 pb-16 lg:px-0 lg:pb-20">
+      <PageHead title="커뮤니티" />
+      <div className="w-full max-w-[768px] px-5 pt-5 pb-16">
         <BlockListView />
       </div>
     </div>

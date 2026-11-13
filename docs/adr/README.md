@@ -173,9 +173,22 @@
 | [0147](0147-nl-recommend-gpu-worker.md) | 자연어 추천 질의의 GPU 모델 해석 연결 | 승인 |
 | [0148](0148-daily-posting-analysis-gpu-queue.md) | 개발 공고의 매일 GPU 분석 대기열과 로컬 결과 저장 | 승인 |
 | [0149](0149-membership-test-payment.md) | 멤버십 등급별 AI 한도와 토스페이먼츠 테스트 결제 | 부분 대체 (ADR-0157) |
+| [0149 · generic-entry-popup-navigation](0149-generic-entry-popup-navigation.md) | 입력 전 새 창 지원 양식의 제한된 진입 처리 | 제안 |
+| [0150](0150-mrs-existing-draft-auth-continuation.md) | 기존 지원서 읽기 확인 후 인증 진입 연결 | 제안 |
+| [0151](0151-personal-required-material-budget.md) | 누락된 지원 기본정보의 중앙 보관과 승인 자료 총량 | 승인 |
+| [0152](0152-generic-mrs-protocol.md) | 범용 입력 실행기와 MRS 저장 프로토콜 연결 | 제안 |
+| [0153](0153-optional-review-draft-preservation.md) | 빈 선택 항목 검토와 초안 보존의 분리 | 제안 |
+| [0154](0154-saved-stage-read-only-navigation.md) | 저장 완료 단계의 읽기 전용 이동 | 제안 |
+| [0155](0155-choice-only-source-allocation.md) | 선택값만 있는 카드와 원본 이력 식별의 분리 | 제안 |
 | [0156](0156-recommend-gpu-rerank-worker.md) | AI 정밀 추천 재순위의 GPU 작업자 연결 | 승인 (순위 모델은 ADR-0158) |
 | [0157](0157-ai-usage-count-model-called-failures.md) | 자소서 AI 하루 사용량에 모델 호출 후 실패 포함 | 승인 |
+| [0157 · develop-demo-material-boundary](0157-develop-demo-material-boundary.md) | 개발 계정 데모 이력의 실지원서 검증 범위 | 승인 |
 | [0158](0158-rerank-distilled-ranker-split.md) | AI 정밀 추천의 순위는 증류 리랭커, 설명은 8B로 분리 | 승인 |
+| [0158 · paused-form-manual-handoff](0158-paused-form-manual-handoff.md) | 중단된 지원서 화면의 수동 확인과 명시적 재개 분리 | 제안 |
+| [0159](0159-desktop-app-frame-and-companion.md) | 데스크톱 앱 화면 구조와 진행 알림 상주 방식 | 승인 |
+| [0160](0160-gpu-model-keepalive.md) | GPU 모델 감독기·작업자의 자동 재시작 | 승인 |
+| [0161](0161-app-google-login-system-browser.md) | PC 앱의 구글 로그인을 시스템 브라우저와 일회용 코드로 연결 | 제안 |
+| [0162](0162-app-only-work-web-download.md) | 작업은 PC 앱에서만 하고 웹은 앱 다운로드를 안내 | 승인 |
 | [0159](0159-pii-column-encryption.md) | 개인정보 컬럼 암호화와 키 관리 | 승인 |
 | [0160](0160-login-failure-response-and-ip-limit.md) | 가입 여부를 드러내지 않는 로그인·가입 응답과 접속 주소 기준 로그인 제한 | 승인 |
 | [0161](0161-pii-encryption-content-scope.md) | 개인정보 암호화 대상을 문의·자소서·경험 본문과 문의 첨부로 확대 | 승인 |

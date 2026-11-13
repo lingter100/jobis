@@ -1,6 +1,8 @@
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { publicUrl } from "../../../services/runner/src/security.ts";
 import { startEgressProxy } from "../../../services/runner/src/proxy.ts";
+import { genericEntryNavigationPending } from './generic-entry-navigation.mjs';
+import { handleInputDialog } from './input-navigation-guard.mjs';
 import {
   inputPageRequestAllowed,
   inputLoginRequestAllowed,
@@ -158,10 +160,10 @@ async function openSurface(
     });
     page.on("close", () => saveCandidate?.fill(0));
     context.on("page", (popup) => {
-      if (popup !== page) void popup.close();
+      if (popup !== page && !genericEntryNavigationPending(context)) void popup.close();
     });
     page.on("dialog", (dialog) => {
-      void dialog.dismiss();
+      void handleInputDialog(page,dialog).catch(()=>{});
     });
     page.on("download", (download) => {
       void download.cancel();

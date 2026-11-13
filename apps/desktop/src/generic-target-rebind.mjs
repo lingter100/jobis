@@ -25,7 +25,7 @@ async function reconnect(page,snapshot,target,signal){
       if(target.groupTransition&&await restoreGenericGroup(current,target.groupTransition))target.groupReconnectedAfterRender=true;
       let matches=[...current.targets.entries()].filter(([,item])=>item.frame===target.frame&&item.frameUrl===target.frameUrl&&signature(item.meta)===signature(target.meta));
       if(target.coverageScope){const scoped=[];
-        for(const entry of matches){const owner=await entry[1].handle.evaluateHandle(genericFieldOwner);
+        for(const entry of matches){const owner=await current.context.protocol?.owner?.(entry[1])??await entry[1].handle.evaluateHandle(genericFieldOwner);
           try{if(await owner.evaluate((element,{map,key})=>map.get(element)?.key===key,target.coverageScope))scoped.push(entry);}
           finally{await owner.dispose();}}
         matches=scoped;

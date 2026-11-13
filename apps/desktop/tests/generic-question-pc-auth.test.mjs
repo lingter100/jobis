@@ -14,7 +14,7 @@ await build({entryPoints:[resolve('src/pc-agent.ts')],outfile:resolve('.test-bui
     builder.onResolve({filter:/^(?:\.\/generic-question-browser\.mjs|\.\/input-page-browser\.ts)$/},args=>({path:args.path,namespace:'synthetic-question-browser'}));
     builder.onLoad({filter:/.*/,namespace:'synthetic-question-browser'},args=>({loader:'js',contents:args.path.endsWith('generic-question-browser.mjs')?
       'export const openGenericQuestionPage=(args)=>globalThis.__jobisQuestionAuthTest.open(args);':
-      'export const openInputLogin=(...args)=>globalThis.__jobisQuestionAuthTest.login(...args);export const openInputPage=()=>{throw Error("UNEXPECTED_INPUT")};export const openInputReadback=openInputPage;'}));
+      'export const openInputLogin=(...args)=>globalThis.__jobisQuestionAuthTest.login(...args);export const openInputPage=()=>{throw Error("UNEXPECTED_INPUT")};export const openInputReadback=openInputPage;export const openInteractiveInputReadback=openInputPage;'}));
   }}]});
 const {PcAgent}=createRequire(import.meta.url)('../.test-build/generic-question-auth.cjs');
 

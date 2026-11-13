@@ -133,7 +133,7 @@ export function MemberSanctionControls({
       <Button variant="ghost" size="sm" disabled={pending} onClick={close}>
         취소
       </Button>
-      <p className="w-full text-right text-xs text-[#888]">
+      <p className="w-full text-right text-xs text-[#8a8c95]">
         {mode === "release"
           ? "바로 다시 로그인할 수 있어요. 숨긴 글·댓글은 자동으로 복구되지 않아요."
           : permanent
@@ -141,12 +141,12 @@ export function MemberSanctionControls({
             : SANCTION_HINT[type]}
       </p>
       {mode === "sanction" && type !== "WARNING" && (
-        <p className="w-full text-right text-xs text-[#888]">
+        <p className="w-full text-right text-xs text-[#8a8c95]">
           사유는 회원의 로그인 화면에 그대로 보여요.
         </p>
       )}
       {error && (
-        <p role="alert" className="w-full text-right text-xs text-red-700">
+        <p role="alert" className="w-full text-right text-xs text-[#b0452f]">
           {error}
         </p>
       )}

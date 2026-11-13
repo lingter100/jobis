@@ -17,8 +17,10 @@ export function ClosingSoonSection() {
         aside={<ReloadButton />}
       />
       <div className="md:hidden">
-        <h2 className="text-lg leading-[25px] font-semibold text-[#333]">곧 마감하는 인기공고</h2>
-        <p className="mt-1 text-sm text-[#999]">대기업·공기업 채용정보를 확인해 보세요</p>
+        <h2 className="text-[15px] leading-[25px] font-semibold text-[#1c1d22]">
+          곧 마감하는 인기공고
+        </h2>
+        <p className="mt-1 text-sm text-[#8a8c95]">대기업·공기업 채용정보를 확인해 보세요</p>
       </div>
 
       <ul className="mt-5 grid grid-cols-2 gap-2 md:mt-6 md:grid-cols-3 md:gap-6 lg:grid-cols-6">
@@ -26,15 +28,15 @@ export function ClosingSoonSection() {
           <li key={posting.id}>
             <Link
               href={ROUTES.jobView(posting.id)}
-              className="flex h-[124px] flex-col items-center justify-center gap-1 rounded-xl border border-[#ddd] bg-white md:h-[131px] md:rounded-lg md:border-0"
+              className="flex h-[124px] flex-col items-center justify-center gap-1 rounded-md border border-[#e2e2de] bg-white md:h-[131px] md:border-0"
             >
-              <span className="rounded-full bg-mint/25 px-3 py-1 text-sm font-semibold text-navy">
+              <span className="rounded-full bg-[#eaf5f1] px-3 py-1 text-sm font-semibold text-navy">
                 {formatDday(posting.endAt)}
               </span>
-              <span className="mt-2 max-w-[90%] truncate text-[15px] font-semibold text-[#333]">
+              <span className="mt-2 max-w-[90%] truncate text-[15px] font-semibold text-[#1c1d22]">
                 {posting.companyName}
               </span>
-              <span className="text-xs text-[#999]">
+              <span className="text-xs text-[#8a8c95]">
                 {posting.writerCount.toLocaleString()}명 작성
               </span>
             </Link>

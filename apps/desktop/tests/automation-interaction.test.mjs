@@ -11,7 +11,7 @@ function fixture({ supported = true } = {}) {
   let owner = '1', expired = false, closed = false;
   const operations = [], controller = new AbortController();
   const page = Object.assign(new EventEmitter(), { isClosed: () => closed });
-  const interaction = createAutomationInteraction({ getOwner: async () => owner, pollMs: 5 });
+  const interaction = createAutomationInteraction({ getOwner: async () => { if (owner instanceof Error) throw owner; return owner; }, pollMs: 5 });
   const registration = () => ({ ownerId: '1', jobId, kind: 'generic_input', page, signal: controller.signal,
     assertCurrent: async () => { if (expired) throw Error('INPUT_JOB_LEASE_EXPIRED'); },
     window: { supported, show: async () => { operations.push('show'); }, hide: async () => { operations.push('hide'); } } });
@@ -28,6 +28,92 @@ async function stateIs(f, expected) {
   assert.fail(`state did not become ${expected}`);
 }
 const inspect = promise => promise.then(value => ({ value }), error => ({ error }));
+
+test('계정 조회 장애는 창을 숨겨 보존하고 새 소유자 확인 전에는 제어와 재개를 허용하지 않는다', async () => {
+  const f = fixture();
+  await f.handle.hold();
+  await f.interaction.takeControl(request(await f.interaction.status()));
+  f.owner(Error('fetch failed'));
+  assert.deepEqual(await f.interaction.status(), { available: false });
+  assert.deepEqual(f.operations, ['show', 'hide']);
+  await f.handle.hold();
+  assert.equal(f.page.listenerCount('close'), 1, '장애는 창 등록을 닫지 않는다');
+  await assert.rejects(f.interaction.reserveResume(jobId, { ownerId: '1', assertCurrent: async () => {} }), /OWNER_UNAVAILABLE/);
+  f.owner('1');
+  assert.deepEqual(await f.interaction.status(), { available: false });
+  await assert.rejects(f.interaction.reserveResume(jobId), /OWNER_UNAVAILABLE/);
+  let checks = 0;
+  const reservation = await f.interaction.reserveResume(jobId, { ownerId: '1', assertCurrent: async () => { checks++; } });
+  assert.ok(checks >= 1); assert.equal((await f.interaction.status()).state, 'resuming');
+  assert.equal(f.operations.filter(value => value === 'show').length, 1);
+  await reservation.close();
+});
+
+test('실행 경계의 계정 조회 장애는 취소 없이 중단하고 확인된 로그아웃과 다른 계정은 닫는다', async () => {
+  const f = fixture(); f.owner(Error('PC_APP_SESSION_UNAVAILABLE'));
+  await assert.rejects(f.handle.checkpoint(), /PC_INTERACTION_OWNER_UNAVAILABLE/);
+  await f.handle.hold(); assert.equal(f.controller.signal.aborted, false);
+  f.owner(null); assert.deepEqual(await f.interaction.status(), { available: false });
+  assert.equal(f.page.listenerCount('close'), 0);
+  const other = fixture(); await other.handle.hold(); other.owner(Error('offline'));
+  await other.interaction.status(); other.owner('2');
+  await assert.rejects(other.interaction.reserveResume(jobId, { ownerId: '1', assertCurrent: async () => {} }), /ACCOUNT_CHANGED/);
+  assert.equal(other.page.listenerCount('close'), 0);
+});
+
+test('종료된 실행의 보존 화면은 열고 닫아도 자동 실행을 재개하지 않는다', async () => {
+  const f = fixture();
+  await f.handle.hold();
+  const paused = await f.interaction.status();
+  assert.equal(paused.state, 'paused'); assert.equal(paused.executionPaused, true);
+  await f.interaction.takeControl(request(paused));
+  assert.equal((await f.interaction.status()).state, 'user_control');
+  await assert.rejects(() => f.handle.checkpoint(), /PC_INTERACTION_REVIEW_REQUIRED/);
+  await f.interaction.returnControl(request(await f.interaction.status()));
+  assert.equal((await f.interaction.status()).state, 'paused');
+  assert.deepEqual(f.operations, ['show', 'hide']); await f.handle.close();
+});
+
+test('보존 화면 재개를 예약하면 수동 인계가 경합하지 않고 실패 시 보존 상태로 돌아온다', async () => {
+  const f = fixture(); await f.handle.hold();
+  const reservation = await f.interaction.reserveResume(jobId);
+  assert.equal((await f.interaction.status()).state, 'resuming');
+  await assert.rejects(async () => f.interaction.takeControl(request(await f.interaction.status())), /PC_INTERACTION_CHANGED/);
+  await reservation.release(); assert.equal((await f.interaction.status()).state, 'paused');
+  const next = await f.interaction.reserveResume(jobId); await next.close();
+  const fresh = f.interaction.register(f.registration()); await next.release();
+  assert.equal((await f.interaction.status()).state, 'ai_running'); await fresh.close();
+});
+
+test('같은 회원의 갱신 승인으로만 만료된 보존 창을 예약하고 실제 실행은 별도로 둔다',async()=>{
+  const f=fixture();await f.handle.hold();f.expire();
+  assert.equal((await f.interaction.status()).reasonCode,'PC_INTERACTION_EXPIRED');
+  await assert.rejects(f.interaction.reserveResume(jobId,{ownerId:'2',assertCurrent:async()=>{}}),/PC_INTERACTION_CHANGED/);
+  await assert.rejects(f.interaction.reserveResume(jobId,{ownerId:'1',assertCurrent:async()=>{throw Error('PC_INPUT_SESSION_EXPIRED');}}),/EXPIRED/);
+  assert.equal((await f.interaction.status()).reasonCode,'PC_INTERACTION_EXPIRED');
+  const reserved=await f.interaction.reserveResume(jobId,{ownerId:'1',assertCurrent:async()=>{}});
+  assert.equal((await f.interaction.status()).state,'resuming');assert.deepEqual(f.operations,[]);
+  await reserved.release();assert.equal((await f.interaction.status()).state,'paused');
+  f.handle.invalidate();await assert.rejects(f.interaction.reserveResume(jobId,{ownerId:'1',assertCurrent:async()=>{}}),/CHANGED/);
+  await f.handle.close();
+});
+
+test('수동 확인 중이거나 다른 작업인 보존 화면은 재개할 수 없다', async () => {
+  const f = fixture(); await f.handle.hold();
+  await assert.rejects(() => f.interaction.reserveResume('22222222-2222-4222-8222-222222222222'), /PC_INTERACTION_CHANGED/);
+  await f.interaction.takeControl(request(await f.interaction.status()));
+  await assert.rejects(() => f.interaction.reserveResume(jobId), /PC_INTERACTION_CHANGED/);
+  await f.handle.close();
+});
+
+test('보존 화면에도 원래 계정과 승인 만료 경계를 유지한다', async () => {
+  const f = fixture(); await f.handle.hold(); const prior = request(await f.interaction.status()); f.expire();
+  await assert.rejects(() => f.interaction.takeControl(prior), /PC_INTERACTION_EXPIRED/);
+  await assert.rejects(() => f.interaction.reserveResume(jobId), /PC_INTERACTION_EXPIRED/);
+  assert.deepEqual(f.operations, []); await f.handle.close();
+  const g = fixture(); await g.handle.hold(); g.owner('2');
+  assert.deepEqual(await g.interaction.status(), { available: false });
+});
 
 test('요청은 창을 열지 않고 현재 행동 ACK 뒤 인계하며 재관찰 뒤에만 새 관찰로 복귀한다', async () => {
   const f = fixture(), ack = deferred(); let reobserved = 0;

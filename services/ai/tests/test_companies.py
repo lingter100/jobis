@@ -77,9 +77,24 @@ def test_provider_error_does_not_leak_key():
     assert "test-secret" not in error.value.detail
 
 
-def test_missing_key():
+def test_missing_key_falls_back_to_directory_names():
+    """제공기관 인증키가 없어도 탐색 목록과 이름 검색은 오류 없이 이름만으로 동작한다."""
+    with patch.object(companies, "load_env", return_value={}):
+        found = asyncio.run(companies.companies("삼성전자", 1))
+        listed = asyncio.run(companies.discover_companies(1))
+        missing = asyncio.run(companies.companies("없는기업이름", 1))
+    assert [item["displayName"] for item in found["items"]] == ["삼성전자"]
+    assert found["detailsUnavailable"] is True
+    assert found["items"][0]["ceo"] is None and found["items"][0]["industry"] is None
+    assert listed["total"] == len(companies.DIRECTORY) == len(listed["items"])
+    assert len(listed["quickItems"]) == 8 and listed["unavailableCount"] == 0
+    assert missing["items"] == [] and missing["total"] == 0
+
+
+def test_missing_key_keeps_insights_unavailable():
+    """상세 자료는 제공기관 없이는 만들 수 없으므로 계속 준비 전으로 알린다."""
     with patch.object(companies, "load_env", return_value={}), pytest.raises(HTTPException) as error:
-        asyncio.run(companies.companies("삼성전자", 1))
+        asyncio.run(companies.company_insights("1301110006246"))
     assert error.value.status_code == 503
 
 

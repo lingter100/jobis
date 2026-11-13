@@ -365,7 +365,9 @@ def _correction_reasons(
 def _correctable_reasons(reasons: list[str], missing_information: list[str]) -> list[str]:
     if not missing_information:
         return reasons
-    return [reason for reason in reasons if reason == "length_above"]
+    # 정보가 부족하다고 밝힌 답변은 분량을 늘리거나 경험을 억지로 잇지 않는다(지어낼 위험).
+    # 공고 요건과의 연결은 저장 경험과 무관하게 고칠 수 있으므로 한 번 보정한다.
+    return [reason for reason in reasons if reason in ("length_above", "job_requirement_missing")]
 
 
 def _log_contract_failure(
@@ -769,9 +771,14 @@ class GmsCoverLetterClient:
                         missing_information=len(raw.missing_information),
                     )
                 allowed_requirement_ids = _allowed_requirement_ids(request.job_posting)
-                if allowed_requirement_ids and (
-                    not matched_requirement_ids or request.experiences and not used_experience_ids
-                ):
+                # 요건 목록 없이 본문만 있는 공고는 연결할 대상이 본문 하나뿐이다.
+                # 모델이 그 표식을 빠뜨렸다는 이유만으로 본문을 보고 쓴 답변을 버리지 않는다.
+                if not matched_requirement_ids and allowed_requirement_ids == {"posting-description"}:
+                    matched_requirement_ids = ["posting-description"]
+                # 모델이 저장 경험에 필요한 정보가 없다고 밝혔으면 경험을 잇지 못한 것은 실패가 아니다.
+                # 초안과 함께 부족한 정보를 돌려줘 사용자가 무엇을 채워야 하는지 알게 한다.
+                experience_unlinked = bool(request.experiences) and not used_experience_ids and not raw.missing_information
+                if allowed_requirement_ids and (not matched_requirement_ids or experience_unlinked):
                     _log_contract_failure(
                         request_id,
                         "job_context_not_met",

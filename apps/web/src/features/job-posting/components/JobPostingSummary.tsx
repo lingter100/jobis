@@ -25,38 +25,41 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
             className="size-12 text-sm"
           />
           <div>
-            <p className="text-base font-semibold text-[#344054]">{posting.companyName}</p>
-            <p className="mt-1 text-xs text-[#82909f]">{posting.companyType}</p>
+            <p className="text-sm font-semibold text-[#1c1d22]">{posting.companyName}</p>
+            <p className="mt-0.5 text-xs text-[#8a8c95]">{posting.companyType}</p>
           </div>
         </div>
         <span
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold ${closed ? "bg-[#f0f2f5] text-[#82909f]" : "bg-accent text-primary"}`}
+          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${closed ? "bg-[#f1f1ee] text-[#8a8c95]" : "bg-[#eaf5f1] text-[#1f7a63]"}`}
         >
           {deadline}
         </span>
       </div>
-      <h1 className="mt-5 text-2xl leading-snug font-bold break-keep text-[#283746] md:text-[28px]">
+      <h1 className="mt-4 text-[20px] leading-snug font-[650] tracking-[-0.01em] break-keep text-[#1c1d22]">
         {posting.title}
       </h1>
-      <div className="mt-4 flex flex-wrap gap-2 text-xs text-[#667085]">
+      <div className="mt-3 flex flex-wrap gap-1.5 text-xs text-[#5c5e68]">
         {posting.employmentTypes.map((type) => (
-          <span key={type} className="rounded-md bg-[#f3f5f8] px-2.5 py-1.5">
+          <span key={type} className="rounded-full bg-[#f1f1ee] px-2.5 py-1">
             {type}
           </span>
         ))}
-        <span className="rounded-md bg-[#f3f5f8] px-2.5 py-1.5">
+        <span className="rounded-full bg-[#f1f1ee] px-2.5 py-1">
           모집 직무 {posting.positions.length}개
         </span>
         {posting.tags?.map((tag) => (
-          <span key={tag} className="rounded-md bg-accent px-2.5 py-1.5 text-primary">
+          <span
+            key={tag}
+            className="rounded-full border border-[#e2e2de] px-2.5 py-1 text-[#1c1d22]"
+          >
             {tag}
           </span>
         ))}
       </div>
-      <div className="mt-5 flex items-start gap-2 border-y border-[#e1e7ed] py-3 text-sm text-[#475467]">
-        <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-[#82909f]" />
+      <div className="mt-4 flex items-start gap-2 border-y border-[#f0f0ee] py-3 text-[13px] text-[#1c1d22]">
+        <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-[#8a8c95]" />
         <div>
-          <p className="text-xs font-semibold text-[#728093]">접수기간</p>
+          <p className="text-xs font-medium text-[#8a8c95]">접수기간</p>
           <p className="mt-1 leading-6">
             {posting.tags?.includes("시작일 미표기")
               ? "시작일 미표기"
@@ -65,13 +68,13 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
           </p>
         </div>
       </div>
-      <div className="mt-5 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         {posting.applyUrl && (
           <a
             href={posting.applyUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-white sm:flex-none"
+            className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d] sm:flex-none"
           >
             {closed ? "원문 공고 보기" : "채용 사이트에서 지원 확인"}
             <ArrowUpRight aria-hidden className="size-4" />
@@ -79,10 +82,19 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
         )}
         <a
           href="#cover-letter"
-          className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg border border-[#d8e0e8] px-4 text-sm font-semibold text-[#475467] sm:flex-none"
+          className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:flex-none"
         >
           모집 직무·문항 보기
         </a>
+        {/* 공고를 읽다가 바로 자동 지원으로 넘어간다. 직무는 그 화면에서 고른다. */}
+        {!closed && (
+          <Link
+            href={`${ROUTES.applyRun}/?jobId=${encodeURIComponent(posting.id)}`}
+            className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] sm:flex-none"
+          >
+            자동 지원 시작
+          </Link>
+        )}
         <button
           type="button"
           onClick={async () => {
@@ -93,26 +105,26 @@ export function JobPostingSummary({ posting }: { posting: JobPosting }) {
               setNotice("주소창의 링크를 복사해 공유해 주세요.");
             }
           }}
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#d8e0e8] px-4 text-sm text-[#667085]"
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#d8d8d4] px-3 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4]"
         >
           <Share2 aria-hidden className="size-4" />
           공유
         </button>
-        <FavoriteButton postingId={posting.id} className="min-h-11" />
+        <FavoriteButton postingId={posting.id} className="h-9 px-3" />
       </div>
       <FavoritesNotice />
       {notice && (
-        <p role="status" className="mt-3 text-xs text-primary">
+        <p role="status" className="mt-3 text-xs text-[#1f7a63]">
           {notice}
         </p>
       )}
-      <p className="mt-4 text-xs leading-5 text-[#82909f]">
+      <p className="mt-4 text-xs leading-5 text-[#8a8c95]">
         {closed ? "접수기간이 지난 공고입니다. " : ""}직무별 일정과 실제 지원 가능 여부는 채용
         사이트에서 확인해 주세요.
       </p>
       <Link
         href={ROUTES.calendar}
-        className="mt-2 inline-block text-xs text-primary underline underline-offset-2"
+        className="mt-2 inline-block text-xs text-[#5c5e68] underline underline-offset-2 hover:text-[#1c1d22]"
       >
         채용달력에서 다른 일정 살펴보기
       </Link>

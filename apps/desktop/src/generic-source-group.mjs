@@ -34,11 +34,18 @@ function sourceInstructions(owner,values){
       !parent.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
     const text=node.textContent.replace(/\s+/g,' ').trim();if(!text)continue;
     if(values.some(value=>text===value||value.length>=3&&text.includes(value))){reasons.push('EXISTING_VALUE_IN_TEXT');continue;}
-    total+=text.length;
-    if(text.length>1000||texts.length>=64||total>8000){reasons.push('INSTRUCTION_LIMIT');continue;}
-    if(!texts.includes(text))texts.push(text);
+    if(texts.includes(text))continue;
+    total+=text.length+(texts.length?1:0);
+    if(text.length>1000||total>8000){reasons.push('INSTRUCTION_LIMIT');continue;}
+    texts.push(text);
   }
-  return {complete:reasons.length===0,reasons:[...new Set(reasons)],texts};
+  // DOM의 짧은 텍스트 노드 개수가 계약의 안내 문단 수는 아니다.
+  // 줄 경계를 보존한 채 문단으로 묶고 원문 8,000자/문단 1,000자 한도는 유지한다.
+  const paragraphs=[];
+  for(const text of texts){const last=paragraphs.length-1;
+    if(last>=0&&paragraphs[last].length+1+text.length<=1000)paragraphs[last]+='\n'+text;
+    else paragraphs.push(text);}
+  return {complete:reasons.length===0,reasons:[...new Set(reasons)],texts:paragraphs};
 }
 
 /** 명시된 순서 문구만 분류한다. 문구가 없거나 충돌하면 자유 순서로 보정하지 않는다. */
@@ -54,13 +61,14 @@ async function captureSourceGroup(snapshot,coverage,target){
   if(!sourceScopeKey||target.meta.type==='file')return null;
   const fields=coverage.currentFields(snapshot).filter(field=>coverage.scope(snapshot,field.elementRef)===sourceScopeKey&&field.kind==='field');
   if(fields.length<2||fields.length>32)return null;
-  const owner=await target.handle.evaluateHandle(genericFieldOwner);
+  const owner=await snapshot.context.protocol?.owner?.(target)??await target.handle.evaluateHandle(genericFieldOwner);
   try{
     if(!await owner.evaluate(node=>!!node))return null;
     const description=await owner.evaluate(describeSourceOwner),addControls=[];
+    description.label||=snapshot.context.protocol?.groupLabel?.(target)??'';
     for(const candidate of snapshot.targets.values()){
       if(candidate.frame!==target.frame||candidate.meta.disabled||!/(?:추가|\badd\b|\bnew\b)/i.test(candidate.meta.name))continue;
-      const related=await owner.evaluate((node,{control,label})=>{
+      const related=snapshot.context.protocol?.addBelongsTo?.(target,candidate)??await owner.evaluate((node,{control,label})=>{
         if(node.contains(control)||control.getRootNode()!==node.getRootNode()||!node.parentElement)return false;
         const controlled=(control.getAttribute('aria-controls')??'').split(/\s+/);
         if(node.parentElement.id&&controlled.includes(node.parentElement.id))return true;
@@ -96,14 +104,34 @@ async function captureSourceGroup(snapshot,coverage,target){
 }
 
 /** 같은 관찰의 다른 기존 카드도 보존한다. 값은 이미 중앙에 묶인 관찰의 해시로만 대조한다. */
-export async function captureGenericSourceGroup(snapshot,coverage,target){
-  const group=await captureSourceGroup(snapshot,coverage,target);
+function confirmedBinding(scope,bindings,acknowledged,effects=[],accepted=[]){
+  const binding=bindings?.[scope],receipt=binding?.receipt;
+  if(!(binding?.sourceScopeKey===scope&&receipt?.sourceScopeKey===scope&&
+    receipt.materialRef?.startsWith(binding.sourceRecordRef+':')&&acknowledged.includes(receipt.operationId)))return false;
+  if(receipt.verified===true)return true;
+  // 원래 실패 영수증을 수정하지 않는다. 중앙이 접수한 별도 선택 재확인만 같은 원본의 사용 근거다.
+  return effects.some(proof=>proof.verification==='same_live_selected_value'&&proof.writeAttempted===false&&
+    proof.sourceSha256===receipt.sourceSha256&&genericPlanDigest(proof.receipt)===genericPlanDigest(receipt)&&
+    accepted.includes(genericPlanDigest(proof)));
+}
+
+export async function captureGenericSourceGroup(snapshot,coverage,target,{elements=snapshot.observation.elements,bindings={},acknowledged=[],effects=[],accepted=[]}={}){
+  const allowed=new Set(elements.map(e=>e.ref));
+  const project=group=>{
+    if(!group)return null;
+    group.fieldRefs=group.fieldRefs.filter(ref=>allowed.has(ref));
+    genericRequire(group.fieldRefs.length>=2,'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE');
+    if(group.repeatEvidence.kind==='explicit_add_control')genericRequire(allowed.has(group.repeatEvidence.addControlRef),
+      'PC_GENERIC_SOURCE_OBSERVATION_INCOMPLETE');
+    return group;
+  };
+  const group=project(await captureSourceGroup(snapshot,coverage,target));
   if(!group)return null;
   const scopes=new Map();
   for(const field of coverage.currentFields(snapshot)){
     if(field.kind!=='field')continue;
     const scope=coverage.scope(snapshot,field.elementRef);
-    if(!scope||scope===group.sourceScopeKey)continue;
+    if(!scope||scope===group.sourceScopeKey||confirmedBinding(scope,bindings,acknowledged,effects,accepted))continue;
     if(!scopes.has(scope))scopes.set(scope,[]);
     scopes.get(scope).push(field.elementRef);
   }
@@ -111,7 +139,7 @@ export async function captureGenericSourceGroup(snapshot,coverage,target){
   for(const refs of scopes.values()){
     const occupied=refs.map(ref=>snapshot.targets.get(ref)).find(item=>item?.element.valuePresent===true);
     if(!occupied)continue;
-    const other=await captureSourceGroup(snapshot,coverage,occupied);
+    const other=project(await captureSourceGroup(snapshot,coverage,occupied));
     // 단순 기본정보 fieldset 등 반복 구조가 아닌 영역을 원본 예약으로 해석하지 않는다.
     if(!other)continue;
     genericRequire(other.fieldRefs.every(ref=>!seen.has(ref)&&!coverage.identityAmbiguous(snapshot,ref)),
@@ -125,7 +153,28 @@ export async function captureGenericSourceGroup(snapshot,coverage,target){
     }
   }
   group.otherOccupiedGroups=otherOccupiedGroups;
+  // 이번 작업이 만든 새 행의 사이트 기본 선택은 이력 근거에서 제외하도록 표시한다(선택된 칸만).
+  const siteDefaultRefs=group.fieldRefs.filter(ref=>snapshot.targets.get(ref)?.protocolBinding?.siteDefault===true);
+  if(siteDefaultRefs.length)group.siteDefaultRefs=siteDefaultRefs;
   return group;
+}
+
+/** 중앙 배정의 호환 원본이 모두 확인됐을 때만 같은 반복 영역의 불필요한 추가를 막는다. */
+export async function genericExhaustedAddControls(snapshot,coverage,journal){
+  const bindings=journal.sourceBindings??{},ack=journal.acknowledgedOperations??[],controls=new Map();
+  const isConfirmed=scope=>confirmedBinding(scope,bindings,ack,journal.effectRechecks,journal.acceptedEffectRechecks);
+  const confirmed=new Set(Object.keys(bindings).filter(isConfirmed).map(scope=>bindings[scope].sourceRecordRef));
+  for(const [scope,allocation] of Object.entries(journal.sourceAllocations??{})){
+    if(!isConfirmed(scope)||!Array.isArray(allocation.eligibleSourceRecordRefs)||!allocation.eligibleSourceRecordRefs.length)continue;
+    const field=coverage.currentFields(snapshot).find(field=>field.kind==='field'&&coverage.scope(snapshot,field.elementRef)===scope);
+    if(!field)continue;
+    const group=await captureSourceGroup(snapshot,coverage,snapshot.targets.get(field.elementRef));
+    const ref=group?.repeatEvidence.addControlRef;
+    if(!ref||!group.instructionCoverage.complete||!snapshot.targets.has(ref))continue;
+    if(!controls.has(ref))controls.set(ref,new Set());
+    for(const record of allocation.eligibleSourceRecordRefs)controls.get(ref).add(record);
+  }
+  return [...controls].filter(([,records])=>[...records].every(record=>confirmed.has(record))).map(([ref])=>ref);
 }
 
 /** 원문 대신 중앙 배정 영수증만 보호 기록에 남긴다. 다른 카드·관찰 응답은 재사용하지 않는다. */
@@ -177,4 +226,13 @@ export function sourceGroupCompletion(completion,journal,approvedMaterials){
       status:assignments.some(item=>item.sourceRecordRef===record)?'assigned_unconfirmed':'unassigned'});
   }
   completion.remainingSourceRecords=[...remaining.values()];completion.blocked||=remaining.size>0;return completion;
+}
+
+/** 읽기 재확인 뒤 같은 묶음의 새 정상 입력이 생기면 후속 판단은 그 영수증을 사용한다. 원본 실패 기록은 바꾸지 않는다. */
+export function recordGenericSourceBinding(journal,receipt,material){
+ if(!receipt.verified||!receipt.sourceScopeKey||material?.kind!=='profile'||!material.sourceRecordRef)return;
+ journal.sourceBindings??={};const prior=journal.sourceBindings[receipt.sourceScopeKey];
+ genericRequire(!prior||prior.sourceRecordRef===material.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
+ if(!prior?.receipt?.verified)journal.sourceBindings[receipt.sourceScopeKey]={sourceRecordRef:material.sourceRecordRef,
+  sourceScopeKey:receipt.sourceScopeKey,receipt:structuredClone(receipt)};
 }

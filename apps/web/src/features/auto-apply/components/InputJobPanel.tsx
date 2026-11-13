@@ -24,6 +24,7 @@ import { GenericCompletionSummary, type GenericCompletion } from './GenericCompl
 import { GenericPauseNotice } from './GenericPauseNotice';
 
 type Device = { deviceId: string; label: string; online: boolean; capabilities?: string[] };
+type RecoveryCandidateReceipt = ActionExecutionReceipt & { writeAttempted?: boolean; errorCode?: string };
 type Job = {
   id: string;
   ownerId: string;
@@ -38,8 +39,8 @@ type Job = {
   approvalId: string | null;
   expiresAt: string;
   errorCode: string | null;
-  result: { receipts?: ActionExecutionReceipt[]; readback?: ActionReadback | null; completion?: GenericCompletion | null;
-    latestResultAccepted?: boolean; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
+  result: { receipts?: RecoveryCandidateReceipt[]; readback?: ActionReadback | null; completion?: GenericCompletion | null;
+    latestResultAccepted?: boolean; evidenceSource?: string; unconfirmedActions?: { fieldRef: string; action: string; state: string }[] } | null;
   rounds?: {
     sequence: number;
     state: string;
@@ -125,8 +126,11 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
   // 화면의 후보 표시는 복구 가능 판정이 아니다. 중앙과 PC가 원 ACK·현재 원본을 다시 대조한다.
   const recoveryCandidates = jobs.filter((job) => job.ownerId === selection.expectedOwnerId && job.deviceId === deviceId &&
     job.postingId === selection.postingId && job.positionId === selection.positionId && job.executionMode === "generic-action.v1" &&
-    ["needs_review", "expired"].includes(job.state) && job.result?.latestResultAccepted !== false &&
-    job.result?.receipts?.some((receipt) => receipt.action === "upload" && receipt.verified === true));
+    ["needs_review", "expired"].includes(job.state) &&
+    (job.result?.latestResultAccepted !== false || job.result?.evidenceSource === "action_ledger") &&
+    job.result?.receipts?.some((receipt) => !!receipt.materialRef &&
+      (["fill", "select", "check", "upload"].includes(receipt.action ?? "") && receipt.verified === true ||
+       receipt.action === "upload" && receipt.writeAttempted === true && receipt.errorCode === "PC_GENERIC_PROTOCOL_UPLOAD_UNCONFIRMED")));
   const lifetime = useRef<AbortController | null>(null),
     observed = useRef(new Set<string>());
   const callback = useRef(onObserved);
@@ -154,6 +158,9 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
         );
         setJobs(current);
         setDevices(pc);
+        // 켜져 있는 PC가 하나뿐이면 그 PC를 기본으로 고른다. 이름이 같은 꺼진 기기가 남아 있어도 잘못 고르지 않게 한다.
+        const online = pc.filter((device) => device.online);
+        if (online.length === 1) setDeviceId((value) => value || online[0].deviceId);
         setPreparedJobs(drafts.map(d=>d.preparation.inputJobId));
         const programStates = await Promise.all(
           current.filter((row) => row.executionMode === "generic-action.v1").map(async (row) => {
@@ -258,7 +265,8 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
     try {
       const result = checkedActionProgram(
         await personalRequest<ActionProgram>(
-          `/automation-input/jobs/${input.jobId}/action-program`, signal, "POST", input.body,
+          // 중앙의 공고 원본 확인은 최대40초다. CSRF 조회까지 기다리되 같은 요청 ID를 유지한다.
+          `/automation-input/jobs/${input.jobId}/action-program`, signal, "POST", input.body, 60000,
         ), input,
       );
       if (signal.aborted) return;
@@ -385,7 +393,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
               </select>
             </label>
             {!recoveryReady && <p className="mt-1">이전 전송 복구를 지원하는 최신 PC 앱을 연결해 주세요.</p>}
-            <p className="mt-1">지원되는 양식에서 이전 전송 증거와 현재 지원서가 같을 때만 완료한 값·파일을 다시 보내지 않고 임시저장에 연결합니다. 기록 선택만으로 작업을 시작하지 않습니다.</p>
+            <p className="mt-1">표시된 기록은 복구 후보입니다. 중앙과 PC가 이전 확인 기록·승인 자료·현재 지원서를 다시 대조한 뒤에만 확인값을 복구하고, 이미 전송된 파일은 다시 보내지 않고 임시저장에 연결합니다. 기록 선택만으로 복구를 허용하거나 작업을 시작하지 않습니다.</p>
             {recoverySourceJobId && <p className="mt-1">아래 승인에는 선택한 이전 기록의 재사용이 포함됩니다. 새로 입력한 항목과 복구한 항목은 구분하며, 저장·재조회 전에는 완료로 표시하지 않습니다.</p>}
           </div>}
           <label className="mt-3 flex gap-2 text-sm">
@@ -482,7 +490,7 @@ function ScopedInputJobPanel({selection, materials = [], previewHash, targetSumm
               {generic && job.result?.completion && <GenericCompletionSummary value={job.result.completion} />}
               </ExecutionRecord>
               {generic&&!latestRecheck&&!savedReadback&&job.state==='needs_review'&&<GenericPauseNotice jobId={job.id}
-                authorizationActive={programs[job.id]?.state==='needs_review'&&Date.parse(programs[job.id].expiresAt)>now}/>}
+                authorizationActive={['active','needs_review'].includes(programs[job.id]?.state??'')&&Date.parse(programs[job.id]?.expiresAt??'')>now}/>}
               {job.state === "needs_review" && !latestRecheck && (
                 <p className="mt-1">
                   {savedReadback

@@ -14,7 +14,11 @@ test('사진 복구는 같은 회원·기기·지원서·원본의 단일 참조
  rows=[row];file.sha256='b'.repeat(64);await assert.rejects(read,/REQUIRES_REVIEW/);
 });
 test('이전 사진은 현재 세션의 바이트 대조가 맞을 때만 재사용한다',async()=>{
- await verifyMrsPhotoReference({evaluate:async()=>proof.sha256},proof);
- await assert.rejects(()=>verifyMrsPhotoReference({evaluate:async()=>'b'.repeat(64)},proof),/CONTENT_MISMATCH/);
+ const page=hash=>({evaluate:async(_,arg)=>typeof arg==='string'?'https://files.example/photo':hash});
+ let allowed=0,released=0;
+ await verifyMrsPhotoReference(page(proof.sha256),proof,{allowFile:async url=>{assert.equal(url,'https://files.example/photo');allowed++;return()=>released++;}});
+ assert.equal(allowed,1);assert.equal(released,1);
+ await assert.rejects(()=>verifyMrsPhotoReference(page('b'.repeat(64)),proof,{allowFile:async()=>()=>released++}),/CONTENT_MISMATCH/);
+ assert.equal(released,2);
  await assert.rejects(()=>verifyMrsPhotoReference({evaluate:async()=>{throw Error('PC_LOGIN_REQUIRED');}},proof),/LOGIN_REQUIRED/);
 });

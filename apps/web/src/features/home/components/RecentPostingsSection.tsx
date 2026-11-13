@@ -14,14 +14,14 @@ export function RecentPostingsSection() {
           <li key={posting.id}>
             <Link
               href={ROUTES.jobView(posting.id)}
-              className="flex h-[119px] flex-col justify-center rounded-lg bg-white px-5 hover:outline hover:outline-primary"
+              className="flex h-[119px] flex-col justify-center rounded-md bg-white px-5 hover:outline hover:outline-primary"
             >
-              <p className="flex items-center gap-1.5 text-xs text-[#555]">
+              <p className="flex items-center gap-1.5 text-xs text-[#5c5e68]">
                 <span aria-hidden className="size-1.5 rounded-full bg-mint" />
                 {posting.writerCount.toLocaleString()}명 작성
               </p>
-              <p className="mt-2 truncate text-[15px] text-[#333]">{posting.title}</p>
-              <p className="text-[15px] font-bold text-[#333]">{posting.companyName}</p>
+              <p className="mt-2 truncate text-[15px] text-[#1c1d22]">{posting.title}</p>
+              <p className="text-[15px] font-semibold text-[#1c1d22]">{posting.companyName}</p>
             </Link>
           </li>
         ))}

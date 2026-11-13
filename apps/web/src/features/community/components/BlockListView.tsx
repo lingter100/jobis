@@ -60,24 +60,26 @@ export function BlockListView() {
     <div>
       <Link
         href={ROUTES.community}
-        className="inline-flex items-center gap-0.5 text-sm text-[#777] hover:text-[#333]"
+        className="inline-flex items-center gap-0.5 text-sm text-[#5c5e68] hover:text-[#1c1d22]"
       >
         <ChevronLeft aria-hidden className="size-4" />
         커뮤니티
       </Link>
-      <h1 className="mt-4 text-xl font-bold text-[#222]">차단한 사용자</h1>
-      <p className="mt-1 mb-6 text-sm text-[#777]">
+      <h2 className="mt-4 text-[15px] font-semibold text-[#1c1d22]">차단한 사용자</h2>
+      <p className="mt-1 mb-5 text-[13px] text-[#5c5e68]">
         차단한 사용자의 글과 댓글은 보이지 않아요. 해제하면 다시 볼 수 있어요.
       </p>
 
       {status === "loading" && <ListSkeleton />}
 
       {status !== "loading" && status !== "authenticated" && (
-        <div className="rounded-lg border border-[#e5e5e5] px-6 py-16 text-center">
-          <p className="font-semibold text-[#333]">로그인 후 차단 목록을 볼 수 있어요.</p>
+        <div className="py-16 text-center">
+          <p className="text-[15px] font-semibold text-[#1c1d22]">
+            로그인 후 차단 목록을 볼 수 있어요.
+          </p>
           <Link
             href={ROUTES.auth}
-            className="mt-4 inline-flex h-10 items-center rounded bg-primary px-6 text-sm font-semibold text-white hover:bg-primary/90"
+            className="mt-4 inline-flex h-9 items-center rounded-md bg-[#1c1d22] px-4 text-[13px] font-semibold text-white hover:bg-[#33353d]"
           >
             로그인
           </Link>
@@ -85,19 +87,19 @@ export function BlockListView() {
       )}
 
       {status === "authenticated" && failed && (
-        <p className="py-16 text-center text-sm text-[#777]">차단 목록을 불러오지 못했어요.</p>
+        <p className="py-16 text-center text-sm text-[#5c5e68]">차단 목록을 불러오지 못했어요.</p>
       )}
       {status === "authenticated" && !failed && items === null && <ListSkeleton />}
       {status === "authenticated" && items?.length === 0 && (
-        <p className="py-16 text-center text-sm text-[#777]">차단한 사용자가 없어요.</p>
+        <p className="py-16 text-center text-sm text-[#5c5e68]">차단한 사용자가 없어요.</p>
       )}
       {status === "authenticated" && items && items.length > 0 && (
-        <ul className="divide-y divide-[#eee] border-y border-[#eee]">
+        <ul className="divide-y divide-[#ececea] border-y border-[#ececea]">
           {items.map((member) => (
-            <li key={member.memberId} className="flex items-center justify-between gap-3 py-4">
+            <li key={member.memberId} className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0">
-                <p className="truncate font-semibold text-[#333]">{member.nickname}</p>
-                <p className="text-[13px] text-[#999]">
+                <p className="truncate text-sm font-semibold text-[#1c1d22]">{member.nickname}</p>
+                <p className="text-[13px] text-[#8a8c95]">
                   <time dateTime={member.blockedAt}>
                     {dateFormatter.format(new Date(member.blockedAt))}
                   </time>{" "}
@@ -108,7 +110,7 @@ export function BlockListView() {
                 type="button"
                 onClick={() => unblock(member)}
                 disabled={pendingId !== null}
-                className="h-9 shrink-0 rounded border border-[#e5e5e5] px-4 text-sm text-[#333] hover:bg-[#f5f5f5] disabled:text-[#999]"
+                className="h-9 shrink-0 rounded-md border border-[#d8d8d4] px-4 text-[13px] font-semibold text-[#1c1d22] hover:bg-[#f6f6f4] disabled:text-[#8a8c95]"
               >
                 {pendingId === member.memberId ? "해제 중…" : "차단 해제"}
               </button>
@@ -117,7 +119,7 @@ export function BlockListView() {
         </ul>
       )}
       {unblockError && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className="mt-3 text-sm text-[#b0452f]">
           {unblockError}
         </p>
       )}
@@ -129,7 +131,7 @@ function ListSkeleton() {
   return (
     <div aria-label="차단 목록 불러오는 중" className="flex flex-col gap-3">
       {[0, 1].map((key) => (
-        <div key={key} className="h-14 animate-pulse rounded bg-[#f5f5f5]" />
+        <div key={key} className="h-14 animate-pulse rounded bg-[#f6f6f4]" />
       ))}
     </div>
   );

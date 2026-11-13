@@ -1,4 +1,4 @@
-import { assertGenericSnapshot, describeGenericElement } from './generic-action-observer.mjs';
+import { assertGenericSnapshot, describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox,inspectGenericComboboxSelection } from './generic-combobox.mjs';
 import { languageEvidenceStatus,genericFilePurposeEvidence } from './generic-file-purpose.mjs';
@@ -7,7 +7,7 @@ import { captureGenericGroupTransition } from './generic-group-transition.mjs';
 import { captureGenericConditionalTransition,inspectGenericConditionalTransition } from './generic-conditional-transition.mjs';
 import { genericFileSelection,inspectGenericSelectedFiles,genericFilesMatch,
   assertGenericAttachmentAreaEmpty,loadGenericFileBytes } from './generic-file-selection.mjs';
-import { GENERIC_DRAFT, GENERIC_RISK, assertGenericLease, genericDigest, genericHash,
+import { GENERIC_DRAFT, GENERIC_RISK, GENERIC_LEAVE_FORM, assertGenericLease, genericDigest, genericHash,
   genericOrigin, genericPlanDigest, genericRequire, validateGenericAction } from './generic-action-policy.mjs';
 
 const purposes={PHOTO:/증명\s*사진|프로필\s*사진|\bphoto(?:graph)?\b/i,TRANSCRIPT:/성적\s*(?:증명|표)|\btranscript\b/i,
@@ -60,6 +60,20 @@ function checkLength(meta, text) {
   }
 }
 
+/** 고정 머리/하단 바에 가린 제어를 중앙에 놓고, 클릭 없이 실제 접근 가능성을 먼저 확인한다. */
+export async function prepareGenericPointerTarget(target) {
+  // 직전 선택으로 칸이 새로 나타나며 배치가 움직이는 동안에는 한 번 실패할 수 있다. 다시 중앙에 놓고 한 번만 더 확인한다.
+  for(let attempt=0;;attempt++){
+    await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+    try { await target.handle.click({trial:true,timeout:5000}); return; }
+    catch(error) {
+      if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
+      if(attempt>=1)throw Error('PC_GENERIC_TARGET_OCCLUDED');
+      await new Promise(resolve=>setTimeout(resolve,700));
+    }
+  }
+}
+
 /**
  * 다음 행동과 대상은 모델이 고른다. 모델이 만든 코드·본문·파일 경로는 받지 않는다.
  * 호출자가 중앙 승인에 연결한 journal/checkAction을 제공해야 하며 기본 허용은 없다.
@@ -73,7 +87,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
   const checkType=['checkbox','radio'].includes(target?.meta.type)?target.meta.type:target?.meta.role;
   const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':action.action;
   const operationId=genericDigest([context.jobId,snapshot.observation.id,action]);
-  let material,uploadMaterials,payloads=[],lease,requestEvidence,selectionTarget,reserved=false,attempted=false;
+  let material,uploadMaterials,payloads=[],lease,requestEvidence,selectionTarget,plan,reserved=false,attempted=false;
   const receipt={schema_version:'web-action.receipt.v1',operationId,ownerId:context.ownerId,jobId:context.jobId,
     observationId:snapshot.observation.id,pageRevision:snapshot.observation.pageRevision,action:action.action,
     elementRef:action.element_ref,status:'needs_review',writeAttempted:false,submissionAuthorized:false};
@@ -90,7 +104,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       !/비밀번호|인증\s*(?:번호|코드)|보안\s*문자|주민\s*등록|password|captcha|verification code/i.test(meta.name),'PC_GENERIC_COMMIT_OR_AUTH_BLOCKED');
     genericRequire(!(meta.type==='submit' && !GENERIC_DRAFT.test(meta.name)),'PC_GENERIC_FINAL_SUBMIT_BLOCKED');
     if(operation==='click') {
-      genericRequire(!meta.genericInteraction||!!meta.name.trim(),'PC_GENERIC_CONTROL_INTENT_UNKNOWN');
+      genericRequire(!GENERIC_LEAVE_FORM.test(meta.name),'PC_GENERIC_EXIT_REQUIRES_USER');
+      genericRequire(!!meta.name.trim(),'PC_GENERIC_CONTROL_INTENT_UNKNOWN');
+      genericRequire(!meta.valueShortcut,'PC_GENERIC_TYPED_VALUE_REQUIRED');
       genericRequire(meta.type!=='file','PC_GENERIC_TYPED_UPLOAD_REQUIRED');
       if(meta.href) genericRequire(genericOrigin(new URL(meta.href,snapshot.pageUrl).href,context.allowLoopbackForTest)===context.allowedOrigin,'PC_GENERIC_LINK_ORIGIN_CHANGED');
       if(meta.role==='option'){
@@ -111,6 +127,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       material=await resolveMaterial(request,signal);
       genericRequire(material!==null,'PC_GENERIC_MATCH_REQUIRES_USER');
       checkMaterial(material,context);
+      context.protocol?.validateMaterial?.(target,material);
       if(sourceAllocation)genericRequire(material.kind==='profile'&&sourceAllocation.sourceScopeKey===sourceScopeKey&&
         material.sourceRecordRef===sourceAllocation.sourceRecordRef,'PC_GENERIC_SOURCE_RECORD_CHANGED');
       if(material.kind==='profile'&&sourceScopeKey){
@@ -123,6 +140,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       receipt.materialRef=material.materialRef;receipt.sourceSha256=material.sha256;
     }
     let already=false,option,desired;
+    const inputText=operation==='fill'&&target.protocolBinding&&context.protocol?.inputText?
+      context.protocol.inputText(target,material.text):material?.text;
     if(operation==='upload') {
       genericRequire(typeof resolveFile==='function','PC_GENERIC_FILE_RESOLVER_REQUIRED');
       uploadMaterials=genericFileSelection(material,meta,context,genericFilePurposes(meta));
@@ -141,7 +160,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       if(meta.type==='radio' && desired && !meta.state) genericRequire(!await target.handle.evaluate(element=>
         [...element.getRootNode().querySelectorAll('input[type="radio"]')].some(other=>other!==element && other.name===element.name &&
           element.name&&other.form===element.form && other.checked)),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
-      if(meta.role==='radio'&&meta.type!=='radio'&&desired&&!meta.state)genericRequire(await target.handle.evaluate(element=>{
+      if(meta.role==='radio'&&meta.type!=='radio'&&desired&&!meta.state)genericRequire(target.protocolBinding&&context.protocol?.canCheck?
+        await context.protocol.canCheck(target,material):await target.handle.evaluate(element=>{
         const group=element.closest('[role="radiogroup"]');return !!group&&![...group.querySelectorAll('[role="radio"]')].some(other=>other!==element&&other.getAttribute('aria-checked')==='true');
       }),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       already=meta.state===desired;
@@ -158,23 +178,33 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         already=meta.state.index===option.index;
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }else if(operation==='select'&&meta.role==='combobox'){
-        genericRequire(meta.state===''||meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+        // 공개 옵션의 불일치는 실행권과 실패 영수증을 만들기 전에 판정한다.
+        if(meta.options.length)genericRequire(meta.options.filter(o=>!o.disabled&&o.label===material.text).length===1,'WEB_ACTION_MATERIAL_UNCERTAIN');
+        genericRequire(meta.state===''||meta.state===material.text||target.protocolBinding&&await context.protocol?.canSelect?.(target,material),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         const selected=target.protocolBinding?.search?await context.protocol.selection(target,material.text):await inspectGenericComboboxSelection(target,material.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
-        already=meta.state===material.text;
+        already=meta.state===inputText;
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
           (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
-        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,text)=>{
+        if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
           const probe=element.cloneNode(false);probe.removeAttribute('id');probe.removeAttribute('name');probe.value=text;
+          // 사이트의 공개 숫자 계약과 decimal 표시가 함께 확인된 경우만 기본 step=1을 보정한다.
+          // 실제 입력칸은 바꾸지 않으며 명시 step·범위·기타 validity는 그대로 검사한다.
+          if(allowImplicitDecimalStep&&element.type==='number'&&element.inputMode==='decimal'&&
+            !element.hasAttribute('step')&&probe.validity.stepMismatch)probe.step='any';
           return probe.value===text&&probe.validity.valid;
-        },material.text),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
+        },{text:inputText,allowImplicitDecimalStep:context.protocol?.allowImplicitDecimalStep?.(target)===true}),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
         if(['date','month'].includes(meta.type)) genericRequire((meta.type==='date'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/).test(material.text) &&
           !Number.isNaN(Date.parse(material.text)) && (!meta.min||material.text>=meta.min)&&(!meta.max||material.text<=meta.max),'PC_GENERIC_DATE_REQUIRES_REVIEW');
       }
     }
-    const plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
+    // 실행권 발급·시작 기록 전에 검사한다. 가려진 제어를 클릭한 것으로 기록하거나 강제 클릭하지 않는다.
+    if(!already&&(['click','check'].includes(operation)||operation==='select'&&meta.role==='combobox'&&
+      !meta.editable&&!['input','textarea'].includes(meta.tag)))await prepareGenericPointerTarget(target);
+    await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
+    plan={operationId,ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId,
       origin:context.allowedOrigin,pageUrl:snapshot.pageUrl,pageRevision:snapshot.observation.pageRevision,action,operation,
       materialRef:material?.materialRef??null,sourceSha256:material?.sha256??null,
       ...(material?.kind==='profile'&&sourceScopeKey?{sourceScopeKey,...(sourceBinding?{sourceBinding}:{}),
@@ -194,7 +224,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials});
     await context.protocol?.prepare({snapshot,target,material,uploadMaterials,payloads,plan,evidence:requestEvidence});
     lease.bindEvidence(requestEvidence);
-    const expectedState=operation==='fill'?material.text:operation==='check'?desired:
+    const expectedState=operation==='fill'?inputText:operation==='check'?desired:
       operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:material.text):
       operation==='upload'?uploadMaterials.map(item=>({name:item.file.name,sizeBytes:item.file.sizeBytes,mimeType:item.file.mimeType})):undefined;
     target.groupTransition=await captureGenericGroupTransition({snapshot,target,material,expectedState,uploadMaterials});
@@ -209,8 +239,22 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     if(!already) {
       attempted=true;receipt.writeAttempted=true;
       try{
-      if(operation==='click') await target.handle.click({timeout:5000});
-      else if(operation==='fill') await target.handle.fill(material.text,{timeout:5000});
+      if(operation==='click') {
+        const navigation=await context.protocol?.dispatchClick?.(target,async()=>{
+          await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
+        });
+        if(navigation)receipt.readOnlyStepNavigation=navigation;
+        // 클릭은 끝났는데 그 클릭이 시작한 화면 이동이 5초 안에 끝나지 않은 경우는 실패가 아니다.
+        // 이동과 요청의 완료·차단 여부는 아래 lease.verify()가 따로 기다려 판정한다(2026-11-12 토스 지원하기).
+        else await target.handle.click({timeout:5000}).catch(error=>{
+          if(!/click action done[\s\S]*waiting for scheduled navigations to finish/.test(error?.message??''))throw error;
+        });
+      }
+      else if(operation==='fill') {
+        if(target.protocolBinding&&context.protocol?.fill){const selected=await context.protocol.fill(target,material.text,()=>context.assertCurrent(context));
+          if(target.protocolBinding.search&&selected?.labelVerified)receipt.selection=selected;}
+        else await target.handle.fill(material.text,{timeout:5000});
+      }
       else if(operation==='select'){
         if(meta.tag==='select')await target.handle.selectOption({index:option.index},{timeout:5000});
         else if(target.protocolBinding?.search)receipt.selection=await context.protocol.select(target,material.text,async()=>{
@@ -226,6 +270,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         if(['checkbox','radio'].includes(meta.type))await target.handle.setChecked(desired,{timeout:5000});
         else await target.handle.click({timeout:5000});
       }
+      else if(target.protocolBinding?.photo&&context.protocol?.upload)await context.protocol.upload(target,material,payloads,()=>context.assertCurrent(context));
       else await target.handle.setInputFiles(payloads,{timeout:5000});
       }catch(error){
         // 이미 일어난 클릭/입력을 반복하지 않는다. 교체된 동일 항목의 값 확인만 허용한다.
@@ -234,11 +279,12 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         receipt.dispatchInterruptedByRender=true;
       }
     }
-    if(operation!=='click')await reconnectGenericTarget(page,snapshot,target,signal);
+    if(operation!=='click'&&!target.protocolBinding?.photo&&!(await context.protocol?.reconnect?.(target)))await reconnectGenericTarget(page,snapshot,target,signal);
     if(target.reconnectedAfterRender)receipt.reconnectedAfterRender=true;
     if(target.groupReconnectedAfterRender)receipt.groupReconnectedAfterRender=true;
     if(operation==='click') {
       receipt.verified=false;receipt.saveRequested=GENERIC_DRAFT.test(meta.name);
+      if(context.protocol?.isStepSave?.(target))receipt.stepSaveRequested=true;
       receipt.status=receipt.saveRequested?'save_requested_unverified':'action_dispatched';
       if(selectionTarget){
         await reconnectGenericTarget(page,snapshot,selectionTarget,signal);
@@ -249,26 +295,30 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       }
     } else if(operation==='upload') {
       const protocolUpload=await context.protocol?.uploaded(plan);
-      const actual=await inspectGenericSelectedFiles(target.handle);
+      const protocolBytes=protocolUpload?.inputSourceSha256??protocolUpload?.multipartSourceSha256;
+      const actual=target.protocolBinding&&protocolUpload?.sourceSha256===material.sha256&&protocolBytes===material.sha256?
+        (await readGenericTarget(context,target)).state.map(file=>({...file,sha256:protocolBytes})):await inspectGenericSelectedFiles(target.handle);
       genericRequire(genericFilesMatch(actual,uploadMaterials),'PC_GENERIC_FILE_INPUT_MISMATCH');
       receipt.status='file_input_verified';receipt.verified=true;receipt.uploadCompleteVerified=false;
       if(protocolUpload){receipt.uploadCompleteVerified=true;receipt.protocolUpload=protocolUpload;}
     } else {
-      const actual=await target.handle.evaluate(describeGenericElement);
+      const actual=await readGenericTarget(context,target);
       if(already&&operation==='select'&&meta.role==='combobox'&&!target.protocolBinding?.search)genericRequire(
         genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
         'PC_GENERIC_OPTION_SELECTION_CHANGED');
       genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
-        operation==='check'?actual.state===desired:actual.state===material.text,'PC_GENERIC_EXACT_INPUT_MISMATCH');
+        operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:material.text),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.status='input_verified';receipt.verified=true;
       if(operation==='select'&&meta.tag==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
       else if(operation==='select'&&meta.role==='combobox'&&!receipt.selection)receipt.selection={labelVerified:true,stateSha256:genericDigest(actual.state),serverCodeVerified:false};
     }
     receipt.alreadyMatched=already;
     if(receipt.verified&&expectedState!==undefined){
-      const finalMeta=await target.handle.evaluate(describeGenericElement);
+      const finalMeta=await readGenericTarget(context,target);
       genericRequire(genericDigest(finalMeta.state)===genericDigest(expectedState),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.afterStateSha256=genericDigest(finalMeta.state);
+      if(operation==='fill'&&inputText!==material.text)receipt.displayProjection={kind:'date_precision',
+        sourceSha256:material.sha256,displaySha256:genericHash(inputText),precision:target.protocolBinding.basic?.precision??target.protocolBinding.complex?.mode};
       const effects=await inspectGenericConditionalTransition(page,target,conditionalTransition);if(effects.length)receipt.conditionalEffects=effects;
     }
     receipt.network=await lease.verify();
@@ -278,7 +328,9 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await journal.complete(receipt);return receipt;
   } catch(error) {
     snapshot.used=snapshot.used||attempted;
-    if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED'}).catch(()=>{});
+    if(reserved&&plan)await context.protocol?.failed?.(plan,error).catch(()=>{});
+    if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',
+      ...(error.networkFailure?{networkFailure:error.networkFailure}:{})}).catch(()=>{});
     throw error;
   } finally {
     snapshot.busy=false;for(const item of payloads)item.buffer.fill(0);await lease?.close();await requestEvidence?.nativeForm?.close();

@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 
-import { RecruitCalendar } from "@/features/recruit-calendar/components/RecruitCalendar";
+import { JobsCalendar } from "@/features/application-status/components/JobsBoard";
 
-export const metadata: Metadata = {
-  title: "채용달력",
-};
+export const metadata: Metadata = { title: "마감 달력" };
 
 export default function CalendarPage() {
-  return <RecruitCalendar />;
+  return <JobsCalendar />;
 }
