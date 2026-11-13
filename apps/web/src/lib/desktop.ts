@@ -19,6 +19,11 @@ declare global {
       takeControl?(request: AutomationInteractionRequest): Promise<AutomationInteractionState>;
       returnControl?(request: AutomationInteractionRequest): Promise<AutomationInteractionState>;
     };
+    /** 다람쥐 창에만 있는 알림 통로. 확인 필요 칸 이름만 받는다. */
+    readonly jobisPet?: {
+      onNeedsInput(callback: (value: NeedsInputSummary | null) => void): () => void;
+      provideInput?(request: { jobId: string; values: { fieldKey: string; text: string }[] }): Promise<unknown>;
+    };
     readonly jobisDesktop?: {
       readonly isDesktop: true;
       readonly version: string;
@@ -34,6 +39,16 @@ declare global {
     };
   }
 }
+
+/** 자료가 불확실해 건너뛴 칸. 사이트 칸 이름과 사이트 선택지만 담는다(원문 자료 없음). */
+export type NeedsInputItem = {
+  fieldKey: string;
+  label: string;
+  required: boolean;
+  kind: "text" | "select" | "file";
+  options: string[];
+};
+export type NeedsInputSummary = { jobId: string; items: (Omit<NeedsInputItem, "kind"> & { kind: "text" | "select" })[] };
 
 export type AutomationState = {
   state: string;

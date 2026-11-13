@@ -3,6 +3,9 @@ import { AgentError } from './agent-client.mjs';
 const redirects = new Set([301,302,303,307,308]);
 const reads = new Set(['GET','HEAD']);
 const installed=new WeakMap();
+// 다른 창의 guard가 새 창에 붙인 세션. 그 새 창이 작업 창이 되어 자기 guard를 만들면 해제한다.
+// 닫힌 guard의 세션이 남으면 새 창의 모든 요청을 PC_GENERIC_REDIRECT_GUARD_CLOSED로 막는다(윈스 지원서 작성 창 500).
+const adopted=new WeakMap();
 
 /**
  * Playwright route는 redirect의 첫 요청만 처리한다. Chromium의 별도 Fetch 세션은
@@ -50,7 +53,18 @@ export async function createGenericRedirectGuard({context,page,validateDestinati
   async function ensureFrame(frame){
     if(closed||failed)throw new AgentError('PC_GENERIC_REDIRECT_GUARD_CLOSED');
     if(!frames.has(frame))frames.set(frame,(async()=>{
-      const parent=frame.parentFrame();if(!parent)throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+      const parent=frame.parentFrame();
+      if(!parent){
+        // 이 작업 창이 window.open으로 연 새 창의 문서도 같은 이동 검사를 받는다(윈스 "지원하기 (새 창)").
+        // 새 창을 작업 창으로 넘기기 전 첫 이동 구간이다. 이 창이 열지 않은 창은 지금처럼 받지 않는다.
+        let owner=null;try{owner=frame.page();}catch{}
+        if(!owner||owner===page||await owner.opener().catch(()=>null)!==page)throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+        try{
+          const session=await attach(owner);
+          adopted.set(owner,{async retire(){sessions.delete(session);await session.send('Fetch.disable').catch(()=>{});await session.detach().catch(()=>{});}});
+          return session;
+        }catch{throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');}
+      }
       await ensureFrame(parent);
       try{return await attach(frame);}catch(error){
         // 같은 프로세스의 iframe은 이미 부모 CDP 세션에 포함된다. 다른 오류는 무시하지 않는다.
@@ -67,8 +81,11 @@ export async function createGenericRedirectGuard({context,page,validateDestinati
     for(const session of sessions){await session.send('Fetch.disable').catch(()=>{});await session.detach().catch(()=>{});}
   }};
   installed.set(page,lifecycle);await previous?.retire();
+  const foreign=adopted.get(page);if(foreign){adopted.delete(page);await foreign.retire();}
   return {
     ensureFrame,
     close(){closed=true;},
+    /** 사람이 직접 로그인하는 구간처럼 이 guard가 더는 요청을 맡지 않을 때. 닫고 세션도 모두 해제한다. */
+    async release(){closed=true;await lifecycle.retire();},
   };
 }

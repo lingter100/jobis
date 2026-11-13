@@ -42,4 +42,16 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
     takeControl:request=>ipcRenderer.invoke('jobis:automation:take-control',request),
     returnControl:request=>ipcRenderer.invoke('jobis:automation:return-control',request),
   });
+  // 다람쥐 창은 확인 필요 알림만 받는다. 실행·입력 API는 노출하지 않는다.
+  if (window.location.pathname.startsWith("/pet")) {
+    contextBridge.exposeInMainWorld("jobisPet", {
+      onNeedsInput: callback => {
+        const listener = (_event, value) => callback(value);
+        ipcRenderer.on("jobis:pet:needs-input", listener);
+        ipcRenderer.send("jobis:pet:needs-input-ready");
+        return () => ipcRenderer.off("jobis:pet:needs-input", listener);
+      },
+      provideInput: request => ipcRenderer.invoke("jobis:pet:provide-input", request),
+    });
+  }
 }

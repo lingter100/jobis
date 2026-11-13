@@ -1,6 +1,10 @@
 import { assertGenericSnapshot, describeGenericElement,readGenericTarget } from './generic-action-observer.mjs';
 import { captureGenericRequestEvidence } from './generic-request-validator.mjs';
 import { selectGenericCombobox,inspectGenericComboboxSelection } from './generic-combobox.mjs';
+import { genericOptionAlias } from './generic-option-alias.mjs';
+
+/** 선택지 대응표로 고른 사이트 선택지 글자. 승인 원문(material.text·해시)은 바꾸지 않고 실행기 안에서만 쓴다. */
+export const genericOptionProjections=new WeakMap();
 import { languageEvidenceStatus,genericFilePurposeEvidence } from './generic-file-purpose.mjs';
 import { reconnectGenericTarget } from './generic-target-rebind.mjs';
 import { captureGenericGroupTransition } from './generic-group-transition.mjs';
@@ -63,9 +67,14 @@ function checkLength(meta, text) {
 /** 고정 머리/하단 바에 가린 제어를 중앙에 놓고, 클릭 없이 실제 접근 가능성을 먼저 확인한다. */
 export async function prepareGenericPointerTarget(target) {
   // 직전 선택으로 칸이 새로 나타나며 배치가 움직이는 동안에는 한 번 실패할 수 있다. 다시 중앙에 놓고 한 번만 더 확인한다.
+  // 이미 화면 안에 다 보이면 처음에는 움직이지 않는다. 우리 스크롤만으로 '맨 위로' 같은 버튼이 나타나면
+  // 관찰한 화면과 달라져 PC_GENERIC_PAGE_CHANGED로 멈춘다(윈스 공고). 가려졌을 때만 중앙으로 옮긴다.
+  const inView=await target.handle.evaluate(element=>{const r=element.getBoundingClientRect();
+    return r.width>0&&r.height>0&&r.top>=0&&r.left>=0&&r.bottom<=innerHeight&&r.right<=innerWidth;});
   for(let attempt=0;;attempt++){
-    await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
-    try { await target.handle.click({trial:true,timeout:5000}); return; }
+    const stay=attempt===0&&inView;
+    if(!stay)await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+    try { await target.handle.click({trial:true,timeout:stay?1000:5000}); return; }
     catch(error) {
       if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
       if(attempt>=1)throw Error('PC_GENERIC_TARGET_OCCLUDED');
@@ -140,6 +149,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       receipt.materialRef=material.materialRef;receipt.sourceSha256=material.sha256;
     }
     let already=false,option,desired;
+    // 원문과 사이트 선택지 표기가 다르면(예: '어머니'↔'모') 대응표로 선택지 하나가 정해질 때만 그 선택지 글자를 쓴다.
+    let optionMaterial=material;
+    if(material&&material.kind!=='file'&&typeof material.text==='string'&&(operation==='select'||operation==='check'&&(checkType==='radio'||meta.role==='radio'))){
+      const labels=operation==='select'?(meta.options?.length?meta.options.filter(o=>!o.disabled).map(o=>o.label):
+        (target.protocolBinding?.basic?.options??target.protocolBinding?.complex?.options??[]).map(o=>o.label)):[meta.name];
+      const mapped=labels.length?genericOptionAlias(material.text,labels):null;
+      if(mapped&&mapped!==material.text){optionMaterial={...material,text:mapped};genericOptionProjections.set(receipt,mapped);}
+    }
     const inputText=operation==='fill'&&target.protocolBinding&&context.protocol?.inputText?
       context.protocol.inputText(target,material.text):material?.text;
     if(operation==='upload') {
@@ -154,14 +171,14 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       receipt.filePurposeEvidence=uploadMaterials.map(item=>({materialRef:item.materialRef,...genericFilePurposeEvidence(item)}));
     } else if(operation==='check') {
       genericRequire(typeof meta.state==='boolean','PC_GENERIC_BOOLEAN_STATE_UNCONFIRMED');
-      genericRequire(material.kind==='profile' && (typeof material.boolean==='boolean'||checkType==='radio'&&material.text===meta.name),'PC_GENERIC_BOOLEAN_SOURCE_REQUIRED');
+      genericRequire(material.kind==='profile' && (typeof material.boolean==='boolean'||checkType==='radio'&&optionMaterial.text===meta.name),'PC_GENERIC_BOOLEAN_SOURCE_REQUIRED');
       desired=typeof material.boolean==='boolean'?material.boolean:true;
       genericRequire(!(meta.state===true && !desired),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       if(meta.type==='radio' && desired && !meta.state) genericRequire(!await target.handle.evaluate(element=>
         [...element.getRootNode().querySelectorAll('input[type="radio"]')].some(other=>other!==element && other.name===element.name &&
           element.name&&other.form===element.form && other.checked)),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       if(meta.role==='radio'&&meta.type!=='radio'&&desired&&!meta.state)genericRequire(target.protocolBinding&&context.protocol?.canCheck?
-        await context.protocol.canCheck(target,material):await target.handle.evaluate(element=>{
+        await context.protocol.canCheck(target,optionMaterial):await target.handle.evaluate(element=>{
         const group=element.closest('[role="radiogroup"]');return !!group&&![...group.querySelectorAll('[role="radio"]')].some(other=>other!==element&&other.getAttribute('aria-checked')==='true');
       }),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       already=meta.state===desired;
@@ -173,21 +190,25 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
         genericRequire(selectionTarget.meta.state===''||selectionTarget.meta.state===material.text,'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }
       else if(operation==='select'&&meta.tag==='select') {
-        const matches=meta.options.filter(item=>!item.disabled&&item.label===material.text);
+        const matches=meta.options.filter(item=>!item.disabled&&item.label===optionMaterial.text);
         genericRequire(matches.length===1,'PC_GENERIC_OPTION_AMBIGUOUS');option=matches[0];
         already=meta.state.index===option.index;
         genericRequire(already||meta.state.value==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
       }else if(operation==='select'&&meta.role==='combobox'){
         // 공개 옵션의 불일치는 실행권과 실패 영수증을 만들기 전에 판정한다.
-        if(meta.options.length)genericRequire(meta.options.filter(o=>!o.disabled&&o.label===material.text).length===1,'WEB_ACTION_MATERIAL_UNCERTAIN');
-        genericRequire(meta.state===''||meta.state===material.text||target.protocolBinding&&await context.protocol?.canSelect?.(target,material),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
-        const selected=target.protocolBinding?.search?await context.protocol.selection(target,material.text):await inspectGenericComboboxSelection(target,material.text);
+        if(meta.options.length)genericRequire(meta.options.filter(o=>!o.disabled&&o.label===optionMaterial.text).length===1,'WEB_ACTION_MATERIAL_UNCERTAIN');
+        genericRequire(meta.state===''||meta.state===optionMaterial.text||target.protocolBinding&&await context.protocol?.canSelect?.(target,optionMaterial),'PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
+        const selected=target.protocolBinding?.search?await context.protocol.selection(target,optionMaterial.text):await inspectGenericComboboxSelection(target,optionMaterial.text);
         if(selected){already=true;receipt.selection=selected;}
       } else {
         already=meta.state===inputText;
         genericRequire(already||meta.state==='','PC_GENERIC_EXISTING_VALUE_REQUIRES_REVIEW');
         if(meta.minLength!==null&&meta.minLength!==undefined)genericRequire(Number.isSafeInteger(meta.minLength)&&meta.minLength>=0&&
           (!material.text.length||material.text.length>=meta.minLength),'PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH');
+        // 칸 이름에 '만원'·'(원)' 단위가 붙은 금액 칸에 숫자가 아닌 원문은 넣기 전에 확인 필요로 돌린다. type=number·pattern 칸은
+        // 아래 브라우저 검사(NATIVE_CONSTRAINT)가 맡는다(2026-11-13 윈스 '희망연봉 (만원)'에 '회사 내규에 따름'을 넣은 뒤 PC_INPUT_MRS_FIELD_CHANGED로 멈춤).
+        if(operation==='fill'&&meta.tag==='input'&&/\(\s*(?:만\s*)?원\s*\)|만원/.test(meta.name??''))
+          genericRequire(/^[0-9][0-9,]*(?:\.[0-9]+)?$/.test(material.text.trim()),'WEB_ACTION_MATERIAL_UNCERTAIN');
         if(['input','textarea'].includes(meta.tag))genericRequire(await target.handle.evaluate((element,{text,allowImplicitDecimalStep})=>{
           const probe=element.cloneNode(false);probe.removeAttribute('id');probe.removeAttribute('name');probe.value=text;
           // 사이트의 공개 숫자 계약과 decimal 표시가 함께 확인된 경우만 기본 step=1을 보정한다.
@@ -219,15 +240,15 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     }
     await assertGenericSnapshot(page,snapshot,target);signal?.throwIfAborted();
     if(already&&operation==='select'&&meta.role==='combobox'&&!target.protocolBinding?.search)genericRequire(
-      genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
+      genericDigest(await inspectGenericComboboxSelection(target,optionMaterial.text))===genericDigest(receipt.selection),
       'PC_GENERIC_OPTION_SELECTION_CHANGED');
-    requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,knownMaterials,uploadMaterials});
-    await context.protocol?.prepare({snapshot,target,material,uploadMaterials,payloads,plan,evidence:requestEvidence});
+    requestEvidence=await captureGenericRequestEvidence({page,snapshot,target,material,optionText:optionMaterial!==material?optionMaterial.text:undefined,knownMaterials,uploadMaterials});
+    await context.protocol?.prepare({snapshot,target,material:optionMaterial,uploadMaterials,payloads,plan,evidence:requestEvidence});
     lease.bindEvidence(requestEvidence);
     const expectedState=operation==='fill'?inputText:operation==='check'?desired:
-      operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:material.text):
+      operation==='select'?(meta.tag==='select'?{value:option.value,index:option.index,labels:[option.label]}:optionMaterial.text):
       operation==='upload'?uploadMaterials.map(item=>({name:item.file.name,sizeBytes:item.file.sizeBytes,mimeType:item.file.mimeType})):undefined;
-    target.groupTransition=await captureGenericGroupTransition({snapshot,target,material,expectedState,uploadMaterials});
+    target.groupTransition=await captureGenericGroupTransition({snapshot,target,material:optionMaterial,expectedState,uploadMaterials});
     const conditionalTransition=await captureGenericConditionalTransition(snapshot,target,operation);
     const previous=await journal.begin({...plan,requestSha256:genericPlanDigest(plan)});
     if(previous?.status==='completed') {
@@ -257,11 +278,11 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
       }
       else if(operation==='select'){
         if(meta.tag==='select')await target.handle.selectOption({index:option.index},{timeout:5000});
-        else if(target.protocolBinding?.search)receipt.selection=await context.protocol.select(target,material.text,async()=>{
+        else if(target.protocolBinding?.search)receipt.selection=await context.protocol.select(target,optionMaterial.text,async()=>{
           await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
           genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
         });
-        else receipt.selection=await selectGenericCombobox({target,text:material.text,signal,check:async()=>{
+        else receipt.selection=await selectGenericCombobox({target,text:optionMaterial.text,signal,check:async()=>{
           await context.assertCurrent(context);const again=await resolveMaterial(request,signal);checkMaterial(again,context);
           genericRequire(genericDigest(again)===genericDigest(material),'PC_GENERIC_ORIGINAL_CHANGED');
         },reconnect:()=>reconnectGenericTarget(page,snapshot,target,signal)});
@@ -304,10 +325,10 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     } else {
       const actual=await readGenericTarget(context,target);
       if(already&&operation==='select'&&meta.role==='combobox'&&!target.protocolBinding?.search)genericRequire(
-        genericDigest(await inspectGenericComboboxSelection(target,material.text))===genericDigest(receipt.selection),
+        genericDigest(await inspectGenericComboboxSelection(target,optionMaterial.text))===genericDigest(receipt.selection),
         'PC_GENERIC_OPTION_SELECTION_CHANGED');
-      genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===material.text:
-        operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:material.text),'PC_GENERIC_EXACT_INPUT_MISMATCH');
+      genericRequire(operation==='select'&&meta.tag==='select'?actual.state.index===option.index&&actual.state.labels[0]===optionMaterial.text:
+        operation==='check'?actual.state===desired:actual.state===(operation==='fill'?inputText:optionMaterial.text),'PC_GENERIC_EXACT_INPUT_MISMATCH');
       receipt.status='input_verified';receipt.verified=true;
       if(operation==='select'&&meta.tag==='select')receipt.selection={labelVerified:true,selectedValueSha256:genericHash(option.value),serverCodeVerified:false};
       else if(operation==='select'&&meta.role==='combobox'&&!receipt.selection)receipt.selection={labelVerified:true,stateSha256:genericDigest(actual.state),serverCodeVerified:false};
@@ -327,6 +348,8 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId});
     await journal.complete(receipt);return receipt;
   } catch(error) {
+    if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisLastError=String(error?.stack??error).slice(0,1200)+
+      (error?.networkFailure?'\nnetworkFailure='+JSON.stringify(error.networkFailure).slice(0,1500):'');
     snapshot.used=snapshot.used||attempted;
     if(reserved&&plan)await context.protocol?.failed?.(plan,error).catch(()=>{});
     if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',

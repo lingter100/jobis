@@ -13,11 +13,13 @@ import { usePetPrefs } from "@/features/pet/pet-prefs";
 import { usePetWindow } from "@/features/pet/pet-window";
 import { ACORN_SVG, SQUIRREL_SVG } from "@/features/pet/squirrel";
 import "@/features/pet/pet.css";
+import type { NeedsInputSummary } from "@/lib/desktop";
+import { PetNeedsInput } from "@/features/pet/PetNeedsInput";
 
 /** 다람쥐의 움직임. 시안의 다섯 가지와 같다. */
 type Motion = "idle" | "filling" | "check" | "notice" | "done";
 type Say = { title: string; text: string; href: string } | null;
-type Scene = { motion: Exclude<Motion, "notice">; say: Say };
+type Scene = { motion: Exclude<Motion, "notice">; say: Say; needs?: NeedsInputSummary };
 
 const FACE: Record<Motion, [eyes: string, mouth: string]> = {
   idle: ["eyesOpen", "mouthDash"],
@@ -117,6 +119,9 @@ function useScene(): Scene {
       clearInterval(timer);
     };
   }, []);
+  // PC 앱이 알려 주는 확인 필요 칸(자료가 불확실해 건너뛴 칸). 있으면 가장 먼저 말한다.
+  const [needs, setNeeds] = useState<NeedsInputSummary | null>(null);
+  useEffect(() => window.jobisPet?.onNeedsInput((value) => setNeeds(value)), []);
   const demo = DEMO && auth.status !== "authenticated" && auth.status !== "loading";
 
   useEffect(() => {
@@ -156,6 +161,8 @@ function useScene(): Scene {
   // 말풍선에 회사 이름을 쓰려고 그 공고 하나만 읽는다 (전체 공고 목록은 이 작은 창에서 받지 않는다).
   const posting = useJobPosting(top?.postingId ?? null);
 
+  // 확인이 필요한 칸이 있으면 말풍선 안에서 바로 입력받는다.
+  if (needs?.items.length && signedIn) return { motion: "check", say: null, needs };
   if (run && signedIn)
     return { motion: run.motion, say: { title: run.title, text: run.text, href: run.href } };
   if (demo) return DEMO_SCENES[step % DEMO_SCENES.length][0];
@@ -276,19 +283,24 @@ export function PetWidget() {
 
   return (
     <div className="pet-root">
-      {scene.say && prefs.bubble && (
-        <button
-          type="button"
-          className="pet-bubble"
-          key={scene.say.title + scene.motion}
-          onClick={() => open(scene.say!.href)}
-        >
-          <b>
-            <i className="pet-dot" data-s={scene.motion} />
-            {scene.say.title}
-          </b>
-          <span aria-live="polite">{scene.say.text}</span>
-        </button>
+      {scene.needs ? (
+        <PetNeedsInput key={scene.needs.jobId} needs={scene.needs} />
+      ) : (
+        scene.say &&
+        prefs.bubble && (
+          <button
+            type="button"
+            className="pet-bubble"
+            key={scene.say.title + scene.motion}
+            onClick={() => open(scene.say!.href)}
+          >
+            <b>
+              <i className="pet-dot" data-s={scene.motion} />
+              {scene.say.title}
+            </b>
+            <span aria-live="polite">{scene.say.text}</span>
+          </button>
+        )
       )}
       <div className="pet-row">
         <div className="pet-tools">

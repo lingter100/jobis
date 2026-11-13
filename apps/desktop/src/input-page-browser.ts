@@ -102,7 +102,8 @@ async function openSurface(
   try {
     const windowOptions=interactive?interactiveBrowserOptions():null;
     browser = await chromium.launch({
-      headless: windowOptions?windowOptions.headless:!manualLogin,
+      // 시연·시험에서 진행 화면을 보려면 JOBIS_SHOW_AUTOMATION=1로 앱을 실행한다. 평소에는 백그라운드로 둔다.
+      headless: windowOptions?windowOptions.headless:!manualLogin&&process.env.JOBIS_SHOW_AUTOMATION!=="1",
       executablePath,
       chromiumSandbox: true,
       proxy: { server: proxy.url, bypass: "<-loopback>" },
@@ -172,6 +173,8 @@ async function openSurface(
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
+    // 로그인 창은 다른 창 뒤에 열리면 사용자가 알아채지 못한다. 열리면 맨 앞으로 가져온다.
+    if (manualLogin) await page.bringToFront().catch(() => {});
     const mrs = !manualLogin && target.origin === "https://wins21.recruiter.co.kr" &&
       /^\/v1\/applicant\/resume-form\/[1-9][0-9]*$/.test(target.pathname) && page.url()===target.href;
     if(!readOnly) await waitForInputSurface(page, signal);

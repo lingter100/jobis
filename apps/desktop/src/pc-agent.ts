@@ -57,6 +57,9 @@ export class PcAgent {
   private preview:ReturnType<typeof createAutomationPreview>;
   private interaction:ReturnType<typeof createAutomationInteraction>;
   private legacyInteraction=false;
+  // 자료가 불확실해 건너뛴 칸(사이트 칸 이름·선택지만)과 사용자가 앱 입력창에서 준 값. 원문 자료는 담지 않는다(2026-11-13 사용자 결정).
+  private needsInputValue:{jobId:string;items:any[]}|null=null;
+  private userInputs=new Map<string,{fieldKey:string;text:string}[]>();
   constructor(private store:ProtectedStore,private changed:()=>void,private executablePath:string,
     private activeOwner?:()=>Promise<string|null>){this.pausedGeneric=createGenericPausedSessions({store});
       this.preview=createAutomationPreview({getOwner:async()=>this.activeOwner?this.activeOwner():this.device?.ownerId??null,onChange:changed});
@@ -69,6 +72,21 @@ export class PcAgent {
     if(this.device?.ownerId&&owner!==this.device.ownerId)throw new Error("PC_APP_ACCOUNT_CHANGED");
   }
   status(){return {...this.statusValue};}
+  needsInput(){return this.needsInputValue?{jobId:this.needsInputValue.jobId,items:this.needsInputValue.items.map((item:any)=>({...item}))}:null;}
+  async provideInput(request:any){
+    await this.checkAppOwner();
+    const current=this.needsInputValue;
+    if(!current||request?.jobId!==current.jobId||!Array.isArray(request.values)||!request.values.length||request.values.length>40)throw Error('PC_USER_INPUT_REJECTED');
+    const allowed=new Map(current.items.map((item:any)=>[item.fieldKey,item]));
+    const values=request.values.map((row:any)=>{
+      const item:any=allowed.get(row?.fieldKey);
+      if(!item||typeof row.text!=='string'||!row.text.trim()||row.text.length>2000)throw Error('PC_USER_INPUT_REJECTED');
+      if(item.kind==='select'&&item.options.length&&!item.options.includes(row.text.trim()))throw Error('PC_USER_INPUT_REJECTED');
+      return {fieldKey:item.fieldKey,text:row.text};
+    });
+    this.userInputs.set(current.jobId,[...(this.userInputs.get(current.jobId)??[]),...values]);
+    this.changed();return this.needsInput();
+  }
   async previewStatus(){return this.preview.status();}
   async previewCapture(request:any){return this.preview.capture(request);}
   async interactionStatus(){return this.legacyInteraction?{available:false,reasonCode:'PC_INTERACTION_UNSUPPORTED'}:this.interaction.status();}
@@ -282,6 +300,12 @@ export class PcAgent {
       await runGenericActionJob({job,device,jobs:this.inputJobs,transport:genericActionTransport(this.client),store:this.store,
         resumeState,preserveSession:(row:any)=>this.pausedGeneric.retain(row),
         interactionCheckpoint:(options:any)=>interaction?.checkpoint(options),
+        userInput:{
+          take:()=>{const values=this.userInputs.get(job.id)??[];this.userInputs.delete(job.id);return values;},
+          hasPending:()=>!!this.userInputs.get(job.id)?.length,
+          report:(items:any[])=>{const next=items.length?{jobId:job.id,items}:null;
+            if(JSON.stringify(next)!==JSON.stringify(this.needsInputValue)){this.needsInputValue=next;this.changed();}},
+        },
         signal:controller.signal,assertOwner:check,assertPreservationOwner:checkPreservationOwner,
         assertLocalPreservationOwner:checkLocalPreservationOwner,assertPublicUrl:(url:string)=>publicUrl(url),
         notify:(state:string,message:string)=>{preview?.setPhase(state==='waiting_auth'?'authentication':state==='applying'?'applying':state.includes('review')?'waiting_user':'observing');this.statusValue.lastJob=message;this.publish(state,message);},
@@ -307,6 +331,9 @@ export class PcAgent {
         preview?.setPhase('waiting_user');
         try{await interaction?.hold();}catch{await interaction?.close();}
       }else{preview?.close();await interaction?.close();}
+      // 끝난 작업의 확인 필요 목록은 더 받을 곳이 없으므로 지운다.
+      if(this.needsInputValue?.jobId===job.id){this.needsInputValue=null;this.changed();}
+      this.userInputs.delete(job.id);
       this.controller=null;
     }
   }

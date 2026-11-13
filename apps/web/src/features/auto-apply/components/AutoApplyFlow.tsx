@@ -43,6 +43,8 @@ const sectionTitle = "mb-3 text-[15px] font-semibold";
 const subTitle = "mb-1 text-[13px] font-semibold text-[#5c5e68]";
 const hint = "text-xs leading-5 text-[#8a8c95]";
 const checkRow = "flex items-start gap-2.5 border-t border-[#f0f0ee] py-2.5 text-[13px]";
+const listToggle =
+  "flex min-h-9 w-full items-center justify-between rounded-md border border-[#e2e2de] bg-white px-3 text-[13px] text-[#5c5e68] hover:border-[#c9c9c4] hover:text-[#1c1d22]";
 
 /** 웹과 웹 포함 PC 앱에서 같은 중앙 원본을 고른다. 자료 검토와 사이트 입력 승인은 분리한다. */
 export function AutoApplyFlow() {
@@ -84,10 +86,13 @@ function OwnedFlow({
   const [refresh, setRefresh] = useState(0);
   const [letterId, setLetterId] = useState("");
   const [loaded, setLoaded] = useState<StoredDraft | null>(null);
-  const [fileIds, setFileIds] = useState<string[]>([]);
+  // 첨부 자료와 지원 이력은 기본으로 전부 선택한다. 사용자가 해제한 항목만 기억한다.
+  const [excludedFileIds, setExcludedFileIds] = useState<string[]>([]);
+  const [filesOpen, setFilesOpen] = useState(false);
   const [profile, setProfile] = useState<ApplicationProfile | null>(null);
   const [profileSchema, setProfileSchema] = useState<ProfileSection[]>([]);
-  const [profileKeys, setProfileKeys] = useState<string[]>([]);
+  const [excludedProfileKeys, setExcludedProfileKeys] = useState<string[]>([]);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ key: string; value: Preview } | null>(null);
@@ -157,7 +162,7 @@ function OwnedFlow({
   const eligible = (item: DraftSummary | StoredDraft) =>
     (!item.jobPostingId || item.jobPostingId === jobId) &&
     (!item.positionId || item.positionId === positionId);
-  const selected = catalog?.files.filter((file) => fileIds.includes(file.id)) ?? [];
+  const selected = catalog?.files.filter((file) => !excludedFileIds.includes(file.id)) ?? [];
   const profileOptions =
     profile?.rows.flatMap((row) => {
       const section = profileSchema.find((s) => s.kind === row.kind);
@@ -189,7 +194,7 @@ function OwnedFlow({
       revision: file.revision,
     })),
     profile: profileOptions
-      .filter((option) => profileKeys.includes(option.key))
+      .filter((option) => !excludedProfileKeys.includes(option.key))
       .map((option) => ({
         rowId: option.rowId,
         fieldKey: option.fieldKey,
@@ -286,8 +291,8 @@ function OwnedFlow({
               setJobId(event.target.value);
               setPositionId("");
               setLetterId("");
-              setFileIds([]);
-              setProfileKeys([]);
+              setExcludedFileIds([]);
+              setExcludedProfileKeys([]);
               setPreview(null);
             }}
           >
@@ -310,7 +315,7 @@ function OwnedFlow({
             onChange={(event) => {
               setPositionId(event.target.value);
               setLetterId("");
-              setFileIds([]);
+              setExcludedFileIds([]);
               setPreview(null);
             }}
           >
@@ -373,26 +378,46 @@ function OwnedFlow({
           {!catalog && !error && (
             <p className="py-2 text-[13px] text-[#5c5e68]">자료를 불러오는 중입니다…</p>
           )}
-          {catalog?.files.map((file) => (
-            <label key={file.id} className={checkRow}>
-              <input
-                type="checkbox"
-                className="mt-0.5 accent-[#1c1d22]"
-                disabled={!currentPosition}
-                checked={fileIds.includes(file.id)}
-                onChange={(event) => {
-                  setFileIds((ids) =>
-                    event.target.checked ? [...ids, file.id] : ids.filter((id) => id !== file.id),
-                  );
-                  setPreview(null);
-                }}
-              />
-              <span>
-                {categoryLabel(file.category)} · {file.title}
-                <span className="block text-xs text-[#8a8c95]">{file.currentFile.name}</span>
+          {!!catalog?.files.length && (
+            <button
+              type="button"
+              className={listToggle}
+              aria-expanded={filesOpen}
+              aria-controls="auto-apply-file-list"
+              onClick={() => setFilesOpen((open) => !open)}
+            >
+              <span className="tabular-nums">
+                {selected.length}/{catalog.files.length}개 선택
               </span>
-            </label>
-          ))}
+              <span className="font-semibold">{filesOpen ? "목록 접기" : "목록 펼치기"}</span>
+            </button>
+          )}
+          {filesOpen && (
+            <div id="auto-apply-file-list">
+              {catalog?.files.map((file) => (
+                <label key={file.id} className={checkRow}>
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 accent-[#1c1d22]"
+                    disabled={!currentPosition}
+                    checked={!excludedFileIds.includes(file.id)}
+                    onChange={(event) => {
+                      setExcludedFileIds((ids) =>
+                        event.target.checked
+                          ? ids.filter((id) => id !== file.id)
+                          : [...ids, file.id],
+                      );
+                      setPreview(null);
+                    }}
+                  />
+                  <span>
+                    {categoryLabel(file.category)} · {file.title}
+                    <span className="block text-xs text-[#8a8c95]">{file.currentFile.name}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
           {catalog?.files.length === 0 && (
             <p className="py-2 text-[13px] text-[#5c5e68]">등록된 첨부 자료가 없습니다.</p>
           )}
@@ -401,40 +426,58 @@ function OwnedFlow({
           </Link>
           <h3 className={`mt-6 ${subTitle}`}>저장된 지원 이력</h3>
           <p className="mb-1 text-[13px] text-[#5c5e68]">
-            이번 지원에 쓸 항목만 선택하세요. 같은 이름의 학교·경력 항목도 구분 이름과 원문을 확인해
-            주세요.
+            처음에는 전부 선택되어 있습니다. 이번 지원에 쓰지 않을 항목은 목록을 펼쳐 해제하세요.
+            같은 이름의 학교·경력 항목도 구분 이름과 원문을 확인해 주세요.
           </p>
           <p className="mb-2 text-[13px] text-[#5c5e68] tabular-nums">
             이력과 답변 {textSelectionCount}/160개 선택
           </p>
-          {profileOptions.map((option) => (
-            <label key={option.key} className={checkRow}>
-              <input
-                type="checkbox"
-                className="mt-0.5 accent-[#1c1d22]"
-                aria-label={option.label}
-                disabled={
-                  !currentPosition ||
-                  (!profileKeys.includes(option.key) && textSelectionCount >= 160)
-                }
-                checked={profileKeys.includes(option.key)}
-                onChange={(event) => {
-                  setProfileKeys((old) =>
-                    event.target.checked
-                      ? [...old, option.key]
-                      : old.filter((key) => key !== option.key),
-                  );
-                  setPreview(null);
-                }}
-              />
-              <span>
-                {option.label}
-                <span className="mt-0.5 block whitespace-pre-wrap text-[#5c5e68]">
-                  {option.text}
-                </span>
+          {!!profileOptions.length && (
+            <button
+              type="button"
+              className={listToggle}
+              aria-expanded={profileOpen}
+              aria-controls="auto-apply-profile-list"
+              onClick={() => setProfileOpen((open) => !open)}
+            >
+              <span className="tabular-nums">
+                {input.profile.length}/{profileOptions.length}개 선택
               </span>
-            </label>
-          ))}
+              <span className="font-semibold">{profileOpen ? "목록 접기" : "목록 펼치기"}</span>
+            </button>
+          )}
+          {profileOpen && (
+            <div id="auto-apply-profile-list">
+              {profileOptions.map((option) => (
+                <label key={option.key} className={checkRow}>
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 accent-[#1c1d22]"
+                    aria-label={option.label}
+                    disabled={
+                      !currentPosition ||
+                      (excludedProfileKeys.includes(option.key) && textSelectionCount >= 160)
+                    }
+                    checked={!excludedProfileKeys.includes(option.key)}
+                    onChange={(event) => {
+                      setExcludedProfileKeys((old) =>
+                        event.target.checked
+                          ? old.filter((key) => key !== option.key)
+                          : [...old, option.key],
+                      );
+                      setPreview(null);
+                    }}
+                  />
+                  <span>
+                    {option.label}
+                    <span className="mt-0.5 block whitespace-pre-wrap text-[#5c5e68]">
+                      {option.text}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
           {profile && !profileOptions.length && (
             <p className="py-2 text-[13px] text-[#5c5e68]">
               아직 저장된 지원 이력 항목이 없습니다.

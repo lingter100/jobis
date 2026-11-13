@@ -67,7 +67,7 @@ public final class WebActionProgramInput {
       @NotBlank @Pattern(regexp="[a-f0-9]{64}") String pageKey,
       @NotBlank @Pattern(regexp="e[0-9]{1,4}") String elementRef,@NotNull @Size(max=160) String label,
       @NotBlank @Pattern(regexp="field|file") String kind,@NotNull Boolean required,
-      @NotBlank @Pattern(regexp="confirmed|unprocessed|ambiguous|unavailable|existing_unverified|inactive") String status,
+      @NotBlank @Pattern(regexp="confirmed|unprocessed|ambiguous|unavailable|existing_unverified|inactive|user_filled") String status,
       @Pattern(regexp="[a-f0-9]{64}") String operationId,@Size(max=160) String materialRef,
       @Pattern(regexp="[a-f0-9]{64}") String triggerOperationId,@Pattern(regexp="[a-f0-9]{64}") String conditionStateSha256,
       @Pattern(regexp="[a-f0-9]{64}") String conditionFieldKey,@Pattern(regexp="aria-controls") String conditionRelation,
