@@ -69,6 +69,8 @@ export async function createInteractiveBrowserPage(browser, context, { platform 
       close,
     };
     windows.set(page, interactiveWindow);page.on('close', onClosed);
+    // 사용자가 진행 화면을 함께 보며 판단할 수 있게 작업 창을 처음부터 보여 준다(2026-11-13 사용자 결정).
+    await interactiveWindow.show();
     return { page, interactiveWindow };
   } catch (error) {
     native?.close();await page?.close().catch(() => {});await control.detach().catch(() => {});

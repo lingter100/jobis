@@ -299,12 +299,15 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
   };
   await context.route('**/*', route);
   await context.routeWebSocket('**/*', socket => socket.close());
+  let handedPopup = null;
   const popup = opened => { if (opened !== page && !genericEntryNavigationPending(context)) opened.close().catch(() => {}); };
   context.on('page', popup);
   const download = item => item.cancel().catch(() => {});
   page.on('download', download);
   return {
     blocked,
+    /** 직전 클릭에서 열려 작업 창으로 넘길 새 창. 한 번만 꺼낸다. */
+    takePopup() { const opened = handedPopup; handedPopup = null; return opened; },
     async checkAction(plan) {
       genericRequire(!closed && active === null, 'PC_GENERIC_LEASE_BUSY');
       await assertCurrent();
@@ -336,6 +339,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
         },
         async verify() {
           const navigation=await entry.finish();
+          if(navigation?.popup){handedPopup=navigation.popup;}
           // 쓰기 허가를 하나도 받지 않은 동작(저장된 단계의 읽기 이동 등)은 허가 시간이 지나도 화면이 안정될 때까지 기다린다.
           // 실제 단계 문서가 20초 넘게 걸려 60초 허가를 0.4초 남기거나 넘긴 적이 있다(EXP-0173). 만료 뒤의 쓰기 요청은 계속 차단·기록된다.
           const withoutWrite=()=>state.grants.length===0&&state.writes.length===0;
@@ -363,7 +367,7 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
                 ...(state.blockedResources.length?{blockedResources:state.blockedResources}:{})}});
           return {writeRequests: state.writes.length, requestHashes: state.writes,
             ...(state.telemetryBlocked?{blockedTelemetryRequests:state.telemetryBlocked}:{}),
-            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:true,
+            ...(navigation?{entryNavigation:{sourceSha256:genericHash(navigation.source),destinationSha256:genericHash(navigation.destination),initialRequestBlocked:navigation.initialRequestBlocked,popupOpened:!!navigation.popup,
               blockedExternalRequests:state.entryExternalBlocked,
               ...(state.entryAuthBlocked?{blockedAuthenticationRequests:state.entryAuthBlocked}:{})}}:{})};
         },

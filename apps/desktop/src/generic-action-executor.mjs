@@ -327,6 +327,7 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
     await context.assertCurrent({ownerId:context.ownerId,jobId:context.jobId,siteSessionId:context.siteSessionId});
     await journal.complete(receipt);return receipt;
   } catch(error) {
+    if(process.env.JOBIS_STEP_AUTOMATION==='1')globalThis.__jobisLastError=String(error?.stack??error).slice(0,2000);
     snapshot.used=snapshot.used||attempted;
     if(reserved&&plan)await context.protocol?.failed?.(plan,error).catch(()=>{});
     if(reserved) await journal.complete({...receipt,status:'needs_review',errorCode:/^PC_[A-Z_]{1,100}$/.test(error.message)?error.message:'PC_GENERIC_ACTION_UNCONFIRMED',

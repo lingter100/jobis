@@ -144,6 +144,24 @@ export async function readySnapshot(page,context,signal,{timeoutMs=15000,stableM
 }
 
 /** 기존 PC 작업에 연결하는 공통 루프. 프로그램 승인이 없으면 제안도 실행도 시작하지 않는다. */
+/**
+ * 시험용 한 칸씩 진행(JOBIS_STEP_AUTOMATION=1). 모델이 고른 다음 동작을 알려 주고 사람이 확인할 때까지 실행하지 않는다.
+ * 기다리는 동안 화면이 바뀌면 실행 직전 대조가 실패하므로, 확인 뒤에는 화면을 다시 읽고 같은 동작이 다시 나오면 바로 실행한다.
+ * 다른 동작이 나오면 다시 멈추고 알려 준다. 평소에는 쓰지 않는다.
+ */
+async function genericStepGate({snapshot,proposal,sequence,signal,page}){
+  globalThis.__jobisStepPage=page;
+  const target=proposal.suggestion.element_ref?snapshot.targets.get(proposal.suggestion.element_ref):null;
+  const key=[proposal.suggestion.action,target?.meta?.name??'',target?.meta?.context??''].join('|');
+  if(globalThis.__jobisStepApproved===key){globalThis.__jobisStepApproved=null;return 'run';}
+  globalThis.__jobisStepApproved=null;
+  globalThis.__jobisStep={sequence,action:proposal.suggestion.action,name:target?.meta?.name??null,
+    context:target?.meta?.context??null,tag:target?.meta?.tag??null,at:Date.now()};
+  while(globalThis.__jobisStepGo!==sequence&&globalThis.__jobisStepGo!=='stop'){signal?.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,300));}
+  globalThis.__jobisStepApproved=key;
+  return 'reobserve';
+}
+
 export async function runGenericActionJob({job,device,jobs,transport,store,openPage,openReadback,assertOwner,assertPreservationOwner,assertLocalPreservationOwner,assertPublicUrl,signal,
   notify=(_state,_message)=>{},allowLoopbackForTest=false,preserveSession,resumeState,interactionCheckpoint}) {
   genericRequire(job.executionMode==='generic-action.v1'&&job.ownerId===device.ownerId&&job.deviceId===device.deviceId&&
@@ -151,6 +169,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
   const controller=new AbortController(),abort=()=>controller.abort();
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   const localSignal=controller.signal,key='generic-job-'+job.id;
+  const pageStack=[];
   let session=resumeState?.session,policy,snapshot,timer,lastAck=Date.now(),heartbeat=Promise.resolve(),journal=resumeState?.journal,
     sequence=resumeState?.sequence??0,coverage=resumeState?.coverage,program=resumeState?.program,protocol=resumeState?.protocol,preserved=false;
   let finishing=false;
@@ -326,6 +345,23 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       return result?.yielded===true;
     };
     for(let step=sequence;step<program.maxSteps;step++) {
+      // 새 창이 닫히면(사이트가 할 일을 마치고 닫은 경우) 그 창을 연 이전 창으로 돌아가 이어서 한다.
+      if(session.page.isClosed()&&pageStack.length){
+        await snapshot?.close();snapshot=null;
+        session.page=pageStack.pop();await session.page.bringToFront().catch(()=>{});
+        await checkProgram();await installRuntime();
+        history.push(JSON.stringify({event:'popup_closed_returned',instruction:'The new window closed; continue on the previous window. Reobserve before acting.'}));
+        await persist('observing');
+      }
+      // 새 창에서 로그인·본인 확인·약관 동의가 필요하면 그 창에서 사람이 직접 마칠 때까지 기다린다. 대신 입력하거나 동의하지 않는다.
+      if(pageStack.length&&!session.page.isClosed()&&await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
+        await snapshot?.close();snapshot=null;await authChanged(true);
+        while(!session.page.isClosed()&&await inputAuthenticationRequired(session.page,program.origin).catch(()=>false)){
+          await checkProgram();await new Promise(resolve=>setTimeout(resolve,2000));}
+        await authChanged(false);await checkProgram();
+        if(!session.page.isClosed())await installRuntime();
+        continue;
+      }
       await checkProgram();
       await handoff();
       if(await inputAuthenticationRequired(session.page,program.origin)) {
@@ -698,6 +734,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             throw error;}
         }
       }
+      if(process.env.JOBIS_STEP_AUTOMATION==='1'&&await genericStepGate({snapshot,proposal,sequence,signal:localSignal,page:session.page})==='reobserve'){
+        await snapshot.close();snapshot=null;continue;}
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
         checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,sourceAllocation,
         resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,{...bound(),...(sourceFieldHint?{sourceFieldHint}:{})},localSignal);
@@ -807,6 +845,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       }
       history.push(actionHistory(receipt,chosen));
       await snapshot.close();snapshot=null;
+      // 클릭으로 열린 새 창은 닫지 않고 작업 창으로 삼는다. 그 창이 닫히면 반복문 처음에서 이 창으로 돌아온다.
+      const opened=policy?.takePopup?.();
+      if(opened&&!opened.isClosed()){
+        pageStack.push(session.page);session.page=opened;await opened.bringToFront().catch(()=>{});
+        await installRuntime();
+        history.push(JSON.stringify({event:'new_window_opened',instruction:'The click opened a new window. Continue in this window. If it asks for login, identity verification or terms consent, the user completes it.'}));
+        await persist('observing');continue;
+      }
       if(receipt.readOnlyStepNavigation){
         await protocol.advanceReadOnly(receipt);await installRuntime();
         history.push(JSON.stringify({event:'saved_stage_opened_without_write',instruction:'The previous step was already saved and unchanged. Continue with the newly observed stage. Do not repeat previous inputs or uploads.'}));
