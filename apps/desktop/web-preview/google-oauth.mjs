@@ -112,7 +112,10 @@ function sendBrowserPage(response, status, title, message) {
   response.end(browserPage(title, message));
 }
 
-async function exchangeCode(fetchImpl, { clientId, code, codeVerifier, redirectUri, nonce }) {
+async function exchangeCode(
+  fetchImpl,
+  { clientId, clientSecret, code, codeVerifier, redirectUri, nonce },
+) {
   let response;
   try {
     response = await fetchImpl(TOKEN_ENDPOINT, {
@@ -120,6 +123,7 @@ async function exchangeCode(fetchImpl, { clientId, code, codeVerifier, redirectU
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: clientId,
+        client_secret: clientSecret,
         code,
         code_verifier: codeVerifier,
         redirect_uri: redirectUri,
@@ -164,6 +168,7 @@ function listen(server) {
 /** 시스템 브라우저와 loopback 콜백을 사용하는 단일 Google 로그인 흐름. 토큰은 메모리에만 둔다. */
 export function createGoogleOAuthController({
   clientId,
+  clientSecret,
   openExternal,
   fetchImpl = globalThis.fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -209,6 +214,7 @@ export function createGoogleOAuthController({
     try {
       const credential = await exchangeCode(fetchImpl, {
         clientId,
+        clientSecret,
         code,
         codeVerifier: operation.codeVerifier,
         redirectUri: operation.redirectUri,
@@ -232,7 +238,7 @@ export function createGoogleOAuthController({
   }
 
   function start() {
-    if (!clientId) {
+    if (!clientId || !clientSecret) {
       return Promise.reject(
         new GoogleOAuthFailure("DESKTOP_GOOGLE_OAUTH_NOT_CONFIGURED"),
       );

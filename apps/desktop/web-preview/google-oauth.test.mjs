@@ -8,6 +8,7 @@ import {
 } from "./google-oauth.mjs";
 
 const CLIENT_ID = "1234567890-desktop.apps.googleusercontent.com";
+const CLIENT_SECRET = "desktop-client-secret";
 
 function token(claims) {
   const header = Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url");
@@ -29,6 +30,7 @@ test("system browser, loopback, state and PKCE complete a desktop Google login",
   let exchangedBody;
   const controller = createGoogleOAuthController({
     clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     openExternal: async (url) => {
       authorizationUrl = url;
     },
@@ -70,10 +72,10 @@ test("system browser, loopback, state and PKCE complete a desktop Google login",
   const credential = await result;
   assert.equal(credential.split(".").length, 3);
   assert.equal(exchangedBody.get("client_id"), CLIENT_ID);
+  assert.equal(exchangedBody.get("client_secret"), CLIENT_SECRET);
   assert.equal(exchangedBody.get("code"), "authorization-code");
   assert.equal(exchangedBody.get("redirect_uri"), redirectUri);
   assert.ok(exchangedBody.get("code_verifier").length >= 43);
-  assert.equal(exchangedBody.has("client_secret"), false);
   assert.equal(controller.isPending(), false);
 });
 
@@ -81,6 +83,7 @@ test("a wrong callback state is rejected without consuming the valid login", asy
   let authorizationUrl;
   const controller = createGoogleOAuthController({
     clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     openExternal: async (url) => {
       authorizationUrl = url;
     },
@@ -117,6 +120,7 @@ test("cancel and timeout close pending desktop login attempts", async () => {
   let opened = false;
   const cancelled = createGoogleOAuthController({
     clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     openExternal: async () => {
       opened = true;
     },
@@ -129,6 +133,7 @@ test("cancel and timeout close pending desktop login attempts", async () => {
 
   const timedOut = createGoogleOAuthController({
     clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     openExternal: async () => {},
     timeoutMs: 10,
   });
@@ -166,6 +171,7 @@ test("token exchange exposes only a stable provider failure code", async () => {
   let authorizationUrl;
   const controller = createGoogleOAuthController({
     clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     openExternal: async (url) => {
       authorizationUrl = url;
     },
@@ -194,6 +200,7 @@ test("token exchange classifies invalid requests without exposing provider detai
   let authorizationUrl;
   const controller = createGoogleOAuthController({
     clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
     openExternal: async (url) => {
       authorizationUrl = url;
     },

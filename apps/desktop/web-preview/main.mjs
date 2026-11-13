@@ -2,7 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, screen, se
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
-import { GOOGLE_DESKTOP_CLIENT_ID, PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
+import {
+  GOOGLE_DESKTOP_CLIENT_ID,
+  GOOGLE_DESKTOP_CLIENT_SECRET,
+  PRODUCT_NAME,
+  WEB_ORIGIN,
+} from "./settings.mjs";
 import { isReleasePath } from "./release-path.mjs";
 import { startAutomationHost } from "./automation-host.mjs";
 import { createSessionBootstrap } from "./session-bootstrap.mjs";
@@ -108,6 +113,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       googleOAuth = createGoogleOAuthController({
         clientId: GOOGLE_DESKTOP_CLIENT_ID,
+        clientSecret: GOOGLE_DESKTOP_CLIENT_SECRET,
         openExternal: (url) => shell.openExternal(url),
       });
       unregisterGoogleOAuthIpc = registerGoogleOAuthIpc({

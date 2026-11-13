@@ -26,11 +26,21 @@ const { version, windowsVersion } = buildIdentity(
 );
 const exportedWeb = process.env.JOBIS_DESKTOP_STATIC_DIR;
 const googleDesktopClientId = process.env.GOOGLE_OAUTH_DESKTOP_CLIENT_ID || "";
+const googleDesktopClientSecret = process.env.GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET || "";
 if (
   googleDesktopClientId &&
   !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleDesktopClientId)
 ) {
   throw new Error("GOOGLE_OAUTH_DESKTOP_CLIENT_ID_INVALID");
+}
+if (
+  googleDesktopClientSecret &&
+  !/^[A-Za-z0-9_-]{10,256}$/.test(googleDesktopClientSecret)
+) {
+  throw new Error("GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET_INVALID");
+}
+if (Boolean(googleDesktopClientId) !== Boolean(googleDesktopClientSecret)) {
+  throw new Error("GOOGLE_OAUTH_DESKTOP_CREDENTIALS_INCOMPLETE");
 }
 const stage = join(desktop, ".web-preview", String(started));
 // 검증용 빌드는 기존 설치본과 결과를 덮어쓰지 않도록 별도 경로를 선택할 수 있다.
@@ -87,6 +97,7 @@ await bundle({
   define: {
     __JOBIS_DESKTOP_VERSION__: JSON.stringify(version),
     __JOBIS_GOOGLE_DESKTOP_CLIENT_ID__: JSON.stringify(googleDesktopClientId),
+    __JOBIS_GOOGLE_DESKTOP_CLIENT_SECRET__: JSON.stringify(googleDesktopClientSecret),
   },
   external: ["electron", "playwright"],
 });
@@ -120,6 +131,7 @@ const info = {
     ? null
     : Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID),
   googleDesktopClientConfigured: Boolean(googleDesktopClientId),
+  googleDesktopClientSecretConfigured: Boolean(googleDesktopClientSecret),
   automaticSubmission: false,
   automaticUpdates: false,
   codeSigned: false,
