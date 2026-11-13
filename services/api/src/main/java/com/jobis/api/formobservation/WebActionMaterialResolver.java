@@ -102,7 +102,9 @@ public class WebActionMaterialResolver {
     // 모델이 맞는 자료가 없다고 답한 선택 칸은 묻지 않고 자료 없음으로 넘긴다. 필수 칸은 사용자에게 확인한다
     // (2026-11-13 사용자 결정: 이력에 없는 선택 항목까지 묻지 않는다).
     // 파일 칸과 반복 이력(배정된 원본 행)의 칸은 자료가 있는데 어느 것인지 애매한 경우가 많아 그대로 확인 필요로 둔다.
-    require(chosen!=null,file||sourceRecord!=null||Boolean.TRUE.equals(element.required())?"WEB_ACTION_MATERIAL_UNCERTAIN":"WEB_ACTION_MATERIAL_MISSING");
+    // 모델이 자료를 놓쳤을 수 있으므로, 칸 이름과 이름이 겹치는 승인 자료가 있으면 선택 칸이어도 애매함으로 보고 묻는다.
+    require(chosen!=null,file||sourceRecord!=null||Boolean.TRUE.equals(element.required())||namedLike(element,eligible)
+        ?"WEB_ACTION_MATERIAL_UNCERTAIN":"WEB_ACTION_MATERIAL_MISSING");
     // 성만 받는 칸에 성명 전체를 넣지 않는다. 저장 자료에는 성과 이름을 나눈 값이 없고, 원문을 잘라 만들지 않는다.
     require(!("fullName".equals(chosen.get("fieldKey"))&&SURNAME_ONLY.contains(caption(element.name()).toLowerCase(Locale.ROOT))),"WEB_ACTION_MATERIAL_UNCERTAIN");
     return chosen;
@@ -197,6 +199,23 @@ public class WebActionMaterialResolver {
     var matched=materials.stream().filter(m->"profile".equals(m.get("kind"))&&key.equals(m.get("fieldKey"))
         &&Objects.toString(m.get("label"),"").startsWith("기본정보 · ")).toList();
     return matched.size()==1?Optional.of(matched.getFirst()):Optional.empty();
+  }
+  /** 칸 이름의 안내 문구('을/를 입력해주세요' 등)를 뺀 핵심 이름. */
+  private static String fieldCore(String value) {
+    return caption(Objects.toString(value,"")).replaceAll("(?:을|를)?(?:입력|선택|작성)(?:해)?(?:주세요|하세요|해주십시오)?$","").toLowerCase(Locale.ROOT);
+  }
+  /**
+   * 칸 이름과 승인 자료 이름(마지막 '·' 뒤)이 겹치는가: 한쪽이 다른 쪽을 포함하거나 앞 두 글자가 같다.
+   * 모델이 '자료 없음'으로 답한 선택 칸 중 자료를 놓쳤을 가능성이 있는 칸을 묻기 위한 보수적 단서다(2026-11-13).
+   */
+  static boolean namedLike(WebActionInput.Element element,List<Map<String,Object>> materials) {
+    String field=fieldCore(element.name());if(field.length()<2)return false;
+    for(var material:materials){
+      String label=Objects.toString(material.get("label"),"");int dot=label.lastIndexOf('·');
+      String name=fieldCore(dot>=0?label.substring(dot+1):label);if(name.length()<2)continue;
+      if(field.contains(name)||name.contains(field)||field.substring(0,2).equals(name.substring(0,2)))return true;
+    }
+    return false;
   }
   private static String caption(String value) {
     return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFC).replaceAll("[\\p{P}\\p{Z}\\s]","");

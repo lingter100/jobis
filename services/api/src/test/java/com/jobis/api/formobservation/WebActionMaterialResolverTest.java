@@ -88,7 +88,8 @@ class WebActionMaterialResolverTest {
     assertThat(resolver.select(field,materials,"profile:"+row,value->{throw new AssertionError("No model request expected");})).isSameAs(degree);
     assertThat(FormObservationValidator.canonical(materials)).isEqualTo(original);verifyNoInteractions(gateway);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
-    assertThatThrownBy(()->resolver.select(field,materials)).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    // 같은 이름의 승인 자료가 있는데 모델이 자료 없음으로 답하면 놓쳤을 수 있어 선택 칸이어도 묻는다.
+    assertThatThrownBy(()->resolver.select(field,materials)).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     assertThatThrownBy(()->resolver.select(field,List.of(degree,degree),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
     var unknown=boundProfile(row,"unregistered","학력 · 승인 학교 · 학위·학교 구분","고등학교");
     assertThatThrownBy(()->resolver.select(field,List.of(unknown),"profile:"+row,value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
@@ -203,6 +204,17 @@ class WebActionMaterialResolverTest {
     when(gateway.suggestMaterials(any())).thenReturn(response("r0"));
     assertThat(resolver.select(input.apply("추천인 이름을 입력해주세요."),List.of(phone,referrer),null,null,Set.of(),value->{})).isSameAs(referrer);
   }
+  @Test void optionalModelNullAsksOnlyWhenSavedMaterialNameOverlaps() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    java.util.function.BiFunction<String,String,Map<String,Object>> m=(key,label)->Map.of("kind","profile","materialRef","p:"+key,"label",label,"fieldKey",key,"text","v-"+key);
+    var phone=m.apply("phone","기본정보 · 기본정보 1 · 휴대폰");var cert=m.apply("name","자격 · 자격 1 · 자격명");
+    java.util.function.Function<String,WebActionInput.Element> input=name->new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","name",name),WebActionInput.Element.class);
+    // 겹치는 자료가 없으면 묻지 않고 비운다.
+    assertThatThrownBy(()->resolver.select(input.apply("비고를 입력해주세요."),List.of(phone,cert),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    // 모델이 놓쳤을 수 있는 칸(이름이 겹치는 자료가 있음)은 묻는다.
+    assertThatThrownBy(()->resolver.select(input.apply("자격증명"),List.of(phone,cert),null,null,Set.of(),value->{})).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
+  }
   @Test void noMatchAndDuplicateAmbiguityRemainUncertainWithoutChunkFallback() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);var values=materials(41);
     when(gateway.suggestMaterials(any())).thenReturn(response(null));
@@ -230,7 +242,7 @@ class WebActionMaterialResolverTest {
     var shorter=new HashMap<>(original);shorter.put("text","합성");
     var unknown=new HashMap<String,Object>();unknown.put("field_ref","q0");unknown.put("material_ref",null);
     when(gateway.suggestMaterials(any())).thenReturn(Map.of("contract_version","material-match.v1","suggestions",List.of(unknown)));
-    assertThatThrownBy(()->resolver.select(field,List.of(shorter))).hasMessage("WEB_ACTION_MATERIAL_MISSING");
+    assertThatThrownBy(()->resolver.select(field,List.of(shorter))).hasMessage("WEB_ACTION_MATERIAL_UNCERTAIN");
   }
   @Test void textareaIncludesProfileAndAnswerWithoutSendingTheirText() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);
