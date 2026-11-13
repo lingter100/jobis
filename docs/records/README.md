@@ -132,6 +132,7 @@
 | [TS-0107](troubleshooting/0107-toss-auto-input-stalls.md) | 토스 지원서 자동 입력의 세 가지 멈춤 | desktop | 일부 해결 |
 | [TS-0108](troubleshooting/0108-submit-only-photo-upload-unconfirmed.md) | 제출만 막기 모드에서 윈스 사진 업로드 확인 실패 | desktop | 해결 |
 | [TS-0109](troubleshooting/0109-wins-step1-next-and-step2-entry.md) | 윈스 1단계 다음 승인 거절과 2단계 진입 중단 | desktop | 진행 중 |
+| [TS-0110](troubleshooting/0110-public-form-toss-greeting-stalls.md) | 로그인 없는 공개 지원서(토스·그리팅) 자동 입력 중단 | desktop | 진행 중 |
 
 ## 실험
 
