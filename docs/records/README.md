@@ -129,6 +129,7 @@
 | [TS-0104](troubleshooting/0104-signup-link-csrf-token-mismatch.md) | 다른 기기에서 연 가입 인증 링크가 접근 권한 없음으로 실패 | web | 진행 중 |
 | [TS-0105](troubleshooting/0105-desktop-google-oauth-callback.md) | PC 앱 Google OAuth 콜백 단절 | desktop | 해결 |
 | [TS-0106](troubleshooting/0106-wins-entry-popup-login-chain.md) | 윈스 지원하기 새 창부터 로그인 재개까지 연쇄 중단 | desktop | 해결 |
+| [TS-0107](troubleshooting/0107-toss-auto-input-stalls.md) | 토스 지원서 자동 입력의 세 가지 멈춤 | desktop | 일부 해결 |
 
 ## 실험
 
