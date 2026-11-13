@@ -52,6 +52,45 @@ class PersonalDataCipherTest {
     assertThat(cipher.phoneHash("01012345678")).hasSize(73);
   }
 
+  /** 파일 내용처럼 글자가 아닌 바이트도 한 바이트도 바뀌지 않고 돌아온다 (ADR-0161). */
+  @Test
+  void bytesRoundTripWithoutChangingAnyByte() {
+    byte[] everyByte = new byte[256 * 4];
+    for (int index = 0; index < everyByte.length; index++) {
+      everyByte[index] = (byte) index;
+    }
+
+    String stored = cipher.encryptBytes(everyByte);
+
+    assertThat(stored).matches("v1:[0-9a-f]{8}:[A-Za-z0-9_-]+");
+    assertThat(cipher.decryptBytes(stored)).isEqualTo(everyByte);
+    assertThat(cipher.encryptBytes(null)).isNull();
+    assertThat(cipher.decryptBytes(null)).isNull();
+    assertThat(cipher.decryptBytes(cipher.encryptBytes(new byte[0]))).isEmpty();
+    // 글자 값은 UTF-8 바이트를 잠근 것과 같다.
+    assertThat(cipher.decryptBytes(cipher.encrypt("홍길동")))
+        .isEqualTo("홍길동".getBytes(StandardCharsets.UTF_8));
+    // 2MB 이미지는 약 1.33배가 되어 MEDIUMTEXT(16MB)에 들어간다.
+    assertThat(cipher.encryptBytes(new byte[2 * 1024 * 1024])).hasSizeLessThan(2_800_000);
+  }
+
+  /** 키 교체는 글자로 바꾸지 않고 바이트 그대로 다시 잠근다. */
+  @Test
+  void reencryptMovesAnOldValueToTheCurrentKeyByteForByte() {
+    byte[] image = {(byte) 0x89, 'P', 'N', 'G', (byte) 0xff, (byte) 0xfe, 0, (byte) 0xc3, 0x28};
+    String old = cipher.encryptBytes(image);
+    PersonalDataCipher rotating = new PersonalDataCipher(KEY_B, HASH_B, KEY_A, HASH_A);
+    PersonalDataCipher newOnly = new PersonalDataCipher(KEY_B, HASH_B, null, null);
+
+    String moved = rotating.reencrypt(old);
+
+    assertThat(moved).startsWith(newOnly.currentCipherPrefix());
+    assertThat(newOnly.decryptBytes(moved)).isEqualTo(image);
+    assertThat(newOnly.decrypt(rotating.reencrypt(cipher.encrypt("자소서 😀")))).isEqualTo("자소서 😀");
+    assertThat(rotating.reencrypt(null)).isNull();
+    assertThatThrownBy(() -> newOnly.reencrypt(old)).isInstanceOf(PersonalDataCipherException.class);
+  }
+
   @Test
   void rejectsTamperedPlainOrMalformedValues() {
     String stored = cipher.encrypt("01012345678");

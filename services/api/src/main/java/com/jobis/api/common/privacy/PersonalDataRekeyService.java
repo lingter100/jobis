@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * 저장된 개인정보 암호문과 검색용 해시를 현재 키에 맞춘다 (ADR-0159).
+ * 저장된 개인정보 암호문과 검색용 해시를 현재 키에 맞춘다 (ADR-0159, 대상 확대 ADR-0161).
  *
  * <p>키를 바꿀 때는 새 키를 현재 키로, 옛 키를 이전 키로 설정하고 API를 다시 시작한다. 시작할 때 {@link #rekey()}가 옛 키로 잠근 값을
  * 새 키로 다시 잠그고 해시를 다시 만든다. 교체하는 동안에도 옛 값은 이전 키로 읽을 수 있다. 끝나면 다음 배포에서 이전 키를 뺀다.
@@ -25,15 +25,34 @@ public class PersonalDataRekeyService {
   /** 다시 잠근 암호문 수와 다시 만든 해시 수. */
   public record Result(int reencrypted, int rehashed) {}
 
-  /** 암호문 또는 해시 컬럼 하나. */
-  private record Target(String table, String keyColumn, String column) {
+  /**
+   * 암호문 또는 해시 컬럼 하나.
+   *
+   * @param batchSize 한 번에 읽는 행 수. 값이 큰 컬럼(첨부 파일)은 작게 둔다
+   */
+  private record Target(String table, String keyColumn, String column, int batchSize) {
+
+    Target(String table, String keyColumn, String column) {
+      this(table, keyColumn, column, BATCH_SIZE);
+    }
 
     String name() {
       return table + "." + column;
     }
   }
 
-  private record Row(long key, String value) {}
+  /** @param key 기본 키. 숫자 ID와 글자 ID(UUID)를 모두 다루려고 형식을 정하지 않는다 */
+  private record Row(Object key, String value) {
+
+    static Row read(ResultSet result, int index) throws SQLException {
+      return new Row(result.getObject(1), result.getString(2));
+    }
+  }
+
+  // 대상 목록보다 먼저 선언해야 한다 (목록이 이 값을 쓴다).
+  private static final int BATCH_SIZE = 200;
+  private static final int LARGE_TEXT_BATCH_SIZE = 20;
+  private static final int FILE_BATCH_SIZE = 5;
 
   private static final List<Target> ENCRYPTED =
       List.of(
@@ -42,10 +61,18 @@ public class PersonalDataRekeyService {
           new Target("admin_profile", "member_id", "real_name_enc"),
           new Target("admin_profile", "member_id", "work_phone_enc"),
           new Target("inquiry", "id", "reply_email_enc"),
-          new Target("application_profile", "member_id", "rows_enc"));
+          new Target("application_profile", "member_id", "rows_enc"),
+          // 본문과 첨부 (ADR-0161). 값이 큰 컬럼은 한 번에 읽는 행 수를 줄인다.
+          new Target("inquiry", "id", "content_enc"),
+          new Target("inquiry_message", "id", "body_enc"),
+          new Target("inquiry_attachment", "id", "content_enc", FILE_BATCH_SIZE),
+          new Target("cover_letter", "id", "items_enc", LARGE_TEXT_BATCH_SIZE),
+          new Target("experience", "id", "content_enc", LARGE_TEXT_BATCH_SIZE),
+          new Target("experience", "id", "role_enc"),
+          new Target("experience", "id", "action_enc"),
+          new Target("experience", "id", "result_enc"));
   private static final Target PHONE_HASH = new Target("app_member", "id", "phone_number_hash");
   private static final Target PHONE_SOURCE = new Target("app_member", "id", "phone_number_enc");
-  private static final int BATCH_SIZE = 200;
 
   private final JdbcTemplate jdbc;
   private final PersonalDataCipher cipher;
@@ -98,22 +125,19 @@ public class PersonalDataRekeyService {
     String current = cipher.currentCipherPrefix() + "%";
     String select =
         "SELECT " + target.keyColumn() + ", " + target.column() + " FROM " + target.table()
-            + " WHERE " + target.column() + " IS NOT NULL AND " + target.column() + " NOT LIKE ?"
-            + " AND " + target.keyColumn() + " > ? ORDER BY " + target.keyColumn()
-            + " LIMIT " + BATCH_SIZE;
+            + " WHERE " + target.column() + " IS NOT NULL AND " + target.column() + " NOT LIKE ?";
     String update =
         "UPDATE " + target.table() + " SET " + target.column() + " = ? WHERE "
             + target.keyColumn() + " = ? AND " + target.column() + " NOT LIKE ?";
     int changed = 0;
-    long lastKey = Long.MIN_VALUE;
+    Object lastKey = null;
     while (true) {
-      List<Row> rows = rows(select, current, lastKey);
+      List<Row> rows = rows(target, select, current, lastKey);
       if (rows.isEmpty()) {
         return changed;
       }
       for (Row row : rows) {
-        String replaced = cipher.encrypt(cipher.decrypt(row.value()));
-        changed += jdbc.update(update, replaced, row.key(), current);
+        changed += jdbc.update(update, cipher.reencrypt(row.value()), row.key(), current);
         lastKey = row.key();
       }
     }
@@ -123,14 +147,13 @@ public class PersonalDataRekeyService {
     String current = cipher.currentHashPrefix() + "%";
     String select =
         "SELECT id, phone_number_enc FROM app_member"
-            + " WHERE phone_number_hash IS NOT NULL AND phone_number_hash NOT LIKE ?"
-            + " AND id > ? ORDER BY id LIMIT " + BATCH_SIZE;
+            + " WHERE phone_number_hash IS NOT NULL AND phone_number_hash NOT LIKE ?";
     String update =
         "UPDATE app_member SET phone_number_hash = ? WHERE id = ? AND phone_number_hash NOT LIKE ?";
     int changed = 0;
-    long lastKey = Long.MIN_VALUE;
+    Object lastKey = null;
     while (true) {
-      List<Row> rows = rows(select, current, lastKey);
+      List<Row> rows = rows(PHONE_HASH, select, current, lastKey);
       if (rows.isEmpty()) {
         return changed;
       }
@@ -146,12 +169,14 @@ public class PersonalDataRekeyService {
     }
   }
 
-  private List<Row> rows(String select, String current, long lastKey) {
+  /** 기본 키 순서로 다음 묶음을 읽는다. 이미 본 행은 {@code lastKey}보다 큰 키만 읽어 건너뛴다. */
+  private List<Row> rows(Target target, String select, String current, Object lastKey) {
+    String order = " ORDER BY " + target.keyColumn() + " LIMIT " + target.batchSize();
+    if (lastKey == null) {
+      return jdbc.query(select + order, Row::read, current);
+    }
     return jdbc.query(
-        select,
-        (result, index) -> new Row(result.getLong(1), result.getString(2)),
-        current,
-        lastKey);
+        select + " AND " + target.keyColumn() + " > ?" + order, Row::read, current, lastKey);
   }
 
   /** 알고 있는 키로 만든 값이 아닌 행 수. */

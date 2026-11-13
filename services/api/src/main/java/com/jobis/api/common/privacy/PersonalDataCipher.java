@@ -82,6 +82,11 @@ public final class PersonalDataCipher {
 
   /** 현재 키로 잠근다. null은 null로 둔다. */
   public String encrypt(String plaintext) {
+    return plaintext == null ? null : encryptBytes(plaintext.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** 파일 내용 같은 바이트를 현재 키로 잠근다. 결과는 글자 값과 같은 형식이다 (ADR-0161). null은 null로 둔다. */
+  public String encryptBytes(byte[] plaintext) {
     if (plaintext == null) {
       return null;
     }
@@ -94,7 +99,7 @@ public final class PersonalDataCipher {
           encryptionKeys.get(encryptionKeyId),
           new GCMParameterSpec(TAG_BYTES * 8, nonce));
       cipher.updateAAD(ASSOCIATED_DATA);
-      byte[] sealed = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+      byte[] sealed = cipher.doFinal(plaintext);
       byte[] payload =
           ByteBuffer.allocate(nonce.length + sealed.length).put(nonce).put(sealed).array();
       return currentCipherPrefix()
@@ -110,6 +115,15 @@ public final class PersonalDataCipher {
    * @throws PersonalDataCipherException 형식이 틀리거나, 설정에 없는 키로 잠갔거나, 값이 바뀌었으면
    */
   public String decrypt(String stored) {
+    return stored == null ? null : new String(decryptBytes(stored), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * 저장된 값을 바이트로 푼다. null은 null로 둔다.
+   *
+   * @throws PersonalDataCipherException 형식이 틀리거나, 설정에 없는 키로 잠갔거나, 값이 바뀌었으면
+   */
+  public byte[] decryptBytes(String stored) {
     if (stored == null) {
       return null;
     }
@@ -132,11 +146,18 @@ public final class PersonalDataCipher {
       cipher.init(
           Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BYTES * 8, payload, 0, NONCE_BYTES));
       cipher.updateAAD(ASSOCIATED_DATA);
-      byte[] plain = cipher.doFinal(payload, NONCE_BYTES, payload.length - NONCE_BYTES);
-      return new String(plain, StandardCharsets.UTF_8);
+      return cipher.doFinal(payload, NONCE_BYTES, payload.length - NONCE_BYTES);
     } catch (GeneralSecurityException | IllegalArgumentException exception) {
       throw new PersonalDataCipherException("암호화한 개인정보를 풀지 못했습니다. 값이 손상됐거나 키가 다릅니다.", exception);
     }
+  }
+
+  /**
+   * 저장된 값을 풀어 현재 키로 다시 잠근다. 키 교체 작업이 쓴다. 글자로 바꾸지 않고 바이트 그대로 옮기므로 파일 내용도 깨지지
+   * 않는다. null은 null로 둔다.
+   */
+  public String reencrypt(String stored) {
+    return stored == null ? null : encryptBytes(decryptBytes(stored));
   }
 
   /** 현재 키로 잠근 값인지. 키 교체 작업이 다시 잠글 대상을 고를 때 쓴다. */

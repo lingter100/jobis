@@ -117,6 +117,89 @@ class PersonalDataRekeyServiceTest {
         .isEqualTo("user450@example.com");
   }
 
+  /** 본문·첨부 (ADR-0161): 글자 ID(UUID)를 쓰는 표와 파일 내용도 묶음 크기를 넘겨 가며 모두 옮긴다. */
+  @Test
+  void rekeyHandlesTextKeysAndFileContent() {
+    jdbc.execute("ALTER TABLE inquiry ADD COLUMN content_enc MEDIUMTEXT");
+    jdbc.execute("CREATE TABLE inquiry_message (id BIGINT PRIMARY KEY, body_enc MEDIUMTEXT)");
+    jdbc.execute(
+        "CREATE TABLE inquiry_attachment (id BIGINT PRIMARY KEY, content_enc MEDIUMTEXT)");
+    jdbc.execute("CREATE TABLE cover_letter (id CHAR(36) PRIMARY KEY, items_enc MEDIUMTEXT)");
+    jdbc.execute(
+        "CREATE TABLE experience (id CHAR(36) PRIMARY KEY, content_enc MEDIUMTEXT,"
+            + " role_enc MEDIUMTEXT, action_enc MEDIUMTEXT, result_enc MEDIUMTEXT)");
+    jdbc.update(
+        "INSERT INTO inquiry VALUES (1, NULL, ?)", oldCipher.encrypt("저장이 안 돼요"));
+    jdbc.update("INSERT INTO inquiry_message VALUES (1, ?)", oldCipher.encrypt("확인해 볼게요"));
+    byte[] image = new byte[4096];
+    for (int index = 0; index < image.length; index++) {
+      image[index] = (byte) (index * 31);
+    }
+    for (int id = 1; id <= 12; id++) {
+      jdbc.update("INSERT INTO inquiry_attachment VALUES (?, ?)", id, oldCipher.encryptBytes(image));
+    }
+    String lastLetter = null;
+    for (int index = 0; index < 45; index++) {
+      lastLetter = UUID.randomUUID().toString();
+      jdbc.update(
+          "INSERT INTO cover_letter VALUES (?, ?)",
+          lastLetter,
+          oldCipher.encrypt("[{\"answer\":\"답변 " + index + "\"}]"));
+    }
+    String experience = UUID.randomUUID().toString();
+    jdbc.update(
+        "INSERT INTO experience VALUES (?, ?, ?, NULL, ?)",
+        experience,
+        oldCipher.encrypt("경험 내용"),
+        oldCipher.encrypt("역할"),
+        rotating.encrypt("이미 새 키인 결과"));
+
+    PersonalDataRekeyService service = new PersonalDataRekeyService(jdbc, rotating);
+
+    // 문의 2 + 첨부 12 + 자소서 45 + 경험 2(내용·역할). 비어 있는 행동과 이미 새 키인 결과는 세지 않는다.
+    assertThat(service.rekey()).isEqualTo(new PersonalDataRekeyService.Result(61, 0));
+    assertThat(service.rekey()).isEqualTo(new PersonalDataRekeyService.Result(0, 0));
+    assertThatCode(new PersonalDataRekeyService(jdbc, newOnly)::verifyReadable)
+        .doesNotThrowAnyException();
+    assertThat(newOnly.decrypt(stored("SELECT content_enc FROM inquiry"))).isEqualTo("저장이 안 돼요");
+    assertThat(newOnly.decrypt(stored("SELECT body_enc FROM inquiry_message")))
+        .isEqualTo("확인해 볼게요");
+    assertThat(
+            newOnly.decryptBytes(
+                stored("SELECT content_enc FROM inquiry_attachment WHERE id = 12")))
+        .isEqualTo(image);
+    assertThat(
+            newOnly.decrypt(
+                jdbc.queryForObject(
+                    "SELECT items_enc FROM cover_letter WHERE id = ?", String.class, lastLetter)))
+        .isEqualTo("[{\"answer\":\"답변 44\"}]");
+    assertThat(newOnly.decrypt(stored("SELECT content_enc FROM experience"))).isEqualTo("경험 내용");
+    assertThat(newOnly.decrypt(stored("SELECT role_enc FROM experience"))).isEqualTo("역할");
+    assertThat(stored("SELECT action_enc FROM experience")).isNull();
+    assertThat(newOnly.decrypt(stored("SELECT result_enc FROM experience")))
+        .isEqualTo("이미 새 키인 결과");
+  }
+
+  /** 시작 점검은 새 대상에서도 읽을 수 없는 값을 찾아낸다. 값은 알리지 않는다. */
+  @Test
+  void startupCheckCoversContentColumns() {
+    jdbc.execute("CREATE TABLE cover_letter (id CHAR(36) PRIMARY KEY, items_enc MEDIUMTEXT)");
+    jdbc.execute(
+        "CREATE TABLE inquiry_attachment (id BIGINT PRIMARY KEY, content_enc MEDIUMTEXT)");
+    jdbc.update(
+        "INSERT INTO cover_letter VALUES (?, ?)",
+        UUID.randomUUID().toString(),
+        oldCipher.encrypt("[{\"answer\":\"비밀 답변\"}]"));
+    jdbc.update(
+        "INSERT INTO inquiry_attachment VALUES (1, ?)", oldCipher.encryptBytes(new byte[] {1, 2}));
+
+    assertThatThrownBy(new PersonalDataRekeyService(jdbc, newOnly)::verifyReadable)
+        .isInstanceOf(PersonalDataKeyException.class)
+        .hasMessageContaining("cover_letter.items_enc 1행")
+        .hasMessageContaining("inquiry_attachment.content_enc 1행")
+        .hasMessageNotContaining("비밀 답변");
+  }
+
   @Test
   void missingTablesAndColumnsAreSkipped() {
     // 일부 표만 만든 테스트 스키마처럼 대상 표나 컬럼이 없어도 시작 확인과 교체가 실패하지 않는다.
