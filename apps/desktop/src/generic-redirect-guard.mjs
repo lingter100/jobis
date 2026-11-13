@@ -50,7 +50,14 @@ export async function createGenericRedirectGuard({context,page,validateDestinati
   async function ensureFrame(frame){
     if(closed||failed)throw new AgentError('PC_GENERIC_REDIRECT_GUARD_CLOSED');
     if(!frames.has(frame))frames.set(frame,(async()=>{
-      const parent=frame.parentFrame();if(!parent)throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+      const parent=frame.parentFrame();
+      if(!parent){
+        // 이 작업 창이 window.open으로 연 새 창의 문서도 같은 이동 검사를 받는다(윈스 "지원하기 (새 창)").
+        // 새 창을 작업 창으로 넘기기 전 첫 이동 구간이다. 이 창이 열지 않은 창은 지금처럼 받지 않는다.
+        let owner=null;try{owner=frame.page();}catch{}
+        if(!owner||owner===page||await owner.opener().catch(()=>null)!==page)throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');
+        try{return await attach(owner);}catch{throw new AgentError('PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED');}
+      }
       await ensureFrame(parent);
       try{return await attach(frame);}catch(error){
         // 같은 프로세스의 iframe은 이미 부모 CDP 세션에 포함된다. 다른 오류는 무시하지 않는다.

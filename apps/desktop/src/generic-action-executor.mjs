@@ -63,9 +63,14 @@ function checkLength(meta, text) {
 /** 고정 머리/하단 바에 가린 제어를 중앙에 놓고, 클릭 없이 실제 접근 가능성을 먼저 확인한다. */
 export async function prepareGenericPointerTarget(target) {
   // 직전 선택으로 칸이 새로 나타나며 배치가 움직이는 동안에는 한 번 실패할 수 있다. 다시 중앙에 놓고 한 번만 더 확인한다.
+  // 이미 화면 안에 다 보이면 처음에는 움직이지 않는다. 우리 스크롤만으로 '맨 위로' 같은 버튼이 나타나면
+  // 관찰한 화면과 달라져 PC_GENERIC_PAGE_CHANGED로 멈춘다(윈스 공고). 가려졌을 때만 중앙으로 옮긴다.
+  const inView=await target.handle.evaluate(element=>{const r=element.getBoundingClientRect();
+    return r.width>0&&r.height>0&&r.top>=0&&r.left>=0&&r.bottom<=innerHeight&&r.right<=innerWidth;});
   for(let attempt=0;;attempt++){
-    await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
-    try { await target.handle.click({trial:true,timeout:5000}); return; }
+    const stay=attempt===0&&inView;
+    if(!stay)await target.handle.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+    try { await target.handle.click({trial:true,timeout:stay?1000:5000}); return; }
     catch(error) {
       if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
       if(attempt>=1)throw Error('PC_GENERIC_TARGET_OCCLUDED');
