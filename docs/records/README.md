@@ -125,6 +125,7 @@
 | [TS-0100](troubleshooting/0100-toss-entry-generic-input-stops.md) | 토스 공고에서 자동 입력이 첫 화면을 넘지 못하던 문제 | desktop | 진행 중 |
 | [TS-0101](troubleshooting/0101-test-context-eviction-shared-h2.md) | 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패 | api | 해결 |
 | [TS-0102](troubleshooting/0102-ci-disk-full.md) | 빌드 서버 디스크 가득 참으로 develop 빌드 실패 | infra | 해결 |
+| [TS-0103](troubleshooting/0103-signup-mail-not-sent-no-log.md) | 가입 인증 메일이 발송되지 않고 원인이 로그에 남지 않던 문제 | api | 진행 중 |
 
 ## 실험
 
