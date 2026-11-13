@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {createGenericActionPolicy,genericPlanDigest,genericSubmitOnlyGuard} from '../src/generic-action-policy.mjs';
 
-// ADR-0166: 기본은 "제출만 막기". 값을 넣는 동안 페이지가 스스로 보내는 쓰기는 내보내고,
+// ADR-0167: 기본은 "제출만 막기". 값을 넣는 동안 페이지가 스스로 보내는 쓰기는 내보내고,
 // 누르기가 일으킨 쓰기와 되돌릴 수 없는 주소는 계속 막는다. strict로 실행하면 이전처럼 모두 막는다.
 test('요청 검사 범위: 기본은 제출만 막고 strict는 허가 없는 쓰기를 모두 막는다',async t=>{
  const seen=[];

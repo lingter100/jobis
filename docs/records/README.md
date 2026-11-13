@@ -301,3 +301,4 @@
 | [EXP-0179](experiments/0179-posting-list-dedupe.md) | 공고 전체 목록 동시 요청 합치기 | web | 완료 |
 | [EXP-0180](experiments/0180-local-model-concurrency.md) | 자동 입력 모델 호출 동시 실행 전환 | ai | 완료 |
 | [EXP-0181](experiments/0181-vllm-max-num-seqs.md) | 자동 입력 모델 서버 동시 처리 수 1→8 전환 | ai | 완료 |
+| [EXP-0182](experiments/0182-dev-fast-deploy.md) | 개발 배포 선배포·후검사 전환과 빌드 캐시 개선 | infra | 계획 |
