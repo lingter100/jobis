@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
@@ -11,12 +11,17 @@ import { registerGoogleOAuthIpc } from "./google-oauth-ipc.mjs";
 
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
+const googleOAuthCheck = process.argv.includes("--jobis-google-oauth-check");
 // 기존 PC 연결 앱·일반 브라우저의 로그인 상태와 별도로 보관한다.
 app.setPath(
   "userData",
   join(
     app.getPath("appData"),
-    smoke ? "Jobis-Web-Preview-Smoke" : "Jobis-Web-Preview-219",
+    googleOAuthCheck
+      ? "Jobis-Web-Preview-Google-OAuth-Check"
+      : smoke
+        ? "Jobis-Web-Preview-Smoke"
+        : "Jobis-Web-Preview-219",
   ),
 );
 // 네이티브 검증만 격리된 임시 경로를 쓴다. 기존 사용자 로그인 폴더를 열지 않는다.
@@ -89,7 +94,7 @@ if (!app.requestSingleInstanceLock()) {
         minWidth: 980,
         minHeight: 680,
         title: PRODUCT_NAME,
-        show: !smoke && !testPath,
+        show: !smoke && !testPath && !googleOAuthCheck,
         backgroundColor: "#fbfaf7",
         autoHideMenuBar: true,
         webPreferences: {
@@ -173,6 +178,31 @@ if (!app.requestSingleInstanceLock()) {
           },
         ]),
       );
+      if (googleOAuthCheck) {
+        try {
+          await googleOAuth.start();
+          await dialog.showMessageBox(window, {
+            type: "info",
+            title: "Jobis Google OAuth 점검",
+            message: "Google OAuth가 PC 앱으로 정상 복귀했습니다.",
+            detail:
+              "시스템 브라우저 인증, loopback 콜백, state·PKCE·nonce·audience 검증을 통과했습니다. 토큰은 표시하거나 저장하지 않았습니다.",
+          });
+          app.quit();
+        } catch (error) {
+          await dialog.showMessageBox(window, {
+            type: "error",
+            title: "Jobis Google OAuth 점검",
+            message: "Google OAuth 점검을 완료하지 못했습니다.",
+            detail:
+              typeof error?.code === "string"
+                ? error.code
+                : "DESKTOP_GOOGLE_OAUTH_FAILED",
+          });
+          app.exit(1);
+        }
+        return;
+      }
       if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession);
       await window.loadURL(WEB_ORIGIN + "/");
       if (petWanted) {

@@ -26,6 +26,18 @@ node apps/desktop/web-preview/smoke.mjs
 
 ## 실행과 범위
 
+Google OAuth의 시스템 브라우저 인증과 PC 앱 복귀만 배포 전에 확인하려면 빌드한 exe에
+`--jobis-google-oauth-check`를 전달한다.
+
+```powershell
+& ".\Jobis Web Preview.exe" --jobis-google-oauth-check
+```
+
+이 점검 모드는 별도 앱 데이터 폴더를 사용하고 웹 화면·자동화 실행기·Jobis API 로그인을
+시작하지 않는다. 성공 창은 시스템 브라우저 인증, 임의 loopback 콜백, state·PKCE·nonce·audience
+검증이 끝나 앱으로 복귀했다는 뜻이다. Google 토큰은 표시하거나 저장하지 않는다. 따라서 이 결과는
+Google OAuth의 데스크톱 복귀만 증명하며 Jobis 서버 세션 생성이나 실제 서비스 로그인을 증명하지 않는다.
+
 - 웹의 HTML·JS·CSS·이미지는 `app.asar`에 포함한다. 개발 API는 인터넷 연결이 필요하다.
 - Windows Next.js export의 중첩 RSC 파일에는 패키징 복사본에서만 평탄한 요청 경로 별칭을 추가한다. 실제 웹 `out`은 수정하지 않는다.
 - Electron 전용 세션 안에서 개발 웹 출처의 정적 요청만 패키지로 처리하고, `/api/`와 외부 요청은 정상 TLS로 전송한다. 파일 경로 이탈·렌더러 Node 접근·임의 프로토콜을 차단한다.
