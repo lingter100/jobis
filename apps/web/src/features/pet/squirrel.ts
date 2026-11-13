@@ -62,8 +62,18 @@ export const SQUIRREL_SVG = `
   </g>
 </svg>`;
 
-/** 작게 접었을 때 쓰는 얼굴만 잘라 낸 그림. 같은 벡터에서 보이는 범위만 좁힌다. */
-export const SQUIRREL_FACE_SVG = SQUIRREL_SVG.replace(
-  'viewBox="30 60 400 420"',
-  'viewBox="54 64 290 290"',
-);
+/**
+ * 작게 접었을 때 다람쥐 대신 보이는 도토리.
+ * 다람쥐가 연필에 달고 있는 도토리 키링(#acorn)을 같은 색과 선으로 크게 그린 것이다.
+ */
+export const ACORN_SVG = `
+<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" class="acorn">
+  <g fill="none" stroke="#3b4268" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="50" cy="9" r="6" fill="#f6f4ee" stroke-width="4"/>
+    <path d="M50,15 L50,22" stroke-width="4"/>
+    <path d="M25,48 C23,70 32,86 46,92 C48.5,93.2 51.5,93.2 54,92 C68,86 77,70 75,48 Z" fill="#c8874f"/>
+    <path d="M35,64 C36,72 40,79 45,83" stroke="#e6b384" stroke-width="4.5"/>
+    <path d="M17,50 C14,32 30,21 50,21 C70,21 86,32 83,50 C82.5,54 79.5,56 76,56 L24,56 C20.5,56 17.5,54 17,50 Z" fill="#7a4a2a"/>
+    <path d="M40,31 L38.5,39 M50,29.5 L50,38 M60,31 L61.5,39" stroke="#a9744a" stroke-width="3.5"/>
+  </g>
+</svg>`;

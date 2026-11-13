@@ -11,7 +11,7 @@ import { personalRequest } from "@/features/personal-api";
 import { readRun, subscribeRun, type RunSignal } from "@/features/apply-run/run-store";
 import { usePetPrefs } from "@/features/pet/pet-prefs";
 import { usePetWindow } from "@/features/pet/pet-window";
-import { SQUIRREL_FACE_SVG, SQUIRREL_SVG } from "@/features/pet/squirrel";
+import { ACORN_SVG, SQUIRREL_SVG } from "@/features/pet/squirrel";
 import "@/features/pet/pet.css";
 
 /** 다람쥐의 움직임. 시안의 다섯 가지와 같다. */
@@ -228,7 +228,7 @@ export function PetWidget() {
     };
   }, []);
 
-  // 보기 방식이 바뀌면 그림이 새로 그려지므로 표정도 다시 맞춘다.
+  // 접었다 펴면 다람쥐가 새로 그려지므로 표정도 다시 맞춘다.
   useEffect(() => {
     const svg = host.current;
     if (!svg) return;
@@ -264,10 +264,10 @@ export function PetWidget() {
           }
         >
           <span
-            ref={host}
-            className="pet-mini-face"
+            className="pet-mini-acorn"
+            data-s={scene.motion}
             aria-hidden
-            dangerouslySetInnerHTML={{ __html: SQUIRREL_FACE_SVG }}
+            dangerouslySetInnerHTML={{ __html: ACORN_SVG }}
           />
           {scene.motion !== "idle" && <i className="pet-dot" data-s={scene.motion} />}
         </button>
