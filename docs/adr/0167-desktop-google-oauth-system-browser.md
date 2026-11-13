@@ -1,14 +1,17 @@
-# ADR-0166: PC 앱 Google OAuth 시스템 브라우저 전환
+# ADR-0167: PC 앱 Google OAuth 시스템 브라우저 전환
 
 - **상태:** 승인
 - **날짜:** 2026-11-13
 - **결정자:** 사용자
+- **대체:** [ADR-0161](0161-app-google-login-system-browser.md)
 
 ## 배경
 
 [ADR-0047](0047-google-oidc-login.md)의 Google Identity Services(GIS) 팝업 방식은 웹 브라우저에서 정상 동작한다. 그러나 정적 웹을 포함한 Electron PC 앱은 외부 URL을 시스템 브라우저로 보내고 앱 내부 팝업을 거부한다. 이 경계에서 Google 계정 선택 화면은 시스템 브라우저에 열리지만 GIS가 원래 렌더러에 ID 토큰을 돌려줄 `window.opener`와 콜백 연결이 끊긴다. 사용자가 Google 로그인을 마쳐도 PC 앱의 Jobis 세션이 만들어지지 않는 원인이다.
 
 Google OAuth 정책은 개발자가 제어하는 임베디드 사용자 에이전트에서 인증 요청을 처리하지 못하게 한다. 따라서 Google 화면만 Electron `BrowserWindow` 안에 허용하는 방식은 사용하지 않는다. 웹 로그인 동작은 유지하면서 PC 앱에 맞는 별도 인증 경계가 필요하다.
+
+ADR-0161은 시스템 브라우저에서 웹 로그인을 마친 뒤 Jobis 서버가 별도 일회용 코드를 발급하는 방식을 제안했다. 이번 구현은 Google이 네이티브 앱에 제공하는 loopback redirect와 PKCE로 서버의 별도 코드 저장소·승인 화면 없이 같은 안전 경계를 충족하므로 그 제안을 대체한다.
 
 ## 검토한 선택지
 
