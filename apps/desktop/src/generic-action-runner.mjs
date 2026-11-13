@@ -227,7 +227,14 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         await assertPreservationOwner();
         genericRequire(Date.now()<Date.parse(device.expiresAt),'PC_SESSION_EXPIRED');
       }else await assertOwner();
-      await policy?.close();
+      // 멈춘 뒤 보관한 창에서는 사람이 직접 저장·수정할 수 있어야 한다. 닫힌 정책의 route와 이동 검사 세션은 모든 요청을 막아
+      // 사이트가 세션이 끝난 것처럼 보이므로(2026-11-13 윈스), 정책을 해제하고 그대로 통과시키는 route를 위에 둔다(사용자 지시: 차단하지 않음).
+      // 회원 확인이 안 되는 연결 장애 때는 기존처럼 닫아 두고(다른 회원의 미저장 화면 보호), 그 밖의 중단에서만 푼다.
+      if(outage){await policy?.close();
+        // 이전 중단에서 열어 둔 통과 route가 남아 있을 수 있으므로, 연결 장애 보관에서는 차단 route를 맨 위에 둔다.
+        await session.page.context().route('**/*',route=>route.abort()).catch(()=>{});}
+      else if(policy){await (policy.release?.()??policy.close()).catch(()=>{});
+        await session.page.context().route('**/*',route=>route.continue()).catch(()=>{});}
       await snapshot?.close();snapshot=null;
       if(outage){
         genericRequire(session.interactiveWindow?.supported===true&&typeof session.interactiveWindow.hide==='function',
@@ -397,6 +404,13 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 재개 준비(지원서 단계 조회 등)가 막히지 않는다(2026-11-13 윈스: resume/step1 조회 차단으로 중단).
         try{await authChanged(false);await checkProgram();
           if(!session.page.isClosed())await installRuntime();
+          // 새 창에서 끝낸 로그인도 보호 저장소에 보관한다. 보관하지 않으면 다음 작업마다 다시 로그인해야 한다
+          // (2026-11-14 윈스: 작업 시작 때 로그인 전 공고 화면의 빈 상태만 저장되고 있었다). 같은 사이트 출처일 때만 저장한다.
+          if(!session.page.isClosed()){
+            const sitePolicy=inputSessionPolicy(job.applicationUrl);
+            if(new URL(session.page.url()).origin===sitePolicy.origin)
+              await new InputSiteSessions(store).save(device,job.applicationUrl,await captureInputState(session.page,sitePolicy)).catch(()=>{});
+          }
         }finally{await authContext.unroute('**/*',humanAuth).catch(()=>{});}
         history.push(JSON.stringify({event:'popup_auth_completed',instruction:'The person finished login in the new window. Reobserve before acting.'}));
         continue;
@@ -417,14 +431,17 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         history.push(JSON.stringify({event:'entry_auth_completed',instruction:'Reobserve the approved posting. Keep confirmed actions; do not enter authentication fields as profile data.'}));
         await persist('observing');
       }
-      snapshot=await readySnapshot(session.page,context,localSignal);
+      // 규약이 스스로 고르거나(잘 알려진 주소의 URL 종류) 사용자에게 물어야 하는 선택 항목. 화면을 바꿀 수 있으므로 관찰보다 먼저 한다.
+      const protocolNeeds=userInput?.take?await protocol?.pendingChoices?.().catch(()=>[])??[]:[];
+      snapshot=await readySnapshot(session.page,context,localSignal);snapshot.protocolNeeds=protocolNeeds;
       sequence++;
       await coverage.observe(snapshot,sequence);
+      if(process.env.JOBIS_DEBUG_PAGE==='1')globalThis.__jobisStepPage=session.page; // 시험 전용 진단 손잡이
       // 사용자가 앱 입력창에서 준 값을 해당 칸에 넣고 '사용자 입력'으로 표시한다. 승인 원문이 아니므로 영수증을 만들지 않는다.
       const provided=userInput?.take?.()??[];
       if(provided.length){
         const askedItems=genericNeedsInputItems(snapshot,coverage);
-        await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:provided,signal:localSignal});
+        await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:provided,signal:localSignal,protocol});
         // 실제로 칸에 들어간 답만 이 PC에 기억한다. 다음에 같은 이름의 칸이 나오면 묻기 전에 먼저 넣는다.
         await rememberGenericUserInputs({store,ownerId:device.ownerId,items:askedItems,inputs:provided,
           filledKeys:coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.fieldKey)}).catch(()=>{});
@@ -437,7 +454,7 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         const recalled=await recallGenericUserInputs({store,ownerId:device.ownerId,items:needsInput,tried:journal.recalledInputs}).catch(()=>[]);
         if(recalled.length){
           journal.recalledInputs.push(...recalled.map(row=>row.fieldKey));
-          const applied=await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:recalled,signal:localSignal});
+          const applied=await applyGenericUserInputs({page:session.page,snapshot,coverage,inputs:recalled,signal:localSignal,protocol});
           if(applied){
             // 기억한 값으로 조용히 채우지 않는다. 다람쥐 말풍선으로 어떤 칸을 넣었는지 알린다(칸 이름만, 값은 보내지 않음).
             const filledNow=new Set(coverage.currentFields(snapshot).filter(field=>field.status==='user_filled').map(field=>field.fieldKey));
@@ -493,7 +510,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       const baseDecisionObservation=genericExistingChoiceFocus(genericFileFocus(genericStageObservation(preservedChoices,journal.stageReconsiderations),journal.pendingFileFocus,coverage.currentFields(snapshot)),journal.pendingChoiceFocus,coverage.currentFields(snapshot));
       // 사이트 기본 선택이 승인 원본과 다르다고 확인된 직후 한 번은 같은 선택 묶음의 다른 옵션만 보여 준다(기존 선택 보존 때문에 평소에는 숨겨진다). 어느 옵션이 맞는지는 정하지 않는다.
       const optionFocus=journal.pendingOptionFocus?observation.elements.filter(e=>{const b=snapshot.targets.get(e.ref)?.protocolBinding;
-        return b?.name===journal.pendingOptionFocus.bindingName&&!!b.option&&e.checked!==true&&!e.disabled;}):[];
+        if(b?.name!==journal.pendingOptionFocus.bindingName||!(b.option||b.basic&&(e.role==='radio'||e.type==='radio'))||e.checked===true||e.disabled)return false;
+        // 이번 진행 판에서 이미 원문과 다르다고 거절된 선택지는 다시 보여 주지 않는다.
+        const key=coverage.field(snapshot,e.ref)?.fieldKey,version=genericProgressVersion(coverage);
+        return !(journal.optionReconsiderations??[]).some(row=>row.fieldKey===key&&row.progressVersion===version);}):[];
+      // 진단: 다른 선택지를 보여 주려 했는데 후보가 없으면, 같은 묶음 라디오의 상태만 작업 기록에 남긴다(선택지 이름·상태, 개인정보 없음).
+      if(journal.pendingOptionFocus&&!optionFocus.length)journal.optionFocusMiss={sequence,bindingName:journal.pendingOptionFocus.bindingName,
+        elements:observation.elements.filter(e=>e.role==='radio'||e.type==='radio').map(e=>{const b=snapshot.targets.get(e.ref)?.protocolBinding;
+          return {name:String(e.name??'').slice(0,20),binding:b?.name??null,basic:!!b?.basic,option:!!b?.option,checked:e.checked??null,disabled:!!e.disabled};}).slice(0,40),
+        targets:[...snapshot.targets.values()].filter(t=>t.protocolBinding?.name===journal.pendingOptionFocus.bindingName).map(t=>({name:String(t.meta?.name??'').slice(0,20),role:t.meta?.role??null,state:t.meta?.state??null})).slice(0,12)};
       // 사이트 로그인 만료가 가까우면 한 번은 연장 제어만 보여 준다. 누르는 동작은 일반 행동과 같은 허가·검사를 거친다.
       const extensionRef=optionFocus.length?null:await protocol?.sessionExtensionRef?.(snapshot)??null;
       const extensionFocus=extensionRef?baseDecisionObservation.elements.filter(e=>e.ref===extensionRef&&!e.disabled):[];
@@ -855,7 +880,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 라디오의 행동 후보와 승인 원본이 다르면 클릭 전에 다른 관찰된 옵션을 재판단한다.
         // 원본 값을 바꾸거나 선택지를 대신 확정하지 않는다.
         if(error?.code==='WEB_ACTION_BOOLEAN_UNCONFIRMED'&&!materialResolved&&!authorizationAttempted&&
-          field&&(chosen.valuePresent===false||snapshot.targets.get(chosen.ref)?.protocolBinding?.siteDefault===true)&&
+          field&&(chosen.valuePresent===false||snapshot.targets.get(chosen.ref)?.protocolBinding?.siteDefault===true||
+            // 기본정보 라디오(윈스 병역구분 '비대상')처럼 실행기가 넣지 않았는데 사이트가 미리 골라 둔 선택도 같은 방식으로 재판단한다(2026-11-13).
+            field.status==='existing_unverified'&&!field.operationId)&&
           (chosen.role==='radio'||chosen.type==='radio')){
           // 사이트가 미리 고른 기본 선택이 승인 원본과 다르면 같은 묶음의 다른 옵션을 재판단한다.
           journal.optionReconsiderations??=[];
@@ -863,7 +890,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             'PC_GENERIC_OPTION_REQUIRES_USER');
           journal.optionReconsiderations.push({fieldKey:field.fieldKey,sequence,progressVersion,stateSha256:chosen.stateSha256,writeDispatched:false});
           const rejectedBinding=snapshot.targets.get(chosen.ref)?.protocolBinding;
-          if(rejectedBinding?.siteDefault===true&&rejectedBinding.name)journal.pendingOptionFocus={bindingName:rejectedBinding.name};
+          // 모델은 승인 원문을 보지 못해 틀린 선택지를 고를 수 있다(윈스 병역구분: 비대상→미필→비대상). 기본정보 라디오 묶음은
+          // 거절될 때마다 이미 거절된 선택지를 뺀 나머지만 다시 보여 줘, 원문과 같은 선택지에 닿을 때까지 좁혀 간다.
+          if((rejectedBinding?.siteDefault===true||rejectedBinding?.basic||field.status==='existing_unverified'&&!field.operationId)&&rejectedBinding?.name)
+            journal.pendingOptionFocus={bindingName:rejectedBinding.name};
           history.push(JSON.stringify({event:'validation_feedback',result:'selected_option_does_not_match_approved_material',ref:chosen.ref,
             write_dispatched:false,instruction:'Do not click this option. Reconsider another observed option in the same field group using the approved material. Do not invent or change the original value.'}));
           await persist('option_reconsideration_pending');await snapshot.close();snapshot=null;continue;
@@ -1017,6 +1047,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
     if(journal){journal.errorCode=reason;
       const cause=error?.cause?.message??error?.code??error?.message;
       if(/^(?:PC|WEB|INPUT|MATERIAL)_[A-Z_]{1,100}$/.test(cause??''))journal.failureCauseCode=cause;
+      // 코드가 없는 일반 오류는 원인을 알 수 없어 문구 첫 줄만 남긴다. 주소는 지우고 160자로 자른다(입력값·개인정보 없음).
+      else if(cause)journal.failureDetail=String(cause).split('\n')[0].replace(/https?:\/\/\S+/g,'<url>').replace(/[A-Za-z]:\\\S+/g,'<path>').slice(0,160);
       await persist('needs_review').catch(()=>{});}
     let reported=false;
     if(journal?.completion&&!localSignal.aborted){

@@ -77,6 +77,12 @@ export async function prepareGenericPointerTarget(target) {
     try { await target.handle.click({trial:true,timeout:stay?1000:5000}); return; }
     catch(error) {
       if(/detached|not attached|not connected/i.test(error.message))throw Error('PC_GENERIC_TARGET_CHANGED');
+      // 화면 구석에 떠 있는 구글 reCAPTCHA 배지가 고정 하단 바의 버튼을 덮는 일이 있다(2026-11-13 윈스 '다음').
+      // 배지는 안내 표시일 뿐이므로, 대상의 가운데를 덮은 것이 배지일 때만 배지가 마우스 입력을 가로채지 않게 하고 다시 확인한다.
+      const badge=await target.handle.evaluate(element=>{const r=element.getBoundingClientRect();
+        const top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2),box=top?.closest?.('.grecaptcha-badge');
+        if(!box||box.contains(element))return false;box.style.pointerEvents='none';return true;}).catch(()=>false);
+      if(badge){try{await target.handle.click({trial:true,timeout:3000});return;}catch{/* 아래 기존 처리로 넘어간다. */}}
       if(attempt>=1)throw Error('PC_GENERIC_TARGET_OCCLUDED');
       await new Promise(resolve=>setTimeout(resolve,700));
     }

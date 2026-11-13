@@ -732,7 +732,7 @@ public class WebActionProgramService {
   }
   private void validateCoverage(Program program,Map<String,Object> preview,WebActionProgramInput.Coverage value,List<Map<String,Object>> receipts) {
     var counts=Map.of("confirmed",value.confirmedFields(),"unprocessed",value.unprocessedFields(),
-        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields(),"inactive",value.inactiveFields());
+        "ambiguous",value.ambiguousFields(),"unavailable",value.unavailableFields(),"existing_unverified",value.existingUnverifiedFields(),"inactive",value.inactiveFields(),"user_filled",value.userFilledFields());
     require(counts.values().stream().mapToInt(Integer::intValue).sum()==value.observedFields()
         &&value.items().size()==Math.min(256,value.observedFields())
         &&(value.observedFields()<=256||value.overflow())

@@ -13,6 +13,9 @@ export async function recoveredGenericMrsPhoto({store,device,job,target,before,b
   if(!saved||saved.schema!=='generic-action-job.v1'||saved.ownerId!==device.ownerId||saved.deviceId!==device.deviceId||saved.jobId===job.id)continue;
   const state=saved.protocol,proof=state?.uploads?.[binding.name];
   if(state?.adapter!=='mrs-step.v1'||state.target?.pageUrl!==target.pageUrl||!proof)continue;
+  // 사이트가 4:5로 자른 사진은 저장된 파일이 승인 원본과 달라 원본 해시로 다시 확인할 수 없다. 이전 참조를 재사용하지 않고 새로 올린다
+  // (2026-11-13 윈스: 재사용 확인이 PC_UPLOAD_CONTENT_MISMATCH로 멈춤).
+  if(proof.siteCropped===true)continue;
   // 같은 자리의 이전 전송이 있는데 원본/신원이 달라졌으면 새 업로드로 우회하지 않는다.
   require(draftManifestHash(manifest(state.before,state.target))===draftManifestHash(current));
   require(proof.systemItem===117&&proof.sha256===material.sha256&&proof.sha256===material.file.sha256&&
