@@ -1,7 +1,7 @@
 # 회원가입·로그인·계정 보안 구현
 
 - 구현일: 2026-10-21, 계정 보안 후속 구현 2026-10-28, 비밀번호 재설정 2026-10-30, 가입 전 이메일 인증 2026-11-02, 아이디 찾기 2026-11-05, 개인정보 컬럼 암호화 2026-11-12
-- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md), [ADR-0085](adr/0085-signup-email-verification.md), [ADR-0089](adr/0089-member-identity-and-find-email.md), [ADR-0166](adr/0166-desktop-google-oauth-system-browser.md)
+- 결정: [ADR-0014](adr/0014-local-email-password-authentication.md), [ADR-0047](adr/0047-google-oidc-login.md), [ADR-0071](adr/0071-account-security-and-withdrawal.md), [ADR-0085](adr/0085-signup-email-verification.md), [ADR-0089](adr/0089-member-identity-and-find-email.md), [ADR-0167](adr/0167-desktop-google-oauth-system-browser.md)
 - API 계약: [비즈니스 API 계약](contracts/api.md)
 - 스키마: [중앙 DDL](database/server-schema.sql), [계정 ERD](database/server-erd.md)
 
