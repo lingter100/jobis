@@ -25,7 +25,15 @@ final class WebActionOptionAlias {
       List.of("군필","병역필","필","만기전역","전역"),
       List.of("미필","병역미필"),
       List.of("면제","병역면제"),
-      List.of("비대상","해당없음","해당 없음","대상아님","대상 아님"));
+      List.of("비대상","해당없음","해당 없음","대상아님","대상 아님"),
+      // 2026-11-14 윈스 2단계: 입학구분·재직상태·고용형태·고등학교 계열.
+      List.of("입학","신입학","신입"),
+      List.of("편입","편입학"),
+      List.of("퇴사","퇴직"),
+      List.of("재직중","재직","재직 중"),
+      List.of("정규직","정규"),
+      List.of("인문","인문계","문과"),
+      List.of("자연","자연계","이과"));
   private static String normalize(String value) {
     return Normalizer.normalize(value==null?"":value,Normalizer.Form.NFC).replaceAll("\\s+"," ").strip().toLowerCase(Locale.ROOT);
   }
