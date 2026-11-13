@@ -233,7 +233,8 @@ if (!app.requestSingleInstanceLock()) {
           const next = summarizeNeedsInput(value);
           if (JSON.stringify(next) === JSON.stringify(needsInputSummary)) return;
           needsInputSummary = next;sendNeedsInput();
-          if (next && pet && !pet.isDestroyed() && !pet.isVisible()) pet.showInactive();
+          // 입력 칸은 전체 보기에만 들어간다. 숨겼거나 작게 접어 둔 비스람쥐도 펴서 보여 준다.
+          if (next && petControl && petControl.state().mode !== "full") petControl.setMode("full");
         },
       });
       await window.loadURL(WEB_ORIGIN + "/");
@@ -341,6 +342,8 @@ if (!app.requestSingleInstanceLock()) {
           petControl.setMode("hidden");
         });
         trayMenu();
+        // 비스람쥐 창이 준비되기 전에 확인 필요 항목이 먼저 왔으면 펴 둔다.
+        if (needsInputSummary && petControl.state().mode !== "full") petControl.setMode("full");
         void pet.loadURL(WEB_ORIGIN + "/pet/");
       }
     })
