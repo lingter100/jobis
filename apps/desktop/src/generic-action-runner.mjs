@@ -914,6 +914,15 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       try{receipt=await executeGenericAction({page:session.page,snapshot,action:proposal.suggestion,
         checkAction:plan=>{authorizationAttempted=true;return policy.checkAction(plan);},knownMaterials:[...knownMaterials.values()],sourceScopeKey,sourceBinding,sourceAllocation,
         resolveMaterial:async()=>{try{const material=await transport.resolve(device,job,{...bound(),...(sourceFieldHint?{sourceFieldHint}:{})},localSignal);
+          // 여러 건이 있는 이력(학력·경력 등)의 한 값은 한 칸에만 쓴다. 사이트 규약이 없는 양식에서 같은 값이 이미 다른 칸에 확인돼 있으면
+          // 다른 묶음(예: 두 번째 학력 블록)에 같은 이력을 되풀이해 넣는 것이므로 넣지 않고 확인 필요로 남긴다
+          // (2026-11-14 그리팅: 대학교 전공이 학력 블록 두 곳에 들어감).
+          if(material&&!material.files&&!snapshot.targets.get(proposal.suggestion.element_ref)?.protocolBinding&&
+            approvedMaterials.some(item=>item.materialRef===material.materialRef&&item.sourceRecordRef)){
+            const mine=coverage.field(snapshot,proposal.suggestion.element_ref)?.fieldKey;
+            if(coverage.currentFields(snapshot).some(row=>row.status==='confirmed'&&row.materialRef===material.materialRef&&row.fieldKey!==mine))
+              throw Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'});
+          }
           if(material){materialResolved=true;for(const item of material.files??[material])knownMaterials.set(item.materialRef,item);}
           else coverage.resolution(snapshot,proposal.suggestion.element_ref,{code:'PC_GENERIC_MATCH_REQUIRES_USER'});
           return material;}catch(error){coverage.resolution(snapshot,proposal.suggestion.element_ref,error);throw error;}},
