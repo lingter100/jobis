@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { describeDateSegments,dateSegmentsMeta } from './generic-date-segments.mjs';
 import { genericDigest, genericOrigin, genericRequire } from './generic-action-policy.mjs';
 
 const NESTED_CONTROL='input,textarea,select,button,a[href],summary,[contenteditable],[role="textbox"],[role="combobox"],[role="button"],[role="link"],[role="option"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[onclick],[tabindex="0"]';
@@ -22,6 +23,17 @@ export function describeGenericElement(element) {
   const fileLabel=tag==='label'?element:element.closest('label');
   let filePickerAlias=type!=='file'&&fileLabel?.control?.type==='file';
   const role = element.getAttribute('role') ?? (element.isContentEditable?'textbox':'');
+  // 파일 입력 하나만 품은 작은 영역의 '파일 첨부' 단추·끌어다 놓기 영역은 그 파일 입력의 대체 표시다. 누르면 파일 선택 창만 뜨고
+  // 진행이 없어 모델이 같은 누르기를 되풀이한다(2026-11-14 토스 '파일 첨부 (최대 50MB)': PC_GENERIC_CLICK_NO_PROGRESS).
+  if(!filePickerAlias&&type!=='file'&&(tag==='button'||role==='button')&&
+      /파일|첨부|upload|attach|browse/i.test((element.getAttribute('aria-label')||'')+' '+(element.innerText||''))){
+    for(let box=element.parentElement,depth=0;box&&depth<2;box=box.parentElement,depth++){
+      const files=box.querySelectorAll('input[type="file"]').length;
+      if(files>1)break;
+      if(files===1&&box.querySelectorAll('button,[role="button"]').length===1&&
+        box.querySelectorAll('input:not([type="hidden"]):not([type="file"]),textarea,select').length===0){filePickerAlias=true;break;}
+    }
+  }
   const genericInteraction=!['input','textarea','select','button','a','summary'].includes(tag)&&!element.isContentEditable&&
     !['button','link','textbox','combobox','option','tab','menuitem','checkbox','radio'].includes(role)&&
     (element.hasAttribute('onclick')||element.getAttribute('tabindex')==='0');
@@ -169,9 +181,16 @@ export async function captureGenericActionPage(page, context) {
       for (const handle of handles) {
         let retained = false;
         try {
-          const rawMeta = await handle.evaluate(describeGenericElement);
+          let rawMeta = await handle.evaluate(describeGenericElement);
           // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
           if(rawMeta.filePickerAlias)continue;
+          // 년·월·일 조각 칸은 묶음의 첫 조각만 하나의 날짜 칸으로 보여 주고, 나머지 조각은 행동 후보에서 뺀다.
+          let segmentRaw=null;
+          if(rawMeta.role==='spinbutton'&&rawMeta.visible){
+            const segments=await handle.evaluate(describeDateSegments).catch(()=>null);
+            if(segments&&!segments.first){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
+            if(segments){segmentRaw=rawMeta;rawMeta={...dateSegmentsMeta(rawMeta,segments),type:segments.parts.includes('day')?'date':'month'};}
+          }
           const protocol = context.protocol && (rawMeta.visible || rawMeta.type==='file') ? await context.protocol.describe(handle,rawMeta) : null;
           if(protocol?.nonActionable){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           if(protocol?.preserved){descriptors.push({frame:frame.url(),meta:rawMeta,preservedBinding:protocol.bindingSha256});continue;}
@@ -199,7 +218,7 @@ export async function captureGenericActionPage(page, context) {
             selected:meta.tag==='select'?meta.state.labels:[],
             checked:['checkbox','radio'].includes(meta.type)||['checkbox','radio'].includes(meta.role)?meta.state:null};
           elements.push(row); descriptors.push({frame:frame.url(),meta});
-          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta,element:row,
+          targets.set(ref,{handle,frame,frameUrl:frame.url(),meta,rawMeta:segmentRaw??rawMeta,element:row,
             ...(protocol?.binding?{protocolBinding:protocol.binding}: {})}); retained=true;
         } finally { if (!retained){await handle.dispose();acquired.delete(handle);} }
       }
@@ -215,7 +234,14 @@ export async function captureGenericActionPage(page, context) {
 /** 사이트 제어의 표시 상태도 실행 전과 같은 해석기로 읽는다. 원본 DOM 검사는 별도로 유지한다. */
 export async function readGenericTarget(context,target) {
   if(target.protocolBinding&&context.protocol?.read)return context.protocol.read(target);
-  return target.handle.evaluate(describeGenericElement);
+  const raw=await target.handle.evaluate(describeGenericElement);
+  // 날짜 조각 묶음은 관찰 때와 같은 형태(하나의 날짜 칸)로 읽는다.
+  if(target.meta?.dateSegments){
+    const segments=await target.handle.evaluate(describeDateSegments);
+    genericRequire(segments?.first,'PC_GENERIC_ELEMENT_CHANGED');
+    return {...dateSegmentsMeta(raw,segments),type:target.meta.type};
+  }
+  return raw;
 }
 
 export async function assertGenericSnapshot(page,snapshot,target) {

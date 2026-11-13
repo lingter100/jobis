@@ -388,7 +388,9 @@ export async function createGenericActionPolicy({ context, page, allowedOrigin, 
             await entryAuthenticationCheck(navigation.popup??page);
           const unfinishedRequests=state.pending.size-staleReads();
           if(ended || Date.now()>=expiry&&!withoutWrite() || browserPending || unfinishedRequests || state.blocked.length ||
-            state.entryExternalBlocked&&!navigation || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
+            // 제출만 막기(기본)에서는 진입 클릭 중 페이지가 다른 출처로 보낸 부수 쓰기(통계 등)를 막기만 하고 클릭 실패로 세지 않는다.
+            // 같은 창에서 지원서로 넘어가는 사이트는 새 창 이동이 없어, 이런 요청 하나로 진입이 간헐적으로 실패했다(2026-11-14 토스 '지원하기').
+            state.entryExternalBlocked&&!navigation&&!submitOnly || state.entryAuthBlocked&&!authenticationHandoff)throw Object.assign(new AgentError('PC_GENERIC_REQUEST_BLOCKED_OR_EXPIRED'),{
               networkFailure:{ended,expired:Date.now()>=expiry,browserPending,pendingRequests:unfinishedRequests,
                 blockedReasons:[...state.blocked],entryConfirmed:!!navigation,blockedExternalRequests:state.entryExternalBlocked,
                 blockedAuthenticationRequests:state.entryAuthBlocked,

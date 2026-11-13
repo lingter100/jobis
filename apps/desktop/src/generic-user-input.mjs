@@ -1,3 +1,4 @@
+import { fillDateSegments,describeDateSegments } from './generic-date-segments.mjs';
 import { selectGenericCombobox } from './generic-combobox.mjs';
 
 /**
@@ -88,6 +89,10 @@ export async function applyGenericUserInputs({page,snapshot,coverage,inputs,sign
             try{await selectGenericCombobox({target,text,signal,check:async()=>{}});done=true;}catch{/* 맞춤 목록이면 아래 방식으로 다시 시도한다. */}
           if(!done&&!await pickByText(page,target,text))continue;
         }
+      }else if(target.meta.dateSegments){
+        // 날짜 조각 칸: 사용자가 준 날짜를 조각별로 넣는다. 넣은 값이 같을 때만 끝난다.
+        await fillDateSegments(page,target.handle,text);
+        coverage.markUserFilled(snapshot,field.elementRef);applied++;await protocol?.recordUserInput?.(target);continue;
       }else await target.handle.fill(text,{timeout:5000});
     }catch{continue;}
     const shown=target.meta.tag==='select'?await target.handle.evaluate(element=>element.selectedOptions?.[0]?.label??'').catch(()=>''):await shownText(target);

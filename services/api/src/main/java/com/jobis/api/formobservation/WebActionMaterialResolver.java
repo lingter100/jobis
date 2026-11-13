@@ -100,6 +100,17 @@ public class WebActionMaterialResolver {
     }
     var exact=exactBoundProfile(element,eligible,sourceRecord,hint);
     if(exact!=null)return exact;
+    // 이력 배정이 없는 날짜 칸: 칸 이름의 끝이 공식 필드명과 같고 그런 승인 값이 하나뿐이면 그 값을 쓴다
+    // (2026-11-14 토스 '재직 기간 종료일 (퇴사일)': 모델이 퇴사일과 잇지 못해 확인 필요로 남음). 둘 이상이면 기존처럼 모델이 가른다.
+    if(sourceRecord==null&&!file&&Set.of("date","month").contains(Objects.toString(element.type(),""))) {
+      var captioned=eligible.stream().filter(material->"profile".equals(material.get("kind"))).filter(material->{
+        String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
+        return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
+            .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
+                &&canonicalFieldCaption(element,field.label())));
+      }).toList();
+      if(captioned.size()==1)return captioned.getFirst();
+    }
     var chosen=choose(element,eligible,new WebActionSourceGroups(materials),observer);
     // 모델이 맞는 자료가 없다고 답한 선택 칸은 묻지 않고 자료 없음으로 넘긴다. 필수 칸은 사용자에게 확인한다
     // (2026-11-13 사용자 결정: 이력에 없는 선택 항목까지 묻지 않는다).

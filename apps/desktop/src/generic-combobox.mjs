@@ -97,21 +97,30 @@ export async function selectGenericCombobox({target,text,signal,check,reconnect=
       genericRequire(handles.length<=512,'PC_GENERIC_OPTION_SET_TOO_LARGE');
       for(const handle of handles){
         const linked=await handle.evaluate((option,control)=>{
-          const list=option.closest('[role="listbox"]');
-          return option.getRootNode()===control.getRootNode()&&!!list?.id&&list.getAttribute('aria-multiselectable')!=='true'&&
-            ['aria-controls','aria-owns'].some(name=>(control.getAttribute(name)??'').split(/\s+/).includes(list.id));
+          // 표준 목록(listbox)뿐 아니라, 입력 칸이 가리키는 대화상자 안의 메뉴에 선택지를 두는 화면도 같은 목록으로 본다
+          // (2026-11-14 토스 회사명: input[aria-owns] → div[role=dialog] > ul[role=menu] > li[role=option]).
+          const list=option.closest('[role="listbox"],[role="menu"]');
+          if(option.getRootNode()!==control.getRootNode()||!list||list.getAttribute('aria-multiselectable')==='true')return false;
+          const ids=['aria-controls','aria-owns'].flatMap(name=>(control.getAttribute(name)??'').split(/\s+/).filter(Boolean));
+          if(list.matches('[role="listbox"]'))return !!list.id&&ids.includes(list.id);
+          for(let node=list;node&&node!==option.ownerDocument.body;node=node.parentElement)if(node.id&&ids.includes(node.id))return true;
+          return false;
         },target.handle);
         if(!linked)continue;const meta=await handle.evaluate(describeGenericElement);
-        if(meta.visible)related.push({handle,meta});
+        // 선택지에 부가 설명(사업자번호·주소 등)이 붙으면 전체 글자가 승인 값과 다르다. 첫 글자 덩어리를 대표 이름으로 함께 본다.
+        const primary=await handle.evaluate(option=>{const walker=option.ownerDocument.createTreeWalker(option,NodeFilter.SHOW_TEXT);let node;
+          while((node=walker.nextNode())){const value=node.textContent.replace(/\s+/g,' ').trim();if(value)return value;}return '';});
+        if(meta.visible)related.push({handle,meta,primary});
       }
-      const matches=related.filter(item=>!item.meta.disabled&&item.meta.name===text);
+      const exactMatches=related.filter(item=>!item.meta.disabled&&item.meta.name===text);
+      const matches=exactMatches.length?exactMatches:related.filter(item=>!item.meta.disabled&&item.primary===text);
       genericRequire(matches.length<2,'PC_GENERIC_OPTION_AMBIGUOUS');
       const fingerprint=genericDigest(related.map(item=>({name:item.meta.name,disabled:item.meta.disabled})));
       if(matches.length===1&&fingerprint===prior&&Date.now()-since>=120){
         await check();signal?.throwIfAborted();
         await searchGuard?.assertReadOnly();await searchGuard?.close();searchGuard=null;
         const selected=matches[0],latest=await selected.handle.evaluate(describeGenericElement);
-        genericRequire(!latest.disabled&&latest.visible&&latest.name===text,'PC_GENERIC_OPTION_CHANGED');
+        genericRequire(!latest.disabled&&latest.visible&&latest.name===selected.meta.name,'PC_GENERIC_OPTION_CHANGED');
         await selected.handle.click({timeout:5000});
         await reconnect();
         const control=await target.handle.evaluate(describeGenericElement);
