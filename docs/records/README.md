@@ -125,6 +125,9 @@
 | [TS-0100](troubleshooting/0100-toss-entry-generic-input-stops.md) | 토스 공고에서 자동 입력이 첫 화면을 넘지 못하던 문제 | desktop | 진행 중 |
 | [TS-0101](troubleshooting/0101-test-context-eviction-shared-h2.md) | 닫히는 테스트 컨텍스트가 공유 H2 표를 지워 통합 테스트 실패 | api | 해결 |
 | [TS-0102](troubleshooting/0102-ci-disk-full.md) | 빌드 서버 디스크 가득 참으로 develop 빌드 실패 | infra | 해결 |
+| [TS-0103](troubleshooting/0103-signup-mail-not-sent-no-log.md) | 가입 인증 메일이 발송되지 않고 원인이 로그에 남지 않던 문제 | api | 진행 중 |
+| [TS-0104](troubleshooting/0104-signup-link-csrf-token-mismatch.md) | 다른 기기에서 연 가입 인증 링크가 접근 권한 없음으로 실패 | web | 진행 중 |
+| [TS-0105](troubleshooting/0105-desktop-google-oauth-callback.md) | PC 앱 Google OAuth 콜백 단절 | desktop | 해결 |
 
 ## 실험
 
@@ -299,5 +302,6 @@
 | [EXP-0178 · concurrent-100-users](experiments/0178-concurrent-100-users.md) | 동시 사용자 100명 수용 설계 | ai | 완료 (순위를 증류 리랭커로: 100명분 29 → 2.8초, nDCG@10 0.774 → 0.775. 개발 서버 측정은 후속) |
 | [EXP-0178 · community-search-typing-tolerance](experiments/0178-community-search-typing-tolerance.md) | 커뮤니티 검색의 자판·띄어쓰기·오타 보완 | api | 완료 (성공 3/20 → 20/20, 합성 평가) |
 | [EXP-0179](experiments/0179-posting-list-dedupe.md) | 공고 전체 목록 동시 요청 합치기 | web | 완료 |
-| [EXP-0180](experiments/0180-local-model-concurrency.md) | 자동 입력 모델 호출 동시 실행 전환 | ai | 진행 중 |
+| [EXP-0180](experiments/0180-local-model-concurrency.md) | 자동 입력 모델 호출 동시 실행 전환 | ai | 완료 |
 | [EXP-0181](experiments/0181-vllm-max-num-seqs.md) | 자동 입력 모델 서버 동시 처리 수 1→8 전환 | ai | 완료 |
+| [EXP-0182](experiments/0182-dev-fast-deploy.md) | 개발 배포 선배포·후검사 전환과 빌드 캐시 개선 | infra | 계획 |

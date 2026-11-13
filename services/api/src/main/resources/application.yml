@@ -148,4 +148,5 @@ jobis:
       ip-limit: ${PASSWORD_RESET_IP_LIMIT:20}
     google:
       client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+      desktop-client-id: ${GOOGLE_OAUTH_DESKTOP_CLIENT_ID:}
       jwk-set-uri: ${GOOGLE_OAUTH_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}

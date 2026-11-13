@@ -17,6 +17,7 @@ import com.jobis.api.auth.repository.MemberRepository;
 import com.jobis.api.auth.repository.MemberSessionRepository;
 import com.jobis.api.auth.service.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -285,6 +286,39 @@ class AuthIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
         .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+  }
+
+  /** 가입 전 이메일 인증이 필수가 아니면(테스트 기본값) 메일을 보내지 않고 바로 가입 정보를 받게 알린다. */
+  @Test
+  void signupEmailVerificationRequestSkipsMailWhenVerificationIsNotRequired() throws Exception {
+    signup("skip-member@example.com", "인증생략회원");
+
+    for (String email : List.of("skip-member@example.com", "skip-new@example.com")) {
+      mockMvc
+          .perform(
+              postWithCsrf("/api/v1/auth/signup/email-verification/request")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"%s\"}".formatted(email)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.verificationRequired").value(false))
+          .andExpect(jsonPath("$.expiresAt").doesNotExist());
+    }
+  }
+
+  /** 재설정 메일을 보낼 수 없는 설정(테스트 기본값)이면 계정이 있든 없든 같은 503으로 거절한다. */
+  @Test
+  void passwordResetRequestIsRejectedTheSameWayWhenMailIsNotConfigured() throws Exception {
+    signup("reset-off@example.com", "재설정꺼짐");
+
+    for (String email : List.of("reset-off@example.com", "reset-nobody@example.com")) {
+      mockMvc
+          .perform(
+              postWithCsrf("/api/v1/auth/password-reset/request")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"%s\"}".formatted(email)))
+          .andExpect(status().isServiceUnavailable())
+          .andExpect(jsonPath("$.code").value("EMAIL_DELIVERY_UNAVAILABLE"));
+    }
   }
 
   private ResultActions login(String email, String password, String remoteAddress)

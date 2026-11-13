@@ -1,20 +1,32 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, screen, session, shell, Tray } from "electron";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isApiPath, isExternalWebUrl, staticFile } from "./static-files.mjs";
-import { PRODUCT_NAME, WEB_ORIGIN } from "./settings.mjs";
+import {
+  GOOGLE_DESKTOP_CLIENT_ID,
+  GOOGLE_DESKTOP_CLIENT_SECRET,
+  PRODUCT_NAME,
+  WEB_ORIGIN,
+} from "./settings.mjs";
 import { isReleasePath } from "./release-path.mjs";
 import { startAutomationHost } from "./automation-host.mjs";
 import { createSessionBootstrap } from "./session-bootstrap.mjs";
+import { createGoogleOAuthController } from "./google-oauth.mjs";
+import { registerGoogleOAuthIpc } from "./google-oauth-ipc.mjs";
 
 app.setName(PRODUCT_NAME);
 const smoke = process.argv.includes("--jobis-web-smoke");
+const googleOAuthCheck = process.argv.includes("--jobis-google-oauth-check");
 // 기존 PC 연결 앱·일반 브라우저의 로그인 상태와 별도로 보관한다.
 app.setPath(
   "userData",
   join(
     app.getPath("appData"),
-    smoke ? "Jobis-Web-Preview-Smoke" : "Jobis-Web-Preview-219",
+    googleOAuthCheck
+      ? "Jobis-Web-Preview-Google-OAuth-Check"
+      : smoke
+        ? "Jobis-Web-Preview-Smoke"
+        : "Jobis-Web-Preview-219",
   ),
 );
 // 네이티브 검증만 격리된 임시 경로를 쓴다. 기존 사용자 로그인 폴더를 열지 않는다.
@@ -32,7 +44,7 @@ let pet, tray, leaving = false;
 const TRAY_ICON = "data:image/png;base64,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";
 // 시험 실행(테스트 사용자 데이터)에서도 --jobis-pet을 주면 다람쥐를 띄운다. 말풍선·입력 흐름 시험에 쓴다.
 const petWanted = process.argv.includes("--jobis-pet") || (!testPath && !smoke);
-let automation, quitting = false;
+let automation, googleOAuth, unregisterGoogleOAuthIpc, quitting = false;
 // 다람쥐 말풍선용 확인 필요 목록(작업 번호, 사이트 칸 이름·종류·선택지, 필수 여부). 입력값·원문 자료는 담지 않는다.
 let needsInputSummary = null;
 const summarizeNeedsInput = value => value && Array.isArray(value.items) && value.items.length ?
@@ -103,7 +115,9 @@ if (!app.requestSingleInstanceLock()) {
         minWidth: 980,
         minHeight: 680,
         title: PRODUCT_NAME,
-        show: !smoke && !testPath,
+        // 창 제목 표시줄·작업 표시줄 아이콘. 지정하지 않으면 Electron 기본 아이콘이 나온다.
+        icon: join(webRoot, "brand", "jobis-app-icon.png"),
+        show: !smoke && !testPath && !googleOAuthCheck,
         backgroundColor: "#fbfaf7",
         autoHideMenuBar: true,
         webPreferences: {
@@ -114,6 +128,17 @@ if (!app.requestSingleInstanceLock()) {
           sandbox: true,
           webSecurity: true,
         },
+      });
+      googleOAuth = createGoogleOAuthController({
+        clientId: GOOGLE_DESKTOP_CLIENT_ID,
+        clientSecret: GOOGLE_DESKTOP_CLIENT_SECRET,
+        openExternal: (url) => shell.openExternal(url),
+      });
+      unregisterGoogleOAuthIpc = registerGoogleOAuthIpc({
+        ipcMain,
+        getWindow: () => window,
+        controller: googleOAuth,
+        origin: WEB_ORIGIN,
       });
       window.webContents.setWindowOpenHandler(({ url }) => {
         if (!smoke && isExternalWebUrl(url)) void shell.openExternal(url);
@@ -177,6 +202,31 @@ if (!app.requestSingleInstanceLock()) {
           },
         ]),
       );
+      if (googleOAuthCheck) {
+        try {
+          await googleOAuth.start();
+          await dialog.showMessageBox({
+            type: "info",
+            title: "Jobis Google OAuth 점검",
+            message: "Google OAuth가 PC 앱으로 정상 복귀했습니다.",
+            detail:
+              "시스템 브라우저 인증, loopback 콜백, state·PKCE·nonce·audience 검증을 통과했습니다. 토큰은 표시하거나 저장하지 않았습니다.",
+          });
+          app.quit();
+        } catch (error) {
+          await dialog.showMessageBox({
+            type: "error",
+            title: "Jobis Google OAuth 점검",
+            message: "Google OAuth 점검을 완료하지 못했습니다.",
+            detail:
+              typeof error?.code === "string"
+                ? error.code
+                : "DESKTOP_GOOGLE_OAUTH_FAILED",
+          });
+          app.exit(1);
+        }
+        return;
+      }
       if (!smoke) automation = await startAutomationHost(window, webSession, ensureSession, {
         onNeedsInput: value => {
           const next = summarizeNeedsInput(value);
@@ -262,7 +312,12 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1);
     });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => { leaving = true; });
+  app.on("before-quit", () => {
+    leaving = true;
+    googleOAuth?.cancel();
+    unregisterGoogleOAuthIpc?.();
+    unregisterGoogleOAuthIpc = undefined;
+  });
   app.on("before-quit", event => {
     if (quitting || !automation) return;
     event.preventDefault(); quitting = true;

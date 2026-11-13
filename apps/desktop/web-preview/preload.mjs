@@ -6,6 +6,8 @@ if (process.isMainFrame && window.location.origin === WEB_ORIGIN) {
   contextBridge.exposeInMainWorld("jobisDesktop", {
     isDesktop: true,
     version: VERSION,
+    startGoogleSignIn: () => ipcRenderer.invoke("jobis:auth:google:start"),
+    cancelGoogleSignIn: () => ipcRenderer.invoke("jobis:auth:google:cancel"),
   });
   // SPA 이동 뒤에도 사용할 수 있게 등록한다. 매 호출의 현재 경로는 main에서 검사한다.
   contextBridge.exposeInMainWorld("jobisAutomation", {

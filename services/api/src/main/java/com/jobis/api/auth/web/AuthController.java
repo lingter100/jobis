@@ -65,10 +65,11 @@ public class AuthController {
       HttpServletRequest servletRequest) {
     SignupEmailVerificationService.RequestResult result =
         signupEmailVerificationService.request(request.email(), servletRequest.getRemoteAddr());
-    return ResponseEntity.accepted()
+    // 메일을 보냈으면 202, 인증이 필수가 아니라 보내지 않았으면 200이다.
+    return (result.verificationRequired() ? ResponseEntity.accepted() : ResponseEntity.ok())
         .body(
             new SignupEmailVerificationRequestResponse(
-                result.expiresAt(), result.resendAvailableAt()));
+                result.verificationRequired(), result.expiresAt(), result.resendAvailableAt()));
   }
 
   @PostMapping("/signup/email-verification/confirm")

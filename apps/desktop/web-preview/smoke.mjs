@@ -7,13 +7,14 @@ import { fileURLToPath } from "node:url";
 import { WEB_ORIGIN } from "./settings.mjs";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const output = join(desktop, "release/web-preview");
+const defaultOutput = join(desktop, "release/web-preview");
+const executablePath = process.argv[2]
+  ? resolve(process.argv[2])
+  : join(defaultOutput, "win-unpacked/Jobis Web Preview.exe");
+const output = process.argv[2] ? resolve(dirname(executablePath), "..") : defaultOutput;
 const { version: VERSION } = JSON.parse(
   await readFile(join(output, "build-info.json"), "utf8"),
 );
-const executablePath = process.argv[2]
-  ? resolve(process.argv[2])
-  : join(output, "win-unpacked/Jobis Web Preview.exe");
 await mkdir(output, { recursive: true });
 const electron = await _electron.launch({
   executablePath,
@@ -55,10 +56,20 @@ try {
     assert.equal(response.headers()["x-jobis-web-source"], "packaged", path);
     assert.ok((await page.locator("body").innerText()).length > 100, path);
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
-    assert.deepEqual(await page.evaluate(() => window.jobisDesktop), {
-      isDesktop: true,
-      version: VERSION,
-    });
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        isDesktop: window.jobisDesktop.isDesktop,
+        version: window.jobisDesktop.version,
+        startGoogleSignIn: typeof window.jobisDesktop.startGoogleSignIn,
+        cancelGoogleSignIn: typeof window.jobisDesktop.cancelGoogleSignIn,
+      })),
+      {
+        isDesktop: true,
+        version: VERSION,
+        startGoogleSignIn: "function",
+        cancelGoogleSignIn: "function",
+      },
+    );
     assert.equal(
       await page.evaluate(() => Object.isFrozen(window.jobisDesktop)),
       true,
