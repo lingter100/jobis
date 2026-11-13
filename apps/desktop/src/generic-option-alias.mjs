@@ -1,0 +1,40 @@
+/**
+ * 승인 원문과 사이트 선택지의 표기가 다를 때 쓰는 대응표(2026-11-13 윈스 "관계"·"성별").
+ * 같은 묶음 안의 표기만 같은 뜻으로 본다. 대응 결과가 선택지 하나로 정해질 때만 쓰고,
+ * 둘 이상이거나 없으면 null을 돌려 지금처럼 '확인 필요'로 남긴다(예: '부모'는 '부'·'모' 둘 다라 정하지 않음).
+ */
+const GROUPS = [
+  ['부', '아버지', '부친', '아빠'],
+  ['모', '어머니', '모친', '엄마'],
+  ['조부', '할아버지', '친조부'],
+  ['조모', '할머니', '친조모'],
+  ['외조부', '외할아버지'],
+  ['외조모', '외할머니'],
+  ['배우자', '남편', '아내', '부인'],
+  ['자녀', '아들', '딸'],
+  ['남', '남성', '남자', 'male', 'm'],
+  ['여', '여성', '여자', 'female', 'f'],
+  ['대한민국', '한국', '대한민국(한국)', 'korea', 'south korea', 'republic of korea'],
+  ['군필', '병역필', '필', '만기전역', '전역'],
+  ['미필', '병역미필'],
+  ['면제', '병역면제'],
+  ['비대상', '해당없음', '해당 없음', '대상아님', '대상 아님'],
+];
+
+const normalize = value => String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** labels 중 text와 같은 뜻의 선택지 하나. 정확히 같은 선택지가 있으면 그것을 쓴다. */
+export function genericOptionAlias(text, labels) {
+  const wanted = normalize(text);
+  const exact = labels.filter(label => normalize(label) === wanted);
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const group = GROUPS.find(row => row.some(item => normalize(item) === wanted));
+  if (!group) return null;
+  const matched = labels.filter(label => group.some(item => normalize(item) === normalize(label)));
+  return matched.length === 1 ? matched[0] : null;
+}
+
+/** 원문이 이 선택지 하나와 같은 뜻인가(라디오처럼 선택지 하나를 고르는 칸). */
+export function genericOptionAliasEquals(text, label) {
+  return genericOptionAlias(text, [label]) === label;
+}
