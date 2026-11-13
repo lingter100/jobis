@@ -157,7 +157,7 @@ class InputApprovalIntegrationTest extends MaterialPreviewIntegrationTest {
   @Test void selectRequiresOneActiveExactProfileValueAndReportsNewCoverage() throws Exception {
     String rowId=UUID.randomUUID().toString();
     var rows=List.of(Map.of("id",rowId,"kind","EDUCATION","title","학교1","values",Map.of("graduationStatus","졸업")));
-    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_enc,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",cipher.encrypt(json.writeValueAsString(rows)));
     var selection=new HashMap<>(input());selection.put("answers",List.of());selection.put("files",List.of());selection.put("profile",List.of(Map.of("rowId",rowId,"fieldKey","graduationStatus","revision",1)));
     var preview=body(preview(selection,1).andExpect(status().isOk()));
     for(String kind:List.of("SELECT","RADIO")) for(int mode=0;mode<4;mode++) {

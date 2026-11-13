@@ -19,6 +19,7 @@ import com.jobis.api.auth.service.SessionTokenService;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -174,6 +175,69 @@ class SignupEmailVerificationIntegrationTest {
     requestVerification("ip-four@example.com", "192.0.2.40", 429);
   }
 
+  /** 가입된 이메일도 새 이메일과 같은 응답을 받고, 사정은 메일로만 알린다 (ADR-0164). */
+  @Test
+  void registeredEmailGetsTheSameResponseAndOnlyANoticeMail() throws Exception {
+    // 인증 요청 API를 거치면 재요청 대기 시간이 아래 요청에 걸리므로, 가입에 쓸 인증 기록을 직접 넣는다.
+    Instant now = Instant.now();
+    verificationRepository.save(
+        new SignupEmailVerification(
+            "member@example.com",
+            tokenService.hash("member-signup-token"),
+            now,
+            now.plus(Duration.ofMinutes(30))));
+    mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson("member@example.com", "기존회원", "member-signup-token")))
+        .andExpect(status().isOk());
+    verificationRepository.deleteAll();
+
+    MvcResult fresh = requestVerificationResult("fresh@example.com", "192.0.2.51");
+    String freshToken = emailSender.token;
+    emailSender.clear();
+    MvcResult registered = requestVerificationResult("MEMBER@example.com", "192.0.2.52");
+
+    assertThat(registered.getResponse().getStatus()).isEqualTo(202);
+    assertThat(registered.getResponse().getStatus()).isEqualTo(fresh.getResponse().getStatus());
+    Map<String, Object> freshBody =
+        JsonPath.read(fresh.getResponse().getContentAsString(), "$");
+    Map<String, Object> registeredBody =
+        JsonPath.read(registered.getResponse().getContentAsString(), "$");
+    assertThat(registeredBody.keySet())
+        .isEqualTo(freshBody.keySet())
+        .contains("expiresAt", "resendAvailableAt");
+
+    // 인증 링크는 보내지 않고 안내 메일만 보낸다.
+    assertThat(freshToken).isNotBlank();
+    assertThat(emailSender.token).isEmpty();
+    assertThat(emailSender.alreadyRegisteredEmail).isEqualTo("member@example.com");
+    assertThat(verificationRepository.findFirstByEmailOrderByCreatedAtDesc("member@example.com"))
+        .get()
+        .satisfies(verification -> assertThat(verification.getConsumedAt()).isNotNull());
+
+    // 재요청 대기 시간도 새 이메일과 똑같이 걸린다.
+    requestVerification("member@example.com", "192.0.2.53", 429);
+    requestVerification("fresh@example.com", "192.0.2.54", 429);
+    assertThat(memberRepository.count()).isEqualTo(1);
+  }
+
+  private MvcResult requestVerificationResult(String email, String remoteAddress)
+      throws Exception {
+    return mockMvc
+        .perform(
+            postWithCsrf("/api/v1/auth/signup/email-verification/request")
+                .with(
+                    request -> {
+                      request.setRemoteAddr(remoteAddress);
+                      return request;
+                    })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\"}".formatted(email)))
+        .andReturn();
+  }
+
   private void requestVerification(String email, String remoteAddress, int expectedStatus)
       throws Exception {
     mockMvc
@@ -225,6 +289,7 @@ class SignupEmailVerificationIntegrationTest {
   static class TestEmailSender implements EmailVerificationSender {
     String email = "";
     String token = "";
+    String alreadyRegisteredEmail = "";
 
     @Override
     public void send(String email, String rawToken) {
@@ -232,9 +297,15 @@ class SignupEmailVerificationIntegrationTest {
       this.token = rawToken;
     }
 
+    @Override
+    public void sendAlreadyRegistered(String email) {
+      this.alreadyRegisteredEmail = email;
+    }
+
     void clear() {
       email = "";
       token = "";
+      alreadyRegisteredEmail = "";
     }
   }
 }

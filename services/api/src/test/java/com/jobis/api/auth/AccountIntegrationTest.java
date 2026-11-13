@@ -634,6 +634,11 @@ class AccountIntegrationTest {
       this.token = rawToken;
     }
 
+    @Override
+    public void sendAlreadyRegistered(String email) {
+      this.email = email;
+    }
+
     void clear() {
       email = "";
       token = "";

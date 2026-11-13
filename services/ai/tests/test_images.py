@@ -1,6 +1,8 @@
 """원문 이미지 중계·축소 시험."""
 import io
+from typing import ClassVar
 
+import pytest
 from PIL import Image
 
 from app import images
@@ -54,6 +56,7 @@ def test_endpoint_shrinks_once_and_caches(tmp_path, monkeypatch):
     class FakeStream:
         def __init__(self, *a, **k):
             calls.append(a)
+            self.status_code, self.headers = 200, {}
 
         def __enter__(self):
             return self
@@ -68,6 +71,7 @@ def test_endpoint_shrinks_once_and_caches(tmp_path, monkeypatch):
             yield _png(2000, 1000)
 
     monkeypatch.setattr(images.httpx, "stream", FakeStream)
+    monkeypatch.setattr(images, "_addresses", lambda host: {"93.184.216.34"})
     client = TestClient(main.app)
     key = images._hash("https://a.com/big.png")
     first = client.get(f"/api/v1/images/{key}.jpg")
@@ -110,3 +114,129 @@ def test_old_unused_cache_files_are_pruned(tmp_path):
     os.utime(used, (past, past))
     assert images._prune(cache, {"bbb"}) == 1
     assert not old.exists() and used.exists() and fresh.exists()
+
+
+class _Response:
+    """httpx.stream 대신 끼우는 가짜 응답. 주소별로 정해 둔 (상태, 헤더, 본문)을 돌려주고 요청한 주소를 적어 둔다."""
+    routes: ClassVar[dict] = {}
+    requested: ClassVar[list] = []
+
+    def __init__(self, method, url, **kwargs):
+        assert kwargs.get("follow_redirects") is False  # 자동으로 따라가면 옮겨 간 주소를 확인하지 못한다
+        type(self).requested.append(url)
+        self.status_code, self.headers, self.body = type(self).routes[url]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def iter_bytes(self):
+        yield self.body
+
+
+@pytest.fixture
+def fake_net(monkeypatch):
+    """public.example은 공인 IP, 나머지 이름은 정해 둔 IP로 풀리는 가짜 DNS와 가짜 응답."""
+    dns = {"public.example": {"93.184.216.34"}, "cdn.example": {"93.184.216.35"}}
+    monkeypatch.setattr(images, "_addresses", lambda host: dns[host])
+    _Response.routes, _Response.requested = {}, []
+    monkeypatch.setattr(images.httpx, "stream", _Response)
+    return dns, _Response
+
+
+@pytest.mark.parametrize("url", [
+    "http://public.example/a.png",            # HTTPS 아님
+    "https://public.example:8443/a.png",      # 기본 포트 아님
+    "https://user:pw@public.example/a.png",   # 계정 정보 포함
+    "https://127.0.0.1/a.png",                # 자기 자신
+    "https://10.0.0.5/a.png",                 # 사설망
+    "https://192.168.0.10/a.png",
+    "https://169.254.169.254/latest/meta-data/",  # 클라우드 내부 주소
+    "https://[::1]/a.png",
+    "https://[::ffff:127.0.0.1]/a.png",       # IPv6로 감싼 내부 IPv4
+    "https://internal.example/a.png",         # 이름은 공개처럼 보이지만 사설 IP로 풀림
+    "https://mixed.example/a.png",            # 공인·사설 IP가 섞여 풀림
+    "https://nowhere.example/a.png",          # 풀리는 IP 없음
+    "https:///a.png",                         # 호스트 없음
+])
+def test_require_public_rejects_non_public_addresses(fake_net, url):
+    dns, _ = fake_net
+    dns.update({"internal.example": {"10.1.2.3"}, "mixed.example": {"93.184.216.34", "192.168.1.1"},
+                "nowhere.example": set()})
+    with pytest.raises(ValueError):
+        images.require_public(url)
+
+
+def test_require_public_accepts_public_https(fake_net):
+    images.require_public("https://public.example/a.png")
+    images.require_public("https://PUBLIC.example:443/a.png?x=1")
+    images.require_public("https://93.184.216.34/a.png")
+
+
+def test_registered_internal_address_is_never_requested(tmp_path, monkeypatch, fake_net):
+    """공고 원문에 내부 주소가 이미지로 들어 있어도 서버는 그 주소로 요청하지 않는다."""
+    _, response = fake_net
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jobs.db")
+    monkeypatch.setattr(images, "check_later", lambda items: None)
+    con = details.connect()
+    url = "https://169.254.169.254/latest/meta-data/iam.png"
+    images.rewrite(con, f'<img src="{url}">', "http://api/")
+    with pytest.raises(ValueError):
+        images.cached_file(con, images._hash(url))
+    with pytest.raises(ValueError):
+        images._check(url, tmp_path / "x.jpg")
+    assert response.requested == []
+    # 미리 보기(warm)는 실패로 표시해 원래 주소를 그대로 쓰게 한다
+    assert images.warm(con, [(f'<img src="{url}">',)])["failed"] == 1
+    assert response.requested == []
+
+
+def test_redirect_to_public_address_is_followed(tmp_path, fake_net):
+    _, response = fake_net
+    big = _png(1500, 800) + b"0" * images.MIN_BYTES
+    response.routes = {
+        "https://public.example/a.png": (302, {"location": "https://cdn.example/real.png"}, b""),
+        "https://cdn.example/real.png": (200, {}, big),
+    }
+    state, size = images._check("https://public.example/a.png", tmp_path / "a.jpg")
+    assert state == "ready" and size == len(big) and (tmp_path / "a.jpg").exists()
+    assert response.requested == ["https://public.example/a.png", "https://cdn.example/real.png"]
+
+
+def test_relative_redirect_stays_on_the_checked_host(tmp_path, fake_net):
+    _, response = fake_net
+    response.routes = {
+        "https://public.example/a.png": (301, {"location": "/moved/a.png"}, b""),
+        "https://public.example/moved/a.png": (200, {"content-length": "1000"}, b"x" * 1000),
+    }
+    assert images._check("https://public.example/a.png", tmp_path / "a.jpg") == ("small", 1000)
+
+
+@pytest.mark.parametrize("target", [
+    "https://127.0.0.1/admin",
+    "http://public.example/a.png",
+    "https://internal.example/a.png",
+    "//169.254.169.254/latest/meta-data/",
+])
+def test_redirect_to_non_public_address_is_blocked(tmp_path, fake_net, target):
+    """공개 주소가 내부 주소로 넘겨 보내도 따라가지 않는다."""
+    dns, response = fake_net
+    dns["internal.example"] = {"10.1.2.3"}
+    response.routes = {"https://public.example/a.png": (302, {"location": target}, b"")}
+    with pytest.raises(ValueError):
+        images._check("https://public.example/a.png", tmp_path / "a.jpg")
+    assert response.requested == ["https://public.example/a.png"]
+
+
+def test_redirect_chain_is_limited(tmp_path, fake_net):
+    _, response = fake_net
+    response.routes = {"https://public.example/a.png": (302, {"location": "https://public.example/a.png"}, b"")}
+    with pytest.raises(ValueError):
+        images._check("https://public.example/a.png", tmp_path / "a.jpg")
+    assert len(response.requested) == images.MAX_REDIRECTS + 1

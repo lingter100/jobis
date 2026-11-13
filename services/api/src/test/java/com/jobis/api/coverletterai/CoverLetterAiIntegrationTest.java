@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class CoverLetterAiIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
   @MockitoBean CoverLetterAiGateway gateway;
   @MockitoBean CoverLetterPostingGateway postingGateway;
 
@@ -351,13 +353,13 @@ class CoverLetterAiIntegrationTest {
     jdbc.update(
         """
         INSERT INTO experience
-        (id,member_id,title,content,source,created_at,updated_at,revision)
+        (id,member_id,title,content_enc,source,created_at,updated_at,revision)
         VALUES (?, ?, ?, ?, 'MANUAL', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
         """,
         id,
         memberId,
         title,
-        content);
+        cipher.encrypt(content));
   }
 
   private RequestPostProcessor owner(long id) {

@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jobis.api.auth.web.AuthenticatedMember;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
@@ -30,6 +31,7 @@ class CoverLetterIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
+  @Autowired PersonalDataCipher cipher;
   @BeforeEach void setup() {
     jdbc.update("DELETE FROM cover_letter");
     jdbc.update("DELETE FROM app_member");
@@ -89,7 +91,20 @@ class CoverLetterIntegrationTest {
     mvc.perform(delete("/api/v1/cover-letters/"+m.get("id")+"?revision=0&expectedOwnerId=1").with(owner(1)).with(csrf())).andExpect(status().isNoContent());
     mvc.perform(get("/api/v1/cover-letters").with(owner(1))).andExpect(content().json("[]"));
     create(m,1).andExpect(status().isNotFound()); update(m,1).andExpect(status().isNotFound());
-    assertThat(jdbc.queryForObject("SELECT items_json FROM cover_letter WHERE id=?",String.class,m.get("id"))).isEqualTo("[]");
+    assertThat(cipher.decrypt(jdbc.queryForObject("SELECT items_enc FROM cover_letter WHERE id=?",String.class,m.get("id")))).isEqualTo("[]");
+  }
+  /** 문항·답변은 DB에 암호문으로만 남고, 수정하면 다시 잠근다 (ADR-0165). */
+  @Test void storedItemsAreEncryptedAndReencryptedOnUpdate() throws Exception {
+    var m=input(); create(m,1).andExpect(status().isCreated());
+    String first=jdbc.queryForObject("SELECT items_enc FROM cover_letter WHERE id=?",String.class,m.get("id"));
+    assertThat(first).startsWith(cipher.currentCipherPrefix()).doesNotContain("문항 1").doesNotContain("한글");
+    assertThat(json.readTree(cipher.decrypt(first))).isEqualTo(json.valueToTree(m.get("items")));
+    m.put("items",List.of(Map.of("id",UUID.randomUUID().toString(),"question","바꾼 문항","answer","바꾼 답변","maxLength",0)));
+    update(m,1).andExpect(status().isOk());
+    String second=jdbc.queryForObject("SELECT items_enc FROM cover_letter WHERE id=?",String.class,m.get("id"));
+    assertThat(second).startsWith(cipher.currentCipherPrefix()).isNotEqualTo(first).doesNotContain("바꾼 답변");
+    assertThat(json.readTree(cipher.decrypt(second))).isEqualTo(json.valueToTree(m.get("items")));
+    mvc.perform(get("/api/v1/cover-letters/"+m.get("id")).with(owner(1))).andExpect(jsonPath("$.items[0].answer").value("바꾼 답변"));
   }
   @Test void validatesDuplicateIdsNullItemsAndOversize() throws Exception {
     var m=input(); var item=((List<?>)m.get("items")).getFirst(); m.put("items",List.of(item,item)); create(m,1).andExpect(status().isBadRequest());

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.admin.account.AdminAccountService;
+import com.jobis.api.common.privacy.PersonalDataCipher;
 import jakarta.servlet.http.Cookie;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -43,6 +44,7 @@ class AdminMemberIntegrationTest {
 
   @Autowired MockMvc mockMvc;
   @Autowired JdbcTemplate jdbc;
+  @Autowired PersonalDataCipher cipher;
   @Autowired DataSource dataSource;
   @Autowired AdminAccountService accountService;
   @Autowired MemberSanctionService sanctionService;
@@ -345,10 +347,10 @@ class AdminMemberIntegrationTest {
             + "created_at, updated_at) VALUES ('MEMBER', ?, ?, '다른 사람 신고', 'RECEIVED', ?, ?)",
         reporter, userId, now, now);
     jdbc.update(
-        "INSERT INTO inquiry (inquiry_no, member_id, client_request_id, inquiry_type, content, "
+        "INSERT INTO inquiry (inquiry_no, member_id, client_request_id, inquiry_type, content_enc, "
             + "status, privacy_agreed_at, created_at, updated_at) VALUES "
-            + "('INQ-20261105-0001', ?, ?, 'SERVICE', '비밀 문의 본문', 'RECEIVED', ?, ?, ?)",
-        userId, UUID.randomUUID().toString(), now, now, now);
+            + "('INQ-20261105-0001', ?, ?, 'SERVICE', ?, 'RECEIVED', ?, ?, ?)",
+        userId, UUID.randomUUID().toString(), cipher.encrypt("비밀 문의 본문"), now, now, now);
 
     mockMvc
         .perform(get("/api/v1/admin/members/" + userId + "/detail").cookie(admin))

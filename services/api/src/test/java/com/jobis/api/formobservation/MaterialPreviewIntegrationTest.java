@@ -25,6 +25,8 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class MaterialPreviewIntegrationTest {
   @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired ObjectMapper json;
+  // 이력은 DB에 암호문으로 저장한다 (ADR-0163). 테스트가 직접 넣을 때도 같은 방식으로 잠근다.
+  @Autowired com.jobis.api.common.privacy.PersonalDataCipher cipher;
   @MockitoBean FormWorkspaceGateway gateway;
   String document,answer,material,file;
   @BeforeEach void setup() {
@@ -32,7 +34,7 @@ class MaterialPreviewIntegrationTest {
     for(long id:new long[]{1,2}) jdbc.update("INSERT INTO app_member(id,email,nickname,role,status,terms_agreed_at,privacy_agreed_at,created_at,updated_at) VALUES(?,?,?,'USER','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",id,id+"@example.test","검증"+id);
     document=UUID.randomUUID().toString();answer=UUID.randomUUID().toString();material=UUID.randomUUID().toString();file=UUID.randomUUID().toString();
     var items=List.of(Map.of("id",answer,"question","질문","answer","  한글\r\n원문 😀  ","maxLength",0));
-    jdbc.update("INSERT INTO cover_letter(id,member_id,title,posting_ref,position_ref,items_json,item_count,revision,created_at,updated_at) VALUES(?,1,'초안','p','j',?,1,2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",document,json.writeValueAsString(items));
+    jdbc.update("INSERT INTO cover_letter(id,member_id,title,posting_ref,position_ref,items_enc,item_count,revision,created_at,updated_at) VALUES(?,1,'초안','p','j',?,1,2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",document,cipher.encrypt(json.writeValueAsString(items)));
     jdbc.update("INSERT INTO attachment_file(id,member_id,file_type,display_name,storage_key,mime_type,size_bytes,content_hash,created_at,updated_at,revision,upload_status) VALUES(?,1,'PROOF','proof.pdf','not-returned','application/pdf',3,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,0,'READY')",file,"a".repeat(64));
     jdbc.update("INSERT INTO career_material(id,member_id,category,title,is_primary,current_file_id,revision,created_at,updated_at) VALUES(?,1,'TRANSCRIPT','성적증명서',false,?,3,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",material,file);
     jdbc.update("INSERT INTO career_material_file(member_id,material_id,file_id,version_number) VALUES(1,?,?,1)",material,file);
@@ -91,7 +93,7 @@ class MaterialPreviewIntegrationTest {
   @Test void newPersonalFactsResolveFromStoredRevisionWithoutChangingFiles() throws Exception {
     String row=UUID.randomUUID().toString();
     var rows=List.of(Map.of("id",row,"kind","PERSONAL","title","합성 기본정보","values",Map.of("gender","남","expectedSalary","  3500  ")));
-    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,7,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_enc,updated_at) VALUES(1,7,?,CURRENT_TIMESTAMP)",cipher.encrypt(json.writeValueAsString(rows)));
     var request=new HashMap<>(input());request.put("profile",List.of(Map.of("rowId",row,"fieldKey","gender","revision",7),Map.of("rowId",row,"fieldKey","expectedSalary","revision",7)));
     preview(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.materials[0].text").value("남"))
         .andExpect(jsonPath("$.materials[1].text").value("  3500  ")).andExpect(jsonPath("$.materials[1].label").value("기본정보 · 합성 기본정보 · 희망연봉 (만원)"))
@@ -109,7 +111,7 @@ class MaterialPreviewIntegrationTest {
       for(String key:keys){values.put(key,"합성 "+i+" "+key);refs.add(Map.of("rowId",id,"fieldKey",key,"revision",1));}
       rows.add(Map.of("id",id,"kind","EDUCATION","title","합성 학교 "+i,"values",values));
     }
-    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_json,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",json.writeValueAsString(rows));
+    jdbc.update("INSERT INTO application_profile(member_id,revision,rows_enc,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP)",cipher.encrypt(json.writeValueAsString(rows)));
     var request=new HashMap<>(input());request.put("answers",List.of());request.put("profile",refs);
     preview(request,1).andExpect(status().isOk()).andExpect(jsonPath("$.materials.length()").value(161)); // 첨부 1개는 별도 한도
     request.put("answers",input().get("answers"));

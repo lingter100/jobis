@@ -49,25 +49,51 @@ public class SmtpEmailVerificationSender implements EmailVerificationSender {
         "아래 링크를 열어 Jobis 회원가입 이메일 인증을 완료해 주세요.");
   }
 
+  @Override
+  public void sendAlreadyRegistered(String email) {
+    ensureConfigured();
+    deliver(
+        email,
+        "[Jobis] 이미 가입된 이메일입니다",
+        "이 이메일로 Jobis 회원가입 인증 요청이 들어왔지만, 이미 가입된 계정이 있습니다."
+            + "\n\n아래 주소에서 로그인해 주세요. 비밀번호를 잊었다면 로그인 화면의 비밀번호 재설정을 이용해 주세요."
+            + "\n\n"
+            + webUrl("/auth")
+            + "\n\n직접 요청하지 않았다면 이 메일을 무시해 주세요. 계정에는 아무 변화가 없습니다.");
+  }
+
   private void send(String email, String subject, String pathWithToken, String instruction) {
+    ensureConfigured();
+    deliver(
+        email,
+        subject,
+        instruction
+            + "\n\n"
+            + webUrl(pathWithToken)
+            + "\n\n이 링크는 "
+            + properties.tokenDuration().toMinutes()
+            + "분 동안 한 번만 사용할 수 있습니다. 요청하지 않았다면 이 메일을 무시해 주세요.");
+  }
+
+  private void ensureConfigured() {
     if (!properties.enabled()
         || blank(properties.smtpHost())
         || blank(properties.from())
         || blank(properties.webBaseUrl())) {
       throw unavailable();
     }
-    String link = properties.webBaseUrl().replaceAll("/+$", "") + pathWithToken;
+  }
+
+  private String webUrl(String path) {
+    return properties.webBaseUrl().replaceAll("/+$", "") + path;
+  }
+
+  private void deliver(String email, String subject, String text) {
     SimpleMailMessage message = new SimpleMailMessage();
     message.setFrom(properties.from());
     message.setTo(email);
     message.setSubject(subject);
-    message.setText(
-        instruction
-            + "\n\n"
-            + link
-            + "\n\n이 링크는 "
-            + properties.tokenDuration().toMinutes()
-            + "분 동안 한 번만 사용할 수 있습니다. 요청하지 않았다면 이 메일을 무시해 주세요.");
+    message.setText(text);
     try {
       mailSender.send(message);
     } catch (MailException exception) {
