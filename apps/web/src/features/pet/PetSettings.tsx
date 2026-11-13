@@ -50,14 +50,14 @@ export function PetSettings({ className }: { className?: string }) {
   return (
     <section aria-labelledby="pet-settings-heading" className={className}>
       <h2 id="pet-settings-heading" className="text-[15px] font-semibold text-[#1c1d22]">
-        다람쥐
+        비스람쥐
       </h2>
       <p className="mt-1 text-[13px] leading-6 text-[#5c5e68]">
         바탕화면 구석에서 자동 입력 진행 상황을 알려 주는 작은 창입니다.
       </p>
       <div className="mt-2 divide-y divide-[#ececea]">
         <Row
-          title="다람쥐 보이기"
+          title="비스람쥐 보이기"
           note="꺼 두어도 알림 영역의 Jobis 아이콘에서 다시 켤 수 있습니다."
           htmlFor="pet-enabled"
         >
@@ -109,7 +109,7 @@ export function PetSettings({ className }: { className?: string }) {
             onCheckedChange={(autoExpand) => writePetPrefs({ autoExpand })}
           />
         </Row>
-        <Row title="자리 되돌리기" note="끌어 옮긴 다람쥐를 화면 오른쪽 아래로 되돌립니다.">
+        <Row title="자리 되돌리기" note="끌어 옮긴 비스람쥐를 화면 오른쪽 아래로 되돌립니다.">
           <button
             type="button"
             onClick={pet.resetPosition}
