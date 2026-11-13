@@ -675,6 +675,23 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           action:requiredAction,write_dispatched:false,instruction:'Use the indicated action for this observed field so the approved material is resolved and compared before selection. Do not click a raw option or invent a value.'}));
         await persist('action_reconsideration_pending');await snapshot.close();snapshot=null;continue;
       }
+      // 선택 칸(combobox)을 '누르기'로 열지 않는다. 열면 목록 창의 이름 없는 칸·선택지가 관찰에 섞이고, 승인 자료 대조 없이 선택지를
+      // 누르게 된다. 자료가 없다고 확인된 칸은 그대로 두라고 알리고, 그 밖에는 고르기(select) 동작을 쓰라고 알린다
+      // (2026-11-14 토스 '채용 공고를 접한 경로': 자료 없는 선택 칸을 눌러 연 뒤 중단).
+      if(proposal.suggestion.action==='click'&&!requiredAction&&chosen?.role==='combobox'&&!snapshot.targets.get(chosen.ref)?.protocolBinding){
+        const field=coverage.field(snapshot,chosen.ref);
+        if(field){
+          journal.comboboxClickRejections??=[];
+          genericRequire(journal.comboboxClickRejections.filter(row=>row.fieldKey===field.fieldKey).length<3,'PC_GENERIC_SELECTION_ACTION_REQUIRED');
+          journal.comboboxClickRejections.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+          const noMaterial=['unavailable','ambiguous'].includes(field.status);
+          history.push(JSON.stringify({event:'validation_feedback',result:noMaterial?'selection_field_left_unchanged':'material_selection_action_required',ref:chosen.ref,
+            ...(noMaterial?{}:{action:'select'}),write_dispatched:false,
+            instruction:noMaterial?'No approved material was chosen for this selection field. Leave it unchanged and do not open it. Continue with the other fields.'
+              :'Do not click this selection field open. Use the select action on it so the approved material is resolved and compared before choosing.'}));
+          await persist('combobox_click_rejected');await snapshot.close();snapshot=null;continue;
+        }
+      }
       const completed=await genericCompletedAction({snapshot,action:proposal.suggestion,coverage,receipts,
         expectations:journal.readbackExpectations,knownMaterials,approvedMaterials,acknowledged:journal.acknowledgedOperations});
       if(completed){
@@ -997,6 +1014,20 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           catch(reportError){const code=reportError?.code??reportError?.message;
             journal.receiptReportFailure={errorCode:/^(?:PC|WEB|INPUT)_[A-Z_]{1,100}$/.test(code??'')?code:'PC_INPUT_RECEIPT_UNCONFIRMED',
               status:Number.isSafeInteger(reportError?.status)?reportError.status:null};}
+        }
+        // 단추형 선택 칸에서 승인 값과 같은 선택지를 찾지 못했으면(아무것도 고르지 않았다) 작업을 끝내지 않는다. 열린 목록을 닫고
+        // 그 칸은 확인 필요로 남겨 다람쥐가 묻게 한 뒤 다른 칸을 이어간다(2026-11-14 토스 '채용 공고를 접한 경로').
+        if((error?.code??error?.message)==='PC_GENERIC_OPTION_REQUIRES_USER'&&proposal.suggestion.action==='select'&&failedReceipt?.status==='needs_review'&&
+          !journal.receiptReportFailure&&!['input','textarea'].includes(chosen?.tag)&&(journal.optionMismatchSkips??[]).length<6){
+          const field=coverage.field(snapshot,proposal.suggestion.element_ref);
+          if(field){
+            await session.page.keyboard.press('Escape').catch(()=>{});
+            coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+            journal.optionMismatchSkips??=[];journal.optionMismatchSkips.push({fieldKey:field.fieldKey,sequence,writeDispatched:false});
+            history.push(JSON.stringify({event:'validation_feedback',result:'option_not_found_for_approved_value',ref:proposal.suggestion.element_ref,write_dispatched:false,
+              instruction:'No option equal to the approved value was found, so nothing was selected. Leave this field unchanged; the person will choose it. Continue with the other fields.'}));
+            await persist('option_mismatch_deferred');await snapshot.close();snapshot=null;continue;
+          }
         }
         throw error;
       }
