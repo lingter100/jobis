@@ -1,0 +1,65 @@
+/* 다운로드 페이지 첫 화면: 소개 영상 화면을 가리는 것 없이 재생하고, 아래쪽 가운데에 다운로드 버튼을 둔다. */
+.hero {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  justify-items: center;
+  background: #fffffb;
+}
+
+/* 영상 비율(16:9) 그대로. 화면 높이를 넘지 않게 한다. */
+.screen {
+  position: relative;
+  width: min(100%, calc((100dvh - 64px) * 16 / 9));
+  aspect-ratio: 16 / 9;
+  /* 영상 화면만 조금 위로 올린다. 다운로드 버튼 자리는 그대로다. */
+  translate: 0 -2%;
+}
+
+.cta {
+  position: absolute;
+  bottom: 3.2%;
+  left: 50%;
+  z-index: 2;
+  justify-items: center;
+  gap: 6px;
+  translate: -50% 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cta {
+    animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: -50% 14px;
+  }
+}
+
+/* 좁은 화면에서는 영상이 작아지므로 버튼을 영상 아래에 둔다 */
+@media (max-width: 899px) {
+  .screen {
+    translate: none;
+  }
+
+  .cta {
+    position: static;
+    padding: 20px 16px 32px;
+    translate: none;
+    animation: none;
+  }
+}
+
+/* 화면 단위 전환의 첫 화면: 머리글 아래 한 화면을 다 차지한다 */
+@media (min-width: 900px) and (min-height: 640px) {
+  .hero {
+    align-content: center;
+    min-height: calc(100dvh - 64px);
+    scroll-margin-top: 64px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+}
