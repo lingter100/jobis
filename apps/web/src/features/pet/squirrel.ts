@@ -61,3 +61,9 @@ export const SQUIRREL_SVG = `
     </g>
   </g>
 </svg>`;
+
+/** 작게 접었을 때 쓰는 얼굴만 잘라 낸 그림. 같은 벡터에서 보이는 범위만 좁힌다. */
+export const SQUIRREL_FACE_SVG = SQUIRREL_SVG.replace(
+  'viewBox="30 60 400 420"',
+  'viewBox="54 64 290 290"',
+);
