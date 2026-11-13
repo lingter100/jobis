@@ -115,6 +115,18 @@ export function describeGenericElement(element) {
       /date|yyyy|입학일|졸업일|입사일|퇴사일|시작일|종료일/i.test([e.name,e.placeholder,e.getAttribute('aria-label')].join(' ')));
   let group = text(fieldset?.querySelector(':scope > legend') ?? element.closest('[role="group"]')?.querySelector('legend,[role="heading"],h1,h2,h3,h4'));
   if(!group&&mirrored&&!mirrored.single)group=mirrored.heading;
+  // 선택지(라디오·체크)의 이름은 선택값이고, 무엇을 묻는지는 묶음의 이름표에 있다. fieldset/legend가 없는 화면은
+  // 묶음(role=radiogroup·group)의 aria-labelledby, aria-label, 바로 아래 label을 읽는다
+  // (2026-11-14 그리팅: '대상/비대상'만 보여 어느 질문인지 모델이 알 수 없었다).
+  if(!group&&(['radio','checkbox'].includes(role)||['radio','checkbox'].includes(type))){
+    let box=element.parentElement?.closest('[role="radiogroup"],[role="group"]');
+    for(let depth=0;box&&depth<3&&!group;depth++){
+      const labelled=(box.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).map(id=>root.getElementById?.(id)).filter(Boolean).map(node=>text(node)).join(' ');
+      const own=[...box.children].filter(node=>node.tagName==='LABEL'&&!node.contains(element)).map(node=>text(node)).join(' ');
+      group=(labelled||box.getAttribute('aria-label')||own||'').replace(/\s*\*\s*$/,'').replace(/\s+/g,' ').trim().slice(0,200);
+      box=box.parentElement?.closest('[role="radiogroup"],[role="group"]');
+    }
+  }
   if(role==='option'){
     const list=element.closest('[role="listbox"]');
     const controls=list?.id?[...root.querySelectorAll('[role="combobox"]')].filter(control=>
@@ -137,6 +149,8 @@ export function describeGenericElement(element) {
     role==='spinbutton'&&element.isContentEditable&&!element.hasAttribute('aria-valuenow') ? '' :
     element.isContentEditable ? element.innerText : element.value ?? '';
   return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,valueShortcut,
+    // 달력 격자를 여는 단추(aria-haspopup=grid). 격자에서 날짜를 고르는 동작은 아직 지원하지 않는다.
+    calendarTrigger:(tag==='button'||role==='button')&&element.getAttribute('aria-haspopup')==='grid',
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
     disabled:element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
     required:!!element.required || element.getAttribute('aria-required') === 'true' || !!mirrored?.required || !!fileSurface?.required,
@@ -188,6 +202,9 @@ export async function captureGenericActionPage(page, context) {
           let rawMeta = await handle.evaluate(describeGenericElement);
           // 파일 라벨은 input의 대체 표시다. 별도 click 대신 승인된 upload 경로만 제안한다.
           if(rawMeta.filePickerAlias)continue;
+          // 달력 격자 단추는 눌러도 넣을 날짜를 고를 수 없고, 누르면서 생긴 부수 요청이 막히면 작업이 끝난다
+          // (2026-11-14 그리팅 생년월일 'Open calendar'). 화면 변화에는 포함하되 행동 후보로는 내놓지 않는다.
+          if(rawMeta.calendarTrigger){descriptors.push({frame:frame.url(),meta:rawMeta,nonActionable:true});continue;}
           // 년·월·일 조각 칸은 묶음의 첫 조각만 하나의 날짜 칸으로 보여 주고, 나머지 조각은 행동 후보에서 뺀다.
           let segmentRaw=null;
           if(rawMeta.role==='spinbutton'&&rawMeta.visible){
