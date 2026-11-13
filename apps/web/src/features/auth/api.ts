@@ -25,8 +25,10 @@ export type SignupPayload = {
 };
 
 export type SignupEmailVerificationRequestResult = {
-  expiresAt: string;
-  resendAvailableAt: string;
+  /** false면 서버가 가입 전 이메일 인증을 요구하지 않아 메일을 보내지 않았다. 바로 가입 정보를 입력한다 */
+  verificationRequired?: boolean;
+  expiresAt: string | null;
+  resendAvailableAt: string | null;
 };
 
 export type SignupEmailVerificationConfirmResult = {
