@@ -772,6 +772,16 @@
   grid-template-columns: 70px 1fr;
 }
 
+.skillPhrases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.35em;
+}
+
+.skillPhrases > span {
+  white-space: nowrap;
+}
+
 .field b {
   padding-left: 2px;
   font-weight: 800;

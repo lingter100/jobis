@@ -237,6 +237,7 @@ function Field({
   duration = 0.7,
   status,
   wide,
+  revealByPhrase,
 }: {
   label: string;
   value: string;
@@ -245,7 +246,9 @@ function Field({
   duration?: number;
   status?: React.ReactNode;
   wide?: boolean;
+  revealByPhrase?: boolean;
 }) {
+  const phrases = revealByPhrase ? value.split(" · ") : null;
   return (
     <li className={cn(styles.field, wide && styles.fieldWide)}>
       <b>{label}</b>
@@ -254,9 +257,24 @@ function Field({
           className={cn(styles.focus, styles.swap)}
           style={span(start - 0.1, start + duration + 0.1)}
         />
-        <span className={styles.type} style={typed(start, duration)}>
-          {value}
-        </span>
+        {phrases ? (
+          <span className={styles.skillPhrases}>
+            {phrases.map((phrase, index) => (
+              <span
+                key={phrase}
+                className={styles.in}
+                style={at(start + (duration * index) / phrases.length)}
+              >
+                {index > 0 && "· "}
+                {phrase}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className={styles.type} style={typed(start, duration)}>
+            {value}
+          </span>
+        )}
       </span>
       {status}
     </li>
@@ -896,7 +914,14 @@ function ExperienceScene() {
             duration={0.8}
           />
           <Field wide label="결과" value="응답 시간 3초 → 0.4초" start={3.3} duration={0.6} />
-          <Field wide label="기술" value="서버 개발 · 캐시 · 웹 서버" start={3.8} duration={0.6} />
+          <Field
+            wide
+            revealByPhrase
+            label="기술"
+            value="서버 개발 · 캐시 · 웹 서버"
+            start={3.8}
+            duration={0.6}
+          />
         </ul>
         <div className={styles.buttons}>
           <span className={styles.btn}>저장</span>
