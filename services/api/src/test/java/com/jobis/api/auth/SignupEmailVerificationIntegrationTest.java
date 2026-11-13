@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.jobis.api.auth.domain.SignupEmailVerification;
 import com.jobis.api.auth.email.EmailVerificationSender;
+import com.jobis.api.auth.exception.AuthException;
 import com.jobis.api.auth.repository.MemberCredentialRepository;
 import com.jobis.api.auth.repository.MemberOAuthIdentityRepository;
 import com.jobis.api.auth.repository.MemberRepository;
@@ -29,6 +30,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -175,6 +177,33 @@ class SignupEmailVerificationIntegrationTest {
     requestVerification("ip-four@example.com", "192.0.2.40", 429);
   }
 
+  /** 메일을 보내지 못한 요청은 이메일 기준 대기·횟수에 넣지 않는다. 발송 장애로 사용자가 막히지 않게 한다. */
+  @Test
+  void failedDeliveryDoesNotCountAgainstTheEmail() throws Exception {
+    emailSender.failing = true;
+    requestVerification("retry@example.com", "192.0.2.60", 503);
+    requestVerification("retry@example.com", "192.0.2.61", 503);
+    assertThat(verificationRepository.count()).isZero();
+
+    emailSender.failing = false;
+    requestVerification("retry@example.com", "192.0.2.62", 202);
+    assertThat(emailSender.email).isEqualTo("retry@example.com");
+    assertThat(verificationRepository.count()).isEqualTo(1);
+
+    // 보낸 뒤에는 원래대로 재요청 대기가 걸린다.
+    requestVerification("retry@example.com", "192.0.2.63", 429);
+  }
+
+  /** 접속 주소 기준 횟수는 실패한 요청도 세어, 발송 장애 중 반복 요청을 막는다. */
+  @Test
+  void failedDeliveryStillCountsAgainstTheAddress() throws Exception {
+    emailSender.failing = true;
+    requestVerification("down-one@example.com", "192.0.2.70", 503);
+    requestVerification("down-two@example.com", "192.0.2.70", 503);
+    requestVerification("down-three@example.com", "192.0.2.70", 503);
+    requestVerification("down-four@example.com", "192.0.2.70", 429);
+  }
+
   /** 가입된 이메일도 새 이메일과 같은 응답을 받고, 사정은 메일로만 알린다 (ADR-0164). */
   @Test
   void registeredEmailGetsTheSameResponseAndOnlyANoticeMail() throws Exception {
@@ -290,22 +319,36 @@ class SignupEmailVerificationIntegrationTest {
     String email = "";
     String token = "";
     String alreadyRegisteredEmail = "";
+    boolean failing;
 
     @Override
     public void send(String email, String rawToken) {
+      failIfDown();
       this.email = email;
       this.token = rawToken;
     }
 
     @Override
     public void sendAlreadyRegistered(String email) {
+      failIfDown();
       this.alreadyRegisteredEmail = email;
+    }
+
+    /** 실제 발송기가 SMTP 오류를 바꿔 던지는 것과 같은 503을 낸다. */
+    private void failIfDown() {
+      if (failing) {
+        throw new AuthException(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "EMAIL_DELIVERY_UNAVAILABLE",
+            "인증 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요.");
+      }
     }
 
     void clear() {
       email = "";
       token = "";
       alreadyRegisteredEmail = "";
+      failing = false;
     }
   }
 }

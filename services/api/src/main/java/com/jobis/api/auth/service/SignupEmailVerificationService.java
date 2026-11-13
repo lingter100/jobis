@@ -64,7 +64,11 @@ public class SignupEmailVerificationService {
         sender.sendSignup(pending.email(), pending.rawToken());
       }
     } catch (RuntimeException exception) {
-      transaction.executeWithoutResult(status -> consume(pending.tokenHash()));
+      // 보내지 못한 요청은 이메일 기준 재요청 대기·시간당 횟수에서 뺀다. 서버의 발송 장애로 사용자가 막히지 않고,
+      // 오류가 요청 제한(429)으로 바뀌어 원인이 가려지지 않게 한다. 접속 주소 기준 횟수는 그대로 두어, 장애 중
+      // 반복 요청이 메일 서버 연결을 계속 만들지 못하게 한다. 가입된 이메일도 같은 경로라 응답은 여전히 같다.
+      transaction.executeWithoutResult(status -> discard(pending.tokenHash()));
+      rateLimiter.releaseEmailAttempt(email);
       throw exception instanceof AuthException ? exception : unavailable();
     }
     if (registered) {
@@ -160,6 +164,11 @@ public class SignupEmailVerificationService {
               found.consume(clock.instant());
               verificationRepository.save(found);
             });
+  }
+
+  /** 메일로 나가지 않은 토큰은 쓸 수 없으므로 기록째 지운다. 남겨 두면 재요청 대기와 시간당 횟수에 잡힌다. */
+  private void discard(String tokenHash) {
+    verificationRepository.findByTokenHash(tokenHash).ifPresent(verificationRepository::delete);
   }
 
   private static String normalizeEmail(String email) {
