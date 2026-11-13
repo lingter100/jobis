@@ -1,10 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { Search } from "lucide-react";
 
-import { ROUTES } from "@/constants/routes";
 import { MOCK_COMPANY_APPLY_STATS } from "@/features/company/mocks/companies";
 import { CompanyLogo } from "@/features/job-posting/components/CompanyLogo";
 
@@ -60,10 +58,7 @@ export function RecommendBoard() {
             <ol className="grid w-full border-t border-[#ececea] md:grid-cols-2 md:gap-x-6">
               {MOCK_COMPANY_APPLY_STATS.map((stat, rank) => (
                 <li key={stat.companyId}>
-                  <Link
-                    href={ROUTES.comingSoon}
-                    className="flex items-center gap-3 border-b border-[#f0f0ee] px-1 py-2.5 hover:bg-[#f6f6f4]"
-                  >
+                  <div className="flex items-center gap-3 border-b border-[#f0f0ee] px-1 py-2.5">
                     <span className="w-6 text-center text-[13px] font-semibold text-[#8a8c95] tabular-nums">
                       {rank + 1}
                     </span>
@@ -76,7 +71,7 @@ export function RecommendBoard() {
                         {stat.positionName} · 지원자 {stat.applicantCount}명
                       </span>
                     </span>
-                  </Link>
+                  </div>
                 </li>
               ))}
             </ol>

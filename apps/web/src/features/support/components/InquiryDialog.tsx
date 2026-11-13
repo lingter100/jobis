@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { CircleCheck, CircleX, Info } from "lucide-react";
+import { CircleCheck, CircleX } from "lucide-react";
 
 import {
   Dialog,
@@ -172,17 +172,6 @@ function InquiryForm({ posting }: { posting?: InquiryPosting }) {
       <DialogDescription className="sr-only">
         문의 유형과 내용을 입력하면 답변을 내 문의 내역에서 확인할 수 있어요.
       </DialogDescription>
-
-      <Link
-        href={ROUTES.comingSoon}
-        className="my-4 flex items-center justify-between rounded-md border border-[#ececea] bg-[#f6f6f4] px-3 py-2 text-xs text-[#5c5e68]"
-      >
-        <span className="flex items-center gap-1">
-          <Info aria-hidden className="size-4 text-[#8a8c95]" />
-          <span className="text-[#1c1d22]">기업회원</span>이신가요?
-        </span>
-        <span className="mr-3 underline">비즈니스 문의하기</span>
-      </Link>
 
       {posting && type === "JOB_POSTING" && (
         <p className="mb-4 rounded-md border border-[#ececea] bg-[#f6f6f4] px-3.5 py-2 text-[13px] text-[#5c5e68]">
