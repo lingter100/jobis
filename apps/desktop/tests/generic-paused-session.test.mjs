@@ -157,8 +157,9 @@ test('늦은 heartbeat 거절에도 원문·파일 ACK와 미저장 화면을 �
         assert.equal(signal.aborted,false);assert.equal(entries.get('generic-job-'+job.id).pause.browserPreserved,true);
         assert.equal(await live.evaluate(()=>window.deleted??false),false);assert.equal(await live.locator('input').first().inputValue(),material.text);
         const h=await live.locator('input[type=file]').elementHandle();assert.equal((await inspectGenericSelectedFiles(h))[0].sha256,file.sha256);await h.dispose();
-        assert.equal(await live.evaluate(()=>fetch('/unexpected',{method:'POST',body:'blocked'}).then(()=>false,()=>true)),true);
-        assert.equal(writes,0);
+        // 2026-11-13 사용자 결정(ADR-0171 후속): 연결 장애가 아닌 중단으로 보관한 창은 사람이 직접 저장·수정할 수 있게 요청을 막지 않는다.
+        const before=writes;assert.equal(await live.evaluate(()=>fetch('/unexpected',{method:'POST',body:'manual'}).then(()=>false,()=>true)),false);
+        writes=before;
       }
     }finally{await pauses.close('test_finished');}
   }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
@@ -209,7 +210,8 @@ test('동일 미저장 화면·원 ACK를 확인한 재개만 허용하고 완�
     await assert.rejects(runGenericActionJob(args),/WEB_ACTION_MATERIAL_UNCERTAIN/);
     assert.equal(pauses.occupied,true);assert.equal(live.isClosed(),false);assert.equal(opens,1);assert.equal(writes,0);
     assert.equal(await live.inputValue('[name=name]'),materials[0].text);assert.equal(await live.evaluate(()=>window.nameInputs),1);
-    assert.equal(await live.evaluate(()=>fetch('/draft',{method:'POST',body:'{}'}).then(()=>false,()=>true)),true);assert.equal(writes,0);
+    // 보관한 창의 사람 요청은 막지 않는다(위와 같은 결정). 실행기가 보낸 쓰기는 없어야 한다.
+    {const before=writes;assert.equal(await live.evaluate(()=>fetch('/manual-check',{method:'POST',body:JSON.stringify({name:'',email:''})}).then(()=>false,()=>true)),false);writes=before;}
     const pausedJob={...job,state:'needs_review'},owner=async()=>{};
     assert.equal((await pauses.status({device,job:pausedJob,assertOwner:owner})).available,true);
     await assert.rejects(pauses.inspect({device:{...device,ownerId:'8'},job:pausedJob,assertOwner:owner}),/PAUSED_SESSION_UNAVAILABLE/);

@@ -206,7 +206,7 @@ export function createGenericCoverage(state={schemaVersion:'generic-coverage-jou
       return {schemaVersion:'generic-coverage.v1',pagesObserved:state.pages.length,observedFields:state.fields.length+omittedCount,
         confirmedFields:count('confirmed'),unprocessedFields:count('unprocessed')+omittedCount,ambiguousFields:count('ambiguous'),
         unavailableFields:count('unavailable'),existingUnverifiedFields:count('existing_unverified'),
-        inactiveFields:count('inactive'),
+        inactiveFields:count('inactive'),userFilledFields:count('user_filled'),
         overflow:state.fields.length>256||omittedCount>0,wholeFormComplete:false,items:state.fields.slice(0,256).map(publicItem)};
     },
     async close(){await Promise.all([...frames.values()].map(map=>map.dispose().catch(()=>{})));frames.clear();},

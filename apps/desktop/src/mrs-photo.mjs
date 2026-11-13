@@ -77,7 +77,8 @@ export async function applyMrsPhoto(page,target,file,bytes,check){
   await check();await inputs[0].setInputFiles({name:file.name,mimeType:file.mimeType,buffer:bytes});
   const digest=await inputs[0].evaluate(async e=>e.files.length===1?[...new Uint8Array(await crypto.subtle.digest('SHA-256',await e.files[0].arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join(''):null);
   require(digest===file.sha256,'PC_UPLOAD_CONTENT_MISMATCH');
-  const preview=page.getByAltText('Crop me',{exact:true});await preview.waitFor({timeout:5000});
+  // 자르기 창은 사진을 읽어 보여 주기까지 5초보다 오래 걸릴 수 있다(2026-11-13 윈스). 20초까지 기다린다.
+  const preview=page.getByAltText('Crop me',{exact:true});await preview.waitFor({timeout:20000});
   await preview.evaluate(img=>img.decode());
   require(await preview.evaluate(img=>img.complete&&img.naturalWidth>0&&img.naturalHeight>0),'PC_MRS_PHOTO_PREVIEW_FAILED');
   const dialog=await preview.evaluateHandle(img=>{for(let e=img.parentElement;e&&e.tagName!=='BODY';e=e.parentElement){const b=[...e.querySelectorAll('button')];if(b.filter(v=>v.textContent.trim()==='저장').length===1&&b.filter(v=>v.textContent.trim()==='취소').length===1)return e;}return null;});
