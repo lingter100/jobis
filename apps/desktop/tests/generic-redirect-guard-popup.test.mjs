@@ -29,6 +29,18 @@ test('작업 창이 연 새 창만 이동 검사에 넣고 다른 출처 이동�
     assert.ok(codes.includes('PC_GENERIC_REDIRECT_DESTINATION_BLOCKED'));
     const unrelated=await context.newPage();
     await assert.rejects(guard.ensureFrame(unrelated.mainFrame()),/PC_GENERIC_REDIRECT_FRAME_UNSUPPORTED/);
+    // 원래 창의 guard가 닫혀도, 새 창이 자기 guard를 만들면 남은 세션 때문에 요청이 막히지 않는다.
     guard.close();
+    const own=await createGenericRedirectGuard({context,page:popup,onBlocked:code=>codes.push(code),
+      validateDestination:async value=>{if(new URL(value).origin!==origin)throw Error('PC_GENERIC_REDIRECT_DESTINATION_BLOCKED');}});
+    const before=codes.length;
+    await popup.goto(origin+'/a');
+    assert.equal(new URL(popup.url()).pathname,'/b');
+    assert.deepEqual(codes.slice(before),[]);
+    // release는 닫은 뒤 세션도 해제한다. 사람이 로그인하는 동안 요청이 guard에 막히지 않는다.
+    await own.release();
+    await popup.goto(origin+'/x');
+    assert.equal(new URL(popup.url()).origin,otherOrigin);
+    assert.deepEqual(codes.slice(before),[]);
   }finally{await browser.close();other.close();site.close();}
 });

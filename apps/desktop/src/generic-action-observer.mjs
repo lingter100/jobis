@@ -134,6 +134,9 @@ export async function captureGenericActionPage(page, context) {
         try { if (!await frameElement.isVisible()) continue; }
         finally { await frameElement.dispose(); }
       }
+      // 구글 reCAPTCHA 영역은 지원서 입력 칸이 아니라 보안 확인 표시다. 읽지 못한 입력 영역으로 세지 않는다.
+      // 보안문자 풀이는 실행기가 하지 않고 사람이 직접 한다(2026-11-13 윈스 지원서 화면의 reCAPTCHA로 PC_GENERIC_UNREAD_FRAME 중단).
+      if (frame !== page.mainFrame() && /^https:\/\/(?:www\.google\.com|www\.recaptcha\.net)\/recaptcha\//.test(frame.url())) continue;
       if (frameOrigin(frame) !== allowedOrigin) { unread.push('CROSS_ORIGIN_FRAME'); continue; }
       // 숨겨진 다른 단계는 현재 관찰 예산을 쓰지 않는다. label로 노출된 파일 입력은 따로 확인한다.
       const handles = await frame.locator(`:is(${SELECTOR}):visible,input[type="file"]`).elementHandles();
