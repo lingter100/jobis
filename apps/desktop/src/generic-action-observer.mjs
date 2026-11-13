@@ -70,7 +70,27 @@ export function describeGenericElement(element) {
         fileSurface={name:names[0],description:captions.filter(value=>value!==names[0]).join(' '),required:captions.some(value=>/^(?:필수|\*|required)$/i.test(value))};
     }
   }
-  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') ||
+  // for·ARIA 연결 없이 label과 입력칸을 같은 작은 영역에 둔 양식(예: <div><label>이메일</label><div><input></div></div>).
+  // 그 영역에 입력칸이 이것 하나, label이 하나뿐일 때만 그 label을 이름으로 쓴다.
+  // 여러 칸이 한 제목을 나눠 쓰거나 label이 다른 칸에 연결돼 있으면 쓰지 않는다(어느 칸의 이름인지 보장할 수 없다).
+  let nearLabel='';
+  if(!labels.length&&(tag==='textarea'||tag==='select'||tag==='input'&&['text','search','email','tel','url','number','date','month',''].includes(nativeType))){
+    let box=element.parentElement;
+    for(let depth=1;box&&depth<=4;depth++,box=box.parentElement){
+      if(['BODY','HTML','FORM','FIELDSET'].includes(box.tagName))break;
+      const controls=box.querySelectorAll('input:not([type="hidden"]),textarea,select,[contenteditable="true"],[role="textbox"],[role="combobox"]');
+      const found=box.querySelectorAll('label');
+      if(controls.length!==1||controls[0]!==element||found.length>1)break;
+      if(!found.length)continue;
+      const candidate=found[0];
+      if(candidate.control&&candidate.control!==element||candidate.closest('[hidden],[inert],[aria-hidden="true"]')||
+        !candidate.checkVisibility({visibilityProperty:true,opacityProperty:true}))break;
+      const value=labelText(candidate);
+      if(value&&value.length<=200)nearLabel=value;
+      break;
+    }
+  }
+  const name = named('aria-labelledby') || element.getAttribute('aria-label') || labels.map(labelText).join(' ') || nearLabel ||
     (['button','a','summary','option'].includes(tag) || ['button','link','option','tab','menuitem'].includes(role) ? text(element) : '') ||
     (mirrored?.single?mirrored.heading:'') || fileSurface?.name ||
     element.getAttribute('placeholder') || element.getAttribute('title') || (caption.length<=200?caption:'');
@@ -100,6 +120,9 @@ export function describeGenericElement(element) {
     ['checkbox','radio'].includes(type) ? !!element.checked :
     ['checkbox','radio'].includes(role) ? element.getAttribute('aria-checked')==='true'?true:element.getAttribute('aria-checked')==='false'?false:null :
     role==='combobox'&&element.hasAttribute('aria-valuetext')?element.getAttribute('aria-valuetext'):
+    // 날짜 조각 칸(role=spinbutton)은 비어 있을 때 '년'·'월' 같은 자리 표시 글자를 내용으로 보여 준다. 값이 있을 때만 aria-valuenow가 붙는다.
+    // 자리 표시 글자를 입력된 값으로 읽으면 빈 칸을 채워진 칸으로 잘못 본다.
+    role==='spinbutton'&&element.isContentEditable&&!element.hasAttribute('aria-valuenow') ? '' :
     element.isContentEditable ? element.innerText : element.value ?? '';
   return {tag,type,role,name,context:group,description:descriptions,state,genericInteraction,genericContainer,filePickerAlias,valueShortcut,
     href:element.getAttribute('href') ?? '',editable:element.isContentEditable,readonly:!!element.readOnly,
