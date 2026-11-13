@@ -33,7 +33,8 @@ export async function captureGenericRequestEvidence({page,snapshot,target,materi
   }
   for(const frame of page.frames()) {
     let parent=frame;while(['about:blank','about:srcdoc'].includes(parent.url())&&parent.parentFrame())parent=parent.parentFrame();
-    if(new URL(parent.url()).origin!==snapshot.context.allowedOrigin)continue;
+    // 아직 주소가 없는 iframe(빈 주소)은 출처를 알 수 없으므로 건너뛴다(2026-11-14 그리팅 공고: ERR_INVALID_URL로 중단).
+    if(!URL.canParse(parent.url())||new URL(parent.url()).origin!==snapshot.context.allowedOrigin)continue;
     const hidden=await frame.locator('input[type="hidden"]').evaluateAll(elements=>elements.map(element=>({name:element.name,value:element.value})).slice(0,513));
     genericRequire(hidden.length<=512,'PC_GENERIC_REQUEST_BASELINE_TOO_LARGE');
     for(const value of hidden){genericRequire(value.value.length<=16384,'PC_GENERIC_REQUEST_BASELINE_TOO_LARGE');add(baseline,value.value);

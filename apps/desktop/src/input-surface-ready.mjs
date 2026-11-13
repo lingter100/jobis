@@ -7,7 +7,7 @@ function frameOrigin(frame) {
     frame.parentFrame()
   )
     frame = frame.parentFrame();
-  return new URL(frame.url()).origin;
+  try { return new URL(frame.url()).origin; } catch { return null; }
 }
 
 /** 관찰기와 같은 출처·open shadow 범위에서 준비만 확인한다. 값·쿠키는 읽지 않는다. */

@@ -21,14 +21,24 @@ function install({key,origin}){
   Object.defineProperty(globalThis,key,{value:Object.freeze({pending:()=>pending}),configurable:false});
 }
 
+/**
+ * 실행 환경이 없는 프레임(차단된 외부 지도·광고처럼 오류 문서로 남은 iframe, 아직 주소가 없는 iframe)의 evaluate는 끝나지 않는다.
+ * 그런 프레임 하나 때문에 작업 전체가 멈추지 않도록 프레임마다 기다리는 시간을 제한한다
+ * (2026-11-14 그리팅 공고: 차단된 Google 지도 iframe 때문에 첫 관찰 전에 만료까지 멈춤).
+ */
+const within=(promise,ms,fallback)=>{let timer;
+  return Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]).finally(()=>clearTimeout(timer));};
+const usable=frame=>{const url=frame.url();return !!url&&!url.startsWith('chrome-error://');};
+
 export async function genericNetworkProgress(context,page,origin){
   const key='__jobis_network_'+randomUUID().replaceAll('-','');
   await context.addInitScript(install,{key,origin});
-  for(const frame of page.frames())await frame.evaluate(install,{key,origin}).catch(()=>{});
+  for(const frame of page.frames())if(usable(frame))await within(frame.evaluate(install,{key,origin}).catch(()=>{}),2000);
   return {async pending(){
     let count=0;
     for(const frame of page.frames()){
-      try{count+=await frame.evaluate(key=>globalThis[key]?.pending()??0,key);}catch{/* 이동 중인 문서는 네트워크 경계가 따로 추적한다. */}
+      if(!usable(frame))continue;
+      try{count+=await within(frame.evaluate(key=>globalThis[key]?.pending()??0,key),2000,0);}catch{/* 이동 중인 문서는 네트워크 경계가 따로 추적한다. */}
     }
     return count;
   }};

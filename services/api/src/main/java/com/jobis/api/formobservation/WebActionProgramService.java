@@ -850,7 +850,13 @@ public class WebActionProgramService {
         require("issued".equals(lease.get("state")),409,"WEB_ACTION_LEASE_NOT_ISSUED");
         boolean localVerified=networkReceiptMatches(lease,receipt.get("network"))
             &&!receipt.containsKey("errorCode")&&(Boolean.TRUE.equals(receipt.get("verified"))||Set.of("action_dispatched","save_requested_unverified").contains(receipt.get("status")));
-        work.jdbc.update("UPDATE automation_action_lease SET state=?,result_hash=? WHERE id=?",localVerified?"verified":"needs_review",digest,lease.get("id"));
+        // 고르기에서 승인 값과 같은 선택지를 찾지 못해 아무것도 고르지 않은 경우는 사이트에 쓴 것이 없다. 확인되지 않은 동작으로 남기면
+        // 이후 입력이 모두 거절되므로(WEB_ACTION_PRIOR_ACTION_UNCONFIRMED) 별도 상태로 닫는다. 확인된 입력으로 세지는 않는다
+        // (2026-11-14 그리팅 전공 검색).
+        boolean notSelected=!localVerified&&"select".equals(lease.get("action_name"))&&"PC_GENERIC_OPTION_REQUIRES_USER".equals(receipt.get("errorCode"))
+            &&!Boolean.TRUE.equals(receipt.get("verified"))&&!Boolean.TRUE.equals(receipt.get("saveRequested"))
+            &&(!(receipt.get("network") instanceof Map<?,?> network)||network.get("writeRequests") instanceof Number count&&count.doubleValue()==0);
+        work.jdbc.update("UPDATE automation_action_lease SET state=?,result_hash=? WHERE id=?",localVerified?"verified":notSelected?"not_selected":"needs_review",digest,lease.get("id"));
       }
       return Map.of("operationId",receipt.get("operationId"),"receiptSha256",digest,"accepted",true,"persisted",false,"submissionAuthorized",false);
     });

@@ -29,7 +29,7 @@ const publicAssetTypes = new Set(['script','stylesheet','image','font','media','
 export function approvedPageAsset(request, allowedOrigin) {
   if(request.method()!=='GET'||request.isNavigationRequest())return false;
   try{
-    if(new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    if(genericFrameOrigin(request.frame())!==allowedOrigin)return false;
     if(publicAssetTypes.has(request.resourceType()))return true;
     // 로딩 애니메이션의 wasm은 fetch로 받는다. 외부 조회 API 전체를 허용하지 않는다.
     const url=new URL(request.url());
@@ -52,7 +52,7 @@ export function blockedGenericTelemetry(request,allowedOrigin){
   try{
     const url=new URL(request.url());
     if(url.protocol!=='https:'||url.port||url.username||url.password||url.origin===allowedOrigin||
-      new URL(request.frame().url()).origin!==allowedOrigin)return false;
+      genericFrameOrigin(request.frame())!==allowedOrigin)return false;
     return /^o[0-9]+\.ingest\.(?:us\.|de\.)?sentry\.io$/.test(url.hostname)&&/^\/api\/[0-9]+\/envelope\/$/.test(url.pathname)||
       ['www.google-analytics.com','www.google.com'].includes(url.hostname)&&url.pathname==='/g/collect'||
       // 채용 사이트가 화면 이동 때 보내는 광고·사용 측정(2026-11-12 토스 공고 화면에서 확인).
@@ -69,7 +69,7 @@ export function blockedGenericPrefetch(request,allowedOrigin){
   if(request.method()!=='GET'||request.isNavigationRequest()||request.redirectedFrom()||request.resourceType()!=='other')return false;
   try{
     const url=new URL(request.url());
-    return url.protocol==='https:'&&url.origin!==allowedOrigin&&new URL(request.frame().url()).origin===allowedOrigin;
+    return url.protocol==='https:'&&url.origin!==allowedOrigin&&genericFrameOrigin(request.frame())===allowedOrigin;
   }catch{return false;}
 }
 
@@ -77,7 +77,7 @@ export function blockedGenericPrefetch(request,allowedOrigin){
 async function publicEntryRead(request, allowedOrigin) {
   if(request.method()!=='GET'||request.isNavigationRequest()||!['xhr','fetch'].includes(request.resourceType()))return false;
   try{
-    if(new URL(request.frame().url()).origin!==allowedOrigin)return false;
+    if(genericFrameOrigin(request.frame())!==allowedOrigin)return false;
     const headers=await request.allHeaders();
     const publicHeaders=new Set(['accept','accept-encoding','accept-language','cache-control','connection','host',
       'origin','pragma','referer','user-agent','priority','dnt','upgrade-insecure-requests']);
@@ -124,6 +124,11 @@ export function assertGenericLease(lease, plan) {
  * JOBIS_REQUEST_GUARD=strict로 실행하면 모든 쓰기를 건별 허가로 검사하던 이전 동작으로 돌아간다.
  * 호출 시점에 읽으므로 같은 프로세스의 시험에서 두 동작을 모두 확인할 수 있다.
  */
+/**
+ * 요청을 보낸 프레임의 출처. 아직 주소가 없는 iframe(빈 주소)이나 해석할 수 없는 주소는 null로 돌려 '허용 출처 아님'으로 다룬다.
+ * 예외를 던지면 요청 검사 전체가 ERR_INVALID_URL로 끝난다(2026-11-14 그리팅 공고 '지원하기').
+ */
+const genericFrameOrigin=frame=>{try{return new URL(frame.url()).origin;}catch{return null;}};
 export const genericSubmitOnlyGuard=()=>process.env.JOBIS_REQUEST_GUARD!=='strict';
 
 /**

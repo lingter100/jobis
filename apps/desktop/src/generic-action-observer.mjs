@@ -152,7 +152,8 @@ export function describeGenericElement(element) {
 
 function frameOrigin(frame) {
   while (['about:blank','about:srcdoc'].includes(frame.url()) && frame.parentFrame()) frame = frame.parentFrame();
-  return new URL(frame.url()).origin;
+  // 아직 주소가 없는 iframe은 출처를 알 수 없다. 허용 출처가 아닌 것으로 다룬다.
+  try { return new URL(frame.url()).origin; } catch { return null; }
 }
 
 /** 현재 원문과 DOM handle은 PC 메모리에만 남기며 공개 관찰에는 해시를 넣는다. */
@@ -172,6 +173,9 @@ export async function captureGenericActionPage(page, context) {
       // 구글 reCAPTCHA 영역은 지원서 입력 칸이 아니라 보안 확인 표시다. 읽지 못한 입력 영역으로 세지 않는다.
       // 보안문자 풀이는 실행기가 하지 않고 사람이 직접 한다(2026-11-13 윈스 지원서 화면의 reCAPTCHA로 PC_GENERIC_UNREAD_FRAME 중단).
       if (frame !== page.mainFrame() && /^https:\/\/(?:www\.google\.com|www\.recaptcha\.net)\/recaptcha\//.test(frame.url())) continue;
+      // 차단돼 오류 문서로 남은 iframe과 지도 삽입 화면은 지원서 입력 영역이 아니다. '읽지 못한 입력 영역'으로 세지 않는다
+      // (2026-11-14 그리팅 공고의 Google 지도).
+      if (frame !== page.mainFrame() && (frame.url().startsWith('chrome-error://') || frame.url().startsWith('https://www.google.com/maps/embed/'))) continue;
       if (frameOrigin(frame) !== allowedOrigin) { unread.push('CROSS_ORIGIN_FRAME'); continue; }
       // 숨겨진 다른 단계는 현재 관찰 예산을 쓰지 않는다. label로 노출된 파일 입력은 따로 확인한다.
       const handles = await frame.locator(`:is(${SELECTOR}):visible,input[type="file"]`).elementHandles();
