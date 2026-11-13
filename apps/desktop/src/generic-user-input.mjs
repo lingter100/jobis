@@ -5,6 +5,10 @@ import { selectGenericCombobox } from './generic-combobox.mjs';
  * 목록에는 사이트 칸 이름과 사이트 선택지만 담는다. 승인 자료 원문·개인정보는 담지 않는다.
  */
 export function genericNeedsInputItems(snapshot,coverage){
+  // 규약이 따로 찾은 선택 항목(예: 윈스 URL 종류)은 칸 목록에 없으므로 뒤에 붙인다.
+  return [...genericFieldNeeds(snapshot,coverage),...(snapshot.protocolNeeds??[])];
+}
+function genericFieldNeeds(snapshot,coverage){
   return coverage.currentFields(snapshot).filter(field=>(field.status==='ambiguous'||field.status==='unavailable'&&field.required)&&
     !coverage.identityAmbiguous(snapshot,field.elementRef)).map(field=>{
     const target=snapshot.targets.get(field.elementRef),meta=target?.meta??{};
@@ -57,12 +61,16 @@ async function pickByText(page,target,text){
  * 넣은 뒤 칸에 그 값이 보일 때만 '사용자 입력'으로 표시한다. 넣지 못하면 확인 필요로 남겨 말풍선에 다시 보인다.
  * 돌려주는 값: 넣은 칸 수.
  */
-export async function applyGenericUserInputs({page,snapshot,coverage,inputs,signal}){
+export async function applyGenericUserInputs({page,snapshot,coverage,inputs,signal,protocol}){
   const items=new Map(genericNeedsInputItems(snapshot,coverage).map(item=>[item.fieldKey,item]));
   let applied=0;
   for(const input of inputs){
     signal?.throwIfAborted();
     const item=items.get(input.fieldKey);if(!item||item.kind==='file'||typeof input.text!=='string'||!input.text.trim())continue;
+    if((snapshot.protocolNeeds??[]).includes(item)){
+      if(item.options.includes(input.text.trim())&&await protocol?.applyChoice?.(item.fieldKey,input.text.trim()).catch(()=>false))applied++;
+      continue;
+    }
     const field=coverage.currentFields(snapshot).find(row=>row.fieldKey===input.fieldKey);
     const target=field&&snapshot.targets.get(field.elementRef);if(!target)continue;
     const text=input.text.trim();
@@ -72,7 +80,11 @@ export async function applyGenericUserInputs({page,snapshot,coverage,inputs,sign
         if(target.meta.tag==='select')await target.handle.selectOption({label:text},{timeout:5000});
         else{
           let done=false;
-          if(target.meta.role==='combobox')
+          // 규약에 묶인 드롭다운(윈스 계열·소재지 등)은 실행기가 승인 값을 넣을 때 쓰는 규약의 선택 방식을 먼저 쓴다.
+          // 화면 글자만으로 고르는 방식은 목록이 늦게 뜨거나 같은 글자가 여럿이면 실패했다(2026-11-14 윈스 고등학교 계열).
+          if(target.protocolBinding&&target.protocolBinding.basic?.mode!=='address'&&protocol?.select)
+            try{await protocol.select(target,text,async()=>{signal?.throwIfAborted();});done=true;}catch{await page.keyboard.press('Escape').catch(()=>{});}
+          if(!done&&target.meta.role==='combobox')
             try{await selectGenericCombobox({target,text,signal,check:async()=>{}});done=true;}catch{/* 맞춤 목록이면 아래 방식으로 다시 시도한다. */}
           if(!done&&!await pickByText(page,target,text))continue;
         }
@@ -81,6 +93,7 @@ export async function applyGenericUserInputs({page,snapshot,coverage,inputs,sign
     const shown=target.meta.tag==='select'?await target.handle.evaluate(element=>element.selectedOptions?.[0]?.label??'').catch(()=>''):await shownText(target);
     if(shown!==text&&!shown.includes(text))continue;
     coverage.markUserFilled(snapshot,field.elementRef);applied++;
+    await protocol?.recordUserInput?.(target);
   }
   return applied;
 }
