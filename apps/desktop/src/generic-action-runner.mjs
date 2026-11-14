@@ -868,7 +868,10 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         // 단추 이름이나 문맥이 다른 구분을 가리키면(예: '학력 추가') 막지 않는다.
         const namesOther=lastSection&&[...new Set(approvedMaterials.filter(item=>item.kind==='profile'&&item.sourceRecordRef&&typeof item.label==='string')
           .map(item=>item.label.split(' · ')[0]))].some(section=>section!==lastSection&&((chosen.name??'')+' '+(chosen.context??'')).includes(section));
-        if(sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
+        // 학력 한 건 안의 '전공 추가'는 누르지 않는다. 저장한 학력에는 전공이 하나씩이라 더 넣을 전공이 없고, 누르면 빈 필수 행만 생긴다
+        // (2026-11-15 그리팅 넛지헬스케어: 전공을 채운 뒤 '전공 추가'를 눌러 요청 차단으로 작업이 끝남).
+        const singleSubItem=/^(?:전공|복수전공|부전공)\s*추가$/.test(String(chosen?.name??'').trim());
+        if(singleSubItem||sectionRecords.size&&usedInSection.size>=sectionRecords.size&&!namesOther){
           const pageUrl=session.page.url();journal.recordAddRejections??=[];
           genericRequire(journal.recordAddRejections.filter(row=>row.pageUrl===pageUrl).length<8,'PC_GENERIC_ADD_CONTROL_REPEATED');
           journal.recordAddRejections.push({sequence,pageUrl,ref:proposal.suggestion.element_ref,writeDispatched:false,generic:true});
