@@ -41,6 +41,15 @@ const JOB: Record<string, { motion: Scene["motion"]; rank: number; text: string 
   queued: { motion: "filling", rank: 1, text: "PC가 작업을 받는 중" },
   input_verified: { motion: "done", rank: 2, text: "다 채웠어요. 확인하고 제출해 주세요" },
 };
+/** 지금 진행 중인 작업 상태. 이 상태의 작업만 말풍선에 계속 띄운다. */
+const RUNNING = new Set([
+  "queued",
+  "observing",
+  "waiting_auth",
+  "awaiting_approval",
+  "input_queued",
+  "applying",
+]);
 type InputJob = {
   id: string;
   postingId: string;
@@ -48,6 +57,20 @@ type InputJob = {
   state: string;
   expiresAt: string;
 };
+
+/** 말풍선이 지켜보는 작업. ended가 true면 방금 끝나거나 멈춘 작업이다. */
+type Watch = { id: string; ended: boolean } | null;
+
+/** 작업 목록을 새로 받을 때마다 지켜볼 작업을 정한다. 진행 중인 작업이 없고 지켜보던 작업이 멈췄으면 '방금 끝남'으로 바꾼다. */
+function nextWatch(previous: Watch, jobs: InputJob[]): Watch {
+  const running = jobs
+    .filter((job) => RUNNING.has(job.state))
+    .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0];
+  if (running) return { id: running.id, ended: false };
+  if (!previous || previous.ended) return previous;
+  const job = jobs.find((item) => item.id === previous.id);
+  return job && JOB[job.state] ? { id: previous.id, ended: true } : null;
+}
 
 const IDLE: Scene = { motion: "idle", say: null };
 
@@ -105,6 +128,7 @@ function useScene(): Scene {
   const auth = useAuth();
   const favorites = useFavorites();
   const [jobs, setJobs] = useState<InputJob[]>([]);
+  const [watch, setWatch] = useState<Watch>(null);
   const [step, setStep] = useState(0);
   const signedIn = auth.status === "authenticated";
   // 본 창의 자동 지원이 쓰는 진행 신호. 있으면 무엇보다 먼저 보여 준다 (지금 사용자가 지켜보는 일이므로).
@@ -145,7 +169,11 @@ function useScene(): Scene {
     const controller = new AbortController();
     const read = () =>
       personalRequest<InputJob[]>("/automation-input/jobs", controller.signal)
-        .then((items) => !controller.signal.aborted && setJobs(items))
+        .then((items) => {
+          if (controller.signal.aborted) return;
+          setJobs(items);
+          setWatch((previous) => nextWatch(previous, items));
+        })
         .catch(() => undefined);
     void read();
     const timer = setInterval(read, 20000);
@@ -164,21 +192,23 @@ function useScene(): Scene {
     return () => clearTimeout(timer);
   }, [demo, step]);
 
-  // 같은 공고에 작업이 여러 번 있으면 가장 최근 것만 본다. 그중 가장 최근에 시작한 작업 하나를 알린다.
-  // 알림 순위로 먼저 고르면, 멈춘 이전 공고가 지금 진행 중인 공고를 가려 말풍선이 이전 회사에 머문다(2026-11-14).
-  const latest = new Map<string, InputJob>();
-  [...jobs]
-    .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))
-    .forEach((job) => !latest.has(job.postingId) && latest.set(job.postingId, job));
-  const top = signedIn
-    ? [...latest.values()]
-        .filter((job) => JOB[job.state])
-        .sort(
-          (a, b) =>
-            Date.parse(b.expiresAt) - Date.parse(a.expiresAt) ||
-            JOB[a.state].rank - JOB[b.state].rank,
-        )[0]
+  // 말풍선은 지금 진행 중인 공고만 알린다. 멈춰 둔 이전 공고는 말풍선에 띄우지 않는다(자동 입력 화면의 진행 상태에서 본다).
+  // 멈춘 공고를 함께 고르면 지금 진행 중인 공고를 가려 말풍선이 이전 회사에 머문다(2026-11-14 사용자 결정).
+  // 진행 중인 작업이 여럿이면 가장 최근에 시작한 것을 알린다.
+  const running = signedIn
+    ? [...jobs]
+        .filter((job) => RUNNING.has(job.state) && JOB[job.state])
+        .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0]
     : undefined;
+  // 지켜보던 작업이 방금 끝나거나 멈췄으면 그 결과만 잠깐(60초) 알리고 말풍선을 내린다.
+  const endedId = watch?.ended ? watch.id : null;
+  useEffect(() => {
+    if (!endedId) return;
+    const timer = setTimeout(() => setWatch(null), 60000);
+    return () => clearTimeout(timer);
+  }, [endedId]);
+  const top =
+    running ?? (signedIn && endedId ? jobs.find((job) => job.id === endedId) : undefined);
   // 말풍선에 회사 이름을 쓰려고 그 공고 하나만 읽는다 (전체 공고 목록은 이 작은 창에서 받지 않는다).
   const posting = useJobPosting(top?.postingId ?? null);
 
