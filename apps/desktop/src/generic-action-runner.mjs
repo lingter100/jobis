@@ -39,6 +39,7 @@ export const genericModelElements=modelElements;
  * 사람을 기다리는 구간(채용 사이트 로그인, 말풍선 입력)은 15분, 아무 진행 없는 상태는 5분이 지나면 멈추고 창을 보관한다.
  */
 /** 지원서 진행에 쓰이는 단추 이름. 이 밖의 일반 단추는 입력을 시작한 화면에서 누르지 않는다. */
+const GENERIC_ADDRESS_SEARCH=/(?:주소|우편\s*번호)\s*(?:찾기|검색|조회)|postcode|zip\s*code/i;
 const GENERIC_PROGRESS_BUTTON=/저장|다음|이전|추가|삭제|제거|등록|검색|찾기|조회|첨부|업로드|파일|선택|직접\s*입력|적용|완료|닫기|취소|확인|수정|펼치|접기|더\s*보기|save|next|prev|back|add|remove|delete|search|find|upload|attach|file|browse|select|choose|apply|ok|close|cancel|done|continue|edit|more/i;
 export const GENERIC_PERSON_WAIT_LIMIT_MS=15*60*1000;
 export const GENERIC_STALL_LIMIT_MS=5*60*1000;
@@ -799,7 +800,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
       // 누르지 않고 알려 준 뒤 다음부터 보여 주지 않는다. 규약이 묶은 제어와 선택지·탭·라디오·체크는 해당하지 않는다.
       if(proposal.suggestion.action==='click'&&!requiredAction&&chosen&&formStarted&&(chosen.tag==='button'&&(!chosen.role||chosen.role==='button'))&&
         !snapshot.targets.get(chosen.ref)?.protocolBinding&&!coverage.field(snapshot,chosen.ref)&&!GENERIC_DRAFT.test(chosen.name??'')&&
-        !GENERIC_PROGRESS_BUTTON.test(String(chosen.name??''))){
+        // 주소 찾기 단추는 '찾기'가 들어 있어도 누르지 않는다. 외부 우편번호 서비스 창을 열어 이 작업이 다룰 수 없는 요청이 나가고, 막힌 요청 하나로
+        // 작업이 끝난다(2026-11-15 그리팅 다우데이타 '주소 찾기'). 주소는 사용자가 직접 찾는다.
+        (!GENERIC_PROGRESS_BUTTON.test(String(chosen.name??''))||GENERIC_ADDRESS_SEARCH.test(String(chosen.name??'')))){
         journal.plainButtonRejections??=[];
         genericRequire(journal.plainButtonRejections.length<12,'PC_GENERIC_CLICK_NO_PROGRESS');
         journal.plainButtonRejections.push({name:String(chosen.name??'').slice(0,60),pageUrl:session.page.url(),sequence,writeDispatched:false});
