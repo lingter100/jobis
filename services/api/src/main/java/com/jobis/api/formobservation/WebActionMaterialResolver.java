@@ -104,6 +104,15 @@ public class WebActionMaterialResolver {
     }
     var exact=exactBoundProfile(element,eligible,sourceRecord,hint);
     if(exact!=null)return exact;
+    // 묶음의 학교 구분으로 학력 이력이 하나로 좁혀졌으면, 칸 이름이 그 이력의 공식 필드(또는 흔한 다른 이름)와 같을 때 그 값을 바로 쓴다.
+    // 작은 모델은 '졸업구분'을 '졸업 상태'와 잇지 못해 저장한 값이 있는데도 확인 필요로 남겼다(2026-11-14 그리팅 다우데이타).
+    if(sourceRecord==null&&!file&&hint==null) {
+      String scoped=singleEducationRecord(element,eligible);
+      if(scoped!=null) {
+        var bound=exactBoundProfile(element,eligible.stream().filter(m->"profile".equals(m.get("kind"))).toList(),scoped,null);
+        if(bound!=null)return bound;
+      }
+    }
     // 이력 배정이 없는 날짜 칸: 칸 이름의 끝이 공식 필드명과 같고 그런 승인 값이 하나뿐이면 그 값을 쓴다
     // (2026-11-14 토스 '재직 기간 종료일 (퇴사일)': 모델이 퇴사일과 잇지 못해 확인 필요로 남음). 둘 이상이면 기존처럼 모델이 가른다.
     if(sourceRecord==null&&!file&&Set.of("date","month").contains(Objects.toString(element.type(),""))) {
@@ -145,6 +154,28 @@ public class WebActionMaterialResolver {
     return unknown;
   }
   /** 배정·ACK가 확인한 한 원본 행 안의 공식 필드명만 비교한다. 모델 null의 대체 경로가 아니다. */
+  /** 채용 사이트가 학력 칸에 흔히 쓰는 이름. 공식 필드명과 글자가 달라도 같은 항목이다. 값이나 이력을 정하지 않는다. */
+  private static final Map<String,Set<String>> EDUCATION_CAPTION_ALIASES=Map.ofEntries(
+      Map.entry("graduationStatus",Set.of("졸업구분","졸업여부","졸업상태")),Map.entry("school",Set.of("학교명","학교")),
+      Map.entry("schoolLocation",Set.of("학교소재지","소재지")),Map.entry("degree",Set.of("학위구분","학위")),
+      Map.entry("campusType",Set.of("본교분교","본분교","본분교구분")),Map.entry("majorCategory",Set.of("전공계열","계열")),
+      Map.entry("entranceType",Set.of("입학구분","입학편입","입학편입구분")),Map.entry("dayOrNight",Set.of("주야간","주간야간","주야구분")),
+      Map.entry("major",Set.of("전공","전공명","학과","학과명")));
+  private static boolean educationCaptionAlias(WebActionInput.Element element,String section,String fieldKey) {
+    if(!"학력".equals(section))return false;
+    var aliases=EDUCATION_CAPTION_ALIASES.get(fieldKey);
+    return aliases!=null&&aliases.contains(caption(Objects.toString(element.name(),"")));
+  }
+  /** 후보에 남은 학력 이력이 하나뿐이고 칸의 묶음·이름이 학교 구분을 알려 줄 때 그 이력. 그 밖에는 null. */
+  private static String singleEducationRecord(WebActionInput.Element element,List<Map<String,Object>> eligible) {
+    if(educationLevel(Objects.toString(element.context(),""))==null&&educationLevel(Objects.toString(element.name(),""))==null)return null;
+    var records=new LinkedHashSet<String>();
+    for(var material:eligible) {
+      String record=WebActionSourceGroups.recordRef(material);
+      if(record!=null&&Objects.toString(material.get("label"),"").startsWith("학력 · "))records.add(record);
+    }
+    return records.size()==1?records.getFirst():null;
+  }
   private static String educationLevel(String text) {
     if(text==null)return null;
     if(text.contains("대학원")||text.contains("석사")||text.contains("박사"))return "graduate";
@@ -183,7 +214,8 @@ public class WebActionMaterialResolver {
       // 사이트 규약이 공식 구분·필드를 알려 주면 칸 이름 대신 그 필드를 쓴다. 배정된 이력 밖의 값은 고르지 않는다.
       return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
           .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
-              &&(hint!=null?section.label().equals(hint.section())&&field.key().equals(hint.fieldKey()):canonicalFieldCaption(element,field.label()))));
+              &&(hint!=null?section.label().equals(hint.section())&&field.key().equals(hint.fieldKey())
+                  :canonicalFieldCaption(element,field.label())||educationCaptionAlias(element,section.label(),field.key()))));
     }).toList();
     return matched.size()==1?matched.getFirst():null;
   }
