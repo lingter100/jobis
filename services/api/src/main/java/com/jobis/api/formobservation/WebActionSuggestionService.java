@@ -33,14 +33,23 @@ public class WebActionSuggestionService {
     this.jobs=jobs;this.gateway=gateway;this.json=json;this.clock=clock;this.catalog=catalog;
   }
   private static void require(boolean ok,int status,String code) {if(!ok)throw new FormWorkspaceService.Failure(status,code);}
-  /** 기존 선택 비교 요청(선택된 라디오 하나만 관찰)에 모델이 needs_user_input으로 답했을 때 비교할 요소의 ref. 그 밖에는 null. */
+  private static final java.util.regex.Pattern FEEDBACK_REF=java.util.regex.Pattern.compile("\"ref\":\"(e[0-9]{1,4})\"");
+  /**
+   * 기존 선택 비교 요청에 모델이 needs_user_input으로 답했을 때 비교할 요소의 ref. 그 밖에는 null.
+   * 비교 대상은 직전 안내가 가리킨 요소 하나뿐이다. 화면에 다른 요소가 함께 보여도 같다
+   * (2026-11-14 윈스 재직상태: 요소 13개가 함께 관찰돼 보정이 적용되지 않았다).
+   */
   static String existingChoiceComparison(List<WebActionInput.Element> elements,List<String> history,String action) {
-    if(!"needs_user_input".equals(action)||elements==null||elements.size()!=1||history==null||history.isEmpty())return null;
-    var element=elements.getFirst();
-    boolean radio="radio".equals(element.role())||"radio".equalsIgnoreCase(Objects.toString(element.type(),""));
-    if(!radio||!Boolean.TRUE.equals(element.checked()))return null;
+    if(!"needs_user_input".equals(action)||elements==null||elements.isEmpty()||history==null||history.isEmpty())return null;
     String last=history.getLast();
-    return last!=null&&last.contains("\"result\":\"existing_choice_requires_comparison\"")&&last.contains("\"ref\":\""+element.ref()+"\"")?element.ref():null;
+    if(last==null||!last.contains("\"result\":\"existing_choice_requires_comparison\""))return null;
+    var matched=FEEDBACK_REF.matcher(last);if(!matched.find())return null;
+    String ref=matched.group(1);
+    var targets=elements.stream().filter(element->ref.equals(element.ref())).toList();
+    if(targets.size()!=1)return null;
+    var element=targets.getFirst();
+    boolean radio="radio".equals(element.role())||"radio".equalsIgnoreCase(Objects.toString(element.type(),""));
+    return radio&&Boolean.TRUE.equals(element.checked())?ref:null;
   }
   /** 빈 첨부 칸 재검토 요청(파일 입력 하나만 관찰)에 모델이 needs_user_input으로 답했을 때 첨부할 요소의 ref. 그 밖에는 null. */
   static String pendingFileUpload(List<WebActionInput.Element> elements,List<String> history,String action) {
