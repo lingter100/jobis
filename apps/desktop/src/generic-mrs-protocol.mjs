@@ -612,7 +612,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   for(const row of await pendingMrsLinkKinds(page)){
    const known=(state.unboundTexts??[]).includes(row.url)?mrsKnownLinkKind(row.url):null;
    if(known&&!linkKindTried.has(row.index)){linkKindTried.add(row.index);if(await chooseMrsLinkKind(page,row.index,known))continue;}
-   items.push({fieldKey:'mrs-link-kind-'+row.index,label:'URL 종류'+(row.index?' '+(row.index+1):''),required:true,kind:'select',options:[...MRS_LINK_KINDS]});
+   items.push({fieldKey:'mrs-link-kind-'+row.index,label:'URL 종류'+(row.index?' '+(row.index+1):''),required:true,kind:'select',options:[...MRS_LINK_KINDS],
+    context:'기본정보의 URL 항목',hint:'넣은 URL 주소가 어떤 종류인지 골라 주세요',reason:'missing'});
   }
   return items;
  }
