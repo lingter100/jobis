@@ -1081,6 +1081,18 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
             await persist('option_mismatch_deferred');await snapshot.close();snapshot=null;continue;
           }
         }
+        // 승인 값의 형식이 칸과 맞지 않아 넣지 못한 빈 칸은 작업을 끝내지 않고 확인 필요로 남긴다. 사용자가 말풍선에서 값을 준다.
+        // (2026-11-14 토스 재직 기간: 지원 이력은 연-월까지만 있고 칸은 년·월·일을 받는다.) 허가 전에 거절된 것이라 사이트에 보낸 것은 없다.
+        if(['PC_GENERIC_DATE_REQUIRES_REVIEW','PC_GENERIC_NATIVE_CONSTRAINT_MISMATCH'].includes(error?.code??error?.message)&&!authorizationAttempted&&
+          !!userInput?.take&&field&&chosen.valuePresent===false&&!(journal.optionalNoMaterial??[]).some(row=>row.fieldKey===field.fieldKey)){
+          coverage.resolution(snapshot,proposal.suggestion.element_ref,Object.assign(new Error('WEB_ACTION_MATERIAL_UNCERTAIN'),{code:'WEB_ACTION_MATERIAL_UNCERTAIN'}));
+          journal.optionalNoMaterial??=[];
+          journal.optionalNoMaterial.push({fieldKey:field.fieldKey,elementRef:field.elementRef,sequence,writeDispatched:false,
+            reason:'WEB_ACTION_MATERIAL_UNCERTAIN',cause:error.code??error.message});
+          history.push(JSON.stringify({event:'material_resolution',result:'value_format_not_accepted',ref:field.elementRef,write_dispatched:false,
+            instruction:'The approved value does not fit this field format, so nothing was entered. Leave this field unchanged; the person will provide it. Continue with other fields.'}));
+          await persist('value_format_deferred');await snapshot.close();snapshot=null;continue;
+        }
         throw error;
       }
       if(receipt.materialRef){
