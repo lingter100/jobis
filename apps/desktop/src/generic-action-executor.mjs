@@ -112,7 +112,12 @@ export async function executeGenericAction({page,snapshot,action,checkAction,res
   snapshot.busy=true;
   const context=snapshot.context,target=snapshot.targets.get(action.element_ref);
   const checkType=['checkbox','radio'].includes(target?.meta.type)?target.meta.type:target?.meta.role;
-  const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':action.action;
+  // 검색해서 고르는 입력 칸(role=combobox)에 모델이 '글자 넣기'를 골라도 고르기로 실행한다. 글자만 넣으면 넣은 직후에는 값이 보여
+  // 확인됨으로 기록되지만, 사이트는 목록에서 고르지 않은 글자를 지운다(2026-11-14 그리팅 다우데이타 대학교 학교명·회사명·자격증명이 빈 채 남음).
+  // 이메일 칸은 직접 입력한 주소가 곧 값이므로 그대로 둔다.
+  const searchPick=action.action==='fill'&&target?.meta.role==='combobox'&&target.meta.tag==='input'&&!target.protocolBinding&&
+    target.meta.type!=='email'&&!/e-?mail|이메일/i.test(target.meta.name??'');
+  const operation=action.action==='click' && ['checkbox','radio'].includes(checkType)?'check':searchPick?'select':action.action;
   const operationId=genericDigest([context.jobId,snapshot.observation.id,action]);
   let material,uploadMaterials,payloads=[],lease,requestEvidence,selectionTarget,plan,reserved=false,attempted=false;
   const receipt={schema_version:'web-action.receipt.v1',operationId,ownerId:context.ownerId,jobId:context.jobId,
