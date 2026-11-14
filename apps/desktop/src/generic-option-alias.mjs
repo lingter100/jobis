@@ -16,6 +16,7 @@ const GROUPS = [
   ['여', '여성', '여자', 'female', 'f'],
   ['대한민국', '한국', '대한민국(한국)', 'korea', 'south korea', 'republic of korea'],
   ['군필', '병역필', '필', '만기전역', '전역'],
+  ['만기전역', '만기제대', '만기'],
   ['미필', '병역미필'],
   ['면제', '병역면제'],
   ['비대상', '해당없음', '해당 없음', '대상아님', '대상 아님'],
@@ -42,9 +43,10 @@ export function genericOptionAlias(text, labels) {
   const wanted = normalize(text);
   const exact = labels.filter(label => normalize(label) === wanted);
   if (exact.length) return exact.length === 1 ? exact[0] : null;
-  const group = GROUPS.find(row => row.some(item => normalize(item) === wanted));
-  if (!group) return null;
-  const matched = labels.filter(label => group.some(item => normalize(item) === normalize(label)));
+  // 원문이 든 묶음이 여럿일 수 있다('만기전역'은 병역 여부로는 군필, 제대구분으로는 만기제대). 그 묶음들 가운데 선택지와 닿는 것을 모두 본다.
+  const groups = GROUPS.filter(row => row.some(item => normalize(item) === wanted));
+  if (!groups.length) return null;
+  const matched = labels.filter(label => groups.some(group => group.some(item => normalize(item) === normalize(label))));
   return matched.length === 1 ? matched[0] : null;
 }
 
