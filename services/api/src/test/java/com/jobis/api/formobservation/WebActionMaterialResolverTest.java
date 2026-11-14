@@ -65,6 +65,22 @@ class WebActionMaterialResolverTest {
     var two=List.of(end,boundProfile(other,"endDate","경력 · 다른 회사 · 퇴사일","2022-01-31"));
     assertThatThrownBy(()->resolver.select(field,two,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
   }
+  @Test void plainTextFieldCaptionSelectsTheOnlyOfficialFieldWithoutModel() {
+    var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
+    var detail=boundProfile(row,"addressDetail","기본정보 · 상세주소","synthetic-detail");
+    var materials=List.of(boundProfile(row,"address","기본정보 · 주소","synthetic-address"),detail);
+    // '상세주소' 칸에 기본 주소를 넣지 않는다. 칸 이름이 공식 필드명과 같은 승인 값이 하나뿐이면 모델에 묻지 않고 그 값을 쓴다.
+    for(var name:List.of("상세주소","현주소 상세주소")) {
+      var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name",name),WebActionInput.Element.class);
+      assertThat(resolver.select(field,materials,null,null,value->{throw new AssertionError("No model request expected");})).isSameAs(detail);
+    }
+    verifyNoInteractions(gateway);
+    // 고르는 칸은 기존처럼 모델이 가른다.
+    when(gateway.suggestMaterials(any())).thenReturn(response(null));
+    var combo=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","combobox","type","text","name","상세주소"),WebActionInput.Element.class);
+    assertThatThrownBy(()->resolver.select(combo,materials,null,null,value->{})).hasMessageStartingWith("WEB_ACTION_MATERIAL_");
+    verify(gateway,times(1)).suggestMaterials(any());
+  }
   @Test void siteProtocolFieldHintSelectsOfficialFieldInsideAllocatedRecordOnly() {
     var gateway=mock(FormWorkspaceGateway.class);var resolver=new WebActionMaterialResolver(gateway);String row=UUID.randomUUID().toString();
     var field=new JsonMapper().convertValue(Map.of("ref","e0","tag","input","role","textbox","type","text","name","직급"),WebActionInput.Element.class);
