@@ -149,7 +149,9 @@ public class WebActionMaterialResolver {
         String label=Objects.toString(material.get("label"),"");Object key=material.get("fieldKey");
         return ApplicationProfileSchema.SECTIONS.stream().filter(section->label.startsWith(section.label()+" · "))
             .anyMatch(section->section.fields().stream().anyMatch(field->field.key().equals(key)&&label.endsWith(" · "+field.label())
-                &&canonicalFieldCaption(element,field.label())));
+                &&(canonicalFieldCaption(element,field.label())
+                    // 한 사람에 하나뿐인 기본정보 항목은 흔한 다른 이름도 같은 항목으로 본다('병역사항' ↔ 병역).
+                    ||"기본정보".equals(section.label())&&educationCaptionAlias(element,section.label(),field.key()))));
       }).toList();
       if(captioned.size()==1)return captioned.getFirst();
     }
@@ -205,7 +207,9 @@ public class WebActionMaterialResolver {
       Map.entry("수상/name",Set.of("상훈명","수상명칭","포상명")),Map.entry("수상/issuer",Set.of("수여처","시상기관","수상기관")),
       Map.entry("수상/description",Set.of("수상내역")),Map.entry("수상/awardedDate",Set.of("수상일자","수상년월일")),
       Map.entry("교육/name",Set.of("과정명","교육과정명","교육과정")),Map.entry("교육/organization",Set.of("기관명","교육기관명")),
-      Map.entry("교육/description",Set.of("주요내용")));
+      Map.entry("교육/description",Set.of("주요내용")),
+      Map.entry("기본정보/militaryStatus",Set.of("병역사항","병역구분","병역여부","군필여부")),
+      Map.entry("기본정보/disabilityStatus",Set.of("장애사항","장애구분")),Map.entry("기본정보/veteranStatus",Set.of("보훈사항","보훈구분","보훈대상여부")));
   /** 묶음 이름이 가리키는 이력 구분(학력 제외). 봉사·프로젝트·해외경험처럼 저장 구분이 없는 묶음은 null. */
   private static String contextSection(String context) {
     if(context==null||context.isBlank()||context.contains("봉사")||context.contains("프로젝트")||context.contains("해외"))return null;
