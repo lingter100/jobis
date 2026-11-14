@@ -93,11 +93,21 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
         <i className="pet-dot" data-s="check" />
         확인이 필요해요 {items.length > 1 ? `(${(index % items.length) + 1}/${items.length})` : ""}
       </b>
+      <span className="pet-ask-field">
+        {item.context && <em>{item.context}</em>}
+        <strong>
+          {item.label}
+          {item.required ? " (필수)" : " (선택)"}
+        </strong>
+      </span>
       <span>
         {again
-          ? `${item.label} 칸에 넣지 못했어요. 다시 골라 주세요`
-          : `${item.label} 정보가 정확하지 않아요.${item.required ? " 필수 항목이에요." : ""} 넣을 값을 알려 주세요`}
+          ? "이 칸에 넣지 못했어요. 다시 알려 주세요"
+          : item.reason === "ambiguous"
+            ? "저장한 자료 중 어느 것을 넣을지 정하지 못했어요. 넣을 값을 알려 주세요"
+            : "저장한 자료에 이 항목이 없어요. 넣을 값을 알려 주세요"}
       </span>
+      {item.hint && <small className="pet-ask-hint">{item.hint}</small>}
       {item.kind === "select" && item.options.length ? (
         <select
           aria-label={item.label}
@@ -114,6 +124,7 @@ export function PetNeedsInput({ needs }: { needs: NeedsInputSummary }) {
       ) : (
         <input
           aria-label={item.label}
+          placeholder={item.hint ?? item.label}
           value={value}
           onChange={(event) => setValue(event.target.value)}
         />
