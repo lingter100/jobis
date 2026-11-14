@@ -1151,8 +1151,8 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
         }
         // 위 경우에 들지 않는 자료 없음·불확실(이미 채운 칸이나 이미 한 번 넘긴 칸을 모델이 다시 고른 경우)도 작업 전체를 끝내지 않는다.
         // 허가 전이라 아무것도 쓰지 않았으므로 그대로 두고 다른 칸을 이어가게 한다. 같은 칸에서 세 번째면 그때 멈춘다
-        // (2026-11-14 그리팅 다우데이타: 57번째 판단의 자료 없음 한 번으로 62칸을 남기고 종료).
-        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&userInput?.take){
+        // (2026-11-14 그리팅 다우데이타: 57번째 판단의 자료 없음 한 번으로 62칸을 남기고 종료. 87번째에는 이미 든 값과 다르다는 거절로 종료).
+        if(['WEB_ACTION_MATERIAL_MISSING','WEB_ACTION_MATERIAL_UNCERTAIN','WEB_ACTION_EXISTING_VALUE_CONFLICT'].includes(error?.code)&&!authorizationAttempted&&!snapshot.used&&userInput?.take){
           const leaveKey=field?.fieldKey??proposal.suggestion.element_ref;journal.materialLeftAsIs??=[];
           if(journal.materialLeftAsIs.filter(row=>row.key===leaveKey).length<2){
             journal.materialLeftAsIs.push({key:leaveKey,sequence,writeDispatched:false,reason:error.code});
