@@ -264,7 +264,9 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    if(slot){if(slot.pickerAlias)return{nonActionable:true};
     // 포트폴리오 칸은 파일이나 URL 중 하나를 받는다. 이 작업이 넣고 확인한 승인 URL이 이미 들어 있으면 그 칸은 채워진 것이다.
     // 파일 첨부 후보에서만 빼고 작업을 끝내지 않는다(2026-11-14 윈스 2단계). 그 밖의 값이 들어 있으면 지금처럼 멈춘다.
-    if(slot.conflictingUrl){fail((state.unboundTexts??[]).includes(slot.url),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');return {nonActionable:true};}
+    // 이전 실행에서 저장된 URL은 이 작업의 입력 목록에 없다. 화면 값이 저장본과 같으면 위의 URL 주소 칸처럼 저장된 칸으로 둔다(2026-11-14 윈스 재실행).
+    if(slot.conflictingUrl){fail((state.unboundTexts??[]).includes(slot.url)||
+      at(before,['portfolioGroupAnswer','portfolioFileAnswers',String(slot.fileIndex),'url'])===slot.url,'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');return {nonActionable:true};}
     const field={kind:'FILE',label:slot.label,filePurpose:'PORTFOLIO',fileIndex:slot.fileIndex},b=mrsFileBinding(state.before.config,field);
     fail(!at(before,b.path),'PC_GENERIC_EXISTING_FILE_REQUIRES_REVIEW');
     return fileDescription(handle,{...raw,visible:true,name:slot.label+' '+(slot.fileIndex+1)+' 파일 첨부',context:slot.label},{...b,name:b.path.join('.'),field},includeRecorded);
