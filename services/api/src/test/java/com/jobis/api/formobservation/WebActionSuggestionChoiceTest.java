@@ -36,6 +36,8 @@ class WebActionSuggestionChoiceTest {
     assertThat(WebActionSuggestionService.existingChoiceComparison(List.of(radio("e3",true)),List.of("{\"event\":\"verified_progress\"}"),"needs_user_input")).isNull();
     assertThat(WebActionSuggestionService.existingChoiceComparison(List.of(radio("e4",true)),List.of(FEEDBACK),"needs_user_input")).isNull();
     assertThat(WebActionSuggestionService.existingChoiceComparison(List.of(radio("e3",false)),List.of(FEEDBACK),"needs_user_input")).isNull();
-    assertThat(WebActionSuggestionService.existingChoiceComparison(List.of(radio("e3",true),radio("e5",true)),List.of(FEEDBACK),"needs_user_input")).isNull();
+    // 다른 요소가 함께 보여도 직전 안내가 가리킨 선택 하나만 비교한다.
+    assertThat(WebActionSuggestionService.existingChoiceComparison(List.of(radio("e3",true),radio("e5",true)),List.of(FEEDBACK),"needs_user_input")).isEqualTo("e3");
+    assertThat(WebActionSuggestionService.existingChoiceComparison(List.of(radio("e5",true),radio("e6",false)),List.of(FEEDBACK),"needs_user_input")).isNull();
   }
 }
