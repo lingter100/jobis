@@ -88,13 +88,36 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   }catch(error){for(const bytes of recoveryFiles.values())bytes.fill(0);throw error;}
  }
  let addressLookupSource=null,searchLookupSource=null,recentSearchLookup=null,readOnlyNavigation=null;
+ /** 인증 요청 양식이 붙고 이름 있는 입력 칸이 모두 비활성인 행이면 그 행의 삭제 단추를 누른다. 돌려주는 값: 지웠으면 true. */
+ function removeMrsCertificationOnlyRow(prefix){
+  const inputs=[...document.querySelectorAll('input[name]')].filter(e=>e.name.startsWith(prefix));
+  if(!inputs.length||inputs.some(e=>!e.disabled))return false;
+  for(let box=inputs[0].parentElement;box&&box!==document.body;box=box.parentElement){
+   if(!box.querySelector('form[action*="validate-request"]'))continue;
+   const remove=[...box.children].filter(e=>e.tagName==='BUTTON'&&e.textContent.trim()==='');
+   if(remove.length!==1)continue;
+   remove[0].click();return true;
+  }
+  return false;
+ }
  async function applyComplexWithLookup(t,text,check){
   if(!['school','company','major','catalog'].includes(t.protocolBinding.complex.mode))return applyGenericMrsComplex(page,t,text,check);
   fail(searchLookupSource===null);
   searchLookupSource={origin:MRS_ORIGIN,pageUrl:target.pageUrl,text};
   delete state.searchAuthenticationFailure;
   const authentication=watchMrsSearchAuthentication(page,searchLookupSource);
-  try{return await applyGenericMrsComplex(page,t,text,async()=>{await check();authentication.check();});}
+  try{
+   const applied=await applyGenericMrsComplex(page,t,text,async()=>{await check();authentication.check();});
+   // 성적 인증(YBM 등)을 거쳐야만 점수·응시일이 채워지는 시험은 고른 뒤 나머지 칸이 모두 비활성이 된다. 본인 인증은 앱이 대신하지 않는다.
+   // 시험명만 든 행은 사이트가 저장하지 않으므로 행을 지우고, 이 작업에서는 그 묶음에 행을 다시 만들지 않는다(2026-11-14 윈스 TOEIC).
+   const exam=/^(languageGroupAnswer.languageExamAnswers).(d+).languageExamInfo$/.exec(t.protocolBinding.name);
+   if(exam&&await page.evaluate(removeMrsCertificationOnlyRow,exam[1]+'.'+exam[2]+'.').catch(()=>false)){
+    state.certificationOnly??=[];if(!state.certificationOnly.includes(exam[1]))state.certificationOnly.push(exam[1]);
+    await persist('protocol_certification_only_row_removed');
+    throw Object.assign(Error('PC_INPUT_SEARCH_REQUIRES_REVIEW'),{searchOptions:[]});
+   }
+   return applied;
+  }
   catch(error){
    if(Array.isArray(error?.searchOptions)){state.unmatchedSearch={name:t.protocolBinding.name,options:error.searchOptions,at:Date.now()};await persist('protocol_search_unmatched');}
    try{authentication.check();}catch(authError){
@@ -680,6 +703,8 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
   // 승인 이력 수만큼 행이 이미 있는 묶음의 추가 제어(구분에 묶음이 하나뿐일 때만). 묶음 관찰의 근거라 화면 관찰에서는 빼지 않고 누르는 것만 막는다.
   cappedRecordAdds:(snapshot,materials)=>[...snapshot.targets].filter(([,t])=>{const repeat=t.protocolBinding?.repeat;
     if(!repeat||repeat.nested)return false;
+    // 성적 인증이 필요해 행을 지운 묶음에는 이 작업에서 행을 다시 만들지 않는다.
+    if((state.certificationOnly??[]).includes(complexCatalog.find(g=>String(g.sn)===String(repeat.sn))?.path))return true;
     // 승인 이력이 하나도 없는 구분(해외경험 등)에는 넣을 값이 없으므로 빈 행을 만들지 않는다. 빈 행은 저장된 단계의 읽기 전용 이동도 막는다.
     if(!MRS_PROFILE_SECTIONS.includes(repeat.scope)){
      // 학력은 고등학교·대학교·대학원 묶음이 따로 있다. 승인 학력의 학위로 구분이 모두 가려지면, 그 구분의 이력 수까지만 행을 만든다
@@ -719,6 +744,7 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    const visible=new Set(elements.map(e=>e.ref)),out=[];
    for(const [ref,t] of snapshot.targets){const repeat=t.protocolBinding?.repeat;if(!repeat||repeat.nested||!visible.has(ref))continue;
     const group=complexCatalog.find(g=>String(g.sn)===String(repeat.sn)),saved=group?at(before,group.path.split('.')):null;
+    if((state.certificationOnly??[]).includes(group?.path))continue;
     // 학력은 묶음(고등학교·대학교·대학원)마다 그 구분의 승인 이력 수만 센다. 구분 없이 세면 이미 채운 묶음의 추가 단추까지
     // '남은 이력'으로 안내해 모델이 같은 단추만 반복해 누른다(2026-11-14 윈스: 고등학교 추가 8회 반복).
     const level=MRS_EDUCATION_GROUPS[group?.path],levels=level?[...mrsEducationLevels(materials).values()]:[];
@@ -743,7 +769,16 @@ export async function createGenericMrsProtocol({page,journal,persist,assertCurre
    upload:state.uploads[t.protocolBinding.name]??null,addressSelection:state.addressSelections?.[t.protocolBinding.name]??null}),
   verifyReadbackPreservation:(current,url=target.pageUrl)=>{const saved=url===target.pageUrl?state:journal.protocolSteps?.[url];
    fail(saved?.draft,'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
-   fail(same(mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows),saved.draft.after),'PC_GENERIC_PROTOCOL_READBACK_CHANGED');},
+   const actual=mrsDraftManifest(current,saved.target,saved.draft.fields,saved.draft.assignedRows);
+   if(same(actual,saved.draft.after))return;
+   // 승인한 칸의 값이 다르게 저장됐으면 지금처럼 멈춘다. 승인 칸은 맞고 나머지 양식의 비교값만 다르면 멈추지 않고
+   // '확인 필요'로 남긴 뒤 이어간다(ADR-0173). 승인하지 않은 변경은 저장 요청을 보내기 전 검사(buildMrsDraftPlan)가 이미 막는다.
+   fail(same(actual.fields,saved.draft.after.fields)&&actual.state===saved.draft.after.state&&actual.targetSha256===saved.draft.after.targetSha256,
+     'PC_GENERIC_PROTOCOL_READBACK_CHANGED');
+   journal.readbackWarnings??=[];
+   if(journal.readbackWarnings.length<20&&!journal.readbackWarnings.some(row=>row.pageUrl===url))
+     journal.readbackWarnings.push({pageUrl:url,step:saved.target.step,kind:'unapproved_part_differs_after_save',
+       formChanged:actual.formSha256!==saved.draft.after.formSha256,principalChanged:actual.principalSha256!==saved.draft.after.principalSha256});},
   preservation:()=>state.draft?{adapter:GENERIC_MRS_ADAPTER,baselineSha256:state.draft.preservedBaselineSha256,
    principalSha256:state.draft.before.principalSha256,beforeFormSha256:state.draft.before.formSha256,afterFormSha256:state.draft.after.formSha256,
    originalPreserved:true,wholeFormComplete:false}:null};

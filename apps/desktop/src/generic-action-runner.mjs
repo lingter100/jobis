@@ -1136,6 +1136,9 @@ export async function runGenericActionJob({job,device,jobs,transport,store,openP
           openReadback:args=>openReadback({...args,signal:localSignal})});
         journal.stepReadbacks??=[];journal.stepReadbacks.push({operationId:receipt.operationId,pageUrl:observation.pageUrl,readback});
         await protocol.advance(readback,receipt);
+        // 승인 칸은 맞게 저장됐지만 나머지 양식의 비교값이 달랐던 단계는 멈추지 않고 알린다(ADR-0173).
+        for(const warning of (journal.readbackWarnings??[]).filter(row=>!row.notified)){warning.notified=true;
+          notify('applying',`${warning.step}단계는 저장했어요. 넣은 값은 맞지만 그 밖의 항목 표기가 저장 전과 달라 확인 필요로 남기고 이어갑니다.`);}
         // 새 단계의 기준 상태를 기존 읽기 정책 아래에서 받은 뒤 정책을 교체한다.
         await installRuntime();
         history.push(JSON.stringify({event:'step_draft_readback_verified',instruction:'The previous step was saved and read back. Keep its inputs and uploads. Continue only with the current step.'}));
